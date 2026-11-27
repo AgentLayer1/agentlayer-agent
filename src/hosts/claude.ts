@@ -27,7 +27,7 @@ export const claudeHost: HostAdapter = {
     rules: { level: 'yes' },
     tools: { level: 'yes' },
     skills: { level: 'yes' },
-    reviewers: { level: 'yes' },
+    agents: { level: 'yes' },
     ask: { level: 'yes' },
     setup: { level: 'yes' },
     mods: { level: 'yes' },

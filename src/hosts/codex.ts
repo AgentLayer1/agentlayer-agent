@@ -24,9 +24,9 @@ export const codexHost = {
       note: "the agent's own tools run unless the home asks about or denies them: Codex can't allow a skill's tools only while it runs, as Claude Code does"
     },
     skills: { level: 'partial', note: 'Codex runs its own copy, which lags the plugin until it is re-added' },
-    reviewers: {
-      level: 'partial',
-      note: "a code review's agents run on Codex's own subagent tool, without the lean start of the plugin's review agent, which is Claude Code's; the review's brief carries that agent's rules to them"
+    agents: {
+      level: 'no',
+      note: "a Codex plugin can't ship agents (openai/codex#18988), so a review's agents are Codex's own subagents"
     },
     ask: {
       level: 'partial',
@@ -72,6 +72,7 @@ export const codexHost = {
         "in Plan mode, `request_user_input`, which returns the answer as its result, so carry on; otherwise, and for a multi-select question, ask in chat (the question, then numbered options with the recommended one first), then end your turn and wait for the answer. Not `request_user_input_async`: Codex dismisses its card when your turn's final message renders",
       subagent:
         "this host's subagent tool if it offers one (`spawn_agent`); otherwise do each part yourself, one after another, to the same output contract",
+      reviewAgent: "Codex's default subagent type, since a Codex plugin can't ship agents",
       skill: '`$<name>`, the same skill run the way this host runs one',
       webSearch: "this host's web search, or the agent's `web_search` tool",
       webFetch: "this host's page fetch, or `curl`"

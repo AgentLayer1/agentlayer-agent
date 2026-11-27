@@ -15,6 +15,7 @@ export const DIALECT = {
   toolPrefix: `${MCP_PREFIX}<tool>`,
   askUser: 'AskUserQuestion',
   subagent: 'Agent, a subagent',
+  reviewAgent: `${PLUGIN_NAME}:pr-reviewer`,
   skill: `${SKILL_PREFIX}<name> or Skill(${PLUGIN_NAME}:<name>)`,
   webSearch: 'WebSearch',
   webFetch: 'WebFetch'

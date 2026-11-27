@@ -208,9 +208,9 @@ export const antigravityHost = {
       note: "the agent's own tools run unless the home asks about or denies them: Antigravity can't allow a skill's tools only while it runs, and loads the plugin in every folder, where the session start tells the model they work only in a home"
     },
     skills: { level: 'partial', note: 'a skill over 24 KB is read on from its file' },
-    reviewers: {
+    agents: {
       level: 'partial',
-      note: "a code review's agents run as Antigravity's built-in subagents: the plugin's review agent loads here without a shell, so the glossary steers past it, and the review's brief carries its rules"
+      note: "the plugin's agents load with Antigravity's default tools, which have no shell, so a review's agents are built-in subagents"
     },
     ask: { level: 'yes' },
     setup: { level: 'no', note: 'run init and upgrade from Claude Code' },
@@ -280,8 +280,9 @@ export const antigravityHost = {
       skillDir: 'the folder holding the SKILL.md',
       toolPrefix: `\`call_mcp_tool\` with the agent's server as \`ServerName\` (the one ending \`_agent\` that offers \`ping\`) and the tool as \`ToolName\`; another server's \`mcp__<server>__<tool>\` is \`call_mcp_tool\` with that server's name`,
       askUser: '`ask_question`',
-      subagent:
-        "`invoke_subagent`, with a built-in type that can run commands wherever a skill names `agentlayer:pr-reviewer` or `general-purpose`: the plugin's `pr-reviewer` agent loads here without a shell",
+      subagent: '`invoke_subagent`',
+      reviewAgent:
+        "a built-in type that can run commands, never the plugin's `pr-reviewer`, which loads here without a shell",
       skill:
         'the skill by its name ("use the <name> skill"); when the body you were given stops before the skill does, read the rest from its SKILL.md in ranges',
       webSearch: '`search_web`',
