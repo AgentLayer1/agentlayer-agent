@@ -26,7 +26,7 @@ export const codexHost = {
     skills: { level: 'partial', note: 'Codex runs its own copy, which lags the plugin until it is re-added' },
     reviewers: {
       level: 'partial',
-      note: "a code review's agents run on Codex's own subagent tool: the plugin's review agent is Claude Code's, so its hard rules reach only the agents whose prompt restates them"
+      note: "a code review's agents run on Codex's own subagent tool, without the lean start of the plugin's review agent, which is Claude Code's; the review's brief carries that agent's rules to them"
     },
     ask: {
       level: 'partial',
