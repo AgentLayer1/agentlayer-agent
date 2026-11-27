@@ -24,6 +24,10 @@ export const codexHost = {
       note: "the agent's own tools run unless the home asks about or denies them: Codex can't allow a skill's tools only while it runs, as Claude Code does"
     },
     skills: { level: 'partial', note: 'Codex runs its own copy, which lags the plugin until it is re-added' },
+    reviewers: {
+      level: 'partial',
+      note: "a code review's agents run on Codex's own subagent tool: the plugin's review agent is Claude Code's, so its hard rules reach only the agents whose prompt restates them"
+    },
     ask: {
       level: 'partial',
       note: "outside Plan mode, and for a multi-select question, the agent asks in chat and waits, without Codex's question card"

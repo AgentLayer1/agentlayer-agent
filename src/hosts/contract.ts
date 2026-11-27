@@ -23,6 +23,7 @@ export const CAPABILITIES = [
   { id: 'rules', label: 'Home rules' },
   { id: 'tools', label: 'Agent tools' },
   { id: 'skills', label: 'Skills' },
+  { id: 'reviewers', label: 'Review agents' },
   { id: 'ask', label: 'Question prompt' },
   { id: 'setup', label: 'Setup, upgrade' },
   { id: 'mods', label: 'Mods' },

@@ -208,6 +208,10 @@ export const antigravityHost = {
       note: "the agent's own tools run unless the home asks about or denies them: Antigravity can't allow a skill's tools only while it runs, and loads the plugin in every folder, where the session start tells the model they work only in a home"
     },
     skills: { level: 'partial', note: 'a skill over 24 KB is read on from its file' },
+    reviewers: {
+      level: 'partial',
+      note: "a code review's agents run on Antigravity's own subagent tool: the plugin's review agent is Claude Code's, so its hard rules reach only the agents whose prompt restates them"
+    },
     ask: { level: 'yes' },
     setup: { level: 'no', note: 'run init and upgrade from Claude Code' },
     ...CLAUDE_CODE_ONLY
