@@ -319,6 +319,16 @@ describe('validate', () => {
     expect(validate({ ...data, files: noRisk, size: 'quick' }).errors).toEqual(['sizeBy: a quick run is the operator passing --quick, so sizeBy is operator']);
   });
 
+  test('a re-review with no commits since has nothing to fan out over, and one with commits is sized as usual', () => {
+    const data = sampleReview();
+    const sinceReview = { prior: '11-24, head 1a2b3c4', findings: [{ id: 1, title: 'Edit reads before the lock', status: 'open', now: 'unchanged' }] };
+    const findings = rowsOf(data.findings).map((finding, i) => (i === 0 ? { ...finding, priorId: 1 } : finding));
+    expect(validate({ ...data, findings, sinceReview, size: 'small' }).errors).toEqual([]);
+    expect(validate({ ...data, findings, sinceReview: { ...sinceReview, commits: [{ sha: '9f8e7d6', subject: 'Read stock inside the lock' }] }, size: 'small' }).errors).toEqual([
+      'size: a PR with a risk file runs full unless the operator asked for less; set size to full, or sizeBy to operator when they asked'
+    ]);
+  });
+
   test('a review without probes says which allowed reason skipped them', () => {
     const data = sampleReview();
     const outcomeRequired = 'outcome is required, or outcomeSkipped must say why the probes did not run: one of quick | docs-only | no-intent | operator';

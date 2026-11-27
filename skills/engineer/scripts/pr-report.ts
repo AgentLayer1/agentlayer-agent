@@ -345,7 +345,10 @@ const outcomeErrors = (data: Row): string[] => {
 
 // The playbook's sizing rules, held here because prose alone did not stop a model from shrinking a risky review on its own.
 const sizeErrors = (data: Row): string[] => {
-  const risky = rows(data.files).some((file) => file.class === 'risk');
+  const since = isRecord(data.sinceReview) ? data.sinceReview : null;
+  // A re-review runs its lanes on what changed since; with no commits since there is nothing to fan out over.
+  const nothingSince = since !== null && list(since.commits).length === 0;
+  const risky = !nothingSince && rows(data.files).some((file) => file.class === 'risk');
   const operatorCall = data.sizeBy === 'operator';
   return [
     ...enumErrors(data.size, SIZES, 'size'),
