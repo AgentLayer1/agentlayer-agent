@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { backgroundByText, isBackgroundRun, withoutBackgroundRuns } from '@/hosts/claude-transcript';
+import { backgroundByText, unkeptRun, withoutBackgroundRuns } from '@/hosts/claude-transcript';
 import { ENTRY_SEPARATOR } from '@/knowledge/session-format';
 
 const PLUGIN = 'agentlayer';
@@ -19,11 +19,12 @@ const kept = (turns: { role: string; text: string }[]) => {
 };
 
 describe('background runs', () => {
-  test("a look and a brain refresh are this plugin's background runs; a full sync and another plugin's look are not", () => {
-    expect(isBackgroundRun(LOOK, PLUGIN)).toBe(true);
-    expect(isBackgroundRun(REFRESH, PLUGIN)).toBe(true);
-    expect(isBackgroundRun(FULL_SYNC, PLUGIN)).toBe(false);
-    expect(isBackgroundRun(LOOK.replaceAll('agentlayer:', 'acme:'), PLUGIN)).toBe(false);
+  test("a look and a brain refresh are unkept runs, an ask a throwaway one; a full sync and another plugin's look are not", () => {
+    expect(unkeptRun(LOOK, PLUGIN)?.throwaway).toBe(false);
+    expect(unkeptRun(REFRESH, PLUGIN)?.throwaway).toBe(false);
+    expect(unkeptRun(FULL_SYNC, PLUGIN)).toBeUndefined();
+    expect(unkeptRun(LOOK.replaceAll('agentlayer:', 'acme:'), PLUGIN)).toBeUndefined();
+    expect(unkeptRun('<command-message>agentlayer:ask</command-message>\n<command-args>tallest building?</command-args>', PLUGIN)?.throwaway).toBe(true);
   });
 
   test("by text: a look, its skill body and its replies go; the operator's next turn and its reply stay", () => {

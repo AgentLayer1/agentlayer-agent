@@ -1,19 +1,17 @@
 /**
- * The runs this plugin started on its own as turns in the heartbeat's tab, which the brain never keeps: what they
- * produce is written by the runs themselves. The heartbeat runs them in agents of its own, outside any transcript
- * capture reads; capture recognises these in the transcripts older versions wrote.
+ * The runs the brain never keeps. The heartbeat's look and brain refresh are the plugin's own work, unkept only when the
+ * plugin started them; the heartbeat now runs them in agents of their own, and capture recognises the turns older
+ * versions wrote. An ask is throwaway whoever starts it: its answer is kept only by capturing it, and a session that
+ * opens with one keeps nothing.
  */
-export const BACKGROUND_RUNS = {
-  look: { skill: 'proposals', args: undefined },
-  refresh: { skill: 'sync', args: 'brain' }
-} as const;
+export const UNKEPT_RUNS = [
+  { skill: 'proposals', args: undefined, throwaway: false },
+  { skill: 'sync', args: 'brain', throwaway: false },
+  { skill: 'ask', args: undefined, throwaway: true }
+] as const;
 
-/**
- * Skills whose exchanges the brain never keeps, whoever starts them: what they answer is throwaway, and the operator
- * keeps an answer only by capturing it.
- */
-const THROWAWAY_SKILLS = ['ask'] as const;
+export type UnkeptRun = (typeof UNKEPT_RUNS)[number];
 
-/** Whether a skill, named `<plugin>:<skill>` as a host records it, is one whose exchanges the brain never keeps. */
+/** Whether a skill, named `<plugin>:<skill>` as a host records it, is throwaway whoever runs it. */
 export const isThrowawaySkill = (name: string, plugin: string): boolean =>
-  THROWAWAY_SKILLS.some((skill) => name === `${plugin}:${skill}`);
+  UNKEPT_RUNS.some((run) => run.throwaway && name === `${plugin}:${run.skill}`);

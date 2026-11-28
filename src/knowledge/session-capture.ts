@@ -14,7 +14,7 @@
 import { isThrowawaySkill } from '../../mods/shared/background';
 import { FOLDERS, KNOWLEDGE, PLUGIN_NAME, isInitialized } from '@/config';
 import type { HostName } from '@/hosts/contract';
-import { backgroundByText, isBackgroundRun, isCaveatOnly, isThrowawayRun } from '@/hosts/claude-transcript';
+import { backgroundByText, isCaveatOnly, unkeptRun } from '@/hosts/claude-transcript';
 import { ENTRY_SEPARATOR, escapeTurnMarkers, formatEntryHeader } from '@/knowledge/session-format';
 import {
   adoptLegacyKey,
@@ -112,13 +112,9 @@ const claudeExtractor: Extractor = (transcriptPath) => {
     const text = claudeContentToText(msg.content).trim();
     if (stamped && role === 'user' && typeof entry.turnOrigin === 'string') {
       const { origin } = entry;
-      background =
-        (isRecord(origin) &&
-          origin.kind === 'plugin' &&
-          origin.name === PLUGIN_NAME &&
-          origin.asUser !== true &&
-          isBackgroundRun(text, PLUGIN_NAME)) ||
-        isThrowawayRun(text, PLUGIN_NAME);
+      const run = unkeptRun(text, PLUGIN_NAME);
+      const byPlugin = isRecord(origin) && origin.kind === 'plugin' && origin.name === PLUGIN_NAME && origin.asUser !== true;
+      background = run !== undefined && (run.throwaway || byPlugin);
     }
     if (!text) continue;
     if (text.startsWith('<system-reminder>') || text.startsWith('<command-name>')) continue;
@@ -129,7 +125,7 @@ const claudeExtractor: Extractor = (transcriptPath) => {
     const quiet = background || (role === 'user' && isCaveatOnly(text));
     turns.push(role === 'assistant' && model ? { role, text, model, background: quiet } : { role, text, background: quiet });
   }
-  const opensThrowaway = (turn: TranscriptTurn) => isThrowawayRun(turn.text, PLUGIN_NAME);
+  const opensThrowaway = (turn: TranscriptTurn) => unkeptRun(turn.text, PLUGIN_NAME)?.throwaway === true;
   if (stamped) {
     return asThread(turns, opensThrowaway);
   }

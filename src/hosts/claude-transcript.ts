@@ -1,4 +1,4 @@
-import { BACKGROUND_RUNS, isThrowawaySkill } from '../../mods/shared/background';
+import { UNKEPT_RUNS, type UnkeptRun } from '../../mods/shared/background';
 import { HOST_NAMES } from '@/hosts/contract';
 import {
   ENTRY_SPLIT_RE,
@@ -17,29 +17,20 @@ const SKILL_BODY = /^Base directory for this skill:/;
 const CAVEAT_ONLY = /^<local-command-caveat>[\s\S]*<\/local-command-caveat>\s*$/;
 const ROLE_RE = new RegExp(`^${TURN_MARKER} ?`);
 
-/** Whether a turn's text is Claude Code's record of running one of this plugin's background runs. */
-export const isBackgroundRun = (text: string, plugin: string): boolean => {
+/** The run the brain never keeps that a turn's text records Claude Code running, if it records one. */
+export const unkeptRun = (text: string, plugin: string): UnkeptRun | undefined => {
   const command = COMMAND_RE.exec(text)?.[1] ?? '';
-  if (!command.startsWith(`${plugin}:`)) {
-    return false;
-  }
   const args = (ARGS_RE.exec(text)?.[1] ?? '').trim();
-  return Object.values(BACKGROUND_RUNS).some(
-    (run) => command === `${plugin}:${run.skill}` && (run.args === undefined || run.args === args)
-  );
+  return UNKEPT_RUNS.find((run) => command === `${plugin}:${run.skill}` && (run.args === undefined || run.args === args));
 };
-
-/** Whether a turn's text is Claude Code's record of running a skill whose exchanges the brain never keeps. */
-export const isThrowawayRun = (text: string, plugin: string): boolean =>
-  isThrowawaySkill(COMMAND_RE.exec(text)?.[1] ?? '', plugin);
 
 /** Claude Code's note before a local command such as /clear: alone in a turn, it says nothing. */
 export const isCaveatOnly = (text: string): boolean => CAVEAT_ONLY.test(text);
 
 /**
- * Which turns belong to one of this plugin's background runs or a throwaway skill's exchange, judged from their text,
- * for logs and transcripts that don't record who started each prompt: the run's command, the skill text after it, and
- * every reply until the operator speaks again. A turn that is only the local-command note counts too.
+ * Which turns belong to a run the brain never keeps, judged from their text, for logs and transcripts that don't record
+ * who started each prompt: the run's command, the skill text after it, and every reply until the operator speaks
+ * again. A turn that is only the local-command note counts too.
  */
 export const backgroundByText = (turns: readonly { role: string; text: string }[], plugin: string): boolean[] =>
   turns.reduce<{ flags: boolean[]; inRun: boolean }>(
@@ -48,7 +39,7 @@ export const backgroundByText = (turns: readonly { role: string; text: string }[
         flags.push(true);
         return { flags, inRun };
       }
-      const opensRun = turn.role === 'user' && (isBackgroundRun(turn.text, plugin) || isThrowawayRun(turn.text, plugin));
+      const opensRun = turn.role === 'user' && unkeptRun(turn.text, plugin) !== undefined;
       const run = opensRun || (inRun && (turn.role !== 'user' || SKILL_BODY.test(turn.text)));
       flags.push(run);
       return { flags, inRun: run };
