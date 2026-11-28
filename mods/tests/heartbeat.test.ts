@@ -977,13 +977,24 @@ describe('brain refresh', () => {
     expect(await drawnBand($)).toContain('skipped · the brain refresh is still running');
   });
 
-  test('a due refresh with nothing written since the last one waits, and an idle home skips the look too', async ($, on) => {
+  test('a due refresh with nothing waiting to compile waits, and the tick only looks', async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;
-    host.status.refreshedAt = new Date(NOW + 10 * MINUTE).toISOString();
-    host.transcripts = { 'session-9': NOW };
+    host.compilePending = { sessions: 0, feedback: 0, inbox: 0 };
     await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([]);
+    expect(runsOf(host)).toEqual([LOOK]);
+    await ended($, QUIET);
+    host.compilePending = { sessions: 1, feedback: 0, inbox: 0 };
+    await host.clock.advance(55 * MINUTE);
+    expect(runsOf(host), 'a session was saved for compiling').toEqual([LOOK, REFRESH]);
+  });
+
+  test('a backlog that cannot be read holds the refresh, and the tick only looks', async ($, on) => {
+    const { host } = await bound($, on);
+    host.status.refreshDue = true;
+    host.failing.push('compile status');
+    await host.clock.advance(55 * MINUTE);
+    expect(runsOf(host)).toEqual([LOOK]);
   });
 
   test('an idle home gets no refresh, even a due one with something to absorb, until a session writes again', async ($, on) => {

@@ -128,6 +128,17 @@ export const parseStatus = (stdout: string): HeartbeatStatus | null => {
   }
 };
 
+/**
+ * Whether `compile status` names anything waiting to be compiled: a saved session, new feedback, or an inbox item.
+ */
+export const hasBacklog = (stdout: string): boolean => {
+  try {
+    return Object.values(record(record(JSON.parse(stdout)).pending)).some((count) => typeof count === 'number' && count > 0);
+  } catch {
+    return false;
+  }
+};
+
 const LOG_SIZE = 3;
 
 // A skip that repeats the newest one folds into it, so a quiet night is one line, not the whole log.
