@@ -437,6 +437,43 @@ const operatorLogin = (given: string | undefined): string => {
   return raw;
 };
 
+/**
+ * Everything on one repo waiting on the operator, read and classified: what `github_sweep` returns before it is
+ * reduced to counts or wrapped as untrusted text.
+ */
+export const sweepRepo = async ({
+  repo,
+  login,
+  since,
+  windowDays
+}: { repo?: string; login?: string; since?: string; windowDays?: number }): Promise<Sweep> => {
+  const target = await resolveRepo(repo);
+  const user = operatorLogin(login);
+  const from = sinceOf(since);
+  const after = daysAgoDate(windowDays ?? 21);
+  const queries = [
+    `is:pr is:open author:${user}`,
+    `is:pr is:open review-requested:${user}`,
+    `is:pr is:open involves:${user} -author:${user} updated:>=${after}`,
+    `is:issue is:open assignee:${user}`,
+    `is:issue is:open author:${user}`,
+    `is:issue is:open involves:${user} -author:${user} -assignee:${user} updated:>=${after}`
+  ];
+  const results = await Promise.all(queries.map(async (query) => ({ query, ...(await search(target, query)) })));
+  const nodes = results.flatMap((result) => result.nodes);
+  return classify({
+    login: user,
+    repo: target,
+    since: from,
+    fetchedAt: new Date().toISOString(),
+    prs: unique(nodes.filter((node): node is PrNode => node.__typename === 'PullRequest')),
+    issues: unique(nodes.filter((node): node is IssueNode => node.__typename === 'Issue')),
+    truncated: results
+      .filter((result) => result.more)
+      .map((result) => `search "${result.query}" has more than ${SEARCH_LIMIT} results`)
+  });
+};
+
 export const tools: ToolDef[] = [
   defineTool({
     name: 'github_sweep',
@@ -459,36 +496,12 @@ export const tools: ToolDef[] = [
         .describe('Numbers only (owed, new, from bots, reviews, re-reviews, pending, own conflicts), no comment text.')
     },
     handler: async ({ repo, login, since, windowDays, counts }) => {
-      const target = await resolveRepo(repo);
-      const user = operatorLogin(login);
-      const from = sinceOf(since);
-      const after = daysAgoDate(windowDays ?? 21);
-      const queries = [
-        `is:pr is:open author:${user}`,
-        `is:pr is:open review-requested:${user}`,
-        `is:pr is:open involves:${user} -author:${user} updated:>=${after}`,
-        `is:issue is:open assignee:${user}`,
-        `is:issue is:open author:${user}`,
-        `is:issue is:open involves:${user} -author:${user} -assignee:${user} updated:>=${after}`
-      ];
-      const results = await Promise.all(queries.map(async (query) => ({ query, ...(await search(target, query)) })));
-      const nodes = results.flatMap((result) => result.nodes);
-      const sweep = classify({
-        login: user,
-        repo: target,
-        since: from,
-        fetchedAt: new Date().toISOString(),
-        prs: unique(nodes.filter((node): node is PrNode => node.__typename === 'PullRequest')),
-        issues: unique(nodes.filter((node): node is IssueNode => node.__typename === 'Issue')),
-        truncated: results
-          .filter((result) => result.more)
-          .map((result) => `search "${result.query}" has more than ${SEARCH_LIMIT} results`)
-      });
+      const sweep = await sweepRepo({ repo, login, since, windowDays });
       const { fetchedAt, truncated } = sweep;
       const body = counts
-        ? { login: user, repo: target, fetchedAt, since: from, counts: tally(sweep), truncated }
+        ? { login: sweep.login, repo: sweep.repo, fetchedAt, since: sweep.since, counts: tally(sweep), truncated }
         : sweep;
-      return untrusted(`github:sweep:${target}`, JSON.stringify(body));
+      return untrusted(`github:sweep:${sweep.repo}`, JSON.stringify(body));
     }
   })
 ];
