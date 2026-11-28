@@ -1,4 +1,4 @@
-import { redrawHome } from '@/adapters';
+import { announceProposals, redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
@@ -73,6 +73,7 @@ export const tools: ToolDef[] = [
         writeProposalLedger(ledger);
         redrawHome(FOLDERS.HOME);
       }
+      announceProposals(added.map(({ title }) => title));
       return {
         added: added.map(({ id, title }) => ({ id, title })),
         refused,

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { NoteContext } from '@/notes/adapter';
 import type { Note } from '@/notes/ledger';
-import { cmuxNotesAdapterWith } from './notes';
+import { cmuxNotesAdapterWith, cmuxProposalsAnnouncerWith } from './notes';
 
 const NOTE: Note = {
   id: 'n-1',
@@ -38,4 +38,24 @@ test('it is available only with cmux installed and a heartbeat in a cmux tab, an
   expect(cmuxNotesAdapterWith(() => ({ ok: true, output: '' }), () => true, () => null).available()).toBe(false);
   expect(cmuxNotesAdapterWith(() => ({ ok: true, output: '' }), () => false, () => PLACE).available()).toBe(false);
   expect(() => ok.deliver?.(NOTE, CONTEXT)).toThrow('not running');
+});
+
+test("added proposals are announced in the heartbeat's tab, one by its title and several by their count", () => {
+  const calls: string[][] = [];
+  const announce = cmuxProposalsAnnouncerWith((args) => (calls.push(args), { ok: true, output: '' }), () => true, () => PLACE);
+  announce(['Draft the reply'], 'Ada');
+  announce(['Draft the reply', 'Run the sync'], 'Ada');
+  expect(calls.map((args) => args.slice(0, 5))).toEqual([
+    ['notify', '--title', 'Ada · Proposal', '--body', 'Draft the reply'],
+    ['notify', '--title', 'Ada · 2 proposals', '--body', 'Draft the reply; Run the sync']
+  ]);
+});
+
+test('nothing is announced without cmux, without a heartbeat tab, or with nothing added', () => {
+  const calls: string[][] = [];
+  const run = (args: string[]) => (calls.push(args), { ok: true, output: '' });
+  cmuxProposalsAnnouncerWith(run, () => false, () => PLACE)(['Draft the reply'], 'Ada');
+  cmuxProposalsAnnouncerWith(run, () => true, () => null)(['Draft the reply'], 'Ada');
+  cmuxProposalsAnnouncerWith(run, () => true, () => PLACE)([], 'Ada');
+  expect(calls).toEqual([]);
 });

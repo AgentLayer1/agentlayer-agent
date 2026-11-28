@@ -4,11 +4,13 @@
  */
 import { cmuxLauncher } from '@/cmux/launcher';
 import { redrawSidebar } from '@/cmux/lifecycle';
-import { cmuxNotesAdapter } from '@/cmux/notes';
+import { cmuxNotesAdapter, cmuxProposalsAnnouncer } from '@/cmux/notes';
 import { macNotesAdapter } from '@/desktop/notify';
 import type { NoteAdapter } from '@/notes/adapter';
 import { reportAdapter } from '@/reports/notes';
 import type { SessionLauncher } from '@/sessions/launch';
+import { agentDisplayName } from '@/shared/agent-name';
+import { log } from '@/shared/log';
 
 /**
  * Every way to open a session beside this one; with none that can reach it, a Start prints what to run by hand.
@@ -26,3 +28,17 @@ const SURFACES: readonly ((home: string) => void)[] = [redrawSidebar];
  * Redraws every surface that shows the home, after a proposal, a note or the heartbeat changed.
  */
 export const redrawHome = (home: string): void => SURFACES.forEach((redraw) => redraw(home));
+
+const ANNOUNCERS: readonly ((titles: readonly string[], agentName: string) => void)[] = [cmuxProposalsAnnouncer];
+
+/**
+ * Tells the operator new proposals are waiting, wherever an announcer reaches them; one that fails is logged.
+ */
+export const announceProposals = (titles: readonly string[]): void =>
+  ANNOUNCERS.forEach((announce) => {
+    try {
+      announce(titles, agentDisplayName());
+    } catch (error) {
+      log.with('proposals').warn(`The new proposals weren't announced: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  });

@@ -4,12 +4,22 @@ import type { NoteAdapter } from '@/notes/adapter';
 import type { SessionPlace } from '@/sessions/launch';
 import { callCmux, CMUX_APP, type CmuxCall } from './app';
 
+type Run = (args: string[]) => CmuxCall;
+
+// A desktop notification cmux ties to the heartbeat's tab, so opening it lands there.
+const notifyTab = (run: Run, tab: SessionPlace, title: string, body: string): void => {
+  const place = ['--surface', tab.surfaceId, '--workspace', tab.workspaceId, '--desktop', 'true'];
+  const result = run(['notify', '--title', title, '--body', body, ...place]);
+  if (!result.ok) {
+    throw new Error(result.output || 'cmux didn’t take the notification.');
+  }
+};
+
 /**
- * Notes through cmux, over a given runner so a test can watch the calls: a desktop notification that cmux ties to
- * the heartbeat's tab, so opening it lands there.
+ * Notes through cmux, over a given runner so a test can watch the calls.
  */
 export const cmuxNotesAdapterWith = (
-  run: (args: string[]) => CmuxCall,
+  run: Run,
   installed: () => boolean,
   heartbeatTab: () => SessionPlace | null
 ): NoteAdapter => ({
@@ -21,16 +31,31 @@ export const cmuxNotesAdapterWith = (
     if (!tab) {
       throw new Error('The heartbeat has no cmux tab.');
     }
-    const args = ['notify', '--title', `${agentName} · Note`, '--body', note.title];
-    const place = ['--surface', tab.surfaceId, '--workspace', tab.workspaceId, '--desktop', 'true'];
-    const result = run([...args, ...place]);
-    if (!result.ok) {
-      throw new Error(result.output || 'cmux didn’t take the notification.');
-    }
+    notifyTab(run, tab, `${agentName} · Note`, note.title);
   }
 });
 
 export const cmuxNotesAdapter = cmuxNotesAdapterWith(
+  callCmux,
+  () => existsSync(CMUX_APP),
+  () => placeOf(readHeartbeat(), 'cmux')
+);
+
+/**
+ * Tells the operator in the heartbeat's cmux tab that proposals were added; nothing where cmux or the tab isn't there.
+ */
+export const cmuxProposalsAnnouncerWith =
+  (run: Run, installed: () => boolean, heartbeatTab: () => SessionPlace | null) =>
+  (titles: readonly string[], agentName: string): void => {
+    const tab = heartbeatTab();
+    if (!tab || !installed() || !titles.length) {
+      return;
+    }
+    const what = titles.length === 1 ? 'Proposal' : `${titles.length} proposals`;
+    notifyTab(run, tab, `${agentName} · ${what}`, titles.join('; '));
+  };
+
+export const cmuxProposalsAnnouncer = cmuxProposalsAnnouncerWith(
   callCmux,
   () => existsSync(CMUX_APP),
   () => placeOf(readHeartbeat(), 'cmux')
