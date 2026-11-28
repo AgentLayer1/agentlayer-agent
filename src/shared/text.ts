@@ -3,6 +3,12 @@ import { readFile } from 'node:fs/promises';
 
 export const toLf = (text: string): string => text.replace(/\r\n/g, '\n');
 
+/** Text a tool hands back, cut to a character budget with the cut said, so the model knows to ask for more. */
+export const clip = (text: string, maxChars: number): string =>
+  text.length <= maxChars
+    ? text
+    : `${text.slice(0, maxChars)}\n\n…[truncated at ${maxChars} of ${text.length} chars — pass a larger limit or narrow the request]`;
+
 /**
  * A text file with LF line endings, whatever it was saved with: Git for Windows checks files out
  * with CRLF by default, and editors on Windows keep or add it.

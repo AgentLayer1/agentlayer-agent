@@ -27,6 +27,7 @@ import { RUNTIME_DIR } from '@/shared/naming';
 import { env, envWithoutSecrets, GITHUB_TOKEN_KEY, githubTokenKeyFor, githubTokenKeys, isGitHubTokenKey } from '@/shared/env';
 import { log } from '@/shared/log';
 import { expandTilde } from '@/shared/paths';
+import { clip } from '@/shared/text';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
 import { execFile } from 'node:child_process';
@@ -198,12 +199,6 @@ const ghJson = async (label: string, target: string, args: string[], { allowNonZ
   const stdout = await runGh(target, args, { allowNonZero });
   return untrusted(label, JSON.stringify(JSON.parse(stdout), null, 2));
 };
-
-/** Truncate text payloads (diffs, logs) to a character budget, flagging when clipped. */
-const clip = (text: string, maxChars: number): string =>
-  text.length <= maxChars
-    ? text
-    : `${text.slice(0, maxChars)}\n\n…[truncated at ${maxChars} chars — pass a larger maxChars or narrow the request]`;
 
 /**
  * Branch slots kept current, first local match in each pair winning. Two slots rather than

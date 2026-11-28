@@ -12,11 +12,11 @@ describe('inlinePage', () => {
 
   test('cuts a long page and says where', () => {
     const text = inlinePage('page:x', 'a'.repeat(5_000), 1_000);
-    expect(text).toContain('[cut at 1000 of 5000 characters]');
+    expect(text).toContain('[truncated at 1000 of 5000 chars');
     expect(text.length).toBeLessThan(1_200);
   });
 
   test('leaves a short page whole', () => {
-    expect(inlinePage('page:x', 'short')).not.toContain('[cut at');
+    expect(inlinePage('page:x', 'short')).not.toContain('[truncated at');
   });
 });

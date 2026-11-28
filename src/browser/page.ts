@@ -3,6 +3,7 @@ import { stampedPath } from '@/media/files';
 import { acquireContext, getChromium } from '@/browser/deps';
 import { htmlToMarkdown, renderExtracted } from '@/shared/html-to-markdown';
 import { log } from '@/shared/log';
+import { clip } from '@/shared/text';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
 import { marked } from 'marked';
@@ -25,13 +26,10 @@ type Step = z.infer<typeof StepSchema>;
 const INLINE_DEFAULT_CHARS = 20_000;
 
 /**
- * A captured page handed back as text: wrapped as untrusted, cut at `maxChars` with the cut said out loud.
+ * A captured page handed back as text: cut to `maxChars` with the cut said, and wrapped as untrusted.
  */
-export const inlinePage = (label: string, markdown: string, maxChars = INLINE_DEFAULT_CHARS): string => {
-  const cut = markdown.length > maxChars;
-  const body = cut ? `${markdown.slice(0, maxChars)}\n\n[cut at ${maxChars} of ${markdown.length} characters]` : markdown;
-  return untrusted(label, body);
-};
+export const inlinePage = (label: string, markdown: string, maxChars = INLINE_DEFAULT_CHARS): string =>
+  untrusted(label, clip(markdown, maxChars));
 
 function captureFilename(action: string, ext: string, name?: string): string {
   mkdirSync(BROWSER.CAPTURES_DIR, { recursive: true });
