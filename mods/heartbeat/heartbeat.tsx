@@ -574,7 +574,7 @@ async function heartbeat($: EngineInterface, args: string): Promise<string> {
 // shows what it changed on the dashboard and sidebar.
 async function ended($: EngineInterface, kind: RunKind, reason: string, answer: string): Promise<void> {
   const [state, now] = await Promise.all([read($, beat), $.clock.now()]);
-  const line = closingLine(answer) || 'done';
+  const line = state.runs?.[kind]?.line || closingLine(answer) || 'done';
   const answered = reason === 'answer';
   await endRun($, kind, answered);
   if (kind === 'scout') {
@@ -597,10 +597,25 @@ async function ended($: EngineInterface, kind: RunKind, reason: string, answer: 
       await update($, beat, (current) => ({ ...current, ...facts(status) }));
     }
     await runCli($, ['dashboard']).catch(() => undefined);
+    if (answered) {
+      await rememberWhatTheLookLeft($);
+    }
     // Asked for with /heartbeat now in another session, where no band shows it.
     if (!state.isHeartbeat) {
       void $.ui.toast(answered ? line : `The look stopped (${reason}).`);
     }
+  });
+}
+
+// A look that added or retired cards changed what the next one reads, so the next is compared with what this one left,
+// not with what it found; one that can't be read is forgotten, and the next tick looks.
+async function rememberWhatTheLookLeft($: EngineInterface): Promise<void> {
+  const left = await runCli($, ['heartbeat', 'brief', '--kind=look']).then(parseRunBrief, () => null);
+  await update($, beat, (current) => {
+    if (!current.lastLook) {
+      return current;
+    }
+    return { ...current, lastLook: left ? { ...current.lastLook, fingerprint: left.fingerprint } : undefined };
   });
 }
 
@@ -724,6 +739,20 @@ export const registerHeartbeat = (on: On): void => {
     }
     return run.agent === 'brain-refresh' && tool === 'Bash' ? next(e) : { decision: 'allow' };
   }).catch(($, e, next) => next(e));
+
+  // An agent ends by handing its report back rather than with an answer, so its one line is read off that call.
+  on('tool.call', { tool: /^SubagentHandback$/ }, async ($, e, next) => {
+    const result = await next(e);
+    const message = 'message' in e && typeof e.message === 'string' ? e.message : '';
+    const kind = message ? runKindOf(await read($, beat), e.agentId) : undefined;
+    if (kind) {
+      await update($, beat, (current) => {
+        const run = current.runs?.[kind];
+        return run ? { ...current, runs: { ...current.runs, [kind]: { ...run, line: closingLine(message) } } } : current;
+      });
+    }
+    return result;
+  });
 
   on('turn.complete', { reason: TURN_REASONS }, async ($, e, next) => {
     const kind = runKindOf(await read($, beat), e.agentId);

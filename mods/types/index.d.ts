@@ -155,6 +155,8 @@ export interface HeartbeatRun {
   agent: string;
   /** For the web scout, the private names its searches and fetches may not carry. */
   privateNames?: string[];
+  /** The one line its report ended on, once it handed the report back. */
+  line?: string;
 }
 
 /** The heartbeat session's own bookkeeping, and the token it is the heartbeat by. */

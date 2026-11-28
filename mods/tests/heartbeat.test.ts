@@ -482,6 +482,36 @@ describe('looks in an agent', () => {
     expect(runsOf(host)).toEqual([LOOK]);
   });
 
+  test("a look that changed what it reads is compared with what it left, so the next tick skips", async ($, on) => {
+    const { host } = heartbeatHost(on);
+    host.lookFingerprint = 'before';
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    // The look added proposals, so what it reads at its end is not what it read at its start.
+    host.lookFingerprint = 'after';
+    await ended($, 'Proposed 2: Draft the reply; Run the sync.');
+    await host.clock.settle();
+    host.spawned.length = 0;
+    await host.clock.advance(55 * MINUTE);
+    expect(runsOf(host)).toEqual([]);
+    expect(await drawnBand($)).toContain('skipped · nothing changed since the 09:00 look');
+  });
+
+  test("an agent that ends by handing its report back gives the band that line, and the look after a refresh gets it", async ($, on) => {
+    const { host } = await bound($, on);
+    host.status.refreshDue = true;
+    await host.clock.advance(55 * MINUTE);
+    const line = '🧠 Brain refreshed: compiled 2, lint fixed 0, flywheel closed 0, stalled 1, ab-012 (9d).';
+    // A call from an agent's loop carries its agentId, which the kit's typed literal leaves out.
+    const handback = { tool: 'SubagentHandback' as const, message: `Done.\n\n${line}`, agentId: REFRESH_ID };
+    await $.tool.call(handback);
+    await ended($, '', REFRESH_ID);
+    await host.clock.settle();
+    expect(host.spawned[1]?.prompt).toBe(`Look. Refreshed: ${line}`);
+    expect(await drawnBand($)).toContain(`|↻|${line}`);
+  });
+
   test('a look the operator asks for runs even when nothing changed', async ($, on) => {
     const { host } = heartbeatHost(on);
     host.lookFingerprint = 'same';
