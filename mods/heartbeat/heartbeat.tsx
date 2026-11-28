@@ -59,7 +59,7 @@ const NO_PRIVATE_NAME = "The scout's searches and fetches never carry a name fro
 const SCOUT_REFUSED = "Only the heartbeat starts its scouting agents, on a brief its code writes; a prompt a model wrote could carry the home's private facts to the web.";
 const SCOUT_REPORT_KEPT = "A scouting agent's notes are in the notes list; its report stays out of this conversation.";
 
-// Kept in session state, which outlives a /clear and a reload of this module, unlike its own variables.
+// Kept in session state, which outlives a reload of this module, unlike its own variables; a /clear empties it.
 const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { wokeOn: '', owner: '' });
 // The queue feature's state, whose isBusy says a main-loop turn runs; the heartbeat only reads it.
 const QUEUE_IDLE: Queue = { pending: [], isBusy: false, isPaused: false };
@@ -241,9 +241,10 @@ async function wake($: EngineInterface, now: number, status: HeartbeatStatus, re
   const { wokeOn } = await read($, beat);
   const clears = refresh || (wokeOn !== '' && wokeOn !== today);
   if (clears) {
-    const clearedId = await $.session.id();
-    await update($, beat, (current) => ({ ...current, clearedId, awaiting: [] }));
+    const [kept, clearedId] = await Promise.all([read($, beat), $.session.id()]);
     await $.command.run({ command: 'clear' });
+    // The clear starts the new conversation's session state empty, so the heartbeat carries its own across it.
+    await update($, beat, () => ({ ...kept, clearedId, awaiting: [] }));
   }
   if (refresh) {
     refreshTry = { at: now, isRetry: insideRetryWindow(refreshTry.at, now) };
@@ -333,10 +334,18 @@ const facts = (status: HeartbeatStatus) => ({
   refreshedAt: refreshedMs(status)
 });
 
-const seen = (status: Bound, now: number) => ({ nextAt: now + status.heartbeat.everyMinutes * MINUTE_MS, ...facts(status) });
+// Everything that marks this tab the heartbeat, so a tick after the operator's own /clear, which empties session state,
+// puts it back.
+const held = (status: Bound, now: number) => ({
+  isHeartbeat: true,
+  everyMinutes: status.heartbeat.everyMinutes,
+  zone: status.timezone,
+  nextAt: now + status.heartbeat.everyMinutes * MINUTE_MS,
+  ...facts(status)
+});
 
 async function ticked($: EngineInterface, status: Bound, now: number, skipped = ''): Promise<void> {
-  await update($, beat, (current) => ({ ...current, ...seen(status, now) }));
+  await update($, beat, (current) => ({ ...current, ...held(status, now) }));
   if (skipped) {
     await note($, { at: now, kind: 'skip', text: skipped });
   }
@@ -446,17 +455,10 @@ async function arm($: EngineInterface): Promise<Bound | null> {
     await update($, beat, (current) => ({ ...current, isHeartbeat: false }));
     return null;
   }
-  const { everyMinutes } = status.heartbeat;
   const now = await $.clock.now();
-  startLooks($, everyMinutes);
+  startLooks($, status.heartbeat.everyMinutes);
   startRedraw($);
-  await update($, beat, (current) => ({
-    ...current,
-    isHeartbeat: true,
-    everyMinutes,
-    zone: status.timezone,
-    ...seen(status, now)
-  }));
+  await update($, beat, (current) => ({ ...current, ...held(status, now) }));
   return status;
 }
 
