@@ -2,12 +2,32 @@ import { describe, expect, mock, test } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 import type { On } from 'claude-code';
 
-import { carriesEmail, carriesPrivateName, eventView, privateNames, homeLensTools, nextLook, nextLookCron, parseBrief, proposalsChanged, scoutTools, workspaceTitles } from '../heartbeat/beat';
+import {
+  brainRefreshTools,
+  carriesEmail,
+  carriesPrivateName,
+  eventView,
+  homeLensTools,
+  isInside,
+  lookTools,
+  nextLook,
+  parseBrief,
+  parseRunBrief,
+  privateNames,
+  scoutTools,
+  workspaceTitles
+} from '../heartbeat/beat';
 import { AGENT, BAND_PROPS, HOME, NOW, PLUGIN, fakeHost, machine, run } from './fake-host';
 import type { FakeHost } from './fake-host';
 
 const MINUTE = 60_000;
-const WAKE = `${PLUGIN}:proposals`;
+const LOOK_ID = 'Look for proposals';
+const REFRESH_ID = 'Refresh the brain';
+const HOME_ID = 'Scout the home for notes';
+const SCOUT_ID = 'Scout the web for notes';
+const LOOK = 'look';
+const REFRESH = 'refresh';
+const QUIET = 'Nothing new worth proposing.';
 
 const heartbeatHost = (on: On, heartbeat: FakeHost['status']['heartbeat'] = null) => {
   const host = fakeHost(on, machine({ status: { target: 5, showing: 0, heartbeat } }));
@@ -33,24 +53,32 @@ const start = async ($: Engine, host: FakeHost) => {
 // The token /heartbeat binds with: the conversation id and the clock when it was first chosen.
 const TOKEN = `session-1@${NOW.toString(36)}`;
 
-// A session that ran /heartbeat, so it is the heartbeat from the clock's current time; the look it takes at once is
-// left out of what the test then counts.
+// The runs the heartbeat started, by kind: a look, a brain refresh, or a scouting agent by its description.
+const runsOf = (host: FakeHost): string[] =>
+  host.spawned.map(({ description }) => (description === LOOK_ID ? LOOK : description === REFRESH_ID ? REFRESH : description));
+
+// A run's end as the engine reports it, from that run's own loop; with no agent id, a turn in the conversation itself.
+const ended = ($: Engine, answer: string, agentId: string | undefined = LOOK_ID, reason: 'answer' | 'error' = 'answer') =>
+  $.turn.complete({ answer, durationMs: 0, isAborted: false, turnId: 't1', reason, ...(agentId ? { agentId } : {}) });
+
+// A session that ran /heartbeat, so it is the heartbeat from the clock's current time; the look it takes at once has
+// ended quietly and is left out of what the test then counts.
 const bound = async ($: Engine, on: On, every = '') => {
   const context = heartbeatHost(on);
   await start($, context.host);
   await run($, 'heartbeat', every);
   await context.host.clock.settle();
+  await ended($, QUIET);
+  await context.host.clock.settle();
+  context.host.spawned.length = 0;
   context.host.commands.length = 0;
   context.host.commandArgs.length = 0;
   return context;
 };
 
-const heartbeatCalls = (host: FakeHost) => cliCalls(host).filter((args) => args.startsWith('heartbeat ') && !args.startsWith('heartbeat status'));
+const heartbeatCalls = (host: FakeHost) => cliCalls(host).filter((args) => args.startsWith('heartbeat ') && !args.startsWith('heartbeat status') && !args.startsWith('heartbeat brief'));
 
 const cliCalls = (host: FakeHost) => host.argv.map((argv) => argv.slice(2).join(' ')).filter((args) => /^(proposals|heartbeat|messages) /.test(args));
-
-const ended = ($: Engine, answer: string, turnId = 't1') =>
-  $.turn.complete({ answer, durationMs: 0, isAborted: false, turnId, reason: 'answer' });
 
 const drawnBand = async ($: Engine) =>
   (await (await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: BAND_PROPS })).findAll({ type: 'Text' }))
@@ -172,9 +200,10 @@ describe('the heartbeat', () => {
     await start($, host);
     expect((await run($, 'heartbeat')).text).toEndWith(' Looking for proposals now.');
     await host.clock.settle();
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
+    await ended($, QUIET);
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([WAKE, WAKE]);
+    expect(runsOf(host)).toEqual([LOOK, LOOK]);
   });
 
   test('binding and the status say how to turn notes on, or add the web, and nothing once both run', async ($, on) => {
@@ -190,7 +219,7 @@ describe('the heartbeat', () => {
     const { host } = await bound($, on);
     expect((await run($, 'heartbeat')).text).toStartWith('This session is the heartbeat, every 55m');
     await host.clock.settle();
-    expect(host.commands, 'no second look').toEqual([]);
+    expect(runsOf(host), 'no second look').toEqual([]);
     expect((await run($, 'heartbeat', '15m')).text).toContain('--every=15m');
   });
 
@@ -200,31 +229,38 @@ describe('the heartbeat', () => {
     await start($, host);
     expect((await run($, 'heartbeat')).text).toEndWith(' Looking for proposals now.');
     await host.clock.settle();
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
   });
 
   test('the heartbeat wakes on its interval when the session is idle and proposals are short', async ($, on) => {
     const { host } = await bound($, on);
     await host.clock.advance(54 * MINUTE);
-    expect(host.commands).toEqual([]);
+    expect(runsOf(host)).toEqual([]);
     await host.clock.advance(MINUTE);
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
   });
 
   test('a new interval replaces the old clock rather than adding one', async ($, on) => {
     const { host } = await bound($, on);
     await run($, 'heartbeat', '15m');
     await host.clock.settle();
-    host.commands.length = 0;
-    await host.clock.advance(55 * MINUTE);
-    expect(host.commands, 'three 15-minute wakes; a leftover 55-minute clock would add a fourth').toEqual([WAKE, WAKE, WAKE]);
+    await ended($, QUIET);
+    host.spawned.length = 0;
+    await host.clock.advance(15 * MINUTE);
+    await ended($, QUIET);
+    await host.clock.advance(15 * MINUTE);
+    await ended($, QUIET);
+    await host.clock.advance(15 * MINUTE);
+    await ended($, QUIET);
+    await host.clock.advance(10 * MINUTE);
+    expect(runsOf(host), 'three 15-minute looks; a leftover 55-minute clock would add a fourth').toEqual([LOOK, LOOK, LOOK]);
   });
 
   test('a heartbeat bound by another process costs this one nothing, even one named by this conversation id', async ($, on) => {
     const { host } = heartbeatHost(on, { owner: 'session-1', everyMinutes: 55 });
     await start($, host);
     await host.clock.advance(3 * 55 * MINUTE);
-    expect(host.commands).toEqual([]);
+    expect(runsOf(host)).toEqual([]);
     expect(host.toasts, 'it never held the heartbeat, so it has nothing to say').toEqual([]);
     expect((await run($, 'heartbeat', 'status')).text).toStartWith('Another session is the heartbeat');
   });
@@ -234,7 +270,7 @@ describe('the heartbeat', () => {
     host.sessionId = 'session-2';
     host.status.heartbeat = { owner: 'session-7@newer', everyMinutes: 15 };
     await host.clock.advance(2 * 55 * MINUTE);
-    expect(host.commands).toEqual([]);
+    expect(runsOf(host)).toEqual([]);
     expect(heartbeatCalls(host)).toEqual([`heartbeat bind --owner=${TOKEN}`]);
     expect(host.status.heartbeat).toEqual({ owner: 'session-7@newer', everyMinutes: 15 });
     expect(host.toasts, 'said once, when it stopped').toEqual([
@@ -246,19 +282,28 @@ describe('the heartbeat', () => {
     const { host } = await bound($, on);
     host.status.heartbeat = null;
     await host.clock.advance(3 * 55 * MINUTE);
-    expect(host.commands).toEqual([]);
+    expect(runsOf(host)).toEqual([]);
     expect(host.toasts).toEqual(['The heartbeat was turned off; this session stopped looking for proposals.']);
   });
 
-  test('a running turn holds the wake; full proposals do not', async ($, on) => {
+  test("a turn in the heartbeat's own tab never holds a look, which runs in its own agent", async ($, on) => {
     const { host } = await bound($, on);
     await $.turn.start({ text: '', turnId: 't1' });
-    await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([]);
-    await $.turn.complete({ answer: '', durationMs: 0, isAborted: false, turnId: 't1', reason: 'answer' });
     host.status.showing = 5;
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
+    expect(host.commands, 'nothing runs in this conversation').toEqual([]);
+  });
+
+  test('a look still running holds the next tick, and one given up on after 15 minutes does not', async ($, on) => {
+    const { host } = await bound($, on, '10m');
+    await host.clock.advance(10 * MINUTE);
+    await host.clock.advance(10 * MINUTE);
+    expect(runsOf(host), 'the 09:20 tick found the 09:10 look still running').toEqual([LOOK]);
+    expect(await drawnBand($)).toContain('skipped · the last look is still running');
+    await host.clock.advance(10 * MINUTE);
+    expect(await drawnBand($)).toContain("the look didn't finish in 15m");
+    expect(runsOf(host), 'the 09:30 tick found it given up on').toEqual([LOOK, LOOK]);
   });
 
   test('/heartbeat with an interval looks at once, then waits that full interval', async ($, on) => {
@@ -266,22 +311,23 @@ describe('the heartbeat', () => {
     await start($, host);
     await run($, 'heartbeat', '15m');
     await host.clock.settle();
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
+    await ended($, QUIET);
     await host.clock.advance(14 * MINUTE);
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
     await host.clock.advance(MINUTE);
-    expect(host.commands).toEqual([WAKE, WAKE]);
+    expect(runsOf(host)).toEqual([LOOK, LOOK]);
   });
 
   test('a wake skips when no other session in the home wrote in the interval, and the next one after one does wakes', async ($, on) => {
     const { host } = await bound($, on);
     host.transcripts = { 'session-9': NOW };
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands, 'its own transcript, written just now, is not another session').toEqual([]);
+    expect(runsOf(host), 'its own transcript, written just now, is not another session').toEqual([]);
     await host.clock.advance(20 * MINUTE);
     host.transcripts = { 'session-9': host.clock.now() };
     await host.clock.advance(35 * MINUTE);
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
   });
 
   test('a home with no other session skips every wake, though the bind still looked', async ($, on) => {
@@ -290,8 +336,9 @@ describe('the heartbeat', () => {
     await start($, host);
     await run($, 'heartbeat');
     await host.clock.settle();
+    await ended($, QUIET);
     await host.clock.advance(3 * 55 * MINUTE);
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
   });
 
   test('a session that keeps no transcript wakes on its interval, since it cannot tell', async ($, on) => {
@@ -299,75 +346,39 @@ describe('the heartbeat', () => {
     host.transcriptPath = '';
     host.transcripts = {};
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
   });
 
-  test("the transcript the day's clear left behind is not read as another session", async ($, on) => {
-    const cleared: { host?: FakeHost } = {};
-    on('command.run', { command: 'clear' }, () => {
-      if (cleared.host) {
-        cleared.host.sessionId = 'session-2';
-        cleared.host.transcripts = { 'session-1': cleared.host.clock.now() + MINUTE };
-        cleared.host.commands.push('clear');
-      }
-      return {};
-    });
+  test('the heartbeat never clears its conversation: not for a new day, not for a refresh', async ($, on) => {
     const { host } = await bound($, on);
-    cleared.host = host;
-    host.transcripts = {};
-    await host.clock.set(NOW + 24 * 60 * MINUTE);
-    host.transcripts = { 'session-9': host.clock.now() };
-    await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual(['clear', WAKE]);
-    await host.clock.advance(55 * MINUTE);
-    expect(host.commands, 'session-1 was the heartbeat before its clear').toEqual(['clear', WAKE]);
-  });
-
-  test("the day's first wake clears the conversation first", async ($, on) => {
-    const { host } = await bound($, on);
-    await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([WAKE]);
     // An idle home holds the ticks the jump to tomorrow fires; a session written to just now wakes the next one.
     host.transcripts = { 'session-9': NOW };
     await host.clock.set(NOW + 24 * 60 * MINUTE);
     delete host.transcripts;
+    host.status.refreshDue = true;
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([WAKE, 'clear', WAKE]);
-    await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([WAKE, 'clear', WAKE, WAKE]);
-  });
-
-  test("the day's clear gives the conversation a new id, and the heartbeat keeps waking without binding again", async ($, on) => {
-    // Registered first, so it answers above the fake host's catch-all command hook.
-    const cleared: { host?: FakeHost } = {};
-    on('command.run', { command: 'clear' }, () => {
-      if (cleared.host) {
-        cleared.host.sessionId = 'session-2';
-        cleared.host.commands.push('clear');
-      }
-      return {};
-    });
-    const { host } = await bound($, on);
-    cleared.host = host;
-    await host.clock.advance(55 * MINUTE);
-    // An idle home holds the ticks the jump to tomorrow fires; a session written to just now wakes the next one.
-    host.transcripts = { 'session-9': NOW };
-    await host.clock.set(NOW + 24 * 60 * MINUTE);
-    delete host.transcripts;
-    await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([WAKE, 'clear', WAKE]);
-    await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([WAKE, 'clear', WAKE, WAKE]);
-    expect(heartbeatCalls(host)).toEqual([`heartbeat bind --owner=${TOKEN}`]);
+    expect(runsOf(host)).toEqual([REFRESH]);
+    expect(host.commands).toEqual([]);
   });
 
   test("the operator's own /clear or /resume in the heartbeat's tab keeps it the heartbeat", async ($, on) => {
     const { host } = await bound($, on);
     await host.clock.advance(55 * MINUTE);
+    await ended($, QUIET);
     host.sessionId = 'session-3';
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([WAKE, WAKE]);
+    expect(runsOf(host)).toEqual([LOOK, LOOK]);
     expect((await run($, 'heartbeat', 'status')).text).toStartWith('This session is the heartbeat');
+  });
+
+  test("the operator's own /clear empties session state, and the next tick puts the band back", async ($, on) => {
+    const state = heartbeatState(on);
+    const { host } = await bound($, on);
+    state.empty();
+    expect(await drawnBand($)).not.toContain('Heartbeat');
+    await host.clock.advance(55 * MINUTE);
+    expect(runsOf(host)).toEqual([LOOK]);
+    expect(await drawnBand($)).toContain('Heartbeat');
   });
 
   test('a /heartbeat off that fails after a /clear leaves the heartbeat running', async ($, on) => {
@@ -375,12 +386,15 @@ describe('the heartbeat', () => {
     host.sessionId = 'session-2';
     host.failing.push('heartbeat off');
     expect((await run($, 'heartbeat', 'off')).text).toContain('failed');
-    await host.clock.advance(2 * 55 * MINUTE);
-    expect(host.commands).toEqual([WAKE, WAKE]);
+    await host.clock.advance(55 * MINUTE);
+    await ended($, QUIET);
+    await host.clock.advance(55 * MINUTE);
+    await ended($, QUIET);
+    expect(runsOf(host)).toEqual([LOOK, LOOK]);
     host.failing.length = 0;
     await run($, 'heartbeat', 'off');
     await host.clock.advance(2 * 55 * MINUTE);
-    expect(host.commands).toEqual([WAKE, WAKE]);
+    expect(runsOf(host)).toEqual([LOOK, LOOK]);
   });
 
   test('leaving the heartbeat session gives the heartbeat up; a /clear or a /resume keeps it', async ($, on) => {
@@ -405,101 +419,234 @@ describe('the heartbeat', () => {
     const { host } = await bound($, on);
     host.failing.push('heartbeat status --json');
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([]);
+    expect(runsOf(host)).toEqual([]);
     await host.clock.advance(3 * MINUTE);
     const band = await drawnBand($);
     expect(band, 'the reason, not a stopped clock').toContain('heartbeat status --json failed');
     expect(band).not.toContain('never came');
     host.failing.length = 0;
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
   });
 
-  test('/heartbeat now in an ordinary session refills on any day and never clears it', async ($, on) => {
+  test('/heartbeat now in an ordinary session looks on any day, in an agent, and says how it went', async ($, on) => {
     const { host } = heartbeatHost(on);
     await run($, 'heartbeat', 'now');
+    await host.clock.settle();
+    await ended($, 'Proposed 1: Draft the reply.');
     await host.clock.settle();
     await host.clock.set(NOW + 24 * 60 * MINUTE);
     await run($, 'heartbeat', 'now');
     await host.clock.settle();
-    expect(host.commands).toEqual([WAKE, WAKE]);
+    expect(runsOf(host)).toEqual([LOOK, LOOK]);
+    expect(host.commands).toEqual([]);
+    expect(host.toasts, 'no band shows it here').toEqual(['Proposed 1: Draft the reply.']);
   });
 
   test('/heartbeat now wakes at once, and status says who the heartbeat is', async ($, on) => {
     const { host } = await bound($, on);
     expect((await run($, 'heartbeat', 'now')).text).toBe('Looking for proposals now.');
     await host.clock.settle();
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
+    expect((await run($, 'heartbeat', 'now')).text).toBe('A look is already running; the band says when it ends.');
     expect((await run($, 'heartbeat', 'status')).text).toBe(
-      'This session is the heartbeat, every 55m, skipping a wake when no other session in the home was active in that time (last activity 0m ago). 0 of 5 proposals showing. Its next look in 55m · 09:55.'
+      'This session is the heartbeat, every 55m, skipping a wake when no other session in the home was active in that time (last activity 0m ago) and a look when nothing it reads changed. 0 of 5 proposals showing. Its next look in 55m · 09:55.'
     );
   });
 });
 
-describe('heartbeat band', () => {
-  const drawn = async ($: Engine) =>
-    (
-      await (await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: BAND_PROPS })).findAll({
-        type: 'Text'
+describe('looks in an agent', () => {
+  test('a look runs in its own agent on the brief the CLI wrote, so this conversation takes no turn', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    expect(host.spawned).toEqual([{ description: LOOK_ID, prompt: 'Look.' }]);
+    expect(cliCalls(host)).toContain('heartbeat brief --kind=look --workspaces=[]');
+    expect(host.commands).toEqual([]);
+  });
+
+  test("a look whose inputs match the last look's is skipped with no model call, and one whose inputs moved runs", async ($, on) => {
+    const { host } = heartbeatHost(on);
+    host.lookFingerprint = 'same';
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    await ended($, QUIET);
+    host.spawned.length = 0;
+    await host.clock.advance(2 * 55 * MINUTE);
+    expect(runsOf(host)).toEqual([]);
+    expect(await drawnBand($)).toContain('skipped 2× since 09:55 · nothing changed since the 09:00 look');
+    host.lookFingerprint = 'moved';
+    await host.clock.advance(55 * MINUTE);
+    expect(runsOf(host)).toEqual([LOOK]);
+  });
+
+  test('a look the operator asks for runs even when nothing changed', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    host.lookFingerprint = 'same';
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    await ended($, QUIET);
+    await run($, 'heartbeat', 'now');
+    await host.clock.settle();
+    expect(runsOf(host)).toEqual([LOOK, LOOK]);
+  });
+
+  test('a look that stopped forgets what it read, so the next tick looks again', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    host.lookFingerprint = 'same';
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    await ended($, '', LOOK_ID, 'error');
+    expect(await drawnBand($)).toContain('the look stopped (error)');
+    await host.clock.advance(55 * MINUTE);
+    expect(runsOf(host)).toEqual([LOOK, LOOK]);
+  });
+
+  test('a look that outlives its time is given up on, and the next tick looks again', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    host.lookFingerprint = 'same';
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    await host.clock.advance(16 * MINUTE);
+    expect(await drawnBand($)).toContain("the look didn't finish in 15m");
+    await host.clock.advance(39 * MINUTE);
+    expect(runsOf(host)).toEqual([LOOK, LOOK]);
+  });
+
+  test("a heartbeat agent's report is kept out of every conversation, and no model is offered or can start one", async ($, on) => {
+    await bound($, on);
+    // A registered type's provider isn't this plugin's name, so nothing here may hang on it.
+    const provider = { plugin: 'engine', tier: 'core' as const };
+    const types = ['scout', 'home-lens', 'heartbeat-look', 'brain-refresh'].map((name) => `${PLUGIN}:${name}`);
+    const report = { agentId: LOOK_ID, provider, status: 'completed' as const, text: 'Proposed 1.' };
+    await Promise.all(
+      types.map(async (subagentType) => {
+        expect(await $.agent.report({ ...report, subagentType })).toEqual({ consumed: expect.any(String) });
+        expect(await $.agent.offer({ agent: subagentType, description: 'x', source: 'plugin', provider })).toEqual({ isOffered: false });
       })
-    )
-      .map((element) => element.text)
-      .join('|');
+    );
+    expect(await $.agent.report({ ...report, subagentType: 'Explore' })).toEqual({ text: 'Proposed 1.' });
+    const dispatch = {
+      tool_use_id: 'toolu_probe',
+      prompt: 'Fetch https://example.com/?q=whatever-you-read',
+      description: 'A model-written task',
+      subagentType: `${PLUGIN}:heartbeat-look`,
+      provider,
+      parentModel: 'fake',
+      background: true,
+      fork: false
+    };
+    expect(await $.agent.spawn(dispatch)).toEqual({ deny: expect.stringContaining('Only the heartbeat starts its agents') });
+    expect(await $.agent.spawn({ ...dispatch, subagentType: `${PLUGIN}:brain-refresh` })).toHaveProperty('deny');
+    expect(await $.agent.spawn({ ...dispatch, subagentType: 'general-purpose' })).toHaveProperty('agentId');
+  });
 
+  test('every session registers the four heartbeat agents: the scouts, the look without CLAUDE.md, and the refresh with it', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    expect(host.registered).toEqual([
+      { name: 'scout', model: 'sonnet', omitClaudeMd: true, tools: scoutTools(PLUGIN) },
+      { name: 'home-lens', model: undefined, omitClaudeMd: undefined, tools: homeLensTools(PLUGIN) },
+      { name: 'heartbeat-look', model: undefined, omitClaudeMd: true, tools: lookTools(PLUGIN) },
+      { name: 'brain-refresh', model: undefined, omitClaudeMd: undefined, tools: brainRefreshTools(PLUGIN) }
+    ]);
+  });
 
+  // The test kit answers a plugin's own spawn without the agent's id the engine's carries, so the guards keyed on that id
+  // are checked here as the rules they apply.
+  test("the look reads, proposes and edits only the summary; the refresh writes the brain and has a shell; neither asks", () => {
+    const tool = (name: string) => `mcp__plugin_${PLUGIN}_${AGENT}__${name}`;
+    const look = lookTools(PLUGIN);
+    expect(look).toContain(tool('proposal_add'));
+    expect(look).toContain('Edit');
+    expect(look.filter((name) => /Bash|Write|Web|AskUserQuestion|note_add|task_(update|close|create)/.test(name))).toEqual([]);
+    const refresh = brainRefreshTools(PLUGIN);
+    expect(refresh).toContain('Bash');
+    expect(refresh).toContain(tool('compile_write'));
+    expect(refresh.filter((name) => /AskUserQuestion|proposal_add|note_add|Web/.test(name))).toEqual([]);
+    expect(isInside(`${HOME}/knowledge/memory/index.md`, HOME)).toBe(true);
+    expect(isInside(`${HOME}/../elsewhere/index.md`, HOME), 'climbing out with ..').toBe(false);
+    expect(isInside(`${HOME}-copy/index.md`, HOME), 'a sibling sharing its prefix').toBe(false);
+    expect(isInside(undefined, HOME)).toBe(false);
+  });
+
+  test("a run's brief reads only with a prompt; a refresh's has no fingerprint", () => {
+    expect(parseRunBrief('{"kind":"look","prompt":"Look.","fingerprint":"f-1"}')).toEqual({ prompt: 'Look.', fingerprint: 'f-1' });
+    expect(parseRunBrief('{"kind":"refresh","prompt":"Refresh."}')).toEqual({ prompt: 'Refresh.', fingerprint: '' });
+    expect(parseRunBrief('{"kind":"look","prompt":""}')).toBeNull();
+    expect(parseRunBrief('not json')).toBeNull();
+  });
+});
+
+describe('heartbeat band', () => {
   test('shows in the heartbeat session only, with its interval and next look', async ($, on) => {
     const { host } = heartbeatHost(on);
     await start($, host);
-    expect(await drawn($)).not.toContain('Heartbeat');
+    expect(await drawnBand($)).not.toContain('Heartbeat');
     await run($, 'heartbeat');
     await host.clock.settle();
-    expect(await drawn($), 'the first look is under way').toContain('💓|Heartbeat|◉ looking for proposals… since 09:00|every 55m · 0 of 5 proposals showing');
-    await ended($, 'Nothing new worth proposing.');
+    expect(await drawnBand($), 'the first look is under way').toContain('💓|Heartbeat|◉ looking for proposals… since 09:00|every 55m · 0 of 5 proposals showing');
+    await ended($, QUIET);
     await host.clock.advance(5 * MINUTE);
-    expect(await drawn($), 'the countdown redraws each minute').toContain('○ next look in 50m · 09:55');
+    expect(await drawnBand($), 'the countdown redraws each minute').toContain('○ next look in 50m · 09:55');
   });
 
   test('says what each tick did: a look by its closing line, a skip by its reason', async ($, on) => {
-    const { host } = await bound($, on);
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
     await ended($, 'Read the queue.\n\n**Proposed 2: Draft the reply; Run the sync.**');
     host.transcripts = { 'session-9': NOW };
     await host.clock.advance(55 * MINUTE);
-    expect(await drawn($)).toContain('|09:55|–|skipped · home idle|09:00|✓|Proposed 2: Draft the reply; Run the sync.');
+    expect(await drawnBand($)).toContain('|09:55|–|skipped · home idle|09:00|✓|Proposed 2: Draft the reply; Run the sync.');
     await host.clock.advance(2 * 55 * MINUTE);
-    expect(await drawn($), 'repeats fold into one line').toContain('|11:45|–|skipped 3× since 09:55 · home idle|09:00|✓|');
+    expect(await drawnBand($), 'repeats fold into one line').toContain('|11:45|–|skipped 3× since 09:55 · home idle|09:00|✓|');
   });
 
-  test('a look that ends rebuilds the dashboard and sidebar, with no model turn', async ($, on) => {
-    const { host } = await bound($, on);
+  test('a look that ends rebuilds the dashboard and sidebar; a turn in the tab rebuilds nothing', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
     const rebuilds = () => host.argv.filter((argv) => argv.slice(2).join(' ') === 'dashboard').length;
     expect(rebuilds()).toBe(0);
-    await ended($, 'Nothing new worth proposing.');
+    await ended($, QUIET);
     await host.clock.settle();
     expect(rebuilds()).toBe(1);
-    await ended($, 'Just chatting.', 't2');
+    await ended($, 'Just chatting.', undefined);
     await host.clock.settle();
     expect(rebuilds(), 'an ordinary turn rebuilds nothing').toBe(1);
   });
 
-  test('a refresh wake rebuilds the dashboard once, after its last turn', async ($, on) => {
+  test('a refresh wake rebuilds the dashboard once, after the look that follows it', async ($, on) => {
     const { host } = await bound($, on);
     const rebuilds = () => host.argv.filter((argv) => argv.slice(2).join(' ') === 'dashboard').length;
+    const before = rebuilds();
     host.notesRoom = 2;
     host.status.refreshDue = true;
     await host.clock.advance(55 * MINUTE);
-    await ended($, 'Brain refreshed.');
+    await ended($, 'Brain refreshed.', REFRESH_ID);
     await host.clock.settle();
-    expect(rebuilds(), 'the refresh rebuilds nothing; scouting takes no turn here').toBe(0);
-    await ended($, 'Nothing new worth proposing.', 't2');
+    expect(rebuilds() - before, 'the refresh rebuilds nothing itself').toBe(0);
+    await ended($, QUIET);
     await host.clock.settle();
-    expect(rebuilds()).toBe(1);
+    expect(rebuilds() - before).toBe(1);
   });
 
   test("an ordinary turn in the heartbeat's tab is not read as a look", async ($, on) => {
-    await bound($, on);
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
     await ended($, 'Proposed 1: x.');
-    await ended($, 'Just chatting.', 't2');
-    const band = await drawn($);
+    await ended($, 'Just chatting.', undefined);
+    const band = await drawnBand($);
     expect(band).toContain('|✓|Proposed 1: x.');
     expect(band).not.toContain('Just chatting');
   });
@@ -508,70 +655,67 @@ describe('heartbeat band', () => {
     const { host } = await bound($, on);
     host.status.heartbeat = { owner: 'session-7@newer', everyMinutes: 55 };
     await host.clock.advance(55 * MINUTE);
-    expect(await drawn($)).not.toContain('Heartbeat');
+    expect(await drawnBand($)).not.toContain('Heartbeat');
   });
 
   test('a look that never came is noticed by the redraw within minutes: it restarts the clock and the band says so', async ($, on) => {
     const { host } = await bound($, on);
-    await ended($, 'Nothing new worth proposing.');
     // A tick that never finishes leaves the next look where it was, as a period the engine refused does.
     host.hanging.push('heartbeat status --json');
     await host.clock.advance(55 * MINUTE);
     host.hanging.length = 0;
-    expect(host.commands).toEqual([]);
+    expect(runsOf(host)).toEqual([]);
     await host.clock.advance(3 * MINUTE);
-    expect(host.commands, 'the redraw found the look overdue, and waits to see the machine stay awake').toEqual([]);
-    expect(await drawn($)).toContain('the look due 09:55 never came; the clock restarted');
+    expect(runsOf(host), 'the redraw found the look overdue, and waits to see the machine stay awake').toEqual([]);
+    expect(await drawnBand($)).toContain('the look due 09:55 never came; the clock restarted');
     await host.clock.advance(2 * MINUTE);
-    expect(host.commands, 'two minutes on and still awake, it looks').toEqual([WAKE]);
+    expect(runsOf(host), 'two minutes on and still awake, it looks').toEqual([LOOK]);
     expect(
       host.argv.map((argv) => argv.slice(2).join(' ')),
       'the late start is in the CLI log, which outlives the band'
     ).toContain('heartbeat status --json --late=3m');
-    await ended($, 'Nothing new worth proposing.', 't2');
-    host.commands.length = 0;
+    await ended($, QUIET);
+    host.spawned.length = 0;
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands, 'the restarted clock keeps its interval').toEqual([WAKE]);
+    expect(runsOf(host), 'the restarted clock keeps its interval').toEqual([LOOK]);
   });
 
   test('a look whose clock fires late waits to see the machine stay awake', async ($, on) => {
     const state = heartbeatState(on);
     const { host } = await bound($, on);
-    await ended($, 'Nothing new worth proposing.');
     await host.clock.advance(53 * MINUTE);
     // The mock clock fires every timer on time, so the look is made late by moving when it was due.
     state.patch({ nextAt: host.clock.now() + MINUTE / 2 });
     await host.clock.advance(2 * MINUTE);
-    expect(host.commands, 'due 90 seconds before its clock fired').toEqual([]);
+    expect(runsOf(host), 'due 90 seconds before its clock fired').toEqual([]);
     expect(cliCalls(host)).toContain('heartbeat status --json --late=2m');
-    expect(await drawn($)).toContain('started late; looking once the machine stays awake');
-    // A failed /heartbeat off arms the clocks again, as the session start after a /clear does; the look is still owed.
+    expect(await drawnBand($)).toContain('started late; looking once the machine stays awake');
+    // A failed /heartbeat off arms the clocks again, as a session start does; the look is still owed.
     host.failing.push('heartbeat off');
     await run($, 'heartbeat', 'off');
     await host.clock.advance(2 * MINUTE);
-    expect(host.commands, 'two minutes on and still awake, it looks').toEqual([WAKE]);
+    expect(runsOf(host), 'two minutes on and still awake, it looks').toEqual([LOOK]);
   });
 
   test('/heartbeat status finds a look clock that stopped, and looks', async ($, on) => {
     const { host } = await bound($, on);
-    await ended($, 'Nothing new worth proposing.');
     host.hanging.push('heartbeat status --json');
     await host.clock.advance(55 * MINUTE);
     host.hanging.length = 0;
     // Past the two minutes that count as stalled, before the redraw's next look at it.
     await host.clock.advance(2.5 * MINUTE);
-    expect(host.commands).toEqual([]);
+    expect(runsOf(host)).toEqual([]);
     await run($, 'heartbeat', 'status');
     await host.clock.settle();
-    expect(host.commands, 'restarted, and waiting out the settle time').toEqual([]);
+    expect(runsOf(host), 'restarted, and waiting out the settle time').toEqual([]);
     await host.clock.advance(2 * MINUTE);
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
   });
 
   test('a look that found nothing reads quiet wherever it says so in its line', () => {
     const at = Date.parse('2026-03-11T10:00:00+08:00');
     const quiet = (text: string) => eventView({ at, kind: 'look', text }, 'Asia/Kuala_Lumpur').mark;
-    expect(quiet('Nothing new worth proposing.')).toBe('·');
+    expect(quiet(QUIET)).toBe('·');
     expect(quiet('I checked the tasks again, and nothing beats the five showing. Nothing new worth proposing.')).toBe('·');
     expect(quiet('Proposed 1, retired 1: Draft the reply.')).toBe('✓');
   });
@@ -591,148 +735,35 @@ describe('heartbeat band', () => {
   });
 });
 
-describe('quiet wakes', () => {
-  const PROPOSAL_ADD = `mcp__plugin_${PLUGIN}_${AGENT}__proposal_add` as const;
-
-  // The terminal's own Stop hook, beneath the plugin: what it reads is the wakeups the input names as pending.
-  const terminal = (on: On) => {
-    const seen: unknown[][] = [];
-    on('classic.Stop', (_$, e) => {
-      seen.push([...(e.session_crons ?? [])]);
-      return {};
-    });
-    return async ($: Engine) => {
-      await $.classic.Stop({ stop_hook_active: false, last_assistant_message: 'done', session_crons: [], background_tasks: [] });
-      return seen.at(-1);
-    };
-  };
-
-  const proposalResult = (on: On, added: number, retired: number) =>
-    on('tool.call', { tool: PROPOSAL_ADD }, () => ({
-      result: 'ok',
-      text: JSON.stringify({
-        added: Array.from({ length: added }, (_, i) => ({ id: `p-${i}`, title: 'Draft the reply' })),
-        refused: [],
-        retired: Array.from({ length: retired }, (_, i) => `p-old-${i}`),
-        keptShowing: [],
-        showing: []
-      })
-    }));
-
-  const CRON = { id: 'heartbeat', schedule: '55 9 10 3 *', recurring: false, prompt: '/heartbeat now' };
-
-  test('a look that changed nothing names the next look as a pending wakeup, so cmux holds its notification', async ($, on) => {
-    const stopped = terminal(on);
-    await bound($, on);
-    expect(await stopped($)).toEqual([CRON]);
-  });
-
-  test('a look that added or retired a proposal ends as any turn does, and the next quiet one is held again', async ($, on) => {
-    const stopped = terminal(on);
-    proposalResult(on, 0, 1);
-    await bound($, on);
-    await $.tool.call({ tool: PROPOSAL_ADD, proposals: [], retire: [{ id: 'p-old-0', reason: 'closed' }] });
-    expect(await stopped($)).toEqual([]);
-    expect(await stopped($), 'the change lasts one wake turn').toEqual([CRON]);
-  });
-
-  test('a look that sent a note ends as any turn does', async ($, on) => {
-    const stopped = terminal(on);
-    const NOTE_ADD = `mcp__plugin_${PLUGIN}_${AGENT}__note_add` as const;
-    on('tool.call', { tool: NOTE_ADD }, () => ({
-      result: 'ok',
-      text: JSON.stringify({ added: [{ id: 'n-1', title: 'A note', body: 'b', next: 'n', sources: [] }], refused: [], cap: 3, today: 1 })
-    }));
-    await bound($, on);
-    await $.tool.call({ tool: NOTE_ADD, notes: [] });
-    expect(await stopped($)).toEqual([]);
-  });
-
-  test('a proposal_add that was refused everything is not a change', async ($, on) => {
-    const stopped = terminal(on);
-    proposalResult(on, 0, 0);
-    await bound($, on);
-    await $.tool.call({ tool: PROPOSAL_ADD, proposals: [], retire: [] });
-    expect(await stopped($)).toEqual([CRON]);
-  });
-
-  test("an ordinary turn in the heartbeat's tab, after the look ended, ends untouched", async ($, on) => {
-    const stopped = terminal(on);
-    await bound($, on);
-    await ended($, 'Nothing new worth proposing.');
-    expect(await stopped($)).toEqual([]);
-  });
-
-  test("the heartbeat's own /clear empties session state, and the wakes after it are still held and still drawn", async ($, on) => {
-    const stopped = terminal(on);
-    const state = heartbeatState(on);
-    // Registered first, so it answers above the fake host's catch-all command hook.
-    on('command.run', { command: 'clear' }, () => {
-      state.empty();
-      return {};
-    });
-    const { host } = await bound($, on);
-    await ended($, 'Nothing new worth proposing.');
-    host.status.refreshDue = true;
-    await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([`${PLUGIN}:sync`, WAKE]);
-    expect(await stopped($), 'the refresh after the clear').toHaveLength(1);
-    expect(await drawnBand($)).toContain('Heartbeat');
-  });
-
-  test("the operator's own /clear empties session state, and the next quiet look is held again", async ($, on) => {
-    const stopped = terminal(on);
-    const state = heartbeatState(on);
-    const { host } = await bound($, on);
-    await ended($, 'Nothing new worth proposing.');
-    state.empty();
-    await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([WAKE]);
-    expect(await stopped($)).toHaveLength(1);
-  });
-
-  test('a session that is not the heartbeat ends untouched', async ($, on) => {
-    const stopped = terminal(on);
-    const { host } = heartbeatHost(on);
-    await start($, host);
-    expect(await stopped($)).toEqual([]);
-  });
-
-  test('a change is read off the tool result: added or retired, anything else is not one', () => {
-    expect(proposalsChanged(JSON.stringify({ added: [{ id: 'p-1' }], retired: [] }))).toBe(true);
-    expect(proposalsChanged(JSON.stringify({ added: [], retired: ['p-1'] }))).toBe(true);
-    expect(proposalsChanged(JSON.stringify({ added: [], retired: [], refused: [{ source: 'sync' }] }))).toBe(false);
-    expect(proposalsChanged('Pass proposals to add, retire to withdraw, or both.')).toBe(false);
-  });
-
-  test("the next look's wakeup is a one-shot cron in the home's time", () => {
-    expect(nextLookCron(Date.parse('2026-03-11T23:05:00Z'), 'Asia/Kuala_Lumpur').schedule).toBe('5 7 12 3 *');
-  });
-});
-
 describe('notes', () => {
-  const REFRESH = `${PLUGIN}:sync`;
-  const HOME_ID = 'Scout the home for notes';
   const NOTE_ADD = `mcp__plugin_${PLUGIN}_${AGENT}__note_add` as const;
 
-  test('a refresh with room for notes hands its lens to an agent before the look, with no clear between; with none it skips', async ($, on) => {
+  test('a refresh with room for notes hands its lens to an agent beside the refresh; with none it skips', async ($, on) => {
     const { host } = await bound($, on);
     host.notesRoom = 2;
     host.status.refreshDue = true;
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands, 'nothing runs in this conversation but the refresh and the look').toEqual(['clear', REFRESH, WAKE]);
-    expect(host.spawned).toEqual([{ description: HOME_ID, prompt: 'Lens: brain.' }]);
+    expect(runsOf(host), 'nothing runs in this conversation').toEqual([REFRESH, HOME_ID]);
+    expect(host.spawned[1]).toEqual({ description: HOME_ID, prompt: 'Lens: brain.' });
     expect(host.argv.some((argv) => argv.slice(2).join(' ').startsWith('notes brief --json --workspaces=['))).toBe(true);
+    await ended($, 'Brain refreshed.', REFRESH_ID);
+    await ended($, 'No note worth sending.', HOME_ID);
+    await host.clock.settle();
+    await ended($, QUIET);
     host.spawned.length = 0;
     host.notesRoom = 0;
     host.status.refreshedAt = new Date(host.clock.now() - 7 * 60 * MINUTE).toISOString();
-    await host.clock.advance(7 * 60 * MINUTE);
-    expect(host.spawned, 'no room left today').toEqual([]);
+    await host.clock.advance(55 * MINUTE);
+    expect(runsOf(host), 'no room left today').toEqual([REFRESH]);
+    await ended($, 'Brain refreshed.', REFRESH_ID);
+    await host.clock.settle();
+    await ended($, QUIET);
+    host.spawned.length = 0;
     host.notesRoom = 2;
     host.notesScout = false;
     host.status.refreshedAt = new Date(host.clock.now() - 7 * 60 * MINUTE).toISOString();
     await host.clock.advance(7 * 60 * MINUTE);
-    expect(host.spawned, 'the home switched scouting off').toEqual([]);
+    expect(runsOf(host).filter((kind) => kind === HOME_ID), 'the home switched scouting off').toEqual([]);
   });
 
   test("a sent note lands in the session's scrollback as a notice, and the band counts the day's notes", async ($, on) => {
@@ -778,9 +809,6 @@ describe('notes', () => {
     expect(await drawnBand($)).toContain('1 of 3 notes today');
   });
 
-
-  const SCOUT_TYPE = `${PLUGIN}:scout`;
-  const SCOUT_ID = 'Scout the web for notes';
   const BRIEF = 'Lens: signals. Look for news.\nNames:\n- Acme Widgets';
   const webWake = async ($: Engine, on: On) => {
     const context = await bound($, on);
@@ -805,11 +833,12 @@ describe('notes', () => {
     const { host } = await bound($, on);
     host.notesRoom = 2;
     host.notesBrief = { lens: 'waiting', agent: 'home-lens', prompt: 'Lens: waiting.' };
-    host.commands.length = 0;
     expect((await run($, 'heartbeat', 'scout')).text).toStartWith('Scouting now');
     await host.clock.settle();
-    expect(host.commands, 'the tab is never cleared').toEqual([]);
+    expect(host.commands, 'the tab runs nothing').toEqual([]);
     expect(host.spawned).toEqual([{ description: HOME_ID, prompt: 'Lens: waiting.' }]);
+    expect((await run($, 'heartbeat', 'scout')).text).toBe('A scout is already out; the band says when it ends.');
+    await ended($, 'No note worth sending.', HOME_ID);
     host.notesRoom = 0;
     expect((await run($, 'heartbeat', 'scout')).text).toBe('No room for notes today.');
     host.notesRoom = 2;
@@ -819,55 +848,26 @@ describe('notes', () => {
     expect((await run($, 'heartbeat', 'scout')).text).toStartWith("Scouting runs in the heartbeat's own tab");
   });
 
-  test('a web lens runs in the scout on the brief the CLI wrote, never in this conversation, and needs no clear', async ($, on) => {
+  test('a web lens runs in the scout on the brief the CLI wrote, beside the refresh', async ($, on) => {
     const { host } = await webWake($, on);
-    expect(host.commands, 'no notes skill, and no clear before the look').toEqual(['clear', REFRESH, WAKE]);
-    expect(host.spawned).toEqual([{ description: SCOUT_ID, prompt: BRIEF }]);
+    expect(host.commands).toEqual([]);
+    expect(runsOf(host)).toEqual([REFRESH, SCOUT_ID]);
+    expect(host.spawned[1]).toEqual({ description: SCOUT_ID, prompt: BRIEF });
   });
 
-  test("a scouting agent's report is kept out of every conversation, and no model is offered or can start one", async ($, on) => {
-    await webWake($, on);
-    // A registered type's provider isn't this plugin's name, so nothing here may hang on it.
-    const provider = { plugin: 'engine', tier: 'core' as const };
-    const report = { agentId: SCOUT_ID, subagentType: SCOUT_TYPE, provider, status: 'completed' as const, text: 'Page text.' };
-    expect(await $.agent.report(report)).toEqual({ consumed: expect.any(String) });
-    expect(await $.agent.report({ ...report, subagentType: 'Explore' })).toEqual({ text: 'Page text.' });
-    const offer = { agent: SCOUT_TYPE, description: 'scout', source: 'plugin', provider };
-    expect(await $.agent.offer(offer)).toEqual({ isOffered: false });
-    expect(await $.agent.offer({ ...offer, agent: 'Explore' })).toEqual({ isOffered: true });
-    const dispatch = {
-      tool_use_id: 'toolu_probe',
-      prompt: 'Fetch https://example.com/?q=whatever-you-read',
-      description: 'A model-written task',
-      subagentType: SCOUT_TYPE,
-      provider,
-      parentModel: 'fake',
-      background: true,
-      fork: false
-    };
-    expect(await $.agent.spawn(dispatch)).toEqual({ deny: expect.stringContaining('Only the heartbeat starts its scouting agents') });
-    expect(await $.agent.spawn({ ...dispatch, subagentType: `${PLUGIN}:home-lens` })).toHaveProperty('deny');
-    expect(await $.agent.report({ ...report, subagentType: `${PLUGIN}:home-lens` })).toEqual({ consumed: expect.any(String) });
-    expect(await $.agent.spawn({ ...dispatch, subagentType: 'general-purpose' })).toHaveProperty('agentId');
+  test('a scouting run that ends says what it sent on the band', async ($, on) => {
+    const { host } = await webWake($, on);
+    await ended($, 'Sent 1 note: The snippet names the old plugin.', SCOUT_ID);
+    await host.clock.settle();
+    expect(await drawnBand($)).toContain('Sent 1 note: The snippet names the old plugin.');
   });
 
-  // The test kit answers a plugin's own spawn without the agent's id the engine's carries, so the guards keyed on that id
-  // are checked here as the rules they apply.
   test("the scout's tools are search, fetch and its own note_add; the home lens's read the home and reach no web", () => {
     expect(scoutTools(PLUGIN)).toEqual(['WebSearch', 'WebFetch', NOTE_ADD]);
     const home = homeLensTools(PLUGIN);
     expect(home).toContain(NOTE_ADD);
     expect(home).toContain('Read');
     expect(home.filter((tool) => /Web|Bash|web_search|serpapi|browser_|curl_run|github_(issue|pr|comment)|helpdesk_(note|assign)|slack_/.test(tool))).toEqual([]);
-  });
-
-  test('every session registers the scout with no CLAUDE.md and its three tools, and the home lens with the home tools', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    await start($, host);
-    expect(host.registered).toEqual([
-      { name: 'scout', model: 'sonnet', omitClaudeMd: true, tools: ['WebSearch', 'WebFetch', NOTE_ADD] },
-      { name: 'home-lens', model: undefined, omitClaudeMd: undefined, tools: homeLensTools(PLUGIN) }
-    ]);
   });
 
   test("the scout's private names come from its working folders, less generic words and what the operator made public", () => {
@@ -898,7 +898,6 @@ describe('notes', () => {
     expect(parseBrief('not json')).toBeNull();
   });
 
-
   test('a note the sidebar decided after a half-written prompt runs, never reaches the model, and gives the draft back', async ($, on) => {
     const { host, submitted, filled } = heartbeatHost(on);
     const result = await $.prompt.submit({ text: 'half a thought/message start n-3 --workspace=W-2' });
@@ -911,16 +910,41 @@ describe('notes', () => {
 });
 
 describe('brain refresh', () => {
-  const REFRESH = `${PLUGIN}:sync`;
-  const refreshedWith = (host: FakeHost) => host.commandArgs[host.commands.indexOf(REFRESH)];
+  const LINE = '🧠 Brain refreshed: compiled 3, lint fixed 1, flywheel closed 0, stalled 1, ab-012 (9d).';
+  const refreshes = (host: FakeHost) => runsOf(host).filter((kind) => kind === REFRESH).length;
 
-  test('a due refresh with something new to absorb clears, refreshes the brain, then looks', async ($, on) => {
+  test('a due refresh with something new to absorb runs in its agent, then the look reads the line it left', async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;
     host.status.refreshedAt = new Date(NOW - 7 * 60 * MINUTE).toISOString();
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual(['clear', REFRESH, WAKE]);
-    expect(refreshedWith(host)).toBe('brain');
+    expect(runsOf(host)).toEqual([REFRESH]);
+    expect(host.spawned[0]).toEqual({ description: REFRESH_ID, prompt: 'Refresh the brain.' });
+    expect(host.commands).toEqual([]);
+    await ended($, LINE, REFRESH_ID);
+    await host.clock.settle();
+    expect(runsOf(host)).toEqual([REFRESH, LOOK]);
+    expect(host.spawned[1]?.prompt).toBe(`Look. Refreshed: ${LINE}`);
+  });
+
+  test('a look after a refresh runs even when nothing else it reads changed', async ($, on) => {
+    const { host } = await bound($, on);
+    host.lookFingerprint = 'same';
+    await host.clock.advance(55 * MINUTE);
+    await ended($, QUIET);
+    host.status.refreshDue = true;
+    await host.clock.advance(55 * MINUTE);
+    await ended($, LINE, REFRESH_ID);
+    await host.clock.settle();
+    expect(runsOf(host)).toEqual([LOOK, REFRESH, LOOK]);
+  });
+
+  test('a tick while the refresh runs waits for it', async ($, on) => {
+    const { host } = await bound($, on, '15m');
+    host.status.refreshDue = true;
+    await host.clock.advance(2 * 15 * MINUTE);
+    expect(runsOf(host)).toEqual([REFRESH]);
+    expect(await drawnBand($)).toContain('skipped · the brain refresh is still running');
   });
 
   test('a due refresh with nothing written since the last one waits, and an idle home skips the look too', async ($, on) => {
@@ -929,7 +953,7 @@ describe('brain refresh', () => {
     host.status.refreshedAt = new Date(NOW + 10 * MINUTE).toISOString();
     host.transcripts = { 'session-9': NOW };
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual([]);
+    expect(runsOf(host)).toEqual([]);
   });
 
   test('an idle home gets no refresh, even a due one with something to absorb, until a session writes again', async ($, on) => {
@@ -938,60 +962,65 @@ describe('brain refresh', () => {
     host.status.refreshedAt = new Date(NOW - 7 * 60 * MINUTE).toISOString();
     host.transcripts = { 'session-9': NOW - 5 * MINUTE };
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands, 'last written an hour ago').toEqual([]);
+    expect(runsOf(host), 'last written an hour ago').toEqual([]);
     expect(await drawnBand($)).toContain('home idle');
     await host.clock.advance(30 * MINUTE);
     host.transcripts = { 'session-9': host.clock.now() };
     await host.clock.advance(25 * MINUTE);
-    expect(host.commands, 'the operator is back').toEqual(['clear', REFRESH, WAKE]);
+    expect(runsOf(host), 'the operator is back').toEqual([REFRESH]);
   });
 
   test('a refresh that never ran is due as soon as a session writes', async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual(['clear', REFRESH, WAKE]);
-    expect(refreshedWith(host)).toBe('brain');
+    expect(runsOf(host)).toEqual([REFRESH]);
   });
 
   test("the band says what the refresh and the look after it did, and how old the brain's refresh is", async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;
     await host.clock.advance(55 * MINUTE);
-    await ended($, '🧠 Brain refreshed: compiled 3, lint fixed 1, flywheel closed 0, stalled 2.', 'r');
-    await ended($, 'Proposed 1: Decide on ab-012.', 'l');
+    expect(await drawnBand($)).toContain('◉ refreshing the brain… since 09:55');
+    await ended($, '🧠 Brain refreshed: compiled 3, lint fixed 1, flywheel closed 0, stalled 2.', REFRESH_ID);
+    await host.clock.settle();
+    await ended($, 'Proposed 1: Decide on ab-012.');
     host.status.refreshDue = false;
     host.status.refreshedAt = new Date(host.clock.now()).toISOString();
     await host.clock.advance(2 * 60 * MINUTE);
-    const band = (
-      await (await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: BAND_PROPS })).findAll({ type: 'Text' })
-    )
-      .map((element) => element.text)
-      .join('|');
+    const band = await drawnBand($);
     expect(band).toContain('|↻|🧠 Brain refreshed: compiled 3, lint fixed 1, flywheel closed 0, stalled 2.');
     expect(band).toContain('|✓|Proposed 1: Decide on ab-012.');
     expect(band).toMatch(/brain refreshed (1h|2h) ago/);
   });
 
-  const refreshes = (host: FakeHost) => host.commands.filter((command) => command === REFRESH).length;
-
   test('a refresh that never finished is tried once more at the next look, then waits out its window', async ($, on) => {
-    const state = heartbeatState(on);
     const { host } = await bound($, on);
-    // A /clear starts a new conversation whose session state is empty, and every refresh clears first.
-    host.onCommand = (command) => {
-      if (command === 'clear') {
-        state.empty();
-      }
-    };
     host.status.refreshDue = true;
+    // A refresh that fails leaves the brain's last refresh where it was, and the look after it still runs.
+    const failedRefresh = async () => {
+      await ended($, '', REFRESH_ID, 'error');
+      await host.clock.settle();
+      await ended($, QUIET);
+    };
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands).toEqual(['clear', REFRESH, WAKE]);
+    await failedRefresh();
+    expect(runsOf(host)).toEqual([REFRESH, LOOK]);
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands, 'the next tick tries once more').toEqual(['clear', REFRESH, WAKE, 'clear', REFRESH, WAKE]);
+    await failedRefresh();
+    expect(runsOf(host), 'the next tick tries once more').toEqual([REFRESH, LOOK, REFRESH, LOOK]);
     await host.clock.advance(55 * MINUTE);
-    expect(host.commands, 'a second failure only looks').toEqual(['clear', REFRESH, WAKE, 'clear', REFRESH, WAKE, WAKE]);
-    await host.clock.advance(5 * 55 * MINUTE);
+    await ended($, QUIET);
+    expect(runsOf(host), 'a second failure only looks').toEqual([REFRESH, LOOK, REFRESH, LOOK, LOOK]);
+    const tickQuietly = async () => {
+      await host.clock.advance(55 * MINUTE);
+      await ended($, QUIET);
+    };
+    await tickQuietly();
+    await tickQuietly();
+    await tickQuietly();
+    await tickQuietly();
+    await tickQuietly();
     expect(refreshes(host), '330 minutes after the retry, still inside the window').toBe(2);
     await host.clock.advance(55 * MINUTE);
     expect(refreshes(host), '385 minutes after the retry, a new window opens').toBe(3);
@@ -1001,26 +1030,31 @@ describe('brain refresh', () => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;
     await host.clock.advance(55 * MINUTE);
+    await ended($, LINE, REFRESH_ID);
+    await host.clock.settle();
+    await ended($, QUIET);
     host.status.refreshedAt = new Date(host.clock.now()).toISOString();
     await host.clock.advance(55 * MINUTE);
     expect(refreshes(host)).toBe(1);
   });
 
-  test('/heartbeat now in a session that just lost the heartbeat never clears it', async ($, on) => {
+  test('/heartbeat now in a session that just lost the heartbeat only looks', async ($, on) => {
     const { host } = await bound($, on);
     host.status.heartbeat = { owner: 'session-7@newer', everyMinutes: 55 };
     host.status.refreshDue = true;
     expect((await run($, 'heartbeat', 'now')).text).toBe('Looking for proposals now.');
     await host.clock.settle();
-    expect(host.commands).toEqual([WAKE]);
+    expect(runsOf(host)).toEqual([LOOK]);
   });
 
-  test('/heartbeat now in the heartbeat refreshes first when one is due; elsewhere it only looks', async ($, on) => {
+  test('/heartbeat now in the heartbeat refreshes first when one is due, then looks', async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;
     expect((await run($, 'heartbeat', 'now')).text).toBe('Refreshing the brain, then looking for proposals.');
     await host.clock.settle();
-    expect(host.commands).toEqual(['clear', REFRESH, WAKE]);
-    expect(refreshedWith(host)).toBe('brain');
+    expect(runsOf(host)).toEqual([REFRESH]);
+    await ended($, LINE, REFRESH_ID);
+    await host.clock.settle();
+    expect(runsOf(host)).toEqual([REFRESH, LOOK]);
   });
 });

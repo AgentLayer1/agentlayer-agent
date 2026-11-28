@@ -9,9 +9,9 @@ Where it lives decides who has it: in a plugin's `skills/` for everyone who inst
 
 ## What a source does
 
-The heartbeat runs every source it can see, once per wake, with the Skill tool. A source:
+The heartbeat's look runs every source it can see, once per wake, with the Skill tool. The look is an agent with a fixed set of tools (files to read, this plugin's task and GitHub reads, `proposal_add`, and nothing that writes or reaches the web), and a source runs inside it with those tools. A source:
 
-1. Looks with its own tools: its plugin's MCP tools, the CLI, files it owns.
+1. Looks with the look's tools: the files it owns, and this plugin's task and GitHub reads.
 2. **Returns candidates; never calls `proposal_add`.** The heartbeat weighs all candidates together and keeps the best five showing, retiring cards a stronger candidate beats.
 3. Returns **at most three**, most pressing first, each in `proposal_add`'s shape: `source`, `title`, `trigger`, `detail`, `reach`, `estimate`, `prompt`, and `quote` and `due` when they help.
 4. Prefixes each `source` key with its own name, so two sources can't collide: `support:ticket-412`, `family:school-form`.
@@ -25,13 +25,13 @@ A source with nothing to say returns nothing, and quickly: it runs on every wake
 ---
 name: proposals-support
 description: Proposal source: tickets waiting on the operator for more than a day in the support queue.
-allowed-tools: mcp__plugin_acme_support__tickets
+allowed-tools: Read
 ---
 
 # Proposal source: support
 
-List open tickets assigned to the operator (`tickets` with `status=open`). For each waiting more than a day,
-oldest first, at most three, return a candidate:
+Read `<HOME>/projects/support/queue.md`, the queue the support sync writes, and list the open tickets assigned to the
+operator. For each waiting more than a day, oldest first, at most three, return a candidate:
 
 - source: `support:ticket-<id>`
 - title: "Draft a reply to ticket <id>"

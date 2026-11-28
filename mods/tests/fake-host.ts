@@ -70,6 +70,8 @@ export interface FakeMachine {
   notesWeb?: boolean;
   /** What `notes brief --json` answers; unset, the brain lens, which runs in the home lens agent. */
   notesBrief?: NotesBrief;
+  /** The fingerprint `heartbeat brief --kind=look` answers; unset, a new one each time, so no look is skipped. */
+  lookFingerprint?: string;
   toasts: string[];
   /** What `$.ui.copy` put on the clipboard. */
   copied: string[];
@@ -213,6 +215,12 @@ const cliAnswer = (host: FakeMachine, args: string): { value: ProcessRunResult }
   }
   if (args.startsWith('notes brief --json')) {
     return ran(0, JSON.stringify(host.notesBrief ?? { lens: 'brain', agent: 'home-lens', prompt: 'Lens: brain.' }));
+  }
+  const brief = /^heartbeat brief --kind=(look|refresh)/.exec(args);
+  if (brief) {
+    const refreshed = /--refreshed=(.+)$/.exec(args)?.[1];
+    const prompt = brief[1] === 'look' ? `Look.${refreshed ? ` Refreshed: ${refreshed}` : ''}` : 'Refresh the brain.';
+    return ran(0, JSON.stringify({ kind: brief[1], prompt, fingerprint: host.lookFingerprint ?? `f-${host.argv.length}` }));
   }
   if (args.startsWith('heartbeat status --json')) {
     const { target, showing, heartbeat, refreshedAt = '', refreshDue = false } = host.status;

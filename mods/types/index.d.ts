@@ -145,12 +145,21 @@ export interface HeartbeatEvent {
   since?: number;
 }
 
-/** The heartbeat session's own bookkeeping: the local day it last woke, and the token it is the heartbeat by. */
+/** The three runs the heartbeat starts in agents of its own, so none of them is a turn in its tab. */
+export type RunKind = 'look' | 'refresh' | 'scout';
+
+/** A heartbeat run under way: the id its spawn answered, when it started (epoch ms), and the agent type it runs in. */
+export interface HeartbeatRun {
+  id: string;
+  since: number;
+  agent: string;
+  /** For the web scout, the private names its searches and fetches may not carry. */
+  privateNames?: string[];
+}
+
+/** The heartbeat session's own bookkeeping, and the token it is the heartbeat by. */
 export interface HeartbeatClock {
-  wokeOn: string;
   owner: string;
-  /** The conversation the day's /clear left, so its last writes aren't read as another session's. */
-  clearedId?: string;
   /** Set while this process is the home's heartbeat, which is when its band shows. */
   isHeartbeat?: boolean;
   everyMinutes?: number;
@@ -171,15 +180,10 @@ export interface HeartbeatClock {
   refreshedAt?: number;
   /** The latest ticks, newest first. */
   log?: HeartbeatEvent[];
-  /** The wake turns started and not yet ended, oldest first: `look`, `refresh` or `notes`. */
-  awaiting?: string[];
-  /** When the first of `awaiting` was queued, epoch ms. */
-  workingSince?: number;
-  /** Set when the wake turn under way added or retired a proposal or sent a note, so its end is worth a notification. */
-  wakeChanged?: boolean;
-  /** The scouting agent under way: the id its spawn answered, when it started (epoch ms), and which agent it is. */
-  /** For the scout, the private names its searches and fetches may not carry. */
-  scouting?: { id: string; since: number; agent: 'scout' | 'home-lens'; privateNames?: string[] };
+  /** The runs under way, one of each kind at most. */
+  runs?: Partial<Record<RunKind, HeartbeatRun>>;
+  /** What the last look read, as its fingerprint, and when it started: a look with the same inputs is skipped. */
+  lastLook?: { fingerprint: string; at: number };
 }
 
 export interface Queue {

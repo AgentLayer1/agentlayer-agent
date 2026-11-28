@@ -305,6 +305,9 @@ export const carriesPrivateName = (input: unknown, names: readonly string[]): bo
   return names.some((name) => text.includes(name));
 };
 
+const agentTools = (plugin: string, names: readonly string[]): string[] =>
+  names.map((tool) => `mcp__plugin_${plugin}_agent__${tool}`);
+
 /**
  * The tools the home lens may run: it reads the home and the queues waiting on the operator, and sends notes; nothing it
  * runs reaches past the machine.
@@ -313,10 +316,76 @@ export const homeLensTools = (plugin: string): string[] => [
   'Read',
   'Grep',
   'Glob',
-  ...['note_add', 'task_query', 'task_get', 'github_sweep', 'helpdesk_stats', 'appstore_reviews'].map(
-    (tool) => `mcp__plugin_${plugin}_agent__${tool}`
-  )
+  ...agentTools(plugin, ['note_add', 'task_query', 'task_get', 'github_sweep', 'helpdesk_stats', 'appstore_reviews'])
 ];
+
+/**
+ * The tools the look may run: it reads the home, its tasks and GitHub, writes proposals, and edits the tasks summary.
+ */
+export const lookTools = (plugin: string): string[] => [
+  'Read',
+  'Grep',
+  'Glob',
+  'Edit',
+  'Skill',
+  ...agentTools(plugin, ['proposal_add', 'task_query', 'task_get', 'compile_status', 'github_sweep', 'github_pr_view', 'github_issue_view'])
+];
+
+/**
+ * The tools the brain refresh may run: the sync skill's brain-refresh steps, which write the home's brain and commit it.
+ */
+export const brainRefreshTools = (plugin: string): string[] => [
+  'Read',
+  'Write',
+  'Edit',
+  'Glob',
+  'Grep',
+  'Bash',
+  ...agentTools(plugin, [
+    'github_fast_forward',
+    'compile_status',
+    'compile_next',
+    'compile_write',
+    'knowledge_lint',
+    'memory_prune',
+    'links_rewrite',
+    'dashboard',
+    'report_write',
+    'capture',
+    'task_query',
+    'task_get',
+    'task_scan',
+    'task_update',
+    'task_thread',
+    'task_close',
+    'task_create'
+  ])
+];
+
+/**
+ * Whether a file a tool names lies inside a folder, judged on the path as given: one that climbs out with `..` never does.
+ */
+export const isInside = (path: unknown, folder: string): boolean =>
+  typeof path === 'string' && path.startsWith(`${folder}/`) && !path.split('/').includes('..');
+
+/**
+ * What `heartbeat brief` hands a look or a brain refresh: its agent's whole task, and for a look the fingerprint of
+ * what it reads.
+ */
+interface RunBrief {
+  prompt: string;
+  fingerprint: string;
+}
+
+export const parseRunBrief = (stdout: string): RunBrief | null => {
+  try {
+    const data = record(JSON.parse(stdout));
+    const prompt = text(data.prompt);
+    return prompt ? { prompt, fingerprint: text(data.fingerprint) } : null;
+  } catch {
+    return null;
+  }
+};
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value)) : {};
@@ -342,36 +411,6 @@ export const notesSent = (resultText: string): { notes: SentNote[]; today: numbe
   } catch {
     return null;
   }
-};
-
-/**
- * Whether a `proposal_add` call changed what Proposals shows: a card added or one retired.
- */
-export const proposalsChanged = (resultText: string): boolean => {
-  try {
-    const { added, retired } = record(JSON.parse(resultText));
-    return [added, retired].some((list) => Array.isArray(list) && list.length > 0);
-  } catch {
-    return false;
-  }
-};
-
-/**
- * The heartbeat's next look as a scheduled wakeup in a Stop hook's input, a one-shot cron in the home's time. A terminal
- * that holds a turn's "done" notification while a wakeup is pending (cmux) then stays quiet.
- */
-export const nextLookCron = (nextAt: number, timeZone: string) => {
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-US', { timeZone, minute: 'numeric', hour: 'numeric', day: 'numeric', month: 'numeric', hourCycle: 'h23' })
-      .formatToParts(nextAt)
-      .map(({ type, value }) => [type, Number(value)])
-  );
-  return {
-    id: 'heartbeat',
-    schedule: `${parts.minute} ${parts.hour} ${parts.day} ${parts.month} *`,
-    recurring: false,
-    prompt: '/heartbeat now'
-  };
 };
 
 /**
