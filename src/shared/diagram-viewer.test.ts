@@ -3,13 +3,28 @@ import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FOLDERS } from '@/config';
-import { DIAGRAM_TEMPLATES, DIAGRAM_VIEWER_BLOCK, diagramViewerBlockOf, withDiagramViewerBlock } from './diagram-viewer';
+import {
+  DIAGRAM_TEMPLATES,
+  DIAGRAM_VIEWER_BLOCK,
+  MERMAID_MODULE,
+  diagramViewerBlockOf,
+  withDiagramViewerBlock
+} from './diagram-viewer';
 
 describe('diagram viewer block', () => {
   test.each([...DIAGRAM_TEMPLATES])('%s carries the current block in <head>', (relative) => {
     const html = readFileSync(join(FOLDERS.ROOT, relative), 'utf-8');
     const head = html.slice(0, html.indexOf('</head>'));
     expect(diagramViewerBlockOf(head), 'run: bun src/shared/diagram-viewer.ts sync').toBe(DIAGRAM_VIEWER_BLOCK);
+  });
+
+  test.each([...DIAGRAM_TEMPLATES])('%s draws with the pinned Mermaid', (relative) => {
+    expect(readFileSync(join(FOLDERS.ROOT, relative), 'utf-8')).toContain(MERMAID_MODULE);
+  });
+
+  test('the pinned Mermaid is the version the parse check runs', () => {
+    const installed = JSON.parse(readFileSync(join(FOLDERS.ROOT, 'node_modules', 'mermaid', 'package.json'), 'utf-8')).version;
+    expect(MERMAID_MODULE).toContain(`/mermaid@${installed}/`);
   });
 
   test('a sync replaces a stale block and leaves the rest of the page alone', () => {

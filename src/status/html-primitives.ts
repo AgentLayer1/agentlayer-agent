@@ -12,6 +12,12 @@ export const escapeHtml = (text: string): string =>
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
 
+const ENTITIES: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&amp;': '&' };
+
+/** The inverse of `escapeHtml`, for source a model wrote escaped inside markup (a diagram, a JSON block). */
+export const unescapeHtml = (text: string): string =>
+  text.replace(/&(lt|gt|quot|#39|amp);/g, (entity) => ENTITIES[entity] ?? entity);
+
 /** Link attributes for a file: the opener app's `{path}` template when one is set (for an HTML page, only Obsidian's),
  *  else the `file://` link itself in a new tab. */
 export const openerAttrs = (markdownUrl: string, absPath: string): string =>

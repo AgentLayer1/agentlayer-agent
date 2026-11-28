@@ -7,12 +7,13 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { DIAGRAM_VIEWER_BLOCK, diagramViewerBlockOf } from '../../../src/shared/diagram-viewer';
+import { DIAGRAM_VIEWER_BLOCK, MERMAID_MODULE, diagramViewerBlockOf } from '../../../src/shared/diagram-viewer';
 import { EVENT_ATTRIBUTE, hasJavascriptUrl } from '../../../src/shared/html-guard';
 import { THEME_BLOCK, themeBlockOf } from '../../../src/shared/theme';
+import { diagramErrors, pageDiagrams } from '../../engineer/scripts/diagrams';
 
 /** A link to a source (`#s3`), as opposed to one to a section. */
-export const CITE_HREF = /^#s\d+$/;
+const CITE_HREF = /^#s\d+$/;
 
 const KIT_START = '<!-- research-kit:start -->';
 const KIT_END = '<!-- research-kit:end -->';
@@ -61,14 +62,17 @@ const metaErrors = (html: string): string[] => {
 
 /**
  * What stops a draft from being written: anything that would run or load from the web, a cite that leads nowhere, a
- * page with no dark and light palette, or no record of how it was researched.
+ * diagram that won't draw, a page with no dark and light palette, or no record of how it was researched.
  */
-export const checkPage = (html: string): string[] => {
+export const checkPage = async (html: string): Promise<string[]> => {
   const page = withoutChrome(html);
   const scripts = [...page.matchAll(SCRIPT_TAG)].filter((match) => !/\btype=(["'])application\/json\1/i.test(match[1] ?? ''));
   const forbidden = FORBIDDEN_TAG.exec(page)?.[1];
   const h1s = (page.match(/<h1\b/gi) ?? []).length;
+  const diagrams = pageDiagrams(page);
   return [
+    ...diagrams.errors,
+    ...(await diagramErrors(diagrams.diagrams)),
     ...(/<html\b/i.test(page) && /<\/head>/i.test(page) && /<\/body>/i.test(page) ? [] : ['a whole page: <html>, <head> and <body>']),
     ...(h1s === 1 ? [] : [`exactly one <h1>, found ${h1s}`]),
     ...(scripts.length ? ['a <script> that runs; the kit owns every script (only the JSON research-meta block is yours)'] : []),
@@ -165,10 +169,10 @@ const KIT = `${KIT_START}
     sections.forEach((section) => seen.observe(section));
   }
 
-  const boxes = [...document.querySelectorAll(".diagram")];
+  const boxes = [...document.querySelectorAll("pre.diagram")];
   if (boxes.length) {
     boxes.forEach((box) => { box.dataset.source = box.textContent; });
-    import("https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs").then(({ default: mermaid }) => {
+    import("${MERMAID_MODULE}").then(({ default: mermaid }) => {
       const draw = async () => {
         const dark = document.documentElement.getAttribute("data-theme") === "dark";
         mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: dark ? "dark" : "default" });
@@ -204,9 +208,9 @@ const fail = (message: string): never => {
   process.exit(1);
 };
 
-const checked = (path: string): string => {
+const checked = async (path: string): Promise<string> => {
   const html = existsSync(path) ? readFileSync(path, 'utf-8') : fail(`no page at ${path}`);
-  const errors = checkPage(html);
+  const errors = await checkPage(html);
   errors.forEach((error) => console.error(`error: ${error}`));
   if (errors.length) {
     process.exit(1);
@@ -217,10 +221,10 @@ const checked = (path: string): string => {
 if (import.meta.main) {
   const [command, first, second] = process.argv.slice(2);
   if (command === 'check' && first) {
-    checked(first);
+    await checked(first);
     console.log('ok');
   } else if (command === 'write' && first && second) {
-    const html = checked(first);
+    const html = await checked(first);
     if (!existsSync(second)) {
       fail(`no card at ${second}; pass the absolute path report_write returned`);
     }

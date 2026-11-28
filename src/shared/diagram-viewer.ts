@@ -221,6 +221,9 @@ ${END}`;
 /** Templates that draw Mermaid into `.diagram` boxes; each carries the block verbatim, right after the theme block. */
 export const DIAGRAM_TEMPLATES = ['skills/engineer/templates/explainer.html', 'skills/engineer/templates/pr-report.html'] as const;
 
+/** The Mermaid every page draws with: the version the plugin's own parse check runs, so a diagram that checks draws. */
+export const MERMAID_MODULE = 'https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.esm.min.mjs';
+
 const BLOCK = new RegExp(`${START}[\\s\\S]*?${END}`);
 
 /** The block a page carries, or null when it has none. */

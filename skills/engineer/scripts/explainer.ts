@@ -8,15 +8,14 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { EVENT_ATTRIBUTE, hasJavascriptUrl } from '../../../src/shared/html-guard';
-import { diagramErrors } from './diagrams';
+import { unescapeHtml } from '../../../src/status/html-primitives';
+import { diagramErrors, pageDiagrams } from './diagrams';
 
 export const TEMPLATE_PATH = join(import.meta.dir, '..', 'templates', 'explainer.html');
 
 const BODY = /<!-- body:start -->\n?([\s\S]*?)<!-- body:end -->/;
 const FORBIDDEN_TAG = /<(script|style|link|iframe|frame|object|embed|form|base|meta)\b/i;
 
-const ENTITIES: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&amp;': '&' };
-const decode = (html: string): string => html.replace(/&(lt|gt|quot|#39|amp);/g, (entity) => ENTITIES[entity] ?? entity);
 const textOf = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
 const WALKTHROUGH = /<div\b[^>]*class=(["'])[^"']*\bwalkthrough\b[^"']*\1[^>]*>([\s\S]*?)<pre\b[^>]*class=(["'])[^"']*\bwt-script\b[^"']*\3[^>]*>([\s\S]*?)<\/pre>/gi;
@@ -24,7 +23,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []);
 const parsed = (source: string): unknown => {
   try {
-    return JSON.parse(decode(source));
+    return JSON.parse(unescapeHtml(source));
   } catch {
     return undefined;
   }
@@ -114,7 +113,7 @@ export const checkBody = (body: string): BodyCheck => {
   const h1s = [...body.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)];
   const forbiddenTag = FORBIDDEN_TAG.exec(body)?.[1];
   const sections = [...body.matchAll(/<section\b[^>]*>\s*(?:<!--[\s\S]*?-->\s*)*(<h2\b)?/gi)];
-  const diagramBlocks = [...body.matchAll(/<pre\b[^>]*class=(["'])[^"']*\bdiagram\b[^"']*\1[^>]*>([\s\S]*?)<\/pre>/gi)].map((match) => match[2]);
+  const diagrams = pageDiagrams(body);
   const codeBlocks = [...body.matchAll(/<pre\b([^>]*)>([\s\S]*?)<\/pre>/gi)]
     .filter((match) => !/class=(["'])[^"']*\bdiagram\b[^"']*\1/i.test(match[1]))
     .map((match) => match[2]);
@@ -129,9 +128,7 @@ export const checkBody = (body: string): BodyCheck => {
     ...(h1s.length === 1 ? [] : [`the body needs exactly one <h1> (the page title), found ${h1s.length}`]),
     ...(sections.length ? [] : ['the body has no <section>; each part of the explainer is a <section> opening with an <h2>']),
     ...sections.flatMap((match, index) => (match[1] ? [] : [`section ${index + 1} doesn't open with an <h2>`])),
-    ...diagramBlocks.flatMap((source, index) =>
-      /<[a-z/!]/i.test(source) ? [`diagram ${index + 1} holds raw markup; write < as &lt; inside a diagram (e.g. &lt;br/&gt;)`] : []
-    ),
+    ...diagrams.errors,
     ...codeBlocks.flatMap((source, index) =>
       /<(?!\/?code\b)[a-z/!]/i.test(source) ? [`code block ${index + 1} holds raw markup; write < as &lt; inside a code block (e.g. Promise&lt;void&gt;)`] : []
     ),
@@ -140,7 +137,7 @@ export const checkBody = (body: string): BodyCheck => {
     ...pairErrors(body, 'reveal'),
     ...pairErrors(body, 'rail'),
   ];
-  return { errors, title: h1s[0] ? textOf(h1s[0][1]) : '', diagrams: diagramBlocks.map((source, index) => ({ label: `diagram ${index + 1}`, source: decode(source) })) };
+  return { errors, title: h1s[0] ? textOf(h1s[0][1]) : '', diagrams: diagrams.diagrams };
 };
 
 export const renderPage = (template: string, body: string, title: string): string =>

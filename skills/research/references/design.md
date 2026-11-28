@@ -41,8 +41,8 @@ Use whichever fit. This is a menu, not a checklist.
 - **Timeline:** dated events on a vertical line, each cited.
 - **Pros and cons:** two columns per option, kept short.
 - **Callouts:** a Contested callout (both sides), a caution callout (a risk the reader must not miss), and a tip.
-- **Charts:** inline `<svg>` drawn from the numbers in the findings, with labelled axes, a source line under each, and colours from the page's palette. When the dataviz skill is available, follow its palette and mark rules. No chart library and no external image.
-- **Diagrams:** `<pre class="diagram">` holding Mermaid source, with `<`, `>` and `&` escaped. The kit draws it when the machine is online and shows the source when it isn't, so anything essential goes in inline SVG.
+- **Charts:** inline `<svg>` drawn from the numbers in the findings, with labelled axes, a source line under each, and colours from the page's palette. When the dataviz skill is available, follow its palette and mark rules. No chart library and no external image. Wrap a chart worth zooming in `<figure class="diagram">` to get the expand-and-zoom button.
+- **Diagrams:** `<pre class="diagram">` holding Mermaid source, with `<`, `>` and `&` escaped. The check parses every one, and the kit draws it when the machine is online and shows the source when it isn't, so anything essential goes in inline SVG.
 - **Contents:** `<nav class="toc">` linking to the section ids. The kit highlights the section in view. Worth it once a page has five or more sections.
 - **Expandable detail:** `<details><summary>` for depth a skimmer can skip.
 
