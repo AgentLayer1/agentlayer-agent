@@ -6,7 +6,9 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { carriesPrivateName, privateNames } from '../../../mods/shared/private-names';
-import { FILES, FOLDERS, configuredRepoPaths } from '../../../src/config';
+import { FILES, FOLDERS } from '../../../src/config';
+import { readMergedSettings } from '../../../src/home/settings-scope';
+import { workRootsOf } from '../../../src/home/work-roots';
 import { redactSecrets } from '../../../src/knowledge/utils';
 
 const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
@@ -47,10 +49,11 @@ export const refusals = (briefs: string, names: readonly string[]): Refusal[] =>
     .map((text, index) => ({ line: index + 1, text, reason: reasonFor(text, names) }))
     .filter((refusal) => refusal.reason !== '');
 
-/** The private names for this home: its own folder and every code folder it is configured against. */
+/** The private names for this home: its own folder and every folder it works in outside it, as the scout's are. */
 export const homeNames = (): string[] => {
   const publicText = existsSync(FILES.PUBLIC) ? readFileSync(FILES.PUBLIC, 'utf-8') : '';
-  return privateNames([FOLDERS.HOME, ...configuredRepoPaths()], publicText);
+  const roots = workRootsOf(FOLDERS.HOME, readMergedSettings(FOLDERS.HOME).merged);
+  return privateNames([FOLDERS.HOME, ...roots], publicText);
 };
 
 if (import.meta.main) {

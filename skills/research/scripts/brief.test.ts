@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { privateNames } from '../../../mods/shared/private-names';
-import { refusals } from './brief';
+import { homeNames, refusals } from './brief';
 
 const names = privateNames(['/Users/ada/Documents/Agents/Nova', '/Users/ada/Developer/Globex/billing-api'], 'Names:\n- Nova Labs');
 
@@ -33,5 +36,27 @@ describe('research brief check', () => {
 
   test('a name the operator made public passes', () => {
     expect(refusals('What do reviewers say about Nova Labs?', names)).toEqual([]);
+  });
+
+  test("the home's names include the folders its settings grant, less what public.md lists", () => {
+    const home = mkdtempSync(join(tmpdir(), 'research-names-'));
+    const preload = process.env.AGENT_HOME;
+    process.env.AGENT_HOME = home;
+    try {
+      mkdirSync(join(home, '.claude'), { recursive: true });
+      mkdirSync(join(home, 'knowledge'), { recursive: true });
+      writeFileSync(
+        join(home, '.claude', 'settings.local.json'),
+        JSON.stringify({ permissions: { additionalDirectories: ['/Users/ada/Developer/Globex/billing-api', '/Users/ada/Developer/Initech'] } })
+      );
+      writeFileSync(join(home, 'knowledge', 'public.md'), '## Names\n- Initech\n');
+      const found = homeNames();
+      expect(found).toContain('globex');
+      expect(found).not.toContain('initech');
+      expect(refusals('How does Globex price payouts?', found)).toHaveLength(1);
+    } finally {
+      process.env.AGENT_HOME = preload;
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
