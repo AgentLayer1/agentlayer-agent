@@ -218,6 +218,69 @@ describe('a capture replayed after an interrupted write', () => {
     expect(occurrences('human-ask:')).toBe(2);
   });
 
+  describe('the ask skill', () => {
+    const human = { origin: { kind: 'human' }, turnOrigin: 'human' };
+    const ask = (question: string) =>
+      `<command-message>${pluginName()}:ask</command-message>\n<command-name>/${pluginName()}:ask</command-name>\n<command-args>${question}</command-args>`;
+    const askBody = 'Base directory for this skill: /plugin/skills/ask\n\n# Ask';
+    const write = (records: object[]) =>
+      writeFileSync(transcriptPath, records.map((record) => JSON.stringify(record)).join('\n'), 'utf-8');
+
+    test('a session opened by an ask is a throwaway thread: the ask, its follow-ups and their answers are never written', async () => {
+      write([
+        { ...human, message: { role: 'user', content: ask('thread-ask: tallest building?') } },
+        { isMeta: true, message: { role: 'user', content: askBody } },
+        { message: { role: 'assistant', content: 'thread-answer: Burj Khalifa [1].' } },
+        { ...human, message: { role: 'user', content: 'thread-follow-up: and the second?' } },
+        { message: { role: 'assistant', content: 'thread-answer: Merdeka 118 [1].' } }
+      ]);
+      expect(await capture('1a2b3c4d-0000-4000-8000-000000005555')).toMatchObject({ saved: false, reason: 'background-only' });
+    });
+
+    test('an ask in the middle of a session drops only its own exchange', async () => {
+      write([
+        { ...human, message: { role: 'user', content: 'mid-work: fix the importer.' } },
+        { message: { role: 'assistant', content: 'mid-work: fixed.' } },
+        { ...human, message: { role: 'user', content: ask('mid-ask: cups in a liter?') } },
+        { isMeta: true, message: { role: 'user', content: askBody } },
+        { message: { role: 'assistant', content: 'mid-answer: about 4.2.' } },
+        { ...human, message: { role: 'user', content: 'mid-work: now run the tests.' } },
+        { message: { role: 'assistant', content: 'mid-work: all pass.' } }
+      ]);
+      expect(await capture('1a2b3c4d-0000-4000-8000-000000006666')).toMatchObject({ saved: true });
+      expect(occurrences('mid-work:')).toBe(4);
+      expect(occurrences('mid-ask:')).toBe(0);
+      expect(occurrences('mid-answer:')).toBe(0);
+    });
+
+    test('a transcript that records no origins is judged from its text the same way', async () => {
+      writeTranscript([]);
+      const lines = [
+        { role: 'user', content: 'plain-work: draft the email.' },
+        { role: 'assistant', content: 'plain-work: drafted.' },
+        { role: 'user', content: ask('plain-ask: what is tao?') },
+        { role: 'user', content: askBody },
+        { role: 'assistant', content: 'plain-answer: the way.' },
+        { role: 'user', content: 'plain-work: send it.' },
+        { role: 'assistant', content: 'plain-work: sent.' }
+      ];
+      writeFileSync(transcriptPath, lines.map((message) => JSON.stringify({ message })).join('\n'), 'utf-8');
+      expect(await capture('1a2b3c4d-0000-4000-8000-000000007777')).toMatchObject({ saved: true });
+      expect(occurrences('plain-work:')).toBe(4);
+      expect(occurrences('plain-ask:')).toBe(0);
+      expect(occurrences('plain-answer:')).toBe(0);
+    });
+
+    test("another skill's command keeps its exchange", async () => {
+      write([
+        { ...human, message: { role: 'user', content: ask('x').replaceAll(':ask', ':briefing') } },
+        { message: { role: 'assistant', content: 'briefing-reply: three things today.' } }
+      ]);
+      expect(await capture('1a2b3c4d-0000-4000-8000-000000008888')).toMatchObject({ saved: true });
+      expect(occurrences('briefing-reply:')).toBe(1);
+    });
+  });
+
   test("Claude Code 2.1.331's own record of a heartbeat look is recognised, so a change in its format fails here", async () => {
     // Every field as that version wrote it; only the content is invented.
     const fixture = readFileSync(resolve(import.meta.dir, '..', 'hosts', 'fixtures', 'claude-code-2.1.331-heartbeat-look.jsonl'), 'utf-8');

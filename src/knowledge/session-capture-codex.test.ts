@@ -120,4 +120,45 @@ describe('codex rollout capture', () => {
     expect(again.saved).toBe(false);
     if (!again.saved) expect(again.reason).toBe('no-new-turns');
   });
+
+  describe('the ask skill', () => {
+    const askSkill = `<skill>\n<name>${pluginName()}:ask</name>\n<path>/plugin/skills/ask/SKILL.md</path>\n</skill>`;
+    const write = (path: string, lines: string[]) => writeFileSync(path, `${lines.join('\n')}\n`, 'utf-8');
+    const capture = (path: string, sessionId: string) =>
+      captureSession({ transcriptPath: path, cwd: HOME, sessionId, mode: 'session-end', format: 'codex' });
+
+    test('an ask in the middle of a session drops only its own exchange', async () => {
+      const path = resolve(HOME, 'rollout-ask-mid.jsonl');
+      write(path, [
+        message('user', 'codex-work: fix the importer.'),
+        message('assistant', 'codex-work: fixed.'),
+        message('user', `$${pluginName()}:ask codex-ask: cups in a liter?`),
+        message('user', askSkill),
+        message('assistant', 'codex-answer: about 4.2.'),
+        message('user', 'codex-work: run the tests.'),
+        message('assistant', 'codex-work: all pass.')
+      ]);
+      expect(await capture(path, '01a077d1-0000-7cc1-a3a8-000000000001')).toMatchObject({ saved: true });
+      const dayFile = readdirSync(SESSIONS).find((name) => name.endsWith('.md')) ?? '';
+      const day = readFileSync(resolve(SESSIONS, dayFile), 'utf-8');
+      expect(day.split('codex-work:').length - 1).toBe(4);
+      expect(day).not.toContain('codex-ask:');
+      expect(day).not.toContain('codex-answer:');
+    });
+
+    test('a session opened by an ask is never written, follow-ups and all', async () => {
+      const path = resolve(HOME, 'rollout-ask-first.jsonl');
+      write(path, [
+        message('user', `$${pluginName()}:ask tallest building?`),
+        message('user', askSkill),
+        message('assistant', 'Burj Khalifa [1].'),
+        message('user', 'and the second?'),
+        message('assistant', 'Merdeka 118 [1].')
+      ]);
+      expect(await capture(path, '01a077d1-0000-7cc1-a3a8-000000000002')).toMatchObject({
+        saved: false,
+        reason: 'background-only'
+      });
+    });
+  });
 });

@@ -13,7 +13,8 @@
  */
 import { FOLDERS, KNOWLEDGE, PLUGIN_NAME, isInitialized } from '@/config';
 import type { HostName } from '@/hosts/contract';
-import { backgroundByText, isBackgroundRun, isCaveatOnly } from '@/hosts/claude-transcript';
+import { backgroundByText, isBackgroundRun, isCaveatOnly, isThrowawayRun } from '@/hosts/claude-transcript';
+import { isThrowawaySkill } from '../../mods/shared/background';
 import { ENTRY_SEPARATOR, escapeTurnMarkers, formatEntryHeader } from '@/knowledge/session-format';
 import {
   adoptLegacyKey,
@@ -54,6 +55,14 @@ const MODES: Record<CaptureMode, ModeConfig> = {
 type Extractor = (transcriptPath: string) => TranscriptTurn[];
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+
+/**
+ * A session whose first prompt runs a throwaway skill is a throwaway thread, follow-ups and all: none of it is kept.
+ */
+const asThread = (turns: TranscriptTurn[], opensThrowaway: (turn: TranscriptTurn) => boolean): TranscriptTurn[] => {
+  const first = turns.find((turn) => turn.role === 'user' && !isCaveatOnly(turn.text));
+  return first && opensThrowaway(first) ? turns.map((turn) => ({ ...turn, background: true })) : turns;
+};
 
 /** Flatten a Claude Code content block (string or structured array) into text. */
 function claudeContentToText(content: unknown): string {
@@ -104,11 +113,12 @@ const claudeExtractor: Extractor = (transcriptPath) => {
     if (stamped && role === 'user' && typeof entry.turnOrigin === 'string') {
       const { origin } = entry;
       background =
-        isRecord(origin) &&
-        origin.kind === 'plugin' &&
-        origin.name === PLUGIN_NAME &&
-        origin.asUser !== true &&
-        isBackgroundRun(text, PLUGIN_NAME);
+        (isRecord(origin) &&
+          origin.kind === 'plugin' &&
+          origin.name === PLUGIN_NAME &&
+          origin.asUser !== true &&
+          isBackgroundRun(text, PLUGIN_NAME)) ||
+        isThrowawayRun(text, PLUGIN_NAME);
     }
     if (!text) continue;
     if (text.startsWith('<system-reminder>') || text.startsWith('<command-name>')) continue;
@@ -119,11 +129,15 @@ const claudeExtractor: Extractor = (transcriptPath) => {
     const quiet = background || (role === 'user' && isCaveatOnly(text));
     turns.push(role === 'assistant' && model ? { role, text, model, background: quiet } : { role, text, background: quiet });
   }
+  const opensThrowaway = (turn: TranscriptTurn) => isThrowawayRun(turn.text, PLUGIN_NAME);
   if (stamped) {
-    return turns;
+    return asThread(turns, opensThrowaway);
   }
   const flags = backgroundByText(turns, PLUGIN_NAME);
-  return turns.map((turn, index) => ({ ...turn, background: flags[index] }));
+  return asThread(
+    turns.map((turn, index) => ({ ...turn, background: flags[index] })),
+    opensThrowaway
+  );
 };
 
 /**
@@ -142,9 +156,13 @@ const CODEX_INJECTED_USER_PREFIXES = [
   '<user_instructions>'
 ];
 
+const CODEX_SKILL_NAME = /^<skill>\s*<name>([^<]*)<\/name>/;
+
 const codexExtractor: Extractor = (transcriptPath) => {
   const turns: TranscriptTurn[] = [];
   let model: string | undefined;
+  // A `$skill` expansion follows the operator's prompt that ran it; a throwaway skill's marks that prompt and its replies.
+  let throwaway = false;
   for (const line of readFileSync(transcriptPath, 'utf-8').split('\n')) {
     const trimmed = line.trim();
     if (!trimmed) continue;
@@ -169,10 +187,23 @@ const codexExtractor: Extractor = (transcriptPath) => {
       .join('\n')
       .trim();
     if (!text) continue;
+    const skill = role === 'user' ? CODEX_SKILL_NAME.exec(text)?.[1] : undefined;
+    if (skill !== undefined && isThrowawaySkill(skill, PLUGIN_NAME)) {
+      throwaway = true;
+      const prompt = turns.findLastIndex((turn) => turn.role === 'user');
+      const opened = turns[prompt];
+      if (opened) {
+        turns[prompt] = { ...opened, background: true };
+      }
+    }
     if (role === 'user' && CODEX_INJECTED_USER_PREFIXES.some((prefix) => text.startsWith(prefix))) continue;
-    turns.push(role === 'assistant' && model ? { role, text, model } : { role, text });
+    if (role === 'user') {
+      throwaway = false;
+    }
+    const turn: TranscriptTurn = role === 'assistant' && model ? { role, text, model } : { role, text };
+    turns.push(throwaway ? { ...turn, background: true } : turn);
   }
-  return turns;
+  return asThread(turns, (turn) => turn.background === true);
 };
 
 /**
