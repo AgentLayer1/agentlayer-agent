@@ -4,6 +4,7 @@ import { acquireContext, getChromium } from '@/browser/deps';
 import { htmlToMarkdown, renderExtracted } from '@/shared/html-to-markdown';
 import { log } from '@/shared/log';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
+import { untrusted } from '@/shared/untrusted';
 import { marked } from 'marked';
 import { mkdirSync, rmdirSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -20,6 +21,17 @@ const StepSchema = z.object({
 });
 
 type Step = z.infer<typeof StepSchema>;
+
+const INLINE_DEFAULT_CHARS = 20_000;
+
+/**
+ * A captured page handed back as text: wrapped as untrusted, cut at `maxChars` with the cut said out loud.
+ */
+export const inlinePage = (label: string, markdown: string, maxChars = INLINE_DEFAULT_CHARS): string => {
+  const cut = markdown.length > maxChars;
+  const body = cut ? `${markdown.slice(0, maxChars)}\n\n[cut at ${maxChars} of ${markdown.length} characters]` : markdown;
+  return untrusted(label, body);
+};
 
 function captureFilename(action: string, ext: string, name?: string): string {
   mkdirSync(BROWSER.CAPTURES_DIR, { recursive: true });
@@ -232,19 +244,29 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'browser_markdown',
     description:
-      'Render a URL or local file in chromium so JS-rendered content hydrates, then extract the article body via Mozilla Readability and convert to Markdown. Output saved to reports/captures/<ts>-<name>.md. Use this for SPAs / Next.js / React sites where raw fetch() misses client-rendered sections. Requires the Browser pack installed.',
+      'Render a URL or local file in chromium so JS-rendered content hydrates, then extract the article body via Mozilla Readability and convert to Markdown. Output saved to reports/captures/<ts>-<name>.md. With inline, the page text comes back too, wrapped as an untrusted source — the way to read a page whole, quotes intact. Use this for SPAs / Next.js / React sites where raw fetch() misses client-rendered sections. Requires the Browser pack installed.',
     inputSchema: {
       input: z.string().describe('URL, file:// URL, or absolute/relative path'),
       name: z.string().optional().describe('Optional output filename hint'),
       waitUntil: z
         .enum(['load', 'networkidle', 'domcontentloaded'])
         .optional()
-        .describe('Page load condition (default: networkidle — waits for JS/XHR to settle)')
+        .describe('Page load condition (default: networkidle — waits for JS/XHR to settle)'),
+      inline: z.boolean().optional().describe('Also return the page text, wrapped as an untrusted source'),
+      max_chars: z
+        .number()
+        .int()
+        .min(1_000)
+        .max(100_000)
+        .optional()
+        .describe(`With inline, where the text is cut (default ${INLINE_DEFAULT_CHARS})`)
     },
-    handler: async ({ input, name, waitUntil }) => {
+    handler: async ({ input, name, waitUntil, inline, max_chars }) => {
       const chromium = await getChromium();
       const target = normalizeInput(input);
       const outPath = captureFilename('markdown', 'md', name);
+      const handBack = (markdown: string) =>
+        inline ? `${inlinePage(`page:${target.url}`, markdown, max_chars)}\nSaved: ${outPath}` : { path: outPath };
       const { context, close } = await acquireContext(chromium);
       try {
         const page = await context.newPage();
@@ -256,7 +278,7 @@ export const tools: ToolDef[] = [
           const raw = await readFile(target.filePath, 'utf-8');
           await writeFile(outPath, raw, 'utf-8');
           log.info(`markdown (passthrough) -> ${outPath}`);
-          return { path: outPath };
+          return handBack(raw);
         }
         await page.goto(target.url, { waitUntil: waitUntil ?? 'networkidle' });
         const html = await page.content();
@@ -265,10 +287,10 @@ export const tools: ToolDef[] = [
         const markdown = sourceLine + renderExtracted(extracted);
         await writeFile(outPath, markdown, 'utf-8');
         log.info(`markdown -> ${outPath}`);
+        return handBack(markdown);
       } finally {
         await close();
       }
-      return { path: outPath };
     }
   }),
   defineTool({

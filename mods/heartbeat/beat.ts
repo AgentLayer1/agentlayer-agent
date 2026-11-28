@@ -278,9 +278,16 @@ export const notesHint = (plugin: string, notes: { scout: boolean; web: boolean 
 };
 
 /**
- * The tools the web scout may run: it reads the web and sends notes, nothing else.
+ * The tools the web scout may run: it reads the web and sends notes, nothing else. The plugin's search and page reader
+ * come first because they hand back page text wrapped as untrusted; the host's pair is the fallback without the Browser pack.
  */
-export const scoutTools = (plugin: string): string[] => ['WebSearch', 'WebFetch', `mcp__plugin_${plugin}_agent__note_add`];
+export const scoutTools = (plugin: string): string[] => [
+  `mcp__plugin_${plugin}_agent__web_search`,
+  `mcp__plugin_${plugin}_agent__browser_markdown`,
+  'WebSearch',
+  'WebFetch',
+  `mcp__plugin_${plugin}_agent__note_add`
+];
 
 const EMAIL = /[^\s@"]+@[^\s@"]+\.[a-z]{2,}/i;
 
