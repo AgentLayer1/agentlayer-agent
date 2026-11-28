@@ -1,15 +1,23 @@
 import { LAUNCHERS, redrawHome } from '@/adapters';
 import { FOLDERS, TIMEZONE } from '@/config';
+import { sweepRepo } from '@/github/sweep';
 import { canScout, readPublic } from '@/notes/brief';
 import { notesProblem, readNotes } from '@/notes/ledger';
 import { DAILY_CAP, notesOn, roomToday } from '@/notes/rules';
+import { proposalsText } from '@/proposals/command';
 import { ledgerProblem, readProposalLedger } from '@/proposals/ledger';
 import { roomFor, showingNow, TARGET } from '@/proposals/rules';
 import { readCadence } from '@/shared/cadence';
+import { todayDate } from '@/shared/date';
 import { env } from '@/shared/env';
 import { CLI_COMMAND } from '@/shared/naming';
 import { syncRunning } from '@/shared/sync-lock';
 import { flagOf } from '@/shared/utils';
+import { buildWork } from '@/work/build';
+import { parseTasksSummary } from '@/work/summary';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fingerprintOf, lookBrief, lookMethod, proposalsExtension, refreshTask } from './brief';
 import { heartbeatProblem, readHeartbeat, writeHeartbeat } from './ledger';
 import { DEFAULT_EVERY_MINUTES, lastRefreshed, parseEvery, refreshDue, released } from './rules';
 
@@ -18,7 +26,9 @@ const USAGE = [
   `  status [--json]                            Who the heartbeat is, the brain's last refresh, and the room for proposals and notes`,
   `  bind --owner=<token> [--every=<duration>]  Make that session the heartbeat (every 55m unless set)`,
   `  release --owner=<token>                    End that session's heartbeat, if it still holds it`,
-  `  off                                        No heartbeat`
+  `  off                                        No heartbeat`,
+  `  brief --kind=look|refresh [--workspaces=<json list>] [--refreshed=<line>]`,
+  `                                             The whole task of the agent a look or a brain refresh runs in, as JSON`
 ].join('\n');
 
 const publish = (): void => redrawHome(FOLDERS.HOME);
@@ -108,10 +118,87 @@ const release = (args: readonly string[]): number => {
   return 0;
 };
 
+const workspacesOf = (args: readonly string[]): string[] => {
+  try {
+    const list: unknown = JSON.parse(flagOf(args, 'workspaces') ?? '[]');
+    return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+};
+
+const SESSIONS_SCRIPT = resolve(FOLDERS.ROOT, 'skills', 'attention', 'scripts', 'list_sessions.ts');
+
+// The look leaves out work a session already has, so it gets the sessions of the last six hours, one line each.
+const recentSessions = (): string => {
+  const listed = Bun.spawnSync([process.execPath, SESSIONS_SCRIPT, '--hours', '6', '--brief'], { timeout: 30_000 });
+  return listed.exitCode === 0
+    ? listed.stdout.toString()
+    : `The session list didn't load (${listed.stderr.toString().trim() || `exit ${listed.exitCode}`}); keep every candidate.`;
+};
+
+const summaryWrittenAt = (): string => {
+  const path = resolve(FOLDERS.PROJECTS, 'TASKS.md');
+  return existsSync(path) ? (parseTasksSummary(readFileSync(path, 'utf-8'))?.writtenAt ?? '') : '';
+};
+
+// A sweep the home can't run (no GitHub pack, no repo, no network) leaves GitHub out of the fingerprint.
+const githubWaiting = async (): Promise<string[]> => {
+  try {
+    const sweep = await sweepRepo({});
+    return [
+      ...sweep.prs.map((pr) => `pr#${pr.number}:${pr.review}:${pr.mergeable}:${pr.owed.length}`),
+      ...sweep.issues.map((issue) => `issue#${issue.number}:${issue.owed.length}`)
+    ];
+  } catch {
+    return [];
+  }
+};
+
+// The agent's prompt is written here, whole, so no model chooses a word of the task a heartbeat agent runs. A look's
+// answer also carries the fingerprint of what it reads, which the heartbeat compares with the last look's.
+const brief = async (args: readonly string[]): Promise<number> => {
+  const kind = flagOf(args, 'kind');
+  if (kind === 'refresh') {
+    console.log(JSON.stringify({ kind, prompt: refreshTask() }));
+    return 0;
+  }
+  if (kind !== 'look') {
+    console.error(USAGE);
+    return 1;
+  }
+  const problem = ledgerProblem();
+  if (problem) {
+    console.error(problem);
+    return 1;
+  }
+  const now = new Date();
+  const ledger = readProposalLedger();
+  const sessions = recentSessions();
+  const facts = {
+    now,
+    proposals: proposalsText(ledger, now),
+    sessions,
+    workspaces: workspacesOf(args),
+    summaryWrittenAt: summaryWrittenAt(),
+    extension: proposalsExtension(),
+    refreshed: flagOf(args, 'refreshed') ?? ''
+  };
+  const fingerprint = fingerprintOf({
+    day: todayDate(now),
+    proposals: [...showingNow(ledger, now).map(({ id }) => id), `room:${roomFor(ledger, now)}`],
+    tasks: buildWork().tasks.map((task) => `${task.id}:${task.status}:${task.priority}:${task.due}:${task.updated}`),
+    sessions: sessions.split('\n').map((line) => line.split(' ')[0] ?? '').filter(Boolean),
+    github: await githubWaiting()
+  });
+  console.log(JSON.stringify({ kind, prompt: `${lookMethod()}\n\n${lookBrief(facts)}`, fingerprint }));
+  return 0;
+};
+
 /**
  * `heartbeat …`: the CLI over the session that keeps the home's work coming. Returns the process exit code.
  */
-export const runHeartbeatCommand = (command: string | undefined, args: readonly string[]): number => {
+export const runHeartbeatCommand = (command: string | undefined, args: readonly string[]): number | Promise<number> => {
   if (command === 'status') {
     return status(args);
   }
@@ -120,6 +207,9 @@ export const runHeartbeatCommand = (command: string | undefined, args: readonly 
   }
   if (command === 'release') {
     return release(args);
+  }
+  if (command === 'brief') {
+    return brief(args);
   }
   if (command === 'off') {
     readHeartbeat();

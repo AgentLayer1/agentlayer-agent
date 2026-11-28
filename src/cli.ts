@@ -225,6 +225,8 @@ Heartbeat commands:
                                     Make the session holding that token the heartbeat (/heartbeat passes its own), looking every 55m unless set (15m, 2h)
   heartbeat release --owner=<token> End that session's heartbeat, if that token still holds it
   heartbeat off                     No heartbeat
+  heartbeat brief --kind=look|refresh [--workspaces=<json list>] [--refreshed=<line>]
+                                    The whole task of the agent a look or a brain refresh runs in, as JSON
 
 Database commands:
   database list                     List configured AGENT_DB_<NAME> connections (name + host/db, never credentials)
@@ -670,7 +672,7 @@ async function run(): Promise<void> {
 
   if (group === 'heartbeat') {
     const { runHeartbeatCommand } = await import('@/heartbeat/command');
-    process.exit(runHeartbeatCommand(command, args));
+    process.exit(await runHeartbeatCommand(command, args));
   }
 
   if (group === 'proposals') {

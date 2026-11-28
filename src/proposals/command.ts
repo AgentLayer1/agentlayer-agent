@@ -1,11 +1,20 @@
 import { CLI_COMMAND } from '@/shared/naming';
-import { ledgerProblem, readProposalLedger } from './ledger';
+import { ledgerProblem, readProposalLedger, type ProposalLedger } from './ledger';
 import { roomFor, showingNow, TARGET } from './rules';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} proposals <command>`,
   `  list [--json]   What's showing and the room for more (decide one with messages decide)`
 ].join('\n');
+
+/**
+ * What's showing, with ids, and the room left, as `proposals list` prints it.
+ */
+export const proposalsText = (ledger: ProposalLedger, now: Date): string => {
+  const showing = showingNow(ledger, now);
+  const lines = showing.map(({ id, title, estimate }) => `${id}  ${title}${estimate ? ` (${estimate})` : ''}`);
+  return [`${showing.length} of ${TARGET} showing · room for ${roomFor(ledger, now)}`, ...lines].join('\n');
+};
 
 const list = (args: readonly string[]): number => {
   const problem = ledgerProblem();
@@ -15,14 +24,11 @@ const list = (args: readonly string[]): number => {
   }
   const ledger = readProposalLedger();
   const now = new Date();
-  const showing = showingNow(ledger, now);
-  const room = roomFor(ledger, now);
   if (args.includes('--json')) {
-    console.log(JSON.stringify({ target: TARGET, room, showing }));
+    console.log(JSON.stringify({ target: TARGET, room: roomFor(ledger, now), showing: showingNow(ledger, now) }));
     return 0;
   }
-  const lines = showing.map(({ id, title, estimate }) => `${id}  ${title}${estimate ? ` (${estimate})` : ''}`);
-  console.log([`${showing.length} of ${TARGET} showing · room for ${room}`, ...lines].join('\n'));
+  console.log(proposalsText(ledger, now));
   return 0;
 };
 /**

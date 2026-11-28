@@ -1,7 +1,8 @@
 import { expect, spyOn, test } from 'bun:test';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { FILES } from '@/config';
+import { FILES, FOLDERS } from '@/config';
 import { SyncKind, takeSyncLock } from '@/shared/sync-lock';
 import { runHeartbeatCommand } from './command';
 import { parseHeartbeat, readHeartbeat, type Heartbeat } from './ledger';
@@ -197,3 +198,65 @@ test("a notes file that won't parse stops the scouting, never the looks: the sta
     rmSync(FILES.NOTES, { force: true });
   }
 });
+
+const quietlyAsync = async (run: () => number | Promise<number>): Promise<{ result: number; lines: string[] }> => {
+  const said = spyOn(console, 'log').mockImplementation(() => {});
+  try {
+    const result = await run();
+    return { result, lines: said.mock.calls.map(([line]) => String(line)) };
+  } finally {
+    said.mockRestore();
+  }
+};
+
+// The session lister reads the user's Claude folder and the sweep reads the configured repos; neither is this test's.
+const withoutTheMachine = async (run: () => Promise<void>): Promise<void> => {
+  const kept = { HOME: process.env.HOME, AGENT_GIT_REPOS: process.env.AGENT_GIT_REPOS, AGENT_CODE_PATH: process.env.AGENT_CODE_PATH };
+  process.env.HOME = mkdtempSync(resolve(tmpdir(), 'heartbeat-brief-'));
+  delete process.env.AGENT_GIT_REPOS;
+  delete process.env.AGENT_CODE_PATH;
+  try {
+    await run();
+  } finally {
+    Object.entries(kept).forEach(([key, value]) => {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    });
+  }
+};
+
+const lookBriefNow = async (args: string[] = []) =>
+  JSON.parse((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=look', ...args]))).lines[0] ?? '');
+
+test("a look's brief carries the proposals skill's method and what the code gathered; a refresh's names the sync skill", () =>
+  withoutTheMachine(async () => {
+    const { kind, prompt } = await lookBriefNow(['--workspaces=["Code Reviews"]', '--refreshed=🧠 Brain refreshed: stalled 1, ab-012 (9d).']);
+    expect(kind).toBe('look');
+    expect(prompt).toStartWith('# Heartbeat: keep Proposals full');
+    expect(prompt, 'a link the agent can open').toContain(`](${resolve(FOLDERS.ROOT, 'skills', 'proposals', 'references', 'sources.md')})`);
+    expect(prompt).not.toContain('disable-model-invocation');
+    expect(prompt).toContain('The tasks summary is missing: write it first');
+    expect(prompt).toContain('### Proposals now\n\n0 of 5 showing · room for 5');
+    expect(prompt).toContain('### Workspaces open now\n\n- Code Reviews');
+    expect(prompt).toContain('### The brain refresh that just ran\n\n🧠 Brain refreshed: stalled 1, ab-012 (9d).');
+    const refresh = JSON.parse((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=refresh']))).lines[0] ?? '');
+    expect(refresh.prompt).toContain(resolve(FOLDERS.ROOT, 'skills', 'sync', 'SKILL.md'));
+    expect((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=other']))).result).toBe(1);
+  }));
+
+test("a look's fingerprint holds while nothing it reads changes, and moves when a task does", () =>
+  withoutTheMachine(async () => {
+    const first = await lookBriefNow();
+    expect((await lookBriefNow(['--workspaces=["Another"]'])).fingerprint, 'workspaces only place a card').toBe(first.fingerprint);
+    const task = resolve(FOLDERS.PROJECTS, 'acme', 'tasks', 'ac-001-fixture.md');
+    mkdirSync(dirname(task), { recursive: true });
+    writeFileSync(task, '---\nid: ac-001\ntitle: Fixture\nstatus: open\npriority: P1\nproject: acme\n---\n\n## Description\n\nx\n');
+    try {
+      expect((await lookBriefNow()).fingerprint).not.toBe(first.fingerprint);
+    } finally {
+      rmSync(resolve(FOLDERS.PROJECTS, 'acme'), { recursive: true, force: true });
+    }
+  }));
