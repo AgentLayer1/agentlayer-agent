@@ -1,0 +1,69 @@
+/**
+ * Checks the briefs a research run hands its readers before any of them leaves the session.
+ *
+ *   bun brief.ts check <briefs.md>   exit 1 naming each line that carries something private
+ */
+
+import { existsSync, readFileSync } from 'node:fs';
+import { carriesPrivateName, privateNames } from '../../../mods/shared/private-names';
+import { FILES, FOLDERS, configuredRepoPaths } from '../../../src/config';
+import { redactSecrets } from '../../../src/knowledge/utils';
+
+const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
+const TASK_ID = /\b[a-z]{2}-\d{3}\b/i;
+// A date or a year is a fact a search needs; seven digits run together, or split only by separators, read as a phone.
+const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
+const PHONE = /(?:\+?\d[\s\-.()]*){7,}/;
+
+interface Refusal {
+  line: number;
+  text: string;
+  reason: string;
+}
+
+const reasonFor = (text: string, names: readonly string[]): string => {
+  if (redactSecrets(text) !== text) {
+    return 'a secret or key';
+  }
+  if (EMAIL.test(text)) {
+    return 'an email address';
+  }
+  if (PHONE.test(text.replace(DATE, ''))) {
+    return 'a long number (a phone, an account or registration number)';
+  }
+  if (TASK_ID.test(text)) {
+    return 'a task id from the home';
+  }
+  return carriesPrivateName(text, names) ? 'a private name from the home or its code folders' : '';
+};
+
+/**
+ * Every line of the briefs that carries something private, judged against the names the home's own folders reveal,
+ * less what the operator made public in `knowledge/public.md`.
+ */
+export const refusals = (briefs: string, names: readonly string[]): Refusal[] =>
+  briefs
+    .split('\n')
+    .map((text, index) => ({ line: index + 1, text, reason: reasonFor(text, names) }))
+    .filter((refusal) => refusal.reason !== '');
+
+/** The private names for this home: its own folder and every code folder it is configured against. */
+export const homeNames = (): string[] => {
+  const publicText = existsSync(FILES.PUBLIC) ? readFileSync(FILES.PUBLIC, 'utf-8') : '';
+  return privateNames([FOLDERS.HOME, ...configuredRepoPaths()], publicText);
+};
+
+if (import.meta.main) {
+  const [command, path] = process.argv.slice(2);
+  if (command !== 'check' || !path || !existsSync(path)) {
+    console.error('usage: bun brief.ts check <briefs.md>');
+    process.exit(1);
+  }
+  const found = refusals(readFileSync(path, 'utf-8'), homeNames());
+  found.forEach(({ line, text, reason }) => console.error(`line ${line}: ${reason}: ${text.trim().slice(0, 120)}`));
+  if (found.length) {
+    console.error('Generalise each line (or drop the detail) and check again. Nothing private reaches a reader.');
+    process.exit(1);
+  }
+  console.log('ok');
+}

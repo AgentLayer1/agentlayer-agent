@@ -10,6 +10,7 @@ description: How agentlayer's skills read in Antigravity
 - `AskUserQuestion` → `ask_question`
 - `Agent, a subagent` → `invoke_subagent`
 - `agentlayer:pr-reviewer` → a built-in type that can run commands, never the plugin's `pr-reviewer`, which loads here without a shell
+- `agentlayer:researcher` → a built-in subagent type, since the plugin's agents load here with Antigravity's default tools; its brief carries the reader's rules in full
 - `/agentlayer:<name> or Skill(agentlayer:<name>)` → the skill by its name ("use the <name> skill"); when the body you were given stops before the skill does, read the rest from its SKILL.md in ranges
 - `WebSearch` → `search_web`
 - `WebFetch` → `read_url_content`

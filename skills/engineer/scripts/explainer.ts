@@ -16,7 +16,7 @@ const FORBIDDEN_TAG = /<(script|style|link|iframe|frame|object|embed|form|base|m
 const EVENT_ATTRIBUTE = /<[^>]*[\s/"']on[a-z]+\s*=/i;
 
 /** Browsers read entity-encoded and whitespace-split scheme names (`&#106;avascript:`, `java\tscript:`) as the scheme. */
-const schemeText = (html: string): string =>
+export const schemeText = (html: string): string =>
   html
     .replace(/&#x([0-9a-f]+);?/gi, (_match, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
     .replace(/&#(\d+);?/g, (_match, decimal: string) => String.fromCodePoint(Number(decimal)))

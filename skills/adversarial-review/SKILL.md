@@ -1,14 +1,11 @@
 ---
 name: adversarial-review
 description: >
-  Cross-model adversarial review of your own work, as a loop on one dossier in
-  `<HOME>/reports/reviews/`: a PR, a branch, an uncommitted working tree, or a plan, spec, skill,
-  or document. `brief` writes a self-contained prompt (stakes, the exact paths and ranges, bug
-  classes already seen, numbered claims to falsify, an output contract) and hands back the one
-  line a second model needs to append its findings to that same file. `verify` checks every
-  finding against the work, fixes what is worth fixing (committed on your branch for code), offers
-  the rest to the operator, records the disposition and ledger in the same file, refreshes the
-  brief, and hands back the next round's prompt. The reviewing model documents; the implementing
+  Cross-model adversarial review of your own work (a PR, a branch, a working tree, or a plan,
+  spec, skill or document) as a loop on one dossier in `<HOME>/reports/reviews/`. `brief` writes a
+  self-contained prompt and the one line a second model needs to append its findings; `verify`
+  checks each finding against the work, fixes what is worth fixing, offers the rest, and hands
+  back the next round's prompt. The reviewing model documents; the implementing
   one codes. Triggers on /adversarial-review, "get a second model to review this
   branch / plan / doc", "have another model check my work", "the other model's pass is done,
   verify and fix".

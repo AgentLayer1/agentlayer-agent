@@ -73,6 +73,7 @@ export const codexHost = {
       subagent:
         "this host's subagent tool if it offers one (`spawn_agent`); otherwise do each part yourself, one after another, to the same output contract",
       reviewAgent: "Codex's default subagent type, since a Codex plugin can't ship agents",
+      researchAgent: "Codex's default subagent type, as for reviews",
       skill: '`$<name>`, the same skill run the way this host runs one',
       webSearch: "this host's web search, or the agent's `web_search` tool",
       webFetch: "this host's page fetch, or `curl`"

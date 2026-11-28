@@ -283,6 +283,8 @@ export const antigravityHost = {
       subagent: '`invoke_subagent`',
       reviewAgent:
         "a built-in type that can run commands, never the plugin's `pr-reviewer`, which loads here without a shell",
+      researchAgent:
+        "a built-in subagent type, since the plugin's agents load here with Antigravity's default tools; its brief carries the reader's rules in full",
       skill:
         'the skill by its name ("use the <name> skill"); when the body you were given stops before the skill does, read the rest from its SKILL.md in ranges',
       webSearch: '`search_web`',

@@ -16,6 +16,7 @@ export const DIALECT = {
   askUser: 'AskUserQuestion',
   subagent: 'Agent, a subagent',
   reviewAgent: `${PLUGIN_NAME}:pr-reviewer`,
+  researchAgent: `${PLUGIN_NAME}:researcher`,
   skill: `${SKILL_PREFIX}<name> or Skill(${PLUGIN_NAME}:<name>)`,
   webSearch: 'WebSearch',
   webFetch: 'WebFetch'

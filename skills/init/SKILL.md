@@ -1266,6 +1266,7 @@ Concrete approach: `Read` the existing file (treat as `{}` if absent), build the
       "Skill(agentlayer:plan-spec)",
       "Skill(agentlayer:project)",
       "Skill(agentlayer:release)",
+      "Skill(agentlayer:research)",
       "Skill(agentlayer:roadmap)",
       "Skill(agentlayer:seed)",
       "Skill(agentlayer:self-review)",
