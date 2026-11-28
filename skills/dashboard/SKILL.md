@@ -107,6 +107,10 @@ ones, each with its project. Project pins stay out of the session context: the
 README is read whenever the project is in play. "Pin this" with no project named
 stays global.
 
+A project's own pages need no pin: a `roadmap.html`, `dashboard.html` or
+`attention.html` at the project's root gets its own link on the card, ahead of
+the pins. Don't write a README pin line for any of them.
+
 ## Project colors
 
 Each project's color comes from its name. To pick one ("make acme green"),

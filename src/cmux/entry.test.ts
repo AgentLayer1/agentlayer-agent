@@ -32,6 +32,7 @@ test('a home’s projects, at work first, and every live task in one list by pri
     blocked: 0,
     done: 5,
     roadmap: url(NOVA_HOME, 'projects', 'acme-app', 'roadmap.html'),
+    dashboard: url(NOVA_HOME, 'projects', 'acme-app', 'dashboard.html'),
     pins: [
       {
         title: 'Launch checklist',

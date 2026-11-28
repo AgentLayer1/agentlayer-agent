@@ -427,13 +427,15 @@ run('the search lists the tasks whose title or id has every word, in place of th
   expect(sidebar.visibleTexts()).toContain('AT WORK');
 });
 
-run('a card opens into its roadmap, its pins, then its tasks with id, priority, due words and comments', () => {
+run('a card opens into its roadmap, its dashboard, its pins, then its tasks with id, priority, due words and comments', () => {
   const sidebar = onProjects();
   sidebar.tap('acme-app');
   const texts = sidebar.visibleTexts();
   expect(between(texts, 'acme-app', 'BLOCKED').slice(3)).toEqual([
     '🗺️',
     'Roadmap',
+    '📊',
+    'Dashboard',
     '✅',
     'Launch checklist',
     '📊',
@@ -466,6 +468,11 @@ run('a card opens into its roadmap, its pins, then its tasks with id, priority, 
     kind: 'cmux',
     method: 'browser.tab.new',
     params: { url: pathToFileURL(join(NOVA_HOME, 'reports', 'plans', 'pricing.html')).href }
+  });
+  expect(sidebar.tap('Dashboard')).toEqual({
+    kind: 'cmux',
+    method: 'browser.tab.new',
+    params: { url: pathToFileURL(join(NOVA_HOME, 'projects', 'acme-app', 'dashboard.html')).href }
   });
   expect(sidebar.tap('Roadmap'), 'the project’s roadmap, not the home’s').toEqual({
     kind: 'cmux',

@@ -135,6 +135,7 @@ export const homeEntry = (
       blocked,
       done,
       roadmap: pageUrl(home, project.roadmap),
+      dashboard: pageUrl(home, project.dashboard),
       pins: project.pins.map((pin) => pinItem(home, pin))
     };
   };

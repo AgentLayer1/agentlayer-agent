@@ -124,7 +124,7 @@ export const goalsView = (work: Pick<Work, 'goals' | 'projects'>): GoalsView => 
 export const hueBySlug = (work: Pick<Work, 'projects'>): Record<string, number> =>
   Object.fromEntries(work.projects.map((project) => [project.slug, project.hue]));
 
-export interface ProjectLoad extends Pick<WorkProject, 'description' | 'roadmap' | 'attention' | 'pins'> {
+export interface ProjectLoad extends Pick<WorkProject, 'description' | 'roadmap' | 'dashboard' | 'attention' | 'pins'> {
   project: string;
   open: number;
   active: number;
@@ -146,7 +146,10 @@ export interface ProjectLoad extends Pick<WorkProject, 'description' | 'roadmap'
 /**
  * One project's counts and pages.
  */
-export const projectLoad = (work: Work, { slug, description, roadmap, attention, pins }: WorkProject): ProjectLoad => {
+export const projectLoad = (
+  work: Work,
+  { slug, description, roadmap, dashboard, attention, pins }: WorkProject
+): ProjectLoad => {
   const tasks = work.tasks.filter((task) => task.project === slug);
   const placed = tasks.filter((task) => !task.archived);
   const counted = (status: string) => placed.filter((task) => task.status === status).length;
@@ -161,6 +164,7 @@ export const projectLoad = (work: Work, { slug, description, roadmap, attention,
     updatedAt: placed.reduce((latest, task) => (task.updated > latest ? task.updated : latest), ''),
     description,
     roadmap,
+    dashboard,
     attention,
     pins
   };

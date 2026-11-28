@@ -37,8 +37,8 @@ const toTask =
 
 const pageAt = (path: string): string => (existsSync(path) ? fromHome(path) : '');
 
-// A project's own roadmap.html or attention.html sits at its root, as the home's do one level up.
-const projectPage = (slug: string, file: 'roadmap.html' | 'attention.html'): string =>
+// A project's own roadmap.html, dashboard.html or attention.html sits at its root, as the home's do one level up.
+const projectPage = (slug: string, file: 'roadmap.html' | 'dashboard.html' | 'attention.html'): string =>
   pageAt(resolve(FOLDERS.PROJECTS, slug, file));
 
 const toProject =
@@ -48,6 +48,7 @@ const toProject =
     hue: projectHue(slug, hues),
     description: firstParagraph(resolve(FOLDERS.PROJECTS, slug, 'README.md')),
     roadmap: projectPage(slug, 'roadmap.html'),
+    dashboard: projectPage(slug, 'dashboard.html'),
     attention: projectPage(slug, 'attention.html'),
     pins: projectPinLinks(slug)
   });

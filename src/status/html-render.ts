@@ -629,7 +629,10 @@ const projectCard = (load: ProjectLoad, snap: StatusSnapshot): string => {
   // other link: a relative in-frame href is swallowed by Obsidian's HTML viewer.
   const pageLink = (path: string, icon: string, label: string): string =>
     path ? `<span class="proj-link">${icon} ${mdLink(snap, path, label)}</span>` : '';
-  const pageLinks = pageLink(load.roadmap, '🗺️', 'Roadmap') + pageLink(load.attention, '🎯', 'Attention');
+  const pageLinks =
+    pageLink(load.roadmap, '🗺️', 'Roadmap') +
+    pageLink(load.dashboard, '📊', 'Dashboard') +
+    pageLink(load.attention, '🎯', 'Attention');
   const pinCount = load.pins.length
     ? `<span class="proj-link dim" title="Pinned in the README">📌 ${load.pins.length}</span>`
     : '';

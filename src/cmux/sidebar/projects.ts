@@ -67,7 +67,8 @@ const linkRow = ({ icon, title, target }: PinItem) =>
     .cursor('pointer')
     .onTap(() => openTarget(target));
 
-const roadmapLink = (url: string): PinItem => ({ title: 'Roadmap', icon: '🗺️', target: { kind: 'page', url } });
+const pageLink = (title: string, icon: string, url: string | null | undefined): PinItem[] =>
+  url ? [{ title, icon, target: { kind: 'page', url } }] : [];
 
 const fraction = (done: number, live: number) => (done + live ? done / (done + live) : 0);
 
@@ -166,7 +167,11 @@ const projectCard = (entry: HomeEntry, project: ProjectCard, tasks: TaskItem[]) 
   const [expanded, setExpanded] = signal(startsOpen(project.slug));
   const color = hueColor(project.hue);
   const next = tasks[0];
-  const links = [...(project.roadmap ? [roadmapLink(project.roadmap)] : []), ...project.pins];
+  const links = [
+    ...pageLink('Roadmap', '🗺️', project.roadmap),
+    ...pageLink('Dashboard', '📊', project.dashboard),
+    ...project.pins
+  ];
   return foldingCard(
     VStack({ spacing: 6 }, [
       HStack({ spacing: 7 }, [

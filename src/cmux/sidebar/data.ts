@@ -51,6 +51,10 @@ export interface ProjectCard {
    */
   roadmap: string | null;
   /**
+   * `file://` URL of the project's own dashboard.html, or `null` when it has none.
+   */
+  dashboard?: string | null;
+  /**
    * The pins in the project README.
    */
   pins: PinItem[];

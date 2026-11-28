@@ -962,7 +962,7 @@ var linkRow = ({ icon, title, target }) => HStack({ spacing: 6 }, [
   Text(icon).font(11).frame({ width: 14 }),
   Text(title).font(11).color("secondary").lineLimit(1).truncation("tail").frame({ maxWidth: "infinity", alignment: "leading" })
 ]).paddingHorizontal(4).paddingVertical(2).cornerRadius(6).hoverBackground("#7f7f7f26").cursor("pointer").onTap(() => openTarget(target));
-var roadmapLink = (url) => ({ title: "Roadmap", icon: "\uD83D\uDDFA️", target: { kind: "page", url } });
+var pageLink = (title, icon, url) => url ? [{ title, icon, target: { kind: "page", url } }] : [];
 var fraction = (done, live) => done + live ? done / (done + live) : 0;
 var AGENDA = {
   overdue: "Overdue",
@@ -1020,7 +1020,11 @@ var projectCard = (entry, project, tasks) => {
   const [expanded, setExpanded] = signal(startsOpen(project.slug));
   const color = hueColor(project.hue);
   const next = tasks[0];
-  const links = [...project.roadmap ? [roadmapLink(project.roadmap)] : [], ...project.pins];
+  const links = [
+    ...pageLink("Roadmap", "\uD83D\uDDFA️", project.roadmap),
+    ...pageLink("Dashboard", "\uD83D\uDCCA", project.dashboard),
+    ...project.pins
+  ];
   return foldingCard(VStack({ spacing: 6 }, [
     HStack({ spacing: 7 }, [
       Circle({ size: 8 }).fill(color),

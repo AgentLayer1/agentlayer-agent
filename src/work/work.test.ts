@@ -109,6 +109,7 @@ beforeAll(() => {
   mkdirSync(join(FOLDERS.PROJECTS, 'quiet', 'tasks'), { recursive: true });
   writeFileSync(join(FOLDERS.PROJECTS, 'quiet', 'tasks', 'qu-001-broken.md'), '  ---\nid: qu-001\n');
   writeFileSync(join(FOLDERS.PROJECTS, 'quiet', 'roadmap.html'), '<html></html>');
+  writeFileSync(join(FOLDERS.PROJECTS, 'quiet', 'dashboard.html'), '<html></html>');
   mkdirSync(join(FOLDERS.REPORTS, 'plans'), { recursive: true });
   writeFileSync(join(FOLDERS.REPORTS, 'plans', '2026-11-08-0900-launch.md'), '# Launch plan\n');
   writeFileSync(join(FOLDERS.REPORTS, 'plans', 'loose-notes.md'), '---\ntitle: "Loose notes"\n---\n');
@@ -155,8 +156,14 @@ describe('buildWork', () => {
   test('a project per folder plus any a task names, each with its README line, hue and pages', () => {
     const work = buildWork();
     expect(work.projects.map((project) => project.slug)).toEqual(['acme', 'garden', 'quiet']);
-    expect(work.projects[0]).toMatchObject({ hue: 210, description: 'The acme storefront.', roadmap: '' });
+    expect(work.projects[0]).toMatchObject({
+      hue: 210,
+      description: 'The acme storefront.',
+      roadmap: '',
+      dashboard: ''
+    });
     expect(work.projects[2]?.roadmap).toBe(join('projects', 'quiet', 'roadmap.html'));
+    expect(work.projects[2]?.dashboard).toBe(join('projects', 'quiet', 'dashboard.html'));
   });
 
   test('reports from the index and unindexed files, newest filed first, and the live home pins', () => {

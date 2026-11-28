@@ -63,6 +63,7 @@ export const project = (slug: string, hue: number, pages: Partial<Work['projects
   hue,
   description: '',
   roadmap: '',
+  dashboard: '',
   attention: '',
   pins: [],
   ...pages
@@ -112,6 +113,7 @@ export const NOVA: Work = {
   projects: [
     project('acme-app', 210, {
       roadmap: join('projects', 'acme-app', 'roadmap.html'),
+      dashboard: join('projects', 'acme-app', 'dashboard.html'),
       pins: [
         { title: 'Launch checklist', icon: '✅', path: join('projects', 'acme-app', 'launch-checklist.md') },
         { title: 'Pricing page', icon: '📊', path: join('reports', 'plans', 'pricing.html') }

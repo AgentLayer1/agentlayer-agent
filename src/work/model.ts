@@ -3,7 +3,7 @@ import { z } from 'zod';
 /**
  * The model's version. A reader treats a file with another version as missing, and the next rebuild rewrites it.
  */
-export const WORK_SCHEMA = 5;
+export const WORK_SCHEMA = 6;
 
 const PinSchema = z.object({ title: z.string(), icon: z.string(), path: z.string() });
 
@@ -18,6 +18,7 @@ const ProjectSchema = z.object({
    * HOME-relative paths of the project's own pages, '' when it has none.
    */
   roadmap: z.string(),
+  dashboard: z.string(),
   attention: z.string(),
   pins: z.array(PinSchema)
 });

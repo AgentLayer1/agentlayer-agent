@@ -271,6 +271,7 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
         updatedAt: '2026-06-10',
         description: 'Agentic personal AI operating system.',
         roadmap: '',
+        dashboard: '',
         attention: '',
         pins: []
       }
