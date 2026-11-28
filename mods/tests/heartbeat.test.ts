@@ -663,6 +663,34 @@ describe('quiet wakes', () => {
     expect(await stopped($)).toEqual([]);
   });
 
+  test("the heartbeat's own /clear empties session state, and the wakes after it are still held and still drawn", async ($, on) => {
+    const stopped = terminal(on);
+    const state = heartbeatState(on);
+    // Registered first, so it answers above the fake host's catch-all command hook.
+    on('command.run', { command: 'clear' }, () => {
+      state.empty();
+      return {};
+    });
+    const { host } = await bound($, on);
+    await ended($, 'Nothing new worth proposing.');
+    host.status.refreshDue = true;
+    await host.clock.advance(55 * MINUTE);
+    expect(host.commands).toEqual([`${PLUGIN}:sync`, WAKE]);
+    expect(await stopped($), 'the refresh after the clear').toHaveLength(1);
+    expect(await drawnBand($)).toContain('Heartbeat');
+  });
+
+  test("the operator's own /clear empties session state, and the next quiet look is held again", async ($, on) => {
+    const stopped = terminal(on);
+    const state = heartbeatState(on);
+    const { host } = await bound($, on);
+    await ended($, 'Nothing new worth proposing.');
+    state.empty();
+    await host.clock.advance(55 * MINUTE);
+    expect(host.commands).toEqual([WAKE]);
+    expect(await stopped($)).toHaveLength(1);
+  });
+
   test('a session that is not the heartbeat ends untouched', async ($, on) => {
     const stopped = terminal(on);
     const { host } = heartbeatHost(on);
