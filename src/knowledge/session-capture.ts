@@ -11,10 +11,10 @@
  * exclusion + min-turns filtering + secret redaction, and appends to today's
  * session log.
  */
+import { isThrowawaySkill } from '../../mods/shared/background';
 import { FOLDERS, KNOWLEDGE, PLUGIN_NAME, isInitialized } from '@/config';
 import type { HostName } from '@/hosts/contract';
 import { backgroundByText, isBackgroundRun, isCaveatOnly, isThrowawayRun } from '@/hosts/claude-transcript';
-import { isThrowawaySkill } from '../../mods/shared/background';
 import { ENTRY_SEPARATOR, escapeTurnMarkers, formatEntryHeader } from '@/knowledge/session-format';
 import {
   adoptLegacyKey,
@@ -134,10 +134,7 @@ const claudeExtractor: Extractor = (transcriptPath) => {
     return asThread(turns, opensThrowaway);
   }
   const flags = backgroundByText(turns, PLUGIN_NAME);
-  return asThread(
-    turns.map((turn, index) => ({ ...turn, background: flags[index] })),
-    opensThrowaway
-  );
+  return asThread(turns.map((turn, index) => ({ ...turn, background: flags[index] })), opensThrowaway);
 };
 
 /**

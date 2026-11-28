@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildPage, checkPage } from './report';
+import { CITE_HREF, buildPage, checkPage } from './report';
 
 const META = '<script type="application/json" id="research-meta">{"question":"q","depth":"standard","date":"2026-11-29","queries":["q"]}</script>';
 
@@ -43,6 +43,10 @@ describe('research page check', () => {
     ]);
   });
 
+  test('a data attribute that looks like an id or a cite is neither', () => {
+    expect(checkPage(GOOD.replace('<p>', '<p data-id="s9" data-href="#s8">'))).toEqual([]);
+  });
+
   test('a page with no dark or light palette, or no meta, is refused', () => {
     expect(checkPage(GOOD.replace('html[data-theme="dark"]', 'body'))).toContain(
       'no palette keyed on html[data-theme="light"] / [data-theme="dark"]'
@@ -59,6 +63,13 @@ describe('research page build', () => {
     expect(built.indexOf('<!-- research-kit:start -->')).toBeLessThan(built.indexOf('</body>'));
     expect(built).not.toContain('<!-- diagram-viewer:start -->');
     expect(checkPage(built)).toEqual([]);
+  });
+
+  test("the kit's script parses and gives hover cards to source links only, not section links", () => {
+    const kit = /<!-- research-kit:start -->[\s\S]*?<script>([\s\S]*?)<\/script>/.exec(buildPage(GOOD))?.[1] ?? '';
+    expect(() => new Function(kit)).not.toThrow();
+    expect(kit).toContain(`${CITE_HREF}.test(`);
+    expect(['#s1', '#s12', '#summary', '#sources'].filter((href) => CITE_HREF.test(href))).toEqual(['#s1', '#s12']);
   });
 
   test('building twice leaves one of each block', () => {

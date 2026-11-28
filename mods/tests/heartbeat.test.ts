@@ -4,7 +4,6 @@ import type { On } from 'claude-code';
 
 import {
   brainRefreshTools,
-  carriesEmail,
   eventView,
   homeLensTools,
   isInside,
@@ -15,7 +14,7 @@ import {
   scoutTools,
   workspaceTitles
 } from '../heartbeat/beat';
-import { carriesPrivateName, privateNames } from '../shared/private-names';
+import { carriesEmail, carriesPrivateName, privateNames } from '../shared/private-names';
 import { AGENT, BAND_PROPS, HOME, NOW, PLUGIN, fakeHost, machine, run } from './fake-host';
 import type { FakeHost } from './fake-host';
 

@@ -12,7 +12,7 @@ export const BACKGROUND_RUNS = {
  * Skills whose exchanges the brain never keeps, whoever starts them: what they answer is throwaway, and the operator
  * keeps an answer only by capturing it.
  */
-export const THROWAWAY_SKILLS = ['ask'] as const;
+const THROWAWAY_SKILLS = ['ask'] as const;
 
 /** Whether a skill, named `<plugin>:<skill>` as a host records it, is one whose exchanges the brain never keeps. */
 export const isThrowawaySkill = (name: string, plugin: string): boolean =>

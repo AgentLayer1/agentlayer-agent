@@ -8,33 +8,32 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { DIAGRAM_VIEWER_BLOCK, diagramViewerBlockOf } from '../../../src/shared/diagram-viewer';
+import { EVENT_ATTRIBUTE, hasJavascriptUrl } from '../../../src/shared/html-guard';
 import { THEME_BLOCK, themeBlockOf } from '../../../src/shared/theme';
-import { schemeText } from '../../engineer/scripts/explainer';
+
+/** A link to a source (`#s3`), as opposed to one to a section. */
+export const CITE_HREF = /^#s\d+$/;
 
 const KIT_START = '<!-- research-kit:start -->';
 const KIT_END = '<!-- research-kit:end -->';
 const KIT_BLOCK = new RegExp(`${KIT_START}[\\s\\S]*?${KIT_END}\\n?`);
+const META = /<script\b[^>]*\sid=(["'])research-meta\1[^>]*>([\s\S]*?)<\/script>/i;
 
 /** A page without the blocks the build adds, so a built page checks and rebuilds like its draft. */
 const withoutChrome = (html: string): string =>
   html.replace(KIT_BLOCK, '').replace(themeBlockOf(html) ?? '', '').replace(diagramViewerBlockOf(html) ?? '', '');
-const META = /<script\b[^>]*\bid=(["'])research-meta\1[^>]*>([\s\S]*?)<\/script>/i;
 
 // The page owns its look; the plugin owns every line that runs. Web text quoted into a page is never markup that runs.
 const FORBIDDEN_TAG = /<(link|iframe|frame|object|embed|form|base)\b/i;
 const SCRIPT_TAG = /<script\b([^>]*)>/gi;
-const EVENT_ATTRIBUTE = /<[^>]*[\s/"']on[a-z]+\s*=/i;
 const REFRESH_META = /<meta\b[^>]*http-equiv/i;
 const REMOTE_LOAD = /<(?!a\b)[a-z][^>]*\s(?:src|href|srcset|poster|data|xlink:href)\s*=\s*["']?\s*(?:https?:)?\/\//i;
 const REMOTE_CSS = /@import|url\(\s*["']?\s*(?:https?:)?\/\//i;
 
-const ids = (html: string): Set<string> => new Set([...html.matchAll(/\bid=(["'])(s\d+)\1/g)].map((match) => match[2] ?? ''));
-const cites = (html: string): string[] => [...html.matchAll(/\bhref=(["'])#(s\d+)\1/g)].map((match) => match[2] ?? '');
-
 const sourceErrors = (html: string): string[] => {
-  const listed = ids(html);
-  const cited = new Set(cites(html));
-  const entries = [...html.matchAll(/<li\b[^>]*\bid=(["'])(s\d+)\1[^>]*>([\s\S]*?)<\/li>/gi)];
+  const entries = [...html.matchAll(/<li\b[^>]*\sid=(["'])(s\d+)\1[^>]*>([\s\S]*?)<\/li>/gi)];
+  const listed = new Set(entries.map((match) => match[2] ?? ''));
+  const cited = new Set([...html.matchAll(/\shref=(["'])#(s\d+)\1/g)].map((match) => match[2] ?? ''));
   return [
     ...(listed.size ? [] : ['no sources: each source is an <li id="sN"> holding a link to it']),
     ...[...cited].filter((id) => !listed.has(id)).map((id) => `a cite points at #${id}, which no source has`),
@@ -76,7 +75,7 @@ export const checkPage = (html: string): string[] => {
     ...(forbidden ? [`a <${forbidden.toLowerCase()}> tag`] : []),
     ...(EVENT_ATTRIBUTE.test(page) ? ['an on… event attribute'] : []),
     ...(REFRESH_META.test(page) ? ['a <meta http-equiv>'] : []),
-    ...((page.match(/<[^>]*>/g) ?? []).some((tag) => /=["']?javascript:/i.test(schemeText(tag))) ? ['a javascript: URL'] : []),
+    ...(hasJavascriptUrl(page) ? ['a javascript: URL'] : []),
     ...(REMOTE_LOAD.test(page) || REMOTE_CSS.test(page)
       ? ['something loaded from the web (an image, font, stylesheet or import); the page opens offline, so draw it inline']
       : []),
@@ -123,7 +122,7 @@ const KIT = `${KIT_START}
     card.classList.add("shown");
   };
   const hide = () => card.classList.remove("shown");
-  document.querySelectorAll("a[href^='#s']").forEach((anchor) => {
+  [...document.querySelectorAll("a[href^='#s']")].filter((anchor) => ${CITE_HREF}.test(anchor.getAttribute("href"))).forEach((anchor) => {
     anchor.addEventListener("mouseenter", () => show(anchor));
     anchor.addEventListener("focus", () => show(anchor));
     anchor.addEventListener("mouseleave", hide);

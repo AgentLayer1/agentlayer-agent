@@ -7,22 +7,13 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { EVENT_ATTRIBUTE, hasJavascriptUrl } from '../../../src/shared/html-guard';
 import { diagramErrors } from './diagrams';
 
 export const TEMPLATE_PATH = join(import.meta.dir, '..', 'templates', 'explainer.html');
 
 const BODY = /<!-- body:start -->\n?([\s\S]*?)<!-- body:end -->/;
 const FORBIDDEN_TAG = /<(script|style|link|iframe|frame|object|embed|form|base|meta)\b/i;
-const EVENT_ATTRIBUTE = /<[^>]*[\s/"']on[a-z]+\s*=/i;
-
-/** Browsers read entity-encoded and whitespace-split scheme names (`&#106;avascript:`, `java\tscript:`) as the scheme. */
-export const schemeText = (html: string): string =>
-  html
-    .replace(/&#x([0-9a-f]+);?/gi, (_match, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);?/g, (_match, decimal: string) => String.fromCodePoint(Number(decimal)))
-    .replace(/&colon;/gi, ':')
-    .replace(/&(tab|newline);/gi, '')
-    .replace(/[\s\u0000-\u001f]+/g, '');
 
 const ENTITIES: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&amp;': '&' };
 const decode = (html: string): string => html.replace(/&(lt|gt|quot|#39|amp);/g, (entity) => ENTITIES[entity] ?? entity);
@@ -131,7 +122,7 @@ export const checkBody = (body: string): BodyCheck => {
     ...[
       forbiddenTag && `a <${forbiddenTag.toLowerCase()}> tag`,
       EVENT_ATTRIBUTE.test(body) && 'an on… event attribute',
-      (body.match(/<[^>]*>/g) ?? []).some((tag) => /=["']?javascript:/i.test(schemeText(tag))) && 'a javascript: URL'
+      hasJavascriptUrl(body) && 'a javascript: URL'
     ]
       .filter((what): what is string => typeof what === 'string')
       .map((what) => `the body holds ${what}; the shell owns all script and style`),

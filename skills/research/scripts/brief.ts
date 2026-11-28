@@ -4,17 +4,17 @@
  *   bun brief.ts check <briefs.md>   exit 1 naming each line that carries something private
  */
 
-import { existsSync, readFileSync } from 'node:fs';
-import { carriesPrivateName, privateNames } from '../../../mods/shared/private-names';
+import { existsSync } from 'node:fs';
+import { carriesEmail, carriesPrivateName, privateNames } from '../../../mods/shared/private-names';
 import { FILES, FOLDERS } from '../../../src/config';
 import { readMergedSettings } from '../../../src/home/settings-scope';
 import { workRootsOf } from '../../../src/home/work-roots';
 import { redactSecrets } from '../../../src/knowledge/utils';
+import { readText, readTextIfExists } from '../../../src/shared/text';
 
-const EMAIL = /[^\s@]+@[^\s@]+\.[a-z]{2,}/i;
 const TASK_ID = /\b[a-z]{2}-\d{3}\b/i;
-// A date or a year is a fact a search needs; seven digits run together, or split only by separators, read as a phone.
-const DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
+// A date or a span of years is a fact a search needs; seven digits run together, or split only by separators, read as a phone.
+const DATE = /\b\d{4}-\d{2}-\d{2}\b|\b(?:19|20)\d{2}\s*-\s*(?:19|20)\d{2}\b/g;
 const PHONE = /(?:\+?\d[\s\-.()]*){7,}/;
 
 interface Refusal {
@@ -23,11 +23,11 @@ interface Refusal {
   reason: string;
 }
 
-const reasonFor = (text: string, names: readonly string[]): string => {
+const reasonFor = (text: string, names: readonly string[]): string | undefined => {
   if (redactSecrets(text) !== text) {
     return 'a secret or key';
   }
-  if (EMAIL.test(text)) {
+  if (carriesEmail(text)) {
     return 'an email address';
   }
   if (PHONE.test(text.replace(DATE, ''))) {
@@ -36,7 +36,7 @@ const reasonFor = (text: string, names: readonly string[]): string => {
   if (TASK_ID.test(text)) {
     return 'a task id from the home';
   }
-  return carriesPrivateName(text, names) ? 'a private name from the home or its code folders' : '';
+  return carriesPrivateName(text, names) ? 'a private name from the home or its code folders' : undefined;
 };
 
 /**
@@ -44,16 +44,15 @@ const reasonFor = (text: string, names: readonly string[]): string => {
  * less what the operator made public in `knowledge/public.md`.
  */
 export const refusals = (briefs: string, names: readonly string[]): Refusal[] =>
-  briefs
-    .split('\n')
-    .map((text, index) => ({ line: index + 1, text, reason: reasonFor(text, names) }))
-    .filter((refusal) => refusal.reason !== '');
+  briefs.split('\n').flatMap((text, index) => {
+    const reason = reasonFor(text, names);
+    return reason ? [{ line: index + 1, text, reason }] : [];
+  });
 
 /** The private names for this home: its own folder and every folder it works in outside it, as the scout's are. */
 export const homeNames = (): string[] => {
-  const publicText = existsSync(FILES.PUBLIC) ? readFileSync(FILES.PUBLIC, 'utf-8') : '';
   const roots = workRootsOf(FOLDERS.HOME, readMergedSettings(FOLDERS.HOME).merged);
-  return privateNames([FOLDERS.HOME, ...roots], publicText);
+  return privateNames([FOLDERS.HOME, ...roots], readTextIfExists(FILES.PUBLIC));
 };
 
 if (import.meta.main) {
@@ -62,7 +61,7 @@ if (import.meta.main) {
     console.error('usage: bun brief.ts check <briefs.md>');
     process.exit(1);
   }
-  const found = refusals(readFileSync(path, 'utf-8'), homeNames());
+  const found = refusals(readText(path), homeNames());
   found.forEach(({ line, text, reason }) => console.error(`line ${line}: ${reason}: ${text.trim().slice(0, 120)}`));
   if (found.length) {
     console.error('Generalise each line (or drop the detail) and check again. Nothing private reaches a reader.');

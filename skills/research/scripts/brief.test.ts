@@ -12,6 +12,7 @@ describe('research brief check', () => {
     const brief = [
       'Sub-question: which senior health plans in Malaysia cover pre-existing conditions after age 65?',
       'Angle: skeptic. Find exclusions and claim denials, 2025-01-01 onwards, premiums over RM 3,000 a year.',
+      'Window: the 2019-2024 claim data',
       'Place: Malaysia'
     ].join('\n');
     expect(refusals(brief, names)).toEqual([]);

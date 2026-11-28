@@ -19,3 +19,11 @@ export const carriesPrivateName = (input: unknown, names: readonly string[]): bo
   const text = squeezed(JSON.stringify(input) ?? '');
   return names.some((name) => text.includes(name));
 };
+
+const EMAIL = /[^\s@"]+@[^\s@"]+\.[a-z]{2,}/i;
+
+/**
+ * Whether a call's input carries an email address. The scout's searches and fetches never need one, and the account's
+ * email is the one private fact the engine may still put in an agent's context.
+ */
+export const carriesEmail = (input: unknown): boolean => EMAIL.test(JSON.stringify(input) ?? '');

@@ -4,7 +4,7 @@ import type { EngineInterface, On } from 'claude-code';
 import { expandHome } from '../manuals/repo';
 import { HEARTBEAT_FEATURE } from '../shared/catalog';
 import { cliArgv, cliError, errorText } from '../shared/cli';
-import { carriesPrivateName, privateNames } from '../shared/private-names';
+import { carriesEmail, carriesPrivateName, privateNames } from '../shared/private-names';
 import { TURN_REASONS } from '../shared/turns';
 import { clip } from '../tasks/task';
 import type { HeartbeatClock, HeartbeatEvent, HeartbeatRun, RunKind } from '../types';
@@ -23,7 +23,6 @@ import {
   MINUTE_MS,
   ago,
   brainRefreshTools,
-  carriesEmail,
   clockIn,
   closingLine,
   dayIn,
