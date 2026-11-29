@@ -22,7 +22,6 @@
  */
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { resolve } from 'node:path';
 import type { ManifestEntry } from '@/hooks/context';
 import type { HistoryState } from '@/home/history';
 import { daysBetween, shiftDate } from '@/shared/date';
@@ -626,15 +625,14 @@ const projectCard = (load: ProjectLoad, snap: StatusSnapshot): string => {
     .filter(Boolean)
     .join('<span class="dim"> · </span>');
   // On the card's first line so they show without expanding, and through the opener app like every
-  // other link: a relative in-frame href is swallowed by Obsidian's HTML viewer. Outside it, the
-  // project's dashboard opens in this tab, as its sidebar link does, so its home row steps back here.
-  const pageLink = (path: string, icon: string, label: string, link = mdLink(snap, path, label)): string =>
+  // other link: a relative in-frame href is swallowed by Obsidian's HTML viewer. The project's
+  // dashboard is a section of this app, so it opens in this frame, as its sidebar link does.
+  const pageLink = (path: string, icon: string, link: string): string =>
     path ? `<span class="proj-link">${icon} ${link}</span>` : '';
-  const dashboardLink = opensInObsidian(snap) ? undefined : `<a href="${esc(load.dashboard)}">Dashboard</a>`;
   const pageLinks =
-    pageLink(load.roadmap, '🗺️', 'Roadmap') +
-    pageLink(load.dashboard, '📊', 'Dashboard', dashboardLink) +
-    pageLink(load.attention, '🎯', 'Attention');
+    pageLink(load.roadmap, '🗺️', mdLink(snap, load.roadmap, 'Roadmap')) +
+    pageLink(load.dashboard, '📊', projectPageLink(snap, load.dashboard, 'Dashboard')) +
+    pageLink(load.attention, '🎯', mdLink(snap, load.attention, 'Attention'));
   const pinCount = load.pins.length
     ? `<span class="proj-link dim" title="Pinned in the README">📌 ${load.pins.length}</span>`
     : '';
@@ -2126,12 +2124,21 @@ const sidebarNav = (snap: StatusSnapshot): string =>
 
 /** A sidebar group of links (convention-discovered surfaces, pinned reports) under a divider.
  *  appTab entries (the roadmap, pins) leave the page, marked ↗: through the markdownUrl app
- *  template, a new Obsidian tab, or as a file in a new tab. A project page is a section of this
- *  app in the house style, opened in the same frame so its home row steps back here: a plain
- *  relative link, or in Obsidian a data-href row navigated by `location.assign`, empirically
- *  the ONLY same-frame mechanism Obsidian's HTML viewer permits (nav-test 2026-07-26: relative
- *  `<a href>` swallowed, window.open blocked, and window.top.location silently no-ops — so no
- *  fallback chains, a silent no-op first hop short-circuits the working call). Empty renders nothing. */
+ *  template, a new Obsidian tab, or as a file in a new tab. A project page opens in this frame
+ *  (projectPageLink). Empty renders nothing. */
+/** A project page (HOME-relative `href`), a section of this app in the house style, opened in this
+ *  frame so its home row steps back here: a plain relative link, or in Obsidian a data-href element
+ *  navigated by `location.assign`, empirically the ONLY same-frame mechanism Obsidian's HTML viewer
+ *  permits (nav-test 2026-07-26: relative `<a href>` swallowed, window.open blocked, and
+ *  window.top.location silently no-ops — so no fallback chains, a silent no-op first hop
+ *  short-circuits the working call). */
+const projectPageLink = (snap: StatusSnapshot, href: string, inner: string, cls = '', tag = 'span'): string => {
+  const attrs = cls ? ` class="${cls}"` : '';
+  return opensInObsidian(snap)
+    ? `<${tag}${attrs} data-href="${esc(href)}">${inner}</${tag}>`
+    : `<a${attrs} href="${esc(href)}">${inner}</a>`;
+};
+
 const sidebarLinks = (snap: StatusSnapshot, label: string, links: SurfaceLink[]): string => {
   if (links.length === 0) {
     return '';
@@ -2139,13 +2146,9 @@ const sidebarLinks = (snap: StatusSnapshot, label: string, links: SurfaceLink[])
   const items = links
     .map((surface) => {
       const inner = `<span class="ico">${esc(surface.icon)}</span>${esc(surface.title)}`;
-      if (surface.appTab) {
-        const absPath = resolve(snap.runtime.home, surface.href);
-        return `<a class="nav-item" ${openerAttrs(snap.markdownUrl, absPath)}>${inner}<span class="out">↗</span></a>`;
-      }
-      return opensInObsidian(snap)
-        ? `<div class="nav-item" data-href="${esc(surface.href)}">${inner}</div>`
-        : `<a class="nav-item" href="${esc(surface.href)}">${inner}</a>`;
+      return surface.appTab
+        ? `<a class="nav-item" ${openerAttrs(snap.markdownUrl, surface.href)}>${inner}<span class="out">↗</span></a>`
+        : projectPageLink(snap, surface.href, inner, 'nav-item', 'div');
     })
     .join('\n');
   return `\n<div class="nav-group">${label}</div>\n${items}`;

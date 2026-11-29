@@ -8,9 +8,6 @@ import { BANNER_LINES, bannerTag } from '@/hooks/banner';
 import type { AgentColors } from '@/shared/persona';
 import { escapeHtml } from '@/status/html-primitives';
 
-/** Project-page templates built on the house style; a contract test holds each to it. */
-export const PROJECT_PAGES = ['skills/finances/references/dashboard.html'] as const;
-
 /**
  * The palette alone, for a page framed inside a house page that draws its own layout. Chart series
  * --c1…--c8 are the dataviz reference categorical palette, checked with its validator on both dark
@@ -35,7 +32,6 @@ export const HOUSE_TOKENS = `
   --blue: #79c0ff;
   --magenta: #d2a8ff;
   --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Cascadia Mono', monospace;
-  --serif: 'Iowan Old Style', 'Charter', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
   --c1: #338ced; --c2: #e76624; --c3: #00a888; --c4: #d28e05; --c5: #e24d8b; --c6: #0aac23; --c7: #9887ef; --c8: #eb6263;
   --c-other: #4a525c;
 }
@@ -96,8 +92,7 @@ aside nav { flex: 1; overflow-y: auto; padding: 10px; }
 .nav-item:hover { color: var(--text); background: color-mix(in srgb, var(--panel-2) 60%, transparent); text-decoration: none; }
 .nav-item.active { background: var(--panel-2); color: var(--accent); }
 .nav-item .ico { width: 20px; text-align: center; flex: none; }
-/* Surface links: data-href rows navigated via location.assign — a trailing ↗
-   signals leaving the page. */
+/* A trailing ↗ marks a link that leaves the page. */
 .nav-item .out { margin-left: auto; color: var(--dim); font-size: 11px; opacity: 0.7; }
 .nav-item .count { margin-left: auto; font-size: 10.5px; padding: 0 7px; border-radius: 999px; background: var(--panel-2); color: var(--dim); }
 .nav-item .count.warn { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
@@ -137,6 +132,10 @@ main { flex: 1; min-width: 0; padding: 30px 38px 70px; }
 .stat.good .num { color: var(--green); }
 .stat .lab { color: var(--dim); font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stat .cap { color: var(--dim); font-size: 10.5px; margin-top: 1px; opacity: 0.75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Stacked: the label above its figure, for figures wider than a count (money). */
+.statstrip.stacked { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.statstrip.stacked .stat .top { flex-direction: column-reverse; align-items: flex-start; gap: 1px; }
+.statstrip.stacked .stat .lab { max-width: 100%; }
 
 /* ── sections ──────────────────────────────────────────────────────── */
 .section { margin: 26px 0; }
@@ -277,15 +276,19 @@ footer .ftage.stale { color: var(--red); opacity: 0.9; }
 }
 `;
 
-export interface Banner {
+interface Banner {
   name: string;
   emoji: string;
   colors: AgentColors;
-  /** The line under the tag: the root shows the home's path, a project page its own name. */
+  /**
+   * The line under the tag: the root shows the home's path, a project page its own name.
+   */
   dateline: string;
 }
 
-/** The sidebar's head: the wordmark and the agent's tag in its colours, the same on every page. */
+/**
+ * The sidebar's head: the wordmark and the agent's tag in its colours, the same on every page.
+ */
 export const sideBanner = (banner: Banner, version = ''): string =>
   [
     `<pre class="wordmark" style="color: ${escapeHtml(banner.colors.primary)}">${escapeHtml(BANNER_LINES.join('\n'))}</pre>`,

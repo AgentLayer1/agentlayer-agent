@@ -490,7 +490,7 @@ ${books ? booksSection(entity, books) : ""}
 };
 
 const STYLE = `${HOUSE_TOKENS}
-:root{--page:var(--bg);--surface:var(--panel);--ink:var(--text);--ink-2:color-mix(in srgb,var(--text) 72%,var(--dim));--muted:var(--dim);--line:var(--hairline);--ring:var(--border);
+:root{--surface:var(--panel);--ink:var(--text);--ink-2:color-mix(in srgb,var(--text) 72%,var(--dim));--muted:var(--dim);--line:var(--hairline);--ring:var(--border);
 --e1:var(--cyan);--e2:var(--magenta);--e3:var(--amber);--good:var(--green);--warning:var(--amber);--serious:var(--amber);--critical:var(--red);--bar-muted:var(--border)}
 *{box-sizing:border-box}
 body{margin:0;background:transparent;color:var(--ink);font:13px/1.55 var(--mono);-webkit-font-smoothing:antialiased}

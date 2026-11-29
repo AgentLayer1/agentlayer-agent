@@ -18,16 +18,11 @@
 button { font: inherit; color: inherit; }
 code { color: var(--cyan); background: var(--panel-2); border-radius: 4px; padding: 1px 5px; font-size: 12px; }
 .side-note { color: var(--dim); font-size: 10.5px; line-height: 1.5; opacity: 0.8; }
-/* Money is wider than the root's counts, so a figure sits under its label instead of beside it. */
-.statstrip { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
-.stat .top { flex-direction: column-reverse; align-items: flex-start; gap: 1px; }
-.stat .lab { max-width: 100%; }
 .help-fab svg { width: 17px; height: 17px; display: block; }
 .help-fab[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 
 /* Whose money and which currency: one row above every page, like the root's project chips. */
 .scope { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 22px; padding-right: 170px; min-height: 34px; }
-.scope .chips { margin: 0; }
 .scope .grow { flex: 1; }
 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
 .seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); }
@@ -37,7 +32,7 @@ code { color: var(--cyan); background: var(--panel-2); border-radius: 4px; paddi
 .seg button[aria-pressed="true"] { color: var(--accent); background: var(--panel-2); }
 
 /* Period tabs carry the stepper at their right end. */
-.subtabs { align-items: center; }
+.subtabs.tools { align-items: center; }
 .subtabs .spacer { flex: 1; }
 .subtab .n { color: var(--dim); font-weight: normal; margin-left: 6px; }
 .stepper { display: inline-flex; align-items: center; gap: 8px; padding: 0 2px; }
@@ -98,7 +93,8 @@ details.table summary { cursor: pointer; color: var(--dim); font-size: 11.5px; }
 td.num, th.num { text-align: right; white-space: nowrap; }
 tr.group td { font-size: 11px; color: var(--dim); padding-top: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; border-bottom: 1px solid var(--border); }
 tr.group .dot { margin-right: 6px; }
-.note { color: var(--dim); font-size: 11.5px; margin: 8px 0 0; }
+.note { color: var(--dim); font-size: 11.5px; margin: 0; }
+p.note, .grow > .note { margin-top: 8px; }
 .crumbs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 16px 0 4px; font-size: 12px; color: var(--dim); }
 .crumbs button { all: unset; cursor: pointer; color: var(--cyan); }
 .crumbs button:hover { text-decoration: underline; }
@@ -137,8 +133,6 @@ select.picker { width: auto; }
 
 #tip { position: fixed; pointer-events: none; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4); border-radius: 8px; padding: 7px 11px; font: 12px/1.5 var(--mono); white-space: pre; display: none; z-index: 60; }
 iframe.tax { display: block; width: 100%; min-height: 480px; border: 0; background: transparent; margin-top: 18px; }
-ul.plain { margin: 6px 0 0; padding-left: 20px; }
-ul.plain li { padding: 3px 0; }
 
 body.masked .amt { filter: blur(7px); }
 body.masked .amt:hover { filter: none; }
@@ -282,8 +276,7 @@ body.masked iframe.tax:hover { filter: none; }
   const thisMonth = DATA.today.slice(0, 7);
   const latestMonth = () => DATA.lines.filter(mine).at(-1)?.date.slice(0, 7) ?? thisMonth;
   const shift = (month, by) => { const i = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + by; return `${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`; };
-  const STATUS = { good: "clean", warning: "findings", critical: "critical" };
-  const status = (kind, label) => `<span class="chip status ${STATUS[kind]}">${esc(label)}</span>`;
+  const status = (tone, label) => `<span class="chip status ${tone}">${esc(label)}</span>`;
   const tableOf = (head, rows) =>
     `<details class="table"><summary>Show as a table</summary><table><thead><tr>${head.map((h, i) => `<th${i ? ' class="num"' : ""}>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows
       .map((row) => `<tr>${row.map((cell, i) => `<td${i ? ' class="num"' : ""}>${cell}</td>`).join("")}</tr>`)
@@ -293,10 +286,12 @@ body.masked iframe.tax:hover { filter: none; }
   const head = (title, sub) => `<h1>${title}</h1><p class="sub">${sub}</p>`;
   const stat = (num, lab, cap = "", tone = "", nav = "") =>
     `<div class="stat${tone ? ` ${tone}` : ""}${nav ? " link" : ""}"${nav ? ` data-nav="${nav}" role="link" tabindex="0"` : ""} title="${esc(lab)}"><div class="top"><span class="num">${num}</span><span class="lab">${esc(lab)}</span></div>${cap ? `<div class="cap">${cap}</div>` : ""}</div>`;
-  const strip = (stats) => `<div class="statstrip">${stats.join("")}</div>`;
+  const strip = (stats) => `<div class="statstrip stacked">${stats.join("")}</div>`;
   const section = (title, body, right = "", id = "") => `<div class="section"${id ? ` id="${id}"` : ""}><h2>${esc(title)}<i></i>${right ? `<span class="right">${right}</span>` : ""}</h2>${body}</div>`;
   const glance = (label, answer, sub = "") => `<div class="goaltheme"><span class="glabel">${esc(label)}</span><div class="gtheme answer">${answer}</div>${sub ? `<div class="gsub">${sub}</div>` : ""}</div>`;
   const empty = (text) => `<p class="hint">${esc(text)}</p>`;
+  // A key entry with no colour is the hatch that marks "no category".
+  const legend = (items) => `<div class="legend">${items.map((item) => `<span><i${item.color === null ? ' class="hatch"' : ` style="background:${item.color}"`}></i>${esc(item.name)}</span>`).join("")}</div>`;
 
   const lines = () => DATA.lines.filter(mine);
   const flows = (rows) => ({
@@ -335,12 +330,12 @@ body.masked iframe.tax:hover { filter: none; }
           `<rect x="${x - 1}" y="${pad.t}" width="${barW + 2}" height="${y(0) - pad.t}" fill="transparent" data-tip="${tip}"/>`;
       }).join("") + `<text x="${pad.l + i * band + band / 2}" y="${H - 8}" text-anchor="middle">${monthLabel(month, band > 70 && (month.endsWith("-01") || i === 0))}</text>`;
     }).join("");
-    return `${series.length > 1 ? `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}</div>` : ""}<svg class="chart" viewBox="0 0 ${w} ${H}" role="img" aria-label="${esc(series.map((s) => s.name).join(" and "))} by month">${grid}<line class="base" x1="${pad.l}" x2="${w - pad.r}" y1="${y(0)}" y2="${y(0)}"/>${bars}</svg>`;
+    return `${series.length > 1 ? legend(series) : ""}<svg class="chart" viewBox="0 0 ${w} ${H}" role="img" aria-label="${esc(series.map((s) => s.name).join(" and "))} by month">${grid}<line class="base" x1="${pad.l}" x2="${w - pad.r}" y1="${y(0)}" y2="${y(0)}"/>${bars}</svg>`;
   };
 
   const hbars = (rows, color = "var(--c1)") => {
     const max = Math.max(1, ...rows.map((r) => r.value));
-    return rows.length === 0 ? empty("Nothing here yet.") : rows.map((r) => `<div class="hbar" data-tip="${esc(`${r.name}: ${plain(r.value)}`)}"><span class="name">${esc(r.name)}</span><span class="track"><span class="fill" style="width:${(100 * r.value) / max}%;background:${color}"></span></span><span class="num">${money(r.value)}</span></div>`).join("");
+    return rows.length === 0 ? empty("Nothing here yet.") : rows.map((r) => `<div class="hbar" data-tip="${esc(`${r.name}: ${plain(r.value)}`)}"><span class="name">${esc(r.name)}</span><span class="track"><span class="fill" style="width:${(100 * r.value) / max}%;background:${r.color ?? color}"></span></span><span class="num">${money(r.value)}</span></div>`).join("");
   };
 
 
@@ -445,6 +440,8 @@ body.masked iframe.tax:hover { filter: none; }
     const pts = values.map((v, i) => `${(i * 72) / Math.max(1, values.length - 1) + 2},${18 - (v / max) * 15}`).join(" ");
     return `<svg class="spark" viewBox="0 0 76 20" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${colour}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
   };
+  const approvalTotal = DATA.approval.approved + DATA.approval.suggested + DATA.approval.uncategorised;
+  const linesApproved = (nav = "") => stat(`${pct(DATA.approval.approved, approvalTotal)}%`, "Lines approved", `${DATA.approval.approved} of ${approvalTotal}`, DATA.approval.approved === approvalTotal ? "good" : "warn", nav);
   const catName = (c) => (c === null ? "Uncategorised" : c.charAt(0).toUpperCase() + c.slice(1));
   const entityPicker = (current, attrs) =>
     DATA.entities.length < 2 ? "" : `<select class="picker" ${attrs} aria-label="Whose expense">${DATA.entities.map((e) => `<option value="${esc(e.slug)}"${e.slug === current ? " selected" : ""}>${esc(e.name)}</option>`).join("")}</select>`;
@@ -481,7 +478,7 @@ body.masked iframe.tax:hover { filter: none; }
       const rows = DATA.entities.filter((e) => state.entity === "all" || e.slug === state.entity).map((e) => {
         const own = accounts.filter((a) => a.entity === e.slug && (state.showZero || a.balance !== 0));
         return own.length === 0 ? "" : `<tr class="group"><td colspan="5"><span class="dot" style="background:${entityColor(e.slug)}"></span>${esc(e.name)}</td></tr>` + own.map((a) =>
-          `<tr><td>${esc(a.name)}<div class="note" style="margin:0">${esc(a.type)}</div></td><td class="num">${a.spendingOnly ? '<span class="chip">spending only</span>' : a.balance === null ? "—" : money(a.balance, a.currency, 2)}</td><td class="num">${a.asOf ? dateLabel(a.asOf) : "—"}</td><td class="num">${a.statements}</td><td class="num">${a.statements === 0 ? '<span class="chip">no statement yet</span>' : a.behind ? status("warning", "behind") : status("good", "current")}</td></tr>`).join("");
+          `<tr><td>${esc(a.name)}<div class="note">${esc(a.type)}</div></td><td class="num">${a.spendingOnly ? '<span class="chip">spending only</span>' : a.balance === null ? "—" : money(a.balance, a.currency, 2)}</td><td class="num">${a.asOf ? dateLabel(a.asOf) : "—"}</td><td class="num">${a.statements}</td><td class="num">${a.statements === 0 ? '<span class="chip">no statement yet</span>' : a.behind ? status("findings", "behind") : status("clean", "current")}</td></tr>`).join("");
       }).join("");
       return `${head("Accounts", `${esc(monthLabel(month))}, the latest month every statement covers. ${rateNote(lines())}`)}
         ${strip([
@@ -493,7 +490,7 @@ body.masked iframe.tax:hover { filter: none; }
         ])}
         ${glance(`${monthLabel(month)} at a glance`, `${money(now.in)} in, ${money(now.out)} out.`, `The month before: ${money(last.in)} in and ${money(last.out)} out. Transfers between your own accounts are left out; money between a company and you is counted on the <span class="jump" data-nav="director">Director</span> page.`)}
         ${section("Needs you", insights.length === 0 ? empty("Nothing right now.") : insights.slice(0, 12).map((i) => `<div class="row"><span class="grow">${esc(i.title)}</span>${i.entity ? `<span class="chip">${esc(entityName(i.entity))}</span>` : ""}${i.due ? `<span class="chip status findings">due ${dateLabel(i.due)}</span>` : ""}</div>`).join(""), insights.length ? plural(insights.length, "item") : "")}
-        ${section("Accounts", (rows ? `<table><thead><tr><th>Account</th><th class="num">Balance</th><th class="num">As of</th><th class="num">Statements</th><th class="num"></th></tr></thead><tbody>${rows}</tbody></table>` : empty("No accounts yet: list them under ## Accounts in each entity profile.")) + (zeroCount ? `<p class="zero-note">${state.showZero ? "Showing" : "Hiding"} ${zeroCount} account${zeroCount === 1 ? "" : "s"} at zero. <button data-act="zero">${state.showZero ? "Hide them" : "Show them"}</button></p>` : ""), plural(accounts.length, "account"))}`;
+        ${section("Accounts", (rows ? `<table><thead><tr><th>Account</th><th class="num">Balance</th><th class="num">As of</th><th class="num">Statements</th><th class="num"></th></tr></thead><tbody>${rows}</tbody></table>` : empty("No accounts yet: list them under ## Accounts in each entity profile.")) + (zeroCount ? `<p class="zero-note">${state.showZero ? "Showing" : "Hiding"} ${plural(zeroCount, "account")} at zero. <button data-act="zero">${state.showZero ? "Hide them" : "Show them"}</button></p>` : ""), plural(accounts.length, "account"))}`;
     },
     cashflow() {
       const months = monthsShown();
@@ -542,18 +539,20 @@ body.masked iframe.tax:hover { filter: none; }
       const rest = named.slice(8);
       const none = curCats.find((g) => g.category === null);
       const max = Math.max(1, ...curCats.map((g) => g.amount));
-      const row = (g, label, colour) => `<button class="cat-row${g.category === null ? " none" : ""}" data-act="drill" data-category="${esc(g.category ?? "")}" data-tip="${esc(`${label}: ${plain(g.amount)}, ${g.rows.length} payment${g.rows.length === 1 ? "" : "s"}`)}">
+      const row = (g, label, colour) => `<button class="cat-row${g.category === null ? " none" : ""}" data-act="drill" data-category="${esc(g.category ?? "")}" data-tip="${esc(`${label}: ${plain(g.amount)}, ${plural(g.rows.length, "payment")}`)}">
           <span class="swatch" style="background:${colour}"></span><span class="name">${esc(label)}</span>
           <span class="bar track"><span class="fill" style="width:${(100 * g.amount) / max}%;background:${colour}"></span></span>
           <span class="num">${money(g.amount)}</span><span class="share">${pct(g.amount, total)}%</span>
           ${deltaTag(g.amount, prevBy.get(g.category) ?? 0)}<span class="spark-cell">${spark(trendOf(g.category), colour)}</span></button>`;
       const approvedAmount = spent(cur.filter((l) => l.approved));
-      const missing = unconverted(all.filter((l) => isSpend(l) && P.key(mode, l.date) === anchor));
+      const inPeriod = all.filter((l) => l.date >= P.start(mode, anchor) && l.date <= end);
+      const missing = unconverted(inPeriod.filter(isSpend));
       const modeBtn = (m, label) => `<button class="subtab${mode === m ? " active" : ""}" data-act="mode" data-mode="${m}" aria-pressed="${mode === m}">${label}</button>`;
-      const periodName = esc(P.long(mode, anchor).replace(/^the week of/, "Week of"));
-      const periodbar = `<div class="subtabs">${modeBtn("week", "Week")}${modeBtn("month", "Month")}${modeBtn("year", "Year")}<span class="spacer"></span>
+      const periodLabel = P.long(mode, anchor).replace(/^the week of/, "Week of");
+      const periodName = esc(periodLabel);
+      const periodbar = `<div class="subtabs tools">${modeBtn("week", "Week")}${modeBtn("month", "Month")}${modeBtn("year", "Year")}<span class="spacer"></span>
         <span class="stepper"><button data-act="step" data-by="-1" aria-label="Previous ${mode}"${hasPrev ? "" : " disabled"}>‹</button><span class="period-name">${periodName}</span><button data-act="step" data-by="1" aria-label="Next ${mode}"${canFwd ? "" : " disabled"}>›</button></span></div>`;
-      const title = head("Where the money goes", `${periodName}${partial ? `, statements run to ${dateLabel(through)}` : ""}. ${rateNote(all.filter((l) => P.key(mode, l.date) === anchor))}`);
+      const title = head("Where the money goes", `${periodName}${partial ? `, statements run to ${dateLabel(through)}` : ""}. ${rateNote(inPeriod)}`);
 
       if (state.drill) {
         const d = state.drill;
@@ -575,12 +574,11 @@ body.masked iframe.tax:hover { filter: none; }
       }
 
       const ribbon = curCats.filter((g) => g.amount > 0).map((g) => `<button${g.category === null ? ' class="hatch"' : ""} style="flex:${g.amount};background:${colourOf(g.category)}" data-act="drill" data-category="${esc(g.category ?? "")}" data-tip="${esc(`${catName(g.category)}: ${plain(g.amount)} (${pct(g.amount, total)}%)`)}" aria-label="${esc(catName(g.category))}"></button>`).join("");
-      const key = curCats.slice(0, 6).map((g) => `<span><i${g.category === null ? ' class="hatch"' : ""} style="background:${colourOf(g.category)}"></i>${esc(catName(g.category))} ${pct(g.amount, total)}%</span>`).join("");
+      const key = legend(curCats.slice(0, 6).map((g) => ({ name: `${catName(g.category)} ${pct(g.amount, total)}%`, color: g.category === null ? null : colourOf(g.category) })));
       const entitiesHere = state.entity === "all" ? DATA.entities.filter((e) => cur.some((l) => l.entity === e.slug)) : [];
       const split = entitiesHere.length < 2 ? "" : section("By whose money", `<div class="panels">${entitiesHere.map((e) => {
         const topCats = groups(cur.filter((l) => l.entity === e.slug)).filter((g) => g.category !== null).slice(0, 5);
-        const emax = Math.max(1, ...topCats.map((g) => g.amount));
-        return `<div class="panel"><div class="entity-head"><span class="dot" style="background:${entityColor(e.slug)}"></span>${esc(e.name)}<span class="num">${money(spent(cur.filter((l) => l.entity === e.slug)))}</span></div>${topCats.map((g) => `<div class="hbar"><span class="name">${esc(catName(g.category))}</span><span class="track"><span class="fill" style="width:${(100 * g.amount) / emax}%;background:${colourOf(g.category)}"></span></span><span class="num">${money(g.amount)}</span></div>`).join("")}</div>`;
+        return `<div class="panel"><div class="entity-head"><span class="dot" style="background:${entityColor(e.slug)}"></span>${esc(e.name)}<span class="num">${money(spent(cur.filter((l) => l.entity === e.slug)))}</span></div>${hbars(topCats.map((g) => ({ name: catName(g.category), value: g.amount, color: colourOf(g.category) })))}</div>`;
       }).join("")}</div>`, "top five categories each");
       const moverRows = (items) => items.length === 0 ? empty("Nothing moved much.") : items.map((m) => `<div class="mover"><span>${esc(m.name)}</span>${deltaTag(m.now, m.before)}<span class="why">${m.why}</span></div>`).join("");
       const topMovers = (items) => items.filter((m) => Math.abs(m.now - m.before) >= 1).sort((a, b) => Math.abs(b.now - b.before) - Math.abs(a.now - a.before)).slice(0, 3);
@@ -619,7 +617,7 @@ body.masked iframe.tax:hover { filter: none; }
         return segs.map((sg) => `<rect x="${x0}" y="${sg.top + 1}" width="${bw}" height="${Math.max(0, sg.h - 2)}" rx="2" fill="${colourFor(sg.c)}" data-tip="${esc(`${P.short(mode, x.k)}\n${sg.c === "__other" ? "Other" : catName(sg.c)}: ${plain(sg.v)}\nTotal: ${plain(x.total)}`)}"/>`).join("") +
           `<text x="${x0 + bw / 2}" y="${H - 8}" text-anchor="middle"${x.k === anchor ? ' style="fill:var(--accent);font-weight:600"' : ""}>${esc(P.short(mode, x.k))}</text>`;
       }).join("");
-      const legend = `<div class="legend">${[...stackCats, "__other", null].map((c) => `<span><i${c === null ? ' class="hatch"' : ` style="background:${colourFor(c)}"`}></i>${c === "__other" ? "Other" : esc(catName(c))}</span>`).join("")}</div>`;
+      const stackKey = legend([...stackCats, "__other", null].map((c) => ({ name: c === "__other" ? "Other" : catName(c), color: c === null ? null : colourFor(c) })));
       const noneAmount = none ? none.amount : 0;
       const change = hasPrev && before > 0 ? pct(total - before, before) : null;
       const approvedPct = pct(approvedAmount, total);
@@ -632,12 +630,12 @@ body.masked iframe.tax:hover { filter: none; }
           stat(total > 0 ? `${approvedPct}%` : "—", "Approved", "categories you confirmed", total === 0 ? "" : approvedPct === 100 ? "good" : "warn", "categorise"),
           stat(money(noneAmount), "No category", none ? plural(none.rows.length, "payment") : "none", noneAmount > 0 ? "bad" : "good", "categorise")
         ])}
-        ${glance(`${P.long(mode, anchor).replace(/^the week of/, "Week of")} at a glance`, `${sentence}.`, `${usual === null ? "" : `Your usual ${mode} is about ${money(usual)}. `}${total > 0 ? `${approvedPct}% of it is in categories you approved${approvedAmount < total ? `; <span class="jump" data-nav="categorise">review the rest</span>` : ""}.` : ""}${missing ? ` ${plural(missing, "payment")} in a currency with no rate for the month ${missing === 1 ? "is" : "are"} left out.` : ""}`)}
-        ${total > 0 ? `<div class="ribbon" role="img" aria-label="Spending by category">${ribbon}</div><div class="legend">${key}</div>` : ""}
+        ${glance(`${periodLabel} at a glance`, `${sentence}.`, `${usual === null ? "" : `Your usual ${mode} is about ${money(usual)}. `}${total > 0 ? `${approvedPct}% of it is in categories you approved${approvedAmount < total ? `; <span class="jump" data-nav="categorise">review the rest</span>` : ""}.` : ""}${missing ? ` ${plural(missing, "payment")} in a currency with no rate for the month ${missing === 1 ? "is" : "are"} left out.` : ""}`)}
+        ${total > 0 ? `<div class="ribbon" role="img" aria-label="Spending by category">${ribbon}</div>${key}` : ""}
         ${section("By category", `${top.map((g) => row(g, catName(g.category), colourOf(g.category))).join("")}${!state.showOther && rest.length ? `<button class="more" data-act="other">Show ${rest.length} more categories</button>` : ""}${none ? row(none, "Uncategorised", "var(--c-other)") : ""}${curCats.length === 0 ? empty("No spending in this period.") : ""}`, `vs ${partial ? "the same days of " : ""}${esc(P.short(mode, prevKey))} · trend over six ${mode}s`)}
         ${split}
         <div class="duo">${section("Categories that moved", moverRows(catMovers))}${section("Payees that moved", moverRows(payMovers))}</div>
-        ${section("Over time", `<div class="panel">${legend}<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending by ${mode} and category"><defs><pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="4" fill="var(--c-other)"/></pattern></defs>${ticks}<line class="base" x1="${pad.l}" x2="${W - pad.r}" y1="${y(0)}" y2="${y(0)}"/>${columns}</svg>
+        ${section("Over time", `<div class="panel">${stackKey}<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending by ${mode} and category"><defs><pattern id="hatch" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="2" height="4" fill="var(--c-other)"/></pattern></defs>${ticks}<line class="base" x1="${pad.l}" x2="${W - pad.r}" y1="${y(0)}" y2="${y(0)}"/>${columns}</svg>
         ${tableOf([mode.charAt(0).toUpperCase() + mode.slice(1), ...stackCats.map(catName), "Other", "Uncategorised", "Total"], stacks.map((x) => [esc(P.short(mode, x.k)), ...x.parts.map((part) => money(part.v)), money(x.total)]))}</div>`, `the last ${plural(keys.length, mode)}, six biggest categories`)}
         ${catList()}${editBar()}`;
     },
@@ -658,21 +656,19 @@ body.masked iframe.tax:hover { filter: none; }
       const approvable = shown.filter((g) => g.state === "suggested" && g.keys.length);
       const bulkKeys = [...new Set(approvable.flatMap((g) => g.keys))];
       const bulk = state.tab === "suggested" && approvable.length > 1
-        ? `<div class="bulk"><button class="btn primary" data-act="approve" data-bulk data-keys="${esc(bulkKeys.join(","))}">Approve all ${approvable.length} payees (${lineCount(bulkKeys)} lines)</button><span class="note" style="margin:0">${q ? "Only the payees your search shows. " : ""}Undo last takes the whole batch back.</span></div>`
+        ? `<div class="bulk"><button class="btn primary" data-act="approve" data-bulk data-keys="${esc(bulkKeys.join(","))}">Approve all ${approvable.length} payees (${lineCount(bulkKeys)} lines)</button><span class="note">${q ? "Only the payees your search shows. " : ""}Undo last takes the whole batch back.</span></div>`
         : "";
       const list = shown.slice(0, 200).map((g) => `<div class="work-row"><div class="who"><strong>${esc(g.payee)}</strong><small>${[...new Set(g.rs.map((l) => l.entity))].map((e) => esc(entityName(e))).join(", ")}</small></div>
-          <span class="count note" style="margin:0">${g.rs.length} line${g.rs.length === 1 ? "" : "s"}${g.rs.some((l) => l.receipt) ? " 🧾" : ""}</span><span class="total num">${g.out ? money(g.out) : money(g.inn)}</span>
+          <span class="count note">${plural(g.rs.length, "line")}${g.rs.some((l) => l.receipt) ? " 🧾" : ""}</span><span class="total num">${g.out ? money(g.out) : money(g.inn)}</span>
           <span>${tagOf({ category: g.state === "none" ? null : g.category, approved: g.state === "approved", pending: g.pending }, g.mixed ? " and others" : "")}</span>
           <span class="acts">${g.state === "suggested" && g.keys.length ? `<button class="btn" data-act="approve" data-keys="${esc(g.keys.join(","))}" title="Approves ${lineCount(g.keys)} lines">Approve</button>` : ""}${fixControls("payee", g.rs[0], g.state === "none" ? "Set category" : "Change")}<button class="toggle" data-act="open" data-k="${esc(g.k)}" aria-expanded="${state.open.has(g.k)}" aria-label="Show lines">${state.open.has(g.k) ? "▾" : "▸"}</button></span></div>
           ${state.open.has(g.k) ? `<div class="work-lines"><table><tbody>${g.rs.slice(-30).reverse().map((l) => `<tr><td>${dateLabel(l.date)} ${l.date.slice(0, 4)}${receiptOf(l)}</td><td>${esc(accountName(l.account))}</td><td class="num">${money(l.amount, l.currency, 2)}</td><td>${tagOf(l)}</td><td>${fixControls("line", l, "Just this line")}</td></tr>`).join("")}</tbody></table>${g.rs.length > 30 ? `<p class="note">The latest 30 of ${g.rs.length}.</p>` : ""}</div>` : ""}`).join("");
-      const a = DATA.approval;
-      const lineTotal = a.approved + a.suggested + a.uncategorised;
       return `${head("Categorise", "Approving a payee teaches every line from it, past and future; \"Just this line\" fixes one. Your edits count here straight away and become permanent when you copy them into a session.")}
         ${strip([
           stat(String(count("none")), "Need a category", "payees", count("none") ? "bad" : "good"),
           stat(String(count("suggested")), "Suggested", "payees to check", count("suggested") ? "warn" : "good"),
           stat(String(count("approved")), "Approved", "payees"),
-          stat(`${pct(a.approved, lineTotal)}%`, "Lines approved", `${a.approved} of ${lineTotal}`, a.approved === lineTotal ? "good" : "")
+          linesApproved()
         ])}
         <div class="subtabs">${tab("none", "Needs a category")}${tab("suggested", "Suggested")}${tab("approved", "Approved")}</div>
         <input class="filter" type="search" data-search placeholder="find a payee or category…" value="${esc(state.query)}" aria-label="Find a payee or category">
@@ -710,9 +706,9 @@ body.masked iframe.tax:hover { filter: none; }
           stat(String(bills.length), "Recurring", "found in statements")
         ])}
         ${missed.length ? `<div class="alert"><strong>${missed.length === 1 ? `${esc(missed[0].payee)} didn't go out` : `${missed.length} recurring payments didn't go out`}</strong> when expected, though your statements run past the date. A changed card, a cancelled plan, or a bill to chase.</div>` : ""}
-        ${section("Next 30 days", `<div class="panel"><div class="legend"><span><i style="background:var(--c1)"></i>Recurring</span><span><i style="background:var(--amber)"></i>Went up, or a card to pay</span><span><i style="background:var(--red)"></i>Missed or overdue</span></div>${upcoming.length ? timeline : empty("Nothing due in the next 30 days.")}
+        ${section("Next 30 days", `<div class="panel">${legend([{ name: "Recurring", color: "var(--c1)" }, { name: "Went up, or a card to pay", color: "var(--amber)" }, { name: "Missed or overdue", color: "var(--red)" }])}${upcoming.length ? timeline : empty("Nothing due in the next 30 days.")}
         ${tableOf(["Date", "Payment", "Amount"], upcoming.map((u) => [dateLabel(u.date), esc(`${u.name} (${u.note})`), money(u.amount)]))}</div>`, "left of the dashed line: expected since your latest statement")}
-        ${section("Recurring payments", bills.length ? `<table><thead><tr><th>Payee</th><th class="num">Every</th><th class="num">Usually</th><th class="num">Last</th><th class="num">Next</th><th class="num"></th></tr></thead><tbody>${bills.sort((a, b) => a.next.localeCompare(b.next)).map((b) => `<tr><td><span class="dot" style="background:${entityColor(b.entity)};margin-right:7px"></span>${esc(b.payee)}<div class="note" style="margin:0">${esc(b.category ?? "uncategorised")} · ${esc(accountName(b.account))}</div></td><td class="num">${b.cadence === "monthly" ? "month" : "year"}</td><td class="num">${money(b.typical)}</td><td class="num">${money(b.last)}</td><td class="num">${dateLabel(b.next)}</td><td class="num">${b.state === "missed" ? status("critical", "missed") : b.rising ? status("warning", "went up") : ""}</td></tr>`).join("")}</tbody></table>` : empty("None found yet: three payments at a steady interval make one."), plural(bills.length, "payment"))}`;
+        ${section("Recurring payments", bills.length ? `<table><thead><tr><th>Payee</th><th class="num">Every</th><th class="num">Usually</th><th class="num">Last</th><th class="num">Next</th><th class="num"></th></tr></thead><tbody>${bills.sort((a, b) => a.next.localeCompare(b.next)).map((b) => `<tr><td><span class="dot" style="background:${entityColor(b.entity)};margin-right:7px"></span>${esc(b.payee)}<div class="note">${esc(b.category ?? "uncategorised")} · ${esc(accountName(b.account))}</div></td><td class="num">${b.cadence === "monthly" ? "month" : "year"}</td><td class="num">${money(b.typical)}</td><td class="num">${money(b.last)}</td><td class="num">${dateLabel(b.next)}</td><td class="num">${b.state === "missed" ? status("critical", "missed") : b.rising ? status("findings", "went up") : ""}</td></tr>`).join("")}</tbody></table>` : empty("None found yet: three payments at a steady interval make one."), plural(bills.length, "payment"))}`;
     },
     director() {
       const rows = DATA.director.filter(mine);
@@ -723,7 +719,7 @@ body.masked iframe.tax:hover { filter: none; }
       return `${head("Director", explain)}
         ${strip(rows.map((d) => stat(moneyAt(d.balance, d.currency, thisMonth), `You owe ${entityName(d.company)}`, d.opening === null ? "movements only, no opening figure" : `from ${money(d.opening, d.currency)} on ${dateLabel(d.openingOn)}`, d.balance > 0 ? "warn" : "good")))}` +
         rows.map((d) => section(entityName(d.company),
-          `<table><thead><tr><th>Date</th><th>What</th><th>Why</th><th class="num">Change</th><th class="num">You owe</th></tr></thead><tbody>${d.opening !== null ? `<tr><td>${dateLabel(d.openingOn)}</td><td>Opening, from the accountant</td><td></td><td class="num"></td><td class="num">${money(d.opening, d.currency)}</td></tr>` : ""}${d.movements.map((p) => `<tr><td>${dateLabel(p.date)}</td><td>${esc(p.payee)}</td><td>${esc({ "transfer": "Transfer", "paid-for-you": `Paid for you${p.category ? ` · ${p.category}` : ""}`, "paid-for-company": `You paid it${p.category ? ` · ${p.category}` : ""}` }[p.why] ?? "")}</td><td class="num">${money(p.amount, p.currency)}</td><td class="num">${p.inCompany === null ? `<span class="note" style="margin:0">no ${esc(p.currency)} rate that month, left out</span>` : money(p.owed, d.currency)}</td></tr>`).join("")}</tbody></table>`,
+          `<table><thead><tr><th>Date</th><th>What</th><th>Why</th><th class="num">Change</th><th class="num">You owe</th></tr></thead><tbody>${d.opening !== null ? `<tr><td>${dateLabel(d.openingOn)}</td><td>Opening, from the accountant</td><td></td><td class="num"></td><td class="num">${money(d.opening, d.currency)}</td></tr>` : ""}${d.movements.map((p) => `<tr><td>${dateLabel(p.date)}</td><td>${esc(p.payee)}</td><td>${esc({ "transfer": "Transfer", "paid-for-you": `Paid for you${p.category ? ` · ${p.category}` : ""}`, "paid-for-company": `You paid it${p.category ? ` · ${p.category}` : ""}` }[p.why] ?? "")}</td><td class="num">${money(p.amount, p.currency)}</td><td class="num">${p.inCompany === null ? `<span class="note">no ${esc(p.currency)} rate that month, left out</span>` : money(p.owed, d.currency)}</td></tr>`).join("")}</tbody></table>`,
           plural(d.movements.length, "movement"))).join("");
     },
     charity() {
@@ -747,15 +743,13 @@ body.masked iframe.tax:hover { filter: none; }
       const failing = DATA.checks.filter((c) => !c.ok).length;
       const filed = DATA.accounts.filter((a) => a.statements > 0);
       const behind = filed.filter((a) => a.behind).length;
-      const a = DATA.approval;
-      const lineTotal = a.approved + a.suggested + a.uncategorised;
       return `${head("Health", "What has to be true before the numbers on this page can be trusted. Each one is worked out from your statements on every build.")}
         ${strip([
           stat(`${DATA.checks.length - failing}/${DATA.checks.length}`, "Checks hold", failing === 0 ? "everything holds" : `${failing} need a look`, failing ? "bad" : "good"),
           stat(`${filed.length - behind}/${filed.length}`, "Accounts current", behind ? `${behind} behind` : "statements up to date", behind ? "warn" : "good", "accounts"),
-          stat(`${pct(a.approved, lineTotal)}%`, "Lines approved", `${a.approved} of ${lineTotal}`, a.approved === lineTotal ? "good" : "warn", "categorise")
+          linesApproved("categorise")
         ])}
-        ${section("Checks", DATA.checks.map((c) => `<div class="row"><span style="flex:none;width:58px">${c.ok ? status("good", "holds") : status("critical", "fails")}</span><span class="grow">${esc(c.label)}${c.items.length ? `<div class="note amt">${c.items.slice(0, 8).map(esc).join("<br>")}${c.items.length > 8 ? `<br>and ${c.items.length - 8} more` : ""}</div>` : ""}</span></div>`).join(""), plural(DATA.checks.length, "check"))}`;
+        ${section("Checks", DATA.checks.map((c) => `<div class="row"><span style="flex:none;width:58px">${c.ok ? status("clean", "holds") : status("critical", "fails")}</span><span class="grow">${esc(c.label)}${c.items.length ? `<div class="note amt">${c.items.slice(0, 8).map(esc).join("<br>")}${c.items.length > 8 ? `<br>and ${c.items.length - 8} more` : ""}</div>` : ""}</span></div>`).join(""), plural(DATA.checks.length, "check"))}`;
     }
   };
 
