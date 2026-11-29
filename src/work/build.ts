@@ -3,7 +3,7 @@ import { relative, resolve } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
 import { agentColors, agentDisplayName, agentEmoji } from '@/shared/agent-name';
 import { firstParagraph, readTextIfExists } from '@/shared/text';
-import { projectHue } from '@/status/html-primitives';
+import { projectHue } from '@/shared/html';
 import { homePinLinks, projectHues, projectPinLinks } from '@/status/surfaces';
 import { readReports } from '@/reports/read';
 import { discoverProjects, scanTasks } from '@/tasks/scan';

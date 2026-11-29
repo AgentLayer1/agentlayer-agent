@@ -8,7 +8,7 @@ import { todayDate } from '../../../src/shared/date';
 import { HOUSE_CSS, homeRow, sideBanner } from '../../../src/shared/house';
 import { jsonBlock } from '../../../src/shared/json-block';
 import { THEME_BLOCK } from '../../../src/shared/theme';
-import { escapeHtml } from '../../../src/status/html-primitives';
+import { escapeHtml } from '../../../src/shared/html';
 import { buildFinance, loadFinance } from './build';
 import { argValue } from './calendar';
 import { renderDashboard } from './dashboard';

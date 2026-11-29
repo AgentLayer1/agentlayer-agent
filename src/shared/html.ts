@@ -2,7 +2,7 @@ import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /**
- * Markup primitives shared by the dashboard and attention page renderers.
+ * Markup primitives for every page and report the plugin renders.
  */
 export const escapeHtml = (text: string): string =>
   text

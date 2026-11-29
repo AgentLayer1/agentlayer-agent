@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { isRecord, isScriptSafe, jsonBlock, readJsonBlock } from '../../../src/shared/json-block';
-import { escapeHtml } from '../../../src/status/html-primitives';
+import { escapeHtml } from '../../../src/shared/html';
 import { diagramErrors } from './diagrams';
 
 export const BLOCK_ID = 'pr-report-data';

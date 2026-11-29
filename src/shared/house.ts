@@ -4,9 +4,8 @@
  * `<style>` and adds only what is its own after it, so the palette, type and shell never fork.
  */
 
-import { BANNER_LINES, bannerTag } from '@/hooks/banner';
-import type { AgentColors } from '@/shared/persona';
-import { escapeHtml } from '@/status/html-primitives';
+import { escapeHtml } from '@/shared/html';
+import { type AgentColors, BANNER_LINES, bannerTag } from '@/shared/persona';
 
 /**
  * The palette alone, for a page framed inside a house page that draws its own layout. Chart series

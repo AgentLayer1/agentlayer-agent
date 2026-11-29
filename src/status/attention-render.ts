@@ -2,6 +2,7 @@
  * Pure renderer for attention: AttentionView in, a self-contained HTML page out, or just its lanes for the
  * dashboard's Today tab. Rows carry `data-row`/`data-cat` so the dashboard's project chips narrow them.
  */
+import { escapeHtml as esc, openerAttrs, projectHue } from '@/shared/html';
 import { jsonBlock } from '@/shared/json-block';
 import { THEME_BLOCK } from '@/shared/theme';
 import { readFileSync } from 'node:fs';
@@ -17,7 +18,6 @@ import {
   type AttentionTask,
   type AttentionView
 } from './attention-data';
-import { escapeHtml as esc, openerAttrs, projectHue } from './html-primitives';
 
 const TEMPLATE = readFileSync(new URL('attention.html', import.meta.url), 'utf-8');
 

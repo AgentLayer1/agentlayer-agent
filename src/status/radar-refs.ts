@@ -14,8 +14,8 @@
  * freezing AGENT_HOME for the test process — collect.ts owns the disk I/O.
  */
 import { resolve } from 'node:path';
+import { escapeHtml, openerAttrs } from '@/shared/html';
 import { TASK_REF } from '@/tasks/prefix';
-import { escapeHtml, openerAttrs } from './html-primitives';
 
 export interface RadarTaskRef {
   title: string;

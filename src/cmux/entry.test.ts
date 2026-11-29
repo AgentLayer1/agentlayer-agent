@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { claudeSubscriptionOf } from '@/config';
 import { secretsReadBlocked } from '@/shared/sandbox-probe';
-import { nameHue } from '@/status/html-primitives';
+import { nameHue } from '@/shared/html';
 import { homeEntry, REPORT_LIMIT } from './entry';
 import { LATER_UNTIL, NOVA, NOVA_HOME, NOVA_STATE, SCOUT, SCOUT_HOME, SCOUT_STATE } from './preview/fixture';
 import { SCHEMA } from './sidebar/data';

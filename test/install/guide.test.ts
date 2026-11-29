@@ -4,9 +4,8 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MIN_CMUX } from '@/cmux/app';
-import { BANNER_LINES } from '@/hooks/banner';
 import { NAME_RE } from '@/shared/agent-name';
-import { DEFAULT_AGENT_COLORS, DEFAULT_AGENT_NAME } from '@/shared/persona';
+import { BANNER_LINES, DEFAULT_AGENT_COLORS, DEFAULT_AGENT_NAME } from '@/shared/persona';
 import { secretsReadBlocked } from '@/shared/sandbox-probe';
 import { HOST_FLOORS } from '@/upgrade/hosts';
 import {
