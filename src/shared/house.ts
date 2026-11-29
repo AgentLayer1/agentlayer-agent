@@ -11,12 +11,13 @@ import { escapeHtml } from '@/status/html-primitives';
 /** Project-page templates built on the house style; a contract test holds each to it. */
 export const PROJECT_PAGES = ['skills/finances/references/dashboard.html'] as const;
 
-/*
- * Chart series --c1…--c8: the dataviz reference categorical palette, checked with its validator on
- * both dark surfaces (#0d1117, #161b22) and both light ones (#f6f8fa, #ffffff). Four light slots sit
- * under 3:1, so a chart using them labels its marks or offers a table.
+/**
+ * The palette alone, for a page framed inside a house page that draws its own layout. Chart series
+ * --c1…--c8 are the dataviz reference categorical palette, checked with its validator on both dark
+ * surfaces (#0d1117, #161b22) and both light ones (#f6f8fa, #ffffff); four light slots sit under
+ * 3:1, so a chart using them labels its marks or offers a table.
  */
-export const HOUSE_CSS = `
+export const HOUSE_TOKENS = `
 :root {
   --bg: #0d1117;
   --side: #0a0e14;
@@ -57,6 +58,9 @@ html[data-theme="light"] {
   --c1: #257de0; --c2: #f47230; --c3: #00b894; --c4: #f2a600; --c5: #ee7fac; --c6: #008a17; --c7: #6a4ce2; --c8: #ec4647;
   --c-other: #b5bcc4;
 }
+`;
+
+export const HOUSE_CSS = `${HOUSE_TOKENS}
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
 body {
