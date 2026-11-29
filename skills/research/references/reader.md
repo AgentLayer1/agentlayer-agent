@@ -23,7 +23,7 @@ Budget: at most <searches> searches and <pages> pages read.
 
 How to work:
 - Search short and broad first, then narrow. Use web_search (with recency and country when the window or place calls for it); the host's search when it fails.
-- Open the pages that matter with browser_markdown (inline: true), or the host's fetch when it fails. A finding rests on a page you opened, never on a snippet.
+- Open the pages that matter with browser_markdown (inline: true); it reads PDFs too, and policy documents, regulators' rules and insurers' wordings are often PDFs. Use the host's fetch only when it fails, since that fetch summarises and cuts quotes short. A finding rests on a page you opened, never on a snippet.
 - Prefer primary and official sources; note when a claim only appears in copies of one story, and count those as one source.
 - Look for what disagrees with the obvious answer, not only what confirms it.
 

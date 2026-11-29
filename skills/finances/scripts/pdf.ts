@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import { FOLDERS } from '../../../src/config';
 import { isRecord } from '../../../src/shared/json-block';
+import { pdfText } from '../../../src/shared/pdf-text';
 import { argValue, positionals, refuse, yamlBlock } from './calendar';
 import { asList, datePattern, optional, parseDate, parseMoney } from './import';
 import { csvLine } from './layout';
@@ -287,20 +288,6 @@ export const draftLayout = (text: string): { headers: string[]; layout: string }
   return { headers, layout };
 };
 
-const POPPLER =
-  'pdftotext was not found. Install poppler (macOS `brew install poppler`, Linux `poppler-utils`, Windows `winget install --id oschwartz10612.Poppler`), then run this again.';
-
-const layoutText = (pdf: string): string => {
-  if (Bun.which('pdftotext') === null) {
-    throw new Error(POPPLER);
-  }
-  const run = Bun.spawnSync(['pdftotext', '-layout', pdf, '-']);
-  if (!run.success) {
-    throw new Error(`pdftotext could not read ${pdf}: ${run.stderr.toString().trim()}`);
-  }
-  return run.stdout.toString();
-};
-
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const pdf = positionals(args)[0];
@@ -308,7 +295,7 @@ if (import.meta.main) {
     if (pdf === undefined || !existsSync(pdf)) {
       throw new Error('usage: bun pdf.ts <pdf> --importer <id> [--dir <finances dir>] | bun pdf.ts <pdf> --draft');
     }
-    const statement = layoutText(pdf);
+    const statement = pdfText(pdf);
     if (args.includes('--draft')) {
       console.log(JSON.stringify(draftLayout(statement), null, 2));
     } else {
