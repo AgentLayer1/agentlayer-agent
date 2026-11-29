@@ -35,14 +35,12 @@
 .badge .pulse { width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; animation: pulse 2.4s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
-
 {{ATTENTION_CSS}}
 
 td .nowrap a, td a { white-space: nowrap; }
 /* In-page routing links (status page → the surface a signal lives on). */
 .navlink { color: var(--cyan); cursor: pointer; white-space: nowrap; flex: none; font-size: 12px; }
 .navlink:hover { text-decoration: underline; }
-
 
 /* ── radar digest (Sessions → Recent) — rendered radar markdown ──────── */
 .radar-md { font-size: 13px; line-height: 1.6; }
@@ -169,6 +167,7 @@ details.projcard[open] summary { border-bottom: 1px solid var(--border); }
 .proj-name { font-size: 15px; font-weight: 600; }
 .proj-counts { font-size: 12px; }
 .proj-link { font-size: 12px; white-space: nowrap; }
+.proj-link [data-href] { color: var(--cyan); cursor: pointer; }
 .proj-meta { margin-left: auto; font-size: 12px; }
 .proj-desc { color: var(--dim); font-size: 12px; margin-top: 6px; }
 .proj-progress { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 12px; }
@@ -283,7 +282,6 @@ ul.plain li { padding: 3px 0; }
 .cl-grp li { margin: 2px 0; }
 .cl-upgrade { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
 
-
 /* ── help / keyboard shortcuts ─────────────────────────────────────── */
 .help-overlay {
   position: fixed; inset: 0; z-index: 60; padding: 56px 24px 24px;
@@ -328,7 +326,6 @@ kbd {
   padding: 12px 20px 15px; border-top: 1px solid var(--border); flex: none;
   color: var(--dim); font-size: 12px;
 }
-
 
 @media (max-width: 760px) {
   details.task .taskbody { padding-left: 4px; }

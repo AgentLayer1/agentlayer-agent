@@ -1135,6 +1135,20 @@ describe('surfaces', () => {
     expect(html).toContain('📊 <a href="projects/life-os/dashboard.html">Dashboard</a>');
   });
 
+  test('in Obsidian, a project card opens its dashboard in this frame, as its sidebar link does', () => {
+    const base = makeSnapshot();
+    const html = renderDashboardHtml(
+      makeSnapshot({
+        markdownUrl: 'obsidian://open?path={path}&paneType=tab',
+        tasks: {
+          ...base.tasks,
+          byProject: [{ ...base.tasks.byProject[0], dashboard: 'projects/life-os/dashboard.html' }]
+        }
+      })
+    );
+    expect(html).toContain('📊 <span data-href="projects/life-os/dashboard.html">Dashboard</span>');
+  });
+
   test('no discovered surfaces renders no Surfaces group', () => {
     const html = renderDashboardHtml(makeSnapshot());
     expect(html).not.toContain('<div class="nav-group">');
