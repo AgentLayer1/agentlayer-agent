@@ -52,6 +52,27 @@ describe('web_read', () => {
       .filter(accepts)).toEqual([]);
   });
 
+  test('reads only the public web: never this machine, its network, or a cloud metadata address', () => {
+    const local = [
+      'http://localhost:3000/',
+      'http://LOCALHOST/',
+      'http://app.localhost/',
+      'http://printer.local/',
+      'http://127.0.0.1:8080/',
+      'http://0.0.0.0/',
+      'http://10.0.0.5/',
+      'http://172.16.4.2/',
+      'http://192.168.1.1/admin',
+      'http://169.254.169.254/latest/meta-data',
+      'http://[::1]/',
+      'http://[fd00::1]/',
+      'http://[fe80::1]/',
+      'http://2130706433/'
+    ];
+    expect(local.filter(accepts)).toEqual([]);
+    expect(['https://example.com/', 'https://172.32.0.1/', 'https://www.bnm.gov.my/x.pdf'].filter(accepts)).toHaveLength(3);
+  });
+
   test('has no input that names a file to save', () => {
     expect(Object.keys(tool('web_read').inputSchema).sort()).toEqual(['max_chars', 'url']);
   });

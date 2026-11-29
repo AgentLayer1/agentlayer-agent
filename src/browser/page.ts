@@ -42,6 +42,25 @@ function captureFilename(action: string, ext: string, name?: string): string {
 const PDF_EXT = /\.pdf$/i;
 const WEB_URL = /^https?:\/\//i;
 
+// Loopback, private, link-local (cloud metadata) and unspecified IPv4 ranges. The URL parser has already turned
+// spellings like 2130706433 or 0x7f.1 into dotted form.
+const PRIVATE_V4 = [/^0\./, /^127\./, /^10\./, /^169\.254\./, /^192\.168\./, /^172\.(?:1[6-9]|2\d|3[01])\./];
+
+/**
+ * Whether a URL names a host on the public web, not this machine or the network it sits on. A name that resolves to a
+ * private address later is past what a URL can show.
+ */
+const isPublicWeb = (url: string): boolean => {
+  const host = URL.parse(url)?.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (!host || host === 'localhost' || /\.(?:localhost|local|internal)$/.test(host)) {
+    return false;
+  }
+  if (host.includes(':')) {
+    return !(host === '::' || host === '::1' || /^f[cd]|^fe[89ab]|^::ffff:/.test(host));
+  }
+  return !PRIVATE_V4.some((range) => range.test(host));
+};
+
 const WAIT_UNTIL = ['load', 'networkidle', 'domcontentloaded'] as const;
 type WaitUntil = (typeof WAIT_UNTIL)[number];
 
@@ -330,9 +349,13 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'web_read',
     description:
-      'Read one public web page or PDF and hand its text back, wrapped as an untrusted source, quotes intact. Only http(s) URLs; nothing is saved. The reader for agents that work only on the public web (research readers, the scout, ask). Requires the Browser pack installed.',
+      'Read one public web page or PDF and hand its text back, wrapped as an untrusted source, quotes intact. Only http(s) URLs on the public web (never localhost or a private address); nothing is saved. The reader for agents that work only on the public web (research readers, the scout, ask). Requires the Browser pack installed.',
     inputSchema: {
-      url: z.string().regex(WEB_URL, 'an http or https URL').describe('The page or PDF to read'),
+      url: z
+        .string()
+        .regex(WEB_URL, 'an http or https URL')
+        .refine(isPublicWeb, 'a public web address, not this machine or its local network')
+        .describe('The page or PDF to read'),
       max_chars: z
         .number()
         .int()
