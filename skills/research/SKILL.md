@@ -12,6 +12,7 @@ One question, researched properly: readers search the web in parallel, a verifie
 
 ## 1. Scope
 
+- **Readers need the Browser pack.** They open pages only through `web_read`, the one reader that refuses this machine and its network. When it isn't set up, say research needs the Browser pack and offer the configure-skills Browser walk, rather than researching from search snippets.
 - **Clarify only when the question can't be researched as asked:** an unknown "best" (best for what?), a missing place or budget that changes the answer. Ask up to three questions in one go (AskUserQuestion), each with a sensible default. Otherwise go.
 - **Pick a depth:**
 

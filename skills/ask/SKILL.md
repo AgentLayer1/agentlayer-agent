@@ -2,7 +2,7 @@
 name: ask
 description: A quick answer from the web, cited, in five lines or fewer - the tallest building, cups to ounces, why a market moved today. Nothing it says is kept in the brain unless the operator says "keep this". Run as /ask <question>.
 disable-model-invocation: true
-allowed-tools: mcp__plugin_agentlayer_agent__web_search, mcp__plugin_agentlayer_agent__web_read, mcp__plugin_agentlayer_agent__capture, WebSearch, WebFetch, Read, AskUserQuestion
+allowed-tools: mcp__plugin_agentlayer_agent__web_search, mcp__plugin_agentlayer_agent__web_read, mcp__plugin_agentlayer_agent__capture, WebSearch, Read, AskUserQuestion
 ---
 
 # Ask

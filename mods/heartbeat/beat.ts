@@ -284,7 +284,6 @@ export const notesHint = (plugin: string, notes: { scout: boolean; web: boolean 
 export const scoutTools = (plugin: string): string[] => [
   ...agentTools(plugin, ['web_search', 'web_read']),
   'WebSearch',
-  'WebFetch',
   ...agentTools(plugin, ['note_add'])
 ];
 

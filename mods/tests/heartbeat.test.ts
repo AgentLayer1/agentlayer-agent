@@ -895,7 +895,6 @@ describe('notes', () => {
       `mcp__plugin_${PLUGIN}_${AGENT}__web_search`,
       `mcp__plugin_${PLUGIN}_${AGENT}__web_read`,
       'WebSearch',
-      'WebFetch',
       NOTE_ADD
     ]);
     const home = homeLensTools(PLUGIN);
