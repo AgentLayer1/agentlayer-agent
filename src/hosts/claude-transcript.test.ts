@@ -75,6 +75,19 @@ describe('background runs', () => {
     expect(withoutBackgroundRuns(kept, PLUGIN), 'filtering twice changes nothing').toBe(kept);
   });
 
+  test("by text: the operator's prompt after a run has replied stays, even one that starts like a skill's text", () => {
+    const ask = '<command-message>agentlayer:ask</command-message>\n<command-name>/agentlayer:ask</command-name>';
+    expect(
+      kept([
+        user(ask),
+        user('Base directory for this skill: /plugin/skills/ask'),
+        reply('Disposable answer.'),
+        user('Base directory for this skill: please update this heading in the guide.'),
+        reply('Guide updated.')
+      ])
+    ).toEqual(['Base directory for this skill: please update this heading in the guide.', 'Guide updated.']);
+  });
+
   test("another host's entry is left as it is, even one quoting this plugin's command", () => {
     const codex = entry('44444444-0000-4000-8000-000000000004', [
       `**User:** ${LOOK}`,

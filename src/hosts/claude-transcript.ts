@@ -29,22 +29,23 @@ export const isCaveatOnly = (text: string): boolean => CAVEAT_ONLY.test(text);
 
 /**
  * Which turns belong to a run the brain never keeps, judged from their text, for logs and transcripts that don't record
- * who started each prompt: the run's command, the skill text after it, and every reply until the operator speaks
- * again. A turn that is only the local-command note counts too.
+ * who started each prompt: the run's command, the skill text injected before its first reply, and every reply until
+ * the operator speaks again. A turn that is only the local-command note counts too.
  */
 export const backgroundByText = (turns: readonly { role: string; text: string }[], plugin: string): boolean[] =>
-  turns.reduce<{ flags: boolean[]; inRun: boolean }>(
-    ({ flags, inRun }, turn) => {
+  turns.reduce<{ flags: boolean[]; inRun: boolean; replied: boolean }>(
+    ({ flags, inRun, replied }, turn) => {
       if (turn.role === 'user' && isCaveatOnly(turn.text)) {
         flags.push(true);
-        return { flags, inRun };
+        return { flags, inRun, replied };
       }
       const opensRun = turn.role === 'user' && unkeptRun(turn.text, plugin) !== undefined;
-      const run = opensRun || (inRun && (turn.role !== 'user' || SKILL_BODY.test(turn.text)));
+      // Once the run has replied, a user turn is the operator again, whatever it starts with.
+      const run = opensRun || (inRun && (turn.role !== 'user' || (!replied && SKILL_BODY.test(turn.text))));
       flags.push(run);
-      return { flags, inRun: run };
+      return { flags, inRun: run, replied: !opensRun && (replied || turn.role !== 'user') };
     },
-    { flags: [], inRun: false }
+    { flags: [], inRun: false, replied: false }
   ).flags;
 
 const OTHER_HOSTS = HOST_NAMES.filter((host) => host !== 'claude');
