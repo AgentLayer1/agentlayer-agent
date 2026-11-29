@@ -9,9 +9,10 @@ import { clip } from '@/shared/text';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
 import { marked } from 'marked';
-import { mkdirSync, rmdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { isAbsolute, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Page } from 'playwright';
 import { z } from 'zod';
@@ -39,8 +40,11 @@ function captureFilename(action: string, ext: string, name?: string): string {
 }
 
 const PDF_EXT = /\.pdf$/i;
+const WEB_URL = /^https?:\/\//i;
 
-/** A PDF's text: a local file read in place, a remote one fetched into the captures folder first. */
+type WaitUntil = 'load' | 'networkidle' | 'domcontentloaded';
+
+/** A PDF's text: a local file read in place, a remote one fetched into a temporary file that is gone after. */
 const pdfMarkdown = async (target: NormalizedInput): Promise<string> => {
   if (target.filePath) {
     return pdfText(target.filePath);
@@ -49,9 +53,49 @@ const pdfMarkdown = async (target: NormalizedInput): Promise<string> => {
   if (!response.ok) {
     throw new Error(`fetching ${target.url} returned HTTP ${response.status}`);
   }
-  const file = captureFilename('source', 'pdf');
-  await writeFile(file, Buffer.from(await response.arrayBuffer()));
-  return `Source: ${target.url}\n\n${pdfText(file)}`;
+  const folder = mkdtempSync(join(tmpdir(), 'web-pdf-'));
+  try {
+    const file = join(folder, 'source.pdf');
+    writeFileSync(file, Buffer.from(await response.arrayBuffer()));
+    return `Source: ${target.url}\n\n${pdfText(file)}`;
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+};
+
+/**
+ * A page's readable text as markdown: a PDF through pdftotext, anything else rendered in Chromium so client-side
+ * content hydrates, then extracted with Readability.
+ */
+const readMarkdown = async (target: NormalizedInput, waitUntil: WaitUntil = 'networkidle'): Promise<string> => {
+  if (PDF_EXT.test(target.filePath ?? new URL(target.url).pathname)) {
+    return pdfMarkdown(target);
+  }
+  const { context, close } = await acquireContext(await getChromium());
+  try {
+    const page = await context.newPage();
+    const opened = await page.goto(target.url, { waitUntil }).then(
+      () => 'page' as const,
+      (error: unknown) => {
+        // A link that downloads a file instead of showing a page is read as the PDF it almost always is.
+        if (error instanceof Error && error.message.includes('Download is starting')) {
+          return 'download' as const;
+        }
+        // A page whose ads and trackers never go quiet has still loaded its text.
+        if (error instanceof Error && error.name === 'TimeoutError' && page.url() !== 'about:blank') {
+          return 'page' as const;
+        }
+        throw error;
+      }
+    );
+    if (opened === 'download') {
+      return pdfMarkdown(target);
+    }
+    const extracted = await htmlToMarkdown(await page.content());
+    return (target.isFile ? '' : `Source: ${target.url}\n\n`) + renderExtracted(extracted);
+  } finally {
+    await close();
+  }
 };
 
 interface NormalizedInput {
@@ -260,69 +304,43 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'browser_markdown',
     description:
-      'Render a URL or local file in chromium so JS-rendered content hydrates, then extract the article body via Mozilla Readability and convert to Markdown. Output saved to reports/captures/<ts>-<name>.md. A PDF (a .pdf link or a link that downloads one) is read as text through pdftotext. With inline, the page text comes back too, wrapped as an untrusted source — the way to read a page whole, quotes intact. Use this for SPAs / Next.js / React sites where raw fetch() misses client-rendered sections. Requires the Browser pack installed.',
+      'Render a URL or local file in chromium so JS-rendered content hydrates, then extract the article body via Mozilla Readability and convert to Markdown. Output saved to reports/captures/<ts>-<name>.md. A PDF (a .pdf link or a link that downloads one) is read as text through pdftotext. Use this for SPAs / Next.js / React sites where raw fetch() misses client-rendered sections; to read a public page back as text, use web_read. Requires the Browser pack installed.',
     inputSchema: {
       input: z.string().describe('URL, file:// URL, or absolute/relative path'),
       name: z.string().optional().describe('Optional output filename hint'),
       waitUntil: z
         .enum(['load', 'networkidle', 'domcontentloaded'])
         .optional()
-        .describe('Page load condition (default: networkidle — waits for JS/XHR to settle)'),
-      inline: z.boolean().optional().describe('Also return the page text, wrapped as an untrusted source'),
+        .describe('Page load condition (default: networkidle — waits for JS/XHR to settle)')
+    },
+    handler: async ({ input, name, waitUntil }) => {
+      const target = normalizeInput(input);
+      const outPath = captureFilename('markdown', 'md', name);
+      // A local markdown file is already markdown.
+      const markdown =
+        target.filePath && MARKDOWN_EXT.test(target.filePath)
+          ? await readFile(target.filePath, 'utf-8')
+          : await readMarkdown(target, waitUntil);
+      await writeFile(outPath, markdown, 'utf-8');
+      log.info(`markdown -> ${outPath}`);
+      return { path: outPath };
+    }
+  }),
+  defineTool({
+    name: 'web_read',
+    description:
+      'Read one public web page or PDF and hand its text back, wrapped as an untrusted source, quotes intact. Only http(s) URLs; nothing is saved. The reader for agents that work only on the public web (research readers, the scout, ask). Requires the Browser pack installed.',
+    inputSchema: {
+      url: z.string().regex(WEB_URL, 'an http or https URL').describe('The page or PDF to read'),
       max_chars: z
         .number()
         .int()
         .min(1_000)
         .max(100_000)
         .optional()
-        .describe(`With inline, where the text is cut (default ${INLINE_DEFAULT_CHARS})`)
+        .describe(`Where the text is cut (default ${INLINE_DEFAULT_CHARS})`)
     },
-    handler: async ({ input, name, waitUntil, inline, max_chars }) => {
-      const target = normalizeInput(input);
-      const outPath = captureFilename('markdown', 'md', name);
-      const save = async (markdown: string) => {
-        await writeFile(outPath, markdown, 'utf-8');
-        log.info(`markdown -> ${outPath}`);
-        return inline ? `${inlinePage(`page:${target.url}`, markdown, max_chars)}\nSaved: ${outPath}` : { path: outPath };
-      };
-      if (PDF_EXT.test(target.filePath ?? new URL(target.url).pathname)) {
-        return save(await pdfMarkdown(target));
-      }
-      const chromium = await getChromium();
-      const { context, close } = await acquireContext(chromium);
-      try {
-        const page = await context.newPage();
-        if (target.isFile && target.filePath && MARKDOWN_EXT.test(target.filePath)) {
-          // Local .md file → no extraction needed, just read as-is. We still
-          // load it in the browser so behaviour is symmetric with the other
-          // browser_* tools, but skip Readability since the file is
-          // already markdown.
-          return save(await readFile(target.filePath, 'utf-8'));
-        }
-        const opened = await page.goto(target.url, { waitUntil: waitUntil ?? 'networkidle' }).then(
-          () => 'page' as const,
-          (error: unknown) => {
-            // A link that downloads a file instead of showing a page is read as the PDF it almost always is.
-            if (error instanceof Error && error.message.includes('Download is starting')) {
-              return 'download' as const;
-            }
-            // A page whose ads and trackers never go quiet has still loaded its text.
-            if (error instanceof Error && error.name === 'TimeoutError' && page.url() !== 'about:blank') {
-              return 'page' as const;
-            }
-            throw error;
-          }
-        );
-        if (opened === 'download') {
-          return save(await pdfMarkdown(target));
-        }
-        const extracted = await htmlToMarkdown(await page.content());
-        const sourceLine = target.isFile ? '' : `Source: ${target.url}\n\n`;
-        return save(sourceLine + renderExtracted(extracted));
-      } finally {
-        await close();
-      }
-    }
+    handler: async ({ url, max_chars }) => inlinePage(`page:${url}`, await readMarkdown(normalizeInput(url)), max_chars)
   }),
   defineTool({
     name: 'browser_record',

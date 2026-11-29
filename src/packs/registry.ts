@@ -87,7 +87,7 @@ const SEO = mcp([
   'page_speed_audit',
   'page_speed_psi'
 ]);
-const PLAYWRIGHT = mcp(['browser_screenshot', 'browser_pdf', 'browser_markdown', 'browser_record', 'browser_flows']);
+const PLAYWRIGHT = mcp(['browser_screenshot', 'browser_pdf', 'browser_markdown', 'browser_record', 'browser_flows', 'web_read']);
 const DATABASE = mcp(['database_list', 'database_query', 'database_schema', 'database_fork']);
 const GITHUB = mcp([
   'github_fast_forward',

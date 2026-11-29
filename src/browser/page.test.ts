@@ -1,8 +1,17 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { inlinePage, tools } from '@/browser/page';
+
+const tool = (name: string) => {
+  const found = tools.find((item) => item.name === name);
+  if (!found) {
+    throw new Error(`no ${name} tool`);
+  }
+  return found;
+};
 
 // One page saying "Hello from a PDF"; pdftotext rebuilds the missing cross-reference table.
 const PDF = [
@@ -19,19 +28,32 @@ const PDF = [
 ].join('\n');
 
 describe('browser_markdown on a PDF', () => {
-  test.skipIf(Bun.which('pdftotext') === null)('reads its text without a browser, and wraps it when inline', async () => {
+  test.skipIf(Bun.which('pdftotext') === null)('saves its text without a browser', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'pdf-read-'));
     try {
       const pdf = join(folder, 'policy.pdf');
       writeFileSync(pdf, PDF);
-      const markdown = tools.find((tool) => tool.name === 'browser_markdown');
-      const text = await markdown?.handler({ input: pdf, inline: true });
-      expect(typeof text).toBe('string');
-      expect(String(text)).toContain('Hello from a PDF');
-      expect(String(text).startsWith('<untrusted-source label="page:file://')).toBe(true);
+      const saved = await tool('browser_markdown').handler({ input: pdf });
+      const path = typeof saved === 'object' && saved !== null && 'path' in saved ? String(saved.path) : '';
+      expect(readFileSync(path, 'utf-8')).toContain('Hello from a PDF');
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe('web_read', () => {
+  const accepts = (url: string) => z.object(tool('web_read').inputSchema).safeParse({ url }).success;
+
+  test('takes only http(s) URLs, so a web-only agent can never read a local file through it', () => {
+    expect(accepts('https://example.com/policy.pdf')).toBe(true);
+    expect(accepts('http://example.com')).toBe(true);
+    expect(['/etc/hosts', 'knowledge/memory/index.md', 'file:///etc/hosts', 'FILE:///x', ' https://x.example', 'javascript:1']
+      .filter(accepts)).toEqual([]);
+  });
+
+  test('has no input that names a file to save', () => {
+    expect(Object.keys(tool('web_read').inputSchema).sort()).toEqual(['max_chars', 'url']);
   });
 });
 

@@ -1,7 +1,7 @@
 ---
 name: research
 description: Deep web research on one question, written up as a designed HTML report - cited sources, every claim checked, what is contested, and what it means for the operator. Nothing private leaves. Triggers on "research", "deep research", "dig into", "compare the options for", or /research.
-allowed-tools: Agent, AskUserQuestion, Read, Write, Bash, mcp__plugin_agentlayer_agent__web_search, mcp__plugin_agentlayer_agent__browser_markdown, mcp__plugin_agentlayer_agent__browser_screenshot, mcp__plugin_agentlayer_agent__report_write, mcp__plugin_agentlayer_agent__capture, mcp__plugin_agentlayer_agent__task_thread, WebSearch, WebFetch
+allowed-tools: Agent, AskUserQuestion, Read, Write, Bash, mcp__plugin_agentlayer_agent__browser_screenshot, mcp__plugin_agentlayer_agent__report_write, mcp__plugin_agentlayer_agent__capture, mcp__plugin_agentlayer_agent__task_thread
 ---
 
 # Research

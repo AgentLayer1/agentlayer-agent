@@ -91,6 +91,7 @@ beforeAll(() => {
             `mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__browser_markdown`,
             `mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__browser_record`,
             `mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__browser_flows`,
+            `mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__web_read`,
             `Skill(${PLUGIN_NAME}:sync)`
           ],
           ask: ['Bash(git push *)']

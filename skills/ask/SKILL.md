@@ -2,7 +2,7 @@
 name: ask
 description: A quick answer from the web, cited, in five lines or fewer - the tallest building, cups to ounces, why a market moved today. Nothing it says is kept in the brain unless the operator says "keep this". Run as /ask <question>.
 disable-model-invocation: true
-allowed-tools: mcp__plugin_agentlayer_agent__web_search, mcp__plugin_agentlayer_agent__browser_markdown, mcp__plugin_agentlayer_agent__capture, WebSearch, WebFetch, Read, AskUserQuestion
+allowed-tools: mcp__plugin_agentlayer_agent__web_search, mcp__plugin_agentlayer_agent__web_read, mcp__plugin_agentlayer_agent__capture, WebSearch, WebFetch, Read, AskUserQuestion
 ---
 
 # Ask
@@ -14,7 +14,7 @@ A question that wants an answer, not a project. Answer it fast, cite it, and lea
 - **Work it out** when no source can change the answer: conversions, arithmetic, dates, definitions that haven't moved in decades. "How many ounces are 5 cups" is 40 US fluid ounces, computed, with no search.
 - **Search** when the answer can change, is contested, or needs a source someone can check: records, prices, news, rules, opening hours, "best" anything. One `web_search` call, with `recency` for anything that moves and `country` when the question is local. If it fails (no key, no Browser pack), use the host's web search, with the time window and the place written into the query.
 - **Cite the authority.** Prefer the body that keeps the record or makes the rule (a standards body, a regulator, the maker, the official statistic), then a major outlet, over listicles and SEO aggregators. When the results are only aggregators, search once more with the authority's domain (`domains`) before answering.
-- **Read a page** with `browser_markdown` (`inline: true`) only when the snippets disagree or the answer lives deeper than a snippet. Two pages at most.
+- **Read a page** with `web_read` only when the snippets disagree or the answer lives deeper than a snippet. Two pages at most.
 - **An image** the operator pasted is the question's subject: answer from it, and search only to confirm.
 
 ## 2. Keep the query generic

@@ -893,7 +893,7 @@ describe('notes', () => {
   test("the scout's tools are search, fetch and its own note_add; the home lens's read the home and reach no web", () => {
     expect(scoutTools(PLUGIN)).toEqual([
       `mcp__plugin_${PLUGIN}_${AGENT}__web_search`,
-      `mcp__plugin_${PLUGIN}_${AGENT}__browser_markdown`,
+      `mcp__plugin_${PLUGIN}_${AGENT}__web_read`,
       'WebSearch',
       'WebFetch',
       NOTE_ADD

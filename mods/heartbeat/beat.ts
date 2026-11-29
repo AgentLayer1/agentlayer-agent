@@ -282,7 +282,7 @@ export const notesHint = (plugin: string, notes: { scout: boolean; web: boolean 
  * come first because they hand back page text wrapped as untrusted; the host's pair is the fallback without the Browser pack.
  */
 export const scoutTools = (plugin: string): string[] => [
-  ...agentTools(plugin, ['web_search', 'browser_markdown']),
+  ...agentTools(plugin, ['web_search', 'web_read']),
   'WebSearch',
   'WebFetch',
   ...agentTools(plugin, ['note_add'])

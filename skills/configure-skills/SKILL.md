@@ -216,7 +216,7 @@ If yes:
 > - Yes — grant permissions
 > - Skip
 
-If yes: add `browser_screenshot`, `browser_pdf`, `browser_markdown`, `browser_record`, and `browser_flows` to `permissions.allow` via §E.
+If yes: add `browser_screenshot`, `browser_pdf`, `browser_markdown`, `browser_record`, `browser_flows`, and `web_read` to `permissions.allow` via §E.
 
 Then verify the chromium binary is in place (the plugin's postinstall handles this):
 
@@ -1006,7 +1006,7 @@ The Remove branch of Step 2 runs each picked row's `**<label> deconfigure:**` en
 - If yes: tell the user to delete the `SERPAPI_KEY` + `OPENPAGERANK_API_KEY` lines from `.state/secrets/.env` in their editor (§D.1 — Claude can't edit the gated file), and delete `GSC_SITE_URL` from `$SETTINGS_FILE` `env` directly (§D.2 remove, Claude-writable).
 
 **Browser deconfigure:**
-- Revoke Browser-gated MCP tool grants from `permissions.allow` (§E remove helper): `web_search`, `browser_screenshot`, `browser_pdf`, `browser_markdown`, `browser_record`, `browser_flows`. Always-on core stays.
+- Revoke Browser-gated MCP tool grants from `permissions.allow` (§E remove helper): `web_search`, `web_read`, `browser_screenshot`, `browser_pdf`, `browser_markdown`, `browser_record`, `browser_flows`. Always-on core stays.
 - `AskUserQuestion`: "Remove `PERPLEXITY_API_KEY` from `.state/secrets/.env`?" (Yes/No). If yes, tell the user to delete that line in their editor (§D.1 — Claude can't edit the gated file).
 - Do **not** touch `$MCP_FILE` — `web_search` lives inside the `agent` MCP server, not a project-registered server.
 - Remind user: playwright + chromium stay installed (part of plugin base deps); only the permission grants get removed.
@@ -1175,6 +1175,7 @@ Example final shape — `/init` always-on baseline + both SEO and Browser activa
       "mcp__plugin_agentlayer_agent__task_scan",
       "mcp__plugin_agentlayer_agent__task_thread",
       "mcp__plugin_agentlayer_agent__task_update",
+      "mcp__plugin_agentlayer_agent__web_read",
       "mcp__plugin_agentlayer_agent__web_search",
       "Skill(agentlayer:setup-worktree)"
     ]
