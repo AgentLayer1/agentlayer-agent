@@ -1121,7 +1121,7 @@ describe('surfaces', () => {
     expect(html).toContain('<a href="file:///tmp/home/projects/life-os/roadmap.html" target="_blank">Roadmap</a>');
   });
 
-  test("outside Obsidian, a project card opens its dashboard in this tab, so the page's home row steps back", () => {
+  test("outside Obsidian, a project card opens its dashboard in this tab, so the page's wordmark steps back", () => {
     const base = makeSnapshot();
     const html = renderDashboardHtml(
       makeSnapshot({

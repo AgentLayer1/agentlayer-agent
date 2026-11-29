@@ -66,6 +66,13 @@ describe('renderFinances', () => {
     expect(html).not.toContain('<iframe');
   });
 
+  test('the wordmark leads back to the dashboard, with no separate row for it in the nav', () => {
+    const banner = html.slice(html.indexOf('<div class="side-banner">'), html.indexOf('<nav'));
+    expect(banner).toContain('<div class="home" data-home="../../dashboard.html" role="link" tabindex="0"');
+    expect(banner).toContain('class="wordmark"');
+    expect(html).not.toContain('<span class="ico">↩</span>');
+  });
+
   test('fills every slot and is the same for the same inputs', () => {
     expect(html).not.toMatch(/\{\{[A-Z]+\}\}/);
     expect(renderFinances(dir, '2026-11-02')).toBe(html);

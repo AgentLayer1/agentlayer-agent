@@ -93,14 +93,13 @@ It renders in isolation (its own `HOME`, environment, and working directory), re
 
 ## Adding a project page
 
-A project page is a project's own dashboard, `projects/<slug>/dashboard.html`, and it should read as a section of the root dashboard, not a second product. The root finds it by convention (a Surfaces link in its sidebar and a Dashboard link on the project's card) and opens it in the same tab, so the page's home row steps back. The finances page (`skills/finances/references/dashboard.html`, rendered by `skills/finances/scripts/page.ts`) is the worked example.
+A project page is a project's own dashboard, `projects/<slug>/dashboard.html`, and it should read as a section of the root dashboard, not a second product. The root finds it by convention (a Surfaces link in its sidebar and a Dashboard link on the project's card) and opens it in the same tab, so the page's wordmark steps back. The finances page (`skills/finances/references/dashboard.html`, rendered by `skills/finances/scripts/page.ts`) is the worked example.
 
 | Piece | Where it comes from |
 | --- | --- |
 | Palette, type, sidebar, stat strip, section rules, sub-tabs, chips, tables, corner, tooltip | `{{HOUSE}}`, first in the template's `<style>`: `HOUSE_CSS` from `src/shared/house.ts` |
 | Theme switch | `{{THEME}}` in `<head>` and a `#theme-slot` in the `.corner` |
-| Wordmark and the agent's tag | `{{BANNER}}`: `sideBanner()` with the agent's name, emoji and colours from `src/shared/agent-name.ts` |
-| The way back | `{{HOME}}`, the sidebar's first row: `homeRow(name, '../../dashboard.html')` |
+| Wordmark and the agent's tag, and the way back | `{{BANNER}}`: `sideBanner()` with the agent's name, emoji and colours from `src/shared/agent-name.ts`, and `home: '../../dashboard.html'` so the wordmark leads back to the dashboard |
 | Chart colours | `--c1` to `--c8` and `--c-other`, checked on both themes; texture, not a colour, for "none" |
 | A page with its own layout (the attention page) | `{{HOUSE_TOKENS}}` alone, first in its `<style>` |
 

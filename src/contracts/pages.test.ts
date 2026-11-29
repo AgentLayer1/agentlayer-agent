@@ -36,8 +36,8 @@ describe('pages in the house style', () => {
     expect(style).not.toMatch(/:root\s*\{|\[data-theme="(light|dark)"\]\s*\{|--bg\s*:/);
   });
 
-  test.each(PROJECT_PAGES)('%s carries the banner, the home row back and the theme switch', (relative) => {
+  test.each(PROJECT_PAGES)('%s carries the banner and the theme switch', (relative) => {
     const html = read(relative);
-    ['{{THEME}}', '{{BANNER}}', '{{HOME}}', 'id="theme-slot"'].forEach((slot) => expect(html).toContain(slot));
+    ['{{THEME}}', '{{BANNER}}', 'id="theme-slot"'].forEach((slot) => expect(html).toContain(slot));
   });
 });

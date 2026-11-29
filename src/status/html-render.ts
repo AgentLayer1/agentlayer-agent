@@ -2127,7 +2127,7 @@ const sidebarNav = (snap: StatusSnapshot): string =>
  *  template, a new Obsidian tab, or as a file in a new tab. A project page opens in this frame
  *  (projectPageLink). Empty renders nothing. */
 /** A project page (HOME-relative `href`), a section of this app in the house style, opened in this
- *  frame so its home row steps back here: a plain relative link, or in Obsidian a data-href element
+ *  frame so its wordmark steps back here: a plain relative link, or in Obsidian a data-href element
  *  navigated by `location.assign`, empirically the ONLY same-frame mechanism Obsidian's HTML viewer
  *  permits (nav-test 2026-07-26: relative `<a href>` swallowed, window.open blocked, and
  *  window.top.location silently no-ops — so no fallback chains, a silent no-op first hop
