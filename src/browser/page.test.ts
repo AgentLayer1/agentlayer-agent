@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { inlinePage, tools } from '@/browser/page';
+import { inlinePage, resolvesToPublicWeb, tools } from '@/browser/page';
 
 const tool = (name: string) => {
   const found = tools.find((item) => item.name === name);
@@ -71,6 +71,16 @@ describe('web_read', () => {
     ];
     expect(local.filter(accepts)).toEqual([]);
     expect(['https://example.com/', 'https://172.32.0.1/', 'https://www.bnm.gov.my/x.pdf'].filter(accepts)).toHaveLength(3);
+  });
+
+  test('a name ending in a dot is the same host, so localhost. is still this machine', () => {
+    expect(accepts('http://localhost./')).toBe(false);
+  });
+
+  test('resolution keeps a literal public address and refuses a local one before any lookup', async () => {
+    expect(await resolvesToPublicWeb('http://1.1.1.1/')).toBe(true);
+    expect(await resolvesToPublicWeb('http://127.0.0.1/')).toBe(false);
+    expect(await resolvesToPublicWeb('http://[::1]/')).toBe(false);
   });
 
   test('has no input that names a file to save', () => {

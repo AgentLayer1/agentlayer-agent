@@ -9,6 +9,7 @@ import { clip } from '@/shared/text';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
 import { marked } from 'marked';
+import { lookup } from 'node:dns/promises';
 import { mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -46,12 +47,9 @@ const WEB_URL = /^https?:\/\//i;
 // spellings like 2130706433 or 0x7f.1 into dotted form.
 const PRIVATE_V4 = [/^0\./, /^127\./, /^10\./, /^169\.254\./, /^192\.168\./, /^172\.(?:1[6-9]|2\d|3[01])\./];
 
-/**
- * Whether a URL names a host on the public web, not this machine or the network it sits on. A name that resolves to a
- * private address later is past what a URL can show.
- */
+/** Whether a URL names a host on the public web by its spelling, before any name is looked up. */
 const isPublicWeb = (url: string): boolean => {
-  const host = URL.parse(url)?.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = URL.parse(url)?.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (!host || host === 'localhost' || /\.(?:localhost|local|internal)$/.test(host)) {
     return false;
   }
@@ -61,15 +59,41 @@ const isPublicWeb = (url: string): boolean => {
   return !PRIVATE_V4.some((range) => range.test(host));
 };
 
+/**
+ * Whether a URL's host is on the public web and every address it resolves to is too, so a public-looking name that
+ * points at this machine or its network is caught. An address resolves to itself.
+ */
+export const resolvesToPublicWeb = async (url: string): Promise<boolean> => {
+  if (!isPublicWeb(url)) {
+    return false;
+  }
+  const host = URL.parse(url)?.hostname.replace(/^\[|\]$/g, '') ?? '';
+  const addresses = await lookup(host, { all: true }).catch(() => []);
+  return (
+    addresses.length > 0 &&
+    addresses.every(({ address, family }) => isPublicWeb(family === 6 ? `http://[${address}]/` : `http://${address}/`))
+  );
+};
+
+const assertPublicWeb = async (url: string): Promise<void> => {
+  if (!(await resolvesToPublicWeb(url))) {
+    throw new Error(`web_read reads the public web only, and ${url} is on this machine or its local network`);
+  }
+};
+
 const WAIT_UNTIL = ['load', 'networkidle', 'domcontentloaded'] as const;
 type WaitUntil = (typeof WAIT_UNTIL)[number];
 
 /** A PDF's text: a local file read in place, a remote one fetched into a temporary file that is gone after. */
-const pdfMarkdown = async (target: NormalizedInput): Promise<string> => {
+const pdfMarkdown = async (target: NormalizedInput, publicOnly: boolean): Promise<string> => {
   if (target.filePath) {
     return pdfText(target.filePath);
   }
   const response = await fetch(target.url, { signal: fetchSignal() });
+  // A redirect can land anywhere: where it landed decides, before any of it is read.
+  if (publicOnly) {
+    await assertPublicWeb(response.url);
+  }
   if (!response.ok) {
     throw new Error(`fetching ${target.url} returned HTTP ${response.status}`);
   }
@@ -85,14 +109,25 @@ const pdfMarkdown = async (target: NormalizedInput): Promise<string> => {
 
 /**
  * A page's readable text as markdown: a PDF through pdftotext, anything else rendered in Chromium so client-side
- * content hydrates, then extracted with Readability.
+ * content hydrates, then extracted with Readability. With `publicOnly`, nothing it fetches or lands on may be this
+ * machine or its network.
  */
-const readMarkdown = async (target: NormalizedInput, waitUntil: WaitUntil = 'networkidle'): Promise<string> => {
+const readMarkdown = async (target: NormalizedInput, waitUntil: WaitUntil = 'networkidle', publicOnly = false): Promise<string> => {
   if (PDF_EXT.test(target.filePath ?? new URL(target.url).pathname)) {
-    return pdfMarkdown(target);
+    return pdfMarkdown(target, publicOnly);
   }
   const { context, close } = await acquireContext(await getChromium());
   try {
+    if (publicOnly) {
+      // Every request the page makes, its own scripts' included, stays on the public web.
+      await context.route('**/*', async (route) => {
+        if (await resolvesToPublicWeb(route.request().url())) {
+          await route.continue();
+        } else {
+          await route.abort('blockedbyclient');
+        }
+      });
+    }
     const page = await context.newPage();
     const opened = await page.goto(target.url, { waitUntil }).then(
       () => 'page' as const,
@@ -109,7 +144,11 @@ const readMarkdown = async (target: NormalizedInput, waitUntil: WaitUntil = 'net
       }
     );
     if (opened === 'download') {
-      return pdfMarkdown(target);
+      return pdfMarkdown(target, publicOnly);
+    }
+    // The route sees a navigation's first URL only, not where its redirects end.
+    if (publicOnly) {
+      await assertPublicWeb(page.url());
     }
     const extracted = await htmlToMarkdown(await page.content());
     return (target.isFile ? '' : `Source: ${target.url}\n\n`) + renderExtracted(extracted);
@@ -365,8 +404,10 @@ export const tools: ToolDef[] = [
         .describe(`Where the text is cut (default ${INLINE_DEFAULT_CHARS})`)
     },
     // Built as a web target outright, never through normalizeInput, so no URL the schema lets in can become a file path.
-    handler: async ({ url, max_chars }) =>
-      inlinePage(`page:${url}`, await readMarkdown({ url, isFile: false, filePath: null }), max_chars)
+    handler: async ({ url, max_chars }) => {
+      await assertPublicWeb(url);
+      return inlinePage(`page:${url}`, await readMarkdown({ url, isFile: false, filePath: null }, 'networkidle', true), max_chars);
+    }
   }),
   defineTool({
     name: 'browser_record',
