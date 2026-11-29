@@ -2,6 +2,8 @@
  * Pure renderer for attention: AttentionView in, a self-contained HTML page out, or just its lanes for the
  * dashboard's Today tab. Rows carry `data-row`/`data-cat` so the dashboard's project chips narrow them.
  */
+import { HOUSE_TOKENS } from '@/shared/house';
+import { escapeHtml as esc, openerAttrs, projectHue } from '@/shared/html';
 import { jsonBlock } from '@/shared/json-block';
 import { THEME_BLOCK } from '@/shared/theme';
 import { readFileSync } from 'node:fs';
@@ -17,7 +19,6 @@ import {
   type AttentionTask,
   type AttentionView
 } from './attention-data';
-import { escapeHtml as esc, openerAttrs, projectHue } from './html-primitives';
 
 const TEMPLATE = readFileSync(new URL('attention.html', import.meta.url), 'utf-8');
 
@@ -276,6 +277,7 @@ export const renderAttentionHtml = (view: AttentionView): string => {
     TITLE: esc(
       `${view.project ? `${view.scopeLabel} attention` : 'Attention'} · ${weekday} ${formatDate(view.today, { day: 'numeric', month: 'short' })}`
     ),
+    HOUSE_TOKENS,
     ATTENTION_CSS,
     THEME: THEME_BLOCK,
     SCOPE: esc(view.scopeLabel),

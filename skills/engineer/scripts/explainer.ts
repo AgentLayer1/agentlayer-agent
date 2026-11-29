@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { EVENT_ATTRIBUTE, hasJavascriptUrl } from '../../../src/shared/html-guard';
-import { unescapeHtml } from '../../../src/status/html-primitives';
+import { unescapeHtml } from '../../../src/shared/html';
 import { diagramErrors, pageDiagrams } from './diagrams';
 
 export const TEMPLATE_PATH = join(import.meta.dir, '..', 'templates', 'explainer.html');

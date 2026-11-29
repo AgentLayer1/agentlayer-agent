@@ -10,39 +10,11 @@
 <title>{{TITLE}}</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='80' font-size='80'>🎯</text></svg>">
 <style>
-:root {
-  --bg: #0d1117;
-  --panel: #161b22;
-  --border: #2b323c;
-  --hairline: rgba(139, 148, 158, 0.18);
-  --text: #c9d1d9;
-  --bright: #e6edf3;
-  --dim: #8b949e;
-  --faint: #5c6570;
-  --accent: #ffd866;
-  --green: #3fb950;
-  --amber: #d29922;
-  --red: #f85149;
-  --cyan: #56d4dd;
-  --serif: 'Iowan Old Style', 'Charter', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, 'Cascadia Mono', monospace;
-}
-html[data-theme="light"] {
-  --bg: #faf8f3;
-  --border: #ddd8cc;
-  --text: #2b2a26;
-  --dim: #6b675d;
-  --accent: #9a6700;
-  --green: #1a7f37;
-  --amber: #b45309;
-  --red: #c62828;
-  --cyan: #0b7285;
-}
+{{HOUSE_TOKENS}}
 * { box-sizing: border-box; }
 html { background: var(--bg); }
 body {
   margin: 0; min-height: 100vh; color: var(--text);
-  font: 16px/1.5 var(--serif);
   -webkit-font-smoothing: antialiased;
   background:
     radial-gradient(1200px 420px at 50% -120px, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),

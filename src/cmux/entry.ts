@@ -8,7 +8,7 @@ import { proposalCards } from '@/proposals/rules';
 import { reportKind } from '@/reports/kinds';
 import { configuredRepoPaths, homeLauncher } from '@/config';
 import { pluginName } from '@/shared/naming';
-import { nameHue } from '@/status/html-primitives';
+import { nameHue } from '@/shared/html';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
 import { byLastUpdate, goalsView, lastUpdate, live, projectLoad } from '@/work/views';

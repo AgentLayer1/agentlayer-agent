@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import { escapeHtml } from '@/shared/html';
 import { THEME_BLOCK } from '@/shared/theme';
 import type { StatusSnapshot, TaskRef } from './collect';
 import { buildAttentionView } from './attention';
 import { readAttentionData } from './attention-data';
 // html-render is pure by design (see its header), so this suite needs no filesystem or HOME.
-import { escapeHtml } from './html-primitives';
 import { PAGES, renderDashboardHtml } from './html-render';
 
 const emptyAttention = buildAttentionView({

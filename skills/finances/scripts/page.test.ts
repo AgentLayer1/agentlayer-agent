@@ -56,11 +56,14 @@ describe('renderFinances', () => {
     expect(html.split('</script>').length).toBe(html.split('<script').length);
   });
 
-  test('frames the tax page on its tab, escaped into one attribute', () => {
-    const frame = /<iframe class="tax" title="Tax" srcdoc="([^"]*)"><\/iframe>/.exec(html);
-    expect(frame?.[1]).toContain('Acme Sdn. Bhd.');
-    expect(html.match(/<\/iframe>/g)).toHaveLength(1);
-    expect(frame?.[1]).toContain('&quot;');
+  test('puts the tax view on its tab, in the page itself', () => {
+    const tab = html.slice(
+      html.indexOf('<section class="page" id="tax">'),
+      html.indexOf('<section class="page" id="how">')
+    );
+    expect(tab).toContain('<div class="tax">');
+    expect(tab).toContain('Acme Sdn. Bhd.');
+    expect(html).not.toContain('<iframe');
   });
 
   test('fills every slot and is the same for the same inputs', () => {
@@ -354,29 +357,28 @@ describe('the page in a browser', () => {
     expect(checks.doc.querySelector('#health h1')?.textContent).toBe('Health');
   });
 
-  test('the tax page is framed without its own chrome, and follows the entity switch and the theme', () => {
-    const { dom, doc, click, errors } = open(renderFinances(company(), '2026-11-02'), '#tax');
-    const frame = doc.querySelector('iframe.tax');
-    if (!(frame instanceof dom.window.HTMLIFrameElement)) {
-      throw new Error('no tax frame');
-    }
-    const inner = frame.contentDocument;
-    if (inner === null) {
-      throw new Error('no frame document');
-    }
-    inner.documentElement.innerHTML =
-      /<html[^>]*>([\s\S]*)<\/html>/.exec(frame.getAttribute('srcdoc') ?? '')?.[1] ?? '';
-    frame.dispatchEvent(new dom.window.Event('load'));
-    expect(inner.querySelector('header, nav.tabs')).toBeNull();
-    expect(inner.querySelector('#theme-slot')?.hasAttribute('hidden')).toBe(true);
-    const checked = (): string | undefined => inner.querySelector('input.tab:checked')?.id;
+  test('the tax view follows the entity switch', () => {
+    const { doc, click, errors } = open(renderFinances(company(), '2026-11-02'), '#tax');
+    const checked = (): string | undefined => doc.querySelector('.tax input.tab:checked')?.id;
     expect(checked()).toBe('tab-overview');
     click('button[data-entity="acme"]');
     expect(checked()).toBe('tab-acme');
-    doc.documentElement.setAttribute('data-theme', 'dark');
-    doc.dispatchEvent(new dom.window.CustomEvent('themechange'));
-    expect(inner.documentElement.getAttribute('data-theme')).toBe('dark');
     expect(errors).toEqual([]);
+  });
+
+  test('an entity keeps one colour in the tax view and out of it, even beside one with no tax rules', () => {
+    const dir = company();
+    writeFileSync(
+      join(dir, 'entities/aardvark.md'),
+      '---\nname: Aardvark Ltd\nkind: company\ncountry: zz\nclose: none\ncurrency: MYR\n---\n'
+    );
+    const html = renderFinances(dir, '2026-11-02');
+    const block = readJsonBlock(html, 'finance-data');
+    const entities =
+      block?.kind === 'data' ? (block.data as { entities: { slug: string; colour: string }[] }).entities : [];
+    expect(entities.map((entity) => entity.slug)).toEqual(['ada', 'aardvark', 'acme']);
+    expect(entities.find((entity) => entity.slug === 'acme')?.colour).toBe('var(--amber)');
+    expect(html).toContain('.tax .e-acme.dot,.tax .dot.e-acme{background:var(--amber)}');
   });
 
   test('accounts sum up the month every statement covers, not one a single account has started', () => {

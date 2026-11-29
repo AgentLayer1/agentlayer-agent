@@ -1,4 +1,4 @@
-import { unescapeHtml } from '../../../src/status/html-primitives';
+import { unescapeHtml } from '../../../src/shared/html';
 
 interface Diagram {
   label: string;

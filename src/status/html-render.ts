@@ -26,6 +26,7 @@ import type { ManifestEntry } from '@/hooks/context';
 import type { HistoryState } from '@/home/history';
 import { daysBetween, shiftDate } from '@/shared/date';
 import { HOUSE_CSS, sideBanner } from '@/shared/house';
+import { escapeHtml, openerAttrs, projectHue } from '@/shared/html';
 import { jsonBlock } from '@/shared/json-block';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { DEFAULT_AGENT_EMOJI } from '@/shared/persona';
@@ -50,7 +51,6 @@ import type {
 import { attentionData, horizonLabel } from './attention-data';
 import { ATTENTION_CSS, renderAttentionLanes } from './attention-render';
 import { humanBytes, relTime, shortToolName, tildifyHome, truncate } from './format';
-import { escapeHtml, openerAttrs, projectHue } from './html-primitives';
 
 const TEMPLATE = readFileSync(new URL('dashboard.html', import.meta.url), 'utf-8');
 

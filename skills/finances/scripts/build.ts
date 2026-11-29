@@ -10,6 +10,7 @@ import { shiftMonth } from './books';
 import {
   argValue,
   type Entity,
+  entityColours,
   EntityKind,
   type ExistingTask,
   listBlock,
@@ -529,7 +530,7 @@ export interface FinanceData {
   home: string;
   /** Each month's units of each currency per US dollar, for converting summaries; USD is 1 and never listed. */
   rates: UsdRates;
-  entities: { slug: string; name: string; kind: string; currency: string }[];
+  entities: { slug: string; name: string; kind: string; currency: string; colour: string }[];
   accounts: AccountView[];
   /** `entity` is whose expense or income the line is; `paidBy` names the entity whose account paid, when another. */
   lines: {
@@ -862,6 +863,7 @@ export const buildFinance = ({
     (counts, line) => (line.rule === null ? counts : counts.set(line.rule, (counts.get(line.rule) ?? 0) + 1)),
     new Map<string, number>()
   );
+  const colours = entityColours(entities);
   return {
     today,
     home: entities.find((entity) => entity.kind === EntityKind.Individual)?.currency ?? entities[0]?.currency ?? 'USD',
@@ -870,7 +872,8 @@ export const buildFinance = ({
       slug: entity.slug,
       name: entity.name,
       kind: entity.kind,
-      currency: entity.currency
+      currency: entity.currency,
+      colour: colours.get(entity.slug) ?? 'var(--dim)'
     })),
     accounts: accountViews,
     lines: lines

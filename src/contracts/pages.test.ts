@@ -30,6 +30,12 @@ describe('pages in the house style', () => {
     expect(selectors(styleOf(read(relative))).filter((selector) => houseSelectors.has(selector))).toEqual([]);
   });
 
+  test('the attention page takes the house palette and keeps none of its own', () => {
+    const style = styleOf(read('src/status/attention.html'));
+    expect(style.startsWith('<style>\n{{HOUSE_TOKENS}}\n')).toBe(true);
+    expect(style).not.toMatch(/:root\s*\{|\[data-theme="(light|dark)"\]\s*\{|--bg\s*:/);
+  });
+
   test.each(PROJECT_PAGES)('%s carries the banner, the home row back and the theme switch', (relative) => {
     const html = read(relative);
     ['{{THEME}}', '{{BANNER}}', '{{HOME}}', 'id="theme-slot"'].forEach((slot) => expect(html).toContain(slot));
