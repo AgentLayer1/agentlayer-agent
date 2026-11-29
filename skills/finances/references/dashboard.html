@@ -157,7 +157,6 @@ body.masked .tax:hover { filter: none; }
 {{BANNER}}
   </div>
   <nav aria-label="Finances">
-{{HOME}}
     <div id="nav"></div>
   </nav>
   <div class="side-foot"><div class="side-note">Built {{GENERATED}} · rebuilt by your agent</div></div>
@@ -789,7 +788,7 @@ body.masked .tax:hover { filter: none; }
     if (searching && search) { search.focus(); search.setSelectionRange(search.value.length, search.value.length); }
     syncTax();
   };
-  // Tab switches replace the history entry, so the home row's step back leaves the page instead of
+  // Tab switches replace the history entry, so the wordmark's step back leaves the page instead of
   // walking its tabs; click routing also works where a viewer swallows in-page anchors.
   const go = (id) => {
     if (!PAGES.includes(id)) { return; }

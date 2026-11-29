@@ -5,7 +5,7 @@ import { FOLDERS } from '../../../src/config';
 import { renderTemplate } from '../../../src/knowledge/utils';
 import { agentColors, agentDisplayName, agentEmoji } from '../../../src/shared/agent-name';
 import { todayDate } from '../../../src/shared/date';
-import { HOUSE_CSS, homeRow, sideBanner } from '../../../src/shared/house';
+import { HOUSE_CSS, sideBanner } from '../../../src/shared/house';
 import { escapeHtml } from '../../../src/shared/html';
 import { jsonBlock } from '../../../src/shared/json-block';
 import { THEME_BLOCK } from '../../../src/shared/theme';
@@ -36,8 +36,13 @@ export const renderFinances = (dir: string, today: string): string => {
     TITLE: escapeHtml(`Finances · ${name}`),
     HOUSE: HOUSE_CSS,
     THEME: THEME_BLOCK,
-    BANNER: sideBanner({ name, emoji: agentEmoji(), colors: agentColors(), dateline: 'projects/finances' }),
-    HOME: homeRow(name, '../../dashboard.html'),
+    BANNER: sideBanner({
+      name,
+      emoji: agentEmoji(),
+      colors: agentColors(),
+      dateline: 'projects/finances',
+      home: '../../dashboard.html'
+    }),
     GENERATED: today,
     TAX: tax.html,
     TAX_CSS: tax.css,

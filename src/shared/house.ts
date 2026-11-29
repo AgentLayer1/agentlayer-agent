@@ -78,6 +78,10 @@ aside {
 .wordmark { margin: 0; color: var(--accent); font-size: 11px; line-height: 1.3; white-space: pre; }
 .tagline { color: var(--cyan); font-size: 12px; margin-top: 6px; font-weight: 600; }
 .tagline .ver { color: var(--dim); font-weight: normal; }
+/* A project page's wordmark and tag lead back to the dashboard. */
+.side-banner .home { cursor: pointer; border-radius: 6px; outline: none; }
+.side-banner .home:hover .wordmark, .side-banner .home:focus-visible .wordmark { filter: brightness(1.25); }
+.side-banner .home:hover .tagline, .side-banner .home:focus-visible .tagline { text-decoration: underline; text-underline-offset: 3px; }
 .dateline { color: var(--dim); font-size: 11px; margin-top: 4px; word-break: break-all; }
 aside nav { flex: 1; overflow-y: auto; padding: 10px; }
 .nav-item {
@@ -95,6 +99,8 @@ aside nav { flex: 1; overflow-y: auto; padding: 10px; }
 .nav-item .count.bad { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
 .nav-group { margin: 14px 10px 4px; padding-top: 12px; border-top: 1px solid var(--border);
   color: var(--dim); font-size: 10px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; }
+/* A nav that opens on a group already sits under the banner's rule. */
+.nav-group:first-child { margin-top: 4px; padding-top: 0; border-top: none; }
 .side-foot { padding: 12px 14px 16px; border-top: 1px solid var(--border); display: grid; gap: 10px; }
 
 /* ── main ──────────────────────────────────────────────────────────── */
@@ -269,36 +275,42 @@ interface Banner {
    * The line under the tag: the root shows the home's path, a project page its own name.
    */
   dateline: string;
+  /**
+   * The root dashboard, relative to a project page: set, the wordmark and tag lead back to it.
+   */
+  home?: string;
 }
+
+/**
+ * Arriving from the dashboard leaves it one step back in history, the only upward move Obsidian's
+ * viewer allows (an up-tree assign blanks it); a page opened on its own has no history and assigns.
+ * So a project page's tab switches replace history, never push it, or back lands on the last tab.
+ */
+const homeLink = (mark: string, href: string): string =>
+  `<div class="home" data-home="${escapeHtml(href)}" role="link" tabindex="0" title="Back to the dashboard">${mark}</div>
+<script>
+(() => {
+  const link = document.currentScript.previousElementSibling;
+  const home = () => {
+    if (history.length < 2) { location.assign(link.dataset.home); return; }
+    const left = setTimeout(() => location.assign(link.dataset.home), 300);
+    addEventListener("pagehide", () => clearTimeout(left), { once: true });
+    history.back();
+  };
+  link.addEventListener("click", home);
+  link.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); home(); } });
+})();
+</script>`;
 
 /**
  * The sidebar's head: the wordmark and the agent's tag in its colours, the same on every page.
  */
-export const sideBanner = (banner: Banner, version = ''): string =>
-  [
+export const sideBanner = (banner: Banner, version = ''): string => {
+  const mark = [
     `<pre class="wordmark" style="color: ${escapeHtml(banner.colors.primary)}">${escapeHtml(BANNER_LINES.join('\n'))}</pre>`,
-    `<div class="tagline" style="color: ${escapeHtml(banner.colors.accent)}">${escapeHtml(bannerTag(banner.name, banner.emoji))}${version ? ` <span class="ver">v${escapeHtml(version)}</span>` : ''}</div>`,
-    `<div class="dateline">${banner.dateline}</div>`
+    `<div class="tagline" style="color: ${escapeHtml(banner.colors.accent)}">${escapeHtml(bannerTag(banner.name, banner.emoji))}${version ? ` <span class="ver">v${escapeHtml(version)}</span>` : ''}</div>`
   ].join('\n');
-
-/**
- * A project page's first sidebar row, back to the root dashboard at `href` (relative to the page).
- * Arriving from the dashboard leaves it one step back in history, the only upward move Obsidian's
- * viewer allows (an up-tree assign blanks it); a page opened on its own has no history and assigns.
- * The page's own tab switches must replace history, not push it, or back lands on the last tab.
- */
-export const homeRow = (name: string, href: string): string =>
-  `<div class="nav-item" data-home="${escapeHtml(href)}" role="link" tabindex="0" title="Back to the dashboard"><span class="ico">↩</span>${escapeHtml(name)}</div>
-<script>
-(() => {
-  const row = document.currentScript.previousElementSibling;
-  const home = () => {
-    if (history.length < 2) { location.assign(row.dataset.home); return; }
-    const left = setTimeout(() => location.assign(row.dataset.home), 300);
-    addEventListener("pagehide", () => clearTimeout(left), { once: true });
-    history.back();
-  };
-  row.addEventListener("click", home);
-  row.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); home(); } });
-})();
-</script>`;
+  return [banner.home ? homeLink(mark, banner.home) : mark, `<div class="dateline">${banner.dateline}</div>`].join(
+    '\n'
+  );
+};
