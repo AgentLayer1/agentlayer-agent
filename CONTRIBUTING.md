@@ -102,7 +102,7 @@ A project page is a project's own dashboard, `projects/<slug>/dashboard.html`, a
 | Wordmark and the agent's tag | `{{BANNER}}`: `sideBanner()` with the agent's name, emoji and colours from `src/shared/agent-name.ts` |
 | The way back | `{{HOME}}`, the sidebar's first row: `homeRow(name, '../../dashboard.html')` |
 | Chart colours | `--c1` to `--c8` and `--c-other`, checked on both themes; texture, not a colour, for "none" |
-| A page framed inside it | `HOUSE_TOKENS` alone, aliased onto the framed page's own names |
+| A page with its own layout (the attention page) | `{{HOUSE_TOKENS}}` alone, first in its `<style>` |
 
 The shape is the root's: the sidebar groups the page's tabs under `.nav-group` headings with emoji icons and counts, and each tab opens with an `h1` and its `.sub` line, then a `.statstrip` of that tab's numbers (`.statstrip.stacked` when they're money, wider than a count), then `.section`s whose `h2` carries the rule. A tab switch calls `history.replaceState`, never pushes, so back leaves the page instead of walking its tabs, and nav is click-routed because Obsidian's viewer swallows in-page anchors. The page makes no external requests and carries its data in a JSON block. A rule the page needs that a later page would want too is a variant in the house, never an override in the template. Add the template to `PROJECT_PAGES` in `src/contracts/pages.test.ts`, which then fails until the page takes the house style first, keeps no palette of its own and restyles no house rule.
 

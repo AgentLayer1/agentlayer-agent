@@ -8,7 +8,7 @@ import { escapeHtml } from '@/shared/html';
 import { type AgentColors, BANNER_LINES, bannerTag } from '@/shared/persona';
 
 /**
- * The palette alone, for a page framed inside a house page that draws its own layout. Chart series
+ * The palette alone, for a page that draws its own layout (a project's attention page). Chart series
  * --c1…--c8 are the dataviz reference categorical palette, checked with its validator on both dark
  * surfaces (#0d1117, #161b22) and both light ones (#f6f8fa, #ffffff); four light slots sit under
  * 3:1, so a chart using them labels its marks or offers a table.
