@@ -5,10 +5,11 @@
  *   bun report.ts write <page.html> <card.md>    write <card>.html beside the saved card
  */
 
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { JSDOM } from 'jsdom';
 import { DIAGRAM_VIEWER_BLOCK, MERMAID_MODULE, diagramViewerBlockOf } from '../../../src/shared/diagram-viewer';
-import { EVENT_ATTRIBUTE, hasJavascriptUrl } from '../../../src/shared/html-guard';
 import { THEME_BLOCK, themeBlockOf } from '../../../src/shared/theme';
 import { diagramErrors, pageDiagrams } from '../../engineer/scripts/diagrams';
 
@@ -18,36 +19,105 @@ const CITE_HREF = /^#s\d+$/;
 const KIT_START = '<!-- research-kit:start -->';
 const KIT_END = '<!-- research-kit:end -->';
 const KIT_BLOCK = new RegExp(`${KIT_START}[\\s\\S]*?${KIT_END}\\n?`);
-const META = /<script\b[^>]*\sid=(["'])research-meta\1[^>]*>([\s\S]*?)<\/script>/i;
+const CSP_START = '<!-- research-csp:start -->';
+const CSP_END = '<!-- research-csp:end -->';
+const CSP_BLOCK = new RegExp(`${CSP_START}[\\s\\S]*?${CSP_END}\\n?`);
 
 /** A page without the blocks the build adds, so a built page checks and rebuilds like its draft. */
 const withoutChrome = (html: string): string =>
-  html.replace(KIT_BLOCK, '').replace(themeBlockOf(html) ?? '', '').replace(diagramViewerBlockOf(html) ?? '', '');
+  html
+    .replace(CSP_BLOCK, '')
+    .replace(KIT_BLOCK, '')
+    .replace(themeBlockOf(html) ?? '', '')
+    .replace(diagramViewerBlockOf(html) ?? '', '');
 
-// The page owns its look; the plugin owns every line that runs. Web text quoted into a page is never markup that runs.
-const FORBIDDEN_TAG = /<(link|iframe|frame|object|embed|form|base)\b/i;
-const SCRIPT_TAG = /<script\b([^>]*)>/gi;
-const REFRESH_META = /<meta\b[^>]*http-equiv/i;
-const REMOTE_LOAD = /<(?!a\b)[a-z][^>]*\s(?:src|href|srcset|poster|data|xlink:href)\s*=\s*["']?\s*(?:https?:)?\/\//i;
-const REMOTE_CSS = /@import|url\(\s*["']?\s*(?:https?:)?\/\//i;
+// The page owns its look; the plugin owns every line that runs. The checks read the page as the browser will, so a
+// spelling the browser accepts can't slip past them; the build's content policy stops at render whatever they miss.
+const FORBIDDEN = ['link', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'form', 'base', 'portal', 'meta[http-equiv]'];
+const URL_ATTRIBUTES = ['src', 'href', 'xlink:href', 'srcset', 'imagesrcset', 'poster', 'data', 'action', 'formaction', 'background', 'ping', 'manifest'];
+const LOCAL_SCHEMES = new Set(['data:', 'about:', 'blob:']);
+const REMOTE_CSS = /@import|url\(\s*["']?\s*(?!data:)(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
-const sourceErrors = (html: string): string[] => {
-  const entries = [...html.matchAll(/<li\b[^>]*\sid=(["'])(s\d+)\1[^>]*>([\s\S]*?)<\/li>/gi)];
-  const listed = new Set(entries.map((match) => match[2] ?? ''));
-  const cited = new Set([...html.matchAll(/\shref=(["'])#(s\d+)\1/g)].map((match) => match[2] ?? ''));
+const scheme = (value: string): string => value.replace(/[\s\u0000-\u001f]+/g, '').toLowerCase();
+
+/** Every URL an attribute's value names: one for most, each candidate for a `srcset`. */
+const urlsOf = (name: string, value: string): string[] =>
+  name.endsWith('srcset') ? value.split(',').map((candidate) => candidate.trim().split(/\s+/)[0] ?? '') : [value];
+
+/**
+ * Whether loading the URL would leave the machine: anything but a fragment, a data URL or a local path. A
+ * protocol-relative `//host/…` on a page opened from disk resolves to a file URL with a host, a network share.
+ */
+const loadsFromWeb = (url: string): boolean => {
+  const trimmed = url.trim();
+  if (trimmed === '' || trimmed.startsWith('#')) {
+    return false;
+  }
+  const resolved = URL.parse(trimmed, 'file:///page.html');
+  if (resolved === null) {
+    return true;
+  }
+  return resolved.protocol === 'file:' ? resolved.hostname !== '' : !LOCAL_SCHEMES.has(resolved.protocol);
+};
+
+const runErrors = (document: Document): string[] => {
+  const elements = [...document.querySelectorAll('*')];
+  const attributes = elements.flatMap((element) => [...element.attributes].map((attribute) => ({ element, attribute })));
+  const scripts = [...document.querySelectorAll('script')].filter(
+    (script) => (script.getAttribute('type') ?? '').trim().toLowerCase() !== 'application/json'
+  );
+  const forbidden = FORBIDDEN.filter((selector) => document.querySelector(selector));
+  const anchors = new Set(['a', 'area']);
+  const remote = attributes.filter(
+    ({ element, attribute }) =>
+      URL_ATTRIBUTES.includes(attribute.name.toLowerCase()) &&
+      !anchors.has(element.localName) &&
+      urlsOf(attribute.name.toLowerCase(), attribute.value).some(loadsFromWeb)
+  );
+  const css = [
+    ...[...document.querySelectorAll('style')].map((style) => style.textContent ?? ''),
+    ...attributes.filter(({ attribute }) => attribute.name.toLowerCase() === 'style').map(({ attribute }) => attribute.value)
+  ];
+  return [
+    ...(scripts.length ? ['a <script> that runs; the kit owns every script (only the JSON research-meta block is yours)'] : []),
+    ...forbidden.map((selector) => `a <${selector.replace('[http-equiv]', ' http-equiv')}> element`),
+    ...(attributes.some(({ attribute }) => attribute.name.toLowerCase().startsWith('on')) ? ['an on… event attribute'] : []),
+    ...(attributes.some(({ attribute }) => /^(?:javascript|vbscript):/.test(scheme(attribute.value))) ? ['a javascript: URL'] : []),
+    ...(remote.length || css.some((text) => REMOTE_CSS.test(text))
+      ? ['something loaded from the web (an image, font, stylesheet or import); the page opens offline, so draw it inline']
+      : [])
+  ];
+};
+
+const sourceErrors = (document: Document): string[] => {
+  const sources = [...document.querySelectorAll('li[id]')].filter((item) => /^s\d+$/.test(item.id));
+  const listed = new Set(sources.map((item) => item.id));
+  const cited = new Set(
+    [...document.querySelectorAll('a[href]')]
+      .map((anchor) => anchor.getAttribute('href') ?? '')
+      .filter((href) => CITE_HREF.test(href))
+      .map((href) => href.slice(1))
+  );
   return [
     ...(listed.size ? [] : ['no sources: each source is an <li id="sN"> holding a link to it']),
     ...[...cited].filter((id) => !listed.has(id)).map((id) => `a cite points at #${id}, which no source has`),
     ...[...listed].filter((id) => !cited.has(id)).map((id) => `source #${id} is never cited; cite it or drop it`),
-    ...entries
-      .filter((match) => !/\bhref=(["'])https?:\/\//.test(match[3] ?? ''))
-      .map((match) => `source #${match[2]} has no https link`)
+    ...sources
+      .filter((item) => ![...item.querySelectorAll('a[href]')].some((link) => /^https:\/\//i.test(link.getAttribute('href') ?? '')))
+      .map((item) => `source #${item.id} has no https link`)
   ];
 };
 
-const metaErrors = (html: string): string[] => {
-  const source = META.exec(html)?.[2];
-  if (source === undefined) {
+const paletteErrors = (document: Document): string[] => {
+  const css = [...document.querySelectorAll('style')].map((style) => style.textContent ?? '').join('\n');
+  return ['light', 'dark']
+    .filter((theme) => !new RegExp(`\\[data-theme=["']?${theme}["']?\\]`).test(css))
+    .map((theme) => `no palette keyed on html[data-theme="${theme}"]`);
+};
+
+const metaErrors = (document: Document): string[] => {
+  const source = document.querySelector('script#research-meta')?.textContent;
+  if (source === undefined || source === null) {
     return ['no research-meta block: <script type="application/json" id="research-meta"> with the question, depth, date and queries'];
   }
   try {
@@ -60,32 +130,43 @@ const metaErrors = (html: string): string[] => {
   }
 };
 
+interface TagSpans {
+  startTag?: { endOffset: number };
+  endTag?: { startOffset: number };
+}
+
+// jsdom types an element's location as a plain one; at runtime it carries the element's start and end tags.
+const isTagSpans = (location: unknown): location is TagSpans => typeof location === 'object' && location !== null;
+
+/** The draft as the browser parses it, with where its head and body open and close in the source. */
+const parsed = (html: string) => {
+  const dom = new JSDOM(html, { includeNodeLocations: true });
+  const { document } = dom.window;
+  const tags = (node: Node): TagSpans => {
+    const location: unknown = dom.nodeLocation(node);
+    return isTagSpans(location) ? location : {};
+  };
+  return { document, head: tags(document.head), body: tags(document.body) };
+};
+
 /**
  * What stops a draft from being written: anything that would run or load from the web, a cite that leads nowhere, a
  * diagram that won't draw, a page with no dark and light palette, or no record of how it was researched.
  */
 export const checkPage = async (html: string): Promise<string[]> => {
   const page = withoutChrome(html);
-  const scripts = [...page.matchAll(SCRIPT_TAG)].filter((match) => !/\btype=(["'])application\/json\1/i.test(match[1] ?? ''));
-  const forbidden = FORBIDDEN_TAG.exec(page)?.[1];
-  const h1s = (page.match(/<h1\b/gi) ?? []).length;
+  const { document, head, body } = parsed(page);
+  const h1s = document.querySelectorAll('h1').length;
   const diagrams = pageDiagrams(page);
   return [
-    ...diagrams.errors,
-    ...(await diagramErrors(diagrams.diagrams)),
-    ...(/<html\b/i.test(page) && /<\/head>/i.test(page) && /<\/body>/i.test(page) ? [] : ['a whole page: <html>, <head> and <body>']),
+    ...(head.endTag && body.endTag ? [] : ['a whole page: <html>, <head> and <body>, each closed']),
     ...(h1s === 1 ? [] : [`exactly one <h1>, found ${h1s}`]),
-    ...(scripts.length ? ['a <script> that runs; the kit owns every script (only the JSON research-meta block is yours)'] : []),
-    ...(forbidden ? [`a <${forbidden.toLowerCase()}> tag`] : []),
-    ...(EVENT_ATTRIBUTE.test(page) ? ['an on… event attribute'] : []),
-    ...(REFRESH_META.test(page) ? ['a <meta http-equiv>'] : []),
-    ...(hasJavascriptUrl(page) ? ['a javascript: URL'] : []),
-    ...(REMOTE_LOAD.test(page) || REMOTE_CSS.test(page)
-      ? ['something loaded from the web (an image, font, stylesheet or import); the page opens offline, so draw it inline']
-      : []),
-    ...(/\[data-theme=["']?(light|dark)/.test(page) ? [] : ['no palette keyed on html[data-theme="light"] / [data-theme="dark"]']),
-    ...sourceErrors(page),
-    ...metaErrors(page)
+    ...runErrors(document),
+    ...paletteErrors(document),
+    ...sourceErrors(document),
+    ...metaErrors(document),
+    ...diagrams.errors,
+    ...(await diagramErrors(diagrams.diagrams))
   ];
 };
 
@@ -171,6 +252,8 @@ const KIT = `${KIT_START}
 
   const boxes = [...document.querySelectorAll("pre.diagram")];
   if (boxes.length) {
+    // Screenshots wait for this, as they do on the explainer pages.
+    window.__renderDone = false;
     boxes.forEach((box) => { box.dataset.source = box.textContent; });
     import("${MERMAID_MODULE}").then(({ default: mermaid }) => {
       const draw = async () => {
@@ -187,20 +270,52 @@ const KIT = `${KIT_START}
       };
       document.addEventListener("themechange", draw);
       return draw();
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { window.__renderDone = true; });
   }
 })();
 </script>
 ${KIT_END}
 `;
 
-/** The page with the shared theme switch in its head, and the kit (plus the diagram viewer when it draws any) before `</body>`. */
+const scriptHashes = (...blocks: string[]): string[] =>
+  blocks.flatMap((block) =>
+    [...block.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
+      (match) => `'sha256-${createHash('sha256').update(match[1] ?? '').digest('base64')}'`
+    )
+  );
+
+/**
+ * The page's content policy: only the plugin's own scripts run, Mermaid loads from its pinned host, and nothing else
+ * reaches the network. It holds whatever the checks miss, since the browser enforces it as it renders.
+ */
+const POLICY = [
+  'default-src \'none\'',
+  `script-src ${[...scriptHashes(THEME_BLOCK, DIAGRAM_VIEWER_BLOCK, KIT), new URL(MERMAID_MODULE).origin].join(' ')}`,
+  'style-src \'unsafe-inline\'',
+  'img-src data:',
+  'font-src data:',
+  'base-uri \'none\'',
+  'form-action \'none\''
+].join('; ');
+
+const CSP = `${CSP_START}\n<meta http-equiv="Content-Security-Policy" content="${POLICY}">\n${CSP_END}\n`;
+
+/**
+ * The page with its content policy first in the head, the shared theme switch last in it, and the kit (plus the
+ * diagram viewer when it draws any) before the body closes, each placed where the parser found the tags.
+ */
 export const buildPage = (html: string): string => {
   const bare = withoutChrome(html);
-  const diagrams = /class=(["'])[^"']*\bdiagram\b/.test(bare) ? `${DIAGRAM_VIEWER_BLOCK}\n` : '';
-  return bare
-    .replace(/<\/head>/i, () => `${THEME_BLOCK}\n</head>`)
-    .replace(/<\/body>(?![\s\S]*<\/body>)/i, () => `${diagrams}${KIT}</body>`);
+  const { document, head, body } = parsed(bare);
+  if (!head.startTag || !head.endTag || !body.endTag) {
+    throw new Error('a whole page needs <head> and <body>, each closed; run check first');
+  }
+  const diagrams = document.querySelector('.diagram') ? `${DIAGRAM_VIEWER_BLOCK}\n` : '';
+  return [
+    { at: body.endTag.startOffset, text: `${diagrams}${KIT}` },
+    { at: head.endTag.startOffset, text: `${THEME_BLOCK}\n` },
+    { at: head.startTag.endOffset, text: `\n${CSP}` }
+  ].reduce((page, { at, text }) => page.slice(0, at) + text + page.slice(at), bare);
 };
 
 const fail = (message: string): never => {

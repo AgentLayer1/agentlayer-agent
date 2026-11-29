@@ -52,6 +52,7 @@ Use whichever fit. This is a menu, not a checklist.
 - **Both themes:** the palette lives in CSS custom properties under `html[data-theme="light"]` and `html[data-theme="dark"]`. The shared switch sets the attribute, and floats in the top-right corner unless the header holds `<div id="theme-slot"></div>`.
 - **Nothing runs but the kit:** no `<script>` besides the meta block, no `on…` attributes, no `javascript:` links, no `<iframe>`, `<form>`, `<link>`, `<object>`, `<embed>`, `<base>` or `<meta http-equiv>`.
 - **Nothing loads from the web:** no remote images, fonts, stylesheets or `@import`. Links out to sources are fine.
+- **The build adds a content policy** first in the head: only the plugin's own scripts run, and nothing loads but Mermaid from its pinned host. Anything the check missed is blocked at render, so a page that relies on something else simply won't show it.
 - **Web text is text:** every quote, title and snippet that came from a page is HTML-escaped (`&amp;`, `&lt;`, `&gt;`, `&quot;`).
 
 ## Also

@@ -1,22 +1,28 @@
-import { unescapeHtml } from '../../../src/shared/html';
+import { JSDOM } from 'jsdom';
 
 interface Diagram {
   label: string;
   source: string;
 }
 
-const DIAGRAM_BLOCK = /<pre\b[^>]*class=(["'])[^"']*\bdiagram\b[^"']*\1[^>]*>([\s\S]*?)<\/pre>/gi;
+const TEXT_NODE = 3;
 
 /**
- * The Mermaid in a page's `<pre class="diagram">` blocks, decoded, and an error for each block holding raw markup.
+ * The Mermaid in a page's `<pre class="diagram">` blocks, as the browser will read them, and an error for each block
+ * holding markup instead of escaped text.
  */
 export const pageDiagrams = (html: string): { errors: string[]; diagrams: Diagram[] } => {
-  const blocks = [...html.matchAll(DIAGRAM_BLOCK)].map((match, index) => ({ label: `diagram ${index + 1}`, raw: match[2] ?? '' }));
+  const boxes = [...new JSDOM(html).window.document.querySelectorAll('pre.diagram')].map((box, index) => ({
+    label: `diagram ${index + 1}`,
+    box
+  }));
   return {
-    errors: blocks.flatMap(({ label, raw }) =>
-      /<[a-z/!]/i.test(raw) ? [`${label} holds raw markup; write < as &lt; inside a diagram (e.g. &lt;br/&gt;)`] : []
+    errors: boxes.flatMap(({ label, box }) =>
+      [...box.childNodes].some((node) => node.nodeType !== TEXT_NODE)
+        ? [`${label} holds raw markup; write < as &lt; inside a diagram (e.g. &lt;br/&gt;)`]
+        : []
     ),
-    diagrams: blocks.map(({ label, raw }) => ({ label, source: unescapeHtml(raw) }))
+    diagrams: boxes.map(({ label, box }) => ({ label, source: box.textContent ?? '' }))
   };
 };
 

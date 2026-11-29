@@ -7,7 +7,6 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { EVENT_ATTRIBUTE, hasJavascriptUrl } from '../../../src/shared/html-guard';
 import { unescapeHtml } from '../../../src/shared/html';
 import { diagramErrors, pageDiagrams } from './diagrams';
 
@@ -15,6 +14,19 @@ export const TEMPLATE_PATH = join(import.meta.dir, '..', 'templates', 'explainer
 
 const BODY = /<!-- body:start -->\n?([\s\S]*?)<!-- body:end -->/;
 const FORBIDDEN_TAG = /<(script|style|link|iframe|frame|object|embed|form|base|meta)\b/i;
+const EVENT_ATTRIBUTE = /<[^>]*[\s/"']on[a-z]+\s*=/i;
+
+/** Browsers read entity-encoded and whitespace-split scheme names (`&#106;avascript:`, `java\tscript:`) as the scheme. */
+const schemeText = (html: string): string =>
+  html
+    .replace(/&#x([0-9a-f]+);?/gi, (_match, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
+    .replace(/&#(\d+);?/g, (_match, decimal: string) => String.fromCodePoint(Number(decimal)))
+    .replace(/&colon;/gi, ':')
+    .replace(/&(tab|newline);/gi, '')
+    .replace(/[\s\u0000-\u001f]+/g, '');
+
+const hasJavascriptUrl = (html: string): boolean =>
+  (html.match(/<[^>]*>/g) ?? []).some((tag) => /=["']?javascript:/i.test(schemeText(tag)));
 
 const textOf = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
