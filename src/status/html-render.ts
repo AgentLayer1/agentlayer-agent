@@ -626,12 +626,14 @@ const projectCard = (load: ProjectLoad, snap: StatusSnapshot): string => {
     .filter(Boolean)
     .join('<span class="dim"> · </span>');
   // On the card's first line so they show without expanding, and through the opener app like every
-  // other link: a relative in-frame href is swallowed by Obsidian's HTML viewer.
-  const pageLink = (path: string, icon: string, label: string): string =>
-    path ? `<span class="proj-link">${icon} ${mdLink(snap, path, label)}</span>` : '';
+  // other link: a relative in-frame href is swallowed by Obsidian's HTML viewer. Outside it, the
+  // project's dashboard opens in this tab, as its sidebar link does, so its home row steps back here.
+  const pageLink = (path: string, icon: string, label: string, link = mdLink(snap, path, label)): string =>
+    path ? `<span class="proj-link">${icon} ${link}</span>` : '';
+  const dashboardLink = opensInObsidian(snap) ? undefined : `<a href="${esc(load.dashboard)}">Dashboard</a>`;
   const pageLinks =
     pageLink(load.roadmap, '🗺️', 'Roadmap') +
-    pageLink(load.dashboard, '📊', 'Dashboard') +
+    pageLink(load.dashboard, '📊', 'Dashboard', dashboardLink) +
     pageLink(load.attention, '🎯', 'Attention');
   const pinCount = load.pins.length
     ? `<span class="proj-link dim" title="Pinned in the README">📌 ${load.pins.length}</span>`
@@ -2122,27 +2124,28 @@ const sidebarNav = (snap: StatusSnapshot): string =>
     })
     .join('\n');
 
-/** A sidebar group of outbound links (convention-discovered surfaces, pinned
- *  reports) under a divider with an ↗ so
- *  navigating away is never a surprise. In Obsidian, appTab entries (the roadmap) go
- *  through the markdownUrl app template — a new Obsidian tab, the same
- *  mechanism as every markdown link. The rest are data-href rows navigated
- *  by `location.assign` — empirically the ONLY same-frame mechanism
- *  Obsidian's HTML viewer permits (nav-test 2026-07-26: relative `<a href>`
- *  swallowed, window.open blocked, and window.top.location silently no-ops —
- *  so no fallback chains, a silent no-op first hop short-circuits the working
- *  call). Outside Obsidian every row is a plain link, an HTML page opening in a new tab. Empty renders nothing. */
+/** A sidebar group of links (convention-discovered surfaces, pinned reports) under a divider.
+ *  appTab entries (the roadmap, pins) leave the page, marked ↗: through the markdownUrl app
+ *  template, a new Obsidian tab, or as a file in a new tab. A project page is a section of this
+ *  app in the house style, opened in the same frame so its home row steps back here: a plain
+ *  relative link, or in Obsidian a data-href row navigated by `location.assign`, empirically
+ *  the ONLY same-frame mechanism Obsidian's HTML viewer permits (nav-test 2026-07-26: relative
+ *  `<a href>` swallowed, window.open blocked, and window.top.location silently no-ops — so no
+ *  fallback chains, a silent no-op first hop short-circuits the working call). Empty renders nothing. */
 const sidebarLinks = (snap: StatusSnapshot, label: string, links: SurfaceLink[]): string => {
   if (links.length === 0) {
     return '';
   }
   const items = links
     .map((surface) => {
-      const inner = `<span class="ico">${esc(surface.icon)}</span>${esc(surface.title)}<span class="out">↗</span>`;
-      const absPath = resolve(snap.runtime.home, surface.href);
-      return surface.appTab || !opensInObsidian(snap)
-        ? `<a class="nav-item" ${openerAttrs(snap.markdownUrl, absPath)}>${inner}</a>`
-        : `<div class="nav-item" data-href="${esc(surface.href)}">${inner}</div>`;
+      const inner = `<span class="ico">${esc(surface.icon)}</span>${esc(surface.title)}`;
+      if (surface.appTab) {
+        const absPath = resolve(snap.runtime.home, surface.href);
+        return `<a class="nav-item" ${openerAttrs(snap.markdownUrl, absPath)}>${inner}<span class="out">↗</span></a>`;
+      }
+      return opensInObsidian(snap)
+        ? `<div class="nav-item" data-href="${esc(surface.href)}">${inner}</div>`
+        : `<a class="nav-item" href="${esc(surface.href)}">${inner}</a>`;
     })
     .join('\n');
   return `\n<div class="nav-group">${label}</div>\n${items}`;
