@@ -79,9 +79,6 @@ aside {
 .tagline { color: var(--cyan); font-size: 12px; margin-top: 6px; font-weight: 600; }
 .tagline .ver { color: var(--dim); font-weight: normal; }
 .dateline { color: var(--dim); font-size: 11px; margin-top: 4px; word-break: break-all; }
-/* Location links: inherit the surrounding color, underline only on hover. */
-a.plink { color: inherit; text-decoration: none; }
-a.plink:hover { text-decoration: underline; text-underline-offset: 3px; }
 aside nav { flex: 1; overflow-y: auto; padding: 10px; }
 .nav-item {
   display: flex; align-items: center; gap: 10px;
@@ -105,7 +102,6 @@ main { flex: 1; min-width: 0; padding: 30px 38px 70px; }
 .page { display: none; max-width: 980px; }
 .page.active { display: block; }
 .page > h1 { margin: 0; font-size: 24px; }
-.page > h1 .accent { color: var(--accent); }
 .page > .sub { color: var(--dim); margin: 4px 0 0; font-size: 13px; }
 
 /* ── stat strip ────────────────────────────────────────────────────── */
@@ -138,10 +134,6 @@ main { flex: 1; min-width: 0; padding: 30px 38px 70px; }
 
 /* ── sections ──────────────────────────────────────────────────────── */
 .section { margin: 26px 0; }
-/* Flush variant: when a section follows a filter input (radar tab), reuse the
- *  8px that \`h3.group:first-of-type\` gives History's first heading so the gap
- *  below the search bar is identical across both tabs. */
-.section.flush { margin-top: 8px; }
 .section > h2 {
   display: flex; align-items: center; gap: 12px; margin: 0 0 8px;
   color: var(--accent); font-size: 12px; font-weight: 600;
@@ -168,17 +160,13 @@ a.chip:hover { color: var(--cyan); text-decoration: none; }
 .chip.status.clean { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
 .chip.status.findings { color: var(--amber); background: color-mix(in srgb, var(--amber) 14%, transparent); }
 .chip.status.critical { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
-.chip.proj i, .chip.lvl i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 6px; }
-.chip.glob { background: transparent; border: 1px solid var(--border); padding: 1px 6px; }
-.chip.glob code { color: var(--green); font-size: 10.5px; }
+.chip.proj i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-/* Category filter chips (Reports page): same pill look as the row chips,
- *  clickable, active = accent fill. */
+/* Filter chips: the row chip's pill, clickable. */
 .catchip { cursor: pointer; border: none; font: inherit; font-size: 11px; }
 .catchip:hover { color: var(--text); }
 /* Subtle selection: accent text + a faint bg lift, no bright fill or border. */
 .catchip.active { color: var(--accent); background: var(--border); }
-[data-catchips] { margin: 10px 0 18px; }
 .nowrap { white-space: nowrap; }
 
 /* ── sub-tabs ──────────────────────────────────────────────────────── */
@@ -219,8 +207,6 @@ tr:last-child td { border-bottom: none; }
 footer { margin-top: 44px; padding: 9px 13px; color: var(--dim); font-size: 10.5px; opacity: 0.65;
   border: 1px dotted var(--border); border-radius: 6px; }
 footer .sep { margin: 0 7px; opacity: 0.5; }
-footer .ftage { color: var(--dim); }
-footer .ftage.stale { color: var(--red); opacity: 0.9; }
 
 /* ── corner: theme switch and page buttons ─────────────────────────── */
 .corner { position: fixed; top: 18px; right: 22px; z-index: 50; display: flex; gap: 10px; align-items: center; color: var(--dim); }

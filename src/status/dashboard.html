@@ -12,6 +12,20 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='80' font-size='80'>{{EMOJI}}</text></svg>">
 <style>
 {{HOUSE}}
+/* Location links: inherit the surrounding color, underline only on hover. */
+a.plink { color: inherit; text-decoration: none; }
+a.plink:hover { text-decoration: underline; text-underline-offset: 3px; }
+.page > h1 .accent { color: var(--accent); }
+/* Flush variant: when a section follows a filter input (radar tab), reuse the
+ *  8px that `h3.group:first-of-type` gives History's first heading so the gap
+ *  below the search bar is identical across both tabs. */
+.section.flush { margin-top: 8px; }
+.chip.lvl i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+.chip.glob { background: transparent; border: 1px solid var(--border); padding: 1px 6px; }
+.chip.glob code { color: var(--green); font-size: 10.5px; }
+[data-catchips] { margin: 10px 0 18px; }
+footer .ftage { color: var(--dim); }
+footer .ftage.stale { color: var(--red); opacity: 0.9; }
 .op-card { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .op-card img, .op-card .op-fallback {
   width: 30px; height: 30px; border-radius: 50%; object-fit: cover; flex: none;
