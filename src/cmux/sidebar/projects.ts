@@ -18,6 +18,7 @@ import {
   progressBar,
   PURPLE,
   RED,
+  rowDivider,
   tabIcon,
   when
 } from './style';
@@ -69,6 +70,22 @@ const linkRow = ({ icon, title, target }: PinItem) =>
 
 const pageLink = (title: string, icon: string, url: string | null | undefined): PinItem[] =>
   url ? [{ title, icon, target: { kind: 'page', url } }] : [];
+
+// Small enough that the card's header keeps its height; its own tap opens the folder without folding the card.
+const projectFolderButton = (slug: string, url: string | undefined) =>
+  url
+    ? [
+        Image('folder')
+          .font(9)
+          .color('tertiary')
+          .padding(2)
+          .cornerRadius(4)
+          .hoverBackground('#7f7f7f3d')
+          .cursor('pointer')
+          .help(`Open ${slug} in Finder`)
+          .onTap(() => openURL(url))
+      ]
+    : [];
 
 const fraction = (done: number, live: number) => (done + live ? done / (done + live) : 0);
 
@@ -186,6 +203,7 @@ const projectCard = (entry: HomeEntry, project: ProjectCard, tasks: TaskItem[]) 
         ...count(project.blocked, 'blocked'),
         ...count(project.open, 'open'),
         ...(links.length ? [Image('pin.fill').font(8).color('tertiary').help(`${links.length} pinned`)] : []),
+        ...projectFolderButton(project.slug, project.folder),
         chevron(expanded)
       ]),
       progressBar(fraction(project.done, project.active + project.blocked + project.open), color),
@@ -204,7 +222,7 @@ const projectCard = (entry: HomeEntry, project: ProjectCard, tasks: TaskItem[]) 
     expanded,
     setExpanded,
     () =>
-      VStack({ spacing: 6 }, [
+      VStack({ spacing: 0 }, [
         ...(links.length
           ? [
               VStack({ spacing: 0 }, [
@@ -212,6 +230,8 @@ const projectCard = (entry: HomeEntry, project: ProjectCard, tasks: TaskItem[]) 
               ])
             ]
           : []),
+        // Link rows are shorter and pad less than task rows, so the line needs this much above it to sit midway.
+        ...(links.length && tasks.length ? [rowDivider().paddingTop(5)] : []),
         dividedList(
           () => tasks,
           (task) => task.id,

@@ -481,6 +481,14 @@ run('a card opens into its roadmap, its dashboard, its pins, then its tasks with
   });
 });
 
+run('a project card’s folder button opens its folder in Finder and leaves the card folded', () => {
+  const sidebar = onProjects();
+  expect(sidebar.tap('Open acme-app in Finder')).toEqual({ kind: 'openURL', url: NOVA_ENTRY.projects[0]?.folder });
+  expect(sidebar.visibleTexts()).not.toContain('Launch checklist');
+  const older = { ...NOVA_ENTRY, projects: NOVA_ENTRY.projects.map(({ folder, ...card }) => card) };
+  expect(() => onProjects({ [NOVA_HOME]: older }).tap('Open acme-app in Finder'), 'an older entry').toThrow();
+});
+
 run('the selected workspace picks the agent every tab shows, with no chips to pick another', () => {
   const both = { [NOVA_HOME]: NOVA_ENTRY, [SCOUT_HOME]: SCOUT_ENTRY };
   const onScout = mount(installed(both), selecting('w-code'));

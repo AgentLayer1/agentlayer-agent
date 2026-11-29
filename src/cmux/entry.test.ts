@@ -44,7 +44,8 @@ test('a home’s projects, at work first, and every live task in one list by pri
         icon: '📊',
         target: { kind: 'page', url: url(NOVA_HOME, 'reports', 'plans', 'pricing.html') }
       }
-    ]
+    ],
+    folder: url(NOVA_HOME, 'projects', 'acme-app')
   });
   expect(
     entry.tasks.map((task) => task.id),

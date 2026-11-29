@@ -1,4 +1,4 @@
-import { extname, join } from 'node:path';
+import { extname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { placeOf, readHeartbeat, type Heartbeat } from '@/heartbeat/ledger';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
@@ -6,7 +6,7 @@ import { openNotes } from '@/notes/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
 import { proposalCards } from '@/proposals/rules';
 import { reportKind } from '@/reports/kinds';
-import { configuredRepoPaths, homeLauncher } from '@/config';
+import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
 import { pluginName } from '@/shared/naming';
 import { nameHue } from '@/shared/html';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
@@ -136,7 +136,9 @@ export const homeEntry = (
       done,
       roadmap: pageUrl(home, project.roadmap),
       dashboard: pageUrl(home, project.dashboard),
-      pins: project.pins.map((pin) => pinItem(home, pin))
+      pins: project.pins.map((pin) => pinItem(home, pin)),
+      // The projects folder can live outside the home, so it is placed as the work model places a project's pages.
+      folder: fileUrl(join(home, relative(FOLDERS.HOME, FOLDERS.PROJECTS), project.slug))
     };
   };
   return {

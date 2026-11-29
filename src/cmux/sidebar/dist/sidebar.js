@@ -475,6 +475,7 @@ var nowMs = computed(() => {
   return clock ? clock.epoch * 1000 : Date.now();
 });
 var listRow = (view) => view.paddingHorizontal(4).paddingVertical(5).cursor("pointer").frame({ maxWidth: "infinity", alignment: "leading" });
+var rowDivider = (shown = () => true) => Divider().opacity(() => shown() ? 0.5 : 0).paddingHorizontal(4);
 var dividedList = (items, key, row) => {
   const headKey = computed(() => {
     const head = items()[0];
@@ -482,7 +483,7 @@ var dividedList = (items, key, row) => {
   });
   return VStack({ spacing: 0 }, [
     ForEach({ items, key }, (item, itemKey) => VStack({ spacing: 0 }, [
-      Divider().opacity(() => headKey() === itemKey ? 0 : 0.5).paddingHorizontal(4),
+      rowDivider(() => headKey() !== itemKey),
       row(item())
     ]))
   ]);
@@ -963,6 +964,9 @@ var linkRow = ({ icon, title, target }) => HStack({ spacing: 6 }, [
   Text(title).font(11).color("secondary").lineLimit(1).truncation("tail").frame({ maxWidth: "infinity", alignment: "leading" })
 ]).paddingHorizontal(4).paddingVertical(2).cornerRadius(6).hoverBackground("#7f7f7f26").cursor("pointer").onTap(() => openTarget(target));
 var pageLink = (title, icon, url) => url ? [{ title, icon, target: { kind: "page", url } }] : [];
+var projectFolderButton = (slug, url) => url ? [
+  Image("folder").font(9).color("tertiary").padding(2).cornerRadius(4).hoverBackground("#7f7f7f3d").cursor("pointer").help(`Open ${slug} in Finder`).onTap(() => openURL(url))
+] : [];
 var fraction = (done, live) => done + live ? done / (done + live) : 0;
 var AGENDA = {
   overdue: "Overdue",
@@ -1033,6 +1037,7 @@ var projectCard = (entry, project, tasks) => {
       ...count(project.blocked, "blocked"),
       ...count(project.open, "open"),
       ...links.length ? [Image("pin.fill").font(8).color("tertiary").help(`${links.length} pinned`)] : [],
+      ...projectFolderButton(project.slug, project.folder),
       chevron(expanded)
     ]),
     progressBar(fraction(project.done, project.active + project.blocked + project.open), color),
@@ -1040,12 +1045,13 @@ var projectCard = (entry, project, tasks) => {
       Image("arrow.turn.down.right").font(8).color("quaternary"),
       Text(task().title).font(11).color("secondary").lineLimit(1).truncation("tail").frame({ maxWidth: "infinity", alignment: "leading" })
     ]))
-  ]), expanded, setExpanded, () => VStack({ spacing: 6 }, [
+  ]), expanded, setExpanded, () => VStack({ spacing: 0 }, [
     ...links.length ? [
       VStack({ spacing: 0 }, [
         ForEach({ items: links, key: (link) => targetKey(link.target) }, (link) => linkRow(link()))
       ])
     ] : [],
+    ...links.length && tasks.length ? [rowDivider().paddingTop(5)] : [],
     dividedList(() => tasks, (task) => task.id, (task) => taskRow(entry, task))
   ]));
 };

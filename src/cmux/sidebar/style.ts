@@ -89,6 +89,14 @@ export const listRow = (view: View) =>
   view.paddingHorizontal(4).paddingVertical(5).cursor('pointer').frame({ maxWidth: 'infinity', alignment: 'leading' });
 
 /**
+ * The faint line between two rows of a list; `shown` keeps its place while hiding it.
+ */
+export const rowDivider = (shown: () => boolean = () => true) =>
+  Divider()
+    .opacity(() => (shown() ? 0.5 : 0))
+    .paddingHorizontal(4);
+
+/**
  * Rows with a faint line between them. Whether a row leads stays live, since a search reorders the rows it keeps.
  */
 export const dividedList = <Item>(items: () => Item[], key: (item: Item) => string, row: (item: Item) => View) => {
@@ -100,9 +108,7 @@ export const dividedList = <Item>(items: () => Item[], key: (item: Item) => stri
   return VStack({ spacing: 0 }, [
     ForEach({ items, key }, (item, itemKey) =>
       VStack({ spacing: 0 }, [
-        Divider()
-          .opacity(() => (headKey() === itemKey ? 0 : 0.5))
-          .paddingHorizontal(4),
+        rowDivider(() => headKey() !== itemKey),
         row(item())
       ])
     )

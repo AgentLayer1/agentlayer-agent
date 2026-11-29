@@ -58,6 +58,10 @@ export interface ProjectCard {
    * The pins in the project README.
    */
   pins: PinItem[];
+  /**
+   * `file://` URL of the project's folder, for its card's Finder button; absent in an older entry.
+   */
+  folder?: string;
 }
 
 export interface ReportItem {
