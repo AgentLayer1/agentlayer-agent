@@ -78,10 +78,9 @@ aside {
 .wordmark { margin: 0; color: var(--accent); font-size: 11px; line-height: 1.3; white-space: pre; }
 .tagline { color: var(--cyan); font-size: 12px; margin-top: 6px; font-weight: 600; }
 .tagline .ver { color: var(--dim); font-weight: normal; }
-/* A project page's wordmark and tag lead back to the dashboard. */
+/* A project page's wordmark and tag lead back to the dashboard, in the agent's own colours. */
 .side-banner .home { cursor: pointer; border-radius: 6px; outline: none; }
-.side-banner .home:hover .wordmark, .side-banner .home:focus-visible .wordmark { filter: brightness(1.25); }
-.side-banner .home:hover .tagline, .side-banner .home:focus-visible .tagline { text-decoration: underline; text-underline-offset: 3px; }
+.side-banner .home:focus-visible { outline: 1px dashed var(--border); outline-offset: 4px; }
 .dateline { color: var(--dim); font-size: 11px; margin-top: 4px; word-break: break-all; }
 aside nav { flex: 1; overflow-y: auto; padding: 10px; }
 .nav-item {
