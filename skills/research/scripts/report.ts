@@ -11,7 +11,7 @@ import { basename, dirname, join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { DIAGRAM_VIEWER_BLOCK, MERMAID_MODULE, diagramViewerBlockOf } from '../../../src/shared/diagram-viewer';
 import { THEME_BLOCK, themeBlockOf } from '../../../src/shared/theme';
-import { diagramErrors, pageDiagrams } from '../../engineer/scripts/diagrams';
+import { DIAGRAM_SELECTOR, diagramErrors, pageDiagrams } from '../../engineer/scripts/diagrams';
 
 /** A link to a source (`#s3`), as opposed to one to a section. */
 const CITE_HREF = /^#s\d+$/;
@@ -33,7 +33,8 @@ const withoutChrome = (html: string): string =>
 
 // The page owns its look; the plugin owns every line that runs. The checks read the page as the browser will, so a
 // spelling the browser accepts can't slip past them; the build's content policy stops at render whatever they miss.
-const FORBIDDEN = ['link', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'form', 'base', 'portal', 'meta[http-equiv]'];
+const FORBIDDEN = ['link', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'form', 'base', 'portal'];
+const ANCHORS = new Set(['a', 'area']);
 const URL_ATTRIBUTES = ['src', 'href', 'xlink:href', 'srcset', 'imagesrcset', 'poster', 'data', 'action', 'formaction', 'background', 'ping', 'manifest'];
 const LOCAL_SCHEMES = new Set(['data:', 'about:', 'blob:']);
 const REMOTE_CSS = /@import|url\(\s*["']?\s*(?!data:)(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
@@ -60,30 +61,31 @@ const loadsFromWeb = (url: string): boolean => {
   return resolved.protocol === 'file:' ? resolved.hostname !== '' : !LOCAL_SCHEMES.has(resolved.protocol);
 };
 
+/** All the CSS a page holds: its style elements and its style attributes. */
+const cssOf = (document: Document): string[] => [
+  ...[...document.querySelectorAll('style')].map((style) => style.textContent ?? ''),
+  ...[...document.querySelectorAll('[style]')].map((element) => element.getAttribute('style') ?? '')
+];
+
 const runErrors = (document: Document): string[] => {
-  const elements = [...document.querySelectorAll('*')];
-  const attributes = elements.flatMap((element) => [...element.attributes].map((attribute) => ({ element, attribute })));
+  const attributes = [...document.querySelectorAll('*')].flatMap((element) => [...element.attributes].map((attribute) => ({ element, attribute })));
   const scripts = [...document.querySelectorAll('script')].filter(
     (script) => (script.getAttribute('type') ?? '').trim().toLowerCase() !== 'application/json'
   );
   const forbidden = FORBIDDEN.filter((selector) => document.querySelector(selector));
-  const anchors = new Set(['a', 'area']);
   const remote = attributes.filter(
     ({ element, attribute }) =>
       URL_ATTRIBUTES.includes(attribute.name.toLowerCase()) &&
-      !anchors.has(element.localName) &&
+      !ANCHORS.has(element.localName) &&
       urlsOf(attribute.name.toLowerCase(), attribute.value).some(loadsFromWeb)
   );
-  const css = [
-    ...[...document.querySelectorAll('style')].map((style) => style.textContent ?? ''),
-    ...attributes.filter(({ attribute }) => attribute.name.toLowerCase() === 'style').map(({ attribute }) => attribute.value)
-  ];
   return [
     ...(scripts.length ? ['a <script> that runs; the kit owns every script (only the JSON research-meta block is yours)'] : []),
-    ...forbidden.map((selector) => `a <${selector.replace('[http-equiv]', ' http-equiv')}> element`),
+    ...forbidden.map((tag) => `a <${tag}> element`),
+    ...(document.querySelector('meta[http-equiv]') ? ['a <meta http-equiv> element'] : []),
     ...(attributes.some(({ attribute }) => attribute.name.toLowerCase().startsWith('on')) ? ['an on… event attribute'] : []),
     ...(attributes.some(({ attribute }) => /^(?:javascript|vbscript):/.test(scheme(attribute.value))) ? ['a javascript: URL'] : []),
-    ...(remote.length || css.some((text) => REMOTE_CSS.test(text))
+    ...(remote.length || cssOf(document).some((text) => REMOTE_CSS.test(text))
       ? ['something loaded from the web (an image, font, stylesheet or import); the page opens offline, so draw it inline']
       : [])
   ];
@@ -135,8 +137,9 @@ interface TagSpans {
   endTag?: { startOffset: number };
 }
 
-// jsdom types an element's location as a plain one; at runtime it carries the element's start and end tags.
-const isTagSpans = (location: unknown): location is TagSpans => typeof location === 'object' && location !== null;
+// jsdom types an element's location as a plain one; an element's carries its start tag, and its end tag when it has one.
+const isTagSpans = (location: unknown): location is TagSpans =>
+  typeof location === 'object' && location !== null && 'startTag' in location;
 
 /** The draft as the browser parses it, with where its head and body open and close in the source. */
 const parsed = (html: string) => {
@@ -157,7 +160,7 @@ export const checkPage = async (html: string): Promise<string[]> => {
   const page = withoutChrome(html);
   const { document, head, body } = parsed(page);
   const h1s = document.querySelectorAll('h1').length;
-  const diagrams = pageDiagrams(page);
+  const diagrams = pageDiagrams(document);
   return [
     ...(head.endTag && body.endTag ? [] : ['a whole page: <html>, <head> and <body>, each closed']),
     ...(h1s === 1 ? [] : [`exactly one <h1>, found ${h1s}`]),
@@ -250,7 +253,7 @@ const KIT = `${KIT_START}
     sections.forEach((section) => seen.observe(section));
   }
 
-  const boxes = [...document.querySelectorAll("pre.diagram")];
+  const boxes = [...document.querySelectorAll("${DIAGRAM_SELECTOR}")];
   if (boxes.length) {
     // Screenshots wait for this, as they do on the explainer pages.
     window.__renderDone = false;

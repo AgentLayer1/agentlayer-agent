@@ -7,6 +7,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { JSDOM } from 'jsdom';
 import { unescapeHtml } from '../../../src/shared/html';
 import { diagramErrors, pageDiagrams } from './diagrams';
 
@@ -125,7 +126,7 @@ export const checkBody = (body: string): BodyCheck => {
   const h1s = [...body.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)];
   const forbiddenTag = FORBIDDEN_TAG.exec(body)?.[1];
   const sections = [...body.matchAll(/<section\b[^>]*>\s*(?:<!--[\s\S]*?-->\s*)*(<h2\b)?/gi)];
-  const diagrams = pageDiagrams(body);
+  const diagrams = pageDiagrams(JSDOM.fragment(body));
   const codeBlocks = [...body.matchAll(/<pre\b([^>]*)>([\s\S]*?)<\/pre>/gi)]
     .filter((match) => !/class=(["'])[^"']*\bdiagram\b[^"']*\1/i.test(match[1]))
     .map((match) => match[2]);

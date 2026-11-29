@@ -210,7 +210,7 @@ export const antigravityHost = {
     skills: { level: 'partial', note: 'a skill over 24 KB is read on from its file' },
     agents: {
       level: 'partial',
-      note: "the plugin's agents load with Antigravity's default tools, which have no shell, so a review's agents are built-in subagents, and a research reader is too: not limited to the web tools, and its rules travel in its brief"
+      note: "the plugin's agents load with Antigravity's default tools, which have no shell, so each plugin agent runs as a built-in subagent: its tool list doesn't apply, and its rules travel in its brief"
     },
     ask: { level: 'yes' },
     setup: { level: 'no', note: 'run init and upgrade from Claude Code' },
@@ -285,6 +285,7 @@ export const antigravityHost = {
         "a built-in type that can run commands, never the plugin's `pr-reviewer`, which loads here without a shell",
       researchAgent:
         "a built-in subagent type, since the plugin's agents load here with Antigravity's default tools; its brief carries the reader's rules in full",
+      unsavedAsk: 'an ask this host saves like any other work, since capture here cannot tell it apart: say so in one line at the top of the first answer',
       skill:
         'the skill by its name ("use the <name> skill"); when the body you were given stops before the skill does, read the rest from its SKILL.md in ranges',
       webSearch: '`search_web`',

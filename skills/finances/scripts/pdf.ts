@@ -295,7 +295,7 @@ if (import.meta.main) {
     if (pdf === undefined || !existsSync(pdf)) {
       throw new Error('usage: bun pdf.ts <pdf> --importer <id> [--dir <finances dir>] | bun pdf.ts <pdf> --draft');
     }
-    const statement = pdfText(pdf);
+    const statement = await pdfText(pdf);
     if (args.includes('--draft')) {
       console.log(JSON.stringify(draftLayout(statement), null, 2));
     } else {

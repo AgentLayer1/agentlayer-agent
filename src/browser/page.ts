@@ -42,7 +42,8 @@ function captureFilename(action: string, ext: string, name?: string): string {
 const PDF_EXT = /\.pdf$/i;
 const WEB_URL = /^https?:\/\//i;
 
-type WaitUntil = 'load' | 'networkidle' | 'domcontentloaded';
+const WAIT_UNTIL = ['load', 'networkidle', 'domcontentloaded'] as const;
+type WaitUntil = (typeof WAIT_UNTIL)[number];
 
 /** A PDF's text: a local file read in place, a remote one fetched into a temporary file that is gone after. */
 const pdfMarkdown = async (target: NormalizedInput): Promise<string> => {
@@ -57,7 +58,7 @@ const pdfMarkdown = async (target: NormalizedInput): Promise<string> => {
   try {
     const file = join(folder, 'source.pdf');
     writeFileSync(file, Buffer.from(await response.arrayBuffer()));
-    return `Source: ${target.url}\n\n${pdfText(file)}`;
+    return `Source: ${target.url}\n\n${await pdfText(file)}`;
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -106,7 +107,7 @@ interface NormalizedInput {
 }
 
 function normalizeInput(input: string): NormalizedInput {
-  if (/^https?:\/\//.test(input)) return { url: input, isFile: false, filePath: null };
+  if (WEB_URL.test(input)) return { url: input, isFile: false, filePath: null };
   if (input.startsWith('file://')) {
     return { url: input, isFile: true, filePath: fileURLToPath(input) };
   }
@@ -309,7 +310,7 @@ export const tools: ToolDef[] = [
       input: z.string().describe('URL, file:// URL, or absolute/relative path'),
       name: z.string().optional().describe('Optional output filename hint'),
       waitUntil: z
-        .enum(['load', 'networkidle', 'domcontentloaded'])
+        .enum(WAIT_UNTIL)
         .optional()
         .describe('Page load condition (default: networkidle — waits for JS/XHR to settle)')
     },
@@ -340,7 +341,9 @@ export const tools: ToolDef[] = [
         .optional()
         .describe(`Where the text is cut (default ${INLINE_DEFAULT_CHARS})`)
     },
-    handler: async ({ url, max_chars }) => inlinePage(`page:${url}`, await readMarkdown(normalizeInput(url)), max_chars)
+    // Built as a web target outright, never through normalizeInput, so no URL the schema lets in can become a file path.
+    handler: async ({ url, max_chars }) =>
+      inlinePage(`page:${url}`, await readMarkdown({ url, isFile: false, filePath: null }), max_chars)
   }),
   defineTool({
     name: 'browser_record',

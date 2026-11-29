@@ -33,20 +33,31 @@ export const isCaveatOnly = (text: string): boolean => CAVEAT_ONLY.test(text);
  * the operator speaks again. A turn that is only the local-command note counts too.
  */
 export const backgroundByText = (turns: readonly { role: string; text: string }[], plugin: string): boolean[] =>
-  turns.reduce<{ flags: boolean[]; inRun: boolean; replied: boolean }>(
-    ({ flags, inRun, replied }, turn) => {
+  turns.reduce<{ flags: boolean[]; phase: RunPhase }>(
+    ({ flags, phase }, turn) => {
       if (turn.role === 'user' && isCaveatOnly(turn.text)) {
         flags.push(true);
-        return { flags, inRun, replied };
+        return { flags, phase };
       }
-      const opensRun = turn.role === 'user' && unkeptRun(turn.text, plugin) !== undefined;
-      // Once the run has replied, a user turn is the operator again, whatever it starts with.
-      const run = opensRun || (inRun && (turn.role !== 'user' || (!replied && SKILL_BODY.test(turn.text))));
-      flags.push(run);
-      return { flags, inRun: run, replied: !opensRun && (replied || turn.role !== 'user') };
+      const next = phaseAfter(phase, turn, plugin);
+      flags.push(next !== 'out');
+      return { flags, phase: next };
     },
-    { flags: [], inRun: false, replied: false }
+    { flags: [], phase: 'out' }
   ).flags;
+
+type RunPhase = 'out' | 'opened' | 'replied';
+
+const phaseAfter = (phase: RunPhase, turn: { role: string; text: string }, plugin: string): RunPhase => {
+  if (turn.role !== 'user') {
+    return phase === 'out' ? 'out' : 'replied';
+  }
+  if (unkeptRun(turn.text, plugin) !== undefined) {
+    return 'opened';
+  }
+  // Once the run has replied, a user turn is the operator again, whatever it starts with.
+  return phase === 'opened' && SKILL_BODY.test(turn.text) ? 'opened' : 'out';
+};
 
 const OTHER_HOSTS = HOST_NAMES.filter((host) => host !== 'claude');
 const fromOtherHost = (entry: string): boolean => {

@@ -1,24 +1,20 @@
-import { JSDOM } from 'jsdom';
-
 interface Diagram {
   label: string;
   source: string;
 }
 
-const TEXT_NODE = 3;
+/** The elements a page's Mermaid sits in; the pages' own scripts draw exactly these. */
+export const DIAGRAM_SELECTOR = 'pre.diagram';
 
 /**
- * The Mermaid in a page's `<pre class="diagram">` blocks, as the browser will read them, and an error for each block
- * holding markup instead of escaped text.
+ * The Mermaid in a parsed page's diagram blocks, as the browser will read them, and an error for each block holding
+ * markup instead of escaped text.
  */
-export const pageDiagrams = (html: string): { errors: string[]; diagrams: Diagram[] } => {
-  const boxes = [...new JSDOM(html).window.document.querySelectorAll('pre.diagram')].map((box, index) => ({
-    label: `diagram ${index + 1}`,
-    box
-  }));
+export const pageDiagrams = (root: ParentNode): { errors: string[]; diagrams: Diagram[] } => {
+  const boxes = [...root.querySelectorAll(DIAGRAM_SELECTOR)].map((box, index) => ({ label: `diagram ${index + 1}`, box }));
   return {
     errors: boxes.flatMap(({ label, box }) =>
-      [...box.childNodes].some((node) => node.nodeType !== TEXT_NODE)
+      [...box.childNodes].some((node) => node.nodeType !== node.TEXT_NODE)
         ? [`${label} holds raw markup; write < as &lt; inside a diagram (e.g. &lt;br/&gt;)`]
         : []
     ),
