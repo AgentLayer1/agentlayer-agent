@@ -25,8 +25,8 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import type { ManifestEntry } from '@/hooks/context';
 import type { HistoryState } from '@/home/history';
-import { BANNER_LINES, bannerTag } from '@/hooks/banner';
 import { daysBetween, shiftDate } from '@/shared/date';
+import { HOUSE_CSS, sideBanner } from '@/shared/house';
 import { jsonBlock } from '@/shared/json-block';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { DEFAULT_AGENT_EMOJI } from '@/shared/persona';
@@ -2112,11 +2112,7 @@ const pageStatus = (snap: StatusSnapshot): string => {
 // The generated timestamp lives in the footer, and the operator card carries
 // the timezone — the banner only needs identity plus a Finder-able home path.
 const sidebarBanner = (snap: StatusSnapshot): string =>
-  [
-    `<pre class="wordmark" style="color: ${esc(snap.persona.colors.primary)}">${esc(BANNER_LINES.join('\n'))}</pre>`,
-    `<div class="tagline" style="color: ${esc(snap.persona.colors.accent)}">${esc(bannerTag(snap.persona.name, snap.persona.emoji))} <span class="ver">v${esc(snap.runtime.version)}</span></div>`,
-    `<div class="dateline">${pathLink(snap.runtime.home)}</div>`
-  ].join('\n');
+  sideBanner({ ...snap.persona, dateline: pathLink(snap.runtime.home) }, snap.runtime.version);
 
 const sidebarNav = (snap: StatusSnapshot): string =>
   PAGES.filter((item) => !('hidden' in item && item.hidden))
@@ -2239,6 +2235,7 @@ export const renderDashboardHtml = (snap: StatusSnapshot): string => {
   return fill(TEMPLATE, {
     TITLE: esc(`${snap.persona.name} · Agent OS`),
     EMOJI: esc(snap.persona.emoji || '🤖'),
+    HOUSE: HOUSE_CSS,
     ATTENTION_CSS,
     THEME: THEME_BLOCK,
     GENERATED_AT: esc(snap.runtime.generatedAt),
