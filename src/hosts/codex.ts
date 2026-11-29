@@ -26,7 +26,7 @@ export const codexHost = {
     skills: { level: 'partial', note: 'Codex runs its own copy, which lags the plugin until it is re-added' },
     agents: {
       level: 'no',
-      note: "a Codex plugin can't ship agents (openai/codex#18988), so a review's agents are Codex's own subagents"
+      note: "a Codex plugin can't ship agents (openai/codex#18988), so a review's agents are Codex's own subagents, and a research reader may see the home's manual and has Codex's own tools; the reader's rules travel in its brief"
     },
     ask: {
       level: 'partial',

@@ -55,22 +55,23 @@ Merge the findings in the main session:
 - Weigh primary and official sources over secondary, and secondary over forums and vendors.
 - Keep every claim tied to its source.
 
-Then write:
+Then write, from the findings alone:
 
 - **The answer:** about five lines, plain words, with how sure it is.
-- **What this means for you:** apply the answer to the operator's own situation, from the brain. This part is never sent to a reader. Leave it out when the question is impersonal.
 - **Contested** and **Unconfirmed** sections.
 - **The body**, shaped by what was found. Let the outline come out of the evidence rather than the plan.
 
 ## 6. Check every claim
 
-Number each claim the page will make, with its URL and quote, and hand them to one verifier (`agentlayer:researcher`, with the verifier brief from [the reader template](references/reader.md)). For a deep run with more than 30 claims, split them across two or three verifiers. Then act on the verdicts:
+Number each claim the answer, the body, Contested and Unconfirmed make, with its URL and the reader's quote. These are claims about the world, in the same generic words as the briefs, never about the operator. Write them into the verifier brief from [the reader template](references/reader.md), and run the brief check on that file before it goes out, as for the readers. Hand it to one verifier (`agentlayer:researcher`); for a deep run with more than 30 claims, split them across two or three verifiers. Then act on the verdicts:
 
 - **partly supported:** reword the claim to what the page says.
 - **unsupported:** drop the claim, or find it another source.
 - **unreachable:** keep the claim only if a second source carries it.
 
 Record the counts for the Method panel.
+
+Only now write **What this means for you**: apply the verified answer to the operator's own situation, from the brain. It is written last, so it never reaches a reader or a verifier. Leave it out when the question is impersonal.
 
 ## 7. Write the page
 

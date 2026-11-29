@@ -210,7 +210,7 @@ export const antigravityHost = {
     skills: { level: 'partial', note: 'a skill over 24 KB is read on from its file' },
     agents: {
       level: 'partial',
-      note: "the plugin's agents load with Antigravity's default tools, which have no shell, so a review's agents are built-in subagents"
+      note: "the plugin's agents load with Antigravity's default tools, which have no shell, so a review's agents are built-in subagents, and a research reader is too: not limited to the web tools, and its rules travel in its brief"
     },
     ask: { level: 'yes' },
     setup: { level: 'no', note: 'run init and upgrade from Claude Code' },
