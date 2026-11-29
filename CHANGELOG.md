@@ -52,6 +52,63 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.2.4] - 2026-11-29
+
+Research a question properly or ask a quick one, the heartbeat's looks run in agents of their own,
+and project pages share the dashboard's look.
+
+### Added
+- A `research` skill: one question split into generic sub-questions, read in parallel by
+  quarantined `researcher` agents (no home context, web tools only, pages treated as data), gaps
+  filled in up to three rounds, and every claim re-read against its source by a verifier. The answer
+  lands as a designed HTML page beside a card in `reports/research/`. Before any reader starts, the
+  brief and the verifier's claim list are refused if they carry an email, a long number, a secret, a
+  task id or a private name, and the personal "what this means for you" section is written last,
+  from the verified answer. The page check refuses anything that runs or loads from the web, a cite
+  that leads nowhere, an uncited source, or a single palette, and the page ships with a content
+  policy. Research needs the Browser pack.
+- An `ask` skill, run as `/ask <question>`: a cited answer in five lines or fewer, with follow-ups
+  to pick from. The brain keeps none of it unless you say "keep this"; a session that opens with an
+  ask is a throwaway thread. Antigravity still saves an ask's exchange, and says so.
+- A `web_read` tool in the Browser pack: one public http(s) page or PDF read back as untrusted text,
+  with nothing saved. It refuses file paths, this machine and its local network, including a
+  redirect or a name that lands there. The research reader, the heartbeat's scout and `ask` read the
+  web through it alone.
+- `browser_markdown` reads PDFs (a `.pdf` link or a link that downloads one, through `pdftotext`)
+  and pages that never stop loading.
+- New proposals are announced in the heartbeat's cmux tab.
+- `hosts status` has a Plugin agents row: Codex can't ship plugin agents, and Antigravity loads them
+  without a shell, so a review's or research's rules travel in each agent's brief there.
+
+### Changed
+- The heartbeat's looks, brain refreshes and scouting runs each run in an agent on the session's
+  model, so the heartbeat's tab takes no turn and its context never grows. A look whose inputs are
+  unchanged since the last one is skipped with no model call, and a brain refresh runs only when
+  something is waiting to compile.
+- A project's pages share the dashboard's house style: the finances page and a project's attention
+  page take its palette, sidebar and page shape, a project's `dashboard.html` gets a Dashboard link
+  on its card and in the cmux sidebar, opens in the dashboard's own tab, and its wordmark leads back.
+- The finances Tax tab is part of the page instead of a framed document, and an entity keeps one
+  colour everywhere.
+- Explainer pages get the research page's check and a content policy of their own.
+- Review agents carry their hard rules on every host, and Antigravity reviews run on a subagent
+  that can use a shell.
+- The manual is 28,865 bytes, up from 28,846.
+
+### Fixed
+- The heartbeat keeps its place across a `/clear`; before, quiet looks rang cmux's notification and
+  the band went away after its first clear.
+- A re-review with no new commits no longer asks a question with no real choice, and runs the
+  outcome probes when the last review had none.
+- A prompt after an unsaved run has replied is always the operator's and is kept, whatever it
+  starts with.
+
+### Upgrade
+- `template/AGENTS.md: mandatory` — the reporting-skills routing row adds research and
+  `reports/research/`.
+- `settings: mandatory` — add `Skill(agentlayer:research)` to `permissions.allow`; in a home with
+  the Browser pack, add `mcp__plugin_agentlayer_agent__web_read` too.
+
 ## [1.2.3] - 2026-11-27
 
 A code review now runs what a change claims as well as reading it, and the finances page opens on
