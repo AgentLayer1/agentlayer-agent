@@ -5,11 +5,11 @@
  *   bun report.ts write <page.html> <card.md>    write <card>.html beside the saved card
  */
 
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { DIAGRAM_VIEWER_BLOCK, MERMAID_MODULE, diagramViewerBlockOf } from '../../../src/shared/diagram-viewer';
+import { attributesOf, policyMeta, runnableAttributeErrors } from '../../../src/shared/page-guard';
 import { THEME_BLOCK, themeBlockOf } from '../../../src/shared/theme';
 import { DIAGRAM_SELECTOR, diagramErrors, pageDiagrams } from '../../engineer/scripts/diagrams';
 
@@ -39,8 +39,6 @@ const URL_ATTRIBUTES = ['src', 'href', 'xlink:href', 'srcset', 'imagesrcset', 'p
 const LOCAL_SCHEMES = new Set(['data:', 'about:', 'blob:']);
 const REMOTE_CSS = /@import|url\(\s*["']?\s*(?!data:)(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
-const scheme = (value: string): string => value.replace(/[\s\u0000-\u001f]+/g, '').toLowerCase();
-
 /** Every URL an attribute's value names: one for most, each candidate for a `srcset`. */
 const urlsOf = (name: string, value: string): string[] =>
   name.endsWith('srcset') ? value.split(',').map((candidate) => candidate.trim().split(/\s+/)[0] ?? '') : [value];
@@ -68,7 +66,7 @@ const cssOf = (document: Document): string[] => [
 ];
 
 const runErrors = (document: Document): string[] => {
-  const attributes = [...document.querySelectorAll('*')].flatMap((element) => [...element.attributes].map((attribute) => ({ element, attribute })));
+  const attributes = attributesOf(document);
   const scripts = [...document.querySelectorAll('script')].filter(
     (script) => (script.getAttribute('type') ?? '').trim().toLowerCase() !== 'application/json'
   );
@@ -83,8 +81,7 @@ const runErrors = (document: Document): string[] => {
     ...(scripts.length ? ['a <script> that runs; the kit owns every script (only the JSON research-meta block is yours)'] : []),
     ...forbidden.map((tag) => `a <${tag}> element`),
     ...(document.querySelector('meta[http-equiv]') ? ['a <meta http-equiv> element'] : []),
-    ...(attributes.some(({ attribute }) => attribute.name.toLowerCase().startsWith('on')) ? ['an on… event attribute'] : []),
-    ...(attributes.some(({ attribute }) => /^(?:javascript|vbscript):/.test(scheme(attribute.value))) ? ['a javascript: URL'] : []),
+    ...runnableAttributeErrors(attributes),
     ...(remote.length || cssOf(document).some((text) => REMOTE_CSS.test(text))
       ? ['something loaded from the web (an image, font, stylesheet or import); the page opens offline, so draw it inline']
       : [])
@@ -280,28 +277,8 @@ const KIT = `${KIT_START}
 ${KIT_END}
 `;
 
-const scriptHashes = (...blocks: string[]): string[] =>
-  blocks.flatMap((block) =>
-    [...block.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
-      (match) => `'sha256-${createHash('sha256').update(match[1] ?? '').digest('base64')}'`
-    )
-  );
-
-/**
- * The page's content policy: only the plugin's own scripts run, Mermaid loads from its pinned host, and nothing else
- * reaches the network. It holds whatever the checks miss, since the browser enforces it as it renders.
- */
-const POLICY = [
-  'default-src \'none\'',
-  `script-src ${[...scriptHashes(THEME_BLOCK, DIAGRAM_VIEWER_BLOCK, KIT), new URL(MERMAID_MODULE).origin].join(' ')}`,
-  'style-src \'unsafe-inline\'',
-  'img-src data:',
-  'font-src data:',
-  'base-uri \'none\'',
-  'form-action \'none\''
-].join('; ');
-
-const CSP = `${CSP_START}\n<meta http-equiv="Content-Security-Policy" content="${POLICY}">\n${CSP_END}\n`;
+// Only the plugin's own scripts run, Mermaid loads from its pinned host, and nothing else reaches the network.
+const CSP = `${CSP_START}\n${policyMeta(THEME_BLOCK + DIAGRAM_VIEWER_BLOCK + KIT, { scriptHosts: [new URL(MERMAID_MODULE).origin] })}\n${CSP_END}\n`;
 
 /**
  * The page with its content policy first in the head, the shared theme switch last in it, and the kit (plus the

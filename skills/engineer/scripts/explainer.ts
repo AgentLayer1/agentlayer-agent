@@ -9,25 +9,21 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { JSDOM } from 'jsdom';
 import { unescapeHtml } from '../../../src/shared/html';
+import { attributesOf, policyMeta, runnableAttributeErrors } from '../../../src/shared/page-guard';
 import { diagramErrors, pageDiagrams } from './diagrams';
 
 export const TEMPLATE_PATH = join(import.meta.dir, '..', 'templates', 'explainer.html');
 
 const BODY = /<!-- body:start -->\n?([\s\S]*?)<!-- body:end -->/;
-const FORBIDDEN_TAG = /<(script|style|link|iframe|frame|object|embed|form|base|meta)\b/i;
-const EVENT_ATTRIBUTE = /<[^>]*[\s/"']on[a-z]+\s*=/i;
+const FORBIDDEN = ['script', 'style', 'link', 'iframe', 'frame', 'object', 'embed', 'form', 'base', 'meta'];
 
-/** Browsers read entity-encoded and whitespace-split scheme names (`&#106;avascript:`, `java\tscript:`) as the scheme. */
-const schemeText = (html: string): string =>
-  html
-    .replace(/&#x([0-9a-f]+);?/gi, (_match, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#(\d+);?/g, (_match, decimal: string) => String.fromCodePoint(Number(decimal)))
-    .replace(/&colon;/gi, ':')
-    .replace(/&(tab|newline);/gi, '')
-    .replace(/[\s\u0000-\u001f]+/g, '');
-
-const hasJavascriptUrl = (html: string): boolean =>
-  (html.match(/<[^>]*>/g) ?? []).some((tag) => /=["']?javascript:/i.test(schemeText(tag)));
+// What the shell itself loads: Mermaid and highlight.js from jsdelivr, its fonts from Google. A body may show remote images.
+const SHELL_SOURCES = {
+  scriptHosts: ['https://cdn.jsdelivr.net'],
+  styleHosts: ['https://fonts.googleapis.com'],
+  fontHosts: ['https://fonts.gstatic.com'],
+  imageSources: ['https:']
+};
 
 const textOf = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
 
@@ -124,20 +120,17 @@ interface BodyCheck {
 
 export const checkBody = (body: string): BodyCheck => {
   const h1s = [...body.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)];
-  const forbiddenTag = FORBIDDEN_TAG.exec(body)?.[1];
+  const fragment = JSDOM.fragment(body);
+  const forbiddenTag = fragment.querySelector(FORBIDDEN.join(','))?.localName;
   const sections = [...body.matchAll(/<section\b[^>]*>\s*(?:<!--[\s\S]*?-->\s*)*(<h2\b)?/gi)];
-  const diagrams = pageDiagrams(JSDOM.fragment(body));
+  const diagrams = pageDiagrams(fragment);
   const codeBlocks = [...body.matchAll(/<pre\b([^>]*)>([\s\S]*?)<\/pre>/gi)]
     .filter((match) => !/class=(["'])[^"']*\bdiagram\b[^"']*\1/i.test(match[1]))
     .map((match) => match[2]);
   const errors = [
-    ...[
-      forbiddenTag && `a <${forbiddenTag.toLowerCase()}> tag`,
-      EVENT_ATTRIBUTE.test(body) && 'an on… event attribute',
-      hasJavascriptUrl(body) && 'a javascript: URL'
-    ]
-      .filter((what): what is string => typeof what === 'string')
-      .map((what) => `the body holds ${what}; the shell owns all script and style`),
+    ...[...(forbiddenTag ? [`a <${forbiddenTag}> tag`] : []), ...runnableAttributeErrors(attributesOf(fragment))].map(
+      (what) => `the body holds ${what}; the shell owns all script and style`
+    ),
     ...(h1s.length === 1 ? [] : [`the body needs exactly one <h1> (the page title), found ${h1s.length}`]),
     ...(sections.length ? [] : ['the body has no <section>; each part of the explainer is a <section> opening with an <h2>']),
     ...sections.flatMap((match, index) => (match[1] ? [] : [`section ${index + 1} doesn't open with an <h2>`])),
@@ -153,8 +146,10 @@ export const checkBody = (body: string): BodyCheck => {
   return { errors, title: h1s[0] ? textOf(h1s[0][1]) : '', diagrams: diagrams.diagrams };
 };
 
+/** The page: the body and title in the shell, and a content policy first in its head that runs only the shell's scripts. */
 export const renderPage = (template: string, body: string, title: string): string =>
   template
+    .replace(/<head>/i, (head) => `${head}\n${policyMeta(template, SHELL_SOURCES)}`)
     .replace(BODY, () => `<!-- body:start -->\n${body.trim()}\n<!-- body:end -->`)
     .replace(/<title>[\s\S]*?<\/title>/, () => `<title>${title}</title>`);
 

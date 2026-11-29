@@ -40,6 +40,26 @@ describe('checkBody', () => {
     expect(errors.filter((error) => error.includes('the shell owns'))).toHaveLength(2);
   });
 
+  test('reads the body as a browser does, so a handler or a javascript: link after a quoted > is still caught', () => {
+    const handler = checkBody(body(section('<img src="x.png" title=">" onerror="x()">'))).errors;
+    expect(handler).toContain('the body holds an on… event attribute; the shell owns all script and style');
+    const link = checkBody(body(section('<a title=">" href="jav&#97;script:x()">x</a>'))).errors;
+    expect(link).toContain('the body holds a javascript: URL; the shell owns all script and style');
+  });
+
+  test('opens the rendered head with a content policy that lets every one of the shell\'s scripts run, and only those', () => {
+    const page = renderPage(TEMPLATE, body(section('<p>new</p>')), 'T');
+    const head = page.slice(page.indexOf('<head>'), page.indexOf('</head>'));
+    const policy = /<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(head)?.[1] ?? '';
+    expect(head.indexOf('Content-Security-Policy')).toBeLessThan(head.indexOf('<script'));
+    const scripts = [...TEMPLATE.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1] ?? '');
+    expect(scripts.length).toBe(3);
+    scripts.forEach((script) => {
+      expect(policy).toContain(`'sha256-${new Bun.CryptoHasher('sha256').update(script).digest('base64')}'`);
+    });
+    expect(policy).toContain("default-src 'none'");
+  });
+
   test('rejects the spellings a browser still runs as script', () => {
     const bypasses = [
       '<img/onerror=x() src=a>',
