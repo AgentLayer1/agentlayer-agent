@@ -126,7 +126,9 @@ and the attention pages follow.
   written by the attention skill's `checkpoint all` (step 1) — and that step is skipped when a
   fresh one already exists.
 - Secrets are redacted at the source (`••••`); never un-redact them.
-- File links open the file itself in a new tab by default (a note shows as raw text in a browser).
+- A project's `dashboard.html` is a section of this one, in its house style: it opens in the same
+  tab and its first sidebar row steps back here.
+- Other file links open the file itself in a new tab by default (a note shows as raw text in a browser).
   To route them through an app, set the `MARKDOWN_URL` env var in `.claude/settings.local.json`
   (`{path}` placeholder): `markedit://open?path={path}`, or
   `obsidian://open?path={path}&paneType=tab` (a new Obsidian tab, the dashboard stays put).

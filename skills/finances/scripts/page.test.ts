@@ -135,11 +135,11 @@ describe('the page in a browser', () => {
 
   test('where your money goes renders for a week, a month and a year without errors', () => {
     const { doc, click, errors } = open(renderFinances(setup(), '2026-11-02'), '#overview');
-    expect(doc.querySelector('h1.answer')?.textContent).toContain('went out in October 2026');
+    expect(doc.querySelector('.answer')?.textContent).toContain('went out in October 2026');
     click('button[data-mode="week"]');
     click('button[data-act="step"][data-by="-1"]');
     click('button[data-mode="year"]');
-    expect(doc.querySelector('h1.answer')?.textContent).toContain('2026');
+    expect(doc.querySelector('.answer')?.textContent).toContain('2026');
     click('.cat-row');
     expect(doc.querySelector('.crumbs')?.textContent).toContain('All categories');
     expect(errors).toEqual([]);
@@ -285,7 +285,7 @@ describe('the page in a browser', () => {
 
   test('a period still in progress counts both sides only to the day every statement reaches', () => {
     const { doc } = open(renderFinances(company(), '2026-11-02'), '#overview');
-    expect(doc.querySelector('h1.answer')?.textContent).toBe('RM\u00a05 went out in October 2026 so far.');
+    expect(doc.querySelector('.answer')?.textContent).toBe('RM\u00a05 went out in October 2026 so far.');
   });
 
   test('hiding amounts hides the figures in a failing check too', () => {
@@ -314,10 +314,10 @@ describe('the page in a browser', () => {
     const { doc, click } = open(renderFinances(dir, '2026-11-02'), '#overview');
     expect(doc.querySelector('#currency')?.textContent).toBe('MYRUSD');
     click('button[data-usd="true"]');
-    expect(doc.querySelector('h1.answer')?.textContent).toBe('$1 went out in October 2026 so far.');
+    expect(doc.querySelector('.answer')?.textContent).toBe('$1 went out in October 2026 so far.');
     const flows = open(renderFinances(dir, '2026-11-02'), '#cashflow');
     flows.click('button[data-usd="true"]');
-    expect(flows.doc.querySelector('#cashflow .lede')?.textContent).toMatch(
+    expect(flows.doc.querySelector('#cashflow .sub')?.textContent).toMatch(
       /In USD, other currencies converted at each month's central-bank rate; \d+ lines? with no rate/
     );
     const lines = open(renderFinances(dir, '2026-11-02'), '#categorise');
@@ -344,14 +344,14 @@ describe('the page in a browser', () => {
 
   test('the page opens on where the money goes, and links to the old page names still land', () => {
     const first = open(renderFinances(setup(), '2026-11-02'), '');
-    expect(first.doc.querySelector('section.page.on')?.id).toBe('overview');
-    expect(first.doc.querySelector('#overview h1.answer')?.textContent).toContain('went out in October 2026');
+    expect(first.doc.querySelector('section.page.active')?.id).toBe('overview');
+    expect(first.doc.querySelector('#overview .answer')?.textContent).toContain('went out in October 2026');
     const spending = open(renderFinances(setup(), '2026-11-02'), '#spending');
-    expect(spending.doc.querySelector('section.page.on')?.id).toBe('overview');
+    expect(spending.doc.querySelector('section.page.active')?.id).toBe('overview');
     expect(spending.dom.window.location.hash).toBe('#overview');
     const checks = open(renderFinances(setup(), '2026-11-02'), '#checks');
-    expect(checks.doc.querySelector('section.page.on')?.id).toBe('health');
-    expect(checks.doc.querySelector('#health .kicker')?.textContent).toBe('Health');
+    expect(checks.doc.querySelector('section.page.active')?.id).toBe('health');
+    expect(checks.doc.querySelector('#health h1')?.textContent).toBe('Health');
   });
 
   test('the tax page is framed without its own chrome, and follows the entity switch and the theme', () => {
@@ -379,10 +379,28 @@ describe('the page in a browser', () => {
     expect(errors).toEqual([]);
   });
 
+  test('accounts sum up the month every statement covers, not one a single account has started', () => {
+    const dir = setup();
+    const file = join(dir, 'data/inbox/n.csv');
+    writeFileSync(file, 'date,description,amount,balance\n2026-11-01,RESTO X,-20,1750\n');
+    importStatement({
+      dir,
+      account: 'ada-main',
+      file,
+      from: '2026-11-01',
+      to: '2026-11-01',
+      opening: 1770,
+      closing: 1750
+    });
+    const { doc } = open(renderFinances(dir, '2026-11-02'), '#accounts');
+    expect(doc.querySelector('#accounts .sub')?.textContent).toStartWith('Oct 2026');
+    expect(doc.querySelector('#accounts .answer')?.textContent).toBe('RM\u00a01,000 in, RM\u00a0190 out.');
+  });
+
   test('nothing owed shows as zero, never a negative zero', () => {
     const { doc } = open(renderFinances(setup(), '2026-11-02'), '#accounts');
-    const owed = [...doc.querySelectorAll('.tile')].find((tile) => tile.textContent?.includes('Cards owed'));
-    expect(owed?.querySelector('.value')?.textContent).toBe('RM\u00a00');
+    const owed = [...doc.querySelectorAll('.stat')].find((tile) => tile.textContent?.includes('Cards owed'));
+    expect(owed?.querySelector('.num')?.textContent).toBe('RM\u00a00');
   });
 
   test('the currency switch is hidden when the local currency is already USD', () => {

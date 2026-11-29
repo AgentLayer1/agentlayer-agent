@@ -91,6 +91,21 @@ bun skills/dashboard/scripts/demo-home.ts --out <site-repo>/public/demo/dashboar
 
 It renders in isolation (its own `HOME`, environment, and working directory), rewrites every temp and machine path to `/home/alex`, and refuses to write if any real path survives. The docs screenshots are taken from that file with `browser_screenshot` on `file://…/dashboard.html#<page>/<subtab>`.
 
+## Adding a project page
+
+A project page is a project's own dashboard, `projects/<slug>/dashboard.html`, and it should read as a section of the root dashboard, not a second product. The root finds it by convention (a Surfaces link in its sidebar and a Dashboard link on the project's card) and opens it in the same tab, so the page's home row steps back. The finances page (`skills/finances/references/dashboard.html`, rendered by `skills/finances/scripts/page.ts`) is the worked example.
+
+| Piece | Where it comes from |
+| --- | --- |
+| Palette, type, sidebar, stat strip, section rules, sub-tabs, chips, tables, corner, tooltip | `{{HOUSE}}`, first in the template's `<style>`: `HOUSE_CSS` from `src/shared/house.ts` |
+| Theme switch | `{{THEME}}` in `<head>` and a `#theme-slot` in the `.corner` |
+| Wordmark and the agent's tag | `{{BANNER}}`: `sideBanner()` with the agent's name, emoji and colours from `src/shared/agent-name.ts` |
+| The way back | `{{HOME}}`, the sidebar's first row: `homeRow(name, '../../dashboard.html')` |
+| Chart colours | `--c1` to `--c8` and `--c-other`, checked on both themes; texture, not a colour, for "none" |
+| A page framed inside it | `HOUSE_TOKENS` alone, aliased onto the framed page's own names |
+
+The shape is the root's: the sidebar groups the page's tabs under `.nav-group` headings with emoji icons and counts, and each tab opens with an `h1` and its `.sub` line, then a `.statstrip` of that tab's numbers, then `.section`s whose `h2` carries the rule. A tab switch calls `history.replaceState`, never pushes, so back leaves the page instead of walking its tabs, and nav is click-routed because Obsidian's viewer swallows in-page anchors. The page makes no external requests and carries its data in a JSON block. Add the template to `PROJECT_PAGES` in `src/shared/house.ts`; `src/contracts/pages.test.ts` then fails until it takes the house style first and keeps no palette of its own.
+
 ## Proposals, notes and the heartbeat
 
 Three words, kept apart: **the heartbeat** is the one long-running session per home and its clock (`/heartbeat`); **proposals** are sessions it prepares, **notes** are findings it sends, and both are **messages** to the operator, decided the same way (Start, Later, Dismiss) with `messages decide` and `/message`.

@@ -115,7 +115,10 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
       }
     ]
   },
-  tasksSummary: { text: 'Shipping the partner portal while the paperwork waits on the bank.', writtenAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString() },
+  tasksSummary: {
+    text: 'Shipping the partner portal while the paperwork waits on the bank.',
+    writtenAt: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
+  },
   goals: {
     theme: { label: '2026 theme', text: 'Partners first' },
     blocks: [
@@ -1032,7 +1035,7 @@ describe('escapeHtml', () => {
 });
 
 describe('surfaces', () => {
-  test('project surfaces render as location.assign rows under a Surfaces group', () => {
+  test('project surfaces render as location.assign rows under a Surfaces group, a section of the app with no ↗', () => {
     const html = renderDashboardHtml(
       makeSnapshot({
         surfaces: [
@@ -1042,7 +1045,8 @@ describe('surfaces', () => {
     );
     expect(html).toContain('<div class="nav-group">Surfaces</div>');
     expect(html).toContain('<div class="nav-item" data-href="projects/financial-pack/dashboard.html">');
-    expect(html).toContain('Financial Pack<span class="out">↗</span>');
+    expect(html).toContain('Financial Pack</div>');
+    expect(html).not.toContain('Financial Pack<span class="out">↗</span>');
   });
 
   test('appTab surfaces open through the markdownUrl app template', () => {
@@ -1055,7 +1059,7 @@ describe('surfaces', () => {
     expect(html).toContain('Roadmap<span class="out">↗</span>');
   });
 
-  test('outside Obsidian, HTML pages open as files in a new tab and notes keep the opener app', () => {
+  test('outside Obsidian, HTML pages open as files in a new tab, a project page in this one, and notes keep the opener app', () => {
     const html = renderDashboardHtml(
       makeSnapshot({
         markdownUrl: 'markedit://open?path={path}',
@@ -1070,9 +1074,7 @@ describe('surfaces', () => {
       })
     );
     expect(html).toContain('<a class="nav-item" href="file:///tmp/home/roadmap.html" target="_blank">');
-    expect(html).toContain(
-      '<a class="nav-item" href="file:///tmp/home/projects/financial-pack/dashboard.html" target="_blank">'
-    );
+    expect(html).toContain('<a class="nav-item" href="projects/financial-pack/dashboard.html">');
     expect(html).toContain('<a class="nav-item" href="file:///tmp/home/reports/security/plan.html" target="_blank">');
     expect(html).toContain(
       `<a class="nav-item" href="markedit://open?path=${encodeURIComponent('/tmp/home/reports/plans/playbook.md')}">`
@@ -1080,7 +1082,7 @@ describe('surfaces', () => {
     expect(html).not.toContain('data-href="');
   });
 
-  test('with no opener app, every file link opens the file itself in a new tab', () => {
+  test('with no opener app, every file link opens the file itself in a new tab, and a project page in this one', () => {
     const base = makeSnapshot();
     const html = renderDashboardHtml(
       makeSnapshot({
@@ -1097,9 +1099,7 @@ describe('surfaces', () => {
       })
     );
     expect(html).toContain('<a class="nav-item" href="file:///tmp/home/roadmap.html" target="_blank">');
-    expect(html).toContain(
-      '<a class="nav-item" href="file:///tmp/home/projects/financial-pack/dashboard.html" target="_blank">'
-    );
+    expect(html).toContain('<a class="nav-item" href="projects/financial-pack/dashboard.html">');
     expect(html).toContain('<a class="nav-item" href="file:///tmp/home/reports/plans/playbook.md" target="_blank">');
     expect(html).toContain('<a href="file:///tmp/home/projects/life-os/roadmap.html" target="_blank">Roadmap</a>');
     expect(html).toContain('href="file:///tmp/home/knowledge/memory/2026-06-10.md" target="_blank"');
@@ -1119,6 +1119,20 @@ describe('surfaces', () => {
       })
     );
     expect(html).toContain('<a href="file:///tmp/home/projects/life-os/roadmap.html" target="_blank">Roadmap</a>');
+  });
+
+  test("outside Obsidian, a project card opens its dashboard in this tab, so the page's home row steps back", () => {
+    const base = makeSnapshot();
+    const html = renderDashboardHtml(
+      makeSnapshot({
+        markdownUrl: 'markedit://open?path={path}',
+        tasks: {
+          ...base.tasks,
+          byProject: [{ ...base.tasks.byProject[0], dashboard: 'projects/life-os/dashboard.html' }]
+        }
+      })
+    );
+    expect(html).toContain('📊 <a href="projects/life-os/dashboard.html">Dashboard</a>');
   });
 
   test('no discovered surfaces renders no Surfaces group', () => {
