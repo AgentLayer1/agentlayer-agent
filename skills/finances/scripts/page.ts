@@ -6,17 +6,17 @@ import { renderTemplate } from '../../../src/knowledge/utils';
 import { agentColors, agentDisplayName, agentEmoji } from '../../../src/shared/agent-name';
 import { todayDate } from '../../../src/shared/date';
 import { HOUSE_CSS, homeRow, sideBanner } from '../../../src/shared/house';
+import { escapeHtml } from '../../../src/shared/html';
 import { jsonBlock } from '../../../src/shared/json-block';
 import { THEME_BLOCK } from '../../../src/shared/theme';
-import { escapeHtml } from '../../../src/shared/html';
 import { buildFinance, loadFinance } from './build';
 import { argValue } from './calendar';
-import { renderDashboard } from './dashboard';
+import { renderTax } from './dashboard';
 import { updateRates } from './rates';
 
 /**
  * The finances dashboard, a project page in the house style (src/shared/house.ts): the template with
- * this build's data in its `finance-data` block and the tax page framed on its Tax tab. Pure for a
+ * this build's data in its `finance-data` block and the tax view on its Tax tab. Pure for a
  * given folder, `today` and the home's identity.
  *
  * Usage: bun page.ts [--today YYYY-MM-DD]   fetches any exchange rates missing (rates.ts), then
@@ -29,8 +29,8 @@ export const renderFinances = (dir: string, today: string): string => {
   const input = loadFinance(dir, today);
   const tax =
     input.entities.length === 0
-      ? '<p class="empty">No entity profiles yet: ask your agent to set up your taxes.</p>'
-      : `<iframe class="tax" title="Tax" srcdoc="${escapeHtml(renderDashboard(dir, today))}"></iframe>`;
+      ? { css: '', html: '<p class="hint">No entity profiles yet: ask your agent to set up your taxes.</p>' }
+      : renderTax(dir, today);
   const name = agentDisplayName();
   return renderTemplate(readFileSync(TEMPLATE, 'utf8'), {
     TITLE: escapeHtml(`Finances · ${name}`),
@@ -39,7 +39,8 @@ export const renderFinances = (dir: string, today: string): string => {
     BANNER: sideBanner({ name, emoji: agentEmoji(), colors: agentColors(), dateline: 'projects/finances' }),
     HOME: homeRow(name, '../../dashboard.html'),
     GENERATED: today,
-    TAX: tax,
+    TAX: tax.html,
+    TAX_CSS: tax.css,
     DATA: jsonBlock('finance-data', buildFinance(input), 'finances')
   });
 };

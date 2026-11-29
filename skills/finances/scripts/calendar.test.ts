@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { THEME_BLOCK } from "../../../src/shared/theme";
 import {
   addDays,
   type Entity,
@@ -14,7 +13,7 @@ import {
   stateOf,
   TaskState,
 } from "./calendar";
-import { renderDashboard, shortName } from "./dashboard";
+import { renderTax, shortName } from "./dashboard";
 
 const acme: Entity = {
   slug: "acme",
@@ -262,14 +261,16 @@ test("shortName drops a trailing legal suffix and leaves other names alone", () 
   expect(shortName("Bhd.")).toBe("Bhd.");
 });
 
-describe("renderDashboard", () => {
+describe("renderTax", () => {
+  const taxHtml = (dir: string, today: string): string => renderTax(dir, today).html;
+
   test("is stable for unchanged input and loads nothing external", () => {
     const dir = scratch();
     write(dir, "entities/acme.md", profile);
-    const first = renderDashboard(dir, "2026-10-08");
-    expect(renderDashboard(dir, "2026-10-08")).toBe(first);
-    expect(first.replace(THEME_BLOCK, "")).not.toMatch(/<script|<link|https?:\/\//);
-    expect(first).toContain("Acme Sdn. Bhd.");
+    const first = renderTax(dir, "2026-10-08");
+    expect(renderTax(dir, "2026-10-08")).toEqual(first);
+    expect(first.html + first.css).not.toMatch(/<script|<link|https?:\/\/|@import/);
+    expect(first.html).toContain("Acme Sdn. Bhd.");
   });
 
   test("lists dated one-off tax tasks beside the obligations, and leaves finished ones out", () => {
@@ -278,7 +279,7 @@ describe("renderDashboard", () => {
     write(dir, "tasks/ta-010-a.md", task("ta-010", "open", ["tax", "entity:acme"]).replace("due:\n", "due: 2026-10-20\n"));
     write(dir, "tasks/ta-011-b.md", task("ta-011", "done", ["tax"]).replace("due:\n", "due: 2026-10-21\n"));
     write(dir, "tasks/ta-012-c.md", task("ta-012", "open", ["entity:acme"]).replace("due:\n", "due: 2026-10-22\n"));
-    const html = renderDashboard(dir, "2026-10-08");
+    const html = taxHtml(dir, "2026-10-08");
     const soon = html.slice(html.indexOf("Next 60 days"), html.indexOf("Twelve months"));
     expect(soon).toContain("20 Oct");
     expect(soon).not.toContain("21 Oct");
@@ -290,7 +291,7 @@ describe("renderDashboard", () => {
     write(dir, "entities/acme.md", profile.replace("kind: company", "kind: company\ncountry: my"));
     write(dir, "estimates/acme/2026.md", "---\nya: 2026\nfiled: 0\nupdated: 2026-11-20\n---\n");
     write(dir, "data/ledger/acme/2026.csv", "date,type,counterparty,country,currency,amount,tax,reference,category,file,flags,notes\n2026-10-15,opening,Acme accountant,MY,MYR,100000,0,management accounts to Oct,,,,\n");
-    const html = renderDashboard(dir, "2026-11-21");
+    const html = taxHtml(dir, "2026-11-21");
     expect(html).toContain("RM 24,000");
     expect(html).toContain("Penalty if left as is");
   });
@@ -298,7 +299,7 @@ describe("renderDashboard", () => {
   test("an entity with no books this year shows a dash, never RM 0", () => {
     const dir = scratch();
     write(dir, "entities/acme.md", profile);
-    const html = renderDashboard(dir, "2026-10-08");
+    const html = taxHtml(dir, "2026-10-08");
     expect(html).toContain('<div class="hero-figure">—</div>');
     expect(html).not.toContain('<div class="hero-figure">RM 0</div>');
   });
@@ -306,7 +307,7 @@ describe("renderDashboard", () => {
   test("an unpriced personal year asks to confirm a household relief without pricing it at RM 0", () => {
     const dir = scratch();
     write(dir, "entities/ada.md", "---\nname: Personal\nkind: individual\ncountry: my\nfye: 12-31\nclose: none\n---\n\n## Obligations\n\n```yaml\n[]\n```\n");
-    const html = renderDashboard(dir, "2026-10-08");
+    const html = taxHtml(dir, "2026-10-08");
     expect(html).toContain("Confirm</span>");
     expect(html).not.toContain("up to RM 0");
   });
@@ -318,7 +319,7 @@ describe("renderDashboard", () => {
       "entities/acme.md",
       profile.replace("close: monthly", 'close: monthly\nbooked_through: "2026-08"').replace("## Obligations", "## Accounts\n\n```yaml\n- { id: main, name: <Main> account }\n```\n\n## Obligations")
     );
-    const html = renderDashboard(dir, "2026-10-08");
+    const html = taxHtml(dir, "2026-10-08");
     expect(html).toContain("booked through Aug 2026 · 1 month not booked · 1 needs you");
     expect(html).toContain("&lt;Main&gt; account statement · Sep 2026");
     expect(html).not.toContain("<Main>");
@@ -327,16 +328,16 @@ describe("renderDashboard", () => {
   test("an unquoted booked_through reads as the month, and a bare year stops the run instead of reading a wrong month", () => {
     const dir = scratch();
     write(dir, "entities/acme.md", profile.replace("close: monthly", "close: monthly\nbooked_through: 2026-07"));
-    expect(renderDashboard(dir, "2026-10-08")).toContain("booked through Jul 2026");
+    expect(taxHtml(dir, "2026-10-08")).toContain("booked through Jul 2026");
     write(dir, "entities/acme.md", profile.replace("close: monthly", "close: monthly\nbooked_through: 2026"));
-    expect(() => renderDashboard(dir, "2026-10-08")).toThrow("booked_through");
+    expect(() => taxHtml(dir, "2026-10-08")).toThrow("booked_through");
   });
 
   test("a malformed money cell stops the render with the ledger file and row named", () => {
     const dir = scratch();
     write(dir, "entities/acme.md", profile.replace("kind: company", "kind: company\ncountry: my"));
     write(dir, "data/ledger/acme/2026.csv", "date,type,counterparty,country,currency,amount,tax,reference,category,file,flags,notes\n2026-07-31,opening,Acme accountant,MY,MYR,RM 50000,0,management accounts to Jul,,,,\n");
-    expect(() => renderDashboard(dir, "2026-09-20")).toThrow("data/ledger/acme/2026.csv row 2");
+    expect(() => taxHtml(dir, "2026-09-20")).toThrow("data/ledger/acme/2026.csv row 2");
   });
 
   test("a partial close leaves the year unpriced, never RM 0", () => {
@@ -344,20 +345,20 @@ describe("renderDashboard", () => {
     write(dir, "entities/acme.md", profile.replace("kind: company", "kind: company\ncountry: my"));
     const partial = '---\nmonth: "2026-08"\nstatus: partial\n---\n\n## Gaps\n\n```yaml\n- { date: "2026-08-12", account: main, amount: 90000, direction: in, need: explanation }\n```\n';
     write(dir, "closes/acme/2026-08.md", partial);
-    const html = renderDashboard(dir, "2026-09-20");
+    const html = taxHtml(dir, "2026-09-20");
     expect(html).toContain('<div class="hero-figure">—</div>');
     write(dir, "data/ledger/acme/2026.csv", "date,type,counterparty,country,currency,amount,tax,reference,category,file,flags,notes\n2026-07-31,opening,Acme accountant,MY,MYR,50000,0,management accounts to Jul,,,,\n");
     write(dir, "closes/acme/2026-08.md", '---\nmonth: "2026-08"\nstatus: closed\n---\n');
-    expect(renderDashboard(dir, "2026-09-20")).toContain('<div class="hero-figure">RM 12,000</div>');
+    expect(taxHtml(dir, "2026-09-20")).toContain('<div class="hero-figure">RM 12,000</div>');
   });
 
   test("switches tabs with CSS alone: one radio and one panel per entity plus the overview", () => {
     const dir = scratch();
     write(dir, "entities/acme.md", profile);
-    const html = renderDashboard(dir, "2026-10-08");
+    const { css, html } = renderTax(dir, "2026-10-08");
     expect(html).toContain('id="tab-overview" checked');
     expect(html).toContain('id="panel-acme"');
-    expect(html).toContain("#tab-acme:checked~.panels #panel-acme{display:block}");
+    expect(css).toContain("#tab-acme:checked~.tax-panels #panel-acme{display:block}");
   });
 });
 

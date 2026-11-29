@@ -370,6 +370,14 @@ export const orderEntities = (entities: Entity[]): Entity[] =>
       Number(b.kind === EntityKind.Individual) - Number(a.kind === EntityKind.Individual) || a.name.localeCompare(b.name)
   );
 
+const ENTITY_COLOURS = ["var(--cyan)", "var(--magenta)", "var(--amber)"];
+
+/**
+ * Each entity's colour by its place in that order, the one source for every view on the finances page.
+ */
+export const entityColours = (entities: Entity[]): Map<string, string> =>
+  new Map(orderEntities(entities).map((entity, i) => [entity.slug, ENTITY_COLOURS[i % ENTITY_COLOURS.length] ?? "var(--dim)"]));
+
 export const loadEntities = (taxDir: string): Entity[] => {
   const dir = join(taxDir, "entities");
   if (!existsSync(dir)) {

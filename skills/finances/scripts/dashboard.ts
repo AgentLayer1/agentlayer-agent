@@ -1,11 +1,11 @@
 import { join } from "node:path";
-import { HOUSE_TOKENS } from "../../../src/shared/house";
-import { THEME_BLOCK } from "../../../src/shared/theme";
+import { escapeHtml } from "../../../src/shared/html";
 import { type Books, booksAll, type CollectItem, type MonthBooks, MonthState } from "./books";
 import {
   addDays,
   type Entity,
   EntityKind,
+  entityColours,
   type ExistingTask,
   loadEntities,
   loadExisting,
@@ -30,17 +30,13 @@ import {
 } from "./liability";
 
 /**
- * The tax page the finances page frames on its Tax tab: static, no JavaScript of its own. Its panels
- * are radio inputs the finances page checks from its entity switch, and it takes that page's theme.
- * Pure: identical inputs and `today` give byte-identical output.
+ * The finances page's Tax tab: markup and its styles, scoped under `.tax`, with no JavaScript of its
+ * own. Its panels are radio inputs the page checks from its entity switch. Pure: identical inputs and
+ * `today` give byte-identical output.
  */
 
 const COUNTRIES_DIR = join(import.meta.dir, "..", "references", "countries");
 const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const SLOTS = 3;
-
-const escapeHtml = (text: string): string =>
-  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 
 const money = (amount: number, decimals = 0): string =>
   `RM ${amount.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
@@ -153,7 +149,7 @@ const calendarGrid = (entities: Entity[], items: Item[], months: string[], today
           return `<td>${inCell
             .map(
               ({ occurrence, state }) =>
-                `<div class="chip ${soon(occurrence, state, today) ? "soon" : state}" title="${escapeHtml(`${occurrence.title} · ${occurrence.due} · ${STATE_META[state].label}`)}"><b>${Number(occurrence.due.slice(8))}</b> ${escapeHtml(shortTitle(occurrence))}</div>`
+                `<div class="cal-chip ${soon(occurrence, state, today) ? "soon" : state}" title="${escapeHtml(`${occurrence.title} · ${occurrence.due} · ${STATE_META[state].label}`)}"><b>${Number(occurrence.due.slice(8))}</b> ${escapeHtml(shortTitle(occurrence))}</div>`
             )
             .join("")}</td>`;
         })
@@ -373,7 +369,7 @@ const overviewPanel = (entities: Entity[], list: Position[], items: Item[], mont
       : unknown > 0
         ? `Across the entities with books this year. ${unknown} more ${unknown === 1 ? "is" : "are"} not priced yet.`
         : "If every year ended today, this is what you'd owe after what's already paid.";
-  return `<section class="panel" id="panel-overview">
+  return `<section class="tax-panel" id="panel-overview">
 <div class="hero">
   <div class="hero-main"><div class="eyebrow">Tax you owe right now</div><div class="hero-figure">${moneyOrDash(total)}</div><p class="hero-caption">${heroCaption}</p></div>
   <div class="hero-side">
@@ -419,7 +415,7 @@ const personalPanel = (entity: Entity, position: Position, view: PersonalView, i
   const upcoming = items.filter(
     (item) => item.occurrence.entity === entity.slug && (item.state === TaskState.Overdue || (item.occurrence.due >= today && item.state !== TaskState.Done))
   );
-  return `<section class="panel" id="panel-${slug(entity.slug)}">
+  return `<section class="tax-panel" id="panel-${slug(entity.slug)}">
 <div class="entity-head"><span class="dot big e-${slug(entity.slug)}"></span><div><h2>${escapeHtml(entity.name)}</h2><p class="sub">YA ${position.ya} · ${dayLabel(position.period.start)} ${position.period.start.slice(0, 4)} – ${dayLabel(position.period.end)} ${position.period.end.slice(0, 4)} · income recorded through ${position.coverage ? monthLabel(position.coverage) : "—"}</p></div></div>
 <div class="tiles">
   <div class="tile lead"><div class="eyebrow">${outcome.label}</div><div class="tile-figure">${outcome.figure}</div><div class="tile-note">${outcome.caption}</div></div>
@@ -463,7 +459,7 @@ const entityPanel = (entity: Entity, position: Position, items: Item[], rows: Le
     entity.kind === EntityKind.Company
       ? `<section class="box"><h2>Tax estimate</h2><dl class="facts"><dt>On file for YA ${position.ya}</dt><dd>${moneyOrDash(position.estimateOnFile)}</dd><dt>Projected tax</dt><dd>${moneyOrDash(position.projectedTax)}</dd><dt>Penalty if left as is</dt><dd class="${position.underestimationPenalty ? "warn" : ""}">${position.underestimationPenalty ? money(position.underestimationPenalty) : "—"}</dd></dl></section>`
       : "";
-  return `<section class="panel" id="panel-${slug(entity.slug)}">
+  return `<section class="tax-panel" id="panel-${slug(entity.slug)}">
 <div class="entity-head"><span class="dot big e-${slug(entity.slug)}"></span><div><h2>${escapeHtml(entity.name)}</h2><p class="sub">${kindLabel(entity.kind)} · YA ${position.ya} · ${dayLabel(position.period.start)} ${position.period.start.slice(0, 4)} – ${dayLabel(position.period.end)} ${position.period.end.slice(0, 4)} · priced through ${position.coverage ? monthLabel(position.coverage) : "—"}</p></div></div>
 <div class="tiles">
   <div class="tile lead"><div class="eyebrow">Owed now</div><div class="tile-figure">${moneyOrDash(position.owedNow)}</div>${position.aheadBy > 0 ? `<div class="tile-note">ahead by ${money(position.aheadBy)}</div>` : ""}</div>
@@ -489,123 +485,118 @@ ${books ? booksSection(entity, books) : ""}
 </section>`;
 };
 
-const STYLE = `${HOUSE_TOKENS}
-:root{--surface:var(--panel);--ink:var(--text);--ink-2:color-mix(in srgb,var(--text) 72%,var(--dim));--muted:var(--dim);--line:var(--hairline);--ring:var(--border);
---e1:var(--cyan);--e2:var(--magenta);--e3:var(--amber);--good:var(--green);--warning:var(--amber);--serious:var(--amber);--critical:var(--red);--bar-muted:var(--border)}
-*{box-sizing:border-box}
-body{margin:0;background:transparent;color:var(--ink);font:13px/1.55 var(--mono);-webkit-font-smoothing:antialiased}
-input.tab{position:absolute;opacity:0;pointer-events:none}
-.panel{display:none}
-.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
-.dot.big{width:14px;height:14px}
-.box,.card,.hero,.tile{background:var(--surface);border:1px solid var(--ring);border-radius:10px}
-.hero{display:grid;grid-template-columns:1.35fr 1fr;gap:0;overflow:hidden;margin-bottom:16px}
-.hero-main{padding:26px 28px}
-.hero-side{border-left:1px solid var(--line);display:grid;grid-template-rows:auto 1fr}
-.split{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}
-.split>div{padding:18px 22px}.split>div+div{border-left:1px solid var(--line)}
-.budget{padding:18px 22px}.budget p{margin:4px 0 0;color:var(--ink-2);font-size:13px}
-.eyebrow{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:600}
-.hero-figure{font-size:40px;font-weight:600;letter-spacing:-.02em;line-height:1.1;margin:8px 0 10px;color:var(--accent)}
-.hero-caption{margin:0;color:var(--ink-2);max-width:46ch}
-.split-figure{font-size:20px;font-weight:600;margin-top:4px}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:16px}
-.card{display:block;padding:18px 20px;cursor:pointer;border-top:3px solid var(--muted);transition:border-color .15s}
-.card:hover{border-color:var(--ink-2)}
-.card-head{display:flex;align-items:center;gap:8px}
-.card-name{font-weight:600}
-.kind{margin-left:auto;font-size:11px;color:var(--ink-2);border:1px solid var(--ring);border-radius:999px;padding:1px 8px}
-.card-figure{font-size:24px;font-weight:600;margin:10px 0 0;letter-spacing:-.01em}
-.card-caption{color:var(--muted);font-size:12.5px;margin-bottom:12px}
-dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;font-size:13px}
-dt{color:var(--muted)}dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
-.card-flag{margin-top:10px;font-size:12px;color:var(--ink-2);border-top:1px dashed var(--line);padding-top:8px}.card-flag+.card-flag{margin-top:4px;border-top:0;padding-top:0}
-.panel>.box{margin-bottom:14px}
-.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:14px;margin-bottom:14px}
-.stack{display:grid;gap:14px;align-content:start}
-.box{padding:18px 20px;min-width:0}
-.box h2{font-size:12px;margin:0 0 12px;color:var(--accent);text-transform:uppercase;letter-spacing:.07em}
-.box h3{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin:14px 0 8px}
-.box h3:first-child{margin-top:0}
-.list{width:100%;border-collapse:collapse;font-size:13px}
-.list td,.list th{padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-.list thead th{color:var(--muted);font-weight:600}
-.deadlines .when{white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums;width:72px}
-.deadlines .year{display:block;color:var(--muted);font-weight:400;font-size:11px}
-.deadlines .who{white-space:nowrap;color:var(--ink-2)}.deadlines .who .dot{margin-right:6px}
-.deadlines .state{text-align:right;white-space:nowrap}
-.tag{font-size:11.5px;padding:2px 9px;border-radius:999px;border:1px solid var(--ring);color:var(--ink-2);white-space:nowrap}
-.tag.done{color:var(--good);border-color:currentColor}.tag.overdue{color:var(--critical);border-color:currentColor}
-.tag.soon{color:var(--ink);border-color:var(--warning);background:color-mix(in srgb,var(--warning) 18%,transparent)}
-.tag.upcoming,.tag.skipped{color:var(--muted)}
-.scroll{overflow-x:auto}
-.grid{border-collapse:separate;border-spacing:0;width:100%;font-size:11.5px}
-.grid th,.grid td{border-bottom:1px solid var(--line);padding:6px 5px;vertical-align:top;min-width:78px}
-.grid thead th{color:var(--muted);font-weight:600;text-align:left;white-space:nowrap}
-.grid tbody th{text-align:left;white-space:nowrap;font-weight:600;padding-right:10px}.grid tbody th .dot{margin-right:6px}
-.chip{border-left:3px solid var(--line);padding:2px 5px;margin:0 0 4px;border-radius:3px;background:color-mix(in srgb,var(--ink) 4%,transparent);line-height:1.3}
-.chip.done{border-color:var(--good);opacity:.7;text-decoration:line-through}
-.chip.open{border-color:var(--ink-2)}.chip.soon{border-color:var(--warning)}
-.chip.overdue{border-color:var(--critical);background:color-mix(in srgb,var(--critical) 12%,transparent)}
-.chip.upcoming{border-color:var(--line);color:var(--ink-2)}.chip.skipped{opacity:.5}
-.note{color:var(--muted);font-size:11.5px;margin:10px 0 0}
-.empty{color:var(--muted);margin:0}
-.entity-head{display:flex;align-items:center;gap:14px;margin:4px 0 16px}
-.entity-head h2{margin:0;font-size:20px}.entity-head .sub{margin:2px 0 0;color:var(--muted);font-size:13px}
-.tiles{display:grid;grid-template-columns:1.4fr repeat(4,1fr);gap:12px;margin-bottom:14px}
-.tile{padding:16px 18px}.tile.lead{border-top:3px solid var(--muted)}
-.tile-figure{font-size:20px;font-weight:600;margin-top:6px}.tile.lead .tile-figure{font-size:28px}
-.tile-note{color:var(--muted);font-size:12px}
-.notes{margin:0 0 14px;padding:12px 16px 12px 34px;border-radius:8px;background:color-mix(in srgb,var(--warning) 12%,transparent);border:1px solid color-mix(in srgb,var(--warning) 45%,transparent);font-size:13px}
-.notes li+li{margin-top:4px}
-.hbar{display:grid;grid-template-columns:150px 1fr 110px;align-items:center;gap:10px;margin:6px 0;font-size:13px}
-.hbar-label{color:var(--ink-2)}.hbar-value{text-align:right;font-variant-numeric:tabular-nums}
-.hbar-track{height:10px;border-radius:5px;background:color-mix(in srgb,var(--ink) 6%,transparent);overflow:hidden}
-.hbar-fill{display:block;height:100%;border-radius:0 5px 5px 0}.hbar-fill.ink{background:var(--ink-2)}.hbar-fill.muted{background:var(--bar-muted)}
-.legend{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--ink-2);margin-bottom:8px}
-.key{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:-8px}
-.columns{display:grid;grid-template-columns:repeat(12,1fr);gap:6px;height:160px;align-items:end}
-.col{display:flex;flex-direction:column;align-items:center;height:100%}
-.bars{flex:1;display:flex;align-items:flex-end;gap:2px;width:100%;justify-content:center;border-bottom:1px solid var(--line)}
-.vbar{width:40%;max-width:14px;border-radius:4px 4px 0 0;min-height:0}
-.vbar.expense,.key.expense{background:var(--bar-muted)}
-.col-label{font-size:11px;color:var(--muted);margin-top:4px}
-details{margin-top:10px;font-size:12.5px}summary{cursor:pointer;color:var(--ink-2)}
-.reliefs td{vertical-align:middle}.relief-name{width:42%}.relief-bar{width:34%}.relief-bar .hbar-track{display:block;margin-bottom:3px}.relief-amount{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
-.facts{font-size:13.5px}.warn{color:var(--critical);font-weight:600}
-.books-line{margin:-6px 0 12px;color:var(--ink-2);font-size:13px}
-.bgrid{border-collapse:separate;border-spacing:0 4px;font-size:11.5px;width:100%}
-.bgrid th{color:var(--muted);font-weight:600;text-align:center;padding:0 3px}
-.bgrid tbody th{text-align:left;white-space:nowrap;color:var(--ink);padding-right:12px}.bgrid tbody th .dot{margin-right:6px}
-.bgrid td{text-align:center;padding:0 3px}.bgrid .book-sum{text-align:left;white-space:nowrap;color:var(--ink-2);padding-left:12px;font-size:12.5px}
-.book{display:inline-flex;width:24px;height:24px;border-radius:6px;align-items:center;justify-content:center;font-size:12px;font-weight:700;border:1.5px solid transparent;vertical-align:middle;line-height:1}
-.book.booked{background:var(--good);color:var(--bg)}
-.book.sent{background:var(--bar-muted);color:var(--ink)}
-.book.ready{border-color:var(--good);color:var(--good)}
-.book.gaps{background:var(--warning);color:var(--bg)}
-.book.collecting{border-color:var(--serious);color:var(--serious)}
-.book.todo{border-color:var(--critical);border-style:dashed;color:var(--critical)}
-.book.open{border-color:var(--line);border-style:dashed;color:var(--muted)}
-.book.before,.book.future{background:color-mix(in srgb,var(--ink) 4%,transparent)}
-.book-legend{display:flex;flex-wrap:wrap;gap:6px 16px}.book-legend span{display:inline-flex;align-items:center;gap:6px}.book-legend .book{width:18px;height:18px;font-size:10px}
-.collect{list-style:none;margin:0;padding:0;font-size:13px}
-.collect li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line)}
-.collect li>span:nth-child(2){flex:1}
-.box-tick{flex:none;width:12px;height:12px;border:1.5px solid var(--muted);border-radius:3px;transform:translateY(1px)}
-.collect .who{white-space:nowrap;color:var(--ink-2);font-size:12px}.collect .who .dot{margin-right:6px}
-.count{color:var(--muted);font-size:12px;margin-left:4px}
-.two.even{grid-template-columns:1fr 1fr;margin:16px 0 0}
-.months .num{text-align:right;font-variant-numeric:tabular-nums}.months td{vertical-align:middle}
-footer{color:var(--muted);font-size:12px;margin-top:24px}
-@media (max-width:900px){.hero,.two{grid-template-columns:1fr}.hero-side{border-left:0;border-top:1px solid var(--line)}.tiles{grid-template-columns:1fr 1fr}}
+const STYLE = `
+.tax input.tab{position:absolute;opacity:0;pointer-events:none}
+.tax .tax-panel{display:none}
+.tax .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--dim);flex:none}
+.tax .dot.big{width:14px;height:14px}
+.tax .box,.tax .card,.tax .hero,.tax .tile{background:var(--panel);border:1px solid var(--border);border-radius:10px}
+.tax .hero{display:grid;grid-template-columns:1.35fr 1fr;gap:0;overflow:hidden;margin-bottom:16px}
+.tax .hero-main{padding:26px 28px}
+.tax .hero-side{border-left:1px solid var(--hairline);display:grid;grid-template-rows:auto 1fr}
+.tax .split{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--hairline)}
+.tax .split>div{padding:18px 22px}.tax .split>div+div{border-left:1px solid var(--hairline)}
+.tax .budget{padding:18px 22px}.tax .budget p{margin:4px 0 0;color:var(--dim);font-size:13px}
+.tax .eyebrow{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--dim);font-weight:600}
+.tax .hero-figure{font-size:40px;font-weight:600;letter-spacing:-.02em;line-height:1.1;margin:8px 0 10px;color:var(--accent)}
+.tax .hero-caption{margin:0;color:var(--dim);max-width:46ch}
+.tax .split-figure{font-size:20px;font-weight:600;margin-top:4px}
+.tax .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin-bottom:16px}
+.tax .card{display:block;padding:18px 20px;cursor:pointer;border-top:3px solid var(--dim);transition:border-color .15s}
+.tax .card:hover{border-color:var(--dim)}
+.tax .card-head{display:flex;align-items:center;gap:8px}
+.tax .card-name{font-weight:600}
+.tax .kind{margin-left:auto;font-size:11px;color:var(--dim);border:1px solid var(--border);border-radius:999px;padding:1px 8px}
+.tax .card-figure{font-size:24px;font-weight:600;margin:10px 0 0;letter-spacing:-.01em}
+.tax .card-caption{color:var(--dim);font-size:12.5px;margin-bottom:12px}
+.tax dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;font-size:13px}
+.tax dt{color:var(--dim)}.tax dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.tax .card-flag{margin-top:10px;font-size:12px;color:var(--dim);border-top:1px dashed var(--hairline);padding-top:8px}.tax .card-flag+.card-flag{margin-top:4px;border-top:0;padding-top:0}
+.tax .tax-panel>.box{margin-bottom:14px}
+.tax .two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:14px;margin-bottom:14px}
+.tax .stack{display:grid;gap:14px;align-content:start}
+.tax .box{padding:18px 20px;min-width:0}
+.tax .box h2{font-size:12px;margin:0 0 12px;color:var(--accent);text-transform:uppercase;letter-spacing:.07em}
+.tax .box h3{font-size:12px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;margin:14px 0 8px}
+.tax .box h3:first-child{margin-top:0}
+.tax .list{width:100%;border-collapse:collapse;font-size:13px}
+.tax .list td,.tax .list th{padding:8px 6px;border-bottom:1px solid var(--hairline);text-align:left;vertical-align:top}
+.tax .list thead th{color:var(--dim);font-weight:600}
+.tax .deadlines .when{white-space:nowrap;font-weight:600;font-variant-numeric:tabular-nums;width:72px}
+.tax .deadlines .year{display:block;color:var(--dim);font-weight:400;font-size:11px}
+.tax .deadlines .who{white-space:nowrap;color:var(--dim)}.tax .deadlines .who .dot{margin-right:6px}
+.tax .deadlines .state{text-align:right;white-space:nowrap}
+.tax .tag{font-size:11.5px;padding:2px 9px;border-radius:999px;border:1px solid var(--border);color:var(--dim);white-space:nowrap}
+.tax .tag.done{color:var(--green);border-color:currentColor}.tax .tag.overdue{color:var(--red);border-color:currentColor}
+.tax .tag.soon{color:var(--text);border-color:var(--amber);background:color-mix(in srgb,var(--amber) 18%,transparent)}
+.tax .tag.upcoming,.tax .tag.skipped{color:var(--dim)}
+.tax .scroll{overflow-x:auto}
+.tax .grid{border-collapse:separate;border-spacing:0;width:100%;font-size:11.5px}
+.tax .grid th,.tax .grid td{border-bottom:1px solid var(--hairline);padding:6px 5px;vertical-align:top;min-width:104px;overflow-wrap:normal}
+.tax .grid thead th{color:var(--dim);font-weight:600;text-align:left;white-space:nowrap}
+.tax .grid tbody th{text-align:left;white-space:nowrap;font-weight:600;padding-right:10px}.tax .grid tbody th .dot{margin-right:6px}
+.tax .cal-chip{border-left:3px solid var(--hairline);padding:2px 5px;margin:0 0 4px;border-radius:3px;background:color-mix(in srgb,var(--text) 4%,transparent);line-height:1.3}
+.tax .cal-chip.done{border-color:var(--green);opacity:.7;text-decoration:line-through}
+.tax .cal-chip.open{border-color:var(--dim)}.tax .cal-chip.soon{border-color:var(--amber)}
+.tax .cal-chip.overdue{border-color:var(--red);background:color-mix(in srgb,var(--red) 12%,transparent)}
+.tax .cal-chip.upcoming{border-color:var(--hairline);color:var(--dim)}.tax .cal-chip.skipped{opacity:.5}
+.tax .note{color:var(--dim);font-size:11.5px;margin:10px 0 0}
+.tax .empty{color:var(--dim);margin:0}
+.tax .entity-head{display:flex;align-items:center;gap:14px;margin:4px 0 16px}
+.tax .entity-head h2{margin:0;font-size:20px}.tax .entity-head .sub{margin:2px 0 0;color:var(--dim);font-size:13px}
+.tax .tiles{display:grid;grid-template-columns:1.4fr repeat(4,1fr);gap:12px;margin-bottom:14px}
+.tax .tile{padding:16px 18px}.tax .tile.lead{border-top:3px solid var(--dim)}
+.tax .tile-figure{font-size:20px;font-weight:600;margin-top:6px}.tax .tile.lead .tile-figure{font-size:28px}
+.tax .tile-note{color:var(--dim);font-size:12px}
+.tax .notes{margin:0 0 14px;padding:12px 16px 12px 34px;border-radius:8px;background:color-mix(in srgb,var(--amber) 12%,transparent);border:1px solid color-mix(in srgb,var(--amber) 45%,transparent);font-size:13px}
+.tax .notes li+li{margin-top:4px}
+.tax .hbar{display:grid;grid-template-columns:150px 1fr 110px;align-items:center;gap:10px;margin:6px 0;font-size:13px}
+.tax .hbar-label{color:var(--dim)}.tax .hbar-value{text-align:right;font-variant-numeric:tabular-nums}
+.tax .hbar-track{height:10px;border-radius:5px;background:color-mix(in srgb,var(--text) 6%,transparent);overflow:hidden}
+.tax .hbar-fill{display:block;height:100%;border-radius:0 5px 5px 0}.tax .hbar-fill.ink{background:var(--dim)}.tax .hbar-fill.muted{background:var(--border)}
+.tax .legend{display:flex;gap:14px;align-items:center;font-size:12px;color:var(--dim);margin-bottom:8px}
+.tax .key{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:-8px}
+.tax .columns{display:grid;grid-template-columns:repeat(12,1fr);gap:6px;height:160px;align-items:end}
+.tax .col{display:flex;flex-direction:column;align-items:center;height:100%}
+.tax .bars{flex:1;display:flex;align-items:flex-end;gap:2px;width:100%;justify-content:center;border-bottom:1px solid var(--hairline)}
+.tax .vbar{width:40%;max-width:14px;border-radius:4px 4px 0 0;min-height:0}
+.tax .vbar.expense,.tax .key.expense{background:var(--border)}
+.tax .col-label{font-size:11px;color:var(--dim);margin-top:4px}
+.tax details{margin-top:10px;font-size:12.5px}.tax summary{cursor:pointer;color:var(--dim)}
+.tax .reliefs td{vertical-align:middle}.tax .relief-name{width:42%}.tax .relief-bar{width:34%}.tax .relief-bar .hbar-track{display:block;margin-bottom:3px}.tax .relief-amount{font-size:11.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+.tax .facts{font-size:13.5px}.tax .warn{color:var(--red);font-weight:600}
+.tax .books-line{margin:-6px 0 12px;color:var(--dim);font-size:13px}
+.tax .bgrid{border-collapse:separate;border-spacing:0 4px;font-size:11.5px;width:100%}
+.tax .bgrid th{color:var(--dim);font-weight:600;text-align:center;padding:0 3px}
+.tax .bgrid tbody th{text-align:left;white-space:nowrap;color:var(--text);padding-right:12px}.tax .bgrid tbody th .dot{margin-right:6px}
+.tax .bgrid td{text-align:center;padding:0 3px}.tax .bgrid .book-sum{text-align:left;white-space:nowrap;color:var(--dim);padding-left:12px;font-size:12.5px}
+.tax .book{display:inline-flex;width:24px;height:24px;border-radius:6px;align-items:center;justify-content:center;font-size:12px;font-weight:700;border:1.5px solid transparent;vertical-align:middle;line-height:1}
+.tax .book.booked{background:var(--green);color:var(--bg)}
+.tax .book.sent{background:var(--border);color:var(--text)}
+.tax .book.ready{border-color:var(--green);color:var(--green)}
+.tax .book.gaps{background:var(--amber);color:var(--bg)}
+.tax .book.collecting{border-color:var(--amber);color:var(--amber)}
+.tax .book.todo{border-color:var(--red);border-style:dashed;color:var(--red)}
+.tax .book.open{border-color:var(--hairline);border-style:dashed;color:var(--dim)}
+.tax .book.before,.tax .book.future{background:color-mix(in srgb,var(--text) 4%,transparent)}
+.tax .book-legend{display:flex;flex-wrap:wrap;gap:6px 16px}.tax .book-legend span{display:inline-flex;align-items:center;gap:6px}.tax .book-legend .book{width:18px;height:18px;font-size:10px}
+.tax .collect{list-style:none;margin:0;padding:0;font-size:13px}
+.tax .collect li{display:flex;gap:10px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--hairline)}
+.tax .collect li>span:nth-child(2){flex:1}
+.tax .box-tick{flex:none;width:12px;height:12px;border:1.5px solid var(--dim);border-radius:3px;transform:translateY(1px)}
+.tax .collect .who{white-space:nowrap;color:var(--dim);font-size:12px}.tax .collect .who .dot{margin-right:6px}
+.tax .count{color:var(--dim);font-size:12px;margin-left:4px}
+.tax .two.even{grid-template-columns:1fr 1fr;margin:16px 0 0}
+.tax .months .num{text-align:right;font-variant-numeric:tabular-nums}.tax .months td{vertical-align:middle}
+@media (max-width:900px){.tax .hero,.tax .two{grid-template-columns:1fr}.tax .hero-side{border-left:0;border-top:1px solid var(--hairline)}.tax .tiles{grid-template-columns:1fr 1fr}}
 `;
 
-const entityStyles = (entities: Entity[]): string =>
+const entityStyles = (entities: Entity[], colours: Map<string, string>): string =>
   entities
-    .map((entity, i) => {
-      const colour = i < SLOTS ? `var(--e${i + 1})` : "var(--muted)";
+    .map((entity) => {
+      const colour = colours.get(entity.slug) ?? "var(--dim)";
       const id = slug(entity.slug);
-      return `.e-${id}.dot,.dot.e-${id}{background:${colour}}.card.e-${id}{border-top-color:${colour}}.hbar-fill.e-${id}{background:${colour}}#panel-${id} .tile.lead{border-top-color:${colour}}#panel-${id} .vbar.income,#panel-${id} .key.income{background:${colour}}`;
+      return `.tax .e-${id}.dot,.tax .dot.e-${id}{background:${colour}}.tax .card.e-${id}{border-top-color:${colour}}.tax .hbar-fill.e-${id}{background:${colour}}#panel-${id} .tile.lead{border-top-color:${colour}}#panel-${id} .vbar.income,#panel-${id} .key.income{background:${colour}}`;
     })
     .join("\n");
 
@@ -613,15 +604,17 @@ const tabStyles = (ids: string[]): string =>
   ids
     .map(
       (id) =>
-        `#tab-${id}:checked~.panels #panel-${id}{display:block}`
+        `#tab-${id}:checked~.tax-panels #panel-${id}{display:block}`
     )
     .join("\n");
 
 /**
- * The whole dashboard page for the tax project at `taxDir`, as of `today`.
+ * The Tax tab for the finances project at `taxDir`, as of `today`: its styles for the page's `<style>`
+ * and its markup for the tab.
  */
-export const renderDashboard = (taxDir: string, today: string, countriesDir: string = COUNTRIES_DIR): string => {
-  const entities = orderEntities(taxed(countriesDir, loadEntities(taxDir)));
+export const renderTax = (taxDir: string, today: string, countriesDir: string = COUNTRIES_DIR): { css: string; html: string } => {
+  const all = loadEntities(taxDir);
+  const entities = orderEntities(taxed(countriesDir, all));
   const existing: ExistingTask[] = loadExisting(taxDir);
   const list = positions(taxDir, countriesDir, entities, today);
   const books = booksAll(taxDir, entities, today);
@@ -654,26 +647,8 @@ export const renderDashboard = (taxDir: string, today: string, countriesDir: str
     }),
   ].join("\n");
 
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tax &amp; Books</title>
-<style>${STYLE}
-${entityStyles(entities)}
-${tabStyles(ids)}
-</style>
-${THEME_BLOCK}
-</head>
-<body>
-<span id="theme-slot" hidden></span>
-${radios}
-<main class="panels">
-${panels}
-</main>
-<footer>Figures are your agent's running estimate from the ledger and the published rates, for planning. Your tax agent's computation is the one that's filed.</footer>
-</body>
-</html>
-`;
+  return {
+    css: `${STYLE}\n${entityStyles(entities, entityColours(all))}\n${tabStyles(ids)}`,
+    html: `<div class="tax">\n${radios}\n<div class="tax-panels">\n${panels}\n</div>\n</div>`,
+  };
 };

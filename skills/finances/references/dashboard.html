@@ -132,12 +132,12 @@ select.picker { width: auto; }
 .zero-note button { all: unset; cursor: pointer; color: var(--cyan); }
 
 #tip { position: fixed; pointer-events: none; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4); border-radius: 8px; padding: 7px 11px; font: 12px/1.5 var(--mono); white-space: pre; display: none; z-index: 60; }
-iframe.tax { display: block; width: 100%; min-height: 480px; border: 0; background: transparent; margin-top: 18px; }
+.tax { margin-top: 18px; }
 
 body.masked .amt { filter: blur(7px); }
 body.masked .amt:hover { filter: none; }
-body.masked iframe.tax { filter: blur(8px); }
-body.masked iframe.tax:hover { filter: none; }
+body.masked .tax { filter: blur(8px); }
+body.masked .tax:hover { filter: none; }
 @media (prefers-reduced-motion: no-preference) { .ribbon button { transition: filter 120ms; } .ribbon button:hover { filter: brightness(1.15); } }
 @media (max-width: 860px) {
   .scope { padding-right: 0; }
@@ -146,6 +146,7 @@ body.masked iframe.tax:hover { filter: none; }
   .work-row { grid-template-columns: 1fr auto; }
   .work-row .count, .work-row .total { display: none; }
 }
+{{TAX_CSS}}
 </style>
 {{THEME}}
 </head>
@@ -205,8 +206,6 @@ body.masked iframe.tax:hover { filter: none; }
   const PAGES = NAV.flatMap(([, items]) => items.map(([id]) => id));
   // Pages that moved, so an old link or bookmark still lands where it meant to.
   const MOVED = { spending: "overview", checks: "health" };
-  // Entities are colored apart from the category series, so a person and a category never share a color.
-  const SERIES = ["var(--cyan)", "var(--magenta)", "var(--amber)"];
   const KEY = "finances-view";
   const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { return {}; } })();
@@ -262,7 +261,7 @@ body.masked iframe.tax:hover { filter: none; }
   const monthLabel = (key, year = true) => `${MONTHS[Number(key.slice(5, 7)) - 1]}${year ? ` ${key.slice(0, 4)}` : ""}`;
   const dateLabel = (date) => `${Number(date.slice(8, 10))} ${MONTHS[Number(date.slice(5, 7)) - 1]}`;
   const days = (date) => Date.parse(`${date}T00:00:00Z`) / 86400000;
-  const entityColor = (slug) => SERIES[Math.max(0, DATA.entities.findIndex((e) => e.slug === slug)) % SERIES.length];
+  const entityColor = (slug) => DATA.entities.find((e) => e.slug === slug)?.colour ?? "var(--dim)";
   const entityName = (slug) => DATA.entities.find((e) => e.slug === slug)?.name ?? slug;
   const accountName = (id) => DATA.accounts.find((a) => a.id === id)?.name ?? id;
   const mine = (row) => state.entity === "all" || row.entity === state.entity || row.company === state.entity;
@@ -762,17 +761,10 @@ body.masked iframe.tax:hover { filter: none; }
   });
   const current = () => (PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "overview");
   const redirect = () => { const from = location.hash.slice(1); if (Object.hasOwn(MOVED, from)) { history.replaceState(null, "", `#${MOVED[from]}`); } };
-  // The tax page is framed: it follows this page's theme and entity switch, and grows to its content.
+  // The tax view opens on the entity the page's switch shows.
   const syncTax = () => {
-    const frame = document.querySelector("iframe.tax");
-    const doc = frame?.contentDocument;
-    if (!frame || !doc?.body || current() !== "tax") { return; }
-    const root = document.documentElement;
-    doc.documentElement.setAttribute("data-theme", root.getAttribute("data-theme") ?? "dark");
-    doc.documentElement.style.colorScheme = root.style.colorScheme;
-    const tab = doc.getElementById(`tab-${state.entity}`) ?? doc.getElementById("tab-overview");
+    const tab = document.getElementById(`tab-${state.entity}`) ?? document.getElementById("tab-overview");
     if (tab) { tab.checked = true; }
-    frame.style.height = `${doc.body.scrollHeight}px`;
   };
   const render = () => {
     const page = current();
@@ -869,9 +861,6 @@ body.masked iframe.tax:hover { filter: none; }
     if (button) { state.usd = button.dataset.usd === "true"; save(); render(); }
   });
   window.addEventListener("hashchange", () => { redirect(); render(); });
-  document.querySelector("iframe.tax")?.addEventListener("load", syncTax);
-  document.addEventListener("themechange", syncTax);
-  window.addEventListener("resize", syncTax);
   const tip = document.getElementById("tip");
   document.addEventListener("mousemove", (event) => {
     const target = event.target.closest?.("[data-tip]");
