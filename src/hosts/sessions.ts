@@ -41,10 +41,10 @@ export interface SessionStores {
   antigravity: string;
 }
 
-export const defaultStores = (home = homedir()): SessionStores => ({
-  claude: join(home, '.claude', 'projects'),
-  codex: join(home, '.codex'),
-  antigravity: join(home, '.gemini', 'antigravity-cli')
+const defaultStores = (): SessionStores => ({
+  claude: join(homedir(), '.claude', 'projects'),
+  codex: join(homedir(), '.codex'),
+  antigravity: join(homedir(), '.gemini', 'antigravity-cli')
 });
 
 export interface ReadOptions {
@@ -260,7 +260,7 @@ const readCodex = (path: string, titles: Map<string, string>): HostSession | nul
   if (!isRecord(meta) || meta.thread_source !== 'user') {
     return null;
   }
-  const id = text(meta.id) ?? text(meta.session_id);
+  const id = text(meta.id);
   if (id === undefined) {
     return null;
   }
@@ -274,7 +274,7 @@ const readCodex = (path: string, titles: Map<string, string>): HostSession | nul
     title: titles.get(id) ?? null,
     cwd: text(meta.cwd) ?? null,
     branch: text(git.branch) ?? null,
-    started: text(meta.timestamp) ?? timestamps[0] ?? null,
+    started: timestamps[0] ?? null,
     lastTimestamp,
     lastActive: epoch(lastTimestamp, mtimeOf(path)),
     turns: EXTRACTORS.codex(path),
@@ -283,12 +283,9 @@ const readCodex = (path: string, titles: Map<string, string>): HostSession | nul
 };
 
 const codexSessions = (store: string, { since, scopes }: ReadOptions): HostSession[] => {
-  const recent = codexFiles(store).filter((path) => mtimeOf(path) >= since);
-  if (recent.length === 0) {
-    return [];
-  }
   const titles = codexTitles(store);
-  return recent
+  return codexFiles(store)
+    .filter((path) => mtimeOf(path) >= since)
     .map((path) => readCodex(path, titles))
     .filter((session): session is HostSession => session !== null && inScope(session.cwd, scopes));
 };
@@ -331,14 +328,10 @@ const readAntigravity = (path: string, id: string, workspaces: Map<string, strin
 };
 
 const antigravitySessions = (store: string, { since, scopes }: ReadOptions): HostSession[] => {
-  const recent = entries(join(store, 'brain'))
-    .map((id) => ({ id, path: antigravityTranscript(store, id) }))
-    .filter(({ path }) => mtimeOf(path) >= since);
-  if (recent.length === 0) {
-    return [];
-  }
   const workspaces = antigravityWorkspaces(store);
-  return recent
+  return entries(join(store, 'brain'))
+    .map((id) => ({ id, path: antigravityTranscript(store, id) }))
+    .filter(({ path }) => mtimeOf(path) >= since)
     .map(({ id, path }) => readAntigravity(path, id, workspaces))
     .filter((session) => inScope(session.cwd, scopes));
 };
@@ -383,22 +376,4 @@ export const locateSession = (
   }
   const antigravity = antigravityTranscript(stores.antigravity, id);
   return existsSync(antigravity) ? { host: 'antigravity', file: antigravity } : null;
-};
-
-/**
- * The session with this id on whichever host ran it, or null.
- */
-export const findSession = (id: string, stores: SessionStores = defaultStores()): HostSession | null => {
-  const found = locateSession(id, stores);
-  if (found === null) {
-    return null;
-  }
-  switch (found.host) {
-    case 'claude':
-      return readClaude(found.file);
-    case 'codex':
-      return readCodex(found.file, codexTitles(stores.codex));
-    case 'antigravity':
-      return readAntigravity(found.file, id, antigravityWorkspaces(stores.antigravity));
-  }
 };

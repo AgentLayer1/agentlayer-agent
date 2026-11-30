@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { findSession, inScope, readSessions, type SessionStores } from '@/hosts/sessions';
+import { inScope, locateSession, readSessions, type SessionStores } from '@/hosts/sessions';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -158,15 +158,15 @@ describe('inScope', () => {
   });
 });
 
-describe('findSession', () => {
+describe('locateSession', () => {
   test('finds a session by id on whichever host ran it', () => {
-    expect(findSession('aaaa1111', stores)?.host).toBe('claude');
-    expect(findSession('dddd4444', stores)?.host).toBe('codex');
-    expect(findSession('ffff6666', stores)?.host).toBe('antigravity');
-    expect(findSession('9999aaaa', stores)).toBeNull();
+    expect(locateSession('aaaa1111', stores)?.host).toBe('claude');
+    expect(locateSession('dddd4444', stores)?.host).toBe('codex');
+    expect(locateSession('ffff6666', stores)?.host).toBe('antigravity');
+    expect(locateSession('9999aaaa', stores)).toBeNull();
   });
 
   test('an id carrying path characters is refused', () => {
-    expect(findSession('../aaaa1111', stores)).toBeNull();
+    expect(locateSession('../aaaa1111', stores)).toBeNull();
   });
 });
