@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { AGENT_SLUG, CONTEXT, FILES, FOLDERS, PLUGIN_VERSION, staticContextFiles } from '@/config';
-import { CLI_FILE, HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
+import { CLI_FILE, HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import { sessionStart } from '@/hooks/session-start';
 import { codexHost } from '@/hosts/codex';
 import { DIALECT, renderGlossary, SKILL_PREFIX } from '@/hosts/dialect';
@@ -90,7 +90,9 @@ describe('sessionStart', () => {
         }),
       () => sessionStart()
     );
-    expect(heavy.systemMessage, 'the budget is the agent\'s to keep, so the banner only gives the size').not.toContain('over the');
+    expect(heavy.systemMessage, "the budget is the agent's to keep, so the banner only gives the size").not.toContain(
+      'over the'
+    );
   });
 
   test('AGENTS.md without the bridge is flagged every session', async () => {
@@ -191,7 +193,11 @@ describe('sessionStart', () => {
   });
 
   test('codex protocol: the glossary stays small, since it rides every Codex session start', () => {
-    const glossary = renderGlossary(codexHost.name, codexHost.delivery.glossary);
+    // The checkout's path is this machine's, not the glossary's, so a longer folder (a worktree) never fails the budget.
+    const glossary = renderGlossary(codexHost.name, codexHost.delivery.glossary).replaceAll(
+      PLUGIN_SOURCE_ROOT,
+      '<root>'
+    );
     expect(glossary.length).toBeGreaterThan(0);
     expect(glossary.length).toBeLessThan(1_800);
   });
@@ -223,7 +229,9 @@ describe('sessionStart', () => {
         (home) => markedHome(home, { 'SOUL.md': '# Soul\n', ...identity }),
         () => sessionStart({ host: codexHost })
       ).then((result) => result.systemMessage);
-    expect(await banner({ 'IDENTITY.md': '# Identity\n\n- **Name:** Scout\n- **Emoji:** 🦉\n' })).toContain('  🦉 Agent:     Scout');
+    expect(await banner({ 'IDENTITY.md': '# Identity\n\n- **Name:** Scout\n- **Emoji:** 🦉\n' })).toContain(
+      '  🦉 Agent:     Scout'
+    );
     expect(await banner({})).toContain('  🤖 Agent:');
   });
 
@@ -338,14 +346,22 @@ describe('sessionStart', () => {
           [cadence]: '{ "welcome": "pending" }',
           [`${RUNTIME_DIR}/version.json`]: JSON.stringify({
             plugin: pluginName(),
-            migratedFrom: { plugin: 'old-plugin', home: '/Users/ada/Agents/Old', name: 'Ada', at: '2026-11-14', note: 'reports/plans/move.md' }
+            migratedFrom: {
+              plugin: 'old-plugin',
+              home: '/Users/ada/Agents/Old',
+              name: 'Ada',
+              at: '2026-11-14',
+              note: 'reports/plans/move.md'
+            }
           })
         }),
       () => sessionStart()
     );
     expect(result.systemMessage).toContain('first session since the move');
     expect(result.additionalContext).toContain('## First Session Since the Move');
-    expect(result.additionalContext).toContain('copied here from `/Users/ada/Agents/Old` on 2026-11-14, where the agent was Ada');
+    expect(result.additionalContext).toContain(
+      'copied here from `/Users/ada/Agents/Old` on 2026-11-14, where the agent was Ada'
+    );
     expect(result.additionalContext).toContain('from `reports/plans/move.md`');
   });
 
@@ -419,12 +435,7 @@ describe('sessionStart', () => {
         const home = process.env.AGENT_HOME ?? '';
         const out = execFileSync(
           'bun',
-          [
-            resolve(FOLDERS.ROOT, CLI_FILE),
-            'session-start',
-            '--hook-protocol=claude',
-            `--home=${home}`
-          ],
+          [resolve(FOLDERS.ROOT, CLI_FILE), 'session-start', '--hook-protocol=claude', `--home=${home}`],
           {
             cwd: home,
             env: { ...process.env, CLAUDE_CODE_ENTRYPOINT: entrypoint },
