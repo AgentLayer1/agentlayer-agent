@@ -132,6 +132,6 @@ Licensed under the [Apache License, Version 2.0](./LICENSE). `agentlayer` is © 
 
 <a href="https://agentlayer.one"><img src="assets/agentlayer-logo.png" alt="AgentLayer" height="40" /></a>
 
-**Built by [AgentLayer](https://agentlayer.one)** · *An agent that remembers. In a folder you own.*
+**Built by [AgentLayer](https://agentlayer.one)** · *Change models. Keep the brain.*
 
 </div>
