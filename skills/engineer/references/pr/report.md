@@ -25,6 +25,14 @@ The model writes one data file. A script validates it and renders both: the page
 
    Use the `path` field `report_write` returns, not `relPath`, which is relative to `reports/`. It writes nothing when the card is missing or the data fails; fix the cause and run it again. To change a saved report, `Edit` the data (never rewrite it) and run `write` again. `pr-report.ts check <page>` re-validates a page later.
 
+6. Once the operator has started pasting (or asks where they left off), mark what is already on GitHub. Save the `github_pr_comments` result for the PR into the scratch folder as it is, then:
+
+   ```bash
+   bun "<skill dir>/scripts/pr-report.ts" sync "<data path>" "<saved comments path>" "<the operator's GitHub login>"
+   ```
+
+   It matches each of the operator's inline comments to a finding (same text first, then the nearest line in the finding's file within three lines, or the operator's reply on the thread a `raisedBy` finding answers), writes each match's `github` field (`pending` while its review is unsubmitted, `posted` once it is, `stale` when the text differs from the finding's `comment`), clears it from findings no comment matches, and prints the counts and any comment it could not place. Run `write` again. The page folds a finding that is on GitHub behind a pending or posted badge, keeps a stale one open to re-paste, and adds a filter for what is left to paste; the card tags each line and counts them. Keep finding ids stable once the operator has started pasting, even when a severity change breaks the page order: their drafts cite the numbers.
+
 ## Both kinds
 
 ```yaml
@@ -93,7 +101,8 @@ outcome:                           # the outcome lane's probes, when it ran
   pr: the tests PR number, once it is open
 caseAgainst: { strongest, threeMonths, cut }
 findings: [{ id, priorId, pr, severity: blocker | fix-before-merge | nit | question, topic: tests | lint, title, anchor, lanes, principle, introduced,
-             raisedBy: { who, url }, scenario: [3–5 steps], diagram, snippet, proof: [{ anchor | source, fact }], failure, evidence, comment }]
+             raisedBy: { who, url }, scenario: [3–5 steps], diagram, snippet, proof: [{ anchor | source, fact }], failure, evidence, comment,
+             github: { state: pending | posted, url, stale } }]   # written by `sync`, never by hand
 files: [{ path, class: risk | logic | mechanical, concern, summary, adds, dels, hunks: [{ lines, text }] }]
 conversation: [{ who, kind: person | bot, url, anchor, point, state: open | partly | fixed | answered | unanswered | wrong | outdated, finding, note, reply }]
 verifiedClean: [three to eight facts]

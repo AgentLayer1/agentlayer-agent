@@ -98,4 +98,6 @@ Stacked PRs are reviewed as one solution from the edge (foundation Step 0), so t
    4. `git -C "<worktree>" switch <namespace>/pr-<n>-review`, back to the clean PR head, then the usual teardown, which removes the review branch as it would on any run. The tests branch stays, tracking its remote: the open PR lives on it, and follow-ups to it are the operator's.
    5. `Edit` the report data to set `outcome.branch` and `outcome.pr` and update the paste text to name the tests PR, then run `write` again (comment style → A failing probe), so what the operator pastes next already links it.
 
+**Where the operator left off.** Once they have started pasting into a GitHub review, or ask which comments are pending or posted, fetch `github_pr_comments`, save it as it is, and run `sync` then `write` ([PR report](../pr/report.md) → Writing it, step 6). Answer from the counts it prints, and name any finding marked stale: its pasted text is older than the page.
+
 **Reply:** in chat, after the report is saved: the banner, the verdict line, the top three items with anchors, the probe line (`Probes: <n> hold · <n> fail · <n> not run on the head`), the checks that did not run, the worktree line (`removed <path>` or `kept <path> (<reason>)`), the page path, and, when step 6 has one, the tests-PR offer as its last line. Nothing else. Do not repeat the report.
