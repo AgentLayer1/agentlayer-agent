@@ -1,0 +1,172 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { findSession, inScope, readSessions, type SessionStores } from '@/hosts/sessions';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const PROJECT = '/work/acme';
+const OTHER = '/work/other';
+const SINCE = Date.parse('2026-06-09T12:00:00Z');
+
+const jsonl = (records: unknown[]): string => `${records.map((record) => JSON.stringify(record)).join('\n')}\n`;
+
+const write = (path: string, body: string): void => {
+  mkdirSync(join(path, '..'), { recursive: true });
+  writeFileSync(path, body);
+};
+
+let root = '';
+let stores: SessionStores;
+
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), 'host-sessions-'));
+  stores = { claude: join(root, 'claude'), codex: join(root, 'codex'), antigravity: join(root, 'antigravity') };
+
+  const claudeRecords = (cwd: string, at: string) => [
+    { type: 'ai-title', aiTitle: 'Fix the exporter' },
+    {
+      type: 'user',
+      cwd,
+      gitBranch: 'ada/exporter',
+      timestamp: '2026-06-10T09:00:00Z',
+      message: { content: 'fix the exporter' }
+    },
+    {
+      type: 'assistant',
+      cwd,
+      timestamp: at,
+      message: { content: [{ type: 'text', text: 'Fixed and tested.' }] }
+    }
+  ];
+  write(join(stores.claude, '-work-acme', 'aaaa1111.jsonl'), jsonl(claudeRecords(PROJECT, '2026-06-10T10:00:00Z')));
+  write(join(stores.claude, '-work-other', 'bbbb2222.jsonl'), jsonl(claudeRecords(OTHER, '2026-06-10T10:00:00Z')));
+  write(
+    join(stores.claude, '-work-acme', 'agent-cccc3333.jsonl'),
+    jsonl(claudeRecords(PROJECT, '2026-06-10T10:00:00Z'))
+  );
+
+  const codexRecords = (id: string, threadSource: unknown, at: string) => [
+    {
+      timestamp: '2026-06-10T08:00:00Z',
+      type: 'session_meta',
+      payload: {
+        id,
+        timestamp: '2026-06-10T08:00:00Z',
+        cwd: `${PROJECT}-billing`,
+        thread_source: threadSource,
+        git: { branch: 'ada/billing' }
+      }
+    },
+    { timestamp: '2026-06-10T08:00:01Z', type: 'turn_context', payload: { model: 'gpt-test' } },
+    {
+      timestamp: '2026-06-10T08:00:02Z',
+      type: 'response_item',
+      payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'add the invoice total' }] }
+    },
+    {
+      timestamp: at,
+      type: 'response_item',
+      payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Added it.' }] }
+    }
+  ];
+  const day = join(stores.codex, 'sessions', '2026', '06', '10');
+  write(
+    join(day, 'rollout-2026-06-10T08-00-00-dddd4444.jsonl'),
+    jsonl(codexRecords('dddd4444', 'user', '2026-06-10T11:00:00Z'))
+  );
+  write(
+    join(day, 'rollout-2026-06-10T08-05-00-eeee5555.jsonl'),
+    jsonl(codexRecords('eeee5555', { subagent: { thread_spawn: { depth: 1 } } }, '2026-06-10T11:30:00Z'))
+  );
+  write(
+    join(stores.codex, 'session_index.jsonl'),
+    jsonl([
+      { id: 'dddd4444', thread_name: 'Old name', updated_at: '2026-06-10T08:00:00Z' },
+      { id: 'dddd4444', thread_name: 'Invoice total', updated_at: '2026-06-10T09:00:00Z' }
+    ])
+  );
+
+  write(
+    join(stores.antigravity, 'brain', 'ffff6666', '.system_generated', 'logs', 'transcript_full.jsonl'),
+    jsonl([
+      { type: 'USER_INPUT', created_at: '2026-06-10T07:00:00Z', content: '<USER_REQUEST>\nwho am i\n</USER_REQUEST>' },
+      { type: 'PLANNER_RESPONSE', created_at: '2026-06-10T07:30:00Z', content: 'You are Ada.', model: 'gemini-test' }
+    ])
+  );
+  write(
+    join(stores.antigravity, 'history.jsonl'),
+    jsonl([{ display: 'who am i', timestamp: 1, workspace: PROJECT, conversationId: 'ffff6666' }])
+  );
+});
+
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe('readSessions', () => {
+  test("every host's in-scope sessions come back newest first, each with its own resume command", () => {
+    const sessions = readSessions({ since: SINCE, scopes: [PROJECT], stores });
+    expect(sessions.map((session) => [session.host, session.id, session.resume])).toEqual([
+      ['codex', 'dddd4444', 'codex resume dddd4444'],
+      ['claude', 'aaaa1111', 'claude --resume aaaa1111'],
+      ['antigravity', 'ffff6666', 'agy --resume ffff6666']
+    ]);
+  });
+
+  test('each host fills in its folder, branch, title and turns from its own store', () => {
+    const byHost = new Map(
+      readSessions({ since: SINCE, scopes: [PROJECT], stores }).map((session) => [session.host, session])
+    );
+    expect(byHost.get('claude')).toMatchObject({ cwd: PROJECT, branch: 'ada/exporter', title: 'Fix the exporter' });
+    expect(byHost.get('codex')).toMatchObject({
+      cwd: `${PROJECT}-billing`,
+      branch: 'ada/billing',
+      title: 'Invoice total'
+    });
+    expect(byHost.get('antigravity')).toMatchObject({ cwd: PROJECT, branch: null, title: null });
+    expect(byHost.get('antigravity')?.turns.map((turn) => turn.text)).toEqual(['who am i', 'You are Ada.']);
+    expect(byHost.get('codex')?.turns.map((turn) => turn.role)).toEqual(['user', 'assistant']);
+  });
+
+  test('a session last active before the window is left out, however recent its file', () => {
+    const late = Date.parse('2026-06-10T10:30:00Z');
+    expect(readSessions({ since: late, scopes: [PROJECT], stores }).map((session) => session.id)).toEqual(['dddd4444']);
+  });
+
+  test('no scope reads every folder; subagent threads and transcripts never count', () => {
+    const ids = readSessions({ since: SINCE, scopes: null, stores }).map((session) => session.id);
+    expect(ids.sort()).toEqual(['aaaa1111', 'bbbb2222', 'dddd4444', 'ffff6666']);
+  });
+
+  test('a host with no store on this machine contributes nothing', () => {
+    const missing = { ...stores, codex: join(root, 'absent'), antigravity: join(root, 'absent') };
+    expect(readSessions({ since: SINCE, scopes: null, stores: missing }).map((session) => session.host)).toEqual([
+      'claude',
+      'claude'
+    ]);
+  });
+});
+
+describe('inScope', () => {
+  test('a scope claims itself, folders beneath it and name-extending siblings, never a longer name', () => {
+    expect(inScope('/work/acme', ['/work/acme'])).toBe(true);
+    expect(inScope('/work/acme/web', ['/work/acme'])).toBe(true);
+    expect(inScope('/work/acme-billing', ['/work/acme'])).toBe(true);
+    expect(inScope('/work/acmeweb', ['/work/acme'])).toBe(false);
+    expect(inScope(null, ['/work/acme'])).toBe(false);
+    expect(inScope(null, null)).toBe(true);
+  });
+});
+
+describe('findSession', () => {
+  test('finds a session by id on whichever host ran it', () => {
+    expect(findSession('aaaa1111', stores)?.host).toBe('claude');
+    expect(findSession('dddd4444', stores)?.host).toBe('codex');
+    expect(findSession('ffff6666', stores)?.host).toBe('antigravity');
+    expect(findSession('9999aaaa', stores)).toBeNull();
+  });
+
+  test('an id carrying path characters is refused', () => {
+    expect(findSession('../aaaa1111', stores)).toBeNull();
+  });
+});
