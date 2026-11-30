@@ -52,6 +52,43 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.2.6] - 2026-11-30
+
+The session radar and find-session see every host, and a PR review page shows what is already on
+GitHub and where each comment goes.
+
+### Added
+- The session radar (checkpoint all, the dashboard, the briefing and sync) lists Codex and
+  Antigravity sessions beside Claude Code's, each with its host and the command that resumes it.
+  Antigravity's cards carry no title or branch, since its sessions record neither.
+- find-session searches Codex and Antigravity sessions by their turns and hands back the resume
+  command for whichever host ran the session, brain hits included. With no time window, those two
+  hosts are searched back 60 days and the output says so.
+- A PR review page marks each finding pending, posted or stale on GitHub: `pr-report.ts sync`
+  matches your comments to findings, folds the ones already posted behind a badge, and filters
+  what is left to paste.
+- On a single PR, each comment box names where its comment goes: the file, line and side, a reply
+  on the reviewer's thread, or a new comment on the Conversation tab.
+- A session block's header ends with what saved it (session end, pre-compact, turn end, the
+  waiting list, or queued behind a held lock), so a missing session can be traced to its route.
+
+### Changed
+- The radar reads Claude Code sessions through capture's own parser: the heartbeat's runs and an
+  ask's exchange never reach a card, and a prompt made of several text blocks is one turn, as
+  capture keeps it.
+- A Codex or Antigravity session file the reader can't read is warned about once per host and
+  reason, in stderr and the home's log, instead of dropped silently.
+- The plugin's description in every host's directory opens with "Change models. Keep the brain."
+  and says the memory stays in files on your computer while what a session reads goes to your model
+  provider, replacing "All data stays local".
+
+### Fixed
+- A heartbeat tab no longer shows on the session radar as a session waiting on you.
+- find-session no longer crashes on an Antigravity conversation folder with no transcript yet.
+
+### Upgrade
+None — code-only, no bun install or HOME changes.
+
 ## [1.2.5] - 2026-11-30
 
 A project's folder one click away in the cmux sidebar, a corrected PR description on the replies
