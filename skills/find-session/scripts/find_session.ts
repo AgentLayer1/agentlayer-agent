@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 /**
  * Find past sessions whose content holds the given search terms, in two places:
- * Claude Code's transcripts (~/.claude/projects/<encoded-cwd>/<session-id>.jsonl),
- * which can be resumed, and the brain's session logs (<home>/knowledge/raw/sessions),
- * which outlive any one tool or folder and can be read back into context.
+ * each host's own sessions (Claude Code's transcripts, Codex's rollouts, Antigravity's
+ * conversations), which its host can resume, and the brain's session logs
+ * (<home>/knowledge/raw/sessions), which outlive any one tool or folder and can be read
+ * back into context.
  *
  * For each hit it extracts the signals that separate "worked on it" from
  * "mentioned it": distinct cwds (worktree roaming), title, per-term hit counts,
@@ -15,6 +16,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import type { HostName } from '../../../src/hosts/contract';
+import { resumeCommand } from '../../../src/hosts/resume';
+import { type HostSession, readSessions } from '../../../src/hosts/sessions';
 import { ownDataDir } from '../../../src/shared/naming';
 import { searchBrain } from './brain';
 
@@ -41,6 +45,8 @@ interface SessionRecord {
 
 interface MatchInfo {
   session_id: string;
+  host: HostName;
+  resume: string;
   file: string;
   title: string | null;
   started: string | null;
@@ -179,8 +185,11 @@ const buildMatch = (path: string, raw: string, hits: Record<string, number>, low
     )
   ];
 
+  const id = basename(path).replace(/\.jsonl$/, '');
   return {
-    session_id: basename(path).replace(/\.jsonl$/, ''),
+    session_id: id,
+    host: 'claude',
+    resume: resumeCommand('claude', id),
     file: path,
     title: customTitle ?? aiTitle ?? null,
     started: timestamps[0] ?? null,
@@ -273,13 +282,58 @@ const matches = transcripts
       second.total_hits - first.total_hits || (second.last_timestamp ?? '').localeCompare(first.last_timestamp ?? '')
   );
 
+// Codex's and Antigravity's files embed the home's instructions in every session, so only their turns are searched.
+const otherHosts = readSessions({ since: cutoffMs ?? 0, scopes, hosts: ['codex', 'antigravity'] });
+const otherMatch = (session: HostSession): MatchInfo[] => {
+  const prompts = session.turns.filter((turn) => turn.role === 'user').map((turn) => turn.text);
+  const lowered = session.turns
+    .map((turn) => turn.text)
+    .join('\n')
+    .toLowerCase();
+  const hits = Object.fromEntries(
+    loweredTerms.map((term) => [term, countOccurrences(lowered, term)] as const).filter(([, count]) => count > 0)
+  );
+  if (Object.keys(hits).length === 0 || prompts.length === 0) {
+    return [];
+  }
+  const loweredPrompts = prompts.join('\n').toLowerCase();
+  return [
+    {
+      session_id: session.id,
+      host: session.host,
+      resume: session.resume,
+      file: session.file,
+      title: session.title,
+      started: session.started,
+      last_timestamp: session.lastTimestamp,
+      cwds: session.cwd === null ? [] : [session.cwd],
+      git_branches: session.branch === null ? [] : [session.branch],
+      first_user_msg: clip(prompts[0], USER_SNIPPET),
+      slash_commands: [],
+      user_turns: prompts.length,
+      hits,
+      total_hits: Object.values(hits).reduce((sum, count) => sum + count, 0),
+      terms_in_user_prompts: loweredTerms.filter((term) => loweredPrompts.includes(term))
+    }
+  ];
+};
+const allMatches = [...matches, ...otherHosts.flatMap(otherMatch)].sort(
+  (first, second) =>
+    second.total_hits - first.total_hits || (second.last_timestamp ?? '').localeCompare(first.last_timestamp ?? '')
+);
+
 const knowledge = process.env.AGENT_KNOWLEDGE?.trim() || (agentHome ? join(agentHome, 'knowledge') : null);
 const since = cutoffMs === null ? null : new Date(cutoffMs).toISOString().slice(0, 10);
 // A prefix match, since older captures recorded only the first 8 characters of an id.
-const brain = (knowledge ? searchBrain(join(knowledge, 'raw', 'sessions'), loweredTerms, since) : []).map((match) => ({
-  ...match,
-  transcript: transcripts.find((path) => basename(path).startsWith(match.session_id)) ?? null
-}));
+const brain = (knowledge ? searchBrain(join(knowledge, 'raw', 'sessions'), loweredTerms, since) : []).map((match) => {
+  const claude = transcripts.find((path) => basename(path).startsWith(match.session_id));
+  const other = otherHosts.find((session) => session.id.startsWith(match.session_id));
+  return {
+    ...match,
+    transcript: claude ?? other?.file ?? null,
+    resume: claude ? resumeCommand('claude', basename(claude).replace(/\.jsonl$/, '')) : (other?.resume ?? null)
+  };
+});
 
 process.stdout.write(
   JSON.stringify(
@@ -287,9 +341,9 @@ process.stdout.write(
       terms: loweredTerms,
       scope: scopes?.join(',') ?? 'all',
       window_hours: hours,
-      matched: matches.length,
-      truncated: matches.length > MAX_RESULTS,
-      sessions: matches.slice(0, MAX_RESULTS),
+      matched: allMatches.length,
+      truncated: allMatches.length > MAX_RESULTS,
+      sessions: allMatches.slice(0, MAX_RESULTS),
       brain_matched: brain.length,
       brain: brain.slice(0, MAX_RESULTS)
     },

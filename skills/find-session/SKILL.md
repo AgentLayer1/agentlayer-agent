@@ -7,13 +7,15 @@ allowed-tools: Bash, Read, AskUserQuestion
 # find-session — locate a session by its content
 
 The operator remembers the work, not the session id. This skill turns "the session that
-was reworking the dashboard radar" into `claude --resume <id>`, or into its notes in
-context when it can't be resumed from here. Notes are how a session carries across hosts: one
+was reworking the dashboard radar" into the command that resumes it (`claude --resume <id>`,
+`codex resume <id>`, `agy --resume <id>`), or into its notes in context. Notes are how a session carries across hosts: one
 started in Claude Code continues in Codex or Antigravity, and the other way round. It searches
 two places:
 
-- **Claude Code's transcripts** (`~/.claude/projects/`): resumable, but filed under the
-  folder a session started in, and kept only by that tool.
+- **Each host's own sessions** (Claude Code's transcripts, Codex's rollouts, Antigravity's
+  conversations): each resumable by its own host, and kept only by that tool. Codex's and
+  Antigravity's are searched by their turns only, since their files carry the home's
+  instructions in every session.
 - **The brain's session logs** (`<home>/knowledge/raw/sessions/`): every captured session,
   whichever tool or folder it ran in, including sessions from before a home moved. Never
   pruned, so this is the history that lasts.
@@ -50,15 +52,16 @@ bun "${CLAUDE_SKILL_DIR}/scripts/find_session.ts" "<term>" "<term2>" ...
   before declaring it not found.
 - Output is JSON sorted by raw hit count — **that sort is a starting point, not the
   answer** (Step 3). Two lists:
-  - `sessions`: transcript hits in scope. Each carries `title` (operator's `/rename` wins
+  - `sessions`: session hits in scope, from every host. Each carries `host`, `resume` (the
+    command its host resumes it with), `title` (operator's `/rename` wins
     over the auto-title), `started` / `last_timestamp`, `cwds` (every directory the session
     roamed into), `git_branches`, `first_user_msg`, `slash_commands`, `hits` per term,
     `terms_in_user_prompts` (which terms appear in the operator's own messages).
   - `brain`: session-log hits in this home, whatever the scope. Each carries `host` (the
     host it ran in: `claude`, `codex` or `antigravity`; null on old captures),
     `first_date` / `last_date`, `first_user_msg`, `slash_commands`, `hits`,
-    `terms_in_user_prompts`, `transcript` (its `.jsonl` path anywhere on this machine, or
-    null), and `blocks`: each captured entry as `file`, `start_line`, `end_line`, `date`,
+    `terms_in_user_prompts`, `transcript` (its session file anywhere on this machine, or
+    null), `resume` (its host's command when that file is found, else null), and `blocks`: each captured entry as `file`, `start_line`, `end_line`, `date`,
     `turns` and its own `hits`.
   - The same session can appear in both; treat it as one candidate.
 
@@ -104,17 +107,16 @@ operator described; if that's not conclusive, read the transcript's tail
 verification, put the choice to the operator via `AskUserQuestion` — label = title,
 description = when it ran + what distinguishes it.
 
-Where it ran and where you run decide the action. Only Claude Code's transcripts are resumable
-here, and only from Claude Code; every other case continues through the session's notes.
+A session resumes in the host that ran it, with its `resume` command, which the operator runs
+in a terminal; from any other host, it continues through its notes instead.
 
-- **You run in Claude Code, and its transcript is under the current folder:** hand back
-  `claude --resume <id>`, as below.
-- **You run in Claude Code, and its transcript is only under another folder** (a home that
-  moved, a code repo): it resumes only from that folder (`cd <folder> && claude --resume <id>`),
-  and an old home reopens on whatever plugin it had. Offer that, and offer loading its notes
-  instead (next bullet).
-- **Anything else** (you run in Codex or Antigravity, the session ran in one of them, or its
-  transcript is gone): ask with `AskUserQuestion`, "Load this session's notes into context?",
+- **Its session file is found** (`resume` is set): hand back `resume`, as below. When the session
+  started in another folder (its first `cwds` entry), prefix `cd <that folder> && `: a Claude Code
+  session resumes only from its own folder, and an old home reopens on whatever plugin it had.
+  When it ran in another host than the one you run in, say so, and offer loading its notes
+  here too (next bullet).
+- **No session file** (`resume` is null: its host pruned it, or it ran on another machine), or the
+  operator would rather carry on here: ask with `AskUserQuestion`, "Load this session's notes into context?",
   naming the host it ran in (`host`). On yes, read its `blocks` with `Read` (`offset` =
   `start_line`, `limit` = `end_line - start_line + 1`), the block with the most hits first,
   then offer the rest in date order rather than loading them all; a long session can fill the
@@ -132,10 +134,10 @@ Found it: **<session-id>** — "<title>"
 - **What it did:** <2–3 sentences: the original ask, the work done, how it ended>
 - **Where it roamed:** <worktree/repo dirs, when load-bearing>
 
-claude --resume <session-id>
+<resume>
 ```
 
-(or, with nothing to resume here, the load offer in place of the command)
+(or, with nothing to resume, the load offer in place of the command)
 
 Then one honest line on the **boundary** of what the session contains — e.g. "ends at the
 commit; the PR itself was opened elsewhere" — so the operator isn't surprised on resume.

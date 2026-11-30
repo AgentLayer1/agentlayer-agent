@@ -1,4 +1,4 @@
-import type { HostName } from '@/hosts/contract';
+import { HOST_NAMES, type HostName } from '@/hosts/contract';
 import { resumeCommand } from '@/hosts/resume';
 import { EXTRACTORS } from '@/hosts/transcripts';
 import type { TranscriptTurn } from '@/knowledge/types';
@@ -56,6 +56,10 @@ export interface ReadOptions {
    * Folders a session must have run in or beneath; null reads every session.
    */
   scopes: readonly string[] | null;
+  /**
+   * The hosts to read; every host when left out.
+   */
+  hosts?: readonly HostName[];
   stores?: SessionStores;
 }
 
@@ -329,11 +333,14 @@ const readAntigravity = (path: string, id: string, workspaces: Map<string, strin
 
 const antigravitySessions = (store: string, { since, scopes }: ReadOptions): HostSession[] => {
   const workspaces = antigravityWorkspaces(store);
-  return entries(join(store, 'brain'))
-    .map((id) => ({ id, path: antigravityTranscript(store, id) }))
-    .filter(({ path }) => mtimeOf(path) >= since)
-    .map(({ id, path }) => readAntigravity(path, id, workspaces))
-    .filter((session) => inScope(session.cwd, scopes));
+  return (
+    entries(join(store, 'brain'))
+      .map((id) => ({ id, path: antigravityTranscript(store, id) }))
+      // A conversation folder can hold no transcript yet.
+      .filter(({ path }) => existsSync(path) && mtimeOf(path) >= since)
+      .map(({ id, path }) => readAntigravity(path, id, workspaces))
+      .filter((session) => inScope(session.cwd, scopes))
+  );
 };
 
 // ── Every host ───────────────────────────────────────────────────────
@@ -344,11 +351,13 @@ const antigravitySessions = (store: string, { since, scopes }: ReadOptions): Hos
  */
 export const readSessions = (options: ReadOptions): HostSession[] => {
   const stores = options.stores ?? defaultStores();
-  return [
-    ...claudeSessions(stores.claude, options),
-    ...codexSessions(stores.codex, options),
-    ...antigravitySessions(stores.antigravity, options)
-  ]
+  const readers: Record<HostName, () => HostSession[]> = {
+    claude: () => claudeSessions(stores.claude, options),
+    codex: () => codexSessions(stores.codex, options),
+    antigravity: () => antigravitySessions(stores.antigravity, options)
+  };
+  return (options.hosts ?? HOST_NAMES)
+    .flatMap((host) => readers[host]())
     .filter((session) => session.lastActive >= options.since)
     .sort((first, second) => second.lastActive - first.lastActive);
 };

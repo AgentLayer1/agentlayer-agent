@@ -97,6 +97,8 @@ beforeAll(() => {
     join(stores.antigravity, 'history.jsonl'),
     jsonl([{ display: 'who am i', timestamp: 1, workspace: PROJECT, conversationId: 'ffff6666' }])
   );
+
+  mkdirSync(join(stores.antigravity, 'brain', 'gggg7777'), { recursive: true });
 });
 
 afterAll(() => {
@@ -136,6 +138,11 @@ describe('readSessions', () => {
   test('no scope reads every folder; subagent threads and transcripts never count', () => {
     const ids = readSessions({ since: SINCE, scopes: null, stores }).map((session) => session.id);
     expect(ids.sort()).toEqual(['aaaa1111', 'bbbb2222', 'dddd4444', 'ffff6666']);
+  });
+
+  test('with no window, a conversation folder holding no transcript yet is skipped', () => {
+    const ids = readSessions({ since: 0, scopes: null, stores, hosts: ['antigravity'] }).map((session) => session.id);
+    expect(ids).toEqual(['ffff6666']);
   });
 
   test('a host with no store on this machine contributes nothing', () => {
