@@ -133,6 +133,7 @@ notChecked: [what was skipped and why]
 ```yaml
 summary: the intro
 sinceLast: [what changed since the report this one supersedes]
+proposedDescription: paste text, the whole PR description to apply before the replies
 threads: [{ id, url, where: inline | conversation | review, anchor, reviewer, bot, outdated, pr, point, quote, status: to-post | follow-up | posted, reply }]
 ownFindings: [{ title, anchor, detail, comment }]
 commits: [{ subject, body }]
@@ -140,6 +141,7 @@ resolveOnly: [{ anchor, topic, why }]
 stillOpen: [items]
 ```
 
+- **proposedDescription** appears when the fixes leave a sentence of the PR description untrue: the whole replacement body per [handoff](../handoff.md). The page shows it above the threads, since a reply that says the description changed is pasted only after it is applied.
 - **sinceLast** appears on a re-run: the threads new, answered or fixed since the superseded report, one line each. The card shows it, so the next run reads it without opening the page.
 - **summary**, one or two sentences: paste each reply on the thread it links to; what "done" means (the branch and sha the fixes sit on, or "in the working tree, not committed"); that outdated threads still get a reply so the record is complete. A re-run names the report it supersedes here.
 - **threads** run in PR scroll order: inline threads in the file order `github_pr_view` lists `files`, then by line, then conversation comments, then review bodies. A stack reviewed together is one report: each thread carries its `pr`, bottom of the stack first.

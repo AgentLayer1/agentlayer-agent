@@ -293,4 +293,11 @@ describe('pr-report page', () => {
     expect(document.querySelectorAll('a[href^="javascript:"]')).toHaveLength(0);
     expect(document.querySelector('a[href="https://github.com/acme/shop/pull/52#discussion_r1"]')).not.toBeNull();
   });
+
+  test('a replies page shows a proposed description to copy above the threads', () => {
+    const { errors, document, count } = open(renderPage(TEMPLATE, { ...replies, proposedDescription: '## Why\n\nIt holds stock.' }));
+    expect(errors).toEqual([]);
+    expect(count('section#description .paste button.copy')).toBe(1);
+    expect(document.querySelector('section#description')?.compareDocumentPosition(document.querySelector('section#threads') as Node)).toBe(4);
+  });
 });

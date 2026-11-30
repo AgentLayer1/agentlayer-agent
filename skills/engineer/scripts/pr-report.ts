@@ -51,7 +51,7 @@ const KEYS = {
     'verdict', 'risk', 'riskWhy', 'size', 'sizeBy', 'outcomeSkipped', 'executed', 'sinceReview', 'description', 'lookAt', 'skim', 'decisions', 'asked', 'callTree', 'explanation', 'flows', 'walkTree',
     'behavior', 'holdQuestions', 'architecture', 'outcome', 'caseAgainst', 'findings', 'files', 'conversation', 'verifiedClean', 'summaryComment', 'noticed', 'dropped', 'notChecked'
   ],
-  replies: ['sinceLast', 'threads', 'ownFindings', 'commits', 'resolveOnly', 'stillOpen'],
+  replies: ['sinceLast', 'proposedDescription', 'threads', 'ownFindings', 'commits', 'resolveOnly', 'stillOpen'],
   pr: ['number', 'title', 'author', 'repo', 'head', 'base', 'adds', 'dels'],
   stack: ['number', 'title', 'head', 'current'],
   check: ['check', 'result', 'notes'],
@@ -525,7 +525,8 @@ const repliesErrors = (data: Row): string[] => {
     ...rowErrors(data.commits, 'commits', KEYS.commit, (row, at) => [...textErrors(row, ['subject'], at), ...oneLineErrors(row, ['subject'], at)]),
     ...rowErrors(data.resolveOnly, 'resolveOnly', KEYS.resolveOnly, (row, at) => [...textErrors(row, ['topic', 'why'], at), ...optionalAnchor(row.anchor, `${at}.anchor`)]),
     ...textListErrors(data.stillOpen, 'stillOpen'),
-    ...textListErrors(data.sinceLast, 'sinceLast')
+    ...textListErrors(data.sinceLast, 'sinceLast'),
+    ...optionalTextErrors(data, ['proposedDescription'], '')
   ];
 };
 
@@ -566,7 +567,8 @@ const diagramsOf = (data: Row): ReportCheck['diagrams'] => {
     ...rows(data.flows).map((flow) => ({ label: `flow "${text(flow.title)}"`, source: flow.diagram })),
     ...rows(data.findings).map((finding) => ({ label: `finding ${String(finding.id)}`, source: finding.diagram })),
     ...['components', 'today', 'target'].map((key) => ({ label: `architecture.${key}`, source: isRecord(arch[key]) ? arch[key].diagram : undefined })),
-    ...mermaidBlocks(description.proposed).map((source, index) => ({ label: `description.proposed diagram ${index + 1}`, source }))
+    ...mermaidBlocks(description.proposed).map((source, index) => ({ label: `description.proposed diagram ${index + 1}`, source })),
+    ...mermaidBlocks(data.proposedDescription).map((source, index) => ({ label: `proposedDescription diagram ${index + 1}`, source }))
   ]
     .filter((diagram) => isText(diagram.source))
     .map((diagram) => ({ label: diagram.label, source: text(diagram.source) }));

@@ -96,6 +96,11 @@ describe('validate', () => {
     expect(validate(replies()).errors).toEqual([]);
   });
 
+  test('a replies report carries an optional proposed description as text', () => {
+    expect(validate({ ...replies(), proposedDescription: '## Why\n\nIt holds stock.' }).errors).toEqual([]);
+    expect(validate({ ...replies(), proposedDescription: 3 }).errors).toEqual(['proposedDescription must be text']);
+  });
+
   test('a thread still to post needs its reply', () => {
     expect(validate(withThread(replies(), { reply: '' })).errors).toEqual(['threads[0].reply must be non-empty text unless the thread is posted']);
   });

@@ -1298,6 +1298,8 @@
       filterBar([["all", `all ${threads.length}`], ["to-post", `to post ${count("to-post")}`], ["follow-up", `follow-up ${count("follow-up")}`], ["posted", `posted ${count("posted")}`]], drawThreads),
       threadList);
 
+    const proposedDescription = DATA.proposedDescription ? section("description", "PR description to apply first", "The fixes left a sentence of the current description untrue. Apply this before pasting the replies, so they match the PR as it reads.",
+      paste("Markdown for the PR body", DATA.proposedDescription)) : null;
     const own = list(DATA.ownFindings).length ? section("own", "Found on my own", "From the self-pass over the diff.",
       DATA.ownFindings.map((finding) => item("fix-before-merge", true, null,
         [h("span", { class: "title" }, finding.title), anchorLink(finding.anchor)],
@@ -1307,7 +1309,7 @@
     const resolve = list(DATA.resolveOnly).length ? section("resolve", "Just needs Resolve", null,
       h("div", { class: "card" }, h("ul", { class: "plain" }, DATA.resolveOnly.map((entry) => h("li", {}, entry.anchor ? [anchorLink(entry.anchor), " "] : null, `${entry.topic} — ${entry.why}`))))) : null;
     const open = textList("open", "Still open", null, DATA.stillOpen);
-    return [threadsSection, own, commits, resolve, open, checksTable(), priorSection()];
+    return [proposedDescription, threadsSection, own, commits, resolve, open, checksTable(), priorSection()];
   };
 
   // ---------- page ----------
