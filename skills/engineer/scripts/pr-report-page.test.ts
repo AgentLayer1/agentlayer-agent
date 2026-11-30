@@ -191,7 +191,24 @@ describe('pr-report page', () => {
     expect(count('.pill.layer')).toBe(0);
     expect([...document.querySelectorAll('section#findings .filters button')].some((button) => button.textContent?.startsWith('to paste'))).toBe(false);
     expect(count('section#conversation .filters')).toBe(1);
-    expect(document.getElementById('finding-2')?.querySelector('.paste .label')?.textContent).toBe('Comment to paste');
+    expect(document.getElementById('finding-2')?.querySelector('.paste .label')?.textContent).toBe('Comment to post on src/web/checkout/errors.ts ↗');
+    expect(document.getElementById('finding-2')?.querySelector('.paste .label a')?.getAttribute('href')).toStartWith('https://github.com/acme/shop/pull/418/files');
+    expect(document.getElementById('finding-1')?.querySelector('.paste .label')?.textContent).toBe("Reply on @coderabbitai[bot]'s thread · open ↗");
+  });
+
+  test('a single PR names the file, line and side each comment goes on, and a review-body point as a new conversation comment', () => {
+    const { stack: _stack, ...data } = sample();
+    const findings = (Array.isArray(data.findings) ? data.findings : [])
+      .filter(isRecord)
+      .map(({ pr: _pr, ...finding }) =>
+        finding.id === 1
+          ? { ...finding, raisedBy: { who: 'grace', url: 'https://github.com/acme/shop/pull/418#pullrequestreview-3000000001' } }
+          : { ...finding, anchor: 'src/web/checkout/errors.ts:12-14' },
+      );
+    const { errors, document } = open(renderPage(TEMPLATE, { ...data, findings }));
+    expect(errors).toEqual([]);
+    expect(document.getElementById('finding-2')?.querySelector('.paste .label')?.textContent).toBe('Comment to post on errors.ts lines 12-14, right side ↗');
+    expect(document.getElementById('finding-1')?.querySelector('.paste .label')?.textContent).toBe('New comment on the Conversation tab, answering @grace · open ↗');
   });
 
   test('a paste box opens on its markdown as GitHub would render it, pasted markup stays text, and Raw shows the exact text', () => {

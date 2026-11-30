@@ -1068,7 +1068,16 @@
 
   const pasteLabel = (finding) => {
     const raised = finding.raisedBy;
-    if (!STACKED) { return raised ? `Reply on @${raised.who}'s thread` : (finding.severity === "question" ? "Question to paste" : "Comment to paste"); }
+    if (!STACKED) {
+      if (raised) {
+        return /#discussion_r/.test(raised.url || "")
+          ? [`Reply on @${raised.who}'s thread · `, link(raised.url, "open ↗")]
+          : [`New comment on the Conversation tab, answering @${raised.who} · `, link(raised.url, "open ↗")];
+      }
+      const [, path, start, end] = /^([^:]+)(?::(\d+)(?:-(\d+))?)?$/.exec(finding.anchor || "") || [];
+      const where = start ? `${path.split("/").pop()} ${end ? `lines ${start}-${end}` : `line ${start}`}, right side` : path;
+      return [finding.severity === "question" ? "Question to post on " : "Comment to post on ", filesLink(DATA.pr.number, finding.anchor, `${where} ↗`)];
+    }
     if (raised) { return [`Reply on @${raised.who}'s thread · `, link(raised.url, `#${prOfUrl(raised.url) || finding.pr} ↗`)]; }
     return [finding.severity === "question" ? "Question for " : "Comment for ", filesLink(finding.pr, finding.anchor, `#${finding.pr} ↗`)];
   };
