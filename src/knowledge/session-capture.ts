@@ -460,8 +460,8 @@ export async function drainDeferredCaptures(): Promise<void> {
 
 /**
  * Conversations a host with no session-end event has had in this home, kept until their transcript is saved: the
- * drain at every host's session start saves what a turn-end capture never reached (a short conversation, an
- * abandoned one, a turn that ended on a refusal).
+ * drain at every host's session start and session end saves what a turn-end capture never reached (a short
+ * conversation, an abandoned one, a turn that ended on a refusal).
  */
 interface OpenConversation {
   transcriptPath: string;
@@ -471,10 +471,13 @@ interface OpenConversation {
   ackedSize: number;
 }
 
-/** A transcript written to more recently than this is a conversation still going. */
-const ACTIVE_MS = 10 * 60_000;
+/**
+ * A transcript written to more recently than this may be mid-turn. A live conversation saved after it goes quiet
+ * loses nothing: the cursor carries its later turns into the next save.
+ */
+const ACTIVE_MS = 2 * 60_000;
 const RETIRE_MS = 14 * 24 * 60 * 60_000;
-/** The drain runs inside a session start, so what it can't reach waits for the next one. */
+/** The drain runs inside a session hook, so what it can't reach waits for the next one. */
 const DRAIN_BUDGET_MS = 3_000;
 
 const conversationsPath = (): string => resolve(FOLDERS.DATA, 'conversations', 'open.json');

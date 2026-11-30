@@ -202,8 +202,11 @@ export const runSessionCapture = async (flag: Flag): Promise<number> => {
   if (format !== undefined && !isHostName(format)) {
     throw new Error(`Unknown --format: ${format} (supported: ${HOST_NAMES.join(', ')})`);
   }
-  const { captureSession } = await import('@/knowledge/session-capture');
+  const { captureSession, drainOpenConversations } = await import('@/knowledge/session-capture');
   const result = await captureSession({ ...session, mode, format });
+  if (mode === 'session-end') {
+    await drainOpenConversations().catch((err: unknown) => log.error('open conversations not drained', err));
+  }
   if (host?.captureReply !== 'envelope') {
     console.log(JSON.stringify(result, null, 2));
     return 0;

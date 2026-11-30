@@ -6,8 +6,8 @@ import { todayDate } from '@/shared/date';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
 
 /**
- * A host with no session-end event records its conversations, and the drain at every session start saves what a
- * turn-end capture never reached.
+ * A host with no session-end event records its conversations, and the drain at every session start and end saves
+ * what a turn-end capture never reached.
  */
 const HOME = mkdtempSync(join(tmpdir(), 'open-conversations-'));
 const PRELOAD_HOME = process.env.AGENT_HOME;
@@ -84,6 +84,12 @@ describe('open conversations', () => {
     await capture.drainOpenConversations();
     expect(saved('live turn')).toBe(0);
     expect(open().live?.ackedSize).toBe(0);
+  });
+
+  test('a conversation quiet for a few minutes is saved by the next drain', async () => {
+    await record('short', transcript('short', 2, 3 * MINUTE));
+    await capture.drainOpenConversations();
+    expect(saved('short turn 2')).toBe(1);
   });
 
   test('one idle for two weeks with turns not yet saved is saved, then retired', async () => {

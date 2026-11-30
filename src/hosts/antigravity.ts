@@ -196,7 +196,7 @@ export const antigravityHost = {
     },
     capture: {
       level: 'partial',
-      note: "no session-end event: the hooks save every ten turns, and any host's next session start saves the rest; capture doesn't read which skill an Antigravity prompt ran, so an ask's exchange is saved like any other"
+      note: "no session-end event: the hooks save every ten turns, and any host's next session start or end saves the rest; capture doesn't read which skill an Antigravity prompt ran, so an ask's exchange is saved like any other"
     },
     guard: { level: 'yes' },
     rules: {
