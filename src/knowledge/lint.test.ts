@@ -98,8 +98,6 @@ describe('lint memory budget', () => {
     expect(report).toContain('§ Open Questions has 8 bullets (budget 7)');
     expect(report).toContain('§ Daily Memory has 2 bullet(s) over 150 chars');
     expect(report).toContain('§ Scratch Notes is 2.1KB (budget 2KB)');
-    expect(report, "an over-long Learnings bullet is the brain audit's, through self-review").not.toContain(
-      '§ Learnings'
-    );
+    expect(report, 'an over-long Learnings bullet is the brain audit\'s, through self-review').not.toContain('§ Learnings');
   });
 });

@@ -21,12 +21,7 @@ describe('role labels quoted inside a turn', () => {
       { role: 'assistant', content: 'Like this:\n\n**User:** no, search by name\n\n**Assistant:** Searching by name.' }
     ];
     writeFileSync(transcriptPath, turns.map((message) => JSON.stringify({ message })).join('\n'));
-    await captureSession({
-      transcriptPath,
-      cwd: FOLDERS.HOME,
-      sessionId: '1a2b3c4d-0000-4000-8000-00000000abcd',
-      mode: 'session-end'
-    });
+    await captureSession({ transcriptPath, cwd: FOLDERS.HOME, sessionId: '1a2b3c4d-0000-4000-8000-00000000abcd', mode: 'session-end' });
     const day = readFileSync(resolve(FOLDERS.SESSIONS, `${todayDate()}.md`), 'utf-8');
     expect(operatorTurns(day).map((turn) => turn.text)).toEqual(['How should a correction read?']);
   });

@@ -124,12 +124,7 @@ describe('captureSession', () => {
   test("the session's one-line briefing is redacted like its turns", async () => {
     const token = ['ghp', '_', 'A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8'].join('');
     const turns = [`use the token ${token} for the push`, 'done', 'next', 'ok'];
-    writeFileSync(
-      transcriptPath,
-      turns
-        .map((content, i) => JSON.stringify({ message: { role: i % 2 === 0 ? 'user' : 'assistant', content } }))
-        .join('\n')
-    );
+    writeFileSync(transcriptPath, turns.map((content, i) => JSON.stringify({ message: { role: i % 2 === 0 ? 'user' : 'assistant', content } })).join('\n'));
     const result = await captureSession({ transcriptPath, cwd: HOME, sessionId: 'briefcafe01', mode: 'session-end' });
     expect(result.saved).toBe(true);
     const index = readFileSync(SESSION_INDEX, 'utf-8');
@@ -139,16 +134,9 @@ describe('captureSession', () => {
 
   test('a token far into the first turn, behind collapsible whitespace, is redacted whole in the briefing', async () => {
     const key = ['AKIA', 'Z7Q3XK2MBNTW5RLP'].join('');
-    writeFileSync(
-      transcriptPath,
-      [`Hello ${' '.repeat(3_975)}${key} is the key`, 'ok']
-        .map((content, i) => JSON.stringify({ message: { role: i === 0 ? 'user' : 'assistant', content } }))
-        .join('\n')
-    );
+    writeFileSync(transcriptPath, [`Hello ${' '.repeat(3_975)}${key} is the key`, 'ok'].map((content, i) => JSON.stringify({ message: { role: i === 0 ? 'user' : 'assistant', content } })).join('\n'));
     await captureSession({ transcriptPath, cwd: HOME, sessionId: 'briefcafe02', mode: 'session-end' });
-    const briefing =
-      (JSON.parse(readFileSync(SESSION_INDEX, 'utf-8')) as { sessions: Record<string, { briefing: string }> }).sessions
-        .briefcafe02?.briefing ?? '';
+    const briefing = (JSON.parse(readFileSync(SESSION_INDEX, 'utf-8')) as { sessions: Record<string, { briefing: string }> }).sessions.briefcafe02?.briefing ?? '';
     expect(briefing).toContain('<REDACTED:AWS_KEY_ID>');
     expect(briefing).not.toContain('AKIA');
   });
@@ -156,9 +144,7 @@ describe('captureSession', () => {
   test('a rewritten transcript no longer than the cursor is captured again, not skipped', async () => {
     writeTranscript(6);
     await captureSession({ transcriptPath, cwd: HOME, sessionId: 'shrunk00beef', mode: 'session-end' });
-    const lines = Array.from({ length: 4 }, (_unused, i) =>
-      JSON.stringify({ message: { role: i % 2 === 0 ? 'user' : 'assistant', content: `rewritten turn ${i + 1}` } })
-    );
+    const lines = Array.from({ length: 4 }, (_unused, i) => JSON.stringify({ message: { role: i % 2 === 0 ? 'user' : 'assistant', content: `rewritten turn ${i + 1}` } }));
     writeFileSync(transcriptPath, lines.join('\n'));
     const result = await captureSession({ transcriptPath, cwd: HOME, sessionId: 'shrunk00beef', mode: 'session-end' });
     expect(result.saved).toBe(true);
