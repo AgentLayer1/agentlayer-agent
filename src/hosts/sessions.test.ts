@@ -160,12 +160,18 @@ describe('inScope', () => {
     expect(inScope('/work/acme/web', ['/work/acme'])).toBe(true);
     expect(inScope('/work/acme-billing', ['/work/acme'])).toBe(true);
     expect(inScope('/work/acmeweb', ['/work/acme'])).toBe(false);
+    expect(inScope('/work/acme.other', ['/work/acme'])).toBe(false);
     expect(inScope(null, ['/work/acme'])).toBe(false);
     expect(inScope(null, null)).toBe(true);
   });
 });
 
 describe('locateSession', () => {
+  test('finds a session by the start of its id, and gives back the whole id', () => {
+    expect(locateSession('aaaa', stores)).toMatchObject({ host: 'claude', id: 'aaaa1111' });
+    expect(locateSession('ffff', stores)).toMatchObject({ host: 'antigravity', id: 'ffff6666' });
+  });
+
   test('finds a session by id on whichever host ran it', () => {
     expect(locateSession('aaaa1111', stores)?.host).toBe('claude');
     expect(locateSession('dddd4444', stores)?.host).toBe('codex');
@@ -232,5 +238,68 @@ describe('files that are not read as sessions', () => {
 
   test('readSessions returns the readable sessions and only logs the rest', () => {
     expect(readSessions({ since: SINCE, scopes: null, stores: oddStores })).toEqual([]);
+  });
+});
+
+describe('what a scoped or windowed read leaves alone', () => {
+  let extra = '';
+  let extraStores: SessionStores;
+  const CODEX_ID = '01a2c0de-0000-7000-8000-000000000001';
+  const OUTSIDE_ID = '01a2c0de-0000-7000-8000-000000000002';
+
+  beforeAll(() => {
+    extra = mkdtempSync(join(tmpdir(), 'host-sessions-extra-'));
+    extraStores = {
+      claude: join(extra, 'claude'),
+      codex: join(extra, 'codex'),
+      antigravity: join(extra, 'antigravity')
+    };
+    const day = join(extraStores.codex, 'sessions', '2026', '06', '10');
+    write(
+      join(day, `rollout-2026-06-10T08-00-00-${CODEX_ID}.jsonl`),
+      jsonl([
+        {
+          timestamp: '2026-06-10T08:00:00Z',
+          type: 'session_meta',
+          payload: { id: CODEX_ID, cwd: PROJECT, source: 'cli' }
+        },
+        {
+          timestamp: '2026-06-10T09:00:00Z',
+          type: 'response_item',
+          payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'rename the export' }] }
+        }
+      ])
+    );
+    // Out of scope and unreadable as a session: a scoped read must skip it without opening its turns or warning.
+    write(
+      join(day, `rollout-2026-06-10T08-00-00-${OUTSIDE_ID}.jsonl`),
+      jsonl([
+        {
+          timestamp: '2026-06-10T08:00:00Z',
+          type: 'session_meta',
+          payload: { id: OUTSIDE_ID, cwd: OTHER, thread_source: 'user' }
+        }
+      ])
+    );
+  });
+
+  afterAll(() => {
+    rmSync(extra, { recursive: true, force: true });
+  });
+
+  test("a Codex rollout from before thread_source existed is the operator's own session", () => {
+    const { sessions } = scanSessions({ since: SINCE, scopes: [PROJECT], stores: extraStores });
+    expect(sessions.map((session) => session.id)).toEqual([CODEX_ID]);
+  });
+
+  test('a session outside the scope is neither read nor reported', () => {
+    const { sessions, unread } = scanSessions({ since: SINCE, scopes: [PROJECT], stores: extraStores });
+    expect(sessions.map((session) => session.id)).not.toContain(OUTSIDE_ID);
+    expect(unread).toEqual([]);
+  });
+
+  test('a Codex session is located by the start of its id at any age', () => {
+    expect(locateSession('01a2c0de-0000-7000-8000-00000000000', extraStores)?.host).toBe('codex');
+    expect(locateSession(CODEX_ID.slice(0, 8), extraStores)?.id).toBe(CODEX_ID);
   });
 });

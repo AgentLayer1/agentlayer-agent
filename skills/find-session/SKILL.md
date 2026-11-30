@@ -62,8 +62,9 @@ bun "${CLAUDE_SKILL_DIR}/scripts/find_session.ts" "<term>" "<term2>" ...
   - `brain`: session-log hits in this home, whatever the scope. Each carries `host` (the
     host it ran in: `claude`, `codex` or `antigravity`; null on old captures),
     `first_date` / `last_date`, `first_user_msg`, `slash_commands`, `hits`,
-    `terms_in_user_prompts`, `transcript` (its session file anywhere on this machine, or
-    null), `resume` (its host's command when that file is found, else null), and `blocks`: each captured entry as `file`, `start_line`, `end_line`, `date`,
+    `terms_in_user_prompts`, `transcript` (its session file anywhere on this machine, whatever
+    the scope or window, or null), `resume` (its host's command when that file is found, else
+    null), and `blocks`: each captured entry as `file`, `start_line`, `end_line`, `date`,
     `turns` and its own `hits`.
   - The same session can appear in both; treat it as one candidate.
 

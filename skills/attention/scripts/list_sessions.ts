@@ -7,10 +7,8 @@
  *
  * --brief prints one line per session (id, host, age, branch, what it is about, its latest ask) instead of JSON.
  */
-import { UNKEPT_RUNS } from '../../../mods/shared/background';
 import type { HostName } from '../../../src/hosts/contract';
 import { type HostSession, readSessions } from '../../../src/hosts/sessions';
-import { pluginName } from '../../../src/shared/naming';
 import { dirname, resolve } from 'node:path';
 
 const USER_SNIPPET = 400;
@@ -81,31 +79,14 @@ const clip = (text: string, max: number): string => [...text].slice(0, max).join
 const isCheckpoint = (text: string): boolean =>
   /^✓ /m.test(text) && /^(?:▶ |▷ next:|★ )/m.test(text) && !/^## /m.test(text);
 
-/**
- * A prompt the heartbeat sends: a look, a brain refresh, or the /clear before one. A Claude Code session holding only
- * these is the heartbeat's own tab, not work waiting on anyone.
- */
-const HEARTBEAT_COMMANDS = UNKEPT_RUNS.filter((run) => !run.throwaway).map((run) => ({
-  command: `/${pluginName()}:${run.skill}`,
-  args: run.args
-}));
-
-const isHeartbeatPrompt = (prompt: string): boolean =>
-  prompt === '/clear' ||
-  HEARTBEAT_COMMANDS.some(({ command, args }) =>
-    args === undefined ? prompt === command || prompt.startsWith(`${command} `) : prompt === `${command} ${args}`
-  );
-
-const isHeartbeatSession = (session: HostSession): boolean => {
-  const prompts = session.turns.filter((turn) => turn.role === 'user').map((turn) => turn.text.trim());
-  return session.host === 'claude' && prompts.length > 0 && prompts.every(isHeartbeatPrompt);
-};
-
 const buildInfo = (session: HostSession, now: number): SessionInfo => {
-  const prompts = session.turns.filter((turn) => turn.role === 'user').map((turn) => turn.text);
-  const replies = session.turns.filter((turn) => turn.role === 'assistant').map((turn) => turn.text);
-  const checkpointAt = session.turns.findLastIndex((turn) => turn.role === 'assistant' && isCheckpoint(turn.text));
-  const checkpoint = session.turns[checkpointAt];
+  // What capture never keeps (the heartbeat's looks and refreshes, an ask's exchange) never reaches the radar either: a
+  // session made only of it has no prompt left and drops out below.
+  const turns = session.turns.filter((turn) => !turn.background);
+  const prompts = turns.filter((turn) => turn.role === 'user').map((turn) => turn.text);
+  const replies = turns.filter((turn) => turn.role === 'assistant').map((turn) => turn.text);
+  const checkpointAt = turns.findLastIndex((turn) => turn.role === 'assistant' && isCheckpoint(turn.text));
+  const checkpoint = turns[checkpointAt];
   return {
     session_id: session.id,
     host: session.host,
@@ -118,7 +99,7 @@ const buildInfo = (session: HostSession, now: number): SessionInfo => {
     last_assistant_text: replies.length > 0 ? clip(replies[replies.length - 1], ASSISTANT_SNIPPET) : null,
     last_checkpoint: checkpoint ? clip(checkpoint.text, CHECKPOINT_SNIPPET) : null,
     turns_since_checkpoint: checkpoint
-      ? session.turns.slice(checkpointAt + 1).filter((turn) => turn.role === 'user').length
+      ? turns.slice(checkpointAt + 1).filter((turn) => turn.role === 'user').length
       : null,
     user_turns: prompts.length,
     started: session.started,
@@ -161,7 +142,6 @@ const scopes =
 const now = Date.now();
 
 const sessions = readSessions({ since: now - hours * 3600 * 1000, scopes })
-  .filter((session) => !isHeartbeatSession(session))
   .map((session) => buildInfo(session, now))
   .filter((info) => info.user_turns > 0); // hook-only / empty shells, nothing to resume
 

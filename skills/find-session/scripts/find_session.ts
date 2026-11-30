@@ -18,7 +18,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { HostName } from '../../../src/hosts/contract';
 import { resumeCommand } from '../../../src/hosts/resume';
-import { type HostSession, readSessions } from '../../../src/hosts/sessions';
+import { type HostSession, locateSession, readSessions } from '../../../src/hosts/sessions';
 import { ownDataDir } from '../../../src/shared/naming';
 import { searchBrain } from './brain';
 
@@ -293,11 +293,10 @@ const notes =
       ]
     : [];
 const otherMatch = (session: HostSession): MatchInfo[] => {
-  const prompts = session.turns.filter((turn) => turn.role === 'user').map((turn) => turn.text);
-  const lowered = session.turns
-    .map((turn) => turn.text)
-    .join('\n')
-    .toLowerCase();
+  // What capture never keeps (an ask's exchange) isn't searched; the session's id is, as Claude Code's transcripts carry theirs.
+  const turns = session.turns.filter((turn) => !turn.background);
+  const prompts = turns.filter((turn) => turn.role === 'user').map((turn) => turn.text);
+  const lowered = [session.id, ...turns.map((turn) => turn.text)].join('\n').toLowerCase();
   const hits = Object.fromEntries(
     loweredTerms.map((term) => [term, countOccurrences(lowered, term)] as const).filter(([, count]) => count > 0)
   );
@@ -332,14 +331,13 @@ const allMatches = [...matches, ...otherHosts.flatMap(otherMatch)].sort(
 
 const knowledge = process.env.AGENT_KNOWLEDGE?.trim() || (agentHome ? join(agentHome, 'knowledge') : null);
 const since = cutoffMs === null ? null : new Date(cutoffMs).toISOString().slice(0, 10);
-// A prefix match, since older captures recorded only the first 8 characters of an id.
+// Found by id on any host, in any folder and at any age, since a note can outlive the search's scope and window.
 const brain = (knowledge ? searchBrain(join(knowledge, 'raw', 'sessions'), loweredTerms, since) : []).map((match) => {
-  const claude = transcripts.find((path) => basename(path).startsWith(match.session_id));
-  const other = otherHosts.find((session) => session.id.startsWith(match.session_id));
+  const found = locateSession(match.session_id);
   return {
     ...match,
-    transcript: claude ?? other?.file ?? null,
-    resume: claude ? resumeCommand('claude', basename(claude).replace(/\.jsonl$/, '')) : (other?.resume ?? null)
+    transcript: found?.file ?? null,
+    resume: found ? resumeCommand(found.host, found.id) : null
   };
 });
 

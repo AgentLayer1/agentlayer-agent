@@ -6,7 +6,7 @@ import { isRecord } from '@/shared/json-block';
 import { log as baseLog } from '@/shared/log';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 
 /**
  * One session on any host, in the shape every reader of sessions shares: who ran it where, its turns in order, and the
@@ -29,6 +29,10 @@ export interface HostSession {
    * host keeps an open session's file mtime moving while it idles.
    */
   lastActive: number;
+  /**
+   * Its turns as capture reads them, so a turn capture never keeps (the heartbeat's runs, an ask's exchange) is marked
+   * `background`.
+   */
   turns: TranscriptTurn[];
   resume: string;
 }
@@ -77,7 +81,8 @@ export interface UnreadSession {
 }
 
 /**
- * A read: the session, the reason it couldn't be read, or null for a file that is never a session (a subagent's thread).
+ * A read: the session, the reason it couldn't be read, or null for a file that is no session to report (a subagent's
+ * thread, a headless run, or one outside the scope).
  */
 type Read = HostSession | UnreadSession | null;
 
@@ -140,13 +145,13 @@ const epoch = (iso: string | null, fallback: number): number => {
 };
 
 /**
- * Whether `cwd` is a scope folder, beneath it, or a sibling that extends its name (`acme` claims `acme/web` and the
- * worktree `acme-billing`, never `acmeweb`). Claude Code's encoded transcript folders match the same way.
+ * Whether `cwd` is a scope folder, beneath it, or a worktree beside it named `<folder>-<slug>` (`acme` claims `acme/web`
+ * and `acme-billing`, never `acmeweb` or `acme.other`).
  */
 export const inScope = (cwd: string | null, scopes: readonly string[] | null): boolean =>
   scopes === null ||
   (cwd !== null &&
-    scopes.some((scope) => cwd === scope || (cwd.startsWith(scope) && /[^A-Za-z0-9]/.test(cwd.charAt(scope.length)))));
+    scopes.some((scope) => cwd === scope || cwd.startsWith(`${scope}${sep}`) || cwd.startsWith(`${scope}-`)));
 
 // ── Claude Code ──────────────────────────────────────────────────────
 
@@ -158,11 +163,7 @@ interface ClaudeRecord {
   timestamp?: string;
   cwd?: string;
   gitBranch?: string;
-  message?: { content?: unknown };
 }
-
-const claudeBlockText = (block: unknown): string | null =>
-  isRecord(block) && block.type === 'text' && typeof block.text === 'string' ? block.text : null;
 
 const isOperatorText = (value: string): boolean => {
   const trimmed = value.trim();
@@ -184,28 +185,16 @@ const commandInvocation = (value: string): string | null => {
   return [name, args].filter(Boolean).join(' ');
 };
 
-const claudeTexts = (record: ClaudeRecord): (string | null)[] => {
-  const content = record.message?.content;
-  return typeof content === 'string' ? [content] : Array.isArray(content) ? content.map(claudeBlockText) : [];
-};
-
-const claudeOperatorTexts = (record: ClaudeRecord): string[] =>
-  claudeTexts(record)
-    .map((value) => (value === null ? null : (commandInvocation(value) ?? (isOperatorText(value) ? value : null))))
-    .filter((value): value is string => value !== null);
-
-const claudeTurns = (record: ClaudeRecord): TranscriptTurn[] => {
-  if (record.type === 'user') {
-    // One prompt can carry several text blocks (an image note and the words); it is still one turn, as capture keeps it.
-    const texts = claudeOperatorTexts(record);
-    return texts.length > 0 ? [{ role: 'user', text: texts.join('\n') }] : [];
+/**
+ * A prompt as the operator would recognise it: a slash command as `/name args`, their own words as written. A skill's
+ * injected text or the host's own notes is no prompt.
+ */
+const asTyped = (turn: TranscriptTurn): TranscriptTurn[] => {
+  if (turn.role === 'assistant') {
+    return [turn];
   }
-  if (record.type === 'assistant') {
-    return claudeTexts(record)
-      .filter((value): value is string => value !== null && value.trim().length > 0)
-      .map((value): TranscriptTurn => ({ role: 'assistant', text: value }));
-  }
-  return [];
+  const typed = commandInvocation(turn.text) ?? (isOperatorText(turn.text) ? turn.text : null);
+  return typed === null ? [] : [{ ...turn, text: typed }];
 };
 
 const lastOf = (records: readonly ClaudeRecord[], pick: (record: ClaudeRecord) => string | undefined): string | null =>
@@ -214,7 +203,11 @@ const lastOf = (records: readonly ClaudeRecord[], pick: (record: ClaudeRecord) =
     .filter((value): value is string => Boolean(value))
     .at(-1) ?? null;
 
-const readClaude = (path: string): HostSession => {
+const readClaude = (path: string): Read => {
+  const turns = turnsOf('claude', path);
+  if (turns === null) {
+    return { host: 'claude', file: path, reason: 'unreadable' };
+  }
   const records = readLines(path).filter(isRecord) as ClaudeRecord[];
   // `/rename` writes a custom-title record, which Claude Code prefers over the first-prompt ai-title.
   const title =
@@ -237,13 +230,14 @@ const readClaude = (path: string): HostSession => {
     started: timestamps[0] ?? null,
     lastTimestamp,
     lastActive: epoch(lastTimestamp, mtimeOf(path)),
-    turns: body.flatMap(claudeTurns),
+    turns: turns.flatMap(asTyped),
     resume: resumeCommand('claude', id)
   };
 };
 
 /**
- * Transcript folders encode the launch cwd with every non-alphanumeric flattened to `-`.
+ * Transcript folders encode the launch cwd with every non-alphanumeric flattened to `-`, so a folder beside the scope
+ * can't be told from a worktree: both match.
  */
 const encodeCwd = (path: string): string => path.replace(/[^A-Za-z0-9-]/g, '-');
 
@@ -257,7 +251,7 @@ const claudeFiles = (store: string): string[] =>
       .map((name) => join(store, folder, name))
   );
 
-const claudeSessions = (store: string, { since, scopes }: ReadOptions): HostSession[] =>
+const claudeSessions = (store: string, { since, scopes }: ReadOptions): Read[] =>
   claudeFiles(store)
     .filter((path) => claudeFolderInScope(basename(dirname(path)), scopes))
     .filter((path) => mtimeOf(path) >= since)
@@ -279,6 +273,12 @@ const codexFiles = (store: string): string[] => {
 };
 
 /**
+ * The session id a rollout's file name ends with, after its start time: `rollout-<YYYY-MM-DDTHH-MM-SS>-<id>.jsonl`.
+ */
+const codexIdOf = (path: string): string | undefined =>
+  /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-(.+)\.jsonl$/.exec(basename(path))?.[1];
+
+/**
  * Codex's thread names by session id, the last one written winning, as `codex resume`'s picker shows them.
  */
 const codexTitles = (store: string): Map<string, string> =>
@@ -290,19 +290,24 @@ const codexTitles = (store: string): Map<string, string> =>
     )
   );
 
-const readCodex = (path: string, titles: Map<string, string>): Read => {
+const readCodex = (path: string, titles: Map<string, string>, scopes: readonly string[] | null): Read => {
   const unread = (reason: string): UnreadSession => ({ host: 'codex', file: path, reason });
   const records = readLines(path).filter(isRecord);
   const meta = records.find((record) => record.type === 'session_meta')?.payload;
   if (!isRecord(meta)) {
     return unread(records.length === 0 ? 'unreadable' : 'no session_meta record');
   }
-  // A subagent's thread names its parent in `thread_source`, or only says `subagent`; the operator's own say `user`.
+  // A subagent's thread names its parent in `thread_source`, or only says `subagent`; the operator's own say `user`, or
+  // carry no `thread_source` at all from Codex versions before the field.
   if (isRecord(meta.thread_source) || meta.thread_source === 'subagent') {
     return null;
   }
-  if (meta.thread_source !== 'user') {
+  if (meta.thread_source !== undefined && meta.thread_source !== 'user') {
     return unread(`thread_source is ${JSON.stringify(meta.thread_source)}, not "user"`);
+  }
+  const cwd = text(meta.cwd) ?? null;
+  if (!inScope(cwd, scopes)) {
+    return null;
   }
   const id = text(meta.id);
   const turns = turnsOf('codex', path);
@@ -317,7 +322,7 @@ const readCodex = (path: string, titles: Map<string, string>): Read => {
     id,
     file: path,
     title: titles.get(id) ?? null,
-    cwd: text(meta.cwd) ?? null,
+    cwd,
     branch: text(git.branch) ?? null,
     started: timestamps[0] ?? null,
     lastTimestamp,
@@ -331,8 +336,7 @@ const codexSessions = (store: string, { since, scopes }: ReadOptions): Read[] =>
   const titles = codexTitles(store);
   return codexFiles(store)
     .filter((path) => mtimeOf(path) >= since)
-    .map((path) => readCodex(path, titles))
-    .filter((read) => !isSession(read) || inScope(read.cwd, scopes));
+    .map((path) => readCodex(path, titles, scopes));
 };
 
 // ── Antigravity ──────────────────────────────────────────────────────
@@ -353,9 +357,14 @@ const antigravityWorkspaces = (store: string): Map<string, string> =>
     )
   );
 
-const readAntigravity = (path: string, id: string, workspaces: Map<string, string>): Read => {
+const readAntigravity = (
+  path: string,
+  id: string,
+  workspaces: Map<string, string>,
+  scopes: readonly string[] | null
+): Read => {
   const cwd = workspaces.get(id);
-  if (cwd === undefined) {
+  if (cwd === undefined || !inScope(cwd, scopes)) {
     return null;
   }
   const turns = turnsOf('antigravity', path);
@@ -388,8 +397,7 @@ const antigravitySessions = (store: string, { since, scopes }: ReadOptions): Rea
       .map((id) => ({ id, path: antigravityTranscript(store, id) }))
       // A conversation folder can hold no transcript yet.
       .filter(({ path }) => existsSync(path) && mtimeOf(path) >= since)
-      .map(({ id, path }) => readAntigravity(path, id, workspaces))
-      .filter((read) => !isSession(read) || inScope(read.cwd, scopes))
+      .map(({ id, path }) => readAntigravity(path, id, workspaces, scopes))
   );
 };
 
@@ -430,26 +438,30 @@ export const readSessions = (options: ReadOptions): HostSession[] => {
 };
 
 /**
- * Where the session with this id is stored, on whichever host ran it, without reading it; null when no host has it.
+ * Where a session is stored, found by its id or the start of it (older notes recorded only 8 characters), on whichever
+ * host ran it, in any folder and at any age, without reading it; null when no host has it.
  */
 export const locateSession = (
   id: string,
   stores: SessionStores = defaultStores()
-): { host: HostName; file: string } | null => {
+): { host: HostName; id: string; file: string } | null => {
   // The id becomes part of a path, so only an id's own characters are accepted.
   if (!/^[A-Za-z0-9-]+$/.test(id)) {
     return null;
   }
-  const claude = entries(stores.claude)
-    .map((folder) => join(stores.claude, folder, `${id}.jsonl`))
-    .find((path) => existsSync(path));
+  const claude = claudeFiles(stores.claude).find((path) => basename(path).startsWith(id));
   if (claude !== undefined) {
-    return { host: 'claude', file: claude };
+    return { host: 'claude', id: basename(claude).replace(/\.jsonl$/, ''), file: claude };
   }
-  const codex = codexFiles(stores.codex).find((path) => path.endsWith(`-${id}.jsonl`));
-  if (codex !== undefined) {
-    return { host: 'codex', file: codex };
+  const codex = codexFiles(stores.codex).find((path) => codexIdOf(path)?.startsWith(id));
+  const codexId = codex === undefined ? undefined : codexIdOf(codex);
+  if (codex !== undefined && codexId !== undefined) {
+    return { host: 'codex', id: codexId, file: codex };
   }
-  const antigravity = antigravityTranscript(stores.antigravity, id);
-  return existsSync(antigravity) ? { host: 'antigravity', file: antigravity } : null;
+  const antigravity = entries(join(stores.antigravity, 'brain')).find(
+    (folder) => folder.startsWith(id) && existsSync(antigravityTranscript(stores.antigravity, folder))
+  );
+  return antigravity === undefined
+    ? null
+    : { host: 'antigravity', id: antigravity, file: antigravityTranscript(stores.antigravity, antigravity) };
 };
