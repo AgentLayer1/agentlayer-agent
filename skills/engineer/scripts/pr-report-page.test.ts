@@ -189,7 +189,7 @@ describe('pr-report page', () => {
     const { errors, count, document } = open(renderPage(TEMPLATE, { ...data, findings }));
     expect(errors).toEqual([]);
     expect(count('.pill.layer')).toBe(0);
-    expect(count('section#findings .filters')).toBe(0);
+    expect([...document.querySelectorAll('section#findings .filters button')].some((button) => button.textContent?.startsWith('to paste'))).toBe(false);
     expect(count('section#conversation .filters')).toBe(1);
     expect(document.getElementById('finding-2')?.querySelector('.paste .label')?.textContent).toBe('Comment to paste');
   });
@@ -299,5 +299,35 @@ describe('pr-report page', () => {
     expect(errors).toEqual([]);
     expect(count('section#description .paste button.copy')).toBe(1);
     expect(document.querySelector('section#description')?.compareDocumentPosition(document.querySelector('section#threads') as Node)).toBe(4);
+  });
+
+  test('a finding already on GitHub folds away with a pending or posted badge, one with older text stays open, and a filter picks what is left to paste', () => {
+    const data = sample();
+    const findings = (Array.isArray(data.findings) ? data.findings : []).filter(isRecord);
+    const on = 'https://github.com/acme/shop/pull/418#discussion_r';
+    const marked = findings.map((finding, index) =>
+      index === 0 ? { ...finding, github: { state: 'pending', url: `${on}1` } } : index === 1 ? { ...finding, github: { state: 'posted', url: `${on}2`, stale: true } } : finding
+    );
+    const { errors, document } = open(renderPage(TEMPLATE, { ...data, findings: marked }));
+    expect(errors).toEqual([]);
+    const pending = document.getElementById(`finding-${String(findings[0].id)}`);
+    expect(pending?.hasAttribute('open')).toBe(false);
+    expect(pending?.querySelector('.pill.pending')?.textContent).toBe('pending on GitHub');
+    const stale = document.getElementById(`finding-${String(findings[1].id)}`);
+    expect(stale?.hasAttribute('open')).toBe(true);
+    expect(stale?.querySelector('.pill.stale')?.textContent).toBe('posted, older text: re-paste');
+    const toPaste = [...document.querySelectorAll<HTMLButtonElement>('section#findings .filters button')].find((button) => button.textContent?.startsWith('to paste'));
+    expect(toPaste).toBeDefined();
+    toPaste?.click();
+    expect((pending as HTMLElement | null)?.style.display).toBe('none');
+    expect((stale as HTMLElement | null)?.style.display).toBe('none');
+    expect([...document.querySelectorAll('section#questions .filters button')].map((button) => button.textContent)).toContain('to paste 1');
+  });
+
+  test('a review nobody has synced shows no GitHub badges or filter', () => {
+    const { errors, count, document } = open(renderPage(TEMPLATE, sample()));
+    expect(errors).toEqual([]);
+    expect(count('.pill.pending, .pill.posted, .pill.stale')).toBe(0);
+    expect([...document.querySelectorAll('section#findings .filters button')].some((button) => button.textContent?.startsWith('to paste'))).toBe(false);
   });
 });

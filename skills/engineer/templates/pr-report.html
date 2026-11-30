@@ -458,6 +458,8 @@
   .pill.mechanical, .pill.nit, .pill.posted, .pill.out-of-scope, .pill.already-fixed, .pill.bot { color: var(--mech); }
   .pill.question, .pill.follow-up { color: var(--cool); }
   .pill.confirmed, .pill.pass { color: var(--ok); }
+  .pill.pending { color: var(--cool); }
+  .pill.stale { color: var(--risk); }
   .pill.fail { color: var(--risk); }
   .pill.not-run, .pill.partial { color: var(--logic); }
   .pill.info { color: var(--ink-dim); }
@@ -787,19 +789,45 @@
     return node;
   };
 
-  // Hides the cards of other layers, and any group heading left with nothing under it.
+  // Applies the layer and GitHub picks together, then hides any group heading left with nothing under it.
+  const applyFilters = (box) => {
+    const layer = box.dataset.layerPick || "all";
+    const github = box.dataset.githubPick || "all";
+    const nodes = [...box.children];
+    const isHead = (node) => node.classList.contains("group-head");
+    nodes.filter((node) => !isHead(node)).forEach((node) => {
+      const layerOk = layer === "all" || !node.dataset.pr || node.dataset.pr === layer;
+      const githubOk = github === "all" || !node.dataset.github || node.dataset.github === github || (github === "stale" && node.dataset.stale === "true");
+      node.style.display = layerOk && githubOk ? "" : "none";
+    });
+    nodes.forEach((node, i) => {
+      if (!isHead(node)) { return; }
+      const next = nodes.slice(i + 1);
+      const end = next.findIndex(isHead);
+      node.style.display = (end === -1 ? next : next.slice(0, end)).some((other) => other.style.display !== "none") ? "" : "none";
+    });
+  };
+
+  // Hides the cards of other layers.
   const layerFilter = (box, layerOf, items) => {
     if (!STACKED) { return null; }
     const count = (n) => items.filter((entry) => layerOf(entry) === n).length;
     return filterBar([["all", `all PRs ${items.length}`], ...DATA.stack.map((layer) => [layer.number, `#${layer.number} ${count(layer.number)}`])], (pick) => {
-      const nodes = [...box.children];
-      nodes.forEach((node) => { if (node.dataset.pr) { node.style.display = pick === "all" || Number(node.dataset.pr) === pick ? "" : "none"; } });
-      nodes.forEach((node, i) => {
-        if (node.dataset.pr) { return; }
-        const next = nodes.slice(i + 1);
-        const end = next.findIndex((other) => !other.dataset.pr);
-        node.style.display = (end === -1 ? next : next.slice(0, end)).some((other) => other.style.display !== "none") ? "" : "none";
-      });
+      box.dataset.layerPick = String(pick);
+      applyFilters(box);
+    });
+  };
+
+  // Where each finding stands on GitHub, from pr-report.ts sync: not there yet, pending in the operator's review, or posted.
+  const githubOf = (finding) => (!finding.github ? "to-paste" : finding.github.state);
+  const githubFilter = (box, items) => {
+    if (!list(DATA.findings).some((finding) => finding.github)) { return null; }
+    const count = (state) => items.filter((finding) => githubOf(finding) === state).length;
+    const stale = items.filter((finding) => finding.github && finding.github.stale).length;
+    return filterBar([["all", `all ${items.length}`], ["to-paste", `to paste ${count("to-paste")}`], ["pending", `pending ${count("pending")}`], ["posted", `posted ${count("posted")}`],
+      ...(stale ? [["stale", `older text ${stale}`]] : [])], (pick) => {
+      box.dataset.githubPick = pick;
+      applyFilters(box);
     });
   };
 
@@ -1015,13 +1043,20 @@
   };
   const badgeOf = (finding) => (finding.severity === "blocker" ? null : replied(finding) ? "replied" : finding.topic || null);
 
+  // A finding already on GitHub folds away; one whose text changed since it was pasted stays open to re-paste.
+  const githubPill = (github) => github
+    ? link(github.url, h("span", { class: `pill ${github.stale ? "stale" : github.state}` },
+      github.stale ? `${github.state === "posted" ? "posted" : "pending"}, older text: re-paste` : github.state === "posted" ? "posted on GitHub" : "pending on GitHub"))
+    : null;
+
   const findingCard = (finding, open, anchorId) => {
     const raised = finding.raisedBy;
     const visual = list(finding.scenario).length > 0;
     const badge = badgeOf(finding);
-    return item(badge ? "nit" : finding.severity, open, anchorId,
+    const github = finding.github;
+    return item(badge ? "nit" : finding.severity, github ? Boolean(github.stale) : open, anchorId,
       [h("span", { class: `pill ${badge || finding.severity}` }, badge || SEVERITY_LABEL[finding.severity]), h("span", { class: "meta" }, `#${finding.id}`), layerPill(finding.pr),
-       h("span", { class: "title" }, finding.title), anchorLink(finding.anchor, layerHead(finding.pr)),
+       h("span", { class: "title" }, finding.title), anchorLink(finding.anchor, layerHead(finding.pr)), githubPill(github),
        raised ? link(raised.url, h("span", { class: "raised" }, replied(finding) ? `also raised by @${raised.who}` : `follow-up on @${raised.who}'s thread`)) : null],
       [visual ? [h("div", { class: "lbl" }, "What goes wrong"), scenarioStrip(finding.scenario)] : finding.diagram ? h("div", { class: "lbl" }, "What goes wrong") : field("Failure", finding.failure),
        finding.diagram ? h("div", { class: "diagram" }, h("pre", {}, finding.diagram)) : null,
@@ -1089,11 +1124,13 @@
         const head = (index === 0 || tierOf(sorted[index - 1]) !== tier) && GROUP_HEAD[tier] ? h("div", { class: "group-head" }, GROUP_HEAD[tier]) : null;
         const card = findingCard(finding, tier === 0, `finding-${finding.id}`);
         if (STACKED) { card.dataset.pr = finding.pr; }
+        card.dataset.github = githubOf(finding);
+        if (finding.github && finding.github.stale) { card.dataset.stale = "true"; }
         return [head, card];
       });
     const filtered = (rows) => {
       const box = h("div", {}, grouped(rows));
-      return [layerFilter(box, (finding) => finding.pr, rows), box];
+      return [layerFilter(box, (finding) => finding.pr, rows), githubFilter(box, rows), box];
     };
 
     const findingsSection = section("findings", "Findings", issues.length ? (STACKED ? "Open a card for the evidence and the comment to paste. The PR badge says which PR in the stack it goes on." : "Open a card for the evidence and the comment to paste on that line.") : null,

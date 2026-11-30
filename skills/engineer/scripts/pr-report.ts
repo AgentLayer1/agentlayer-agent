@@ -37,6 +37,7 @@ const SIZE_BY = ['rules', 'operator'];
 const OUTCOME_SKIPS = ['quick', 'docs-only', 'no-intent', 'operator'];
 const WHERE = ['inline', 'conversation', 'review'];
 const STATUSES = ['to-post', 'follow-up', 'posted'];
+const GITHUB_STATES = ['pending', 'posted'];
 const PATH = /^[^\s:`]+$/;
 const LINES = /^([1-9]\d*)(?:-([1-9]\d*))?$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
@@ -78,10 +79,11 @@ const KEYS = {
   probe: ['claim', 'probe', 'command', 'head', 'base', 'finding', 'note'],
   caseAgainst: ['strongest', 'threeMonths', 'cut'],
   finding: [
-    'id', 'priorId', 'pr', 'severity', 'topic', 'title', 'anchor', 'lanes', 'principle', 'introduced', 'raisedBy', 'scenario', 'failure', 'diagram', 'snippet', 'proof', 'evidence', 'comment'
+    'id', 'priorId', 'pr', 'severity', 'topic', 'title', 'anchor', 'lanes', 'principle', 'introduced', 'raisedBy', 'scenario', 'failure', 'diagram', 'snippet', 'proof', 'evidence', 'comment', 'github'
   ],
   proof: ['anchor', 'source', 'fact'],
   raisedBy: ['who', 'url'],
+  github: ['state', 'url', 'stale'],
   file: ['path', 'class', 'concern', 'summary', 'adds', 'dels', 'hunks'],
   hunk: ['lines', 'text'],
   conversation: ['who', 'kind', 'url', 'anchor', 'point', 'state', 'finding', 'note', 'reply'],
@@ -459,7 +461,13 @@ const reviewErrors = (data: Row): string[] => {
         ...(isText(raised.url) && !threadUrls.includes(raised.url) ? [`${at}.raisedBy.url must be a thread in conversation`] : [])
       ]),
       ...(row.priorId === undefined || (Number.isInteger(row.priorId) && priorIds.includes(row.priorId)) ? [] : [`${at}.priorId must be an id in sinceReview.findings`]),
-      ...layerErrors(row.pr, at)
+      ...layerErrors(row.pr, at),
+      ...objectErrors(row.github, `${at}.github`, KEYS.github, (github) => [
+        ...enumErrors(github.state, GITHUB_STATES, `${at}.github.state`),
+        ...textErrors(github, ['url'], `${at}.github`),
+        ...urlErrors(github.url, `${at}.github.url`),
+        ...booleanErrors(github, ['stale'], `${at}.github`)
+      ])
     ]),
     ...(new Set(findingIds).size === findingIds.length ? [] : ['findings ids must be unique']),
     ...(list(data.files).length ? [] : ['files needs every file on the coverage checklist']),
@@ -598,6 +606,120 @@ export const tierOf = (finding: Row, data: Row): number => {
   return isReplied(finding, data) ? 1 : finding.topic !== undefined ? 2 : 0;
 };
 
+const githubOf = (finding: Row): Row | null => (isRecord(finding.github) ? finding.github : null);
+
+const githubTag = (finding: Row): string => {
+  const github = githubOf(finding);
+  return github ? ` · ${text(github.state)}${github.stale === true ? ', older text' : ''}` : '';
+};
+
+const githubCounts = (findings: Row[]): { toPaste: number; pending: number; posted: number; stale: number } => {
+  const states = findings.map(githubOf);
+  return {
+    toPaste: states.filter((github) => github === null).length,
+    pending: states.filter((github) => github?.state === 'pending').length,
+    posted: states.filter((github) => github?.state === 'posted').length,
+    stale: states.filter((github) => github?.stale === true).length
+  };
+};
+
+/** Lines a commented line may drift from the finding's anchor and still be that finding's comment. */
+const ANCHOR_SLACK = 3;
+
+interface OperatorComment {
+  body: string;
+  url: string;
+  isPending: boolean;
+  path: string;
+  line: number | null;
+  threadUrls: string[];
+}
+
+/**
+ * The operator's inline review comments in a saved `github_pr_comments` result, each with whether its review is still pending.
+ * An older result has no per-comment review state; then a comment is pending when every review of the operator's is.
+ */
+export const operatorComments = (discussion: unknown, login: string): OperatorComment[] => {
+  const root = isRecord(discussion) && isRecord(discussion.data) ? discussion.data : discussion;
+  const repository = isRecord(root) && isRecord(root.repository) ? root.repository : root;
+  const pr = isRecord(repository) && isRecord(repository.pullRequest) ? repository.pullRequest : isRecord(repository) ? repository : {};
+  const nodesOf = (connection: unknown): Row[] => rows(isRecord(connection) ? connection.nodes : undefined);
+  const authorOf = (node: Row): string => text(isRecord(node.author) ? node.author.login : undefined);
+  const ownReviews = nodesOf(pr.reviews).filter((review) => authorOf(review) === login);
+  const allPending = ownReviews.length > 0 && ownReviews.every((review) => review.state === 'PENDING');
+  return nodesOf(pr.reviewThreads).flatMap((thread) => {
+    const comments = nodesOf(thread.comments);
+    const line = [thread.line, thread.startLine, thread.originalLine].find((value) => Number.isInteger(value));
+    return comments
+      .filter((comment) => authorOf(comment) === login)
+      .map((comment) => ({
+        body: text(comment.body),
+        url: text(comment.url),
+        isPending: isRecord(comment.pullRequestReview) ? comment.pullRequestReview.state === 'PENDING' : allPending,
+        path: text(thread.path),
+        line: typeof line === 'number' ? line : null,
+        threadUrls: comments.map((other) => text(other.url))
+      }));
+  });
+};
+
+const normalised = (value: unknown): string => text(value).replace(/\s+/g, ' ').trim();
+
+const anchorRange = (anchor: string): [number, number] | null => {
+  const match = LINES.exec(anchor.slice(anchor.indexOf(':') + 1));
+  return anchor.includes(':') && match ? [Number(match[1]), Number(match[2] ?? match[1])] : null;
+};
+
+const distanceFrom = (anchor: string, comment: OperatorComment): number => {
+  const range = anchorRange(anchor);
+  return range === null || comment.line === null ? 0 : Math.max(range[0] - comment.line, comment.line - range[1], 0);
+};
+
+const isCandidate = (finding: Row, comment: OperatorComment): boolean => {
+  const raisedUrl = isRecord(finding.raisedBy) ? text(finding.raisedBy.url) : '';
+  if (raisedUrl) {
+    return comment.threadUrls.includes(raisedUrl);
+  }
+  const anchor = text(finding.anchor);
+  return comment.path === anchorPath(anchor) && distanceFrom(anchor, comment) <= ANCHOR_SLACK;
+};
+
+/**
+ * Marks each finding the operator already put on GitHub: pending or posted, and stale when its text has changed since.
+ * A comment matches by its exact text first, then by the nearest line in the finding's file (or the thread it replies on).
+ */
+export const syncGithub = (data: Row, discussion: unknown, login: string): { data: Row; unmatched: OperatorComment[] } => {
+  const comments = operatorComments(discussion, login);
+  const findings = rows(data.findings);
+  const pick = (
+    taken: Map<unknown, OperatorComment>,
+    choose: (finding: Row, options: OperatorComment[]) => OperatorComment | undefined
+  ): Map<unknown, OperatorComment> =>
+    findings.reduce((matches, finding) => {
+      const used = [...matches.values()];
+      const found = matches.has(finding.id) ? undefined : choose(finding, comments.filter((comment) => !used.includes(comment) && isCandidate(finding, comment)));
+      return found ? new Map([...matches, [finding.id, found]]) : matches;
+    }, taken);
+  const byText = pick(new Map(), (finding, options) => options.find((comment) => normalised(comment.body) === normalised(finding.comment)));
+  const matches = pick(byText, (finding, options) => [...options].sort((a, b) => distanceFrom(text(finding.anchor), a) - distanceFrom(text(finding.anchor), b))[0]);
+  const synced = findings.map((row) => {
+    const finding = Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'github'));
+    const comment = matches.get(row.id);
+    return comment
+      ? {
+          ...finding,
+          github: {
+            state: comment.isPending ? 'pending' : 'posted',
+            url: comment.url,
+            ...(normalised(comment.body) === normalised(finding.comment) ? {} : { stale: true })
+          }
+        }
+      : finding;
+  });
+  const used = [...matches.values()];
+  return { data: { ...data, findings: synced }, unmatched: comments.filter((comment) => !used.includes(comment)) };
+};
+
 const pageOrderIds = (data: Row): unknown[] =>
   [...rows(data.findings)].sort((a, b) => tierOf(a, data) - tierOf(b, data) || Number(a.id) - Number(b.id)).map((finding) => finding.id);
 
@@ -672,8 +794,9 @@ const reviewCard = (data: Row): string[] => {
       .map((finding) => {
         const tag = finding.severity === 'blocker' ? '' : isReplied(finding, data) ? ' · replied' : finding.topic !== undefined ? ` · ${text(finding.topic)}` : '';
         const layer = finding.pr === undefined ? '' : ` · PR #${String(finding.pr)}`;
-        return `- ${SEVERITY_ICON[text(finding.severity)]} #${String(finding.id)} ${md(finding.title)} · ${code(finding.anchor)}${layer}${tag}`;
+        return `- ${SEVERITY_ICON[text(finding.severity)]} #${String(finding.id)} ${md(finding.title)} · ${code(finding.anchor)}${layer}${tag}${githubTag(finding)}`;
       });
+  const onGithub = githubCounts(findings);
   const stacked = list(data.stack).length > 1;
   const since = isRecord(data.sinceReview) ? data.sinceReview : null;
   const priorRows = rows(since?.findings);
@@ -698,6 +821,12 @@ const reviewCard = (data: Row): string[] => {
       ? [
           '',
           `**Outcome** ${probeCount('pass')} hold · ${probeCount('fail')} fail · ${probeCount('not-run')} not run on the head${outcome && Number.isInteger(outcome.pr) ? ` · tests in PR #${String(outcome.pr)}` : ''}`
+        ]
+      : []),
+    ...(onGithub.pending + onGithub.posted
+      ? [
+          '',
+          `**On GitHub** ${onGithub.toPaste} to paste · ${onGithub.pending} pending · ${onGithub.posted} posted${onGithub.stale ? ` · ${onGithub.stale} with older text, re-paste` : ''}`
         ]
       : []),
     ...section('Findings', bySeverity(['blocker', 'fix-before-merge', 'nit'])),
@@ -868,8 +997,22 @@ const checked = async (data: Row): Promise<void> => {
 };
 
 if (import.meta.main) {
-  const [command, first, second] = process.argv.slice(2);
-  if (command === 'card' && first) {
+  const [command, first, second, third] = process.argv.slice(2);
+  if (command === 'sync' && first && second && third) {
+    const saved = existsSync(second) ? readFileSync(second, 'utf-8') : fail(`no comments file at ${second}`);
+    // A saved tool result is wrapped in untrusted-source lines; the JSON sits between them.
+    const json = saved
+      .split('\n')
+      .filter((row) => !/^\s*<\/?untrusted-source\b/.test(row))
+      .join('\n');
+    const { data, unmatched } = syncGithub(readData(first), JSON.parse(json), third);
+    writeFileSync(first, `${JSON.stringify(data, null, 2)}\n`);
+    const counts = githubCounts(rows(data.findings));
+    console.log(
+      `✓ ${counts.pending} pending · ${counts.posted} posted · ${counts.stale} with older text · ${counts.toPaste} to paste · ${unmatched.length} of ${third}'s comments matched no finding`
+    );
+    unmatched.forEach((comment) => console.log(`  unmatched: ${comment.path}:${String(comment.line)} ${comment.url}`));
+  } else if (command === 'card' && first) {
     const data = readData(first);
     await checked(data);
     console.log(JSON.stringify(reportArgs(data), null, 2));
@@ -891,7 +1034,7 @@ if (import.meta.main) {
     console.log(count ? `✗ ${count} error(s) in ${first}` : `✓ ${first}`);
     process.exit(count ? 1 : 0);
   } else {
-    console.error('usage: bun pr-report.ts card <data.json> | write <data.json> <report.md> | check <report.html>');
+    console.error('usage: bun pr-report.ts card <data.json> | write <data.json> <report.md> | check <report.html> | sync <data.json> <comments.json> <login>');
     process.exit(2);
   }
 }

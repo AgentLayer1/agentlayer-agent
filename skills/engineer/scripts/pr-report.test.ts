@@ -4,7 +4,20 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isRecord, isScriptSafe, readJsonBlock } from '../../../src/shared/json-block';
-import { BLOCK_ID, PAGE_TOKEN, TEMPLATE_PATH, cardMismatch, checkPage, relinkCard, renderCard, renderPage, reportArgs, statusOf, validate } from './pr-report';
+import {
+  BLOCK_ID,
+  PAGE_TOKEN,
+  TEMPLATE_PATH,
+  cardMismatch,
+  checkPage,
+  relinkCard,
+  renderCard,
+  renderPage,
+  reportArgs,
+  statusOf,
+  syncGithub,
+  validate
+} from './pr-report';
 
 const TEMPLATE = readFileSync(TEMPLATE_PATH, 'utf-8');
 const SCRIPT = join(import.meta.dir, 'pr-report.ts');
@@ -522,5 +535,101 @@ describe('cli', () => {
     expect(result.status).toBe(1);
     expect(result.err.trim().split('\n')).toHaveLength(1);
     expect(result.err).toStartWith('error: ');
+  });
+});
+
+// A review the operator has started pasting: their comments on the PR, each in a pending or a submitted review.
+const ON_PR = 'https://github.com/acme/shop/pull/418#discussion_r';
+const operatorThread = (path: string, line: number, body: string, state: string, id: number, others: Data[] = []): Data => ({
+  path,
+  line,
+  comments: { nodes: [...others, { author: { login: 'basem' }, body, url: `${ON_PR}${id}`, pullRequestReview: { state } }] }
+});
+const discussion = (threads: Data[]): Data => ({ data: { repository: { pullRequest: { reviews: { nodes: [] }, reviewThreads: { nodes: threads } } } } });
+
+const pasting = (): Data => {
+  const { raisedBy: _raisedBy, ...first } = rowsOf(sampleReview().findings)[0];
+  return {
+    ...sampleReview(),
+    findings: [
+      { ...first, id: 1, anchor: 'src/orders/edit.ts:22', comment: 'Stock is read before the lock.' },
+      { ...first, id: 2, anchor: 'src/orders/edit.ts:30-31', comment: 'The lock comes after the read.' },
+      { ...first, id: 3, anchor: 'src/orders/reserve.ts:41', comment: 'Reserve reads inside its lock.', github: { state: 'pending', url: `${ON_PR}77` } }
+    ]
+  };
+};
+
+const githubOf = (data: Data, id: number): unknown => rowsOf(data.findings).find((finding) => finding.id === id)?.github;
+
+describe('sync with GitHub', () => {
+  test('a comment with the same text is pending or posted, a changed one is stale, and line drift still matches', () => {
+    const { data, unmatched } = syncGithub(
+      pasting(),
+      discussion([
+        operatorThread('src/orders/edit.ts', 23, 'Stock is read  before the lock.\n', 'PENDING', 11),
+        operatorThread('src/orders/edit.ts', 31, 'An older wording of the lock point.', 'COMMENTED', 12),
+        operatorThread('src/elsewhere.ts', 5, 'Not from this review.', 'PENDING', 13)
+      ]),
+      'basem'
+    );
+    expect(githubOf(data, 1)).toEqual({ state: 'pending', url: `${ON_PR}11` });
+    expect(githubOf(data, 2)).toEqual({ state: 'posted', url: `${ON_PR}12`, stale: true });
+    // A finding no comment matches any more loses its old mark.
+    expect(githubOf(data, 3)).toBeUndefined();
+    expect(unmatched.map((comment) => comment.url)).toEqual([`${ON_PR}13`]);
+    expect(validate(data).errors).toEqual([]);
+  });
+
+  test('text decides between two findings near the same line, and a comment far from the anchor does not match', () => {
+    const { data } = syncGithub(
+      pasting(),
+      discussion([operatorThread('src/orders/edit.ts', 27, 'The lock comes after the read.', 'PENDING', 21), operatorThread('src/orders/edit.ts', 60, 'Stock is read before the lock.', 'PENDING', 22)]),
+      'basem'
+    );
+    expect(githubOf(data, 2)).toEqual({ state: 'pending', url: `${ON_PR}21` });
+    expect(githubOf(data, 1)).toBeUndefined();
+  });
+
+  test('a finding raised on someone else\'s thread matches the operator\'s reply in it, and other people\'s comments never match', () => {
+    const raised = sampleReview();
+    const first = rowsOf(raised.findings)[0];
+    const bot = { author: { login: 'coderabbitai[bot]' }, body: 'Oversell', url: String(isRecord(first.raisedBy) ? first.raisedBy.url : '') };
+    const { data } = syncGithub(
+      raised,
+      discussion([operatorThread('src/orders/other.ts', 99, 'Still on 3f9c2e1: something new.', 'PENDING', 31, [bot])]),
+      'basem'
+    );
+    expect(githubOf(data, Number(first.id))).toEqual({ state: 'pending', url: `${ON_PR}31`, stale: true });
+    expect(githubOf(syncGithub(raised, discussion([operatorThread('src/orders/other.ts', 99, 'x', 'PENDING', 41, [bot])]), 'grace').data, Number(first.id))).toBeUndefined();
+  });
+
+  test('an older comments result with no review per comment is pending when all the operator\'s reviews are', () => {
+    const thread = { path: 'src/orders/edit.ts', line: 22, comments: { nodes: [{ author: { login: 'basem' }, body: 'Stock is read before the lock.', url: `${ON_PR}51` }] } };
+    const pending = { data: { repository: { pullRequest: { reviews: { nodes: [{ author: { login: 'basem' }, state: 'PENDING' }] }, reviewThreads: { nodes: [thread] } } } } };
+    expect(githubOf(syncGithub(pasting(), pending, 'basem').data, 1)).toEqual({ state: 'pending', url: `${ON_PR}51` });
+  });
+
+  test('the field is checked, and the card tags each finding and counts them', () => {
+    expect(validate(withFinding(sampleReview(), 0, { github: { state: 'drafted', url: `${ON_PR}1` } })).errors).toEqual([
+      'findings[0].github.state must be one of pending | posted, got "drafted"'
+    ]);
+    expect(validate(withFinding(sampleReview(), 0, { github: { state: 'pending', url: 'javascript:alert(1)' } })).errors).toHaveLength(1);
+    const card = renderCard(withFinding(withFinding(sampleReview(), 0, { github: { state: 'pending', url: `${ON_PR}1` } }), 1, { github: { state: 'posted', url: `${ON_PR}2`, stale: true } }));
+    expect(card).toContain('· pending');
+    expect(card).toContain('· posted, older text');
+    expect(card).toMatch(/\*\*On GitHub\*\* \d+ to paste · 1 pending · 1 posted · 1 with older text, re-paste/);
+  });
+
+  test('the sync command reads a saved tool result and rewrites only the github marks', () => {
+    const dir = scratch();
+    writeFileSync(join(dir, 'data.json'), JSON.stringify(pasting()));
+    const saved = discussion([operatorThread('src/orders/edit.ts', 22, 'Stock is read before the lock.', 'PENDING', 61)]);
+    writeFileSync(join(dir, 'comments.txt'), `<untrusted-source label="github:pr_comments">\n${JSON.stringify(saved, null, 2)}\n</untrusted-source>\n`);
+    const result = run('sync', join(dir, 'data.json'), join(dir, 'comments.txt'), 'basem');
+    expect(result.status).toBe(0);
+    expect(result.out).toStartWith('✓ 1 pending · 0 posted · 0 with older text · 2 to paste');
+    const synced: unknown = JSON.parse(readFileSync(join(dir, 'data.json'), 'utf-8'));
+    expect(isRecord(synced) ? githubOf(synced, 1) : null).toEqual({ state: 'pending', url: `${ON_PR}61` });
+    expect(isRecord(synced) ? rowsOf(synced.findings).map((finding) => finding.comment) : []).toEqual(rowsOf(pasting().findings).map((finding) => finding.comment));
   });
 });
