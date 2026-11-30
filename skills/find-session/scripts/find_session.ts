@@ -25,6 +25,8 @@ import { searchBrain } from './brain';
 const PROJECTS_DIR = join(homedir(), '.claude', 'projects');
 const USER_SNIPPET = 300;
 const MAX_RESULTS = 12;
+// With no window, Codex's and Antigravity's sessions are read in full, so the search stops this far back.
+const OTHER_HOSTS_DAYS = 60;
 const API_REQUEST_LINE = '{"type":"api-request';
 
 interface ContentBlock {
@@ -283,7 +285,17 @@ const matches = transcripts
   );
 
 // Codex's and Antigravity's files embed the home's instructions in every session, so only their turns are searched.
-const otherHosts = readSessions({ since: cutoffMs ?? 0, scopes, hosts: ['codex', 'antigravity'] });
+const otherHosts = readSessions({
+  since: cutoffMs ?? Date.now() - OTHER_HOSTS_DAYS * 24 * 3600 * 1000,
+  scopes,
+  hosts: ['codex', 'antigravity']
+});
+const notes =
+  cutoffMs === null
+    ? [
+        `Codex and Antigravity sessions were searched back ${OTHER_HOSTS_DAYS} days; pass --hours for longer. Claude Code transcripts and the brain's session logs were searched in full.`
+      ]
+    : [];
 const otherMatch = (session: HostSession): MatchInfo[] => {
   const prompts = session.turns.filter((turn) => turn.role === 'user').map((turn) => turn.text);
   const lowered = session.turns
@@ -341,6 +353,7 @@ process.stdout.write(
       terms: loweredTerms,
       scope: scopes?.join(',') ?? 'all',
       window_hours: hours,
+      notes,
       matched: allMatches.length,
       truncated: allMatches.length > MAX_RESULTS,
       sessions: allMatches.slice(0, MAX_RESULTS),

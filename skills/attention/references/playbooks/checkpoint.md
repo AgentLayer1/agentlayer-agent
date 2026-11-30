@@ -89,7 +89,9 @@ bun "${CLAUDE_SKILL_DIR}/scripts/list_sessions.ts" --hours 24
   `git_branch` (`null` on Antigravity), `first_user_msg`, `recent_user_msgs` (last 3), `last_assistant_text`
   (long excerpt of the final reply), `last_checkpoint` (the newest checklist the session
   wrote, or `null`), `turns_since_checkpoint`, `minutes_ago`, `file`. `minutes_ago` and the
-  order come from each transcript's last record, not file mtime, so trust them.
+  order come from each transcript's last record, not file mtime, so trust them. A warning on
+  stderr names a host whose session files couldn't be read (its format may have changed): put
+  it in the report's footer, so missing cards aren't read as no sessions.
 
 ### Step 2 — map each session
 

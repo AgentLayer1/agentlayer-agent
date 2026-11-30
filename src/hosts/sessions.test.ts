@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { inScope, locateSession, readSessions, type SessionStores } from '@/hosts/sessions';
+import { inScope, locateSession, readSessions, scanSessions, type SessionStores } from '@/hosts/sessions';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -175,5 +175,62 @@ describe('locateSession', () => {
 
   test('an id carrying path characters is refused', () => {
     expect(locateSession('../aaaa1111', stores)).toBeNull();
+  });
+});
+
+describe('files that are not read as sessions', () => {
+  let odd = '';
+  let oddStores: SessionStores;
+
+  beforeAll(() => {
+    odd = mkdtempSync(join(tmpdir(), 'host-sessions-odd-'));
+    oddStores = { claude: join(odd, 'claude'), codex: join(odd, 'codex'), antigravity: join(odd, 'antigravity') };
+    const day = join(oddStores.codex, 'sessions', '2026', '06', '10');
+    write(
+      join(day, 'rollout-2026-06-10T08-00-00-aaaa0001.jsonl'),
+      jsonl([{ type: 'session_meta', payload: { id: 'aaaa0001', cwd: PROJECT, thread_source: 'cli' } }])
+    );
+    write(join(day, 'rollout-2026-06-10T08-00-00-aaaa0002.jsonl'), 'not json\n');
+    write(
+      join(day, 'rollout-2026-06-10T08-00-00-aaaa0003.jsonl'),
+      jsonl([{ type: 'session_meta', payload: { id: 'aaaa0003', cwd: PROJECT, thread_source: 'subagent' } }])
+    );
+    write(
+      join(oddStores.antigravity, 'history.jsonl'),
+      jsonl([{ display: 'hi', timestamp: 1, workspace: PROJECT, conversationId: 'bbbb0001' }])
+    );
+    // A transcript path that is a folder can't be read, as a file deleted after it was listed can't.
+    mkdirSync(join(oddStores.antigravity, 'brain', 'bbbb0001', '.system_generated', 'logs', 'transcript_full.jsonl'), {
+      recursive: true
+    });
+    write(
+      join(oddStores.antigravity, 'brain', 'bbbb0002', '.system_generated', 'logs', 'transcript_full.jsonl'),
+      jsonl([
+        { type: 'USER_INPUT', created_at: '2026-06-10T07:00:00Z', content: '<USER_REQUEST>\nhello\n</USER_REQUEST>' }
+      ])
+    );
+  });
+
+  afterAll(() => {
+    rmSync(odd, { recursive: true, force: true });
+  });
+
+  test('an unreadable file or an unknown thread source is reported with its reason, and none stops the read', () => {
+    const { sessions, unread } = scanSessions({ since: SINCE, scopes: null, stores: oddStores });
+    expect(sessions).toEqual([]);
+    expect(unread.map((entry) => [entry.host, entry.reason]).sort()).toEqual([
+      ['antigravity', 'unreadable'],
+      ['codex', 'thread_source is "cli", not "user"'],
+      ['codex', 'unreadable']
+    ]);
+  });
+
+  test("a subagent's thread and a conversation the prompt history never saw (a headless run) are not sessions or warnings", () => {
+    const { unread } = scanSessions({ since: SINCE, scopes: null, stores: oddStores });
+    expect(unread.map((entry) => entry.file).filter((file) => /aaaa0003|bbbb0002/.test(file))).toEqual([]);
+  });
+
+  test('readSessions returns the readable sessions and only logs the rest', () => {
+    expect(readSessions({ since: SINCE, scopes: null, stores: oddStores })).toEqual([]);
   });
 });

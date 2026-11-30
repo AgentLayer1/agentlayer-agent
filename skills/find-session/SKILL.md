@@ -44,8 +44,10 @@ first (the branch, the PR, the file) using the memory already in context.
 bun "${CLAUDE_SKILL_DIR}/scripts/find_session.ts" "<term>" "<term2>" ...
 ```
 
-- **No time window by default** — the whole transcript history is searched. Add
-  `--hours <n>` only when the operator anchors it in time ("last week's session").
+- **No time window by default**: Claude Code's transcripts and the brain's logs are searched
+  in full, Codex's and Antigravity's sessions back 60 days. Add `--hours <n>` when the operator
+  anchors it in time ("last week's session") or the session is older than that. Relay every
+  line of the output's `notes` in the card, so a cut-off search is never read as "not found".
 - Scope semantics match the attention skill's checkpoint all: the script derives the default roots itself (the launch
   cwd, the agent HOME, and the code tree); `--scope` overrides with comma-separated roots,
   sessions launched in or beneath any of them. Zero matches → retry with `--scope all`

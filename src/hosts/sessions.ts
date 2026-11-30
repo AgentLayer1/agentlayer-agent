@@ -3,6 +3,7 @@ import { resumeCommand } from '@/hosts/resume';
 import { EXTRACTORS } from '@/hosts/transcripts';
 import type { TranscriptTurn } from '@/knowledge/types';
 import { isRecord } from '@/shared/json-block';
+import { log as baseLog } from '@/shared/log';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -62,6 +63,38 @@ export interface ReadOptions {
   hosts?: readonly HostName[];
   stores?: SessionStores;
 }
+
+const log = baseLog.session.with('sessions');
+
+/**
+ * A session file in the window that couldn't be read as a session. Many of them on one host, for one reason, mean the
+ * host changed its format.
+ */
+export interface UnreadSession {
+  host: HostName;
+  file: string;
+  reason: string;
+}
+
+/**
+ * A read: the session, the reason it couldn't be read, or null for a file that is never a session (a subagent's thread).
+ */
+type Read = HostSession | UnreadSession | null;
+
+const isUnread = (read: Read): read is UnreadSession => read !== null && 'reason' in read;
+
+const isSession = (read: Read): read is HostSession => read !== null && !('reason' in read);
+
+/**
+ * A transcript's turns, or null when it can't be read (deleted or moved since it was listed).
+ */
+const turnsOf = (host: HostName, path: string): TranscriptTurn[] | null => {
+  try {
+    return EXTRACTORS[host](path);
+  } catch {
+    return null;
+  }
+};
 
 const parseLines = (raw: string): unknown[] =>
   raw.split('\n').flatMap((line) => {
@@ -257,16 +290,24 @@ const codexTitles = (store: string): Map<string, string> =>
     )
   );
 
-const readCodex = (path: string, titles: Map<string, string>): HostSession | null => {
+const readCodex = (path: string, titles: Map<string, string>): Read => {
+  const unread = (reason: string): UnreadSession => ({ host: 'codex', file: path, reason });
   const records = readLines(path).filter(isRecord);
   const meta = records.find((record) => record.type === 'session_meta')?.payload;
-  // A subagent's thread names its parent in `thread_source`; only the operator's own threads are sessions.
-  if (!isRecord(meta) || meta.thread_source !== 'user') {
+  if (!isRecord(meta)) {
+    return unread(records.length === 0 ? 'unreadable' : 'no session_meta record');
+  }
+  // A subagent's thread names its parent in `thread_source`, or only says `subagent`; the operator's own say `user`.
+  if (isRecord(meta.thread_source) || meta.thread_source === 'subagent') {
     return null;
   }
+  if (meta.thread_source !== 'user') {
+    return unread(`thread_source is ${JSON.stringify(meta.thread_source)}, not "user"`);
+  }
   const id = text(meta.id);
-  if (id === undefined) {
-    return null;
+  const turns = turnsOf('codex', path);
+  if (id === undefined || turns === null) {
+    return unread(id === undefined ? 'no session id' : 'unreadable');
   }
   const timestamps = records.map((record) => text(record.timestamp)).filter((value): value is string => Boolean(value));
   const lastTimestamp = timestamps.at(-1) ?? null;
@@ -281,17 +322,17 @@ const readCodex = (path: string, titles: Map<string, string>): HostSession | nul
     started: timestamps[0] ?? null,
     lastTimestamp,
     lastActive: epoch(lastTimestamp, mtimeOf(path)),
-    turns: EXTRACTORS.codex(path),
+    turns,
     resume: resumeCommand('codex', id)
   };
 };
 
-const codexSessions = (store: string, { since, scopes }: ReadOptions): HostSession[] => {
+const codexSessions = (store: string, { since, scopes }: ReadOptions): Read[] => {
   const titles = codexTitles(store);
   return codexFiles(store)
     .filter((path) => mtimeOf(path) >= since)
     .map((path) => readCodex(path, titles))
-    .filter((session): session is HostSession => session !== null && inScope(session.cwd, scopes));
+    .filter((read) => !isSession(read) || inScope(read.cwd, scopes));
 };
 
 // ── Antigravity ──────────────────────────────────────────────────────
@@ -300,7 +341,8 @@ const antigravityTranscript = (store: string, id: string): string =>
   join(store, 'brain', id, '.system_generated', 'logs', 'transcript_full.jsonl');
 
 /**
- * Antigravity's transcripts don't name their folder; its prompt history does, per conversation.
+ * Antigravity's transcripts don't name their folder; its prompt history does, per conversation. The history holds only
+ * prompts typed into its terminal, so a headless run or a subagent's conversation has no entry.
  */
 const antigravityWorkspaces = (store: string): Map<string, string> =>
   new Map(
@@ -311,7 +353,15 @@ const antigravityWorkspaces = (store: string): Map<string, string> =>
     )
   );
 
-const readAntigravity = (path: string, id: string, workspaces: Map<string, string>): HostSession => {
+const readAntigravity = (path: string, id: string, workspaces: Map<string, string>): Read => {
+  const cwd = workspaces.get(id);
+  if (cwd === undefined) {
+    return null;
+  }
+  const turns = turnsOf('antigravity', path);
+  if (turns === null) {
+    return { host: 'antigravity', file: path, reason: 'unreadable' };
+  }
   const timestamps = readLines(path)
     .map((step) => (isRecord(step) ? text(step.created_at) : undefined))
     .filter((value): value is string => Boolean(value));
@@ -321,17 +371,17 @@ const readAntigravity = (path: string, id: string, workspaces: Map<string, strin
     id,
     file: path,
     title: null,
-    cwd: workspaces.get(id) ?? null,
+    cwd,
     branch: null,
     started: timestamps[0] ?? null,
     lastTimestamp,
     lastActive: epoch(lastTimestamp, mtimeOf(path)),
-    turns: EXTRACTORS.antigravity(path),
+    turns,
     resume: resumeCommand('antigravity', id)
   };
 };
 
-const antigravitySessions = (store: string, { since, scopes }: ReadOptions): HostSession[] => {
+const antigravitySessions = (store: string, { since, scopes }: ReadOptions): Read[] => {
   const workspaces = antigravityWorkspaces(store);
   return (
     entries(join(store, 'brain'))
@@ -339,27 +389,44 @@ const antigravitySessions = (store: string, { since, scopes }: ReadOptions): Hos
       // A conversation folder can hold no transcript yet.
       .filter(({ path }) => existsSync(path) && mtimeOf(path) >= since)
       .map(({ id, path }) => readAntigravity(path, id, workspaces))
-      .filter((session) => inScope(session.cwd, scopes))
+      .filter((read) => !isSession(read) || inScope(read.cwd, scopes))
   );
 };
 
 // ── Every host ───────────────────────────────────────────────────────
 
 /**
- * Every host's sessions active since `since` that ran in scope, newest first. A host with no store on this machine
- * contributes nothing.
+ * Every host's sessions active since `since` that ran in scope, newest first, and the files in the window that
+ * couldn't be read as one. A host with no store on this machine contributes nothing.
  */
-export const readSessions = (options: ReadOptions): HostSession[] => {
+export const scanSessions = (options: ReadOptions): { sessions: HostSession[]; unread: UnreadSession[] } => {
   const stores = options.stores ?? defaultStores();
-  const readers: Record<HostName, () => HostSession[]> = {
+  const readers: Record<HostName, () => Read[]> = {
     claude: () => claudeSessions(stores.claude, options),
     codex: () => codexSessions(stores.codex, options),
     antigravity: () => antigravitySessions(stores.antigravity, options)
   };
-  return (options.hosts ?? HOST_NAMES)
-    .flatMap((host) => readers[host]())
-    .filter((session) => session.lastActive >= options.since)
-    .sort((first, second) => second.lastActive - first.lastActive);
+  const reads = (options.hosts ?? HOST_NAMES).flatMap((host) => readers[host]());
+  return {
+    sessions: reads
+      .filter(isSession)
+      .filter((session) => session.lastActive >= options.since)
+      .sort((first, second) => second.lastActive - first.lastActive),
+    unread: reads.filter(isUnread)
+  };
+};
+
+/**
+ * `scanSessions`' sessions, with one warning per host and reason for the files it couldn't read, so a host's format
+ * change shows in the log and on stderr instead of as sessions quietly missing.
+ */
+export const readSessions = (options: ReadOptions): HostSession[] => {
+  const { sessions, unread } = scanSessions(options);
+  const groups = Map.groupBy(unread, (entry) => `${entry.host}: ${entry.reason}`);
+  groups.forEach((entries, key) =>
+    log.warn(`${key}: ${entries.length} session file(s) not read, e.g. ${entries[0]?.file ?? ''}`)
+  );
+  return sessions;
 };
 
 /**
