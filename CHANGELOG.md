@@ -52,6 +52,26 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.2.5] - 2026-11-30
+
+A project's folder one click away in the cmux sidebar, a corrected PR description on the replies
+page, and short Antigravity conversations saved sooner.
+
+### Added
+- A project card in the cmux sidebar has a folder button beside its chevron that opens the
+  project's folder without folding the card, and an open card draws a divider between its links and
+  its tasks.
+- When the fixes in a PR replies run leave a sentence of the PR description untrue, the replies
+  page shows the corrected description to copy above the threads, so it is applied before the
+  replies that mention it are pasted.
+
+### Fixed
+- A short Antigravity conversation is saved by the next session start or end on any host. Before,
+  a session started within ten minutes of leaving Antigravity saved nothing until the one after it.
+
+### Upgrade
+None — code-only, no bun install or HOME changes.
+
 ## [1.2.4] - 2026-11-29
 
 Research a question properly or ask a quick one, the heartbeat's looks run in agents of their own,
