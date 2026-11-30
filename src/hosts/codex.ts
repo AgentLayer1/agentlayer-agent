@@ -33,6 +33,7 @@ export const codexHost = {
       note: "outside Plan mode, and for a multi-select question, the agent asks in chat and waits, without Codex's question card"
     },
     setup: { level: 'yes' },
+    radar: { level: 'yes' },
     ...CLAUDE_CODE_ONLY
   },
   setup: 'Start codex from this home and run $upgrade, which wires the home',
@@ -74,7 +75,7 @@ export const codexHost = {
         "this host's subagent tool if it offers one (`spawn_agent`); otherwise do each part yourself, one after another, to the same output contract",
       reviewAgent: "Codex's default subagent type",
       researchAgent: "Codex's default subagent type",
-      unsavedAsk: "offer follow-ups as `$ask <question>` lines; a chat reply is saved",
+      unsavedAsk: 'offer follow-ups as `$ask <question>` lines; a chat reply is saved',
       skill: '`$<name>`, the same skill run the way this host runs one',
       webSearch: "this host's web search, or the agent's `web_search` tool",
       webFetch: "this host's page fetch, or `curl`"

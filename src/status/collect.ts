@@ -26,6 +26,9 @@ import { contextManifest, type ManifestEntry } from '@/hooks/context';
 import { importedStack } from '@/shared/weight';
 import { type HistoryState, historyStatus, type LastCommit } from '@/home/history';
 import { claudeHost } from '@/hosts/claude';
+import { RESUME_COMMAND, RESUME_LINE } from '@/hosts/resume';
+import { locateSession } from '@/hosts/sessions';
+import { EXTRACTORS } from '@/hosts/transcripts';
 import { listInboxFiles } from '@/knowledge/utils';
 import { readLedger } from '@/notices/ledger';
 import { type ChangelogEntry, getUpgradeStatus, parseChangelog, type UpgradeState } from '@/upgrade/version';
@@ -42,7 +45,6 @@ import {
   conversationTextFromLines,
   extractSessionRefs,
   radarSummary,
-  RESUME_LINE,
   type RadarTaskRef
 } from './radar-refs';
 import { sanitizeHtml } from '@/status/sanitize-html';
@@ -1387,20 +1389,24 @@ const collectRuntime = (): StatusSnapshot['runtime'] => {
 // pure extraction/formatting lives in radar-refs.ts (config-free, testable);
 // collect.ts owns only the disk I/O (locate + read the transcript).
 
-const CLAUDE_PROJECTS_DIR = resolve(homedir(), '.claude', 'projects');
-
-/** Locate `<id>.jsonl` under any ~/.claude/projects/<dir>/; null if absent. */
-const findTranscript = (sessionId: string): string | null => {
-  let dirs: string[] = [];
-  try {
-    dirs = readdirSync(CLAUDE_PROJECTS_DIR);
-  } catch {
-    return null;
+/**
+ * A session's conversation text on whichever host ran it. Claude Code's includes its tool-call inputs, where a plan's
+ * path or a task id often appears; the other hosts' is the turns' text.
+ */
+const sessionText = (sessionId: string): string => {
+  const found = locateSession(sessionId);
+  if (found === null) {
+    return '';
   }
-  const hit = dirs
-    .map((dir) => resolve(CLAUDE_PROJECTS_DIR, dir, `${sessionId}.jsonl`))
-    .find((path) => existsSync(path));
-  return hit ?? null;
+  try {
+    return found.host === 'claude'
+      ? conversationTextFromLines(readFileSync(found.file, 'utf-8').split('\n'))
+      : EXTRACTORS[found.host](found.file)
+          .map((turn) => turn.text)
+          .join('\n');
+  } catch {
+    return '';
+  }
 };
 
 /** The 🔗 tasks + 📋 plans rows (raw HTML) for one session card; '' when none. */
@@ -1410,16 +1416,7 @@ const sessionMetaRows = (
   planTitles: Map<string, string>,
   markdownUrl: string
 ): string => {
-  const transcript = findTranscript(sessionId);
-  let lines: string[] = [];
-  if (transcript) {
-    try {
-      lines = readFileSync(transcript, 'utf-8').split('\n');
-    } catch {
-      lines = [];
-    }
-  }
-  const refs = extractSessionRefs(conversationTextFromLines(lines), taskIndex);
+  const refs = extractSessionRefs(sessionText(sessionId), taskIndex);
   return composeMetaRows(refs, taskIndex, planTitles, markdownUrl, FOLDERS.HOME);
 };
 
@@ -1479,8 +1476,8 @@ const collectRadarLatest = async (reports: ReportRef[], work: Work): Promise<Rad
   // The report is sanitized before the boxes go in: they hold our own escaped links, which the sanitizer's defaults
   // would strip.
   const rendered = (await sanitizeHtml(await marked.parse(normalized, { breaks: true }))).replace(
-    /<p>↳\s*<code>claude --resume ([0-9a-fA-F-]+)<\/code><\/p>/g,
-    (_full, sessionId: string) => composeMetaBox(metaFor(sessionId), `claude --resume ${sessionId}`)
+    new RegExp(`<p>↳\\s*<code>(${RESUME_COMMAND.source})<\\/code><\\/p>`, 'g'),
+    (_full, command: string, sessionId: string) => composeMetaBox(metaFor(sessionId), command)
   );
   // Wrap each session run (its `<strong>N. …</strong>` title paragraph through
   // its summary and meta box) in a `data-row` div so the Recent tab's filterbox
@@ -1488,7 +1485,7 @@ const collectRadarLatest = async (reports: ReportRef[], work: Work): Promise<Rad
   const html = wrapRadarSessions(rendered);
   // Enrich the Today-feed rows with the same per-session meta (tasks + plans).
   const sessions = parseRadarSessions(raw).map((session) => {
-    const sessionId = session.resume.match(/claude --resume ([0-9a-fA-F-]+)/)?.[1];
+    const sessionId = RESUME_COMMAND.exec(session.resume)?.[1];
     return { ...session, meta: sessionId ? metaFor(sessionId) : '' };
   });
   return {

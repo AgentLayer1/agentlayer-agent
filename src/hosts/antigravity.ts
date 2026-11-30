@@ -214,6 +214,10 @@ export const antigravityHost = {
     },
     ask: { level: 'yes' },
     setup: { level: 'no', note: 'run init and upgrade from Claude Code' },
+    radar: {
+      level: 'partial',
+      note: 'Antigravity records no title or branch for a session, so its radar card names it by its first prompt'
+    },
     ...CLAUDE_CODE_ONLY
   },
   setup: `Run ${SKILL_PREFIX}upgrade from Claude Code, then paste the note it writes (.state/updates/antigravity-user-config.md) into your two Antigravity files`,
@@ -285,7 +289,8 @@ export const antigravityHost = {
         "a built-in type that can run commands, never the plugin's `pr-reviewer`, which loads here without a shell",
       researchAgent:
         "a built-in subagent type, since the plugin's agents load here with Antigravity's default tools; its brief carries the reader's rules in full",
-      unsavedAsk: 'an ask this host saves like any other work, since capture here cannot tell it apart: say so in one line at the top of the first answer',
+      unsavedAsk:
+        'an ask this host saves like any other work, since capture here cannot tell it apart: say so in one line at the top of the first answer',
       skill:
         'the skill by its name ("use the <name> skill"); when the body you were given stops before the skill does, read the rest from its SKILL.md in ranges',
       webSearch: '`search_web`',

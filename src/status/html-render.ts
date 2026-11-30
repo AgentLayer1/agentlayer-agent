@@ -307,7 +307,7 @@ const projectFilterChips = (refs: readonly { project: string }[], hues: Readonly
 
 /** Radar-derived session row for the Today › Ongoing feed: time-ago in the
  *  first column, title second, expanding (like a task row) to the full summary
- *  and the `claude --resume` command. */
+ *  and the host's resume command. */
 const radarSessionRow = (session: RadarSession): string => {
   // Same grouped meta box as the Sessions → Recent digest: tasks + plans + the
   // resume command in one dashed subsection. `session.meta` is pre-escaped HTML

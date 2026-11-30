@@ -1,4 +1,5 @@
 import type { HostName } from '@/hosts/contract';
+import { resumeCommand } from '@/hosts/resume';
 import { EXTRACTORS } from '@/hosts/transcripts';
 import type { TranscriptTurn } from '@/knowledge/types';
 import { isRecord } from '@/shared/json-block';
@@ -57,12 +58,6 @@ export interface ReadOptions {
   scopes: readonly string[] | null;
   stores?: SessionStores;
 }
-
-const RESUME: Record<HostName, (id: string) => string> = {
-  claude: (id) => `claude --resume ${id}`,
-  codex: (id) => `codex resume ${id}`,
-  antigravity: (id) => `agy --resume ${id}`
-};
 
 const parseLines = (raw: string): unknown[] =>
   raw.split('\n').flatMap((line) => {
@@ -206,7 +201,7 @@ const readClaude = (path: string): HostSession => {
     lastTimestamp,
     lastActive: epoch(lastTimestamp, mtimeOf(path)),
     turns: body.flatMap(claudeTurns),
-    resume: RESUME.claude(id)
+    resume: resumeCommand('claude', id)
   };
 };
 
@@ -283,7 +278,7 @@ const readCodex = (path: string, titles: Map<string, string>): HostSession | nul
     lastTimestamp,
     lastActive: epoch(lastTimestamp, mtimeOf(path)),
     turns: EXTRACTORS.codex(path),
-    resume: RESUME.codex(id)
+    resume: resumeCommand('codex', id)
   };
 };
 
@@ -331,7 +326,7 @@ const readAntigravity = (path: string, id: string, workspaces: Map<string, strin
     lastTimestamp,
     lastActive: epoch(lastTimestamp, mtimeOf(path)),
     turns: EXTRACTORS.antigravity(path),
-    resume: RESUME.antigravity(id)
+    resume: resumeCommand('antigravity', id)
   };
 };
 
@@ -366,9 +361,12 @@ export const readSessions = (options: ReadOptions): HostSession[] => {
 };
 
 /**
- * The session with this id on whichever host ran it, or null.
+ * Where the session with this id is stored, on whichever host ran it, without reading it; null when no host has it.
  */
-export const findSession = (id: string, stores: SessionStores = defaultStores()): HostSession | null => {
+export const locateSession = (
+  id: string,
+  stores: SessionStores = defaultStores()
+): { host: HostName; file: string } | null => {
   // The id becomes part of a path, so only an id's own characters are accepted.
   if (!/^[A-Za-z0-9-]+$/.test(id)) {
     return null;
@@ -377,12 +375,30 @@ export const findSession = (id: string, stores: SessionStores = defaultStores())
     .map((folder) => join(stores.claude, folder, `${id}.jsonl`))
     .find((path) => existsSync(path));
   if (claude !== undefined) {
-    return readClaude(claude);
+    return { host: 'claude', file: claude };
   }
   const codex = codexFiles(stores.codex).find((path) => path.endsWith(`-${id}.jsonl`));
   if (codex !== undefined) {
-    return readCodex(codex, codexTitles(stores.codex));
+    return { host: 'codex', file: codex };
   }
   const antigravity = antigravityTranscript(stores.antigravity, id);
-  return existsSync(antigravity) ? readAntigravity(antigravity, id, antigravityWorkspaces(stores.antigravity)) : null;
+  return existsSync(antigravity) ? { host: 'antigravity', file: antigravity } : null;
+};
+
+/**
+ * The session with this id on whichever host ran it, or null.
+ */
+export const findSession = (id: string, stores: SessionStores = defaultStores()): HostSession | null => {
+  const found = locateSession(id, stores);
+  if (found === null) {
+    return null;
+  }
+  switch (found.host) {
+    case 'claude':
+      return readClaude(found.file);
+    case 'codex':
+      return readCodex(found.file, codexTitles(stores.codex));
+    case 'antigravity':
+      return readAntigravity(found.file, id, antigravityWorkspaces(stores.antigravity));
+  }
 };

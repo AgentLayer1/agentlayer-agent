@@ -14,6 +14,7 @@
  * freezing AGENT_HOME for the test process — collect.ts owns the disk I/O.
  */
 import { resolve } from 'node:path';
+import { RESUME_LINE } from '@/hosts/resume';
 import { escapeHtml, openerAttrs } from '@/shared/html';
 import { TASK_REF } from '@/tasks/prefix';
 
@@ -132,11 +133,6 @@ export const composeMetaRows = (
  *  command, grouped in one subsection. Shared by both dashboard feeds. */
 export const composeMetaBox = (metaRows: string, resumeCommand: string): string =>
   `<div class="radar-meta">${metaRows}<div class="rmeta-row resume">↳ <code>${escapeHtml(resumeCommand)}</code></div></div>`;
-
-/**
- * A session card's resume line; group 1 is the `claude --resume <id>` command.
- */
-export const RESUME_LINE = /↳\s*`?(claude --resume[^\n`]+)`?/;
 
 /**
  * A session card's one-line summary for the Today feed: its checklist's `▶` step, else its next step,

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { RESUME_COMMAND, RESUME_LINE } from '@/hosts/resume';
 import {
   composeMetaBox,
   composeMetaRows,
@@ -169,5 +170,27 @@ describe('radarSummary', () => {
   test('falls back to the whole body without the resume line', () => {
     const body = '\n\nSettled 5x over 10x;\nstaging booked.\n\n↳ `claude --resume abc-123`\n';
     expect(radarSummary(body)).toBe('Settled 5x over 10x; staging booked.');
+  });
+});
+
+describe('resume lines', () => {
+  test("every host's resume line is read whole, and its id taken from it", () => {
+    const lines = [
+      ['claude --resume abc-123', 'abc-123'],
+      ['codex resume 01a2-b3c4', '01a2-b3c4'],
+      ['agy --resume ffff-6666', 'ffff-6666']
+    ];
+    lines.forEach(([command, id]) => {
+      expect(RESUME_LINE.exec(`▷ next: rerun\n\n↳ \`${command}\`\n`)?.[1]).toBe(command);
+      expect(RESUME_COMMAND.exec(command ?? '')?.[1]).toBe(id);
+    });
+  });
+
+  test("a codex card's summary drops its resume line like a Claude Code card's", () => {
+    expect(radarSummary('\n\nSettled it.\n\n↳ \`codex resume 01a2-b3c4\`\n')).toBe('Settled it.');
+  });
+
+  test('another command on a resume line is not a resume line', () => {
+    expect(RESUME_LINE.exec('↳ \`rm -rf --resume x\`')).toBeNull();
   });
 });
