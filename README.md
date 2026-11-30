@@ -2,9 +2,9 @@
 
 <img src="assets/oppi-avatar.png" alt="Oppi, the AgentLayer octopus" width="180" />
 
-# AgentLayer
+# Change models. Keep the brain.
 
-**AgentLayer turns Claude Code or Codex into an agent that remembers your work, in a folder you own.**
+**AgentLayer turns Claude Code, Codex or Antigravity into an agent that remembers your work, in a folder you own.**
 
 <p>
   <a href="https://agentlayer.one/docs"><img src="https://img.shields.io/badge/Docs-agentlayer.one-5EFFA1.svg" alt="Documentation"/></a>&nbsp;
@@ -20,7 +20,7 @@
 
 ---
 
-It installs as a plugin into the agent CLI you already use, [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://developers.openai.com/codex) or [Antigravity](https://antigravity.google/docs/getting-started). Everything that makes the agent yours (its character, what it knows about you, your projects and tasks) lives in one folder of plain markdown on your disk. Any model can read it. You can browse it in Obsidian, keep it in git, and take it with you.
+It knows your projects, your people and your rules, and keeps all of it as plain files on your computer, so switching models never means starting over. Runs on [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://developers.openai.com/codex) or [Antigravity](https://antigravity.google/docs/getting-started), with more frontier and open-weight models coming.
 
 ## Meet Oppi
 
