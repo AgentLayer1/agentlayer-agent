@@ -41,14 +41,22 @@ export type CaptureMode = 'session-end' | 'pre-compact' | 'turn-end';
 interface ModeConfig {
   heading: string;
   minTurns: number;
+  /** The host event that saved a block, as its header names it. */
+  via: string;
 }
 
 const MODES: Record<CaptureMode, ModeConfig> = {
-  'session-end': { heading: 'Session', minTurns: 1 },
-  'pre-compact': { heading: 'Pre-Compact', minTurns: 5 },
+  'session-end': { heading: 'Session', minTurns: 1, via: 'session end' },
+  'pre-compact': { heading: 'Pre-Compact', minTurns: 5, via: 'pre-compact' },
   // A host with no session-end event saves at the end of a turn, once enough has built up.
-  'turn-end': { heading: 'Session', minTurns: 10 }
+  'turn-end': { heading: 'Session', minTurns: 10, via: 'turn end' }
 };
+
+/**
+ * How a capture reached the day file other than straight from its host's event: drained from the waiting list of
+ * conversations a host never ended, or replayed from the queue of captures that met a held lock.
+ */
+export type CaptureRoute = 'waiting-list' | 'queue';
 
 /** Render `cwd` as `~/<relative>` when under `$HOME`, else return unchanged. */
 function homeRelative(cwd: string): string {
@@ -172,6 +180,7 @@ export interface CaptureSessionOpts {
   sessionId: string;
   mode: CaptureMode;
   format?: HostName;
+  route?: CaptureRoute;
 }
 
 export type CaptureSessionReason =
@@ -242,7 +251,7 @@ async function drainPending(): Promise<void> {
       try {
         const queued = JSON.parse(line) as CaptureSessionOpts;
         if (!existsSync(queued.transcriptPath)) continue;
-        const result = await captureUnderLock(queued);
+        const result = await captureUnderLock({ ...queued, route: 'queue' });
         log.info(
           `drained (${queued.mode}) [${queued.sessionId}] — ${result.saved ? `saved ${result.turns} turns` : result.reason}`
         );
@@ -365,7 +374,8 @@ export async function drainOpenConversations(now = Date.now()): Promise<void> {
         cwd: conversation.cwd,
         sessionId,
         mode: 'session-end',
-        format: conversation.format
+        format: conversation.format,
+        route: 'waiting-list'
       }).catch((err: unknown) => {
         log.warn(`open conversation [${sessionId}] not saved: ${err instanceof Error ? err.message : String(err)}`);
         return null;
@@ -474,6 +484,7 @@ async function captureUnderLock(opts: CaptureSessionOpts): Promise<CaptureSessio
       to: diff.to,
       harness: format,
       model: [...models].join(', '),
+      via: opts.route === 'waiting-list' ? 'waiting list' : opts.route === 'queue' ? `${cfg.via}, queued` : cfg.via,
       continues: prior && diff.from !== 1 ? prior.first_seen : undefined,
       reanchored: diff.reanchored
     });

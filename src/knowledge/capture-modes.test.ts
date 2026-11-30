@@ -66,7 +66,7 @@ describe('capture modes', () => {
     expect(result.saved).toBe(true);
     const written = readFileSync(resolve(SESSIONS, `${result.saved && result.filename}`), 'utf-8');
     expect(written).toContain('### Pre-Compact');
-    expect(written).toContain('· turns 1–5 · claude: claude-test-1');
+    expect(written).toContain('· turns 1–5 · claude: claude-test-1 · via pre-compact');
     expect(written).not.toContain('### Session (');
   });
 
@@ -76,6 +76,7 @@ describe('capture modes', () => {
     expect(result.saved).toBe(true);
     const written = readFileSync(resolve(SESSIONS, `${result.saved && result.filename}`), 'utf-8');
     expect(written).toContain('### Session (');
+    expect(written).toContain(' · via session end');
   });
 
   test('a turn cut inside a code fence gets the fence closed before the truncation marker', async () => {
@@ -106,7 +107,7 @@ describe('capture modes', () => {
 });
 
 describe('capture frontmatter', () => {
-  test("a file name, title or label holding YAML syntax reads back as written", async () => {
+  test('a file name, title or label holding YAML syntax reads back as written', async () => {
     const { capture } = await import('@/knowledge/capture');
     const dir = mkdtempSync(resolve(tmpdir(), 'capture-yaml-'));
     const file = resolve(dir, 'Meeting: Q4 #2.md');
@@ -114,6 +115,10 @@ describe('capture frontmatter', () => {
     const result = await capture({ file, title: 'Q4: budget', label: '- draft' });
     const written = readFileSync(resolve(HOME, result.relPath), 'utf-8');
     const block = written.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
-    expect(Bun.YAML.parse(block)).toMatchObject({ source: 'file:Meeting: Q4 #2.md', title: 'Q4: budget', label: '- draft' });
+    expect(Bun.YAML.parse(block)).toMatchObject({
+      source: 'file:Meeting: Q4 #2.md',
+      title: 'Q4: budget',
+      label: '- draft'
+    });
   });
 });

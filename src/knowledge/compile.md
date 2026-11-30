@@ -7,7 +7,8 @@ The operating manual, `USER.md`, and the wiki index (`{{knowledgeDir}}/index.md`
 
 **File:** {{fileName}}
 
-Each block header reads `### Session (HH:MM) [id] · date · cwd · turns N–M`. The
+Each block header reads `### Session (HH:MM) [id] · date · cwd · turns N–M`, then the host and model
+and what saved it (`via session end`, `via turn end`, `via waiting list`). The
 `turns N–M` range and `[id]` tell you where a block sits in its session:
 
 - A block whose header carries `↩ continues <date>`, or whose range does not

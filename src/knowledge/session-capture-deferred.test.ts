@@ -78,6 +78,8 @@ describe('deferred capture', () => {
     expect(day).toContain('[first-session]');
     expect(day).toContain('[second-session]');
     expect(day.indexOf('[first-session]')).toBeLessThan(day.indexOf('[second-session]'));
+    expect(day).toMatch(/\[first-session\][^\n]* · via session end, queued\n/);
+    expect(day).toMatch(/\[second-session\][^\n]* · via session end\n/);
   });
 
   test('a session start drains too, and a drained capture is not repeated', async () => {

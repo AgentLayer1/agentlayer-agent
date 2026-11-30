@@ -48,7 +48,7 @@ export const TRAILING_SEPARATOR_RE = new RegExp(`${ESCAPED_SEPARATOR}\\s*$`);
 // the SessionStart tail regexes above key off it, so date / turn-range /
 // markers are appended only as suffix fields):
 //
-//   ### Session (11:02) [7c1e0d5a-…-4f2b] · 2026-06-03 · ~/Oppi · turns 9–15 · claude: claude-opus-5 · ↩ continues 2026-06-01
+//   ### Session (11:02) [7c1e0d5a-…-4f2b] · 2026-06-03 · ~/Oppi · turns 9–15 · claude: claude-opus-5 · via session end · ↩ continues 2026-06-01
 //
 // The turn range makes every block self-describing — capture and compile
 // can reconstruct the whole session index from headers alone.
@@ -75,6 +75,8 @@ export interface EntryHeaderFields {
   harness: string;
   /** model(s) that produced the block's assistant turns, comma-separated; empty when the transcript doesn't say */
   model?: string;
+  /** what saved the block: the host's event (`session end`, `pre-compact`, `turn end`), the `waiting list`, or `queued` after one */
+  via?: string;
   /** when set, this block continues a session first seen on this earlier date */
   continues?: string;
   /** when true, the cursor was re-anchored after a transcript rewrite */
@@ -90,6 +92,7 @@ export function formatEntryHeader(fields: EntryHeaderFields): string {
     `turns ${fields.from}${TURN_DASH}${fields.to}`
   ];
   parts.push(fields.model ? `${fields.harness}: ${fields.model}` : fields.harness);
+  if (fields.via) parts.push(`via ${fields.via}`);
   if (fields.continues) parts.push(`↩ continues ${fields.continues}`);
   if (fields.reanchored) parts.push('⚠ re-anchored');
   return parts.join(' · ');

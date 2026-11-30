@@ -75,6 +75,8 @@ describe('open conversations', () => {
     await capture.drainOpenConversations();
     expect(saved('quiet turn 4')).toBe(1);
     expect(open().quiet?.ackedSize).toBeGreaterThan(0);
+    expect(saved('[quiet] ')).toBe(1);
+    expect(saved(' · via waiting list')).toBe(1);
     await capture.drainOpenConversations();
     expect(saved('quiet turn 4')).toBe(1);
   });

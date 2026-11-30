@@ -412,7 +412,7 @@ exports[`session capture, per host Claude Code, session-end 1`] = `
 "--- <DATE>.md
 # Session Log: <DATE>
 
-### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–6 · claude
+### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–6 · claude · via session end
 
 **User:** claude turn 1
 
@@ -447,7 +447,7 @@ exports[`session capture, per host Claude Code, pre-compact 1`] = `
 "--- <DATE>.md
 # Session Log: <DATE>
 
-### Pre-Compact (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–6 · claude
+### Pre-Compact (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–6 · claude · via pre-compact
 
 **User:** claude turn 1
 
@@ -482,7 +482,7 @@ exports[`session capture, per host Codex, session-end 1`] = `
 "--- <DATE>.md
 # Session Log: <DATE>
 
-### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–6 · codex: gpt-test
+### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–6 · codex: gpt-test · via session end
 
 **User:** codex turn 1
 
@@ -525,7 +525,7 @@ exports[`session capture, per host Codex, pre-compact 1`] = `
 "--- <DATE>.md
 # Session Log: <DATE>
 
-### Pre-Compact (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–6 · codex: gpt-test
+### Pre-Compact (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–6 · codex: gpt-test · via pre-compact
 
 **User:** codex turn 1
 
@@ -568,7 +568,7 @@ exports[`session capture, per host by hand, with --format overriding the default
 "--- <DATE>.md
 # Session Log: <DATE>
 
-### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–4 · codex: gpt-test
+### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–4 · codex: gpt-test · via session end
 
 **User:** codex turn 1
 
@@ -605,7 +605,7 @@ exports[`session capture, per host a queued Claude Code capture is drained at Cl
 "--- <DATE>.md
 # Session Log: <DATE>
 
-### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–4 · claude
+### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–4 · claude · via session end, queued
 
 **User:** claude turn 1
 
@@ -625,7 +625,7 @@ exports[`session capture, per host a queued Codex capture keeps its format throu
 "--- <DATE>.md
 # Session Log: <DATE>
 
-### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–4 · codex: gpt-test
+### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–4 · codex: gpt-test · via session end, queued
 
 **User:** codex turn 1
 
@@ -702,7 +702,7 @@ exports[`session capture, per host Claude Code's launch folder wins over the pay
 "--- <DATE>.md
 # Session Log: <DATE>
 
-### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–4 · claude
+### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–4 · claude · via session end
 
 **User:** claude turn 1
 
@@ -879,7 +879,7 @@ exports[`session capture, per host Antigravity, session-end 1`] = `
 "--- <DATE>.md
 # Session Log: <DATE>
 
-### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–6 · antigravity: gemini-test
+### Session (<TIME>) [0d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6] · <DATE> · <HOME> · turns 1–6 · antigravity: gemini-test · via session end
 
 **User:** antigravity turn 1
 
