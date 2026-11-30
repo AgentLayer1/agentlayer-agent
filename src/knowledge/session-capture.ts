@@ -56,7 +56,7 @@ const MODES: Record<CaptureMode, ModeConfig> = {
  * How a capture reached the day file other than straight from its host's event: drained from the waiting list of
  * conversations a host never ended, or replayed from the queue of captures that met a held lock.
  */
-export type CaptureRoute = 'waiting-list' | 'queue';
+type CaptureRoute = 'waiting-list' | 'queue';
 
 /** Render `cwd` as `~/<relative>` when under `$HOME`, else return unchanged. */
 function homeRelative(cwd: string): string {

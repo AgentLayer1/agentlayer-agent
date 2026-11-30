@@ -278,11 +278,7 @@ const matches = transcripts
     );
     return Object.keys(hits).length > 0 ? [buildMatch(path, raw, hits, loweredTerms)] : [];
   })
-  .filter((match) => match.user_turns > 0 || match.slash_commands.length > 0) // hook-only / empty shells
-  .sort(
-    (first, second) =>
-      second.total_hits - first.total_hits || (second.last_timestamp ?? '').localeCompare(first.last_timestamp ?? '')
-  );
+  .filter((match) => match.user_turns > 0 || match.slash_commands.length > 0); // hook-only / empty shells
 
 // Codex's and Antigravity's files embed the home's instructions in every session, so only their turns are searched.
 const otherHosts = readSessions({
