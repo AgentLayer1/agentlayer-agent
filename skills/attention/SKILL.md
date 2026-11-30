@@ -89,7 +89,7 @@ Both carry what they show as JSON in an `attention-data` block, and `attention_w
 
 **Sources.** GitHub is the queue's base. **Slack is optional:** it counts as connected when the session has Slack tools that identify the operator, search messages and read a thread (`slack_whoami`, `slack_search`, `slack_thread`), and `slack_whoami` answers `connected: true`. The queue's Slack groups come from `slack_waiting`, which decides in code what is waiting. Every Slack step runs only then: with no Slack tools, or `connected: false` (this agent was never signed in to Slack), skip it silently, with no group and no note; with tools that error, say so on the page (refresh, step 5).
 
-**Sessions.** `bun "${CLAUDE_SKILL_DIR}/scripts/list_sessions.ts" --hours <N>` lists the Claude Code sessions in scope as JSON, newest first. The checkpoint and standup playbooks describe its fields and scope.
+**Sessions.** `bun "${CLAUDE_SKILL_DIR}/scripts/list_sessions.ts" --hours <N>` lists the sessions in scope on every host (Claude Code, Codex, Antigravity) as JSON, newest first. The checkpoint and standup playbooks describe its fields and scope.
 
 ## Every time
 

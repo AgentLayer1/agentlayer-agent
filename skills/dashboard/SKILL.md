@@ -15,7 +15,7 @@ A refresh is intentionally light. Almost everything the dashboard shows — task
 reports, git activity, knowledge stats, compile state, logs — is read live from
 disk every time the `dashboard` tool runs, so it's always current with no extra
 step. The one piece of derived state the tool does NOT regenerate is the session
-radar (the latest Claude Code sessions), so a refresh runs the attention skill's `checkpoint all` first to
+radar (the latest sessions on every host), so a refresh runs the attention skill's `checkpoint all` first to
 freshen that, then regenerates. It deliberately skips the heavy `sync` work
 (compile, flywheel, briefing, prune, lint-fix) — `sync` owns those and finishes
 with these same two steps.

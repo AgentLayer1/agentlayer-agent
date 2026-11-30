@@ -266,7 +266,7 @@ section sees the fresh queue, and step 11's dashboard render shows it.
 ### 9. Session radar
 
 Invoke the `attention` skill with `checkpoint all` (the all-sessions half of its
-[checkpoint](../attention/references/playbooks/checkpoint.md) playbook, via the Skill tool, default 24h window) — a snapshot of the Claude Code sessions scoped to the HOME plus the code tree
+[checkpoint](../attention/references/playbooks/checkpoint.md) playbook, via the Skill tool, default 24h window) — a snapshot of the sessions on every host scoped to the HOME plus the code tree
 (the playbook's default multi-root scope), so the sync run
 leaves behind a dated record of which threads were live and where each stood. It owns
 the radar end to end: scans the sessions, writes each one's checklist, renders the

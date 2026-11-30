@@ -164,7 +164,9 @@ const claudeOperatorTexts = (record: ClaudeRecord): string[] =>
 
 const claudeTurns = (record: ClaudeRecord): TranscriptTurn[] => {
   if (record.type === 'user') {
-    return claudeOperatorTexts(record).map((value): TranscriptTurn => ({ role: 'user', text: value }));
+    // One prompt can carry several text blocks (an image note and the words); it is still one turn, as capture keeps it.
+    const texts = claudeOperatorTexts(record);
+    return texts.length > 0 ? [{ role: 'user', text: texts.join('\n') }] : [];
   }
   if (record.type === 'assistant') {
     return claudeTexts(record)

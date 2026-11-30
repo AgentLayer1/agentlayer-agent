@@ -82,9 +82,11 @@ bun "${CLAUDE_SKILL_DIR}/scripts/list_sessions.ts" --hours 24
   agents' homes. `--scope <path>,<path>` overrides; pass `--scope all` when the operator
   says "everywhere" or asks about other projects.
 - Output is a JSON object: `generated_at`, `scope`, `window_hours`, `count`, and
-  `sessions`, newest first. Each session has: `session_id`, `title` (the operator's
-  `/rename` name when set, else Claude Code's first-prompt auto-title), `cwd`,
-  `git_branch`, `first_user_msg`, `recent_user_msgs` (last 3), `last_assistant_text`
+  `sessions`, newest first, from every host (Claude Code, Codex, Antigravity). Each session has:
+  `session_id`, `host`, `resume` (the command that resumes it on its host), `title` (Claude
+  Code's `/rename` name or first-prompt auto-title, Codex's thread name, `null` on
+  Antigravity, so use the first prompt), `cwd`,
+  `git_branch` (`null` on Antigravity), `first_user_msg`, `recent_user_msgs` (last 3), `last_assistant_text`
   (long excerpt of the final reply), `last_checkpoint` (the newest checklist the session
   wrote, or `null`), `turns_since_checkpoint`, `minutes_ago`, `file`. `minutes_ago` and the
   order come from each transcript's last record, not file mtime, so trust them.
@@ -121,7 +123,7 @@ isn't this session's to report.
 ▶ …
 ▷ next: …
 
-↳ `claude --resume <full-session-id>`
+↳ `<resume>`
 
 ## 🕐 Earlier today
 
@@ -149,7 +151,8 @@ isn't this session's to report.
   A widened window adds a 📦 "Older" bucket per extra day. Most recent first within each.
 - **This session** gets a card too, its title tagged `← this session`, written from what
   you know rather than its transcript, and with no resume line.
-- **Resume line:** just `claude --resume <full-session-id>`, no `cd` prefix.
+- **Resume line:** the session's `resume` field as given (`claude --resume <id>`, `codex resume <id>`,
+  `agy --resume <id>`), no `cd` prefix.
 - **Footer:** total count, window, and scope.
 
 ### Step 4 — save
@@ -177,7 +180,7 @@ Skip the report only when the scan found no sessions.
 Only when the operator asked for checkpoint all themselves and ★ has entries; when sync
 or the dashboard runs it, stop after saving. Offer the top three or four ★ entries in
 one `AskUserQuestion` ("Jump to one?"): label = the short session name, description =
-what it's waiting on and any deadline. On a pick, give its `claude --resume
-<full-session-id>` and one line on what to do on arrival (the question to answer, the
+what it's waiting on and any deadline. On a pick, give its resume command
+(the card's `↳` line) and one line on what to do on arrival (the question to answer, the
 thing to review). Never send input to the session yourself: this delivers the operator
 to the work, it doesn't do the work.

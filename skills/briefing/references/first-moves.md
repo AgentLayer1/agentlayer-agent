@@ -11,7 +11,7 @@ It is the part the operator acts on, so it stays short and every item is a concr
 - **Sessions waiting on you** — open the newest report in `<HOME>/reports/radar/` (the one checkpoint all in
   the attention skill's [checkpoint](../../attention/references/playbooks/checkpoint.md) playbook writes). Its
   `★ **Waiting on you**` list holds the decisions sessions are idle on, each naming its session and the pick.
-  For each entry you carry, take the resume line (`↳ claude --resume <id>`) from the card with the same title
+  For each entry you carry, take the resume line (`↳ <command>`, whichever host the session ran on) from the card with the same title
   in the same report. When the newest radar is more than a day old, skip this input rather than reading stale
   sessions. Never re-scan sessions from the brief.
 - **Owed to people** — the queue in the `attention_write` result's `snapshot` (pull requests, reviews and
@@ -36,7 +36,7 @@ Today lane rank fourth, so they lead only when nothing above them is waiting.
 ```
 👉 First moves
   1. <the first move>   ← start here
-  2. ★ <question> → <the pick> · <session title>  ↳ `claude --resume <id>`
+  2. ★ <question> → <the pick> · <session title>  ↳ `<resume command>`
   3. `<task-id>` <title>, <why now: due tomorrow, blocked on you>
   4. Review <pull request title> (#<n>), owed <age>
 ```
