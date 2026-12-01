@@ -1,20 +1,20 @@
 import { describe, expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MCP_PREFIX } from '@/config';
 import { type PackDef, PACKS } from '@/packs/registry';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 
-const CONFIGURE = readFileSync(join(PLUGIN_SOURCE_ROOT, 'skills', 'configure-skills', 'SKILL.md'), 'utf-8');
+const CONFIGURE_DIR = join(PLUGIN_SOURCE_ROOT, 'skills', 'configure-skills');
+const CONFIGURE = readFileSync(join(CONFIGURE_DIR, 'SKILL.md'), 'utf-8');
 const README = readFileSync(join(PLUGIN_SOURCE_ROOT, 'README.md'), 'utf-8');
 const DESCRIPTION = /^description: (.*)$/m.exec(CONFIGURE)?.[1] ?? '';
 const packs: PackDef[] = Object.values(PACKS);
 const labels = packs.map((pack) => pack.label);
 
-const walkHeading = (walk: string): RegExp =>
-  walk.startsWith('A.')
-    ? new RegExp(`^### ${walk.replace('.', '\\.')} — `, 'm')
-    : new RegExp(`^## Section ${walk} — `, 'm');
+const playbookPath = (walk: string): string => join(CONFIGURE_DIR, 'references', 'playbooks', `${walk}.md`);
+const playbook = (walk: string): string => readFileSync(playbookPath(walk), 'utf-8');
+const REMOVE = /^## Remove$/m;
 
 const sources = (dir: string): string[] =>
   readdirSync(join(PLUGIN_SOURCE_ROOT, dir), { recursive: true, encoding: 'utf-8' })
@@ -22,30 +22,28 @@ const sources = (dir: string): string[] =>
     .map((file) => readFileSync(join(PLUGIN_SOURCE_ROOT, dir, file), 'utf-8'));
 
 describe('the pack registry and configure-skills', () => {
-  test("every pack's walk is a section of configure-skills", () => {
-    expect(packs.filter((pack) => !walkHeading(pack.walk).test(CONFIGURE)).map((pack) => pack.walk)).toEqual([]);
+  test("every pack's walk is a configure-skills playbook", () => {
+    expect(packs.filter((pack) => !existsSync(playbookPath(pack.walk))).map((pack) => pack.walk)).toEqual([]);
   });
 
-  test('every grant and deny the registry checks for is named by its walk (tools by their short name)', () => {
-    const section = (walk: string): string => {
-      const start = CONFIGURE.search(walkHeading(walk));
-      const rest = CONFIGURE.slice(CONFIGURE.indexOf('\n', start));
-      const next = rest.search(/^#{2,3} /m);
-      return next === -1 ? rest : rest.slice(0, next);
-    };
+  test('every playbook belongs to a pack', () => {
+    const files = readdirSync(join(CONFIGURE_DIR, 'references', 'playbooks')).map((file) => file.replace(/\.md$/, ''));
+    expect(files.filter((file) => !packs.some((pack) => pack.walk === file))).toEqual([]);
+  });
+
+  test('every grant and deny the registry checks for is named by its set-up steps (tools by their short name)', () => {
+    const setUp = (walk: string): string => playbook(walk).split(REMOVE)[0] ?? '';
     const unwritten = packs.flatMap((pack) =>
       [...(pack.grants ?? []), ...(pack.denies ?? [])]
-        .filter((entry) => !section(pack.walk).includes(entry.replace(MCP_PREFIX, '')))
+        .filter((entry) => !setUp(pack.walk).includes(entry.replace(MCP_PREFIX, '')))
         .map((entry) => `${pack.label}: ${entry}`)
     );
     expect(unwritten).toEqual([]);
   });
 
-  test('every pack configure can take out has its removal entry', () => {
+  test('a playbook has removal steps exactly when configure can take its pack out', () => {
     expect(
-      packs
-        .filter((pack) => pack.removable && !CONFIGURE.includes(`**${pack.label} deconfigure:**`))
-        .map((pack) => pack.label)
+      packs.filter((pack) => pack.removable !== REMOVE.test(playbook(pack.walk))).map((pack) => pack.label)
     ).toEqual([]);
   });
 

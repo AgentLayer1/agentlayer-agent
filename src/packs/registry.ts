@@ -54,9 +54,9 @@ export interface PackDef {
   label: string;
   group: PackGroup;
   blurb: string;
-  /** The configure-skills section that sets it up (its heading starts with this). */
+  /** The configure-skills playbook that sets it up: `references/playbooks/<walk>.md`. */
   walk: string;
-  /** Whether configure-skills can take it out again (its C.2 entry is `**<label> deconfigure:**`). */
+  /** Whether configure-skills can take it out again (its playbook has a `## Remove` section). */
   removable: boolean;
   /** Whether this machine can run it; every machine when absent. */
   available?: (probe: Probe) => boolean;
@@ -140,7 +140,7 @@ export const PACKS = {
     label: 'Browser',
     group: PackGroup.Web,
     blurb: 'screenshots, PDFs and page text from any site, scripted flows, optional Perplexity search',
-    walk: 'A.2b',
+    walk: 'browser',
     removable: true,
     // Playwright works with no key, and search falls back to the built-in web search.
     recommended: () => true,
@@ -159,7 +159,7 @@ export const PACKS = {
     label: 'SEO',
     group: PackGroup.Web,
     blurb: 'site audits, Search Console, PageSpeed, live Google results and domain authority',
-    walk: 'A.2a',
+    walk: 'seo',
     removable: true,
     parts: (probe) => [
       { label: 'SEO tool permissions', ok: anyGranted(probe, SEO) },
@@ -176,7 +176,7 @@ export const PACKS = {
     label: 'Notes',
     group: PackGroup.Web,
     blurb: 'the heartbeat sends up to three checked findings a day, from public facts you approve',
-    walk: 'A.2k',
+    walk: 'notes',
     removable: true,
     parts: (probe) => [
       { label: 'approved public facts (knowledge/public.md)', ok: probe.exists(relative(FOLDERS.HOME, FILES.PUBLIC)) },
@@ -187,7 +187,7 @@ export const PACKS = {
     label: 'GitHub',
     group: PackGroup.Code,
     blurb: 'PRs, issues and CI runs: reviews, replies, walkthroughs, and keeping your checkouts current',
-    walk: 'A.2d',
+    walk: 'github',
     removable: true,
     // Without a token, sync never fast-forwards the operator's checkouts and the agent reads stale code.
     recommended: (probe) => hasEnv(probe, 'AGENT_CODE_PATH'),
@@ -204,7 +204,7 @@ export const PACKS = {
     label: 'Database',
     group: PackGroup.Code,
     blurb: 'read-only Postgres queries and schema, and a private copy of a local database for risky work',
-    walk: 'A.2c',
+    walk: 'database',
     removable: true,
     parts: (probe) => [
       { label: 'database tool permissions', ok: granted(probe, DATABASE) },
@@ -216,7 +216,7 @@ export const PACKS = {
     label: 'API',
     group: PackGroup.Code,
     blurb: 'API requests drafted as Bruno, Postman or curl collections you send yourself',
-    walk: 'A.2e',
+    walk: 'api',
     removable: false,
     parts: (probe) => [
       {
@@ -229,7 +229,7 @@ export const PACKS = {
     label: 'Xcode',
     group: PackGroup.Code,
     blurb: "build, test, run and debug Apple apps through Xcode's own MCP server",
-    walk: 'A.2f',
+    walk: 'xcode',
     removable: true,
     available: (probe) => probe.macos,
     parts: (probe) => [
@@ -243,7 +243,7 @@ export const PACKS = {
     label: 'Codex',
     group: PackGroup.Code,
     blurb: "this agent in OpenAI's Codex too: the same brain, skills, tools and home rules",
-    walk: 'A.2m',
+    walk: 'codex',
     removable: false,
     available: (probe) => probe.hosts.codex.installed,
     parts: (probe) => [{ label: 'wired into this home (.codex/)', ok: probe.hosts.codex.wired }]
@@ -252,7 +252,7 @@ export const PACKS = {
     label: 'Antigravity',
     group: PackGroup.Code,
     blurb: "this agent in Google's Antigravity too: the same brain, skills, tools and home rules",
-    walk: 'A.2n',
+    walk: 'antigravity',
     removable: false,
     available: (probe) => probe.hosts.antigravity.installed,
     parts: (probe) => [{ label: 'the plugin in ~/.gemini/config/plugins.json', ok: probe.hosts.antigravity.wired }]
@@ -261,7 +261,7 @@ export const PACKS = {
     label: 'Helpdesk',
     group: PackGroup.Support,
     blurb: 'read SupportCandy or Pylon tickets and leave private draft notes; a person sends every reply',
-    walk: 'A.2g',
+    walk: 'helpdesk',
     removable: true,
     parts: (probe) => [
       { label: 'helpdesk tool permissions', ok: granted(probe, HELPDESK_READ) },
@@ -276,7 +276,7 @@ export const PACKS = {
     label: 'App Store',
     group: PackGroup.Support,
     blurb: "read any app's App Store reviews; read-only, never replies",
-    walk: 'A.2h',
+    walk: 'appstore',
     removable: true,
     parts: (probe) => [{ label: 'the reviews tool permission', ok: granted(probe, mcp(['appstore_reviews'])) }],
     grants: mcp(['appstore_reviews'])
@@ -285,7 +285,7 @@ export const PACKS = {
     label: 'Slack',
     group: PackGroup.Support,
     blurb: 'read-only Slack through your account: pulses, replies you owe, threads waiting on you',
-    walk: 'A.2i',
+    walk: 'slack',
     removable: true,
     parts: (probe) => [
       { label: 'Slack tool permissions', ok: granted(probe, SLACK) },
@@ -299,7 +299,7 @@ export const PACKS = {
     label: 'cmux',
     group: PackGroup.Workspace,
     blurb: "the AgentLayer sidebar in cmux: every session by what needs you, each agent's tasks and pages",
-    walk: 'A.2j',
+    walk: 'cmux',
     removable: true,
     available: (probe) => probe.cmuxApp,
     recommended: (probe) => probe.inCmux,
@@ -309,7 +309,7 @@ export const PACKS = {
     label: 'Finances',
     group: PackGroup.Workspace,
     blurb: 'tax deadlines and books for your companies and you, statements, spending by category',
-    walk: 'A.2l',
+    walk: 'finances',
     removable: false,
     parts: (probe) => [
       { label: 'a profile per company and for you (projects/finances/entities/)', ok: probe.finances.length > 0 },
@@ -323,7 +323,7 @@ export const PACKS = {
     label: 'Third-party libraries',
     group: PackGroup.Extend,
     blurb: 'skill libraries others publish (SEO/GEO, marketing playbooks), linked into .claude/skills/',
-    walk: 'F',
+    walk: 'libraries',
     removable: true,
     parts: (probe) => [{ label: 'a library linked', ok: probe.libraries }]
   },
@@ -331,7 +331,7 @@ export const PACKS = {
     label: 'Remote MCP servers',
     group: PackGroup.Extend,
     blurb: "another service's MCP server, behind a hardened wrapper in .mcp.json",
-    walk: 'B',
+    walk: 'remote-mcp',
     removable: false,
     parts: (probe) => [
       {

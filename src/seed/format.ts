@@ -156,7 +156,7 @@ export const CREDENTIAL_KEY_RE = /(_TOKEN|_KEY|_SECRET|_PASSWORD|_CREDENTIALS?)(
 /**
  * Grant classification for `seed_scan` — mirrors what `/init` pre-grants and
  * what each `configure-skills` pack walk adds. Keep in sync with
- * `skills/configure-skills/SKILL.md` §E and the init baseline; drift here only
+ * the `configure-skills` playbooks and the init baseline; drift here only
  * mis-labels the interview, it never changes what a reviewed export carries.
  */
 const CORE_GRANTS = new Set([
