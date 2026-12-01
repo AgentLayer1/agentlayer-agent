@@ -13,15 +13,18 @@ const playbooks = skills.flatMap((name) => {
   return existsSync(dir) ? readdirSync(dir, { recursive: true, encoding: 'utf-8' }).filter((file) => file.endsWith('.md')) : [];
 });
 
-const stated = (pattern: RegExp): number => Number(README.match(pattern)?.[1]);
+const floor = (pattern: RegExp): number => Number(README.match(pattern)?.[1]);
 
 describe("the README's counts", () => {
-  test('match the skills, playbooks and tools the plugin ships', () => {
-    expect(skills.length).toBeGreaterThan(30);
-    expect({
-      skills: stated(/\*\*(\d+) \[skills\]/),
-      playbooks: stated(/(\d+) playbooks/),
-      tools: stated(/\*\*(\d+) \[MCP tools\]/)
-    }).toEqual({ skills: skills.length, playbooks: playbooks.length, tools: TOOLS.length });
+  test('are floors the skills, playbooks and tools the plugin ships still clear', () => {
+    const floors = {
+      skills: floor(/\*\*(\d+)\+ \[skills\]/),
+      playbooks: floor(/(\d+)\+ playbooks/),
+      tools: floor(/\*\*(\d+)\+ \[MCP tools\]/)
+    };
+    expect(Object.values(floors).every((value) => value > 0)).toBe(true);
+    expect(floors.skills).toBeLessThanOrEqual(skills.length);
+    expect(floors.playbooks).toBeLessThanOrEqual(playbooks.length);
+    expect(floors.tools).toBeLessThanOrEqual(TOOLS.length);
   });
 });

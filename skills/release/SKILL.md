@@ -269,8 +269,8 @@ would notice, find every page it touches:
   asks first, and what is yours, linked from the changelog line.
 - **A new, renamed or removed name** (skill, tool, CLI verb, hook, mod, setting, env var, home path,
   pack): grep the docs for the old and the new name, and update the reference page that lists it
-  (`reference/skills`, `mcp-tools`, `cli`, `hooks`, `mods`, `agent-home`, `packs/`), exact counts
-  included.
+  (`reference/skills`, `mcp-tools`, `cli`, `hooks`, `mods`, `agent-home`, `packs/`). Counts stay
+  floors (`35+`), never exact.
 - **Changed behaviour:** the page that explains it. Grep for the skill, tool or file name and read
   each hit in full, not the matching line alone. A section that describes the old behaviour is
   rewritten to the new one, never footnoted.
