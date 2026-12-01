@@ -103,7 +103,7 @@ git -C "${CLAUDE_PLUGIN_ROOT}" diff --stat <range> -- skills/                   
 A new always-on core tool, or a new model-invocable skill, needs a grant in consumer
 `settings.json` → `` `settings: mandatory` `` naming the exact entries (e.g.
 `mcp__plugin_agentlayer_agent__foo`, `Skill(agentlayer:foo)`). Match the canonical
-list in `skills/init/SKILL.md`.
+list in `skills/init/references/playbooks/settings.md`.
 
 **Scripts** — did this release add a version-pinned migration script?
 

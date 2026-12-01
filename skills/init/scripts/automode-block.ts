@@ -33,7 +33,7 @@ interface AutoModeBlock {
   autoMode: { environment: string[]; allow: string[]; soft_deny: string[] };
 }
 const canonical = fencedJsonAfter<AutoModeBlock>(
-  readFileSync(resolve(import.meta.dir, '..', 'SKILL.md'), 'utf-8')
+  readFileSync(resolve(import.meta.dir, '..', 'references', 'playbooks', 'settings.md'), 'utf-8')
     .split('<HOME_DIR>')
     .join(home),
   '### Offer the auto-mode knowledge-base exception'

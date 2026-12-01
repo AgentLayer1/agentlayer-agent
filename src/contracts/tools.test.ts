@@ -30,10 +30,10 @@ describe('the tool registry', () => {
   });
 
   test("the tools that only run behind a prompt are exactly init's baseline ask list", () => {
-    const init = readFileSync(join(PLUGIN_SOURCE_ROOT, 'skills', 'init', 'SKILL.md'), 'utf-8');
+    const init = readFileSync(join(PLUGIN_SOURCE_ROOT, 'skills', 'init', 'references', 'playbooks', 'settings.md'), 'utf-8');
     const block = init.split('Baseline `permissions.ask`')[1]?.match(/```json\n([\s\S]*?)\n```/)?.[1];
     if (block === undefined) {
-      throw new Error("init's SKILL.md has no baseline permissions.ask block");
+      throw new Error("init's settings playbook has no baseline permissions.ask block");
     }
     const asked = (JSON.parse(block) as string[]).filter((rule) => rule.startsWith(MCP_PREFIX)).map((rule) => rule.slice(MCP_PREFIX.length));
     const askOnly = TOOLS.filter((tool) => tool.askOnly).map((tool) => tool.name);

@@ -10,7 +10,7 @@ export const fencedJsonAfter = <T>(markdown: string, anchor: string): T => {
   const fence = text.indexOf(OPEN, at);
   const close = text.indexOf('\n```', fence + OPEN.length);
   if (at === -1 || fence === -1 || close === -1) {
-    throw new Error(`init SKILL.md no longer carries a JSON block after "${anchor}"`);
+    throw new Error(`init's settings playbook no longer carries a JSON block after "${anchor}"`);
   }
   return JSON.parse(text.slice(fence + OPEN.length, close)) as T;
 };

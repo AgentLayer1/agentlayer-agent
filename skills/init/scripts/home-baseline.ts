@@ -83,7 +83,7 @@ const stampPlugin = (dataDir: string): Identity => {
 // dir recorded for another plugin is still the one looked at, so it reports as a mismatch.
 const identity = stampPlugin(dataDirOf(home));
 
-const skill = readFileSync(join(pluginRoot, 'skills', 'init', 'SKILL.md'), 'utf-8');
+const skill = readFileSync(join(pluginRoot, 'skills', 'init', 'references', 'playbooks', 'settings.md'), 'utf-8');
 const jsonBlockAfter = <T>(anchor: string): T => fencedJsonAfter<T>(skill, anchor);
 const baselineAllow = jsonBlockAfter<{ permissions: { allow: string[] } }>(
   'Concrete approach: `Read` the existing file'
@@ -106,15 +106,15 @@ const baselineUvSandbox = jsonBlockAfter<{
 }>('Baseline uv sandbox grants');
 const haikuModel = /`env\.ANTHROPIC_DEFAULT_HAIKU_MODEL` = `"([^"]+)"`/.exec(skill)?.[1];
 if (!haikuModel) {
-  throw new Error('init SKILL.md no longer names the ANTHROPIC_DEFAULT_HAIKU_MODEL baseline');
+  throw new Error("init's settings playbook no longer names the ANTHROPIC_DEFAULT_HAIKU_MODEL baseline");
 }
 const idleCompaction = /`idleCompaction` = `(true|false)`/.exec(skill)?.[1];
 if (!idleCompaction) {
-  throw new Error('init SKILL.md no longer names the idleCompaction baseline');
+  throw new Error("init's settings playbook no longer names the idleCompaction baseline");
 }
 const enableArtifact = /`enableArtifact` = `(true|false)`/.exec(skill)?.[1];
 if (!enableArtifact) {
-  throw new Error('init SKILL.md no longer names the enableArtifact baseline');
+  throw new Error("init's settings playbook no longer names the enableArtifact baseline");
 }
 const retiredHaikuModels = ['claude-sonnet-4-6'];
 const baselinePrivacyEnv = Object.keys(jsonBlockAfter<Record<string, string>>('Baseline privacy `env`'));

@@ -63,7 +63,7 @@ test('anything but a pair number or two codes is refused', () => {
 });
 
 test('init labels each pair with its squares and name', () => {
-  const init = readFileSync(join(PLUGIN_SOURCE_ROOT, 'skills', 'init', 'SKILL.md'), 'utf-8');
+  const init = readFileSync(join(PLUGIN_SOURCE_ROOT, 'skills', 'init', 'references', 'playbooks', 'agent.md'), 'utf-8');
   PALETTES.forEach(({ squares, primaryName, accentName }) =>
     expect(init).toContain(`${squares} ${primaryName.charAt(0).toUpperCase()}${primaryName.slice(1)} & ${accentName}`)
   );
