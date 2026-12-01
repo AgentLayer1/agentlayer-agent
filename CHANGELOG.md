@@ -52,6 +52,36 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.2.7] - 2026-12-01
+
+The heartbeat offers one brain cleanup at a time, and init and configure-skills load only the part
+a run reaches.
+
+### Added
+- Each heartbeat look runs the self-review brain audit and offers the single worst item as a tidy
+  proposal: a loaded line about finished work, a broken pin, a line said twice, a heartbeat report
+  in memory, or a long-dormant task. It uses only room left after real work, and never more than one
+  waits. Starting it runs self-review's new tidy playbook: check the item, ask one question, apply
+  the answer. A tidy card only removes, closes, rewrites or confirms; it never adds a rule or a line.
+
+### Changed
+- configure-skills keeps the status table, helpers and notes in its SKILL.md; each pack's setup and
+  removal live in their own playbook, and the pack registry names that file.
+- init keeps its step index in SKILL.md; each phase (preflight, the agent, you, the scaffold,
+  settings, Codex, Antigravity, confirmation) loads when the run reaches it. Step numbers are
+  unchanged.
+- The README states its counts as floors (35+ skills, 100+ playbooks, 80+ tools), and its test fails
+  only when a real count drops below one.
+
+### Fixed
+- init and configure-skills say API keys go to the secret store, not `settings.local.json`, and
+  drop notes that contradicted their own walks.
+- Pointers in init, configure-skills, seed, release and upgrade that led to steps or sections that
+  no longer exist now land where they say.
+
+### Upgrade
+None — code-only, no bun install or HOME changes.
+
 ## [1.2.6] - 2026-11-30
 
 The session radar and find-session see every host, and a PR review page shows what is already on

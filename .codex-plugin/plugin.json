@@ -1,6 +1,6 @@
 {
   "name": "agentlayer",
-  "version": "1.2.6",
+  "version": "1.2.7",
   "description": "Change models. Keep the brain. AgentLayer turns Claude Code or Codex into an agent that remembers your work, in a folder you own. It captures every session, compiles what it learned into plain markdown, and loads it back before you type. Tasks, briefings, a dashboard, and packs for GitHub, databases, support desks, SEO and a browser. The memory stays in files on your computer; what a session reads goes to your model provider.",
   "author": {
     "name": "AgentLayer",
