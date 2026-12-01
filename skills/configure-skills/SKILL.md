@@ -170,6 +170,8 @@ When a pack/skill is configured, write its tools into `$PROJECT_SETTINGS` → `p
 3. If `permissions.allow` ends up empty, you can leave `[]` or drop the `permissions` block — both work.
 4. Write back.
 
+**Ask** (a call that must wait for the operator every time, such as the Xcode pack's debugger and upload commands): the same steps as Grant and Revoke, on `permissions.ask`.
+
 **Deny** (a pack that routes a capability through its tools, such as GitHub's `Bash(gh)` / `Bash(gh *)`): the same steps as Grant and Revoke, on `permissions.deny` instead of `permissions.allow`. Deny wins over `ask` and `allow` in every mode, so only write entries the pack's walk names.
 
 **Why `settings.json` (not `settings.local.json`):** these aren't secrets — they're "the user opted into this pack, so its tools shouldn't trigger a confirm prompt." Putting them in `settings.json` keeps them committable (no harm in sharing across machines if the user clones their agent home).

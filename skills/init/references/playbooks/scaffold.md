@@ -361,7 +361,7 @@ Cross-project task dashboard: [projects/TASKS.md](../projects/TASKS.md).
 - `raw/archive/inbox/` — compiled inbox items land here post-archive
 ```
 
-Substitute `<NAME>` with the operator's name from Step 4a and `<YYYY-MM-DD>` with today's date. The Reports link points at a path that doesn't exist until `report_write` runs once — Obsidian renders the unresolved link gracefully, and the file materialises on first use.
+Substitute `<NAME>` with the operator's name from Step 4 and `<YYYY-MM-DD>` with today's date. The Reports link points at a path that doesn't exist until `report_write` runs once — Obsidian renders the unresolved link gracefully, and the file materialises on first use.
 
 **Write Step 5d's staged files.** Each project's `README.md` and `tasks/`, `concepts/company-profile.md` and `concepts/roadmap-draft.md`, skipping any path that already exists. Add each concept's bullet under `## Concepts` in `knowledge/index.md` when it isn't there yet, including in an index this step left alone: one appended line is not a rewrite. The `## Projects` table needs no edit; the first compile regenerates it from `projects/`.
 

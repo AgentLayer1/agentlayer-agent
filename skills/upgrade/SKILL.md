@@ -651,7 +651,7 @@ on relaunch; say so in the Step 6 report. The agent rows under the prompt need n
 plugin's mods draw them.
 
 **Check the user-global auto-mode block (built-in invariant, every run).** The recommended
-block lives in the init skill's auto-mode section, and it moves with the plugin. A copy the
+block lives in init's settings playbook (`references/playbooks/settings.md`), and it moves with the plugin. A copy the
 operator pasted earlier goes stale silently, and from then on every write to the file the new
 rule names is judged as Instruction Poisoning.
 Never transcribe the block or compare its prose by eye — generate and check it:

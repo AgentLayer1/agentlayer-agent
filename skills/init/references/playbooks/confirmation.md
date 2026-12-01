@@ -56,6 +56,8 @@ For the operating-manual row:
 - Collision detected (pre-existing project AGENTS.md): `<MANUAL_PATH>` = `AGENTS.md (appended)` — also append a callout line:
   > ℹ️ Existing `AGENTS.md` detected at home — the agent's operating manual was appended below your content, and `.claude/CLAUDE.md` bridges it for Claude Code. Review the combined file once; your prior text is untouched.
 
+**Carried from earlier steps.** Below the status block, quote what earlier steps sent here, each only when its step ran: the auto-mode block, verbatim, and the one line saying the code tree is writable (Step 7's [settings](settings.md)); the Codex user-level note, verbatim, and the model pair (Step 7c); the Antigravity note, verbatim, with its three facts (Step 7d); and the custom-folder paths from Step 5c. A seed bundle from Step 1c is applied after this confirmation.
+
 Blank line, then the **Next** heading (same style as Ready), then the relaunch prose. **Important: the user must exit and relaunch** so the new `.claude/settings.json` and `.claude/settings.local.json` are picked up by Claude Code:
 
 > 🚀 **Next**

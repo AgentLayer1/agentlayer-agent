@@ -145,7 +145,7 @@ If `ALREADY_INITIALIZED`, `AskUserQuestion` with an explicit enumeration of what
 > - Abort (recommended)
 > - Re-run setup
 
-Default: abort. The preservation guards below in Step 7 are what make these claims true — they must match this prompt verbatim.
+Default: abort. The preservation guards in Step 7 ([scaffold](scaffold.md)) are what make these claims true — they must match this prompt verbatim.
 
 ---
 

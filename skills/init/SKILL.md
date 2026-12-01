@@ -45,13 +45,13 @@ Each phase is a playbook in `references/playbooks/`. Read one when the run reach
 
 The scaffold is done. Before the final confirmation, offer the optional packs. This is `/agentlayer:configure-skills`'s install branch, run inline so the operator doesn't have to come back for it after the relaunch.
 
-1. **Show and run the install branch.** Open `${CLAUDE_PLUGIN_ROOT}/skills/configure-skills/SKILL.md`, call `packs_status`, and follow its Step 2 for the Install branch: the table, the reply, then each picked row's walk. Leave out the Codex and Antigravity rows: Steps 7c and 7d already asked. Offer `skip` (set packs up later with `/agentlayer:configure-skills`) in place of `none`. Honor every skip inside a walk. The walks **never prompt for API key values or connection strings in chat**: they add grants, plant non-secret placeholders and ensure `.state/secrets/.env` exists, and the operator adds secret lines in their editor after the relaunch.
+1. **Show and run the install branch.** Open `${CLAUDE_PLUGIN_ROOT}/skills/configure-skills/SKILL.md`, run its Step 0 (the paths every walk uses), call `packs_status` and keep the rows its Step 1 keeps, then follow its Step 2 for the Install branch: the table, the reply, then each picked row's walk. Leave out the Codex and Antigravity rows: Steps 7c and 7d already asked. Offer `skip` (set packs up later with `/agentlayer:configure-skills`) in place of `none`. Honor every skip inside a walk. The walks **never prompt for API key values or connection strings in chat**: they add grants, plant non-secret placeholders and ensure `.state/secrets/.env` exists, and the operator adds secret lines in their editor after the relaunch.
 2. **`skip`, or nothing picked:** write nothing, and note "packs not set up: run `/agentlayer:configure-skills` after relaunch" for Step 9's status block.
 
 ## Step 8b — History (when Step 6d staged `on`)
 
 This runs whether or not Step 8 activated a pack. The home and its packs are written now, so its
-first snapshot holds every setting init wrote. Follow `skills/history/SKILL.md` from its step 1
+first snapshot holds every setting init wrote. Follow `${CLAUDE_PLUGIN_ROOT}/skills/history/SKILL.md` from its step 1
 with the offer already answered: skip its step 2 question, then run its steps 3 and 4. Its single
 source is the skill; don't restate it here. When
 `homeSyncedBy` is set, add the skill's synced-folder sentence to the confirmation line. Record the
