@@ -3,7 +3,7 @@ import { FOLDERS } from '@/config';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
 import { readProposalLedger, writeProposalLedger } from './ledger';
-import { BACKLOG, showingNow, swapProposals, TARGET } from './rules';
+import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals, TARGET } from './rules';
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -24,14 +24,18 @@ const PROPOSAL = z.object({
     .string()
     .trim()
     .min(1)
-    .max(120)
-    .regex(/^[a-z0-9][a-z0-9:._/#@-]*$/i, 'a key like task:ab-012, gh:owner/repo#79 or sync')
+    .max(LIMITS.source)
+    .regex(SOURCE_PATTERN, 'a key like task:ab-012, gh:owner/repo#79 or sync')
     .describe(
       'What it comes from, the key that keeps it from being proposed twice: task:<id>, gh:<owner>/<repo>#<n>, sync, or <name>:<key> from a proposal source.'
     ),
-  title: text(100).min(1).describe('What the session does, as an imperative: "Finish the reply to your accountant".'),
-  trigger: text(160).min(1).describe('What happened that made you propose it: "Your accountant wrote two hours ago".'),
-  quote: text(200).default('').describe("The source's own words when they help, else empty."),
+  title: text(LIMITS.title)
+    .min(1)
+    .describe('What the session does, as an imperative: "Finish the reply to your accountant".'),
+  trigger: text(LIMITS.trigger)
+    .min(1)
+    .describe('What happened that made you propose it: "Your accountant wrote two hours ago".'),
+  quote: text(LIMITS.quote).default('').describe("The source's own words when they help, else empty."),
   detail: text(400).min(1).describe('One or two sentences: what the session will do and where it stops.'),
   reach: text(160).min(1).describe('What it may touch: "Drafts the email and sends nothing."'),
   estimate: text(16).min(1).describe('How long it should take: 5m, 15m, 1h.'),

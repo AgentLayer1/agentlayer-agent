@@ -14,6 +14,16 @@ export const TARGET = 5;
  */
 export const BACKLOG = 20;
 
+/**
+ * The longest each text field may be; `proposal_add` refuses a proposal over any of them.
+ */
+export const LIMITS = { source: 120, title: 100, trigger: 160, quote: 200 } as const;
+
+/**
+ * What a source key looks like: `task:ab-012`, `gh:owner/repo#79`, `sync`.
+ */
+export const SOURCE_PATTERN = /^[a-z0-9][a-z0-9:._/#@-]*$/i;
+
 // A source started within a day, or dismissed within a week, isn't proposed again.
 const STARTED_QUIET_MS = DAY_MS;
 const DISMISSED_QUIET_MS = 7 * DAY_MS;
