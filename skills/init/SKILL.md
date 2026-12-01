@@ -62,7 +62,7 @@ outcome for the `<HISTORY_ROW>` in Step 9. `AGENT_HISTORY=off` writes nothing.
 ## Notes for you (the orchestrating Claude)
 
 - **Idempotent.** Step 0 catches re-runs and surfaces the explicit write list. Step 7's facet + index writes preserve operator-curated content (`knowledge/user/*.md`, `knowledge/index.md`) and never replace existing compile output (`knowledge/memory/index.md`). Re-running on an active HOME is safe.
-- **No secrets in identity files.** API keys go to `<HOME>/.claude/settings.local.json` via the configure-skills flow (Step 8 inline or `/agentlayer:configure-skills` later), never to AGENTS/SOUL/IDENTITY/USER.
+- **No secrets in identity files.** API keys go to `<HOME>/.state/secrets/.env`, which the configure-skills flow creates (Step 8 inline or `/agentlayer:configure-skills` later) and the operator fills in their editor, never to AGENTS/SOUL/IDENTITY/USER.
 - **AGENTS.md and .claude/CLAUDE.md are never customised.** Copy verbatim (placeholders substituted). SOUL.md adjusts tone. USER.md gets the user's headline. IDENTITY.md adjusts role.
 - **Stage before write.** Build all content through Steps 2–6. Only Step 7 writes to disk.
 - **Step 8 delegates, doesn't duplicate.** When the user opts to configure skills inline, *read* `${CLAUDE_PLUGIN_ROOT}/skills/configure-skills/SKILL.md` and follow its pack playbooks. Don't reimplement key-prompts/MCP-writes/permission-grants here — keep configure-skills as the single source of truth so standalone use and inline use behave identically.

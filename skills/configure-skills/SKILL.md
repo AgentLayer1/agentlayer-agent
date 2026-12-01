@@ -94,8 +94,6 @@ Each row's `walk` names its playbook, `references/playbooks/<walk>.md`: `## Set 
 
 Nothing picked returns to Step 1. After the last walk, call `packs_status` again and show the rows that changed, old status → new.
 
-For authoring a brand-new skill (not in this plugin and not on skills.sh), use Claude Code's native [`skill-creator`](https://github.com/anthropics/claude-plugins-official) plugin; the agent does not duplicate that surface.
-
 ---
 
 ## §D — Helper: write keys (secrets → `.state/secrets/.env`, private config → `settings.local.json`)
@@ -181,8 +179,6 @@ When a pack/skill is configured, write its tools into `$PROJECT_SETTINGS` → `p
 ## Notes
 
 - **Pack skills are plugin-bundled.** They live in `<plugin>/skills/` and load whenever the plugin is enabled. This skill never copies them — copying would mean stale forks that don't get plugin updates. A playbook's `## Remove` takes out the configuration (keys, MCP, permissions) but cannot remove the skill markdown files themselves — those go with the plugin.
-- **Idempotent.** Re-running configure for the same pack: ask whether to update keys/permissions or skip. Re-running with new env values overwrites previous.
-- **No secrets in stdout/stderr.** When asking for an API key, don't echo it back in confirmation messages — just say "Key saved." Logs that pass through stderr should never carry the key value.
+- **No secret values in chat or output.** The operator adds every key in their editor; if one gets pasted anyway, never echo it back.
 - **Project-scoped keys.** `settings.local.json` is gitignored by Claude Code's defaults. If the user has their `$HOME_DIR` in a git repo, double-check `.gitignore` includes `.claude/settings.local.json`.
 - **Third-party libraries install via skills.sh** into `<HOME>/.claude/skills/` as symlinks into the skills.sh cache. Restart Claude Code (or `/reload-skills`) to load.
-- **Custom skill authoring** lives in Claude Code's native `skill-creator` plugin, not here.
