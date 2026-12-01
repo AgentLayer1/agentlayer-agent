@@ -20,6 +20,7 @@ import { resolve } from 'node:path';
 import { fingerprintOf, lookBrief, lookMethod, proposalsExtension, refreshTask } from './brief';
 import { heartbeatProblem, readHeartbeat, writeHeartbeat } from './ledger';
 import { DEFAULT_EVERY_MINUTES, lastRefreshed, parseEvery, refreshDue, released } from './rules';
+import { pickTidy, readAudit } from './tidy';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} heartbeat <command>`,
@@ -175,6 +176,7 @@ const brief = async (args: readonly string[]): Promise<number> => {
   const now = new Date();
   const ledger = readProposalLedger();
   const sessions = recentSessions();
+  const tidy = pickTidy(ledger.proposals, readAudit);
   const facts = {
     now,
     proposals: proposalsText(ledger, now),
@@ -182,14 +184,16 @@ const brief = async (args: readonly string[]): Promise<number> => {
     workspaces: workspacesOf(args),
     summaryWrittenAt: summaryWrittenAt(),
     extension: proposalsExtension(),
-    refreshed: flagOf(args, 'refreshed') ?? ''
+    refreshed: flagOf(args, 'refreshed') ?? '',
+    tidy
   };
   const fingerprint = fingerprintOf({
     day: todayDate(now),
     proposals: [...showingNow(ledger, now).map(({ id }) => id), `room:${roomFor(ledger, now)}`],
     tasks: buildWork().tasks.map((task) => `${task.id}:${task.status}:${task.priority}:${task.due}:${task.updated}`),
     sessions: sessions.split('\n').map((line) => line.split(' ')[0] ?? '').filter(Boolean),
-    github: await githubWaiting()
+    github: await githubWaiting(),
+    tidy: tidy?.source ?? ''
   });
   console.log(JSON.stringify({ kind, prompt: `${lookMethod()}\n\n${lookBrief(facts)}`, fingerprint }));
   return 0;

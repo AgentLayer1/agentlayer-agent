@@ -32,6 +32,7 @@ Keep the agent's brain and context lean and correct, and close the feedback loop
 | "clean up the brain", "what's gone stale", "prune my tasks", sync's monthly prompt, `/self-review brain` | [brain](references/playbooks/brain.md) |
 | "review your own instructions", "turn my feedback into rules", `/self-review rules`, `--full` | [rules](references/playbooks/rules.md) |
 | "run a self-review", "prune your memory", `/self-review` | [brain](references/playbooks/brain.md), then [rules](references/playbooks/rules.md) |
+| A tidy proposal's prompt, `/self-review tidy <key>`: one audit item | [tidy](references/playbooks/tidy.md), without Begin or Finish |
 
 `/self-review help` (or "what can self-review do?") asks for the menu: reply with [help](references/help.md) exactly as written and stop.
 

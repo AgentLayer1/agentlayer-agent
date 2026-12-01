@@ -255,7 +255,13 @@ test("a look's fingerprint holds while nothing it reads changes, and moves when 
     mkdirSync(dirname(task), { recursive: true });
     writeFileSync(task, '---\nid: ac-001\ntitle: Fixture\nstatus: open\npriority: P1\nproject: acme\n---\n\n## Description\n\nx\n');
     try {
-      expect((await lookBriefNow()).fingerprint).not.toBe(first.fingerprint);
+      const after = await lookBriefNow();
+      expect(after.fingerprint).not.toBe(first.fingerprint);
+      expect(after.prompt, 'a task never updated is dormant, so the audit offers it').toContain(
+        '### One thing to tidy'
+      );
+      expect(after.prompt).toContain('"source": "tidy:task:ac-001"');
+      expect(first.prompt, 'an empty home has nothing to tidy').not.toContain('### One thing to tidy');
     } finally {
       rmSync(resolve(FOLDERS.PROJECTS, 'acme'), { recursive: true, force: true });
     }

@@ -1,4 +1,5 @@
 import { FOLDERS } from '@/config';
+import type { ProposalInput } from '@/proposals/rules';
 import { isoMs, nowISO } from '@/shared/date';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -28,6 +29,8 @@ interface LookFacts {
   extension: string;
   /** The closing line of the brain refresh that ran just before this look; '' when none did. */
   refreshed: string;
+  /** The one tidy card the code picked from the brain audit, ready to propose; null when there is none. */
+  tidy: ProposalInput | null;
 }
 
 const pluginPath = (...parts: string[]): string => resolve(FOLDERS.ROOT, ...parts);
@@ -61,7 +64,10 @@ export const lookBrief = (facts: LookFacts): string =>
     ...section('Proposals now', facts.proposals),
     ...section('Sessions active in the last six hours', facts.sessions),
     ...section('Workspaces open now', facts.workspaces.map((title) => `- ${title}`).join('\n')),
-    ...(facts.refreshed ? section('The brain refresh that just ran', facts.refreshed) : [])
+    ...(facts.refreshed ? section('The brain refresh that just ran', facts.refreshed) : []),
+    ...(facts.tidy
+      ? section('One thing to tidy', ['```json', JSON.stringify(facts.tidy, null, 2), '```'].join('\n'))
+      : [])
   ].join('\n');
 
 /**
@@ -102,6 +108,7 @@ interface LookInputs {
   tasks: string[];
   sessions: string[];
   github: string[];
+  tidy: string;
 }
 
 export const fingerprintOf = (inputs: LookInputs): string =>

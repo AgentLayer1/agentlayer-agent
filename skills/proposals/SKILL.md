@@ -21,6 +21,7 @@ Every look gathers, whether or not five are showing and however recently the las
 2. **The brain**: a full sync last run three or more days ago (its interviews, goals and briefings wait for the operator; the heartbeat's own brain refresh doesn't replace them), source key `sync`. When your brief carries the brain refresh that just ran, each stalled task its line lists is a candidate too ("Decide on <task>, stalled N days"), source key `stalled:<id>`.
 3. **GitHub**, only where the GitHub pack is set up: what waits on the operator (`github_sweep`): a review asked of them, a comment on their PR, red CI on their branch. Source key `gh:<owner>/<repo>#<n>`.
 4. **Proposal sources**: every skill you can run whose name starts `proposals-` and whose description starts "Proposal source:", from this plugin, another plugin or the home. Run each with the Skill tool; each returns candidates and adds nothing. The contract they follow is in [references/sources.md](references/sources.md).
+5. **One thing to tidy**: when your brief carries it, a small cleanup the code picked from the brain audit (a line about finished work, a broken pin, a line said twice, a long-dormant task). It is already a whole proposal: add it exactly as given, every field, after the candidates above, and only into room they leave.
 
 ## 3. Leave out what a session already has
 
@@ -28,7 +29,7 @@ A proposal for work the operator is already doing is noise. Your brief lists the
 
 ## 4. Keep the best five
 
-Rank the showing cards and the candidates together, most pressing first: overdue or due today, someone waiting on the operator, then what unblocks the most. The top five should show. In one `proposal_add` call, add the candidates that made it and `retire` each showing card that didn't, or that step 3 marked, or that is no longer true (its task closed, its PR merged), each with a short reason. A card retired only to make way for a new one names that one's source in `for`, so it stays if the new one is refused. Never retire a card to make room for filler: a card only goes for a clearly stronger candidate or because it no longer holds. A card put off with Later isn't showing and is left alone.
+Rank the showing cards and the candidates together, most pressing first: overdue or due today, someone waiting on the operator, then what unblocks the most, and a tidy card last. The top five should show. In one `proposal_add` call, add the candidates that made it and `retire` each showing card that didn't, or that step 3 marked, or that is no longer true (its task closed, its PR merged), each with a short reason. A card retired only to make way for a new one names that one's source in `for`, so it stays if the new one is refused. Never retire a card to make room for filler: a card only goes for a clearly stronger candidate or because it no longer holds. A card put off with Later isn't showing and is left alone.
 
 `proposal_add` refuses a source already waiting, started in the last day or dismissed in the last week; for each refusal, add the next-best candidate you hold in another call, until five show or your candidates run out. Each new proposal is a session a stranger could run:
 
