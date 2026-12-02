@@ -70,19 +70,19 @@ export const parseAsk = (args: string): HeartbeatAsk => {
 
 const TRANSCRIPT = '.jsonl';
 
-/**
- * The newest write to a session transcript in a folder listing, leaving out the given sessions; 0 when there is none.
- */
-export const lastWrite = (
+export const otherTranscripts = (
   entries: readonly { name: string; kind: string; mtimeMs: number }[],
   skip: readonly string[]
-): number =>
-  Math.max(
-    0,
-    ...entries
-      .filter(({ name, kind }) => kind === 'file' && name.endsWith(TRANSCRIPT) && !skip.includes(name.slice(0, -TRANSCRIPT.length)))
-      .map(({ mtimeMs }) => mtimeMs)
-  );
+): { name: string; mtimeMs: number }[] =>
+  entries.filter(({ name, kind }) => kind === 'file' && name.endsWith(TRANSCRIPT) && !skip.includes(name.slice(0, -TRANSCRIPT.length)));
+
+/**
+ * The newest entry time in a transcript's tail, epoch ms; null when the tail holds no timestamped entry.
+ */
+export const newestStamp = (tail: string): number | null => {
+  const stamps = [...tail.matchAll(/"timestamp":"([^"]+)"/g)].map((match) => Date.parse(match[1] ?? '')).filter(Number.isFinite);
+  return stamps.length ? Math.max(...stamps) : null;
+};
 
 export const dayIn = (epochMs: number, timeZone: string): string =>
   new Date(epochMs).toLocaleDateString('sv-SE', { timeZone });
@@ -284,16 +284,27 @@ export const notesHint = (plugin: string, notes: { scout: boolean; web: boolean 
 export const scoutTools = (plugin: string): string[] => [
   ...agentTools(plugin, ['web_search', 'web_read']),
   'WebSearch',
-  ...agentTools(plugin, ['note_add'])
+  agentTool(plugin, 'note_add')
 ];
+
+/**
+ * Whether a scout's call can carry its input off the machine: every call but its own `note_add` and the engine's tools,
+ * so a web tool added later is guarded without being listed.
+ */
+export const leavesMachine = (plugin: string, tool: string): boolean =>
+  ![agentTool(plugin, 'note_add'), ...ENGINE_TOOLS].includes(tool);
 
 /**
  * Tools the engine itself gives an agent: loading a deferred tool's schema, and handing the report back.
  */
 export const ENGINE_TOOLS = ['ToolSearch', 'SubagentHandback'];
 
-const agentTools = (plugin: string, names: readonly string[]): string[] =>
-  names.map((tool) => `mcp__plugin_${plugin}_agent__${tool}`);
+/**
+ * A tool of the plugin's MCP server by the name the engine gives it.
+ */
+const agentTool = (plugin: string, name: string): string => `mcp__plugin_${plugin}_agent__${name}`;
+
+const agentTools = (plugin: string, names: readonly string[]): string[] => names.map((name) => agentTool(plugin, name));
 
 /**
  * The tools the home lens may run: it reads the home and the queues waiting on the operator, and sends notes; nothing it

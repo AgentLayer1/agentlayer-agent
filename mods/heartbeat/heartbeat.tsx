@@ -33,13 +33,15 @@ import {
   insideRetryWindow,
   isInside,
   isLate,
-  lastWrite,
+  leavesMachine,
   logged,
   lookTools,
+  newestStamp,
   nextLook,
   noticeText,
   notesHint,
   notesSent,
+  otherTranscripts,
   parseAsk,
   parseBrief,
   parseDecision,
@@ -74,7 +76,7 @@ const REPORT_KEPT = "A heartbeat agent's work is in Proposals, the notes and the
 // Kept in session state, which outlives a reload of this module, unlike its own variables; a /clear empties it.
 const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
 
-// Bumped each minute so the band's countdown stays true between ticks; it costs no model turn.
+// When the band last redrew, set each minute so the countdown stays true between ticks; it costs no model turn.
 const redrawn = atom({ plugin: 'agentlayer', key: 'heartbeatRedraw' } as const, 0);
 
 // The wake clock and the band's redraw, armed only in the session that is the home's heartbeat.
@@ -125,10 +127,15 @@ function startRedraw($: EngineInterface): void {
   redraw = $.clock.every(MINUTE_MS, () => void onRedraw($));
 }
 
+// A redraw that comes late woke with the machine, as the look clock did, and that clock's own tick owns the wake: only a
+// redraw on time that still finds the look overdue calls the clock stopped.
 async function onRedraw($: EngineInterface): Promise<void> {
-  await update($, redrawn, (count) => count + 1);
+  const [last, now] = await Promise.all([read($, redrawn), $.clock.now()]);
+  await update($, redrawn, () => now);
   await giveUpOnRuns($);
-  await revive($);
+  if (last === 0 || now - last <= STALL_MS) {
+    await revive($);
+  }
 }
 
 // A run that outlives its time is no longer waited on; a report it sends later is still kept out.
@@ -409,13 +416,37 @@ type Bound = HeartbeatStatus & { heartbeat: NonNullable<HeartbeatStatus['heartbe
 const isOwner = (status: HeartbeatStatus | null, owner: string): status is Bound =>
   owner !== '' && status?.heartbeat?.owner === owner;
 
-// The newest write to any other session's transcript in this home's folder, the heartbeat's own skipped; null when the
+// Enough of a transcript's end to hold its last few entries; the engine reads only whole files, and one can run to
+// hundreds of megabytes.
+const TAIL_BYTES = 65_536;
+const TAIL_TIMEOUT_MS = 5000;
+
+// When a transcript's newest entry was written: its write time alone isn't use, since the engine appends a session's
+// title and mode to an idle transcript. A tail it can't read or with no timestamped entry leaves the write time standing.
+async function lastTurn($: EngineInterface, path: string, mtimeMs: number): Promise<number> {
+  const tail = await $.process
+    .run(['/usr/bin/tail', '-c', String(TAIL_BYTES), path], { timeoutMs: TAIL_TIMEOUT_MS })
+    .catch(() => null);
+  return (tail?.exitCode === 0 ? newestStamp(tail.stdout) : null) ?? mtimeMs;
+}
+
+// The last turn in any other session in this home's folder, the heartbeat's own skipped: read from the transcripts
+// written within the last interval, the write time standing for the rest; 0 with no other session, and null when the
 // engine keeps no transcript to find the folder by. Its agents write under its own folder, never beside it.
-async function lastUse($: EngineInterface): Promise<number | null> {
-  const [{ transcriptPath }, id] = await Promise.all([$.session.info(), $.session.id()]);
+async function lastUse($: EngineInterface, everyMinutes: number): Promise<number | null> {
+  const [{ transcriptPath }, id, now] = await Promise.all([$.session.info(), $.session.id(), $.clock.now()]);
   const folder = transcriptPath.slice(0, transcriptPath.lastIndexOf('/'));
   const entries = folder ? await $.fs.list(folder).catch(() => null) : null;
-  return entries && lastWrite(entries, [id]);
+  if (!entries) {
+    return null;
+  }
+  const since = now - everyMinutes * MINUTE_MS;
+  const turns = await Promise.all(
+    otherTranscripts(entries, [id]).map(({ name, mtimeMs }) =>
+      mtimeMs >= since ? lastTurn($, `${folder}/${name}`, mtimeMs) : mtimeMs
+    )
+  );
+  return Math.max(0, ...turns);
 }
 
 async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
@@ -442,7 +473,7 @@ async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
     return;
   }
   startRedraw($);
-  const used = await lastUse($);
+  const used = await lastUse($, status.heartbeat.everyMinutes);
   // A wake holds the machine awake while its agents run, so an idle home gets none, a refresh included: one due
   // overnight runs at the first look after the operator is back. A home it can't see is treated as in use, since
   // skipping would stop the heartbeat for good.
@@ -490,13 +521,7 @@ async function arm($: EngineInterface): Promise<Bound | null> {
 }
 
 async function describe($: EngineInterface): Promise<string> {
-  const [status, now, { nextAt }, owner, used] = await Promise.all([
-    readStatus($),
-    $.clock.now(),
-    read($, beat),
-    heldToken($),
-    lastUse($)
-  ]);
+  const [status, now, { nextAt }, owner] = await Promise.all([readStatus($), $.clock.now(), read($, beat), heldToken($)]);
   if (!status) {
     return "Couldn't read the heartbeat's status.";
   }
@@ -506,6 +531,7 @@ async function describe($: EngineInterface): Promise<string> {
   }
   const mine = isOwner(status, owner);
   const who = mine ? 'This session' : 'Another session';
+  const used = await lastUse($, status.heartbeat.everyMinutes);
   const activity = used === null ? "its sessions can't be seen" : used === 0 ? 'no other session yet' : `last activity ${Math.round((now - used) / MINUTE_MS)}m ago`;
   const next = mine && nextAt ? ` Its ${nextLook(nextAt, now, status.timezone)}.` : '';
   return `${who} is the heartbeat, every ${status.heartbeat.everyMinutes}m, skipping a wake when no other session in the home was active in that time (${activity}) and a look when nothing it reads changed. ${showing}.${next}${notesHint($.plugin.name, status.notes)}`;
@@ -727,10 +753,11 @@ export const registerHeartbeat = (on: On): void => {
     if (![...toolsOf(run.agent, $.plugin.name), ...ENGINE_TOOLS].includes(tool)) {
       return { decision: 'deny', reason: OWN_TOOLS_ONLY };
     }
-    if (run.agent === 'scout' && carriesEmail(e.input)) {
+    const outbound = run.agent === 'scout' && leavesMachine($.plugin.name, tool);
+    if (outbound && carriesEmail(e.input)) {
       return { decision: 'deny', reason: NO_EMAIL };
     }
-    if (run.agent === 'scout' && carriesPrivateName(e.input, run.privateNames ?? [])) {
+    if (outbound && carriesPrivateName(e.input, run.privateNames ?? [])) {
       return { decision: 'deny', reason: NO_PRIVATE_NAME };
     }
     const root = await $.session.root();

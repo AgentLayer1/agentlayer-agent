@@ -107,6 +107,8 @@ export interface FakeMachine {
   transcriptPath: string;
   /** The last write to each other session's transcript in the home's folder; left unset, one written just now. */
   transcripts?: Record<string, number>;
+  /** The tail of a transcript by its file name; one without a tail here can't be read, so its write time stands. */
+  tails?: Record<string, string>;
 }
 
 export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
@@ -300,6 +302,10 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     host.cwd.push(e.init?.cwd);
     if (e.argv[1]?.endsWith('/brain-audit.ts')) {
       return ran(0, JSON.stringify({ counts: { staleTasks: host.brainStale, oldestWaiting: '2026-01-01' } }));
+    }
+    if (e.argv[0] === '/usr/bin/tail') {
+      const tail = host.tails?.[e.argv.at(-1)?.split('/').at(-1) ?? ''];
+      return tail === undefined ? ran(1, '', 'no such file') : ran(0, tail);
     }
     const args = e.argv.slice(2).join(' ');
     if (host.hanging.includes(args)) {

@@ -11,9 +11,12 @@ import {
   nextLook,
   parseBrief,
   parseRunBrief,
+  newestStamp,
+  leavesMachine,
   scoutTools,
   workspaceTitles
 } from '../heartbeat/beat';
+import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../heartbeat/agents';
 import { carriesEmail, carriesPrivateName, privateNames } from '../shared/private-names';
 import { AGENT, BAND_PROPS, HOME, NOW, PLUGIN, fakeHost, machine, run } from './fake-host';
 import type { FakeHost } from './fake-host';
@@ -82,6 +85,18 @@ const drawnBand = async ($: Engine) =>
   (await (await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: BAND_PROPS })).findAll({ type: 'Text' }))
     .map((element) => element.text)
     .join('|');
+
+// When the band last redrew, held by the test so a wake from sleep can be made by moving it back.
+const redrawState = (on: On) => {
+  const cell = { value: 0, version: 0 };
+  on('state.get', { plugin: PLUGIN, key: 'heartbeatRedraw' }, () => ({ value: { ...cell } }));
+  on('state.set', { plugin: PLUGIN, key: 'heartbeatRedraw' }, (_$, e) => {
+    cell.value = typeof e.value === 'number' ? e.value : 0;
+    cell.version += 1;
+    return { value: { isSet: true as const, version: cell.version } };
+  });
+  return { set: (value: number) => Object.assign(cell, { value, version: cell.version + 1 }) };
+};
 
 // The heartbeat's session state, held by the test so it can empty it as a /clear does or move a value in it.
 const heartbeatState = (on: On) => {
@@ -725,6 +740,23 @@ describe('heartbeat band', () => {
     expect(runsOf(host), 'two minutes on and still awake, it looks').toEqual([LOOK]);
   });
 
+  test('a wake from sleep ticks once, from the look clock, and calls nothing stopped', async ($, on) => {
+    const state = heartbeatState(on);
+    const redraw = redrawState(on);
+    const { host } = await bound($, on);
+    await host.clock.advance(53 * MINUTE);
+    // The mock clock fires every timer on time, so the sleep is made by moving when the look was due and the band last drew.
+    state.patch({ nextAt: host.clock.now() - 3 * MINUTE });
+    redraw.set(host.clock.now() - 50 * MINUTE);
+    await host.clock.advance(2 * MINUTE);
+    expect(cliCalls(host).filter((args) => args.startsWith('heartbeat status --json --late')), 'one late tick, not two').toHaveLength(1);
+    const band = await drawnBand($);
+    expect(band).toContain('started late; looking once the machine stays awake');
+    expect(band).not.toContain('never came');
+    await host.clock.advance(2 * MINUTE);
+    expect(runsOf(host), 'two minutes on and still awake, it looks').toEqual([LOOK]);
+  });
+
   test('/heartbeat status finds a look clock that stopped, and looks', async ($, on) => {
     const { host } = await bound($, on);
     host.hanging.push('heartbeat status --json');
@@ -897,6 +929,13 @@ describe('notes', () => {
       'WebSearch',
       NOTE_ADD
     ]);
+    expect(scoutTools(PLUGIN).filter((tool) => leavesMachine(PLUGIN, tool)), 'the guards check every call but note_add').toEqual(
+      scoutTools(PLUGIN).filter((tool) => tool !== NOTE_ADD)
+    );
+    expect(leavesMachine(PLUGIN, 'SubagentHandback'), "the engine's tools stay on the machine").toBe(false);
+    expect(scoutAgent(PLUGIN).prompt, 'a tool the model can call by the name given').toContain(`\`${NOTE_ADD}\``);
+    expect(homeLensAgent(PLUGIN).prompt).toContain(`\`${NOTE_ADD}\``);
+    expect(brainRefreshAgent(PLUGIN).prompt).toContain('never `cd`');
     const home = homeLensTools(PLUGIN);
     expect(home).toContain(NOTE_ADD);
     expect(home).toContain('Read');
@@ -1012,6 +1051,29 @@ describe('brain refresh', () => {
     host.transcripts = { 'session-9': host.clock.now() };
     await host.clock.advance(25 * MINUTE);
     expect(runsOf(host), 'the operator is back').toEqual([REFRESH]);
+  });
+
+  test("a transcript the engine only retitled is no use: the home stays idle until a session's turn is recent", async ($, on) => {
+    const { host } = await bound($, on);
+    host.status.refreshDue = true;
+    host.status.refreshedAt = new Date(NOW - 7 * 60 * MINUTE).toISOString();
+    const turn = (at: number) => `{"type":"user","timestamp":"${new Date(at).toISOString()}"}\n`;
+    host.transcripts = { 'session-9': NOW + 50 * MINUTE };
+    host.tails = { 'session-9.jsonl': `${turn(NOW - 3 * 60 * MINUTE)}{"type":"ai-title","aiTitle":"Fix the band"}\n` };
+    await host.clock.advance(55 * MINUTE);
+    expect(runsOf(host), 'written 5 minutes ago, last turn 4 hours ago').toEqual([]);
+    expect(await drawnBand($)).toContain('home idle');
+    await host.clock.advance(50 * MINUTE);
+    host.transcripts = { 'session-9': host.clock.now() };
+    host.tails = { 'session-9.jsonl': turn(host.clock.now()) };
+    await host.clock.advance(5 * MINUTE);
+    expect(runsOf(host), 'a turn 5 minutes ago').toEqual([REFRESH]);
+  });
+
+  test("a transcript's newest turn is its latest timestamp; a tail with none has no turn to read", () => {
+    const tail = '{"timestamp":"2026-03-10T01:00:00.000Z"}\n{"timestamp":"2026-03-10T02:00:00.000Z"}\n{"type":"mode"}';
+    expect(newestStamp(tail)).toBe(Date.parse('2026-03-10T02:00:00.000Z'));
+    expect(newestStamp('{"type":"ai-title"}')).toBeNull();
   });
 
   test('a refresh that never ran is due as soon as a session writes', async ($, on) => {
