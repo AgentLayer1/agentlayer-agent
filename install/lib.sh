@@ -25,12 +25,16 @@ AL_GOAL=""
 AL_MACHINE=machine
 AL_KEY=""
 AL_NAME=""
+AL_NEW_AGENT=""
 AL_HOME=""
 AL_CMUX=""
 AL_PATH_CHOICE=""
 AL_CLONE=""
 AL_PATH_FROM_HOME=""
 AL_PENDING=0
+# Set while the agents' own checks run: a passing one stays off the list, which is the machine's, and shows in the table.
+AL_QUIET=""
+AL_SHOW_AGENTS=""
 AL_DETAIL=""
 AL_LINK=""
 AL_COMMAND=""
@@ -133,11 +137,13 @@ al_style_init() {
     *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*)
       G_DONE='✓' G_TODO='○' G_FAIL='✗' G_ARROW='→' G_DOT='·' G_LOGO='🐙 '
       B_TL='┌' B_TR='┐' B_BL='└' B_BR='┘' B_H='─' B_V='│'
+      B_TJ='┬' B_BJ='┴' B_LJ='├' B_RJ='┤' B_X='┼'
       R_TL='╭' R_TR='╮' R_BL='╰' R_BR='╯'
       ;;
     *)
       G_DONE='ok' G_TODO='..' G_FAIL='!!' G_ARROW='->' G_DOT='-' G_LOGO=''
       B_TL='+' B_TR='+' B_BL='+' B_BR='+' B_H='-' B_V='|'
+      B_TJ='+' B_BJ='+' B_LJ='+' B_RJ='+' B_X='+'
       R_TL='+' R_TR='+' R_BL='+' R_BR='+'
       ;;
   esac
@@ -210,6 +216,10 @@ al_menu() {
     return 0
   fi
   AL_GOAL=agent
+  if [[ -n ${AL_HOMES[*]+set} ]]; then
+    al_menu_with_homes
+    return 0
+  fi
   printf '  %sWhat would you like to do?%s\n\n' "$C_BOLD" "$C_RESET"
   al_menu_line 1 "Set up an agent" "the tools, then the agent's folder and plugin"
   al_menu_line 2 "Prepare this $AL_MACHINE" "only the apps and tools, ready for an agent later"
@@ -222,6 +232,31 @@ al_menu() {
       "" | 1) break ;;
       2) AL_GOAL=prereqs && break ;;
       3) AL_MODE=check && break ;;
+      q | Q) printf 'q\n' && al_quit ;;
+    esac
+  done
+  printf '%s\n' "${AL_KEY:-1}"
+}
+
+# With agents already here, Enter stays the safe choice: checking them, never starting a new one.
+al_menu_with_homes() {
+  local home names="" count=${#AL_HOMES[@]}
+  for home in "${AL_HOMES[@]}"; do names="$names${names:+, }$(basename "$home")"; done
+  if ((count == 1)); then
+    printf '  You have one agent: %s.\n\n' "$names"
+  else
+    printf '  You have %s agents: %s.\n\n' "$count" "$names"
+  fi
+  printf '  %sWhat would you like to do?%s\n\n' "$C_BOLD" "$C_RESET"
+  al_menu_line 1 "Check my agents" "fixes anything missing, then shows how to start each one"
+  al_menu_line 2 "Set up a new agent" "asks its name, then its folder and plugin"
+  al_menu_line q "Quit" ""
+  printf '\n    %sPress 1, 2 or q (Enter for 1):%s ' "$C_DIM" "$C_RESET"
+  AL_KEY=""
+  while al_read_key; do
+    case "$AL_KEY" in
+      "" | 1) break ;;
+      2) AL_NEW_AGENT=1 && break ;;
       q | Q) printf 'q\n' && al_quit ;;
     esac
   done
@@ -375,8 +410,13 @@ al_ask() {
     AL_REPLY=$default
     return
   fi
-  printf '\n    %s %s[%s]%s ' "$question" "$C_DIM" "$default" "$C_RESET"
-  IFS= read -r reply || reply=""
+  if [[ -n $default ]]; then
+    printf '\n    %s %s[%s]%s ' "$question" "$C_DIM" "$default" "$C_RESET"
+  else
+    printf '\n    %s ' "$question"
+  fi
+  # With no default to fall back on, a closed input would ask forever.
+  IFS= read -r reply || { [[ -n $default ]] || al_quit; reply=""; }
   AL_REPLY=${reply:-$default}
 }
 
@@ -432,7 +472,7 @@ al_step() {
   al_refresh_path
   AL_DETAIL=""
   if "$check"; then
-    al_done "$title" "$AL_DETAIL"
+    [[ -n $AL_QUIET ]] || al_done "$title" "$AL_DETAIL"
     return 0
   fi
   if [[ $AL_MODE == check ]]; then
@@ -699,7 +739,6 @@ decide_path() {
           AL_PATH_CHOICE=marketplace
         fi
         AL_PATH_FROM_HOME=1
-        al_done "Path" "$(path_label) (from $(basename "$home")'s install)"
         return
       fi
     done
@@ -837,15 +876,23 @@ show_folder() {
 }
 
 choose_new_home() {
-  local problem
+  local problem default=$AL_DEFAULT_NAME
   if [[ -n $AL_HOME ]]; then
     AL_NEW_HOME=$(al_expand_home "$AL_HOME")
   else
     if [[ -z $AL_NAME ]]; then
+      al_is_home "$AL_AGENTS_DIR/$default" && default=""
       while true; do
-        al_ask "What should your agent be called?" "$AL_DEFAULT_NAME"
-        [[ $AL_REPLY =~ $AL_NAME_PATTERN ]] && break
-        al_fail_line "\"$AL_REPLY\" won't work: use letters, digits, spaces and hyphens."
+        al_ask "What should your $([[ -n ${AL_HOMES[*]+set} ]] && printf 'new ')agent be called?" "$default"
+        if [[ -z $AL_REPLY ]]; then
+          continue
+        elif ! [[ $AL_REPLY =~ $AL_NAME_PATTERN ]]; then
+          al_fail_line "\"$AL_REPLY\" won't work: use letters, digits, spaces and hyphens."
+        elif al_is_home "$AL_AGENTS_DIR/$AL_REPLY"; then
+          al_fail_line "$AL_REPLY is already an agent: pick another name."
+        else
+          break
+        fi
         [[ $AL_MODE == guide ]] || al_die "No usable name." 2
       done
       AL_NAME=$AL_REPLY
@@ -957,17 +1004,94 @@ show_packages() {
   al_box "cd $(al_show_path "$AL_ROOT") && $(al_tool_path bun) install"
 }
 
+# --- Your agents ---
+
+al_plugin_version() {
+  sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/.claude-plugin/plugin.json" 2>/dev/null | head -n 1
+}
+
+al_home_version() {
+  sed -n 's/.*"templateVersion"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1/.state/version.json" 2>/dev/null | head -n 1
+}
+
+# al_table <row>...: tab-separated cells, the first row the header.
+al_table() {
+  local row i pad line cells=() widths=()
+  for row in "$@"; do
+    IFS=$'\t' read -r -a cells <<<"$row"
+    for ((i = 0; i < ${#cells[@]}; i++)); do
+      ((${#cells[i]} > ${widths[i]:-0})) && widths[i]=${#cells[i]}
+    done
+  done
+  al_table_rule "$B_TL" "$B_TJ" "$B_TR" "${widths[@]}"
+  for row in "$@"; do
+    IFS=$'\t' read -r -a cells <<<"$row"
+    line=""
+    for ((i = 0; i < ${#widths[@]}; i++)); do
+      pad=$(al_repeat ' ' $((widths[i] - ${#cells[i]})))
+      if [[ $row == "$1" ]]; then
+        line="$line$C_DIM$B_V$C_RESET $C_BOLD${cells[i]}$C_RESET$pad "
+      else
+        line="$line$C_DIM$B_V$C_RESET ${cells[i]}$pad "
+      fi
+    done
+    printf '  %s%s%s%s\n' "$line" "$C_DIM" "$B_V" "$C_RESET"
+    [[ $row == "$1" ]] && al_table_rule "$B_LJ" "$B_X" "$B_RJ" "${widths[@]}"
+  done
+  al_table_rule "$B_BL" "$B_BJ" "$B_BR" "${widths[@]}"
+}
+
+al_table_rule() {
+  local left=$1 joint=$2 right=$3 line="" width
+  shift 3
+  for width in "$@"; do line="$line${line:+$joint}$(al_repeat "$B_H" $((width + 2)))"; done
+  printf '  %s%s%s%s%s\n' "$C_DIM" "$left" "$line" "$right" "$C_RESET"
+}
+
+# Read fresh, so a fix made at a step shows here.
+al_agents_table() {
+  local home name plugin version behind billing rows=() notes=()
+  for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
+    name=$(basename "$home")
+    AL_LISTING=""
+    if ! al_plugin_for_home "$home"; then
+      plugin="not installed"
+    elif [[ $AL_PLUGIN_ENABLED != true ]]; then
+      plugin="turned off"
+    elif ! al_packages_ready "$AL_PLUGIN_ROOT"; then
+      plugin="no packages"
+    else
+      version=$(al_plugin_version "$AL_PLUGIN_ROOT")
+      plugin=${version:-installed}
+      [[ $AL_PLUGIN_SOURCE == "$AL_DEV_MARKETPLACE" ]] && plugin="$plugin (dev)"
+      behind=$(al_home_version "$home")
+      if [[ -n $version && -n $behind ]] && ! al_version_ge "$behind" "$version"; then
+        notes+=("$name's home is set up for $behind and its plugin is $version: start $name and run /$AL_PLUGIN:upgrade.")
+      fi
+    fi
+    if [[ -f $home/.state/secrets/.env.claude.json ]]; then billing="token"; else billing="login"; fi
+    rows+=("$name"$'\t'"$(al_show_path "$home")"$'\t'"$plugin"$'\t'"$billing"$'\t'"$(start_line "$home" "" launcher)")
+  done
+  printf '\n  %sYour agents%s\n\n' "$C_BOLD" "$C_RESET"
+  al_table "Agent"$'\t'"Folder"$'\t'"Plugin"$'\t'"Billing"$'\t'"Start" "${rows[@]}"
+  for name in ${notes[@]+"${notes[@]}"}; do
+    printf '\n'
+    al_note "$name"
+  done
+}
+
 # --- Start ---
 
 # A home with its own Claude subscription starts with the agent launcher, which passes that file to Claude Code;
 # started with claude, it would bill the default login instead.
 start_line() {
-  local home=$1 init=$2 claude
+  local home=$1 init=$2 only=${3:-} claude cd
   claude=$(al_tool_path claude)
+  [[ -n $only ]] || cd="cd $(al_show_path "$home") && "
   if [[ -z $init && -f $home/.state/secrets/.env.claude.json ]]; then
-    printf 'cd %s && agent' "$(al_show_path "$home")"
+    printf '%sagent' "${cd:-}"
   elif [[ -z $init ]]; then
-    printf 'cd %s && %s' "$(al_show_path "$home")" "$claude"
+    printf '%s%s' "${cd:-}" "$claude"
   elif [[ -n $AL_NAME ]]; then
     printf 'cd %s && %s "/%s:init name=%s"' "$(al_show_path "$home")" "$claude" "$AL_PLUGIN" "$AL_NAME"
   else
@@ -976,7 +1100,7 @@ start_line() {
 }
 
 finish() {
-  local home lines=()
+  [[ -n $AL_SHOW_AGENTS ]] && al_agents_table
   printf '\n'
   if ((AL_PENDING > 0)); then
     al_para "$AL_PENDING required step(s) left. Run the same line again when they're done; finished steps are skipped."
@@ -992,10 +1116,9 @@ finish() {
     al_para "Ready. Start setup$([[ $AL_CMUX == yes ]] && printf ' in a cmux tab'), which asks a few questions and wakes your agent:"
     al_box "$(start_line "$AL_NEW_HOME" init)"
   else
-    for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do lines+=("$(start_line "$home" "")"); done
-    al_para "Nothing to do. Start an agent$([[ $AL_CMUX == yes ]] && printf ' in a cmux tab'):"
-    al_box ${lines[@]+"${lines[@]}"}
-    al_note "A new agent: run the guide again with --name and the name you want."
+    al_para "All set. To start an agent$([[ $AL_CMUX == yes ]] && printf ' in a cmux tab'), run its Start command in its folder. For $(basename "${AL_HOMES[0]:-}"):"
+    al_box "$(start_line "${AL_HOMES[0]:-}" "")"
+    al_note "A new agent: run the guide again and choose Set up a new agent."
   fi
   printf '\n'
 }
@@ -1015,7 +1138,7 @@ plugin_steps_for() {
 al_agent_steps() {
   local home problem=""
   if ((AL_PENDING > 0)); then finish; fi
-  if [[ -n $AL_NAME || -n $AL_HOME || -z ${AL_HOMES[*]+set} ]]; then
+  if [[ -n $AL_NAME || -n $AL_HOME || -n $AL_NEW_AGENT || -z ${AL_HOMES[*]+set} ]]; then
     choose_new_home
   fi
   if [[ -n $AL_NEW_HOME ]]; then
@@ -1028,6 +1151,11 @@ al_agent_steps() {
   if [[ -n $problem ]]; then
     al_fail_line "$problem"
     exit 1
+  fi
+  if [[ -n $AL_NEW_HOME ]]; then
+    printf '\n  %sNew agent: %s%s\n\n' "$C_BOLD" "$(basename "$AL_NEW_HOME")" "$C_RESET"
+  else
+    AL_QUIET=1 AL_SHOW_AGENTS=1
   fi
   if [[ $AL_PATH_CHOICE == dev ]]; then
     AL_CLONE=$(al_expand_home "${AL_CLONE:-$AL_DEFAULT_CLONE}")
@@ -1042,10 +1170,8 @@ al_agent_steps() {
     al_step "$(basename "$AL_NEW_HOME")'s folder" required check_folder show_folder || finish
     plugin_steps_for "$AL_NEW_HOME"
   else
-    for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
-      al_done "$(basename "$home")" "$(al_show_path "$home") is set up"
-      plugin_steps_for "$home"
-    done
+    for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do plugin_steps_for "$home"; done
+    AL_QUIET=""
   fi
   os_after_agents
   finish

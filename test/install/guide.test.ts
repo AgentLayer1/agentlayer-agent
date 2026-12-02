@@ -44,18 +44,57 @@ const setUpMac = () => {
 };
 
 describe('a set-up Mac', () => {
-  test.concurrent('a full run is all ticks, asks nothing, changes nothing, and ends with the start command', async () => {
+  test.concurrent('a full run is all ticks, asks nothing, changes nothing, and ends with the agents table and a start command', async () => {
     const { made } = setUpMac();
     const run = await guide(made, []);
 
     expect(run.code).toBe(0);
     expect(run.out).not.toContain('○');
     expect(run.out).not.toContain('[Enter] check');
-    expect(run.out).toContain('✓ Path · develop the plugin (from Oppi');
-    expect(run.out).toContain('✓ Plugin for Oppi · dev install from');
-    expect(run.out).toContain('Nothing to do.');
+    expect(run.out).not.toContain('✓ Path');
+    expect(run.out).not.toContain('✓ Plugin for');
+    expect(run.out).not.toContain('✓ Packages');
+    expect(run.out).toContain('Your agents');
+    expect(run.out).toMatch(/│ Agent +│ Folder +│ Plugin +│ Billing +│ Start +│/);
+    expect(run.out).toMatch(/│ Oppi +│ ~\/Documents\/Agents\/Oppi +│ installed \(dev\) +│ login +│ claude +│/);
+    expect(run.out.indexOf('✓ cmux settings')).toBeLessThan(run.out.indexOf('Your agents'));
+    expect(run.out).toContain('All set.');
     expect(run.out).toContain('cd ~/Documents/Agents/Oppi && claude');
     expect(changingCalls(run)).toEqual([]);
+  });
+
+  test.concurrent('the table shows the plugin’s version, and a home behind it gets the upgrade line', async () => {
+    const { made, clone, oppi } = setUpMac();
+    writeFileSync(join(clone, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'agentlayer', version: '1.2.9' }));
+    writeFileSync(join(oppi, '.state', 'version.json'), JSON.stringify({ plugin: 'agentlayer', templateVersion: '1.2.8' }));
+    const run = await guide(made, []);
+    expect(run.out).toMatch(/│ Oppi +│ \S+ +│ 1\.2\.9 \(dev\) +│/);
+    expect(run.out).toContain("Oppi's home is set up for 1.2.8 and its plugin is 1.2.9: start Oppi and");
+    expect(run.out).toContain('/agentlayer:upgrade');
+  });
+
+  test.concurrent('a home on the plugin’s own version gets no upgrade line', async () => {
+    const { made, clone, oppi } = setUpMac();
+    writeFileSync(join(clone, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'agentlayer', version: '1.2.9' }));
+    writeFileSync(join(oppi, '.state', 'version.json'), JSON.stringify({ plugin: 'agentlayer', templateVersion: '1.2.9' }));
+    expect((await guide(made, [])).out).not.toContain('/agentlayer:upgrade');
+  });
+
+  test.concurrent('an agent with its plugin turned off gets the fix card, and the table says so', async () => {
+    const { made, clone, oppi } = setUpMac();
+    plugins(made, [{ home: oppi, root: clone, source: 'agentlayer-dev', enabled: false }]);
+    const run = await guide(made, ['--list']);
+    expect(run.out).toContain('── Plugin for Oppi');
+    expect(run.out).toContain('plugin enable agentlayer@agentlayer-dev');
+    expect(run.out).toMatch(/│ Oppi +│ \S+ +│ turned off +│/);
+    expect(run.code).toBe(1);
+  });
+
+  test.concurrent('--check lists the agents too', async () => {
+    const { made } = setUpMac();
+    const run = await guide(made, ['--check']);
+    expect(run.out).toMatch(/│ Oppi +│/);
+    expect(run.out).not.toContain('✓ Plugin for');
   });
 
   test.concurrent('--check says everything is set up and exits 0', async () => {
@@ -67,15 +106,21 @@ describe('a set-up Mac', () => {
   });
 
   test.concurrent('two homes on one clone check its packages once', async () => {
-    const { made, clone, oppi } = setUpMac();
+    const made = machine();
+    everything(made);
+    const clone = pluginFolder(made, 'clone', { clone: true });
+    const oppi = agentHome(made, 'Oppi');
     const nova = agentHome(made, 'Nova');
     plugins(made, [
       { home: oppi, root: clone, source: 'agentlayer-dev' },
       { home: nova, root: clone, source: 'agentlayer-dev' }
     ]);
-    const run = await guide(made, []);
-    expect(run.out.match(/Packages/g)?.length).toBe(1);
-    expect(run.out).toContain('✓ Plugin for Nova');
+    const run = await guide(made, ['--list']);
+    expect(run.out.match(/── Packages/g)?.length).toBe(1);
+    expect(run.out).toMatch(/│ Nova +│ \S+ +│ no packages +│/);
+    expect(run.out).toMatch(/│ Oppi +│ \S+ +│ no packages +│/);
+    expect(run.out).toContain('1 required step(s) left');
+    expect(run.code).toBe(1);
   });
 
   test.concurrent('a home on the marketplace sets the path, and nothing about a clone comes up', async () => {
@@ -84,8 +129,8 @@ describe('a set-up Mac', () => {
     const cache = pluginFolder(made, 'cache', { packages: true });
     plugins(made, [{ home: agentHome(made, 'Oppi'), root: cache }]);
     const run = await guide(made, []);
-    expect(run.out).toContain('✓ Path · use the agent (from Oppi');
-    expect(run.out).toContain('from the agentlayer marketplace');
+    expect(run.out).toMatch(/│ Oppi +│ \S+ +│ installed +│/);
+    expect(run.out).not.toContain('(dev)');
     expect(run.out).not.toContain('Your clone');
     expect(run.out).not.toContain('VS Code');
   });
@@ -422,7 +467,8 @@ describe('round 2 fixes', () => {
     mkdirSync(join(oppi, '.state', 'secrets'), { recursive: true });
     writeFileSync(join(oppi, '.state', 'secrets', '.env.claude.json'), '{}');
     const run = await guide(made, []);
-    expect(run.out).toContain('cd ~/Documents/Agents/Oppi && agent');
+    expect(run.out).toMatch(/│ Oppi +│ \S+ +│ [^│]+│ token +│ agent +│/);
+    expect(run.out).toMatch(/│ Nova +│ \S+ +│ [^│]+│ login +│ claude +│/);
     expect(run.out).toContain('cd ~/Documents/Agents/Nova && claude');
     expect(changingCalls(run)).toEqual([]);
   });
@@ -580,6 +626,59 @@ describe('the welcome screen', () => {
     expect(run.out).not.toContain('What would you like to do?');
   });
 
+  test.concurrent('with agents here, the menu names them and Enter checks them', async () => {
+    const { made, clone, oppi } = setUpMac();
+    const nova = agentHome(made, 'Nova');
+    plugins(made, [
+      { home: oppi, root: clone, source: 'agentlayer-dev' },
+      { home: nova, root: clone, source: 'agentlayer-dev' }
+    ]);
+    const run = await guide(made, [], '\n');
+    expect(run.out).toContain('You have 2 agents: Nova, Oppi.');
+    expect(run.out).toContain('1  Check my agents');
+    expect(run.out).toContain('2  Set up a new agent');
+    expect(run.out).not.toContain('Prepare this Mac');
+    expect(run.out).not.toContain('agent be called?');
+    expect(run.out).toMatch(/│ Nova +│ ~\/Documents\/Agents\/Nova +│/);
+    expect(run.out).toContain('All set.');
+    expect(run.out).toContain('choose Set up a new agent');
+    expect(run.code).toBe(0);
+    expect(changingCalls(run)).toEqual([]);
+  });
+
+  test.concurrent('2 beside an agent asks for a new name, with no taken name offered, and guides only its folder', async () => {
+    const { made } = setUpMac();
+    const run = await guide(made, [], '2Ada\n');
+    expect(run.out).toContain('You have one agent: Oppi.');
+    expect(run.out).toContain('What should your new agent be called?');
+    expect(run.out).not.toContain('[Oppi]');
+    expect(run.out).toContain('mkdir -p ~/Documents/Agents/Ada');
+    expect(run.out).not.toContain('Plugin for Oppi');
+    expect(changingCalls(run)).toEqual([]);
+  });
+
+  test.concurrent('2 then a ready folder ends with setup’s command for the new name', async () => {
+    const { made, clone, oppi } = setUpMac();
+    const ada = join(made.home, 'Documents', 'Agents', 'Ada');
+    mkdirSync(ada, { recursive: true });
+    plugins(made, [
+      { home: oppi, root: clone, source: 'agentlayer-dev' },
+      { home: ada, root: clone, source: 'agentlayer-dev' }
+    ]);
+    const run = await guide(made, [], '2Ada\n');
+    expect(run.code).toBe(0);
+    expect(run.out).toContain('cd ~/Documents/Agents/Ada && claude "/agentlayer:init name=Ada"');
+  });
+
+  test.concurrent('a name an agent already has is refused, and an empty answer with nothing left to read stops', async () => {
+    const { made } = setUpMac();
+    const run = await guide(made, [], '2Oppi\n\n');
+    expect(run.out).toContain('Oppi is already an agent: pick another name.');
+    expect(run.out).not.toContain("won't work");
+    expect(run.out).toContain('Stopped here.');
+    expect(run.code).toBe(0);
+  });
+
   test.concurrent('3 checks the Mac instead of guiding', async () => {
     const run = await guide(bareMac(), [], '3');
     expect(run.code).toBe(1);
@@ -718,7 +817,7 @@ describe('the front door', () => {
     const run = await frontDoor(made, []);
     expect(run.code).toBe(0);
     expect(run.out).toContain('Mac setup guide');
-    expect(run.out).toContain('Nothing to do.');
+    expect(run.out).toContain('All set.');
     expect(changingCalls(run)).toEqual([]);
   });
 
@@ -733,7 +832,7 @@ describe('the front door', () => {
     const run = await frontDoor(made, [], { script: readFileSync(join(ROOT, 'install.sh'), 'utf-8'), env: { STUB_SOURCE: join(ROOT, 'install') } });
     expect(run.code).toBe(0);
     expect(run.calls.filter((call) => call.startsWith('curl '))).toHaveLength(2);
-    expect(run.out).toContain('Nothing to do.');
+    expect(run.out).toContain('All set.');
     expect(changingCalls(run)).toEqual([]);
   });
 

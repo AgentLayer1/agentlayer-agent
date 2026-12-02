@@ -260,11 +260,11 @@ main() {
   al_parse_args "$@"
   al_style_init
   al_header "Mac setup guide"
+  al_load_homes
   al_menu
 
   al_step "This Mac" required check_macos show_macos || finish
 
-  al_load_homes
   decide_path
   [[ $AL_PATH_CHOICE == dev ]] && gh_kind=recommended
 

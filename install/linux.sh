@@ -114,11 +114,11 @@ main() {
   al_style_init
   linux_manager
   al_header "Linux setup guide"
+  al_load_homes
   al_menu
 
   al_step "This system" required check_system show_system || finish
 
-  al_load_homes
   decide_path
   [[ $AL_PATH_CHOICE == dev ]] && gh_kind=recommended
 

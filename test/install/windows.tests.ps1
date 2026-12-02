@@ -88,6 +88,7 @@ function Test-Case([string]$Name, [scriptblock]$Body) {
 
 function Assert-Contains([string]$Text, [string]$Part) { if (-not $Text.Contains($Part)) { throw "expected the output to contain: $Part`n$Text" } }
 function Assert-NotContains([string]$Text, [string]$Part) { if ($Text.Contains($Part)) { throw "expected the output not to contain: $Part" } }
+function Assert-Match([string]$Text, [string]$Pattern) { if ($Text -notmatch $Pattern) { throw "expected the output to match: $Pattern`n$Text" } }
 function Assert-Equal($Actual, $Expected) { if ($Actual -ne $Expected) { throw "expected $Expected, got $Actual" } }
 
 $all = @{ git = '2.47.1'; node = '24.11.1'; bun = '1.4.4'; claude = '2.1.326'; pdftoppm = '24.08.0'; jq = '1.7.1'; uv = '0.12.0'; gh = '2.60.0'; code = '1.95.0' }
@@ -110,9 +111,11 @@ Test-Case 'a set-up machine is all ticks, asks nothing and changes nothing' {
   $machine = New-SetUpMachine
   $run = Invoke-Scenario $machine $all
   Assert-Equal $run.Code 0
-  Assert-Contains $run.Out 'Path · use the agent'
-  Assert-Contains $run.Out 'Plugin for Oppi · from the agentlayer marketplace'
-  Assert-Contains $run.Out 'Nothing to do.'
+  Assert-NotContains $run.Out 'Path ·'
+  Assert-NotContains $run.Out 'Plugin for Oppi'
+  Assert-Contains $run.Out 'Your agents'
+  Assert-Match $run.Out '\| Oppi +\| \S+ +\| installed +\| login +\| claude +\|'
+  Assert-Contains $run.Out 'All set.'
   Assert-NotContains $run.Out '[Enter] check'
   Assert-Equal (Get-ChangingCalls $run).Count 0
 }
@@ -210,6 +213,20 @@ Test-Case 'a plugin that is installed but turned off gets the command to turn it
   $run = Invoke-Scenario $machine $all '$List = $true'
   Assert-Contains $run.Out 'but turned off'
   Assert-Contains $run.Out 'claude plugin enable agentlayer@agentlayer -s local'
+  Assert-Match $run.Out '\| Oppi +\| \S+ +\| turned off +\|'
+}
+
+Test-Case 'the table shows the plugin''s version, and a home behind it gets the upgrade line' {
+  $machine = New-SetUpMachine
+  $cache = New-PluginFolder $machine 'cache-new' -Packages
+  New-Item -ItemType Directory -Force -Path (Join-Path $cache '.claude-plugin') | Out-Null
+  @{ name = 'agentlayer'; version = '1.2.9' } | ConvertTo-Json | Set-Content (Join-Path $cache '.claude-plugin' 'plugin.json')
+  $oppi = Join-Path $machine.Agents 'Oppi'
+  @{ plugin = 'agentlayer'; templateVersion = '1.2.8' } | ConvertTo-Json | Set-Content (Join-Path $oppi '.state' 'version.json')
+  Set-Plugins $machine @(@{ Home = $oppi; Root = $cache; Source = 'agentlayer' })
+  $run = Invoke-Scenario $machine $all
+  Assert-Match $run.Out '\| Oppi +\| \S+ +\| 1\.2\.9 +\|'
+  Assert-Contains $run.Out "Oppi's home is set up for 1.2.8 and its plugin is 1.2.9"
 }
 
 Test-Case 'a folder with a quote in its name is shown so a pasted command keeps it literal' {
@@ -226,6 +243,7 @@ Test-Case 'a home with its own Claude subscription starts with agent' {
   '{}' | Set-Content (Join-Path $secrets '.env.claude.json')
   $run = Invoke-Scenario $machine $all
   Assert-Contains $run.Out "; agent"
+  Assert-Match $run.Out '\| Oppi +\| \S+ +\| [^|]+\| token +\| agent +\|'
 }
 
 Test-Case '-Prereqs ticks the apps and tools, then stops before any agent' {
@@ -242,10 +260,40 @@ Test-Case '-Prereqs ticks the apps and tools, then stops before any agent' {
 
 Test-Case '2 in the menu prepares the PC only' {
   $machine = New-SetUpMachine
+  Remove-Item -Recurse -Force (Join-Path $machine.Agents 'Oppi')
   $run = Invoke-Scenario $machine $all '' '2'
   Assert-Contains $run.Out 'What would you like to do?'
   Assert-Contains $run.Out 'Your PC is ready for an agent.'
   Assert-NotContains $run.Out 'Plugin for'
+}
+
+Test-Case 'with an agent here, the menu names it and Enter checks it' {
+  $machine = New-SetUpMachine
+  $run = Invoke-Scenario $machine $all '' "`n"
+  Assert-Contains $run.Out 'You have one agent: Oppi.'
+  Assert-Contains $run.Out 'Check my agents'
+  Assert-NotContains $run.Out 'Prepare this PC'
+  Assert-Match $run.Out '\| Oppi +\| '
+  Assert-Contains $run.Out 'All set.'
+  Assert-Equal (Get-ChangingCalls $run).Count 0
+}
+
+Test-Case '2 beside an agent asks for a new name and guides its folder' {
+  $machine = New-SetUpMachine
+  $run = Invoke-Scenario $machine $all '' '2Ada'
+  Assert-Contains $run.Out 'What should your new agent be called?'
+  Assert-NotContains $run.Out '[Oppi]'
+  Assert-Contains $run.Out "Ada's folder"
+  Assert-NotContains $run.Out 'Plugin for Oppi'
+  Assert-Equal (Get-ChangingCalls $run).Count 0
+}
+
+Test-Case 'a name an agent already has is refused for a new one' {
+  $machine = New-SetUpMachine
+  $run = Invoke-Scenario $machine $all '' '2Oppi'
+  Assert-Contains $run.Out 'Oppi is already an agent: pick another name.'
+  Assert-Contains $run.Out 'Stopped here.'
+  Assert-Equal $run.Code 0
 }
 
 Test-Case 'q in the menu quits before any step' {

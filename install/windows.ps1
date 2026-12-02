@@ -32,6 +32,10 @@ $Script:CloneFolder = ''
 $Script:Listing = $null
 $Script:ListingFor = ''
 $Script:PathFromHome = $false
+$Script:NewAgent = $false
+# Set while the agents' own checks run: a passing one stays off the list, which is the machine's, and shows in the table.
+$Script:Quiet = $false
+$Script:ShowAgents = @()
 
 # --- The look ---
 
@@ -239,19 +243,43 @@ function Read-Choice([string]$Question, [string]$First, [string]$Second) {
   }
 }
 
-# Asked only when the parameters haven't already said what to do. Returns agent, prereqs or check.
-function Read-Menu {
-  Write-Host ''
-  Write-Host '  What would you like to do?'
-  Write-Host ''
-  foreach ($option in @(
-      @('1', 'Set up an agent', "the tools, then the agent's folder and plugin"),
-      @('2', 'Prepare this PC', 'only the apps and tools, ready for an agent later'),
-      @('3', 'Check this PC', "a list of what's done and what's left"),
-      @('q', 'Quit', ''))) {
+function Write-MenuOptions([object[]]$Options) {
+  foreach ($option in $Options) {
     Write-Host "    $($Script:Bold)$($Script:Accent)$($option[0])$($Script:Reset)  $($Script:Bold)$($option[1].PadRight(20))$($Script:Reset) " -NoNewline
     Write-Host $option[2] -ForegroundColor DarkGray
   }
+}
+
+# Asked only when the parameters haven't already said what to do. Returns agent, new, prereqs or check.
+# With agents already here, Enter stays the safe choice: checking them, never starting a new one.
+function Read-Menu([string[]]$Homes = @()) {
+  Write-Host ''
+  if ($Homes.Count) {
+    $names = ($Homes | ForEach-Object { Split-Path $_ -Leaf }) -join ', '
+    Write-Host $(if ($Homes.Count -eq 1) { "  You have one agent: $names." } else { "  You have $($Homes.Count) agents: $names." })
+    Write-Host ''
+  }
+  Write-Host '  What would you like to do?'
+  Write-Host ''
+  if ($Homes.Count) {
+    Write-MenuOptions @(
+      @('1', 'Check my agents', 'fixes anything missing, then shows how to start each one'),
+      @('2', 'Set up a new agent', 'asks its name, then its folder and plugin'),
+      @('q', 'Quit', ''))
+    Write-Host ''
+    Write-Host '    Press 1, 2 or q (Enter for 1): ' -ForegroundColor DarkGray -NoNewline
+    while ($true) {
+      $key = Read-GuideKey
+      if ($null -eq $key -or $key -eq '' -or $key -eq '1') { Write-Host '1'; return 'agent' }
+      if ($key -eq '2') { Write-Host '2'; return 'new' }
+      if ($key -eq 'q') { Write-Host 'q'; Stop-Guide }
+    }
+  }
+  Write-MenuOptions @(
+    @('1', 'Set up an agent', "the tools, then the agent's folder and plugin"),
+    @('2', 'Prepare this PC', 'only the apps and tools, ready for an agent later'),
+    @('3', 'Check this PC', "a list of what's done and what's left"),
+    @('q', 'Quit', ''))
   Write-Host ''
   Write-Host '    Press 1, 2, 3 or q (Enter for 1): ' -ForegroundColor DarkGray -NoNewline
   while ($true) {
@@ -266,8 +294,10 @@ function Read-Menu {
 function Read-Answer([string]$Question, [string]$Default) {
   if ($Script:Mode -ne 'guide') { return $Default }
   Write-Host ''
-  Write-Host "    $Question [$Default] " -NoNewline
+  Write-Host $(if ($Default) { "    $Question [$Default] " } else { "    $Question " }) -NoNewline
   $reply = if ([Console]::IsInputRedirected) { [Console]::In.ReadLine() } else { Read-Host }
+  # With no default to fall back on, a closed input would ask forever.
+  if ($null -eq $reply -and -not $Default) { Stop-Guide }
   if ($reply) { return $reply }
   return $Default
 }
@@ -287,7 +317,7 @@ function Invoke-Step([string]$Title, [string]$Kind, [scriptblock]$Check, [script
   Update-GuidePath
   $Script:Detail = ''
   if (& $Check) {
-    Write-Done $Title $Script:Detail
+    if (-not $Script:Quiet) { Write-Done $Title $Script:Detail }
     return $true
   }
   if ($Script:Mode -eq 'check') {
@@ -483,6 +513,7 @@ function Invoke-Guide {
   if ($Dev) { $Script:PathChoice = 'dev'; $Script:CloneFolder = $Clone } elseif ($Marketplace) { $Script:PathChoice = 'marketplace' }
 
   if ($Prereqs) { $Script:Goal = 'prereqs' }
+  $homes = @(Find-Homes)
   if ($Script:Mode -eq 'guide') {
     Write-Banner 'Windows setup guide'
     Write-Panel 'A guide, not an installer' @(
@@ -490,8 +521,9 @@ function Invoke-Guide {
       'Run it again any time. Finished steps are simply ticked.'
     )
     if (-not $Script:Goal -and -not $Name -and -not $HomeFolder) {
-      $Script:Goal = Read-Menu
+      $Script:Goal = Read-Menu $homes
       if ($Script:Goal -eq 'check') { $Script:Mode = 'check'; $Script:Goal = 'agent' }
+      if ($Script:Goal -eq 'new') { $Script:NewAgent = $true; $Script:Goal = 'agent' }
     }
   } else {
     Write-Host ''
@@ -506,7 +538,6 @@ function Invoke-Guide {
   }
   if ($Script:Pending) { Complete-Guide }
 
-  $homes = @(Find-Homes)
   if (-not $Script:PathChoice -and -not $Name -and -not $HomeFolder) {
     foreach ($folder in $homes) {
       $found = Get-PluginFor $folder
@@ -523,7 +554,7 @@ function Invoke-Guide {
     $Script:PathChoice = if ($choice -eq 2) { 'dev' } else { 'marketplace' }
   }
   $dev = $Script:PathChoice -eq 'dev'
-  Write-Done 'Path' $(if ($dev) { 'develop the plugin' } else { 'use the agent' })
+  if (-not $Script:PathFromHome) { Write-Done 'Path' $(if ($dev) { 'develop the plugin' } else { 'use the agent' }) }
 
   $null = Invoke-Step 'Git for Windows' 'required' { Test-Tool 'git' } {
     Write-Para 'git versions what the agent knows, and Git Bash comes with it. Install it from its site, or run this:'
@@ -586,11 +617,19 @@ function Invoke-Guide {
   if ($Script:Goal -eq 'prereqs') { Complete-Prereqs }
 
   $newHome = ''
-  if ($Name -or $HomeFolder -or $homes.Count -eq 0) {
+  if ($Name -or $HomeFolder -or $Script:NewAgent -or $homes.Count -eq 0) {
     if ($HomeFolder) { $newHome = [IO.Path]::GetFullPath($HomeFolder) }
     else {
       if (-not $Name) {
-        do { $Name = Read-Answer 'What should your agent be called?' $Script:DefaultName } while ($Name -notmatch $Script:NamePattern)
+        $default = if ((Get-HomePlugin (Join-Path $Script:AgentsDir $Script:DefaultName)) -eq $Script:Plugin) { '' } else { $Script:DefaultName }
+        $question = if ($homes.Count) { 'What should your new agent be called?' } else { 'What should your agent be called?' }
+        while ($true) {
+          $Name = Read-Answer $question $default
+          if (-not $Name) { continue }
+          if ($Name -notmatch $Script:NamePattern) { Write-Host "  `"$Name`" won't work: use letters, digits, spaces and hyphens." -ForegroundColor Red }
+          elseif ((Get-HomePlugin (Join-Path $Script:AgentsDir $Name)) -eq $Script:Plugin) { Write-Host "  $Name is already an agent: pick another name." -ForegroundColor Red }
+          else { break }
+        }
       }
       $newHome = Join-Path $Script:AgentsDir $Name
     }
@@ -609,6 +648,14 @@ function Invoke-Guide {
     }
   }
 
+  if ($newHome) {
+    Write-Host ''
+    Write-Host "  $($Script:Bold)New agent: $(Split-Path $newHome -Leaf)$($Script:Reset)"
+    Write-Host ''
+  } else {
+    $Script:Quiet = $true
+    $Script:ShowAgents = $homes
+  }
   if ($dev) {
     if (-not $Script:CloneFolder) { $Script:CloneFolder = $Script:DefaultClone }
     $url = $Script:RepoUrl
@@ -635,7 +682,6 @@ function Invoke-Guide {
   }
   $roots = @()
   foreach ($target in $targets) {
-    if (-not $newHome) { Write-Done (Split-Path $target -Leaf) "$target is set up" }
     $plugged = Invoke-Step "Plugin for $(Split-Path $target -Leaf)" 'required' {
       $script:found = Get-PluginFor $target
       if (-not $script:found) { $Script:Detail = 'not installed for this folder'; return $false }
@@ -681,6 +727,7 @@ function Invoke-Guide {
       }
     }
   }
+  $Script:Quiet = $false
   Complete-Guide -NewHome $newHome -Homes $targets
 }
 
@@ -697,7 +744,64 @@ function Complete-Prereqs {
   exit 0
 }
 
+function Get-JsonField([string]$File, [string]$Field) {
+  try { [string](Get-Content $File -Raw | ConvertFrom-Json).$Field } catch { '' }
+}
+
+function Get-Launcher([string]$Folder) {
+  # A home with its own Claude subscription starts with the agent launcher, which passes that file to Claude Code.
+  if (Test-Path (Join-Path $Folder '.state' 'secrets' '.env.claude.json')) { 'agent' } else { Format-Tool 'claude' }
+}
+
+function Test-Behind([string]$Have, [string]$Want) {
+  try { [version]$Have -lt [version]$Want } catch { $false }
+}
+
+# Rows are string arrays, the first the header.
+function Write-Table([object[]]$Rows) {
+  $widths = @(0..($Rows[0].Count - 1) | ForEach-Object { $column = $_; ($Rows | ForEach-Object { $_[$column].Length } | Measure-Object -Maximum).Maximum })
+  $rule = ('  +' + (($widths | ForEach-Object { '-' * ($_ + 2) }) -join '+') + '+')
+  Write-Host $rule -ForegroundColor DarkGray
+  for ($row = 0; $row -lt $Rows.Count; $row++) {
+    $cells = for ($column = 0; $column -lt $widths.Count; $column++) { $Rows[$row][$column].PadRight($widths[$column]) }
+    Write-Host ('  | ' + ($cells -join ' | ') + ' |')
+    if ($row -eq 0) { Write-Host $rule -ForegroundColor DarkGray }
+  }
+  Write-Host $rule -ForegroundColor DarkGray
+}
+
+# Read fresh, so a fix made at a step shows here.
+function Write-AgentsTable([string[]]$Homes) {
+  $rows = @(, @('Agent', 'Folder', 'Plugin', 'Billing', 'Start'))
+  $notes = @()
+  foreach ($folder in $Homes) {
+    $name = Split-Path $folder -Leaf
+    $Script:Listing = $null
+    $found = Get-PluginFor $folder
+    $plugin = if (-not $found) { 'not installed' }
+      elseif (-not $found.Enabled) { 'turned off' }
+      elseif (-not (Test-Packages $found.Root)) { 'no packages' }
+      else {
+        $version = Get-JsonField (Join-Path $found.Root '.claude-plugin' 'plugin.json') 'version'
+        $behind = Get-JsonField (Join-Path $folder '.state' 'version.json') 'templateVersion'
+        if ($version -and $behind -and (Test-Behind $behind $version)) {
+          $notes += "$name's home is set up for $behind and its plugin is $($version): start $name and run /$($Script:Plugin):upgrade."
+        }
+        $label = if ($version) { $version } else { 'installed' }
+        if ($found.Source -eq $Script:DevMarketplace) { "$label (dev)" } else { $label }
+      }
+    $billing = if (Test-Path (Join-Path $folder '.state' 'secrets' '.env.claude.json')) { 'token' } else { 'login' }
+    $rows += , @($name, $folder, $plugin, $billing, (Get-Launcher $folder))
+  }
+  Write-Host ''
+  Write-Host "  $($Script:Bold)Your agents$($Script:Reset)"
+  Write-Host ''
+  Write-Table $rows
+  foreach ($note in $notes) { Write-Host ''; Write-Para $note }
+}
+
 function Complete-Guide([string]$NewHome = '', [string[]]$Homes = @()) {
+  if ($Script:ShowAgents.Count) { Write-AgentsTable $Script:ShowAgents }
   Write-Host ''
   if ($Script:Pending -gt 0) {
     Write-Para "$($Script:Pending) required step(s) left. Run the same line again when they're done; finished steps are skipped."
@@ -711,13 +815,9 @@ function Complete-Guide([string]$NewHome = '', [string[]]$Homes = @()) {
     Write-Para 'Ready. Start setup, which asks a few questions and wakes your agent:'
     Write-Box @("Set-Location $(Format-Path $NewHome); $claude '$init'")
   } else {
-    Write-Para 'Nothing to do. Start an agent:'
-    # A home with its own Claude subscription starts with the agent launcher, which passes that file to Claude Code.
-    Write-Box @($Homes | ForEach-Object {
-        $launcher = if (Test-Path (Join-Path $_ '.state' 'secrets' '.env.claude.json')) { 'agent' } else { $claude }
-        "Set-Location $(Format-Path $_); $launcher"
-      })
-    Write-Para 'A new agent: run the guide again with -Name and the name you want.'
+    Write-Para "All set. To start an agent, run its Start command in its folder. For $(Split-Path $Homes[0] -Leaf):"
+    Write-Box @("Set-Location $(Format-Path $Homes[0]); $(Get-Launcher $Homes[0])")
+    Write-Para 'A new agent: run the guide again and choose Set up a new agent.'
   }
   Write-Host ''
   exit 0
