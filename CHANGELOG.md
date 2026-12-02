@@ -52,6 +52,22 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.2.9] - 2026-12-02
+
+The installer knows a machine that already has agents: it offers to check them or set up a new one,
+and ends with a table of what it found.
+
+### Changed
+- With agents already in the agents folder, the installer's menu says what each choice does:
+  Check my agents (Enter), or Set up a new agent, which asks for a name that isn't taken yet. It no
+  longer checks them and then tells you to rerun with `--name`.
+- The checklist covers the machine only. Agents are checked quietly (a broken one still gets its fix
+  card), and the run ends in a table: folder, plugin version, billing (token or login) and the start
+  command, plus a line for any home behind its plugin. The Windows installer matches.
+
+### Upgrade
+None — code-only, no bun install or HOME changes.
+
 ## [1.2.8] - 2026-12-02
 
 The heartbeat's look sees every repo the home watches and spends less to look, and it stops
