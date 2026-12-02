@@ -1,8 +1,8 @@
 /**
  * The expand-and-zoom view every generated HTML page gives its diagrams. Any `.diagram` element
  * holding a drawn `<svg>` gets a corner button that opens it full-window, with zoom (buttons, keys,
- * pinch or ⌘-scroll), drag to pan, and a Copy button for the box's `data-source` Mermaid. Pages keep drawing as before;
- * the block watches for the SVG.
+ * pinch or ⌘-scroll), drag to pan, and a Copy button for the box's `data-source` Mermaid. A node label too faint on its
+ * fill turns black or white. Pages keep drawing as before; the block watches for the SVG.
  *
  *   bun src/shared/diagram-viewer.ts sync   rewrite the block in every template that draws diagrams
  */
@@ -188,10 +188,42 @@ export const DIAGRAM_VIEWER_BLOCK = `${START}
     requestAnimationFrame(initial);
   };
 
+  const channelsOf = (text) => {
+    const parts = (text.match(/[\\d.]+/g) || []).map(Number);
+    return text.startsWith("rgb") && parts.length >= 3 && (parts[3] ?? 1) >= 0.5 ? parts.slice(0, 3) : null;
+  };
+  const luminance = (channels) => {
+    const [red, green, blue] = channels.map((channel) => channel / 255).map((share) => share <= 0.03928 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+  };
+  const contrast = (first, second) => {
+    const [light, dark] = [luminance(first), luminance(second)].sort((left, right) => right - left);
+    return (light + 0.05) / (dark + 0.05);
+  };
+  const inkOf = (element) => channelsOf(element instanceof SVGElement ? getComputedStyle(element).fill : getComputedStyle(element).color);
+
+  // A classDef that sets a fill but no text colour keeps the theme's ink, which is pale on a pale fill in dark mode; those labels get black or white, whichever reads.
+  const legible = (svg) => svg.querySelectorAll(".node").forEach((node) => {
+    const fill = [...node.querySelectorAll("rect, polygon, circle, ellipse, path")]
+      .filter((shape) => !shape.closest(".label"))
+      .map((shape) => channelsOf(getComputedStyle(shape).fill))
+      .find(Boolean);
+    const sample = [...node.querySelectorAll(".label p, .nodeLabel, .label text")].at(-1);
+    const ink = sample && inkOf(sample);
+    if (!fill || !ink || contrast(fill, ink) >= 4.5) { return; }
+    const color = contrast(fill, [17, 17, 17]) > contrast(fill, [255, 255, 255]) ? "#111111" : "#ffffff";
+    node.querySelectorAll(".label span, .label p, .label div, .label text, .label tspan")
+      .forEach((element) => element.style.setProperty(element instanceof SVGElement ? "fill" : "color", color, "important"));
+  });
+
   // Pages draw (and redraw on a theme flip) by replacing a .diagram's contents, so watch for the SVG instead of hooking each page's renderer.
   const attach = (box) => {
     const svg = box.querySelector(":scope > svg");
     if (!svg) { return; }
+    if (!("legible" in svg.dataset)) {
+      svg.dataset.legible = "";
+      legible(svg);
+    }
     if (!box.querySelector(":scope > .dv-open")) {
       const opener = document.createElement("button");
       opener.type = "button";

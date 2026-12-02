@@ -106,6 +106,18 @@ describe('diagram viewer', () => {
     expect(copy?.textContent).toBe('Copied');
   });
 
+  test('a label too faint on its node fill turns dark, and a readable one is left alone', async () => {
+    const node = (id: string, fill: string, ink: string) =>
+      `<g class="node" id="${id}"><rect style="fill: ${fill}"></rect><g class="label"><foreignObject><div><span class="nodeLabel"><p style="color: ${ink}">${id}</p></span></div></foreignObject></g></g>`;
+    const { document } = await page(
+      `<div class="diagram"><svg viewBox="0 0 800 400">${node('pale', 'rgb(248, 232, 200)', 'rgb(236, 233, 245)')}${node('dark', 'rgb(27, 26, 46)', 'rgb(236, 233, 245)')}${node('set', 'rgb(248, 232, 200)', 'rgb(122, 59, 0)')}</svg></div>`
+    );
+    const ink = (id: string) => document.querySelector<HTMLElement>(`#${id} p`)?.style.color;
+    expect(ink('pale')).toBe('rgb(17, 17, 17)');
+    expect(ink('dark')).toBe('rgb(236, 233, 245)');
+    expect(ink('set')).toBe('rgb(122, 59, 0)');
+  });
+
   test('a diagram with no source shows no Copy button', async () => {
     const { document } = await page(`<div class="diagram">${DRAWN}</div>`);
     document.querySelector<HTMLButtonElement>('.dv-open')?.click();
