@@ -52,6 +52,33 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.2.8] - 2026-12-02
+
+The heartbeat's look sees every repo the home watches and spends less to look, and it stops
+tripping over sleep, idle sessions and its own scout's guard.
+
+### Changed
+- A heartbeat look sweeps GitHub once: the brief counts what waits in each watched repo (numbers
+  only, never GitHub text), the look sweeps only the repos with something waiting, and the check
+  after the look reuses the brief's result instead of sweeping again.
+- The look's brief states when the last full sync ran, so the look no longer hunts for it.
+
+### Fixed
+- The heartbeat watches every configured repo plus each project's `issues_repo`, where it swept
+  only the first configured repo, so an issue in a project's issues repo now wakes a look.
+- A wake from sleep runs one late look, not two, and no longer notes a look that never came.
+- The idle check reads a transcript's newest turn, not its file time, so a session title or mode
+  change no longer counts as activity.
+- The scout can save a note that names a working folder; its email and private-name guard checks
+  every other call and fails closed for web tools added later.
+- Heartbeat agents name their MCP tools in full, so the scout's notes land, and the brain refresh
+  is told never to change directory.
+- `web_read` reports a host that resolves to no address as not found, instead of refusing it as a
+  local-network host.
+
+### Upgrade
+None — code-only, no bun install or HOME changes.
+
 ## [1.2.7] - 2026-12-01
 
 The heartbeat offers one brain cleanup at a time, and init and configure-skills load only the part
