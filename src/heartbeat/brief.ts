@@ -1,4 +1,5 @@
 import { FOLDERS } from '@/config';
+import type { SweepCounts } from '@/github/sweep';
 import type { ProposalInput } from '@/proposals/rules';
 import { isoMs, nowISO } from '@/shared/date';
 import { createHash } from 'node:crypto';
@@ -33,9 +34,33 @@ interface LookFacts {
   tidy: ProposalInput | null;
   /** When the last full sync ran, an ISO time; '' when none ever did. */
   lastSync: string;
-  /** The GitHub repos the home watches, `owner/repo`; none without a repo or a project naming one. */
-  repos: readonly string[];
+  /** Each repo the home watches with what waits on the operator there; null counts when it couldn't be swept. */
+  github: readonly RepoWaiting[];
 }
+
+/**
+ * One watched repo and the numbers its sweep found, never a title or a comment's text.
+ */
+export interface RepoWaiting {
+  repo: string;
+  counts: SweepCounts | null;
+}
+
+const COUNT_WORDS: readonly (readonly [keyof SweepCounts, string])[] = [
+  ['replies', 'replies owed'],
+  ['reviews', 'reviews asked'],
+  ['reReviews', 're-reviews after a push'],
+  ['pendingReviews', 'own reviews left pending'],
+  ['conflicts', 'own PRs in conflict']
+];
+
+const waitingLine = ({ repo, counts }: RepoWaiting): string => {
+  if (!counts) {
+    return `- ${repo}: couldn't be swept (no token for its owner, or no network); leave it`;
+  }
+  const waiting = COUNT_WORDS.filter(([key]) => counts[key] > 0).map(([key, words]) => `${words} ${counts[key]}`);
+  return `- ${repo}: ${waiting.length ? waiting.join(', ') : 'nothing waiting'}`;
+};
 
 const pluginPath = (...parts: string[]): string => resolve(FOLDERS.ROOT, ...parts);
 
@@ -70,7 +95,7 @@ export const lookBrief = (facts: LookFacts): string =>
     ...section('Proposals now', facts.proposals),
     ...section('Sessions active in the last six hours', facts.sessions),
     ...section('Workspaces open now', facts.workspaces.map((title) => `- ${title}`).join('\n')),
-    ...(facts.repos.length ? section('GitHub repos to sweep', facts.repos.map((repo) => `- ${repo}`).join('\n')) : []),
+    ...(facts.github.length ? section('Waiting on GitHub', facts.github.map(waitingLine).join('\n')) : []),
     ...(facts.refreshed ? section('The brain refresh that just ran', facts.refreshed) : []),
     ...(facts.tidy
       ? section('One thing to tidy', ['```json', JSON.stringify(facts.tidy, null, 2), '```'].join('\n'))
@@ -114,9 +139,12 @@ interface LookInputs {
   proposals: string[];
   tasks: string[];
   sessions: string[];
-  github: string[];
+  /** The digest of what waits on GitHub, so a later check can reuse it without sweeping again. */
+  github: string;
   tidy: string;
 }
 
-export const fingerprintOf = (inputs: LookInputs): string =>
-  createHash('sha256').update(JSON.stringify(inputs)).digest('hex').slice(0, 16);
+export const digestOf = (value: unknown): string =>
+  createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
+
+export const fingerprintOf = (inputs: LookInputs): string => digestOf(inputs);

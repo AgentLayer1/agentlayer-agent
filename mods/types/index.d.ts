@@ -184,8 +184,11 @@ export interface HeartbeatClock {
   log?: HeartbeatEvent[];
   /** The runs under way, one of each kind at most. */
   runs?: Partial<Record<RunKind, HeartbeatRun>>;
-  /** What the last look read, as its fingerprint, and when it started: a look with the same inputs is skipped. */
-  lastLook?: { fingerprint: string; at: number };
+  /**
+   * What the last look read, as its fingerprint, and when it started: a look with the same inputs is skipped. `github`
+   * is the digest of its GitHub part, which the check after the look reuses rather than sweeping again.
+   */
+  lastLook?: { fingerprint: string; at: number; github?: string };
 }
 
 export interface Queue {

@@ -5,6 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
 import * as sweep from '@/github/sweep';
 import { SyncKind, takeSyncLock } from '@/shared/sync-lock';
+import { lookBrief } from './brief';
 import { runHeartbeatCommand } from './command';
 import { parseHeartbeat, readHeartbeat, type Heartbeat } from './ledger';
 import { lastRefreshed, parseEvery, refreshDue, released } from './rules';
@@ -247,21 +248,24 @@ test("a look's brief carries the proposals skill's method and what the code gath
     expect(refresh.prompt).toContain(resolve(FOLDERS.ROOT, 'skills', 'sync', 'SKILL.md'));
     expect((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=other']))).result).toBe(1);
     expect(prompt).toContain('No full sync has run yet.');
-    expect(prompt, 'no repo configured and no project naming one').not.toContain('### GitHub repos to sweep');
+    expect(prompt, 'no repo configured and no project naming one').not.toContain('### Waiting on GitHub');
   }));
 
-test("a look's brief says when the last full sync ran and lists every project's issues repo", () =>
+test("a look's brief says when the last full sync ran and counts what waits in every project's issues repo", () =>
   withoutTheMachine(async () => {
     const readme = resolve(FOLDERS.PROJECTS, 'acme', 'README.md');
-    mkdirSync(dirname(readme), { recursive: true });
+    mkdirSync(resolve(FOLDERS.PROJECTS, 'acme', 'tasks'), { recursive: true });
     writeFileSync(readme, '---\nhue: 210\nissues_repo: acme/widgets\n---\n# Acme\n');
     writeFileSync(FILES.CADENCE, JSON.stringify({ sync: '2026-03-08T21:00:00+08:00' }));
     const swept = spyOn(sweep, 'sweepRepo').mockRejectedValue(new Error('no network in tests'));
     try {
-      const { prompt } = await lookBriefNow();
-      expect(prompt).toContain('The last full sync ran 2026-03-08T21:00:00+08:00.');
-      expect(prompt).toContain('### GitHub repos to sweep\n\n- acme/widgets');
+      const looked = await lookBriefNow();
+      expect(looked.prompt).toContain('The last full sync ran 2026-03-08T21:00:00+08:00.');
+      expect(looked.prompt).toContain("### Waiting on GitHub\n\n- acme/widgets: couldn't be swept");
       expect(swept.mock.calls.map(([input]) => input), "the fingerprint sweeps the project's repo").toEqual([{ repo: 'acme/widgets' }]);
+      const again = await lookBriefNow([`--github=${looked.github}`]);
+      expect(swept, 'a reused digest sweeps nothing').toHaveBeenCalledTimes(1);
+      expect(again.fingerprint, 'and leaves the fingerprint where it was').toBe(looked.fingerprint);
     } finally {
       swept.mockRestore();
       rmSync(resolve(FOLDERS.PROJECTS, 'acme'), { recursive: true, force: true });
@@ -288,3 +292,24 @@ test("a look's fingerprint holds while nothing it reads changes, and moves when 
       rmSync(resolve(FOLDERS.PROJECTS, 'acme'), { recursive: true, force: true });
     }
   }));
+
+test('the brief counts what waits in a repo with numbers only, and says when there is nothing', () => {
+  const counts = { replies: 2, newReplies: 1, fromBots: 0, reviews: 1, reReviews: 0, pendingReviews: 0, conflicts: 0 };
+  const quiet = { ...counts, replies: 0, newReplies: 0, reviews: 0 };
+  const prompt = lookBrief({
+    now: new Date('2026-03-10T09:00:00+08:00'),
+    proposals: '',
+    sessions: '',
+    workspaces: [],
+    summaryWrittenAt: '',
+    extension: '',
+    refreshed: '',
+    tidy: null,
+    lastSync: '',
+    github: [
+      { repo: 'acme/app', counts },
+      { repo: 'acme/site', counts: quiet }
+    ]
+  });
+  expect(prompt).toContain('- acme/app: replies owed 2, reviews asked 1\n- acme/site: nothing waiting');
+});

@@ -1,7 +1,7 @@
 import { LAUNCHERS, redrawHome } from '@/adapters';
 import { FOLDERS, TIMEZONE } from '@/config';
 import { configuredRepoSlugs } from '@/github/reads';
-import { sweepRepo } from '@/github/sweep';
+import { sweepRepo, tally } from '@/github/sweep';
 import { canScout, readPublic } from '@/notes/brief';
 import { notesProblem, readNotes } from '@/notes/ledger';
 import { DAILY_CAP, notesOn, roomToday } from '@/notes/rules';
@@ -19,7 +19,7 @@ import type { Work } from '@/work/model';
 import { parseTasksSummary } from '@/work/summary';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { fingerprintOf, lookBrief, lookMethod, proposalsExtension, refreshTask } from './brief';
+import { digestOf, fingerprintOf, lookBrief, lookMethod, proposalsExtension, refreshTask, type RepoWaiting } from './brief';
 import { heartbeatProblem, readHeartbeat, writeHeartbeat } from './ledger';
 import { DEFAULT_EVERY_MINUTES, lastRefreshed, parseEvery, refreshDue, released } from './rules';
 import { pickTidy, readAudit } from './tidy';
@@ -30,8 +30,9 @@ const USAGE = [
   `  bind --owner=<token> [--every=<duration>]  Make that session the heartbeat (every 55m unless set)`,
   `  release --owner=<token>                    End that session's heartbeat, if it still holds it`,
   `  off                                        No heartbeat`,
-  `  brief --kind=look|refresh [--workspaces=<json list>] [--refreshed=<line>]`,
-  `                                             The whole task of the agent a look or a brain refresh runs in, as JSON`
+  `  brief --kind=look|refresh [--workspaces=<json list>] [--refreshed=<line>] [--github=<digest>]`,
+  `                                             The whole task of the agent a look or a brain refresh runs in, as JSON;`,
+  `                                             --github reuses an earlier look's GitHub digest instead of sweeping`
 ].join('\n');
 
 const publish = (): void => redrawHome(FOLDERS.HOME);
@@ -159,17 +160,28 @@ const watchedRepos = async (work: Work): Promise<string[]> => [
   ...new Set([...(await configuredRepoSlugs()), ...work.projects.map(({ issuesRepo }) => issuesRepo).filter(Boolean)])
 ];
 
+interface Swept extends RepoWaiting {
+  /** One line per PR and issue that moves the fingerprint when its state does. */
+  lines: string[];
+}
+
 // A repo the home can't sweep (no GitHub pack, no token for its owner, no network) is left out of the fingerprint.
-const waitingIn = (repo: string): Promise<string[]> =>
-  sweepRepo({ repo })
-    .then((sweep) => [
-      ...sweep.prs.map((pr) => `${repo}#${pr.number}:${pr.review}:${pr.mergeable}:${pr.owed.length}`),
-      ...sweep.issues.map((issue) => `${repo}#${issue.number}:${issue.owed.length}`)
-    ])
-    .catch(() => []);
+const sweptIn = (repo: string): Promise<Swept> =>
+  sweepRepo({ repo }).then(
+    (sweep) => ({
+      repo,
+      counts: tally(sweep),
+      lines: [
+        ...sweep.prs.map((pr) => `${repo}#${pr.number}:${pr.review}:${pr.mergeable}:${pr.owed.length}`),
+        ...sweep.issues.map((issue) => `${repo}#${issue.number}:${issue.owed.length}`)
+      ]
+    }),
+    () => ({ repo, counts: null, lines: [] })
+  );
 
 // The agent's prompt is written here, whole, so no model chooses a word of the task a heartbeat agent runs. A look's
-// answer also carries the fingerprint of what it reads, which the heartbeat compares with the last look's.
+// answer also carries the fingerprint of what it reads, which the heartbeat compares with the last look's, and the
+// digest of its GitHub part: the check after a look passes it back, since a look never changes GitHub.
 const brief = async (args: readonly string[]): Promise<number> => {
   const kind = flagOf(args, 'kind');
   if (kind === 'refresh') {
@@ -189,12 +201,12 @@ const brief = async (args: readonly string[]): Promise<number> => {
   const ledger = readProposalLedger();
   const work = buildWork();
   const tidy = pickTidy(ledger.proposals, readAudit);
-  const watched = watchedRepos(work);
-  const [sessions, repos, github] = await Promise.all([
+  const reused = flagOf(args, 'github');
+  const [sessions, swept] = await Promise.all([
     recentSessions(),
-    watched,
-    watched.then(async (list) => (await Promise.all(list.map(waitingIn))).flat())
+    reused === undefined ? watchedRepos(work).then((repos) => Promise.all(repos.map(sweptIn))) : []
   ]);
+  const github = reused ?? digestOf(swept.flatMap(({ lines }) => lines));
   const facts = {
     now,
     proposals: proposalsText(ledger, now),
@@ -205,7 +217,7 @@ const brief = async (args: readonly string[]): Promise<number> => {
     refreshed: flagOf(args, 'refreshed') ?? '',
     tidy,
     lastSync: readCadence().sync ?? '',
-    repos
+    github: swept
   };
   const fingerprint = fingerprintOf({
     day: todayDate(now),
@@ -215,7 +227,7 @@ const brief = async (args: readonly string[]): Promise<number> => {
     github,
     tidy: tidy?.source ?? ''
   });
-  console.log(JSON.stringify({ kind, prompt: `${lookMethod()}\n\n${lookBrief(facts)}`, fingerprint }));
+  console.log(JSON.stringify({ kind, prompt: `${lookMethod()}\n\n${lookBrief(facts)}`, fingerprint, github }));
   return 0;
 };
 

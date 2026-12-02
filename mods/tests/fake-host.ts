@@ -222,7 +222,10 @@ const cliAnswer = (host: FakeMachine, args: string): { value: ProcessRunResult }
   if (brief) {
     const refreshed = /--refreshed=(.+)$/.exec(args)?.[1];
     const prompt = brief[1] === 'look' ? `Look.${refreshed ? ` Refreshed: ${refreshed}` : ''}` : 'Refresh the brain.';
-    return ran(0, JSON.stringify({ kind: brief[1], prompt, fingerprint: host.lookFingerprint ?? `f-${host.argv.length}` }));
+    return ran(
+      0,
+      JSON.stringify({ kind: brief[1], prompt, fingerprint: host.lookFingerprint ?? `f-${host.argv.length}`, github: 'g-1' })
+    );
   }
   if (args.startsWith('heartbeat status --json')) {
     const { target, showing, heartbeat, refreshedAt = '', refreshDue = false } = host.status;

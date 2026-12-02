@@ -505,6 +505,9 @@ describe('looks in an agent', () => {
     host.lookFingerprint = 'after';
     await ended($, 'Proposed 2: Draft the reply; Run the sync.');
     await host.clock.settle();
+    expect(cliCalls(host), "a look never changes GitHub, so the check after it reuses the look's GitHub part").toContain(
+      'heartbeat brief --kind=look --github=g-1'
+    );
     host.spawned.length = 0;
     await host.clock.advance(55 * MINUTE);
     expect(runsOf(host)).toEqual([]);
@@ -619,8 +622,12 @@ describe('looks in an agent', () => {
   });
 
   test("a run's brief reads only with a prompt; a refresh's has no fingerprint", () => {
-    expect(parseRunBrief('{"kind":"look","prompt":"Look.","fingerprint":"f-1"}')).toEqual({ prompt: 'Look.', fingerprint: 'f-1' });
-    expect(parseRunBrief('{"kind":"refresh","prompt":"Refresh."}')).toEqual({ prompt: 'Refresh.', fingerprint: '' });
+    expect(parseRunBrief('{"kind":"look","prompt":"Look.","fingerprint":"f-1","github":"g-1"}')).toEqual({
+      prompt: 'Look.',
+      fingerprint: 'f-1',
+      github: 'g-1'
+    });
+    expect(parseRunBrief('{"kind":"refresh","prompt":"Refresh."}')).toEqual({ prompt: 'Refresh.', fingerprint: '', github: '' });
     expect(parseRunBrief('{"kind":"look","prompt":""}')).toBeNull();
     expect(parseRunBrief('not json')).toBeNull();
   });

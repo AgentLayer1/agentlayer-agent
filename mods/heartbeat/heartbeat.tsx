@@ -288,7 +288,10 @@ async function look($: EngineInterface, { refreshed = '', force = false } = {}):
     return;
   }
   if (await spawnRun($, 'look', 'heartbeat-look', brief.prompt)) {
-    await update($, beat, (current) => ({ ...current, lastLook: { fingerprint: brief.fingerprint, at: now } }));
+    await update($, beat, (current) => ({
+      ...current,
+      lastLook: { fingerprint: brief.fingerprint, at: now, github: brief.github }
+    }));
   }
 }
 
@@ -639,7 +642,9 @@ async function ended($: EngineInterface, kind: RunKind, reason: string, answer: 
 // A look that added or retired cards changed what the next one reads, so the next is compared with what this one left,
 // not with what it found; one that can't be read is forgotten, and the next tick looks.
 async function rememberWhatTheLookLeft($: EngineInterface): Promise<void> {
-  const left = await runCli($, ['heartbeat', 'brief', '--kind=look']).then(parseRunBrief, () => null);
+  const { lastLook } = await read($, beat);
+  const reused = lastLook?.github ? [`--github=${lastLook.github}`] : [];
+  const left = await runCli($, ['heartbeat', 'brief', '--kind=look', ...reused]).then(parseRunBrief, () => null);
   await update($, beat, (current) => {
     if (!current.lastLook) {
       return current;

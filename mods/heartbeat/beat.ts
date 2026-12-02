@@ -373,13 +373,15 @@ export const isInside = (path: unknown, folder: string): boolean =>
 interface RunBrief {
   prompt: string;
   fingerprint: string;
+  /** The digest of the look's GitHub part; '' for a refresh. */
+  github: string;
 }
 
 export const parseRunBrief = (stdout: string): RunBrief | null => {
   try {
     const data = record(JSON.parse(stdout));
     const prompt = text(data.prompt);
-    return prompt ? { prompt, fingerprint: text(data.fingerprint) } : null;
+    return prompt ? { prompt, fingerprint: text(data.fingerprint), github: text(data.github) } : null;
   } catch {
     return null;
   }
