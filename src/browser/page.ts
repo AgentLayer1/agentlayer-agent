@@ -59,24 +59,34 @@ const isPublicWeb = (url: string): boolean => {
   return !PRIVATE_V4.some((range) => range.test(host));
 };
 
+// Where a URL's host is: every address it resolves to on the public web, any of them on this machine or its network,
+// or no address at all (a dead name, or DNS down), which is no proof of either.
+const reachOf = async (url: string): Promise<'public' | 'private' | 'unresolved'> => {
+  if (!isPublicWeb(url)) {
+    return 'private';
+  }
+  const host = URL.parse(url)?.hostname.replace(/^\[|\]$/g, '') ?? '';
+  const addresses = await lookup(host, { all: true }).catch(() => []);
+  if (addresses.length === 0) {
+    return 'unresolved';
+  }
+  return addresses.every(({ address, family }) => isPublicWeb(family === 6 ? `http://[${address}]/` : `http://${address}/`))
+    ? 'public'
+    : 'private';
+};
+
 /**
  * Whether a URL's host is on the public web and every address it resolves to is too, so a public-looking name that
  * points at this machine or its network is caught. An address resolves to itself.
  */
-export const resolvesToPublicWeb = async (url: string): Promise<boolean> => {
-  if (!isPublicWeb(url)) {
-    return false;
-  }
-  const host = URL.parse(url)?.hostname.replace(/^\[|\]$/g, '') ?? '';
-  const addresses = await lookup(host, { all: true }).catch(() => []);
-  return (
-    addresses.length > 0 &&
-    addresses.every(({ address, family }) => isPublicWeb(family === 6 ? `http://[${address}]/` : `http://${address}/`))
-  );
-};
+export const resolvesToPublicWeb = async (url: string): Promise<boolean> => (await reachOf(url)) === 'public';
 
 const assertPublicWeb = async (url: string): Promise<void> => {
-  if (!(await resolvesToPublicWeb(url))) {
+  const reach = await reachOf(url);
+  if (reach === 'unresolved') {
+    throw new Error(`web_read couldn't find ${url}: its name resolves to no address`);
+  }
+  if (reach === 'private') {
     throw new Error(`web_read reads the public web only, and ${url} is on this machine or its local network`);
   }
 };

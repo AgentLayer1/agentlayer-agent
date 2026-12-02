@@ -83,6 +83,13 @@ describe('web_read', () => {
     expect(await resolvesToPublicWeb('http://[::1]/')).toBe(false);
   });
 
+  test('a name that resolves to nothing is reported as not found, not as a local address', async () => {
+    await expect(tool('web_read').handler({ url: 'https://no-such-host.invalid/' })).rejects.toThrow(
+      "couldn't find https://no-such-host.invalid/"
+    );
+    await expect(tool('web_read').handler({ url: 'http://10.0.0.1/' })).rejects.toThrow('on this machine or its local network');
+  });
+
   test('has no input that names a file to save', () => {
     expect(Object.keys(tool('web_read').inputSchema).sort()).toEqual(['max_chars', 'url']);
   });
