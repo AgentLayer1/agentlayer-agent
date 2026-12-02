@@ -11,6 +11,7 @@ import {
   nextLook,
   parseBrief,
   parseRunBrief,
+  readsAllowed,
   newestStamp,
   leavesMachine,
   scoutTools,
@@ -619,6 +620,36 @@ describe('looks in an agent', () => {
     expect(isInside(`${HOME}/../elsewhere/index.md`, HOME), 'climbing out with ..').toBe(false);
     expect(isInside(`${HOME}-copy/index.md`, HOME), 'a sibling sharing its prefix').toBe(false);
     expect(isInside(undefined, HOME)).toBe(false);
+  });
+
+  test('a running look asked to search a code repo is refused, and reading the home is not', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    expect(runsOf(host)).toEqual([LOOK]);
+    // A check names the call's input apart from the tool; a call from an agent's loop carries its agentId.
+    const glob = { tool: 'Glob', input: { pattern: '*/package.json', path: '/Users/ada/Developer/Acme' }, agentId: LOOK_ID };
+    const read = { tool: 'Read', input: { file_path: `${HOME}/projects/TASKS.md` }, agentId: LOOK_ID };
+    expect(await $.tool.check(glob)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('a code repo') });
+    expect(await $.tool.check(read)).toMatchObject({ decision: 'allow' });
+  });
+
+  test("the look reads the home, the plugin and its own session's folder, and searches nowhere else", () => {
+    const plugin = '/plugins/acme';
+    const session = '/projects/home/session-1';
+    const reads = (tool: string, input: Record<string, unknown>, folders = [plugin, session]) =>
+      readsAllowed(tool, input, HOME, folders);
+    expect(reads('Read', { file_path: `${HOME}/knowledge/memory/index.md` })).toBe(true);
+    expect(reads('Grep', { pattern: 'fp-013' }), 'no path searches the home').toBe(true);
+    expect(reads('Grep', { pattern: 'x', path: HOME })).toBe(true);
+    expect(reads('Grep', { pattern: '/api/', output_mode: 'content' }), "a Grep pattern is a regex, not a path").toBe(true);
+    expect(reads('Read', { file_path: `${plugin}/skills/sync/references/tasks-summary.md` })).toBe(true);
+    expect(reads('Read', { file_path: `${session}/tool-results/m1.txt` }), 'a long tool result it saved').toBe(true);
+    expect(reads('Glob', { pattern: '*/package.json', path: '/Users/ada/Developer/Acme' }), 'a code tree').toBe(false);
+    expect(reads('Glob', { pattern: '/Users/ada/Developer/**/package.json' }), 'a pattern that is a path').toBe(false);
+    expect(reads('Read', { file_path: `${HOME}/../elsewhere/notes.md` })).toBe(false);
+    expect(reads('Read', { file_path: '/etc/hosts' }, [plugin, '']), 'a session with no transcript opens nothing up').toBe(false);
   });
 
   test("a run's brief reads only with a prompt; a refresh's has no fingerprint", () => {

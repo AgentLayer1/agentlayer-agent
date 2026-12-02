@@ -367,6 +367,27 @@ export const isInside = (path: unknown, folder: string): boolean =>
   typeof path === 'string' && path.startsWith(`${folder}/`) && !path.split('/').includes('..');
 
 /**
+ * Whether a look's Read, Grep or Glob stays in the folders its task names: the home, the plugin and its own session's
+ * folder, where a long tool result is saved. With no path it searches the home; a relative one is read from the home,
+ * and a Glob pattern that is itself a path is held to the same folders.
+ */
+export const readsAllowed = (tool: string, input: unknown, home: string, folders: readonly string[]): boolean => {
+  const fields = typeof input === 'object' && input !== null ? Object.fromEntries(Object.entries(input)) : {};
+  const absolutePattern = tool === 'Glob' && typeof fields.pattern === 'string' && fields.pattern.startsWith('/');
+  const targets = [fields.file_path, fields.path, absolutePattern ? fields.pattern : undefined].filter(
+    (target) => target !== undefined
+  );
+  const allowed = [home, ...folders].filter(Boolean);
+  return targets.every((target) => {
+    if (typeof target !== 'string') {
+      return false;
+    }
+    const path = (target.startsWith('/') ? target : `${home}/${target}`).replace(/\/+$/, '');
+    return allowed.some((folder) => path === folder || isInside(path, folder));
+  });
+};
+
+/**
  * What `heartbeat brief` hands a look or a brain refresh: its agent's whole task, and for a look the fingerprint of
  * what it reads.
  */

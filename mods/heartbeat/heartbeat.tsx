@@ -47,6 +47,7 @@ import {
   parseDecision,
   parseRunBrief,
   parseStatus,
+  readsAllowed,
   scoutTools,
   workspaceTitles,
   type Decision,
@@ -68,6 +69,8 @@ const OWN_TOOLS_ONLY = 'A heartbeat agent runs its own tools only.';
 const NO_EMAIL = "The scout's searches and fetches never carry an email address.";
 const NO_PRIVATE_NAME = "The scout's searches and fetches never carry a name from the operator's private folders.";
 const SUMMARY_ONLY = "The look's one edit is the tasks summary in projects/TASKS.md.";
+const LOOK_READS =
+  "The look reads the home, the plugin and its own tool results; a code repo is for the session a proposal starts.";
 const HOME_ONLY = 'The brain refresh writes inside the home only.';
 const AGENT_REFUSED =
   "Only the heartbeat starts its agents, on a task its code writes; a prompt a model wrote could carry the home's private facts to the web.";
@@ -768,6 +771,13 @@ export const registerHeartbeat = (on: On): void => {
     const root = await $.session.root();
     if (run.agent === 'heartbeat-look' && tool === 'Edit' && pathOf(e.input) !== `${root}/projects/TASKS.md`) {
       return { decision: 'deny', reason: SUMMARY_ONLY };
+    }
+    if (run.agent === 'heartbeat-look' && ['Read', 'Grep', 'Glob'].includes(tool)) {
+      const { transcriptPath } = await $.session.info();
+      const folders = [$.plugin.root, transcriptPath.replace(/\.jsonl$/, '')];
+      if (!readsAllowed(tool, e.input, root, folders)) {
+        return { decision: 'deny', reason: LOOK_READS };
+      }
     }
     if (run.agent === 'brain-refresh' && (tool === 'Edit' || tool === 'Write') && !isInside(pathOf(e.input), root)) {
       return { decision: 'deny', reason: HOME_ONLY };
