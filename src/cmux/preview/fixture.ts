@@ -66,6 +66,7 @@ export const project = (slug: string, hue: number, pages: Partial<Work['projects
   dashboard: '',
   attention: '',
   pins: [],
+  issuesRepo: '',
   ...pages
 });
 

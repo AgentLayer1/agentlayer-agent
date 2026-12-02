@@ -4,7 +4,7 @@ import { FILES, FOLDERS } from '@/config';
 import { agentColors, agentDisplayName, agentEmoji } from '@/shared/agent-name';
 import { firstParagraph, readTextIfExists } from '@/shared/text';
 import { projectHue } from '@/shared/html';
-import { homePinLinks, projectHues, projectPinLinks } from '@/status/surfaces';
+import { homePinLinks, issuesRepoIn, projectFrontmatter, projectHues, projectPinLinks } from '@/status/surfaces';
 import { readReports } from '@/reports/read';
 import { discoverProjects, scanTasks } from '@/tasks/scan';
 import type { TaskFile } from '@/tasks/types';
@@ -42,7 +42,7 @@ const projectPage = (slug: string, file: 'roadmap.html' | 'dashboard.html' | 'at
   pageAt(resolve(FOLDERS.PROJECTS, slug, file));
 
 const toProject =
-  (hues: Readonly<Record<string, number>>) =>
+  (fronts: Readonly<Record<string, string>>, hues: Readonly<Record<string, number>>) =>
   (slug: string): WorkProject => ({
     slug,
     hue: projectHue(slug, hues),
@@ -50,7 +50,8 @@ const toProject =
     roadmap: projectPage(slug, 'roadmap.html'),
     dashboard: projectPage(slug, 'dashboard.html'),
     attention: projectPage(slug, 'attention.html'),
-    pins: projectPinLinks(slug)
+    pins: projectPinLinks(slug),
+    issuesRepo: issuesRepoIn(fronts[slug] ?? '')
   });
 
 const byPath = (a: WorkTask, b: WorkTask): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
@@ -78,11 +79,12 @@ export const buildWork = (): Work => {
   const named = tasks.filter((task) => !task.archived).map((task) => task.project);
   const slugs = [...new Set([...discoverProjects(), ...named])].toSorted();
   const tasksFile = readTextIfExists(resolve(FOLDERS.PROJECTS, 'TASKS.md'));
+  const fronts = projectFrontmatter();
   return {
     schema: WORK_SCHEMA,
     agent: { name: agentDisplayName(), emoji: agentEmoji(), colors: agentColors() },
     roadmap: pageAt(FILES.ROADMAP),
-    projects: slugs.map(toProject(projectHues())),
+    projects: slugs.map(toProject(fronts, projectHues(fronts))),
     tasks,
     reports: readReports(),
     pins: homePinLinks(),

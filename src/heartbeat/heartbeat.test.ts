@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
+import * as sweep from '@/github/sweep';
 import { SyncKind, takeSyncLock } from '@/shared/sync-lock';
 import { runHeartbeatCommand } from './command';
 import { parseHeartbeat, readHeartbeat, type Heartbeat } from './ledger';
@@ -245,6 +246,27 @@ test("a look's brief carries the proposals skill's method and what the code gath
     const refresh = JSON.parse((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=refresh']))).lines[0] ?? '');
     expect(refresh.prompt).toContain(resolve(FOLDERS.ROOT, 'skills', 'sync', 'SKILL.md'));
     expect((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=other']))).result).toBe(1);
+    expect(prompt).toContain('No full sync has run yet.');
+    expect(prompt, 'no repo configured and no project naming one').not.toContain('### GitHub repos to sweep');
+  }));
+
+test("a look's brief says when the last full sync ran and lists every project's issues repo", () =>
+  withoutTheMachine(async () => {
+    const readme = resolve(FOLDERS.PROJECTS, 'acme', 'README.md');
+    mkdirSync(dirname(readme), { recursive: true });
+    writeFileSync(readme, '---\nhue: 210\nissues_repo: acme/widgets\n---\n# Acme\n');
+    writeFileSync(FILES.CADENCE, JSON.stringify({ sync: '2026-03-08T21:00:00+08:00' }));
+    const swept = spyOn(sweep, 'sweepRepo').mockRejectedValue(new Error('no network in tests'));
+    try {
+      const { prompt } = await lookBriefNow();
+      expect(prompt).toContain('The last full sync ran 2026-03-08T21:00:00+08:00.');
+      expect(prompt).toContain('### GitHub repos to sweep\n\n- acme/widgets');
+      expect(swept.mock.calls.map(([input]) => input), "the fingerprint sweeps the project's repo").toEqual([{ repo: 'acme/widgets' }]);
+    } finally {
+      swept.mockRestore();
+      rmSync(resolve(FOLDERS.PROJECTS, 'acme'), { recursive: true, force: true });
+      rmSync(FILES.CADENCE, { force: true });
+    }
   }));
 
 test("a look's fingerprint holds while nothing it reads changes, and moves when a task does", () =>

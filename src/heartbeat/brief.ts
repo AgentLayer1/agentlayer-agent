@@ -31,6 +31,10 @@ interface LookFacts {
   refreshed: string;
   /** The one tidy card the code picked from the brain audit, ready to propose; null when there is none. */
   tidy: ProposalInput | null;
+  /** When the last full sync ran, an ISO time; '' when none ever did. */
+  lastSync: string;
+  /** The GitHub repos the home watches, `owner/repo`; none without a repo or a project naming one. */
+  repos: readonly string[];
 }
 
 const pluginPath = (...parts: string[]): string => resolve(FOLDERS.ROOT, ...parts);
@@ -58,12 +62,15 @@ export const lookBrief = (facts: LookFacts): string =>
     '',
     summaryLine(facts.summaryWrittenAt, facts.now),
     '',
+    facts.lastSync ? `The last full sync ran ${facts.lastSync}.` : 'No full sync has run yet.',
+    '',
     ...(facts.extension
       ? [`The operator's own rules for proposals are in ${facts.extension}: read it first; it wins where it disagrees.`, '']
       : []),
     ...section('Proposals now', facts.proposals),
     ...section('Sessions active in the last six hours', facts.sessions),
     ...section('Workspaces open now', facts.workspaces.map((title) => `- ${title}`).join('\n')),
+    ...(facts.repos.length ? section('GitHub repos to sweep', facts.repos.map((repo) => `- ${repo}`).join('\n')) : []),
     ...(facts.refreshed ? section('The brain refresh that just ran', facts.refreshed) : []),
     ...(facts.tidy
       ? section('One thing to tidy', ['```json', JSON.stringify(facts.tidy, null, 2), '```'].join('\n'))

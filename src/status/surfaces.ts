@@ -1,6 +1,7 @@
 import { FILES, FOLDERS } from '@/config';
+import { splitFrontmatter } from '@/knowledge/utils';
 import { isInside } from '@/shared/paths';
-import { readText, readTextIfExists } from '@/shared/text';
+import { readTextIfExists } from '@/shared/text';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { titleize } from './format';
@@ -93,18 +94,29 @@ export const livePins = (): Pin[] => readPins().filter((pin) => pin.exists);
  */
 export const homePinLinks = (): PinLink[] => livePins().map(pinLink);
 
-/** The `hue:` (0–359) each project's README frontmatter sets, so the operator can pick a project's color. */
-export const projectHues = (): Record<string, number> =>
+/** Each project's README frontmatter by slug; a project without one is left out. */
+export const projectFrontmatter = (): Record<string, string> =>
   Object.fromEntries(
     (existsSync(FOLDERS.PROJECTS) ? readdirSync(FOLDERS.PROJECTS, { withFileTypes: true }) : [])
       .filter((entry) => entry.isDirectory())
       .flatMap((entry) => {
-        const readme = resolve(FOLDERS.PROJECTS, entry.name, 'README.md');
-        const front = existsSync(readme) ? /^---\n([\s\S]*?)\n---/.exec(readText(readme))?.[1] : undefined;
-        const hue = Number(/^hue:\s*(\d{1,3})\s*$/m.exec(front ?? '')?.[1]);
-        return Number.isInteger(hue) && hue < 360 ? [[entry.name, hue] as const] : [];
+        const { frontmatter } = splitFrontmatter(readTextIfExists(resolve(FOLDERS.PROJECTS, entry.name, 'README.md')));
+        return frontmatter ? [[entry.name, frontmatter] as const] : [];
       })
   );
+
+/** The `hue:` (0–359) each project's README frontmatter sets, so the operator can pick a project's color. */
+export const projectHues = (fronts: Readonly<Record<string, string>> = projectFrontmatter()): Record<string, number> =>
+  Object.fromEntries(
+    Object.entries(fronts).flatMap(([slug, front]) => {
+      const hue = Number(/^hue:\s*(\d{1,3})\s*$/m.exec(front)?.[1]);
+      return Number.isInteger(hue) && hue < 360 ? [[slug, hue] as const] : [];
+    })
+  );
+
+/** The `owner/repo` a README frontmatter's `issues_repo:` names; '' when none. */
+export const issuesRepoIn = (front: string): string =>
+  /^issues_repo:\s*['"]?([\w.-]+\/[\w.-]+)['"]?\s*$/m.exec(front)?.[1] ?? '';
 
 /** The HOME-root roadmap.html, then every project's dashboard.html by title, whichever exist. */
 export const surfaceFiles = (): SurfaceFile[] => {

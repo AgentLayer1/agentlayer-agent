@@ -1,5 +1,6 @@
 import { LAUNCHERS, redrawHome } from '@/adapters';
 import { FOLDERS, TIMEZONE } from '@/config';
+import { configuredRepoSlugs } from '@/github/reads';
 import { sweepRepo } from '@/github/sweep';
 import { canScout, readPublic } from '@/notes/brief';
 import { notesProblem, readNotes } from '@/notes/ledger';
@@ -14,6 +15,7 @@ import { CLI_COMMAND } from '@/shared/naming';
 import { syncRunning } from '@/shared/sync-lock';
 import { flagOf } from '@/shared/utils';
 import { buildWork } from '@/work/build';
+import type { Work } from '@/work/model';
 import { parseTasksSummary } from '@/work/summary';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -131,11 +133,20 @@ const workspacesOf = (args: readonly string[]): string[] => {
 const SESSIONS_SCRIPT = resolve(FOLDERS.ROOT, 'skills', 'attention', 'scripts', 'list_sessions.ts');
 
 // The look leaves out work a session already has, so it gets the sessions of the last six hours, one line each.
-const recentSessions = (): string => {
-  const listed = Bun.spawnSync([process.execPath, SESSIONS_SCRIPT, '--hours', '6', '--brief'], { timeout: 30_000 });
-  return listed.exitCode === 0
-    ? listed.stdout.toString()
-    : `The session list didn't load (${listed.stderr.toString().trim() || `exit ${listed.exitCode}`}); keep every candidate.`;
+const recentSessions = async (): Promise<string> => {
+  const listed = Bun.spawn([process.execPath, SESSIONS_SCRIPT, '--hours', '6', '--brief'], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+    timeout: 30_000
+  });
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(listed.stdout).text(),
+    new Response(listed.stderr).text(),
+    listed.exited
+  ]);
+  return exitCode === 0
+    ? stdout
+    : `The session list didn't load (${stderr.trim() || `exit ${exitCode}`}); keep every candidate.`;
 };
 
 const summaryWrittenAt = (): string => {
@@ -143,18 +154,19 @@ const summaryWrittenAt = (): string => {
   return existsSync(path) ? (parseTasksSummary(readFileSync(path, 'utf-8'))?.writtenAt ?? '') : '';
 };
 
-// A sweep the home can't run (no GitHub pack, no repo, no network) leaves GitHub out of the fingerprint.
-const githubWaiting = async (): Promise<string[]> => {
-  try {
-    const sweep = await sweepRepo({});
-    return [
-      ...sweep.prs.map((pr) => `pr#${pr.number}:${pr.review}:${pr.mergeable}:${pr.owed.length}`),
-      ...sweep.issues.map((issue) => `issue#${issue.number}:${issue.owed.length}`)
-    ];
-  } catch {
-    return [];
-  }
-};
+// The configured code repos, then each project's issues repo: the default sweep reads only the first.
+const watchedRepos = async (work: Work): Promise<string[]> => [
+  ...new Set([...(await configuredRepoSlugs()), ...work.projects.map(({ issuesRepo }) => issuesRepo).filter(Boolean)])
+];
+
+// A repo the home can't sweep (no GitHub pack, no token for its owner, no network) is left out of the fingerprint.
+const waitingIn = (repo: string): Promise<string[]> =>
+  sweepRepo({ repo })
+    .then((sweep) => [
+      ...sweep.prs.map((pr) => `${repo}#${pr.number}:${pr.review}:${pr.mergeable}:${pr.owed.length}`),
+      ...sweep.issues.map((issue) => `${repo}#${issue.number}:${issue.owed.length}`)
+    ])
+    .catch(() => []);
 
 // The agent's prompt is written here, whole, so no model chooses a word of the task a heartbeat agent runs. A look's
 // answer also carries the fingerprint of what it reads, which the heartbeat compares with the last look's.
@@ -175,8 +187,14 @@ const brief = async (args: readonly string[]): Promise<number> => {
   }
   const now = new Date();
   const ledger = readProposalLedger();
-  const sessions = recentSessions();
+  const work = buildWork();
   const tidy = pickTidy(ledger.proposals, readAudit);
+  const watched = watchedRepos(work);
+  const [sessions, repos, github] = await Promise.all([
+    recentSessions(),
+    watched,
+    watched.then(async (list) => (await Promise.all(list.map(waitingIn))).flat())
+  ]);
   const facts = {
     now,
     proposals: proposalsText(ledger, now),
@@ -185,14 +203,16 @@ const brief = async (args: readonly string[]): Promise<number> => {
     summaryWrittenAt: summaryWrittenAt(),
     extension: proposalsExtension(),
     refreshed: flagOf(args, 'refreshed') ?? '',
-    tidy
+    tidy,
+    lastSync: readCadence().sync ?? '',
+    repos
   };
   const fingerprint = fingerprintOf({
     day: todayDate(now),
     proposals: [...showingNow(ledger, now).map(({ id }) => id), `room:${roomFor(ledger, now)}`],
-    tasks: buildWork().tasks.map((task) => `${task.id}:${task.status}:${task.priority}:${task.due}:${task.updated}`),
+    tasks: work.tasks.map((task) => `${task.id}:${task.status}:${task.priority}:${task.due}:${task.updated}`),
     sessions: sessions.split('\n').map((line) => line.split(' ')[0] ?? '').filter(Boolean),
-    github: await githubWaiting(),
+    github,
     tidy: tidy?.source ?? ''
   });
   console.log(JSON.stringify({ kind, prompt: `${lookMethod()}\n\n${lookBrief(facts)}`, fingerprint }));

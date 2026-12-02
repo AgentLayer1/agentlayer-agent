@@ -170,13 +170,15 @@ const repoSlugFromPath = async (path: string): Promise<string | null> => {
   }
 };
 
+/** The configured checkouts' GitHub repos, the code path's first: `AGENT_CODE_PATH`, then `AGENT_GIT_REPOS`. */
+export const configuredRepoSlugs = async (): Promise<string[]> =>
+  (await Promise.all(configuredRepoPaths().map(repoSlugFromPath))).filter((slug) => slug !== null);
+
 /** Configured code path's repo → first configured git repo → throw (caller must pass `repo`). */
 const resolveDefaultRepo = async (): Promise<string> => {
-  for (const path of configuredRepoPaths()) {
-    const slug = await repoSlugFromPath(path);
-    if (slug) {
-      return slug;
-    }
+  const [slug] = await configuredRepoSlugs();
+  if (slug) {
+    return slug;
   }
   throw new Error(
     `No repo given and none resolvable from AGENT_CODE_PATH / AGENT_GIT_REPOS (need a GitHub \`origin\` remote). Pass repo as "owner/repo".`
