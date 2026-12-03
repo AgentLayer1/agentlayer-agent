@@ -633,6 +633,8 @@ describe('looks in an agent', () => {
     const read = { tool: 'Read', input: { file_path: `${HOME}/projects/TASKS.md` }, agentId: LOOK_ID };
     expect(await $.tool.check(glob)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('a code repo') });
     expect(await $.tool.check(read)).toMatchObject({ decision: 'allow' });
+    await ended($, QUIET);
+    await host.clock.settle();
   });
 
   test("the look reads the home, the plugin and its own session's folder, and searches nowhere else", () => {
