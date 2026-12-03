@@ -44,6 +44,8 @@ interface LookFacts {
 export interface RepoWaiting {
   repo: string;
   counts: SweepCounts | null;
+  /** The operator's own open PRs with a failing check, by number. */
+  failingCi: readonly number[];
 }
 
 const COUNT_WORDS: readonly (readonly [keyof SweepCounts, string])[] = [
@@ -54,11 +56,14 @@ const COUNT_WORDS: readonly (readonly [keyof SweepCounts, string])[] = [
   ['conflicts', 'own PRs in conflict']
 ];
 
-const waitingLine = ({ repo, counts }: RepoWaiting): string => {
+const waitingLine = ({ repo, counts, failingCi }: RepoWaiting): string => {
   if (!counts) {
     return `- ${repo}: couldn't be swept (no token for its owner, or no network); leave it`;
   }
-  const waiting = COUNT_WORDS.filter(([key]) => counts[key] > 0).map(([key, words]) => `${words} ${counts[key]}`);
+  const waiting = [
+    ...COUNT_WORDS.filter(([key]) => counts[key] > 0).map(([key, words]) => `${words} ${counts[key]}`),
+    ...(failingCi.length ? [`own PRs failing CI ${failingCi.map((number) => `#${number}`).join(' ')}`] : [])
+  ];
   return `- ${repo}: ${waiting.length ? waiting.join(', ') : 'nothing waiting'}`;
 };
 

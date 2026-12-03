@@ -26,6 +26,8 @@ import {
   ActionsJobsSchema,
   ActionsRunsSchema,
   actionsChecks,
+  type CheckRow,
+  CheckRowSchema,
   CommitStatusSchema,
   refusesCheckRuns,
   statusChecks
@@ -592,10 +594,14 @@ const WITHOUT_CHECK_RUNS =
 
 // The checks a fine-grained token can still read: the Actions jobs on the PR's head commit (Actions: Read) and its
 // commit statuses (Commit statuses: Read), which are each a check run or a status in `gh pr checks`.
-const checksWithoutCheckRuns = async (target: string, number: number) => {
+const checksWithoutCheckRuns = async (target: string, number: number): Promise<PrChecks> => {
   const head = z
     .object({ headRefOid: z.string() })
     .parse(JSON.parse(await runGh(target, ['pr', 'view', String(number), '-R', target, '--json', 'headRefOid'])));
+  const statusesRead = ghApi(target, `repos/${target}/commits/${head.headRefOid}/status`, CommitStatusSchema).then(
+    ({ statuses: list }) => list,
+    () => null
+  );
   const runs = await ghApi(target, `repos/${target}/actions/runs?head_sha=${head.headRefOid}&per_page=100`, ActionsRunsSchema).catch(
     (error: unknown) => {
       throw new Error(
@@ -609,16 +615,38 @@ const checksWithoutCheckRuns = async (target: string, number: number) => {
         ghApi(target, `repos/${target}/actions/runs/${run.id}/jobs?per_page=100`, ActionsJobsSchema).then(({ jobs: list }) => list)
       )
     ),
-    ghApi(target, `repos/${target}/commits/${head.headRefOid}/status`, CommitStatusSchema).then(
-      ({ statuses: list }) => list,
-      () => null
-    )
+    statusesRead
   ]);
   return {
     checks: [...actionsChecks(runs.workflow_runs, jobs), ...statusChecks(statuses ?? [])],
     note: statuses ? WITHOUT_CHECK_RUNS : `${WITHOUT_CHECK_RUNS} Commit statuses weren't read: the token needs Commit statuses: Read-only.`
   };
 };
+
+interface PrChecks {
+  checks: CheckRow[];
+  /** How the checks were read when GitHub refused its check runs to the token; '' when `gh pr checks` read them. */
+  note: string;
+}
+
+/**
+ * A pull request's checks, read another way when the token can't read check runs. Throws as `gh` does otherwise, a PR
+ * with no checks included.
+ */
+export const prChecks = (target: string, number: number): Promise<PrChecks> =>
+  // A fine-grained token is never given check runs, so it goes the other way without a refused call first; a `gh`
+  // login is known only by GitHub's refusal.
+  tokenFor(ownerOf(target))?.value.startsWith('github_pat_')
+    ? checksWithoutCheckRuns(target, number)
+    : runGh(target, ['pr', 'checks', String(number), '-R', target, '--json', PR_CHECKS_FIELDS], { allowNonZero: true }).then(
+    (stdout) => ({ checks: z.array(CheckRowSchema).parse(JSON.parse(stdout)), note: '' }),
+    (error: unknown) => {
+      if (!(error instanceof Error) || !refusesCheckRuns(error.message)) {
+        throw error;
+      }
+      return checksWithoutCheckRuns(target, number);
+    }
+  );
 
 const PR_CHECKS_FIELDS = [
   'name',
@@ -785,15 +813,8 @@ export const tools: ToolDef[] = [
     inputSchema: { ...repoField, ...prNumberField },
     handler: async ({ repo, number }) => {
       const target = await resolveRepo(repo);
-      const label = `github:pr_checks:${target}#${number}`;
-      return ghJson(label, target, ['pr', 'checks', String(number), '-R', target, '--json', PR_CHECKS_FIELDS], {
-        allowNonZero: true
-      }).catch(async (error: unknown) => {
-        if (!(error instanceof Error) || !refusesCheckRuns(error.message)) {
-          throw error;
-        }
-        return untrusted(label, JSON.stringify(await checksWithoutCheckRuns(target, number)));
-      });
+      const { checks, note } = await prChecks(target, number);
+      return untrusted(`github:pr_checks:${target}#${number}`, JSON.stringify(note ? { checks, note } : checks, null, 2));
     }
   }),
 

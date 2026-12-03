@@ -326,7 +326,16 @@ export const lookTools = (plugin: string): string[] => [
   'Glob',
   'Edit',
   'Skill',
-  ...agentTools(plugin, ['proposal_add', 'task_query', 'task_get', 'compile_status', 'github_sweep', 'github_pr_view', 'github_issue_view'])
+  ...agentTools(plugin, [
+    'proposal_add',
+    'task_query',
+    'task_get',
+    'compile_status',
+    'github_sweep',
+    'github_pr_view',
+    'github_pr_checks',
+    'github_issue_view'
+  ])
 ];
 
 /**

@@ -1,6 +1,6 @@
 import { LAUNCHERS, redrawHome } from '@/adapters';
 import { FOLDERS, TIMEZONE } from '@/config';
-import { configuredRepoSlugs } from '@/github/reads';
+import { configuredRepoSlugs, prChecks } from '@/github/reads';
 import { sweepRepo, tally } from '@/github/sweep';
 import { canScout, readPublic } from '@/notes/brief';
 import { notesProblem, readNotes } from '@/notes/ledger';
@@ -165,18 +165,31 @@ interface Swept extends RepoWaiting {
   lines: string[];
 }
 
+// The PR's number when a check on it fails; a PR whose checks can't be read (none ran, no access) isn't counted.
+const failingCiIn = (repo: string, number: number): Promise<number[]> =>
+  prChecks(repo, number).then(
+    ({ checks }) => (checks.some(({ bucket }) => bucket === 'fail') ? [number] : []),
+    () => []
+  );
+
 // A repo the home can't sweep (no GitHub pack, no token for its owner, no network) is left out of the fingerprint.
 const sweptIn = (repo: string): Promise<Swept> =>
   sweepRepo({ repo }).then(
-    (sweep) => ({
-      repo,
-      counts: tally(sweep),
-      lines: [
-        ...sweep.prs.map((pr) => `${repo}#${pr.number}:${pr.review}:${pr.mergeable}:${pr.owed.length}`),
-        ...sweep.issues.map((issue) => `${repo}#${issue.number}:${issue.owed.length}`)
-      ]
-    }),
-    () => ({ repo, counts: null, lines: [] })
+    async (sweep) => {
+      const own = sweep.prs.filter(({ mine }) => mine);
+      const failingCi = (await Promise.all(own.map(({ number }) => failingCiIn(repo, number)))).flat();
+      return {
+        repo,
+        counts: tally(sweep),
+        failingCi,
+        lines: [
+          ...sweep.prs.map((pr) => `${repo}#${pr.number}:${pr.review}:${pr.mergeable}:${pr.owed.length}`),
+          ...sweep.issues.map((issue) => `${repo}#${issue.number}:${issue.owed.length}`),
+          ...failingCi.map((number) => `${repo}#${number}:ci-failing`)
+        ]
+      };
+    },
+    () => ({ repo, counts: null, failingCi: [], lines: [] })
   );
 
 // The agent's prompt is written here, whole, so no model chooses a word of the task a heartbeat agent runs. A look's

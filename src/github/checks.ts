@@ -3,17 +3,20 @@ import { z } from 'zod';
 /**
  * One check as `gh pr checks --json` prints it, so the fallback's rows read the same as the command's.
  */
-export interface CheckRow {
-  name: string;
-  state: string;
-  bucket: 'pass' | 'fail' | 'pending' | 'skipping' | 'cancel';
-  link: string;
-  workflow: string;
-  event: string;
-  startedAt: string;
-  completedAt: string;
-  description: string;
-}
+export const CheckRowSchema = z.object({
+  name: z.string(),
+  state: z.string(),
+  // gh names the buckets pass, fail, pending, skipping and cancel; any other it adds still reads.
+  bucket: z.string(),
+  link: z.string(),
+  workflow: z.string(),
+  event: z.string(),
+  startedAt: z.string(),
+  completedAt: z.string(),
+  description: z.string()
+});
+
+export type CheckRow = z.infer<typeof CheckRowSchema>;
 
 export const ActionsRunsSchema = z.object({
   workflow_runs: z.array(z.object({ id: z.number(), name: z.string().nullish(), event: z.string() }))
@@ -55,7 +58,7 @@ export const refusesCheckRuns = (message: string): boolean =>
 /**
  * The bucket `gh pr checks` puts a state in, by the same rule.
  */
-export const bucketOf = (state: string): CheckRow['bucket'] => {
+export const bucketOf = (state: string): 'pass' | 'fail' | 'pending' | 'skipping' | 'cancel' => {
   const upper = state.toUpperCase();
   if (upper === 'SUCCESS') {
     return 'pass';

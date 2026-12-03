@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
+import * as reads from '@/github/reads';
 import * as sweep from '@/github/sweep';
 import { SyncKind, takeSyncLock } from '@/shared/sync-lock';
 import { lookBrief } from './brief';
@@ -293,7 +294,7 @@ test("a look's fingerprint holds while nothing it reads changes, and moves when 
     }
   }));
 
-test('the brief counts what waits in a repo with numbers only, and says when there is nothing', () => {
+test('the brief counts what waits in a repo with numbers only, own PRs failing CI included, and says when there is nothing', () => {
   const counts = { replies: 2, newReplies: 1, fromBots: 0, reviews: 1, reReviews: 0, pendingReviews: 0, conflicts: 0 };
   const quiet = { ...counts, replies: 0, newReplies: 0, reviews: 0 };
   const prompt = lookBrief({
@@ -307,9 +308,64 @@ test('the brief counts what waits in a repo with numbers only, and says when the
     tidy: null,
     lastSync: '',
     github: [
-      { repo: 'acme/app', counts },
-      { repo: 'acme/site', counts: quiet }
+      { repo: 'acme/app', counts, failingCi: [] },
+      { repo: 'acme/site', counts: quiet, failingCi: [] },
+      { repo: 'acme/api', counts: quiet, failingCi: [12, 15] }
     ]
   });
-  expect(prompt).toContain('- acme/app: replies owed 2, reviews asked 1\n- acme/site: nothing waiting');
+  expect(prompt).toContain(
+    '- acme/app: replies owed 2, reviews asked 1\n- acme/site: nothing waiting\n- acme/api: own PRs failing CI #12 #15'
+  );
 });
+
+test("only the operator's own PRs get their checks read, and a failing one is counted in the brief", () =>
+  withoutTheMachine(async () => {
+    const readme = resolve(FOLDERS.PROJECTS, 'acme', 'README.md');
+    mkdirSync(resolve(FOLDERS.PROJECTS, 'acme', 'tasks'), { recursive: true });
+    writeFileSync(readme, '---\nissues_repo: acme/widgets\n---\n# Acme\n');
+    const pr = (number: number, mine: boolean) => ({
+      number,
+      title: `PR ${number}`,
+      url: `https://github.com/acme/widgets/pull/${number}`,
+      author: mine ? 'ada' : 'ace',
+      mine,
+      draft: false,
+      mergeable: 'MERGEABLE',
+      reviewDecision: null,
+      head: `branch-${number}`,
+      base: 'main',
+      issues: [],
+      review: 'none' as const,
+      owed: []
+    });
+    const swept = spyOn(sweep, 'sweepRepo').mockResolvedValue({
+      login: 'ada',
+      repo: 'acme/widgets',
+      fetchedAt: '2026-03-10T01:00:00.000Z',
+      since: null,
+      prs: [pr(7, true), pr(8, false)],
+      issues: [],
+      truncated: []
+    });
+    const red = {
+      name: 'test',
+      state: 'FAILURE',
+      bucket: 'fail',
+      link: '',
+      workflow: 'CI',
+      event: 'pull_request',
+      startedAt: '',
+      completedAt: '',
+      description: ''
+    };
+    const checked = spyOn(reads, 'prChecks').mockResolvedValue({ checks: [red], note: '' });
+    try {
+      const { prompt } = await lookBriefNow();
+      expect(prompt).toContain('- acme/widgets: own PRs failing CI #7');
+      expect(checked.mock.calls, "a teammate's PR is theirs to fix").toEqual([['acme/widgets', 7]]);
+    } finally {
+      swept.mockRestore();
+      checked.mockRestore();
+      rmSync(resolve(FOLDERS.PROJECTS, 'acme'), { recursive: true, force: true });
+    }
+  }));
