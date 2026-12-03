@@ -9,7 +9,10 @@ AL_MIN_CMUX=0.65.2
 AL_NAME_PATTERN='^[A-Za-z0-9][A-Za-z0-9 -]*$'
 AL_PLUGIN=agentlayer
 AL_DEV_MARKETPLACE=agentlayer-dev
+AL_MARKETPLACE_NAME=agentlayer
 AL_MARKETPLACE_REPO=AgentLayer1/agentlayer-agent-marketplace
+AL_PLUGIN_PATTERN='^[a-z0-9][a-z0-9-]*$'
+AL_REPO_PATTERN='^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|https://[^[:space:]]+)$'
 AL_REPO_URL=https://github.com/AgentLayer1/agentlayer-agent.git
 AL_DOCS=https://agentlayer.one/docs/getting-started/install
 AL_AGENTS_DIR="$HOME/Documents/Agents"
@@ -31,6 +34,16 @@ AL_CMUX=""
 AL_PATH_CHOICE=""
 AL_CLONE=""
 AL_PATH_FROM_HOME=""
+# The plugin a new agent installs (agentlayer, or a plugin built on it) and where it comes from: a marketplace already
+# added (AL_SOURCE), a repository to add (AL_MARKETPLACE), or a clone's own dev marketplace (AL_SOURCE again).
+AL_TEAM=""
+AL_WANT=$AL_PLUGIN
+AL_SOURCE=""
+AL_MARKETPLACE=""
+AL_SOURCE_GIVEN=""
+# A plugin built on agentlayer names the marketplace agentlayer comes from; agentlayer-dev means a clone of its own.
+AL_BASE_MARKET=""
+AL_BASE_CLONE=""
 AL_PENDING=0
 # Set while the agents' own checks run: a passing one stays off the list, which is the machine's, and shows in the table.
 AL_QUIET=""
@@ -47,8 +60,11 @@ or a command for you to read, copy and run. It installs and changes nothing itse
   --prereqs           only the apps and tools, to get a machine ready before any agent is set up
   --name <name>       set up a new agent called <name> (its folder: ~/Documents/Agents/<name>)
   --home <folder>     set up a new agent in this folder
-  --marketplace       get the plugin from the marketplace (to use the agent)
-  --dev [<folder>]    get the plugin from a local clone or your fork (to develop it)
+  --marketplace [<owner/repo>]
+                      get the plugin from a marketplace (to use the agent): AgentLayer's, or one you name
+  --team <plugin>     with --marketplace <owner/repo>: install your team's plugin, which brings agentlayer with it
+  --dev [<folder>]    get the plugin from a local clone or fork (to develop it): of agentlayer, or of a plugin
+                      built on it
   --cmux, --no-cmux   use cmux as the agent's workspace, or don't ask (macOS)
   --check             print what's done and what's left, then stop
 
@@ -76,7 +92,23 @@ al_parse_args() {
         shift
         ;;
       --home=*) AL_HOME=${1#--home=} ;;
-      --marketplace) AL_PATH_CHOICE=marketplace ;;
+      --marketplace)
+        AL_PATH_CHOICE=marketplace AL_SOURCE_GIVEN=1
+        if [[ $# -ge 2 && $2 != --* ]]; then
+          AL_MARKETPLACE=$2
+          shift
+        fi
+        ;;
+      --marketplace=*)
+        AL_PATH_CHOICE=marketplace AL_SOURCE_GIVEN=1
+        AL_MARKETPLACE=${1#--marketplace=}
+        ;;
+      --team)
+        [[ $# -ge 2 ]] || al_die "--team needs a value." 2
+        AL_TEAM=$2
+        shift
+        ;;
+      --team=*) AL_TEAM=${1#--team=} ;;
       --dev)
         AL_PATH_CHOICE=dev
         if [[ $# -ge 2 && $2 != --* ]]; then
@@ -104,6 +136,17 @@ al_parse_args() {
   if [[ -n $AL_NAME && ! $AL_NAME =~ $AL_NAME_PATTERN ]]; then
     al_die "\"$AL_NAME\" won't work as a name. Use letters, digits, spaces and hyphens, starting with a letter or digit." 2
   fi
+  if [[ -n $AL_MARKETPLACE && ! $AL_MARKETPLACE =~ $AL_REPO_PATTERN ]]; then
+    al_die "\"$AL_MARKETPLACE\" isn't a marketplace: give its GitHub repository as owner/repo, or an https URL." 2
+  fi
+  if [[ -n $AL_TEAM && ! $AL_TEAM =~ $AL_PLUGIN_PATTERN ]]; then
+    al_die "\"$AL_TEAM\" isn't a plugin name: lowercase letters, digits and hyphens." 2
+  fi
+  if [[ -n $AL_TEAM && $AL_PATH_CHOICE != dev && -z $AL_MARKETPLACE ]]; then
+    al_die "A team's plugin comes from the team's marketplace: add --marketplace <owner/repo>, or --dev with its clone." 2
+  fi
+  [[ -n $AL_TEAM && $AL_PATH_CHOICE == marketplace ]] && AL_WANT=$AL_TEAM
+  return 0
 }
 
 # --- The look -----------------------------------------------------------------
@@ -420,18 +463,27 @@ al_ask() {
   AL_REPLY=${reply:-$default}
 }
 
-# al_choose <question> <first, the default> <second>: sets AL_CHOICE to 1 or 2.
+# al_choose <question> <option>...: sets AL_CHOICE to the picked option's number, the first being the default. Up to 9.
 al_choose() {
+  local question=$1 option count number=0 range
+  shift
+  count=$#
   AL_CHOICE=1
   [[ $AL_MODE == guide ]] || return 0
-  printf '\n    %s\n' "$1"
-  printf '      %s[1]%s %s\n      %s[2]%s %s\n\n    %sChoose 1 or 2 (Enter for 1):%s ' \
-    "$C_BOLD" "$C_RESET" "$2" "$C_BOLD" "$C_RESET" "$3" "$C_DIM" "$C_RESET"
+  printf '\n    %s\n' "$question"
+  for option in "$@"; do
+    number=$((number + 1))
+    printf '      %s[%s]%s %s\n' "$C_BOLD" "$number" "$C_RESET" "$option"
+  done
+  if ((count == 2)); then range="1 or 2"; else range="1-$count"; fi
+  printf '\n    %sChoose %s (Enter for 1):%s ' "$C_DIM" "$range" "$C_RESET"
   while al_read_key; do
-    case "$AL_KEY" in
-      "" | 1) AL_CHOICE=1 && break ;;
-      2) AL_CHOICE=2 && break ;;
-    esac
+    if [[ -z $AL_KEY ]]; then
+      break
+    elif [[ $AL_KEY == [1-9] ]] && ((AL_KEY <= count)); then
+      AL_CHOICE=$AL_KEY
+      break
+    fi
   done
   printf '%s\n' "$AL_CHOICE"
 }
@@ -649,50 +701,118 @@ al_folder_has_files() {
   [[ -d $1 ]] && [[ -n "$(ls -A "$1" | grep -vxF .claude || true)" ]]
 }
 
-# Claude Code's plugin list as "folder<TAB>marketplace<TAB>plugin folder<TAB>enabled<TAB>scope" lines, one per copy of this
-# plugin ("*" for a user-wide one). It's read from inside the home, since "enabled" is reported for the folder the
-# command runs in; read once per home, and again only after a step the user acted on.
+# Fields are split on the unit separator, not a tab: read collapses empty tab-separated fields.
+AL_SEP=$'\x1f'
+
+# Claude Code's plugin list, one line per copy of a plugin: folder ("*" for a user-wide one), plugin, marketplace,
+# plugin folder, enabled, scope, dev (it runs from a folder, not the cache), and the marketplace of the agentlayer it
+# runs on (empty for a plugin not built on agentlayer). It's read from inside the home, since "enabled" is reported for the folder the command runs in; read once
+# per home, and again only after a step the user acted on.
 AL_LISTING=""
 AL_LISTING_FOR=""
 al_plugin_listing() {
   [[ -n $AL_LISTING && $AL_LISTING_FOR == "$1" ]] && return 0
   AL_LISTING_FOR=$1
-  AL_LISTING=$(cd "$1" 2>/dev/null && claude plugin list --json </dev/null 2>/dev/null | AL_PLUGIN_NAME="$AL_PLUGIN" bun -e '
-    const { realpathSync } = require("node:fs");
+  AL_LISTING=$(cd "$1" 2>/dev/null && claude plugin list --json </dev/null 2>/dev/null | AL_BASE="$AL_PLUGIN" bun -e '
+    const { readFileSync, realpathSync } = require("node:fs");
+    const { join } = require("node:path");
+    const base = process.env.AL_BASE;
     const real = (path) => { try { return realpathSync(path); } catch { return path; } };
-    const copies = JSON.parse(await Bun.stdin.text()).filter((entry) => String(entry.id).startsWith(`${process.env.AL_PLUGIN_NAME}@`));
-    for (const entry of copies) {
-      const folder = entry.scope === "user" ? "*" : real(entry.projectPath ?? "");
-      console.log([folder, String(entry.id).split("@")[1], entry.readFromFolder ?? entry.installPath ?? "", entry.enabled !== false, entry.scope ?? "local"].join("\t"));
-    }
+    const manifest = (root) => { try { return JSON.parse(readFileSync(join(root, ".claude-plugin", "marketplace.json"), "utf8")); } catch { return undefined; } };
+    const baseDependency = (entry) => (entry?.dependencies ?? []).map((item) => (typeof item === "string" ? { name: item } : item)).find((item) => item?.name === base);
+    const copies = JSON.parse(await Bun.stdin.text()).map((entry) => ({
+      folder: entry.scope === "user" ? "*" : real(entry.projectPath ?? ""),
+      plugin: String(entry.id).split("@")[0],
+      market: String(entry.id).split("@")[1] ?? "",
+      root: entry.readFromFolder ?? entry.installPath ?? "",
+      enabled: entry.enabled !== false,
+      scope: entry.scope ?? "local",
+      dev: Boolean(entry.readFromFolder)
+    }));
+    const sameMarket = (copy) => copies.some((other) => other.plugin === base && other.folder === copy.folder && other.market === copy.market);
+    const runsOn = (copy) => {
+      if (copy.plugin === base) {
+        return copy.market;
+      }
+      if (copy.dev) {
+        const needs = baseDependency(manifest(copy.root)?.plugins?.find((item) => item.name === copy.plugin));
+        return needs ? needs.marketplace ?? copy.market : "";
+      }
+      // The cache holds no catalog to read, so a marketplace install is matched by its neighbour: a team catalog lists
+      // agentlayer beside its own plugin.
+      return sameMarket(copy) ? copy.market : "";
+    };
+    copies.forEach((copy) => console.log([copy.folder, copy.plugin, copy.market, copy.root, copy.enabled, copy.scope, copy.dev, runsOn(copy)].join("\x1f")));
   ' 2>/dev/null)
   AL_LISTING=${AL_LISTING:-none}
 }
 
-# Sets AL_PLUGIN_SOURCE (its marketplace), AL_PLUGIN_ROOT, AL_PLUGIN_ENABLED and AL_PLUGIN_SCOPE for a home; a
-# user-wide copy is the fallback.
+# Sets AL_PLUGIN_SOURCE (its marketplace), AL_PLUGIN_ROOT, AL_PLUGIN_ENABLED, AL_PLUGIN_SCOPE, AL_PLUGIN_DEV and
+# AL_PLUGIN_RUNS_ON for a plugin (agentlayer unless named) in a home; a user-wide copy is the fallback.
 al_plugin_for_home() {
-  local here line folder found="" fallback=""
-  AL_PLUGIN_SOURCE="" AL_PLUGIN_ROOT="" AL_PLUGIN_ENABLED="" AL_PLUGIN_SCOPE=""
+  local here folder plugin market root enabled scope dev runs_on found="" fallback="" want=${2:-$AL_PLUGIN}
+  AL_PLUGIN_SOURCE="" AL_PLUGIN_ROOT="" AL_PLUGIN_ENABLED="" AL_PLUGIN_SCOPE="" AL_PLUGIN_DEV="" AL_PLUGIN_RUNS_ON=""
   here=$(cd "$1" 2>/dev/null && pwd -P) || return 1
   al_plugin_listing "$here"
-  while IFS= read -r line; do
-    folder=${line%%$'\t'*}
-    [[ $folder == "*" && -z $fallback ]] && fallback=${line#*$'\t'}
-    [[ $folder == "$here" && -z $found ]] && found=${line#*$'\t'}
+  while IFS=$AL_SEP read -r folder plugin market root enabled scope dev runs_on; do
+    if [[ $plugin == "$want" ]]; then
+      [[ $folder == "*" && -z $fallback ]] && fallback="$market$AL_SEP$root$AL_SEP$enabled$AL_SEP$scope$AL_SEP$dev$AL_SEP$runs_on"
+      [[ $folder == "$here" && -z $found ]] && found="$market$AL_SEP$root$AL_SEP$enabled$AL_SEP$scope$AL_SEP$dev$AL_SEP$runs_on"
+    fi
   done <<<"$AL_LISTING"
   found=${found:-$fallback}
   [[ -n $found ]] || return 1
-  AL_PLUGIN_SOURCE=${found%%$'\t'*}
-  found=${found#*$'\t'}
-  AL_PLUGIN_ROOT=${found%%$'\t'*}
-  found=${found#*$'\t'}
-  AL_PLUGIN_ENABLED=${found%%$'\t'*}
-  AL_PLUGIN_SCOPE=${found#*$'\t'}
+  IFS=$AL_SEP read -r AL_PLUGIN_SOURCE AL_PLUGIN_ROOT AL_PLUGIN_ENABLED AL_PLUGIN_SCOPE AL_PLUGIN_DEV AL_PLUGIN_RUNS_ON <<<"$found"
 }
 
+# AL_TOP: the plugin a home installs itself, the one built on agentlayer when it has one, else agentlayer.
+al_top_plugin() {
+  local here folder plugin market root enabled scope dev runs_on
+  AL_TOP=$AL_PLUGIN
+  here=$(cd "$1" 2>/dev/null && pwd -P) || return 0
+  al_plugin_listing "$here"
+  while IFS=$AL_SEP read -r folder plugin market root enabled scope dev runs_on; do
+    [[ $folder == "$here" && $plugin != "$AL_PLUGIN" && $enabled == true && -n $runs_on ]] && AL_TOP=$plugin
+  done <<<"$AL_LISTING"
+  return 0
+}
+
+# A plugin's checkout: any plugin, or the one named.
 al_is_clone() {
-  [[ -f $1/.claude-plugin/plugin.json ]] && grep -q "\"name\"[[:space:]]*:[[:space:]]*\"$AL_PLUGIN\"" "$1/.claude-plugin/plugin.json"
+  [[ -f $1/.claude-plugin/plugin.json ]] || return 1
+  [[ -z ${2:-} ]] || grep -q "\"name\"[[:space:]]*:[[:space:]]*\"$2\"" "$1/.claude-plugin/plugin.json"
+}
+
+al_real_path() {
+  (cd "$1" 2>/dev/null && pwd -P) || printf '%s' "$1"
+}
+
+al_same_folder() {
+  [[ -n $1 && -n $2 && "$(al_real_path "$1")" == "$(al_real_path "$2")" ]]
+}
+
+# What a clone is: AL_WANT (its plugin), AL_SOURCE (its dev marketplace) and AL_BASE_MARKET (where the agentlayer it
+# runs on comes from). Empty AL_BASE_MARKET: not a plugin built on agentlayer.
+al_read_clone() {
+  local fields
+  fields=$(AL_DIR="$1" AL_BASE="$AL_PLUGIN" bun -e '
+    const { readFileSync } = require("node:fs");
+    const { join } = require("node:path");
+    const base = process.env.AL_BASE;
+    const json = (file) => { try { return JSON.parse(readFileSync(join(process.env.AL_DIR, ".claude-plugin", file), "utf8")); } catch { return undefined; } };
+    const plugin = json("plugin.json")?.name ?? "";
+    const market = json("marketplace.json");
+    const entry = market?.plugins?.find((item) => item.name === plugin);
+    const needs = (entry?.dependencies ?? []).map((item) => (typeof item === "string" ? { name: item } : item)).find((item) => item?.name === base);
+    const from = needs ? needs.marketplace ?? market?.name ?? "" : "";
+    console.log([plugin, market?.name ?? "", from].join("\x1f"));
+  ' 2>/dev/null </dev/null)
+  IFS=$AL_SEP read -r AL_WANT AL_SOURCE AL_BASE_MARKET <<<"$fields"
+  # agentlayer's own checkout always carries its dev marketplace; a fork that dropped it still installs from one.
+  if [[ $AL_WANT == "$AL_PLUGIN" ]]; then
+    AL_SOURCE=${AL_SOURCE:-$AL_DEV_MARKETPLACE}
+    AL_BASE_MARKET=$AL_SOURCE
+  fi
 }
 
 # Playwright writes this marker last, so a browser folder without it is an interrupted download.
@@ -716,7 +836,6 @@ al_packages_ready() {
 # bash 3.2 calls an empty array unbound under set -u, so each expansion of AL_HOMES is guarded.
 AL_HOMES=()
 AL_NEW_HOME=""
-AL_CLONE_URL=""
 AL_ROOTS=""
 AL_FIRST_ROOT=""
 
@@ -727,12 +846,13 @@ al_load_homes() {
 
 # --- Use the agent, or develop the plugin ---
 
+# Checking the agents here reads each one's path from its install; a new agent is always asked.
 decide_path() {
   local home
-  if [[ -z $AL_PATH_CHOICE && -z $AL_NAME && -z $AL_HOME ]]; then
+  if [[ -z $AL_PATH_CHOICE && -z $AL_NAME && -z $AL_HOME && -z $AL_NEW_AGENT ]]; then
     for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
       if al_plugin_for_home "$home"; then
-        if [[ $AL_PLUGIN_SOURCE == "$AL_DEV_MARKETPLACE" ]]; then
+        if [[ $AL_PLUGIN_DEV == true ]]; then
           AL_PATH_CHOICE=dev
           [[ -n $AL_CLONE ]] || AL_CLONE=$AL_PLUGIN_ROOT
         else
@@ -745,11 +865,98 @@ decide_path() {
   fi
   if [[ -z $AL_PATH_CHOICE ]]; then
     al_choose "How will you use AgentLayer?" \
-      "Use the agent: the plugin from the marketplace (recommended)" \
-      "Develop the plugin: a local clone or your fork"
+      "Use the agent: the plugin from a marketplace (recommended)" \
+      "Develop the plugin: a local clone or fork of agentlayer, or of a plugin built on it"
     if [[ $AL_CHOICE == 2 ]]; then AL_PATH_CHOICE=dev; else AL_PATH_CHOICE=marketplace; fi
   fi
   al_done "Path" "$(path_label)"
+}
+
+# al_offer <key> <value> <label> <agent>: adds an option to the picker's lists, or names one more agent on the option
+# with that key. The key spots duplicates (a folder's real path); the value is what picking it gives (the path shown).
+al_offer() {
+  local key=$1 value=$2 label=$3 agent=$4 i
+  for ((i = 0; i < ${#AL_OFFER_KEYS[@]}; i++)); do
+    if [[ ${AL_OFFER_KEYS[i]} == "$key" ]]; then
+      [[ -z $agent ]] || AL_OFFER_AGENTS[i]="${AL_OFFER_AGENTS[i]}${AL_OFFER_AGENTS[i]:+, }$agent"
+      return 0
+    fi
+  done
+  AL_OFFER_KEYS+=("$key")
+  AL_OFFER_VALUES+=("$value")
+  AL_OFFER_LABELS+=("$label")
+  AL_OFFER_AGENTS+=("$agent")
+}
+
+# Asks among the offers (each with the agents that use it) and a last "another" option; AL_CHOICE is 0 for that one.
+al_ask_offers() {
+  local question=$1 another=$2 labels=() i
+  for ((i = 0; i < ${#AL_OFFER_KEYS[@]} && i < 8; i++)); do
+    labels+=("${AL_OFFER_LABELS[i]}${AL_OFFER_AGENTS[i]:+ (as ${AL_OFFER_AGENTS[i]})}")
+  done
+  al_choose "$question" "${labels[@]}" "$another"
+  ((AL_CHOICE <= ${#labels[@]})) || AL_CHOICE=0
+}
+
+# The marketplace a new agent's plugin comes from: AgentLayer's, one this machine's agents install from, or another.
+al_pick_market() {
+  local home key
+  # Outside the guide the first option is taken unasked, so the agents' marketplaces would be read for nothing.
+  [[ $AL_MODE == guide ]] || return 0
+  AL_OFFER_KEYS=() AL_OFFER_VALUES=() AL_OFFER_LABELS=() AL_OFFER_AGENTS=()
+  key="$AL_PLUGIN@$AL_MARKETPLACE_NAME"
+  al_offer "$key" "$key" "$AL_PLUGIN, from the AgentLayer marketplace" ""
+  for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
+    al_top_plugin "$home"
+    if al_plugin_for_home "$home" "$AL_TOP" && [[ $AL_PLUGIN_ENABLED == true && $AL_PLUGIN_DEV != true ]]; then
+      key="$AL_TOP@$AL_PLUGIN_SOURCE"
+      al_offer "$key" "$key" "$AL_TOP, from the $AL_PLUGIN_SOURCE marketplace" "$(basename "$home")"
+    fi
+  done
+  al_ask_offers "Which marketplace does the plugin come from?" "Another marketplace: your team's, or a fork's"
+  if ((AL_CHOICE > 1)); then
+    AL_WANT=${AL_OFFER_VALUES[AL_CHOICE - 1]%@*}
+    AL_SOURCE=${AL_OFFER_VALUES[AL_CHOICE - 1]#*@}
+  elif ((AL_CHOICE == 0)); then
+    while true; do
+      al_ask "Its GitHub repository (owner/repo):" ""
+      [[ $AL_REPLY =~ $AL_REPO_PATTERN ]] && break
+      al_fail_line "\"$AL_REPLY\" isn't a repository: owner/repo, or an https URL."
+    done
+    AL_MARKETPLACE=$AL_REPLY
+    while true; do
+      al_ask "The plugin to install from it:" "$AL_PLUGIN"
+      [[ $AL_REPLY =~ $AL_PLUGIN_PATTERN ]] && break
+      al_fail_line "\"$AL_REPLY\" isn't a plugin name: lowercase letters, digits and hyphens."
+    done
+    AL_WANT=$AL_REPLY
+  fi
+}
+
+# AL_PICKED: a clone for a new agent, the usual folder, one this machine's agents run from, or another. With base, only
+# agentlayer's clones are offered. The usual folder leads only when it holds a clone, so Enter (and --list) never picks
+# an empty folder over one an agent runs from.
+al_pick_clone() {
+  local which=$1 home plugin usual="" question="Where's the plugin's clone or fork?"
+  AL_OFFER_KEYS=() AL_OFFER_VALUES=() AL_OFFER_LABELS=() AL_OFFER_AGENTS=()
+  al_is_clone "$AL_DEFAULT_CLONE" "$AL_PLUGIN" && usual=1
+  [[ -z $usual ]] || al_offer "$(al_real_path "$AL_DEFAULT_CLONE")" "$AL_DEFAULT_CLONE" "$(al_show_path "$AL_DEFAULT_CLONE") · $AL_PLUGIN" ""
+  for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
+    plugin=$AL_PLUGIN
+    [[ $which == base ]] || { al_top_plugin "$home" && plugin=$AL_TOP; }
+    if al_plugin_for_home "$home" "$plugin" && [[ $AL_PLUGIN_ENABLED == true && $AL_PLUGIN_DEV == true ]]; then
+      al_offer "$(al_real_path "$AL_PLUGIN_ROOT")" "$AL_PLUGIN_ROOT" "$(al_show_path "$AL_PLUGIN_ROOT") · $plugin" "$(basename "$home")"
+    fi
+  done
+  [[ -n $usual ]] || al_offer "$AL_DEFAULT_CLONE" "$AL_DEFAULT_CLONE" "$(al_show_path "$AL_DEFAULT_CLONE") · clone $AL_PLUGIN here" ""
+  [[ $which == base ]] && question="$AL_WANT runs on a clone of $AL_PLUGIN. Where's yours?"
+  al_ask_offers "$question" "Another folder"
+  if ((AL_CHOICE > 0)); then
+    AL_PICKED=${AL_OFFER_VALUES[AL_CHOICE - 1]}
+  else
+    al_ask "The folder:" ""
+    AL_PICKED=$(al_expand_home "$AL_REPLY")
+  fi
 }
 
 path_label() {
@@ -923,26 +1130,133 @@ choose_new_home() {
 
 # --- The clone (develop the plugin) ---
 
+AL_STEP_CLONE=""
+AL_STEP_CLONE_OF=""
+AL_STEP_CLONE_URL=""
+
+# What a clone may be: any plugin, or with a name, that plugin's repository or a fork of it.
+al_clone_sources() {
+  if [[ -n $1 ]]; then printf 'our repository, or your fork of it'; else printf "our repository, your fork of it, or your team's plugin"; fi
+}
+
 check_clone() {
-  al_is_clone "$AL_CLONE" && AL_DETAIL=$(al_show_path "$AL_CLONE") && return 0
-  AL_DETAIL="no clone at $(al_show_path "$AL_CLONE")"
+  al_is_clone "$AL_STEP_CLONE" "$AL_STEP_CLONE_OF" && AL_DETAIL=$(al_show_path "$AL_STEP_CLONE") && return 0
+  AL_DETAIL="no ${AL_STEP_CLONE_OF:+$AL_STEP_CLONE_OF }clone at $(al_show_path "$AL_STEP_CLONE")"
   return 1
 }
 
 show_clone() {
-  al_para "Your copy of the plugin: our repository, or your fork of it. Claude Code runs the plugin straight from this folder, so your edits apply after /reload-plugins."
-  al_box "git clone $AL_CLONE_URL $(al_show_path "$AL_CLONE")"
+  al_para "Your copy of ${AL_STEP_CLONE_OF:-the plugin}: $(al_clone_sources "$AL_STEP_CLONE_OF"). Claude Code runs it straight from this folder, so your edits apply after /reload-plugins."
+  al_box "git clone $AL_STEP_CLONE_URL $(al_show_path "$AL_STEP_CLONE")"
+}
+
+# al_clone_step <title> <folder> [plugin]: the folder must hold a clone (of that plugin, when one is named). One that
+# doesn't yet is asked where to clone it from first.
+al_clone_step() {
+  AL_STEP_CLONE=$2 AL_STEP_CLONE_OF=${3:-} AL_STEP_CLONE_URL=$AL_REPO_URL
+  if ! al_is_clone "$AL_STEP_CLONE" "$AL_STEP_CLONE_OF"; then
+    al_ask "Clone ${AL_STEP_CLONE_OF:+$AL_STEP_CLONE_OF }from ($(al_clone_sources "$AL_STEP_CLONE_OF")):" "$AL_REPO_URL"
+    AL_STEP_CLONE_URL=$AL_REPLY
+  fi
+  al_step "$1" required check_clone show_clone || finish
+}
+
+# Where the plugin comes from, for a path chosen here rather than read from a home: a marketplace, or a clone, which
+# says what it is. A plugin built on agentlayer may want agentlayer from a clone too.
+al_resolve_source() {
+  if [[ -n $AL_PATH_FROM_HOME ]]; then
+    if [[ $AL_PATH_CHOICE == dev ]]; then
+      al_clone_step "Your clone" "$AL_CLONE"
+      al_read_clone "$AL_CLONE"
+    fi
+    return 0
+  fi
+  if [[ $AL_PATH_CHOICE != dev ]]; then
+    [[ -n $AL_SOURCE_GIVEN ]] || al_pick_market
+    return 0
+  fi
+  if [[ -z $AL_CLONE ]]; then
+    al_pick_clone main
+    AL_CLONE=$AL_PICKED
+  fi
+  AL_CLONE=$(al_expand_home "$AL_CLONE")
+  al_clone_step "Your clone" "$AL_CLONE"
+  al_read_clone "$AL_CLONE"
+  if [[ -n $AL_TEAM && $AL_WANT != "$AL_TEAM" ]]; then
+    al_fail_line "$(al_show_path "$AL_CLONE") is a clone of ${AL_WANT:-another plugin}, not $AL_TEAM."
+    exit 1
+  fi
+  if [[ -z $AL_BASE_MARKET ]]; then
+    al_fail_line "$(al_show_path "$AL_CLONE") holds ${AL_WANT:-a plugin} that isn't built on $AL_PLUGIN: its dev marketplace doesn't list $AL_PLUGIN as a dependency."
+    exit 1
+  fi
+  [[ $AL_WANT != "$AL_PLUGIN" && $AL_BASE_MARKET == "$AL_DEV_MARKETPLACE" ]] || return 0
+  al_pick_clone base
+  AL_BASE_CLONE=$AL_PICKED
+  al_clone_step "Your $AL_PLUGIN clone" "$AL_BASE_CLONE" "$AL_PLUGIN"
 }
 
 # --- The plugin ---
 
-# The install that's there, against the one wanted: a path the user chose must match it; one read from a home does.
-check_plugin() {
-  if ! al_plugin_for_home "$AL_TARGET"; then
-    AL_DETAIL="not installed for this folder"
+AL_WANT_OK=""
+AL_BASE_ROOT=""
+AL_BASE_EXTRA=()
+AL_BASE_WANT_MARKET=""
+
+# al_base_copies <marketplace> [clone]: for a plugin built on agentlayer, the agentlayer copy it runs on, from that
+# marketplace (and that clone, when given). Sets AL_BASE_ROOT to that copy for this folder and AL_BASE_EXTRA to every
+# other one ("marketplace<SEP>scope"), which would load beside it. False when there's no marketplace to look for yet.
+al_base_copies() {
+  local want_root="" folder plugin market root enabled scope dev runs_on
+  AL_BASE_WANT_MARKET=$1
+  [[ -n $AL_BASE_WANT_MARKET && -d $AL_TARGET ]] || return 1
+  [[ -z ${2:-} ]] || want_root=$(al_real_path "$2")
+  # The listing was just read for this folder, so AL_LISTING_FOR is its real path.
+  while IFS=$AL_SEP read -r folder plugin market root enabled scope dev runs_on; do
+    if [[ $plugin == "$AL_PLUGIN" && $enabled == true && ($folder == "$AL_LISTING_FOR" || $folder == "*") ]]; then
+      if [[ -z $AL_BASE_ROOT && $market == "$AL_BASE_WANT_MARKET" ]] && [[ -z $want_root || "$(al_real_path "$root")" == "$want_root" ]]; then
+        AL_BASE_ROOT=$root
+      else
+        AL_BASE_EXTRA+=("$market$AL_SEP$scope")
+      fi
+    fi
+  done <<<"$AL_LISTING"
+  return 0
+}
+
+# The installed plugin against a path chosen here: from the chosen clone, or from a marketplace (the chosen one, when
+# it was picked by name).
+al_from_chosen_source() {
+  if [[ $AL_PATH_CHOICE == dev ]] && ! { [[ $AL_PLUGIN_SOURCE == "$AL_SOURCE" ]] && al_same_folder "$AL_PLUGIN_ROOT" "$AL_CLONE"; }; then
+    AL_DETAIL="$AL_DETAIL, not your clone"
     return 1
   fi
-  if [[ $AL_PLUGIN_SOURCE == "$AL_DEV_MARKETPLACE" ]]; then
+  if [[ $AL_PATH_CHOICE == marketplace && $AL_PLUGIN_DEV == true ]]; then
+    AL_DETAIL="$AL_DETAIL, not the marketplace"
+    return 1
+  fi
+  if [[ $AL_PATH_CHOICE == marketplace && -n $AL_SOURCE && $AL_PLUGIN_SOURCE != "$AL_SOURCE" ]]; then
+    AL_DETAIL="$AL_DETAIL, not the $AL_SOURCE one"
+    return 1
+  fi
+}
+
+# The install that's there, against the one wanted. Checking the agents here, each is held to the plugin it installed
+# itself, from wherever it came; a new agent's must come from the path chosen.
+check_plugin() {
+  local runs_on=$AL_SOURCE clone=$AL_BASE_CLONE
+  AL_WANT_OK="" AL_BASE_ROOT="" AL_BASE_EXTRA=() AL_BASE_WANT_MARKET=""
+  if [[ -n $AL_PATH_FROM_HOME ]]; then
+    al_top_plugin "$AL_TARGET"
+    AL_WANT=$AL_TOP
+  fi
+  if ! al_plugin_for_home "$AL_TARGET" "$AL_WANT"; then
+    AL_DETAIL="not installed for this folder"
+    [[ $AL_PATH_CHOICE != dev ]] || runs_on=$AL_BASE_MARKET
+    [[ $AL_WANT == "$AL_PLUGIN" ]] || al_base_copies "$runs_on" "$AL_BASE_CLONE" || true
+    return 1
+  fi
+  if [[ $AL_PLUGIN_DEV == true ]]; then
     AL_DETAIL="dev install from $(al_show_path "$AL_PLUGIN_ROOT")"
   else
     AL_DETAIL="from the $AL_PLUGIN_SOURCE marketplace"
@@ -951,42 +1265,81 @@ check_plugin() {
     AL_DETAIL="$AL_DETAIL, but turned off"
     return 1
   fi
-  [[ -n $AL_PATH_FROM_HOME ]] && return 0
-  if [[ $AL_PATH_CHOICE == dev && ($AL_PLUGIN_SOURCE != "$AL_DEV_MARKETPLACE" || "$(cd "$AL_PLUGIN_ROOT" 2>/dev/null && pwd -P)" != "$(cd "$AL_CLONE" 2>/dev/null && pwd -P)") ]]; then
-    AL_DETAIL="$AL_DETAIL, not your clone"
+  [[ -n $AL_PATH_FROM_HOME ]] || al_from_chosen_source || return 1
+  AL_WANT_OK=1
+  # agentlayer runs on itself, so its own copy is the one expected and any other is a second.
+  [[ $AL_WANT != "$AL_PLUGIN" ]] || clone=$AL_PLUGIN_ROOT
+  al_base_copies "${AL_PLUGIN_RUNS_ON:-$AL_PLUGIN_SOURCE}" "$clone" || return 0
+  if [[ -z $AL_BASE_ROOT ]]; then
+    AL_DETAIL="$AL_DETAIL, but not the $AL_PLUGIN it runs on"
     return 1
   fi
-  if [[ $AL_PATH_CHOICE == marketplace && $AL_PLUGIN_SOURCE == "$AL_DEV_MARKETPLACE" ]]; then
-    AL_DETAIL="$AL_DETAIL, not the marketplace"
+  if ((${#AL_BASE_EXTRA[@]} > 0)); then
+    AL_DETAIL="$AL_DETAIL, beside a second copy of $AL_PLUGIN"
     return 1
   fi
 }
 
+# A copy this folder shouldn't load: a user-wide one is switched off for this folder only, a local one removed.
+al_removal() {
+  local plugin=$1 market=$2 scope=$3
+  if [[ $scope == user ]]; then
+    printf 'cd %s && %s plugin disable %s@%s -s local' "$(al_show_path "$AL_TARGET")" "$(al_tool_path claude)" "$plugin" "$market"
+  else
+    printf 'cd %s && %s plugin uninstall %s@%s -s %s' "$(al_show_path "$AL_TARGET")" "$(al_tool_path claude)" "$plugin" "$market" "$scope"
+  fi
+}
+
 show_plugin() {
-  local home claude remove=()
+  local home claude extra market scope remove=() add=()
   home=$(al_show_path "$AL_TARGET")
   claude=$(al_tool_path claude)
   if [[ -n $AL_PLUGIN_SOURCE && $AL_PLUGIN_ENABLED != true ]]; then
     al_para "The plugin is installed for this folder but turned off, which happens when the trust question is dismissed. Turn it back on:"
-    al_box "cd $home && $claude plugin enable $AL_PLUGIN@$AL_PLUGIN_SOURCE -s local"
+    al_box "cd $home && $claude plugin enable $AL_WANT@$AL_PLUGIN_SOURCE -s local"
     return
   fi
-  # A user-scope copy is shared by every folder, so it's switched off for this one rather than removed.
-  if [[ $AL_PLUGIN_SCOPE == user ]]; then
-    al_para "This folder uses the plugin from $AL_PLUGIN_SOURCE that every folder shares, not the one you picked. The first line switches that copy off for this folder only."
-    remove=("cd $home && $claude plugin disable $AL_PLUGIN@$AL_PLUGIN_SOURCE -s local")
-  elif [[ -n $AL_PLUGIN_SOURCE ]]; then
-    al_para "This folder has the plugin from $AL_PLUGIN_SOURCE, not the one you picked. The first line removes that copy."
-    remove=("cd $home && $claude plugin uninstall $AL_PLUGIN@$AL_PLUGIN_SOURCE -s $AL_PLUGIN_SCOPE")
+  if [[ -z $AL_WANT_OK && -n $AL_PLUGIN_SOURCE ]]; then
+    if [[ $AL_PLUGIN_SCOPE == user ]]; then
+      al_para "This folder uses the plugin from $AL_PLUGIN_SOURCE that every folder shares, not the one you picked. The first line switches that copy off for this folder only."
+    else
+      al_para "This folder has the plugin from $AL_PLUGIN_SOURCE, not the one you picked. The first line removes that copy."
+    fi
+    remove+=("$(al_removal "$AL_WANT" "$AL_PLUGIN_SOURCE" "$AL_PLUGIN_SCOPE")")
   fi
-  if [[ $AL_PATH_CHOICE == dev ]]; then
-    al_para "Add your clone as a marketplace, then switch the plugin on for this folder only. If a line says the marketplace is already added, that's fine."
-    al_box ${remove[@]+"${remove[@]}"} "$claude plugin marketplace add $(al_show_path "$AL_CLONE")" \
-      "cd $home && $claude plugin install $AL_PLUGIN@$AL_DEV_MARKETPLACE -s local"
+  if ((${#AL_BASE_EXTRA[@]} > 0)); then
+    al_para "This folder also has a second copy of $AL_PLUGIN, and both would load, each hook and tool twice. The line for each takes it out of this folder."
+    for extra in "${AL_BASE_EXTRA[@]}"; do
+      market=${extra%%"$AL_SEP"*}
+      scope=${extra#*"$AL_SEP"}
+      remove+=("$(al_removal "$AL_PLUGIN" "$market" "$scope")")
+    done
+  fi
+  if [[ -n $AL_WANT_OK ]]; then
+    if [[ -z $AL_BASE_ROOT ]]; then
+      al_para "$AL_WANT runs on $AL_PLUGIN, from the $AL_BASE_WANT_MARKET marketplace. Switch it on for this folder:"
+      add=("cd $home && $claude plugin install $AL_PLUGIN@$AL_BASE_WANT_MARKET -s local")
+    fi
+  elif [[ $AL_PATH_CHOICE == dev ]]; then
+    if [[ $AL_WANT == "$AL_PLUGIN" ]]; then
+      al_para "Add your clone as a marketplace, then switch the plugin on for this folder only. If a line says the marketplace is already added, that's fine."
+    else
+      al_para "Add the clones as marketplaces, then switch $AL_WANT on for this folder only; $AL_PLUGIN comes with it. If a line says a marketplace is already added, that's fine."
+      [[ -n $AL_BASE_CLONE ]] && add+=("$claude plugin marketplace add $(al_show_path "$AL_BASE_CLONE")")
+      [[ $AL_BASE_MARKET == "$AL_MARKETPLACE_NAME" ]] && add+=("$claude plugin marketplace add $AL_MARKETPLACE_REPO")
+    fi
+    add+=("$claude plugin marketplace add $(al_show_path "$AL_CLONE")" "cd $home && $claude plugin install $AL_WANT@$AL_SOURCE -s local")
+  elif [[ -n $AL_SOURCE ]]; then
+    al_para "This switches $AL_WANT on for this folder only, from the $AL_SOURCE marketplace Claude Code already has."
+    add=("cd $home && $claude plugin install $AL_WANT@$AL_SOURCE -s local")
+  elif [[ -n $AL_MARKETPLACE ]]; then
+    al_para "This switches $AL_WANT on for this folder only$([[ $AL_WANT != "$AL_PLUGIN" ]] && printf ', with %s, which it runs on,' "$AL_PLUGIN") and adds the $AL_MARKETPLACE marketplace to Claude Code the first time. A private one needs you signed in to GitHub (gh auth login)."
+    add=("cd $home && $claude plugin install $AL_WANT --marketplace $AL_MARKETPLACE -s local")
   else
     al_para "This switches the plugin on for this folder only, and adds the AgentLayer marketplace to Claude Code the first time."
-    al_box ${remove[@]+"${remove[@]}"} "cd $home && $claude plugin install $AL_PLUGIN --marketplace $AL_MARKETPLACE_REPO -s local"
+    add=("cd $home && $claude plugin install $AL_PLUGIN --marketplace $AL_MARKETPLACE_REPO -s local")
   fi
+  al_box ${remove[@]+"${remove[@]}"} ${add[@]+"${add[@]}"}
 }
 
 # --- Packages ---
@@ -1002,6 +1355,19 @@ check_packages() {
 show_packages() {
   al_para "The plugin's packages, and the browser its web tools use: about 300 MB the first time."
   al_box "cd $(al_show_path "$AL_ROOT") && $(al_tool_path bun) install"
+}
+
+AL_TEAM_ROOT=""
+
+check_team_packages() {
+  [[ -d $AL_TEAM_ROOT/node_modules ]] && return 0
+  AL_DETAIL="not installed"
+  return 1
+}
+
+show_team_packages() {
+  al_para "$AL_WANT's own packages."
+  al_box "cd $(al_show_path "$AL_TEAM_ROOT") && $(al_tool_path bun) install"
 }
 
 # --- Your agents ---
@@ -1050,10 +1416,15 @@ al_table_rule() {
 
 # Read fresh, so a fix made at a step shows here.
 al_agents_table() {
-  local home name plugin version behind billing rows=() notes=()
+  local home name plugin version behind billing team rows=() notes=()
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
     name=$(basename "$home")
-    AL_LISTING=""
+    AL_LISTING="" team=""
+    al_top_plugin "$home"
+    if [[ $AL_TOP != "$AL_PLUGIN" ]] && al_plugin_for_home "$home" "$AL_TOP"; then
+      version=$(al_plugin_version "$AL_PLUGIN_ROOT")
+      team="$AL_TOP ${version:-installed} + $AL_PLUGIN "
+    fi
     if ! al_plugin_for_home "$home"; then
       plugin="not installed"
     elif [[ $AL_PLUGIN_ENABLED != true ]]; then
@@ -1063,14 +1434,14 @@ al_agents_table() {
     else
       version=$(al_plugin_version "$AL_PLUGIN_ROOT")
       plugin=${version:-installed}
-      [[ $AL_PLUGIN_SOURCE == "$AL_DEV_MARKETPLACE" ]] && plugin="$plugin (dev)"
+      [[ $AL_PLUGIN_DEV == true ]] && plugin="$plugin (dev)"
       behind=$(al_home_version "$home")
       if [[ -n $version && -n $behind ]] && ! al_version_ge "$behind" "$version"; then
         notes+=("$name's home is set up for $behind and its plugin is $version: start $name and run /$AL_PLUGIN:upgrade.")
       fi
     fi
     if [[ -f $home/.state/secrets/.env.claude.json ]]; then billing="token"; else billing="login"; fi
-    rows+=("$name"$'\t'"$(al_show_path "$home")"$'\t'"$plugin"$'\t'"$billing"$'\t'"$(start_line "$home" "" launcher)")
+    rows+=("$name"$'\t'"$(al_show_path "$home")"$'\t'"$team$plugin"$'\t'"$billing"$'\t'"$(start_line "$home" "" launcher)")
   done
   printf '\n  %sYour agents%s\n\n' "$C_BOLD" "$C_RESET"
   al_table "Agent"$'\t'"Folder"$'\t'"Plugin"$'\t'"Billing"$'\t'"Start" "${rows[@]}"
@@ -1127,11 +1498,17 @@ finish() {
 plugin_steps_for() {
   AL_TARGET=$1
   al_step "Plugin for $(basename "$1")" required check_plugin show_plugin || return 0
-  AL_ROOT=$AL_PLUGIN_ROOT
+  AL_ROOT=${AL_BASE_ROOT:-$AL_PLUGIN_ROOT}
   AL_FIRST_ROOT=${AL_FIRST_ROOT:-$AL_ROOT}
-  case "$AL_ROOTS" in *"|$AL_ROOT|"*) return 0 ;; esac
-  AL_ROOTS="$AL_ROOTS|$AL_ROOT|"
-  al_step "Packages" required check_packages show_packages
+  if [[ $AL_ROOTS != *"|$AL_ROOT|"* ]]; then
+    AL_ROOTS="$AL_ROOTS|$AL_ROOT|"
+    al_step "Packages" required check_packages show_packages
+  fi
+  if [[ $AL_WANT != "$AL_PLUGIN" && -n $AL_BASE_ROOT && -f $AL_PLUGIN_ROOT/package.json ]]; then
+    AL_TEAM_ROOT=$AL_PLUGIN_ROOT
+    al_step "Packages for $AL_WANT" required check_team_packages show_team_packages
+  fi
+  return 0
 }
 
 # The end of every guide.
@@ -1157,14 +1534,7 @@ al_agent_steps() {
   else
     AL_QUIET=1 AL_SHOW_AGENTS=1
   fi
-  if [[ $AL_PATH_CHOICE == dev ]]; then
-    AL_CLONE=$(al_expand_home "${AL_CLONE:-$AL_DEFAULT_CLONE}")
-    if ! al_is_clone "$AL_CLONE"; then
-      al_ask "Clone from (our repository, or your fork's URL)" "$AL_REPO_URL"
-      AL_CLONE_URL=$AL_REPLY
-    fi
-    al_step "Your clone" required check_clone show_clone || finish
-  fi
+  al_resolve_source
   if [[ -n $AL_NEW_HOME ]]; then
     AL_TARGET=$AL_NEW_HOME
     al_step "$(basename "$AL_NEW_HOME")'s folder" required check_folder show_folder || finish

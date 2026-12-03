@@ -123,6 +123,14 @@ describe('a set-up Mac', () => {
     expect(run.code).toBe(1);
   });
 
+  test.concurrent('a second agent with no plugin is shown the dev install the first agent’s path reads', async () => {
+    const { made, clone, oppi } = setUpMac();
+    agentHome(made, 'Nova');
+    plugins(made, [{ home: oppi, root: clone, source: 'agentlayer-dev' }]);
+    const run = await guide(made, ['--list']);
+    expect(run.out).toContain('plugin install agentlayer@agentlayer-dev -s local');
+  });
+
   test.concurrent('a home on the marketplace sets the path, and nothing about a clone comes up', async () => {
     const made = machine();
     everything(made);
@@ -594,6 +602,264 @@ describe('a new agent', () => {
   });
 });
 
+// A team's plugin built on agentlayer, its dev marketplace taking agentlayer from a clone of its own unless told otherwise.
+const acmeClone = (
+  made: ReturnType<typeof machine>,
+  dependencies: (string | { name: string; marketplace?: string })[] = [{ name: 'agentlayer', marketplace: 'agentlayer-dev' }],
+  extra: { name: string }[] = []
+): string =>
+  pluginFolder(made, 'acme-agent', {
+    clone: true,
+    plugin: 'acme',
+    marketplace: { name: 'acme-dev', plugins: [{ name: 'acme', dependencies }, ...extra] }
+  });
+
+// agentlayer's clone where the guide looks first.
+const usualClone = (made: ReturnType<typeof machine>): string =>
+  pluginFolder(made, join('home', 'Developer', 'agentlayer-agent'), { clone: true, packages: true });
+
+const newFolder = (made: ReturnType<typeof machine>, name = 'Ada'): string => {
+  const folder = join(made.home, 'Documents', 'Agents', name);
+  mkdirSync(folder, { recursive: true });
+  return folder;
+};
+
+describe('where a new agent’s plugin comes from', () => {
+  test.concurrent('the clone question offers each agent’s clone by name, the usual folder, and another folder', async () => {
+    const { made, clone, oppi } = setUpMac();
+    const acme = acmeClone(made);
+    const nova = agentHome(made, 'Nova');
+    plugins(made, [
+      { home: oppi, root: clone, source: 'agentlayer-dev' },
+      { home: nova, root: clone, source: 'agentlayer-dev' },
+      { home: nova, root: acme, source: 'acme-dev', plugin: 'acme' }
+    ]);
+    const run = await guide(made, [], '22Ada\n');
+    expect(run.out).toContain("Where's the plugin's clone or fork?");
+    expect(run.out).toContain(`[1] ${acme} · acme (as Nova)`);
+    expect(run.out).toContain(`[2] ${clone} · agentlayer (as Oppi)`);
+    expect(run.out).toContain('[3] ~/Developer/agentlayer-agent · clone agentlayer here');
+    expect(run.out).toContain('[4] Another folder');
+    expect(changingCalls(run)).toEqual([]);
+  });
+
+  test.concurrent('a clone in the usual folder leads, and agents on it are named there', async () => {
+    const { made, oppi } = setUpMac();
+    const usual = usualClone(made);
+    const nova = agentHome(made, 'Nova');
+    plugins(made, [
+      { home: oppi, root: usual, source: 'agentlayer-dev' },
+      { home: nova, root: usual, source: 'agentlayer-dev' }
+    ]);
+    const run = await guide(made, [], '22Ada\n');
+    expect(run.out).toContain('[1] ~/Developer/agentlayer-agent · agentlayer (as Nova, Oppi)');
+    expect(run.out).toContain('[2] Another folder');
+  });
+
+  test.concurrent('the marketplace question offers AgentLayer’s, the ones agents install from, and another', async () => {
+    const made = preparedMac();
+    const cache = pluginFolder(made, 'cache', { packages: true });
+    const acmeCache = pluginFolder(made, 'acme-cache');
+    const nova = agentHome(made, 'Nova');
+    newFolder(made);
+    plugins(made, [
+      { home: nova, root: cache, source: 'acme' },
+      { home: nova, root: acmeCache, source: 'acme', plugin: 'acme' }
+    ]);
+    const run = await guide(made, [], '2\nAda\n2');
+    expect(run.out).toContain('[1] agentlayer, from the AgentLayer marketplace\n');
+    expect(run.out).toContain('[2] acme, from the acme marketplace (as Nova)');
+    expect(run.out).toContain("[3] Another marketplace: your team's, or a fork's");
+    expect(run.out).toContain('cd ~/Documents/Agents/Ada && claude plugin install acme@acme -s local');
+    expect(run.out).not.toContain('--marketplace');
+    expect(changingCalls(run)).toEqual([]);
+  });
+
+  test.concurrent('another marketplace takes its repository and the plugin to install', async () => {
+    const { made } = setUpMac();
+    newFolder(made);
+    const run = await guide(made, [], '2\nAda\n2acme/acme-agent-marketplace\nacme\n');
+    expect(run.out).toContain('claude plugin install acme --marketplace acme/acme-agent-marketplace -s local');
+    expect(run.out).toContain('signed in to GitHub');
+  });
+
+  test.concurrent('another folder holding a team’s plugin is read, then agentlayer’s clone is asked for', async () => {
+    const { made, clone } = setUpMac();
+    const acme = acmeClone(made);
+    newFolder(made);
+    const run = await guide(made, [], `22Ada\n3${acme}\n1`);
+    expect(run.out).toContain('acme runs on a clone of agentlayer. Where\'s yours?');
+    expect(run.out).toContain(`plugin marketplace add ${clone}`);
+    expect(run.out).toContain(`plugin marketplace add ${acme}`);
+    expect(run.out).toContain('plugin install acme@acme-dev -s local');
+  });
+});
+
+describe('a team’s plugin', () => {
+  test.concurrent('from a clone whose dev marketplace takes agentlayer from a clone: both clones, two marketplaces, one install', async () => {
+    const { made } = setUpMac();
+    const acme = acmeClone(made);
+    usualClone(made);
+    newFolder(made);
+    plugins(made, []);
+    const run = await guide(made, ['--list', '--name', 'Ada', '--dev', acme]);
+    expect(run.out).toContain('✓ Your clone');
+    expect(run.out).toContain('✓ Your agentlayer clone');
+    expect(run.out).toContain('plugin marketplace add ~/Developer/agentlayer-agent');
+    expect(run.out).toContain(`plugin marketplace add ${acme}`);
+    expect(run.out).toContain('plugin install acme@acme-dev -s local');
+    expect(run.out.indexOf('add ~/Developer/agentlayer-agent')).toBeLessThan(run.out.indexOf(`add ${acme}`));
+  });
+
+  test.concurrent('from a clone whose dev marketplace lists agentlayer itself: one clone, one marketplace', async () => {
+    const { made } = setUpMac();
+    const acme = acmeClone(made, ['agentlayer'], [{ name: 'agentlayer' }]);
+    newFolder(made);
+    plugins(made, []);
+    const run = await guide(made, ['--list', '--name', 'Ada', '--dev', acme]);
+    expect(run.out).not.toContain('agentlayer clone');
+    expect(run.out.match(/plugin marketplace add/g)?.length).toBe(1);
+    expect(run.out).toContain('plugin install acme@acme-dev -s local');
+  });
+
+  test.concurrent('a clone of a plugin not built on agentlayer is refused', async () => {
+    const { made } = setUpMac();
+    const acme = acmeClone(made, []);
+    newFolder(made);
+    const run = await guide(made, ['--list', '--name', 'Ada', '--dev', acme]);
+    expect(run.code).toBe(1);
+    expect(run.out).toContain("isn't built on agentlayer");
+  });
+
+  test.concurrent('a clone of another plugin than --team names is refused', async () => {
+    const { made } = setUpMac();
+    const acme = acmeClone(made);
+    newFolder(made);
+    const run = await guide(made, ['--list', '--name', 'Ada', '--dev', acme, '--team', 'umbrella']);
+    expect(run.code).toBe(1);
+    expect(run.out).toContain('is a clone of acme, not umbrella');
+  });
+
+  test.concurrent('installed from both clones, with packages of its own to install', async () => {
+    const { made } = setUpMac();
+    const acme = acmeClone(made);
+    writeFileSync(join(acme, 'package.json'), '{}');
+    const base = usualClone(made);
+    const ada = newFolder(made);
+    plugins(made, [
+      { home: ada, root: base, source: 'agentlayer-dev' },
+      { home: ada, root: acme, source: 'acme-dev', plugin: 'acme' }
+    ]);
+    const run = await guide(made, ['--list', '--name', 'Ada', '--dev', acme]);
+    expect(run.out).toContain(`✓ Plugin for Ada · dev install from ${acme}`);
+    expect(run.out).toContain('── Packages for acme');
+    expect(run.out).toContain(`cd ${acme} && bun install`);
+    expect(run.out).not.toContain('── Packages\n');
+  });
+
+  test.concurrent('from its marketplace, nothing installed yet: one line, which brings agentlayer', async () => {
+    const { made } = setUpMac();
+    newFolder(made);
+    const run = await guide(made, ['--list', '--name', 'Ada', '--team', 'acme', '--marketplace', 'acme/acme-agent-marketplace']);
+    expect(run.out).toContain('cd ~/Documents/Agents/Ada && claude plugin install acme --marketplace acme/acme-agent-marketplace -s local');
+    expect(run.out).toContain('with agentlayer, which it');
+    expect(run.out).not.toContain('Which marketplace');
+  });
+
+  test.concurrent('from its marketplace, installed with its agentlayer: ticked, and the table names both', async () => {
+    const made = preparedMac();
+    const cache = pluginFolder(made, 'cache', { packages: true });
+    const acmeCache = pluginFolder(made, 'acme-cache', { clone: true, plugin: 'acme' });
+    writeFileSync(join(acmeCache, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'acme', version: '2.0.0' }));
+    const nova = agentHome(made, 'Nova');
+    plugins(made, [
+      { home: nova, root: cache, source: 'acme' },
+      { home: nova, root: acmeCache, source: 'acme', plugin: 'acme' }
+    ]);
+    const ticked = await guide(made, ['--list', '--name', 'Nova', '--team', 'acme', '--marketplace', 'acme/acme-agent-marketplace']);
+    expect(ticked.code).toBe(0);
+    const checked = await guide(made, []);
+    expect(checked.out).toMatch(/│ Nova +│ \S+ +│ acme 2\.0\.0 \+ agentlayer installed +│/);
+  });
+
+  test.concurrent('a second agentlayer the folder already had is removed, and the team’s kept', async () => {
+    const made = preparedMac();
+    const cache = pluginFolder(made, 'cache', { packages: true });
+    const ours = pluginFolder(made, 'ours', { packages: true });
+    const acmeCache = pluginFolder(made, 'acme-cache');
+    const ada = newFolder(made);
+    plugins(made, [
+      { home: ada, root: ours, source: 'agentlayer' },
+      { home: ada, root: cache, source: 'acme' },
+      { home: ada, root: acmeCache, source: 'acme', plugin: 'acme' }
+    ]);
+    const run = await guide(made, ['--list', '--name', 'Ada', '--team', 'acme', '--marketplace', 'acme/acme-agent-marketplace']);
+    expect(run.out).toContain('beside a second copy of agentlayer');
+    expect(run.out).toContain('plugin uninstall agentlayer@agentlayer -s local');
+    expect(run.out).not.toContain('plugin uninstall agentlayer@acme');
+    expect(run.out).not.toContain('plugin install acme');
+  });
+
+  test.concurrent('checking a team agent holds it to its own plugin: its packages, and a second agentlayer beside it', async () => {
+    const { made, clone, oppi } = setUpMac();
+    const acme = acmeClone(made);
+    writeFileSync(join(acme, 'package.json'), '{}');
+    const cache = pluginFolder(made, 'cache', { packages: true });
+    const nova = agentHome(made, 'Nova');
+    plugins(made, [
+      { home: oppi, root: clone, source: 'agentlayer-dev' },
+      { home: nova, root: clone, source: 'agentlayer-dev' },
+      { home: nova, root: acme, source: 'acme-dev', plugin: 'acme' },
+      { home: nova, root: cache, source: 'agentlayer', scope: 'user' }
+    ]);
+    const run = await guide(made, ['--list']);
+    expect(run.out).toContain('beside a second copy of agentlayer');
+    expect(run.out).toContain('cd ~/Documents/Agents/Nova && claude plugin disable agentlayer@agentlayer -s local');
+    expect(run.out).toContain('cd ~/Documents/Agents/Oppi && claude plugin disable agentlayer@agentlayer -s local');
+    plugins(made, [
+      { home: oppi, root: clone, source: 'agentlayer-dev' },
+      { home: nova, root: clone, source: 'agentlayer-dev' },
+      { home: nova, root: acme, source: 'acme-dev', plugin: 'acme' }
+    ]);
+    const fixed = await guide(made, ['--list']);
+    expect(fixed.out).toContain('── Packages for acme');
+    expect(fixed.out).toContain(`cd ${acme} && bun install`);
+  });
+
+  test.concurrent('a plain agent with agentlayer also on for every folder gets that copy switched off here', async () => {
+    const { made, clone, oppi } = setUpMac();
+    const cache = pluginFolder(made, 'cache', { packages: true });
+    plugins(made, [
+      { home: oppi, root: clone, source: 'agentlayer-dev' },
+      { home: oppi, root: cache, source: 'agentlayer', scope: 'user' }
+    ]);
+    const run = await guide(made, ['--list']);
+    expect(run.code).toBe(1);
+    expect(run.out).toContain('beside a second copy of agentlayer');
+    expect(run.out).toContain('cd ~/Documents/Agents/Oppi && claude plugin disable agentlayer@agentlayer -s local');
+    expect(run.out).not.toContain('Packages for agentlayer');
+  });
+
+  test.concurrent('checking an agent whose clone is gone shows where to clone it from', async () => {
+    const { made, oppi } = setUpMac();
+    const gone = join(made.base, 'gone');
+    plugins(made, [{ home: oppi, root: gone, source: 'agentlayer-dev' }]);
+    const run = await guide(made, ['--list']);
+    expect(run.out).toContain(`git clone https://github.com/AgentLayer1/agentlayer-agent.git ${gone}`);
+  });
+
+  test.concurrent('--team without its marketplace or a clone is refused', async () => {
+    const run = await guide(machine(), ['--team', 'acme']);
+    expect(run.code).toBe(2);
+    expect(run.out).toContain("comes from the team's marketplace");
+  });
+
+  test.concurrent('a marketplace that isn’t a repository is refused', async () => {
+    const run = await guide(machine(), ['--marketplace', 'not a repo']);
+    expect(run.code).toBe(2);
+  });
+});
+
 // The tools and apps a Mac has before any agent: Bun and Claude Code come from the machine's stubs.
 const preparedMac = () => {
   const made = machine();
@@ -648,8 +914,9 @@ describe('the welcome screen', () => {
 
   test.concurrent('2 beside an agent asks for a new name, with no taken name offered, and guides only its folder', async () => {
     const { made } = setUpMac();
-    const run = await guide(made, [], '2Ada\n');
+    const run = await guide(made, [], '2\nAda\n\n');
     expect(run.out).toContain('You have one agent: Oppi.');
+    expect(run.out).toContain('How will you use AgentLayer?');
     expect(run.out).toContain('What should your new agent be called?');
     expect(run.out).not.toContain('[Oppi]');
     expect(run.out).toContain('mkdir -p ~/Documents/Agents/Ada');
@@ -665,14 +932,14 @@ describe('the welcome screen', () => {
       { home: oppi, root: clone, source: 'agentlayer-dev' },
       { home: ada, root: clone, source: 'agentlayer-dev' }
     ]);
-    const run = await guide(made, [], '2Ada\n');
+    const run = await guide(made, [], '22Ada\n1');
     expect(run.code).toBe(0);
     expect(run.out).toContain('cd ~/Documents/Agents/Ada && claude "/agentlayer:init name=Ada"');
   });
 
   test.concurrent('a name an agent already has is refused, and an empty answer with nothing left to read stops', async () => {
     const { made } = setUpMac();
-    const run = await guide(made, [], '2Oppi\n\n');
+    const run = await guide(made, [], '2\nOppi\n\n');
     expect(run.out).toContain('Oppi is already an agent: pick another name.');
     expect(run.out).not.toContain("won't work");
     expect(run.out).toContain('Stopped here.');
@@ -896,6 +1163,8 @@ describe('the guide’s copies of the plugin’s rules', () => {
     expect(script('MinClaude')).toBe(floor('claude'));
     expect(script('NamePattern')).toBe(NAME_RE.source);
     expect(script('MarketplaceRepo')).toBe(value('AL_MARKETPLACE_REPO'));
+    expect(script('MarketplaceName')).toBe(value('AL_MARKETPLACE_NAME'));
+    expect(script('PluginPattern')).toBe(value('AL_PLUGIN_PATTERN'));
   });
 
   test.concurrent('the banner and colors match the plugin’s, in both guides', async () => {

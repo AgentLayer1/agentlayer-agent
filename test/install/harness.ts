@@ -56,12 +56,24 @@ export const agentHome = (machine: Machine, name: string, plugin = 'agentlayer')
   return home;
 };
 
-export const pluginFolder = (machine: Machine, name: string, options: { clone?: boolean; packages?: boolean } = {}): string => {
+interface DevMarketplace {
+  name: string;
+  plugins: { name: string; dependencies?: (string | { name: string; marketplace?: string })[] }[];
+}
+
+export const pluginFolder = (
+  machine: Machine,
+  name: string,
+  options: { clone?: boolean; packages?: boolean; plugin?: string; marketplace?: DevMarketplace } = {}
+): string => {
   const root = join(machine.base, name);
   mkdirSync(join(root, 'src'), { recursive: true });
   if (options.clone) {
     mkdirSync(join(root, '.claude-plugin'), { recursive: true });
-    writeFileSync(join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'agentlayer' }, null, 2));
+    writeFileSync(join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: options.plugin ?? 'agentlayer' }, null, 2));
+  }
+  if (options.marketplace) {
+    writeFileSync(join(root, '.claude-plugin', 'marketplace.json'), JSON.stringify(options.marketplace, null, 2));
   }
   if (options.packages) {
     ['chromium-1223', 'chromium_headless_shell-1223'].forEach((name) => {
@@ -73,18 +85,21 @@ export const pluginFolder = (machine: Machine, name: string, options: { clone?: 
   return root;
 };
 
+// Claude Code reports a plugin run from a folder (a dev marketplace) with readFromFolder; one from a marketplace has
+// only its cache folder.
 export const plugins = (
   machine: Machine,
-  entries: { home: string; root: string; source?: string; enabled?: boolean; scope?: string }[]
+  entries: { home: string; root: string; source?: string; plugin?: string; enabled?: boolean; scope?: string; dev?: boolean }[]
 ): void =>
   writeFileSync(
     machine.plugins,
     JSON.stringify(
-      entries.map(({ home, root, source = 'agentlayer', enabled = true, scope = 'local' }) => ({
-        id: `agentlayer@${source}`,
+      entries.map(({ home, root, source = 'agentlayer', plugin = 'agentlayer', enabled = true, scope = 'local', dev = source.endsWith('-dev') }) => ({
+        id: `${plugin}@${source}`,
         scope,
         ...(scope === 'user' ? {} : { projectPath: home }),
         installPath: root,
+        ...(dev ? { readFromFolder: root } : {}),
         enabled
       }))
     )
