@@ -22,6 +22,14 @@
  * GitHub responses cross a trust boundary, so every payload is wrapped with `untrusted()`.
  */
 import { configuredRepoPaths, PLUGIN_NAME } from '@/config';
+import {
+  ActionsJobsSchema,
+  ActionsRunsSchema,
+  actionsChecks,
+  CommitStatusSchema,
+  refusesCheckRuns,
+  statusChecks
+} from '@/github/checks';
 import { callSignal } from '@/shared/call-signal';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { env, envWithoutSecrets, GITHUB_TOKEN_KEY, githubTokenKeyFor, githubTokenKeys, isGitHubTokenKey } from '@/shared/env';
@@ -576,6 +584,42 @@ query($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 
+const ghApi = async <Schema extends z.ZodType>(target: string, path: string, schema: Schema): Promise<z.infer<Schema>> =>
+  schema.parse(JSON.parse(await runGh(target, ['api', path])));
+
+const WITHOUT_CHECK_RUNS =
+  "GitHub gives a fine-grained token no Checks permission, so these are the head commit's GitHub Actions jobs and commit statuses, read another way. A check another GitHub App posts (not Actions) can't be listed.";
+
+// The checks a fine-grained token can still read: the Actions jobs on the PR's head commit (Actions: Read) and its
+// commit statuses (Commit statuses: Read), which are each a check run or a status in `gh pr checks`.
+const checksWithoutCheckRuns = async (target: string, number: number) => {
+  const head = z
+    .object({ headRefOid: z.string() })
+    .parse(JSON.parse(await runGh(target, ['pr', 'view', String(number), '-R', target, '--json', 'headRefOid'])));
+  const runs = await ghApi(target, `repos/${target}/actions/runs?head_sha=${head.headRefOid}&per_page=100`, ActionsRunsSchema).catch(
+    (error: unknown) => {
+      throw new Error(
+        `${target}'s check runs can't be read with a fine-grained token, and reading its Actions jobs instead needs Actions: Read-only on that token. ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  );
+  const [jobs, statuses] = await Promise.all([
+    Promise.all(
+      runs.workflow_runs.map((run) =>
+        ghApi(target, `repos/${target}/actions/runs/${run.id}/jobs?per_page=100`, ActionsJobsSchema).then(({ jobs: list }) => list)
+      )
+    ),
+    ghApi(target, `repos/${target}/commits/${head.headRefOid}/status`, CommitStatusSchema).then(
+      ({ statuses: list }) => list,
+      () => null
+    )
+  ]);
+  return {
+    checks: [...actionsChecks(runs.workflow_runs, jobs), ...statusChecks(statuses ?? [])],
+    note: statuses ? WITHOUT_CHECK_RUNS : `${WITHOUT_CHECK_RUNS} Commit statuses weren't read: the token needs Commit statuses: Read-only.`
+  };
+};
+
 const PR_CHECKS_FIELDS = [
   'name',
   'state',
@@ -737,16 +781,19 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_pr_checks',
     description:
-      'Status of every check on a pull request (read-only): name, state, bucket (pass/fail/pending/skipping/cancel), workflow, and a link. The fast way to see what is red before pulling logs.',
+      "Status of every check on a pull request (read-only): name, state, bucket (pass/fail/pending/skipping/cancel), workflow, and a link. The fast way to see what is red before pulling logs. GitHub never lets a fine-grained token read check runs, so with one it lists the head commit's GitHub Actions jobs (needs Actions: Read) and commit statuses (Commit statuses: Read) instead, with a note; a check another GitHub App posts can't be listed that way.",
     inputSchema: { ...repoField, ...prNumberField },
     handler: async ({ repo, number }) => {
       const target = await resolveRepo(repo);
-      return ghJson(
-        `github:pr_checks:${target}#${number}`,
-        target,
-        ['pr', 'checks', String(number), '-R', target, '--json', PR_CHECKS_FIELDS],
-        { allowNonZero: true }
-      );
+      const label = `github:pr_checks:${target}#${number}`;
+      return ghJson(label, target, ['pr', 'checks', String(number), '-R', target, '--json', PR_CHECKS_FIELDS], {
+        allowNonZero: true
+      }).catch(async (error: unknown) => {
+        if (!(error instanceof Error) || !refusesCheckRuns(error.message)) {
+          throw error;
+        }
+        return untrusted(label, JSON.stringify(await checksWithoutCheckRuns(target, number)));
+      });
     }
   }),
 
