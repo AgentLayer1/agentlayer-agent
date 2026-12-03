@@ -734,7 +734,8 @@ al_plugin_listing() {
     const base = process.env.AL_BASE;
     const real = (path) => { try { return realpathSync(path); } catch { return path; } };
     const manifest = (root) => { try { return JSON.parse(readFileSync(join(root, ".claude-plugin", "marketplace.json"), "utf8")); } catch { return undefined; } };
-    const baseDependency = (entry) => (entry?.dependencies ?? []).map((item) => (typeof item === "string" ? { name: item } : item)).find((item) => item?.name === base);
+    const dependency = (item) => (typeof item === "string" ? { name: item.split("@")[0], marketplace: item.split("@")[1] } : item);
+    const baseDependency = (entry) => (entry?.dependencies ?? []).map(dependency).find((item) => item?.name === base);
     const copies = JSON.parse(await Bun.stdin.text()).map((entry) => ({
       folder: entry.scope === "user" ? "*" : real(entry.projectPath ?? ""),
       plugin: String(entry.id).split("@")[0],
@@ -762,15 +763,16 @@ al_plugin_listing() {
   AL_LISTING=${AL_LISTING:-none}
 }
 
-# Sets AL_PLUGIN_SOURCE (its marketplace), AL_PLUGIN_ROOT, AL_PLUGIN_ENABLED, AL_PLUGIN_SCOPE, AL_PLUGIN_DEV and
-# AL_PLUGIN_RUNS_ON for a plugin (agentlayer unless named) in a home; a user-wide copy is the fallback.
+# al_plugin_for_home <home> [plugin] [marketplace]: sets AL_PLUGIN_SOURCE (its marketplace), AL_PLUGIN_ROOT,
+# AL_PLUGIN_ENABLED, AL_PLUGIN_SCOPE, AL_PLUGIN_DEV and AL_PLUGIN_RUNS_ON for a plugin (agentlayer unless named, from
+# that marketplace when one is named) in a home; a user-wide copy is the fallback.
 al_plugin_for_home() {
-  local here folder plugin market root enabled scope dev runs_on found="" fallback="" want=${2:-$AL_PLUGIN}
+  local here folder plugin market root enabled scope dev runs_on found="" fallback="" want=${2:-$AL_PLUGIN} from=${3:-}
   AL_PLUGIN_SOURCE="" AL_PLUGIN_ROOT="" AL_PLUGIN_ENABLED="" AL_PLUGIN_SCOPE="" AL_PLUGIN_DEV="" AL_PLUGIN_RUNS_ON=""
   here=$(cd "$1" 2>/dev/null && pwd -P) || return 1
   al_plugin_listing "$here"
   while IFS=$AL_SEP read -r folder plugin market root enabled scope dev runs_on; do
-    if [[ $plugin == "$want" ]]; then
+    if [[ $plugin == "$want" && (-z $from || $market == "$from") ]]; then
       [[ $folder == "*" && -z $fallback ]] && fallback="$market$AL_SEP$root$AL_SEP$enabled$AL_SEP$scope$AL_SEP$dev$AL_SEP$runs_on"
       [[ $folder == "$here" && -z $found ]] && found="$market$AL_SEP$root$AL_SEP$enabled$AL_SEP$scope$AL_SEP$dev$AL_SEP$runs_on"
     fi
@@ -780,14 +782,15 @@ al_plugin_for_home() {
   IFS=$AL_SEP read -r AL_PLUGIN_SOURCE AL_PLUGIN_ROOT AL_PLUGIN_ENABLED AL_PLUGIN_SCOPE AL_PLUGIN_DEV AL_PLUGIN_RUNS_ON <<<"$found"
 }
 
-# AL_TOP: the plugin a home installs itself, the one built on agentlayer when it has one, else agentlayer.
+# AL_TOP: the plugin a home installs itself, the one built on agentlayer when it has one (turned on or not, so a team
+# plugin switched off is still the one checked), else agentlayer.
 al_top_plugin() {
   local here folder plugin market root enabled scope dev runs_on
   AL_TOP=$AL_PLUGIN
   here=$(cd "$1" 2>/dev/null && pwd -P) || return 0
   al_plugin_listing "$here"
   while IFS=$AL_SEP read -r folder plugin market root enabled scope dev runs_on; do
-    [[ $folder == "$here" && $plugin != "$AL_PLUGIN" && $enabled == true && -n $runs_on ]] && AL_TOP=$plugin
+    [[ $folder == "$here" && $plugin != "$AL_PLUGIN" && -n $runs_on ]] && AL_TOP=$plugin
   done <<<"$AL_LISTING"
   return 0
 }
@@ -818,7 +821,8 @@ al_read_clone() {
     const plugin = json("plugin.json")?.name ?? "";
     const market = json("marketplace.json");
     const entry = market?.plugins?.find((item) => item.name === plugin);
-    const needs = (entry?.dependencies ?? []).map((item) => (typeof item === "string" ? { name: item } : item)).find((item) => item?.name === base);
+    const dependency = (item) => (typeof item === "string" ? { name: item.split("@")[0], marketplace: item.split("@")[1] } : item);
+    const needs = (entry?.dependencies ?? []).map(dependency).find((item) => item?.name === base);
     const from = needs ? needs.marketplace ?? market?.name ?? "" : "";
     console.log([plugin, market?.name ?? "", from].join("\x1f"));
   ' 2>/dev/null </dev/null)
@@ -1357,7 +1361,7 @@ show_plugin() {
     add=("cd $home && $claude plugin install $AL_WANT@$AL_SOURCE -s local")
   elif [[ -n $AL_MARKETPLACE ]]; then
     al_para "This switches $AL_WANT on for this folder only$([[ $AL_WANT != "$AL_PLUGIN" ]] && printf ', with %s, which it runs on,' "$AL_PLUGIN") and adds the $AL_MARKETPLACE marketplace to Claude Code the first time. A private one needs you signed in to GitHub (gh auth login)."
-    add=("cd $home && $claude plugin install $AL_WANT --marketplace $AL_MARKETPLACE -s local")
+    add=("cd $home && $claude plugin install $AL_WANT --marketplace $(al_show_path "$AL_MARKETPLACE") -s local")
   else
     al_para "This switches the plugin on for this folder only, and adds the AgentLayer marketplace to Claude Code the first time."
     add=("cd $home && $claude plugin install $AL_PLUGIN --marketplace $AL_MARKETPLACE_REPO -s local")
@@ -1439,16 +1443,19 @@ al_table_rule() {
 
 # Read fresh, so a fix made at a step shows here.
 al_agents_table() {
-  local home name plugin version behind billing team rows=() notes=()
+  local home name plugin version behind billing team base rows=() notes=()
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
     name=$(basename "$home")
-    AL_LISTING="" team=""
+    AL_LISTING="" team="" base=""
     al_top_plugin "$home"
     if [[ $AL_TOP != "$AL_PLUGIN" ]] && al_plugin_for_home "$home" "$AL_TOP"; then
       version=$(al_plugin_version "$AL_PLUGIN_ROOT")
+      [[ $AL_PLUGIN_ENABLED == true ]] || version="turned off"
       team="$AL_TOP ${version:-installed} + $AL_PLUGIN "
+      base=$AL_PLUGIN_RUNS_ON
     fi
-    if ! al_plugin_for_home "$home"; then
+    # A team agent's agentlayer is the copy its plugin runs on, the one the check reads, not whichever is listed first.
+    if ! al_plugin_for_home "$home" "$AL_PLUGIN" "$base"; then
       plugin="not installed"
     elif [[ $AL_PLUGIN_ENABLED != true ]]; then
       plugin="turned off"

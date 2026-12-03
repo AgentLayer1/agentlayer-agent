@@ -435,7 +435,9 @@ function Test-SameFolder([string]$First, [string]$Second) {
 
 # A marketplace entry's agentlayer dependency, written as a bare name or as an object, as an object; $null without one.
 function Find-BaseDependency($Entry) {
-  @($Entry.dependencies | ForEach-Object { if ($_ -is [string]) { [pscustomobject]@{ name = $_ } } else { $_ } } | Where-Object { $_.name -eq $Script:Plugin }) | Select-Object -First 1
+  @($Entry.dependencies | ForEach-Object {
+      if ($_ -is [string]) { $name, $market = $_.Split('@', 2); [pscustomobject]@{ name = $name; marketplace = $market } } else { $_ }
+    } | Where-Object { $_.name -eq $Script:Plugin }) | Select-Object -First 1
 }
 
 # Every plugin copy Claude Code lists, read from inside the folder, since it reports "enabled" for the folder it runs in.
@@ -476,21 +478,23 @@ function Get-PluginListing([string]$Folder) {
   $Script:Listing
 }
 
-# The copy of a plugin (agentlayer unless named) a folder uses: its own entry, or a user-wide one.
-function Get-PluginFor([string]$Folder, [string]$Plugin = $Script:Plugin) {
+# The copy of a plugin (agentlayer unless named, from that marketplace when one is named) a folder uses: its own
+# entry, or a user-wide one.
+function Get-PluginFor([string]$Folder, [string]$Plugin = $Script:Plugin, [string]$Market = '') {
   if (-not (Test-Path $Folder)) { return $null }
   $here = (Resolve-Path $Folder).Path
-  $copies = @(Get-PluginListing $here | Where-Object { $_.Plugin -eq $Plugin })
+  $copies = @(Get-PluginListing $here | Where-Object { $_.Plugin -eq $Plugin -and (-not $Market -or $_.Source -eq $Market) })
   $mine = $copies | Where-Object { $_.Folder -eq $here } | Select-Object -First 1
   if (-not $mine) { $mine = $copies | Where-Object { $_.Folder -eq '*' } | Select-Object -First 1 }
   $mine
 }
 
-# The plugin a home installs itself: the one built on agentlayer when it has one, else agentlayer.
+# The plugin a home installs itself: the one built on agentlayer when it has one (turned on or not, so a team plugin
+# switched off is still the one checked), else agentlayer.
 function Get-TopPlugin([string]$Folder) {
   if (-not (Test-Path $Folder)) { return $Script:Plugin }
   $here = (Resolve-Path $Folder).Path
-  $builtOn = Get-PluginListing $here | Where-Object { $_.Folder -eq $here -and $_.Plugin -ne $Script:Plugin -and $_.Enabled -and $_.RunsOn } | Select-Object -Last 1
+  $builtOn = Get-PluginListing $here | Where-Object { $_.Folder -eq $here -and $_.Plugin -ne $Script:Plugin -and $_.RunsOn } | Select-Object -Last 1
   if ($builtOn) { $builtOn.Plugin } else { $Script:Plugin }
 }
 
@@ -776,7 +780,7 @@ function Show-PluginStep([string]$Target) {
   } elseif ($Script:Repo) {
     $with = if ($want -ne $Script:Plugin) { ", with $($Script:Plugin), which it runs on," } else { '' }
     Write-Para "This switches $want on for this folder only$with and adds the $($Script:Repo) marketplace to Claude Code the first time. A private one needs you signed in to GitHub (gh auth login)."
-    $add = @("$here; $claude plugin install $want --marketplace $($Script:Repo) -s local")
+    $add = @("$here; $claude plugin install $want --marketplace $(Format-Path $Script:Repo) -s local")
   } else {
     Write-Para 'This switches the plugin on for this folder only, and adds the AgentLayer marketplace to Claude Code the first time.'
     $add = @("$here; $claude plugin install $($Script:Plugin) --marketplace $($Script:MarketplaceRepo) -s local")
@@ -1067,13 +1071,16 @@ function Write-AgentsTable([string[]]$Homes) {
     $name = Split-Path $folder -Leaf
     $Script:Listing = $null
     $teamLabel = ''
+    $base = ''
     $top = Get-TopPlugin $folder
     if ($top -ne $Script:Plugin) {
       $teamCopy = Get-PluginFor $folder $top
-      $teamVersion = if ($teamCopy) { Get-JsonField (Join-Path $teamCopy.Root '.claude-plugin' 'plugin.json') 'version' } else { '' }
+      $teamVersion = if (-not $teamCopy) { '' } elseif (-not $teamCopy.Enabled) { 'turned off' } else { Get-JsonField (Join-Path $teamCopy.Root '.claude-plugin' 'plugin.json') 'version' }
       $teamLabel = "$top $(if ($teamVersion) { $teamVersion } else { 'installed' }) + $($Script:Plugin) "
+      if ($teamCopy) { $base = $teamCopy.RunsOn }
     }
-    $found = Get-PluginFor $folder
+    # A team agent's agentlayer is the copy its plugin runs on, the one the check reads, not whichever is listed first.
+    $found = Get-PluginFor $folder $Script:Plugin $base
     $plugin = if (-not $found) { 'not installed' }
       elseif (-not $found.Enabled) { 'turned off' }
       elseif (-not (Test-Packages $found.Root)) { 'no packages' }
