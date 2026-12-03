@@ -159,8 +159,8 @@ decide_cmux() {
     if mac_app cmux; then
       AL_CMUX=yes
     else
-      al_choose "Use cmux as your agent's workspace? It's a Mac terminal for running agents side by side, with the AgentLayer sidebar." \
-        "Yes, use cmux (recommended)" "No, skip it"
+      al_choose "Use cmux as your agent's workspace?"$'\n'"A Mac terminal for running agents side by side, with the AgentLayer sidebar." \
+        "Yes, use cmux"$'\t'"recommended" "No, skip it"
       if [[ $AL_CHOICE == 1 ]]; then AL_CMUX=yes; else AL_CMUX=no; fi
     fi
   fi

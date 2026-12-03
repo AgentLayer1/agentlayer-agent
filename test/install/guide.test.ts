@@ -34,6 +34,12 @@ setDefaultTimeout(30_000);
 
 const LIB = readFileSync(join(ROOT, 'install', 'lib.sh'), 'utf-8');
 
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// A question's numbered option, its detail column lined up after the label, and nothing after the detail.
+const option = (number: number, label: string, detail = ''): RegExp =>
+  new RegExp(`│  ${number}  ${literal(label)}${detail ? ` +${literal(detail)}` : ''}$`, 'm');
+
 const setUpMac = () => {
   const made = machine();
   everything(made);
@@ -625,7 +631,7 @@ const newFolder = (made: ReturnType<typeof machine>, name = 'Ada'): string => {
 };
 
 describe('where a new agent’s plugin comes from', () => {
-  test.concurrent('the clone question offers each agent’s clone by name, the usual folder, and another folder', async () => {
+  test.concurrent('the clone question offers every clone the agents run from, a team agent’s agentlayer clone too', async () => {
     const { made, clone, oppi } = setUpMac();
     const acme = acmeClone(made);
     const nova = agentHome(made, 'Nova');
@@ -634,12 +640,13 @@ describe('where a new agent’s plugin comes from', () => {
       { home: nova, root: clone, source: 'agentlayer-dev' },
       { home: nova, root: acme, source: 'acme-dev', plugin: 'acme' }
     ]);
-    const run = await guide(made, [], '22Ada\n');
+    const run = await guide(made, [], '22');
     expect(run.out).toContain("Where's the plugin's clone or fork?");
-    expect(run.out).toContain(`[1] ${acme} · acme (as Nova)`);
-    expect(run.out).toContain(`[2] ${clone} · agentlayer (as Oppi)`);
-    expect(run.out).toContain('[3] ~/Developer/agentlayer-agent · clone agentlayer here');
-    expect(run.out).toContain('[4] Another folder');
+    expect(run.out).toMatch(option(1, acme, 'acme · used by Nova'));
+    expect(run.out).toMatch(option(2, clone, 'agentlayer · used by Nova, Oppi'));
+    expect(run.out).toMatch(option(3, 'Another folder'));
+    expect(run.out).not.toContain('~/Developer/agentlayer-agent');
+    expect(run.out.indexOf("Where's the plugin's clone or fork?")).toBeLessThan(run.out.indexOf('What should your new agent be called?'));
     expect(changingCalls(run)).toEqual([]);
   });
 
@@ -651,9 +658,9 @@ describe('where a new agent’s plugin comes from', () => {
       { home: oppi, root: usual, source: 'agentlayer-dev' },
       { home: nova, root: usual, source: 'agentlayer-dev' }
     ]);
-    const run = await guide(made, [], '22Ada\n');
-    expect(run.out).toContain('[1] ~/Developer/agentlayer-agent · agentlayer (as Nova, Oppi)');
-    expect(run.out).toContain('[2] Another folder');
+    const run = await guide(made, [], '22');
+    expect(run.out).toMatch(option(1, '~/Developer/agentlayer-agent', 'agentlayer · used by Nova, Oppi'));
+    expect(run.out).toMatch(option(2, 'Another folder'));
   });
 
   test.concurrent('the marketplace question offers AgentLayer’s, the ones agents install from, and another', async () => {
@@ -666,10 +673,10 @@ describe('where a new agent’s plugin comes from', () => {
       { home: nova, root: cache, source: 'acme' },
       { home: nova, root: acmeCache, source: 'acme', plugin: 'acme' }
     ]);
-    const run = await guide(made, [], '2\nAda\n2');
-    expect(run.out).toContain('[1] agentlayer, from the AgentLayer marketplace\n');
-    expect(run.out).toContain('[2] acme, from the acme marketplace (as Nova)');
-    expect(run.out).toContain("[3] Another marketplace: your team's, or a fork's");
+    const run = await guide(made, [], '2\n2Ada\n');
+    expect(run.out).toMatch(option(1, 'agentlayer', 'the AgentLayer marketplace'));
+    expect(run.out).toMatch(option(2, 'acme', 'the acme marketplace · used by Nova'));
+    expect(run.out).toMatch(option(3, 'Another marketplace', "your team's, or a fork's"));
     expect(run.out).toContain('cd ~/Documents/Agents/Ada && claude plugin install acme@acme -s local');
     expect(run.out).not.toContain('--marketplace');
     expect(changingCalls(run)).toEqual([]);
@@ -678,7 +685,7 @@ describe('where a new agent’s plugin comes from', () => {
   test.concurrent('another marketplace takes its repository and the plugin to install', async () => {
     const { made } = setUpMac();
     newFolder(made);
-    const run = await guide(made, [], '2\nAda\n2acme/acme-agent-marketplace\nacme\n');
+    const run = await guide(made, [], '2\n2acme/acme-agent-marketplace\nacme\nAda\n');
     expect(run.out).toContain('claude plugin install acme --marketplace acme/acme-agent-marketplace -s local');
     expect(run.out).toContain('signed in to GitHub');
   });
@@ -687,7 +694,7 @@ describe('where a new agent’s plugin comes from', () => {
     const { made, clone } = setUpMac();
     const acme = acmeClone(made);
     newFolder(made);
-    const run = await guide(made, [], `22Ada\n3${acme}\n1`);
+    const run = await guide(made, [], `222${acme}\n1Ada\n`);
     expect(run.out).toContain('acme runs on a clone of agentlayer. Where\'s yours?');
     expect(run.out).toContain(`plugin marketplace add ${clone}`);
     expect(run.out).toContain(`plugin marketplace add ${acme}`);
@@ -840,12 +847,35 @@ describe('a team’s plugin', () => {
     expect(run.out).not.toContain('Packages for agentlayer');
   });
 
-  test.concurrent('checking an agent whose clone is gone shows where to clone it from', async () => {
+  test.concurrent('checking an agent whose clone is gone says so in a line, with no commands', async () => {
     const { made, oppi } = setUpMac();
     const gone = join(made.base, 'gone');
     plugins(made, [{ home: oppi, root: gone, source: 'agentlayer-dev' }]);
     const run = await guide(made, ['--list']);
-    expect(run.out).toContain(`git clone https://github.com/AgentLayer1/agentlayer-agent.git ${gone}`);
+    expect(run.out).toContain(`no clone at ${gone}`);
+    expect(run.out).toContain('Put your clone or fork of the plugin in');
+    expect(run.out).not.toContain('git clone');
+  });
+
+  test.concurrent('a new agent’s folder that already holds files is left alone unless Yes is picked', async () => {
+    const made = preparedMac();
+    writeFileSync(join(newFolder(made), 'notes.txt'), 'kept');
+    const kept = await guide(made, ['--name', 'Ada', '--marketplace'], '\n');
+    expect(kept.out).toMatch(option(1, 'No', 'pick another folder'));
+    expect(kept.out).toContain('Pick another folder with --name or --home');
+    const used = await guide(made, ['--name', 'Ada', '--marketplace'], '2');
+    expect(used.out).not.toContain('Pick another folder');
+    expect(used.out).toContain('── Plugin for Ada');
+  });
+
+  test.concurrent('a typed folder with no plugin in it is refused and asked again', async () => {
+    const { made, clone } = setUpMac();
+    newFolder(made);
+    const empty = join(made.base, 'empty');
+    const run = await guide(made, ['--name', 'Ada', '--dev'], `2${empty}\n${clone}\n`);
+    expect(run.out).toContain(`There's no plugin clone or fork at ${empty}.`);
+    expect(run.out).toContain(`✓ Your clone · ${clone}`);
+    expect(run.out).not.toContain('git clone');
   });
 
   test.concurrent('--team without its marketplace or a clone is refused', async () => {
@@ -914,7 +944,7 @@ describe('the welcome screen', () => {
 
   test.concurrent('2 beside an agent asks for a new name, with no taken name offered, and guides only its folder', async () => {
     const { made } = setUpMac();
-    const run = await guide(made, [], '2\nAda\n\n');
+    const run = await guide(made, [], '2\n\nAda\n');
     expect(run.out).toContain('You have one agent: Oppi.');
     expect(run.out).toContain('How will you use AgentLayer?');
     expect(run.out).toContain('What should your new agent be called?');
@@ -932,14 +962,14 @@ describe('the welcome screen', () => {
       { home: oppi, root: clone, source: 'agentlayer-dev' },
       { home: ada, root: clone, source: 'agentlayer-dev' }
     ]);
-    const run = await guide(made, [], '22Ada\n1');
+    const run = await guide(made, [], '221Ada\n');
     expect(run.code).toBe(0);
     expect(run.out).toContain('cd ~/Documents/Agents/Ada && claude "/agentlayer:init name=Ada"');
   });
 
   test.concurrent('a name an agent already has is refused, and an empty answer with nothing left to read stops', async () => {
     const { made } = setUpMac();
-    const run = await guide(made, [], '2\nOppi\n\n');
+    const run = await guide(made, [], '2\n\nOppi\n\n');
     expect(run.out).toContain('Oppi is already an agent: pick another name.');
     expect(run.out).not.toContain("won't work");
     expect(run.out).toContain('Stopped here.');

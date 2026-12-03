@@ -13,7 +13,6 @@ AL_MARKETPLACE_NAME=agentlayer
 AL_MARKETPLACE_REPO=AgentLayer1/agentlayer-agent-marketplace
 AL_PLUGIN_PATTERN='^[a-z0-9][a-z0-9-]*$'
 AL_REPO_PATTERN='^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|https://[^[:space:]]+)$'
-AL_REPO_URL=https://github.com/AgentLayer1/agentlayer-agent.git
 AL_DOCS=https://agentlayer.one/docs/getting-started/install
 AL_AGENTS_DIR="$HOME/Documents/Agents"
 AL_DEFAULT_NAME=Oppi
@@ -178,13 +177,13 @@ al_style_init() {
   C_GREEN=$C_ACCENT
   case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
     *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*)
-      G_DONE='✓' G_TODO='○' G_FAIL='✗' G_ARROW='→' G_DOT='·' G_LOGO='🐙 '
+      G_DONE='✓' G_TODO='○' G_FAIL='✗' G_ARROW='→' G_DOT='·' G_LOGO='🐙 ' G_ASK='◆' G_RAIL='│' G_END='└'
       B_TL='┌' B_TR='┐' B_BL='└' B_BR='┘' B_H='─' B_V='│'
       B_TJ='┬' B_BJ='┴' B_LJ='├' B_RJ='┤' B_X='┼'
       R_TL='╭' R_TR='╮' R_BL='╰' R_BR='╯'
       ;;
     *)
-      G_DONE='ok' G_TODO='..' G_FAIL='!!' G_ARROW='->' G_DOT='-' G_LOGO=''
+      G_DONE='ok' G_TODO='..' G_FAIL='!!' G_ARROW='->' G_DOT='-' G_LOGO='' G_ASK='?' G_RAIL='|' G_END='`'
       B_TL='+' B_TR='+' B_BL='+' B_BR='+' B_H='-' B_V='|'
       B_TJ='+' B_BJ='+' B_LJ='+' B_RJ='+' B_X='+'
       R_TL='+' R_TR='+' R_BL='+' R_BR='+'
@@ -248,8 +247,21 @@ al_header() {
   printf '\n'
 }
 
-al_menu_line() {
-  printf '    %s%s%s%s  %s%-20s%s %s%s%s\n' "$C_BOLD" "$C_ACCENT" "$1" "$C_RESET" "$C_BOLD" "$2" "$C_RESET" "$C_DIM" "$3" "$C_RESET"
+# al_option <key> <label> <width> [detail]: an option in a question's block, its detail dimmed after a label column of
+# that width.
+al_option() {
+  printf '  %s%s%s  %s%s%s%s  %s' "$C_DIM" "$G_RAIL" "$C_RESET" "$C_BOLD" "$C_ACCENT" "$1" "$C_RESET" "$2"
+  [[ -z ${4:-} ]] || printf '%*s   %s%s%s' $(($3 - ${#2})) '' "$C_DIM" "$4" "$C_RESET"
+  printf '\n'
+}
+
+al_rail() {
+  printf '  %s%s%s\n' "$C_DIM" "$G_RAIL" "$C_RESET"
+}
+
+# The line a question waits on, closing its block.
+al_prompt() {
+  printf '  %s%s%s  %s%s%s ' "$C_DIM" "$G_END" "$C_RESET" "$C_DIM" "$1" "$C_RESET"
 }
 
 # Asked only when the command line hasn't already said what to do, and only with someone at the keyboard.
@@ -263,47 +275,25 @@ al_menu() {
     al_menu_with_homes
     return 0
   fi
-  printf '  %sWhat would you like to do?%s\n\n' "$C_BOLD" "$C_RESET"
-  al_menu_line 1 "Set up an agent" "the tools, then the agent's folder and plugin"
-  al_menu_line 2 "Prepare this $AL_MACHINE" "only the apps and tools, ready for an agent later"
-  al_menu_line 3 "Check this $AL_MACHINE" "a list of what's done and what's left"
-  al_menu_line q "Quit" ""
-  printf '\n    %sPress 1, 2, 3 or q (Enter for 1):%s ' "$C_DIM" "$C_RESET"
-  AL_KEY=""
-  while al_read_key; do
-    case "$AL_KEY" in
-      "" | 1) break ;;
-      2) AL_GOAL=prereqs && break ;;
-      3) AL_MODE=check && break ;;
-      q | Q) printf 'q\n' && al_quit ;;
-    esac
-  done
-  printf '%s\n' "${AL_KEY:-1}"
+  al_choose "What would you like to do?" \
+    "Set up an agent"$'\t'"the tools, then the agent's folder and plugin" \
+    "Prepare this $AL_MACHINE"$'\t'"only the apps and tools, ready for an agent later" \
+    "Check this $AL_MACHINE"$'\t'"a list of what's done and what's left"
+  case $AL_CHOICE in
+    2) AL_GOAL=prereqs ;;
+    3) AL_MODE=check ;;
+  esac
 }
 
 # With agents already here, Enter stays the safe choice: checking them, never starting a new one.
 al_menu_with_homes() {
-  local home names="" count=${#AL_HOMES[@]}
+  local home names="" count=${#AL_HOMES[@]} have
   for home in "${AL_HOMES[@]}"; do names="$names${names:+, }$(basename "$home")"; done
-  if ((count == 1)); then
-    printf '  You have one agent: %s.\n\n' "$names"
-  else
-    printf '  You have %s agents: %s.\n\n' "$count" "$names"
-  fi
-  printf '  %sWhat would you like to do?%s\n\n' "$C_BOLD" "$C_RESET"
-  al_menu_line 1 "Check my agents" "fixes anything missing, then shows how to start each one"
-  al_menu_line 2 "Set up a new agent" "asks its name, then its folder and plugin"
-  al_menu_line q "Quit" ""
-  printf '\n    %sPress 1, 2 or q (Enter for 1):%s ' "$C_DIM" "$C_RESET"
-  AL_KEY=""
-  while al_read_key; do
-    case "$AL_KEY" in
-      "" | 1) break ;;
-      2) AL_NEW_AGENT=1 && break ;;
-      q | Q) printf 'q\n' && al_quit ;;
-    esac
-  done
-  printf '%s\n' "${AL_KEY:-1}"
+  if ((count == 1)); then have="You have one agent: $names."; else have="You have $count agents: $names."; fi
+  al_choose "What would you like to do?"$'\n'"$have" \
+    "Check my agents"$'\t'"fixes anything missing, then shows how to start each one" \
+    "Set up a new agent"$'\t'"asks where its plugin comes from, then its name"
+  [[ $AL_CHOICE != 2 ]] || AL_NEW_AGENT=1
 }
 
 al_done() {
@@ -447,39 +437,64 @@ al_read_key() {
   AL_KEY=$key
 }
 
+# A question's first line, marked so it stands apart from the checklist; any further lines are its explanation.
+al_question() {
+  local line first=1
+  printf '\n'
+  while IFS= read -r line; do
+    if [[ -n $first ]]; then
+      printf '  %s%s%s  %s%s%s\n' "$C_PRIMARY" "$G_ASK" "$C_RESET" "$C_BOLD" "$line" "$C_RESET"
+      first=""
+    else
+      printf '  %s%s%s  %s%s%s\n' "$C_DIM" "$G_RAIL" "$C_RESET" "$C_DIM" "$line" "$C_RESET"
+    fi
+  done <<<"$1"
+}
+
+# al_ask <question> <default> [hint]: a typed answer, the default when left empty. The prompt line shows the hint in
+# brackets, or "Enter for <default>" when there's a default.
 al_ask() {
-  local question=$1 default=$2 reply=""
+  local question=$1 default=$2 hint=${3:-} reply=""
   if [[ $AL_MODE != guide ]]; then
     AL_REPLY=$default
     return
   fi
-  if [[ -n $default ]]; then
-    printf '\n    %s %s[%s]%s ' "$question" "$C_DIM" "$default" "$C_RESET"
-  else
-    printf '\n    %s ' "$question"
-  fi
+  [[ -z $default ]] || hint="Enter for $default"
+  al_question "$question"
+  al_prompt "${hint:+($hint)}"
   # With no default to fall back on, a closed input would ask forever.
   IFS= read -r reply || { [[ -n $default ]] || al_quit; reply=""; }
   AL_REPLY=${reply:-$default}
 }
 
-# al_choose <question> <option>...: sets AL_CHOICE to the picked option's number, the first being the default. Up to 9.
+# al_choose <question> <option>...: sets AL_CHOICE to the picked option's number, the first being the default, and q
+# quits the guide. Up to 9. An option is "label<TAB>detail"; the details line up in a dimmed column.
 al_choose() {
-  local question=$1 option count number=0 range
+  local question=$1 option label width=0 count number=0 range
   shift
   count=$#
   AL_CHOICE=1
   [[ $AL_MODE == guide ]] || return 0
-  printf '\n    %s\n' "$question"
+  for option in "$@"; do
+    label=${option%%$'\t'*}
+    ((${#label} <= width)) || width=${#label}
+  done
+  al_question "$question"
+  al_rail
   for option in "$@"; do
     number=$((number + 1))
-    printf '      %s[%s]%s %s\n' "$C_BOLD" "$number" "$C_RESET" "$option"
+    label=${option%%$'\t'*}
+    al_option "$number" "$label" "$width" "${option:${#label}+1}"
   done
+  al_rail
   if ((count == 2)); then range="1 or 2"; else range="1-$count"; fi
-  printf '\n    %sChoose %s (Enter for 1):%s ' "$C_DIM" "$range" "$C_RESET"
+  al_prompt "Choose $range (Enter for 1, q to quit):"
   while al_read_key; do
     if [[ -z $AL_KEY ]]; then
       break
+    elif [[ $AL_KEY == [qQ] ]]; then
+      printf 'q\n'
+      al_quit
     elif [[ $AL_KEY == [1-9] ]] && ((AL_KEY <= count)); then
       AL_CHOICE=$AL_KEY
       break
@@ -865,8 +880,8 @@ decide_path() {
   fi
   if [[ -z $AL_PATH_CHOICE ]]; then
     al_choose "How will you use AgentLayer?" \
-      "Use the agent: the plugin from a marketplace (recommended)" \
-      "Develop the plugin: a local clone or fork of agentlayer, or of a plugin built on it"
+      "Use the agent"$'\t'"the plugin from a marketplace (recommended)" \
+      "Develop the plugin"$'\t'"a clone or fork of agentlayer, or of a plugin built on it"
     if [[ $AL_CHOICE == 2 ]]; then AL_PATH_CHOICE=dev; else AL_PATH_CHOICE=marketplace; fi
   fi
   al_done "Path" "$(path_label)"
@@ -892,7 +907,7 @@ al_offer() {
 al_ask_offers() {
   local question=$1 another=$2 labels=() i
   for ((i = 0; i < ${#AL_OFFER_KEYS[@]} && i < 8; i++)); do
-    labels+=("${AL_OFFER_LABELS[i]}${AL_OFFER_AGENTS[i]:+ (as ${AL_OFFER_AGENTS[i]})}")
+    labels+=("${AL_OFFER_LABELS[i]}${AL_OFFER_AGENTS[i]:+ $G_DOT used by ${AL_OFFER_AGENTS[i]}}")
   done
   al_choose "$question" "${labels[@]}" "$another"
   ((AL_CHOICE <= ${#labels[@]})) || AL_CHOICE=0
@@ -905,27 +920,27 @@ al_pick_market() {
   [[ $AL_MODE == guide ]] || return 0
   AL_OFFER_KEYS=() AL_OFFER_VALUES=() AL_OFFER_LABELS=() AL_OFFER_AGENTS=()
   key="$AL_PLUGIN@$AL_MARKETPLACE_NAME"
-  al_offer "$key" "$key" "$AL_PLUGIN, from the AgentLayer marketplace" ""
+  al_offer "$key" "$key" "$AL_PLUGIN"$'\t'"the AgentLayer marketplace" ""
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
     al_top_plugin "$home"
     if al_plugin_for_home "$home" "$AL_TOP" && [[ $AL_PLUGIN_ENABLED == true && $AL_PLUGIN_DEV != true ]]; then
       key="$AL_TOP@$AL_PLUGIN_SOURCE"
-      al_offer "$key" "$key" "$AL_TOP, from the $AL_PLUGIN_SOURCE marketplace" "$(basename "$home")"
+      al_offer "$key" "$key" "$AL_TOP"$'\t'"the $AL_PLUGIN_SOURCE marketplace" "$(basename "$home")"
     fi
   done
-  al_ask_offers "Which marketplace does the plugin come from?" "Another marketplace: your team's, or a fork's"
+  al_ask_offers "Which marketplace does the plugin come from?" "Another marketplace"$'\t'"your team's, or a fork's"
   if ((AL_CHOICE > 1)); then
     AL_WANT=${AL_OFFER_VALUES[AL_CHOICE - 1]%@*}
     AL_SOURCE=${AL_OFFER_VALUES[AL_CHOICE - 1]#*@}
   elif ((AL_CHOICE == 0)); then
     while true; do
-      al_ask "Its GitHub repository (owner/repo):" ""
+      al_ask "What's the marketplace's GitHub repository?" "" "owner/repo"
       [[ $AL_REPLY =~ $AL_REPO_PATTERN ]] && break
       al_fail_line "\"$AL_REPLY\" isn't a repository: owner/repo, or an https URL."
     done
     AL_MARKETPLACE=$AL_REPLY
     while true; do
-      al_ask "The plugin to install from it:" "$AL_PLUGIN"
+      al_ask "Which plugin should it install from there?" "$AL_PLUGIN"
       [[ $AL_REPLY =~ $AL_PLUGIN_PATTERN ]] && break
       al_fail_line "\"$AL_REPLY\" isn't a plugin name: lowercase letters, digits and hyphens."
     done
@@ -933,30 +948,47 @@ al_pick_market() {
   fi
 }
 
-# AL_PICKED: a clone for a new agent, the usual folder, one this machine's agents run from, or another. With base, only
-# agentlayer's clones are offered. The usual folder leads only when it holds a clone, so Enter (and --list) never picks
-# an empty folder over one an agent runs from.
+# AL_PICKED: a clone or fork for a new agent: the usual folder when it holds one, one this machine's agents run from,
+# or another folder, asked for until it holds the plugin. With base, only agentlayer's clones are offered.
 al_pick_clone() {
-  local which=$1 home plugin usual="" question="Where's the plugin's clone or fork?"
+  local want=${1:-} home plugin plugins=() question="Where's the plugin's clone or fork?"
   AL_OFFER_KEYS=() AL_OFFER_VALUES=() AL_OFFER_LABELS=() AL_OFFER_AGENTS=()
-  al_is_clone "$AL_DEFAULT_CLONE" "$AL_PLUGIN" && usual=1
-  [[ -z $usual ]] || al_offer "$(al_real_path "$AL_DEFAULT_CLONE")" "$AL_DEFAULT_CLONE" "$(al_show_path "$AL_DEFAULT_CLONE") · $AL_PLUGIN" ""
+  [[ -z $want ]] || question="$AL_WANT runs on a clone of $want. Where's yours?"
+  if al_is_clone "$AL_DEFAULT_CLONE" "$AL_PLUGIN"; then
+    al_offer "$(al_real_path "$AL_DEFAULT_CLONE")" "$AL_DEFAULT_CLONE" "$(al_show_path "$AL_DEFAULT_CLONE")"$'\t'"$AL_PLUGIN" ""
+  fi
+  # A team agent runs from two clones, its own plugin's and agentlayer's, and either can start a new agent.
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
-    plugin=$AL_PLUGIN
-    [[ $which == base ]] || { al_top_plugin "$home" && plugin=$AL_TOP; }
-    if al_plugin_for_home "$home" "$plugin" && [[ $AL_PLUGIN_ENABLED == true && $AL_PLUGIN_DEV == true ]]; then
-      al_offer "$(al_real_path "$AL_PLUGIN_ROOT")" "$AL_PLUGIN_ROOT" "$(al_show_path "$AL_PLUGIN_ROOT") · $plugin" "$(basename "$home")"
+    plugins=("${want:-$AL_PLUGIN}")
+    if [[ -z $want ]]; then
+      al_top_plugin "$home"
+      [[ $AL_TOP == "$AL_PLUGIN" ]] || plugins=("$AL_TOP" "$AL_PLUGIN")
+    fi
+    for plugin in "${plugins[@]}"; do
+      if al_plugin_for_home "$home" "$plugin" && [[ $AL_PLUGIN_ENABLED == true && $AL_PLUGIN_DEV == true ]]; then
+        al_offer "$(al_real_path "$AL_PLUGIN_ROOT")" "$AL_PLUGIN_ROOT" "$(al_show_path "$AL_PLUGIN_ROOT")"$'\t'"$plugin" "$(basename "$home")"
+      fi
+    done
+  done
+  if ((${#AL_OFFER_KEYS[@]} > 0)); then
+    al_ask_offers "$question" "Another folder"
+    if ((AL_CHOICE > 0)); then
+      AL_PICKED=${AL_OFFER_VALUES[AL_CHOICE - 1]}
+      return 0
+    fi
+    question="Which folder is it in?"
+  elif [[ $AL_MODE != guide ]]; then
+    AL_PICKED=$AL_DEFAULT_CLONE
+    return 0
+  fi
+  while true; do
+    al_ask "$question" "" "its full path, or one starting with ~"
+    if [[ -n $AL_REPLY ]]; then
+      AL_PICKED=$(al_expand_home "$AL_REPLY")
+      al_is_clone "$AL_PICKED" "$want" && return 0
+      al_fail_line "There's no ${want:-plugin} clone or fork at $(al_show_path "$AL_PICKED")."
     fi
   done
-  [[ -n $usual ]] || al_offer "$AL_DEFAULT_CLONE" "$AL_DEFAULT_CLONE" "$(al_show_path "$AL_DEFAULT_CLONE") · clone $AL_PLUGIN here" ""
-  [[ $which == base ]] && question="$AL_WANT runs on a clone of $AL_PLUGIN. Where's yours?"
-  al_ask_offers "$question" "Another folder"
-  if ((AL_CHOICE > 0)); then
-    AL_PICKED=${AL_OFFER_VALUES[AL_CHOICE - 1]}
-  else
-    al_ask "The folder:" ""
-    AL_PICKED=$(al_expand_home "$AL_REPLY")
-  fi
 }
 
 path_label() {
@@ -1120,8 +1152,9 @@ choose_new_home() {
     exit 1
   fi
   if al_folder_has_files "$AL_NEW_HOME"; then
-    al_ask "$(al_show_path "$AL_NEW_HOME") already holds files. Set the agent up there anyway? (y/n)" n
-    [[ $AL_REPLY == [yY]* ]] || {
+    al_choose "$(al_show_path "$AL_NEW_HOME") already holds files. Set the agent up there anyway?" \
+      "No"$'\t'"pick another folder" "Yes, set it up there"
+    [[ $AL_CHOICE == 2 ]] || {
       al_note "Pick another folder with --name or --home, then run the guide again."
       exit 0
     }
@@ -1132,12 +1165,6 @@ choose_new_home() {
 
 AL_STEP_CLONE=""
 AL_STEP_CLONE_OF=""
-AL_STEP_CLONE_URL=""
-
-# What a clone may be: any plugin, or with a name, that plugin's repository or a fork of it.
-al_clone_sources() {
-  if [[ -n $1 ]]; then printf 'our repository, or your fork of it'; else printf "our repository, your fork of it, or your team's plugin"; fi
-}
 
 check_clone() {
   al_is_clone "$AL_STEP_CLONE" "$AL_STEP_CLONE_OF" && AL_DETAIL=$(al_show_path "$AL_STEP_CLONE") && return 0
@@ -1146,18 +1173,12 @@ check_clone() {
 }
 
 show_clone() {
-  al_para "Your copy of ${AL_STEP_CLONE_OF:-the plugin}: $(al_clone_sources "$AL_STEP_CLONE_OF"). Claude Code runs it straight from this folder, so your edits apply after /reload-plugins."
-  al_box "git clone $AL_STEP_CLONE_URL $(al_show_path "$AL_STEP_CLONE")"
+  al_para "Put your clone or fork of ${AL_STEP_CLONE_OF:-the plugin} in $(al_show_path "$AL_STEP_CLONE"), or run the guide again and pick the folder it's in."
 }
 
-# al_clone_step <title> <folder> [plugin]: the folder must hold a clone (of that plugin, when one is named). One that
-# doesn't yet is asked where to clone it from first.
+# al_clone_step <title> <folder> [plugin]: the folder must hold a clone or fork (of that plugin, when one is named).
 al_clone_step() {
-  AL_STEP_CLONE=$2 AL_STEP_CLONE_OF=${3:-} AL_STEP_CLONE_URL=$AL_REPO_URL
-  if ! al_is_clone "$AL_STEP_CLONE" "$AL_STEP_CLONE_OF"; then
-    al_ask "Clone ${AL_STEP_CLONE_OF:+$AL_STEP_CLONE_OF }from ($(al_clone_sources "$AL_STEP_CLONE_OF")):" "$AL_REPO_URL"
-    AL_STEP_CLONE_URL=$AL_REPLY
-  fi
+  AL_STEP_CLONE=$2 AL_STEP_CLONE_OF=${3:-}
   al_step "$1" required check_clone show_clone || finish
 }
 
@@ -1165,6 +1186,8 @@ al_clone_step() {
 # says what it is. A plugin built on agentlayer may want agentlayer from a clone too.
 al_resolve_source() {
   if [[ -n $AL_PATH_FROM_HOME ]]; then
+    # A path read from a home means the agents here are being checked, so a passing clone stays off the list.
+    AL_QUIET=1
     if [[ $AL_PATH_CHOICE == dev ]]; then
       al_clone_step "Your clone" "$AL_CLONE"
       al_read_clone "$AL_CLONE"
@@ -1176,7 +1199,7 @@ al_resolve_source() {
     return 0
   fi
   if [[ -z $AL_CLONE ]]; then
-    al_pick_clone main
+    al_pick_clone
     AL_CLONE=$AL_PICKED
   fi
   AL_CLONE=$(al_expand_home "$AL_CLONE")
@@ -1191,7 +1214,7 @@ al_resolve_source() {
     exit 1
   fi
   [[ $AL_WANT != "$AL_PLUGIN" && $AL_BASE_MARKET == "$AL_DEV_MARKETPLACE" ]] || return 0
-  al_pick_clone base
+  al_pick_clone "$AL_PLUGIN"
   AL_BASE_CLONE=$AL_PICKED
   al_clone_step "Your $AL_PLUGIN clone" "$AL_BASE_CLONE" "$AL_PLUGIN"
 }
@@ -1515,6 +1538,8 @@ plugin_steps_for() {
 al_agent_steps() {
   local home problem=""
   if ((AL_PENDING > 0)); then finish; fi
+  # Where the plugin comes from is the machine's, so it's settled before the agent is named.
+  al_resolve_source
   if [[ -n $AL_NAME || -n $AL_HOME || -n $AL_NEW_AGENT || -z ${AL_HOMES[*]+set} ]]; then
     choose_new_home
   fi
@@ -1534,7 +1559,6 @@ al_agent_steps() {
   else
     AL_QUIET=1 AL_SHOW_AGENTS=1
   fi
-  al_resolve_source
   if [[ -n $AL_NEW_HOME ]]; then
     AL_TARGET=$AL_NEW_HOME
     al_step "$(basename "$AL_NEW_HOME")'s folder" required check_folder show_folder || finish

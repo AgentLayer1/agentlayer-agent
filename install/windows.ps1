@@ -24,7 +24,6 @@ $Script:MarketplaceName = 'agentlayer'
 $Script:MarketplaceRepo = 'AgentLayer1/agentlayer-agent-marketplace'
 $Script:PluginPattern = '^[a-z0-9][a-z0-9-]*$'
 $Script:RepoPattern = '^([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+|https://\S+)$'
-$Script:RepoUrl = 'https://github.com/AgentLayer1/agentlayer-agent.git'
 $Script:Docs = 'https://agentlayer.one/docs/getting-started/install'
 $Script:AgentsDir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Agents'
 $Script:DefaultClone = Join-Path $HOME 'Developer' 'agentlayer-agent'
@@ -63,6 +62,11 @@ function Get-Rgb([int]$Red, [int]$Green, [int]$Blue) { if ($Script:Color) { "$([
 function Get-Channels([string]$Hex) { 1, 3, 5 | ForEach-Object { [Convert]::ToInt32($Hex.Substring($_, 2), 16) } }
 $accentChannels = @(Get-Channels $Script:ColorAccent)
 $Script:Accent = Get-Rgb @accentChannels
+$primaryChannels = @(Get-Channels $Script:ColorPrimary)
+$Script:Primary = Get-Rgb @primaryChannels
+$Script:Ask = [char]0x25C6
+$Script:Rail = [char]0x2502
+$Script:End = [char]0x2514
 $Script:Bold = if ($Script:Color) { "$([char]27)[1m" } else { '' }
 $Script:Reset = if ($Script:Color) { "$([char]27)[0m" } else { '' }
 
@@ -242,73 +246,67 @@ function Read-GuideKey {
   return [string]$key.KeyChar
 }
 
-# The picked option's number, the first being the default. Up to 9.
+# A question's first line, marked so it stands apart from the checklist; any further lines are its explanation.
+function Write-Question([string]$Question) {
+  $lines = @($Question -split "`n")
+  Write-Host ''
+  Write-Host "  $($Script:Primary)$($Script:Ask)$($Script:Reset)  $($Script:Bold)$($lines[0])$($Script:Reset)"
+  $lines | Select-Object -Skip 1 | ForEach-Object { Write-Host "  $($Script:Rail)  $_" -ForegroundColor DarkGray }
+}
+
+function Write-Rail { Write-Host "  $($Script:Rail)" -ForegroundColor DarkGray }
+
+# The line a question waits on, closing its block.
+function Write-Prompt([string]$Text) { Write-Host "  $($Script:End)  $Text " -ForegroundColor DarkGray -NoNewline }
+
+# The picked option's number, the first being the default, and q quits the guide. Up to 9. An option is
+# "label`tdetail"; the details line up in a dimmed column.
 function Read-Choice([string]$Question, [string[]]$Options) {
   if ($Script:Mode -ne 'guide') { return 1 }
-  Write-Host ''
-  Write-Host "    $Question"
-  for ($i = 0; $i -lt $Options.Count; $i++) { Write-Host "      [$($i + 1)] $($Options[$i])" }
-  $range = if ($Options.Count -eq 2) { '1 or 2' } else { "1-$($Options.Count)" }
-  Write-Host "    Choose $range (Enter for 1): " -ForegroundColor DarkGray -NoNewline
+  $rows = @($Options | ForEach-Object { , @($_ -split "`t", 2) })
+  $width = ($rows | ForEach-Object { $_[0].Length } | Measure-Object -Maximum).Maximum
+  Write-Question $Question
+  Write-Rail
+  for ($i = 0; $i -lt $rows.Count; $i++) {
+    Write-Host "  $($Script:Rail)  " -ForegroundColor DarkGray -NoNewline
+    Write-Host "$($Script:Bold)$($Script:Accent)$($i + 1)$($Script:Reset)  $($rows[$i][0].PadRight($width))   " -NoNewline
+    Write-Host $(if ($rows[$i].Count -gt 1) { $rows[$i][1] } else { '' }) -ForegroundColor DarkGray
+  }
+  Write-Rail
+  Write-Prompt "Choose $(if ($Options.Count -eq 2) { '1 or 2' } else { "1-$($Options.Count)" }) (Enter for 1, q to quit):"
   while ($true) {
     $key = Read-GuideKey
     if ($null -eq $key -or $key -eq '') { Write-Host '1'; return 1 }
+    if ($key -eq 'q') { Write-Host 'q'; Stop-Guide }
     if ($key -match '^[1-9]$' -and [int]$key -le $Options.Count) { Write-Host $key; return [int]$key }
-  }
-}
-
-function Write-MenuOptions([object[]]$Options) {
-  foreach ($option in $Options) {
-    Write-Host "    $($Script:Bold)$($Script:Accent)$($option[0])$($Script:Reset)  $($Script:Bold)$($option[1].PadRight(20))$($Script:Reset) " -NoNewline
-    Write-Host $option[2] -ForegroundColor DarkGray
   }
 }
 
 # Asked only when the parameters haven't already said what to do. Returns agent, new, prereqs or check.
 # With agents already here, Enter stays the safe choice: checking them, never starting a new one.
 function Read-Menu([string[]]$Homes = @()) {
-  Write-Host ''
   if ($Homes.Count) {
     $names = ($Homes | ForEach-Object { Split-Path $_ -Leaf }) -join ', '
-    Write-Host $(if ($Homes.Count -eq 1) { "  You have one agent: $names." } else { "  You have $($Homes.Count) agents: $names." })
-    Write-Host ''
+    $have = if ($Homes.Count -eq 1) { "You have one agent: $names." } else { "You have $($Homes.Count) agents: $names." }
+    $choice = Read-Choice "What would you like to do?`n$have" @(
+      "Check my agents`tfixes anything missing, then shows how to start each one",
+      "Set up a new agent`tasks where its plugin comes from, then its name")
+    return @('agent', 'new')[$choice - 1]
   }
-  Write-Host '  What would you like to do?'
-  Write-Host ''
-  if ($Homes.Count) {
-    Write-MenuOptions @(
-      @('1', 'Check my agents', 'fixes anything missing, then shows how to start each one'),
-      @('2', 'Set up a new agent', 'asks its name, then its folder and plugin'),
-      @('q', 'Quit', ''))
-    Write-Host ''
-    Write-Host '    Press 1, 2 or q (Enter for 1): ' -ForegroundColor DarkGray -NoNewline
-    while ($true) {
-      $key = Read-GuideKey
-      if ($null -eq $key -or $key -eq '' -or $key -eq '1') { Write-Host '1'; return 'agent' }
-      if ($key -eq '2') { Write-Host '2'; return 'new' }
-      if ($key -eq 'q') { Write-Host 'q'; Stop-Guide }
-    }
-  }
-  Write-MenuOptions @(
-    @('1', 'Set up an agent', "the tools, then the agent's folder and plugin"),
-    @('2', 'Prepare this PC', 'only the apps and tools, ready for an agent later'),
-    @('3', 'Check this PC', "a list of what's done and what's left"),
-    @('q', 'Quit', ''))
-  Write-Host ''
-  Write-Host '    Press 1, 2, 3 or q (Enter for 1): ' -ForegroundColor DarkGray -NoNewline
-  while ($true) {
-    $key = Read-GuideKey
-    if ($null -eq $key -or $key -eq '' -or $key -eq '1') { Write-Host '1'; return 'agent' }
-    if ($key -eq '2') { Write-Host '2'; return 'prereqs' }
-    if ($key -eq '3') { Write-Host '3'; return 'check' }
-    if ($key -eq 'q') { Write-Host 'q'; Stop-Guide }
-  }
+  $choice = Read-Choice 'What would you like to do?' @(
+    "Set up an agent`tthe tools, then the agent's folder and plugin",
+    "Prepare this PC`tonly the apps and tools, ready for an agent later",
+    "Check this PC`ta list of what's done and what's left")
+  @('agent', 'prereqs', 'check')[$choice - 1]
 }
 
-function Read-Answer([string]$Question, [string]$Default) {
+# A typed answer, the default when left empty. The prompt line shows the hint in brackets, or "Enter for <default>"
+# when there's a default.
+function Read-Answer([string]$Question, [string]$Default, [string]$Hint = '') {
   if ($Script:Mode -ne 'guide') { return $Default }
-  Write-Host ''
-  Write-Host $(if ($Default) { "    $Question [$Default] " } else { "    $Question " }) -NoNewline
+  if ($Default) { $Hint = "Enter for $Default" }
+  Write-Question $Question
+  Write-Prompt $(if ($Hint) { "($Hint)" } else { '' })
   $reply = if ([Console]::IsInputRedirected) { [Console]::In.ReadLine() } else { Read-Host }
   # With no default to fall back on, a closed input would ask forever.
   if ($null -eq $reply -and -not $Default) { Stop-Guide }
@@ -532,7 +530,7 @@ function Add-Offer([System.Collections.ArrayList]$Offers, [string]$Key, [string]
 # The picked offer, or $null for the last option ("another").
 function Read-Offer([string]$Question, [System.Collections.ArrayList]$Offers, [string]$Another) {
   $shown = @($Offers | Select-Object -First 8)
-  $labels = @($shown | ForEach-Object { if ($_.Agents.Count) { "$($_.Label) (as $($_.Agents -join ', '))" } else { $_.Label } }) + $Another
+  $labels = @($shown | ForEach-Object { if ($_.Agents.Count) { "$($_.Label) · used by $($_.Agents -join ', ')" } else { $_.Label } }) + $Another
   $choice = Read-Choice $Question $labels
   if ($choice -le $shown.Count) { $shown[$choice - 1] } else { $null }
 }
@@ -542,44 +540,57 @@ function Read-Market([string[]]$Homes) {
   # Outside the guide the first option is taken unasked, so the agents' marketplaces would be read for nothing.
   if ($Script:Mode -ne 'guide') { return }
   $offers = [System.Collections.ArrayList]::new()
-  Add-Offer $offers "$($Script:Plugin)@$($Script:MarketplaceName)" "$($Script:Plugin)@$($Script:MarketplaceName)" "$($Script:Plugin), from the AgentLayer marketplace" ''
+  Add-Offer $offers "$($Script:Plugin)@$($Script:MarketplaceName)" "$($Script:Plugin)@$($Script:MarketplaceName)" "$($Script:Plugin)`tthe AgentLayer marketplace" ''
   foreach ($folder in $Homes) {
     $top = Get-TopPlugin $folder
     $copy = Get-PluginFor $folder $top
     if ($copy -and $copy.Enabled -and -not $copy.Dev) {
-      Add-Offer $offers "$top@$($copy.Source)" "$top@$($copy.Source)" "$top, from the $($copy.Source) marketplace" (Split-Path $folder -Leaf)
+      Add-Offer $offers "$top@$($copy.Source)" "$top@$($copy.Source)" "$top`tthe $($copy.Source) marketplace" (Split-Path $folder -Leaf)
     }
   }
-  $picked = Read-Offer 'Which marketplace does the plugin come from?' $offers "Another marketplace: your team's, or a fork's"
+  $picked = Read-Offer 'Which marketplace does the plugin come from?' $offers "Another marketplace`tyour team's, or a fork's"
   if ($picked -and $picked.Key -eq $offers[0].Key) { return }
   if ($picked) { $Script:Want, $Script:Source = $picked.Value.Split('@'); return }
-  while (($answer = Read-Answer 'Its GitHub repository (owner/repo):' '') -notmatch $Script:RepoPattern) {
+  while (($answer = Read-Answer "What's the marketplace's GitHub repository?" '' 'owner/repo') -notmatch $Script:RepoPattern) {
     Write-Host "  `"$answer`" isn't a repository: owner/repo, or an https URL." -ForegroundColor Red
   }
   $Script:Repo = $answer
-  while (($answer = Read-Answer 'The plugin to install from it:' $Script:Plugin) -notmatch $Script:PluginPattern) {
+  while (($answer = Read-Answer 'Which plugin should it install from there?' $Script:Plugin) -notmatch $Script:PluginPattern) {
     Write-Host "  `"$answer`" isn't a plugin name: lowercase letters, digits and hyphens." -ForegroundColor Red
   }
   $Script:Want = $answer
 }
 
-# A clone for a new agent: the usual folder, one this PC's agents run from, or another. With Base, only agentlayer's
-# clones are offered. The usual folder leads only when it holds a clone.
-function Read-CloneFolder([string[]]$Homes, [switch]$Base) {
+# A clone or fork for a new agent: the usual folder when it holds one, one this PC's agents run from, or another folder,
+# asked for until it holds the plugin. With a plugin named, only that plugin's clones are offered.
+function Read-CloneFolder([string[]]$Homes, [string]$Want = '') {
   $offers = [System.Collections.ArrayList]::new()
+  $question = if ($Want) { "$($Script:Want) runs on a clone of $Want. Where's yours?" } else { "Where's the plugin's clone or fork?" }
   $usual = $Script:DefaultClone
-  $usualCloned = Test-Clone $usual $Script:Plugin
-  if ($usualCloned) { Add-Offer $offers (Get-RealPath $usual) $usual "$usual · $($Script:Plugin)" '' }
+  if (Test-Clone $usual $Script:Plugin) { Add-Offer $offers (Get-RealPath $usual) $usual "$usual`t$($Script:Plugin)" '' }
+  # A team agent runs from two clones, its own plugin's and agentlayer's, and either can start a new agent.
   foreach ($folder in $Homes) {
-    $plugin = if ($Base) { $Script:Plugin } else { Get-TopPlugin $folder }
-    $copy = Get-PluginFor $folder $plugin
-    if ($copy -and $copy.Enabled -and $copy.Dev) { Add-Offer $offers (Get-RealPath $copy.Root) $copy.Root "$($copy.Root) · $plugin" (Split-Path $folder -Leaf) }
+    $plugins = if ($Want) { @($Want) } else { @(Get-TopPlugin $folder) + $Script:Plugin | Select-Object -Unique }
+    foreach ($plugin in $plugins) {
+      $copy = Get-PluginFor $folder $plugin
+      if ($copy -and $copy.Enabled -and $copy.Dev) { Add-Offer $offers (Get-RealPath $copy.Root) $copy.Root "$($copy.Root)`t$plugin" (Split-Path $folder -Leaf) }
+    }
   }
-  if (-not $usualCloned) { Add-Offer $offers $usual $usual "$usual · clone $($Script:Plugin) here" '' }
-  $question = if ($Base) { "$($Script:Want) runs on a clone of $($Script:Plugin). Where's yours?" } else { "Where's the plugin's clone or fork?" }
-  $picked = Read-Offer $question $offers 'Another folder'
-  if ($picked) { return $picked.Value }
-  [IO.Path]::GetFullPath((Read-Answer 'The folder:' '') -replace '^~', $HOME)
+  if ($offers.Count) {
+    $picked = Read-Offer $question $offers 'Another folder'
+    if ($picked) { return $picked.Value }
+    $question = 'Which folder is it in?'
+  } elseif ($Script:Mode -ne 'guide') {
+    return $usual
+  }
+  while ($true) {
+    $answer = Read-Answer $question '' 'its full path, or one starting with ~'
+    if ($answer) {
+      $folder = [IO.Path]::GetFullPath($answer -replace '^~', $HOME)
+      if (Test-Clone $folder $Want) { return $folder }
+      Write-Host "  There's no $(if ($Want) { $Want } else { 'plugin' }) clone or fork at $folder." -ForegroundColor Red
+    }
+  }
 }
 
 # Playwright writes INSTALLATION_COMPLETE last, so a browser folder without it is an interrupted download. The web
@@ -646,15 +657,10 @@ function Format-Path([string]$Path) {
   "'" + ($Path -replace "'", "''") + "'"
 }
 
-# The folder must hold a clone (of that plugin, when one is named). One that doesn't yet is asked where to clone it from
-# first; the guide stops there until it does.
+# The folder must hold a clone or fork (of that plugin, when one is named); the guide stops there until it does.
 function Invoke-CloneStep([string]$Title, [string]$Folder, [string]$Plugin = '') {
-  $sources = if ($Plugin) { 'our repository, or your fork of it' } else { "our repository, your fork of it, or your team's plugin" }
-  $url = $Script:RepoUrl
-  if (-not (Test-Clone $Folder $Plugin)) { $url = Read-Answer "Clone $(if ($Plugin) { "$Plugin " })from ($sources):" $Script:RepoUrl }
   $null = Invoke-Step $Title 'required' { $Script:Detail = $Folder; Test-Clone $Folder $Plugin } {
-    Write-Para "Your copy of $(if ($Plugin) { $Plugin } else { 'the plugin' }): $sources. Claude Code runs it straight from this folder."
-    Write-Box @("git clone $url $(Format-Path $Folder)")
+    Write-Para "Put your clone or fork of $(if ($Plugin) { $Plugin } else { 'the plugin' }) in $Folder, or run the guide again and pick the folder it's in."
   }
   if ($Script:Pending) { Complete-Guide }
 }
@@ -843,8 +849,8 @@ function Invoke-Guide {
   }
   if (-not $Script:PathChoice) {
     $choice = Read-Choice 'How will you use AgentLayer?' @(
-      'Use the agent: the plugin from a marketplace (recommended)',
-      'Develop the plugin: a local clone or fork of agentlayer, or of a plugin built on it')
+      "Use the agent`tthe plugin from a marketplace (recommended)",
+      "Develop the plugin`ta clone or fork of agentlayer, or of a plugin built on it")
     $Script:PathChoice = if ($choice -eq 2) { 'dev' } else { 'marketplace' }
   }
   $dev = $Script:PathChoice -eq 'dev'
@@ -910,6 +916,32 @@ function Invoke-Guide {
   Write-Para "Windows has no sandbox for the agent's shell commands, so it asks before running them. WSL2 is the alternative: in it, the curl line from the docs sets up a Linux agent."
   if ($Script:Goal -eq 'prereqs') { Complete-Prereqs }
 
+  # Where the plugin comes from is the machine's, so it's settled before the agent is named: for a path chosen here, a
+  # marketplace, or a clone, which says what it is. A plugin built on agentlayer may want agentlayer from a clone too.
+  # A path read from a home means the agents here are being checked, so a passing clone stays off the list.
+  if ($Script:PathFromHome) {
+    $Script:Quiet = $true
+    if ($dev) {
+      Invoke-CloneStep 'Your clone' $Script:CloneFolder
+      Read-Clone $Script:CloneFolder
+    }
+  } elseif ($dev) {
+    if (-not $Script:CloneFolder) { $Script:CloneFolder = Read-CloneFolder $homes }
+    Invoke-CloneStep 'Your clone' $Script:CloneFolder
+    Read-Clone $Script:CloneFolder
+    if ($Team -and $Script:Want -ne $Team) { Write-Host "  $($Script:CloneFolder) is a clone of $($Script:Want), not $Team." -ForegroundColor Red; exit 1 }
+    if (-not $Script:BaseMarket) {
+      Write-Host "  $($Script:CloneFolder) holds $($Script:Want), which isn't built on $($Script:Plugin): its dev marketplace doesn't list $($Script:Plugin) as a dependency." -ForegroundColor Red
+      exit 1
+    }
+    if ($Script:Want -ne $Script:Plugin -and $Script:BaseMarket -eq $Script:DevMarketplace) {
+      $Script:BaseClone = Read-CloneFolder $homes $Script:Plugin
+      Invoke-CloneStep "Your $($Script:Plugin) clone" $Script:BaseClone $Script:Plugin
+    }
+  } elseif (-not $sourceGiven) {
+    Read-Market $homes
+  }
+
   $newHome = ''
   if ($Name -or $HomeFolder -or $Script:NewAgent -or $homes.Count -eq 0) {
     if ($HomeFolder) { $newHome = [IO.Path]::GetFullPath($HomeFolder) }
@@ -935,7 +967,7 @@ function Invoke-Guide {
       if ($problem) { Write-Host "  $problem" -ForegroundColor Red; exit 1 }
       # A folder holding only .claude, from a run that stopped after the plugin step, counts as empty.
       $files = @(Get-ChildItem -Force $newHome -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne '.claude' })
-      if ($files.Count -and (Read-Answer "$newHome already holds files. Set the agent up there anyway? (y/n)" 'n') -notmatch '^[yY]') {
+      if ($files.Count -and (Read-Choice "$newHome already holds files. Set the agent up there anyway?" @("No`tpick another folder", 'Yes, set it up there')) -ne 2) {
         Write-Para 'Pick another folder with -Name or -HomeFolder, then run the guide again.'
         exit 0
       }
@@ -949,26 +981,6 @@ function Invoke-Guide {
   } else {
     $Script:Quiet = $true
     $Script:ShowAgents = $homes
-  }
-  # Where the plugin comes from, for a path chosen here rather than read from a home: a marketplace, or a clone, which
-  # says what it is. A plugin built on agentlayer may want agentlayer from a clone too.
-  if ($dev) {
-    if (-not $Script:CloneFolder) { $Script:CloneFolder = if ($Script:PathFromHome) { $Script:DefaultClone } else { Read-CloneFolder $homes } }
-    Invoke-CloneStep 'Your clone' $Script:CloneFolder
-    Read-Clone $Script:CloneFolder
-  }
-  if ($dev -and -not $Script:PathFromHome) {
-    if ($Team -and $Script:Want -ne $Team) { Write-Host "  $($Script:CloneFolder) is a clone of $($Script:Want), not $Team." -ForegroundColor Red; exit 1 }
-    if (-not $Script:BaseMarket) {
-      Write-Host "  $($Script:CloneFolder) holds $($Script:Want), which isn't built on $($Script:Plugin): its dev marketplace doesn't list $($Script:Plugin) as a dependency." -ForegroundColor Red
-      exit 1
-    }
-    if ($Script:Want -ne $Script:Plugin -and $Script:BaseMarket -eq $Script:DevMarketplace) {
-      $Script:BaseClone = Read-CloneFolder $homes -Base
-      Invoke-CloneStep "Your $($Script:Plugin) clone" $Script:BaseClone $Script:Plugin
-    }
-  } elseif (-not $dev -and -not $sourceGiven -and -not $Script:PathFromHome) {
-    Read-Market $homes
   }
 
   $targets = if ($newHome) { @($newHome) } else { $homes }
