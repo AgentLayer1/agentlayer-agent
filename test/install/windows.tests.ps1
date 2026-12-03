@@ -280,7 +280,8 @@ Test-Case 'with an agent here, the menu names it and Enter checks it' {
 
 Test-Case '2 beside an agent asks for a new name and guides its folder' {
   $machine = New-SetUpMachine
-  $run = Invoke-Scenario $machine $all '' '2Ada'
+  $run = Invoke-Scenario $machine $all '' "2`n`nAda"
+  Assert-Contains $run.Out 'How will you use AgentLayer?'
   Assert-Contains $run.Out 'What should your new agent be called?'
   Assert-NotContains $run.Out '[Oppi]'
   Assert-Contains $run.Out "Ada's folder"
@@ -290,7 +291,7 @@ Test-Case '2 beside an agent asks for a new name and guides its folder' {
 
 Test-Case 'a name an agent already has is refused for a new one' {
   $machine = New-SetUpMachine
-  $run = Invoke-Scenario $machine $all '' '2Oppi'
+  $run = Invoke-Scenario $machine $all '' "2`n`nOppi"
   Assert-Contains $run.Out 'Oppi is already an agent: pick another name.'
   Assert-Contains $run.Out 'Stopped here.'
   Assert-Equal $run.Code 0
