@@ -11,13 +11,13 @@
  * Usage: context-weight.ts [--home <dir>] [--record]   (--home: else the agent's home variable, else the cwd)
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { relative, resolve, sep } from 'node:path';
 
 const args = process.argv.slice(2);
 const homeFlag = args.indexOf('--home') === -1 ? undefined : args[args.indexOf('--home') + 1];
 // The config module resolves the home from AGENT_HOME, so an explicit --home is exported before it loads.
 if (homeFlag) process.env.AGENT_HOME = resolve(homeFlag);
-const { CONTEXT, FOLDERS } = await import('../../../src/config');
+const { CONTEXT, FILES, FOLDERS } = await import('../../../src/config');
 const { agentHomePath, isAgentHome } = await import('../../../src/shared/env');
 const { todayDate } = await import('../../../src/shared/date');
 const { importedStack, injectedStack } = await import('../../../src/shared/weight');
@@ -45,7 +45,7 @@ const sizes = (stack: typeof claude): Sizes =>
   Object.fromEntries(stack.files.map((file) => [relative(FOLDERS.HOME, file.path).split(sep).join('/'), file.bytes]));
 const now: Weights = { date: todayDate(), claude: sizes(claude), codex: sizes(codex) };
 
-const reviewPath = join(FOLDERS.DATA, 'review.json');
+const reviewPath = FILES.REVIEW;
 // Null when the watermark won't parse as an object: `--record` then leaves it for the operator.
 const review = ((): Record<string, unknown> | null => {
   if (!existsSync(reviewPath)) {

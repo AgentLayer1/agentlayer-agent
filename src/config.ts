@@ -260,6 +260,10 @@ export const FILES = {
   get CADENCE() {
     return resolve(dataRoot(), 'cadence.json');
   },
+  /** The self-review watermark: what each pass settled, retired or counts, and when it last ran (sync reads it). */
+  get REVIEW() {
+    return resolve(dataRoot(), 'review.json');
+  },
   /** The home's projects and tasks as one model (work/model.ts), rewritten when the work changes. */
   get WORK() {
     return resolve(dataRoot(), 'work.json');

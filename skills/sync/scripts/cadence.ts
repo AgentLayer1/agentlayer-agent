@@ -35,7 +35,7 @@ const readJson = <T>(path: string): T | null => {
 
 const dataDir = dataDirOf(home);
 const cadence = readJson<Record<string, string>>(join(dataDir, "cadence.json")) ?? {};
-const selfReview = readJson<ReviewWatermark>(join(dataDir, "review.json")) ?? {};
+const selfReview = readJson<ReviewWatermark>(FILES.REVIEW) ?? {};
 
 const now = new Date();
 const parseDate = (value: string | undefined): Date | null =>

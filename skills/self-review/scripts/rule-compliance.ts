@@ -50,7 +50,7 @@ const reviewFlag = flag('review');
 const homeFeedback = async (): Promise<string | null> =>
   transcriptsFlag ? null : (await import('../../../src/config')).FILES.FEEDBACK;
 const homeReview = async (): Promise<string | null> =>
-  transcriptsFlag ? null : join((await import('../../../src/config')).FOLDERS.DATA, 'review.json');
+  transcriptsFlag ? null : (await import('../../../src/config')).FILES.REVIEW;
 
 const transcripts = transcriptsFlag ? resolve(transcriptsFlag) : await transcriptsFor();
 const feedback = feedbackFlag ? resolve(feedbackFlag) : await homeFeedback();

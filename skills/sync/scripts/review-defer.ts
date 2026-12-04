@@ -1,9 +1,8 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { FILES } from '../../../src/config';
 import { todayDate } from '../../../src/shared/date';
 import { agentHomePath, isAgentHome } from '../../../src/shared/env';
-import { dataDirOf } from '../../../src/shared/naming';
 import { writeFileAtomic } from '../../../src/shared/utils';
 
 /**
@@ -27,7 +26,7 @@ if (!isAgentHome(home)) {
   process.exit(1);
 }
 
-const file = join(dataDirOf(home), 'review.json');
+const file = FILES.REVIEW;
 // A missing watermark starts empty; a damaged one is left alone, since it holds the restore pointers.
 const current = ((): Record<string, unknown> => {
   if (!existsSync(file)) {

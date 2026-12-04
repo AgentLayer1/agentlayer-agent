@@ -20,7 +20,7 @@ if (homeFlag) {
 }
 // Read-only means no log file either: a scanner warning would otherwise write into the home.
 process.env.AGENT_LOG_FILE = 'off';
-const { FOLDERS } = await import('../../../src/config');
+const { FILES, FOLDERS } = await import('../../../src/config');
 const { agentHomePath, isAgentHome } = await import('../../../src/shared/env');
 const { daysBetween, todayDate } = await import('../../../src/shared/date');
 const { hashBuffer, splitFrontmatter } = await import('../../../src/knowledge/utils');
@@ -55,7 +55,7 @@ interface Watermark {
 }
 const watermark: Watermark = (() => {
   try {
-    return JSON.parse(readTextIfExists(join(FOLDERS.DATA, 'review.json')) || '{}') as Watermark;
+    return JSON.parse(readTextIfExists(FILES.REVIEW) || '{}') as Watermark;
   } catch {
     return {};
   }

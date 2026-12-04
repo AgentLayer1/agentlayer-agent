@@ -7,7 +7,7 @@
  *
  * Usage: feedback-digest.ts [--home <dir>] [--full]   (--home: else the agent's home variable, else the cwd)
  */
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { contentWords, feedbackEntries, type FeedbackEntry } from '../../../src/knowledge/feedback-keys';
 import { readTextIfExists } from '../../../src/shared/text';
 import { truncate } from '../../../src/status/format';
@@ -104,16 +104,15 @@ if (import.meta.main) {
   const homeFlag = args.indexOf('--home') === -1 ? undefined : args[args.indexOf('--home') + 1];
   if (homeFlag) process.env.AGENT_HOME = resolve(homeFlag);
   process.env.AGENT_LOG_FILE = 'off';
-  const { FILES, FOLDERS } = await import('../../../src/config');
+  const { FILES } = await import('../../../src/config');
   const { agentHomePath, isAgentHome } = await import('../../../src/shared/env');
   if (!isAgentHome(agentHomePath())) {
     console.error(`not an agent home: ${agentHomePath()}`);
     process.exit(2);
   }
-  const reviewPath = join(FOLDERS.DATA, 'review.json');
   const lastProcessed = (() => {
     try {
-      const value = (JSON.parse(readTextIfExists(reviewPath)) as { lastProcessed?: unknown }).lastProcessed;
+      const value = (JSON.parse(readTextIfExists(FILES.REVIEW)) as { lastProcessed?: unknown }).lastProcessed;
       return typeof value === 'string' ? value : null;
     } catch {
       return null;
