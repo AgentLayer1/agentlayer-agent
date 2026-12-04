@@ -37,6 +37,7 @@ Read every surface where corrections and decay actually show up.
 9. Prior cycle reports: `<HOME>/reports/briefings/*self-review*.md`. These are the cycle count: a theme named in two prior reports is in its third cycle.
 10. `$PLUGIN_ROOT/skills/`: what's installed, so Track C never proposes something already covered.
 11. `<HOME>/.state/review.json`, the watermark. Feedback and session entries dated on or before `lastProcessed` are already triaged; re-open one only if it recurred after that date. Rules in `confirmedWorking` are validated; don't re-propose them unless violated since. Entries in `retired` were removed on trial; any violation after their date means restore them (Step 2). Absent file = first run: process everything. `--full` ignores `lastProcessed` for the feedback log and re-triages every entry: run it when the watermark may have closed rules that were never promoted.
+12. Begin's `rule-compliance.ts` output: `regressions` and `rules` (a counted rule with violations since it graduated is present-but-violated, whatever the feedback log says), and `retryLoops`. A loop is a failure no one said out loud. Read the session it names before using it; a loop on the same tool or program in two sessions is a theme: usually a missing capability or a host gap (Track B), sometimes a rule that sends the agent the wrong way.
 
 ## Step 2 — Prune pass
 
@@ -77,6 +78,8 @@ When only one rule inside a broader theme moved (the rest of the theme still ear
 
 **The home must already hold the rule when the marker is written.** Put it on the home's own surface (`<HOME>/AGENTS.md`, `SOUL.md`, `USER.md`) in this run. A Track D edit to `templates/` does not count on its own: it reaches an existing home only after a release and an upgrade, and until then the next compile would drop the Learnings copy with nothing loaded in its place.
 
+**A rule a tool call shows gets counted when it graduates.** When following or breaking the rule leaves a trace in a tool call (a command shape, a flag, a path written to), add a `counted` entry to the watermark (Step 6) in the same run: `{ slug, tool, when, match, since }`. `tool` is the tool's name (default `Bash`), `match` a regex over the command (or the call's input as JSON for another tool), `since` the graduation date. With `when`, the calls matching `when` must also match `match` (a commit must use `-F`); without it, `match` is forbidden (a write under the host's memory folder). Test both patterns against one real call that follows the rule and one that breaks it before writing the entry. From then on Begin counts the rule every sitting, so it is checked before a correction says it broke.
+
 The next compile drops the theme (or the one rule) from Learnings and brings it back only if a later correction shows it broke. Quoting the rule is what lets the compiler match a later correction to it; a later correction that names neither the rule nor the action stays undecidable, which is why Step 1 also greps sessions for each graduated rule's own words. Retirements need no marker: they touch prompt surfaces only, and the watermark carries them.
 
 **A Learnings bullet over 250 characters is a backlog.** The compile keeps such a bullet word for word and waits for this pass. Split it into its rules and decide each one: move it to the surface that should hold it (the manual, SOUL, USER, or a Track B plan when only a hook will hold it), or let it go because something already holds it, with a `graduated-rule:` marker either way. When every rule in the bullet has been decided, write the `graduated:` marker and the next compile drops the bullet.
@@ -87,13 +90,14 @@ Present the manifest grouped by class, with bytes saved per item. For each item:
 
 For each candidate theme:
 
-- **Instances**: every distinct correction, as `date · source · brief quote`. Quote the raw entry, not the synth.
+- **Instances**: every distinct correction, as `date · source · brief quote`. Quote the raw entry, not the synth. One incident counts once: the same correction found in the feedback log, a session and a task thread is one instance (match on the session id a keyed entry carries, else the day and the quote), and instances are counted in distinct sessions, so one bad afternoon is one signal, not three.
 - **Escalation language**: "never", "stop", "across the board", "again", "still". Mark severity.
 - **Cycle count**: prior cycle reports that named it (Step 1.9). Cycle 3+ means earlier fixes didn't stick.
 - **Coverage audit**: grep the prompt surface (Step 1.5), `$PLUGIN_ROOT/skills/*/SKILL.md`, `<HOME>/knowledge/concepts/*.md`, and the plugin's TS source for runtime guards. Classify: **missing** / **buried** / **present-but-violated** / **present-and-working**.
 - **Violations after fix**: count violations after the fix's commit or cycle date. Zero = working (add to `confirmedWorking`). One or more = it didn't stick.
+- **What the verdict rests on**: *written* (the rule is on a surface; that proves it is installed, not obeyed), *quiet* (no correction since the fix), *counted* (a `counted` rule at zero violations over enough calls) or *replayed* (`replay.ts`). The report names it beside every present-and-working verdict; a *written* or *quiet* one on a rule a tool call shows gets a `counted` entry proposed.
 
-Rank by `severity × instances × cycles`. Drop anything with fewer than two independent signals, or that's present and working, with one exception: a single entry the operator phrased as a standing rule ("remember", "from now on", "always", "never", "going forward") is eligible on its own. "Present and working" is judged on this home only; whether the plugin has the rule is Track E's question, not a reason to drop it here. If nothing clears the bar, say so and skip to Step 5 with just the prune results.
+Rank by `severity × instances × cycles`. Drop anything with fewer than two independent signals (two sessions), or that's present and working, with one exception: a single entry the operator phrased as a standing rule ("remember", "from now on", "always", "never", "going forward") is eligible on its own. "Present and working" is judged on this home only; whether the plugin has the rule is Track E's question, not a reason to drop it here. If nothing clears the bar, say so and skip to Step 5 with just the prune results.
 
 ## Step 4 — Propose 1–5 changes
 
@@ -105,6 +109,7 @@ Rank by `severity × instances × cycles`. Drop anything with fewer than two ind
 | Generic, useful to every user of the plugin | **Promote upstream** (Track D), after a framing audit. |
 | Present in this home, missing from the templates (from `template-drift.ts`) | **Promote upstream** (Track E), after the same framing audit. |
 | A recurring multi-step procedure (3+ instances) | **Skill** (Track C). |
+| A retry loop on one tool or program in two or more sessions (Step 1.12) | **Tool gap**: a Track B plan for the missing capability, or a host capability row when the host can't do it. A rule only when the loop came from the agent ignoring one. |
 
 **Track A: home prompt edits.** For each: the target path, the current text (read it, quote it), the proposed text, the coverage state, and one sentence on why this surface.
 
@@ -168,8 +173,11 @@ Then hand Finish this watermark update for `<HOME>/.state/review.json`. Finish w
   "confirmedWorking": ["<rule slug>"],
   "watching": ["<theme slug>"],
   "personal": ["<file>#<section>: <first words of the line>"],
-  "retired": [{ "slug": "<rule slug>", "date": "<today>", "from": "<path>#<section>", "checks": 0, "report": "<relPath of the cycle report holding the removed text>" }]
+  "retired": [{ "slug": "<rule slug>", "date": "<today>", "from": "<path>#<section>", "checks": 0, "report": "<relPath of the cycle report holding the removed text>" }],
+  "counted": [{ "slug": "<rule slug>", "tool": "Bash", "when": "<regex, optional>", "match": "<regex>", "since": "<graduation date>" }]
 }
 ```
+
+`counted` entries stay while their rule is on a prompt surface; drop one with its rule, and fix one whose `rules` row reports an `error`.
 
 `confirmedWorking` takes rules validated by a success signal or zero violations after their fix; carry prior entries forward and drop one only when it's been violated since. A slug lives in at most one list: retiring a rule removes it from `confirmedWorking` and `watching`; restoring it puts it back in neither. `retired` holds each trial retirement, with `checks` counting the later runs that looked for a recurrence and found none, until Step 2 restores it or makes it permanent. Sync reads `lastRun` for its cadence nudge, and `checks` only advances here, so this write happens every run, even one with no report.

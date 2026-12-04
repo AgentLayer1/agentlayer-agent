@@ -26,7 +26,18 @@ When sync handed this pass a list of the flywheel's stalled tasks (sync step 13)
 
 ## Step 2 — Verify before asking
 
-The script only detects. Before an item becomes a question, check it against the machine so the question carries real evidence:
+The script only detects. Before an item becomes a question, check it against the machine so the question carries real evidence.
+
+**Age nominates an item; why it would go false decides the check.** Name the cause first, then run the check that answers it:
+
+| Cause | Check |
+|---|---|
+| The world moved (a status, a count, a version, a balance) | Read the live value: git, the task, the file, the account's latest statement |
+| A later decision replaced it | Find that decision in Recent Decisions, the archive, or a later session |
+| A tool, host or model changed | Test the claim against the current version; a change is a reason to test, not proof it is obsolete |
+| Still true, no longer matters | Look for a task, session or article that still leans on it |
+
+A value that changes faster than the brain is refreshed (an ahead-by count, a ticket list, a balance) is stale by design wherever it is copied: recommend **Point to the source**, whatever its age. When the check can't be run (the source is unreachable, the answer needs the operator), ask it as is and say what would settle it.
 
 - **Tasks.** `task_get` the ones you'll ask about; read the last thread entries. Say what you found ("last thread entry 06-12: waiting on the quote"), not just the age. For `activeOld`, ask about slow progress only when the thread shows it.
 - **Memory lines.** A line with `signal: none` is asked only when checking it turns something up: a status the machine contradicts, a dead path or name, a fact a later session overtook. Otherwise leave it alone; Key Context lines rarely name a task, so this is how their facts get checked. For `closed`, confirm the task status. For Pending, check the artifact or task it names: a Pending item already done is a Drop with the receipt. For a status claim ("unpushed", "pending", a version), check the current state (git, the file, the latest session that mentions it) before asking.
@@ -61,7 +72,7 @@ Ask 4 questions per call (`AskUserQuestion` under Claude Code; a numbered list p
 | Stale or dormant task | **Keep, this month** → `task_update` with `horizon: "month"` · **Park** → `priority: "P3"`, `due: ""` · **Cancel** → `status: "cancelled"` · **Already done** → `task_close`; a `blocked` task gets `status: "active"` first, since blocked can't go straight to done |
 | Old task, still active | **Keep** → no task change; recorded in Step 4 · **Park** (as above) · **Split** → draft the follow-up tasks in chat; `task_create` them only on a second yes |
 | Dormant project | **Keep** · **Pause** → one status line at the top of its README, and offer Park for its open tasks · **Archive** → after the interview, run the project skill's archive playbook |
-| Memory line | **Drop** · **Keep** · **Rewrite** (the operator's words, or your draft they approve) |
+| Memory line | **Drop** · **Keep** · **Rewrite** (the operator's words, or your draft they approve) · **Point to the source** → keep the line's point and replace the copied value with where it is read (the command, the task id, the file), checked to work before it is written |
 | Open Question | **Answer** → apply the answer to the question's source; the next sync's gap pass drops the question · **No longer relevant** → correct or remove the stale fact at its source · **Keep** |
 | Decision | **Promote** → write it into the named article, with the date · **Leave it archived** |
 | Article | **Rewrite** → apply your draft built from the contradictions · **Still accurate** · **Delete the section** (or the article, updating `knowledge/index.md`) |
@@ -89,7 +100,7 @@ Add an `asked` entry for each **Keep** or **Still accurate** that changes nothin
 
 Give the shared wrap (SKILL.md, Finish) a `## Brain` section:
 
-- the decisions by kind with counts (kept, parked, cancelled, closed, dropped, rewritten, promoted, refreshed, unpinned, deleted), tallied from what landed (the task files and `asked` entries written this sitting), never from a running count;
+- the decisions by kind with counts (kept, parked, cancelled, closed, dropped, rewritten, pointed to the source, promoted, refreshed, unpinned, deleted), tallied from what landed (the task files and `asked` entries written this sitting), never from a running count;
 - how many items are still waiting, and how old the oldest one is;
 - promotions with their target articles;
 - projects handed to archive;
