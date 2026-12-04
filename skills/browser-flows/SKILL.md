@@ -74,19 +74,20 @@ A flow resolves each field `params.x ?? process.env.SECRET ?? config.x ?? defaul
 
 The dispatcher lists any `flows/<dir>/index.ts`. Compose a flow from small blocks so variants reuse the overlap. Screenshots are scoped per run under `reports/captures/browser/<env>/<flow>/<run>/`.
 
-## Where flows live — built-in vs HOME-local
+## Where flows live — HOME-local, team plugin, built-in
 
-Flows resolve from two roots; a HOME flow **shadows** a built-in of the same name:
+Flows resolve from three roots, in this order; an earlier one **shadows** a later flow of the same name:
 
 | Root | Path | For |
 |---|---|---|
-| Built-in | `skills/browser-flows/flows/<name>/` (this repo) | shipped, generic flows (e.g. `hacker-news`) |
 | HOME-local | `<HOME>/scripts/browser/<name>/` | private, per-operator flows — anything that drives a **specific or client app**; never shipped (a seed bundle may carry one, never its `.env`) |
+| Team plugin | `<plugin>/flows/<name>/` of each other plugin enabled for this home | a team's shared flows, which update with its plugin; found through Claude Code's plugin list on each call |
+| Built-in | `skills/browser-flows/flows/<name>/` (this repo) | shipped, generic flows (e.g. `hacker-news`) |
 
-Put app-specific / client flows in **HOME**, not here — same principle as HOME skills and the memory tree. The only code difference: a HOME flow imports the shared harness as a **bare specifier** (the dispatcher puts `skills/browser-flows` on `NODE_PATH`):
+Put app-specific / client flows in **HOME** (or a team's plugin), not here — same principle as HOME skills and the memory tree. The only code difference: a HOME or team plugin flow imports the shared harness as a **bare specifier** (the dispatcher puts `skills/browser-flows` on `NODE_PATH`):
 
 ```ts
-import { runFlow } from 'lib/flow';          // HOME-local flow
+import { runFlow } from 'lib/flow';          // HOME-local or team plugin flow
 import { log, type Target } from 'lib/browser';
 ```
 

@@ -60,12 +60,13 @@ A flow is just a folder with an `index.ts`. **No tool edit and no restart** — 
 
 Copy **`flows/hacker-news/`** as the reference — it shows the full shape (entry → a building-block module → structured output), a single no-auth target, params, and navigate → extract → interact.
 
-### Built-in vs HOME-local flows
+### HOME-local, team plugin and built-in flows
 
-Flows resolve from two roots, HOME shadowing built-in on a name clash:
+Flows resolve from three roots, HOME first, then a team's plugin, then built-in; an earlier one shadows a later flow of the same name:
 
 - **Built-in** — `flows/<name>/` in this repo, shipped with the plugin (generic, no client specifics). Imports the harness relatively: `import { runFlow } from '../../lib/flow'`.
 - **HOME-local** — `<HOME>/scripts/browser/<name>/`, private to the operator and never shipped with the plugin (a reviewed seed bundle may carry one, never its `.env`). The place for flows that drive a **specific or client app**. Imports the harness as a bare specifier: `import { runFlow } from 'lib/flow'` (the dispatcher adds `skills/browser-flows` to `NODE_PATH`).
+- **Team plugin** — `<plugin>/flows/<name>/` in any other plugin enabled for this home, found through Claude Code's plugin list on each call. A team's shared flows, which update with its plugin. Same bare-specifier import as a HOME flow; secrets still come only from `<HOME>/scripts/browser/<name>/.env`.
 
 Same `targets` / `step()` / params / `index.md` shape either way. Adding the HOME root or editing the dispatcher requires a session restart; editing a flow itself does not.
 

@@ -1,13 +1,39 @@
 import { withCallSignal } from '@/shared/call-signal';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { delimiter, resolve } from 'node:path';
+import { pluginName } from '@/shared/naming';
 import { isAlive } from '@/shared/process-group';
 
 const HOME = mkdtempSync(resolve(tmpdir(), 'browser-flows-tool-'));
 const PRELOAD_HOME = process.env.AGENT_HOME;
+const PRELOAD_PATH = process.env.PATH;
+const PLUGINS = mkdtempSync(resolve(tmpdir(), 'browser-flows-plugins-'));
 process.env.AGENT_HOME = HOME;
+
+const writeFlow = (root: string, flow: string, says: string): void => {
+  mkdirSync(resolve(root, flow), { recursive: true });
+  writeFileSync(resolve(root, flow, 'index.ts'), `console.log(${JSON.stringify(says)});\n`);
+};
+
+// Plugin copies the way Claude Code lists them from the home, each with one flow named after it.
+const pluginCopy = (name: string, copy: Record<string, unknown>): Record<string, unknown> => {
+  const root = resolve(PLUGINS, name);
+  writeFlow(resolve(root, 'flows'), `${name}-flow`, `${name} flow ran`);
+  return { id: `${name}@market`, scope: 'local', installPath: root, enabled: true, ...copy };
+};
+
+// A stand-in `claude` on PATH, so the listing never reaches the machine's own Claude Code.
+const listPlugins = (copies: Record<string, unknown>[]): void => {
+  const bin = resolve(PLUGINS, 'bin');
+  const listing = resolve(PLUGINS, 'listing.json');
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(listing, JSON.stringify(copies));
+  writeFileSync(resolve(bin, 'claude'), `#!/bin/sh\nexec cat '${listing}'\n`);
+  chmodSync(resolve(bin, 'claude'), 0o755);
+  process.env.PATH = [bin, PRELOAD_PATH].join(delimiter);
+};
 
 const FLOW_WITH_HANGING_CHILD = `import { writeFileSync } from 'node:fs';
 const pidFile = process.argv[process.argv.indexOf('--pidfile') + 1] ?? '';
@@ -21,11 +47,22 @@ let tools: typeof import('@/browser/flows').tools;
 beforeAll(async () => {
   mkdirSync(resolve(HOME, 'scripts', 'browser', 'hang'), { recursive: true });
   writeFileSync(resolve(HOME, 'scripts', 'browser', 'hang', 'index.ts'), FLOW_WITH_HANGING_CHILD);
+  writeFlow(resolve(HOME, 'scripts', 'browser'), 'acme-flow', 'home flow ran');
+  const acme = pluginCopy('acme', { projectPath: HOME });
+  writeFlow(resolve(String(acme.installPath), 'flows'), 'team-only', 'team flow ran');
+  listPlugins([
+    acme,
+    pluginCopy('umbrella', { projectPath: PLUGINS }),
+    pluginCopy('off', { scope: 'user', enabled: false }),
+    pluginCopy('self', { id: `${pluginName()}@market`, scope: 'user' })
+  ]);
   ({ tools } = await import('@/browser/flows'));
 });
 
 afterAll(() => {
   rmSync(HOME, { recursive: true, force: true });
+  rmSync(PLUGINS, { recursive: true, force: true });
+  process.env.PATH = PRELOAD_PATH;
   if (PRELOAD_HOME === undefined) {
     delete process.env.AGENT_HOME;
   } else {
@@ -45,7 +82,9 @@ describe('browser_flows tool', () => {
   test('cancelling the call stops the flow and every process it started', async () => {
     const pidFile = resolve(HOME, 'child.pid');
     const controller = new AbortController();
-    const call = withCallSignal(controller.signal, () => tools[0].handler({ flow: 'hang', params: { pidfile: pidFile } }));
+    const call = withCallSignal(controller.signal, () =>
+      tools[0].handler({ flow: 'hang', params: { pidfile: pidFile } })
+    );
 
     expect(await until(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '')).toBe(true);
     const childPid = Number(readFileSync(pidFile, 'utf8'));
@@ -53,5 +92,22 @@ describe('browser_flows tool', () => {
 
     expect(await call).toMatchObject({ flow: 'hang', stopped: 'cancel' });
     expect(await until(() => !isAlive(childPid))).toBe(true);
+  });
+
+  test('a plugin enabled for this home lends its flows, and the home shadows one of the same name', async () => {
+    const team = JSON.stringify(await tools[0].handler({ flow: 'team-only', params: {} }));
+    expect(team).toContain('team flow ran');
+    const shadowed = JSON.stringify(await tools[0].handler({ flow: 'acme-flow', params: {} }));
+    expect(shadowed).toContain('home flow ran');
+    expect(shadowed).not.toContain('acme flow ran');
+  });
+
+  test('a plugin for another folder, a turned-off one, and this plugin itself lend none', async () => {
+    const missing = JSON.stringify(await tools[0].handler({ flow: 'nowhere', params: {} }));
+    expect(missing).toContain('team-only');
+    expect(missing).toContain('hacker-news');
+    expect(missing).not.toContain('umbrella-flow');
+    expect(missing).not.toContain('off-flow');
+    expect(missing).not.toContain('self-flow');
   });
 });

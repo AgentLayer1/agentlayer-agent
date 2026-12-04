@@ -4,10 +4,11 @@
  * isn't blocked by the sandbox that stops `bun run` from a Bash call. Generic + portable: it
  * discovers flows by listing folders and passes `params` through as `--key value`.
  *
- * Flows resolve from two roots: the plugin's built-in `flows/` (shipped, e.g. `hacker-news`) and the
- * operator's HOME `scripts/browser/` (private, per-operator, never shipped; a reviewed seed bundle may carry one, never its `.env` — the place for
- * flows that drive a specific/local app). A HOME flow shadows a built-in of the same name. HOME
- * flows import the harness as a bare specifier (`import { runFlow } from 'lib/flow'`) — the plugin's
+ * Flows resolve from three roots, each shadowing the next on a name clash: the operator's HOME
+ * `scripts/browser/` (private, per-operator, never shipped; a reviewed seed bundle may carry one, never its `.env` — the place for
+ * flows that drive a specific/local app), the `flows/` folder of every other plugin enabled for this home (a team's
+ * plugin, so its flows update with it), and the plugin's built-in `flows/` (shipped, e.g. `hacker-news`). HOME and
+ * plugin flows import the harness as a bare specifier (`import { runFlow } from 'lib/flow'`) — the plugin's
  * `browser-flows` dir is added to NODE_PATH so that resolves wherever the flow lives.
  *
  * Credentials: a flow that needs secrets (a card, a password, an API key) reads them from
@@ -21,17 +22,20 @@
 import { BROWSER, FOLDERS } from '@/config';
 import { callSignal } from '@/shared/call-signal';
 import { envWithoutSecrets, readEnvFile } from '@/shared/env';
+import { isRecord } from '@/shared/json-block';
+import { pluginName } from '@/shared/naming';
 import { runGroup } from '@/shared/process-group';
 import { readTextIfExists } from '@/shared/text';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync } from 'node:fs';
 import { delimiter, resolve } from 'node:path';
 import { z } from 'zod';
 
 const BROWSER_FLOWS_DIR = resolve(FOLDERS.ROOT, 'skills', 'browser-flows');
 const BUILTIN_FLOWS_DIR = resolve(BROWSER_FLOWS_DIR, 'flows');
 const MAX_OUTPUT_CHARS = 8_000;
+const LISTING_TIMEOUT_MS = 10_000;
 
 const flowsIn = (dir: string): string[] =>
   existsSync(dir)
@@ -40,12 +44,55 @@ const flowsIn = (dir: string): string[] =>
         .map((entry) => entry.name)
     : [];
 
-const listFlows = (): string[] => [...new Set([...flowsIn(FOLDERS.HOME_FLOWS), ...flowsIn(BUILTIN_FLOWS_DIR)])].sort();
+const textOf = (record: Record<string, unknown>, key: string): string => {
+  const field = record[key];
+  return typeof field === 'string' ? field : '';
+};
 
-/** Resolve a flow name to the root that holds it, HOME first (so a HOME flow shadows a built-in of
- *  the same name). Null if it's in neither root. Traversal is a non-issue — `flow` is `[a-z0-9-]+`. */
-const resolveFlowRoot = (flow: string): string | null =>
-  [FOLDERS.HOME_FLOWS, BUILTIN_FLOWS_DIR].find((dir) => existsSync(resolve(dir, flow, 'index.ts'))) ?? null;
+const isFolder = (path: string, folder: string): boolean => {
+  try {
+    return realpathSync(path) === folder;
+  } catch {
+    return false;
+  }
+};
+
+// Claude Code's listing reports `enabled` for the folder it runs in, so it runs in the home. A host without the
+// listing (or without Claude Code) has no plugin flows.
+const pluginFlowDirs = (): string[] => {
+  try {
+    const listed = Bun.spawnSync(['claude', 'plugin', 'list', '--json'], {
+      cwd: FOLDERS.HOME,
+      env: envWithoutSecrets(),
+      stdout: 'pipe',
+      stderr: 'ignore',
+      timeout: LISTING_TIMEOUT_MS
+    });
+    const copies: unknown = JSON.parse(listed.stdout.toString());
+    const home = realpathSync(FOLDERS.HOME);
+    return (Array.isArray(copies) ? copies : [])
+      .filter(isRecord)
+      .filter(
+        (copy) =>
+          copy.enabled === true &&
+          !textOf(copy, 'id').startsWith(`${pluginName()}@`) &&
+          (copy.scope === 'user' || isFolder(textOf(copy, 'projectPath'), home))
+      )
+      .map((copy) => textOf(copy, 'readFromFolder') || textOf(copy, 'installPath'))
+      .filter(Boolean)
+      .map((root) => resolve(root, 'flows'));
+  } catch {
+    return [];
+  }
+};
+
+const flowRoots = (): string[] => [FOLDERS.HOME_FLOWS, ...pluginFlowDirs(), BUILTIN_FLOWS_DIR];
+
+const listFlows = (roots: string[]): string[] => [...new Set(roots.flatMap(flowsIn))].sort();
+
+// The first root holding the flow wins, so an earlier root shadows a later one. `flow` is `[a-z0-9-]+`, so no traversal.
+const resolveFlowRoot = (flow: string, roots: string[]): string | null =>
+  roots.find((dir) => existsSync(resolve(dir, flow, 'index.ts'))) ?? null;
 
 const toFlags = (params: Record<string, string | number | boolean>): string[] =>
   Object.entries(params).flatMap(([key, value]) => {
@@ -69,12 +116,12 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'browser_flows',
     description:
-      "Run a browser-flows flow that drives a site in a VISIBLE browser (the operator can log in manually when a flow needs it — no API keys). Runs inside the MCP server so the headed browser launches outside the Bash sandbox. flow = a folder with an index.ts, resolved from the plugin's skills/browser-flows/flows/ (built-in, e.g. hacker-news) or the operator's HOME scripts/browser/ (private, e.g. an app-specific flow); HOME shadows built-in. params map to --key value — use params ONLY for non-secret knobs (env, tier, count). SECRETS (cards, passwords, tokens) go in <HOME>/scripts/browser/<flow>/.env, which the tool loads and injects into that flow alone; never pass a credential as a param. Long-running for interactive flows. Screenshots land in reports/captures/browser/<env>/<flow>/<run>/.",
+      "Run a browser-flows flow that drives a site in a VISIBLE browser (the operator can log in manually when a flow needs it — no API keys). Runs inside the MCP server so the headed browser launches outside the Bash sandbox. flow = a folder with an index.ts, resolved from the operator's HOME scripts/browser/ (private, e.g. an app-specific flow), then the flows/ folder of another plugin enabled for this home (a team's), then the plugin's skills/browser-flows/flows/ (built-in, e.g. hacker-news); an earlier one shadows a later one. params map to --key value — use params ONLY for non-secret knobs (env, tier, count). SECRETS (cards, passwords, tokens) go in <HOME>/scripts/browser/<flow>/.env, which the tool loads and injects into that flow alone; never pass a credential as a param. Long-running for interactive flows. Screenshots land in reports/captures/browser/<env>/<flow>/<run>/.",
     inputSchema: {
       flow: z
         .string()
         .describe(
-          'Flow name — a folder with an index.ts under the plugin flows/ or HOME scripts/browser/ (e.g. "hacker-news")'
+          'Flow name — a folder with an index.ts under HOME scripts/browser/, the flows/ of another plugin enabled here, or the plugin flows/ (e.g. "hacker-news")'
         ),
       params: z
         .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
@@ -85,9 +132,10 @@ export const tools: ToolDef[] = [
       if (!/^[a-z0-9-]+$/.test(flow)) {
         throw new Error(`Invalid flow name "${flow}". Use lowercase letters, digits, and hyphens.`);
       }
-      const flowRoot = resolveFlowRoot(flow);
+      const roots = flowRoots();
+      const flowRoot = resolveFlowRoot(flow, roots);
       if (!flowRoot) {
-        return { error: `Flow "${flow}" not found. Available: ${listFlows().join(', ') || '(none)'}` };
+        return { error: `Flow "${flow}" not found. Available: ${listFlows(roots).join(', ') || '(none)'}` };
       }
 
       const nodeModules = resolve(FOLDERS.ROOT, 'node_modules');

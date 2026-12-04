@@ -27,7 +27,8 @@ export const CAPABILITIES = [
   { id: 'ask', label: 'Question prompt' },
   { id: 'setup', label: 'Setup, upgrade' },
   { id: 'mods', label: 'Mods' },
-  { id: 'radar', label: 'Session radar' }
+  { id: 'radar', label: 'Session radar' },
+  { id: 'team', label: 'Team plugin flows' }
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number]['id'];
@@ -39,6 +40,10 @@ export const CLAUDE_CODE_ONLY = {
   mods: {
     level: 'no',
     note: 'instant commands, the heartbeat, bands and notices are mods, which only Claude Code runs'
+  },
+  team: {
+    level: 'partial',
+    note: "a team plugin's browser flows are found through Claude Code's plugin list, so only when Claude Code has the plugin on for this home"
   }
 } as const satisfies Partial<Record<Capability, Support>>;
 
