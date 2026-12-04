@@ -38,13 +38,8 @@ $Script:Listing = $null
 $Script:ListingFor = ''
 $Script:PathFromHome = $false
 $Script:NewAgent = $false
-# The plugin a new agent installs (agentlayer, or a plugin built on it) and where it comes from: a marketplace already
-# added (Source), a repository to add (Repo), or a clone's own dev marketplace (Source again). A plugin built on
-# agentlayer names where agentlayer comes from (BaseMarket); agentlayer-dev means a clone of its own (BaseClone).
-$Script:Want = $Script:Plugin
-$Script:Source = ''
-$Script:BaseMarket = ''
-$Script:BaseClone = ''
+# Where the plugin comes from, settled once (see New-Plan).
+$Script:Chosen = $null
 # Set while the agents' own checks run: a passing one stays off the list, which is the machine's, and shows in the table.
 $Script:Quiet = $false
 $Script:ShowAgents = @()
@@ -505,20 +500,37 @@ function Test-Clone([string]$Folder, [string]$Plugin = '') {
   (-not $Plugin) -or $manifest.name -eq $Plugin
 }
 
-# What a clone is: its plugin (Want), its dev marketplace (Source), and where the agentlayer it runs on comes from
-# (BaseMarket, empty when it isn't built on agentlayer).
+# What an agent's folder must hold, one record that every check and shown command reads: Plugin; Source (marketplace;
+# empty: any but a dev one); Repo (to add, when Source isn't known); Clone (dev folder; empty: a marketplace); Base and
+# BaseClone (where agentlayer comes from); Strict (a mismatch fails).
+function New-Plan([string]$Plugin, [string]$Source = '', [string]$Repo = '', [string]$Clone = '', [string]$Base = '', [string]$BaseClone = '', [bool]$Strict = $false) {
+  [pscustomobject]@{ Plugin = $Plugin; Source = $Source; Repo = $Repo; Clone = $Clone; Base = $Base; BaseClone = $BaseClone; Strict = $Strict }
+}
+
+# The plan for one agent's folder: a new agent's is the one chosen. An agent being checked is held to what it installed
+# itself, from wherever it came; with nothing installed, to the path read from the agents here.
+function Get-Plan([string]$Target) {
+  if (-not $Script:PathFromHome) { return $Script:Chosen }
+  $top = Get-TopPlugin $Target
+  $copy = Get-PluginFor $Target $top
+  if (-not $copy) { return $Script:Chosen }
+  New-Plan $top $copy.Source '' $(if ($copy.Dev) { $copy.Root } else { '' }) $copy.RunsOn
+}
+
+# What a clone is: its plugin, its dev marketplace (Source), and where the agentlayer it runs on comes from (Base,
+# empty when it isn't built on agentlayer).
 function Read-Clone([string]$Folder) {
   $plugin = Get-JsonField (Join-Path $Folder '.claude-plugin' 'plugin.json') 'name'
   $market = Read-Json (Join-Path $Folder '.claude-plugin' 'marketplace.json')
   $needs = Find-BaseDependency ($market.plugins | Where-Object { $_.name -eq $plugin } | Select-Object -First 1)
-  $Script:Want = $plugin
-  $Script:Source = [string]$market.name
-  $Script:BaseMarket = if (-not $needs) { '' } elseif ($needs.marketplace) { $needs.marketplace } else { $Script:Source }
+  $source = [string]$market.name
+  $base = if (-not $needs) { '' } elseif ($needs.marketplace) { $needs.marketplace } else { $source }
   # agentlayer's own checkout always carries its dev marketplace; a fork that dropped it still installs from one.
   if ($plugin -eq $Script:Plugin) {
-    if (-not $Script:Source) { $Script:Source = $Script:DevMarketplace }
-    $Script:BaseMarket = $Script:Source
+    if (-not $source) { $source = $Script:DevMarketplace }
+    $base = $source
   }
+  [pscustomobject]@{ Plugin = $plugin; Source = $source; Base = $base }
 }
 
 # Options for a picker: Key spots duplicates, Value is what picking it gives, Agents the agents that use it.
@@ -539,10 +551,12 @@ function Read-Offer([string]$Question, [System.Collections.ArrayList]$Offers, [s
   if ($choice -le $shown.Count) { $shown[$choice - 1] } else { $null }
 }
 
-# The marketplace a new agent's plugin comes from: AgentLayer's, one this PC's agents install from, or another.
+# The marketplace a new agent's plugin comes from, as a plugin with its marketplace name or a repository to add:
+# AgentLayer's, one this PC's agents install from, or another.
 function Read-Market([string[]]$Homes) {
+  $agentlayer = [pscustomobject]@{ Plugin = $Script:Plugin; Source = ''; Repo = $Script:MarketplaceRepo }
   # Outside the guide the first option is taken unasked, so the agents' marketplaces would be read for nothing.
-  if ($Script:Mode -ne 'guide') { return }
+  if ($Script:Mode -ne 'guide') { return $agentlayer }
   $offers = [System.Collections.ArrayList]::new()
   Add-Offer $offers "$($Script:Plugin)@$($Script:MarketplaceName)" "$($Script:Plugin)@$($Script:MarketplaceName)" "$($Script:Plugin)`tthe AgentLayer marketplace" ''
   foreach ($folder in $Homes) {
@@ -553,23 +567,25 @@ function Read-Market([string[]]$Homes) {
     }
   }
   $picked = Read-Offer 'Which marketplace does the plugin come from?' $offers "Another marketplace`tyour team's, or a fork's"
-  if ($picked -and $picked.Key -eq $offers[0].Key) { return }
-  if ($picked) { $Script:Want, $Script:Source = $picked.Value.Split('@'); return }
-  while (($answer = Read-Answer "What's the marketplace's GitHub repository?" '' 'owner/repo') -notmatch $Script:RepoPattern) {
-    Write-Host "  `"$answer`" isn't a repository: owner/repo, or an https URL." -ForegroundColor Red
+  if ($picked -and $picked.Key -eq $offers[0].Key) { return $agentlayer }
+  if ($picked) {
+    $plugin, $source = $picked.Value.Split('@')
+    return [pscustomobject]@{ Plugin = $plugin; Source = $source; Repo = '' }
   }
-  $Script:Repo = $answer
-  while (($answer = Read-Answer 'Which plugin should it install from there?' $Script:Plugin) -notmatch $Script:PluginPattern) {
-    Write-Host "  `"$answer`" isn't a plugin name: lowercase letters, digits and hyphens." -ForegroundColor Red
+  while (($address = Read-Answer "What's the marketplace's GitHub repository?" '' 'owner/repo') -notmatch $Script:RepoPattern) {
+    Write-Host "  `"$address`" isn't a repository: owner/repo, or an https URL." -ForegroundColor Red
   }
-  $Script:Want = $answer
+  while (($plugin = Read-Answer 'Which plugin should it install from there?' $Script:Plugin) -notmatch $Script:PluginPattern) {
+    Write-Host "  `"$plugin`" isn't a plugin name: lowercase letters, digits and hyphens." -ForegroundColor Red
+  }
+  [pscustomobject]@{ Plugin = $plugin; Source = ''; Repo = $address }
 }
 
 # A clone or fork for a new agent: the usual folder when it holds one, one this PC's agents run from, or another folder,
 # asked for until it holds the plugin. With a plugin named, only that plugin's clones are offered.
-function Read-CloneFolder([string[]]$Homes, [string]$Want = '') {
+function Read-CloneFolder([string[]]$Homes, [string]$Want = '', [string]$For = 'It') {
   $offers = [System.Collections.ArrayList]::new()
-  $question = if ($Want) { "$($Script:Want) runs on a clone of $Want. Where's yours?" } else { "Where's the plugin's clone or fork?" }
+  $question = if ($Want) { "$For runs on a clone of $Want. Where's yours?" } else { "Where's the plugin's clone or fork?" }
   $usual = $Script:DefaultClone
   if (Test-Clone $usual $Script:Plugin) { Add-Offer $offers (Get-RealPath $usual) $usual "$usual`t$($Script:Plugin)" '' }
   # A team agent runs from two clones, its own plugin's and agentlayer's, and either can start a new agent.
@@ -686,43 +702,39 @@ function Find-BaseCopies([string]$Target, [string]$Market, [string]$Clone = '') 
   $true
 }
 
-# The installed plugin against a path chosen here: from the chosen clone, or from a marketplace (the chosen one, when
-# it was picked by name).
-function Test-ChosenSource {
-  if ($Script:PathChoice -eq 'dev') {
-    if ($script:found.Source -eq $Script:Source -and (Test-SameFolder $script:found.Root $Script:CloneFolder)) { return $true }
+# The installed plugin comes from the plan's clone, or from a marketplace (the plan's one, when its name is known).
+function Test-FromPlan($Plan) {
+  if ($Plan.Clone) {
+    if ($script:found.Source -eq $Plan.Source -and (Test-SameFolder $script:found.Root $Plan.Clone)) { return $true }
     $Script:Detail += ', not your clone'
     return $false
   }
   if ($script:found.Dev) { $Script:Detail += ', not the marketplace'; return $false }
-  if ($Script:Source -and $script:found.Source -ne $Script:Source) { $Script:Detail += ", not the $($Script:Source) one"; return $false }
+  if ($Plan.Source -and $script:found.Source -ne $Plan.Source) { $Script:Detail += ", not the $($Plan.Source) one"; return $false }
   $true
 }
 
-# The install that's there, against the one wanted. Checking the agents here, each is held to the plugin it installed
-# itself, from wherever it came; a new agent's must come from the path chosen.
+# The install that's there, against the folder's plan.
 function Test-PluginStep([string]$Target) {
-  $script:wantOk = $false
+  $script:planOk = $false
   $script:baseRoot = ''
   $script:baseExtra = @()
   $script:baseWantMarket = ''
-  if ($Script:PathFromHome) { $Script:Want = Get-TopPlugin $Target }
-  $script:found = Get-PluginFor $Target $Script:Want
+  $script:plan = Get-Plan $Target
+  $plan = $script:plan
+  $script:found = Get-PluginFor $Target $plan.Plugin
   if (-not $script:found) {
     $Script:Detail = 'not installed for this folder'
-    if ($Script:Want -ne $Script:Plugin) {
-      $runsOn = if ($Script:PathChoice -eq 'dev') { $Script:BaseMarket } else { $Script:Source }
-      $null = Find-BaseCopies $Target $runsOn $Script:BaseClone
-    }
+    if ($plan.Plugin -ne $Script:Plugin) { $null = Find-BaseCopies $Target $plan.Base $plan.BaseClone }
     return $false
   }
   $Script:Detail = if ($script:found.Dev) { "dev install from $($script:found.Root)" } else { "from the $($script:found.Source) marketplace" }
   if (-not $script:found.Enabled) { $Script:Detail += ', but turned off'; return $false }
-  if (-not $Script:PathFromHome -and -not (Test-ChosenSource)) { return $false }
-  $script:wantOk = $true
+  if ($plan.Strict -and -not (Test-FromPlan $plan)) { return $false }
+  $script:planOk = $true
   $runsOn = if ($script:found.RunsOn) { $script:found.RunsOn } else { $script:found.Source }
   # agentlayer runs on itself, so its own copy is the one expected and any other is a second.
-  $clone = if ($Script:Want -eq $Script:Plugin) { $script:found.Root } else { $Script:BaseClone }
+  $clone = if ($plan.Plugin -eq $Script:Plugin) { $script:found.Root } else { $plan.BaseClone }
   if (-not (Find-BaseCopies $Target $runsOn $clone)) { return $true }
   if (-not $script:baseRoot) { $Script:Detail += ", but not the $($Script:Plugin) it runs on"; return $false }
   if ($script:baseExtra.Count) { $Script:Detail += ", beside a second copy of $($Script:Plugin)"; return $false }
@@ -739,14 +751,15 @@ function Format-Removal([string]$Target, [string]$Plugin, [string]$Source, [stri
 function Show-PluginStep([string]$Target) {
   $here = "Set-Location $(Format-Path $Target)"
   $claude = Format-Tool 'claude'
-  $want = $Script:Want
+  $plan = $script:plan
+  $want = $plan.Plugin
   if ($script:found -and -not $script:found.Enabled) {
     Write-Para 'The plugin is installed for this folder but turned off, which happens when the trust question is dismissed. Turn it back on:'
     Write-Box @("$here; $claude plugin enable $want@$($script:found.Source) -s local")
     return
   }
   $remove = @()
-  if (-not $script:wantOk -and $script:found) {
+  if (-not $script:planOk -and $script:found) {
     Write-Para $(if ($script:found.Scope -eq 'user') {
         "This folder uses the plugin from $($script:found.Source) that every folder shares, not the one you picked. The first line switches that copy off for this folder only."
       } else {
@@ -759,31 +772,31 @@ function Show-PluginStep([string]$Target) {
     $remove += @($script:baseExtra | ForEach-Object { Format-Removal $Target $Script:Plugin $_.Source $_.Scope })
   }
   $add = @()
-  if ($script:wantOk) {
+  if ($script:planOk) {
     if (-not $script:baseRoot) {
       Write-Para "$want runs on $($Script:Plugin), from the $($script:baseWantMarket) marketplace. Switch it on for this folder:"
       $add = @("$here; $claude plugin install $($Script:Plugin)@$($script:baseWantMarket) -s local")
     }
-  } elseif ($Script:PathChoice -eq 'dev') {
+  } elseif ($plan.Clone) {
     if ($want -eq $Script:Plugin) {
       Write-Para 'Add your clone as a marketplace, then switch the plugin on for this folder only.'
     } else {
       Write-Para "Add the clones as marketplaces, then switch $want on for this folder only; $($Script:Plugin) comes with it. If a line says a marketplace is already added, that's fine."
-      if ($Script:BaseClone) { $add += "$claude plugin marketplace add $(Format-Path $Script:BaseClone)" }
-      if ($Script:BaseMarket -eq $Script:MarketplaceName) { $add += "$claude plugin marketplace add $($Script:MarketplaceRepo)" }
+      if ($plan.BaseClone) { $add += "$claude plugin marketplace add $(Format-Path $plan.BaseClone)" }
+      if ($plan.Base -eq $Script:MarketplaceName) { $add += "$claude plugin marketplace add $($Script:MarketplaceRepo)" }
     }
-    $add += "$claude plugin marketplace add $(Format-Path $Script:CloneFolder)"
-    $add += "$here; $claude plugin install $want@$($Script:Source) -s local"
-  } elseif ($Script:Source) {
-    Write-Para "This switches $want on for this folder only, from the $($Script:Source) marketplace Claude Code already has."
-    $add = @("$here; $claude plugin install $want@$($Script:Source) -s local")
-  } elseif ($Script:Repo) {
-    $with = if ($want -ne $Script:Plugin) { ", with $($Script:Plugin), which it runs on," } else { '' }
-    Write-Para "This switches $want on for this folder only$with and adds the $($Script:Repo) marketplace to Claude Code the first time. A private one needs you signed in to GitHub (gh auth login)."
-    $add = @("$here; $claude plugin install $want --marketplace $(Format-Path $Script:Repo) -s local")
-  } else {
+    $add += "$claude plugin marketplace add $(Format-Path $plan.Clone)"
+    $add += "$here; $claude plugin install $want@$($plan.Source) -s local"
+  } elseif ($plan.Source) {
+    Write-Para "This switches $want on for this folder only, from the $($plan.Source) marketplace Claude Code already has."
+    $add = @("$here; $claude plugin install $want@$($plan.Source) -s local")
+  } elseif ($want -eq $Script:Plugin -and $plan.Repo -eq $Script:MarketplaceRepo) {
     Write-Para 'This switches the plugin on for this folder only, and adds the AgentLayer marketplace to Claude Code the first time.'
-    $add = @("$here; $claude plugin install $($Script:Plugin) --marketplace $($Script:MarketplaceRepo) -s local")
+    $add = @("$here; $claude plugin install $want --marketplace $($plan.Repo) -s local")
+  } else {
+    $with = if ($want -ne $Script:Plugin) { ", with $($Script:Plugin), which it runs on," } else { '' }
+    Write-Para "This switches $want on for this folder only$with and adds the $($plan.Repo) marketplace to Claude Code the first time. A private one needs you signed in to GitHub (gh auth login)."
+    $add = @("$here; $claude plugin install $want --marketplace $(Format-Path $plan.Repo) -s local")
   }
   Write-Box @($remove + $add)
 }
@@ -811,7 +824,6 @@ function Invoke-Guide {
   $sourceGiven = $false
   if ($Dev) { $Script:PathChoice = 'dev'; $Script:CloneFolder = $Clone }
   elseif ($Marketplace -or $Repo) { $Script:PathChoice = 'marketplace'; $sourceGiven = $true }
-  if ($Team -and -not $Dev) { $Script:Want = $Team }
 
   if ($Prereqs) { $Script:Goal = 'prereqs' }
   $homes = @(Find-Homes)
@@ -920,30 +932,33 @@ function Invoke-Guide {
   Write-Para "Windows has no sandbox for the agent's shell commands, so it asks before running them. WSL2 is the alternative: in it, the curl line from the docs sets up a Linux agent."
   if ($Script:Goal -eq 'prereqs') { Complete-Prereqs }
 
-  # Where the plugin comes from is the machine's, so it's settled before the agent is named: for a path chosen here, a
-  # marketplace, or a clone, which says what it is. A plugin built on agentlayer may want agentlayer from a clone too.
-  # A path read from a home means the agents here are being checked, so a passing clone stays off the list.
-  if ($Script:PathFromHome) {
-    $Script:Quiet = $true
-    if ($dev) {
-      Invoke-CloneStep 'Your clone' $Script:CloneFolder
-      Read-Clone $Script:CloneFolder
-    }
-  } elseif ($dev) {
+  # Where the plugin comes from is the machine's, so it's settled once, before the agent is named: picked or flagged
+  # for a new agent, or for agents being checked the path read from the first one. A path read from a home means the
+  # agents here are being checked, so a passing clone stays off the list.
+  $strict = -not $Script:PathFromHome
+  if ($Script:PathFromHome) { $Script:Quiet = $true }
+  if ($dev) {
     if (-not $Script:CloneFolder) { $Script:CloneFolder = Read-CloneFolder $homes }
     Invoke-CloneStep 'Your clone' $Script:CloneFolder
-    Read-Clone $Script:CloneFolder
-    if ($Team -and $Script:Want -ne $Team) { Write-Host "  $($Script:CloneFolder) is a clone of $($Script:Want), not $Team." -ForegroundColor Red; exit 1 }
-    if (-not $Script:BaseMarket) {
-      Write-Host "  $($Script:CloneFolder) holds $($Script:Want), which isn't built on $($Script:Plugin): its dev marketplace doesn't list $($Script:Plugin) as a dependency." -ForegroundColor Red
-      exit 1
+    $clone = Read-Clone $Script:CloneFolder
+    $baseClone = ''
+    if ($strict) {
+      if ($Team -and $clone.Plugin -ne $Team) { Write-Host "  $($Script:CloneFolder) is a clone of $($clone.Plugin), not $Team." -ForegroundColor Red; exit 1 }
+      if (-not $clone.Base) {
+        Write-Host "  $($Script:CloneFolder) holds $($clone.Plugin), which isn't built on $($Script:Plugin): its dev marketplace doesn't list $($Script:Plugin) as a dependency." -ForegroundColor Red
+        exit 1
+      }
+      if ($clone.Plugin -ne $Script:Plugin -and $clone.Base -eq $Script:DevMarketplace) {
+        $baseClone = Read-CloneFolder $homes $Script:Plugin $clone.Plugin
+        Invoke-CloneStep "Your $($Script:Plugin) clone" $baseClone $Script:Plugin
+      }
     }
-    if ($Script:Want -ne $Script:Plugin -and $Script:BaseMarket -eq $Script:DevMarketplace) {
-      $Script:BaseClone = Read-CloneFolder $homes $Script:Plugin
-      Invoke-CloneStep "Your $($Script:Plugin) clone" $Script:BaseClone $Script:Plugin
-    }
-  } elseif (-not $sourceGiven) {
-    Read-Market $homes
+    $Script:Chosen = New-Plan $clone.Plugin $clone.Source '' $Script:CloneFolder $clone.Base $baseClone $strict
+  } else {
+    $source = if ($Script:PathFromHome -or $sourceGiven) {
+      [pscustomobject]@{ Plugin = $(if ($Team) { $Team } else { $Script:Plugin }); Source = ''; Repo = $(if ($Repo) { $Repo } else { $Script:MarketplaceRepo }) }
+    } else { Read-Market $homes }
+    $Script:Chosen = New-Plan $source.Plugin $source.Source $source.Repo '' $source.Source '' $strict
   }
 
   $newHome = ''
@@ -1012,9 +1027,10 @@ function Invoke-Guide {
         }
       }
       $teamRoot = $script:found.Root
-      if ($Script:Want -ne $Script:Plugin -and $script:baseRoot -and (Test-Path (Join-Path $teamRoot 'package.json'))) {
-        $null = Invoke-Step "Packages for $($Script:Want)" 'required' { Test-Path (Join-Path $teamRoot 'node_modules') } {
-          Write-Para "$($Script:Want)'s own packages."
+      $teamPlugin = $script:plan.Plugin
+      if ($teamPlugin -ne $Script:Plugin -and $script:baseRoot -and (Test-Path (Join-Path $teamRoot 'package.json'))) {
+        $null = Invoke-Step "Packages for $teamPlugin" 'required' { Test-Path (Join-Path $teamRoot 'node_modules') } {
+          Write-Para "$teamPlugin's own packages."
           Write-Box @("Set-Location $(Format-Path $teamRoot); $(Format-Tool 'bun') install")
         }
       }

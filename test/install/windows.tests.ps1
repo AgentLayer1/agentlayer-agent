@@ -21,13 +21,16 @@ function New-Home($Machine, [string]$Name, [string]$Plugin = 'agentlayer') {
   $folder
 }
 
-function New-PluginFolder($Machine, [string]$Name, [switch]$Clone, [switch]$Packages) {
+function New-PluginFolder($Machine, [string]$Name, [switch]$Clone, [switch]$Packages, [string]$Plugin = 'agentlayer', [string]$Version = '', $Marketplace = $null) {
   $root = Join-Path $Machine.Base $Name
   New-Item -ItemType Directory -Force -Path $root | Out-Null
-  if ($Clone) {
+  if ($Clone -or $Version -or $Marketplace) {
     New-Item -ItemType Directory -Force -Path (Join-Path $root '.claude-plugin') | Out-Null
-    @{ name = 'agentlayer' } | ConvertTo-Json | Set-Content (Join-Path $root '.claude-plugin' 'plugin.json')
+    $manifest = @{ name = $Plugin }
+    if ($Version) { $manifest.version = $Version }
+    $manifest | ConvertTo-Json | Set-Content (Join-Path $root '.claude-plugin' 'plugin.json')
   }
+  if ($Marketplace) { $Marketplace | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $root '.claude-plugin' 'marketplace.json') }
   if ($Packages) {
     foreach ($name in @('chromium-1223', 'chromium_headless_shell-1223')) {
       $browser = Join-Path $root 'node_modules' 'playwright-core' '.local-browsers' $name
@@ -68,8 +71,25 @@ Invoke-Guide
   [pscustomobject]@{ Code = $LASTEXITCODE; Out = $output; Calls = @(if (Test-Path $Machine.Log) { Get-Content $Machine.Log }) }
 }
 
+# Each entry: Home, Root, Source, and optionally Plugin (agentlayer), Scope (local), Enabled ($true), and Dev (a source
+# ending in -dev), which lists the copy as read from its folder.
 function Set-Plugins($Machine, [object[]]$Entries) {
-  ConvertTo-Json -InputObject @($Entries | ForEach-Object { @{ id = "agentlayer@$($_.Source)"; scope = 'local'; projectPath = $_.Home; installPath = $_.Root; enabled = $(if ($null -eq $_.Enabled) { $true } else { $_.Enabled }) } }) | Set-Content $Machine.Plugins
+  ConvertTo-Json -InputObject @($Entries | ForEach-Object {
+      $entry = @{
+        id = "$(if ($_.Plugin) { $_.Plugin } else { 'agentlayer' })@$($_.Source)"
+        scope = $(if ($_.Scope) { $_.Scope } else { 'local' })
+        projectPath = $_.Home
+        installPath = $_.Root
+        enabled = $(if ($null -eq $_.Enabled) { $true } else { $_.Enabled })
+      }
+      if ($(if ($null -eq $_.Dev) { $_.Source -like '*-dev' } else { $_.Dev })) { $entry.readFromFolder = $_.Root }
+      $entry
+    }) | Set-Content $Machine.Plugins
+}
+
+# A clone of the team plugin acme, whose dev marketplace takes agentlayer from $Dependencies.
+function New-AcmeClone($Machine, [object[]]$Dependencies = @(@{ name = 'agentlayer'; marketplace = 'agentlayer-dev' })) {
+  New-PluginFolder $Machine 'acme-agent' -Plugin 'acme' -Marketplace @{ name = 'acme-dev'; plugins = @(@{ name = 'acme'; dependencies = $Dependencies }) }
 }
 
 $readOnly = @('^\S+ --version$', '^claude plugin list --json$', '^git -C \S+ rev-parse --is-inside-work-tree$', '^open https?://\S+$', '^copy$')
@@ -190,6 +210,134 @@ Test-Case 'a name that breaks the rule is refused' {
   $run = Invoke-Scenario $machine $all "`$Name = 'Ada;x'"
   Assert-Equal $run.Code 2
   Assert-Contains $run.Out "won't work as a name"
+}
+
+function New-AdaFolder($Machine) {
+  $ada = Join-Path $Machine.Agents 'Ada'
+  New-Item -ItemType Directory -Force -Path $ada | Out-Null
+  $ada
+}
+
+Test-Case 'a team clone that takes agentlayer from a clone: both clones, two marketplaces, one install' {
+  $machine = New-SetUpMachine
+  $acme = New-AcmeClone $machine
+  $base = New-PluginFolder $machine 'agentlayer-agent' -Clone
+  $null = New-AdaFolder $machine
+  $run = Invoke-Scenario $machine $all "`$Name = 'Ada'; `$Dev = `$true; `$Clone = '$acme'; `$List = `$true; `$Script:DefaultClone = '$base'"
+  Assert-Contains $run.Out 'Your agentlayer clone'
+  Assert-Contains $run.Out "claude plugin marketplace add $base"
+  Assert-Contains $run.Out "claude plugin marketplace add $acme"
+  Assert-Contains $run.Out 'claude plugin install acme@acme-dev -s local'
+  if ($run.Out.IndexOf("add $base") -gt $run.Out.IndexOf("add $acme")) { throw "agentlayer's clone should be added first" }
+  Assert-Equal (Get-ChangingCalls $run).Count 0
+}
+
+Test-Case 'a team clone whose dev marketplace lists agentlayer itself needs one marketplace' {
+  $machine = New-SetUpMachine
+  $acme = New-PluginFolder $machine 'acme-agent' -Plugin 'acme' -Marketplace @{ name = 'acme-dev'; plugins = @(@{ name = 'acme'; dependencies = @('agentlayer') }, @{ name = 'agentlayer' }) }
+  $null = New-AdaFolder $machine
+  $run = Invoke-Scenario $machine $all "`$Name = 'Ada'; `$Dev = `$true; `$Clone = '$acme'; `$List = `$true"
+  Assert-NotContains $run.Out 'agentlayer clone'
+  Assert-Equal ([regex]::Matches($run.Out, 'plugin marketplace add').Count) 1
+  Assert-Contains $run.Out 'claude plugin install acme@acme-dev -s local'
+}
+
+Test-Case 'a clone of a plugin not built on agentlayer is refused' {
+  $machine = New-SetUpMachine
+  $acme = New-AcmeClone $machine @()
+  $null = New-AdaFolder $machine
+  $run = Invoke-Scenario $machine $all "`$Name = 'Ada'; `$Dev = `$true; `$Clone = '$acme'; `$List = `$true"
+  Assert-Equal $run.Code 1
+  Assert-Contains $run.Out "isn't built on agentlayer"
+}
+
+Test-Case 'a clone of another plugin than -Team names is refused' {
+  $machine = New-SetUpMachine
+  $acme = New-AcmeClone $machine
+  $null = New-AdaFolder $machine
+  $run = Invoke-Scenario $machine $all "`$Name = 'Ada'; `$Dev = `$true; `$Clone = '$acme'; `$Team = 'umbrella'; `$List = `$true"
+  Assert-Equal $run.Code 1
+  Assert-Contains $run.Out 'is a clone of acme, not umbrella'
+}
+
+Test-Case 'a team plugin from its marketplace, nothing installed yet: one line, which brings agentlayer' {
+  $machine = New-SetUpMachine
+  $null = New-AdaFolder $machine
+  $run = Invoke-Scenario $machine $all "`$Name = 'Ada'; `$Team = 'acme'; `$Repo = 'acme/acme-agent-marketplace'; `$List = `$true"
+  Assert-Contains $run.Out 'claude plugin install acme --marketplace acme/acme-agent-marketplace -s local'
+  Assert-Contains $run.Out 'with agentlayer, which it runs on'
+  Assert-NotContains $run.Out 'Which marketplace'
+  Assert-Equal (Get-ChangingCalls $run).Count 0
+}
+
+Test-Case 'a team plugin installed with its agentlayer is ticked, and the table names both' {
+  $machine = New-SetUpMachine
+  $cache = New-PluginFolder $machine 'base-cache' -Packages
+  $acmeCache = New-PluginFolder $machine 'acme-cache' -Plugin 'acme' -Version '2.0.0'
+  $nova = New-Home $machine 'Nova'
+  Set-Plugins $machine @(
+    @{ Home = (Join-Path $machine.Agents 'Oppi'); Root = $cache; Source = 'agentlayer' },
+    @{ Home = $nova; Root = $cache; Source = 'acme' },
+    @{ Home = $nova; Root = $acmeCache; Source = 'acme'; Plugin = 'acme' })
+  $ticked = Invoke-Scenario $machine $all "`$Name = 'Nova'; `$Team = 'acme'; `$Repo = 'acme/acme-agent-marketplace'; `$List = `$true"
+  Assert-Equal $ticked.Code 0
+  $checked = Invoke-Scenario $machine $all '' "`n"
+  Assert-Match $checked.Out '\| Nova +\| \S+ +\| acme 2\.0\.0 \+ agentlayer installed +\|'
+}
+
+Test-Case 'a second agentlayer beside a team plugin is removed, and the team''s kept' {
+  $machine = New-SetUpMachine
+  $cache = New-PluginFolder $machine 'base-cache' -Packages
+  $ours = New-PluginFolder $machine 'ours' -Packages
+  $acmeCache = New-PluginFolder $machine 'acme-cache'
+  $ada = New-AdaFolder $machine
+  Set-Plugins $machine @(
+    @{ Home = $ada; Root = $ours; Source = 'agentlayer' },
+    @{ Home = $ada; Root = $cache; Source = 'acme' },
+    @{ Home = $ada; Root = $acmeCache; Source = 'acme'; Plugin = 'acme' })
+  $run = Invoke-Scenario $machine $all "`$Name = 'Ada'; `$Team = 'acme'; `$Repo = 'acme/acme-agent-marketplace'; `$List = `$true"
+  Assert-Contains $run.Out 'beside a second copy of agentlayer'
+  Assert-Contains $run.Out 'claude plugin uninstall agentlayer@agentlayer -s local'
+  Assert-NotContains $run.Out 'plugin uninstall agentlayer@acme'
+  Assert-NotContains $run.Out 'plugin install acme'
+}
+
+Test-Case 'a team agent whose own plugin is turned off gets the line to turn it back on' {
+  $machine = New-SetUpMachine
+  $cache = New-PluginFolder $machine 'base-cache' -Packages
+  $acmeCache = New-PluginFolder $machine 'acme-cache'
+  $nova = New-Home $machine 'Nova'
+  Set-Plugins $machine @(
+    @{ Home = (Join-Path $machine.Agents 'Oppi'); Root = $cache; Source = 'agentlayer' },
+    @{ Home = $nova; Root = $cache; Source = 'acme' },
+    @{ Home = $nova; Root = $acmeCache; Source = 'acme'; Plugin = 'acme'; Enabled = $false })
+  $run = Invoke-Scenario $machine $all '$List = $true'
+  Assert-Equal $run.Code 1
+  Assert-Contains $run.Out 'claude plugin enable acme@acme -s local'
+  Assert-Match $run.Out '\| Nova +\| \S+ +\| acme turned off \+ agentlayer installed +\|'
+}
+
+Test-Case 'the table reads the agentlayer a team plugin runs on, not the first one listed' {
+  $machine = New-SetUpMachine
+  $stale = New-PluginFolder $machine 'stale' -Packages -Version '1.0.0'
+  $base = New-PluginFolder $machine 'base' -Packages -Version '2.0.0'
+  $acmeCache = New-PluginFolder $machine 'acme-cache' -Plugin 'acme' -Version '3.0.0'
+  $nova = New-Home $machine 'Nova'
+  Set-Plugins $machine @(
+    @{ Home = (Join-Path $machine.Agents 'Oppi'); Root = $base; Source = 'agentlayer' },
+    @{ Home = $nova; Root = $stale; Source = 'obsolete'; Enabled = $false },
+    @{ Home = $nova; Root = $base; Source = 'acme' },
+    @{ Home = $nova; Root = $acmeCache; Source = 'acme'; Plugin = 'acme' })
+  $run = Invoke-Scenario $machine $all '' "`n"
+  Assert-Match $run.Out '\| Nova +\| \S+ +\| acme 3\.0\.0 \+ agentlayer 2\.0\.0 +\|'
+}
+
+Test-Case 'a marketplace given as a URL is shown as one quoted argument' {
+  $machine = New-SetUpMachine
+  $null = New-AdaFolder $machine
+  $url = 'https://example.test/acme/plugins.json?ref=main&format=git'
+  $run = Invoke-Scenario $machine $all "`$Name = 'Ada'; `$Team = 'acme'; `$Repo = '$url'; `$List = `$true"
+  Assert-Contains $run.Out "--marketplace '$url' -s local"
 }
 
 Test-Case 'the guide parses' {
