@@ -11,24 +11,27 @@ afterAll(() => {
 });
 
 const usage = { input_tokens: 10, cache_creation_input_tokens: 40_000, cache_read_input_tokens: 0 };
-const shell = (id: string, command: string, at: string, extra: Record<string, unknown> = {}) =>
+const tool = (
+  id: string,
+  name: string,
+  input: Record<string, unknown>,
+  at = '2026-03-02T10:00:00Z',
+  extra: Record<string, unknown> = {}
+) =>
   JSON.stringify({
     type: 'assistant',
     timestamp: at,
-    message: {
-      id: `msg-${id}`,
-      model: 'model-a',
-      usage,
-      content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }]
-    },
+    message: { id: `msg-${id}`, model: 'model-a', usage, content: [{ type: 'tool_use', id, name, input }] },
     ...extra
   });
+const shell = (id: string, command: string, at: string, extra: Record<string, unknown> = {}) =>
+  tool(id, 'Bash', { command }, at, extra);
 
-const run = (lines: Record<string, string[]>, since = '2026-01-01') => {
+const run = (lines: Record<string, string[]>, since = '2026-01-01', extra: string[] = []) => {
   const dir = mkdtempSync(join(tmpdir(), 'rule-compliance-'));
   dirs.push(dir);
   Object.entries(lines).forEach(([name, rows]) => writeFileSync(join(dir, `${name}.jsonl`), `${rows.join('\n')}\n`));
-  const proc = spawnSync(process.execPath, [SCRIPT, '--transcripts', dir, '--since', since]);
+  const proc = spawnSync(process.execPath, [SCRIPT, '--transcripts', dir, '--since', since, ...extra]);
   return JSON.parse(proc.stdout.toString());
 };
 
@@ -136,19 +139,7 @@ const result = (id: string, error: boolean, extra: Record<string, unknown> = {})
     message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: error, content: 'x' }] },
     ...extra
   });
-const tool = (id: string, name: string, input: Record<string, unknown>, at = '2026-03-02T10:00:00Z') =>
-  JSON.stringify({
-    type: 'assistant',
-    timestamp: at,
-    message: { id: `msg-${id}`, model: 'model-a', usage, content: [{ type: 'tool_use', id, name, input }] }
-  });
-const runWith = (rows: string[], extra: string[] = []) => {
-  const dir = mkdtempSync(join(tmpdir(), 'rule-compliance-'));
-  dirs.push(dir);
-  writeFileSync(join(dir, 'one.jsonl'), `${rows.join('\n')}\n`);
-  const proc = spawnSync(process.execPath, [SCRIPT, '--transcripts', dir, '--since', '2026-01-01', ...extra]);
-  return JSON.parse(proc.stdout.toString());
-};
+const runWith = (rows: string[], extra: string[] = []) => run({ one: rows }, '2026-01-01', extra);
 
 describe('retry loops', () => {
   const attempt = (id: string, error: boolean, command = 'xcodebuild -scheme App build') => [
@@ -223,8 +214,8 @@ describe('counted rules', () => {
         tool: 'Bash',
         since: '2026-03-09',
         weeks: [
-          { week: '2026-03-02', calls: 2, violations: 1 },
-          { week: '2026-03-09', calls: 2, violations: 1 }
+          { week: '2026-03-02', calls: 2, violations: 1, violationsSince: 0 },
+          { week: '2026-03-09', calls: 2, violations: 1, violationsSince: 1 }
         ],
         violationsSince: 1
       }

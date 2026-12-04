@@ -19,6 +19,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { keyedEntries, NO_SESSION } from '../../../src/knowledge/feedback-keys';
+import { readTextIfExists } from '../../../src/shared/text';
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined =>
@@ -76,9 +77,14 @@ interface Row {
   toolDenialKind?: string;
   message?: { id?: string; model?: string; usage?: Usage; content?: Block[] | string };
 }
+interface ToolUse extends Block {
+  id: string;
+  name: string;
+}
 interface Call {
   id: string;
   at: string;
+  week: string;
   name: string;
   text: string;
   key: string;
@@ -118,6 +124,8 @@ const isGitCommitCall = (command: string): boolean =>
   /\bgit(\s+-[Cc]\s+\S+|\s+--[\w-]+(=\S+)?)*\s+commit\b/.test(command) && !/commit\s+--help/.test(command);
 const usesMessageFile = (command: string): boolean => /commit\b[^|;&]*\s(-F|--file)\b/.test(command);
 const blocksOf = (row: Row): Block[] => (Array.isArray(row.message?.content) ? row.message.content : []);
+const isToolUse = (block: Block): block is ToolUse =>
+  block.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string';
 const programOf = (command: string): string =>
   command
     .replace(/^[(\s]+/, '')
@@ -167,7 +175,33 @@ const loopsIn = (calls: Call[], failed: Set<string>): Call[] =>
     { key: '', failures: 0, counted: false, loops: [] }
   ).loops;
 
-const sessionCalls: Call[][] = [];
+const pattern = (source: unknown): RegExp | null => {
+  if (typeof source !== 'string' || source === '') {
+    return null;
+  }
+  try {
+    return new RegExp(source);
+  } catch {
+    return null;
+  }
+};
+const countedRules: CountedRule[] = (() => {
+  if (!review) {
+    return [];
+  }
+  try {
+    const counted = (JSON.parse(readTextIfExists(review) || '{}') as { counted?: unknown }).counted;
+    return Array.isArray(counted)
+      ? counted.filter((item): item is CountedRule => typeof item === 'object' && item !== null)
+      : [];
+  } catch {
+    return [];
+  }
+})();
+const toolOf = (rule: CountedRule): string => (typeof rule.tool === 'string' ? rule.tool : 'Bash');
+const countedTools = new Set(countedRules.map(toolOf));
+
+const allCalls: Call[] = [];
 const sessionLoops: { session: string; call: Call }[] = [];
 
 const files = existsSync(transcripts)
@@ -176,7 +210,6 @@ const files = existsSync(transcripts)
       .filter((name) => statSync(join(transcripts, name)).mtimeMs >= Date.parse(since))
   : [];
 files.forEach((name) => {
-  const seenCalls = new Set<string>();
   const lines = readFileSync(join(transcripts, name), 'utf-8').split('\n');
   const all = lines
     .filter((line) => line.includes('"assistant"') && (line.includes('"tool_use"') || line.includes('"usage"')))
@@ -189,9 +222,9 @@ files.forEach((name) => {
       .filter((line) => line.includes('"is_error":true'))
       .map(parse)
       .filter((row): row is Row => row !== null && row.type === 'user' && row.isSidechain !== true && !row.toolDenialKind)
-      .flatMap((row) => blocksOf(row))
+      .flatMap(blocksOf)
       .filter((block) => block.type === 'tool_result' && block.is_error === true)
-      .map((block) => block.tool_use_id ?? '')
+      .flatMap((block) => (typeof block.tool_use_id === 'string' ? [block.tool_use_id] : []))
   );
   const inWindow = (row: Row): boolean => (row.timestamp ?? '').slice(0, 10) >= since;
   const rows = all.filter(inWindow);
@@ -207,20 +240,28 @@ files.forEach((name) => {
   }
 
   const calls = [
-    ...new Map(
-      rows.flatMap((row) =>
+    ...rows
+      .flatMap((row) =>
         blocksOf(row)
-          .filter((block) => block.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string')
-          .map((block): [string, Call] => {
-            const name = block.name ?? '';
-            const text = name === 'Bash' ? String(block.input?.command ?? '').trim() : JSON.stringify(block.input ?? {});
-            const id = block.id ?? '';
-            return [id, { id, at: row.timestamp ?? '', name, text, key: name === 'Bash' ? `Bash ${programOf(text)}` : name }];
+          .filter(isToolUse)
+          .map((block): Call => {
+            const { id, name } = block;
+            const at = row.timestamp ?? '';
+            // Another tool's input is held only for a rule that reads it: a Write's input is a whole file.
+            const text =
+              name === 'Bash'
+                ? String(block.input?.command ?? '').trim()
+                : countedTools.has(name)
+                  ? JSON.stringify(block.input ?? {})
+                  : '';
+            const key = name === 'Bash' ? `Bash ${programOf(text)}` : name;
+            return { id, at, week: mondayOf(at), name, text, key };
           })
       )
-    ).values()
+      .reduce((byId, call) => (byId.has(call.id) ? byId : byId.set(call.id, call)), new Map<string, Call>())
+      .values()
   ];
-  sessionCalls.push(calls);
+  allCalls.push(...calls.filter((call) => countedTools.has(call.name)));
   loopsIn(calls, failed).forEach((call) => sessionLoops.push({ session: name, call }));
 
   rows.forEach((row) => {
@@ -228,20 +269,18 @@ files.forEach((name) => {
     if (row.message?.id && row.message.model !== '<synthetic>') {
       week.replies.add(row.message.id);
     }
-    blocksOf(row)
-      .filter((block) => block.type === 'tool_use' && block.name === 'Bash' && typeof block.id === 'string')
-      .filter((block) => !seenCalls.has(block.id ?? ''))
-      .forEach((block) => {
-        seenCalls.add(block.id ?? '');
-        const command = String(block.input?.command ?? '').trim();
-        week.sessions.add(name);
-        week.shellCalls += 1;
-        week.leadingCd += /^cd\s+\S/.test(command) ? 1 : 0;
-        const commits = isGitCommitCall(command);
-        week.commits += commits ? 1 : 0;
-        week.commitsWithFile += commits && usesMessageFile(command) ? 1 : 0;
-      });
   });
+  calls
+    .filter((call) => call.name === 'Bash')
+    .forEach((call) => {
+      const week = weekFor(call.at);
+      week.sessions.add(name);
+      week.shellCalls += 1;
+      week.leadingCd += /^cd\s+\S/.test(call.text) ? 1 : 0;
+      const commits = isGitCommitCall(call.text);
+      week.commits += commits ? 1 : 0;
+      week.commitsWithFile += commits && usesMessageFile(call.text) ? 1 : 0;
+    });
 });
 
 const recorded =
@@ -289,78 +328,50 @@ const regressions = report.flatMap((week) => [
     : [])
 ]);
 
-const retryLoops = Object.entries(
-  sessionLoops.reduce<Record<string, { loops: number; sessions: Set<string>; last: string }>>((tally, { session, call }) => {
-    const entry = tally[call.key] ?? { loops: 0, sessions: new Set<string>(), last: '' };
-    entry.sessions.add(session);
-    return {
-      ...tally,
-      [call.key]: { loops: entry.loops + 1, sessions: entry.sessions, last: call.at > entry.last ? call.at : entry.last }
-    };
-  }, {})
-)
-  .map(([call, entry]) => ({ call, loops: entry.loops, sessions: entry.sessions.size, last: entry.last.slice(0, 10) }))
+const retryLoops = [...Map.groupBy(sessionLoops, (loop) => loop.call.key)]
+  .map(([key, loops]) => ({
+    call: key,
+    loops: loops.length,
+    sessions: new Set(loops.map((loop) => loop.session)).size,
+    last: loops.map((loop) => loop.call.at.slice(0, 10)).sort().at(-1) ?? ''
+  }))
   .sort((a, b) => b.loops - a.loops || a.call.localeCompare(b.call));
 
-const pattern = (source: unknown): RegExp | null => {
-  if (typeof source !== 'string' || source === '') {
-    return null;
-  }
-  try {
-    return new RegExp(source);
-  } catch {
-    return null;
-  }
-};
-const countedRules: CountedRule[] = (() => {
-  if (!review || !existsSync(review)) {
-    return [];
-  }
-  try {
-    const counted = (JSON.parse(readFileSync(review, 'utf-8')) as { counted?: unknown }).counted;
-    return Array.isArray(counted) ? (counted as CountedRule[]) : [];
-  } catch {
-    return [];
-  }
-})();
-const allCalls = sessionCalls.flat();
-const counted = countedRules.map((rule) => {
+const rules = countedRules.map((rule) => {
   const slug = String(rule.slug ?? '');
   const match = pattern(rule.match);
   const when = rule.when === undefined ? undefined : pattern(rule.when);
   if (!slug || !match || when === null) {
-    return { slug, error: 'needs a slug and a valid match pattern (and when, if given)', regressions: [] };
+    return { slug, error: 'needs a slug and a valid match pattern (and when, if given)' };
   }
-  const tool = typeof rule.tool === 'string' ? rule.tool : 'Bash';
+  const tool = toolOf(rule);
   const from = typeof rule.since === 'string' ? rule.since : null;
-  const considered = allCalls.filter((call) => call.name === tool && (when ? when.test(call.text) : true));
+  const considered = allCalls.filter((call) => call.name === tool && (!when || when.test(call.text)));
   const breaks = (call: Call): boolean => (when ? !match.test(call.text) : match.test(call.text));
-  const byWeek = considered.reduce<Record<string, { calls: number; violations: number }>>((tally, call) => {
-    const week = mondayOf(call.at);
-    const entry = tally[week] ?? { calls: 0, violations: 0 };
-    return { ...tally, [week]: { calls: entry.calls + 1, violations: entry.violations + (breaks(call) ? 1 : 0) } };
-  }, {});
-  const after = from ? considered.filter((call) => call.at.slice(0, 10) >= from && breaks(call)) : [];
+  const weeks = [...Map.groupBy(considered, (call) => call.week)]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([week, inWeek]) => {
+      const broken = inWeek.filter(breaks);
+      return {
+        week,
+        calls: inWeek.length,
+        violations: broken.length,
+        violationsSince: from ? broken.filter((call) => call.at.slice(0, 10) >= from).length : 0
+      };
+    });
   return {
     slug,
     tool,
     since: from,
-    weeks: Object.entries(byWeek)
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([week, entry]) => ({ week, ...entry })),
-    violationsSince: from ? after.length : null,
-    regressions: Object.entries(
-      after.reduce<Record<string, number>>(
-        (tally, call) => ({ ...tally, [mondayOf(call.at)]: (tally[mondayOf(call.at)] ?? 0) + 1 }),
-        {}
-      )
-    )
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([week, value]) => ({ week, rule: slug, value }))
+    weeks,
+    violationsSince: from ? weeks.reduce((total, week) => total + week.violationsSince, 0) : null
   };
 });
-const rules = counted.map(({ regressions: _weeks, ...rule }) => rule);
-const ruleRegressions = counted.flatMap((rule) => rule.regressions);
+const ruleRegressions = rules.flatMap((rule) =>
+  (rule.weeks ?? [])
+    .filter((week) => week.violationsSince > 0)
+    .map((week) => ({ week: week.week, rule: rule.slug, value: week.violationsSince }))
+);
 
 process.stdout.write(
   `${JSON.stringify(
