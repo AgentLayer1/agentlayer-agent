@@ -59,23 +59,22 @@ const isFolder = (path: string, folder: string): boolean => {
 
 // Claude Code's listing reports `enabled` for the folder it runs in, so it runs in the home. A host without the
 // listing (or without Claude Code) has no plugin flows.
-const pluginFlowDirs = (): string[] => {
+const pluginFlowDirs = async (): Promise<string[]> => {
   try {
-    const listed = Bun.spawnSync(['claude', 'plugin', 'list', '--json'], {
+    const { stdout } = await runGroup(['claude', 'plugin', 'list', '--json'], {
       cwd: FOLDERS.HOME,
-      env: envWithoutSecrets(),
-      stdout: 'pipe',
-      stderr: 'ignore',
-      timeout: LISTING_TIMEOUT_MS
+      timeoutMs: LISTING_TIMEOUT_MS,
+      signal: callSignal()
     });
-    const copies: unknown = JSON.parse(listed.stdout.toString());
+    const copies: unknown = JSON.parse(stdout);
     const home = realpathSync(FOLDERS.HOME);
+    const self = `${pluginName()}@`;
     return (Array.isArray(copies) ? copies : [])
       .filter(isRecord)
       .filter(
         (copy) =>
           copy.enabled === true &&
-          !textOf(copy, 'id').startsWith(`${pluginName()}@`) &&
+          !textOf(copy, 'id').startsWith(self) &&
           (copy.scope === 'user' || isFolder(textOf(copy, 'projectPath'), home))
       )
       .map((copy) => textOf(copy, 'readFromFolder') || textOf(copy, 'installPath'))
@@ -86,7 +85,7 @@ const pluginFlowDirs = (): string[] => {
   }
 };
 
-const flowRoots = (): string[] => [FOLDERS.HOME_FLOWS, ...pluginFlowDirs(), BUILTIN_FLOWS_DIR];
+const flowRoots = async (): Promise<string[]> => [FOLDERS.HOME_FLOWS, ...(await pluginFlowDirs()), BUILTIN_FLOWS_DIR];
 
 const listFlows = (roots: string[]): string[] => [...new Set(roots.flatMap(flowsIn))].sort();
 
@@ -132,7 +131,7 @@ export const tools: ToolDef[] = [
       if (!/^[a-z0-9-]+$/.test(flow)) {
         throw new Error(`Invalid flow name "${flow}". Use lowercase letters, digits, and hyphens.`);
       }
-      const roots = flowRoots();
+      const roots = await flowRoots();
       const flowRoot = resolveFlowRoot(flow, roots);
       if (!flowRoot) {
         return { error: `Flow "${flow}" not found. Available: ${listFlows(roots).join(', ') || '(none)'}` };
