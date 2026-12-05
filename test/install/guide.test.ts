@@ -687,7 +687,7 @@ describe('where a new agent’s plugin comes from', () => {
     newFolder(made);
     const run = await guide(made, [], '2\n2acme/acme-agent-marketplace\nacme\nAda\n');
     expect(run.out).toContain('claude plugin install acme --marketplace acme/acme-agent-marketplace -s local');
-    expect(run.out).toContain('signed in to GitHub');
+    expect(run.out).toContain('gh auth login then gh auth setup-git');
   });
 
   test.concurrent('another folder holding a team’s plugin is read, then agentlayer’s clone is asked for', async () => {

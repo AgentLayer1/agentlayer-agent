@@ -1056,7 +1056,7 @@ check_gh() { al_tool_check gh; }
 
 gh_purpose() {
   if [[ $AL_PATH_CHOICE == dev ]]; then
-    al_para "GitHub's command line, for forks and pull requests while you develop the plugin, and for the GitHub pack."
+    al_para "GitHub's command line. The agent's GitHub tools run through it: reviewing a pull request, replying to its comments, and the GitHub sweep. Skip it and those stop working."
   else
     al_para "GitHub's command line. Only the GitHub pack needs it."
   fi
@@ -1388,7 +1388,7 @@ show_plugin() {
     al_para "This switches the plugin on for this folder only, and adds the AgentLayer marketplace to Claude Code the first time."
     add=("cd $home && $claude plugin install $plugin --marketplace $repo -s local")
   else
-    al_para "This switches $plugin on for this folder only$([[ $plugin != "$AL_PLUGIN" ]] && printf ', with %s, which it runs on,' "$AL_PLUGIN") and adds the $repo marketplace to Claude Code the first time. A private one needs you signed in to GitHub (gh auth login)."
+    al_para "This switches $plugin on for this folder only$([[ $plugin != "$AL_PLUGIN" ]] && printf ', with %s, which it runs on,' "$AL_PLUGIN") and adds the $repo marketplace to Claude Code the first time. A private one needs Git access to it, as for a git clone: gh auth login then gh auth setup-git sets that up."
     add=("cd $home && $claude plugin install $plugin --marketplace $(al_show_path "$repo") -s local")
   fi
   al_box ${remove[@]+"${remove[@]}"} ${add[@]+"${add[@]}"}

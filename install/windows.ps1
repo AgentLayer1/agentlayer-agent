@@ -795,7 +795,7 @@ function Show-PluginStep([string]$Target) {
     $add = @("$here; $claude plugin install $want --marketplace $($plan.Repo) -s local")
   } else {
     $with = if ($want -ne $Script:Plugin) { ", with $($Script:Plugin), which it runs on," } else { '' }
-    Write-Para "This switches $want on for this folder only$with and adds the $($plan.Repo) marketplace to Claude Code the first time. A private one needs you signed in to GitHub (gh auth login)."
+    Write-Para "This switches $want on for this folder only$with and adds the $($plan.Repo) marketplace to Claude Code the first time. A private one needs Git access to it, as for a git clone: gh auth login then gh auth setup-git sets that up."
     $add = @("$here; $claude plugin install $want --marketplace $(Format-Path $plan.Repo) -s local")
   }
   Write-Box @($remove + $add)
@@ -908,7 +908,7 @@ function Invoke-Guide {
     Write-Link 'https://docs.astral.sh/uv/getting-started/installation/'
   }
   $null = Invoke-Step 'gh' $(if ($dev) { 'recommended' } else { 'optional' }) { Test-Tool 'gh' } {
-    Write-Para $(if ($dev) { "GitHub's command line, for forks and pull requests while you develop the plugin." } else { "GitHub's command line. Only the GitHub pack needs it." })
+    Write-Para $(if ($dev) { "GitHub's command line. The agent's GitHub tools run through it: reviewing a pull request, replying to its comments, and the GitHub sweep. Skip it and those stop working." } else { "GitHub's command line. Only the GitHub pack needs it." })
     Write-Box @('winget install --id GitHub.cli -e')
   }
   $programs = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs'
