@@ -109,7 +109,7 @@ export const brainGroups = (home: string): Group[] => {
     {
       name: "state",
       message: "Sync: update state",
-      dirs: [RUNTIME_DIR, ".claude", ".codex", "archive", "assets", "scripts"],
+      dirs: [RUNTIME_DIR, ".claude", ".codex", "archive", "assets", "extensions", "scripts"],
       files: ["dashboard.html", "roadmap.html", ".mcp.json"],
     },
   ];
