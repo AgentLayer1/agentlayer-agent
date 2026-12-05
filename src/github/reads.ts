@@ -623,7 +623,7 @@ const checksWithoutCheckRuns = async (target: string, number: number): Promise<P
   };
 };
 
-interface PrChecks {
+export interface PrChecks {
   checks: CheckRow[];
   /** How the checks were read when GitHub refused its check runs to the token; '' when `gh pr checks` read them. */
   note: string;

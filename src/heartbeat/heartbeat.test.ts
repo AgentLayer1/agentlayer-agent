@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
-import * as reads from '@/github/reads';
 import * as sweep from '@/github/sweep';
 import { SyncKind, takeSyncLock } from '@/shared/sync-lock';
 import { lookBrief } from './brief';
@@ -323,7 +322,7 @@ test("only the operator's own PRs get their checks read, and a failing one is co
     const readme = resolve(FOLDERS.PROJECTS, 'acme', 'README.md');
     mkdirSync(resolve(FOLDERS.PROJECTS, 'acme', 'tasks'), { recursive: true });
     writeFileSync(readme, '---\nissues_repo: acme/widgets\n---\n# Acme\n');
-    const pr = (number: number, mine: boolean) => ({
+    const pr = (number: number, mine: boolean, failingChecks: { name: string; link: string }[] = []) => ({
       number,
       title: `PR ${number}`,
       url: `https://github.com/acme/widgets/pull/${number}`,
@@ -336,36 +335,24 @@ test("only the operator's own PRs get their checks read, and a failing one is co
       base: 'main',
       issues: [],
       review: 'none' as const,
-      owed: []
+      owed: [],
+      failingChecks
     });
     const swept = spyOn(sweep, 'sweepRepo').mockResolvedValue({
       login: 'ada',
       repo: 'acme/widgets',
       fetchedAt: '2026-03-10T01:00:00.000Z',
       since: null,
-      prs: [pr(7, true), pr(8, false)],
+      prs: [pr(7, true, [{ name: 'test', link: '' }]), pr(8, false)],
       issues: [],
-      truncated: []
+      truncated: [],
+      checksNote: ''
     });
-    const red = {
-      name: 'test',
-      state: 'FAILURE',
-      bucket: 'fail',
-      link: '',
-      workflow: 'CI',
-      event: 'pull_request',
-      startedAt: '',
-      completedAt: '',
-      description: ''
-    };
-    const checked = spyOn(reads, 'prChecks').mockResolvedValue({ checks: [red], note: '' });
     try {
       const { prompt } = await lookBriefNow();
       expect(prompt).toContain('- acme/widgets: own PRs failing CI #7');
-      expect(checked.mock.calls, "a teammate's PR is theirs to fix").toEqual([['acme/widgets', 7]]);
     } finally {
       swept.mockRestore();
-      checked.mockRestore();
       rmSync(resolve(FOLDERS.PROJECTS, 'acme'), { recursive: true, force: true });
     }
   }));

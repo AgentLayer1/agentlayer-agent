@@ -9,7 +9,7 @@ import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
 import { operatorGithubLogin } from '@/status/collect';
 import { z } from 'zod';
-import { repoField, resolveRepo, runGh } from './reads';
+import { type PrChecks, prChecks, repoField, resolveRepo, runGh } from './reads';
 
 const LOGIN_RE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 const BODY_LIMIT = 600;
@@ -107,6 +107,8 @@ export interface SweepPr {
   issues: number[];
   review: ReviewState;
   owed: Owed[];
+  /** On the operator's own PR, the checks failing on its head commit; empty when none fail or they can't be read. */
+  failingChecks: { name: string; link: string }[];
 }
 
 export interface SweepIssue {
@@ -128,6 +130,8 @@ export interface Sweep {
   prs: SweepPr[];
   issues: SweepIssue[];
   truncated: string[];
+  /** Set when the checks were read another way (a fine-grained token): what that way can't list. */
+  checksNote: string;
 }
 
 export interface SweepCounts {
@@ -269,7 +273,8 @@ const classifyPr = (node: PrNode, login: string, since: string | null): SweepPr 
     base: node.baseRefName,
     issues: referencedIssues(node),
     review: mine ? 'none' : reviewState(node, login),
-    owed: [...threadOwed(node, login, mine, since), ...conversationOwed(node, login, mine, since)]
+    owed: [...threadOwed(node, login, mine, since), ...conversationOwed(node, login, mine, since)],
+    failingChecks: []
   };
 };
 
@@ -322,7 +327,8 @@ export const classify = (input: {
     since: input.since,
     prs,
     issues,
-    truncated: [...(input.truncated ?? []), ...input.prs.flatMap(truncation)]
+    truncated: [...(input.truncated ?? []), ...input.prs.flatMap(truncation)],
+    checksNote: ''
   };
 };
 
@@ -441,6 +447,20 @@ const operatorLogin = (given: string | undefined): string => {
  * Everything on one repo waiting on the operator, read and classified: what `github_sweep` returns before it is
  * reduced to counts or wrapped as untrusted text.
  */
+/**
+ * The sweep with each of the operator's own PRs' failing checks; a teammate's red build is theirs to fix.
+ */
+export const withFailingChecks = async (sweep: Sweep, read: (number: number) => Promise<PrChecks>): Promise<Sweep> => {
+  const checked = await Promise.all(
+    sweep.prs.map(async (pr) => {
+      const checks = pr.mine ? await read(pr.number).catch(() => null) : null;
+      const failing = (checks?.checks ?? []).filter(({ bucket }) => bucket === 'fail');
+      return { pr: { ...pr, failingChecks: failing.map(({ name, link }) => ({ name, link })) }, note: checks?.note ?? '' };
+    })
+  );
+  return { ...sweep, prs: checked.map(({ pr }) => pr), checksNote: checked.find(({ note }) => note)?.note ?? '' };
+};
+
 export const sweepRepo = async ({
   repo,
   login,
@@ -461,7 +481,7 @@ export const sweepRepo = async ({
   ];
   const results = await Promise.all(queries.map(async (query) => ({ query, ...(await search(target, query)) })));
   const nodes = results.flatMap((result) => result.nodes);
-  return classify({
+  const sweep = classify({
     login: user,
     repo: target,
     since: from,
@@ -472,13 +492,14 @@ export const sweepRepo = async ({
       .filter((result) => result.more)
       .map((result) => `search "${result.query}" has more than ${SEARCH_LIMIT} results`)
   });
+  return withFailingChecks(sweep, (number) => prChecks(target, number));
 };
 
 export const tools: ToolDef[] = [
   defineTool({
     name: 'github_sweep',
     description:
-      "Everything on one repo waiting on the operator (read-only): their open PRs, PRs requesting their review, PRs and issues they're involved in, and open issues assigned to or opened by them. Each comes back with conflicts-with-main, review state (owed, re-review after a push, their own review left PENDING) and the comments they owe an answer to (unresolved threads where someone else spoke last, comments after their last one, mentions). With counts: true it returns only the numbers, never a comment's text. Login defaults to USER.md's GitHub login.",
+      "Everything on one repo waiting on the operator (read-only): their open PRs, PRs requesting their review, PRs and issues they're involved in, and open issues assigned to or opened by them. Each comes back with conflicts-with-main, review state (owed, re-review after a push, their own review left PENDING), the checks failing on their own PRs, and the comments they owe an answer to (unresolved threads where someone else spoke last, comments after their last one, mentions). With counts: true it returns only the numbers, never a comment's text. Login defaults to USER.md's GitHub login.",
     inputSchema: {
       ...repoField,
       login: z.string().optional().describe("The operator's GitHub login. Defaults to USER.md's **GitHub login:**."),

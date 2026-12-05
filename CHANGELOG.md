@@ -71,8 +71,9 @@ plugin or from any clone. A home's flows move to `extensions/flows/`, beside its
   after the home's own flows and before the built-in ones. A flow's secrets still come only from
   the home. Only Claude Code lists enabled plugins, so other hosts find a team's flows only when
   Claude Code has that plugin on for the home.
-- The heartbeat counts the operator's own open PRs with a failing check, and a newly failing PR
-  moves the look's fingerprint. The GitHub sweep lists a failing PR as a first move.
+- `github_sweep` returns the checks failing on each of the operator's own open PRs. The heartbeat
+  counts those PRs, and a newly failing one moves the look's fingerprint; the GitHub sweep lists one
+  as a first move.
 - The self-review counts rules that have graduated, with their violations since then. It also
   counts retry loops (a tool that failed twice in a row and was called a third time) and routes a
   recurring one to a tool-gap plan. The brain pass checks a line by what would make it false, not

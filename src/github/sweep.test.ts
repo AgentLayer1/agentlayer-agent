@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { classify, type IssueNode, type PrNode, sinceOf, tally } from './sweep';
+import { classify, type IssueNode, type PrNode, sinceOf, tally, withFailingChecks } from './sweep';
 
 const ME = 'alice';
 const user = (login: string) => ({ __typename: 'User', login });
@@ -284,5 +284,39 @@ describe('counts', () => {
       pendingReviews: 1,
       conflicts: 1
     });
+  });
+});
+
+describe('failing checks', () => {
+  test("reads only the operator's own PRs, keeps the failing checks, and carries the note", async () => {
+    const sweep = run([pr({ number: 7 }), pr({ number: 8, author: user('bob') })]);
+    const reads: number[] = [];
+    const row = (name: string, bucket: string) => ({
+      name,
+      state: '',
+      bucket,
+      link: `https://ci/${name}`,
+      workflow: 'CI',
+      event: 'pull_request',
+      startedAt: '',
+      completedAt: '',
+      description: ''
+    });
+    const checked = await withFailingChecks(sweep, async (number) => {
+      reads.push(number);
+      return { checks: [row('test', 'fail'), row('lint', 'pass')], note: 'read another way' };
+    });
+    expect(reads, "a teammate's red build is theirs to fix").toEqual([7]);
+    expect(checked.prs.map(({ number, failingChecks }) => [number, failingChecks])).toEqual([
+      [8, []],
+      [7, [{ name: 'test', link: 'https://ci/test' }]]
+    ]);
+    expect(checked.checksNote).toBe('read another way');
+  });
+
+  test("a PR whose checks can't be read has none failing", async () => {
+    const checked = await withFailingChecks(run([pr({ number: 7 })]), () => Promise.reject(new Error('no access')));
+    expect(checked.prs[0]?.failingChecks).toEqual([]);
+    expect(checked.checksNote).toBe('');
   });
 });
