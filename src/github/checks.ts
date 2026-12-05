@@ -73,28 +73,26 @@ export const bucketOf = (state: string): 'pass' | 'fail' | 'pending' | 'skipping
 };
 
 /**
- * The jobs of the Actions runs on a commit as check rows: each job is the check run Actions posted for it.
+ * One Actions run's jobs as check rows: each job is the check run Actions posted for it.
  */
-export const actionsChecks = (
-  runs: z.infer<typeof ActionsRunsSchema>['workflow_runs'],
-  jobs: readonly z.infer<typeof ActionsJobsSchema>['jobs'][]
+export const jobChecks = (
+  run: z.infer<typeof ActionsRunsSchema>['workflow_runs'][number],
+  jobs: z.infer<typeof ActionsJobsSchema>['jobs']
 ): CheckRow[] =>
-  runs.flatMap((run, index) =>
-    (jobs[index] ?? []).map((job) => {
-      const state = (job.conclusion ?? job.status).toUpperCase();
-      return {
-        name: job.name,
-        state,
-        bucket: bucketOf(state),
-        link: job.html_url ?? '',
-        workflow: run.name ?? '',
-        event: run.event,
-        startedAt: job.started_at ?? '',
-        completedAt: job.completed_at ?? '',
-        description: ''
-      };
-    })
-  );
+  jobs.map((job) => {
+    const state = (job.conclusion ?? job.status).toUpperCase();
+    return {
+      name: job.name,
+      state,
+      bucket: bucketOf(state),
+      link: job.html_url ?? '',
+      workflow: run.name ?? '',
+      event: run.event,
+      startedAt: job.started_at ?? '',
+      completedAt: job.completed_at ?? '',
+      description: ''
+    };
+  });
 
 /**
  * A commit's statuses as check rows; a status has no workflow or event.

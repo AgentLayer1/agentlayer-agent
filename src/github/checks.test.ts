@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { actionsChecks, bucketOf, refusesCheckRuns, statusChecks } from '@/github/checks';
+import { bucketOf, jobChecks, refusesCheckRuns, statusChecks } from '@/github/checks';
 
 describe('checks without check runs', () => {
   test('a refused check run is told apart from any other refusal', () => {
@@ -24,23 +24,19 @@ describe('checks without check runs', () => {
   });
 
   test("each Actions job is a row under its run's workflow, and a running one reads pending", () => {
-    const runs = [
-      { id: 1, name: 'CI', event: 'pull_request' },
-      { id: 2, name: 'Lint', event: 'push' }
-    ];
-    const jobs = [
-      [
+    const rows = [
+      ...jobChecks({ id: 1, name: 'CI', event: 'pull_request' }, [
         { name: 'test', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/acme/app/actions/runs/1/job/9', started_at: 'a', completed_at: 'b' },
         { name: 'build', status: 'in_progress', conclusion: null }
-      ],
-      [{ name: 'eslint', status: 'completed', conclusion: 'success' }]
+      ]),
+      ...jobChecks({ id: 2, name: 'Lint', event: 'push' }, [{ name: 'eslint', status: 'completed', conclusion: 'success' }])
     ];
-    expect(actionsChecks(runs, jobs).map(({ name, workflow, event, bucket }) => [name, workflow, event, bucket])).toEqual([
+    expect(rows.map(({ name, workflow, event, bucket }) => [name, workflow, event, bucket])).toEqual([
       ['test', 'CI', 'pull_request', 'fail'],
       ['build', 'CI', 'pull_request', 'pending'],
       ['eslint', 'Lint', 'push', 'pass']
     ]);
-    expect(actionsChecks(runs, jobs)[0]?.link).toBe('https://github.com/acme/app/actions/runs/1/job/9');
+    expect(rows[0]?.link).toBe('https://github.com/acme/app/actions/runs/1/job/9');
   });
 
   test('a commit status keeps its description and has no workflow; a pending one has no end', () => {

@@ -18,6 +18,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { commandWords, scanShell } from '../../../src/hooks/shell-scan';
 import { keyedEntries, NO_SESSION } from '../../../src/knowledge/feedback-keys';
 import { readTextIfExists } from '../../../src/shared/text';
 
@@ -47,14 +48,12 @@ const transcriptsFor = async (): Promise<string> => {
 const transcriptsFlag = flag('transcripts');
 const feedbackFlag = flag('feedback');
 const reviewFlag = flag('review');
-const homeFeedback = async (): Promise<string | null> =>
-  transcriptsFlag ? null : (await import('../../../src/config')).FILES.FEEDBACK;
-const homeReview = async (): Promise<string | null> =>
-  transcriptsFlag ? null : (await import('../../../src/config')).FILES.REVIEW;
+const homeFile = async (key: 'FEEDBACK' | 'REVIEW'): Promise<string | null> =>
+  transcriptsFlag ? null : (await import('../../../src/config')).FILES[key];
 
 const transcripts = transcriptsFlag ? resolve(transcriptsFlag) : await transcriptsFor();
-const feedback = feedbackFlag ? resolve(feedbackFlag) : await homeFeedback();
-const review = reviewFlag ? resolve(reviewFlag) : await homeReview();
+const feedback = feedbackFlag ? resolve(feedbackFlag) : await homeFile('FEEDBACK');
+const review = reviewFlag ? resolve(reviewFlag) : await homeFile('REVIEW');
 const since = flag('since') ?? new Date(Date.now() - 8 * WEEK_MS).toISOString().slice(0, 10);
 
 interface Usage {
@@ -84,7 +83,6 @@ interface ToolUse extends Block {
 interface Call {
   id: string;
   at: string;
-  week: string;
   name: string;
   text: string;
   key: string;
@@ -127,12 +125,10 @@ const blocksOf = (row: Row): Block[] => (Array.isArray(row.message?.content) ? r
 const isToolUse = (block: Block): block is ToolUse =>
   block.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string';
 const programOf = (command: string): string =>
-  command
-    .replace(/^[(\s]+/, '')
-    .replace(/^cd\s+("[^"]*"|'[^']*'|\S+)\s*&&\s*/, '')
-    .replace(/^(\w+=\S*\s+)+/, '')
-    .split(/\s+/)[0]
-    .split('/')
+  scanShell(command)
+    .map((part) => commandWords(part)[0]?.text ?? '')
+    .find((program) => program !== '' && program !== 'cd')
+    ?.split('/')
     .pop() ?? '';
 const tokensOf = (usage: Usage): number =>
   (usage.input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
@@ -221,7 +217,9 @@ files.forEach((name) => {
     lines
       .filter((line) => line.includes('"is_error":true'))
       .map(parse)
-      .filter((row): row is Row => row !== null && row.type === 'user' && row.isSidechain !== true && !row.toolDenialKind)
+      .filter(
+        (row): row is Row => row !== null && row.type === 'user' && row.isSidechain !== true && !row.toolDenialKind
+      )
       .flatMap(blocksOf)
       .filter((block) => block.type === 'tool_result' && block.is_error === true)
       .flatMap((block) => (typeof block.tool_use_id === 'string' ? [block.tool_use_id] : []))
@@ -255,7 +253,7 @@ files.forEach((name) => {
                   ? JSON.stringify(block.input ?? {})
                   : '';
             const key = name === 'Bash' ? `Bash ${programOf(text)}` : name;
-            return { id, at, week: mondayOf(at), name, text, key };
+            return { id, at, name, text, key };
           })
       )
       .reduce((byId, call) => (byId.has(call.id) ? byId : byId.set(call.id, call)), new Map<string, Call>())
@@ -333,7 +331,11 @@ const retryLoops = [...Map.groupBy(sessionLoops, (loop) => loop.call.key)]
     call: key,
     loops: loops.length,
     sessions: new Set(loops.map((loop) => loop.session)).size,
-    last: loops.map((loop) => loop.call.at.slice(0, 10)).sort().at(-1) ?? ''
+    last:
+      loops
+        .map((loop) => loop.call.at.slice(0, 10))
+        .sort()
+        .at(-1) ?? ''
   }))
   .sort((a, b) => b.loops - a.loops || a.call.localeCompare(b.call));
 
@@ -348,7 +350,7 @@ const rules = countedRules.map((rule) => {
   const from = typeof rule.since === 'string' ? rule.since : null;
   const considered = allCalls.filter((call) => call.name === tool && (!when || when.test(call.text)));
   const breaks = (call: Call): boolean => (when ? !match.test(call.text) : match.test(call.text));
-  const weeks = [...Map.groupBy(considered, (call) => call.week)]
+  const weeks = [...Map.groupBy(considered, (call) => mondayOf(call.at))]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([week, inWeek]) => {
       const broken = inWeek.filter(breaks);

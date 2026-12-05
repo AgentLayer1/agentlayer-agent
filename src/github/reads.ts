@@ -25,10 +25,10 @@ import { configuredRepoPaths, PLUGIN_NAME } from '@/config';
 import {
   ActionsJobsSchema,
   ActionsRunsSchema,
-  actionsChecks,
   type CheckRow,
   CheckRowSchema,
   CommitStatusSchema,
+  jobChecks,
   refusesCheckRuns,
   statusChecks
 } from '@/github/checks';
@@ -612,13 +612,13 @@ const checksWithoutCheckRuns = async (target: string, number: number): Promise<P
   const [jobs, statuses] = await Promise.all([
     Promise.all(
       runs.workflow_runs.map((run) =>
-        ghApi(target, `repos/${target}/actions/runs/${run.id}/jobs?per_page=100`, ActionsJobsSchema).then(({ jobs: list }) => list)
+        ghApi(target, `repos/${target}/actions/runs/${run.id}/jobs?per_page=100`, ActionsJobsSchema).then(({ jobs: list }) => jobChecks(run, list))
       )
     ),
     statusesRead
   ]);
   return {
-    checks: [...actionsChecks(runs.workflow_runs, jobs), ...statusChecks(statuses ?? [])],
+    checks: [...jobs.flat(), ...statusChecks(statuses ?? [])],
     note: statuses ? WITHOUT_CHECK_RUNS : `${WITHOUT_CHECK_RUNS} Commit statuses weren't read: the token needs Commit statuses: Read-only.`
   };
 };

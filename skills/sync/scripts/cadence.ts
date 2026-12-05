@@ -3,7 +3,6 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { FILES, FOLDERS } from "../../../src/config";
 import { todayDate } from "../../../src/shared/date";
-import { dataDirOf } from "../../../src/shared/naming";
 import { agentHomePath, isAgentHome } from "../../../src/shared/env";
 import { routinesDue } from "../../helpdesk/scripts/profiles";
 import { financesDue } from "../../finances/scripts/layout";
@@ -33,8 +32,7 @@ const readJson = <T>(path: string): T | null => {
   }
 };
 
-const dataDir = dataDirOf(home);
-const cadence = readJson<Record<string, string>>(join(dataDir, "cadence.json")) ?? {};
+const cadence = readJson<Record<string, string>>(FILES.CADENCE) ?? {};
 const selfReview = readJson<ReviewWatermark>(FILES.REVIEW) ?? {};
 
 const now = new Date();
