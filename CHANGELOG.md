@@ -52,6 +52,66 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.3.0] - 2026-12-06
+
+A team's plugin can carry its own browser flows, and the installer sets up an agent on a team's
+plugin or from any clone. A home's flows move to `extensions/flows/`, beside its skill extensions.
+
+### Added
+- The installer sets up an agent on a team's plugin: `--team` names the plugin to install from a
+  marketplace, which `--marketplace` can now give as a repo (`-Team` and `-Repo` on Windows). A new
+  agent is asked whether it will use or develop the plugin, and then where the plugin comes from:
+  the usual source, a source the machine's agents already use, or another one. On the develop path
+  the only question is where the clone or fork is.
+- Check my agents holds each agent to the plugin it installed: a team plugin's agentlayer copy and
+  packages, and no second agentlayer copy beside either. When a team plugin is turned off, its card
+  shows the line that turns it back on.
+- `browser_flows` runs the flows a team's plugin ships in its `extensions/flows/`. They are found
+  after the home's own flows and before the built-in ones. A flow's secrets still come only from
+  the home. Only Claude Code lists enabled plugins, so other hosts find a team's flows only when
+  Claude Code has that plugin on for the home.
+- The heartbeat counts the operator's own open PRs with a failing check, and a newly failing PR
+  moves the look's fingerprint. The GitHub sweep lists a failing PR as a first move.
+- The self-review counts rules that have graduated, with their violations since then. It also
+  counts retry loops (a tool that failed twice in a row and was called a third time) and routes a
+  recurring one to a tool-gap plan. The brain pass checks a line by what would make it false, not
+  by its age, and can point a fast-changing value at its source.
+
+### Changed
+- A home's browser flows, each flow's `.env` included, live in `extensions/flows/<flow>/` instead of
+  `scripts/browser/<flow>/`, so a home and a team plugin keep what extends the agent in one
+  folder. `scripts/` keeps the home's other scripts. A seed bundle carries flows from
+  `extensions/flows/`. A bundle made before 1.3.0 imports as written, so its flows land in
+  `scripts/browser/`, which is no longer read, and are moved by hand.
+- Sync saves a home's `extensions/` in its history, so a new skill extension no longer sits
+  uncommitted. `.env` files stay ignored.
+- A PR review and the sweep read CI from the PR's head commit, and pull logs only for a failing job.
+- Every installer question looks the same: numbered options with a detail column, and `q` quits
+  from any of them. The private-marketplace hint names the two `gh` commands that store Git
+  credentials.
+- The manual is 28,968 bytes, up from 28,865.
+
+### Fixed
+- `github_pr_checks` works with a fine-grained token, which GitHub never gives check runs. It reads
+  the head commit's Actions jobs and commit statuses instead, and notes that a check posted by
+  another GitHub App can't be listed this way.
+- A heartbeat look's Read, Grep and Glob stay in the home, the plugin and the look's own session
+  folder. A search across a code tree is refused at once with the reason, where it used to run
+  until the search timed out.
+- Listing plugins for browser flows no longer blocks other tool calls while it runs.
+- A diagram label too faint to read on its node's fill (under 4.5:1 contrast) turns black or white,
+  whichever reads, on the PR report, explainer and research pages.
+- An empty folder answer in the Windows installer is asked again instead of throwing.
+
+### Upgrade
+- `script: required` — run skills/upgrade/scripts/1.3.0.ts: moves the home's browser flows, each
+  flow's `.env` included, from `scripts/browser/` to `extensions/flows/`, then removes the emptied
+  `scripts/browser/`. A file whose destination already holds something different stays where it is
+  and is reported. A home without `scripts/browser/` is untouched. Until it runs, the home's own
+  flows are not found.
+- `template/AGENTS.md: mandatory` — the Knowledge Structure tree adds `extensions/flows/` and
+  drops the browser-flows note from `scripts/`.
+
 ## [1.2.9] - 2026-12-02
 
 The installer knows a machine that already has agents: it offers to check them or set up a new one,
