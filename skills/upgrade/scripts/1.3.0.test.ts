@@ -4,11 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-const SCRIPT = resolve(import.meta.dir, '1.2.10.ts');
+const SCRIPT = resolve(import.meta.dir, '1.3.0.ts');
 
 const homes: string[] = [];
 const makeHome = (files: Record<string, string>): string => {
-  const home = mkdtempSync(join(tmpdir(), 'migrate-1210-'));
+  const home = mkdtempSync(join(tmpdir(), 'migrate-130-'));
   homes.push(home);
   Object.entries(files).forEach(([rel, content]) => {
     mkdirSync(dirname(join(home, rel)), { recursive: true });
@@ -33,7 +33,7 @@ const read = (home: string, rel: string): string => readFileSync(join(home, rel)
 
 afterAll(() => homes.forEach((home) => rmSync(home, { recursive: true, force: true })));
 
-describe('1.2.10 migration', () => {
+describe('1.3.0 migration', () => {
   test('moves every flow, its secrets included, and leaves the rest of scripts/', () => {
     const home = makeHome({
       'scripts/browser/acme-login/index.ts': 'export {};\n',

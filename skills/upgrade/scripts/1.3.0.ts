@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Upgrade migration for v1.2.10: a home's browser flows move from `scripts/browser/` to `extensions/flows/`, beside
+ * Upgrade migration for v1.3.0: a home's browser flows move from `scripts/browser/` to `extensions/flows/`, beside
  * its skill extensions, so a home and a team plugin keep what extends the agent in the same place.
  *
  * Every file moves, each flow's `.env` included, which is why this runs through `run_upgrade` rather than the
@@ -13,7 +13,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
-const VERSION = '1.2.10';
+const VERSION = '1.3.0';
 const HOME = resolve(process.env.AGENT_HOME?.trim() || process.cwd());
 const FROM = join(HOME, 'scripts', 'browser');
 const TO = join(HOME, 'extensions', 'flows');
