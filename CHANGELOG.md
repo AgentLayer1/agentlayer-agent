@@ -62,7 +62,8 @@ plugin or from any clone. A home's flows move to `extensions/flows/`, beside its
   marketplace, which `--marketplace` can now give as a repo (`-Team` and `-Repo` on Windows). A new
   agent is asked whether it will use or develop the plugin, and then where the plugin comes from:
   the usual source, a source the machine's agents already use, or another one. On the develop path
-  the only question is where the clone or fork is.
+  it asks only where the clone or fork is (and agentlayer's, for a team plugin that runs on a clone
+  of it), and shows no git commands.
 - Check my agents holds each agent to the plugin it installed: a team plugin's agentlayer copy and
   packages, and no second agentlayer copy beside either. When a team plugin is turned off, its card
   shows the line that turns it back on.
@@ -86,8 +87,8 @@ plugin or from any clone. A home's flows move to `extensions/flows/`, beside its
 - Sync saves a home's `extensions/` in its history, so a new skill extension no longer sits
   uncommitted. `.env` files stay ignored.
 - A PR review and the sweep read CI from the PR's head commit, and pull logs only for a failing job.
-- Every installer question looks the same: numbered options with a detail column, and `q` quits
-  from any of them. The private-marketplace hint names the two `gh` commands that store Git
+- Every installer question has one look, a numbered one lines its options up with a detail column,
+  and `q` quits from any numbered question. The private-marketplace hint names the two `gh` commands that store Git
   credentials.
 - The manual is 28,968 bytes, up from 28,865.
 
@@ -98,10 +99,8 @@ plugin or from any clone. A home's flows move to `extensions/flows/`, beside its
 - A heartbeat look's Read, Grep and Glob stay in the home, the plugin and the look's own session
   folder. A search across a code tree is refused at once with the reason, where it used to run
   until the search timed out.
-- Listing plugins for browser flows no longer blocks other tool calls while it runs.
 - A diagram label too faint to read on its node's fill (under 4.5:1 contrast) turns black or white,
   whichever reads, on the PR report, explainer and research pages.
-- An empty folder answer in the Windows installer is asked again instead of throwing.
 
 ### Upgrade
 - `script: required` — run skills/upgrade/scripts/1.3.0.ts: moves the home's browser flows, each
