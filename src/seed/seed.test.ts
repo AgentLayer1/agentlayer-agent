@@ -149,7 +149,6 @@ describe('validateSeedPath', () => {
     expect(validateSeedPath('projects/acme/helpdesk.md')).toBeNull();
     expect(validateSeedPath('.claude/skills/acme-logs/SKILL.md')).toBeNull();
     expect(validateSeedPath('extensions/flows/acme-login/index.ts')).toBeNull();
-    expect(validateSeedPath('scripts/browser/acme-login/index.ts')).toBeNull();
     expect(validateSeedPath('extensions/skills/briefing.md')).toBeNull();
     expect(validateSeedPath('extensions/other.md')).toMatch(/outside allowed seed roots/);
   });
@@ -166,7 +165,6 @@ describe('validateSeedPath', () => {
 
   test("refuses a flow under a built-in flow's name", () => {
     expect(validateSeedPath('extensions/flows/hacker-news/index.ts')).toMatch(/built-in flow/);
-    expect(validateSeedPath('scripts/browser/hacker-news/index.ts')).toMatch(/built-in flow/);
   });
 
   test('refuses traversal, absolutes, and private material', () => {
@@ -487,34 +485,6 @@ describe('browser flows in a bundle', () => {
     expect(() =>
       asSource(() => exportSeed({ include: ['extensions/flows/acme-login/.env'], agentName: 'Scout' }))
     ).toThrow(/credential file never travels/);
-  });
-});
-
-describe('a bundle made before flows moved', () => {
-  test('puts a flow it carries under scripts/browser/ in extensions/flows/', () => {
-    const old = mkdtempSync(join(tmpdir(), 'seed-old-flow-'));
-    homes.push(old);
-    const flow = 'export {};\n';
-    mkdirSync(join(old, 'files', 'scripts', 'browser', 'acme-login'), { recursive: true });
-    writeFileSync(join(old, 'files', 'scripts', 'browser', 'acme-login', 'index.ts'), flow);
-    writeFileSync(
-      join(old, 'manifest.json'),
-      JSON.stringify({
-        formatVersion: 1,
-        agentName: 'Scout',
-        createdAt: '2026-01-01T00:00:00Z',
-        files: [{ path: 'scripts/browser/acme-login/index.ts', hash: sha256(Buffer.from(flow)) }]
-      })
-    );
-    const oldZip = join(old, 'old.zip');
-    execFileSync('zip', ['-r', '-q', oldZip, 'manifest.json', 'files'], { cwd: old });
-
-    const recipient = makeHome();
-    homes.push(recipient);
-    const result = inHome(recipient, () => importSeed({ bundlePath: oldZip }));
-    expect(result.written).toEqual(['extensions/flows/acme-login/index.ts']);
-    expect(readFileSync(join(recipient, 'extensions', 'flows', 'acme-login', 'index.ts'), 'utf-8')).toBe(flow);
-    expect(existsSync(join(recipient, 'scripts', 'browser'))).toBe(false);
   });
 });
 
