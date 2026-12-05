@@ -91,8 +91,15 @@ export const ALLOWED_ROOTS = [
   '.claude/rules/',
   'assets/',
   'scripts/',
-  'extensions/skills/'
+  'extensions/skills/',
+  'extensions/flows/'
 ] as const;
+
+/**
+ * Where a bundle path lands in the recipient's home: a flow carried under `scripts/browser/`, from a bundle made before
+ * flows moved to `extensions/flows/`, lands there.
+ */
+export const homePathOf = (path: string): string => path.replace(/^scripts\/browser\//, 'extensions/flows/');
 
 /** Within `projects/`, only READMEs, roadmaps and queue profiles travel — never tasks (clean slate). */
 const PROJECT_FILE_RE = /^projects\/[^/]+\/(README\.md|roadmap\.html|helpdesk\.md)$/;
@@ -135,7 +142,7 @@ export const validateSeedPath = (path: string): string | null => {
   const inRoot = ALLOWED_ROOTS.some((root) => (root.endsWith('/') ? path.startsWith(root) : path === root));
   if (!inRoot) return `outside allowed seed roots: ${path}`;
   if (isEnvFile(path)) return `credential file never travels: ${path}`;
-  const flow = /^scripts\/browser\/([^/]+)\//.exec(path)?.[1];
+  const flow = /^extensions\/flows\/([^/]+)\//.exec(homePathOf(path))?.[1];
   if (flow && builtinFlows().includes(flow)) {
     return `a bundled flow may not take a built-in flow's name, since it would run in its place: ${path}`;
   }

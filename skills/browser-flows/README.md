@@ -65,8 +65,8 @@ Copy **`flows/hacker-news/`** as the reference — it shows the full shape (entr
 Flows resolve from three roots, HOME first, then a team's plugin, then built-in; an earlier one shadows a later flow of the same name:
 
 - **Built-in** — `flows/<name>/` in this repo, shipped with the plugin (generic, no client specifics). Imports the harness relatively: `import { runFlow } from '../../lib/flow'`.
-- **HOME-local** — `<HOME>/scripts/browser/<name>/`, private to the operator and never shipped with the plugin (a reviewed seed bundle may carry one, never its `.env`). The place for flows that drive a **specific or client app**. Imports the harness as a bare specifier: `import { runFlow } from 'lib/flow'` (the dispatcher adds `skills/browser-flows` to `NODE_PATH`).
-- **Team plugin** — `<plugin>/extensions/flows/<name>/` in any other plugin enabled for this home, found through Claude Code's plugin list on each call. A team's shared flows, which update with its plugin. Same bare-specifier import as a HOME flow; secrets still come only from `<HOME>/scripts/browser/<name>/.env`.
+- **HOME-local** — `<HOME>/extensions/flows/<name>/`, private to the operator and never shipped with the plugin (a reviewed seed bundle may carry one, never its `.env`). The place for flows that drive a **specific or client app**. Imports the harness as a bare specifier: `import { runFlow } from 'lib/flow'` (the dispatcher adds `skills/browser-flows` to `NODE_PATH`).
+- **Team plugin** — `<plugin>/extensions/flows/<name>/` in any other plugin enabled for this home, found through Claude Code's plugin list on each call. A team's shared flows, which update with its plugin. Same bare-specifier import as a HOME flow; secrets still come only from `<HOME>/extensions/flows/<name>/.env`.
 
 Same `targets` / `step()` / params / `index.md` shape either way. Adding the HOME root or editing the dispatcher requires a session restart; editing a flow itself does not.
 

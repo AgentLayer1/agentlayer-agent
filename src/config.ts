@@ -188,7 +188,7 @@ export const FOLDERS = {
     return resolve(homeRoot(), 'scripts');
   },
   get HOME_FLOWS() {
-    return resolve(homeRoot(), 'scripts', 'browser');
+    return resolve(homeRoot(), 'extensions', 'flows');
   },
   get SKILL_EXTENSIONS() {
     return resolve(homeRoot(), 'extensions', 'skills');

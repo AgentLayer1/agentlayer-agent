@@ -59,7 +59,7 @@ export interface SeedScanResult {
   customSkills: string[];
   /** Symlinked skill installs (skills.sh) — not exportable; the recipient reinstalls from the registry. */
   thirdPartySkills: string[];
-  /** The home's own browser flows (`scripts/browser/<name>`); their `.env` never travels. */
+  /** The home's own browser flows (`extensions/flows/<name>`); their `.env` never travels. */
   customFlows: string[];
   /** The home's other scripts (`scripts/<name>`, files or folders); a `.env` never travels. */
   customScripts: string[];
@@ -157,7 +157,7 @@ export const scanSeed = (): SeedScanResult => {
 
   const customScripts = existsSync(FOLDERS.SCRIPTS)
     ? readdirSync(FOLDERS.SCRIPTS)
-        .filter((name) => !name.startsWith('.') && name !== 'browser')
+        .filter((name) => !name.startsWith('.'))
         .sort()
     : [];
 

@@ -18,6 +18,7 @@ import { FOLDERS, PLUGIN_NAME } from '@/config';
 import {
   CREDENTIAL_KEY_RE,
   HOME_PLACEHOLDER,
+  homePathOf,
   MANUAL_SEED_PATH,
   type SeedAudience,
   type SeedManifest,
@@ -137,7 +138,7 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
       if (!lstatSync(source).isFile()) throw new Error(`payload is not a regular file: ${file.path}`);
       const actual = sha256(readFileSync(source));
       if (actual !== file.hash) throw new Error(`hash mismatch for ${file.path} — bundle is corrupt or tampered`);
-      const destination = resolve(home, file.path);
+      const destination = resolve(home, homePathOf(file.path));
       if (destination !== home && !destination.startsWith(home + '/')) {
         throw new Error(`path escapes the home: ${file.path}`);
       }
@@ -150,7 +151,7 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
 
     for (const file of manifest.files) {
       const source = join(staging, 'files', file.path);
-      const destination = resolve(home, file.path);
+      const destination = resolve(home, homePathOf(file.path));
       // The manual overlay composes with what the recipient's init wrote — append, never
       // replace. Upgrade's template reconciliation preserves operator additions, so the
       // appended section rides along like any hand-written customization. A re-import of
@@ -177,11 +178,11 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
       }
       if (existsSync(destination)) {
         if (sha256(readFileSync(destination)) === file.hash) {
-          unchanged.push(file.path);
+          unchanged.push(homePathOf(file.path));
           continue;
         }
         if (!options.overwrite) {
-          conflicts.push(file.path);
+          conflicts.push(homePathOf(file.path));
           continue;
         }
       }
@@ -189,7 +190,7 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
         mkdirSync(dirname(destination), { recursive: true });
         copyFileSync(source, destination);
       }
-      written.push(file.path);
+      written.push(homePathOf(file.path));
     }
 
     // Permissions merge — dedupe into settings.json, preserving everything else in the file.

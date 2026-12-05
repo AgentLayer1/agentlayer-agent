@@ -10,7 +10,7 @@ KNOWLEDGE_ROOT="${AGENT_KNOWLEDGE:-$HOME_DIR/knowledge}"
 PROJECTS_ROOT="${AGENT_PROJECTS:-$HOME_DIR/projects}"
 REPORTS_ROOT="${AGENT_REPORTS:-$HOME_DIR/reports}"
 
-mkdir -p "$HOME_DIR"/.state/{config,logs} "$HOME_DIR"/{assets,scripts/browser}
+mkdir -p "$HOME_DIR"/.state/{config,logs} "$HOME_DIR"/{assets,scripts}
 mkdir -p "$KNOWLEDGE_ROOT"/{user/assets,concepts,memory,raw/{sessions,user,inbox,archive/inbox}}
 mkdir -p "$PROJECTS_ROOT" "$REPORTS_ROOT"
 ```

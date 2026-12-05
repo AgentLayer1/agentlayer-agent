@@ -48,7 +48,7 @@ The axis is **fixture vs secret**, not a single file. A flow reads from three pl
 | Input | Where | For | Readable? |
 |---|---|---|---|
 | `--param` | the tool call | one-off overrides typed for a single run | yes — lands in the transcript |
-| `.env` | `<HOME>/scripts/browser/<flow>/.env` | **secrets** — real cards, passwords, tokens | **no** — deny-gated + gitignored |
+| `.env` | `<HOME>/extensions/flows/<flow>/.env` | **secrets** — real cards, passwords, tokens | **no** — deny-gated + gitignored |
 | `config.json` | `<flow>/config.json` (beside `index.ts`) | **QA fixtures** — personas, scenarios, sandbox cards, defaults | yes — committed, agent-readable |
 
 A flow resolves each field `params.x ?? process.env.SECRET ?? config.x ?? default`.
@@ -80,7 +80,7 @@ Flows resolve from three roots, in this order; an earlier one **shadows** a late
 
 | Root | Path | For |
 |---|---|---|
-| HOME-local | `<HOME>/scripts/browser/<name>/` | private, per-operator flows — anything that drives a **specific or client app**; never shipped (a seed bundle may carry one, never its `.env`) |
+| HOME-local | `<HOME>/extensions/flows/<name>/` | private, per-operator flows — anything that drives a **specific or client app**; never shipped (a seed bundle may carry one, never its `.env`) |
 | Team plugin | `<plugin>/extensions/flows/<name>/` of each other plugin enabled for this home | a team's shared flows, which update with its plugin; found through Claude Code's plugin list on each call |
 | Built-in | `skills/browser-flows/flows/<name>/` (this repo) | shipped, generic flows (e.g. `hacker-news`) |
 
@@ -92,7 +92,7 @@ import { log, type Target } from 'lib/browser';
 ```
 
 Built-in flows use the relative form (`../../lib/flow`). Everything else — `targets`, `step()`, params, `index.md` — is identical. Bash fallback for a HOME flow adds the extra root:
-`NODE_PATH="$PWD/node_modules:$PWD/skills/browser-flows" … bun run <HOME>/scripts/browser/<flow>/index.ts …`
+`NODE_PATH="$PWD/node_modules:$PWD/skills/browser-flows" … bun run <HOME>/extensions/flows/<flow>/index.ts …`
 
 Editing an existing flow needs no restart (spawned fresh per run); **adding the HOME root or changing the dispatcher does** — restart the session so the MCP server reloads.
 

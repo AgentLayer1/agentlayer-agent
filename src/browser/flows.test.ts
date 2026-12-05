@@ -45,9 +45,9 @@ await child.exited;
 let tools: typeof import('@/browser/flows').tools;
 
 beforeAll(async () => {
-  mkdirSync(resolve(HOME, 'scripts', 'browser', 'hang'), { recursive: true });
-  writeFileSync(resolve(HOME, 'scripts', 'browser', 'hang', 'index.ts'), FLOW_WITH_HANGING_CHILD);
-  writeFlow(resolve(HOME, 'scripts', 'browser'), 'acme-flow', 'home flow ran');
+  mkdirSync(resolve(HOME, 'extensions', 'flows', 'hang'), { recursive: true });
+  writeFileSync(resolve(HOME, 'extensions', 'flows', 'hang', 'index.ts'), FLOW_WITH_HANGING_CHILD);
+  writeFlow(resolve(HOME, 'extensions', 'flows'), 'acme-flow', 'home flow ran');
   const acme = pluginCopy('acme', { projectPath: HOME });
   writeFlow(resolve(String(acme.installPath), 'extensions', 'flows'), 'team-only', 'team flow ran');
   listPlugins([

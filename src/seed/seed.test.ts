@@ -58,9 +58,9 @@ beforeAll(() => {
   write(sourceHome, '.claude/skills/acme-logs/SKILL.md', '---\nname: acme-logs\n---\n# Acme logs\n');
   write(sourceHome, '.claude/rules/acme.md', '# Acme rule\n');
   write(sourceHome, 'assets/avatar.jpg', 'jpegbytes');
-  write(sourceHome, 'scripts/browser/acme-login/index.ts', 'export {};\n');
-  write(sourceHome, 'scripts/browser/acme-login/.env', 'ACME_PASSWORD=hunter2\n');
-  write(sourceHome, 'scripts/browser/acme-login/.env.example', 'ACME_PASSWORD=\n');
+  write(sourceHome, 'extensions/flows/acme-login/index.ts', 'export {};\n');
+  write(sourceHome, 'extensions/flows/acme-login/.env', 'ACME_PASSWORD=hunter2\n');
+  write(sourceHome, 'extensions/flows/acme-login/.env.example', 'ACME_PASSWORD=\n');
   write(sourceHome, 'scripts/acme-report.ts', 'export {};\n');
   write(
     sourceHome,
@@ -148,22 +148,24 @@ describe('validateSeedPath', () => {
     expect(validateSeedPath('projects/acme/README.md')).toBeNull();
     expect(validateSeedPath('projects/acme/helpdesk.md')).toBeNull();
     expect(validateSeedPath('.claude/skills/acme-logs/SKILL.md')).toBeNull();
+    expect(validateSeedPath('extensions/flows/acme-login/index.ts')).toBeNull();
     expect(validateSeedPath('scripts/browser/acme-login/index.ts')).toBeNull();
     expect(validateSeedPath('extensions/skills/briefing.md')).toBeNull();
     expect(validateSeedPath('extensions/other.md')).toMatch(/outside allowed seed roots/);
   });
 
   test('refuses a credential file under any root', () => {
-    expect(validateSeedPath('scripts/browser/acme-login/.env')).toMatch(/credential file/);
+    expect(validateSeedPath('extensions/flows/acme-login/.env')).toMatch(/credential file/);
     expect(validateSeedPath('.claude/skills/acme-logs/.env.local')).toMatch(/credential file/);
-    expect(validateSeedPath('scripts/browser/acme-login/.ENV')).toMatch(/credential file/);
-    expect(validateSeedPath('scripts/browser/acme-login/.envrc')).toMatch(/credential file/);
-    expect(validateSeedPath('scripts/browser/acme-login/.env.example')).toBeNull();
+    expect(validateSeedPath('extensions/flows/acme-login/.ENV')).toMatch(/credential file/);
+    expect(validateSeedPath('extensions/flows/acme-login/.envrc')).toMatch(/credential file/);
+    expect(validateSeedPath('extensions/flows/acme-login/.env.example')).toBeNull();
     expect(validateSeedPath('scripts/acme-sync/.env')).toMatch(/credential file/);
     expect(validateSeedPath('scripts/acme-report.ts')).toBeNull();
   });
 
   test("refuses a flow under a built-in flow's name", () => {
+    expect(validateSeedPath('extensions/flows/hacker-news/index.ts')).toMatch(/built-in flow/);
     expect(validateSeedPath('scripts/browser/hacker-news/index.ts')).toMatch(/built-in flow/);
   });
 
@@ -469,22 +471,50 @@ describe('browser flows in a bundle', () => {
   test("a flow's .env stays behind and its .env.example travels", () => {
     const result = asSource(() =>
       exportSeed({
-        include: ['scripts/browser/acme-login'],
+        include: ['extensions/flows/acme-login'],
         agentName: 'Scout',
         out: join(sourceHome, 'flows.zip')
       })
     );
     const paths = result.manifest.files.map((file) => file.path);
-    expect(result.skippedEnvFiles).toEqual(['scripts/browser/acme-login/.env']);
-    expect(paths).toContain('scripts/browser/acme-login/index.ts');
-    expect(paths).toContain('scripts/browser/acme-login/.env.example');
-    expect(paths).not.toContain('scripts/browser/acme-login/.env');
+    expect(result.skippedEnvFiles).toEqual(['extensions/flows/acme-login/.env']);
+    expect(paths).toContain('extensions/flows/acme-login/index.ts');
+    expect(paths).toContain('extensions/flows/acme-login/.env.example');
+    expect(paths).not.toContain('extensions/flows/acme-login/.env');
   });
 
   test('refuses a credential file named outright', () => {
     expect(() =>
-      asSource(() => exportSeed({ include: ['scripts/browser/acme-login/.env'], agentName: 'Scout' }))
+      asSource(() => exportSeed({ include: ['extensions/flows/acme-login/.env'], agentName: 'Scout' }))
     ).toThrow(/credential file never travels/);
+  });
+});
+
+describe('a bundle made before flows moved', () => {
+  test('puts a flow it carries under scripts/browser/ in extensions/flows/', () => {
+    const old = mkdtempSync(join(tmpdir(), 'seed-old-flow-'));
+    homes.push(old);
+    const flow = 'export {};\n';
+    mkdirSync(join(old, 'files', 'scripts', 'browser', 'acme-login'), { recursive: true });
+    writeFileSync(join(old, 'files', 'scripts', 'browser', 'acme-login', 'index.ts'), flow);
+    writeFileSync(
+      join(old, 'manifest.json'),
+      JSON.stringify({
+        formatVersion: 1,
+        agentName: 'Scout',
+        createdAt: '2026-01-01T00:00:00Z',
+        files: [{ path: 'scripts/browser/acme-login/index.ts', hash: sha256(Buffer.from(flow)) }]
+      })
+    );
+    const oldZip = join(old, 'old.zip');
+    execFileSync('zip', ['-r', '-q', oldZip, 'manifest.json', 'files'], { cwd: old });
+
+    const recipient = makeHome();
+    homes.push(recipient);
+    const result = inHome(recipient, () => importSeed({ bundlePath: oldZip }));
+    expect(result.written).toEqual(['extensions/flows/acme-login/index.ts']);
+    expect(readFileSync(join(recipient, 'extensions', 'flows', 'acme-login', 'index.ts'), 'utf-8')).toBe(flow);
+    expect(existsSync(join(recipient, 'scripts', 'browser'))).toBe(false);
   });
 });
 

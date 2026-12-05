@@ -204,8 +204,8 @@ describe('readEnvFile', () => {
     const secretsPath = resolve(home, RUNTIME_DIR, 'secrets', '.env');
     mkdirSync(resolve(home, RUNTIME_DIR, 'secrets'), { recursive: true });
     writeFileSync(secretsPath, 'GITHUB_TOKEN=ghp_realsecretvalue\n');
-    const flowPath = resolve(home, 'scripts', 'browser', 'x', '.env');
-    mkdirSync(resolve(home, 'scripts', 'browser', 'x'), { recursive: true });
+    const flowPath = resolve(home, 'extensions', 'flows', 'x', '.env');
+    mkdirSync(resolve(home, 'extensions', 'flows', 'x'), { recursive: true });
     writeFileSync(flowPath, 'CARD=4111111111111111\n');
 
     withHomeEnv(
@@ -226,8 +226,8 @@ describe.skipIf(secretsReadBlocked())('readEnvFile through a link', () => {
     const home = mkdtempSync(resolve(tmpdir(), 'agentlayer-home-'));
     mkdirSync(resolve(home, RUNTIME_DIR, 'secrets'), { recursive: true });
     writeFileSync(resolve(home, RUNTIME_DIR, 'secrets', '.env'), 'GITHUB_TOKEN=ghp_realsecretvalue\n');
-    mkdirSync(resolve(home, 'scripts', 'browser', 'x'), { recursive: true });
-    const link = resolve(home, 'scripts', 'browser', 'x', '.env');
+    mkdirSync(resolve(home, 'extensions', 'flows', 'x'), { recursive: true });
+    const link = resolve(home, 'extensions', 'flows', 'x', '.env');
     symlinkSync(resolve(home, RUNTIME_DIR, 'secrets', '.env'), link);
     withHomeEnv(
       () => {

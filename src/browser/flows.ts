@@ -5,14 +5,14 @@
  * discovers flows by listing folders and passes `params` through as `--key value`.
  *
  * Flows resolve from three roots, each shadowing the next on a name clash: the operator's HOME
- * `scripts/browser/` (private, per-operator, never shipped; a reviewed seed bundle may carry one, never its `.env` — the place for
+ * `extensions/flows/` (private, per-operator, never shipped; a reviewed seed bundle may carry one, never its `.env` — the place for
  * flows that drive a specific/local app), the `extensions/flows/` folder of every other plugin enabled for this home (a team's
  * plugin, so its flows update with it), and the plugin's built-in `flows/` (shipped, e.g. `hacker-news`). HOME and
  * plugin flows import the harness as a bare specifier (`import { runFlow } from 'lib/flow'`) — the plugin's
  * `browser-flows` dir is added to NODE_PATH so that resolves wherever the flow lives.
  *
  * Credentials: a flow that needs secrets (a card, a password, an API key) reads them from
- * `process.env`, never from `params`. The dispatcher loads `<HOME>/scripts/browser/<flow>/.env`
+ * `process.env`, never from `params`. The dispatcher loads `<HOME>/extensions/flows/<flow>/.env`
  * (always HOME, gitignored, deny-gated from the agent's own Read/Bash) and injects it into ONLY that
  * flow's child process — scoped, so one flow's secrets don't reach another, and never routed through
  * a tool param into the conversation. Flow secrets override inherited env; the harness vars
@@ -115,12 +115,12 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'browser_flows',
     description:
-      "Run a browser-flows flow that drives a site in a VISIBLE browser (the operator can log in manually when a flow needs it — no API keys). Runs inside the MCP server so the headed browser launches outside the Bash sandbox. flow = a folder with an index.ts, resolved from the operator's HOME scripts/browser/ (private, e.g. an app-specific flow), then the extensions/flows/ folder of another plugin enabled for this home (a team's), then the plugin's skills/browser-flows/flows/ (built-in, e.g. hacker-news); an earlier one shadows a later one. params map to --key value — use params ONLY for non-secret knobs (env, tier, count). SECRETS (cards, passwords, tokens) go in <HOME>/scripts/browser/<flow>/.env, which the tool loads and injects into that flow alone; never pass a credential as a param. Long-running for interactive flows. Screenshots land in reports/captures/browser/<env>/<flow>/<run>/.",
+      "Run a browser-flows flow that drives a site in a VISIBLE browser (the operator can log in manually when a flow needs it — no API keys). Runs inside the MCP server so the headed browser launches outside the Bash sandbox. flow = a folder with an index.ts, resolved from the operator's HOME extensions/flows/ (private, e.g. an app-specific flow), then the extensions/flows/ folder of another plugin enabled for this home (a team's), then the plugin's skills/browser-flows/flows/ (built-in, e.g. hacker-news); an earlier one shadows a later one. params map to --key value — use params ONLY for non-secret knobs (env, tier, count). SECRETS (cards, passwords, tokens) go in <HOME>/extensions/flows/<flow>/.env, which the tool loads and injects into that flow alone; never pass a credential as a param. Long-running for interactive flows. Screenshots land in reports/captures/browser/<env>/<flow>/<run>/.",
     inputSchema: {
       flow: z
         .string()
         .describe(
-          'Flow name — a folder with an index.ts under HOME scripts/browser/, the extensions/flows/ of another plugin enabled here, or the plugin flows/ (e.g. "hacker-news")'
+          'Flow name — a folder with an index.ts under HOME extensions/flows/, the extensions/flows/ of another plugin enabled here, or the plugin flows/ (e.g. "hacker-news")'
         ),
       params: z
         .record(z.string(), z.union([z.string(), z.number(), z.boolean()]))

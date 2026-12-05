@@ -54,7 +54,8 @@ The agent home directory is the single source of truth for memory.
 ├── AGENTS.md, SOUL.md, IDENTITY.md, USER.md   # this manual, {{AGENT_NAME}}'s character and role, your headline
 ├── .claude/               # what Claude Code reads: the CLAUDE.md bridge, settings, path-scoped rules, your own skills
 ├── extensions/skills/     # how this home changes a plugin skill; listed at session start when the home has any (none listed means none to look for), read before that skill runs, and wins where they disagree
-├── scripts/, assets/      # your permanent scripts (browser flows under scripts/browser/) and home-wide media
+├── extensions/flows/      # your browser flows, one folder each; a flow's .env holds its secrets, for a plugin's flow of that name too
+├── scripts/, assets/      # your permanent scripts and home-wide media
 ├── {{KNOWLEDGE_REL}}/     # the brain: index.md, user/, concepts/, memory/ (index.md and 14 days of daily files), raw/ (sessions, user/feedback.md, inbox)
 ├── {{PROJECTS_REL}}/      # TASKS.md, and a folder per project: README.md, tasks/<id>-<slug>.md, an optional helpdesk.md
 ├── reports/               # dated skill outputs by category, listed in reports/index.md

@@ -81,7 +81,7 @@ Multi-select from the scan: concepts (template-identical ones default-unticked, 
 
 Present each detected item by name, per-item tick:
 - **Custom skills** (`.claude/skills/<name>`) — whole directories
-- **Custom browser flows** (`scripts/browser/<name>`) — whole directories; a flow's
+- **Custom browser flows** (`extensions/flows/<name>`) — whole directories; a flow's
   `.env` is left out automatically and reported under `skippedEnvFiles`
 - **Custom scripts** (`scripts/<name>`, a file or a folder) — same `.env` rule as flows
 - **Skill extensions** (`extensions/skills/<skill>.md`) — how this home changes a plugin skill;
