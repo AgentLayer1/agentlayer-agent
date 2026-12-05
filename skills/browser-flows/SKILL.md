@@ -81,7 +81,7 @@ Flows resolve from three roots, in this order; an earlier one **shadows** a late
 | Root | Path | For |
 |---|---|---|
 | HOME-local | `<HOME>/scripts/browser/<name>/` | private, per-operator flows — anything that drives a **specific or client app**; never shipped (a seed bundle may carry one, never its `.env`) |
-| Team plugin | `<plugin>/flows/<name>/` of each other plugin enabled for this home | a team's shared flows, which update with its plugin; found through Claude Code's plugin list on each call |
+| Team plugin | `<plugin>/extensions/flows/<name>/` of each other plugin enabled for this home | a team's shared flows, which update with its plugin; found through Claude Code's plugin list on each call |
 | Built-in | `skills/browser-flows/flows/<name>/` (this repo) | shipped, generic flows (e.g. `hacker-news`) |
 
 Put app-specific / client flows in **HOME** (or a team's plugin), not here — same principle as HOME skills and the memory tree. The only code difference: a HOME or team plugin flow imports the shared harness as a **bare specifier** (the dispatcher puts `skills/browser-flows` on `NODE_PATH`):

@@ -20,7 +20,7 @@ const writeFlow = (root: string, flow: string, says: string): void => {
 // Plugin copies the way Claude Code lists them from the home, each with one flow named after it.
 const pluginCopy = (name: string, copy: Record<string, unknown>): Record<string, unknown> => {
   const root = resolve(PLUGINS, name);
-  writeFlow(resolve(root, 'flows'), `${name}-flow`, `${name} flow ran`);
+  writeFlow(resolve(root, 'extensions', 'flows'), `${name}-flow`, `${name} flow ran`);
   return { id: `${name}@market`, scope: 'local', installPath: root, enabled: true, ...copy };
 };
 
@@ -49,7 +49,7 @@ beforeAll(async () => {
   writeFileSync(resolve(HOME, 'scripts', 'browser', 'hang', 'index.ts'), FLOW_WITH_HANGING_CHILD);
   writeFlow(resolve(HOME, 'scripts', 'browser'), 'acme-flow', 'home flow ran');
   const acme = pluginCopy('acme', { projectPath: HOME });
-  writeFlow(resolve(String(acme.installPath), 'flows'), 'team-only', 'team flow ran');
+  writeFlow(resolve(String(acme.installPath), 'extensions', 'flows'), 'team-only', 'team flow ran');
   listPlugins([
     acme,
     pluginCopy('umbrella', { projectPath: PLUGINS }),
