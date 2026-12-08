@@ -16,6 +16,26 @@ writeFileSync(join(HOME, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringify({
 const ELSEWHERE = join(SCRATCH, 'elsewhere');
 mkdirSync(ELSEWHERE);
 
+describe('useHomeInRoots', () => {
+  test('pins once: a late reply naming another home leaves the first one pinned', () => {
+    const other = join(SCRATCH, 'Other');
+    mkdirSync(join(other, RUNTIME_DIR), { recursive: true });
+    writeFileSync(join(other, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringify({ plugin: pluginName() })}\n`);
+    // Its own process, since pinning sets this process's home.
+    const script = [
+      `import { useHomeInRoots } from ${JSON.stringify(resolve(PLUGIN_SOURCE_ROOT, 'src', 'home', 'roots.ts'))};`,
+      `useHomeInRoots([${JSON.stringify(pathToFileURL(HOME).href)}]);`,
+      `useHomeInRoots([${JSON.stringify(pathToFileURL(other).href)}]);`,
+      'console.log(process.env.AGENT_HOME);'
+    ].join('\n');
+    const run = Bun.spawnSync([process.execPath, '-e', script], {
+      cwd: PLUGIN_SOURCE_ROOT,
+      env: { PATH: dirname(process.execPath), HOME: join(SCRATCH, 'user') }
+    });
+    expect(run.stdout.toString().trim()).toBe(HOME);
+  });
+});
+
 describe('homeInRoots', () => {
   test('the first root inside a home names it, from any folder in it', () => {
     const uris = [pathToFileURL(ELSEWHERE).href, pathToFileURL(join(HOME, 'projects', 'acme')).href];

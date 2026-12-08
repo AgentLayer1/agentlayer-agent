@@ -23,8 +23,8 @@ import { BANNER_LINES } from '@/shared/persona';
 import { stripAnsi } from '@/shared/ansi';
 import { log as baseLog } from '@/shared/log';
 import { RUNTIME_DIR } from '@/shared/naming';
-import { readText } from '@/shared/text';
-import { existsSync } from 'node:fs';
+import { readText, toLf } from '@/shared/text';
+import { existsSync, readFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 
 const log = baseLog.session.with('start');
@@ -82,13 +82,16 @@ const PLAIN_BANNER = [...BANNER_LINES, BANNER_TAG].join('\n');
 /** How far before the host's own cut the rest of the manual starts, so a cut that lands mid-line loses nothing. */
 const MANUAL_OVERLAP_BYTES = 2_000;
 
-/** The manual past what a host reads itself, from a line start a little before its cut; empty when it reads it all. */
-export const manualOverflow = (text: string, readUpTo: number): string => {
-  const bytes = Buffer.from(text);
+/**
+ * The manual past what a host reads itself, from a line start a little before its cut; empty when it reads it all.
+ * The cut counts the file's own bytes, CRLF included, and only the part sent is turned to LF.
+ */
+export const manualOverflow = (raw: string, readUpTo: number): string => {
+  const bytes = Buffer.from(raw);
   if (bytes.length <= readUpTo) {
     return '';
   }
-  return bytes.subarray(bytes.lastIndexOf(0x0a, readUpTo - MANUAL_OVERLAP_BYTES) + 1).toString('utf-8');
+  return toLf(bytes.subarray(bytes.lastIndexOf(0x0a, readUpTo - MANUAL_OVERLAP_BYTES) + 1).toString('utf-8'));
 };
 
 /**
@@ -139,10 +142,10 @@ export async function sessionStart({
     if (!inject) {
       return { systemMessage: '\n' + banner, additionalContext: lane.context, hasIssues: lane.hasIssues };
     }
-    const block = (path: string, render: (name: string, text: string) => string): string => {
+    const block = (path: string, render: (name: string) => string): string => {
       const name = relative(FOLDERS.HOME, path).split(sep).join('/');
       try {
-        return render(name, readText(path));
+        return render(name);
       } catch (err) {
         log.error(`hook failed (${host.name}): ${name} unreadable`, err);
         return `<!-- ${AGENT_SLUG}: ${name} unreadable: ${err instanceof Error ? err.message : String(err)} -->`;
@@ -152,8 +155,8 @@ export async function sessionStart({
     const manualRest =
       readUpTo === undefined || !existsSync(FILES.AGENTS)
         ? ''
-        : block(FILES.AGENTS, (name, text) => {
-            const rest = manualOverflow(text, readUpTo);
+        : block(FILES.AGENTS, (name) => {
+            const rest = manualOverflow(readFileSync(FILES.AGENTS, 'utf-8'), readUpTo);
             return rest
               ? `<!-- file: ${name}, continued: ${host.title} reads only its first ${readUpTo} bytes itself, so this picks up a little before that cut -->\n${rest.trimEnd()}`
               : '';
@@ -163,7 +166,7 @@ export async function sessionStart({
       ...inject
         .files()
         .filter((path) => existsSync(path))
-        .map((path) => block(path, (name, text) => `<!-- file: ${name} -->\n${text.trimEnd()}`))
+        .map((path) => block(path, (name) => `<!-- file: ${name} -->\n${readText(path).trimEnd()}`))
     ].filter(Boolean);
     const additionalContext =
       [

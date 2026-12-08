@@ -15,13 +15,20 @@ export const homeInRoots = (uris: string[]): string | undefined =>
     .map((uri) => homeAbove(fileURLToPath(uri)))
     .find((home) => home !== undefined);
 
-/** Pin the home the roots name and load its settings env; true when one was found. */
+// A roots read can outlive its wait, so a late reply could otherwise repin the server after a newer one did.
+let pinned = false;
+
+/** Pin the home the roots name and load its settings env, once per process; true when a home is pinned. */
 export const useHomeInRoots = (uris: string[]): boolean => {
+  if (pinned) {
+    return true;
+  }
   const home = homeInRoots(uris);
   if (home === undefined) {
     return false;
   }
   pinHome(home);
   loadSettingsEnv(home);
+  pinned = true;
   return true;
 };

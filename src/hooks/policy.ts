@@ -134,11 +134,15 @@ const inWiring = (target: string, scope: Scope): boolean =>
 /**
  * A path read against the home and resolved, when it lands in the home's wiring and in the home itself (a wiring
  * folder linked elsewhere counts as wiring when refusing a write, never when making one); null for anything else.
+ * `.mcp.json` is a file, so only the file itself qualifies, never a path under it.
  */
 export const wiringTarget = (path: string, home: string): string | null => {
   const scope = scopeOf({ home, cwd: home, settings: {} });
   const target = scope.target(path);
-  return inWiring(target, scope) && scope.within(target, scope.home) ? target : null;
+  const mcp = scope.canonical(scope.join(scope.home, '.mcp.json'));
+  return inWiring(target, scope) && scope.within(target, scope.home) && (target === mcp || !scope.within(target, mcp))
+    ? target
+    : null;
 };
 
 /** A Claude path rule as an absolute glob: `//x` from the root, `~/x` from the user's home, anything else from the home. */

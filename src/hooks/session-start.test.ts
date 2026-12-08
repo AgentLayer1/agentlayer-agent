@@ -198,6 +198,11 @@ describe('sessionStart', () => {
     );
     expect(short.additionalContext).not.toContain('file: AGENTS.md');
     expect(short.additionalContext).toContain('<!-- file: SOUL.md -->');
+    const crlf = await withHome(
+      (home) => markedHome(home, { 'AGENTS.md': `${'x\r\n'.repeat(8_000)}CRLF_TAIL`, 'SOUL.md': '# Soul\n' }),
+      () => sessionStart({ host: antigravityHost })
+    );
+    expect(crlf.additionalContext).toContain('CRLF_TAIL');
   });
 
   test("codex protocol: a glossary reads every Claude Code term the skills use, and names skills Codex's way", async () => {
@@ -543,5 +548,14 @@ describe('manualOverflow', () => {
     expect(start).toBeGreaterThan(20_000);
     expect(text.endsWith(rest)).toBe(true);
     expect(rest.startsWith('line ')).toBe(true);
+  });
+
+  test('a CRLF manual is cut by its bytes on disk, and the part sent reads as LF', () => {
+    const manual = `${'x\r\n'.repeat(8_000)}TAIL\r\n`;
+    expect(Buffer.byteLength(manual)).toBeGreaterThan(24_000);
+    expect(Buffer.byteLength(manual.replaceAll('\r\n', '\n'))).toBeLessThan(24_000);
+    const rest = manualOverflow(manual, 24_000);
+    expect(rest.endsWith('TAIL\n')).toBe(true);
+    expect(rest).not.toContain('\r');
   });
 });
