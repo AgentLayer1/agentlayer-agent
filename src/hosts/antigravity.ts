@@ -12,6 +12,9 @@ import { basename, resolve } from 'node:path';
 /** Antigravity keeps about 48,900 bytes of one injected message; each piece stays well under that. */
 const PIECE_BYTES = 45_000;
 
+/** Antigravity truncates any rule file past this, its workspace AGENTS.md included [rules § Size limits]. */
+const RULE_FILE_BYTES = 24_000;
+
 /** The user's discovery manifest for plugins, which loads this checkout in place in every workspace. */
 export const personalManifest = (): string => resolve(homedir(), '.gemini', 'config', 'plugins.json');
 
@@ -112,6 +115,8 @@ export const manifestLoads = (manifest: string, root: string): boolean =>
 
 interface AntigravityPayload {
   conversationId?: string;
+  /** The top conversation's id, which a subagent's hooks carry instead of their own (1.5.22). */
+  rootConversationId?: string;
   transcriptPath?: string;
   cwd?: string;
   workspacePaths?: string[];
@@ -164,10 +169,11 @@ const readPayload = (raw: string): HookPayload => {
   const call = toolCallOf(parsed);
   // Reads only: a rewritten schema would change what a tool tells the model it does.
   const schemas = call.kind === 'read' || call.kind === 'search' ? [toolSchemas()] : [];
-  // A subagent's hooks carry no user input, and at its start its transcript doesn't exist yet.
-  const child =
-    parsed.lastUserInput === '' &&
-    (parsed.hookEventName !== 'SessionStart' || !parsed.transcriptPath || !existsSync(parsed.transcriptPath));
+  // Below 1.5.22 there is no root id: a subagent's hooks carry no user input, and at its start its transcript doesn't exist yet.
+  const child = parsed.rootConversationId
+    ? parsed.rootConversationId !== parsed.conversationId
+    : parsed.lastUserInput === '' &&
+      (parsed.hookEventName !== 'SessionStart' || !parsed.transcriptPath || !existsSync(parsed.transcriptPath));
   return {
     sessionId: parsed.conversationId,
     transcriptPath: parsed.transcriptPath,
@@ -222,7 +228,7 @@ export const antigravityHost = {
   capabilities: {
     manual: {
       level: 'partial',
-      note: 'Antigravity reads the first 24 KB itself; the session-start hook sends it whole'
+      note: 'Antigravity reads the first 24 KB itself; the session-start hook sends the rest'
     },
     context: { level: 'yes' },
     banner: {
@@ -233,7 +239,10 @@ export const antigravityHost = {
       level: 'partial',
       note: "no session-end event: the hooks save every ten turns, and any host's next session start or end saves the rest; capture doesn't read which skill an Antigravity prompt ran, so an ask's exchange is saved like any other"
     },
-    guard: { level: 'yes' },
+    guard: {
+      level: 'partial',
+      note: "since 1.5.25 a hook that crashes, times out or can't start (bun missing, a broken checkout) lets the call through; every refusal the hook makes still holds"
+    },
     rules: {
       level: 'partial',
       note: 'a file only a wildcard deny covers is blocked for every program once the upgrade lists it; one created since, only by the hook'
@@ -290,8 +299,8 @@ export const antigravityHost = {
   guard: { cdCarries: false, powershellOn: (platform) => platform === 'win32' },
   floor: {
     binary: 'agy',
-    version: '1.5.16',
-    why: 'loading a plugin in place from a personal discovery manifest, and MCP roots',
+    version: '1.5.26',
+    why: 'asking before a file read or write a home rule asks about (1.5.24), approvals that hold for one call only (1.5.23), and the root conversation id that tells a subagent apart (1.5.22)',
     update: 'agy update'
   },
   skill: (name) => `the ${name} skill`,
@@ -314,6 +323,7 @@ export const antigravityHost = {
   delivery: {
     kind: 'inject',
     files: () => [FILES.AGENTS, ...staticContextFiles()],
+    manualReadUpTo: RULE_FILE_BYTES,
     glossaryIn: 'rule',
     glossary: {
       pluginRoot: "two folders above the skill's SKILL.md",

@@ -79,6 +79,18 @@ const strandedHomeResult = (): SessionStartResult => {
 // A terminal that can't render ANSI prints the escapes as raw bytes (Codex's ratatui does).
 const PLAIN_BANNER = [...BANNER_LINES, BANNER_TAG].join('\n');
 
+/** How far before the host's own cut the rest of the manual starts, so a cut that lands mid-line loses nothing. */
+const MANUAL_OVERLAP_BYTES = 2_000;
+
+/** The manual past what a host reads itself, from a line start a little before its cut; empty when it reads it all. */
+export const manualOverflow = (text: string, readUpTo: number): string => {
+  const bytes = Buffer.from(text);
+  if (bytes.length <= readUpTo) {
+    return '';
+  }
+  return bytes.subarray(bytes.lastIndexOf(0x0a, readUpTo - MANUAL_OVERLAP_BYTES) + 1).toString('utf-8');
+};
+
 /**
  * `promptRow` when a prompt row draws nudges and alerts; `color` only where the host's terminal renders ANSI.
  */
@@ -127,18 +139,27 @@ export async function sessionStart({
     if (!inject) {
       return { systemMessage: '\n' + banner, additionalContext: lane.context, hasIssues: lane.hasIssues };
     }
+    const readUpTo = inject.manualReadUpTo;
+    const block = (path: string): string | null => {
+      const name = relative(FOLDERS.HOME, path).split(sep).join('/');
+      try {
+        if (path !== FILES.AGENTS || readUpTo === undefined) {
+          return `<!-- file: ${name} -->\n${readText(path).trimEnd()}`;
+        }
+        const rest = manualOverflow(readText(path), readUpTo);
+        return rest
+          ? `<!-- file: ${name}, continued: ${host.title} reads only its first ${readUpTo} bytes itself, so this picks up a little before that cut -->\n${rest.trimEnd()}`
+          : null;
+      } catch (err) {
+        log.error(`hook failed (${host.name}): ${name} unreadable`, err);
+        return `<!-- ${AGENT_SLUG}: ${name} unreadable: ${err instanceof Error ? err.message : String(err)} -->`;
+      }
+    };
     const files = inject
       .files()
       .filter((path) => existsSync(path))
-      .map((path) => {
-        const name = relative(FOLDERS.HOME, path).split(sep).join('/');
-        try {
-          return `<!-- file: ${name} -->\n${readText(path).trimEnd()}`;
-        } catch (err) {
-          log.error(`hook failed (${host.name}): ${name} unreadable`, err);
-          return `<!-- ${AGENT_SLUG}: ${name} unreadable: ${err instanceof Error ? err.message : String(err)} -->`;
-        }
-      });
+      .map(block)
+      .filter((text): text is string => text !== null);
     const additionalContext =
       [
         `<!-- ${AGENT_SLUG} static context · harness: ${host.name} · hooks and MCP server run from: ${FOLDERS.ROOT} · a write refused outside the home and its listed roots is policy, not a prompt: the operator lists the directory in .claude/settings.local.json permissions.additionalDirectories and runs ${host.skill('upgrade')} · delivered by the plugin's SessionStart hook because this host has no @-import -->`,

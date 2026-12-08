@@ -68,6 +68,8 @@ export interface InjectDelivery {
   kind: 'inject';
   /** The files the hook sends, in order. */
   files: () => string[];
+  /** The host reads the manual itself only up to this many bytes, so the hook sends the rest. */
+  manualReadUpTo?: number;
   glossary: Record<DialectTerm, string>;
   /** Where the glossary reaches the session: the injected context, or an always-on rule the plugin ships. */
   glossaryIn: 'context' | 'rule';

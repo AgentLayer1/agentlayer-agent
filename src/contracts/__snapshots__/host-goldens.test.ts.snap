@@ -762,11 +762,6 @@ exports[`session start, per host and home state Antigravity, initialized home 1`
 
 <!-- agent static context · harness: antigravity · hooks and MCP server run from: <ROOT> · a write refused outside the home and its listed roots is policy, not a prompt: the operator lists the directory in .claude/settings.local.json permissions.additionalDirectories and runs the upgrade skill · delivered by the plugin's SessionStart hook because this host has no @-import -->
 
-<!-- file: AGENTS.md -->
-# AGENTS.md
-
-## Memory Routing
-
 <!-- file: SOUL.md -->
 # Soul
 

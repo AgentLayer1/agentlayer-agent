@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { AGENT_SLUG, CONTEXT, FILES, FOLDERS, PLUGIN_VERSION, staticContextFiles } from '@/config';
 import { CLI_FILE, HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
-import { sessionStart } from '@/hooks/session-start';
+import { manualOverflow, sessionStart } from '@/hooks/session-start';
+import { antigravityHost } from '@/hosts/antigravity';
 import { codexHost } from '@/hosts/codex';
 import { DIALECT, renderGlossary, SKILL_PREFIX } from '@/hosts/dialect';
 import { recordOutcome } from '@/notices/ledger';
@@ -177,6 +178,26 @@ describe('sessionStart', () => {
     expect(first.additionalContext).toContain('<!-- file: USER.md -->');
     expect(first.additionalContext).toContain('<!-- session context (dynamic lane) -->');
     expect(first.additionalContext).not.toContain('AGENTS.md —'); // the manual is Codex-native, never re-sent
+  });
+
+  test('antigravity protocol: only the part of the manual past its own 24 KB read is sent', async () => {
+    const section = (index: number): string => `## Section ${index}\n\n${'Keep the brain in files. '.repeat(40)}\n`;
+    const manual = `# AGENTS.md\n\n${Array.from({ length: 40 }, (_unused, index) => section(index)).join('\n')}`;
+    expect(Buffer.byteLength(manual)).toBeGreaterThan(30_000);
+    const long = await withHome(
+      (home) => markedHome(home, { 'AGENTS.md': manual, 'SOUL.md': '# Soul\n' }),
+      () => sessionStart({ host: antigravityHost })
+    );
+    expect(long.additionalContext).toContain('<!-- file: AGENTS.md, continued:');
+    expect(long.additionalContext).toContain('## Section 39');
+    expect(long.additionalContext).not.toContain('## Section 0\n');
+    expect(long.additionalContext).toContain('<!-- file: SOUL.md -->');
+    const short = await withHome(
+      (home) => markedHome(home, { 'AGENTS.md': '# AGENTS.md\n\n## Memory Routing\n', 'SOUL.md': '# Soul\n' }),
+      () => sessionStart({ host: antigravityHost })
+    );
+    expect(short.additionalContext).not.toContain('file: AGENTS.md');
+    expect(short.additionalContext).toContain('<!-- file: SOUL.md -->');
   });
 
   test("codex protocol: a glossary reads every Claude Code term the skills use, and names skills Codex's way", async () => {
@@ -504,5 +525,23 @@ describe('sessionStart', () => {
       () => sessionStart()
     );
     expect(result.systemMessage).not.toContain('Sync:');
+  });
+});
+
+describe('manualOverflow', () => {
+  test('a manual the host reads whole sends nothing', () => {
+    expect(manualOverflow('# AGENTS.md\n\nshort\n', 24_000)).toBe('');
+  });
+
+  test('the rest starts on a line a little before the cut, so nothing past it is lost', () => {
+    const lines = Array.from({ length: 1_000 }, (_unused, index) => `line ${index} ${'x'.repeat(40)}`);
+    const text = `${lines.join('\n')}\n`;
+    const rest = manualOverflow(text, 24_000);
+    const start = Buffer.byteLength(text) - Buffer.byteLength(rest);
+    expect(rest.length).toBeGreaterThan(0);
+    expect(start).toBeLessThan(24_000);
+    expect(start).toBeGreaterThan(20_000);
+    expect(text.endsWith(rest)).toBe(true);
+    expect(rest.startsWith('line ')).toBe(true);
   });
 });

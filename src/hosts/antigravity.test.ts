@@ -65,6 +65,25 @@ describe('manifestLoads', () => {
   });
 });
 
+describe("a hook's origin", () => {
+  const origin = (fields: Record<string, unknown>): string =>
+    antigravityHost.readPayload(
+      JSON.stringify({ hookEventName: 'PreToolUse', conversationId: 'conv-1', lastUserInput: 'hi', ...fields })
+    ).origin;
+
+  test('the root id names a subagent: its own conversation, or another', () => {
+    expect(origin({ rootConversationId: 'conv-1' })).toBe('user');
+    expect(origin({ rootConversationId: 'root-0', lastUserInput: '' })).toBe('child');
+    expect(origin({ rootConversationId: 'root-0', lastUserInput: 'a brief' })).toBe('child');
+  });
+
+  test('without a root id, an empty user input still marks a subagent', () => {
+    expect(origin({})).toBe('user');
+    expect(origin({ lastUserInput: '' })).toBe('child');
+    expect(origin({ rootConversationId: '', lastUserInput: 'hi' })).toBe('user');
+  });
+});
+
 describe('pluginRoots', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'antigravity-plugins-'));
   afterAll(() => rmSync(scratch, { recursive: true, force: true }));
