@@ -162,7 +162,9 @@ describe.each(['attention', 'briefing', 'engineer', 'goals', 'helpdesk', 'media'
 );
 
 describe("sync's progress mod", () => {
-  const syncText = readFileSync(join(SKILLS, 'sync', 'SKILL.md'), 'utf-8');
+  const syncText = [join(SKILLS, 'sync', 'SKILL.md'), ...markdownFiles(join(SKILLS, 'sync', 'references'))]
+    .map((file) => readFileSync(file, 'utf-8'))
+    .join('\n');
   const flywheelText = readFileSync(join(SKILLS, 'flywheel', 'SKILL.md'), 'utf-8');
   const frontmatter = readFrontmatter('sync');
   const allowed =
