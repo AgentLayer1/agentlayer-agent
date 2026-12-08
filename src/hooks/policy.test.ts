@@ -131,6 +131,15 @@ describe('MCP', () => {
     expect(verdict(mcp(PLUGIN_NAME, 'seed_import'))).toBe('deny');
   });
 
+  test('the wiring writer always asks, an allow rule for it included, and a deny still refuses it', () => {
+    const rule = 'mcp__plugin_agentlayer_agent__wiring_write';
+    expect(verdict(mcp(PLUGIN_NAME, 'wiring_write'))).toBe('force_ask');
+    expect(verdict(mcp(PLUGIN_NAME, 'wiring_write'), { settings: { permissions: { allow: [rule] } } })).toBe(
+      'force_ask'
+    );
+    expect(verdict(mcp(PLUGIN_NAME, 'wiring_write'), { settings: { permissions: { deny: [rule] } } })).toBe('deny');
+  });
+
   test('another server’s tool needs an allow rule, else it is the host’s', () => {
     expect(verdict(mcp('acme', 'lookup'))).toBe('host decides');
   });

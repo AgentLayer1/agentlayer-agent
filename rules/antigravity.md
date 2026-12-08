@@ -15,3 +15,4 @@ description: How agentlayer's skills read in Antigravity
 - `/agentlayer:<name> or Skill(agentlayer:<name>)` → the skill by its name ("use the <name> skill"); when the body you were given stops before the skill does, read the rest from its SKILL.md in ranges
 - `WebSearch` → `search_web`
 - `WebFetch` → `read_url_content`
+- `Write (wiring)` → the agent's `wiring_write` tool, with the file's path from the home and its whole new content: read the file first and pass all of it, changed. Antigravity asks the operator before each call. A step's `cp` or redirect into the wiring goes through it too: read the source and pass its content; the folders are made for you

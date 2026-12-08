@@ -5,6 +5,9 @@
 import { homeAbove, loadSettingsEnv, pinHome } from '@/shared/settings-env';
 import { fileURLToPath } from 'node:url';
 
+/** This server was started to learn its home from the client's roots: Antigravity's, and only Antigravity's. */
+export const SERVES_FROM_ROOTS = process.argv.includes('--home-from-roots');
+
 /** The first root that sits in an agent home, or undefined. */
 export const homeInRoots = (uris: string[]): string | undefined =>
   uris

@@ -10,7 +10,7 @@
  */
 import '@/bootstrap';
 import { AGENT_SLUG, FILES, FOLDERS, isInitialized, MCP_PREFIX, PLUGIN_NAME } from '@/config';
-import { useHomeInRoots } from '@/home/roots';
+import { SERVES_FROM_ROOTS, useHomeInRoots } from '@/home/roots';
 import { asks, readMergedSettings } from '@/home/settings-scope';
 import { withCallSignal } from '@/shared/call-signal';
 import { log } from '@/shared/log';
@@ -41,27 +41,35 @@ const HOMELESS_OK = new Set(['ping', 'setup_worktree', 'list_worktrees', 'remove
 
 /** Resolved once the client's roots have been read, or at once when the home came from the environment. */
 const ROOTS_WAIT_MS = 5_000;
-const fromRoots = process.argv.includes('--home-from-roots');
+const readRoots = async (): Promise<void> => {
+  if (!server.server.getClientCapabilities()?.roots) {
+    return;
+  }
+  const { roots } = await server.server.listRoots();
+  const found = useHomeInRoots(roots.map((root) => root.uri));
+  log.info(found ? `home from MCP roots: ${FOLDERS.HOME}` : 'no MCP root is an agent home');
+};
 const rootsRead = (() => {
-  if (!fromRoots) {
+  if (!SERVES_FROM_ROOTS) {
     return Promise.resolve();
   }
   const first = new Promise<void>((done) => {
     server.server.oninitialized = () => {
-      (async (): Promise<void> => {
-        if (!server.server.getClientCapabilities()?.roots) {
-          return;
-        }
-        const { roots } = await server.server.listRoots();
-        const found = useHomeInRoots(roots.map((root) => root.uri));
-        log.info(found ? `home from MCP roots: ${FOLDERS.HOME}` : 'no MCP root is an agent home');
-      })()
+      readRoots()
         .catch((err: unknown) => log.warn(`roots/list failed: ${String(err)}`))
         .finally(done);
     };
   });
   return Promise.race([first, Bun.sleep(ROOTS_WAIT_MS)]);
 })();
+
+/** A home that didn't exist when the server connected (init makes one mid-session) is found on the next call. */
+const homeFromRootsNow = async (): Promise<void> => {
+  await rootsRead;
+  if (SERVES_FROM_ROOTS && !isInitialized()) {
+    await readRoots().catch((err: unknown) => log.warn(`roots/list failed: ${String(err)}`));
+  }
+};
 
 for (const tool of TOOLS) {
   const toolLog = log.with(() => `tool:${tool.name}`);
@@ -71,7 +79,7 @@ for (const tool of TOOLS) {
     async (args, ctx) => {
       toolLog.debug('dispatch', args);
       try {
-        await rootsRead;
+        await homeFromRootsNow();
         if (!HOMELESS_OK.has(tool.name) && !isInitialized()) {
           toolLog.warn(`refused — ${FOLDERS.HOME} is not this agent's home`);
           return {

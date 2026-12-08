@@ -33,8 +33,16 @@ interface Message {
   result?: { content?: { text?: string }[] };
 }
 
-/** The real server, started as an Antigravity plugin starts it, driven by a client that does or doesn't offer roots. */
-const pingThroughServer = async (offerRoots: boolean): Promise<{ ok: boolean; home: string }> => {
+interface Ping {
+  ok: boolean;
+  home: string;
+}
+
+/**
+ * The real server, started as an Antigravity plugin starts it, driven by a client that does or doesn't offer roots:
+ * one ping after each step, the roots naming `root`.
+ */
+const pingsThroughServer = async (offerRoots: boolean, root: string, steps: (() => void)[]): Promise<Ping[]> => {
   const proc = Bun.spawn([process.execPath, resolve(PLUGIN_SOURCE_ROOT, 'src', 'server.ts'), '--home-from-roots'], {
     cwd: ELSEWHERE,
     env: { PATH: dirname(process.execPath), HOME: join(SCRATCH, 'user'), PLAYWRIGHT_BROWSERS_PATH: '0' },
@@ -62,7 +70,7 @@ const pingThroughServer = async (offerRoots: boolean): Promise<{ ok: boolean; ho
   const answerTo = async (id: number): Promise<Message> => {
     const message = await next();
     if (message.method === 'roots/list' && message.id !== undefined) {
-      send({ id: message.id, result: { roots: [{ uri: pathToFileURL(join(HOME, 'projects')).href }] } });
+      send({ id: message.id, result: { roots: [{ uri: pathToFileURL(root).href }] } });
     }
     return message.id === id && message.method === undefined ? message : answerTo(id);
   };
@@ -78,21 +86,43 @@ const pingThroughServer = async (offerRoots: boolean): Promise<{ ok: boolean; ho
     });
     await answerTo(1);
     send({ method: 'notifications/initialized' });
-    send({ id: 2, method: 'tools/call', params: { name: 'ping', arguments: {} } });
-    const reply = await answerTo(2);
-    const answer = JSON.parse(reply.result?.content?.[0]?.text ?? '{}') as { ok: boolean; paths: { home: string } };
-    return { ok: answer.ok, home: answer.paths.home };
+    const ping = async (id: number): Promise<Ping> => {
+      send({ id, method: 'tools/call', params: { name: 'ping', arguments: {} } });
+      const reply = await answerTo(id);
+      const answer = JSON.parse(reply.result?.content?.[0]?.text ?? '{}') as { ok: boolean; paths: { home: string } };
+      return { ok: answer.ok, home: answer.paths.home };
+    };
+    return await steps.reduce<Promise<Ping[]>>(async (done, step, index) => {
+      const pings = await done;
+      step();
+      return [...pings, await ping(index + 2)];
+    }, Promise.resolve([]));
   } finally {
     proc.kill();
   }
 };
 
+const noStep = (): void => {};
+
 describe('a server started with --home-from-roots', () => {
   test("acts on the home the client's roots name", async () => {
-    expect(await pingThroughServer(true)).toEqual({ ok: true, home: HOME });
+    expect(await pingsThroughServer(true, join(HOME, 'projects'), [noStep])).toEqual([{ ok: true, home: HOME }]);
   }, 30_000);
 
   test('acts on no home when the client offers no roots', async () => {
-    expect((await pingThroughServer(false)).ok).toBe(false);
+    const [ping] = await pingsThroughServer(false, join(HOME, 'projects'), [noStep]);
+    expect(ping?.ok).toBe(false);
+  }, 30_000);
+
+  test('finds a home the session made after it connected, as init does', async () => {
+    const fresh = join(SCRATCH, 'Fresh');
+    mkdirSync(fresh);
+    const markHome = (): void => {
+      mkdirSync(join(fresh, RUNTIME_DIR), { recursive: true });
+      writeFileSync(join(fresh, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringify({ plugin: pluginName() })}\n`);
+    };
+    const [before, after] = await pingsThroughServer(true, fresh, [noStep, markHome]);
+    expect(before?.ok).toBe(false);
+    expect(after).toEqual({ ok: true, home: fresh });
   }, 30_000);
 });

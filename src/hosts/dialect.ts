@@ -20,7 +20,8 @@ export const DIALECT = {
   unsavedAsk: 'an unsaved ask',
   skill: `${SKILL_PREFIX}<name> or Skill(${PLUGIN_NAME}:<name>)`,
   webSearch: 'WebSearch',
-  webFetch: 'WebFetch'
+  webFetch: 'WebFetch',
+  wiringWrite: 'Write (wiring)'
 } as const;
 
 export type DialectTerm = keyof typeof DIALECT;

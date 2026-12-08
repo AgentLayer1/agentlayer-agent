@@ -5,17 +5,61 @@
  * session, keeps the workspace's `.codex/` read-only. `home_history` writes the home's
  * `settings.local.json` grants itself so the merge is deterministic; the `history` skill owns
  * the conversation. The Codex generator lives at `skills/init/scripts/codex-setup.ts`, and init
- * and upgrade delegate to `codex_setup` for that reason.
+ * and upgrade delegate to `codex_setup` for that reason. `wiring_write` is Antigravity's way to
+ * write the home's wiring, which its file tools and sandbox refuse.
  */
 import { FOLDERS, PLUGIN_VERSION, TIMEZONE, isInitialized } from '@/config';
+import { WIRING, WIRING_WRITE } from '@/hooks/policy';
 import { historyStatus, restorePointer, setupHistory } from '@/home/history';
+import { SERVES_FROM_ROOTS } from '@/home/roots';
 import { codexHost } from '@/hosts/codex';
+import { isInside, resolvedPath } from '@/shared/paths';
 import { runGroup } from '@/shared/process-group';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
-import { resolve } from 'node:path';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { z } from 'zod';
 
 const SCRIPT_TIMEOUT_MS = 60_000;
+
+interface WiringWrite {
+  path: string;
+  bytes: number;
+  created: boolean;
+}
+
+/**
+ * Writes one file of the home's wiring, which Antigravity's file tools and sandbox refuse; its policy hook asks the
+ * operator before every call. Other hosts' own file tools ask before changing these files, so it refuses there.
+ */
+export const writeWiring = (path: string, content: string, fromRoots: boolean = SERVES_FROM_ROOTS): WiringWrite => {
+  if (!fromRoots) {
+    throw new Error(
+      "wiring_write serves Antigravity only. Write the file with this host's own file tools, which ask before changing the home's rules."
+    );
+  }
+  if (isAbsolute(path)) {
+    throw new Error(`Name the file relative to the home, not as ${path}.`);
+  }
+  const home = resolvedPath(FOLDERS.HOME);
+  const target = resolvedPath(resolve(home, path));
+  if (!WIRING.some((name) => isInside(target, join(home, name)))) {
+    throw new Error(`${path} isn't part of the home's wiring (${WIRING.join(', ')}), the only files this tool writes.`);
+  }
+  if (target.endsWith('.json')) {
+    try {
+      JSON.parse(content);
+    } catch (err) {
+      throw new Error(
+        `${path} would not be valid JSON (${err instanceof Error ? err.message : String(err)}); nothing was written.`
+      );
+    }
+  }
+  const created = !existsSync(target);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, content);
+  return { path: relative(home, target), bytes: Buffer.byteLength(content), created };
+};
 
 interface SetupResult {
   ok: boolean;
@@ -88,18 +132,27 @@ export const tools: ToolDef[] = [
       "Version history for this agent home. `status` reports on/off, where it's kept, the last snapshot, and, for a synced home, the local folder setup will use; its only write puts back a .git link a synced folder deleted (`restored`). `setup` turns it on (in place, or kept outside a cloud-synced folder with its path and sandbox grants recorded in .claude/settings.local.json) and makes the first snapshot; idempotent. When it records new grants on a home wired for Codex, it regenerates the Codex wiring too and returns that report as `codex`. A home whose version history is set up some other way is left alone. Runs outside the Bash sandbox.",
     inputSchema: {
       action: z.enum(['status', 'setup']),
-      name: z.string().optional().describe("setup: the operator's name, used only when this machine has no git identity."),
+      name: z
+        .string()
+        .optional()
+        .describe("setup: the operator's name, used only when this machine has no git identity."),
       startOver: z
         .boolean()
         .optional()
-        .describe('setup: when the saved history is gone (history-missing), start a new one; only after the operator agreed.')
+        .describe(
+          'setup: when the saved history is gone (history-missing), start a new one; only after the operator agreed.'
+        )
     },
     handler: async ({ action, name, startOver }) => {
       if (action === 'setup') {
         const result = setupHistory(FOLDERS.HOME, { name, startOver });
         const wired = codexHost.usedBy(FOLDERS.HOME);
         // Codex derives its writable roots from the grants setup just wrote, so a stale profile can't reach the history folder.
-        return { ...result, codexWired: wired, ...(wired && result.settingsChanged ? { codex: await runCodexSetup() } : {}) };
+        return {
+          ...result,
+          codexWired: wired,
+          ...(wired && result.settingsChanged ? { codex: await runCodexSetup() } : {})
+        };
       }
       const restored = restorePointer(FOLDERS.HOME);
       return { ...historyStatus(FOLDERS.HOME), restored, codexWired: codexHost.usedBy(FOLDERS.HOME) };
@@ -111,5 +164,15 @@ export const tools: ToolDef[] = [
       "Generate or regenerate this home's Codex wiring (.codex/hooks.json, the MCP registration and permission profile in .codex/config.toml, and .codex/rules/agentlayer.rules) from the plugin checkout, the home's Claude settings, and the pack servers in its .mcp.json (the Xcode pack's xcode). Runs outside the Bash sandbox, which is what lets it write .codex/ from a Codex session. Called by init, upgrade, and the pack walks; returns the generator's report, whose hooks.changed means the operator must re-trust the hook entries in /hooks.",
     inputSchema: {},
     handler: async (): Promise<SetupResult> => runCodexSetup()
+  }),
+  defineTool({
+    name: WIRING_WRITE,
+    description:
+      "Antigravity only: write one file of this home's wiring (anything under .claude/, .codex/ or .agents/, or .mcp.json) with its whole new content. Antigravity's file tools and sandbox refuse those files, so init, upgrade and the pack walks write them through this tool, and Antigravity asks the operator before every call. Read the file first and pass all of it, changed; a .json file must parse. Refuses any other path, and refuses under Claude Code and Codex, whose own file tools write these files.",
+    inputSchema: {
+      path: z.string().min(1).describe('The file, relative to the home, e.g. .claude/settings.json'),
+      content: z.string().describe("The file's whole new content")
+    },
+    handler: async ({ path, content }): Promise<WiringWrite> => writeWiring(path, content)
   })
 ];

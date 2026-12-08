@@ -164,6 +164,7 @@ exports[`session start, per host and home state Codex, initialized home 1`] = `
 - \`/agentlayer:<name> or Skill(agentlayer:<name>)\` → \`$<name>\`, the same skill run the way this host runs one
 - \`WebSearch\` → this host's web search, or the agent's \`web_search\` tool
 - \`WebFetch\` → this host's page fetch, or \`curl\`
+- \`Write (wiring)\` → a write with this host's own file tools
 
 <!-- file: SOUL.md -->
 # Soul
@@ -227,6 +228,7 @@ exports[`session start, per host and home state Codex, pre-init home 1`] = `
 - \`/agentlayer:<name> or Skill(agentlayer:<name>)\` → \`$<name>\`, the same skill run the way this host runs one
 - \`WebSearch\` → this host's web search, or the agent's \`web_search\` tool
 - \`WebFetch\` → this host's page fetch, or \`curl\`
+- \`Write (wiring)\` → a write with this host's own file tools
 
 The agentlayer plugin is loaded, but \`$init\` hasn't been run yet — the Agent home directory and identity files don't exist.
 
@@ -264,6 +266,7 @@ exports[`session start, per host and home state Codex, stranded home 1`] = `
 - \`/agentlayer:<name> or Skill(agentlayer:<name>)\` → \`$<name>\`, the same skill run the way this host runs one
 - \`WebSearch\` → this host's web search, or the agent's \`web_search\` tool
 - \`WebFetch\` → this host's page fetch, or \`curl\`
+- \`Write (wiring)\` → a write with this host's own file tools
 
 The agentlayer plugin is loaded and \`<HOME>\` looks like an agent home (it has a SOUL.md), but no \`.state/version.json\` records \`agentlayer\`, which is how this agent recognises its own home. Until that's resolved the agent's data is unreachable: sessions won't be captured and its tools will refuse to run.
 
@@ -797,7 +800,7 @@ Sharp and kind.
 
 ## ⚠️ Sandbox
 
-Antigravity's terminal sandbox is off in <USER>/.gemini/antigravity-cli/settings.json, so shell commands can reach the whole disk. Paste the settings from .state/updates/antigravity-user-config.md there, then restart Antigravity. **Tell the operator before anything else.** The upgrade skill, run from Claude Code, writes that note.
+Antigravity's terminal sandbox is off in <USER>/.gemini/antigravity-cli/settings.json, so shell commands can reach the whole disk. Paste the settings from .state/updates/antigravity-user-config.md there, then restart Antigravity. **Tell the operator before anything else.** The upgrade skill writes that note.
 "}}]}"
 ,
 }
@@ -810,7 +813,7 @@ exports[`session start, per host and home state Antigravity, pre-init home 1`] =
 "<TIMESTAMP> INFO  [🤖 system] [cli] session-start --hook-protocol=antigravity --home-from-payload
 "
 ,
-  "stdout": "{"injectSteps":[{"systemMessage":{"systemMessage":"<!-- agentlayer: this folder isn't an agent home, and the agentlayer plugin's skills and tools work only inside one. Answer as Antigravity without them, and don't offer them; asked for one, say to start Antigravity in the agent's home folder. -->"}}]}",
+  "stdout": "{"injectSteps":[{"systemMessage":{"systemMessage":"<!-- agentlayer · harness: antigravity: this folder isn't an agent home, and the agentlayer plugin's skills and tools work only inside one, except the init skill, which makes a folder holding no agent yet (no SOUL.md) a new agent's home. Answer as Antigravity without them, and don't offer them; asked to set up an agent in such a folder, run the init skill; asked for another skill, or for init where a SOUL.md already sits, say to start Antigravity in the agent's home folder. -->"}}]}",
 }
 `;
 
@@ -821,7 +824,7 @@ exports[`session start, per host and home state Antigravity, stranded home 1`] =
 "<TIMESTAMP> INFO  [🤖 system] [cli] session-start --hook-protocol=antigravity --home-from-payload
 "
 ,
-  "stdout": "{"injectSteps":[{"systemMessage":{"systemMessage":"<!-- agentlayer: this folder isn't an agent home, and the agentlayer plugin's skills and tools work only inside one. Answer as Antigravity without them, and don't offer them; asked for one, say to start Antigravity in the agent's home folder. -->"}}]}",
+  "stdout": "{"injectSteps":[{"systemMessage":{"systemMessage":"<!-- agentlayer · harness: antigravity: this folder isn't an agent home, and the agentlayer plugin's skills and tools work only inside one, except the init skill, which makes a folder holding no agent yet (no SOUL.md) a new agent's home. Answer as Antigravity without them, and don't offer them; asked to set up an agent in such a folder, run the init skill; asked for another skill, or for init where a SOUL.md already sits, say to start Antigravity in the agent's home folder. -->"}}]}",
 }
 `;
 

@@ -82,7 +82,8 @@ export const codexHost = {
       unsavedAsk: 'offer follow-ups as `$ask <question>` lines; a chat reply is saved',
       skill: '`$<name>`, the same skill run the way this host runs one',
       webSearch: "this host's web search, or the agent's `web_search` tool",
-      webFetch: "this host's page fetch, or `curl`"
+      webFetch: "this host's page fetch, or `curl`",
+      wiringWrite: "a write with this host's own file tools"
     }
   }
 } satisfies HostAdapter;

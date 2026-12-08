@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { pluginName } from '../../../src/shared/naming';
 import { buildUserConfig, rulePath, type UserConfigInputs } from './antigravity-user-config';
 
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'antigravity-user-config-')));
@@ -54,6 +55,7 @@ describe('the CLI settings', () => {
   const { settings, heldByHook } = buildUserConfig(inputs());
   const deny = settings.permissions?.deny ?? [];
   const allow = settings.permissions?.allow ?? [];
+  const ask = settings.permissions?.ask ?? [];
 
   test('turn the sandbox on', () => {
     expect(settings.enableTerminalSandbox).toBe(true);
@@ -89,8 +91,12 @@ describe('the CLI settings', () => {
     ]);
   });
 
+  test('ask before the wiring writer, under either name Antigravity gives its server', () => {
+    expect(ask).toEqual([`mcp(${pluginName()}_agent/wiring_write)`, `mcp(${basename(CHECKOUT)}_agent/wiring_write)`]);
+  });
+
   test("list only what the user's file lacks", () => {
-    const current = { enableTerminalSandbox: true, permissions: { allow, deny } };
+    const current = { enableTerminalSandbox: true, permissions: { allow, ask, deny } };
     expect(buildUserConfig(inputs({ settings: current })).settings).toEqual({});
   });
 });

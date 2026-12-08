@@ -8,6 +8,8 @@ allowed-tools: Read, Write, Edit, AskUserQuestion, mcp__plugin_agentlayer_agent_
 
 > **Plugin root:** `${CLAUDE_PLUGIN_ROOT}`. Claude Code writes the real path there when it loads this file; Codex leaves it unfilled, and there the plugin root is the one the session context names, or, in a session without one, this skill's base directory two levels up (the `<skill>` block's `<path>`). Playbook commands write `<plugin root>`: put this path in its place before running one, since no shell fills it in.
 
+> **Wiring writes.** Every write into the home's wiring (`.claude/`, `.codex/`, `.agents/`, `.mcp.json`) is a `Write (wiring)`, however a step spells it (`Write`, `Edit`, `cp`, a redirect).
+
 This skill manages the agent's optional packs. It starts from what this home already has (the `packs_status` tool), then installs what's new, finishes or changes what's set up, or takes a pack out. A pack's walk writes its keys' place, registers its MCP server, sets up its connections, seeds its rules and grants its tool permissions; the pack's skills themselves already ship with the plugin.
 
 > **What this skill does NOT do:** copy pack skills around. The `seo` skill, `wordpress-rest` (and the Browser pack's underlying MCP tools) are part of the plugin itself, `<plugin>/skills/*` auto-loads when the plugin is enabled. Configuring a pack means setting up the keys/servers/permissions those skills need to actually work. For authoring brand-new custom skills, use Claude Code's native `skill-creator` plugin (the agent does not duplicate that surface). Third-party skill libraries install via skills.sh (the [libraries](references/playbooks/libraries.md) playbook).

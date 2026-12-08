@@ -21,6 +21,9 @@ writing. Never overwrite a file wholesale. Never delete a section you don't
 recognize. Auto-apply only what the producer marked mandatory/additive/deps;
 ask before anything optional.
 
+**Wiring writes.** Every write into the home's wiring (`.claude/`, `.codex/`, `.agents/`, `.mcp.json`) is a
+`Write (wiring)`, however a step spells it (`Write`, `Edit`, `cp`, a redirect, a restore from the backup).
+
 ## Step 0 — Resolve paths + versions
 
 ```bash

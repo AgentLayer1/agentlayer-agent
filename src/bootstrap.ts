@@ -8,11 +8,12 @@
  * client's MCP roots after it connects, and walks from there; walking from the plugin's folder would load
  * whatever settings sit above the checkout instead of the home's.
  */
+import { SERVES_FROM_ROOTS } from '@/home/roots';
 import { resolveEnv } from '@/shared/naming';
 import { expandTilde } from '@/shared/paths';
 import { loadSettingsEnv } from '@/shared/settings-env';
 
 const registeredHome = resolveEnv('AGENT_HOME');
-if (registeredHome || !process.argv.includes('--home-from-roots')) {
+if (registeredHome || !SERVES_FROM_ROOTS) {
   loadSettingsEnv(registeredHome ? expandTilde(registeredHome) : process.cwd());
 }

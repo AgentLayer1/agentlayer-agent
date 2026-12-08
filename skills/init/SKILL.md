@@ -26,6 +26,8 @@ Step 1b. Two different things are named in this file, and they are not treated t
 
 > **Plugin root:** `${CLAUDE_PLUGIN_ROOT}`. Claude Code writes the real path there when it loads this file; Codex leaves it unfilled, and there the plugin root is the one the session context names, or, in a session without one, this skill's base directory two levels up (the `<skill>` block's `<path>`). Playbook commands write `<plugin root>`: put this path in its place before running one, since no shell fills it in.
 
+> **Wiring writes.** Every write into the home's wiring (`.claude/`, `.codex/`, `.agents/`, `.mcp.json`) after Step 7 marks the home is a `Write (wiring)`, however a step spells it (`Write`, `Edit`, `cp`, a redirect).
+
 ## Steps
 
 Each phase is a playbook in `references/playbooks/`. Read one when the run reaches it, not before, and follow it in order; Steps 8 and 8b are below.

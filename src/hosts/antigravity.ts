@@ -1,6 +1,5 @@
 import { FILES, staticContextFiles } from '@/config';
 import { CLAUDE_CODE_ONLY, type HookPayload, type HostAdapter, type ToolCall } from '@/hosts/contract';
-import { SKILL_PREFIX } from '@/hosts/dialect';
 import { isRecord } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
 import { nativeForm, resolvedPath, samePath } from '@/shared/paths';
@@ -257,7 +256,10 @@ export const antigravityHost = {
       note: "the plugin's agents load with Antigravity's default tools, which have no shell, so each plugin agent runs as a built-in subagent: its tool list doesn't apply, and its rules travel in its brief"
     },
     ask: { level: 'yes' },
-    setup: { level: 'no', note: 'run init and upgrade from Claude Code' },
+    setup: {
+      level: 'partial',
+      note: 'init and upgrade run here, each wiring write asking first; Claude Code must be installed too, since every home still requires it'
+    },
     radar: {
       level: 'partial',
       note: 'Antigravity records no title or branch for a session, so its radar card names it by its first prompt'
@@ -265,7 +267,7 @@ export const antigravityHost = {
     team: { level: 'yes' },
     ...CLAUDE_CODE_ONLY
   },
-  setup: `Run ${SKILL_PREFIX}upgrade from Claude Code, then paste the note it writes (.state/updates/antigravity-user-config.md) into your two Antigravity files`,
+  setup: `Add { "path": "${PLUGIN_SOURCE_ROOT}" } to the entries in ~/.gemini/config/plugins.json, start Antigravity in this home, run the upgrade skill, and paste the settings from the note it writes (.state/updates/antigravity-user-config.md)`,
   readPayload,
   homeFromPayload: true,
   policyReply,
@@ -288,7 +290,7 @@ export const antigravityHost = {
   // the model is told its skills and tools don't apply, or it reaches for them looking for one.
   outsideHomeReply: () => ({
     stdout: injectSteps([
-      `<!-- ${pluginName()}: this folder isn't an agent home, and the ${pluginName()} plugin's skills and tools work only inside one. Answer as Antigravity without them, and don't offer them; asked for one, say to start Antigravity in the agent's home folder. -->`
+      `<!-- ${pluginName()} · harness: antigravity: this folder isn't an agent home, and the ${pluginName()} plugin's skills and tools work only inside one, except the init skill, which makes a folder holding no agent yet (no SOUL.md) a new agent's home. Answer as Antigravity without them, and don't offer them; asked to set up an agent in such a folder, run the init skill; asked for another skill, or for init where a SOUL.md already sits, say to start Antigravity in the agent's home folder. -->`
     ]),
     code: 0
   }),
@@ -317,7 +319,7 @@ export const antigravityHost = {
       : {
           label: 'Sandbox',
           banner: problem,
-          section: `## ⚠️ Sandbox\n\n${problem} **Tell the operator before anything else.** The upgrade skill, run from Claude Code, writes that note.`
+          section: `## ⚠️ Sandbox\n\n${problem} **Tell the operator before anything else.** The upgrade skill writes that note.`
         };
   },
   delivery: {
@@ -340,7 +342,9 @@ export const antigravityHost = {
       skill:
         'the skill by its name ("use the <name> skill"); when the body you were given stops before the skill does, read the rest from its SKILL.md in ranges',
       webSearch: '`search_web`',
-      webFetch: '`read_url_content`'
+      webFetch: '`read_url_content`',
+      wiringWrite:
+        "the agent's `wiring_write` tool, with the file's path from the home and its whole new content: read the file first and pass all of it, changed. Antigravity asks the operator before each call. A step's `cp` or redirect into the wiring goes through it too: read the source and pass its content; the folders are made for you"
     }
   }
 } satisfies HostAdapter;

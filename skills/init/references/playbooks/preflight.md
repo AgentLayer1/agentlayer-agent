@@ -54,7 +54,7 @@ echo "AGENT_PLATFORM=$AGENT_PLATFORM"
 
 Carry `$AGENT_PLATFORM` and `$PLATFORM_LABEL` through the rest of the walk.
 
-**Detect the harness.** The agent runs under Claude Code or OpenAI Codex, and a few later steps differ by host. Codex wraps this skill's text in a `<skill>` block with a `<path>`, invokes skills as `$name`, and delivers the agent's identity stack as a `developer` message whose first line reads `<!-- agent static context · harness: codex …`; Claude Code prefixes the skill with `Base directory for this skill:` and loads the stack through the `.claude/CLAUDE.md` `@-imports`. Set `AGENT_HARNESS` to `codex` or `claude` and carry it through the walk.
+**Detect the harness.** The agent runs under Claude Code, OpenAI Codex or Antigravity, and a few later steps differ by host. Codex wraps this skill's text in a `<skill>` block with a `<path>`, invokes skills as `$name`, and delivers the agent's identity stack as a `developer` message whose first line reads `<!-- agent static context · harness: codex …`; Antigravity's session context carries `harness: antigravity` in its first comment, in a new folder too; Claude Code prefixes the skill with `Base directory for this skill:` and loads the stack through the `.claude/CLAUDE.md` `@-imports`. Set `AGENT_HARNESS` to `codex`, `antigravity` or `claude` and carry it through the walk.
 
 **Resolve the plugin checkout.** `$PLUGIN_ROOT` is the plugin root SKILL.md names. Wherever a later step says `<plugin root>` or `$PLUGIN_ROOT`, put that path in its place.
 

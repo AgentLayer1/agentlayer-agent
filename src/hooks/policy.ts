@@ -33,6 +33,8 @@ export interface PolicyContext {
 
 /** What a home holds that the host's tools never write: the rules, and every host's wiring. */
 export const WIRING = ['.agents', '.claude', '.codex', '.mcp.json'];
+/** The agent's own tool that writes the wiring, asked about before every call whatever the home's rules say. */
+export const WIRING_WRITE = 'wiring_write';
 const FROM_CLAUDE = 'Claude Code asks before this';
 const WRAPPERS = new Set(['command', 'env', 'exec', 'nice', 'nohup', 'sudo', 'time', 'timeout', 'xargs']);
 /** A wrapper's own flags, assignments and numbers (`env A=1`, `nice -n 5`, `timeout 10`) come before the command it runs. */
@@ -303,13 +305,22 @@ const pathDecision = (
     return { decision: 'deny', reason: `Writing ${target} is denied in this home.` };
   }
   return WIRING.some((name) => scope.within(target, scope.canonical(scope.join(scope.home, name))))
-    ? { decision: 'deny', reason: `${target} holds the home's rules or wiring, which only the operator changes.` }
+    ? {
+        decision: 'deny',
+        reason: `${target} holds the home's rules or wiring, which only the operator changes: write it with the agent's ${WIRING_WRITE} tool, which asks them first.`
+      }
     : outsideBounds(target, context, scope);
 };
 
 const mcpDecision = (server: string, tool: string, context: PolicyContext): PolicyDecision => {
   if (matchesMcp(rulesOf(context.settings, 'deny'), server, tool)) {
     return { decision: 'deny', reason: `${server}/${tool} is denied in this home.` };
+  }
+  if (server === pluginName() && tool === WIRING_WRITE) {
+    return {
+      decision: 'force_ask',
+      reason: "This changes the home's rules or wiring: check the file's path and its new content before allowing it."
+    };
   }
   if (matchesMcp(rulesOf(context.settings, 'ask'), server, tool)) {
     return { decision: 'force_ask', reason: `${FROM_CLAUDE}: ${server}/${tool}.` };

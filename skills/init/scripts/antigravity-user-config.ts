@@ -15,13 +15,13 @@
  */
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { readMergedSettings, readSettingsFile } from '../../../src/home/settings-scope';
 import { sandboxWritesOf, workRootsOf } from '../../../src/home/work-roots';
-import { WIRING } from '../../../src/hooks/policy';
+import { WIRING, WIRING_WRITE } from '../../../src/hooks/policy';
 import { cliSettings, entriesOf, namesCheckout, personalManifest } from '../../../src/hosts/antigravity';
 import { isRecord, stringsOf } from '../../../src/shared/json-block';
-import { PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
+import { PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '../../../src/shared/naming';
 import { claudeForm, expandTilde, fixedPrefix, isInside, nativeForm, resolvedPath } from '../../../src/shared/paths';
 import { denyGlobs, shellPrefixes } from './wiring';
 
@@ -49,7 +49,7 @@ export interface UserConfigInputs {
 export interface UserConfig {
   manifest: 'current' | 'missing' | 'add-entry';
   /** The keys to merge into the CLI settings: only what the user file lacks. */
-  settings: { enableTerminalSandbox?: true; permissions?: { allow?: string[]; deny?: string[] } };
+  settings: { enableTerminalSandbox?: true; permissions?: { allow?: string[]; ask?: string[]; deny?: string[] } };
   /** Claude denies a path rule can't hold: denied file by file as they stand today, and by the policy hook inside a home. */
   heldByHook: string[];
 }
@@ -164,13 +164,19 @@ export const buildUserConfig = (inputs: UserConfigInputs): UserConfig => {
       ),
       ...outermost(writable).map((path) => `write_file(${rulePath(path, windows)})`),
       ...unique(domains).map((domain) => `read_url(${domain})`)
-    ]
+    ],
+    // Antigravity still asks when the policy hook can't run, or under a preset that runs MCP tools unasked. Its
+    // server is named after the manifest's name or, loaded in place, the checkout's folder [build-plugins § name].
+    ask: unique([pluginName(), basename(checkout)]).map((plugin) => `mcp(${plugin}_agent/${WIRING_WRITE})`)
   };
-  const have = (list: 'allow' | 'deny'): Set<string> => new Set(stringsOf(at(inputs.settings, 'permissions', list)));
+  const have = (list: 'allow' | 'ask' | 'deny'): Set<string> =>
+    new Set(stringsOf(at(inputs.settings, 'permissions', list)));
   const missingDeny = wanted.deny.filter((rule) => !have('deny').has(rule));
+  const missingAsk = wanted.ask.filter((rule) => !have('ask').has(rule));
   const missingAllow = wanted.allow.filter((rule) => !have('allow').has(rule));
   const permissions = {
     ...(missingAllow.length > 0 ? { allow: missingAllow } : {}),
+    ...(missingAsk.length > 0 ? { ask: missingAsk } : {}),
     ...(missingDeny.length > 0 ? { deny: missingDeny } : {})
   };
   return {
