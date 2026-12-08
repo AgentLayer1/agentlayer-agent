@@ -169,11 +169,11 @@ export const buildUserConfig = (inputs: UserConfigInputs): UserConfig => {
     // server is named after the manifest's name or, loaded in place, the checkout's folder [build-plugins § name].
     ask: unique([pluginName(), basename(checkout)]).map((plugin) => `mcp(${plugin}_agent/${WIRING_WRITE})`)
   };
-  const have = (list: 'allow' | 'ask' | 'deny'): Set<string> =>
-    new Set(stringsOf(at(inputs.settings, 'permissions', list)));
-  const missingDeny = wanted.deny.filter((rule) => !have('deny').has(rule));
-  const missingAsk = wanted.ask.filter((rule) => !have('ask').has(rule));
-  const missingAllow = wanted.allow.filter((rule) => !have('allow').has(rule));
+  const missing = (list: 'allow' | 'ask' | 'deny'): string[] => {
+    const have = new Set(stringsOf(at(inputs.settings, 'permissions', list)));
+    return wanted[list].filter((rule) => !have.has(rule));
+  };
+  const [missingDeny, missingAsk, missingAllow] = [missing('deny'), missing('ask'), missing('allow')];
   const permissions = {
     ...(missingAllow.length > 0 ? { allow: missingAllow } : {}),
     ...(missingAsk.length > 0 ? { ask: missingAsk } : {}),

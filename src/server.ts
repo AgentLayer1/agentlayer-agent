@@ -39,35 +39,39 @@ const server = new McpServer({ name: AGENT_SLUG, version: '0.1.0' });
  */
 const HOMELESS_OK = new Set(['ping', 'setup_worktree', 'list_worktrees', 'remove_worktree']);
 
-/** Resolved once the client's roots have been read, or at once when the home came from the environment. */
 const ROOTS_WAIT_MS = 5_000;
-const readRoots = async (): Promise<void> => {
-  if (!server.server.getClientCapabilities()?.roots) {
-    return;
-  }
-  const { roots } = await server.server.listRoots();
-  const found = useHomeInRoots(roots.map((root) => root.uri));
-  log.info(found ? `home from MCP roots: ${FOLDERS.HOME}` : 'no MCP root is an agent home');
-};
-const rootsRead = (() => {
-  if (!SERVES_FROM_ROOTS) {
-    return Promise.resolve();
-  }
-  const first = new Promise<void>((done) => {
-    server.server.oninitialized = () => {
-      readRoots()
-        .catch((err: unknown) => log.warn(`roots/list failed: ${String(err)}`))
-        .finally(done);
-    };
-  });
-  return Promise.race([first, Bun.sleep(ROOTS_WAIT_MS)]);
-})();
+
+/** Pins the home the client's roots name, if one does; never throws, and gives up on a client that doesn't answer. */
+const readRoots = (): Promise<unknown> =>
+  Promise.race([
+    (async (): Promise<void> => {
+      if (!server.server.getClientCapabilities()?.roots) {
+        return;
+      }
+      const { roots } = await server.server.listRoots();
+      const found = useHomeInRoots(roots.map((root) => root.uri));
+      log.info(found ? `home from MCP roots: ${FOLDERS.HOME}` : 'no MCP root is an agent home');
+    })().catch((err: unknown) => log.warn(`roots/list failed: ${String(err)}`)),
+    Bun.sleep(ROOTS_WAIT_MS)
+  ]);
+
+/** Resolved once the client's roots have been read, or at once when the home came from the environment. */
+const rootsRead = SERVES_FROM_ROOTS
+  ? Promise.race([
+      new Promise<void>((done) => {
+        server.server.oninitialized = () => {
+          readRoots().finally(done);
+        };
+      }),
+      Bun.sleep(ROOTS_WAIT_MS)
+    ])
+  : Promise.resolve();
 
 /** A home that didn't exist when the server connected (init makes one mid-session) is found on the next call. */
 const homeFromRootsNow = async (): Promise<void> => {
   await rootsRead;
   if (SERVES_FROM_ROOTS && !isInitialized()) {
-    await readRoots().catch((err: unknown) => log.warn(`roots/list failed: ${String(err)}`));
+    await readRoots();
   }
 };
 

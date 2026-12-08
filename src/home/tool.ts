@@ -9,15 +9,16 @@
  * write the home's wiring, which its file tools and sandbox refuse.
  */
 import { FOLDERS, PLUGIN_VERSION, TIMEZONE, isInitialized } from '@/config';
-import { WIRING, WIRING_WRITE } from '@/hooks/policy';
+import { WIRING, WIRING_WRITE, wiringTarget } from '@/hooks/policy';
 import { historyStatus, restorePointer, setupHistory } from '@/home/history';
 import { SERVES_FROM_ROOTS } from '@/home/roots';
 import { codexHost } from '@/hosts/codex';
-import { isInside, resolvedPath } from '@/shared/paths';
+import { resolvedPath } from '@/shared/paths';
 import { runGroup } from '@/shared/process-group';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { writeFileAtomic } from '@/shared/utils';
+import { existsSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import { z } from 'zod';
 
 const SCRIPT_TIMEOUT_MS = 60_000;
@@ -30,20 +31,11 @@ interface WiringWrite {
 
 /**
  * Writes one file of the home's wiring, which Antigravity's file tools and sandbox refuse; its policy hook asks the
- * operator before every call. Other hosts' own file tools ask before changing these files, so it refuses there.
+ * operator before every call.
  */
-export const writeWiring = (path: string, content: string, fromRoots: boolean = SERVES_FROM_ROOTS): WiringWrite => {
-  if (!fromRoots) {
-    throw new Error(
-      "wiring_write serves Antigravity only. Write the file with this host's own file tools, which ask before changing the home's rules."
-    );
-  }
-  if (isAbsolute(path)) {
-    throw new Error(`Name the file relative to the home, not as ${path}.`);
-  }
-  const home = resolvedPath(FOLDERS.HOME);
-  const target = resolvedPath(resolve(home, path));
-  if (!WIRING.some((name) => isInside(target, join(home, name)))) {
+export const writeWiring = (path: string, content: string): WiringWrite => {
+  const target = wiringTarget(path, FOLDERS.HOME);
+  if (target === null) {
     throw new Error(`${path} isn't part of the home's wiring (${WIRING.join(', ')}), the only files this tool writes.`);
   }
   if (target.endsWith('.json')) {
@@ -56,9 +48,8 @@ export const writeWiring = (path: string, content: string, fromRoots: boolean = 
     }
   }
   const created = !existsSync(target);
-  mkdirSync(dirname(target), { recursive: true });
-  writeFileSync(target, content);
-  return { path: relative(home, target), bytes: Buffer.byteLength(content), created };
+  writeFileAtomic(target, content);
+  return { path: relative(resolvedPath(FOLDERS.HOME), target), bytes: Buffer.byteLength(content), created };
 };
 
 interface SetupResult {
@@ -132,16 +123,11 @@ export const tools: ToolDef[] = [
       "Version history for this agent home. `status` reports on/off, where it's kept, the last snapshot, and, for a synced home, the local folder setup will use; its only write puts back a .git link a synced folder deleted (`restored`). `setup` turns it on (in place, or kept outside a cloud-synced folder with its path and sandbox grants recorded in .claude/settings.local.json) and makes the first snapshot; idempotent. When it records new grants on a home wired for Codex, it regenerates the Codex wiring too and returns that report as `codex`. A home whose version history is set up some other way is left alone. Runs outside the Bash sandbox.",
     inputSchema: {
       action: z.enum(['status', 'setup']),
-      name: z
-        .string()
-        .optional()
-        .describe("setup: the operator's name, used only when this machine has no git identity."),
+      name: z.string().optional().describe("setup: the operator's name, used only when this machine has no git identity."),
       startOver: z
         .boolean()
         .optional()
-        .describe(
-          'setup: when the saved history is gone (history-missing), start a new one; only after the operator agreed.'
-        )
+        .describe('setup: when the saved history is gone (history-missing), start a new one; only after the operator agreed.')
     },
     handler: async ({ action, name, startOver }) => {
       if (action === 'setup') {
@@ -165,14 +151,20 @@ export const tools: ToolDef[] = [
     inputSchema: {},
     handler: async (): Promise<SetupResult> => runCodexSetup()
   }),
-  defineTool({
-    name: WIRING_WRITE,
-    description:
-      "Antigravity only: write one file of this home's wiring (anything under .claude/, .codex/ or .agents/, or .mcp.json) with its whole new content. Antigravity's file tools and sandbox refuse those files, so init, upgrade and the pack walks write them through this tool, and Antigravity asks the operator before every call. Read the file first and pass all of it, changed; a .json file must parse. Refuses any other path, and refuses under Claude Code and Codex, whose own file tools write these files.",
-    inputSchema: {
-      path: z.string().min(1).describe('The file, relative to the home, e.g. .claude/settings.json'),
-      content: z.string().describe("The file's whole new content")
-    },
-    handler: async ({ path, content }): Promise<WiringWrite> => writeWiring(path, content)
-  })
+  // Only Antigravity's server learns its home from roots; Claude Code and Codex write the wiring with their own file
+  // tools, which ask first, so offering it there would only be a way around that prompt.
+  ...(SERVES_FROM_ROOTS
+    ? [
+        defineTool({
+          name: WIRING_WRITE,
+          description:
+            "Write one file of this home's wiring (anything under .claude/, .codex/ or .agents/, or .mcp.json) with its whole new content. Antigravity's file tools and sandbox refuse those files, so init, upgrade and the pack walks write them through this tool, and Antigravity asks the operator before every call. Read the file first and pass all of it, changed; a .json file must parse. Refuses any other path.",
+          inputSchema: {
+            path: z.string().min(1).describe('The file, relative to the home, e.g. .claude/settings.json'),
+            content: z.string().describe("The file's whole new content")
+          },
+          handler: async ({ path, content }): Promise<WiringWrite> => writeWiring(path, content)
+        })
+      ]
+    : [])
 ];

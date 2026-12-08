@@ -25,11 +25,12 @@ import { callSignal } from '@/shared/call-signal';
 import { envWithoutSecrets, readEnvFile } from '@/shared/env';
 import { isRecord } from '@/shared/json-block';
 import { pluginName } from '@/shared/naming';
+import { existingTarget } from '@/shared/paths';
 import { runGroup } from '@/shared/process-group';
 import { readTextIfExists } from '@/shared/text';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
-import { existsSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { delimiter, resolve } from 'node:path';
 import { z } from 'zod';
 
@@ -50,30 +51,14 @@ const textOf = (record: Record<string, unknown>, key: string): string => {
   return typeof field === 'string' ? field : '';
 };
 
-const isFolder = (path: string, folder: string): boolean => {
-  try {
-    return realpathSync(path) === folder;
-  } catch {
-    return false;
-  }
-};
-
 const listing = async (command: string[]): Promise<string> =>
   (await runGroup(command, { cwd: FOLDERS.HOME, timeoutMs: LISTING_TIMEOUT_MS, signal: callSignal() })).stdout;
-
-const realOf = (path: string): string | null => {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
-  }
-};
 
 // Claude Code's listing reports `enabled` for the folder it runs in, so it runs in the home.
 const claudePluginRoots = async (): Promise<string[]> => {
   try {
     const copies: unknown = JSON.parse(await listing(['claude', 'plugin', 'list', '--json']));
-    const home = realpathSync(FOLDERS.HOME);
+    const home = existingTarget(FOLDERS.HOME);
     const self = `${pluginName()}@`;
     return (Array.isArray(copies) ? copies : [])
       .filter(isRecord)
@@ -81,7 +66,7 @@ const claudePluginRoots = async (): Promise<string[]> => {
         (copy) =>
           copy.enabled === true &&
           !textOf(copy, 'id').startsWith(self) &&
-          (copy.scope === 'user' || isFolder(textOf(copy, 'projectPath'), home))
+          (copy.scope === 'user' || existingTarget(textOf(copy, 'projectPath')) === home)
       )
       .map((copy) => textOf(copy, 'readFromFolder') || textOf(copy, 'installPath'))
       .filter(Boolean);
@@ -96,10 +81,8 @@ const pluginFlowDirs = async (): Promise<string[]> => {
     claudePluginRoots(),
     antigravityPluginRoots(() => listing(['agy', 'plugin', 'list', '--json']))
   ]);
-  const self = realOf(FOLDERS.ROOT);
-  const roots = [...claude, ...antigravity]
-    .map(realOf)
-    .filter((root): root is string => root !== null && root !== self);
+  const self = existingTarget(FOLDERS.ROOT);
+  const roots = [...claude, ...antigravity].map(existingTarget).filter((root) => root !== self);
   return [...new Set(roots)].map((root) => resolve(root, 'extensions', 'flows'));
 };
 

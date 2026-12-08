@@ -36,38 +36,40 @@ afterAll(() => {
 
 describe('wiring_write', () => {
   test('writes a wiring file whole, making its folders, and says whether it was new', () => {
-    expect(writeWiring('.claude/rules/acme.md', '# Acme\n', true)).toEqual({
+    expect(writeWiring('.claude/rules/acme.md', '# Acme\n')).toEqual({
       path: '.claude/rules/acme.md',
       bytes: 7,
       created: true
     });
     expect(readFileSync(resolve(HOME, '.claude', 'rules', 'acme.md'), 'utf-8')).toBe('# Acme\n');
-    expect(writeWiring('.mcp.json', '{"mcpServers":{}}\n', true).created).toBe(true);
-    expect(writeWiring('.mcp.json', '{"mcpServers":{"acme":{}}}\n', true).created).toBe(false);
+    expect(writeWiring('.mcp.json', '{"mcpServers":{}}\n').created).toBe(true);
+    expect(writeWiring('.mcp.json', '{"mcpServers":{"acme":{}}}\n').created).toBe(false);
   });
 
-  test('refuses a file outside the wiring, a way out of the home, and an absolute path', () => {
-    expect(() => writeWiring('SOUL.md', '# Soul\n', true)).toThrow("isn't part of the home's wiring");
-    expect(() => writeWiring('.claude/../SOUL.md', '# Soul\n', true)).toThrow("isn't part of the home's wiring");
-    expect(() => writeWiring('../elsewhere/.claude/x.md', 'x', true)).toThrow("isn't part of the home's wiring");
-    expect(() => writeWiring(resolve(HOME, '.claude', 'x.md'), 'x', true)).toThrow('relative to the home');
+  test('refuses a file outside the wiring and any way out of the home, judging an absolute path by where it lands', () => {
+    expect(() => writeWiring('SOUL.md', '# Soul\n')).toThrow("isn't part of the home's wiring");
+    expect(() => writeWiring('.claude/../SOUL.md', '# Soul\n')).toThrow("isn't part of the home's wiring");
+    expect(() => writeWiring('../elsewhere/.claude/x.md', 'x')).toThrow("isn't part of the home's wiring");
+    expect(() => writeWiring(resolve(OUTSIDE, '.claude', 'x.md'), 'x')).toThrow("isn't part of the home's wiring");
     expect(existsSync(resolve(HOME, 'SOUL.md'))).toBe(false);
+    expect(writeWiring(resolve(HOME, '.claude', 'abs.md'), 'x').path).toBe('.claude/abs.md');
   });
 
   test('refuses a wiring folder that is a link out of the home', () => {
     symlinkSync(OUTSIDE, resolve(HOME, '.codex'));
-    expect(() => writeWiring('.codex/config.toml', 'x = 1\n', true)).toThrow("isn't part of the home's wiring");
+    expect(() => writeWiring('.codex/config.toml', 'x = 1\n')).toThrow("isn't part of the home's wiring");
     expect(existsSync(resolve(OUTSIDE, 'config.toml'))).toBe(false);
   });
 
   test('refuses JSON that does not parse, and leaves the file as it was', () => {
-    writeWiring('.claude/settings.json', '{"permissions":{}}\n', true);
-    expect(() => writeWiring('.claude/settings.json', '{"permissions":', true)).toThrow('would not be valid JSON');
+    writeWiring('.claude/settings.json', '{"permissions":{}}\n');
+    expect(() => writeWiring('.claude/settings.json', '{"permissions":')).toThrow('would not be valid JSON');
     expect(readFileSync(resolve(HOME, '.claude', 'settings.json'), 'utf-8')).toBe('{"permissions":{}}\n');
   });
 
-  test('refuses on a server that does not learn its home from roots, as under Claude Code and Codex', () => {
-    expect(() => writeWiring('.claude/rules/other.md', 'x', false)).toThrow('serves Antigravity only');
-    expect(existsSync(resolve(HOME, '.claude', 'rules', 'other.md'))).toBe(false);
+  test('is not offered by a server that does not learn its home from roots, as under Claude Code and Codex', async () => {
+    const { tools } = await import('@/home/tool');
+    expect(tools.map((tool) => tool.name)).toContain('codex_setup');
+    expect(tools.map((tool) => tool.name)).not.toContain('wiring_write');
   });
 });

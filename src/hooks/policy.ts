@@ -128,6 +128,19 @@ const scopeOf = (context: PolicyContext): Scope => {
   };
 };
 
+const inWiring = (target: string, scope: Scope): boolean =>
+  WIRING.some((name) => scope.within(target, scope.canonical(scope.join(scope.home, name))));
+
+/**
+ * A path read against the home and resolved, when it lands in the home's wiring and in the home itself (a wiring
+ * folder linked elsewhere counts as wiring when refusing a write, never when making one); null for anything else.
+ */
+export const wiringTarget = (path: string, home: string): string | null => {
+  const scope = scopeOf({ home, cwd: home, settings: {} });
+  const target = scope.target(path);
+  return inWiring(target, scope) && scope.within(target, scope.home) ? target : null;
+};
+
 /** A Claude path rule as an absolute glob: `//x` from the root, `~/x` from the user's home, anything else from the home. */
 const absoluteGlob = (rule: string, scope: Scope): string =>
   rule.startsWith('//')
@@ -304,7 +317,7 @@ const pathDecision = (
   if (pathMatcher([...bodies(deny, 'Edit'), ...bodies(deny, 'Write')], scope)(target)) {
     return { decision: 'deny', reason: `Writing ${target} is denied in this home.` };
   }
-  return WIRING.some((name) => scope.within(target, scope.canonical(scope.join(scope.home, name))))
+  return inWiring(target, scope)
     ? {
         decision: 'deny',
         reason: `${target} holds the home's rules or wiring, which only the operator changes: write it with the agent's ${WIRING_WRITE} tool, which asks them first.`

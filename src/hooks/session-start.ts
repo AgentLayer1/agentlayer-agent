@@ -139,27 +139,32 @@ export async function sessionStart({
     if (!inject) {
       return { systemMessage: '\n' + banner, additionalContext: lane.context, hasIssues: lane.hasIssues };
     }
-    const readUpTo = inject.manualReadUpTo;
-    const block = (path: string): string | null => {
+    const block = (path: string, render: (name: string, text: string) => string): string => {
       const name = relative(FOLDERS.HOME, path).split(sep).join('/');
       try {
-        if (path !== FILES.AGENTS || readUpTo === undefined) {
-          return `<!-- file: ${name} -->\n${readText(path).trimEnd()}`;
-        }
-        const rest = manualOverflow(readText(path), readUpTo);
-        return rest
-          ? `<!-- file: ${name}, continued: ${host.title} reads only its first ${readUpTo} bytes itself, so this picks up a little before that cut -->\n${rest.trimEnd()}`
-          : null;
+        return render(name, readText(path));
       } catch (err) {
         log.error(`hook failed (${host.name}): ${name} unreadable`, err);
         return `<!-- ${AGENT_SLUG}: ${name} unreadable: ${err instanceof Error ? err.message : String(err)} -->`;
       }
     };
-    const files = inject
-      .files()
-      .filter((path) => existsSync(path))
-      .map(block)
-      .filter((text): text is string => text !== null);
+    const readUpTo = inject.manualReadUpTo;
+    const manualRest =
+      readUpTo === undefined || !existsSync(FILES.AGENTS)
+        ? ''
+        : block(FILES.AGENTS, (name, text) => {
+            const rest = manualOverflow(text, readUpTo);
+            return rest
+              ? `<!-- file: ${name}, continued: ${host.title} reads only its first ${readUpTo} bytes itself, so this picks up a little before that cut -->\n${rest.trimEnd()}`
+              : '';
+          });
+    const files = [
+      manualRest,
+      ...inject
+        .files()
+        .filter((path) => existsSync(path))
+        .map((path) => block(path, (name, text) => `<!-- file: ${name} -->\n${text.trimEnd()}`))
+    ].filter(Boolean);
     const additionalContext =
       [
         `<!-- ${AGENT_SLUG} static context · harness: ${host.name} · hooks and MCP server run from: ${FOLDERS.ROOT} · a write refused outside the home and its listed roots is policy, not a prompt: the operator lists the directory in .claude/settings.local.json permissions.additionalDirectories and runs ${host.skill('upgrade')} · delivered by the plugin's SessionStart hook because this host has no @-import -->`,

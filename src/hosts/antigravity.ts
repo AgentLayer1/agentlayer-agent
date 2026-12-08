@@ -1,4 +1,4 @@
-import { FILES, staticContextFiles } from '@/config';
+import { staticContextFiles } from '@/config';
 import { CLAUDE_CODE_ONLY, type HookPayload, type HostAdapter, type ToolCall } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
@@ -23,14 +23,19 @@ export const cliSettings = (): string => resolve(homedir(), '.gemini', 'antigrav
 /** Where the CLI keeps each MCP tool's schema, which it reads with its file tool before calling the tool. */
 export const toolSchemas = (): string => resolve(homedir(), '.gemini', 'antigravity-cli', 'mcp');
 
+/** A user file Antigravity owns, parsed; undefined when it is absent or unreadable. */
+const readJson = (path: string): unknown => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf-8'));
+  } catch {
+    return undefined;
+  }
+};
+
 /** Whether CLI settings turn the terminal sandbox on in every mode (it is otherwise on only in auto mode). */
 const sandboxOnIn = (settingsPath: string): boolean => {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(settingsPath, 'utf-8'));
-    return isRecord(parsed) && parsed.enableTerminalSandbox === true;
-  } catch {
-    return false;
-  }
+  const parsed = readJson(settingsPath);
+  return isRecord(parsed) && parsed.enableTerminalSandbox === true;
 };
 
 const WINDOWS_SANDBOX_BUILD = 26_100;
@@ -59,13 +64,7 @@ export const entriesOf = (manifest: unknown): string[] => {
 };
 
 /** The folders a discovery manifest file names; none when it is absent or unreadable. */
-const manifestEntries = (manifest: string): string[] => {
-  try {
-    return entriesOf(JSON.parse(readFileSync(manifest, 'utf-8')));
-  } catch {
-    return [];
-  }
-};
+const manifestEntries = (manifest: string): string[] => entriesOf(readJson(manifest));
 
 /** Whether any of a manifest's entries is the checkout at `root`, however the path to it is spelled. */
 export const namesCheckout = (entries: string[], root: string): boolean => {
@@ -77,17 +76,13 @@ export const namesCheckout = (entries: string[], root: string): boolean => {
 const userConfig = (): string => resolve(homedir(), '.gemini', 'config', 'config.json');
 
 const turnedOff = (config: string): Set<string> => {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(config, 'utf-8'));
-    const plugins = isRecord(parsed) && isRecord(parsed.plugins) ? parsed.plugins : {};
-    return new Set(
-      Object.entries(plugins)
-        .filter(([, state]) => isRecord(state) && state.enabled === false)
-        .map(([name]) => name)
-    );
-  } catch {
-    return new Set();
-  }
+  const parsed = readJson(config);
+  const plugins = isRecord(parsed) && isRecord(parsed.plugins) ? parsed.plugins : {};
+  return new Set(
+    Object.entries(plugins)
+      .filter(([, state]) => isRecord(state) && state.enabled === false)
+      .map(([name]) => name)
+  );
 };
 
 /** The folders of the plugins Antigravity loads in every workspace and leaves on: installed copies, and the folders the personal manifest loads in place, which `agy plugin list` leaves out. */
@@ -324,7 +319,7 @@ export const antigravityHost = {
   },
   delivery: {
     kind: 'inject',
-    files: () => [FILES.AGENTS, ...staticContextFiles()],
+    files: staticContextFiles,
     manualReadUpTo: RULE_FILE_BYTES,
     glossaryIn: 'rule',
     glossary: {
