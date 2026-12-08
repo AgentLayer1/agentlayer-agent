@@ -888,11 +888,11 @@ function Invoke-Guide {
     }
   }
   $null = Invoke-Step 'Bun' 'required' { Test-Tool 'bun' $Script:MinBun } {
-    if ($Script:Detail -like '*older*') { Write-Para "The plugin needs Bun $($Script:MinBun) or later."; Write-Box @("$(Format-Tool 'bun') upgrade") }
+    if ($Script:Detail -like '* is older than *') { Write-Para "The plugin needs Bun $($Script:MinBun) or later."; Write-Box @("$(Format-Tool 'bun') upgrade") }
     else { Write-Para "Bun runs the agent's tools. Copy the Windows install line on its home page and run it."; Write-Link 'https://bun.sh' }
   }
   $null = Invoke-Step 'Claude Code' 'required' { Test-Tool 'claude' $Script:MinClaude } {
-    if ($Script:Detail -like '*older*') { Write-Para "The plugin needs Claude Code $($Script:MinClaude) or later."; Write-Box @("$(Format-Tool 'claude') update") }
+    if ($Script:Detail -like '* is older than *') { Write-Para "The plugin needs Claude Code $($Script:MinClaude) or later."; Write-Box @("$(Format-Tool 'claude') update") }
     else { Write-Para 'Claude Code is where the agent runs. Follow the Windows install on its setup page.'; Write-Link 'https://code.claude.com/docs/en/setup' }
   }
   $null = Invoke-Step 'poppler' 'recommended' { Test-Tool 'pdftoppm' } {

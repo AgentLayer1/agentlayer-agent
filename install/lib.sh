@@ -1004,7 +1004,7 @@ path_label() {
 check_bun() { al_tool_check bun "$AL_MIN_BUN"; }
 
 show_bun() {
-  if [[ $AL_DETAIL == *older* ]]; then
+  if [[ $AL_DETAIL == *" is older than "* ]]; then
     al_para "Bun runs the agent's tools, and the plugin needs $AL_MIN_BUN or later."
     al_box "$(al_tool_path bun) upgrade"
   else
@@ -1039,7 +1039,7 @@ show_node() {
 check_claude() { al_tool_check claude "$AL_MIN_CLAUDE"; }
 
 show_claude() {
-  if [[ $AL_DETAIL == *older* ]]; then
+  if [[ $AL_DETAIL == *" is older than "* ]]; then
     al_para "The plugin needs Claude Code $AL_MIN_CLAUDE or later."
     al_box "$(al_tool_path claude) update"
   else

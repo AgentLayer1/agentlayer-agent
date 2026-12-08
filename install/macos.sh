@@ -191,7 +191,7 @@ check_cmux() {
 
 show_cmux() {
   case "$AL_DETAIL" in
-    *older*) al_para "Open cmux and choose cmux, Check for Updates, in its menu. The AgentLayer sidebar needs $AL_MIN_CMUX or later." ;;
+    *" is older than "*) al_para "Open cmux and choose cmux, Check for Updates, in its menu. The AgentLayer sidebar needs $AL_MIN_CMUX or later." ;;
     in\ *) al_para "Move cmux.app into $(mac_primary_apps): the AgentLayer sidebar looks for it there." ;;
     *)
       al_para "Download cmux, drag it into Applications, and open it once."
