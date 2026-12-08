@@ -34,6 +34,10 @@ export const codexHost = {
     },
     setup: { level: 'yes' },
     radar: { level: 'yes' },
+    team: {
+      level: 'partial',
+      note: "a team plugin's browser flows are found through Claude Code's and Antigravity's plugin lists, so a plugin only Codex has lends none"
+    },
     ...CLAUDE_CODE_ONLY
   },
   setup: 'Start codex from this home and run $upgrade, which wires the home',

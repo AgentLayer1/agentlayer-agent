@@ -40,10 +40,6 @@ export const CLAUDE_CODE_ONLY = {
   mods: {
     level: 'no',
     note: 'instant commands, the heartbeat, bands and notices are mods, which only Claude Code runs'
-  },
-  team: {
-    level: 'partial',
-    note: "a team plugin's browser flows are found through Claude Code's plugin list, so only when Claude Code has the plugin on for this home"
   }
 } as const satisfies Partial<Record<Capability, Support>>;
 

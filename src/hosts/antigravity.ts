@@ -71,6 +71,41 @@ export const namesCheckout = (entries: string[], root: string): boolean => {
   return entries.some((path) => samePath(resolvedPath(path), target));
 };
 
+/** The user config, where turning a plugin off is keyed by its folder name. */
+const userConfig = (): string => resolve(homedir(), '.gemini', 'config', 'config.json');
+
+const turnedOff = (config: string): Set<string> => {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(config, 'utf-8'));
+    const plugins = isRecord(parsed) && isRecord(parsed.plugins) ? parsed.plugins : {};
+    return new Set(
+      Object.entries(plugins)
+        .filter(([, state]) => isRecord(state) && state.enabled === false)
+        .map(([name]) => name)
+    );
+  } catch {
+    return new Set();
+  }
+};
+
+/** The folders of the plugins Antigravity loads in every workspace and leaves on: installed copies, and the folders the personal manifest loads in place, which `agy plugin list` leaves out. */
+export const pluginRoots = async (
+  list: () => Promise<string>,
+  user: { manifest: string; config: string } = { manifest: personalManifest(), config: userConfig() }
+): Promise<string[]> => {
+  const off = turnedOff(user.config);
+  const installed = await list()
+    .then((stdout) => {
+      const copies: unknown = JSON.parse(stdout);
+      return (Array.isArray(copies) ? copies : [])
+        .filter(isRecord)
+        .filter((copy) => copy.enabled === true && typeof copy.path === 'string')
+        .map((copy) => String(copy.path));
+    })
+    .catch(() => []);
+  return [...installed, ...manifestEntries(user.manifest).filter((path) => !off.has(basename(path)))];
+};
+
 /** Whether a discovery manifest file loads the checkout at `root`. */
 export const manifestLoads = (manifest: string, root: string): boolean =>
   namesCheckout(manifestEntries(manifest), root);
@@ -218,6 +253,7 @@ export const antigravityHost = {
       level: 'partial',
       note: 'Antigravity records no title or branch for a session, so its radar card names it by its first prompt'
     },
+    team: { level: 'yes' },
     ...CLAUDE_CODE_ONLY
   },
   setup: `Run ${SKILL_PREFIX}upgrade from Claude Code, then paste the note it writes (.state/updates/antigravity-user-config.md) into your two Antigravity files`,

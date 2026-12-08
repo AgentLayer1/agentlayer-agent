@@ -3,7 +3,14 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { policyDecision } from '@/hooks/policy';
-import { antigravityHost, manifestLoads, sandboxProblem, splitPieces, toolSchemas } from '@/hosts/antigravity';
+import {
+  antigravityHost,
+  manifestLoads,
+  pluginRoots,
+  sandboxProblem,
+  splitPieces,
+  toolSchemas
+} from '@/hosts/antigravity';
 
 describe('splitPieces', () => {
   const bytes = (text: string): number => Buffer.byteLength(text);
@@ -55,6 +62,37 @@ describe('manifestLoads', () => {
     );
     expect(manifestLoads(join(scratch, 'absent.json'), checkout)).toBe(false);
     expect(manifestLoads(manifest('broken.json', '{'), checkout)).toBe(false);
+  });
+});
+
+describe('pluginRoots', () => {
+  const scratch = mkdtempSync(join(tmpdir(), 'antigravity-plugins-'));
+  afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+  const file = (name: string, value: unknown): string => {
+    const path = join(scratch, name);
+    writeFileSync(path, JSON.stringify(value));
+    return path;
+  };
+  const user = {
+    manifest: file('plugins.json', { entries: [{ path: '/plugins/inplace' }, { path: '/plugins/muted' }] }),
+    config: file('config.json', { plugins: { muted: { enabled: false }, inplace: { enabled: true } } })
+  };
+  const listed = JSON.stringify([
+    { name: 'installed', enabled: true, path: '/plugins/installed' },
+    { name: 'disabled', enabled: false, path: '/plugins/disabled' }
+  ]);
+
+  test('lists the installed copies left on and the in-place folders not turned off', async () => {
+    expect(await pluginRoots(async () => listed, user)).toEqual(['/plugins/installed', '/plugins/inplace']);
+  });
+
+  test('keeps the in-place folders when the listing fails, and lists none without a manifest', async () => {
+    const failing = async (): Promise<string> => {
+      throw new Error('agy not installed');
+    };
+    expect(await pluginRoots(failing, user)).toEqual(['/plugins/inplace']);
+    const bare = { manifest: join(scratch, 'absent.json'), config: join(scratch, 'absent.json') };
+    expect(await pluginRoots(failing, bare)).toEqual([]);
   });
 });
 

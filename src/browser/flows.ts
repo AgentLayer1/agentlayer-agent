@@ -20,6 +20,7 @@
  */
 
 import { BROWSER, FOLDERS } from '@/config';
+import { pluginRoots as antigravityPluginRoots } from '@/hosts/antigravity';
 import { callSignal } from '@/shared/call-signal';
 import { envWithoutSecrets, readEnvFile } from '@/shared/env';
 import { isRecord } from '@/shared/json-block';
@@ -57,16 +58,21 @@ const isFolder = (path: string, folder: string): boolean => {
   }
 };
 
-// Claude Code's listing reports `enabled` for the folder it runs in, so it runs in the home. A host without the
-// listing (or without Claude Code) has no plugin flows.
-const pluginFlowDirs = async (): Promise<string[]> => {
+const listing = async (command: string[]): Promise<string> =>
+  (await runGroup(command, { cwd: FOLDERS.HOME, timeoutMs: LISTING_TIMEOUT_MS, signal: callSignal() })).stdout;
+
+const realOf = (path: string): string | null => {
   try {
-    const { stdout } = await runGroup(['claude', 'plugin', 'list', '--json'], {
-      cwd: FOLDERS.HOME,
-      timeoutMs: LISTING_TIMEOUT_MS,
-      signal: callSignal()
-    });
-    const copies: unknown = JSON.parse(stdout);
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+};
+
+// Claude Code's listing reports `enabled` for the folder it runs in, so it runs in the home.
+const claudePluginRoots = async (): Promise<string[]> => {
+  try {
+    const copies: unknown = JSON.parse(await listing(['claude', 'plugin', 'list', '--json']));
     const home = realpathSync(FOLDERS.HOME);
     const self = `${pluginName()}@`;
     return (Array.isArray(copies) ? copies : [])
@@ -78,11 +84,23 @@ const pluginFlowDirs = async (): Promise<string[]> => {
           (copy.scope === 'user' || isFolder(textOf(copy, 'projectPath'), home))
       )
       .map((copy) => textOf(copy, 'readFromFolder') || textOf(copy, 'installPath'))
-      .filter(Boolean)
-      .map((root) => resolve(root, 'extensions', 'flows'));
+      .filter(Boolean);
   } catch {
     return [];
   }
+};
+
+// Either host's plugins lend their flows, whichever host runs the session; a host that isn't installed lends none.
+const pluginFlowDirs = async (): Promise<string[]> => {
+  const [claude, antigravity] = await Promise.all([
+    claudePluginRoots(),
+    antigravityPluginRoots(() => listing(['agy', 'plugin', 'list', '--json']))
+  ]);
+  const self = realOf(FOLDERS.ROOT);
+  const roots = [...claude, ...antigravity]
+    .map(realOf)
+    .filter((root): root is string => root !== null && root !== self);
+  return [...new Set(roots)].map((root) => resolve(root, 'extensions', 'flows'));
 };
 
 const flowRoots = async (): Promise<string[]> => [FOLDERS.HOME_FLOWS, ...(await pluginFlowDirs()), BUILTIN_FLOWS_DIR];

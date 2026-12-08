@@ -24,15 +24,22 @@ const pluginCopy = (name: string, copy: Record<string, unknown>): Record<string,
   return { id: `${name}@market`, scope: 'local', installPath: root, enabled: true, ...copy };
 };
 
-// A stand-in `claude` on PATH, so the listing never reaches the machine's own Claude Code.
-const listPlugins = (copies: Record<string, unknown>[]): void => {
+// A stand-in host CLI on PATH, so the listing never reaches the machine's own Claude Code or Antigravity.
+const listPlugins = (host: 'claude' | 'agy', copies: Record<string, unknown>[]): void => {
   const bin = resolve(PLUGINS, 'bin');
-  const listing = resolve(PLUGINS, 'listing.json');
+  const listing = resolve(PLUGINS, `${host}-listing.json`);
   mkdirSync(bin, { recursive: true });
   writeFileSync(listing, JSON.stringify(copies));
-  writeFileSync(resolve(bin, 'claude'), `#!/bin/sh\nexec cat '${listing}'\n`);
-  chmodSync(resolve(bin, 'claude'), 0o755);
+  writeFileSync(resolve(bin, host), `#!/bin/sh\nexec cat '${listing}'\n`);
+  chmodSync(resolve(bin, host), 0o755);
   process.env.PATH = [bin, PRELOAD_PATH].join(delimiter);
+};
+
+// A plugin folder holding one flow named after it.
+const pluginFolder = (name: string): string => {
+  const root = resolve(PLUGINS, name);
+  writeFlow(resolve(root, 'extensions', 'flows'), `${name}-flow`, `${name} flow ran`);
+  return root;
 };
 
 const FLOW_WITH_HANGING_CHILD = `import { writeFileSync } from 'node:fs';
@@ -50,11 +57,15 @@ beforeAll(async () => {
   writeFlow(resolve(HOME, 'extensions', 'flows'), 'acme-flow', 'home flow ran');
   const acme = pluginCopy('acme', { projectPath: HOME });
   writeFlow(resolve(String(acme.installPath), 'extensions', 'flows'), 'team-only', 'team flow ran');
-  listPlugins([
+  listPlugins('claude', [
     acme,
     pluginCopy('umbrella', { projectPath: PLUGINS }),
     pluginCopy('off', { scope: 'user', enabled: false }),
     pluginCopy('self', { id: `${pluginName()}@market`, scope: 'user' })
+  ]);
+  listPlugins('agy', [
+    { name: 'installed', enabled: true, path: pluginFolder('installed') },
+    { name: 'disabled', enabled: false, path: pluginFolder('disabled') }
   ]);
   ({ tools } = await import('@/browser/flows'));
 });
@@ -109,5 +120,13 @@ describe('browser_flows tool', () => {
     expect(missing).not.toContain('umbrella-flow');
     expect(missing).not.toContain('off-flow');
     expect(missing).not.toContain('self-flow');
+  });
+
+  test('a plugin Antigravity has on lends its flows, and one it has off lends none', async () => {
+    const missing = JSON.stringify(await tools[0].handler({ flow: 'nowhere', params: {} }));
+    expect(missing).toContain('installed-flow');
+    expect(missing).not.toContain('disabled-flow');
+    const ran = JSON.stringify(await tools[0].handler({ flow: 'installed-flow', params: {} }));
+    expect(ran).toContain('installed flow ran');
   });
 });
