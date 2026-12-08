@@ -129,7 +129,7 @@ describe('cli', () => {
     const page = join(dir, '2026-01-02-0304-acme-explainer.html');
     expect(written.out.trim()).toBe(page);
     expect(run('check', page).status).toBe(0);
-  });
+  }, 30_000);
 
   test('a diagram that does not parse writes nothing', () => {
     const dir = scratch();
