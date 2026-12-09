@@ -256,6 +256,7 @@ export const antigravityHost = {
       level: 'partial',
       note: 'Antigravity records no title or branch for a session, so its radar card names it by its first prompt'
     },
+    statusline: { level: 'yes' },
     team: { level: 'yes' },
     ...CLAUDE_CODE_ONLY
   },
