@@ -68,6 +68,34 @@ Anyone who would use an agent that remembers, not only engineers. Pick the path 
 | **Run support** | [Helpdesk](https://agentlayer.one/docs/packs/helpdesk) for the ticket queue, then [Slack](https://agentlayer.one/docs/packs/slack) and [Attention](https://agentlayer.one/docs/use/attention) to see who is waiting on you |
 | **Want a personal assistant** | [Your first ten minutes](https://agentlayer.one/docs/getting-started/first-ten-minutes), then [Daily rhythm](https://agentlayer.one/docs/use/daily-rhythm) and [Capture](https://agentlayer.one/docs/use/capture) |
 
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph models["Models"]
+        direction LR
+        claude["Claude"] ~~~ gpt["GPT"] ~~~ gemini["Gemini"]
+    end
+    subgraph hosts["Hosts · their own plugin systems, not a fork"]
+        direction LR
+        cc["Claude Code"] ~~~ codex["Codex"] ~~~ ag["Antigravity"]
+    end
+    subgraph ours["agentlayer · Apache-2.0"]
+        direction LR
+        hooks["Hooks"] ~~~ mcp["MCP server"] ~~~ skills["35+ skills"] ~~~ packs["Packs"]
+    end
+    subgraph files["Your files"]
+        direction LR
+        brain["Markdown brain in git"] ~~~ manual["AGENTS.md in every repo"]
+    end
+    models --> hosts --> ours --> files
+    classDef lime fill:#c6f432,stroke:#0a0a0b,color:#0a0a0b
+    class hooks,mcp,skills,packs lime
+    style ours stroke:#c6f432,stroke-width:2px
+```
+
+The host runs the model. agentlayer loads through the host's own plugin system and adds what it forgets between sessions: a brain it reads before your first prompt, rules it can't skip, and tools for the work around the code. Everything it keeps is a file you can `cat`, `grep` and `git log`.
+
 ## The loop
 
 ```mermaid
