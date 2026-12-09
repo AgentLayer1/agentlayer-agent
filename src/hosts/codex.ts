@@ -90,7 +90,7 @@ export const codexHost = {
     },
     skills: {
       level: 'partial',
-      note: 'Codex runs its own copy, which lags the plugin until it is re-added; hosts status names the refresh when it does'
+      note: 'Codex runs its own copy, which init and upgrade refresh; between upgrades a changed checkout waits for the next one'
     },
     agents: {
       level: 'partial',

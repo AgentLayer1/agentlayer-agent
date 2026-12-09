@@ -122,8 +122,13 @@ checkout that just loaded (a version-pinned plugin cache moves on every release;
 Claude Code that is Claude's copy of the plugin, which Codex runs the hooks and the server
 from, its own plugin cache carrying only the skills). Call the `codex_setup` MCP tool; it runs
 the generator outside the shell sandbox, which under Codex is the only way to write the
-workspace's read-only `.codex/` directory. When the tool is unavailable, the generator runs
-from the shell:
+workspace's read-only `.codex/` directory. The tool then brings Codex's copy of the plugin
+current: when the registration check finds it stale (an older version, or skill text changed
+since), it runs `codex plugin remove` and `codex plugin add` itself, and `copyRefresh` lists what
+ran. A step that failed stops the rest; put it and every step after it in the Step 6 report as a
+`manual:` note, since a failed add leaves Codex with no copy of the plugin. When the tool is
+unavailable, the generator runs from the shell, which refreshes nothing, so the preflight's
+`stale-copy` commands go in that `manual:` note instead:
 
 ```bash
 bun "$PLUGIN_ROOT/skills/init/scripts/codex-setup.ts" --home "$HOME_DIR" --write

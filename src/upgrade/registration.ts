@@ -25,6 +25,8 @@ export interface RegistrationFinding {
   kind: 'renamed-catalog' | 'retired-marketplace' | 'not-installed' | 'stale-copy' | 'stale-path' | 'global-copy';
   detail: string;
   commands: string[];
+  /** The commands as argument lists, for a finding the plugin fixes by running them. */
+  steps?: string[][];
 }
 
 export interface KeyFlip {
@@ -235,6 +237,11 @@ export const checkRegistration = ({
         return [];
       }
       const fromGit = config.marketplaces?.[marketplace]?.source_type === 'git';
+      const steps = [
+        ...(fromGit ? [['codex', 'plugin', 'marketplace', 'upgrade', marketplace]] : []),
+        ['codex', 'plugin', 'remove', id],
+        ['codex', 'plugin', 'add', id]
+      ];
       return [
         {
           host: 'codex',
@@ -243,11 +250,8 @@ export const checkRegistration = ({
             changed > 0
               ? `Codex's copy of ${id} is ${version} like this plugin, but ${changed} of its skill files differ from this checkout's, so Codex sessions here read older skills than the code they run.`
               : `Codex's copy of ${id} is ${cached.join(', ')}, and this plugin is ${version}, so Codex sessions here read older skills than the code they run.`,
-          commands: [
-            ...(fromGit ? [`codex plugin marketplace upgrade ${marketplace}`] : []),
-            `codex plugin remove ${id}`,
-            `codex plugin add ${id}`
-          ]
+          commands: steps.map((step) => step.join(' ')),
+          steps
         }
       ];
     })
