@@ -34,7 +34,7 @@ describe('codex_setup tool', () => {
       report?: { entries: number; hooks: { path: string } };
     };
     expect(result.ok).toBe(true);
-    expect(result.report?.entries).toBe(4);
+    expect(result.report?.entries).toBe(5);
     expect(result.report?.hooks.path).toBe(resolve(HOME, '.codex', 'hooks.json'));
     expect(existsSync(resolve(HOME, '.codex', 'rules', `${pluginName()}.rules`))).toBe(true);
     expect(readFileSync(resolve(HOME, '.codex', 'config.toml'), 'utf-8')).toContain(`AGENT_HOME = "${HOME}"`);

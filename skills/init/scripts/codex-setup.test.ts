@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { agentSlug, pluginName } from '../../../src/shared/naming';
@@ -235,7 +235,7 @@ describe('codex-setup mcp registration', () => {
     const home = scratch();
     const { json } = run('--home', home, '--plugin-root', PLUGIN, '--write');
     expect(json.mcp).toEqual({ path: join(home, '.codex', 'config.toml'), changed: true });
-    expect(json.entries).toBe(4);
+    expect(json.entries).toBe(5);
     const config = Bun.TOML.parse(readFileSync(json.mcp.path, 'utf-8')) as Record<string, any>;
     expect(config.default_permissions).toBe(`${PLUGIN_NAME}`);
     expect(config.approval_policy).toBe('on-request');
@@ -618,6 +618,43 @@ describe('codex-setup mcp registration', () => {
     expect(stderr).toContain('remove it by hand');
     expect(readFileSync(path, 'utf-8')).toBe(`mcp_servers = { ${PLUGIN_NAME} = { command = "bun" } }\n`);
     expect(existsSync(join(home, '.codex', 'hooks.json'))).toBe(false);
+  });
+});
+
+describe('codex-setup agents', () => {
+  test("writes each plugin agent as the home's custom agent, the shell off where its tools leave it out, and drops a retired one", () => {
+    const home = scratch();
+    const plugin = scratch();
+    mkdirSync(join(plugin, 'agents'));
+    writeFileSync(
+      join(plugin, 'agents', 'reviewer.md'),
+      "---\nname: reviewer\ndescription: Reviews one lane.\n---\n\nReview it. Quote ''' as given.\n"
+    );
+    writeFileSync(
+      join(plugin, 'agents', 'reader.md'),
+      '---\nname: reader\ndescription: Reads the web.\ntools:\n  - WebSearch\n---\n\nRead pages only.\n'
+    );
+    mkdirSync(join(home, '.codex', 'agents'), { recursive: true });
+    seed(home, `agents/${PLUGIN_NAME}-retired.toml`, 'name = "old"\n');
+    seed(home, 'agents/mine.toml', 'name = "mine"\n');
+    const { code, json } = run('--home', home, '--plugin-root', plugin, '--write');
+    expect(code).toBe(0);
+    const agent = (name: string) =>
+      Bun.TOML.parse(readFileSync(join(home, '.codex', 'agents', `${PLUGIN_NAME}-${name}.toml`), 'utf-8'));
+    expect(agent('reviewer')).toEqual({
+      name: `${PLUGIN_NAME}_reviewer`,
+      description: 'Reviews one lane.',
+      developer_instructions: "Review it. Quote ''' as given.\n"
+    });
+    expect(agent('reader')).toMatchObject({
+      name: `${PLUGIN_NAME}_reader`,
+      developer_instructions: 'Read pages only.\n',
+      features: { shell_tool: false }
+    });
+    expect(readdirSync(join(home, '.codex', 'agents')).sort()).toEqual(
+      [`${PLUGIN_NAME}-reader.toml`, `${PLUGIN_NAME}-reviewer.toml`, 'mine.toml'].sort()
+    );
+    expect(json.agents.map((each: { changed: boolean }) => each.changed)).toEqual([true, true]);
   });
 });
 

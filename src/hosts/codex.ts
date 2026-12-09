@@ -66,8 +66,8 @@ export const codexHost = {
       note: 'Codex runs its own copy, which lags the plugin until it is re-added; this check names the refresh when it does'
     },
     agents: {
-      level: 'no',
-      note: "a Codex plugin can't ship agents (openai/codex#18988), so each plugin agent runs as Codex's own subagent: its tool list and its isolation from the home's manual don't apply, and its rules travel in its brief"
+      level: 'partial',
+      note: "a Codex plugin can't ship agents (openai/codex#18988), so init and upgrade write each one into the home's .codex/agents/: its instructions apply, and its shell is off when its tool list has none, but Codex has no per-agent tool list, and it may read the home's manual"
     },
     ask: {
       level: 'partial',
@@ -131,8 +131,8 @@ export const codexHost = {
         "in Plan mode, `request_user_input`, which returns the answer as its result, so carry on; otherwise, and for a multi-select question, ask in chat (the question, then numbered options with the recommended one first), then end your turn and wait for the answer. Not `request_user_input_async`: Codex dismisses its card when your turn's final message renders",
       subagent:
         "this host's subagent tool if it offers one (`spawn_agent`); otherwise do each part yourself, one after another, to the same output contract",
-      reviewAgent: "Codex's default subagent type",
-      researchAgent: "Codex's default subagent type",
+      reviewAgent: `the \`${pluginName()}_pr_reviewer\` custom agent`,
+      researchAgent: `the \`${pluginName()}_researcher\` custom agent`,
       unsavedAsk: 'offer follow-ups as `$ask <question>` lines; a chat reply is saved',
       skill: '`$<name>`, the same skill run the way this host runs one',
       webSearch: "this host's web search, or the agent's `web_search` tool",
