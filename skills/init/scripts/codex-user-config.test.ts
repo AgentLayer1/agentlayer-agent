@@ -11,8 +11,9 @@ const scratch = (): string => {
   dirs.push(dir);
   return dir;
 };
-const NO_RULES = join(tmpdir(), 'codex-user-no-rules-file');
-const NO_CACHE = join(tmpdir(), 'codex-user-no-models-cache');
+const ABSENT = scratch();
+const NO_RULES = join(ABSENT, 'no-rules-file');
+const NO_CACHE = join(ABSENT, 'no-models-cache');
 const run = (...extra: string[]) => {
   const rules = extra.includes('--rules') ? [] : ['--rules', NO_RULES];
   const cache = extra.includes('--models-cache') ? [] : ['--models-cache', NO_CACHE];

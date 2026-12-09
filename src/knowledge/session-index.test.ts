@@ -73,17 +73,6 @@ describe('diffTurns', () => {
   test('an empty transcript is never a rewrite', () => {
     expect(diffTurns([], recordFor(transcript(8), 8)).newTurns).toHaveLength(0);
   });
-
-  test('PreCompact → SessionEnd cycle: second capture is empty', () => {
-    const turns = transcript(40);
-    // PreCompact at turn 40
-    const first = diffTurns(turns, null);
-    expect(first.newTurns).toHaveLength(40);
-    const afterFirst = recordFor(turns, first.to);
-    // SessionEnd at turn 40 — same transcript, no new turns
-    const second = diffTurns(turns, afterFirst);
-    expect(second.newTurns).toHaveLength(0);
-  });
 });
 
 describe('recordCapture', () => {

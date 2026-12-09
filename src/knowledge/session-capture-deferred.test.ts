@@ -129,7 +129,7 @@ describe('deferred capture', () => {
       writeFileSync(PENDING, queued.map((line) => `${JSON.stringify(line)}\n`).join(''), 'utf-8');
       const module = resolve(PLUGIN_SOURCE_ROOT, 'src', 'knowledge', 'session-capture.ts');
       const drain = Bun.spawn(
-        ['bun', '-e', `await (await import(${JSON.stringify(module)})).drainDeferredCaptures();`],
+        [process.execPath, '-e', `await (await import(${JSON.stringify(module)})).drainDeferredCaptures();`],
         { cwd: PLUGIN_SOURCE_ROOT, env: { ...process.env, AGENT_HOME: HOME }, stdout: 'ignore', stderr: 'ignore' }
       );
       const claimedBy = Date.now() + 5_000;

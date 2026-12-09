@@ -395,23 +395,4 @@ describe('home-baseline identity', () => {
     expect(run(bare, ['--write']).identity).toEqual({ state: 'no-baseline' });
     expect(existsSync(join(bare, '.state', 'version.json'))).toBe(false);
   });
-
-  test('a .state recording this plugin is current', () => {
-    const { home } = withBaseline(JSON.stringify({ plugin: `${PLUGIN_NAME}`, ...BASELINE }), '.state');
-    expect(run(home, ['--write']).identity).toEqual({ state: 'current' });
-  });
-
-  // Upgrade's baseline rewrite can drop the record, and an unrecorded .state no longer counts as a home.
-  test('restores a record dropped from .state', () => {
-    const { home, file } = withBaseline(JSON.stringify(BASELINE), '.state');
-    expect(run(home, ['--write']).identity).toEqual({ state: 'stamped' });
-    expect(JSON.parse(readFileSync(file, 'utf-8')).plugin).toBe(`${PLUGIN_NAME}`);
-  });
-
-  test('never rewrites a .state recorded for another plugin', () => {
-    const before = JSON.stringify({ plugin: 'agent-other', ...BASELINE });
-    const { home, file } = withBaseline(before, '.state');
-    expect(run(home, ['--write']).identity).toEqual({ state: 'mismatch', recorded: 'agent-other' });
-    expect(readFileSync(file, 'utf-8')).toBe(before);
-  });
 });

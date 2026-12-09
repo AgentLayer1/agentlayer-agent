@@ -20,7 +20,7 @@ const scratch = (): string => {
   dirs.push(dir);
   return dir;
 };
-const NO_USER = resolve(tmpdir(), 'codex-setup-no-user-file');
+const NO_USER = resolve(scratch(), 'no-user-file');
 const run = (...extra: string[]) => {
   const userFlags = extra.includes('--claude-user-settings')
     ? []

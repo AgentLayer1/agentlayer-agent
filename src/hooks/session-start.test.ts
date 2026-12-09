@@ -12,7 +12,7 @@ import { DIALECT, renderGlossary, SKILL_PREFIX } from '@/hosts/dialect';
 import { recordOutcome } from '@/notices/ledger';
 import { ANSI, stripAnsi } from '@/shared/ansi';
 import { stampSync } from '@/shared/cadence';
-import { nowISO, todayDate } from '@/shared/date';
+import { localISO, shiftDate, todayDate } from '@/shared/date';
 import { statusLineSetting } from '@/statusline/setting';
 
 /**
@@ -424,7 +424,8 @@ describe('sessionStart', () => {
   });
 
   const syncedDaysAgo = (days: number) => ({
-    [cadence]: JSON.stringify({ sync: nowISO(new Date(Date.now() - days * 86_400_000)) })
+    // Noon, N calendar days back: the notice counts calendar days, which a clock change or midnight would shift.
+    [cadence]: JSON.stringify({ sync: localISO(shiftDate(todayDate(), -days), '12:00') })
   });
 
   test.each([
@@ -470,7 +471,7 @@ describe('sessionStart', () => {
       async () => {
         const home = process.env.AGENT_HOME ?? '';
         const out = execFileSync(
-          'bun',
+          process.execPath,
           [resolve(FOLDERS.ROOT, CLI_FILE), 'session-start', '--hook-protocol=claude', `--home=${home}`],
           {
             cwd: home,

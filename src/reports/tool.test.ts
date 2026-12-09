@@ -55,9 +55,7 @@ describe('a report title or summary with a line break or brackets', () => {
     expect(Bun.YAML.parse(block)).toMatchObject({ title, summary: 'a\nb' });
     const line = readFileSync(join(FOLDERS.REPORTS, 'index.md'), 'utf-8').split('\n').find((entry) => entry.includes('odd-title'));
     expect(line).toContain('[Sweep \\[draft\\] second line](');
-    const { collectStatus } = await import('@/status/collect');
-    const titles = (await collectStatus()).reports.map((report) => report.title);
-    expect(titles).toContain('Sweep [draft] second line');
+    expect(readReports().map((report) => report.title)).toContain('Sweep [draft] second line');
   });
 });
 

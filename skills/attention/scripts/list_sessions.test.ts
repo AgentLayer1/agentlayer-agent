@@ -70,7 +70,7 @@ afterAll(() => {
 });
 
 const radar = (): { session_id: string; first_user_msg: string | null; last_assistant_text: string | null }[] => {
-  const run = Bun.spawnSync(['bun', SCRIPT, '--hours', '24', '--scope', 'all'], {
+  const run = Bun.spawnSync([process.execPath, SCRIPT, '--hours', '24', '--scope', 'all'], {
     env: { ...process.env, HOME: home }
   });
   expect(run.exitCode).toBe(0);
