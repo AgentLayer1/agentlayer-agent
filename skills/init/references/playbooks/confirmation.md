@@ -92,7 +92,7 @@ Blank line, then the **Next** heading (same style as Ready), then the relaunch p
 > claude
 > ```
 >
-> **Running Codex from this home?** Relaunch with `codex` instead, trust the folder when asked (that is what lets Codex read the home's `.codex/config.toml`, where the agent's MCP server is registered), run `/hooks`, and trust the 4 agent entries (the ones whose command runs `src/cli.ts`: `session-start`, `session-capture` twice, `guard`). Until then, Codex starts without the agent's context and captures nothing. Skills are invoked with `$name` there (`$briefing`, `$sync`); the plugin itself installs with `codex plugin marketplace add <PLUGIN_DIR>` then `codex plugin add agentlayer@agentlayer-dev`.
+> **Running Codex from this home?** Relaunch with `codex` instead, trust the folder when asked (that is what lets Codex read the home's `.codex/config.toml`, where the agent's MCP server is registered), run `/hooks`, and trust the agent entries (the ones whose command runs `src/cli.ts`: `session-start`, `session-capture` three times, `guard`). Until then, Codex starts without the agent's context and captures nothing. Skills are invoked with `$name` there (`$briefing`, `$sync`); the plugin itself installs with `codex plugin marketplace add <PLUGIN_DIR>` then `codex plugin add agentlayer@agentlayer-dev`.
 >
 > **Watch for a marketplace trust prompt.** On first relaunch, Claude Code asks "this project wants to register a marketplace and enable a plugin — trust it?" **Accept it.** If you dismiss/miss the prompt, the plugin won't load and the SessionStart banner won't appear — recover by running:
 >

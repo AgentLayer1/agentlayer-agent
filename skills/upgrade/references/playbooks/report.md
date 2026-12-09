@@ -18,7 +18,7 @@ One concise summary:
   `ask` to keep it out), each privacy opt-out added, and the traffic kill removed from which file,
   with `/design` and Remote Control back from the next session
 - **Codex hooks re-trust, whenever the regeneration reported `changed: true`:** "Run
-  `/hooks` in your next Codex session from this home and trust the 4 agent entries;
+  `/hooks` in your next Codex session from this home and trust every agent entry (the report's `entries`);
   until then Codex starts without the agent's context and captures nothing." Verbatim, every time.
 
 **Mention the first-session lag when the harness version moved.** Claude Code's built-in
