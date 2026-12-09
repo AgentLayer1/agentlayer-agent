@@ -52,6 +52,74 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.3.1] - 2026-12-09
+
+Antigravity runs setup and upgrade on its own and shows the agent's status line, and Codex
+sessions get the plugin's review and research agents.
+
+### Added
+- Antigravity can run init and upgrade. They write the home's wiring (`.claude/`, `.codex/`,
+  `.agents/`, `.mcp.json`) through a new `wiring_write` tool, which only Antigravity sees, and
+  Antigravity asks before every call.
+- Antigravity shows the agent's status line, its cost and quota buckets included. The setup note
+  adds it when there is none and keeps your own.
+- Codex sessions get the plugin's review and research agents: the Codex wiring writes each into
+  the home's `.codex/agents/` as `agentlayer-<name>.toml`, and never writes over or removes an
+  agent of yours.
+- Codex saves a long session every ten turns through a background turn-end hook, and never
+  captures a subagent's turns.
+- The upgrade refreshes Codex's copy of the plugin when it's stale, a copy whose skills changed at
+  the same version included, so it's no longer removed and added by hand.
+- A team plugin lends its browser flows from Codex's and Antigravity's plugin lists too, not only
+  Claude Code's.
+- A fifth seeded concept, agent responsibilities: handing the agent ongoing outcomes, one written
+  agreement each. The upgrade copies a shipped concept a home lacks, and offers what a newer
+  version adds to a home article of the same name.
+- The session radar titles Antigravity sessions from Antigravity's own summaries.
+- `hosts status` gains a Status line row, and names the home a copied home's Codex wiring still
+  serves.
+
+### Changed
+- A home run only from Codex or Antigravity no longer needs Claude Code installed. Claude Code is
+  required where the home's settings enable the plugin.
+- Antigravity's floor is 1.5.27 and Codex's 0.175.0. Under Antigravity, the session start sends
+  only the part of the manual Antigravity didn't read itself, and MCP calls get ten minutes.
+- Codex's session context is capped at 32,000 tokens (past that, Codex saves it to a file and
+  shows a preview), and the agent's MCP server gets a 600-second tool limit when the home sets none.
+- sync, upgrade, adversarial-review and humanizer are each a short skill with playbooks, so every
+  skill fits the 24 KB Antigravity reads. The instructions moved word for word.
+- Self-review nominates any article of 20 KB or more whatever its age, and can slim or retire one.
+  The compile keeps concepts under 20 KB and points at a repo's own docs.
+- The Xcode project rule checks weak linking with `dyld_info -imports` (`nm -m` can miss framework
+  imports) and adds traps for test targets, 0-run results, package stacks, shared local packages
+  and render batches. The Swift rule adds two concurrency traps and the paths only a device reaches.
+- The plugin's homepage and the installer banner point at agentlayer.one/oppi.
+
+### Fixed
+- The policy hook grants a write outside the home's folders only from an Edit allow, as Claude
+  Code does; a Read or Write allow no longer lifts the ask. Under Antigravity it now asks before a
+  file a home rule asks about.
+- One damaged conversation record no longer stops the others from saving, and a short Antigravity
+  conversation is always recorded.
+- A server started from roots never acts on a home inherited from the shell that launched it.
+- The researcher agent loads under Antigravity, which still never runs it.
+- The setup guide's cmux, Bun and Claude Code cards no longer read a folder path as an outdated
+  version.
+- The `hosts status` label column fits its longest label.
+
+### Upgrade
+- `template/rules/swift.md: optional` — two concurrency traps and the paths only a device reaches.
+- `template/knowledge/concepts/agent-responsibilities.md: optional` — the new seeded concept.
+- `manual: optional` — Xcode pack only: merge the plugin's `templates/rules/xcode-project.md` into
+  `.claude/rules/xcode-project.md`, or copy it over an unedited one. The weak-link check moves to
+  `dyld_info`, and the new traps are added.
+- `manual: optional` — Antigravity only: update `agy` to 1.5.27 or later (`agy update`), then paste
+  the note the upgrade writes to `.state/updates/antigravity-user-config.md` (the status line and
+  the ask before `wiring_write`) into `~/.gemini/antigravity-cli/settings.json`.
+- `manual: optional` — Codex only: update Codex to 0.175.0 or later. The upgrade rewrites
+  `.codex/` (the custom agents, the turn-end hook), and Codex asks you to trust the changed hooks
+  at its next launch.
+
 ## [1.3.0] - 2026-12-06
 
 A team's plugin can carry its own browser flows, and the installer sets up an agent on a team's
