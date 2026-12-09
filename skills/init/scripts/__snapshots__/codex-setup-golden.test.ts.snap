@@ -94,6 +94,17 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
             "timeout": 2
           }
         ]
+      },
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \\"<ROOT>/src/cli.ts\\" session-capture --mode=turn-end --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "timeout": 30,
+            "async": true
+          }
+        ]
       }
     ],
     "SessionStart": [
@@ -160,6 +171,17 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
             "type": "command",
             "command": "echo operator-stop",
             "timeout": 2
+          }
+        ]
+      },
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \\"<ROOT>/src/cli.ts\\" session-capture --mode=turn-end --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "timeout": 30,
+            "async": true
           }
         ]
       }

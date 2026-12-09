@@ -20,6 +20,29 @@ const homeWiredFor = (name: string, wiredFor?: string): string => {
   return home;
 };
 
+describe("Codex's hook payloads", () => {
+  const rollout = (name: string, source: unknown): string => {
+    const path = join(SCRATCH, `rollout-${name}.jsonl`);
+    writeFileSync(path, `${JSON.stringify({ type: 'session_meta', payload: { id: name, source } })}\n{}\n`);
+    return path;
+  };
+  const originOf = (transcriptPath: string): string =>
+    codexHost.readPayload(JSON.stringify({ session_id: 'acme', transcript_path: transcriptPath, cwd: SCRATCH })).origin;
+
+  test("a subagent's rollout, spawned or Codex's guardian review, makes the call the subagent's", () => {
+    expect(originOf(rollout('spawned', { subagent: { thread_spawn: { parent_thread_id: 'p', depth: 1 } } }))).toBe(
+      'child'
+    );
+    expect(originOf(rollout('guardian', { subagent: { other: 'guardian' } }))).toBe('child');
+  });
+
+  test("the operator's own thread, or a rollout that can't be read, stays the operator's", () => {
+    expect(originOf(rollout('cli', 'cli'))).toBe('user');
+    expect(originOf(rollout('vscode', 'vscode'))).toBe('user');
+    expect(originOf(join(SCRATCH, 'missing.jsonl'))).toBe('user');
+  });
+});
+
 describe("Codex's home issues", () => {
   const skill = (name: string): string => `$${name}`;
 

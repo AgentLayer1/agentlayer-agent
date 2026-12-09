@@ -3,7 +3,7 @@ import { staticContextFiles } from '@/config';
 import { CLAUDE_CODE_ONLY, type HostAdapter } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
-import { existsSync, readFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 /** The home the agent's MCP server is registered for in this home's Codex config; undefined when it can't be read. */
@@ -15,6 +15,31 @@ const wiredHome = (home: string): string | undefined => {
     return typeof value === 'string' ? value : undefined;
   } catch {
     return undefined;
+  }
+};
+
+/** Far more than a rollout's first record holds (about 30 KB, its instructions included). */
+const META_BYTES = 256 * 1024;
+
+/**
+ * A subagent's rollout, a spawned thread or Codex's guardian review, opens with a session_meta whose source names it
+ * one; the operator's own threads name the CLI or the editor.
+ */
+const isSubagentRollout = (path: string | undefined): boolean => {
+  if (!path) {
+    return false;
+  }
+  try {
+    const handle = openSync(path, 'r');
+    const head = Buffer.alloc(META_BYTES);
+    const read = readSync(handle, head, 0, META_BYTES, 0);
+    closeSync(handle);
+    const record: unknown = JSON.parse(head.subarray(0, read).toString('utf-8').split('\n')[0] ?? '');
+    return isRecord(record) && isRecord(record.payload) && isRecord(record.payload.source)
+      ? 'subagent' in record.payload.source
+      : false;
+  } catch {
+    return false;
   }
 };
 
@@ -60,6 +85,11 @@ export const codexHost = {
   setup: 'Start codex from this home and run $upgrade, which wires the home',
   machineIssues: () => [],
   ...claudeProtocol,
+  // A subagent's hooks carry its own rollout, so the call is the subagent's: no context and no capture of its own.
+  readPayload: (raw) => {
+    const payload = claudeProtocol.readPayload(raw);
+    return isSubagentRollout(payload.transcriptPath) ? { ...payload, origin: 'child' } : payload;
+  },
   // Codex drops the banner's leading blank line and prints its first line beside its own `Hook ·` label, so a heading
   // takes that row and the banner's lines start together below it.
   sessionStartReply: (result) =>
@@ -74,8 +104,8 @@ export const codexHost = {
   recordsConversations: false,
   guard: { cdCarries: false, powershellOn: (platform) => platform === 'win32' },
   floor: {
-    version: '0.154.0',
-    why: 'a running session refreshes plugin tools, skills, and hooks after an upgrade',
+    version: '0.175.0',
+    why: 'a hook that runs in the background (the turn-end capture), the context limit that saves an overflow to a file, and a running session that refreshes plugin tools, skills, and hooks after an upgrade',
     update: 'npm install -g @openai/codex@latest'
   },
   skill: (name) => `$${name}`,

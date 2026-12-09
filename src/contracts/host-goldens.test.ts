@@ -468,6 +468,26 @@ describe.skipIf(!POSIX_GIT)('session capture, per host', () => {
     expect({ ...run, days: dayFiles(home) }).toMatchSnapshot();
   });
 
+  test("Codex's turn end answers its Stop with nothing to act on, saves at ten turns, and never a subagent's", () => {
+    const home = makeHome('initialized');
+    const stop = (transcript: string) =>
+      cli(home, ['session-capture', '--mode=turn-end', '--hook-protocol=codex', `--home=${home}`], {
+        stdin: hookPayload(transcript, home)
+      });
+    const rollout = codexRollout(home, 10);
+    expect(stop(rollout)).toMatchObject({ stdout: '{}\n', exit: 0 });
+    expect(dayFiles(home)).toContain('codex turn 10');
+    const child = resolve(home, 'rollout-2026-09-07T01-50-00-01a077d1-0000-7000-8000-000000000002.jsonl');
+    writeFileSync(
+      child,
+      readFileSync(rollout, 'utf-8')
+        .replace('"cwd"', '"source":{"subagent":{"other":"guardian"}},"cwd"')
+        .replaceAll('codex turn', 'guardian turn')
+    );
+    expect(stop(child)).toMatchObject({ stdout: '', exit: 0 });
+    expect(dayFiles(home)).not.toContain('guardian turn');
+  });
+
   test('Antigravity, session-end', () => {
     const home = makeHome('initialized');
     const stdin = antigravityPayload(home, { hookEventName: 'Stop', transcriptPath: antigravityTranscript(home, 6) });

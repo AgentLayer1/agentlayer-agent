@@ -208,7 +208,8 @@ export const runSessionCapture = async (flag: Flag): Promise<number> => {
     await drainOpenConversations().catch((err: unknown) => log.error('open conversations not drained', err));
   }
   if (host?.captureReply !== 'envelope') {
-    console.log(JSON.stringify(result, null, 2));
+    // A turn's end answers the host's Stop event, which reads any reply as instructions for the turn.
+    console.log(mode === 'turn-end' && host ? '{}' : JSON.stringify(result, null, 2));
     return 0;
   }
   if (result.saved && mode === 'pre-compact') {

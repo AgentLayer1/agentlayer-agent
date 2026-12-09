@@ -54,6 +54,12 @@ describe('codex-setup hooks', () => {
       command('session-capture --mode=session-end --hook-protocol=codex')
     );
     expect(json.hooks.SessionEnd[0].hooks[0].timeout).toBe(3);
+    expect(json.hooks.Stop[0].hooks[0]).toEqual({
+      type: 'command',
+      command: command('session-capture --mode=turn-end --hook-protocol=codex'),
+      timeout: 30,
+      async: true
+    });
     expect(json.hooks.PreCompact[0].hooks[0].command).toBe(
       command('session-capture --mode=pre-compact --hook-protocol=codex')
     );

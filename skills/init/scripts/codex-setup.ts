@@ -56,6 +56,8 @@ interface HookItem {
   timeout?: number;
   /** Codex saves a hook's context past ~2,500 tokens to a file and shows a preview, unless this is raised. */
   additionalContextLimit?: number;
+  /** Runs in the background while Codex carries on; it can't steer the turn. */
+  async?: boolean;
 }
 
 /**
@@ -63,6 +65,7 @@ interface HookItem {
  * arrives whole, while a home that outgrows it still reaches the model as Codex's saved file and preview.
  */
 const CONTEXT_TOKENS = 32_000;
+
 interface HookGroup {
   matcher?: string;
   hooks: HookItem[];
@@ -154,6 +157,11 @@ const hooksDocument: HooksDocument = {
     PreCompact: [
       ...withoutAgentEntries(existingHooks.hooks?.PreCompact),
       entry(command('session-capture --mode=pre-compact --hook-protocol=codex'), 30)
+    ],
+    // Every tenth turn is saved as the session goes, in the background, so SessionEnd's 3 seconds have less to save.
+    Stop: [
+      ...withoutAgentEntries(existingHooks.hooks?.Stop),
+      entry(command('session-capture --mode=turn-end --hook-protocol=codex'), 30, { async: true })
     ],
     // Codex presents shell commands, unified exec included, to hooks as tool name Bash, the Claude Code shape.
     PreToolUse: [
