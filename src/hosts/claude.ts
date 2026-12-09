@@ -2,7 +2,10 @@ import { FILES, SUBSCRIPTION_MARKER } from '@/config';
 import { claudeProtocol } from '@/hosts/claude-protocol';
 import type { HostAdapter } from '@/hosts/contract';
 import { SKILL_PREFIX } from '@/hosts/dialect';
+import { readMergedSettings } from '@/home/settings-scope';
 import { env } from '@/shared/env';
+import { isRecord } from '@/shared/json-block';
+import { pluginName } from '@/shared/naming';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -32,6 +35,7 @@ export const claudeHost: HostAdapter = {
     setup: { level: 'yes' },
     mods: { level: 'yes' },
     radar: { level: 'yes' },
+    statusline: { level: 'yes' },
     team: { level: 'yes' }
   },
   setup: `Install the plugin with /plugin install agentlayer@agentlayer, then run ${SKILL_PREFIX}init`,
@@ -40,7 +44,16 @@ export const claudeHost: HostAdapter = {
   launchDir: () => env('CLAUDE_PROJECT_DIR'),
   delivery: { kind: 'import' },
   terminal: () => env('CLAUDE_CODE_ENTRYPOINT') === 'cli',
-  captureReply: 'envelope',
+  captureReply: (result, mode) =>
+    result.saved && mode === 'pre-compact'
+      ? {
+          stdout: JSON.stringify({
+            systemMessage: `💾 Saved ${result.turns} turn${result.turns === 1 ? '' : 's'} to ${result.filename}`,
+            hookSpecificOutput: { hookEventName: 'PreCompact' }
+          }),
+          code: 0
+        }
+      : { code: 0 },
   recordsConversations: false,
   guard: { cdCarries: true, powershellOn: () => false },
   floor: {
@@ -49,7 +62,13 @@ export const claudeHost: HostAdapter = {
     update: 'claude update'
   },
   skill: (name) => `${SKILL_PREFIX}${name}`,
-  usedBy: () => true,
+  // Init enables the plugin in the home's Claude settings only when it runs under Claude Code.
+  usedBy: (home) => {
+    const enabled = readMergedSettings(home).merged.enabledPlugins;
+    return (
+      isRecord(enabled) && Object.entries(enabled).some(([id, on]) => on === true && id.startsWith(`${pluginName()}@`))
+    );
+  },
   homeIssues: (home, skill) =>
     existsSync(resolve(home, 'AGENTS.md')) && !existsSync(resolve(home, '.claude', 'CLAUDE.md'))
       ? [

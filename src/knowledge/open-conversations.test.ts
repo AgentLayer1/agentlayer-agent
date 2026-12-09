@@ -1,5 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { todayDate } from '@/shared/date';
@@ -14,7 +24,7 @@ const PRELOAD_HOME = process.env.AGENT_HOME;
 process.env.AGENT_HOME = HOME;
 
 const SESSIONS = resolve(HOME, 'knowledge', 'raw', 'sessions');
-const OPEN = resolve(HOME, RUNTIME_DIR, 'conversations', 'open.json');
+const OPEN = resolve(HOME, RUNTIME_DIR, 'conversations');
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
@@ -35,7 +45,14 @@ const transcript = (id: string, turns: number, ageMs = 0): string => {
 const record = (id: string, path: string) =>
   capture.recordConversation({ sessionId: id, transcriptPath: path, cwd: HOME }, 'antigravity');
 const open = (): Record<string, { ackedSize: number }> =>
-  existsSync(OPEN) ? (JSON.parse(readFileSync(OPEN, 'utf-8')) as Record<string, { ackedSize: number }>) : {};
+  existsSync(OPEN)
+    ? Object.fromEntries(
+        readdirSync(OPEN).map((name) => [
+          name.replace(/\.json$/, ''),
+          JSON.parse(readFileSync(resolve(OPEN, name), 'utf-8')) as { ackedSize: number }
+        ])
+      )
+    : {};
 const saved = (text: string): number => {
   const day = resolve(SESSIONS, `${todayDate()}.md`);
   return existsSync(day) ? readFileSync(day, 'utf-8').split(text).length - 1 : 0;
@@ -48,7 +65,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  rmSync(OPEN, { force: true });
+  rmSync(OPEN, { recursive: true, force: true });
   rmSync(SESSIONS, { recursive: true, force: true });
   mkdirSync(SESSIONS, { recursive: true });
   rmSync(resolve(SESSIONS, 'index.json'), { force: true });
@@ -107,6 +124,49 @@ describe('open conversations', () => {
     rmSync(path);
     await capture.drainOpenConversations();
     expect(open().gone).toBeUndefined();
+  });
+
+  test('a transcript that exists but cannot be read keeps its record', async () => {
+    const folder = resolve(HOME, 'locked');
+    mkdirSync(folder, { recursive: true });
+    const path = resolve(folder, 'locked.jsonl');
+    writeFileSync(path, '');
+    await record('locked', path);
+    chmodSync(folder, 0o000);
+    try {
+      await capture.drainOpenConversations();
+    } finally {
+      chmodSync(folder, 0o755);
+    }
+    expect(open().locked?.ackedSize).toBe(0);
+  });
+
+  test('two conversations recorded at once both land', async () => {
+    await Promise.all([record('first', transcript('first', 2)), record('second', transcript('second', 2))]);
+    expect(Object.keys(open()).sort()).toEqual(['first', 'second']);
+  });
+
+  test('a list left from before each conversation had its own file is split, then saved from', async () => {
+    mkdirSync(OPEN, { recursive: true });
+    const path = transcript('shared', 2, 11 * MINUTE);
+    writeFileSync(
+      resolve(OPEN, 'open.json'),
+      JSON.stringify({ shared: { transcriptPath: path, cwd: HOME, format: 'antigravity', ackedSize: 0 } })
+    );
+    await capture.drainOpenConversations();
+    expect(saved('shared turn 2')).toBe(1);
+    expect(Object.keys(open())).toEqual(['shared']);
+  });
+
+  test('a malformed record or shared list is left alone, and every other conversation still drains', async () => {
+    mkdirSync(OPEN, { recursive: true });
+    writeFileSync(resolve(OPEN, 'open.json'), '{"broken": ');
+    writeFileSync(resolve(OPEN, 'torn.json'), '{"transcriptPath": ');
+    await record('sound', transcript('sound', 2, 11 * MINUTE));
+    await capture.drainOpenConversations();
+    expect(saved('sound turn 2')).toBe(1);
+    expect(existsSync(resolve(OPEN, 'open.json'))).toBe(true);
+    expect(existsSync(resolve(OPEN, 'torn.json'))).toBe(true);
   });
 
   test('a turn-end capture waits for ten new turns', async () => {

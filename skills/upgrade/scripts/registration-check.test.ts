@@ -245,6 +245,26 @@ describe('registration-check', () => {
     mkdirSync(join(root, 'codex', 'plugins', 'cache', 'agentdev-scout', 'agent-scout', '0.4.1'));
     expect(run().ok).toBe(true);
   });
+
+  test("Codex's copy at this version whose skill text has changed since is stale too; a script alone is not", () => {
+    const { write, run } = machine();
+    const copy = 'codex/plugins/cache/agentdev-scout/agent-scout/0.4.1/skills';
+    write('home/.codex/hooks.json', { hooks: {} });
+    write('codex/config.toml', '[plugins."agent-scout@agentdev-scout"]\nenabled = true\n');
+    write('plugin/skills/brief/SKILL.md', '# Brief\n');
+    write(`${copy}/brief/SKILL.md`, '# Brief\n');
+    write('plugin/skills/brief/scripts/run.ts', 'export {};\n');
+    expect(run().ok).toBe(true);
+    write('plugin/skills/brief/SKILL.md', '# Brief, rewritten\n');
+    write('plugin/skills/brief/references/playbooks/new.md', '# New\n');
+    expect(run().findings).toEqual([
+      expect.objectContaining({
+        kind: 'stale-copy',
+        detail: expect.stringContaining('is 0.4.1 like this plugin, but 2 of its skill files differ'),
+        commands: ['codex plugin remove agent-scout@agentdev-scout', 'codex plugin add agent-scout@agentdev-scout']
+      })
+    ]);
+  });
 });
 
 describe('registration-check for Antigravity', () => {

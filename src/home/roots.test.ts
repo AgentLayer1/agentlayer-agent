@@ -65,12 +65,23 @@ interface Session {
 
 /**
  * The real server, started as an Antigravity plugin starts it, driven by a client that does or doesn't offer roots
- * naming `root`: its tool list and a ping, then, after `between` when given, a second ping.
+ * naming `root`: its tool list and a ping, then, after `between` when given, a second ping. `inheritedHome` is an
+ * `AGENT_HOME` the launching shell passed down.
  */
-const throughServer = async (offerRoots: boolean, root: string, between?: () => void): Promise<Session> => {
+const throughServer = async (
+  offerRoots: boolean,
+  root: string,
+  between?: () => void,
+  inheritedHome?: string
+): Promise<Session> => {
   const proc = Bun.spawn([process.execPath, resolve(PLUGIN_SOURCE_ROOT, 'src', 'server.ts'), '--home-from-roots'], {
     cwd: ELSEWHERE,
-    env: { PATH: dirname(process.execPath), HOME: join(SCRATCH, 'user'), PLAYWRIGHT_BROWSERS_PATH: '0' },
+    env: {
+      PATH: dirname(process.execPath),
+      HOME: join(SCRATCH, 'user'),
+      PLAYWRIGHT_BROWSERS_PATH: '0',
+      ...(inheritedHome === undefined ? {} : { AGENT_HOME: inheritedHome })
+    },
     stdin: 'pipe',
     stdout: 'pipe',
     stderr: 'ignore'
@@ -139,6 +150,11 @@ describe('a server started with --home-from-roots', () => {
 
   test('acts on no home when the client offers no roots', async () => {
     const { pings } = await throughServer(false, join(HOME, 'projects'));
+    expect(pings[0]?.ok).toBe(false);
+  }, 30_000);
+
+  test('ignores a home inherited from the launching shell when the roots name none', async () => {
+    const { pings } = await throughServer(true, ELSEWHERE, undefined, HOME);
     expect(pings[0]?.ok).toBe(false);
   }, 30_000);
 

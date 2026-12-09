@@ -37,6 +37,11 @@ export const pinHome = (home: string): void => {
   process.env.AGENT_HOME = home;
 };
 
+/** Drops a home inherited from the environment, for a process only its client may name a home to. */
+export const unpinHome = (): void => {
+  delete process.env.AGENT_HOME;
+};
+
 /** The nearest folder at or above `start` that is this agent's home, read from its marker alone; through a symlink, the home above where it leads. */
 export const homeAbove = (start: string): string | undefined => {
   const walk = (dir: string): string | undefined => {

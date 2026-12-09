@@ -22,6 +22,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
+import { codexDataDir } from '../../../src/hosts/codex';
 import { CODEX_MODEL, RETIRED_CODEX_MODELS } from './codex-model';
 
 const args = process.argv.slice(2);
@@ -36,10 +37,10 @@ if (!home) {
   );
   process.exit(2);
 }
-const configPath = flag('config') ?? resolve(homedir(), '.codex', 'config.toml');
+const configPath = flag('config') ?? resolve(codexDataDir(), 'config.toml');
 const claudeSettingsPath = flag('claude-settings') ?? resolve(homedir(), '.claude', 'settings.json');
-const rulesPath = flag('rules') ?? resolve(homedir(), '.codex', 'rules', 'default.rules');
-const modelsCachePath = flag('models-cache') ?? resolve(homedir(), '.codex', 'models_cache.json');
+const rulesPath = flag('rules') ?? resolve(codexDataDir(), 'rules', 'default.rules');
+const modelsCachePath = flag('models-cache') ?? resolve(codexDataDir(), 'models_cache.json');
 
 type Toml = Record<string, unknown>;
 const isRecord = (value: unknown): value is Toml => typeof value === 'object' && value !== null;

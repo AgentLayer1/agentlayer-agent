@@ -9,6 +9,7 @@ import { isAlive } from '@/shared/process-group';
 const HOME = mkdtempSync(resolve(tmpdir(), 'browser-flows-tool-'));
 const PRELOAD_HOME = process.env.AGENT_HOME;
 const PRELOAD_PATH = process.env.PATH;
+const PRELOAD_CODEX_HOME = process.env.CODEX_HOME;
 const PLUGINS = mkdtempSync(resolve(tmpdir(), 'browser-flows-plugins-'));
 process.env.AGENT_HOME = HOME;
 
@@ -24,8 +25,8 @@ const pluginCopy = (name: string, copy: Record<string, unknown>): Record<string,
   return { id: `${name}@market`, scope: 'local', installPath: root, enabled: true, ...copy };
 };
 
-// A stand-in host CLI on PATH, so the listing never reaches the machine's own Claude Code or Antigravity.
-const listPlugins = (host: 'claude' | 'agy', copies: Record<string, unknown>[]): void => {
+// A stand-in host CLI on PATH, so the listing never reaches the machine's own Claude Code, Codex or Antigravity.
+const listPlugins = (host: 'claude' | 'codex' | 'agy', copies: unknown): void => {
   const bin = resolve(PLUGINS, 'bin');
   const listing = resolve(PLUGINS, `${host}-listing.json`);
   mkdirSync(bin, { recursive: true });
@@ -67,6 +68,22 @@ beforeAll(async () => {
     { name: 'installed', enabled: true, path: pluginFolder('installed') },
     { name: 'disabled', enabled: false, path: pluginFolder('disabled') }
   ]);
+  listPlugins('codex', {
+    installed: [
+      { pluginId: 'local@market', enabled: true, source: { source: 'local', path: pluginFolder('local') } },
+      { pluginId: 'paused@market', enabled: false, source: { source: 'local', path: pluginFolder('paused') } },
+      { pluginId: `${pluginName()}@market`, enabled: true, source: { source: 'local', path: pluginFolder('own') } },
+      { pluginId: 'cached@market', name: 'cached', marketplaceName: 'market', version: '1.0.0', enabled: true }
+    ],
+    available: []
+  });
+  // A plugin Codex installed from a remote marketplace is read from its copy, under Codex's own data folder.
+  process.env.CODEX_HOME = resolve(PLUGINS, 'codex-home');
+  writeFlow(
+    resolve(PLUGINS, 'codex-home', 'plugins', 'cache', 'market', 'cached', '1.0.0', 'extensions', 'flows'),
+    'cached-flow',
+    'cached flow ran'
+  );
   ({ tools } = await import('@/browser/flows'));
 });
 
@@ -74,6 +91,11 @@ afterAll(() => {
   rmSync(HOME, { recursive: true, force: true });
   rmSync(PLUGINS, { recursive: true, force: true });
   process.env.PATH = PRELOAD_PATH;
+  if (PRELOAD_CODEX_HOME === undefined) {
+    delete process.env.CODEX_HOME;
+  } else {
+    process.env.CODEX_HOME = PRELOAD_CODEX_HOME;
+  }
   if (PRELOAD_HOME === undefined) {
     delete process.env.AGENT_HOME;
   } else {
@@ -128,5 +150,15 @@ describe('browser_flows tool', () => {
     expect(missing).not.toContain('disabled-flow');
     const ran = JSON.stringify(await tools[0].handler({ flow: 'installed-flow', params: {} }));
     expect(ran).toContain('installed flow ran');
+  });
+
+  test('a plugin Codex has on lends its flows; one it has off, and this plugin, lend none', async () => {
+    const missing = JSON.stringify(await tools[0].handler({ flow: 'nowhere', params: {} }));
+    expect(missing).toContain('local-flow');
+    expect(missing).toContain('cached-flow');
+    expect(missing).not.toContain('paused-flow');
+    expect(missing).not.toContain('own-flow');
+    const ran = JSON.stringify(await tools[0].handler({ flow: 'local-flow', params: {} }));
+    expect(ran).toContain('local flow ran');
   });
 });

@@ -21,6 +21,7 @@
 
 import { BROWSER, FOLDERS } from '@/config';
 import { pluginRoots as antigravityPluginRoots } from '@/hosts/antigravity';
+import { codexDataDir } from '@/hosts/codex';
 import { callSignal } from '@/shared/call-signal';
 import { envWithoutSecrets, readEnvFile } from '@/shared/env';
 import { isRecord } from '@/shared/json-block';
@@ -75,14 +76,41 @@ const claudePluginRoots = async (): Promise<string[]> => {
   }
 };
 
-// Either host's plugins lend their flows, whichever host runs the session; a host that isn't installed lends none.
+// Codex lists its installed plugins for the user: a local one is read where it lives, any other from Codex's copy.
+const codexPluginRoots = async (): Promise<string[]> => {
+  try {
+    const listed: unknown = JSON.parse(await listing(['codex', 'plugin', 'list', '--json']));
+    const installed = isRecord(listed) && Array.isArray(listed.installed) ? listed.installed : [];
+    const self = `${pluginName()}@`;
+    return installed
+      .filter(isRecord)
+      .filter((copy) => copy.enabled === true && !textOf(copy, 'pluginId').startsWith(self))
+      .map(
+        (copy) =>
+          (isRecord(copy.source) ? textOf(copy.source, 'path') : '') ||
+          resolve(
+            codexDataDir(),
+            'plugins',
+            'cache',
+            textOf(copy, 'marketplaceName'),
+            textOf(copy, 'name'),
+            textOf(copy, 'version')
+          )
+      );
+  } catch {
+    return [];
+  }
+};
+
+// Every host's plugins lend their flows, whichever host runs the session; a host that isn't installed lends none.
 const pluginFlowDirs = async (): Promise<string[]> => {
-  const [claude, antigravity] = await Promise.all([
+  const [claude, codex, antigravity] = await Promise.all([
     claudePluginRoots(),
+    codexPluginRoots(),
     antigravityPluginRoots(() => listing(['agy', 'plugin', 'list', '--json']))
   ]);
   const self = existingTarget(FOLDERS.ROOT);
-  const roots = [...claude, ...antigravity].map(existingTarget).filter((root) => root !== self);
+  const roots = [...claude, ...codex, ...antigravity].map(existingTarget).filter((root) => root !== self);
   return [...new Set(roots)].map((root) => resolve(root, 'extensions', 'flows'));
 };
 

@@ -27,6 +27,14 @@ writeFileSync(resolve(home, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringif
 process.env.AGENT_HOME = home;
 process.env[TEST_HOME_VAR] = home;
 
+// Codex's data folder too, so no suite reads the operator's Codex config or runs a command against their install:
+// `codex_setup` removes and adds the plugin there when its copy is stale.
+const codex = mkdtempSync(resolve(tmpdir(), 'agentlayer-test-codex-'));
+process.env.CODEX_HOME = codex;
+
 // A preload-registered `afterAll` fires once for the whole run, not per file (verified), and
 // `bun test` never runs `process.on('exit')` handlers — so this is the only hook that works here.
-afterAll(() => rmSync(home, { recursive: true, force: true }));
+afterAll(() => {
+  rmSync(home, { recursive: true, force: true });
+  rmSync(codex, { recursive: true, force: true });
+});

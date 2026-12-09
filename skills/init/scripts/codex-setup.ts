@@ -1,16 +1,20 @@
 #!/usr/bin/env bun
 /**
  * The per-home Codex wiring: hooks in `<home>/.codex/hooks.json` (the SessionStart
- * context with Codex's per-hook output cap lifted, the SessionEnd capture, the
- * PreCompact capture that saves a long session before Codex compacts it, and the
- * PreToolUse guard against home trees written relative to a drifted cwd), the agent's MCP
- * server plus its permission posture in `<home>/.codex/config.toml`, and the command rules
- * in `<home>/.codex/rules/<plugin>.rules`, every command pointing at this plugin checkout
- * and this home. Codex has no `@-import`, and a plugin cannot bundle hooks or an MCP
- * server that knows which home it serves (the server is launched inside the plugin
- * cache, with no workspace variable and no MCP roots), so init and upgrade write these
- * files. The posture is read from the home's Claude settings so the two hosts never
- * drift: the runtime secrets store is denied, the code path and additional directories
+ * context with Codex's per-hook output cap raised to fit it, the SessionEnd capture, the
+ * PreCompact capture that saves a long session before Codex compacts it, the turn-end
+ * capture that saves every tenth turn in the background, and the PreToolUse guard
+ * against home trees written relative to a drifted cwd), the agent's MCP server plus its
+ * permission posture in `<home>/.codex/config.toml`, the command rules in
+ * `<home>/.codex/rules/<plugin>.rules`, and the plugin's agents as custom agents in
+ * `<home>/.codex/agents/<plugin>-<name>.toml`, every command pointing at this plugin
+ * checkout and this home. Codex has no `@-import`. A plugin can bundle hooks, but they
+ * would run from Codex's cached copy of the plugin, which lags the checkout, and need a
+ * new review on every update; and a bundled MCP server can't learn which home it serves
+ * (it starts inside that cache, with no workspace variable and no MCP roots). So init
+ * and upgrade write these files, pinned to the live checkout. The posture is read from
+ * the home's Claude settings so the two hosts never drift: the runtime secrets store is
+ * denied, the code path and additional directories
  * become workspace roots with `.git` writable, and every `permissions.ask` shell pattern
  * becomes a rule that prompts, as does every MCP tool it names, through that tool's `approval_mode`. An MCP server a pack registered in the home's `.mcp.json`
  * (the Xcode pack's `xcode`), or one Claude has approved there, is mirrored into its own
@@ -26,13 +30,21 @@
  *
  * Usage: codex-setup.ts --home <dir> [--plugin-root <dir>] [--write] [--claude-user-settings <file>] [--codex-user-config <file>]
  *   Prints the merged hooks document. With --write it writes the files whose content
- *   differs and prints `{ hooks, mcp, rules, entries, profile, notes }`, each file as
+ *   differs and prints `{ hooks, mcp, rules, agents, entries, profile, notes }`, each file as
  *   `{ path, changed }`, so the caller knows a hook re-trust is due.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { readMergedSettings } from '../../../src/home/settings-scope';
+import {
+  codexAgentFile,
+  codexAgentHeader,
+  codexAgentName,
+  codexAgentsDir,
+  codexDataDir,
+  ownsCodexAgentFile
+} from '../../../src/hosts/codex';
 import { workRootsOf } from '../../../src/home/work-roots';
 import { CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
 import { readTextIfExists } from '../../../src/shared/text';
@@ -53,9 +65,18 @@ interface HookItem {
   type: string;
   command?: string;
   timeout?: number;
-  /** Codex truncates a hook's context at ~2,500 tokens unless this is raised; 0 lifts the cap. */
+  /** Codex saves a hook's context past ~2,500 tokens to a file and shows a preview, unless this is raised. */
   additionalContextLimit?: number;
+  /** Runs in the background while Codex carries on; it can't steer the turn. */
+  async?: boolean;
 }
+
+/**
+ * The session context's token budget: about twice a large home's static stack and dynamic lane (~15K tokens), so it
+ * arrives whole, while a home that outgrows it still reaches the model as Codex's saved file and preview.
+ */
+const CONTEXT_TOKENS = 32_000;
+
 interface HookGroup {
   matcher?: string;
   hooks: HookItem[];
@@ -79,7 +100,7 @@ if (!home) {
 const homeDir = resolve(home);
 const pluginRoot = resolve(flag('plugin-root') ?? PLUGIN_SOURCE_ROOT);
 const claudeUserSettingsPath = flag('claude-user-settings') ?? resolve(homedir(), '.claude', 'settings.json');
-const userConfigPath = flag('codex-user-config') ?? resolve(homedir(), '.codex', 'config.toml');
+const userConfigPath = flag('codex-user-config') ?? resolve(codexDataDir(), 'config.toml');
 const hooksPath = resolve(homeDir, '.codex', 'hooks.json');
 const configPath = resolve(homeDir, '.codex', 'config.toml');
 
@@ -137,7 +158,7 @@ const hooksDocument: HooksDocument = {
     ...existingHooks.hooks,
     SessionStart: [
       ...withoutAgentEntries(existingHooks.hooks?.SessionStart),
-      entry(command('session-start --hook-protocol=codex'), 15, { additionalContextLimit: 0 })
+      entry(command('session-start --hook-protocol=codex'), 15, { additionalContextLimit: CONTEXT_TOKENS })
     ],
     SessionEnd: [
       ...withoutAgentEntries(existingHooks.hooks?.SessionEnd),
@@ -147,6 +168,11 @@ const hooksDocument: HooksDocument = {
     PreCompact: [
       ...withoutAgentEntries(existingHooks.hooks?.PreCompact),
       entry(command('session-capture --mode=pre-compact --hook-protocol=codex'), 30)
+    ],
+    // Every tenth turn is saved as the session goes, in the background, so SessionEnd's 3 seconds have less to save.
+    Stop: [
+      ...withoutAgentEntries(existingHooks.hooks?.Stop),
+      entry(command('session-capture --mode=turn-end --hook-protocol=codex'), 30, { async: true })
     ],
     // Codex presents shell commands, unified exec included, to hooks as tool name Bash, the Claude Code shape.
     PreToolUse: [
@@ -344,10 +370,19 @@ const serverTables = Object.entries(mirroredServers).flatMap(([name, server]) =>
   ];
 });
 
+/**
+ * A browser flow, a transcription or a long query outlasts Codex's 60-second tool limit, and a cold start its 10
+ * seconds; set when absent, so an operator's own value is kept.
+ */
+const SERVER_TIMEOUTS = { tool_timeout_sec: 600, startup_timeout_sec: 30 };
+
 const agentTables = [
   `[mcp_servers.${pluginName}]`,
   'command = "bun"',
   `args = [${tomlString(resolve(pluginRoot, 'src', 'server.ts'))}]`,
+  ...Object.entries(SERVER_TIMEOUTS)
+    .filter(([key]) => lookup(existingTables, ['mcp_servers', pluginName, key]) === undefined)
+    .map(([key, value]) => tomlScalar(key, value)),
   ...keptEntries(['mcp_servers', pluginName], ['command', 'args', 'env', 'tools']),
   '',
   `[mcp_servers.${pluginName}.env]`,
@@ -507,6 +542,35 @@ const rulesText =
     ...denyPrefixes.map((prefix) => rule(prefix, 'forbidden'))
   ].join('\n\n') + '\n';
 
+// ── agents ───────────────────────────────────────────────────────────────────
+// A Codex plugin can't ship agents (openai/codex#18988), so each plugin agent becomes one of the home's custom agents,
+// named with the plugin's prefix so it never takes an operator agent's name. Codex has no per-agent tool list; an agent
+// whose list leaves out the shell gets Codex's shell turned off.
+const tomlText = (text: string): string => (text.includes("'''") ? JSON.stringify(text) : `'''\n${text}'''`);
+const pluginAgents = resolve(pluginRoot, 'agents');
+const agentFiles = new Map(
+  (existsSync(pluginAgents) ? readdirSync(pluginAgents) : [])
+    .filter((file) => file.endsWith('.md'))
+    .sort()
+    .map((file) => {
+      const raw = readFileSync(resolve(pluginAgents, file), 'utf-8');
+      const [, block = '', body = ''] = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(raw) ?? [];
+      const meta: unknown = Bun.YAML.parse(block);
+      const field = (key: string): unknown => (isRecord(meta) ? meta[key] : undefined);
+      const name = String(field('name') ?? file.replace(/\.md$/, ''));
+      const tools = field('tools');
+      const noShell = Array.isArray(tools) && !tools.includes('Bash');
+      const text = [
+        `${codexAgentHeader(pluginName)} from its agents/${file}; regenerated by init and upgrade.`,
+        `name = ${tomlString(codexAgentName(name, pluginName))}`,
+        `description = ${tomlString(String(field('description') ?? ''))}`,
+        `developer_instructions = ${tomlText(body.trimStart())}`,
+        ...(noShell ? ['', '[features]', 'shell_tool = false'] : [])
+      ].join('\n');
+      return [codexAgentFile(homeDir, name, pluginName), `${text}\n`] as const;
+    })
+);
+
 // ── write ────────────────────────────────────────────────────────────────────
 const writeIfChanged = (path: string, text: string): { path: string; changed: boolean } => {
   const changed = !existsSync(path) || readFileSync(path, 'utf-8') !== text;
@@ -524,6 +588,21 @@ if (!args.includes('--write')) {
   const mcp = writeIfChanged(configPath, configText);
   const rules = writeIfChanged(rulesPath, rulesText);
   const hooks = writeIfChanged(hooksPath, hooksText);
+  // A name an operator's own agent already holds stays theirs.
+  const taken = [...agentFiles.keys()].filter((path) => existsSync(path) && !ownsCodexAgentFile(path, pluginName));
+  const agents = [...agentFiles]
+    .filter(([path]) => !taken.includes(path))
+    .map(([path, text]) => writeIfChanged(path, text));
+  // An agent the plugin no longer ships leaves with its file.
+  const agentsDir = codexAgentsDir(homeDir);
+  (existsSync(agentsDir) ? readdirSync(agentsDir) : [])
+    .filter((file) => file.endsWith('.toml'))
+    .map((file) => resolve(agentsDir, file))
+    .filter((path) => !agentFiles.has(path) && ownsCodexAgentFile(path, pluginName))
+    .forEach((path) => rmSync(path));
+  const agentNotes = taken.map(
+    (path) => `${path} is an agent of your own, so the plugin's agent of that name was not written; rename yours to let it`
+  );
   const profile = {
     name: pluginName,
     workspaceRoots,
@@ -531,5 +610,11 @@ if (!args.includes('--write')) {
     forbidden: denyPrefixes,
     servers: Object.keys(mirroredServers)
   };
-  process.stdout.write(`${JSON.stringify({ hooks, mcp, rules, entries: 4, profile, notes })}\n`);
+  const entries = Object.values(hooksDocument.hooks ?? {})
+    .flat()
+    .flatMap((group) => group.hooks)
+    .filter(isAgentEntry).length;
+  process.stdout.write(
+    `${JSON.stringify({ hooks, mcp, rules, agents, entries, profile, notes: [...notes, ...agentNotes] })}\n`
+  );
 }

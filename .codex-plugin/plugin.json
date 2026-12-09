@@ -22,8 +22,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "AgentLayer",
-    "shortDescription": "Portable, file-based personal AI assistant",
-    "longDescription": "Your agent keeps a local markdown brain: identity files, a compiled wiki, active memory, and a task system. Every session is captured and compiled back into that brain, so the next session, in Codex or Claude Code, picks up where the last one left off.",
+    "shortDescription": "Change models. Keep the brain.",
+    "longDescription": "Your agent keeps a local markdown brain: identity files, a compiled wiki, active memory, and a task system. Every session is captured and compiled back into that brain, so the next session, in Codex, Claude Code or Antigravity, picks up where the last one left off.",
     "developerName": "AgentLayer",
     "category": "Productivity",
     "capabilities": [
@@ -32,6 +32,9 @@
       "Write"
     ],
     "websiteURL": "https://agentlayer.one/oppi",
+    "logo": "./assets/agentlayer-logo.png",
+    "composerIcon": "./assets/agentlayer-logo.png",
+    "brandColor": "#C6F432",
     "defaultPrompt": [
       "Who are you and what's on my task list?",
       "$briefing pulse",

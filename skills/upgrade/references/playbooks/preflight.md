@@ -7,8 +7,11 @@ ships: the checkout's catalogs are named `agentlayer-dev`, consumers install
 `agentlayer@agentlayer` from `AgentLayer1/agentlayer-agent-marketplace`. A registration
 made under an older name (a checkout registered as `agentlayer`, a retired marketplace repo,
 a Codex marketplace whose catalog was renamed) keeps this session alive but breaks the next,
-and a Codex copy of the plugin older than this release (`stale-copy`) keeps Codex reading the
-old skills, since Codex does not refresh that copy when the plugin updates.
+and a Codex copy of the plugin older than this release, or at this release with skill text
+changed since (`stale-copy`), keeps Codex reading the old skills, since Codex does not refresh
+that copy when the plugin updates. Step 4's codex wiring refreshes that copy itself through
+`codex_setup`, so a `stale-copy` finding is printed for the record and never handed to the
+operator to run.
 Check before anything else:
 
 ```bash
@@ -31,8 +34,9 @@ no settings rename → continue to Step 1. Otherwise (a finding, a rename, or bo
    `Read` it, rename the `enabledPlugins` key and the `extraKnownMarketplaces` key from `from` to
    `to` (values untouched, nothing else changes), and `Write` the full JSON back. Name the backup
    path in the Step 6 report.
-3. Ask once (`AskUserQuestion` under Claude Code; plain text under Codex): "Run the
-   registration commands above now, then continue?" Either answer continues this upgrade;
+3. When a finding other than `stale-copy` is left, ask once (`AskUserQuestion` under Claude
+   Code; plain text under Codex): "Run the registration commands above now, then continue?"
+   Either answer continues this upgrade;
    the commands need a relaunch to take effect, and the Step 6 report repeats them as a
    `manual:` note until a later run finds `ok: true`.
 

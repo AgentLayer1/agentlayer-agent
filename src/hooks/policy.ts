@@ -95,9 +95,29 @@ const rulesOf = (settings: Json, list: 'allow' | 'ask' | 'deny'): string[] => {
   return stringsOf(value);
 };
 
-/** The bodies of one tool's rules: `Read(./x)` → `./x`. */
-const bodies = (rules: string[], tool: string): string[] =>
-  rules.flatMap((rule) => (rule.startsWith(`${tool}(`) && rule.endsWith(')') ? [rule.slice(tool.length + 1, -1)] : []));
+/** A path body that matches every path, for a bare `Read`, `Edit` or `Write` rule. */
+const ANY_PATH = '**';
+
+/**
+ * Whose path rules hold a write, per list; a read or search is held by Read rules alone. A Read deny or ask holds a
+ * write too, the cautious way. An allow grants only as Claude Code's does: Edit for any file edit or write, never a
+ * Write rule, which Claude Code doesn't match.
+ */
+const WRITE_TOOLS = {
+  allow: ['Edit'],
+  ask: ['Read', 'Edit', 'Write'],
+  deny: ['Read', 'Edit', 'Write']
+} as const;
+
+/** The bodies of one tool's rules (`Read(./x)` → `./x`), a bare rule (`"Read"`) as `all`, which covers every call. */
+const bodies = (rules: string[], tool: string, all?: string): string[] =>
+  rules.flatMap((rule) =>
+    rule === tool && all !== undefined
+      ? [all]
+      : rule.startsWith(`${tool}(`) && rule.endsWith(')')
+        ? [rule.slice(tool.length + 1, -1)]
+        : []
+  );
 
 /** How one decision reads and compares paths, settled once from the context. */
 interface Scope {
@@ -164,14 +184,16 @@ const resolvedGlob = (glob: string): string => {
 };
 
 /**
- * Path rules compiled once per decision: each glob and the folder form of it, matched against a path in the form the
- * platform compares. A Windows rule through a symlink or junction matches only as spelled (TODO(windows)).
+ * Path rules compiled once per decision: each glob, the folder form of it, and the folder a `/**` glob covers, so a
+ * search rooted there meets the rule, matched against a path in the form the platform compares. A Windows rule through
+ * a symlink or junction matches only as spelled (TODO(windows)).
  */
 const pathMatcher = (rules: string[], scope: Scope): ((path: string) => boolean) => {
   const globs = rules
     .map((rule) => absoluteGlob(rule, scope))
     .map((glob) => (scope.windows ? pathKey(glob, scope.platform) : resolvedGlob(glob)))
-    .flatMap((glob) => [new Bun.Glob(glob), new Bun.Glob(glob.replace(/\/?$/, '/**'))]);
+    .flatMap((glob) => [glob, glob.replace(/\/?$/, '/**'), ...(glob.endsWith('/**') ? [glob.slice(0, -3)] : [])])
+    .map((glob) => new Bun.Glob(glob));
   return (path) => {
     const key = pathKey(path, scope.platform);
     return globs.some((glob) => glob.match(key));
@@ -250,13 +272,14 @@ const shellDecision = (command: string, bypass: boolean, context: PolicyContext,
   const powershell = scope.dialect === 'powershell';
   const shellRules = (list: 'ask' | 'deny'): string[] => {
     const rules = rulesOf(context.settings, list);
-    return [...bodies(rules, 'Bash'), ...(powershell ? bodies(rules, 'PowerShell') : [])];
+    return [...bodies(rules, 'Bash', '*'), ...(powershell ? bodies(rules, 'PowerShell', '*') : [])];
   };
   const denies = shellRules('deny');
   const denied = matched.find((text) => denies.some((body) => matchesCommand(body, text, powershell)));
   if (denied !== undefined) {
     return { decision: 'deny', reason: `\`${denied}\` is denied in this home.` };
   }
+  // A bare `Read` deny holds the file tools only: read into every command, it would refuse every command.
   const readDenied = pathMatcher(bodies(rulesOf(context.settings, 'deny'), 'Read'), scope);
   const secret = pathWords(commands, scope.dialect).find((word) => readDenied(scope.target(word)));
   if (secret !== undefined) {
@@ -296,6 +319,15 @@ const outsideBounds = (target: string, context: PolicyContext, scope: Scope): Po
       };
 };
 
+/** A search rooted at or above the secrets folder, or a folder a Read deny names without a glob. */
+const reachesDenied = (target: string, context: PolicyContext, scope: Scope): boolean =>
+  [
+    scope.join(scope.home, RUNTIME_DIR, 'secrets'),
+    ...bodies(rulesOf(context.settings, 'deny'), 'Read').map((rule) => absoluteGlob(rule, scope))
+  ]
+    .filter((anchor) => !/[*?[{]/.test(anchor))
+    .some((anchor) => scope.within(scope.canonical(nativeForm(anchor, scope.platform)), target));
+
 const pathDecision = (
   kind: 'read' | 'write' | 'search',
   path: string,
@@ -303,32 +335,30 @@ const pathDecision = (
   scope: Scope
 ): PolicyDecision => {
   const target = scope.target(path);
-  const deny = rulesOf(context.settings, 'deny');
-  const readDenies = bodies(deny, 'Read');
-  if (kind === 'search') {
-    const anchors = [
-      scope.join(scope.home, RUNTIME_DIR, 'secrets'),
-      ...readDenies.map((rule) => absoluteGlob(rule, scope))
-    ].filter((anchor) => !/[*?[{]/.test(anchor));
-    return anchors.some((anchor) => scope.within(scope.canonical(nativeForm(anchor, scope.platform)), target))
-      ? { decision: 'deny', reason: 'This search would reach a folder the home denies; search a narrower folder.' }
-      : outsideBounds(target, context, scope);
+  const writing = kind === 'write';
+  const covers = (list: 'allow' | 'ask' | 'deny'): boolean => {
+    const rules = rulesOf(context.settings, list);
+    return pathMatcher(
+      (writing ? WRITE_TOOLS[list] : ['Read']).flatMap((tool) => bodies(rules, tool, ANY_PATH)),
+      scope
+    )(target);
+  };
+  if (covers('deny')) {
+    return { decision: 'deny', reason: `${writing ? 'Writing ' : ''}${target} is denied in this home.` };
   }
-  if (pathMatcher(readDenies, scope)(target)) {
-    return { decision: 'deny', reason: `${target} is denied in this home.` };
+  if (kind === 'search' && reachesDenied(target, context, scope)) {
+    return { decision: 'deny', reason: 'This search would reach a folder the home denies; search a narrower folder.' };
   }
-  if (kind === 'read') {
-    return outsideBounds(target, context, scope);
+  if (writing && inWiring(target, scope)) {
+    return {
+      decision: 'deny',
+      reason: `${target} holds the home's rules or wiring, which only the operator changes: write it with the agent's ${WIRING_WRITE} tool, which asks them first.`
+    };
   }
-  if (pathMatcher([...bodies(deny, 'Edit'), ...bodies(deny, 'Write')], scope)(target)) {
-    return { decision: 'deny', reason: `Writing ${target} is denied in this home.` };
+  if (covers('ask')) {
+    return { decision: 'force_ask', reason: `${FROM_CLAUDE}: ${writing ? 'writing' : 'reading'} ${target}.` };
   }
-  return inWiring(target, scope)
-    ? {
-        decision: 'deny',
-        reason: `${target} holds the home's rules or wiring, which only the operator changes: write it with the agent's ${WIRING_WRITE} tool, which asks them first.`
-      }
-    : outsideBounds(target, context, scope);
+  return covers('allow') ? null : outsideBounds(target, context, scope);
 };
 
 const mcpDecision = (server: string, tool: string, context: PolicyContext): PolicyDecision => {

@@ -1,5 +1,5 @@
 import { staticContextFiles } from '@/config';
-import { CLAUDE_CODE_ONLY, type HookPayload, type HostAdapter, type ToolCall } from '@/hosts/contract';
+import { CLAUDE_CODE_ONLY, resultReply, type HookPayload, type HostAdapter, type ToolCall } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
 import { nativeForm, resolvedPath, samePath } from '@/shared/paths';
@@ -12,7 +12,7 @@ import { basename, resolve } from 'node:path';
 const PIECE_BYTES = 45_000;
 
 /** Antigravity truncates any rule file past this, its workspace AGENTS.md included [rules § Size limits]. */
-const RULE_FILE_BYTES = 24_000;
+export const RULE_FILE_BYTES = 24_000;
 
 /** The user's discovery manifest for plugins, which loads this checkout in place in every workspace. */
 export const personalManifest = (): string => resolve(homedir(), '.gemini', 'config', 'plugins.json');
@@ -227,7 +227,7 @@ export const antigravityHost = {
     context: { level: 'yes' },
     banner: {
       level: 'partial',
-      note: "the first reply relays it word for word, after your first message: Antigravity's documented user_markdown crashes its hook runner (1.5.15 to 1.5.17)"
+      note: "the first reply relays it word for word, after your first message: Antigravity's documented user_markdown, set inside the injected step as its docs show, still crashes its hook runner on 1.5.27"
     },
     capture: {
       level: 'partial',
@@ -245,20 +245,18 @@ export const antigravityHost = {
       level: 'partial',
       note: "the agent's own tools run unless the home asks about or denies them: Antigravity can't allow a skill's tools only while it runs, and loads the plugin in every folder, where the session start tells the model they work only in a home"
     },
-    skills: { level: 'partial', note: 'a skill over 24 KB is read on from its file' },
+    skills: { level: 'yes' },
     agents: {
       level: 'partial',
-      note: "the plugin's agents load with Antigravity's default tools, which have no shell, so each plugin agent runs as a built-in subagent: its tool list doesn't apply, and its rules travel in its brief"
+      note: "the plugin's agents load with Antigravity's default tools, which have no shell (still so on 1.5.27), so each plugin agent runs as a built-in subagent: its tool list doesn't apply, and its rules travel in its brief"
     },
     ask: { level: 'yes' },
-    setup: {
-      level: 'partial',
-      note: 'init and upgrade run here, each wiring write asking first; Claude Code must be installed too, since every home still requires it'
-    },
+    setup: { level: 'yes' },
     radar: {
       level: 'partial',
-      note: 'Antigravity records no title or branch for a session, so its radar card names it by its first prompt'
+      note: "Antigravity records no branch for a session, and a session it hasn't titled yet is named by its first prompt"
     },
+    statusline: { level: 'yes' },
     team: { level: 'yes' },
     ...CLAUDE_CODE_ONLY
   },
@@ -291,13 +289,14 @@ export const antigravityHost = {
   }),
   launchDir: () => undefined,
   terminal: () => false,
-  captureReply: 'json',
+  // A Stop hook's reply can keep the turn going, and its runner reads a reply as a pass only when there is none.
+  captureReply: (result, mode) => (mode === 'turn-end' ? { code: 0 } : resultReply(result)),
   recordsConversations: true,
   guard: { cdCarries: false, powershellOn: (platform) => platform === 'win32' },
   floor: {
     binary: 'agy',
-    version: '1.5.26',
-    why: 'asking before a file read or write a home rule asks about (1.5.24), approvals that hold for one call only (1.5.23), and the root conversation id that tells a subagent apart (1.5.22)',
+    version: '1.5.27',
+    why: "a hook's ask or deny that holds on every tool, MCP tools included (1.5.27), asking before a file read or write a home rule asks about (1.5.24), approvals that hold for one call only (1.5.23), and the root conversation id that tells a subagent apart (1.5.22)",
     update: 'agy update'
   },
   skill: (name) => `the ${name} skill`,

@@ -13,6 +13,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { agentHomePath } from '../../../src/shared/env';
+import { codexDataDir } from '../../../src/hosts/codex';
 import { PLUGIN_SOURCE_ROOT } from '../../../src/shared/naming';
 
 const args = process.argv.slice(2);
@@ -25,7 +26,7 @@ const canonical = (path: string): string => (existsSync(path) ? realpathSync(pat
 const pluginRoot = resolve(flag('plugin-root') ?? PLUGIN_SOURCE_ROOT);
 const homeDir = canonical(flag('home') ?? agentHomePath());
 const claudeDir = resolve(flag('claude-dir') ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'));
-const codexDir = resolve(flag('codex-dir') ?? process.env.CODEX_HOME ?? join(homedir(), '.codex'));
+const codexDir = resolve(flag('codex-dir') ?? codexDataDir());
 
 const isRecord = (input: unknown): input is Record<string, unknown> => typeof input === 'object' && input !== null;
 const readJson = (path: string): Record<string, unknown> => {

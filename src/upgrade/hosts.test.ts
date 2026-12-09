@@ -1,4 +1,5 @@
 import { antigravityHost } from '@/hosts/antigravity';
+import { pluginName } from '@/shared/naming';
 import { HOST_FLOORS, checkHosts, hostIssues, parseHostVersion, requiredHosts, type ToolName } from '@/upgrade/hosts';
 import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -59,14 +60,25 @@ describe('hosts', () => {
     expect(hostIssues(report)[0]).toContain('`bun upgrade`');
   });
 
-  test('codex is required for a wired home or when the caller says so', () => {
+  test('a host is required for a home wired for it or when the caller says so', () => {
     const home = mkdtempSync(join(tmpdir(), 'hosts-'));
     // Antigravity counts from the user's own plugin manifest, which is this machine's, not the test's.
     const machine: ToolName[] = antigravityHost.usedBy() ? ['antigravity'] : [];
-    expect([...requiredHosts(home)]).toEqual(['claude', ...machine, 'bun']);
-    expect([...requiredHosts(home, ['codex'])]).toEqual(['claude', 'codex', ...machine, 'bun']);
+    expect([...requiredHosts(home)]).toEqual([...machine, 'bun']);
+    expect([...requiredHosts(home, ['codex'])]).toEqual(['codex', ...machine, 'bun']);
     mkdirSync(join(home, '.codex'));
     writeFileSync(join(home, '.codex', 'hooks.json'), '{}');
+    expect([...requiredHosts(home)]).toEqual(['codex', ...machine, 'bun']);
+    mkdirSync(join(home, '.claude'));
+    writeFileSync(
+      join(home, '.claude', 'settings.local.json'),
+      JSON.stringify({ enabledPlugins: { [`${pluginName()}@acme`]: true } })
+    );
     expect([...requiredHosts(home)]).toEqual(['claude', 'codex', ...machine, 'bun']);
+    writeFileSync(
+      join(home, '.claude', 'settings.local.json'),
+      JSON.stringify({ enabledPlugins: { [`${pluginName()}@acme`]: false } })
+    );
+    expect([...requiredHosts(home, ['claude'])]).toEqual(['claude', 'codex', ...machine, 'bun']);
   });
 });

@@ -463,10 +463,8 @@ interface GatheredContext {
  * `contextManifest` (which exposes the structured manifest for the status
  * screen) so the two never drift.
  */
-async function gatherContext(
-  restoredHistory = false,
-  skill: SkillCommand = DEFAULT_HOST.skill
-): Promise<GatheredContext> {
+async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAULT_HOST): Promise<GatheredContext> {
+  const skill = host.skill;
   const tail = await lastSessionTail(CONTEXT.SESSION_TAIL_BYTES);
   const reports = await todaysReports(CONTEXT.REPORTS_BYTES);
   const pinned = pinnedReports(CONTEXT.MAX_PINS);
@@ -553,9 +551,9 @@ async function gatherContext(
     ]);
   }
 
-  const layout = HOSTS.filter((host) => host.usedBy(FOLDERS.HOME)).flatMap((host) =>
-    host.homeIssues(FOLDERS.HOME, skill)
-  );
+  // The hosts this home is wired for, and the session's own.
+  const inPlay = requiredHosts(FOLDERS.HOME, [host.name]);
+  const layout = HOSTS.filter((each) => inPlay.has(each.name)).flatMap((each) => each.homeIssues(FOLDERS.HOME, skill));
   if (layout.length > 0) {
     warn('manual layout', 'needs upgrade', [
       '## ⚠️ Operating manual layout',
@@ -593,7 +591,7 @@ async function gatherContext(
     ]);
   }
 
-  const hosts = hostIssues(checkHosts(requiredHosts(FOLDERS.HOME)));
+  const hosts = hostIssues(checkHosts(inPlay));
   if (hosts.length > 0) {
     warn('host versions', 'update the host', [
       '## ⚠️ Host versions',
@@ -670,7 +668,7 @@ export async function assembleContext({
     log.error('notices skipped', err);
     return [];
   });
-  const gathered = await gatherContext(healHistoryLink(), host.skill);
+  const gathered = await gatherContext(healHistoryLink(), host);
   const launchIssue = host.launchIssue();
   const { entries } = gathered;
   // Right after `## Today`, so the size cap below never cuts it.

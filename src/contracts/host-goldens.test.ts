@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { PLUGIN_VERSION } from '@/config';
@@ -266,7 +266,7 @@ describe.skipIf(!POSIX_GIT)('session start, per host and home state', () => {
   test("an Antigravity session start records its conversation for the drain, and a subagent's does not", () => {
     const home = makeHome('initialized');
     antigravityTranscript(home, 1);
-    const open = resolve(home, RUNTIME_DIR, 'conversations', 'open.json');
+    const open = resolve(home, RUNTIME_DIR, 'conversations');
     const child = antigravityPayload(home, {
       conversationId: 'child-0000',
       lastUserInput: '',
@@ -280,7 +280,7 @@ describe.skipIf(!POSIX_GIT)('session start, per host and home state', () => {
       stdin: antigravityPayload(home),
       asPlugin: true
     });
-    expect(Object.keys(JSON.parse(readFileSync(open, 'utf-8')) as object)).toEqual([SESSION_ID]);
+    expect(readdirSync(open)).toEqual([`${SESSION_ID}.json`]);
   });
 
   test.skipIf(process.getuid?.() === 0)("a conversation list that can't be written costs the session nothing", () => {
@@ -468,6 +468,26 @@ describe.skipIf(!POSIX_GIT)('session capture, per host', () => {
     expect({ ...run, days: dayFiles(home) }).toMatchSnapshot();
   });
 
+  test("Codex's turn end answers its Stop with nothing to act on, saves at ten turns, and never a subagent's", () => {
+    const home = makeHome('initialized');
+    const stop = (transcript: string) =>
+      cli(home, ['session-capture', '--mode=turn-end', '--hook-protocol=codex', `--home=${home}`], {
+        stdin: hookPayload(transcript, home)
+      });
+    const rollout = codexRollout(home, 10);
+    expect(stop(rollout)).toMatchObject({ stdout: '{}\n', exit: 0 });
+    expect(dayFiles(home)).toContain('codex turn 10');
+    const child = resolve(home, 'rollout-2026-09-07T01-50-00-01a077d1-0000-7000-8000-000000000002.jsonl');
+    writeFileSync(
+      child,
+      readFileSync(rollout, 'utf-8')
+        .replace('"cwd"', '"source":{"subagent":{"other":"guardian"}},"cwd"')
+        .replaceAll('codex turn', 'guardian turn')
+    );
+    expect(stop(child)).toMatchObject({ stdout: '', exit: 0 });
+    expect(dayFiles(home)).not.toContain('guardian turn');
+  });
+
   test('Antigravity, session-end', () => {
     const home = makeHome('initialized');
     const stdin = antigravityPayload(home, { hookEventName: 'Stop', transcriptPath: antigravityTranscript(home, 6) });
@@ -480,6 +500,18 @@ describe.skipIf(!POSIX_GIT)('session capture, per host', () => {
       }
     );
     expect({ ...run, days: dayFiles(home) }).toMatchSnapshot();
+  });
+
+  test('an Antigravity Stop that saves the turns answers with nothing, which its runner reads as a pass', () => {
+    const home = makeHome('initialized');
+    const stdin = antigravityPayload(home, { hookEventName: 'Stop', transcriptPath: antigravityTranscript(home, 10) });
+    const run = cli(
+      home,
+      ['session-capture', '--mode=turn-end', '--hook-protocol=antigravity', '--home-from-payload'],
+      { stdin, asPlugin: true }
+    );
+    expect(run).toMatchObject({ stdout: '', exit: 0 });
+    expect(dayFiles(home)).not.toBe('');
   });
 
   test('an Antigravity Stop the hook cannot read ends quietly, as a refusal would block the turn', () => {
