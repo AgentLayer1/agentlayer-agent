@@ -48,7 +48,7 @@ describe('codex-setup hooks', () => {
       type: 'command',
       command: command('session-start --hook-protocol=codex'),
       timeout: 15,
-      additionalContextLimit: 0
+      additionalContextLimit: 32_000
     });
     expect(json.hooks.SessionEnd[0].hooks[0].command).toBe(
       command('session-capture --mode=session-end --hook-protocol=codex')
@@ -238,6 +238,8 @@ describe('codex-setup mcp registration', () => {
     expect(config.mcp_servers[PLUGIN_NAME]).toEqual({
       command: 'bun',
       args: [resolve(PLUGIN, 'src', 'server.ts')],
+      tool_timeout_sec: 600,
+      startup_timeout_sec: 30,
       env: { AGENT_HOME: home, PLAYWRIGHT_BROWSERS_PATH: '0' }
     });
     expect(config.permissions[PLUGIN_NAME].extends).toBe(':workspace');
@@ -528,9 +530,13 @@ describe('codex-setup mcp registration', () => {
     );
     const { json } = run('--home', home, '--plugin-root', PLUGIN, '--write');
     const parsed = Bun.TOML.parse(readFileSync(json.mcp.path, 'utf-8')) as {
-      mcp_servers: Record<string, { startup_timeout_sec: number; env: Record<string, string> }>;
+      mcp_servers: Record<
+        string,
+        { startup_timeout_sec: number; tool_timeout_sec: number; env: Record<string, string> }
+      >;
     };
     expect(parsed.mcp_servers[PLUGIN_NAME].startup_timeout_sec).toBe(60);
+    expect(parsed.mcp_servers[PLUGIN_NAME].tool_timeout_sec).toBe(600);
     expect(parsed.mcp_servers[PLUGIN_NAME].env).toEqual({
       AGENT_HOME: home,
       PLAYWRIGHT_BROWSERS_PATH: '0',

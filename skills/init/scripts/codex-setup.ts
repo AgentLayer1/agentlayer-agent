@@ -6,10 +6,11 @@
  * PreToolUse guard against home trees written relative to a drifted cwd), the agent's MCP
  * server plus its permission posture in `<home>/.codex/config.toml`, and the command rules
  * in `<home>/.codex/rules/<plugin>.rules`, every command pointing at this plugin checkout
- * and this home. Codex has no `@-import`, and a plugin cannot bundle hooks or an MCP
- * server that knows which home it serves (the server is launched inside the plugin
- * cache, with no workspace variable and no MCP roots), so init and upgrade write these
- * files. The posture is read from the home's Claude settings so the two hosts never
+ * and this home. Codex has no `@-import`. A plugin can bundle hooks, but they would run
+ * from Codex's cached copy of the plugin, which lags the checkout, and need a new review
+ * on every update; and a bundled MCP server can't learn which home it serves (it starts
+ * inside that cache, with no workspace variable and no MCP roots). So init and upgrade
+ * write these files, pinned to the live checkout. The posture is read from the home's Claude settings so the two hosts never
  * drift: the runtime secrets store is denied, the code path and additional directories
  * become workspace roots with `.git` writable, and every `permissions.ask` shell pattern
  * becomes a rule that prompts, as does every MCP tool it names, through that tool's `approval_mode`. An MCP server a pack registered in the home's `.mcp.json`
@@ -53,9 +54,15 @@ interface HookItem {
   type: string;
   command?: string;
   timeout?: number;
-  /** Codex truncates a hook's context at ~2,500 tokens unless this is raised; 0 lifts the cap. */
+  /** Codex saves a hook's context past ~2,500 tokens to a file and shows a preview, unless this is raised. */
   additionalContextLimit?: number;
 }
+
+/**
+ * The session context's token budget: about twice a large home's static stack and dynamic lane (~15K tokens), so it
+ * arrives whole, while a home that outgrows it still reaches the model as Codex's saved file and preview.
+ */
+const CONTEXT_TOKENS = 32_000;
 interface HookGroup {
   matcher?: string;
   hooks: HookItem[];
@@ -137,7 +144,7 @@ const hooksDocument: HooksDocument = {
     ...existingHooks.hooks,
     SessionStart: [
       ...withoutAgentEntries(existingHooks.hooks?.SessionStart),
-      entry(command('session-start --hook-protocol=codex'), 15, { additionalContextLimit: 0 })
+      entry(command('session-start --hook-protocol=codex'), 15, { additionalContextLimit: CONTEXT_TOKENS })
     ],
     SessionEnd: [
       ...withoutAgentEntries(existingHooks.hooks?.SessionEnd),
@@ -344,10 +351,19 @@ const serverTables = Object.entries(mirroredServers).flatMap(([name, server]) =>
   ];
 });
 
+/**
+ * A browser flow, a transcription or a long query outlasts Codex's 60-second tool limit, and a cold start its 10
+ * seconds; set when absent, so an operator's own value is kept.
+ */
+const SERVER_TIMEOUTS = { tool_timeout_sec: 600, startup_timeout_sec: 30 };
+
 const agentTables = [
   `[mcp_servers.${pluginName}]`,
   'command = "bun"',
   `args = [${tomlString(resolve(pluginRoot, 'src', 'server.ts'))}]`,
+  ...Object.entries(SERVER_TIMEOUTS)
+    .filter(([key]) => lookup(existingTables, ['mcp_servers', pluginName, key]) === undefined)
+    .map(([key, value]) => tomlScalar(key, value)),
   ...keptEntries(['mcp_servers', pluginName], ['command', 'args', 'env', 'tools']),
   '',
   `[mcp_servers.${pluginName}.env]`,
