@@ -85,7 +85,10 @@ sessions get the plugin's review and research agents.
 - Antigravity's floor is 1.5.27 and Codex's 0.175.0. Under Antigravity, the session start sends
   only the part of the manual Antigravity didn't read itself, and MCP calls get ten minutes.
 - Codex's session context is capped at 32,000 tokens (past that, Codex saves it to a file and
-  shows a preview), and the agent's MCP server gets a 600-second tool limit when the home sets none.
+  shows a preview), and the agent's MCP server gets a 600-second tool limit and 30 seconds to start
+  when the home sets neither.
+- Codex's plugin list shows AgentLayer's logo, icon and brand color, with a short description that
+  fits.
 - sync, upgrade, adversarial-review and humanizer are each a short skill with playbooks, so every
   skill fits the 24 KB Antigravity reads. The instructions moved word for word.
 - Self-review nominates any article of 20 KB or more whatever its age, and can slim or retire one.
@@ -102,6 +105,8 @@ sessions get the plugin's review and research agents.
 - One damaged conversation record no longer stops the others from saving, and a short Antigravity
   conversation is always recorded.
 - A server started from roots never acts on a home inherited from the shell that launched it.
+- The plugin finds Codex's own files where Codex keeps them, in `CODEX_HOME` when it's set, for the
+  setup, the session radar, team flows and self-review alike.
 - The researcher agent loads under Antigravity, which still never runs it.
 - The setup guide's cmux, Bun and Claude Code cards no longer read a folder path as an outdated
   version.
@@ -117,8 +122,9 @@ sessions get the plugin's review and research agents.
   the note the upgrade writes to `.state/updates/antigravity-user-config.md` (the status line and
   the ask before `wiring_write`) into `~/.gemini/antigravity-cli/settings.json`.
 - `manual: optional` — Codex only: update Codex to 0.175.0 or later. The upgrade rewrites
-  `.codex/` (the custom agents, the turn-end hook), and Codex asks you to trust the changed hooks
-  at its next launch.
+  `.codex/` (the custom agents, the turn-end hook) and refreshes Codex's copy of the plugin, from
+  any host. Then run `/hooks` in your next Codex session and trust the changed entries: Codex takes
+  that approval only from inside itself.
 
 ## [1.3.0] - 2026-12-06
 

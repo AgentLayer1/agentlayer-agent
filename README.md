@@ -144,7 +144,7 @@ Everything lives at **[agentlayer.one/docs](https://agentlayer.one/docs)**, also
 
 ## Updating
 
-Pull the new plugin version on your host (`/plugin update agentlayer@agentlayer` in Claude Code; remove and re-add in Codex; nothing in Antigravity, which loads it in place), then run the `upgrade` skill. The plugin update refreshes code; `upgrade` brings your folder in line, backing up first. On a version from before 1.0, your home moves to a new folder instead. → [Updating](https://agentlayer.one/docs/run/updating)
+Pull the new plugin version on your host (`/plugin update agentlayer@agentlayer` in Claude Code; nothing in Antigravity, which loads it in place), then run the `upgrade` skill. The plugin update refreshes code; `upgrade` brings your folder in line, backing up first, and refreshes Codex's own copy of the plugin when the home uses Codex. On a version from before 1.0, your home moves to a new folder instead. → [Updating](https://agentlayer.one/docs/run/updating)
 
 ## Contributing
 
