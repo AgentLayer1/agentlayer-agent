@@ -44,6 +44,8 @@ If the headline summary in `USER.md` itself needs an update (e.g. new role, new 
 - Concepts are connections — they link things together. Examples: shared strategy across projects, recurring technical pattern, guiding principle.
 - Use `[[concepts/slug]]` for concept references.
 - Do NOT duplicate project status here — concepts are synthesised insights, not project summaries.
+- A concept holds the pattern and its why. How a code repo works (its mechanics, gotchas, the design choices its code already embodies) belongs in that repo's own docs: when its docs or code already say it, write a one-line pointer to them, not a copy.
+- Keep each article under 20KB. Update it in place: replace a superseded line rather than appending a dated correction beside it. An article past 20KB is compressed before anything is added to it, and the self-review asks about it.
 
 **3. Daily memory** ({{memoryDir}}/{{fileName}}) — transient context that gets pruned after 14 days:
 - The filename is the date (e.g. `2026-05-18.md`) — single file per day, no suffixes. If a daily memory file already exists for today (multi-chunk compile, or you ran twice), READ it first and append/refine; don't overwrite.

@@ -42,6 +42,7 @@ const KEEP_QUIET_DAYS = 90;
 const DECISION_DAYS = 45;
 const CAPTURE_DAYS = 30;
 const SESSION_WINDOW_DAYS = 90;
+const ARTICLE_MAX_BYTES = 20_000;
 
 const isDate = (value: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(value);
 const age = (date: string): number | null => (isDate(date) ? daysBetween(date, TODAY) : null);
@@ -212,8 +213,10 @@ const archivedDecisions = (existsSync(archiveDir) ? readdirSync(archiveDir) : []
   .filter((entry) => entry.date !== '' && (age(entry.date) ?? Infinity) < DECISION_DAYS && !settled(entry.key))
   .toSorted((left, right) => left.date.localeCompare(right.date));
 
-// Articles: concepts and user facets untouched for 60 days and unmentioned by slug for 60.
+// Articles: concepts and user facets untouched for 60 days and unmentioned by slug for 60, or
+// grown past the size bound whatever their age, since the compile keeps a growing article fresh.
 const articleDirs = [FOLDERS.CONCEPTS, FOLDERS.USER_KNOWLEDGE];
+type ArticleReason = 'oversize' | 'dormant';
 const staleArticles = articleDirs
   .flatMap((dir) =>
     existsSync(dir)
@@ -226,20 +229,35 @@ const staleArticles = articleDirs
     const content = readTextIfExists(path);
     const updated = splitFrontmatter(content).frontmatter.match(/^updated:\s*['"]?(\d{4}-\d{2}-\d{2})/m)?.[1] ?? '';
     const slug = basename(path, '.md');
+    const daysSinceUpdate = age(updated);
+    const mentioned = lastMention([slug]);
+    const bytes = Buffer.byteLength(content);
+    const reasons: ArticleReason[] = [
+      ...(bytes >= ARTICLE_MAX_BYTES ? (['oversize'] as const) : []),
+      ...((daysSinceUpdate ?? Infinity) >= DORMANT_DAYS && quietFor(mentioned, DORMANT_DAYS)
+        ? (['dormant'] as const)
+        : [])
+    ];
     return {
       key: `article:${homeRelative(path)}`,
       path: homeRelative(path),
+      reasons,
+      bytes,
       updated,
-      daysSinceUpdate: age(updated),
-      lastMention: lastMention([slug]),
-      hash: hash(content)
+      daysSinceUpdate,
+      lastMention: mentioned,
+      // The compile keeps rewriting a live oversized article, so a content hash would undo a Keep
+      // within a month; its Keep holds by key alone.
+      hash: reasons.includes('dormant') ? hash(content) : ''
     };
   })
-  .filter(
-    (article) => (article.daysSinceUpdate ?? Infinity) >= DORMANT_DAYS && quietFor(article.lastMention, DORMANT_DAYS)
-  )
+  .filter((article) => article.reasons.length > 0)
   .filter((article) => !keptQuiet(article.key, article.hash))
-  .toSorted((left, right) => left.updated.localeCompare(right.updated));
+  .toSorted(
+    (left, right) =>
+      Number(right.reasons.includes('oversize')) - Number(left.reasons.includes('oversize')) ||
+      (left.reasons.includes('oversize') ? right.bytes - left.bytes : left.updated.localeCompare(right.updated))
+  );
 
 // Dot-paths are skipped, as the inbox lister does: secrets live there and a sandbox may deny them.
 const filesUnder = (path: string): string[] =>

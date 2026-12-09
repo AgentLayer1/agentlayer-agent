@@ -129,12 +129,17 @@ describe('brain-audit', () => {
       JSON.stringify({
         asked: {
           [`decision:${hashBuffer(settledLine)}`]: { date: daysAgo(20), answer: 'leave' },
-          [`capture:${daysAgo(70).slice(0, 7)}`]: { date: daysAgo(10), answer: 'keep', hash: '' }
+          [`capture:${daysAgo(70).slice(0, 7)}`]: { date: daysAgo(10), answer: 'keep', hash: '' },
+          'article:knowledge/concepts/kept-big.md': { date: daysAgo(10), answer: 'keep', hash: '' }
         }
       })
     );
     write('knowledge/concepts/old-idea.md', `---\ntitle: Old\nupdated: ${daysAgo(61)}\n---\n\nbody\n`);
     write('knowledge/concepts/fresh-idea.md', `---\ntitle: Fresh\nupdated: ${daysAgo(59)}\n---\n\nbody\n`);
+    write('knowledge/concepts/grown.md', `---\ntitle: Grown\nupdated: ${daysAgo(1)}\n---\n\n${'x'.repeat(20_000)}\n`);
+    write('knowledge/concepts/huge.md', `---\ntitle: Huge\nupdated: ${daysAgo(2)}\n---\n\n${'x'.repeat(30_000)}\n`);
+    write('knowledge/concepts/kept-big.md', `---\ntitle: Kept\nupdated: ${daysAgo(1)}\n---\n\n${'y'.repeat(25_000)}\n`);
+    write('knowledge/concepts/near.md', `---\ntitle: Near\nupdated: ${daysAgo(1)}\n---\n\n${'x'.repeat(19_000)}\n`);
     write('reports/captures/.env', 'SECRET=1');
     write('reports/captures/shot.png', 'png');
     write('reports/captures/old-a.png', 'a');
@@ -150,7 +155,11 @@ describe('brain-audit', () => {
     age('reports/captures/kept.png', 70);
     const audit = run();
     expect(audit.decisions.map((row: { date: string }) => row.date)).toEqual([daysAgo(44), daysAgo(6), daysAgo(5)]);
-    expect(audit.articles.map((row: { path: string }) => row.path)).toEqual(['knowledge/concepts/old-idea.md']);
+    expect(audit.articles.map((row: { path: string; reasons: string[] }) => `${row.path}:${row.reasons}`)).toEqual([
+      'knowledge/concepts/huge.md:oversize',
+      'knowledge/concepts/grown.md:oversize',
+      'knowledge/concepts/old-idea.md:dormant'
+    ]);
     expect(audit.storage.captures).toEqual([
       {
         key: `capture:${daysAgo(40).slice(0, 7)}`,

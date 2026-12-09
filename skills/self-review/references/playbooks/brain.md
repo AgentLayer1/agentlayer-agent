@@ -1,6 +1,6 @@
 # Brain pass
 
-The agent's data, not its rules: tasks nobody touches, projects gone quiet, memory lines that went false, decisions worth keeping, articles current state has outrun, pinned reports and surfaces gone broken or old, and storage nobody needs. Only the operator knows whether something stale is still wanted, so this pass asks, one item at a time, with the evidence and a recommendation in front of them. It detects with a script, verifies on the machine, and applies each answer as it lands.
+The agent's data, not its rules: tasks nobody touches, projects gone quiet, memory lines that went false, decisions worth keeping, articles current state has outrun or grown past their use, pinned reports and surfaces gone broken or old, and storage nobody needs. Only the operator knows whether something stale is still wanted, so this pass asks, one item at a time, with the evidence and a recommendation in front of them. It detects with a script, verifies on the machine, and applies each answer as it lands.
 
 ## Step 1 — Inventory
 
@@ -15,7 +15,7 @@ The inventory is the `brain-audit.ts` output Begin printed (SKILL.md). It prints
 | `memory.pending` | every Pending line; each is a commitment, so each gets asked |
 | `memory.openQuestions` | the `[stale]` gaps compile's gap pass flagged |
 | `decisions` | archived decisions from the last 45 days that no pass has settled; any `asked` answer settles one. Most are already held by an article and are recorded silently |
-| `articles` | concepts and user facets untouched for 60 days and unmentioned for 60 |
+| `articles` | concepts and user facets nominated for one or both `reasons`: `oversize` (20KB or more, whatever its age, largest first: the compile keeps a growing article fresh, so age never catches it) and `dormant` (untouched for 60 days and unmentioned for 60) |
 | `surfaces.broken` | pins in `reports/pinned.md` or a project README's `## Pinned` section (`pinnedIn`) that no longer point at a file (moved, deleted, or a folder); the dashboard drops them without a word, so every one is asked |
 | `surfaces.stale` | the roadmap, each project's `dashboard.html`, and every pinned file, unchanged on disk for 60 days (`kind`: `roadmap`, `dashboard` or `pin`; a pin names its `pinnedIn`) |
 | `storage.captures` | captures older than 30 days (a folder by its newest file), one group per month with its exact `files` and `folders` |
@@ -43,7 +43,7 @@ A value that changes faster than the brain is refreshed (an ahead-by count, a ti
 - **Memory lines.** A line with `signal: none` is asked only when checking it turns something up: a status the machine contradicts, a dead path or name, a fact a later session overtook. Otherwise leave it alone; Key Context lines rarely name a task, so this is how their facts get checked. For `closed`, confirm the task status. For Pending, check the artifact or task it names: a Pending item already done is a Drop with the receipt. For a status claim ("unpushed", "pending", a version), check the current state (git, the file, the latest session that mentions it) before asking.
 - **Open Questions.** Find the source the gap is about (a task, a README, a concept, a memory line). A question you can't trace to a source gets asked as is.
 - **Decisions.** Grep the concepts, user facets and project READMEs for each decision's key terms. Only a durable decision that no permanent article holds becomes a question; the rest stay archived silently.
-- **Articles.** Read each one and compare its claims with current state. Bring specific contradictions ("says v0.4; the plugin is on 0.6"). With none found, the question is whether it's still accurate.
+- **Articles.** Read each one in full and sort its sections three ways: **held elsewhere** (a code repo the home works in now says it in its docs, code, templates or rules, or another article or a project README does; cite the file and line), **only here** (still true and written nowhere else), and **stale** (history, superseded, or contradicted by current state; cite what contradicts it). Bring specific contradictions ("says v0.4; the plugin is on 0.6"). Knowledge about how a code repo is built belongs in that repo's own docs, so an article made mostly of held-elsewhere and stale sections is a Slim or Retire, whatever its age. Count the files that link to it (`[[concepts/<slug>]]` across `knowledge/` and `projects/`, `raw/` aside). With no contradiction and most of it only here, the question is whether it's still accurate.
 - **Broken pins.** Search `reports/` for the missing file's name. A hit makes the recommendation "fix the link to `<path>`"; no hit, Unpin.
 - **Stale surfaces.** Read each like an article and compare it with current state: the roadmap against the task board and recent decisions, a project dashboard against that project's tasks and README, a pinned report against what it describes.
 - **Captures.** Read the group's size and its file and folder counts; nothing else.
@@ -75,7 +75,7 @@ Ask 4 questions per call (`AskUserQuestion` under Claude Code; a numbered list p
 | Memory line | **Drop** · **Keep** · **Rewrite** (the operator's words, or your draft they approve) · **Point to the source** → keep the line's point and replace the copied value with where it is read (the command, the task id, the file), checked to work before it is written |
 | Open Question | **Answer** → apply the answer to the question's source; the next sync's gap pass drops the question · **No longer relevant** → correct or remove the stale fact at its source · **Keep** |
 | Decision | **Promote** → write it into the named article, with the date · **Leave it archived** |
-| Article | **Rewrite** → apply your draft built from the contradictions · **Still accurate** · **Delete the section** (or the article, updating `knowledge/index.md`) |
+| Article | **Rewrite** → apply your draft built from the contradictions · **Slim** → keep only its only-here sections; a maintainer part that belongs in a code repo moves into that repo's docs first (left uncommitted and named in the report), then the article cuts to what's left, `updated` set to today · **Retire** → move its only-here parts as for Slim, then delete it: rewrite each inbound `[[concepts/<slug>]]` in `knowledge/` and `projects/` to the article that now holds the point, or to plain text naming where it lives (dated reports keep theirs, as written that day), and drop its `knowledge/index.md` line. An article named like one the plugin ships (`templates/knowledge/concepts/`) resets to that version instead of being deleted, keeping its `created` and its links. Concepts only: a user facet is never retired, only slimmed or rewritten · **Still accurate** → for an oversize-only row, the Keep holds 90 days whatever the compile adds · **Delete the section** |
 | Broken pin | **Fix the link** → rewrite its line in its `pinnedIn` file to the found path · **Unpin** → delete its line there |
 | Stale surface | **Refresh** → a pin: rewrite it from the contradictions, with the operator; the roadmap: the roadmap skill's update; a project dashboard: rerun the skill or script that renders it, else rewrite it · **Still accurate** · **Unpin** (pins only) → delete its line in `pinnedIn` · **Promote** (pins only) → `capture` it into `raw/inbox/` for compile, since a pin already says it is durable |
 | Capture month | **Keep** · **Delete** → the question states how many files and folders (a folder goes with everything in it). Remove exactly what the inventory listed, each absolute path written out in full: `rm -- '<file>' …` for `files`, `rm -r -- '<folder>' …` for `folders`. Never a glob or a built path. A folder belonging to another agent's home is deleted like any other, never moved |
@@ -100,7 +100,7 @@ Add an `asked` entry for each **Keep** or **Still accurate** that changes nothin
 
 Give the shared wrap (SKILL.md, Finish) a `## Brain` section:
 
-- the decisions by kind with counts (kept, parked, cancelled, closed, dropped, rewritten, pointed to the source, promoted, refreshed, unpinned, deleted), tallied from what landed (the task files and `asked` entries written this sitting), never from a running count;
+- the decisions by kind with counts (kept, parked, cancelled, closed, dropped, rewritten, slimmed, retired, pointed to the source, promoted, refreshed, unpinned, deleted), tallied from what landed (the task files and `asked` entries written this sitting), never from a running count;
 - how many items are still waiting, and how old the oldest one is;
 - promotions with their target articles;
 - projects handed to archive;
