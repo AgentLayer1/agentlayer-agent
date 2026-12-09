@@ -750,7 +750,7 @@ exports[`session start, per host and home state Antigravity, initialized home 1`
 "
 ,
   "stdout": 
-"{"injectSteps":[{"systemMessage":{"systemMessage":"<!-- session banner, which this host can't show the operator: open your first reply with all of it, word for word, in a \`text\` code block, unless the request asks for a set output format -->
+"{"injectSteps":[{"systemMessage":{"systemMessage":"Session banner from the agentlayer plugin, for the operator, which Antigravity can't show on screen. Begin your first reply with all of it, word for word, in a \`text\` code block, before anything else you write, unless the request asks for a set output format:
   🦊 Agent:     Nova · v<VERSION>
   ⚠️ Sandbox:   Antigravity's terminal sandbox is off in <USER>/.gemini/antigravity-cli/settings.json, so shell commands can reach the whole disk. Paste the settings from .state/updates/antigravity-user-config.md there, then restart Antigravity.
   ↑  Upgrade:   Turn on update tracking · run the upgrade skill
