@@ -1,10 +1,10 @@
 /**
- * The two-line footer a Claude Code session shows from an agent home.
+ * The two-line footer a Claude Code or Antigravity session shows.
  *
  * Line one: model with its effort level, folder (a `file://` link), git branch. Line two: a context bar with the
  * percentage, session cost with the hourly rate, elapsed time, and the Pro/Max rate-limit
- * windows with the time until each resets, when the host reports them. Pure given `now`: the
- * payload is Claude Code's status-line JSON and the branch is looked up by the caller.
+ * windows (Antigravity's quota buckets) with the time until each resets, when the host reports them. Pure given
+ * `now`: the payload is the host's status-line JSON and the branch is looked up by the caller.
  *
  * Ported from the bash status line in trailofbits/claude-code-config
  * (https://github.com/trailofbits/claude-code-config), credit to Trail of Bits.
@@ -13,12 +13,16 @@ import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ANSI, paint } from '@/shared/ansi';
 
+/**
+ * Claude Code's status-line JSON. Antigravity sends the same shape with its cost as `cost.total_usd`, its limits
+ * as `quota`, and the effort already in the model's name.
+ */
 export interface StatusLinePayload {
   model?: { display_name?: string };
   effort?: { level?: string };
   cwd?: string;
   workspace?: { current_dir?: string; project_dir?: string };
-  cost?: { total_cost_usd?: number; total_duration_ms?: number };
+  cost?: { total_cost_usd?: number; total_usd?: number; total_duration_ms?: number };
   context_window?: {
     used_percentage?: number | null;
     context_window_size?: number;
@@ -29,6 +33,8 @@ export interface StatusLinePayload {
     } | null;
   };
   rate_limits?: { five_hour?: RateLimitWindow; seven_day?: RateLimitWindow };
+  /** Antigravity's quota buckets by id; a bucket that reports an amount rather than a fraction shows nothing. */
+  quota?: Record<string, { remaining_fraction?: number; reset_time?: string; disabled?: boolean }>;
 }
 
 interface RateLimitWindow {
@@ -118,7 +124,7 @@ const folderLink = (dir: string): string =>
 export const renderStatusLine = (payload: StatusLinePayload, options: StatusLineOptions = {}): string => {
   const dir = payload.workspace?.current_dir ?? payload.cwd ?? 'unknown';
   const model = shortModelName(payload.model?.display_name ?? 'Unknown');
-  const cost = Math.floor((payload.cost?.total_cost_usd ?? 0) * 100) / 100;
+  const cost = Math.floor((payload.cost?.total_cost_usd ?? payload.cost?.total_usd ?? 0) * 100) / 100;
   const durationMs = payload.cost?.total_duration_ms ?? 0;
   const context = contextPercent(payload.context_window);
   const palette = PALETTES[options.theme ?? 'dark'];
@@ -145,7 +151,21 @@ export const renderStatusLine = (payload: StatusLinePayload, options: StatusLine
       typeof resetsAt === 'number' ? `${used}% ↻ ${formatCountdown(resetsAt * 1000 - now)}` : `${label} ${used}%`;
     return [paint(text, usageColor(used))];
   };
-  const limits = [...limit('5h', payload.rate_limits?.five_hour), ...limit('7d', payload.rate_limits?.seven_day)];
+  const quota = Object.entries(payload.quota ?? {}).flatMap(([id, bucket]) => {
+    if (bucket.disabled || typeof bucket.remaining_fraction !== 'number') {
+      return [];
+    }
+    const resetsAt = Date.parse(bucket.reset_time ?? '') / 1000;
+    return limit(id, {
+      used_percentage: (1 - bucket.remaining_fraction) * 100,
+      resets_at: Number.isFinite(resetsAt) ? resetsAt : undefined
+    });
+  });
+  const limits = [
+    ...limit('5h', payload.rate_limits?.five_hour),
+    ...limit('7d', payload.rate_limits?.seven_day),
+    ...quota
+  ];
   const second = [
     ...usage,
     `${paint(`$${cost.toFixed(2)}`, ANSI.yellow)}${hourly}`,

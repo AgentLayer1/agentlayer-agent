@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pluginName } from '../../../src/shared/naming';
+import { statusLineSetting } from '../../../src/statusline/setting';
 import { buildUserConfig, rulePath, type UserConfigInputs } from './antigravity-user-config';
 
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'antigravity-user-config-')));
@@ -95,8 +96,21 @@ describe('the CLI settings', () => {
     expect(ask).toEqual([`mcp(${pluginName()}_agent/wiring_write)`, `mcp(${basename(CHECKOUT)}_agent/wiring_write)`]);
   });
 
+  test("add the agent's status line when there is none, refresh one naming another checkout, keep the operator's own", () => {
+    const own = statusLineSetting(join(CHECKOUT, 'src', 'cli.ts'));
+    expect(settings.statusLine).toEqual(own);
+    const stale = { statusLine: statusLineSetting(join(SCRATCH, 'old-plugin', 'src', 'cli.ts')) };
+    expect(buildUserConfig(inputs({ settings: stale })).settings.statusLine).toEqual(own);
+    const theirs = { statusLine: { type: 'command', command: '~/.gemini/antigravity-cli/statusline.sh' } };
+    expect(buildUserConfig(inputs({ settings: theirs })).settings.statusLine).toBeUndefined();
+  });
+
   test("list only what the user's file lacks", () => {
-    const current = { enableTerminalSandbox: true, permissions: { allow, ask, deny } };
+    const current = {
+      enableTerminalSandbox: true,
+      permissions: { allow, ask, deny },
+      statusLine: statusLineSetting(join(CHECKOUT, 'src', 'cli.ts'))
+    };
     expect(buildUserConfig(inputs({ settings: current })).settings).toEqual({});
   });
 });

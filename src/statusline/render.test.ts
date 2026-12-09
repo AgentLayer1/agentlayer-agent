@@ -93,6 +93,28 @@ describe('renderStatusLine', () => {
     expect(second).toContain('\x1b[33m56% ↻ 3d');
   });
 
+  test("Antigravity's payload: its cost, the effort once, and each quota bucket with a fraction", () => {
+    const now = Date.parse('2026-07-06T07:50:32Z') - 3 * 60 * 60 * 1000;
+    const antigravity: StatusLinePayload = {
+      model: { display_name: 'Gemini 4 Argon (Medium)' },
+      workspace: { current_dir: '/Users/ada/Agents/Scout', project_dir: '/Users/ada/Agents/Scout' },
+      cost: { total_usd: 0.4213 },
+      context_window: { used_percentage: 14.24 },
+      quota: {
+        'gemini-weekly': { remaining_fraction: 0.9378, reset_time: '2026-07-06T07:50:32Z' },
+        'gemini-daily': { remaining_fraction: 0.5, reset_time: 'soon' },
+        credits: {},
+        'gemini-off': { remaining_fraction: 0.1, disabled: true }
+      }
+    };
+    const [first, , second] = renderStatusLine(antigravity, { now }).split('\n').map(plain);
+    expect(first).toContain('Gemini 4 Argon (Medium) │');
+    expect(first.toLowerCase().split('medium')).toHaveLength(2);
+    expect(second).toContain('$0.42');
+    expect(second).toContain('⏳ 6% ↻ 3h · gemini-daily 50%');
+    expect(second).not.toContain('gemini-off');
+  });
+
   test('dark is the default palette; light swaps white and the bright hues for ones a light background shows', () => {
     const dark = renderStatusLine(payload, { branch: 'main' });
     expect(renderStatusLine(payload, { branch: 'main', theme: 'dark' })).toBe(dark);
