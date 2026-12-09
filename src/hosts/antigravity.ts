@@ -254,7 +254,7 @@ export const antigravityHost = {
     setup: { level: 'yes' },
     radar: {
       level: 'partial',
-      note: 'Antigravity records no title or branch for a session, so its radar card names it by its first prompt'
+      note: "Antigravity records no branch for a session, and a session it hasn't titled yet is named by its first prompt"
     },
     statusline: { level: 'yes' },
     team: { level: 'yes' },

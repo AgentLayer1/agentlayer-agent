@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { inScope, locateSession, readSessions, scanSessions, type SessionStores } from '@/hosts/sessions';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -99,6 +100,13 @@ beforeAll(() => {
   );
 
   mkdirSync(join(stores.antigravity, 'brain', 'gggg7777'), { recursive: true });
+
+  const summaries = new Database(join(stores.antigravity, 'conversation_summaries.db'));
+  summaries.run(
+    'create table conversation_summaries (conversation_id text primary key, title text not null default "")'
+  );
+  summaries.run("insert into conversation_summaries values ('ffff6666', 'Who Ada is'), ('gggg7777', '')");
+  summaries.close();
 });
 
 afterAll(() => {
@@ -125,7 +133,7 @@ describe('readSessions', () => {
       branch: 'ada/billing',
       title: 'Invoice total'
     });
-    expect(byHost.get('antigravity')).toMatchObject({ cwd: PROJECT, branch: null, title: null });
+    expect(byHost.get('antigravity')).toMatchObject({ cwd: PROJECT, branch: null, title: 'Who Ada is' });
     expect(byHost.get('antigravity')?.turns.map((turn) => turn.text)).toEqual(['who am i', 'You are Ada.']);
     expect(byHost.get('codex')?.turns.map((turn) => turn.role)).toEqual(['user', 'assistant']);
   });

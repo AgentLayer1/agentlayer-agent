@@ -4,9 +4,11 @@ import { EXTRACTORS } from '@/hosts/transcripts';
 import type { TranscriptTurn } from '@/knowledge/types';
 import { isRecord } from '@/shared/json-block';
 import { log as baseLog } from '@/shared/log';
+import { Database } from 'bun:sqlite';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /**
  * One session on any host, in the shape every reader of sessions shares: who ran it where, its turns in order, and the
@@ -357,10 +359,43 @@ const antigravityWorkspaces = (store: string): Map<string, string> =>
     )
   );
 
+/**
+ * Antigravity's conversation titles by id, from the summary store it keeps beside its transcripts; a conversation it
+ * hasn't titled yet has none. Opened immutable, so a running session never meets a lock, and a store that can't be read
+ * costs only the titles.
+ */
+const antigravityTitles = (store: string): Map<string, string> => {
+  const path = join(store, 'conversation_summaries.db');
+  if (!existsSync(path)) {
+    return new Map();
+  }
+  try {
+    const db = new Database(`${pathToFileURL(path).href}?immutable=1`, { readonly: true });
+    try {
+      return new Map(
+        db
+          .query("select conversation_id, title from conversation_summaries where title != ''")
+          .all()
+          .flatMap((row) =>
+            isRecord(row) && text(row.conversation_id) && text(row.title)
+              ? [[String(row.conversation_id), String(row.title)] as const]
+              : []
+          )
+      );
+    } finally {
+      db.close();
+    }
+  } catch (err) {
+    log.warn(`antigravity: titles not read from ${path}: ${err instanceof Error ? err.message : String(err)}`);
+    return new Map();
+  }
+};
+
 const readAntigravity = (
   path: string,
   id: string,
   workspaces: Map<string, string>,
+  titles: Map<string, string>,
   scopes: readonly string[] | null
 ): Read => {
   const cwd = workspaces.get(id);
@@ -379,7 +414,7 @@ const readAntigravity = (
     host: 'antigravity',
     id,
     file: path,
-    title: null,
+    title: titles.get(id) ?? null,
     cwd,
     branch: null,
     started: timestamps[0] ?? null,
@@ -392,12 +427,13 @@ const readAntigravity = (
 
 const antigravitySessions = (store: string, { since, scopes }: ReadOptions): Read[] => {
   const workspaces = antigravityWorkspaces(store);
+  const titles = antigravityTitles(store);
   return (
     entries(join(store, 'brain'))
       .map((id) => ({ id, path: antigravityTranscript(store, id) }))
       // A conversation folder can hold no transcript yet.
       .filter(({ path }) => existsSync(path) && mtimeOf(path) >= since)
-      .map(({ id, path }) => readAntigravity(path, id, workspaces, scopes))
+      .map(({ id, path }) => readAntigravity(path, id, workspaces, titles, scopes))
   );
 };
 
