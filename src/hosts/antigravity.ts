@@ -12,7 +12,7 @@ import { basename, resolve } from 'node:path';
 const PIECE_BYTES = 45_000;
 
 /** Antigravity truncates any rule file past this, its workspace AGENTS.md included [rules § Size limits]. */
-const RULE_FILE_BYTES = 24_000;
+export const RULE_FILE_BYTES = 24_000;
 
 /** The user's discovery manifest for plugins, which loads this checkout in place in every workspace. */
 export const personalManifest = (): string => resolve(homedir(), '.gemini', 'config', 'plugins.json');
@@ -245,7 +245,7 @@ export const antigravityHost = {
       level: 'partial',
       note: "the agent's own tools run unless the home asks about or denies them: Antigravity can't allow a skill's tools only while it runs, and loads the plugin in every folder, where the session start tells the model they work only in a home"
     },
-    skills: { level: 'partial', note: 'a skill over 24 KB is read on from its file' },
+    skills: { level: 'yes' },
     agents: {
       level: 'partial',
       note: "the plugin's agents load with Antigravity's default tools, which have no shell, so each plugin agent runs as a built-in subagent: its tool list doesn't apply, and its rules travel in its brief"

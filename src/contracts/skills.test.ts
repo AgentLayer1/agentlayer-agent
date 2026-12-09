@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { RULE_FILE_BYTES } from '@/hosts/antigravity';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { routerPlaybooks } from '@/status/playbooks';
 import { RETIRED_SKILLS, RETIRED_TOOLS } from '@/shared/retired-skills';
@@ -10,6 +11,8 @@ import { PHASES } from '../../mods/sync/phases';
 const ROOT = PLUGIN_SOURCE_ROOT;
 const SKILLS = join(ROOT, 'skills');
 const DESCRIPTION_CAP = 1024;
+// Claude Code 2.1.340 skips a skill, command or agent whose frontmatter is 64 KB or more.
+const FRONTMATTER_CAP = 64 * 1024;
 // Hosts list every model-invocable description up to a budget (Codex ~2% of the window, Claude Code 1%);
 // this is the combined size after the playbook consolidation, and it only comes down.
 const CATALOG_BUDGET = 16_200;
@@ -19,6 +22,9 @@ const LINK_RE = /\]\(([^)\s]+)\)/g;
 const CODE_RE = /^(`{3,}|~{3,})[\s\S]*?^\1|`[^`\n]*`/gm;
 
 const skillDirs = readdirSync(SKILLS).filter((entry) => existsSync(join(SKILLS, entry, 'SKILL.md')));
+const agentFiles = readdirSync(join(ROOT, 'agents'))
+  .filter((entry) => entry.endsWith('.md'))
+  .map((entry) => join(ROOT, 'agents', entry));
 
 const readFrontmatter = (skill: string): unknown => {
   const raw = readFileSync(join(SKILLS, skill, 'SKILL.md'), 'utf-8');
@@ -60,6 +66,18 @@ describe('skills', () => {
   test.each(skillDirs)('%s has parseable frontmatter whose name matches its folder', (skill) => {
     expect(readFrontmatter(skill)).toMatchObject({ name: skill });
   });
+
+  test.each(skillDirs)(`%s fits the ${RULE_FILE_BYTES} bytes Antigravity reads of a file`, (skill) => {
+    expect(statSync(join(SKILLS, skill, 'SKILL.md')).size).toBeLessThanOrEqual(RULE_FILE_BYTES);
+  });
+
+  test.each([...skillDirs.map((skill) => join(SKILLS, skill, 'SKILL.md')), ...agentFiles])(
+    `%s keeps its frontmatter under the ${FRONTMATTER_CAP} bytes Claude Code loads`,
+    (file) => {
+      const block = readFileSync(file, 'utf-8').match(FRONTMATTER_RE)?.[1] ?? '';
+      expect(Buffer.byteLength(block)).toBeLessThan(FRONTMATTER_CAP);
+    }
+  );
 
   test.each(skillDirs)(
     `%s keeps its description within the ${DESCRIPTION_CAP}-character cap hosts truncate at`,
