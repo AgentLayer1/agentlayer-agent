@@ -16,7 +16,8 @@ const HEALTH: Record<Integration, { dot: string; label: string }> = {
   'not-installed': { dot: paint('○', ANSI.dim), label: paint('not installed', ANSI.dim) }
 };
 
-const LABEL_WIDTH = 16;
+/** The longest row label and a space, so every label ends before the first column. */
+const LABEL_WIDTH = Math.max(...CAPABILITIES.map(({ label }) => label.length)) + 1;
 const CELL_WIDTH = 8;
 const KEY_WIDTH = 8;
 
