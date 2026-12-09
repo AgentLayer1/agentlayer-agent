@@ -24,8 +24,8 @@ const pluginCopy = (name: string, copy: Record<string, unknown>): Record<string,
   return { id: `${name}@market`, scope: 'local', installPath: root, enabled: true, ...copy };
 };
 
-// A stand-in host CLI on PATH, so the listing never reaches the machine's own Claude Code or Antigravity.
-const listPlugins = (host: 'claude' | 'agy', copies: Record<string, unknown>[]): void => {
+// A stand-in host CLI on PATH, so the listing never reaches the machine's own Claude Code, Codex or Antigravity.
+const listPlugins = (host: 'claude' | 'codex' | 'agy', copies: unknown): void => {
   const bin = resolve(PLUGINS, 'bin');
   const listing = resolve(PLUGINS, `${host}-listing.json`);
   mkdirSync(bin, { recursive: true });
@@ -67,6 +67,14 @@ beforeAll(async () => {
     { name: 'installed', enabled: true, path: pluginFolder('installed') },
     { name: 'disabled', enabled: false, path: pluginFolder('disabled') }
   ]);
+  listPlugins('codex', {
+    installed: [
+      { pluginId: 'local@market', enabled: true, source: { source: 'local', path: pluginFolder('local') } },
+      { pluginId: 'paused@market', enabled: false, source: { source: 'local', path: pluginFolder('paused') } },
+      { pluginId: `${pluginName()}@market`, enabled: true, source: { source: 'local', path: pluginFolder('own') } }
+    ],
+    available: []
+  });
   ({ tools } = await import('@/browser/flows'));
 });
 
@@ -128,5 +136,14 @@ describe('browser_flows tool', () => {
     expect(missing).not.toContain('disabled-flow');
     const ran = JSON.stringify(await tools[0].handler({ flow: 'installed-flow', params: {} }));
     expect(ran).toContain('installed flow ran');
+  });
+
+  test('a plugin Codex has on lends its flows; one it has off, and this plugin, lend none', async () => {
+    const missing = JSON.stringify(await tools[0].handler({ flow: 'nowhere', params: {} }));
+    expect(missing).toContain('local-flow');
+    expect(missing).not.toContain('paused-flow');
+    expect(missing).not.toContain('own-flow');
+    const ran = JSON.stringify(await tools[0].handler({ flow: 'local-flow', params: {} }));
+    expect(ran).toContain('local flow ran');
   });
 });

@@ -76,10 +76,7 @@ export const codexHost = {
       level: 'partial',
       note: "Codex's own items (model, folder, branch, approval mode, context), not the agent's two lines: those need Codex's experimental status line provider"
     },
-    team: {
-      level: 'partial',
-      note: "a team plugin's browser flows are found through Claude Code's and Antigravity's plugin lists, so a plugin only Codex has lends none"
-    },
+    team: { level: 'yes' },
     ...CLAUDE_CODE_ONLY
   },
   setup: 'Start codex from this home and run $upgrade, which wires the home',
