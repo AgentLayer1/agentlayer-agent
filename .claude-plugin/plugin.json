@@ -7,7 +7,7 @@
     "name": "AgentLayer",
     "url": "https://agentlayer.one"
   },
-  "homepage": "https://agentlayer.one",
+  "homepage": "https://agentlayer.one/oppi",
   "repository": "https://github.com/AgentLayer1/agentlayer-agent",
   "license": "Apache-2.0",
   "icon": "./assets/agentlayer-logo.png",

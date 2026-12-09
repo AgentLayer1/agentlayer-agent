@@ -14,7 +14,7 @@
   <a href="https://agentlayer.one/docs/about/platforms"><img src="https://img.shields.io/badge/macOS_·_Linux_·_Windows-supported-success.svg" alt="macOS, Linux and Windows"/></a>
 </p>
 
-**[Read the docs →](https://agentlayer.one/docs)**
+**[Meet Oppi →](https://agentlayer.one/oppi)** · **[Read the docs →](https://agentlayer.one/docs)**
 
 </div>
 

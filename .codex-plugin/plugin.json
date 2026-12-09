@@ -6,7 +6,7 @@
     "name": "AgentLayer",
     "url": "https://agentlayer.one"
   },
-  "homepage": "https://agentlayer.one",
+  "homepage": "https://agentlayer.one/oppi",
   "repository": "https://github.com/AgentLayer1/agentlayer-agent",
   "license": "Apache-2.0",
   "keywords": [
@@ -31,7 +31,7 @@
       "Read",
       "Write"
     ],
-    "websiteURL": "https://agentlayer.one",
+    "websiteURL": "https://agentlayer.one/oppi",
     "defaultPrompt": [
       "Who are you and what's on my task list?",
       "$briefing pulse",
