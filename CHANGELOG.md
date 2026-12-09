@@ -110,6 +110,8 @@ sessions get the plugin's review and research agents.
 - The plugin finds Codex's own files where Codex keeps them, in `CODEX_HOME` when it's set, for the
   setup, the session radar, team flows and self-review alike.
 - The researcher agent loads under Antigravity, which still never runs it.
+- Under Antigravity, the session banner opens the first reply, before its first tool call: the
+  model is asked in plain text, where a markup comment read to it as a hidden instruction.
 - The setup guide's cmux, Bun and Claude Code cards no longer read a folder path as an outdated
   version.
 - The `hosts status` label column fits its longest label.
