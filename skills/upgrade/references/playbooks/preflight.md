@@ -7,8 +7,9 @@ ships: the checkout's catalogs are named `agentlayer-dev`, consumers install
 `agentlayer@agentlayer` from `AgentLayer1/agentlayer-agent-marketplace`. A registration
 made under an older name (a checkout registered as `agentlayer`, a retired marketplace repo,
 a Codex marketplace whose catalog was renamed) keeps this session alive but breaks the next,
-and a Codex copy of the plugin older than this release (`stale-copy`) keeps Codex reading the
-old skills, since Codex does not refresh that copy when the plugin updates.
+and a Codex copy of the plugin older than this release, or at this release with skill text
+changed since (`stale-copy`), keeps Codex reading the old skills, since Codex does not refresh
+that copy when the plugin updates.
 Check before anything else:
 
 ```bash

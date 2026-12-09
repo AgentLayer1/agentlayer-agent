@@ -61,7 +61,10 @@ export const codexHost = {
       level: 'partial',
       note: "the agent's own tools run unless the home asks about or denies them: Codex can't allow a skill's tools only while it runs, as Claude Code does"
     },
-    skills: { level: 'partial', note: 'Codex runs its own copy, which lags the plugin until it is re-added' },
+    skills: {
+      level: 'partial',
+      note: 'Codex runs its own copy, which lags the plugin until it is re-added; this check names the refresh when it does'
+    },
     agents: {
       level: 'no',
       note: "a Codex plugin can't ship agents (openai/codex#18988), so each plugin agent runs as Codex's own subagent: its tool list and its isolation from the home's manual don't apply, and its rules travel in its brief"

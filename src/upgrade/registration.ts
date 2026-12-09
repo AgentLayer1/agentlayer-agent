@@ -8,7 +8,7 @@ import { entriesOf, namesCheckout } from '@/hosts/antigravity';
 import { codexHost } from '@/hosts/codex';
 import type { HostName } from '@/hosts/contract';
 import { listDirs } from '@/shared/text';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /** Where consumers install from, and the marketplace repos that name replaced. */
@@ -57,6 +57,19 @@ interface CodexConfig {
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
+/** The markdown under a folder, by path relative to it: what a host reads of a skill. */
+const markdownUnder = (dir: string): string[] =>
+  existsSync(dir)
+    ? readdirSync(dir, { recursive: true, encoding: 'utf-8' }).filter((path) => path.endsWith('.md'))
+    : [];
+
+/** How many markdown files differ between a copy and its source, either side's extra files included. */
+const differingText = (copy: string, source: string): number =>
+  [...new Set([...markdownUnder(copy), ...markdownUnder(source)])].filter((path) => {
+    const [ours, theirs] = [resolve(copy, path), resolve(source, path)];
+    return !existsSync(ours) || !existsSync(theirs) || !readFileSync(ours).equals(readFileSync(theirs));
+  }).length;
 
 export const checkRegistration = ({
   home,
@@ -207,12 +220,17 @@ export const checkRegistration = ({
       commands: [`codex plugin marketplace add ${source}`, `codex plugin add ${plugin}@${catalog}`]
     });
   }
-  // Codex reads the skills from a copy it makes at install, one folder per version, and does not refresh it when the plugin updates.
+  // Codex reads the skills from a copy it makes at install, one folder per version, and does not refresh it when the
+  // plugin updates, so a checkout changed since, at the same version, is stale too.
   findings.push(
     ...codexIds.flatMap((id): RegistrationFinding[] => {
       const marketplace = id.slice(plugin.length + 1);
-      const cached = listDirs(resolve(codexDir, 'plugins', 'cache', marketplace, plugin));
-      if (cached.length === 0 || cached.includes(version)) {
+      const copies = resolve(codexDir, 'plugins', 'cache', marketplace, plugin);
+      const cached = listDirs(copies);
+      const changed = cached.includes(version)
+        ? differingText(resolve(copies, version, 'skills'), resolve(pluginRoot, 'skills'))
+        : 0;
+      if (cached.length === 0 || (cached.includes(version) && changed === 0)) {
         return [];
       }
       const fromGit = config.marketplaces?.[marketplace]?.source_type === 'git';
@@ -220,7 +238,10 @@ export const checkRegistration = ({
         {
           host: 'codex',
           kind: 'stale-copy',
-          detail: `Codex's copy of ${id} is ${cached.join(', ')}, and this plugin is ${version}, so Codex sessions here read older skills than the code they run.`,
+          detail:
+            changed > 0
+              ? `Codex's copy of ${id} is ${version} like this plugin, but ${changed} of its skill files differ from this checkout's, so Codex sessions here read older skills than the code they run.`
+              : `Codex's copy of ${id} is ${cached.join(', ')}, and this plugin is ${version}, so Codex sessions here read older skills than the code they run.`,
           commands: [
             ...(fromGit ? [`codex plugin marketplace upgrade ${marketplace}`] : []),
             `codex plugin remove ${id}`,
