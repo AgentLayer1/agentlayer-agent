@@ -197,7 +197,9 @@ to the Step 6 report naming the note; otherwise stay silent. Never edit either u
 # e.g. cp "$PLUGIN_ROOT/templates/rules/python.md" "$HOME_DIR/.claude/rules/python.md"
 ```
 
-Never overwrite an existing file in this step (additive = new files only).
+Never overwrite an existing file in this step (additive = new files only). A concept
+article is the exception to "only if absent": it follows the concept rule below, which
+also offers additions to a home article of the same name.
 
 **template/&lt;file&gt; — section-aware merge.** Map template → HOME destination:
 
@@ -221,13 +223,25 @@ on their say-so either way.
 
 `USER.md` and `knowledge/user/*` are pure operator data — **never** reconciled here.
 
-**A concept article that compile has taken over is operator data too.** The seeded
-`knowledge/concepts/<x>.md` files start as template copies, but the knowledge compile
-rewrites them as the home learns, and the result can diverge from the seed completely.
-Before reconciling one, read its frontmatter: if `sources:` no longer reads
-`seeded by /agentlayer:init` (or the body has grown past the template's shape), compile
-owns it — skip the merge and say so in the report, never offer the seed's text as a
-replacement. Reconcile only articles still in their seeded form.
+**Concept articles get an offer, never a merge.** A `template/knowledge/concepts/<x>.md`
+line (or a `file:` line naming one) is handled by name, whatever the home's copy has become:
+
+- **The home has no `knowledge/concepts/<x>.md`** → copy the template there with
+  `{{INIT_DATE}}` set to today, and add its bullet under `## Concepts` in
+  `knowledge/index.md` when it isn't there yet, worded as init's index block words it
+  (`skills/init/references/playbooks/scaffold.md`).
+- **The home's copy is empty (0 bytes)** → the operator opted out of that seed, as init
+  documents; leave it and say nothing.
+- **The home has one** (still the seed, or rewritten by the compile, or written by the
+  operator under the same name) → read both and list what the shipped article says that
+  the home's doesn't cover: a section, a rule, an example, matched by meaning rather than
+  by line. Offer each addition on its own y/n, placed in the home article's section that
+  fits it (else appended as a new section). Nothing in the home's article is removed,
+  reworded or reordered, and its frontmatter stays except `updated`, which moves to today
+  when anything lands. Nothing new to offer → say nothing about that article.
+
+The home's article is the operator's knowledge, so the shipped text is a source of
+additions, never a replacement.
 
 **`IDENTITY.md`'s preamble and its `## Who` section are never reconciled either.** They
 hold the agent's persona — name, kind, vibe, emoji, avatar — which is the operator's,
@@ -324,7 +338,7 @@ manual and identity files and loads into every session from then on. Check befor
 stamping anything:
 
 ```bash
-grep -rn '{{[A-Z_]*}}' "$HOME_DIR"/{AGENTS,SOUL,IDENTITY}.md "$HOME_DIR/.claude/CLAUDE.md" "$HOME_DIR/.claude/rules" 2>/dev/null
+grep -rn '{{[A-Z_]*}}' "$HOME_DIR"/{AGENTS,SOUL,IDENTITY}.md "$HOME_DIR/.claude/CLAUDE.md" "$HOME_DIR/.claude/rules" "$HOME_DIR/knowledge/concepts" 2>/dev/null
 ```
 
 Any hit means a merge wrote a template placeholder verbatim. **Restore those files from

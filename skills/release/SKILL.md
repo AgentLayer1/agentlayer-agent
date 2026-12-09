@@ -83,15 +83,18 @@ severity, let the maintainer confirm/override:
   homes only** — `/agentlayer:upgrade` never reconciles the persona block. If existing
   homes are meant to adopt it, it has to go in the release's `manual` notes; classifying
   it `optional` would silently ship it nowhere.
-- new `templates/rules/<x>.md`, new `templates/knowledge/concepts/<x>.md` → **additive**
-  (emit as `` `file: additive` `` with the HOME destination path).
+- new `templates/rules/<x>.md` → **additive** (emit as `` `file: additive` `` with the HOME
+  destination path).
   **Exception: a pack-gated rule is never additive.** `templates/rules/xcode.md` and
   `xcode-project.md` belong to the Xcode pack and are seeded by `configure-skills`' Xcode playbook
   when the operator activates it, not by init and not by upgrade. Classifying one of them
   additive would push it into every home, including homes with no Xcode and no macOS — and
   `xcode.md` has no `paths:` frontmatter, so it would load unconditionally in every session
   there. Emit pack-gated rules as `` `manual: optional` `` naming the pack instead.
-  `templates/repo/*.md` are repo scaffolds, never copied into a HOME: `none`.
+- new or changed `templates/knowledge/concepts/<x>.md` → `` `template/knowledge/concepts/<x>.md: optional` ``:
+  upgrade copies it into a home that lacks it and offers its additions to a home article of
+  the same name, which the compile may have rewritten.
+- `templates/repo/*.md` are repo scaffolds, never copied into a HOME: `none`.
 
 **Settings** — do new MCP tools or skills need `permissions.allow` entries?
 
@@ -120,7 +123,10 @@ and how `/agentlayer:upgrade` finds it. So decide the bump (Step 3) and the file
 together: if you rename the bump, rename the script. A migration that relocates files or
 strips settings is a **breaking** change — pre-1.0 that's a **minor** bump (`0.x` → `0.(x+1).0`),
 post-1.0 a **major**; flag it in Step 3. Prefer a `script` over `manual` when the move
-can be automated and verified.
+can be automated and verified. A release that adds or moves a home folder also checks
+every code path that *lists* home folders (sync's brain commit, the seed scan, the
+dashboard), not just the ones that read the new path: a lister that misses the folder
+records the move as a deletion.
 
 **Manual** — anything a consumer must do by hand that *can't* be automated (an external
 re-auth, a decision only they can make) → `` `manual: none` `` with clear instructions.

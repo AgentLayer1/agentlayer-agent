@@ -332,12 +332,13 @@ Long-form, evolving knowledge about the operator. Five facets, each updated as c
 
 ## Concepts (cross-cutting patterns)
 
-Cross-cutting patterns spanning ≥2 projects. Synthesized insights, not project summaries. The four seeded below describe the system itself; new concepts land here as `concepts/<slug>.md` after `/agentlayer:knowledge-compile` runs.
+Cross-cutting patterns spanning ≥2 projects. Synthesized insights, not project summaries. The ones seeded below describe the system itself and how to hand it work; new concepts land here as `concepts/<slug>.md` after `/agentlayer:knowledge-compile` runs.
 
 - [[concepts/karpathy-wiki]] — LLM-maintained knowledge base architecture (the pattern behind this whole system)
 - [[concepts/markdown-native-task-management]] — File-per-task with YAML frontmatter, Obsidian UI, programmatic enforcement
 - [[concepts/self-evolution-loop]] — Feedback-driven prompt improvement: capture → compile → learnings → optional approved diffs
 - [[concepts/audit-premise-decay]] — Inherited audits, thresholds, and metrics drift; verify the premise (not just the recommendations) before executing
+- [[concepts/agent-responsibilities]] — Hand the agent ongoing outcomes, not one-off prompts: one written agreement per responsibility (ROCKETS)
 
 ## Memory
 
@@ -436,7 +437,7 @@ _No yearly goals set yet — run `goals year` to plan the year by quarters._
 
 After scaffolding, call `mcp__plugin_agentlayer_agent__dashboard` once so the file has its (empty) Priorities, Blocked, Overdue and Open by Project sections rendered from day one — no scaffold drift (this also writes the first `dashboard.html`).
 
-**Seed concept articles — preservation-aware.** Four bundled concepts describe the system itself (the wiki pattern, the task system, the feedback loop, the audit-premise-decay heuristic). Seeding them means a freshly-initialised home has working `[[concepts/*]]` wikilinks from day one instead of broken refs, and the operator can read them to understand the architecture they just installed.
+**Seed concept articles — preservation-aware.** The bundled concepts describe the system itself (the wiki pattern, the task system, the feedback loop, the audit-premise-decay heuristic) and how to hand it ongoing work (agent responsibilities). Seeding them means a freshly-initialised home has working `[[concepts/*]]` wikilinks from day one instead of broken refs, and the operator can read them to understand the architecture they just installed.
 
 ```bash
 TODAY="$(date +%Y-%m-%d)"
