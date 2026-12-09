@@ -227,7 +227,7 @@ export const antigravityHost = {
     context: { level: 'yes' },
     banner: {
       level: 'partial',
-      note: "the first reply relays it word for word, after your first message: Antigravity's documented user_markdown crashes its hook runner (1.5.15 to 1.5.17)"
+      note: "the first reply relays it word for word, after your first message: Antigravity's documented user_markdown, set inside the injected step as its docs show, still crashes its hook runner on 1.5.27"
     },
     capture: {
       level: 'partial',
@@ -248,7 +248,7 @@ export const antigravityHost = {
     skills: { level: 'yes' },
     agents: {
       level: 'partial',
-      note: "the plugin's agents load with Antigravity's default tools, which have no shell, so each plugin agent runs as a built-in subagent: its tool list doesn't apply, and its rules travel in its brief"
+      note: "the plugin's agents load with Antigravity's default tools, which have no shell (still so on 1.5.27), so each plugin agent runs as a built-in subagent: its tool list doesn't apply, and its rules travel in its brief"
     },
     ask: { level: 'yes' },
     setup: { level: 'yes' },
