@@ -171,6 +171,30 @@ describe('classifyAll', () => {
     expect([kinds.d1, kinds.d2]).toEqual([Kind.Director, Kind.Director]);
   });
 
+  test('money between two of the operator’s companies is between them, and a company paying the operator stays a director movement', () => {
+    const entities = [...ENTITIES, entity('globex', 'company', [{ id: 'globex-main', name: 'Globex current' }])];
+    const at = (id: string, date: string, account: string, entityOf: string, amount: number): Txn => ({
+      ...txn(id, date, account, amount, 'TRANSFER'),
+      entity: entityOf
+    });
+    const lines = classifyAll(
+      [
+        at('b1', '2026-10-01', 'acme-main', 'acme', -700),
+        at('b2', '2026-10-02', 'globex-main', 'globex', 700),
+        at('d1', '2026-10-05', 'globex-main', 'globex', -300),
+        at('d2', '2026-10-05', 'ada-main', 'ada', 300)
+      ],
+      [],
+      entities
+    );
+    expect(lines.map((line) => [line.id, line.kind, line.paired])).toEqual([
+      ['b1', Kind.Between, true],
+      ['b2', Kind.Between, true],
+      ['d1', Kind.Director, true],
+      ['d2', Kind.Director, true]
+    ]);
+  });
+
   test("paying the company's card from its current account is a transfer", () => {
     expect([kinds.c1, kinds.c2]).toEqual([Kind.Transfer, Kind.Transfer]);
   });

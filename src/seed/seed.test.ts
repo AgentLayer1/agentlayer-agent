@@ -305,6 +305,19 @@ describe('importSeed', () => {
     expect(existsSync(join(recipient, '.claude', 'settings.json'))).toBe(false);
   });
 
+  test('a real import without overwrite leaves a differing file byte for byte and still writes the rest', () => {
+    const recipient = makeHome();
+    homes.push(recipient);
+    const soul = '# Soul\n\nThe recipient’s own words.\n';
+    write(recipient, 'SOUL.md', soul);
+
+    const result = inHome(recipient, () => importSeed({ bundlePath: bundle() }));
+    expect(result.conflicts).toEqual(['SOUL.md']);
+    expect(result.written).not.toContain('SOUL.md');
+    expect(readFileSync(join(recipient, 'SOUL.md'), 'utf-8')).toBe(soul);
+    expect(readFileSync(join(recipient, 'IDENTITY.md'), 'utf-8')).toContain('Scout');
+  });
+
   test('applies with overwrite, merges setup, and is idempotent', () => {
     const recipient = makeHome();
     homes.push(recipient);

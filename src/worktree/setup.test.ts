@@ -12,6 +12,7 @@ import { listWorktrees, removeWorktree, setupWorktree, type WorktreeStatus } fro
 describe('listWorktrees', () => {
   let root: string;
   let repo: string;
+  let listed: ReturnType<typeof listWorktrees>;
 
   const run = (cwd: string, args: string[]) =>
     execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -73,7 +74,8 @@ describe('listWorktrees', () => {
 
     // base: a checkout of a conventional base branch with nothing beyond main.
     run(repo, ['worktree', 'add', join(root, 'repo-master'), '-b', 'master']);
-  });
+    listed = listWorktrees({ repoPath: repo });
+  }, 30_000);
 
   afterAll(() => {
     rmSync(root, { recursive: true, force: true });
@@ -88,21 +90,20 @@ describe('listWorktrees', () => {
   };
 
   test('measures against the remote-tracking base and flags the main checkout', () => {
-    const result = listWorktrees({ repoPath: repo });
-    expect(result.baseRef).toBe('origin/main');
-    expect(result.mainCheckout).toBe(run(repo, ['rev-parse', '--show-toplevel']));
-    expect(byBranch(result, 'main').verdict).toBe('main');
-    expect(result.worktrees).toHaveLength(8);
+    expect(listed.baseRef).toBe('origin/main');
+    expect(listed.mainCheckout).toBe(run(repo, ['rev-parse', '--show-toplevel']));
+    expect(byBranch(listed, 'main').verdict).toBe('main');
+    expect(listed.worktrees).toHaveLength(8);
   });
 
   test('a regularly merged branch is deletable', () => {
-    const entry = byBranch(listWorktrees({ repoPath: repo }), 'feat-merged');
+    const entry = byBranch(listed, 'feat-merged');
     expect(entry.merged).toBe(true);
     expect(entry.verdict).toBe('deletable');
   });
 
   test('a squash-merged branch is deletable via cherry equivalence', () => {
-    const entry = byBranch(listWorktrees({ repoPath: repo }), 'feat-squash');
+    const entry = byBranch(listed, 'feat-squash');
     expect(entry.merged).toBe(false);
     expect(entry.squashMerged).toBe(true);
     expect(entry.verdict).toBe('deletable');
@@ -111,33 +112,33 @@ describe('listWorktrees', () => {
   });
 
   test('uncommitted changes outrank every other state', () => {
-    const entry = byBranch(listWorktrees({ repoPath: repo }), 'feat-dirty');
+    const entry = byBranch(listed, 'feat-dirty');
     expect(entry.uncommitted).toBe(1);
     expect(entry.verdict).toBe('uncommitted');
   });
 
   test('committed-but-unpushed work is flagged', () => {
-    const entry = byBranch(listWorktrees({ repoPath: repo }), 'feat-unpushed');
+    const entry = byBranch(listed, 'feat-unpushed');
     expect(entry.unpushed).toBe(1);
     expect(entry.aheadOfBase).toBe(1);
     expect(entry.verdict).toBe('unpushed');
   });
 
   test('pushed but unmerged reads as in review', () => {
-    const entry = byBranch(listWorktrees({ repoPath: repo }), 'feat-review');
+    const entry = byBranch(listed, 'feat-review');
     expect(entry.unpushed).toBe(0);
     expect(entry.merged).toBe(false);
     expect(entry.verdict).toBe('pushed-unmerged');
   });
 
   test('a registered worktree whose directory is gone reads as missing', () => {
-    const entry = byBranch(listWorktrees({ repoPath: repo }), 'feat-gone');
+    const entry = byBranch(listed, 'feat-gone');
     expect(entry.missing).toBe(true);
     expect(entry.verdict).toBe('missing');
   });
 
   test('a base-branch worktree is never deletable, even with nothing beyond the base', () => {
-    const entry = byBranch(listWorktrees({ repoPath: repo }), 'master');
+    const entry = byBranch(listed, 'master');
     expect(entry.aheadOfBase).toBe(0);
     expect(entry.verdict).toBe('base');
   });
@@ -151,8 +152,23 @@ describe('listWorktrees', () => {
     expect(run(repo, ['branch', '--list', 'master'])).toContain('master');
   });
 
+  test('remove_worktree never removes uncommitted work, even when forced', async () => {
+    const path = join(root, 'repo-dirty');
+    const result = await removeWorktree({ worktreePath: path, deleteBranch: true, force: true });
+    expect(result).toMatchObject({ status: 'blocked-uncommitted', removed: false });
+    expect(readFileSync(join(path, 'wip.txt'), 'utf8')).toBe('wip\n');
+  });
+
+  test('remove_worktree refuses the main checkout and a folder that is not a registered worktree', async () => {
+    await expect(removeWorktree({ worktreePath: repo, force: true })).rejects.toThrow(/main checkout/);
+    const inside = join(repo, 'docs');
+    mkdirSync(inside, { recursive: true });
+    await expect(removeWorktree({ worktreePath: inside, force: true })).rejects.toThrow(/Not a registered worktree/);
+    expect(existsSync(inside)).toBe(true);
+  });
+
   test('reports last-commit recency', () => {
-    const entry = byBranch(listWorktrees({ repoPath: repo }), 'feat-merged');
+    const entry = byBranch(listed, 'feat-merged');
     expect(entry.lastCommit).not.toBeNull();
     expect(entry.lastCommitDays).toBe(0);
   });
@@ -193,6 +209,15 @@ describe('setupWorktree', () => {
     expect(readFileSync(join(result.worktreePath, '.env.example'), 'utf8')).toBe('API_KEY=\n');
   });
 
+  test('an extra install path outside the worktree is refused before anything is made', async () => {
+    const repo = join(root, 'repo');
+    await expect(
+      setupWorktree({ repoPath: repo, branch: 'test/escape', slug: 'escape', extraInstalls: ['../outside'] })
+    ).rejects.toThrow(/relative paths without/);
+    expect(existsSync(join(root, 'repo-escape'))).toBe(false);
+    expect(execFileSync('git', ['branch', '--list', 'test/escape'], { cwd: repo, encoding: 'utf8' })).toBe('');
+  });
+
   // The hung package manager is a shell script, which Windows can't run.
   test.skipIf(process.platform === 'win32')(
     'a cancelled call stops a hung install at once instead of blocking the server',
@@ -221,8 +246,9 @@ describe('setupWorktree', () => {
         branch: 'test/hung',
         slug: 'hung',
         signal: controller.signal
+      }).finally(() => {
+        process.env.PATH = path;
       });
-      process.env.PATH = path;
 
       expect(Date.now() - started).toBeLessThan(5_000);
       expect(result.steps).toContainEqual(

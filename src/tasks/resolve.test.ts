@@ -74,3 +74,41 @@ describe('resolveTasks clearedBlockers', () => {
     expect(ids(result.clearedBlockers)).toEqual([]);
   });
 });
+
+describe('resolveTasks status changes', () => {
+  const dependsOn = (id: string, status: TaskStatus, deps: string[]): TaskFile => {
+    const base = task(id, '', status);
+    return { ...base, frontmatter: { ...base.frontmatter, depends_on: deps } };
+  };
+  const checked = (id: string, status: TaskStatus, items: boolean[], deps: string[] = []): TaskFile => {
+    const base = dependsOn(id, status, deps);
+    return { ...base, checklist: items.map((done, i) => ({ checked: done, text: `step ${i + 1}` })) };
+  };
+
+  test('a blocked task unblocks once its dependency is done, even when that dependency is archived', () => {
+    const waiting = dependsOn('ac-002', 'blocked', ['ac-001']);
+    expect(ids(resolveTasks([waiting], [task('ac-001', '', 'done')]).unblocked)).toEqual(['ac-002']);
+    expect(ids(resolveTasks([waiting, task('ac-001', '', 'active')]).unblocked)).toEqual([]);
+  });
+
+  test('open or active work with an unfinished dependency is blocked', () => {
+    const result = resolveTasks([
+      task('ac-001', '', 'active'),
+      dependsOn('ac-002', 'open', ['ac-001']),
+      dependsOn('ac-003', 'active', ['ac-001']),
+      dependsOn('ac-004', 'active', ['ac-404'])
+    ]);
+    expect(ids(result.autoBlocked)).toEqual(['ac-002', 'ac-003', 'ac-004']);
+  });
+
+  test('active work with every box ticked closes, unless it is being blocked or a box is open', () => {
+    const result = resolveTasks([
+      task('ac-001', '', 'active'),
+      checked('ac-002', 'active', [true, true]),
+      checked('ac-003', 'active', [true, false]),
+      checked('ac-004', 'active', [true], ['ac-001']),
+      checked('ac-005', 'open', [true])
+    ]);
+    expect(ids(result.autoClosed)).toEqual(['ac-002']);
+  });
+});

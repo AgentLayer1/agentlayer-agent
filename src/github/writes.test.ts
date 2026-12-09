@@ -1,9 +1,19 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
+import { z } from 'zod';
 import { childEnv } from './reads';
-import { assertOwnComment, attachArgs, commentEditArgs, issueCreateArgs, issueEditArgs, prCreateArgs, prEditArgs } from './writes';
+import {
+  assertOwnComment,
+  attachArgs,
+  commentEditArgs,
+  issueCreateArgs,
+  issueEditArgs,
+  prCreateArgs,
+  prEditArgs,
+  tools
+} from './writes';
 
 describe('issueCreateArgs', () => {
   test('repeats --label per label and adds the milestone when given', () => {
@@ -74,6 +84,55 @@ describe('assertOwnComment', () => {
 
   test("refuses someone else's comment", () => {
     expect(() => assertOwnComment('octo-bot', 'jane-doe', 4242)).toThrow(/only your own comments/);
+  });
+
+  test('refuses when neither the author nor the login came back', () => {
+    expect(() => assertOwnComment('', '', 4242)).toThrow(/only your own comments/);
+  });
+});
+
+// A stand-in gh on PATH answers the two reads and logs every call, so the test sees whether an edit went out.
+describe('github_comment_update', () => {
+  const update = tools.find((tool) => tool.name === 'github_comment_update');
+  const scratch = mkdtempSync(join(tmpdir(), 'gh-comment-'));
+  const log = join(scratch, 'calls.log');
+  const author = join(scratch, 'author');
+  const preloadPath = process.env.PATH;
+
+  beforeAll(() => {
+    mkdirSync(join(scratch, 'bin'));
+    writeFileSync(
+      join(scratch, 'bin', 'gh'),
+      `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\ncase "$2" in\n  user) echo jane-doe ;;\n  repos/*) cat '${author}'; echo https://github.com/acme/app/issues/1#issuecomment-7 ;;\nesac\n`,
+      { mode: 0o755 }
+    );
+    process.env.PATH = [join(scratch, 'bin'), preloadPath].join(delimiter);
+  });
+  afterAll(() => {
+    process.env.PATH = preloadPath;
+    rmSync(scratch, { recursive: true, force: true });
+  });
+
+  const edit = async (by: string): Promise<{ result: Promise<unknown>; patched: () => boolean }> => {
+    writeFileSync(author, `${by}\n`);
+    writeFileSync(log, '');
+    if (!update) {
+      throw new Error('github_comment_update is not registered');
+    }
+    const result = update.handler(z.object(update.inputSchema).parse({ repo: 'acme/app', comment_id: 7, body: 'New text' }));
+    return { result, patched: () => readFileSync(log, 'utf-8').includes('PATCH') };
+  };
+
+  test("someone else's comment is refused and no edit is sent", async () => {
+    const { result, patched } = await edit('octo-bot');
+    await expect(result).rejects.toThrow(/only your own comments/);
+    expect(patched()).toBe(false);
+  });
+
+  test('your own comment is edited', async () => {
+    const { result, patched } = await edit('Jane-Doe');
+    await expect(result).resolves.toMatchObject({ ok: true, comment_id: 7 });
+    expect(patched()).toBe(true);
   });
 });
 

@@ -14,6 +14,7 @@ import { taskOrder } from './order';
 import {
   byLastUpdate,
   closedSince,
+  goalsView,
   isDueSoon,
   isOverdue,
   isStale,
@@ -233,6 +234,36 @@ describe('views', () => {
     expect(isStale(task, '2026-11-09')).toBe(true);
     expect(isStale(task, '2026-11-08')).toBe(false);
     expect(isOverdue({ ...task, status: 'done' }, '2026-11-09')).toBe(false);
+  });
+
+  test('no date is never due soon or stale, and cancelled work is neither', () => {
+    expect(isDueSoon({ ...task, due: '' }, '2026-11-08')).toBe(false);
+    expect(isStale({ ...task, updated: '' }, '2026-11-09')).toBe(false);
+    expect(isDueSoon({ ...task, status: 'cancelled' }, '2026-11-08')).toBe(false);
+    expect(isStale({ ...task, status: 'cancelled' }, '2026-11-09')).toBe(false);
+  });
+
+  test("a goal opening with a project's slug is tagged with it and the rest capitalised; any other stays as written", () => {
+    const { projects } = buildWork();
+    const goal = (title: string) => ({ label: '', mark: '', title, check: '', detail: '' });
+    const view = goalsView({
+      projects,
+      goals: [
+        {
+          horizon: 'week',
+          date: '2026-11-09',
+          caption: '',
+          theme: null,
+          goals: [goal('acme: ship the export'), goal('nope: not a project'), goal('Plain goal')],
+          notes: []
+        }
+      ]
+    });
+    expect(view.blocks[0]?.goals.map(({ number, title, project }) => [number, title, project])).toEqual([
+      [1, 'Ship the export', 'acme'],
+      [2, 'nope: not a project', ''],
+      [3, 'Plain goal', '']
+    ]);
   });
 
   test('recently closed tasks include archived ones, from the day given', () => {

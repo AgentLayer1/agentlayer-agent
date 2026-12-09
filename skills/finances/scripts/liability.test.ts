@@ -246,6 +246,13 @@ describe("position: individual", () => {
     expect(position(person, rows, rates, "2026-02-28", null).taxSoFar).toBeCloseTo(Math.max(0, bandTax(35000, rates.individual.resident) - 400), 2);
   });
 
+  test("a non-resident pays the flat rate on all income, with no relief, rebate or zakat taken off", () => {
+    const rows = [row("2026-01-31", "salary", 10000), row("2026-02-28", "salary", 10000), row("2026-02-28", "zakat", 500)];
+    const nonResident = position({ ...person, resident: false }, rows, rates, "2026-02-28", null).taxSoFar;
+    expect(nonResident).toBeCloseTo((20000 * rates.individual.nonResident) / 100, 2);
+    expect(nonResident).toBeGreaterThan(position(person, rows, rates, "2026-02-28", null).taxSoFar);
+  });
+
   test("an unconfirmed residence is computed as resident and says so", () => {
     const result = position({ ...person, resident: null }, [row("2026-02-28", "salary", 10000)], rates, "2026-02-28", null);
     expect(result.warnings.join(" ")).toContain("unconfirmed");

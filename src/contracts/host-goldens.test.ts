@@ -431,6 +431,28 @@ describe.skipIf(!POSIX_GIT)("Antigravity's policy hook", () => {
     }).toMatchSnapshot();
   });
 
+  test('a policy it cannot read refuses every call rather than letting them through', () => {
+    const home = makeHome('initialized');
+    mkdirSync(resolve(home, '.claude'), { recursive: true });
+    writeFileSync(resolve(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: 'Bash(*)' } }));
+    const { stdout } = policy(home, run('ls -la'));
+    expect(stdout).toContain('deny');
+    expect(stdout).toContain('policy check failed');
+  });
+
+  test("a deny in the user's own settings applies in every home", () => {
+    const home = makeHome('initialized');
+    const userSettings = resolve(USER_HOME, '.claude', 'settings.json');
+    mkdirSync(dirname(userSettings), { recursive: true });
+    writeFileSync(userSettings, JSON.stringify({ permissions: { deny: ['Bash(curl *)'] } }));
+    try {
+      expect(policy(home, run('curl https://example.com')).stdout).toContain('deny');
+      expect(policy(home, run('ls -la')).stdout).not.toContain('deny');
+    } finally {
+      rmSync(userSettings, { force: true });
+    }
+  });
+
   test('outside a home the plugin leaves every call to the host', () => {
     const home = makeHome('pre-init');
     expect(policy(home, run('git push origin main'))).toMatchSnapshot();

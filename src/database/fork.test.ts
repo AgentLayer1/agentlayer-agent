@@ -7,8 +7,10 @@ import {
   quoteIdent,
   readEnvLine,
   removeEnvLine,
+  tools,
   upsertEnvLine
 } from '@/database/fork';
+import { z } from 'zod';
 
 describe('quoteIdent', () => {
   test('wraps a plain name in double quotes', () => {
@@ -150,5 +152,34 @@ describe('configuredDatabases', () => {
   test('skips a connection that pins no database', () => {
     setEnv('AGENT_DB_NODB', 'postgres://u:p@localhost:5432');
     expect(configuredDatabases().has('')).toBe(false);
+  });
+});
+
+// Both refusals come before the client connects, so no Postgres is needed: without them the call would reach a server.
+describe('database_fork refuses before connecting', () => {
+  const forkTool = tools.find((tool) => tool.name === 'database_fork');
+  const call = (args: Record<string, unknown>): Promise<unknown> => {
+    if (!forkTool) {
+      throw new Error('database_fork is not registered');
+    }
+    return forkTool.handler(z.object(forkTool.inputSchema).parse(args));
+  };
+  const keys = ['AGENT_DB_REMOTE', 'AGENT_DB_LOCAL', 'AGENT_DB_STAGING'];
+  afterEach(() => keys.forEach((key) => delete process.env[key]));
+
+  test('a remote server', async () => {
+    process.env.AGENT_DB_REMOTE = 'postgres://u:p@db.example.com:5432/app';
+    await expect(call({ connection: 'remote' })).rejects.toThrow('Refusing to fork a remote database');
+  });
+
+  test('a fork or a drop that names a configured database', async () => {
+    process.env.AGENT_DB_LOCAL = 'postgres://u:p@localhost:5432/app';
+    process.env.AGENT_DB_STAGING = 'postgres://u:p@localhost:5432/app_staging';
+    await expect(call({ connection: 'local', fork: 'app_staging' })).rejects.toThrow(
+      'an AGENT_DB_* connection points at it'
+    );
+    await expect(call({ connection: 'local', fork: 'app_staging', drop: true })).rejects.toThrow(
+      'an AGENT_DB_* connection points at it'
+    );
   });
 });

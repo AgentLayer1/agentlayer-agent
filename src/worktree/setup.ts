@@ -241,6 +241,10 @@ export const setupWorktree = async ({
   if (!existsSync(resolvedRepo) || !statSync(resolvedRepo).isDirectory()) {
     throw new Error(`repoPath does not exist or is not a directory: ${resolvedRepo}`);
   }
+  const escaping = (extraInstalls ?? []).find((sub) => isAbsolute(sub) || sub.split(/[/\\]/).includes('..'));
+  if (escaping !== undefined) {
+    throw new Error(`extraInstalls entries must be relative paths without "..": ${escaping}`);
+  }
 
   // Main checkout = first `worktree` entry of the porcelain list. That's both the copy
   // source (it holds the gitignored locals) and the parent for the sibling worktree path.
@@ -330,9 +334,6 @@ export const setupWorktree = async ({
 
   const extraInstalled: string[] = [];
   for (const sub of extraInstalls ?? []) {
-    if (isAbsolute(sub) || sub.split(/[/\\]/).includes('..')) {
-      throw new Error(`extraInstalls entries must be relative paths without "..": ${sub}`);
-    }
     const subDir = join(worktreePath, sub);
     if (!existsSync(join(subDir, 'package.json'))) {
       steps.push({ step: `extra:${sub}`, ok: false, output: 'no package.json — skipped' });

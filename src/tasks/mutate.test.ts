@@ -27,6 +27,18 @@ describe('createTask', () => {
   });
 });
 
+describe('updateTask', () => {
+  test('refuses a status change the lifecycle does not allow, and writes nothing', () => {
+    const created = newTask();
+    updateTask(created.frontmatter.id, { status: 'cancelled' });
+    const before = readFileSync(created.filePath, 'utf-8');
+    expect(() => updateTask(created.frontmatter.id, { status: 'open', title: 'Reopened' })).toThrow(
+      'Invalid status transition: cancelled -> open'
+    );
+    expect(readFileSync(created.filePath, 'utf-8')).toBe(before);
+  });
+});
+
 describe('task files that must survive a round trip', () => {
   test('a title or blocked_by with a line break keeps every other field', () => {
     const id = newTask().frontmatter.id;

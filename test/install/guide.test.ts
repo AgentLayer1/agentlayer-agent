@@ -1216,6 +1216,16 @@ describe('the front door', () => {
     expect(run.out).not.toContain('Mac setup guide');
   });
 
+  test.concurrent('a download that fails stops with the reason and runs nothing', async () => {
+    const made = machine();
+    darwin(made);
+    stub(made, 'curl', 'echo "curl: (6) Could not resolve host" >&2\nexit 6');
+    const run = await frontDoor(made, [], { script: readFileSync(join(ROOT, 'install.sh'), 'utf-8') });
+    expect(run.code).toBe(1);
+    expect(run.out).toContain("Couldn't download the guide (lib.sh)");
+    expect(run.out).not.toContain('Mac setup guide');
+  });
+
   test.concurrent('on Linux it runs the Linux guide', async () => {
     const { made } = setUpLinux();
     const run = await frontDoor(made, []);

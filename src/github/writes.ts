@@ -140,7 +140,7 @@ export const commentEditArgs = ({ repo, commentId, body }: CommentUpdate): strin
  * A repo owner's token can edit anyone's comment, so authorship is checked here rather than left to GitHub.
  */
 export const assertOwnComment = (author: string, login: string, commentId: number): void => {
-  if (author.toLowerCase() !== login.toLowerCase()) {
+  if (!author || author.toLowerCase() !== login.toLowerCase()) {
     throw new Error(`Comment ${commentId} was written by ${author}, not ${login}: only your own comments are edited.`);
   }
 };
