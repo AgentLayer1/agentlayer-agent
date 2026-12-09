@@ -68,36 +68,58 @@ describe('codex_setup tool', () => {
       rmSync(CODEX, { recursive: true, force: true });
     });
 
-    const setup = async () => {
+    const setup = async (input: { refreshPluginCopy?: boolean } = { refreshPluginCopy: true }) => {
       const tool = tools.find((item) => item.name === 'codex_setup');
       if (!tool) {
         throw new Error('codex_setup is not registered');
       }
       rmSync(LOG, { force: true });
-      return (await tool.handler({})) as {
+      return (await tool.handler(input)) as {
         ok: boolean;
         message: string;
-        copyRefresh?: { command: string; ok: boolean }[];
+        copyRefresh?: { command: string; status: string }[];
       };
     };
+
+    test('leaves the copy alone unless the caller asks for the refresh, as a pack walk does', async () => {
+      const result = await setup({});
+      expect(result.ok).toBe(true);
+      expect(existsSync(LOG)).toBe(false);
+      expect(result.copyRefresh).toBeUndefined();
+    });
 
     test('removes and adds the plugin again, and says so', async () => {
       const result = await setup();
       expect(result.ok).toBe(true);
       expect(readFileSync(LOG, 'utf-8')).toBe(`plugin remove ${id}\nplugin add ${id}\n`);
-      expect(result.copyRefresh?.map((step) => step.ok)).toEqual([true, true]);
+      expect(result.copyRefresh?.map((step) => step.status)).toEqual(['ok', 'ok']);
       expect(result.message).toContain('was refreshed');
     });
 
-    test('a step that fails stops the refresh and names the command to run', async () => {
+    test('a step that fails stops the rest, and the message names every command left to run', async () => {
       writeFileSync(resolve(CODEX, 'FAIL'), '');
       const result = await setup();
       expect(result.ok).toBe(true);
-      expect(result.copyRefresh?.map((step) => [step.command, step.ok])).toEqual([
-        [`codex plugin remove ${id}`, true],
-        [`codex plugin add ${id}`, false]
+      expect(result.copyRefresh?.map((step) => [step.command, step.status])).toEqual([
+        [`codex plugin remove ${id}`, 'ok'],
+        [`codex plugin add ${id}`, 'failed']
       ]);
-      expect(result.message).toContain(`stopped at \`codex plugin add ${id}\``);
+      expect(result.message).toContain(`run \`codex plugin add ${id}\` yourself`);
+    });
+
+    test('a step after a failed one is listed as skipped, never run', async () => {
+      writeFileSync(
+        resolve(CODEX, 'config.toml'),
+        `[marketplaces.market]\nsource_type = "git"\nsource = "acme/plugins"\n\n[plugins."${id}"]\nenabled = true\n`
+      );
+      writeFileSync(
+        resolve(BIN, 'codex'),
+        `#!/bin/sh\necho "$*" >> '${LOG}'\n[ "$2" = marketplace ] && exit 1\nexit 0\n`
+      );
+      const result = await setup();
+      expect(readFileSync(LOG, 'utf-8')).toBe('plugin marketplace upgrade market\n');
+      expect(result.copyRefresh?.map((step) => step.status)).toEqual(['failed', 'skipped', 'skipped']);
+      expect(result.message).toContain(`then \`codex plugin add ${id}\` yourself`);
     });
   });
 });

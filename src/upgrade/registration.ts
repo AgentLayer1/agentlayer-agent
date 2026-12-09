@@ -248,8 +248,8 @@ export const checkRegistration = ({
           kind: 'stale-copy',
           detail:
             changed > 0
-              ? `Codex's copy of ${id} is ${version} like this plugin, but ${changed} of its skill files differ from this checkout's, so Codex sessions here read older skills than the code they run.`
-              : `Codex's copy of ${id} is ${cached.join(', ')}, and this plugin is ${version}, so Codex sessions here read older skills than the code they run.`,
+              ? `Codex's copy of ${id} is ${version} like this plugin, but ${changed} of its skill files differ from this checkout's, so Codex sessions here read older skills than the code they run; the next upgrade refreshes it.`
+              : `Codex's copy of ${id} is ${cached.join(', ')}, and this plugin is ${version}, so Codex sessions here read older skills than the code they run; the next upgrade refreshes it.`,
           commands: steps.map((step) => step.join(' ')),
           steps
         }

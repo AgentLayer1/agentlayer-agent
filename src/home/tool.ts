@@ -13,11 +13,11 @@ import { WIRING, WIRING_WRITE, wiringTarget } from '@/hooks/policy';
 import { historyStatus, restorePointer, setupHistory } from '@/home/history';
 import { SERVES_FROM_ROOTS } from '@/home/roots';
 import { codexHost } from '@/hosts/codex';
-import { checkRegistration } from '@/upgrade/registration';
 import { resolvedPath } from '@/shared/paths';
 import { runGroup } from '@/shared/process-group';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { writeFileAtomic } from '@/shared/utils';
+import { checkRegistration } from '@/upgrade/registration';
 import { existsSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { z } from 'zod';
@@ -55,7 +55,8 @@ export const writeWiring = (path: string, content: string): WiringWrite => {
 
 interface RefreshStep {
   command: string;
-  ok: boolean;
+  /** `skipped` once an earlier step failed. */
+  status: 'ok' | 'failed' | 'skipped';
   output: string;
 }
 
@@ -65,12 +66,12 @@ interface SetupResult {
   report?: unknown;
   stderr?: string;
   message: string;
-  /** The commands run to bring Codex's copy of the plugin current, in order, stopping at the first that failed. */
+  /** The commands that bring Codex's copy of the plugin current, in order, each with how it went. */
   copyRefresh?: RefreshStep[];
 }
 
-/** A copy carries the plugin's dependencies too, so taking it can outlast a quick command. */
-const REFRESH_TIMEOUT_MS = 300_000;
+/** A copy carries the plugin's dependencies, so a step gets minutes; three and the wiring fit Codex's 600-second call. */
+const REFRESH_STEP_TIMEOUT_MS = 150_000;
 
 /**
  * Codex runs the skills from its own copy of the plugin, which it never refreshes, so a stale one is replaced the way
@@ -82,24 +83,34 @@ const refreshCodexCopy = async (): Promise<RefreshStep[]> => {
     .flatMap((finding) => finding.steps ?? []);
   return steps.reduce<Promise<RefreshStep[]>>(async (done, step) => {
     const ran = await done;
-    if (ran.some((each) => !each.ok)) {
-      return ran;
-    }
     const command = step.join(' ');
-    const result = await runGroup(step, { cwd: FOLDERS.HOME, timeoutMs: REFRESH_TIMEOUT_MS }).then(
-      (proc) => ({ command, ok: !proc.stopped && proc.exitCode === 0, output: (proc.stderr || proc.stdout).trim() }),
-      (err: unknown) => ({ command, ok: false, output: err instanceof Error ? err.message : String(err) })
+    if (ran.some((each) => each.status !== 'ok')) {
+      return [...ran, { command, status: 'skipped', output: '' }];
+    }
+    return runGroup(step, { cwd: FOLDERS.HOME, timeoutMs: REFRESH_STEP_TIMEOUT_MS }).then(
+      (proc): RefreshStep[] => [
+        ...ran,
+        {
+          command,
+          status: !proc.stopped && proc.exitCode === 0 ? 'ok' : 'failed',
+          output: proc.stopped
+            ? `stopped (${proc.stopped}) after ${Math.round(proc.seconds)} s`
+            : (proc.stderr || proc.stdout).trim().slice(-500)
+        }
+      ],
+      (err: unknown): RefreshStep[] => [
+        ...ran,
+        { command, status: 'failed', output: err instanceof Error ? err.message : String(err) }
+      ]
     );
-    return [...ran, { ...result, output: result.output.slice(-500) }];
   }, Promise.resolve([]));
 };
 
 const refreshMessage = (steps: RefreshStep[]): string => {
-  const failed = steps.find((step) => !step.ok);
-  if (failed === undefined) {
-    return steps.length > 0 ? " Codex's copy of the plugin was refreshed." : '';
-  }
-  return ` Refreshing Codex's copy of the plugin stopped at \`${failed.command}\`; run that and every step after it yourself, or Codex sessions read old skills (or none, after a remove).`;
+  const left = steps.filter((step) => step.status !== 'ok').map((step) => `\`${step.command}\``);
+  return left.length === 0
+    ? " Codex's copy of the plugin was refreshed."
+    : ` Refreshing Codex's copy of the plugin stopped; run ${left.join(', then ')} yourself, or Codex sessions read old skills (or none, after a remove).`;
 };
 
 const runCodexSetup = async (): Promise<SetupResult> => {
@@ -134,20 +145,23 @@ const runCodexSetup = async (): Promise<SetupResult> => {
   };
 };
 
-/**
- * The wiring, then Codex's copy of the plugin brought current: only the tool refreshes it, since a copy can take minutes.
- */
-const setupAndRefresh = async (): Promise<SetupResult> => {
+/** The wiring, then, when asked, Codex's copy of the plugin brought current, which can take minutes. */
+const setupAndRefresh = async (refreshPluginCopy: boolean): Promise<SetupResult> => {
   const setup = await runCodexSetup();
-  if (!setup.ok) {
+  if (!setup.ok || !refreshPluginCopy) {
     return setup;
   }
-  const copyRefresh = await refreshCodexCopy().catch((err: unknown): RefreshStep[] => [
-    { command: 'registration check', ok: false, output: err instanceof Error ? err.message : String(err) }
-  ]);
-  return copyRefresh.length === 0
-    ? setup
-    : { ...setup, message: `${setup.message}${refreshMessage(copyRefresh)}`, copyRefresh };
+  try {
+    const copyRefresh = await refreshCodexCopy();
+    return copyRefresh.length === 0
+      ? setup
+      : { ...setup, message: `${setup.message}${refreshMessage(copyRefresh)}`, copyRefresh };
+  } catch (err) {
+    return {
+      ...setup,
+      message: `${setup.message} Codex's copy of the plugin was not checked: ${err instanceof Error ? err.message : String(err)}.`
+    };
+  }
 };
 
 export const tools: ToolDef[] = [
@@ -201,9 +215,14 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'codex_setup',
     description:
-      "Generate or regenerate this home's Codex wiring (.codex/hooks.json, the MCP registration and permission profile in .codex/config.toml, and .codex/rules/agentlayer.rules) from the plugin checkout, the home's Claude settings, and the pack servers in its .mcp.json (the Xcode pack's xcode). Runs outside the Bash sandbox, which is what lets it write .codex/ from a Codex session. Called by init, upgrade, and the pack walks; returns the generator's report, whose hooks.changed means the operator must re-trust the hook entries in /hooks.",
-    inputSchema: {},
-    handler: async (): Promise<SetupResult> => setupAndRefresh()
+      "Generate or regenerate this home's Codex wiring (.codex/hooks.json, the MCP registration and permission profile in .codex/config.toml, .codex/rules/agentlayer.rules, and the plugin's agents in .codex/agents/) from the plugin checkout, the home's Claude settings, and the pack servers in its .mcp.json (the Xcode pack's xcode). Runs outside the Bash sandbox, which is what lets it write .codex/ from a Codex session. Called by init, upgrade, and the pack walks; returns the generator's report, whose hooks.changed means the operator must re-trust the hook entries in /hooks. With refreshPluginCopy, which the upgrade sets, it also brings Codex's own copy of the plugin current when it is stale (codex plugin remove, then add), listing each step in copyRefresh.",
+    inputSchema: {
+      refreshPluginCopy: z
+        .boolean()
+        .optional()
+        .describe("Also refresh Codex's copy of the plugin when it is stale; can take minutes. The upgrade sets it.")
+    },
+    handler: async ({ refreshPluginCopy }): Promise<SetupResult> => setupAndRefresh(refreshPluginCopy === true)
   }),
   // Only Antigravity's server learns its home from roots; Claude Code and Codex write the wiring with their own file
   // tools, which ask first, so offering it there would only be a way around that prompt.
