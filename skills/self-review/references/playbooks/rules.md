@@ -1,6 +1,6 @@
 # Rules pass
 
-The agent's instructions and the feedback loop: prune the prompt surface and memory, turn corrections into rules, and promote generic ones upstream.
+The agent's instructions and the feedback loop: prune the prompt surface and memory, turn corrections into rules, and promote generic ones upstream. A change to the loop's own mechanics is checked first against the options already rejected in [design](../design.md).
 
 ## Step 0 — Resolve paths and install mode
 

@@ -51,6 +51,13 @@ From inside Claude Code:
 
 After edits, run `/reload-plugins` inside Claude Code to pick up changes without restarting. New skills or hook scripts may require a full `/exit` and relaunch.
 
+- **Test an install in a throwaway config.** Point `CLAUDE_CONFIG_DIR` at a `mktemp -d` folder in its own terminal tab. A `marketplace add` against your real config clashes with the dev marketplace your own agents run from, and removing it pulls the plugin from every agent on it.
+- **Refreshing a client takes two steps.** `/plugin marketplace update <name>` refreshes the catalog only, and the installed plugin stays pinned until the plugin itself is updated, which happens only when `.claude-plugin/plugin.json`'s `version` changes. When a client stays stuck, uninstall and reinstall to force a clean fetch into a fresh cache folder.
+- **Never hard-code a cache path.** Installs land in `~/.claude/plugins/cache/<marketplace>/<plugin>/<version>`. Dropping `version` makes this worse, because the folder then falls back to the commit SHA, which changes on every push. `${CLAUDE_PLUGIN_ROOT}` resolves only in the plugin's own hooks and in a loaded `SKILL.md`. It is dead text in a user-settings hook. When a script must find the cache, take the newest folder (`ls -d …/*/ | sort -V | tail -1`): with several versions cached, a bare `*` glob makes zsh fail with "too many arguments" and makes bash pick the lowest.
+- **A deny glob can't start with `**` when the first folder in its path starts with a dot.** `permissions.deny` Read globs use gitignore matching, and there a leading `**` never enters a first path segment that starts with a dot, so `Read(**/.state/secrets/**)` matches nothing. Anchor at the filesystem root instead (`Read(//**/.state/secrets/**)`). The sandbox's `denyRead` uses a different matcher, so it takes the project-relative `.state/secrets`. Check a deny by being denied: a test that asserts the glob's text proves nothing.
+- **Bun ignores a changed `HOME`** (`os.homedir()` reads the real one), so a script that reads user config takes its folder as a parameter (`--claude-dir`), or its tests read the real files.
+- **PowerShell parses `@(Bareword, $x)` as an error**, since a bareword starts argument mode. A script's `$Script:X` is the same variable as its `-X` parameter. Run the Windows suite in PowerShell, because neither shows up from bash.
+
 ## Adding a new skill
 
 1. Create `skills/<your-skill>/SKILL.md` with frontmatter:
@@ -78,7 +85,64 @@ A skill that is part of the agent's standing capability set lives here in plugin
 
 In the `mcpServers` entry of `.claude-plugin/plugin.json`, `env` entries hold only host-owned interpolations (`${CLAUDE_PLUGIN_ROOT}`, `${CLAUDE_PLUGIN_DATA}`) or literal values. A server already inherits the session's environment, so never redeclare a user variable as `"X": "${X}"`.
 
+**Why some work lives in a tool.** The host's shell sandbox limits where a command can write and which hosts it can reach. The MCP server starts with the session as an ordinary process, outside that sandbox. So when a step must write where the sandbox refuses (another repo's `.git`, an install target), the fix is a tool, never a wider sandbox. When a write lands inside the allowlist (the home, `$TMPDIR`), plain shell is simpler.
+
+- **Never let a child process inherit the server's stdio.** A child that writes to the server's stdout corrupts the JSON-RPC stream. Capture its output and return it as data (`src/worktree/setup.ts`).
+- **Return structured results:** `{ ...fields, steps[] }`, where each step carries `ok` and the tail of its output. Callers then act on the signals instead of parsing prose.
+- **Take generic parameters, not special cases for one consumer.** A repo's quirk belongs in the caller's arguments (`extraInstalls: [subdir]`), not hard-coded in the shared tool.
+- **The dashboard redacts credentials by env key name** (`SECRET_KEY_RE` in `src/status/collect.ts`). A tool that adds a new credential prefix adds it to that pattern too, or a passwordless URL leaks onto the page.
+
 **Tests never touch a real agent home.** The root `bunfig.toml` preloads `src/test.ts`, which pins `AGENT_HOME` to a fresh throwaway tree for the whole run, so a suite that resolves a config path can't write into anyone's brain. A suite needing its own fixture home just sets `AGENT_HOME` (paths and secrets both resolve live, so import order doesn't matter) — save the preload's value and restore it afterwards rather than deleting the variable, or later suites fall back to resolving from cwd.
+
+## Writing a mod
+
+The mods in `mods/` run in-process in Claude Code, and `claude plugin test mods` tests them. The engine enforces most of these rules when a mod loads, and its test kit misses several of them, so a green test is not proof.
+
+- **A mod is a safety net, not a permission system.** A mod has the user's full permissions, and its `$.fs` and `$.process` calls bypass deny rules, so a plugin mod only ever denies or asks, never approves. Hard blocks stay in permission rules. A throwing hook fails open unless its `.catch` denies. Hooks have a 10-second budget. Organizations can allow managed mods only (`allowManagedModsOnly`).
+- **Every behaviour a mod enforces also lives in the manual or the CLI.** Mods draw nothing in `-p`, the SDK, IDE panels, cloud sessions or Remote Control, and other hosts have no mods at all.
+- **Context a mod injects stays stable within a session.** Otherwise every request pays full price for the prompt cache.
+- **One hooks module per plugin** (`hooks/claude.json` → `../mods/hooks/register.ts`). Features split by file, not by mod.
+- **One unmatched hook per event per module.** A second hook on the same event needs a matcher, which may be an object pattern with a RegExp on a field.
+- **Write `on(...)` at the call site.** `on` passes only to functions named at a file's top level or imported, never through an object. `$` is followed only into functions declared in the same file, never across an import or through a property or callback. Shared files hold the pure logic, and each feature file makes its own `$` calls.
+- **A state atom written with `update()` is declared in a `const` of the file that writes it.**
+- **Run the CLI from `$.session.root()`, not the session's cwd,** which a shell `cd` moves. Anything that needs Bun or the filesystem logic goes through `src/cli.ts … --json`.
+- **Command names:** a built-in name is refused. So is a name shared with one of the plugin's own skills, and that refusal throws inside `session.start`, which loses every command registered there. `src/contracts/mods.test.ts` fails on a clash.
+- **A registered tool's `result` is text or content blocks, never an object.** The live engine refuses an object, but the test kit accepts one, so return `JSON.stringify(payload)` and `JSON.parse` it in tests.
+- **Normalize every path a tool call names before comparing it.** Inputs carry `dir/.` and `a/../b`, and a fake keyed on exact strings hides the bug.
+- **`session.compact` doesn't always mean a compaction happened.** It also fires with trigger `precompute` and can come back `{ skip }`. Reset context-keyed state only on `manual`, `auto` or `plugin` with no skip.
+- **`$.prompt.submit` refuses text starting with `/`.** Use `$.command.run({ command })`, which Claude Code queues until the session is idle. From inside a hook, defer it with `$.clock.after(0, …)`, because the hook holds the turn.
+- **Session state starts empty after `/clear`.** `/clear` and `/resume` also change the session id, and `session.start` fires once per process. To follow "this running process", keep a token in a module variable and copy it into session state (`mods/heartbeat/heartbeat.tsx`).
+- **A refused `$.clock.every` period ends the interval silently,** and the test kit's mock clock can't simulate the refusal. A timer that must keep running needs a second clock that notices and restarts it.
+- **`$.agent.spawn` runs none of the plugin's own hooks,** so the spawned agent's id comes only from the spawn's answer. A `tool.call` handler can return `{ deny }` and sees `agentId`, which is how a mod scopes tools per agent. `omitClaudeMd` starts an agent without the home's manual.
+- **Env names passed to `$.env.get` must be string literals,** or `claude plugin validate` fails.
+
+**Code Mode is a separate feature, still unprobed with these mods.** Claude Code's experimental Code Mode runs model-written JavaScript that calls tools from one REPL call. Open questions: a scripted shell call may reach the guard as `cd 'app' && …` without the `cd` carrying over, which would make the guard false-positive. A hook's `result.context` may go to the script and not to the model. Whether `tool.call` fires for each scripted call is unverified. There are no plans for a Code Mode inside the MCP server, since it would run model-written code outside the sandbox.
+
+## Reading the web
+
+The threat: a context that holds private data, untrusted page text and a way out (a query, a URL) can be talked into leaking. Each piece of the design removes one of the three. Readers (`agents/researcher.md`, the heartbeat's scout) get only a code-checked brief and no home files. `web_read` (`src/browser/page.ts`) is the one guarded reader. Page text comes back wrapped as untrusted (`src/shared/untrusted.ts`). Model-written pages pass `src/shared/page-guard.ts`: a parsed check, plus a Content-Security-Policy.
+
+- **A reader that can also read files is a file reader.** Web-only tools and local tools stay separate tools.
+- **Two checks of one rule drift apart.** A case-insensitive schema over a case-sensitive path normaliser once let `HTTPS://../..` become a local path. Fix it with one code path, not a second guard.
+- **Check where a request lands, not what was asked for:** a public page can redirect to localhost.
+- **Still open:** DNS rebinding between `web_read`'s own lookup and the browser's, and the engineer skill's PR and sweep pages, which carry no CSP (they are code-built from structured data).
+
+## Hosts
+
+The home is the agent's identity and the host is replaceable. One harness-neutral `AGENTS.md`, plus a thin bridge per host, keeps the same home working on every host. A model is a setting inside a host, so a new model costs a settings file and an eval, and a new host costs an adapter (`src/hosts/`). Native packages go to the frontier labs' own harnesses, since each lab tunes its harness to its own model. Open-weight models run through Claude Code behind `ANTHROPIC_BASE_URL`, which Anthropic calls unsupported: fine for evals, weak as a promise to customers. OpenCode is out, because its in-process plugin API already broke once. Without it every host is a shell-hook host. The long tail of editors loads Agent Plugins, which carries skills and MCP servers only, with no context, capture or guard.
+
+- **Claude Code keeps its bridge** (`.claude/CLAUDE.md`), even though it can fall back to `AGENTS.md`. Dropping the bridge would push `@` imports into the neutral manual, where Codex renders them as literal text, and would tie boot to a user setting and a host version.
+- **A code repo's manual loads on demand.** No Claude Code mechanism loads an added directory's `CLAUDE.md` lazily: `additionalDirectories` grants file access only, a home rule's `paths:` glob didn't fire inside an added directory, and the shell-env flag plus `--add-dir` loads it eagerly at launch. So the manual's read-on-demand list names the repo's `AGENTS.md`.
+- **A reviewer model is not an ask-list.** Codex's `auto_review` is a classifier and once refused an ordinary commit and a push the operator had named. The deterministic equivalent is the rules file `codex_setup` writes, plus a human.
+- **A host's own config folder stays read-only to the agent,** because an agent that can rewrite its config can lift its own denies. That is why wiring is written by MCP tools (`codex_setup`, `wiring_write`).
+- **Approval-gated tools prompt through each host's own rules,** not MCP elicitation. Elicitation has had reports of being auto-rejected or silently declined on Codex, conflicting reports on Antigravity, and would mean two prompts per call. MCP server `instructions` are left unset: the skills already name the tools, and the text would cost every session.
+- **Open for Codex:** no `tool_timeout_sec` (it defaults to 60 s); the `.codex-plugin` `interface` block lacks `logo`, `brandColor` and the policy URLs, and its `shortDescription` is over 30 characters; `SessionEnd` is capped at 3 s, where an async `Stop` capture would be safer; Codex runs skills from a version-keyed cache while hooks and MCP run the live checkout.
+- **Open for local models:** a session against a local model behind Claude Code keeps every hook, skill and rule. What it risks is on the model's side: reliable tool calls across the full tool list, a context window big enough for the home, and the features Anthropic serves (web search, caching, the auto-mode classifier). The proposed test is a throwaway home that finishes a real `sync`.
+
+## Sessions and the brain
+
+- **Join on identities that survive reboots and resumes:** the session id, and a host's panel UUID. Never use recyclable keys: tty names, surface numbers, title glyphs, or a verdict that outlives its evidence. Prefer the host's structured records to rebuilding state from transcripts.
+- **Capture is lossless, compile is editorial, and the session tail is short-term recall.** Keep the three apart. A just-in-time compile at session start was built and then removed: one day's file needed several long model passes, and its lock blocked every new session for minutes. The fix was a bounded tail read straight from the day file (`SESSION_TAIL_BYTES` in `src/config.ts`), not a new cache.
 
 ## Refreshing the demo dashboard
 
@@ -159,6 +223,15 @@ The preview draws `src/cmux/preview/showcase.ts`: three made-up agents (🐙 Opp
 - with `--window-demo`, made-up workspaces and two groups in that window's left sidebar and a mock chat in its terminal (`demo.ts`), then the whole window as `cmux-workstation.png`.
 
 Every command names that window, except `workspace-group create`, which runs inside it. It closes the window at the end, so no other window, workspace or group is touched. The one exception is the appearance: cmux has a single one for the whole app, so the run sets `app.appearance` in `~/.config/cmux/cmux.json` to dark, then light (light shots end in `-light`), and every cmux window follows for those seconds. The file is put back byte for byte at the end, on Ctrl-C too (`src/cmux/preview/appearance.ts`), and a file that isn't valid JSON stops the run before anything is written. `png.ts` and `window.ts` are copies of cmux-custom-manager's `preview/`, kept in step by hand.
+
+What cmux allows, probed on 0.65.2:
+
+- **The sidebar can't read files or reach the network.** It sees only cmux's own data plus what the plugin writes into its JS file. With no state or push API, every rewrite reloads it from scratch, so `lifecycle.ts` writes only when the data changed, never on a timer.
+- **No `LazyVStack`.** It becomes a native node that captures the scroll wheel over its own area. Long lists stay `VStack`, with less drawn per row.
+- **Typing into a terminal concatenates onto a half-typed draft,** because a sidebar can't read a call's answer. Type only into a tab the code has tracked by its surface id, never into "the newest session", and check it isn't waiting on the operator first (`heartbeatWaiting`).
+- **Project actions** (`.cmux/cmux.json`) are one action per button. The documented `text` action is refused by the app, even though `cmux config validate` passes it.
+- **cmux's browser shows a `file://` link to `.md` as raw text** and can't `fetch` local files. Rendered markdown needs `markdown.open` from the sidebar.
+- **Probe cmux from a terminal inside cmux.** A sandboxed shell can be refused the socket (EPERM), while `cmux help` works there because it never connects, so a passing `help` proves nothing.
 
 ## PR conventions
 

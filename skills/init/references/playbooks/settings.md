@@ -254,6 +254,8 @@ Step 9 summary verbatim.
 
 **State the tradeoff in one line, not a lecture:** Instruction Poisoning is a genuine prompt-injection defense, and exempting the knowledge tree lowers it. The carve-out above excludes config, permission/auto-mode content, fabricated consent, cross-home writes, content leaving the home, and anything beyond per-file deletion, mirroring how the built-in `CLAUDE.md Content` exception handles the same risk. `claude auto-mode reset` removes the block entirely, so trying it is cheap and reversible.
 
+**`claude auto-mode critique` never returns an empty list.** It is an adversarial reviewer: stop iterating once its findings stop being structural (rules that resolve to nothing, a hard-rule bypass) and turn to phrasing. Run it with plain `claude`, not the `agent` launcher, whose per-home token can't serve commands that need the full login.
+
 Deny + ask + allow in project scope remains the entire lever init itself has, and it's the correct one.
 
 Baseline `sandbox` block to write when global `sandbox.enabled !== true`:
@@ -449,6 +451,8 @@ Concrete approach: `Read` the existing file (treat as `{}` if absent), build the
 **Why only the always-on core is granted here.** Plugin-bundled MCP tools register into the session regardless of permissions — `permissions.allow` only controls whether tool calls trigger a confirm prompt. The "always-on core" (`ping`, `capture`, `compile_*`, `knowledge_lint`, `task_*`, `links_rewrite`, `memory_prune`, `report_write`, `dashboard`, `attention_write`, `home_history`, `setup_worktree`, `video_frames`, `media_transcribe`, `run_upgrade`, `codex_setup`, `seed_scan`, `seed_export`, `packs_status`, `proposal_add`, `note_add`) needs no external config; the pack-gated tools need API keys or OAuth that only get set when the user opts into the matching pack. Granting them at init time would mean `settings.json` advertises packs the user never configured. Conditional grants keep `settings.json` an accurate audit trail.
 
 **`remove_worktree` is deliberately not granted.** It deletes a worktree (a destructive filesystem action), so it's left off the allow list on purpose — every call surfaces a confirm prompt the operator has to approve. Don't "fix" the asymmetry with `setup_worktree` by adding it here; the prompt is the safeguard.
+
+**`Skill(...)` rules match the skill's name, never its arguments.** `Skill(agentlayer:goals)` already covers `goals week interview`; `Skill(name *)` or `Skill(name:*)` is a prefix on the name, so it only widens to other skills whose names start the same way. Deny runs before allow, a leading `/` is stripped, and `skillOverrides` doesn't apply to plugin skills (manage those through `/plugin`). This was read from the host's minified source, not its docs, so a host update can change it.
 
 **Bucket model** (which flow writes which permissions):
 
