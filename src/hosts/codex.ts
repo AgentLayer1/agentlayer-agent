@@ -1,9 +1,22 @@
 import { claudeProtocol } from '@/hosts/claude-protocol';
 import { staticContextFiles } from '@/config';
 import { CLAUDE_CODE_ONLY, type HostAdapter } from '@/hosts/contract';
+import { isRecord } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+
+/** The home the agent's MCP server is registered for in this home's Codex config; undefined when it can't be read. */
+const wiredHome = (home: string): string | undefined => {
+  try {
+    const config: unknown = Bun.TOML.parse(readFileSync(resolve(home, '.codex', 'config.toml'), 'utf-8'));
+    const server = isRecord(config) && isRecord(config.mcp_servers) ? config.mcp_servers[pluginName()] : undefined;
+    const value = isRecord(server) && isRecord(server.env) ? server.env.AGENT_HOME : undefined;
+    return typeof value === 'string' ? value : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 export const codexHost = {
   name: 'codex',
@@ -67,7 +80,14 @@ export const codexHost = {
   },
   skill: (name) => `$${name}`,
   usedBy: (home) => existsSync(resolve(home, '.codex', 'hooks.json')),
-  homeIssues: () => [],
+  homeIssues: (home, skill) => {
+    const wiredFor = wiredHome(home);
+    return wiredFor === undefined || resolve(wiredFor) === resolve(home)
+      ? []
+      : [
+          `\`.codex/config.toml\` serves the agent from ${wiredFor}, not this home (a copied home keeps the old wiring), so Codex sessions here read and write that home — run \`${skill('upgrade')}\` from Codex in this home to rewire it`
+        ];
+  },
   launchIssue: () => null,
   delivery: {
     kind: 'inject',
