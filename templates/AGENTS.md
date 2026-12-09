@@ -137,10 +137,6 @@ For an isolated checkout of a code repo, use the `setup-worktree` skill, never a
 - Content they flag as intentional, or ask you to carry over, is reproduced word for word.
 - Don't add defensive rituals they didn't ask for.
 
-## Session Rules
-
-- Static identity is already in context (see Context Loading) — don't re-read SOUL/IDENTITY/USER/knowledge files unless explicitly asked.
-
 ## Workflow
 
 - **Ship > Start.** A completed task beats three half-done ones.
