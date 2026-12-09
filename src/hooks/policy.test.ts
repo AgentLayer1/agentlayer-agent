@@ -131,7 +131,10 @@ describe('files', () => {
   });
 
   test('a deny beats an ask, and the wiring stays refused whatever asks', () => {
-    const asking = { ...settings, permissions: { ...settings.permissions, ask: ['Edit(./.claude/**)', 'Read(./private/**)'] } };
+    const asking = {
+      ...settings,
+      permissions: { ...settings.permissions, ask: ['Edit(./.claude/**)', 'Read(./private/**)'] }
+    };
     expect(verdict({ kind: 'read', path: 'private/notes.md' }, { settings: asking })).toBe('deny');
     expect(verdict({ kind: 'write', path: '.claude/settings.json' }, { settings: asking })).toBe('deny');
   });
