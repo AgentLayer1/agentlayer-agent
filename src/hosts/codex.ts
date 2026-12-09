@@ -1,6 +1,6 @@
 import { claudeProtocol } from '@/hosts/claude-protocol';
 import { staticContextFiles } from '@/config';
-import { CLAUDE_CODE_ONLY, type HostAdapter } from '@/hosts/contract';
+import { CLAUDE_CODE_ONLY, resultReply, type HostAdapter } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
 import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
@@ -21,27 +21,43 @@ const wiredHome = (home: string): string | undefined => {
 /** Far more than a rollout's first record holds (about 30 KB, its instructions included). */
 const META_BYTES = 256 * 1024;
 
+/** A rollout's first line, read without the rest of a file that grows with the session. */
+const firstLine = (path: string): string => {
+  const handle = openSync(path, 'r');
+  try {
+    const head = Buffer.alloc(META_BYTES);
+    const read = readSync(handle, head, 0, META_BYTES, 0);
+    const end = head.subarray(0, read).indexOf(10);
+    return head.subarray(0, end === -1 ? read : end).toString('utf-8');
+  } finally {
+    closeSync(handle);
+  }
+};
+
 /**
- * A subagent's rollout, a spawned thread or Codex's guardian review, opens with a session_meta whose source names it
- * one; the operator's own threads name the CLI or the editor.
+ * A thread a subagent runs, a spawned one or Codex's guardian review, from its rollout's session_meta: its source names a
+ * subagent, or its thread_source names the parent or says `subagent`. The operator's own name the CLI or the editor.
  */
+export const isSubagentThread = (meta: Record<string, unknown>): boolean =>
+  (isRecord(meta.source) && 'subagent' in meta.source) ||
+  isRecord(meta.thread_source) ||
+  meta.thread_source === 'subagent';
+
+/** A rollout that opens with a subagent's session_meta. */
 const isSubagentRollout = (path: string | undefined): boolean => {
   if (!path) {
     return false;
   }
   try {
-    const handle = openSync(path, 'r');
-    const head = Buffer.alloc(META_BYTES);
-    const read = readSync(handle, head, 0, META_BYTES, 0);
-    closeSync(handle);
-    const record: unknown = JSON.parse(head.subarray(0, read).toString('utf-8').split('\n')[0] ?? '');
-    return isRecord(record) && isRecord(record.payload) && isRecord(record.payload.source)
-      ? 'subagent' in record.payload.source
-      : false;
+    const record: unknown = JSON.parse(firstLine(path));
+    return isRecord(record) && isRecord(record.payload) && isSubagentThread(record.payload);
   } catch {
     return false;
   }
 };
+
+/** The name a plugin agent goes by as one of the home's Codex custom agents, which the Codex wiring writes. */
+export const codexAgentName = (agent: string, plugin = pluginName()): string => `${plugin}_${agent}`.replace(/-/g, '_');
 
 export const codexHost = {
   name: 'codex',
@@ -63,7 +79,7 @@ export const codexHost = {
     },
     skills: {
       level: 'partial',
-      note: 'Codex runs its own copy, which lags the plugin until it is re-added; this check names the refresh when it does'
+      note: 'Codex runs its own copy, which lags the plugin until it is re-added; hosts status names the refresh when it does'
     },
     agents: {
       level: 'partial',
@@ -100,7 +116,8 @@ export const codexHost = {
     ),
   launchDir: () => undefined,
   terminal: () => false,
-  captureReply: 'json',
+  // A Stop hook's reply is read as instructions for the turn, and `{}` is the one that asks for nothing.
+  captureReply: (result, mode) => (mode === 'turn-end' ? { stdout: '{}\n', code: 0 } : resultReply(result)),
   recordsConversations: false,
   guard: { cdCarries: false, powershellOn: (platform) => platform === 'win32' },
   floor: {
@@ -131,8 +148,8 @@ export const codexHost = {
         "in Plan mode, `request_user_input`, which returns the answer as its result, so carry on; otherwise, and for a multi-select question, ask in chat (the question, then numbered options with the recommended one first), then end your turn and wait for the answer. Not `request_user_input_async`: Codex dismisses its card when your turn's final message renders",
       subagent:
         "this host's subagent tool if it offers one (`spawn_agent`); otherwise do each part yourself, one after another, to the same output contract",
-      reviewAgent: `the \`${pluginName()}_pr_reviewer\` custom agent`,
-      researchAgent: `the \`${pluginName()}_researcher\` custom agent`,
+      reviewAgent: `the \`${codexAgentName('pr-reviewer')}\` custom agent`,
+      researchAgent: `the \`${codexAgentName('researcher')}\` custom agent`,
       unsavedAsk: 'offer follow-ups as `$ask <question>` lines; a chat reply is saved',
       skill: '`$<name>`, the same skill run the way this host runs one',
       webSearch: "this host's web search, or the agent's `web_search` tool",

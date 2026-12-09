@@ -1,3 +1,4 @@
+import { isSubagentThread } from '@/hosts/codex';
 import { HOST_NAMES, type HostName } from '@/hosts/contract';
 import { resumeCommand } from '@/hosts/resume';
 import { EXTRACTORS } from '@/hosts/transcripts';
@@ -299,11 +300,10 @@ const readCodex = (path: string, titles: Map<string, string>, scopes: readonly s
   if (!isRecord(meta)) {
     return unread(records.length === 0 ? 'unreadable' : 'no session_meta record');
   }
-  // A subagent's thread names its parent in `thread_source`, or only says `subagent`; the operator's own say `user`, or
-  // carry no `thread_source` at all from Codex versions before the field.
-  if (isRecord(meta.thread_source) || meta.thread_source === 'subagent') {
+  if (isSubagentThread(meta)) {
     return null;
   }
+  // The operator's own threads say `user`, or carry no `thread_source` at all from Codex versions before the field.
   if (meta.thread_source !== undefined && meta.thread_source !== 'user') {
     return unread(`thread_source is ${JSON.stringify(meta.thread_source)}, not "user"`);
   }
@@ -376,11 +376,10 @@ const antigravityTitles = (store: string): Map<string, string> => {
         db
           .query("select conversation_id, title from conversation_summaries where title != ''")
           .all()
-          .flatMap((row) =>
-            isRecord(row) && text(row.conversation_id) && text(row.title)
-              ? [[String(row.conversation_id), String(row.title)] as const]
-              : []
-          )
+          .flatMap((row) => {
+            const [id, title] = isRecord(row) ? [text(row.conversation_id), text(row.title)] : [];
+            return id && title ? [[id, title] as const] : [];
+          })
       );
     } finally {
       db.close();

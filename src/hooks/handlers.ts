@@ -5,7 +5,14 @@
  */
 import { FOLDERS, isInitialized } from '@/config';
 import { hookStdin } from '@/hooks/stdin';
-import { HOST_NAMES, isHostName, type HookPayload, type HookReply, type HostAdapter } from '@/hosts/contract';
+import {
+  HOST_NAMES,
+  isHostName,
+  resultReply,
+  type HookPayload,
+  type HookReply,
+  type HostAdapter
+} from '@/hosts/contract';
 import { DEFAULT_HOST, hostNamed } from '@/hosts/registry';
 import { CLI_COMMAND } from '@/shared/naming';
 import { log as baseLog } from '@/shared/log';
@@ -207,14 +214,5 @@ export const runSessionCapture = async (flag: Flag): Promise<number> => {
   if (mode === 'session-end') {
     await drainOpenConversations().catch((err: unknown) => log.error('open conversations not drained', err));
   }
-  if (host?.captureReply !== 'envelope') {
-    // A turn's end answers the host's Stop event, which reads any reply as instructions for the turn.
-    console.log(mode === 'turn-end' && host ? '{}' : JSON.stringify(result, null, 2));
-    return 0;
-  }
-  if (result.saved && mode === 'pre-compact') {
-    const systemMessage = `💾 Saved ${result.turns} turn${result.turns === 1 ? '' : 's'} to ${result.filename}`;
-    process.stdout.write(JSON.stringify({ systemMessage, hookSpecificOutput: { hookEventName: 'PreCompact' } }));
-  }
-  return 0;
+  return emit(host ? host.captureReply(result, mode) : resultReply(result));
 };

@@ -44,7 +44,16 @@ export const claudeHost: HostAdapter = {
   launchDir: () => env('CLAUDE_PROJECT_DIR'),
   delivery: { kind: 'import' },
   terminal: () => env('CLAUDE_CODE_ENTRYPOINT') === 'cli',
-  captureReply: 'envelope',
+  captureReply: (result, mode) =>
+    result.saved && mode === 'pre-compact'
+      ? {
+          stdout: JSON.stringify({
+            systemMessage: `💾 Saved ${result.turns} turn${result.turns === 1 ? '' : 's'} to ${result.filename}`,
+            hookSpecificOutput: { hookEventName: 'PreCompact' }
+          }),
+          code: 0
+        }
+      : { code: 0 },
   recordsConversations: false,
   guard: { cdCarries: true, powershellOn: () => false },
   floor: {

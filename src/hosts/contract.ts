@@ -1,5 +1,6 @@
 import type { SessionStartResult } from '@/hooks/session-start';
 import type { DialectTerm } from '@/hosts/dialect';
+import type { CaptureMode, CaptureSessionResult } from '@/knowledge/session-capture';
 
 /**
  * Every host the plugin runs inside. A name is stored in installed homes' hook commands, in day-file headers and
@@ -35,6 +36,12 @@ export const CAPABILITIES = [
 export type Capability = (typeof CAPABILITIES)[number]['id'];
 
 export type Support = { level: 'yes' } | { level: 'partial' | 'no'; note: string };
+
+/** A capture's result as JSON, the answer a host that reads none gets, for the log of whoever ran it. */
+export const resultReply = (result: CaptureSessionResult): HookReply => ({
+  stdout: `${JSON.stringify(result, null, 2)}\n`,
+  code: 0
+});
 
 /** What only Claude Code can do, for every other host's capability table. */
 export const CLAUDE_CODE_ONLY = {
@@ -169,9 +176,9 @@ export interface HostAdapter {
    */
   terminal: () => boolean;
   /**
-   * How a session capture answers the hook: a host envelope, or the raw result as JSON.
+   * How a session capture answers the hook that ran it.
    */
-  captureReply: 'envelope' | 'json';
+  captureReply: (result: CaptureSessionResult, mode: CaptureMode) => HookReply;
   /**
    * The host has no session-end event, so its hooks record each conversation for the drain to save.
    */

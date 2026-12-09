@@ -5,7 +5,6 @@
  *
  * Usage: registration-check.ts --home <dir> [--plugin-root <dir>] [--claude-dir <dir>] [--codex-dir <dir>] [--gemini-dir <dir>]
  */
-import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { PLUGIN_SOURCE_ROOT } from '../../../src/shared/naming';
 import { checkRegistration } from '../../../src/upgrade/registration';
@@ -23,11 +22,15 @@ if (!home) {
   process.exit(2);
 }
 
+const dir = (name: string): string | undefined => {
+  const value = flag(name);
+  return value === undefined ? undefined : resolve(value);
+};
 const report = checkRegistration({
   home: resolve(home),
   pluginRoot: resolve(flag('plugin-root') ?? PLUGIN_SOURCE_ROOT),
-  claudeDir: resolve(flag('claude-dir') ?? resolve(homedir(), '.claude')),
-  codexDir: resolve(flag('codex-dir') ?? resolve(homedir(), '.codex')),
-  geminiDir: resolve(flag('gemini-dir') ?? resolve(homedir(), '.gemini'))
+  claudeDir: dir('claude-dir'),
+  codexDir: dir('codex-dir'),
+  geminiDir: dir('gemini-dir')
 });
 process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

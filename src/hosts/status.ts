@@ -4,8 +4,6 @@ import { HOSTS } from '@/hosts/registry';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { binaryOf, checkHosts, type HostStatus } from '@/upgrade/hosts';
 import { checkRegistration } from '@/upgrade/registration';
-import { homedir } from 'node:os';
-import { resolve } from 'node:path';
 
 export type Integration = 'ready' | 'needs-you' | 'not-set-up' | 'not-installed';
 
@@ -67,15 +65,8 @@ const NO_REGISTRATION: Registration = { findings: [], warnings: [] };
 
 /** The upgrade's registration check, the same one its preflight script runs. */
 const readRegistration = (home: string): Registration => {
-  const user = homedir();
   try {
-    const report = checkRegistration({
-      home,
-      pluginRoot: PLUGIN_SOURCE_ROOT,
-      claudeDir: resolve(user, '.claude'),
-      codexDir: resolve(user, '.codex'),
-      geminiDir: resolve(user, '.gemini')
-    });
+    const report = checkRegistration({ home, pluginRoot: PLUGIN_SOURCE_ROOT });
     // The home's Claude settings name a plugin id the upgrade renames itself.
     const renames = Object.values(report.settings).map((flip) => ({
       host: 'claude',

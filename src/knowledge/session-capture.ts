@@ -343,7 +343,9 @@ const createConversation = async (sessionId: string, conversation: OpenConversat
   try {
     await link(draft, target);
   } catch (err) {
-    if (errorCode(err) !== 'EEXIST') throw err;
+    if (errorCode(err) !== 'EEXIST') {
+      throw err;
+    }
   } finally {
     await rm(draft, { force: true });
   }
@@ -352,7 +354,9 @@ const createConversation = async (sessionId: string, conversation: OpenConversat
 const splitSharedList = async (): Promise<void> => {
   const shared = resolve(conversationsDir(), SHARED_LIST);
   const parsed: unknown = await readFile(shared, 'utf-8').then(JSON.parse, () => null);
-  if (!isRecord(parsed)) return;
+  if (!isRecord(parsed)) {
+    return;
+  }
   await Promise.all(
     Object.entries(parsed).flatMap(([sessionId, conversation]) =>
       isConversation(conversation) ? [createConversation(sessionId, conversation)] : []
@@ -434,7 +438,9 @@ export async function drainOpenConversations(now = Date.now()): Promise<void> {
     await Promise.all(
       seen.map(async ({ sessionId, conversation, file }) => {
         // A transcript that can't be read for another reason (a permission, a slow mount) keeps its record.
-        if (file === null) return;
+        if (file === null) {
+          return;
+        }
         const ackedSize = acked.get(sessionId) ?? conversation.ackedSize;
         if (file === 'gone' || (ackedSize === file.size && now - file.mtimeMs >= RETIRE_MS)) {
           await rm(conversationFile(sessionId), { force: true });

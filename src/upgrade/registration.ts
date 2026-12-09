@@ -7,8 +7,10 @@
 import { entriesOf, namesCheckout } from '@/hosts/antigravity';
 import { codexHost } from '@/hosts/codex';
 import type { HostName } from '@/hosts/contract';
+import { isRecord } from '@/shared/json-block';
 import { listDirs } from '@/shared/text';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 
 /** Where consumers install from, and the marketplace repos that name replaced. */
@@ -42,9 +44,10 @@ export interface RegistrationReport {
 export interface RegistrationDirs {
   home: string;
   pluginRoot: string;
-  claudeDir: string;
-  codexDir: string;
-  geminiDir: string;
+  /** Each host's own folder, the user's by default. */
+  claudeDir?: string;
+  codexDir?: string;
+  geminiDir?: string;
 }
 
 interface ClaudeMarketplace {
@@ -55,8 +58,6 @@ interface CodexConfig {
   marketplaces?: Record<string, { source_type?: string; source?: string }>;
   plugins?: Record<string, unknown>;
 }
-
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 /** The markdown under a folder, by path relative to it: what a host reads of a skill. */
 const markdownUnder = (dir: string): string[] =>
@@ -74,9 +75,9 @@ const differingText = (copy: string, source: string): number =>
 export const checkRegistration = ({
   home,
   pluginRoot,
-  claudeDir,
-  codexDir,
-  geminiDir
+  claudeDir = resolve(homedir(), '.claude'),
+  codexDir = resolve(homedir(), '.codex'),
+  geminiDir = resolve(homedir(), '.gemini')
 }: RegistrationDirs): RegistrationReport => {
   const warnings: string[] = [];
   /** A host registry or home file; one that does not parse is reported, not fatal. */

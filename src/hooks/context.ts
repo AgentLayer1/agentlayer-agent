@@ -551,9 +551,9 @@ async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAUL
     ]);
   }
 
-  const layout = HOSTS.filter((each) => each.name === host.name || each.usedBy(FOLDERS.HOME)).flatMap((each) =>
-    each.homeIssues(FOLDERS.HOME, skill)
-  );
+  // The hosts this home is wired for, and the session's own.
+  const inPlay = requiredHosts(FOLDERS.HOME, [host.name]);
+  const layout = HOSTS.filter((each) => inPlay.has(each.name)).flatMap((each) => each.homeIssues(FOLDERS.HOME, skill));
   if (layout.length > 0) {
     warn('manual layout', 'needs upgrade', [
       '## ⚠️ Operating manual layout',
@@ -591,7 +591,7 @@ async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAUL
     ]);
   }
 
-  const hosts = hostIssues(checkHosts(requiredHosts(FOLDERS.HOME, [host.name])));
+  const hosts = hostIssues(checkHosts(inPlay));
   if (hosts.length > 0) {
     warn('host versions', 'update the host', [
       '## ⚠️ Host versions',

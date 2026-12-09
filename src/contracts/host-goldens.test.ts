@@ -502,6 +502,18 @@ describe.skipIf(!POSIX_GIT)('session capture, per host', () => {
     expect({ ...run, days: dayFiles(home) }).toMatchSnapshot();
   });
 
+  test('an Antigravity Stop that saves the turns answers with nothing, which its runner reads as a pass', () => {
+    const home = makeHome('initialized');
+    const stdin = antigravityPayload(home, { hookEventName: 'Stop', transcriptPath: antigravityTranscript(home, 10) });
+    const run = cli(
+      home,
+      ['session-capture', '--mode=turn-end', '--hook-protocol=antigravity', '--home-from-payload'],
+      { stdin, asPlugin: true }
+    );
+    expect(run).toMatchObject({ stdout: '', exit: 0 });
+    expect(dayFiles(home)).not.toBe('');
+  });
+
   test('an Antigravity Stop the hook cannot read ends quietly, as a refusal would block the turn', () => {
     const home = makeHome('initialized');
     const stop = (stdin: string): Pick<Run, 'stdout' | 'exit'> => {

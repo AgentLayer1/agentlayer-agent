@@ -1,5 +1,5 @@
 import { staticContextFiles } from '@/config';
-import { CLAUDE_CODE_ONLY, type HookPayload, type HostAdapter, type ToolCall } from '@/hosts/contract';
+import { CLAUDE_CODE_ONLY, resultReply, type HookPayload, type HostAdapter, type ToolCall } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
 import { nativeForm, resolvedPath, samePath } from '@/shared/paths';
@@ -289,7 +289,8 @@ export const antigravityHost = {
   }),
   launchDir: () => undefined,
   terminal: () => false,
-  captureReply: 'json',
+  // A Stop hook's reply can keep the turn going, and its runner reads a reply as a pass only when there is none.
+  captureReply: (result, mode) => (mode === 'turn-end' ? { code: 0 } : resultReply(result)),
   recordsConversations: true,
   guard: { cdCarries: false, powershellOn: (platform) => platform === 'win32' },
   floor: {
