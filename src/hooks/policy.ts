@@ -31,9 +31,11 @@ export interface PolicyContext {
   shell?: ShellDialect;
 }
 
+/** The one wiring entry that is a file, not a folder. */
+const MCP_FILE = '.mcp.json';
 /** What a home holds that the host's tools never write: the rules, and every host's wiring. */
-export const WIRING = ['.agents', '.claude', '.codex', '.mcp.json'];
-/** The agent's own tool that writes the wiring, asked about before every call whatever the home's rules say. */
+export const WIRING = ['.agents', '.claude', '.codex', MCP_FILE];
+/** The agent's own tool that writes the wiring: asked about before every call, whatever the home allows; a deny still refuses it. */
 export const WIRING_WRITE = 'wiring_write';
 const FROM_CLAUDE = 'Claude Code asks before this';
 const WRAPPERS = new Set(['command', 'env', 'exec', 'nice', 'nohup', 'sudo', 'time', 'timeout', 'xargs']);
@@ -139,7 +141,7 @@ const inWiring = (target: string, scope: Scope): boolean =>
 export const wiringTarget = (path: string, home: string): string | null => {
   const scope = scopeOf({ home, cwd: home, settings: {} });
   const target = scope.target(path);
-  const mcp = scope.canonical(scope.join(scope.home, '.mcp.json'));
+  const mcp = scope.canonical(scope.join(scope.home, MCP_FILE));
   return inWiring(target, scope) && scope.within(target, scope.home) && (target === mcp || !scope.within(target, mcp))
     ? target
     : null;

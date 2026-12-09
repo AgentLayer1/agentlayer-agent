@@ -23,7 +23,7 @@ import { BANNER_LINES } from '@/shared/persona';
 import { stripAnsi } from '@/shared/ansi';
 import { log as baseLog } from '@/shared/log';
 import { RUNTIME_DIR } from '@/shared/naming';
-import { readText, toLf } from '@/shared/text';
+import { toLf } from '@/shared/text';
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 
@@ -142,10 +142,10 @@ export async function sessionStart({
     if (!inject) {
       return { systemMessage: '\n' + banner, additionalContext: lane.context, hasIssues: lane.hasIssues };
     }
-    const block = (path: string, render: (name: string) => string): string => {
+    const block = (path: string, render: (name: string, raw: string) => string): string => {
       const name = relative(FOLDERS.HOME, path).split(sep).join('/');
       try {
-        return render(name);
+        return render(name, readFileSync(path, 'utf-8'));
       } catch (err) {
         log.error(`hook failed (${host.name}): ${name} unreadable`, err);
         return `<!-- ${AGENT_SLUG}: ${name} unreadable: ${err instanceof Error ? err.message : String(err)} -->`;
@@ -155,8 +155,8 @@ export async function sessionStart({
     const manualRest =
       readUpTo === undefined || !existsSync(FILES.AGENTS)
         ? ''
-        : block(FILES.AGENTS, (name) => {
-            const rest = manualOverflow(readFileSync(FILES.AGENTS, 'utf-8'), readUpTo);
+        : block(FILES.AGENTS, (name, raw) => {
+            const rest = manualOverflow(raw, readUpTo);
             return rest
               ? `<!-- file: ${name}, continued: ${host.title} reads only its first ${readUpTo} bytes itself, so this picks up a little before that cut -->\n${rest.trimEnd()}`
               : '';
@@ -166,7 +166,7 @@ export async function sessionStart({
       ...inject
         .files()
         .filter((path) => existsSync(path))
-        .map((path) => block(path, (name) => `<!-- file: ${name} -->\n${readText(path).trimEnd()}`))
+        .map((path) => block(path, (name, raw) => `<!-- file: ${name} -->\n${toLf(raw).trimEnd()}`))
     ].filter(Boolean);
     const additionalContext =
       [

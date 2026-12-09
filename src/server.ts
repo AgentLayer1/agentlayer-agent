@@ -42,7 +42,7 @@ const HOMELESS_OK = new Set(['ping', 'setup_worktree', 'list_worktrees', 'remove
 const ROOTS_WAIT_MS = 5_000;
 
 /** Pins the home the client's roots name, if one does; never throws, and gives up on a client that doesn't answer. */
-const readRoots = (): Promise<unknown> =>
+const readRoots = (): Promise<void> =>
   Promise.race([
     (async (): Promise<void> => {
       if (!server.server.getClientCapabilities()?.roots) {
