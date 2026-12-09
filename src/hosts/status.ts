@@ -1,9 +1,10 @@
 import type { HostAdapter } from '@/hosts/contract';
 import { SKILL_PREFIX } from '@/hosts/dialect';
 import { HOSTS } from '@/hosts/registry';
-import { isRecord, stringsOf } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { binaryOf, checkHosts, type HostStatus } from '@/upgrade/hosts';
+import { checkRegistration } from '@/upgrade/registration';
+import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 
 export type Integration = 'ready' | 'needs-you' | 'not-set-up' | 'not-installed';
@@ -64,39 +65,30 @@ export const viewOf = ({ host, cli, wired, issues }: HostFacts, registration: Re
 
 const NO_REGISTRATION: Registration = { findings: [], warnings: [] };
 
-/** The upgrade's registration check, run as the upgrade runs it, so both read one implementation. */
+/** The upgrade's registration check, the same one its preflight script runs. */
 const readRegistration = (home: string): Registration => {
-  const script = resolve(PLUGIN_SOURCE_ROOT, 'skills', 'upgrade', 'scripts', 'registration-check.ts');
-  const run = Bun.spawnSync([process.execPath, script, '--home', home], { stdout: 'pipe', stderr: 'pipe' });
-  if (run.exitCode !== 0) {
-    return { ...NO_REGISTRATION, warnings: [`The registration check failed: ${run.stderr.toString().trim()}`] };
+  const user = homedir();
+  try {
+    const report = checkRegistration({
+      home,
+      pluginRoot: PLUGIN_SOURCE_ROOT,
+      claudeDir: resolve(user, '.claude'),
+      codexDir: resolve(user, '.codex'),
+      geminiDir: resolve(user, '.gemini')
+    });
+    // The home's Claude settings name a plugin id the upgrade renames itself.
+    const renames = Object.values(report.settings).map((flip) => ({
+      host: 'claude',
+      detail: `The home's settings name ${flip.from}, which is now ${flip.to}; ${SKILL_PREFIX}upgrade renames it`,
+      commands: []
+    }));
+    return { findings: [...report.findings, ...renames], warnings: report.warnings };
+  } catch (err) {
+    return {
+      ...NO_REGISTRATION,
+      warnings: [`The registration check failed: ${err instanceof Error ? err.message : String(err)}`]
+    };
   }
-  const parsed: unknown = JSON.parse(run.stdout.toString());
-  if (!isRecord(parsed)) {
-    return NO_REGISTRATION;
-  }
-  const findings = Array.isArray(parsed.findings)
-    ? parsed.findings.flatMap((finding: unknown) =>
-        isRecord(finding) && typeof finding.host === 'string' && typeof finding.detail === 'string'
-          ? [{ host: finding.host, detail: finding.detail, commands: stringsOf(finding.commands) }]
-          : []
-      )
-    : [];
-  // The home's Claude settings name a plugin id the upgrade renames itself.
-  const renames = isRecord(parsed.settings)
-    ? Object.values(parsed.settings).flatMap((flip: unknown) =>
-        isRecord(flip) && typeof flip.from === 'string' && typeof flip.to === 'string'
-          ? [
-              {
-                host: 'claude',
-                detail: `The home's settings name ${flip.from}, which is now ${flip.to}; ${SKILL_PREFIX}upgrade renames it`,
-                commands: []
-              }
-            ]
-          : []
-      )
-    : [];
-  return { findings: [...findings, ...renames], warnings: stringsOf(parsed.warnings) };
 };
 
 export interface HostsOverview {
