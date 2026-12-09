@@ -1,4 +1,4 @@
-import { isSubagentThread } from '@/hosts/codex';
+import { codexDataDir, isSubagentThread } from '@/hosts/codex';
 import { HOST_NAMES, type HostName } from '@/hosts/contract';
 import { resumeCommand } from '@/hosts/resume';
 import { EXTRACTORS } from '@/hosts/transcripts';
@@ -51,7 +51,7 @@ export interface SessionStores {
 
 const defaultStores = (): SessionStores => ({
   claude: join(homedir(), '.claude', 'projects'),
-  codex: join(homedir(), '.codex'),
+  codex: codexDataDir(),
   antigravity: join(homedir(), '.gemini', 'antigravity-cli')
 });
 
