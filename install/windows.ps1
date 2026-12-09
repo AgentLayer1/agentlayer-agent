@@ -75,7 +75,7 @@ function Write-Banner([string]$Title) {
   Write-Host "   $($Script:Bold)$($Script:Accent)===$($Script:DefaultName.ToUpper())=== $([char]::ConvertFromUtf32(0x1F419))$($Script:Reset)"
   Write-Host ''
   Write-Host "   $($Script:Bold)$Title$($Script:Reset) " -NoNewline
-  Write-Host '· agentlayer.one' -ForegroundColor DarkGray
+  Write-Host '· agentlayer.one/oppi' -ForegroundColor DarkGray
   Write-Host ''
 }
 
