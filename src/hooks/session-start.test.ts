@@ -107,12 +107,22 @@ describe('sessionStart', () => {
   });
 
   test("a missing bridge is reported in the session host's own skill syntax", async () => {
+    const claudeWired = JSON.stringify({ enabledPlugins: { [`${pluginName()}@acme`]: true } });
     const result = await withHome(
-      (home) => markedHome(home, { 'AGENTS.md': '# AGENTS.md\n\n## Memory Routing\n' }),
+      (home) =>
+        markedHome(home, { 'AGENTS.md': '# AGENTS.md\n\n## Memory Routing\n', '.claude/settings.json': claudeWired }),
       () => sessionStart({ host: codexHost })
     );
     expect(result.additionalContext).toContain('run `$upgrade` to write the bridge');
     expect(result.additionalContext).not.toContain(`${SKILL_PREFIX}upgrade`);
+  });
+
+  test("a home Claude Code isn't wired for raises no bridge warning in another host's session", async () => {
+    const result = await withHome(
+      (home) => markedHome(home, { 'AGENTS.md': '# AGENTS.md\n\n## Memory Routing\n' }),
+      () => sessionStart({ host: codexHost })
+    );
+    expect(result.additionalContext).not.toContain('Operating manual layout');
   });
 
   test("a project's own root CLAUDE.md beside AGENTS.md is not a double load", async () => {

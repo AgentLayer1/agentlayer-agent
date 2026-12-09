@@ -251,10 +251,7 @@ export const antigravityHost = {
       note: "the plugin's agents load with Antigravity's default tools, which have no shell, so each plugin agent runs as a built-in subagent: its tool list doesn't apply, and its rules travel in its brief"
     },
     ask: { level: 'yes' },
-    setup: {
-      level: 'partial',
-      note: 'init and upgrade run here, each wiring write asking first; Claude Code must be installed too, since every home still requires it'
-    },
+    setup: { level: 'yes' },
     radar: {
       level: 'partial',
       note: 'Antigravity records no title or branch for a session, so its radar card names it by its first prompt'
