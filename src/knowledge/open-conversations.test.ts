@@ -158,6 +158,17 @@ describe('open conversations', () => {
     expect(Object.keys(open())).toEqual(['shared']);
   });
 
+  test('a malformed record or shared list is left alone, and every other conversation still drains', async () => {
+    mkdirSync(OPEN, { recursive: true });
+    writeFileSync(resolve(OPEN, 'open.json'), '{"broken": ');
+    writeFileSync(resolve(OPEN, 'torn.json'), '{"transcriptPath": ');
+    await record('sound', transcript('sound', 2, 11 * MINUTE));
+    await capture.drainOpenConversations();
+    expect(saved('sound turn 2')).toBe(1);
+    expect(existsSync(resolve(OPEN, 'open.json'))).toBe(true);
+    expect(existsSync(resolve(OPEN, 'torn.json'))).toBe(true);
+  });
+
   test('a turn-end capture waits for ten new turns', async () => {
     const few = await capture.captureSession({
       transcriptPath: transcript('turns', 4),

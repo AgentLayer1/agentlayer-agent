@@ -324,6 +324,12 @@ const conversationFile = (sessionId: string): string =>
 /** The one list every conversation shared before each got its own file; the drain splits a leftover one. */
 const SHARED_LIST = 'open.json';
 
+/** A file's JSON, or null for one that can't be read or parsed, which is left for a later drain. */
+const readJson = (path: string): Promise<unknown> =>
+  readFile(path, 'utf-8')
+    .then((text): unknown => JSON.parse(text))
+    .catch(() => null);
+
 const errorCode = (err: unknown): unknown => (err instanceof Error && 'code' in err ? err.code : undefined);
 
 const isConversation = (value: unknown): value is OpenConversation =>
@@ -353,7 +359,7 @@ const createConversation = async (sessionId: string, conversation: OpenConversat
 
 const splitSharedList = async (): Promise<void> => {
   const shared = resolve(conversationsDir(), SHARED_LIST);
-  const parsed: unknown = await readFile(shared, 'utf-8').then(JSON.parse, () => null);
+  const parsed: unknown = await readJson(shared);
   if (!isRecord(parsed)) {
     return;
   }
@@ -370,7 +376,7 @@ const readConversations = async (): Promise<{ sessionId: string; conversation: O
   const names = (await readdir(conversationsDir())).filter((name) => name.endsWith('.json') && name !== SHARED_LIST);
   const read = await Promise.all(
     names.map(async (name) => {
-      const parsed: unknown = await readFile(resolve(conversationsDir(), name), 'utf-8').then(JSON.parse, () => null);
+      const parsed: unknown = await readJson(resolve(conversationsDir(), name));
       return isConversation(parsed)
         ? [{ sessionId: decodeURIComponent(name.slice(0, -'.json'.length)), conversation: parsed }]
         : [];
