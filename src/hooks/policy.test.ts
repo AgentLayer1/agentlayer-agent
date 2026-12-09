@@ -21,6 +21,8 @@ const settings = {
       'Bash(git push)',
       'Bash(git push *)',
       'Bash(xcodebuild *-exportArchive*)',
+      'Read(./drafts/**)',
+      'Edit(./reports/review.md)',
       'mcp__plugin_agentlayer_agent__curl_run',
       'mcp__xcode__InvokeDebuggerCommand'
     ],
@@ -118,6 +120,30 @@ describe('files', () => {
   test('a search rooted at or above a denied folder is refused', () => {
     expect(verdict({ kind: 'search', path: HOME })).toBe('deny');
     expect(verdict({ kind: 'search', path: 'projects' })).toBe('host decides');
+  });
+
+  test('a file that asks in Claude Code asks here: Read rules for reads and searches, Edit and Write for writes', () => {
+    expect(verdict({ kind: 'read', path: 'drafts/plan.md' })).toBe('force_ask');
+    expect(verdict({ kind: 'search', path: 'drafts' })).toBe('force_ask');
+    expect(verdict({ kind: 'write', path: 'drafts/plan.md' })).toBe('force_ask');
+    expect(verdict({ kind: 'read', path: 'reports/review.md' })).toBe('host decides');
+    expect(verdict({ kind: 'write', path: 'reports/review.md' })).toBe('force_ask');
+  });
+
+  test('a deny beats an ask, and the wiring stays refused whatever asks', () => {
+    const asking = { ...settings, permissions: { ...settings.permissions, ask: ['Edit(./.claude/**)', 'Read(./private/**)'] } };
+    expect(verdict({ kind: 'read', path: 'private/notes.md' }, { settings: asking })).toBe('deny');
+    expect(verdict({ kind: 'write', path: '.claude/settings.json' }, { settings: asking })).toBe('deny');
+  });
+
+  test('a bare tool rule covers every call of that tool', () => {
+    const bare = (list: 'ask' | 'deny', rule: string) => ({ settings: { permissions: { [list]: [rule] } } });
+    expect(verdict({ kind: 'read', path: 'projects/acme/README.md' }, bare('ask', 'Read'))).toBe('force_ask');
+    expect(verdict({ kind: 'write', path: 'projects/acme/notes.md' }, bare('ask', 'Edit'))).toBe('force_ask');
+    expect(verdict({ kind: 'read', path: 'projects/acme/README.md' }, bare('ask', 'Edit'))).toBe('host decides');
+    expect(verdict({ kind: 'write', path: 'projects/acme/notes.md' }, bare('deny', 'Write'))).toBe('deny');
+    expect(verdict(shell('git status'), bare('ask', 'Bash'))).toBe('force_ask');
+    expect(verdict(shell('git status'), bare('deny', 'Read'))).toBe('host decides');
   });
 });
 
