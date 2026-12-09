@@ -46,6 +46,12 @@ paths:
   parameter is declared `@Sendable`, which makes the caller's closure nonisolated. Declare
   completions `@Sendable` on any helper a `@MainActor` type will call, and touch the model inside
   through `Task { @MainActor in ... }`. Async protocol witnesses are immune; synchronous ones are not.
+- **`.values` on a Combine publisher read from a `@MainActor` type traps too.** The async iterator
+  requests from the cooperative pool, a `CurrentValueSubject` replays its value right there, and a
+  main-isolated operator closure runs off main. Prefer a native async sequence over the chain.
+- **Auto-imported async Objective-C APIs ignore cancellation** (`CLGeocoder`). A task-group timeout
+  race awaits the losing child, so the "timeout" stops bounding the call; cancel the underlying
+  operation explicitly.
 - Prefer per-instance Combine subjects. Static ones leak events between instances.
 - If code spans several targets or packages, compare their concurrency build settings before
   assuming the behavior should match.
@@ -70,6 +76,9 @@ paths:
 - Prefer parameterized tests, but note that two argument collections form a Cartesian product. Pass
   `zip(a, b)` when you want pairwise.
 - Bug fixes land with a failing test first.
+- **Some paths only a device reaches.** The iOS simulator has no `BGTaskScheduler` (`submit` is
+  unavailable and the debugger's simulated launch does nothing), and WatchConnectivity between
+  paired simulators never activates, so background launches and watch handoff are checked on devices.
 
 ## Time is an input
 

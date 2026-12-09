@@ -28,7 +28,14 @@ edit everywhere below.
 - **A hosted test target needs an explicit target dependency on the app** (Build Phases →
   Dependencies). `XcodeNewTarget` does not add it, and without it Xcode's dependency scan reports
   "missing a dependency on ..." for every module the app links.
+- **A template test target is generic until finished**: no test host, every platform, the current
+  SDK as its floor. Set `TEST_HOST = $(BUILT_PRODUCTS_DIR)/<App>.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/<App>`
+  and `BUNDLE_LOADER = $(TEST_HOST)` with `UpdateTargetBuildSetting`, plus platforms, floor, bundle id
+  and team. No scheme picks it up until an `.xctestplan` names it and the scheme references the plan.
 - A test file that is not wired into the project **silently runs zero tests**. Confirm the count.
+- **A 0-run result is never a pass.** A simulator's test harness can wedge so every test reports
+  "not run", even after a shutdown. Before suspecting the change, run a control at HEAD and the same
+  suite on another simulator.
 
 ## Build settings
 
@@ -53,6 +60,14 @@ edit everywhere below.
 - **Release order**: push the packages first, re-resolve so `Package.resolved` pins the new
   revisions (its own commit), then archive. An archive whose local packages have unpushed commits
   ships code no consumer can reproduce.
+- **A stack of branch-tracked packages releases bottom-up, back to back**, each consumer re-pinned
+  on its own branch before it merges: a package tracking another's `main` breaks a fresh resolve the
+  moment the lower one merges. `swift package update <Dep>` moves one package's pin, but
+  `xcodebuild -resolvePackageDependencies` never moves an existing one; delete the pins to move and
+  resolve fresh.
+- **Only the first workspace opened gets the local package.** Two workspaces that reference the same
+  local checkout (two worktrees of one app) don't share it: the second resolves the pinned remote and
+  silently builds without the local change. The build log says where each package compiled from.
 
 ## Previews, older systems and the iPhone Duo
 
@@ -64,6 +79,12 @@ edit everywhere below.
   showing the loading placeholder, while the app itself runs clean; close and reopen the workspace
   for a fresh session before suspecting the code. A widget preview's `timelineIndex` didn't select
   its entry either: to look at one moment, add a throwaway `#Preview` with that single entry.
+- **An edit and the render that checks it never share a batch.** Sent in parallel, the render ran
+  against the old source. A new file in a synchronized folder stays invisible to the headless server
+  until the workspace is closed and reopened, and a pbxproj change resets the active scheme, so
+  re-select it and check the build log's first line names it.
+- **A forked session inherits its parent's workspace identifier** and drives the parent's workspace
+  with it. Each session opens and passes only its own.
 - **Pick the preview's device instead of moving the run destination.** Since Xcode 27.2,
   `RenderPreview` returns `supportedOverrides.renderDestinations` and takes
   `preferredRenderDestination` (any of `identifier`, `deviceModelName`, `platformName`,
@@ -93,10 +114,12 @@ edit everywhere below.
   `#available` block (an iOS 18 enum case used behind `#available(iOS 26, *)`, with an iOS 17 floor),
   so the app dies in dyld at launch on the older OS while every build and test stays green. dyld binds
   every strong symbol at load, so one clean launch on a floor-OS simulator proves the imports; the fix
-  is `-weak_framework <Name>` in that target's `OTHER_LDFLAGS`, then `nm -m` shows the symbol as
-  `weak external`. The device-interaction tools only offer simulators on the current OS family (on
-  Xcode 27.2, iOS 27 and later), so launch an older one with `RunProject` on that destination and take
-  the screenshot with `xcrun simctl io <udid> screenshot <path>`.
+  is `-weak_framework <Name>` in that target's `OTHER_LDFLAGS`, then `dyld_info -imports <binary>`
+  shows the symbol as weak. Don't check with `nm -m`: it can list none of a binary's framework
+  imports, so a strong newer symbol passes unseen. The device-interaction tools only offer
+  simulators on the current OS family (on Xcode 27.2, iOS 27 and later), so launch an older one with
+  `RunProject` on that destination and take the screenshot with
+  `xcrun simctl io <udid> screenshot <path>`.
 
 ## After an Xcode update
 
