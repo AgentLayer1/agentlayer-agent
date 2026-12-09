@@ -7,6 +7,10 @@
  * not a constraint. It exists because the failure mode it prevents is silent: a test that writes
  * real knowledge looks exactly like a passing test.
  *
+ * It pins the machine the same way: no `AGENT_*` or `GIT_*` variable from the launching shell, a git with no global or
+ * system config, and stand-in host CLIs first on PATH, so a run from a session matches the gate's empty environment
+ * and no suite waits on the real `claude`, `codex` or `agy` starting up.
+ *
  * Reads `process.env` directly rather than via `@/shared/env` because importing that module
  * self-loads the home's `secrets/.env` from whatever home is current — which is the thing this
  * file exists to pin first. `shared/naming.ts` is safe to import: side-effect-free, and it
@@ -14,10 +18,14 @@
  * (`isAgentHome`) that look for it.
  */
 import { afterAll } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { delimiter, resolve } from 'node:path';
 import { HOME_MARKER_FILES, RUNTIME_DIR, TEST_HOME_VAR, pluginName } from './shared/naming';
+
+Object.keys(process.env)
+  .filter((key) => key.startsWith('AGENT_') || key.startsWith('GIT_'))
+  .forEach((key) => delete process.env[key]);
 
 // `mkdtemp`, never a fixed name: $TMPDIR is per-uid, so a stable path would be shared with any
 // concurrent `bun test` run on this machine.
@@ -32,9 +40,36 @@ process.env[TEST_HOME_VAR] = home;
 const codex = mkdtempSync(resolve(tmpdir(), 'agentlayer-test-codex-'));
 process.env.CODEX_HOME = codex;
 
+const machine = mkdtempSync(resolve(tmpdir(), 'agentlayer-test-machine-'));
+const gitConfig = resolve(machine, 'gitconfig');
+writeFileSync(gitConfig, '[user]\n\tname = Test\n\temail = test@example.com\n');
+process.env.GIT_CONFIG_GLOBAL = gitConfig;
+process.env.GIT_CONFIG_NOSYSTEM = '1';
+
+// `bun test` runs in UTC without exporting it, so a CLI a suite spawns would count days in the machine's zone.
+process.env.TZ = 'UTC';
+
+// Above every host's version floor. A suite that puts its own stand-ins on PATH puts them in front of these.
+const bin = resolve(machine, 'bin');
+mkdirSync(bin);
+[
+  ['claude', '2.9.999 (Claude Code)'],
+  ['codex', 'codex-cli 9.999.0'],
+  ['agy', '9.999.0']
+].forEach(([name, version]) => {
+  if (process.platform === 'win32') {
+    writeFileSync(resolve(bin, `${name}.cmd`), `@echo ${version}\r\n`);
+    return;
+  }
+  writeFileSync(resolve(bin, name), `#!/bin/sh\necho "${version}"\n`);
+  chmodSync(resolve(bin, name), 0o755);
+});
+process.env.PATH = [bin, process.env.PATH].join(delimiter);
+
 // A preload-registered `afterAll` fires once for the whole run, not per file (verified), and
 // `bun test` never runs `process.on('exit')` handlers — so this is the only hook that works here.
 afterAll(() => {
   rmSync(home, { recursive: true, force: true });
   rmSync(codex, { recursive: true, force: true });
+  rmSync(machine, { recursive: true, force: true });
 });

@@ -1,5 +1,17 @@
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import {
+  chmodSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
@@ -23,17 +35,29 @@ interface Machine {
   settings: string;
 }
 
-const made: string[] = [];
+// macOS checks every new executable on its first launch (about 0.3s each), so each distinct stub is written once
+// and hard-linked into the machines that use it.
+const stubs = mkdtempSync(join(tmpdir(), 'guide-stubs-'));
+const made: string[] = [stubs];
 
 export const cleanUp = (): void => {
+  running.forEach(stop);
+  running.clear();
   made.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 };
 
 export const stub = (machine: Machine, name: string, body: string, dir = machine.bin): void => {
-  mkdirSync(dir, { recursive: true });
   // One log line per call, even when an argument (a bun -e script) spans several.
-  writeFileSync(join(dir, name), `#!/bin/bash\nall="$*"\nprintf '%s %s\\n' "${name}" "\${all//$'\\n'/ }" >> "$STUB_LOG"\n${body}\n`);
-  chmodSync(join(dir, name), 0o755);
+  const script = `#!/bin/bash\nall="$*"\nprintf '%s %s\\n' "${name}" "\${all//$'\\n'/ }" >> "$STUB_LOG"\n${body}\n`;
+  const cached = join(stubs, createHash('sha256').update(script).digest('hex'));
+  if (!existsSync(cached)) {
+    writeFileSync(cached, script);
+    chmodSync(cached, 0o755);
+  }
+  mkdirSync(dir, { recursive: true });
+  // Removed first, so restubbing a name never writes through a link into every other machine's copy.
+  rmSync(join(dir, name), { force: true });
+  linkSync(cached, join(dir, name));
 };
 
 const tool = (machine: Machine, name: string, version: string, dir = machine.bin): void =>
@@ -234,18 +258,44 @@ const environment = (machine: Machine, extra: Record<string, string>): Record<st
 
 const calls = (machine: Machine): string[] => readFileSync(machine.log, 'utf-8').split('\n').filter(Boolean);
 
+// Under the tests' 30s timeout: a timed-out test never stops what it spawned, and a run whose fixture is then deleted
+// under it can spin for days. Each run leads its own process group, so stopping it stops its stubs too.
+const RUN_LIMIT_MS = 25_000;
+const running = new Set<number>();
+
+const stop = (pid: number): void => {
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // The group has already exited.
+  }
+};
+
 const collect = (child: ReturnType<typeof spawn>, machine: Machine, input: string, before: Map<string, string>): Promise<Run> =>
   new Promise((done) => {
+    const { pid } = child;
+    if (pid !== undefined) {
+      running.add(pid);
+    }
+    const limit = setTimeout(() => pid !== undefined && stop(pid), RUN_LIMIT_MS);
     let out = '';
     child.stdout?.on('data', (chunk) => (out += chunk));
     child.stderr?.on('data', (chunk) => (out += chunk));
     child.stdin?.end(input);
-    child.on('close', (code) => done({ code, out, calls: calls(machine), changes: changed(before, snapshot(machine)) }));
+    child.on('close', (code) => {
+      clearTimeout(limit);
+      if (pid !== undefined) {
+        stop(pid);
+        running.delete(pid);
+      }
+      done({ code, out, calls: calls(machine), changes: changed(before, snapshot(machine)) });
+    });
   });
 
 export const guide = (machine: Machine, args: string[], keys = '', env: Record<string, string> = {}, script = MAC_GUIDE): Promise<Run> => {
   const before = snapshot(machine);
-  return collect(spawn('/bin/bash', [script, ...args], { env: environment(machine, env), stdio: ['pipe', 'pipe', 'pipe'] }), machine, keys, before);
+  const child = spawn('/bin/bash', [script, ...args], { env: environment(machine, env), detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  return collect(child, machine, keys, before);
 };
 
 // Detached, so the front door never finds the terminal running the tests and waits on it.
