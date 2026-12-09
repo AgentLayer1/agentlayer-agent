@@ -139,6 +139,13 @@ describe('files', () => {
     expect(verdict({ kind: 'write', path: '.claude/settings.json' }, { settings: asking })).toBe('deny');
   });
 
+  test("an allow lifts the ask outside the home's folders only for the tool it names", () => {
+    const allowing = (rule: string) => ({ settings: { permissions: { allow: [rule] } } });
+    expect(verdict({ kind: 'read', path: '/usr/lib/acme.txt' }, allowing('Read(//usr/lib/**)'))).toBe('host decides');
+    expect(verdict({ kind: 'write', path: '/usr/lib/acme.txt' }, allowing('Read(//usr/lib/**)'))).toBe('force_ask');
+    expect(verdict({ kind: 'write', path: '/usr/lib/acme.txt' }, allowing('Edit(//usr/lib/**)'))).toBe('host decides');
+  });
+
   test('a bare tool rule covers every call of that tool', () => {
     const bare = (list: 'ask' | 'deny', rule: string) => ({ settings: { permissions: { [list]: [rule] } } });
     expect(verdict({ kind: 'read', path: 'projects/acme/README.md' }, bare('ask', 'Read'))).toBe('force_ask');

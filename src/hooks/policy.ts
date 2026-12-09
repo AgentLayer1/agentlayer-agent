@@ -98,6 +98,16 @@ const rulesOf = (settings: Json, list: 'allow' | 'ask' | 'deny'): string[] => {
 /** A path body that matches every path, for a bare `Read`, `Edit` or `Write` rule. */
 const ANY_PATH = '**';
 
+/**
+ * Whose path rules hold each kind of file call, per list. A Read deny or ask holds a write too, the cautious way; an
+ * allow grants only the tool making the call, as in Claude Code.
+ */
+const RULE_TOOLS = {
+  read: { allow: ['Read'], ask: ['Read'], deny: ['Read'] },
+  search: { allow: ['Read'], ask: ['Read'], deny: ['Read'] },
+  write: { allow: ['Edit', 'Write'], ask: ['Read', 'Edit', 'Write'], deny: ['Read', 'Edit', 'Write'] }
+} as const;
+
 /** The bodies of one tool's rules (`Read(./x)` → `./x`), a bare rule (`"Read"`) as `all`, which covers every call. */
 const bodies = (rules: string[], tool: string, all?: string): string[] =>
   rules.flatMap((rule) =>
@@ -325,12 +335,10 @@ const pathDecision = (
 ): PolicyDecision => {
   const target = scope.target(path);
   const writing = kind === 'write';
-  // Read rules hold every file tool, as in Claude Code; Edit and Write rules hold writes too.
-  const tools = writing ? ['Read', 'Edit', 'Write'] : ['Read'];
   const covers = (list: 'allow' | 'ask' | 'deny'): boolean => {
     const rules = rulesOf(context.settings, list);
     return pathMatcher(
-      tools.flatMap((tool) => bodies(rules, tool, ANY_PATH)),
+      RULE_TOOLS[kind][list].flatMap((tool) => bodies(rules, tool, ANY_PATH)),
       scope
     )(target);
   };
