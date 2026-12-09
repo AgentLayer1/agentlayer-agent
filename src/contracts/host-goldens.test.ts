@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { PLUGIN_VERSION } from '@/config';
@@ -266,7 +266,7 @@ describe.skipIf(!POSIX_GIT)('session start, per host and home state', () => {
   test("an Antigravity session start records its conversation for the drain, and a subagent's does not", () => {
     const home = makeHome('initialized');
     antigravityTranscript(home, 1);
-    const open = resolve(home, RUNTIME_DIR, 'conversations', 'open.json');
+    const open = resolve(home, RUNTIME_DIR, 'conversations');
     const child = antigravityPayload(home, {
       conversationId: 'child-0000',
       lastUserInput: '',
@@ -280,7 +280,7 @@ describe.skipIf(!POSIX_GIT)('session start, per host and home state', () => {
       stdin: antigravityPayload(home),
       asPlugin: true
     });
-    expect(Object.keys(JSON.parse(readFileSync(open, 'utf-8')) as object)).toEqual([SESSION_ID]);
+    expect(readdirSync(open)).toEqual([`${SESSION_ID}.json`]);
   });
 
   test.skipIf(process.getuid?.() === 0)("a conversation list that can't be written costs the session nothing", () => {

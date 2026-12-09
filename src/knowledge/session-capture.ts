@@ -12,7 +12,7 @@
  * session log.
  */
 import { FOLDERS, KNOWLEDGE, PLUGIN_NAME, isInitialized } from '@/config';
-import type { HostName } from '@/hosts/contract';
+import { isHostName, type HostName } from '@/hosts/contract';
 import { EXTRACTORS } from '@/hosts/transcripts';
 import { ENTRY_SEPARATOR, escapeTurnMarkers, formatEntryHeader } from '@/knowledge/session-format';
 import {
@@ -30,7 +30,19 @@ import { log as baseLog } from '@/shared/log';
 import { writeJsonAtomic } from '@/shared/utils';
 import type { CaptureEvent, SessionIndex, TranscriptTurn } from '@/knowledge/types';
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, readdir, readFile, rename, rm, stat, truncate, utimes, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  link,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  truncate,
+  utimes,
+  writeFile
+} from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { relative, resolve } from 'node:path';
 
@@ -306,39 +318,73 @@ const RETIRE_MS = 14 * 24 * 60 * 60_000;
 /** The drain runs inside a session hook, so what it can't reach waits for the next one. */
 const DRAIN_BUDGET_MS = 3_000;
 
-const conversationsPath = (): string => resolve(FOLDERS.DATA, 'conversations', 'open.json');
+const conversationsDir = (): string => resolve(FOLDERS.DATA, 'conversations');
+const conversationFile = (sessionId: string): string =>
+  resolve(conversationsDir(), `${encodeURIComponent(sessionId)}.json`);
+/** The one list every conversation shared before each got its own file; the drain splits a leftover one. */
+const SHARED_LIST = 'open.json';
 
-const readConversations = async (): Promise<Record<string, OpenConversation>> => {
+const errorCode = (err: unknown): unknown => (err instanceof Error && 'code' in err ? err.code : undefined);
+
+const isConversation = (value: unknown): value is OpenConversation =>
+  isRecord(value) &&
+  typeof value.transcriptPath === 'string' &&
+  typeof value.cwd === 'string' &&
+  typeof value.format === 'string' &&
+  isHostName(value.format) &&
+  typeof value.ackedSize === 'number';
+
+/** Write a conversation's file only when it doesn't exist yet: a hard link fails on an existing name, so no lock. */
+const createConversation = async (sessionId: string, conversation: OpenConversation): Promise<void> => {
+  const target = conversationFile(sessionId);
+  const draft = `${target}.${process.pid}-${Date.now()}.tmp`;
+  await mkdir(conversationsDir(), { recursive: true });
+  await writeFile(draft, JSON.stringify(conversation, null, 2));
   try {
-    const parsed: unknown = JSON.parse(await readFile(conversationsPath(), 'utf-8'));
-    return isRecord(parsed) ? (parsed as Record<string, OpenConversation>) : {};
-  } catch {
-    return {};
+    await link(draft, target);
+  } catch (err) {
+    if (errorCode(err) !== 'EEXIST') throw err;
+  } finally {
+    await rm(draft, { force: true });
   }
 };
 
-/** Add a conversation to the open list when it isn't there yet; the lock is taken only to add one. */
+const splitSharedList = async (): Promise<void> => {
+  const shared = resolve(conversationsDir(), SHARED_LIST);
+  const parsed: unknown = await readFile(shared, 'utf-8').then(JSON.parse, () => null);
+  if (!isRecord(parsed)) return;
+  await Promise.all(
+    Object.entries(parsed).flatMap(([sessionId, conversation]) =>
+      isConversation(conversation) ? [createConversation(sessionId, conversation)] : []
+    )
+  );
+  await rm(shared, { force: true });
+};
+
+/** Every recorded conversation; a file being written, or unreadable, waits for the next drain. */
+const readConversations = async (): Promise<{ sessionId: string; conversation: OpenConversation }[]> => {
+  const names = (await readdir(conversationsDir())).filter((name) => name.endsWith('.json') && name !== SHARED_LIST);
+  const read = await Promise.all(
+    names.map(async (name) => {
+      const parsed: unknown = await readFile(resolve(conversationsDir(), name), 'utf-8').then(JSON.parse, () => null);
+      return isConversation(parsed)
+        ? [{ sessionId: decodeURIComponent(name.slice(0, -'.json'.length)), conversation: parsed }]
+        : [];
+    })
+  );
+  return read.flat();
+};
+
+/** Record a conversation the first time one of its hooks fires, in a file of its own. */
 export async function recordConversation(
   conversation: { sessionId?: string; transcriptPath?: string; cwd?: string },
   format: HostName
 ): Promise<void> {
   const { sessionId, transcriptPath } = conversation;
-  if (!isInitialized() || !sessionId || !transcriptPath || sessionId in (await readConversations())) {
+  if (!isInitialized() || !sessionId || !transcriptPath || existsSync(conversationFile(sessionId))) {
     return;
   }
-  const release = await acquireCaptureLock(0);
-  if (!release) return;
-  try {
-    const open = await readConversations();
-    if (!(sessionId in open)) {
-      writeJsonAtomic(conversationsPath(), {
-        ...open,
-        [sessionId]: { transcriptPath, cwd: conversation.cwd ?? '', format, ackedSize: 0 }
-      });
-    }
-  } finally {
-    await release();
-  }
+  await createConversation(sessionId, { transcriptPath, cwd: conversation.cwd ?? '', format, ackedSize: 0 });
 }
 
 /**
@@ -346,22 +392,23 @@ export async function recordConversation(
  * then retire one idle for two weeks with nothing left to save, and drop one whose transcript is gone.
  */
 export async function drainOpenConversations(now = Date.now()): Promise<void> {
-  if (!isInitialized() || !existsSync(conversationsPath())) {
+  if (!isInitialized() || !existsSync(conversationsDir())) {
     return;
   }
   const release = await acquireCaptureLock(0);
   if (!release) return;
   try {
-    const open = await readConversations();
+    await splitSharedList();
     const seen = await Promise.all(
-      Object.entries(open).map(async ([sessionId, conversation]) => ({
-        sessionId,
-        conversation,
-        file: await stat(conversation.transcriptPath).catch(() => null)
-      }))
+      (await readConversations()).map(async ({ sessionId, conversation }) => {
+        const file = await stat(conversation.transcriptPath).catch((err: unknown) =>
+          errorCode(err) === 'ENOENT' ? ('gone' as const) : null
+        );
+        return { sessionId, conversation, file };
+      })
     );
     const quietWithNewTurns = seen
-      .flatMap((entry) => (entry.file ? [{ ...entry, file: entry.file }] : []))
+      .flatMap((entry) => (entry.file && entry.file !== 'gone' ? [{ ...entry, file: entry.file }] : []))
       .filter(({ conversation, file }) => file.size !== conversation.ackedSize && now - file.mtimeMs >= ACTIVE_MS)
       .sort((a, b) => a.file.mtimeMs - b.file.mtimeMs);
     const deadline = Date.now() + DRAIN_BUDGET_MS;
@@ -384,15 +431,18 @@ export async function drainOpenConversations(now = Date.now()): Promise<void> {
         acked.set(sessionId, file.size);
       }
     }
-    const kept = Object.fromEntries(
-      seen.flatMap(({ sessionId, conversation, file }): [string, OpenConversation][] => {
-        if (!file) return [];
+    await Promise.all(
+      seen.map(async ({ sessionId, conversation, file }) => {
+        // A transcript that can't be read for another reason (a permission, a slow mount) keeps its record.
+        if (file === null) return;
         const ackedSize = acked.get(sessionId) ?? conversation.ackedSize;
-        const retired = ackedSize === file.size && now - file.mtimeMs >= RETIRE_MS;
-        return retired ? [] : [[sessionId, { ...conversation, ackedSize }]];
+        if (file === 'gone' || (ackedSize === file.size && now - file.mtimeMs >= RETIRE_MS)) {
+          await rm(conversationFile(sessionId), { force: true });
+        } else if (ackedSize !== conversation.ackedSize) {
+          writeJsonAtomic(conversationFile(sessionId), { ...conversation, ackedSize });
+        }
       })
     );
-    writeJsonAtomic(conversationsPath(), kept);
   } finally {
     await release();
   }
