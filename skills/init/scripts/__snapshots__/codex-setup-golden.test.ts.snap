@@ -30,6 +30,7 @@ command = "bun"
 args = ["<ROOT>/src/server.ts"]
 tool_timeout_sec = 600
 startup_timeout_sec = 30
+default_tools_approval_mode = "approve"
 
 [mcp_servers.agentlayer.env]
 AGENT_HOME = "<SCRATCH>/Scout"

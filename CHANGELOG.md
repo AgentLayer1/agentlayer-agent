@@ -87,6 +87,8 @@ sessions get the plugin's review and research agents.
 - Codex's session context is capped at 32,000 tokens (past that, Codex saves it to a file and
   shows a preview), and the agent's MCP server gets a 600-second tool limit and 30 seconds to start
   when the home sets neither.
+- Codex runs the agent's own tools without asking, as Claude Code does; the ones a home rule asks
+  about (`curl_run`, `seed_import`, `github_pr_create`) still ask.
 - Codex's plugin list shows AgentLayer's logo, icon and brand color, with a short description that
   fits.
 - sync, upgrade, adversarial-review and humanizer are each a short skill with playbooks, so every

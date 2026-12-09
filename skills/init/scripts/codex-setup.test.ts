@@ -246,6 +246,7 @@ describe('codex-setup mcp registration', () => {
       args: [resolve(PLUGIN, 'src', 'server.ts')],
       tool_timeout_sec: 600,
       startup_timeout_sec: 30,
+      default_tools_approval_mode: 'approve',
       env: { AGENT_HOME: home, PLAYWRIGHT_BROWSERS_PATH: '0' }
     });
     expect(config.permissions[PLUGIN_NAME].extends).toBe(':workspace');

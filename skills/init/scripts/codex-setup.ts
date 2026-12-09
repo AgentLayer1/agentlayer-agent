@@ -371,16 +371,17 @@ const serverTables = Object.entries(mirroredServers).flatMap(([name, server]) =>
 });
 
 /**
- * A browser flow, a transcription or a long query outlasts Codex's 60-second tool limit, and a cold start its 10
- * seconds; set when absent, so an operator's own value is kept.
+ * Set when absent, so an operator's own value is kept. A browser flow, a transcription or a long query outlasts
+ * Codex's 60-second tool limit, and a cold start its 10 seconds. The agent's own tools run unasked, as Claude Code
+ * pre-allows them, while the per-tool `prompt` entries below still ask for the ones the home asks about.
  */
-const SERVER_TIMEOUTS = { tool_timeout_sec: 600, startup_timeout_sec: 30 };
+const SERVER_DEFAULTS = { tool_timeout_sec: 600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' };
 
 const agentTables = [
   `[mcp_servers.${pluginName}]`,
   'command = "bun"',
   `args = [${tomlString(resolve(pluginRoot, 'src', 'server.ts'))}]`,
-  ...Object.entries(SERVER_TIMEOUTS)
+  ...Object.entries(SERVER_DEFAULTS)
     .filter(([key]) => lookup(existingTables, ['mcp_servers', pluginName, key]) === undefined)
     .map(([key, value]) => tomlScalar(key, value)),
   ...keptEntries(['mcp_servers', pluginName], ['command', 'args', 'env', 'tools']),
