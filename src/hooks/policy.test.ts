@@ -144,6 +144,7 @@ describe('files', () => {
     expect(verdict({ kind: 'read', path: '/usr/lib/acme.txt' }, allowing('Read(//usr/lib/**)'))).toBe('host decides');
     expect(verdict({ kind: 'write', path: '/usr/lib/acme.txt' }, allowing('Read(//usr/lib/**)'))).toBe('force_ask');
     expect(verdict({ kind: 'write', path: '/usr/lib/acme.txt' }, allowing('Edit(//usr/lib/**)'))).toBe('host decides');
+    expect(verdict({ kind: 'write', path: '/usr/lib/acme.txt' }, allowing('Write(//usr/lib/**)'))).toBe('force_ask');
   });
 
   test('a bare tool rule covers every call of that tool', () => {
