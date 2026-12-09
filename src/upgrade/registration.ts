@@ -5,7 +5,7 @@
  * it reports a manifest naming another checkout of this plugin, and an installed copy that would load it twice.
  */
 import { entriesOf, namesCheckout } from '@/hosts/antigravity';
-import { codexHost } from '@/hosts/codex';
+import { codexDataDir, codexHost } from '@/hosts/codex';
 import type { HostName } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
 import { listDirs } from '@/shared/text';
@@ -76,7 +76,7 @@ export const checkRegistration = ({
   home,
   pluginRoot,
   claudeDir = resolve(homedir(), '.claude'),
-  codexDir = resolve(homedir(), '.codex'),
+  codexDir = codexDataDir(),
   geminiDir = resolve(homedir(), '.gemini')
 }: RegistrationDirs): RegistrationReport => {
   const warnings: string[] = [];

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { codexHost } from '@/hosts/codex';
@@ -43,6 +43,28 @@ describe("Codex's hook payloads", () => {
   });
 });
 
+describe("Codex's glossary", () => {
+  test('names a plugin agent by its custom agent only once the wiring has written it into the home', () => {
+    const home = join(SCRATCH, 'Glossary');
+    mkdirSync(join(home, '.codex', 'agents'), { recursive: true });
+    const preload = process.env.AGENT_HOME;
+    process.env.AGENT_HOME = home;
+    try {
+      const { glossary } = codexHost.delivery;
+      expect(glossary.reviewAgent).toBe("Codex's default subagent type");
+      writeFileSync(join(home, '.codex', 'agents', `${pluginName()}-pr-reviewer.toml`), '');
+      expect(glossary.reviewAgent).toBe(`the \`${pluginName()}_pr_reviewer\` custom agent`);
+      expect(glossary.researchAgent).toBe("Codex's default subagent type");
+    } finally {
+      if (preload === undefined) {
+        delete process.env.AGENT_HOME;
+      } else {
+        process.env.AGENT_HOME = preload;
+      }
+    }
+  });
+});
+
 describe("Codex's home issues", () => {
   const skill = (name: string): string => `$${name}`;
 
@@ -57,5 +79,12 @@ describe("Codex's home issues", () => {
     homeWiredFor('Self', home);
     expect(codexHost.homeIssues(home, skill)).toEqual([]);
     expect(codexHost.homeIssues(homeWiredFor('Bare'), skill)).toEqual([]);
+  });
+
+  test('a home wired through a link to itself has none', () => {
+    const home = join(SCRATCH, 'Linked');
+    symlinkSync(home, join(SCRATCH, 'Linked-alias'));
+    homeWiredFor('Linked', join(SCRATCH, 'Linked-alias'));
+    expect(codexHost.homeIssues(home, skill)).toEqual([]);
   });
 });

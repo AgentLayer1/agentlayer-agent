@@ -1,10 +1,15 @@
 import { claudeProtocol } from '@/hosts/claude-protocol';
-import { staticContextFiles } from '@/config';
+import { FOLDERS, staticContextFiles } from '@/config';
 import { CLAUDE_CODE_ONLY, resultReply, type HostAdapter } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
-import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
+import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
+import { existingTarget } from '@/shared/paths';
 import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+
+/** Codex's own data folder, where it keeps its config, sessions and plugin copies: `CODEX_HOME`, else `~/.codex`. */
+export const codexDataDir = (): string => resolveEnv('CODEX_HOME') ?? join(homedir(), '.codex');
 
 /** The home the agent's MCP server is registered for in this home's Codex config; undefined when it can't be read. */
 const wiredHome = (home: string): string | undefined => {
@@ -58,6 +63,12 @@ const isSubagentRollout = (path: string | undefined): boolean => {
 
 /** The name a plugin agent goes by as one of the home's Codex custom agents, which the Codex wiring writes. */
 export const codexAgentName = (agent: string, plugin = pluginName()): string => `${plugin}_${agent}`.replace(/-/g, '_');
+
+/** A plugin agent by its custom agent's name once the wiring wrote it into the home, else Codex's default subagent. */
+const customAgent = (agent: string): string =>
+  existsSync(resolve(FOLDERS.HOME, '.codex', 'agents', `${pluginName()}-${agent}.toml`))
+    ? `the \`${codexAgentName(agent)}\` custom agent`
+    : "Codex's default subagent type";
 
 export const codexHost = {
   name: 'codex',
@@ -129,7 +140,7 @@ export const codexHost = {
   usedBy: (home) => existsSync(resolve(home, '.codex', 'hooks.json')),
   homeIssues: (home, skill) => {
     const wiredFor = wiredHome(home);
-    return wiredFor === undefined || resolve(wiredFor) === resolve(home)
+    return wiredFor === undefined || existingTarget(wiredFor) === existingTarget(home)
       ? []
       : [
           `\`.codex/config.toml\` serves the agent from ${wiredFor}, not this home (a copied home keeps the old wiring), so Codex sessions here read and write that home — run \`${skill('upgrade')}\` from Codex in this home to rewire it`
@@ -148,8 +159,12 @@ export const codexHost = {
         "in Plan mode, `request_user_input`, which returns the answer as its result, so carry on; otherwise, and for a multi-select question, ask in chat (the question, then numbered options with the recommended one first), then end your turn and wait for the answer. Not `request_user_input_async`: Codex dismisses its card when your turn's final message renders",
       subagent:
         "this host's subagent tool if it offers one (`spawn_agent`); otherwise do each part yourself, one after another, to the same output contract",
-      reviewAgent: `the \`${codexAgentName('pr-reviewer')}\` custom agent`,
-      researchAgent: `the \`${codexAgentName('researcher')}\` custom agent`,
+      get reviewAgent() {
+        return customAgent('pr-reviewer');
+      },
+      get researchAgent() {
+        return customAgent('researcher');
+      },
       unsavedAsk: 'offer follow-ups as `$ask <question>` lines; a chat reply is saved',
       skill: '`$<name>`, the same skill run the way this host runs one',
       webSearch: "this host's web search, or the agent's `web_search` tool",

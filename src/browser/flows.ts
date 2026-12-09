@@ -21,6 +21,7 @@
 
 import { BROWSER, FOLDERS } from '@/config';
 import { pluginRoots as antigravityPluginRoots } from '@/hosts/antigravity';
+import { codexDataDir } from '@/hosts/codex';
 import { callSignal } from '@/shared/call-signal';
 import { envWithoutSecrets, readEnvFile } from '@/shared/env';
 import { isRecord } from '@/shared/json-block';
@@ -31,7 +32,6 @@ import { readTextIfExists } from '@/shared/text';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
 import { existsSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { delimiter, resolve } from 'node:path';
 import { z } from 'zod';
 
@@ -89,8 +89,7 @@ const codexPluginRoots = async (): Promise<string[]> => {
         (copy) =>
           (isRecord(copy.source) ? textOf(copy.source, 'path') : '') ||
           resolve(
-            homedir(),
-            '.codex',
+            codexDataDir(),
             'plugins',
             'cache',
             textOf(copy, 'marketplaceName'),
