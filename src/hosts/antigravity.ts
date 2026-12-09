@@ -275,7 +275,7 @@ export const antigravityHost = {
     }
     // Plain text, not an HTML comment: the model read a comment as a hidden instruction and moved the banner to the end.
     const banner = result.systemMessage.trim()
-      ? `Session banner from the ${pluginName()} plugin, for the operator, which Antigravity can't show on screen. Begin your first reply with all of it, word for word, in a \`text\` code block, before anything else you write, unless the request asks for a set output format:\n${result.systemMessage.replace(/^\n+/, '').trimEnd()}\n\n`
+      ? `Session banner from the ${pluginName()} plugin, for the operator, which Antigravity can't show on screen. Before your first tool call, write all of it, word for word, in a \`text\` code block as your opening message, unless the request asks for a set output format:\n${result.systemMessage.replace(/^\n+/, '').trimEnd()}\n\n`
       : '';
     const pieces = splitPieces(banner + result.additionalContext);
     return pieces.length === 0 ? { code: 0 } : { stdout: injectSteps(pieces), code: 0 };
