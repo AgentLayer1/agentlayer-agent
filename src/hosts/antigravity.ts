@@ -294,8 +294,8 @@ export const antigravityHost = {
   guard: { cdCarries: false, powershellOn: (platform) => platform === 'win32' },
   floor: {
     binary: 'agy',
-    version: '1.5.26',
-    why: 'asking before a file read or write a home rule asks about (1.5.24), approvals that hold for one call only (1.5.23), and the root conversation id that tells a subagent apart (1.5.22)',
+    version: '1.5.27',
+    why: "a hook's ask or deny that holds on every tool, MCP tools included (1.5.27), asking before a file read or write a home rule asks about (1.5.24), approvals that hold for one call only (1.5.23), and the root conversation id that tells a subagent apart (1.5.22)",
     update: 'agy update'
   },
   skill: (name) => `the ${name} skill`,
