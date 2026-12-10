@@ -199,6 +199,10 @@ export const FOLDERS = {
   },
   get SKILL_EXTENSIONS() {
     return resolve(homeRoot(), 'extensions', 'skills');
+  },
+  /** Each open session's live state, written by its own hooks: a file per session. */
+  get LIVE_STATE() {
+    return resolve(dataRoot(), 'live');
   }
 } as const;
 

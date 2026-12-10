@@ -34,6 +34,7 @@ import { issueLabel } from '@/tasks/issue';
 import { daysUntil, dueBucket, goalShelf, toneOf, type DueBucket, type DueTone } from '@/work/due';
 import { orderCategories, reportKind } from '@/reports/kinds';
 import { GROUP, LANE_LABEL, LANE_ORDER, RUNNING_LANES, type Group } from '../../mods/shared/lanes';
+import type { LiveSession } from '@/live/live';
 import type { RunRecord } from '@/responsibilities/rules';
 import type { ResponsibilityCard } from '@/responsibilities/view';
 import type { GoalsView, GoalView, ProjectLoad } from '@/work/views';
@@ -836,6 +837,41 @@ const sessionStats = (snap: StatusSnapshot): string => {
   ]);
 };
 
+const LIVE_LOOK: Readonly<Record<LiveSession['state'], { label: string; tone: '' | 'clean' | 'findings' | 'critical' }>> = {
+  'needs-permission': { label: 'asking permission', tone: 'critical' },
+  'waiting-input': { label: 'waiting on you', tone: 'findings' },
+  working: { label: 'working', tone: 'clean' },
+  idle: { label: 'idle', tone: '' }
+};
+const LIVE_ORDER: readonly LiveSession['state'][] = ['needs-permission', 'waiting-input', 'working', 'idle'];
+
+const liveChip = (label: string, tone: string): string => `<span class="chip status${tone ? ` ${tone}` : ''}">${esc(label)}</span>`;
+
+/** The sessions open now, by what they need, and the responsibilities running in the heartbeat beside them. */
+const liveSection = (snap: StatusSnapshot): string => {
+  const titles = new Map(snap.sessions.map((sessionRef) => [sessionRef.id, sessionRef.briefing]));
+  const sessions = snap.live
+    .toSorted((first, second) => LIVE_ORDER.indexOf(first.state) - LIVE_ORDER.indexOf(second.state))
+    .map((session) => {
+      const look = LIVE_LOOK[session.state];
+      const title = titles.get(session.sessionId) || `${session.sessionId.slice(0, 8)} · not captured yet`;
+      return `<div class="row" data-row><span class="dim nowrap" style="flex:none;min-width:86px">since ${esc(homeClock(snap, session.since))}</span>${liveChip(
+        look.label,
+        look.tone
+      )}<span class="grow">${esc(truncate(title, 200))}</span><span class="chip">${esc(session.host)}</span></div>`;
+    });
+  const running = snap.responsibilities
+    .filter((card) => card.group === GROUP.running)
+    .map(
+      (card) =>
+        `<div class="row" data-row><span class="dim nowrap" style="flex:none;min-width:86px">${
+          card.runningSince ? `since ${esc(homeClock(snap, card.runningSince))}` : ''
+        }</span>${liveChip('running', 'clean')}<span class="grow">${esc(card.title)} <span class="dim">· ${esc(card.name)}</span></span><span class="chip">responsibility</span></div>`
+    );
+  const rows = [...sessions, ...running];
+  return rows.length ? section('Live now', `${rows.length} open`, rows.join('')) : '';
+};
+
 const pageSessions = (snap: StatusSnapshot): string => {
   const week = snap.knowledge.sessionsWeek;
   const volume =
@@ -881,6 +917,7 @@ const pageSessions = (snap: StatusSnapshot): string => {
     'Sessions',
     `What you and ${snap.persona.name} worked on, captured automatically.`,
     sessionStats(snap) +
+      liveSection(snap) +
       section('Volume', 'last 7 days', volume) +
       subTabs([
         { id: 'radar', label: '🛰️ Recent', body: radarTab(snap) },

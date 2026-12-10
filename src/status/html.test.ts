@@ -76,6 +76,7 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
     soulSections: [{ title: 'Vibe', lines: ['Concise by default. Walls of text are a crime.'] }]
   },
   responsibilities: [],
+  live: [],
   operator: {
     name: 'Alex',
     timezone: 'Asia/Kuala_Lumpur',
@@ -1012,6 +1013,22 @@ describe('renderDashboardHtml', () => {
     expect(page.indexOf('<h3 class="group">Proposed · 1</h3>')).toBeGreaterThan(page.indexOf('data-subpanel="all"'));
     expect(renderDashboardHtml(makeSnapshot())).toContain('No responsibilities yet.');
     expect(html).not.toContain('data-page="scheduler"');
+  });
+
+  test("the sessions page leads with what's live: who needs you first, then work, with a responsibility running beside them", () => {
+    const html = renderDashboardHtml(
+      makeSnapshot({
+        live: [
+          { host: 'codex', sessionId: 'zz-unknown-session', state: 'working', since: '2026-06-11T01:00:00Z', beat: '2026-06-11T01:05:00Z' },
+          { host: 'claude', sessionId: 'abc', state: 'needs-permission', since: '2026-06-11T01:30:00Z', beat: '2026-06-11T01:30:00Z' }
+        ]
+      })
+    );
+    const sessions = html.slice(html.indexOf('data-page="sessions"'), html.indexOf('data-page="brain"'));
+    expect(sessions).toContain('<h2>Live now<i></i><span class="right">2 open</span></h2>');
+    expect(sessions.indexOf('asking permission')).toBeLessThan(sessions.indexOf('>working<'));
+    expect(sessions).toContain('zz-unkno · not captured yet');
+    expect(renderDashboardHtml(makeSnapshot())).not.toContain('Live now');
   });
 
   test('sessions page drops command sessions and groups by day', () => {

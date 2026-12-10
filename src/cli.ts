@@ -143,6 +143,9 @@ Hook commands (internal — wired into Claude Code hooks; safe to run manually f
                                     Pin the home the payload's session works in, before any settings load (the Antigravity
                                     plugin's hooks, which run in the plugin's folder). Outside a home the hook does nothing
                                     but tell the model the plugin doesn't apply
+  session-state --session-id=X --state=working|waiting-input|needs-permission|idle|ended [--host=claude]
+                                    A session's own report of what it is doing, for the dashboard's Live now (Claude's mod
+                                    sends it; Codex and Antigravity report through their guard, policy and capture hooks)
   policy --hook-protocol=antigravity --home-from-payload
                                     PreToolUse hook on every tool for a host whose own permission rules can't hold the home's:
                                     the shell guard, then the home's Claude settings: a deny is refused, an ask goes to the
@@ -312,8 +315,8 @@ async function run(): Promise<void> {
   // MCP-invoked traffic. Lazy-imported because @/shared/log resolves AGENT_HOME
   // and we want loadProjectEnv() to have run first.
   const { log } = await import('@/shared/log');
-  if (group !== 'guard' && group !== 'policy') {
-    // guard runs before every shell command; logging each run would drown the file.
+  if (group !== 'guard' && group !== 'policy' && group !== 'session-state') {
+    // guard runs before every shell command, session-state on every turn; logging each run would drown the file.
     log.with('cli').info(`${group}${command ? ` ${command}` : ''}${args.length ? ` ${args.join(' ')}` : ''}`);
   }
 
@@ -377,7 +380,7 @@ async function run(): Promise<void> {
   // there would surface as a hook error on every session started outside a home.
   // `worktree` is exempt because it acts on the repo path it's given, not on
   // home state.
-  const HOMELESS_OK = new Set(['session-start', 'session-capture', 'guard', 'policy', 'worktree']);
+  const HOMELESS_OK = new Set(['session-start', 'session-capture', 'session-state', 'guard', 'policy', 'worktree']);
   if (!isInitialized() && !HOMELESS_OK.has(group)) {
     console.error(
       `${group}: ${FOLDERS.HOME} is not this agent's home (no ${RUNTIME_DIR}/version.json recording ${PLUGIN} there).\n` +
@@ -613,13 +616,14 @@ async function run(): Promise<void> {
     }
   }
 
-  if (group === 'guard' || group === 'policy' || group === 'session-start' || group === 'session-capture') {
-    const { runGuard, runPolicy, runSessionCapture, runSessionStart } = await import('@/hooks/handlers');
+  if (group === 'guard' || group === 'policy' || group === 'session-start' || group === 'session-capture' || group === 'session-state') {
+    const { runGuard, runPolicy, runSessionCapture, runSessionStart, runSessionState } = await import('@/hooks/handlers');
     const handler = {
       guard: runGuard,
       policy: runPolicy,
       'session-start': runSessionStart,
-      'session-capture': runSessionCapture
+      'session-capture': runSessionCapture,
+      'session-state': runSessionState
     }[group];
     const code = await handler(flag);
     if (code) {

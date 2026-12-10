@@ -35,6 +35,7 @@ export const claudeHost: HostAdapter = {
     setup: { level: 'yes' },
     mods: { level: 'yes' },
     radar: { level: 'yes' },
+    live: { level: 'yes' },
     statusline: { level: 'yes' },
     team: { level: 'yes' },
     responsibilities: { level: 'yes' }

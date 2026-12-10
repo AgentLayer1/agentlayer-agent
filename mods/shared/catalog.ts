@@ -173,6 +173,15 @@ export const RESPONSIBILITIES_FEATURE = {
   tools: []
 } as const satisfies ModFeature;
 
+export const LIVE_FEATURE = {
+  id: 'live',
+  title: 'Live sessions',
+  summary: "Each session in the home says what it's doing (working, waiting on you, asking permission, idle) for the dashboard's Live now.",
+  where: 'the dashboard · Sessions',
+  commands: [],
+  tools: []
+} as const satisfies ModFeature;
+
 export const AGENTS_FEATURE = {
   id: 'agents',
   title: 'Agent rows',
@@ -202,6 +211,7 @@ export const MOD_FEATURES: readonly ModFeature[] = [
   QUEUE_FEATURE,
   HEARTBEAT_FEATURE,
   RESPONSIBILITIES_FEATURE,
+  LIVE_FEATURE,
   SETUP_FEATURE,
   AGENTS_FEATURE,
   SIDEBAR_FEATURE

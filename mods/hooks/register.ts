@@ -5,6 +5,7 @@ import { registerCommands } from '../commands/commands';
 import { registerManuals } from '../manuals/manuals';
 import { registerNotices } from '../notices/notices';
 import { registerHeartbeat } from '../heartbeat/heartbeat';
+import { registerLive } from '../live/live';
 import { registerQueue } from '../queue/queue';
 import { registerReports } from '../reports/reports';
 import { registerResponsibilities } from '../responsibilities/responsibilities';
@@ -23,6 +24,7 @@ export const register: Register = (on) => {
   registerQueue(on);
   registerHeartbeat(on);
   registerResponsibilities(on);
+  registerLive(on);
   registerSetup(on);
   registerAgents(on);
   registerSidebar(on);

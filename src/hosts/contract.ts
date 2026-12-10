@@ -29,6 +29,7 @@ export const CAPABILITIES = [
   { id: 'setup', label: 'Setup, upgrade' },
   { id: 'mods', label: 'Mods' },
   { id: 'radar', label: 'Session radar' },
+  { id: 'live', label: 'Live state' },
   { id: 'statusline', label: 'Status line' },
   { id: 'team', label: 'Team plugin flows' },
   { id: 'responsibilities', label: 'Responsibilities' }
