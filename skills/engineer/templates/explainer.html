@@ -776,6 +776,36 @@
     .toc-btn { max-width: none; width: 100%; }
     .toc-menu { position: fixed; top: calc(var(--bar-h) + 6px); left: 10px; right: 10px; width: auto; }
   }
+  .paste { margin-top: 12px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .paste .bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; background: color-mix(in srgb, var(--brand) 8%, var(--panel-a)); border-bottom: 1px solid var(--line); }
+  .paste .bar .label { font-family: "IBM Plex Mono", monospace; font-size: 11.5px; color: var(--ink-dim); text-transform: uppercase; letter-spacing: .08em; }
+  .paste .bar .actions { display: flex; gap: 6px; }
+  .paste .bar button { font-family: "IBM Plex Mono", monospace; font-size: 12px; padding: 4px 12px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--brand); background: color-mix(in srgb, var(--brand) 16%, transparent); color: var(--ink); }
+  .paste .bar button.preview.on { border-color: var(--brand); color: var(--ink); }
+  .paste .bar button.done { border-color: var(--ok); color: var(--ok); background: transparent; }
+  .paste pre { margin: 0; border: 0; border-radius: 0; padding: 12px 14px; white-space: pre-wrap; word-break: break-word; font-size: 12.5px; color: var(--ink); background: var(--panel-a); }
+  .paste .view { position: relative; }
+  .paste.clamped .view { max-height: 13.5em; overflow: hidden; }
+  .paste.clamped .view::after { content: ""; position: absolute; inset: auto 0 0 0; height: 4em; background: linear-gradient(transparent, var(--panel-a)); pointer-events: none; }
+  .paste .more { all: unset; box-sizing: border-box; display: block; width: 100%; text-align: center; cursor: pointer; padding: 7px 10px; border-top: 1px solid var(--line);
+    font: 600 12px/1.2 "IBM Plex Mono", monospace; color: var(--ink-2); background: var(--panel-b); }
+  .paste .more:hover { color: var(--ink); }
+  .paste .more:focus-visible, .paste .bar button:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+  .md { padding: 12px 14px; font-size: 14px; line-height: 1.55; color: var(--ink); background: var(--panel-a); }
+  .md > :last-child, .md details > :last-child { margin-bottom: 0; }
+  .md p, .md ul, .md ol, .md pre, .md details, .md .diagram, .md table { margin: 0 0 10px; }
+  .md ul, .md ol { padding-left: 22px; }
+  .md li + li { margin-top: 3px; }
+  .md code { font-family: "IBM Plex Mono", monospace; font-size: 12.5px; padding: 1px 5px; border-radius: 4px; background: color-mix(in srgb, var(--line) 45%, transparent); }
+  .md pre { padding: 10px 12px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
+  .md pre code { padding: 0; background: none; }
+  .md table { border-collapse: collapse; font-size: 13px; }
+  .md th, .md td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; }
+  .md .md-h { font-weight: 600; margin: 14px 0 6px; }
+  .md .md-h:first-child { margin-top: 0; }
+  .md .md-h1 { font-size: 17px; } .md .md-h2 { font-size: 15.5px; } .md .md-h3 { font-size: 14.5px; }
+  .md summary { cursor: pointer; margin-bottom: 8px; }
 </style>
 </head>
 <body>
@@ -852,6 +882,154 @@
 </main>
 
 <script>
+// A paste block: `<div class="paste" data-label="…" data-markdown data-clamp><pre>…</pre></div>` gets a Copy button,
+// a rendered view with a Raw toggle when data-markdown is set, and a few lines with a "Show all" button when data-clamp is set.
+(() => {
+  const h = (tag, attrs, ...children) => {
+    const node = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([key, val]) => {
+      if (val === undefined || val === null || val === false) { return; }
+      if (key === "class") { node.className = val; } else { node.setAttribute(key, String(val)); }
+    });
+    children.flat().filter((child) => child !== undefined && child !== null && child !== false)
+      .forEach((child) => node.append(child instanceof Node ? child : document.createTextNode(String(child))));
+    return node;
+  };
+  // Only https URLs become links; anything else stays text.
+  const link = (url, ...children) =>
+    /^https:\/\//.test(url || "") ? h("a", { href: url, target: "_blank", rel: "noopener" }, ...children) : h("span", {}, ...children);
+  const inline = (text) => {
+    const parts = [];
+    let last = 0;
+    [...String(text).matchAll(/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g)].forEach((match) => {
+      parts.push(text.slice(last, match.index));
+      parts.push(match[1] !== undefined ? h("code", {}, match[1]) : match[2] !== undefined ? h("strong", {}, inline(match[2])) : link(match[4], inline(match[3])));
+      last = match.index + match[0].length;
+    });
+    parts.push(text.slice(last));
+    return parts.filter((part) => part !== "");
+  };
+  const cells = (row) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((cell) => cell.trim());
+  // Built as nodes, the way GitHub renders markdown, so the pasted text never becomes markup.
+  const markdownView = (source) => {
+    const root = h("div", { class: "md" });
+    const stack = [root];
+    const top = () => stack[stack.length - 1];
+    const lines = String(source).split("\n");
+    const state = { paragraph: [], list: null };
+    const endParagraph = () => {
+      if (state.paragraph.length) {
+        top().append(h("p", {}, state.paragraph.flatMap((line, index) => [index ? h("br", {}) : null, ...inline(line)])));
+      }
+      state.paragraph = [];
+    };
+    const endBlock = () => { endParagraph(); state.list = null; };
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const fence = /^\s*```(\w*)\s*$/.exec(line);
+      const details = /^\s*<details>\s*(?:<summary>(.*)<\/summary>)?\s*$/.exec(line);
+      const heading = /^(#{1,6})\s+(.*)$/.exec(line);
+      const item = /^(\s*)([-*]|\d+\.)\s+(.*)$/.exec(line);
+      if (fence) {
+        endBlock();
+        const body = [];
+        for (i++; i < lines.length && !/^\s*```\s*$/.test(lines[i]); i++) { body.push(lines[i]); }
+        const code = body.join("\n");
+        top().append(fence[1] === "mermaid" ? h("pre", { class: "diagram" }, code) : h("pre", { "data-lang": fence[1] || null }, h("code", {}, code)));
+      } else if (/^\s*\|/.test(line)) {
+        endBlock();
+        const rows = [];
+        for (; i < lines.length && /^\s*\|/.test(lines[i]); i++) { rows.push(lines[i]); }
+        i--;
+        const [head, ...rest] = rows.filter((row) => !/^\s*\|[\s:|-]+\|\s*$/.test(row));
+        top().append(h("table", {}, h("thead", {}, h("tr", {}, cells(head).map((cell) => h("th", {}, inline(cell))))),
+          h("tbody", {}, rest.map((row) => h("tr", {}, cells(row).map((cell) => h("td", {}, inline(cell))))))));
+      } else if (details) {
+        endBlock();
+        const block = h("details", {}, h("summary", {}, inline(details[1] || "Details")));
+        top().append(block);
+        stack.push(block);
+      } else if (/^\s*<\/details>\s*$/.test(line)) {
+        endBlock();
+        if (stack.length > 1) { stack.pop(); }
+      } else if (heading) {
+        endBlock();
+        top().append(h("div", { class: `md-h md-h${Math.min(heading[1].length, 3)}` }, inline(heading[2])));
+      } else if (item) {
+        endParagraph();
+        const ordered = /\d/.test(item[2]);
+        if (!state.list || state.list.tagName !== (ordered ? "OL" : "UL")) {
+          state.list = h(ordered ? "ol" : "ul", {});
+          top().append(state.list);
+        }
+        state.list.append(h("li", {}, inline(item[3])));
+      } else if (!line.trim()) {
+        endBlock();
+      } else if (state.list && /^\s+\S/.test(line)) {
+        state.list.lastElementChild?.append(h("br", {}), ...inline(line.trim()));
+      } else {
+        state.list = null;
+        state.paragraph.push(line);
+      }
+    }
+    endBlock();
+    return root;
+  };
+  const copyText = async (value) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      return true;
+    } catch (err) {
+      const area = h("textarea", { style: "position:fixed;opacity:0" });
+      area.value = value;
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      return ok;
+    }
+  };
+  document.querySelectorAll(".paste").forEach((box) => {
+    const raw = box.querySelector(":scope > pre");
+    if (!raw) { return; }
+    const value = raw.textContent.replace(/\n$/, "");
+    const copier = h("button", { type: "button", class: "copy" }, "Copy");
+    copier.addEventListener("click", async () => {
+      const ok = await copyText(value);
+      copier.textContent = ok ? "Copied" : "Copy failed";
+      copier.classList.toggle("done", ok);
+      setTimeout(() => { copier.textContent = "Copy"; copier.classList.remove("done"); }, 1600);
+    });
+    raw.dataset.lang = raw.dataset.lang || (box.hasAttribute("data-markdown") ? "markdown" : "plaintext");
+    const view = h("div", { class: "view" }, raw);
+    const actions = h("span", { class: "actions" });
+    if (box.hasAttribute("data-markdown")) {
+      const rendered = markdownView(value);
+      raw.hidden = true;
+      view.append(rendered);
+      const toggle = h("button", { type: "button", class: "preview" }, "Raw");
+      toggle.addEventListener("click", () => {
+        const showingRaw = toggle.classList.toggle("on");
+        raw.hidden = !showingRaw;
+        rendered.hidden = showingRaw;
+        toggle.textContent = showingRaw ? "Preview" : "Raw";
+      });
+      actions.append(toggle);
+    }
+    actions.append(copier);
+    box.replaceChildren(h("div", { class: "bar" }, h("span", { class: "label" }, box.dataset.label || "Copy"), actions), view);
+    if (box.hasAttribute("data-clamp")) {
+      box.classList.add("clamped");
+      const more = h("button", { type: "button", class: "more" }, "Show all");
+      more.addEventListener("click", () => {
+        const clamped = box.classList.toggle("clamped");
+        more.textContent = clamped ? "Show all" : "Show less";
+      });
+      box.append(more);
+    }
+  });
+})();
+
 (() => {
   const main = document.getElementById("top");
   const menu = document.getElementById("toc-menu");
