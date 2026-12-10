@@ -184,10 +184,13 @@ const owedFrom = (
   ...extra
 });
 
+// A reply waiting in the pending review: someone else spoke in the thread, and the operator's unsent word is the last.
+// A new comment of their own in that review isn't a reply, so a thread only they wrote in doesn't count.
 const draftedThreads = (pr: PrNode, login: string): number =>
   pr.reviewThreads.nodes.filter(
     (thread) =>
       !thread.isResolved &&
+      thread.authors.nodes.some(({ author }) => !same(author, login)) &&
       thread.last.nodes.some((last) => same(last.author, login) && last.pullRequestReview?.state === 'PENDING')
   ).length;
 

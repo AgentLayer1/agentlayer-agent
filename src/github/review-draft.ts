@@ -27,7 +27,7 @@ query PendingReview($owner: String!, $name: String!, $number: Int!) {
         nodes { id author { login } comments(first: 100) { nodes { path line body } } }
       }
       reviewThreads(first: 100) {
-        nodes { id comments(last: 20) { nodes { author { login } pullRequestReview { state } } } }
+        nodes { id comments(last: 1) { nodes { author { login } pullRequestReview { state } } } }
       }
     }
   }
@@ -149,9 +149,11 @@ const pendingReview = async (target: string, number: number, summary: string | u
   const { data } = pendingSchema.parse(await graphql(target, PENDING_QUERY, { owner, name, number }));
   const pull = data.repository.pullRequest;
   const isViewer = (author: { login: string } | null): boolean => author?.login.toLowerCase() === data.viewer.login.toLowerCase();
+  // Answered means the thread's last word is the viewer's pending reply, the sweep's rule: someone speaking after it
+  // makes the thread owed again.
   const answered = new Set(
     pull.reviewThreads.nodes
-      .filter((thread) => thread.comments.nodes.some((comment) => isViewer(comment.author) && comment.pullRequestReview?.state === 'PENDING'))
+      .filter((thread) => thread.comments.nodes.some((last) => isViewer(last.author) && last.pullRequestReview?.state === 'PENDING'))
       .map((thread) => thread.id)
   );
   const mine = pull.reviews.nodes.find((review) => isViewer(review.author));

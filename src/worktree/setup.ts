@@ -60,9 +60,11 @@ export interface StepResult {
 export interface SetupWorktreeOptions {
   /** Absolute path to the MAIN checkout of the repo the worktree is for. */
   repoPath: string;
-  /** Branch name; created with -b under the operator (e.g. `alex/<name>`) unless already under that namespace. A
-   *  branch that exists under the exact name, locally or only on origin, is checked out as it is. */
+  /** Branch name; created with -b under the operator (e.g. `alex/<name>`) unless already under that namespace, or
+   *  checked out if that branch exists. With `existing`, the exact name instead. */
   branch: string;
+  /** Check out this exact, existing branch (a PR's), locally or only on origin, instead of namespacing a new one. */
+  existing?: boolean;
   /** Explicit branch/ref to start the new branch from. Overrides the dev→develop→main→master→HEAD
    *  auto-detection. Must resolve in the repo. Ignored when the target branch already exists. */
   baseBranch?: string;
@@ -229,6 +231,7 @@ const installAndBuild = async (
 export const setupWorktree = async ({
   repoPath,
   branch,
+  existing,
   baseBranch: baseBranchOverride,
   slug,
   extraInstalls,
@@ -259,14 +262,15 @@ export const setupWorktree = async ({
   // derived from git identity. Kept verbatim only if it's already under that namespace (avoids
   // alex/alex/...) — so a type-prefixed name like `feat/x` still nests to `alex/feat/x` rather
   // than escaping the operator folder. With no identity configured, fall back to the bare name.
-  // A branch that already exists under the exact name, here or only on origin (a PR opened from GitHub's web editor),
-  // is that branch: it's checked out as it is, never namespaced into a new one.
-  const onlyOnOrigin = !localBranchExists(mainCheckout, branch) && refExists(mainCheckout, `refs/remotes/origin/${branch}`);
+  // An existing branch asked for by name (a PR's, perhaps opened in GitHub's web editor and never fetched into a local
+  // branch) is that branch, never a namespaced new one.
+  const onlyOnOrigin = existing === true && !localBranchExists(mainCheckout, branch) && refExists(mainCheckout, `refs/remotes/origin/${branch}`);
+  if (existing === true && !onlyOnOrigin && !localBranchExists(mainCheckout, branch)) {
+    throw new Error(`No branch named ${branch} here or on origin; fetch it first (github_fast_forward), or drop \`existing\` to start a new one.`);
+  }
   const namespace = branchNamespace(mainCheckout);
   const finalBranch =
-    onlyOnOrigin || localBranchExists(mainCheckout, branch) || !namespace || branch === namespace || branch.startsWith(`${namespace}/`)
-      ? branch
-      : `${namespace}/${branch}`;
+    existing === true || !namespace || branch === namespace || branch.startsWith(`${namespace}/`) ? branch : `${namespace}/${branch}`;
 
   const featureSlug = slug ?? finalBranch.split('/').pop() ?? finalBranch;
   if (!SLUG_RE.test(featureSlug)) {

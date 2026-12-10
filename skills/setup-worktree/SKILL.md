@@ -53,8 +53,9 @@ Call `mcp__plugin_agentlayer_agent__setup_worktree` with:
   ambiguous. **Do not add a type prefix** (`feat/`, `chore/`, `test/`); the operator's name is the
   branch folder. The name is always namespaced under the operator (e.g. `my-thing` →
   `alex/my-thing`, derived from git identity); a name already under that namespace is kept as-is.
-  A branch that already exists under the exact name, locally or only on `origin` (a PR's branch),
-  is checked out as it is.
+  An existing branch is checked out as-is.
+- `existing` (optional) — `true` checks out that exact branch, a pull request's head, even when it
+  exists only on `origin`, instead of starting a namespaced new one.
 - `baseBranch` (optional) — explicit branch/ref to start the new branch from. Defaults to the first
   of `dev` → `develop` → `main` → `master` that exists locally, falling back to the main checkout's
   current branch.

@@ -62,6 +62,8 @@ export interface SeedImportResult {
   conflicts: string[];
   /** Files whose local copy already matches the bundle. */
   unchanged: string[];
+  /** Responsibilities left out because they couldn't be read to strip the sender's grants and status. */
+  unreadable: string[];
   /** The manual's home-relative path when the overlay section was appended to it rather than written fresh. */
   appended: string[];
   permissionsAdded: { allow: string[]; ask: string[]; deny: string[] };
@@ -146,6 +148,7 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
 
     const written: string[] = [];
     const conflicts: string[] = [];
+    const unreadable: string[] = [];
     const unchanged: string[] = [];
     const appended: string[] = [];
 
@@ -177,7 +180,13 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
         continue;
       }
       // A responsibility lands proposed, without the sender's grants or session: it runs here only once approved here.
-      const landed = file.path.startsWith('extensions/responsibilities/') ? asProposed(readText(source)) : null;
+      // One that can't be read to strip them is left out, never copied as the sender wrote it.
+      const isResponsibility = file.path.startsWith('extensions/responsibilities/');
+      const landed = isResponsibility ? asProposed(readText(source)) : null;
+      if (isResponsibility && landed === null) {
+        unreadable.push(file.path);
+        continue;
+      }
       const incoming = landed === null ? file.hash : sha256(Buffer.from(landed));
       if (existsSync(destination)) {
         if (sha256(readFileSync(destination)) === incoming) {
@@ -274,6 +283,7 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
       dryRun,
       written,
       conflicts,
+      unreadable,
       unchanged,
       appended,
       permissionsAdded,

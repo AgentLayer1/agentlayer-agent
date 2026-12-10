@@ -229,12 +229,17 @@ describe('setupWorktree', () => {
     run(web, ['push', '-q', 'origin', 'ada-patch-1']);
     run(repo, ['fetch', '-q', 'origin']);
 
-    const result = await setupWorktree({ repoPath: repo, branch: 'ada-patch-1', slug: 'pr-36' });
+    const result = await setupWorktree({ repoPath: repo, branch: 'ada-patch-1', existing: true, slug: 'pr-36' });
 
     expect(result.branch).toBe('ada-patch-1');
     expect(result.baseBranch).toBe('origin/ada-patch-1');
     expect(run(result.worktreePath, ['rev-parse', 'HEAD'])).toBe(run(web, ['rev-parse', 'HEAD']));
     expect(run(result.worktreePath, ['rev-parse', '--abbrev-ref', '@{upstream}'])).toBe('origin/ada-patch-1');
+  });
+
+  test("without existing, a name a teammate's origin branch already uses still starts the operator's own new branch", async () => {
+    const result = await setupWorktree({ repoPath: join(root, 'repo'), branch: 'ada-patch-1', slug: 'mine' });
+    expect(result.branch).toBe('test/ada-patch-1');
   });
 
   test('an extra install path outside the worktree is refused before anything is made', async () => {

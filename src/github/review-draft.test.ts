@@ -17,6 +17,8 @@ describe('github_review_draft', () => {
     login: string;
     comments?: { path: string; line: number; body: string }[];
     answers?: string[];
+    /** Threads where a reviewer spoke after the viewer's pending reply. */
+    reopened?: string[];
   }
   const pendingAnswer = (reviews: Drafted[]): string =>
     JSON.stringify({
@@ -28,9 +30,10 @@ describe('github_review_draft', () => {
             url: 'https://github.com/acme/app/pull/12',
             reviews: { nodes: reviews.map(({ id, login, comments = [] }) => ({ id, author: { login }, comments: { nodes: comments } })) },
             reviewThreads: {
-              nodes: reviews.flatMap(({ login, answers = [] }) =>
-                answers.map((id) => ({ id, comments: { nodes: [{ author: { login }, pullRequestReview: { state: 'PENDING' } }] } }))
-              )
+              nodes: reviews.flatMap(({ login, answers = [], reopened = [] }) => [
+                ...answers.map((id) => ({ id, comments: { nodes: [{ author: { login }, pullRequestReview: { state: 'PENDING' } }] } })),
+                ...reopened.map((id) => ({ id, comments: { nodes: [{ author: { login: 'octo-bot' }, pullRequestReview: { state: 'COMMENTED' } }] } }))
+              ])
             }
           }
         }
@@ -110,6 +113,12 @@ describe('github_review_draft', () => {
     expect(result).toMatchObject({ review: 'R_mine', comments: 0, replies: 0 });
     expect(result.skipped).toHaveLength(2);
     expect(calls().filter((call) => call.includes('mutation'))).toEqual([]);
+  });
+
+  test('a reviewer speaking after my pending reply makes the thread owed again, so a new reply goes in', async () => {
+    writeFileSync(pending, pendingAnswer([{ id: 'R_mine', login: 'jane-doe', reopened: ['PRRT_9'] }]));
+    const result = await draftReview({ repo: 'acme/app', number: 12, replies: [reply] });
+    expect(result).toMatchObject({ replies: 1, skipped: [] });
   });
 
   test('a failure says how many went in before it', async () => {

@@ -84,7 +84,9 @@ describe('owed threads', () => {
     const sent = { ...comment(ME, '2026-10-22T00:00:00Z'), pullRequestReview: { state: 'COMMENTED' } };
     const drafted = { ...thread([comment('bob', '2026-10-21T00:00:00Z')]), last: { nodes: [pending] } };
     const answered = { ...thread([comment('bob', '2026-10-21T00:00:00Z')]), last: { nodes: [sent] } };
-    const sweep = run([pr({ reviewThreads: { nodes: [drafted, answered] } })]);
+    const mine = { ...thread([pending]), last: { nodes: [pending] } };
+    const sweep = run([pr({ reviewThreads: { nodes: [drafted, answered, mine] } })]);
+    // A new comment of mine in the pending review is not a reply waiting to be sent.
     expect(sweep.prs[0]).toMatchObject({ owed: [], drafted: 1 });
     expect(tally(sweep).drafted).toBe(1);
   });
