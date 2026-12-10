@@ -383,7 +383,10 @@ describe('attachments', () => {
     expect(safeName('.hidden')).toBe('hidden');
     const dir = mkdtempSync(join(tmpdir(), 'helpdesk-test-'));
     try {
-      const path = saveToTemp({ name: '../watch.png', contentType: 'image/png', bytes: new Uint8Array([1, 2, 3]) }, dir);
+      const path = saveToTemp(
+        { name: '../watch.png', contentType: 'image/png', bytes: new Uint8Array([1, 2, 3]) },
+        dir
+      );
       expect(path.startsWith(join(dir, HELPDESK_PREFIX))).toBe(true);
       expect(path.endsWith('watch.png')).toBe(true);
       expect(readFileSync(path).byteLength).toBe(3);

@@ -1298,7 +1298,14 @@ describe('the guide’s copies of the plugin’s rules', () => {
 });
 
 test.concurrent('every guide file ends with the line the front door checks it arrived whole by', async () => {
-  ['install/lib.sh', ...MODULE_FILES, 'install/macos.sh', 'install/linux.sh', 'install/windows.ps1', ...WINDOWS_FILES].forEach((file) =>
+  [
+    'install/lib.sh',
+    ...MODULE_FILES,
+    'install/macos.sh',
+    'install/linux.sh',
+    'install/windows.ps1',
+    ...WINDOWS_FILES
+  ].forEach((file) =>
     expect(readFileSync(join(ROOT, file), 'utf-8').trimEnd().split('\n').at(-1)).toBe('# agentlayer:end')
   );
 });
@@ -1309,22 +1316,32 @@ test.concurrent('every guide and the front door parse under the bash a fresh Mac
   );
 });
 
-test.concurrent('the front door downloads every part the loader sources, and the loader sources every part there is', async () => {
-  const frontDoorList = /^LIB_MODULES="([^"]*)"$/m.exec(readFileSync(join(ROOT, 'install.sh'), 'utf-8'))?.[1]?.split(' ');
-  expect(MODULES.length).toBeGreaterThan(0);
-  expect(frontDoorList).toEqual(MODULES);
-  expect(readdirSync(join(ROOT, 'install', 'lib')).sort()).toEqual(MODULES.map((name) => `${name}.sh`).sort());
-});
+test.concurrent(
+  'the front door downloads every part the loader sources, and the loader sources every part there is',
+  async () => {
+    const frontDoorList = /^LIB_MODULES="([^"]*)"$/m
+      .exec(readFileSync(join(ROOT, 'install.sh'), 'utf-8'))?.[1]
+      ?.split(' ');
+    expect(MODULES.length).toBeGreaterThan(0);
+    expect(frontDoorList).toEqual(MODULES);
+    expect(readdirSync(join(ROOT, 'install', 'lib')).sort()).toEqual(MODULES.map((name) => `${name}.sh`).sort());
+  }
+);
 
-test.concurrent('the Windows front door downloads every part the guide dot-sources, and the guide loads every part there is', async () => {
-  const frontDoorList = /^\s*\$parts = @\(([^)]*)\)$/m
-    .exec(readFileSync(join(ROOT, 'install.ps1'), 'utf-8'))?.[1]
-    ?.split(',')
-    .map((name) => name.trim().replace(/'/g, ''));
-  expect(WINDOWS_MODULES.length).toBeGreaterThan(0);
-  expect(frontDoorList).toEqual(WINDOWS_MODULES);
-  expect(readdirSync(join(ROOT, 'install', 'windows')).sort()).toEqual(WINDOWS_MODULES.map((name) => `${name}.ps1`).sort());
-});
+test.concurrent(
+  'the Windows front door downloads every part the guide dot-sources, and the guide loads every part there is',
+  async () => {
+    const frontDoorList = /^\s*\$parts = @\(([^)]*)\)$/m
+      .exec(readFileSync(join(ROOT, 'install.ps1'), 'utf-8'))?.[1]
+      ?.split(',')
+      .map((name) => name.trim().replace(/'/g, ''));
+    expect(WINDOWS_MODULES.length).toBeGreaterThan(0);
+    expect(frontDoorList).toEqual(WINDOWS_MODULES);
+    expect(readdirSync(join(ROOT, 'install', 'windows')).sort()).toEqual(
+      WINDOWS_MODULES.map((name) => `${name}.ps1`).sort()
+    );
+  }
+);
 
 describe('seeing what AgentLayer changed, and removing it', () => {
   // A Mac whose agents each have the plugin installed for their folder, which the footprint lists, and a plugin copy
@@ -1335,12 +1352,17 @@ describe('seeing what AgentLayer changed, and removing it', () => {
     const clone = pluginFolder(made, 'clone', { clone: true, packages: true });
     writeFileSync(join(clone, 'src', 'cli.ts'), '');
     const homes = names.map((name) => agentHome(made, name));
-    plugins(made, homes.map((home) => ({ home, root: clone, source: 'agentlayer-dev' })));
+    plugins(
+      made,
+      homes.map((home) => ({ home, root: clone, source: 'agentlayer-dev' }))
+    );
     const installed = join(made.home, '.claude', 'plugins', 'installed_plugins.json');
     mkdirSync(join(made.home, '.claude', 'plugins'), { recursive: true });
     writeFileSync(
       installed,
-      JSON.stringify({ plugins: { 'agentlayer@agentlayer-dev': homes.map((home) => ({ scope: 'local', projectPath: home })) } })
+      JSON.stringify({
+        plugins: { 'agentlayer@agentlayer-dev': homes.map((home) => ({ scope: 'local', projectPath: home })) }
+      })
     );
     return { made, homes, installed };
   };
@@ -1349,29 +1371,34 @@ describe('seeing what AgentLayer changed, and removing it', () => {
   const SHARED_TITLE = 'Your clone of the plugin’s code';
   const count = (text: string, part: string): number => text.split(part).length - 1;
 
-  test.concurrent('--uninstall --list prints everything AgentLayer put here, asks nothing and changes nothing', async () => {
-    const { made } = withAgents('Ada');
-    const run = await guide(made, ['--uninstall', '--list']);
-    expect(run.code).toBe(0);
-    // One wordmark: the guide's own, which it draws for this list in any mode, and none from the list.
-    expect(count(run.out, BANNER_LINES[0])).toBe(1);
-    expect(count(run.out, '===OPPI===')).toBe(1);
-    expect(run.out).toContain('A list, not an uninstaller');
-    expect(run.out).not.toContain('A guide, not an installer');
-    expect(run.out).not.toContain('This only lists.');
-    expect(run.out).toContain('What AgentLayer put on this machine');
-    expect(run.out).toContain('Ada’s own');
-    expect(run.out).toContain(INSTALL_TITLE);
-    expect(run.out).toContain('  The plugin itself');
-    expect(run.out).not.toContain('What would you like to do?');
-    expect(run.out).not.toContain('✓ This Mac');
-    expect(changingCalls(run)).toEqual([]);
-  });
+  test.concurrent(
+    '--uninstall --list prints everything AgentLayer put here, asks nothing and changes nothing',
+    async () => {
+      const { made } = withAgents('Ada');
+      const run = await guide(made, ['--uninstall', '--list']);
+      expect(run.code).toBe(0);
+      // One wordmark: the guide's own, which it draws for this list in any mode, and none from the list.
+      expect(count(run.out, BANNER_LINES[0])).toBe(1);
+      expect(count(run.out, '===OPPI===')).toBe(1);
+      expect(run.out).toContain('A list, not an uninstaller');
+      expect(run.out).not.toContain('A guide, not an installer');
+      expect(run.out).not.toContain('This only lists.');
+      expect(run.out).toContain('What AgentLayer put on this machine');
+      expect(run.out).toContain('Ada’s own');
+      expect(run.out).toContain(INSTALL_TITLE);
+      expect(run.out).toContain('  The plugin itself');
+      expect(run.out).not.toContain('What would you like to do?');
+      expect(run.out).not.toContain('✓ This Mac');
+      expect(changingCalls(run)).toEqual([]);
+    }
+  );
 
   test.concurrent('the welcome menu offers it last, and Just the list stops after the list', async () => {
     const { made } = withAgents('Ada');
     const run = await guide(made, [], '3\n');
-    expect(run.out).toMatch(option(3, 'See what AgentLayer changed, and remove it', 'lists it all first; you run each step'));
+    expect(run.out).toMatch(
+      option(3, 'See what AgentLayer changed, and remove it', 'lists it all first; you run each step')
+    );
     expect(run.out).toContain('What AgentLayer put on this machine');
     expect(run.out).toMatch(option(1, 'Just the list', 'stop here; nothing is removed'));
     expect(run.out).toContain('Stopped here.');
@@ -1379,31 +1406,41 @@ describe('seeing what AgentLayer changed, and removing it', () => {
     expect(changingCalls(run)).toEqual([]);
   });
 
-  test.concurrent('removing one agent of two shows only its own items, keeps its folder on Enter, and names the one left', async () => {
-    const { made } = withAgents('Ada', 'Nova');
-    const run = await guide(made, ['--uninstall'], '21s\n');
-    expect(run.code).toBe(0);
-    expect(run.out).toMatch(option(2, 'Remove one agent', 'its own items; what the agents share stays while one is left'));
-    expect(run.out).toContain("Ada's own");
-    // Once in the list (one row, a tick for each agent), once for Ada's step.
-    expect(count(run.out, INSTALL_TITLE)).toBe(2);
-    expect(count(run.out, SHARED_TITLE)).toBe(1);
-    expect(run.out).toContain("Keep Ada's folder?");
-    expect(run.out).toContain('✓ Kept');
-    expect(run.out).toContain('Still here: Nova.');
-    expect(changingCalls(run)).toEqual([]);
-  });
+  test.concurrent(
+    'removing one agent of two shows only its own items, keeps its folder on Enter, and names the one left',
+    async () => {
+      const { made } = withAgents('Ada', 'Nova');
+      const run = await guide(made, ['--uninstall'], '21s\n');
+      expect(run.code).toBe(0);
+      expect(run.out).toMatch(
+        option(2, 'Remove one agent', 'its own items; what the agents share stays while one is left')
+      );
+      expect(run.out).toContain("Ada's own");
+      // Once in the list (one row, a tick for each agent), once for Ada's step.
+      expect(count(run.out, INSTALL_TITLE)).toBe(2);
+      expect(count(run.out, SHARED_TITLE)).toBe(1);
+      expect(run.out).toContain("Keep Ada's folder?");
+      expect(run.out).toContain('✓ Kept');
+      expect(run.out).toContain('Still here: Nova.');
+      expect(changingCalls(run)).toEqual([]);
+    }
+  );
 
-  test.concurrent('removing everything ends with what the agents share, and a step ticks once its item is gone', async () => {
-    const { made, homes, installed } = withAgents('Ada');
-    const run = await guide(made, ['--uninstall'], '3t\nss', { STUB_SHELL_DOES: `echo '{"plugins":{}}' > '${installed}'` });
-    expect(run.code).toBe(0);
-    expect(run.out).toContain(`cd '${homes[0]}' && claude plugin uninstall agentlayer@agentlayer-dev -s local`);
-    expect(run.out).toContain('✓ Done · gone');
-    expect(count(run.out, SHARED_TITLE)).toBe(2);
-    expect(run.out).toContain('3 item(s) left: the ones you skipped or kept');
-    expect(changingCalls(run)).toEqual(['changed home/.claude/plugins/installed_plugins.json']);
-  });
+  test.concurrent(
+    'removing everything ends with what the agents share, and a step ticks once its item is gone',
+    async () => {
+      const { made, homes, installed } = withAgents('Ada');
+      const run = await guide(made, ['--uninstall'], '3t\nss', {
+        STUB_SHELL_DOES: `echo '{"plugins":{}}' > '${installed}'`
+      });
+      expect(run.code).toBe(0);
+      expect(run.out).toContain(`cd '${homes[0]}' && claude plugin uninstall agentlayer@agentlayer-dev -s local`);
+      expect(run.out).toContain('✓ Done · gone');
+      expect(count(run.out, SHARED_TITLE)).toBe(2);
+      expect(run.out).toContain('3 item(s) left: the ones you skipped or kept');
+      expect(changingCalls(run)).toEqual(['changed home/.claude/plugins/installed_plugins.json']);
+    }
+  );
 
   test.concurrent('with no plugin copy to ask, it points at the docs instead', async () => {
     const made = machine();
