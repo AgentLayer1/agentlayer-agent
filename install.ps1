@@ -40,7 +40,7 @@ function Start-AgentLayerGuide {
   try {
     $guide = Join-Path $folder 'windows.ps1'
     # The parts install/windows.ps1 loads, in its order.
-    $parts = @('look', 'tools', 'keys', 'steps', 'homes', 'plugin', 'run', 'agents')
+    $parts = @('look', 'tools', 'keys', 'steps', 'homes', 'plugin', 'run', 'agents', 'remove')
     foreach ($file in @('windows.ps1') + @($parts | ForEach-Object { "windows/$_.ps1" })) {
       $target = Join-Path $folder $file
       try {

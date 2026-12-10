@@ -57,6 +57,8 @@ It walks through git, Bun and Claude Code, cmux on a Mac, your agent's folder (`
 
 **Rather do it yourself, or starting with Codex?** [Install by hand](https://agentlayer.one/docs/getting-started/install) has every step, one at a time.
 
+**Leaving?** Run the same line and choose the last option, *See what AgentLayer changed, and remove it*. It lists everything AgentLayer put on your machine, then walks through removing it, one command at a time, for you to run. → [What AgentLayer changes on your machine](https://agentlayer.one/docs/run/uninstall)
+
 ## Who it's for
 
 Anyone who would use an agent that remembers, not only engineers. Pick the path that fits you:

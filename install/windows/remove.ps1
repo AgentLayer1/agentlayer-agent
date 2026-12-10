@@ -1,0 +1,142 @@
+# See what AgentLayer changed, and remove it: the plugin's own footprint list, then one step per item, each shown for
+# the user to run or edit. Like every step, it checks and shows; it removes nothing itself.
+# Loaded by ../windows.ps1.
+# --- Remove ---
+
+$Script:RemoveDocs = 'https://agentlayer.one/docs/run/uninstall'
+# The plugin's CLI, which lists the footprint.
+$Script:FootprintCli = ''
+# The item a step is on.
+$Script:RemovalItem = $null
+# A manual item ticks once its card has been shown and the user says it's done: nothing here can check it.
+$Script:RemovalShown = ''
+$Script:RemovalRemaining = @()
+
+# The CLI of the plugin copy an agent here loads, else of the usual clone.
+function Find-FootprintCli([string[]]$Homes) {
+  foreach ($folder in $Homes) {
+    $copy = Get-PluginFor $folder
+    if ($copy -and (Test-Path (Join-Path $copy.Root 'src' 'cli.ts'))) { return (Join-Path $copy.Root 'src' 'cli.ts') }
+  }
+  $usual = Join-Path $Script:DefaultClone 'src' 'cli.ts'
+  if (Test-Path $usual) { return $usual }
+  ''
+}
+
+function Get-Footprint([string[]]$FootprintArgs = @()) {
+  try { (& bun $Script:FootprintCli footprint --json @FootprintArgs 2>$null) -join "`n" | ConvertFrom-Json } catch { $null }
+}
+
+function Test-Removed($Item) {
+  if ($Item.removal.kind -eq 'manual') {
+    if ($Script:RemovalShown -ne $Item.id) { return $false }
+    $Script:Detail = 'done by you'
+    return $true
+  }
+  $found = Get-Footprint @("--id=$($Item.id)")
+  if ($null -eq $found) { $Script:Detail = "couldn't check it"; return $false }
+  if (@($found.items).Count) { $Script:Detail = 'still there'; return $false }
+  $Script:Detail = 'gone'
+  $true
+}
+
+function Show-Removal($Item) {
+  $removal = $Item.removal
+  Write-Para $Item.why
+  Write-Host ''
+  switch ($removal.kind) {
+    'edit' {
+      Write-Para "Open this file and delete what's below. AgentLayer never edits it for you."
+      Write-Link $removal.file
+      Write-Box @($removal.lines)
+    }
+    'manual' { $Script:RemovalShown = $Item.id; Write-Box @($removal.commands) }
+    default { Write-Box @($removal.commands) }
+  }
+  if ($removal.note) { Write-Para $removal.note }
+  if ($removal.alternative) { Write-Para "Or: $($removal.alternative)" }
+}
+
+function Get-RemovalHeading($Item) {
+  switch ($Item.group) {
+    'agent' { "$(Split-Path $Item.home -Leaf)'s own" }
+    'shared' { 'Shared by every agent' }
+    'pasted' { 'Settings you pasted' }
+    default { 'Left behind' }
+  }
+}
+
+# One step per item, in the footprint's order, under a heading each time the agent or group changes.
+function Invoke-RemovalSteps([string[]]$FootprintArgs = @()) {
+  $footprint = Get-Footprint $FootprintArgs
+  $Script:RemovalRemaining = @($footprint.remaining)
+  $items = @($footprint.items)
+  if (-not $items.Count) { Write-Para 'Nothing to remove.' }
+  $heading = ''
+  foreach ($item in $items) {
+    $Script:RemovalItem = $item
+    $next = Get-RemovalHeading $item
+    if ($next -ne $heading) {
+      $heading = $next
+      Write-Host ''
+      Write-Host "  $($Script:Bold)$($Script:Primary)$heading$($Script:Reset)"
+    }
+    # The agent's folder is its user's files: kept unless they ask how to delete it.
+    $show = $true
+    if ($item.removal.kind -eq 'folder') {
+      $keep = Read-Choice "Keep $(Split-Path $item.home -Leaf)'s folder?`nIt holds everything the agent knows: its memory, projects, tasks and reports." @(
+        "Keep it`tyour files stay where they are",
+        "Show me how to delete it`tfor when you're sure")
+      $show = $keep -eq 2
+      if (-not $show) { Write-Done 'Kept' $item.home }
+    }
+    if ($show) { $null = Invoke-Step $item.title $item.area { Test-Removed $Script:RemovalItem } { Show-Removal $Script:RemovalItem } }
+  }
+}
+
+# What's left, and with one agent removed, the agents that stay.
+function Complete-Removal([string[]]$FootprintArgs = @()) {
+  $left = @((Get-Footprint $FootprintArgs).items).Count
+  Write-Host ''
+  if ($left) { Write-Para "$left item(s) left: the ones you skipped or kept. Run the guide again any time to see them." }
+  else { Write-Para 'Everything you chose is gone.' }
+  if ($FootprintArgs.Count -and $Script:RemovalRemaining.Count) {
+    Write-Para "Still here: $(($Script:RemovalRemaining | ForEach-Object { Split-Path $_ -Leaf }) -join ', '). What the agents share stays until the last one goes."
+  }
+  Write-Para 'Tools you installed along the way (Bun, Node, your agent CLIs, apps) are yours to keep: other software may use them.'
+  Write-Link $Script:RemoveDocs
+  Write-Host ''
+  exit 0
+}
+
+# Lists everything AgentLayer put on this PC, then, with someone at the keyboard, walks through removing one agent or
+# all of it. Exits when done.
+function Invoke-Remove([string[]]$Homes = @()) {
+  Update-GuidePath
+  $Script:FootprintCli = if (Get-Command bun -ErrorAction SilentlyContinue) { Find-FootprintCli $Homes } else { '' }
+  if (-not $Script:FootprintCli) {
+    Write-Para 'The list comes from the plugin itself, and this PC has no copy of it that runs, or no Bun to run it. The docs list every item and how to remove it by hand:'
+    Write-Link $Script:RemoveDocs
+    Write-Host ''
+    exit 0
+  }
+  & bun $Script:FootprintCli footprint | Out-Host
+  if ($Script:Mode -ne 'guide') { exit 0 }
+  $options = @("Just the list`tstop here; nothing is removed")
+  if ($Homes.Count) { $options += "Remove one agent`tits own items; what the agents share stays while one is left" }
+  $options += "Remove AgentLayer from this PC`tevery agent, then what they share"
+  $choice = Read-Choice 'What would you like to do?' $options
+  if ($choice -eq 1) { Stop-Guide }
+  $footprintArgs = @()
+  if ($choice -eq 2 -and $Homes.Count) {
+    $picked = $Homes[0]
+    if ($Homes.Count -gt 1) {
+      $which = Read-Choice 'Which agent?' @($Homes | ForEach-Object { "$(Split-Path $_ -Leaf)`t$_" })
+      $picked = $Homes[$which - 1]
+    }
+    $footprintArgs = @("--home=$picked")
+  }
+  Invoke-RemovalSteps $footprintArgs
+  Complete-Removal $footprintArgs
+}
+# agentlayer:end

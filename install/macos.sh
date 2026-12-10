@@ -262,6 +262,7 @@ main() {
   al_header "Mac setup guide"
   al_load_homes
   al_menu
+  [[ $AL_GOAL != remove ]] || al_remove
 
   al_step "This Mac" required check_macos show_macos || finish
 

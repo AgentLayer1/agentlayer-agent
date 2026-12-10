@@ -54,6 +54,23 @@ function $tool {
 "@
     }
   }
+  # The plugin's footprint, from files a scenario writes: the list as text, the whole footprint, and one agent's.
+  $footprint = @'
+function bun {
+  Add-Content 'LOG' ("bun " + ($args -join ' '))
+  if ($args[0] -eq '--version') { 'bun 1.4.4'; return }
+  if ($args -notcontains 'footprint') { return }
+  if ($args -notcontains '--json') { Get-Content (Join-Path 'BASE' 'footprint.txt') -Raw; return }
+  $one = @($args | Where-Object { $_ -like '--home=*' }).Count
+  $data = Get-Content (Join-Path 'BASE' $(if ($one) { 'footprint-home.json' } else { 'footprint.json' })) -Raw | ConvertFrom-Json
+  $id = @($args | Where-Object { $_ -like '--id=*' } | ForEach-Object { $_.Substring(5) })
+  if ($id.Count) { $data.items = @($data.items | Where-Object { $_.id -eq $id[0] }) }
+  $data | ConvertTo-Json -Depth 8
+}
+'@
+  $footprintStub = if ($Tools.bun -and (Test-Path (Join-Path $Machine.Base 'footprint.txt'))) {
+    $footprint.Replace('LOG', $Machine.Log).Replace('BASE', $Machine.Base)
+  } else { '' }
   $script = @"
 . '$guide' $GuideArgs
 `$Script:AgentsDir = '$($Machine.Agents)'
@@ -62,6 +79,7 @@ function Get-RegistryPath { '' }
 function Start-Process { Add-Content '$($Machine.Log)' ("open " + (`$args -join ' ')) }
 function Set-Clipboard { Add-Content '$($Machine.Log)' 'copy' }
 $($stubs -join "`n")
+$footprintStub
 $Params
 Invoke-Guide
 "@
@@ -92,7 +110,7 @@ function New-AcmeClone($Machine, [object[]]$Dependencies = @(@{ name = 'agentlay
   New-PluginFolder $Machine 'acme-agent' -Plugin 'acme' -Marketplace @{ name = 'acme-dev'; plugins = @(@{ name = 'acme'; dependencies = $Dependencies }) }
 }
 
-$readOnly = @('^\S+ --version$', '^claude plugin list --json$', '^git -C \S+ rev-parse --is-inside-work-tree$', '^open https?://\S+$', '^copy$')
+$readOnly = @('^\S+ --version$', '^claude plugin list --json$', '^git -C \S+ rev-parse --is-inside-work-tree$', '^open https?://\S+$', '^copy$', '^bun \S+ footprint( --\S+)*$')
 function Get-ChangingCalls($Run) { @($Run.Calls | Where-Object { $call = $_; -not ($readOnly | Where-Object { $call -match $_ }) }) }
 
 function Test-Case([string]$Name, [scriptblock]$Body) {
@@ -451,6 +469,72 @@ Test-Case 'q in the menu quits before any step' {
   Assert-Equal $run.Code 0
   Assert-Contains $run.Out 'Stopped here.'
   Assert-NotContains $run.Out 'This system'
+}
+
+# A footprint for the scenario's agents: the list as text, every item, and the first agent's own.
+function Set-Footprint($Machine, [string[]]$Homes, [object[]]$Items, [object[]]$Own) {
+  "AgentLayer 9.9.9  ·  what it put on this machine`n  ━━ $(Split-Path $Homes[0] -Leaf) ━━" | Set-Content (Join-Path $Machine.Base 'footprint.txt')
+  @{ homes = $Homes; remaining = $Homes; items = $Items } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Machine.Base 'footprint.json')
+  @{ homes = $Homes; home = $Homes[0]; remaining = @($Homes | Select-Object -Skip 1); items = $Own } | ConvertTo-Json -Depth 8 |
+    Set-Content (Join-Path $Machine.Base 'footprint-home.json')
+}
+
+function New-RemovalMachine {
+  $machine = New-Machine
+  $cache = New-PluginFolder $machine 'cache' -Packages
+  New-Item -ItemType Directory -Force -Path (Join-Path $cache 'src') | Out-Null
+  '' | Set-Content (Join-Path $cache 'src' 'cli.ts')
+  $nova = New-Home $machine 'Nova'
+  $oppi = New-Home $machine 'Oppi'
+  Set-Plugins $machine @(@{ Home = $nova; Root = $cache; Source = 'agentlayer' }, @{ Home = $oppi; Root = $cache; Source = 'agentlayer' })
+  $install = @{ id = "claude-install:$nova"; group = 'agent'; home = $nova; area = 'Claude Code'; title = 'The plugin, installed for this agent'; why = 'Loads AgentLayer here.'; path = $nova; removal = @{ kind = 'command'; commands = @("Set-Location '$nova'; claude plugin uninstall agentlayer@agentlayer -s local") } }
+  $folder = @{ id = "folder:$nova"; group = 'agent'; home = $nova; area = 'Folder'; title = "The agent's own folder"; why = 'Your files.'; path = $nova; removal = @{ kind = 'folder'; commands = @("Remove-Item -Recurse -Force -LiteralPath '$nova'") } }
+  $shared = @{ id = 'claude-marketplace:agentlayer'; group = 'shared'; area = 'Claude Code'; title = 'The agentlayer marketplace'; why = 'Where it installs from.'; path = $cache; removal = @{ kind = 'command'; commands = @('claude plugin marketplace remove agentlayer') } }
+  Set-Footprint $machine @($nova, $oppi) @($install, $folder, $shared) @($install, $folder)
+  $machine
+}
+
+Test-Case '-Uninstall -List prints what AgentLayer put here, asks nothing and changes nothing' {
+  $machine = New-RemovalMachine
+  $run = Invoke-Scenario $machine $all '$Uninstall = $true; $List = $true'
+  Assert-Equal $run.Code 0
+  Assert-Contains $run.Out 'what it put on this machine'
+  Assert-NotContains $run.Out 'What would you like to do?'
+  Assert-Equal (Get-ChangingCalls $run).Count 0
+}
+
+Test-Case 'the welcome menu offers it last, and Just the list stops after the list' {
+  $machine = New-RemovalMachine
+  $run = Invoke-Scenario $machine $all '' "3`n"
+  Assert-Contains $run.Out 'See what AgentLayer changed, and remove it'
+  Assert-Contains $run.Out 'what it put on this machine'
+  Assert-Contains $run.Out 'Just the list'
+  Assert-Contains $run.Out 'Stopped here.'
+  Assert-Equal (Get-ChangingCalls $run).Count 0
+}
+
+Test-Case 'removing one agent of two shows only its own items, keeps its folder on Enter, and names the one left' {
+  $machine = New-RemovalMachine
+  $run = Invoke-Scenario $machine $all '$Uninstall = $true' "21s`n"
+  Assert-Equal $run.Code 0
+  Assert-Contains $run.Out "Nova's own"
+  Assert-Contains $run.Out 'The plugin, installed for this agent'
+  Assert-Contains $run.Out "Keep Nova's folder?"
+  Assert-Contains $run.Out 'Kept'
+  Assert-Contains $run.Out 'Still here: Oppi.'
+  Assert-NotContains $run.Out 'Shared by every agent'
+  Assert-NotContains $run.Out 'The agentlayer marketplace'
+  Assert-Equal (Get-ChangingCalls $run).Count 0
+}
+
+Test-Case 'removing everything reaches what the agents share' {
+  $machine = New-RemovalMachine
+  $run = Invoke-Scenario $machine $all '$Uninstall = $true' "3s`ns"
+  Assert-Equal $run.Code 0
+  Assert-Contains $run.Out 'Shared by every agent'
+  Assert-Contains $run.Out 'claude plugin marketplace remove agentlayer'
+  Assert-NotContains $run.Out 'Still here:'
+  Assert-Equal (Get-ChangingCalls $run).Count 0
 }
 
 Test-Case 'the guide ends with the line the front door checks it arrived whole by' {

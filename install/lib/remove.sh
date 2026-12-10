@@ -1,0 +1,181 @@
+# shellcheck shell=bash
+# See what AgentLayer changed, and remove it: the plugin's own footprint list, then one step per item, each shown for
+# the user to run or edit. Like every step, it checks and shows; it removes nothing itself. Loaded by ../lib.sh.
+# --- Remove ---
+
+AL_REMOVE_DOCS=https://agentlayer.one/docs/run/uninstall
+# The plugin's CLI, which lists the footprint.
+AL_FOOTPRINT=""
+# The item a step is on, from one footprint record.
+AL_RM_ID="" AL_RM_GROUP="" AL_RM_HOME="" AL_RM_AREA="" AL_RM_TITLE="" AL_RM_WHY="" AL_RM_KIND="" AL_RM_FILE=""
+AL_RM_LIST="" AL_RM_NOTE="" AL_RM_ALT=""
+# A manual item ticks once its card has been shown and the user says it's done: nothing here can check it.
+AL_RM_SHOWN=""
+AL_RM_REMAINING=""
+AL_RM_HEADING=""
+
+al_footprint() {
+  bun "$AL_FOOTPRINT" footprint "$@" </dev/null 2>/dev/null
+}
+
+# The CLI of the plugin copy an agent here loads, else of the usual clone.
+al_footprint_cli() {
+  local home
+  for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
+    if al_plugin_for_home "$home" && [[ -f $AL_PLUGIN_ROOT/src/cli.ts ]]; then
+      printf '%s' "$AL_PLUGIN_ROOT/src/cli.ts"
+      return 0
+    fi
+  done
+  [[ -f $AL_DEFAULT_CLONE/src/cli.ts ]] || return 1
+  printf '%s' "$AL_DEFAULT_CLONE/src/cli.ts"
+}
+
+# A footprint record, its tab-separated fields read through a separator that read doesn't collapse.
+al_read_record() {
+  local kind
+  IFS=$'\x1d' read -r kind AL_RM_ID AL_RM_GROUP AL_RM_HOME AL_RM_AREA AL_RM_TITLE AL_RM_WHY AL_RM_KIND AL_RM_FILE \
+    AL_RM_LIST AL_RM_NOTE AL_RM_ALT <<<"${1//$'\t'/$'\x1d'}"
+}
+
+check_removal() {
+  local out
+  if [[ $AL_RM_KIND == manual ]]; then
+    [[ $AL_RM_SHOWN == "$AL_RM_ID" ]] || return 1
+    AL_DETAIL="done by you"
+    return 0
+  fi
+  if ! out=$(al_footprint --steps "--id=$AL_RM_ID"); then
+    AL_DETAIL="couldn't check it"
+    return 1
+  fi
+  if [[ $'\n'$out == *$'\nitem\t'* ]]; then
+    AL_DETAIL="still there"
+    return 1
+  fi
+  AL_DETAIL="gone"
+}
+
+show_removal() {
+  local entries=()
+  IFS=$'\x1f' read -r -a entries <<<"$AL_RM_LIST"
+  al_para "$AL_RM_WHY"
+  printf '\n'
+  case $AL_RM_KIND in
+    edit)
+      al_para "Open this file and delete what's below. AgentLayer never edits it for you."
+      al_link "$AL_RM_FILE"
+      al_box "${entries[@]}"
+      ;;
+    manual)
+      AL_RM_SHOWN=$AL_RM_ID
+      al_box "${entries[@]}"
+      ;;
+    *) al_box "${entries[@]}" ;;
+  esac
+  [[ -z $AL_RM_NOTE ]] || al_note "$AL_RM_NOTE"
+  [[ -z $AL_RM_ALT ]] || al_note "Or: $AL_RM_ALT"
+}
+
+# A heading each time the list moves to another agent or group.
+al_removal_heading() {
+  local heading
+  case $AL_RM_GROUP in
+    agent) heading="$(basename "$AL_RM_HOME")'s own" ;;
+    shared) heading="Shared by every agent" ;;
+    pasted) heading="Settings you pasted" ;;
+    *) heading="Left behind" ;;
+  esac
+  [[ $heading != "$AL_RM_HEADING" ]] || return 0
+  AL_RM_HEADING=$heading
+  printf '\n  %s%s%s%s\n' "$C_BOLD" "$C_PRIMARY" "$heading" "$C_RESET"
+}
+
+# The agent's folder is its user's files: kept unless they ask, twice, how to delete it.
+al_remove_folder() {
+  al_choose "Keep $(basename "$AL_RM_HOME")'s folder?"$'\n'"It holds everything the agent knows: its memory, projects, tasks and reports." \
+    "Keep it"$'\t'"your files stay where they are" \
+    "Show me how to delete it"$'\t'"for when you're sure"
+  if [[ $AL_CHOICE == 2 ]]; then
+    al_step "$AL_RM_TITLE" "$AL_RM_AREA" check_removal show_removal || true
+  else
+    al_done "Kept" "$(al_show_path "$AL_RM_HOME")"
+  fi
+}
+
+# al_remove_steps [--home=<folder>]: one step per item, in the footprint's order.
+al_remove_steps() {
+  local line records=()
+  while IFS= read -r line; do
+    case $line in
+      item$'\t'*) records+=("$line") ;;
+      remaining$'\t'*) AL_RM_REMAINING=${line#remaining$'\t'} ;;
+    esac
+  done <<<"$(al_footprint --steps "$@")"
+  if ((${#records[@]} == 0)); then
+    al_para "Nothing to remove."
+    return 0
+  fi
+  for line in "${records[@]}"; do
+    al_read_record "$line"
+    al_removal_heading
+    if [[ $AL_RM_KIND == folder ]]; then
+      al_remove_folder
+    else
+      al_step "$AL_RM_TITLE" "$AL_RM_AREA" check_removal show_removal || true
+    fi
+  done
+}
+
+# al_remove_finish [--home=<folder>]: what's left, and with one agent removed, the agents that stay.
+al_remove_finish() {
+  local left names="" path paths=()
+  left=$(al_footprint --steps "$@" | grep -c $'^item\t' || true)
+  (($# == 0)) || IFS=$'\x1f' read -r -a paths <<<"$AL_RM_REMAINING"
+  for path in ${paths[@]+"${paths[@]}"}; do names="$names${names:+, }$(basename "$path")"; done
+  printf '\n'
+  if ((left > 0)); then
+    al_para "$left item(s) left: the ones you skipped or kept. Run the guide again any time to see them."
+  else
+    al_para "Everything you chose is gone."
+  fi
+  [[ -z $names ]] || al_note "Still here: $names. What the agents share stays until the last one goes."
+  al_note "Tools you installed along the way (Bun, Node, your agent CLIs, apps) are yours to keep: other software may use them."
+  al_link "$AL_REMOVE_DOCS"
+  printf '\n'
+  exit 0
+}
+
+# Lists everything AgentLayer put on this machine, then, with someone at the keyboard, walks through removing one
+# agent or all of it. Exits when done.
+al_remove() {
+  local home options=() picked="" names=()
+  al_refresh_path
+  if ! command -v bun >/dev/null 2>&1 || ! AL_FOOTPRINT=$(al_footprint_cli); then
+    al_para "The list comes from the plugin itself, and this $AL_MACHINE has no copy of it that runs, or no Bun to run it. The docs list every item and how to remove it by hand:"
+    al_link "$AL_REMOVE_DOCS"
+    printf '\n'
+    exit 0
+  fi
+  bun "$AL_FOOTPRINT" footprint </dev/null
+  [[ $AL_MODE == guide ]] || exit 0
+  options=("Just the list"$'\t'"stop here; nothing is removed")
+  [[ -z ${AL_HOMES[*]+set} ]] || options+=("Remove one agent"$'\t'"its own items; what the agents share stays while one is left")
+  options+=("Remove AgentLayer from this $AL_MACHINE"$'\t'"every agent, then what they share")
+  al_choose "What would you like to do?" "${options[@]}"
+  if ((AL_CHOICE == 1)); then
+    al_quit
+  elif ((AL_CHOICE == 2)) && [[ -n ${AL_HOMES[*]+set} ]]; then
+    picked=${AL_HOMES[0]}
+    if ((${#AL_HOMES[@]} > 1)); then
+      for home in "${AL_HOMES[@]}"; do names+=("$(basename "$home")"$'\t'"$(al_show_path "$home")"); done
+      al_choose "Which agent?" "${names[@]}"
+      picked=${AL_HOMES[AL_CHOICE - 1]}
+    fi
+    al_remove_steps "--home=$picked"
+    al_remove_finish "--home=$picked"
+  fi
+  al_remove_steps
+  al_remove_finish
+}
+# agentlayer:end

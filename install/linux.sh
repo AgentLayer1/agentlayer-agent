@@ -116,6 +116,7 @@ main() {
   al_header "Linux setup guide"
   al_load_homes
   al_menu
+  [[ $AL_GOAL != remove ]] || al_remove
 
   al_step "This system" required check_system show_system || finish
 

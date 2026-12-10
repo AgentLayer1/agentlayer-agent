@@ -25,6 +25,7 @@ function Invoke-Guide {
   elseif ($Marketplace -or $Repo) { $Script:PathChoice = 'marketplace'; $sourceGiven = $true }
 
   if ($Prereqs) { $Script:Goal = 'prereqs' }
+  if ($Uninstall) { $Script:Goal = 'remove' }
   $homes = @(Find-Homes)
   if ($Script:Mode -eq 'guide') {
     Write-Banner 'Windows setup guide'
@@ -43,6 +44,7 @@ function Invoke-Guide {
   }
   if (-not $Script:Goal) { $Script:Goal = 'agent' }
   Write-Host ''
+  if ($Script:Goal -eq 'remove') { Invoke-Remove $homes }
 
   $null = Invoke-Step 'This system' 'required' { $Script:Detail = 'Windows'; Test-Windows } {
     Write-Para 'This guide is for Windows. Elsewhere, run the curl line from the docs.'

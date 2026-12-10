@@ -114,10 +114,12 @@ al_menu() {
   al_choose "What would you like to do?" \
     "Set up an agent"$'\t'"the tools, then the agent's folder and plugin" \
     "Prepare this $AL_MACHINE"$'\t'"only the apps and tools, ready for an agent later" \
-    "Check this $AL_MACHINE"$'\t'"a list of what's done and what's left"
+    "Check this $AL_MACHINE"$'\t'"a list of what's done and what's left" \
+    "See what AgentLayer changed, and remove it"$'\t'"lists it all first; you run each step"
   case $AL_CHOICE in
     2) AL_GOAL=prereqs ;;
     3) AL_MODE=check ;;
+    4) AL_GOAL=remove ;;
   esac
 }
 
@@ -128,7 +130,11 @@ al_menu_with_homes() {
   if ((count == 1)); then have="You have one agent: $names."; else have="You have $count agents: $names."; fi
   al_choose "What would you like to do?"$'\n'"$have" \
     "Check my agents"$'\t'"fixes anything missing, then shows how to start each one" \
-    "Set up a new agent"$'\t'"asks where its plugin comes from, then its name"
-  [[ $AL_CHOICE != 2 ]] || AL_NEW_AGENT=1
+    "Set up a new agent"$'\t'"asks where its plugin comes from, then its name" \
+    "See what AgentLayer changed, and remove it"$'\t'"lists it all first; you run each step"
+  case $AL_CHOICE in
+    2) AL_NEW_AGENT=1 ;;
+    3) AL_GOAL=remove ;;
+  esac
 }
 # agentlayer:end

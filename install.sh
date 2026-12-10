@@ -33,7 +33,7 @@ local_guides() {
 }
 
 # The parts install/lib.sh loads, in its order.
-LIB_MODULES="core look ask tools steps homes plan agent"
+LIB_MODULES="core look ask tools steps homes plan agent remove"
 
 fetch_guides() {
   local guide=$1 dir=$2 file module files="lib.sh"

@@ -164,7 +164,8 @@ export const everything = (machine: Machine): void => {
 export const fnm = (machine: Machine): void =>
   stub(machine, 'fnm', '[ "$1" = exec ] && [ -n "$STUB_FNM_NODE" ] && echo "v$STUB_FNM_NODE" && exit 0\nexit 1');
 
-// bun -e parses JSON for the guide, so it runs the real bun; the plugin's CLI answers from a file.
+// bun -e parses JSON for the guide, so it runs the real bun. The plugin's CLI answers settings checks from a file, and
+// lists the footprint with the real CLI, which reads only the pretend machine (its HOME) and writes nothing.
 export const bun = (machine: Machine, dir = machine.bin): void =>
   stub(
     machine,
@@ -172,7 +173,9 @@ export const bun = (machine: Machine, dir = machine.bin): void =>
     `case "$1" in
   --version) echo "\${STUB_BUN:-1.4.4}" ;;
   -e) shift; exec "$REAL_BUN" -e "$@" ;;
-  */src/cli.ts) cat "$STUB_SETTINGS" ;;
+  */src/cli.ts)
+    if [ "$2" = footprint ]; then shift; BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 exec "$REAL_BUN" "$REAL_CLI" "$@"; fi
+    cat "$STUB_SETTINGS" ;;
 esac
 exit 0`,
     dir
@@ -253,6 +256,7 @@ const environment = (machine: Machine, extra: Record<string, string>): Record<st
   STUB_PLUGINS: machine.plugins,
   STUB_SETTINGS: machine.settings,
   REAL_BUN: process.execPath,
+  REAL_CLI: join(ROOT, 'src', 'cli.ts'),
   ...extra
 });
 
@@ -324,6 +328,7 @@ const READ_ONLY = [
   /^bun -e /,
   /^fnm exec --using=default node --version$/,
   /^bun \S+\/src\/cli\.ts cmux settings --file=(ghostty|cmux) --launcher=(claude|agent) --json$/,
+  /^bun \S+\/src\/cli\.ts footprint( --(steps|home=\S+|id=.+))*$/,
   /^shell -l$/,
   /^pbcopy $/,
   /^open https?:\/\/\S+$/,

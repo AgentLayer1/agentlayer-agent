@@ -51,22 +51,25 @@ function Read-Choice([string]$Question, [string[]]$Options) {
   }
 }
 
-# Asked only when the parameters haven't already said what to do. Returns agent, new, prereqs or check.
+# Asked only when the parameters haven't already said what to do. Returns agent, new, prereqs, check or remove.
 # With agents already here, Enter stays the safe choice: checking them, never starting a new one.
 function Read-Menu([string[]]$Homes = @()) {
+  $remove = "See what AgentLayer changed, and remove it`tlists it all first; you run each step"
   if ($Homes.Count) {
     $names = ($Homes | ForEach-Object { Split-Path $_ -Leaf }) -join ', '
     $have = if ($Homes.Count -eq 1) { "You have one agent: $names." } else { "You have $($Homes.Count) agents: $names." }
     $choice = Read-Choice "What would you like to do?`n$have" @(
       "Check my agents`tfixes anything missing, then shows how to start each one",
-      "Set up a new agent`tasks where its plugin comes from, then its name")
-    return @('agent', 'new')[$choice - 1]
+      "Set up a new agent`tasks where its plugin comes from, then its name",
+      $remove)
+    return @('agent', 'new', 'remove')[$choice - 1]
   }
   $choice = Read-Choice 'What would you like to do?' @(
     "Set up an agent`tthe tools, then the agent's folder and plugin",
     "Prepare this PC`tonly the apps and tools, ready for an agent later",
-    "Check this PC`ta list of what's done and what's left")
-  @('agent', 'prereqs', 'check')[$choice - 1]
+    "Check this PC`ta list of what's done and what's left",
+    $remove)
+  @('agent', 'prereqs', 'check', 'remove')[$choice - 1]
 }
 
 # A typed answer, the default when left empty. The prompt line shows the hint in brackets, or "Enter for <default>"

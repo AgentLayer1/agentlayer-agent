@@ -57,6 +57,8 @@ or a command for you to read, copy and run. It installs and changes nothing itse
                       built on it
   --cmux, --no-cmux   use cmux as the agent's workspace, or don't ask (macOS)
   --check             print what's done and what's left, then stop
+  --uninstall         list everything AgentLayer put on this machine, then walk through removing it
+                      (with --list, only the list)
 
 By hand: $AL_DOCS
 EOF
@@ -113,6 +115,7 @@ al_parse_args() {
       --cmux) AL_CMUX=yes ;;
       --no-cmux) AL_CMUX=no ;;
       --prereqs | --prerequisites) AL_GOAL=prereqs ;;
+      --uninstall) AL_GOAL=remove ;;
       --check) AL_MODE=check ;;
       --list) [[ $AL_MODE == check ]] || AL_MODE=list ;;
       --help | -h)
