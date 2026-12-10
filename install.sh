@@ -32,9 +32,14 @@ local_guides() {
   printf '%s' "$here"
 }
 
+# The parts install/lib.sh loads, in its order.
+LIB_MODULES="core look ask tools steps homes plan agent"
+
 fetch_guides() {
-  local guide=$1 dir=$2 file
-  for file in lib.sh "$guide.sh"; do
+  local guide=$1 dir=$2 file module files="lib.sh"
+  for module in $LIB_MODULES; do files="$files lib/$module.sh"; done
+  mkdir -p "$dir/lib"
+  for file in $files "$guide.sh"; do
     curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$SOURCE_URL/$file" -o "$dir/$file" </dev/null ||
       die "Couldn't download the guide ($file). Check your connection, then run the line again."
     # A file cut short at a function boundary still parses, so each one ends with a known last line.

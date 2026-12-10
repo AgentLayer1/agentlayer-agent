@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MIN_CMUX } from '@/cmux/app';
@@ -32,7 +32,20 @@ afterAll(cleanUp);
 // Each guide run spawns a few dozen stub processes, and the runs share the machine.
 setDefaultTimeout(30_000);
 
-const LIB = readFileSync(join(ROOT, 'install', 'lib.sh'), 'utf-8');
+const LOADER = readFileSync(join(ROOT, 'install', 'lib.sh'), 'utf-8');
+const MODULES = /^AL_LIB_MODULES=\(([^)]*)\)$/m.exec(LOADER)?.[1]?.split(' ') ?? [];
+const MODULE_FILES = MODULES.map((name) => `install/lib/${name}.sh`);
+// The guides' shared code, every part the loader sources.
+const LIB = MODULE_FILES.map((file) => readFileSync(join(ROOT, file), 'utf-8')).join('\n');
+const WINDOWS_LOADER = readFileSync(join(ROOT, 'install', 'windows.ps1'), 'utf-8');
+const WINDOWS_MODULES =
+  /^\$Script:GuideModules = @\(([^)]*)\)$/m
+    .exec(WINDOWS_LOADER)?.[1]
+    ?.split(',')
+    .map((name) => name.trim().replace(/'/g, '')) ?? [];
+const WINDOWS_FILES = WINDOWS_MODULES.map((name) => `install/windows/${name}.ps1`);
+// The Windows guide whole: the loader and every part it dot-sources.
+const WINDOWS = [WINDOWS_LOADER, ...WINDOWS_FILES.map((file) => readFileSync(join(ROOT, file), 'utf-8'))].join('\n');
 
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -1189,11 +1202,11 @@ describe('the front door', () => {
     stub(
       made,
       'curl',
-      'out=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; https://*) url=$1 ;; esac; shift; done\ncp "$STUB_SOURCE/$(basename "$url")" "$out"'
+      'out=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; https://*) url=$1 ;; esac; shift; done\ncp "$STUB_SOURCE/${url#*/install/}" "$out"'
     );
     const run = await frontDoor(made, [], { script: readFileSync(join(ROOT, 'install.sh'), 'utf-8'), env: { STUB_SOURCE: join(ROOT, 'install') } });
     expect(run.code).toBe(0);
-    expect(run.calls.filter((call) => call.startsWith('curl '))).toHaveLength(2);
+    expect(run.calls.filter((call) => call.startsWith('curl '))).toHaveLength(2 + MODULES.length);
     expect(run.out).toContain('All set.');
     expect(changingCalls(run)).toEqual([]);
   });
@@ -1203,11 +1216,11 @@ describe('the front door', () => {
     darwin(made);
     const broken = mkdtempSync(join(tmpdir(), 'broken-'));
     copyFileSync(join(ROOT, 'install', 'macos.sh'), join(broken, 'macos.sh'));
-    writeFileSync(join(broken, 'lib.sh'), LIB.slice(0, LIB.length / 2));
+    writeFileSync(join(broken, 'lib.sh'), LOADER.slice(0, LOADER.length / 2));
     stub(
       made,
       'curl',
-      'out=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; https://*) url=$1 ;; esac; shift; done\ncp "$STUB_SOURCE/$(basename "$url")" "$out"'
+      'out=""; url=""\nwhile [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift ;; https://*) url=$1 ;; esac; shift; done\ncp "$STUB_SOURCE/${url#*/install/}" "$out"'
     );
     const run = await frontDoor(made, [], { script: readFileSync(join(ROOT, 'install.sh'), 'utf-8'), env: { STUB_SOURCE: broken } });
     rmSync(broken, { recursive: true, force: true });
@@ -1262,7 +1275,7 @@ describe('the guide’s copies of the plugin’s rules', () => {
   });
 
   test.concurrent('the Windows guide’s copies match them too', async () => {
-    const windows = readFileSync(join(ROOT, 'install', 'windows.ps1'), 'utf-8');
+    const windows = WINDOWS;
     const script = (name: string): string => windows.match(new RegExp(`^\\$Script:${name} = '(.*)'$`, 'm'))?.[1] ?? '';
     expect(script('MinBun')).toBe(floor('bun'));
     expect(script('MinClaude')).toBe(floor('claude'));
@@ -1273,7 +1286,7 @@ describe('the guide’s copies of the plugin’s rules', () => {
   });
 
   test.concurrent('the banner and colors match the plugin’s, in both guides', async () => {
-    const windows = readFileSync(join(ROOT, 'install', 'windows.ps1'), 'utf-8');
+    const windows = WINDOWS;
     const script = (name: string): string => windows.match(new RegExp(`^\\$Script:${name} = '(.*)'$`, 'm'))?.[1] ?? '';
     expect(LIB).toContain(`AL_WORDMARK=(${BANNER_LINES.map((line) => `'${line}'`).join(' ')})`);
     expect(windows).toContain(`$Script:Wordmark = @(${BANNER_LINES.map((line) => `'${line}'`).join(', ')})`);
@@ -1285,13 +1298,30 @@ describe('the guide’s copies of the plugin’s rules', () => {
 });
 
 test.concurrent('every guide file ends with the line the front door checks it arrived whole by', async () => {
-  ['install/lib.sh', 'install/macos.sh', 'install/linux.sh', 'install/windows.ps1'].forEach((file) =>
+  ['install/lib.sh', ...MODULE_FILES, 'install/macos.sh', 'install/linux.sh', 'install/windows.ps1', ...WINDOWS_FILES].forEach((file) =>
     expect(readFileSync(join(ROOT, file), 'utf-8').trimEnd().split('\n').at(-1)).toBe('# agentlayer:end')
   );
 });
 
 test.concurrent('every guide and the front door parse under the bash a fresh Mac has', async () => {
-  ['install.sh', 'install/lib.sh', 'install/macos.sh', 'install/linux.sh'].forEach((file) =>
+  ['install.sh', 'install/lib.sh', ...MODULE_FILES, 'install/macos.sh', 'install/linux.sh'].forEach((file) =>
     expect(spawnSync('/bin/bash', ['-n', join(ROOT, file)]).status).toBe(0)
   );
+});
+
+test.concurrent('the front door downloads every part the loader sources, and the loader sources every part there is', async () => {
+  const frontDoorList = /^LIB_MODULES="([^"]*)"$/m.exec(readFileSync(join(ROOT, 'install.sh'), 'utf-8'))?.[1]?.split(' ');
+  expect(MODULES.length).toBeGreaterThan(0);
+  expect(frontDoorList).toEqual(MODULES);
+  expect(readdirSync(join(ROOT, 'install', 'lib')).sort()).toEqual(MODULES.map((name) => `${name}.sh`).sort());
+});
+
+test.concurrent('the Windows front door downloads every part the guide dot-sources, and the guide loads every part there is', async () => {
+  const frontDoorList = /^\s*\$parts = @\(([^)]*)\)$/m
+    .exec(readFileSync(join(ROOT, 'install.ps1'), 'utf-8'))?.[1]
+    ?.split(',')
+    .map((name) => name.trim().replace(/'/g, ''));
+  expect(WINDOWS_MODULES.length).toBeGreaterThan(0);
+  expect(frontDoorList).toEqual(WINDOWS_MODULES);
+  expect(readdirSync(join(ROOT, 'install', 'windows')).sort()).toEqual(WINDOWS_MODULES.map((name) => `${name}.ps1`).sort());
 });

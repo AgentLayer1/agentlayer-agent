@@ -457,6 +457,12 @@ Test-Case 'the guide ends with the line the front door checks it arrived whole b
   Assert-Equal (Get-Content $guide -Tail 1) '# agentlayer:end'
 }
 
+Test-Case 'each part the guide loads ends with that line too' {
+  $parts = @(Get-ChildItem (Join-Path $PSScriptRoot '..' '..' 'install' 'windows') -Filter '*.ps1')
+  Assert-Equal ($parts.Count -gt 0) $true
+  foreach ($part in $parts) { Assert-Equal (Get-Content $part.FullName -Tail 1) '# agentlayer:end' }
+}
+
 Write-Host ''
 Write-Host "  $passed pass, $($failures.Count) fail"
 foreach ($failure in $failures) { Write-Host "  - $failure" -ForegroundColor Red }

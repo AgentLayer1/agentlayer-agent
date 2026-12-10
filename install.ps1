@@ -36,19 +36,24 @@ function Start-AgentLayerGuide {
   }
 
   $folder = Join-Path ([IO.Path]::GetTempPath()) "agentlayer-guide-$([guid]::NewGuid().ToString('N'))"
-  New-Item -ItemType Directory -Path $folder | Out-Null
+  New-Item -ItemType Directory -Path (Join-Path $folder 'windows') | Out-Null
   try {
     $guide = Join-Path $folder 'windows.ps1'
-    try {
-      Invoke-WebRequest -Uri "$sourceUrl/windows.ps1" -OutFile $guide -UseBasicParsing
-    } catch {
-      Write-Host "  Couldn't download the guide. Check your connection, then run the line again." -ForegroundColor Red
-      return
-    }
-    # A file cut short still parses, so the guide ends with a known last line.
-    if ((Get-Content $guide -Tail 1) -ne '# agentlayer:end') {
-      Write-Host '  The downloaded guide is incomplete. Run the line again.' -ForegroundColor Red
-      return
+    # The parts install/windows.ps1 loads, in its order.
+    $parts = @('look', 'tools', 'keys', 'steps', 'homes', 'plugin', 'run', 'agents')
+    foreach ($file in @('windows.ps1') + @($parts | ForEach-Object { "windows/$_.ps1" })) {
+      $target = Join-Path $folder $file
+      try {
+        Invoke-WebRequest -Uri "$sourceUrl/$file" -OutFile $target -UseBasicParsing
+      } catch {
+        Write-Host "  Couldn't download the guide ($file). Check your connection, then run the line again." -ForegroundColor Red
+        return
+      }
+      # A file cut short still parses, so each one ends with a known last line.
+      if ((Get-Content $target -Tail 1) -ne '# agentlayer:end') {
+        Write-Host "  The downloaded guide ($file) is incomplete. Run the line again." -ForegroundColor Red
+        return
+      }
     }
     & pwsh -NoProfile -File $guide @GuideArgs
   } finally {

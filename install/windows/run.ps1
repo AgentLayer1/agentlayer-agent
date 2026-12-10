@@ -1,0 +1,254 @@
+# The run: the guide from its first question to the agent's last step.
+# Loaded by ../windows.ps1.
+# --- The run ---
+
+function Invoke-Guide {
+  if ($Check) { $Script:Mode = 'check' } elseif ($List) { $Script:Mode = 'list' }
+  if ($Name -and $Name -notmatch $Script:NamePattern) {
+    Write-Host "  `"$Name`" won't work as a name. Use letters, digits, spaces and hyphens, starting with a letter or digit." -ForegroundColor Red
+    exit 2
+  }
+  if ($Repo -and $Repo -notmatch $Script:RepoPattern) {
+    Write-Host "  `"$Repo`" isn't a marketplace: give its GitHub repository as owner/repo, or an https URL." -ForegroundColor Red
+    exit 2
+  }
+  if ($Team -and $Team -notmatch $Script:PluginPattern) {
+    Write-Host "  `"$Team`" isn't a plugin name: lowercase letters, digits and hyphens." -ForegroundColor Red
+    exit 2
+  }
+  if ($Team -and -not $Dev -and -not $Repo) {
+    Write-Host "  A team's plugin comes from the team's marketplace: add -Repo <owner/repo>, or -Dev with its clone." -ForegroundColor Red
+    exit 2
+  }
+  $sourceGiven = $false
+  if ($Dev) { $Script:PathChoice = 'dev'; $Script:CloneFolder = $Clone }
+  elseif ($Marketplace -or $Repo) { $Script:PathChoice = 'marketplace'; $sourceGiven = $true }
+
+  if ($Prereqs) { $Script:Goal = 'prereqs' }
+  $homes = @(Find-Homes)
+  if ($Script:Mode -eq 'guide') {
+    Write-Banner 'Windows setup guide'
+    Write-Panel 'A guide, not an installer' @(
+      "Nothing here installs or changes anything by itself. It checks this PC one step at a time and shows what to do: a link to the maker's own site, or a command for you to read, copy and run yourself. Nothing needs to run as administrator.",
+      'Run it again any time. Finished steps are simply ticked.'
+    )
+    if (-not $Script:Goal -and -not $Name -and -not $HomeFolder) {
+      $Script:Goal = Read-Menu $homes
+      if ($Script:Goal -eq 'check') { $Script:Mode = 'check'; $Script:Goal = 'agent' }
+      if ($Script:Goal -eq 'new') { $Script:NewAgent = $true; $Script:Goal = 'agent' }
+    }
+  } else {
+    Write-Host ''
+    Write-Host "  $($Script:Bold)AgentLayer · Windows setup guide$($Script:Reset)"
+  }
+  if (-not $Script:Goal) { $Script:Goal = 'agent' }
+  Write-Host ''
+
+  $null = Invoke-Step 'This system' 'required' { $Script:Detail = 'Windows'; Test-Windows } {
+    Write-Para 'This guide is for Windows. Elsewhere, run the curl line from the docs.'
+    Write-Link $Script:Docs
+  }
+  if ($Script:Pending) { Complete-Guide }
+
+  # Checking the agents here reads each one's path from its install; a new agent is always asked.
+  if (-not $Script:PathChoice -and -not $Name -and -not $HomeFolder -and -not $Script:NewAgent) {
+    foreach ($folder in $homes) {
+      $found = Get-PluginFor $folder
+      if ($found) {
+        $Script:PathChoice = if ($found.Dev) { 'dev' } else { 'marketplace' }
+        $Script:PathFromHome = $true
+        if ($Script:PathChoice -eq 'dev' -and -not $Script:CloneFolder) { $Script:CloneFolder = $found.Root }
+        break
+      }
+    }
+  }
+  if (-not $Script:PathChoice) {
+    $choice = Read-Choice 'How will you use AgentLayer?' @(
+      "Use the agent`tthe plugin from a marketplace (recommended)",
+      "Develop the plugin`ta clone or fork of agentlayer, or of a plugin built on it")
+    $Script:PathChoice = if ($choice -eq 2) { 'dev' } else { 'marketplace' }
+  }
+  $dev = $Script:PathChoice -eq 'dev'
+  if (-not $Script:PathFromHome) { Write-Done 'Path' $(if ($dev) { 'develop the plugin' } else { 'use the agent' }) }
+
+  $null = Invoke-Step 'Git for Windows' 'required' { Test-Tool 'git' } {
+    Write-Para 'git versions what the agent knows, and Git Bash comes with it. Install it from its site, or run this:'
+    Write-Box @('winget install --id Git.Git -e --source winget')
+    Write-Link 'https://git-scm.com/downloads/win'
+  }
+  $null = Invoke-Step 'Node.js' 'required' { Test-Node } {
+    if (Get-Command 'fnm' -ErrorAction SilentlyContinue) {
+      Write-Para "fnm is installed. Install Node's long-term support release with it:"
+      Write-Box @("$(Format-Tool 'fnm') install --lts")
+    }
+    else {
+      Write-Para 'Node.js runs the tools and MCP servers that start with npx, which many packs and plugins use. fnm installs it and switches versions: follow the Windows install on its page, then open a new window.'
+      Write-Link 'https://github.com/Schniz/fnm'
+    }
+  }
+  $null = Invoke-Step 'Bun' 'required' { Test-Tool 'bun' $Script:MinBun } {
+    if ($Script:Detail -like '* is older than *') { Write-Para "The plugin needs Bun $($Script:MinBun) or later."; Write-Box @("$(Format-Tool 'bun') upgrade") }
+    else { Write-Para "Bun runs the agent's tools. Copy the Windows install line on its home page and run it."; Write-Link 'https://bun.sh' }
+  }
+  $null = Invoke-Step 'Claude Code' 'required' { Test-Tool 'claude' $Script:MinClaude } {
+    if ($Script:Detail -like '* is older than *') { Write-Para "The plugin needs Claude Code $($Script:MinClaude) or later."; Write-Box @("$(Format-Tool 'claude') update") }
+    else { Write-Para 'Claude Code is where the agent runs. Follow the Windows install on its setup page.'; Write-Link 'https://code.claude.com/docs/en/setup' }
+  }
+  $null = Invoke-Step 'poppler' 'recommended' { Test-Tool 'pdftoppm' } {
+    Write-Para 'poppler lets the agent read PDFs.'
+    Write-Box @('winget install --id oschwartz10612.Poppler -e')
+  }
+  $null = Invoke-Step 'jq' 'recommended' { Test-Tool 'jq' } {
+    Write-Para 'jq reads JSON on the command line, and agents reach for it often.'
+    Write-Box @('winget install --id jqlang.jq -e')
+  }
+  $null = Invoke-Step 'uv' 'recommended' { Test-Tool 'uv' } {
+    Write-Para "uv runs the agent's Python scripts in a throwaway environment each time. Follow the Windows install on its page."
+    Write-Link 'https://docs.astral.sh/uv/getting-started/installation/'
+  }
+  $null = Invoke-Step 'gh' $(if ($dev) { 'recommended' } else { 'optional' }) { Test-Tool 'gh' } {
+    Write-Para $(if ($dev) { "GitHub's command line. The agent's GitHub tools run through it: reviewing a pull request, replying to its comments, and the GitHub sweep. Skip it and those stop working." } else { "GitHub's command line. Only the GitHub pack needs it." })
+    Write-Box @('winget install --id GitHub.cli -e')
+  }
+  $programs = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs'
+  $null = Invoke-Step 'Obsidian' 'recommended' { Test-App (Join-Path $programs 'Obsidian' 'Obsidian.exe') } {
+    Write-Para "Obsidian reads the agent's brain: open its folder as a vault to follow the links and see the graph."
+    Write-Link 'https://obsidian.md'
+  }
+  $null = Invoke-Step 'Tabby' $(if ($dev) { 'recommended' } else { 'optional' }) { Test-App (Join-Path $programs 'Tabby' 'Tabby.exe') } {
+    Write-Para 'A terminal with a tab or split per agent session, with Git Bash as its shell.'
+    Write-Link 'https://tabby.sh'
+  }
+  if ($dev) {
+    $null = Invoke-Step 'VS Code' 'recommended' { Test-Tool 'code' } {
+      Write-Para "An editor for the plugin's code while you develop it."
+      Write-Link 'https://code.visualstudio.com'
+    }
+  }
+  if ($Script:Pending) { Complete-Guide }
+
+  Write-Host ''
+  Write-Para "Windows has no sandbox for the agent's shell commands, so it asks before running them. WSL2 is the alternative: in it, the curl line from the docs sets up a Linux agent."
+  if ($Script:Goal -eq 'prereqs') { Complete-Prereqs }
+
+  # Where the plugin comes from is the machine's, so it's settled once, before the agent is named: picked or flagged
+  # for a new agent, or for agents being checked the path read from the first one. A path read from a home means the
+  # agents here are being checked, so a passing clone stays off the list.
+  $strict = -not $Script:PathFromHome
+  if ($Script:PathFromHome) { $Script:Quiet = $true }
+  if ($dev) {
+    if (-not $Script:CloneFolder) { $Script:CloneFolder = Read-CloneFolder $homes }
+    Invoke-CloneStep 'Your clone' $Script:CloneFolder
+    $clone = Read-Clone $Script:CloneFolder
+    $baseClone = ''
+    if ($strict) {
+      if ($Team -and $clone.Plugin -ne $Team) { Write-Host "  $($Script:CloneFolder) is a clone of $($clone.Plugin), not $Team." -ForegroundColor Red; exit 1 }
+      if (-not $clone.Base) {
+        Write-Host "  $($Script:CloneFolder) holds $($clone.Plugin), which isn't built on $($Script:Plugin): its dev marketplace doesn't list $($Script:Plugin) as a dependency." -ForegroundColor Red
+        exit 1
+      }
+      if ($clone.Plugin -ne $Script:Plugin -and $clone.Base -eq $Script:DevMarketplace) {
+        $baseClone = Read-CloneFolder $homes $Script:Plugin $clone.Plugin
+        Invoke-CloneStep "Your $($Script:Plugin) clone" $baseClone $Script:Plugin
+      }
+    }
+    $Script:Chosen = New-Plan $clone.Plugin $clone.Source '' $Script:CloneFolder $clone.Base $baseClone $strict
+  } else {
+    $source = if ($Script:PathFromHome -or $sourceGiven) {
+      [pscustomobject]@{ Plugin = $(if ($Team) { $Team } else { $Script:Plugin }); Source = ''; Repo = $(if ($Repo) { $Repo } else { $Script:MarketplaceRepo }) }
+    } else { Read-Market $homes }
+    $Script:Chosen = New-Plan $source.Plugin $source.Source $source.Repo '' $source.Source '' $strict
+  }
+
+  $newHome = ''
+  if ($Name -or $HomeFolder -or $Script:NewAgent -or $homes.Count -eq 0) {
+    if ($HomeFolder) { $newHome = [IO.Path]::GetFullPath($HomeFolder) }
+    else {
+      if (-not $Name) {
+        $default = if ((Get-HomePlugin (Join-Path $Script:AgentsDir $Script:DefaultName)) -eq $Script:Plugin) { '' } else { $Script:DefaultName }
+        $question = if ($homes.Count) { 'What should your new agent be called?' } else { 'What should your agent be called?' }
+        while ($true) {
+          $Name = Read-Answer $question $default
+          if (-not $Name) { continue }
+          if ($Name -notmatch $Script:NamePattern) { Write-Host "  `"$Name`" won't work: use letters, digits, spaces and hyphens." -ForegroundColor Red }
+          elseif ((Get-HomePlugin (Join-Path $Script:AgentsDir $Name)) -eq $Script:Plugin) { Write-Host "  $Name is already an agent: pick another name." -ForegroundColor Red }
+          else { break }
+        }
+      }
+      $newHome = Join-Path $Script:AgentsDir $Name
+    }
+    if (-not $Name) { $Name = Split-Path $newHome -Leaf }
+    if ($Name -notmatch $Script:NamePattern) { $Name = '' }
+    if ((Get-HomePlugin $newHome) -eq $Script:Plugin) { $homes = @($newHome); $newHome = '' }
+    else {
+      $problem = Get-FolderProblem $newHome
+      if ($problem) { Write-Host "  $problem" -ForegroundColor Red; exit 1 }
+      # A folder holding only .claude, from a run that stopped after the plugin step, counts as empty.
+      $files = @(Get-ChildItem -Force $newHome -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne '.claude' })
+      if ($files.Count -and (Read-Choice "$newHome already holds files. Set the agent up there anyway?" @("No`tpick another folder", 'Yes, set it up there')) -ne 2) {
+        Write-Para 'Pick another folder with -Name or -HomeFolder, then run the guide again.'
+        exit 0
+      }
+    }
+  }
+
+  if ($newHome) {
+    Write-Host ''
+    Write-Host "  $($Script:Bold)New agent: $(Split-Path $newHome -Leaf)$($Script:Reset)"
+    Write-Host ''
+  } else {
+    $Script:Quiet = $true
+    $Script:ShowAgents = $homes
+  }
+
+  $targets = if ($newHome) { @($newHome) } else { $homes }
+  foreach ($target in $targets) {
+    $problem = Get-PinProblem $target
+    if ($problem) { Write-Host "  $problem" -ForegroundColor Red; exit 1 }
+  }
+  if ($newHome) {
+    $null = Invoke-Step "$(Split-Path $newHome -Leaf)'s folder" 'required' { $Script:Detail = $newHome; Test-Path $newHome } {
+      Write-Para "The agent's home, where everything it knows is kept as plain files."
+      Write-Box @("New-Item -ItemType Directory -Force $(Format-Path $newHome)")
+    }
+    if ($Script:Pending) { Complete-Guide }
+  }
+  $roots = @()
+  foreach ($target in $targets) {
+    $plugged = Invoke-Step "Plugin for $(Split-Path $target -Leaf)" 'required' { Test-PluginStep $target } { Show-PluginStep $target }
+    if ($plugged) {
+      $root = if ($script:baseRoot) { $script:baseRoot } else { $script:found.Root }
+      if ($roots -notcontains $root) {
+        $roots += $root
+        $null = Invoke-Step 'Packages' 'required' { Test-Packages $root } {
+          Write-Para "The plugin's packages, and the browser its web tools use: about 300 MB the first time."
+          Write-Box @("Set-Location $(Format-Path $root); $(Format-Tool 'bun') install")
+        }
+      }
+      $teamRoot = $script:found.Root
+      $teamPlugin = $script:plan.Plugin
+      if ($teamPlugin -ne $Script:Plugin -and $script:baseRoot -and (Test-Path (Join-Path $teamRoot 'package.json'))) {
+        $null = Invoke-Step "Packages for $teamPlugin" 'required' { Test-Path (Join-Path $teamRoot 'node_modules') } {
+          Write-Para "$teamPlugin's own packages."
+          Write-Box @("Set-Location $(Format-Path $teamRoot); $(Format-Tool 'bun') install")
+        }
+      }
+    }
+  }
+  $Script:Quiet = $false
+  Complete-Guide -NewHome $newHome -Homes $targets
+}
+
+function Complete-Prereqs {
+  Write-Host ''
+  if ($Script:Pending -gt 0) {
+    Write-Para "$($Script:Pending) required step(s) left. Run the same line again when they're done; finished steps are skipped."
+    Write-Host ''
+    exit 1
+  }
+  Write-Para 'Your PC is ready for an agent.'
+  Write-Para "To set one up, run the guide again and choose Set up an agent. An agent from another plugin moves over with that plugin's own move command instead."
+  Write-Host ''
+  exit 0
+}
+# agentlayer:end
