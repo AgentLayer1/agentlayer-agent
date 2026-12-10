@@ -19,6 +19,7 @@ import {
   historyInside,
   HOME_BINDING_KEY,
   HOME_GIT_DIR_KEY,
+  linkTarget,
   localSettingsPath,
   ownsHome,
   recordedGitDir,
@@ -195,19 +196,6 @@ const hasDotGit = (home: string): boolean => {
     return true;
   } catch {
     return false;
-  }
-};
-
-/** Where this folder's one-line `.git` link points, or null when `.git` is not such a link. */
-const linkTarget = (home: string): string | null => {
-  try {
-    if (!lstatSync(join(home, '.git')).isFile()) {
-      return null;
-    }
-    const target = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(home, '.git'), 'utf-8'))?.[1]?.trim();
-    return target ? resolve(home, target) : null;
-  } catch {
-    return null;
   }
 };
 

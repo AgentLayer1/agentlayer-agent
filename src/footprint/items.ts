@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { isRecord } from '@/shared/json-block';
 import { RUNTIME_DIR, recordedPlugin } from '@/shared/naming';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
-import { listDirs } from '@/shared/text';
+import { listDirs, toLf } from '@/shared/text';
 
 /** `plugin` is the copy of the plugin this list runs from: it comes off after everything else. */
 export const GROUPS = {
@@ -74,16 +74,19 @@ export type Json = Record<string, unknown>;
 const isMissing = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
 
-const unreadable = (path: string, error: unknown): Error =>
-  new Error(`Can’t read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+/** A file that exists but can't be read or parsed: the list stops rather than read it as empty. */
+export class UnreadableFile extends Error {}
+
+const unreadable = (path: string, error: unknown): UnreadableFile =>
+  new UnreadableFile(`Can’t read ${path}: ${error instanceof Error ? error.message : String(error)}`);
 
 /**
- * A file's text, or undefined when it is missing. One that exists but can't be read stops the list, since reading it
- * as empty would tick a half-edited setting as gone.
+ * A file's text with LF line endings, or undefined when it is missing. One that exists but can't be read stops the
+ * list, since reading it as empty would tick a half-edited setting as gone.
  */
 const readExisting = (path: string): string | undefined => {
   try {
-    return readFileSync(path, 'utf-8');
+    return toLf(readFileSync(path, 'utf-8'));
   } catch (error) {
     if (isMissing(error)) {
       return undefined;
@@ -111,6 +114,10 @@ export const readToml = (path: string): Json => readParsed(path, Bun.TOML.parse)
 
 export const readLines = (path: string): string[] => readExisting(path)?.split('\n') ?? [];
 
+/** For lines found because they equal what the setup recommended: the setup keeps no record of what was pasted. */
+export const MATCHED_NOTE =
+  'They are listed because they match what the setup recommended: one you had set yourself before is yours, so keep it.';
+
 /** One item when the condition holds, none otherwise. */
 export const when = (condition: boolean, item: FootprintItem): FootprintItem[] => (condition ? [item] : []);
 
@@ -121,8 +128,8 @@ export const ownedBy = (home: string | undefined): Pick<FootprintItem, 'group' |
 export const isAgentHome = (path: string, plugin: string): boolean =>
   recordedPlugin(join(path, RUNTIME_DIR)) === plugin;
 
-/** Another project's manifest: one it can't parse is simply not the plugin's. */
-const manifestIn = (path: string): Json => {
+/** A file another project owns: one that can't be read is simply not the plugin's. */
+export const manifestIn = (path: string): Json => {
   try {
     return readJson(path);
   } catch {

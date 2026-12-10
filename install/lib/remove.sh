@@ -119,16 +119,15 @@ al_remove_folder() {
   fi
 }
 
-# al_remove_steps [--home=<folder>]: one step per item, in the footprint's order.
+# al_remove_steps <list>: one step per item of a footprint --steps list, in its order.
 al_remove_steps() {
-  local line out records=()
-  out=$(al_footprint --steps "$@") || al_footprint_failed
+  local line records=()
   while IFS= read -r line; do
     case $line in
       item$'\t'*) records+=("$line") ;;
       remaining$'\t'*) AL_RM_REMAINING=${line#remaining$'\t'} ;;
     esac
-  done <<<"$out"
+  done <<<"$1"
   if ((${#records[@]} == 0)); then
     al_para "Nothing to remove."
     return 0
@@ -170,7 +169,7 @@ al_remove_finish() {
 # Lists everything AgentLayer put on this machine, then, with someone at the keyboard, walks through removing one
 # agent or all of it. Exits when done.
 al_remove() {
-  local home line options=() picked="" names=() listed=()
+  local home line steps options=() picked="" names=() listed=()
   al_panel "A list, not an uninstaller" \
     "Nothing here removes anything by itself. It lists what AgentLayer put on this $AL_MACHINE, then shows each command for you to run yourself. Your agents' folders stay unless you choose to delete one." \
     "Run it again any time. What's gone is simply ticked."
@@ -184,8 +183,9 @@ al_remove() {
   fi
   bun "$AL_FOOTPRINT" footprint --no-banner </dev/null || al_footprint_failed
   [[ $AL_MODE == guide ]] || exit 0
+  steps=$(al_footprint --steps) || al_footprint_failed
   # The agents to pick from are the list's own: it finds agents outside the usual folder too.
-  line=$(al_footprint --steps | grep -m1 $'^homes\t') || al_footprint_failed
+  line=$(grep -m1 $'^homes\t' <<<"$steps")
   [[ -z ${line#homes$'\t'} ]] || IFS=$'\x1f' read -r -a listed <<<"${line#homes$'\t'}"
   options=("Just the list"$'\t'"stop here; nothing is removed")
   ((${#listed[@]} == 0)) || options+=("Remove one agent"$'\t'"its own items; what the agents share stays while one is left")
@@ -200,10 +200,11 @@ al_remove() {
       al_choose "Which agent?" "${names[@]}"
       picked=${listed[AL_CHOICE - 1]}
     fi
-    al_remove_steps "--home=$picked"
+    steps=$(al_footprint --steps "--home=$picked") || al_footprint_failed
+    al_remove_steps "$steps"
     al_remove_finish "--home=$picked"
   fi
-  al_remove_steps
+  al_remove_steps "$steps"
   al_remove_finish
 }
 # agentlayer:end

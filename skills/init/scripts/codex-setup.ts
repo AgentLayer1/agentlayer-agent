@@ -37,8 +37,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { readMergedSettings } from '../../../src/home/settings-scope';
-import { CODEX_HOOK_COMMAND } from '../../../src/hosts/codex';
 import {
+  CODEX_HOOK_COMMAND,
   codexAgentFile,
   codexAgentHeader,
   codexAgentName,
@@ -60,7 +60,7 @@ import {
   readHomeSettings,
   readManifest,
   readUserDenies,
-  shellPrefixes,
+  shellPrefixes
 } from './wiring';
 
 interface HookItem {
@@ -275,16 +275,15 @@ const tomlScalar = (key: string, value: unknown): string => {
 // What Claude denies for every project at user level, minus what the operator's user-level Codex
 // profile already denies: the rest lands in this home's profile, so a home is covered either way
 // and the user-level file stays the operator's own.
+/** The table at a path in a TOML document, or an empty one when there is none. */
+const tableAt = (document: unknown, ...keys: string[]): Record<string, unknown> => {
+  const found = valueAt(document, ...keys);
+  return isRecord(found) ? found : {};
+};
 const userTables = existsSync(userConfigPath) ? parseToml(readFileSync(userConfigPath, 'utf-8'), userConfigPath) : {};
-const userProfile = valueAt(userTables, 'permissions', String(userTables.default_permissions ?? '')) as
-  | Record<string, unknown>
-  | undefined;
-const userFilesystem = (userProfile?.filesystem as Record<string, unknown> | undefined) ?? {};
+const userFilesystem = tableAt(userTables, 'permissions', String(userTables.default_permissions ?? ''), 'filesystem');
 const userDenied = new Set(
-  [
-    ...Object.entries(userFilesystem),
-    ...Object.entries((userFilesystem[':workspace_roots'] as Record<string, unknown> | undefined) ?? {})
-  ]
+  [...Object.entries(userFilesystem), ...Object.entries(tableAt(userFilesystem, ':workspace_roots'))]
     .filter(([, access]) => access === 'deny')
     .map(([glob]) => expandTilde(glob))
 );
@@ -301,7 +300,7 @@ if (legacySandboxKeys.length > 0) {
 }
 /** Whatever the operator added to the agent's own tables (a startup timeout, an extra env var) survives regeneration. */
 const keptEntries = (path: string[], own: string[]): string[] =>
-  Object.entries((valueAt(existingTables, ...path) as Record<string, unknown> | undefined) ?? {})
+  Object.entries(tableAt(existingTables, ...path))
     .filter(([key]) => !own.includes(key))
     .map(([key, value]) => tomlScalar(key, value));
 
@@ -336,13 +335,11 @@ const shellEnv: Record<string, string> = {
   ),
   AGENT_HOME: homeDir
 };
-const existingSet =
-  (valueAt(existingTables, 'shell_environment_policy', 'set') as Record<string, unknown> | undefined) ?? {};
+const existingSet = tableAt(existingTables, 'shell_environment_policy', 'set');
 const mergedSet: Record<string, string> = {
   ...Object.fromEntries(
     Object.entries(existingSet).filter(
-      (pair): pair is [string, string] =>
-        typeof pair[1] === 'string' && !pair[0].startsWith('AGENT_')
+      (pair): pair is [string, string] => typeof pair[1] === 'string' && !pair[0].startsWith('AGENT_')
     )
   ),
   ...shellEnv
@@ -437,7 +434,7 @@ const topKeys = missingKeys.map(([key, value]) => tomlScalar(key, value)).join('
 // left as it is.
 const otherLines = otherConfig.split('\n');
 const tableFills = Object.entries(OWNED_TABLE_KEYS).map(([table, { label, keys }]) => {
-  const existing = (existingTables[table] as Record<string, unknown> | undefined) ?? {};
+  const existing = tableAt(existingTables, table);
   const missing = Object.entries(keys)
     .filter(([key]) => !(key in existing))
     .map(([key, value]) => tomlScalar(key, value));
@@ -601,7 +598,8 @@ if (!args.includes('--write')) {
     .filter((path) => !agentFiles.has(path) && ownsCodexAgentFile(path, pluginName))
     .forEach((path) => rmSync(path));
   const agentNotes = taken.map(
-    (path) => `${path} is an agent of your own, so the plugin's agent of that name was not written; rename yours to let it`
+    (path) =>
+      `${path} is an agent of your own, so the plugin's agent of that name was not written; rename yours to let it`
   );
   const profile = {
     name: pluginName,

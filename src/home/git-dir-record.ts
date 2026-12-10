@@ -22,7 +22,8 @@ export const recordedGitDir = (home: string): string | null => {
   try {
     const parsed: unknown = JSON.parse(readFileSync(localSettingsPath(home), 'utf-8'));
     const env = typeof parsed === 'object' && parsed !== null && 'env' in parsed ? parsed.env : undefined;
-    const value = typeof env === 'object' && env !== null && HOME_GIT_DIR_KEY in env ? env[HOME_GIT_DIR_KEY] : undefined;
+    const value =
+      typeof env === 'object' && env !== null && HOME_GIT_DIR_KEY in env ? env[HOME_GIT_DIR_KEY] : undefined;
     return typeof value === 'string' && value.trim() ? value.trim() : null;
   } catch {
     return null;
@@ -52,6 +53,19 @@ export const historyInside = (home: string): boolean => {
     return lstatSync(join(home, '.git')).isDirectory();
   } catch {
     return false;
+  }
+};
+
+/** Where this folder's one-line `.git` link points, or null when `.git` is not such a link. */
+export const linkTarget = (home: string): string | null => {
+  try {
+    if (!lstatSync(join(home, '.git')).isFile()) {
+      return null;
+    }
+    const target = /^gitdir:\s*(.+)$/m.exec(readFileSync(join(home, '.git'), 'utf-8'))?.[1]?.trim();
+    return target ? resolve(home, target) : null;
+  } catch {
+    return null;
   }
 };
 

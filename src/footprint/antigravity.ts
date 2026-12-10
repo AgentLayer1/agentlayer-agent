@@ -11,7 +11,16 @@ import { stringsOf, valueAt } from '@/shared/json-block';
 import { isInside, resolvedPath } from '@/shared/paths';
 import { commandCliPath } from '@/statusline/setting';
 import { recommendedRules } from '../../skills/init/scripts/antigravity-user-config';
-import { GROUPS, holdsPlugin, homeHolding, readJson, when, type FootprintItem, type Machine } from './items';
+import {
+  GROUPS,
+  holdsPlugin,
+  homeHolding,
+  MATCHED_NOTE,
+  readJson,
+  when,
+  type FootprintItem,
+  type Machine
+} from './items';
 
 const AREA = 'Antigravity';
 const LISTS = ['allow', 'ask', 'deny'] as const;
@@ -31,7 +40,7 @@ const ruleLine = ({ list, rule }: Rule): string => `permissions.${list}: ${rule}
 const EDIT_NOTE =
   'Delete each of these: a rule from the list named before it (permissions.deny, and so on), a key together with its value.';
 
-const MATCHED_NOTE = `${EDIT_NOTE} They are listed because they match what the setup recommended: one you had set yourself before is yours, so keep it.`;
+const RECOMMENDED_NOTE = `${EDIT_NOTE} ${MATCHED_NOTE}`;
 
 const LEFTOVER_NOTE = `${EDIT_NOTE} They are listed because they name paths in that folder: keep any rule you wrote yourself.`;
 
@@ -114,7 +123,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
         title: 'Permission rules for its folders',
         why: 'Antigravity keeps permission rules only in its user settings, so the guards for this agent’s own folders live there.',
         path: settingsPath,
-        removal: { kind: 'edit', lines: rules.map(ruleLine), note: MATCHED_NOTE }
+        removal: { kind: 'edit', lines: rules.map(ruleLine), note: RECOMMENDED_NOTE }
       });
     }),
     ...[...new Set(goneHomes)].map(
@@ -159,7 +168,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
       title: 'Recommended settings',
       why: 'The setup recommended these for every Antigravity session: the terminal sandbox on, your Claude Code denies, the status line.',
       path: settingsPath,
-      removal: { kind: 'edit', lines: shared, note: MATCHED_NOTE }
+      removal: { kind: 'edit', lines: shared, note: RECOMMENDED_NOTE }
     })
   ];
 };

@@ -5,6 +5,7 @@
  */
 import { flagOf } from '@/shared/utils';
 import { gatherFootprint, type Footprint } from './gather';
+import { UnreadableFile } from './items';
 import { footprintDetailText, footprintText, type RenderOptions } from './render';
 
 /** Separates the entries of a list inside one `--steps` field. */
@@ -51,26 +52,25 @@ export const runFootprintCommand = (args: readonly string[], options: RenderOpti
     console.error(USAGE);
     return 1;
   }
-  const read = (): Footprint | string => {
-    try {
-      return gatherFootprint({ home: flagOf(args, 'home'), id: flagOf(args, 'id') });
-    } catch (error) {
-      return error instanceof Error ? error.message : String(error);
+  try {
+    const footprint = gatherFootprint({ home: flagOf(args, 'home'), id: flagOf(args, 'id') });
+    const view = { ...options, banner: !args.includes('--no-banner') };
+    const output = args.includes('--json')
+      ? JSON.stringify(footprint, null, 2)
+      : args.includes('--steps')
+        ? stepsText(footprint)
+        : args.includes('--detail')
+          ? footprintDetailText(footprint, view)
+          : footprintText(footprint, view);
+    console.log(output);
+    return 0;
+  } catch (error) {
+    if (!(error instanceof UnreadableFile)) {
+      throw error;
     }
-  };
-  const footprint = read();
-  if (typeof footprint === 'string') {
-    console.error(`${footprint}\nFix or restore that file, then run this again: until then nothing can be checked.`);
+    console.error(
+      `${error.message}\nFix or restore that file, then run this again: until then nothing can be checked.`
+    );
     return 1;
   }
-  const view = { ...options, banner: !args.includes('--no-banner') };
-  const output = args.includes('--json')
-    ? JSON.stringify(footprint, null, 2)
-    : args.includes('--steps')
-      ? stepsText(footprint)
-      : args.includes('--detail')
-        ? footprintDetailText(footprint, view)
-        : footprintText(footprint, view);
-  console.log(output);
-  return 0;
 };

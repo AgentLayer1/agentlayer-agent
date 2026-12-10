@@ -4,14 +4,9 @@
  */
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
+import { BANNER_TAG } from '@/hooks/banner';
 import { ANSI, paint, rgbEscape, stripAnsi } from '@/shared/ansi';
-import {
-  BANNER_LINES,
-  bannerTag,
-  DEFAULT_AGENT_COLORS,
-  DEFAULT_AGENT_EMOJI,
-  DEFAULT_AGENT_NAME
-} from '@/shared/persona';
+import { BANNER_LINES, DEFAULT_AGENT_COLORS } from '@/shared/persona';
 import { wrap } from '@/shared/text';
 import { countOf } from '@/shared/utils';
 import { tildifyHome, truncate } from '@/status/format';
@@ -53,7 +48,7 @@ const spanOf = ({ width }: RenderOptions): number => Math.min(Math.max(width ?? 
 /** The session banner and its tag, as the setup guide draws them, set flush with the text beneath. */
 const banner = (): string[] => [
   ...BANNER_LINES.map((line) => `  ${paint(line.trim(), ANSI.bold, BRAND)}`),
-  `  ${paint(bannerTag(DEFAULT_AGENT_NAME, DEFAULT_AGENT_EMOJI), ANSI.bold, ACCENT)}`,
+  `  ${paint(BANNER_TAG, ANSI.bold, ACCENT)}`,
   ''
 ];
 
@@ -209,8 +204,6 @@ const counts = ({ homes, home, items }: Footprint): string => {
   return parts.map((part) => `${paint('●', BRAND)} ${part}`).join('   ');
 };
 
-// The setup guide's header has its own spacing and says nothing is changed, so without the banner the view opens on
-// its title.
 const head = (footprint: Footprint, { version, banner: drawn = true }: RenderOptions): string[] => [
   ...(drawn ? ['', ...banner()] : []),
   `  ${paint('What AgentLayer put on this machine', ANSI.bold)}  ${paint(`· ${version}`, ANSI.dim)}`,

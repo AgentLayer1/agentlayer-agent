@@ -3,12 +3,12 @@
  * settings, a shell function, helpdesk downloads, Xcode's folder grant, the plugin's own folders, and each agent's
  * folder itself.
  */
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { sidebarFile, parseSidebar, SIDEBAR_NAME } from '@/cmux/file';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
 import { downloadsFolder } from '@/helpdesk/download';
-import { boundHome, ownsHome, recordedGitDir } from '@/home/git-dir-record';
+import { boundHome, linkTarget, ownsHome, recordedGitDir } from '@/home/git-dir-record';
 import { entriesOf } from '@/hosts/antigravity';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
@@ -21,6 +21,7 @@ import {
   GROUPS,
   homeNamed,
   isPluginCopy,
+  MATCHED_NOTE,
   quoted,
   readJson,
   readLines,
@@ -40,56 +41,40 @@ const filesIn = (dir: string): string[] => {
   }
 };
 
-const isFile = (path: string): boolean => {
-  try {
-    return lstatSync(path).isFile();
-  } catch {
-    return false;
-  }
-};
-
-/** The folder a home's `.git` file points at, when it has one. */
-const pointedAt = (home: string): string | undefined => {
-  const pointer = join(home, '.git');
-  const written = isFile(pointer) ? /^gitdir:\s*(.+)$/m.exec(readFileSync(pointer, 'utf-8'))?.[1]?.trim() : undefined;
-  return written === undefined ? undefined : resolve(home, written);
-};
-
-/** Where a home's history lives when it isn't inside the home: the folder its settings record, else its `.git` file's. */
-const historyOf = (home: string): string | undefined => {
-  const recorded = recordedGitDir(home);
-  return recorded === null ? pointedAt(home) : resolve(home, recorded);
-};
-
 const history = (machine: Machine): FootprintItem[] => {
   const { dirs, plugin } = machine;
   const root = join(dirs.state, plugin);
-  const histories = machine.homes.map((home) => ({ home, folder: historyOf(home) }));
+  // Where a home's history lives when it isn't inside the home: the folder its settings record, else its .git link's.
+  const histories = machine.homes.map((home) => {
+    const pointed = linkTarget(home);
+    const recorded = recordedGitDir(home);
+    return { home, pointed, folder: recorded === null ? pointed : resolve(home, recorded) };
+  });
   const kept = histories.flatMap(({ folder }) => folder ?? []);
-  const own = histories.flatMap(({ home, folder }): FootprintItem[] => {
-    const pointer = join(home, '.git');
+  const own = histories.flatMap(({ home, pointed, folder }): FootprintItem[] => {
     // A .git file is also how git marks a worktree or a submodule: only a history stamped for this agent is ours, and
     // its pointer only while it points there.
-    const ours = folder !== undefined && existsSync(folder) && ownsHome(folder, home);
-    const pointed = pointedAt(home);
-    const paths = ours
-      ? [
-          folder,
-          ...(pointed !== undefined && samePath(resolvedPath(pointed), resolvedPath(folder), dirs.platform)
-            ? [pointer]
-            : [])
-        ]
-      : [];
-    return when(paths.length > 0, {
-      id: `history:${home}`,
-      group: GROUPS.AGENT,
-      home,
-      area: 'History',
-      title: 'Its history, kept outside the folder',
-      why: 'A cloud-synced agent keeps its history outside its folder, where no sync service touches it, and a one-line .git file in the folder points there.',
-      path: folder ?? pointer,
-      removal: { kind: 'command', commands: paths.map((path) => deleteCommand(path, dirs.platform)) }
-    });
+    if (folder === null || !existsSync(folder) || !ownsHome(folder, home)) {
+      return [];
+    }
+    const paths = [
+      folder,
+      ...(pointed !== null && samePath(resolvedPath(pointed), resolvedPath(folder), dirs.platform)
+        ? [join(home, '.git')]
+        : [])
+    ];
+    return [
+      {
+        id: `history:${home}`,
+        group: GROUPS.AGENT,
+        home,
+        area: 'History',
+        title: 'Its history, kept outside the folder',
+        why: 'A cloud-synced agent keeps its history outside its folder, where no sync service touches it, and a one-line .git file in the folder points there.',
+        path: folder,
+        removal: { kind: 'command', commands: paths.map((path) => deleteCommand(path, dirs.platform)) }
+      }
+    ];
   });
   const orphans = listDirs(root)
     .map((name) => join(root, name))
@@ -202,7 +187,7 @@ const cmuxSettings = (machine: Machine): FootprintItem[] => {
       removal: {
         kind: 'edit',
         lines,
-        note: 'Delete each of these from the file: a key with its value, or a name from the list named before it. They are listed because they match what the setup recommended: one you had set yourself before is yours, so keep it. Then reload from a cmux tab with: cmux reload-config'
+        note: `Delete each of these from the file: a key with its value, or a name from the list named before it. ${MATCHED_NOTE} Then reload from a cmux tab with: cmux reload-config`
       }
     }),
     ...when(backups.length > 0, {
@@ -250,7 +235,7 @@ const ghostty = (machine: Machine): FootprintItem[] => {
       removal: {
         kind: 'edit',
         lines: found,
-        note: 'Delete these lines, then reload Ghostty with Cmd+Shift+comma. A file that holds nothing else can go whole.'
+        note: `Delete these lines, then reload Ghostty with Cmd+Shift+comma. A file that holds nothing else can go whole. ${MATCHED_NOTE}`
       }
     });
   });

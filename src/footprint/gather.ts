@@ -14,7 +14,7 @@ import { isInside, resolvedPath, samePath } from '@/shared/paths';
 import { listDirs } from '@/shared/text';
 import { antigravityItems } from './antigravity';
 import { claudeItems, listedHomes } from './claude';
-import { codexItems, hookFolder } from './codex';
+import { codexItems, trustKey } from './codex';
 import { GROUPS, isAgentHome, readJson, readToml, type FootprintDirs, type FootprintItem, type Machine } from './items';
 import { machineItems } from './machine';
 
@@ -56,7 +56,7 @@ const candidates = (dirs: FootprintDirs, plugin: string, asked: string | undefin
   const hooks = valueAt(codex, 'hooks', 'state');
   const codexFolders = [
     ...Object.keys(isRecord(codex.projects) ? codex.projects : {}),
-    ...Object.keys(isRecord(hooks) ? hooks : {}).flatMap((key) => hookFolder(key) ?? [])
+    ...Object.keys(isRecord(hooks) ? hooks : {}).flatMap((key) => trustKey(key)?.folder ?? [])
   ];
   const settings = readJson(join(dirs.claude, 'settings.json'));
   const pinned = valueAt(settings, 'env', 'AGENT_HOME');

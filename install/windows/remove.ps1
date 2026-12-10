@@ -84,12 +84,10 @@ function Get-RemovalHeading($Item) {
   }
 }
 
-# One step per item, in the footprint's order, under a heading each time the agent or group changes.
-function Invoke-RemovalSteps([string[]]$FootprintArgs = @()) {
-  $footprint = Get-Footprint $FootprintArgs
-  if ($null -eq $footprint) { Stop-FootprintFailed }
-  $Script:RemovalRemaining = @($footprint.remaining)
-  $items = @($footprint.items)
+# One step per item of a footprint list, in its order, under a heading each time the agent or group changes.
+function Invoke-RemovalSteps($Footprint) {
+  $Script:RemovalRemaining = @($Footprint.remaining)
+  $items = @($Footprint.items)
   if (-not $items.Count) { Write-Para 'Nothing to remove.' }
   $heading = ''
   foreach ($item in $items) {
@@ -169,8 +167,10 @@ function Invoke-Remove([string[]]$Homes = @()) {
       $picked = $listed[$which - 1]
     }
     $footprintArgs = @("--home=$picked")
+    $footprint = Get-Footprint $footprintArgs
+    if ($null -eq $footprint) { Stop-FootprintFailed }
   }
-  Invoke-RemovalSteps $footprintArgs
+  Invoke-RemovalSteps $footprint
   Complete-Removal $footprintArgs
 }
 # agentlayer:end

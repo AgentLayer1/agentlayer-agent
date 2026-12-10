@@ -2,7 +2,7 @@
  * What Codex holds of AgentLayer: each agent's trust entries, the plugin and its marketplace, Codex's copies of it,
  * and the user-level settings the setup recommended.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { CODEX_HOOK_COMMAND } from '@/hosts/codex';
 import { isRecord, valueAt } from '@/shared/json-block';
@@ -18,6 +18,8 @@ import {
   GROUPS,
   holdsPlugin,
   homeNamed,
+  manifestIn,
+  MATCHED_NOTE,
   ownedBy,
   readJson,
   readLines,
@@ -30,8 +32,11 @@ import {
 
 const AREA = 'Codex';
 
-/** The folder whose `.codex/hooks.json` a hook-trust key names, when it names one. */
-export const hookFolder = (key: string): string | undefined => /^(.*)[\\/]\.codex[\\/]hooks\.json:/.exec(key)?.[1];
+/** A hook-trust key's parts: the folder whose `.codex/hooks.json` it names, and the handler in it (`session_start:0:0`). */
+export const trustKey = (key: string): { folder: string; handler: string } | undefined => {
+  const [, folder, handler] = /^(.*)[\\/]\.codex[\\/]hooks\.json:(.*)$/.exec(key) ?? [];
+  return folder === undefined || handler === undefined ? undefined : { folder, handler };
+};
 
 const tableHeader = (path: string[]): string =>
   `[${path.map((key) => (/^[\w-]+$/.test(key) ? key : JSON.stringify(key))).join('.')}]`;
@@ -39,61 +44,49 @@ const tableHeader = (path: string[]): string =>
 const DELETE_TABLES =
   'Delete each of these tables from the file: its [header] line and every line under it, up to the next [header].';
 
-const HOOK_FILE = 'hooks.json:';
-
-/** A trust key's ending, which names one handler in the file: `session_start:0:0`. */
-const handlerOf = (key: string): string => key.slice(key.lastIndexOf(HOOK_FILE) + HOOK_FILE.length);
-
 /** How Codex names a hook in its trust key: the event in snake case, then the group's and the handler's positions. */
 const hookKey = (event: string, group: number, handler: number): string =>
   `${event.replace(/(?<!^)[A-Z]/g, (letter) => `_${letter}`).toLowerCase()}:${group}:${handler}`;
 
-/**
- * Each handler in a folder's `.codex/hooks.json`, by its trust key's ending, and whether it runs the agent's command;
- * undefined when the file is missing or won't parse.
- */
-const hookHandlers = (folder: string): Map<string, boolean> | undefined => {
-  try {
-    const events = valueAt(JSON.parse(readFileSync(join(folder, '.codex', 'hooks.json'), 'utf-8')), 'hooks');
-    return new Map(
-      Object.entries(isRecord(events) ? events : {}).flatMap(([event, groups]) =>
-        (Array.isArray(groups) ? groups : []).flatMap((group, groupIndex) => {
-          const handlers = valueAt(group, 'hooks');
-          return (Array.isArray(handlers) ? handlers : []).map((handler, handlerIndex): [string, boolean] => {
-            const command = valueAt(handler, 'command');
-            return [
-              hookKey(event, groupIndex, handlerIndex),
-              typeof command === 'string' && CODEX_HOOK_COMMAND.test(command)
-            ];
-          });
-        })
-      )
-    );
-  } catch {
-    return undefined;
-  }
+/** Each handler in a folder's `.codex/hooks.json`, by the name its trust key gives it, and whether it runs ours. */
+const hookHandlers = (folder: string): Map<string, boolean> => {
+  const events = valueAt(manifestIn(join(folder, '.codex', 'hooks.json')), 'hooks');
+  return new Map(
+    Object.entries(isRecord(events) ? events : {}).flatMap(([event, groups]) =>
+      (Array.isArray(groups) ? groups : []).flatMap((group, groupIndex) => {
+        const handlers = valueAt(group, 'hooks');
+        return (Array.isArray(handlers) ? handlers : []).map((handler, handlerIndex): [string, boolean] => {
+          const command = valueAt(handler, 'command');
+          return [
+            hookKey(event, groupIndex, handlerIndex),
+            typeof command === 'string' && CODEX_HOOK_COMMAND.test(command)
+          ];
+        });
+      })
+    )
+  );
 };
 
 const trust = (machine: Machine, configPath: string, config: Json): FootprintItem[] => {
   const state = valueAt(config, 'hooks', 'state');
   const projects = Object.keys(isRecord(config.projects) ? config.projects : {});
   const hooked = (isRecord(state) ? Object.keys(state) : []).flatMap((key) => {
-    const folder = hookFolder(key);
-    return folder ? [{ folder, key }] : [];
+    const parts = trustKey(key);
+    return parts ? [{ ...parts, key }] : [];
   });
   const folders = [...new Set([...hooked.map(({ folder }) => folder), ...projects])];
   return folders.flatMap((folder): FootprintItem[] => {
     const home = homeNamed(machine, folder);
-    const hooks = hooked.filter((entry) => entry.folder === folder).map(({ key }) => key);
     // Codex records trust for any project's hooks, the user's own included: a key is ours when its handler runs the
     // agent's command. One whose handler is gone is ours in an agent's folder or beside the agent's hooks, and every
     // key is once the folder itself is gone and the trust guards nothing.
     const gone = !existsSync(folder);
-    const handlers = gone ? undefined : hookHandlers(folder);
-    const besideOurs = [...(handlers?.values() ?? [])].some(Boolean);
-    const ownKeys = hooks.filter(
-      (key) => gone || (handlers?.get(handlerOf(key)) ?? (home !== undefined || besideOurs))
-    );
+    const handlers = hookHandlers(folder);
+    const besideOurs = [...handlers.values()].some(Boolean);
+    const ownKeys = hooked
+      .filter((entry) => entry.folder === folder)
+      .filter(({ handler }) => gone || (handlers.get(handler) ?? (home !== undefined || besideOurs)))
+      .map(({ key }) => key);
     const lines = [
       ...(projects.includes(folder) && (home !== undefined || ownKeys.length > 0)
         ? [tableHeader(['projects', folder])]
@@ -195,7 +188,7 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
       removal: {
         kind: 'edit',
         lines: kept.map(keyLine),
-        note: 'Delete each of these keys; a key shown after a [table] sits inside that table. They are listed because they match what the setup recommended: one you had set yourself before is yours, so keep it.'
+        note: `Delete each of these keys; a key shown after a [table] sits inside that table. ${MATCHED_NOTE}`
       }
     }),
     ...when(profile, {

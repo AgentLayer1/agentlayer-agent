@@ -440,6 +440,11 @@ describe('footprint', () => {
     expect(found(`shell-function:${zshrc}`)?.removal).toMatchObject({
       lines: ['agent() {', '  local s=$PWD/.state/secrets/.env.claude.json', '  claude "$@"', '}']
     });
+    // A file saved on Windows, with CRLF endings, holds the same lines.
+    write(ghostty, readFileSync(ghostty, 'utf-8').replaceAll('\n', '\r\n'));
+    expect(gather().items.find((item) => item.id === `ghostty:${ghostty}`)?.removal).toMatchObject({
+      lines: [GHOSTTY_MARKER, 'font-size = 14', 'window-theme = auto']
+    });
     // The helpdesk's own folder, by its literal path: a helpdesk- folder of someone else's isn't counted.
     expect(found('helpdesk-files')).toMatchObject({
       area: 'Helpdesk',

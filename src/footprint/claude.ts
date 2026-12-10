@@ -13,6 +13,7 @@ import {
   holdsPlugin,
   homeNamed,
   inFolder,
+  MATCHED_NOTE,
   ownedBy,
   readJson,
   when,
@@ -191,7 +192,7 @@ const userSettings = (machine: Machine): FootprintItem[] => {
           ...generic,
           ...rules
         ],
-        note: EDIT_JSON,
+        note: `${EDIT_JSON} ${MATCHED_NOTE}`,
         alternative:
           'claude auto-mode reset removes the whole autoMode section instead, rules you wrote yourself included.'
       }
