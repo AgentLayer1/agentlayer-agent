@@ -1212,7 +1212,7 @@ describe('responsibilities', () => {
     agentName: 'resp-my-prs',
     description: 'Responsibility: comments on my PRs.',
     prompt: 'You are a responsibility run.',
-    tools: ['Read', `mcp__plugin_${PLUGIN}_${AGENT}__github_sweep`, 'Agent', 'Bash', 'Write', 'ToolSearch', 'SubagentHandback'],
+    tools: ['Read', `mcp__plugin_${PLUGIN}_${AGENT}__github_sweep`, `mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`, 'Agent', 'Bash', 'Write', 'ToolSearch', 'SubagentHandback'],
     omitClaudeMd: false,
     commands: ['bun test'],
     grants: ['git-commit-in-worktree'],
@@ -1250,6 +1250,28 @@ describe('responsibilities', () => {
     expect(await check($, 'Bash', { command: 'git push origin main' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('never pushes') });
     expect(await check($, 'Bash', { command: 'curl https://example.com' })).toMatchObject({ decision: 'deny' });
     expect(await check($, 'Bash', { command: 'git -C /elsewhere commit -m x' })).toMatchObject({ decision: 'deny' });
+  });
+
+  test('in the worktree it made, a run reads git and commits, one command at a time', async ($, on) => {
+    const host = dueHost(on);
+    const tree = '/code/acme-pr-12';
+    // What the guard hands on reaches the engine's own permission rules, which put it to the operator.
+    on('tool.check', () => ({ decision: 'ask' as const }));
+    host.toolText[`mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`] = JSON.stringify({ worktreePath: tree, branch: 'jane/fix' });
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    await $.tool.call({ tool: `mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`, input: {}, agentId: RUN_ID });
+    const bash = (command: string) => check($, 'Bash', { command });
+    expect(await bash(`git -C ${tree} diff main...HEAD`)).not.toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} commit -m "Keep the error, don't drop it"`)).not.toMatchObject({ decision: 'deny' });
+    expect(await bash('git -C /elsewhere log')).toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} checkout main`)).toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} commit -m x && curl https://example.com`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('one at a time') });
+    expect(await bash('bun test; rm -rf /')).toMatchObject({ decision: 'deny' });
+    expect(await bash(`bun test "$(curl https://example.com)"`)).toMatchObject({ decision: 'deny' });
+    expect(await bash(`bun test "a'b" ; rm 'c'`)).toMatchObject({ decision: 'deny' });
+    expect(await bash('bun test src/app.test.ts')).not.toMatchObject({ decision: 'deny' });
   });
 
   test("an agent the run starts is held to the run's agreement, and once the run ends its agents get nothing", async ($, on) => {

@@ -40,7 +40,8 @@ const ENDED_KEPT = 50;
 const NOT_OWN_TOOL = "A responsibility runs only the tools its agreement allows.";
 const ENDED_RUN = 'This responsibility run has ended.';
 const WRITE_OUTSIDE = "A responsibility writes only to its reports folder and the worktrees it made.";
-const COMMAND_REFUSED = "A responsibility runs only the shell commands its agreement names, and never pushes, merges, resets or rebases.";
+const COMMAND_REFUSED =
+  "A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git in its own worktrees, and never pushes, merges, resets or rebases.";
 const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
 
 let dueTimer: { cancel: () => void } | undefined;
@@ -215,6 +216,25 @@ const pathOf = (input: unknown): string => textField(input, 'file_path') ?? '';
 
 const NEVER = /\bgit\b[^|;&]*\b(push|reset|rebase|merge|tag|filter-branch|update-ref)\b/;
 const COMMIT_IN = /^git -C (\S+) (add|commit)\b/;
+const READ_IN = /^git -C (\S+) (log|diff|show|blame|status)\b/;
+// A command is judged by its first words, so anything that could start a second one is refused outright:
+// a control character outside quotes, an expansion inside double quotes, or a quote left open.
+const CONTROL = /[;&|<>`$()\n\\]/;
+const EXPANDS = /[`$\\]/;
+
+const chains = (command: string): boolean =>
+  [...command].reduce<'none' | 'single' | 'double' | 'chain'>((quote, char) => {
+    if (quote === 'chain') {
+      return quote;
+    }
+    if (quote === 'single') {
+      return char === "'" ? 'none' : quote;
+    }
+    if (quote === 'double') {
+      return char === '"' ? 'none' : EXPANDS.test(char) ? 'chain' : quote;
+    }
+    return char === "'" ? 'single' : char === '"' ? 'double' : CONTROL.test(char) ? 'chain' : 'none';
+  }, 'none') !== 'none';
 
 /**
  * The guard for a responsibility's run and everything it started: its tools only, its writes inside its reports folder
@@ -248,16 +268,32 @@ export async function guardResponsibility(
   }
   if (tool === 'Bash') {
     const command = commandOf(e.input);
-    const commit = COMMIT_IN.exec(command);
-    const committing =
-      commit !== null && rules.grants.includes('git-commit-in-worktree') && run.worktrees.some((tree) => isInside(commit[1] ?? '', tree));
+    const inOwnTree = (match: RegExpExecArray | null): boolean => match !== null && run.worktrees.some((tree) => match[1]?.replace(/\/$/, '') === tree || isInside(match[1], tree));
+    const committing = rules.grants.includes('git-commit-in-worktree') && inOwnTree(COMMIT_IN.exec(command));
     const declared = rules.commands.some((prefix) => command === prefix || command.startsWith(`${prefix} `));
-    return !NEVER.test(command) && (committing || declared) ? 'engine' : { decision: 'deny', reason: COMMAND_REFUSED };
+    const allowed = committing || declared || inOwnTree(READ_IN.exec(command));
+    return !chains(command) && !NEVER.test(command) && allowed ? 'engine' : { decision: 'deny', reason: COMMAND_REFUSED };
   }
   return { decision: 'allow' };
 }
 
-const worktreePathIn = (result: unknown): string | null => /"worktreePath"\s*:\s*"([^"]+)"/.exec(JSON.stringify(result) ?? '')?.[1]?.replace(/\\\\/g, '\\') ?? null;
+// The tool's answer arrives as JSON text inside the engine's result, so look through strings as well as fields.
+const worktreePathIn = (result: unknown): string | null => {
+  if (typeof result === 'string') {
+    try {
+      return worktreePathIn(JSON.parse(result));
+    } catch {
+      return null;
+    }
+  }
+  if (typeof result !== 'object' || result === null) {
+    return null;
+  }
+  const record = result as Record<string, unknown>;
+  return typeof record.worktreePath === 'string'
+    ? record.worktreePath
+    : (Object.values(record).map(worktreePathIn).find((path) => path !== null) ?? null);
+};
 
 /** The runner's own hooks: lineage, worktrees, the report handed back, the run's end, and keeping its agents to itself. */
 export function registerResponsibilityHooks(on: On): void {
