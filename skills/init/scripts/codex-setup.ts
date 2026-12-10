@@ -37,6 +37,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { readMergedSettings } from '../../../src/home/settings-scope';
+import { CODEX_HOOK_COMMAND } from '../../../src/hosts/codex';
 import {
   codexAgentFile,
   codexAgentHeader,
@@ -124,15 +125,14 @@ const {
 } = readHomeServers(homeDir, settings, pluginName);
 
 // ── Hooks ────────────────────────────────────────────────────────────────────
-/** A hook command of ours, whichever checkout (quoted or not) it points at. */
-const AGENT_COMMAND = /src[\\/]cli\.ts["']? (session-(start|capture)|guard) .*--hook-protocol=codex/;
 const command = (rest: string): string =>
   `bun ${quote(resolve(pluginRoot, CLI_FILE))} ${rest} --home=${quote(homeDir)}`;
 const entry = (commandLine: string, timeout: number, extra: Partial<HookItem> = {}, matcher = ''): HookGroup => ({
   matcher,
   hooks: [{ type: 'command', command: commandLine, timeout, ...extra }]
 });
-const isAgentEntry = (item: HookItem): boolean => typeof item.command === 'string' && AGENT_COMMAND.test(item.command);
+const isAgentEntry = (item: HookItem): boolean =>
+  typeof item.command === 'string' && CODEX_HOOK_COMMAND.test(item.command);
 const withoutAgentEntries = (groups: HookGroup[] = []): HookGroup[] =>
   groups
     .map((group) => ({ ...group, hooks: group.hooks.filter((item) => !isAgentEntry(item)) }))

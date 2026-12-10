@@ -51,7 +51,18 @@ export const runFootprintCommand = (args: readonly string[], options: RenderOpti
     console.error(USAGE);
     return 1;
   }
-  const footprint = gatherFootprint({ home: flagOf(args, 'home'), id: flagOf(args, 'id') });
+  const read = (): Footprint | string => {
+    try {
+      return gatherFootprint({ home: flagOf(args, 'home'), id: flagOf(args, 'id') });
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
+  const footprint = read();
+  if (typeof footprint === 'string') {
+    console.error(`${footprint}\nFix or restore that file, then run this again: until then nothing can be checked.`);
+    return 1;
+  }
   const view = { ...options, banner: !args.includes('--no-banner') };
   const output = args.includes('--json')
     ? JSON.stringify(footprint, null, 2)

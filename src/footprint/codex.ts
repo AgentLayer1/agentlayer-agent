@@ -2,7 +2,9 @@
  * What Codex holds of AgentLayer: each agent's trust entries, the plugin and its marketplace, Codex's copies of it,
  * and the user-level settings the setup recommended.
  */
+import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { CODEX_HOOK_COMMAND } from '@/hosts/codex';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { PUBLISHED } from '@/upgrade/registration';
 import {
@@ -37,6 +39,11 @@ const tableHeader = (path: string[]): string =>
 const DELETE_TABLES =
   'Delete each of these tables from the file: its [header] line and every line under it, up to the next [header].';
 
+const runsOurHooks = (folder: string): boolean =>
+  readLines(join(folder, '.codex', 'hooks.json')).some((line) =>
+    CODEX_HOOK_COMMAND.test(line.replaceAll('\\\\', '\\'))
+  );
+
 const trust = (machine: Machine, configPath: string, config: Json): FootprintItem[] => {
   const state = valueAt(config, 'hooks', 'state');
   const projects = Object.keys(isRecord(config.projects) ? config.projects : {});
@@ -48,12 +55,18 @@ const trust = (machine: Machine, configPath: string, config: Json): FootprintIte
   return folders.flatMap((folder): FootprintItem[] => {
     const home = homeNamed(machine, folder);
     const hooks = hooked.filter((entry) => entry.folder === folder).map(({ key }) => key);
-    // A trusted folder with none of the agent's hooks is any project the user trusted in Codex.
-    return when(home !== undefined || hooks.length > 0, {
+    // Codex records trust for any project's hooks: a folder that isn't an agent counts only while its hooks run ours,
+    // or once it is gone and the trust guards nothing.
+    const gone = !existsSync(folder);
+    const ours = home !== undefined || (hooks.length > 0 && (gone || runsOurHooks(folder)));
+    const title = home
+      ? 'Its folder and hooks, trusted'
+      : `Trust for ${basename(folder)}, ${gone ? 'a folder that is gone' : 'an agent that is gone'}`;
+    return when(ours, {
       id: `codex-trust:${folder}`,
       ...ownedBy(home),
       area: AREA,
-      title: home ? 'Its folder and hooks, trusted' : `Trust for ${basename(folder)}, an agent that is gone`,
+      title,
       why: 'Codex reads an agent’s own settings only in a folder it trusts, and runs only the hooks it trusts.',
       path: configPath,
       removal: {
@@ -148,7 +161,7 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
       removal: {
         kind: 'edit',
         lines: kept.map(keyLine),
-        note: 'Delete each of these keys; a key shown after a [table] sits inside that table. They match what the setup recommended, so a value you set yourself is not listed.'
+        note: 'Delete each of these keys; a key shown after a [table] sits inside that table. They are listed because they match what the setup recommended: one you had set yourself before is yours, so keep it.'
       }
     }),
     ...when(profile, {

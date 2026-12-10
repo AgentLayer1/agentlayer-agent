@@ -1,14 +1,15 @@
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { DownloadedFile } from './types';
 import { fetchSignal } from '@/shared/call-signal';
+import { pluginName } from '@/shared/naming';
 import { listDirs } from '@/shared/text';
 
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 
-/** Each download's temp folder starts with this, so the old ones can be found and cleared. */
-export const HELPDESK_PREFIX = 'helpdesk-';
+/** The folder every download goes in, inside the temp folder: whatever is in it is ours to clear. */
+export const downloadsFolder = (temp: string, plugin = pluginName()): string => join(temp, `${plugin}-helpdesk`);
 
 /** Long enough for the session that asked for a file to read it. */
 const KEEP_MS = 24 * 60 * 60 * 1000;
@@ -39,18 +40,27 @@ const modifiedAt = (path: string): number => {
   }
 };
 
-/** Clears earlier downloads past a day old: the tool returns a path the session reads after the call, so none goes sooner. */
-const clearOld = (dir: string, now: number): void =>
-  listDirs(dir)
-    .filter((name) => name.startsWith(HELPDESK_PREFIX))
-    .map((name) => join(dir, name))
-    .filter((folder) => now - modifiedAt(folder) > KEEP_MS)
-    .forEach((folder) => rmSync(folder, { recursive: true, force: true }));
+const removeQuietly = (folder: string): void => {
+  try {
+    rmSync(folder, { recursive: true, force: true });
+  } catch {
+    // An old download that won't go is left for the system's temp cleanup; the new one still saves.
+  }
+};
 
-/** Writes into a fresh temp folder, never the home: attachments are users' data. */
-export const saveToTemp = (file: DownloadedFile, dir = tmpdir(), now = Date.now()): string => {
-  clearOld(dir, now);
-  const path = join(mkdtempSync(join(dir, HELPDESK_PREFIX)), safeName(file.name));
+/** Clears earlier downloads past a day old: the tool returns a path the session reads after the call, so none goes sooner. */
+const clearOld = (folder: string, now: number): void =>
+  listDirs(folder)
+    .map((name) => join(folder, name))
+    .filter((download) => now - modifiedAt(download) > KEEP_MS)
+    .forEach(removeQuietly);
+
+/** Writes into a fresh folder under the temp folder, never the home: attachments are users' data. */
+export const saveToTemp = (file: DownloadedFile, temp = tmpdir(), now = Date.now()): string => {
+  const folder = downloadsFolder(temp);
+  mkdirSync(folder, { recursive: true });
+  clearOld(folder, now);
+  const path = join(mkdtempSync(join(folder, 'download-')), safeName(file.name));
   writeFileSync(path, file.bytes);
   return path;
 };

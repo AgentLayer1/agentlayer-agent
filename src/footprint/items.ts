@@ -71,23 +71,28 @@ export interface Machine {
 
 export type Json = Record<string, unknown>;
 
-export const readJson = (path: string): Json => {
+const isMissing = (error: unknown): boolean =>
+  error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
+
+/**
+ * A missing file holds nothing; one that exists but can't be parsed stops the list, since reading it as empty would
+ * tick a half-edited setting as gone.
+ */
+const readParsed = (path: string, parse: (text: string) => unknown): Json => {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf-8'));
+    const parsed = parse(readFileSync(path, 'utf-8'));
     return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
+  } catch (error) {
+    if (isMissing(error)) {
+      return {};
+    }
+    throw new Error(`Can’t read ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
 };
 
-export const readToml = (path: string): Json => {
-  try {
-    const parsed: unknown = Bun.TOML.parse(readFileSync(path, 'utf-8'));
-    return isRecord(parsed) ? parsed : {};
-  } catch {
-    return {};
-  }
-};
+export const readJson = (path: string): Json => readParsed(path, JSON.parse);
+
+export const readToml = (path: string): Json => readParsed(path, Bun.TOML.parse);
 
 export const readLines = (path: string): string[] => {
   try {
@@ -107,15 +112,28 @@ export const ownedBy = (home: string | undefined): Pick<FootprintItem, 'group' |
 export const isAgentHome = (path: string, plugin: string): boolean =>
   recordedPlugin(join(path, RUNTIME_DIR)) === plugin;
 
-/** Whether a folder is a checkout of the plugin, or a marketplace that lists it. */
+/** Another project's manifest: one it can't parse is simply not the plugin's. */
+const manifestIn = (path: string): Json => {
+  try {
+    return readJson(path);
+  } catch {
+    return {};
+  }
+};
+
+/** Whether a folder is a copy of the plugin itself: its own manifest names it. */
+export const isPluginCopy = (dir: string, plugin: string): boolean =>
+  manifestIn(join(dir, '.claude-plugin', 'plugin.json')).name === plugin ||
+  manifestIn(join(dir, '.antigravity-plugin', 'plugin.json')).name === plugin;
+
+/** Whether a folder is a copy of the plugin, or a marketplace that lists it beside whatever else it holds. */
 export const holdsPlugin = (dir: string, plugin: string): boolean => {
   const listed = (catalog: Json): boolean =>
     Array.isArray(catalog.plugins) && catalog.plugins.some((entry) => isRecord(entry) && entry.name === plugin);
   return (
-    readJson(join(dir, '.claude-plugin', 'plugin.json')).name === plugin ||
-    readJson(join(dir, '.antigravity-plugin', 'plugin.json')).name === plugin ||
-    listed(readJson(join(dir, '.claude-plugin', 'marketplace.json'))) ||
-    listed(readJson(join(dir, '.agents', 'plugins', 'marketplace.json')))
+    isPluginCopy(dir, plugin) ||
+    listed(manifestIn(join(dir, '.claude-plugin', 'marketplace.json'))) ||
+    listed(manifestIn(join(dir, '.agents', 'plugins', 'marketplace.json')))
   );
 };
 
@@ -138,7 +156,7 @@ export const deleteCommand = (path: string, platform: NodeJS.Platform): string =
 
 /** Removes a folder only when it is empty, so a history someone kept survives. */
 export const deleteEmptyCommand = (path: string, platform: NodeJS.Platform): string =>
-  platform === 'win32' ? `Remove-Item -LiteralPath ${quoted(path, platform)}` : `rmdir ${quoted(path, platform)}`;
+  platform === 'win32' ? `[System.IO.Directory]::Delete(${quoted(path, platform)})` : `rmdir ${quoted(path, platform)}`;
 
 export const inFolder = (folder: string, command: string, platform: NodeJS.Platform): string =>
   `cd ${quoted(folder, platform)} && ${command}`;

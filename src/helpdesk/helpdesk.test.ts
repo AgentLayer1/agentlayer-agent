@@ -1,10 +1,19 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { tools } from '@/helpdesk/tool';
 import { assertFilters, connectors, noteHtml, resolveConnector } from './connectors';
-import { HELPDESK_PREFIX, safeName, saveToTemp } from './download';
+import { downloadsFolder, safeName, saveToTemp } from './download';
 import { issueFilter, mapAccount, mapIssue, mapMessage, pylon } from './pylon';
 import { queueStats, UNTAGGED } from './stats';
 import { adminLink, mapThread, mapTicket, supportcandy, toIso, type Lookups } from './supportcandy';
@@ -387,7 +396,7 @@ describe('attachments', () => {
         { name: '../watch.png', contentType: 'image/png', bytes: new Uint8Array([1, 2, 3]) },
         dir
       );
-      expect(path.startsWith(join(dir, HELPDESK_PREFIX))).toBe(true);
+      expect(path.startsWith(downloadsFolder(dir))).toBe(true);
       expect(path.endsWith('watch.png')).toBe(true);
       expect(readFileSync(path).byteLength).toBe(3);
     } finally {
@@ -395,19 +404,36 @@ describe('attachments', () => {
     }
   });
 
-  test('a new download clears the earlier ones past a day old and keeps the rest', () => {
+  test('a new download clears the earlier ones past a day old and keeps the rest, and anything outside its folder', () => {
     const dir = mkdtempSync(join(tmpdir(), 'helpdesk-test-'));
     try {
       const file = { name: 'shot.png', contentType: 'image/png', bytes: new Uint8Array([1]) };
       const old = dirname(saveToTemp(file, dir));
       const recent = dirname(saveToTemp(file, dir));
-      const other = join(dir, 'unrelated-folder');
+      const other = join(dir, 'helpdesk-personal');
       mkdirSync(other);
       const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
       [old, other].forEach((folder) => utimesSync(folder, twoDaysAgo, twoDaysAgo));
       const newest = dirname(saveToTemp(file, dir));
       expect([old, recent, other, newest].map((folder) => existsSync(folder))).toEqual([false, true, true, true]);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('an old download that can’t be cleared never fails the new one', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'helpdesk-test-'));
+    const locked = join(downloadsFolder(dir), 'download-locked');
+    try {
+      const file = { name: 'shot.png', contentType: 'image/png', bytes: new Uint8Array([1]) };
+      mkdirSync(locked, { recursive: true });
+      writeFileSync(join(locked, 'kept.png'), '');
+      chmodSync(locked, 0o555);
+      const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+      utimesSync(locked, twoDaysAgo, twoDaysAgo);
+      expect(readFileSync(saveToTemp(file, dir)).byteLength).toBe(1);
+    } finally {
+      chmodSync(locked, 0o755);
       rmSync(dir, { recursive: true, force: true });
     }
   });

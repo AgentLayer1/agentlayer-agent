@@ -8,6 +8,11 @@ import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
+/**
+ * A Codex hook command of the agent's, whichever checkout (quoted or not) it points at.
+ */
+export const CODEX_HOOK_COMMAND = /src[\\/]cli\.ts["']? (session-(start|capture)|guard) .*--hook-protocol=codex/;
+
 /** Codex's own data folder, where it keeps its config, sessions and plugin copies: `CODEX_HOME`, else `~/.codex`. */
 export const codexDataDir = (): string => resolveEnv('CODEX_HOME') ?? join(homedir(), '.codex');
 

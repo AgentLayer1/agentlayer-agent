@@ -13,14 +13,15 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
-import { HELPDESK_PREFIX } from '@/helpdesk/download';
+import { downloadsFolder } from '@/helpdesk/download';
+import { HOME_BINDING_KEY } from '@/home/git-dir-record';
 import { PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import { fencedJsonAfter } from '../../skills/init/scripts/fenced-json';
 import { BANNER_LINES } from '@/shared/persona';
 import { LIST_SEPARATOR, stepsText } from './command';
 import { footprintDetailText, footprintText } from './render';
 import { gatherFootprint } from './gather';
-import { GROUPS, type FootprintDirs, type FootprintItem } from './items';
+import { deleteEmptyCommand, GROUPS, type FootprintDirs, type FootprintItem } from './items';
 
 const PLUGIN = pluginName();
 const scratch: string[] = [];
@@ -174,6 +175,14 @@ describe('footprint', () => {
     const ada = agent('Ada');
     const gone = join(dirs.agents, 'Scout');
     const repo = join(dirs.user, 'code', 'acme');
+    const personal = join(dirs.user, 'code', 'personal');
+    const former = join(dirs.user, 'code', 'Nova');
+    const hookFile = (command: string) => ({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command }] }] } });
+    write(join(personal, '.codex', 'hooks.json'), hookFile('./lint.sh'));
+    write(
+      join(former, '.codex', 'hooks.json'),
+      hookFile(`bun '${dirs.plugin}/src/cli.ts' session-start --hook-protocol=codex --home='${former}'`)
+    );
     write(
       join(dirs.codex, 'config.toml'),
       [
@@ -181,6 +190,10 @@ describe('footprint', () => {
         'trusted_hash = "a"',
         `[hooks.state."${gone}/.codex/hooks.json:session_start:0:0"]`,
         'trusted_hash = "b"',
+        `[hooks.state."${personal}/.codex/hooks.json:session_start:0:0"]`,
+        'trusted_hash = "c"',
+        `[hooks.state."${former}/.codex/hooks.json:session_start:0:0"]`,
+        'trusted_hash = "d"',
         `[projects."${ada}"]`,
         'trust_level = "trusted"',
         `[projects."${repo}"]`,
@@ -194,9 +207,11 @@ describe('footprint', () => {
     );
     const items = gather().items;
     const trust = items.filter((item) => item.id.startsWith('codex-trust:'));
-    expect(trust.map(({ id, group }) => ({ id, group }))).toEqual([
-      { id: `codex-trust:${ada}`, group: GROUPS.AGENT },
-      { id: `codex-trust:${gone}`, group: GROUPS.LEFTOVER }
+    // Another project's trusted hooks are its own; a folder that is gone, or still runs the agent's hooks, is ours.
+    expect(trust.map(({ id, group, title }) => ({ id, group, title }))).toEqual([
+      { id: `codex-trust:${ada}`, group: GROUPS.AGENT, title: 'Its folder and hooks, trusted' },
+      { id: `codex-trust:${gone}`, group: GROUPS.LEFTOVER, title: 'Trust for Scout, a folder that is gone' },
+      { id: `codex-trust:${former}`, group: GROUPS.LEFTOVER, title: 'Trust for Nova, an agent that is gone' }
     ]);
     expect(trust[0]?.removal).toMatchObject({
       kind: 'edit',
@@ -254,8 +269,19 @@ describe('footprint', () => {
       return item?.removal.kind === 'edit' ? item.removal.lines : [];
     };
     expect(keys()).toEqual(['approval_policy = "on-request"', '[otel] exporter = "none"']);
+    // A matching value may be one the user set before the setup: the card says so rather than claiming it.
+    const note = gather().items.find(({ id }) => id === 'codex-keys')?.removal;
+    expect(note?.kind === 'edit' ? note.note : '').toContain('one you had set yourself before is yours, so keep it');
     config('never');
     expect(keys()).toEqual(['[otel] exporter = "none"']);
+  });
+
+  test('a settings file that exists but won’t parse stops the list, rather than reading as nothing there', () => {
+    const { dirs, write, gather } = machine();
+    write(join(dirs.codex, 'config.toml'), 'approval_policy = "on-request"\n');
+    expect(gather().items.map(({ id }) => id)).toContain('codex-keys');
+    write(join(dirs.codex, 'config.toml'), 'approval_policy = "on-request"\n[projects."half\n');
+    expect(() => gather({ id: 'codex-keys' })).toThrow(`Can’t read ${join(dirs.codex, 'config.toml')}`);
   });
 
   test('the auto-mode block: the agent’s path is its own item, the rules are pasted, and a rule of the user’s is left out', () => {
@@ -290,16 +316,30 @@ describe('footprint', () => {
     });
   });
 
-  test('history kept outside the agent: the folder and its pointer, and an orphan as a leftover', () => {
-    const { dirs, write, agent, ids } = machine();
+  test('history kept outside the agent: the folder and its pointer, an orphan, then the folder holding them', () => {
+    const { root, dirs, write, agent, ids, gather } = machine();
     const ada = agent('Ada');
     const kept = join(dirs.state, PLUGIN, 'Documents-Agents-Ada.git');
     const orphan = join(dirs.state, PLUGIN, 'Documents-Agents-Scout.git');
-    mkdirSync(kept, { recursive: true });
+    const git = (...args: string[]) => spawnSync('git', args, { encoding: 'utf-8' });
+    git('init', '--bare', '--quiet', kept);
+    git('--git-dir', kept, 'config', HOME_BINDING_KEY, ada);
     mkdirSync(orphan, { recursive: true });
     write(join(ada, '.git'), `gitdir: ${kept}\n`);
-    expect(ids()).toEqual(expect.arrayContaining([`history:${ada}`, `history:${orphan}`, 'history-root']));
-    expect(ids()).not.toContain(`history:${kept}`);
+    const all = ids();
+    expect(all).toEqual(expect.arrayContaining([`history:${ada}`, `history:${orphan}`]));
+    expect(all).not.toContain(`history:${kept}`);
+    // The holding folder goes only once it is empty, so it comes after every history in it.
+    expect(all.indexOf('history-root')).toBeGreaterThan(all.indexOf(`history:${orphan}`));
+    expect(gather({ id: 'history-root' }).items[0]?.group).toBe(GROUPS.LEFTOVER);
+    expect(deleteEmptyCommand('C:\\x', 'win32')).toBe("[System.IO.Directory]::Delete('C:\\x')");
+
+    // A .git file is also a worktree's or a submodule's: one pointing at a repository it didn't make is left alone.
+    const nova = agent('Nova');
+    const worktree = join(root, 'work', '.git', 'worktrees', 'Nova');
+    mkdirSync(worktree, { recursive: true });
+    write(join(nova, '.git'), `gitdir: ${worktree}\n`);
+    expect(ids().filter((id) => id.includes(nova) && id.startsWith('history:'))).toEqual([]);
   });
 
   test('cmux: each agent in the sidebar, the pasted buttons and shortcuts that match, and the backups', () => {
@@ -341,13 +381,23 @@ describe('footprint', () => {
     const { dirs, write, gather } = machine();
     const ghostty = join(dirs.user, '.config', 'ghostty', 'config');
     const zshrc = join(dirs.user, '.zshrc');
-    const download = join(dirs.temp, `${HELPDESK_PREFIX}abc`);
+    const download = join(downloadsFolder(dirs.temp, PLUGIN), 'download-abc');
+    mkdirSync(join(dirs.temp, 'helpdesk-personal'));
     write(ghostty, 'font-size = 13\n');
     write(zshrc, 'export PATH=x\nagent() {\n  claude "$@"\n}\n');
     expect(gather().items.map(({ group }) => group)).toEqual([GROUPS.PLUGIN]);
     write(
       ghostty,
-      ['font-size = 13', '', GHOSTTY_MARKER, 'font-size = 14', 'window-theme = auto', '', 'theme = mine'].join('\n')
+      [
+        'font-size = 13',
+        '',
+        GHOSTTY_MARKER,
+        'font-size = 14',
+        'window-theme = auto',
+        'font-family = Mine',
+        '',
+        'theme = mine'
+      ].join('\n')
     );
     write(
       zshrc,
@@ -360,7 +410,7 @@ describe('footprint', () => {
         'alias ll=ls'
       ].join('\n')
     );
-    mkdirSync(download);
+    mkdirSync(download, { recursive: true });
     const items = gather().items;
     const found = (id: string): FootprintItem | undefined => items.find((item) => item.id === id);
     expect(found(`ghostty:${ghostty}`)?.removal).toMatchObject({
@@ -369,21 +419,40 @@ describe('footprint', () => {
     expect(found(`shell-function:${zshrc}`)?.removal).toMatchObject({
       lines: ['agent() {', '  local s=$PWD/.state/secrets/.env.claude.json', '  claude "$@"', '}']
     });
+    // The helpdesk's own folder, by its literal path: a helpdesk- folder of someone else's isn't counted.
     expect(found('helpdesk-files')).toMatchObject({
       area: 'Helpdesk',
       title: '1 attachment download',
-      removal: { kind: 'command', commands: [`rm -rf '${dirname(download)}'/${HELPDESK_PREFIX}*`] }
+      removal: { kind: 'command', commands: [`rm -rf '${dirname(download)}'`] }
     });
+  });
+
+  test('a marketplace folder that lists the plugin beside others is a marketplace, never a copy to delete', () => {
+    const { root, dirs, write, gather } = machine();
+    const team = join(root, 'team-marketplace');
+    write(join(team, '.claude-plugin', 'marketplace.json'), {
+      name: 'team',
+      plugins: [
+        { name: PLUGIN, source: { source: 'github', repo: 'acme/agentlayer' } },
+        { name: 'team', source: './team' }
+      ]
+    });
+    write(join(dirs.claude, 'plugins', 'known_marketplaces.json'), {
+      team: { source: { source: 'directory', path: team } }
+    });
+    const ids = gather().items.map(({ id }) => id);
+    expect(ids).toContain('claude-marketplace:team');
+    expect(ids.filter((id) => id.includes(team))).toEqual([]);
   });
 
   test('--id answers for one item, and comes back empty once that item is gone', () => {
     const { dirs, agent, ids } = machine();
     const ada = agent('Ada');
-    const stray = join(dirs.temp, `${HELPDESK_PREFIX}one`);
-    mkdirSync(stray);
+    const stray = join(downloadsFolder(dirs.temp, PLUGIN), 'download-one');
+    mkdirSync(stray, { recursive: true });
     expect(ids({ id: 'helpdesk-files' })).toEqual(['helpdesk-files']);
     expect(ids({ id: `folder:${ada}` })).toEqual([`folder:${ada}`]);
-    rmSync(stray, { recursive: true });
+    rmSync(dirname(stray), { recursive: true });
     expect(ids({ id: 'helpdesk-files' })).toEqual([]);
   });
 

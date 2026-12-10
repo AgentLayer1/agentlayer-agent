@@ -31,6 +31,10 @@ const ruleLine = ({ list, rule }: Rule): string => `permissions.${list}: ${rule}
 const EDIT_NOTE =
   'Delete each of these: a rule from the list named before it (permissions.deny, and so on), a key together with its value.';
 
+const MATCHED_NOTE = `${EDIT_NOTE} They are listed because they match what the setup recommended: one you had set yourself before is yours, so keep it.`;
+
+const LEFTOVER_NOTE = `${EDIT_NOTE} They are listed because they name paths in that folder: keep any rule you wrote yourself.`;
+
 export const antigravityItems = (machine: Machine): FootprintItem[] => {
   const { dirs, plugin } = machine;
   const manifestPath = join(dirs.gemini, 'config', 'plugins.json');
@@ -110,7 +114,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
         title: 'Permission rules for its folders',
         why: 'Antigravity keeps permission rules only in its user settings, so the guards for this agent’s own folders live there.',
         path: settingsPath,
-        removal: { kind: 'edit', lines: rules.map(ruleLine), note: EDIT_NOTE }
+        removal: { kind: 'edit', lines: rules.map(ruleLine), note: MATCHED_NOTE }
       });
     }),
     ...[...new Set(goneHomes)].map(
@@ -121,7 +125,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
         title: `Permission rules for ${basename(folder)}, an agent that is gone`,
         why: 'Rules the setup recommended for an agent that has since been removed or moved.',
         path: settingsPath,
-        removal: { kind: 'edit', lines: leftOf(folder).map(ruleLine), note: EDIT_NOTE }
+        removal: { kind: 'edit', lines: leftOf(folder).map(ruleLine), note: LEFTOVER_NOTE }
       })
     ),
     ...checkouts.map(
@@ -155,7 +159,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
       title: 'Recommended settings',
       why: 'The setup recommended these for every Antigravity session: the terminal sandbox on, your Claude Code denies, the status line.',
       path: settingsPath,
-      removal: { kind: 'edit', lines: shared, note: EDIT_NOTE }
+      removal: { kind: 'edit', lines: shared, note: MATCHED_NOTE }
     })
   ];
 };

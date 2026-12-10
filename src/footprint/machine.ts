@@ -7,8 +7,8 @@ import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { sidebarFile, parseSidebar, SIDEBAR_NAME } from '@/cmux/file';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
-import { HELPDESK_PREFIX } from '@/helpdesk/download';
-import { boundHome, recordedGitDir } from '@/home/git-dir-record';
+import { downloadsFolder } from '@/helpdesk/download';
+import { boundHome, ownsHome, recordedGitDir } from '@/home/git-dir-record';
 import { entriesOf } from '@/hosts/antigravity';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
@@ -19,8 +19,8 @@ import {
   deleteCommand,
   deleteEmptyCommand,
   GROUPS,
-  holdsPlugin,
   homeNamed,
+  isPluginCopy,
   quoted,
   readJson,
   readLines,
@@ -63,7 +63,9 @@ const history = (machine: Machine): FootprintItem[] => {
   const kept = histories.flatMap(({ folder }) => folder ?? []);
   const own = histories.flatMap(({ home, folder }): FootprintItem[] => {
     const pointer = join(home, '.git');
-    const paths = [...(folder && existsSync(folder) ? [folder] : []), ...(isFile(pointer) ? [pointer] : [])];
+    // A .git file is also how git marks a worktree or a submodule: only a history stamped for this agent is ours.
+    const ours = folder !== undefined && existsSync(folder) && ownsHome(folder, home);
+    const paths = ours ? [folder, ...(isFile(pointer) ? [pointer] : [])] : [];
     return when(paths.length > 0, {
       id: `history:${home}`,
       group: GROUPS.AGENT,
@@ -93,9 +95,10 @@ const history = (machine: Machine): FootprintItem[] => {
   return [
     ...own,
     ...orphans,
+    // Left behind, so it comes after the histories inside it: it goes only once they have.
     ...when(existsSync(root), {
       id: 'history-root',
-      group: GROUPS.SHARED,
+      group: GROUPS.LEFTOVER,
       area: 'History',
       title: 'The folder that holds agents’ version history',
       why: 'Where cloud-synced agents keep their history. It goes only once it is empty, so a history you kept stays.',
@@ -185,7 +188,7 @@ const cmuxSettings = (machine: Machine): FootprintItem[] => {
       removal: {
         kind: 'edit',
         lines,
-        note: 'Delete each of these from the file: a key with its value, or a name from the list named before it. Then reload from a cmux tab with: cmux reload-config'
+        note: 'Delete each of these from the file: a key with its value, or a name from the list named before it. They are listed because they match what the setup recommended: one you had set yourself before is yours, so keep it. Then reload from a cmux tab with: cmux reload-config'
       }
     }),
     ...when(backups.length > 0, {
@@ -210,12 +213,15 @@ const ghostty = (machine: Machine): FootprintItem[] => {
     join(dirs.user, 'Library', 'Application Support', 'com.mitchellh.ghostty', 'config')
   ].flatMap((path): FootprintItem[] => {
     const lines = readLines(path);
+    // The pasted block is the marker and template lines; anything the user added after it is theirs.
     const marked = lines.flatMap((line, index) => {
       if (line !== GHOSTTY_MARKER) {
         return [];
       }
       const end = lines.findIndex((next, position) => position > index && next.trim() === '');
-      return lines.slice(index, end === -1 ? lines.length : end);
+      return lines
+        .slice(index, end === -1 ? lines.length : end)
+        .filter((kept) => kept === GHOSTTY_MARKER || settings.includes(kept));
     });
     const fromTemplate =
       title !== undefined && lines.includes(title) ? lines.filter((line) => settings.includes(line)) : [];
@@ -264,22 +270,15 @@ const shellFunction = (machine: Machine): FootprintItem[] =>
 
 const helpdesk = (machine: Machine): FootprintItem[] => {
   const { temp, platform } = machine.dirs;
-  const folders = listDirs(temp).filter((name) => name.startsWith(HELPDESK_PREFIX));
-  return when(folders.length > 0, {
+  const folder = downloadsFolder(temp, machine.plugin);
+  return when(existsSync(folder), {
     id: 'helpdesk-files',
     group: GROUPS.LEFTOVER,
     area: 'Helpdesk',
-    title: countOf(folders.length, 'attachment download'),
+    title: countOf(listDirs(folder).length, 'attachment download'),
     why: 'Attachments the helpdesk tools fetched for the agent to read. A new download clears the ones older than a day.',
-    path: temp,
-    removal: {
-      kind: 'command',
-      commands: [
-        platform === 'win32'
-          ? `Remove-Item -Recurse -Force -Path (Join-Path ${quoted(temp, platform)} '${HELPDESK_PREFIX}*')`
-          : `rm -rf ${quoted(temp, platform)}/${HELPDESK_PREFIX}*`
-      ]
-    }
+    path: folder,
+    removal: { kind: 'command', commands: [deleteCommand(folder, platform)] }
   });
 };
 
@@ -297,7 +296,8 @@ const pluginFolders = (machine: Machine): string[] => {
     ...codexSources,
     ...entriesOf(readJson(join(dirs.gemini, 'config', 'plugins.json')))
   ]
-    .filter((folder) => existsSync(folder) && holdsPlugin(folder, plugin))
+    // A marketplace folder can hold other plugins and files: only a copy of the plugin itself is offered for deletion.
+    .filter((folder) => existsSync(folder) && isPluginCopy(folder, plugin))
     .map(resolvedPath)
     .filter((folder) => !hostCopies.some((host) => isInside(folder, resolvedPath(host), dirs.platform)));
   return candidates.filter(
@@ -354,7 +354,7 @@ const xcode = (machine: Machine): FootprintItem[] =>
           removal: {
             kind: 'manual',
             commands: ['xcrun mcp-server status'],
-            note: 'The line lists the folders headless Xcode serves, each with an id. Deny this agent’s with sudo xcrun mcp-server deny followed by that id. Xcode keeps that list, so this can’t be checked from here.'
+            note: 'The line lists the folders headless Xcode serves, each with an id. The grant is the folder’s, not the agent’s: deny it, with sudo xcrun mcp-server deny followed by that id, only when no other agent works in that folder. Xcode keeps that list, so this can’t be checked from here.'
           }
         }));
 

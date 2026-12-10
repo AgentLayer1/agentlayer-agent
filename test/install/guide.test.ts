@@ -1393,6 +1393,38 @@ describe('seeing what AgentLayer changed, and removing it', () => {
     }
   );
 
+  test.concurrent('a settings file that won’t parse stops the list, never reading as nothing to remove', async () => {
+    const { made } = withAgents('Ada');
+    mkdirSync(join(made.home, '.codex'), { recursive: true });
+    writeFileSync(join(made.home, '.codex', 'config.toml'), '[projects."half\n');
+    const run = await guide(made, ['--uninstall', '--list']);
+    expect(run.code).toBe(1);
+    expect(run.out).toContain("The list couldn't be read, so nothing here can be checked.");
+    expect(run.out).not.toContain('Nothing to remove.');
+    expect(changingCalls(run)).toEqual([]);
+  });
+
+  test.concurrent('an agent outside the usual folder can be picked, from the list’s own agents', async () => {
+    const { made, homes, installed } = withAgents('Ada');
+    const nova = join(made.home, 'code', 'Nova');
+    mkdirSync(join(nova, '.state'), { recursive: true });
+    writeFileSync(join(nova, '.state', 'version.json'), JSON.stringify({ plugin: 'agentlayer' }));
+    writeFileSync(
+      installed,
+      JSON.stringify({
+        plugins: {
+          'agentlayer@agentlayer-dev': [...homes, nova].map((home) => ({ scope: 'local', projectPath: home }))
+        }
+      })
+    );
+    const run = await guide(made, ['--uninstall'], '22s\n');
+    expect(run.code).toBe(0);
+    expect(run.out).toContain('Which agent?');
+    expect(run.out).toContain("Keep Nova's folder?");
+    expect(run.out).toContain('Still here: Ada.');
+    expect(changingCalls(run)).toEqual([]);
+  });
+
   test.concurrent('the welcome menu offers it last, and Just the list stops after the list', async () => {
     const { made } = withAgents('Ada');
     const run = await guide(made, [], '3\n');

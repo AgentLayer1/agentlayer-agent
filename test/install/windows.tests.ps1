@@ -58,6 +58,8 @@ function $tool {
   $footprint = @'
 function bun {
   Add-Content 'LOG' ("bun " + ($args -join ' '))
+  # A function sets no exit code, and the guide reads the real bun's.
+  $global:LASTEXITCODE = 0
   if ($args[0] -eq '--version') { 'bun 1.4.4'; return }
   if ($args -notcontains 'footprint') { return }
   if ($args -notcontains '--json') { Get-Content (Join-Path 'BASE' 'footprint.txt') -Raw; return }

@@ -18,7 +18,7 @@ al_footprint() {
   bun "$AL_FOOTPRINT" footprint "$@" </dev/null 2>/dev/null
 }
 
-# The CLI of the plugin copy an agent here loads, else of the usual clone.
+# The CLI of the plugin copy an agent here loads, else of the usual clone, else of a copy installed for every folder.
 al_footprint_cli() {
   local home
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
@@ -27,8 +27,21 @@ al_footprint_cli() {
       return 0
     fi
   done
-  [[ -f $AL_DEFAULT_CLONE/src/cli.ts ]] || return 1
-  printf '%s' "$AL_DEFAULT_CLONE/src/cli.ts"
+  if [[ -f $AL_DEFAULT_CLONE/src/cli.ts ]]; then
+    printf '%s' "$AL_DEFAULT_CLONE/src/cli.ts"
+  elif al_plugin_for_home "$HOME" && [[ -f $AL_PLUGIN_ROOT/src/cli.ts ]]; then
+    printf '%s' "$AL_PLUGIN_ROOT/src/cli.ts"
+  else
+    return 1
+  fi
+}
+
+# Stops the guide when the list can't be read: nothing after it could be checked.
+al_footprint_failed() {
+  al_para "The list couldn't be read, so nothing here can be checked. Fix what it names above, then run the guide again. The page below lists every item, to check by hand."
+  al_link "$AL_REMOVE_DOCS"
+  printf '\n'
+  exit 1
 }
 
 # A footprint record, its tab-separated fields read through a separator that read doesn't collapse.
@@ -101,13 +114,14 @@ al_remove_folder() {
 
 # al_remove_steps [--home=<folder>]: one step per item, in the footprint's order.
 al_remove_steps() {
-  local line records=()
+  local line out records=()
+  out=$(al_footprint --steps "$@") || al_footprint_failed
   while IFS= read -r line; do
     case $line in
       item$'\t'*) records+=("$line") ;;
       remaining$'\t'*) AL_RM_REMAINING=${line#remaining$'\t'} ;;
     esac
-  done <<<"$(al_footprint --steps "$@")"
+  done <<<"$out"
   if ((${#records[@]} == 0)); then
     al_para "Nothing to remove."
     return 0
@@ -125,13 +139,15 @@ al_remove_steps() {
 
 # al_remove_finish [--home=<folder>]: what's left, and with one agent removed, the agents that stay.
 al_remove_finish() {
-  local left="" names="" path paths=()
-  [[ ! -f $AL_FOOTPRINT ]] || left=$(al_footprint --steps "$@" | grep -c $'^item\t' || true)
+  local left="" out names="" path paths=()
+  if [[ -f $AL_FOOTPRINT ]] && out=$(al_footprint --steps "$@"); then
+    left=$(grep -c $'^item\t' <<<"$out" || true)
+  fi
   (($# == 0)) || IFS=$'\x1f' read -r -a paths <<<"$AL_RM_REMAINING"
   for path in ${paths[@]+"${paths[@]}"}; do names="$names${names:+, }$(basename "$path")"; done
   printf '\n'
   if [[ -z $left ]]; then
-    al_para "The plugin's folder is gone, and this list came from it, so the guide can't check what's left. The page below lists every item, to check by hand."
+    al_para "The list can't be read now (the plugin's folder is gone, or a settings file won't parse), so the guide can't check what's left. The page below lists every item, to check by hand."
   elif ((left > 0)); then
     al_para "$left item(s) left: the ones you skipped or kept. Run the guide again any time to see them."
   else
@@ -147,7 +163,7 @@ al_remove_finish() {
 # Lists everything AgentLayer put on this machine, then, with someone at the keyboard, walks through removing one
 # agent or all of it. Exits when done.
 al_remove() {
-  local home options=() picked="" names=()
+  local home line options=() picked="" names=() listed=()
   al_refresh_path
   if ! command -v bun >/dev/null 2>&1 || ! AL_FOOTPRINT=$(al_footprint_cli); then
     al_para "The list comes from the plugin itself, and this $AL_MACHINE has no copy of it that runs, or no Bun to run it. The docs list every item and how to remove it by hand:"
@@ -155,20 +171,23 @@ al_remove() {
     printf '\n'
     exit 0
   fi
-  bun "$AL_FOOTPRINT" footprint --no-banner </dev/null
+  bun "$AL_FOOTPRINT" footprint --no-banner </dev/null || al_footprint_failed
   [[ $AL_MODE == guide ]] || exit 0
+  # The agents to pick from are the list's own: it finds agents outside the usual folder too.
+  line=$(al_footprint --steps | grep -m1 $'^homes\t') || al_footprint_failed
+  [[ -z ${line#homes$'\t'} ]] || IFS=$'\x1f' read -r -a listed <<<"${line#homes$'\t'}"
   options=("Just the list"$'\t'"stop here; nothing is removed")
-  [[ -z ${AL_HOMES[*]+set} ]] || options+=("Remove one agent"$'\t'"its own items; what the agents share stays while one is left")
+  ((${#listed[@]} == 0)) || options+=("Remove one agent"$'\t'"its own items; what the agents share stays while one is left")
   options+=("Remove AgentLayer from this $AL_MACHINE"$'\t'"every agent, then what they share")
   al_choose "What would you like to do?" "${options[@]}"
   if ((AL_CHOICE == 1)); then
     al_quit
-  elif ((AL_CHOICE == 2)) && [[ -n ${AL_HOMES[*]+set} ]]; then
-    picked=${AL_HOMES[0]}
-    if ((${#AL_HOMES[@]} > 1)); then
-      for home in "${AL_HOMES[@]}"; do names+=("$(basename "$home")"$'\t'"$(al_show_path "$home")"); done
+  elif ((AL_CHOICE == 2)) && ((${#listed[@]} > 0)); then
+    picked=${listed[0]}
+    if ((${#listed[@]} > 1)); then
+      for home in "${listed[@]}"; do names+=("$(basename "$home")"$'\t'"$(al_show_path "$home")"); done
       al_choose "Which agent?" "${names[@]}"
-      picked=${AL_HOMES[AL_CHOICE - 1]}
+      picked=${listed[AL_CHOICE - 1]}
     fi
     al_remove_steps "--home=$picked"
     al_remove_finish "--home=$picked"

@@ -12,7 +12,7 @@ $Script:RemovalItem = $null
 $Script:RemovalShown = ''
 $Script:RemovalRemaining = @()
 
-# The CLI of the plugin copy an agent here loads, else of the usual clone.
+# The CLI of the plugin copy an agent here loads, else of the usual clone, else of a copy installed for every folder.
 function Find-FootprintCli([string[]]$Homes) {
   foreach ($folder in $Homes) {
     $copy = Get-PluginFor $folder
@@ -20,11 +20,24 @@ function Find-FootprintCli([string[]]$Homes) {
   }
   $usual = Join-Path $Script:DefaultClone 'src' 'cli.ts'
   if (Test-Path $usual) { return $usual }
+  $copy = Get-PluginFor $HOME
+  if ($copy -and (Test-Path (Join-Path $copy.Root 'src' 'cli.ts'))) { return (Join-Path $copy.Root 'src' 'cli.ts') }
   ''
 }
 
+# The list, or $null when it can't be read: a failed run is never an empty list.
 function Get-Footprint([string[]]$FootprintArgs = @()) {
-  try { (& bun $Script:FootprintCli footprint --json @FootprintArgs 2>$null) -join "`n" | ConvertFrom-Json } catch { $null }
+  $out = & bun $Script:FootprintCli footprint --json @FootprintArgs 2>$null
+  if ($LASTEXITCODE -ne 0) { return $null }
+  try { ($out -join "`n") | ConvertFrom-Json } catch { $null }
+}
+
+# Stops the guide when the list can't be read: nothing after it could be checked.
+function Stop-FootprintFailed {
+  Write-Para "The list couldn't be read, so nothing here can be checked. Fix what it names above, then run the guide again. The page below lists every item, to check by hand."
+  Write-Link $Script:RemoveDocs
+  Write-Host ''
+  exit 1
 }
 
 # What can't be checked from here (Xcode's list, or every step once the plugin's folder is gone) ticks when the user
@@ -70,6 +83,7 @@ function Get-RemovalHeading($Item) {
 # One step per item, in the footprint's order, under a heading each time the agent or group changes.
 function Invoke-RemovalSteps([string[]]$FootprintArgs = @()) {
   $footprint = Get-Footprint $FootprintArgs
+  if ($null -eq $footprint) { Stop-FootprintFailed }
   $Script:RemovalRemaining = @($footprint.remaining)
   $items = @($footprint.items)
   if (-not $items.Count) { Write-Para 'Nothing to remove.' }
@@ -98,10 +112,11 @@ function Invoke-RemovalSteps([string[]]$FootprintArgs = @()) {
 # What's left, and with one agent removed, the agents that stay.
 function Complete-Removal([string[]]$FootprintArgs = @()) {
   Write-Host ''
-  if (-not (Test-Path $Script:FootprintCli)) {
-    Write-Para "The plugin's folder is gone, and this list came from it, so the guide can't check what's left. The page below lists every item, to check by hand."
+  $footprint = if (Test-Path $Script:FootprintCli) { Get-Footprint $FootprintArgs } else { $null }
+  if ($null -eq $footprint) {
+    Write-Para "The list can't be read now (the plugin's folder is gone, or a settings file won't parse), so the guide can't check what's left. The page below lists every item, to check by hand."
   } else {
-    $left = @((Get-Footprint $FootprintArgs).items).Count
+    $left = @($footprint.items).Count
     if ($left) { Write-Para "$left item(s) left: the ones you skipped or kept. Run the guide again any time to see them." }
     else { Write-Para 'Everything you chose is gone.' }
   }
@@ -126,18 +141,23 @@ function Invoke-Remove([string[]]$Homes = @()) {
     exit 0
   }
   & bun $Script:FootprintCli footprint --no-banner | Out-Host
+  if ($LASTEXITCODE -ne 0) { Stop-FootprintFailed }
   if ($Script:Mode -ne 'guide') { exit 0 }
+  # The agents to pick from are the list's own: it finds agents outside the usual folder too.
+  $footprint = Get-Footprint
+  if ($null -eq $footprint) { Stop-FootprintFailed }
+  $listed = @($footprint.homes)
   $options = @("Just the list`tstop here; nothing is removed")
-  if ($Homes.Count) { $options += "Remove one agent`tits own items; what the agents share stays while one is left" }
+  if ($listed.Count) { $options += "Remove one agent`tits own items; what the agents share stays while one is left" }
   $options += "Remove AgentLayer from this PC`tevery agent, then what they share"
   $choice = Read-Choice 'What would you like to do?' $options
   if ($choice -eq 1) { Stop-Guide }
   $footprintArgs = @()
-  if ($choice -eq 2 -and $Homes.Count) {
-    $picked = $Homes[0]
-    if ($Homes.Count -gt 1) {
-      $which = Read-Choice 'Which agent?' @($Homes | ForEach-Object { "$(Split-Path $_ -Leaf)`t$_" })
-      $picked = $Homes[$which - 1]
+  if ($choice -eq 2 -and $listed.Count) {
+    $picked = $listed[0]
+    if ($listed.Count -gt 1) {
+      $which = Read-Choice 'Which agent?' @($listed | ForEach-Object { "$(Split-Path $_ -Leaf)`t$_" })
+      $picked = $listed[$which - 1]
     }
     $footprintArgs = @("--home=$picked")
   }
