@@ -44,6 +44,7 @@ import {
   armDue,
   runOnWake,
   giveUpOnResponsibility,
+  keepDue,
   guardResponsibility,
   isResponsibilityType,
   registerResponsibilities,
@@ -128,6 +129,7 @@ async function onRedraw($: EngineInterface): Promise<void> {
   const [last, now] = await Promise.all([read($, redrawn), $.clock.now()]);
   await update($, redrawn, () => now);
   await giveUpOnResponsibility($);
+  await keepDue($);
   if (last === 0 || now - last <= STALL_MS) {
     await revive($);
   }

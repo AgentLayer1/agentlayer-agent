@@ -65,6 +65,10 @@ const HOST_TOOL_WRITES = "A responsibility's host tools only read; its writes go
 
 let dueTimer: { cancel: () => void } | undefined;
 let checking = false;
+// When the due clock last showed life (armed, or a check started), so a timer the engine dropped or a check stuck on a
+// CLI that never answers is noticed: the chain re-arms at least every few minutes, so a long silence means it stopped.
+let dueSeenAt = 0;
+const DUE_STALL_MS = 10 * MINUTE_MS;
 
 export function isResponsibilityType($: EngineInterface, type: string | undefined): boolean {
   return typeof type === 'string' && type.startsWith(`${$.plugin.name}:${PREFIX}`);
@@ -117,12 +121,12 @@ export async function registerResponsibilities($: EngineInterface): Promise<void
 /** Arms the due clock: at the next due time, and at least every five minutes, it starts what's due. */
 export function armDue($: EngineInterface, delayMs = 0): void {
   dueTimer?.cancel();
-  const dueAt = Date.now() + delayMs;
+  const armedAt = $.clock.now();
   dueTimer = $.clock.after(delayMs, async () => {
     dueTimer = undefined;
     const now = await $.clock.now();
     // A timer that fires late woke with the machine; it waits for the machine to stay awake before starting a run.
-    if (delayMs > 0 && isLate(dueAt, now)) {
+    if (delayMs > 0 && isLate((await armedAt) + delayMs, now)) {
       armDue($, SETTLE_MS);
       return;
     }
@@ -133,6 +137,20 @@ export function armDue($: EngineInterface, delayMs = 0): void {
 export function stopDue(): void {
   dueTimer?.cancel();
   dueTimer = undefined;
+  dueSeenAt = 0;
+}
+
+/** Called each minute by the heartbeat's redraw: restarts a due clock that stopped, as the redraw does the wake clock. */
+export async function keepDue($: EngineInterface): Promise<void> {
+  const [now, { isHeartbeat }] = await Promise.all([$.clock.now(), read($, beat)]);
+  if (isHeartbeat !== true || dueSeenAt === 0 || now - dueSeenAt <= DUE_STALL_MS) {
+    dueSeenAt ||= now;
+    return;
+  }
+  checking = false;
+  dueSeenAt = now;
+  await note($, { at: now, kind: 'stopped', text: 'the due clock stopped; it restarted' });
+  armDue($, 0);
 }
 
 async function checkDue($: EngineInterface): Promise<void> {
@@ -140,6 +158,7 @@ async function checkDue($: EngineInterface): Promise<void> {
     return;
   }
   checking = true;
+  dueSeenAt = await $.clock.now();
   let wait: number | undefined = RECHECK_MS;
   try {
     const heartbeat = await read($, beat);
@@ -201,14 +220,24 @@ interface Plan {
 const isPlan = (value: unknown): value is Plan =>
   typeof value === 'object' && value !== null && 'due' in value && Array.isArray(value.due);
 
-// Names a start is under way for: claimed before anything is awaited, so two starts of one run never overlap.
-const starting = new Set<string>();
+// Names a start is under way for, and since when: claimed before anything is awaited, so two starts of one run never
+// overlap. A claim outlives every CLI call's timeout only when the engine dropped the start mid-way, so it lapses then.
+const starting = new Map<string, number>();
+const CLAIM_MS = 5 * MINUTE_MS;
+
+const claim = (name: string): boolean => {
+  const at = Date.now();
+  if (at - (starting.get(name) ?? 0) < CLAIM_MS) {
+    return false;
+  }
+  starting.set(name, at);
+  return true;
+};
 
 async function start($: EngineInterface, name: string, force = false): Promise<void> {
-  if (starting.has(name)) {
+  if (!claim(name)) {
     return;
   }
-  starting.add(name);
   try {
     await startOnce($, name, force);
   } finally {
@@ -534,10 +563,9 @@ interface HeartbeatRunAsk {
 }
 
 export async function startHeartbeatRun($: EngineInterface, ask: HeartbeatRunAsk): Promise<boolean> {
-  if (starting.has(ask.profile)) {
+  if (!claim(ask.profile)) {
     return false;
   }
-  starting.add(ask.profile);
   try {
     return await startHeartbeatRunOnce($, ask);
   } finally {

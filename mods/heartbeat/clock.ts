@@ -7,6 +7,8 @@ import { logged, workspaceTitles } from './beat';
 
 const CMUX_BIN = '/Applications/cmux.app/Contents/Resources/bin/cmux';
 const CMUX_TIMEOUT_MS = 5000;
+// The tasks brief lists the sessions (its own 30-second bound) and reads every task, past the engine's 30-second default.
+const CLI_TIMEOUT_MS = 2 * 60_000;
 
 // The heartbeat's band log lives in its session state; this handle and heartbeat.tsx's name the same atom.
 const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
@@ -15,6 +17,7 @@ const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: 
 export async function runCli($: EngineInterface, args: readonly string[], stdin?: string): Promise<string> {
   const { exitCode, stdout, stderr } = await $.process.run(cliArgv($.plugin.root, args), {
     cwd: await $.session.root(),
+    timeoutMs: CLI_TIMEOUT_MS,
     ...(stdin !== undefined ? { stdin } : {})
   });
   if (exitCode !== 0) {

@@ -1325,6 +1325,22 @@ describe('responsibilities', () => {
     expect(await remove('/elsewhere')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the worktrees it made') });
   });
 
+  test('a due check that never comes back is noticed by the redraw, and the due clock restarts', async ($, on) => {
+    const host = dueHost(on);
+    host.hanging.push('responsibility due');
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    await ended($, QUIET);
+    expect(runsOf(host).filter((kind) => kind === RUN_ID)).toEqual([]);
+    host.hanging.length = 0;
+    await host.clock.advance(5 * MINUTE);
+    expect(runsOf(host).filter((kind) => kind === RUN_ID), 'the stuck check still holds the clock').toEqual([]);
+    await host.clock.advance(7 * MINUTE);
+    expect(runsOf(host).filter((kind) => kind === RUN_ID)).toEqual([RUN_ID]);
+    expect(await drawnBand($)).toContain('the due clock stopped; it restarted');
+  });
+
   test("a run's end reached twice at once is recorded once", async ($, on) => {
     const host = dueHost(on);
     await start($, host);
