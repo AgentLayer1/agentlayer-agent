@@ -39,26 +39,35 @@ const ROOTS_MAX_AGE_MS = 15 * 60_000;
  * The roots, with the other plugins' folders kept for 15 minutes: listing plugins asks every host's CLI, too slow for a
  * pane that redraws or a heartbeat that ticks. `refresh` lists them again (`responsibility reload`).
  */
-export const cachedRoots = async (refresh = false, now: number = Date.now()): Promise<Roots> => {
-  const path = resolve(FOLDERS.RESPONSIBILITY_STATE, ROOTS_FILE);
-  const cached: unknown = (() => {
-    try {
-      return JSON.parse(readFileSync(path, 'utf-8'));
-    } catch {
-      return null;
-    }
-  })();
-  const plugins =
-    isRecord(cached) && typeof cached.at === 'number' && now - cached.at < ROOTS_MAX_AGE_MS && Array.isArray(cached.plugins)
-      ? cached.plugins.filter((plugin): plugin is string => typeof plugin === 'string')
+// The other plugins' folders as last listed, and when; null when never listed.
+const readRootsCache = (): { at: number; plugins: string[] } | null => {
+  try {
+    const cached: unknown = JSON.parse(readFileSync(resolve(FOLDERS.RESPONSIBILITY_STATE, ROOTS_FILE), 'utf-8'));
+    return isRecord(cached) && typeof cached.at === 'number' && Array.isArray(cached.plugins)
+      ? { at: cached.at, plugins: cached.plugins.filter((plugin): plugin is string => typeof plugin === 'string') }
       : null;
-  if (!refresh && plugins) {
-    return { home: FOLDERS.HOME_RESPONSIBILITIES, plugins, builtin: resolve(FOLDERS.ROOT, 'responsibilities') };
+  } catch {
+    return null;
+  }
+};
+
+const rootsWith = (plugins: string[]): Roots => ({ home: FOLDERS.HOME_RESPONSIBILITIES, plugins, builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
+
+export const cachedRoots = async (refresh = false, now: number = Date.now()): Promise<Roots> => {
+  const cached = readRootsCache();
+  if (!refresh && cached && now - cached.at < ROOTS_MAX_AGE_MS) {
+    return rootsWith(cached.plugins);
   }
   const roots = await defaultRoots();
-  writeJsonAtomic(path, { at: now, plugins: roots.plugins });
+  writeJsonAtomic(resolve(FOLDERS.RESPONSIBILITY_STATE, ROOTS_FILE), { at: now, plugins: roots.plugins });
   return roots;
 };
+
+/**
+ * The roots as the CLI last listed them, however old, for a page or the sidebar that draws without waiting on every
+ * host's CLI; a home whose CLI never listed them shows its own and the shipped ones.
+ */
+export const cachedRootsSync = (): Roots => rootsWith(readRootsCache()?.plugins ?? []);
 
 const namesIn = (dir: string): string[] =>
   existsSync(dir)

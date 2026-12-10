@@ -1,35 +1,6 @@
 import { RUN_STATE, TERM, termOf, type ResponsibilityState, type RunRecord } from '@/responsibilities/rules';
+import { DOT, GROUP, LANE_ORDER, type Group } from '@/responsibilities/lanes';
 import { RESPONSIBILITY_STATUS, type Agreement, type Fields, type Loaded } from '@/responsibilities/schema';
-
-/** The lanes every surface shows, in the order they're shown: what needs the operator first, what's quiet last. */
-export const GROUP = {
-  needsYou: 'needs-you',
-  error: 'error',
-  waiting: 'waiting',
-  running: 'running',
-  active: 'active',
-  pilot: 'pilot',
-  proposed: 'proposed',
-  paused: 'paused',
-  retired: 'retired',
-  invalid: 'invalid'
-} as const;
-export type Group = (typeof GROUP)[keyof typeof GROUP];
-
-const ORDER: readonly Group[] = Object.values(GROUP);
-
-export const DOT: Readonly<Record<Group, string>> = {
-  'needs-you': '●',
-  error: '✗',
-  waiting: '◌',
-  running: '◉',
-  active: '✓',
-  pilot: '✓',
-  proposed: '○',
-  paused: '⏸',
-  retired: '–',
-  invalid: '!'
-};
 
 const HISTORY_SHOWN = 5;
 
@@ -182,7 +153,7 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
 
 /** Cards in the order every surface shows them: by lane, then by name. */
 export const sortCards = (cards: readonly ResponsibilityCard[]): ResponsibilityCard[] =>
-  [...cards].sort((first, second) => ORDER.indexOf(first.group) - ORDER.indexOf(second.group) || first.name.localeCompare(second.name));
+  [...cards].sort((first, second) => LANE_ORDER.indexOf(first.group) - LANE_ORDER.indexOf(second.group) || first.name.localeCompare(second.name));
 
 /** A name, or a prefix of exactly one name, to its card; anything else matches nothing. */
 export const matchCard = (cards: readonly ResponsibilityCard[], wanted: string): ResponsibilityCard | null => {

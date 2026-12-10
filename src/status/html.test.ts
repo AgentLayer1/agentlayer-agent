@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { EMPTY_STATE } from '@/responsibilities/rules';
+import { validate, type Fields } from '@/responsibilities/schema';
+import { cardOf } from '@/responsibilities/view';
 import { escapeHtml } from '@/shared/html';
 import { THEME_BLOCK } from '@/shared/theme';
 import type { StatusSnapshot, TaskRef } from './collect';
@@ -72,6 +75,7 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
     identitySections: [{ title: 'Core Role', lines: ['General-purpose personal assistant'] }],
     soulSections: [{ title: 'Vibe', lines: ['Concise by default. Walls of text are a crime.'] }]
   },
+  responsibilities: [],
   operator: {
     name: 'Alex',
     timezone: 'Asia/Kuala_Lumpur',
@@ -978,6 +982,36 @@ describe('renderDashboardHtml', () => {
     expect(html).toContain('memory/2026-06-07.md is sparse');
     expect(html).toContain('Rebuild the Agent OS dashboard at &lt;HOME&gt;/dashboard.html');
     expect(html).toContain('class="chip auto"');
+  });
+
+  test('the responsibilities page groups jobs by lane, opens each into its arm card, and lists the latest runs', () => {
+    const agreement = (name: string, fields: Fields) => {
+      const loaded = validate(name, { title: `Own ${name}`, owns: `${name} is kept`, 'done-when': 'done', schedule: 'every 2h', ...fields }, 'Do it.', []);
+      return loaded;
+    };
+    const waiting = cardOf(
+      agreement('pr-replies', { status: 'pilot', grants: ['github_review_draft'] }),
+      {
+        ...EMPTY_STATE,
+        state: 'waiting',
+        waitingOn: 'your push of 9284312',
+        waitingSince: '2026-06-11T01:30:00Z',
+        history: [{ at: '2026-06-11T01:30:00Z', outcome: 'waiting', line: 'your push of 9284312', report: 'reports/responsibilities/pr-replies.md' }]
+      },
+      '2026-06-11',
+      '2026-06-11T04:30:00Z'
+    );
+    const proposed = cardOf(agreement('pr-reviews', { status: 'proposed' }), EMPTY_STATE, '2026-06-11');
+    const html = renderDashboardHtml(makeSnapshot({ responsibilities: [waiting, proposed] }));
+    const page = html.slice(html.indexOf('data-page="responsibilities"'), html.indexOf('data-page="capabilities"'));
+    expect(page).toContain('<h3 class="group">Waiting · 1</h3>');
+    expect(page).toContain('waiting on your push of 9284312 since 09:30');
+    expect(page).toContain('next 12:30');
+    expect(page).toContain('<code class="accent">github_review_draft</code>');
+    expect(page).toContain('reports%2Fresponsibilities%2Fpr-replies.md">report</a>');
+    expect(page.indexOf('<h3 class="group">Proposed · 1</h3>')).toBeGreaterThan(page.indexOf('data-subpanel="all"'));
+    expect(renderDashboardHtml(makeSnapshot())).toContain('No responsibilities yet.');
+    expect(html).not.toContain('data-page="scheduler"');
   });
 
   test('sessions page drops command sessions and groups by day', () => {
