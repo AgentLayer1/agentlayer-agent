@@ -103,6 +103,8 @@ const app = () => {
         { id: 'recent', label: 'Recent', view: page(recentBody) }
       ],
       page: DATA.open?.tab,
+      // The row of buttons leaves the field too narrow for a longer hint.
+      searchPlaceholder: 'Search…',
       searchTrailing: sessionTools,
       shelves: [{ id: HEARTBEATS, placeholder: 'Search…', view: heartbeatsShelf(current) }]
     }),

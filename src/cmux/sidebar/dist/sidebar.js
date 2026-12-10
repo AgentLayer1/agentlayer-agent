@@ -268,15 +268,17 @@ var manager = ({
   pages = [],
   page: start,
   searchTrailing,
-  shelves = []
+  shelves = [],
+  searchPlaceholder = "Search sessions…"
 } = {}) => {
   const [query, setQuery] = signal("");
   const [page, setPage] = signal(pages.find((item) => item.id === start)?.id ?? SESSIONS);
+  const [shelf, setShelf] = signal(undefined);
   const showPage = (id) => {
     setQuery("");
+    setShelf(undefined);
     setPage(id);
   };
-  const [shelf, setShelf] = signal(undefined);
   const shelfSwitch = {
     shown: shelf,
     toggle: (id) => {
@@ -335,7 +337,7 @@ var manager = ({
   };
   const searchRow = (placeholder) => searchTrailing ? HStack({ spacing: 4 }, [searchField(placeholder, setQuery), searchTrailing(shelfSwitch)]) : searchField(placeholder, setQuery);
   const sessionsList = () => VStack({ spacing: 4 }, [
-    searchRow("Search sessions…"),
+    searchRow(searchPlaceholder),
     VStack({ spacing: 4 }, [
       ...added.map(({ view }) => view()),
       ForEach({ items: entries, key: (entry) => entry.key }, row)
@@ -1317,6 +1319,7 @@ var app = () => {
         { id: "recent", label: "Recent", view: page(recentBody) }
       ],
       page: DATA.open?.tab,
+      searchPlaceholder: "Search…",
       searchTrailing: sessionTools,
       shelves: [{ id: HEARTBEATS, placeholder: "Search…", view: heartbeatsShelf(current) }]
     }),
