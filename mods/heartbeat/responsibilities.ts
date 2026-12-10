@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code';
 import type { EngineInterface, On } from 'claude-code';
 
 import { TURN_REASONS } from '../shared/turns';
-import type { AgentRules, RunnerState } from '../types';
+import type { AgentRules, ResponsibilityRun, RunnerState } from '../types';
 import { ENGINE_TOOLS, MINUTE_MS, isInside, isLate } from './beat';
 import { note, runCli, workspacesNow } from './clock';
 
@@ -16,7 +16,7 @@ import { note, runCli, workspacesNow } from './clock';
 // The heartbeat's own state, read here for whether this session is the heartbeat and whether a refresh is running.
 const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
 
-const EMPTY_RUNNER: RunnerState = { agents: {}, lineage: {}, ended: [] };
+const EMPTY_RUNNER: RunnerState = { agents: {}, runs: {}, lineage: {}, ended: [] };
 const runner = atom({ plugin: 'agentlayer', key: 'responsibilities' } as const, EMPTY_RUNNER);
 
 const textField = (value: unknown, key: string): string | undefined => {
@@ -33,6 +33,17 @@ const isAgentRules = (value: unknown): value is AgentRules =>
   Array.isArray(value.tools);
 
 const PREFIX = 'resp-';
+// How many agents deep a run's lineage is followed through the engine's own list.
+const MAX_LINEAGE = 8;
+
+// A run the agreement guard holds: a responsibility's, not one of the heartbeat's own.
+const isAgreementRun = (run: ResponsibilityRun): boolean => run.profile === undefined;
+
+// One run changed by name, the rest as they were; a run that already ended is left ended.
+const withRun = (state: RunnerState, name: string, change: (run: ResponsibilityRun) => ResponsibilityRun): RunnerState => {
+  const run = state.runs?.[name];
+  return run ? { ...state, runs: { ...state.runs, [name]: change(run) } } : state;
+};
 // A due responsibility is looked for at least this often, so a "run now" asked from another session waits no longer.
 const RECHECK_MS = 5 * MINUTE_MS;
 const SETTLE_MS = 2 * MINUTE_MS;
@@ -140,9 +151,10 @@ async function checkDue($: EngineInterface): Promise<void> {
     const plan = parseJson(await runCli($, ['responsibility', 'due']).catch(() => 'null'));
     // A refresh the brain needs goes first: the heartbeat's tick runs it, and its end runs this check again.
     const due = isPlan(plan) && plan.refreshFirst !== true ? plan.due : [];
-    const { run } = await read($, runner);
+    const { runs } = await read($, runner);
     const first = due[0];
-    if (!run && first) {
+    // Responsibilities run one at a time; the heartbeat's own runs go beside them.
+    if (!Object.values(runs ?? {}).some(isAgreementRun) && first) {
       await start($, first.name);
     }
     const now = await $.clock.now();
@@ -194,7 +206,10 @@ async function start($: EngineInterface, name: string): Promise<void> {
   }
   await update($, runner, (current) => ({
     ...current,
-    run: { id, name, since: now, timeoutMs: rules.timeoutMinutes * MINUTE_MS, worktrees: [...(rules.worktrees ?? [])] }
+    runs: {
+      ...current.runs,
+      [name]: { id, name, since: now, timeoutMs: rules.timeoutMinutes * MINUTE_MS, worktrees: [...(rules.worktrees ?? [])] }
+    }
   }));
   await runCli($, ['responsibility', 'started', name]).catch(() => '');
   await note($, { at: now, kind: 'responsibility', text: `${name} started`, outcome: 'running' });
@@ -203,15 +218,15 @@ async function start($: EngineInterface, name: string): Promise<void> {
 // The run's end can be reached twice at once (its turn completing as its timeout passes); the first to get here ends it.
 const finishing = new Set<string>();
 
-async function finish($: EngineInterface, answer: string): Promise<void> {
-  const { run } = await read($, runner);
+async function finish($: EngineInterface, runId: string, answer: string): Promise<void> {
+  const run = Object.values((await read($, runner)).runs ?? {}).find((item) => item.id === runId);
   if (!run || finishing.has(run.id)) {
     return;
   }
   finishing.add(run.id);
   await update($, runner, (current) => ({
     ...current,
-    run: undefined,
+    runs: Object.fromEntries(Object.entries(current.runs ?? {}).filter(([, item]) => item.id !== run.id)),
     ended: [run.id, ...Object.entries(current.lineage).filter(([, owner]) => owner === run.id).map(([id]) => id), ...current.ended].slice(0, ENDED_KEPT),
     lineage: Object.fromEntries(Object.entries(current.lineage).filter(([, owner]) => owner !== run.id))
   }));
@@ -236,10 +251,12 @@ async function finish($: EngineInterface, answer: string): Promise<void> {
 
 /** A run past its timeout ends as an error, so one stuck run never blocks the rest. */
 export async function giveUpOnResponsibility($: EngineInterface): Promise<void> {
-  const [{ run }, now] = await Promise.all([read($, runner), $.clock.now()]);
-  if (run && now - run.since >= run.timeoutMs) {
-    await finish($, `It didn't finish within ${Math.round(run.timeoutMs / MINUTE_MS)} minutes.`);
-  }
+  const [{ runs }, now] = await Promise.all([read($, runner), $.clock.now()]);
+  await Promise.all(
+    Object.values(runs ?? {})
+      .filter((run) => now - run.since >= run.timeoutMs)
+      .map((run) => finish($, run.id, `It didn't finish within ${Math.round(run.timeoutMs / MINUTE_MS)} minutes.`))
+  );
 }
 
 const commandOf = (input: unknown): string => (textField(input, 'command') ?? '').trim();
@@ -305,20 +322,25 @@ async function landsInside($: EngineInterface, path: string, roots: readonly str
   return target !== undefined && real.some((root) => root !== undefined && (target === root || isInside(target, root)));
 }
 
-/** Whether an agent is the run or was started by it at any depth: the lineage first, then the engine's own record. */
-async function belongsToRun($: EngineInterface, agentId: string, runId: string, lineage: Readonly<Record<string, string>>): Promise<boolean> {
-  if (agentId === runId || lineage[agentId] === runId) {
-    return true;
+/**
+ * The run an agent belongs to: the run itself or any agent it started at any depth, by the lineage first, then by the
+ * parent the engine lists (a child can act before its spawn hook recorded it). Undefined for anyone else's agent.
+ */
+async function runOfAgent($: EngineInterface, agentId: string, state: RunnerState): Promise<ResponsibilityRun | undefined> {
+  const runs = Object.values(state.runs ?? {});
+  const byId = (id: string | undefined): ResponsibilityRun | undefined => runs.find((run) => run.id === id);
+  const known = byId(agentId) ?? byId(state.lineage[agentId]);
+  if (known || runs.length === 0) {
+    return known;
   }
-  // A child can act before its spawn hook has recorded it; the engine's agent list already knows its parent.
   const parents = new Map((await $.agent.list().catch(() => [])).map((agent) => [agent.id, agent.parentId]));
-  const chain = (id: string | undefined, depth: number): boolean =>
-    id !== undefined && depth < 8 && (id === runId || lineage[id] === runId || chain(parents.get(id), depth + 1));
-  const owned = chain(parents.get(agentId), 0);
-  if (owned) {
-    await update($, runner, (current) => ({ ...current, lineage: { ...current.lineage, [agentId]: runId } }));
+  const climb = (id: string | undefined, depth: number): ResponsibilityRun | undefined =>
+    id === undefined || depth >= MAX_LINEAGE ? undefined : (byId(id) ?? byId(state.lineage[id]) ?? climb(parents.get(id), depth + 1));
+  const owner = climb(parents.get(agentId), 0);
+  if (owner) {
+    await update($, runner, (current) => ({ ...current, lineage: { ...current.lineage, [agentId]: owner.id } }));
   }
-  return owned;
+  return owner;
 }
 
 /**
@@ -338,8 +360,8 @@ export async function guardResponsibility(
   if (state.ended.includes(e.agentId)) {
     return { decision: 'deny', reason: ENDED_RUN };
   }
-  const run = state.run;
-  if (!run || !(await belongsToRun($, e.agentId, run.id, state.lineage))) {
+  const run = await runOfAgent($, e.agentId, state);
+  if (!run || !isAgreementRun(run)) {
     return null;
   }
   const rules = state.agents[`${$.plugin.name}:${PREFIX}${run.name}`];
@@ -391,7 +413,9 @@ async function answerForRun(
   if (verdict !== 'engine' && verdict.decision === 'deny') {
     return { decision: { behavior: 'deny', message: verdict.reason ?? NEEDS_A_PERSON } };
   }
-  const { run, agents } = await read($, runner);
+  const state = await read($, runner);
+  const run = e.agent_id === undefined ? undefined : await runOfAgent($, e.agent_id, state);
+  const agents = state.agents;
   // Yes only for what the agreement itself vouches for: a command the guard passed, the granted draft, and removing
   // its own worktree (the guard checked it is). Any other tool's dialog is a person's to answer, and none is here.
   const granted =
@@ -431,10 +455,9 @@ export function registerResponsibilityHooks(on: On): void {
     const parent = typeof e.parentAgentId === 'string' ? e.parentAgentId : undefined;
     const child = typeof result === 'object' && result !== null && 'agentId' in result ? String(result.agentId) : undefined;
     if (parent && child && child !== parent) {
-      const { run, lineage } = await read($, runner);
-      const owner = run && (parent === run.id || lineage[parent] === run.id) ? run.id : undefined;
+      const owner = await runOfAgent($, parent, await read($, runner));
       if (owner) {
-        await update($, runner, (current) => ({ ...current, lineage: { ...current.lineage, [child]: owner } }));
+        await update($, runner, (current) => ({ ...current, lineage: { ...current.lineage, [child]: owner.id } }));
       }
     }
     return result;
@@ -446,10 +469,10 @@ export function registerResponsibilityHooks(on: On): void {
 
   on('tool.call', { tool: /setup_worktree$/ }, async ($, e, next) => {
     const result = await next(e);
-    const { run, lineage } = await read($, runner);
     const path = worktreePathIn(result);
-    if (run && path && e.agentId !== undefined && (await belongsToRun($, e.agentId, run.id, lineage))) {
-      await update($, runner, (current) => (current.run ? { ...current, run: { ...current.run, worktrees: [...current.run.worktrees, path] } } : current));
+    const run = path && e.agentId !== undefined ? await runOfAgent($, e.agentId, await read($, runner)) : undefined;
+    if (run && path) {
+      await update($, runner, (current) => withRun(current, run.name, (item) => ({ ...item, worktrees: [...item.worktrees, path] })));
     }
     return result;
   }).catch(($, e, next) => next(e));
@@ -457,9 +480,9 @@ export function registerResponsibilityHooks(on: On): void {
   on('tool.call', { tool: /^SubagentHandback$/ }, async ($, e, next) => {
     const result = await next(e);
     const message = 'message' in e && typeof e.message === 'string' ? e.message : '';
-    const { run } = await read($, runner);
-    if (run && message && e.agentId === run.id) {
-      await update($, runner, (current) => (current.run ? { ...current, run: { ...current.run, answer: message } } : current));
+    const run = Object.values((await read($, runner)).runs ?? {}).find((item) => item.id === e.agentId);
+    if (run && message) {
+      await update($, runner, (current) => withRun(current, run.name, (item) => ({ ...item, answer: message })));
     }
     return result;
   }).catch(($, e, next) => next(e));
@@ -468,10 +491,10 @@ export function registerResponsibilityHooks(on: On): void {
   on('classic.PermissionRequest', async ($, e, next) => (await answerForRun($, e)) ?? next(e)).catch(($, e, next) => next(e));
 
   on('turn.complete', { reason: TURN_REASONS }, async ($, e, next) => {
-    const { run } = await read($, runner);
-    if (run && e.agentId === run.id) {
+    const run = Object.values((await read($, runner)).runs ?? {}).find((item) => item.id === e.agentId);
+    if (run) {
       const answer = e.reason === 'answer' ? run.answer || e.answer || '' : `The run stopped (${e.reason}).`;
-      void finish($, answer);
+      void finish($, run.id, answer);
     }
     return next(e);
   }).catch(($, e, next) => next(e));

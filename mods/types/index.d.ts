@@ -213,6 +213,8 @@ export interface AgentRules {
 export interface ResponsibilityRun {
   id: string;
   name: string;
+  /** The heartbeat's own job this run does (its guard and its end are code's), absent for a responsibility's. */
+  profile?: 'brain' | 'scout';
   since: number;
   timeoutMs: number;
   /** Its own worktrees, the earlier runs' and those it makes with setup_worktree; its writes and grant-allowed commits
@@ -226,7 +228,8 @@ export interface ResponsibilityRun {
 export interface RunnerState {
   /** Registered agents' rules, by engine agent type (`<plugin>:resp-<name>`). */
   agents: Record<string, AgentRules>;
-  run?: ResponsibilityRun;
+  /** The runs under way, by name: one responsibility's at a time, beside the heartbeat's own. */
+  runs: Record<string, ResponsibilityRun>;
   /** Every agent a run started, any depth, to the run it belongs to. */
   lineage: Record<string, string>;
   /** Runs that ended: their agents, resumed later, are refused every tool. */
