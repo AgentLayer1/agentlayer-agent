@@ -277,6 +277,27 @@ export async function guardResponsibility(
   return { decision: 'allow' };
 }
 
+const NEEDS_A_PERSON =
+  "A responsibility run can't wait for a person to approve this. Only its grants are approved for it; name what you needed in your report.";
+
+/** The answer to a dialog a responsibility's run raised, or null when the dialog isn't a run's. */
+async function answerForRun(
+  $: EngineInterface,
+  e: { agent_id?: string; tool_name: string; tool_input: unknown }
+): Promise<{ decision: { behavior: 'allow' } | { behavior: 'deny'; message: string } } | null> {
+  const verdict = await guardResponsibility($, { agentId: e.agent_id, tool: e.tool_name, input: e.tool_input });
+  if (verdict === null) {
+    return null;
+  }
+  if (verdict !== 'engine' && verdict.decision === 'deny') {
+    return { decision: { behavior: 'deny', message: verdict.reason ?? NEEDS_A_PERSON } };
+  }
+  const { run, agents } = await read($, runner);
+  const granted =
+    /(^|__)github_review_draft$/.test(e.tool_name) && Boolean(run && agents[`${$.plugin.name}:${PREFIX}${run.name}`]?.grants.includes('github_review_draft'));
+  return verdict === 'engine' || granted ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: NEEDS_A_PERSON } };
+}
+
 // The tool's answer arrives as JSON text inside the engine's result, so look through strings as well as fields.
 const worktreePathIn = (result: unknown): string | null => {
   if (typeof result === 'string') {
@@ -340,6 +361,9 @@ export function registerResponsibilityHooks(on: On): void {
     }
     return result;
   }).catch(($, e, next) => next(e));
+
+  // A run nobody watches can't wait on a dialog: its grant and the commands the guard passed are answered yes, the rest no.
+  on('classic.PermissionRequest', async ($, e, next) => (await answerForRun($, e)) ?? next(e)).catch(($, e, next) => next(e));
 
   on('turn.complete', { reason: TURN_REASONS }, async ($, e, next) => {
     const { run } = await read($, runner);

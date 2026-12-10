@@ -1274,6 +1274,23 @@ describe('responsibilities', () => {
     expect(await bash('bun test src/app.test.ts')).not.toMatchObject({ decision: 'deny' });
   });
 
+  test('a dialog its run raises is answered at once: yes for what the guard passed, no for the rest; anyone else sees it', async ($, on) => {
+    const host = dueHost(on);
+    // Beneath every plugin, the dialog a person answers: no decision of its own.
+    on('classic.PermissionRequest', () => ({}));
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    const answer = async (tool_name: string, tool_input: Record<string, unknown>, agent_id = RUN_ID) =>
+      (await $.classic.PermissionRequest({ agent_id, tool_name, tool_input }))?.decision?.behavior;
+    expect(await answer('Bash', { command: 'bun test src/app.test.ts' })).toBe('allow');
+    expect(await answer('Bash', { command: 'git push origin main' })).toBe('deny');
+    expect(await answer('WebFetch', { url: 'https://example.com' })).toBe('deny');
+    // In its tools but not granted: a run never gets a person's yes for it.
+    expect(await answer(`mcp__plugin_${PLUGIN}_${AGENT}__github_sweep`, {})).toBe('deny');
+    expect(await answer('Bash', { command: 'bun test' }, 'another-agent')).toBeUndefined();
+  });
+
   test("an agent the run starts is held to the run's agreement, and once the run ends its agents get nothing", async ($, on) => {
     const host = dueHost(on);
     await start($, host);

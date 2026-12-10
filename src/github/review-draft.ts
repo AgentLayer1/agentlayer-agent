@@ -179,7 +179,6 @@ export const draftReview = async ({ repo, number, summary, comments = [], replie
 export const tools: ToolDef[] = [
   defineTool({
     name: 'github_review_draft',
-    askOnly: true,
     description:
       "Draft a review on a pull request as your pending review on GitHub: comments on lines of the diff, replies on existing review threads (thread ids from github_pr_comments), and a summary. A pending review is seen by you alone until you submit it on GitHub; this tool never submits, approves or requests changes. A second call adds to the same pending review, and a summary replaces the pending one's. Before replying on a thread, check github_pr_comments for a PENDING reply of yours already there.",
     inputSchema: {
