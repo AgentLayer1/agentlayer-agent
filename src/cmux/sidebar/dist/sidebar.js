@@ -1231,10 +1231,10 @@ var LANE_COLOR = {
   paused: GREY
 };
 var laneLabel = (group) => Object.entries(LANE_LABEL).find(([lane]) => lane === group)?.[1] ?? group;
-var rank = ({ item }) => item.group === "needs-you" || item.group === "error" ? 0 : item.isPaused ? 3 : item.isHeartbeatJob ? 1 : 2;
+var rank = ({ item }) => item.group === "needs-you" || item.group === "error" ? 0 : item.isPaused ? 3 : item.isHeartbeatJob && !item.nextDueAt ? 1 : 2;
 var byNext = (first, second) => rank(first) - rank(second) || (first.item.nextDueAt ?? "").localeCompare(second.item.nextDueAt ?? "") || first.item.title.localeCompare(second.item.title);
 var cardIcon = (symbol, help, onTap) => Image(symbol).font(10).color("tertiary").padding(2).cornerRadius(5).hoverBackground("#7f7f7f3d").cursor("pointer").help(help).onTap(onTap);
-var nextWords = (item) => item.isPaused ? "paused" : item.isHeartbeatJob ? "each wake" : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : "";
+var nextWords = (item) => item.isPaused ? "paused" : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : item.isHeartbeatJob ? "each wake" : "";
 var card2 = ({ entry, item }, showAgent) => {
   const color = LANE_COLOR[item.group] ?? GREY;
   return openCard(VStack({ spacing: 5, alignment: "leading" }, [

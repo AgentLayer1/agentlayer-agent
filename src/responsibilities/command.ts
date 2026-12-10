@@ -21,6 +21,8 @@ import {
 } from '@/responsibilities/runner';
 import { HANDLER, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
+import { postRoutineCard } from '@/responsibilities/cards';
+import { nextDue } from '@/responsibilities/schedule';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard, type ResponsibilityCard } from '@/responsibilities/view';
 import { STATUS_FOR_VERB, setStatus } from '@/responsibilities/write';
@@ -117,6 +119,23 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       .map((agreement) => ({ name: agreement.name, state: readState(agreement.name) }))
       .filter(({ state }) => !state.lastRunAt && !state.armedAt)
       .forEach(({ name, state }) => writeState(name, { ...state, armedAt: now.toISOString() }));
+    // A card job posts its proposal here once its clock comes round, with no agent; one at a time, since each writes the
+    // deck.
+    const cardJobs = agreements.filter(
+      (agreement) =>
+        agreement.handler === HANDLER.card &&
+        isRunnable(agreement) &&
+        termOf(agreement, day) !== TERM.ended &&
+        (nextDue(agreement.schedule, readState(agreement.name), now)?.getTime() ?? Infinity) <= now.getTime()
+    );
+    await cardJobs.reduce(async (previous, agreement) => {
+      await previous;
+      recordStart(agreement, now);
+      await recordEnd(agreement, postRoutineCard(agreement, now), now, endDeps());
+    }, Promise.resolve());
+    if (cardJobs.length > 0) {
+      redrawHome(FOLDERS.HOME);
+    }
     const counts = readDay(day);
     const plan = planDue({
       agreements,
@@ -260,7 +279,11 @@ export const runResponsibilityCommand = async (command: string | undefined, args
       return 0;
     }
     if (command === 'run' && card.handler) {
-      console.log(`${card.name} runs each time the heartbeat wakes; /heartbeat now runs it at once.`);
+      console.log(
+        card.handler === HANDLER.card
+          ? `${card.name} posts its card on its own clock (${card.scheduleText || card.schedule}); start the session it opens from the deck any time.`
+          : `${card.name} runs each time the heartbeat wakes; /heartbeat now runs it at once.`
+      );
       return 0;
     }
     if (command === 'run') {

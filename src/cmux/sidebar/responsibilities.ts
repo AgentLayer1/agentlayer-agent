@@ -26,7 +26,7 @@ interface Placed {
 // What's next first: what needs the operator, then what the heartbeat runs on its next wake, then by its next run, and
 // what's paused last.
 const rank = ({ item }: Placed): number =>
-  item.group === 'needs-you' || item.group === 'error' ? 0 : item.isPaused ? 3 : item.isHeartbeatJob ? 1 : 2;
+  item.group === 'needs-you' || item.group === 'error' ? 0 : item.isPaused ? 3 : item.isHeartbeatJob && !item.nextDueAt ? 1 : 2;
 const byNext = (first: Placed, second: Placed): number =>
   rank(first) - rank(second) || (first.item.nextDueAt ?? '').localeCompare(second.item.nextDueAt ?? '') || first.item.title.localeCompare(second.item.title);
 
@@ -35,7 +35,7 @@ const cardIcon = (symbol: string, help: string, onTap: () => void) =>
   Image(symbol).font(10).color('tertiary').padding(2).cornerRadius(5).hoverBackground('#7f7f7f3d').cursor('pointer').help(help).onTap(onTap);
 
 const nextWords = (item: ResponsibilityItem): string =>
-  item.isPaused ? 'paused' : item.isHeartbeatJob ? 'each wake' : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : '';
+  item.isPaused ? 'paused' : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : item.isHeartbeatJob ? 'each wake' : '';
 
 const card = ({ entry, item }: Placed, showAgent: boolean) => {
   const color = LANE_COLOR[item.group] ?? GREY;

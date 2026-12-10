@@ -110,7 +110,7 @@ const AGREEMENT_KEYS = [
 ] as const;
 
 /** The heartbeat's own jobs a built-in responsibility can name for the code that runs it; no other file may. */
-export const HANDLER = { tasks: 'tasks', scout: 'scout' } as const;
+export const HANDLER = { tasks: 'tasks', scout: 'scout', card: 'card' } as const;
 export type Handler = (typeof HANDLER)[keyof typeof HANDLER];
 const BOOKKEEPING_KEYS = ['created', 'updated'];
 
@@ -275,6 +275,9 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     status === RESPONSIBILITY_STATUS.active && !review && !handler ? 'review: required while active (a date to look at it again)' : '',
     handlerText && !handler ? `handler: one of ${Object.values(HANDLER).join(', ')}` : '',
     schedule === ON_HEARTBEAT && !handler ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
+    // A card job posts one proposal on its clock and never runs an agent: it needs the card's title and the prompt Start opens.
+    handler === HANDLER.card && (!text(fields, 'card') || !text(fields, 'prompt')) ? 'card: a card job needs a card (its title) and a prompt (what Start opens)' : '',
+    handler === HANDLER.card && schedule === ON_HEARTBEAT ? `schedule: a card job runs on its own clock, not "${ON_HEARTBEAT}"` : '',
     ...writes.filter((path) => path.startsWith('/') || path.split('/').includes('..')).map((path) => `writes: "${path}" must be a path inside the home, written from it`),
     review && !ISO_DATE.test(review) ? 'review: an ISO date (2027-01-10)' : '',
     until && !ISO_DATE.test(until) ? 'until: an ISO date or date-time' : '',

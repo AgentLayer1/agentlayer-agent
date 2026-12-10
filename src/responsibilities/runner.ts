@@ -2,7 +2,7 @@ import { FOLDERS, TIMEZONE } from '@/config';
 import { readDay, readRequests, readState, writeDay, writeState, clearRequest, type Request } from '@/responsibilities/ledger';
 import { applyRunEnd, mayRun, RUN_STATE, TERM, termOf, type ResponsibilityState } from '@/responsibilities/rules';
 import { nextDue } from '@/responsibilities/schedule';
-import { GRANT, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
+import { GRANT, HANDLER, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { nowISO } from '@/shared/date';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -91,7 +91,8 @@ export const runnerAgents = (
   stateOf: (name: string) => ResponsibilityState = readState
 ): RunnerAgent[] =>
   loaded.flatMap((item) =>
-    item.kind === 'valid' && isRunnable(item.agreement) && termOf(item.agreement, day) !== TERM.ended
+    // A card job posts its proposal from the CLI and never runs an agent.
+    item.kind === 'valid' && isRunnable(item.agreement) && item.agreement.handler !== HANDLER.card && termOf(item.agreement, day) !== TERM.ended
       ? [runnerAgentOf(item.agreement, plugin, pluginTools, stateOf(item.agreement.name).worktrees)]
       : []
   );
