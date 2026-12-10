@@ -148,18 +148,6 @@ export interface HeartbeatEvent {
 }
 
 /** The three runs the heartbeat starts in agents of its own, so none of them is a turn in its tab. */
-export type RunKind = 'refresh' | 'scout';
-
-/** A heartbeat run under way: the id its spawn answered, when it started (epoch ms), and the agent type it runs in. */
-export interface HeartbeatRun {
-  id: string;
-  since: number;
-  agent: string;
-  /** For the web scout, the private names its searches and fetches may not carry. */
-  privateNames?: string[];
-  /** The one line its report ended on, once it handed the report back. */
-  line?: string;
-}
 
 /** The heartbeat session's own bookkeeping, and the token it is the heartbeat by. */
 export interface HeartbeatClock {
@@ -183,8 +171,6 @@ export interface HeartbeatClock {
   refreshedAt?: number;
   /** The latest ticks, newest first. */
   log?: HeartbeatEvent[];
-  /** The runs under way, one of each kind at most. */
-  runs?: Partial<Record<RunKind, HeartbeatRun>>;
 }
 
 /** A registered responsibility agent's rules, as `responsibility agents` gave them. */
@@ -214,6 +200,10 @@ export interface ResponsibilityRun {
   profile?: 'brain' | 'scout';
   /** A responsibility file's handler, for the heartbeat's own jobs: such a run goes beside a responsibility's. */
   handler?: string;
+  /** The heartbeat agent a refresh or scouting run spawned, which decides its tools. */
+  agent?: string;
+  /** Names from the operator's private folders the scout's outbound calls may not carry. */
+  privateNames?: string[];
   since: number;
   timeoutMs: number;
   /** Its own worktrees, the earlier runs' and those it makes with setup_worktree; its writes and grant-allowed commits

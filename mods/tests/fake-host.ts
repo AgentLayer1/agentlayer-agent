@@ -132,6 +132,9 @@ export const TASKS_AGENT = {
   timeoutMinutes: 15
 };
 
+/** The shipped scout job: never spawned itself, its being registered is what lets scouting run. */
+export const SCOUT_AGENT = { ...TASKS_AGENT, name: 'scout', agentName: 'resp-scout', description: 'Responsibility: Scout for notes.', handler: 'scout', writeRoots: [] };
+
 export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   files: {
     [`${HOME}/IDENTITY.md`]: '- **Name:** Ada\n- **Emoji:** 🦊\n',
@@ -141,7 +144,7 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   folders: [],
   links: {},
   // The heartbeat's wake runs the shipped tasks job.
-  responsibilities: { agents: [TASKS_AGENT], due: { due: [], nextAt: null, skipped: [] } },
+  responsibilities: { agents: [TASKS_AGENT, SCOUT_AGENT], due: { due: [], nextAt: null, skipped: [] } },
   compilePending: { sessions: 3, feedback: 1, inbox: 0 },
   taskScan: { overdue: 7, stale: 12, dueSoon: 2 },
   brainStale: 12,

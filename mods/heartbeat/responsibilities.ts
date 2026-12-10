@@ -3,7 +3,9 @@ import type { EngineInterface, On } from 'claude-code';
 
 import { TURN_REASONS } from '../shared/turns';
 import type { AgentRules, ResponsibilityRun, RunnerState } from '../types';
-import { ENGINE_TOOLS, MINUTE_MS, isInside, isLate } from './beat';
+import { carriesEmail, carriesPrivateName } from '../shared/private-names';
+import { HEARTBEAT_AGENTS, type HeartbeatAgent } from './agents';
+import { ENGINE_TOOLS, MINUTE_MS, brainRefreshTools, closingLine, homeLensTools, isInside, isLate, leavesMachine, scoutTools } from './beat';
 import { note, runCli, workspacesNow } from './clock';
 
 /**
@@ -147,7 +149,7 @@ async function checkDue($: EngineInterface): Promise<void> {
       return;
     }
     // A brain refresh goes first, so every run reads a fresh brain; its end starts this check again.
-    if (heartbeat.runs?.refresh) {
+    if ((await read($, runner)).runs?.brain) {
       return;
     }
     await registerResponsibilities($);
@@ -256,7 +258,7 @@ async function start($: EngineInterface, name: string, force = false): Promise<v
 // The run's end can be reached twice at once (its turn completing as its timeout passes); the first to get here ends it.
 const finishing = new Set<string>();
 
-async function finish($: EngineInterface, runId: string, answer: string): Promise<void> {
+async function finish($: EngineInterface, runId: string, answer: string, reason = 'answer'): Promise<void> {
   const run = Object.values((await read($, runner)).runs ?? {}).find((item) => item.id === runId);
   if (!run || finishing.has(run.id)) {
     return;
@@ -268,6 +270,11 @@ async function finish($: EngineInterface, runId: string, answer: string): Promis
     ended: [run.id, ...Object.entries(current.lineage).filter(([, owner]) => owner === run.id).map(([id]) => id), ...current.ended].slice(0, ENDED_KEPT),
     lineage: Object.fromEntries(Object.entries(current.lineage).filter(([, owner]) => owner !== run.id))
   }));
+  if (run.profile) {
+    await endHeartbeatRun($, run, reason, answer);
+    finishing.delete(run.id);
+    return;
+  }
   const now = await $.clock.now();
   const seconds = Math.round((now - run.since) / 1000);
   const result = parseJson(
@@ -297,7 +304,7 @@ export async function giveUpOnResponsibility($: EngineInterface): Promise<void> 
   await Promise.all(
     Object.values(runs ?? {})
       .filter((run) => now - run.since >= run.timeoutMs)
-      .map((run) => finish($, run.id, `It didn't finish within ${Math.round(run.timeoutMs / MINUTE_MS)} minutes.`))
+      .map((run) => finish($, run.id, `It didn't finish within ${Math.round(run.timeoutMs / MINUTE_MS)} minutes.`, 'timeout'))
   );
 }
 
@@ -403,6 +410,9 @@ export async function guardResponsibility(
     return { decision: 'deny', reason: ENDED_RUN };
   }
   const run = await runOfAgent($, e.agentId, state);
+  if (run?.profile) {
+    return guardHeartbeatRun($, run, String(e.tool), e.input);
+  }
   if (!run || !isAgreementRun(run)) {
     return null;
   }
@@ -440,6 +450,116 @@ export async function guardResponsibility(
   return steers || e.isReadOnly === true ? { decision: 'allow' } : { decision: 'deny', reason: HOST_TOOL_WRITES };
 }
 
+const OWN_TOOLS_ONLY = 'A heartbeat agent runs its own tools only.';
+const NO_EMAIL = "The scout's searches and fetches never carry an email address.";
+const NO_PRIVATE_NAME = "The scout's searches and fetches never carry a name from the operator's private folders.";
+const HOME_ONLY = 'The brain refresh writes inside the home only.';
+
+const toolsOfAgent = (agent: string, plugin: string): string[] =>
+  agent === 'scout' ? scoutTools(plugin) : agent === 'brain-refresh' ? brainRefreshTools(plugin) : homeLensTools(plugin);
+
+/**
+ * The guard for the heartbeat's own runs: each agent its own tools; the scout's calls that leave the machine never
+ * carry an email or a private name; the refresh writes inside the home, and its shell keeps the engine's own check.
+ */
+async function guardHeartbeatRun(
+  $: EngineInterface,
+  run: ResponsibilityRun,
+  tool: string,
+  input: unknown
+): Promise<{ decision: 'allow' | 'deny'; reason?: string } | 'engine'> {
+  if (![...toolsOfAgent(run.agent ?? '', $.plugin.name), ...ENGINE_TOOLS].includes(tool)) {
+    return { decision: 'deny', reason: OWN_TOOLS_ONLY };
+  }
+  const outbound = run.agent === 'scout' && leavesMachine($.plugin.name, tool);
+  if (outbound && carriesEmail(input)) {
+    return { decision: 'deny', reason: NO_EMAIL };
+  }
+  if (outbound && carriesPrivateName(input, run.privateNames ?? [])) {
+    return { decision: 'deny', reason: NO_PRIVATE_NAME };
+  }
+  const root = await $.session.root();
+  if (run.agent === 'brain-refresh' && (tool === 'Edit' || tool === 'Write') && !isInside(pathOf(input), root)) {
+    return { decision: 'deny', reason: HOME_ONLY };
+  }
+  return run.agent === 'brain-refresh' && tool === 'Bash' ? 'engine' : { decision: 'allow' };
+}
+
+const PROFILE_WORDS = { brain: 'brain refresh', scout: 'scout' } as const;
+
+/**
+ * Starts one of the heartbeat's own runs (a brain refresh, a scouting pass) on the runner, in the agent it names, on
+ * the task the CLI wrote whole. Says whether it started; the band says why when it didn't.
+ */
+export async function startHeartbeatRun(
+  $: EngineInterface,
+  { profile, agent, prompt, timeoutMs, privateNames = [] }: {
+    profile: 'brain' | 'scout';
+    agent: HeartbeatAgent;
+    prompt: string;
+    timeoutMs: number;
+    privateNames?: string[];
+  }
+): Promise<boolean> {
+  const since = await $.clock.now();
+  const description = HEARTBEAT_AGENTS[agent];
+  const started = await $.agent
+    .spawn({ prompt, subagentType: `${$.plugin.name}:${agent}`, description })
+    .catch((error: unknown) => ({ deny: error instanceof Error ? error.message : String(error) }));
+  const id =
+    started.deny === undefined
+      ? (started.agentId ?? (await $.agent.list().catch(() => [])).find((item) => item.description === description)?.id)
+      : undefined;
+  if (id === undefined) {
+    const why = started.deny ? `: ${started.deny}` : ': the engine gave its agent no id to guard it by';
+    await note($, { at: since, kind: 'stopped', text: `the ${PROFILE_WORDS[profile]} didn't start${why}` });
+    return false;
+  }
+  const run: ResponsibilityRun = {
+    id,
+    name: profile,
+    profile,
+    agent,
+    since,
+    timeoutMs,
+    worktrees: [],
+    ...(privateNames.length ? { privateNames } : {})
+  };
+  await update($, runner, (current) => ({ ...current, runs: { ...current.runs, [profile]: run } }));
+  // A scouting pass is the scout responsibility's run, so its card and history show it; the refresh is the kernel's.
+  if (profile === 'scout') {
+    await runCli($, ['responsibility', 'started', 'scout']).catch(() => '');
+  }
+  return true;
+}
+
+// A heartbeat run's end is the band's line: a scouting pass counts its notes; a refresh adds the brain's cards, then
+// starts what waited for the fresh brain and the tasks job on it.
+async function endHeartbeatRun($: EngineInterface, run: ResponsibilityRun, reason: string, answer: string): Promise<void> {
+  const now = await $.clock.now();
+  const words = PROFILE_WORDS[run.profile ?? 'brain'];
+  const line = closingLine(answer) || 'done';
+  const stopped =
+    reason === 'timeout'
+      ? `the ${words} didn't finish in ${Math.round(run.timeoutMs / MINUTE_MS)}m`
+      : `the ${words} stopped (${reason})`;
+  if (run.profile === 'scout') {
+    const { notesThisWake = 0 } = await read($, beat);
+    await note($, reason === 'answer' ? { at: now, kind: 'notes', text: line, sent: notesThisWake } : { at: now, kind: 'stopped', text: stopped });
+    // Its outcome is counted, not read from its words: notes sent is a change, none is quiet, a stop is an error.
+    const outcome = reason !== 'answer' ? stopped : `${notesThisWake > 0 ? 'changed' : 'quiet'}: ${line}`;
+    const seconds = Math.round((now - run.since) / 1000);
+    await runCli($, ['responsibility', 'ended', 'scout', `--seconds=${seconds}`], outcome).catch(() => '');
+    return;
+  }
+  await note($, reason === 'answer' ? { at: now, kind: 'refresh', text: line } : { at: now, kind: 'stopped', text: stopped });
+  $.clock.after(0, async () => {
+    await runCli($, ['heartbeat', 'cards']).catch(() => undefined);
+    armDue($, 0);
+    await runOnWake($, 'tasks', true);
+  });
+}
+
 const NEEDS_A_PERSON =
   "A responsibility run can't wait for a person to approve this. Only its grants are approved for it; name what you needed in your report.";
 
@@ -457,6 +577,10 @@ async function answerForRun(
   }
   const state = await read($, runner);
   const run = e.agent_id === undefined ? undefined : await runOfAgent($, e.agent_id, state);
+  // The heartbeat's own jobs run in its tab, as they always have: their dialogs are the operator's to answer.
+  if (run?.profile) {
+    return null;
+  }
   const agents = state.agents;
   // Yes only for what the agreement itself vouches for: a command the guard passed, the granted draft, and removing
   // its own worktree (the guard checked it is). Any other tool's dialog is a person's to answer, and none is here.
@@ -536,7 +660,7 @@ export function registerResponsibilityHooks(on: On): void {
     const run = Object.values((await read($, runner)).runs ?? {}).find((item) => item.id === e.agentId);
     if (run) {
       const answer = e.reason === 'answer' ? run.answer || e.answer || '' : `The run stopped (${e.reason}).`;
-      void finish($, run.id, answer);
+      void finish($, run.id, answer, e.reason);
     }
     return next(e);
   }).catch(($, e, next) => next(e));
