@@ -59,6 +59,21 @@ const moveProblem = (from: ResponsibilityStatus | null, to: ResponsibilityStatus
   return MOVES[from].includes(to) ? null : `status: ${from} can't move to ${to}; it can move to ${MOVES[from].join(', ')}`;
 };
 
+// What a job does, as opposed to when and with what: a home changes these only in a job of its own.
+const WHAT_IT_DOES = ['title', 'owns', 'done-when', 'tools', 'writes', 'context', 'model'];
+
+/**
+ * A plugin's job is the plugin's: the home tunes when it runs, its settings, commands and grants, and pauses or retires
+ * it, but changes what it does only in a copy under a new name.
+ */
+const shippedProblem = (name: string, files: readonly LayerFile[], change: Change): string | null => {
+  const shipped = files.some((file) => file.kind !== LAYER.home);
+  const touched = [...Object.keys(change.set ?? {}).filter((key) => WHAT_IT_DOES.includes(key)), ...(change.body !== undefined ? ['its instructions'] : [])];
+  return shipped && touched.length > 0
+    ? `${name} ships with a plugin, so ${touched.join(', ')} stay the plugin's: copy it under a new name with what should change, and pause ${name}. Its schedule, status, settings, commands and grants change here.`
+    : null;
+};
+
 const shortProblem = (loaded: Loaded, now: Date): string | null => {
   if (loaded.kind !== 'valid') {
     return null;
@@ -86,6 +101,10 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
     return { ok: false, errors: ['grants: changed only through responsibility_grant, which asks the operator'] };
   }
   const { files, warnings } = layerFiles(roots, name);
+  const shipped = shippedProblem(name, files, change);
+  if (shipped) {
+    return { ok: false, errors: [shipped] };
+  }
   const before = files.length > 0 ? merge(name, files, warnings) : null;
   const path = resolve(roots.home, `${name}.md`);
   const current = files.find((file) => file.kind === LAYER.home);

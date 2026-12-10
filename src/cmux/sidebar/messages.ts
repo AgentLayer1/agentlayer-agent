@@ -20,16 +20,18 @@ interface Placed {
 const proposalBadge = (responsibility: string | undefined): CardBadge => ({ text: responsibility || 'Proposal', color: PINK, icon: 'sparkles' });
 const NOTE_BADGE: CardBadge = { text: 'Note', color: ACCENT, icon: 'note.text' };
 
-const choiceButton = (label: string, onTap: () => void, tint?: string) =>
+// A tinted button fills with its colour; a soft one carries it as text on a faint wash, for an action beside a card's
+// own colours.
+const choiceButton = (label: string, onTap: () => void, tint?: string, soft = false) =>
   Text(label)
     .font(11)
     .weight('semibold')
-    .color(tint ? '#ffffff' : 'secondary')
-    .paddingHorizontal(tint ? 14 : 9)
+    .color(tint ? (soft ? tint : '#ffffff') : 'secondary')
+    .paddingHorizontal(tint ? 12 : 9)
     .paddingVertical(5)
-    .background(tint ?? null)
+    .background(tint ? (soft ? `${tint}1f` : tint) : null)
     .cornerRadius(8)
-    .hoverBackground(tint ?? '#7f7f7f3d')
+    .hoverBackground(tint ? (soft ? `${tint}38` : tint) : '#7f7f7f3d')
     .cursor('pointer')
     .fixedSize('horizontal')
     .onTap(onTap);
@@ -103,6 +105,8 @@ export interface TypedButton {
   label: string;
   command: () => string;
   tint?: string;
+  /** The tint as text on a faint wash, not a filled button. */
+  soft?: boolean;
 }
 
 /** A card's buttons, each typing its command into the agent's heartbeat; with no heartbeat to reach, the hint. */
@@ -132,7 +136,7 @@ export const heartbeatActions = (entry: HomeEntry, buttons: readonly TypedButton
       () => route() !== null && !waiting(),
       () =>
         HStack({ spacing: 4 }, [
-          ...buttons.map((button) => choiceButton(button.label, () => type(button.command()), button.tint)),
+          ...buttons.map((button) => choiceButton(button.label, () => type(button.command()), button.tint, button.soft)),
           Spacer({ minLength: 0 })
         ]).paddingTop(3)
     ),

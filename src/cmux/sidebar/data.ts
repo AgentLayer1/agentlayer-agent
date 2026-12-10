@@ -201,7 +201,7 @@ export interface ResponsibilityItem {
   schedule: string;
   /** A job the heartbeat runs on its own wake: it has no Run now. */
   isHeartbeatJob: boolean;
-  /** `file://` URL of the file it lives in, the home's own when it has one; absent in an older entry. */
+  /** The home's own file for it, a path; absent for a job only a plugin ships, which the home never edits in place. */
   file?: string;
   isPaused: boolean;
 }

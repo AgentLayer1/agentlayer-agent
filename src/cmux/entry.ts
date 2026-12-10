@@ -1,4 +1,4 @@
-import { extname, join, relative } from 'node:path';
+import { extname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { placeOf, readHeartbeat, type Heartbeat } from '@/heartbeat/ledger';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
@@ -80,8 +80,14 @@ export const readHomeState = (): HomeState => ({
   responsibilities: gatherCards(cachedRootsSync())
 });
 
+// The home's own file for a job, which the card opens; a plugin's file is the plugin's, never edited from here.
+const homeFileOf = (home: string, card: ResponsibilityCard): { file?: string } => {
+  const file = card.files.find((path) => path.startsWith(`${join(home, 'extensions', 'responsibilities')}${sep}`));
+  return file ? { file } : {};
+};
+
 // The sidebar lists what is on duty or paused; proposed, retired and broken ones stay on the dashboard.
-const responsibilityItems = (cards: readonly ResponsibilityCard[]): ResponsibilityItem[] =>
+const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[]): ResponsibilityItem[] =>
   cards
     .filter((card) => RUNNING_LANES.includes(card.group) || card.group === GROUP.paused)
     .map((card) => ({
@@ -97,7 +103,7 @@ const responsibilityItems = (cards: readonly ResponsibilityCard[]): Responsibili
       schedule: card.scheduleText || card.schedule || '',
       isHeartbeatJob: card.handler !== undefined,
       isPaused: card.group === GROUP.paused,
-      ...(card.files[0] ? { file: fileUrl(card.files[0]) } : {})
+      ...homeFileOf(home, card)
     }));
 
 // A row shows a page over its note, and the reports index may name either one.
@@ -195,7 +201,7 @@ export const homeEntry = (
       folder,
       workspace
     })),
-    responsibilities: responsibilityItems(responsibilities),
+    responsibilities: responsibilityItems(home, responsibilities),
     folder: fileUrl(home),
     heartbeat: heartbeatPlace(heartbeat),
     launcher: homeLauncher(home),

@@ -32,7 +32,7 @@ const byNext = (first: Placed, second: Placed): number =>
 
 // A small icon at a card's top right, quiet until it's wanted.
 const cardIcon = (symbol: string, help: string, onTap: () => void) =>
-  Image(symbol).font(10).color('secondary').padding(3).cornerRadius(5).hoverBackground('#7f7f7f3d').cursor('pointer').help(help).onTap(onTap);
+  Image(symbol).font(10).color('tertiary').padding(2).cornerRadius(5).hoverBackground('#7f7f7f3d').cursor('pointer').help(help).onTap(onTap);
 
 const nextWords = (item: ResponsibilityItem): string =>
   item.isPaused ? 'paused' : item.isHeartbeatJob ? 'each wake' : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : '';
@@ -46,10 +46,12 @@ const card = ({ entry, item }: Placed, showAgent: boolean) => {
         ...(showAgent ? [pill(entry.name, entry.colors?.primary ?? PURPLE)] : []),
         Spacer({ minLength: 0 }),
         Text(nextWords(item)).font(10).color('tertiary').fixedSize('horizontal'),
-        ...(item.file ? [cardIcon('doc.text', 'Open its file', () => openURL(item.file ?? ''))] : []),
-        cardIcon('gearshape', `Change it with ${entry.name}`, () =>
-          openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:`)
-        )
+        HStack({ spacing: 0 }, [
+          ...(item.file ? [cardIcon('doc.text', 'Open its file', () => cmux('file.open', { path: item.file ?? '' }))] : []),
+          cardIcon('gearshape', `Change it with ${entry.name}`, () =>
+            openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:`)
+          )
+        ]).fixedSize()
       ]),
       Text(item.title).font(12).weight('semibold'),
       Text(`${item.line}${item.since ? ` since ${sentAt(item.since)}` : ''}`).font(11).color('secondary'),
@@ -59,7 +61,7 @@ const card = ({ entry, item }: Placed, showAgent: boolean) => {
       ...heartbeatActions(entry, [
         ...(item.isHeartbeatJob || item.isPaused
           ? []
-          : [{ label: 'Run now', command: () => `/heartbeat responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }]),
+          : [{ label: 'Run now', command: () => `/heartbeat responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE, soft: true }]),
         { label: item.isPaused ? 'Resume' : 'Pause', command: () => `/heartbeat responsibilities ${item.isPaused ? 'resume' : 'pause'} ${item.name}` }
       ])
     ]),

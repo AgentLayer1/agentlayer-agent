@@ -23,6 +23,17 @@ const NEW_JOB = {
 };
 const NOW = new Date('2026-12-10T01:00:00Z');
 
+describe('writeHome on a job a plugin ships', () => {
+  test('tunes its knobs here, and refuses to change what it does, pointing at a copy', () => {
+    const roots = rootsFor('shipped');
+    writeFileSync(join(roots.builtin, 'tasks.md'), '---\ntitle: Tasks\nowns: Tasks move\nstatus: active\nschedule: every 2h\ndone-when: moved\nreview: 2027-01-10\n---\nShipped.\n');
+    expect(writeHome(roots, 'tasks', { set: { status: 'paused', repos: ['acme/web'] } }, NOW).ok).toBe(true);
+    const changed = writeHome(roots, 'tasks', { set: { owns: 'Something else' }, body: 'Mine.' }, NOW);
+    expect(changed.ok ? null : changed.errors[0]).toStartWith('tasks ships with a plugin, so owns, its instructions stay the plugin');
+    expect(writeHome(roots, 'my-tasks', { set: { ...NEW_JOB, title: 'My tasks' }, body: 'Mine.' }, NOW).ok, 'a copy under a new name is free').toBe(true);
+  });
+});
+
 describe('writeHome', () => {
   test('creates a pilot, then moves it to active with a review date, keeping the body', () => {
     const roots = rootsFor('create');

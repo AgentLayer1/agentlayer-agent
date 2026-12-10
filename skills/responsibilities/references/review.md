@@ -16,7 +16,12 @@ For each flagged job ask what to do (AskUserQuestion): keep, change, pause, or r
 
 ## Change one (talk)
 
-When the operator opens with "About the `<name>` responsibility:" or picks change: read its card, ask what should be different, and apply it with one `responsibility_write` (keys, settings, or a new body). A new grant goes through `responsibility_grant`. A change to what it does, not just when, gets the [new](new.md) pilot again before it runs unattended: set it back to `pilot`.
+When the operator opens with "About the `<name>` responsibility:" or picks change: read its card, ask what should be different, then:
+
+- **Its own job** (its only file is the home's): apply it with one `responsibility_write` (keys, settings, or a new body). A change to what it does, not just when, gets the [new](new.md) pilot again before it runs unattended: set it back to `pilot`.
+- **A job a plugin ships** (its card's files include one outside `extensions/responsibilities/`): when it runs, its status, settings (`repos`…), commands and grants change here with `responsibility_write`. What it does (its instructions, what it owns, done-when, tools) stays the plugin's, and the write refuses it. Offer the copy instead: a job under a new name with the plugin's agreement and body as the start, the change made, piloted as in [new](new.md), and the plugin's one paused.
+
+A new grant goes through `responsibility_grant` either way.
 
 ## Retire
 

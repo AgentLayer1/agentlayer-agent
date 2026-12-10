@@ -184,9 +184,9 @@ run("a card's file icon opens its file, and its gear opens a session to change i
   const sidebar = mount(installed(), CMUX_DATA);
   sidebar.tap('Heartbeats');
   sidebar.type('teammates');
-  expect(sidebar.tap('Open its file')).toEqual({
-    kind: 'openURL',
-    url: pathToFileURL(join(NOVA_HOME, 'extensions', 'responsibilities', 'pr-reviews.md')).href
+  expect(sidebar.tap('Open its file')).toMatchObject({
+    method: 'file.open',
+    params: { path: join(NOVA_HOME, 'extensions', 'responsibilities', 'pr-reviews.md') }
   });
   expect(sidebar.tap('Change it with Nova')?.params?.initial_input).toBe('claude "/agentlayer:responsibilities About the pr-reviews responsibility:"\r');
 });

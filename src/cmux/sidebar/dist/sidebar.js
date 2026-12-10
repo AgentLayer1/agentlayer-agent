@@ -764,7 +764,7 @@ var dayCards = (groups, searching, row) => ForEach({ items: groups, key: (group)
 // src/cmux/sidebar/messages.ts
 var proposalBadge = (responsibility) => ({ text: responsibility || "Proposal", color: PINK, icon: "sparkles" });
 var NOTE_BADGE = { text: "Note", color: ACCENT, icon: "note.text" };
-var choiceButton = (label, onTap, tint) => Text(label).font(11).weight("semibold").color(tint ? "#ffffff" : "secondary").paddingHorizontal(tint ? 14 : 9).paddingVertical(5).background(tint ?? null).cornerRadius(8).hoverBackground(tint ?? "#7f7f7f3d").cursor("pointer").fixedSize("horizontal").onTap(onTap);
+var choiceButton = (label, onTap, tint, soft = false) => Text(label).font(11).weight("semibold").color(tint ? soft ? tint : "#ffffff" : "secondary").paddingHorizontal(tint ? 12 : 9).paddingVertical(5).background(tint ? soft ? `${tint}1f` : tint : null).cornerRadius(8).hoverBackground(tint ? soft ? `${tint}38` : tint : "#7f7f7f3d").cursor("pointer").fixedSize("horizontal").onTap(onTap);
 var sentAt = (at) => {
   const sent = new Date(Date.parse(at));
   const day = isoDay(sent.getTime() / 1000);
@@ -834,7 +834,7 @@ var heartbeatActions = (entry, buttons) => {
   return [
     when2(() => waiting(), () => Text(`${entry.name}’s heartbeat is waiting on you in its tab; answer it there first.`).font(10).color("tertiary").paddingTop(3)),
     when2(() => route() !== null && !waiting(), () => HStack({ spacing: 4 }, [
-      ...buttons.map((button) => choiceButton(button.label, () => type(button.command()), button.tint)),
+      ...buttons.map((button) => choiceButton(button.label, () => type(button.command()), button.tint, button.soft)),
       Spacer({ minLength: 0 })
     ]).paddingTop(3)),
     when2(() => route() === null, () => Text(`Run /heartbeat in one of ${entry.name}’s sessions to act on these here.`).font(10).color("tertiary").paddingTop(3))
@@ -1233,7 +1233,7 @@ var LANE_COLOR = {
 var laneLabel = (group) => Object.entries(LANE_LABEL).find(([lane]) => lane === group)?.[1] ?? group;
 var rank = ({ item }) => item.group === "needs-you" || item.group === "error" ? 0 : item.isPaused ? 3 : item.isHeartbeatJob ? 1 : 2;
 var byNext = (first, second) => rank(first) - rank(second) || (first.item.nextDueAt ?? "").localeCompare(second.item.nextDueAt ?? "") || first.item.title.localeCompare(second.item.title);
-var cardIcon = (symbol, help, onTap) => Image(symbol).font(10).color("secondary").padding(3).cornerRadius(5).hoverBackground("#7f7f7f3d").cursor("pointer").help(help).onTap(onTap);
+var cardIcon = (symbol, help, onTap) => Image(symbol).font(10).color("tertiary").padding(2).cornerRadius(5).hoverBackground("#7f7f7f3d").cursor("pointer").help(help).onTap(onTap);
 var nextWords = (item) => item.isPaused ? "paused" : item.isHeartbeatJob ? "each wake" : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : "";
 var card2 = ({ entry, item }, showAgent) => {
   const color = LANE_COLOR[item.group] ?? GREY;
@@ -1243,8 +1243,10 @@ var card2 = ({ entry, item }, showAgent) => {
       ...showAgent ? [pill(entry.name, entry.colors?.primary ?? PURPLE)] : [],
       Spacer({ minLength: 0 }),
       Text(nextWords(item)).font(10).color("tertiary").fixedSize("horizontal"),
-      ...item.file ? [cardIcon("doc.text", "Open its file", () => openURL(item.file ?? ""))] : [],
-      cardIcon("gearshape", `Change it with ${entry.name}`, () => openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:`))
+      HStack({ spacing: 0 }, [
+        ...item.file ? [cardIcon("doc.text", "Open its file", () => cmux("file.open", { path: item.file ?? "" }))] : [],
+        cardIcon("gearshape", `Change it with ${entry.name}`, () => openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:`))
+      ]).fixedSize()
     ]),
     Text(item.title).font(12).weight("semibold"),
     Text(`${item.line}${item.since ? ` since ${sentAt(item.since)}` : ""}`).font(11).color("secondary"),
@@ -1252,7 +1254,7 @@ var card2 = ({ entry, item }, showAgent) => {
     ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
     ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : [],
     ...heartbeatActions(entry, [
-      ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/heartbeat responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }],
+      ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/heartbeat responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE, soft: true }],
       { label: item.isPaused ? "Resume" : "Pause", command: () => `/heartbeat responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
     ])
   ]), color);
