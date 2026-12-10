@@ -148,8 +148,25 @@ export const HEARTBEAT_FEATURE = {
     {
       name: 'heartbeat',
       description:
-        'Make this session the heartbeat: it looks for proposals now, then every 55m unless set (in the heartbeat itself, it shows its status); or off, now, scout (one scouting run for notes), status',
+        "Make this session the heartbeat: it runs the home's responsibilities now, then every 55m unless set (in the heartbeat itself, it shows its status); or off, now, scout (one scouting run for notes), status",
       argumentHint: '[15m | 2h | off | now | scout | status]',
+      immediate: true
+    }
+  ],
+  tools: []
+} as const satisfies ModFeature;
+
+export const RESPONSIBILITIES_FEATURE = {
+  id: 'responsibilities',
+  title: 'Responsibilities',
+  summary:
+    'See every ongoing job the heartbeat runs in a side pane: where each stands, what it owns, its last runs; run, pause or resume one, with no model turn.',
+  where: 'slash command · a pane beside the chat, in any session',
+  commands: [
+    {
+      name: 'responsibilities',
+      description: "Open the responsibilities pane, on one job by its name or a prefix; or run, pause or resume one (no Claude turn)",
+      argumentHint: '[name | run|pause|resume <name> | reload]',
       immediate: true
     }
   ],
@@ -184,6 +201,7 @@ export const MOD_FEATURES: readonly ModFeature[] = [
   NOTICES_FEATURE,
   QUEUE_FEATURE,
   HEARTBEAT_FEATURE,
+  RESPONSIBILITIES_FEATURE,
   SETUP_FEATURE,
   AGENTS_FEATURE,
   SIDEBAR_FEATURE

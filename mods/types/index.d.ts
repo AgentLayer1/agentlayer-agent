@@ -251,6 +251,41 @@ export interface TaskCard {
   href: string;
 }
 
+/** One responsibility as `responsibility list --json` prints it, as far as the pane reads it. */
+export interface PaneCard {
+  name: string;
+  title: string;
+  /** A lane of `mods/shared/lanes.ts`, spelled out: this contract imports nothing. */
+  group: 'needs-you' | 'error' | 'waiting' | 'running' | 'active' | 'pilot' | 'proposed' | 'paused' | 'retired' | 'invalid';
+  dot: string;
+  line: string;
+  nextDueAt?: string;
+  lastRunAt?: string;
+  waitingSince?: string;
+  runningSince?: string;
+  owns?: string;
+  doneWhen?: string;
+  schedule?: string;
+  scheduleText?: string;
+  engage?: string;
+  review?: string;
+  handler?: string;
+  tools: string[];
+  commands: string[];
+  grants: string[];
+  history: { at: string; outcome: string; line: string; report?: string }[];
+  files: string[];
+}
+
+/** The /responsibilities pane: the cards it last read, the one shown ('' for the list), and a line it says. */
+export interface ResponsibilityPane {
+  card: string;
+  cards: PaneCard[];
+  /** The newest write in the ledger's folder when the cards were read. */
+  stamp: number;
+  note: string;
+}
+
 declare module 'claude-code' {
   interface PluginState {
     agentlayer: {
@@ -267,6 +302,7 @@ declare module 'claude-code' {
       heartbeat: HeartbeatClock;
       heartbeatRedraw: number;
       responsibilities: RunnerState;
+      responsibilityPane: ResponsibilityPane;
       needsSetup: boolean;
       taskCard: TaskCard | null;
     };

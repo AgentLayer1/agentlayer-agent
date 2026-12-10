@@ -76,7 +76,12 @@ export interface FakeMachine {
   notesBrief?: NotesBrief;
   /** Why the tasks job's brief says nothing changed, skipping its run; unset, it always has something to read. */
   tasksSkip?: string;
+  /** What `responsibility list --json` prints, and when the ledger's folder last changed. */
+  paneCards?: unknown[];
+  ledgerChangedAt?: number;
   toasts: string[];
+  /** Panes opened, by id. */
+  panes: string[];
   /** What `$.ui.copy` put on the clipboard. */
   copied: string[];
   suggestions: string[];
@@ -158,6 +163,7 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   notices: [],
   status: { showing: 0, heartbeat: null },
   toasts: [],
+  panes: [],
   copied: [],
   suggestions: [],
   commands: [],
@@ -297,6 +303,14 @@ const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string)
   if (args.startsWith('capture')) {
     return ran(0, JSON.stringify({ ok: true, relPath: 'knowledge/raw/inbox/fixture.md', duplicate: false }));
   }
+  if (args === 'responsibility list --json') {
+    return ran(0, JSON.stringify(host.paneCards ?? []));
+  }
+  const paneVerb = /^responsibility (run|pause|resume) (\S+)$/.exec(args);
+  if (paneVerb) {
+    const [, asked, name] = paneVerb;
+    return ran(0, asked === 'run' ? `Asked the heartbeat to run ${name}; it starts at its next tick.` : `${name} is ${asked === 'pause' ? 'paused' : 'active'}.`);
+  }
   if (host.responsibilities && args === 'responsibility agents') {
     return ran(0, JSON.stringify(host.responsibilities.agents));
   }
@@ -336,6 +350,9 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   on('session.info', () => ({ value: { transcriptPath: host.transcriptPath } }));
   // This conversation's own transcript and a subagent folder ride along, as in a real project folder.
   on('fs.list', (_$, e) => {
+    if (e.path.endsWith('/.state/responsibilities')) {
+      return { value: [{ name: 'tasks.json', kind: 'file' as const, size: 1, mtimeMs: host.ledgerChangedAt ?? 0, isLink: false }] };
+    }
     if (e.path !== PROJECTS) {
       throw new Error(`ENOENT ${e.path}`);
     }
@@ -458,6 +475,11 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     return {};
   });
   on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Box' as const }));
+  on('ui.open', (_$, e) => {
+    host.panes.push(e.id);
+    return { value: { isPlaced: true as const } };
+  });
+  on('ui.close', () => ({}));
   return Object.assign(host, { clock });
 };
 

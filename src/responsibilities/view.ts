@@ -1,5 +1,5 @@
 import { RUN_STATE, TERM, termOf, type ResponsibilityState, type RunRecord } from '@/responsibilities/rules';
-import { DOT, GROUP, LANE_ORDER, type Group } from '@/responsibilities/lanes';
+import { DOT, GROUP, LANE_ORDER, type Group } from '../../mods/shared/lanes';
 import { RESPONSIBILITY_STATUS, type Agreement, type Fields, type Loaded } from '@/responsibilities/schema';
 
 const HISTORY_SHOWN = 5;

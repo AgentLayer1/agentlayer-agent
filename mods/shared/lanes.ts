@@ -1,4 +1,5 @@
-// Imports nothing, so the cmux sidebar's bundle can include it beside the CLI.
+// Pure data that imports nothing: the mods, the CLI, the dashboard and the cmux sidebar's bundle all read it, and the
+// engine loads a mod's imports only from inside mods/.
 
 /** The lanes every surface shows, in the order they're shown: what needs the operator first, what's quiet last. */
 export const GROUP = {

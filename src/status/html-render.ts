@@ -33,7 +33,7 @@ import { THEME_BLOCK } from '@/shared/theme';
 import { issueLabel } from '@/tasks/issue';
 import { daysUntil, dueBucket, goalShelf, toneOf, type DueBucket, type DueTone } from '@/work/due';
 import { orderCategories, reportKind } from '@/reports/kinds';
-import { GROUP, LANE_LABEL, LANE_ORDER, RUNNING_LANES, type Group } from '@/responsibilities/lanes';
+import { GROUP, LANE_LABEL, LANE_ORDER, RUNNING_LANES, type Group } from '../../mods/shared/lanes';
 import type { RunRecord } from '@/responsibilities/rules';
 import type { ResponsibilityCard } from '@/responsibilities/view';
 import type { GoalsView, GoalView, ProjectLoad } from '@/work/views';
