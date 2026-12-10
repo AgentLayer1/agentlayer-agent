@@ -1071,6 +1071,38 @@ describe('brain refresh', () => {
     expect(runsOf(host), 'a session was saved for compiling').toEqual([LOOK, REFRESH]);
   });
 
+  test('a due responsibility waits for a running refresh, and starts once the brain is fresh', async ($, on) => {
+    const { host } = await bound($, on);
+    host.status.refreshDue = true;
+    host.responsibilities = {
+      agents: [
+        {
+          name: 'my-prs',
+          agentName: 'resp-my-prs',
+          description: 'Responsibility: comments on my PRs.',
+          prompt: 'You are a responsibility run.',
+          tools: ['Read'],
+          omitClaudeMd: false,
+          commands: [],
+          grants: [],
+          writeRoots: [],
+          worktrees: [],
+          timeoutMinutes: 15
+        }
+      ],
+      due: { due: [{ name: 'my-prs', why: 'scheduled' }], nextAt: null, skipped: [] }
+    };
+    await host.clock.advance(55 * MINUTE);
+    await host.clock.advance(10 * MINUTE);
+    expect(runsOf(host), 'the refresh runs; the responsibility waits for it').toEqual([REFRESH]);
+    // The refresh stamps the brain fresh, so the CLI no longer says one is due.
+    host.status.refreshDue = false;
+    await ended($, 'Brain refreshed: compiled 2.', REFRESH_ID);
+    await host.clock.settle();
+    expect(runsOf(host)).toContain('Responsibility: my-prs');
+    expect(host.argv.some((argv) => argv.slice(2).join(' ') === 'heartbeat cards'), "the brain's cards came first").toBe(true);
+  });
+
   test('a backlog that cannot be read holds the refresh, and the tick only looks', async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;

@@ -13,7 +13,7 @@ import { note, runCli, workspacesNow } from './clock';
  * what a run meant is the CLI's (`src/responsibilities/`); this module only drives the engine.
  */
 
-// The heartbeat's own state, read here only for whether this session is the heartbeat.
+// The heartbeat's own state, read here for whether this session is the heartbeat and whether a refresh is running.
 const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
 
 const EMPTY_RUNNER: RunnerState = { agents: {}, lineage: {}, ended: [] };
@@ -126,14 +126,20 @@ async function checkDue($: EngineInterface): Promise<void> {
   checking = true;
   let wait: number | undefined = RECHECK_MS;
   try {
-    if ((await read($, beat)).isHeartbeat !== true) {
+    const heartbeat = await read($, beat);
+    if (heartbeat.isHeartbeat !== true) {
       wait = undefined;
       stopDue();
       return;
     }
+    // A brain refresh goes first, so every run reads a fresh brain; its end starts this check again.
+    if (heartbeat.runs?.refresh) {
+      return;
+    }
     await registerResponsibilities($);
     const plan = parseJson(await runCli($, ['responsibility', 'due']).catch(() => 'null'));
-    const due = isPlan(plan) ? plan.due : [];
+    // A refresh the brain needs goes first: the heartbeat's tick runs it, and its end runs this check again.
+    const due = isPlan(plan) && plan.refreshFirst !== true ? plan.due : [];
     const { run } = await read($, runner);
     const first = due[0];
     if (!run && first) {
@@ -154,6 +160,7 @@ async function checkDue($: EngineInterface): Promise<void> {
 interface Plan {
   due: { name: string }[];
   nextAt: string | null;
+  refreshFirst?: boolean;
 }
 
 const isPlan = (value: unknown): value is Plan =>

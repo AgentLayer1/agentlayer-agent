@@ -22,6 +22,7 @@ import { RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibi
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard, type ResponsibilityCard } from '@/responsibilities/view';
 import { STATUS_FOR_VERB, setStatus } from '@/responsibilities/write';
+import { refreshNow } from '@/heartbeat/refresh';
 import { recentSessions } from '@/sessions/recent';
 import { agentDisplayName } from '@/shared/agent-name';
 import { nowISO } from '@/shared/date';
@@ -111,7 +112,9 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       day,
       now
     });
-    console.log(JSON.stringify(plan));
+    // A brain refresh goes before any run, so each reads a fresh brain; the heartbeat runs it and then this plan again.
+    const { why } = await refreshNow(now);
+    console.log(JSON.stringify({ ...plan, refreshFirst: why !== '' }));
     return 0;
   }
   const agreement = validAgreements(loadAll(roots)).find((item) => item.name === nameArg(args));

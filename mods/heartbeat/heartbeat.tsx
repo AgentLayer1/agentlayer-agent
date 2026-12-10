@@ -28,7 +28,6 @@ import {
   dayIn,
   decisionInDraft,
   eventView,
-  hasBacklog,
   homeLensTools,
   insideRetryWindow,
   isInside,
@@ -293,12 +292,6 @@ async function look($: EngineInterface, { refreshed = '', force = false } = {}):
   }
 }
 
-// A refresh waits for something to compile: a session saved, feedback written or an inbox item dropped since the last
-// compile. One that can't be read holds the refresh, which would fail at the same read.
-async function backlogWaiting($: EngineInterface): Promise<boolean> {
-  return runCli($, ['compile', 'status']).then(hasBacklog, () => false);
-}
-
 // When this process last started a brain refresh, and whether that start was the one retry an unfinished refresh gets:
 // a refresh is tried once per window and once more if it never finished, not on every tick.
 let refreshTry = { at: 0, isRetry: false };
@@ -491,7 +484,8 @@ async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
   const lastTryUnfinished = refreshTry.at > refreshedMs(status);
   const mayTry = !insideRetryWindow(refreshTry.at, now) || (lastTryUnfinished && !refreshTry.isRetry);
   await ticked($, status, now);
-  if (status.refreshDue && mayTry && (await backlogWaiting($))) {
+  // The status says why a refresh is due, from what waits to compile; with nothing to compile it never is.
+  if (status.refreshDue && mayTry) {
     await refresh($, now, status);
     return;
   }
@@ -617,7 +611,12 @@ async function ended($: EngineInterface, kind: RunKind, reason: string, answer: 
   }
   await note($, answered ? { at: now, kind, text: line } : { at: now, kind: 'stopped', text: `the ${RUN_WORDS[kind]} stopped (${reason})` });
   if (kind === 'refresh') {
-    $.clock.after(0, () => void look($, answered ? { refreshed: line } : { force: true }));
+    // The brain's own cards come from code once it is fresh, then the responsibilities that waited for it start.
+    $.clock.after(0, async () => {
+      await runCli($, ['heartbeat', 'cards']).catch(() => undefined);
+      armDue($, 0);
+      void look($, answered ? { refreshed: line } : { force: true });
+    });
     return;
   }
   $.clock.after(0, async () => {

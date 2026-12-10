@@ -235,7 +235,10 @@ const cliAnswer = (host: FakeMachine, args: string): { value: ProcessRunResult }
     );
   }
   if (args.startsWith('heartbeat status --json')) {
-    const { showing, heartbeat, refreshedAt = '', refreshDue = false } = host.status;
+    const { showing, heartbeat, refreshedAt = '' } = host.status;
+    // As the CLI decides it: a refresh is due only with something to compile, and a backlog it can't read holds it.
+    const backlog = host.failing.includes('compile status') ? 0 : Object.values(host.compilePending).reduce((sum, count) => sum + count, 0);
+    const refreshDue = host.status.refreshDue === true && backlog > 0;
     const notes = { cap: 3, room: host.notesRoom ?? 0, today: 3 - (host.notesRoom ?? 0), scout: host.notesScout ?? true, web: host.notesWeb ?? true };
     return ran(
       0,
@@ -275,7 +278,9 @@ const cliAnswer = (host: FakeMachine, args: string): { value: ProcessRunResult }
     return ran(0, JSON.stringify(host.responsibilities.agents));
   }
   if (host.responsibilities && args === 'responsibility due') {
-    return ran(0, JSON.stringify(host.responsibilities.due));
+    const backlog = Object.values(host.compilePending).reduce((sum, count) => sum + count, 0);
+    const due = host.responsibilities.due;
+    return ran(0, JSON.stringify({ ...(typeof due === 'object' ? due : {}), refreshFirst: host.status.refreshDue === true && backlog > 0 }));
   }
   if (host.responsibilities && args.startsWith('responsibility brief ')) {
     return ran(0, `The task for ${args.slice('responsibility brief '.length).split(' ')[0]}.`);

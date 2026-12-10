@@ -6,14 +6,13 @@ import { canScout, readPublic } from '@/notes/brief';
 import { notesProblem, readNotes } from '@/notes/ledger';
 import { DAILY_CAP, notesOn, roomToday } from '@/notes/rules';
 import { proposalsText } from '@/proposals/command';
-import { ledgerProblem, readProposalLedger } from '@/proposals/ledger';
-import { showingNow } from '@/proposals/rules';
+import { ledgerProblem, readProposalLedger, writeProposalLedger } from '@/proposals/ledger';
+import { showingNow, swapProposals, type ProposalInput } from '@/proposals/rules';
 import { recentSessions } from '@/sessions/recent';
 import { readCadence } from '@/shared/cadence';
 import { todayDate } from '@/shared/date';
 import { env } from '@/shared/env';
-import { CLI_COMMAND } from '@/shared/naming';
-import { syncRunning } from '@/shared/sync-lock';
+import { CLI_COMMAND, pluginName } from '@/shared/naming';
 import { flagOf } from '@/shared/utils';
 import { buildWork } from '@/work/build';
 import type { Work } from '@/work/model';
@@ -22,12 +21,14 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { digestOf, fingerprintOf, lookBrief, lookMethod, proposalsExtension, refreshTask, type RepoWaiting } from './brief';
 import { heartbeatProblem, readHeartbeat, writeHeartbeat } from './ledger';
-import { DEFAULT_EVERY_MINUTES, lastRefreshed, parseEvery, refreshDue, released } from './rules';
+import { refreshNow } from './refresh';
+import { DEFAULT_EVERY_MINUTES, parseEvery, released } from './rules';
 import { pickTidy, readAudit } from './tidy';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} heartbeat <command>`,
-  `  status [--json]                            Who the heartbeat is, the brain's last refresh, and the proposals showing and the room for notes`,
+  `  status [--json]                            Who the heartbeat is, the brain's last refresh and why one is due, and the proposals showing and the room for notes`,
+  `  cards                                      Add the brain's own proposals (a stale full sync, the audit's tidy-up), after a refresh`,
   `  bind --owner=<token> [--every=<duration>]  Make that session the heartbeat (every 55m unless set)`,
   `  release --owner=<token>                    End that session's heartbeat, if it still holds it`,
   `  off                                        No heartbeat`,
@@ -44,7 +45,7 @@ const scoutable = (): boolean => {
 };
 
 // An unreadable record fails the status, so the heartbeat's tick skips and keeps its clock instead of seeing none.
-const status = (args: readonly string[]): number => {
+const status = async (args: readonly string[]): Promise<number> => {
   const problem = heartbeatProblem() || ledgerProblem();
   if (problem) {
     console.error(problem);
@@ -54,14 +55,13 @@ const status = (args: readonly string[]): number => {
   const now = new Date();
   const proposals = readProposalLedger();
   const notes = readNotes();
-  const cadence = readCadence();
-  const refreshedAt = lastRefreshed(cadence.sync, cadence['brain-refresh']);
+  const { refreshedAt, why: refreshWhy } = await refreshNow(now);
   const view = {
     heartbeat: beat,
     timezone: TIMEZONE,
     refreshedAt,
-    // A sync or refresh running in another session is doing the refresh's work already.
-    refreshDue: refreshDue(refreshedAt, now) && !syncRunning(now.getTime()),
+    refreshDue: refreshWhy !== '',
+    refreshWhy,
     proposals: { showing: showingNow(proposals, now).length },
     notes: {
       cap: DAILY_CAP,
@@ -221,6 +221,56 @@ const brief = async (args: readonly string[]): Promise<number> => {
 /**
  * `heartbeat …`: the CLI over the session that keeps the home's work coming. Returns the process exit code.
  */
+const SYNC_OVERDUE_DAYS = 3;
+
+/** The card for a full sync gone stale: its interviews, goals and briefings wait for the operator, which a refresh doesn't do. */
+export const syncCard = (lastSync: string, now: Date): ProposalInput | null => {
+  const days = lastSync ? Math.floor((now.getTime() - Date.parse(lastSync)) / 86_400_000) : Infinity;
+  if (days < SYNC_OVERDUE_DAYS) {
+    return null;
+  }
+  return {
+    source: 'sync',
+    title: 'Run the full sync',
+    trigger: lastSync ? `The last full sync ran ${days} days ago` : 'No full sync has run yet',
+    quote: '',
+    detail: 'Runs the sync: the interviews, goals and briefings waiting for you, then the dashboards.',
+    reach: 'Writes the brain, the dashboards and reports; sends nothing.',
+    estimate: '15m',
+    due: '',
+    folder: FOLDERS.HOME,
+    prompt: `Run /${pluginName()}:sync end to end, then stop and show me what needs me.`
+  };
+};
+
+/**
+ * The brain's own cards, after a refresh: a full sync gone stale and the one tidy-up the brain audit picks. Written by
+ * code under the \`brain\` badge, and the sync card retired once a sync has run.
+ */
+const brainCards = (): number => {
+  const problem = ledgerProblem();
+  if (problem) {
+    console.error(problem);
+    return 1;
+  }
+  const now = new Date();
+  const ledger = readProposalLedger();
+  const sync = syncCard(readCadence().sync ?? '', now);
+  const tidy = pickTidy(ledger.proposals, readAudit);
+  const stale = sync
+    ? []
+    : ledger.proposals
+        .filter((proposal) => proposal.responsibility === 'brain' && proposal.source === 'sync' && proposal.state === 'waiting')
+        .map(({ id }) => ({ id, reason: 'a sync has run since' }));
+  const result = swapProposals(ledger, [sync, tidy].filter((card): card is ProposalInput => card !== null), stale, now, 'brain');
+  if (result.added.length || result.retired.length) {
+    writeProposalLedger(result.ledger);
+    publish();
+  }
+  console.log(JSON.stringify({ added: result.added.map(({ title }) => title), retired: result.retired.map(({ title }) => title) }));
+  return 0;
+};
+
 export const runHeartbeatCommand = (command: string | undefined, args: readonly string[]): number | Promise<number> => {
   if (command === 'status') {
     return status(args);
@@ -233,6 +283,9 @@ export const runHeartbeatCommand = (command: string | undefined, args: readonly 
   }
   if (command === 'brief') {
     return brief(args);
+  }
+  if (command === 'cards') {
+    return brainCards();
   }
   if (command === 'off') {
     readHeartbeat();
