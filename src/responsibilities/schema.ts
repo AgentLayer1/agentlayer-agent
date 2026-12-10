@@ -1,0 +1,301 @@
+import { splitFrontmatter } from '@/knowledge/utils';
+import { isRecord } from '@/shared/json-block';
+import { readFileSync } from 'node:fs';
+import { basename } from 'node:path';
+
+export const RESPONSIBILITY_STATUS = {
+  proposed: 'proposed',
+  pilot: 'pilot',
+  active: 'active',
+  paused: 'paused',
+  retired: 'retired'
+} as const;
+export type ResponsibilityStatus = (typeof RESPONSIBILITY_STATUS)[keyof typeof RESPONSIBILITY_STATUS];
+
+export const ENGAGE = { silent: 'silent', onChange: 'on-change', always: 'always' } as const;
+export type Engage = (typeof ENGAGE)[keyof typeof ENGAGE];
+
+/** The outward actions a home can grant one responsibility; the guard knows each one, so nothing else can be granted. */
+export const GRANT = { commitInWorktree: 'git-commit-in-worktree', reviewDraft: 'github_review_draft' } as const;
+export type Grant = (typeof GRANT)[keyof typeof GRANT];
+
+export const RUN_CONTEXT = { home: 'home', lean: 'lean' } as const;
+export type RunContext = (typeof RUN_CONTEXT)[keyof typeof RUN_CONTEXT];
+
+export const LAYER = { home: 'home', plugin: 'plugin', builtin: 'builtin' } as const;
+export type LayerKind = (typeof LAYER)[keyof typeof LAYER];
+
+const MODELS = ['haiku', 'sonnet', 'opus'] as const;
+const NOTIFY_ADAPTERS = ['cmux', 'mac'] as const;
+
+export type Scalar = string | number | boolean;
+export type FlatValue = Scalar | readonly Scalar[];
+export type Fields = Readonly<Record<string, FlatValue>>;
+
+export interface Layer {
+  readonly kind: LayerKind;
+  readonly path: string;
+}
+
+export interface LayerFile extends Layer {
+  readonly fields: Fields;
+  readonly body: string;
+  readonly errors: readonly string[];
+}
+
+export interface Agreement {
+  readonly name: string;
+  readonly title: string;
+  readonly owns: string;
+  readonly status: ResponsibilityStatus;
+  readonly schedule: string;
+  readonly scheduleText: string;
+  readonly until?: string;
+  readonly review?: string;
+  readonly engage: Engage;
+  readonly notify: readonly string[];
+  readonly tools: readonly string[];
+  readonly grants: readonly Grant[];
+  readonly commands: readonly string[];
+  readonly doneWhen: string;
+  readonly context: RunContext;
+  readonly model?: string;
+  readonly staleAfterMinutes: number;
+  readonly runsPerDay: number;
+  readonly maxItemsPerRun?: number;
+  readonly timeoutMinutes: number;
+  readonly session?: string;
+  readonly settings: Fields;
+  readonly instructions: string;
+  readonly layers: readonly Layer[];
+}
+
+export type Loaded =
+  | { readonly kind: 'valid'; readonly agreement: Agreement; readonly warnings: readonly string[] }
+  | {
+      readonly kind: 'invalid';
+      readonly name: string;
+      readonly errors: readonly string[];
+      readonly warnings: readonly string[];
+      readonly layers: readonly Layer[];
+    };
+
+/** The agreement's own keys; any other flat key is a setting handed to the run, and these two are bookkeeping. */
+const AGREEMENT_KEYS = [
+  'title',
+  'owns',
+  'status',
+  'schedule',
+  'schedule-text',
+  'until',
+  'review',
+  'engage',
+  'notify',
+  'tools',
+  'grants',
+  'commands',
+  'done-when',
+  'context',
+  'model',
+  'stale-after',
+  'runs-per-day',
+  'max-items-per-run',
+  'timeout',
+  'session'
+] as const;
+const BOOKKEEPING_KEYS = ['created', 'updated'];
+
+export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/;
+const CRON_FIELD = /^[0-9*,/-]+$/;
+const EVERY = /^every\s+(\d+\s*[mhd])$/i;
+const DURATION = /^(\d+)\s*(m|h|d)$/i;
+const MIN_EVERY_MINUTES = 15;
+const MAX_TIMEOUT_MINUTES = 60;
+const DEFAULTS = { staleAfter: '3d', runsPerDay: 4, timeout: '15m' } as const;
+
+const isScalar = (value: unknown): value is Scalar =>
+  typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+
+const flatten = (raw: Record<string, unknown>): { fields: Fields; errors: string[] } =>
+  Object.entries(raw).reduce<{ fields: Record<string, FlatValue>; errors: string[] }>(
+    (acc, [key, value]) => {
+      if (value === null || value === undefined) {
+        return acc;
+      }
+      if (isScalar(value)) {
+        return { ...acc, fields: { ...acc.fields, [key]: value } };
+      }
+      if (Array.isArray(value) && value.every(isScalar)) {
+        return { ...acc, fields: { ...acc.fields, [key]: value } };
+      }
+      return { ...acc, errors: [...acc.errors, `${key}: frontmatter values are flat (text, numbers, booleans or a list of them)`] };
+    },
+    { fields: {}, errors: [] }
+  );
+
+/** One layer's file: its frontmatter as flat fields and its body. A file that can't be read or parsed carries why. */
+export const readLayerFile = (path: string, kind: LayerKind): LayerFile => {
+  const text = (() => {
+    try {
+      return readFileSync(path, 'utf-8');
+    } catch (error) {
+      return error instanceof Error ? error : new Error(String(error));
+    }
+  })();
+  if (text instanceof Error) {
+    return { kind, path, fields: {}, body: '', errors: [`can't read ${basename(path)}: ${text.message}`] };
+  }
+  const { frontmatter, body } = splitFrontmatter(text);
+  const yaml = frontmatter.replace(/^---\r?\n/, '').replace(/\r?\n---\r?\n?$/, '');
+  const parsed: unknown = (() => {
+    try {
+      return yaml.trim() ? Bun.YAML.parse(yaml) : {};
+    } catch (error) {
+      return error instanceof Error ? error : new Error(String(error));
+    }
+  })();
+  if (parsed instanceof Error) {
+    return { kind, path, fields: {}, body: body.trim(), errors: [`frontmatter isn't valid YAML: ${parsed.message}`] };
+  }
+  if (!isRecord(parsed)) {
+    return { kind, path, fields: {}, body: body.trim(), errors: ['frontmatter must be a set of keys'] };
+  }
+  const { fields, errors } = flatten(parsed);
+  return { kind, path, fields, body: body.trim(), errors };
+};
+
+/** Minutes in `15m`, `2h` or `3d`; null when it isn't one. */
+export const durationMinutes = (text: string): number | null => {
+  const match = DURATION.exec(text.trim());
+  if (!match) {
+    return null;
+  }
+  const amount = Number(match[1]);
+  const unit = (match[2] ?? 'm').toLowerCase();
+  return unit === 'd' ? amount * 24 * 60 : unit === 'h' ? amount * 60 : amount;
+};
+
+/** Why a schedule can't run, or null: `every <duration>` of at least 15 minutes, or five cron fields. */
+export const scheduleProblem = (schedule: string): string | null => {
+  const every = EVERY.exec(schedule.trim());
+  if (every) {
+    const minutes = durationMinutes(every[1] ?? '');
+    return minutes !== null && minutes >= MIN_EVERY_MINUTES ? null : `schedule: every runs at most every ${MIN_EVERY_MINUTES} minutes`;
+  }
+  const cron = schedule.trim().split(/\s+/);
+  return cron.length === 5 && cron.every((field) => CRON_FIELD.test(field))
+    ? null
+    : 'schedule: use five cron fields ("0 9 * * 1-5") or "every 2h"';
+};
+
+const text = (fields: Fields, key: string): string => {
+  const value = fields[key];
+  return isScalar(value) ? String(value).trim() : '';
+};
+
+const list = (fields: Fields, key: string): string[] => {
+  const value = fields[key];
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean);
+  }
+  return isScalar(value) && String(value).trim() ? [String(value).trim()] : [];
+};
+
+const oneOf = <T extends string>(choices: readonly T[], value: string): value is T => (choices as readonly string[]).includes(value);
+
+const wholeNumber = (fields: Fields, key: string): { value?: number; error?: string } => {
+  const raw = fields[key];
+  if (raw === undefined) {
+    return {};
+  }
+  return typeof raw === 'number' && Number.isInteger(raw) && raw >= 1
+    ? { value: raw }
+    : { error: `${key}: a whole number of at least 1` };
+};
+
+/**
+ * The agreement a responsibility's merged fields describe, or every reason they don't. A responsibility only runs as
+ * `pilot` or `active`, so those statuses add what a run needs: a schedule, a done-when, instructions, and (active) a review date.
+ */
+export const validate = (name: string, fields: Fields, body: string, layers: readonly Layer[], warnings: readonly string[] = []): Loaded => {
+  const statusText = text(fields, 'status') || RESPONSIBILITY_STATUS.proposed;
+  const engageText = text(fields, 'engage') || ENGAGE.onChange;
+  const contextText = text(fields, 'context') || RUN_CONTEXT.home;
+  const model = text(fields, 'model');
+  const schedule = text(fields, 'schedule');
+  const until = text(fields, 'until');
+  const review = text(fields, 'review');
+  const notify = list(fields, 'notify');
+  const grants = list(fields, 'grants');
+  const staleAfter = durationMinutes(text(fields, 'stale-after') || DEFAULTS.staleAfter);
+  const timeout = durationMinutes(text(fields, 'timeout') || DEFAULTS.timeout);
+  const runsPerDay = wholeNumber(fields, 'runs-per-day');
+  const maxItems = wholeNumber(fields, 'max-items-per-run');
+  const status = oneOf(Object.values(RESPONSIBILITY_STATUS), statusText) ? statusText : null;
+  const engage = oneOf(Object.values(ENGAGE), engageText) ? engageText : null;
+  const context = oneOf(Object.values(RUN_CONTEXT), contextText) ? contextText : null;
+  const knownGrants = grants.filter((grant): grant is Grant => oneOf(Object.values(GRANT), grant));
+  const runnable = status === RESPONSIBILITY_STATUS.pilot || status === RESPONSIBILITY_STATUS.active;
+
+  const errors = [
+    NAME_PATTERN.test(name) ? '' : `name: "${name}" must be lowercase letters, digits and hyphens`,
+    text(fields, 'title') ? '' : 'title: required',
+    text(fields, 'owns') ? '' : 'owns: required, one sentence saying the outcome owned',
+    status ? '' : `status: one of ${Object.values(RESPONSIBILITY_STATUS).join(', ')}`,
+    runnable && !schedule ? 'schedule: required to run' : '',
+    schedule ? (scheduleProblem(schedule) ?? '') : '',
+    runnable && !text(fields, 'done-when') ? 'done-when: required to run' : '',
+    runnable && !body ? 'instructions: the file needs a body saying how to do the job' : '',
+    status === RESPONSIBILITY_STATUS.active && !review ? 'review: required while active (a date to look at it again)' : '',
+    review && !ISO_DATE.test(review) ? 'review: an ISO date (2027-01-10)' : '',
+    until && !ISO_DATE.test(until) ? 'until: an ISO date or date-time' : '',
+    engage ? '' : `engage: one of ${Object.values(ENGAGE).join(', ')}`,
+    context ? '' : `context: one of ${Object.values(RUN_CONTEXT).join(', ')}`,
+    !model || oneOf(MODELS, model) ? '' : `model: one of ${MODELS.join(', ')}`,
+    ...notify.filter((adapter) => !oneOf(NOTIFY_ADAPTERS, adapter)).map((adapter) => `notify: "${adapter}" isn't one of ${NOTIFY_ADAPTERS.join(', ')}`),
+    ...grants.filter((grant) => !oneOf(Object.values(GRANT), grant)).map((grant) => `grants: "${grant}" isn't a grant the guard knows (${Object.values(GRANT).join(', ')})`),
+    staleAfter === null ? 'stale-after: a duration like 3d, 12h or 90m' : '',
+    timeout === null ? 'timeout: a duration like 15m or 1h' : '',
+    timeout !== null && (timeout < 1 || timeout > MAX_TIMEOUT_MINUTES) ? `timeout: between 1 and ${MAX_TIMEOUT_MINUTES} minutes` : '',
+    runsPerDay.error ?? '',
+    maxItems.error ?? ''
+  ].filter(Boolean);
+
+  if (errors.length > 0 || !status || !engage || !context) {
+    return { kind: 'invalid', name, errors, warnings, layers };
+  }
+  const settings = Object.fromEntries(
+    Object.entries(fields).filter(([key]) => !oneOf(AGREEMENT_KEYS, key) && !BOOKKEEPING_KEYS.includes(key))
+  );
+  return {
+    kind: 'valid',
+    warnings,
+    agreement: {
+      name,
+      title: text(fields, 'title'),
+      owns: text(fields, 'owns'),
+      status,
+      schedule,
+      scheduleText: text(fields, 'schedule-text'),
+      ...(until ? { until } : {}),
+      ...(review ? { review } : {}),
+      engage,
+      notify,
+      tools: list(fields, 'tools'),
+      grants: knownGrants,
+      commands: list(fields, 'commands'),
+      doneWhen: text(fields, 'done-when'),
+      context,
+      ...(model ? { model } : {}),
+      staleAfterMinutes: staleAfter ?? 0,
+      runsPerDay: runsPerDay.value ?? DEFAULTS.runsPerDay,
+      ...(maxItems.value ? { maxItemsPerRun: maxItems.value } : {}),
+      timeoutMinutes: timeout ?? 0,
+      ...(text(fields, 'session') ? { session: text(fields, 'session') } : {}),
+      settings,
+      instructions: body,
+      layers
+    }
+  };
+};

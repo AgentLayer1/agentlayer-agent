@@ -1,0 +1,139 @@
+import { describe, expect, test } from 'bun:test';
+import { applyRunEnd, EMPTY_STATE, mayRun, readOutcome, termOf, type ResponsibilityState } from '@/responsibilities/rules';
+import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
+
+const agreementOf = (fields: Fields = {}): Agreement => {
+  const loaded = validate(
+    'my-prs',
+    {
+      title: 'Comments on my PRs',
+      owns: 'Every comment gets an answer',
+      status: 'active',
+      schedule: 'every 2h',
+      review: '2027-01-10',
+      'done-when': 'Every thread answered',
+      ...fields
+    },
+    'Do the job.',
+    []
+  );
+  if (loaded.kind !== 'valid') {
+    throw new Error(loaded.errors.join('; '));
+  }
+  return loaded.agreement;
+};
+
+const AT = '2026-12-10T09:00:00+08:00';
+const DAY = '2026-12-10';
+const run = (answer: string, at = AT) => ({ answer, at, day: at.slice(0, 10) });
+
+describe('readOutcome', () => {
+  test('reads the last line as its outcome, ignoring markdown emphasis', () => {
+    expect(readOutcome('Work done.\n\n**changed: 2 threads answered on #412**')).toEqual({
+      outcome: 'changed',
+      text: '2 threads answered on #412'
+    });
+    expect(readOutcome('needs-you: push 2 commits on #412, then submit the pending review')).toEqual({
+      outcome: 'needs-you',
+      text: 'push 2 commits on #412, then submit the pending review'
+    });
+  });
+
+  test('a missing or malformed line is an error that says what came back', () => {
+    expect(readOutcome('').outcome).toBe('error');
+    expect(readOutcome('All good, nothing to do').text).toContain('no outcome line; it ended: All good');
+  });
+});
+
+describe('applyRunEnd', () => {
+  test('on-change notifies a changed line once, not its repeat', () => {
+    const agreement = agreementOf();
+    const first = applyRunEnd(EMPTY_STATE, agreement, run('changed: 2 threads answered'));
+    expect([first.notify, first.report]).toEqual([true, true]);
+    const repeat = applyRunEnd(first.state, agreement, run('changed: 2 threads answered'));
+    expect([repeat.notify, repeat.report]).toEqual([false, true]);
+  });
+
+  test('silent never notifies a change, always notifies every one', () => {
+    expect(applyRunEnd(EMPTY_STATE, agreementOf({ engage: 'silent' }), run('changed: x')).notify).toBe(false);
+    const always = agreementOf({ engage: 'always' });
+    const first = applyRunEnd(EMPTY_STATE, always, run('changed: x'));
+    expect(applyRunEnd(first.state, always, run('changed: x')).notify).toBe(true);
+  });
+
+  test('needs-you and error always notify and report, even when silent', () => {
+    const silent = agreementOf({ engage: 'silent' });
+    expect(applyRunEnd(EMPTY_STATE, silent, run('needs-you: push 2 commits')).notify).toBe(true);
+    expect(applyRunEnd(EMPTY_STATE, silent, run('garbled')).notify).toBe(true);
+    expect(applyRunEnd(EMPTY_STATE, silent, run('garbled')).state.state).toBe('error');
+  });
+
+  test('quiet neither notifies nor reports', () => {
+    const quiet = applyRunEnd(EMPTY_STATE, agreementOf(), run('quiet: nothing owed'));
+    expect([quiet.notify, quiet.report, quiet.state.state]).toEqual([false, false, 'idle']);
+  });
+
+  test("a pilot's first run always reaches the operator, a later quiet one doesn't", () => {
+    const pilot = agreementOf({ status: 'pilot' });
+    const first = applyRunEnd(EMPTY_STATE, pilot, run('quiet: nothing owed'));
+    expect(first.notify).toBe(true);
+    expect(applyRunEnd(first.state, pilot, run('quiet: nothing owed')).notify).toBe(false);
+  });
+
+  test('waiting stays silent and keeps its start while the reason is the same; a new reason restarts it', () => {
+    const agreement = agreementOf({ 'stale-after': '3d' });
+    const first = applyRunEnd(EMPTY_STATE, agreement, run('waiting: CI on #412'));
+    expect([first.notify, first.report, first.state.state]).toEqual([false, false, 'waiting']);
+    const later = applyRunEnd(first.state, agreement, run('waiting: CI on #412', '2026-12-11T09:00:00+08:00'));
+    expect(later.state.waitingSince).toBe(AT);
+    const other = applyRunEnd(later.state, agreement, run('waiting: author on #398', '2026-12-11T10:00:00+08:00'));
+    expect(other.state.waitingSince).toBe('2026-12-11T10:00:00+08:00');
+  });
+
+  test('a wait past stale-after becomes needs-you, notifies, and says since when', () => {
+    const agreement = agreementOf({ 'stale-after': '3d' });
+    const first = applyRunEnd(EMPTY_STATE, agreement, run('waiting: CI on #412'));
+    const stale = applyRunEnd(first.state, agreement, run('waiting: CI on #412', '2026-12-13T09:00:00+08:00'));
+    expect(stale.state.state).toBe('needs-you');
+    expect([stale.notify, stale.report]).toEqual([true, true]);
+    expect(stale.line).toBe('still waiting on CI on #412 since 2026-12-10');
+  });
+
+  test('history keeps the newest 20 runs and today counts restart on a new day', () => {
+    const agreement = agreementOf();
+    const many = Array.from({ length: 25 }).reduce<ResponsibilityState>(
+      (state) => applyRunEnd(state, agreement, run('quiet: nothing')).state,
+      EMPTY_STATE
+    );
+    expect(many.history).toHaveLength(20);
+    expect(many.runsToday).toBe(25);
+    expect(applyRunEnd(many, agreement, run('quiet: nothing', '2026-12-11T09:00:00+08:00')).state.runsToday).toBe(1);
+  });
+});
+
+describe('mayRun', () => {
+  test('runs within both caps, and only when pilot or active', () => {
+    const agreement = agreementOf({ 'runs-per-day': 2 });
+    const twice: ResponsibilityState = { ...EMPTY_STATE, day: DAY, runsToday: 2 };
+    expect(mayRun(agreement, EMPTY_STATE, 0, 24, DAY)).toEqual({ ok: true });
+    expect(mayRun(agreement, twice, 0, 24, DAY)).toEqual({ ok: false, skip: 'cap' });
+    expect(mayRun(agreement, twice, 0, 24, '2026-12-11')).toEqual({ ok: true });
+    expect(mayRun(agreement, EMPTY_STATE, 24, 24, DAY)).toEqual({ ok: false, skip: 'home-cap' });
+    expect(mayRun(agreementOf({ status: 'paused' }), EMPTY_STATE, 0, 24, DAY)).toEqual({ ok: false, skip: 'not-runnable' });
+  });
+});
+
+describe('termOf', () => {
+  test('running until review, then review due, then paused a week after', () => {
+    const agreement = agreementOf({ review: '2027-01-10' });
+    expect(termOf(agreement, '2027-01-10')).toBe('running');
+    expect(termOf(agreement, '2027-01-11')).toBe('review-due');
+    expect(termOf(agreement, '2027-01-17')).toBe('pause-for-review');
+  });
+
+  test('ends the day after until', () => {
+    const agreement = agreementOf({ until: '2026-12-12' });
+    expect(termOf(agreement, '2026-12-12')).toBe('running');
+    expect(termOf(agreement, '2026-12-13')).toBe('ended');
+  });
+});

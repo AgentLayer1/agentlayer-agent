@@ -1,0 +1,118 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import { loadAll, loadOne, type Roots } from '@/responsibilities/load';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const base = mkdtempSync(join(tmpdir(), 'responsibility-load-'));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+const rootsFor = (name: string): Roots => {
+  const roots = {
+    home: join(base, name, 'home'),
+    plugins: [join(base, name, 'team-a'), join(base, name, 'team-b')],
+    builtin: join(base, name, 'builtin')
+  };
+  [roots.home, ...roots.plugins, roots.builtin].forEach((dir) => mkdirSync(dir, { recursive: true }));
+  return roots;
+};
+
+const file = (dir: string, name: string, frontmatter: string, body = ''): void =>
+  writeFileSync(join(dir, `${name}.md`), `---\n${frontmatter}\n---\n${body}\n`);
+
+const SHIPPED = [
+  'title: Comments on my PRs',
+  'owns: Every review comment on my PRs gets a verified answer',
+  'status: proposed',
+  'schedule: "0 9 * * 1-5"',
+  'done-when: Every owed thread has a draft reply',
+  'grants: [github_review_draft]'
+].join('\n');
+
+describe('loadOne', () => {
+  test('a two-line home file switches on a shipped responsibility and keeps its instructions', () => {
+    const roots = rootsFor('switch-on');
+    file(roots.builtin, 'my-prs', SHIPPED, 'Shipped instructions.');
+    file(roots.home, 'my-prs', 'status: active\nreview: 2027-01-10');
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind).toBe('valid');
+    if (loaded?.kind !== 'valid') {
+      return;
+    }
+    expect(loaded.agreement.status).toBe('active');
+    expect(loaded.agreement.title).toBe('Comments on my PRs');
+    expect(loaded.agreement.instructions).toBe('Shipped instructions.');
+    expect(loaded.agreement.layers.map((layer) => layer.kind)).toEqual(['home', 'builtin']);
+  });
+
+  test('grants only come from the home: a shipped grant is dropped with a warning', () => {
+    const roots = rootsFor('grants');
+    file(roots.builtin, 'my-prs', SHIPPED, 'Shipped instructions.');
+    file(roots.home, 'my-prs', 'status: active\nreview: 2027-01-10');
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.grants : null).toEqual([]);
+    expect(loaded?.warnings[0]).toContain("grants are ignored outside the home's own file");
+  });
+
+  test('the home grants by restating them', () => {
+    const roots = rootsFor('home-grants');
+    file(roots.builtin, 'my-prs', SHIPPED, 'Shipped instructions.');
+    file(roots.home, 'my-prs', 'status: active\nreview: 2027-01-10\ngrants: [github_review_draft]');
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.grants : null).toEqual(['github_review_draft']);
+  });
+
+  test("the highest layer with a body wins whole; a team plugin's body beats the shipped one", () => {
+    const roots = rootsFor('body');
+    file(roots.builtin, 'my-prs', SHIPPED, 'Shipped instructions.');
+    file(roots.plugins[0] ?? '', 'my-prs', 'schedule: every 2h', 'Team instructions.');
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind === 'valid' ? [loaded.agreement.instructions, loaded.agreement.schedule] : null).toEqual([
+      'Team instructions.',
+      'every 2h'
+    ]);
+  });
+
+  test('two team plugins with one name: the first is used and the other is named in a warning', () => {
+    const roots = rootsFor('shadow');
+    file(roots.plugins[0] ?? '', 'triage', 'title: A\nowns: First');
+    file(roots.plugins[1] ?? '', 'triage', 'title: B\nowns: Second');
+    const loaded = loadOne(roots, 'triage');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.title : null).toBe('A');
+    expect(loaded?.warnings[0]).toContain('ships a responsibility of the same name');
+  });
+
+  test("a layer that can't be parsed makes the responsibility invalid, naming the file", () => {
+    const roots = rootsFor('broken');
+    file(roots.home, 'broken', 'title: [unclosed');
+    const loaded = loadOne(roots, 'broken');
+    expect(loaded?.kind).toBe('invalid');
+    expect(loaded?.kind === 'invalid' ? loaded.errors[0] : '').toContain("frontmatter isn't valid YAML");
+  });
+
+  test('a schedule croner refuses makes the responsibility invalid', () => {
+    const roots = rootsFor('bad-cron');
+    file(roots.home, 'late', 'title: Late\nowns: Something\nschedule: "61 9 * * *"');
+    const loaded = loadOne(roots, 'late');
+    expect(loaded?.kind === 'invalid' ? loaded.errors[0] : '').toStartWith('schedule:');
+  });
+
+  test('a name no layer has is null', () => {
+    expect(loadOne(rootsFor('none'), 'absent')).toBeNull();
+  });
+});
+
+describe('loadAll', () => {
+  test('lists every name across the layers once, in name order', () => {
+    const roots = rootsFor('all');
+    file(roots.builtin, 'brain', 'title: Brain\nowns: The brain stays compiled');
+    file(roots.home, 'brain', 'status: proposed');
+    file(roots.plugins[0] ?? '', 'triage', 'title: Triage\nowns: Tickets get sorted');
+    file(roots.home, 'alpha', 'title: Alpha\nowns: Something');
+    expect(loadAll(roots).map((loaded) => (loaded.kind === 'valid' ? loaded.agreement.name : loaded.name))).toEqual([
+      'alpha',
+      'brain',
+      'triage'
+    ]);
+  });
+});
