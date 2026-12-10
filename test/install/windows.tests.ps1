@@ -498,6 +498,8 @@ Test-Case '-Uninstall -List prints what AgentLayer put here, asks nothing and ch
   $machine = New-RemovalMachine
   $run = Invoke-Scenario $machine $all '$Uninstall = $true; $List = $true'
   Assert-Equal $run.Code 0
+  Assert-Contains $run.Out 'A list, not an uninstaller'
+  Assert-NotContains $run.Out 'A guide, not an installer'
   Assert-Contains $run.Out 'What AgentLayer put on this machine'
   Assert-NotContains $run.Out 'What would you like to do?'
   Assert-Equal (Get-ChangingCalls $run).Count 0

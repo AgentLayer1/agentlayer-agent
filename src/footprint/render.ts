@@ -5,7 +5,13 @@
 import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import { ANSI, paint, rgbEscape, stripAnsi } from '@/shared/ansi';
-import { BANNER_LINES, DEFAULT_AGENT_COLORS } from '@/shared/persona';
+import {
+  BANNER_LINES,
+  bannerTag,
+  DEFAULT_AGENT_COLORS,
+  DEFAULT_AGENT_EMOJI,
+  DEFAULT_AGENT_NAME
+} from '@/shared/persona';
 import { wrap } from '@/shared/text';
 import { countOf } from '@/shared/utils';
 import { tildifyHome, truncate } from '@/status/format';
@@ -18,7 +24,7 @@ export interface RenderOptions {
   width?: number;
   /** How a reader runs footprint here, for the line that points at --detail. */
   command?: string;
-  /** False where something above already drew the wordmark: the setup guide. */
+  /** False where a header above already drew the wordmark and said nothing is changed: the setup guide's. */
   banner?: boolean;
 }
 
@@ -44,8 +50,12 @@ const fit = (text: string, width: number): string => truncate(text, width).padEn
 /** The width a view draws to: the terminal's, kept between a readable minimum and a comfortable maximum. */
 const spanOf = ({ width }: RenderOptions): number => Math.min(Math.max(width ?? 120, 72), 120);
 
-/** The wordmark in orchid, as the session banner draws it. */
-const banner = (): string[] => BANNER_LINES.map((line) => `  ${paint(line.trimEnd(), ANSI.bold, BRAND)}`);
+/** The session banner and its tag, as the setup guide draws them, set flush with the text beneath. */
+const banner = (): string[] => [
+  ...BANNER_LINES.map((line) => `  ${paint(line.trim(), ANSI.bold, BRAND)}`),
+  `  ${paint(bannerTag(DEFAULT_AGENT_NAME, DEFAULT_AGENT_EMOJI), ANSI.bold, ACCENT)}`,
+  ''
+];
 
 interface Cell {
   text: string;
@@ -199,13 +209,14 @@ const counts = ({ homes, home, items }: Footprint): string => {
   return parts.map((part) => `${paint('●', BRAND)} ${part}`).join('   ');
 };
 
+// The setup guide's header has its own spacing and says nothing is changed, so without the banner the view opens on
+// its title.
 const head = (footprint: Footprint, { version, banner: drawn = true }: RenderOptions): string[] => [
-  '',
-  ...(drawn ? banner() : []),
+  ...(drawn ? ['', ...banner()] : []),
   `  ${paint('What AgentLayer put on this machine', ANSI.bold)}  ${paint(`· ${version}`, ANSI.dim)}`,
   '',
   `  ${counts(footprint)}`,
-  `  ${paint('This only lists. Nothing is changed.', ANSI.dim)}`
+  ...(drawn ? [`  ${paint('This only lists. Nothing is changed.', ANSI.dim)}`] : [])
 ];
 
 const tail = ({ home, remaining }: Footprint, span: number, next: string[]): string[] => [

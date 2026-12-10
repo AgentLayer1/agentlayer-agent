@@ -417,9 +417,10 @@ describe('footprint', () => {
     });
     const text = footprintText(gather(), { version: '9.9.9', color: false, width: 100, command: 'footprint' });
     const lines = text.split('\n');
-    expect(lines.slice(1, 4)).toEqual(BANNER_LINES.map((line) => `  ${line}`.trimEnd()));
-    expect(lines[4]).toBe('  What AgentLayer put on this machine  · 9.9.9');
-    expect(lines[6]).toBe('  ● 2 agents   ● 1 shared');
+    expect(lines.slice(1, 6)).toEqual([...BANNER_LINES.map((line) => `  ${line.trim()}`), '  ===OPPI=== 🐙', '']);
+    expect(lines[6]).toBe('  What AgentLayer put on this machine  · 9.9.9');
+    expect(lines[8]).toBe('  ● 2 agents   ● 1 shared');
+    expect(lines[9]).toBe('  This only lists. Nothing is changed.');
     expect(text).toMatch(/│ Held by +│ What +│ Ada │ Nova │ To remove +│/);
     expect(text).toMatch(
       /│ Claude Code │ The plugin, installed for its folder +│ {2}✓ {2}│ {2}· {3}│ run a command +│/
@@ -434,9 +435,11 @@ describe('footprint', () => {
 
   test('without the banner, the view opens on its title: the setup guide has drawn the wordmark already', () => {
     const { gather } = machine();
-    const lines = footprintText(gather(), { version: '9.9.9', color: false, banner: false }).split('\n');
-    expect(lines[1]).toBe('  What AgentLayer put on this machine  · 9.9.9');
-    expect(lines.some((line) => line.includes(BANNER_LINES[0].trim()))).toBe(false);
+    const text = footprintText(gather(), { version: '9.9.9', color: false, banner: false });
+    expect(text.split('\n')[0]).toBe('  What AgentLayer put on this machine  · 9.9.9');
+    expect(text).not.toContain(BANNER_LINES[0].trim());
+    expect(text).not.toContain('===OPPI===');
+    expect(text).not.toContain('This only lists.');
   });
 
   test('the detail view: every command, and the lines to delete under the file they are in', () => {

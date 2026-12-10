@@ -94,9 +94,15 @@ al_header() {
   else
     printf '  %s%sAgentLayer %s %s%s\n\n' "$C_BOLD" "$C_PRIMARY" "$G_DOT" "$1" "$C_RESET"
   fi
-  al_panel "A guide, not an installer" \
-    "Nothing here installs or changes anything by itself. It checks this $AL_MACHINE one step at a time and shows what to do: a link to the maker's own site, or a command for you to read, copy and run yourself. Nothing needs sudo." \
-    "Run it again any time. Finished steps are simply ticked."
+  if [[ $AL_GOAL == remove ]]; then
+    al_panel "A list, not an uninstaller" \
+      "Nothing here removes anything by itself. It lists what AgentLayer put on this $AL_MACHINE, then shows each command for you to run yourself. Your agents' folders stay unless you choose to delete one." \
+      "Run it again any time. What's gone is simply ticked."
+  else
+    al_panel "A guide, not an installer" \
+      "Nothing here installs or changes anything by itself. It checks this $AL_MACHINE one step at a time and shows what to do: a link to the maker's own site, or a command for you to read, copy and run yourself. Nothing needs sudo." \
+      "Run it again any time. Finished steps are simply ticked."
+  fi
   printf '\n'
 }
 
