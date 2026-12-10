@@ -11,7 +11,8 @@
  *   Reports    the agent's pins and newest reports by day
  *   Recent     the files the agent changed lately, by day
  *
- * The workspace you're in picks the agent; its dashboard, roadmap, heartbeats and folder end the Sessions search row.
+ * The workspace you're in picks the agent; its dashboard, roadmap and folder, then the Sessions | Heartbeats switch, end
+ * the Sessions search row.
  *
  * Open      cmux right-sidebar set custom agentlayer
  * Check     cmux sidebar validate agentlayer
@@ -79,16 +80,16 @@ const app = () => {
     const entry = path ? DATA.homes[path] : undefined;
     return path && entry?.schema === SCHEMA ? [{ path, entry }] : [];
   });
-  // Keyed by home, so the buttons follow the workspace. The heartbeat button swaps the sessions for that agent's
-  // responsibilities, and back.
+  // Keyed by home, so the buttons follow the workspace. The links come first, then the switch between the sessions and
+  // that agent's heartbeats, at the row's end as Projects and Goals are.
   const sessionTools = (shelf: ShelfSwitch) =>
     ForEach({ items: scoped, key: (item) => item.path }, (item) => {
       const { dashboard, roadmap, folder } = item().entry;
       return HStack({ spacing: 4 }, [
         toolIcon('square.grid.3x3', 'Dashboard', () => cmux('browser.tab.new', { url: `${dashboard}#today` })),
         ...(roadmap ? [toolIcon('map', 'Roadmap', () => cmux('browser.tab.new', { url: roadmap }))] : []),
-        ...(hasHeartbeats(() => item().path) ? [shelfSwitch(shelf)] : []),
-        ...folderButton(folder)
+        ...folderButton(folder),
+        ...(hasHeartbeats(() => item().path) ? [shelfSwitch(shelf)] : [])
       ]).fixedSize();
     });
 
@@ -103,7 +104,7 @@ const app = () => {
       ],
       page: DATA.open?.tab,
       searchTrailing: sessionTools,
-      shelves: [{ id: HEARTBEATS, placeholder: 'Search heartbeats…', view: heartbeatsShelf(current) }]
+      shelves: [{ id: HEARTBEATS, placeholder: 'Search…', view: heartbeatsShelf(current) }]
     }),
     Spacer()
   ]);
