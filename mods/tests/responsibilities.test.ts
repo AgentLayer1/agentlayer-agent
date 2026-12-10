@@ -44,6 +44,7 @@ describe('the responsibilities pane', () => {
     expect(drawn).toStartWith('Jobs the heartbeat keeps doing for you, on their own.|No heartbeat is running: /heartbeat in one tab starts it.');
     expect(drawn).toContain('|Waiting|◌|Own pr-reviews|waiting on CI on #214|');
     expect(drawn.indexOf('Own pr-reviews')).toBeLessThan(drawn.indexOf('Own tasks'));
+    expect(drawn, 'a proposed one says how to switch it on, not its title again').toContain('|Own pr-replies|off until you switch it on: open it, then p');
   });
 
   test('a name or a prefix opens its card, plain first, the tools and grants behind Details; Back goes to the list', async ($, on) => {

@@ -68,6 +68,9 @@ const clock = (iso: string | undefined, now: number): string => {
 const clip = (text: string, width: number): string => (text.length > width ? `${text.slice(0, Math.max(1, width - 1))}…` : text);
 
 const nowLine = (card: PaneCard, now: number): string => {
+  if (card.group === 'proposed') {
+    return 'off until you switch it on: open it, then p';
+  }
   const since = card.waitingSince ?? card.runningSince;
   return `${card.line}${since ? ` since ${clock(since, now)}` : ''}`;
 };

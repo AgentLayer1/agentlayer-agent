@@ -1118,6 +1118,15 @@ describe('brain refresh', () => {
     expect(band).toMatch(/brain refreshed (1h|2h) ago/);
   });
 
+  test("the band's count follows the cards a run added, before the next wake", async ($, on) => {
+    const { host } = await bound($, on);
+    await host.clock.advance(55 * MINUTE);
+    host.status.showing = 7;
+    await ended($, 'Proposed 2: Ship the fix; Close the test.');
+    await host.clock.settle();
+    expect(await drawnBand($)).toContain('7 proposals showing');
+  });
+
   test('a refresh that never finished is tried once more at the next wake, then waits out its window', async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;

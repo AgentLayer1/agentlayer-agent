@@ -4,6 +4,8 @@ import { loadAll, type Roots } from '@/responsibilities/load';
 import { nextDue } from '@/responsibilities/schedule';
 import { cardOf, sortCards, type ResponsibilityCard } from '@/responsibilities/view';
 import { todayDate } from '@/shared/date';
+import { env } from '@/shared/env';
+import { GROUP } from '../../mods/shared/lanes';
 
 /** Every responsibility's card, merged across its layers and joined with its state: the one read every surface uses. */
 export const gatherCards = (roots: Roots, now: Date = new Date(), stateDir: string = FOLDERS.RESPONSIBILITY_STATE): ResponsibilityCard[] => {
@@ -16,7 +18,13 @@ export const gatherCards = (roots: Roots, now: Date = new Date(), stateDir: stri
         loaded.kind === 'valid' && loaded.agreement.schedule
           ? nextDue(loaded.agreement.schedule, state, now)?.toISOString()
           : undefined;
-      return cardOf(loaded, state, day, due);
+      return scoutAsItIs(cardOf(loaded, state, day, due));
     })
   );
 };
+
+// The scout runs only while the home has notes on; with them off its card says so, not that it hasn't run yet.
+const scoutAsItIs = (card: ResponsibilityCard): ResponsibilityCard =>
+  card.handler === 'scout' && env('AGENT_NOTES_SCOUT') !== 'true' && (card.group === GROUP.active || card.group === GROUP.pilot)
+    ? { ...card, line: 'waits for notes: /agentlayer:configure-skills → Notes turns them on' }
+    : card;

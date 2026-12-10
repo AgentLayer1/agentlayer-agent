@@ -5,7 +5,18 @@ import { TURN_REASONS } from '../shared/turns';
 import type { AgentRules, ResponsibilityRun, RunnerState } from '../types';
 import { carriesEmail, carriesPrivateName } from '../shared/private-names';
 import { HEARTBEAT_AGENTS, type HeartbeatAgent } from './agents';
-import { ENGINE_TOOLS, MINUTE_MS, brainRefreshTools, closingLine, homeLensTools, isInside, isLate, leavesMachine, scoutTools } from './beat';
+import {
+  ENGINE_TOOLS,
+  MINUTE_MS,
+  brainRefreshTools,
+  closingLine,
+  homeLensTools,
+  isInside,
+  isLate,
+  leavesMachine,
+  parseStatus,
+  scoutTools
+} from './beat';
 import { note, runCli, workspacesNow } from './clock';
 
 /**
@@ -303,6 +314,14 @@ async function startOnce($: EngineInterface, name: string, force: boolean): Prom
   }
 }
 
+// The band's proposal count and the brain's last refresh, read again once a run changed them, not only at the next wake.
+async function recount($: EngineInterface): Promise<void> {
+  const status = parseStatus(await runCli($, ['heartbeat', 'status', '--json']).catch(() => ''));
+  if (status) {
+    await update($, beat, (current) => ({ ...current, showing: status.proposals.showing, refreshedAt: Date.parse(status.refreshedAt) || 0 }));
+  }
+}
+
 // The run's end can be reached twice at once (its turn completing as its timeout passes); the first to get here ends it.
 const finishing = new Set<string>();
 
@@ -335,9 +354,11 @@ async function finish($: EngineInterface, runId: string, answer: string, reason 
   finishing.delete(run.id);
   const line = `${run.name}: ${textField(result, 'line') ?? 'ended'}`;
   await note($, { at: now, kind: 'responsibility', text: line, outcome: textField(result, 'outcome') ?? 'error' });
-  // A heartbeat job's work (the tasks summary, its cards) shows on the dashboard, which no other redraw rebuilds.
+  // A heartbeat job's work (the tasks summary, its cards) shows on the dashboard, which no other redraw rebuilds, and in
+  // the band's count.
   if (run.handler) {
     await runCli($, ['dashboard']).catch(() => undefined);
+    await recount($);
   }
   // Asked for with /heartbeat now in another session, where no band shows it.
   if ((await read($, beat)).isHeartbeat !== true) {
@@ -635,6 +656,7 @@ async function endHeartbeatRun($: EngineInterface, run: ResponsibilityRun, reaso
   await note($, reason === 'answer' ? { at: now, kind: 'refresh', text: line } : { at: now, kind: 'stopped', text: stopped });
   $.clock.after(0, async () => {
     await runCli($, ['heartbeat', 'cards']).catch(() => undefined);
+    await recount($);
     armDue($, 0);
     await runOnWake($, 'tasks', true);
   });
