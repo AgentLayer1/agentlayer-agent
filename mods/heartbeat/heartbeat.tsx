@@ -518,10 +518,16 @@ async function heartbeat($: EngineInterface, args: string): Promise<string> {
   const every = ask.every ? [`--every=${ask.every}`] : [];
   const text = await said($, ['heartbeat', 'bind', `--owner=${await ownerOf($)}`, ...every]);
   const bound = await arm($);
-  if (bound) {
-    $.clock.after(0, () => void wake($, { force: true }));
+  if (!bound) {
+    return text;
   }
-  return `${text}${bound ? `${notesHint($.plugin.name, bound.notes)} Looking at the tasks now.` : ''}`;
+  // The first wake is a wake like any other: a brain that needs refreshing is refreshed first, then the tasks job.
+  const now = await $.clock.now();
+  const first = bound.refreshDue
+    ? { start: () => void refresh($, now, bound, true), says: `Refreshing the brain first (${bound.refreshWhy}), then looking at the tasks.` }
+    : { start: () => void wake($, { force: true }), says: 'Looking at the tasks now.' };
+  $.clock.after(0, first.start);
+  return `${text}${notesHint($.plugin.name, bound.notes)} ${first.says}`;
 }
 
 const isHeartbeatType = ($: EngineInterface, type: string): boolean =>

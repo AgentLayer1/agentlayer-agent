@@ -1004,7 +1004,7 @@ describe('renderDashboardHtml', () => {
     );
     const proposed = cardOf(agreement('pr-reviews', { status: 'proposed' }), EMPTY_STATE, '2026-06-11');
     const html = renderDashboardHtml(makeSnapshot({ responsibilities: [waiting, proposed] }));
-    const page = html.slice(html.indexOf('data-page="responsibilities"'), html.indexOf('data-page="capabilities"'));
+    const page = html.slice(html.indexOf('data-page="heartbeats"'), html.indexOf('data-page="reports"'));
     expect(page).toContain('<h3 class="group">Waiting · 1</h3>');
     expect(page).toContain('waiting on your push of 9284312 since 09:30');
     expect(page).toContain('next 12:30');

@@ -41,22 +41,25 @@ describe('the responsibilities pane', () => {
     expect(await run($, 'responsibilities')).toEqual({});
     expect(host.panes).toEqual(['responsibilities']);
     const drawn = await texts($);
-    expect(drawn).toContain('Waiting · 1');
-    expect(drawn).toContain('Active · 1');
-    expect(drawn).toContain('Proposed · 1');
-    expect(drawn.indexOf('pr-reviews')).toBeLessThan(drawn.indexOf('tasks'));
+    expect(drawn).toStartWith('Jobs the heartbeat keeps doing for you, on their own.|No heartbeat is running: /heartbeat in one tab starts it.');
+    expect(drawn).toContain('|Waiting|◌|Own pr-reviews|waiting on CI on #214|');
+    expect(drawn.indexOf('Own pr-reviews')).toBeLessThan(drawn.indexOf('Own tasks'));
   });
 
-  test('a name or a prefix opens its card; a press goes back to the list', async ($, on) => {
+  test('a name or a prefix opens its card, plain first, the tools and grants behind Details; Back goes to the list', async ($, on) => {
     fakeHost(on, machine({ paneCards: CARDS }));
     await run($, 'responsibilities', 'pr-rev');
     const drawn = await texts($);
-    expect(drawn).toContain('Own pr-reviews');
-    expect(drawn).toContain('github_review_draft');
+    expect(drawn).toContain('Own pr-reviews|Waiting · pr-reviews|pr-reviews is kept|now|waiting on CI on #214');
+    expect(drawn).not.toContain('github_review_draft');
     const ui = await $.ui.mount(PANE);
-    await ui.press({ key: 'resp:back' });
+    await ui.press({ key: 'resp:details' });
     await ui.unmount();
-    expect(await texts($)).toContain('Waiting · 1');
+    expect(await texts($)).toContain('github_review_draft');
+    const back = await $.ui.mount(PANE);
+    await back.press({ key: 'resp:back' });
+    await back.unmount();
+    expect(await texts($)).toContain('|Waiting|');
   });
 
   test('a prefix that names two opens the list and says so', async ($, on) => {
@@ -103,6 +106,6 @@ describe('the responsibilities pane', () => {
     host.paneCards = [card('pr-reviews', 'active')];
     await host.clock.advance(2_000);
     expect(lists()).toBe(before + 1);
-    expect(await texts($)).toContain('Active · 1');
+    expect(await texts($)).toContain('|Active|');
   });
 });

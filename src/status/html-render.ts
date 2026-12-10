@@ -65,8 +65,8 @@ export const PAGES = [
   { id: 'projects', icon: '📂', label: 'Projects' },
   { id: 'sessions', icon: '💬', label: 'Sessions' },
   { id: 'brain', icon: '🧠', label: 'Brain' },
+  { id: 'heartbeats', icon: '💓', label: 'Heartbeats' },
   { id: 'reports', icon: '📰', label: 'Reports' },
-  { id: 'responsibilities', icon: '🫀', label: 'Responsibilities' },
   { id: 'capabilities', icon: '🧩', label: 'Capabilities' },
   { id: 'profile', icon: '👤', label: 'Profile', hidden: true },
   { id: 'persona', icon: DEFAULT_AGENT_EMOJI, label: 'Persona' },
@@ -1247,7 +1247,7 @@ const laneGroups = (snap: StatusSnapshot, cards: ResponsibilityCard[], lanes: re
 
 const RUNS_SHOWN = 50;
 
-const pageResponsibilities = (snap: StatusSnapshot): string => {
+const pageHeartbeats = (snap: StatusSnapshot): string => {
   const cards = snap.responsibilities;
   const count = (...lanes: Group[]): number => cards.filter((card) => lanes.includes(card.group)).length;
   const offLanes = LANE_ORDER.filter((lane) => !RUNNING_LANES.includes(lane));
@@ -1257,11 +1257,11 @@ const pageResponsibilities = (snap: StatusSnapshot): string => {
     .slice(0, RUNS_SHOWN);
   const empty = hint(`No responsibilities yet. Add one in extensions/responsibilities/, or ask ${snap.persona.name || 'the agent'} to take one on.`);
   const strip = statStrip([
-    { num: count(GROUP.needsYou, GROUP.error), label: 'need you', tone: count(GROUP.needsYou, GROUP.error) ? 'bad' : '', nav: 'responsibilities/now' },
-    { num: count(GROUP.waiting), label: 'waiting', tone: count(GROUP.waiting) ? 'warn' : '', nav: 'responsibilities/now' },
-    { num: count(GROUP.running), label: 'running', nav: 'responsibilities/now' },
-    { num: count(GROUP.active, GROUP.pilot), label: 'on duty', tone: count(GROUP.active, GROUP.pilot) ? 'good' : '', nav: 'responsibilities/now' },
-    { num: count(GROUP.proposed, GROUP.paused), label: 'off', nav: 'responsibilities/all' }
+    { num: count(GROUP.needsYou, GROUP.error), label: 'need you', tone: count(GROUP.needsYou, GROUP.error) ? 'bad' : '', nav: 'heartbeats/now' },
+    { num: count(GROUP.waiting), label: 'waiting', tone: count(GROUP.waiting) ? 'warn' : '', nav: 'heartbeats/now' },
+    { num: count(GROUP.running), label: 'running', nav: 'heartbeats/now' },
+    { num: count(GROUP.active, GROUP.pilot), label: 'on duty', tone: count(GROUP.active, GROUP.pilot) ? 'good' : '', nav: 'heartbeats/now' },
+    { num: count(GROUP.proposed, GROUP.paused), label: 'off', nav: 'heartbeats/all' }
   ]);
   const body = cards.length
     ? `${strip}${subTabs([
@@ -1271,9 +1271,9 @@ const pageResponsibilities = (snap: StatusSnapshot): string => {
       ])}`
     : empty;
   return page(
-    'responsibilities',
-    'Responsibilities <span class="accent">🫀</span>',
-    'Ongoing jobs the heartbeat runs: what each owns, where it stands, and what it did.',
+    'heartbeats',
+    'Heartbeats <span class="accent">💓</span>',
+    'The jobs your heartbeat keeps doing on its own: what each owns, where it stands, and what it did.',
     body
   );
 };
@@ -2251,7 +2251,7 @@ const PAGE_BUILDERS: Record<(typeof PAGES)[number]['id'], (snap: StatusSnapshot)
   sessions: pageSessions,
   brain: pageBrain,
   reports: pageReports,
-  responsibilities: pageResponsibilities,
+  heartbeats: pageHeartbeats,
   capabilities: pageCapabilities,
   profile: pageProfile,
   persona: pagePersona,

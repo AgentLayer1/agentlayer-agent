@@ -284,6 +284,10 @@ export interface ResponsibilityPane {
   /** The newest write in the ledger's folder when the cards were read. */
   stamp: number;
   note: string;
+  /** Whether the card shows its tools, commands, grants and files. */
+  details: boolean;
+  /** The line that says whether a heartbeat runs these. */
+  beat: string;
 }
 
 declare module 'claude-code' {

@@ -9,7 +9,7 @@ import type { PaneCard, ResponsibilityPane } from '../types';
 
 const PANE = 'responsibilities';
 const TITLE = 'Responsibilities';
-const EMPTY: ResponsibilityPane = { card: '', cards: [], stamp: 0, note: '' };
+const EMPTY: ResponsibilityPane = { card: '', cards: [], stamp: 0, note: '', details: false, beat: '' };
 const pane = atom({ plugin: 'agentlayer', key: 'responsibilityPane' } as const, EMPTY);
 // The heartbeat's own record, read to know whether this tab is the heartbeat; heartbeat.tsx owns it.
 const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
@@ -72,10 +72,27 @@ const nowLine = (card: PaneCard, now: number): string => {
   return `${card.line}${since ? ` since ${clock(since, now)}` : ''}`;
 };
 
+// Whether a heartbeat runs these, and how often, from its own record: the one line that says what is happening.
+async function heartbeatLine($: EngineInterface): Promise<string> {
+  const text = await $.fs.read(`${await $.session.root()}/.state/heartbeat.json`).catch(() => '');
+  const every = (() => {
+    try {
+      const data: unknown = JSON.parse(text);
+      return typeof data === 'object' && data !== null && 'everyMinutes' in data && typeof data.everyMinutes === 'number' ? data.everyMinutes : 0;
+    } catch {
+      return 0;
+    }
+  })();
+  return every ? `The heartbeat is on, waking every ${every}m.` : 'No heartbeat is running: /heartbeat in one tab starts it.';
+}
+
 async function load($: EngineInterface): Promise<void> {
-  const cards = parseCards(await runCli($, ['responsibility', 'list', '--json']).catch(() => '[]'));
-  const stamp = await newestChange($);
-  await update($, pane, (current) => ({ ...current, cards, stamp }));
+  const [listed, stamp, beatLine] = await Promise.all([
+    runCli($, ['responsibility', 'list', '--json']).catch(() => '[]'),
+    newestChange($),
+    heartbeatLine($)
+  ]);
+  await update($, pane, (current) => ({ ...current, cards: parseCards(listed), stamp, beat: beatLine }));
 }
 
 // The newest write in the ledger's folder, so the pane reloads only when something changed.
@@ -127,7 +144,11 @@ async function pressed($: EngineInterface, verb: Verb, name: string): Promise<vo
 }
 
 async function showCard($: EngineInterface, name: string): Promise<void> {
-  await update($, pane, (current) => ({ ...current, card: name, note: '' }));
+  await update($, pane, (current) => ({ ...current, card: name, note: '', details: false }));
+}
+
+async function toggleDetails($: EngineInterface): Promise<void> {
+  await update($, pane, (current) => ({ ...current, details: !current.details }));
 }
 
 async function talk($: EngineInterface, name: string): Promise<void> {
@@ -170,29 +191,34 @@ export const registerResponsibilities = (on: On): void => {
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e);
-    const [{ cards, card: shown, note }, now] = await Promise.all([read($, pane), $.clock.now()]);
+    const [{ cards, card: shown, note, details, beat: beatLine }, now] = await Promise.all([read($, pane), $.clock.now()]);
     const width = Math.max(24, e.props.bodyColumns);
     const card = cards.find((item) => item.name === shown);
-    const noteRow = note ? <Text dimColor>{clip(note, width)}</Text> : null;
+    const noteRow = note ? <Text color="yellow">{clip(note, width)}</Text> : null;
 
     if (!card) {
       const lanes = LANE_ORDER.map((lane) => ({ lane, items: cards.filter((item) => item.group === lane) })).filter(({ items }) => items.length);
       return (
         <Box flexDirection="column">
+          <Text dimColor>Jobs the heartbeat keeps doing for you, on their own.</Text>
+          <Text dimColor>{beatLine}</Text>
           {noteRow}
-          {cards.length === 0 ? <Text dimColor>No responsibilities yet. Add one in extensions/responsibilities/.</Text> : null}
+          {cards.length === 0 ? <Text dimColor>None yet: add one in extensions/responsibilities/.</Text> : null}
           {lanes.map(({ lane, items }) => (
             <Box flexDirection="column" marginTop={1}>
-              <Text weight="semibold">{`${LANE_LABEL[lane]} · ${items.length}`}</Text>
+              <Text weight="semibold">{LANE_LABEL[lane]}</Text>
               {items.map((item) => {
                 const next = clock(item.nextDueAt, now);
                 return (
                   <Button key={`resp:${item.name}`} plain onPress={() => showCard($, item.name)}>
-                    <Box gap={1}>
-                      <Text color={laneColor(item.group)}>{item.dot}</Text>
-                      <Text>{item.name}</Text>
-                      <Text dimColor>{clip(nowLine(item, now), Math.max(8, width - item.name.length - (next ? 12 : 4)))}</Text>
-                      {next ? <Text dimColor>{`· ${next}`}</Text> : null}
+                    <Box flexDirection="column">
+                      <Box gap={1}>
+                        <Text color={laneColor(item.group)}>{item.dot}</Text>
+                        <Text>{clip(item.title, width - 3)}</Text>
+                      </Box>
+                      <Box paddingLeft={2}>
+                        <Text dimColor>{clip(`${nowLine(item, now)}${next ? ` · next ${next}` : ''}`, width - 2)}</Text>
+                      </Box>
                     </Box>
                   </Button>
                 );
@@ -204,65 +230,62 @@ export const registerResponsibilities = (on: On): void => {
     }
 
     const paused = card.group === 'paused' || card.group === 'proposed';
-    const fact = (label: string, value: string | undefined) =>
+    const row = (label: string, value: string | undefined, color?: 'magenta') =>
       value ? (
         <Box gap={1}>
-          <Text dimColor>{label}</Text>
-          <Text>{value}</Text>
+          <Box width={9} flexShrink={0}>
+            <Text dimColor>{label}</Text>
+          </Box>
+          <Text color={color}>{value}</Text>
         </Box>
       ) : null;
+    const when = [card.scheduleText || card.schedule, card.nextDueAt ? `next ${clock(card.nextDueAt, now)}` : ''].filter(Boolean).join(' · ');
     return (
       <Box flexDirection="column">
         <Box gap={1}>
           <Text color={laneColor(card.group)}>{card.dot}</Text>
           <Text weight="semibold">{card.title}</Text>
-          <Text dimColor>{`(${card.name}) · ${LANE_LABEL[card.group]}`}</Text>
         </Box>
-        <Text>{nowLine(card, now)}</Text>
+        <Text dimColor>{`${LANE_LABEL[card.group]} · ${card.name}`}</Text>
         {noteRow}
+        {card.owns ? (
+          <Box marginTop={1}>
+            <Text>{card.owns}</Text>
+          </Box>
+        ) : null}
         <Box flexDirection="column" marginTop={1}>
-          {card.owns ? <Text>{card.owns}</Text> : null}
-          {fact('done when', card.doneWhen)}
-          {fact('schedule', card.scheduleText || card.schedule)}
-          {fact('next', clock(card.nextDueAt, now))}
-          {fact('last run', clock(card.lastRunAt, now))}
-          {fact('speaks', card.engage)}
-          {fact('tools', card.tools.join(', '))}
-          {fact('commands', card.commands.join(', '))}
-          {card.grants.length ? (
-            <Box gap={1}>
-              <Text dimColor>granted</Text>
-              <Text color="magenta">{card.grants.join(', ')}</Text>
-            </Box>
-          ) : null}
-          {fact('review', card.review)}
+          {row('now', nowLine(card, now))}
+          {row('runs', when)}
         </Box>
         {card.history.length ? (
           <Box flexDirection="column" marginTop={1}>
-            <Text weight="semibold">Last runs</Text>
-            {card.history.map((run) => (
+            <Text dimColor>last runs</Text>
+            {card.history.slice(0, 3).map((run) => (
               <Box gap={1}>
                 <Text dimColor>{clock(run.at, now)}</Text>
                 <Text color={outcomeColor(run.outcome)}>{run.outcome}</Text>
-                <Text>{clip(run.line, Math.max(8, width - 20))}</Text>
+                <Text>{clip(run.line, Math.max(8, width - 18))}</Text>
               </Box>
             ))}
           </Box>
         ) : null}
-        <Box flexDirection="column" marginTop={1}>
-          {card.files.map((file) => (
-            <Text dimColor>{file}</Text>
-          ))}
-        </Box>
-        <Box gap={2} marginTop={1}>
+        {details ? (
+          <Box flexDirection="column" marginTop={1}>
+            {row('done when', card.doneWhen)}
+            {row('tools', card.tools.join(', '))}
+            {row('commands', card.commands.join(', '))}
+            {row('granted', card.grants.join(', '), 'magenta')}
+            {row('review', card.review)}
+            {card.files.map((file) => (
+              <Text dimColor>{file}</Text>
+            ))}
+          </Box>
+        ) : null}
+        <Box gap={1} marginTop={1} flexWrap="wrap">
           {card.handler ? null : <Button key="resp:run" hotkey="r" variant="primary" label="Run now" onPress={() => pressed($, 'run', card.name)} />}
-          <Button
-            key="resp:pause"
-            hotkey="p"
-            label={paused ? 'Resume' : 'Pause'}
-            onPress={() => pressed($, paused ? 'resume' : 'pause', card.name)}
-          />
-          <Button key="resp:talk" hotkey="t" label="Talk to it" onPress={() => talk($, card.name)} />
+          <Button key="resp:pause" hotkey="p" label={paused ? 'Resume' : 'Pause'} onPress={() => pressed($, paused ? 'resume' : 'pause', card.name)} />
+          <Button key="resp:talk" hotkey="t" label="Talk" onPress={() => talk($, card.name)} />
+          <Button key="resp:details" hotkey="d" label={details ? 'Less' : 'Details'} onPress={() => toggleDetails($)} />
           <Button key="resp:back" hotkey="b" label="Back" onPress={() => showCard($, '')} />
         </Box>
       </Box>

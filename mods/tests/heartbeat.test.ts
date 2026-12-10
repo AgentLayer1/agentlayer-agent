@@ -218,6 +218,20 @@ describe('the heartbeat', () => {
     expect(runsOf(host)).toEqual([TASKS, TASKS]);
   });
 
+  test('/heartbeat with the brain due for a refresh refreshes it first, then looks at the tasks', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    host.status.refreshDue = true;
+    host.status.refreshWhy = '1 inbox capture';
+    await start($, host);
+    expect((await run($, 'heartbeat')).text).toEndWith(' Refreshing the brain first (1 inbox capture), then looking at the tasks.');
+    await host.clock.settle();
+    expect(runsOf(host)).toEqual([REFRESH]);
+    host.status.refreshDue = false;
+    await ended($, 'Brain refreshed: compiled 1.', REFRESH_ID);
+    await host.clock.settle();
+    expect(runsOf(host)).toEqual([REFRESH, TASKS]);
+  });
+
   test('binding and the status say how to turn notes on, or add the web, and nothing once both run', async ($, on) => {
     const { host } = await bound($, on);
     expect((await run($, 'heartbeat', 'status')).text).not.toContain('Notes');
