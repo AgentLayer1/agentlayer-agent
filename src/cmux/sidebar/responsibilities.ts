@@ -1,6 +1,7 @@
 import { LANE_LABEL } from '../../../mods/shared/lanes';
 import { SCHEMA, type HomeEntry, type ResponsibilityItem } from './data';
 import { fact, heartbeatActions, sentAt } from './messages';
+import { openSession } from './session';
 import { ACCENT, GREEN, GREY, openCard, ORANGE, pill, PURPLE, RED } from './style';
 
 // Each lane's colour, on its pill and its card: needs the operator red, waits orange, runs now blue, on duty green,
@@ -29,6 +30,10 @@ const rank = ({ item }: Placed): number =>
 const byNext = (first: Placed, second: Placed): number =>
   rank(first) - rank(second) || (first.item.nextDueAt ?? '').localeCompare(second.item.nextDueAt ?? '') || first.item.title.localeCompare(second.item.title);
 
+// A small icon at a card's top right, quiet until it's wanted.
+const cardIcon = (symbol: string, help: string, onTap: () => void) =>
+  Image(symbol).font(10).color('secondary').padding(3).cornerRadius(5).hoverBackground('#7f7f7f3d').cursor('pointer').help(help).onTap(onTap);
+
 const nextWords = (item: ResponsibilityItem): string =>
   item.isPaused ? 'paused' : item.isHeartbeatJob ? 'each wake' : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : '';
 
@@ -40,7 +45,11 @@ const card = ({ entry, item }: Placed, showAgent: boolean) => {
         pill(laneLabel(item.group), color),
         ...(showAgent ? [pill(entry.name, entry.colors?.primary ?? PURPLE)] : []),
         Spacer({ minLength: 0 }),
-        Text(nextWords(item)).font(10).color('tertiary').fixedSize('horizontal')
+        Text(nextWords(item)).font(10).color('tertiary').fixedSize('horizontal'),
+        ...(item.file ? [cardIcon('doc.text', 'Open its file', () => openURL(item.file ?? ''))] : []),
+        cardIcon('gearshape', `Change it with ${entry.name}`, () =>
+          openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:`)
+        )
       ]),
       Text(item.title).font(12).weight('semibold'),
       Text(`${item.line}${item.since ? ` since ${sentAt(item.since)}` : ''}`).font(11).color('secondary'),

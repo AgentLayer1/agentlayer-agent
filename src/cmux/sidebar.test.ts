@@ -180,6 +180,17 @@ run('the heartbeats button swaps the sessions for every job, each card open, wha
   expect(sidebar.visibleTexts()).toContain('INBOX');
 });
 
+run("a card's file icon opens its file, and its gear opens a session to change it", () => {
+  const sidebar = mount(installed(), CMUX_DATA);
+  sidebar.tap('Heartbeats');
+  sidebar.type('teammates');
+  expect(sidebar.tap('Open its file')).toEqual({
+    kind: 'openURL',
+    url: pathToFileURL(join(NOVA_HOME, 'extensions', 'responsibilities', 'pr-reviews.md')).href
+  });
+  expect(sidebar.tap('Change it with Nova')?.params?.initial_input).toBe('claude "/agentlayer:responsibilities About the pr-reviews responsibility:"\r');
+});
+
 run('the heartbeats search narrows the cards', () => {
   const sidebar = mount(installed(), CMUX_DATA);
   sidebar.tap('Heartbeats');

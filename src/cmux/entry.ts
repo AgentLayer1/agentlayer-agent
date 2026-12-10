@@ -96,7 +96,8 @@ const responsibilityItems = (cards: readonly ResponsibilityCard[]): Responsibili
       owns: card.owns ?? '',
       schedule: card.scheduleText || card.schedule || '',
       isHeartbeatJob: card.handler !== undefined,
-      isPaused: card.group === GROUP.paused
+      isPaused: card.group === GROUP.paused,
+      ...(card.files[0] ? { file: fileUrl(card.files[0]) } : {})
     }));
 
 // A row shows a page over its note, and the reports index may name either one.

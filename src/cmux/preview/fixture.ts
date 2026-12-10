@@ -255,7 +255,9 @@ const NOVA_RECENT: RecentFile[] = [
 
 // A responsibility as the CLI loads it, on the fixture's day.
 const duty = (name: string, fields: Fields, state: Partial<ResponsibilityState>, nextDueAt?: string): ResponsibilityCard => {
-  const loaded = validate(name, { owns: `${name} is kept`, 'done-when': 'kept', schedule: 'every 3h', review: '2027-01-10', ...fields }, 'Do it.', []);
+  const loaded = validate(name, { owns: `${name} is kept`, 'done-when': 'kept', schedule: 'every 3h', review: '2027-01-10', ...fields }, 'Do it.', [
+    { kind: 'home', path: join(NOVA_HOME, 'extensions', 'responsibilities', `${name}.md`) }
+  ]);
   return cardOf(loaded, { ...EMPTY_STATE, ...state }, '2026-11-10', nextDueAt);
 };
 

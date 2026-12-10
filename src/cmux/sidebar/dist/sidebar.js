@@ -1233,6 +1233,7 @@ var LANE_COLOR = {
 var laneLabel = (group) => Object.entries(LANE_LABEL).find(([lane]) => lane === group)?.[1] ?? group;
 var rank = ({ item }) => item.group === "needs-you" || item.group === "error" ? 0 : item.isPaused ? 3 : item.isHeartbeatJob ? 1 : 2;
 var byNext = (first, second) => rank(first) - rank(second) || (first.item.nextDueAt ?? "").localeCompare(second.item.nextDueAt ?? "") || first.item.title.localeCompare(second.item.title);
+var cardIcon = (symbol, help, onTap) => Image(symbol).font(10).color("secondary").padding(3).cornerRadius(5).hoverBackground("#7f7f7f3d").cursor("pointer").help(help).onTap(onTap);
 var nextWords = (item) => item.isPaused ? "paused" : item.isHeartbeatJob ? "each wake" : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : "";
 var card2 = ({ entry, item }, showAgent) => {
   const color = LANE_COLOR[item.group] ?? GREY;
@@ -1241,7 +1242,9 @@ var card2 = ({ entry, item }, showAgent) => {
       pill(laneLabel(item.group), color),
       ...showAgent ? [pill(entry.name, entry.colors?.primary ?? PURPLE)] : [],
       Spacer({ minLength: 0 }),
-      Text(nextWords(item)).font(10).color("tertiary").fixedSize("horizontal")
+      Text(nextWords(item)).font(10).color("tertiary").fixedSize("horizontal"),
+      ...item.file ? [cardIcon("doc.text", "Open its file", () => openURL(item.file ?? ""))] : [],
+      cardIcon("gearshape", `Change it with ${entry.name}`, () => openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:`))
     ]),
     Text(item.title).font(12).weight("semibold"),
     Text(`${item.line}${item.since ? ` since ${sentAt(item.since)}` : ""}`).font(11).color("secondary"),
