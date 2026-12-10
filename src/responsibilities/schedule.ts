@@ -1,5 +1,5 @@
 import { TIMEZONE } from '@/config';
-import { durationMinutes } from '@/responsibilities/schema';
+import { durationMinutes, ON_HEARTBEAT } from '@/responsibilities/schema';
 import { Cron } from 'croner';
 
 const EVERY = /^every\s+(\d+\s*[mhd])$/i;
@@ -14,7 +14,7 @@ const cronOf = (schedule: string, timeZone: string): Cron => new Cron(schedule.t
 
 /** Why croner can't read a schedule in `timeZone`, or null. `every <duration>` needs no cron. */
 export const cronProblem = (schedule: string, timeZone: string = TIMEZONE): string | null => {
-  if (intervalMinutes(schedule) !== null) {
+  if (intervalMinutes(schedule) !== null || schedule.trim() === ON_HEARTBEAT) {
     return null;
   }
   try {
@@ -37,6 +37,10 @@ export interface ScheduleAnchor {
  * due at once for `every <duration>`, and at its first scheduled time after it was armed for a cron schedule.
  */
 export const nextDue = (schedule: string, { lastRunAt, armedAt }: ScheduleAnchor, now: Date, timeZone: string = TIMEZONE): Date | null => {
+  // The heartbeat runs these on its wake; the due clock never does.
+  if (schedule.trim() === ON_HEARTBEAT) {
+    return null;
+  }
   const interval = intervalMinutes(schedule);
   if (interval !== null) {
     return lastRunAt ? new Date(Date.parse(lastRunAt) + interval * 60_000) : now;

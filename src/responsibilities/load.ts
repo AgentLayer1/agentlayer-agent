@@ -107,12 +107,20 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
       .map((file) => `${file.path}: grants are ignored outside the home's own file`),
     ...team
       .filter((file) => file.fields.status !== undefined && file.fields.status !== RESPONSIBILITY_STATUS.proposed)
-      .map((file) => `${file.path}: a team plugin only proposes; this stays proposed until the home sets its status`)
+      .map((file) => `${file.path}: a team plugin only proposes; this stays proposed until the home sets its status`),
+    ...files
+      .filter((file) => file.kind !== LAYER.builtin && file.fields.handler !== undefined)
+      .map((file) => `${file.path}: handler is code this plugin ships for its own jobs, so only its own file names one`)
   ];
   const merged = [...files].reverse().reduce<Record<string, Fields[string]>>(
     (fields, file) => ({
       ...fields,
-      ...Object.fromEntries(Object.entries(file.fields).filter(([key]) => key !== 'grants' && !(key === 'status' && file.kind === LAYER.plugin)))
+      ...Object.fromEntries(
+        Object.entries(file.fields).filter(
+          ([key]) =>
+            key !== 'grants' && !(key === 'status' && file.kind === LAYER.plugin) && !(key === 'handler' && file.kind !== LAYER.builtin)
+        )
+      )
     }),
     {}
   );

@@ -45,6 +45,8 @@ export interface ResponsibilityState {
   readonly history: readonly RunRecord[];
   /** The worktrees its runs made and left, so a later run may keep working in them. */
   readonly worktrees?: readonly string[];
+  /** What a skip-when-unchanged job last read; while it holds, no run is spent. */
+  readonly fingerprint?: string;
 }
 
 export const EMPTY_STATE: ResponsibilityState = { state: RUN_STATE.idle, runsToday: 0, history: [] };
@@ -115,6 +117,8 @@ export const applyRunEnd = (
   const next: ResponsibilityState = {
     ...(current.armedAt ? { armedAt: current.armedAt } : {}),
     ...(current.worktrees?.length ? { worktrees: current.worktrees } : {}),
+    // A run that failed read nothing worth remembering, so the next one isn't skipped as unchanged.
+    ...(current.fingerprint && outcome !== OUTCOME.error ? { fingerprint: current.fingerprint } : {}),
     state,
     lastRunAt: run.at,
     lastOutcome: record.outcome,

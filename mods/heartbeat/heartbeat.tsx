@@ -12,7 +12,6 @@ import {
   HEARTBEAT_AGENTS,
   brainRefreshAgent,
   homeLensAgent,
-  lookAgent,
   scoutAgent,
   type HeartbeatAgent
 } from './agents';
@@ -33,7 +32,6 @@ import {
   isInside,
   isLate,
   leavesMachine,
-  lookTools,
   newestStamp,
   nextLook,
   noticeText,
@@ -45,7 +43,6 @@ import {
   parseDecision,
   parseRunBrief,
   parseStatus,
-  readsAllowed,
   scoutTools,
   type Decision,
   type HeartbeatStatus,
@@ -55,6 +52,7 @@ import {
 import { note, runCli, workspacesNow } from './clock';
 import {
   armDue,
+  runOnWake,
   giveUpOnResponsibility,
   guardResponsibility,
   isResponsibilityType,
@@ -63,20 +61,20 @@ import {
   stopDue,
 } from './responsibilities';
 
+// The responsibility runner's state, read here for the band's line about what is running.
+const runnerState = atom({ plugin: 'agentlayer', key: 'responsibilities' } as const, { agents: {}, runs: {}, lineage: {}, ended: [] });
+
 const USAGE = `Usage: /message <${MESSAGE_CHOICES.join('|')}> <id> [--workspace=<id>]`;
 // Inside the engine's short bound on every session.end hook.
 const RELEASE_TIMEOUT_MS = 1000;
 // TODO(windows): cmux is a macOS app, found only in /Applications.
 // A run still going this long after it started is given up on; any report it sends later is still kept out.
-const RUN_TIMEOUT_MS: Record<RunKind, number> = { look: 15 * MINUTE_MS, refresh: 45 * MINUTE_MS, scout: 20 * MINUTE_MS };
-const RUN_KINDS: readonly RunKind[] = ['look', 'refresh', 'scout'];
-const RUN_WORDS: Record<RunKind, string> = { look: 'look', refresh: 'brain refresh', scout: 'scout' };
+const RUN_TIMEOUT_MS: Record<RunKind, number> = { refresh: 45 * MINUTE_MS, scout: 20 * MINUTE_MS };
+const RUN_KINDS: readonly RunKind[] = ['refresh', 'scout'];
+const RUN_WORDS: Record<RunKind, string> = { refresh: 'brain refresh', scout: 'scout' };
 const OWN_TOOLS_ONLY = 'A heartbeat agent runs its own tools only.';
 const NO_EMAIL = "The scout's searches and fetches never carry an email address.";
 const NO_PRIVATE_NAME = "The scout's searches and fetches never carry a name from the operator's private folders.";
-const SUMMARY_ONLY = "The look's one edit is the tasks summary in projects/TASKS.md.";
-const LOOK_READS =
-  "The look reads the home, the plugin and its own tool results; a code repo is for the session a proposal starts.";
 const HOME_ONLY = 'The brain refresh writes inside the home only.';
 const AGENT_REFUSED =
   "Only the heartbeat starts its agents, on a task its code writes; a prompt a model wrote could carry the home's private facts to the web.";
@@ -159,7 +157,7 @@ async function giveUpOnRuns($: EngineInterface): Promise<void> {
   });
   await Promise.all(
     overdue.map(async (kind) => {
-      await endRun($, kind, false);
+      await endRun($, kind);
       await note($, { at: now, kind: 'stopped', text: `the ${RUN_WORDS[kind]} didn't finish in ${RUN_TIMEOUT_MS[kind] / MINUTE_MS}m` });
     })
   );
@@ -226,12 +224,10 @@ const runKindOf = (state: HeartbeatClock, agentId: string | undefined): RunKind 
     ? undefined
     : RUN_KINDS.find((kind) => state.runs?.[kind]?.id === agentId);
 
-// A look that never finished read nothing worth remembering, so it forgets its fingerprint and the next tick looks again.
-async function endRun($: EngineInterface, kind: RunKind, finished: boolean): Promise<void> {
+async function endRun($: EngineInterface, kind: RunKind): Promise<void> {
   await update($, beat, (current) => ({
     ...current,
-    runs: Object.fromEntries(Object.entries(current.runs ?? {}).filter(([running]) => running !== kind)),
-    ...(kind === 'look' && !finished ? { lastLook: undefined } : {})
+    runs: Object.fromEntries(Object.entries(current.runs ?? {}).filter(([running]) => running !== kind))
   }));
 }
 
@@ -261,34 +257,17 @@ async function spawnRun(
   return false;
 }
 
-// A look runs in its own agent, on a brief the CLI writes, unless what it would read is what the last look read: then
-// it would propose the same, and the tick costs no model call. A look the operator asks for, or one after a brain
-// refresh, always runs.
-async function look($: EngineInterface, { refreshed = '', force = false } = {}): Promise<void> {
-  // Whatever started this look, it is the one a late tick was waiting to make.
+// The responsibility a wake runs when no refresh is due: the tasks job, which skips itself (no model call) when nothing it
+// reads has changed. One the operator asks for, or one after a refresh, always runs.
+const ON_WAKE = 'tasks';
+
+async function wake($: EngineInterface, { force = false } = {}): Promise<void> {
+  // Whatever started this wake, it is the one a late tick was waiting to make.
   settling?.cancel();
   settling = undefined;
-  const { runs = {}, lastLook, zone = 'UTC' } = await read($, beat);
-  if (runs.look) {
-    return;
-  }
-  const titles = await workspacesNow($);
-  const args = ['heartbeat', 'brief', '--kind=look', `--workspaces=${JSON.stringify(titles)}`];
-  const brief = await runCli($, refreshed ? [...args, `--refreshed=${refreshed}`] : args).then(parseRunBrief, () => null);
-  const now = await $.clock.now();
-  if (!brief) {
-    await note($, { at: now, kind: 'skip', text: "the look's brief didn't read" });
-    return;
-  }
-  if (!force && !refreshed && lastLook?.fingerprint === brief.fingerprint) {
-    await note($, { at: now, kind: 'skip', text: `nothing changed since the ${clockIn(lastLook.at, zone)} look` });
-    return;
-  }
-  if (await spawnRun($, 'look', 'heartbeat-look', brief.prompt)) {
-    await update($, beat, (current) => ({
-      ...current,
-      lastLook: { fingerprint: brief.fingerprint, at: now, github: brief.github }
-    }));
+  const ran = await runOnWake($, ON_WAKE, force);
+  if (ran !== 'started') {
+    await note($, { at: await $.clock.now(), kind: 'skip', text: ran === 'running' ? `${ON_WAKE} is still running` : `${ON_WAKE} is paused` });
   }
 }
 
@@ -296,7 +275,7 @@ async function look($: EngineInterface, { refreshed = '', force = false } = {}):
 // a refresh is tried once per window and once more if it never finished, not on every tick.
 let refreshTry = { at: 0, isRetry: false };
 
-// A brain refresh runs in its own agent, and the look after it reads the brain it left. Scouting for notes rides on it.
+// A brain refresh runs in its own agent, and the wake after it reads the brain it left. Scouting for notes rides on it.
 async function refresh($: EngineInterface, now: number, status: HeartbeatStatus): Promise<void> {
   refreshTry = { at: now, isRetry: insideRetryWindow(refreshTry.at, now) };
   const brief = await runCli($, ['heartbeat', 'brief', '--kind=refresh']).then(parseRunBrief, () => null);
@@ -306,7 +285,7 @@ async function refresh($: EngineInterface, now: number, status: HeartbeatStatus)
   const started = brief !== null && (await spawnRun($, 'refresh', 'brain-refresh', brief.prompt));
   await scout($, status);
   if (!started) {
-    await look($);
+    await wake($);
   }
 }
 
@@ -472,13 +451,13 @@ async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
     return;
   }
   if (lateMs > 0) {
-    await ticked($, status, now, 'started late; looking once the machine stays awake');
+    await ticked($, status, now, 'started late; waking once the machine stays awake');
     tickOnceSettled($, now);
     return;
   }
   const { runs = {} } = await read($, beat);
-  if (runs.refresh || runs.look) {
-    await ticked($, status, now, `the ${runs.refresh ? 'brain refresh' : 'last look'} is still running`);
+  if (runs.refresh) {
+    await ticked($, status, now, 'the brain refresh is still running');
     return;
   }
   const lastTryUnfinished = refreshTry.at > refreshedMs(status);
@@ -489,7 +468,7 @@ async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
     await refresh($, now, status);
     return;
   }
-  await look($);
+  await wake($);
 }
 
 // Only a process that ran /heartbeat holds a token, so every other session starts without reading its status.
@@ -541,18 +520,21 @@ async function heartbeat($: EngineInterface, args: string): Promise<string> {
     return describe($);
   }
   if (ask.kind === 'now') {
-    // The heartbeat's own tab refreshes the brain first when one is due; anywhere else it is a look only.
+    // The heartbeat's own tab refreshes the brain first when one is due; anywhere else it runs the tasks job only.
     const [status, owner, { runs = {} }] = await Promise.all([readStatus($), heldToken($), read($, beat)]);
-    if (runs.look || runs.refresh) {
-      return `A ${runs.refresh ? 'brain refresh' : 'look'} is already running; the band says when it ends.`;
+    if (runs.refresh) {
+      return 'A brain refresh is already running; the band says when it ends.';
+    }
+    if ((await read($, runnerState)).runs?.[ON_WAKE]) {
+      return `The ${ON_WAKE} job is already running; the band says when it ends.`;
     }
     if (isOwner(status, owner) && status.refreshDue) {
       const now = await $.clock.now();
       $.clock.after(0, () => void refresh($, now, status));
-      return 'Refreshing the brain, then looking for proposals.';
+      return 'Refreshing the brain, then looking at the tasks.';
     }
-    $.clock.after(0, () => void look($, { force: true }));
-    return 'Looking for proposals now.';
+    $.clock.after(0, () => void wake($, { force: true }));
+    return 'Looking at the tasks now.';
   }
   if (ask.kind === 'scout') {
     const [status, owner, { runs = {} }] = await Promise.all([readStatus($), heldToken($), read($, beat)]);
@@ -588,18 +570,17 @@ async function heartbeat($: EngineInterface, args: string): Promise<string> {
   const text = await said($, ['heartbeat', 'bind', `--owner=${await ownerOf($)}`, ...every]);
   const bound = await arm($);
   if (bound) {
-    $.clock.after(0, () => void look($, { force: true }));
+    $.clock.after(0, () => void wake($, { force: true }));
   }
-  return `${text}${bound ? `${notesHint($.plugin.name, bound.notes)} Looking for proposals now.` : ''}`;
+  return `${text}${bound ? `${notesHint($.plugin.name, bound.notes)} Looking at the tasks now.` : ''}`;
 }
 
-// A run's end, with what it did, is the band's line; a refresh hands its line to the look after it, and a look's end
-// shows what it changed on the dashboard and sidebar.
+// A run's end, with what it did, is the band's line; after a refresh, the brain's cards and the wake that reads it.
 async function ended($: EngineInterface, kind: RunKind, reason: string, answer: string): Promise<void> {
   const [state, now] = await Promise.all([read($, beat), $.clock.now()]);
   const line = state.runs?.[kind]?.line || closingLine(answer) || 'done';
   const answered = reason === 'answer';
-  await endRun($, kind, answered);
+  await endRun($, kind);
   if (kind === 'scout') {
     await note(
       $,
@@ -615,38 +596,9 @@ async function ended($: EngineInterface, kind: RunKind, reason: string, answer: 
     $.clock.after(0, async () => {
       await runCli($, ['heartbeat', 'cards']).catch(() => undefined);
       armDue($, 0);
-      void look($, answered ? { refreshed: line } : { force: true });
+      void wake($, { force: true });
     });
-    return;
   }
-  $.clock.after(0, async () => {
-    const status = await readStatus($);
-    if (status) {
-      await update($, beat, (current) => ({ ...current, ...facts(status) }));
-    }
-    await runCli($, ['dashboard']).catch(() => undefined);
-    if (answered) {
-      await rememberWhatTheLookLeft($);
-    }
-    // Asked for with /heartbeat now in another session, where no band shows it.
-    if (!state.isHeartbeat) {
-      void $.ui.toast(answered ? line : `The look stopped (${reason}).`);
-    }
-  });
-}
-
-// A look that added or retired cards changed what the next one reads, so the next is compared with what this one left,
-// not with what it found; one that can't be read is forgotten, and the next tick looks.
-async function rememberWhatTheLookLeft($: EngineInterface): Promise<void> {
-  const { lastLook } = await read($, beat);
-  const reused = lastLook?.github ? [`--github=${lastLook.github}`] : [];
-  const left = await runCli($, ['heartbeat', 'brief', '--kind=look', ...reused]).then(parseRunBrief, () => null);
-  await update($, beat, (current) => {
-    if (!current.lastLook) {
-      return current;
-    }
-    return { ...current, lastLook: left ? { ...current.lastLook, fingerprint: left.fingerprint } : undefined };
-  });
 }
 
 const isHeartbeatType = ($: EngineInterface, type: string): boolean =>
@@ -657,14 +609,11 @@ const isHeartbeatType = ($: EngineInterface, type: string): boolean =>
 const keptOut = ($: EngineInterface, type: string): boolean => isHeartbeatType($, type) || isResponsibilityType($, type);
 
 // Spelled out so the host lists the matcher; `isHeartbeatType` holds it to the registered names.
-const HEARTBEAT_TYPE = /:(scout|home-lens|heartbeat-look|brain-refresh)$/;
+const HEARTBEAT_TYPE = /:(scout|home-lens|brain-refresh)$/;
 
 const toolsOf = (agent: string, plugin: string): string[] => {
   if (agent === 'scout') {
     return scoutTools(plugin);
-  }
-  if (agent === 'heartbeat-look') {
-    return lookTools(plugin);
   }
   return agent === 'brain-refresh' ? brainRefreshTools(plugin) : homeLensTools(plugin);
 };
@@ -679,7 +628,7 @@ export const registerHeartbeat = (on: On): void => {
     // An agent that couldn't be registered fails to spawn, and the band says so; nothing else depends on it.
     const plugin = $.plugin.name;
     await Promise.all(
-      [scoutAgent(plugin), homeLensAgent(plugin), lookAgent(plugin), brainRefreshAgent(plugin)].map((agent) =>
+      [scoutAgent(plugin), homeLensAgent(plugin), brainRefreshAgent(plugin)].map((agent) =>
         $.agent.register(agent).catch(() => undefined)
       )
     );
@@ -774,16 +723,6 @@ export const registerHeartbeat = (on: On): void => {
       return { decision: 'deny', reason: NO_PRIVATE_NAME };
     }
     const root = await $.session.root();
-    if (run.agent === 'heartbeat-look' && tool === 'Edit' && pathOf(e.input) !== `${root}/projects/TASKS.md`) {
-      return { decision: 'deny', reason: SUMMARY_ONLY };
-    }
-    if (run.agent === 'heartbeat-look' && ['Read', 'Grep', 'Glob'].includes(tool)) {
-      const { transcriptPath } = await $.session.info();
-      const folders = [$.plugin.root, transcriptPath.replace(/\.jsonl$/, '')];
-      if (!readsAllowed(tool, e.input, root, folders)) {
-        return { decision: 'deny', reason: LOOK_READS };
-      }
-    }
     if (run.agent === 'brain-refresh' && (tool === 'Edit' || tool === 'Write') && !isInside(pathOf(e.input), root)) {
       return { decision: 'deny', reason: HOME_ONLY };
     }
@@ -827,11 +766,12 @@ export const registerHeartbeat = (on: On): void => {
     if (state.nextAt !== undefined && now - state.nextAt > STALL_MS) {
       $.clock.after(0, () => void revive($));
     }
-    const { look: looking, refresh: refreshing, scout: scouting } = state.runs ?? {};
+    const { refresh: refreshing, scout: scouting } = state.runs ?? {};
+    const [running] = Object.values((await read($, runnerState)).runs ?? {});
     const working = refreshing
       ? `refreshing the brain… since ${clockIn(refreshing.since, zone)}`
-      : looking
-        ? `looking for proposals… since ${clockIn(looking.since, zone)}`
+      : running
+        ? `running ${running.name}… since ${clockIn(running.since, zone)}`
         : scouting
           ? `scouting ${scouting.agent === 'scout' ? 'the web' : 'the home'}… since ${clockIn(scouting.since, zone)}`
           : '';

@@ -1,11 +1,8 @@
 import { expect, spyOn, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
-import * as sweep from '@/github/sweep';
 import { SyncKind, takeSyncLock } from '@/shared/sync-lock';
-import { lookBrief } from './brief';
 import { runHeartbeatCommand, syncCard } from './command';
 import { parseHeartbeat, readHeartbeat, type Heartbeat } from './ledger';
 import { lastRefreshed, parseEvery, refreshReason, released } from './rules';
@@ -236,149 +233,8 @@ test("a notes file that won't parse stops the scouting, never the looks: the sta
   }
 });
 
-// The session lister reads the user's Claude folder and the sweep reads the configured repos; neither is this test's.
-const withoutTheMachine = async (run: () => Promise<void>): Promise<void> => {
-  const kept = { HOME: process.env.HOME, AGENT_GIT_REPOS: process.env.AGENT_GIT_REPOS, AGENT_CODE_PATH: process.env.AGENT_CODE_PATH };
-  process.env.HOME = mkdtempSync(resolve(tmpdir(), 'heartbeat-brief-'));
-  delete process.env.AGENT_GIT_REPOS;
-  delete process.env.AGENT_CODE_PATH;
-  try {
-    await run();
-  } finally {
-    Object.entries(kept).forEach(([key, value]) => {
-      if (value === undefined) {
-        delete process.env[key];
-      } else {
-        process.env[key] = value;
-      }
-    });
-  }
-};
-
-const lookBriefNow = async (args: string[] = []) =>
-  JSON.parse((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=look', ...args]))).lines[0] ?? '');
-
-test("a look's brief carries the proposals skill's method and what the code gathered; a refresh's names the sync skill", () =>
-  withoutTheMachine(async () => {
-    const { kind, prompt } = await lookBriefNow(['--workspaces=["Code Reviews"]', '--refreshed=🧠 Brain refreshed: stalled 1, ab-012 (9d).']);
-    expect(kind).toBe('look');
-    expect(prompt).toStartWith('# Heartbeat: keep Proposals full');
-    expect(prompt, 'a link the agent can open').toContain(`](${resolve(FOLDERS.ROOT, 'skills', 'proposals', 'references', 'sources.md')})`);
-    expect(prompt).not.toContain('disable-model-invocation');
-    expect(prompt).toContain('The tasks summary is missing: write it first');
-    expect(prompt).toContain('### Proposals now\n\n0 showing');
-    expect(prompt).toContain('### Workspaces open now\n\n- Code Reviews');
-    expect(prompt).toContain('### The brain refresh that just ran\n\n🧠 Brain refreshed: stalled 1, ab-012 (9d).');
-    const refresh = JSON.parse((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=refresh']))).lines[0] ?? '');
-    expect(refresh.prompt).toContain(resolve(FOLDERS.ROOT, 'skills', 'sync', 'SKILL.md'));
-    expect((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=other']))).result).toBe(1);
-    expect(prompt).toContain('No full sync has run yet.');
-    expect(prompt, 'no repo configured and no project naming one').not.toContain('### Waiting on GitHub');
-  }));
-
-test("a look's brief says when the last full sync ran and counts what waits in every project's issues repo", () =>
-  withoutTheMachine(async () => {
-    const readme = resolve(FOLDERS.PROJECTS, 'acme', 'README.md');
-    mkdirSync(resolve(FOLDERS.PROJECTS, 'acme', 'tasks'), { recursive: true });
-    writeFileSync(readme, '---\nhue: 210\nissues_repo: acme/widgets\n---\n# Acme\n');
-    writeFileSync(FILES.CADENCE, JSON.stringify({ sync: '2026-03-08T21:00:00+08:00' }));
-    const swept = spyOn(sweep, 'sweepRepo').mockRejectedValue(new Error('no network in tests'));
-    try {
-      const looked = await lookBriefNow();
-      expect(looked.prompt).toContain('The last full sync ran 2026-03-08T21:00:00+08:00.');
-      expect(looked.prompt).toContain("### Waiting on GitHub\n\n- acme/widgets: couldn't be swept");
-      expect(swept.mock.calls.map(([input]) => input), "the fingerprint sweeps the project's repo").toEqual([{ repo: 'acme/widgets' }]);
-      const again = await lookBriefNow([`--github=${looked.github}`]);
-      expect(swept, 'a reused digest sweeps nothing').toHaveBeenCalledTimes(1);
-      expect(again.fingerprint, 'and leaves the fingerprint where it was').toBe(looked.fingerprint);
-    } finally {
-      swept.mockRestore();
-      rmSync(resolve(FOLDERS.PROJECTS, 'acme'), { recursive: true, force: true });
-      rmSync(FILES.CADENCE, { force: true });
-    }
-  }));
-
-test("a look's fingerprint holds while nothing it reads changes, and moves when a task does", () =>
-  withoutTheMachine(async () => {
-    const first = await lookBriefNow();
-    expect((await lookBriefNow(['--workspaces=["Another"]'])).fingerprint, 'workspaces only place a card').toBe(first.fingerprint);
-    const task = resolve(FOLDERS.PROJECTS, 'acme', 'tasks', 'ac-001-fixture.md');
-    mkdirSync(dirname(task), { recursive: true });
-    writeFileSync(task, '---\nid: ac-001\ntitle: Fixture\nstatus: open\npriority: P1\nproject: acme\n---\n\n## Description\n\nx\n');
-    try {
-      const after = await lookBriefNow();
-      expect(after.fingerprint).not.toBe(first.fingerprint);
-      expect(after.prompt, 'a task never updated is dormant, so the audit offers it').toContain(
-        '### One thing to tidy'
-      );
-      expect(after.prompt).toContain('"source": "tidy:task:ac-001"');
-      expect(first.prompt, 'an empty home has nothing to tidy').not.toContain('### One thing to tidy');
-    } finally {
-      rmSync(resolve(FOLDERS.PROJECTS, 'acme'), { recursive: true, force: true });
-    }
-  }));
-
-test('the brief counts what waits in a repo with numbers only, own PRs failing CI included, and says when there is nothing', () => {
-  const counts = { replies: 2, newReplies: 1, fromBots: 0, reviews: 1, reReviews: 0, pendingReviews: 0, drafted: 0, conflicts: 0 };
-  const quiet = { ...counts, replies: 0, newReplies: 0, reviews: 0 };
-  const prompt = lookBrief({
-    now: new Date('2026-03-10T09:00:00+08:00'),
-    proposals: '',
-    sessions: '',
-    workspaces: [],
-    summaryWrittenAt: '',
-    extension: '',
-    refreshed: '',
-    tidy: null,
-    lastSync: '',
-    github: [
-      { repo: 'acme/app', counts, failingCi: [] },
-      { repo: 'acme/site', counts: quiet, failingCi: [] },
-      { repo: 'acme/api', counts: quiet, failingCi: [12, 15] }
-    ]
-  });
-  expect(prompt).toContain(
-    '- acme/app: replies owed 2, reviews asked 1\n- acme/site: nothing waiting\n- acme/api: own PRs failing CI #12 #15'
-  );
+test("a refresh's brief names the sync skill; any other kind is refused", async () => {
+  const refresh = JSON.parse((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=refresh']))).lines[0] ?? '');
+  expect(refresh.prompt).toContain(resolve(FOLDERS.ROOT, 'skills', 'sync', 'SKILL.md'));
+  expect((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=look']))).result).toBe(1);
 });
-
-test("only the operator's own PRs get their checks read, and a failing one is counted in the brief", () =>
-  withoutTheMachine(async () => {
-    const readme = resolve(FOLDERS.PROJECTS, 'acme', 'README.md');
-    mkdirSync(resolve(FOLDERS.PROJECTS, 'acme', 'tasks'), { recursive: true });
-    writeFileSync(readme, '---\nissues_repo: acme/widgets\n---\n# Acme\n');
-    const pr = (number: number, mine: boolean, failingChecks: { name: string; link: string }[] = []) => ({
-      number,
-      title: `PR ${number}`,
-      url: `https://github.com/acme/widgets/pull/${number}`,
-      author: mine ? 'ada' : 'ace',
-      mine,
-      draft: false,
-      mergeable: 'MERGEABLE',
-      reviewDecision: null,
-      head: `branch-${number}`,
-      base: 'main',
-      issues: [],
-      review: 'none' as const,
-      owed: [],
-      drafted: 0,
-      failingChecks
-    });
-    const swept = spyOn(sweep, 'sweepRepo').mockResolvedValue({
-      login: 'ada',
-      repo: 'acme/widgets',
-      fetchedAt: '2026-03-10T01:00:00.000Z',
-      since: null,
-      prs: [pr(7, true, [{ name: 'test', link: '' }]), pr(8, false)],
-      issues: [],
-      truncated: [],
-      checksNote: ''
-    });
-    try {
-      const { prompt } = await lookBriefNow();
-      expect(prompt).toContain('- acme/widgets: own PRs failing CI #7');
-    } finally {
-      swept.mockRestore();
-      rmSync(resolve(FOLDERS.PROJECTS, 'acme'), { recursive: true, force: true });
-    }
-  }));

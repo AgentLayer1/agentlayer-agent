@@ -148,7 +148,7 @@ export interface HeartbeatEvent {
 }
 
 /** The three runs the heartbeat starts in agents of its own, so none of them is a turn in its tab. */
-export type RunKind = 'look' | 'refresh' | 'scout';
+export type RunKind = 'refresh' | 'scout';
 
 /** A heartbeat run under way: the id its spawn answered, when it started (epoch ms), and the agent type it runs in. */
 export interface HeartbeatRun {
@@ -185,11 +185,6 @@ export interface HeartbeatClock {
   log?: HeartbeatEvent[];
   /** The runs under way, one of each kind at most. */
   runs?: Partial<Record<RunKind, HeartbeatRun>>;
-  /**
-   * What the last look read, as its fingerprint, and when it started: a look with the same inputs is skipped. `github`
-   * is the digest of its GitHub part, which the check after the look reuses rather than sweeping again.
-   */
-  lastLook?: { fingerprint: string; at: number; github?: string };
 }
 
 /** A registered responsibility agent's rules, as `responsibility agents` gave them. */
@@ -206,6 +201,8 @@ export interface AgentRules {
   writeRoots: string[];
   /** Worktrees its earlier runs made and left, which a run may keep working in. */
   worktrees: string[];
+  /** The heartbeat's own job it is, when it is one. */
+  handler?: string;
   timeoutMinutes: number;
 }
 
@@ -215,6 +212,8 @@ export interface ResponsibilityRun {
   name: string;
   /** The heartbeat's own job this run does (its guard and its end are code's), absent for a responsibility's. */
   profile?: 'brain' | 'scout';
+  /** A responsibility file's handler, for the heartbeat's own jobs: such a run goes beside a responsibility's. */
+  handler?: string;
   since: number;
   timeoutMs: number;
   /** Its own worktrees, the earlier runs' and those it makes with setup_worktree; its writes and grant-allowed commits

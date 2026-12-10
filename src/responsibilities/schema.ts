@@ -65,6 +65,9 @@ export interface Agreement {
   readonly maxItemsPerRun?: number;
   readonly timeoutMinutes: number;
   readonly session?: string;
+  /** Home-relative files or folders its runs may also write, beside its reports and scratch folders. */
+  readonly writes: readonly string[];
+  readonly handler?: Handler;
   readonly settings: Fields;
   readonly instructions: string;
   readonly layers: readonly Layer[];
@@ -101,8 +104,14 @@ const AGREEMENT_KEYS = [
   'runs-per-day',
   'max-items-per-run',
   'timeout',
-  'session'
+  'session',
+  'writes',
+  'handler'
 ] as const;
+
+/** The heartbeat's own jobs a built-in responsibility can name for the code that runs it; no other file may. */
+export const HANDLER = { tasks: 'tasks', scout: 'scout' } as const;
+export type Handler = (typeof HANDLER)[keyof typeof HANDLER];
 const BOOKKEEPING_KEYS = ['created', 'updated'];
 
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
@@ -182,7 +191,13 @@ export const durationMinutes = (text: string): number | null => {
 };
 
 /** Why a schedule can't run, or null: `every <duration>` of at least 15 minutes, or five cron fields. */
+/** The schedule of a job the heartbeat runs on its own wake (with its idle and late rules), never on the due clock. */
+export const ON_HEARTBEAT = 'heartbeat';
+
 export const scheduleProblem = (schedule: string): string | null => {
+  if (schedule.trim() === ON_HEARTBEAT) {
+    return null;
+  }
   const every = EVERY.exec(schedule.trim());
   if (every) {
     const minutes = durationMinutes(every[1] ?? '');
@@ -244,6 +259,9 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const knownGrants = grants.filter((grant): grant is Grant => oneOf(Object.values(GRANT), grant));
   const runnable = status === RESPONSIBILITY_STATUS.pilot || status === RESPONSIBILITY_STATUS.active;
 
+  const handlerText = text(fields, 'handler');
+  const handler = Object.values(HANDLER).find((known) => known === handlerText);
+  const writes = list(fields, 'writes');
   const errors = [
     NAME_PATTERN.test(name) ? '' : `name: "${name}" must be lowercase letters, digits and hyphens`,
     text(fields, 'title') ? '' : 'title: required',
@@ -253,7 +271,11 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     schedule ? (scheduleProblem(schedule) ?? '') : '',
     runnable && !text(fields, 'done-when') ? 'done-when: required to run' : '',
     runnable && !body ? 'instructions: the file needs a body saying how to do the job' : '',
-    status === RESPONSIBILITY_STATUS.active && !review ? 'review: required while active (a date to look at it again)' : '',
+    // The heartbeat's own jobs run as long as the heartbeat does; everything else gets looked at again.
+    status === RESPONSIBILITY_STATUS.active && !review && !handler ? 'review: required while active (a date to look at it again)' : '',
+    handlerText && !handler ? `handler: one of ${Object.values(HANDLER).join(', ')}` : '',
+    schedule === ON_HEARTBEAT && !handler ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
+    ...writes.filter((path) => path.startsWith('/') || path.split('/').includes('..')).map((path) => `writes: "${path}" must be a path inside the home, written from it`),
     review && !ISO_DATE.test(review) ? 'review: an ISO date (2027-01-10)' : '',
     until && !ISO_DATE.test(until) ? 'until: an ISO date or date-time' : '',
     engage ? '' : `engage: one of ${Object.values(ENGAGE).join(', ')}`,
@@ -299,6 +321,8 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       ...(maxItems.value ? { maxItemsPerRun: maxItems.value } : {}),
       timeoutMinutes: timeout ?? 0,
       ...(text(fields, 'session') ? { session: text(fields, 'session') } : {}),
+      writes,
+      ...(handler ? { handler } : {}),
       settings,
       instructions: body,
       layers

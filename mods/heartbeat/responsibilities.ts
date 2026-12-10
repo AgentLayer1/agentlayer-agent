@@ -39,6 +39,9 @@ const MAX_LINEAGE = 8;
 // A run the agreement guard holds: a responsibility's, not one of the heartbeat's own.
 const isAgreementRun = (run: ResponsibilityRun): boolean => run.profile === undefined;
 
+// Responsibilities wait for each other; the heartbeat's own jobs, files or not, never make one wait.
+const holdsTheQueue = (run: ResponsibilityRun): boolean => isAgreementRun(run) && run.handler === undefined;
+
 // One run changed by name, the rest as they were; a run that already ended is left ended.
 const withRun = (state: RunnerState, name: string, change: (run: ResponsibilityRun) => ResponsibilityRun): RunnerState => {
   const run = state.runs?.[name];
@@ -154,7 +157,7 @@ async function checkDue($: EngineInterface): Promise<void> {
     const { runs } = await read($, runner);
     const first = due[0];
     // Responsibilities run one at a time; the heartbeat's own runs go beside them.
-    if (!Object.values(runs ?? {}).some(isAgreementRun) && first) {
+    if (!Object.values(runs ?? {}).some(holdsTheQueue) && first) {
       await start($, first.name);
     }
     const now = await $.clock.now();
@@ -169,6 +172,23 @@ async function checkDue($: EngineInterface): Promise<void> {
   }
 }
 
+/**
+ * Runs a responsibility the heartbeat runs on its own wake (`schedule: heartbeat`), now: once, unless it's already
+ * running. Says what it did, for the tick's band line; a paused or retired one has no agent and doesn't run.
+ */
+export async function runOnWake($: EngineInterface, name: string, force = false): Promise<'started' | 'running' | 'off'> {
+  await registerResponsibilities($);
+  const { agents, runs } = await read($, runner);
+  if (runs?.[name]) {
+    return 'running';
+  }
+  if (!agents[`${$.plugin.name}:${PREFIX}${name}`]) {
+    return 'off';
+  }
+  await start($, name, force);
+  return 'started';
+}
+
 interface Plan {
   due: { name: string }[];
   nextAt: string | null;
@@ -178,12 +198,20 @@ interface Plan {
 const isPlan = (value: unknown): value is Plan =>
   typeof value === 'object' && value !== null && 'due' in value && Array.isArray(value.due);
 
-async function start($: EngineInterface, name: string): Promise<void> {
+async function start($: EngineInterface, name: string, force = false): Promise<void> {
   const { agents } = await read($, runner);
   const type = `${$.plugin.name}:${PREFIX}${name}`;
   const rules = agents[type];
-  const brief = await runCli($, ['responsibility', 'brief', name, `--workspaces=${JSON.stringify(await workspacesNow($))}`]).catch(() => '');
+  const args = ['responsibility', 'brief', name, `--workspaces=${JSON.stringify(await workspacesNow($))}`, ...(force ? ['--force'] : [])];
+  const brief = await runCli($, args).catch(() => '');
   const now = await $.clock.now();
+  // A job whose gate found nothing changed spends no run: its schedule moves on and the band says why.
+  const skip = /^skip:\s*(.+)/.exec(brief.trim());
+  if (rules && skip) {
+    await runCli($, ['responsibility', 'skipped', name, `--why=${skip[1] ?? ''}`]).catch(() => '');
+    await note($, { at: now, kind: 'skip', text: `${name}: ${skip[1] ?? 'skipped'}` });
+    return;
+  }
   if (!rules || !brief.trim()) {
     await note($, { at: now, kind: 'stopped', text: `${name} didn't start: ${rules ? 'its brief didn’t read' : 'its agent isn’t registered'}` });
     return;
@@ -208,11 +236,21 @@ async function start($: EngineInterface, name: string): Promise<void> {
     ...current,
     runs: {
       ...current.runs,
-      [name]: { id, name, since: now, timeoutMs: rules.timeoutMinutes * MINUTE_MS, worktrees: [...(rules.worktrees ?? [])] }
+      [name]: {
+        id,
+        name,
+        since: now,
+        timeoutMs: rules.timeoutMinutes * MINUTE_MS,
+        worktrees: [...(rules.worktrees ?? [])],
+        ...(rules.handler ? { handler: rules.handler } : {})
+      }
     }
   }));
   await runCli($, ['responsibility', 'started', name]).catch(() => '');
-  await note($, { at: now, kind: 'responsibility', text: `${name} started`, outcome: 'running' });
+  // The heartbeat's own jobs show as working on the band's top line; a responsibility's start is worth a line of its own.
+  if (!rules.handler) {
+    await note($, { at: now, kind: 'responsibility', text: `${name} started`, outcome: 'running' });
+  }
 }
 
 // The run's end can be reached twice at once (its turn completing as its timeout passes); the first to get here ends it.
@@ -240,12 +278,16 @@ async function finish($: EngineInterface, runId: string, answer: string): Promis
     ).catch(() => 'null')
   );
   finishing.delete(run.id);
-  await note($, {
-    at: now,
-    kind: 'responsibility',
-    text: `${run.name}: ${textField(result, 'line') ?? 'ended'}`,
-    outcome: textField(result, 'outcome') ?? 'error'
-  });
+  const line = `${run.name}: ${textField(result, 'line') ?? 'ended'}`;
+  await note($, { at: now, kind: 'responsibility', text: line, outcome: textField(result, 'outcome') ?? 'error' });
+  // A heartbeat job's work (the tasks summary, its cards) shows on the dashboard, which no other redraw rebuilds.
+  if (run.handler) {
+    await runCli($, ['dashboard']).catch(() => undefined);
+  }
+  // Asked for with /heartbeat now in another session, where no band shows it.
+  if ((await read($, beat)).isHeartbeat !== true) {
+    void $.ui.toast(line);
+  }
   armDue($, 0);
 }
 

@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 export const RUNNER_PREFIX = 'resp-';
 /** The heartbeat's own jobs go first in a queue, so a long review never starves the inbox or the brain. */
 const PRIORITY = ['inbox', 'brain'];
-export const HOME_DAILY_RUNS = 24;
+export const HOME_DAILY_RUNS = 40;
 export const DAILY_ALERTS = 10;
 /** A run's answer travels to the CLI as an argument; this keeps it far under the OS's argument limit. */
 export const ANSWER_MAX_CHARS = 200_000;
@@ -31,6 +31,8 @@ export interface RunnerAgent {
   readonly writeRoots: readonly string[];
   /** Worktrees its earlier runs made and left, which this run may keep working in. */
   readonly worktrees: readonly string[];
+  /** The heartbeat's own job it is, when it is one: it runs beside a responsibility's run, not instead of it. */
+  readonly handler?: string;
   readonly timeoutMinutes: number;
 }
 
@@ -75,8 +77,9 @@ export const runnerAgentOf = (
     omitClaudeMd: agreement.context === 'lean',
     commands: agreement.commands,
     grants: agreement.grants,
-    writeRoots: [resolve(FOLDERS.REPORTS, 'responsibilities'), scratchOf(agreement.name)],
+    writeRoots: [resolve(FOLDERS.REPORTS, 'responsibilities'), scratchOf(agreement.name), ...agreement.writes.map((path) => resolve(FOLDERS.HOME, path))],
     worktrees,
+    ...(agreement.handler ? { handler: agreement.handler } : {}),
     timeoutMinutes: agreement.timeoutMinutes
   };
 };
@@ -216,7 +219,7 @@ export const briefOf = (agreement: Agreement, state: ResponsibilityState, now: D
     `- Tools: ${list(agreement.tools)}`,
     `- Shell commands, by prefix: ${list(agreement.commands)}`,
     `- Granted: ${agreement.grants.length ? agreement.grants.join(', ') : 'nothing outward'}`,
-    `- Write only under reports/responsibilities/, inside worktrees you create with setup_worktree, and in your scratch folder ${scratchOf(agreement.name)}, which stands in for any \`mktemp -d\` a playbook asks for.`,
+    `- Write only under reports/responsibilities/, ${agreement.writes.length ? `${agreement.writes.join(', ')}, ` : ''}inside worktrees you create with setup_worktree, and in your scratch folder ${scratchOf(agreement.name)}, which stands in for any \`mktemp -d\` a playbook asks for.`,
     ...(agreement.maxItemsPerRun ? [`- At most ${agreement.maxItemsPerRun} items this run; leave the rest for the next one.`] : []),
     ...(settings.length ? ['', '## Settings', ...settings] : []),
     '',
@@ -281,8 +284,10 @@ export const recordEnd = async (
   const current = readState(agreement.name, dir);
   const at = now.toISOString();
   const preview = applyRunEnd(current, agreement, { answer, at, day });
-  const report = preview.report
-    ? await deps.writeReport(agreement.name, `${agreement.title}: ${preview.line}`, answer, preview.state.state === RUN_STATE.needsYou || preview.state.state === RUN_STATE.error ? 'critical' : 'findings')
+  // The heartbeat's own jobs leave their work in proposals and notes; only a run that needs the operator or failed reports.
+  const alarming = preview.state.state === RUN_STATE.needsYou || preview.state.state === RUN_STATE.error;
+  const report = preview.report && (!agreement.handler || alarming)
+    ? await deps.writeReport(agreement.name, `${agreement.title}: ${preview.line}`, answer, alarming ? 'critical' : 'findings')
     : undefined;
   const end = applyRunEnd(current, agreement, {
     answer,

@@ -130,6 +130,18 @@ describe('who may switch one on', () => {
   });
 });
 
+describe('handlers', () => {
+  test("only this plugin's own file names a handler; a team's or the home's is dropped with a warning", () => {
+    const roots = rootsFor('handlers');
+    file(roots.plugins[0] ?? '', 'fake-tasks', 'title: T\nowns: O\nhandler: tasks\nschedule: every 1h\ndone-when: D', 'Do it.');
+    const loaded = loadOne(roots, 'fake-tasks');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.handler : 'invalid').toBeUndefined();
+    expect(loaded?.warnings.join(' ')).toContain('only its own file names one');
+    file(roots.builtin, 'tasks', 'title: T\nowns: O\nstatus: active\nhandler: tasks\nschedule: every 1h\ndone-when: D\nwrites: [projects/TASKS.md]', 'Do it.');
+    expect(loadOne(roots, 'tasks')).toMatchObject({ kind: 'valid', agreement: { handler: 'tasks', writes: ['projects/TASKS.md'] } });
+  });
+});
+
 describe('commands across layers', () => {
   test("add up, so a home's own test command keeps the scripts a shipped file needs; every other key still takes the highest layer", () => {
     const roots = rootsFor('commands');

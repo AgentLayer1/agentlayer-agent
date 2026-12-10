@@ -18,7 +18,8 @@ import {
   runnerAgents,
   type EndDeps
 } from '@/responsibilities/runner';
-import { RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
+import { HANDLER, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
+import { tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard, type ResponsibilityCard } from '@/responsibilities/view';
 import { STATUS_FOR_VERB, setStatus } from '@/responsibilities/write';
@@ -118,6 +119,12 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
     return 0;
   }
   const agreement = validAgreements(loadAll(roots)).find((item) => item.name === nameArg(args));
+  if (command === 'skipped' && agreement) {
+    // A skip moves its schedule on and counts against no cap: no run was spent.
+    const why = flag(args, 'why') ?? 'nothing to do';
+    writeState(agreement.name, { ...readState(agreement.name), lastRunAt: now.toISOString(), lastLine: `skipped: ${why}` });
+    return 0;
+  }
   if (command === 'brief' || command === 'started' || command === 'ended') {
     if (!agreement) {
       console.error(`No valid responsibility named "${nameArg(args)}".`);
@@ -125,7 +132,19 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
     }
     if (command === 'brief') {
       const feed = feedsProposals(agreement) ? { sessions: await recentSessions(), workspaces: parseList(flag(args, 'workspaces')) } : undefined;
-      console.log(briefOf(agreement, readState(agreement.name), now, feed));
+      const state = readState(agreement.name);
+      if (agreement.handler === HANDLER.tasks) {
+        // While nothing it reads has changed, a run would propose the same: the heartbeat skips it and spends nothing.
+        const fingerprint = tasksFingerprint(now, feed?.sessions ?? '');
+        if (fingerprint === state.fingerprint && !args.includes('--force')) {
+          console.log(`skip: nothing changed since ${state.lastRunAt ? homeTime(state.lastRunAt).slice(11) : 'the last run'}`);
+          return 0;
+        }
+        writeState(agreement.name, { ...state, fingerprint });
+        console.log(`${briefOf(agreement, state, now, feed)}\n\n${tasksSection(now)}`);
+        return 0;
+      }
+      console.log(briefOf(agreement, state, now, feed));
       return 0;
     }
     if (command === 'started') {

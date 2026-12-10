@@ -73,8 +73,8 @@ export interface FakeMachine {
   notesWeb?: boolean;
   /** What `notes brief --json` answers; unset, the brain lens, which runs in the home lens agent. */
   notesBrief?: NotesBrief;
-  /** The fingerprint `heartbeat brief --kind=look` answers; unset, a new one each time, so no look is skipped. */
-  lookFingerprint?: string;
+  /** Why the tasks job's brief says nothing changed, skipping its run; unset, it always has something to read. */
+  tasksSkip?: string;
   toasts: string[];
   /** What `$.ui.copy` put on the clipboard. */
   copied: string[];
@@ -116,6 +116,22 @@ export interface FakeMachine {
   responsibilities?: { agents: unknown[]; due: unknown };
 }
 
+/** The shipped tasks job as the CLI lists it for registering, the run each wake starts. */
+export const TASKS_AGENT = {
+  name: 'tasks',
+  agentName: 'resp-tasks',
+  description: 'Responsibility: Keep the tasks moving.',
+  prompt: 'You are a responsibility run.',
+  tools: ['Read', 'Edit'],
+  omitClaudeMd: false,
+  commands: [],
+  grants: [],
+  writeRoots: [`${HOME}/projects/TASKS.md`],
+  worktrees: [],
+  handler: 'tasks',
+  timeoutMinutes: 15
+};
+
 export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   files: {
     [`${HOME}/IDENTITY.md`]: '- **Name:** Ada\n- **Emoji:** 🦊\n',
@@ -124,6 +140,8 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   },
   folders: [],
   links: {},
+  // The heartbeat's wake runs the shipped tasks job.
+  responsibilities: { agents: [TASKS_AGENT], due: { due: [], nextAt: null, skipped: [] } },
   compilePending: { sessions: 3, feedback: 1, inbox: 0 },
   taskScan: { overdue: 7, stale: 12, dueSoon: 2 },
   brainStale: 12,
@@ -173,7 +191,7 @@ const resolved = (path: string): string =>
 
 const items = (length: number): string[] => Array.from({ length }, (_unused, index) => `item-${index}`);
 
-const cliAnswer = (host: FakeMachine, args: string): { value: ProcessRunResult } => {
+const cliAnswer = (host: FakeMachine, args: string, stdin?: string): { value: ProcessRunResult } => {
   if (host.failing.includes(args)) {
     return ran(1, '', `${args} failed`);
   }
@@ -225,14 +243,8 @@ const cliAnswer = (host: FakeMachine, args: string): { value: ProcessRunResult }
   if (args.startsWith('notes brief --json')) {
     return ran(0, JSON.stringify(host.notesBrief ?? { lens: 'brain', agent: 'home-lens', prompt: 'Lens: brain.' }));
   }
-  const brief = /^heartbeat brief --kind=(look|refresh)/.exec(args);
-  if (brief) {
-    const refreshed = /--refreshed=(.+)$/.exec(args)?.[1];
-    const prompt = brief[1] === 'look' ? `Look.${refreshed ? ` Refreshed: ${refreshed}` : ''}` : 'Refresh the brain.';
-    return ran(
-      0,
-      JSON.stringify({ kind: brief[1], prompt, fingerprint: host.lookFingerprint ?? `f-${host.argv.length}`, github: 'g-1' })
-    );
+  if (args.startsWith('heartbeat brief --kind=refresh')) {
+    return ran(0, JSON.stringify({ kind: 'refresh', prompt: 'Refresh the brain.' }));
   }
   if (args.startsWith('heartbeat status --json')) {
     const { showing, heartbeat, refreshedAt = '' } = host.status;
@@ -283,10 +295,18 @@ const cliAnswer = (host: FakeMachine, args: string): { value: ProcessRunResult }
     return ran(0, JSON.stringify({ ...(typeof due === 'object' ? due : {}), refreshFirst: host.status.refreshDue === true && backlog > 0 }));
   }
   if (host.responsibilities && args.startsWith('responsibility brief ')) {
-    return ran(0, `The task for ${args.slice('responsibility brief '.length).split(' ')[0]}.`);
+    const name = args.slice('responsibility brief '.length).split(' ')[0];
+    // The tasks job's gate, as the CLI keeps it: unchanged since its last run means no run, unless forced.
+    if (name === 'tasks' && host.tasksSkip && !args.includes('--force')) {
+      return ran(0, `skip: ${host.tasksSkip}`);
+    }
+    return ran(0, `The task for ${name}.`);
   }
   if (host.responsibilities && args.startsWith('responsibility ended ')) {
-    return ran(0, JSON.stringify({ outcome: 'changed', line: '2 threads answered' }));
+    // The run's closing line, as the CLI reads it: `changed: …`, `quiet: …`, else the line whole.
+    const last = ((stdin ?? '').trim().split('\n').at(-1) ?? '').replace(/^[*_`]+|[*_`]+$/g, '');
+    const [, outcome = 'changed', line = last] = /^(quiet|changed|waiting|needs-you):\s*(.+)$/.exec(last) ?? [];
+    return ran(0, JSON.stringify({ outcome, line: line || 'ended' }));
   }
   return ran(0, JSON.stringify({ ok: true }));
 };
@@ -339,7 +359,7 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     if (host.hanging.includes(args)) {
       return new Promise<never>(() => {});
     }
-    return cliAnswer(host, args);
+    return cliAnswer(host, args, e.init?.stdin);
   });
   on('fs.read', (_$, e) => {
     host.fsCalls.push(e.path);

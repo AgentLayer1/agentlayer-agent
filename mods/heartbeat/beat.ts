@@ -317,27 +317,6 @@ export const homeLensTools = (plugin: string): string[] => [
 ];
 
 /**
- * The tools the look may run: it reads the home, its tasks and GitHub, writes proposals, and edits the tasks summary.
- */
-export const lookTools = (plugin: string): string[] => [
-  'Read',
-  'Grep',
-  'Glob',
-  'Edit',
-  'Skill',
-  ...agentTools(plugin, [
-    'proposal_add',
-    'task_query',
-    'task_get',
-    'compile_status',
-    'github_sweep',
-    'github_pr_view',
-    'github_pr_checks',
-    'github_issue_view'
-  ])
-];
-
-/**
  * The tools the brain refresh may run: the sync skill's brain-refresh steps, which write the home's brain and commit it.
  */
 export const brainRefreshTools = (plugin: string): string[] => [
@@ -375,42 +354,17 @@ export const isInside = (path: unknown, folder: string): boolean =>
   typeof path === 'string' && path.startsWith(`${folder}/`) && !path.split('/').includes('..');
 
 /**
- * Whether a look's Read, Grep or Glob stays in the folders its task names: the home, the plugin and its own session's
- * folder, where a long tool result is saved. With no path it searches the home; a relative one is read from the home,
- * and a Glob pattern that is itself a path is held to the same folders.
- */
-export const readsAllowed = (tool: string, input: unknown, home: string, folders: readonly string[]): boolean => {
-  const fields = typeof input === 'object' && input !== null ? Object.fromEntries(Object.entries(input)) : {};
-  const absolutePattern = tool === 'Glob' && typeof fields.pattern === 'string' && fields.pattern.startsWith('/');
-  const targets = [fields.file_path, fields.path, absolutePattern ? fields.pattern : undefined].filter(
-    (target) => target !== undefined
-  );
-  const allowed = [home, ...folders].filter(Boolean);
-  return targets.every((target) => {
-    if (typeof target !== 'string') {
-      return false;
-    }
-    const path = (target.startsWith('/') ? target : `${home}/${target}`).replace(/\/+$/, '');
-    return allowed.some((folder) => path === folder || isInside(path, folder));
-  });
-};
-
-/**
- * What `heartbeat brief` hands a look or a brain refresh: its agent's whole task, and for a look the fingerprint of
- * what it reads.
+ * What `heartbeat brief` hands a brain refresh: its agent's whole task.
  */
 interface RunBrief {
   prompt: string;
-  fingerprint: string;
-  /** The digest of the look's GitHub part; '' for a refresh. */
-  github: string;
 }
 
 export const parseRunBrief = (stdout: string): RunBrief | null => {
   try {
     const data = record(JSON.parse(stdout));
     const prompt = text(data.prompt);
-    return prompt ? { prompt, fingerprint: text(data.fingerprint), github: text(data.github) } : null;
+    return prompt ? { prompt } : null;
   } catch {
     return null;
   }
