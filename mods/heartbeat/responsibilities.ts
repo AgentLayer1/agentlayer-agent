@@ -1,0 +1,316 @@
+import { atom, read, update } from 'claude-code';
+import type { EngineInterface, On } from 'claude-code';
+
+import { TURN_REASONS } from '../shared/turns';
+import type { AgentRules, RunnerState } from '../types';
+import { ENGINE_TOOLS, MINUTE_MS, isInside, isLate } from './beat';
+import { note, runCli } from './clock';
+
+/**
+ * The heartbeat's responsibility runner: it registers one agent per runnable responsibility file, wakes when one is due
+ * (an idle home included), runs one at a time, guards each run and everything the run starts, and hands its last line
+ * to the CLI, which keeps the state, writes the report and alerts the operator. Every decision about what to run and
+ * what a run meant is the CLI's (`src/responsibilities/`); this module only drives the engine.
+ */
+
+// The heartbeat's own state, read here only for whether this session is the heartbeat.
+const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
+
+const EMPTY_RUNNER: RunnerState = { agents: {}, lineage: {}, ended: [] };
+const runner = atom({ plugin: 'agentlayer', key: 'responsibilities' } as const, EMPTY_RUNNER);
+
+const textField = (value: unknown, key: string): string | undefined => {
+  const field: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
+  return typeof field === 'string' ? field : undefined;
+};
+
+const isAgentRules = (value: unknown): value is AgentRules =>
+  textField(value, 'agentName') !== undefined &&
+  textField(value, 'name') !== undefined &&
+  typeof value === 'object' &&
+  value !== null &&
+  'tools' in value &&
+  Array.isArray(value.tools);
+
+const PREFIX = 'resp-';
+// A due responsibility is looked for at least this often, so a "run now" asked from another session waits no longer.
+const RECHECK_MS = 5 * MINUTE_MS;
+const SETTLE_MS = 2 * MINUTE_MS;
+const ENDED_KEPT = 50;
+const NOT_OWN_TOOL = "A responsibility runs only the tools its agreement allows.";
+const ENDED_RUN = 'This responsibility run has ended.';
+const WRITE_OUTSIDE = "A responsibility writes only to its reports folder and the worktrees it made.";
+const COMMAND_REFUSED = "A responsibility runs only the shell commands its agreement names, and never pushes, merges, resets or rebases.";
+const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
+
+let dueTimer: { cancel: () => void } | undefined;
+let checking = false;
+
+export function isResponsibilityType($: EngineInterface, type: string | undefined): boolean {
+  return typeof type === 'string' && type.startsWith(`${$.plugin.name}:${PREFIX}`);
+}
+
+// Spelled out so the host lists the matcher; `isResponsibilityType` holds it to this plugin's own agents.
+const RESPONSIBILITY_TYPE = /:resp-[a-z0-9-]+$/;
+
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+/** Registers every runnable responsibility as an agent; one whose rules changed is registered again (hot reload). */
+export async function registerResponsibilities($: EngineInterface): Promise<void> {
+  const listed = parseJson(await runCli($, ['responsibility', 'agents']).catch(() => '[]'));
+  const agents = Array.isArray(listed) ? listed.filter(isAgentRules) : [];
+  const { agents: known } = await read($, runner);
+  const registered = await Promise.all(
+    agents.map(async (agent) => {
+      const type = `${$.plugin.name}:${agent.agentName}`;
+      if (JSON.stringify(known[type]) === JSON.stringify(agent)) {
+        return [type, agent] as const;
+      }
+      const ok = await $.agent
+        .register({
+          name: agent.agentName,
+          description: agent.description,
+          prompt: agent.prompt,
+          tools: agent.tools,
+          ...(agent.model ? { model: agent.model } : {}),
+          ...(agent.omitClaudeMd ? { omitClaudeMd: true as const } : {})
+        })
+        .then(
+          () => true,
+          () => false
+        );
+      return ok ? ([type, agent] as const) : null;
+    })
+  );
+  await update($, runner, (current) => ({
+    ...current,
+    agents: Object.fromEntries(registered.filter((entry): entry is readonly [string, AgentRules] => entry !== null))
+  }));
+}
+
+/** Arms the due clock: at the next due time, and at least every five minutes, it starts what's due. */
+export function armDue($: EngineInterface, delayMs = 0): void {
+  dueTimer?.cancel();
+  const dueAt = Date.now() + delayMs;
+  dueTimer = $.clock.after(delayMs, async () => {
+    dueTimer = undefined;
+    const now = await $.clock.now();
+    // A timer that fires late woke with the machine; it waits for the machine to stay awake before starting a run.
+    if (delayMs > 0 && isLate(dueAt, now)) {
+      armDue($, SETTLE_MS);
+      return;
+    }
+    await checkDue($);
+  });
+}
+
+export function stopDue(): void {
+  dueTimer?.cancel();
+  dueTimer = undefined;
+}
+
+async function checkDue($: EngineInterface): Promise<void> {
+  if (checking) {
+    return;
+  }
+  checking = true;
+  try {
+    if ((await read($, beat)).isHeartbeat !== true) {
+      stopDue();
+      return;
+    }
+    await registerResponsibilities($);
+    const plan = parseJson(await runCli($, ['responsibility', 'due']).catch(() => 'null'));
+    const due = isPlan(plan) ? plan.due : [];
+    const { run } = await read($, runner);
+    const first = due[0];
+    if (!run && first) {
+      await start($, first.name);
+    }
+    const now = await $.clock.now();
+    const nextAt = isPlan(plan) && plan.nextAt ? Date.parse(plan.nextAt) : NaN;
+    const wait = Number.isFinite(nextAt) ? Math.max(MINUTE_MS, Math.min(nextAt - now, RECHECK_MS)) : RECHECK_MS;
+    armDue($, wait);
+  } finally {
+    checking = false;
+  }
+}
+
+interface Plan {
+  due: { name: string }[];
+  nextAt: string | null;
+}
+
+const isPlan = (value: unknown): value is Plan =>
+  typeof value === 'object' && value !== null && 'due' in value && Array.isArray(value.due);
+
+async function start($: EngineInterface, name: string): Promise<void> {
+  const { agents } = await read($, runner);
+  const type = `${$.plugin.name}:${PREFIX}${name}`;
+  const rules = agents[type];
+  const brief = await runCli($, ['responsibility', 'brief', name]).catch(() => '');
+  const now = await $.clock.now();
+  if (!rules || !brief.trim()) {
+    await note($, { at: now, kind: 'stopped', text: `${name} didn't start: ${rules ? 'its brief didn’t read' : 'its agent isn’t registered'}` });
+    return;
+  }
+  const started = await $.agent
+    .spawn({ prompt: brief, subagentType: type, description: `Responsibility: ${name}` })
+    .catch((error: unknown) => ({ deny: error instanceof Error ? error.message : String(error) }));
+  if (started.deny !== undefined) {
+    await note($, { at: now, kind: 'stopped', text: `${name} didn't start: ${started.deny}` });
+    return;
+  }
+  const id = started.agentId ?? `Responsibility: ${name}`;
+  await update($, runner, (current) => ({
+    ...current,
+    run: { id, name, since: now, timeoutMs: rules.timeoutMinutes * MINUTE_MS, worktrees: [] }
+  }));
+  await runCli($, ['responsibility', 'started', name]).catch(() => '');
+  await note($, { at: now, kind: 'responsibility', text: `${name} started`, outcome: 'running' });
+}
+
+async function finish($: EngineInterface, answer: string): Promise<void> {
+  const { run } = await read($, runner);
+  if (!run) {
+    return;
+  }
+  await update($, runner, (current) => ({
+    ...current,
+    run: undefined,
+    ended: [run.id, ...Object.entries(current.lineage).filter(([, owner]) => owner === run.id).map(([id]) => id), ...current.ended].slice(0, ENDED_KEPT),
+    lineage: Object.fromEntries(Object.entries(current.lineage).filter(([, owner]) => owner !== run.id))
+  }));
+  const now = await $.clock.now();
+  const seconds = Math.round((now - run.since) / 1000);
+  const result = parseJson(
+    await runCli($, ['responsibility', 'ended', run.name, `--answer=${answer}`, `--seconds=${seconds}`]).catch(() => 'null')
+  );
+  await note($, {
+    at: now,
+    kind: 'responsibility',
+    text: `${run.name}: ${textField(result, 'line') ?? 'ended'}`,
+    outcome: textField(result, 'outcome') ?? 'error'
+  });
+  armDue($, 0);
+}
+
+/** A run past its timeout ends as an error, so one stuck run never blocks the rest. */
+export async function giveUpOnResponsibility($: EngineInterface): Promise<void> {
+  const [{ run }, now] = await Promise.all([read($, runner), $.clock.now()]);
+  if (run && now - run.since >= run.timeoutMs) {
+    await finish($, `It didn't finish within ${Math.round(run.timeoutMs / MINUTE_MS)} minutes.`);
+  }
+}
+
+const commandOf = (input: unknown): string => (textField(input, 'command') ?? '').trim();
+
+const pathOf = (input: unknown): string => textField(input, 'file_path') ?? '';
+
+const NEVER = /\bgit\b[^|;&]*\b(push|reset|rebase|merge|tag|filter-branch|update-ref)\b/;
+const COMMIT_IN = /^git -C (\S+) (add|commit)\b/;
+
+/**
+ * The guard for a responsibility's run and everything it started: its tools only, its writes inside its reports folder
+ * and the worktrees it made, its shell commands by declared prefix (or a commit in its own worktree when granted), and
+ * nothing at all once the run has ended. Returns null for a call that isn't a responsibility's.
+ */
+export async function guardResponsibility(
+  $: EngineInterface,
+  e: { agentId?: string; tool: string; input: unknown }
+): Promise<{ decision: 'allow' | 'deny'; reason?: string } | 'engine' | null> {
+  if (e.agentId === undefined) {
+    return null;
+  }
+  const state = await read($, runner);
+  if (state.ended.includes(e.agentId)) {
+    return { decision: 'deny', reason: ENDED_RUN };
+  }
+  const run = state.run;
+  const belongs = run !== undefined && (e.agentId === run.id || state.lineage[e.agentId] === run.id);
+  if (!run || !belongs) {
+    return null;
+  }
+  const rules = state.agents[`${$.plugin.name}:${PREFIX}${run.name}`];
+  const tool = String(e.tool);
+  if (!rules || ![...rules.tools, ...ENGINE_TOOLS].includes(tool)) {
+    return { decision: 'deny', reason: NOT_OWN_TOOL };
+  }
+  if (tool === 'Write' || tool === 'Edit') {
+    const roots = [...rules.writeRoots, ...run.worktrees];
+    return roots.some((root) => isInside(pathOf(e.input), root)) ? { decision: 'allow' } : { decision: 'deny', reason: WRITE_OUTSIDE };
+  }
+  if (tool === 'Bash') {
+    const command = commandOf(e.input);
+    const commit = COMMIT_IN.exec(command);
+    const committing =
+      commit !== null && rules.grants.includes('git-commit-in-worktree') && run.worktrees.some((tree) => isInside(commit[1] ?? '', tree));
+    const declared = rules.commands.some((prefix) => command === prefix || command.startsWith(`${prefix} `));
+    return !NEVER.test(command) && (committing || declared) ? 'engine' : { decision: 'deny', reason: COMMAND_REFUSED };
+  }
+  return { decision: 'allow' };
+}
+
+const worktreePathIn = (result: unknown): string | null => /"worktreePath"\s*:\s*"([^"]+)"/.exec(JSON.stringify(result) ?? '')?.[1]?.replace(/\\\\/g, '\\') ?? null;
+
+/** The runner's own hooks: lineage, worktrees, the report handed back, the run's end, and keeping its agents to itself. */
+export function registerResponsibilityHooks(on: On): void {
+  // A model never starts a responsibility; the heartbeat's own spawn runs no hooks of this plugin.
+  on('agent.spawn', { subagentType: RESPONSIBILITY_TYPE }, async ($, e, next) =>
+    isResponsibilityType($, e.subagentType) && !e.resume ? { deny: STARTED_ONLY_BY_HEARTBEAT } : next(e)
+  ).catch(($, e, next) => (next.called ? next(e) : { deny: STARTED_ONLY_BY_HEARTBEAT }));
+
+  // Every agent a run starts, at any depth, joins its lineage, so the guard holds it to the run's agreement.
+  on('agent.spawn', { parentAgentId: /./ }, async ($, e, next) => {
+    const result = await next(e);
+    const parent = typeof e.parentAgentId === 'string' ? e.parentAgentId : undefined;
+    const child = typeof result === 'object' && result !== null && 'agentId' in result ? String(result.agentId) : undefined;
+    if (parent && child && child !== parent) {
+      const { run, lineage } = await read($, runner);
+      const owner = run && (parent === run.id || lineage[parent] === run.id) ? run.id : undefined;
+      if (owner) {
+        await update($, runner, (current) => ({ ...current, lineage: { ...current.lineage, [child]: owner } }));
+      }
+    }
+    return result;
+  }).catch(($, e, next) => next(e));
+
+  on('agent.offer', { agent: RESPONSIBILITY_TYPE }, async ($, e, next) =>
+    isResponsibilityType($, e.agent) ? { isOffered: false } : next(e)
+  ).catch(($, e, next) => (next.called ? next(e) : { isOffered: false }));
+
+  on('tool.call', { tool: /setup_worktree$/ }, async ($, e, next) => {
+    const result = await next(e);
+    const { run } = await read($, runner);
+    const path = worktreePathIn(result);
+    if (run && path && (e.agentId === run.id || (await read($, runner)).lineage[e.agentId ?? ''] === run.id)) {
+      await update($, runner, (current) => (current.run ? { ...current, run: { ...current.run, worktrees: [...current.run.worktrees, path] } } : current));
+    }
+    return result;
+  }).catch(($, e, next) => next(e));
+
+  on('tool.call', { tool: /^SubagentHandback$/ }, async ($, e, next) => {
+    const result = await next(e);
+    const message = 'message' in e && typeof e.message === 'string' ? e.message : '';
+    const { run } = await read($, runner);
+    if (run && message && e.agentId === run.id) {
+      await update($, runner, (current) => (current.run ? { ...current, run: { ...current.run, answer: message } } : current));
+    }
+    return result;
+  }).catch(($, e, next) => next(e));
+
+  on('turn.complete', { reason: TURN_REASONS }, async ($, e, next) => {
+    const { run } = await read($, runner);
+    if (run && e.agentId === run.id) {
+      const answer = e.reason === 'answer' ? run.answer || e.answer || '' : `The run stopped (${e.reason}).`;
+      void finish($, answer);
+    }
+    return next(e);
+  }).catch(($, e, next) => next(e));
+}

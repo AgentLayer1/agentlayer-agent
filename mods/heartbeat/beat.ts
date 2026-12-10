@@ -203,6 +203,16 @@ export const eventView = (
   if (event.kind === 'stopped') {
     return { mark: '✗', color: 'red', text: event.text };
   }
+  if (event.kind === 'responsibility') {
+    const marks: Record<string, { mark: string; color?: 'green' | 'cyan' | 'red' | 'magenta' }> = {
+      running: { mark: '◉', color: 'cyan' },
+      changed: { mark: '✓', color: 'green' },
+      waiting: { mark: '◌' },
+      'needs-you': { mark: '●', color: 'magenta' },
+      error: { mark: '✗', color: 'red' }
+    };
+    return { ...(marks[event.outcome ?? ''] ?? { mark: '·' }), text: event.text };
+  }
   return /nothing new/i.test(event.text) ? { mark: '·', text: event.text } : { mark: '✓', color: 'green', text: event.text };
 };
 

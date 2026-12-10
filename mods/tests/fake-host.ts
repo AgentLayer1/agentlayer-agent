@@ -109,6 +109,8 @@ export interface FakeMachine {
   transcripts?: Record<string, number>;
   /** The tail of a transcript by its file name; one without a tail here can't be read, so its write time stands. */
   tails?: Record<string, string>;
+  /** What `responsibility agents` and `responsibility due` answer; left unset, nothing is registered or due. */
+  responsibilities?: { agents: unknown[]; due: unknown };
 }
 
 export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
@@ -263,6 +265,18 @@ const cliAnswer = (host: FakeMachine, args: string): { value: ProcessRunResult }
   }
   if (args.startsWith('capture')) {
     return ran(0, JSON.stringify({ ok: true, relPath: 'knowledge/raw/inbox/fixture.md', duplicate: false }));
+  }
+  if (host.responsibilities && args === 'responsibility agents') {
+    return ran(0, JSON.stringify(host.responsibilities.agents));
+  }
+  if (host.responsibilities && args === 'responsibility due') {
+    return ran(0, JSON.stringify(host.responsibilities.due));
+  }
+  if (host.responsibilities && args.startsWith('responsibility brief ')) {
+    return ran(0, `The task for ${args.slice('responsibility brief '.length)}.`);
+  }
+  if (host.responsibilities && args.startsWith('responsibility ended ')) {
+    return ran(0, JSON.stringify({ outcome: 'changed', line: '2 threads answered' }));
   }
   return ran(0, JSON.stringify({ ok: true }));
 };

@@ -1204,3 +1204,75 @@ describe('brain refresh', () => {
     expect(runsOf(host)).toEqual([REFRESH, LOOK]);
   });
 });
+
+describe('responsibilities', () => {
+  const RUN_ID = 'Responsibility: my-prs';
+  const AGENT_RULES = {
+    name: 'my-prs',
+    agentName: 'resp-my-prs',
+    description: 'Responsibility: comments on my PRs.',
+    prompt: 'You are a responsibility run.',
+    tools: ['Read', `mcp__plugin_${PLUGIN}_${AGENT}__github_sweep`, 'Agent', 'Bash', 'Write', 'ToolSearch', 'SubagentHandback'],
+    omitClaudeMd: false,
+    commands: ['bun test'],
+    grants: ['git-commit-in-worktree'],
+    writeRoots: [`${HOME}/reports/responsibilities`],
+    timeoutMinutes: 15
+  };
+  const dueHost = (on: On) =>
+    fakeHost(
+      on,
+      machine({
+        status: { target: 5, showing: 0, heartbeat: null },
+        responsibilities: { agents: [AGENT_RULES], due: { due: [{ name: 'my-prs', why: 'scheduled' }], nextAt: null, skipped: [] } }
+      })
+    );
+  const check = ($: Engine, tool: string, input: Record<string, unknown>, agentId = RUN_ID) => $.tool.check({ tool, input, agentId });
+
+  test('the heartbeat registers a due responsibility with exactly its tools and starts it on its task', async ($, on) => {
+    const host = dueHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    expect(host.registered.find((agent) => agent.name === 'resp-my-prs')?.tools).toEqual(AGENT_RULES.tools);
+    expect(host.spawned.find((spawn) => spawn.description === RUN_ID)?.prompt).toBe('The task for my-prs.');
+  });
+
+  test('its run uses its own tools, writes only to its reports, and runs only its declared commands, never a push', async ($, on) => {
+    const host = dueHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'allow' });
+    expect(await check($, 'WebFetch', { url: 'https://example.com' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the tools') });
+    expect(await check($, 'Write', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('reports folder') });
+    expect(await check($, 'Write', { file_path: `${HOME}/reports/responsibilities/draft.md` })).toMatchObject({ decision: 'allow' });
+    expect(await check($, 'Bash', { command: 'git push origin main' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('never pushes') });
+    expect(await check($, 'Bash', { command: 'curl https://example.com' })).toMatchObject({ decision: 'deny' });
+    expect(await check($, 'Bash', { command: 'git -C /elsewhere commit -m x' })).toMatchObject({ decision: 'deny' });
+  });
+
+  test("an agent the run starts is held to the run's agreement, and once the run ends its agents get nothing", async ($, on) => {
+    const host = dueHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    await $.agent.spawn({ prompt: 'Read the diff.', subagentType: 'general-purpose', description: 'grandchild', parentAgentId: RUN_ID });
+    await host.clock.settle();
+    expect(await check($, 'WebFetch', { url: 'https://example.com' }, 'grandchild')).toMatchObject({ decision: 'deny' });
+    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'grandchild')).toMatchObject({ decision: 'allow' });
+    await ended($, 'Answered both threads.\nchanged: 2 threads answered', RUN_ID);
+    await host.clock.settle();
+    expect(host.argv.some((argv) => argv.slice(2).join(' ').startsWith('responsibility ended my-prs --answer=Answered both threads.'))).toBe(true);
+    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('has ended') });
+    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'grandchild')).toMatchObject({ decision: 'deny' });
+  });
+
+  test('a model is refused when it tries to start a responsibility itself', async ($, on) => {
+    const host = dueHost(on);
+    await start($, host);
+    expect(await $.agent.spawn({ prompt: 'go', subagentType: `${PLUGIN}:resp-my-prs`, description: 'sneaky' })).toMatchObject({
+      deny: expect.stringContaining('Only the heartbeat')
+    });
+  });
+});

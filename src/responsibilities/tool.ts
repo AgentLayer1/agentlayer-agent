@@ -1,4 +1,4 @@
-import { defaultRoots } from '@/responsibilities/load';
+import { cachedRoots as defaultRoots } from '@/responsibilities/load';
 import { GRANT, NAME_PATTERN } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard } from '@/responsibilities/view';

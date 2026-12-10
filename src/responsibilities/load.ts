@@ -10,7 +10,9 @@ import {
   type LayerFile,
   type Loaded
 } from '@/responsibilities/schema';
-import { existsSync, readdirSync } from 'node:fs';
+import { isRecord } from '@/shared/json-block';
+import { writeJsonAtomic } from '@/shared/utils';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 
 /** Where responsibilities are read from, highest first: the home, then other enabled plugins in host order, then this plugin. */
@@ -27,6 +29,34 @@ export const defaultRoots = async (): Promise<Roots> => ({
   plugins: (await otherPluginRoots()).map((root) => resolve(root, 'extensions', 'responsibilities')),
   builtin: resolve(FOLDERS.ROOT, 'responsibilities')
 });
+
+const ROOTS_FILE = 'roots.json';
+const ROOTS_MAX_AGE_MS = 15 * 60_000;
+
+/**
+ * The roots, with the other plugins' folders kept for 15 minutes: listing plugins asks every host's CLI, too slow for a
+ * pane that redraws or a heartbeat that ticks. `refresh` lists them again (`responsibility reload`).
+ */
+export const cachedRoots = async (refresh = false, now: number = Date.now()): Promise<Roots> => {
+  const path = resolve(FOLDERS.RESPONSIBILITY_STATE, ROOTS_FILE);
+  const cached: unknown = (() => {
+    try {
+      return JSON.parse(readFileSync(path, 'utf-8'));
+    } catch {
+      return null;
+    }
+  })();
+  const plugins =
+    isRecord(cached) && typeof cached.at === 'number' && now - cached.at < ROOTS_MAX_AGE_MS && Array.isArray(cached.plugins)
+      ? cached.plugins.filter((plugin): plugin is string => typeof plugin === 'string')
+      : null;
+  if (!refresh && plugins) {
+    return { home: FOLDERS.HOME_RESPONSIBILITIES, plugins, builtin: resolve(FOLDERS.ROOT, 'responsibilities') };
+  }
+  const roots = await defaultRoots();
+  writeJsonAtomic(path, { at: now, plugins: roots.plugins });
+  return roots;
+};
 
 const namesIn = (dir: string): string[] =>
   existsSync(dir)

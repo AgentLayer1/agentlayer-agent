@@ -3,7 +3,7 @@ import type { EngineInterface, On } from 'claude-code';
 
 import { expandHome } from '../manuals/repo';
 import { HEARTBEAT_FEATURE } from '../shared/catalog';
-import { cliArgv, cliError, errorText } from '../shared/cli';
+import { cliArgv, errorText } from '../shared/cli';
 import { carriesEmail, carriesPrivateName, privateNames } from '../shared/private-names';
 import { TURN_REASONS } from '../shared/turns';
 import { clip } from '../tasks/task';
@@ -34,7 +34,6 @@ import {
   isInside,
   isLate,
   leavesMachine,
-  logged,
   lookTools,
   newestStamp,
   nextLook,
@@ -54,6 +53,17 @@ import {
   type HeartbeatStatus,
   type NotesBrief
 } from './beat';
+
+import { note, runCli } from './clock';
+import {
+  armDue,
+  giveUpOnResponsibility,
+  guardResponsibility,
+  isResponsibilityType,
+  registerResponsibilities,
+  registerResponsibilityHooks,
+  stopDue,
+} from './responsibilities';
 
 const USAGE = `Usage: /message <${MESSAGE_CHOICES.join('|')}> <id> [--workspace=<id>]`;
 // Inside the engine's short bound on every session.end hook.
@@ -76,6 +86,7 @@ const AGENT_REFUSED =
   "Only the heartbeat starts its agents, on a task its code writes; a prompt a model wrote could carry the home's private facts to the web.";
 const REPORT_KEPT = "A heartbeat agent's work is in Proposals, the notes and the brain; its report stays out of this conversation.";
 
+
 // Kept in session state, which outlives a reload of this module, unlike its own variables; a /clear empties it.
 const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
 
@@ -90,6 +101,7 @@ let settling: { cancel: () => void } | undefined;
 const stopClocks = (): void => {
   ticker?.cancel();
   redraw?.cancel();
+  stopDue();
   ticker = undefined;
   redraw = undefined;
 };
@@ -136,6 +148,7 @@ async function onRedraw($: EngineInterface): Promise<void> {
   const [last, now] = await Promise.all([read($, redrawn), $.clock.now()]);
   await update($, redrawn, () => now);
   await giveUpOnRuns($);
+  await giveUpOnResponsibility($);
   if (last === 0 || now - last <= STALL_MS) {
     await revive($);
   }
@@ -179,16 +192,6 @@ async function revive($: EngineInterface): Promise<void> {
   }
 }
 
-// The session root, not its cwd: a shell `cd` in a turn moves the cwd out of the home.
-async function runCli($: EngineInterface, args: readonly string[]): Promise<string> {
-  const { exitCode, stdout, stderr } = await $.process.run(cliArgv($.plugin.root, args), {
-    cwd: await $.session.root()
-  });
-  if (exitCode !== 0) {
-    throw cliError(stderr, args, exitCode);
-  }
-  return stdout;
-}
 
 async function said($: EngineInterface, args: readonly string[]): Promise<string> {
   return runCli($, args).then((stdout) => stdout.trim(), errorText);
@@ -359,9 +362,6 @@ async function sendScout($: EngineInterface, { agent, prompt }: NotesBrief): Pro
   await spawnRun($, 'scout', agent, prompt, names);
 }
 
-async function note($: EngineInterface, event: HeartbeatEvent): Promise<void> {
-  await update($, beat, (current) => ({ ...current, log: logged(current.log ?? [], event) }));
-}
 
 const refreshedMs = (status: HeartbeatStatus): number => Date.parse(status.refreshedAt) || 0;
 
@@ -523,6 +523,9 @@ async function arm($: EngineInterface): Promise<Bound | null> {
   startLooks($, status.heartbeat.everyMinutes);
   startRedraw($);
   await update($, beat, (current) => ({ ...current, ...held(status, now) }));
+  // Responsibilities register and run only in the session that is the heartbeat; a failure leaves the looks running.
+  await registerResponsibilities($).catch(() => undefined);
+  armDue($, 0);
   return status;
 }
 
@@ -659,6 +662,10 @@ async function rememberWhatTheLookLeft($: EngineInterface): Promise<void> {
 const isHeartbeatType = ($: EngineInterface, type: string): boolean =>
   Object.keys(HEARTBEAT_AGENTS).some((name) => type === `${$.plugin.name}:${name}`);
 
+// A heartbeat agent's report, and a responsibility's, stays out of the conversation: theirs is in Proposals, the notes,
+// the brain, or the responsibility's own reports and state.
+const keptOut = ($: EngineInterface, type: string): boolean => isHeartbeatType($, type) || isResponsibilityType($, type);
+
 // Spelled out so the host lists the matcher; `isHeartbeatType` holds it to the registered names.
 const HEARTBEAT_TYPE = /:(scout|home-lens|heartbeat-look|brain-refresh)$/;
 
@@ -676,6 +683,7 @@ const pathOf = (input: unknown): unknown =>
   typeof input === 'object' && input !== null && 'file_path' in input ? input.file_path : undefined;
 
 export const registerHeartbeat = (on: On): void => {
+  registerResponsibilityHooks(on);
   on('session.start', { isInteractive: true }, async ($, e, next) => {
     await Promise.all(HEARTBEAT_FEATURE.commands.map((command) => $.command.register(command)));
     // An agent that couldn't be registered fails to spawn, and the band says so; nothing else depends on it.
@@ -743,14 +751,21 @@ export const registerHeartbeat = (on: On): void => {
 
   // A heartbeat agent's report never reaches a conversation, so it starts no turn there: its work is in Proposals, the
   // notes and the brain, and its line is the band's.
-  on('agent.report', async ($, e, next) =>
-    isHeartbeatType($, e.subagentType) ? { consumed: REPORT_KEPT } : next(e)
-  ).catch(($, e, next) => (next.called || !isHeartbeatType($, e.subagentType) ? next(e) : { consumed: REPORT_KEPT }));
+  on('agent.report', async ($, e, next) => (keptOut($, e.subagentType) ? { consumed: REPORT_KEPT } : next(e))).catch(
+    ($, e, next) => (next.called || !keptOut($, e.subagentType) ? next(e) : { consumed: REPORT_KEPT })
+  );
 
   // A heartbeat agent runs unattended, so its own tools need no one's yes, and anything else is refused behind its tool
   // list. The refresh's shell commands keep the engine's own check, as they had in the tab. A failure here leaves the
   // call to the engine's own check.
   on('tool.check', async ($, e, next) => {
+    const responsibility = await guardResponsibility($, e);
+    if (responsibility === 'engine') {
+      return next(e);
+    }
+    if (responsibility) {
+      return responsibility;
+    }
     const state = e.agentId === undefined ? null : await read($, beat);
     const kind = state ? runKindOf(state, e.agentId) : undefined;
     const run = kind ? state?.runs?.[kind] : undefined;

@@ -135,7 +135,9 @@ export interface ReportRow {
 /** One tick of the heartbeat as its band shows it; repeats of one skip fold into a single event. */
 export interface HeartbeatEvent {
   at: number;
-  kind: 'look' | 'refresh' | 'notes' | 'skip' | 'stopped';
+  kind: 'look' | 'refresh' | 'notes' | 'skip' | 'stopped' | 'responsibility';
+  /** For a responsibility: running, or how its run ended (quiet, changed, waiting, needs-you, error). */
+  outcome?: string;
   /** The look's or refresh's closing line, a skip's reason, or what stopped. */
   text: string;
   /** For a scouting run, how many notes it sent. */
@@ -191,6 +193,44 @@ export interface HeartbeatClock {
   lastLook?: { fingerprint: string; at: number; github?: string };
 }
 
+/** A registered responsibility agent's rules, as `responsibility agents` gave them. */
+export interface AgentRules {
+  name: string;
+  agentName: string;
+  description: string;
+  prompt: string;
+  tools: string[];
+  model?: string;
+  omitClaudeMd: boolean;
+  commands: string[];
+  grants: string[];
+  writeRoots: string[];
+  timeoutMinutes: number;
+}
+
+/** The responsibility run under way: one at a time. */
+export interface ResponsibilityRun {
+  id: string;
+  name: string;
+  since: number;
+  timeoutMs: number;
+  /** Worktrees the run made with setup_worktree; its writes and grant-allowed commits may land there. */
+  worktrees: string[];
+  /** The report it handed back, whole; its last line is its outcome. */
+  answer?: string;
+}
+
+/** The heartbeat's responsibility runner, in session state. */
+export interface RunnerState {
+  /** Registered agents' rules, by engine agent type (`<plugin>:resp-<name>`). */
+  agents: Record<string, AgentRules>;
+  run?: ResponsibilityRun;
+  /** Every agent a run started, any depth, to the run it belongs to. */
+  lineage: Record<string, string>;
+  /** Runs that ended: their agents, resumed later, are refused every tool. */
+  ended: string[];
+}
+
 export interface Queue {
   pending: string[];
   isBusy: boolean;
@@ -229,6 +269,7 @@ declare module 'claude-code' {
       queue: Queue;
       heartbeat: HeartbeatClock;
       heartbeatRedraw: number;
+      responsibilities: RunnerState;
       needsSetup: boolean;
       taskCard: TaskCard | null;
     };

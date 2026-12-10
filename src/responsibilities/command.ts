@@ -1,12 +1,18 @@
+import { ALERT_ADAPTERS, redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
-import { dropRequest } from '@/responsibilities/ledger';
-import { defaultRoots } from '@/responsibilities/load';
+import { writeReport } from '@/reports/reports';
+import { sendAlert } from '@/responsibilities/alerts';
+import { dropRequest, readDay, readRequests, readState, writeState } from '@/responsibilities/ledger';
+import { cachedRoots, loadAll, type Roots } from '@/responsibilities/load';
+import { RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
+import { ANSWER_MAX_CHARS, briefOf, HOME_DAILY_RUNS, planDue, recordEnd, recordStart, runnerAgents } from '@/responsibilities/runner';
+import { RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
-import { RESPONSIBILITY_STATUS } from '@/responsibilities/schema';
 import { matchCard, type ResponsibilityCard } from '@/responsibilities/view';
 import { STATUS_FOR_VERB, setStatus } from '@/responsibilities/write';
+import { agentDisplayName } from '@/shared/agent-name';
 import { nowISO } from '@/shared/date';
-import { CLI_COMMAND } from '@/shared/naming';
+import { CLI_COMMAND, pluginName } from '@/shared/naming';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} responsibility <command>`,
@@ -55,13 +61,101 @@ export const cardText = (card: ResponsibilityCard): string =>
     .join('\n');
 
 const nameArg = (args: readonly string[]): string => args.find((arg) => !arg.startsWith('--')) ?? '';
+const flag = (args: readonly string[], key: string): string | undefined =>
+  args.find((arg) => arg.startsWith(`--${key}=`))?.slice(key.length + 3);
+
+const validAgreements = (loaded: readonly Loaded[]): Agreement[] =>
+  loaded.flatMap((item) => (item.kind === 'valid' ? [item.agreement] : []));
+
+// The heartbeat's own verbs: what to register, what's due, the brief, and the bookkeeping at a run's start and end.
+const kernel = async (command: string, args: readonly string[], roots: Roots): Promise<number | null> => {
+  const now = new Date();
+  const day = nowISO(now).slice(0, 10);
+  if (command === 'reload') {
+    const fresh = await cachedRoots(true);
+    console.log(JSON.stringify({ plugins: fresh.plugins.length }));
+    return 0;
+  }
+  if (command === 'agents') {
+    const { TOOLS } = await import('@/tools');
+    console.log(JSON.stringify(runnerAgents(loadAll(roots), pluginName(), new Set(TOOLS.map((tool) => tool.name)), day)));
+    return 0;
+  }
+  if (command === 'due') {
+    applyTerms(roots, validAgreements(loadAll(roots)), day, now);
+    const counts = readDay(day);
+    const plan = planDue({
+      agreements: validAgreements(loadAll(roots)),
+      stateOf: (name) => readState(name),
+      requests: readRequests(),
+      homeRunsToday: counts.runs,
+      homeCap: HOME_DAILY_RUNS,
+      day,
+      now
+    });
+    console.log(JSON.stringify(plan));
+    return 0;
+  }
+  const agreement = validAgreements(loadAll(roots)).find((item) => item.name === nameArg(args));
+  if (command === 'brief' || command === 'started' || command === 'ended') {
+    if (!agreement) {
+      console.error(`No valid responsibility named "${nameArg(args)}".`);
+      return 1;
+    }
+    if (command === 'brief') {
+      console.log(briefOf(agreement, readState(agreement.name), now));
+      return 0;
+    }
+    if (command === 'started') {
+      recordStart(agreement.name, now);
+      redrawHome(FOLDERS.HOME);
+      return 0;
+    }
+    const seconds = Number(flag(args, 'seconds'));
+    const result = await recordEnd(
+      agreement,
+      (flag(args, 'answer') ?? '').slice(0, ANSWER_MAX_CHARS),
+      now,
+      {
+        agentName: agentDisplayName(),
+        writeReport: async (name, title, body, status) =>
+          (await writeReport({ category: 'responsibilities', slug: name, title, skill: 'responsibilities', status, body, extra: { responsibility: name } })).relPath,
+        alert: (wanted, title, body) => sendAlert(ALERT_ADAPTERS, wanted, title, body)
+      },
+      Number.isFinite(seconds) ? { seconds } : {}
+    );
+    redrawHome(FOLDERS.HOME);
+    console.log(JSON.stringify(result));
+    return 0;
+  }
+  return null;
+};
+
+// A job past its end retires; one a week past its review pauses and says so, so nothing runs forever unreviewed.
+const applyTerms = (roots: Roots, agreements: readonly Agreement[], day: string, now: Date): void =>
+  agreements
+    .filter((agreement) => agreement.status === RESPONSIBILITY_STATUS.active || agreement.status === RESPONSIBILITY_STATUS.pilot)
+    .forEach((agreement) => {
+      const term = termOf(agreement, day);
+      if (term === TERM.ended) {
+        setStatus(roots, agreement.name, RESPONSIBILITY_STATUS.retired);
+      }
+      if (term === TERM.pauseForReview && setStatus(roots, agreement.name, RESPONSIBILITY_STATUS.paused).ok) {
+        const needs = `paused: its review was due ${agreement.review ?? ''}; look at it, then resume it`;
+        writeState(agreement.name, { ...readState(agreement.name), state: RUN_STATE.needsYou, needs, lastLine: needs, since: now.toISOString() });
+      }
+    });
 
 /**
  * `responsibility …`: the CLI over responsibilities. Returns the process exit code.
  */
 export const runResponsibilityCommand = async (command: string | undefined, args: readonly string[]): Promise<number> => {
   const json = args.includes('--json');
-  const roots = await defaultRoots();
+  const roots = await cachedRoots();
+  const handled = command ? await kernel(command, args, roots) : null;
+  if (handled !== null) {
+    return handled;
+  }
   const cards = gatherCards(roots);
   if (command === 'list') {
     console.log(json ? JSON.stringify(cards) : listText(cards));
