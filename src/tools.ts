@@ -15,6 +15,7 @@ import { tools as notes } from '@/notes/tool';
 import { tools as packs } from '@/packs/tool';
 import { tools as proposals } from '@/proposals/tool';
 import { tools as reports } from '@/reports/tool';
+import { tools as responsibilities } from '@/responsibilities/tool';
 import { tools as seed } from '@/seed/tool';
 import { tools as seo } from '@/seo/tool';
 import type { ToolDef } from '@/shared/tool-def';
@@ -38,6 +39,7 @@ export const TOOLS: readonly ToolDef[] = [
   ...packs,
   ...proposals,
   ...reports,
+  ...responsibilities,
   ...seed,
   ...seo,
   ...slack,

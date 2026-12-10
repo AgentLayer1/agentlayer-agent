@@ -41,7 +41,7 @@ const fileIn = (dir: string, name: string): string | null => {
 };
 
 // One file per layer, highest first. Two plugins shipping the same name: the first in host order is used, like flows.
-const layerFiles = (roots: Roots, name: string): { files: LayerFile[]; warnings: string[] } => {
+export const layerFiles = (roots: Roots, name: string): { files: LayerFile[]; warnings: string[] } => {
   const home = fileIn(roots.home, name);
   const plugins = roots.plugins.map((dir) => fileIn(dir, name)).filter((path): path is string => path !== null);
   const builtin = fileIn(roots.builtin, name);

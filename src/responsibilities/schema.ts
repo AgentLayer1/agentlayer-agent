@@ -146,6 +146,11 @@ export const readLayerFile = (path: string, kind: LayerKind): LayerFile => {
   if (text instanceof Error) {
     return { kind, path, fields: {}, body: '', errors: [`can't read ${basename(path)}: ${text.message}`] };
   }
+  return parseLayerText(text, path, kind);
+};
+
+/** A responsibility file's text as a layer: its frontmatter as flat fields, its body, and why it can't be read if so. */
+export const parseLayerText = (text: string, path: string, kind: LayerKind): LayerFile => {
   const { frontmatter, body } = splitFrontmatter(text);
   const yaml = frontmatter.replace(/^---\r?\n/, '').replace(/\r?\n---\r?\n?$/, '');
   const parsed: unknown = (() => {

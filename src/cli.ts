@@ -102,6 +102,7 @@ Groups:
   messages                          What the agent surfaced on its own, proposals and notes alike: decide
   notes                             What the agent found and sent on its own, at most three a day: list
   proposals                         Sessions the agent proposes: list
+  responsibility                    Ongoing jobs the heartbeat runs: list, status, next, run, pause, resume, retire
   prune                             Delete memory/YYYY-MM-DD*.md older than 14 days
   links                             Rewrite bare task IDs + shorthand into [[wikilinks]]
   dashboard                         Rebuild the Agent OS dashboard at <HOME>/dashboard.html + projects/TASKS.md (open in any browser)
@@ -218,6 +219,15 @@ Notes commands:
 
 Proposals commands:
   proposals list [--json]           What's showing and the room for more
+
+Responsibility commands:
+  responsibility list [--json]      Every responsibility, what needs you first
+  responsibility status <name> [--json]
+                                    One responsibility in full: its agreement, state and last runs (a prefix of its name is enough)
+  responsibility next [--json]      The runnable responsibility due soonest
+  responsibility run <name>         Ask the heartbeat to run it now
+  responsibility pause|resume|retire <name>
+                                    Move its status in the home's own file
 
 Heartbeat commands:
   heartbeat status [--json]         Who the heartbeat is, its interval, the brain's last refresh, and the room for proposals and notes
@@ -678,6 +688,11 @@ async function run(): Promise<void> {
   if (group === 'proposals') {
     const { runProposalsCommand } = await import('@/proposals/command');
     process.exit(runProposalsCommand(command, args));
+  }
+
+  if (group === 'responsibility') {
+    const { runResponsibilityCommand } = await import('@/responsibilities/command');
+    process.exit(await runResponsibilityCommand(command, args));
   }
 
   if (group === 'prune') {

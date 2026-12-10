@@ -15,6 +15,7 @@
  * (the store is ensured to exist; its contents are never read or written).
  */
 import { FOLDERS, PLUGIN_NAME } from '@/config';
+import { asProposed } from '@/responsibilities/write';
 import {
   CREDENTIAL_KEY_RE,
   HOME_PLACEHOLDER,
@@ -175,8 +176,11 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
         written.push(manualRel);
         continue;
       }
+      // A responsibility lands proposed, without the sender's grants or session: it runs here only once approved here.
+      const landed = file.path.startsWith('extensions/responsibilities/') ? asProposed(readText(source)) : null;
+      const incoming = landed === null ? file.hash : sha256(Buffer.from(landed));
       if (existsSync(destination)) {
-        if (sha256(readFileSync(destination)) === file.hash) {
+        if (sha256(readFileSync(destination)) === incoming) {
           unchanged.push(file.path);
           continue;
         }
@@ -187,7 +191,11 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
       }
       if (!dryRun) {
         mkdirSync(dirname(destination), { recursive: true });
-        copyFileSync(source, destination);
+        if (landed === null) {
+          copyFileSync(source, destination);
+        } else {
+          writeFileSync(destination, landed);
+        }
       }
       written.push(file.path);
     }

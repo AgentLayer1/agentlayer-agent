@@ -20,7 +20,8 @@ export interface DayCounts {
   readonly notifications: number;
 }
 
-export const REQUEST_VERB = { run: 'run', pause: 'pause', resume: 'resume' } as const;
+/** Only "run now" travels as a request: pause, resume and retire are edits to the definition file, which the heartbeat rereads. */
+export const REQUEST_VERB = { run: 'run' } as const;
 export type RequestVerb = (typeof REQUEST_VERB)[keyof typeof REQUEST_VERB];
 
 export interface Request {

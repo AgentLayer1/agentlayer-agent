@@ -41,10 +41,10 @@ describe('day counts', () => {
 describe('requests', () => {
   test('dropped requests read back oldest first, and clear one at a time', () => {
     const requests = mkdtempSync(join(tmpdir(), 'responsibility-requests-'));
-    dropRequest('my-prs', 'pause', '2026-12-10T09:05:00+08:00', requests);
+    dropRequest('my-prs', 'run', '2026-12-10T09:05:00+08:00', requests);
     dropRequest('reviews', 'run', '2026-12-10T09:01:00+08:00', requests);
     const pending = readRequests(requests);
-    expect(pending.map(({ name, verb }) => `${name}.${verb}`)).toEqual(['reviews.run', 'my-prs.pause']);
+    expect(pending.map(({ name, verb }) => `${name}.${verb}`)).toEqual(['reviews.run', 'my-prs.run']);
     clearRequest(pending[0] ?? pending[1]);
     expect(readRequests(requests).map(({ name }) => name)).toEqual(['my-prs']);
     rmSync(requests, { recursive: true, force: true });
