@@ -118,6 +118,18 @@ describe('loadAll', () => {
   });
 });
 
+describe('who may switch one on', () => {
+  test("a team plugin's file only proposes, so it stays off until the home sets its status", () => {
+    const roots = rootsFor('team-status');
+    file(roots.plugins[0] ?? '', 'acme-job', 'title: T\nowns: O\nstatus: active\nschedule: every 2h\nreview: 2027-01-10\ndone-when: D', 'Do it.');
+    const loaded = loadOne(roots, 'acme-job');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.status : null).toBe('proposed');
+    expect(loaded?.warnings[0]).toContain('only proposes');
+    file(roots.home, 'acme-job', 'status: pilot');
+    expect(loadOne(roots, 'acme-job')).toMatchObject({ agreement: { status: 'pilot' } });
+  });
+});
+
 describe('commands across layers', () => {
   test("add up, so a home's own test command keeps the scripts a shipped file needs; every other key still takes the highest layer", () => {
     const roots = rootsFor('commands');
@@ -143,6 +155,7 @@ describe('the shipped responsibilities', () => {
     expect(loaded.agreement.settings).toEqual({ repos: ['acme/web'] });
     expect(loaded.agreement.grants).toEqual(['git-commit-in-worktree', 'github_review_draft']);
     expect(loaded.agreement.instructions).toContain('--unattended');
-    expect(loaded.agreement.commands).toEqual(expect.arrayContaining(['pnpm test', expect.stringContaining('${CLAUDE_PLUGIN_ROOT}/skills/engineer/scripts/pr-report.ts')]));
+    // The shipped file names its script by the plugin's folder; it arrives as this plugin's real path.
+    expect(loaded.agreement.commands).toEqual(expect.arrayContaining(['pnpm test', `bun ${join(FOLDERS.ROOT, 'skills/engineer/scripts/pr-report.ts')}`]));
   });
 });

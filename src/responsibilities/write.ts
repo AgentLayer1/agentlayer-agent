@@ -89,6 +89,10 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
   const before = files.length > 0 ? merge(name, files, warnings) : null;
   const path = resolve(roots.home, `${name}.md`);
   const current = files.find((file) => file.kind === LAYER.home);
+  // A home file that doesn't parse would be rewritten from nothing, losing what the operator wrote in it.
+  if (current && current.errors.length > 0) {
+    return { ok: false, errors: current.errors.map((error) => `${path}: ${error}; fix the file first`) };
+  }
   const kept = Object.fromEntries(Object.entries(current?.fields ?? {}).filter(([key]) => !(change.unset ?? []).includes(key)));
   const fields: Fields = {
     ...kept,

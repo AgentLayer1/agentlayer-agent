@@ -4,6 +4,7 @@ import { applyRunEnd, mayRun, RUN_STATE, TERM, termOf, type ResponsibilityState 
 import { nextDue } from '@/responsibilities/schedule';
 import { GRANT, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { nowISO } from '@/shared/date';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /** Registered agent names are `resp-<name>`, so the guard can tell a responsibility's run from anything else. */
@@ -28,6 +29,8 @@ export interface RunnerAgent {
   readonly grants: readonly string[];
   /** Folders its writes may land in; the worktrees it creates join these at run time. */
   readonly writeRoots: readonly string[];
+  /** Worktrees its earlier runs made and left, which this run may keep working in. */
+  readonly worktrees: readonly string[];
   readonly timeoutMinutes: number;
 }
 
@@ -44,12 +47,6 @@ const runnerPrompt = (title: string): string =>
 const isRunnable = (agreement: Agreement): boolean =>
   agreement.status === RESPONSIBILITY_STATUS.pilot || agreement.status === RESPONSIBILITY_STATUS.active;
 
-const PLUGIN_ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
-
-/** The agreement's shell commands with the plugin's own folder filled in, so a shipped file can name its scripts. */
-export const commandsOf = (agreement: Agreement): string[] =>
-  agreement.commands.map((command) => command.replaceAll(PLUGIN_ROOT_VARIABLE, FOLDERS.ROOT));
-
 /** The run's own folder for scratch files (briefs, data, probes' output), standing in for a `mktemp -d` it can't make. */
 export const scratchOf = (name: string): string => resolve(FOLDERS.RESPONSIBILITY_STATE, 'scratch', name);
 
@@ -58,7 +55,12 @@ export const engineToolName = (tool: string, plugin: string, pluginTools: Readon
   tool.startsWith('mcp__') || !pluginTools.has(tool) ? tool : `mcp__plugin_${plugin}_agent__${tool}`;
 
 /** The agent the heartbeat registers for one runnable responsibility, holding exactly the tools its agreement allows. */
-export const runnerAgentOf = (agreement: Agreement, plugin: string, pluginTools: ReadonlySet<string>): RunnerAgent => {
+export const runnerAgentOf = (
+  agreement: Agreement,
+  plugin: string,
+  pluginTools: ReadonlySet<string>,
+  worktrees: readonly string[] = []
+): RunnerAgent => {
   const granted = agreement.grants.flatMap((grant) =>
     grant === GRANT.reviewDraft ? [engineToolName(GRANT.reviewDraft, plugin, pluginTools)] : grant === GRANT.commitInWorktree ? ['Bash'] : []
   );
@@ -71,20 +73,39 @@ export const runnerAgentOf = (agreement: Agreement, plugin: string, pluginTools:
     tools,
     ...(agreement.model ? { model: agreement.model } : {}),
     omitClaudeMd: agreement.context === 'lean',
-    commands: commandsOf(agreement),
+    commands: agreement.commands,
     grants: agreement.grants,
     writeRoots: [resolve(FOLDERS.REPORTS, 'responsibilities'), scratchOf(agreement.name)],
+    worktrees,
     timeoutMinutes: agreement.timeoutMinutes
   };
 };
 
 /** Every runnable responsibility as the agent to register for it. */
-export const runnerAgents = (loaded: readonly Loaded[], plugin: string, pluginTools: ReadonlySet<string>, day: string): RunnerAgent[] =>
+export const runnerAgents = (
+  loaded: readonly Loaded[],
+  plugin: string,
+  pluginTools: ReadonlySet<string>,
+  day: string,
+  stateOf: (name: string) => ResponsibilityState = readState
+): RunnerAgent[] =>
   loaded.flatMap((item) =>
     item.kind === 'valid' && isRunnable(item.agreement) && termOf(item.agreement, day) !== TERM.ended
-      ? [runnerAgentOf(item.agreement, plugin, pluginTools)]
+      ? [runnerAgentOf(item.agreement, plugin, pluginTools, stateOf(item.agreement.name).worktrees)]
       : []
   );
+
+// A run is lost when the session holding it closed, was cleared or gave up the heartbeat: nothing will report its end.
+const LOST_GRACE_MINUTES = 5;
+export const LOST_ANSWER = 'The run was lost before it ended: its session closed, was cleared, or stopped being the heartbeat.';
+
+/** Responsibilities still marked running well past their own timeout, so their state can be freed. */
+export const lostRuns = (agreements: readonly Agreement[], stateOf: (name: string) => ResponsibilityState, now: Date): Agreement[] =>
+  agreements.filter((agreement) => {
+    const state = stateOf(agreement.name);
+    const since = Date.parse(state.since ?? '');
+    return state.state === RUN_STATE.running && Number.isFinite(since) && now.getTime() - since > (agreement.timeoutMinutes + LOST_GRACE_MINUTES) * 60_000;
+  });
 
 export const DUE_WHY = { scheduled: 'scheduled', requested: 'requested' } as const;
 export type DueWhy = (typeof DUE_WHY)[keyof typeof DUE_WHY];
@@ -96,9 +117,12 @@ export interface DuePlan {
   readonly skipped: readonly { readonly name: string; readonly skip: string }[];
 }
 
+// A responsibility keeps running through the week after its review date; after that the term pauses it.
+const RUNS_IN_TERM: ReadonlySet<string> = new Set([TERM.running, TERM.reviewDue]);
+
 /**
  * What should run now, in order: asked-for runs, then due ones, the heartbeat's own jobs first; each within its own and
- * the home's daily caps. A running or queued responsibility isn't offered again.
+ * the home's daily caps. A running responsibility isn't offered again.
  */
 export const planDue = (input: {
   readonly agreements: readonly Agreement[];
@@ -110,17 +134,16 @@ export const planDue = (input: {
   readonly now: Date;
   readonly timeZone?: string;
 }): DuePlan => {
-  const runnable = input.agreements.filter((agreement) => isRunnable(agreement) && termOf(agreement, input.day) === TERM.running);
-  const busy = (name: string): boolean => {
-    const state = input.stateOf(name).state;
-    return state === RUN_STATE.running || state === RUN_STATE.queued;
-  };
+  const open = input.agreements.filter(
+    (agreement) =>
+      isRunnable(agreement) && RUNS_IN_TERM.has(termOf(agreement, input.day)) && input.stateOf(agreement.name).state !== RUN_STATE.running
+  );
+  const dueAt = (agreement: Agreement): Date | null =>
+    nextDue(agreement.schedule, input.stateOf(agreement.name), input.now, input.timeZone ?? TIMEZONE);
   const requested = new Set(input.requests.map((request) => request.name));
-  const candidates = runnable
-    .filter((agreement) => !busy(agreement.name))
+  const candidates = open
     .flatMap((agreement) => {
-      const state = input.stateOf(agreement.name);
-      const due = nextDue(agreement.schedule, state.lastRunAt, input.now, input.timeZone ?? TIMEZONE);
+      const due = dueAt(agreement);
       const why: DueWhy | null = requested.has(agreement.name)
         ? DUE_WHY.requested
         : due !== null && due.getTime() <= input.now.getTime()
@@ -143,8 +166,15 @@ export const planDue = (input: {
     },
     { due: [], skipped: [], runs: input.homeRunsToday }
   );
-  const nextAt = runnable
-    .map((agreement) => nextDue(agreement.schedule, input.stateOf(agreement.name).lastRunAt, input.now, input.timeZone ?? TIMEZONE))
+  // Only what could still start counts toward the clock: not one starting now, and not one its caps have stopped for the day.
+  const starting = new Set(checked.due.map((item) => item.name));
+  const nextAt = open
+    .filter(
+      (agreement) =>
+        !starting.has(agreement.name) &&
+        mayRun(agreement, input.stateOf(agreement.name), checked.runs, input.homeCap, input.day).ok
+    )
+    .map(dueAt)
     .filter((date): date is Date => date !== null)
     .map((date) => date.toISOString())
     .sort()[0];
@@ -172,7 +202,7 @@ export const briefOf = (agreement: Agreement, state: ResponsibilityState, now: D
     `- Owns: ${agreement.owns}`,
     `- Done when: ${agreement.doneWhen}`,
     `- Tools: ${list(agreement.tools)}`,
-    `- Shell commands, by prefix: ${list(commandsOf(agreement))}`,
+    `- Shell commands, by prefix: ${list(agreement.commands)}`,
     `- Granted: ${agreement.grants.length ? agreement.grants.join(', ') : 'nothing outward'}`,
     `- Write only under reports/responsibilities/, inside worktrees you create with setup_worktree, and in your scratch folder ${scratchOf(agreement.name)}, which stands in for any \`mktemp -d\` a playbook asks for.`,
     ...(agreement.maxItemsPerRun ? [`- At most ${agreement.maxItemsPerRun} items this run; leave the rest for the next one.`] : []),
@@ -220,7 +250,7 @@ export const recordEnd = async (
   answer: string,
   now: Date,
   deps: EndDeps,
-  options: { readonly seconds?: number; readonly dir?: string; readonly timeZone?: string } = {}
+  options: { readonly seconds?: number; readonly dir?: string; readonly worktrees?: readonly string[] } = {}
 ): Promise<{ readonly line: string; readonly outcome: string; readonly report?: string; readonly alerted: string | null }> => {
   const dir = options.dir ?? FOLDERS.RESPONSIBILITY_STATE;
   const day = nowISO(now).slice(0, 10);
@@ -237,8 +267,8 @@ export const recordEnd = async (
     ...(options.seconds !== undefined ? { seconds: options.seconds } : {}),
     ...(report ? { report } : {})
   });
-  const next = nextDue(agreement.schedule, at, now, options.timeZone ?? TIMEZONE);
-  writeState(agreement.name, { ...end.state, ...(next ? { nextDueAt: next.toISOString() } : {}) }, dir);
+  const kept = [...new Set([...(current.worktrees ?? []), ...(options.worktrees ?? [])])].filter((path) => existsSync(path));
+  writeState(agreement.name, { ...end.state, ...(kept.length ? { worktrees: kept } : { worktrees: undefined }) }, dir);
   const counts = readDay(day, dir);
   const alerted =
     end.notify && counts.notifications < DAILY_ALERTS

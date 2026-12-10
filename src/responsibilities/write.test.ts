@@ -73,6 +73,13 @@ describe('writeHome', () => {
     expect(writeHome(roots, 'deploy', { set: { ...job, until: '2026-12-11' }, body: 'Check prod.', short: true }, NOW).ok).toBe(true);
   });
 
+  test("a home file that doesn't parse is never rewritten from nothing", () => {
+    const roots = rootsFor('broken-home');
+    writeFileSync(join(roots.home, 'acme-job.md'), '---\ntitle: [unclosed\n---\nMy notes.\n');
+    expect(writeHome(roots, 'acme-job', { set: { title: 'New' } }, NOW).ok).toBe(false);
+    expect(readFileSync(join(roots.home, 'acme-job.md'), 'utf-8')).toContain('My notes.');
+  });
+
   test('pausing a shipped responsibility writes a home override, leaving the shipped file alone', () => {
     const roots = rootsFor('override');
     const shipped = '---\ntitle: Brain\nowns: The brain stays compiled\nstatus: active\nschedule: every 6h\nreview: 2027-01-10\ndone-when: Nothing left to compile\n---\nRefresh the brain.\n';

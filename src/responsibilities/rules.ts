@@ -12,7 +12,6 @@ export type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
 
 export const RUN_STATE = {
   idle: 'idle',
-  queued: 'queued',
   running: 'running',
   waiting: 'waiting',
   needsYou: 'needs-you',
@@ -32,7 +31,8 @@ export interface RunRecord {
 export interface ResponsibilityState {
   readonly state: RunState;
   readonly since?: string;
-  readonly nextDueAt?: string;
+  /** When a never-run cron schedule started counting, set the first time the heartbeat sees it runnable. */
+  readonly armedAt?: string;
   readonly lastRunAt?: string;
   readonly lastOutcome?: Outcome;
   readonly lastLine?: string;
@@ -43,6 +43,8 @@ export interface ResponsibilityState {
   readonly day?: string;
   readonly runsToday: number;
   readonly history: readonly RunRecord[];
+  /** The worktrees its runs made and left, so a later run may keep working in them. */
+  readonly worktrees?: readonly string[];
 }
 
 export const EMPTY_STATE: ResponsibilityState = { state: RUN_STATE.idle, runsToday: 0, history: [] };
@@ -111,7 +113,8 @@ export const applyRunEnd = (
     ...(run.seconds !== undefined ? { seconds: run.seconds } : {})
   };
   const next: ResponsibilityState = {
-    ...(current.nextDueAt ? { nextDueAt: current.nextDueAt } : {}),
+    ...(current.armedAt ? { armedAt: current.armedAt } : {}),
+    ...(current.worktrees?.length ? { worktrees: current.worktrees } : {}),
     state,
     lastRunAt: run.at,
     lastOutcome: record.outcome,

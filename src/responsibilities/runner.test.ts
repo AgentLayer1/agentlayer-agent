@@ -1,8 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { dropRequest, readDay, readRequests, readState, writeDay, writeState } from '@/responsibilities/ledger';
 import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
-import { FOLDERS } from '@/config';
-import { briefOf, DAILY_ALERTS, planDue, recordEnd, recordStart, runnerAgentOf, scratchOf } from '@/responsibilities/runner';
+import { briefOf, DAILY_ALERTS, lostRuns, planDue, recordEnd, recordStart, runnerAgentOf, scratchOf } from '@/responsibilities/runner';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -49,14 +48,10 @@ describe('runnerAgentOf', () => {
 });
 
 describe('commands and scratch', () => {
-  test("a shipped file names its scripts by the plugin's folder, and each run gets its own scratch folder to write in", () => {
-    const agent = runnerAgentOf(
-      agreementOf('pr-replies', { tools: ['Read'], commands: ['bun ${CLAUDE_PLUGIN_ROOT}/skills/engineer/scripts/pr-report.ts', 'pnpm test'] }),
-      'acme',
-      PLUGIN_TOOLS
-    );
-    expect(agent.commands).toEqual([`bun ${join(FOLDERS.ROOT, 'skills/engineer/scripts/pr-report.ts')}`, 'pnpm test']);
+  test('each run gets its own scratch folder to write in, and keeps the worktrees its earlier runs left', () => {
+    const agent = runnerAgentOf(agreementOf('pr-replies', { tools: ['Read'] }), 'acme', PLUGIN_TOOLS, ['/code/acme-pr-12']);
     expect(agent.writeRoots).toContain(scratchOf('pr-replies'));
+    expect(agent.worktrees).toEqual(['/code/acme-pr-12']);
     expect(briefOf(agreementOf('pr-replies'), EMPTY_STATE, NOW)).toContain(scratchOf('pr-replies'));
   });
 });
@@ -84,7 +79,21 @@ describe('planDue', () => {
     const result = plan();
     expect(result.due.map((item) => item.name)).toEqual(['inbox', 'my-prs']);
     expect(result.skipped).toEqual([{ name: 'capped', skip: 'cap' }]);
-    expect(result.nextAt).toBe(NOW.toISOString());
+    // The clock waits for the next one that could still start: neither those starting now nor the capped one.
+    expect(result.nextAt).toBe('2026-12-10T06:30:00.000Z');
+  });
+
+  test('a review date passed this week still runs; the term pauses it only a week on', () => {
+    const due = planDue({
+      agreements: [agreementOf('late', { review: '2026-12-08' }), agreementOf('stale', { review: '2026-11-20' })],
+      stateOf: () => EMPTY_STATE,
+      requests: [],
+      homeRunsToday: 0,
+      homeCap: 24,
+      day: DAY,
+      now: NOW
+    }).due;
+    expect(due.map((item) => item.name)).toEqual(['late']);
   });
 
   test('an asked-for run goes first even before it is due', () => {
@@ -138,7 +147,24 @@ describe('recordStart and recordEnd', () => {
     const state = readState('my-prs', dir);
     expect(state.state).toBe('idle');
     expect(state.history[0]?.report).toBe('reports/responsibilities/2026-12-10-1300-my-prs.md');
-    expect(state.nextDueAt).toBe('2026-12-10T07:00:00.000Z');
+  });
+
+  test('the worktrees a run leaves are kept for the next run, and one since removed is dropped', async () => {
+    const dir = mkdtempSync(join(base, 'trees-'));
+    const tree = mkdtempSync(join(base, 'tree-'));
+    await recordEnd(agreementOf('my-prs'), 'quiet: done', NOW, deps([]), { dir, worktrees: [tree, join(base, 'gone')] });
+    expect(readState('my-prs', dir).worktrees).toEqual([tree]);
+  });
+
+  test('a run still marked running long past its timeout is lost, so its state can be freed', () => {
+    const since = (minutesAgo: number): ResponsibilityState => ({
+      ...EMPTY_STATE,
+      state: 'running',
+      since: new Date(NOW.getTime() - minutesAgo * 60_000).toISOString()
+    });
+    const agreement = agreementOf('my-prs', { timeout: '15m' });
+    expect(lostRuns([agreement], () => since(10), NOW)).toEqual([]);
+    expect(lostRuns([agreement], () => since(30), NOW).map((item) => item.name)).toEqual(['my-prs']);
   });
 
   test('a quiet end writes no report and stays silent; past the day’s alert cap nothing more is sent', async () => {

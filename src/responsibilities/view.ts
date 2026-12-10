@@ -81,7 +81,7 @@ const groupOf = (agreement: Agreement, state: ResponsibilityState, day: string):
   if (agreement.status === RESPONSIBILITY_STATUS.proposed) {
     return GROUP.proposed;
   }
-  if (state.state === RUN_STATE.running || state.state === RUN_STATE.queued) {
+  if (state.state === RUN_STATE.running) {
     return GROUP.running;
   }
   if (state.state === RUN_STATE.needsYou) {
@@ -104,7 +104,7 @@ const lineOf = (group: Group, agreement: Agreement, state: ResponsibilityState):
     return `waiting on ${state.waitingOn ?? 'something outside'}${state.waitingSince ? ` since ${state.waitingSince.slice(0, 10)}` : ''}`;
   }
   if (group === GROUP.running) {
-    return state.state === RUN_STATE.queued ? 'queued' : `running since ${(state.since ?? '').slice(11, 16)}`;
+    return `running since ${(state.since ?? '').slice(11, 16)}`;
   }
   if (group === GROUP.proposed) {
     return agreement.owns;

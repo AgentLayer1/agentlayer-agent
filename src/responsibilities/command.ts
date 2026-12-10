@@ -5,7 +5,18 @@ import { sendAlert } from '@/responsibilities/alerts';
 import { dropRequest, readDay, readRequests, readState, writeState } from '@/responsibilities/ledger';
 import { cachedRoots, loadAll, type Roots } from '@/responsibilities/load';
 import { RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
-import { ANSWER_MAX_CHARS, briefOf, HOME_DAILY_RUNS, planDue, recordEnd, recordStart, runnerAgents } from '@/responsibilities/runner';
+import {
+  ANSWER_MAX_CHARS,
+  briefOf,
+  HOME_DAILY_RUNS,
+  LOST_ANSWER,
+  lostRuns,
+  planDue,
+  recordEnd,
+  recordStart,
+  runnerAgents,
+  type EndDeps
+} from '@/responsibilities/runner';
 import { RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard, type ResponsibilityCard } from '@/responsibilities/view';
@@ -83,6 +94,11 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
   }
   if (command === 'due') {
     applyTerms(roots, validAgreements(loadAll(roots)), day, now);
+    const agreements = validAgreements(loadAll(roots));
+    await Promise.all(lostRuns(agreements, readState, now).map((lost) => recordEnd(lost, LOST_ANSWER, now, endDeps())));
+    agreements
+      .filter((agreement) => !readState(agreement.name).lastRunAt && !readState(agreement.name).armedAt)
+      .forEach((agreement) => writeState(agreement.name, { ...readState(agreement.name), armedAt: now.toISOString() }));
     const counts = readDay(day);
     const plan = planDue({
       agreements: validAgreements(loadAll(roots)),
@@ -112,23 +128,34 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       return 0;
     }
     const seconds = Number(flag(args, 'seconds'));
-    const result = await recordEnd(
-      agreement,
-      (flag(args, 'answer') ?? '').slice(0, ANSWER_MAX_CHARS),
-      now,
-      {
-        agentName: agentDisplayName(),
-        writeReport: async (name, title, body, status) =>
-          (await writeReport({ category: 'responsibilities', slug: name, title, skill: 'responsibilities', status, body, extra: { responsibility: name } })).relPath,
-        alert: (wanted, title, body) => sendAlert(ALERT_ADAPTERS, wanted, title, body)
-      },
-      Number.isFinite(seconds) ? { seconds } : {}
-    );
+    // The answer comes on stdin: a run's whole final message can be longer than one command-line argument may be.
+    const answer = (flag(args, 'answer') ?? (process.stdin.isTTY ? '' : await Bun.stdin.text())).slice(0, ANSWER_MAX_CHARS);
+    const worktrees = parseList(flag(args, 'worktrees'));
+    const result = await recordEnd(agreement, answer, now, endDeps(), {
+      ...(Number.isFinite(seconds) ? { seconds } : {}),
+      worktrees
+    });
     redrawHome(FOLDERS.HOME);
     console.log(JSON.stringify(result));
     return 0;
   }
   return null;
+};
+
+const endDeps = (): EndDeps => ({
+  agentName: agentDisplayName(),
+  writeReport: async (name, title, body, status) =>
+    (await writeReport({ category: 'responsibilities', slug: name, title, skill: 'responsibilities', status, body, extra: { responsibility: name } })).relPath,
+  alert: (wanted, title, body) => sendAlert(ALERT_ADAPTERS, wanted, title, body)
+});
+
+const parseList = (raw: string | undefined): string[] => {
+  try {
+    const parsed: unknown = JSON.parse(raw ?? '[]');
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
 };
 
 // A job past its end retires; one a week past its review pauses and says so, so nothing runs forever unreviewed.

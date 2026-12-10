@@ -14,7 +14,7 @@ export const gatherCards = (roots: Roots, now: Date = new Date(), stateDir: stri
       const state = readState(name, stateDir);
       const due =
         loaded.kind === 'valid' && loaded.agreement.schedule
-          ? nextDue(loaded.agreement.schedule, state.lastRunAt, now)?.toISOString()
+          ? nextDue(loaded.agreement.schedule, state, now)?.toISOString()
           : undefined;
       return cardOf(loaded, state, day, due);
     })

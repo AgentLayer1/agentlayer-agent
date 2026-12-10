@@ -25,29 +25,26 @@ export const cronProblem = (schedule: string, timeZone: string = TIMEZONE): stri
   }
 };
 
+/** The moments a schedule counts from: its last run, and when it was first armed (a cron job that has never run). */
+export interface ScheduleAnchor {
+  readonly lastRunAt?: string;
+  readonly armedAt?: string;
+}
+
 /**
  * When a responsibility is next due. Counted from its last run, so a time the Mac slept through is already due on
- * wake, and running then moves it to the next one after now: one catch-up, never a backlog. A responsibility that has
- * never run is due at its first scheduled time after now, or at once for `every <duration>`.
+ * wake, and running then moves it to the next one after now: one catch-up, never a backlog. One that has never run is
+ * due at once for `every <duration>`, and at its first scheduled time after it was armed for a cron schedule.
  */
-export const nextDue = (
-  schedule: string,
-  lastRunAt: string | undefined,
-  now: Date,
-  timeZone: string = TIMEZONE
-): Date | null => {
+export const nextDue = (schedule: string, { lastRunAt, armedAt }: ScheduleAnchor, now: Date, timeZone: string = TIMEZONE): Date | null => {
   const interval = intervalMinutes(schedule);
   if (interval !== null) {
     return lastRunAt ? new Date(Date.parse(lastRunAt) + interval * 60_000) : now;
   }
+  const from = lastRunAt ?? armedAt;
   try {
-    return cronOf(schedule, timeZone).nextRun(lastRunAt ? new Date(lastRunAt) : now);
+    return cronOf(schedule, timeZone).nextRun(from ? new Date(from) : now);
   } catch {
     return null;
   }
-};
-
-export const isDue = (schedule: string, lastRunAt: string | undefined, now: Date, timeZone: string = TIMEZONE): boolean => {
-  const due = nextDue(schedule, lastRunAt, now, timeZone);
-  return due !== null && due.getTime() <= now.getTime();
 };

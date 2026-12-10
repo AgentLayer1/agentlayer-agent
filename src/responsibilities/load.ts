@@ -4,6 +4,7 @@ import { cronProblem } from '@/responsibilities/schedule';
 import {
   LAYER,
   list,
+  RESPONSIBILITY_STATUS,
   readLayerFile,
   validate,
   type Fields,
@@ -14,7 +15,7 @@ import {
 import { isRecord } from '@/shared/json-block';
 import { writeJsonAtomic } from '@/shared/utils';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 
 /** Where responsibilities are read from, highest first: the home, then other enabled plugins in host order, then this plugin. */
 export interface Roots {
@@ -89,23 +90,45 @@ export const layerFiles = (roots: Roots, name: string): { files: LayerFile[]; wa
  * Merges one responsibility's layers: each frontmatter key from the highest layer that sets it, the body from the highest
  * layer that has one, and grants only from the home, since nothing outside the home may give a job an outward action.
  */
+const PLUGIN_ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
+
+// A shipped or team file sits at `<plugin>/responsibilities/<name>.md`; a home's line names this plugin's scripts.
+const rootOf = (file: LayerFile): string => (file.kind === LAYER.home ? FOLDERS.ROOT : dirname(dirname(file.path)));
+
 export const merge = (name: string, files: readonly LayerFile[], shadowed: readonly string[] = []): Loaded => {
   const layers: Layer[] = files.map(({ kind, path }) => ({ kind, path }));
   const parseErrors = files.flatMap((file) => file.errors.map((error) => `${file.path}: ${error}`));
-  const droppedGrants = files
-    .filter((file) => file.kind !== LAYER.home && file.fields.grants !== undefined)
-    .map((file) => `${file.path}: grants are ignored outside the home's own file`);
+  const home = files.find((file) => file.kind === LAYER.home)?.fields ?? {};
+  const team = files.filter((file) => file.kind === LAYER.plugin);
+  // Only the home grants; a team plugin can only propose, so nothing of a team's runs until the home switches it on.
+  const ignored = [
+    ...files
+      .filter((file) => file.kind !== LAYER.home && file.fields.grants !== undefined)
+      .map((file) => `${file.path}: grants are ignored outside the home's own file`),
+    ...team
+      .filter((file) => file.fields.status !== undefined && file.fields.status !== RESPONSIBILITY_STATUS.proposed)
+      .map((file) => `${file.path}: a team plugin only proposes; this stays proposed until the home sets its status`)
+  ];
   const merged = [...files].reverse().reduce<Record<string, Fields[string]>>(
-    (fields, file) => ({ ...fields, ...Object.fromEntries(Object.entries(file.fields).filter(([key]) => key !== 'grants')) }),
+    (fields, file) => ({
+      ...fields,
+      ...Object.fromEntries(Object.entries(file.fields).filter(([key]) => key !== 'grants' && !(key === 'status' && file.kind === LAYER.plugin)))
+    }),
     {}
   );
-  const homeGrants = files.find((file) => file.kind === LAYER.home)?.fields.grants;
-  // Commands add up: a home that adds its repo's test command keeps the scripts a shipped file needs.
-  const commands = [...new Set(files.flatMap((file) => list(file.fields, 'commands')))];
-  const withCommands: Fields = commands.length > 0 ? { ...merged, commands } : merged;
-  const fields: Fields = homeGrants === undefined ? withCommands : { ...withCommands, grants: homeGrants };
+  // Commands add up, so a home that adds its repo's test command keeps the scripts a shipped file needs; each names its
+  // own plugin's folder as `${CLAUDE_PLUGIN_ROOT}`.
+  const commands = [
+    ...new Set(files.flatMap((file) => list(file.fields, 'commands').map((command) => command.replaceAll(PLUGIN_ROOT_VARIABLE, rootOf(file)))))
+  ];
+  const fields: Fields = {
+    ...merged,
+    status: merged.status ?? RESPONSIBILITY_STATUS.proposed,
+    ...(home.grants !== undefined ? { grants: home.grants } : {}),
+    ...(commands.length > 0 ? { commands } : {})
+  };
   const body = files.find((file) => file.body)?.body ?? '';
-  const warnings = [...shadowed, ...droppedGrants];
+  const warnings = [...shadowed, ...ignored];
   if (parseErrors.length > 0) {
     return { kind: 'invalid', name, errors: parseErrors, warnings, layers };
   }
