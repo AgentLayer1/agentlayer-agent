@@ -60,8 +60,8 @@ export interface StepResult {
 export interface SetupWorktreeOptions {
   /** Absolute path to the MAIN checkout of the repo the worktree is for. */
   repoPath: string;
-  /** Branch name; created with -b, or checked out if it already exists. Always namespaced under the
-   *  operator (e.g. `alex/<name>`) unless it's already under that namespace. */
+  /** Branch name; created with -b under the operator (e.g. `alex/<name>`) unless already under that namespace. A
+   *  branch that exists under the exact name, locally or only on origin, is checked out as it is. */
   branch: string;
   /** Explicit branch/ref to start the new branch from. Overrides the dev→develop→main→master→HEAD
    *  auto-detection. Must resolve in the repo. Ignored when the target branch already exists. */
@@ -259,9 +259,14 @@ export const setupWorktree = async ({
   // derived from git identity. Kept verbatim only if it's already under that namespace (avoids
   // alex/alex/...) — so a type-prefixed name like `feat/x` still nests to `alex/feat/x` rather
   // than escaping the operator folder. With no identity configured, fall back to the bare name.
+  // A branch that already exists under the exact name, here or only on origin (a PR opened from GitHub's web editor),
+  // is that branch: it's checked out as it is, never namespaced into a new one.
+  const onlyOnOrigin = !localBranchExists(mainCheckout, branch) && refExists(mainCheckout, `refs/remotes/origin/${branch}`);
   const namespace = branchNamespace(mainCheckout);
   const finalBranch =
-    !namespace || branch === namespace || branch.startsWith(`${namespace}/`) ? branch : `${namespace}/${branch}`;
+    onlyOnOrigin || localBranchExists(mainCheckout, branch) || !namespace || branch === namespace || branch.startsWith(`${namespace}/`)
+      ? branch
+      : `${namespace}/${branch}`;
 
   const featureSlug = slug ?? finalBranch.split('/').pop() ?? finalBranch;
   if (!SLUG_RE.test(featureSlug)) {
@@ -292,13 +297,15 @@ export const setupWorktree = async ({
       git(mainCheckout, ['rev-parse', '--abbrev-ref', 'HEAD'])
     );
   };
-  const baseBranch = branchExists ? finalBranch : resolveBase();
+  const baseBranch = branchExists ? finalBranch : onlyOnOrigin ? `origin/${finalBranch}` : resolveBase();
 
   git(
     mainCheckout,
     branchExists
       ? ['worktree', 'add', worktreePath, finalBranch]
-      : ['worktree', 'add', worktreePath, '-b', finalBranch, baseBranch]
+      : onlyOnOrigin
+        ? ['worktree', 'add', '--track', '-b', finalBranch, worktreePath, baseBranch]
+        : ['worktree', 'add', worktreePath, '-b', finalBranch, baseBranch]
   );
 
   // Copy gitignored locals from the main checkout — copy only, never delete/overwrite there.
