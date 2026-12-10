@@ -9,9 +9,10 @@ import { logged } from './beat';
 const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
 
 // The session root, not its cwd: a shell `cd` in a turn moves the cwd out of the home.
-export async function runCli($: EngineInterface, args: readonly string[]): Promise<string> {
+export async function runCli($: EngineInterface, args: readonly string[], stdin?: string): Promise<string> {
   const { exitCode, stdout, stderr } = await $.process.run(cliArgv($.plugin.root, args), {
-    cwd: await $.session.root()
+    cwd: await $.session.root(),
+    ...(stdin !== undefined ? { stdin } : {})
   });
   if (exitCode !== 0) {
     throw cliError(stderr, args, exitCode);

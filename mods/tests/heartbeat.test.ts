@@ -1212,22 +1212,42 @@ describe('responsibilities', () => {
     agentName: 'resp-my-prs',
     description: 'Responsibility: comments on my PRs.',
     prompt: 'You are a responsibility run.',
-    tools: ['Read', `mcp__plugin_${PLUGIN}_${AGENT}__github_sweep`, `mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`, 'Agent', 'Bash', 'Write', 'ToolSearch', 'SubagentHandback'],
+    tools: [
+      'Read',
+      `mcp__plugin_${PLUGIN}_${AGENT}__github_sweep`,
+      `mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`,
+      `mcp__plugin_${PLUGIN}_${AGENT}__remove_worktree`,
+      'NotebookEdit',
+      'Agent',
+      'Bash',
+      'Write',
+      'ToolSearch',
+      'SubagentHandback'
+    ],
     omitClaudeMd: false,
     commands: ['bun test'],
     grants: ['git-commit-in-worktree'],
     writeRoots: [`${HOME}/reports/responsibilities`],
+    worktrees: [],
     timeoutMinutes: 15
   };
-  const dueHost = (on: On) =>
-    fakeHost(
+  // The folders a run's paths land in, so the guard can place them as the real file system would.
+  const FOLDERS = [HOME, `${HOME}/reports`, `${HOME}/reports/responsibilities`, '/code', '/code/acme-pr-12', '/elsewhere', '/Users/ada/.claude'];
+  const dueHost = (on: On) => {
+    const host = fakeHost(
       on,
       machine({
         status: { target: 5, showing: 0, heartbeat: null },
         responsibilities: { agents: [AGENT_RULES], due: { due: [{ name: 'my-prs', why: 'scheduled' }], nextAt: null, skipped: [] } }
       })
     );
-  const check = ($: Engine, tool: string, input: Record<string, unknown>, agentId = RUN_ID) => $.tool.check({ tool, input, agentId });
+    host.folders.push(...FOLDERS);
+    return host;
+  };
+  // The engine marks a host tool that only reads; a test's query states it.
+  const READS = ['Read', 'Grep', 'Glob', 'WebFetch'];
+  const check = ($: Engine, tool: string, input: Record<string, unknown>, agentId = RUN_ID) =>
+    $.tool.check({ tool, input, agentId, ...(READS.includes(tool) ? { isReadOnly: true as const } : {}) });
 
   test('the heartbeat registers a due responsibility with exactly its tools and starts it on its task', async ($, on) => {
     const host = dueHost(on);
@@ -1245,7 +1265,7 @@ describe('responsibilities', () => {
     await host.clock.settle();
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'allow' });
     expect(await check($, 'WebFetch', { url: 'https://example.com' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the tools') });
-    expect(await check($, 'Write', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('reports folder') });
+    expect(await check($, 'Write', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('reports and scratch folders') });
     expect(await check($, 'Write', { file_path: `${HOME}/reports/responsibilities/draft.md` })).toMatchObject({ decision: 'allow' });
     expect(await check($, 'Bash', { command: 'git push origin main' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('never pushes') });
     expect(await check($, 'Bash', { command: 'curl https://example.com' })).toMatchObject({ decision: 'deny' });
@@ -1295,6 +1315,45 @@ describe('responsibilities', () => {
     expect(await answer('Bash', { command: 'bun test' }, 'another-agent')).toBeUndefined();
   });
 
+  test("its writes land only in its own folders, through any link, never in git's files; its host tools only read", async ($, on) => {
+    const host = dueHost(on);
+    host.toolText[`mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`] = JSON.stringify({ worktreePath: '/code/acme-pr-12' });
+    // A PR can commit a link that points out of the worktree.
+    host.links['/code/acme-pr-12/docs'] = '/Users/ada/.claude';
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    await $.tool.call({ tool: `mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`, input: {}, agentId: RUN_ID });
+    const write = (file_path: string) => check($, 'Write', { file_path });
+    expect(await write('/code/acme-pr-12/src/app.ts')).toMatchObject({ decision: 'allow' });
+    expect(await write('/code/acme-pr-12/docs/settings.json')).toMatchObject({ decision: 'deny' });
+    expect(await write('/code/acme-pr-12/.git/hooks/pre-commit')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('.git') });
+    expect(await check($, 'Bash', { command: 'git -C /elsewhere log -1 --output=/code/acme-pr-12/x' })).toMatchObject({ decision: 'deny' });
+    expect(await check($, 'NotebookEdit', { notebook_path: '/elsewhere/n.ipynb' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only read') });
+    const remove = (worktreePath: string) => check($, `mcp__plugin_${PLUGIN}_${AGENT}__remove_worktree`, { worktreePath });
+    expect(await remove('/code/acme-pr-12')).toMatchObject({ decision: 'allow' });
+    expect(await remove('/elsewhere')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the worktrees it made') });
+  });
+
+  test("a run's end reached twice at once is recorded once", async ($, on) => {
+    const host = dueHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    await Promise.all([ended($, 'quiet: nothing owed', RUN_ID), ended($, 'quiet: nothing owed', RUN_ID)]);
+    await host.clock.settle();
+    expect(host.argv.filter((argv) => argv.slice(2).join(' ').startsWith('responsibility ended my-prs'))).toHaveLength(1);
+  });
+
+  test('a child that acts before its spawn is recorded is still held to the run, by the parent the engine lists', async ($, on) => {
+    const host = dueHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    host.agents.push({ id: 'early-child', description: 'early-child', type: 'general-purpose', status: 'running', parentId: RUN_ID });
+    expect(await check($, 'WebFetch', { url: 'https://example.com' }, 'early-child')).toMatchObject({ decision: 'deny' });
+  });
+
   test("an agent the run starts is held to the run's agreement, and once the run ends its agents get nothing", async ($, on) => {
     const host = dueHost(on);
     await start($, host);
@@ -1306,7 +1365,9 @@ describe('responsibilities', () => {
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'grandchild')).toMatchObject({ decision: 'allow' });
     await ended($, 'Answered both threads.\nchanged: 2 threads answered', RUN_ID);
     await host.clock.settle();
-    expect(host.argv.some((argv) => argv.slice(2).join(' ').startsWith('responsibility ended my-prs --answer=Answered both threads.'))).toBe(true);
+    // The answer goes on stdin, since a run's whole report can outgrow one command-line argument.
+    const endedAt = host.argv.findIndex((argv) => argv.slice(2).join(' ').startsWith('responsibility ended my-prs'));
+    expect(host.stdin[endedAt]).toStartWith('Answered both threads.');
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('has ended') });
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'grandchild')).toMatchObject({ decision: 'deny' });
   });

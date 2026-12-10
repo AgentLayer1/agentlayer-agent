@@ -39,10 +39,12 @@ const SETTLE_MS = 2 * MINUTE_MS;
 const ENDED_KEPT = 50;
 const NOT_OWN_TOOL = "A responsibility runs only the tools its agreement allows.";
 const ENDED_RUN = 'This responsibility run has ended.';
-const WRITE_OUTSIDE = "A responsibility writes only to its reports folder and the worktrees it made.";
+const WRITE_OUTSIDE = "A responsibility writes only to its reports and scratch folders and the worktrees it made, never into a .git folder.";
 const COMMAND_REFUSED =
   "A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git, and never pushes, merges, resets or rebases.";
 const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
+const NOT_OWN_WORKTREE = 'A responsibility removes only the worktrees it made.';
+const HOST_TOOL_WRITES = "A responsibility's host tools only read; its writes go through Write and Edit, inside its own folders.";
 
 let dueTimer: { cancel: () => void } | undefined;
 let checking = false;
@@ -121,8 +123,10 @@ async function checkDue($: EngineInterface): Promise<void> {
     return;
   }
   checking = true;
+  let wait: number | undefined = RECHECK_MS;
   try {
     if ((await read($, beat)).isHeartbeat !== true) {
+      wait = undefined;
       stopDue();
       return;
     }
@@ -136,10 +140,13 @@ async function checkDue($: EngineInterface): Promise<void> {
     }
     const now = await $.clock.now();
     const nextAt = isPlan(plan) && plan.nextAt ? Date.parse(plan.nextAt) : NaN;
-    const wait = Number.isFinite(nextAt) ? Math.max(MINUTE_MS, Math.min(nextAt - now, RECHECK_MS)) : RECHECK_MS;
-    armDue($, wait);
+    wait = Number.isFinite(nextAt) ? Math.max(MINUTE_MS, Math.min(nextAt - now, RECHECK_MS)) : RECHECK_MS;
   } finally {
     checking = false;
+    // Whatever failed above, the clock keeps running; a heartbeat that moved away stopped it on purpose.
+    if (wait !== undefined) {
+      armDue($, wait);
+    }
   }
 }
 
@@ -168,20 +175,32 @@ async function start($: EngineInterface, name: string): Promise<void> {
     await note($, { at: now, kind: 'stopped', text: `${name} didn't start: ${started.deny}` });
     return;
   }
-  const id = started.agentId ?? `Responsibility: ${name}`;
+  // Every guard below knows the run by its id, so one that can't be named would run unguarded. Core sets the id; a
+  // spawn a hook answered (the test kit's) has none, and the engine's agent list names it instead.
+  const description = `Responsibility: ${name}`;
+  const id =
+    started.agentId ?? (await $.agent.list().catch(() => [])).find((agent) => agent.description === description)?.id;
+  if (id === undefined) {
+    await note($, { at: now, kind: 'stopped', text: `${name} didn't start: the engine gave its agent no id to guard it by` });
+    return;
+  }
   await update($, runner, (current) => ({
     ...current,
-    run: { id, name, since: now, timeoutMs: rules.timeoutMinutes * MINUTE_MS, worktrees: [] }
+    run: { id, name, since: now, timeoutMs: rules.timeoutMinutes * MINUTE_MS, worktrees: [...(rules.worktrees ?? [])] }
   }));
   await runCli($, ['responsibility', 'started', name]).catch(() => '');
   await note($, { at: now, kind: 'responsibility', text: `${name} started`, outcome: 'running' });
 }
 
+// The run's end can be reached twice at once (its turn completing as its timeout passes); the first to get here ends it.
+const finishing = new Set<string>();
+
 async function finish($: EngineInterface, answer: string): Promise<void> {
   const { run } = await read($, runner);
-  if (!run) {
+  if (!run || finishing.has(run.id)) {
     return;
   }
+  finishing.add(run.id);
   await update($, runner, (current) => ({
     ...current,
     run: undefined,
@@ -191,8 +210,13 @@ async function finish($: EngineInterface, answer: string): Promise<void> {
   const now = await $.clock.now();
   const seconds = Math.round((now - run.since) / 1000);
   const result = parseJson(
-    await runCli($, ['responsibility', 'ended', run.name, `--answer=${answer}`, `--seconds=${seconds}`]).catch(() => 'null')
+    await runCli(
+      $,
+      ['responsibility', 'ended', run.name, `--seconds=${seconds}`, `--worktrees=${JSON.stringify(run.worktrees)}`],
+      answer
+    ).catch(() => 'null')
   );
+  finishing.delete(run.id);
   await note($, {
     at: now,
     kind: 'responsibility',
@@ -216,8 +240,16 @@ const pathOf = (input: unknown): string => textField(input, 'file_path') ?? '';
 
 const NEVER = /\bgit\b[^|;&]*\b(push|reset|rebase|merge|tag|filter-branch|update-ref)\b/;
 const COMMIT_IN = /^git -C (\S+) (add|commit)\b/;
-// Reads only: nothing here writes a ref, the index or the tree, so it's allowed in any repo.
+// Reads only: nothing here writes a ref, the index or the tree. The options that would write a file or run a program
+// from a repo's config are refused whatever the subcommand.
 const READ_GIT = /^git -C \S+ (log|diff|show|blame|status|merge-base|rev-parse|rev-list|range-diff|ls-files|worktree list)\b/;
+const WRITING_OPTION = /\s--(output|no-index|ext-diff|textconv)\b/;
+// A run never writes git's own files: a hook, a config or a gitdir pointer would run or redirect what git does next.
+const DOT_GIT = /(^|\/)\.git(\/|$)/;
+// Tools that steer the run rather than act; anything else of the host's must say it only reads.
+const FLOW_TOOLS: readonly string[] = ['Agent', 'Skill', 'TodoWrite'];
+// How many folders deep a path is followed up before it counts as unplaceable.
+const MAX_DEPTH = 64;
 // A command is judged by its first words, so anything that could start a second one is refused outright:
 // a control character outside quotes, an expansion inside double quotes, or a quote left open.
 const CONTROL = /[;&|<>`$()\n\\]/;
@@ -238,13 +270,58 @@ const chains = (command: string): boolean =>
   }, 'none') !== 'none';
 
 /**
- * The guard for a responsibility's run and everything it started: its tools only, its writes inside its reports folder
- * and the worktrees it made, its shell commands by declared prefix (or a commit in its own worktree when granted), and
- * nothing at all once the run has ended. Returns null for a call that isn't a responsibility's.
+ * Where a path really lands, through any symbolic link on the way, or undefined when it can't be placed: the path
+ * itself when it exists, else the deepest folder above it that does, resolved, plus the names below it. A link that
+ * leads nowhere, or a `..` below what exists, can't be placed.
+ */
+async function placed($: EngineInterface, path: string, depth = 0): Promise<string | undefined> {
+  if (!path.startsWith('/') || depth > MAX_DEPTH) {
+    return undefined;
+  }
+  // The engine answers a refused look with no realPath and rejects only for a path that isn't there.
+  const own = await $.fs.stat(path, { resolve: true }).catch(() => undefined);
+  if (own !== undefined) {
+    return own.realPath;
+  }
+  const cut = path.lastIndexOf('/');
+  const name = path.slice(cut + 1);
+  if (name === '' || name === '.' || name === '..') {
+    return undefined;
+  }
+  const folder = await placed($, path.slice(0, cut) || '/', depth + 1);
+  return folder === undefined ? undefined : `${folder.replace(/\/$/, '')}/${name}`;
+}
+
+async function landsInside($: EngineInterface, path: string, roots: readonly string[]): Promise<boolean> {
+  const [target, ...real] = await Promise.all([placed($, path), ...roots.map((root) => placed($, root))]);
+  return target !== undefined && real.some((root) => root !== undefined && (target === root || isInside(target, root)));
+}
+
+/** Whether an agent is the run or was started by it at any depth: the lineage first, then the engine's own record. */
+async function belongsToRun($: EngineInterface, agentId: string, runId: string, lineage: Readonly<Record<string, string>>): Promise<boolean> {
+  if (agentId === runId || lineage[agentId] === runId) {
+    return true;
+  }
+  // A child can act before its spawn hook has recorded it; the engine's agent list already knows its parent.
+  const parents = new Map((await $.agent.list().catch(() => [])).map((agent) => [agent.id, agent.parentId]));
+  const chain = (id: string | undefined, depth: number): boolean =>
+    id !== undefined && depth < 8 && (id === runId || lineage[id] === runId || chain(parents.get(id), depth + 1));
+  const owned = chain(parents.get(agentId), 0);
+  if (owned) {
+    await update($, runner, (current) => ({ ...current, lineage: { ...current.lineage, [agentId]: runId } }));
+  }
+  return owned;
+}
+
+/**
+ * The guard for a responsibility's run and everything it started: its tools only (the host's must only read), its
+ * writes inside its reports, scratch and own worktrees through any link and never into git's own files, its shell
+ * commands by declared prefix, read-only git or a granted commit in its own worktree, one at a time, and nothing at all
+ * once the run has ended. Returns null for a call that isn't a responsibility's.
  */
 export async function guardResponsibility(
   $: EngineInterface,
-  e: { agentId?: string; tool: string; input: unknown }
+  e: { agentId?: string; tool: string; input: unknown; isReadOnly?: true }
 ): Promise<{ decision: 'allow' | 'deny'; reason?: string } | 'engine' | null> {
   if (e.agentId === undefined) {
     return null;
@@ -254,8 +331,7 @@ export async function guardResponsibility(
     return { decision: 'deny', reason: ENDED_RUN };
   }
   const run = state.run;
-  const belongs = run !== undefined && (e.agentId === run.id || state.lineage[e.agentId] === run.id);
-  if (!run || !belongs) {
+  if (!run || !(await belongsToRun($, e.agentId, run.id, state.lineage))) {
     return null;
   }
   const rules = state.agents[`${$.plugin.name}:${PREFIX}${run.name}`];
@@ -264,20 +340,28 @@ export async function guardResponsibility(
     return { decision: 'deny', reason: NOT_OWN_TOOL };
   }
   if (tool === 'Write' || tool === 'Edit') {
-    const roots = [...rules.writeRoots, ...run.worktrees];
-    return roots.some((root) => isInside(pathOf(e.input), root)) ? { decision: 'allow' } : { decision: 'deny', reason: WRITE_OUTSIDE };
+    const path = pathOf(e.input);
+    const inside = !DOT_GIT.test(path) && (await landsInside($, path, [...rules.writeRoots, ...run.worktrees]));
+    return inside ? { decision: 'allow' } : { decision: 'deny', reason: WRITE_OUTSIDE };
   }
   if (tool === 'Bash') {
     const command = commandOf(e.input);
-    const inOwnTree = (match: RegExpExecArray | null): boolean => match !== null && run.worktrees.some((tree) => match[1]?.replace(/\/$/, '') === tree || isInside(match[1], tree));
-    const committing = rules.grants.includes('git-commit-in-worktree') && inOwnTree(COMMIT_IN.exec(command));
-    // Playbooks quote their script paths; the comparison ignores the quotes, the chaining check above never does.
+    // Playbooks quote their paths; matching ignores the quotes, the chaining check never does.
     const bare = command.replaceAll('"', '');
+    const commit = COMMIT_IN.exec(bare);
+    const committing =
+      commit !== null && rules.grants.includes('git-commit-in-worktree') && (await landsInside($, commit[1] ?? '', run.worktrees));
     const declared = rules.commands.some((prefix) => bare === prefix || bare.startsWith(`${prefix} `));
-    const allowed = committing || declared || READ_GIT.test(command);
+    const reading = READ_GIT.test(bare) && !WRITING_OPTION.test(bare);
+    const allowed = committing || declared || reading;
     return !chains(command) && !NEVER.test(command) && allowed ? 'engine' : { decision: 'deny', reason: COMMAND_REFUSED };
   }
-  return { decision: 'allow' };
+  if (/__remove_worktree$/.test(tool)) {
+    const own = await landsInside($, textField(e.input, 'worktreePath') ?? '', run.worktrees);
+    return own ? { decision: 'allow' } : { decision: 'deny', reason: NOT_OWN_WORKTREE };
+  }
+  const steers = tool.startsWith('mcp__') || FLOW_TOOLS.includes(tool) || ENGINE_TOOLS.includes(tool);
+  return steers || e.isReadOnly === true ? { decision: 'allow' } : { decision: 'deny', reason: HOST_TOOL_WRITES };
 }
 
 const NEEDS_A_PERSON =
@@ -296,9 +380,12 @@ async function answerForRun(
     return { decision: { behavior: 'deny', message: verdict.reason ?? NEEDS_A_PERSON } };
   }
   const { run, agents } = await read($, runner);
+  // Yes only for what the agreement itself vouches for: a command the guard passed, the granted draft, and removing
+  // its own worktree (the guard checked it is). Any other tool's dialog is a person's to answer, and none is here.
   const granted =
     /(^|__)github_review_draft$/.test(e.tool_name) && Boolean(run && agents[`${$.plugin.name}:${PREFIX}${run.name}`]?.grants.includes('github_review_draft'));
-  return verdict === 'engine' || granted ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: NEEDS_A_PERSON } };
+  const ownTree = /__remove_worktree$/.test(e.tool_name);
+  return verdict === 'engine' || granted || ownTree ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: NEEDS_A_PERSON } };
 }
 
 // The tool's answer arrives as JSON text inside the engine's result, so look through strings as well as fields.
@@ -321,9 +408,9 @@ const worktreePathIn = (result: unknown): string | null => {
 
 /** The runner's own hooks: lineage, worktrees, the report handed back, the run's end, and keeping its agents to itself. */
 export function registerResponsibilityHooks(on: On): void {
-  // A model never starts a responsibility; the heartbeat's own spawn runs no hooks of this plugin.
+  // A model never starts or resumes a responsibility; the heartbeat's own spawn runs no hooks of this plugin.
   on('agent.spawn', { subagentType: RESPONSIBILITY_TYPE }, async ($, e, next) =>
-    isResponsibilityType($, e.subagentType) && !e.resume ? { deny: STARTED_ONLY_BY_HEARTBEAT } : next(e)
+    isResponsibilityType($, e.subagentType) ? { deny: STARTED_ONLY_BY_HEARTBEAT } : next(e)
   ).catch(($, e, next) => (next.called ? next(e) : { deny: STARTED_ONLY_BY_HEARTBEAT }));
 
   // Every agent a run starts, at any depth, joins its lineage, so the guard holds it to the run's agreement.
@@ -347,9 +434,9 @@ export function registerResponsibilityHooks(on: On): void {
 
   on('tool.call', { tool: /setup_worktree$/ }, async ($, e, next) => {
     const result = await next(e);
-    const { run } = await read($, runner);
+    const { run, lineage } = await read($, runner);
     const path = worktreePathIn(result);
-    if (run && path && (e.agentId === run.id || (await read($, runner)).lineage[e.agentId ?? ''] === run.id)) {
+    if (run && path && e.agentId !== undefined && (await belongsToRun($, e.agentId, run.id, lineage))) {
       await update($, runner, (current) => (current.run ? { ...current, run: { ...current.run, worktrees: [...current.run.worktrees, path] } } : current));
     }
     return result;

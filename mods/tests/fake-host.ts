@@ -45,11 +45,15 @@ export const TASKS = [
 export interface FakeMachine {
   files: Record<string, string>;
   folders: string[];
+  /** Symbolic links: a path that leads somewhere else, as `$.fs.stat` with `resolve` follows it. */
+  links: Record<string, string>;
   compilePending: { sessions: number; feedback: number; inbox: number };
   taskScan: { overdue: number; stale: number; dueSoon: number };
   brainStale: number;
   store: Map<string, unknown>;
   argv: string[][];
+  /** What each CLI call was given on stdin, beside its argv. */
+  stdin: (string | undefined)[];
   cwd: (string | undefined)[];
   toolText: Record<string, string>;
   fsCalls: string[];
@@ -120,11 +124,13 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
     [`${HOME}/.state/version.json`]: JSON.stringify({ plugin: PLUGIN })
   },
   folders: [],
+  links: {},
   compilePending: { sessions: 3, feedback: 1, inbox: 0 },
   taskScan: { overdue: 7, stale: 12, dueSoon: 2 },
   brainStale: 12,
   store: new Map(),
   argv: [],
+  stdin: [],
   cwd: [],
   toolText: {},
   fsCalls: [],
@@ -316,6 +322,7 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   on('settings.read', () => ({ value: { permissions: { additionalDirectories: [CODE, '~/granted'] } } }));
   on('process.run', (_$, e) => {
     host.argv.push([...e.argv]);
+    host.stdin.push(e.init?.stdin);
     host.cwd.push(e.init?.cwd);
     if (e.argv[1]?.endsWith('/brain-audit.ts')) {
       return ran(0, JSON.stringify({ counts: { staleTasks: host.brainStale, oldestWaiting: '2026-01-01' } }));
@@ -340,13 +347,16 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   });
   on('fs.stat', (_$, e) => {
     host.fsCalls.push(e.path);
-    if (host.folders.includes(resolved(e.path))) {
-      return stat('dir');
+    // A link anywhere on the path leads where it points, as the real file system resolves it.
+    const real = Object.entries(host.links).reduce(
+      (path, [link, target]) => (path === link || path.startsWith(`${link}/`) ? `${target}${path.slice(link.length)}` : path),
+      resolved(e.path)
+    );
+    const found = host.folders.includes(real) ? stat('dir') : host.files[real] !== undefined ? stat('file', host.mtimes[real]) : null;
+    if (!found) {
+      throw new Error(`ENOENT ${e.path}`);
     }
-    if (host.files[resolved(e.path)] !== undefined) {
-      return stat('file', host.mtimes[resolved(e.path)]);
-    }
-    throw new Error(`ENOENT ${e.path}`);
+    return e.resolve ? { value: { ...found.value, realPath: real } } : found;
   });
   on('store.get', (_$, e) => ({ value: host.store.get(e.key) }));
   on('store.set', (_$, e) => {

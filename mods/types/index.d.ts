@@ -205,6 +205,8 @@ export interface AgentRules {
   commands: string[];
   grants: string[];
   writeRoots: string[];
+  /** Worktrees its earlier runs made and left, which a run may keep working in. */
+  worktrees: string[];
   timeoutMinutes: number;
 }
 
@@ -214,7 +216,8 @@ export interface ResponsibilityRun {
   name: string;
   since: number;
   timeoutMs: number;
-  /** Worktrees the run made with setup_worktree; its writes and grant-allowed commits may land there. */
+  /** Its own worktrees, the earlier runs' and those it makes with setup_worktree; its writes and grant-allowed commits
+   *  may land there, and it may remove them. */
   worktrees: string[];
   /** The report it handed back, whole; its last line is its outcome. */
   answer?: string;
