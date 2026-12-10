@@ -8,9 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /** Registered agent names are `resp-<name>`, so the guard can tell a responsibility's run from anything else. */
-export const RUNNER_PREFIX = 'resp-';
-/** The heartbeat's own jobs go first in a queue, so a long review never starves the inbox or the brain. */
-const PRIORITY = ['inbox', 'brain'];
+const RUNNER_PREFIX = 'resp-';
 export const HOME_DAILY_RUNS = 40;
 export const DAILY_ALERTS = 10;
 /** A run's answer travels to the CLI as an argument; this keeps it far under the OS's argument limit. */
@@ -46,7 +44,7 @@ const runnerPrompt = (title: string): string =>
     'End with exactly the one line your task message asks for, and nothing after it.'
   ].join(' ');
 
-const isRunnable = (agreement: Agreement): boolean =>
+export const isRunnable = (agreement: Agreement): boolean =>
   agreement.status === RESPONSIBILITY_STATUS.pilot || agreement.status === RESPONSIBILITY_STATUS.active;
 
 /** The run's own folder for scratch files (briefs, data, probes' output), standing in for a `mktemp -d` it can't make. */
@@ -139,7 +137,10 @@ export const planDue = (input: {
 }): DuePlan => {
   const open = input.agreements.filter(
     (agreement) =>
-      isRunnable(agreement) && RUNS_IN_TERM.has(termOf(agreement, input.day)) && input.stateOf(agreement.name).state !== RUN_STATE.running
+      isRunnable(agreement) &&
+      !agreement.handler &&
+      RUNS_IN_TERM.has(termOf(agreement, input.day)) &&
+      input.stateOf(agreement.name).state !== RUN_STATE.running
   );
   const dueAt = (agreement: Agreement): Date | null =>
     nextDue(agreement.schedule, input.stateOf(agreement.name), input.now, input.timeZone ?? TIMEZONE);
@@ -157,7 +158,6 @@ export const planDue = (input: {
     .sort(
       (first, second) =>
         Number(second.why === DUE_WHY.requested) - Number(first.why === DUE_WHY.requested) ||
-        rank(first.agreement.name) - rank(second.agreement.name) ||
         first.agreement.name.localeCompare(second.agreement.name)
     );
   const checked = candidates.reduce<{ due: DuePlan['due']; skipped: DuePlan['skipped']; runs: number }>(
@@ -184,12 +184,6 @@ export const planDue = (input: {
   return { due: checked.due, skipped: checked.skipped, nextAt: nextAt ?? null };
 };
 
-const rank = (name: string): number => {
-  const index = PRIORITY.indexOf(name);
-  return index === -1 ? PRIORITY.length : index;
-};
-
-/** The whole task message one run starts from: the agreement, the instructions, its last runs, and how to end. */
 /** What a run that may propose is told beside its agreement: the sessions open now and the workspaces they sit in. */
 export interface ProposalFeed {
   readonly sessions: string;
@@ -202,6 +196,7 @@ const PROPOSALS_METHOD = readFileSync(resolve(import.meta.dir, 'proposals.md'), 
 /** Whether a responsibility may feed the proposals deck: its tools include `proposal_add`. */
 export const feedsProposals = (agreement: Agreement): boolean => agreement.tools.some((tool) => /(^|__)proposal_add$/.test(tool));
 
+/** The whole task message one run starts from: the agreement, the instructions, its last runs, and how to end. */
 export const briefOf = (agreement: Agreement, state: ResponsibilityState, now: Date, feed?: ProposalFeed): string => {
   const list = (items: readonly string[]): string => (items.length ? items.join(', ') : 'none');
   const settings = Object.entries(agreement.settings).map(
@@ -251,15 +246,20 @@ export const briefOf = (agreement: Agreement, state: ResponsibilityState, now: D
   ].join('\n');
 };
 
-/** A run starting: its state becomes running, a request for it is spent, and the home's count for the day goes up. */
-export const recordStart = (name: string, now: Date, dir: string = FOLDERS.RESPONSIBILITY_STATE): void => {
-  const day = nowISO(now).slice(0, 10);
+/**
+ * A run starting: its state becomes running, a request for it is spent, and the home's count for the day goes up, except
+ * for the heartbeat's own jobs, which its wake and their own caps limit.
+ */
+export const recordStart = (agreement: Pick<Agreement, 'name' | 'handler'>, now: Date, dir: string = FOLDERS.RESPONSIBILITY_STATE): void => {
+  const { name } = agreement;
   writeState(name, { ...readState(name, dir), state: RUN_STATE.running, since: now.toISOString() }, dir);
   readRequests(dir)
     .filter((request) => request.name === name)
     .forEach(clearRequest);
-  const counts = readDay(day, dir);
-  writeDay({ ...counts, runs: counts.runs + 1 }, dir);
+  if (!agreement.handler) {
+    const counts = readDay(nowISO(now).slice(0, 10), dir);
+    writeDay({ ...counts, runs: counts.runs + 1 }, dir);
+  }
 };
 
 export interface EndDeps {

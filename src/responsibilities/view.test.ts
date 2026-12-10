@@ -26,11 +26,10 @@ const card = (name: string, fields: Fields = {}, state: ResponsibilityState = EM
 describe('cardOf', () => {
   test('lanes follow the state, then the status', () => {
     expect(card('a', {}, { ...EMPTY_STATE, state: 'needs-you', needs: 'push 2 commits' }).group).toBe('needs-you');
-    expect(card('a', {}, { ...EMPTY_STATE, state: 'waiting', waitingOn: 'CI on #412', waitingSince: '2026-12-09T09:00:00Z' }).line).toBe(
-      'waiting on CI on #412 since 2026-12-09'
-    );
+    const waiting = card('a', {}, { ...EMPTY_STATE, state: 'waiting', waitingOn: 'CI on #412', waitingSince: '2026-12-09T09:00:00Z' });
+    expect([waiting.line, waiting.waitingSince]).toEqual(['waiting on CI on #412', '2026-12-09T09:00:00Z']);
     expect(card('a', { status: 'paused' }, { ...EMPTY_STATE, state: 'needs-you' }).group).toBe('paused');
-    expect(card('a', { status: 'proposed' }).line).toBe('a is owned');
+    expect(card('a', { status: 'proposed', title: 'Own a' }).line).toBe('Own a');
     expect(card('a', { until: '2026-12-01' }).group).toBe('retired');
     expect(card('a').line).toBe('not run yet');
   });

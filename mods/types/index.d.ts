@@ -135,7 +135,7 @@ export interface ReportRow {
 /** One tick of the heartbeat as its band shows it; repeats of one skip fold into a single event. */
 export interface HeartbeatEvent {
   at: number;
-  kind: 'look' | 'refresh' | 'notes' | 'skip' | 'stopped' | 'responsibility';
+  kind: 'refresh' | 'notes' | 'skip' | 'stopped' | 'responsibility';
   /** For a responsibility: running, or how its run ended (quiet, changed, waiting, needs-you, error). */
   outcome?: string;
   /** A run's closing line, a skip's reason, or what stopped. */
@@ -147,8 +147,6 @@ export interface HeartbeatEvent {
   since?: number;
 }
 
-/** The three runs the heartbeat starts in agents of its own, so none of them is a turn in its tab. */
-
 /** The heartbeat session's own bookkeeping, and the token it is the heartbeat by. */
 export interface HeartbeatClock {
   owner: string;
@@ -159,7 +157,7 @@ export interface HeartbeatClock {
   nextAt?: number;
   /** The home's timezone, which the band's times are read in. */
   zone?: string;
-  /** How many proposals showed at the last tick, and the most there are. */
+  /** How many proposals showed at the last tick. */
   showing?: number;
   /** The local day the last notes went out, how many had gone out that day, and the day's cap. */
   notesDay?: string;
@@ -169,6 +167,9 @@ export interface HeartbeatClock {
   notesThisWake?: number;
   /** When a sync or brain refresh last ran, epoch ms; 0 when never. */
   refreshedAt?: number;
+  /** Set when the last tick found a refresh due and didn't run one (the home idle, a failed one waiting out its window),
+   *  so the due clock stops holding responsibilities for it. */
+  refreshDeclined?: boolean;
   /** The latest ticks, newest first. */
   log?: HeartbeatEvent[];
 }
@@ -204,6 +205,8 @@ export interface ResponsibilityRun {
   agent?: string;
   /** Names from the operator's private folders the scout's outbound calls may not carry. */
   privateNames?: string[];
+  /** Why a brain refresh started, as the status counted it ("2 inbox captures"). */
+  why?: string;
   since: number;
   timeoutMs: number;
   /** Its own worktrees, the earlier runs' and those it makes with setup_worktree; its writes and grant-allowed commits

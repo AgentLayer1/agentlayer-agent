@@ -59,11 +59,14 @@ export interface ResponsibilityCard {
   readonly staleAfterMinutes?: number;
   readonly runsPerDay?: number;
   readonly runsToday: number;
+  /** The heartbeat's own job it is, which its wake runs. */
+  readonly handler?: string;
   readonly maxItemsPerRun?: number;
   readonly review?: string;
   readonly until?: string;
   readonly waitingOn?: string;
   readonly waitingSince?: string;
+  readonly runningSince?: string;
   readonly needs?: string;
   readonly history: readonly RunRecord[];
   readonly files: readonly string[];
@@ -101,13 +104,13 @@ const lineOf = (group: Group, agreement: Agreement, state: ResponsibilityState):
     return state.needs || state.lastLine || 'needs you';
   }
   if (group === GROUP.waiting) {
-    return `waiting on ${state.waitingOn ?? 'something outside'}${state.waitingSince ? ` since ${state.waitingSince.slice(0, 10)}` : ''}`;
+    return `waiting on ${state.waitingOn ?? 'something outside'}`;
   }
   if (group === GROUP.running) {
-    return `running since ${(state.since ?? '').slice(11, 16)}`;
+    return 'running';
   }
   if (group === GROUP.proposed) {
-    return agreement.owns;
+    return agreement.title;
   }
   return state.lastLine || (state.history.length === 0 ? 'not run yet' : 'quiet');
 };
@@ -162,11 +165,13 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
     staleAfterMinutes: agreement.staleAfterMinutes,
     runsPerDay: agreement.runsPerDay,
     runsToday: state.day === day ? state.runsToday : 0,
+    ...(agreement.handler ? { handler: agreement.handler } : {}),
     ...(agreement.maxItemsPerRun ? { maxItemsPerRun: agreement.maxItemsPerRun } : {}),
     ...(agreement.review ? { review: agreement.review } : {}),
     ...(agreement.until ? { until: agreement.until } : {}),
     ...(state.waitingOn ? { waitingOn: state.waitingOn } : {}),
     ...(state.waitingSince ? { waitingSince: state.waitingSince } : {}),
+    ...(group === GROUP.running && state.since ? { runningSince: state.since } : {}),
     ...(state.needs ? { needs: state.needs } : {}),
     history: state.history.slice(0, HISTORY_SHOWN),
     files: agreement.layers.map((layer) => layer.path),

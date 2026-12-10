@@ -10,6 +10,7 @@ describe('the tasks job', () => {
     const first = tasksFingerprint(NOW, 'a1 · 5m · main · the tax reply');
     expect(tasksFingerprint(NOW, 'a1 · 9m · main · the tax reply'), 'a session only aging').toBe(first);
     expect(tasksFingerprint(NOW, 'a1 · 5m · main\nb2 · 1m · fix')).not.toBe(first);
+    expect(tasksFingerprint(NOW, 'b2 · 1m · fix\na1 · 5m · main'), 'the same sessions in another order').toBe(tasksFingerprint(NOW, 'a1 · 5m · main\nb2 · 1m · fix'));
     expect(tasksFingerprint(new Date('2026-12-11T05:00:00Z'), 'a1 · 5m · main · the tax reply')).not.toBe(first);
   });
 

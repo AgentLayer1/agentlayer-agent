@@ -86,15 +86,17 @@ export const layerFiles = (roots: Roots, name: string): { files: LayerFile[]; wa
   return { files, warnings: shadowed };
 };
 
+const PLUGIN_ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
+
+// A shipped file sits at `<plugin>/responsibilities/<name>.md`, a team's at `<plugin>/extensions/responsibilities/<name>.md`;
+// a home's line names this plugin's scripts.
+const rootOf = (file: LayerFile): string =>
+  file.kind === LAYER.home ? FOLDERS.ROOT : dirname(dirname(file.kind === LAYER.plugin ? dirname(file.path) : file.path));
+
 /**
  * Merges one responsibility's layers: each frontmatter key from the highest layer that sets it, the body from the highest
  * layer that has one, and grants only from the home, since nothing outside the home may give a job an outward action.
  */
-const PLUGIN_ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
-
-// A shipped or team file sits at `<plugin>/responsibilities/<name>.md`; a home's line names this plugin's scripts.
-const rootOf = (file: LayerFile): string => (file.kind === LAYER.home ? FOLDERS.ROOT : dirname(dirname(file.path)));
-
 export const merge = (name: string, files: readonly LayerFile[], shadowed: readonly string[] = []): Loaded => {
   const layers: Layer[] = files.map(({ kind, path }) => ({ kind, path }));
   const parseErrors = files.flatMap((file) => file.errors.map((error) => `${file.path}: ${error}`));
@@ -108,6 +110,9 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
     ...team
       .filter((file) => file.fields.status !== undefined && file.fields.status !== RESPONSIBILITY_STATUS.proposed)
       .map((file) => `${file.path}: a team plugin only proposes; this stays proposed until the home sets its status`),
+    ...(team.length > 0 && home.status === undefined && files.some((file) => file.kind === LAYER.builtin)
+      ? [`${team[0]?.path}: changes a job this plugin ships, so it waits as proposed until the home sets its status`]
+      : []),
     ...files
       .filter((file) => file.kind !== LAYER.builtin && file.fields.handler !== undefined)
       .map((file) => `${file.path}: handler is code this plugin ships for its own jobs, so only its own file names one`)
@@ -131,7 +136,8 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   ];
   const fields: Fields = {
     ...merged,
-    status: merged.status ?? RESPONSIBILITY_STATUS.proposed,
+    // A team's file changes what runs, so with one present nothing runs until the home itself says so.
+    status: (team.length > 0 ? home.status : merged.status) ?? RESPONSIBILITY_STATUS.proposed,
     ...(home.grants !== undefined ? { grants: home.grants } : {}),
     ...(commands.length > 0 ? { commands } : {})
   };

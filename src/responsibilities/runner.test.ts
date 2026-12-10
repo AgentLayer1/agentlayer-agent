@@ -86,7 +86,7 @@ describe('planDue', () => {
       now: NOW
     });
 
-  test("due ones in order, the heartbeat's own first; not yet due, running, paused and capped ones left out", () => {
+  test('due ones in name order; not yet due, running, paused and capped ones left out', () => {
     const result = plan();
     expect(result.due.map((item) => item.name)).toEqual(['inbox', 'my-prs']);
     expect(result.skipped).toEqual([{ name: 'capped', skip: 'cap' }]);
@@ -109,6 +109,19 @@ describe('planDue', () => {
 
   test('an asked-for run goes first even before it is due', () => {
     expect(plan([{ name: 'reviews' }]).due.map((item) => `${item.name}:${item.why}`)).toEqual(['reviews:requested', 'inbox:scheduled', 'my-prs:scheduled']);
+  });
+
+  test("the heartbeat's own jobs never enter the queue, even asked for: its wake runs them", () => {
+    const due = planDue({
+      agreements: [agreementOf('tasks', { handler: 'tasks', schedule: 'heartbeat' }), agreementOf('my-prs')],
+      stateOf: () => EMPTY_STATE,
+      requests: [{ name: 'tasks', verb: 'run', at: NOW.toISOString(), file: '' }],
+      homeRunsToday: 0,
+      homeCap: 24,
+      day: DAY,
+      now: NOW
+    }).due;
+    expect(due.map((item) => item.name)).toEqual(['my-prs']);
   });
 
   test("the home's daily cap stops the queue part way", () => {
@@ -147,7 +160,7 @@ describe('recordStart and recordEnd', () => {
   test('a start marks it running, spends its request and counts the run; a changed end reports and alerts', async () => {
     const dir = mkdtempSync(join(base, 'run-'));
     dropRequest('my-prs', 'run', NOW.toISOString(), dir);
-    recordStart('my-prs', NOW, dir);
+    recordStart({ name: 'my-prs' }, NOW, dir);
     expect(readState('my-prs', dir).state).toBe('running');
     expect(readRequests(dir)).toEqual([]);
     expect(readDay(DAY, dir).runs).toBe(1);

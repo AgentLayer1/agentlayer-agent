@@ -835,7 +835,7 @@ var card = ({ entry, message }) => {
   };
 };
 var heartbeatBody = (entry) => VStack({ spacing: 5, alignment: "leading" }, [
-  Text(`Opens a session in ${entry.name}’s home that runs the home’s responsibilities: now, then every 55 minutes while its other sessions are active, it refreshes the brain when changes have built up (every 6 hours at least), keeps your tasks proposed, and scouts for up to three notes a day.`).font(11).color("secondary"),
+  Text(`Opens a session in ${entry.name}’s home that keeps the home’s responsibilities running. It wakes now, then every 55 minutes while the home’s other sessions are active: it refreshes the brain when changes build up (at least every 6 hours), proposes the tasks that are due, and scouts for up to three notes a day.`).font(11).color("secondary"),
   HStack({ spacing: 4 }, [
     choiceButton("Start heartbeat", () => openSession(entry, "/heartbeat"), entry.colors?.primary ?? PURPLE),
     Spacer({ minLength: 0 })

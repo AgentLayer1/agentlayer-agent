@@ -203,22 +203,31 @@ async function wake($: EngineInterface, { force = false } = {}): Promise<void> {
   }
 }
 
-// When this process last started a brain refresh, and whether that start was the one retry an unfinished refresh gets:
-// a refresh is tried once per window and once more if it never finished, not on every tick.
+// When this process last started a brain refresh, and whether that start was the one retry an unfinished refresh gets.
+// The status says when a refresh is due; one that never finished is tried once more, then waits out the window.
 let refreshTry = { at: 0, isRetry: false };
 
+const unfinished = (status: HeartbeatStatus): boolean => refreshTry.at > refreshedMs(status);
+
 // A brain refresh runs in its own agent, and the wake after it reads the brain it left. Scouting for notes rides on it.
-async function refresh($: EngineInterface, now: number, status: HeartbeatStatus): Promise<void> {
-  refreshTry = { at: now, isRetry: insideRetryWindow(refreshTry.at, now) };
+async function refresh($: EngineInterface, now: number, status: HeartbeatStatus, force = false): Promise<void> {
+  refreshTry = { at: now, isRetry: unfinished(status) && insideRetryWindow(refreshTry.at, now) };
   const brief = await runCli($, ['heartbeat', 'brief', '--kind=refresh']).then(parseRunBrief, () => null);
   if (!brief) {
     await note($, { at: now, kind: 'stopped', text: "the brain refresh's task didn't read" });
   }
   const started =
-    brief !== null && (await startHeartbeatRun($, { profile: 'brain', agent: 'brain-refresh', prompt: brief.prompt, timeoutMs: REFRESH_TIMEOUT_MS }));
+    brief !== null &&
+    (await startHeartbeatRun($, {
+      profile: 'brain',
+      agent: 'brain-refresh',
+      prompt: brief.prompt,
+      timeoutMs: REFRESH_TIMEOUT_MS,
+      why: status.refreshWhy
+    }));
   await scout($, status);
   if (!started) {
-    await wake($);
+    await wake($, { force });
   }
 }
 
@@ -283,8 +292,8 @@ const held = (status: Bound, now: number) => ({
   ...facts(status)
 });
 
-async function ticked($: EngineInterface, status: Bound, now: number, skipped = ''): Promise<void> {
-  await update($, beat, (current) => ({ ...current, ...held(status, now) }));
+async function ticked($: EngineInterface, status: Bound, now: number, skipped = '', refreshDeclined = false): Promise<void> {
+  await update($, beat, (current) => ({ ...current, ...held(status, now), refreshDeclined }));
   if (skipped) {
     await note($, { at: now, kind: 'skip', text: skipped });
   }
@@ -386,7 +395,7 @@ async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
   // overnight runs at the first wake after the operator is back. A home it can't see is treated as in use, since
   // skipping would stop the heartbeat for good.
   if (used !== null && now - used >= status.heartbeat.everyMinutes * MINUTE_MS) {
-    await ticked($, status, now, 'home idle');
+    await ticked($, status, now, 'home idle', status.refreshDue);
     return;
   }
   if (lateMs > 0) {
@@ -399,9 +408,8 @@ async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
     await ticked($, status, now, 'the brain refresh is still running');
     return;
   }
-  const lastTryUnfinished = refreshTry.at > refreshedMs(status);
-  const mayTry = !insideRetryWindow(refreshTry.at, now) || (lastTryUnfinished && !refreshTry.isRetry);
-  await ticked($, status, now);
+  const mayTry = !unfinished(status) || !refreshTry.isRetry || !insideRetryWindow(refreshTry.at, now);
+  await ticked($, status, now, '', status.refreshDue && !mayTry);
   // The status says why a refresh is due, from what waits to compile; with nothing to compile it never is.
   if (status.refreshDue && mayTry) {
     await refresh($, now, status);
@@ -469,7 +477,7 @@ async function heartbeat($: EngineInterface, args: string): Promise<string> {
     }
     if (isOwner(status, owner) && status.refreshDue) {
       const now = await $.clock.now();
-      $.clock.after(0, () => void refresh($, now, status));
+      $.clock.after(0, () => void refresh($, now, status, true));
       return 'Refreshing the brain, then looking at the tasks.';
     }
     $.clock.after(0, () => void wake($, { force: true }));
@@ -600,14 +608,8 @@ export const registerHeartbeat = (on: On): void => {
   // Every run the heartbeat started, a responsibility's or its own, is held to its own tools by the runner's guard; a
   // call it hands on, and anyone else's, keeps the engine's own check. A failure here leaves the call to that check.
   on('tool.check', async ($, e, next) => {
-    const responsibility = await guardResponsibility($, e);
-    if (responsibility === 'engine') {
-      return next(e);
-    }
-    if (responsibility) {
-      return responsibility;
-    }
-    return next(e);
+    const verdict = await guardResponsibility($, e);
+    return verdict && verdict !== 'engine' ? verdict : next(e);
   }).catch(($, e, next) => next(e));
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
@@ -628,7 +630,7 @@ export const registerHeartbeat = (on: On): void => {
     const { brain: refreshing, scout: scouting, ...others } = (await read($, runnerState)).runs ?? {};
     const [running] = Object.values(others);
     const working = refreshing
-      ? `refreshing the brain… since ${clockIn(refreshing.since, zone)}`
+      ? `refreshing the brain${refreshing.why ? ` (${refreshing.why})` : ''}… since ${clockIn(refreshing.since, zone)}`
       : running
         ? `running ${running.name}… since ${clockIn(running.since, zone)}`
         : scouting

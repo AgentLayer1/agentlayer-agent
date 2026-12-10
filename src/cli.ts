@@ -218,7 +218,7 @@ Notes commands:
                                     Open a session on a proposal or a note (in that cmux workspace when named), put it off until morning, or drop it
 
 Proposals commands:
-  proposals list [--json]           What's showing and the room for more
+  proposals list [--json]           What's showing, by the responsibility that proposed it
 
 Responsibility commands:
   responsibility list [--json]      Every responsibility, what needs you first
@@ -230,13 +230,13 @@ Responsibility commands:
                                     Move its status in the home's own file
 
 Heartbeat commands:
-  heartbeat status [--json]         Who the heartbeat is, its interval, the brain's last refresh, and the room for proposals and notes
+  heartbeat status [--json]         Who the heartbeat is, its interval, the brain's last refresh and why one is due, and the room for notes
   heartbeat bind --owner=<token> [--every=<duration>]
-                                    Make the session holding that token the heartbeat (/heartbeat passes its own), looking every 55m unless set (15m, 2h)
+                                    Make the session holding that token the heartbeat (/heartbeat passes its own), waking every 55m unless set (15m, 2h)
   heartbeat release --owner=<token> End that session's heartbeat, if that token still holds it
   heartbeat off                     No heartbeat
-  heartbeat brief --kind=look|refresh [--workspaces=<json list>] [--refreshed=<line>]
-                                    The whole task of the agent a look or a brain refresh runs in, as JSON
+  heartbeat brief --kind=refresh    The whole task of the agent a brain refresh runs in, as JSON
+  heartbeat cards                   The brain's own proposals after a refresh: a stale full sync and the one tidy-up
 
 Database commands:
   database list                     List configured AGENT_DB_<NAME> connections (name + host/db, never credentials)

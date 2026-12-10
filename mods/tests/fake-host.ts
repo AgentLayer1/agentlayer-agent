@@ -64,6 +64,7 @@ export interface FakeMachine {
     heartbeat: HeartbeatStatus['heartbeat'];
     refreshedAt?: string;
     refreshDue?: boolean;
+    refreshWhy?: string;
   };
   /** The notes room the status reports; unset, there is none and no scouting runs. */
   notesRoom?: number;
@@ -194,7 +195,13 @@ const resolved = (path: string): string =>
 
 const items = (length: number): string[] => Array.from({ length }, (_unused, index) => `item-${index}`);
 
-const cliAnswer = (host: FakeMachine, args: string, stdin?: string): { value: ProcessRunResult } => {
+// As the CLI decides it: something to compile, and an hour since the last refresh.
+const refreshDueNow = (host: FakeMachine, backlog: number, now: number): boolean =>
+  host.status.refreshDue === true &&
+  backlog > 0 &&
+  (!host.status.refreshedAt || now - Date.parse(host.status.refreshedAt) >= 60 * 60_000);
+
+const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string): { value: ProcessRunResult } => {
   if (host.failing.includes(args)) {
     return ran(1, '', `${args} failed`);
   }
@@ -253,7 +260,7 @@ const cliAnswer = (host: FakeMachine, args: string, stdin?: string): { value: Pr
     const { showing, heartbeat, refreshedAt = '' } = host.status;
     // As the CLI decides it: a refresh is due only with something to compile, and a backlog it can't read holds it.
     const backlog = host.failing.includes('compile status') ? 0 : Object.values(host.compilePending).reduce((sum, count) => sum + count, 0);
-    const refreshDue = host.status.refreshDue === true && backlog > 0;
+    const refreshDue = refreshDueNow(host, backlog, now);
     const notes = { cap: 3, room: host.notesRoom ?? 0, today: 3 - (host.notesRoom ?? 0), scout: host.notesScout ?? true, web: host.notesWeb ?? true };
     return ran(
       0,
@@ -262,6 +269,7 @@ const cliAnswer = (host: FakeMachine, args: string, stdin?: string): { value: Pr
         timezone: 'Asia/Kuala_Lumpur',
         refreshedAt,
         refreshDue,
+        refreshWhy: refreshDue ? host.status.refreshWhy ?? `${backlog} to compile` : '',
         proposals: { showing },
         notes
       })
@@ -295,7 +303,7 @@ const cliAnswer = (host: FakeMachine, args: string, stdin?: string): { value: Pr
   if (host.responsibilities && args === 'responsibility due') {
     const backlog = Object.values(host.compilePending).reduce((sum, count) => sum + count, 0);
     const due = host.responsibilities.due;
-    return ran(0, JSON.stringify({ ...(typeof due === 'object' ? due : {}), refreshFirst: host.status.refreshDue === true && backlog > 0 }));
+    return ran(0, JSON.stringify({ ...(typeof due === 'object' ? due : {}), refreshFirst: refreshDueNow(host, backlog, now) }));
   }
   if (host.responsibilities && args.startsWith('responsibility brief ')) {
     const name = args.slice('responsibility brief '.length).split(' ')[0];
@@ -362,7 +370,7 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     if (host.hanging.includes(args)) {
       return new Promise<never>(() => {});
     }
-    return cliAnswer(host, args, e.init?.stdin);
+    return cliAnswer(host, clock.now(), args, e.init?.stdin);
   });
   on('fs.read', (_$, e) => {
     host.fsCalls.push(e.path);

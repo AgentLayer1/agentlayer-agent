@@ -8,7 +8,7 @@ type MessageChoice = (typeof MESSAGE_CHOICES)[number];
 export const MINUTE_MS = 60_000;
 
 /**
- * The least time between two brain refreshes the heartbeat tries, the CLI's `REFRESH_EVERY_HOURS`.
+ * How long a brain refresh that never finished, and failed its one retry, waits before the next try.
  */
 export const REFRESH_RETRY_MS = 6 * 60 * MINUTE_MS;
 
@@ -97,7 +97,8 @@ export interface HeartbeatStatus {
   /** When a sync or brain refresh last ran, an ISO time or ''; and whether the heartbeat should refresh now. */
   refreshedAt: string;
   refreshDue: boolean;
-  /** How many proposals show, and the most that do. */
+  refreshWhy: string;
+  /** How many proposals show. */
   proposals: { showing: number };
   /** How many notes may still go out today, and whether the home lets the heartbeat scout for them. */
   notes: { room: number; scout: boolean; web: boolean };
@@ -120,6 +121,7 @@ export const parseStatus = (stdout: string): HeartbeatStatus | null => {
       timezone: data.timezone,
       refreshedAt: text(data.refreshedAt),
       refreshDue: data.refreshDue === true,
+      refreshWhy: text(data.refreshWhy),
       proposals: { showing },
       notes: { room: typeof notes.room === 'number' ? notes.room : 0, scout: notes.scout === true, web: notes.web === true }
     };
@@ -202,7 +204,7 @@ export const eventView = (
     };
     return { ...(marks[event.outcome ?? ''] ?? { mark: '·' }), text: event.text };
   }
-  return /nothing new/i.test(event.text) ? { mark: '·', text: event.text } : { mark: '✓', color: 'green', text: event.text };
+  return { mark: '·', text: event.text };
 };
 
 /**

@@ -4,12 +4,13 @@ import { writeReport } from '@/reports/reports';
 import { sendAlert } from '@/responsibilities/alerts';
 import { dropRequest, readDay, readRequests, readState, writeState } from '@/responsibilities/ledger';
 import { cachedRoots, loadAll, type Roots } from '@/responsibilities/load';
-import { RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
+import { mayRun, RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
 import {
   ANSWER_MAX_CHARS,
   briefOf,
   feedsProposals,
   HOME_DAILY_RUNS,
+  isRunnable,
   LOST_ANSWER,
   lostRuns,
   planDue,
@@ -38,11 +39,21 @@ const USAGE = [
   '  pause|resume|retire <name>   Move its status, in the home’s own file'
 ].join('\n');
 
-/** A stored instant as the home's own clock reads it: `2026-12-10 17:00`. */
-const homeTime = (iso: string): string => nowISO(new Date(iso)).slice(0, 16).replace('T', ' ');
+/** A stored instant as the home's own clock reads it: `17:00` today, `2026-12-09 17:00` any other day. */
+const homeTime = (iso: string, now = new Date()): string => {
+  const at = nowISO(new Date(iso)).slice(0, 16).replace('T', ' ');
+  return at.startsWith(nowISO(now).slice(0, 10)) ? at.slice(11) : at;
+};
+
+// The state in the home's words, with when it began; a line that already says its lane doesn't say it twice.
+const nowText = (card: ResponsibilityCard): string => {
+  const since = card.waitingSince ?? card.runningSince;
+  const line = card.line.startsWith(card.group) ? card.line : `${card.group} · ${card.line}`;
+  return `${line}${since ? ` since ${homeTime(since)}` : ''}`;
+};
 
 const rowText = (card: ResponsibilityCard, width: number): string =>
-  `${card.dot} ${card.name.padEnd(width)}  ${card.group} · ${card.line}${card.nextDueAt ? ` · next ${homeTime(card.nextDueAt)}` : ''}${card.reviewDue ? ' · review due' : ''}`;
+  `${card.dot} ${card.name.padEnd(width)}  ${nowText(card)}${card.nextDueAt ? ` · next ${homeTime(card.nextDueAt)}` : ''}${card.reviewDue ? ' · review due' : ''}`;
 
 export const listText = (cards: readonly ResponsibilityCard[]): string => {
   if (cards.length === 0) {
@@ -60,13 +71,13 @@ export const cardText = (card: ResponsibilityCard): string =>
     card.schedule ? `schedule: ${card.scheduleText || card.schedule}${card.nextDueAt ? ` · next ${homeTime(card.nextDueAt)}` : ''}` : '',
     card.engage ? `speaks: ${card.engage}${card.notify.length ? ` via ${card.notify.join(', ')}` : ''}` : '',
     card.context ? `runs: ${card.context} context${card.model ? ` on ${card.model}` : ''} · ${card.runsToday}/${card.runsPerDay ?? '?'} today` : '',
-    card.tools.length ? `can read: ${card.tools.join(', ')}` : '',
+    card.tools.length ? `tools: ${card.tools.join(', ')}` : '',
     card.commands.length ? `commands: ${card.commands.join(', ')}` : '',
     card.grants.length ? `can do (granted): ${card.grants.join(', ')}` : '',
     ...Object.entries(card.settings).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`),
     card.review ? `review: ${card.review}${card.reviewDue ? ' (due)' : ''}` : '',
     card.until ? `ends: ${card.until}` : '',
-    `now: ${card.line}`,
+    `now: ${nowText(card)}`,
     ...card.history.map((run) => `  ${homeTime(run.at)} ${run.outcome}: ${run.line}${run.report ? ` (${run.report})` : ''}`),
     ...card.errors.map((error) => `error: ${error}`),
     ...card.warnings.map((warning) => `warning: ${warning}`),
@@ -100,12 +111,15 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
     applyTerms(roots, validAgreements(loadAll(roots)), day, now);
     const agreements = validAgreements(loadAll(roots));
     await Promise.all(lostRuns(agreements, readState, now).map((lost) => recordEnd(lost, LOST_ANSWER, now, endDeps())));
+    // A schedule that has never run counts from when the heartbeat first saw it switched on.
     agreements
-      .filter((agreement) => !readState(agreement.name).lastRunAt && !readState(agreement.name).armedAt)
-      .forEach((agreement) => writeState(agreement.name, { ...readState(agreement.name), armedAt: now.toISOString() }));
+      .filter(isRunnable)
+      .map((agreement) => ({ name: agreement.name, state: readState(agreement.name) }))
+      .filter(({ state }) => !state.lastRunAt && !state.armedAt)
+      .forEach(({ name, state }) => writeState(name, { ...state, armedAt: now.toISOString() }));
     const counts = readDay(day);
     const plan = planDue({
-      agreements: validAgreements(loadAll(roots)),
+      agreements,
       stateOf: (name) => readState(name),
       requests: readRequests(),
       homeRunsToday: counts.runs,
@@ -134,13 +148,17 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       const feed = feedsProposals(agreement) ? { sessions: await recentSessions(), workspaces: parseList(flag(args, 'workspaces')) } : undefined;
       const state = readState(agreement.name);
       if (agreement.handler === HANDLER.tasks) {
-        // While nothing it reads has changed, a run would propose the same: the heartbeat skips it and spends nothing.
-        const fingerprint = tasksFingerprint(now, feed?.sessions ?? '');
-        if (fingerprint === state.fingerprint && !args.includes('--force')) {
-          console.log(`skip: nothing changed since ${state.lastRunAt ? homeTime(state.lastRunAt).slice(11) : 'the last run'}`);
+        // While nothing it reads has changed since its last good run, a run would propose the same: skip, spend nothing.
+        const forced = args.includes('--force');
+        const capped = mayRun(agreement, state, 0, Infinity, day);
+        if (!forced && !capped.ok) {
+          console.log(`skip: ${capped.skip}`);
           return 0;
         }
-        writeState(agreement.name, { ...state, fingerprint });
+        if (!forced && tasksFingerprint(now, feed?.sessions ?? '') === state.fingerprint) {
+          console.log(`skip: nothing changed since ${state.lastRunAt ? homeTime(state.lastRunAt) : 'the last run'}`);
+          return 0;
+        }
         console.log(`${briefOf(agreement, state, now, feed)}\n\n${tasksSection(now)}`);
         return 0;
       }
@@ -148,7 +166,7 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       return 0;
     }
     if (command === 'started') {
-      recordStart(agreement.name, now);
+      recordStart(agreement, now);
       redrawHome(FOLDERS.HOME);
       return 0;
     }
@@ -160,6 +178,10 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       ...(Number.isFinite(seconds) ? { seconds } : {}),
       worktrees
     });
+    // What it read after it ran, its own new cards included, so the next wake skips until something else changes.
+    if (agreement.handler === HANDLER.tasks && result.outcome !== RUN_STATE.error) {
+      writeState(agreement.name, { ...readState(agreement.name), fingerprint: tasksFingerprint(now, await recentSessions()) });
+    }
     redrawHome(FOLDERS.HOME);
     console.log(JSON.stringify(result));
     return 0;
@@ -237,13 +259,17 @@ export const runResponsibilityCommand = async (command: string | undefined, args
       console.log(json ? JSON.stringify(card) : cardText(card));
       return 0;
     }
+    if (command === 'run' && card.handler) {
+      console.log(`${card.name} runs each time the heartbeat wakes; /heartbeat now runs it at once.`);
+      return 0;
+    }
     if (command === 'run') {
       dropRequest(card.name, 'run', new Date().toISOString());
       console.log(`Asked the heartbeat to run ${card.name}; it starts at its next tick.`);
       return 0;
     }
     // A job paused before its first review date goes back to pilot: active needs a date to look at it again.
-    const target = command === 'resume' && !card.review ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
+    const target = command === 'resume' && !card.review && !card.handler ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
     const result = setStatus(roots, card.name, target);
     if (!result.ok) {
       console.error(result.errors.join('\n'));

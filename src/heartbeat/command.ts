@@ -121,9 +121,6 @@ const brief = (args: readonly string[]): number => {
   return 0;
 };
 
-/**
- * `heartbeat …`: the CLI over the session that keeps the home's work coming. Returns the process exit code.
- */
 const SYNC_OVERDUE_DAYS = 3;
 
 /** The card for a full sync gone stale: its interviews, goals and briefings wait for the operator, which a refresh doesn't do. */
@@ -174,6 +171,9 @@ const brainCards = (): number => {
   return 0;
 };
 
+/**
+ * `heartbeat …`: the CLI over the session that keeps the home's work coming. Returns the process exit code.
+ */
 export const runHeartbeatCommand = (command: string | undefined, args: readonly string[]): number | Promise<number> => {
   if (command === 'status') {
     return status(args);

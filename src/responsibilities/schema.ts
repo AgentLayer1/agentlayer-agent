@@ -190,10 +190,10 @@ export const durationMinutes = (text: string): number | null => {
   return unit === 'd' ? amount * 24 * 60 : unit === 'h' ? amount * 60 : amount;
 };
 
-/** Why a schedule can't run, or null: `every <duration>` of at least 15 minutes, or five cron fields. */
 /** The schedule of a job the heartbeat runs on its own wake (with its idle and late rules), never on the due clock. */
 export const ON_HEARTBEAT = 'heartbeat';
 
+/** Why a schedule can't run, or null: `every <duration>` of at least 15 minutes, or five cron fields. */
 export const scheduleProblem = (schedule: string): string | null => {
   if (schedule.trim() === ON_HEARTBEAT) {
     return null;

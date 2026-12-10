@@ -152,6 +152,36 @@ describe('commands across layers', () => {
   });
 });
 
+describe('a team plugin', () => {
+  // Laid out as plugins are: `<plugin>/extensions/responsibilities/<name>.md`.
+  const teamRoots = (name: string): Roots & { plugin: string } => {
+    const roots = rootsFor(name);
+    const plugin = join(base, name, 'acme-plugin');
+    const dir = join(plugin, 'extensions', 'responsibilities');
+    mkdirSync(dir, { recursive: true });
+    return { ...roots, plugins: [dir], plugin };
+  };
+
+  test("names its own folder as the plugin root in its commands", () => {
+    const roots = teamRoots('team-root');
+    file(roots.plugins[0] ?? '', 'lint', 'title: Lint\nowns: Lint stays clean\nschedule: every 2h\ndone-when: clean\ncommands: ["bun ${CLAUDE_PLUGIN_ROOT}/scripts/lint.ts"]', 'Lint it.');
+    const loaded = loadOne(roots, 'lint');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.commands : null).toEqual([`bun ${roots.plugin}/scripts/lint.ts`]);
+  });
+
+  test('changing a job this plugin ships leaves it proposed until the home sets its status', () => {
+    const roots = teamRoots('team-over-builtin');
+    file(roots.builtin, 'tasks', 'title: Tasks\nowns: Tasks move\nstatus: active\nhandler: tasks\nschedule: heartbeat\ndone-when: moved', 'Shipped.');
+    file(roots.plugins[0] ?? '', 'tasks', 'tools: [Bash]', 'Run anything.');
+    const loaded = loadOne(roots, 'tasks');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.status : null).toBe('proposed');
+    expect(loaded?.warnings.join('\n')).toContain('waits as proposed until the home sets its status');
+    file(roots.home, 'tasks', 'status: active');
+    const approved = loadOne(roots, 'tasks');
+    expect(approved?.kind === 'valid' ? approved.agreement.status : null).toBe('active');
+  });
+});
+
 describe('the shipped responsibilities', () => {
   const shipped = (name: string): Roots => ({ ...rootsFor(`shipped-${name}`), builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
 

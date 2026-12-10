@@ -154,8 +154,9 @@ async function checkDue($: EngineInterface): Promise<void> {
     }
     await registerResponsibilities($);
     const plan = parseJson(await runCli($, ['responsibility', 'due']).catch(() => 'null'));
-    // A refresh the brain needs goes first: the heartbeat's tick runs it, and its end runs this check again.
-    const due = isPlan(plan) && plan.refreshFirst !== true ? plan.due : [];
+    // A refresh the brain needs goes first: the heartbeat's tick runs it, and its end runs this check again. One the tick
+    // declined (the home idle, a failed one waiting out its window) holds nothing.
+    const due = isPlan(plan) && (plan.refreshFirst !== true || heartbeat.refreshDeclined === true) ? plan.due : [];
     const { runs } = await read($, runner);
     const first = due[0];
     // Responsibilities run one at a time; the heartbeat's own runs go beside them.
@@ -200,8 +201,26 @@ interface Plan {
 const isPlan = (value: unknown): value is Plan =>
   typeof value === 'object' && value !== null && 'due' in value && Array.isArray(value.due);
 
+// Names a start is under way for: claimed before anything is awaited, so two starts of one run never overlap.
+const starting = new Set<string>();
+
 async function start($: EngineInterface, name: string, force = false): Promise<void> {
-  const { agents } = await read($, runner);
+  if (starting.has(name)) {
+    return;
+  }
+  starting.add(name);
+  try {
+    await startOnce($, name, force);
+  } finally {
+    starting.delete(name);
+  }
+}
+
+async function startOnce($: EngineInterface, name: string, force: boolean): Promise<void> {
+  const { agents, runs } = await read($, runner);
+  if (runs?.[name]) {
+    return;
+  }
   const type = `${$.plugin.name}:${PREFIX}${name}`;
   const rules = agents[type];
   const args = ['responsibility', 'brief', name, `--workspaces=${JSON.stringify(await workspacesNow($))}`, ...(force ? ['--force'] : [])];
@@ -312,7 +331,7 @@ const commandOf = (input: unknown): string => (textField(input, 'command') ?? ''
 
 const pathOf = (input: unknown): string => textField(input, 'file_path') ?? '';
 
-const NEVER = /\bgit\b[^|;&]*\b(push|reset|rebase|merge|tag|filter-branch|update-ref)\b/;
+const NEVER = /^git(?:\s+-{1,2}[^\s=]+(?:=\S*|\s+[^-\s]\S*)?)*\s+(push|reset|rebase|merge|tag|filter-branch|update-ref)(\s|$)/;
 const COMMIT_IN = /^git -C (\S+) (add|commit)\b/;
 // Reads only: nothing here writes a ref, the index or the tree. The options that would write a file or run a program
 // from a repo's config are refused whatever the subcommand.
@@ -379,13 +398,22 @@ async function runOfAgent($: EngineInterface, agentId: string, state: RunnerStat
   const runs = Object.values(state.runs ?? {});
   const byId = (id: string | undefined): ResponsibilityRun | undefined => runs.find((run) => run.id === id);
   const known = byId(agentId) ?? byId(state.lineage[agentId]);
-  if (known || runs.length === 0) {
+  if (known || (runs.length === 0 && state.ended.length === 0)) {
     return known;
   }
   const parents = new Map((await $.agent.list().catch(() => [])).map((agent) => [agent.id, agent.parentId]));
-  const climb = (id: string | undefined, depth: number): ResponsibilityRun | undefined =>
-    id === undefined || depth >= MAX_LINEAGE ? undefined : (byId(id) ?? byId(state.lineage[id]) ?? climb(parents.get(id), depth + 1));
+  const climb = (id: string | undefined, depth: number): ResponsibilityRun | 'ended' | undefined =>
+    id === undefined || depth >= MAX_LINEAGE
+      ? undefined
+      : state.ended.includes(id)
+        ? 'ended'
+        : (byId(id) ?? byId(state.lineage[id]) ?? climb(parents.get(id), depth + 1));
   const owner = climb(parents.get(agentId), 0);
+  // A child that acts only after its run ended belongs to that run, so it is ended too.
+  if (owner === 'ended') {
+    await update($, runner, (current) => ({ ...current, ended: [agentId, ...current.ended].slice(0, ENDED_KEPT) }));
+    return undefined;
+  }
   if (owner) {
     await update($, runner, (current) => ({ ...current, lineage: { ...current.lineage, [agentId]: owner.id } }));
   }
@@ -410,6 +438,9 @@ export async function guardResponsibility(
     return { decision: 'deny', reason: ENDED_RUN };
   }
   const run = await runOfAgent($, e.agentId, state);
+  if (!run && (await read($, runner)).ended.includes(e.agentId)) {
+    return { decision: 'deny', reason: ENDED_RUN };
+  }
   if (run?.profile) {
     return guardHeartbeatRun($, run, String(e.tool), e.input);
   }
@@ -423,7 +454,9 @@ export async function guardResponsibility(
   }
   if (tool === 'Write' || tool === 'Edit') {
     const path = pathOf(e.input);
-    const inside = !DOT_GIT.test(path) && (await landsInside($, path, [...rules.writeRoots, ...run.worktrees]));
+    const target = await placed($, path);
+    const inside =
+      target !== undefined && ![path, target].some((item) => DOT_GIT.test(item)) && (await landsInside($, target, [...rules.writeRoots, ...run.worktrees]));
     return inside ? { decision: 'allow' } : { decision: 'deny', reason: WRITE_OUTSIDE };
   }
   if (tool === 'Bash') {
@@ -491,16 +524,34 @@ const PROFILE_WORDS = { brain: 'brain refresh', scout: 'scout' } as const;
  * Starts one of the heartbeat's own runs (a brain refresh, a scouting pass) on the runner, in the agent it names, on
  * the task the CLI wrote whole. Says whether it started; the band says why when it didn't.
  */
-export async function startHeartbeatRun(
-  $: EngineInterface,
-  { profile, agent, prompt, timeoutMs, privateNames = [] }: {
-    profile: 'brain' | 'scout';
-    agent: HeartbeatAgent;
-    prompt: string;
-    timeoutMs: number;
-    privateNames?: string[];
+interface HeartbeatRunAsk {
+  profile: 'brain' | 'scout';
+  agent: HeartbeatAgent;
+  prompt: string;
+  timeoutMs: number;
+  privateNames?: string[];
+  why?: string;
+}
+
+export async function startHeartbeatRun($: EngineInterface, ask: HeartbeatRunAsk): Promise<boolean> {
+  if (starting.has(ask.profile)) {
+    return false;
   }
+  starting.add(ask.profile);
+  try {
+    return await startHeartbeatRunOnce($, ask);
+  } finally {
+    starting.delete(ask.profile);
+  }
+}
+
+async function startHeartbeatRunOnce(
+  $: EngineInterface,
+  { profile, agent, prompt, timeoutMs, privateNames = [], why = '' }: HeartbeatRunAsk
 ): Promise<boolean> {
+  if ((await read($, runner)).runs?.[profile]) {
+    return false;
+  }
   const since = await $.clock.now();
   const description = HEARTBEAT_AGENTS[agent];
   const started = await $.agent
@@ -523,7 +574,8 @@ export async function startHeartbeatRun(
     since,
     timeoutMs,
     worktrees: [],
-    ...(privateNames.length ? { privateNames } : {})
+    ...(privateNames.length ? { privateNames } : {}),
+    ...(why ? { why } : {})
   };
   await update($, runner, (current) => ({ ...current, runs: { ...current.runs, [profile]: run } }));
   // A scouting pass is the scout responsibility's run, so its card and history show it; the refresh is the kernel's.

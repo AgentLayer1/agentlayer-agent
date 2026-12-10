@@ -35,7 +35,11 @@ export const tasksFingerprint = (now: Date, sessions: string): string => {
   const inputs = {
     day: todayDate(now),
     tasks: buildWork().tasks.map((task) => `${task.id}:${task.status}:${task.priority}:${task.due}:${task.updated}`),
-    sessions: sessions.split('\n').map((line) => line.split(' ')[0] ?? '').filter(Boolean),
+    sessions: sessions
+      .split('\n')
+      .map((line) => line.split(' ')[0] ?? '')
+      .filter(Boolean)
+      .sort(),
     cards: showingNow(readProposalLedger(), now)
       .filter((card) => card.responsibility === 'tasks')
       .map(({ id }) => id),
