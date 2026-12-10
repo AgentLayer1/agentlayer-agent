@@ -2,7 +2,7 @@
  * What Codex holds of AgentLayer: each agent's trust entries, the plugin and its marketplace, Codex's copies of it,
  * and the user-level settings the setup recommended.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { CODEX_HOOK_COMMAND } from '@/hosts/codex';
 import { isRecord, valueAt } from '@/shared/json-block';
@@ -39,10 +39,40 @@ const tableHeader = (path: string[]): string =>
 const DELETE_TABLES =
   'Delete each of these tables from the file: its [header] line and every line under it, up to the next [header].';
 
-const runsOurHooks = (folder: string): boolean =>
-  readLines(join(folder, '.codex', 'hooks.json')).some((line) =>
-    CODEX_HOOK_COMMAND.test(line.replaceAll('\\\\', '\\'))
-  );
+const HOOK_FILE = 'hooks.json:';
+
+/** A trust key's ending, which names one handler in the file: `session_start:0:0`. */
+const handlerOf = (key: string): string => key.slice(key.lastIndexOf(HOOK_FILE) + HOOK_FILE.length);
+
+/** How Codex names a hook in its trust key: the event in snake case, then the group's and the handler's positions. */
+const hookKey = (event: string, group: number, handler: number): string =>
+  `${event.replace(/(?<!^)[A-Z]/g, (letter) => `_${letter}`).toLowerCase()}:${group}:${handler}`;
+
+/**
+ * Each handler in a folder's `.codex/hooks.json`, by its trust key's ending, and whether it runs the agent's command;
+ * undefined when the file is missing or won't parse.
+ */
+const hookHandlers = (folder: string): Map<string, boolean> | undefined => {
+  try {
+    const events = valueAt(JSON.parse(readFileSync(join(folder, '.codex', 'hooks.json'), 'utf-8')), 'hooks');
+    return new Map(
+      Object.entries(isRecord(events) ? events : {}).flatMap(([event, groups]) =>
+        (Array.isArray(groups) ? groups : []).flatMap((group, groupIndex) => {
+          const handlers = valueAt(group, 'hooks');
+          return (Array.isArray(handlers) ? handlers : []).map((handler, handlerIndex): [string, boolean] => {
+            const command = valueAt(handler, 'command');
+            return [
+              hookKey(event, groupIndex, handlerIndex),
+              typeof command === 'string' && CODEX_HOOK_COMMAND.test(command)
+            ];
+          });
+        })
+      )
+    );
+  } catch {
+    return undefined;
+  }
+};
 
 const trust = (machine: Machine, configPath: string, config: Json): FootprintItem[] => {
   const state = valueAt(config, 'hooks', 'state');
@@ -55,28 +85,32 @@ const trust = (machine: Machine, configPath: string, config: Json): FootprintIte
   return folders.flatMap((folder): FootprintItem[] => {
     const home = homeNamed(machine, folder);
     const hooks = hooked.filter((entry) => entry.folder === folder).map(({ key }) => key);
-    // Codex records trust for any project's hooks: a folder that isn't an agent counts only while its hooks run ours,
-    // or once it is gone and the trust guards nothing.
+    // Codex records trust for any project's hooks, the user's own included: a key is ours when its handler runs the
+    // agent's command. One whose handler is gone is ours in an agent's folder or beside the agent's hooks, and every
+    // key is once the folder itself is gone and the trust guards nothing.
     const gone = !existsSync(folder);
-    const ours = home !== undefined || (hooks.length > 0 && (gone || runsOurHooks(folder)));
+    const handlers = gone ? undefined : hookHandlers(folder);
+    const besideOurs = [...(handlers?.values() ?? [])].some(Boolean);
+    const ownKeys = hooks.filter(
+      (key) => gone || (handlers?.get(handlerOf(key)) ?? (home !== undefined || besideOurs))
+    );
+    const lines = [
+      ...(projects.includes(folder) && (home !== undefined || ownKeys.length > 0)
+        ? [tableHeader(['projects', folder])]
+        : []),
+      ...ownKeys.map((key) => tableHeader(['hooks', 'state', key]))
+    ];
     const title = home
       ? 'Its folder and hooks, trusted'
       : `Trust for ${basename(folder)}, ${gone ? 'a folder that is gone' : 'an agent that is gone'}`;
-    return when(ours, {
+    return when(lines.length > 0, {
       id: `codex-trust:${folder}`,
       ...ownedBy(home),
       area: AREA,
       title,
       why: 'Codex reads an agent’s own settings only in a folder it trusts, and runs only the hooks it trusts.',
       path: configPath,
-      removal: {
-        kind: 'edit',
-        lines: [
-          ...(projects.includes(folder) ? [tableHeader(['projects', folder])] : []),
-          ...hooks.map((key) => tableHeader(['hooks', 'state', key]))
-        ],
-        note: DELETE_TABLES
-      }
+      removal: { kind: 'edit', lines, note: DELETE_TABLES }
     });
   });
 };
@@ -174,7 +208,7 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
       removal: {
         kind: 'edit',
         lines: [`default_permissions = "${PROFILE.name}"`, tableHeader(['permissions', PROFILE.name])],
-        note: `Delete the first line, then the ${tableHeader(['permissions', PROFILE.name])} table and every table whose header starts with [permissions.${PROFILE.name}.`
+        note: `Delete the first line, then the ${tableHeader(['permissions', PROFILE.name])} table and every table whose header starts with [permissions.${PROFILE.name}. A line you added under them is yours: to keep it, move it to a profile of your own first.`
       }
     }),
     ...when(ownRules.length > 0, {

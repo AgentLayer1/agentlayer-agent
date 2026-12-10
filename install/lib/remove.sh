@@ -14,13 +14,15 @@ AL_RM_SHOWN=""
 AL_RM_REMAINING=""
 AL_RM_HEADING=""
 
+# Its errors show, so a list that can't be read names the file; only the check on each keypress keeps quiet.
 al_footprint() {
-  bun "$AL_FOOTPRINT" footprint "$@" </dev/null 2>/dev/null
+  bun "$AL_FOOTPRINT" footprint "$@" </dev/null
 }
 
-# The CLI of the plugin copy an agent here loads, else of the usual clone, else of a copy installed for every folder.
+# The CLI of the plugin copy an agent here loads, else of the usual clone, else of any copy Claude Code has of it,
+# whichever folder it's installed for: an agent outside the usual folder has one too.
 al_footprint_cli() {
-  local home
+  local home plugin root
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
     if al_plugin_for_home "$home" && [[ -f $AL_PLUGIN_ROOT/src/cli.ts ]]; then
       printf '%s' "$AL_PLUGIN_ROOT/src/cli.ts"
@@ -29,11 +31,16 @@ al_footprint_cli() {
   done
   if [[ -f $AL_DEFAULT_CLONE/src/cli.ts ]]; then
     printf '%s' "$AL_DEFAULT_CLONE/src/cli.ts"
-  elif al_plugin_for_home "$HOME" && [[ -f $AL_PLUGIN_ROOT/src/cli.ts ]]; then
-    printf '%s' "$AL_PLUGIN_ROOT/src/cli.ts"
-  else
-    return 1
+    return 0
   fi
+  al_plugin_listing "$HOME"
+  while IFS=$AL_SEP read -r _ plugin _ root _; do
+    if [[ $plugin == "$AL_PLUGIN" && -f $root/src/cli.ts ]]; then
+      printf '%s' "$root/src/cli.ts"
+      return 0
+    fi
+  done <<<"$AL_LISTING"
+  return 1
 }
 
 # Stops the guide when the list can't be read: nothing after it could be checked.
@@ -55,7 +62,7 @@ al_read_record() {
 # presses Enter on its shown card: they're saying it's done.
 check_removal() {
   local out
-  if [[ $AL_RM_KIND == manual ]] || ! out=$(al_footprint --steps "--id=$AL_RM_ID"); then
+  if [[ $AL_RM_KIND == manual ]] || ! out=$(al_footprint --steps "--id=$AL_RM_ID" 2>/dev/null); then
     if [[ $AL_RM_SHOWN != "$AL_RM_ID" ]]; then
       AL_DETAIL="can't be checked from here"
       return 1
@@ -164,6 +171,10 @@ al_remove_finish() {
 # agent or all of it. Exits when done.
 al_remove() {
   local home line options=() picked="" names=() listed=()
+  al_panel "A list, not an uninstaller" \
+    "Nothing here removes anything by itself. It lists what AgentLayer put on this $AL_MACHINE, then shows each command for you to run yourself. Your agents' folders stay unless you choose to delete one." \
+    "Run it again any time. What's gone is simply ticked."
+  printf '\n'
   al_refresh_path
   if ! command -v bun >/dev/null 2>&1 || ! AL_FOOTPRINT=$(al_footprint_cli); then
     al_para "The list comes from the plugin itself, and this $AL_MACHINE has no copy of it that runs, or no Bun to run it. The docs list every item and how to remove it by hand:"

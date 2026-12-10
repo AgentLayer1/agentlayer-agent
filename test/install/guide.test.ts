@@ -1364,7 +1364,7 @@ describe('seeing what AgentLayer changed, and removing it', () => {
         plugins: { 'agentlayer@agentlayer-dev': homes.map((home) => ({ scope: 'local', projectPath: home })) }
       })
     );
-    return { made, homes, installed };
+    return { made, homes, installed, clone };
   };
   const INSTALL_TITLE = 'The plugin, installed for its folder';
   // The checkout running the tests is the plugin folder the footprint finds, listed with what the agents share.
@@ -1392,6 +1392,23 @@ describe('seeing what AgentLayer changed, and removing it', () => {
       expect(changingCalls(run)).toEqual([]);
     }
   );
+
+  test.concurrent('a lone agent outside the usual folder, installed for that folder only, gets its list', async () => {
+    const { made, installed, clone } = withAgents();
+    const nova = join(made.home, 'code', 'Nova');
+    mkdirSync(join(nova, '.state'), { recursive: true });
+    writeFileSync(join(nova, '.state', 'version.json'), JSON.stringify({ plugin: 'agentlayer' }));
+    plugins(made, [{ home: nova, root: clone, source: 'agentlayer-dev' }]);
+    writeFileSync(
+      installed,
+      JSON.stringify({ plugins: { 'agentlayer@agentlayer-dev': [{ scope: 'local', projectPath: nova }] } })
+    );
+    const run = await guide(made, ['--uninstall', '--list']);
+    expect(run.code).toBe(0);
+    expect(run.out).not.toContain('no copy of it that runs');
+    expect(run.out).toContain('Nova’s own');
+    expect(changingCalls(run)).toEqual([]);
+  });
 
   test.concurrent('a settings file that won’t parse stops the list, never reading as nothing to remove', async () => {
     const { made } = withAgents('Ada');
@@ -1432,6 +1449,8 @@ describe('seeing what AgentLayer changed, and removing it', () => {
       option(3, 'See what AgentLayer changed, and remove it', 'lists it all first; you run each step')
     );
     expect(run.out).toContain('What AgentLayer put on this machine');
+    // The menu chose the removal after the header drew the welcome panel: the removal draws its own, once.
+    expect(count(run.out, 'A list, not an uninstaller')).toBe(1);
     expect(run.out).toMatch(option(1, 'Just the list', 'stop here; nothing is removed'));
     expect(run.out).toContain('Stopped here.');
     expect(run.code).toBe(0);

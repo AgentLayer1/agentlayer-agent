@@ -12,7 +12,8 @@ $Script:RemovalItem = $null
 $Script:RemovalShown = ''
 $Script:RemovalRemaining = @()
 
-# The CLI of the plugin copy an agent here loads, else of the usual clone, else of a copy installed for every folder.
+# The CLI of the plugin copy an agent here loads, else of the usual clone, else of any copy Claude Code has of it,
+# whichever folder it's installed for: an agent outside the usual folder has one too.
 function Find-FootprintCli([string[]]$Homes) {
   foreach ($folder in $Homes) {
     $copy = Get-PluginFor $folder
@@ -20,14 +21,17 @@ function Find-FootprintCli([string[]]$Homes) {
   }
   $usual = Join-Path $Script:DefaultClone 'src' 'cli.ts'
   if (Test-Path $usual) { return $usual }
-  $copy = Get-PluginFor $HOME
-  if ($copy -and (Test-Path (Join-Path $copy.Root 'src' 'cli.ts'))) { return (Join-Path $copy.Root 'src' 'cli.ts') }
+  $copy = Get-PluginListing (Resolve-Path $HOME).Path |
+    Where-Object { $_.Plugin -eq $Script:Plugin -and $_.Root -and (Test-Path (Join-Path $_.Root 'src' 'cli.ts')) } |
+    Select-Object -First 1
+  if ($copy) { return (Join-Path $copy.Root 'src' 'cli.ts') }
   ''
 }
 
-# The list, or $null when it can't be read: a failed run is never an empty list.
-function Get-Footprint([string[]]$FootprintArgs = @()) {
-  $out = & bun $Script:FootprintCli footprint --json @FootprintArgs 2>$null
+# The list, or $null when it can't be read: a failed run is never an empty list. Its errors show, so a list that can't
+# be read names the file; only the check on each keypress keeps quiet.
+function Get-Footprint([string[]]$FootprintArgs = @(), [switch]$Quiet) {
+  $out = if ($Quiet) { & bun $Script:FootprintCli footprint --json @FootprintArgs 2>$null } else { & bun $Script:FootprintCli footprint --json @FootprintArgs }
   if ($LASTEXITCODE -ne 0) { return $null }
   try { ($out -join "`n") | ConvertFrom-Json } catch { $null }
 }
@@ -43,7 +47,7 @@ function Stop-FootprintFailed {
 # What can't be checked from here (Xcode's list, or every step once the plugin's folder is gone) ticks when the user
 # presses Enter on its shown card: they're saying it's done.
 function Test-Removed($Item) {
-  $found = if ($Item.removal.kind -eq 'manual') { $null } else { Get-Footprint @("--id=$($Item.id)") }
+  $found = if ($Item.removal.kind -eq 'manual') { $null } else { Get-Footprint @("--id=$($Item.id)") -Quiet }
   if ($null -eq $found) {
     if ($Script:RemovalShown -ne $Item.id) { $Script:Detail = "can't be checked from here"; return $false }
     $Script:Detail = 'done by you'
@@ -132,6 +136,11 @@ function Complete-Removal([string[]]$FootprintArgs = @()) {
 # Lists everything AgentLayer put on this PC, then, with someone at the keyboard, walks through removing one agent or
 # all of it. Exits when done.
 function Invoke-Remove([string[]]$Homes = @()) {
+  Write-Panel 'A list, not an uninstaller' @(
+    "Nothing here removes anything by itself. It lists what AgentLayer put on this PC, then shows each command for you to run yourself. Your agents' folders stay unless you choose to delete one.",
+    "Run it again any time. What's gone is simply ticked."
+  )
+  Write-Host ''
   Update-GuidePath
   $Script:FootprintCli = if (Get-Command bun -ErrorAction SilentlyContinue) { Find-FootprintCli $Homes } else { '' }
   if (-not $Script:FootprintCli) {

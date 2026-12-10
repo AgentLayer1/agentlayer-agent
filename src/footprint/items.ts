@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path';
 import { isRecord } from '@/shared/json-block';
 import { RUNTIME_DIR, recordedPlugin } from '@/shared/naming';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
-import { listDirs, readText } from '@/shared/text';
+import { listDirs } from '@/shared/text';
 
 /** `plugin` is the copy of the plugin this list runs from: it comes off after everything else. */
 export const GROUPS = {
@@ -74,19 +74,34 @@ export type Json = Record<string, unknown>;
 const isMissing = (error: unknown): boolean =>
   error instanceof Error && 'code' in error && (error.code === 'ENOENT' || error.code === 'ENOTDIR');
 
+const unreadable = (path: string, error: unknown): Error =>
+  new Error(`Can’t read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+
 /**
- * A missing file holds nothing; one that exists but can't be parsed stops the list, since reading it as empty would
- * tick a half-edited setting as gone.
+ * A file's text, or undefined when it is missing. One that exists but can't be read stops the list, since reading it
+ * as empty would tick a half-edited setting as gone.
  */
-const readParsed = (path: string, parse: (text: string) => unknown): Json => {
+const readExisting = (path: string): string | undefined => {
   try {
-    const parsed = parse(readFileSync(path, 'utf-8'));
-    return isRecord(parsed) ? parsed : {};
+    return readFileSync(path, 'utf-8');
   } catch (error) {
     if (isMissing(error)) {
-      return {};
+      return undefined;
     }
-    throw new Error(`Can’t read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+    throw unreadable(path, error);
+  }
+};
+
+const readParsed = (path: string, parse: (text: string) => unknown): Json => {
+  const text = readExisting(path);
+  if (text === undefined) {
+    return {};
+  }
+  try {
+    const parsed = parse(text);
+    return isRecord(parsed) ? parsed : {};
+  } catch (error) {
+    throw unreadable(path, error);
   }
 };
 
@@ -94,13 +109,7 @@ export const readJson = (path: string): Json => readParsed(path, JSON.parse);
 
 export const readToml = (path: string): Json => readParsed(path, Bun.TOML.parse);
 
-export const readLines = (path: string): string[] => {
-  try {
-    return readText(path).split('\n');
-  } catch {
-    return [];
-  }
-};
+export const readLines = (path: string): string[] => readExisting(path)?.split('\n') ?? [];
 
 /** One item when the condition holds, none otherwise. */
 export const when = (condition: boolean, item: FootprintItem): FootprintItem[] => (condition ? [item] : []);

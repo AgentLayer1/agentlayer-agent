@@ -30,12 +30,8 @@ function Invoke-Guide {
   # The list of what AgentLayer changed shows the wordmark in any mode: the list itself draws none in the guide.
   if ($Script:Mode -eq 'guide' -or $Script:Goal -eq 'remove') {
     Write-Banner 'Windows setup guide'
-    if ($Script:Goal -eq 'remove') {
-      Write-Panel 'A list, not an uninstaller' @(
-        "Nothing here removes anything by itself. It lists what AgentLayer put on this PC, then shows each command for you to run yourself. Your agents' folders stay unless you choose to delete one.",
-        "Run it again any time. What's gone is simply ticked."
-      )
-    } else {
+    # The removal flow draws its own panel, whether a flag or the menu chose it.
+    if ($Script:Goal -ne 'remove') {
       Write-Panel 'A guide, not an installer' @(
         "Nothing here installs or changes anything by itself. It checks this PC one step at a time and shows what to do: a link to the maker's own site, or a command for you to read, copy and run yourself. Nothing needs to run as administrator.",
         'Run it again any time. Finished steps are simply ticked.'

@@ -48,12 +48,17 @@ const isFile = (path: string): boolean => {
   }
 };
 
-/** Where a home's history lives when it isn't inside the home: the folder its `.git` file points at. */
-const historyOf = (home: string): string | undefined => {
+/** The folder a home's `.git` file points at, when it has one. */
+const pointedAt = (home: string): string | undefined => {
   const pointer = join(home, '.git');
   const written = isFile(pointer) ? /^gitdir:\s*(.+)$/m.exec(readFileSync(pointer, 'utf-8'))?.[1]?.trim() : undefined;
-  const folder = recordedGitDir(home) ?? written;
-  return folder === undefined ? undefined : resolve(home, folder);
+  return written === undefined ? undefined : resolve(home, written);
+};
+
+/** Where a home's history lives when it isn't inside the home: the folder its settings record, else its `.git` file's. */
+const historyOf = (home: string): string | undefined => {
+  const recorded = recordedGitDir(home);
+  return recorded === null ? pointedAt(home) : resolve(home, recorded);
 };
 
 const history = (machine: Machine): FootprintItem[] => {
@@ -63,9 +68,18 @@ const history = (machine: Machine): FootprintItem[] => {
   const kept = histories.flatMap(({ folder }) => folder ?? []);
   const own = histories.flatMap(({ home, folder }): FootprintItem[] => {
     const pointer = join(home, '.git');
-    // A .git file is also how git marks a worktree or a submodule: only a history stamped for this agent is ours.
+    // A .git file is also how git marks a worktree or a submodule: only a history stamped for this agent is ours, and
+    // its pointer only while it points there.
     const ours = folder !== undefined && existsSync(folder) && ownsHome(folder, home);
-    const paths = ours ? [folder, ...(isFile(pointer) ? [pointer] : [])] : [];
+    const pointed = pointedAt(home);
+    const paths = ours
+      ? [
+          folder,
+          ...(pointed !== undefined && samePath(resolvedPath(pointed), resolvedPath(folder), dirs.platform)
+            ? [pointer]
+            : [])
+        ]
+      : [];
     return when(paths.length > 0, {
       id: `history:${home}`,
       group: GROUPS.AGENT,
@@ -290,14 +304,14 @@ const pluginFolders = (machine: Machine): string[] => {
     isRecord(entry) && entry.source_type === 'local' && typeof entry.source === 'string' ? [entry.source] : []
   );
   const hostCopies = [dirs.claude, dirs.codex, dirs.gemini];
-  const candidates = [
-    dirs.plugin,
+  // The copy this list runs from is the plugin by construction. Elsewhere a marketplace folder can hold other plugins
+  // and files: only a copy of the plugin itself is offered for deletion.
+  const elsewhere = [
     ...claudeMarketplaces(machine).map(({ folder }) => folder),
     ...codexSources,
     ...entriesOf(readJson(join(dirs.gemini, 'config', 'plugins.json')))
-  ]
-    // A marketplace folder can hold other plugins and files: only a copy of the plugin itself is offered for deletion.
-    .filter((folder) => existsSync(folder) && isPluginCopy(folder, plugin))
+  ].filter((folder) => existsSync(folder) && isPluginCopy(folder, plugin));
+  const candidates = [...(existsSync(dirs.plugin) ? [dirs.plugin] : []), ...elsewhere]
     .map(resolvedPath)
     .filter((folder) => !hostCopies.some((host) => isInside(folder, resolvedPath(host), dirs.platform)));
   return candidates.filter(
@@ -332,7 +346,9 @@ const pluginItems = (machine: Machine): FootprintItem[] =>
         removal: {
           kind: 'command',
           commands: [deleteCommand(folder, platform)],
-          ...(clone && { note: 'Delete it only when nothing in it is yours: check git status and git log first.' })
+          note: clone
+            ? 'Delete it only when nothing in it is yours: check git status and git log first. Anything else it holds, other plugins included, goes with it.'
+            : 'Anything else it holds, other plugins included, goes with it.'
         }
       }
     ];

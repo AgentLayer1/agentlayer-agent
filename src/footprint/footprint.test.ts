@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
 import { downloadsFolder } from '@/helpdesk/download';
-import { HOME_BINDING_KEY } from '@/home/git-dir-record';
+import { HOME_BINDING_KEY, HOME_GIT_DIR_KEY } from '@/home/git-dir-record';
 import { PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import { fencedJsonAfter } from '../../skills/init/scripts/fenced-json';
 import { BANNER_LINES } from '@/shared/persona';
@@ -177,16 +177,22 @@ describe('footprint', () => {
     const repo = join(dirs.user, 'code', 'acme');
     const personal = join(dirs.user, 'code', 'personal');
     const former = join(dirs.user, 'code', 'Nova');
-    const hookFile = (command: string) => ({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command }] }] } });
+    // The command as setup writes it, double-quoted, so JSON escapes its quotes.
+    const ours = (home: string) =>
+      `bun "${dirs.plugin}/src/cli.ts" session-start --hook-protocol=codex --home="${home}"`;
+    const hookFile = (...commands: string[]) => ({
+      hooks: { SessionStart: commands.map((command) => ({ hooks: [{ type: 'command', command }] })) }
+    });
     write(join(personal, '.codex', 'hooks.json'), hookFile('./lint.sh'));
-    write(
-      join(former, '.codex', 'hooks.json'),
-      hookFile(`bun '${dirs.plugin}/src/cli.ts' session-start --hook-protocol=codex --home='${former}'`)
-    );
+    write(join(former, '.codex', 'hooks.json'), hookFile(ours(former)));
+    // Setup keeps the user's own hook in an agent's file and adds its own group after it.
+    write(join(ada, '.codex', 'hooks.json'), hookFile('./health-check.sh', ours(ada)));
     write(
       join(dirs.codex, 'config.toml'),
       [
         `[hooks.state."${ada}/.codex/hooks.json:session_start:0:0"]`,
+        'trusted_hash = "u"',
+        `[hooks.state."${ada}/.codex/hooks.json:session_start:1:0"]`,
         'trusted_hash = "a"',
         `[hooks.state."${gone}/.codex/hooks.json:session_start:0:0"]`,
         'trusted_hash = "b"',
@@ -213,9 +219,10 @@ describe('footprint', () => {
       { id: `codex-trust:${gone}`, group: GROUPS.LEFTOVER, title: 'Trust for Scout, a folder that is gone' },
       { id: `codex-trust:${former}`, group: GROUPS.LEFTOVER, title: 'Trust for Nova, an agent that is gone' }
     ]);
+    // Only the agent's own handler: the user's hook beside it keeps its trust.
     expect(trust[0]?.removal).toMatchObject({
       kind: 'edit',
-      lines: [`[projects."${ada}"]`, `[hooks.state."${ada}/.codex/hooks.json:session_start:0:0"]`]
+      lines: [`[projects."${ada}"]`, `[hooks.state."${ada}/.codex/hooks.json:session_start:1:0"]`]
     });
     expect(items.map(({ id }) => id)).toEqual(
       expect.arrayContaining([`codex-plugin:${PLUGIN}@acme`, 'codex-marketplace:acme'])
@@ -282,6 +289,10 @@ describe('footprint', () => {
     expect(gather().items.map(({ id }) => id)).toContain('codex-keys');
     write(join(dirs.codex, 'config.toml'), 'approval_policy = "on-request"\n[projects."half\n');
     expect(() => gather({ id: 'codex-keys' })).toThrow(`Can’t read ${join(dirs.codex, 'config.toml')}`);
+    // A file read line by line counts too: one that exists but can't be read is no answer either.
+    write(join(dirs.codex, 'config.toml'), 'approval_policy = "on-request"\n');
+    mkdirSync(join(dirs.codex, 'rules', 'default.rules'), { recursive: true });
+    expect(() => gather({ id: 'codex-rules' })).toThrow(`Can’t read ${join(dirs.codex, 'rules', 'default.rules')}`);
   });
 
   test('the auto-mode block: the agent’s path is its own item, the rules are pasted, and a rule of the user’s is left out', () => {
@@ -340,6 +351,16 @@ describe('footprint', () => {
     mkdirSync(worktree, { recursive: true });
     write(join(nova, '.git'), `gitdir: ${worktree}\n`);
     expect(ids().filter((id) => id.includes(nova) && id.startsWith('history:'))).toEqual([]);
+
+    // A history the settings record stays ours even when the .git file now points elsewhere; that pointer isn't.
+    const recorded = join(dirs.state, PLUGIN, 'Documents-Agents-Nova.git');
+    git('init', '--bare', '--quiet', recorded);
+    git('--git-dir', recorded, 'config', HOME_BINDING_KEY, nova);
+    write(join(nova, '.claude', 'settings.local.json'), { env: { [HOME_GIT_DIR_KEY]: recorded } });
+    expect(gather({ id: `history:${nova}` }).items[0]?.removal).toEqual({
+      kind: 'command',
+      commands: [`rm -rf '${recorded}'`]
+    });
   });
 
   test('cmux: each agent in the sidebar, the pasted buttons and shortcuts that match, and the backups', () => {
