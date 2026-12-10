@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { dropRequest, readDay, readRequests, readState, writeDay, writeState } from '@/responsibilities/ledger';
 import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
-import { briefOf, DAILY_ALERTS, planDue, recordEnd, recordStart, runnerAgentOf } from '@/responsibilities/runner';
+import { FOLDERS } from '@/config';
+import { briefOf, DAILY_ALERTS, planDue, recordEnd, recordStart, runnerAgentOf, scratchOf } from '@/responsibilities/runner';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -44,6 +45,19 @@ describe('runnerAgentOf', () => {
     expect(agent.tools).toContain('mcp__plugin_acme_agent__github_review_draft');
     expect(agent.tools).toContain('Bash');
     expect(agent.omitClaudeMd).toBe(true);
+  });
+});
+
+describe('commands and scratch', () => {
+  test("a shipped file names its scripts by the plugin's folder, and each run gets its own scratch folder to write in", () => {
+    const agent = runnerAgentOf(
+      agreementOf('pr-replies', { tools: ['Read'], commands: ['bun ${CLAUDE_PLUGIN_ROOT}/skills/engineer/scripts/pr-report.ts', 'pnpm test'] }),
+      'acme',
+      PLUGIN_TOOLS
+    );
+    expect(agent.commands).toEqual([`bun ${join(FOLDERS.ROOT, 'skills/engineer/scripts/pr-report.ts')}`, 'pnpm test']);
+    expect(agent.writeRoots).toContain(scratchOf('pr-replies'));
+    expect(briefOf(agreementOf('pr-replies'), EMPTY_STATE, NOW)).toContain(scratchOf('pr-replies'));
   });
 });
 

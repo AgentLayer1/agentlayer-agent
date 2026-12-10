@@ -118,6 +118,16 @@ describe('loadAll', () => {
   });
 });
 
+describe('commands across layers', () => {
+  test("add up, so a home's own test command keeps the scripts a shipped file needs; every other key still takes the highest layer", () => {
+    const roots = rootsFor('commands');
+    file(roots.builtin, 'my-prs', `${SHIPPED}\ncommands: [bun shipped-script.ts]\nruns-per-day: 4`, 'Shipped instructions.');
+    file(roots.home, 'my-prs', 'status: active\nreview: 2027-01-10\ncommands: [pnpm test]\nruns-per-day: 2');
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind === 'valid' ? [loaded.agreement.commands, loaded.agreement.runsPerDay] : null).toEqual([['pnpm test', 'bun shipped-script.ts'], 2]);
+  });
+});
+
 describe('the shipped responsibilities', () => {
   const shipped = (name: string): Roots => ({ ...rootsFor(`shipped-${name}`), builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
 

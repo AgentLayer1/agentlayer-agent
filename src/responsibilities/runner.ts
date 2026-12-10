@@ -44,6 +44,15 @@ const runnerPrompt = (title: string): string =>
 const isRunnable = (agreement: Agreement): boolean =>
   agreement.status === RESPONSIBILITY_STATUS.pilot || agreement.status === RESPONSIBILITY_STATUS.active;
 
+const PLUGIN_ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
+
+/** The agreement's shell commands with the plugin's own folder filled in, so a shipped file can name its scripts. */
+export const commandsOf = (agreement: Agreement): string[] =>
+  agreement.commands.map((command) => command.replaceAll(PLUGIN_ROOT_VARIABLE, FOLDERS.ROOT));
+
+/** The run's own folder for scratch files (briefs, data, probes' output), standing in for a `mktemp -d` it can't make. */
+export const scratchOf = (name: string): string => resolve(FOLDERS.RESPONSIBILITY_STATE, 'scratch', name);
+
 /** A tool by the name the engine gives it: the plugin's own by its MCP name, anything else as written. */
 export const engineToolName = (tool: string, plugin: string, pluginTools: ReadonlySet<string>): string =>
   tool.startsWith('mcp__') || !pluginTools.has(tool) ? tool : `mcp__plugin_${plugin}_agent__${tool}`;
@@ -62,9 +71,9 @@ export const runnerAgentOf = (agreement: Agreement, plugin: string, pluginTools:
     tools,
     ...(agreement.model ? { model: agreement.model } : {}),
     omitClaudeMd: agreement.context === 'lean',
-    commands: agreement.commands,
+    commands: commandsOf(agreement),
     grants: agreement.grants,
-    writeRoots: [resolve(FOLDERS.REPORTS, 'responsibilities')],
+    writeRoots: [resolve(FOLDERS.REPORTS, 'responsibilities'), scratchOf(agreement.name)],
     timeoutMinutes: agreement.timeoutMinutes
   };
 };
@@ -163,9 +172,9 @@ export const briefOf = (agreement: Agreement, state: ResponsibilityState, now: D
     `- Owns: ${agreement.owns}`,
     `- Done when: ${agreement.doneWhen}`,
     `- Tools: ${list(agreement.tools)}`,
-    `- Shell commands, by prefix: ${list(agreement.commands)}`,
+    `- Shell commands, by prefix: ${list(commandsOf(agreement))}`,
     `- Granted: ${agreement.grants.length ? agreement.grants.join(', ') : 'nothing outward'}`,
-    `- Write only under reports/responsibilities/ and inside worktrees you create with setup_worktree.`,
+    `- Write only under reports/responsibilities/, inside worktrees you create with setup_worktree, and in your scratch folder ${scratchOf(agreement.name)}, which stands in for any \`mktemp -d\` a playbook asks for.`,
     ...(agreement.maxItemsPerRun ? [`- At most ${agreement.maxItemsPerRun} items this run; leave the rest for the next one.`] : []),
     ...(settings.length ? ['', '## Settings', ...settings] : []),
     '',

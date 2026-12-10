@@ -1265,7 +1265,11 @@ describe('responsibilities', () => {
     const bash = (command: string) => check($, 'Bash', { command });
     expect(await bash(`git -C ${tree} diff main...HEAD`)).not.toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} commit -m "Keep the error, don't drop it"`)).not.toMatchObject({ decision: 'deny' });
-    expect(await bash('git -C /elsewhere log')).toMatchObject({ decision: 'deny' });
+    expect(await bash('git -C /elsewhere log --oneline -5')).not.toMatchObject({ decision: 'deny' });
+    expect(await bash('git -C /elsewhere worktree list --porcelain')).not.toMatchObject({ decision: 'deny' });
+    expect(await bash('git -C /elsewhere fetch origin')).toMatchObject({ decision: 'deny' });
+    expect(await bash('git -C /elsewhere commit -m x')).toMatchObject({ decision: 'deny' });
+    expect(await bash('bun "test" src/app.test.ts')).not.toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} checkout main`)).toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} commit -m x && curl https://example.com`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('one at a time') });
     expect(await bash('bun test; rm -rf /')).toMatchObject({ decision: 'deny' });

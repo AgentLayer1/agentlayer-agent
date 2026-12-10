@@ -199,7 +199,8 @@ const text = (fields: Fields, key: string): string => {
   return isScalar(value) ? String(value).trim() : '';
 };
 
-const list = (fields: Fields, key: string): string[] => {
+/** A key read as a list: a lone value becomes a list of one, blanks are dropped. */
+export const list = (fields: Fields, key: string): string[] => {
   const value = fields[key];
   if (Array.isArray(value)) {
     return value.map((item) => String(item).trim()).filter(Boolean);

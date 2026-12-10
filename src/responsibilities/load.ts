@@ -3,6 +3,7 @@ import { otherPluginRoots } from '@/hosts/plugin-roots';
 import { cronProblem } from '@/responsibilities/schedule';
 import {
   LAYER,
+  list,
   readLayerFile,
   validate,
   type Fields,
@@ -99,7 +100,10 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
     {}
   );
   const homeGrants = files.find((file) => file.kind === LAYER.home)?.fields.grants;
-  const fields: Fields = homeGrants === undefined ? merged : { ...merged, grants: homeGrants };
+  // Commands add up: a home that adds its repo's test command keeps the scripts a shipped file needs.
+  const commands = [...new Set(files.flatMap((file) => list(file.fields, 'commands')))];
+  const withCommands: Fields = commands.length > 0 ? { ...merged, commands } : merged;
+  const fields: Fields = homeGrants === undefined ? withCommands : { ...withCommands, grants: homeGrants };
   const body = files.find((file) => file.body)?.body ?? '';
   const warnings = [...shadowed, ...droppedGrants];
   if (parseErrors.length > 0) {

@@ -41,7 +41,7 @@ const NOT_OWN_TOOL = "A responsibility runs only the tools its agreement allows.
 const ENDED_RUN = 'This responsibility run has ended.';
 const WRITE_OUTSIDE = "A responsibility writes only to its reports folder and the worktrees it made.";
 const COMMAND_REFUSED =
-  "A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git in its own worktrees, and never pushes, merges, resets or rebases.";
+  "A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git, and never pushes, merges, resets or rebases.";
 const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
 
 let dueTimer: { cancel: () => void } | undefined;
@@ -216,7 +216,8 @@ const pathOf = (input: unknown): string => textField(input, 'file_path') ?? '';
 
 const NEVER = /\bgit\b[^|;&]*\b(push|reset|rebase|merge|tag|filter-branch|update-ref)\b/;
 const COMMIT_IN = /^git -C (\S+) (add|commit)\b/;
-const READ_IN = /^git -C (\S+) (log|diff|show|blame|status)\b/;
+// Reads only: nothing here writes a ref, the index or the tree, so it's allowed in any repo.
+const READ_GIT = /^git -C \S+ (log|diff|show|blame|status|merge-base|rev-parse|rev-list|range-diff|ls-files|worktree list)\b/;
 // A command is judged by its first words, so anything that could start a second one is refused outright:
 // a control character outside quotes, an expansion inside double quotes, or a quote left open.
 const CONTROL = /[;&|<>`$()\n\\]/;
@@ -270,8 +271,10 @@ export async function guardResponsibility(
     const command = commandOf(e.input);
     const inOwnTree = (match: RegExpExecArray | null): boolean => match !== null && run.worktrees.some((tree) => match[1]?.replace(/\/$/, '') === tree || isInside(match[1], tree));
     const committing = rules.grants.includes('git-commit-in-worktree') && inOwnTree(COMMIT_IN.exec(command));
-    const declared = rules.commands.some((prefix) => command === prefix || command.startsWith(`${prefix} `));
-    const allowed = committing || declared || inOwnTree(READ_IN.exec(command));
+    // Playbooks quote their script paths; the comparison ignores the quotes, the chaining check above never does.
+    const bare = command.replaceAll('"', '');
+    const declared = rules.commands.some((prefix) => bare === prefix || bare.startsWith(`${prefix} `));
+    const allowed = committing || declared || READ_GIT.test(command);
     return !chains(command) && !NEVER.test(command) && allowed ? 'engine' : { decision: 'deny', reason: COMMAND_REFUSED };
   }
   return { decision: 'allow' };
