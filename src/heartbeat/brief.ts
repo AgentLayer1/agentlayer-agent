@@ -18,7 +18,7 @@ const FRONTMATTER = /^---\n[\s\S]*?\n---\n/;
  */
 interface LookFacts {
   now: Date;
-  /** What `proposals list` prints: what's showing, with ids, and the room left. */
+  /** What `proposals list` prints: what's showing, with ids and each card's responsibility. */
   proposals: string;
   /** The sessions active in the last six hours, one line each, or why they couldn't be listed. */
   sessions: string;

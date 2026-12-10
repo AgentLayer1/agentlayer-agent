@@ -173,7 +173,6 @@ export interface HeartbeatClock {
   zone?: string;
   /** How many proposals showed at the last tick, and the most there are. */
   showing?: number;
-  target?: number;
   /** The local day the last notes went out, how many had gone out that day, and the day's cap. */
   notesDay?: string;
   notesSent?: number;

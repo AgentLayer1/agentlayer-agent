@@ -212,6 +212,10 @@ export interface ProposalItem {
   folder?: string;
   workspace?: string;
   /**
+   * The responsibility whose run proposed it, its badge; '' or absent when a session did.
+   */
+  responsibility?: string;
+  /**
    * When a proposal put off with Later shows again, an ISO time with an offset; '' when it shows now.
    */
   laterUntil: string;

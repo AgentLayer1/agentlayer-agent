@@ -77,7 +77,7 @@ test('binding a new owner says it replaced the one before; rebinding the same ow
   }
 });
 
-test('the status a tick reads holds the heartbeat, the brain, and the room for proposals and notes', () => {
+test('the status a tick reads holds the heartbeat, the brain, the proposals showing and the room for notes', () => {
   rmSync(FILES.HEARTBEAT, { force: true });
   try {
     quietly(() => runHeartbeatCommand('bind', ['--owner=t', '--every=15m']));
@@ -93,7 +93,7 @@ test('the status a tick reads holds the heartbeat, the brain, and the room for p
       'refreshedAt',
       'timezone'
     ]);
-    expect(Object.keys(status.proposals).toSorted()).toEqual(['room', 'showing', 'target']);
+    expect(Object.keys(status.proposals).toSorted()).toEqual(['showing']);
     expect(Object.keys(status.notes).toSorted()).toEqual(['cap', 'room', 'scout', 'today', 'web']);
     const before = process.env.AGENT_NOTES_SCOUT;
     const scoutWith = (value: string | undefined): unknown => {
@@ -241,7 +241,7 @@ test("a look's brief carries the proposals skill's method and what the code gath
     expect(prompt, 'a link the agent can open').toContain(`](${resolve(FOLDERS.ROOT, 'skills', 'proposals', 'references', 'sources.md')})`);
     expect(prompt).not.toContain('disable-model-invocation');
     expect(prompt).toContain('The tasks summary is missing: write it first');
-    expect(prompt).toContain('### Proposals now\n\n0 of 5 showing · room for 5');
+    expect(prompt).toContain('### Proposals now\n\n0 showing');
     expect(prompt).toContain('### Workspaces open now\n\n- Code Reviews');
     expect(prompt).toContain('### The brain refresh that just ran\n\n🧠 Brain refreshed: stalled 1, ab-012 (9d).');
     const refresh = JSON.parse((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=refresh']))).lines[0] ?? '');

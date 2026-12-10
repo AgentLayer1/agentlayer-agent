@@ -16,7 +16,8 @@ interface Placed {
   message: Message;
 }
 
-const PROPOSAL_BADGE: CardBadge = { text: 'Proposal', color: PINK, icon: 'sparkles' };
+// A proposal is badged with the responsibility that made it; one a session made says what it is.
+const proposalBadge = (responsibility: string | undefined): CardBadge => ({ text: responsibility || 'Proposal', color: PINK, icon: 'sparkles' });
 const NOTE_BADGE: CardBadge = { text: 'Note', color: ACCENT, icon: 'note.text' };
 
 const choiceButton = (label: string, onTap: () => void, tint?: string) =>
@@ -72,7 +73,7 @@ const lookOf = (message: Message) => {
       ],
       face: {
         ...(item.estimate ? { span: `~${item.estimate}` } : {}),
-        badges: [PROPOSAL_BADGE, ...(item.due ? [{ text: item.due, color: ORANGE, icon: 'calendar' }] : [])],
+        badges: [proposalBadge(item.responsibility), ...(item.due ? [{ text: item.due, color: ORANGE, icon: 'calendar' }] : [])],
         ...(item.trigger ? { summary: item.trigger } : {}),
         searchText: `${item.trigger} ${item.detail}`
       }

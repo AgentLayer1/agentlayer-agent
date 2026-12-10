@@ -32,7 +32,7 @@ const REFRESH = 'refresh';
 const QUIET = 'Nothing new worth proposing.';
 
 const heartbeatHost = (on: On, heartbeat: FakeHost['status']['heartbeat'] = null) => {
-  const host = fakeHost(on, machine({ status: { target: 5, showing: 0, heartbeat } }));
+  const host = fakeHost(on, machine({ status: { showing: 0, heartbeat } }));
   const submitted: string[] = [];
   const filled: string[] = [];
   on('prompt.submit', (_$, e) => {
@@ -464,7 +464,7 @@ describe('the heartbeat', () => {
     expect(runsOf(host)).toEqual([LOOK]);
     expect((await run($, 'heartbeat', 'now')).text).toBe('A look is already running; the band says when it ends.');
     expect((await run($, 'heartbeat', 'status')).text).toBe(
-      'This session is the heartbeat, every 55m, skipping a wake when no other session in the home was active in that time (last activity 0m ago) and a look when nothing it reads changed. 0 of 5 proposals showing. Its next look in 55m · 09:55.'
+      'This session is the heartbeat, every 55m, skipping a wake when no other session in the home was active in that time (last activity 0m ago) and a look when nothing it reads changed. 0 proposals showing. Its next look in 55m · 09:55.'
     );
   });
 });
@@ -673,7 +673,7 @@ describe('heartbeat band', () => {
     expect(await drawnBand($)).not.toContain('Heartbeat');
     await run($, 'heartbeat');
     await host.clock.settle();
-    expect(await drawnBand($), 'the first look is under way').toContain('💓|Heartbeat|◉ looking for proposals… since 09:00|every 55m · 0 of 5 proposals showing');
+    expect(await drawnBand($), 'the first look is under way').toContain('💓|Heartbeat|◉ looking for proposals… since 09:00|every 55m · 0 proposals showing');
     await ended($, QUIET);
     await host.clock.advance(5 * MINUTE);
     expect(await drawnBand($), 'the countdown redraws each minute').toContain('○ next look in 50m · 09:55');
@@ -1217,6 +1217,7 @@ describe('responsibilities', () => {
       `mcp__plugin_${PLUGIN}_${AGENT}__github_sweep`,
       `mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`,
       `mcp__plugin_${PLUGIN}_${AGENT}__remove_worktree`,
+      `mcp__plugin_${PLUGIN}_${AGENT}__proposal_add`,
       'NotebookEdit',
       'Agent',
       'Bash',
@@ -1237,7 +1238,7 @@ describe('responsibilities', () => {
     const host = fakeHost(
       on,
       machine({
-        status: { target: 5, showing: 0, heartbeat: null },
+        status: { showing: 0, heartbeat: null },
         responsibilities: { agents: [AGENT_RULES], due: { due: [{ name: 'my-prs', why: 'scheduled' }], nextAt: null, skipped: [] } }
       })
     );
@@ -1343,6 +1344,17 @@ describe('responsibilities', () => {
     await Promise.all([ended($, 'quiet: nothing owed', RUN_ID), ended($, 'quiet: nothing owed', RUN_ID)]);
     await host.clock.settle();
     expect(host.argv.filter((argv) => argv.slice(2).join(' ').startsWith('responsibility ended my-prs'))).toHaveLength(1);
+  });
+
+  test('its proposals carry its own name as their badge, never another', async ($, on) => {
+    const host = dueHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    const propose = (responsibility: string) => check($, `mcp__plugin_${PLUGIN}_${AGENT}__proposal_add`, { responsibility, proposals: [] });
+    expect(await propose('my-prs')).toMatchObject({ decision: 'allow' });
+    expect(await propose('tasks')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('its own name') });
+    expect(await propose('')).toMatchObject({ decision: 'deny' });
   });
 
   test('a child that acts before its spawn is recorded is still held to the run, by the parent the engine lists', async ($, on) => {

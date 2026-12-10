@@ -98,7 +98,7 @@ export interface HeartbeatStatus {
   refreshedAt: string;
   refreshDue: boolean;
   /** How many proposals show, and the most that do. */
-  proposals: { target: number; showing: number };
+  proposals: { showing: number };
   /** How many notes may still go out today, and whether the home lets the heartbeat scout for them. */
   notes: { room: number; scout: boolean; web: boolean };
 }
@@ -106,10 +106,10 @@ export interface HeartbeatStatus {
 export const parseStatus = (stdout: string): HeartbeatStatus | null => {
   try {
     const data = record(JSON.parse(stdout));
-    const { target, showing } = record(data.proposals);
+    const { showing } = record(data.proposals);
     const beat = record(data.heartbeat);
     const notes = record(data.notes);
-    if (typeof data.timezone !== 'string' || typeof target !== 'number' || typeof showing !== 'number') {
+    if (typeof data.timezone !== 'string' || typeof showing !== 'number') {
       return null;
     }
     return {
@@ -120,7 +120,7 @@ export const parseStatus = (stdout: string): HeartbeatStatus | null => {
       timezone: data.timezone,
       refreshedAt: text(data.refreshedAt),
       refreshDue: data.refreshDue === true,
-      proposals: { target, showing },
+      proposals: { showing },
       notes: { room: typeof notes.room === 'number' ? notes.room : 0, scout: notes.scout === true, web: notes.web === true }
     };
   } catch {

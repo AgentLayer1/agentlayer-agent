@@ -9,7 +9,6 @@ import {
   proposalCards,
   type ProposalInput,
   retireProposals,
-  roomFor,
   showingNow,
   swapProposals
 } from './rules';
@@ -34,10 +33,10 @@ const counter = () => {
 };
 
 const withTwo = (): ProposalLedger =>
-  addProposals(EMPTY_LEDGER, [input('task:aa-001'), input('sync')], NOW, counter()).ledger;
+  addProposals(EMPTY_LEDGER, [input('task:aa-001'), input('sync')], NOW, '', counter()).ledger;
 
 test('adds proposals in order, waiting, with ids of their own', () => {
-  const { added, refused } = addProposals(EMPTY_LEDGER, [input('task:aa-001'), input('sync')], NOW, counter());
+  const { added, refused } = addProposals(EMPTY_LEDGER, [input('task:aa-001'), input('sync')], NOW, '', counter());
   expect(added.map(({ id, source, state }) => [id, source, state])).toEqual([
     ['p-0', 'task:aa-001', 'waiting'],
     ['p-1', 'sync', 'waiting']
@@ -77,19 +76,20 @@ test(`refuses past ${BACKLOG} waiting`, () => {
   const many = Array.from({ length: BACKLOG + 2 }, (_, index) => input(`task:aa-${index}`));
   const { added, refused } = addProposals(EMPTY_LEDGER, many, NOW);
   expect(added).toHaveLength(BACKLOG);
-  expect(refused.map(({ reason }) => reason)).toEqual([`${BACKLOG} are already waiting`, `${BACKLOG} are already waiting`]);
+  expect(refused.map(({ reason }) => reason)).toEqual([`${BACKLOG} of yours are already waiting`, `${BACKLOG} of yours are already waiting`]);
 });
 
-test('room is what fills five, and none once put-off proposals fill the backlog', () => {
-  expect(roomFor(withTwo(), NOW)).toBe(3);
+test("the deck has no limit of its own: the cap is per responsibility, and each retires only its own cards", () => {
   const many = Array.from({ length: BACKLOG }, (_, index) => input(`task:aa-${index}`));
-  const full = addProposals(EMPTY_LEDGER, many, NOW, counter()).ledger;
-  const putOff = full.proposals.reduce((ledger, { id }) => {
-    const later = decide(ledger, id, 'later', NOW);
-    return later.outcome === 'decided' ? later.ledger : ledger;
-  }, full);
-  expect(showingNow(putOff, NOW)).toEqual([]);
-  expect(roomFor(putOff, NOW)).toBe(0);
+  const tasks = addProposals(EMPTY_LEDGER, many, NOW, 'tasks', counter()).ledger;
+  const fromAnother = addProposals(tasks, [input('gh:acme/app#7')], NOW, 'pr-replies');
+  expect(fromAnother.added.map(({ responsibility }) => responsibility)).toEqual(['pr-replies']);
+  expect(addProposals(tasks, [input('task:bb-1')], NOW, 'tasks').refused[0]?.reason).toBe(`${BACKLOG} of tasks are already waiting`);
+  const theirs = fromAnother.added[0]?.id ?? '';
+  expect(retireProposals(fromAnother.ledger, [{ id: theirs, reason: 'stale' }], NOW, 'tasks').refused).toEqual([
+    { id: theirs, reason: 'it belongs to pr-replies' }
+  ]);
+  expect(showingNow(fromAnother.ledger, NOW).map(({ responsibility }) => responsibility)).toContain('pr-replies');
 });
 
 test('a proposal is decided once, so a second Start changes nothing', () => {
@@ -166,7 +166,7 @@ test('retiring refuses what the operator owns: one put off, one decided, one unk
 });
 
 test('a ledger written before folder and workspace existed still reads, with both empty', () => {
-  const { ledger } = addProposals(EMPTY_LEDGER, [input('sync')], NOW, counter());
+  const { ledger } = addProposals(EMPTY_LEDGER, [input('sync')], NOW, '', counter());
   const old = JSON.parse(JSON.stringify(ledger)) as { proposals: Record<string, unknown>[] };
   old.proposals.forEach((proposal) => {
     delete proposal.folder;
@@ -181,6 +181,7 @@ test('a swap retires first, so a full backlog still takes the replacement, and a
     EMPTY_LEDGER,
     Array.from({ length: BACKLOG }, (_, index) => input(`task:aa-${index}`)),
     NOW,
+    '',
     counter()
   ).ledger;
   const swapped = swapProposals(full, [input('task:bb-1')], [{ id: 'p-0', reason: 'outranked', for: 'task:bb-1' }], NOW);

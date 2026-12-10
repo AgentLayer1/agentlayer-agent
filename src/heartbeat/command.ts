@@ -7,7 +7,7 @@ import { notesProblem, readNotes } from '@/notes/ledger';
 import { DAILY_CAP, notesOn, roomToday } from '@/notes/rules';
 import { proposalsText } from '@/proposals/command';
 import { ledgerProblem, readProposalLedger } from '@/proposals/ledger';
-import { roomFor, showingNow, TARGET } from '@/proposals/rules';
+import { showingNow } from '@/proposals/rules';
 import { readCadence } from '@/shared/cadence';
 import { todayDate } from '@/shared/date';
 import { env } from '@/shared/env';
@@ -26,7 +26,7 @@ import { pickTidy, readAudit } from './tidy';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} heartbeat <command>`,
-  `  status [--json]                            Who the heartbeat is, the brain's last refresh, and the room for proposals and notes`,
+  `  status [--json]                            Who the heartbeat is, the brain's last refresh, and the proposals showing and the room for notes`,
   `  bind --owner=<token> [--every=<duration>]  Make that session the heartbeat (every 55m unless set)`,
   `  release --owner=<token>                    End that session's heartbeat, if it still holds it`,
   `  off                                        No heartbeat`,
@@ -61,7 +61,7 @@ const status = (args: readonly string[]): number => {
     refreshedAt,
     // A sync or refresh running in another session is doing the refresh's work already.
     refreshDue: refreshDue(refreshedAt, now) && !syncRunning(now.getTime()),
-    proposals: { target: TARGET, room: roomFor(proposals, now), showing: showingNow(proposals, now).length },
+    proposals: { showing: showingNow(proposals, now).length },
     notes: {
       cap: DAILY_CAP,
       today: notesOn(notes, now).length,
@@ -78,7 +78,7 @@ const status = (args: readonly string[]): number => {
   }
   const facts = [
     beat ? `Heartbeat every ${beat.everyMinutes}m` : 'No heartbeat',
-    `${view.proposals.showing} of ${view.proposals.target} proposals showing`,
+    `${view.proposals.showing} proposals showing`,
     view.notes.scout ? `${view.notes.today} of ${view.notes.cap} notes today` : 'scouting off',
     refreshedAt ? `brain refreshed ${refreshedAt}` : 'brain never refreshed'
   ];
@@ -226,7 +226,7 @@ const brief = async (args: readonly string[]): Promise<number> => {
   };
   const fingerprint = fingerprintOf({
     day: todayDate(now),
-    proposals: [...showingNow(ledger, now).map(({ id }) => id), `room:${roomFor(ledger, now)}`],
+    proposals: showingNow(ledger, now).map(({ id }) => id),
     tasks: work.tasks.map((task) => `${task.id}:${task.status}:${task.priority}:${task.due}:${task.updated}`),
     sessions: sessions.split('\n').map((line) => line.split(' ')[0] ?? '').filter(Boolean),
     github,

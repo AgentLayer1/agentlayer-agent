@@ -740,7 +740,7 @@ var dayCards = (groups, searching, row) => ForEach({ items: groups, key: (group)
 });
 
 // src/cmux/sidebar/messages.ts
-var PROPOSAL_BADGE = { text: "Proposal", color: PINK, icon: "sparkles" };
+var proposalBadge = (responsibility) => ({ text: responsibility || "Proposal", color: PINK, icon: "sparkles" });
 var NOTE_BADGE = { text: "Note", color: ACCENT, icon: "note.text" };
 var choiceButton = (label, onTap, tint) => Text(label).font(11).weight("semibold").color(tint ? "#ffffff" : "secondary").paddingHorizontal(tint ? 14 : 9).paddingVertical(5).background(tint ?? null).cornerRadius(8).hoverBackground(tint ?? "#7f7f7f3d").cursor("pointer").fixedSize("horizontal").onTap(onTap);
 var sentAt = (at) => {
@@ -774,7 +774,7 @@ var lookOf2 = (message) => {
       ],
       face: {
         ...item.estimate ? { span: `~${item.estimate}` } : {},
-        badges: [PROPOSAL_BADGE, ...item.due ? [{ text: item.due, color: ORANGE, icon: "calendar" }] : []],
+        badges: [proposalBadge(item.responsibility), ...item.due ? [{ text: item.due, color: ORANGE, icon: "calendar" }] : []],
         ...item.trigger ? { summary: item.trigger } : {},
         searchText: `${item.trigger} ${item.detail}`
       }

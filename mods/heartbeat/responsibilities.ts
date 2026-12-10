@@ -44,6 +44,7 @@ const COMMAND_REFUSED =
   "A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git, and never pushes, merges, resets or rebases.";
 const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
 const NOT_OWN_WORKTREE = 'A responsibility removes only the worktrees it made.';
+const NOT_OWN_NAME = 'A responsibility proposes under its own name.';
 const HOST_TOOL_WRITES = "A responsibility's host tools only read; its writes go through Write and Edit, inside its own folders.";
 
 let dueTimer: { cancel: () => void } | undefined;
@@ -355,6 +356,10 @@ export async function guardResponsibility(
     const reading = READ_GIT.test(bare) && !WRITING_OPTION.test(bare);
     const allowed = committing || declared || reading;
     return !chains(command) && !NEVER.test(command) && allowed ? 'engine' : { decision: 'deny', reason: COMMAND_REFUSED };
+  }
+  // A card's badge says which responsibility stands behind it, so a run proposes and retires under its own name only.
+  if (/__proposal_add$/.test(tool) && textField(e.input, 'responsibility') !== run.name) {
+    return { decision: 'deny', reason: `${NOT_OWN_NAME} Pass responsibility: "${run.name}".` };
   }
   if (/__remove_worktree$/.test(tool)) {
     const own = await landsInside($, textField(e.input, 'worktreePath') ?? '', run.worktrees);

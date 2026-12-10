@@ -367,7 +367,6 @@ const refreshedMs = (status: HeartbeatStatus): number => Date.parse(status.refre
 
 const facts = (status: HeartbeatStatus) => ({
   showing: status.proposals.showing,
-  target: status.proposals.target,
   refreshedAt: refreshedMs(status)
 });
 
@@ -534,7 +533,7 @@ async function describe($: EngineInterface): Promise<string> {
   if (!status) {
     return "Couldn't read the heartbeat's status.";
   }
-  const showing = `${status.proposals.showing} of ${status.proposals.target} proposals showing`;
+  const showing = `${status.proposals.showing} proposals showing`;
   if (!status.heartbeat) {
     return `No heartbeat. ${showing}. /heartbeat makes this session the one.`;
   }
@@ -847,7 +846,7 @@ export const registerHeartbeat = (on: On): void => {
           : '';
     const facts = [
       `every ${state.everyMinutes ?? 55}m`,
-      state.target ? `${state.showing ?? 0} of ${state.target} proposals showing` : '',
+      state.showing !== undefined ? `${state.showing} proposals showing` : '',
       state.refreshedAt ? `brain refreshed ${ago(state.refreshedAt, now)}` : '',
       state.notesSent && state.notesDay === dayIn(now, zone) ? `${state.notesSent} of ${state.notesCap ?? state.notesSent} notes today` : ''
     ].filter(Boolean);

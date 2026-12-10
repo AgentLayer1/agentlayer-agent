@@ -180,6 +180,7 @@ export const proposal = (id: string, title: string, fields: Partial<Proposal> = 
   prompt: `Work on: ${title}. Touch nothing outside the home.`,
   folder: '',
   workspace: '',
+  responsibility: '',
   createdAt: '2026-11-09T08:00:00Z',
   state: 'waiting',
   laterUntil: '',

@@ -60,7 +60,6 @@ export interface FakeMachine {
   notices: Notice[];
   /** What `heartbeat status --json` is made from: the heartbeat, how many proposals show, and the brain. */
   status: {
-    target: number;
     showing: number;
     heartbeat: HeartbeatStatus['heartbeat'];
     refreshedAt?: string;
@@ -135,7 +134,7 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   toolText: {},
   fsCalls: [],
   notices: [],
-  status: { target: 5, showing: 0, heartbeat: null },
+  status: { showing: 0, heartbeat: null },
   toasts: [],
   copied: [],
   suggestions: [],
@@ -236,7 +235,7 @@ const cliAnswer = (host: FakeMachine, args: string): { value: ProcessRunResult }
     );
   }
   if (args.startsWith('heartbeat status --json')) {
-    const { target, showing, heartbeat, refreshedAt = '', refreshDue = false } = host.status;
+    const { showing, heartbeat, refreshedAt = '', refreshDue = false } = host.status;
     const notes = { cap: 3, room: host.notesRoom ?? 0, today: 3 - (host.notesRoom ?? 0), scout: host.notesScout ?? true, web: host.notesWeb ?? true };
     return ran(
       0,
@@ -245,7 +244,7 @@ const cliAnswer = (host: FakeMachine, args: string): { value: ProcessRunResult }
         timezone: 'Asia/Kuala_Lumpur',
         refreshedAt,
         refreshDue,
-        proposals: { target, room: Math.max(0, target - showing), showing },
+        proposals: { showing },
         notes
       })
     );
