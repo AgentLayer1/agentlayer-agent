@@ -1,3 +1,5 @@
+import { redrawHome } from '@/adapters';
+import { FOLDERS } from '@/config';
 import { cachedRoots as defaultRoots } from '@/responsibilities/load';
 import { GRANT, NAME_PATTERN } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
@@ -33,6 +35,9 @@ export const tools: ToolDef[] = [
     },
     handler: async ({ name, set, unset, body, short }) => {
       const result = writeHome(await defaultRoots(), name, { set, unset, short, ...(body !== undefined ? { body } : {}) });
+      if (result.ok) {
+        redrawHome(FOLDERS.HOME);
+      }
       return result.ok
         ? { ok: true, path: result.path, created: result.created, status: result.loaded.kind === 'valid' ? result.loaded.agreement.status : null }
         : result;
@@ -48,6 +53,9 @@ export const tools: ToolDef[] = [
     },
     handler: async ({ name, grants }) => {
       const result = writeHome(await defaultRoots(), name, { grants });
+      if (result.ok) {
+        redrawHome(FOLDERS.HOME);
+      }
       return result.ok ? { ok: true, path: result.path, grants } : result;
     }
   })

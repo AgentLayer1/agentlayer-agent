@@ -275,6 +275,7 @@ export const runResponsibilityCommand = async (command: string | undefined, args
       console.error(result.errors.join('\n'));
       return 1;
     }
+    redrawHome(FOLDERS.HOME);
     console.log(`${card.name} is ${target} (${result.path}).`);
     return 0;
   }
