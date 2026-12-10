@@ -1,6 +1,9 @@
 import { join } from 'node:path';
 import type { Heartbeat } from '@/heartbeat/ledger';
 import type { Proposal, ProposalLedger } from '@/proposals/ledger';
+import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
+import { validate, type Fields } from '@/responsibilities/schema';
+import { cardOf, type ResponsibilityCard } from '@/responsibilities/view';
 import type { HomeState } from '../entry';
 import type { RecentFile } from '../recent';
 import { parseGoals } from '@/work/goals';
@@ -250,10 +253,33 @@ const NOVA_RECENT: RecentFile[] = [
   changed('2026-11-03', '21:00', 'Memory', 'memory', 'knowledge', 'memory', 'index.md')
 ];
 
+// A responsibility as the CLI loads it, on the fixture's day.
+const duty = (name: string, fields: Fields, state: Partial<ResponsibilityState>, nextDueAt?: string): ResponsibilityCard => {
+  const loaded = validate(name, { owns: `${name} is kept`, 'done-when': 'kept', schedule: 'every 3h', review: '2027-01-10', ...fields }, 'Do it.', []);
+  return cardOf(loaded, { ...EMPTY_STATE, ...state }, '2026-11-10', nextDueAt);
+};
+
+export const NOVA_RESPONSIBILITIES: ResponsibilityCard[] = [
+  duty(
+    'pr-reviews',
+    { title: 'Review my teammates’ PRs', status: 'pilot', 'schedule-text': 'Every three hours' },
+    { state: 'waiting', waitingOn: 'CI on acme/app #214 before the review', waitingSince: '2026-11-10T01:20:00Z', lastRunAt: '2026-11-10T01:20:00Z' },
+    '2026-11-10T04:20:00Z'
+  ),
+  duty(
+    'tasks',
+    { title: 'Keep the tasks moving', status: 'active', handler: 'tasks', schedule: 'heartbeat', 'schedule-text': 'Each time the heartbeat wakes' },
+    { lastRunAt: '2026-11-10T00:05:00Z', lastLine: 'Proposed 2: Ship the exporter fix; Close the load test', history: [{ at: '2026-11-10T00:05:00Z', outcome: 'changed', line: 'Proposed 2' }] }
+  ),
+  duty('pr-replies', { title: 'Answer reviews on my PRs', status: 'paused' }, {}),
+  duty('release-notes', { title: 'Draft the release notes', status: 'proposed' }, {})
+];
+
 export const NOVA_STATE: Partial<HomeState> = {
   proposals: NOVA_LEDGER,
   heartbeat: NOVA_HEARTBEAT,
-  recent: NOVA_RECENT
+  recent: NOVA_RECENT,
+  responsibilities: NOVA_RESPONSIBILITIES
 };
 
 /**

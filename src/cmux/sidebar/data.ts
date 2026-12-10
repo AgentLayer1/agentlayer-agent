@@ -3,7 +3,7 @@ import type { AgentColors } from '../../shared/persona';
 /**
  * The entry format's version. A sidebar shows an entry with another schema as "update this agent".
  */
-export const SCHEMA = 11;
+export const SCHEMA = 12;
 
 export interface TaskItem {
   id: string;
@@ -182,6 +182,28 @@ export interface NoteItem {
 /**
  * A proposal as the sidebar shows it: never its prompt, which stays in the home.
  */
+/**
+ * One ongoing job the heartbeat runs, as the sidebar draws it: the same lane, line and times as the dashboard.
+ */
+export interface ResponsibilityItem {
+  name: string;
+  title: string;
+  /** Its lane, one of `mods/shared/lanes.ts`'s. */
+  group: string;
+  dot: string;
+  /** Where it stands, in a line, with when that began. */
+  line: string;
+  since?: string;
+  /** ISO times, read in this Mac's own zone. */
+  nextDueAt?: string;
+  lastRunAt?: string;
+  owns: string;
+  schedule: string;
+  /** A job the heartbeat runs on its own wake: it has no Run now. */
+  isHeartbeatJob: boolean;
+  isPaused: boolean;
+}
+
 export interface ProposalItem {
   id: string;
   title: string;
@@ -296,6 +318,10 @@ export interface HomeEntry {
    * The notes still waiting on the operator, newest first; absent in an entry an older plugin wrote.
    */
   notes?: NoteItem[];
+  /**
+   * The responsibilities on duty or paused, in lane order (what needs the operator first); absent in an older entry.
+   */
+  responsibilities?: ResponsibilityItem[];
   /**
    * `file://` URL of the home, for the Finder button on Sessions; absent in an older entry.
    */

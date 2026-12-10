@@ -34,8 +34,8 @@ const choiceButton = (label: string, onTap: () => void, tint?: string) =>
     .fixedSize('horizontal')
     .onTap(onTap);
 
-// When a note went out, read in this Mac's own zone: its time today, else its day.
-const sentAt = (at: string): string => {
+// An instant read in this Mac's own zone: its time today, else its day.
+export const sentAt = (at: string): string => {
   const sent = new Date(Date.parse(at));
   const day = isoDay(sent.getTime() / 1000);
   const time = `${String(sent.getHours()).padStart(2, '0')}:${String(sent.getMinutes()).padStart(2, '0')}`;
@@ -45,7 +45,7 @@ const sentAt = (at: string): string => {
 type Tone = 'secondary' | 'tertiary';
 
 // One line of a card's details under a small symbol saying what it is: why now, the next step, a limit, a source.
-const fact = (symbol: string, text: string, tone: Tone, look: { italic?: boolean; oneLine?: boolean } = {}) => {
+export const fact = (symbol: string, text: string, tone: Tone, look: { italic?: boolean; oneLine?: boolean } = {}) => {
   const plain = Text(text).font(11).color(tone);
   const styled = look.italic ? plain.italic() : plain;
   return HStack({ spacing: 5, alignment: 'top' }, [
@@ -98,8 +98,15 @@ const lookOf = (message: Message) => {
   };
 };
 
-// The card's three buttons, each typing its command into the agent's heartbeat; with no heartbeat to reach, the hint.
-const actions = (entry: HomeEntry, id: string, start: () => string) => {
+/** A card's button: the command it types into the agent's heartbeat, worked out at the tap. */
+export interface TypedButton {
+  label: string;
+  command: () => string;
+  tint?: string;
+}
+
+/** A card's buttons, each typing its command into the agent's heartbeat; with no heartbeat to reach, the hint. */
+export const heartbeatActions = (entry: HomeEntry, buttons: readonly TypedButton[]) => {
   const route = computed(() => heartbeatRoute(entry.heartbeat));
   const waiting = computed(() => heartbeatWaiting(route()));
   const type = (command: string) => {
@@ -125,9 +132,7 @@ const actions = (entry: HomeEntry, id: string, start: () => string) => {
       () => route() !== null && !waiting(),
       () =>
         HStack({ spacing: 4 }, [
-          choiceButton('Start', () => type(start()), entry.colors?.primary ?? PURPLE),
-          choiceButton('Later', () => type(`/message later ${id}`)),
-          choiceButton('Dismiss', () => type(`/message dismiss ${id}`)),
+          ...buttons.map((button) => choiceButton(button.label, () => type(button.command()), button.tint)),
           Spacer({ minLength: 0 })
         ]).paddingTop(3)
     ),
@@ -155,7 +160,15 @@ const card = ({ entry, message }: Placed): SectionCard => {
     key: `${entry.home}#${item.id}`,
     title: item.title,
     ...face,
-    body: () => VStack({ spacing: 5, alignment: 'leading' }, [...details(), ...actions(entry, item.id, start)])
+    body: () =>
+      VStack({ spacing: 5, alignment: 'leading' }, [
+        ...details(),
+        ...heartbeatActions(entry, [
+          { label: 'Start', command: start, tint: entry.colors?.primary ?? PURPLE },
+          { label: 'Later', command: () => `/message later ${item.id}` },
+          { label: 'Dismiss', command: () => `/message dismiss ${item.id}` }
+        ])
+      ])
   };
 };
 

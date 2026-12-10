@@ -6,6 +6,10 @@ import { openNotes } from '@/notes/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
 import { proposalCards } from '@/proposals/rules';
 import { reportKind } from '@/reports/kinds';
+import { cachedRootsSync } from '@/responsibilities/load';
+import { gatherCards } from '@/responsibilities/status';
+import type { ResponsibilityCard } from '@/responsibilities/view';
+import { GROUP, RUNNING_LANES } from '../../mods/shared/lanes';
 import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
 import { pluginName } from '@/shared/naming';
 import { nameHue } from '@/shared/html';
@@ -21,6 +25,7 @@ import {
   type ProjectCard,
   type RecentItem,
   type ReportItem,
+  type ResponsibilityItem,
   type TaskItem
 } from './sidebar/data';
 import { readRecentFiles, stemOf, type RecentFile } from './recent';
@@ -64,14 +69,35 @@ export interface HomeState {
   notes: NoteLedger;
   heartbeat: Heartbeat | null;
   recent: RecentFile[];
+  responsibilities: ResponsibilityCard[];
 }
 
 export const readHomeState = (): HomeState => ({
   proposals: readProposalLedger(),
   notes: readNotes(),
   heartbeat: readHeartbeat(),
-  recent: readRecentFiles()
+  recent: readRecentFiles(),
+  responsibilities: gatherCards(cachedRootsSync())
 });
+
+// The sidebar lists what is on duty or paused; proposed, retired and broken ones stay on the dashboard.
+const responsibilityItems = (cards: readonly ResponsibilityCard[]): ResponsibilityItem[] =>
+  cards
+    .filter((card) => RUNNING_LANES.includes(card.group) || card.group === GROUP.paused)
+    .map((card) => ({
+      name: card.name,
+      title: card.title,
+      group: card.group,
+      dot: card.dot,
+      line: card.line,
+      ...((card.waitingSince ?? card.runningSince) ? { since: card.waitingSince ?? card.runningSince } : {}),
+      ...(card.nextDueAt ? { nextDueAt: card.nextDueAt } : {}),
+      ...(card.lastRunAt ? { lastRunAt: card.lastRunAt } : {}),
+      owns: card.owns ?? '',
+      schedule: card.scheduleText || card.schedule || '',
+      isHeartbeatJob: card.handler !== undefined,
+      isPaused: card.group === GROUP.paused
+    }));
 
 // A row shows a page over its note, and the reports index may name either one.
 const recentItems = (home: string, work: Work, files: readonly RecentFile[]): RecentItem[] => {
@@ -107,7 +133,7 @@ const heartbeatPlace = (heartbeat: Heartbeat | null): HeartbeatPlace | null => {
 export const homeEntry = (
   home: string,
   work: Work,
-  { proposals = EMPTY_LEDGER, notes = EMPTY_NOTES, heartbeat = null, recent = [] }: Partial<HomeState> = {}
+  { proposals = EMPTY_LEDGER, notes = EMPTY_NOTES, heartbeat = null, recent = [], responsibilities = [] }: Partial<HomeState> = {}
 ): HomeEntry => {
   // An index line without a link names a report nothing can open.
   const openable = byLastUpdate(work.reports.filter((report) => report.path !== ''));
@@ -168,6 +194,7 @@ export const homeEntry = (
       folder,
       workspace
     })),
+    responsibilities: responsibilityItems(responsibilities),
     folder: fileUrl(home),
     heartbeat: heartbeatPlace(heartbeat),
     launcher: homeLauncher(home),

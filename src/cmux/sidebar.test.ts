@@ -159,6 +159,27 @@ run('a heartbeat tab moved to another workspace gets the choice where it is now'
   expect(sidebar.tap('Start')?.params).toMatchObject({ surface_id: 'w-nova-s2-surface', workspace_id: 'w-code' });
 });
 
+run('RESPONSIBILITIES lists what is on duty or paused, what needs you first, and types its buttons into the heartbeat', () => {
+  const sidebar = mount(installed(), CMUX_DATA);
+  sidebar.tap('RESPONSIBILITIES');
+  const texts = sidebar.visibleTexts();
+  expect(texts.indexOf('Review my teammates’ PRs')).toBeLessThan(texts.indexOf('Keep the tasks moving'));
+  expect(texts).toContain('Answer reviews on my PRs');
+  expect(texts, 'a proposed one stays on the dashboard').not.toContain('Draft the release notes');
+  sidebar.tap('Review my teammates’ PRs');
+  expect(sidebar.tap('Run now')?.params).toMatchObject({ surface_id: 'w-nova-s2-surface', text: '/responsibilities run pr-reviews\n' });
+  expect(sidebar.tap('Pause')?.params).toMatchObject({ text: '/responsibilities pause pr-reviews\n' });
+});
+
+run("a heartbeat job has no Run now, and a paused one resumes", () => {
+  const sidebar = mount(installed(), CMUX_DATA);
+  sidebar.tap('RESPONSIBILITIES');
+  sidebar.tap('Keep the tasks moving');
+  expect(sidebar.visibleTexts()).not.toContain('Run now');
+  sidebar.tap('Answer reviews on my PRs');
+  expect(sidebar.tap('Resume')?.params).toMatchObject({ text: '/responsibilities resume pr-replies\n' });
+});
+
 run('a heartbeat tab whose Claude has ended or gone offers a new heartbeat, and no buttons', () => {
   const ended = novaHeartbeatAgents((agents) =>
     agents.map((agent) => (agent.panelId === 'w-nova-s2-panel' ? { ...agent, status: 'ended' as const } : agent))
