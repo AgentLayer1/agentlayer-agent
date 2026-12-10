@@ -570,6 +570,7 @@ query($owner: String!, $name: String!, $number: Int!) {
       reviewThreads(first: 100) {
         pageInfo { hasNextPage }
         nodes {
+          id
           isResolved
           isOutdated
           path

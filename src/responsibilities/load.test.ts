@@ -1,8 +1,9 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { FOLDERS } from '@/config';
 import { loadAll, loadOne, type Roots } from '@/responsibilities/load';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const base = mkdtempSync(join(tmpdir(), 'responsibility-load-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -114,5 +115,23 @@ describe('loadAll', () => {
       'brain',
       'triage'
     ]);
+  });
+});
+
+describe('the shipped responsibilities', () => {
+  const shipped = (name: string): Roots => ({ ...rootsFor(`shipped-${name}`), builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
+
+  test.each(['my-prs', 'reviews'])('%s ships proposed and valid, and a home switches it on with grants and repos', (name) => {
+    const roots = shipped(name);
+    expect(loadOne(roots, name)).toMatchObject({ kind: 'valid', warnings: [], agreement: { status: 'proposed', grants: [] } });
+    file(roots.home, name, 'status: pilot\nrepos: [acme/web]\ngrants: [git-commit-in-worktree, github_review_draft]\ncommands: [pnpm test]');
+    const loaded = loadOne(roots, name);
+    expect(loaded).toMatchObject({ kind: 'valid', warnings: [] });
+    if (loaded?.kind !== 'valid') {
+      return;
+    }
+    expect(loaded.agreement.settings).toEqual({ repos: ['acme/web'] });
+    expect(loaded.agreement.grants).toEqual(['git-commit-in-worktree', 'github_review_draft']);
+    expect(loaded.agreement.instructions).toContain('engineer');
   });
 });

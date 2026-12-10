@@ -176,6 +176,7 @@ Baseline `permissions.ask` — **always written** (unioned with whatever the ope
   "Bash(gh release create *)",
   "mcp__plugin_agentlayer_agent__curl_run",
   "mcp__plugin_agentlayer_agent__github_pr_create",
+  "mcp__plugin_agentlayer_agent__github_review_draft",
   "mcp__plugin_agentlayer_agent__responsibility_grant",
   "mcp__plugin_agentlayer_agent__seed_import"
 ]
@@ -189,6 +190,7 @@ The list is deliberately short. Every entry is an action that publishes somethin
 
 `github_pr_create` follows the same rule: no pack walk grants it, so opening a pull request always waits for the operator. It also takes over from `Bash(gh pr create *)`, which never fires in a home with the GitHub pack, since the pack denies `gh` in the shell; the Bash entry stays for homes without the pack.
 
+`github_review_draft` writes only a pending review, which nobody else sees until the operator submits it on GitHub, but it still writes to GitHub under their name, so each call asks; a responsibility granted it drafts without asking, and the operator submits.
 `responsibility_grant` publishes nothing either; it lets one responsibility act on its own (commit in its worktrees, draft a pending GitHub review), so the operator approves each grant as it's given.
 
 `seed_import` is the other entry that doesn't publish anything — it's here because it overwrites identity files (SOUL.md, IDENTITY.md) and merges permission grants and MCP server registrations into this home from a foreign bundle. A confirm per call is the right cost for that; its read-only siblings `seed_scan`/`seed_export` stay in `allow`.
