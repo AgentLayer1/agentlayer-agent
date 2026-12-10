@@ -1280,7 +1280,7 @@ var shelfSwitch = (shelf) => {
     }
   };
   return HStack({ spacing: 2 }, [
-    tabIcon("person.2", "Sessions", () => !onHeartbeats(), show(false)),
+    tabIcon("terminal", "Sessions", () => !onHeartbeats(), show(false)),
     tabIcon("heart.text.square", "Heartbeats", onHeartbeats, show(true))
   ]).padding(2).background("#7f7f7f1f").cornerRadius(8).fixedSize();
 };
