@@ -204,6 +204,12 @@ export const foldingCard = (
     .cornerRadius(10)
     .frame({ maxWidth: 'infinity' });
 
+/**
+ * A card that never folds: everything in it shows, on the same tint as a folding one.
+ */
+export const openCard = (content: View) =>
+  content.paddingHorizontal(10).paddingVertical(8).background(CARD).cornerRadius(10).frame({ maxWidth: 'infinity', alignment: 'leading' });
+
 interface FoldCard {
   title: LiveText;
   count: LiveCount;

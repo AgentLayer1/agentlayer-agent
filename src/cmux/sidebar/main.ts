@@ -4,13 +4,14 @@
  *
  * The cmux Manager's header and tallies, then four tabs:
  *
- *   Sessions   what each agent proposes, then every session, sorted by what needs you
+ *   Sessions   what each agent proposes, then every session, sorted by what needs you; or its heartbeats (the jobs
+ *              its heartbeat keeps doing, each card open, what's next first)
  *   Projects   the agent's tasks and projects by state, or its goals (the year's theme, then today, this week, this
  *              month and this year)
  *   Reports    the agent's pins and newest reports by day
  *   Recent     the files the agent changed lately, by day
  *
- * The workspace you're in picks the agent; its dashboard, roadmap and folder end the Sessions search row.
+ * The workspace you're in picks the agent; its dashboard, roadmap, heartbeats and folder end the Sessions search row.
  *
  * Open      cmux right-sidebar set custom agentlayer
  * Check     cmux sidebar validate agentlayer
@@ -18,7 +19,7 @@
  * Built from src/cmux/sidebar/ in the agentlayer plugin, where the comments explaining the code live.
  */
 
-import { manager } from 'cmux-custom-manager/manager';
+import { manager, type ShelfSwitch } from 'cmux-custom-manager/manager';
 import type { Card } from 'cmux-custom-manager/model';
 import { SCHEMA, type HomeEntry } from './data';
 import { heartbeatRoute, isRunningClaude } from './heartbeat';
@@ -27,9 +28,11 @@ import { projectsBody } from './projects';
 import { recentBody } from './recent';
 import { reportsBody } from './reports';
 import { scopedHome, workspaceHome } from './scope';
-import { folderButton, toolIcon } from './style';
-import { responsibilitiesSection } from './responsibilities';
+import { hasHeartbeats, heartbeatsShelf } from './responsibilities';
+import { folderButton, tabIcon, toolIcon } from './style';
 import { scopedPage } from './view';
+
+const HEARTBEATS = 'heartbeats';
 
 const app = () => {
   const homes = Object.keys(DATA.homes);
@@ -37,7 +40,6 @@ const app = () => {
   const current = computed(() => scopedHome(homes, workspaces()));
   const scopedHomeNow = computed(() => workspaceHome(homes, workspaces()));
   const messages = messagesSection(scopedHomeNow);
-  const responsibilities = responsibilitiesSection(scopedHomeNow);
   const heartbeats = computed(
     () =>
       new Set(
@@ -59,20 +61,24 @@ const app = () => {
     const entry = path ? DATA.homes[path] : undefined;
     return path && entry?.schema === SCHEMA ? [{ path, entry }] : [];
   });
-  // Keyed by home, so the buttons follow the workspace.
-  const sessionTools = () =>
+  // Keyed by home, so the buttons follow the workspace. The heartbeat button swaps the sessions for that agent's
+  // responsibilities, and back.
+  const sessionTools = (shelf: ShelfSwitch) =>
     ForEach({ items: scoped, key: (item) => item.path }, (item) => {
       const { dashboard, roadmap, folder } = item().entry;
       return HStack({ spacing: 4 }, [
         toolIcon('square.grid.3x3', 'Dashboard', () => cmux('browser.tab.new', { url: `${dashboard}#today` })),
         ...(roadmap ? [toolIcon('map', 'Roadmap', () => cmux('browser.tab.new', { url: roadmap }))] : []),
+        ...(hasHeartbeats(() => item().path)
+          ? [tabIcon('heart.text.square', 'Heartbeats', () => shelf.shown() === HEARTBEATS, () => shelf.toggle(HEARTBEATS))]
+          : []),
         ...folderButton(folder)
       ]).fixedSize();
     });
 
   return VStack({ spacing: 8 }, [
     manager({
-      sections: [messages, responsibilities],
+      sections: [messages],
       exclude: isQuietHeartbeat,
       pages: [
         { id: 'projects', label: 'Projects', view: page(projectsBody) },
@@ -80,7 +86,8 @@ const app = () => {
         { id: 'recent', label: 'Recent', view: page(recentBody) }
       ],
       page: DATA.open?.tab,
-      searchTrailing: sessionTools
+      searchTrailing: sessionTools,
+      shelves: [{ id: HEARTBEATS, placeholder: 'Search heartbeats…', view: heartbeatsShelf(current) }]
     }),
     Spacer()
   ]);

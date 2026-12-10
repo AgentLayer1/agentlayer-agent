@@ -4,13 +4,14 @@
  *
  * The cmux Manager's header and tallies, then four tabs:
  *
- *   Sessions   what each agent proposes, then every session, sorted by what needs you
+ *   Sessions   what each agent proposes, then every session, sorted by what needs you; or its heartbeats (the jobs
+ *              its heartbeat keeps doing, each card open, what's next first)
  *   Projects   the agent's tasks and projects by state, or its goals (the year's theme, then today, this week, this
  *              month and this year)
  *   Reports    the agent's pins and newest reports by day
  *   Recent     the files the agent changed lately, by day
  *
- * The workspace you're in picks the agent; its dashboard, roadmap and folder end the Sessions search row.
+ * The workspace you're in picks the agent; its dashboard, roadmap, heartbeats and folder end the Sessions search row.
  *
  * Open      cmux right-sidebar set custom agentlayer
  * Check     cmux sidebar validate agentlayer
@@ -265,13 +266,22 @@ var manager = ({
   exclude,
   pages = [],
   page: start,
-  searchTrailing
+  searchTrailing,
+  shelves = []
 } = {}) => {
   const [query, setQuery] = signal("");
   const [page, setPage] = signal(pages.find((item) => item.id === start)?.id ?? SESSIONS);
   const showPage = (id) => {
     setQuery("");
     setPage(id);
+  };
+  const [shelf, setShelf] = signal(undefined);
+  const shelfSwitch = {
+    shown: shelf,
+    toggle: (id) => {
+      setQuery("");
+      setShelf(shelf() === id ? undefined : id);
+    }
   };
   const [collapsed, setCollapsed] = signal(["ended"]);
   const toggleSection = (section) => setCollapsed(collapsed().includes(section) ? collapsed().filter((name) => name !== section) : [...collapsed(), section]);
@@ -322,8 +332,9 @@ var manager = ({
         return subagentRow(entry);
     }
   };
-  const sessions = () => VStack({ spacing: 4 }, [
-    searchTrailing ? HStack({ spacing: 4 }, [searchField("Search sessions…", setQuery), searchTrailing()]) : searchField("Search sessions…", setQuery),
+  const searchRow = (placeholder) => searchTrailing ? HStack({ spacing: 4 }, [searchField(placeholder, setQuery), searchTrailing(shelfSwitch)]) : searchField(placeholder, setQuery);
+  const sessionsList = () => VStack({ spacing: 4 }, [
+    searchRow("Search sessions…"),
     VStack({ spacing: 4 }, [
       ...added.map(({ view }) => view()),
       ForEach({ items: entries, key: (entry) => entry.key }, row)
@@ -337,6 +348,12 @@ var manager = ({
       }
       return "No agents running in cmux.";
     }).font(11).color("tertiary").paddingHorizontal(10).paddingTop(10)
+  ]);
+  const sessions = () => VStack({ spacing: 4 }, [
+    ForEach({ items: () => [shelves.find((item) => item.id === shelf())?.id ?? SESSIONS], key: (id) => id }, (id) => {
+      const open = shelves.find((item) => item.id === id());
+      return open ? VStack({ spacing: 4 }, [searchRow(open.placeholder), open.view(query)]) : sessionsList();
+    })
   ]);
   return VStack({ spacing: 8 }, [
     HStack({ spacing: 8 }, [
@@ -502,6 +519,7 @@ var foldingCard = (header, expanded, setExpanded, body) => VStack({ spacing: 0 }
   ]).frame({ maxWidth: "infinity", alignment: "leading" }).cursor("pointer").onTap(() => setExpanded(!expanded())),
   when2(expanded, () => body().paddingHorizontal(10).paddingBottom(8))
 ]).background(CARD).cornerRadius(10).frame({ maxWidth: "infinity" });
+var openCard = (content) => content.paddingHorizontal(10).paddingVertical(8).background(CARD).cornerRadius(10).frame({ maxWidth: "infinity", alignment: "leading" });
 var foldCard = ({ title, count, icon, color, expanded, setExpanded }, content) => foldingCard(HStack({ spacing: 7 }, [
   Image(icon).font(11).color(color),
   Text(() => textOf(title)).font(12).weight("semibold").lineLimit(1).truncation("tail").frame({ maxWidth: "infinity", alignment: "leading" }),
@@ -1199,61 +1217,62 @@ var LANE_LABEL = {
 var RUNNING_LANES = [GROUP.needsYou, GROUP.error, GROUP.waiting, GROUP.running, GROUP.active, GROUP.pilot];
 
 // src/cmux/sidebar/responsibilities.ts
-var LANE_LOOK = {
-  "needs-you": { color: RED, icon: "exclamationmark.circle.fill" },
-  error: { color: RED, icon: "xmark.octagon.fill" },
-  waiting: { color: ORANGE, icon: "hourglass" },
-  running: { color: GREEN, icon: "play.circle.fill" },
-  active: { color: GREEN, icon: "checkmark.circle.fill" },
-  pilot: { color: GREEN, icon: "checkmark.circle" },
-  paused: { color: ORANGE, icon: "pause.circle.fill" }
+var LANE_COLOR = {
+  "needs-you": RED,
+  error: RED,
+  waiting: ORANGE,
+  paused: ORANGE,
+  running: GREEN,
+  active: GREEN,
+  pilot: GREEN
 };
-var badgeOf = (group) => ({
-  text: Object.entries(LANE_LABEL).find(([lane]) => lane === group)?.[1] ?? group,
-  ...LANE_LOOK[group] ?? { color: GREY, icon: "circle" }
-});
-var card2 = (entry, item) => ({
-  key: `${entry.home}#responsibility:${item.name}`,
-  title: item.title,
-  ...item.nextDueAt ? { span: sentAt(item.nextDueAt) } : {},
-  badges: [badgeOf(item.group)],
-  summary: `${item.line}${item.since ? ` since ${sentAt(item.since)}` : ""}`,
-  searchText: `${item.name} ${item.owns} ${item.line}`,
-  body: () => VStack({ spacing: 5, alignment: "leading" }, [
-    ...item.owns ? [fact("target", item.owns, "secondary")] : [],
-    ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
-    ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : [],
-    fact("tag", item.name, "tertiary"),
-    ...heartbeatActions(entry, [
-      ...item.isHeartbeatJob ? [] : [{ label: "Run now", command: () => `/responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }],
-      { label: item.isPaused ? "Resume" : "Pause", command: () => `/responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
-    ])
+var laneLabel = (group) => Object.entries(LANE_LABEL).find(([lane]) => lane === group)?.[1] ?? group;
+var rank = ({ item }) => item.group === "needs-you" || item.group === "error" ? 0 : item.isPaused ? 3 : item.isHeartbeatJob ? 1 : 2;
+var byNext = (first, second) => rank(first) - rank(second) || (first.item.nextDueAt ?? "").localeCompare(second.item.nextDueAt ?? "") || first.item.title.localeCompare(second.item.title);
+var nextWords = (item) => item.isPaused ? "paused" : item.isHeartbeatJob ? "each wake" : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : "";
+var card2 = ({ entry, item }, showAgent) => openCard(VStack({ spacing: 5, alignment: "leading" }, [
+  HStack({ spacing: 6 }, [
+    pill(laneLabel(item.group), LANE_COLOR[item.group] ?? GREY),
+    ...showAgent ? [pill(entry.name, entry.colors?.primary ?? PURPLE)] : [],
+    Spacer({ minLength: 0 }),
+    Text(nextWords(item)).font(10).color("tertiary").fixedSize("horizontal")
+  ]),
+  Text(item.title).font(12).weight("semibold"),
+  Text(`${item.line}${item.since ? ` since ${sentAt(item.since)}` : ""}`).font(11).color("secondary"),
+  ...item.owns ? [fact("target", item.owns, "tertiary")] : [],
+  ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
+  ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : [],
+  ...heartbeatActions(entry, [
+    ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }],
+    { label: item.isPaused ? "Resume" : "Pause", command: () => `/responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
   ])
-});
-var responsibilitiesSection = (scope) => {
+]));
+var hasHeartbeats = (scope) => {
+  const home = scope();
+  return Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && (!home || entry.home === home) && (entry.responsibilities ?? []).length > 0);
+};
+var heartbeatsShelf = (scope) => (query) => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
-  const cards = computed(() => {
+  const placed = computed(() => {
     const home = scope();
-    return (home ? entries.filter((entry) => entry.home === home) : entries).flatMap((entry) => (entry.responsibilities ?? []).map((item) => card2(entry, item)));
+    const words = query().trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return (home ? entries.filter((entry) => entry.home === home) : entries).flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => words.every((word) => `${item.name} ${item.title} ${item.owns} ${item.line}`.toLowerCase().includes(word))).toSorted(byNext);
   });
-  return {
-    label: "RESPONSIBILITIES",
-    icon: "heart.text.square.fill",
-    color: GREEN,
-    folded: true,
-    expandFirst: false,
-    cards
-  };
+  const showAgent = computed(() => new Set(placed().map(({ entry }) => entry.home)).size > 1);
+  return VStack({ spacing: 6 }, [
+    ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one(), showAgent())),
+    Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10)
+  ]);
 };
 
 // src/cmux/sidebar/main.ts
+var HEARTBEATS = "heartbeats";
 var app = () => {
   const homes = Object.keys(DATA.homes);
   const workspaces = () => data.workspaces() ?? [];
   const current = computed(() => scopedHome(homes, workspaces()));
   const scopedHomeNow = computed(() => workspaceHome(homes, workspaces()));
   const messages = messagesSection(scopedHomeNow);
-  const responsibilities = responsibilitiesSection(scopedHomeNow);
   const heartbeats = computed(() => new Set(Object.values(DATA.homes).flatMap((entry) => entry.schema === SCHEMA ? heartbeatRoute(entry.heartbeat)?.surfaceId ?? [] : [])));
   const isQuietHeartbeat = (card) => card.focusId !== undefined && heartbeats().has(card.focusId) && isRunningClaude(card.agent) && card.agent.status !== "needs_input";
   const page = (body) => () => scopedPage(current, body);
@@ -1262,17 +1281,18 @@ var app = () => {
     const entry = path ? DATA.homes[path] : undefined;
     return path && entry?.schema === SCHEMA ? [{ path, entry }] : [];
   });
-  const sessionTools = () => ForEach({ items: scoped, key: (item) => item.path }, (item) => {
+  const sessionTools = (shelf) => ForEach({ items: scoped, key: (item) => item.path }, (item) => {
     const { dashboard, roadmap, folder } = item().entry;
     return HStack({ spacing: 4 }, [
       toolIcon("square.grid.3x3", "Dashboard", () => cmux("browser.tab.new", { url: `${dashboard}#today` })),
       ...roadmap ? [toolIcon("map", "Roadmap", () => cmux("browser.tab.new", { url: roadmap }))] : [],
+      ...hasHeartbeats(() => item().path) ? [tabIcon("heart.text.square", "Heartbeats", () => shelf.shown() === HEARTBEATS, () => shelf.toggle(HEARTBEATS))] : [],
       ...folderButton(folder)
     ]).fixedSize();
   });
   return VStack({ spacing: 8 }, [
     manager({
-      sections: [messages, responsibilities],
+      sections: [messages],
       exclude: isQuietHeartbeat,
       pages: [
         { id: "projects", label: "Projects", view: page(projectsBody) },
@@ -1280,7 +1300,8 @@ var app = () => {
         { id: "recent", label: "Recent", view: page(recentBody) }
       ],
       page: DATA.open?.tab,
-      searchTrailing: sessionTools
+      searchTrailing: sessionTools,
+      shelves: [{ id: HEARTBEATS, placeholder: "Search heartbeats…", view: heartbeatsShelf(current) }]
     }),
     Spacer()
   ]);

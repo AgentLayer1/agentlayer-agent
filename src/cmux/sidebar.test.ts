@@ -159,25 +159,32 @@ run('a heartbeat tab moved to another workspace gets the choice where it is now'
   expect(sidebar.tap('Start')?.params).toMatchObject({ surface_id: 'w-nova-s2-surface', workspace_id: 'w-code' });
 });
 
-run('RESPONSIBILITIES lists what is on duty or paused, what needs you first, and types its buttons into the heartbeat', () => {
+run('the heartbeats button swaps the sessions for every job, each card open, what is next first, and back', () => {
   const sidebar = mount(installed(), CMUX_DATA);
-  sidebar.tap('RESPONSIBILITIES');
+  expect(sidebar.visibleTexts(), 'not in the agent list any more').not.toContain('RESPONSIBILITIES');
+  sidebar.tap('Heartbeats');
   const texts = sidebar.visibleTexts();
-  expect(texts.indexOf('Review my teammates’ PRs')).toBeLessThan(texts.indexOf('Keep the tasks moving'));
-  expect(texts).toContain('Answer reviews on my PRs');
+  expect(texts.indexOf('Keep the tasks moving'), 'the job each wake runs first').toBeLessThan(texts.indexOf('Review my teammates’ PRs'));
+  expect(texts.indexOf('Review my teammates’ PRs'), 'paused last').toBeLessThan(texts.indexOf('Answer reviews on my PRs'));
+  expect(texts.some((text) => text.startsWith('waiting on CI on acme/app #214 before the review since '))).toBe(true);
   expect(texts, 'a proposed one stays on the dashboard').not.toContain('Draft the release notes');
-  sidebar.tap('Review my teammates’ PRs');
-  expect(sidebar.tap('Run now')?.params).toMatchObject({ surface_id: 'w-nova-s2-surface', text: '/responsibilities run pr-reviews\n' });
-  expect(sidebar.tap('Pause')?.params).toMatchObject({ text: '/responsibilities pause pr-reviews\n' });
+  expect(sidebar.tap('Run now')?.params, 'only the one the clock runs has Run now').toMatchObject({
+    surface_id: 'w-nova-s2-surface',
+    text: '/responsibilities run pr-reviews\n'
+  });
+  expect(sidebar.tap('Resume')?.params).toMatchObject({ text: '/responsibilities resume pr-replies\n' });
+  sidebar.tap('Heartbeats');
+  expect(sidebar.visibleTexts()).not.toContain('Keep the tasks moving');
 });
 
-run("a heartbeat job has no Run now, and a paused one resumes", () => {
+run('the heartbeats search narrows the cards', () => {
   const sidebar = mount(installed(), CMUX_DATA);
-  sidebar.tap('RESPONSIBILITIES');
-  sidebar.tap('Keep the tasks moving');
-  expect(sidebar.visibleTexts()).not.toContain('Run now');
-  sidebar.tap('Answer reviews on my PRs');
-  expect(sidebar.tap('Resume')?.params).toMatchObject({ text: '/responsibilities resume pr-replies\n' });
+  sidebar.tap('Heartbeats');
+  sidebar.type('teammates');
+  const texts = sidebar.visibleTexts();
+  expect(texts).toContain('Review my teammates’ PRs');
+  expect(texts).not.toContain('Keep the tasks moving');
+  expect(sidebar.tap('Pause')?.params).toMatchObject({ text: '/responsibilities pause pr-reviews\n' });
 });
 
 run('a heartbeat tab whose Claude has ended or gone offers a new heartbeat, and no buttons', () => {

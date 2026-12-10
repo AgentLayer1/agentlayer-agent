@@ -184,7 +184,7 @@ Proposals are sessions the agent prepared and waits on a yes for: Start opens a 
 | The one runner every run goes through: a responsibility's and the heartbeat's own (refresh, scout), their guard, lineage, timeouts and ends | `mods/heartbeat/responsibilities.ts` |
 | The card method a feeder's brief carries, the tasks job's gate and summary line | `src/responsibilities/proposals.md`, `src/responsibilities/tasks.ts` |
 | The one view model every surface draws (`gatherCards` → `ResponsibilityCard`), and its lanes, pure data in `mods/` because a mod imports only from there | `src/responsibilities/{status,view}.ts`, `mods/shared/lanes.ts` |
-| Where it is drawn: the `/responsibilities` pane, the dashboard's Responsibilities page, the cmux sidebar's RESPONSIBILITIES section | `mods/responsibilities/`, `src/status/html-render.ts`, `src/cmux/sidebar/responsibilities.ts` |
+| Where it is drawn: the `/responsibilities` pane, the dashboard's Heartbeats page, the cmux sidebar's Heartbeats shelf (a search-row button that swaps the sessions for the cards, through cmux-custom-manager's `shelves`) | `mods/responsibilities/`, `src/status/html-render.ts`, `src/cmux/sidebar/responsibilities.ts` |
 | Each session's live state (`.state/live/`): Claude's `session.state` mod, the other hosts' guard, policy and capture hooks, and the dashboard's Live now | `src/live/`, `mods/live/`, `src/hooks/handlers.ts` |
 | Notes: the ledger (`.state/notes.json`), the rules (at most 3 a day, a source not repeated for two weeks or once dismissed, open for a week), `note_add`, the adapters' contract, the lenses and each scouting run's brief (`notes brief`) | `src/notes/` |
 | Deciding any message by its id, whichever ledger holds it | `src/messages/command.ts` |
