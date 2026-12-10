@@ -1,5 +1,5 @@
 /**
- * The runs the brain never keeps. The heartbeat's look and brain refresh are the plugin's own work, unkept only when the
+ * The runs the brain never keeps. The heartbeat's runs (its old look, the brain refresh, a responsibility) are the plugin's own work, unkept only when the
  * plugin started them; the heartbeat now runs them in agents of their own, and capture recognises the turns older
  * versions wrote. An ask is throwaway whoever starts it: its answer is kept only by capturing it, and a session that
  * opens with one keeps nothing.

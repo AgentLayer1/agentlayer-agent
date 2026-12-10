@@ -138,7 +138,7 @@ export interface HeartbeatEvent {
   kind: 'look' | 'refresh' | 'notes' | 'skip' | 'stopped' | 'responsibility';
   /** For a responsibility: running, or how its run ended (quiet, changed, waiting, needs-you, error). */
   outcome?: string;
-  /** The look's or refresh's closing line, a skip's reason, or what stopped. */
+  /** A run's closing line, a skip's reason, or what stopped. */
   text: string;
   /** For a scouting run, how many notes it sent. */
   sent?: number;

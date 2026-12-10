@@ -24,7 +24,7 @@ import {
   insideRetryWindow,
   isLate,
   newestStamp,
-  nextLook,
+  nextWake,
   noticeText,
   notesHint,
   notesSent,
@@ -86,7 +86,7 @@ const stopClocks = (): void => {
   redraw = undefined;
 };
 
-// A look overdue by more than this means its clock stopped, not that it is running a little late.
+// A wake overdue by more than this means its clock stopped, not that it is running a little late.
 const STALL_MS = 2 * MINUTE_MS;
 
 // macOS runs timers in the brief wakes of a sleeping machine, and a run started in one dies mid-response when the
@@ -111,8 +111,8 @@ function tickOnceSettled($: EngineInterface, from: number): void {
 }
 
 // Claude Code ends an interval for good, and says nothing, when one period's dispatch is refused. So the two clocks
-// keep each other alive: every look starts the redraw afresh, and every redraw restarts a look clock it finds stopped.
-function startLooks($: EngineInterface, everyMinutes: number): void {
+// keep each other alive: every wake starts the redraw afresh, and every redraw restarts a wake clock it finds stopped.
+function startWakes($: EngineInterface, everyMinutes: number): void {
   ticker?.cancel();
   ticker = $.clock.every(everyMinutes * MINUTE_MS, () => void tick($));
 }
@@ -122,8 +122,8 @@ function startRedraw($: EngineInterface): void {
   redraw = $.clock.every(MINUTE_MS, () => void onRedraw($));
 }
 
-// A redraw that comes late woke with the machine, as the look clock did, and that clock's own tick owns the wake: only a
-// redraw on time that still finds the look overdue calls the clock stopped.
+// A redraw that comes late woke with the machine, as the wake clock did, and that clock's own tick owns the wake: only a
+// redraw on time that still finds the wake overdue calls the clock stopped.
 async function onRedraw($: EngineInterface): Promise<void> {
   const [last, now] = await Promise.all([read($, redrawn), $.clock.now()]);
   await update($, redrawn, () => now);
@@ -133,7 +133,7 @@ async function onRedraw($: EngineInterface): Promise<void> {
   }
 }
 
-// Several callers can find the clock stopped in the same moment; only the first restarts it and looks.
+// Several callers can find the clock stopped in the same moment; only the first restarts it and wakes.
 let reviving = false;
 
 async function revive($: EngineInterface): Promise<void> {
@@ -147,9 +147,9 @@ async function revive($: EngineInterface): Promise<void> {
     if (!isHeartbeat || nextAt === undefined || everyMinutes === undefined || now - nextAt <= STALL_MS) {
       return;
     }
-    startLooks($, everyMinutes);
+    startWakes($, everyMinutes);
     await update($, beat, (current) => ({ ...current, nextAt: now + everyMinutes * MINUTE_MS }));
-    await note($, { at: now, kind: 'stopped', text: `the look due ${clockIn(nextAt, zone)} never came; the clock restarted` });
+    await note($, { at: now, kind: 'stopped', text: `the wake due ${clockIn(nextAt, zone)} never came; the clock restarted` });
     await tick($, now - nextAt);
   } finally {
     reviving = false;
@@ -161,7 +161,7 @@ async function said($: EngineInterface, args: readonly string[]): Promise<string
   return runCli($, args).then((stdout) => stdout.trim(), errorText);
 }
 
-// The CLI logs its arguments and ignores this one, so how late a look started is on disk after the band's notes are gone.
+// The CLI logs its arguments and ignores this one, so how late a wake started is on disk after the band's notes are gone.
 async function statusOrWhy($: EngineInterface, lateMs = 0): Promise<HeartbeatStatus | string> {
   const late = lateMs > 0 ? [`--late=${Math.round(lateMs / MINUTE_MS)}m`] : [];
   return runCli($, ['heartbeat', 'status', '--json', ...late]).then(
@@ -188,7 +188,7 @@ function dropped($: EngineInterface, text: string, draft: string): { drop: strin
   return { drop: text };
 }
 
-// The open workspaces' titles, so a look or a note can name the one its session belongs in; none when cmux can't answer.
+// The open workspaces' titles, so a proposal or a note can name the one its session belongs in; none when cmux can't answer.
 // The responsibility a wake runs when no refresh is due: the tasks job, which skips itself (no model call) when nothing it
 // reads has changed. One the operator asks for, or one after a refresh, always runs.
 const ON_WAKE = 'tasks';
@@ -362,7 +362,7 @@ async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
   const lateMs = revivedLateMs || (dueAt !== undefined && isLate(dueAt, now) ? now - dueAt : 0);
   const [status, owner] = await Promise.all([statusOrWhy($, lateMs), heldToken($)]);
   if (typeof status === 'string') {
-    // A status that won't read is a skip with its reason, and the next look keeps its interval.
+    // A status that won't read is a skip with its reason, and the next wake keeps its interval.
     await update($, beat, (current) => ({ ...current, nextAt: now + everyMinutes * MINUTE_MS }));
     await note($, { at: now, kind: 'skip', text: status });
     return;
@@ -372,8 +372,8 @@ async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
     if (ticker) {
       void $.ui.toast(
         status.heartbeat
-          ? 'Another session took over the heartbeat; this one stopped looking for proposals.'
-          : 'The heartbeat was turned off; this session stopped looking for proposals.'
+          ? 'Another session took over the heartbeat; this one stopped running its jobs.'
+          : 'The heartbeat was turned off; this session stopped running its jobs.'
       );
     }
     stopClocks();
@@ -383,7 +383,7 @@ async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
   startRedraw($);
   const used = await lastUse($, status.heartbeat.everyMinutes);
   // A wake holds the machine awake while its agents run, so an idle home gets none, a refresh included: one due
-  // overnight runs at the first look after the operator is back. A home it can't see is treated as in use, since
+  // overnight runs at the first wake after the operator is back. A home it can't see is treated as in use, since
   // skipping would stop the heartbeat for good.
   if (used !== null && now - used >= status.heartbeat.everyMinutes * MINUTE_MS) {
     await ticked($, status, now, 'home idle');
@@ -423,10 +423,10 @@ async function arm($: EngineInterface): Promise<Bound | null> {
     return null;
   }
   const now = await $.clock.now();
-  startLooks($, status.heartbeat.everyMinutes);
+  startWakes($, status.heartbeat.everyMinutes);
   startRedraw($);
   await update($, beat, (current) => ({ ...current, ...held(status, now) }));
-  // Responsibilities register and run only in the session that is the heartbeat; a failure leaves the looks running.
+  // Responsibilities register and run only in the session that is the heartbeat; a failure leaves the wakes running.
   await registerResponsibilities($).catch(() => undefined);
   armDue($, 0);
   return status;
@@ -445,13 +445,13 @@ async function describe($: EngineInterface): Promise<string> {
   const who = mine ? 'This session' : 'Another session';
   const used = await lastUse($, status.heartbeat.everyMinutes);
   const activity = used === null ? "its sessions can't be seen" : used === 0 ? 'no other session yet' : `last activity ${Math.round((now - used) / MINUTE_MS)}m ago`;
-  const next = mine && nextAt ? ` Its ${nextLook(nextAt, now, status.timezone)}.` : '';
-  return `${who} is the heartbeat, every ${status.heartbeat.everyMinutes}m, skipping a wake when no other session in the home was active in that time (${activity}) and a look when nothing it reads changed. ${showing}.${next}${notesHint($.plugin.name, status.notes)}`;
+  const next = mine && nextAt ? ` Its ${nextWake(nextAt, now, status.timezone)}.` : '';
+  return `${who} is the heartbeat, every ${status.heartbeat.everyMinutes}m, skipping a wake when no other session in the home was active in that time (${activity}) and the tasks job when nothing it reads changed. ${showing}.${next}${notesHint($.plugin.name, status.notes)}`;
 }
 
 async function heartbeat($: EngineInterface, args: string): Promise<string> {
   const ask = parseAsk(args);
-  // A look the operator asks for, or a status check, also finds a look clock that stopped.
+  // A wake the operator asks for, or a status check, also finds a wake clock that stopped.
   if (ask.kind === 'status' || ask.kind === 'now') {
     await revive($);
   }
@@ -650,7 +650,7 @@ export const registerHeartbeat = (on: On): void => {
           {working ? (
             <Text color="magenta">{`◉ ${working}`}</Text>
           ) : state.nextAt ? (
-            <Text color={late ? 'yellow' : undefined} dimColor={!late}>{`○ ${nextLook(state.nextAt, now, zone)}`}</Text>
+            <Text color={late ? 'yellow' : undefined} dimColor={!late}>{`○ ${nextWake(state.nextAt, now, zone)}`}</Text>
           ) : null}
         </Box>
         <Box paddingLeft={3}>

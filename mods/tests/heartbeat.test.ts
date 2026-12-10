@@ -7,7 +7,7 @@ import {
   eventView,
   homeLensTools,
   isInside,
-  nextLook,
+  nextWake,
   parseBrief,
   parseRunBrief,
   newestStamp,
@@ -61,7 +61,7 @@ const runsOf = (host: FakeHost): string[] =>
 const ended = ($: Engine, answer: string, agentId: string | undefined = LOOK_ID, reason: 'answer' | 'error' = 'answer') =>
   $.turn.complete({ answer, durationMs: 0, isAborted: false, turnId: 't1', reason, ...(agentId ? { agentId } : {}) });
 
-// A session that ran /heartbeat, so it is the heartbeat from the clock's current time; the look it takes at once has
+// A session that ran /heartbeat, so it is the heartbeat from the clock's current time; the wake it takes at once has
 // ended quietly and is left out of what the test then counts.
 const bound = async ($: Engine, on: On, every = '') => {
   const context = heartbeatHost(on);
@@ -162,7 +162,7 @@ describe('the heartbeat', () => {
     expect(filled).toEqual(['half a thought']);
   });
 
-  test('the workspace titles cmux lists reach the look; a path-only title names no kind of work', () => {
+  test('the workspace titles cmux lists reach the tasks run; a path-only title names no kind of work', () => {
     const listed = [
       '  workspace:1  …/Documents/Agents/Nova',
       '* workspace:2  Agent Nova  [selected]',
@@ -286,7 +286,7 @@ describe('the heartbeat', () => {
     expect(heartbeatCalls(host)).toEqual([`heartbeat bind --owner=${TOKEN}`]);
     expect(host.status.heartbeat).toEqual({ owner: 'session-7@newer', everyMinutes: 15 });
     expect(host.toasts, 'said once, when it stopped').toEqual([
-      'Another session took over the heartbeat; this one stopped looking for proposals.'
+      'Another session took over the heartbeat; this one stopped running its jobs.'
     ]);
   });
 
@@ -295,7 +295,7 @@ describe('the heartbeat', () => {
     host.status.heartbeat = null;
     await host.clock.advance(3 * 55 * MINUTE);
     expect(runsOf(host)).toEqual([]);
-    expect(host.toasts).toEqual(['The heartbeat was turned off; this session stopped looking for proposals.']);
+    expect(host.toasts).toEqual(['The heartbeat was turned off; this session stopped running its jobs.']);
   });
 
   test("a turn in the heartbeat's own tab never holds a look, which runs in its own agent", async ($, on) => {
@@ -462,7 +462,7 @@ describe('the heartbeat', () => {
     expect(runsOf(host)).toEqual([LOOK]);
     expect((await run($, 'heartbeat', 'now')).text).toBe('The tasks job is already running; the band says when it ends.');
     expect((await run($, 'heartbeat', 'status')).text).toBe(
-      'This session is the heartbeat, every 55m, skipping a wake when no other session in the home was active in that time (last activity 0m ago) and a look when nothing it reads changed. 0 proposals showing. Its next look in 55m · 09:55.'
+      'This session is the heartbeat, every 55m, skipping a wake when no other session in the home was active in that time (last activity 0m ago) and the tasks job when nothing it reads changed. 0 proposals showing. Its next wake in 55m · 09:55.'
     );
   });
 });
@@ -576,7 +576,7 @@ describe('the tasks job on the wake', () => {
 });
 
 describe('heartbeat band', () => {
-  test('shows in the heartbeat session only, with its interval and next look', async ($, on) => {
+  test('shows in the heartbeat session only, with its interval and next wake', async ($, on) => {
     const { host } = heartbeatHost(on);
     await start($, host);
     expect(await drawnBand($)).not.toContain('Heartbeat');
@@ -585,7 +585,7 @@ describe('heartbeat band', () => {
     expect(await drawnBand($), 'the first look is under way').toContain('💓|Heartbeat|◉ running tasks… since 09:00|every 55m · 0 proposals showing');
     await ended($, QUIET);
     await host.clock.advance(5 * MINUTE);
-    expect(await drawnBand($), 'the countdown redraws each minute').toContain('○ next look in 50m · 09:55');
+    expect(await drawnBand($), 'the countdown redraws each minute').toContain('○ next wake in 50m · 09:55');
   });
 
   test('says what each tick did: a look by its closing line, a skip by its reason', async ($, on) => {
@@ -616,7 +616,7 @@ describe('heartbeat band', () => {
     expect(rebuilds(), 'an ordinary turn rebuilds nothing').toBe(1);
   });
 
-  test('a refresh wake rebuilds the dashboard once, after the look that follows it', async ($, on) => {
+  test('a refresh wake rebuilds the dashboard once, after the tasks run that follows it', async ($, on) => {
     const { host } = await bound($, on);
     const rebuilds = () => host.argv.filter((argv) => argv.slice(2).join(' ') === 'dashboard').length;
     const before = rebuilds();
@@ -652,14 +652,14 @@ describe('heartbeat band', () => {
 
   test('a look that never came is noticed by the redraw within minutes: it restarts the clock and the band says so', async ($, on) => {
     const { host } = await bound($, on);
-    // A tick that never finishes leaves the next look where it was, as a period the engine refused does.
+    // A tick that never finishes leaves the next wake where it was, as a period the engine refused does.
     host.hanging.push('heartbeat status --json');
     await host.clock.advance(55 * MINUTE);
     host.hanging.length = 0;
     expect(runsOf(host)).toEqual([]);
     await host.clock.advance(3 * MINUTE);
-    expect(runsOf(host), 'the redraw found the look overdue, and waits to see the machine stay awake').toEqual([]);
-    expect(await drawnBand($)).toContain('the look due 09:55 never came; the clock restarted');
+    expect(runsOf(host), 'the redraw found the wake overdue, and waits to see the machine stay awake').toEqual([]);
+    expect(await drawnBand($)).toContain('the wake due 09:55 never came; the clock restarted');
     await host.clock.advance(2 * MINUTE);
     expect(runsOf(host), 'two minutes on and still awake, it looks').toEqual([LOOK]);
     expect(
@@ -676,25 +676,25 @@ describe('heartbeat band', () => {
     const state = heartbeatState(on);
     const { host } = await bound($, on);
     await host.clock.advance(53 * MINUTE);
-    // The mock clock fires every timer on time, so the look is made late by moving when it was due.
+    // The mock clock fires every timer on time, so the wake is made late by moving when it was due.
     state.patch({ nextAt: host.clock.now() + MINUTE / 2 });
     await host.clock.advance(2 * MINUTE);
     expect(runsOf(host), 'due 90 seconds before its clock fired').toEqual([]);
     expect(cliCalls(host)).toContain('heartbeat status --json --late=2m');
     expect(await drawnBand($)).toContain('started late; waking once the machine stays awake');
-    // A failed /heartbeat off arms the clocks again, as a session start does; the look is still owed.
+    // A failed /heartbeat off arms the clocks again, as a session start does; the wake is still owed.
     host.failing.push('heartbeat off');
     await run($, 'heartbeat', 'off');
     await host.clock.advance(2 * MINUTE);
     expect(runsOf(host), 'two minutes on and still awake, it looks').toEqual([LOOK]);
   });
 
-  test('a wake from sleep ticks once, from the look clock, and calls nothing stopped', async ($, on) => {
+  test('a wake from sleep ticks once, from the wake clock, and calls nothing stopped', async ($, on) => {
     const state = heartbeatState(on);
     const redraw = redrawState(on);
     const { host } = await bound($, on);
     await host.clock.advance(53 * MINUTE);
-    // The mock clock fires every timer on time, so the sleep is made by moving when the look was due and the band last drew.
+    // The mock clock fires every timer on time, so the sleep is made by moving when the wake was due and the band last drew.
     state.patch({ nextAt: host.clock.now() - 3 * MINUTE });
     redraw.set(host.clock.now() - 50 * MINUTE);
     await host.clock.advance(2 * MINUTE);
@@ -711,7 +711,7 @@ describe('heartbeat band', () => {
     host.hanging.push('heartbeat status --json');
     await host.clock.advance(55 * MINUTE);
     host.hanging.length = 0;
-    // Past the two minutes that count as stalled, before the redraw's next look at it.
+    // Past the two minutes that count as stalled, before the redraw's next wake at it.
     await host.clock.advance(2.5 * MINUTE);
     expect(runsOf(host)).toEqual([]);
     await run($, 'heartbeat', 'status');
@@ -736,11 +736,11 @@ describe('heartbeat band', () => {
     expect(mark(0, 'Nothing earned a note this time.')).toBe('·');
   });
 
-  test('a next look the Mac slept through reads late', () => {
+  test('a next wake the Mac slept through reads late', () => {
     const due = Date.parse('2026-03-11T10:00:00+08:00');
-    expect(nextLook(due, due - 90 * MINUTE, 'Asia/Kuala_Lumpur')).toBe('next look in 1h 30m · 10:00');
-    expect(nextLook(due, due + MINUTE, 'Asia/Kuala_Lumpur')).toBe('next look now · 10:00');
-    expect(nextLook(due, due + 2 * MINUTE, 'Asia/Kuala_Lumpur')).toBe('next look was due 10:00');
+    expect(nextWake(due, due - 90 * MINUTE, 'Asia/Kuala_Lumpur')).toBe('next wake in 1h 30m · 10:00');
+    expect(nextWake(due, due + MINUTE, 'Asia/Kuala_Lumpur')).toBe('next wake now · 10:00');
+    expect(nextWake(due, due + 2 * MINUTE, 'Asia/Kuala_Lumpur')).toBe('next wake was due 10:00');
   });
 });
 
@@ -1064,7 +1064,7 @@ describe('brain refresh', () => {
     expect(runsOf(host)).toEqual([REFRESH]);
   });
 
-  test("the band says what the refresh and the look after it did, and how old the brain's refresh is", async ($, on) => {
+  test("the band says what the refresh and the tasks run after it did, and how old the brain's refresh is", async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;
     await host.clock.advance(55 * MINUTE);
@@ -1081,10 +1081,10 @@ describe('brain refresh', () => {
     expect(band).toMatch(/brain refreshed (1h|2h) ago/);
   });
 
-  test('a refresh that never finished is tried once more at the next look, then waits out its window', async ($, on) => {
+  test('a refresh that never finished is tried once more at the next wake, then waits out its window', async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;
-    // A refresh that fails leaves the brain's last refresh where it was, and the look after it still runs.
+    // A refresh that fails leaves the brain's last refresh where it was, and the tasks run after it still runs.
     const failedRefresh = async () => {
       await ended($, '', REFRESH_ID, 'error');
       await host.clock.settle();

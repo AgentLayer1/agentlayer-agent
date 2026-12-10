@@ -92,7 +92,7 @@ const bind = (args: readonly string[]): number => {
       ? ' It replaced an earlier heartbeat; if that session is still open, it stops at its next tick.'
       : '';
   const warm = minutes > 60 ? ' Over an hour apart, each wake pays to load the context again.' : '';
-  console.log(`This session is the heartbeat now: it looks for proposals every ${minutes} minutes.${from}${warm}`);
+  console.log(`This session is the heartbeat now: it wakes every ${minutes} minutes to run the home's responsibilities.${from}${warm}`);
   return 0;
 };
 

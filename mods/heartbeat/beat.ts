@@ -153,7 +153,7 @@ export const closingLine = (answer: string): string =>
     .at(-1) ?? '';
 
 /**
- * Whether a look is overdue by more than a minute, as when the Mac slept through it.
+ * Whether a wake is overdue by more than a minute, as when the Mac slept through it.
  */
 export const isLate = (nextAt: number, now: number): boolean => now - nextAt > MINUTE_MS;
 
@@ -161,15 +161,15 @@ const span = (minutes: number): string =>
   minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
 
 /**
- * When the next look comes: a countdown and its clock time, or when it was due once it is late.
+ * When the next wake comes: a countdown and its clock time, or when it was due once it is late.
  */
-export const nextLook = (nextAt: number, now: number, timeZone: string): string => {
+export const nextWake = (nextAt: number, now: number, timeZone: string): string => {
   const at = clockIn(nextAt, timeZone);
   if (isLate(nextAt, now)) {
-    return `next look was due ${at}`;
+    return `next wake was due ${at}`;
   }
   const minutes = Math.ceil((nextAt - now) / MINUTE_MS);
-  return minutes <= 1 ? `next look now · ${at}` : `next look in ${span(minutes)} · ${at}`;
+  return minutes <= 1 ? `next wake now · ${at}` : `next wake in ${span(minutes)} · ${at}`;
 };
 
 /**
