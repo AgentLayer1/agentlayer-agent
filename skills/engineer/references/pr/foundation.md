@@ -27,6 +27,9 @@ Parse the argument. Accepted: a PR number, a PR URL, a branch name, or nothing (
 | `--fresh` | Review only: ignore a prior review's scope and review the whole PR from scratch. The prior report is still read, superseded, and diffed into "Since last review" |
 | `--layer` | Stacked PR only: review just this layer's hunks instead of the whole stack from its edge |
 | `--repo owner/name` | Override the repo derived from the code path |
+| `--draft` | Replies and review: once the report is saved, put what the operator would paste on GitHub as their pending review ([Ending](#ending-the-closing-question-and-its-flags) → Drafting on GitHub). Nobody else sees it until they submit |
+| `--commit` | Replies only: commit each group of related fixes in the worktree with its suggested message, one command at a time (`git -C "<worktree>" add <paths>`, then `git -C "<worktree>" commit -m "<message>"`). Never pushes |
+| `--unattended` | Nobody is there to answer (a responsibility's run). Nothing is asked: each question the playbook would put to the operator becomes a line in the reply, and the closing question is skipped, the flags deciding instead. Offers that publish (a tests PR, a new description) are listed with their exact text, never made. A worktree the run made is kept and named, never torn down. Everything else runs in full |
 
 Call `github_pr_view`. Record: `author.login`, `headRefName`, `headRefOid`, `isCrossRepository`, `baseRefName`, `isDraft`, `state`, `additions`/`deletions`/`changedFiles`, `files`, `body`, `latestReviews`, `reviewDecision`, `mergeStateStatus`.
 
@@ -52,7 +55,13 @@ An explicit `review`, `replies`, or `walkthrough` argument wins over the inferen
 
    A comment is a candidate and context, never a fact. Every thread is checked at the head before the report gives it a state, and the lanes receive the list so they never file again what someone already raised (see [pr review](../playbooks/pr-review.md) → Step 3).
 
-Surface the result as a short **Prior context** block in the first response: the prior review if any (date, head, open count), and the thread counts by person and bot with any unanswered question named (or `No prior reviews or tasks reference this PR.`), then continue.
+6. **The session that built it** (replies only: a teammate's PR has no session of the operator's behind it, and a re-review has its prior review). The session that wrote the branch knows what the code doesn't: what the change is for, the constraints the operator gave it, the alternatives they dropped, what was left for later. A comment judged without that can "fix" a deliberate decision.
+   1. Skip it when this session is that session: its branch is the PR's `headRefName` and it made the commits.
+   2. Find it with the find-session skill's script, `bun "<skills folder>/find-session/scripts/find_session.ts" "<headRefName>" "#<n>" "pull/<n>" --scope all`, where `<skills folder>` is the absolute folder holding this skill's base directory (no `..`), and rank its matches by that skill's rules (the branch in the operator's own prompts and in `git_branches`, the session that did the work over the ones that mention it). Several sessions can share a branch; take each one that built on it, newest first.
+   3. Distill them with one lean `Agent` whose brief is each session's brain blocks (`blocks`, the compact part) and its transcript path for detail around the hits. It returns **How this branch was built**, under 40 lines: the intent, each decision with its reason, the constraints the operator stated, alternatives tried and dropped, and what was left for later, each with the turn it came from.
+   4. It feeds the judgement ([pr replies](../playbooks/pr-replies.md) step 4): a comment that would undo a recorded decision is not `accurate` on the code alone. Its reply gives the decision and its reason, or, when the reviewer's point may outweigh it, the thread goes to the operator as a question. No session found is not a failure: say so and judge on the code.
+
+Surface the result as a short **Prior context** block in the first response: the prior review if any (date, head, open count), and the thread counts by person and bot with any unanswered question named (or `No prior reviews or tasks reference this PR.`), plus, for replies, the sessions read by title and date (or `No session built this branch here.`), then continue.
 
 ## Step 2: Check out the head, then understand the change
 
@@ -111,16 +120,28 @@ Every gate lands in the report with its result and the reason. This is what turn
 
 A review and replies save as [PR report](report.md) → Writing it describes; the walkthrough saves its markdown report as its playbook shows.
 
+## Ending: the closing question and its flags
+
+After the report is saved, an interactive run ends on **one closing question** (AskUserQuestion, multi-select) whose options are the playbook's list (each playbook names its own), plus "Nothing, I'll paste". Each option runs exactly the steps its flag runs, so the question and the flags can't drift. A flag already given is done, not asked again. Under `--unattended` nothing is asked; the flags decide. Under `--quick`, only the options that need no worktree are offered.
+
+**Drafting on GitHub** (`--draft`, or its option):
+1. **Read where the draft stands.** `github_pr_comments` lists the operator's reviews with the commit each was written at (`commit.oid`). A pending review of theirs at an older head than `headRefOid` means the branch moved under an unsent draft: draft nothing, and say to submit or discard it first (a run never deletes or rewrites one; the operator may have edited it).
+2. **Map each paste text to its GitHub form.** A reply on an inline thread goes in `replies`, with the thread's `id` from `github_pr_comments` (match the thread by any of its comments' URLs). A review comment goes in `comments` on its anchor at the head (`path`, `line`, `startLine` for a range, `side: LEFT` for removed lines). A review's summary goes in `summary`. A conversation comment has no pending form: it stays paste text, named in the reply.
+3. **Call `github_review_draft` once per PR.** It adds to the operator's pending review, or starts one, and skips a thread already answered there; carry its `skipped` lines into the reply.
+4. **A reply about a fix reads as already pushed** ("Fixed in 9a1b2c3."): the operator pushes before they submit. The chat reply (or a run's report) says so: push, then submit.
+
 ## Teardown
 
 Only a worktree `setup_worktree` created in this session for a **teammate's** PR is ever removed, once its report is saved: `remove_worktree({ worktreePath, deleteBranch: !branchExists })`, with the values Step 2 kept. The operator's own branch is never torn down and never weighed for it: they keep working there. A worktree Step 2 found already checked out, or one that existed before this session, stays: someone may be working in it. A `pr-<n>-review` branch that existed before this session stays even when the worktree goes. Never pass `force`, so every safety gate holds: `remove_worktree` refuses on uncommitted changes and on commits no remote has, and `git branch -d` refuses a branch its upstream does not contain. A `blocked-*` or `failed` status, or a `branchDeleteError`, is final: whatever it held back stays, and the hand-back names the path and the reason. A follow-up question or a re-run recreates the worktree in one call.
+
+Under `--unattended` nothing is torn down: the worktree is named in the reply, and the next run (a re-review, say) reuses it.
 
 The outcome probes are files the review wrote, so they go first: delete exactly the paths the outcome agent returned, in the head and the base worktree, never a glob or a folder, then check `git -C "<worktree>" status --porcelain` is empty before calling `remove_worktree`. The base worktree is removed with the same call and the same rules as the head's. When the review offers a tests PR, the base worktree goes at once and the head worktree waits for the operator's answer: on a no, its probes are deleted as above and it goes too; on a yes, it goes once the tests branch is pushed and the worktree is switched back to the review branch, and while the push is still the operator's to run it stays, named with that reason in the hand-back. The tests branch itself is never deleted: the open PR lives on it.
 
 ## Boundaries
 
-- Never posts to GitHub or any chat or tracker surface: never comments, approves, requests changes, or resolves threads. One write is the title or description of the operator's own PR: show the current and the proposed text side by side, and call `github_pr_update` only after they approve it. The other is the tests PR below. A teammate's PR is never edited. Everything else the operator pastes.
-- Never commits or pushes. Fixes on the operator's branch stay in the working tree. The one exception is the **tests PR** a review offers ([pr review](../playbooks/pr-review.md) step 6): after the operator says yes to that offer, and only then, the review commits its probes on a new `<namespace>/pr-<n>-tests` branch, pushes that branch alone, and opens a PR from it into the author's branch with `github_pr_create`, which asks first. The yes covers that one branch, its one commit and its one PR; anything more asks again.
+- Never publishes to GitHub or any chat or tracker surface: never posts a comment, submits, approves, requests changes, or resolves threads. A pending review (`--draft`, or the closing question's yes) is the operator's own unsent draft: nobody else sees it until they submit it. One write is the title or description of the operator's own PR: show the current and the proposed text side by side, and call `github_pr_update` only after they approve it. The other is the tests PR below. A teammate's PR is never edited. Everything else the operator pastes.
+- Never pushes. Fixes on the operator's branch stay in the working tree unless `--commit` (or the closing question's yes) commits them there, unpushed. The one other exception is the **tests PR** a review offers ([pr review](../playbooks/pr-review.md) step 6): after the operator says yes to that offer, and only then, the review commits its probes on a new `<namespace>/pr-<n>-tests` branch, pushes that branch alone, and opens a PR from it into the author's branch with `github_pr_create`, which asks first. The yes covers that one branch, its one commit and its one PR; anything more asks again.
 - Never checks out or edits a teammate's branch. A review works on a throwaway operator-namespaced branch at the PR head, and the tests PR only proposes into the author's branch: the author decides whether it merges.
 - Never runs a command that spends money or targets production.
 - No PII or secrets in a report or a paste block. IDs only. Production evidence comes through `database_query` and is quoted as counts and IDs.

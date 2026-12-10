@@ -503,6 +503,7 @@
   const prState = (pr) => [
     pr.draft ? pill("", "draft") : null,
     pr.mergeable === "CONFLICTING" ? pill("bad", "conflicts with main") : null,
+    pr.drafted ? pill("warn", `${pr.drafted} drafted, submit on GitHub`) : null,
     !pr.mine && REVIEW[pr.review] ? pill(REVIEW[pr.review][1], REVIEW[pr.review][0]) : null,
     pr.reviewDecision === "APPROVED" ? pill("ok", "approved") : pr.reviewDecision === "CHANGES_REQUESTED" ? pill("warn", "changes requested") : null,
     pr.mine ? null : pill("", pr.author)
