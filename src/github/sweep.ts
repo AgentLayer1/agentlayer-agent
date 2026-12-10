@@ -33,13 +33,17 @@ interface ReviewNode extends CommentNode {
   submittedAt: string | null;
 }
 
+interface LastComment extends CommentNode {
+  pullRequestReview?: { state: string } | null;
+}
+
 interface ThreadNode {
   isResolved: boolean;
   isOutdated: boolean;
   path: string;
   line: number | null;
   authors: { nodes: { author: Actor | null }[] };
-  last: { nodes: CommentNode[] };
+  last: { nodes: LastComment[] };
 }
 
 interface Connection<Node> {
@@ -107,6 +111,8 @@ export interface SweepPr {
   issues: number[];
   review: ReviewState;
   owed: Owed[];
+  /** Threads whose last word is the operator's reply still sitting in their pending review: answered, not yet sent. */
+  drafted: number;
   /** On the operator's own PR, the checks failing on its head commit; empty when none fail or they can't be read. */
   failingChecks: { name: string; link: string }[];
 }
@@ -141,6 +147,7 @@ export interface SweepCounts {
   reviews: number;
   reReviews: number;
   pendingReviews: number;
+  drafted: number;
   conflicts: number;
 }
 
@@ -176,6 +183,13 @@ const owedFrom = (
   new: isNew(comment.createdAt, since),
   ...extra
 });
+
+const draftedThreads = (pr: PrNode, login: string): number =>
+  pr.reviewThreads.nodes.filter(
+    (thread) =>
+      !thread.isResolved &&
+      thread.last.nodes.some((last) => same(last.author, login) && last.pullRequestReview?.state === 'PENDING')
+  ).length;
 
 const latest = (stamps: string[]): string => stamps.reduce((max, stamp) => (stamp > max ? stamp : max), '');
 
@@ -274,6 +288,7 @@ const classifyPr = (node: PrNode, login: string, since: string | null): SweepPr 
     issues: referencedIssues(node),
     review: mine ? 'none' : reviewState(node, login),
     owed: [...threadOwed(node, login, mine, since), ...conversationOwed(node, login, mine, since)],
+    drafted: draftedThreads(node, login),
     failingChecks: []
   };
 };
@@ -346,12 +361,14 @@ export const tally = (sweep: Sweep): SweepCounts => {
     reviews: inReview('owed'),
     reReviews: inReview('re-review'),
     pendingReviews: inReview('pending'),
+    drafted: sweep.prs.reduce((sum, pr) => sum + pr.drafted, 0),
     conflicts: sweep.prs.filter((pr) => pr.mine && pr.mergeable === 'CONFLICTING').length
   };
 };
 
 const ACTOR = '{ __typename login }';
 const COMMENT = `{ author ${ACTOR} body createdAt url }`;
+const LAST_COMMENT = `{ author ${ACTOR} body createdAt url pullRequestReview { state } }`;
 
 // A thread needs only who took part plus its last comment in full, so long bot threads don't ship every body.
 const searchDocument = (fields: string): string => `
@@ -375,7 +392,7 @@ const PR_SEARCH = searchDocument(`... on PullRequest {
     nodes {
       isResolved isOutdated path line
       authors: comments(first: 40) { nodes { author ${ACTOR} } }
-      last: comments(last: 1) { nodes ${COMMENT} }
+      last: comments(last: 1) { nodes ${LAST_COMMENT} }
     }
   }
 }`);
@@ -499,7 +516,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_sweep',
     description:
-      "Everything on one repo waiting on the operator (read-only): their open PRs, PRs requesting their review, PRs and issues they're involved in, and open issues assigned to or opened by them. Each comes back with conflicts-with-main, review state (owed, re-review after a push, their own review left PENDING), the checks failing on their own PRs, and the comments they owe an answer to (unresolved threads where someone else spoke last, comments after their last one, mentions). With counts: true it returns only the numbers, never a comment's text. Login defaults to USER.md's GitHub login.",
+      "Everything on one repo waiting on the operator (read-only): their open PRs, PRs requesting their review, PRs and issues they're involved in, and open issues assigned to or opened by them. Each comes back with conflicts-with-main, review state (owed, re-review after a push, their own review left PENDING), the checks failing on their own PRs, the comments they owe an answer to (unresolved threads where someone else spoke last, comments after their last one, mentions), and `drafted`: threads already answered by a reply still sitting in their pending review, waiting for them to submit. With counts: true it returns only the numbers, never a comment's text. Login defaults to USER.md's GitHub login.",
     inputSchema: {
       ...repoField,
       login: z.string().optional().describe("The operator's GitHub login. Defaults to USER.md's **GitHub login:**."),

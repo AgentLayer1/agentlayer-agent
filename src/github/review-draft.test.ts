@@ -12,7 +12,13 @@ describe('github_review_draft', () => {
   const failing = join(scratch, 'fail-on');
   const preloadPath = process.env.PATH;
 
-  const pendingAnswer = (reviews: { id: string; login: string }[]): string =>
+  interface Drafted {
+    id: string;
+    login: string;
+    comments?: { path: string; line: number; body: string }[];
+    answers?: string[];
+  }
+  const pendingAnswer = (reviews: Drafted[]): string =>
     JSON.stringify({
       data: {
         viewer: { login: 'jane-doe' },
@@ -20,7 +26,12 @@ describe('github_review_draft', () => {
           pullRequest: {
             id: 'PR_1',
             url: 'https://github.com/acme/app/pull/12',
-            reviews: { nodes: reviews.map(({ id, login }) => ({ id, author: { login } })) }
+            reviews: { nodes: reviews.map(({ id, login, comments = [] }) => ({ id, author: { login }, comments: { nodes: comments } })) },
+            reviewThreads: {
+              nodes: reviews.flatMap(({ login, answers = [] }) =>
+                answers.map((id) => ({ id, comments: { nodes: [{ author: { login }, pullRequestReview: { state: 'PENDING' } }] } }))
+              )
+            }
           }
         }
       }
@@ -91,6 +102,14 @@ describe('github_review_draft', () => {
     await draftReview({ repo: 'acme/app', number: 12, comments: [comment] });
     expect(calls().some((call) => call.includes('R_theirs'))).toBe(false);
     expect(started()).toBe(true);
+  });
+
+  test('a thread already answered in the pending review, or a comment already in it, is not drafted again', async () => {
+    writeFileSync(pending, pendingAnswer([{ id: 'R_mine', login: 'jane-doe', comments: [comment], answers: ['PRRT_9'] }]));
+    const result = await draftReview({ repo: 'acme/app', number: 12, comments: [comment], replies: [reply] });
+    expect(result).toMatchObject({ review: 'R_mine', comments: 0, replies: 0 });
+    expect(result.skipped).toHaveLength(2);
+    expect(calls().filter((call) => call.includes('mutation'))).toEqual([]);
   });
 
   test('a failure says how many went in before it', async () => {

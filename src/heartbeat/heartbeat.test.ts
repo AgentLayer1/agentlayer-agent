@@ -294,7 +294,7 @@ test("a look's fingerprint holds while nothing it reads changes, and moves when 
   }));
 
 test('the brief counts what waits in a repo with numbers only, own PRs failing CI included, and says when there is nothing', () => {
-  const counts = { replies: 2, newReplies: 1, fromBots: 0, reviews: 1, reReviews: 0, pendingReviews: 0, conflicts: 0 };
+  const counts = { replies: 2, newReplies: 1, fromBots: 0, reviews: 1, reReviews: 0, pendingReviews: 0, drafted: 0, conflicts: 0 };
   const quiet = { ...counts, replies: 0, newReplies: 0, reviews: 0 };
   const prompt = lookBrief({
     now: new Date('2026-03-10T09:00:00+08:00'),
@@ -336,6 +336,7 @@ test("only the operator's own PRs get their checks read, and a failing one is co
       issues: [],
       review: 'none' as const,
       owed: [],
+      drafted: 0,
       failingChecks
     });
     const swept = spyOn(sweep, 'sweepRepo').mockResolvedValue({

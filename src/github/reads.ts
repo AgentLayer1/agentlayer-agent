@@ -565,7 +565,7 @@ query($owner: String!, $name: String!, $number: Int!) {
       }
       reviews(first: 100) {
         pageInfo { hasNextPage }
-        nodes { author { login } state body submittedAt url }
+        nodes { author { login } state body submittedAt url commit { oid } }
       }
       reviewThreads(first: 100) {
         pageInfo { hasNextPage }
@@ -761,7 +761,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_pr_comments',
     description:
-      'Every comment on a pull request (read-only): inline review threads with their file/line anchor and resolved + outdated state, review submission bodies, and top-level conversation comments. github_pr_view carries only the conversation half, so this is the tool for reading an actual review.',
+      'Every comment on a pull request (read-only): inline review threads with their file/line anchor and resolved + outdated state, review submission bodies with the head commit each was written at (a pending one included), and top-level conversation comments. github_pr_view carries only the conversation half, so this is the tool for reading an actual review.',
     inputSchema: { ...repoField, ...prNumberField },
     handler: async ({ repo, number }) => {
       const target = await resolveRepo(repo);

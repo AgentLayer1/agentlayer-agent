@@ -53,6 +53,7 @@ const COUNT_WORDS: readonly (readonly [keyof SweepCounts, string])[] = [
   ['reviews', 'reviews asked'],
   ['reReviews', 're-reviews after a push'],
   ['pendingReviews', 'own reviews left pending'],
+  ['drafted', 'replies drafted, not yet submitted'],
   ['conflicts', 'own PRs in conflict']
 ];
 

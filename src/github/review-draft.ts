@@ -23,7 +23,12 @@ query PendingReview($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       id
       url
-      reviews(states: [PENDING], first: 10) { nodes { id author { login } } }
+      reviews(states: [PENDING], first: 10) {
+        nodes { id author { login } comments(first: 100) { nodes { path line body } } }
+      }
+      reviewThreads(first: 100) {
+        nodes { id comments(last: 20) { nodes { author { login } pullRequestReview { state } } } }
+      }
     }
   }
 }`;
@@ -60,7 +65,30 @@ const pendingSchema = z.object({
       pullRequest: z.object({
         id: z.string(),
         url: z.string(),
-        reviews: z.object({ nodes: z.array(z.object({ id: z.string(), author: z.object({ login: z.string() }).nullable() })) })
+        reviews: z.object({
+          nodes: z.array(
+            z.object({
+              id: z.string(),
+              author: z.object({ login: z.string() }).nullable(),
+              comments: z.object({ nodes: z.array(z.object({ path: z.string(), line: z.number().nullable(), body: z.string() })) })
+            })
+          )
+        }),
+        reviewThreads: z.object({
+          nodes: z.array(
+            z.object({
+              id: z.string(),
+              comments: z.object({
+                nodes: z.array(
+                  z.object({
+                    author: z.object({ login: z.string() }).nullable(),
+                    pullRequestReview: z.object({ state: z.string() }).nullable()
+                  })
+                )
+              })
+            })
+          )
+        })
       })
     })
   })
@@ -104,20 +132,44 @@ interface Draft {
   replies?: readonly Reply[];
 }
 
+interface PendingReview {
+  id: string;
+  url: string;
+  started: boolean;
+  /** Threads already carrying a pending reply of the viewer's, and the comments already in the draft, as `path:line:body`. */
+  answered: ReadonlySet<string>;
+  drafted: ReadonlySet<string>;
+}
+
+const commentKey = (path: string, line: number | null, body: string): string => `${path}:${line ?? ''}:${body.trim()}`;
+
 /** The viewer's pending review on the PR, started when there is none, so a second call adds to the same draft. */
-const pendingReview = async (target: string, number: number, summary: string | undefined): Promise<{ id: string; url: string; started: boolean }> => {
+const pendingReview = async (target: string, number: number, summary: string | undefined): Promise<PendingReview> => {
   const [owner, name] = target.split('/');
   const { data } = pendingSchema.parse(await graphql(target, PENDING_QUERY, { owner, name, number }));
   const pull = data.repository.pullRequest;
-  const mine = pull.reviews.nodes.find((review) => review.author?.login.toLowerCase() === data.viewer.login.toLowerCase());
+  const isViewer = (author: { login: string } | null): boolean => author?.login.toLowerCase() === data.viewer.login.toLowerCase();
+  const answered = new Set(
+    pull.reviewThreads.nodes
+      .filter((thread) => thread.comments.nodes.some((comment) => isViewer(comment.author) && comment.pullRequestReview?.state === 'PENDING'))
+      .map((thread) => thread.id)
+  );
+  const mine = pull.reviews.nodes.find((review) => isViewer(review.author));
   if (mine) {
     if (summary !== undefined) {
       await graphql(target, SET_SUMMARY, { pullRequestReviewId: mine.id, body: summary });
     }
-    return { id: mine.id, url: pull.url, started: false };
+    const drafted = new Set(mine.comments.nodes.map((comment) => commentKey(comment.path, comment.line, comment.body)));
+    return { id: mine.id, url: pull.url, started: false, answered, drafted };
   }
   const started = await graphql(target, START_REVIEW, { pullRequestId: pull.id, body: summary });
-  return { id: idAt(started, ['data', 'addPullRequestReview', 'pullRequestReview', 'id']), url: pull.url, started: true };
+  return {
+    id: idAt(started, ['data', 'addPullRequestReview', 'pullRequestReview', 'id']),
+    url: pull.url,
+    started: true,
+    answered,
+    drafted: new Set()
+  };
 };
 
 export const draftReview = async ({ repo, number, summary, comments = [], replies = [] }: Draft) => {
@@ -126,8 +178,11 @@ export const draftReview = async ({ repo, number, summary, comments = [], replie
   }
   const target = await resolveRepo(repo);
   const review = await pendingReview(target, number, summary);
+  // A thread already answered in the pending review, or a comment already in it, is left as it is: two drafts never stack.
+  const newComments = comments.filter((comment) => !review.drafted.has(commentKey(comment.path, comment.line, comment.body)));
+  const newReplies = replies.filter((reply) => !review.answered.has(reply.threadId));
   const steps = [
-    ...comments.map((comment) => ({
+    ...newComments.map((comment) => ({
       what: `The comment on ${comment.path}:${comment.line}`,
       send: async () =>
         idAt(
@@ -142,7 +197,7 @@ export const draftReview = async ({ repo, number, summary, comments = [], replie
           ['data', 'addPullRequestReviewThread', 'thread', 'id']
         )
     })),
-    ...replies.map((reply) => ({
+    ...newReplies.map((reply) => ({
       what: `The reply on thread ${reply.threadId}`,
       send: async () =>
         idAt(
@@ -170,8 +225,14 @@ export const draftReview = async ({ repo, number, summary, comments = [], replie
     url: review.url,
     review: review.id,
     started: review.started,
-    comments: comments.length,
-    replies: replies.length,
+    comments: newComments.length,
+    replies: newReplies.length,
+    skipped: [
+      ...replies.filter((reply) => review.answered.has(reply.threadId)).map((reply) => `thread ${reply.threadId}: your pending reply is already there`),
+      ...comments
+        .filter((comment) => review.drafted.has(commentKey(comment.path, comment.line, comment.body)))
+        .map((comment) => `${comment.path}:${comment.line}: the same comment is already in your pending review`)
+    ],
     note: 'Pending: only you can see it. Open the PR on GitHub, read it through, and submit the review when it says what you mean.'
   };
 };
@@ -180,7 +241,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_review_draft',
     description:
-      "Draft a review on a pull request as your pending review on GitHub: comments on lines of the diff, replies on existing review threads (thread ids from github_pr_comments), and a summary. A pending review is seen by you alone until you submit it on GitHub; this tool never submits, approves or requests changes. A second call adds to the same pending review, and a summary replaces the pending one's. Before replying on a thread, check github_pr_comments for a PENDING reply of yours already there.",
+      "Draft a review on a pull request as your pending review on GitHub: comments on lines of the diff, replies on existing review threads (thread ids from github_pr_comments), and a summary. A pending review is seen by you alone until you submit it on GitHub; this tool never submits, approves or requests changes. A second call adds to the same pending review, and a summary replaces the pending one's. A reply on a thread that already holds your pending reply, or a comment already in the draft, is skipped and listed in `skipped`, so drafts never stack.",
     inputSchema: {
       ...repoField,
       number: z.number().int().positive().describe('Pull request number.'),
