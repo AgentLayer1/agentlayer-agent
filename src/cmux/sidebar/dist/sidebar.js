@@ -1249,8 +1249,8 @@ var card2 = ({ entry, item }, showAgent) => {
     ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
     ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : [],
     ...heartbeatActions(entry, [
-      ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }],
-      { label: item.isPaused ? "Resume" : "Pause", command: () => `/responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
+      ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/heartbeat responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }],
+      { label: item.isPaused ? "Resume" : "Pause", command: () => `/heartbeat responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
     ])
   ]), color);
 };

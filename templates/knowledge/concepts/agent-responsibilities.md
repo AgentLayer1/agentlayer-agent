@@ -54,7 +54,7 @@ Agents already take on responsibilities without saying so. With nothing written 
 
 ## In your agent
 
-Some of your agent's recurring jobs are responsibilities in part. Where the heartbeat runs, its proposals and notes have a cadence and a rule for staying quiet. A helpdesk queue profile (`projects/<slug>/helpdesk.md`) is the closest full match: it holds the schedule, the routines, and which writes go ahead unasked versus wait for a yes. What none of them write down is the key result, the term and the last verified run, and nothing lists every job the agent owns in one place. Briefings and goals run when asked, so they're tasks.
+Your agent keeps them as files, one per responsibility in `extensions/responsibilities/`, each the agreement above: what it owns, its schedule, when it speaks, what it may read and do, its done-when and its review date. The heartbeat runs them; its own jobs (keeping your tasks proposed, scouting for notes) are responsibilities too. The `responsibilities` skill takes one on with you (an interview, a hand-run pilot with the empty case, then a pilot whose first unattended run reaches you), suggests the ones worth taking on from your own work, and runs the inventory and reset prompts. You see them all in one place: `/heartbeat responsibilities` in any session, the dashboard's Heartbeats page, and the cmux sidebar. Briefings and goals run when asked, so they're tasks.
 
 ## See also
 

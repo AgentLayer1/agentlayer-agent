@@ -40,6 +40,7 @@ import {
 } from './beat';
 
 import { note, runCli, workspacesNow } from './clock';
+import { responsibilitiesCommand } from '../responsibilities/responsibilities';
 import {
   armDue,
   runOnWake,
@@ -461,6 +462,9 @@ async function describe($: EngineInterface): Promise<string> {
 
 async function heartbeat($: EngineInterface, args: string): Promise<string> {
   const ask = parseAsk(args);
+  if (ask.kind === 'responsibilities') {
+    return (await responsibilitiesCommand($, ask.args)).text ?? '';
+  }
   // A wake the operator asks for, or a status check, also finds a wake clock that stopped.
   if (ask.kind === 'status' || ask.kind === 'now') {
     await revive($);
@@ -575,7 +579,11 @@ export const registerHeartbeat = (on: On): void => {
     return { text: decision ? await decide($, decision) : USAGE };
   });
 
-  on('command.run', { command: 'heartbeat' }, async ($, e) => ({ text: await heartbeat($, e.args) }));
+  // `/heartbeat responsibilities …` opens the pane on what the heartbeat runs, or runs, pauses or resumes one.
+  on('command.run', { command: 'heartbeat' }, async ($, e) => {
+    const ask = parseAsk(e.args);
+    return ask.kind === 'responsibilities' ? responsibilitiesCommand($, ask.args) : { text: await heartbeat($, e.args) };
+  });
 
   // A note the session sends lands in its scrollback as a notice the model never reads; the heartbeat's band counts it.
   on('tool.call', { tool: /__note_add$/ }, async ($, e, next) => {

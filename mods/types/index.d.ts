@@ -277,7 +277,7 @@ export interface PaneCard {
   files: string[];
 }
 
-/** The /responsibilities pane: the cards it last read, the one shown ('' for the list), and a line it says. */
+/** The responsibilities pane (/heartbeat responsibilities): the cards it last read, the one shown ('' for the list), and a line it says. */
 export interface ResponsibilityPane {
   card: string;
   cards: PaneCard[];

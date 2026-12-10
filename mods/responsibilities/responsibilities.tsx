@@ -3,7 +3,6 @@ import type { EngineInterface, On } from 'claude-code';
 
 import { LANE_LABEL, LANE_ORDER, type Group } from '../shared/lanes';
 import { armDue } from '../heartbeat/responsibilities';
-import { RESPONSIBILITIES_FEATURE } from '../shared/catalog';
 import { cliArgv, cliError } from '../shared/cli';
 import type { PaneCard, ResponsibilityPane } from '../types';
 
@@ -158,12 +157,13 @@ async function talk($: EngineInterface, name: string): Promise<void> {
   await $.prompt.fill({ text: `About the ${name} responsibility: `, mode: 'replace' });
 }
 
-async function command($: EngineInterface, args: string): Promise<{ text?: string }> {
+/** What `/heartbeat responsibilities …` does: opens the pane, on one job by name or prefix, or runs, pauses or resumes one. */
+export async function responsibilitiesCommand($: EngineInterface, args: string): Promise<{ text?: string }> {
   const [first = '', ...rest] = args.trim().split(/\s+/);
   const verb = VERBS.find((item) => item === first);
   if (verb) {
     const name = rest.join(' ');
-    return { text: name ? await act($, verb, name) : `Usage: /responsibilities ${verb} <name>` };
+    return { text: name ? await act($, verb, name) : `Usage: /heartbeat responsibilities ${verb} <name>` };
   }
   if (first === 'reload') {
     await runCli($, ['responsibility', 'reload']).catch(() => '');
@@ -179,13 +179,6 @@ async function command($: EngineInterface, args: string): Promise<{ text?: strin
 }
 
 export const registerResponsibilities = (on: On): void => {
-  on('session.start', { isInteractive: true }, async ($, e, next) => {
-    await Promise.all(RESPONSIBILITIES_FEATURE.commands.map((item) => $.command.register(item)));
-    return next(e);
-  });
-
-  on('command.run', { command: 'responsibilities' }, async ($, e) => command($, e.args));
-
   on('ui.close', { id: PANE }, async ($, e, next) => {
     watching?.cancel();
     watching = undefined;

@@ -170,9 +170,9 @@ run('the heartbeats button swaps the sessions for every job, each card open, wha
   expect(texts, 'a proposed one stays on the dashboard').not.toContain('Draft the release notes');
   expect(sidebar.tap('Run now')?.params, 'only the one the clock runs has Run now').toMatchObject({
     surface_id: 'w-nova-s2-surface',
-    text: '/responsibilities run pr-reviews\n'
+    text: '/heartbeat responsibilities run pr-reviews\n'
   });
-  expect(sidebar.tap('Resume')?.params).toMatchObject({ text: '/responsibilities resume pr-replies\n' });
+  expect(sidebar.tap('Resume')?.params).toMatchObject({ text: '/heartbeat responsibilities resume pr-replies\n' });
   sidebar.tap('Heartbeats');
   expect(sidebar.visibleTexts(), 'Heartbeats again keeps them').toContain('Keep the tasks moving');
   sidebar.tap('Sessions');
@@ -187,7 +187,7 @@ run('the heartbeats search narrows the cards', () => {
   const texts = sidebar.visibleTexts();
   expect(texts).toContain('Review my teammates’ PRs');
   expect(texts).not.toContain('Keep the tasks moving');
-  expect(sidebar.tap('Pause')?.params).toMatchObject({ text: '/responsibilities pause pr-reviews\n' });
+  expect(sidebar.tap('Pause')?.params).toMatchObject({ text: '/heartbeat responsibilities pause pr-reviews\n' });
 });
 
 run('a heartbeat tab whose Claude has ended or gone offers a new heartbeat, and no buttons', () => {

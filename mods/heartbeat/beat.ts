@@ -58,12 +58,19 @@ type HeartbeatAsk =
   | { kind: 'off' }
   | { kind: 'now' }
   | { kind: 'scout' }
-  | { kind: 'status' };
+  | { kind: 'status' }
+  | { kind: 'responsibilities'; args: string };
+
+const RESPONSIBILITIES = /^responsibilities(?:\s+(.*))?$/s;
 
 export const parseAsk = (args: string): HeartbeatAsk => {
   const text = args.trim();
   if (text === 'off' || text === 'now' || text === 'scout' || text === 'status') {
     return { kind: text };
+  }
+  const responsibilities = RESPONSIBILITIES.exec(text);
+  if (responsibilities) {
+    return { kind: 'responsibilities', args: responsibilities[1] ?? '' };
   }
   return { kind: 'bind', every: text };
 };

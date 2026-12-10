@@ -1,0 +1,35 @@
+# New: take a responsibility on
+
+One session, open until the operator approves. Nothing is saved until step 5.
+
+## 1. Overlap
+
+`responsibility_status`. If one already owns this outcome, offer to change it instead ([review](review.md), its talk step). If what's asked ends once done, it's a task: say so and stop.
+
+## 2. Round one (AskUserQuestion)
+
+- **What it owns:** the outcome in one line, as the operator would check it ("every overdue P1 task has a next step proposed"), not the activity.
+- **How often:** `every 2h`, a cron (`0 8 * * 1-5`), or a **short job** that ends within 14 days (a watch on one thing: a release, a reply, a renewal).
+- **When they hear from it** (`engage`): only when something changed, only when it needs them, or every run.
+
+## 3. Round two
+
+- **What it reads** (`tools`): the fewest that do the job. Its host tools may only read; it writes only its reports, scratch, and paths named in `writes`.
+- **Commands** it runs, by prefix (a repo's test command, a plugin script as `bun <plugin root>/…`).
+- **Settings** it reads as plain keys (`repos: [acme/web]`, a project slug), **done-when** (how a run knows it's finished), and a **review date** (a month out is a good default).
+- **Grants**, only for an outward action the job can't do without (a commit in its own worktree, a drafted GitHub review): ask each one alone, saying what it lets the job do unattended, and apply it with `responsibility_grant` after the operator's yes.
+
+For shape, read a shipped pair: `<plugin root>/responsibilities/pr-replies.md` and `pr-reviews.md`. They show settings for repos, grants as concrete capabilities, `waiting` for a thing outside versus `needs-you` for a decision, a playbook doing the deep work through its own subagents, and a cap on items per run.
+
+## 4. Pilot by hand
+
+Write the instructions as the job's body: what to check, what to do, what to leave for the operator, and the closing line (`quiet:` · `changed:` · `waiting:` · `needs-you:`). Then, in this session, with only the tools it declared:
+
+1. Run it once on a real input. Show what it would have done and its closing line.
+2. Run it on an empty or ambiguous input. It must end `quiet:`. If it invents work, tighten the instructions and run both again.
+
+Show the operator both runs and the agreement in their words; ask to save.
+
+## 5. Save
+
+`responsibility_write` with the agreement and the body, `status: pilot`, and `session` set to this session's id. A short job instead: `short: true`, `status: active`, `until` within 14 days, no grants. Then tell them, in one line, when it first runs and that its first unattended run will reach them whatever it finds.

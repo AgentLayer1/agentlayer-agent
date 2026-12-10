@@ -36,9 +36,9 @@ const texts = async ($: Engine): Promise<string> => {
 };
 
 describe('the responsibilities pane', () => {
-  test('/responsibilities opens a pane on every job, by lane, with no model turn', async ($, on) => {
+  test('/heartbeat responsibilities opens a pane on every job, by lane, with no model turn', async ($, on) => {
     const host = fakeHost(on, machine({ paneCards: CARDS }));
-    expect(await run($, 'responsibilities')).toEqual({});
+    expect(await run($, 'heartbeat', 'responsibilities')).toEqual({});
     expect(host.panes).toEqual(['responsibilities']);
     const drawn = await texts($);
     expect(drawn).toStartWith('Jobs the heartbeat keeps doing for you, on their own.|No heartbeat is running: /heartbeat in one tab starts it.');
@@ -49,7 +49,7 @@ describe('the responsibilities pane', () => {
 
   test('a name or a prefix opens its card, plain first, the tools and grants behind Details; Back goes to the list', async ($, on) => {
     fakeHost(on, machine({ paneCards: CARDS }));
-    await run($, 'responsibilities', 'pr-rev');
+    await run($, 'heartbeat', 'responsibilities pr-rev');
     const drawn = await texts($);
     expect(drawn).toContain('Own pr-reviews|Waiting · pr-reviews|pr-reviews is kept|now|waiting on CI on #214');
     expect(drawn).not.toContain('github_review_draft');
@@ -65,7 +65,7 @@ describe('the responsibilities pane', () => {
 
   test('a prefix that names two opens the list and says so', async ($, on) => {
     fakeHost(on, machine({ paneCards: CARDS }));
-    await run($, 'responsibilities', 'pr');
+    await run($, 'heartbeat', 'responsibilities pr');
     expect(await texts($)).toContain('No single responsibility matches "pr".');
   });
 
@@ -76,7 +76,7 @@ describe('the responsibilities pane', () => {
       filled.push(e.text);
       return { isFilled: true, text: e.text, cursor: e.text.length };
     });
-    await run($, 'responsibilities', 'pr-reviews');
+    await run($, 'heartbeat', 'responsibilities pr-reviews');
     const ui = await $.ui.mount(PANE);
     await ui.press({ key: 'resp:run' });
     await ui.press({ key: 'resp:talk' });
@@ -84,7 +84,7 @@ describe('the responsibilities pane', () => {
     expect(host.argv.map((argv) => argv.slice(2).join(' '))).toContain('responsibility run pr-reviews');
     expect(filled).toContain('About the pr-reviews responsibility: ');
     expect(await texts($)).toContain('Asked the heartbeat to run pr-reviews');
-    await run($, 'responsibilities', 'tasks');
+    await run($, 'heartbeat', 'responsibilities tasks');
     const tasks = await $.ui.mount(PANE);
     expect(await tasks.find({ type: 'Button', key: 'resp:run' })).toBeUndefined();
     await tasks.unmount();
@@ -92,13 +92,13 @@ describe('the responsibilities pane', () => {
 
   test('run, pause and resume work from the prompt too, in a line', async ($, on) => {
     fakeHost(on, machine({ paneCards: CARDS }));
-    expect((await run($, 'responsibilities', 'pause pr-reviews')).text).toBe('pr-reviews is paused.');
-    expect((await run($, 'responsibilities', 'run')).text).toBe('Usage: /responsibilities run <name>');
+    expect((await run($, 'heartbeat', 'responsibilities pause pr-reviews')).text).toBe('pr-reviews is paused.');
+    expect((await run($, 'heartbeat', 'responsibilities run')).text).toBe('Usage: /heartbeat responsibilities run <name>');
   });
 
   test('the open pane reloads when the ledger changes, and only then', async ($, on) => {
     const host = fakeHost(on, machine({ paneCards: CARDS, ledgerChangedAt: 1 }));
-    await run($, 'responsibilities');
+    await run($, 'heartbeat', 'responsibilities');
     const lists = () => host.argv.filter((argv) => argv.slice(2).join(' ') === 'responsibility list --json').length;
     const before = lists();
     await host.clock.advance(6_000);

@@ -1,12 +1,10 @@
 ---
 name: seed
 description: >
-  Hand this agent to a teammate, or take one on. Export builds a seed bundle, a zip another fresh
-  agent home imports to inherit this agent's persona and setup (name, SOUL, curated manual, chosen
-  concepts, project READMEs, custom skills, MCP servers, packs) while everything personal stays
-  behind: an interview builds the manifest, then a per-file review gate runs before anything is
-  zipped. Import overlays a bundle onto this home with a dry run first and
-  ends with the credential checklist. One-shot fork, not ongoing sync. Triggers on "export the agent
+  Hand this agent to a teammate, or take one on. Export zips its persona and setup (manual, chosen
+  concepts, project READMEs, custom skills, MCP servers, packs) for a fresh home to import, everything
+  personal left behind, after an interview and a per-file review. Import overlays a bundle with a dry
+  run first, then the credential checklist. One-shot, not a sync. Triggers on "export the agent
   for <teammate>", "make a seed bundle", "get my team on this agent", "import this seed", "apply the
   bundle from <teammate>", a *-seed.zip handed over, or /seed.
 allowed-tools: mcp__plugin_agentlayer_agent__seed_scan, mcp__plugin_agentlayer_agent__seed_export, mcp__plugin_agentlayer_agent__seed_import, mcp__plugin_agentlayer_agent__codex_setup, AskUserQuestion, Read, Bash(ls *), Bash(cat *), Bash(grep *), Bash(test *)

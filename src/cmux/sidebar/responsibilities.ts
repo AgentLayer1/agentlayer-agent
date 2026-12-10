@@ -50,8 +50,8 @@ const card = ({ entry, item }: Placed, showAgent: boolean) => {
       ...heartbeatActions(entry, [
         ...(item.isHeartbeatJob || item.isPaused
           ? []
-          : [{ label: 'Run now', command: () => `/responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }]),
-        { label: item.isPaused ? 'Resume' : 'Pause', command: () => `/responsibilities ${item.isPaused ? 'resume' : 'pause'} ${item.name}` }
+          : [{ label: 'Run now', command: () => `/heartbeat responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }]),
+        { label: item.isPaused ? 'Resume' : 'Pause', command: () => `/heartbeat responsibilities ${item.isPaused ? 'resume' : 'pause'} ${item.name}` }
       ])
     ]),
     color
@@ -69,7 +69,7 @@ export const hasHeartbeats = (scope: () => string | undefined): boolean => {
 /**
  * The Manager's heartbeats shelf: every responsibility on duty or paused for the agent `scope` names (or every joined
  * one), each card open, what's next first, narrowed by what's typed in the search row. A button types
- * `/responsibilities <verb> <name>` into that agent's heartbeat.
+ * `/heartbeat responsibilities <verb> <name>` into that agent's heartbeat.
  */
 export const heartbeatsShelf = (scope: () => string | undefined) => (query: () => string) => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);

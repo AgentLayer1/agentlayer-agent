@@ -1,0 +1,27 @@
+# Review: what's running, and what to change
+
+## Inventory
+
+Ask first, then compare: "What do you think I'm keeping an eye on for you?" Then `responsibility_status` and lay the two side by side, one line per job: what it owns, when it runs, when they last heard from it.
+
+Flag, each with its evidence from the card:
+
+- **Missing:** something they believe runs that no job owns (offer [new](new.md)).
+- **Overlap:** two jobs owning the same outcome.
+- **Never ran, or quiet for weeks:** a job that fires with nothing to do is noise; one that never started has a cause in its last line.
+- **Review due or past its end:** the card says so.
+- **Stuck waiting:** `waiting` on the same thing past its stale-after.
+
+For each flagged job ask what to do (AskUserQuestion): keep, change, pause, or retire.
+
+## Change one (talk)
+
+When the operator opens with "About the `<name>` responsibility:" or picks change: read its card, ask what should be different, and apply it with one `responsibility_write` (keys, settings, or a new body). A new grant goes through `responsibility_grant`. A change to what it does, not just when, gets the [new](new.md) pilot again before it runs unattended: set it back to `pilot`.
+
+## Retire
+
+`responsibility_write` with `status: retired`. Its file stays and its history with it; it never runs again until proposed anew.
+
+## Reset
+
+"Pause everything": confirm once, then pause every `active` and `pilot` job, one `responsibility_write` each. The files, history and brain stay; only the running stops. End with what was paused and anything that refused, with its reason.

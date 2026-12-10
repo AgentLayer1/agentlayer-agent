@@ -1,0 +1,30 @@
+---
+name: responsibilities
+description: Ongoing jobs the heartbeat runs on its own. Take one on (interview, hand-run pilot), suggest some from the home's work, or review what runs. Triggers on "take this on", "keep an eye on", "what could you take on", "what are you keeping an eye on", "pause everything", "About the <name> responsibility:". A one-off is a task.
+allowed-tools: AskUserQuestion, Read, Grep, Glob, mcp__plugin_agentlayer_agent__responsibility_status, mcp__plugin_agentlayer_agent__responsibility_write, mcp__plugin_agentlayer_agent__responsibility_grant, mcp__plugin_agentlayer_agent__task_query, mcp__plugin_agentlayer_agent__task_get
+---
+
+# Responsibilities
+
+A responsibility is an outcome the agent owns over time ("every PR review comment on my PRs gets a verified answer"), run by the heartbeat on a schedule and judged by a done-when, not a to-do that ends. Each is one file in `extensions/responsibilities/<name>.md` (the home's) over the plugin's and team plugins' files; its state is the heartbeat's. Read and change them only through the tools below, never by editing state.
+
+**Plugin root:** `${CLAUDE_PLUGIN_ROOT}`. The playbooks call it `<plugin root>`.
+
+## Pick the mode
+
+| The operator says | Do |
+|---|---|
+| "take this on", "keep an eye on X", "every morning check Y", a pasted job | [new](references/new.md) |
+| "what could you take on for me?", "what should you be watching?" | [suggest](references/suggest.md) |
+| "what are you keeping an eye on?", "review my responsibilities", "About the `<name>` responsibility:", "pause everything" | [review](references/review.md) |
+| "pause / resume / retire `<name>`" | `responsibility_write` with `set: { status: paused \| active \| retired }`; resuming a job with no review date sets `pilot`. Say what changed in one line |
+| "run `<name>` now" | `/heartbeat responsibilities run <name>` (in the heartbeat's own tab it starts at once). A job the heartbeat runs on its own wake (`tasks`, `scout`) runs with `/heartbeat now` |
+| "show me what you're running" | `/heartbeat responsibilities` opens the pane, in any session |
+| One thing to do once | Not a responsibility: hand it to a task, and say why |
+
+## Rules every mode keeps
+
+- **Look for overlap first.** `responsibility_status` lists every job and what it owns; change one that covers the ask instead of adding a second.
+- **Grants only through `responsibility_grant`,** one at a time, after saying what the grant lets the job do alone. It asks the operator; never work around a no.
+- **Nothing runs unattended untried.** A new job is saved as `pilot` only after a hand-run and an empty case in this session; its first unattended run reaches the operator whatever it found.
+- **Say it in the operator's words**: what it owns and when they'll hear from it, never the file's keys.
