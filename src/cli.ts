@@ -90,7 +90,7 @@ Groups:
                                     IDENTITY.md Colors value (exit 2 when it isn't a pair number or two codes). Read-only
   hosts                             Check the installed Claude Code / Codex CLIs against the plugin's version floors (--codex: require Codex); exit 1 below a floor
   hosts status                      Every host the plugin runs in: what each can do, how its wiring stands, and what's left to finish it
-  footprint [--home=PATH] [--detail | --json | --steps] [--id=ID]
+  footprint [--home=PATH] [--detail | --json | --steps] [--no-banner] [--id=ID]
                                     Everything AgentLayer put on this machine and how to remove each piece: each agent's own,
                                     then (once --home is the last agent) what they share, pasted settings, leftovers. An
                                     overview by default; --detail shows every command and line to delete. Read-only

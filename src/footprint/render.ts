@@ -6,6 +6,7 @@ import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import { ANSI, paint, rgbEscape, stripAnsi } from '@/shared/ansi';
 import { BANNER_LINES, DEFAULT_AGENT_COLORS } from '@/shared/persona';
+import { wrap } from '@/shared/text';
 import { countOf } from '@/shared/utils';
 import { tildifyHome, truncate } from '@/status/format';
 import type { Footprint } from './gather';
@@ -17,6 +18,8 @@ export interface RenderOptions {
   width?: number;
   /** How a reader runs footprint here, for the line that points at --detail. */
   command?: string;
+  /** False where something above already drew the wordmark: the setup guide. */
+  banner?: boolean;
 }
 
 const BRAND = rgbEscape(DEFAULT_AGENT_COLORS.primary);
@@ -34,14 +37,6 @@ const SECTIONS: readonly { group: Exclude<Group, 'agent'>; title: string; line: 
 ];
 
 const shortPaths = (text: string): string => text.split(`${homedir()}/`).join('~/');
-
-const wrap = (text: string, width: number): string[] =>
-  text.split(' ').reduce<string[]>((lines, word) => {
-    const last = lines.at(-1);
-    return last !== undefined && last.length + 1 + word.length <= width
-      ? [...lines.slice(0, -1), `${last} ${word}`]
-      : [...lines, word];
-  }, []);
 
 /** Exactly `width` columns: padded, or cut with an ellipsis. */
 const fit = (text: string, width: number): string => truncate(text, width).padEnd(width);
@@ -204,9 +199,9 @@ const counts = ({ homes, home, items }: Footprint): string => {
   return parts.map((part) => `${paint('●', BRAND)} ${part}`).join('   ');
 };
 
-const head = (footprint: Footprint, { version }: RenderOptions): string[] => [
+const head = (footprint: Footprint, { version, banner: drawn = true }: RenderOptions): string[] => [
   '',
-  ...banner(),
+  ...(drawn ? banner() : []),
   `  ${paint('What AgentLayer put on this machine', ANSI.bold)}  ${paint(`· ${version}`, ANSI.dim)}`,
   '',
   `  ${counts(footprint)}`,
@@ -296,7 +291,7 @@ const detailLines = (item: FootprintItem, width: number): string[] => {
       return [`${verb('check', ANSI.cyan)}${removal.commands.join(' && ')}`, ...prose(removal.note)];
     case 'edit':
       return [
-        `${verb('edit', ANSI.yellow)}${tildifyHome(removal.file)}`,
+        `${verb('edit', ANSI.yellow)}${tildifyHome(item.path)}`,
         ...removal.lines.flatMap((line) => hung(line, `${hang}${paint('−', ANSI.red)} `)),
         ...prose(removal.note),
         ...prose(removal.alternative && `Or: ${removal.alternative}`)

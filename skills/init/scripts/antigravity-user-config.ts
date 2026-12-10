@@ -20,7 +20,7 @@ import { readMergedSettings, readSettingsFile } from '../../../src/home/settings
 import { sandboxWritesOf, workRootsOf } from '../../../src/home/work-roots';
 import { WIRING, WIRING_WRITE } from '../../../src/hooks/policy';
 import { cliSettings, entriesOf, namesCheckout, personalManifest } from '../../../src/hosts/antigravity';
-import { isRecord, stringsOf } from '../../../src/shared/json-block';
+import { stringsOf, valueAt } from '../../../src/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '../../../src/shared/naming';
 import { claudeForm, expandTilde, fixedPrefix, isInside, nativeForm, resolvedPath } from '../../../src/shared/paths';
 import { commandCliPath, statusLineSetting, type StatusLineSetting } from '../../../src/statusline/setting';
@@ -60,8 +60,6 @@ export interface UserConfig {
 }
 
 const GLOB = /[*?[\]{}]/;
-const at = (value: unknown, ...keys: string[]): unknown =>
-  keys.reduce<unknown>((node, key) => (isRecord(node) ? node[key] : undefined), value);
 const unique = (items: string[]): string[] => [...new Set(items)];
 /** Each path once, and none inside another: a folder rule already covers what it holds. */
 const outermost = (paths: string[]): string[] => {
@@ -126,7 +124,7 @@ const recommend = (inputs: UserConfigInputs): { wanted: RecommendedRules; heldBy
   const windows = platform === 'win32';
   const writable = [...inputs.codeRoots, ...sandboxWritesOf(inputs.claudeHome)].map(resolvedPath);
   const work = unique([home, checkout, ...writable].map(resolvedPath));
-  const userDenies = stringsOf(at(inputs.claudeUser, 'permissions', 'deny'));
+  const userDenies = stringsOf(valueAt(inputs.claudeUser, 'permissions', 'deny'));
   const readGlobs = denyGlobs(userDenies);
   const editGlobs = userDenies
     .map((rule) => /^(?:Edit|Write)\((.+)\)$/.exec(rule)?.[1] ?? '')
@@ -135,11 +133,11 @@ const recommend = (inputs: UserConfigInputs): { wanted: RecommendedRules; heldBy
   const readTargets = readGlobs.map((glob) => ruleTarget(glob, work, platform));
   const editTargets = editGlobs.map((glob) => ruleTarget(glob, work, platform));
   const domains = [
-    ...stringsOf(at(inputs.claudeUser, 'sandbox', 'network', 'allowedDomains')),
-    ...stringsOf(at(inputs.claudeHome, 'sandbox', 'network', 'allowedDomains'))
+    ...stringsOf(valueAt(inputs.claudeUser, 'sandbox', 'network', 'allowedDomains')),
+    ...stringsOf(valueAt(inputs.claudeHome, 'sandbox', 'network', 'allowedDomains'))
   ].map((domain) => domain.replace(/^\*\./, ''));
   const heldUser = readGlobs.filter((_glob, index) => readTargets[index] === undefined);
-  const homeGlobs = denyGlobs(stringsOf(at(inputs.claudeHome, 'permissions', 'deny')));
+  const homeGlobs = denyGlobs(stringsOf(valueAt(inputs.claudeHome, 'permissions', 'deny')));
   const homeTargets = homeGlobs.map((glob) => ruleTarget(glob, work, platform));
   const heldHome = homeGlobs.filter((_glob, index) => homeTargets[index] === undefined);
   const matched = heldFiles(
@@ -199,7 +197,7 @@ export const buildUserConfig = (inputs: UserConfigInputs): UserConfig => {
   const { checkout } = inputs;
   const { wanted, heldByHook } = recommend(inputs);
   const missing = (list: 'allow' | 'ask' | 'deny'): string[] => {
-    const have = new Set(stringsOf(at(inputs.settings, 'permissions', list)));
+    const have = new Set(stringsOf(valueAt(inputs.settings, 'permissions', list)));
     return wanted[list].filter((rule) => !have.has(rule));
   };
   const [missingDeny, missingAsk, missingAllow] = [missing('deny'), missing('ask'), missing('allow')];
@@ -210,20 +208,20 @@ export const buildUserConfig = (inputs: UserConfigInputs): UserConfig => {
   };
   // Ours when absent, or when ours names another checkout; an operator's own status line is theirs.
   const ownStatusLine = statusLineSetting(join(checkout, 'src', 'cli.ts'));
-  const currentStatusLine = at(inputs.settings, 'statusLine', 'command');
+  const currentStatusLine = valueAt(inputs.settings, 'statusLine', 'command');
   const statusLine =
     typeof currentStatusLine !== 'string' ||
     (commandCliPath(currentStatusLine) !== undefined && currentStatusLine !== ownStatusLine.command)
       ? ownStatusLine
       : undefined;
   return {
-    manifest: !Array.isArray(at(inputs.manifest, 'entries'))
+    manifest: !Array.isArray(valueAt(inputs.manifest, 'entries'))
       ? 'missing'
       : namesCheckout(entriesOf(inputs.manifest), checkout)
         ? 'current'
         : 'add-entry',
     settings: {
-      ...(at(inputs.settings, 'enableTerminalSandbox') === true ? {} : { enableTerminalSandbox: true }),
+      ...(valueAt(inputs.settings, 'enableTerminalSandbox') === true ? {} : { enableTerminalSandbox: true }),
       ...(Object.keys(permissions).length > 0 ? { permissions } : {}),
       ...(statusLine ? { statusLine } : {})
     },

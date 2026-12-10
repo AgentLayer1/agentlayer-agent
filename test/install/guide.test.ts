@@ -1353,6 +1353,9 @@ describe('seeing what AgentLayer changed, and removing it', () => {
     const { made } = withAgents('Ada');
     const run = await guide(made, ['--uninstall', '--list']);
     expect(run.code).toBe(0);
+    // One wordmark: the guide's own, which it draws for this list in any mode, and none from the list.
+    expect(count(run.out, BANNER_LINES[0])).toBe(1);
+    expect(run.out).toContain('A guide, not an installer');
     expect(run.out).toContain('What AgentLayer put on this machine');
     expect(run.out).toContain('Ada’s own');
     expect(run.out).toContain(INSTALL_TITLE);

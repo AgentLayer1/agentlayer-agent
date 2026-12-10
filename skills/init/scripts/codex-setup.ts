@@ -47,6 +47,7 @@ import {
 } from '../../../src/hosts/codex';
 import { workRootsOf } from '../../../src/home/work-roots';
 import { CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
+import { valueAt } from '../../../src/shared/json-block';
 import { readTextIfExists } from '../../../src/shared/text';
 import { CODEX_EFFORT, CODEX_MODEL } from './codex-model';
 import {
@@ -191,8 +192,6 @@ const parseToml = (text: string, label: string): TomlDocument => {
     throw new Error(`${label} is not valid TOML: ${err instanceof Error ? err.message : String(err)}`);
   }
 };
-const lookup = (document: TomlDocument, path: string[]): unknown =>
-  path.reduce<unknown>((node, key) => (isRecord(node) ? node[key] : undefined), document);
 
 /** The key path of a `[table]` / `[[array]]` header line, bare or quoted segments alike; undefined for other lines. */
 const headerPath = (line: string): string[] | undefined => {
@@ -277,7 +276,7 @@ const tomlScalar = (key: string, value: unknown): string => {
 // profile already denies: the rest lands in this home's profile, so a home is covered either way
 // and the user-level file stays the operator's own.
 const userTables = existsSync(userConfigPath) ? parseToml(readFileSync(userConfigPath, 'utf-8'), userConfigPath) : {};
-const userProfile = lookup(userTables, ['permissions', String(userTables.default_permissions ?? '')]) as
+const userProfile = valueAt(userTables, 'permissions', String(userTables.default_permissions ?? '')) as
   | Record<string, unknown>
   | undefined;
 const userFilesystem = (userProfile?.filesystem as Record<string, unknown> | undefined) ?? {};
@@ -302,7 +301,7 @@ if (legacySandboxKeys.length > 0) {
 }
 /** Whatever the operator added to the agent's own tables (a startup timeout, an extra env var) survives regeneration. */
 const keptEntries = (path: string[], own: string[]): string[] =>
-  Object.entries((lookup(existingTables, path) as Record<string, unknown> | undefined) ?? {})
+  Object.entries((valueAt(existingTables, ...path) as Record<string, unknown> | undefined) ?? {})
     .filter(([key]) => !own.includes(key))
     .map(([key, value]) => tomlScalar(key, value));
 
@@ -315,7 +314,7 @@ const toolTables = (server: string, rulePrefix: string): string[] => {
     .filter((rule) => rule.startsWith(rulePrefix))
     .map((rule) => rule.slice(rulePrefix.length))
     .filter((tool) => /^[A-Za-z0-9_-]+$/.test(tool));
-  const existing = lookup(existingTables, ['mcp_servers', server, 'tools']);
+  const existing = valueAt(existingTables, 'mcp_servers', server, 'tools');
   const own = isRecord(existing) ? existing : {};
   return [...new Set([...Object.keys(own), ...asked])].flatMap((tool) => {
     const kept = isRecord(own[tool]) ? own[tool] : {};
@@ -338,7 +337,7 @@ const shellEnv: Record<string, string> = {
   AGENT_HOME: homeDir
 };
 const existingSet =
-  (lookup(existingTables, ['shell_environment_policy', 'set']) as Record<string, unknown> | undefined) ?? {};
+  (valueAt(existingTables, 'shell_environment_policy', 'set') as Record<string, unknown> | undefined) ?? {};
 const mergedSet: Record<string, string> = {
   ...Object.fromEntries(
     Object.entries(existingSet).filter(
@@ -382,7 +381,7 @@ const agentTables = [
   'command = "bun"',
   `args = [${tomlString(resolve(pluginRoot, 'src', 'server.ts'))}]`,
   ...Object.entries(SERVER_DEFAULTS)
-    .filter(([key]) => lookup(existingTables, ['mcp_servers', pluginName, key]) === undefined)
+    .filter(([key]) => valueAt(existingTables, 'mcp_servers', pluginName, key) === undefined)
     .map(([key, value]) => tomlScalar(key, value)),
   ...keptEntries(['mcp_servers', pluginName], ['command', 'args', 'env', 'tools']),
   '',
@@ -423,7 +422,7 @@ const agentTables = [
 
 const otherConfig = withoutOwnedTables(existingConfig).trim();
 for (const owned of OWNED_TABLES) {
-  if (lookup(parseToml(otherConfig, configPath), owned) !== undefined) {
+  if (valueAt(parseToml(otherConfig, configPath), ...owned) !== undefined) {
     throw new Error(
       `${configPath} defines ${owned.join('.')} in a form this script does not rewrite (inline table or dotted keys); remove it by hand and rerun`
     );
@@ -457,7 +456,7 @@ const newTables = tableFills
   .map(({ table, missing }) => [`[${table}]`, ...missing].join('\n'));
 const configText = [topKeys, operatorConfig, ...newTables, agentTables].filter(Boolean).join('\n\n');
 const generatedTables = parseToml(configText, 'the generated config');
-if (lookup(generatedTables, ['mcp_servers', pluginName, 'env', 'AGENT_HOME']) !== homeDir) {
+if (valueAt(generatedTables, 'mcp_servers', pluginName, 'env', 'AGENT_HOME') !== homeDir) {
   throw new Error(`the generated ${configPath} does not register this home; nothing written`);
 }
 /** Everything this script does not own, for the equality check. */
@@ -507,7 +506,7 @@ const notes = [
         `${key} is ${JSON.stringify(existingTables[key])} in ${configPath}; the recommended value is "${value}" and yours was kept`
     ),
   ...OWNED_SERVERS.filter(
-    (name) => !(name in mirroredServers) && lookup(existingTables, ['mcp_servers', name]) !== undefined
+    (name) => !(name in mirroredServers) && valueAt(existingTables, 'mcp_servers', name) !== undefined
   ).map(
     (name) =>
       `[mcp_servers.${name}] was removed from ${configPath}: the home's .mcp.json no longer registers ${name}, or Claude Code doesn't run it`

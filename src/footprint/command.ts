@@ -22,7 +22,7 @@ export const stepsText = ({ homes, remaining, items }: Footprint): string =>
   [
     ['homes', list(homes)],
     ['remaining', list(remaining)],
-    ...items.map(({ id, group, home, area, title, why, removal }) => [
+    ...items.map(({ id, group, home, area, title, why, path, removal }) => [
       'item',
       field(id),
       group,
@@ -31,7 +31,7 @@ export const stepsText = ({ homes, remaining, items }: Footprint): string =>
       field(title),
       field(why),
       removal.kind,
-      removal.kind === 'edit' ? field(removal.file) : '',
+      removal.kind === 'edit' ? field(path) : '',
       list(removal.kind === 'edit' ? removal.lines : removal.commands),
       field('note' in removal ? (removal.note ?? '') : ''),
       field(removal.kind === 'edit' ? (removal.alternative ?? '') : '')
@@ -40,25 +40,26 @@ export const stepsText = ({ homes, remaining, items }: Footprint): string =>
     .map((record) => record.join('\t'))
     .join('\n');
 
-const USAGE = 'Usage: footprint [--home=PATH] [--detail | --json | --steps] [--id=ID]';
+const USAGE = 'Usage: footprint [--home=PATH] [--detail | --json | --steps] [--no-banner] [--id=ID]';
 
 /**
  * `footprint …`: the CLI over the catalogue. Returns the process exit code.
  */
 export const runFootprintCommand = (args: readonly string[], options: RenderOptions): number => {
-  const known = ['--json', '--steps', '--detail', '--home=', '--id='];
+  const known = ['--json', '--steps', '--detail', '--no-banner', '--home=', '--id='];
   if (args.some((arg) => !known.some((flag) => arg === flag || (flag.endsWith('=') && arg.startsWith(flag))))) {
     console.error(USAGE);
     return 1;
   }
   const footprint = gatherFootprint({ home: flagOf(args, 'home'), id: flagOf(args, 'id') });
+  const view = { ...options, banner: !args.includes('--no-banner') };
   const output = args.includes('--json')
     ? JSON.stringify(footprint, null, 2)
     : args.includes('--steps')
       ? stepsText(footprint)
       : args.includes('--detail')
-        ? footprintDetailText(footprint, options)
-        : footprintText(footprint, options);
+        ? footprintDetailText(footprint, view)
+        : footprintText(footprint, view);
   console.log(output);
   return 0;
 };

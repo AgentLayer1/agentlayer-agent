@@ -155,7 +155,7 @@ al_remove() {
     printf '\n'
     exit 0
   fi
-  bun "$AL_FOOTPRINT" footprint </dev/null
+  bun "$AL_FOOTPRINT" footprint --no-banner </dev/null
   [[ $AL_MODE == guide ]] || exit 0
   options=("Just the list"$'\t'"stop here; nothing is removed")
   [[ -z ${AL_HOMES[*]+set} ]] || options+=("Remove one agent"$'\t'"its own items; what the agents share stays while one is left")

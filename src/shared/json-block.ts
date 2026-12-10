@@ -10,6 +10,10 @@ const SCRIPT_UNSAFE = /<\/|<!--/g;
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   Object.prototype.toString.call(value) === '[object Object]';
 
+/** The value at a path of keys through nested records (parsed JSON or TOML); undefined once a step isn't a record. */
+export const valueAt = (value: unknown, ...keys: readonly string[]): unknown =>
+  keys.reduce<unknown>((node, key) => (isRecord(node) ? node[key] : undefined), value);
+
 /** The strings in a value that should be a list of them; anything else is no strings. */
 export const stringsOf = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];

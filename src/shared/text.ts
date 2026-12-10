@@ -3,6 +3,15 @@ import { readFile } from 'node:fs/promises';
 
 export const toLf = (text: string): string => text.replace(/\r\n/g, '\n');
 
+/** Text broken into lines of at most `width` characters at spaces, for a terminal; a longer word keeps its own line. */
+export const wrap = (text: string, width: number): string[] =>
+  text.split(' ').reduce<string[]>((lines, word) => {
+    const last = lines.at(-1);
+    return last !== undefined && last.length + 1 + word.length <= width
+      ? [...lines.slice(0, -1), `${last} ${word}`]
+      : [...lines, word];
+  }, []);
+
 /** Text a tool hands back, cut to a character budget with the cut said, so the model knows to ask for more. */
 export const clip = (text: string, maxChars: number): string =>
   text.length <= maxChars

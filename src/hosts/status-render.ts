@@ -1,6 +1,7 @@
 import { CAPABILITIES, type Support } from '@/hosts/contract';
 import type { HostsOverview, HostView, Integration } from '@/hosts/status';
 import { ANSI, paint, stripAnsi } from '@/shared/ansi';
+import { wrap } from '@/shared/text';
 import { tildifyHome } from '@/status/format';
 
 const MARK: Record<Support['level'], string> = {
@@ -27,14 +28,6 @@ const center = (text: string, width: number): string => {
   const gap = Math.max(0, width - visible(text));
   return ' '.repeat(Math.floor(gap / 2)) + text + ' '.repeat(Math.ceil(gap / 2));
 };
-
-const wrap = (text: string, width: number): string[] =>
-  text.split(' ').reduce<string[]>((lines, word) => {
-    const last = lines.at(-1);
-    return last !== undefined && last.length + 1 + word.length <= width
-      ? [...lines.slice(0, -1), `${last} ${word}`]
-      : [...lines, word];
-  }, []);
 
 /** A labelled block: the key on its first line, every line after hung under the first. */
 const field = (key: string, lines: string[]): string[] =>

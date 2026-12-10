@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { codexDataDir } from '../../../src/hosts/codex';
+import { isRecord, valueAt } from '../../../src/shared/json-block';
 import { codexRecommendations, PROFILE, ruleJustification, type Recommendation, type Toml } from './codex-recommended';
 
 const args = process.argv.slice(2);
@@ -42,7 +43,6 @@ const claudeSettingsPath = flag('claude-settings') ?? resolve(homedir(), '.claud
 const rulesPath = flag('rules') ?? resolve(codexDataDir(), 'rules', 'default.rules');
 const modelsCachePath = flag('models-cache') ?? resolve(codexDataDir(), 'models_cache.json');
 
-const isRecord = (value: unknown): value is Toml => typeof value === 'object' && value !== null;
 let unreadable: string | undefined;
 const readToml = (path: string): Toml => {
   if (!existsSync(path)) return {};
@@ -58,8 +58,6 @@ const readJson = (path: string): Toml => {
   const parsed: unknown = JSON.parse(readFileSync(path, 'utf-8'));
   return isRecord(parsed) ? parsed : {};
 };
-const lookup = (document: Toml, path: string[]): unknown =>
-  path.reduce<unknown>((node, key) => (isRecord(node) ? node[key] : undefined), document);
 
 const config = readToml(configPath);
 const claudeUser = readJson(claudeSettingsPath) as {
@@ -77,12 +75,12 @@ const tableOf = (path: string[]): string => `${path[0]}.${JSON.stringify(path[1]
 const keyLabel = (item: Recommendation): string =>
   item.path.length === 3 ? `${tableOf(item.path)}.${item.path[2]}` : item.path.join('.');
 
-const missing = recommendations.filter((item) => lookup(config, item.path) !== item.value);
+const missing = recommendations.filter((item) => valueAt(config, ...item.path) !== item.value);
 const tomlValue = (value: string | number | boolean): string =>
   typeof value === 'string' ? JSON.stringify(value) : String(value);
 /** `key = value`, marked when the key is already set, since TOML refuses a second one. */
 const assignment = (item: Recommendation, key: string): string => {
-  const current = lookup(config, item.path);
+  const current = valueAt(config, ...item.path);
   const line = `${key} = ${tomlValue(item.value)}`;
   return typeof current === 'string' || typeof current === 'number' || typeof current === 'boolean'
     ? `${line}   # replaces your ${key} = ${tomlValue(current)}`
@@ -103,7 +101,7 @@ const block = (): string => {
   const nested = [...new Set(missing.filter((item) => item.path.length === 3).map((item) => tableOf(item.path)))].map(
     (table) => {
       const rows = missing.filter((item) => item.path.length === 3 && tableOf(item.path) === table);
-      const present = rows.some((item) => isRecord(lookup(config, item.path.slice(0, 2))));
+      const present = rows.some((item) => isRecord(valueAt(config, ...item.path.slice(0, 2))));
       return [
         present ? `# inside your existing [${table}] table:` : `[${table}]`,
         ...rows.map((item) => assignment(item, item.path[2]))

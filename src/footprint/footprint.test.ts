@@ -432,6 +432,13 @@ describe('footprint', () => {
     expect(lines.every((line) => line.length <= 100 && !line.endsWith(' '))).toBe(true);
   });
 
+  test('without the banner, the view opens on its title: the setup guide has drawn the wordmark already', () => {
+    const { gather } = machine();
+    const lines = footprintText(gather(), { version: '9.9.9', color: false, banner: false }).split('\n');
+    expect(lines[1]).toBe('  What AgentLayer put on this machine  · 9.9.9');
+    expect(lines.some((line) => line.includes(BANNER_LINES[0].trim()))).toBe(false);
+  });
+
   test('the detail view: every command, and the lines to delete under the file they are in', () => {
     const { dirs, write, agent, gather } = machine();
     const ada = agent('Ada');

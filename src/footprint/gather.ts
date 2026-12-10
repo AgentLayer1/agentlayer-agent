@@ -8,23 +8,14 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseSidebar, sidebarFile } from '@/cmux/file';
 import { codexDataDir } from '@/hosts/codex';
-import { isRecord, stringsOf } from '@/shared/json-block';
+import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
 import { listDirs } from '@/shared/text';
 import { antigravityItems } from './antigravity';
 import { claudeItems, listedHomes } from './claude';
 import { codexItems, hookFolder } from './codex';
-import {
-  at,
-  GROUPS,
-  isAgentHome,
-  readJson,
-  readToml,
-  type FootprintDirs,
-  type FootprintItem,
-  type Machine
-} from './items';
+import { GROUPS, isAgentHome, readJson, readToml, type FootprintDirs, type FootprintItem, type Machine } from './items';
 import { machineItems } from './machine';
 
 const defaultDirs = (): FootprintDirs => {
@@ -62,19 +53,19 @@ const candidates = (dirs: FootprintDirs, plugin: string, asked: string | undefin
     .flatMap(([, entries]) => (Array.isArray(entries) ? entries : []))
     .flatMap((entry) => (isRecord(entry) && typeof entry.projectPath === 'string' ? [entry.projectPath] : []));
   const codex = readToml(join(dirs.codex, 'config.toml'));
-  const hooks = at(codex, 'hooks', 'state');
+  const hooks = valueAt(codex, 'hooks', 'state');
   const codexFolders = [
     ...Object.keys(isRecord(codex.projects) ? codex.projects : {}),
     ...Object.keys(isRecord(hooks) ? hooks : {}).flatMap((key) => hookFolder(key) ?? [])
   ];
   const settings = readJson(join(dirs.claude, 'settings.json'));
-  const pinned = at(settings, 'env', 'AGENT_HOME');
+  const pinned = valueAt(settings, 'env', 'AGENT_HOME');
   return [
     ...listDirs(dirs.agents).map((name) => join(dirs.agents, name)),
     ...installs,
     ...codexFolders,
     ...sidebarHomes(dirs),
-    ...stringsOf(at(settings, 'autoMode', 'environment')).flatMap((entry) => listedHomes(entry, dirs.user)),
+    ...stringsOf(valueAt(settings, 'autoMode', 'environment')).flatMap((entry) => listedHomes(entry, dirs.user)),
     ...(typeof pinned === 'string' ? [pinned] : []),
     ...(asked ? [asked] : [])
   ].map((path) => resolve(path));

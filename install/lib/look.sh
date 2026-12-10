@@ -81,7 +81,8 @@ al_panel() {
 
 al_header() {
   local i
-  if [[ $AL_MODE != guide ]]; then
+  # The list of what AgentLayer changed shows the wordmark in any mode: the list itself draws none in the guide.
+  if [[ $AL_MODE != guide && $AL_GOAL != remove ]]; then
     printf '\n  %s%s%sAgentLayer %s %s%s\n\n' "$C_BOLD" "$C_PRIMARY" "$G_LOGO" "$G_DOT" "$1" "$C_RESET"
     return
   fi

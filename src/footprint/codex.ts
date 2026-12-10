@@ -3,7 +3,7 @@
  * and the user-level settings the setup recommended.
  */
 import { basename, join } from 'node:path';
-import { isRecord } from '@/shared/json-block';
+import { isRecord, valueAt } from '@/shared/json-block';
 import { PUBLISHED } from '@/upgrade/registration';
 import {
   codexRecommendations,
@@ -12,7 +12,6 @@ import {
   type Recommendation
 } from '../../skills/init/scripts/codex-recommended';
 import {
-  at,
   cachedCopies,
   GROUPS,
   holdsPlugin,
@@ -39,7 +38,7 @@ const DELETE_TABLES =
   'Delete each of these tables from the file: its [header] line and every line under it, up to the next [header].';
 
 const trust = (machine: Machine, configPath: string, config: Json): FootprintItem[] => {
-  const state = at(config, 'hooks', 'state');
+  const state = valueAt(config, 'hooks', 'state');
   const projects = Object.keys(isRecord(config.projects) ? config.projects : {});
   const hooked = (isRecord(state) ? Object.keys(state) : []).flatMap((key) => {
     const folder = hookFolder(key);
@@ -59,7 +58,6 @@ const trust = (machine: Machine, configPath: string, config: Json): FootprintIte
       path: configPath,
       removal: {
         kind: 'edit',
-        file: configPath,
         lines: [
           ...(projects.includes(folder) ? [tableHeader(['projects', folder])] : []),
           ...hooks.map((key) => tableHeader(['hooks', 'state', key]))
@@ -130,10 +128,10 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
     Array.isArray(catalog) ? catalog : []
   )
     .filter(({ path }) => path[0] !== 'projects')
-    .filter((item) => at(config, ...item.path) === item.value);
+    .filter((item) => valueAt(config, ...item.path) === item.value);
   const profile =
     config.default_permissions === PROFILE.name &&
-    at(config, 'permissions', PROFILE.name, 'description') === PROFILE.description;
+    valueAt(config, 'permissions', PROFILE.name, 'description') === PROFILE.description;
   const rulesPath = join(machine.dirs.codex, 'rules', 'default.rules');
   const ownRules = readLines(rulesPath).filter((line) => {
     const said = /^\s*justification = "(.+)",?$/.exec(line)?.[1];
@@ -149,7 +147,6 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
       path: configPath,
       removal: {
         kind: 'edit',
-        file: configPath,
         lines: kept.map(keyLine),
         note: 'Delete each of these keys; a key shown after a [table] sits inside that table. They match what the setup recommended, so a value you set yourself is not listed.'
       }
@@ -163,7 +160,6 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
       path: configPath,
       removal: {
         kind: 'edit',
-        file: configPath,
         lines: [`default_permissions = "${PROFILE.name}"`, tableHeader(['permissions', PROFILE.name])],
         note: `Delete the first line, then the ${tableHeader(['permissions', PROFILE.name])} table and every table whose header starts with [permissions.${PROFILE.name}.`
       }
@@ -177,7 +173,6 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
       path: rulesPath,
       removal: {
         kind: 'edit',
-        file: rulesPath,
         lines: ownRules.map((line) => line.trim()),
         note: 'Delete each prefix_rule( … ) block holding one of these lines. When they are all the file holds, delete the file.'
       }

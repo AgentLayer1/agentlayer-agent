@@ -10,13 +10,12 @@ import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
 import { HELPDESK_PREFIX } from '@/helpdesk/download';
 import { boundHome, recordedGitDir } from '@/home/git-dir-record';
 import { entriesOf } from '@/hosts/antigravity';
-import { isRecord, stringsOf } from '@/shared/json-block';
+import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
 import { listDirs } from '@/shared/text';
 import { countOf } from '@/shared/utils';
 import { claudeMarketplaces } from './claude';
 import {
-  at,
   deleteCommand,
   deleteEmptyCommand,
   GROUPS,
@@ -155,20 +154,20 @@ const cmuxSettings = (machine: Machine): FootprintItem[] => {
     name === 'claude' && isRecord(action) ? [action, { ...action, command: 'agent' }] : [action];
   const actions = Object.entries({ ...templateActions, ...HOST_ACTIONS })
     .filter(([name, action]) =>
-      variants(name, action).some((variant) => Bun.deepEquals(at(yours, 'actions', name), variant))
+      variants(name, action).some((variant) => Bun.deepEquals(valueAt(yours, 'actions', name), variant))
     )
     .map(([name]) => name);
-  const buttons = stringsOf(at(yours, 'ui', 'surfaceTabBar', 'buttons')).filter((name) => actions.includes(name));
-  const ourBindings = at(template, 'shortcuts', 'bindings');
+  const buttons = stringsOf(valueAt(yours, 'ui', 'surfaceTabBar', 'buttons')).filter((name) => actions.includes(name));
+  const ourBindings = valueAt(template, 'shortcuts', 'bindings');
   const bindings = Object.entries(isRecord(ourBindings) ? ourBindings : {})
-    .filter(([name, value]) => at(yours, 'shortcuts', 'bindings', name) === value)
+    .filter(([name, value]) => valueAt(yours, 'shortcuts', 'bindings', name) === value)
     .map(([name, value]) => `shortcuts.bindings.${name}: ${JSON.stringify(value)}`);
-  const computerUse = at(yours, 'computerUse', 'enabled');
+  const computerUse = valueAt(yours, 'computerUse', 'enabled');
   const lines = [
     ...actions.map((name) => `actions.${name}`),
     ...buttons.map((name) => `ui.surfaceTabBar.buttons: "${name}"`),
     ...bindings,
-    ...(computerUse !== undefined && computerUse === at(template, 'computerUse', 'enabled')
+    ...(computerUse !== undefined && computerUse === valueAt(template, 'computerUse', 'enabled')
       ? [`computerUse.enabled: ${JSON.stringify(computerUse)}`]
       : [])
   ];
@@ -185,7 +184,6 @@ const cmuxSettings = (machine: Machine): FootprintItem[] => {
       path,
       removal: {
         kind: 'edit',
-        file: path,
         lines,
         note: 'Delete each of these from the file: a key with its value, or a name from the list named before it. Then reload from a cmux tab with: cmux reload-config'
       }
@@ -231,7 +229,6 @@ const ghostty = (machine: Machine): FootprintItem[] => {
       path,
       removal: {
         kind: 'edit',
-        file: path,
         lines: found,
         note: 'Delete these lines, then reload Ghostty with Cmd+Shift+comma. A file that holds nothing else can go whole.'
       }
@@ -258,7 +255,6 @@ const shellFunction = (machine: Machine): FootprintItem[] =>
         path,
         removal: {
           kind: 'edit',
-          file: path,
           lines: body,
           note: 'Delete the function, from its first line to its closing brace, then open a new terminal. Until then, an agent with its own sign-in still starts through it.'
         }

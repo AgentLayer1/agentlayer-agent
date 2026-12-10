@@ -20,12 +20,13 @@ export const GROUPS = {
 export type Group = (typeof GROUPS)[keyof typeof GROUPS];
 
 /**
- * How an item goes: commands to run in order; lines to delete from a file the user owns (never edited for them);
- * commands whose result can't be checked from here; or the agent's own folder, which is kept unless asked twice.
+ * How an item goes: commands to run in order; lines to delete from the file at the item's path, which the user owns
+ * and is never edited for them; commands whose result can't be checked from here; or the agent's own folder, which is
+ * kept unless asked twice.
  */
 export type Removal =
   | { kind: 'command'; commands: string[]; note?: string }
-  | { kind: 'edit'; file: string; lines: string[]; note: string; alternative?: string }
+  | { kind: 'edit'; lines: string[]; note: string; alternative?: string }
   | { kind: 'manual'; commands: string[]; note: string }
   | { kind: 'folder'; commands: string[] };
 
@@ -95,9 +96,6 @@ export const readLines = (path: string): string[] => {
     return [];
   }
 };
-
-export const at = (value: unknown, ...keys: string[]): unknown =>
-  keys.reduce<unknown>((node, key) => (isRecord(node) ? node[key] : undefined), value);
 
 /** One item when the condition holds, none otherwise. */
 export const when = (condition: boolean, item: FootprintItem): FootprintItem[] => (condition ? [item] : []);

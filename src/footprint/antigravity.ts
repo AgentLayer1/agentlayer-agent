@@ -7,11 +7,11 @@ import { basename, join } from 'node:path';
 import { readMergedSettings } from '@/home/settings-scope';
 import { sandboxWritesOf, workRootsOf } from '@/home/work-roots';
 import { entriesOf } from '@/hosts/antigravity';
-import { stringsOf } from '@/shared/json-block';
+import { stringsOf, valueAt } from '@/shared/json-block';
 import { isInside, resolvedPath } from '@/shared/paths';
 import { commandCliPath } from '@/statusline/setting';
 import { recommendedRules } from '../../skills/init/scripts/antigravity-user-config';
-import { at, GROUPS, holdsPlugin, homeHolding, readJson, when, type FootprintItem, type Machine } from './items';
+import { GROUPS, holdsPlugin, homeHolding, readJson, when, type FootprintItem, type Machine } from './items';
 
 const AREA = 'Antigravity';
 const LISTS = ['allow', 'ask', 'deny'] as const;
@@ -41,7 +41,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
   const claudeUser = readJson(join(dirs.claude, 'settings.json'));
   const checkouts = entriesOf(manifest).filter((folder) => holdsPlugin(folder, plugin));
   const have: Rule[] = LISTS.flatMap((list) =>
-    stringsOf(at(settings, 'permissions', list)).map((rule) => ({ list, rule }))
+    stringsOf(valueAt(settings, 'permissions', list)).map((rule) => ({ list, rule }))
   );
   // The per-file denies the note derives from a walk of the agent's folders: only the ones these settings name matter.
   const ruleFiles = (root: string): string[] =>
@@ -91,9 +91,9 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
       const path = pathOf(rule);
       return path !== undefined && isInside(path, folder, dirs.platform);
     });
-  const statusLine = at(settings, 'statusLine', 'command');
+  const statusLine = valueAt(settings, 'statusLine', 'command');
   const shared = [
-    ...(at(settings, 'enableTerminalSandbox') === true ? ['"enableTerminalSandbox": true'] : []),
+    ...(valueAt(settings, 'enableTerminalSandbox') === true ? ['"enableTerminalSandbox": true'] : []),
     ...(typeof statusLine === 'string' && commandCliPath(statusLine) !== undefined
       ? [`"statusLine": the command ${statusLine}`]
       : []),
@@ -110,7 +110,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
         title: 'Permission rules for its folders',
         why: 'Antigravity keeps permission rules only in its user settings, so the guards for this agent’s own folders live there.',
         path: settingsPath,
-        removal: { kind: 'edit', file: settingsPath, lines: rules.map(ruleLine), note: EDIT_NOTE }
+        removal: { kind: 'edit', lines: rules.map(ruleLine), note: EDIT_NOTE }
       });
     }),
     ...[...new Set(goneHomes)].map(
@@ -121,7 +121,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
         title: `Permission rules for ${basename(folder)}, an agent that is gone`,
         why: 'Rules the setup recommended for an agent that has since been removed or moved.',
         path: settingsPath,
-        removal: { kind: 'edit', file: settingsPath, lines: leftOf(folder).map(ruleLine), note: EDIT_NOTE }
+        removal: { kind: 'edit', lines: leftOf(folder).map(ruleLine), note: EDIT_NOTE }
       })
     ),
     ...checkouts.map(
@@ -134,7 +134,6 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
         path: manifestPath,
         removal: {
           kind: 'edit',
-          file: manifestPath,
           lines: [JSON.stringify({ path: folder })],
           note: 'Delete this entry from the entries list.'
         }
@@ -156,7 +155,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
       title: 'Recommended settings',
       why: 'The setup recommended these for every Antigravity session: the terminal sandbox on, your Claude Code denies, the status line.',
       path: settingsPath,
-      removal: { kind: 'edit', file: settingsPath, lines: shared, note: EDIT_NOTE }
+      removal: { kind: 'edit', lines: shared, note: EDIT_NOTE }
     })
   ];
 };

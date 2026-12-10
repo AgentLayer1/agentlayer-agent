@@ -48,7 +48,7 @@ function Show-Removal($Item) {
   Write-Host ''
   if ($removal.kind -eq 'edit') {
     Write-Para "Open this file and delete what's below. AgentLayer never edits it for you."
-    Write-Link $removal.file
+    Write-Link $Item.path
     Write-Box @($removal.lines)
   } else {
     Write-Box @($removal.commands)
@@ -125,7 +125,7 @@ function Invoke-Remove([string[]]$Homes = @()) {
     Write-Host ''
     exit 0
   }
-  & bun $Script:FootprintCli footprint | Out-Host
+  & bun $Script:FootprintCli footprint --no-banner | Out-Host
   if ($Script:Mode -ne 'guide') { exit 0 }
   $options = @("Just the list`tstop here; nothing is removed")
   if ($Homes.Count) { $options += "Remove one agent`tits own items; what the agents share stays while one is left" }

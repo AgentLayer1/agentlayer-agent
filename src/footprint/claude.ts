@@ -4,11 +4,10 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { isRecord, stringsOf } from '@/shared/json-block';
+import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { PUBLISHED } from '@/upgrade/registration';
 import { fencedJsonAfter } from '../../skills/init/scripts/fenced-json';
 import {
-  at,
   cachedCopies,
   GROUPS,
   holdsPlugin,
@@ -126,7 +125,7 @@ const userSettings = (machine: Machine): FootprintItem[] => {
     readFileSync(join(dirs.plugin, 'skills', 'init', 'references', 'playbooks', 'settings.md'), 'utf-8'),
     AUTO_MODE_ANCHOR
   );
-  const environment = stringsOf(at(settings, 'autoMode', 'environment'));
+  const environment = stringsOf(valueAt(settings, 'autoMode', 'environment'));
   const ownEntries = new Set(block.autoMode.environment.filter((entry) => entry !== '$defaults').map(nameOf));
   const namedEntries = environment.filter((entry) => !entry.startsWith(AGENT_HOMES) && ownEntries.has(nameOf(entry)));
   const listed = [...new Set(environment.flatMap((entry) => listedHomes(entry, dirs.user)))];
@@ -145,7 +144,6 @@ const userSettings = (machine: Machine): FootprintItem[] => {
       path: settingsPath,
       removal: {
         kind: 'edit',
-        file: settingsPath,
         lines: [`autoMode.environment: the path ${folder} in the entry starting "${AGENT_HOMES}"`, ...naming(folder)],
         note: 'Take the path out of that entry and keep the other paths; when it is the only one, delete the whole entry.'
       }
@@ -153,15 +151,15 @@ const userSettings = (machine: Machine): FootprintItem[] => {
   });
   const rules = (['allow', 'soft_deny'] as const).flatMap((list) => {
     const own = new Set(block.autoMode[list].filter((rule) => rule !== '$defaults').map(nameOf));
-    return stringsOf(at(settings, 'autoMode', list))
+    return stringsOf(valueAt(settings, 'autoMode', list))
       .filter((rule) => own.has(nameOf(rule)))
       .map((rule) => `autoMode.${list}: the string starting "${nameOf(rule)}"`);
   });
   const generic = namedEntries
     .filter((entry) => !listed.some((folder) => entry.includes(folder)))
     .map((entry) => `autoMode.environment: the string starting "${nameOf(entry)}"`);
-  const mode = at(settings, 'permissions', 'defaultMode') === block.permissions.defaultMode;
-  const pin = at(settings, 'env', 'AGENT_HOME');
+  const mode = valueAt(settings, 'permissions', 'defaultMode') === block.permissions.defaultMode;
+  const pin = valueAt(settings, 'env', 'AGENT_HOME');
   const pinned = typeof pin === 'string' ? resolve(pin) : undefined;
   const pinHome = pinned ? homeNamed(machine, pinned) : undefined;
   return [
@@ -175,7 +173,6 @@ const userSettings = (machine: Machine): FootprintItem[] => {
       path: settingsPath,
       removal: {
         kind: 'edit',
-        file: settingsPath,
         lines: [`env: "AGENT_HOME": ${JSON.stringify(pin)}`],
         note: 'Delete this key from env.'
       }
@@ -189,7 +186,6 @@ const userSettings = (machine: Machine): FootprintItem[] => {
       path: settingsPath,
       removal: {
         kind: 'edit',
-        file: settingsPath,
         lines: [
           ...(mode ? [`permissions.defaultMode: ${JSON.stringify(block.permissions.defaultMode)}`] : []),
           ...generic,

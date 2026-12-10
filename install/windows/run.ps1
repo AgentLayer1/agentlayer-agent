@@ -27,7 +27,8 @@ function Invoke-Guide {
   if ($Prereqs) { $Script:Goal = 'prereqs' }
   if ($Uninstall) { $Script:Goal = 'remove' }
   $homes = @(Find-Homes)
-  if ($Script:Mode -eq 'guide') {
+  # The list of what AgentLayer changed shows the wordmark in any mode: the list itself draws none in the guide.
+  if ($Script:Mode -eq 'guide' -or $Script:Goal -eq 'remove') {
     Write-Banner 'Windows setup guide'
     Write-Panel 'A guide, not an installer' @(
       "Nothing here installs or changes anything by itself. It checks this PC one step at a time and shows what to do: a link to the maker's own site, or a command for you to read, copy and run yourself. Nothing needs to run as administrator.",

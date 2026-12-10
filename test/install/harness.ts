@@ -328,7 +328,7 @@ const READ_ONLY = [
   /^bun -e /,
   /^fnm exec --using=default node --version$/,
   /^bun \S+\/src\/cli\.ts cmux settings --file=(ghostty|cmux) --launcher=(claude|agent) --json$/,
-  /^bun \S+\/src\/cli\.ts footprint( --(steps|home=\S+|id=.+))*$/,
+  /^bun \S+\/src\/cli\.ts footprint( --(steps|no-banner|home=\S+|id=.+))*$/,
   /^shell -l$/,
   /^pbcopy $/,
   /^open https?:\/\/\S+$/,
