@@ -90,6 +90,9 @@ Groups:
                                     IDENTITY.md Colors value (exit 2 when it isn't a pair number or two codes). Read-only
   hosts                             Check the installed Claude Code / Codex CLIs against the plugin's version floors (--codex: require Codex); exit 1 below a floor
   hosts status                      Every host the plugin runs in: what each can do, how its wiring stands, and what's left to finish it
+  footprint [--home=PATH] [--json | --steps] [--id=ID]
+                                    Everything AgentLayer put on this machine and how to remove each piece: each agent's own,
+                                    then (once --home is the last agent) what they share, pasted settings, leftovers. Read-only
   capture                           Capture text / a file / stdin into raw/inbox/ (or feedback.md) for the next compile
   session-capture                   Ingest a session transcript into raw/sessions/<today>.md (called by Claude Code hooks)
   session-start                     Emit dynamic context (today / last session tail / git activity) for the host's SessionStart hook
@@ -273,6 +276,22 @@ async function run(): Promise<void> {
   if (group === 'cmux' && command === 'settings') {
     const { runSettingsCommand } = await import('@/cmux/settings');
     process.exit(runSettingsCommand(flag('file'), bool('json'), flag('launcher'), flag('host')));
+  }
+
+  // Read-only and homeless like cmux settings: the setup guide lists what to remove with it from any folder.
+  if (group === 'footprint') {
+    const [{ runFootprintCommand }, { pluginVersion }, { env }] = await Promise.all([
+      import('@/footprint/command'),
+      import('@/shared/naming'),
+      import('@/shared/env')
+    ]);
+    process.exit(
+      runFootprintCommand(verbArgs, {
+        version: pluginVersion(),
+        color: process.stdout.isTTY && !env('NO_COLOR'),
+        width: process.stdout.columns
+      })
+    );
   }
 
   // Read-only: init shows the choices with it while it names a new agent, then writes the line --line prints.

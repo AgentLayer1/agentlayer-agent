@@ -1,0 +1,424 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
+import { HELPDESK_PREFIX } from '@/helpdesk/download';
+import { PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
+import { fencedJsonAfter } from '../../skills/init/scripts/fenced-json';
+import { LIST_SEPARATOR, footprintText, stepsText } from './command';
+import { gatherFootprint } from './gather';
+import { GROUPS, type FootprintDirs, type FootprintItem } from './items';
+
+const PLUGIN = pluginName();
+const scratch: string[] = [];
+afterAll(() => scratch.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+interface AutoModeBlock {
+  permissions: { defaultMode: string };
+  autoMode: { environment: string[]; allow: string[]; soft_deny: string[] };
+}
+const PLAYBOOK = join('skills', 'init', 'references', 'playbooks', 'settings.md');
+const BLOCK = fencedJsonAfter<AutoModeBlock>(
+  readFileSync(join(PLUGIN_SOURCE_ROOT, PLAYBOOK), 'utf-8'),
+  '### Offer the auto-mode knowledge-base exception'
+);
+
+/** A machine in a temp folder: the user's folder with each host's, an agents folder, and a copy of the plugin. */
+const machine = () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'footprint-')));
+  scratch.push(root);
+  const user = join(root, 'user');
+  const dirs: FootprintDirs = {
+    user,
+    claude: join(user, '.claude'),
+    codex: join(user, '.codex'),
+    gemini: join(user, '.gemini'),
+    temp: join(root, 'tmp'),
+    state: join(user, '.local', 'state'),
+    agents: join(user, 'Documents', 'Agents'),
+    plugin: join(root, 'plugin'),
+    platform: 'darwin'
+  };
+  const write = (path: string, value: unknown) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, typeof value === 'string' ? value : JSON.stringify(value));
+  };
+  write(join(dirs.plugin, '.claude-plugin', 'plugin.json'), { name: PLUGIN, version: '9.9.9' });
+  [PLAYBOOK, join('install', 'templates', 'cmux.json'), join('install', 'templates', 'ghostty.config')].forEach(
+    (file) => {
+      mkdirSync(dirname(join(dirs.plugin, file)), { recursive: true });
+      copyFileSync(join(PLUGIN_SOURCE_ROOT, file), join(dirs.plugin, file));
+    }
+  );
+  mkdirSync(dirs.temp, { recursive: true });
+  const agent = (name: string): string => {
+    const home = join(dirs.agents, name);
+    write(join(home, RUNTIME_DIR, 'version.json'), { plugin: PLUGIN });
+    return home;
+  };
+  const gather = (query: { home?: string; id?: string } = {}) => gatherFootprint({ dirs, ...query });
+  const ids = (query: { home?: string; id?: string } = {}): string[] => gather(query).items.map((item) => item.id);
+  return { root, dirs, write, agent, gather, ids };
+};
+
+describe('footprint', () => {
+  test('a machine with no agents lists only the plugin folder itself, as a shared item', () => {
+    const { gather } = machine();
+    const { homes, items } = gather();
+    expect(homes).toEqual([]);
+    expect(items.map(({ id, group }) => ({ id, group }))).toEqual([
+      { id: expect.stringMatching(/^plugin-folder:/), group: GROUPS.SHARED }
+    ]);
+  });
+
+  test('each agent comes with its own items, its folder last, before anything shared', () => {
+    const { dirs, write, agent, gather } = machine();
+    const ada = agent('Ada');
+    const nova = agent('Nova');
+    write(join(dirs.claude, 'plugins', 'installed_plugins.json'), {
+      plugins: {
+        [`${PLUGIN}@acme`]: [
+          { scope: 'local', projectPath: ada },
+          { scope: 'local', projectPath: nova }
+        ]
+      }
+    });
+    write(join(dirs.claude, 'plugins', 'known_marketplaces.json'), {
+      acme: { source: { source: 'directory', path: dirs.plugin } },
+      other: { source: { source: 'github', repo: 'acme/other-plugins' } }
+    });
+    const { homes, items } = gather();
+    expect(homes).toEqual([ada, nova]);
+    expect(items.map(({ id }) => id)).toEqual([
+      `claude-install:${PLUGIN}@acme:${ada}`,
+      `folder:${ada}`,
+      `claude-install:${PLUGIN}@acme:${nova}`,
+      `folder:${nova}`,
+      'claude-marketplace:acme',
+      `plugin-folder:${dirs.plugin}`
+    ]);
+    const install = items[0];
+    expect(install?.removal).toEqual({
+      kind: 'command',
+      commands: [`cd '${ada}' && claude plugin uninstall ${PLUGIN}@acme -s local`]
+    });
+    expect(items.find((item) => item.id === `folder:${ada}`)?.removal.kind).toBe('folder');
+  });
+
+  test('removing one agent shows only its items while another agent stays, and the shared ones once it is the last', () => {
+    const { dirs, write, agent, gather } = machine();
+    const ada = agent('Ada');
+    const nova = agent('Nova');
+    write(join(dirs.claude, 'plugins', 'known_marketplaces.json'), {
+      acme: { source: { source: 'directory', path: dirs.plugin } }
+    });
+    const first = gather({ home: ada });
+    expect(first.home).toBe(ada);
+    expect(first.remaining).toEqual([nova]);
+    expect(first.items.map(({ id }) => id)).toEqual([`folder:${ada}`]);
+    const text = footprintText(first, { version: '9.9.9', color: false }).split('\n');
+    expect(text[2]).toStartWith('  Ada, one of 2 agents: what it alone added.');
+    expect(text).toContain('  Still here: Nova. What the agents share stays until the last one goes.');
+    rmSync(nova, { recursive: true });
+    const last = gather({ home: ada });
+    expect(last.remaining).toEqual([]);
+    expect(last.items.map(({ id }) => id)).toEqual([
+      `folder:${ada}`,
+      'claude-marketplace:acme',
+      `plugin-folder:${dirs.plugin}`
+    ]);
+  });
+
+  test('Codex trust: an agent’s tables, a gone agent’s hook entries as leftovers, and a project the user trusted left out', () => {
+    const { dirs, write, agent, gather } = machine();
+    const ada = agent('Ada');
+    const gone = join(dirs.agents, 'Scout');
+    const repo = join(dirs.user, 'code', 'acme');
+    write(
+      join(dirs.codex, 'config.toml'),
+      [
+        `[hooks.state."${ada}/.codex/hooks.json:session_start:0:0"]`,
+        'trusted_hash = "a"',
+        `[hooks.state."${gone}/.codex/hooks.json:session_start:0:0"]`,
+        'trusted_hash = "b"',
+        `[projects."${ada}"]`,
+        'trust_level = "trusted"',
+        `[projects."${repo}"]`,
+        'trust_level = "trusted"',
+        `[plugins."${PLUGIN}@acme"]`,
+        'enabled = true',
+        '[marketplaces.acme]',
+        'source_type = "local"',
+        `source = "${dirs.plugin}"`
+      ].join('\n')
+    );
+    const items = gather().items;
+    const trust = items.filter((item) => item.id.startsWith('codex-trust:'));
+    expect(trust.map(({ id, group }) => ({ id, group }))).toEqual([
+      { id: `codex-trust:${ada}`, group: GROUPS.AGENT },
+      { id: `codex-trust:${gone}`, group: GROUPS.LEFTOVER }
+    ]);
+    expect(trust[0]?.removal).toMatchObject({
+      kind: 'edit',
+      lines: [`[projects."${ada}"]`, `[hooks.state."${ada}/.codex/hooks.json:session_start:0:0"]`]
+    });
+    expect(items.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([`codex-plugin:${PLUGIN}@acme`, 'codex-marketplace:acme'])
+    );
+  });
+
+  test('Antigravity: rules on one agent’s folders are its own, the rest pasted, a gone agent’s left behind, the user’s own left out', () => {
+    const { root, dirs, write, agent, gather } = machine();
+    const ada = agent('Ada');
+    agent('Nova');
+    const history = join(dirs.state, PLUGIN, 'Documents-Agents-Ada.git');
+    const vault = join(root, 'vault');
+    const scout = join(dirs.agents, 'Scout');
+    mkdirSync(vault);
+    write(join(ada, '.claude', 'settings.local.json'), { sandbox: { filesystem: { allowWrite: [history] } } });
+    write(join(dirs.claude, 'settings.json'), { permissions: { deny: [`Read(/${vault}/**)`] } });
+    write(join(dirs.gemini, 'antigravity-cli', 'settings.json'), {
+      enableTerminalSandbox: true,
+      permissions: {
+        allow: [`write_file(${history})`, 'read_url(example.com)'],
+        deny: [`read_file(${ada}/.state/secrets)`, `read_file(${vault})`, `read_file(${scout}/.state/secrets)`]
+      }
+    });
+    const items = gather().items;
+    const lines = (id: string): string[] => {
+      const item = items.find((each) => each.id === id);
+      return item?.removal.kind === 'edit' ? item.removal.lines : [];
+    };
+    expect(lines(`antigravity-rules:${ada}`)).toEqual([
+      `permissions.allow: write_file(${history})`,
+      `permissions.deny: read_file(${ada}/.state/secrets)`
+    ]);
+    expect(lines('antigravity-settings')).toEqual([
+      '"enableTerminalSandbox": true',
+      `permissions.deny: read_file(${vault})`
+    ]);
+    expect(lines(`antigravity-rules:${scout}`)).toEqual([`permissions.deny: read_file(${scout}/.state/secrets)`]);
+    expect(items.find(({ id }) => id === `antigravity-rules:${scout}`)?.group).toBe(GROUPS.LEFTOVER);
+  });
+
+  test('a pasted Codex key is listed only while it holds the value the setup recommended', () => {
+    const { dirs, write, gather } = machine();
+    const config = (policy: string) =>
+      write(
+        join(dirs.codex, 'config.toml'),
+        [`approval_policy = "${policy}"`, '[otel]', 'exporter = "none"'].join('\n')
+      );
+    config('on-request');
+    const keys = (): string[] => {
+      const item = gather().items.find(({ id }) => id === 'codex-keys');
+      return item?.removal.kind === 'edit' ? item.removal.lines : [];
+    };
+    expect(keys()).toEqual(['approval_policy = "on-request"', '[otel] exporter = "none"']);
+    config('never');
+    expect(keys()).toEqual(['[otel] exporter = "none"']);
+  });
+
+  test('the auto-mode block: the agent’s path is its own item, the rules are pasted, and a rule of the user’s is left out', () => {
+    const { dirs, write, agent, gather } = machine();
+    const ada = agent('Ada');
+    const ownRule = BLOCK.autoMode.allow.find((rule) => rule !== '$defaults') ?? '';
+    write(join(dirs.claude, 'settings.json'), {
+      permissions: { defaultMode: BLOCK.permissions.defaultMode },
+      autoMode: {
+        environment: [
+          '$defaults',
+          `Agent homes: ${ada} — a session started anywhere under this path is an agent-home session`
+        ],
+        allow: [
+          '$defaults',
+          `${ownRule.split(':')[0]}: reworded by the user, still ours by name`,
+          'Nightly Builds: the user’s own'
+        ],
+        soft_deny: ['$defaults']
+      }
+    });
+    const items = gather().items;
+    expect(items.find(({ id }) => id === `automode-home:${ada}`)).toMatchObject({ group: GROUPS.AGENT, home: ada });
+    const rules = items.find(({ id }) => id === 'automode-rules');
+    expect(rules?.removal).toMatchObject({
+      kind: 'edit',
+      lines: [
+        `permissions.defaultMode: ${JSON.stringify(BLOCK.permissions.defaultMode)}`,
+        `autoMode.allow: the string starting "${ownRule.split(/[:[]/)[0]?.trim()}"`
+      ],
+      alternative: expect.stringContaining('claude auto-mode reset')
+    });
+  });
+
+  test('history kept outside the agent: the folder and its pointer, and an orphan as a leftover', () => {
+    const { dirs, write, agent, ids } = machine();
+    const ada = agent('Ada');
+    const kept = join(dirs.state, PLUGIN, 'Documents-Agents-Ada.git');
+    const orphan = join(dirs.state, PLUGIN, 'Documents-Agents-Scout.git');
+    mkdirSync(kept, { recursive: true });
+    mkdirSync(orphan, { recursive: true });
+    write(join(ada, '.git'), `gitdir: ${kept}\n`);
+    expect(ids()).toEqual(expect.arrayContaining([`history:${ada}`, `history:${orphan}`, 'history-root']));
+    expect(ids()).not.toContain(`history:${kept}`);
+  });
+
+  test('cmux: each agent in the sidebar, the pasted buttons and shortcuts that match, and the backups', () => {
+    const { dirs, write, agent, gather } = machine();
+    const ada = agent('Ada');
+    write(
+      join(dirs.user, '.config', 'cmux', 'sidebars', 'agentlayer.js'),
+      `/* agentlayer sidebar · bundle 9.9.9 */\nconst DATA = ${JSON.stringify({ homes: { [ada]: { name: 'Ada' } } })};\n`
+    );
+    const template = JSON.parse(readFileSync(join(dirs.plugin, 'install', 'templates', 'cmux.json'), 'utf-8'));
+    write(join(dirs.user, '.config', 'cmux', 'cmux.json'), {
+      actions: {
+        manager: template.actions.manager,
+        codex: HOST_ACTIONS.codex,
+        claude: { ...template.actions.claude, title: 'Mine' }
+      },
+      ui: { surfaceTabBar: { buttons: ['claude', 'manager', 'codex'] } },
+      shortcuts: { bindings: { newSurface: 'cmd+t', quit: 'cmd+shift+q' } }
+    });
+    write(join(dirs.user, '.config', 'cmux', 'cmux.json.bak-20261201'), '{}');
+    const items = gather().items;
+    expect(items.find(({ id }) => id === `cmux-sidebar:${ada}`)?.removal).toEqual({
+      kind: 'command',
+      commands: [`bun '${join(dirs.plugin, 'src', 'cli.ts')}' cmux sidebar remove --home='${ada}'`]
+    });
+    expect(items.find(({ id }) => id === 'cmux-settings')?.removal).toMatchObject({
+      lines: [
+        'actions.manager',
+        'actions.codex',
+        'ui.surfaceTabBar.buttons: "manager"',
+        'ui.surfaceTabBar.buttons: "codex"',
+        'shortcuts.bindings.newSurface: "cmd+t"'
+      ]
+    });
+    expect(items.find(({ id }) => id === 'cmux-backups')?.removal).toMatchObject({ kind: 'command' });
+  });
+
+  test('Ghostty, the shell function and helpdesk downloads, each listed only when there', () => {
+    const { dirs, write, gather } = machine();
+    const ghostty = join(dirs.user, '.config', 'ghostty', 'config');
+    const zshrc = join(dirs.user, '.zshrc');
+    const download = join(dirs.temp, `${HELPDESK_PREFIX}abc`);
+    write(ghostty, 'font-size = 13\n');
+    write(zshrc, 'export PATH=x\nagent() {\n  claude "$@"\n}\n');
+    expect(gather().items.map(({ group }) => group)).toEqual([GROUPS.SHARED]);
+    write(
+      ghostty,
+      ['font-size = 13', '', GHOSTTY_MARKER, 'font-size = 14', 'window-theme = auto', '', 'theme = mine'].join('\n')
+    );
+    write(
+      zshrc,
+      [
+        'export PATH=x',
+        'agent() {',
+        '  local s=$PWD/.state/secrets/.env.claude.json',
+        '  claude "$@"',
+        '}',
+        'alias ll=ls'
+      ].join('\n')
+    );
+    mkdirSync(download);
+    const items = gather().items;
+    const found = (id: string): FootprintItem | undefined => items.find((item) => item.id === id);
+    expect(found(`ghostty:${ghostty}`)?.removal).toMatchObject({
+      lines: [GHOSTTY_MARKER, 'font-size = 14', 'window-theme = auto']
+    });
+    expect(found(`shell-function:${zshrc}`)?.removal).toMatchObject({
+      lines: ['agent() {', '  local s=$PWD/.state/secrets/.env.claude.json', '  claude "$@"', '}']
+    });
+    expect(found('helpdesk-files')).toMatchObject({
+      area: 'Helpdesk',
+      title: '1 attachment download',
+      removal: { kind: 'command', commands: [`rm -rf '${dirname(download)}'/${HELPDESK_PREFIX}*`] }
+    });
+  });
+
+  test('--id answers for one item, and comes back empty once that item is gone', () => {
+    const { dirs, agent, ids } = machine();
+    const ada = agent('Ada');
+    const stray = join(dirs.temp, `${HELPDESK_PREFIX}one`);
+    mkdirSync(stray);
+    expect(ids({ id: 'helpdesk-files' })).toEqual(['helpdesk-files']);
+    expect(ids({ id: `folder:${ada}` })).toEqual([`folder:${ada}`]);
+    rmSync(stray, { recursive: true });
+    expect(ids({ id: 'helpdesk-files' })).toEqual([]);
+  });
+
+  test('--steps: the agents, then one tab-separated record per item, lists split by the separator', () => {
+    const { agent, gather } = machine();
+    const ada = agent('Ada');
+    const footprint = gather();
+    const lines = stepsText(footprint).split('\n');
+    expect(lines[0]).toBe(`homes\t${ada}`);
+    expect(lines[1]).toBe(`remaining\t${ada}`);
+    const records = lines.slice(2).map((line) => line.split('\t'));
+    expect(records).toHaveLength(footprint.items.length);
+    records.forEach((record) => expect(record).toHaveLength(12));
+    expect(records[0]?.slice(0, 6)).toEqual([
+      'item',
+      `folder:${ada}`,
+      GROUPS.AGENT,
+      ada,
+      'Folder',
+      'The agent’s own folder'
+    ]);
+    expect(records[0]?.[9]?.split(LIST_SEPARATOR)).toEqual([`rm -rf '${ada}'`]);
+  });
+
+  test('the human list heads each agent by name, groups the rest, and ends with the tools that stay', () => {
+    const { dirs, write, agent, gather } = machine();
+    const ada = agent('Ada');
+    write(join(dirs.claude, 'plugins', 'installed_plugins.json'), {
+      plugins: { [`${PLUGIN}@acme`]: [{ scope: 'local', projectPath: ada }] }
+    });
+    const text = footprintText(gather(), { version: '9.9.9', color: false, width: 80 });
+    const lines = text.split('\n');
+    expect(lines[1]).toBe('  AgentLayer 9.9.9  ·  what it put on this machine');
+    expect(lines[2]).toStartWith('  1 agent, and 1 other thing AgentLayer added around them.');
+    expect(lines.find((line) => line.startsWith('  ━━ Ada ━'))).toEndWith(ada);
+    expect(text).toContain(`  Claude Code  The plugin (${PLUGIN}@acme), installed for this agent`);
+    expect(text).toContain(`run   cd '${ada}' && claude plugin uninstall ${PLUGIN}@acme -s local`);
+    expect(text).toContain('keep  Nothing to run. Delete the folder yourself only if you mean to.');
+    expect(text).toContain('━━ Shared by every agent');
+    expect(lines.at(-3)).toBe('  Tools you installed along the way (Bun, Node, your agent CLIs, apps) are yours');
+    expect(lines.every((line) => !line.endsWith(' '))).toBe(true);
+  });
+
+  test('the CLI runs it from a folder that is no agent, reading the user’s folders and writing nothing', () => {
+    const { root, dirs, agent } = machine();
+    agent('Ada');
+    const cli = join(PLUGIN_SOURCE_ROOT, 'src', 'cli.ts');
+    const tree = (): string[] => readdirSync(root, { recursive: true, encoding: 'utf-8' }).sort();
+    const before = tree();
+    const env = {
+      ...process.env,
+      HOME: dirs.user,
+      TMPDIR: dirs.temp,
+      CODEX_HOME: dirs.codex,
+      CLAUDE_CONFIG_DIR: '',
+      AGENT_HOME: '',
+      // Bun's own transpiler cache would land under the stand-in HOME.
+      BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0'
+    };
+    const run = spawnSync(process.execPath, [cli, 'footprint', '--json'], { cwd: root, encoding: 'utf-8', env });
+    expect(run.stderr).toBe('');
+    expect(run.status).toBe(0);
+    expect(JSON.parse(run.stdout).homes).toEqual([join(dirs.agents, 'Ada')]);
+    expect(spawnSync(process.execPath, [cli, 'footprint', '--nope'], { cwd: root, env }).status).toBe(1);
+    expect(tree()).toEqual(before);
+  });
+});

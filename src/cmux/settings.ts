@@ -17,7 +17,7 @@ const LAUNCHERS = ['claude', 'agent'] as const;
 type Launcher = (typeof LAUNCHERS)[number];
 
 // A button for each other agent CLI, recommended only when that host is set up, after the Claude Code button.
-const HOST_ACTIONS = {
+export const HOST_ACTIONS = {
   codex: {
     type: 'command',
     command: 'codex',
@@ -62,6 +62,9 @@ interface Setting {
 }
 
 type Found = { kind: 'none'; why: string } | { kind: 'broken'; why: string } | { kind: 'compared' };
+
+/** The line heading what the guide adds to a Ghostty file, so the block can be found again. */
+export const GHOSTTY_MARKER = "# From AgentLayer's recommended settings";
 
 export const templatePath = (file: SettingsFile): string =>
   join(PLUGIN_SOURCE_ROOT, 'install', 'templates', file === 'ghostty' ? 'ghostty.config' : 'cmux.json');
@@ -157,7 +160,7 @@ const checkGhostty = (home: string): SettingsReport => {
       missingSteps: [],
       afterMissing: 'Then reload Ghostty with Cmd+Shift+comma.',
       command: `pbpaste >> ${showPath(home, path)}`,
-      paste: `\n# From AgentLayer's recommended settings\n${missing.map(({ line }) => line).join('\n')}\n`
+      paste: `\n${GHOSTTY_MARKER}\n${missing.map(({ line }) => line).join('\n')}\n`
     }
   );
 };

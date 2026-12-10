@@ -23,7 +23,15 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { codexDataDir } from '../../../src/hosts/codex';
-import { CODEX_MODEL, RETIRED_CODEX_MODELS } from './codex-model';
+import {
+  codexRecommendations,
+  isTable as isRecord,
+  lookup,
+  PROFILE,
+  ruleJustification,
+  type Recommendation,
+  type Toml
+} from './codex-recommended';
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -42,8 +50,6 @@ const claudeSettingsPath = flag('claude-settings') ?? resolve(homedir(), '.claud
 const rulesPath = flag('rules') ?? resolve(codexDataDir(), 'rules', 'default.rules');
 const modelsCachePath = flag('models-cache') ?? resolve(codexDataDir(), 'models_cache.json');
 
-type Toml = Record<string, unknown>;
-const isRecord = (value: unknown): value is Toml => typeof value === 'object' && value !== null;
 let unreadable: string | undefined;
 const readToml = (path: string): Toml => {
   if (!existsSync(path)) return {};
@@ -59,9 +65,6 @@ const readJson = (path: string): Toml => {
   const parsed: unknown = JSON.parse(readFileSync(path, 'utf-8'));
   return isRecord(parsed) ? parsed : {};
 };
-const lookup = (document: Toml, path: string[]): unknown =>
-  path.reduce<unknown>((node, key) => (isRecord(node) ? node[key] : undefined), document);
-
 const config = readToml(configPath);
 const claudeUser = readJson(claudeSettingsPath) as {
   permissions?: { deny?: unknown; ask?: unknown };
@@ -71,85 +74,8 @@ const claudeList = (key: 'deny' | 'ask'): string[] => {
   return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [];
 };
 
-interface CatalogModel {
-  slug: string;
-  visibility?: string;
-  priority?: number;
-  context_window?: number;
-  max_context_window?: number;
-}
 const catalog = (readJson(modelsCachePath).models as unknown[] | undefined) ?? [];
-const models = catalog.filter((item): item is CatalogModel => isRecord(item) && typeof item.slug === 'string');
-const retiredModel =
-  typeof config.model === 'string' && RETIRED_CODEX_MODELS.includes(config.model) ? config.model : undefined;
-const configuredModel = models.find((item) => item.slug === (retiredModel ? CODEX_MODEL : config.model));
-/** The model Codex runs: the configured one (or its recommended replacement), else the catalog's first listed. */
-const activeModel =
-  configuredModel ??
-  models
-    .filter((item) => item.visibility === 'list' && typeof item.priority === 'number')
-    .sort((left, right) => (left.priority ?? 0) - (right.priority ?? 0))[0];
-const maxWindow = activeModel?.max_context_window;
-const largerWindow =
-  activeModel && typeof maxWindow === 'number' && maxWindow > (activeModel.context_window ?? maxWindow)
-    ? { slug: activeModel.slug, max: maxWindow, base: activeModel.context_window ?? maxWindow }
-    : undefined;
-
-interface Recommendation {
-  path: string[];
-  value: string | number | boolean;
-  why: string;
-}
-const recommendations: Recommendation[] = [
-  ...(retiredModel
-    ? [
-        {
-          path: ['model'],
-          value: CODEX_MODEL,
-          why: `${retiredModel} was an earlier agent-home default; homes now run ${CODEX_MODEL}, and this matches Codex everywhere else`
-        }
-      ]
-    : []),
-  ...(largerWindow
-    ? [
-        {
-          path: ['model_context_window'],
-          value: largerWindow.max,
-          why: `the catalog cap for ${largerWindow.slug}; its default is ${largerWindow.base.toLocaleString('en-US')} and a larger request is clamped to this`
-        },
-        {
-          path: ['model_auto_compact_token_limit'],
-          value: Math.round(largerWindow.max * 0.9),
-          why: '90% of the window, the headroom Codex itself leaves before compacting'
-        }
-      ]
-    : []),
-  { path: ['approval_policy'], value: 'on-request', why: 'prompts only when a rule or a boundary asks for one' },
-  {
-    path: ['approvals_reviewer'],
-    value: 'user',
-    why: 'a human answers the outbound prompts, as the Claude ask list does'
-  },
-  { path: ['check_for_update_on_startup'], value: true, why: 'a stale Codex is a stale plugin host' },
-  {
-    path: ['analytics', 'enabled'],
-    value: false,
-    why: 'usage analytics off, the Claude home turns telemetry off too'
-  },
-  { path: ['feedback', 'enabled'], value: false, why: 'no transcript submission through /feedback' },
-  { path: ['otel', 'exporter'], value: 'none', why: 'no log export' },
-  { path: ['otel', 'metrics_exporter'], value: 'none', why: 'no metrics export' },
-  { path: ['otel', 'trace_exporter'], value: 'none', why: 'no trace export' },
-  { path: ['otel', 'log_user_prompt'], value: false, why: 'prompts never leave the machine as telemetry' },
-  { path: ['tui', 'animations'], value: false, why: 'no shimmer or spinner redraws, the Claude home sets no-flicker' },
-  { path: ['tui', 'alternate_screen'], value: 'never', why: 'keep the scrollback so earlier output stays selectable' },
-  {
-    // The key Codex matches is the resolved path, as codex-setup writes it.
-    path: ['projects', resolve(home), 'trust_level'],
-    value: 'trusted',
-    why: "Codex reads the home's .codex/ (hooks, MCP registration, profile) only for a trusted folder; this skips the first-launch prompt"
-  }
-];
+const recommendations: Recommendation[] = codexRecommendations(home, config, catalog);
 /** The quoted TOML table a three-deep path lives in: `projects."<home>"`. */
 const tableOf = (path: string[]): string => `${path[0]}.${JSON.stringify(path[1])}`;
 const keyLabel = (item: Recommendation): string =>
@@ -203,20 +129,20 @@ const profileBlock =
   'default_permissions' in config
     ? ''
     : [
-        'default_permissions = "everyday"',
+        `default_permissions = "${PROFILE.name}"`,
         '',
-        '[permissions.everyday]',
-        'description = "Everyday projects: write the workspace, commit, reach the network, never read credentials"',
+        `[permissions.${PROFILE.name}]`,
+        `description = ${JSON.stringify(PROFILE.description)}`,
         'extends = ":workspace"',
         '',
-        '[permissions.everyday.filesystem]',
+        `[permissions.${PROFILE.name}.filesystem]`,
         ...absoluteDenies.map((glob) => `${JSON.stringify(glob)} = "deny"`),
         '',
-        '[permissions.everyday.filesystem.":workspace_roots"]',
+        `[permissions.${PROFILE.name}.filesystem.":workspace_roots"]`,
         '".git" = "write"',
         ...relativeDenies.map((glob) => `${JSON.stringify(glob)} = "deny"`),
         '',
-        '[permissions.everyday.network]',
+        `[permissions.${PROFILE.name}.network]`,
         'enabled = true'
       ].join('\n');
 
@@ -236,7 +162,7 @@ const rule = (prefix: string): string =>
       .map((word) => JSON.stringify(word))
       .join(', ')}],`,
     '    decision = "prompt",',
-    `    justification = ${JSON.stringify(`${prefix} waits for me`)},`,
+    `    justification = ${JSON.stringify(ruleJustification(prefix))},`,
     ')'
   ].join('\n');
 const rulesBlock = existsSync(rulesPath) || askPrefixes.length === 0 ? '' : askPrefixes.map(rule).join('\n\n');

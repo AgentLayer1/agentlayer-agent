@@ -114,7 +114,13 @@ const heldFiles = (
 export const rulePath = (path: string, windows: boolean): string =>
   windows ? path.replace(/\\/g, '/').replace(/^[a-z]:/i, '') : path;
 
-export const buildUserConfig = (inputs: UserConfigInputs): UserConfig => {
+export interface RecommendedRules {
+  allow: string[];
+  ask: string[];
+  deny: string[];
+}
+
+const recommend = (inputs: UserConfigInputs): { wanted: RecommendedRules; heldByHook: string[] } => {
   const { home, checkout } = inputs;
   const platform = inputs.platform ?? process.platform;
   const windows = platform === 'win32';
@@ -174,6 +180,24 @@ export const buildUserConfig = (inputs: UserConfigInputs): UserConfig => {
     // server is named after the manifest's name or, loaded in place, the checkout's folder [build-plugins § name].
     ask: unique([pluginName(), basename(checkout)]).map((plugin) => `mcp(${plugin}_agent/${WIRING_WRITE})`)
   };
+  return {
+    wanted,
+    heldByHook: unique([
+      ...heldUser,
+      ...heldHome,
+      ...editGlobs.filter((_glob, index) => editTargets[index] === undefined)
+    ])
+  };
+};
+
+/**
+ * Every permission rule the note recommends for this home, whether or not the CLI settings hold it yet.
+ */
+export const recommendedRules = (inputs: UserConfigInputs): RecommendedRules => recommend(inputs).wanted;
+
+export const buildUserConfig = (inputs: UserConfigInputs): UserConfig => {
+  const { checkout } = inputs;
+  const { wanted, heldByHook } = recommend(inputs);
   const missing = (list: 'allow' | 'ask' | 'deny'): string[] => {
     const have = new Set(stringsOf(at(inputs.settings, 'permissions', list)));
     return wanted[list].filter((rule) => !have.has(rule));
@@ -203,11 +227,7 @@ export const buildUserConfig = (inputs: UserConfigInputs): UserConfig => {
       ...(Object.keys(permissions).length > 0 ? { permissions } : {}),
       ...(statusLine ? { statusLine } : {})
     },
-    heldByHook: unique([
-      ...heldUser,
-      ...heldHome,
-      ...editGlobs.filter((_glob, index) => editTargets[index] === undefined)
-    ])
+    heldByHook
   };
 };
 

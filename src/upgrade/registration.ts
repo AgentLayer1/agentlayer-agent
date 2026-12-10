@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 
 /** Where consumers install from, and the marketplace repos that name replaced. */
-const PUBLISHED = {
+export const PUBLISHED = {
   name: 'agentlayer',
   repo: 'AgentLayer1/agentlayer-agent-marketplace',
   retired: ['AgentLayer1/agentlayer-claude-marketplace']

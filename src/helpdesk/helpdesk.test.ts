@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { tools } from '@/helpdesk/tool';
 import { assertFilters, connectors, noteHtml, resolveConnector } from './connectors';
-import { safeName, saveToTemp } from './download';
+import { HELPDESK_PREFIX, safeName, saveToTemp } from './download';
 import { issueFilter, mapAccount, mapIssue, mapMessage, pylon } from './pylon';
 import { queueStats, UNTAGGED } from './stats';
 import { adminLink, mapThread, mapTicket, supportcandy, toIso, type Lookups } from './supportcandy';
@@ -380,10 +381,32 @@ describe('attachments', () => {
   test('a saved attachment lands in a fresh temp folder under a name that cannot climb out', () => {
     expect(safeName('../../etc/passwd')).toBe('passwd');
     expect(safeName('.hidden')).toBe('hidden');
-    const path = saveToTemp({ name: '../watch.png', contentType: 'image/png', bytes: new Uint8Array([1, 2, 3]) });
-    expect(path.startsWith(tmpdir())).toBe(true);
-    expect(path.endsWith('watch.png')).toBe(true);
-    expect(readFileSync(path).byteLength).toBe(3);
+    const dir = mkdtempSync(join(tmpdir(), 'helpdesk-test-'));
+    try {
+      const path = saveToTemp({ name: '../watch.png', contentType: 'image/png', bytes: new Uint8Array([1, 2, 3]) }, dir);
+      expect(path.startsWith(join(dir, HELPDESK_PREFIX))).toBe(true);
+      expect(path.endsWith('watch.png')).toBe(true);
+      expect(readFileSync(path).byteLength).toBe(3);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a new download clears the earlier ones past a day old and keeps the rest', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'helpdesk-test-'));
+    try {
+      const file = { name: 'shot.png', contentType: 'image/png', bytes: new Uint8Array([1]) };
+      const old = dirname(saveToTemp(file, dir));
+      const recent = dirname(saveToTemp(file, dir));
+      const other = join(dir, 'unrelated-folder');
+      mkdirSync(other);
+      const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+      [old, other].forEach((folder) => utimesSync(folder, twoDaysAgo, twoDaysAgo));
+      const newest = dirname(saveToTemp(file, dir));
+      expect([old, recent, other, newest].map((folder) => existsSync(folder))).toEqual([false, true, true, true]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
