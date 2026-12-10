@@ -34,6 +34,24 @@ import { scopedPage } from './view';
 
 const HEARTBEATS = 'heartbeats';
 
+// Sessions or heartbeats, one pill like Projects or Goals: the one showing is lit, and the other is the way to it.
+const shelfSwitch = (shelf: ShelfSwitch) => {
+  const onHeartbeats = () => shelf.shown() === HEARTBEATS;
+  const show = (heartbeats: boolean) => () => {
+    if (onHeartbeats() !== heartbeats) {
+      shelf.toggle(HEARTBEATS);
+    }
+  };
+  return HStack({ spacing: 2 }, [
+    tabIcon('person.2', 'Sessions', () => !onHeartbeats(), show(false)),
+    tabIcon('heart.text.square', 'Heartbeats', onHeartbeats, show(true))
+  ])
+    .padding(2)
+    .background('#7f7f7f1f')
+    .cornerRadius(8)
+    .fixedSize();
+};
+
 const app = () => {
   const homes = Object.keys(DATA.homes);
   const workspaces = () => data.workspaces() ?? [];
@@ -69,9 +87,7 @@ const app = () => {
       return HStack({ spacing: 4 }, [
         toolIcon('square.grid.3x3', 'Dashboard', () => cmux('browser.tab.new', { url: `${dashboard}#today` })),
         ...(roadmap ? [toolIcon('map', 'Roadmap', () => cmux('browser.tab.new', { url: roadmap }))] : []),
-        ...(hasHeartbeats(() => item().path)
-          ? [tabIcon('heart.text.square', 'Heartbeats', () => shelf.shown() === HEARTBEATS, () => shelf.toggle(HEARTBEATS))]
-          : []),
+        ...(hasHeartbeats(() => item().path) ? [shelfSwitch(shelf)] : []),
         ...folderButton(folder)
       ]).fixedSize();
     });

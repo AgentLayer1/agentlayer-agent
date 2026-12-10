@@ -174,7 +174,10 @@ run('the heartbeats button swaps the sessions for every job, each card open, wha
   });
   expect(sidebar.tap('Resume')?.params).toMatchObject({ text: '/responsibilities resume pr-replies\n' });
   sidebar.tap('Heartbeats');
-  expect(sidebar.visibleTexts()).not.toContain('Keep the tasks moving');
+  expect(sidebar.visibleTexts(), 'Heartbeats again keeps them').toContain('Keep the tasks moving');
+  sidebar.tap('Sessions');
+  expect(sidebar.visibleTexts(), 'the switch goes back to the sessions').not.toContain('Keep the tasks moving');
+  expect(sidebar.visibleTexts()).toContain('INBOX');
 });
 
 run('the heartbeats search narrows the cards', () => {

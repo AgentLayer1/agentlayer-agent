@@ -519,7 +519,8 @@ var foldingCard = (header, expanded, setExpanded, body) => VStack({ spacing: 0 }
   ]).frame({ maxWidth: "infinity", alignment: "leading" }).cursor("pointer").onTap(() => setExpanded(!expanded())),
   when2(expanded, () => body().paddingHorizontal(10).paddingBottom(8))
 ]).background(CARD).cornerRadius(10).frame({ maxWidth: "infinity" });
-var openCard = (content) => content.paddingHorizontal(10).paddingVertical(8).background(CARD).cornerRadius(10).frame({ maxWidth: "infinity", alignment: "leading" });
+var CARD_TINT2 = "14";
+var openCard = (content, color) => content.paddingHorizontal(10).paddingVertical(8).background(color ? `${color}${CARD_TINT2}` : CARD).cornerRadius(10).frame({ maxWidth: "infinity", alignment: "leading" });
 var foldCard = ({ title, count, icon, color, expanded, setExpanded }, content) => foldingCard(HStack({ spacing: 7 }, [
   Image(icon).font(11).color(color),
   Text(() => textOf(title)).font(12).weight("semibold").lineLimit(1).truncation("tail").frame({ maxWidth: "infinity", alignment: "leading" }),
@@ -1221,32 +1222,35 @@ var LANE_COLOR = {
   "needs-you": RED,
   error: RED,
   waiting: ORANGE,
-  paused: ORANGE,
-  running: GREEN,
+  running: ACCENT,
   active: GREEN,
-  pilot: GREEN
+  pilot: GREEN,
+  paused: GREY
 };
 var laneLabel = (group) => Object.entries(LANE_LABEL).find(([lane]) => lane === group)?.[1] ?? group;
 var rank = ({ item }) => item.group === "needs-you" || item.group === "error" ? 0 : item.isPaused ? 3 : item.isHeartbeatJob ? 1 : 2;
 var byNext = (first, second) => rank(first) - rank(second) || (first.item.nextDueAt ?? "").localeCompare(second.item.nextDueAt ?? "") || first.item.title.localeCompare(second.item.title);
 var nextWords = (item) => item.isPaused ? "paused" : item.isHeartbeatJob ? "each wake" : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : "";
-var card2 = ({ entry, item }, showAgent) => openCard(VStack({ spacing: 5, alignment: "leading" }, [
-  HStack({ spacing: 6 }, [
-    pill(laneLabel(item.group), LANE_COLOR[item.group] ?? GREY),
-    ...showAgent ? [pill(entry.name, entry.colors?.primary ?? PURPLE)] : [],
-    Spacer({ minLength: 0 }),
-    Text(nextWords(item)).font(10).color("tertiary").fixedSize("horizontal")
-  ]),
-  Text(item.title).font(12).weight("semibold"),
-  Text(`${item.line}${item.since ? ` since ${sentAt(item.since)}` : ""}`).font(11).color("secondary"),
-  ...item.owns ? [fact("target", item.owns, "tertiary")] : [],
-  ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
-  ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : [],
-  ...heartbeatActions(entry, [
-    ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }],
-    { label: item.isPaused ? "Resume" : "Pause", command: () => `/responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
-  ])
-]));
+var card2 = ({ entry, item }, showAgent) => {
+  const color = LANE_COLOR[item.group] ?? GREY;
+  return openCard(VStack({ spacing: 5, alignment: "leading" }, [
+    HStack({ spacing: 6 }, [
+      pill(laneLabel(item.group), color),
+      ...showAgent ? [pill(entry.name, entry.colors?.primary ?? PURPLE)] : [],
+      Spacer({ minLength: 0 }),
+      Text(nextWords(item)).font(10).color("tertiary").fixedSize("horizontal")
+    ]),
+    Text(item.title).font(12).weight("semibold"),
+    Text(`${item.line}${item.since ? ` since ${sentAt(item.since)}` : ""}`).font(11).color("secondary"),
+    ...item.owns ? [fact("target", item.owns, "tertiary")] : [],
+    ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
+    ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : [],
+    ...heartbeatActions(entry, [
+      ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }],
+      { label: item.isPaused ? "Resume" : "Pause", command: () => `/responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
+    ])
+  ]), color);
+};
 var hasHeartbeats = (scope) => {
   const home = scope();
   return Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && (!home || entry.home === home) && (entry.responsibilities ?? []).length > 0);
@@ -1259,14 +1263,26 @@ var heartbeatsShelf = (scope) => (query) => {
     return (home ? entries.filter((entry) => entry.home === home) : entries).flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => words.every((word) => `${item.name} ${item.title} ${item.owns} ${item.line}`.toLowerCase().includes(word))).toSorted(byNext);
   });
   const showAgent = computed(() => new Set(placed().map(({ entry }) => entry.home)).size > 1);
-  return VStack({ spacing: 6 }, [
+  return VStack({ spacing: 4 }, [
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one(), showAgent())),
     Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10)
-  ]);
+  ]).paddingTop(10);
 };
 
 // src/cmux/sidebar/main.ts
 var HEARTBEATS = "heartbeats";
+var shelfSwitch = (shelf) => {
+  const onHeartbeats = () => shelf.shown() === HEARTBEATS;
+  const show = (heartbeats) => () => {
+    if (onHeartbeats() !== heartbeats) {
+      shelf.toggle(HEARTBEATS);
+    }
+  };
+  return HStack({ spacing: 2 }, [
+    tabIcon("person.2", "Sessions", () => !onHeartbeats(), show(false)),
+    tabIcon("heart.text.square", "Heartbeats", onHeartbeats, show(true))
+  ]).padding(2).background("#7f7f7f1f").cornerRadius(8).fixedSize();
+};
 var app = () => {
   const homes = Object.keys(DATA.homes);
   const workspaces = () => data.workspaces() ?? [];
@@ -1286,7 +1302,7 @@ var app = () => {
     return HStack({ spacing: 4 }, [
       toolIcon("square.grid.3x3", "Dashboard", () => cmux("browser.tab.new", { url: `${dashboard}#today` })),
       ...roadmap ? [toolIcon("map", "Roadmap", () => cmux("browser.tab.new", { url: roadmap }))] : [],
-      ...hasHeartbeats(() => item().path) ? [tabIcon("heart.text.square", "Heartbeats", () => shelf.shown() === HEARTBEATS, () => shelf.toggle(HEARTBEATS))] : [],
+      ...hasHeartbeats(() => item().path) ? [shelfSwitch(shelf)] : [],
       ...folderButton(folder)
     ]).fixedSize();
   });

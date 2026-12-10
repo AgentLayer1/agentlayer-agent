@@ -1,17 +1,18 @@
 import { LANE_LABEL } from '../../../mods/shared/lanes';
 import { SCHEMA, type HomeEntry, type ResponsibilityItem } from './data';
 import { fact, heartbeatActions, sentAt } from './messages';
-import { GREEN, GREY, openCard, ORANGE, pill, PURPLE, RED } from './style';
+import { ACCENT, GREEN, GREY, openCard, ORANGE, pill, PURPLE, RED } from './style';
 
-// Each lane's colour: what needs the operator in red, what waits in orange, what runs on its own in green.
+// Each lane's colour, on its pill and its card: needs the operator red, waits orange, runs now blue, on duty green,
+// paused grey.
 const LANE_COLOR: Readonly<Record<string, string>> = {
   'needs-you': RED,
   error: RED,
   waiting: ORANGE,
-  paused: ORANGE,
-  running: GREEN,
+  running: ACCENT,
   active: GREEN,
-  pilot: GREEN
+  pilot: GREEN,
+  paused: GREY
 };
 
 const laneLabel = (group: string): string => Object.entries(LANE_LABEL).find(([lane]) => lane === group)?.[1] ?? group;
@@ -31,11 +32,12 @@ const byNext = (first: Placed, second: Placed): number =>
 const nextWords = (item: ResponsibilityItem): string =>
   item.isPaused ? 'paused' : item.isHeartbeatJob ? 'each wake' : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : '';
 
-const card = ({ entry, item }: Placed, showAgent: boolean) =>
-  openCard(
+const card = ({ entry, item }: Placed, showAgent: boolean) => {
+  const color = LANE_COLOR[item.group] ?? GREY;
+  return openCard(
     VStack({ spacing: 5, alignment: 'leading' }, [
       HStack({ spacing: 6 }, [
-        pill(laneLabel(item.group), LANE_COLOR[item.group] ?? GREY),
+        pill(laneLabel(item.group), color),
         ...(showAgent ? [pill(entry.name, entry.colors?.primary ?? PURPLE)] : []),
         Spacer({ minLength: 0 }),
         Text(nextWords(item)).font(10).color('tertiary').fixedSize('horizontal')
@@ -51,8 +53,10 @@ const card = ({ entry, item }: Placed, showAgent: boolean) =>
           : [{ label: 'Run now', command: () => `/responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }]),
         { label: item.isPaused ? 'Resume' : 'Pause', command: () => `/responsibilities ${item.isPaused ? 'resume' : 'pause'} ${item.name}` }
       ])
-    ])
+    ]),
+    color
   );
+};
 
 /** The agents in `scope` (one, or every joined one) that have a responsibility on duty or paused. */
 export const hasHeartbeats = (scope: () => string | undefined): boolean => {
@@ -78,12 +82,13 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
       .toSorted(byNext);
   });
   const showAgent = computed(() => new Set(placed().map(({ entry }) => entry.home)).size > 1);
-  return VStack({ spacing: 6 }, [
+  // The same gaps as the sessions under the same search row: ten above the first card, four between cards.
+  return VStack({ spacing: 4 }, [
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card(one(), showAgent())),
     Text(() => (placed().length ? '' : query().trim() ? 'No matching heartbeats.' : 'No heartbeats on duty.'))
       .font(11)
       .color('tertiary')
       .paddingHorizontal(10)
-  ]);
+  ]).paddingTop(10);
 };
 

@@ -204,11 +204,19 @@ export const foldingCard = (
     .cornerRadius(10)
     .frame({ maxWidth: 'infinity' });
 
+// How strongly a card takes its colour: the cmux Manager's own card tint.
+const CARD_TINT = '14';
+
 /**
- * A card that never folds: everything in it shows, on the same tint as a folding one.
+ * A card that never folds: everything in it shows, on the tint of a folding one or of `color` when it has one.
  */
-export const openCard = (content: View) =>
-  content.paddingHorizontal(10).paddingVertical(8).background(CARD).cornerRadius(10).frame({ maxWidth: 'infinity', alignment: 'leading' });
+export const openCard = (content: View, color?: string) =>
+  content
+    .paddingHorizontal(10)
+    .paddingVertical(8)
+    .background(color ? `${color}${CARD_TINT}` : CARD)
+    .cornerRadius(10)
+    .frame({ maxWidth: 'infinity', alignment: 'leading' });
 
 interface FoldCard {
   title: LiveText;
