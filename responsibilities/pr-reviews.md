@@ -1,0 +1,27 @@
+---
+title: Review my teammates' PRs
+owns: Every pull request waiting on the operator's review has a full, verified review ready for them to read and submit, and every author's answer to their comments is checked against the code.
+status: proposed
+schedule: every 3h
+schedule-text: Every three hours
+done-when: Every PR in the repos listed that requests the operator's review, was pushed to since their last review, or has an author's answer to their comments, has a review drafted at its current head by a full PR review run, or is named as left for the next run or for the operator.
+engage: on-change
+tools: [github_sweep, github_pr_view, github_pr_comments, github_pr_diff, github_pr_checks, github_pr_list, setup_worktree, report_write, Skill, Agent, Read, Grep, Glob, Write, Bash]
+commands: ["bun ${CLAUDE_PLUGIN_ROOT}/skills/engineer/scripts/pr-report.ts"]
+runs-per-day: 4
+max-items-per-run: 1
+timeout: 60m
+stale-after: 1d
+repos: []
+---
+**Find the work.** For each repo in `repos` (the configured codebase when the list is empty), call `github_sweep` with `since` set to your last run's start. If the sweep fails (a rate limit, say), end `error:` naming it; never guess at PRs. Take the teammates' PRs whose `review` is `owed`, `re-review` or `pending`, and those where an author answered one of the operator's comments since, oldest request first, at most the number this run allows. For each, read `github_pr_comments` (the operator's reviews carry the head each was written at) and decide where it stands, first match wins:
+
+1. **The operator's pending review is at the PR's current head** → nothing to do but wait for them to read and submit it.
+2. **The operator's pending review is at an older head** (the author pushed before it was submitted) → leave it: the operator submits or discards it, and the next run re-reviews from there. Never delete or rewrite a pending review; the operator may have edited it.
+3. **A prior review exists and the head moved, or the author answered the operator since** → run the playbook below; it makes this a re-review.
+4. **A review is requested and none exists** → run the playbook below, a first review.
+5. **Otherwise** → nothing new.
+
+**Run the playbook in full.** Load the `engineer` skill and run its PR review playbook as `/engineer review <n> --repo <owner/name> --unattended`, adding `--draft` when you hold the `github_review_draft` grant. Everything the playbook does runs: the fan-out sized by its own rules, every finding verified, the outcome probes, the re-review's check of each prior finding and of each "fixed in …" claim, and the report page. A check needing a shell command this agreement doesn't name is listed as not run, never claimed, and a probe that couldn't run leaves its claim as a question.
+
+**Your report** lists each PR: the verdict and the one the operator would submit with, the findings by severity, on a re-review what was fixed and what's still open, the replies drafted, the checks that ran and the ones that didn't, the worktree kept, and the page's path. End `changed:` when you drafted something, `waiting:` when every draft is in place and only the operator's read and submit remain (name the PRs), and `needs-you:` when a PR can't be reviewed without them (a pending review at an older head, a build that needs a command you don't have), naming it.

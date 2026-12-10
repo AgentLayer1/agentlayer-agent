@@ -131,7 +131,7 @@ describe('commands across layers', () => {
 describe('the shipped responsibilities', () => {
   const shipped = (name: string): Roots => ({ ...rootsFor(`shipped-${name}`), builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
 
-  test.each(['my-prs', 'reviews'])('%s ships proposed and valid, and a home switches it on with grants and repos', (name) => {
+  test.each(['pr-replies', 'pr-reviews'])('%s ships proposed and valid, and a home switches it on with grants and repos', (name) => {
     const roots = shipped(name);
     expect(loadOne(roots, name)).toMatchObject({ kind: 'valid', warnings: [], agreement: { status: 'proposed', grants: [] } });
     file(roots.home, name, 'status: pilot\nrepos: [acme/web]\ngrants: [git-commit-in-worktree, github_review_draft]\ncommands: [pnpm test]');
@@ -142,6 +142,7 @@ describe('the shipped responsibilities', () => {
     }
     expect(loaded.agreement.settings).toEqual({ repos: ['acme/web'] });
     expect(loaded.agreement.grants).toEqual(['git-commit-in-worktree', 'github_review_draft']);
-    expect(loaded.agreement.instructions).toContain('engineer');
+    expect(loaded.agreement.instructions).toContain('--unattended');
+    expect(loaded.agreement.commands).toEqual(expect.arrayContaining(['pnpm test', expect.stringContaining('${CLAUDE_PLUGIN_ROOT}/skills/engineer/scripts/pr-report.ts')]));
   });
 });
