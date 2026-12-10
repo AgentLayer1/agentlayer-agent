@@ -2,7 +2,7 @@
  * What Claude Code holds of AgentLayer: the installs, the marketplaces they come from, and its copies of the plugin.
  */
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { isRecord } from '@/shared/json-block';
 import { listDirs } from '@/shared/text';
 import { PUBLISHED } from '@/upgrade/registration';
@@ -63,7 +63,7 @@ const installs = (machine: Machine): FootprintItem[] => {
             id: `claude-install:${id}:${scope}`,
             group: GROUPS.SHARED,
             area: AREA,
-            title: `The plugin (${id}), installed for every folder`,
+            title: 'The plugin, installed for every folder',
             why: 'Loads AgentLayer in every Claude Code session on this machine.',
             path: join(machine.dirs.claude, 'plugins', 'installed_plugins.json'),
             removal: { kind: 'command', commands: [uninstall] }
@@ -76,7 +76,7 @@ const installs = (machine: Machine): FootprintItem[] => {
           group: home ? GROUPS.AGENT : GROUPS.LEFTOVER,
           ...(home && { home }),
           area: AREA,
-          title: home ? `The plugin (${id}), installed for this agent` : `The plugin (${id}), installed for ${folder}`,
+          title: home ? 'The plugin, installed for its folder' : `The plugin, installed for ${folder}`,
           why: home
             ? 'Loads AgentLayer when Claude Code starts in this agent’s folder.'
             : 'Loads AgentLayer when Claude Code starts in a folder that is no agent.',
@@ -168,7 +168,7 @@ const userSettings = (machine: Machine): FootprintItem[] => {
       group: home ? GROUPS.AGENT : GROUPS.LEFTOVER,
       ...(home && { home }),
       area: AREA,
-      title: home ? 'Named in auto mode’s list of agents' : `${folder}, gone, still in auto mode’s list of agents`,
+      title: home ? 'In auto mode’s list of agents' : `${basename(folder)}, an agent that is gone, in auto mode’s list`,
       why: 'Auto mode’s custom rules treat a session as an agent’s only when this entry names its folder.',
       path: settingsPath,
       removal: {

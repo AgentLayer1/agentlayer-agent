@@ -4,7 +4,7 @@
  * folder itself.
  */
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { sidebarFile, parseSidebar, SIDEBAR_NAME } from '@/cmux/file';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
 import { HELPDESK_PREFIX } from '@/helpdesk/download';
@@ -71,7 +71,7 @@ const history = (machine: Machine): FootprintItem[] => {
             group: GROUPS.AGENT,
             home,
             area: 'History',
-            title: 'Version history, kept outside the folder',
+            title: 'Its history, kept outside the folder',
             why: 'A cloud-synced agent keeps its history outside its folder, where no sync service touches it, and a one-line .git file in the folder points there.',
             path: folder ?? pointer,
             removal: { kind: 'command', commands: paths.map((path) => deleteCommand(path, dirs.platform)) }
@@ -87,7 +87,7 @@ const history = (machine: Machine): FootprintItem[] => {
         id: `history:${folder}`,
         group: GROUPS.LEFTOVER,
         area: 'History',
-        title: `Version history of ${was ?? 'an agent'}, which is gone`,
+        title: `History of ${was ? basename(was) : 'an agent'}, an agent that is gone`,
         why: 'History an agent kept outside its folder, left behind when the agent was removed or moved.',
         path: folder,
         removal: { kind: 'command', commands: [deleteCommand(folder, dirs.platform)] }
@@ -125,7 +125,7 @@ const sidebar = (machine: Machine): FootprintItem[] => {
         group: GROUPS.AGENT,
         home,
         area: 'cmux',
-        title: 'Shown in the AgentLayer sidebar',
+        title: 'In the AgentLayer sidebar',
         why: 'The sidebar shows each agent’s projects and tasks; the last agent out deletes the sidebar file.',
         path,
         removal: {
@@ -382,7 +382,7 @@ const xcode = (machine: Machine): FootprintItem[] =>
           group: GROUPS.AGENT,
           home,
           area: 'Xcode',
-          title: 'Headless Xcode may serve this agent’s code',
+          title: 'Headless Xcode may serve its code',
           why: 'The Xcode pack had you let headless Xcode serve the folder this agent’s code is in, with sudo xcrun mcp-server allow-folder.',
           path: join(home, '.claude', 'rules', 'xcode.md'),
           removal: {
@@ -398,7 +398,7 @@ const folders = (machine: Machine): FootprintItem[] =>
     group: GROUPS.AGENT,
     home,
     area: 'Folder',
-    title: 'The agent’s own folder',
+    title: 'Its own folder, your files',
     why: 'Everything the agent knows: its memory, projects, tasks and reports. These are your files.',
     path: home,
     removal: { kind: 'folder', commands: [deleteCommand(home, machine.dirs.platform)] }

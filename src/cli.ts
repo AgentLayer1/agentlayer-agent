@@ -90,9 +90,10 @@ Groups:
                                     IDENTITY.md Colors value (exit 2 when it isn't a pair number or two codes). Read-only
   hosts                             Check the installed Claude Code / Codex CLIs against the plugin's version floors (--codex: require Codex); exit 1 below a floor
   hosts status                      Every host the plugin runs in: what each can do, how its wiring stands, and what's left to finish it
-  footprint [--home=PATH] [--json | --steps] [--id=ID]
+  footprint [--home=PATH] [--detail | --json | --steps] [--id=ID]
                                     Everything AgentLayer put on this machine and how to remove each piece: each agent's own,
-                                    then (once --home is the last agent) what they share, pasted settings, leftovers. Read-only
+                                    then (once --home is the last agent) what they share, pasted settings, leftovers. An
+                                    overview by default; --detail shows every command and line to delete. Read-only
   capture                           Capture text / a file / stdin into raw/inbox/ (or feedback.md) for the next compile
   session-capture                   Ingest a session transcript into raw/sessions/<today>.md (called by Claude Code hooks)
   session-start                     Emit dynamic context (today / last session tail / git activity) for the host's SessionStart hook
@@ -280,16 +281,18 @@ async function run(): Promise<void> {
 
   // Read-only and homeless like cmux settings: the setup guide lists what to remove with it from any folder.
   if (group === 'footprint') {
-    const [{ runFootprintCommand }, { pluginVersion }, { env }] = await Promise.all([
+    const [{ runFootprintCommand }, { pluginVersion, CLI_PATH }, { env }, { tildifyHome }] = await Promise.all([
       import('@/footprint/command'),
       import('@/shared/naming'),
-      import('@/shared/env')
+      import('@/shared/env'),
+      import('@/status/format')
     ]);
     process.exit(
       runFootprintCommand(verbArgs, {
         version: pluginVersion(),
         color: process.stdout.isTTY && !env('NO_COLOR'),
-        width: process.stdout.columns
+        width: process.stdout.columns,
+        command: `bun ${tildifyHome(CLI_PATH)} footprint`
       })
     );
   }

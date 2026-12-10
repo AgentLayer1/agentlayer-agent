@@ -2,7 +2,7 @@
  * What Codex holds of AgentLayer: each agent's trust entries, the plugin and its marketplace, Codex's copies of it,
  * and the user-level settings the setup recommended.
  */
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { isRecord } from '@/shared/json-block';
 import { listDirs } from '@/shared/text';
 import { PUBLISHED } from '@/upgrade/registration';
@@ -64,7 +64,7 @@ const trust = (machine: Machine, configPath: string, config: Json): FootprintIte
         group: home ? GROUPS.AGENT : GROUPS.LEFTOVER,
         ...(home && { home }),
         area: AREA,
-        title: home ? 'Trusts this folder and its hooks' : `Trust for ${folder}, an agent that is gone`,
+        title: home ? 'Its folder and hooks, trusted' : `Trust for ${basename(folder)}, an agent that is gone`,
         why: 'Codex reads an agent’s own settings only in a folder it trusts, and runs only the hooks it trusts.',
         path: configPath,
         removal: { kind: 'edit', file: configPath, lines, note: DELETE_TABLES }

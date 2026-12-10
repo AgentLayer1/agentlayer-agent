@@ -2,7 +2,7 @@
  * What Antigravity holds of AgentLayer: the manifest entry that loads a checkout, an installed copy, and the CLI
  * settings the setup recommended, each agent's own rules apart from the ones every session shares.
  */
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { readMergedSettings } from '@/home/settings-scope';
 import { sandboxWritesOf, workRootsOf } from '@/home/work-roots';
 import { entriesOf } from '@/hosts/antigravity';
@@ -107,7 +107,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
               group: GROUPS.AGENT,
               home,
               area: AREA,
-              title: 'Permission rules for this agent’s folders',
+              title: 'Permission rules for its folders',
               why: 'Antigravity keeps permission rules only in its user settings, so the guards for this agent’s own folders live there.',
               path: settingsPath,
               removal: { kind: 'edit', file: settingsPath, lines: rules.map(ruleLine), note: EDIT_NOTE }
@@ -119,7 +119,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
         id: `antigravity-rules:${folder}`,
         group: GROUPS.LEFTOVER,
         area: AREA,
-        title: `Permission rules for ${folder}, an agent that is gone`,
+        title: `Permission rules for ${basename(folder)}, an agent that is gone`,
         why: 'Rules the setup recommended for an agent that has since been removed or moved.',
         path: settingsPath,
         removal: { kind: 'edit', file: settingsPath, lines: leftOf(folder).map(ruleLine), note: EDIT_NOTE }

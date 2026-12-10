@@ -1344,7 +1344,7 @@ describe('seeing what AgentLayer changed, and removing it', () => {
     );
     return { made, homes, installed };
   };
-  const INSTALL_TITLE = 'The plugin (agentlayer@agentlayer-dev), installed for this agent';
+  const INSTALL_TITLE = 'The plugin, installed for its folder';
   // The checkout running the tests is the plugin folder the footprint finds, listed with what the agents share.
   const SHARED_TITLE = 'Your clone of the plugin’s code';
   const count = (text: string, part: string): number => text.split(part).length - 1;
@@ -1353,10 +1353,10 @@ describe('seeing what AgentLayer changed, and removing it', () => {
     const { made } = withAgents('Ada');
     const run = await guide(made, ['--uninstall', '--list']);
     expect(run.code).toBe(0);
-    expect(run.out).toContain('what it put on this machine');
-    expect(run.out).toContain('━━ Ada ━');
+    expect(run.out).toContain('What AgentLayer put on this machine');
+    expect(run.out).toContain('Ada’s own');
     expect(run.out).toContain(INSTALL_TITLE);
-    expect(run.out).toContain('━━ Shared by every agent');
+    expect(run.out).toContain('  Shared by every agent');
     expect(run.out).not.toContain('What would you like to do?');
     expect(run.out).not.toContain('✓ This Mac');
     expect(changingCalls(run)).toEqual([]);
@@ -1366,7 +1366,7 @@ describe('seeing what AgentLayer changed, and removing it', () => {
     const { made } = withAgents('Ada');
     const run = await guide(made, [], '3\n');
     expect(run.out).toMatch(option(3, 'See what AgentLayer changed, and remove it', 'lists it all first; you run each step'));
-    expect(run.out).toContain('what it put on this machine');
+    expect(run.out).toContain('What AgentLayer put on this machine');
     expect(run.out).toMatch(option(1, 'Just the list', 'stop here; nothing is removed'));
     expect(run.out).toContain('Stopped here.');
     expect(run.code).toBe(0);
@@ -1379,7 +1379,8 @@ describe('seeing what AgentLayer changed, and removing it', () => {
     expect(run.code).toBe(0);
     expect(run.out).toMatch(option(2, 'Remove one agent', 'its own items; what the agents share stays while one is left'));
     expect(run.out).toContain("Ada's own");
-    expect(count(run.out, INSTALL_TITLE)).toBe(3);
+    // Once in the list (one row, a tick for each agent), once for Ada's step.
+    expect(count(run.out, INSTALL_TITLE)).toBe(2);
     expect(count(run.out, SHARED_TITLE)).toBe(1);
     expect(run.out).toContain("Keep Ada's folder?");
     expect(run.out).toContain('✓ Kept');

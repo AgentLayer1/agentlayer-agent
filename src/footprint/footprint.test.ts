@@ -16,7 +16,9 @@ import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
 import { HELPDESK_PREFIX } from '@/helpdesk/download';
 import { PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import { fencedJsonAfter } from '../../skills/init/scripts/fenced-json';
-import { LIST_SEPARATOR, footprintText, stepsText } from './command';
+import { BANNER_LINES } from '@/shared/persona';
+import { LIST_SEPARATOR, stepsText } from './command';
+import { footprintDetailText, footprintText } from './render';
 import { gatherFootprint } from './gather';
 import { GROUPS, type FootprintDirs, type FootprintItem } from './items';
 
@@ -128,7 +130,8 @@ describe('footprint', () => {
     expect(first.remaining).toEqual([nova]);
     expect(first.items.map(({ id }) => id)).toEqual([`folder:${ada}`]);
     const text = footprintText(first, { version: '9.9.9', color: false }).split('\n');
-    expect(text[2]).toStartWith('  Ada, one of 2 agents: what it alone added.');
+    expect(text).toContain('  ● Ada, 1 of 2 agents');
+    expect(text).toContain(`  Ada’s own   ${ada}`);
     expect(text).toContain('  Still here: Nova. What the agents share stays until the last one goes.');
     rmSync(nova, { recursive: true });
     const last = gather({ home: ada });
@@ -374,28 +377,48 @@ describe('footprint', () => {
       GROUPS.AGENT,
       ada,
       'Folder',
-      'The agent’s own folder'
+      'Its own folder, your files'
     ]);
     expect(records[0]?.[9]?.split(LIST_SEPARATOR)).toEqual([`rm -rf '${ada}'`]);
   });
 
-  test('the human list heads each agent by name, groups the rest, and ends with the tools that stay', () => {
+  test('the overview: the banner, a count per group, a tick per agent, and a table per group, every line one width', () => {
+    const { dirs, write, agent, gather } = machine();
+    const ada = agent('Ada');
+    agent('Nova');
+    write(join(dirs.claude, 'plugins', 'installed_plugins.json'), {
+      plugins: { [`${PLUGIN}@acme`]: [{ scope: 'local', projectPath: ada }] }
+    });
+    const text = footprintText(gather(), { version: '9.9.9', color: false, width: 100, command: 'footprint' });
+    const lines = text.split('\n');
+    expect(lines.slice(1, 4)).toEqual(BANNER_LINES.map((line) => `  ${line}`.trimEnd()));
+    expect(lines[4]).toBe('  What AgentLayer put on this machine  · 9.9.9');
+    expect(lines[6]).toBe('  ● 2 agents   ● 1 shared');
+    expect(text).toMatch(/│ Held by +│ What +│ Ada │ Nova │ To remove +│/);
+    expect(text).toMatch(
+      /│ Claude Code │ The plugin, installed for its folder +│ {2}✓ {2}│ {2}· {3}│ run a command +│/
+    );
+    expect(text).toMatch(/│ Folder +│ Its own folder, your files +│ {2}✓ {2}│ {2}✓ {3}│ yours to keep +│/);
+    expect(text).toContain('  Shared by every agent');
+    expect(text).toContain('  Every command and line   footprint --detail');
+    const table = lines.filter((line) => line.startsWith('  ┌') || line.startsWith('  │') || line.startsWith('  └'));
+    expect(new Set(table.slice(0, 4).map((line) => line.length)).size).toBe(1);
+    expect(lines.every((line) => line.length <= 100 && !line.endsWith(' '))).toBe(true);
+  });
+
+  test('the detail view: every command, and the lines to delete under the file they are in', () => {
     const { dirs, write, agent, gather } = machine();
     const ada = agent('Ada');
     write(join(dirs.claude, 'plugins', 'installed_plugins.json'), {
       plugins: { [`${PLUGIN}@acme`]: [{ scope: 'local', projectPath: ada }] }
     });
-    const text = footprintText(gather(), { version: '9.9.9', color: false, width: 80 });
-    const lines = text.split('\n');
-    expect(lines[1]).toBe('  AgentLayer 9.9.9  ·  what it put on this machine');
-    expect(lines[2]).toStartWith('  1 agent, and 1 other thing AgentLayer added around them.');
-    expect(lines.find((line) => line.startsWith('  ━━ Ada ━'))).toEndWith(ada);
-    expect(text).toContain(`  Claude Code  The plugin (${PLUGIN}@acme), installed for this agent`);
-    expect(text).toContain(`run   cd '${ada}' && claude plugin uninstall ${PLUGIN}@acme -s local`);
-    expect(text).toContain('keep  Nothing to run. Delete the folder yourself only if you mean to.');
-    expect(text).toContain('━━ Shared by every agent');
-    expect(lines.at(-3)).toBe('  Tools you installed along the way (Bun, Node, your agent CLIs, apps) are yours');
-    expect(lines.every((line) => !line.endsWith(' '))).toBe(true);
+    write(join(dirs.codex, 'config.toml'), `[projects."${ada}"]\ntrust_level = "trusted"\n`);
+    const text = footprintDetailText(gather(), { version: '9.9.9', color: false, width: 120 });
+    expect(text).toContain('  Ada   ');
+    expect(text).toContain(`  run   cd '${ada}' && claude plugin uninstall ${PLUGIN}@acme -s local`);
+    expect(text).toContain(`  edit  ${join(dirs.codex, 'config.toml')}`);
+    expect(text).toContain(`        − [projects."${ada}"]`);
+    expect(text).toContain('  keep  Your files. Delete the folder yourself only if you mean to.');
   });
 
   test('the CLI runs it from a folder that is no agent, reading the user’s folders and writing nothing', () => {

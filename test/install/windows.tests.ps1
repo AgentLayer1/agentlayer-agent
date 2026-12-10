@@ -473,7 +473,7 @@ Test-Case 'q in the menu quits before any step' {
 
 # A footprint for the scenario's agents: the list as text, every item, and the first agent's own.
 function Set-Footprint($Machine, [string[]]$Homes, [object[]]$Items, [object[]]$Own) {
-  "AgentLayer 9.9.9  ·  what it put on this machine`n  ━━ $(Split-Path $Homes[0] -Leaf) ━━" | Set-Content (Join-Path $Machine.Base 'footprint.txt')
+  "  What AgentLayer put on this machine  · 9.9.9`n  $(Split-Path $Homes[0] -Leaf)’s own" | Set-Content (Join-Path $Machine.Base 'footprint.txt')
   @{ homes = $Homes; remaining = $Homes; items = $Items } | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $Machine.Base 'footprint.json')
   @{ homes = $Homes; home = $Homes[0]; remaining = @($Homes | Select-Object -Skip 1); items = $Own } | ConvertTo-Json -Depth 8 |
     Set-Content (Join-Path $Machine.Base 'footprint-home.json')
@@ -498,7 +498,7 @@ Test-Case '-Uninstall -List prints what AgentLayer put here, asks nothing and ch
   $machine = New-RemovalMachine
   $run = Invoke-Scenario $machine $all '$Uninstall = $true; $List = $true'
   Assert-Equal $run.Code 0
-  Assert-Contains $run.Out 'what it put on this machine'
+  Assert-Contains $run.Out 'What AgentLayer put on this machine'
   Assert-NotContains $run.Out 'What would you like to do?'
   Assert-Equal (Get-ChangingCalls $run).Count 0
 }
@@ -507,7 +507,7 @@ Test-Case 'the welcome menu offers it last, and Just the list stops after the li
   $machine = New-RemovalMachine
   $run = Invoke-Scenario $machine $all '' "3`n"
   Assert-Contains $run.Out 'See what AgentLayer changed, and remove it'
-  Assert-Contains $run.Out 'what it put on this machine'
+  Assert-Contains $run.Out 'What AgentLayer put on this machine'
   Assert-Contains $run.Out 'Just the list'
   Assert-Contains $run.Out 'Stopped here.'
   Assert-Equal (Get-ChangingCalls $run).Count 0
