@@ -79,6 +79,18 @@ describe('owed threads', () => {
     expect(run([pr({ reviewThreads: { nodes: [answered, resolved] } })]).prs[0]?.owed).toEqual([]);
   });
 
+  test('a thread whose last word is my reply still pending is drafted, not owed; a sent reply is neither', () => {
+    const pending = { ...comment(ME, '2026-10-22T00:00:00Z'), pullRequestReview: { state: 'PENDING' } };
+    const sent = { ...comment(ME, '2026-10-22T00:00:00Z'), pullRequestReview: { state: 'COMMENTED' } };
+    const drafted = { ...thread([comment('bob', '2026-10-21T00:00:00Z')]), last: { nodes: [pending] } };
+    const answered = { ...thread([comment('bob', '2026-10-21T00:00:00Z')]), last: { nodes: [sent] } };
+    const mine = { ...thread([pending]), last: { nodes: [pending] } };
+    const sweep = run([pr({ reviewThreads: { nodes: [drafted, answered, mine] } })]);
+    // A new comment of mine in the pending review is not a reply waiting to be sent.
+    expect(sweep.prs[0]).toMatchObject({ owed: [], drafted: 1 });
+    expect(tally(sweep).drafted).toBe(1);
+  });
+
   test("on someone else's PR, only threads I took part in count", () => {
     const joined = thread([comment(ME, '2026-10-20T00:00:00Z'), comment('bob', '2026-10-21T00:00:00Z')]);
     const notJoined = thread([comment('carol', '2026-10-21T00:00:00Z')]);
@@ -282,6 +294,7 @@ describe('counts', () => {
       reviews: 1,
       reReviews: 0,
       pendingReviews: 1,
+      drafted: 0,
       conflicts: 1
     });
   });

@@ -174,8 +174,16 @@ describe('card', () => {
       pending: 1,
       conflicts: 1,
       needsCode: 1,
-      descriptions: 2
+      descriptions: 2,
+      drafted: 0
     });
+  });
+
+  test('replies drafted in a pending review are counted, and the card asks for the submit', () => {
+    const data = sample();
+    const prs = (data.prs as Record<string, unknown>[]).map((pr, index) => (index === 0 ? { ...pr, drafted: 2 } : pr));
+    expect(countsOf({ ...data, prs }).drafted).toBe(2);
+    expect(reportArgs({ ...data, prs }).body).toContain('2 replies drafted, waiting for your submit');
   });
 
   test('report_write arguments carry the counts, the supersedes link and the page token', () => {

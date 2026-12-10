@@ -32,7 +32,7 @@ The heartbeat runs this unattended, so nobody is there to answer: **never call `
 1. **Before step 0**: the opening snapshot, run with `--refresh`. When it returns `SYNC_RUNNING`, a sync or another refresh already runs: stop there and end with `🧠 Brain refresh skipped: a <holder.kind> has been running since <holder.startedAt as HH:MM>.` Never `--take-over`.
 2. **Step 0**: refresh the code checkouts.
 3. **Steps 1–4**: compile, lint, prune, links.
-4. **Step 5**: the flywheel pass, with sync's overrides. Its stalled tasks are listed, never asked about: the heartbeat's look after this run turns them into proposals.
+4. **Step 5**: the flywheel pass, with sync's overrides. Its stalled tasks are listed, never asked about: the heartbeat's `tasks` responsibility, which runs after the refresh, turns them into proposals.
 5. **Step 11**: one `dashboard` call with `{ refresh: true }` (not `sync: true`), which refreshes the dashboards and the cmux sidebar and records the run as a brain refresh, so the full-sync nudge keeps nudging.
 6. **Step 12**: commit the brain history, releasing the lock.
 

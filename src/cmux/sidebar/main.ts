@@ -28,13 +28,16 @@ import { recentBody } from './recent';
 import { reportsBody } from './reports';
 import { scopedHome, workspaceHome } from './scope';
 import { folderButton, toolIcon } from './style';
+import { responsibilitiesSection } from './responsibilities';
 import { scopedPage } from './view';
 
 const app = () => {
   const homes = Object.keys(DATA.homes);
   const workspaces = () => data.workspaces() ?? [];
   const current = computed(() => scopedHome(homes, workspaces()));
-  const messages = messagesSection(computed(() => workspaceHome(homes, workspaces())));
+  const scopedHomeNow = computed(() => workspaceHome(homes, workspaces()));
+  const messages = messagesSection(scopedHomeNow);
+  const responsibilities = responsibilitiesSection(scopedHomeNow);
   const heartbeats = computed(
     () =>
       new Set(
@@ -69,7 +72,7 @@ const app = () => {
 
   return VStack({ spacing: 8 }, [
     manager({
-      sections: [messages],
+      sections: [messages, responsibilities],
       exclude: isQuietHeartbeat,
       pages: [
         { id: 'projects', label: 'Projects', view: page(projectsBody) },

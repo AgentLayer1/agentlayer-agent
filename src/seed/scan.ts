@@ -65,6 +65,8 @@ export interface SeedScanResult {
   customScripts: string[];
   /** The home's skill extensions (`extensions/skills/<skill>.md`), by path. */
   skillExtensions: string[];
+  /** The home's responsibilities (`extensions/responsibilities/<name>.md`), by path; they land proposed, without grants. */
+  responsibilities: string[];
   rules: FileCandidate[];
   mcpServers: McpServerCandidate[];
   /** Packs whose full grant set is present in permissions.allow, with the key names they carry. */
@@ -162,6 +164,7 @@ export const scanSeed = (): SeedScanResult => {
     : [];
 
   const skillExtensions = listMarkdown(FOLDERS.SKILL_EXTENSIONS).map((name) => `extensions/skills/${name}`);
+  const responsibilities = listMarkdown(FOLDERS.HOME_RESPONSIBILITIES).map((name) => `extensions/responsibilities/${name}`);
 
   const rulesDir = resolve(home, '.claude', 'rules');
   const rules: FileCandidate[] = listMarkdown(rulesDir).map((name) => ({
@@ -212,6 +215,7 @@ export const scanSeed = (): SeedScanResult => {
     customFlows,
     customScripts,
     skillExtensions,
+    responsibilities,
     rules,
     mcpServers,
     activePacks,

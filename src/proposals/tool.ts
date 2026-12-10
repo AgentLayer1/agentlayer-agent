@@ -3,7 +3,7 @@ import { FOLDERS } from '@/config';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
 import { readProposalLedger, writeProposalLedger } from './ledger';
-import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals, TARGET } from './rules';
+import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals } from './rules';
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -27,7 +27,7 @@ const PROPOSAL = z.object({
     .max(LIMITS.source)
     .regex(SOURCE_PATTERN, 'a key like task:ab-012, gh:owner/repo#79 or sync')
     .describe(
-      'What it comes from, the key that keeps it from being proposed twice: task:<id>, gh:<owner>/<repo>#<n>, sync, or <name>:<key> from a proposal source.'
+      'What it comes from, the key that keeps it from being proposed twice: task:<id>, gh:<owner>/<repo>#<n>, sync, or <name>:<key>.'
     ),
   title: text(LIMITS.title)
     .min(1)
@@ -58,21 +58,27 @@ const PROPOSAL = z.object({
 export const tools: ToolDef[] = [
   defineTool({
     name: 'proposal_add',
-    description: `Propose sessions for the operator to start later, and retire showing ones a better candidate outranks, a live session already covers, or that are no longer true. Each waits in Proposals until they choose Start (a fresh session runs its prompt), Later (back tomorrow morning) or Dismiss. A source already waiting, started in the last day or dismissed in the last week is refused, as is anything past ${BACKLOG} waiting. Returns what was added, what was refused and why, and what's showing (the heartbeat keeps ${TARGET}).`,
+    description: `Propose sessions for the operator to start later, and retire your own showing ones that a session already covers or that are no longer true. Each waits in Proposals, badged with the responsibility that proposed it, until they choose Start (a fresh session runs its prompt), Later (back tomorrow morning) or Dismiss. A source already waiting, started in the last day or dismissed in the last week is refused, as is anything past ${BACKLOG} of one responsibility's waiting. Returns what was added, what was refused and why, and what's showing.`,
     inputSchema: {
+      responsibility: z
+        .string()
+        .trim()
+        .max(64)
+        .default('')
+        .describe("The responsibility proposing, by its name, when a responsibility's run calls; empty from a session."),
       proposals: z.array(PROPOSAL).max(10).default([]).describe('The sessions to propose, best first.'),
       retire: z
         .array(RETIRE)
-        .max(TARGET)
+        .max(BACKLOG)
         .default([])
-        .describe('Showing proposals to withdraw in the same write, so a swap never flickers; never one put off with Later.')
+        .describe('Your own showing proposals to withdraw in the same write, so a swap never flickers; never one put off with Later.')
     },
-    handler: async ({ proposals, retire }) => {
+    handler: async ({ responsibility, proposals, retire }) => {
       if (!proposals.length && !retire.length) {
         throw new Error('Pass proposals to add, retire to withdraw, or both.');
       }
       const now = new Date();
-      const { ledger, added, refused, retired, kept } = swapProposals(readProposalLedger(), proposals, retire, now);
+      const { ledger, added, refused, retired, kept } = swapProposals(readProposalLedger(), proposals, retire, now, responsibility);
       if (added.length || retired.length) {
         writeProposalLedger(ledger);
         redrawHome(FOLDERS.HOME);
@@ -83,7 +89,7 @@ export const tools: ToolDef[] = [
         refused,
         retired,
         keptShowing: kept,
-        showing: showingNow(ledger, now).map(({ id, title }) => ({ id, title }))
+        showing: showingNow(ledger, now).map(({ id, title, responsibility: badge }) => ({ id, title, responsibility: badge }))
       };
     }
   })

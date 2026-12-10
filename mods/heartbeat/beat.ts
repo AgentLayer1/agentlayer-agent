@@ -8,7 +8,7 @@ type MessageChoice = (typeof MESSAGE_CHOICES)[number];
 export const MINUTE_MS = 60_000;
 
 /**
- * The least time between two brain refreshes the heartbeat tries, the CLI's `REFRESH_EVERY_HOURS`.
+ * How long a brain refresh that never finished, and failed its one retry, waits before the next try.
  */
 export const REFRESH_RETRY_MS = 6 * 60 * MINUTE_MS;
 
@@ -97,8 +97,9 @@ export interface HeartbeatStatus {
   /** When a sync or brain refresh last ran, an ISO time or ''; and whether the heartbeat should refresh now. */
   refreshedAt: string;
   refreshDue: boolean;
-  /** How many proposals show, and the most that do. */
-  proposals: { target: number; showing: number };
+  refreshWhy: string;
+  /** How many proposals show. */
+  proposals: { showing: number };
   /** How many notes may still go out today, and whether the home lets the heartbeat scout for them. */
   notes: { room: number; scout: boolean; web: boolean };
 }
@@ -106,10 +107,10 @@ export interface HeartbeatStatus {
 export const parseStatus = (stdout: string): HeartbeatStatus | null => {
   try {
     const data = record(JSON.parse(stdout));
-    const { target, showing } = record(data.proposals);
+    const { showing } = record(data.proposals);
     const beat = record(data.heartbeat);
     const notes = record(data.notes);
-    if (typeof data.timezone !== 'string' || typeof target !== 'number' || typeof showing !== 'number') {
+    if (typeof data.timezone !== 'string' || typeof showing !== 'number') {
       return null;
     }
     return {
@@ -120,22 +121,12 @@ export const parseStatus = (stdout: string): HeartbeatStatus | null => {
       timezone: data.timezone,
       refreshedAt: text(data.refreshedAt),
       refreshDue: data.refreshDue === true,
-      proposals: { target, showing },
+      refreshWhy: text(data.refreshWhy),
+      proposals: { showing },
       notes: { room: typeof notes.room === 'number' ? notes.room : 0, scout: notes.scout === true, web: notes.web === true }
     };
   } catch {
     return null;
-  }
-};
-
-/**
- * Whether `compile status` names anything waiting to be compiled: a saved session, new feedback, or an inbox item.
- */
-export const hasBacklog = (stdout: string): boolean => {
-  try {
-    return Object.values(record(record(JSON.parse(stdout)).pending)).some((count) => typeof count === 'number' && count > 0);
-  } catch {
-    return false;
   }
 };
 
@@ -164,7 +155,7 @@ export const closingLine = (answer: string): string =>
     .at(-1) ?? '';
 
 /**
- * Whether a look is overdue by more than a minute, as when the Mac slept through it.
+ * Whether a wake is overdue by more than a minute, as when the Mac slept through it.
  */
 export const isLate = (nextAt: number, now: number): boolean => now - nextAt > MINUTE_MS;
 
@@ -172,15 +163,15 @@ const span = (minutes: number): string =>
   minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
 
 /**
- * When the next look comes: a countdown and its clock time, or when it was due once it is late.
+ * When the next wake comes: a countdown and its clock time, or when it was due once it is late.
  */
-export const nextLook = (nextAt: number, now: number, timeZone: string): string => {
+export const nextWake = (nextAt: number, now: number, timeZone: string): string => {
   const at = clockIn(nextAt, timeZone);
   if (isLate(nextAt, now)) {
-    return `next look was due ${at}`;
+    return `next wake was due ${at}`;
   }
   const minutes = Math.ceil((nextAt - now) / MINUTE_MS);
-  return minutes <= 1 ? `next look now · ${at}` : `next look in ${span(minutes)} · ${at}`;
+  return minutes <= 1 ? `next wake now · ${at}` : `next wake in ${span(minutes)} · ${at}`;
 };
 
 /**
@@ -203,7 +194,17 @@ export const eventView = (
   if (event.kind === 'stopped') {
     return { mark: '✗', color: 'red', text: event.text };
   }
-  return /nothing new/i.test(event.text) ? { mark: '·', text: event.text } : { mark: '✓', color: 'green', text: event.text };
+  if (event.kind === 'responsibility') {
+    const marks: Record<string, { mark: string; color?: 'green' | 'cyan' | 'red' | 'magenta' }> = {
+      running: { mark: '◉', color: 'cyan' },
+      changed: { mark: '✓', color: 'green' },
+      waiting: { mark: '◌' },
+      'needs-you': { mark: '●', color: 'magenta' },
+      error: { mark: '✗', color: 'red' }
+    };
+    return { ...(marks[event.outcome ?? ''] ?? { mark: '·' }), text: event.text };
+  }
+  return { mark: '·', text: event.text };
 };
 
 /**
@@ -318,27 +319,6 @@ export const homeLensTools = (plugin: string): string[] => [
 ];
 
 /**
- * The tools the look may run: it reads the home, its tasks and GitHub, writes proposals, and edits the tasks summary.
- */
-export const lookTools = (plugin: string): string[] => [
-  'Read',
-  'Grep',
-  'Glob',
-  'Edit',
-  'Skill',
-  ...agentTools(plugin, [
-    'proposal_add',
-    'task_query',
-    'task_get',
-    'compile_status',
-    'github_sweep',
-    'github_pr_view',
-    'github_pr_checks',
-    'github_issue_view'
-  ])
-];
-
-/**
  * The tools the brain refresh may run: the sync skill's brain-refresh steps, which write the home's brain and commit it.
  */
 export const brainRefreshTools = (plugin: string): string[] => [
@@ -376,42 +356,17 @@ export const isInside = (path: unknown, folder: string): boolean =>
   typeof path === 'string' && path.startsWith(`${folder}/`) && !path.split('/').includes('..');
 
 /**
- * Whether a look's Read, Grep or Glob stays in the folders its task names: the home, the plugin and its own session's
- * folder, where a long tool result is saved. With no path it searches the home; a relative one is read from the home,
- * and a Glob pattern that is itself a path is held to the same folders.
- */
-export const readsAllowed = (tool: string, input: unknown, home: string, folders: readonly string[]): boolean => {
-  const fields = typeof input === 'object' && input !== null ? Object.fromEntries(Object.entries(input)) : {};
-  const absolutePattern = tool === 'Glob' && typeof fields.pattern === 'string' && fields.pattern.startsWith('/');
-  const targets = [fields.file_path, fields.path, absolutePattern ? fields.pattern : undefined].filter(
-    (target) => target !== undefined
-  );
-  const allowed = [home, ...folders].filter(Boolean);
-  return targets.every((target) => {
-    if (typeof target !== 'string') {
-      return false;
-    }
-    const path = (target.startsWith('/') ? target : `${home}/${target}`).replace(/\/+$/, '');
-    return allowed.some((folder) => path === folder || isInside(path, folder));
-  });
-};
-
-/**
- * What `heartbeat brief` hands a look or a brain refresh: its agent's whole task, and for a look the fingerprint of
- * what it reads.
+ * What `heartbeat brief` hands a brain refresh: its agent's whole task.
  */
 interface RunBrief {
   prompt: string;
-  fingerprint: string;
-  /** The digest of the look's GitHub part; '' for a refresh. */
-  github: string;
 }
 
 export const parseRunBrief = (stdout: string): RunBrief | null => {
   try {
     const data = record(JSON.parse(stdout));
     const prompt = text(data.prompt);
-    return prompt ? { prompt, fingerprint: text(data.fingerprint), github: text(data.github) } : null;
+    return prompt ? { prompt } : null;
   } catch {
     return null;
   }

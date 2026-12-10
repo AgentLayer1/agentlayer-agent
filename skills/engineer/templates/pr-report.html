@@ -1382,8 +1382,10 @@
       DATA.ownFindings.map((finding) => item("fix-before-merge", true, null,
         [h("span", { class: "title" }, finding.title), anchorLink(finding.anchor)],
         [h("p", {}, finding.detail), finding.comment ? paste("Comment to leave on the line", finding.comment) : null]))) : null;
-    const commits = list(DATA.commits).length ? section("commits", "Suggested commits", "One per group of related fixes; you commit.",
-      DATA.commits.map((commit) => paste("Commit message", commit.body ? `${commit.subject}\n\n${commit.body}` : commit.subject))) : null;
+    const committed = list(DATA.commits).some((commit) => commit.sha);
+    const commits = list(DATA.commits).length ? section("commits", committed ? "Commits" : "Suggested commits",
+      committed ? "One per group of related fixes, on the branch and not pushed: read them, then push." : "One per group of related fixes; you commit.",
+      DATA.commits.map((commit) => paste(commit.sha ? `Committed ${commit.sha.slice(0, 7)}` : "Commit message", commit.body ? `${commit.subject}\n\n${commit.body}` : commit.subject))) : null;
     const resolve = list(DATA.resolveOnly).length ? section("resolve", "Just needs Resolve", null,
       h("div", { class: "card" }, h("ul", { class: "plain" }, DATA.resolveOnly.map((entry) => h("li", {}, entry.anchor ? [anchorLink(entry.anchor), " "] : null, `${entry.topic} — ${entry.why}`))))) : null;
     const open = textList("open", "Still open", null, DATA.stillOpen);

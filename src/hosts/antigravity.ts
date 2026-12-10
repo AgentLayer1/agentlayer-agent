@@ -256,6 +256,10 @@ export const antigravityHost = {
       level: 'partial',
       note: "Antigravity records no branch for a session, and a session it hasn't titled yet is named by its first prompt"
     },
+    live: {
+      level: 'partial',
+      note: 'working from its first tool call and idle at each turn end; it never says it waits on you or a permission prompt'
+    },
     statusline: { level: 'yes' },
     team: { level: 'yes' },
     ...CLAUDE_CODE_ONLY

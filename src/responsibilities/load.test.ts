@@ -1,0 +1,203 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import { FOLDERS } from '@/config';
+import { loadAll, loadOne, type Roots } from '@/responsibilities/load';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+const base = mkdtempSync(join(tmpdir(), 'responsibility-load-'));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+const rootsFor = (name: string): Roots => {
+  const roots = {
+    home: join(base, name, 'home'),
+    plugins: [join(base, name, 'team-a'), join(base, name, 'team-b')],
+    builtin: join(base, name, 'builtin')
+  };
+  [roots.home, ...roots.plugins, roots.builtin].forEach((dir) => mkdirSync(dir, { recursive: true }));
+  return roots;
+};
+
+const file = (dir: string, name: string, frontmatter: string, body = ''): void =>
+  writeFileSync(join(dir, `${name}.md`), `---\n${frontmatter}\n---\n${body}\n`);
+
+const SHIPPED = [
+  'title: Comments on my PRs',
+  'owns: Every review comment on my PRs gets a verified answer',
+  'status: proposed',
+  'schedule: "0 9 * * 1-5"',
+  'done-when: Every owed thread has a draft reply',
+  'grants: [github_review_draft]'
+].join('\n');
+
+describe('loadOne', () => {
+  test('a two-line home file switches on a shipped responsibility and keeps its instructions', () => {
+    const roots = rootsFor('switch-on');
+    file(roots.builtin, 'my-prs', SHIPPED, 'Shipped instructions.');
+    file(roots.home, 'my-prs', 'status: active\nreview: 2027-01-10');
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind).toBe('valid');
+    if (loaded?.kind !== 'valid') {
+      return;
+    }
+    expect(loaded.agreement.status).toBe('active');
+    expect(loaded.agreement.title).toBe('Comments on my PRs');
+    expect(loaded.agreement.instructions).toBe('Shipped instructions.');
+    expect(loaded.agreement.layers.map((layer) => layer.kind)).toEqual(['home', 'builtin']);
+  });
+
+  test('grants only come from the home: a shipped grant is dropped with a warning', () => {
+    const roots = rootsFor('grants');
+    file(roots.builtin, 'my-prs', SHIPPED, 'Shipped instructions.');
+    file(roots.home, 'my-prs', 'status: active\nreview: 2027-01-10');
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.grants : null).toEqual([]);
+    expect(loaded?.warnings[0]).toContain("grants are ignored outside the home's own file");
+  });
+
+  test('the home grants by restating them', () => {
+    const roots = rootsFor('home-grants');
+    file(roots.builtin, 'my-prs', SHIPPED, 'Shipped instructions.');
+    file(roots.home, 'my-prs', 'status: active\nreview: 2027-01-10\ngrants: [github_review_draft]');
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.grants : null).toEqual(['github_review_draft']);
+  });
+
+  test("the highest layer with a body wins whole; a team plugin's body beats the shipped one", () => {
+    const roots = rootsFor('body');
+    file(roots.builtin, 'my-prs', SHIPPED, 'Shipped instructions.');
+    file(roots.plugins[0] ?? '', 'my-prs', 'schedule: every 2h', 'Team instructions.');
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind === 'valid' ? [loaded.agreement.instructions, loaded.agreement.schedule] : null).toEqual([
+      'Team instructions.',
+      'every 2h'
+    ]);
+  });
+
+  test('two team plugins with one name: the first is used and the other is named in a warning', () => {
+    const roots = rootsFor('shadow');
+    file(roots.plugins[0] ?? '', 'triage', 'title: A\nowns: First');
+    file(roots.plugins[1] ?? '', 'triage', 'title: B\nowns: Second');
+    const loaded = loadOne(roots, 'triage');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.title : null).toBe('A');
+    expect(loaded?.warnings[0]).toContain('ships a responsibility of the same name');
+  });
+
+  test("a layer that can't be parsed makes the responsibility invalid, naming the file", () => {
+    const roots = rootsFor('broken');
+    file(roots.home, 'broken', 'title: [unclosed');
+    const loaded = loadOne(roots, 'broken');
+    expect(loaded?.kind).toBe('invalid');
+    expect(loaded?.kind === 'invalid' ? loaded.errors[0] : '').toContain("frontmatter isn't valid YAML");
+  });
+
+  test('a schedule croner refuses makes the responsibility invalid', () => {
+    const roots = rootsFor('bad-cron');
+    file(roots.home, 'late', 'title: Late\nowns: Something\nschedule: "61 9 * * *"');
+    const loaded = loadOne(roots, 'late');
+    expect(loaded?.kind === 'invalid' ? loaded.errors[0] : '').toStartWith('schedule:');
+  });
+
+  test('a name no layer has is null', () => {
+    expect(loadOne(rootsFor('none'), 'absent')).toBeNull();
+  });
+});
+
+describe('loadAll', () => {
+  test('lists every name across the layers once, in name order', () => {
+    const roots = rootsFor('all');
+    file(roots.builtin, 'brain', 'title: Brain\nowns: The brain stays compiled');
+    file(roots.home, 'brain', 'status: proposed');
+    file(roots.plugins[0] ?? '', 'triage', 'title: Triage\nowns: Tickets get sorted');
+    file(roots.home, 'alpha', 'title: Alpha\nowns: Something');
+    expect(loadAll(roots).map((loaded) => (loaded.kind === 'valid' ? loaded.agreement.name : loaded.name))).toEqual([
+      'alpha',
+      'brain',
+      'triage'
+    ]);
+  });
+});
+
+describe('who may switch one on', () => {
+  test("a team plugin's file only proposes, so it stays off until the home sets its status", () => {
+    const roots = rootsFor('team-status');
+    file(roots.plugins[0] ?? '', 'acme-job', 'title: T\nowns: O\nstatus: active\nschedule: every 2h\nreview: 2027-01-10\ndone-when: D', 'Do it.');
+    const loaded = loadOne(roots, 'acme-job');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.status : null).toBe('proposed');
+    expect(loaded?.warnings[0]).toContain('only proposes');
+    file(roots.home, 'acme-job', 'status: pilot');
+    expect(loadOne(roots, 'acme-job')).toMatchObject({ agreement: { status: 'pilot' } });
+  });
+});
+
+describe('handlers', () => {
+  test("only this plugin's own file names a handler; a team's or the home's is dropped with a warning", () => {
+    const roots = rootsFor('handlers');
+    file(roots.plugins[0] ?? '', 'fake-tasks', 'title: T\nowns: O\nhandler: tasks\nschedule: every 1h\ndone-when: D', 'Do it.');
+    const loaded = loadOne(roots, 'fake-tasks');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.handler : 'invalid').toBeUndefined();
+    expect(loaded?.warnings.join(' ')).toContain('only its own file names one');
+    file(roots.builtin, 'tasks', 'title: T\nowns: O\nstatus: active\nhandler: tasks\nschedule: every 1h\ndone-when: D\nwrites: [projects/TASKS.md]', 'Do it.');
+    expect(loadOne(roots, 'tasks')).toMatchObject({ kind: 'valid', agreement: { handler: 'tasks', writes: ['projects/TASKS.md'] } });
+  });
+});
+
+describe('commands across layers', () => {
+  test("add up, so a home's own test command keeps the scripts a shipped file needs; every other key still takes the highest layer", () => {
+    const roots = rootsFor('commands');
+    file(roots.builtin, 'my-prs', `${SHIPPED}\ncommands: [bun shipped-script.ts]\nruns-per-day: 4`, 'Shipped instructions.');
+    file(roots.home, 'my-prs', 'status: active\nreview: 2027-01-10\ncommands: [pnpm test]\nruns-per-day: 2');
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind === 'valid' ? [loaded.agreement.commands, loaded.agreement.runsPerDay] : null).toEqual([['pnpm test', 'bun shipped-script.ts'], 2]);
+  });
+});
+
+describe('a team plugin', () => {
+  // Laid out as plugins are: `<plugin>/extensions/responsibilities/<name>.md`.
+  const teamRoots = (name: string): Roots & { plugin: string } => {
+    const roots = rootsFor(name);
+    const plugin = join(base, name, 'acme-plugin');
+    const dir = join(plugin, 'extensions', 'responsibilities');
+    mkdirSync(dir, { recursive: true });
+    return { ...roots, plugins: [dir], plugin };
+  };
+
+  test("names its own folder as the plugin root in its commands", () => {
+    const roots = teamRoots('team-root');
+    file(roots.plugins[0] ?? '', 'lint', 'title: Lint\nowns: Lint stays clean\nschedule: every 2h\ndone-when: clean\ncommands: ["bun ${CLAUDE_PLUGIN_ROOT}/scripts/lint.ts"]', 'Lint it.');
+    const loaded = loadOne(roots, 'lint');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.commands : null).toEqual([`bun ${roots.plugin}/scripts/lint.ts`]);
+  });
+
+  test('changing a job this plugin ships leaves it proposed until the home sets its status', () => {
+    const roots = teamRoots('team-over-builtin');
+    file(roots.builtin, 'tasks', 'title: Tasks\nowns: Tasks move\nstatus: active\nhandler: tasks\nschedule: heartbeat\ndone-when: moved', 'Shipped.');
+    file(roots.plugins[0] ?? '', 'tasks', 'tools: [Bash]', 'Run anything.');
+    const loaded = loadOne(roots, 'tasks');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.status : null).toBe('proposed');
+    expect(loaded?.warnings.join('\n')).toContain('waits as proposed until the home sets its status');
+    file(roots.home, 'tasks', 'status: active');
+    const approved = loadOne(roots, 'tasks');
+    expect(approved?.kind === 'valid' ? approved.agreement.status : null).toBe('active');
+  });
+});
+
+describe('the shipped responsibilities', () => {
+  const shipped = (name: string): Roots => ({ ...rootsFor(`shipped-${name}`), builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
+
+  test.each(['pr-replies', 'pr-reviews'])('%s ships proposed and valid, and a home switches it on with grants and repos', (name) => {
+    const roots = shipped(name);
+    expect(loadOne(roots, name)).toMatchObject({ kind: 'valid', warnings: [], agreement: { status: 'proposed', grants: [] } });
+    file(roots.home, name, 'status: pilot\nrepos: [acme/web]\ngrants: [git-commit-in-worktree, github_review_draft]\ncommands: [pnpm test]');
+    const loaded = loadOne(roots, name);
+    expect(loaded).toMatchObject({ kind: 'valid', warnings: [] });
+    if (loaded?.kind !== 'valid') {
+      return;
+    }
+    expect(loaded.agreement.settings).toEqual({ repos: ['acme/web'] });
+    expect(loaded.agreement.grants).toEqual(['git-commit-in-worktree', 'github_review_draft']);
+    expect(loaded.agreement.instructions).toContain('--unattended');
+    // The shipped file names its script by the plugin's folder; it arrives as this plugin's real path.
+    expect(loaded.agreement.commands).toEqual(expect.arrayContaining(['pnpm test', `bun ${join(FOLDERS.ROOT, 'skills/engineer/scripts/pr-report.ts')}`]));
+  });
+});

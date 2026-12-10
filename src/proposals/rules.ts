@@ -6,13 +6,10 @@ import { isShown, type Decision, type MessageChoice } from '@/messages/choices';
 const randomId = shortId('p');
 
 /**
- * How many proposals the heartbeat keeps showing.
+ * The most proposals one responsibility (or the operator's sessions) may have waiting, those put off included: the
+ * deck has no limit of its own, and this keeps one feeder from filling it.
  */
-export const TARGET = 5;
-/**
- * The most proposals waiting at once, those put off included; more are refused.
- */
-export const BACKLOG = 20;
+export const BACKLOG = 10;
 
 /**
  * The longest each text field may be; `proposal_add` refuses a proposal over any of them.
@@ -35,6 +32,8 @@ export type ProposalInput = Pick<
   'source' | 'title' | 'trigger' | 'quote' | 'detail' | 'reach' | 'estimate' | 'due' | 'prompt'
 > &
   Partial<Pick<Proposal, 'folder' | 'workspace'>>;
+
+const ownedBy = (responsibility: string) => (proposal: Proposal): boolean => proposal.responsibility === responsibility;
 
 interface Refusal {
   source: string;
@@ -80,6 +79,7 @@ export const addProposals = (
   ledger: ProposalLedger,
   inputs: readonly ProposalInput[],
   now: Date,
+  responsibility = '',
   makeId: () => string = randomId
 ): Added => {
   const nowMs = now.getTime();
@@ -88,7 +88,9 @@ export const addProposals = (
       const { proposals } = result.ledger;
       const reason =
         blockedBy(proposals, input.source, nowMs) ||
-        (proposals.filter(isWaiting).length >= BACKLOG ? `${BACKLOG} are already waiting` : '');
+        (proposals.filter(isWaiting).filter(ownedBy(responsibility)).length >= BACKLOG
+          ? `${BACKLOG} of ${responsibility || 'yours'} are already waiting`
+          : '');
       if (reason) {
         return { ...result, refused: [...result.refused, { source: input.source, title: input.title, reason }] };
       }
@@ -96,6 +98,7 @@ export const addProposals = (
         ...input,
         folder: input.folder ?? '',
         workspace: input.workspace ?? '',
+        responsibility,
         id: freshId(new Set(proposals.map(({ id }) => id)), makeId),
         createdAt: nowISO(now),
         state: 'waiting',
@@ -127,10 +130,13 @@ interface Retired {
   refused: { id: string; reason: string }[];
 }
 
-// Why a proposal can't be retired, or '' when it can.
-const keptBy = (proposal: Proposal | undefined, nowMs: number): string => {
+// Why a proposal can't be retired, or '' when it can: each responsibility retires only its own cards.
+const keptBy = (proposal: Proposal | undefined, nowMs: number, responsibility: string): string => {
   if (!proposal) {
     return 'no such proposal';
+  }
+  if (proposal.responsibility !== responsibility) {
+    return `it belongs to ${proposal.responsibility || 'a session of yours'}`;
   }
   if (!isWaiting(proposal)) {
     return `already ${proposal.state}`;
@@ -142,12 +148,12 @@ const keptBy = (proposal: Proposal | undefined, nowMs: number): string => {
  * Withdraws showing proposals the agent no longer stands behind: outranked, already taken up by a session, or no longer
  * true. One put off with Later waits for the operator, and one already decided is theirs, so both are refused.
  */
-export const retireProposals = (ledger: ProposalLedger, retiring: readonly Retiring[], now: Date): Retired => {
+export const retireProposals = (ledger: ProposalLedger, retiring: readonly Retiring[], now: Date, responsibility = ''): Retired => {
   const nowMs = now.getTime();
   return retiring.reduce<Retired>(
     (result, { id, reason }) => {
       const found = result.ledger.proposals.find((proposal) => proposal.id === id);
-      const why = keptBy(found, nowMs);
+      const why = keptBy(found, nowMs, responsibility);
       if (!found || why) {
         return { ...result, refused: [...result.refused, { id, reason: why }] };
       }
@@ -179,10 +185,11 @@ export const swapProposals = (
   inputs: readonly ProposalInput[],
   retiring: readonly Retiring[],
   now: Date,
+  responsibility = '',
   makeId: () => string = randomId
 ): Swapped => {
-  const withdrawn = retireProposals(ledger, retiring, now);
-  const grown = addProposals(withdrawn.ledger, inputs, now, makeId);
+  const withdrawn = retireProposals(ledger, retiring, now, responsibility);
+  const grown = addProposals(withdrawn.ledger, inputs, now, responsibility, makeId);
   const refusedSources = new Set(grown.refused.map(({ source }) => source));
   const putBack = new Set(
     retiring
@@ -254,8 +261,9 @@ export const reopen = (ledger: ProposalLedger, id: string): ProposalLedger => ({
 export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
   ledger.proposals
     .filter(isWaiting)
-    .map(({ id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, workspace, createdAt }) => ({
+    .map(({ id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, workspace, responsibility, createdAt }) => ({
       id,
+      responsibility,
       title,
       trigger,
       quote,
@@ -272,8 +280,3 @@ export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
 export const showingNow = (ledger: ProposalLedger, now: Date): ProposalCard[] =>
   proposalCards(ledger).filter((card) => isShown(card.laterUntil, now.getTime()));
 
-/**
- * How many proposals can be added now: enough to show five, and never past the backlog, which counts the ones put off.
- */
-export const roomFor = (ledger: ProposalLedger, now: Date): number =>
-  Math.max(0, Math.min(TARGET - showingNow(ledger, now).length, BACKLOG - ledger.proposals.filter(isWaiting).length));

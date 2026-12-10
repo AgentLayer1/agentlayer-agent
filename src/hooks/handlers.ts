@@ -17,6 +17,7 @@ import { DEFAULT_HOST, hostNamed } from '@/hosts/registry';
 import { CLI_COMMAND } from '@/shared/naming';
 import { log as baseLog } from '@/shared/log';
 import { pinHome } from '@/shared/settings-env';
+import { LIVE_STATE, type LiveState } from '@/live/live';
 
 const log = baseLog.session.with('capture');
 
@@ -79,6 +80,35 @@ const hostOf = (flag: Flag): HostAdapter | undefined => {
   return host;
 };
 
+// What a session's own hooks say it is doing, for the live list; never in the way of the hook itself.
+const noteLive = async (host: string, payload: Pick<HookPayload, 'sessionId' | 'origin'> | undefined, state: LiveState | 'ended') => {
+  if (!payload?.sessionId || payload.origin === 'child' || !isInitialized()) {
+    return;
+  }
+  const { endLive, writeLive } = await import('@/live/live');
+  try {
+    if (state === 'ended') {
+      endLive(host, payload.sessionId);
+    } else {
+      writeLive(host, payload.sessionId, state);
+    }
+  } catch (err) {
+    log.warn(`live state not written: ${err instanceof Error ? err.message : String(err)}`);
+  }
+};
+
+/** `session-state`: a session's own report of what it is doing, from a host that has an event for it (Claude's mod). */
+export const runSessionState = async (flag: Flag): Promise<number> => {
+  const state = flag('state');
+  const sessionId = flag('session-id');
+  if (!sessionId || !(state === 'ended' || Object.values(LIVE_STATE).some((known) => known === state))) {
+    console.error(`Usage: ${CLI_COMMAND} session-state --session-id=X --state=${Object.values(LIVE_STATE).join('|')}|ended [--host=claude]`);
+    return 2;
+  }
+  await noteLive(flag('host') ?? 'claude', { sessionId, origin: 'user' }, state === 'ended' ? 'ended' : (Object.values(LIVE_STATE).find((known) => known === state) ?? LIVE_STATE.idle));
+  return 0;
+};
+
 export const runGuard = async (flag: Flag): Promise<number> => {
   // A hook process runs in the session's cwd, which a Bash `cd` moves; the home still
   // resolves through the host's launch dir or --home. Outside a home
@@ -88,7 +118,9 @@ export const runGuard = async (flag: Flag): Promise<number> => {
   }
   const host = hostNamed(flag('hook-protocol') ?? '') ?? DEFAULT_HOST;
   const raw = await hookStdin();
-  const { call, cwd } = raw.trim() ? host.readPayload(raw) : {};
+  const payload = raw.trim() ? host.readPayload(raw) : undefined;
+  await noteLive(host.name, payload, LIVE_STATE.working);
+  const { call, cwd } = payload ?? {};
   if (call?.kind !== 'shell' || !cwd) {
     return 0;
   }
@@ -111,6 +143,7 @@ export const runPolicy = async (flag: Flag): Promise<number> => {
   if (!payload || !atHome(host, payload) || !isInitialized()) {
     return 0;
   }
+  await noteLive(host.name, payload, LIVE_STATE.working);
   try {
     const { call } = payload;
     const cwd = payload.cwd ?? FOLDERS.HOME;
@@ -193,6 +226,10 @@ export const runSessionCapture = async (flag: Flag): Promise<number> => {
   const fromPayload = host ? await sessionFromPayload(host) : undefined;
   if (host && !fromPayload) {
     return 0;
+  }
+  // A turn's end leaves the session idle; its end takes it off the live list.
+  if (host && fromPayload && fromPayload.sessionId !== 'unknown' && (mode === 'turn-end' || mode === 'session-end')) {
+    await noteLive(host.name, fromPayload, mode === 'turn-end' ? LIVE_STATE.idle : 'ended');
   }
   const { origin, ...session } = fromPayload
     ? fromPayload

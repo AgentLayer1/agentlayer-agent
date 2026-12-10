@@ -145,6 +145,8 @@ describe('validate', () => {
 
   test('a misspelled key in any row is an error, so no paste text drops silently', () => {
     expect(validate({ ...replies(), commits: [{ subject: 'x', bdy: 'why' }] }).errors).toEqual(['commits[0].bdy is not a field']);
+    expect(validate({ ...replies(), commits: [{ subject: 'x', sha: '9284312' }] }).errors).toEqual([]);
+    expect(validate({ ...replies(), commits: [{ subject: 'x', sha: 'not pushed' }] }).errors).toEqual(["commits[0].sha must be the commit's hex id"]);
     expect(validate({ ...replies(), ownFindings: [{ title: 't', anchor: 'a.ts:1', detail: 'd', coment: 'c' }] }).errors).toEqual([
       'ownFindings[0].coment is not a field'
     ]);

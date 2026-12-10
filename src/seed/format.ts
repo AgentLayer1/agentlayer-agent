@@ -92,7 +92,8 @@ export const ALLOWED_ROOTS = [
   'assets/',
   'scripts/',
   'extensions/skills/',
-  'extensions/flows/'
+  'extensions/flows/',
+  'extensions/responsibilities/'
 ] as const;
 
 /** Within `projects/`, only READMEs, roadmaps and queue profiles travel — never tasks (clean slate). */

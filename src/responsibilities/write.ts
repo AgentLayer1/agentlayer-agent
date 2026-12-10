@@ -1,0 +1,135 @@
+import { layerFiles, merge, type Roots } from '@/responsibilities/load';
+import {
+  LAYER,
+  NAME_PATTERN,
+  parseLayerText,
+  RESPONSIBILITY_STATUS,
+  type Fields,
+  type FlatValue,
+  type LayerFile,
+  type Loaded,
+  type ResponsibilityStatus
+} from '@/responsibilities/schema';
+import { writeFileAtomic } from '@/shared/utils';
+import { DAY_MS } from '@/shared/date';
+import { resolve } from 'node:path';
+
+const SHORT_JOB_MAX_DAYS = 14;
+const { proposed, pilot, active, paused, retired } = RESPONSIBILITY_STATUS;
+
+/** The moves a responsibility's status may make. A job only goes active through a pilot, except a short one. */
+const MOVES: Readonly<Record<ResponsibilityStatus, readonly ResponsibilityStatus[]>> = {
+  proposed: [pilot, retired],
+  pilot: [active, proposed, paused, retired],
+  active: [paused, retired],
+  paused: [active, pilot, retired],
+  retired: [proposed]
+};
+
+export interface Change {
+  /** Keys to set in the home's file; `grants` is refused here, since only `responsibility_grant` may grant. */
+  readonly set?: Readonly<Record<string, FlatValue>>;
+  readonly unset?: readonly string[];
+  readonly body?: string;
+  /** A short job handed off mid-session: may start active, must end within 14 days, never carries grants. */
+  readonly short?: boolean;
+  /** Only the grant path sets this. */
+  readonly grants?: readonly string[];
+}
+
+export type WriteResult =
+  | { readonly ok: true; readonly path: string; readonly loaded: Loaded; readonly created: boolean }
+  | { readonly ok: false; readonly errors: readonly string[] };
+
+const render = (fields: Fields, body: string): string =>
+  `---\n${Bun.YAML.stringify(fields, null, 2).trimEnd()}\n---\n${body ? `\n${body.trim()}\n` : ''}`;
+
+const statusOf = (loaded: Loaded | null): ResponsibilityStatus | null =>
+  loaded?.kind === 'valid' ? loaded.agreement.status : null;
+
+const moveProblem = (from: ResponsibilityStatus | null, to: ResponsibilityStatus, short: boolean): string | null => {
+  if (from === to) {
+    return null;
+  }
+  if (from === null) {
+    return to === proposed || to === pilot || (short && to === active)
+      ? null
+      : `status: a new responsibility starts as proposed or pilot${short ? '' : ' (a short job may start active)'}`;
+  }
+  return MOVES[from].includes(to) ? null : `status: ${from} can't move to ${to}; it can move to ${MOVES[from].join(', ')}`;
+};
+
+const shortProblem = (loaded: Loaded, now: Date): string | null => {
+  if (loaded.kind !== 'valid') {
+    return null;
+  }
+  const { until, grants } = loaded.agreement;
+  if (grants.length > 0) {
+    return 'a short job carries no grants';
+  }
+  if (!until) {
+    return `until: a short job needs an end date within ${SHORT_JOB_MAX_DAYS} days`;
+  }
+  return Date.parse(until) - now.getTime() > SHORT_JOB_MAX_DAYS * DAY_MS ? `until: a short job ends within ${SHORT_JOB_MAX_DAYS} days` : null;
+};
+
+/**
+ * Creates or changes a responsibility's file in the home, the only layer the home owns. The change is merged with the
+ * other layers and validated before anything is written, so an edit that would leave the responsibility invalid, or move
+ * its status in a way the lifecycle doesn't allow, is refused whole.
+ */
+export const writeHome = (roots: Roots, name: string, change: Change, now: Date = new Date()): WriteResult => {
+  if (!NAME_PATTERN.test(name)) {
+    return { ok: false, errors: [`name: "${name}" must be lowercase letters, digits and hyphens`] };
+  }
+  if (change.set && 'grants' in change.set) {
+    return { ok: false, errors: ['grants: changed only through responsibility_grant, which asks the operator'] };
+  }
+  const { files, warnings } = layerFiles(roots, name);
+  const before = files.length > 0 ? merge(name, files, warnings) : null;
+  const path = resolve(roots.home, `${name}.md`);
+  const current = files.find((file) => file.kind === LAYER.home);
+  // A home file that doesn't parse would be rewritten from nothing, losing what the operator wrote in it.
+  if (current && current.errors.length > 0) {
+    return { ok: false, errors: current.errors.map((error) => `${path}: ${error}; fix the file first`) };
+  }
+  const kept = Object.fromEntries(Object.entries(current?.fields ?? {}).filter(([key]) => !(change.unset ?? []).includes(key)));
+  const fields: Fields = {
+    ...kept,
+    ...(change.set ?? {}),
+    ...(change.grants !== undefined ? { grants: [...change.grants] } : {})
+  };
+  const home: LayerFile = { kind: LAYER.home, path, fields, body: (change.body ?? current?.body ?? '').trim(), errors: [] };
+  const after = merge(name, [home, ...files.filter((file) => file.kind !== LAYER.home)], warnings);
+  if (after.kind === 'invalid') {
+    return { ok: false, errors: after.errors };
+  }
+  const problems = [
+    moveProblem(statusOf(before), after.agreement.status, change.short === true),
+    change.short ? shortProblem(after, now) : null
+  ].filter((problem): problem is string => problem !== null);
+  if (problems.length > 0) {
+    return { ok: false, errors: problems };
+  }
+  writeFileAtomic(path, render(fields, home.body));
+  return { ok: true, path, loaded: after, created: current === undefined };
+};
+
+/**
+ * A responsibility file arriving from a seed bundle, as it lands in this home: proposed, with no grants and no session
+ * of the sender's, so its schedule and every grant are approved again here before anything runs. Null when unreadable.
+ */
+export const asProposed = (text: string): string | null => {
+  const layer = parseLayerText(text, 'seed', LAYER.home);
+  if (layer.errors.length > 0) {
+    return null;
+  }
+  const { grants: _grants, session: _session, ...kept } = layer.fields;
+  return render({ ...kept, status: proposed }, layer.body);
+};
+
+/** Pause, resume or retire: a status move written to the home's file. */
+export const setStatus = (roots: Roots, name: string, status: ResponsibilityStatus): WriteResult =>
+  writeHome(roots, name, { set: { status } });
+
+export const STATUS_FOR_VERB = { pause: paused, resume: active, retire: retired } as const;

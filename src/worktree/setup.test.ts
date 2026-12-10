@@ -209,6 +209,39 @@ describe('setupWorktree', () => {
     expect(readFileSync(join(result.worktreePath, '.env.example'), 'utf8')).toBe('API_KEY=\n');
   });
 
+  test("a branch only on origin is checked out under its own name, at its head, and tracks it", async () => {
+    const repo = join(root, 'repo');
+    const run = (cwd: string, args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    const origin = join(root, 'origin.git');
+    execFileSync('git', ['init', '--bare', '-b', 'main', origin], { encoding: 'utf8' });
+    run(repo, ['remote', 'add', 'origin', origin]);
+    run(repo, ['push', 'origin', 'main']);
+    // The PR's branch, made on GitHub (here: pushed from a scratch clone), never existed locally.
+    const web = join(root, 'web');
+    execFileSync('git', ['clone', '-q', origin, web], { encoding: 'utf8' });
+    run(web, ['config', 'user.email', 'ada@example.com']);
+    run(web, ['config', 'user.name', 'Ada']);
+    run(web, ['switch', '-c', 'ada-patch-1']);
+    writeFileSync(join(web, 'README.md'), '# Title\n');
+    run(web, ['add', '.']);
+    run(web, ['commit', '-m', 'Retitle']);
+    run(web, ['push', '-q', 'origin', 'ada-patch-1']);
+    run(repo, ['fetch', '-q', 'origin']);
+
+    const result = await setupWorktree({ repoPath: repo, branch: 'ada-patch-1', existing: true, slug: 'pr-36' });
+
+    expect(result.branch).toBe('ada-patch-1');
+    expect(result.baseBranch).toBe('origin/ada-patch-1');
+    expect(run(result.worktreePath, ['rev-parse', 'HEAD'])).toBe(run(web, ['rev-parse', 'HEAD']));
+    expect(run(result.worktreePath, ['rev-parse', '--abbrev-ref', '@{upstream}'])).toBe('origin/ada-patch-1');
+  });
+
+  test("without existing, a name a teammate's origin branch already uses still starts the operator's own new branch", async () => {
+    const result = await setupWorktree({ repoPath: join(root, 'repo'), branch: 'ada-patch-1', slug: 'mine' });
+    expect(result.branch).toBe('test/ada-patch-1');
+  });
+
   test('an extra install path outside the worktree is refused before anything is made', async () => {
     const repo = join(root, 'repo');
     await expect(

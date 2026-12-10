@@ -91,7 +91,7 @@ const KEYS = {
   dropped: ['anchor', 'lanes', 'claim', 'reason'],
   thread: ['id', 'url', 'where', 'anchor', 'reviewer', 'bot', 'outdated', 'pr', 'point', 'quote', 'status', 'reply'],
   ownFinding: ['title', 'anchor', 'detail', 'comment'],
-  commit: ['subject', 'body'],
+  commit: ['subject', 'body', 'sha'],
   resolveOnly: ['anchor', 'topic', 'why']
 };
 
@@ -530,7 +530,11 @@ const repliesErrors = (data: Row): string[] => {
       ...oneLineErrors(row, ['title'], at),
       ...anchorErrors(row.anchor, `${at}.anchor`)
     ]),
-    ...rowErrors(data.commits, 'commits', KEYS.commit, (row, at) => [...textErrors(row, ['subject'], at), ...oneLineErrors(row, ['subject'], at)]),
+    ...rowErrors(data.commits, 'commits', KEYS.commit, (row, at) => [
+      ...textErrors(row, ['subject'], at),
+      ...oneLineErrors(row, ['subject'], at),
+      ...(row.sha === undefined || /^[0-9a-f]{7,40}$/.test(text(row.sha)) ? [] : [`${at}.sha must be the commit's hex id`])
+    ]),
     ...rowErrors(data.resolveOnly, 'resolveOnly', KEYS.resolveOnly, (row, at) => [...textErrors(row, ['topic', 'why'], at), ...optionalAnchor(row.anchor, `${at}.anchor`)]),
     ...textListErrors(data.stillOpen, 'stillOpen'),
     ...textListErrors(data.sinceLast, 'sinceLast'),

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { placeOf, readHeartbeat } from '@/heartbeat/ledger';
 import type { NoteAdapter } from '@/notes/adapter';
+import type { AlertAdapter } from '@/responsibilities/alerts';
 import type { SessionPlace } from '@/sessions/launch';
 import { callCmux, CMUX_APP, type CmuxCall } from './app';
 
@@ -36,6 +37,27 @@ export const cmuxNotesAdapterWith = (
 });
 
 export const cmuxNotesAdapter = cmuxNotesAdapterWith(
+  callCmux,
+  () => existsSync(CMUX_APP),
+  () => placeOf(readHeartbeat(), 'cmux')
+);
+
+/**
+ * A responsibility's alert through cmux, tied to the heartbeat's tab, over a given runner so a test can watch the calls.
+ */
+export const cmuxAlertWith = (run: Run, installed: () => boolean, heartbeatTab: () => SessionPlace | null): AlertAdapter => ({
+  name: 'cmux',
+  available: () => heartbeatTab() !== null && installed(),
+  deliver: (title, body) => {
+    const tab = heartbeatTab();
+    if (!tab) {
+      throw new Error('The heartbeat has no cmux tab.');
+    }
+    notifyTab(run, tab, title, body);
+  }
+});
+
+export const cmuxAlert = cmuxAlertWith(
   callCmux,
   () => existsSync(CMUX_APP),
   () => placeOf(readHeartbeat(), 'cmux')

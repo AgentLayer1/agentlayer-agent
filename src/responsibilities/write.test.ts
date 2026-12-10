@@ -1,0 +1,104 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import { loadOne, type Roots } from '@/responsibilities/load';
+import { asProposed, setStatus, writeHome } from '@/responsibilities/write';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const base = mkdtempSync(join(tmpdir(), 'responsibility-write-'));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+const rootsFor = (name: string): Roots => {
+  const roots = { home: join(base, name, 'home'), plugins: [], builtin: join(base, name, 'builtin') };
+  [roots.home, roots.builtin].forEach((dir) => mkdirSync(dir, { recursive: true }));
+  return roots;
+};
+
+const NEW_JOB = {
+  title: 'Comments on my PRs',
+  owns: 'Every comment on my PRs gets an answer',
+  status: 'pilot',
+  schedule: '0 9 * * 1-5',
+  'done-when': 'Every thread has a draft reply'
+};
+const NOW = new Date('2026-12-10T01:00:00Z');
+
+describe('writeHome', () => {
+  test('creates a pilot, then moves it to active with a review date, keeping the body', () => {
+    const roots = rootsFor('create');
+    const created = writeHome(roots, 'my-prs', { set: NEW_JOB, body: 'Run the sweep.' }, NOW);
+    expect(created.ok && created.created).toBe(true);
+    const activated = writeHome(roots, 'my-prs', { set: { status: 'active', review: '2027-01-10' } }, NOW);
+    expect(activated.ok).toBe(true);
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind === 'valid' ? [loaded.agreement.status, loaded.agreement.instructions] : null).toEqual(['active', 'Run the sweep.']);
+  });
+
+  test('refuses a new job that starts active, and a move the lifecycle skips', () => {
+    const roots = rootsFor('moves');
+    expect(writeHome(roots, 'my-prs', { set: { ...NEW_JOB, status: 'active', review: '2027-01-10' }, body: 'x' }, NOW)).toEqual({
+      ok: false,
+      errors: ['status: a new responsibility starts as proposed or pilot (a short job may start active)']
+    });
+    writeHome(roots, 'later', { set: { title: 'Later', owns: 'Later' } }, NOW);
+    const skipped = writeHome(roots, 'later', { set: { ...NEW_JOB, status: 'active', review: '2027-01-10' }, body: 'x' }, NOW);
+    expect(skipped.ok ? null : skipped.errors[0]).toContain("proposed can't move to active");
+  });
+
+  test('refuses grants outside the grant path, and refuses an edit that would make it invalid, writing nothing', () => {
+    const roots = rootsFor('guards');
+    writeHome(roots, 'my-prs', { set: NEW_JOB, body: 'Run the sweep.' }, NOW);
+    const before = readFileSync(join(roots.home, 'my-prs.md'), 'utf-8');
+    expect(writeHome(roots, 'my-prs', { set: { grants: ['github_review_draft'] } }, NOW).ok).toBe(false);
+    expect(writeHome(roots, 'my-prs', { set: { schedule: 'whenever' } }, NOW).ok).toBe(false);
+    expect(readFileSync(join(roots.home, 'my-prs.md'), 'utf-8')).toBe(before);
+  });
+
+  test('the grant path sets grants the guard knows', () => {
+    const roots = rootsFor('grant');
+    writeHome(roots, 'my-prs', { set: NEW_JOB, body: 'Run the sweep.' }, NOW);
+    expect(writeHome(roots, 'my-prs', { grants: ['github_review_draft'] }, NOW).ok).toBe(true);
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.grants : null).toEqual(['github_review_draft']);
+  });
+
+  test('a short job may start active, but only ending within 14 days', () => {
+    const roots = rootsFor('short');
+    const job = { title: 'Watch the deploy', owns: 'Tell me when prod is green', status: 'active', schedule: 'every 30m', review: '2026-12-11', 'done-when': 'Prod is green' };
+    expect(writeHome(roots, 'deploy', { set: job, body: 'Check prod.', short: true }, NOW)).toMatchObject({
+      ok: false,
+      errors: ['until: a short job needs an end date within 14 days']
+    });
+    expect(writeHome(roots, 'deploy', { set: { ...job, until: '2027-02-01' }, body: 'Check prod.', short: true }, NOW).ok).toBe(false);
+    expect(writeHome(roots, 'deploy', { set: { ...job, until: '2026-12-11' }, body: 'Check prod.', short: true }, NOW).ok).toBe(true);
+  });
+
+  test("a home file that doesn't parse is never rewritten from nothing", () => {
+    const roots = rootsFor('broken-home');
+    writeFileSync(join(roots.home, 'acme-job.md'), '---\ntitle: [unclosed\n---\nMy notes.\n');
+    expect(writeHome(roots, 'acme-job', { set: { title: 'New' } }, NOW).ok).toBe(false);
+    expect(readFileSync(join(roots.home, 'acme-job.md'), 'utf-8')).toContain('My notes.');
+  });
+
+  test('pausing a shipped responsibility writes a home override, leaving the shipped file alone', () => {
+    const roots = rootsFor('override');
+    const shipped = '---\ntitle: Brain\nowns: The brain stays compiled\nstatus: active\nschedule: every 6h\nreview: 2027-01-10\ndone-when: Nothing left to compile\n---\nRefresh the brain.\n';
+    writeFileSync(join(roots.builtin, 'brain.md'), shipped);
+    expect(setStatus(roots, 'brain', 'paused').ok).toBe(true);
+    expect(readFileSync(join(roots.builtin, 'brain.md'), 'utf-8')).toBe(shipped);
+    expect(readFileSync(join(roots.home, 'brain.md'), 'utf-8')).toContain('status: paused');
+    const loaded = loadOne(roots, 'brain');
+    expect(loaded?.kind === 'valid' ? [loaded.agreement.status, loaded.agreement.instructions] : null).toEqual(['paused', 'Refresh the brain.']);
+  });
+});
+
+describe('asProposed', () => {
+  test("a seeded file lands proposed, without the sender's grants or session", () => {
+    const landed = asProposed('---\ntitle: T\nowns: O\nstatus: active\ngrants: [github_review_draft]\nsession: abc\nrepos: [acme/web]\n---\nDo it.\n');
+    expect(landed).toContain('status: proposed');
+    expect(landed).not.toContain('grants');
+    expect(landed).not.toContain('session');
+    expect(landed).toContain('acme/web');
+    expect(asProposed('---\ntitle: [broken\n---\n')).toBeNull();
+  });
+});

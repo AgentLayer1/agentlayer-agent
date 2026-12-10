@@ -35,8 +35,10 @@ export const claudeHost: HostAdapter = {
     setup: { level: 'yes' },
     mods: { level: 'yes' },
     radar: { level: 'yes' },
+    live: { level: 'yes' },
     statusline: { level: 'yes' },
-    team: { level: 'yes' }
+    team: { level: 'yes' },
+    responsibilities: { level: 'yes' }
   },
   setup: `Install the plugin with /plugin install agentlayer@agentlayer, then run ${SKILL_PREFIX}init`,
   machineIssues: () => [],

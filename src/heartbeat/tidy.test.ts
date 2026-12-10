@@ -29,6 +29,7 @@ const audit = {
 const proposal = (source: string, state: Proposal['state']): Proposal => ({
   id: `p-${source}`,
   source,
+  responsibility: '',
   title: 't',
   trigger: 't',
   quote: '',

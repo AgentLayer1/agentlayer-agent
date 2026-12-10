@@ -190,8 +190,19 @@ export const FOLDERS = {
   get HOME_FLOWS() {
     return resolve(homeRoot(), 'extensions', 'flows');
   },
+  get HOME_RESPONSIBILITIES() {
+    return resolve(homeRoot(), 'extensions', 'responsibilities');
+  },
+  /** Every responsibility's runtime state: a file per responsibility, the day's counts, and requests from other sessions. */
+  get RESPONSIBILITY_STATE() {
+    return resolve(dataRoot(), 'responsibilities');
+  },
   get SKILL_EXTENSIONS() {
     return resolve(homeRoot(), 'extensions', 'skills');
+  },
+  /** Each open session's live state, written by its own hooks: a file per session. */
+  get LIVE_STATE() {
+    return resolve(dataRoot(), 'live');
   }
 } as const;
 

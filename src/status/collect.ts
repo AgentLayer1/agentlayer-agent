@@ -49,6 +49,10 @@ import {
 } from './radar-refs';
 import { sanitizeHtml } from '@/status/sanitize-html';
 import { firstParagraph, listDirs, listMarkdown, MARKDOWN_RE, readText, stripMarkdown } from '@/shared/text';
+import { readLive, type LiveSession } from '@/live/live';
+import { cachedRootsSync } from '@/responsibilities/load';
+import { gatherCards } from '@/responsibilities/status';
+import type { ResponsibilityCard } from '@/responsibilities/view';
 import { buildWork } from '@/work/build';
 import type { Work, WorkReport, WorkTask } from '@/work/model';
 import { taskOrder } from '@/work/order';
@@ -385,6 +389,10 @@ export interface StatusSnapshot {
     history: { state: HistoryState; gitDir: string | null; lastCommit: LastCommit | null };
   };
   persona: Persona;
+  /** Every responsibility as the one view model draws it, in lane order. */
+  responsibilities: ResponsibilityCard[];
+  /** The sessions in this home open now, as their own hooks last said. */
+  live: LiveSession[];
   operator: OperatorInfo;
   /** URL template for opening files in an app, `{path}` = encoded abs path; empty for plain `file://` links.
    *  Configurable via the MARKDOWN_URL env var (settings.local.json `env`). */
@@ -1610,6 +1618,8 @@ export const collectStatus = async (work: Work = buildWork()): Promise<StatusSna
   const base = {
     runtime: collectRuntime(),
     persona: collectPersona(),
+    responsibilities: gatherCards(cachedRootsSync()),
+    live: readLive(),
     operator: collectOperatorInfo(knowledge.facets),
     markdownUrl: MARKDOWN_URL,
     projectHues: projectHues(),

@@ -189,14 +189,17 @@ details.projcard[open] summary { border-bottom: 1px solid var(--border); }
 .proj-progress .track span { display: block; height: 100%; border-radius: 3px; }
 .proj-tasks { padding: 6px 18px 14px; }
 
-/* ── scheduler cards ───────────────────────────────────────────────── */
-.cardgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; margin-top: 16px; }
-.schedcard { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 15px 17px; }
-.sched-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.sched-name { font-size: 14px; font-weight: 600; }
-.sched-when { font-size: 12px; margin-top: 8px; }
-.sched-next { font-size: 13px; margin-top: 4px; }
-.sched-invoke { font-size: 12px; margin-top: 12px; }
+/* ── responsibilities: the task rows, a dot coloured by lane, and the arm card's body ── */
+details.task.resp .lanedot { flex: none; width: 14px; text-align: center; color: var(--dim); }
+details.task.resp .lanedot.lane-needs-you, details.task.resp .lanedot.lane-error { color: var(--red); }
+details.task.resp .lanedot.lane-waiting, details.task.resp .lanedot.lane-paused { color: var(--amber); }
+details.task.resp .lanedot.lane-running, details.task.resp .lanedot.lane-active, details.task.resp .lanedot.lane-pilot { color: var(--green); }
+.resp-title { color: var(--text); font-weight: 600; margin-top: 2px; }
+.resp-owns { color: var(--text); margin: 4px 0 2px; line-height: 1.5; }
+.resp-done, .resp-list { margin-top: 6px; line-height: 1.7; }
+.resp-list code { font-size: 11px; }
+.resp-runs { margin-top: 10px; border-top: 1px solid var(--hairline); }
+.resp-files { margin-top: 8px; font-size: 11px; }
 
 /* ── log tail ──────────────────────────────────────────────────────── */
 pre.logtail {
@@ -255,7 +258,6 @@ ul.plain li { padding: 3px 0; }
 .sess-cwd { margin-top: 3px; font-size: 11px; color: var(--dim); }
 
 .chip.auto { color: var(--magenta); }
-.chip.manual { color: var(--amber); }
 .chip.db-chip { color: var(--cyan); cursor: pointer; border: none; font-family: inherit; font-size: 10.5px; line-height: 1; }
 .chip.db-chip:hover { color: var(--accent); }
 .chip.db-empty { color: var(--dim); font-style: italic; font-size: 10.5px; }

@@ -16,7 +16,8 @@ interface Placed {
   message: Message;
 }
 
-const PROPOSAL_BADGE: CardBadge = { text: 'Proposal', color: PINK, icon: 'sparkles' };
+// A proposal is badged with the responsibility that made it; one a session made says what it is.
+const proposalBadge = (responsibility: string | undefined): CardBadge => ({ text: responsibility || 'Proposal', color: PINK, icon: 'sparkles' });
 const NOTE_BADGE: CardBadge = { text: 'Note', color: ACCENT, icon: 'note.text' };
 
 const choiceButton = (label: string, onTap: () => void, tint?: string) =>
@@ -33,8 +34,8 @@ const choiceButton = (label: string, onTap: () => void, tint?: string) =>
     .fixedSize('horizontal')
     .onTap(onTap);
 
-// When a note went out, read in this Mac's own zone: its time today, else its day.
-const sentAt = (at: string): string => {
+// An instant read in this Mac's own zone: its time today, else its day.
+export const sentAt = (at: string): string => {
   const sent = new Date(Date.parse(at));
   const day = isoDay(sent.getTime() / 1000);
   const time = `${String(sent.getHours()).padStart(2, '0')}:${String(sent.getMinutes()).padStart(2, '0')}`;
@@ -44,7 +45,7 @@ const sentAt = (at: string): string => {
 type Tone = 'secondary' | 'tertiary';
 
 // One line of a card's details under a small symbol saying what it is: why now, the next step, a limit, a source.
-const fact = (symbol: string, text: string, tone: Tone, look: { italic?: boolean; oneLine?: boolean } = {}) => {
+export const fact = (symbol: string, text: string, tone: Tone, look: { italic?: boolean; oneLine?: boolean } = {}) => {
   const plain = Text(text).font(11).color(tone);
   const styled = look.italic ? plain.italic() : plain;
   return HStack({ spacing: 5, alignment: 'top' }, [
@@ -72,7 +73,7 @@ const lookOf = (message: Message) => {
       ],
       face: {
         ...(item.estimate ? { span: `~${item.estimate}` } : {}),
-        badges: [PROPOSAL_BADGE, ...(item.due ? [{ text: item.due, color: ORANGE, icon: 'calendar' }] : [])],
+        badges: [proposalBadge(item.responsibility), ...(item.due ? [{ text: item.due, color: ORANGE, icon: 'calendar' }] : [])],
         ...(item.trigger ? { summary: item.trigger } : {}),
         searchText: `${item.trigger} ${item.detail}`
       }
@@ -97,8 +98,15 @@ const lookOf = (message: Message) => {
   };
 };
 
-// The card's three buttons, each typing its command into the agent's heartbeat; with no heartbeat to reach, the hint.
-const actions = (entry: HomeEntry, id: string, start: () => string) => {
+/** A card's button: the command it types into the agent's heartbeat, worked out at the tap. */
+export interface TypedButton {
+  label: string;
+  command: () => string;
+  tint?: string;
+}
+
+/** A card's buttons, each typing its command into the agent's heartbeat; with no heartbeat to reach, the hint. */
+export const heartbeatActions = (entry: HomeEntry, buttons: readonly TypedButton[]) => {
   const route = computed(() => heartbeatRoute(entry.heartbeat));
   const waiting = computed(() => heartbeatWaiting(route()));
   const type = (command: string) => {
@@ -124,9 +132,7 @@ const actions = (entry: HomeEntry, id: string, start: () => string) => {
       () => route() !== null && !waiting(),
       () =>
         HStack({ spacing: 4 }, [
-          choiceButton('Start', () => type(start()), entry.colors?.primary ?? PURPLE),
-          choiceButton('Later', () => type(`/message later ${id}`)),
-          choiceButton('Dismiss', () => type(`/message dismiss ${id}`)),
+          ...buttons.map((button) => choiceButton(button.label, () => type(button.command()), button.tint)),
           Spacer({ minLength: 0 })
         ]).paddingTop(3)
     ),
@@ -154,14 +160,22 @@ const card = ({ entry, message }: Placed): SectionCard => {
     key: `${entry.home}#${item.id}`,
     title: item.title,
     ...face,
-    body: () => VStack({ spacing: 5, alignment: 'leading' }, [...details(), ...actions(entry, item.id, start)])
+    body: () =>
+      VStack({ spacing: 5, alignment: 'leading' }, [
+        ...details(),
+        ...heartbeatActions(entry, [
+          { label: 'Start', command: start, tint: entry.colors?.primary ?? PURPLE },
+          { label: 'Later', command: () => `/message later ${item.id}` },
+          { label: 'Dismiss', command: () => `/message dismiss ${item.id}` }
+        ])
+      ])
   };
 };
 
 const heartbeatBody = (entry: HomeEntry) =>
   VStack({ spacing: 5, alignment: 'leading' }, [
     Text(
-      `Opens a session in ${entry.name}’s home that looks for proposals now, then every 55 minutes while the home’s other sessions are active, keeping the best five showing. Every 6 hours, when there’s something new, it refreshes the brain and scouts the web and the brain for up to three notes a day.`
+      `Opens a session in ${entry.name}’s home that keeps the home’s responsibilities running. It wakes now, then every 55 minutes while the home’s other sessions are active: it refreshes the brain when changes build up (at least every 6 hours), proposes the tasks that are due, and scouts for up to three notes a day.`
     )
       .font(11)
       .color('secondary'),

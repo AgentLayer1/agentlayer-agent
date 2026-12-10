@@ -16,6 +16,10 @@ export interface Proposal {
    * What it came from, the key that keeps it from being proposed twice (`task:ab-012`, `gh:owner/repo#79`, `sync`).
    */
   source: string;
+  /**
+   * The responsibility whose run proposed it, its badge on every surface; '' when a person's session did.
+   */
+  responsibility: string;
   title: string;
   /**
    * What happened that made the agent propose it.
@@ -109,6 +113,7 @@ const parseProposal = (data: unknown): Proposal | null => {
     decidedAt: text('decidedAt'),
     folder: optional(data.folder),
     workspace: optional(data.workspace),
+    responsibility: optional(data.responsibility),
     state
   };
 };

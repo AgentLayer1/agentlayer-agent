@@ -145,7 +145,7 @@ sinceLast: [what changed since the report this one supersedes]
 proposedDescription: paste text, the whole PR description to apply before the replies
 threads: [{ id, url, where: inline | conversation | review, anchor, reviewer, bot, outdated, pr, point, quote, status: to-post | follow-up | posted, reply }]
 ownFindings: [{ title, anchor, detail, comment }]
-commits: [{ subject, body }]
+commits: [{ subject, body, sha }]
 resolveOnly: [{ anchor, topic, why }]
 stillOpen: [items]
 ```
@@ -159,7 +159,7 @@ stillOpen: [items]
 - **reply** is in the operator's voice, per [comment style](comment-style.md) → "Replies on your own PR"; its opening shows the verdict, so no verdict is written separately. It never says "will fix": the fix is in the working tree before the reply is written, or the reply says what blocks it.
 - **status**: `to-post` is a reply still to paste; `posted` is a reply this tool drafted on an earlier run that the operator has since posted, and keeps its card with no reply ("Nothing new."); `follow-up` is a thread the operator already answered whose answer the code has since made false (on a first run too), with the update reply (comment style → "Your own earlier answer was wrong"). Any other thread whose answer still holds and that needs only the Resolve button goes in `resolveOnly`, not `threads`. The operator pastes only `to-post` and `follow-up`.
 - **ownFindings** come from the self-pass: the defect in five words, its anchor, failure and evidence in two sentences then what changed, and an optional two-sentence `comment` to leave on the line so reviewers see it was found.
-- **commits**, one per group of related fixes: a subject of 72 characters at most, and a body of two to five lines on why, naming the thread that asked for it. The operator commits.
+- **commits**, one per group of related fixes: a subject of 72 characters at most, and a body of two to five lines on why, naming the thread that asked for it, and `sha` once the run committed it (`--commit`, or the closing question's yes). Without a `sha` the operator commits.
 - **resolveOnly** is threads that need only the Resolve click: `why` is "answered on <date>", "fixed in `<sha>`", or "reviewer confirmed".
 - **stillOpen**: a claim needing a measurement that could not run, a fix belonging in another PR and why, a check that did not run, a thread whose answer needs someone else's decision.
 - One report per PR, or per stack, per run; never leave overlapping drafts.

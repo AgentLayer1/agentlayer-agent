@@ -52,7 +52,7 @@ const KEYS = {
   conflict: ['pr', 'files', 'note'],
   promise: ['ref', 'url', 'to', 'at', 'promise', 'status', 'evidence', 'confidence'],
   issue: ['number', 'title', 'url', 'status', 'prs', 'owed'],
-  pr: ['number', 'title', 'url', 'author', 'mine', 'draft', 'mergeable', 'reviewDecision', 'review', 'next', 'owed'],
+  pr: ['number', 'title', 'url', 'author', 'mine', 'draft', 'mergeable', 'reviewDecision', 'review', 'next', 'owed', 'drafted'],
   owed: [
     'id',
     'url',
@@ -137,7 +137,10 @@ const prErrors = (pr: Row, path: string): string[] => [
     .filter((key) => typeof pr[key] !== 'boolean')
     .map((key) => `${path}.${key} must be true or false`),
   ...enumError(pr.review, REVIEW, `${path}.review`),
-  ...optionalText(pr, ['reviewDecision', 'next'], path)
+  ...optionalText(pr, ['reviewDecision', 'next'], path),
+  ...(pr.drafted === undefined || (Number.isInteger(pr.drafted) && Number(pr.drafted) >= 0)
+    ? []
+    : [`${path}.drafted must be a whole number (threads answered in a pending review, not yet submitted)`])
 ];
 
 const issueErrors = (issue: Row, path: string): string[] => [
@@ -252,6 +255,7 @@ export const countsOf = (
   conflicts: number;
   needsCode: number;
   descriptions: number;
+  drafted: number;
 } => {
   const owed = [...rows(data.issues), ...rows(data.prs)].flatMap((item) => rows(item.owed));
   const theirs = rows(data.prs).filter((pr) => pr.mine !== true);
@@ -262,7 +266,8 @@ export const countsOf = (
     pending: theirs.filter((pr) => pr.review === 'pending').length,
     conflicts: list(data.conflicts).length,
     needsCode: list(data.needsCode).length,
-    descriptions: list(data.descriptions).length
+    descriptions: list(data.descriptions).length,
+    drafted: rows(data.prs).reduce((sum, pr) => sum + (Number.isInteger(pr.drafted) ? Number(pr.drafted) : 0), 0)
   };
 };
 
@@ -277,7 +282,7 @@ const renderCard = (data: Row): string => {
   const counts = countsOf(data);
   const moves = rows(data.firstMoves).map((move, index) => `${index + 1}. **${md(move.ref)}** ${md(move.what)}`);
   return [
-    `**Waiting on you:** ${plural(counts.owed, 'reply', 'replies')} owed (${counts.newOwed} new) · ${plural(counts.reviews, 'review')} · ${counts.pending} pending · ${plural(counts.conflicts, 'conflict')} · ${counts.needsCode} need code first${counts.descriptions ? ` · ${plural(counts.descriptions, 'description')}` : ''}`,
+    `**Waiting on you:** ${plural(counts.owed, 'reply', 'replies')} owed (${counts.newOwed} new) · ${plural(counts.reviews, 'review')} · ${counts.pending} pending · ${plural(counts.conflicts, 'conflict')} · ${counts.needsCode} need code first${counts.descriptions ? ` · ${plural(counts.descriptions, 'description')}` : ''}${counts.drafted ? ` · ${plural(counts.drafted, 'reply', 'replies')} drafted, waiting for your submit` : ''}`,
     '',
     md(data.summary),
     '',

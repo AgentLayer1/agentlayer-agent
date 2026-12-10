@@ -130,11 +130,11 @@ test("/message takes exactly the choices messages decide does, so the sidebar's 
   expect([...MOD_CHOICES]).toEqual([...MESSAGE_CHOICES]);
 });
 
-test("the heartbeat mod reads the CLI's own `heartbeat status --json`, so a field renamed on either side fails here", () => {
+test("the heartbeat mod reads the CLI's own `heartbeat status --json`, so a field renamed on either side fails here", async () => {
   writeHeartbeat({ owner: 's-contract', places: [], everyMinutes: 30 });
   const said = spyOn(console, 'log').mockImplementation(() => {});
   try {
-    expect(runHeartbeatCommand('status', ['--json'])).toBe(0);
+    expect(await runHeartbeatCommand('status', ['--json'])).toBe(0);
     const [line = ''] = said.mock.calls.map(([text]) => String(text));
     const read = parseStatus(line);
     const cli: unknown = JSON.parse(line);

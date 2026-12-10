@@ -4,9 +4,10 @@
  */
 import { cmuxLauncher } from '@/cmux/launcher';
 import { redrawSidebar } from '@/cmux/lifecycle';
-import { cmuxNotesAdapter, cmuxProposalsAnnouncer } from '@/cmux/notes';
-import { macNotesAdapter } from '@/desktop/notify';
+import { cmuxAlert, cmuxNotesAdapter, cmuxProposalsAnnouncer } from '@/cmux/notes';
+import { macAlert, macNotesAdapter } from '@/desktop/notify';
 import type { NoteAdapter } from '@/notes/adapter';
+import type { AlertAdapter } from '@/responsibilities/alerts';
 import { reportAdapter } from '@/reports/notes';
 import type { SessionLauncher } from '@/sessions/launch';
 import { agentDisplayName } from '@/shared/agent-name';
@@ -21,6 +22,11 @@ export const LAUNCHERS: readonly SessionLauncher[] = [cmuxLauncher];
  * Every place a note can reach the operator.
  */
 export const NOTE_ADAPTERS: readonly NoteAdapter[] = [reportAdapter, cmuxNotesAdapter, macNotesAdapter];
+
+/**
+ * Every way a responsibility can tell the operator something now, first available first.
+ */
+export const ALERT_ADAPTERS: readonly AlertAdapter[] = [cmuxAlert, macAlert];
 
 const SURFACES: readonly ((home: string) => void)[] = [redrawSidebar];
 

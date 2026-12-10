@@ -24,7 +24,6 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { ManifestEntry } from '@/hooks/context';
 import type { HistoryState } from '@/home/history';
-import { daysBetween, shiftDate } from '@/shared/date';
 import { HOUSE_CSS, sideBanner } from '@/shared/house';
 import { escapeHtml, openerAttrs, projectHue } from '@/shared/html';
 import { jsonBlock } from '@/shared/json-block';
@@ -34,6 +33,10 @@ import { THEME_BLOCK } from '@/shared/theme';
 import { issueLabel } from '@/tasks/issue';
 import { daysUntil, dueBucket, goalShelf, toneOf, type DueBucket, type DueTone } from '@/work/due';
 import { orderCategories, reportKind } from '@/reports/kinds';
+import { GROUP, LANE_LABEL, LANE_ORDER, RUNNING_LANES, type Group } from '../../mods/shared/lanes';
+import type { LiveSession } from '@/live/live';
+import type { RunRecord } from '@/responsibilities/rules';
+import type { ResponsibilityCard } from '@/responsibilities/view';
 import type { GoalsView, GoalView, ProjectLoad } from '@/work/views';
 import type {
   ContextGroup,
@@ -62,8 +65,8 @@ export const PAGES = [
   { id: 'projects', icon: '📂', label: 'Projects' },
   { id: 'sessions', icon: '💬', label: 'Sessions' },
   { id: 'brain', icon: '🧠', label: 'Brain' },
+  { id: 'heartbeats', icon: '💓', label: 'Heartbeats' },
   { id: 'reports', icon: '📰', label: 'Reports' },
-  { id: 'scheduler', icon: '⏰', label: 'Scheduler' },
   { id: 'capabilities', icon: '🧩', label: 'Capabilities' },
   { id: 'profile', icon: '👤', label: 'Profile', hidden: true },
   { id: 'persona', icon: DEFAULT_AGENT_EMOJI, label: 'Persona' },
@@ -834,6 +837,41 @@ const sessionStats = (snap: StatusSnapshot): string => {
   ]);
 };
 
+const LIVE_LOOK: Readonly<Record<LiveSession['state'], { label: string; tone: '' | 'clean' | 'findings' | 'critical' }>> = {
+  'needs-permission': { label: 'asking permission', tone: 'critical' },
+  'waiting-input': { label: 'waiting on you', tone: 'findings' },
+  working: { label: 'working', tone: 'clean' },
+  idle: { label: 'idle', tone: '' }
+};
+const LIVE_ORDER: readonly LiveSession['state'][] = ['needs-permission', 'waiting-input', 'working', 'idle'];
+
+const liveChip = (label: string, tone: string): string => `<span class="chip status${tone ? ` ${tone}` : ''}">${esc(label)}</span>`;
+
+/** The sessions open now, by what they need, and the responsibilities running in the heartbeat beside them. */
+const liveSection = (snap: StatusSnapshot): string => {
+  const titles = new Map(snap.sessions.map((sessionRef) => [sessionRef.id, sessionRef.briefing]));
+  const sessions = snap.live
+    .toSorted((first, second) => LIVE_ORDER.indexOf(first.state) - LIVE_ORDER.indexOf(second.state))
+    .map((session) => {
+      const look = LIVE_LOOK[session.state];
+      const title = titles.get(session.sessionId) || `${session.sessionId.slice(0, 8)} · not captured yet`;
+      return `<div class="row" data-row><span class="dim nowrap" style="flex:none;min-width:86px">since ${esc(homeClock(snap, session.since))}</span>${liveChip(
+        look.label,
+        look.tone
+      )}<span class="grow">${esc(truncate(title, 200))}</span><span class="chip">${esc(session.host)}</span></div>`;
+    });
+  const running = snap.responsibilities
+    .filter((card) => card.group === GROUP.running)
+    .map(
+      (card) =>
+        `<div class="row" data-row><span class="dim nowrap" style="flex:none;min-width:86px">${
+          card.runningSince ? `since ${esc(homeClock(snap, card.runningSince))}` : ''
+        }</span>${liveChip('running', 'clean')}<span class="grow">${esc(card.title)} <span class="dim">· ${esc(card.name)}</span></span><span class="chip">responsibility</span></div>`
+    );
+  const rows = [...sessions, ...running];
+  return rows.length ? section('Live now', `${rows.length} open`, rows.join('')) : '';
+};
+
 const pageSessions = (snap: StatusSnapshot): string => {
   const week = snap.knowledge.sessionsWeek;
   const volume =
@@ -879,6 +917,7 @@ const pageSessions = (snap: StatusSnapshot): string => {
     'Sessions',
     `What you and ${snap.persona.name} worked on, captured automatically.`,
     sessionStats(snap) +
+      liveSection(snap) +
       section('Volume', 'last 7 days', volume) +
       subTabs([
         { id: 'radar', label: '🛰️ Recent', body: radarTab(snap) },
@@ -1134,114 +1173,108 @@ const pageReports = (snap: StatusSnapshot): string => {
   );
 };
 
-// ── scheduler ─────────────────────────────────────────────────────────
-// Placeholder reminder of the recurring routines and when to run them. Every
-// job is manual today. `nextDate` returns the next calendar date the cadence
-// lands on; `resolveNextRun` rolls it forward when today's slot has passed.
+// ── responsibilities ──────────────────────────────────────────────────
+// Ongoing jobs the heartbeat runs, drawn from the one view model the pane and the cmux sidebar draw too.
 
-interface ScheduledJob {
-  label: string;
-  /** Command after the plugin prefix, e.g. `goals month` → `/<plugin>:goals month`. */
-  invoke: string;
-  /** Human cadence shown in the When column. */
-  when: string;
-  /** Target time of day (HH:MM), used both for display and slot-passed checks. */
-  anchor: string;
-  /** Next calendar date (YYYY-MM-DD) the cadence falls on, today inclusive. */
-  nextDate: (todayIso: string) => string;
-}
-
-const ymd = (year: number, month: number, day: number): string =>
-  `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-
-/** Next occurrence of weekday `target` (0=Sun..6=Sat), today inclusive. */
-const nextWeekday = (iso: string, target: number): string =>
-  shiftDate(iso, (target - new Date(`${iso}T00:00:00Z`).getUTCDay() + 7) % 7);
-
-/** Next month-day `target` (e.g. 1 or 15), today inclusive. */
-const nextMonthlyDay = (iso: string, target: number): string => {
-  const [year, month] = iso.split('-').map(Number);
-  if (Number(iso.slice(8, 10)) <= target) return ymd(year, month, target);
-  return month === 12 ? ymd(year + 1, 1, target) : ymd(year, month + 1, target);
+/** A stored instant on the home's clock: `16:30` today, `Dec 9 16:30` another day. */
+const homeClock = (snap: StatusSnapshot, iso: string): string => {
+  const at = new Date(iso);
+  const zone = snap.runtime.timezone;
+  const time = at.toLocaleTimeString('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hour12: false });
+  return at.toLocaleDateString('sv-SE', { timeZone: zone }) === snap.runtime.isoDate
+    ? time
+    : `${at.toLocaleDateString('en-US', { timeZone: zone, month: 'short', day: 'numeric' })} ${time}`;
 };
 
-/** Next quarter start (Jan/Apr/Jul/Oct 1), today inclusive. */
-const nextQuarterStart = (iso: string): string => {
-  const [year, month] = iso.split('-').map(Number);
-  const onFirst = Number(iso.slice(8, 10)) === 1;
-  const start = [1, 4, 7, 10].find((qm) => qm > month || (qm === month && onFirst));
-  return start ? ymd(year, start, 1) : ymd(year + 1, 1, 1);
+const OUTCOME_TONE: Readonly<Record<string, 'clean' | 'findings' | 'critical'>> = {
+  changed: 'clean',
+  waiting: 'findings',
+  'needs-you': 'critical',
+  error: 'critical'
 };
 
-const SCHEDULE: ScheduledJob[] = [
-  { label: 'Sync (morning)', invoke: 'sync', when: 'Daily', anchor: '07:00', nextDate: (iso) => iso },
-  { label: 'Sync (evening)', invoke: 'sync', when: 'Daily', anchor: '19:00', nextDate: (iso) => iso },
-  {
-    label: 'Weekly goals',
-    invoke: 'goals week interview',
-    when: 'Mondays',
-    anchor: '08:00',
-    nextDate: (iso) => nextWeekday(iso, 1)
-  },
-  {
-    label: 'Monthly goals',
-    invoke: 'goals month',
-    when: '1st of month',
-    anchor: '08:00',
-    nextDate: (iso) => nextMonthlyDay(iso, 1)
-  },
-  {
-    label: 'Yearly goals',
-    invoke: 'goals year',
-    when: 'Quarterly · Jan/Apr/Jul/Oct 1',
-    anchor: '08:00',
-    nextDate: nextQuarterStart
-  },
-  {
-    label: 'Self-review',
-    invoke: 'self-review',
-    when: '15th of month',
-    anchor: '08:00',
-    nextDate: (iso) => nextMonthlyDay(iso, 15)
-  }
-];
+const runRow = (snap: StatusSnapshot, run: RunRecord, name = ''): string =>
+  `<div class="row resp-run" data-row><span class="dim nowrap" style="flex:none;min-width:86px">${esc(homeClock(snap, run.at))}</span>${
+    name ? `<span class="tid nowrap">${esc(name)}</span>` : ''
+  }<span class="chip status${OUTCOME_TONE[run.outcome] ? ` ${OUTCOME_TONE[run.outcome]}` : ''}">${esc(run.outcome)}</span><span class="grow">${esc(run.line)}</span>${
+    run.report ? mdLink(snap, run.report, 'report') : ''
+  }</div>`;
 
-/** Roll the next date forward a period when today is the target but its time slot already passed. */
-const resolveNextRun = (job: ScheduledJob, todayIso: string, nowHHMM: string): string => {
-  const candidate = job.nextDate(todayIso);
-  return candidate === todayIso && nowHHMM >= job.anchor ? job.nextDate(shiftDate(todayIso, 1)) : candidate;
+const armCard = (snap: StatusSnapshot, card: ResponsibilityCard): string => {
+  const item = (key: string, valueHtml: string): string =>
+    valueHtml ? `<span class="tb-item"><span class="tb-k">${esc(key)}</span><span class="tb-v">${valueHtml}</span></span>` : '';
+  const since = card.waitingSince ?? card.runningSince;
+  const line = `${card.line}${since ? ` since ${homeClock(snap, since)}` : ''}`;
+  const settings = Object.entries(card.settings).map(([key, value]) => item(key, esc(Array.isArray(value) ? value.join(', ') : String(value))));
+  const meta = [
+    item('schedule', esc(card.scheduleText || card.schedule || '')),
+    item('next', card.nextDueAt ? esc(homeClock(snap, card.nextDueAt)) : ''),
+    item('last run', card.lastRunAt ? esc(homeClock(snap, card.lastRunAt)) : ''),
+    item('speaks', card.engage ? esc(`${card.engage}${card.notify.length ? ` via ${card.notify.join(', ')}` : ''}`) : ''),
+    item('runs', card.context ? esc(`${card.context} context${card.model ? ` on ${card.model}` : ''} · ${card.runsToday}/${card.runsPerDay ?? '?'} today`) : ''),
+    item('review', card.review ? esc(`${card.review}${card.reviewDue ? ' (due)' : ''}`) : ''),
+    item('ends', esc(card.until ?? '')),
+    ...settings
+  ].join('');
+  const lists = [
+    card.tools.length ? `<div class="resp-list"><span class="tb-k">tools</span> ${card.tools.map((tool) => `<code>${esc(tool)}</code>`).join(' ')}</div>` : '',
+    card.commands.length ? `<div class="resp-list"><span class="tb-k">commands</span> ${card.commands.map((command) => `<code>${esc(command)}</code>`).join(' ')}</div>` : '',
+    card.grants.length ? `<div class="resp-list"><span class="tb-k">granted</span> ${card.grants.map((grant) => `<code class="accent">${esc(grant)}</code>`).join(' ')}</div>` : ''
+  ].join('');
+  const prose = [
+    card.owns ? `<div class="resp-owns">${esc(card.owns)}</div>` : '',
+    card.doneWhen ? `<div class="resp-done"><span class="tb-k">done when</span> ${esc(card.doneWhen)}</div>` : ''
+  ].join('');
+  const problems = [...card.errors.map((text) => `<div class="tb-note bad">${esc(text)}</div>`), ...card.warnings.map((text) => `<div class="tb-note">${esc(text)}</div>`)].join('');
+  const runs = card.history.length ? `<div class="resp-runs">${card.history.map((run) => runRow(snap, run)).join('')}</div>` : '';
+  const files = card.files.length ? `<div class="resp-files">${card.files.map((file) => pathLink(file)).join('<br>')}</div>` : '';
+  return `<details class="task resp" data-row data-cat="${esc(card.group)}"><summary><span class="lanedot lane-${esc(card.group)}" aria-hidden="true">${esc(
+    card.dot
+  )}</span><span class="tid nowrap">${esc(card.name)}</span><span class="ttl">${esc(line)}</span>${
+    card.nextDueAt ? `<span class="meta">next ${esc(homeClock(snap, card.nextDueAt))}</span>` : ''
+  }<span class="caret" aria-hidden="true">▸</span></summary><div class="taskbody"><div class="resp-title">${esc(
+    card.title
+  )}</div>${prose}<div class="tb-meta">${meta}</div>${lists}${problems}${runs}${files}</div></details>`;
 };
 
-const prettyDate = (iso: string): string =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC'
-  });
+const laneGroups = (snap: StatusSnapshot, cards: ResponsibilityCard[], lanes: readonly Group[]): string =>
+  lanes
+    .map((lane) => {
+      const inLane = cards.filter((card) => card.group === lane);
+      return inLane.length ? `<h3 class="group">${esc(LANE_LABEL[lane])} · ${inLane.length}</h3>${inLane.map((card) => armCard(snap, card)).join('')}` : '';
+    })
+    .join('');
 
-const pageScheduler = (snap: StatusSnapshot): string => {
-  const today = snap.runtime.isoDate;
-  const now = snap.runtime.time;
-  const plugin = snap.runtime.pluginName;
+const RUNS_SHOWN = 50;
 
-  const cards = SCHEDULE.map((job) => {
-    const next = resolveNextRun(job, today, now);
-    const days = daysBetween(today, next);
-    const rel = days <= 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days}d`;
-    return `<div class="schedcard">
-<div class="sched-head"><span class="sched-name">${esc(job.label)}</span><span class="chip manual">manual</span></div>
-<div class="sched-when dim">${esc(job.when)} · ${esc(job.anchor)}</div>
-<div class="sched-next"><span class="dim">next</span> ${esc(prettyDate(next))} <span class="dim">${esc(rel)}</span></div>
-<div class="sched-invoke good">/${esc(plugin)}:${esc(job.invoke)}</div>
-</div>`;
-  }).join('');
-
+const pageHeartbeats = (snap: StatusSnapshot): string => {
+  const cards = snap.responsibilities;
+  const count = (...lanes: Group[]): number => cards.filter((card) => lanes.includes(card.group)).length;
+  const offLanes = LANE_ORDER.filter((lane) => !RUNNING_LANES.includes(lane));
+  const runs = cards
+    .flatMap((card) => card.history.map((run) => ({ run, name: card.name })))
+    .sort((first, second) => second.run.at.localeCompare(first.run.at))
+    .slice(0, RUNS_SHOWN);
+  const empty = hint(`No responsibilities yet. Add one in extensions/responsibilities/, or ask ${snap.persona.name || 'the agent'} to take one on.`);
+  const strip = statStrip([
+    { num: count(GROUP.needsYou, GROUP.error), label: 'need you', tone: count(GROUP.needsYou, GROUP.error) ? 'bad' : '', nav: 'heartbeats/now' },
+    { num: count(GROUP.waiting), label: 'waiting', tone: count(GROUP.waiting) ? 'warn' : '', nav: 'heartbeats/now' },
+    { num: count(GROUP.running), label: 'running', nav: 'heartbeats/now' },
+    { num: count(GROUP.active, GROUP.pilot), label: 'on duty', tone: count(GROUP.active, GROUP.pilot) ? 'good' : '', nav: 'heartbeats/now' },
+    { num: count(GROUP.proposed, GROUP.paused), label: 'off', nav: 'heartbeats/all' }
+  ]);
+  const body = cards.length
+    ? `${strip}${subTabs([
+        { id: 'now', label: 'Now', body: section('On duty', '', laneGroups(snap, cards, RUNNING_LANES) || hint('Nothing on duty: switch one on from All.')) },
+        { id: 'all', label: 'All', body: section('Off duty', '', laneGroups(snap, cards, offLanes) || hint('Every responsibility is on duty.')) },
+        { id: 'runs', label: 'Runs', body: section('Latest runs', `last ${RUNS_SHOWN}`, runs.length ? runs.map(({ run, name }) => runRow(snap, run, name)).join('') : hint('No runs yet.')) }
+      ])}`
+    : empty;
   return page(
-    'scheduler',
-    `Scheduler <span class="accent">⏰</span>`,
-    'Recurring routines and when to run them — manual for now.',
-    `<div class="cardgrid">${cards}</div>`
+    'heartbeats',
+    'Heartbeats <span class="accent">💓</span>',
+    'The jobs your heartbeat keeps doing on its own: what each owns, where it stands, and what it did.',
+    body
   );
 };
 
@@ -2218,7 +2251,7 @@ const PAGE_BUILDERS: Record<(typeof PAGES)[number]['id'], (snap: StatusSnapshot)
   sessions: pageSessions,
   brain: pageBrain,
   reports: pageReports,
-  scheduler: pageScheduler,
+  heartbeats: pageHeartbeats,
   capabilities: pageCapabilities,
   profile: pageProfile,
   persona: pagePersona,

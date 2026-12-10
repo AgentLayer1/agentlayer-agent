@@ -161,6 +161,7 @@ test('the proposals still to decide, put-off ones included, carry what a card sh
     laterUntil: '',
     folder: '',
     workspace: '',
+    responsibility: '',
     at: '2026-11-09T08:00:00Z'
   });
   expect(proposals[2]?.laterUntil).toBe(LATER_UNTIL);

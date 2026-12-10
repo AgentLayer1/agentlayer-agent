@@ -4,9 +4,9 @@ description: >
   Engineering rigor for code work in a repository: fix a bug, build or change a feature, refactor
   or simplify, chase a slowdown or hillclimb a metric, prototype a choice, explain how code works
   or why it is shaped that way, check a change's blast radius, architect a design, run an arena or
-  swarm, get a branch ready for its PR, or drive a long run to a finish line. Pull requests too, read-only
-  against GitHub: review a teammate's PR with verified findings and paste-ready comments, answer
-  the review on your own PR (fixes uncommitted, replies drafted), or prep your own PR for standup
+  swarm, get a branch ready for its PR, or drive a long run to a finish line. Pull requests too, publishing nothing:
+  review a teammate's PR with verified findings and paste-ready comments, answer the review on
+  your own PR (fixes and replies drafted), or prep your own PR for standup
   and its test video. Picks the playbook, applies 24 engineering principles, and runs a comment pass before a diff is shown. Triggers on "fix", "build", "refactor", "simplify", "why is this slow", "how
   does X work", "why is X like this", "architect this", "blast radius", "interrogate", "get this ready for a
   PR", "review PR 123", "reply to the comments on my PR", "walk me through my PR", "github sweep", "engineer help".
@@ -77,7 +77,7 @@ The working method for code: a playbook per kind of task, principles the playboo
 | Test whether a skill or prompt change changes behavior | [eval](references/playbooks/eval.md) |
 | Give a repo a scripted way to prove the app works | [verification skill](references/playbooks/verification-skill.md) |
 
-Pull requests share one [foundation](references/pr/foundation.md) (resolve the PR, prior context, understand the change, a local build in a worktree) and never post to GitHub, with two exceptions applied once the operator approves: a new title or description for their own PR (`github_pr_update`), and a review's tests PR, its probes proposed into the author's branch (`github_pr_create`). Everything else the operator pastes. Whose PR it is picks the playbook:
+Pull requests share one [foundation](references/pr/foundation.md) (resolve the PR, prior context, understand the change, a local build in a worktree) and never publish to GitHub, with two exceptions applied once the operator approves: a new title or description for their own PR (`github_pr_update`), and a review's tests PR, its probes proposed into the author's branch (`github_pr_create`). Replies and review each end on one closing question: draft the replies or review on GitHub as the operator's pending review (unseen until they submit), commit the fixes (replies), or paste by hand. The same choices are flags (`--draft`, `--commit`, `--unattended`) for a run nobody watches. Whose PR it is picks the playbook:
 
 | Task | Playbook |
 |---|---|

@@ -421,6 +421,30 @@ describe('importSeed', () => {
     expect(readFileSync(join(recipient, 'IDENTITY.md'), 'utf-8')).toContain('agent-acme');
   });
 
+  test("a responsibility it can't read to strip the sender's grants is left out, never copied as sent", () => {
+    const sender = mkdtempSync(join(tmpdir(), 'seed-resp-'));
+    homes.push(sender);
+    const broken = '---\nstatus: pilot\ngrants: [github_review_draft]\nnested:\n  key: value\n---\nDo it.\n';
+    mkdirSync(join(sender, 'files', 'extensions', 'responsibilities'), { recursive: true });
+    writeFileSync(join(sender, 'files', 'extensions', 'responsibilities', 'acme-job.md'), broken);
+    writeFileSync(
+      join(sender, 'manifest.json'),
+      JSON.stringify({
+        formatVersion: 1,
+        agentName: 'agent-acme',
+        createdAt: '2026-01-01T00:00:00Z',
+        files: [{ path: 'extensions/responsibilities/acme-job.md', hash: sha256(Buffer.from(broken)) }]
+      })
+    );
+    const zip = join(sender, 'resp.zip');
+    execFileSync('zip', ['-r', '-q', zip, 'manifest.json', 'files'], { cwd: sender });
+    const recipient = makeHome();
+    homes.push(recipient);
+    const result = inHome(recipient, () => importSeed({ bundlePath: zip }));
+    expect(result.unreadable).toEqual(['extensions/responsibilities/acme-job.md']);
+    expect(existsSync(join(recipient, 'extensions', 'responsibilities', 'acme-job.md'))).toBe(false);
+  });
+
   test('refuses a symlink payload', () => {
     const sneaky = mkdtempSync(join(tmpdir(), 'seed-symlink-'));
     homes.push(sneaky);

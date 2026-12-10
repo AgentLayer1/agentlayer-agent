@@ -11,7 +11,7 @@ import type { HomeState } from '../entry';
 import { parseGoals } from '@/work/goals';
 import { DEFAULT_AGENT_COLORS } from '@/shared/persona';
 import { WORK_SCHEMA, type Work } from '@/work/model';
-import { changed, closed, NOVA_GOALS, NOVA_HOME, NOW, project, proposal, report, SCOUT_HOME, task } from './fixture';
+import { changed, closed, NOVA_GOALS, NOVA_HOME, NOVA_RESPONSIBILITIES, NOW, project, proposal, report, SCOUT_HOME, task } from './fixture';
 
 export const OPPI_HOME = join('/Users', 'ada', 'Documents', 'Agents', 'Oppi');
 
@@ -475,6 +475,7 @@ const SHOWCASE_OPPI_HEARTBEAT: Heartbeat = {
 export const SHOWCASE_OPPI_STATE: Partial<HomeState> = {
   proposals: SHOWCASE_OPPI_LEDGER,
   heartbeat: SHOWCASE_OPPI_HEARTBEAT,
+  responsibilities: NOVA_RESPONSIBILITIES,
   recent: [
     changed('2026-11-09', '09:52', 'sd-201', 'task', 'projects', 'support-desk', 'tasks', 'sd-201.md'),
     changed('2026-11-09', '09:40', 'sweep', 'helpdesk', 'reports', 'helpdesk', '2026-11-09-0940-support.md'),

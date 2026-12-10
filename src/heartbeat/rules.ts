@@ -34,11 +34,43 @@ export const parseEvery = (text: string): number | Error => {
 export const lastRefreshed = (syncedAt = '', refreshedAt = ''): string =>
   isoMs(syncedAt) >= isoMs(refreshedAt) ? syncedAt : refreshedAt;
 
+/** What waits to be compiled into the brain, as `compile status` counts it. */
+export interface Backlog {
+  readonly sessions: number;
+  readonly feedback: number;
+  readonly inbox: number;
+}
+
+// A refresh comes early, at most once an hour, for what the operator asked to keep or a few sessions' worth of work.
+const SOONEST_MINUTES = 60;
+const SESSIONS_WORTH_IT = 3;
+
+const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`;
+
 /**
- * Whether the heartbeat should refresh the brain: nothing has synced or refreshed it in the last `REFRESH_EVERY_HOURS`.
+ * Why the heartbeat should refresh the brain now, or '' when it shouldn't: something captured to the inbox, feedback
+ * written or a few sessions to absorb once an hour has passed, else anything at all to compile once
+ * `REFRESH_EVERY_HOURS` have passed since the last sync or refresh. Nothing to compile is never a reason.
  */
-export const refreshDue = (lastAt: string, now: Date): boolean =>
-  !lastAt || now.getTime() - isoMs(lastAt) >= REFRESH_EVERY_HOURS * 60 * 60 * 1000;
+export const refreshReason = (lastAt: string, now: Date, backlog: Backlog): string => {
+  if (backlog.sessions + backlog.feedback + backlog.inbox === 0) {
+    return '';
+  }
+  const minutes = lastAt ? (now.getTime() - isoMs(lastAt)) / 60_000 : Infinity;
+  if (minutes < SOONEST_MINUTES) {
+    return '';
+  }
+  if (backlog.inbox > 0) {
+    return plural(backlog.inbox, 'inbox capture', 'inbox captures');
+  }
+  if (backlog.feedback > 0) {
+    return 'new feedback';
+  }
+  if (backlog.sessions >= SESSIONS_WORTH_IT) {
+    return plural(backlog.sessions, 'session', 'sessions');
+  }
+  return minutes >= REFRESH_EVERY_HOURS * 60 ? (lastAt ? `${REFRESH_EVERY_HOURS}h since the last refresh` : 'never refreshed') : '';
+};
 
 /**
  * The heartbeat once `owner` leaves: none while it still holds it, so a session that exits never clears a newer one.

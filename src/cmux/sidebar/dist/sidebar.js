@@ -363,7 +363,7 @@ var manager = ({
 };
 
 // src/cmux/sidebar/data.ts
-var SCHEMA = 11;
+var SCHEMA = 12;
 
 // src/cmux/sidebar/heartbeat.ts
 var isRunningClaude = (agent) => agent.kind === "claude" && agent.status !== "ended";
@@ -740,7 +740,7 @@ var dayCards = (groups, searching, row) => ForEach({ items: groups, key: (group)
 });
 
 // src/cmux/sidebar/messages.ts
-var PROPOSAL_BADGE = { text: "Proposal", color: PINK, icon: "sparkles" };
+var proposalBadge = (responsibility) => ({ text: responsibility || "Proposal", color: PINK, icon: "sparkles" });
 var NOTE_BADGE = { text: "Note", color: ACCENT, icon: "note.text" };
 var choiceButton = (label, onTap, tint) => Text(label).font(11).weight("semibold").color(tint ? "#ffffff" : "secondary").paddingHorizontal(tint ? 14 : 9).paddingVertical(5).background(tint ?? null).cornerRadius(8).hoverBackground(tint ?? "#7f7f7f3d").cursor("pointer").fixedSize("horizontal").onTap(onTap);
 var sentAt = (at) => {
@@ -774,7 +774,7 @@ var lookOf2 = (message) => {
       ],
       face: {
         ...item.estimate ? { span: `~${item.estimate}` } : {},
-        badges: [PROPOSAL_BADGE, ...item.due ? [{ text: item.due, color: ORANGE, icon: "calendar" }] : []],
+        badges: [proposalBadge(item.responsibility), ...item.due ? [{ text: item.due, color: ORANGE, icon: "calendar" }] : []],
         ...item.trigger ? { summary: item.trigger } : {},
         searchText: `${item.trigger} ${item.detail}`
       }
@@ -795,7 +795,7 @@ var lookOf2 = (message) => {
     face: { span: sentAt(item.at), badges: [NOTE_BADGE], summary: item.next, searchText: `${item.body} ${item.next}` }
   };
 };
-var actions = (entry, id, start) => {
+var heartbeatActions = (entry, buttons) => {
   const route = computed(() => heartbeatRoute(entry.heartbeat));
   const waiting = computed(() => heartbeatWaiting(route()));
   const type = (command) => {
@@ -812,9 +812,7 @@ var actions = (entry, id, start) => {
   return [
     when2(() => waiting(), () => Text(`${entry.name}’s heartbeat is waiting on you in its tab; answer it there first.`).font(10).color("tertiary").paddingTop(3)),
     when2(() => route() !== null && !waiting(), () => HStack({ spacing: 4 }, [
-      choiceButton("Start", () => type(start()), entry.colors?.primary ?? PURPLE),
-      choiceButton("Later", () => type(`/message later ${id}`)),
-      choiceButton("Dismiss", () => type(`/message dismiss ${id}`)),
+      ...buttons.map((button) => choiceButton(button.label, () => type(button.command()), button.tint)),
       Spacer({ minLength: 0 })
     ]).paddingTop(3)),
     when2(() => route() === null, () => Text(`Run /heartbeat in one of ${entry.name}’s sessions to act on these here.`).font(10).color("tertiary").paddingTop(3))
@@ -831,11 +829,18 @@ var card = ({ entry, message }) => {
     key: `${entry.home}#${item.id}`,
     title: item.title,
     ...face,
-    body: () => VStack({ spacing: 5, alignment: "leading" }, [...details(), ...actions(entry, item.id, start)])
+    body: () => VStack({ spacing: 5, alignment: "leading" }, [
+      ...details(),
+      ...heartbeatActions(entry, [
+        { label: "Start", command: start, tint: entry.colors?.primary ?? PURPLE },
+        { label: "Later", command: () => `/message later ${item.id}` },
+        { label: "Dismiss", command: () => `/message dismiss ${item.id}` }
+      ])
+    ])
   };
 };
 var heartbeatBody = (entry) => VStack({ spacing: 5, alignment: "leading" }, [
-  Text(`Opens a session in ${entry.name}’s home that looks for proposals now, then every 55 minutes while the home’s other sessions are active, keeping the best five showing. Every 6 hours, when there’s something new, it refreshes the brain and scouts the web and the brain for up to three notes a day.`).font(11).color("secondary"),
+  Text(`Opens a session in ${entry.name}’s home that keeps the home’s responsibilities running. It wakes now, then every 55 minutes while the home’s other sessions are active: it refreshes the brain when changes build up (at least every 6 hours), proposes the tasks that are due, and scouts for up to three notes a day.`).font(11).color("secondary"),
   HStack({ spacing: 4 }, [
     choiceButton("Start heartbeat", () => openSession(entry, "/heartbeat"), entry.colors?.primary ?? PURPLE),
     Spacer({ minLength: 0 })
@@ -1165,12 +1170,90 @@ var workspaceHome = (homes, workspaces) => {
 };
 var scopedHome = (homes, workspaces) => workspaceHome(homes, workspaces) ?? newestHome(homes, workspaces.flatMap((workspace) => workspace.agents ?? [])) ?? homes[0];
 
+// mods/shared/lanes.ts
+var GROUP = {
+  needsYou: "needs-you",
+  error: "error",
+  waiting: "waiting",
+  running: "running",
+  active: "active",
+  pilot: "pilot",
+  proposed: "proposed",
+  paused: "paused",
+  retired: "retired",
+  invalid: "invalid"
+};
+var LANE_ORDER = Object.values(GROUP);
+var LANE_LABEL = {
+  "needs-you": "Needs you",
+  error: "Error",
+  waiting: "Waiting",
+  running: "Running",
+  active: "Active",
+  pilot: "Pilot",
+  proposed: "Proposed",
+  paused: "Paused",
+  retired: "Retired",
+  invalid: "Invalid"
+};
+var RUNNING_LANES = [GROUP.needsYou, GROUP.error, GROUP.waiting, GROUP.running, GROUP.active, GROUP.pilot];
+
+// src/cmux/sidebar/responsibilities.ts
+var LANE_LOOK = {
+  "needs-you": { color: RED, icon: "exclamationmark.circle.fill" },
+  error: { color: RED, icon: "xmark.octagon.fill" },
+  waiting: { color: ORANGE, icon: "hourglass" },
+  running: { color: GREEN, icon: "play.circle.fill" },
+  active: { color: GREEN, icon: "checkmark.circle.fill" },
+  pilot: { color: GREEN, icon: "checkmark.circle" },
+  paused: { color: ORANGE, icon: "pause.circle.fill" }
+};
+var badgeOf = (group) => ({
+  text: Object.entries(LANE_LABEL).find(([lane]) => lane === group)?.[1] ?? group,
+  ...LANE_LOOK[group] ?? { color: GREY, icon: "circle" }
+});
+var card2 = (entry, item) => ({
+  key: `${entry.home}#responsibility:${item.name}`,
+  title: item.title,
+  ...item.nextDueAt ? { span: sentAt(item.nextDueAt) } : {},
+  badges: [badgeOf(item.group)],
+  summary: `${item.line}${item.since ? ` since ${sentAt(item.since)}` : ""}`,
+  searchText: `${item.name} ${item.owns} ${item.line}`,
+  body: () => VStack({ spacing: 5, alignment: "leading" }, [
+    ...item.owns ? [fact("target", item.owns, "secondary")] : [],
+    ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
+    ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : [],
+    fact("tag", item.name, "tertiary"),
+    ...heartbeatActions(entry, [
+      ...item.isHeartbeatJob ? [] : [{ label: "Run now", command: () => `/responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE }],
+      { label: item.isPaused ? "Resume" : "Pause", command: () => `/responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
+    ])
+  ])
+});
+var responsibilitiesSection = (scope) => {
+  const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
+  const cards = computed(() => {
+    const home = scope();
+    return (home ? entries.filter((entry) => entry.home === home) : entries).flatMap((entry) => (entry.responsibilities ?? []).map((item) => card2(entry, item)));
+  });
+  return {
+    label: "RESPONSIBILITIES",
+    icon: "heart.text.square.fill",
+    color: GREEN,
+    folded: true,
+    expandFirst: false,
+    cards
+  };
+};
+
 // src/cmux/sidebar/main.ts
 var app = () => {
   const homes = Object.keys(DATA.homes);
   const workspaces = () => data.workspaces() ?? [];
   const current = computed(() => scopedHome(homes, workspaces()));
-  const messages = messagesSection(computed(() => workspaceHome(homes, workspaces())));
+  const scopedHomeNow = computed(() => workspaceHome(homes, workspaces()));
+  const messages = messagesSection(scopedHomeNow);
+  const responsibilities = responsibilitiesSection(scopedHomeNow);
   const heartbeats = computed(() => new Set(Object.values(DATA.homes).flatMap((entry) => entry.schema === SCHEMA ? heartbeatRoute(entry.heartbeat)?.surfaceId ?? [] : [])));
   const isQuietHeartbeat = (card) => card.focusId !== undefined && heartbeats().has(card.focusId) && isRunningClaude(card.agent) && card.agent.status !== "needs_input";
   const page = (body) => () => scopedPage(current, body);
@@ -1189,7 +1272,7 @@ var app = () => {
   });
   return VStack({ spacing: 8 }, [
     manager({
-      sections: [messages],
+      sections: [messages, responsibilities],
       exclude: isQuietHeartbeat,
       pages: [
         { id: "projects", label: "Projects", view: page(projectsBody) },

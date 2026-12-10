@@ -2,7 +2,7 @@
 
 ## Set up
 
-Gives the agent GitHub access through eighteen MCP tools. Reads: list and view PRs and issues, review threads, diffs, and failing GitHub Actions runs with their failed-step logs. `github_fast_forward` fast-forwards the operator's local checkouts during sync, strictly forward-only, reporting rather than resolving anything dirty, diverged, or held by a worktree. Writes: open, edit, comment on and label issues (with screenshots or videos), open a PR from a pushed branch, replace a PR's title or description, and edit your own comments. The `engineer` skill's PR playbooks and the `adversarial-review` skill run on these tools. Nothing merges, closes, re-runs a workflow, or edits someone else's comment. The walk grants every tool except `github_pr_create`, which always asks; the token decides what a write may do, and a call the token isn't allowed gets a message naming the permission to add.
+Gives the agent GitHub access through nineteen MCP tools. Reads: list and view PRs and issues, review threads, diffs, and failing GitHub Actions runs with their failed-step logs. `github_fast_forward` fast-forwards the operator's local checkouts during sync, strictly forward-only, reporting rather than resolving anything dirty, diverged, or held by a worktree. Writes: open, edit, comment on and label issues (with screenshots or videos), open a PR from a pushed branch, replace a PR's title or description, edit your own comments, and draft a review as your pending review, which nobody else sees until you submit it on GitHub. The `engineer` skill's PR playbooks and the `adversarial-review` skill run on these tools. Nothing merges, closes, submits a review, re-runs a workflow, or edits someone else's comment. The walk grants every tool except `github_pr_create`, which always asks; the token decides what a write may do, and a call the token isn't allowed gets a message naming the permission to add.
 
 **Why tokens, not `gh auth login`:** the tools shell out to `gh` from inside the MCP server (which runs outside the Claude Code sandbox, where `gh`'s keychain TLS would otherwise fail), and a fine-grained token reaches the repos of **one** owner (an org or a user) only, while a `gh` login holds one active account at a time. So the tokens live in `.state/secrets/.env`, one per owner, and every tool picks the one for the repo it is called on:
 
@@ -14,7 +14,7 @@ Each is a **secret**, so it follows the same editor-fill rule as every other cre
 
 > **Never prompt for the token value in chat.** A PAT is a credential; pasting it touches the transcript and the Anthropic API. This walk grants tool permissions, ensures `.state/secrets/.env` exists, and surfaces one `GITHUB_TOKEN_<OWNER>=` line per owner + minting steps. The user fills the values in their editor.
 
-**(1) Grant the GitHub tool permissions.** Add these seventeen to `permissions.allow` via §E (not `github_pr_create`, which init lists in `permissions.ask`):
+**(1) Grant the GitHub tool permissions.** Add these eighteen to `permissions.allow` via §E (not `github_pr_create`, which init lists in `permissions.ask`):
 
 - `mcp__plugin_agentlayer_agent__github_fast_forward`
 - `mcp__plugin_agentlayer_agent__github_pr_list`
@@ -33,6 +33,7 @@ Each is a **secret**, so it follows the same editor-fill rule as every other cre
 - `mcp__plugin_agentlayer_agent__github_issue_update`
 - `mcp__plugin_agentlayer_agent__github_pr_update`
 - `mcp__plugin_agentlayer_agent__github_comment_update`
+- `mcp__plugin_agentlayer_agent__github_review_draft`
 
 And add to `permissions.deny` (§E deny helper), so GitHub is reached only through these tools and never through `gh` in the agent's own shell:
 
@@ -106,7 +107,7 @@ Tool permissions granted:  github_pr_list, github_pr_view, github_pr_comments, g
                            github_pr_checks, github_run_list, github_run_view, github_run_log,
                            github_issue_list, github_issue_view, github_sweep, github_fast_forward,
                            github_issue_create, github_issue_comment, github_issue_update, github_pr_update,
-                           github_comment_update
+                           github_comment_update, github_review_draft
 Asks every time:           github_pr_create  (from init's permissions.ask)
 Denied:                    Bash(gh), Bash(gh *)  (GitHub goes through the tools)
 Secret lines to add:       GITHUB_TOKEN_<OWNER> per owner, e.g. GITHUB_TOKEN_MY_ORG  (add to .state/secrets/.env)

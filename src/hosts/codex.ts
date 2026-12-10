@@ -126,6 +126,10 @@ export const codexHost = {
     },
     setup: { level: 'yes' },
     radar: { level: 'yes' },
+    live: {
+      level: 'partial',
+      note: 'working from its first shell command and idle at each turn end, through hooks it already has; it never says it waits on you or a permission prompt'
+    },
     statusline: {
       level: 'partial',
       note: "Codex's own items (model, folder, branch, approval mode, context), not the agent's two lines: those need Codex's experimental status line provider"
