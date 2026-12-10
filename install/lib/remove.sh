@@ -38,16 +38,17 @@ al_read_record() {
     AL_RM_LIST AL_RM_NOTE AL_RM_ALT <<<"${1//$'\t'/$'\x1d'}"
 }
 
+# What can't be checked from here (Xcode's list, or every step once the plugin's folder is gone) ticks when the user
+# presses Enter on its shown card: they're saying it's done.
 check_removal() {
   local out
-  if [[ $AL_RM_KIND == manual ]]; then
-    [[ $AL_RM_SHOWN == "$AL_RM_ID" ]] || return 1
+  if [[ $AL_RM_KIND == manual ]] || ! out=$(al_footprint --steps "--id=$AL_RM_ID"); then
+    if [[ $AL_RM_SHOWN != "$AL_RM_ID" ]]; then
+      AL_DETAIL="can't be checked from here"
+      return 1
+    fi
     AL_DETAIL="done by you"
     return 0
-  fi
-  if ! out=$(al_footprint --steps "--id=$AL_RM_ID"); then
-    AL_DETAIL="couldn't check it"
-    return 1
   fi
   if [[ $'\n'$out == *$'\nitem\t'* ]]; then
     AL_DETAIL="still there"
@@ -59,20 +60,14 @@ check_removal() {
 show_removal() {
   local entries=()
   IFS=$'\x1f' read -r -a entries <<<"$AL_RM_LIST"
+  AL_RM_SHOWN=$AL_RM_ID
   al_para "$AL_RM_WHY"
   printf '\n'
-  case $AL_RM_KIND in
-    edit)
-      al_para "Open this file and delete what's below. AgentLayer never edits it for you."
-      al_link "$AL_RM_FILE"
-      al_box "${entries[@]}"
-      ;;
-    manual)
-      AL_RM_SHOWN=$AL_RM_ID
-      al_box "${entries[@]}"
-      ;;
-    *) al_box "${entries[@]}" ;;
-  esac
+  if [[ $AL_RM_KIND == edit ]]; then
+    al_para "Open this file and delete what's below. AgentLayer never edits it for you."
+    al_link "$AL_RM_FILE"
+  fi
+  al_box "${entries[@]}"
   [[ -z $AL_RM_NOTE ]] || al_note "$AL_RM_NOTE"
   [[ -z $AL_RM_ALT ]] || al_note "Or: $AL_RM_ALT"
 }
@@ -84,7 +79,8 @@ al_removal_heading() {
     agent) heading="$(basename "$AL_RM_HOME")'s own" ;;
     shared) heading="Shared by every agent" ;;
     pasted) heading="Settings you pasted" ;;
-    *) heading="Left behind" ;;
+    leftover) heading="Left behind" ;;
+    *) heading="The plugin itself, last, since this list runs from it" ;;
   esac
   [[ $heading != "$AL_RM_HEADING" ]] || return 0
   AL_RM_HEADING=$heading
@@ -129,12 +125,14 @@ al_remove_steps() {
 
 # al_remove_finish [--home=<folder>]: what's left, and with one agent removed, the agents that stay.
 al_remove_finish() {
-  local left names="" path paths=()
-  left=$(al_footprint --steps "$@" | grep -c $'^item\t' || true)
+  local left="" names="" path paths=()
+  [[ ! -f $AL_FOOTPRINT ]] || left=$(al_footprint --steps "$@" | grep -c $'^item\t' || true)
   (($# == 0)) || IFS=$'\x1f' read -r -a paths <<<"$AL_RM_REMAINING"
   for path in ${paths[@]+"${paths[@]}"}; do names="$names${names:+, }$(basename "$path")"; done
   printf '\n'
-  if ((left > 0)); then
+  if [[ -z $left ]]; then
+    al_para "The plugin's folder is gone, and this list came from it, so the guide can't check what's left. The page below lists every item, to check by hand."
+  elif ((left > 0)); then
     al_para "$left item(s) left: the ones you skipped or kept. Run the guide again any time to see them."
   else
     al_para "Everything you chose is gone."

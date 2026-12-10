@@ -6,7 +6,8 @@ import { homedir } from 'node:os';
 import { basename } from 'node:path';
 import { ANSI, paint, rgbEscape, stripAnsi } from '@/shared/ansi';
 import { BANNER_LINES, DEFAULT_AGENT_COLORS } from '@/shared/persona';
-import { tildifyHome } from '@/status/format';
+import { countOf } from '@/shared/utils';
+import { tildifyHome, truncate } from '@/status/format';
 import type { Footprint } from './gather';
 import { GROUPS, type FootprintItem, type Group } from './items';
 
@@ -28,10 +29,9 @@ const SECTIONS: readonly { group: Exclude<Group, 'agent'>; title: string; line: 
     title: 'Settings you pasted',
     line: 'The setup recommended them and you pasted them. AgentLayer never edits these files.'
   },
-  { group: GROUPS.LEFTOVER, title: 'Left behind', line: 'From agents that are gone, or files nothing uses now.' }
+  { group: GROUPS.LEFTOVER, title: 'Left behind', line: 'From agents that are gone, or files nothing uses now.' },
+  { group: GROUPS.PLUGIN, title: 'The plugin itself', line: 'This list runs from it, so it comes off last.' }
 ];
-
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 const shortPaths = (text: string): string => text.split(`${homedir()}/`).join('~/');
 
@@ -44,36 +44,29 @@ const wrap = (text: string, width: number): string[] =>
   }, []);
 
 /** Exactly `width` columns: padded, or cut with an ellipsis. */
-const fit = (text: string, width: number): string =>
-  text.length > width ? `${text.slice(0, Math.max(width - 1, 0))}…` : text.padEnd(width);
+const fit = (text: string, width: number): string => truncate(text, width).padEnd(width);
 
-/** The wordmark, shaded from orchid to a lighter pink line by line, as the banner and the setup guide draw it. */
-const banner = (): string[] => {
-  const [red, green, blue] = [1, 3, 5].map((at) => Number.parseInt(DEFAULT_AGENT_COLORS.primary.slice(at, at + 2), 16));
-  const hex = (value: number): string => Math.min(value, 255).toString(16).padStart(2, '0');
-  return BANNER_LINES.map(
-    (line, index) =>
-      `  ${paint(line.trimEnd(), ANSI.bold, rgbEscape(`#${hex((red ?? 0) + 26 * index)}${hex((green ?? 0) + 18 * index)}${hex((blue ?? 0) + 15 * index)}`))}`
-  );
-};
+/** The width a view draws to: the terminal's, kept between a readable minimum and a comfortable maximum. */
+const spanOf = ({ width }: RenderOptions): number => Math.min(Math.max(width ?? 120, 72), 120);
+
+/** The wordmark in orchid, as the session banner draws it. */
+const banner = (): string[] => BANNER_LINES.map((line) => `  ${paint(line.trimEnd(), ANSI.bold, BRAND)}`);
 
 interface Cell {
   text: string;
   color?: string;
 }
 
-const lines = (count: number): string => `${count} line${count === 1 ? '' : 's'}`;
-
 /** How an item comes off, in a few words for the table, coloured by what the reader does. */
 const howItGoes = ({ removal }: FootprintItem): Cell => {
   switch (removal.kind) {
     case 'command':
       return {
-        text: `run ${removal.commands.length === 1 ? 'a command' : `${removal.commands.length} commands`}`,
+        text: `run ${removal.commands.length === 1 ? 'a command' : countOf(removal.commands.length, 'command')}`,
         color: ACCENT
       };
     case 'edit':
-      return { text: `edit ${lines(removal.lines.length)}`, color: ANSI.yellow };
+      return { text: `edit ${countOf(removal.lines.length, 'line')}`, color: ANSI.yellow };
     case 'manual':
       return { text: 'check in Xcode', color: ANSI.cyan };
     case 'folder':
@@ -117,32 +110,36 @@ const areas = (items: { area: string }[]): string[] =>
   items.map((item, index) => (items[index - 1]?.area === item.area ? '' : item.area));
 
 /** A group's items: what holds each, what it is, and how it goes. */
-const groupTable = (items: FootprintItem[], span: number): string[] =>
-  grid(
+const groupTable = (items: FootprintItem[], span: number): string[] => {
+  const held = areas(items);
+  return grid(
     ['Held by', 'What', 'To remove'],
     items.map((item, index) => [
-      { text: areas(items)[index] ?? '', color: ACCENT },
+      { text: held[index] ?? '', color: ACCENT },
       { text: shortPaths(item.title) },
       howItGoes(item)
     ]),
     span,
     1
   );
+};
 
 /** The agents side by side: one row per kind of item, a tick under each agent that has it. */
 const agentsTable = (homes: string[], items: FootprintItem[], span: number): string[] => {
   const kinds = items.filter(
     (item, index) => items.findIndex((other) => other.area === item.area && other.title === item.title) === index
   );
+  const held = areas(kinds);
   const names = homes.map((home) => basename(home));
-  const tick = (name: string, has: boolean): Cell =>
-    has
-      ? { text: `${' '.repeat(Math.floor((name.length - 1) / 2))}✓`, color: ACCENT }
-      : { text: `${' '.repeat(Math.floor((name.length - 1) / 2))}·`, color: ANSI.dim };
+  // Under the middle of the agent's name.
+  const tick = (name: string, has: boolean): Cell => ({
+    text: `${' '.repeat(Math.floor((name.length - 1) / 2))}${has ? '✓' : '·'}`,
+    color: has ? ACCENT : ANSI.dim
+  });
   return grid(
     ['Held by', 'What', ...names, 'To remove'],
     kinds.map((kind, index) => [
-      { text: areas(kinds)[index] ?? '', color: ACCENT },
+      { text: held[index] ?? '', color: ACCENT },
       { text: kind.title },
       ...homes.map((home, column) =>
         tick(
@@ -199,9 +196,9 @@ const withItems = (sections: Section[]): Section[] => sections.filter((section) 
 const counts = ({ homes, home, items }: Footprint): string => {
   const of = (group: Group): number => items.filter((item) => item.group === group).length;
   const parts = [
-    home === undefined ? plural(homes.length, 'agent') : `${basename(home)}, 1 of ${plural(homes.length, 'agent')}`,
-    ...(of(GROUPS.SHARED) ? [`${of(GROUPS.SHARED)} shared`] : []),
-    ...(of(GROUPS.PASTED) ? [plural(of(GROUPS.PASTED), 'pasted setting')] : []),
+    home === undefined ? countOf(homes.length, 'agent') : `${basename(home)}, 1 of ${countOf(homes.length, 'agent')}`,
+    ...(of(GROUPS.SHARED) + of(GROUPS.PLUGIN) ? [`${of(GROUPS.SHARED) + of(GROUPS.PLUGIN)} shared`] : []),
+    ...(of(GROUPS.PASTED) ? [countOf(of(GROUPS.PASTED), 'pasted setting')] : []),
     ...(of(GROUPS.LEFTOVER) ? [`${of(GROUPS.LEFTOVER)} left behind`] : [])
   ];
   return parts.map((part) => `${paint('●', BRAND)} ${part}`).join('   ');
@@ -240,7 +237,7 @@ const finish = (lines: string[], color: boolean): string =>
 
 /** The overview: what's here, grouped, one row per item. */
 export const footprintText = (footprint: Footprint, options: RenderOptions): string => {
-  const span = Math.min(Math.max(options.width ?? 120, 72), 120);
+  const span = spanOf(options);
   const command = options.command ?? 'footprint';
   const { items } = footprint;
   const shown = shownHomes(footprint);
@@ -319,7 +316,7 @@ const readable = (command: string): string =>
 
 /** Every item with what holds it, why it's there, and exactly how it comes off. */
 export const footprintDetailText = (footprint: Footprint, options: RenderOptions): string => {
-  const span = Math.min(Math.max(options.width ?? 120, 72), 120);
+  const span = spanOf(options);
   return finish(
     [
       ...head(footprint, options),

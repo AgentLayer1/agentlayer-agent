@@ -4,24 +4,24 @@
  */
 import { basename, join } from 'node:path';
 import { isRecord } from '@/shared/json-block';
-import { listDirs } from '@/shared/text';
 import { PUBLISHED } from '@/upgrade/registration';
 import {
   codexRecommendations,
-  lookup,
   PROFILE,
   ruleJustification,
   type Recommendation
 } from '../../skills/init/scripts/codex-recommended';
-import { holdsPlugin } from './claude';
 import {
-  deleteCommand,
-  exists,
+  at,
+  cachedCopies,
   GROUPS,
+  holdsPlugin,
   homeNamed,
+  ownedBy,
   readJson,
   readLines,
   readToml,
+  when,
   type FootprintItem,
   type Json,
   type Machine
@@ -29,8 +29,8 @@ import {
 
 const AREA = 'Codex';
 
-/** The folder whose `.codex/hooks.json` a hook-trust key names. */
-const HOOK_KEY = /^(.*)[\\/]\.codex[\\/]hooks\.json:/;
+/** The folder whose `.codex/hooks.json` a hook-trust key names, when it names one. */
+export const hookFolder = (key: string): string | undefined => /^(.*)[\\/]\.codex[\\/]hooks\.json:/.exec(key)?.[1];
 
 const tableHeader = (path: string[]): string =>
   `[${path.map((key) => (/^[\w-]+$/.test(key) ? key : JSON.stringify(key))).join('.')}]`;
@@ -39,11 +39,10 @@ const DELETE_TABLES =
   'Delete each of these tables from the file: its [header] line and every line under it, up to the next [header].';
 
 const trust = (machine: Machine, configPath: string, config: Json): FootprintItem[] => {
-  const state = lookup(config, ['hooks', 'state']);
-  const hookKeys = isRecord(state) ? Object.keys(state) : [];
+  const state = at(config, 'hooks', 'state');
   const projects = Object.keys(isRecord(config.projects) ? config.projects : {});
-  const hooked = hookKeys.flatMap((key) => {
-    const folder = HOOK_KEY.exec(key)?.[1];
+  const hooked = (isRecord(state) ? Object.keys(state) : []).flatMap((key) => {
+    const folder = hookFolder(key);
     return folder ? [{ folder, key }] : [];
   });
   const folders = [...new Set([...hooked.map(({ folder }) => folder), ...projects])];
@@ -51,25 +50,23 @@ const trust = (machine: Machine, configPath: string, config: Json): FootprintIte
     const home = homeNamed(machine, folder);
     const hooks = hooked.filter((entry) => entry.folder === folder).map(({ key }) => key);
     // A trusted folder with none of the agent's hooks is any project the user trusted in Codex.
-    if (!home && hooks.length === 0) {
-      return [];
-    }
-    const lines = [
-      ...(projects.includes(folder) ? [tableHeader(['projects', folder])] : []),
-      ...hooks.map((key) => tableHeader(['hooks', 'state', key]))
-    ];
-    return [
-      {
-        id: `codex-trust:${folder}`,
-        group: home ? GROUPS.AGENT : GROUPS.LEFTOVER,
-        ...(home && { home }),
-        area: AREA,
-        title: home ? 'Its folder and hooks, trusted' : `Trust for ${basename(folder)}, an agent that is gone`,
-        why: 'Codex reads an agent’s own settings only in a folder it trusts, and runs only the hooks it trusts.',
-        path: configPath,
-        removal: { kind: 'edit', file: configPath, lines, note: DELETE_TABLES }
+    return when(home !== undefined || hooks.length > 0, {
+      id: `codex-trust:${folder}`,
+      ...ownedBy(home),
+      area: AREA,
+      title: home ? 'Its folder and hooks, trusted' : `Trust for ${basename(folder)}, an agent that is gone`,
+      why: 'Codex reads an agent’s own settings only in a folder it trusts, and runs only the hooks it trusts.',
+      path: configPath,
+      removal: {
+        kind: 'edit',
+        file: configPath,
+        lines: [
+          ...(projects.includes(folder) ? [tableHeader(['projects', folder])] : []),
+          ...hooks.map((key) => tableHeader(['hooks', 'state', key]))
+        ],
+        note: DELETE_TABLES
       }
-    ];
+    });
   });
 };
 
@@ -88,7 +85,6 @@ const plugins = (machine: Machine, configPath: string, config: Json): FootprintI
       );
     }
   );
-  const cache = join(machine.dirs.codex, 'plugins', 'cache');
   return [
     ...ids.map(
       (id): FootprintItem => ({
@@ -112,20 +108,12 @@ const plugins = (machine: Machine, configPath: string, config: Json): FootprintI
         removal: { kind: 'command', commands: [`codex plugin marketplace remove ${name}`] }
       })
     ),
-    ...listDirs(cache)
-      .map((marketplace) => ({ marketplace, folder: join(cache, marketplace, machine.plugin) }))
-      .filter(({ folder }) => exists(folder))
-      .map(
-        ({ marketplace, folder }): FootprintItem => ({
-          id: `codex-cache:${marketplace}`,
-          group: GROUPS.SHARED,
-          area: AREA,
-          title: `Its copy of the plugin, from ${marketplace}`,
-          why: 'Codex reads a plugin’s skills from its own copy, one folder per version.',
-          path: folder,
-          removal: { kind: 'command', commands: [deleteCommand(folder, machine.dirs.platform)] }
-        })
-      )
+    ...cachedCopies(machine, {
+      cache: join(machine.dirs.codex, 'plugins', 'cache'),
+      area: AREA,
+      id: 'codex-cache',
+      why: 'Codex reads a plugin’s skills from its own copy, one folder per version.'
+    })
   ];
 };
 
@@ -142,70 +130,58 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
     Array.isArray(catalog) ? catalog : []
   )
     .filter(({ path }) => path[0] !== 'projects')
-    .filter((item) => lookup(config, item.path) === item.value);
+    .filter((item) => at(config, ...item.path) === item.value);
   const profile =
     config.default_permissions === PROFILE.name &&
-    lookup(config, ['permissions', PROFILE.name, 'description']) === PROFILE.description;
+    at(config, 'permissions', PROFILE.name, 'description') === PROFILE.description;
   const rulesPath = join(machine.dirs.codex, 'rules', 'default.rules');
   const ownRules = readLines(rulesPath).filter((line) => {
     const said = /^\s*justification = "(.+)",?$/.exec(line)?.[1];
     return said !== undefined && said.endsWith(ruleJustification(''));
   });
   return [
-    ...(kept.length > 0
-      ? [
-          {
-            id: 'codex-keys',
-            group: GROUPS.PASTED,
-            area: AREA,
-            title: 'Recommended settings',
-            why: 'The setup recommended these for every Codex session: telemetry off, prompts answered by you, the scrollback kept.',
-            path: configPath,
-            removal: {
-              kind: 'edit',
-              file: configPath,
-              lines: kept.map(keyLine),
-              note: 'Delete each of these keys; a key shown after a [table] sits inside that table. They match what the setup recommended, so a value you set yourself is not listed.'
-            }
-          } satisfies FootprintItem
-        ]
-      : []),
-    ...(profile
-      ? [
-          {
-            id: 'codex-profile',
-            group: GROUPS.PASTED,
-            area: AREA,
-            title: `The "${PROFILE.name}" permission profile`,
-            why: 'The setup recommended it so Codex sessions outside an agent keep away from credentials too.',
-            path: configPath,
-            removal: {
-              kind: 'edit',
-              file: configPath,
-              lines: [`default_permissions = "${PROFILE.name}"`, tableHeader(['permissions', PROFILE.name])],
-              note: `Delete the first line, then the ${tableHeader(['permissions', PROFILE.name])} table and every table whose header starts with [permissions.${PROFILE.name}.`
-            }
-          } satisfies FootprintItem
-        ]
-      : []),
-    ...(ownRules.length > 0
-      ? [
-          {
-            id: 'codex-rules',
-            group: GROUPS.PASTED,
-            area: AREA,
-            title: 'Recommended command rules',
-            why: 'The setup recommended them so Codex asks before the same commands Claude Code asks about.',
-            path: rulesPath,
-            removal: {
-              kind: 'edit',
-              file: rulesPath,
-              lines: ownRules.map((line) => line.trim()),
-              note: 'Delete each prefix_rule( … ) block holding one of these lines. When they are all the file holds, delete the file.'
-            }
-          } satisfies FootprintItem
-        ]
-      : [])
+    ...when(kept.length > 0, {
+      id: 'codex-keys',
+      group: GROUPS.PASTED,
+      area: AREA,
+      title: 'Recommended settings',
+      why: 'The setup recommended these for every Codex session: telemetry off, prompts answered by you, the scrollback kept.',
+      path: configPath,
+      removal: {
+        kind: 'edit',
+        file: configPath,
+        lines: kept.map(keyLine),
+        note: 'Delete each of these keys; a key shown after a [table] sits inside that table. They match what the setup recommended, so a value you set yourself is not listed.'
+      }
+    }),
+    ...when(profile, {
+      id: 'codex-profile',
+      group: GROUPS.PASTED,
+      area: AREA,
+      title: `The "${PROFILE.name}" permission profile`,
+      why: 'The setup recommended it so Codex sessions outside an agent keep away from credentials too.',
+      path: configPath,
+      removal: {
+        kind: 'edit',
+        file: configPath,
+        lines: [`default_permissions = "${PROFILE.name}"`, tableHeader(['permissions', PROFILE.name])],
+        note: `Delete the first line, then the ${tableHeader(['permissions', PROFILE.name])} table and every table whose header starts with [permissions.${PROFILE.name}.`
+      }
+    }),
+    ...when(ownRules.length > 0, {
+      id: 'codex-rules',
+      group: GROUPS.PASTED,
+      area: AREA,
+      title: 'Recommended command rules',
+      why: 'The setup recommended them so Codex asks before the same commands Claude Code asks about.',
+      path: rulesPath,
+      removal: {
+        kind: 'edit',
+        file: rulesPath,
+        lines: ownRules.map((line) => line.trim()),
+        note: 'Delete each prefix_rule( … ) block holding one of these lines. When they are all the file holds, delete the file.'
+      }
+    })
   ];
 };
 

@@ -3,14 +3,10 @@
  * footprint lists the ones a user file still carries with the recommended value.
  */
 import { resolve } from 'node:path';
+import { isRecord } from '../../../src/shared/json-block';
 import { CODEX_MODEL, RETIRED_CODEX_MODELS } from './codex-model';
 
 export type Toml = Record<string, unknown>;
-
-export const isTable = (value: unknown): value is Toml => typeof value === 'object' && value !== null;
-
-export const lookup = (document: Toml, path: string[]): unknown =>
-  path.reduce<unknown>((node, key) => (isTable(node) ? node[key] : undefined), document);
 
 export interface Recommendation {
   path: string[];
@@ -37,7 +33,7 @@ export const ruleJustification = (prefix: string): string => `${prefix} waits fo
 
 /** Every key the note recommends for this config, home and model catalog, whether or not it is set already. */
 export const codexRecommendations = (home: string, config: Toml, catalog: unknown[]): Recommendation[] => {
-  const models = catalog.filter((item): item is CatalogModel => isTable(item) && typeof item.slug === 'string');
+  const models = catalog.filter((item): item is CatalogModel => isRecord(item) && typeof item.slug === 'string');
   const retiredModel =
     typeof config.model === 'string' && RETIRED_CODEX_MODELS.includes(config.model) ? config.model : undefined;
   const configuredModel = models.find((item) => item.slug === (retiredModel ? CODEX_MODEL : config.model));

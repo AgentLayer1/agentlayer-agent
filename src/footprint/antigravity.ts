@@ -2,15 +2,16 @@
  * What Antigravity holds of AgentLayer: the manifest entry that loads a checkout, an installed copy, and the CLI
  * settings the setup recommended, each agent's own rules apart from the ones every session shares.
  */
+import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { readMergedSettings } from '@/home/settings-scope';
 import { sandboxWritesOf, workRootsOf } from '@/home/work-roots';
 import { entriesOf } from '@/hosts/antigravity';
+import { stringsOf } from '@/shared/json-block';
 import { isInside, resolvedPath } from '@/shared/paths';
 import { commandCliPath } from '@/statusline/setting';
 import { recommendedRules } from '../../skills/init/scripts/antigravity-user-config';
-import { holdsPlugin } from './claude';
-import { at, exists, GROUPS, homeHolding, readJson, strings, type FootprintItem, type Machine } from './items';
+import { at, GROUPS, holdsPlugin, homeHolding, readJson, when, type FootprintItem, type Machine } from './items';
 
 const AREA = 'Antigravity';
 const LISTS = ['allow', 'ask', 'deny'] as const;
@@ -30,9 +31,6 @@ const ruleLine = ({ list, rule }: Rule): string => `permissions.${list}: ${rule}
 const EDIT_NOTE =
   'Delete each of these: a rule from the list named before it (permissions.deny, and so on), a key together with its value.';
 
-const isCheckout = (folder: string, plugin: string): boolean =>
-  readJson(join(folder, '.antigravity-plugin', 'plugin.json')).name === plugin || holdsPlugin(folder, plugin);
-
 export const antigravityItems = (machine: Machine): FootprintItem[] => {
   const { dirs, plugin } = machine;
   const manifestPath = join(dirs.gemini, 'config', 'plugins.json');
@@ -41,9 +39,9 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
   const manifest = readJson(manifestPath);
   const settings = readJson(settingsPath);
   const claudeUser = readJson(join(dirs.claude, 'settings.json'));
-  const checkouts = entriesOf(manifest).filter((folder) => isCheckout(folder, plugin));
+  const checkouts = entriesOf(manifest).filter((folder) => holdsPlugin(folder, plugin));
   const have: Rule[] = LISTS.flatMap((list) =>
-    strings(at(settings, 'permissions', list)).map((rule) => ({ list, rule }))
+    stringsOf(at(settings, 'permissions', list)).map((rule) => ({ list, rule }))
   );
   // The per-file denies the note derives from a walk of the agent's folders: only the ones these settings name matter.
   const ruleFiles = (root: string): string[] =>
@@ -68,17 +66,22 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
       })
     };
   });
-  const wanted = (list: List): Set<string> => new Set(agents.flatMap(({ rules }) => rules[list]));
-  const ours = have.filter(({ list, rule }) => wanted(list).has(rule));
+  const wanted = new Set(
+    agents.flatMap(({ rules }) => LISTS.flatMap((list) => rules[list].map((rule) => `${list} ${rule}`)))
+  );
   /** The one agent whose folders a rule names; a rule about folders two agents work in belongs to neither. */
   const ownerOf = ({ rule }: Rule): string | undefined => {
     const path = pathOf(rule);
+    const resolved = path === undefined ? undefined : resolvedPath(path);
     const owners =
-      path === undefined
+      resolved === undefined
         ? []
-        : agents.filter(({ roots }) => roots.some((root) => isInside(resolvedPath(path), root, dirs.platform)));
+        : agents.filter(({ roots }) => roots.some((root) => isInside(resolved, root, dirs.platform)));
     return owners.length === 1 ? owners[0]?.home : undefined;
   };
+  const ours = have
+    .filter(({ list, rule }) => wanted.has(`${list} ${rule}`))
+    .map((rule) => ({ ...rule, owner: ownerOf(rule) }));
   // An agent that's gone leaves its secrets deny behind, which names the folder it was in.
   const goneHomes = have
     .flatMap(({ rule }) => /^read_file\((.+)[\\/]\.state[\\/]secrets\)$/.exec(rule)?.[1] ?? [])
@@ -94,25 +97,21 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
     ...(typeof statusLine === 'string' && commandCliPath(statusLine) !== undefined
       ? [`"statusLine": the command ${statusLine}`]
       : []),
-    ...ours.filter((rule) => ownerOf(rule) === undefined).map(ruleLine)
+    ...ours.filter(({ owner }) => owner === undefined).map(ruleLine)
   ];
   return [
     ...machine.homes.flatMap((home): FootprintItem[] => {
-      const rules = ours.filter((rule) => ownerOf(rule) === home);
-      return rules.length === 0
-        ? []
-        : [
-            {
-              id: `antigravity-rules:${home}`,
-              group: GROUPS.AGENT,
-              home,
-              area: AREA,
-              title: 'Permission rules for its folders',
-              why: 'Antigravity keeps permission rules only in its user settings, so the guards for this agent’s own folders live there.',
-              path: settingsPath,
-              removal: { kind: 'edit', file: settingsPath, lines: rules.map(ruleLine), note: EDIT_NOTE }
-            }
-          ];
+      const rules = ours.filter(({ owner }) => owner === home);
+      return when(rules.length > 0, {
+        id: `antigravity-rules:${home}`,
+        group: GROUPS.AGENT,
+        home,
+        area: AREA,
+        title: 'Permission rules for its folders',
+        why: 'Antigravity keeps permission rules only in its user settings, so the guards for this agent’s own folders live there.',
+        path: settingsPath,
+        removal: { kind: 'edit', file: settingsPath, lines: rules.map(ruleLine), note: EDIT_NOTE }
+      });
     }),
     ...[...new Set(goneHomes)].map(
       (folder): FootprintItem => ({
@@ -141,31 +140,23 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
         }
       })
     ),
-    ...(exists(copy)
-      ? [
-          {
-            id: 'antigravity-copy',
-            group: GROUPS.SHARED,
-            area: AREA,
-            title: 'An installed copy of the plugin',
-            why: 'A copy Antigravity installed itself, beside or instead of the checkout.',
-            path: copy,
-            removal: { kind: 'command', commands: [`agy plugin uninstall ${plugin}`] }
-          } satisfies FootprintItem
-        ]
-      : []),
-    ...(shared.length > 0
-      ? [
-          {
-            id: 'antigravity-settings',
-            group: GROUPS.PASTED,
-            area: AREA,
-            title: 'Recommended settings',
-            why: 'The setup recommended these for every Antigravity session: the terminal sandbox on, your Claude Code denies, the status line.',
-            path: settingsPath,
-            removal: { kind: 'edit', file: settingsPath, lines: shared, note: EDIT_NOTE }
-          } satisfies FootprintItem
-        ]
-      : [])
+    ...when(existsSync(copy), {
+      id: 'antigravity-copy',
+      group: GROUPS.SHARED,
+      area: AREA,
+      title: 'An installed copy of the plugin',
+      why: 'A copy Antigravity installed itself, beside or instead of the checkout.',
+      path: copy,
+      removal: { kind: 'command', commands: [`agy plugin uninstall ${plugin}`] }
+    }),
+    ...when(shared.length > 0, {
+      id: 'antigravity-settings',
+      group: GROUPS.PASTED,
+      area: AREA,
+      title: 'Recommended settings',
+      why: 'The setup recommended these for every Antigravity session: the terminal sandbox on, your Claude Code denies, the status line.',
+      path: settingsPath,
+      removal: { kind: 'edit', file: settingsPath, lines: shared, note: EDIT_NOTE }
+    })
   ];
 };

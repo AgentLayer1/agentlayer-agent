@@ -114,7 +114,7 @@ const heldFiles = (
 export const rulePath = (path: string, windows: boolean): string =>
   windows ? path.replace(/\\/g, '/').replace(/^[a-z]:/i, '') : path;
 
-export interface RecommendedRules {
+interface RecommendedRules {
   allow: string[];
   ask: string[];
   deny: string[];

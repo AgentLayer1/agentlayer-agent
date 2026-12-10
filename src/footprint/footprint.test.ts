@@ -75,12 +75,35 @@ const machine = () => {
 };
 
 describe('footprint', () => {
-  test('a machine with no agents lists only the plugin folder itself, as a shared item', () => {
+  test('a machine with no agents lists only the plugin folder itself, the copy this list runs from', () => {
     const { gather } = machine();
     const { homes, items } = gather();
     expect(homes).toEqual([]);
     expect(items.map(({ id, group }) => ({ id, group }))).toEqual([
-      { id: expect.stringMatching(/^plugin-folder:/), group: GROUPS.SHARED }
+      { id: expect.stringMatching(/^plugin-folder:/), group: GROUPS.PLUGIN }
+    ]);
+  });
+
+  test('run from a host’s cached copy, that copy comes off after the pasted settings, not with the shared items', () => {
+    const { dirs, write, agent } = machine();
+    const ada = agent('Ada');
+    const running = join(dirs.claude, 'plugins', 'cache', 'acme', PLUGIN, '9.9.9');
+    [PLAYBOOK, join('install', 'templates', 'cmux.json'), join('install', 'templates', 'ghostty.config')].forEach(
+      (file) => {
+        mkdirSync(dirname(join(running, file)), { recursive: true });
+        copyFileSync(join(dirs.plugin, file), join(running, file));
+      }
+    );
+    write(join(dirs.claude, 'plugins', 'known_marketplaces.json'), {
+      agentlayer: { source: { source: 'github', repo: 'acme/agentlayer-marketplace' } }
+    });
+    write(join(dirs.codex, 'config.toml'), 'approval_policy = "on-request"\n');
+    const items = gatherFootprint({ dirs: { ...dirs, plugin: running } }).items;
+    expect(items.map(({ id, group }) => `${group} ${id}`)).toEqual([
+      `agent folder:${ada}`,
+      'shared claude-marketplace:agentlayer',
+      'pasted codex-keys',
+      'plugin claude-cache:acme'
     ]);
   });
 
@@ -134,10 +157,13 @@ describe('footprint', () => {
     expect(text).toContain(`  Ada’s own   ${ada}`);
     expect(text).toContain('  Still here: Nova. What the agents share stays until the last one goes.');
     rmSync(nova, { recursive: true });
+    write(join(dirs.codex, 'config.toml'), 'approval_policy = "on-request"\n');
     const last = gather({ home: ada });
     expect(last.remaining).toEqual([]);
+    // The copy this list runs from last of all, with the marketplace that is that same folder.
     expect(last.items.map(({ id }) => id)).toEqual([
       `folder:${ada}`,
+      'codex-keys',
       'claude-marketplace:acme',
       `plugin-folder:${dirs.plugin}`
     ]);
@@ -318,7 +344,7 @@ describe('footprint', () => {
     const download = join(dirs.temp, `${HELPDESK_PREFIX}abc`);
     write(ghostty, 'font-size = 13\n');
     write(zshrc, 'export PATH=x\nagent() {\n  claude "$@"\n}\n');
-    expect(gather().items.map(({ group }) => group)).toEqual([GROUPS.SHARED]);
+    expect(gather().items.map(({ group }) => group)).toEqual([GROUPS.PLUGIN]);
     write(
       ghostty,
       ['font-size = 13', '', GHOSTTY_MARKER, 'font-size = 14', 'window-theme = auto', '', 'theme = mine'].join('\n')
@@ -399,7 +425,7 @@ describe('footprint', () => {
       /│ Claude Code │ The plugin, installed for its folder +│ {2}✓ {2}│ {2}· {3}│ run a command +│/
     );
     expect(text).toMatch(/│ Folder +│ Its own folder, your files +│ {2}✓ {2}│ {2}✓ {3}│ yours to keep +│/);
-    expect(text).toContain('  Shared by every agent');
+    expect(text).toContain('  The plugin itself');
     expect(text).toContain('  Every command and line   footprint --detail');
     const table = lines.filter((line) => line.startsWith('  ┌') || line.startsWith('  │') || line.startsWith('  └'));
     expect(new Set(table.slice(0, 4).map((line) => line.length)).size).toBe(1);

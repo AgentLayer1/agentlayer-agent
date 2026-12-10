@@ -7,8 +7,16 @@ import { join, resolve } from 'node:path';
 import { isRecord } from '@/shared/json-block';
 import { RUNTIME_DIR, recordedPlugin } from '@/shared/naming';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
+import { listDirs, readText } from '@/shared/text';
 
-export const GROUPS = { AGENT: 'agent', SHARED: 'shared', PASTED: 'pasted', LEFTOVER: 'leftover' } as const;
+/** `plugin` is the copy of the plugin this list runs from: it comes off after everything else. */
+export const GROUPS = {
+  AGENT: 'agent',
+  SHARED: 'shared',
+  PASTED: 'pasted',
+  LEFTOVER: 'leftover',
+  PLUGIN: 'plugin'
+} as const;
 export type Group = (typeof GROUPS)[keyof typeof GROUPS];
 
 /**
@@ -82,7 +90,7 @@ export const readToml = (path: string): Json => {
 
 export const readLines = (path: string): string[] => {
   try {
-    return readFileSync(path, 'utf-8').replace(/\r\n/g, '\n').split('\n');
+    return readText(path).split('\n');
   } catch {
     return [];
   }
@@ -91,11 +99,27 @@ export const readLines = (path: string): string[] => {
 export const at = (value: unknown, ...keys: string[]): unknown =>
   keys.reduce<unknown>((node, key) => (isRecord(node) ? node[key] : undefined), value);
 
-export const strings = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+/** One item when the condition holds, none otherwise. */
+export const when = (condition: boolean, item: FootprintItem): FootprintItem[] => (condition ? [item] : []);
+
+/** An item about a folder: the agent's own while that folder is an agent, left behind once it isn't. */
+export const ownedBy = (home: string | undefined): Pick<FootprintItem, 'group' | 'home'> =>
+  home ? { group: GROUPS.AGENT, home } : { group: GROUPS.LEFTOVER };
 
 export const isAgentHome = (path: string, plugin: string): boolean =>
   recordedPlugin(join(path, RUNTIME_DIR)) === plugin;
+
+/** Whether a folder is a checkout of the plugin, or a marketplace that lists it. */
+export const holdsPlugin = (dir: string, plugin: string): boolean => {
+  const listed = (catalog: Json): boolean =>
+    Array.isArray(catalog.plugins) && catalog.plugins.some((entry) => isRecord(entry) && entry.name === plugin);
+  return (
+    readJson(join(dir, '.claude-plugin', 'plugin.json')).name === plugin ||
+    readJson(join(dir, '.antigravity-plugin', 'plugin.json')).name === plugin ||
+    listed(readJson(join(dir, '.claude-plugin', 'marketplace.json'))) ||
+    listed(readJson(join(dir, '.agents', 'plugins', 'marketplace.json')))
+  );
+};
 
 /** The agent a path names, when it is one of this machine's agents. */
 export const homeNamed = (machine: Machine, path: string): string | undefined =>
@@ -121,4 +145,20 @@ export const deleteEmptyCommand = (path: string, platform: NodeJS.Platform): str
 export const inFolder = (folder: string, command: string, platform: NodeJS.Platform): string =>
   `cd ${quoted(folder, platform)} && ${command}`;
 
-export const exists = (path: string): boolean => existsSync(path);
+/** A host's own copies of the plugin, one per marketplace, under its plugin cache. */
+export const cachedCopies = (
+  machine: Machine,
+  { cache, area, id, why }: { cache: string; area: string; id: string; why: string }
+): FootprintItem[] =>
+  listDirs(cache)
+    .map((marketplace) => ({ marketplace, folder: join(cache, marketplace, machine.plugin) }))
+    .filter(({ folder }) => existsSync(folder))
+    .map(({ marketplace, folder }) => ({
+      id: `${id}:${marketplace}`,
+      group: GROUPS.SHARED,
+      area,
+      title: `Its copy of the plugin, from ${marketplace}`,
+      why,
+      path: folder,
+      removal: { kind: 'command', commands: [deleteCommand(folder, machine.dirs.platform)] }
+    }));

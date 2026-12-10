@@ -27,14 +27,15 @@ function Get-Footprint([string[]]$FootprintArgs = @()) {
   try { (& bun $Script:FootprintCli footprint --json @FootprintArgs 2>$null) -join "`n" | ConvertFrom-Json } catch { $null }
 }
 
+# What can't be checked from here (Xcode's list, or every step once the plugin's folder is gone) ticks when the user
+# presses Enter on its shown card: they're saying it's done.
 function Test-Removed($Item) {
-  if ($Item.removal.kind -eq 'manual') {
-    if ($Script:RemovalShown -ne $Item.id) { return $false }
+  $found = if ($Item.removal.kind -eq 'manual') { $null } else { Get-Footprint @("--id=$($Item.id)") }
+  if ($null -eq $found) {
+    if ($Script:RemovalShown -ne $Item.id) { $Script:Detail = "can't be checked from here"; return $false }
     $Script:Detail = 'done by you'
     return $true
   }
-  $found = Get-Footprint @("--id=$($Item.id)")
-  if ($null -eq $found) { $Script:Detail = "couldn't check it"; return $false }
   if (@($found.items).Count) { $Script:Detail = 'still there'; return $false }
   $Script:Detail = 'gone'
   $true
@@ -42,16 +43,15 @@ function Test-Removed($Item) {
 
 function Show-Removal($Item) {
   $removal = $Item.removal
+  $Script:RemovalShown = $Item.id
   Write-Para $Item.why
   Write-Host ''
-  switch ($removal.kind) {
-    'edit' {
-      Write-Para "Open this file and delete what's below. AgentLayer never edits it for you."
-      Write-Link $removal.file
-      Write-Box @($removal.lines)
-    }
-    'manual' { $Script:RemovalShown = $Item.id; Write-Box @($removal.commands) }
-    default { Write-Box @($removal.commands) }
+  if ($removal.kind -eq 'edit') {
+    Write-Para "Open this file and delete what's below. AgentLayer never edits it for you."
+    Write-Link $removal.file
+    Write-Box @($removal.lines)
+  } else {
+    Write-Box @($removal.commands)
   }
   if ($removal.note) { Write-Para $removal.note }
   if ($removal.alternative) { Write-Para "Or: $($removal.alternative)" }
@@ -62,7 +62,8 @@ function Get-RemovalHeading($Item) {
     'agent' { "$(Split-Path $Item.home -Leaf)'s own" }
     'shared' { 'Shared by every agent' }
     'pasted' { 'Settings you pasted' }
-    default { 'Left behind' }
+    'leftover' { 'Left behind' }
+    default { 'The plugin itself, last, since this list runs from it' }
   }
 }
 
@@ -96,10 +97,14 @@ function Invoke-RemovalSteps([string[]]$FootprintArgs = @()) {
 
 # What's left, and with one agent removed, the agents that stay.
 function Complete-Removal([string[]]$FootprintArgs = @()) {
-  $left = @((Get-Footprint $FootprintArgs).items).Count
   Write-Host ''
-  if ($left) { Write-Para "$left item(s) left: the ones you skipped or kept. Run the guide again any time to see them." }
-  else { Write-Para 'Everything you chose is gone.' }
+  if (-not (Test-Path $Script:FootprintCli)) {
+    Write-Para "The plugin's folder is gone, and this list came from it, so the guide can't check what's left. The page below lists every item, to check by hand."
+  } else {
+    $left = @((Get-Footprint $FootprintArgs).items).Count
+    if ($left) { Write-Para "$left item(s) left: the ones you skipped or kept. Run the guide again any time to see them." }
+    else { Write-Para 'Everything you chose is gone.' }
+  }
   if ($FootprintArgs.Count -and $Script:RemovalRemaining.Count) {
     Write-Para "Still here: $(($Script:RemovalRemaining | ForEach-Object { Split-Path $_ -Leaf }) -join ', '). What the agents share stays until the last one goes."
   }

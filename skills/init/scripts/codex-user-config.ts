@@ -23,15 +23,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { codexDataDir } from '../../../src/hosts/codex';
-import {
-  codexRecommendations,
-  isTable as isRecord,
-  lookup,
-  PROFILE,
-  ruleJustification,
-  type Recommendation,
-  type Toml
-} from './codex-recommended';
+import { codexRecommendations, PROFILE, ruleJustification, type Recommendation, type Toml } from './codex-recommended';
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -50,6 +42,7 @@ const claudeSettingsPath = flag('claude-settings') ?? resolve(homedir(), '.claud
 const rulesPath = flag('rules') ?? resolve(codexDataDir(), 'rules', 'default.rules');
 const modelsCachePath = flag('models-cache') ?? resolve(codexDataDir(), 'models_cache.json');
 
+const isRecord = (value: unknown): value is Toml => typeof value === 'object' && value !== null;
 let unreadable: string | undefined;
 const readToml = (path: string): Toml => {
   if (!existsSync(path)) return {};
@@ -65,6 +58,9 @@ const readJson = (path: string): Toml => {
   const parsed: unknown = JSON.parse(readFileSync(path, 'utf-8'));
   return isRecord(parsed) ? parsed : {};
 };
+const lookup = (document: Toml, path: string[]): unknown =>
+  path.reduce<unknown>((node, key) => (isRecord(node) ? node[key] : undefined), document);
+
 const config = readToml(configPath);
 const claudeUser = readJson(claudeSettingsPath) as {
   permissions?: { deny?: unknown; ask?: unknown };

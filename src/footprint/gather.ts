@@ -1,33 +1,33 @@
 /**
  * Everything AgentLayer put on this machine, in the order it comes off: each agent's own items with its folder last,
- * then what the agents share, the settings the setup had pasted, and what was left behind. Reads only.
+ * then what the agents share, the settings the setup had pasted, what was left behind, and last the copy of the plugin
+ * this list runs from. Reads only.
  */
 import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseSidebar, sidebarFile } from '@/cmux/file';
 import { codexDataDir } from '@/hosts/codex';
-import { isRecord } from '@/shared/json-block';
+import { isRecord, stringsOf } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
-import { resolvedPath, samePath } from '@/shared/paths';
+import { isInside, resolvedPath, samePath } from '@/shared/paths';
 import { listDirs } from '@/shared/text';
 import { antigravityItems } from './antigravity';
-import { claudeItems } from './claude';
-import { codexItems } from './codex';
+import { claudeItems, listedHomes } from './claude';
+import { codexItems, hookFolder } from './codex';
 import {
   at,
   GROUPS,
   isAgentHome,
   readJson,
   readToml,
-  strings,
   type FootprintDirs,
   type FootprintItem,
   type Machine
 } from './items';
 import { machineItems } from './machine';
 
-export const defaultDirs = (platform: NodeJS.Platform = process.platform): FootprintDirs => {
+const defaultDirs = (): FootprintDirs => {
   const user = homedir();
   return {
     user,
@@ -36,12 +36,12 @@ export const defaultDirs = (platform: NodeJS.Platform = process.platform): Footp
     gemini: join(user, '.gemini'),
     temp: tmpdir(),
     state:
-      platform === 'win32'
+      process.platform === 'win32'
         ? (resolveEnv('LOCALAPPDATA') ?? join(user, 'AppData', 'Local'))
         : join(user, '.local', 'state'),
     agents: join(user, 'Documents', 'Agents'),
     plugin: PLUGIN_SOURCE_ROOT,
-    platform
+    platform: process.platform
   };
 };
 
@@ -65,29 +65,22 @@ const candidates = (dirs: FootprintDirs, plugin: string, asked: string | undefin
   const hooks = at(codex, 'hooks', 'state');
   const codexFolders = [
     ...Object.keys(isRecord(codex.projects) ? codex.projects : {}),
-    ...Object.keys(isRecord(hooks) ? hooks : {}).flatMap(
-      (key) => /^(.*)[\\/]\.codex[\\/]hooks\.json:/.exec(key)?.[1] ?? []
-    )
+    ...Object.keys(isRecord(hooks) ? hooks : {}).flatMap((key) => hookFolder(key) ?? [])
   ];
   const settings = readJson(join(dirs.claude, 'settings.json'));
   const pinned = at(settings, 'env', 'AGENT_HOME');
-  const autoMode = strings(at(settings, 'autoMode', 'environment'))
-    .filter((entry) => entry.startsWith('Agent homes:'))
-    .flatMap((entry) => (entry.slice('Agent homes:'.length).split(' — ')[0] ?? '').split(/,|\s+and\s+/))
-    .map((path) => path.trim())
-    .filter((path) => path.startsWith('/') || /^[a-z]:/i.test(path));
   return [
     ...listDirs(dirs.agents).map((name) => join(dirs.agents, name)),
     ...installs,
     ...codexFolders,
     ...sidebarHomes(dirs),
-    ...autoMode,
+    ...stringsOf(at(settings, 'autoMode', 'environment')).flatMap((entry) => listedHomes(entry, dirs.user)),
     ...(typeof pinned === 'string' ? [pinned] : []),
     ...(asked ? [asked] : [])
   ].map((path) => resolve(path));
 };
 
-export interface FootprintQuery {
+interface FootprintQuery {
   dirs?: FootprintDirs;
   /** One agent: its own items, and what the agents share only when it is the last. */
   home?: string;
@@ -105,7 +98,7 @@ export interface Footprint {
   items: FootprintItem[];
 }
 
-const ORDER = [GROUPS.SHARED, GROUPS.PASTED, GROUPS.LEFTOVER];
+const ORDER = [GROUPS.SHARED, GROUPS.PASTED, GROUPS.LEFTOVER, GROUPS.PLUGIN];
 
 export const gatherFootprint = ({ dirs = defaultDirs(), home, id }: FootprintQuery = {}): Footprint => {
   const plugin = pluginName();
@@ -115,8 +108,19 @@ export const gatherFootprint = ({ dirs = defaultDirs(), home, id }: FootprintQue
     .map(resolvedPath)
     .filter((path, index, all) => all.findIndex((other) => samePath(other, path, dirs.platform)) === index);
   const machine: Machine = { dirs, plugin, homes };
-  const { first, last } = machineItems(machine);
-  const all = [...claudeItems(machine), ...codexItems(machine), ...antigravityItems(machine), ...first, ...last];
+  const running = resolvedPath(dirs.plugin);
+  // The copy of the plugin this list runs from, and anything inside it, comes off last: a guide checks every step with
+  // this list, so it must outlast them all.
+  const holdsList = ({ path }: FootprintItem): boolean =>
+    isInside(running, resolvedPath(path), dirs.platform) || isInside(resolvedPath(path), running, dirs.platform);
+  const all = [
+    ...claudeItems(machine),
+    ...codexItems(machine),
+    ...antigravityItems(machine),
+    ...machineItems(machine)
+  ].map(
+    (item): FootprintItem => (item.group !== GROUPS.AGENT && holdsList(item) ? { ...item, group: GROUPS.PLUGIN } : item)
+  );
   const target =
     asked === undefined ? undefined : homes.find((path) => samePath(path, resolvedPath(asked), dirs.platform));
   const remaining = homes.filter((path) => path !== target);

@@ -1356,7 +1356,7 @@ describe('seeing what AgentLayer changed, and removing it', () => {
     expect(run.out).toContain('What AgentLayer put on this machine');
     expect(run.out).toContain('Ada’s own');
     expect(run.out).toContain(INSTALL_TITLE);
-    expect(run.out).toContain('  Shared by every agent');
+    expect(run.out).toContain('  The plugin itself');
     expect(run.out).not.toContain('What would you like to do?');
     expect(run.out).not.toContain('✓ This Mac');
     expect(changingCalls(run)).toEqual([]);

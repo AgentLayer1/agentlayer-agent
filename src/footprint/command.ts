@@ -3,6 +3,7 @@
  * every command with --detail), the PowerShell guide and tests (`--json`), or the bash guide (`--steps`). Read-only,
  * and runs from any folder.
  */
+import { flagOf } from '@/shared/utils';
 import { gatherFootprint, type Footprint } from './gather';
 import { footprintDetailText, footprintText, type RenderOptions } from './render';
 
@@ -45,14 +46,12 @@ const USAGE = 'Usage: footprint [--home=PATH] [--detail | --json | --steps] [--i
  * `footprint …`: the CLI over the catalogue. Returns the process exit code.
  */
 export const runFootprintCommand = (args: readonly string[], options: RenderOptions): number => {
-  const value = (name: string): string | undefined =>
-    args.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3);
   const known = ['--json', '--steps', '--detail', '--home=', '--id='];
   if (args.some((arg) => !known.some((flag) => arg === flag || (flag.endsWith('=') && arg.startsWith(flag))))) {
     console.error(USAGE);
     return 1;
   }
-  const footprint = gatherFootprint({ home: value('home'), id: value('id') });
+  const footprint = gatherFootprint({ home: flagOf(args, 'home'), id: flagOf(args, 'id') });
   const output = args.includes('--json')
     ? JSON.stringify(footprint, null, 2)
     : args.includes('--steps')
