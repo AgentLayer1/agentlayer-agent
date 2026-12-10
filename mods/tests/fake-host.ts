@@ -278,7 +278,7 @@ const cliAnswer = (host: FakeMachine, args: string): { value: ProcessRunResult }
     return ran(0, JSON.stringify(host.responsibilities.due));
   }
   if (host.responsibilities && args.startsWith('responsibility brief ')) {
-    return ran(0, `The task for ${args.slice('responsibility brief '.length)}.`);
+    return ran(0, `The task for ${args.slice('responsibility brief '.length).split(' ')[0]}.`);
   }
   if (host.responsibilities && args.startsWith('responsibility ended ')) {
     return ran(0, JSON.stringify({ outcome: 'changed', line: '2 threads answered' }));

@@ -3,7 +3,10 @@ import type { EngineInterface } from 'claude-code';
 
 import { cliArgv, cliError } from '../shared/cli';
 import type { HeartbeatEvent } from '../types';
-import { logged } from './beat';
+import { logged, workspaceTitles } from './beat';
+
+const CMUX_BIN = '/Applications/cmux.app/Contents/Resources/bin/cmux';
+const CMUX_TIMEOUT_MS = 5000;
 
 // The heartbeat's band log lives in its session state; this handle and heartbeat.tsx's name the same atom.
 const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
@@ -23,4 +26,10 @@ export async function runCli($: EngineInterface, args: readonly string[], stdin?
 /** One event on the heartbeat's band, folded with the ones before it. */
 export async function note($: EngineInterface, event: HeartbeatEvent): Promise<void> {
   await update($, beat, (current) => ({ ...current, log: logged(current.log ?? [], event) }));
+}
+
+/** The titles of the cmux workspaces open now, across every agent on the machine; none without cmux. */
+export async function workspacesNow($: EngineInterface): Promise<string[]> {
+  const listed = await $.process.run([CMUX_BIN, 'workspace', 'list'], { timeoutMs: CMUX_TIMEOUT_MS }).catch(() => null);
+  return listed?.exitCode === 0 ? workspaceTitles(listed.stdout) : [];
 }

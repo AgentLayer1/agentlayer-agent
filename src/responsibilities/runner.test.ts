@@ -56,6 +56,17 @@ describe('commands and scratch', () => {
   });
 });
 
+describe('a feeder of the proposals deck', () => {
+  test('gets the card method and the open sessions and workspaces in its brief; any other job gets neither', () => {
+    const feed = { sessions: 'a1b2 · 20m · main · the tax reply', workspaces: ['Reviews'] };
+    const feeder = briefOf(agreementOf('tasks', { tools: ['proposal_add', 'task_query'] }), EMPTY_STATE, NOW, feed);
+    expect(feeder).toContain('## Proposing sessions');
+    expect(feeder).toContain('a1b2 · 20m · main · the tax reply');
+    expect(feeder).toContain('- Reviews');
+    expect(briefOf(agreementOf('pr-replies', { tools: ['github_sweep'] }), EMPTY_STATE, NOW, feed)).not.toContain('## Proposing sessions');
+  });
+});
+
 describe('planDue', () => {
   const states: Record<string, ResponsibilityState> = {
     reviews: { ...EMPTY_STATE, lastRunAt: '2026-12-10T04:30:00Z' },

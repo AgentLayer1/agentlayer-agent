@@ -8,6 +8,7 @@ import { DAILY_CAP, notesOn, roomToday } from '@/notes/rules';
 import { proposalsText } from '@/proposals/command';
 import { ledgerProblem, readProposalLedger } from '@/proposals/ledger';
 import { showingNow } from '@/proposals/rules';
+import { recentSessions } from '@/sessions/recent';
 import { readCadence } from '@/shared/cadence';
 import { todayDate } from '@/shared/date';
 import { env } from '@/shared/env';
@@ -129,25 +130,6 @@ const workspacesOf = (args: readonly string[]): string[] => {
   } catch {
     return [];
   }
-};
-
-const SESSIONS_SCRIPT = resolve(FOLDERS.ROOT, 'skills', 'attention', 'scripts', 'list_sessions.ts');
-
-// The look leaves out work a session already has, so it gets the sessions of the last six hours, one line each.
-const recentSessions = async (): Promise<string> => {
-  const listed = Bun.spawn([process.execPath, SESSIONS_SCRIPT, '--hours', '6', '--brief'], {
-    stdout: 'pipe',
-    stderr: 'pipe',
-    timeout: 30_000
-  });
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(listed.stdout).text(),
-    new Response(listed.stderr).text(),
-    listed.exited
-  ]);
-  return exitCode === 0
-    ? stdout
-    : `The session list didn't load (${stderr.trim() || `exit ${exitCode}`}); keep every candidate.`;
 };
 
 const summaryWrittenAt = (): string => {

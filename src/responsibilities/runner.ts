@@ -4,7 +4,7 @@ import { applyRunEnd, mayRun, RUN_STATE, TERM, termOf, type ResponsibilityState 
 import { nextDue } from '@/responsibilities/schedule';
 import { GRANT, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { nowISO } from '@/shared/date';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /** Registered agent names are `resp-<name>`, so the guard can tell a responsibility's run from anything else. */
@@ -187,7 +187,19 @@ const rank = (name: string): number => {
 };
 
 /** The whole task message one run starts from: the agreement, the instructions, its last runs, and how to end. */
-export const briefOf = (agreement: Agreement, state: ResponsibilityState, now: Date): string => {
+/** What a run that may propose is told beside its agreement: the sessions open now and the workspaces they sit in. */
+export interface ProposalFeed {
+  readonly sessions: string;
+  readonly workspaces: readonly string[];
+}
+
+// The card method every responsibility that feeds the proposals deck follows, kept beside the runner.
+const PROPOSALS_METHOD = readFileSync(resolve(import.meta.dir, 'proposals.md'), 'utf-8').trim();
+
+/** Whether a responsibility may feed the proposals deck: its tools include `proposal_add`. */
+export const feedsProposals = (agreement: Agreement): boolean => agreement.tools.some((tool) => /(^|__)proposal_add$/.test(tool));
+
+export const briefOf = (agreement: Agreement, state: ResponsibilityState, now: Date, feed?: ProposalFeed): string => {
   const list = (items: readonly string[]): string => (items.length ? items.join(', ') : 'none');
   const settings = Object.entries(agreement.settings).map(
     ([key, value]) => `- ${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`
@@ -210,6 +222,18 @@ export const briefOf = (agreement: Agreement, state: ResponsibilityState, now: D
     '',
     '## Instructions',
     agreement.instructions,
+    ...(feedsProposals(agreement)
+      ? [
+          '',
+          PROPOSALS_METHOD,
+          '',
+          '### Sessions active in the last six hours',
+          feed?.sessions.trim() || 'None listed.',
+          '',
+          '### Open workspaces',
+          feed?.workspaces.length ? feed.workspaces.map((title) => `- ${title}`).join('\n') : 'None open.'
+        ]
+      : []),
     '',
     '## Your last runs',
     ...(runs.length ? runs : ['- none yet']),

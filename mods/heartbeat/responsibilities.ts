@@ -4,7 +4,7 @@ import type { EngineInterface, On } from 'claude-code';
 import { TURN_REASONS } from '../shared/turns';
 import type { AgentRules, RunnerState } from '../types';
 import { ENGINE_TOOLS, MINUTE_MS, isInside, isLate } from './beat';
-import { note, runCli } from './clock';
+import { note, runCli, workspacesNow } from './clock';
 
 /**
  * The heartbeat's responsibility runner: it registers one agent per runnable responsibility file, wakes when one is due
@@ -163,7 +163,7 @@ async function start($: EngineInterface, name: string): Promise<void> {
   const { agents } = await read($, runner);
   const type = `${$.plugin.name}:${PREFIX}${name}`;
   const rules = agents[type];
-  const brief = await runCli($, ['responsibility', 'brief', name]).catch(() => '');
+  const brief = await runCli($, ['responsibility', 'brief', name, `--workspaces=${JSON.stringify(await workspacesNow($))}`]).catch(() => '');
   const now = await $.clock.now();
   if (!rules || !brief.trim()) {
     await note($, { at: now, kind: 'stopped', text: `${name} didn't start: ${rules ? 'its brief didn’t read' : 'its agent isn’t registered'}` });

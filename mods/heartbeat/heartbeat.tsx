@@ -48,13 +48,12 @@ import {
   parseStatus,
   readsAllowed,
   scoutTools,
-  workspaceTitles,
   type Decision,
   type HeartbeatStatus,
   type NotesBrief
 } from './beat';
 
-import { note, runCli } from './clock';
+import { note, runCli, workspacesNow } from './clock';
 import {
   armDue,
   giveUpOnResponsibility,
@@ -69,8 +68,6 @@ const USAGE = `Usage: /message <${MESSAGE_CHOICES.join('|')}> <id> [--workspace=
 // Inside the engine's short bound on every session.end hook.
 const RELEASE_TIMEOUT_MS = 1000;
 // TODO(windows): cmux is a macOS app, found only in /Applications.
-const CMUX_BIN = '/Applications/cmux.app/Contents/Resources/bin/cmux';
-const CMUX_TIMEOUT_MS = 5000;
 // A run still going this long after it started is given up on; any report it sends later is still kept out.
 const RUN_TIMEOUT_MS: Record<RunKind, number> = { look: 15 * MINUTE_MS, refresh: 45 * MINUTE_MS, scout: 20 * MINUTE_MS };
 const RUN_KINDS: readonly RunKind[] = ['look', 'refresh', 'scout'];
@@ -225,11 +222,6 @@ function dropped($: EngineInterface, text: string, draft: string): { drop: strin
 }
 
 // The open workspaces' titles, so a look or a note can name the one its session belongs in; none when cmux can't answer.
-async function workspacesNow($: EngineInterface): Promise<string[]> {
-  const listed = await $.process.run([CMUX_BIN, 'workspace', 'list'], { timeoutMs: CMUX_TIMEOUT_MS }).catch(() => null);
-  return listed?.exitCode === 0 ? workspaceTitles(listed.stdout) : [];
-}
-
 const runKindOf = (state: HeartbeatClock, agentId: string | undefined): RunKind | undefined =>
   agentId === undefined
     ? undefined

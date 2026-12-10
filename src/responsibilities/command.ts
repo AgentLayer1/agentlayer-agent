@@ -8,6 +8,7 @@ import { RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
 import {
   ANSWER_MAX_CHARS,
   briefOf,
+  feedsProposals,
   HOME_DAILY_RUNS,
   LOST_ANSWER,
   lostRuns,
@@ -21,6 +22,7 @@ import { RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibi
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard, type ResponsibilityCard } from '@/responsibilities/view';
 import { STATUS_FOR_VERB, setStatus } from '@/responsibilities/write';
+import { recentSessions } from '@/sessions/recent';
 import { agentDisplayName } from '@/shared/agent-name';
 import { nowISO } from '@/shared/date';
 import { CLI_COMMAND, pluginName } from '@/shared/naming';
@@ -119,7 +121,8 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       return 1;
     }
     if (command === 'brief') {
-      console.log(briefOf(agreement, readState(agreement.name), now));
+      const feed = feedsProposals(agreement) ? { sessions: await recentSessions(), workspaces: parseList(flag(args, 'workspaces')) } : undefined;
+      console.log(briefOf(agreement, readState(agreement.name), now, feed));
       return 0;
     }
     if (command === 'started') {
