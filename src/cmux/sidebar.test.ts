@@ -191,6 +191,45 @@ run("a card's file icon opens its file, and its gear opens a session to change i
   expect(sidebar.tap('Change it with Nova')?.params?.initial_input).toBe('claude "/agentlayer:responsibilities About the pr-reviews responsibility:"\r');
 });
 
+run('the gear opens its session in the workspace the operator is in, as a proposal’s Start does', () => {
+  const sidebar = mount(installed(), selecting('w-other'));
+  sidebar.tap('Heartbeats');
+  sidebar.type('teammates');
+  expect(sidebar.tap('Change it with Nova')).toMatchObject({ method: 'surface.create', params: { workspace_id: 'w-other' } });
+});
+
+run('with no heartbeat running, the shelf leads with starting it, and only a stuck card has a button', () => {
+  const [reviews, ...rest] = NOVA_ENTRY.responsibilities ?? [];
+  const asking = reviews && { ...reviews, group: 'needs-you' as const, line: 'approve the draft on acme/app #214', since: undefined };
+  const offline = { ...NOVA_ENTRY, heartbeat: { surfaceId: 'closed-surface', workspaceId: 'w-nova' }, responsibilities: [...(asking ? [asking] : []), ...rest] };
+  const sidebar = mount(installed({ [NOVA_HOME]: offline }), CMUX_DATA);
+  sidebar.tap('Heartbeats');
+  const texts = sidebar.visibleTexts();
+  expect(texts.indexOf('Nova’s heartbeat isn’t running, so none of these run on their own.')).toBeLessThan(
+    texts.indexOf('approve the draft on acme/app #214')
+  );
+  expect(texts.some((text) => text.startsWith('Run /heartbeat'))).toBe(false);
+  expect(texts).not.toContain('Pause');
+  expect(sidebar.tap('Take a look')?.params?.initial_input).toBe(
+    'claude "/agentlayer:responsibilities About the pr-reviews responsibility: what does it need from me?"\r'
+  );
+  expect(sidebar.tap('Start heartbeat')?.params?.initial_input).toBe('claude "/heartbeat"\r');
+});
+
+run('a waiting card asks what it waits on, and a next run already past reads overdue', () => {
+  const sidebar = mount(installed(), CMUX_DATA);
+  sidebar.tap('Heartbeats');
+  const texts = sidebar.visibleTexts();
+  expect(texts, 'the heartbeat is running').not.toContain('Start heartbeat');
+  expect(sidebar.tap('Take a look')?.params?.initial_input).toBe(
+    'claude "/agentlayer:responsibilities About the pr-reviews responsibility: what is it waiting on, and is it me?"\r'
+  );
+  const late = { ...NOVA_ENTRY, responsibilities: (NOVA_ENTRY.responsibilities ?? []).map((item) => ({ ...item, nextDueAt: item.nextDueAt && '2026-11-09T00:00:00Z' })) };
+  const overdue = mount(installed({ [NOVA_HOME]: late }), CMUX_DATA);
+  overdue.tap('Heartbeats');
+  expect(overdue.visibleTexts()).toContain('overdue');
+});
+
 run('the heartbeats search narrows the cards', () => {
   const sidebar = mount(installed(), CMUX_DATA);
   sidebar.tap('Heartbeats');

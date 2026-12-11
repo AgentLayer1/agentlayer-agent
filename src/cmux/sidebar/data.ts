@@ -180,9 +180,6 @@ export interface NoteItem {
 }
 
 /**
- * A proposal as the sidebar shows it: never its prompt, which stays in the home.
- */
-/**
  * One ongoing job the heartbeat runs, as the sidebar draws it: the same lane, line and times as the dashboard.
  */
 export interface ResponsibilityItem {
@@ -190,7 +187,6 @@ export interface ResponsibilityItem {
   title: string;
   /** Its lane, one of `mods/shared/lanes.ts`'s. */
   group: string;
-  dot: string;
   /** Where it stands, in a line, with when that began. */
   line: string;
   since?: string;
@@ -206,6 +202,9 @@ export interface ResponsibilityItem {
   isPaused: boolean;
 }
 
+/**
+ * A proposal as the sidebar shows it: never its prompt, which stays in the home.
+ */
 export interface ProposalItem {
   id: string;
   title: string;

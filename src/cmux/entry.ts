@@ -94,7 +94,6 @@ const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[])
       name: card.name,
       title: card.title,
       group: card.group,
-      dot: card.dot,
       line: card.line,
       ...((card.waitingSince ?? card.runningSince) ? { since: card.waitingSince ?? card.runningSince } : {}),
       ...(card.nextDueAt ? { nextDueAt: card.nextDueAt } : {}),

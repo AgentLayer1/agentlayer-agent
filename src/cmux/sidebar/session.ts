@@ -25,11 +25,11 @@ export const placeSession = (entry: HomeEntry, hint: WorkHint, fallback: Fallbac
 
 /**
  * Opens Claude in the home on a slash command the plugin builds, as a focused tab in the workspace that fits the work
- * (see `placeFor`), or a workspace of its own when none does.
+ * (see `placeFor`, falling back as `fallback` says), or a workspace of its own when none does.
  */
-export const openSession = (entry: HomeEntry, command: string, hint: WorkHint = {}): void => {
+export const openSession = (entry: HomeEntry, command: string, hint: WorkHint = {}, fallback: Fallback = 'agent'): void => {
   const input = `${entry.launcher} "${command}"\r`;
-  const target = placeSession(entry, hint);
+  const target = placeSession(entry, hint, fallback);
   if (target.kind === 'workspace') {
     cmux('workspace.select', { workspace_id: target.id });
     cmux('surface.create', { workspace_id: target.id, working_directory: entry.home, initial_input: input, focus: true });

@@ -630,9 +630,9 @@ var agentOf = (entry) => ({
   ...entry.heartbeat ? { heartbeatSurface: entry.heartbeat.surfaceId } : {}
 });
 var placeSession = (entry, hint, fallback = "agent") => placeFor(data.workspaces() ?? [], agentOf(entry), Object.values(DATA.homes).filter((other) => other.home !== entry.home).map(agentOf), hint, fallback);
-var openSession = (entry, command, hint = {}) => {
+var openSession = (entry, command, hint = {}, fallback = "agent") => {
   const input = `${entry.launcher} "${command}"\r`;
-  const target = placeSession(entry, hint);
+  const target = placeSession(entry, hint, fallback);
   if (target.kind === "workspace") {
     cmux("workspace.select", { workspace_id: target.id });
     cmux("surface.create", { workspace_id: target.id, working_directory: entry.home, initial_input: input, focus: true });
@@ -764,7 +764,7 @@ var dayCards = (groups, searching, row) => ForEach({ items: groups, key: (group)
 // src/cmux/sidebar/messages.ts
 var proposalBadge = (responsibility) => ({ text: responsibility || "Proposal", color: PINK, icon: "sparkles" });
 var NOTE_BADGE = { text: "Note", color: ACCENT, icon: "note.text" };
-var choiceButton = (label, onTap, tint, soft = false) => Text(label).font(11).weight("semibold").color(tint ? soft ? tint : "#ffffff" : "secondary").paddingHorizontal(tint ? 12 : 9).paddingVertical(5).background(tint ? soft ? `${tint}1f` : tint : null).cornerRadius(8).hoverBackground(tint ? soft ? `${tint}38` : tint : "#7f7f7f3d").cursor("pointer").fixedSize("horizontal").onTap(onTap);
+var choiceButton = (label, onTap, tint, main = true) => Text(label).font(11).weight("semibold").color(main ? tint : "secondary").paddingHorizontal(main ? 12 : 9).paddingVertical(5).background(`${tint}${main ? "1f" : "12"}`).cornerRadius(8).hoverBackground(`${tint}${main ? "38" : "26"}`).cursor("pointer").fixedSize("horizontal").onTap(onTap);
 var sentAt = (at) => {
   const sent = new Date(Date.parse(at));
   const day = isoDay(sent.getTime() / 1000);
@@ -817,7 +817,7 @@ var lookOf2 = (message) => {
     face: { span: sentAt(item.at), badges: [NOTE_BADGE], summary: item.next, searchText: `${item.body} ${item.next}` }
   };
 };
-var heartbeatActions = (entry, buttons) => {
+var heartbeatActions = (entry, buttons, { hint = true, lead = [] } = {}) => {
   const route = computed(() => heartbeatRoute(entry.heartbeat));
   const waiting = computed(() => heartbeatWaiting(route()));
   const type = (command) => {
@@ -833,11 +833,12 @@ var heartbeatActions = (entry, buttons) => {
   };
   return [
     when2(() => waiting(), () => Text(`${entry.name}’s heartbeat is waiting on you in its tab; answer it there first.`).font(10).color("tertiary").paddingTop(3)),
-    when2(() => route() !== null && !waiting(), () => HStack({ spacing: 4 }, [
-      ...buttons.map((button) => choiceButton(button.label, () => type(button.command()), button.tint, button.soft)),
+    ForEach({ items: () => route() !== null && !waiting() ? ["typed"] : lead.length > 0 ? ["lead"] : [], key: (row) => row }, (row) => HStack({ spacing: 4 }, [
+      ...lead.map((button) => choiceButton(button.label, button.onTap, button.tint)),
+      ...row() === "typed" ? buttons.map((button) => choiceButton(button.label, () => type(button.command()), entry.colors?.primary ?? PURPLE, button.main === true)) : [],
       Spacer({ minLength: 0 })
     ]).paddingTop(3)),
-    when2(() => route() === null, () => Text(`Run /heartbeat in one of ${entry.name}’s sessions to act on these here.`).font(10).color("tertiary").paddingTop(3))
+    when2(() => hint && route() === null, () => Text(`Run /heartbeat in one of ${entry.name}’s sessions to act on these here.`).font(10).color("tertiary").paddingTop(3))
   ];
 };
 var card = ({ entry, message }) => {
@@ -854,7 +855,7 @@ var card = ({ entry, message }) => {
     body: () => VStack({ spacing: 5, alignment: "leading" }, [
       ...details(),
       ...heartbeatActions(entry, [
-        { label: "Start", command: start, tint: entry.colors?.primary ?? PURPLE },
+        { label: "Start", command: start, main: true },
         { label: "Later", command: () => `/message later ${item.id}` },
         { label: "Dismiss", command: () => `/message dismiss ${item.id}` }
       ])
@@ -1233,8 +1234,21 @@ var LANE_COLOR = {
 var laneLabel = (group) => Object.entries(LANE_LABEL).find(([lane]) => lane === group)?.[1] ?? group;
 var rank = ({ item }) => item.group === "needs-you" || item.group === "error" ? 0 : item.isPaused ? 3 : item.isHeartbeatJob && !item.nextDueAt ? 1 : 2;
 var byNext = (first, second) => rank(first) - rank(second) || (first.item.nextDueAt ?? "").localeCompare(second.item.nextDueAt ?? "") || first.item.title.localeCompare(second.item.title);
-var cardIcon = (symbol, help, onTap) => Image(symbol).font(10).color("tertiary").padding(2).cornerRadius(5).hoverBackground("#7f7f7f3d").cursor("pointer").help(help).onTap(onTap);
-var nextWords = (item) => item.isPaused ? "paused" : item.nextDueAt ? `next ${sentAt(item.nextDueAt)}` : item.isHeartbeatJob ? "each wake" : "";
+var cardIcon = (symbol, help, onTap) => Image(symbol).font(10).color("tertiary").padding(2).cursor("pointer").help(help).onTap(onTap);
+var nextWords = (item) => item.isPaused ? "paused" : item.nextDueAt ? Date.parse(item.nextDueAt) <= nowMs() ? "overdue" : `next ${sentAt(item.nextDueAt)}` : item.isHeartbeatJob ? "each wake" : "";
+var LOOK = {
+  "needs-you": " what does it need from me?",
+  error: " why did its last run fail?",
+  waiting: " what is it waiting on, and is it me?"
+};
+var talkItThrough = (entry, item, ask) => () => openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:${ask}`, {}, "selected");
+var actions = (entry, item, color) => {
+  const ask = LOOK[item.group];
+  return heartbeatActions(entry, [
+    ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/heartbeat responsibilities run ${item.name}`, main: true }],
+    { label: item.isPaused ? "Resume" : "Pause", command: () => `/heartbeat responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
+  ], { hint: false, lead: ask === undefined ? [] : [{ label: "Take a look", onTap: talkItThrough(entry, item, ask), tint: color }] });
+};
 var card2 = ({ entry, item }, showAgent) => {
   const color = LANE_COLOR[item.group] ?? GREY;
   return openCard(VStack({ spacing: 5, alignment: "leading" }, [
@@ -1242,10 +1256,10 @@ var card2 = ({ entry, item }, showAgent) => {
       pill(laneLabel(item.group), color),
       ...showAgent ? [pill(entry.name, entry.colors?.primary ?? PURPLE)] : [],
       Spacer({ minLength: 0 }),
-      Text(nextWords(item)).font(10).color("tertiary").fixedSize("horizontal"),
+      Text(() => nextWords(item)).font(10).color("tertiary").fixedSize("horizontal"),
       HStack({ spacing: 0 }, [
         ...item.file ? [cardIcon("doc.text", "Open its file", () => cmux("file.open", { path: item.file ?? "" }))] : [],
-        cardIcon("gearshape", `Change it with ${entry.name}`, () => openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:`))
+        cardIcon("gearshape", `Change it with ${entry.name}`, talkItThrough(entry, item, ""))
       ]).fixedSize()
     ]),
     Text(item.title).font(12).weight("semibold"),
@@ -1253,10 +1267,14 @@ var card2 = ({ entry, item }, showAgent) => {
     ...item.owns ? [fact("target", item.owns, "tertiary")] : [],
     ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
     ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : [],
-    ...heartbeatActions(entry, [
-      ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/heartbeat responsibilities run ${item.name}`, tint: entry.colors?.primary ?? PURPLE, soft: true }],
-      { label: item.isPaused ? "Resume" : "Pause", command: () => `/heartbeat responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
-    ])
+    ...actions(entry, item, color)
+  ]), color);
+};
+var startCard = (entry) => {
+  const color = entry.colors?.primary ?? PURPLE;
+  return openCard(VStack({ spacing: 5, alignment: "leading" }, [
+    Text(`${entry.name}’s heartbeat isn’t running, so none of these run on their own.`).font(11).color("secondary"),
+    HStack({ spacing: 4 }, [choiceButton("Start heartbeat", () => openSession(entry, "/heartbeat"), color), Spacer({ minLength: 0 })]).paddingTop(3)
   ]), color);
 };
 var hasHeartbeats = (scope) => {
@@ -1265,13 +1283,15 @@ var hasHeartbeats = (scope) => {
 };
 var heartbeatsShelf = (scope) => (query) => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
-  const placed = computed(() => {
+  const inScope = computed(() => {
     const home = scope();
-    const words = query().trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return (home ? entries.filter((entry) => entry.home === home) : entries).flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => words.every((word) => `${item.name} ${item.title} ${item.owns} ${item.line}`.toLowerCase().includes(word))).toSorted(byNext);
+    return home ? entries.filter((entry) => entry.home === home) : entries;
   });
+  const stopped = computed(() => inScope().filter((entry) => (entry.responsibilities ?? []).some((item) => !item.isPaused) && heartbeatRoute(entry.heartbeat) === null));
+  const placed = computed(() => inScope().flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line)).toSorted(byNext));
   const showAgent = computed(() => new Set(placed().map(({ entry }) => entry.home)).size > 1);
   return VStack({ spacing: 4 }, [
+    ForEach({ items: stopped, key: (entry) => `${entry.home}#start` }, (one) => startCard(one())),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one(), showAgent())),
     Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10)
   ]).paddingTop(10);

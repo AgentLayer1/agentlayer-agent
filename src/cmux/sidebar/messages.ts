@@ -20,18 +20,18 @@ interface Placed {
 const proposalBadge = (responsibility: string | undefined): CardBadge => ({ text: responsibility || 'Proposal', color: PINK, icon: 'sparkles' });
 const NOTE_BADGE: CardBadge = { text: 'Note', color: ACCENT, icon: 'note.text' };
 
-// A tinted button fills with its colour; a soft one carries it as text on a faint wash, for an action beside a card's
-// own colours.
-const choiceButton = (label: string, onTap: () => void, tint?: string, soft = false) =>
+// Every button rests on a faint wash of its tint, so a hover deepens what's already there instead of painting a grey box
+// from nothing. The main action carries the tint as its text; the others stay quiet beside it.
+export const choiceButton = (label: string, onTap: () => void, tint: string, main = true) =>
   Text(label)
     .font(11)
     .weight('semibold')
-    .color(tint ? (soft ? tint : '#ffffff') : 'secondary')
-    .paddingHorizontal(tint ? 12 : 9)
+    .color(main ? tint : 'secondary')
+    .paddingHorizontal(main ? 12 : 9)
     .paddingVertical(5)
-    .background(tint ? (soft ? `${tint}1f` : tint) : null)
+    .background(`${tint}${main ? '1f' : '12'}`)
     .cornerRadius(8)
-    .hoverBackground(tint ? (soft ? `${tint}38` : tint) : '#7f7f7f3d')
+    .hoverBackground(`${tint}${main ? '38' : '26'}`)
     .cursor('pointer')
     .fixedSize('horizontal')
     .onTap(onTap);
@@ -100,17 +100,30 @@ const lookOf = (message: Message) => {
   };
 };
 
-/** A card's button: the command it types into the agent's heartbeat, worked out at the tap. */
+/** A card's button: the command it types into the agent's heartbeat, worked out at the tap, in the agent's colour. */
 export interface TypedButton {
   label: string;
   command: () => string;
-  tint?: string;
-  /** The tint as text on a faint wash, not a filled button. */
-  soft?: boolean;
+  /** The card's main action, its label in the colour; the rest stay quiet. */
+  main?: boolean;
 }
 
-/** A card's buttons, each typing its command into the agent's heartbeat; with no heartbeat to reach, the hint. */
-export const heartbeatActions = (entry: HomeEntry, buttons: readonly TypedButton[]) => {
+/** A card's button that acts on its own when tapped, without the heartbeat, as a main action in `tint`. */
+export interface TappedButton {
+  label: string;
+  onTap: () => void;
+  tint: string;
+}
+
+/**
+ * A card's buttons, each typing its command into the agent's heartbeat; with no heartbeat to reach, the hint, or nothing
+ * when `hint` is off. `lead` heads the row whether a heartbeat can be reached or not.
+ */
+export const heartbeatActions = (
+  entry: HomeEntry,
+  buttons: readonly TypedButton[],
+  { hint = true, lead = [] }: { hint?: boolean; lead?: readonly TappedButton[] } = {}
+) => {
   const route = computed(() => heartbeatRoute(entry.heartbeat));
   const waiting = computed(() => heartbeatWaiting(route()));
   const type = (command: string) => {
@@ -132,16 +145,20 @@ export const heartbeatActions = (entry: HomeEntry, buttons: readonly TypedButton
           .color('tertiary')
           .paddingTop(3)
     ),
-    when(
-      () => route() !== null && !waiting(),
-      () =>
+    // Keyed by what the row holds, so it rebuilds when the heartbeat comes or goes.
+    ForEach(
+      { items: () => (route() !== null && !waiting() ? ['typed'] : lead.length > 0 ? ['lead'] : []), key: (row) => row },
+      (row) =>
         HStack({ spacing: 4 }, [
-          ...buttons.map((button) => choiceButton(button.label, () => type(button.command()), button.tint, button.soft)),
+          ...lead.map((button) => choiceButton(button.label, button.onTap, button.tint)),
+          ...(row() === 'typed'
+            ? buttons.map((button) => choiceButton(button.label, () => type(button.command()), entry.colors?.primary ?? PURPLE, button.main === true))
+            : []),
           Spacer({ minLength: 0 })
         ]).paddingTop(3)
     ),
     when(
-      () => route() === null,
+      () => hint && route() === null,
       () =>
         Text(`Run /heartbeat in one of ${entry.name}’s sessions to act on these here.`)
           .font(10)
@@ -168,7 +185,7 @@ const card = ({ entry, message }: Placed): SectionCard => {
       VStack({ spacing: 5, alignment: 'leading' }, [
         ...details(),
         ...heartbeatActions(entry, [
-          { label: 'Start', command: start, tint: entry.colors?.primary ?? PURPLE },
+          { label: 'Start', command: start, main: true },
           { label: 'Later', command: () => `/message later ${item.id}` },
           { label: 'Dismiss', command: () => `/message dismiss ${item.id}` }
         ])
