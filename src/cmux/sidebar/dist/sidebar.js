@@ -1220,18 +1220,21 @@ var LANE_LABEL = {
   invalid: "Invalid"
 };
 var RUNNING_LANES = [GROUP.needsYou, GROUP.error, GROUP.waiting, GROUP.running, GROUP.active, GROUP.pilot];
+var LANE_TONE = {
+  "needs-you": "bad",
+  error: "bad",
+  invalid: "bad",
+  waiting: "warn",
+  running: "run",
+  active: "good",
+  pilot: "good",
+  proposed: "quiet",
+  paused: "quiet",
+  retired: "quiet"
+};
 
 // src/cmux/sidebar/responsibilities.ts
-var LANE_COLOR = {
-  "needs-you": RED,
-  error: RED,
-  waiting: ORANGE,
-  running: ACCENT,
-  active: GREEN,
-  pilot: GREEN,
-  paused: GREY
-};
-var laneLabel = (group) => Object.entries(LANE_LABEL).find(([lane]) => lane === group)?.[1] ?? group;
+var TONE_COLOR = { bad: RED, warn: ORANGE, run: ACCENT, good: GREEN, quiet: GREY };
 var rank = ({ item }) => item.group === "needs-you" || item.group === "error" ? 0 : item.isPaused ? 3 : item.isHeartbeatJob && !item.nextDueAt ? 1 : 2;
 var byNext = (first, second) => rank(first) - rank(second) || (first.item.nextDueAt ?? "").localeCompare(second.item.nextDueAt ?? "") || first.item.title.localeCompare(second.item.title);
 var cardIcon = (symbol, help, onTap) => Image(symbol).font(10).color("tertiary").padding(2).cursor("pointer").help(help).onTap(onTap);
@@ -1249,12 +1252,11 @@ var actions = (entry, item, color) => {
     { label: item.isPaused ? "Resume" : "Pause", command: () => `/heartbeat responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
   ], { hint: false, lead: ask === undefined ? [] : [{ label: "Take a look", onTap: talkItThrough(entry, item, ask), tint: color }] });
 };
-var card2 = ({ entry, item }, showAgent) => {
-  const color = LANE_COLOR[item.group] ?? GREY;
+var card2 = ({ entry, item }) => {
+  const color = TONE_COLOR[LANE_TONE[item.group]];
   return openCard(VStack({ spacing: 5, alignment: "leading" }, [
     HStack({ spacing: 6 }, [
-      pill(laneLabel(item.group), color),
-      ...showAgent ? [pill(entry.name, entry.colors?.primary ?? PURPLE)] : [],
+      pill(LANE_LABEL[item.group], color),
       Spacer({ minLength: 0 }),
       Text(() => nextWords(item)).font(10).color("tertiary").fixedSize("horizontal"),
       HStack({ spacing: 0 }, [
@@ -1277,22 +1279,15 @@ var startCard = (entry) => {
     HStack({ spacing: 4 }, [choiceButton("Start heartbeat", () => openSession(entry, "/heartbeat"), color), Spacer({ minLength: 0 })]).paddingTop(3)
   ]), color);
 };
-var hasHeartbeats = (scope) => {
-  const home = scope();
-  return Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && (!home || entry.home === home) && (entry.responsibilities ?? []).length > 0);
-};
+var hasHeartbeats = (home) => Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && entry.home === home && (entry.responsibilities ?? []).length > 0);
 var heartbeatsShelf = (scope) => (query) => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
-  const inScope = computed(() => {
-    const home = scope();
-    return home ? entries.filter((entry) => entry.home === home) : entries;
-  });
+  const inScope = computed(() => entries.filter((entry) => entry.home === scope()));
   const stopped = computed(() => inScope().filter((entry) => (entry.responsibilities ?? []).some((item) => !item.isPaused) && heartbeatRoute(entry.heartbeat) === null));
   const placed = computed(() => inScope().flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line)).toSorted(byNext));
-  const showAgent = computed(() => new Set(placed().map(({ entry }) => entry.home)).size > 1);
   return VStack({ spacing: 4 }, [
     ForEach({ items: stopped, key: (entry) => `${entry.home}#start` }, (one) => startCard(one())),
-    ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one(), showAgent())),
+    ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one())),
     Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10)
   ]).paddingTop(10);
 };
@@ -1331,7 +1326,7 @@ var app = () => {
       toolIcon("square.grid.3x3", "Dashboard", () => cmux("browser.tab.new", { url: `${dashboard}#today` })),
       ...roadmap ? [toolIcon("map", "Roadmap", () => cmux("browser.tab.new", { url: roadmap }))] : [],
       ...folderButton(folder),
-      ...hasHeartbeats(() => item().path) ? [shelfSwitch(shelf)] : []
+      ...hasHeartbeats(item().path) ? [shelfSwitch(shelf)] : []
     ]).fixedSize();
   });
   return VStack({ spacing: 8 }, [

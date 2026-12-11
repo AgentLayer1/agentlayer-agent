@@ -1,3 +1,4 @@
+import type { Group } from '../../../mods/shared/lanes';
 import type { AgentColors } from '../../shared/persona';
 
 /**
@@ -185,8 +186,7 @@ export interface NoteItem {
 export interface ResponsibilityItem {
   name: string;
   title: string;
-  /** Its lane, one of `mods/shared/lanes.ts`'s. */
-  group: string;
+  group: Group;
   /** Where it stands, in a line, with when that began. */
   line: string;
   since?: string;

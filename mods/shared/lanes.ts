@@ -47,3 +47,19 @@ export const LANE_LABEL: Readonly<Record<Group, string>> = {
 
 /** The lanes where a job runs on its own: the dashboard's Now, the sidebar's whole list with paused. */
 export const RUNNING_LANES: readonly Group[] = [GROUP.needsYou, GROUP.error, GROUP.waiting, GROUP.running, GROUP.active, GROUP.pilot];
+
+/** What a lane asks of the operator, which each surface draws in its own palette, so all of them agree. */
+export type Tone = 'bad' | 'warn' | 'run' | 'good' | 'quiet';
+
+export const LANE_TONE: Readonly<Record<Group, Tone>> = {
+  'needs-you': 'bad',
+  error: 'bad',
+  invalid: 'bad',
+  waiting: 'warn',
+  running: 'run',
+  active: 'good',
+  pilot: 'good',
+  proposed: 'quiet',
+  paused: 'quiet',
+  retired: 'quiet'
+};

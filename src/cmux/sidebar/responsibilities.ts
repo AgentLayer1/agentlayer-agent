@@ -1,4 +1,4 @@
-import { LANE_LABEL } from '../../../mods/shared/lanes';
+import { LANE_LABEL, LANE_TONE, type Tone } from '../../../mods/shared/lanes';
 import { SCHEMA, type HomeEntry, type ResponsibilityItem } from './data';
 import { heartbeatRoute } from './heartbeat';
 import { choiceButton, fact, heartbeatActions, sentAt } from './messages';
@@ -6,19 +6,8 @@ import { openSession } from './session';
 import { ACCENT, GREEN, GREY, nowMs, openCard, ORANGE, pill, PURPLE, RED } from './style';
 import { matchesQuery } from './view';
 
-// Each lane's colour, on its pill and its card: needs the operator red, waits orange, runs now blue, on duty green,
-// paused grey.
-const LANE_COLOR: Readonly<Record<string, string>> = {
-  'needs-you': RED,
-  error: RED,
-  waiting: ORANGE,
-  running: ACCENT,
-  active: GREEN,
-  pilot: GREEN,
-  paused: GREY
-};
-
-const laneLabel = (group: string): string => Object.entries(LANE_LABEL).find(([lane]) => lane === group)?.[1] ?? group;
+// A lane's tone in the sidebar's colours, on its pill and its card.
+const TONE_COLOR: Readonly<Record<Tone, string>> = { bad: RED, warn: ORANGE, run: ACCENT, good: GREEN, quiet: GREY };
 
 interface Placed {
   entry: HomeEntry;
@@ -75,13 +64,12 @@ const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string) => {
   );
 };
 
-const card = ({ entry, item }: Placed, showAgent: boolean) => {
-  const color = LANE_COLOR[item.group] ?? GREY;
+const card = ({ entry, item }: Placed) => {
+  const color = TONE_COLOR[LANE_TONE[item.group]];
   return openCard(
     VStack({ spacing: 5, alignment: 'leading' }, [
       HStack({ spacing: 6 }, [
-        pill(laneLabel(item.group), color),
-        ...(showAgent ? [pill(entry.name, entry.colors?.primary ?? PURPLE)] : []),
+        pill(LANE_LABEL[item.group], color),
         Spacer({ minLength: 0 }),
         Text(() => nextWords(item)).font(10).color('tertiary').fixedSize('horizontal'),
         HStack({ spacing: 0 }, [
@@ -112,25 +100,18 @@ const startCard = (entry: HomeEntry) => {
   );
 };
 
-/** The agents in `scope` (one, or every joined one) that have a responsibility on duty or paused. */
-export const hasHeartbeats = (scope: () => string | undefined): boolean => {
-  const home = scope();
-  return Object.values(DATA.homes).some(
-    (entry) => entry.schema === SCHEMA && (!home || entry.home === home) && (entry.responsibilities ?? []).length > 0
-  );
-};
+/** Whether the agent at `home` has a responsibility on duty or paused. */
+export const hasHeartbeats = (home: string): boolean =>
+  Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && entry.home === home && (entry.responsibilities ?? []).length > 0);
 
 /**
- * The Manager's heartbeats shelf: every responsibility on duty or paused for the agent `scope` names (or every joined
- * one), each card open, what's next first, narrowed by what's typed in the search row. A button types
- * `/heartbeat responsibilities <verb> <name>` into that agent's heartbeat.
+ * The Manager's heartbeats shelf: every responsibility on duty or paused for the agent `scope` names, each card open,
+ * what's next first, narrowed by what's typed in the search row. A button types `/heartbeat responsibilities <verb>
+ * <name>` into that agent's heartbeat.
  */
 export const heartbeatsShelf = (scope: () => string | undefined) => (query: () => string) => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
-  const inScope = computed(() => {
-    const home = scope();
-    return home ? entries.filter((entry) => entry.home === home) : entries;
-  });
+  const inScope = computed(() => entries.filter((entry) => entry.home === scope()));
   const stopped = computed(() =>
     inScope().filter((entry) => (entry.responsibilities ?? []).some((item) => !item.isPaused) && heartbeatRoute(entry.heartbeat) === null)
   );
@@ -140,11 +121,10 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
       .filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line))
       .toSorted(byNext)
   );
-  const showAgent = computed(() => new Set(placed().map(({ entry }) => entry.home)).size > 1);
   // The same gaps as the sessions under the same search row: ten above the first card, four between cards.
   return VStack({ spacing: 4 }, [
     ForEach({ items: stopped, key: (entry) => `${entry.home}#start` }, (one) => startCard(one())),
-    ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card(one(), showAgent())),
+    ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card(one())),
     Text(() => (placed().length ? '' : query().trim() ? 'No matching heartbeats.' : 'No heartbeats on duty.'))
       .font(11)
       .color('tertiary')

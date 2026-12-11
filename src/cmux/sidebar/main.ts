@@ -89,7 +89,7 @@ const app = () => {
         toolIcon('square.grid.3x3', 'Dashboard', () => cmux('browser.tab.new', { url: `${dashboard}#today` })),
         ...(roadmap ? [toolIcon('map', 'Roadmap', () => cmux('browser.tab.new', { url: roadmap }))] : []),
         ...folderButton(folder),
-        ...(hasHeartbeats(() => item().path) ? [shelfSwitch(shelf)] : [])
+        ...(hasHeartbeats(item().path) ? [shelfSwitch(shelf)] : [])
       ]).fixedSize();
     });
 

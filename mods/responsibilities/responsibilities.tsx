@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, On } from 'claude-code';
 
-import { LANE_LABEL, LANE_ORDER, RUNNING_LANES, type Group } from '../shared/lanes';
+import { LANE_LABEL, LANE_ORDER, LANE_TONE, RUNNING_LANES, type Group, type Tone } from '../shared/lanes';
 import { armDue } from '../heartbeat/responsibilities';
 import { cliArgv, cliError } from '../shared/cli';
 import type { PaneCard, ResponsibilityPane } from '../types';
@@ -292,14 +292,14 @@ export const registerResponsibilities = (on: On): void => {
   });
 };
 
-const laneColor = (group: Group): 'red' | 'yellow' | 'green' | undefined =>
-  group === 'needs-you' || group === 'error'
-    ? 'red'
-    : group === 'waiting' || group === 'paused'
-      ? 'yellow'
-      : group === 'running' || group === 'active' || group === 'pilot'
-        ? 'green'
-        : undefined;
+const TONE_COLOR: Readonly<Record<Tone, 'red' | 'yellow' | 'blue' | 'green' | undefined>> = {
+  bad: 'red',
+  warn: 'yellow',
+  run: 'blue',
+  good: 'green',
+  quiet: undefined
+};
+const laneColor = (group: Group) => TONE_COLOR[LANE_TONE[group]];
 
 const outcomeColor = (outcome: string): 'red' | 'yellow' | 'green' | undefined =>
   outcome === 'changed' ? 'green' : outcome === 'waiting' ? 'yellow' : outcome === 'needs-you' || outcome === 'error' ? 'red' : undefined;
