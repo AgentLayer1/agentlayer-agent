@@ -102,7 +102,7 @@ Groups:
   compile                           Knowledge-compile state (synthesis runs in Claude Code, not here)
   knowledge                         Wiki maintenance (lint)
   notices                           What to nudge the operator about (upgrade, sync) as JSON; \`notices record <id> --outcome=acted|snoozed\` logs what they did
-  heartbeat                         The home's clock and its runs: tick, status, emit, bind, release, off
+  heartbeat                         The home's clock and its runs: tick, status, emit
   messages                          What the agent surfaced on its own, proposals and notes alike: decide
   notes                             What the agent found and sent on its own, at most three a day: list
   proposals                         Sessions the agent proposes: list
@@ -240,10 +240,6 @@ Responsibility commands:
 Heartbeat commands:
   heartbeat tick                    One heartbeat: decide, start what may start, write the book and the view (cron or the runner tab; the runner pipes what it saw on stdin)
   heartbeat status [--json]         The heartbeat's view, built now: its health, the runner, what runs and waits, what comes next, today's counts
-  heartbeat bind --owner=<token> [--every=<duration>]
-                                    Make the session holding that token the heartbeat (/heartbeat passes its own), waking every 55m unless set (15m, 2h)
-  heartbeat release --owner=<token> End that session's heartbeat, if that token still holds it
-  heartbeat off                     No heartbeat
   heartbeat emit <kind> [--job=<name>] [--data key=value ...]
                                     Put an event in the heartbeat's inbox (.state/inbox/): a job whose on: matches the kind, or the one --job names, runs
 

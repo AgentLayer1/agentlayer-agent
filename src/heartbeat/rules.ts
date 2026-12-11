@@ -1,5 +1,4 @@
 import { isoMs } from '@/shared/date';
-import type { Heartbeat } from './ledger';
 
 /**
  * The heartbeat's interval when none is set: inside the prompt cache's hour, so a wake reads the cache.
@@ -71,9 +70,3 @@ export const refreshReason = (lastAt: string, now: Date, backlog: Backlog): stri
   }
   return minutes >= REFRESH_EVERY_HOURS * 60 ? (lastAt ? `${REFRESH_EVERY_HOURS}h since the last refresh` : 'never refreshed') : '';
 };
-
-/**
- * The heartbeat once `owner` leaves: none while it still holds it, so a session that exits never clears a newer one.
- */
-export const released = (beat: Heartbeat | null, owner: string): Heartbeat | null =>
-  beat?.owner === owner ? null : beat;

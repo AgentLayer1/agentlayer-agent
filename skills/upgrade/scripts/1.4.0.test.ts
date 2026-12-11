@@ -273,6 +273,15 @@ describe('1.4.0 migration', () => {
     expect(run(makeHome(OLD_HOME)).report.pruned).toEqual([]);
   });
 
+  test("the 1.3 heartbeat binding is deleted and reported, so a tab still bound to it stands down", () => {
+    const home = makeHome({ ...OLD_HOME, '.state/heartbeat.json': JSON.stringify({ owner: 's-1@1', everyMinutes: 55, places: [] }) });
+    const { code, report } = run(home);
+    expect(code).toBe(0);
+    expect(report.deleted).toContain('.state/heartbeat.json');
+    expect(has(home, '.state/heartbeat.json')).toBe(false);
+    expect(run(home).report.deleted).toEqual([]);
+  });
+
   test("a home whose version.json names another plugin is refused", () => {
     const home = makeHome({ ...OLD_HOME, '.state/version.json': JSON.stringify({ plugin: 'acme-agent' }) });
     const { code, report } = run(home);

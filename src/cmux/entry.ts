@@ -1,6 +1,6 @@
 import { extname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { placeOf, readHeartbeat, type Heartbeat } from '@/heartbeat/ledger';
+import { readRunner, runnerTab, type RunnerFile } from '@/heartbeat/view';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
@@ -68,7 +68,7 @@ const reportItem = (home: string, report: WorkReport): ReportItem => {
 export interface HomeState {
   proposals: ProposalLedger;
   notes: NoteLedger;
-  heartbeat: Heartbeat | null;
+  heartbeat: RunnerFile | null;
   recent: RecentFile[];
   responsibilities: ResponsibilityCard[];
 }
@@ -76,7 +76,7 @@ export interface HomeState {
 export const readHomeState = (): HomeState => ({
   proposals: readProposalLedger(),
   notes: readNotes(),
-  heartbeat: readHeartbeat(),
+  heartbeat: readRunner(),
   recent: readRecentFiles(),
   responsibilities: gatherCards(cachedRootsSync())
 });
@@ -126,9 +126,9 @@ const recentItems = (home: string, work: Work, files: readonly RecentFile[]): Re
   });
 };
 
-// The heartbeat's cmux tab, where the sidebar's buttons type; null when it isn't a cmux session.
-const heartbeatPlace = (heartbeat: Heartbeat | null): HeartbeatPlace | null => {
-  const place = placeOf(heartbeat, 'cmux');
+// The runner's cmux tab, where the sidebar's buttons type; null when no runner holds the lock from a cmux tab.
+const heartbeatPlace = (heartbeat: RunnerFile | null): HeartbeatPlace | null => {
+  const place = runnerTab(heartbeat);
   return place ? { surfaceId: place.surfaceId, workspaceId: place.workspaceId } : null;
 };
 

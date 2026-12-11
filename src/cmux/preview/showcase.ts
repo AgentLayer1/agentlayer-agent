@@ -5,7 +5,7 @@
  * groups and workspaces both come from AGENTS, so the two sides of a screenshot tell one story.
  */
 import { join } from 'node:path';
-import type { Heartbeat } from '@/heartbeat/ledger';
+import type { RunnerFile } from '@/heartbeat/view';
 import type { ProposalLedger } from '@/proposals/ledger';
 import type { HomeState } from '../entry';
 import { parseGoals } from '@/work/goals';
@@ -466,10 +466,14 @@ const SHOWCASE_OPPI_LEDGER: ProposalLedger = {
   ]
 };
 
-const SHOWCASE_OPPI_HEARTBEAT: Heartbeat = {
-  owner: 'oppi-heartbeat',
-  everyMinutes: 55,
-  places: [{ adapter: 'cmux', surfaceId: 'w-oppi-morning-brief-surface', workspaceId: 'w-oppi' }]
+const SHOWCASE_OPPI_HEARTBEAT: RunnerFile = {
+  token: 'oppi-heartbeat',
+  session: 'oppi-heartbeat-session',
+  title: 'oppi-heartbeat',
+  since: '2026-11-09T08:00:00Z',
+  beatAt: '2026-11-09T09:59:00Z',
+  every: 55,
+  place: { cmux: { surfaceId: 'w-oppi-morning-brief-surface', workspaceId: 'w-oppi' } }
 };
 
 export const SHOWCASE_OPPI_STATE: Partial<HomeState> = {
@@ -505,10 +509,14 @@ const SHOWCASE_NOVA_LEDGER: ProposalLedger = {
   ]
 };
 
-const SHOWCASE_NOVA_HEARTBEAT: Heartbeat = {
-  owner: 'nova-heartbeat',
-  everyMinutes: 55,
-  places: [{ adapter: 'cmux', surfaceId: 'w-nova-month-end-surface', workspaceId: 'w-nova' }]
+const SHOWCASE_NOVA_HEARTBEAT: RunnerFile = {
+  token: 'nova-heartbeat',
+  session: 'nova-heartbeat-session',
+  title: 'nova-heartbeat',
+  since: '2026-11-09T08:00:00Z',
+  beatAt: '2026-11-09T09:59:00Z',
+  every: 55,
+  place: { cmux: { surfaceId: 'w-nova-month-end-surface', workspaceId: 'w-nova' } }
 };
 
 export const SHOWCASE_NOVA_STATE: Partial<HomeState> = {

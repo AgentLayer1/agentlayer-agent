@@ -132,96 +132,69 @@ export interface ReportRow {
   title?: string;
 }
 
-/** One tick of the heartbeat as its band shows it; repeats of one skip fold into a single event. */
-export interface HeartbeatEvent {
-  at: number;
-  kind: 'refresh' | 'notes' | 'skip' | 'stopped' | 'responsibility';
-  /** For a responsibility: running, or how its run ended (quiet, changed, waiting, needs-you, error). */
-  outcome?: string;
-  /** A run's closing line, a skip's reason, or what stopped. */
-  text: string;
-  /** For a scouting run, how many notes it sent. */
-  sent?: number;
-  /** How many skips this one stands for, and when the first was; absent for one. */
-  count?: number;
-  since?: number;
+/** How a run may use the shell: not at all, its declared prefixes (plus read-only git and granted commits), or the engine's own check. */
+export type Shell = 'none' | 'declared' | 'engine';
+
+/** What the guard holds a run, and every agent it starts, to, as `heartbeat tick` hands it (src/responsibilities/rules.ts). */
+export interface Policy {
+  tools: string[];
+  shell: Shell;
+  commands: string[];
+  writes: string[];
+  grants: string[];
+  worktrees: string[];
+  /** Set for the web scout: its calls that leave the machine carry no email and none of these names. */
+  privateNames?: string[];
+  answersDialogs: boolean;
+  proposesAs?: string;
 }
 
-/** The heartbeat session's own bookkeeping, and the token it is the heartbeat by. */
-export interface HeartbeatClock {
-  owner: string;
-  /** Set while this process is the home's heartbeat, which is when its band shows. */
-  isHeartbeat?: boolean;
-  everyMinutes?: number;
-  /** When the clock ticks next, epoch ms. */
-  nextAt?: number;
-  /** The home's timezone, which the band's times are read in. */
-  zone?: string;
-  /** How many proposals showed at the last tick. */
-  showing?: number;
-  /** The local day the last notes went out, how many had gone out that day, and the day's cap. */
-  notesDay?: string;
-  notesSent?: number;
-  notesCap?: number;
-  /** How many notes the scouting run under way has sent so far. */
-  notesThisWake?: number;
-  /** When a sync or brain refresh last ran, epoch ms; 0 when never. */
-  refreshedAt?: number;
-  /** The latest ticks, newest first. */
-  log?: HeartbeatEvent[];
-}
-
-/** A registered responsibility agent's rules, as `responsibility agents` gave them. */
-export interface AgentRules {
+/** An agent the runner registers before spawning a run in it. */
+export interface AgentDef {
   name: string;
-  agentName: string;
   description: string;
   prompt: string;
   tools: string[];
   model?: string;
-  omitClaudeMd: boolean;
-  commands: string[];
-  grants: string[];
-  writeRoots: string[];
-  /** Worktrees its earlier runs made and left, which a run may keep working in. */
-  worktrees: string[];
-  /** The heartbeat's own job it is, when it is one. */
-  handler?: string;
-  timeoutMinutes: number;
+  omitClaudeMd?: boolean;
 }
 
-/** The responsibility run under way: one at a time. */
-export interface ResponsibilityRun {
+/** One run the tick handed this runner: its agent, its brief until an agent took it, and its policy. */
+export interface Run {
   id: string;
-  name: string;
-  /** The heartbeat's own job this run does (its guard and its end are code's), absent for a responsibility's. */
-  profile?: 'brain' | 'scout';
-  /** A responsibility file's handler, for the heartbeat's own jobs: such a run goes beside a responsibility's. */
-  handler?: string;
-  /** The heartbeat agent a refresh or scouting run spawned, which decides its tools. */
-  agent?: string;
-  /** Names from the operator's private folders the scout's outbound calls may not carry. */
-  privateNames?: string[];
-  /** Why a brain refresh started, as the status counted it ("2 inbox captures"). */
-  why?: string;
-  since: number;
-  timeoutMs: number;
-  /** Its own worktrees, the earlier runs' and those it makes with setup_worktree; its writes and grant-allowed commits
-   *  may land there, and it may remove them. */
-  worktrees: string[];
-  /** The report it handed back, whole; its last line is its outcome. */
-  answer?: string;
+  job: string;
+  trigger: string;
+  startedAt: string;
+  deadlineAt: string;
+  runner: string;
+  agentId?: string;
+  agent: { type: string; register?: AgentDef };
+  prompt?: string;
+  policy: Policy;
 }
 
-/** The heartbeat's responsibility runner, in session state. */
-export interface RunnerState {
-  /** Registered agents' rules, by engine agent type (`<plugin>:resp-<name>`). */
-  agents: Record<string, AgentRules>;
-  /** The runs under way, by name: one responsibility's at a time, beside the heartbeat's own. */
-  runs: Record<string, ResponsibilityRun>;
-  /** Every agent a run started, any depth, to the run it belongs to. */
+/** `heartbeat tick`'s answer (src/heartbeat/tick.ts). */
+export interface Answer {
+  runner: boolean;
+  runs: Run[];
+  nextAt: string;
+}
+
+/** The runner tab's own session state: the token its process runs by, what it is now, and the tick's last answer. */
+export interface RunnerTab {
+  /** The token this process is the runner by, kept across a module reload; '' before /heartbeat. */
+  token: string;
+  /** Whether this tab is the runner, stood down (another took the lock, or it was lost), or neither. */
+  role: 'none' | 'runner' | 'stood-down';
+  answer: Answer | null;
+  /** When the last pulse ran, epoch ms, so the band redraws each minute. */
+  pulsedAt: number;
+}
+
+/** What the guard remembers of the runs' agents: each agent a run started, and the agents of runs that ended. */
+export interface GuardState {
+  /** An agent a run started, at any depth, to the agent of the run it belongs to. */
   lineage: Record<string, string>;
-  /** Runs that ended: their agents, resumed later, are refused every tool. */
   ended: string[];
 }
 
@@ -248,45 +221,6 @@ export interface TaskCard {
   href: string;
 }
 
-/** One responsibility as `responsibility list --json` prints it, as far as the pane reads it. */
-export interface PaneCard {
-  name: string;
-  title: string;
-  /** A lane of `mods/shared/lanes.ts`, spelled out: this contract imports nothing. */
-  group: 'needs-you' | 'error' | 'waiting' | 'running' | 'active' | 'pilot' | 'proposed' | 'paused' | 'retired' | 'invalid';
-  dot: string;
-  line: string;
-  nextDueAt?: string;
-  lastRunAt?: string;
-  waitingSince?: string;
-  runningSince?: string;
-  owns?: string;
-  doneWhen?: string;
-  schedule?: string;
-  scheduleText?: string;
-  engage?: string;
-  review?: string;
-  handler?: string;
-  tools: string[];
-  commands: string[];
-  grants: string[];
-  history: { at: string; outcome: string; line: string; report?: string }[];
-  files: string[];
-}
-
-/** The responsibilities pane (/heartbeat responsibilities): the cards it last read, the one shown ('' for the list), and a line it says. */
-export interface ResponsibilityPane {
-  card: string;
-  cards: PaneCard[];
-  /** The files the cards were read from, by name and time, when they were read. */
-  stamp: string;
-  note: string;
-  /** Whether the card shows its tools, commands, grants and files. */
-  details: boolean;
-  /** The line that says whether a heartbeat runs these. */
-  beat: string;
-}
-
 declare module 'claude-code' {
   interface PluginState {
     agentlayer: {
@@ -300,10 +234,8 @@ declare module 'claude-code' {
       notices: Notice[];
       noticeActing: NoticeActing | null;
       queue: Queue;
-      heartbeat: HeartbeatClock;
-      heartbeatRedraw: number;
-      responsibilities: RunnerState;
-      responsibilityPane: ResponsibilityPane;
+      heartbeat: RunnerTab;
+      guard: GuardState;
       needsSetup: boolean;
       taskCard: TaskCard | null;
     };

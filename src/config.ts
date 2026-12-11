@@ -308,10 +308,6 @@ export const FILES = {
   get NOTES() {
     return resolve(ledgerRoot(), 'notes.json');
   },
-  /** The session that keeps the home's work coming, absent when there is none (heartbeat/ledger.ts). */
-  get HEARTBEAT() {
-    return resolve(dataRoot(), 'heartbeat.json');
-  },
   /** The runner tab's lock and beat: which Claude Code tab runs the model work, written only by that tab's mod. */
   get RUNNER() {
     return resolve(liveRoot(), 'runner.json');

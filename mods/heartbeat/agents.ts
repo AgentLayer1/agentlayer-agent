@@ -56,12 +56,10 @@ export const brainRefreshAgent = (plugin: string) => ({
 });
 
 /**
- * The heartbeat's agents by name, each with what its spawn is described as.
+ * The heartbeat's agents by name, each with what it does.
  */
 export const HEARTBEAT_AGENTS = {
   scout: 'Scout the web for notes',
   'home-lens': 'Scout the home for notes',
   'brain-refresh': 'Refresh the brain'
 } as const;
-
-export type HeartbeatAgent = keyof typeof HEARTBEAT_AGENTS;

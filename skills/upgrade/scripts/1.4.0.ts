@@ -321,6 +321,16 @@ const movePrompts: Step = () => {
   return report;
 };
 
+// The 1.3 binding gone, a tab still bound to it stands down at its next tick, and /heartbeat takes the runner lock.
+const endOldBinding: Step = () => {
+  const binding = join(STATE, 'heartbeat.json');
+  if (!existsSync(binding)) {
+    return {};
+  }
+  rmSync(binding, { force: true });
+  return { deleted: [rel(binding)] };
+};
+
 const deleteJunk: Step = () => {
   const config = join(STATE, 'config');
   const junk = [
@@ -476,6 +486,7 @@ const backUp = (): string => {
 };
 
 const STEPS: readonly Step[] = [
+  endOldBinding,
   mergeDecks,
   deleteDerived,
   moveCapture,

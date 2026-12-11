@@ -2,8 +2,7 @@ import { mock } from 'claude-code/testing';
 import type { Engine, MockClock } from 'claude-code/testing';
 import type { AgentInfo, FsStat, On, ProcessRunResult } from 'claude-code';
 
-import type { HeartbeatStatus, NotesBrief } from '../heartbeat/beat';
-import type { Notice } from '../types';
+import type { Answer, Notice } from '../types';
 
 /**
  * The plugin's name and its MCP server's key as the manifest gives them, which a test has no
@@ -58,28 +57,6 @@ export interface FakeMachine {
   toolText: Record<string, string>;
   fsCalls: string[];
   notices: Notice[];
-  /** What `heartbeat status --json` is made from: the heartbeat, how many proposals show, and the brain. */
-  status: {
-    showing: number;
-    heartbeat: HeartbeatStatus['heartbeat'];
-    refreshedAt?: string;
-    refreshDue?: boolean;
-    refreshWhy?: string;
-  };
-  /** The notes room the status reports; unset, there is none and no scouting runs. */
-  notesRoom?: number;
-  /** False when the home hasn't turned scouting on (`AGENT_NOTES_SCOUT=true`); unset here, it is on. */
-  notesScout?: boolean;
-  /** False when the home has no usable `knowledge/public.md`, so only home lenses run; unset, it has one. */
-  notesWeb?: boolean;
-  /** What `notes brief --json` answers; unset, the brain lens, which runs in the home lens agent. */
-  notesBrief?: NotesBrief;
-  /** Why the tasks job's brief says nothing changed, skipping its run; unset, it always has something to read. */
-  tasksSkip?: string;
-  /** What `responsibility list --json` prints, and when the ledger's folder and the home's job files last changed. */
-  paneCards?: unknown[];
-  ledgerChangedAt?: number;
-  jobsChangedAt?: number;
   toasts: string[];
   /** Panes opened, by id. */
   panes: string[];
@@ -115,43 +92,35 @@ export interface FakeMachine {
   mtimes: Record<string, number>;
   /** What `$.session.info()` names as this conversation's transcript; '' for a session that keeps none. */
   transcriptPath: string;
-  /** The last write to each other session's transcript in the home's folder; left unset, one written just now. */
-  transcripts?: Record<string, number>;
-  /** The tail of a transcript by its file name; one without a tail here can't be read, so its write time stands. */
-  tails?: Record<string, string>;
-  /** What `responsibility agents` and `responsibility due` answer; left unset, nothing is registered or due. */
-  responsibilities?: { agents: unknown[]; due: unknown };
+  /** Each file's version, as `$.fs.stat` answers it and `ifVersion` compares it; a file not listed stands at 1. */
+  versions: Record<string, number>;
+  /** What `heartbeat tick` answers for what the runner saw, scripted by a test; left unset, no runs and the next tick in 5 minutes. */
+  tick?: (seen: SeenSent) => Answer;
+  /** What each `heartbeat tick` was handed on stdin. */
+  ticks: SeenSent[];
+  /** Called as a file is about to be written, so a test can have another tab write it first. */
+  onWrite?: (path: string) => void;
 }
 
-/** The shipped tasks job as the CLI lists it for registering, the run each wake starts. */
-export const TASKS_AGENT = {
-  name: 'tasks',
-  agentName: 'resp-tasks',
-  description: 'Responsibility: Keep the tasks moving.',
-  prompt: 'You are a responsibility run.',
-  tools: ['Read', 'Edit'],
-  omitClaudeMd: false,
-  commands: [],
-  grants: [],
-  writeRoots: [`${HOME}/projects/TASKS.md`],
-  worktrees: [],
-  handler: 'tasks',
-  timeoutMinutes: 15
-};
-
-/** The shipped scout job: never spawned itself, its being registered is what lets scouting run. */
-export const SCOUT_AGENT = { ...TASKS_AGENT, name: 'scout', agentName: 'resp-scout', description: 'Responsibility: Scout for notes.', handler: 'scout', writeRoots: [] };
+/** What the runner hands `heartbeat tick` on stdin, as the CLI's `Seen` reads it. */
+export interface SeenSent {
+  token: string;
+  agents: string[];
+  attached: { runId: string; agentId: string }[];
+  ended: { agentId: string; reason: string; answer: string }[];
+  worktrees: { agentId: string; path: string }[];
+  workspaces: string[];
+}
 
 export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   files: {
     [`${HOME}/IDENTITY.md`]: '- **Name:** Ada\n- **Emoji:** 🦊\n',
     [`${HOME}/.data/cadence.json`]: JSON.stringify({ sync: '2026-03-06T09:00:00+08:00' }),
-    [`${HOME}/.state/version.json`]: JSON.stringify({ plugin: PLUGIN })
+    [`${HOME}/.state/version.json`]: JSON.stringify({ plugin: PLUGIN }),
+    [`${HOME}/.state/ledger/layout.json`]: JSON.stringify({ layout: 2 })
   },
   folders: [],
   links: {},
-  // The heartbeat's wake runs the shipped tasks job.
-  responsibilities: { agents: [TASKS_AGENT, SCOUT_AGENT], due: { due: [], nextAt: null, skipped: [] } },
   compilePending: { sessions: 3, feedback: 1, inbox: 0 },
   taskScan: { overdue: 7, stale: 12, dueSoon: 2 },
   brainStale: 12,
@@ -162,7 +131,6 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   toolText: {},
   fsCalls: [],
   notices: [],
-  status: { showing: 0, heartbeat: null },
   toasts: [],
   panes: [],
   copied: [],
@@ -181,6 +149,8 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   shellWrites: {},
   mtimes: {},
   transcriptPath: `${PROJECTS}/session-1.jsonl`,
+  versions: {},
+  ticks: [],
   ...overrides
 });
 
@@ -188,8 +158,8 @@ const ran = (exitCode: number, stdout: string, stderr = ''): { value: ProcessRun
   value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false }
 });
 
-const stat = (kind: FsStat['kind'], mtimeMs = 0): { value: FsStat } => ({
-  value: { kind, size: 0, mtimeMs, isLink: false }
+const stat = (kind: FsStat['kind'], mtimeMs = 0, version = 1): { value: FsStat } => ({
+  value: { kind, size: 0, mtimeMs, isLink: false, version }
 });
 
 // A real filesystem resolves '.' and '..' segments, so the fake does too.
@@ -201,12 +171,6 @@ const resolved = (path: string): string =>
     .join('/')}`;
 
 const items = (length: number): string[] => Array.from({ length }, (_unused, index) => `item-${index}`);
-
-// As the CLI decides it: something to compile, and an hour since the last refresh.
-const refreshDueNow = (host: FakeMachine, backlog: number, now: number): boolean =>
-  host.status.refreshDue === true &&
-  backlog > 0 &&
-  (!host.status.refreshedAt || now - Date.parse(host.status.refreshedAt) >= 60 * 60_000);
 
 const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string): { value: ProcessRunResult } => {
   if (host.failing.includes(args)) {
@@ -257,43 +221,10 @@ const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string)
       })
     );
   }
-  if (args.startsWith('notes brief --json')) {
-    return ran(0, JSON.stringify(host.notesBrief ?? { lens: 'brain', agent: 'home-lens', prompt: 'Lens: brain.' }));
-  }
-  if (args.startsWith('heartbeat brief --kind=refresh')) {
-    return ran(0, JSON.stringify({ kind: 'refresh', prompt: 'Refresh the brain.' }));
-  }
-  if (args.startsWith('heartbeat status --json')) {
-    const { showing, heartbeat, refreshedAt = '' } = host.status;
-    // As the CLI decides it: a refresh is due only with something to compile, and a backlog it can't read holds it.
-    const backlog = host.failing.includes('compile status') ? 0 : Object.values(host.compilePending).reduce((sum, count) => sum + count, 0);
-    const refreshDue = refreshDueNow(host, backlog, now);
-    const notes = { cap: 3, room: host.notesRoom ?? 0, today: 3 - (host.notesRoom ?? 0), scout: host.notesScout ?? true, web: host.notesWeb ?? true };
-    return ran(
-      0,
-      JSON.stringify({
-        heartbeat,
-        timezone: 'Asia/Kuala_Lumpur',
-        refreshedAt,
-        refreshDue,
-        refreshWhy: refreshDue ? host.status.refreshWhy ?? `${backlog} to compile` : '',
-        proposals: { showing },
-        notes
-      })
-    );
-  }
-  // The CLI's heartbeat binding, kept so a test sees the owner and interval it was given.
-  const binding = /^heartbeat bind --owner=(\S+)(?: --every=(\d+)\s*(h|m))?/.exec(args);
-  if (binding) {
-    const minutes = Number(binding[2] ?? 55) * (binding[3] === 'h' ? 60 : 1);
-    host.status.heartbeat = { owner: binding[1] ?? '', everyMinutes: minutes };
-  }
-  if (args === 'heartbeat off') {
-    host.status.heartbeat = null;
-  }
-  const release = /^heartbeat release --owner=(\S+)$/.exec(args);
-  if (release && host.status.heartbeat?.owner === release[1]) {
-    host.status.heartbeat = null;
+  if (args === 'heartbeat tick') {
+    const seen: SeenSent = JSON.parse(stdin ?? '{}');
+    host.ticks.push(seen);
+    return ran(0, JSON.stringify(host.tick?.(seen) ?? { runner: true, runs: [], nextAt: new Date(now + 5 * 60_000).toISOString() }));
   }
   if (/^(heartbeat|proposals|messages) /.test(args)) {
     return ran(0, `ran ${args}`);
@@ -303,45 +234,6 @@ const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string)
   }
   if (args.startsWith('capture')) {
     return ran(0, JSON.stringify({ ok: true, relPath: 'knowledge/raw/inbox/fixture.md', duplicate: false }));
-  }
-  if (args === 'responsibility list --json') {
-    return ran(0, JSON.stringify(host.paneCards ?? []));
-  }
-  const paneVerb = /^responsibility (run|pause|resume) (\S+)$/.exec(args);
-  if (paneVerb) {
-    const [, asked, name] = paneVerb;
-    return ran(0, asked === 'run' ? `Asked the heartbeat to run ${name}; it starts at its next tick.` : `${name} is ${asked === 'pause' ? 'paused' : 'active'}.`);
-  }
-  if (host.responsibilities && args === 'responsibility agents') {
-    return ran(0, JSON.stringify(host.responsibilities.agents));
-  }
-  // As the CLI: a caller that doesn't hold the heartbeat is told so, and nothing is planned.
-  const dueFor = /^responsibility due(?: --owner=(\S*))?$/.exec(args);
-  if (host.responsibilities && dueFor) {
-    if (dueFor[1] !== undefined && host.status.heartbeat?.owner !== dueFor[1]) {
-      return ran(0, JSON.stringify({ owner: false }));
-    }
-    const due = host.responsibilities.due;
-    return ran(0, JSON.stringify(typeof due === 'object' ? due : {}));
-  }
-  if (host.responsibilities && args.startsWith('responsibility brief ')) {
-    const name = args.slice('responsibility brief '.length).split(' ')[0];
-    // As the CLI: a brief asked by a heartbeat that no longer holds the home is refused.
-    const owner = /--owner=(\S+)/.exec(args)?.[1];
-    if (owner !== undefined && host.status.heartbeat?.owner !== owner) {
-      return ran(0, JSON.stringify({ owner: false }));
-    }
-    // The tasks job's gate, as the CLI keeps it: unchanged since its last run means no run, unless forced.
-    if (name === 'tasks' && host.tasksSkip && !args.includes('--force')) {
-      return ran(0, `skip: ${host.tasksSkip}`);
-    }
-    return ran(0, `The task for ${name}.`);
-  }
-  if (host.responsibilities && args.startsWith('responsibility ended ')) {
-    // The run's closing line, as the CLI reads it: `changed: …`, `quiet: …`, else the line whole.
-    const last = ((stdin ?? '').trim().split('\n').at(-1) ?? '').replace(/^[*_`]+|[*_`]+$/g, '');
-    const [, outcome = 'changed', line = last] = /^(quiet|changed|waiting|needs-you):\s*(.+)$/.exec(last) ?? [];
-    return ran(0, JSON.stringify({ outcome, line: line || 'ended' }));
   }
   return ran(0, JSON.stringify({ ok: true }));
 };
@@ -358,33 +250,34 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   on('session.root', () => ({ value: host.root }));
   on('session.id', () => ({ value: host.sessionId }));
   on('session.info', () => ({ value: { transcriptPath: host.transcriptPath } }));
-  // This conversation's own transcript and a subagent folder ride along, as in a real project folder.
-  on('fs.list', (_$, e) => {
-    if (e.path.endsWith('/.state/ledger')) {
-      return { value: [{ name: 'jobs.json', kind: 'file' as const, size: 1, mtimeMs: host.ledgerChangedAt ?? 0, isLink: false }] };
+  // The files directly in a folder, as the home holds them.
+  on('fs.list', (_$, e) => ({
+    value: Object.keys(host.files)
+      .filter((path) => path.startsWith(`${e.path}/`) && !path.slice(e.path.length + 1).includes('/'))
+      .map((path) => ({ name: path.slice(e.path.length + 1), kind: 'file' as const, size: 1, mtimeMs: host.mtimes[path] ?? 0, isLink: false }))
+  }));
+  on('fs.exists', (_$, e) => ({ value: host.files[resolved(e.path)] !== undefined || host.folders.includes(resolved(e.path)) }));
+  // Each write moves a file to a new version; one given `ifVersion` lands only while the file stands at it (0: absent).
+  on('fs.write', (_$, e) => {
+    const path = resolved(e.path);
+    host.onWrite?.(path);
+    const current = host.files[path] === undefined ? 0 : (host.versions[path] ?? 1);
+    if (e.ifVersion !== undefined && e.ifVersion !== current) {
+      return { value: { isSet: false, version: current } };
     }
-    if (e.path.endsWith('/extensions/responsibilities')) {
-      return { value: [{ name: 'my-prs.md', kind: 'file' as const, size: 1, mtimeMs: host.jobsChangedAt ?? 0, isLink: false }] };
+    host.files[path] = e.text;
+    host.versions[path] = Math.max(1, current) + 1;
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: host.versions[path] ?? 0 } };
+  });
+  on('fs.remove', (_$, e) => {
+    const path = resolved(e.path);
+    const current = host.files[path] === undefined ? 0 : (host.versions[path] ?? 1);
+    if (e.ifVersion !== undefined && e.ifVersion !== current) {
+      return { value: { isDeleted: false, version: current } };
     }
-    if (e.path.endsWith('/.state')) {
-      return { value: host.status.heartbeat ? [{ name: 'heartbeat.json', kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false }] : [] };
-    }
-    if (e.path !== PROJECTS) {
-      throw new Error(`ENOENT ${e.path}`);
-    }
-    const others = Object.entries(host.transcripts ?? { 'session-9': clock.now() });
-    return {
-      value: [
-        ...[[host.sessionId, clock.now()] as const, ...others].map(([id, mtimeMs]) => ({
-          name: `${id}.jsonl`,
-          kind: 'file' as const,
-          size: 1,
-          mtimeMs,
-          isLink: false
-        })),
-        { name: 'session-9', kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false }
-      ]
-    };
+    delete host.files[path];
+    delete host.versions[path];
+    return { value: e.ifVersion === undefined ? undefined : { isDeleted: true, version: 0 } };
   });
   on('env.get', () => ({ value: USER_HOME }));
   on('settings.read', () => ({ value: { permissions: { additionalDirectories: [CODE, '~/granted'] } } }));
@@ -394,10 +287,6 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     host.cwd.push(e.init?.cwd);
     if (e.argv[1]?.endsWith('/brain-audit.ts')) {
       return ran(0, JSON.stringify({ counts: { staleTasks: host.brainStale, oldestWaiting: '2026-01-01' } }));
-    }
-    if (e.argv[0] === '/usr/bin/tail') {
-      const tail = host.tails?.[e.argv.at(-1)?.split('/').at(-1) ?? ''];
-      return tail === undefined ? ran(1, '', 'no such file') : ran(0, tail);
     }
     const args = e.argv.slice(2).join(' ');
     // A call hangs by its verb, whatever flags follow it.
@@ -421,7 +310,11 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
       (path, [link, target]) => (path === link || path.startsWith(`${link}/`) ? `${target}${path.slice(link.length)}` : path),
       resolved(e.path)
     );
-    const found = host.folders.includes(real) ? stat('dir') : host.files[real] !== undefined ? stat('file', host.mtimes[real]) : null;
+    const found = host.folders.includes(real)
+      ? stat('dir')
+      : host.files[real] !== undefined
+        ? stat('file', host.mtimes[real], host.versions[real] ?? 1)
+        : null;
     if (!found) {
       throw new Error(`ENOENT ${e.path}`);
     }
@@ -455,7 +348,9 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   });
   on('skill.prompt', (_$, e) => ({ text: e.text }));
   on('agent.spawn', (_$, e) => {
-    host.agents.push({ id: e.description, description: e.description, type: e.subagentType, status: 'running' });
+    // A plugin's own spawn reaches here as the Agent call it makes, its type spelled as that tool's input spells it.
+    const type: unknown = e.subagentType ?? Reflect.get(e, 'subagent_type');
+    host.agents.push({ id: e.description, description: e.description, type: String(type), status: 'running' });
     host.spawned.push({ description: e.description, prompt: e.prompt });
     return { model: 'fake', agentId: e.description };
   });

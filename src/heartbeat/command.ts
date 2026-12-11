@@ -1,12 +1,9 @@
-import { ALERT_ADAPTERS, LAUNCHERS, redrawHome } from '@/adapters';
-import { FILES, FOLDERS } from '@/config';
+import { ALERT_ADAPTERS, redrawHome } from '@/adapters';
+import { FILES } from '@/config';
 import { nowISO } from '@/shared/date';
 import { CLI_COMMAND } from '@/shared/naming';
-import { flagOf } from '@/shared/utils';
 import { existsSync } from 'node:fs';
 import { checkEvent, emitEvent, newEventId, type EventValue } from './inbox';
-import { readHeartbeat, writeHeartbeat } from './ledger';
-import { DEFAULT_EVERY_MINUTES, parseEvery, released } from './rules';
 import { oldLayout, parseSeen, tick, viewNow } from './tick';
 import { HEALTH, healthOf, readView, type HeartbeatView } from './view';
 
@@ -14,13 +11,8 @@ const USAGE = [
   `Usage: ${CLI_COMMAND} heartbeat <command>`,
   `  tick                                       One heartbeat: decide, start what may start, write the book and the view; a runner pipes what it saw on stdin`,
   `  status [--json]                            The heartbeat's view, built now: its health, the runner, what runs and waits, what comes next`,
-  `  bind --owner=<token> [--every=<duration>]  Make that session the heartbeat (every 55m unless set)`,
-  `  release --owner=<token>                    End that session's heartbeat, if it still holds it`,
-  `  off                                        No heartbeat`,
   `  emit <kind> [--job=<name>] [--data key=value ...]   Put an event in the heartbeat's inbox`
 ].join('\n');
-
-const publish = (): void => redrawHome(FOLDERS.HOME);
 
 const clock = (iso: string): string => nowISO(new Date(iso)).slice(11, 16);
 
@@ -54,42 +46,6 @@ const runTick = async (): Promise<number> => {
     console.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
-};
-
-const bind = (args: readonly string[]): number => {
-  const owner = flagOf(args, 'owner');
-  const every = flagOf(args, 'every');
-  const minutes = every ? parseEvery(every) : DEFAULT_EVERY_MINUTES;
-  if (!owner || minutes instanceof Error) {
-    console.error(minutes instanceof Error ? minutes.message : USAGE);
-    return 1;
-  }
-  const before = readHeartbeat();
-  const places = LAUNCHERS.map((launcher) => launcher.locate(process.env)).filter((place) => place !== null);
-  writeHeartbeat({ owner, places, everyMinutes: minutes });
-  publish();
-  const from =
-    before && before.owner !== owner
-      ? ' It replaced an earlier heartbeat; if that session is still open, it stops at its next tick.'
-      : '';
-  const warm = minutes > 60 ? ' Over an hour apart, each wake pays to load the context again.' : '';
-  console.log(`This session is the heartbeat now: it wakes every ${minutes} minutes to run the home's responsibilities.${from}${warm}`);
-  return 0;
-};
-
-const release = (args: readonly string[]): number => {
-  const owner = flagOf(args, 'owner');
-  if (!owner) {
-    console.error(USAGE);
-    return 1;
-  }
-  const before = readHeartbeat();
-  const after = released(before, owner);
-  if (after !== before) {
-    writeHeartbeat(after);
-    publish();
-  }
-  return 0;
 };
 
 // Each says why an event can't go in now, or null; the first that answers refuses it.
@@ -179,24 +135,11 @@ export const runHeartbeatCommand = (command: string | undefined, args: readonly 
   if (command === 'status') {
     return status(args);
   }
-  if (command === 'bind') {
-    return bind(args);
-  }
-  if (command === 'release') {
-    return release(args);
-  }
   if (command === 'tick') {
     return runTick();
   }
   if (command === 'emit') {
     return emit(args);
-  }
-  if (command === 'off') {
-    readHeartbeat();
-    writeHeartbeat(null);
-    publish();
-    console.log('No heartbeat now.');
-    return 0;
   }
   console.error(USAGE);
   return 1;

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { Heartbeat } from '@/heartbeat/ledger';
+import type { RunnerFile } from '@/heartbeat/view';
 import type { Proposal, ProposalLedger } from '@/proposals/ledger';
 import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
 import { validate, type Fields } from '@/responsibilities/schema';
@@ -225,10 +225,14 @@ const NOVA_LEDGER: ProposalLedger = {
   ]
 };
 
-const NOVA_HEARTBEAT: Heartbeat = {
-  owner: 'nova-heartbeat',
-  everyMinutes: 55,
-  places: [{ adapter: 'cmux', surfaceId: 'w-nova-s2-surface', workspaceId: 'w-nova' }]
+const NOVA_HEARTBEAT: RunnerFile = {
+  token: 'nova-heartbeat',
+  session: 'nova-heartbeat-session',
+  title: 'nova-heartbeat',
+  since: '2026-11-09T08:00:00Z',
+  beatAt: '2026-11-09T09:59:00Z',
+  every: 55,
+  place: { cmux: { surfaceId: 'w-nova-s2-surface', workspaceId: 'w-nova' } }
 };
 
 // A project's files carry its slug, the folder after projects/.

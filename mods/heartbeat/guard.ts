@@ -1,0 +1,401 @@
+import { atom, read, update } from 'claude-code';
+import type { EngineInterface, On } from 'claude-code';
+
+import { carriesEmail, carriesPrivateName } from '../shared/private-names';
+import { HEARTBEAT_AGENTS } from './agents';
+import { ENGINE_TOOLS, agentTool, isInside, leavesMachine } from './beat';
+import { SHELL } from './contract';
+import type { Policy, Run } from '../types';
+import { lockIsOurs, markGuardMissed, noteWorktree } from './runner';
+
+/**
+ * The guard over every run the runner started and everything those runs start: each held to the policy the tick's
+ * answer carries, and to the runner lock still being this tab's. It is the only thing that stops an agent, since the
+ * engine has no way to.
+ */
+
+// The engine reads an atom only through a handle declared in the file that reads it; runner.ts names these same atoms.
+const tab = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { token: '', role: 'none', answer: null, pulsedAt: 0 });
+const guard = atom({ plugin: 'agentlayer', key: 'guard' } as const, { lineage: {}, ended: [] });
+
+const PREFIX = 'resp-';
+// How many agents deep a run's lineage is followed through the engine's own list.
+const MAX_LINEAGE = 8;
+const ENDED_KEPT = 50;
+const NOT_OWN_TOOL = 'A responsibility runs only the tools its agreement allows.';
+const ENDED_RUN = 'This responsibility run has ended.';
+const ORPHANED_RUN = "The heartbeat lost this run's record (its session was cleared), so the run can't act; the next one starts afresh.";
+const LOCK_LOST = "This tab no longer holds the heartbeat's runner lock, so the runs it started stop here.";
+const WRITE_OUTSIDE = 'A responsibility writes only to its reports and scratch folders and the worktrees it made, never into a .git folder.';
+const COMMAND_REFUSED =
+  'A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git, and never pushes, merges, resets or rebases. A granted commit is `git -C <its worktree> -c core.hooksPath=/dev/null commit …`, so the repo\'s hooks don\'t run.';
+const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
+const NOT_OWN_WORKTREE = 'A responsibility removes only the worktrees it made.';
+const NOT_OWN_NAME = 'A responsibility proposes under its own name.';
+const HOST_TOOL_WRITES = "A responsibility's host tools only read; its writes go through Write and Edit, inside its own folders.";
+const OWN_TOOLS_ONLY = 'A heartbeat agent runs its own tools only.';
+const NO_EMAIL = "The scout's searches and fetches never carry an email address.";
+const NO_PRIVATE_NAME = "The scout's searches and fetches never carry a name from the operator's private folders.";
+const HOME_ONLY = 'The brain refresh writes inside the home only.';
+const NO_SHELL = 'A heartbeat agent without a shell runs no shell command.';
+const NEEDS_A_PERSON =
+  "A responsibility run can't wait for a person to approve this. Only its grants are approved for it; name what you needed in your report.";
+const COMMIT_GRANT = 'git-commit-in-worktree';
+const REVIEW_DRAFT_GRANT = 'github_review_draft';
+
+type Verdict = { decision: 'allow' | 'deny'; reason?: string };
+const allow: Verdict = { decision: 'allow' };
+const deny = (reason: string): Verdict => ({ decision: 'deny', reason });
+
+export function isResponsibilityType($: EngineInterface, type: string | undefined): boolean {
+  return typeof type === 'string' && type.startsWith(`${$.plugin.name}:${PREFIX}`);
+}
+
+export function isHeartbeatType($: EngineInterface, type: string): boolean {
+  return Object.keys(HEARTBEAT_AGENTS).some((name) => type === `${$.plugin.name}:${name}`);
+}
+
+// Spelled out so the host lists the matcher; `isResponsibilityType` holds it to this plugin's own agents.
+const RESPONSIBILITY_TYPE = /:resp-[a-z0-9-]+$/;
+
+const textField = (value: unknown, key: string): string | undefined => {
+  const field: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
+  return typeof field === 'string' ? field : undefined;
+};
+
+const commandOf = (input: unknown): string => (textField(input, 'command') ?? '').trim();
+
+const pathOf = (input: unknown): string => textField(input, 'file_path') ?? '';
+
+// Git runs in two shapes only, judged on the words the shell passes, never on the text: a read in a named repo, or a
+// granted add or commit in the run's own worktree. Reads write no ref, index or tree; the options that would write a
+// file or run a program from a repo's config are refused whatever the subcommand.
+const READ_VERBS: readonly string[] = ['log', 'diff', 'show', 'blame', 'status', 'merge-base', 'rev-parse', 'rev-list', 'range-diff', 'ls-files'];
+const WRITING_OPTION = /^--(output|no-index|ext-diff|textconv)\b/;
+// A commit runs the repo's hooks, scripts the run could have written itself, so a run's commit switches them off.
+const HOOKS_OFF = 'core.hooksPath=/dev/null';
+
+/**
+ * The words the shell passes for a command `chains` already let through: bare text and quoted text, nothing expanded.
+ */
+const wordsOf = (command: string): string[] =>
+  (command.match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g) ?? []).map((word) => word.replace(/'([^']*)'|"([^"]*)"/g, '$1$2'));
+// A run never writes git's own files: a hook, a config or a gitdir pointer would run or redirect what git does next.
+const DOT_GIT = /(^|\/)\.git(\/|$)/;
+// Tools that steer the run rather than act; anything else of the host's must say it only reads.
+const FLOW_TOOLS: readonly string[] = ['Agent', 'Skill', 'TodoWrite'];
+// How many folders deep a path is followed up before it counts as unplaceable.
+const MAX_DEPTH = 64;
+// A command is judged by its first words, so anything that could start a second one is refused outright:
+// a control character outside quotes, an expansion inside double quotes, or a quote left open.
+const CONTROL = /[;&|<>`$()\n\\]/;
+const EXPANDS = /[`$\\]/;
+
+const chains = (command: string): boolean =>
+  [...command].reduce<'none' | 'single' | 'double' | 'chain'>((quote, char) => {
+    if (quote === 'chain') {
+      return quote;
+    }
+    if (quote === 'single') {
+      return char === "'" ? 'none' : quote;
+    }
+    if (quote === 'double') {
+      return char === '"' ? 'none' : EXPANDS.test(char) ? 'chain' : quote;
+    }
+    return char === "'" ? 'single' : char === '"' ? 'double' : CONTROL.test(char) ? 'chain' : 'none';
+  }, 'none') !== 'none';
+
+/**
+ * Where a path really lands, through any symbolic link on the way, or undefined when it can't be placed: the path
+ * itself when it exists, else the deepest folder above it that does, resolved, plus the names below it. A link that
+ * leads nowhere, or a `..` below what exists, can't be placed.
+ */
+async function placed($: EngineInterface, path: string, depth = 0): Promise<string | undefined> {
+  if (!path.startsWith('/') || depth > MAX_DEPTH) {
+    return undefined;
+  }
+  // The engine answers a refused look with no realPath and rejects only for a path that isn't there.
+  const own = await $.fs.stat(path, { resolve: true }).catch(() => undefined);
+  if (own !== undefined) {
+    return own.realPath;
+  }
+  const cut = path.lastIndexOf('/');
+  const name = path.slice(cut + 1);
+  if (name === '' || name === '.' || name === '..') {
+    return undefined;
+  }
+  const folder = await placed($, path.slice(0, cut) || '/', depth + 1);
+  return folder === undefined ? undefined : `${folder.replace(/\/$/, '')}/${name}`;
+}
+
+async function landsInside($: EngineInterface, path: string, roots: readonly string[]): Promise<boolean> {
+  const [target, ...real] = await Promise.all([placed($, path), ...roots.map((root) => placed($, root))]);
+  return target !== undefined && real.some((root) => root !== undefined && (target === root || isInside(target, root)));
+}
+
+interface Remembered {
+  lineage: Record<string, string>;
+  ended: string[];
+}
+
+// The runs the tick handed this tab that an agent has taken.
+async function placedRuns($: EngineInterface): Promise<Run[]> {
+  return ((await read($, tab)).answer?.runs ?? []).filter((run) => run.agentId !== undefined);
+}
+
+/**
+ * The run an agent belongs to: the run itself or any agent it started at any depth, by the lineage first, then by the
+ * parent the engine lists (a child can act before its spawn hook recorded it). Undefined for anyone else's agent.
+ */
+async function runOfAgent($: EngineInterface, agentId: string, runs: readonly Run[], state: Remembered): Promise<Run | undefined> {
+  const byAgent = (id: string | undefined): Run | undefined => (id === undefined ? undefined : runs.find((run) => run.agentId === id));
+  const known = byAgent(agentId) ?? byAgent(state.lineage[agentId]);
+  if (known || (runs.length === 0 && state.ended.length === 0)) {
+    return known;
+  }
+  const parents = new Map((await $.agent.list().catch(() => [])).map((agent) => [agent.id, agent.parentId]));
+  const climb = (id: string | undefined, depth: number): Run | 'ended' | undefined =>
+    id === undefined || depth >= MAX_LINEAGE
+      ? undefined
+      : state.ended.includes(id)
+        ? 'ended'
+        : (byAgent(id) ?? byAgent(state.lineage[id]) ?? climb(parents.get(id), depth + 1));
+  const owner = climb(parents.get(agentId), 0);
+  // A child that acts only after its run ended belongs to that run, so it is ended too.
+  if (owner === 'ended') {
+    await update($, guard, (current) => ({ ...current, ended: [agentId, ...current.ended].slice(0, ENDED_KEPT) }));
+    return undefined;
+  }
+  const root = owner?.agentId;
+  if (root !== undefined) {
+    await update($, guard, (current) => ({ ...current, lineage: { ...current.lineage, [agentId]: root } }));
+  }
+  return owner;
+}
+
+/**
+ * A heartbeat or responsibility agent, or one it started, that the runner holds no record of: a /clear emptied the
+ * session state while it ran. With no policy to hold it to, it may do nothing until a tick brings its run back.
+ */
+async function isOrphanedRun($: EngineInterface, agentId: string): Promise<boolean> {
+  const agents = new Map((await $.agent.list().catch(() => [])).map((agent) => [agent.id, agent]));
+  const climb = (id: string | undefined, depth: number): boolean => {
+    const agent = id === undefined || depth >= MAX_LINEAGE ? undefined : agents.get(id);
+    return agent !== undefined && (isResponsibilityType($, agent.type) || isHeartbeatType($, agent.type) || climb(agent.parentId, depth + 1));
+  };
+  return climb(agentId, 0);
+}
+
+/**
+ * An agreement's run: its tools only (the host's must only read), its writes inside its own folders and worktrees through
+ * any link and never into git's own files, its shell commands by declared prefix, read-only git or a granted commit in
+ * its own worktree, one at a time, and proposals under its own name.
+ */
+async function guardAgreement($: EngineInterface, run: Run, tool: string, input: unknown, isReadOnly: boolean): Promise<Verdict | 'engine'> {
+  const { policy } = run;
+  if (![...policy.tools, ...ENGINE_TOOLS].includes(tool)) {
+    return deny(NOT_OWN_TOOL);
+  }
+  if (tool === 'Write' || tool === 'Edit') {
+    const path = pathOf(input);
+    const target = await placed($, path);
+    const inside =
+      target !== undefined && ![path, target].some((item) => DOT_GIT.test(item)) && (await landsInside($, target, [...policy.writes, ...policy.worktrees]));
+    return inside ? allow : deny(WRITE_OUTSIDE);
+  }
+  if (tool === 'Bash') {
+    const command = commandOf(input);
+    if (chains(command)) {
+      return deny(COMMAND_REFUSED);
+    }
+    const words = wordsOf(command);
+    const [program, flag, repo = '', verb = '', next = '', after = ''] = words;
+    const inRepo = program === 'git' && flag === '-C' && repo !== '';
+    const reading =
+      inRepo && (READ_VERBS.includes(verb) || (verb === 'worktree' && next === 'list')) && !words.some((word) => WRITING_OPTION.test(word));
+    const committing =
+      inRepo &&
+      (verb === 'add' || (verb === '-c' && next === HOOKS_OFF && after === 'commit')) &&
+      policy.grants.includes(COMMIT_GRANT) &&
+      (await landsInside($, repo, policy.worktrees));
+    // A declared command never names git: git runs only in the two shapes above.
+    const declared =
+      program !== 'git' &&
+      policy.commands.some((prefix) => {
+        const declaredWords = wordsOf(prefix);
+        return declaredWords.length > 0 && declaredWords.every((word, index) => words[index] === word);
+      });
+    return reading || committing || declared ? 'engine' : deny(COMMAND_REFUSED);
+  }
+  // A card's badge says which responsibility stands behind it, so a run proposes and retires under its own name only.
+  const name = policy.proposesAs ?? run.job;
+  if (tool === agentTool($.plugin.name, 'proposal_add') && textField(input, 'responsibility') !== name) {
+    return deny(`${NOT_OWN_NAME} Pass responsibility: "${name}".`);
+  }
+  if (tool === agentTool($.plugin.name, 'remove_worktree')) {
+    return (await landsInside($, textField(input, 'worktreePath') ?? '', policy.worktrees)) ? allow : deny(NOT_OWN_WORKTREE);
+  }
+  const steers = tool.startsWith('mcp__') || FLOW_TOOLS.includes(tool) || ENGINE_TOOLS.includes(tool);
+  return steers || isReadOnly ? allow : deny(HOST_TOOL_WRITES);
+}
+
+/**
+ * The heartbeat's own runs (the brain refresh, the scouts): each agent its own tools; the scout's calls that leave the
+ * machine never carry an email or a private name; writes land inside the home, and a shell keeps the engine's own check.
+ */
+async function guardBuiltIn($: EngineInterface, policy: Policy, tool: string, input: unknown): Promise<Verdict | 'engine'> {
+  if (![...policy.tools, ...ENGINE_TOOLS].includes(tool)) {
+    return deny(OWN_TOOLS_ONLY);
+  }
+  const outbound = policy.privateNames !== undefined && leavesMachine($.plugin.name, tool);
+  if (outbound && carriesEmail(input)) {
+    return deny(NO_EMAIL);
+  }
+  if (outbound && carriesPrivateName(input, policy.privateNames ?? [])) {
+    return deny(NO_PRIVATE_NAME);
+  }
+  if ((tool === 'Edit' || tool === 'Write') && !(await landsInside($, pathOf(input), policy.writes))) {
+    return deny(HOME_ONLY);
+  }
+  if (tool === 'Bash') {
+    return policy.shell === SHELL.engine ? 'engine' : deny(NO_SHELL);
+  }
+  return allow;
+}
+
+/**
+ * The guard for a run's agent and everything it started: nothing once its run has ended or this tab lost the runner
+ * lock, nothing for an agent of the heartbeat's that no run explains (the next tick is asked to bring its run back),
+ * and otherwise its run's policy. Returns null for a call that isn't a run's.
+ */
+export async function guardResponsibility(
+  $: EngineInterface,
+  e: { agentId?: string; tool: string; input: unknown; isReadOnly?: true }
+): Promise<Verdict | 'engine' | null> {
+  if (e.agentId === undefined) {
+    return null;
+  }
+  const state = await read($, guard);
+  if (state.ended.includes(e.agentId)) {
+    return deny(ENDED_RUN);
+  }
+  const run = await runOfAgent($, e.agentId, await placedRuns($), state);
+  if (!run && (await read($, guard)).ended.includes(e.agentId)) {
+    return deny(ENDED_RUN);
+  }
+  if (!run) {
+    if (await isOrphanedRun($, e.agentId)) {
+      markGuardMissed();
+      return deny(ORPHANED_RUN);
+    }
+    return null;
+  }
+  if (!(await lockIsOurs($))) {
+    return deny(LOCK_LOST);
+  }
+  const tool = String(e.tool);
+  return run.policy.shell === SHELL.declared
+    ? guardAgreement($, run, tool, e.input, e.isReadOnly === true)
+    : guardBuiltIn($, run.policy, tool, e.input);
+}
+
+/** The answer to a dialog a run raised, or null when the dialog isn't a run's or its run's dialogs are the operator's. */
+async function answerForRun(
+  $: EngineInterface,
+  e: { agent_id?: string; tool_name: string; tool_input: unknown }
+): Promise<{ decision: { behavior: 'allow' } | { behavior: 'deny'; message: string } } | null> {
+  const verdict = await guardResponsibility($, { agentId: e.agent_id, tool: e.tool_name, input: e.tool_input });
+  if (verdict === null) {
+    return null;
+  }
+  if (verdict !== 'engine' && verdict.decision === 'deny') {
+    return { decision: { behavior: 'deny', message: verdict.reason ?? NEEDS_A_PERSON } };
+  }
+  const run = e.agent_id === undefined ? undefined : await runOfAgent($, e.agent_id, await placedRuns($), await read($, guard));
+  // The heartbeat's own jobs run in its tab, as they always have: their dialogs are the operator's to answer.
+  if (!run?.policy.answersDialogs) {
+    return null;
+  }
+  // Yes only for what the agreement itself vouches for: a command the guard passed, the granted draft, and removing
+  // its own worktree (the guard checked it is). Any other tool's dialog is a person's to answer, and none is here.
+  const granted = e.tool_name === agentTool($.plugin.name, REVIEW_DRAFT_GRANT) && run.policy.grants.includes(REVIEW_DRAFT_GRANT);
+  const ownTree = e.tool_name === agentTool($.plugin.name, 'remove_worktree');
+  return verdict === 'engine' || granted || ownTree ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: NEEDS_A_PERSON } };
+}
+
+// The tool's answer arrives as JSON text inside the engine's result, so look through strings as well as fields.
+const worktreePathIn = (result: unknown): string | null => {
+  if (typeof result === 'string') {
+    try {
+      return worktreePathIn(JSON.parse(result));
+    } catch {
+      return null;
+    }
+  }
+  if (typeof result !== 'object' || result === null) {
+    return null;
+  }
+  const values: unknown[] = Object.values(result);
+  const own = Reflect.get(result, 'worktreePath');
+  return typeof own === 'string' ? own : (values.map(worktreePathIn).find((path) => path !== null) ?? null);
+};
+
+/** The guard's hooks: lineage, the worktrees a run makes, its dialogs, every tool check, and its agents kept to itself. */
+export function registerGuard(on: On): void {
+  // A model never starts or resumes a responsibility; the heartbeat's own spawn runs no hooks of this plugin.
+  on('agent.spawn', { subagentType: RESPONSIBILITY_TYPE }, async ($, e, next) =>
+    isResponsibilityType($, e.subagentType) ? { deny: STARTED_ONLY_BY_HEARTBEAT } : next(e)
+  ).catch(($, e, next) => (next.called ? next(e) : { deny: STARTED_ONLY_BY_HEARTBEAT }));
+
+  // Every agent a run starts, at any depth, joins its lineage, so the guard holds it to the run's policy.
+  on('agent.spawn', { parentAgentId: /./ }, async ($, e, next) => {
+    const result = await next(e);
+    const parent = typeof e.parentAgentId === 'string' ? e.parentAgentId : undefined;
+    const child = typeof result === 'object' && result !== null && 'agentId' in result ? String(result.agentId) : undefined;
+    if (parent && child && child !== parent) {
+      const owner = (await runOfAgent($, parent, await placedRuns($), await read($, guard)))?.agentId;
+      if (owner !== undefined) {
+        await update($, guard, (current) => ({ ...current, lineage: { ...current.lineage, [child]: owner } }));
+      }
+    }
+    return result;
+  }).catch(($, e, next) => next(e));
+
+  on('agent.offer', { agent: RESPONSIBILITY_TYPE }, async ($, e, next) =>
+    isResponsibilityType($, e.agent) ? { isOffered: false } : next(e)
+  ).catch(($, e, next) => (next.called ? next(e) : { isOffered: false }));
+
+  // Only this plugin's own tool makes a worktree a run may then write in: the guard allows it at once, and the next
+  // tick keeps it in the run's policy.
+  on('tool.call', { tool: /setup_worktree$/ }, async ($, e, next) => {
+    const result = await next(e);
+    const path = e.tool === agentTool($.plugin.name, 'setup_worktree') ? worktreePathIn(result) : null;
+    const run = path && e.agentId !== undefined ? await runOfAgent($, e.agentId, await placedRuns($), await read($, guard)) : undefined;
+    const owner = run?.agentId;
+    if (path && run && owner !== undefined) {
+      noteWorktree(owner, path);
+      await update($, tab, (current) => ({
+        ...current,
+        answer: current.answer
+          ? {
+              ...current.answer,
+              runs: current.answer.runs.map((item) =>
+                item.id === run.id ? { ...item, policy: { ...item.policy, worktrees: [...item.policy.worktrees, path] } } : item
+              )
+            }
+          : current.answer
+      }));
+    }
+    return result;
+  }).catch(($, e, next) => next(e));
+
+  // A run nobody watches can't wait on a dialog: its grant and the commands the guard passed are answered yes, the rest no.
+  on('classic.PermissionRequest', async ($, e, next) => (await answerForRun($, e)) ?? next(e)).catch(($, e, next) => next(e));
+
+  // Every run is held to its policy by the guard; a call it hands on, and anyone else's, keeps the engine's own check.
+  // A failure here leaves the call to that check.
+  on('tool.check', async ($, e, next) => {
+    const verdict = await guardResponsibility($, e);
+    return verdict && verdict !== 'engine' ? verdict : next(e);
+  }).catch(($, e, next) => next(e));
+}
