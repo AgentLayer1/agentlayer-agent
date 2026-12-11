@@ -238,7 +238,7 @@ Parse the next message: if `looks good` → keep the proposal; if edits/addition
 
 ## Step 6c — Model
 
-For Codex, the shipped default is **Sol High** (`gpt-6.2-sol`, reasoning effort `high`). Step 7c writes this pair into the home's `.codex/config.toml`, filling each missing key and preserving existing home-level choices. Tell the operator that these home settings take precedence over their global Codex model and effort; they can change either locally. Model and effort are not part of the user-global paste note, except that a user config still set to a past home default (`gpt-6.1-sol`, `gpt-6-astra`) is shown the line that replaces it.
+For Codex, the shipped default is **Astra High** (`gpt-6.3-astra`, reasoning effort `high`). Step 7c writes this pair into the home's `.codex/config.toml`, filling each missing key and preserving existing home-level choices. Tell the operator that these home settings take precedence over their global Codex model and effort; they can change either locally. Model and effort are not part of the user-global paste note, except that a user config still set to a past home default (`gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6-astra`) is shown the line that replaces it.
 
 The agent's project settings pin which Claude model powers this home. `AskUserQuestion`:
 

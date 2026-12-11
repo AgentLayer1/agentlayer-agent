@@ -134,16 +134,16 @@ describe('codex-user-config', () => {
       cache,
       JSON.stringify({
         models: [
-          { slug: 'gpt-6.2-sol', visibility: 'list', priority: 1, context_window: 500000, max_context_window: 900000 },
-          { slug: 'gpt-6.1-sol', visibility: 'list', priority: 2, context_window: 500000, max_context_window: 872000 }
+          { slug: 'gpt-6.3-astra', visibility: 'list', priority: 1, context_window: 272000, max_context_window: 900000 },
+          { slug: 'gpt-6.2-sol', visibility: 'list', priority: 2, context_window: 500000, max_context_window: 872000 }
         ]
       })
     );
     const config = join(dir, 'config.toml');
-    writeFileSync(config, 'model = "gpt-6.1-sol"\nmodel_context_window = 872000\n');
+    writeFileSync(config, 'model = "gpt-6.2-sol"\nmodel_context_window = 872000\n');
     const retired = run('--config', config, '--claude-settings', join(dir, 'none.json'), '--models-cache', cache);
-    expect(retired.json.missing).toContainEqual(expect.objectContaining({ key: 'model', value: 'gpt-6.2-sol' }));
-    expect(retired.json.block).toContain('model = "gpt-6.2-sol"   # replaces your model = "gpt-6.1-sol"');
+    expect(retired.json.missing).toContainEqual(expect.objectContaining({ key: 'model', value: 'gpt-6.3-astra' }));
+    expect(retired.json.block).toContain('model = "gpt-6.3-astra"   # replaces your model = "gpt-6.2-sol"');
     expect(retired.json.block).toContain('model_context_window = 900000   # replaces your model_context_window = 872000');
     writeFileSync(config, 'model = "gpt-6.2-astra"\n');
     const chosen = run('--config', config, '--claude-settings', join(dir, 'none.json'), '--models-cache', cache);
