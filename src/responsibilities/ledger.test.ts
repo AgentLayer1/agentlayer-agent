@@ -7,9 +7,9 @@ import {
   parseBook,
   readBook,
   updateBook,
-  updateJob
+  withJob
 } from '@/responsibilities/ledger';
-import { EMPTY_STATE } from '@/responsibilities/rules';
+import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,6 +20,9 @@ afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const bookIn = (name: string): string => join(mkdtempSync(join(base, `${name}-`)), 'jobs.json');
 
+const changeJob = (name: string, change: (state: ResponsibilityState) => ResponsibilityState, path: string): void =>
+  updateBook((book) => ({ next: withJob(book, name, change(jobOf(book, name))), result: undefined }), path);
+
 // Each writer waits for a shared start time, so both run their updates over the same window.
 const writer = (path: string, job: string, count: number, startAt: number): Bun.Subprocess<'ignore', 'pipe', 'pipe'> =>
   Bun.spawn(
@@ -27,11 +30,11 @@ const writer = (path: string, job: string, count: number, startAt: number): Bun.
       process.execPath,
       '-e',
       [
-        `import { updateJob } from ${JSON.stringify(resolve(PLUGIN_SOURCE_ROOT, 'src', 'responsibilities', 'ledger.ts'))};`,
+        `import { jobOf, updateBook, withJob } from ${JSON.stringify(resolve(PLUGIN_SOURCE_ROOT, 'src', 'responsibilities', 'ledger.ts'))};`,
         `const wait = ${startAt} - Date.now();`,
         'if (wait > 0) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait); }',
         `Array.from({ length: ${count} }).forEach(() =>`,
-        `  updateJob(${JSON.stringify(job)}, (state) => ({ ...state, runsToday: state.runsToday + 1 }), ${JSON.stringify(path)})`,
+        `  updateBook((book) => ({ next: withJob(book, ${JSON.stringify(job)}, { ...jobOf(book, ${JSON.stringify(job)}), runsToday: jobOf(book, ${JSON.stringify(job)}).runsToday + 1 }), result: undefined }), ${JSON.stringify(path)})`,
         ');'
       ].join('\n')
     ],
@@ -54,8 +57,8 @@ describe('the job book', () => {
 
   test('one job changes without touching another, and the day counts only for its own day', () => {
     const path = bookIn('two-jobs');
-    updateJob('my-prs', (state) => ({ ...state, state: 'waiting', waitingOn: 'CI on #412' }), path);
-    updateJob('reviews', (state) => ({ ...state, runsToday: 2 }), path);
+    changeJob('my-prs', (state) => ({ ...state, state: 'waiting', waitingOn: 'CI on #412' }), path);
+    changeJob('reviews', (state) => ({ ...state, runsToday: 2 }), path);
     updateBook(
       (book) => ({ next: { ...book, day: { day: '2026-12-09', runs: 7, notifications: 3 } }, result: undefined }),
       path
@@ -84,13 +87,13 @@ describe('the job book', () => {
     const path = bookIn('corrupt');
     writeFileSync(path, '{ not json');
     expect(readBook(path)).toEqual(EMPTY_BOOK);
-    expect(() => updateJob('my-prs', (state) => state, path)).toThrow('is not valid JSON');
+    expect(() => changeJob('my-prs', (state) => state, path)).toThrow('is not valid JSON');
     expect(readFileSync(path, 'utf-8')).toBe('{ not json');
   });
 
   test('refuses a name that could leave its entry, and leaves out entries that are not a job state', () => {
     const path = bookIn('names');
-    expect(() => updateJob('../escape', (state) => state, path)).toThrow('not a responsibility name');
+    expect(() => changeJob('../escape', (state) => state, path)).toThrow('not a responsibility name');
     const parsed = parseBook({
       jobs: { 'my-prs': { state: 'idle', runsToday: 0, history: [] }, Bad: EMPTY_STATE, junk: { state: 'sleeping' } },
       events: Array.from({ length: EVENTS_KEPT + 5 }, (_, i) => `e-${i}`)

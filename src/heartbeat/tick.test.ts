@@ -150,6 +150,44 @@ describe('heartbeat tick, from a plain shell', () => {
     expect(existsSync(join(home, 'reports', report))).toBe(true);
   }, 60_000);
 
+  test("an on: run's brief quotes its event inside the fence; a clock's has none; the policy is the same either way", async () => {
+    const runnerSeen = JSON.stringify({ token: 'tok', agents: [] });
+    const runOn = async (event: object | null): Promise<{ prompt: string; policy: string }> => {
+      const home = homeOf();
+      write(home, 'extensions/responsibilities/ada-reviews.md', JOB.replace('tools: [Read]', 'tools: [Read]\non: [github.pull_request.*]'));
+      write(
+        home,
+        `${RUNTIME_DIR}/live/runner.json`,
+        JSON.stringify({ token: 'tok', session: 's-1', title: 'Ada · main', since: minutesAgo(5), beatAt: minutesAgo(0), every: 55 })
+      );
+      if (event) {
+        write(home, `${RUNTIME_DIR}/inbox/gh-1.json`, JSON.stringify(event));
+      }
+      const { code, answer, stderr } = await tickIn(home, runnerSeen);
+      expect(code, stderr).toBe(0);
+      const run = (isAnswered(answer) ? answer.runs : []).find((item) => item.job === 'ada-reviews');
+      return { prompt: run?.prompt ?? '', policy: JSON.stringify(run?.policy ?? null).replaceAll(home, '<home>') };
+    };
+    const [onEvent, onClock] = await Promise.all([
+      runOn({
+        v: 1,
+        id: 'gh-1',
+        kind: 'github.pull_request.review_requested',
+        source: 'github-webhook',
+        at: minutesAgo(1),
+        data: { repo: 'acme/web', number: 412 }
+      }),
+      runOn(null)
+    ]);
+    const fenced = /<untrusted-source label="[^"]*">\n([\s\S]*?)\n<\/untrusted-source>/.exec(onEvent.prompt)?.[1];
+    expect(fenced).toContain('"repo": "acme/web"');
+    expect(fenced).toContain('"number": 412');
+    expect(onClock.prompt).toContain('Read each review request');
+    expect(onClock.prompt).not.toContain('untrusted-source');
+    expect(onEvent.policy).toContain('"proposesAs":"ada-reviews"');
+    expect(onEvent.policy).toBe(onClock.policy);
+  }, 60_000);
+
   test('refuses a home still on the old layout', async () => {
     const home = homeOf();
     rmSync(join(home, `${RUNTIME_DIR}/ledger/layout.json`));

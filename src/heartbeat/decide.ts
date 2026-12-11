@@ -14,7 +14,7 @@ import {
 import { nextDue } from '@/responsibilities/schedule';
 import { isRunnable, matchesOn, ON_HEARTBEAT, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
 import { closingLine, insideRetryWindow } from '../../mods/heartbeat/beat';
-import type { InboxEntry } from './inbox';
+import { triggerOf, type HeartbeatEvent, type InboxEntry, type TriggerEvent } from './inbox';
 
 const MINUTE_MS = 60_000;
 const GAP_MS = 2 * MINUTE_MS;
@@ -92,6 +92,8 @@ export interface Start {
   readonly startedAt: string;
   readonly deadlineAt: string;
   readonly runner: string;
+  /** The event that raised it, when one did, for its brief to quote. */
+  readonly event?: TriggerEvent;
 }
 
 export type Effect =
@@ -149,6 +151,7 @@ interface Candidate {
   readonly force: boolean;
   /** An inbox event or a chain raised it, so it holds its slot until it can start. */
   readonly holds: boolean;
+  readonly event?: TriggerEvent;
 }
 
 const ms = (iso: string | undefined | null): number => (iso ? Date.parse(iso) : NaN);
@@ -402,7 +405,12 @@ const forceOf = (trigger: string): boolean => trigger !== TRIGGER.schedule && tr
 const hold = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc =>
   candidate.holds
     ? setJob(acc, candidate.job, (state) =>
-        state.pending ? state : { ...state, pending: { trigger: candidate.trigger, at: ctx.at } }
+        state.pending
+          ? state
+          : {
+              ...state,
+              pending: { trigger: candidate.trigger, at: ctx.at, ...(candidate.event ? { event: candidate.event } : {}) }
+            }
       )
     : acc;
 
@@ -437,7 +445,8 @@ const start = (acc: Acc, ctx: Ctx, candidate: Candidate, token: string): Acc => 
         runId,
         startedAt: ctx.at,
         deadlineAt: new Date(ctx.nowMs + timeoutOf(ctx, job) * MINUTE_MS).toISOString(),
-        runner: token
+        runner: token,
+        ...(candidate.event ? { event: candidate.event } : {})
       }
     ],
     chain: [...acc.chain, `job:${job}:started`]
@@ -516,6 +525,10 @@ const admit = (before: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   }
   return start(acc, ctx, candidate, runner.token);
 };
+
+// A Run now with no data says nothing its trigger doesn't; any other event is quoted in the brief.
+const quoted = (event: HeartbeatEvent): { event?: TriggerEvent } =>
+  event.kind === TRIGGER.run && !event.data ? {} : { event: triggerOf(event) };
 
 const directed = (events: readonly InboxEntry[], name: string): InboxEntry | undefined =>
   events.find(({ event }) => event.job === name && event.kind === TRIGGER.run) ??
@@ -645,7 +658,18 @@ export const decide = (input: DecideInput): Decision => {
     const state = jobOf(awake.book, agreement.name);
     const entry = directed(fresh, agreement.name) ?? listens(fresh, agreement);
     if (entry) {
-      return [{ candidate: { job: agreement.name, trigger: entry.event.kind, force: true, holds: true }, entry }];
+      return [
+        {
+          candidate: {
+            job: agreement.name,
+            trigger: entry.event.kind,
+            force: true,
+            holds: true,
+            ...quoted(entry.event)
+          },
+          entry
+        }
+      ];
     }
     if (state.pending) {
       return [
@@ -654,7 +678,8 @@ export const decide = (input: DecideInput): Decision => {
             job: agreement.name,
             trigger: state.pending.trigger,
             force: forceOf(state.pending.trigger),
-            holds: true
+            holds: true,
+            ...(state.pending.event ? { event: state.pending.event } : {})
           }
         }
       ];

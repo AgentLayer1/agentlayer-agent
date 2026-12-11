@@ -4,7 +4,17 @@ import type { EngineInterface, On } from 'claude-code';
 import { HEARTBEAT_FEATURE } from '../shared/catalog';
 import { errorText } from '../shared/cli';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from './agents';
-import { MESSAGE_AT_END, MESSAGE_CHOICES, decisionInDraft, noticeText, notesSent, parseDecision, type Decision } from './beat';
+import {
+  HEARTBEAT_AT_END,
+  MESSAGE_AT_END,
+  MESSAGE_CHOICES,
+  decisionInDraft,
+  heartbeatInDraft,
+  noticeText,
+  notesSent,
+  parseDecision,
+  type Decision
+} from './beat';
 import { runCli } from './clock';
 import { bandText, parseAsk, parseView, type HeartbeatAsk, type JobVerb } from './contract';
 import { isHeartbeatType, isResponsibilityType, registerGuard } from './guard';
@@ -73,6 +83,13 @@ async function heartbeat($: EngineInterface, ask: HeartbeatAsk): Promise<string>
   return acquire($, ask.every);
 }
 
+async function heartbeatCommand($: EngineInterface, args: string): Promise<string> {
+  await heldToken($);
+  const text = await heartbeat($, parseAsk(args));
+  await ensurePulse($);
+  return text;
+}
+
 // A heartbeat agent's report, and a responsibility's, stays out of the conversation: theirs is in Proposals, the notes,
 // the brain, or the job's own reports and state.
 const keptOut = ($: EngineInterface, type: string): boolean => isHeartbeatType($, type) || isResponsibilityType($, type);
@@ -110,12 +127,7 @@ export const registerHeartbeat = (on: On): void => {
     return { text: decision ? await decide($, decision) : USAGE };
   });
 
-  on('command.run', { command: 'heartbeat' }, async ($, e) => {
-    await heldToken($);
-    const text = await heartbeat($, parseAsk(e.args));
-    await ensurePulse($);
-    return { text };
-  });
+  on('command.run', { command: 'heartbeat' }, async ($, e) => ({ text: await heartbeatCommand($, e.args) }));
 
   // A note the session sends lands in its scrollback as a notice the model never reads.
   on('tool.call', { tool: /__note_add$/ }, async ($, e, next) => {
@@ -174,5 +186,11 @@ export const registerHeartbeat = (on: On): void => {
   on('prompt.submit', { text: MESSAGE_AT_END }, async ($, e, next) => {
     const found = e.command ? null : decisionInDraft(e.text);
     return found ? dropped($, await decide($, found), found.draft) : next(e);
+  });
+
+  // The same for a job's Run now, Pause or Resume, and for now and scout: the command runs and the draft goes back.
+  on('prompt.submit', { text: HEARTBEAT_AT_END }, async ($, e, next) => {
+    const found = e.command ? null : heartbeatInDraft(e.text);
+    return found ? dropped($, await heartbeatCommand($, found.args), found.draft) : next(e);
   });
 };

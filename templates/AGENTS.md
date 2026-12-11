@@ -59,7 +59,7 @@ The agent home directory is the single source of truth for memory.
 ├── {{KNOWLEDGE_REL}}/     # the brain: index.md, user/, concepts/, memory/ (index.md and 14 days of daily files), raw/ (sessions, user/feedback.md, inbox)
 ├── {{PROJECTS_REL}}/      # TASKS.md, and a folder per project: README.md, tasks/<id>-<slug>.md, an optional helpdesk.md
 ├── reports/               # dated skill outputs by category, listed in reports/index.md
-└── .state/                # plugin runtime: ledger/ (proposals, notes, notices), cache/ (rebuilt on read), live/ (running sessions, locks), the watermarks, logs
+└── .state/                # plugin runtime: ledger/ (jobs, proposals, notes, notices), inbox/ (events for the heartbeat), cache/ (rebuilt on read), live/ (running sessions, locks), the watermarks, logs
 ```
 
 Raw → compiled lifecycle:

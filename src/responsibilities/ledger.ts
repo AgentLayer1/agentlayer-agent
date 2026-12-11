@@ -95,14 +95,3 @@ export const withJob = (book: JobBook, name: string, state: ResponsibilityState)
   }
   return { ...book, jobs: { ...book.jobs, [name]: state } };
 };
-
-/** Changes one job's state under the book's lock; returns its new state. */
-export const updateJob = (
-  name: string,
-  change: (state: ResponsibilityState) => ResponsibilityState,
-  path: string = FILES.JOBS
-): ResponsibilityState =>
-  updateBook((book) => {
-    const next = change(jobOf(book, name));
-    return { next: withJob(book, name, next), result: next };
-  }, path);

@@ -538,6 +538,46 @@ describe('the runner', () => {
     expect(cliCalls(host), 'asks nothing of the CLI').toHaveLength(3);
   });
 
+  test('a /heartbeat the sidebar typed after a half-written prompt runs as the command, and the draft goes back', async ($, on) => {
+    const { host, submitted, filled } = heartbeatHost(on);
+    await start($, host);
+    const drafts = [
+      ['half a thought/heartbeat run pr-reviews', 'ran responsibility run pr-reviews', 'half a thought'],
+      ['about acme /heartbeat pause pr-reviews', 'ran responsibility pause pr-reviews', 'about acme'],
+      ['and then/heartbeat resume pr-replies', 'ran responsibility resume pr-replies', 'and then'],
+      ['Ada asked/heartbeat now', 'ran heartbeat emit wake', 'Ada asked'],
+      ['later/heartbeat scout', 'ran heartbeat emit scout', 'later']
+    ] as const;
+    const results = await drafts.reduce<Promise<unknown[]>>(async (done, [text]) => {
+      const before = await done;
+      const result = await $.prompt.submit({ text });
+      await host.clock.settle();
+      return [...before, result];
+    }, Promise.resolve([]));
+    expect(results).toEqual(drafts.map(([, said]) => ({ drop: said })));
+    expect(filled).toEqual(drafts.map(([, , draft]) => draft));
+    expect(submitted).toEqual([]);
+    expect(cliCalls(host)).toEqual([
+      'responsibility run pr-reviews',
+      'responsibility pause pr-reviews',
+      'responsibility resume pr-replies',
+      'heartbeat emit wake',
+      'heartbeat emit scout'
+    ]);
+  });
+
+  test('a /heartbeat in the middle of a prompt, or with no job, reaches the model untouched', async ($, on) => {
+    const { host, submitted } = heartbeatHost(on);
+    await start($, host);
+    const prose = ['what does /heartbeat run pr-reviews do here?', 'remind me to /heartbeat run'];
+    await prose.reduce<Promise<void>>(async (done, text) => {
+      await done;
+      await $.prompt.submit({ text });
+    }, Promise.resolve());
+    expect(submitted).toEqual(prose);
+    expect(cliCalls(host)).toEqual([]);
+  });
+
   test("the band is one line in the runner tab with the dashboard's link, and says when the runner stood down", async ($, on) => {
     const { host } = heartbeatHost(on);
     await start($, host);

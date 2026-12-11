@@ -1,7 +1,7 @@
 import { afterAll, expect, spyOn, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
 import { readInbox } from '@/heartbeat/inbox';
 import { runResponsibilityCommand } from '@/responsibilities/command';
@@ -27,8 +27,12 @@ const JOB = [
   ''
 ].join('\n');
 
-const quietly = async (command: string, args: readonly string[]): Promise<{ code: number; lines: string[] }> => {
-  const said = spyOn(console, 'log').mockImplementation(() => {});
+const quietly = async (
+  command: string,
+  args: readonly string[],
+  stream: 'log' | 'error' = 'log'
+): Promise<{ code: number; lines: string[] }> => {
+  const said = spyOn(console, stream).mockImplementation(() => {});
   try {
     const code = await runResponsibilityCommand(command, args);
     return { code, lines: said.mock.calls.map(([line]) => String(line)) };
@@ -37,7 +41,9 @@ const quietly = async (command: string, args: readonly string[]): Promise<{ code
   }
 };
 
-test('Run now puts a run event for the job in the inbox', async () => {
+// A home with the job switched on; upgraded and ticking only when asked.
+const homeWith = ({ upgraded, tickedAt }: { upgraded: boolean; tickedAt?: Date }): void => {
+  rmSync(home, { recursive: true, force: true });
   process.env.AGENT_HOME = home;
   mkdirSync(join(home, RUNTIME_DIR), { recursive: true });
   writeFileSync(join(home, RUNTIME_DIR, HOME_MARKER_FILES[0]), JSON.stringify({ plugin: pluginName() }));
@@ -45,9 +51,36 @@ test('Run now puts a run event for the job in the inbox', async () => {
   writeFileSync(join(FOLDERS.HOME_RESPONSIBILITIES, 'ada-reviews.md'), JOB);
   mkdirSync(FOLDERS.CACHE, { recursive: true });
   writeFileSync(FILES.RESPONSIBILITY_ROOTS, JSON.stringify({ at: Date.now(), plugins: [] }));
+  if (upgraded) {
+    mkdirSync(dirname(FILES.LAYOUT), { recursive: true });
+    writeFileSync(FILES.LAYOUT, '{"layout":2}\n');
+  }
+  if (tickedAt) {
+    writeFileSync(FILES.HEARTBEAT_VIEW, JSON.stringify({ v: 1, tickedAt: tickedAt.toISOString(), today: {}, jobs: {} }));
+  }
+};
 
+test('Run now puts a run event for the job in the inbox', async () => {
+  homeWith({ upgraded: true, tickedAt: new Date() });
   expect((await quietly('run', ['ada-reviews'])).code).toBe(0);
   const [asked] = readInbox({ limit: 10 });
   expect(asked?.event).toMatchObject({ v: 1, kind: 'run', source: 'cli', job: 'ada-reviews' });
+});
 
+test('Run now refuses with no heartbeat ticking, as heartbeat emit does, and queues nothing', async () => {
+  homeWith({ upgraded: true });
+  const refusal = 'No heartbeat is running; start one with /heartbeat, or add the cron line.';
+  expect(await quietly('run', ['ada-reviews'], 'error')).toEqual({ code: 1, lines: [refusal] });
+  homeWith({ upgraded: true, tickedAt: new Date(Date.now() - 4 * 60_000) });
+  expect(await quietly('run', ['ada-reviews'], 'error')).toEqual({ code: 1, lines: [refusal] });
+  expect(readInbox({ limit: 10 })).toEqual([]);
+});
+
+test('Run now refuses on a home still on the old layout, saying to upgrade', async () => {
+  homeWith({ upgraded: false, tickedAt: new Date() });
+  expect(await quietly('run', ['ada-reviews'], 'error')).toEqual({
+    code: 1,
+    lines: [`This home's state is on the old layout; run /${pluginName()}:upgrade first.`]
+  });
+  expect(existsSync(FOLDERS.INBOX)).toBe(false);
 });

@@ -1,3 +1,4 @@
+import type { TriggerEvent } from '@/heartbeat/inbox';
 import { DAY_MS, isoMs } from '@/shared/date';
 import { ENGAGE, isRunnable, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
 
@@ -79,6 +80,7 @@ export interface Run {
 export interface Pending {
   readonly trigger: string;
   readonly at: string;
+  readonly event?: TriggerEvent;
 }
 
 /** One job's runtime state, its entry in the job book (responsibilities/ledger.ts). */

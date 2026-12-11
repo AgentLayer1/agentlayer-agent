@@ -58,6 +58,9 @@ const EMIT_GATES: readonly (() => string | null)[] = [
   }
 ];
 
+/** Why no event can go in the inbox now (an old-layout home, or no heartbeat ticking), or null when one can. */
+export const emitRefusal = (): string | null => EMIT_GATES.map((gate) => gate()).find((reason) => reason !== null) ?? null;
+
 interface EmitArgs {
   readonly kind?: string;
   readonly job?: string;
@@ -103,7 +106,7 @@ const refuseEmit = (why: string): number => {
 };
 
 const emit = (args: readonly string[]): number => {
-  const refused = EMIT_GATES.map((gate) => gate()).find((reason) => reason !== null);
+  const refused = emitRefusal();
   if (refused) {
     console.error(refused);
     return 1;

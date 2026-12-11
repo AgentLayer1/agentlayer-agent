@@ -414,6 +414,20 @@ describe('events', () => {
     expect(started({ agreements: [listening], events: [eventOf('gh-2', 'github.push')] })).toEqual([]);
   });
 
+  test('the event rides on its start, and in the pending slot while it waits; a bare Run now carries none', () => {
+    const entry = eventOf('gh-3', 'github.pull_request.review_requested');
+    const withData: InboxEntry = { ...entry, event: { ...entry.event, data: { repo: 'acme/web', number: 412 } } };
+    const quoted = { kind: withData.event.kind, source: 'test', at: at(-1), data: { repo: 'acme/web', number: 412 } };
+    expect(decide(input({ agreements: [listening], events: [withData] })).starts[0]?.event).toEqual(quoted);
+    const waiting = decide(input({ agreements: [listening], events: [withData], runner: null, seen: undefined }));
+    expect(jobOf(waiting.book, 'pr-reviews').pending?.event).toEqual(quoted);
+    expect(decide(input({ agreements: [listening], book: waiting.book })).starts[0]?.event).toEqual(quoted);
+    const book = bookWith({ 'my-prs': { lastRunAt: at(-10) } }, { wokeAt: at(-1) });
+    const [bare] = decide(input({ agreements: [JOB], book, events: [eventOf('run-2', 'run', 'my-prs')] })).starts;
+    expect(bare?.trigger).toBe('run');
+    expect(bare?.event).toBeUndefined();
+  });
+
   test('Run now starts the job before its schedule, and the event is consumed', () => {
     const book = bookWith({ 'my-prs': { lastRunAt: at(-10) } }, { wokeAt: at(-1) });
     const decision = decide(input({ agreements: [JOB], book, events: [eventOf('run-1', 'run', 'my-prs')] }));

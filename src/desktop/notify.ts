@@ -15,10 +15,10 @@ const OSASCRIPT = '/usr/bin/osascript';
 export const macNotesAdapterWith = (run: (argv: string[]) => Promise<boolean>, platform: string): NoteAdapter => ({
   name: 'macos',
   group: 'notify',
-  // TODO(windows): no desktop notification off macOS yet; the heartbeat's tab and the report still carry every note.
+  // TODO(windows): no desktop notification off macOS yet; the report still carries every note.
   available: () => platform === 'darwin',
   deliver: async (note, { agentName }) => {
-    const script = `display notification ${appleScriptString(`${note.title} · in the heartbeat's tab and reports/notes`)} with title ${appleScriptString(`${agentName} · Note`)}`;
+    const script = `display notification ${appleScriptString(`${note.title} · in reports/notes`)} with title ${appleScriptString(`${agentName} · Note`)}`;
     if (!(await run([OSASCRIPT, '-e', script]))) {
       throw new Error('osascript didn’t show the notification.');
     }

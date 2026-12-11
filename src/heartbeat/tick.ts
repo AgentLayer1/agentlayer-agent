@@ -25,13 +25,13 @@ import { syncRunning } from '@/shared/sync-lock';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { brainRefreshTools, homeLensTools, scoutTools } from '../../mods/heartbeat/beat';
+import { DEFAULT_EVERY_MINUTES } from '../../mods/heartbeat/contract';
 import { privateNames } from '../../mods/shared/private-names';
 import { refreshTask } from './brief';
 import { BRAIN, cardEnded, dayIn, decide, type DecideInput, type Effect, type Seen, type Start } from './decide';
 import { healthOf } from './health';
-import { consumeEvents, readInbox } from './inbox';
+import { consumeEvents, readInbox, type TriggerEvent } from './inbox';
 import { refreshNow } from './refresh';
-import { DEFAULT_EVERY_MINUTES } from './rules';
 import { addBrainCards } from './tidy';
 import { buildView, readRunner, readView, runnerLive, writeView, type HeartbeatView } from './view';
 
@@ -196,11 +196,12 @@ const workingFolders = (): string[] => [
 const agreementRun = (
   agreement: Agreement,
   state: ResponsibilityState,
-  build: BuildContext
+  build: BuildContext,
+  event: TriggerEvent | undefined
 ): Omit<Run, keyof Start | 'id'> => {
   const agent = runnerAgentOf(agreement, build.plugin, build.pluginTools, state.worktrees ?? []);
   const feed = feedsProposals(agreement) ? { sessions: build.sessions, workspaces: [...build.workspaces] } : undefined;
-  const brief = briefOf(agreement, state, build.now, feed);
+  const brief = briefOf(agreement, state, build.now, feed, event);
   return {
     agent: {
       type: `${build.plugin}:${agent.agentName}`,
@@ -261,7 +262,7 @@ const buildRun = (
       : agreement && kindOf(agreement).kind === 'scout'
         ? scoutRun(build)
         : agreement
-          ? agreementRun(agreement, state, build)
+          ? agreementRun(agreement, state, build, start.event)
           : null;
   return shape
     ? {

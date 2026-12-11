@@ -7,6 +7,9 @@ import type { AgentDef, Answer, Policy, Run, Shell } from '../types';
 export const MINUTE_MS = 60_000;
 /** A runner whose beat is older than this is gone, as the CLI's `LIVE_MS` says. */
 export const LIVE_MS = 3 * MINUTE_MS;
+/**
+ * The interval when none is set: inside the prompt cache's hour, so a wake reads the cache. The CLI reads it from here.
+ */
 export const DEFAULT_EVERY_MINUTES = 55;
 
 export const SHELL = { none: 'none', declared: 'declared', engine: 'engine' } as const satisfies Record<string, Shell>;

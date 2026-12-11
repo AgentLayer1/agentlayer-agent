@@ -33,6 +33,16 @@ export interface HeartbeatEvent {
   readonly data?: Readonly<Record<string, EventValue>>;
 }
 
+/** The event that raised a run, as its brief quotes it: untrusted input, never an instruction. */
+export type TriggerEvent = Pick<HeartbeatEvent, 'kind' | 'source' | 'at' | 'data'>;
+
+export const triggerOf = ({ kind, source, at, data }: HeartbeatEvent): TriggerEvent => ({
+  kind,
+  source,
+  at,
+  ...(data ? { data } : {})
+});
+
 export interface InboxEntry {
   readonly event: HeartbeatEvent;
   readonly file: string;

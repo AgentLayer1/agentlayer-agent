@@ -52,6 +52,20 @@ export const decisionInDraft = (text: string): (Decision & { draft: string }) | 
 };
 
 /**
+ * A `/heartbeat now`, `scout`, or `run|pause|resume <job>` typed after whatever was half-written in the prompt, as a
+ * sidebar button types it.
+ */
+export const HEARTBEAT_AT_END = /\/heartbeat\s+(now|scout|(?:run|pause|resume)\s+\S+)\s*$/;
+
+/**
+ * The `/heartbeat` arguments at the end of a submitted prompt, and the draft typed before them.
+ */
+export const heartbeatInDraft = (text: string): { args: string; draft: string } | null => {
+  const match = HEARTBEAT_AT_END.exec(text);
+  return match?.[1] ? { args: match[1], draft: text.slice(0, match.index).trimEnd() } : null;
+};
+
+/**
  * The last line of a wake turn's answer, its one-line ending, without markdown emphasis.
  */
 export const closingLine = (answer: string): string =>

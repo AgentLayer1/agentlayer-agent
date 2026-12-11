@@ -1,10 +1,6 @@
 import { isoMs } from '@/shared/date';
 
 /**
- * The heartbeat's interval when none is set: inside the prompt cache's hour, so a wake reads the cache.
- */
-export const DEFAULT_EVERY_MINUTES = 55;
-/**
  * How long the brain may go without a sync or a refresh before the heartbeat refreshes it.
  */
 const REFRESH_EVERY_HOURS = 6;

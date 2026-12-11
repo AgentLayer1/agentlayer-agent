@@ -1,5 +1,6 @@
 import { redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
+import { emitRefusal } from '@/heartbeat/command';
 import { emitEvent, newEventId, RUN_EVENT } from '@/heartbeat/inbox';
 import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
 import { cachedRoots } from '@/responsibilities/load';
@@ -118,7 +119,7 @@ export const runResponsibilityCommand = async (command: string | undefined, args
         runNow === RUN_NOW.ownClock
           ? `${card.name} posts its card on its own clock (${card.scheduleText || card.schedule}); start the session it opens from the deck any time.`
           : runNow === RUN_NOW.withBrain
-            ? `${card.name} runs beside each brain refresh; /heartbeat scout in the heartbeat's tab runs it at once.`
+            ? `${card.name} runs beside each brain refresh; /heartbeat scout runs it at once, from any Claude Code tab.`
             : `${card.name} runs each time the heartbeat wakes; /heartbeat now runs it at once.`
       );
       return 0;
@@ -129,6 +130,11 @@ export const runResponsibilityCommand = async (command: string | undefined, args
       return 1;
     }
     if (command === 'run') {
+      const refused = emitRefusal();
+      if (refused) {
+        console.error(refused);
+        return 1;
+      }
       emitEvent({ v: 1, id: newEventId('cli'), kind: RUN_EVENT, source: 'cli', at: new Date().toISOString(), job: card.name });
       console.log(`Asked the heartbeat to run ${card.name}; it starts at its next tick.`);
       return 0;

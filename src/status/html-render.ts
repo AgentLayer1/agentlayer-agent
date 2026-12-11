@@ -1176,7 +1176,7 @@ const pageReports = (snap: StatusSnapshot): string => {
 };
 
 // ── responsibilities ──────────────────────────────────────────────────
-// Ongoing jobs the heartbeat runs, drawn from the one view model the pane and the cmux sidebar draw too.
+// Ongoing jobs the heartbeat runs, drawn from the one view model the cmux sidebar and `responsibility list` draw too.
 
 /** A stored instant on the home's clock: `16:30` today, `Dec 9 16:30` another day. */
 const homeClock = (snap: StatusSnapshot, iso: string): string => {
