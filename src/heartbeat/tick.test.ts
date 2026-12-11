@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
-import { HEALTH, healthOf, type HeartbeatView } from './view';
+import { HEALTH, healthOf } from './health';
+import type { HeartbeatView } from './view';
 
 const base = mkdtempSync(join(tmpdir(), 'heartbeat-tick-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -158,6 +159,29 @@ describe('heartbeat tick, from a plain shell', () => {
   }, 60_000);
 });
 
+describe('heartbeat tick, in process', () => {
+  test('a change of health redraws the surfaces, and a tick that changes nothing does not', async () => {
+    const home = mkdtempSync(join(base, 'quiet-'));
+    write(home, `${RUNTIME_DIR}/${HOME_MARKER_FILES[0]}`, JSON.stringify({ plugin: pluginName() }));
+    write(home, `${RUNTIME_DIR}/ledger/layout.json`, '{"layout":2}\n');
+    write(home, `${RUNTIME_DIR}/cache/roots.json`, JSON.stringify({ at: Date.now(), plugins: [] }));
+    write(home, `${RUNTIME_DIR}/cache/heartbeat.json`, JSON.stringify({ v: 1, tickedAt: minutesAgo(10), runner: null, today: {}, jobs: {} }));
+    const saved = process.env.AGENT_HOME;
+    process.env.AGENT_HOME = home;
+    try {
+      const { tick } = await import('./tick');
+      const drawn: string[] = [];
+      const deps = { alerts: [], redraw: (at: string) => void drawn.push(at) };
+      await tick(undefined, deps);
+      expect(drawn, 'stopped to no runner').toHaveLength(1);
+      await tick(undefined, deps);
+      expect(drawn, 'no runner again, the book as it was').toHaveLength(1);
+    } finally {
+      process.env.AGENT_HOME = saved;
+    }
+  }, 60_000);
+});
+
 describe('healthOf', () => {
   const now = new Date('2026-12-11T12:00:00Z');
   const viewAt = (tickedAt: string, beatAt: string | null): HeartbeatView => ({
@@ -175,6 +199,7 @@ describe('healthOf', () => {
 
   test('off with no view, stopped once the last tick is three minutes old, no runner without a fresh beat, live otherwise', () => {
     expect(healthOf(null, now)).toBe(HEALTH.off);
+    expect(healthOf(viewAt('', null), now), 'a view built before any tick').toBe(HEALTH.off);
     expect(healthOf(viewAt('2026-12-11T11:56:00Z', '2026-12-11T11:59:00Z'), now)).toBe(HEALTH.stopped);
     expect(healthOf(viewAt('2026-12-11T11:59:00Z', null), now)).toBe(HEALTH.noRunner);
     expect(healthOf(viewAt('2026-12-11T11:59:00Z', '2026-12-11T11:50:00Z'), now)).toBe(HEALTH.noRunner);

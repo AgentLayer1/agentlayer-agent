@@ -7,7 +7,8 @@ import { isRecord } from '@/shared/json-block';
 import { writeFileAtomic } from '@/shared/utils';
 import { readFileSync } from 'node:fs';
 import { STANDING_OF, type Group, type Standing } from '../../mods/shared/lanes';
-import { HOME_DAILY_RUNS, LIVE_MS } from './decide';
+import { HOME_DAILY_RUNS } from './decide';
+import { LIVE_MS } from './health';
 
 const NEXT_SHOWN = 5;
 const RECENT_SHOWN = 10;
@@ -36,6 +37,7 @@ export interface ViewCard {
   readonly line: string;
   readonly nextDueAt?: string;
   readonly runningSince?: string;
+  readonly waitingSince?: string;
 }
 
 /** What every surface draws the heartbeat from: written by each tick, read by the dashboard, sidebar, status line and band. */
@@ -68,23 +70,6 @@ export interface HeartbeatView {
   readonly inbox: { readonly waiting: number; readonly rejected: number };
 }
 
-export const HEALTH = { live: 'live', stopped: 'stopped', off: 'off', noRunner: 'no-runner' } as const;
-export type Health = (typeof HEALTH)[keyof typeof HEALTH];
-
-/**
- * The heartbeat's health, derived the same way by every reader: off with no view, stopped once its last tick is three
- * minutes old, no runner while it ticks without a live runner tab, live otherwise.
- */
-export const healthOf = (view: HeartbeatView | null, now: Date): Health => {
-  if (!view) {
-    return HEALTH.off;
-  }
-  if (!(now.getTime() - Date.parse(view.tickedAt) <= LIVE_MS)) {
-    return HEALTH.stopped;
-  }
-  return view.runner && now.getTime() - Date.parse(view.runner.beatAt) <= LIVE_MS ? HEALTH.live : HEALTH.noRunner;
-};
-
 export interface ViewInput {
   readonly tickedAt: string;
   readonly book: JobBook;
@@ -108,7 +93,8 @@ export const buildView = (input: ViewInput): HeartbeatView => {
     dot: card.dot,
     line: card.line,
     ...(card.nextDueAt ? { nextDueAt: card.nextDueAt } : {}),
-    ...(card.runningSince ? { runningSince: card.runningSince } : {})
+    ...(card.runningSince ? { runningSince: card.runningSince } : {}),
+    ...(card.waitingSince ? { waitingSince: card.waitingSince } : {})
   });
   const byStanding = (standing: Standing): ViewCard[] =>
     cards.filter((card) => STANDING_OF[card.group] === standing).map(slim);

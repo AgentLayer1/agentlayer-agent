@@ -5,7 +5,8 @@ import { CLI_COMMAND } from '@/shared/naming';
 import { existsSync } from 'node:fs';
 import { checkEvent, emitEvent, newEventId, type EventValue } from './inbox';
 import { oldLayout, parseSeen, tick, viewNow } from './tick';
-import { HEALTH, healthOf, readView, type HeartbeatView } from './view';
+import { HEALTH, healthOf } from './health';
+import { readView, type HeartbeatView } from './view';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} heartbeat <command>`,
@@ -17,7 +18,7 @@ const USAGE = [
 const clock = (iso: string): string => nowISO(new Date(iso)).slice(11, 16);
 
 const statusLines = (view: HeartbeatView, now: Date): string[] => [
-  `Heartbeat: ${healthOf(view.tickedAt ? view : null, now)}${view.tickedAt ? ` · last tick ${clock(view.tickedAt)}` : ''}`,
+  `Heartbeat: ${healthOf(view, now)}${view.tickedAt ? ` · last tick ${clock(view.tickedAt)}` : ''}`,
   view.runner ? `Runner: ${view.runner.title} · beat ${clock(view.runner.beatAt)}` : 'Runner: none',
   ...view.running.map((run) => `Running: ${run.job} since ${clock(run.startedAt)} (${run.trigger})`),
   ...(view.waiting.length ? [`Waiting for a runner: ${view.waiting.join(', ')}`] : []),

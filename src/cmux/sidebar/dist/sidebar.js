@@ -383,7 +383,20 @@ var manager = ({
 };
 
 // src/cmux/sidebar/data.ts
-var SCHEMA = 12;
+var SCHEMA = 13;
+
+// src/heartbeat/health.ts
+var LIVE_MS = 3 * 60000;
+var HEALTH = { live: "live", stopped: "stopped", off: "off", noRunner: "no-runner" };
+
+// src/cmux/sidebar/scope.ts
+var homeOf = (homes, path) => path ? homes.filter((home) => path === home || path.startsWith(`${home}/`)).toSorted((a, b) => b.length - a.length)[0] : undefined;
+var newestHome = (homes, agents = []) => agents.toSorted((a, b) => b.lastActivityAt - a.lastActivityAt).map((agent) => homeOf(homes, agent.directory)).find((home) => home !== undefined);
+var workspaceHome = (homes, workspaces) => {
+  const selected = workspaces.find((workspace) => workspace.selected);
+  return homeOf(homes, selected?.directory) ?? newestHome(homes, selected?.agents);
+};
+var scopedHome = (homes, workspaces) => workspaceHome(homes, workspaces) ?? newestHome(homes, workspaces.flatMap((workspace) => workspace.agents ?? [])) ?? homes[0];
 
 // src/cmux/sidebar/heartbeat.ts
 var isRunningClaude = (agent) => agent.kind === "claude" && agent.status !== "ended";
@@ -391,6 +404,25 @@ var heartbeatWaiting = (place) => place !== null && (data.workspaces() ?? []).so
 var heartbeatRoute = (place) => {
   const found = place && (data.workspaces() ?? []).find((workspace) => workspace.tabs.some((tab) => tab.surfaceId === place.surfaceId && (workspace.agents ?? []).some((agent) => agent.panelId === tab.id && isRunningClaude(agent))));
   return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
+};
+var idleClaudeTab = (entry) => {
+  const homes = Object.keys(DATA.homes);
+  const [found] = (data.workspaces() ?? []).flatMap((workspace) => (workspace.agents ?? []).flatMap((agent) => {
+    const tab = workspace.tabs.find((item) => item.id === agent.panelId);
+    return agent.kind === "claude" && agent.status === "idle" && tab?.surfaceId && homeOf(homes, agent.directory) === entry.home ? [{ place: { surfaceId: tab.surfaceId, workspaceId: workspace.id }, selected: workspace.selected, at: agent.lastActivityAt }] : [];
+  })).toSorted((first, second) => Number(second.selected) - Number(first.selected) || second.at - first.at);
+  return found?.place ?? null;
+};
+var typingTarget = (entry) => {
+  const runner = heartbeatRoute(entry.heartbeat);
+  return runner && !heartbeatWaiting(runner) ? runner : idleClaudeTab(entry);
+};
+var shownHealth = (entry) => {
+  if (heartbeatRoute(entry.heartbeat)) {
+    return HEALTH.live;
+  }
+  const { health } = entry.heartbeatState;
+  return entry.heartbeat && health === HEALTH.live ? "gone" : health;
 };
 
 // src/messages/choices.ts
@@ -817,28 +849,30 @@ var lookOf2 = (message) => {
     face: { span: sentAt(item.at), badges: [NOTE_BADGE], summary: item.next, searchText: `${item.body} ${item.next}` }
   };
 };
-var heartbeatActions = (entry, buttons, { hint = true, lead = [] } = {}) => {
-  const route = computed(() => heartbeatRoute(entry.heartbeat));
-  const waiting = computed(() => heartbeatWaiting(route()));
-  const type = (command) => {
-    const target = route();
-    if (target && !waiting()) {
+var heartbeatActions = (entry, buttons, { lead = [] } = {}) => {
+  const [handed, setHanded] = signal("");
+  const act = (button) => () => {
+    const target = typingTarget(entry);
+    if (target) {
+      setHanded("");
       cmux("surface.send_text", {
         surface_id: target.surfaceId,
         workspace_id: target.workspaceId,
-        text: `${command}
+        text: `${button.command()}
 `
       });
+      return;
     }
+    const command = `${entry.cli} ${button.cli()}`;
+    setHanded(`No ${entry.name} session is free to take it; run it in a terminal${clipboard.write(command) ? " (copied)" : ""}: ${command}`);
   };
   return [
-    when2(() => waiting(), () => Text(`${entry.name}’s heartbeat is waiting on you in its tab; answer it there first.`).font(10).color("tertiary").paddingTop(3)),
-    ForEach({ items: () => route() !== null && !waiting() ? ["typed"] : lead.length > 0 ? ["lead"] : [], key: (row) => row }, (row) => HStack({ spacing: 4 }, [
+    HStack({ spacing: 4 }, [
       ...lead.map((button) => choiceButton(button.label, button.onTap, button.tint)),
-      ...row() === "typed" ? buttons.map((button) => choiceButton(button.label, () => type(button.command()), entry.colors?.primary ?? PURPLE, button.main === true)) : [],
+      ...buttons.map((button) => choiceButton(button.label, act(button), entry.colors?.primary ?? PURPLE, button.main === true)),
       Spacer({ minLength: 0 })
-    ]).paddingTop(3)),
-    when2(() => hint && route() === null, () => Text(`Run /heartbeat in one of ${entry.name}’s sessions to act on these here.`).font(10).color("tertiary").paddingTop(3))
+    ]).paddingTop(3),
+    when2(() => handed() !== "", () => Text(handed).font(10).color("tertiary").paddingTop(3))
   ];
 };
 var card = ({ entry, message }) => {
@@ -846,7 +880,7 @@ var card = ({ entry, message }) => {
   const { hint, details, face } = lookOf2(message);
   const start = () => {
     const target = placeSession(entry, hint, "selected");
-    return `/message start ${item.id}${target.kind === "workspace" ? ` --workspace=${target.id}` : ""}`;
+    return `start ${item.id}${target.kind === "workspace" ? ` --workspace=${target.id}` : ""}`;
   };
   return {
     key: `${entry.home}#${item.id}`,
@@ -855,9 +889,9 @@ var card = ({ entry, message }) => {
     body: () => VStack({ spacing: 5, alignment: "leading" }, [
       ...details(),
       ...heartbeatActions(entry, [
-        { label: "Start", command: start, main: true },
-        { label: "Later", command: () => `/message later ${item.id}` },
-        { label: "Dismiss", command: () => `/message dismiss ${item.id}` }
+        { label: "Start", command: () => `/message ${start()}`, cli: () => `messages decide ${start()}`, main: true },
+        { label: "Later", command: () => `/message later ${item.id}`, cli: () => `messages decide later ${item.id}` },
+        { label: "Dismiss", command: () => `/message dismiss ${item.id}`, cli: () => `messages decide dismiss ${item.id}` }
       ])
     ])
   };
@@ -1184,15 +1218,6 @@ var reportsBody = (entry) => {
   ]);
 };
 
-// src/cmux/sidebar/scope.ts
-var homeOf = (homes, path) => path ? homes.filter((home) => path === home || path.startsWith(`${home}/`)).toSorted((a, b) => b.length - a.length)[0] : undefined;
-var newestHome = (homes, agents = []) => agents.toSorted((a, b) => b.lastActivityAt - a.lastActivityAt).map((agent) => homeOf(homes, agent.directory)).find((home) => home !== undefined);
-var workspaceHome = (homes, workspaces) => {
-  const selected = workspaces.find((workspace) => workspace.selected);
-  return homeOf(homes, selected?.directory) ?? newestHome(homes, selected?.agents);
-};
-var scopedHome = (homes, workspaces) => workspaceHome(homes, workspaces) ?? newestHome(homes, workspaces.flatMap((workspace) => workspace.agents ?? [])) ?? homes[0];
-
 // mods/shared/lanes.ts
 var GROUP = {
   needsYou: "needs-you",
@@ -1264,10 +1289,11 @@ var LOOK = {
 var talkItThrough = (entry, item, ask) => () => openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:${ask}`, {}, "selected");
 var actions = (entry, item, color) => {
   const ask = LOOK[item.group];
+  const verb = item.isPaused ? "resume" : "pause";
   return heartbeatActions(entry, [
-    ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/heartbeat responsibilities run ${item.name}`, main: true }],
-    { label: item.isPaused ? "Resume" : "Pause", command: () => `/heartbeat responsibilities ${item.isPaused ? "resume" : "pause"} ${item.name}` }
-  ], { hint: false, lead: ask === undefined ? [] : [{ label: "Take a look", onTap: talkItThrough(entry, item, ask), tint: color }] });
+    ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/heartbeat run ${item.name}`, cli: () => `responsibility run ${item.name}`, main: true }],
+    { label: item.isPaused ? "Resume" : "Pause", command: () => `/heartbeat ${verb} ${item.name}`, cli: () => `responsibility ${verb} ${item.name}` }
+  ], { lead: ask === undefined ? [] : [{ label: "Take a look", onTap: talkItThrough(entry, item, ask), tint: color }] });
 };
 var card2 = ({ entry, item }) => {
   const color = TONE_COLOR[LANE_TONE[item.group]];
@@ -1289,21 +1315,51 @@ var card2 = ({ entry, item }) => {
     ...actions(entry, item, color)
   ]), color);
 };
-var startCard = (entry) => {
+var plural = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
+var healthWords = (entry, health) => {
+  const { stoppedAt, waiting } = entry.heartbeatState;
+  if (health === "no-runner") {
+    return `⏸ No runner: ${entry.name}’s heartbeat ticks, but ${waiting.length ? plural(waiting.length, "job") : "work that needs a model"} wait${waiting.length === 1 ? "s" : ""} for a Claude Code tab to run ${waiting.length === 1 ? "it" : "them"}.`;
+  }
+  if (health === "stopped") {
+    return `\uD83D\uDC94 ${entry.name}’s heartbeat stopped${stoppedAt ? ` at ${sentAt(stoppedAt)}` : ""}, so none of these run on their own.`;
+  }
+  if (health === "gone") {
+    return `\uD83D\uDC94 ${entry.name}’s heartbeat tab is gone, so none of these run on their own.`;
+  }
+  return `${entry.name}’s heartbeat isn’t running, so none of these run on their own.`;
+};
+var healthCard = (entry, health) => {
   const color = entry.colors?.primary ?? PURPLE;
   return openCard(VStack({ spacing: 5, alignment: "leading" }, [
-    Text(`${entry.name}’s heartbeat isn’t running, so none of these run on their own.`).font(11).color("secondary"),
-    HStack({ spacing: 4 }, [choiceButton("Start heartbeat", () => openSession(entry, "/heartbeat"), color), Spacer({ minLength: 0 })]).paddingTop(3)
+    Text(healthWords(entry, health)).font(11).color("secondary"),
+    HStack({ spacing: 4 }, [
+      choiceButton(health === "off" ? "Start heartbeat" : "Restart", () => openSession(entry, "/heartbeat"), color),
+      Spacer({ minLength: 0 })
+    ]).paddingTop(3)
   ]), color);
+};
+var liveWords = (entry) => {
+  const { running, next } = entry.heartbeatState;
+  const [first] = next;
+  return [
+    "\uD83D\uDC93",
+    ...running.map((run) => `${run.job} running ${Math.max(0, Math.floor((nowMs() - Date.parse(run.startedAt)) / 60000))}m`),
+    ...running.length ? [] : ["idle"],
+    ...first ? [`next ${first.job} ${sentAt(first.at)}`] : []
+  ].join(" · ");
 };
 var hasHeartbeats = (home) => Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && entry.home === home && (entry.responsibilities ?? []).length > 0);
 var heartbeatsShelf = (scope) => (query) => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
   const inScope = computed(() => entries.filter((entry) => entry.home === scope()));
-  const stopped = computed(() => inScope().filter((entry) => (entry.responsibilities ?? []).some((item) => !item.isPaused) && heartbeatRoute(entry.heartbeat) === null));
+  const healths = computed(() => inScope().filter((entry) => (entry.responsibilities ?? []).some((item) => !item.isPaused)).map((entry) => ({ entry, health: shownHealth(entry) })));
+  const unwell = computed(() => healths().flatMap(({ entry, health }) => health === "live" ? [] : [{ entry, health }]));
+  const live = computed(() => healths().flatMap(({ entry, health }) => health === "live" ? [entry] : []));
   const placed = computed(() => inScope().flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line)).toSorted(byNext));
   return VStack({ spacing: 4 }, [
-    ForEach({ items: stopped, key: (entry) => `${entry.home}#start` }, (one) => startCard(one())),
+    ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
+    ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) => Text(() => liveWords(one())).font(11).color("secondary").paddingHorizontal(10)),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one())),
     Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10)
   ]).paddingTop(10);

@@ -26,14 +26,15 @@ import type { ManifestEntry } from '@/hooks/context';
 import type { HistoryState } from '@/home/history';
 import { HOUSE_CSS, sideBanner } from '@/shared/house';
 import { escapeHtml, openerAttrs, projectHue } from '@/shared/html';
-import { jsonBlock } from '@/shared/json-block';
+import { jsonBlock, serializeJson } from '@/shared/json-block';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { DEFAULT_AGENT_EMOJI } from '@/shared/persona';
 import { THEME_BLOCK } from '@/shared/theme';
 import { issueLabel } from '@/tasks/issue';
 import { daysUntil, dueBucket, goalShelf, toneOf, type DueBucket, type DueTone } from '@/work/due';
 import { orderCategories, reportKind } from '@/reports/kinds';
-import { GROUP, LANE_DETAIL, LANE_ORDER, LANE_TONE, STANDING_LABEL, STANDING_OF, STANDINGS, type Standing } from '../../mods/shared/lanes';
+import { GROUP, LANE_DETAIL, LANE_ORDER, LANE_TONE, STANDING_LABEL, STANDING_OF, STANDINGS } from '../../mods/shared/lanes';
+import { HEALTH, LIVE_MS } from '@/heartbeat/health';
 import type { LiveSession } from '@/live/live';
 import type { RunRecord } from '@/responsibilities/rules';
 import type { ResponsibilityCard } from '@/responsibilities/view';
@@ -54,6 +55,7 @@ import type {
 import { attentionData, horizonLabel } from './attention-data';
 import { ATTENTION_CSS, renderAttentionLanes } from './attention-render';
 import { humanBytes, relTime, shortToolName, tildifyHome, truncate } from './format';
+import { heartbeatPage, type HeartbeatPageConfig } from './heartbeat-page';
 
 const TEMPLATE = readFileSync(new URL('dashboard.html', import.meta.url), 'utf-8');
 
@@ -1200,15 +1202,13 @@ const runRow = (snap: StatusSnapshot, run: RunRecord, name = ''): string =>
     run.report ? mdLink(snap, run.report, 'report') : ''
   }</div>`;
 
-const armCard = (snap: StatusSnapshot, card: ResponsibilityCard): string => {
+// What a job's open card says beyond its row: what it owns, how it runs, and its own last runs.
+const armDetail = (snap: StatusSnapshot, card: ResponsibilityCard): string => {
   const item = (key: string, valueHtml: string): string =>
     valueHtml ? `<span class="tb-item"><span class="tb-k">${esc(key)}</span><span class="tb-v">${valueHtml}</span></span>` : '';
-  const since = card.waitingSince ?? card.runningSince;
-  const line = `${card.line}${since ? ` since ${homeClock(snap, since)}` : ''}`;
   const settings = Object.entries(card.settings).map(([key, value]) => item(key, esc(Array.isArray(value) ? value.join(', ') : String(value))));
   const meta = [
     item('schedule', esc(card.scheduleText || card.schedule || '')),
-    item('next', card.nextDueAt ? esc(homeClock(snap, card.nextDueAt)) : ''),
     item('last run', card.lastRunAt ? esc(homeClock(snap, card.lastRunAt)) : ''),
     item('speaks', card.engage ? esc(`${card.engage}${card.notify.length ? ` via ${card.notify.join(', ')}` : ''}`) : ''),
     item('runs', card.context ? esc(`${card.context} context${card.model ? ` on ${card.model}` : ''} · ${card.runsToday}/${card.runsPerDay ?? '?'} today`) : ''),
@@ -1228,51 +1228,47 @@ const armCard = (snap: StatusSnapshot, card: ResponsibilityCard): string => {
   const problems = [...card.errors.map((text) => `<div class="tb-note bad">${esc(text)}</div>`), ...card.warnings.map((text) => `<div class="tb-note">${esc(text)}</div>`)].join('');
   const runs = card.history.length ? `<div class="resp-runs">${card.history.map((run) => runRow(snap, run)).join('')}</div>` : '';
   const files = card.files.length ? `<div class="resp-files">${card.files.map((file) => pathLink(file)).join('<br>')}</div>` : '';
-  return `<details class="task resp" data-row data-cat="${esc(card.group)}"><summary><span class="lanedot tone-${LANE_TONE[card.group]}" aria-hidden="true">${esc(
-    card.dot
-  )}</span><span class="tid nowrap">${esc(card.name)}</span>${
-    LANE_DETAIL[card.group] ? `<span class="lanechip tone-${LANE_TONE[card.group]}">${esc(LANE_DETAIL[card.group])}</span>` : ''
-  }<span class="ttl">${esc(line)}</span>${
-    card.nextDueAt ? `<span class="meta">next ${esc(homeClock(snap, card.nextDueAt))}</span>` : ''
-  }<span class="caret" aria-hidden="true">▸</span></summary><div class="taskbody"><div class="resp-title">${esc(
-    card.title
-  )}</div>${prose}<div class="tb-meta">${meta}</div>${lists}${problems}${runs}${files}</div></details>`;
+  return `<div class="resp-title">${esc(card.title)}</div>${prose}<div class="tb-meta">${meta}</div>${lists}${problems}${runs}${files}`;
 };
 
-// Each standing's jobs in the lanes' own order, so what needs the operator leads and a waiting job sits by a running one.
-const standingCards = (cards: ResponsibilityCard[], standing: Standing): ResponsibilityCard[] =>
-  LANE_ORDER.flatMap((lane) => (STANDING_OF[lane] === standing ? cards.filter((card) => card.group === lane) : []));
+const heartbeatConfig = (snap: StatusSnapshot): HeartbeatPageConfig => ({
+  liveMs: LIVE_MS,
+  health: HEALTH,
+  laneOrder: LANE_ORDER,
+  laneDetail: LANE_DETAIL,
+  laneTone: LANE_TONE,
+  standingOf: STANDING_OF,
+  standings: STANDINGS,
+  standingLabel: STANDING_LABEL,
+  outcomeTone: OUTCOME_TONE,
+  timeZone: snap.runtime.timezone,
+  agent: snap.persona.name
+});
 
-const RUNS_SHOWN = 50;
+const HEARTBEAT_PANELS = ['now', 'jobs', 'runs'] as const;
 
+// The page draws itself from the view this build embeds, then from the newer one each tick writes beside it
+// (`window.agentlayerHeartbeat`), which the dashboard's script reloads every minute while the page shows.
 const pageHeartbeats = (snap: StatusSnapshot): string => {
-  const cards = snap.responsibilities;
-  const of = (standing: Standing): ResponsibilityCard[] => standingCards(cards, standing);
-  const runs = cards
-    .flatMap((card) => card.history.map((run) => ({ run, name: card.name })))
-    .sort((first, second) => second.run.at.localeCompare(first.run.at))
-    .slice(0, RUNS_SHOWN);
-  const empty = hint(`No responsibilities yet. Add one in extensions/responsibilities/, or ask ${snap.persona.name || 'the agent'} to take one on.`);
-  const strip = statStrip([
-    { num: of('needs-you').length, label: 'need you', tone: of('needs-you').length ? 'bad' : '', nav: 'heartbeats/jobs' },
-    { num: of('on').length, label: 'on', tone: of('on').length ? 'good' : '', nav: 'heartbeats/jobs' },
-    { num: of('off').length, label: 'off', nav: 'heartbeats/jobs' }
-  ]);
-  const jobs = STANDINGS.map((standing) => {
-    const inIt = of(standing);
-    return inIt.length ? `<h3 class="group">${esc(STANDING_LABEL[standing])} · ${inIt.length}</h3>${inIt.map((card) => armCard(snap, card)).join('')}` : '';
-  }).join('');
-  const body = cards.length
-    ? `${strip}${subTabs([
-        { id: 'jobs', label: 'Jobs', body: section('Responsibilities', '', jobs) },
-        { id: 'runs', label: 'Runs', body: section('Latest runs', `last ${RUNS_SHOWN}`, runs.length ? runs.map(({ run, name }) => runRow(snap, run, name)).join('') : hint('No runs yet.')) }
-      ])}`
-    : empty;
+  const config = heartbeatConfig(snap);
+  const details = Object.fromEntries(snap.responsibilities.map((card) => [card.name, armDetail(snap, card)]));
+  const parts = heartbeatPage(config).parts(snap.heartbeat.view, Date.parse(snap.runtime.generatedAt), details);
+  const tabs = subTabs(
+    HEARTBEAT_PANELS.map((id) => ({ id, label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`, body: parts[id] }))
+  );
+  const act = hint(
+    `This page only shows. To act, use the cmux sidebar's buttons, /heartbeat run|pause|resume <job> in a Claude Code tab, ${snap.runtime.pluginName} responsibility run|pause|resume <job> in a terminal, or ask ${snap.persona.name || 'the agent'}.`
+  );
+  const script = [
+    jsonBlock('heartbeat-data', snap.heartbeat.view, 'HEARTBEAT'),
+    jsonBlock('heartbeat-details', details, 'HEARTBEAT_DETAILS'),
+    `<script>window.agentlayerHeartbeatPage = (${String(heartbeatPage)})(${serializeJson(config, 'HEARTBEAT_CONFIG')});</script>`
+  ].join('');
   return page(
     'heartbeats',
     'Heartbeats <span class="accent">💓</span>',
-    'The jobs your heartbeat keeps doing on its own: what each owns, where it stands, and what it did.',
-    body
+    'The jobs your heartbeat keeps doing on its own: its health, what each job owns and where it stands, and what it did.',
+    `<div data-heartbeat="${esc(snap.heartbeat.script)}"><div data-hb-part="strip">${parts.strip}</div>${tabs}</div>${act}${script}`
   );
 };
 

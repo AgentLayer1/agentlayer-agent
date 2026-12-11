@@ -1,10 +1,11 @@
+import type { Health } from '../../heartbeat/health';
 import type { Group } from '../../../mods/shared/lanes';
 import type { AgentColors } from '../../shared/persona';
 
 /**
  * The entry format's version. A sidebar shows an entry with another schema as "update this agent".
  */
-export const SCHEMA = 12;
+export const SCHEMA = 13;
 
 export interface TaskItem {
   id: string;
@@ -249,6 +250,24 @@ export interface ProposalItem {
 }
 
 /**
+ * The heartbeat as its view said when the entry was written: only what changes when the heartbeat does, never a tick's
+ * own time, so the sidebar isn't rewritten every minute.
+ */
+export interface HeartbeatState {
+  health: Health;
+  /**
+   * The last tick of a heartbeat that had stopped when the entry was written, an ISO time; '' otherwise.
+   */
+  stoppedAt: string;
+  running: { job: string; startedAt: string; deadlineAt: string }[];
+  /**
+   * Jobs whose model work waits for a runner.
+   */
+  waiting: string[];
+  next: { job: string; at: string }[];
+}
+
+/**
  * The cmux tab of the home's heartbeat session, where the sidebar's buttons type their choice.
  */
 export interface HeartbeatPlace {
@@ -328,6 +347,12 @@ export interface HomeEntry {
    */
   folder?: string;
   heartbeat: HeartbeatPlace | null;
+  heartbeatState: HeartbeatState;
+  /**
+   * What a button that finds no Claude tab to type into copies for a terminal, before its verb: the CLI, pointed at
+   * this home.
+   */
+  cli: string;
   /**
    * What starts Claude in this home: `agent` when it bills its own subscription, else `claude`.
    */

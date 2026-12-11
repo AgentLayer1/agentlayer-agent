@@ -6,7 +6,7 @@ import { errorText } from '../shared/cli';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from './agents';
 import { MESSAGE_AT_END, MESSAGE_CHOICES, decisionInDraft, noticeText, notesSent, parseDecision, type Decision } from './beat';
 import { runCli } from './clock';
-import { bandText, parseAsk, parseView, type HeartbeatAsk } from './contract';
+import { bandText, parseAsk, parseView, type HeartbeatAsk, type JobVerb } from './contract';
 import { isHeartbeatType, isResponsibilityType, registerGuard } from './guard';
 import { acquire, dashboardLink, ensurePulse, heldToken, localZone, pulse, release, removeLock, roleOf, registerRunner } from './runner';
 
@@ -45,7 +45,19 @@ async function emit($: EngineInterface, kind: 'wake' | 'scout'): Promise<string>
   return text;
 }
 
+// A job's run, pause or resume is the CLI's, so it works from any tab; a run asked in the runner's own is taken at once.
+async function job($: EngineInterface, verb: JobVerb, name: string): Promise<string> {
+  const text = await said($, ['responsibility', verb, name]);
+  if (verb === 'run' && (await roleOf($)) === 'runner') {
+    $.clock.after(0, () => void pulse($));
+  }
+  return text;
+}
+
 async function heartbeat($: EngineInterface, ask: HeartbeatAsk): Promise<string> {
+  if (ask.kind === 'job') {
+    return job($, ask.verb, ask.job);
+  }
   if (ask.kind === 'now') {
     return emit($, 'wake');
   }
@@ -56,7 +68,7 @@ async function heartbeat($: EngineInterface, ask: HeartbeatAsk): Promise<string>
     return release($);
   }
   if (ask.kind === 'unknown') {
-    return `${ask.why} /heartbeat takes an interval (15m, 2h), off, now or scout.`;
+    return `${ask.why} /heartbeat takes an interval (15m, 2h), off, now, scout, or run, pause or resume and a job's name.`;
   }
   return acquire($, ask.every);
 }

@@ -527,6 +527,17 @@ describe('the runner', () => {
     expect(cliCalls(host)).toEqual(['heartbeat emit wake', 'heartbeat emit scout']);
   });
 
+  test('/heartbeat run, pause and resume call the CLI on the job and print its line, from any tab', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    expect((await run($, 'heartbeat', 'run pr-reviews')).text).toBe('ran responsibility run pr-reviews');
+    expect((await run($, 'heartbeat', 'pause pr-reviews')).text).toBe('ran responsibility pause pr-reviews');
+    expect((await run($, 'heartbeat', 'resume pr-replies')).text).toBe('ran responsibility resume pr-replies');
+    expect(cliCalls(host)).toEqual(['responsibility run pr-reviews', 'responsibility pause pr-reviews', 'responsibility resume pr-replies']);
+    expect((await run($, 'heartbeat', 'run')).text, 'a verb with no job').toContain("/heartbeat run takes a job's name.");
+    expect(cliCalls(host), 'asks nothing of the CLI').toHaveLength(3);
+  });
+
   test("the band is one line in the runner tab with the dashboard's link, and says when the runner stood down", async ($, on) => {
     const { host } = heartbeatHost(on);
     await start($, host);

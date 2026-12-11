@@ -53,6 +53,8 @@ import { readLive, type LiveSession } from '@/live/live';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
+import { viewNow } from '@/heartbeat/tick';
+import { readView, type HeartbeatView } from '@/heartbeat/view';
 import { buildWork } from '@/work/build';
 import type { Work, WorkReport, WorkTask } from '@/work/model';
 import { taskOrder } from '@/work/order';
@@ -391,6 +393,8 @@ export interface StatusSnapshot {
   persona: Persona;
   /** Every responsibility as the one view model draws it, in lane order. */
   responsibilities: ResponsibilityCard[];
+  /** The heartbeat's view as of this build, and where the page loads the one each tick writes, relative to the home. */
+  heartbeat: { view: HeartbeatView; script: string };
   /** The sessions in this home open now, as their own hooks last said. */
   live: LiveSession[];
   operator: OperatorInfo;
@@ -1608,6 +1612,12 @@ const toReportRef = (report: WorkReport): ReportRef => {
 
 const MAX_REPORTS = 60;
 
+// Built now, so the page is current with no heartbeat running; it keeps the last tick's time, which says how fresh it is.
+const collectHeartbeat = async (): Promise<StatusSnapshot['heartbeat']> => ({
+  view: await viewNow(new Date(), readView()?.tickedAt ?? ''),
+  script: relative(FOLDERS.HOME, FILES.HEARTBEAT_VIEW_JS).split(sep).join('/')
+});
+
 /**
  * Everything the dashboard shows. The tasks and projects come from `work`, so a rebuild that already built the
  * model passes it in rather than reading the files again.
@@ -1619,6 +1629,7 @@ export const collectStatus = async (work: Work = buildWork()): Promise<StatusSna
     runtime: collectRuntime(),
     persona: collectPersona(),
     responsibilities: gatherCards(cachedRootsSync()),
+    heartbeat: await collectHeartbeat(),
     live: readLive(),
     operator: collectOperatorInfo(knowledge.facets),
     markdownUrl: MARKDOWN_URL,

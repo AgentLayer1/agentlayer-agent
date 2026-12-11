@@ -226,7 +226,7 @@ const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string)
     host.ticks.push(seen);
     return ran(0, JSON.stringify(host.tick?.(seen) ?? { runner: true, runs: [], nextAt: new Date(now + 5 * 60_000).toISOString() }));
   }
-  if (/^(heartbeat|proposals|messages) /.test(args)) {
+  if (/^(heartbeat|proposals|messages|responsibility) /.test(args)) {
     return ran(0, `ran ${args}`);
   }
   if (args.startsWith('notices')) {

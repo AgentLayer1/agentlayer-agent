@@ -431,11 +431,45 @@ kbd {
     });
   });
 
+  // Heartbeats: drawn from the newer of the view this page was built with and the one each tick writes beside it.
+  // While the page shows, the tick's script is loaded again every minute; if the browser refuses a sibling file,
+  // the built view stays on screen.
+  const hbRoot = document.querySelector('[data-heartbeat]');
+  const hbPage = hbRoot?.closest('.page');
+  const hbRender = window.agentlayerHeartbeatPage;
+  const hbRead = (id) => {
+    try { return JSON.parse(document.getElementById(id)?.textContent || 'null'); } catch { return null; }
+  };
+  let hbView = hbRead('heartbeat-data');
+  const hbDetails = hbRead('heartbeat-details') || {};
+  const hbDraw = () => {
+    if (!hbRoot || !hbRender || !hbView) return;
+    hbView = hbRender.newer(hbView, window.agentlayerHeartbeat);
+    const opened = new Set(Array.from(hbRoot.querySelectorAll('details[open][data-job]')).map((el) => el.dataset.job));
+    const parts = hbRender.parts(hbView, Date.now(), hbDetails);
+    const strip = hbRoot.querySelector('[data-hb-part="strip"]');
+    if (strip) strip.innerHTML = parts.strip;
+    ['now', 'jobs', 'runs'].forEach((id) => {
+      const panel = hbRoot.querySelector('[data-subpanel="' + id + '"]');
+      if (panel) panel.innerHTML = parts[id];
+    });
+    hbRoot.querySelectorAll('details[data-job]').forEach((el) => { if (opened.has(el.dataset.job)) el.open = true; });
+  };
+  const hbLoad = () => {
+    if (!hbRoot || !hbRender || document.hidden || !hbPage?.classList.contains('active')) return;
+    const script = document.createElement('script');
+    script.src = hbRoot.dataset.heartbeat + '?t=' + Date.now();
+    script.onload = script.onerror = () => { script.remove(); hbDraw(); };
+    document.head.append(script);
+  };
+  hbDraw();
+
   // Routing: "page" activates a page, "page/subtab" also picks its sub-tab.
   const show = (name) => {
     const page = valid.has(name) ? name : first;
     pages.forEach((p) => p.classList.toggle('active', p.dataset.page === page));
     navItems.forEach((a) => a.classList.toggle('active', a.dataset.nav === page));
+    if (page === 'heartbeats') hbLoad();
   };
   // `page/sub/section`: a stat tile names the section it counts, which scrolls into view
   // and flashes, so a tile on its own tab still visibly lands somewhere.
@@ -652,10 +686,10 @@ kbd {
   };
 
   update();
-  setInterval(update, 60000);
+  setInterval(() => { update(); hbLoad(); }, 60000);
   // Backgrounded tabs throttle timers; refresh immediately on return so the
   // ages and badge are never visibly behind.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { update(); hbLoad(); } });
 
 })();
 </script>

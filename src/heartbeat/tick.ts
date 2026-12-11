@@ -28,6 +28,7 @@ import { brainRefreshTools, homeLensTools, scoutTools } from '../../mods/heartbe
 import { privateNames } from '../../mods/shared/private-names';
 import { refreshTask } from './brief';
 import { BRAIN, cardEnded, dayIn, decide, type DecideInput, type Effect, type Seen, type Start } from './decide';
+import { healthOf } from './health';
 import { consumeEvents, readInbox } from './inbox';
 import { refreshNow } from './refresh';
 import { DEFAULT_EVERY_MINUTES } from './rules';
@@ -406,6 +407,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
   const { base, agreements } = await gather(now, seen);
   const byName = new Map(agreements.map((agreement) => [agreement.name, agreement]));
   const first = readBook();
+  const before = readView();
   // Only the live runner's tick starts runs, so only it pays for what building one reads: the open sessions and the tools.
   const fromRunner = seen !== undefined && base.runner?.live === true && seen.token === base.runner.token;
   const sessions = fromRunner ? await recentSessions() : '';
@@ -456,10 +458,12 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     };
   });
   await applyAfter(locked.effects, locked.entries, now, deps);
-  if (JSON.stringify(locked.book) !== JSON.stringify(first)) {
+  const view = await viewNow(now, now.toISOString());
+  writeView(view);
+  // The surfaces redraw from the view, never on a clock, so a change of health redraws them as a changed book does.
+  if (JSON.stringify(locked.book) !== JSON.stringify(first) || healthOf(before, now) !== healthOf(view, now)) {
     deps.redraw(FOLDERS.HOME);
   }
-  writeView(await viewNow(now, now.toISOString()));
   const token = base.runner?.token;
   return {
     runner: locked.runner,

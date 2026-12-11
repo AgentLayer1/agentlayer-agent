@@ -192,18 +192,30 @@ export const isLive = (lock: RunnerLock, now: number): boolean => now - Date.par
 /** The agent name the home's IDENTITY.md gives, or the fallback. */
 export const agentNameIn = (identity: string, fallback: string): string => /\*\*Name:\*\*\s*(.+)/.exec(identity)?.[1]?.trim() || fallback;
 
+export const JOB_VERBS = ['run', 'pause', 'resume'] as const;
+export type JobVerb = (typeof JOB_VERBS)[number];
+
 export type HeartbeatAsk =
   | { kind: 'acquire'; every?: number }
   | { kind: 'off' }
   | { kind: 'now' }
   | { kind: 'scout' }
+  | { kind: 'job'; verb: JobVerb; job: string }
   | { kind: 'unknown'; why: string };
 
-/** What `/heartbeat <args>` asks for: the runner (with an interval), off, now or scout. */
+const jobVerbOf = (word: string): JobVerb | undefined => JOB_VERBS.find((verb) => verb === word);
+
+/** What `/heartbeat <args>` asks for: the runner (with an interval), off, now, scout, or a job run, paused or resumed. */
 export const parseAsk = (args: string): HeartbeatAsk => {
   const text = args.trim();
   if (text === 'off' || text === 'now' || text === 'scout') {
     return { kind: text };
+  }
+  const [first = '', ...rest] = text.split(/\s+/);
+  const verb = jobVerbOf(first);
+  if (verb) {
+    const job = rest.join(' ');
+    return job ? { kind: 'job', verb, job } : { kind: 'unknown', why: `/heartbeat ${verb} takes a job's name.` };
   }
   if (!text) {
     return { kind: 'acquire' };

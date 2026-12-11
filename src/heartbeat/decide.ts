@@ -17,8 +17,6 @@ import { closingLine, insideRetryWindow } from '../../mods/heartbeat/beat';
 import type { InboxEntry } from './inbox';
 
 const MINUTE_MS = 60_000;
-/** A runner whose beat is older than this is gone; so is a heartbeat whose last tick is. */
-export const LIVE_MS = 3 * MINUTE_MS;
 const GAP_MS = 2 * MINUTE_MS;
 const SETTLE_MS = 2 * MINUTE_MS;
 const UNATTACHED_MS = 5 * MINUTE_MS;

@@ -59,6 +59,22 @@ describe(`${AGENT_SLUG} statusline`, () => {
     expect(proc.stdout).toContain('\x1b[39mOpus');
   });
 
+  test("reads the home's heartbeat view for its segment, and a missing or broken view costs nothing", () => {
+    const home = scratch();
+    const input = JSON.stringify({ model: { display_name: 'Opus' }, workspace: { current_dir: home, project_dir: home } });
+    expect(plain(run(input, home).stdout).split('\n')[0], 'no view').toEndWith(home.split('/').at(-1) ?? '');
+    mkdirSync(join(home, '.state', 'cache'), { recursive: true });
+    writeFileSync(join(home, '.state', 'cache', 'heartbeat.json'), '{broken');
+    const broken = run(input, home);
+    expect(broken.status).toBe(0);
+    expect(plain(broken.stdout)).not.toContain('heartbeat');
+    writeFileSync(
+      join(home, '.state', 'cache', 'heartbeat.json'),
+      JSON.stringify({ v: 1, tickedAt: new Date(Date.now() - 30_000).toISOString(), runner: null, waiting: ['brain'] })
+    );
+    expect(plain(run(input, home).stdout).split('\n')[0]).toEndWith('⏸ no runner · 1 waiting');
+  });
+
   test('a payload it cannot read renders nothing and still exits 0', () => {
     const proc = run('{not json', scratch());
     expect(proc.status).toBe(0);

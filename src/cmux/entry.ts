@@ -1,6 +1,7 @@
 import { extname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readRunner, runnerTab, type RunnerFile } from '@/heartbeat/view';
+import { HEALTH, healthOf } from '@/heartbeat/health';
+import { readRunner, readView, runnerTab, type HeartbeatView, type RunnerFile } from '@/heartbeat/view';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
@@ -12,7 +13,7 @@ import { gatherCards } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
 import { GROUP, RUNNING_LANES } from '../../mods/shared/lanes';
 import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
-import { pluginName } from '@/shared/naming';
+import { CLI_COMMAND, pluginName } from '@/shared/naming';
 import { nameHue } from '@/shared/html';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
@@ -20,6 +21,7 @@ import { byLastUpdate, goalsView, lastUpdate, live, projectLoad } from '@/work/v
 import {
   SCHEMA,
   type HeartbeatPlace,
+  type HeartbeatState,
   type HomeEntry,
   type PinItem,
   type PinTarget,
@@ -69,6 +71,7 @@ export interface HomeState {
   proposals: ProposalLedger;
   notes: NoteLedger;
   heartbeat: RunnerFile | null;
+  view: HeartbeatView | null;
   recent: RecentFile[];
   responsibilities: ResponsibilityCard[];
 }
@@ -77,6 +80,7 @@ export const readHomeState = (): HomeState => ({
   proposals: readProposalLedger(),
   notes: readNotes(),
   heartbeat: readRunner(),
+  view: readView(),
   recent: readRecentFiles(),
   responsibilities: gatherCards(cachedRootsSync())
 });
@@ -132,6 +136,18 @@ const heartbeatPlace = (heartbeat: RunnerFile | null): HeartbeatPlace | null => 
   return place ? { surfaceId: place.surfaceId, workspaceId: place.workspaceId } : null;
 };
 
+// The view's health at the write, and what it says runs, waits and comes next: none of it moves with each tick.
+const heartbeatStateOf = (view: HeartbeatView | null, now: Date): HeartbeatState => {
+  const health = healthOf(view, now);
+  return {
+    health,
+    stoppedAt: health === HEALTH.stopped && view ? view.tickedAt : '',
+    running: (view?.running ?? []).map(({ job, startedAt, deadlineAt }) => ({ job, startedAt, deadlineAt })),
+    waiting: [...(view?.waiting ?? [])],
+    next: (view?.next ?? []).map(({ job, at }) => ({ job, at }))
+  };
+};
+
 /**
  * What the sidebar shows of the home at `home`: its agent, pages, each project's counts and live tasks, its pins, its
  * newest reports, the files changed lately, its goals, the proposals waiting with the heartbeat that decides them, and
@@ -140,7 +156,8 @@ const heartbeatPlace = (heartbeat: RunnerFile | null): HeartbeatPlace | null => 
 export const homeEntry = (
   home: string,
   work: Work,
-  { proposals = EMPTY_LEDGER, notes = EMPTY_NOTES, heartbeat = null, recent = [], responsibilities = [] }: Partial<HomeState> = {}
+  { proposals = EMPTY_LEDGER, notes = EMPTY_NOTES, heartbeat = null, view = null, recent = [], responsibilities = [] }: Partial<HomeState> = {},
+  now: Date = new Date()
 ): HomeEntry => {
   // An index line without a link names a report nothing can open.
   const openable = byLastUpdate(work.reports.filter((report) => report.path !== ''));
@@ -204,6 +221,8 @@ export const homeEntry = (
     responsibilities: responsibilityItems(home, responsibilities),
     folder: fileUrl(home),
     heartbeat: heartbeatPlace(heartbeat),
+    heartbeatState: heartbeatStateOf(view, now),
+    cli: `AGENT_HOME="${home}" ${CLI_COMMAND}`,
     launcher: homeLauncher(home),
     codeFolders: configuredRepoPaths(),
     home,

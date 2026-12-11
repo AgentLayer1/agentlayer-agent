@@ -1,10 +1,15 @@
 import { describe, expect, test } from 'bun:test';
+import { runInNewContext } from 'node:vm';
+import { HEALTH, healthOf } from '@/heartbeat/health';
+import { buildView, type HeartbeatView } from '@/heartbeat/view';
+import { EMPTY_BOOK } from '@/responsibilities/ledger';
 import { EMPTY_STATE } from '@/responsibilities/rules';
 import { validate, type Fields } from '@/responsibilities/schema';
 import { cardOf } from '@/responsibilities/view';
 import { escapeHtml } from '@/shared/html';
 import { THEME_BLOCK } from '@/shared/theme';
 import type { StatusSnapshot, TaskRef } from './collect';
+import type { HeartbeatPageRenderer } from './heartbeat-page';
 import { buildAttentionView } from './attention';
 import { readAttentionData } from './attention-data';
 // html-render is pure by design (see its header), so this suite needs no filesystem or HOME.
@@ -25,6 +30,21 @@ const emptyAttention = buildAttentionView({
   markdownUrl: 'obsidian://open?path={path}',
   projectHues: {},
   timeZone: 'UTC'
+});
+
+const heartbeatView = (overrides: Partial<HeartbeatView> = {}): HeartbeatView => ({
+  ...buildView({
+    tickedAt: '',
+    book: EMPTY_BOOK,
+    cards: [],
+    runner: null,
+    needsRunner: () => false,
+    day: '2026-06-11',
+    refreshedAt: '',
+    notesSent: 0,
+    inbox: { waiting: 0, rejected: 0 }
+  }),
+  ...overrides
 });
 
 const taskRef = (overrides: Partial<TaskRef> = {}): TaskRef => ({
@@ -76,6 +96,7 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
     soulSections: [{ title: 'Vibe', lines: ['Concise by default. Walls of text are a crime.'] }]
   },
   responsibilities: [],
+  heartbeat: { view: heartbeatView(), script: '.state/cache/heartbeat.js' },
   live: [],
   operator: {
     name: 'Alex',
@@ -985,11 +1006,9 @@ describe('renderDashboardHtml', () => {
     expect(html).toContain('class="chip auto"');
   });
 
-  test('the responsibilities page groups jobs as needs you, on and off, the lane a chip on the row, and lists the latest runs', () => {
-    const agreement = (name: string, fields: Fields) => {
-      const loaded = validate(name, { title: `Own ${name}`, owns: `${name} is kept`, 'done-when': 'done', schedule: 'every 2h', ...fields }, 'Do it.', []);
-      return loaded;
-    };
+  const heartbeatSnapshot = () => {
+    const agreement = (name: string, fields: Fields) =>
+      validate(name, { title: `Own ${name}`, owns: `${name} is kept`, 'done-when': 'done', schedule: 'every 2h', ...fields }, 'Do it.', []);
     const waiting = cardOf(
       agreement('pr-replies', { status: 'pilot', grants: ['github_review_draft'] }),
       {
@@ -1003,19 +1022,109 @@ describe('renderDashboardHtml', () => {
       '2026-06-11T04:30:00Z'
     );
     const proposed = cardOf(agreement('pr-reviews', { status: 'proposed' }), EMPTY_STATE, '2026-06-11');
-    const html = renderDashboardHtml(makeSnapshot({ responsibilities: [waiting, proposed] }));
-    const page = html.slice(html.indexOf('data-page="heartbeats"'), html.indexOf('data-page="reports"'));
-    expect(page).toContain('<h3 class="group">On · 1</h3>');
-    expect(page).toContain('<span class="lanechip tone-warn">waiting</span>');
-    expect(page).toContain('waiting on your push of 9284312 since 09:30');
-    expect(page).toContain('next 12:30');
-    expect(page).toContain('<code class="accent">github_review_draft</code>');
-    expect(page).toContain('reports%2Fresponsibilities%2Fpr-replies.md">report</a>');
-    const off = page.indexOf('<h3 class="group">Off · 1</h3>');
-    expect(off, 'a proposed job stands under Off').toBeGreaterThan(page.indexOf('<h3 class="group">On · 1</h3>'));
-    expect(page.indexOf('<span class="lanechip tone-quiet">available</span>')).toBeGreaterThan(off);
-    expect(renderDashboardHtml(makeSnapshot())).toContain('No responsibilities yet.');
+    const cards = [waiting, proposed];
+    const view = {
+      ...buildView({
+        tickedAt: '2026-06-11T01:59:00Z',
+        book: { ...EMPTY_BOOK, day: { day: '2026-06-11', runs: 3, notifications: 0 } },
+        cards,
+        runner: { token: 't', session: 's', title: 'Ada · heartbeat', since: '2026-06-11T00:00:00Z', beatAt: '2026-06-11T01:59:30Z', every: 55 },
+        needsRunner: () => false,
+        day: '2026-06-11',
+        refreshedAt: '2026-06-11T00:30:00Z',
+        notesSent: 1,
+        inbox: { waiting: 2, rejected: 1 }
+      }),
+      running: [{ job: 'tasks', trigger: 'schedule', startedAt: '2026-06-11T01:56:00Z', deadlineAt: '2026-06-11T02:41:00Z' }],
+      waiting: ['brain'],
+      recent: [{ job: 'pr-replies', at: '2026-06-11T01:30:00Z', outcome: 'waiting', line: 'your push of 9284312' }]
+    };
+    return makeSnapshot({ responsibilities: cards, heartbeat: { view, script: '.state/cache/heartbeat.js' } });
+  };
+  const heartbeatsOf = (html: string): string => html.slice(html.indexOf('data-page="heartbeats"'), html.indexOf('data-page="reports"'));
+
+  test('the Heartbeats page draws Now, Jobs and Runs from the view the build embeds', () => {
+    const html = renderDashboardHtml(heartbeatSnapshot());
+    const page = heartbeatsOf(html);
+    expect(page).toContain('<button class="subtab active" data-subtab="now">Now</button><button class="subtab" data-subtab="jobs">Jobs</button><button class="subtab" data-subtab="runs">Runs</button>');
+    const now = page.slice(page.indexOf('data-subpanel="now"'), page.indexOf('data-subpanel="jobs"'));
+    expect(now).toContain('Live · last tick 09:59');
+    expect(now).toContain('Runner tab <span class="tid">Ada · heartbeat</span>');
+    expect(now).toContain('<span class="tid">tasks</span> <span class="dim">· schedule · 4m of 45m</span>');
+    expect(now).toContain('<h2>Waiting for a runner<i></i><span class="right">1</span></h2>');
+    expect(now).toContain('<span class="tid">pr-replies</span>');
+    expect(now).toContain('3 of 40 today');
+    expect(now).toContain('1 of 3 today');
+    expect(now).toContain('2 waiting · 1 rejected');
+    const jobs = page.slice(page.indexOf('data-subpanel="jobs"'), page.indexOf('data-subpanel="runs"'));
+    expect(jobs).toContain('<h3 class="group">On · 1</h3>');
+    expect(jobs).toContain('<span class="lanechip tone-warn">waiting</span>');
+    expect(jobs).toContain('waiting on your push of 9284312 since 09:30');
+    expect(jobs).toContain('next 12:30');
+    expect(jobs, "a job's open card keeps its detail").toContain('<code class="accent">github_review_draft</code>');
+    expect(jobs).toContain('reports%2Fresponsibilities%2Fpr-replies.md">report</a>');
+    const off = jobs.indexOf('<h3 class="group">Off · 1</h3>');
+    expect(off, 'a proposed job stands under Off').toBeGreaterThan(jobs.indexOf('<h3 class="group">On · 1</h3>'));
+    expect(jobs.indexOf('<span class="lanechip tone-quiet">available</span>')).toBeGreaterThan(off);
+    const runs = page.slice(page.indexOf('data-subpanel="runs"'));
+    expect(runs).toContain('<span class="tid nowrap">pr-replies</span><span class="chip status findings">waiting</span>');
+    expect(page, 'it says once how to act').toContain('This page only shows. To act, use the cmux sidebar');
+    const empty = heartbeatsOf(renderDashboardHtml(makeSnapshot()));
+    expect(empty).toContain('No responsibilities yet.');
+    expect(empty).toContain('Off · no heartbeat has ticked in this home');
     expect(html).not.toContain('data-page="scheduler"');
+  });
+
+  test("the page loads the tick's view beside it and reloads it every minute while it shows", () => {
+    const html = renderDashboardHtml(heartbeatSnapshot());
+    const page = heartbeatsOf(html);
+    expect(page).toContain('<div data-heartbeat=".state/cache/heartbeat.js">');
+    expect(page).toContain('<script type="application/json" id="heartbeat-data">');
+    expect(html).toContain("script.src = hbRoot.dataset.heartbeat + '?t=' + Date.now();");
+    expect(html).toContain('setInterval(() => { update(); hbLoad(); }, 60000);');
+    expect(html).toContain("if (!document.hidden) { update(); hbLoad(); }");
+    expect(html).toContain("if (page === 'heartbeats') hbLoad();");
+  });
+
+  test("the page's own renderer, shipped as source, draws what the build drew and keeps the newer view", () => {
+    const snap = heartbeatSnapshot();
+    const html = renderDashboardHtml(snap);
+    const source = /<script>(window\.agentlayerHeartbeatPage = [\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+    const window: { agentlayerHeartbeatPage?: HeartbeatPageRenderer } = {};
+    runInNewContext(source, { window });
+    expect(source, 'nothing in it ends the script early').not.toMatch(/<\/script|<!--/i);
+    const render = window.agentlayerHeartbeatPage;
+    if (!render) {
+      throw new Error('the page carries no renderer');
+    }
+    const details = JSON.parse(/<script type="application\/json" id="heartbeat-details">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '{}');
+    const parts = render.parts(snap.heartbeat.view, Date.parse(snap.runtime.generatedAt), details);
+    const page = heartbeatsOf(html);
+    [parts.strip, parts.now, parts.jobs, parts.runs].forEach((part) => expect(page).toContain(part));
+    const built = snap.heartbeat.view;
+    const later = { ...built, tickedAt: '2026-06-11T02:00:00Z' };
+    expect(render.newer(built, later)).toBe(later);
+    expect(render.newer(later, built), 'an older tick keeps the embedded view').toBe(later);
+    expect(render.newer(built, { ...built }), 'a tie keeps the embedded view').toBe(built);
+    expect(render.newer(built, undefined), 'no file beside the page').toBe(built);
+    expect(render.newer(built, { v: 2, tickedAt: '2030-01-01T00:00:00Z' }), 'nor one that is not a view').toBe(built);
+  });
+
+  test("the page judges health by the CLI's own rule", () => {
+    const html = renderDashboardHtml(makeSnapshot());
+    const source = /<script>(window\.agentlayerHeartbeatPage = [\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+    const window: { agentlayerHeartbeatPage?: HeartbeatPageRenderer } = {};
+    runInNewContext(source, { window });
+    const now = new Date('2026-12-11T12:00:00Z');
+    const cases = [
+      heartbeatView(),
+      heartbeatView({ tickedAt: '2026-12-11T11:56:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:59:00Z' } }),
+      heartbeatView({ tickedAt: '2026-12-11T11:59:00Z' }),
+      heartbeatView({ tickedAt: '2026-12-11T11:59:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:50:00Z' } }),
+      heartbeatView({ tickedAt: '2026-12-11T11:59:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:59:30Z' } })
+    ];
+    expect(cases.map((view) => window.agentlayerHeartbeatPage?.healthOf(view, now.getTime()))).toEqual(cases.map((view) => healthOf(view, now)));
+    expect(new Set(cases.map((view) => healthOf(view, now)))).toEqual(new Set(Object.values(HEALTH)));
   });
 
   test("the sessions page leads with what's live: who needs you first, then work, with a responsibility running beside them", () => {
