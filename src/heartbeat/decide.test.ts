@@ -1,0 +1,446 @@
+import { describe, expect, test } from 'bun:test';
+import { EMPTY_BOOK, jobOf, type JobBook } from '@/responsibilities/ledger';
+import { EMPTY_STATE, type ResponsibilityState, type Run } from '@/responsibilities/rules';
+import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
+import { BRAIN, cardEnded, decide, LOST, type DecideInput, type Effect, type Seen } from './decide';
+import type { InboxEntry } from './inbox';
+
+const NOW = new Date('2026-12-10T05:00:00Z');
+const at = (minutes: number): string => new Date(NOW.getTime() + minutes * 60_000).toISOString();
+const TOKEN = 'tok';
+const RUNNER = { live: true, token: TOKEN, beatAt: at(0) };
+const SEEN: Seen = { token: TOKEN, agents: [] };
+
+const agreementOf = (name: string, fields: Fields = {}): Agreement => {
+  const loaded = validate(
+    name,
+    {
+      title: name,
+      owns: `${name} owned`,
+      status: 'active',
+      schedule: 'every 2h',
+      review: '2027-01-10',
+      'done-when': 'done',
+      ...fields
+    },
+    'Do the job.',
+    []
+  );
+  if (loaded.kind !== 'valid') {
+    throw new Error(loaded.errors.join('; '));
+  }
+  return loaded.agreement;
+};
+
+const TASKS = agreementOf('tasks', { handler: 'tasks', schedule: 'heartbeat', tools: ['proposal_add'] });
+const SCOUT = agreementOf('scout', { handler: 'scout', schedule: 'heartbeat' });
+const CARD = agreementOf('weekly-goals', {
+  handler: 'card',
+  schedule: '0 8 * * *',
+  card: 'Set the goals',
+  prompt: 'Run goals.'
+});
+const JOB = agreementOf('my-prs');
+const OTHER = agreementOf('reviews');
+
+const runOf = (job: string, fields: Partial<Run> = {}): Run => ({
+  id: `${job}-run`,
+  job,
+  trigger: 'schedule',
+  startedAt: at(-10),
+  deadlineAt: at(30),
+  runner: TOKEN,
+  agentId: `agent-${job}`,
+  agent: { type: `acme:${job}` },
+  policy: { tools: [], shell: 'none', commands: [], writes: [], grants: [], worktrees: [], answersDialogs: false },
+  ...fields
+});
+
+const bookWith = (jobs: Record<string, Partial<ResponsibilityState>>, fields: Partial<JobBook> = {}): JobBook => ({
+  ...EMPTY_BOOK,
+  jobs: Object.fromEntries(Object.entries(jobs).map(([name, state]) => [name, { ...EMPTY_STATE, ...state }])),
+  ...fields
+});
+
+const eventOf = (id: string, kind: string, job?: string): InboxEntry => ({
+  event: { v: 1, id, kind, source: 'test', at: at(-1), ...(job ? { job } : {}) },
+  file: `/inbox/${id}.json`
+});
+
+// A home in use a minute ago, ticked a minute ago, its interval jobs just run, with a live runner ticking.
+const input = (fields: Partial<DecideInput> = {}): DecideInput => ({
+  book: bookWith({}, { wokeAt: at(-1) }),
+  agreements: [],
+  events: [],
+  runner: RUNNER,
+  seen: SEEN,
+  lastUseAt: at(-1),
+  refresh: { refreshedAt: at(-120), why: '' },
+  syncRunning: false,
+  notes: { on: true, room: 3 },
+  tasksFingerprint: 'fp-new',
+  existingPaths: new Set(),
+  lastTickAt: at(-1),
+  everyMinutes: 55,
+  now: NOW,
+  timeZone: 'UTC',
+  ...fields
+});
+
+const started = (fields: Partial<DecideInput>): string[] => decide(input(fields)).starts.map((start) => start.job);
+const effectsOf = (fields: Partial<DecideInput>, kind: Effect['kind']): Effect[] =>
+  decide(input(fields)).effects.filter((item) => item.kind === kind);
+const interval = { book: bookWith({}) };
+
+describe('the interval jobs', () => {
+  test('come due each interval while the home is in use, and not while it is idle', () => {
+    expect(started({ ...interval, agreements: [TASKS] })).toEqual(['tasks']);
+    expect(decide(input({ ...interval, agreements: [TASKS] })).book.wokeAt).toBe(at(0));
+    expect(started({ ...interval, agreements: [TASKS], lastUseAt: at(-120) })).toEqual([]);
+    expect(started({ ...interval, agreements: [TASKS], lastUseAt: null })).toEqual([]);
+    expect(started({ agreements: [TASKS] }), 'within the interval').toEqual([]);
+  });
+
+  test('the brain refreshes when its reasons hold, and tasks waits for it', () => {
+    const refresh = { refreshedAt: at(-500), why: '2 inbox captures' };
+    expect(started({ ...interval, agreements: [TASKS], refresh })).toEqual([BRAIN]);
+    expect(jobOf(decide(input({ ...interval, refresh })).book, BRAIN)).toMatchObject({
+      triedAt: at(0),
+      retried: false
+    });
+  });
+
+  test('a refresh that never finished is tried once more, then waits out the window', () => {
+    const refresh = { refreshedAt: at(-500), why: 'new feedback' };
+    const tried = (minutesAgo: number, retried: boolean) =>
+      bookWith({ [BRAIN]: { triedAt: at(-minutesAgo), retried } }, {});
+    expect(jobOf(decide(input({ book: tried(60, false), refresh, agreements: [TASKS] })).book, BRAIN).retried).toBe(
+      true
+    );
+    expect(
+      started({ book: tried(60, true), refresh, agreements: [TASKS] }),
+      'the retry failed too: tasks instead'
+    ).toEqual(['tasks']);
+    expect(started({ book: tried(7 * 60, true), refresh, agreements: [TASKS] }), 'past the window').toEqual([BRAIN]);
+  });
+
+  test('the brain never refreshes during a sync', () => {
+    expect(
+      started({
+        ...interval,
+        agreements: [TASKS],
+        syncRunning: true,
+        refresh: { refreshedAt: '', why: 'never refreshed' }
+      })
+    ).toEqual(['tasks']);
+  });
+
+  test('wake makes the interval jobs due now, and runs tasks past its gate', () => {
+    const book = bookWith({ tasks: { fingerprint: 'fp-new' } }, { wokeAt: at(-1) });
+    expect(started({ book, agreements: [TASKS], events: [eventOf('w1', 'wake')] })).toEqual(['tasks']);
+    expect(
+      started({ book, agreements: [TASKS], events: [eventOf('w1', 'wake')], lastUseAt: null }),
+      'idle or not'
+    ).toEqual(['tasks']);
+  });
+});
+
+describe('the chain', () => {
+  const refresh = { refreshedAt: at(-500), why: 'never refreshed' };
+
+  test("the scout starts on the brain's start while notes are on and have room", () => {
+    expect(started({ ...interval, agreements: [TASKS, SCOUT], refresh })).toEqual([BRAIN, 'scout']);
+    expect(started({ ...interval, agreements: [TASKS, SCOUT], refresh, notes: { on: false, room: 3 } })).toEqual([
+      BRAIN
+    ]);
+    expect(started({ ...interval, agreements: [TASKS, SCOUT], refresh, notes: { on: true, room: 0 } })).toEqual([
+      BRAIN
+    ]);
+  });
+
+  test("tasks follows the brain's end, past its gate, and the brain's cards are asked for", () => {
+    const book = bookWith({ [BRAIN]: { run: runOf(BRAIN) }, tasks: { fingerprint: 'fp-new' } }, { wokeAt: at(-1) });
+    const seen = {
+      ...SEEN,
+      agents: [`agent-${BRAIN}`],
+      ended: [{ agentId: `agent-${BRAIN}`, reason: 'answer', answer: 'Brain refreshed.' }]
+    };
+    const decision = decide(input({ book, seen, agreements: [TASKS] }));
+    expect(decision.starts.map((start) => [start.job, start.trigger])).toEqual([['tasks', `job:${BRAIN}:ended`]]);
+    expect(jobOf(decision.book, BRAIN).history[0]).toMatchObject({
+      runId: `${BRAIN}-run`,
+      outcome: 'changed',
+      line: 'Brain refreshed.'
+    });
+    expect(decision.effects.some((item) => item.kind === 'brain-cards')).toBe(true);
+  });
+
+  test("tasks with nothing changed is skipped in the CLI, spending no run; cron's tick leaves the gate to the runner's", () => {
+    const book = bookWith({ tasks: { fingerprint: 'fp-same' } });
+    const cron = decide(input({ book, agreements: [TASKS], tasksFingerprint: null, runner: null, seen: undefined }));
+    expect([cron.starts, jobOf(cron.book, 'tasks').pending]).toEqual([[], { trigger: 'interval', at: at(0) }]);
+    const skipped = decide(input({ book: cron.book, agreements: [TASKS], tasksFingerprint: 'fp-same' }));
+    expect(skipped.starts).toEqual([]);
+    expect(jobOf(skipped.book, 'tasks')).toMatchObject({
+      lastLine: expect.stringContaining('skipped: nothing changed')
+    });
+    expect(jobOf(skipped.book, 'tasks').pending).toBeUndefined();
+    expect(started({ book: cron.book, agreements: [TASKS], tasksFingerprint: 'fp-new' }), 'changed: it runs').toEqual([
+      'tasks'
+    ]);
+  });
+});
+
+describe('agreement jobs', () => {
+  test('one at a time, and none while the brain runs', () => {
+    expect(started({ agreements: [JOB, OTHER] })).toEqual(['my-prs']);
+    expect(jobOf(decide(input({ agreements: [JOB, OTHER] })).book, 'reviews').pending).toEqual({
+      trigger: 'schedule',
+      at: at(0)
+    });
+    const reviewsRunning = {
+      book: bookWith({ reviews: { run: runOf('reviews') } }, { wokeAt: at(-1) }),
+      seen: { ...SEEN, agents: ['agent-reviews'] }
+    };
+    expect(started({ agreements: [JOB, OTHER], ...reviewsRunning }), 'reviews is running').toEqual([]);
+    const brainRunning = {
+      book: bookWith({ [BRAIN]: { run: runOf(BRAIN) } }, { wokeAt: at(-1) }),
+      seen: { ...SEEN, agents: [`agent-${BRAIN}`] }
+    };
+    expect(started({ agreements: [JOB], ...brainRunning }), 'the brain is running').toEqual([]);
+  });
+
+  test("the home's daily cap and the job's own stop it for the day", () => {
+    const homeFull = bookWith({}, { wokeAt: at(-1), day: { day: '2026-12-10', runs: 40, notifications: 0 } });
+    expect(started({ agreements: [JOB], book: homeFull })).toEqual([]);
+    expect(jobOf(decide(input({ agreements: [JOB], book: homeFull })).book, 'my-prs').lastLine).toBe(
+      'skipped: home-cap reached'
+    );
+    const ownFull = bookWith({ 'my-prs': { day: '2026-12-10', runsToday: 4 } }, { wokeAt: at(-1) });
+    expect(jobOf(decide(input({ agreements: [JOB], book: ownFull })).book, 'my-prs').lastLine).toBe(
+      'skipped: cap reached'
+    );
+  });
+
+  test('a start counts toward the home, and the run is answered for this runner', () => {
+    const decision = decide(input({ agreements: [JOB] }));
+    expect(decision.book.day).toEqual({ day: '2026-12-10', runs: 1, notifications: 0 });
+    expect(decision.starts[0]).toMatchObject({ job: 'my-prs', trigger: 'schedule', runner: TOKEN, deadlineAt: at(15) });
+    expect(decision.answer.runner).toBe(true);
+  });
+
+  test("a pilot's first run reaches the operator, whatever it found", () => {
+    const pilot = agreementOf('my-prs', { status: 'pilot' });
+    const book = bookWith({ 'my-prs': { run: runOf('my-prs') } }, { wokeAt: at(-1) });
+    const seen = {
+      ...SEEN,
+      agents: ['agent-my-prs'],
+      ended: [{ agentId: 'agent-my-prs', reason: 'answer', answer: 'quiet: nothing owed' }]
+    };
+    expect(effectsOf({ agreements: [pilot], book, seen }, 'alert')).toHaveLength(1);
+    expect(effectsOf({ agreements: [JOB], book, seen }, 'alert'), 'an active job stays quiet').toHaveLength(0);
+  });
+
+  test('a review a week overdue pauses the job and says why', () => {
+    const late = agreementOf('my-prs', { review: '2026-12-01' });
+    const decision = decide(input({ agreements: [late] }));
+    expect(decision.effects).toContainEqual({ kind: 'status', job: 'my-prs', status: 'paused' });
+    expect(jobOf(decision.book, 'my-prs')).toMatchObject({
+      state: 'needs-you',
+      seenStatus: 'paused',
+      needs: expect.stringContaining('paused:')
+    });
+    expect(decision.starts).toEqual([]);
+  });
+
+  test('past until a job retires', () => {
+    const ended = agreementOf('my-prs', { until: '2026-12-09', review: '' });
+    expect(effectsOf({ agreements: [ended] }, 'status')).toEqual([
+      { kind: 'status', job: 'my-prs', status: 'retired' }
+    ]);
+  });
+
+  test('a status the operator changed is noticed once: back to pilot, and back from a pause', () => {
+    const piloted = decide(
+      input({
+        agreements: [agreementOf('my-prs', { status: 'pilot' })],
+        book: bookWith({ 'my-prs': { seenStatus: 'active' } })
+      })
+    );
+    expect(jobOf(piloted.book, 'my-prs')).toMatchObject({ pilotSince: at(0), seenStatus: 'pilot' });
+    const paused = bookWith(
+      { 'my-prs': { seenStatus: 'paused', state: 'needs-you', needs: 'paused: review', lastLine: 'paused: review' } },
+      { wokeAt: at(-1) }
+    );
+    const resumed = jobOf(
+      decide(input({ agreements: [JOB], book: paused, runner: null, seen: undefined })).book,
+      'my-prs'
+    );
+    expect(resumed).toMatchObject({ state: 'idle', seenStatus: 'active' });
+    expect([resumed.needs, resumed.lastLine]).toEqual([undefined, undefined]);
+    const again = decide(input({ agreements: [agreementOf('my-prs', { status: 'pilot' })], book: piloted.book }));
+    expect(jobOf(again.book, 'my-prs').pilotSince, 'noticed once').toBe(at(0));
+  });
+});
+
+describe('card jobs', () => {
+  test('post their card with no runner, once a day', () => {
+    const yesterday = bookWith({ 'weekly-goals': { lastRunAt: at(-24 * 60) } }, { wokeAt: at(-1) });
+    expect(effectsOf({ agreements: [CARD], book: yesterday, runner: null, seen: undefined }, 'card')).toHaveLength(1);
+    const posted = cardEnded(
+      input({ agreements: [CARD] }),
+      yesterday,
+      'weekly-goals',
+      'weekly-goals-1',
+      'changed: Proposed "Set the goals"'
+    );
+    expect(jobOf(posted.book, 'weekly-goals')).toMatchObject({
+      lastRunAt: at(0),
+      lastLine: 'Proposed "Set the goals"'
+    });
+    expect(effectsOf({ agreements: [CARD], book: posted.book }, 'card'), 'not again today').toHaveLength(0);
+  });
+});
+
+describe('the runner and lost runs', () => {
+  test("a tick from a runner that isn't the live one changes none of its runs and starts nothing", () => {
+    const book = bookWith({ 'my-prs': { run: runOf('my-prs') } }, { wokeAt: at(-1) });
+    const seen = {
+      token: 'other',
+      agents: [],
+      ended: [{ agentId: 'agent-my-prs', reason: 'answer', answer: 'changed: done' }]
+    };
+    const decision = decide(input({ agreements: [JOB, OTHER], book, seen }));
+    expect(jobOf(decision.book, 'my-prs').run?.id).toBe('my-prs-run');
+    expect(decision.starts).toEqual([]);
+    expect(decision.answer.runner).toBe(false);
+  });
+
+  test('a run ends as lost: its runner gone or replaced, its agent gone, never attached, or past its deadline', () => {
+    const lostWith = (run: Run, fields: Partial<DecideInput> = {}): string | undefined =>
+      jobOf(
+        decide(input({ agreements: [JOB], book: bookWith({ 'my-prs': { run } }, { wokeAt: at(-1) }), ...fields })).book,
+        'my-prs'
+      ).history[0]?.line;
+    const agentThere = { seen: { ...SEEN, agents: ['agent-my-prs'] } };
+    expect(lostWith(runOf('my-prs'), { runner: { ...RUNNER, live: false }, seen: undefined })).toBe(
+      LOST.runner.replace('error: ', '')
+    );
+    expect(lostWith(runOf('my-prs', { runner: 'replaced' }), agentThere)).toBe(LOST.runner.replace('error: ', ''));
+    expect(lostWith(runOf('my-prs'), { seen: SEEN })).toBe(LOST.agent.replace('error: ', ''));
+    expect(lostWith(runOf('my-prs', { agentId: undefined, startedAt: at(-6) }), agentThere)).toBe(
+      LOST.unattached.replace('error: ', '')
+    );
+    expect(lostWith(runOf('my-prs', { deadlineAt: at(-1) }), agentThere)).toBe(LOST.timedOut.replace('error: ', ''));
+    expect(lostWith(runOf('my-prs'), agentThere), 'a healthy run keeps going').toBeUndefined();
+  });
+
+  test('an attached run loses its prompt and keeps its agent', () => {
+    const book = bookWith(
+      { 'my-prs': { run: runOf('my-prs', { agentId: undefined, prompt: 'Do it.' }) } },
+      { wokeAt: at(-1) }
+    );
+    const seen = { ...SEEN, agents: ['a-9'], attached: [{ runId: 'my-prs-run', agentId: 'a-9' }] };
+    const run = jobOf(decide(input({ agreements: [JOB], book, seen })).book, 'my-prs').run;
+    expect([run?.agentId, run?.prompt]).toEqual(['a-9', undefined]);
+  });
+
+  test('an end applied twice is recorded once', () => {
+    const book = bookWith({ 'my-prs': { run: runOf('my-prs') } }, { wokeAt: at(-1) });
+    const end = { agentId: 'agent-my-prs', reason: 'answer', answer: 'changed: 2 threads answered' };
+    const once = decide(
+      input({ agreements: [JOB], book, seen: { ...SEEN, agents: ['agent-my-prs'], ended: [end, end] } })
+    );
+    expect(jobOf(once.book, 'my-prs').history).toHaveLength(1);
+    const twice = decide(input({ agreements: [JOB], book: once.book, seen: { ...SEEN, ended: [end] } }));
+    expect(jobOf(twice.book, 'my-prs').history).toHaveLength(1);
+    expect(
+      effectsOf({ agreements: [JOB], book, seen: { ...SEEN, agents: ['agent-my-prs'], ended: [end, end] } }, 'report')
+    ).toHaveLength(1);
+  });
+});
+
+describe('settling and waiting', () => {
+  test('after a gap nothing starts for two minutes; then it does', () => {
+    const woke = decide(input({ agreements: [JOB], lastTickAt: at(-30) }));
+    expect([woke.starts, woke.book.settleUntil]).toEqual([[], at(2)]);
+    expect(started({ agreements: [JOB], book: { ...woke.book, settleUntil: at(1) } }), 'still settling').toEqual([]);
+    const settled = decide(input({ agreements: [JOB], book: { ...woke.book, settleUntil: at(-1) } }));
+    expect([settled.starts.map((start) => start.job), settled.book.settleUntil]).toEqual([['my-prs'], undefined]);
+    expect(decide(input({ agreements: [JOB], lastTickAt: null })).book.settleUntil, 'a first tick settles too').toBe(
+      at(2)
+    );
+  });
+
+  test("model work waits in its slot with no runner, then starts in the runner's tick", () => {
+    const waiting = decide(input({ agreements: [JOB], runner: null, seen: undefined }));
+    expect([waiting.starts, jobOf(waiting.book, 'my-prs').pending]).toEqual([[], { trigger: 'schedule', at: at(0) }]);
+    const runner = decide(input({ agreements: [JOB], book: waiting.book }));
+    expect([runner.starts.map((start) => start.job), jobOf(runner.book, 'my-prs').pending]).toEqual([
+      ['my-prs'],
+      undefined
+    ]);
+  });
+
+  test('the pending slot keeps one catch-up, the first, never a backlog', () => {
+    const held = bookWith(
+      { 'my-prs': { pending: { trigger: 'run', at: at(-30) } }, reviews: { run: runOf('reviews') } },
+      { wokeAt: at(-1) }
+    );
+    const seen = { ...SEEN, agents: ['agent-reviews'] };
+    const again = decide(
+      input({
+        agreements: [JOB, OTHER],
+        book: held,
+        seen,
+        events: [eventOf('r2', 'run', 'my-prs'), eventOf('r3', 'run', 'my-prs')]
+      })
+    );
+    expect(jobOf(again.book, 'my-prs').pending).toEqual({ trigger: 'run', at: at(-30) });
+    expect(again.starts).toEqual([]);
+  });
+});
+
+describe('events', () => {
+  const listening = agreementOf('pr-reviews', { schedule: '', on: ['github.pull_request.*'] });
+
+  test('a job whose on: matches the kind starts; one that does not stays put', () => {
+    const decision = decide(
+      input({ agreements: [listening], events: [eventOf('gh-1', 'github.pull_request.review_requested')] })
+    );
+    expect(decision.starts.map((start) => [start.job, start.trigger])).toEqual([
+      ['pr-reviews', 'github.pull_request.review_requested']
+    ]);
+    expect(started({ agreements: [listening], events: [eventOf('gh-2', 'github.push')] })).toEqual([]);
+  });
+
+  test('Run now starts the job before its schedule, and the event is consumed', () => {
+    const book = bookWith({ 'my-prs': { lastRunAt: at(-10) } }, { wokeAt: at(-1) });
+    const decision = decide(input({ agreements: [JOB], book, events: [eventOf('run-1', 'run', 'my-prs')] }));
+    expect(decision.starts.map((start) => [start.job, start.trigger])).toEqual([['my-prs', 'run']]);
+    expect(decision.effects).toContainEqual({ kind: 'consume', files: ['/inbox/run-1.json'] });
+    expect(decision.book.events).toEqual(['run-1']);
+  });
+
+  test('a repeated event id is dropped, consumed and logged', () => {
+    const book = bookWith({ 'my-prs': { lastRunAt: at(-10) } }, { wokeAt: at(-1), events: ['run-1'] });
+    const decision = decide(input({ agreements: [JOB], book, events: [eventOf('run-1', 'run', 'my-prs')] }));
+    expect(decision.starts).toEqual([]);
+    expect(decision.effects).toContainEqual({ kind: 'consume', files: ['/inbox/run-1.json'] });
+    expect(decision.effects).toContainEqual({ kind: 'log', line: 'dropped a repeat of event run-1' });
+  });
+
+  test('an event nobody wants is consumed and logged, never left to pile up', () => {
+    const decision = decide(input({ agreements: [JOB], events: [eventOf('x-1', 'calendar.event.created')] }));
+    expect(decision.effects).toContainEqual({ kind: 'log', line: 'nobody wants event x-1 (calendar.event.created)' });
+    expect(decision.effects).toContainEqual({ kind: 'consume', files: ['/inbox/x-1.json'] });
+  });
+
+  test('the next tick is asked for within five minutes, never sooner than one', () => {
+    const nextAt = Date.parse(decide(input({ agreements: [] })).answer.nextAt);
+    expect(nextAt).toBe(NOW.getTime() + 5 * 60_000);
+    expect(Date.parse(decide(input({ agreements: [JOB], runner: null, seen: undefined })).answer.nextAt)).toBe(
+      NOW.getTime() + 60_000
+    );
+  });
+});

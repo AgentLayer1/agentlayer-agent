@@ -10,7 +10,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import { runHeartbeatCommand } from './command';
@@ -61,7 +61,7 @@ describe('the inbox', () => {
       'not-json.json': '{ "v": 1,',
       'too-big.json': JSON.stringify({ ...EVENT, id: 'too-big', pad: 'x'.repeat(EVENT_MAX_BYTES) }),
       'version.json': JSON.stringify({ ...EVENT, id: 'version', v: 2 }),
-      'bad-id.json': JSON.stringify({ ...EVENT, id: 'has a space' }),
+      'bad-id.json': JSON.stringify({ ...EVENT, id: 'github:123' }),
       'bad-kind.json': JSON.stringify({ ...EVENT, id: 'bad-kind', kind: 'GitHub.Push' }),
       'no-source.json': JSON.stringify({ ...EVENT, id: 'no-source', source: undefined }),
       'nested.json': JSON.stringify({ ...EVENT, id: 'nested', data: { pr: { number: 412 } } }),
@@ -80,7 +80,7 @@ describe('the inbox', () => {
       'not-json.json': 'not JSON',
       'too-big.json': 'over 64 KB',
       'version.json': 'v: must be 1',
-      'bad-id.json': 'id: 1 to 128 of A-Z a-z 0-9 . _ : -',
+      'bad-id.json': 'id: 1 to 128 of A-Z a-z 0-9 . _ -',
       'bad-kind.json': 'kind: 1 to 128 of a-z 0-9 . _ : -',
       'no-source.json': 'missing: source',
       'nested.json': 'data: a flat object of strings, numbers, booleans or null',
@@ -126,6 +126,10 @@ describe('heartbeat emit', () => {
     }
     return home;
   };
+  const beating = (tickedAt: Date): void => {
+    mkdirSync(dirname(FILES.HEARTBEAT_VIEW), { recursive: true });
+    writeFileSync(FILES.HEARTBEAT_VIEW, JSON.stringify({ v: 1, tickedAt: tickedAt.toISOString(), today: {}, jobs: {} }));
+  };
   const said = (stream: 'log' | 'error', args: readonly string[]): { code: number; lines: string[] } => {
     const spy = spyOn(console, stream).mockImplementation(() => {});
     try {
@@ -139,6 +143,7 @@ describe('heartbeat emit', () => {
   test('writes one valid event from the command line', () => {
     try {
       homeOf(true);
+      beating(new Date());
       const { code } = said('log', ['github.push', '--job=pr-reviews', '--data', 'repo=acme/web', 'number=412']);
       expect(code).toBe(0);
       const [entry] = readInbox({ limit: 10 });
@@ -159,8 +164,22 @@ describe('heartbeat emit', () => {
   test('refuses a bad kind or a stray --data, writing nothing', () => {
     try {
       homeOf(true);
+      beating(new Date());
       expect(said('error', ['Not.A.Kind']).code).toBe(1);
       expect(said('error', ['wake', '--data', 'oops']).lines[0]).toStartWith('--data takes key=value');
+      expect(readInbox({ limit: 10 })).toEqual([]);
+    } finally {
+      process.env.AGENT_HOME = preload;
+    }
+  });
+
+  test('refuses with no heartbeat ticking: none ever, or its last tick over three minutes ago', () => {
+    try {
+      homeOf(true);
+      const refusal = 'No heartbeat is running; start one with /heartbeat, or add the cron line.';
+      expect(said('error', ['wake']).lines).toEqual([refusal]);
+      beating(new Date(Date.now() - 4 * 60_000));
+      expect(said('error', ['wake']).lines).toEqual([refusal]);
       expect(readInbox({ limit: 10 })).toEqual([]);
     } finally {
       process.env.AGENT_HOME = preload;

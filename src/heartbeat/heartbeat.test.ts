@@ -3,9 +3,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { dirname, resolve } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
 import { SyncKind, takeSyncLock } from '@/shared/sync-lock';
-import { runHeartbeatCommand, syncCard } from './command';
+import { refreshTask } from './brief';
+import { runHeartbeatCommand } from './command';
+import { refreshNow } from './refresh';
 import { parseHeartbeat, readHeartbeat, type Heartbeat } from './ledger';
 import { lastRefreshed, parseEvery, refreshReason, released } from './rules';
+import { syncCard } from './tidy';
 
 const NOW = new Date('2026-11-20T10:00:00+08:00');
 
@@ -102,48 +105,14 @@ test('binding a new owner says it replaced the one before; rebinding the same ow
   }
 });
 
-test('the status a tick reads holds the heartbeat, the brain, the proposals showing and the room for notes', async () => {
-  rmSync(FILES.HEARTBEAT, { force: true });
-  try {
-    quietly(() => runHeartbeatCommand('bind', ['--owner=t', '--every=15m']));
-    const { result, lines } = await quietlyAsync(() => runHeartbeatCommand('status', ['--json']));
-    expect(result).toBe(0);
-    const status = JSON.parse(lines[0] ?? '');
-    expect(status.heartbeat).toMatchObject({ owner: 't', everyMinutes: 15 });
-    expect(Object.keys(status).toSorted()).toEqual([
-      'heartbeat',
-      'notes',
-      'proposals',
-      'refreshDue',
-      'refreshWhy',
-      'refreshedAt',
-      'timezone'
-    ]);
-    expect(Object.keys(status.proposals).toSorted()).toEqual(['showing']);
-    expect(Object.keys(status.notes).toSorted()).toEqual(['cap', 'room', 'scout', 'today', 'web']);
-    const before = process.env.AGENT_NOTES_SCOUT;
-    const scoutWith = async (value: string | undefined): Promise<unknown> => {
-      if (value === undefined) {
-        delete process.env.AGENT_NOTES_SCOUT;
-      } else {
-        process.env.AGENT_NOTES_SCOUT = value;
-      }
-      return JSON.parse((await quietlyAsync(() => runHeartbeatCommand('status', ['--json']))).lines[0] ?? '').notes.scout;
-    };
-    try {
-      expect(await scoutWith(undefined), 'off until the home turns it on').toBe(false);
-      expect(await scoutWith('false')).toBe(false);
-      expect(await scoutWith('true')).toBe(true);
-    } finally {
-      if (before === undefined) {
-        delete process.env.AGENT_NOTES_SCOUT;
-      } else {
-        process.env.AGENT_NOTES_SCOUT = before;
-      }
-    }
-  } finally {
-    rmSync(FILES.HEARTBEAT, { force: true });
-  }
+test('status --json prints a valid view, built now', async () => {
+  const { result, lines } = await quietlyAsync(() => runHeartbeatCommand('status', ['--json']));
+  expect(result).toBe(0);
+  const view = JSON.parse(lines[0] ?? '');
+  expect(Object.keys(view).toSorted()).toEqual(['inbox', 'jobs', 'next', 'recent', 'runner', 'running', 'tickedAt', 'today', 'v', 'waiting']);
+  expect(view.v).toBe(1);
+  expect(Object.keys(view.jobs).toSorted()).toEqual(['needs-you', 'off', 'on']);
+  expect(Object.keys(view.today).toSorted()).toEqual(['cap', 'notes', 'refreshedAt', 'runs']);
 });
 
 test('no refresh is due while a sync or a refresh runs in another session, and one is due again once it ends', async () => {
@@ -153,8 +122,7 @@ test('no refresh is due while a sync or a refresh runs in another session, and o
   const capture = resolve(FOLDERS.KNOWLEDGE, 'raw', 'inbox', 'heartbeat-test-capture.md');
   mkdirSync(dirname(capture), { recursive: true });
   writeFileSync(capture, '# A thought worth keeping\n');
-  const due = async (): Promise<unknown> =>
-    JSON.parse((await quietlyAsync(() => runHeartbeatCommand('status', ['--json']))).lines[0] ?? '').refreshDue;
+  const due = async (): Promise<boolean> => (await refreshNow(new Date())).why !== '';
   try {
     expect(takeSyncLock(SyncKind.Sync).taken).toBe(true);
     expect(await due()).toBe(false);
@@ -169,17 +137,11 @@ test('no refresh is due while a sync or a refresh runs in another session, and o
   }
 });
 
-test("a heartbeat file that won't parse fails the status and is never written over", async () => {
+test("a heartbeat file that won't parse is never written over", () => {
   mkdirSync(dirname(FILES.HEARTBEAT), { recursive: true });
   writeFileSync(FILES.HEARTBEAT, '{"owner": ');
   try {
-    const failed = spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      expect(await runHeartbeatCommand('status', ['--json'])).toBe(1);
-      expect(() => quietly(() => runHeartbeatCommand('bind', ['--owner=t']))).toThrow('is not valid JSON');
-    } finally {
-      failed.mockRestore();
-    }
+    expect(() => quietly(() => runHeartbeatCommand('bind', ['--owner=t']))).toThrow('is not valid JSON');
     expect(readFileSync(FILES.HEARTBEAT, 'utf-8')).toBe('{"owner": ');
   } finally {
     rmSync(FILES.HEARTBEAT, { force: true });
@@ -220,21 +182,19 @@ test("a 1.0.9 home's heartbeat, kept in proposals.json, moves into its own file 
   }
 });
 
-test("a notes file that won't parse stops the scouting, never the looks: the status reads, with no room for notes", async () => {
+test("a notes file that won't parse never stops the status: it reads, counting no notes", async () => {
   rmSync(FILES.HEARTBEAT, { force: true });
   mkdirSync(dirname(FILES.NOTES), { recursive: true });
   writeFileSync(FILES.NOTES, '{"notes": [');
   try {
     const { result, lines } = await quietlyAsync(() => runHeartbeatCommand('status', ['--json']));
     expect(result).toBe(0);
-    expect(JSON.parse(lines[0] ?? '').notes.room).toBe(0);
+    expect(JSON.parse(lines[0] ?? '').today.notes.sent).toBe(0);
   } finally {
     rmSync(FILES.NOTES, { force: true });
   }
 });
 
-test("a refresh's brief names the sync skill; any other kind is refused", async () => {
-  const refresh = JSON.parse((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=refresh']))).lines[0] ?? '');
-  expect(refresh.prompt).toContain(resolve(FOLDERS.ROOT, 'skills', 'sync', 'SKILL.md'));
-  expect((await quietlyAsync(() => runHeartbeatCommand('brief', ['--kind=look']))).result).toBe(1);
+test("a refresh's task names the sync skill", () => {
+  expect(refreshTask()).toContain(resolve(FOLDERS.ROOT, 'skills', 'sync', 'SKILL.md'));
 });

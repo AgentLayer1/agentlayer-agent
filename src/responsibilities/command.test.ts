@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
 import { readInbox } from '@/heartbeat/inbox';
 import { runResponsibilityCommand } from '@/responsibilities/command';
-import { jobOf, readBook } from '@/responsibilities/ledger';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
 
 const preload = process.env.AGENT_HOME;
@@ -38,7 +37,7 @@ const quietly = async (command: string, args: readonly string[]): Promise<{ code
   }
 };
 
-test('Run now puts a run event in the inbox; the due path then starts the job and spends the event', async () => {
+test('Run now puts a run event for the job in the inbox', async () => {
   process.env.AGENT_HOME = home;
   mkdirSync(join(home, RUNTIME_DIR), { recursive: true });
   writeFileSync(join(home, RUNTIME_DIR, HOME_MARKER_FILES[0]), JSON.stringify({ plugin: pluginName() }));
@@ -51,12 +50,4 @@ test('Run now puts a run event in the inbox; the due path then starts the job an
   const [asked] = readInbox({ limit: 10 });
   expect(asked?.event).toMatchObject({ v: 1, kind: 'run', source: 'cli', job: 'ada-reviews' });
 
-  const due = await quietly('due', []);
-  expect(JSON.parse(due.lines[0] ?? '{}').due).toEqual([{ name: 'ada-reviews' }]);
-  expect(readInbox({ limit: 10 })).toHaveLength(1);
-
-  expect((await quietly('started', ['ada-reviews'])).code).toBe(0);
-  expect(jobOf(readBook(), 'ada-reviews').state).toBe('running');
-  expect(readInbox({ limit: 10 })).toEqual([]);
-  expect(JSON.parse((await quietly('due', [])).lines[0] ?? '{}').due).toEqual([]);
 });

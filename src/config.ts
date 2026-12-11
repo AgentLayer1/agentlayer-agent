@@ -312,6 +312,18 @@ export const FILES = {
   get HEARTBEAT() {
     return resolve(dataRoot(), 'heartbeat.json');
   },
+  /** The runner tab's lock and beat: which Claude Code tab runs the model work, written only by that tab's mod. */
+  get RUNNER() {
+    return resolve(liveRoot(), 'runner.json');
+  },
+  /** The heartbeat's view, written by every tick (heartbeat/view.ts). */
+  get HEARTBEAT_VIEW() {
+    return resolve(cacheRoot(), 'heartbeat.json');
+  },
+  /** The same view as a script, so dashboard.html can load it from disk. */
+  get HEARTBEAT_VIEW_JS() {
+    return resolve(cacheRoot(), 'heartbeat.js');
+  },
   /** Held while a sync or a brain refresh runs, so only one runs at a time (shared/sync-lock.ts). */
   get SYNC_LOCK() {
     return resolve(liveRoot(), 'sync.lock');

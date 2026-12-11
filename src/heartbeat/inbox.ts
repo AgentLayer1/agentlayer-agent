@@ -6,7 +6,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { join } from 'node:path';
 
 export const EVENT_MAX_BYTES = 64 * 1024;
-const ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+// No `:`: an id is a file name, and Windows refuses one.
+const ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const SOURCE_MAX = 64;
 const TMP = '.tmp';
@@ -59,7 +60,7 @@ const problemOf = (raw: Record<string, unknown>): string | null => {
     [
       raw.v === 1 ? null : 'v: must be 1',
       missing.length ? `missing: ${missing.join(', ')}` : null,
-      typeof id === 'string' && !ID_PATTERN.test(id) ? 'id: 1 to 128 of A-Z a-z 0-9 . _ : -' : null,
+      typeof id === 'string' && !ID_PATTERN.test(id) ? 'id: 1 to 128 of A-Z a-z 0-9 . _ -' : null,
       typeof kind === 'string' && !KIND_PATTERN.test(kind) ? 'kind: 1 to 128 of a-z 0-9 . _ : -' : null,
       typeof source === 'string' && (source.length === 0 || source.length > SOURCE_MAX)
         ? `source: 1 to ${SOURCE_MAX} characters`

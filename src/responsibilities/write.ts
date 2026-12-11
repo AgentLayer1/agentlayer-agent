@@ -1,7 +1,6 @@
 import { kindOf } from '@/responsibilities/kinds';
-import { jobOf, updateBook, updateJob, withJob } from '@/responsibilities/ledger';
 import { layerFiles, merge, teamApproval, type Roots } from '@/responsibilities/load';
-import { RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
+import { TERM, termOf } from '@/responsibilities/rules';
 import {
   isRunnable,
   LAYER,
@@ -104,14 +103,6 @@ const overdueProblem = (agreement: Agreement, now: Date): string | null =>
     ? `review: ${agreement.review ?? ''} is over a week past; set a new review date to switch it on`
     : null;
 
-// What a pause asked of the operator is answered once they switch the job back on, its line with it.
-const clearNeeds = (name: string): void =>
-  updateBook((book) => {
-    const { needs, lastLine, ...state } = jobOf(book, name);
-    const cleared = { ...state, state: RUN_STATE.idle, ...(lastLine !== undefined && lastLine !== needs ? { lastLine } : {}) };
-    return { next: needs === undefined ? book : withJob(book, name, cleared), result: undefined };
-  });
-
 /**
  * Creates or changes a responsibility's file in the home, the only layer the home owns. The change is merged with the
  * other layers and validated before anything is written, so an edit that would leave the responsibility invalid, or move
@@ -160,13 +151,6 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
     return { ok: false, errors: problems };
   }
   writeFileAtomic(path, render(fields, home.body));
-  if (statusOf(before) === paused && isRunnable(after.agreement)) {
-    clearNeeds(name);
-  }
-  // Back in pilot after running before: its next run reaches the operator again, whatever it finds.
-  if (statusOf(before) !== null && statusOf(before) !== pilot && after.agreement.status === pilot) {
-    updateJob(name, (state) => ({ ...state, pilotSince: now.toISOString() }));
-  }
   return { ok: true, path, loaded: after, created: current === undefined };
 };
 

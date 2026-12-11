@@ -1,6 +1,8 @@
 import { FOLDERS } from '@/config';
-import type { Proposal } from '@/proposals/ledger';
-import { LIMITS, type ProposalInput } from '@/proposals/rules';
+import { updateProposals, type Proposal } from '@/proposals/ledger';
+import { LIMITS, swapProposals, type ProposalInput } from '@/proposals/rules';
+import { readCadence } from '@/shared/cadence';
+import { pluginName } from '@/shared/naming';
 import { truncate } from '@/status/format';
 import { resolve } from 'node:path';
 import { z } from 'zod';
@@ -106,4 +108,45 @@ export const readAudit = (): unknown => {
   } catch {
     return null;
   }
+};
+
+const SYNC_OVERDUE_DAYS = 3;
+
+/** The card for a full sync gone stale: its interviews, goals and briefings wait for the operator, which a refresh doesn't do. */
+export const syncCard = (lastSync: string, now: Date): ProposalInput | null => {
+  const days = lastSync ? Math.floor((now.getTime() - Date.parse(lastSync)) / 86_400_000) : Infinity;
+  if (days < SYNC_OVERDUE_DAYS) {
+    return null;
+  }
+  return {
+    source: 'sync',
+    title: 'Run the full sync',
+    trigger: lastSync ? `The last full sync ran ${days} days ago` : 'No full sync has run yet',
+    quote: '',
+    detail: 'Runs the sync: the interviews, goals and briefings waiting for you, then the dashboards.',
+    reach: 'Writes the brain, the dashboards and reports; sends nothing.',
+    estimate: '15m',
+    due: '',
+    folder: FOLDERS.HOME,
+    prompt: `Run /${pluginName()}:sync end to end, then stop and show me what needs me.`
+  };
+};
+
+/**
+ * The brain's own cards, after a refresh: a full sync gone stale and the one tidy-up the brain audit picks. Written by
+ * code under the \`brain\` badge, and the sync card retired once a sync has run.
+ */
+export const addBrainCards = (now: Date): { readonly added: readonly string[]; readonly retired: readonly string[] } => {
+  const sync = syncCard(readCadence().sync ?? '', now);
+  const result = updateProposals((ledger) => {
+    const tidy = pickTidy(ledger.proposals, readAudit);
+    const stale = sync
+      ? []
+      : ledger.proposals
+          .filter((proposal) => proposal.responsibility === 'brain' && proposal.source === 'sync' && proposal.state === 'waiting')
+          .map(({ id }) => ({ id, reason: 'a sync has run since' }));
+    const swapped = swapProposals(ledger, [sync, tidy].filter((card): card is ProposalInput => card !== null), stale, now, 'brain');
+    return { next: swapped.added.length || swapped.retired.length ? swapped.ledger : ledger, result: swapped };
+  });
+  return { added: result.added.map(({ title }) => title), retired: result.retired.map(({ title }) => title) };
 };

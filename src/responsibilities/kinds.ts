@@ -9,11 +9,13 @@ export type Reports = (typeof REPORTS)[keyof typeof REPORTS];
  * rules its agreement is held to.
  */
 export interface JobKind {
-  readonly kind: 'agent' | 'tasks' | 'scout' | 'card';
+  readonly kind: 'agent' | 'tasks' | 'scout' | 'card' | 'brain';
   /** The heartbeat's own job, run by code the plugin ships, rather than one the home agreed to. */
   readonly builtIn: boolean;
   /** Starts by posting its card inline, with no agent. */
   readonly postsCard: boolean;
+  /** Its runs need a model, so they start only in the runner's tab. */
+  readonly needsRunner: boolean;
   /** Waits in the agreement jobs' queue, one at a time. */
   readonly queued: boolean;
   readonly countsTowardHomeCap: boolean;
@@ -39,13 +41,15 @@ const HEARTBEAT_OWN = {
 } as const;
 
 /**
- * Every kind of job, one row each; a job's `handler` names its row, and none means `agent`.
+ * Every kind of job, one row each; a job's `handler` names its row, and none means `agent`. `brain` is built in: no file
+ * defines it.
  */
 export const KINDS = {
   agent: {
     kind: 'agent',
     builtIn: false,
     postsCard: false,
+    needsRunner: true,
     queued: true,
     countsTowardHomeCap: true,
     reports: REPORTS.always,
@@ -60,6 +64,7 @@ export const KINDS = {
     ...HEARTBEAT_OWN,
     kind: 'tasks',
     postsCard: false,
+    needsRunner: true,
     skipsPilot: false,
     onHeartbeat: true,
     readsTasks: true,
@@ -70,6 +75,7 @@ export const KINDS = {
     ...HEARTBEAT_OWN,
     kind: 'scout',
     postsCard: false,
+    needsRunner: true,
     skipsPilot: false,
     onHeartbeat: true,
     readsTasks: false,
@@ -80,11 +86,23 @@ export const KINDS = {
     ...HEARTBEAT_OWN,
     kind: 'card',
     postsCard: true,
+    needsRunner: false,
     skipsPilot: true,
     onHeartbeat: false,
     readsTasks: false,
     needsNotes: false,
     runNow: RUN_NOW.ownClock
+  },
+  brain: {
+    ...HEARTBEAT_OWN,
+    kind: 'brain',
+    postsCard: false,
+    needsRunner: true,
+    skipsPilot: false,
+    onHeartbeat: true,
+    readsTasks: false,
+    needsNotes: false,
+    runNow: RUN_NOW.onWake
   }
 } as const satisfies Record<JobKind['kind'], JobKind>;
 

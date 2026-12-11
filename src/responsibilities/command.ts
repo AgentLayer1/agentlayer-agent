@@ -1,37 +1,14 @@
-import { ALERT_ADAPTERS, redrawHome } from '@/adapters';
+import { redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
 import { emitEvent, newEventId, RUN_EVENT } from '@/heartbeat/inbox';
-import { readHeartbeat } from '@/heartbeat/ledger';
-import { writeReport } from '@/reports/reports';
-import { sendAlert } from '@/responsibilities/alerts';
 import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
-import { dayOf, jobOf, readBook, updateBook, updateJob, withJob } from '@/responsibilities/ledger';
-import { cachedRoots, loadAll, type Roots } from '@/responsibilities/load';
-import { mayRun, RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
-import {
-  ANSWER_MAX_CHARS,
-  briefOf,
-  feedsProposals,
-  HOME_DAILY_RUNS,
-  LOST_ANSWER,
-  lostRuns,
-  planDue,
-  recordEnd,
-  recordStart,
-  runNowAsked,
-  runnerAgents,
-  type EndDeps
-} from '@/responsibilities/runner';
-import { isRunnable, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
-import { tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
-import { postRoutineCard } from '@/responsibilities/cards';
+import { cachedRoots } from '@/responsibilities/load';
+import { isRunnable, RESPONSIBILITY_STATUS } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard, type ResponsibilityCard } from '@/responsibilities/view';
 import { STATUS_FOR_VERB, setStatus } from '@/responsibilities/write';
-import { recentSessions } from '@/sessions/recent';
-import { agentDisplayName } from '@/shared/agent-name';
 import { nowISO } from '@/shared/date';
-import { CLI_COMMAND, pluginName } from '@/shared/naming';
+import { CLI_COMMAND } from '@/shared/naming';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} responsibility <command>`,
@@ -90,188 +67,22 @@ export const cardText = (card: ResponsibilityCard): string =>
     .join('\n');
 
 const nameArg = (args: readonly string[]): string => args.find((arg) => !arg.startsWith('--')) ?? '';
-const flag = (args: readonly string[], key: string): string | undefined =>
-  args.find((arg) => arg.startsWith(`--${key}=`))?.slice(key.length + 3);
 
-const validAgreements = (loaded: readonly Loaded[]): Agreement[] =>
-  loaded.flatMap((item) => (item.kind === 'valid' ? [item.agreement] : []));
-
-// The heartbeat's own verbs: what to register, what's due, the brief, and the bookkeeping at a run's start and end.
-const kernel = async (command: string, args: readonly string[], roots: Roots): Promise<number | null> => {
-  const now = new Date();
-  const day = nowISO(now).slice(0, 10);
-  if (command === 'reload') {
-    const fresh = await cachedRoots(true);
-    console.log(JSON.stringify({ plugins: fresh.plugins.length }));
-    return 0;
-  }
-  if (command === 'agents') {
-    const { TOOLS } = await import('@/tools');
-    const book = readBook();
-    console.log(
-      JSON.stringify(runnerAgents(loadAll(roots), pluginName(), new Set(TOOLS.map((tool) => tool.name)), day, (name) => jobOf(book, name)))
-    );
-    return 0;
-  }
-  if (command === 'due') {
-    // Only the heartbeat that holds the home acts: a tab another took it from, or one turned off, changes nothing.
-    const owner = flag(args, 'owner');
-    if (owner !== undefined && readHeartbeat()?.owner !== owner) {
-      console.log(JSON.stringify({ owner: false }));
-      return 0;
-    }
-    const moved = applyTerms(roots, validAgreements(loadAll(roots)), day, now);
-    const agreements = validAgreements(loadAll(roots));
-    // One at a time, as the card jobs below: each end counts the day's alerts in the book.
-    const before = readBook();
-    const lost = lostRuns(agreements, (name) => jobOf(before, name), now);
-    await lost.reduce(async (previous, run) => {
-      await previous;
-      await recordEnd(run, LOST_ANSWER, now, endDeps());
-    }, Promise.resolve());
-    // A schedule that has never run counts from when the heartbeat first saw it switched on.
-    const unarmed = updateBook((current) => {
-      const names = agreements
-        .filter(isRunnable)
-        .map(({ name }) => name)
-        .filter((name) => !jobOf(current, name).lastRunAt && !jobOf(current, name).armedAt);
-      return {
-        next: names.reduce((next, name) => withJob(next, name, { ...jobOf(next, name), armedAt: now.toISOString() }), current),
-        result: names
-      };
-    });
-    const book = readBook();
-    const plan = planDue({
-      agreements,
-      stateOf: (name) => jobOf(book, name),
-      requested: runNowAsked(),
-      homeRunsToday: dayOf(book, day).runs,
-      homeCap: HOME_DAILY_RUNS,
-      day,
-      now
-    });
-    // A card job posts its proposal here, with no agent; one at a time, since each writes the deck.
-    await plan.cards.reduce(async (previous, agreement) => {
-      await previous;
-      recordStart(agreement, now);
-      await recordEnd(agreement, postRoutineCard(agreement, now), now, endDeps());
-    }, Promise.resolve());
-    if (moved || lost.length + unarmed.length + plan.cards.length > 0) {
-      redrawHome(FOLDERS.HOME);
-    }
-    console.log(JSON.stringify({ due: plan.due, nextAt: plan.nextAt }));
-    return 0;
-  }
-  const agreement = validAgreements(loadAll(roots)).find((item) => item.name === nameArg(args));
-  if (command === 'skipped' && agreement) {
-    // No run was spent, so its last run stands; the card says why it passed.
-    const why = flag(args, 'why') ?? 'nothing to do';
-    updateJob(agreement.name, (state) => ({ ...state, lastLine: `skipped: ${why}` }));
-    redrawHome(FOLDERS.HOME);
-    return 0;
-  }
-  if (command === 'brief' || command === 'started' || command === 'ended') {
-    if (!agreement) {
-      console.error(`No valid responsibility named "${nameArg(args)}".`);
-      return 1;
-    }
-    if (command === 'brief') {
-      // The last word before a spawn: a heartbeat another session took over starts nothing.
-      const owner = flag(args, 'owner');
-      if (owner !== undefined && readHeartbeat()?.owner !== owner) {
-        console.log(JSON.stringify({ owner: false }));
-        return 0;
-      }
-      const feed = feedsProposals(agreement) ? { sessions: await recentSessions(), workspaces: parseList(flag(args, 'workspaces')) } : undefined;
-      const state = jobOf(readBook(), agreement.name);
-      if (kindOf(agreement).readsTasks) {
-        // While nothing it reads has changed since its last good run, a run would propose the same: skip, spend nothing.
-        const forced = args.includes('--force');
-        const capped = mayRun(agreement, state, 0, Infinity, day);
-        if (!forced && !capped.ok) {
-          console.log(`skip: ${capped.skip}`);
-          return 0;
-        }
-        if (!forced && tasksFingerprint(now, feed?.sessions ?? '') === state.fingerprint) {
-          console.log(`skip: nothing changed since ${state.lastRunAt ? homeTime(state.lastRunAt) : 'the last run'}`);
-          return 0;
-        }
-        console.log(`${briefOf(agreement, state, now, feed)}\n\n${tasksSection(now)}`);
-        return 0;
-      }
-      console.log(briefOf(agreement, state, now, feed));
-      return 0;
-    }
-    if (command === 'started') {
-      recordStart(agreement, now);
-      redrawHome(FOLDERS.HOME);
-      return 0;
-    }
-    const seconds = Number(flag(args, 'seconds'));
-    // The answer comes on stdin: a run's whole final message can be longer than one command-line argument may be.
-    const answer = (flag(args, 'answer') ?? (process.stdin.isTTY ? '' : await Bun.stdin.text())).slice(0, ANSWER_MAX_CHARS);
-    const worktrees = parseList(flag(args, 'worktrees'));
-    const result = await recordEnd(agreement, answer, now, endDeps(), {
-      ...(Number.isFinite(seconds) ? { seconds } : {}),
-      worktrees
-    });
-    // What it read after it ran, its own new cards included, so the next wake skips until something else changes.
-    if (kindOf(agreement).readsTasks && result.outcome !== RUN_STATE.error) {
-      const fingerprint = tasksFingerprint(now, await recentSessions());
-      updateJob(agreement.name, (state) => ({ ...state, fingerprint }));
-    }
-    redrawHome(FOLDERS.HOME);
-    console.log(JSON.stringify(result));
-    return 0;
-  }
-  return null;
+const reload = async (): Promise<number> => {
+  const fresh = await cachedRoots(true);
+  console.log(JSON.stringify({ plugins: fresh.plugins.length }));
+  return 0;
 };
-
-const endDeps = (): EndDeps => ({
-  agentName: agentDisplayName(),
-  writeReport: async (name, title, body, status) =>
-    (await writeReport({ category: 'responsibilities', slug: name, title, skill: 'responsibilities', status, body, extra: { responsibility: name } })).relPath,
-  alert: (wanted, title, body) => sendAlert(ALERT_ADAPTERS, wanted, title, body)
-});
-
-const parseList = (raw: string | undefined): string[] => {
-  try {
-    const parsed: unknown = JSON.parse(raw ?? '[]');
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : [];
-  } catch {
-    return [];
-  }
-};
-
-// A job past its end retires; one a week past its review pauses and says so, so nothing runs forever unreviewed. True when
-// any moved.
-const applyTerms = (roots: Roots, agreements: readonly Agreement[], day: string, now: Date): boolean =>
-  agreements
-    .filter(isRunnable)
-    .map((agreement) => {
-      const term = termOf(agreement, day);
-      if (term === TERM.ended) {
-        return setStatus(roots, agreement.name, RESPONSIBILITY_STATUS.retired).ok;
-      }
-      if (term === TERM.pauseForReview && setStatus(roots, agreement.name, RESPONSIBILITY_STATUS.paused).ok) {
-        const needs = `paused: its review was due ${agreement.review ?? ''}; give it a new review date to switch it back on`;
-        updateJob(agreement.name, (state) => ({ ...state, state: RUN_STATE.needsYou, needs, lastLine: needs, since: now.toISOString() }));
-        return true;
-      }
-      return false;
-    })
-    .some(Boolean);
 
 /**
  * `responsibility …`: the CLI over responsibilities. Returns the process exit code.
  */
 export const runResponsibilityCommand = async (command: string | undefined, args: readonly string[]): Promise<number> => {
   const json = args.includes('--json');
-  const roots = await cachedRoots();
-  const handled = command ? await kernel(command, args, roots) : null;
-  if (handled !== null) {
-    return handled;
+  if (command === 'reload') {
+    return reload();
   }
+  const roots = await cachedRoots();
   const cards = gatherCards(roots);
   if (command === 'list') {
     console.log(json ? JSON.stringify(cards) : listText(cards));

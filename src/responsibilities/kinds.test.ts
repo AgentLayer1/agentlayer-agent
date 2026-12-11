@@ -8,6 +8,7 @@ describe('the kinds table', () => {
       kind: 'agent',
       builtIn: false,
       postsCard: false,
+      needsRunner: true,
       queued: true,
       countsTowardHomeCap: true,
       reports: REPORTS.always,
@@ -25,6 +26,7 @@ describe('the kinds table', () => {
       kind: 'tasks',
       builtIn: true,
       postsCard: false,
+      needsRunner: true,
       queued: false,
       countsTowardHomeCap: false,
       reports: REPORTS.alarming,
@@ -42,6 +44,7 @@ describe('the kinds table', () => {
       kind: 'scout',
       builtIn: true,
       postsCard: false,
+      needsRunner: true,
       queued: false,
       countsTowardHomeCap: false,
       reports: REPORTS.alarming,
@@ -59,6 +62,7 @@ describe('the kinds table', () => {
       kind: 'card',
       builtIn: true,
       postsCard: true,
+      needsRunner: false,
       queued: false,
       countsTowardHomeCap: false,
       reports: REPORTS.alarming,
@@ -71,8 +75,12 @@ describe('the kinds table', () => {
     });
   });
 
-  test('every handler a file may name has its own row', () => {
+  test('every handler a file may name has its own row, and the built-in brain has one no file names', () => {
     expect(Object.values(HANDLER).map((handler) => kindOf({ handler }).kind)).toEqual(Object.values(HANDLER));
-    expect(Object.keys(KINDS).sort()).toEqual(['agent', ...Object.values(HANDLER)].sort());
+    expect(Object.keys(KINDS).sort()).toEqual(['agent', 'brain', ...Object.values(HANDLER)].sort());
+  });
+
+  test('only a card job runs without a runner', () => {
+    expect(Object.values(KINDS).filter((row) => !row.needsRunner).map((row) => row.kind)).toEqual(['card']);
   });
 });

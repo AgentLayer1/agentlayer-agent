@@ -363,18 +363,27 @@ const oldJobFiles = (): { name: string; path: string }[] =>
     .map((path) => ({ name: basename(path, '.json'), path }))
     .filter(({ name }) => NAME_PATTERN.test(name) && !OLD_JUNK_NAMES.has(name));
 
+// 1.3 kept a run in the job's own state: `running`, from `since`. The book keeps runs apart, so a running one is cut off.
+const OLD_RUNNING = 'running';
+
+const wasRunning = (value: unknown): boolean => isRecord(value) && value.state === OLD_RUNNING;
+
+const asBookState = (value: unknown): ResponsibilityState | null => {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const { since: _since, ...rest } = value;
+  const state = wasRunning(value) ? { ...rest, state: RUN_STATE.idle, lastLine: CUT_OFF_LINE } : rest;
+  return isJobState(state) ? state : null;
+};
+
 const runningJobs = (): string[] =>
   oldJobFiles()
     .filter(({ path }) => {
       const state = readJson(path);
-      return isJobState(state) && state.state === RUN_STATE.running;
+      return wasRunning(state) && asBookState(state) !== null;
     })
     .map(({ name }) => name);
-
-const cutOff = (state: ResponsibilityState): ResponsibilityState => {
-  const { since: _since, ...rest } = state;
-  return { ...rest, state: RUN_STATE.idle, lastLine: CUT_OFF_LINE };
-};
 
 // The day's counts carry over only while they are still today's; another day's read as zero anyway.
 const todaysCounts = (): DayCounts | null => {
@@ -385,12 +394,10 @@ const todaysCounts = (): DayCounts | null => {
 };
 
 // An entry the book already holds was written by new code since, so it wins over the old file.
-const foldJobs: Step = ({ options }) => {
-  const files = oldJobFiles().map((file) => ({ ...file, state: readJson(file.path) }));
-  const folded = files.flatMap(({ name, path, state }) =>
-    isJobState(state) ? [{ name, path, state: options.cutOffRunning && state.state === RUN_STATE.running ? cutOff(state) : state }] : []
-  );
-  const unreadable = files.filter(({ state }) => !isJobState(state)).map(({ path }) => `${rel(path)}: not a job's state; left in place`);
+const foldJobs: Step = () => {
+  const files = oldJobFiles().map((file) => ({ ...file, state: asBookState(readJson(file.path)) }));
+  const folded = files.flatMap(({ name, path, state }) => (state ? [{ name, path, state }] : []));
+  const unreadable = files.filter(({ state }) => state === null).map(({ path }) => `${rel(path)}: not a job's state; left in place`);
   const hasDay = existsSync(OLD_DAY);
   if (folded.length === 0 && !hasDay) {
     return { conflicts: unreadable };

@@ -1,0 +1,185 @@
+import { FILES } from '@/config';
+import { DAILY_CAP } from '@/notes/rules';
+import { type JobBook } from '@/responsibilities/ledger';
+import { type ResponsibilityCard } from '@/responsibilities/view';
+import { isRecord } from '@/shared/json-block';
+import { writeFileAtomic } from '@/shared/utils';
+import { readFileSync } from 'node:fs';
+import { STANDING_OF, type Group, type Standing } from '../../mods/shared/lanes';
+import { HOME_DAILY_RUNS, LIVE_MS } from './decide';
+
+const NEXT_SHOWN = 5;
+const RECENT_SHOWN = 10;
+
+/** The runner tab's lock, as its mod writes `live/runner.json`. */
+export interface RunnerFile {
+  readonly token: string;
+  readonly session: string;
+  readonly title: string;
+  readonly since: string;
+  readonly beatAt: string;
+  readonly every: number;
+}
+
+export interface ViewCard {
+  readonly name: string;
+  readonly title: string;
+  readonly group: Group;
+  readonly dot: string;
+  readonly line: string;
+  readonly nextDueAt?: string;
+  readonly runningSince?: string;
+}
+
+/** What every surface draws the heartbeat from: written by each tick, read by the dashboard, sidebar, status line and band. */
+export interface HeartbeatView {
+  readonly v: 1;
+  readonly tickedAt: string;
+  readonly runner: { readonly title: string; readonly session: string; readonly beatAt: string } | null;
+  readonly running: readonly {
+    readonly job: string;
+    readonly trigger: string;
+    readonly startedAt: string;
+    readonly deadlineAt: string;
+  }[];
+  /** Jobs whose model work waits for a runner. */
+  readonly waiting: readonly string[];
+  readonly next: readonly { readonly job: string; readonly at: string }[];
+  readonly today: {
+    readonly runs: number;
+    readonly cap: number;
+    readonly notes: { readonly sent: number; readonly cap: number };
+    readonly refreshedAt: string;
+  };
+  readonly jobs: Readonly<Record<Standing, readonly ViewCard[]>>;
+  readonly recent: readonly {
+    readonly job: string;
+    readonly at: string;
+    readonly outcome: string;
+    readonly line: string;
+  }[];
+  readonly inbox: { readonly waiting: number; readonly rejected: number };
+}
+
+export const HEALTH = { live: 'live', stopped: 'stopped', off: 'off', noRunner: 'no-runner' } as const;
+export type Health = (typeof HEALTH)[keyof typeof HEALTH];
+
+/**
+ * The heartbeat's health, derived the same way by every reader: off with no view, stopped once its last tick is three
+ * minutes old, no runner while it ticks without a live runner tab, live otherwise.
+ */
+export const healthOf = (view: HeartbeatView | null, now: Date): Health => {
+  if (!view) {
+    return HEALTH.off;
+  }
+  if (!(now.getTime() - Date.parse(view.tickedAt) <= LIVE_MS)) {
+    return HEALTH.stopped;
+  }
+  return view.runner && now.getTime() - Date.parse(view.runner.beatAt) <= LIVE_MS ? HEALTH.live : HEALTH.noRunner;
+};
+
+export interface ViewInput {
+  readonly tickedAt: string;
+  readonly book: JobBook;
+  readonly cards: readonly ResponsibilityCard[];
+  readonly runner: RunnerFile | null;
+  readonly needsRunner: (job: string) => boolean;
+  readonly day: string;
+  readonly refreshedAt: string;
+  readonly notesSent: number;
+  readonly inbox: { readonly waiting: number; readonly rejected: number };
+}
+
+/** The view of a book and its cards, small enough for a status line to read every few seconds. */
+export const buildView = (input: ViewInput): HeartbeatView => {
+  const { book, cards, runner } = input;
+  const jobs = Object.entries(book.jobs);
+  const slim = (card: ResponsibilityCard): ViewCard => ({
+    name: card.name,
+    title: card.title,
+    group: card.group,
+    dot: card.dot,
+    line: card.line,
+    ...(card.nextDueAt ? { nextDueAt: card.nextDueAt } : {}),
+    ...(card.runningSince ? { runningSince: card.runningSince } : {})
+  });
+  const byStanding = (standing: Standing): ViewCard[] =>
+    cards.filter((card) => STANDING_OF[card.group] === standing).map(slim);
+  const runs = jobs.flatMap(([job, state]) =>
+    state.history.map((record) => ({ job, at: record.at, outcome: record.outcome, line: record.line }))
+  );
+  const skips = jobs.flatMap(([job, state]) =>
+    state.skipped ? [{ job, at: state.skipped.at, outcome: 'skipped', line: state.skipped.why }] : []
+  );
+  return {
+    v: 1,
+    tickedAt: input.tickedAt,
+    runner: runner ? { title: runner.title, session: runner.session, beatAt: runner.beatAt } : null,
+    running: jobs.flatMap(([job, state]) =>
+      state.run
+        ? [{ job, trigger: state.run.trigger, startedAt: state.run.startedAt, deadlineAt: state.run.deadlineAt }]
+        : []
+    ),
+    waiting: jobs.filter(([job, state]) => state.pending !== undefined && input.needsRunner(job)).map(([job]) => job),
+    next: cards
+      .flatMap((card) => (card.nextDueAt ? [{ job: card.name, at: card.nextDueAt }] : []))
+      .sort((first, second) => first.at.localeCompare(second.at))
+      .slice(0, NEXT_SHOWN),
+    today: {
+      runs: book.day.day === input.day ? book.day.runs : 0,
+      cap: HOME_DAILY_RUNS,
+      notes: { sent: input.notesSent, cap: DAILY_CAP },
+      refreshedAt: input.refreshedAt
+    },
+    jobs: { 'needs-you': byStanding('needs-you'), on: byStanding('on'), off: byStanding('off') },
+    recent: [...runs, ...skips].sort((first, second) => second.at.localeCompare(first.at)).slice(0, RECENT_SHOWN),
+    inbox: input.inbox
+  };
+};
+
+const isView = (value: unknown): value is HeartbeatView =>
+  isRecord(value) &&
+  value.v === 1 &&
+  typeof value.tickedAt === 'string' &&
+  isRecord(value.today) &&
+  isRecord(value.jobs);
+
+/** The last view a tick wrote, or null when none has (the heartbeat is off) or it can't be read. */
+export const readView = (path: string = FILES.HEARTBEAT_VIEW): HeartbeatView | null => {
+  try {
+    const data: unknown = JSON.parse(readFileSync(path, 'utf-8'));
+    return isView(data) ? data : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Writes the view as JSON, and as a script `dashboard.html` loads from disk. */
+export const writeView = (view: HeartbeatView): void => {
+  const json = JSON.stringify(view);
+  writeFileAtomic(FILES.HEARTBEAT_VIEW, `${json}\n`);
+  writeFileAtomic(FILES.HEARTBEAT_VIEW_JS, `window.agentlayerHeartbeat = ${json};\n`);
+};
+
+const isRunnerFile = (value: unknown): value is RunnerFile =>
+  isRecord(value) &&
+  typeof value.token === 'string' &&
+  typeof value.session === 'string' &&
+  typeof value.title === 'string' &&
+  typeof value.since === 'string' &&
+  typeof value.beatAt === 'string' &&
+  typeof value.every === 'number';
+
+/** The runner tab's lock, or null when no tab holds it or it can't be read. */
+export const readRunner = (path: string = FILES.RUNNER): RunnerFile | null => {
+  try {
+    const data: unknown = JSON.parse(readFileSync(path, 'utf-8'));
+    return isRunnerFile(data) ? data : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Whether a runner's beat is fresh enough that it is still there. */
+export const runnerLive = (runner: RunnerFile | null, now: Date): boolean =>
+  runner !== null && now.getTime() - Date.parse(runner.beatAt) <= LIVE_MS;

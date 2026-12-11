@@ -12,7 +12,6 @@ export type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
 
 export const RUN_STATE = {
   idle: 'idle',
-  running: 'running',
   waiting: 'waiting',
   needsYou: 'needs-you',
   error: 'error'
@@ -20,6 +19,8 @@ export const RUN_STATE = {
 export type RunState = (typeof RUN_STATE)[keyof typeof RUN_STATE];
 
 export interface RunRecord {
+  /** The run it records, so an end applied twice is recorded once. */
+  readonly runId?: string;
   readonly at: string;
   readonly outcome: Outcome;
   readonly line: string;
@@ -27,10 +28,71 @@ export interface RunRecord {
   readonly seconds?: number;
 }
 
-/** One responsibility's runtime state, its entry in the job book (responsibilities/ledger.ts). */
+/** An agent the runner registers before spawning a run in it; absent for the heartbeat's own agents, registered at start. */
+export interface AgentDef {
+  readonly name: string;
+  readonly description: string;
+  readonly prompt: string;
+  readonly tools: readonly string[];
+  readonly model?: string;
+  readonly omitClaudeMd?: boolean;
+}
+
+export const SHELL = { none: 'none', declared: 'declared', engine: 'engine' } as const;
+export type Shell = (typeof SHELL)[keyof typeof SHELL];
+
+/**
+ * What the runner's guard holds a run, and every agent it starts, to: its tools; its shell (none, declared prefixes plus
+ * read-only git and granted commits, or the engine's own check); where it writes; its grants and worktrees; the private
+ * names its outbound calls may not carry; whether its dialogs are answered for it; and the name it proposes under.
+ */
+export interface Policy {
+  readonly tools: readonly string[];
+  readonly shell: Shell;
+  readonly commands: readonly string[];
+  readonly writes: readonly string[];
+  readonly grants: readonly string[];
+  readonly worktrees: readonly string[];
+  /** Set for the web scout: its calls that leave the machine carry no email and none of these names. */
+  readonly privateNames?: readonly string[];
+  readonly answersDialogs: boolean;
+  readonly proposesAs?: string;
+}
+
+/** One run, live from its start until its end is recorded: what the runner spawns, and the guard holds it to. */
+export interface Run {
+  readonly id: string;
+  readonly job: string;
+  readonly trigger: string;
+  readonly startedAt: string;
+  readonly deadlineAt: string;
+  /** The token of the runner it was handed to. */
+  readonly runner: string;
+  readonly agentId?: string;
+  readonly agent: { readonly type: string; readonly register?: AgentDef };
+  /** The task it starts on, kept only until an agent is attached. */
+  readonly prompt?: string;
+  readonly policy: Policy;
+}
+
+/** A trigger that couldn't start yet: one per job, so a job catches up once, never a backlog. */
+export interface Pending {
+  readonly trigger: string;
+  readonly at: string;
+}
+
+/** One job's runtime state, its entry in the job book (responsibilities/ledger.ts). */
 export interface ResponsibilityState {
   readonly state: RunState;
-  readonly since?: string;
+  readonly run?: Run;
+  readonly pending?: Pending;
+  /** The status its file had at the last tick, so a change the operator made is noticed once. */
+  readonly seenStatus?: string;
+  /** Its last skip, when a run would have changed nothing. */
+  readonly skipped?: { readonly at: string; readonly why: string };
+  /** The brain's last refresh start, and whether that start was the one retry of a refresh that never finished. */
+  readonly triedAt?: string;
+  readonly retried?: boolean;
   /** When a never-run cron schedule started counting, set the first time the heartbeat sees it runnable. */
   readonly armedAt?: string;
   readonly lastRunAt?: string;

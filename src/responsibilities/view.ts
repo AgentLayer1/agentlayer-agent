@@ -55,7 +55,7 @@ const groupOf = (agreement: Agreement, state: ResponsibilityState, day: string):
   if (agreement.status === RESPONSIBILITY_STATUS.proposed) {
     return GROUP.proposed;
   }
-  if (state.state === RUN_STATE.running) {
+  if (state.run) {
     return GROUP.running;
   }
   if (state.state === RUN_STATE.needsYou) {
@@ -142,7 +142,7 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
     ...(agreement.until ? { until: agreement.until } : {}),
     ...(state.waitingOn ? { waitingOn: state.waitingOn } : {}),
     ...(state.waitingSince ? { waitingSince: state.waitingSince } : {}),
-    ...(group === GROUP.running && state.since ? { runningSince: state.since } : {}),
+    ...(state.run ? { runningSince: state.run.startedAt } : {}),
     ...(state.needs ? { needs: state.needs } : {}),
     history: state.history.slice(0, HISTORY_SHOWN),
     files: agreement.layers.map((layer) => layer.path),

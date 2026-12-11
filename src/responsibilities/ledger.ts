@@ -19,6 +19,10 @@ export interface JobBook {
   readonly day: DayCounts;
   readonly jobs: Readonly<Record<string, ResponsibilityState>>;
   readonly events: readonly string[];
+  /** Until when nothing starts, after the machine woke from sleep. */
+  readonly settleUntil?: string;
+  /** When the interval jobs last came due, while the home was in use. */
+  readonly wokeAt?: string;
 }
 
 export const EVENTS_KEPT = 500;
@@ -55,7 +59,13 @@ export const parseBook = (data: unknown): JobBook => {
   const events = Array.isArray(data.events)
     ? data.events.filter((id): id is string => typeof id === 'string').slice(-EVENTS_KEPT)
     : [];
-  return { day: dayFrom(data.day), jobs, events };
+  return {
+    day: dayFrom(data.day),
+    jobs,
+    events,
+    ...(typeof data.settleUntil === 'string' ? { settleUntil: data.settleUntil } : {}),
+    ...(typeof data.wokeAt === 'string' ? { wokeAt: data.wokeAt } : {})
+  };
 };
 
 /** The book as it stands, or the empty book when it is missing or can't be read. */

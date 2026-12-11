@@ -1,81 +1,59 @@
-import { LAUNCHERS, redrawHome } from '@/adapters';
-import { FILES, FOLDERS, TIMEZONE } from '@/config';
-import { canScout, readPublic } from '@/notes/brief';
-import { notesProblem, readNotes } from '@/notes/ledger';
-import { DAILY_CAP, notesOn, roomToday } from '@/notes/rules';
-import { ledgerProblem, readProposalLedger, updateProposals } from '@/proposals/ledger';
-import { showingNow, swapProposals, type ProposalInput } from '@/proposals/rules';
-import { readCadence } from '@/shared/cadence';
-import { env } from '@/shared/env';
-import { CLI_COMMAND, pluginName } from '@/shared/naming';
+import { ALERT_ADAPTERS, LAUNCHERS, redrawHome } from '@/adapters';
+import { FILES, FOLDERS } from '@/config';
+import { nowISO } from '@/shared/date';
+import { CLI_COMMAND } from '@/shared/naming';
 import { flagOf } from '@/shared/utils';
 import { existsSync } from 'node:fs';
-import { refreshTask } from './brief';
 import { checkEvent, emitEvent, newEventId, type EventValue } from './inbox';
-import { heartbeatProblem, readHeartbeat, writeHeartbeat } from './ledger';
-import { refreshNow } from './refresh';
+import { readHeartbeat, writeHeartbeat } from './ledger';
 import { DEFAULT_EVERY_MINUTES, parseEvery, released } from './rules';
-import { pickTidy, readAudit } from './tidy';
+import { oldLayout, parseSeen, tick, viewNow } from './tick';
+import { HEALTH, healthOf, readView, type HeartbeatView } from './view';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} heartbeat <command>`,
-  `  status [--json]                            Who the heartbeat is, the brain's last refresh and why one is due, and the proposals showing and the room for notes`,
-  `  cards                                      Add the brain's own proposals (a stale full sync, the audit's tidy-up), after a refresh`,
+  `  tick                                       One heartbeat: decide, start what may start, write the book and the view; a runner pipes what it saw on stdin`,
+  `  status [--json]                            The heartbeat's view, built now: its health, the runner, what runs and waits, what comes next`,
   `  bind --owner=<token> [--every=<duration>]  Make that session the heartbeat (every 55m unless set)`,
   `  release --owner=<token>                    End that session's heartbeat, if it still holds it`,
   `  off                                        No heartbeat`,
-  `  brief --kind=refresh                       The whole task of the agent a brain refresh runs in, as JSON`,
   `  emit <kind> [--job=<name>] [--data key=value ...]   Put an event in the heartbeat's inbox`
 ].join('\n');
 
 const publish = (): void => redrawHome(FOLDERS.HOME);
 
-const scoutable = (): boolean => {
-  const known = readPublic();
-  return known !== null && canScout(known.facts);
+const clock = (iso: string): string => nowISO(new Date(iso)).slice(11, 16);
+
+const statusLines = (view: HeartbeatView, now: Date): string[] => [
+  `Heartbeat: ${healthOf(view.tickedAt ? view : null, now)}${view.tickedAt ? ` · last tick ${clock(view.tickedAt)}` : ''}`,
+  view.runner ? `Runner: ${view.runner.title} · beat ${clock(view.runner.beatAt)}` : 'Runner: none',
+  ...view.running.map((run) => `Running: ${run.job} since ${clock(run.startedAt)} (${run.trigger})`),
+  ...(view.waiting.length ? [`Waiting for a runner: ${view.waiting.join(', ')}`] : []),
+  ...(view.next.length ? [`Next: ${view.next.map((item) => `${item.job} ${clock(item.at)}`).join(' · ')}`] : []),
+  `Today: ${view.today.runs} of ${view.today.cap} runs · ${view.today.notes.sent} of ${view.today.notes.cap} notes${view.today.refreshedAt ? ` · brain refreshed ${nowISO(new Date(view.today.refreshedAt)).slice(0, 16).replace('T', ' ')}` : ''}`
+];
+
+const status = async (args: readonly string[]): Promise<number> => {
+  const now = new Date();
+  const view = await viewNow(now, readView()?.tickedAt ?? '');
+  console.log(args.includes('--json') ? JSON.stringify(view) : statusLines(view, now).join('\n'));
+  return 0;
 };
 
-// An unreadable record fails the status, so the heartbeat's tick skips and keeps its clock instead of seeing none.
-const status = async (args: readonly string[]): Promise<number> => {
-  const problem = heartbeatProblem() || ledgerProblem();
-  if (problem) {
-    console.error(problem);
+const runTick = async (): Promise<number> => {
+  const raw = process.stdin.isTTY ? '' : await Bun.stdin.text();
+  const seen = parseSeen(raw);
+  if (raw.trim() && !seen) {
+    console.error('What the runner saw on stdin is not a Seen: { token, agents, attached?, ended?, worktrees? }.');
     return 1;
   }
-  const beat = readHeartbeat();
-  const now = new Date();
-  const proposals = readProposalLedger();
-  const notes = readNotes();
-  const { refreshedAt, why: refreshWhy } = await refreshNow(now);
-  const view = {
-    heartbeat: beat,
-    timezone: TIMEZONE,
-    refreshedAt,
-    refreshDue: refreshWhy !== '',
-    refreshWhy,
-    proposals: { showing: showingNow(proposals, now).length },
-    notes: {
-      cap: DAILY_CAP,
-      today: notesOn(notes, now).length,
-      room: notesProblem() ? 0 : roomToday(notes, now),
-      // Off until the operator approves the public brief, which turns it on (configure-skills' notes walk).
-      scout: env('AGENT_NOTES_SCOUT') === 'true',
-      // Whether knowledge/public.md gives the web scout something to search with; without it only home lenses run.
-      web: scoutable()
-    }
-  };
-  if (args.includes('--json')) {
-    console.log(JSON.stringify(view));
+  try {
+    console.log(JSON.stringify(await tick(seen ?? undefined, { alerts: ALERT_ADAPTERS, redraw: redrawHome })));
     return 0;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
   }
-  const facts = [
-    beat ? `Heartbeat every ${beat.everyMinutes}m` : 'No heartbeat',
-    `${view.proposals.showing} proposals showing`,
-    view.notes.scout ? `${view.notes.today} of ${view.notes.cap} notes today` : 'scouting off',
-    refreshedAt ? `brain refreshed ${refreshedAt}` : 'brain never refreshed'
-  ];
-  console.log(facts.join(' · '));
-  return 0;
 };
 
 const bind = (args: readonly string[]): number => {
@@ -114,19 +92,13 @@ const release = (args: readonly string[]): number => {
   return 0;
 };
 
-// The refresh agent's prompt is written here, whole, so no model chooses a word of the task it runs.
-const brief = (args: readonly string[]): number => {
-  if (flagOf(args, 'kind') !== 'refresh') {
-    console.error(USAGE);
-    return 1;
-  }
-  console.log(JSON.stringify({ kind: 'refresh', prompt: refreshTask() }));
-  return 0;
-};
-
 // Each says why an event can't go in now, or null; the first that answers refuses it.
 const EMIT_GATES: readonly (() => string | null)[] = [
-  () => (existsSync(FILES.LAYOUT) ? null : `This home's state is on the old layout; run /${pluginName()}:upgrade first.`)
+  () => (existsSync(FILES.LAYOUT) ? null : oldLayout()),
+  () => {
+    const health = healthOf(readView(), new Date());
+    return health === HEALTH.off || health === HEALTH.stopped ? 'No heartbeat is running; start one with /heartbeat, or add the cron line.' : null;
+  }
 ];
 
 interface EmitArgs {
@@ -200,57 +172,6 @@ const emit = (args: readonly string[]): number => {
   return 0;
 };
 
-const SYNC_OVERDUE_DAYS = 3;
-
-/** The card for a full sync gone stale: its interviews, goals and briefings wait for the operator, which a refresh doesn't do. */
-export const syncCard = (lastSync: string, now: Date): ProposalInput | null => {
-  const days = lastSync ? Math.floor((now.getTime() - Date.parse(lastSync)) / 86_400_000) : Infinity;
-  if (days < SYNC_OVERDUE_DAYS) {
-    return null;
-  }
-  return {
-    source: 'sync',
-    title: 'Run the full sync',
-    trigger: lastSync ? `The last full sync ran ${days} days ago` : 'No full sync has run yet',
-    quote: '',
-    detail: 'Runs the sync: the interviews, goals and briefings waiting for you, then the dashboards.',
-    reach: 'Writes the brain, the dashboards and reports; sends nothing.',
-    estimate: '15m',
-    due: '',
-    folder: FOLDERS.HOME,
-    prompt: `Run /${pluginName()}:sync end to end, then stop and show me what needs me.`
-  };
-};
-
-/**
- * The brain's own cards, after a refresh: a full sync gone stale and the one tidy-up the brain audit picks. Written by
- * code under the \`brain\` badge, and the sync card retired once a sync has run.
- */
-const brainCards = (): number => {
-  const problem = ledgerProblem();
-  if (problem) {
-    console.error(problem);
-    return 1;
-  }
-  const now = new Date();
-  const sync = syncCard(readCadence().sync ?? '', now);
-  const result = updateProposals((ledger) => {
-    const tidy = pickTidy(ledger.proposals, readAudit);
-    const stale = sync
-      ? []
-      : ledger.proposals
-          .filter((proposal) => proposal.responsibility === 'brain' && proposal.source === 'sync' && proposal.state === 'waiting')
-          .map(({ id }) => ({ id, reason: 'a sync has run since' }));
-    const swapped = swapProposals(ledger, [sync, tidy].filter((card): card is ProposalInput => card !== null), stale, now, 'brain');
-    return { next: swapped.added.length || swapped.retired.length ? swapped.ledger : ledger, result: swapped };
-  });
-  if (result.added.length || result.retired.length) {
-    publish();
-  }
-  console.log(JSON.stringify({ added: result.added.map(({ title }) => title), retired: result.retired.map(({ title }) => title) }));
-  return 0;
-};
-
 /**
  * `heartbeat …`: the CLI over the session that keeps the home's work coming. Returns the process exit code.
  */
@@ -264,11 +185,8 @@ export const runHeartbeatCommand = (command: string | undefined, args: readonly 
   if (command === 'release') {
     return release(args);
   }
-  if (command === 'brief') {
-    return brief(args);
-  }
-  if (command === 'cards') {
-    return brainCards();
+  if (command === 'tick') {
+    return runTick();
   }
   if (command === 'emit') {
     return emit(args);

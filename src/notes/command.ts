@@ -51,26 +51,39 @@ const rulesFile = (): string => {
   return existsSync(path) ? relative(FOLDERS.HOME, path) : '';
 };
 
-// The heartbeat hands the brief, whole, to the agent it names: the scout for a web lens, the home lens agent otherwise.
-const brief = (args: readonly string[]): number => {
-  const problem = notesProblem();
-  if (problem) {
-    console.error(problem);
-    return 1;
-  }
-  const now = new Date();
+/** A scouting run's brief: the lens whose turn it is (recorded as run), the agent it runs in, and that agent's whole task. */
+export interface NotesBrief {
+  readonly lens: string;
+  readonly agent: 'scout' | 'home-lens';
+  readonly prompt: string;
+}
+
+/**
+ * Hands out the next scouting run's brief: the scout for a web lens, the home lens agent otherwise. Its lens counts as
+ * run whether or not it finds anything.
+ */
+export const handOutBrief = (now: Date, workspaces: readonly string[]): NotesBrief => {
   const known = readPublic();
-  known?.refused.forEach(({ line, reason }) => console.error(`Left out of the public brief: "${line}" (${reason}).`));
-  // A brief is handed to a run, so its lens counts as run whether or not it finds anything.
   const { ledger, lens } = updateNotes((current) => {
     const picked = pickLens(lensRecord(current), known && canScout(known.facts) ? LENS_KEYS : HOME_LENS_KEYS);
     return { next: { ...current, ranAt: { ...current.ranAt, [picked]: nowISO(now) } }, result: { ledger: current, lens: picked } };
   });
   const web = webLensOf(lens);
   const home = homeLensOf(lens);
-  const prompt = web && known ? scoutBrief(known.facts, web, ledger, now) : home ? homeBrief(home, ledger, now, workspacesOf(args), rulesFile()) : '';
+  const prompt = web && known ? scoutBrief(known.facts, web, ledger, now) : home ? homeBrief(home, ledger, now, workspaces, rulesFile()) : '';
+  return { lens, agent: agentFor(lens), prompt };
+};
+
+const brief = (args: readonly string[]): number => {
+  const problem = notesProblem();
+  if (problem) {
+    console.error(problem);
+    return 1;
+  }
+  readPublic()?.refused.forEach(({ line, reason }) => console.error(`Left out of the public brief: "${line}" (${reason}).`));
+  const { lens, agent, prompt } = handOutBrief(new Date(), workspacesOf(args));
   if (args.includes('--json')) {
-    console.log(JSON.stringify({ lens, agent: agentFor(lens), prompt }));
+    console.log(JSON.stringify({ lens, agent, prompt }));
     return 0;
   }
   console.log(prompt);
