@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, mock, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -62,21 +62,43 @@ const homeOf = (): string => {
   return home;
 };
 
-const tickIn = async (home: string, stdin = ''): Promise<{ code: number; answer: unknown; stderr: string }> => {
-  const proc = Bun.spawn([process.execPath, CLI, 'heartbeat', 'tick'], {
+const cliIn = async (
+  home: string,
+  args: readonly string[],
+  stdin = '',
+  env: Readonly<Record<string, string>> = {}
+): Promise<{ code: number; stdout: string; stderr: string }> => {
+  const proc = Bun.spawn([process.execPath, CLI, ...args], {
     cwd: home,
     stdin: new TextEncoder().encode(stdin),
     stdout: 'pipe',
     stderr: 'pipe',
-    env: { PATH: process.env.PATH ?? '', HOME: home, AGENT_HOME: home, TZ: 'UTC' }
+    env: { PATH: process.env.PATH ?? '', HOME: home, AGENT_HOME: home, TZ: 'UTC', ...env }
   });
   const [stdout, stderr, code] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
     proc.exited
   ]);
-  return { code, answer: stdout.trim() ? JSON.parse(stdout.trim().split('\n').at(-1) ?? 'null') : null, stderr };
+  return { code, stdout: stdout.trim(), stderr };
 };
+
+const tickIn = async (
+  home: string,
+  stdin = '',
+  env: Readonly<Record<string, string>> = {}
+): Promise<{ code: number; answer: unknown; stderr: string }> => {
+  const { code, stdout, stderr } = await cliIn(home, ['heartbeat', 'tick'], stdin, env);
+  return { code, answer: stdout ? JSON.parse(stdout.split('\n').at(-1) ?? 'null') : null, stderr };
+};
+
+// Each call `fn` gets, noted with whether the book's lock was held at that moment, then passed through unchanged.
+const noting =
+  <A extends unknown[], R>(calls: string[], name: string, lock: string, fn: (...args: A) => R) =>
+  (...args: A): R => {
+    calls.push(`${name}: ${existsSync(lock) ? 'locked' : 'free'}`);
+    return fn(...args);
+  };
 
 const json = (home: string, rel: string): unknown => JSON.parse(readFileSync(join(home, rel), 'utf-8'));
 
@@ -247,6 +269,88 @@ describe('heartbeat tick, from a plain shell', () => {
     expect(answer).toMatchObject({ runner: false, runs: [] });
   }, 60_000);
 
+  test('the tick that pauses an overdue job publishes it under off', async () => {
+    const home = homeOf();
+    write(home, 'extensions/responsibilities/ada-reviews.md', JOB.replace('review: 2099-01-10', 'review: 2026-01-10'));
+    const { code, stderr } = await tickIn(home);
+    expect(code, stderr).toBe(0);
+    expect(readFileSync(join(home, 'extensions/responsibilities/ada-reviews.md'), 'utf-8')).toContain('status: paused');
+    const view = readView(join(home, `${RUNTIME_DIR}/cache/heartbeat.json`));
+    expect(view?.jobs.off.map(({ name }) => name)).toContain('ada-reviews');
+  }, 60_000);
+
+  test('after the runner tab lets its lock go, the status verb, the dashboard and the saved view judge health alike', async () => {
+    const home = homeOf();
+    write(home, `${RUNTIME_DIR}/live/runner.json`, runnerLock(minutesAgo(0)));
+    const first = await tickIn(home, JSON.stringify({ token: 'tok', agents: [] }));
+    expect(first.code, first.stderr).toBe(0);
+    rmSync(join(home, `${RUNTIME_DIR}/live/runner.json`));
+    const saved = readView(join(home, `${RUNTIME_DIR}/cache/heartbeat.json`));
+    const status = await cliIn(home, ['heartbeat', 'status', '--json']);
+    expect(status.code, status.stderr).toBe(0);
+    const built = await inHome(home, async () => (await import('./tick')).viewNow(new Date()));
+    const now = new Date();
+    expect([healthOf(saved, now), healthOf(JSON.parse(status.stdout), now), healthOf(built, now)]).toEqual([HEALTH.live, HEALTH.live, HEALTH.live]);
+    const cron = await tickIn(home);
+    expect(cron.code, cron.stderr).toBe(0);
+    const after = await cliIn(home, ['heartbeat', 'status', '--json']);
+    expect([healthOf(readView(join(home, `${RUNTIME_DIR}/cache/heartbeat.json`)), now), healthOf(JSON.parse(after.stdout), now)]).toEqual([
+      HEALTH.noRunner,
+      HEALTH.noRunner
+    ]);
+  }, 60_000);
+
+  test("reads the tasks summary and the scout's notes and public brief before the book's lock, never inside it", async () => {
+    const home = homeOf();
+    write(home, `${RUNTIME_DIR}/live/runner.json`, runnerLock(minutesAgo(0)));
+    write(home, 'extensions/responsibilities/scout.md', '---\nstatus: active\n---\n');
+    write(home, 'knowledge/public.md', PUBLIC);
+    write(home, `${RUNTIME_DIR}/inbox/wake-1.json`, JSON.stringify({ v: 1, id: 'wake-1', kind: 'wake', source: 'test', at: minutesAgo(0) }));
+    write(home, `${RUNTIME_DIR}/inbox/scout-1.json`, JSON.stringify({ v: 1, id: 'scout-1', kind: 'scout', source: 'test', at: minutesAgo(0) }));
+    const lock = join(home, `${RUNTIME_DIR}/ledger/jobs.json.lock`);
+    const tasks = { ...(await import('@/responsibilities/tasks')) };
+    const notes = { ...(await import('@/notes/command')) };
+    const calls: string[] = [];
+    mock.module('@/responsibilities/tasks', () => ({
+      ...tasks,
+      summaryWrittenAt: noting(calls, 'summaryWrittenAt', lock, tasks.summaryWrittenAt),
+      tasksSection: noting(calls, 'tasksSection', lock, tasks.tasksSection)
+    }));
+    mock.module('@/notes/command', () => ({ ...notes, nextBrief: noting(calls, 'nextBrief', lock, notes.nextBrief) }));
+    try {
+      const answer = await inHome(home, async () => {
+        const saved = process.env.AGENT_NOTES_SCOUT;
+        process.env.AGENT_NOTES_SCOUT = 'true';
+        try {
+          const { tick } = await import('./tick');
+          return await tick({ token: 'tok', agents: [] }, { alerts: [], redraw: () => undefined });
+        } finally {
+          process.env.AGENT_NOTES_SCOUT = saved;
+        }
+      });
+      expect(answer.runs.map((run) => run.job).toSorted()).toEqual(['ada-reviews', 'scout', 'tasks']);
+      expect(calls.filter((call) => call.startsWith('tasksSection') || call.startsWith('nextBrief')), 'both were read').toHaveLength(2);
+      expect(calls.filter((call) => call.endsWith('locked'))).toEqual([]);
+    } finally {
+      mock.module('@/responsibilities/tasks', () => tasks);
+      mock.module('@/notes/command', () => notes);
+    }
+  }, 60_000);
+
+  test("a pending slot or run in the wrong shape in the live book is dropped, and the tick goes on", async () => {
+    const home = homeOf();
+    const policy = { tools: [], shell: 'none', commands: [], writes: [], grants: [], worktrees: {}, answersDialogs: false };
+    const run = { id: 'r-1', job: 'weekly-goals', kind: 'card', trigger: 'schedule', startedAt: minutesAgo(1), deadlineAt: minutesAgo(-4), runner: '', agent: { type: '' }, policy };
+    write(
+      home,
+      `${RUNTIME_DIR}/live/runs.json`,
+      JSON.stringify({ jobs: { 'ada-reviews': { pending: { at: minutesAgo(1), trigger: 'review.request', events: {} } }, 'weekly-goals': { run } }, events: [] })
+    );
+    const { code, stderr } = await tickIn(home);
+    expect(code, stderr).toBe(0);
+    expect(stderr).toContain("ada-reviews: its live pending didn't read, so it was dropped");
+  }, 60_000);
+
   test('refuses a Seen with no agents array, which would end every attached run', async () => {
     const home = homeOf();
     const { code, stderr } = await tickIn(home, JSON.stringify({ token: 'tok' }));
@@ -376,6 +480,7 @@ describe('healthOf', () => {
   const viewAt = (tickedAt: string, live: boolean | null): HeartbeatView => ({
     v: 1,
     tickedAt,
+    revision: 0,
     runner: live === null ? null : { title: 'Ada · main', session: 's', beatAt: tickedAt, live },
     running: [],
     waiting: [],

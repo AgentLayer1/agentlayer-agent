@@ -34,8 +34,8 @@ const OLD_HOME: Record<string, string> = {
   '.state/responsibilities/pr-replies.json': JSON.stringify(jobState()),
   '.state/responsibilities/_day.json': JSON.stringify({ day: TODAY, runs: 3, notifications: 1 }),
   [REQUEST]: JSON.stringify({ name: 'pr-replies', verb: 'run', at: '2026-12-11T04:00:00.000Z' }),
-  '.state/responsibilities/roots.json': '{}',
-  '.state/responsibilities/day.json': '{}',
+  '.state/responsibilities/roots.json': JSON.stringify({ at: 1765000000000, plugins: ['/plugins/acme/extensions/responsibilities'] }),
+  '.state/responsibilities/day.json': JSON.stringify({ day: '2026-12-09', runs: 2, notifications: 0 }),
   '.state/responsibilities/scratch/pr-replies/brief.md': 'brief\n',
   '.state/live/claude-abc.json': '{}',
   '.state/conversations/abc.json': '{"ackedSize":3}',
@@ -137,7 +137,7 @@ describe('1.4.0 migration', () => {
       day: { day: TODAY, runs: 3, notifications: 1 },
       jobs: { 'pr-replies': jobState() }
     });
-    expect(has(home, '.state/live/runs.json'), 'the fold carries no live state').toBe(false);
+    expect(json(home, '.state/live/runs.json'), "the fold carries no live state, only the book's revision").toEqual({ jobs: {}, events: [], revision: 1 });
     expect(has(home, '.state/responsibilities')).toBe(false);
     const [event] = readdirSync(join(home, '.state', 'inbox')).filter((name) => name.endsWith('.json'));
     expect(json(home, `.state/inbox/${event}`)).toMatchObject({ v: 1, kind: 'run', source: 'upgrade', job: 'pr-replies', at: '2026-12-11T04:00:00.000Z' });
@@ -348,6 +348,37 @@ describe('1.4.0 migration', () => {
     expect(moved).toHaveLength(lines);
     expect(has(home, '.state/capture-pending.jsonl')).toBe(false);
   }, 30_000);
+
+  test('a job named roots or day is read by what it holds: its history folds and is backed up, and its run refuses the upgrade', () => {
+    const history = [{ at: '2026-12-10T04:50:00Z', seconds: 1, outcome: 'quiet', line: 'Earlier review' }];
+    const files = {
+      ...OLD_HOME,
+      '.state/responsibilities/roots.json': JSON.stringify(jobState({ history })),
+      '.state/responsibilities/day.json': JSON.stringify(jobState({ history }))
+    };
+    const home = makeHome(files);
+    const { code, report } = run(home);
+    expect([code, report.conflicts]).toEqual([0, []]);
+    expect(json(home, '.state/ledger/jobs.json')).toMatchObject({ jobs: { roots: { history }, day: { history }, 'pr-replies': {} } });
+    const backup = updates(home).find((name) => name.startsWith('1.3.1-to-1.4.0-'));
+    expect(read(home, `.state/updates/${backup}/.state/responsibilities/roots.json`)).toBe(files['.state/responsibilities/roots.json']);
+    expect(read(home, `.state/updates/${backup}/.state/responsibilities/day.json`)).toBe(files['.state/responsibilities/day.json']);
+
+    const running = makeHome({ ...files, '.state/responsibilities/day.json': JSON.stringify(jobState({ state: 'running', since: '2026-12-11T04:00:00.000Z' })) });
+    const refused = run(running);
+    expect(refused.code).not.toBe(0);
+    expect(refused.report.error).toContain('A job is running: day.');
+    expect(has(running, '.state/responsibilities/day.json')).toBe(true);
+  });
+
+  test('roots and day files in their old cache and count shapes are deleted; one in neither shape stays', () => {
+    const home = makeHome({ ...OLD_HOME, '.state/responsibilities/day.json': '{"note":"kept by hand"}' });
+    const { code, report } = run(home);
+    expect(code).toBe(0);
+    expect(report.deleted).toContain('.state/responsibilities/roots.json');
+    expect(report.conflicts).toEqual(['.state/responsibilities/day.json: not a job\'s state; left in place']);
+    expect(read(home, '.state/responsibilities/day.json')).toBe('{"note":"kept by hand"}');
+  });
 
   test('a legacy job named after an inherited property keeps its stored history', () => {
     const history = [{ at: '2026-12-10T04:50:00Z', seconds: 1, outcome: 'quiet', line: 'Legacy recorded this' }];

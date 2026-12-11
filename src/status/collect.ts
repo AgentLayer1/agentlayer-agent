@@ -54,7 +54,7 @@ import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
 import { viewNow } from '@/heartbeat/tick';
-import { readView, type HeartbeatView } from '@/heartbeat/view';
+import type { HeartbeatView } from '@/heartbeat/view';
 import { buildWork } from '@/work/build';
 import type { Work, WorkReport, WorkTask } from '@/work/model';
 import { taskOrder } from '@/work/order';
@@ -1614,7 +1614,7 @@ const MAX_REPORTS = 60;
 
 // Built now, so the page is current with no heartbeat running; it keeps the last tick's time, which says how fresh it is.
 const collectHeartbeat = async (): Promise<StatusSnapshot['heartbeat']> => ({
-  view: await viewNow(new Date(), readView()?.tickedAt ?? ''),
+  view: await viewNow(new Date()),
   script: relative(FOLDERS.HOME, FILES.HEARTBEAT_VIEW_JS).split(sep).join('/')
 });
 

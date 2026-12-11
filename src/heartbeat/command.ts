@@ -28,7 +28,7 @@ const statusLines = (view: HeartbeatView, now: Date): string[] => [
 
 const status = async (args: readonly string[]): Promise<number> => {
   const now = new Date();
-  const view = await viewNow(now, readView()?.tickedAt ?? '');
+  const view = await viewNow(now);
   console.log(args.includes('--json') ? JSON.stringify(view) : statusLines(view, now).join('\n'));
   return 0;
 };

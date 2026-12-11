@@ -877,18 +877,61 @@ describe('the runner', () => {
 
   test("a tick another made (cron's) that left work waiting is news: the runner ticks at its next pulse", async ($, on) => {
     const { host } = await runner($, on, []);
+    const book = { revision: 0 };
+    host.tick = () => ({ runner: true, runs: [], nextAt: iso(host.clock.now() + 5 * MINUTE), revision: book.revision });
     await host.clock.advance(MINUTE);
     const ticks = host.ticks.length;
-    const cronView = (waiting: string[]) =>
-      JSON.stringify({ v: 1, tickedAt: iso(host.clock.now()), runner: null, running: [], waiting, next: [], jobs: { 'needs-you': [], on: [], off: [] } });
-    host.files[VIEW] = cronView([]);
+    const cronView = (waiting: string[], revision: number) =>
+      JSON.stringify({ v: 1, tickedAt: iso(host.clock.now()), revision, runner: null, running: [], waiting, next: [], jobs: { 'needs-you': [], on: [], off: [] } });
+    book.revision = 1;
+    host.files[VIEW] = cronView([], 1);
     await host.clock.advance(MINUTE);
     expect(host.ticks, 'nothing waits').toHaveLength(ticks);
-    host.files[VIEW] = cronView(['my-prs']);
+    book.revision = 2;
+    host.files[VIEW] = cronView(['my-prs'], 2);
     await host.clock.advance(MINUTE);
     expect(host.ticks).toHaveLength(ticks + 1);
     await host.clock.advance(MINUTE);
-    expect(host.ticks, "its own tick since is no news").toHaveLength(ticks + 1);
+    expect(host.ticks, 'its own tick answered that revision, so it is no news').toHaveLength(ticks + 1);
+  });
+
+  // The runner's decision took the book to revision 1 and cron's took it to 2, whichever of its answer and cron's view
+  // lands first.
+  for (const cronFirst of [false, true]) {
+    test(`cron's later revision with work waiting wakes the runner at its next pulse, cron's view landing ${cronFirst ? 'before' : 'after'} the runner's answer`, async ($, on) => {
+      const host = heartbeatHost(on).host;
+      host.tick = () => ({ runner: true, runs: [], nextAt: iso(host.clock.now() + 5 * MINUTE), revision: 1 });
+      const publish = (revision: number) => {
+        host.files[VIEW] = JSON.stringify({ v: 1, tickedAt: iso(host.clock.now()), revision, runner: null, running: [], waiting: ['reviews'], next: [] });
+      };
+      await start($, host);
+      if (cronFirst) {
+        host.beforeTick = async () => {
+          host.beforeTick = undefined;
+          publish(2);
+        };
+      }
+      await run($, 'heartbeat');
+      await host.clock.settle();
+      expect(host.ticks).toHaveLength(1);
+      if (!cronFirst) {
+        await host.clock.advance(1);
+        publish(2);
+      }
+      await host.clock.advance(MINUTE);
+      expect(host.ticks, 'the inbox is empty: cron already took the event into its slot').toHaveLength(2);
+    });
+  }
+
+  test("a view of the revision the runner's own answer came from is no news, with work waiting", async ($, on) => {
+    const host = heartbeatHost(on).host;
+    host.tick = () => ({ runner: true, runs: [], nextAt: iso(host.clock.now() + 5 * MINUTE), revision: 3 });
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    host.files[VIEW] = JSON.stringify({ v: 1, tickedAt: iso(host.clock.now()), revision: 3, runner: null, running: [], waiting: ['reviews'], next: [] });
+    await host.clock.advance(MINUTE);
+    expect(host.ticks).toHaveLength(1);
   });
 
   test("a run's end is ticked at once, not at the next minute", async ($, on) => {

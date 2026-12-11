@@ -237,6 +237,7 @@ const NOVA_HEARTBEAT: RunnerFile = {
 export const liveViewOf = (runner: RunnerFile): HeartbeatView => ({
   v: 1,
   tickedAt: new Date().toISOString(),
+  revision: 0,
   runner: { title: runner.title, session: runner.session, beatAt: runner.beatAt, live: true },
   running: [],
   waiting: [],

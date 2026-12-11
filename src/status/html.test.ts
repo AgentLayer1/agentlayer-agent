@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 import { HEALTH, healthOf } from '../../mods/heartbeat/contract';
-import { buildView, type HeartbeatView } from '@/heartbeat/view';
+import { buildView, viewRunner, type HeartbeatView } from '@/heartbeat/view';
 import { EMPTY_BOOK } from '@/responsibilities/ledger';
 import { EMPTY_STATE } from '@/responsibilities/rules';
 import { validate, type Fields } from '@/responsibilities/schema';
@@ -1030,7 +1030,7 @@ describe('renderDashboardHtml', () => {
         tickedAt: '2026-06-11T01:59:00Z',
         book: { ...EMPTY_BOOK, day: { day: '2026-06-11', runs: 3, notifications: 0 } },
         cards,
-        runner: { token: 't', session: 's', title: 'Ada · heartbeat', since: '2026-06-11T00:00:00Z', beatAt: '2026-06-11T01:59:30Z', every: 55 },
+        runner: viewRunner({ token: 't', session: 's', title: 'Ada · heartbeat', since: '2026-06-11T00:00:00Z', beatAt: '2026-06-11T01:59:30Z', every: 55 }, '2026-06-11T01:59:00Z'),
         needsRunner: () => false,
         day: '2026-06-11',
         refreshedAt: '2026-06-11T00:30:00Z',

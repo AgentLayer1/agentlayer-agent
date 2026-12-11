@@ -85,7 +85,7 @@ export interface FakeMachine {
   /** Each file's version, as `$.fs.stat` answers it and `ifVersion` compares it; a file not listed stands at 1. */
   versions: Record<string, number>;
   /** What `heartbeat tick` answers for what the runner saw, scripted by a test; left unset, no runs and the next tick in 5 minutes. */
-  tick?: (seen: SeenSent) => Answer;
+  tick?: (seen: SeenSent) => Omit<Answer, 'revision'> & { revision?: number };
   /** What each `heartbeat tick` was handed on stdin. */
   ticks: SeenSent[];
   /** Awaited before a `heartbeat tick` answers, so a test can hold one open as a slow CLI does. */
@@ -221,7 +221,7 @@ const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string)
   if (args === 'heartbeat tick') {
     const seen: SeenSent = JSON.parse(stdin ?? '{}');
     host.ticks.push(seen);
-    return ran(0, JSON.stringify(host.tick?.(seen) ?? { runner: true, runs: [], nextAt: new Date(now + 5 * 60_000).toISOString() }));
+    return ran(0, JSON.stringify(host.tick?.(seen) ?? { runner: true, runs: [], nextAt: new Date(now + 5 * 60_000).toISOString(), revision: 0 }));
   }
   if (/^(heartbeat|proposals|messages|responsibility) /.test(args)) {
     return ran(0, `ran ${args}`);

@@ -61,8 +61,8 @@ let chain: Promise<void> = Promise.resolve();
 let tickQueued = false;
 // When the next tick is due; 0 ticks at the next pulse.
 let nextAt = 0;
-// When this tab's own last tick answered, so a later tick in the view is another's (cron's).
-let ownTickAt = 0;
+// The book's revision this tab's last answer came from: a view of a later one is another tick's (cron's).
+let answeredRevision = 0;
 // Set while `/heartbeat off` records the runs and lets the lock go.
 let releasing: Promise<void> | undefined;
 
@@ -386,7 +386,7 @@ async function tickNow($: EngineInterface, now: number, off = false): Promise<An
     nextAt = now + MINUTE_MS;
     return null;
   }
-  ownTickAt = await $.clock.now();
+  answeredRevision = answer.revision;
   // The CLI took nothing this tab saw from a tick it didn't count as the live runner's, so the answer changes nothing
   // here; the next beat finds out whether the lock is still this tab's.
   if (!answer.runner) {
@@ -488,10 +488,10 @@ const unacknowledged = (answer: Answer | null): boolean =>
   (answer?.runs ?? []).some((run) => run.agentId !== undefined && run.prompt !== undefined);
 
 // Another tick since this tab's own (cron's) can take an event into a job's slot, whose model work only the runner's
-// tick starts.
+// tick starts. The book's revision says which came after, whichever order the view and the answer land in.
 async function waitsAfterOtherTick($: EngineInterface, root: string): Promise<boolean> {
   const view = parseView(await $.fs.read(viewPath(root)).catch(() => ''));
-  return view !== null && view.waiting.length > 0 && Date.parse(view.tickedAt) > ownTickAt;
+  return view !== null && view.waiting.length > 0 && view.revision > answeredRevision;
 }
 
 async function tickAndReconcile($: EngineInterface): Promise<void> {

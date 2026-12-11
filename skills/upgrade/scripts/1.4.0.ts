@@ -419,8 +419,7 @@ const OLD_SYNC_LOCK = join(STATE, 'sync.lock');
 const deleteJunk: Step = () => {
   const config = join(STATE, 'config');
   const junk = [
-    join(STATE, 'responsibilities', 'roots.json'),
-    join(STATE, 'responsibilities', 'day.json'),
+    ...legacyCaches(),
     join(STATE, '.DS_Store'),
     ...reviewBackups(),
     // `refusal` has already turned away a lock touched within the hour, so one still here is a dead sync's.
@@ -451,14 +450,29 @@ const readJson = (path: string): unknown => {
   }
 };
 
-// The scheduler's own files start with `_`, which no job name can; `roots` and `day` are older junk deleteJunk removes.
-const OLD_JUNK_NAMES = new Set(['roots', 'day']);
+// The scheduler's own files start with `_`, which no job name can. Before that, its roots cache and day's counts were
+// `roots.json` and `day.json`, names a job can take too, so those two are junk only while they hold the old shape.
+const LEGACY_SHAPES: readonly { readonly path: string; readonly holds: (value: Json) => boolean }[] = [
+  { path: join(OLD_JOBS, 'roots.json'), holds: (value) => typeof value.at === 'number' && Array.isArray(value.plugins) },
+  {
+    path: join(OLD_JOBS, 'day.json'),
+    holds: (value) => typeof value.day === 'string' && typeof value.runs === 'number' && typeof value.notifications === 'number'
+  }
+];
 
-const oldJobFiles = (): { name: string; path: string }[] =>
-  entriesOf(OLD_JOBS)
-    .filter((path) => path.endsWith('.json') && statSync(path).isFile())
+const legacyCaches = (): string[] =>
+  LEGACY_SHAPES.flatMap(({ path, holds }) => {
+    const value = existsSync(path) ? readJson(path) : undefined;
+    return isRecord(value) && asBookState(value) === null && holds(value) ? [path] : [];
+  });
+
+const oldJobFiles = (): { name: string; path: string }[] => {
+  const caches = legacyCaches();
+  return entriesOf(OLD_JOBS)
+    .filter((path) => path.endsWith('.json') && statSync(path).isFile() && !caches.includes(path))
     .map((path) => ({ name: basename(path, '.json'), path }))
-    .filter(({ name }) => NAME_PATTERN.test(name) && !OLD_JUNK_NAMES.has(name));
+    .filter(({ name }) => NAME_PATTERN.test(name));
+};
 
 // 1.3 kept a run in the job's own state: `running`, from `since`. The book keeps runs apart, so a running one is cut off.
 const OLD_RUNNING = 'running';

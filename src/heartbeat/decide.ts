@@ -160,8 +160,6 @@ interface Acc {
   readonly starts: readonly Start[];
   readonly effects: readonly Effect[];
   readonly chain: readonly string[];
-  /** The jobs this tick already started, held or skipped: each is decided once. */
-  readonly considered: readonly string[];
 }
 
 interface Ctx {
@@ -190,7 +188,13 @@ interface Candidate {
   readonly dropped?: number;
 }
 
-const ms = (iso: string | undefined | null): number => (iso ? Date.parse(iso) : NaN);
+/** A candidate with whether a Run now raised it, which puts it first in the queue. */
+interface Cause {
+  readonly candidate: Candidate;
+  readonly runNow: boolean;
+}
+
+const ms =(iso: string | undefined | null): number => (iso ? Date.parse(iso) : NaN);
 
 /** The calendar day of `date` in `timeZone`, as YYYY-MM-DD. */
 export const dayIn = (date: Date, timeZone: string): string =>
@@ -226,6 +230,8 @@ const setJob = (acc: Acc, name: string, change: (state: ResponsibilityState) => 
   ...acc,
   book: withJob(acc.book, name, change(jobOf(acc.book, name)))
 });
+
+const withoutPending = ({ pending: _pending, ...state }: ResponsibilityState): ResponsibilityState => state;
 
 const insideRetryWindow = (triedAt: number, now: number): boolean => now - triedAt < REFRESH_RETRY_MS;
 
@@ -421,7 +427,7 @@ const dropStalePending = (acc: Acc, ctx: Ctx): Acc =>
       const agreement = ctx.byName.get(name);
       return name !== BRAIN && state.pending !== undefined && !(agreement && inTerm(agreement, ctx.day));
     })
-    .reduce((next, [name]) => setJob(next, name, ({ pending: _pending, ...state }) => state), acc);
+    .reduce((next, [name]) => setJob(next, name, withoutPending), acc);
 
 const isScheduled = (agreement: Agreement): boolean => agreement.schedule !== '' && agreement.schedule !== ON_HEARTBEAT;
 
@@ -543,20 +549,19 @@ const cappedToday = (ctx: Ctx, state: ResponsibilityState): boolean =>
   skippedToday(ctx, state) && CAP_WHYS.has(state.skipped?.why ?? '');
 
 // The same skip already recorded today changes nothing, so a job held by its cap leaves the book alone each tick.
-const skip = (acc: Acc, ctx: Ctx, name: string, why: string): Acc => {
+const recordSkip = (acc: Acc, ctx: Ctx, name: string, why: string): Acc => {
   const state = jobOf(acc.book, name);
-  if (state.pending === undefined && state.skipped?.why === why && skippedToday(ctx, state)) {
+  if (state.skipped?.why === why && skippedToday(ctx, state)) {
     return acc;
   }
   return log(
-    setJob(acc, name, ({ pending: _pending, ...rest }) => ({
-      ...rest,
-      lastLine: `skipped: ${why}`,
-      skipped: { at: ctx.at, why }
-    })),
+    setJob(acc, name, (current) => ({ ...current, lastLine: `skipped: ${why}`, skipped: { at: ctx.at, why } })),
     `${name}: skipped, ${why}`
   );
 };
+
+const skip = (acc: Acc, ctx: Ctx, name: string, why: string): Acc =>
+  recordSkip(jobOf(acc.book, name).pending ? setJob(acc, name, withoutPending) : acc, ctx, name, why);
 
 const timeoutOf = (ctx: Ctx, name: string): number => {
   const { kind } = kindOfJob(ctx, name);
@@ -595,7 +600,7 @@ const start = (acc: Acc, ctx: Ctx, candidate: Candidate, token: string): Acc => 
       }
     : begun;
   const brainTry = job === BRAIN ? { triedAt: ctx.at, retried: unfinishedTry(ctx, jobOf(counted.book, job)) } : {};
-  return setJob(counted, job, ({ pending: _pending, ...state }) => ({ ...state, ...brainTry }));
+  return setJob(counted, job, (state) => ({ ...withoutPending(state), ...brainTry }));
 };
 
 // A card job's claim on its post, keyed by the job and the slot it came due in. Held in the book until its end is
@@ -614,10 +619,7 @@ const claimCard = (acc: Acc, ctx: Ctx, candidate: Candidate, agreement: Agreemen
     agent: { type: '' },
     policy: NO_POLICY
   };
-  return setJob(effect(acc, { kind: 'card', job, runId: claim.id }), job, ({ pending: _pending, ...rest }) => ({
-    ...rest,
-    run: claim
-  }));
+  return setJob(effect(acc, { kind: 'card', job, runId: claim.id }), job, (state) => ({ ...withoutPending(state), run: claim }));
 };
 
 // Whether an agreement job other than `job` holds the queue: a live run admitted as queued, whether or not its file is
@@ -628,13 +630,9 @@ const queueHeld = (acc: Acc, job: string): boolean =>
 
 // Admission: one live run per job, agreement jobs one at a time, only the scout beside the brain, the caps, the tasks
 // gate, and model work only in the live runner's own tick. A card job needs no model, so neither settling nor the brain
-// holds it. What can't start yet keeps its one slot.
-const admit = (before: Acc, ctx: Ctx, candidate: Candidate): Acc => {
+// holds it. What can't start yet keeps its one slot; a cap keeps a slot that carries events, so none is lost to it.
+const admit = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   const { job } = candidate;
-  if (before.considered.includes(job)) {
-    return before;
-  }
-  const acc: Acc = { ...before, considered: [...before.considered, job] };
   const agreement = ctx.byName.get(job);
   const kind = kindOfJob(ctx, job);
   const readsTasks = kind.kind === KINDS.tasks.kind;
@@ -655,7 +653,8 @@ const admit = (before: Acc, ctx: Ctx, candidate: Candidate): Acc => {
       ctx.day
     );
     if (!capped.ok) {
-      return skip(acc, ctx, job, capWhy(capped.skip));
+      const why = capWhy(capped.skip);
+      return candidate.events?.length ? recordSkip(hold(acc, ctx, candidate), ctx, job, why) : skip(acc, ctx, job, why);
     }
   }
   if (readsTasks && !candidate.force) {
@@ -704,6 +703,7 @@ const triggeredBy = (state: ResponsibilityState, agreement: Agreement, entries: 
 };
 
 // The interval jobs: on a wake, or each interval while the home is in use, the brain when its reasons hold, else tasks.
+// The interval's clock, like a schedule's, never raises a job already running; a wake does, and waits in its slot.
 const intervalCandidates = (acc: Acc, ctx: Ctx, woke: boolean, forced: boolean): Candidate[] => {
   if (!woke || isLive(acc, BRAIN)) {
     return [];
@@ -713,7 +713,7 @@ const intervalCandidates = (acc: Acc, ctx: Ctx, woke: boolean, forced: boolean):
   if (brainDue(ctx, jobOf(acc.book, BRAIN))) {
     return [{ job: BRAIN, trigger, force: forced, holds: true }];
   }
-  return tasks ? [{ job: tasks.name, trigger, force: forced, holds: true }] : [];
+  return tasks && (forced || !isLive(acc, tasks.name)) ? [{ job: tasks.name, trigger, force: forced, holds: true }] : [];
 };
 
 const chained = (acc: Acc, ctx: Ctx, scoutAsked: boolean): Candidate[] => {
@@ -737,6 +737,36 @@ const chained = (acc: Acc, ctx: Ctx, scoutAsked: boolean): Candidate[] => {
     ...(tasks && brainEnded ? [{ job: tasks.name, trigger: `job:${BRAIN}:ended`, force: true, holds: true }] : [])
   ];
 };
+
+// Which trigger a job's one candidate keeps when several raised it: Run now, then any event or chain, then the clocks.
+const triggerRank = (trigger: string): number =>
+  trigger === TRIGGER.run ? 0 : trigger === TRIGGER.interval ? 2 : trigger === TRIGGER.schedule ? 3 : 1;
+
+const mergeCauses = (first: Cause, second: Cause): Cause => {
+  const [one, two] = [first.candidate, second.candidate];
+  const all = [...(one.events ?? []), ...(two.events ?? [])];
+  const events = all.slice(-PENDING_EVENTS_KEPT);
+  return {
+    candidate: {
+      job: one.job,
+      trigger: triggerRank(two.trigger) < triggerRank(one.trigger) ? two.trigger : one.trigger,
+      force: one.force || two.force,
+      holds: one.holds || two.holds,
+      ...eventsOf({ events, dropped: (one.dropped ?? 0) + (two.dropped ?? 0) + all.length - events.length })
+    },
+    runNow: first.runNow || second.runNow
+  };
+};
+
+// Every cause of one job made one candidate, so admission decides each job once and no event misses its run or slot.
+const byJob = (causes: readonly Cause[]): Cause[] => [
+  ...causes
+    .reduce((jobs, cause) => {
+      const was = jobs.get(cause.candidate.job);
+      return new Map(jobs).set(cause.candidate.job, was ? mergeCauses(was, cause) : cause);
+    }, new Map<string, Cause>())
+    .values()
+];
 
 const nextAtOf = (acc: Acc, ctx: Ctx): string => {
   const { everyMinutes } = ctx.input;
@@ -787,8 +817,7 @@ export const decide = (input: DecideInput): Decision => {
         : []),
       ...(ctx.gap ? [{ kind: 'log', line: 'woke after a gap; no model work starts for 2 minutes' } as const] : [])
     ],
-    chain: [],
-    considered: []
+    chain: []
   };
   const statuses = input.agreements.reduce(
     (acc, agreement) => applyTerm(noticeStatus(acc, ctx, agreement), ctx, agreement),
@@ -813,7 +842,8 @@ export const decide = (input: DecideInput): Decision => {
   // A wake while settling still comes due: admission holds it in the slot until settling ends.
   const woke = wake !== undefined || (ctx.around && intervalDue && !settling);
   const awake: Acc = woke ? { ...ended, book: { ...ended.book, wokeAt: ctx.at } } : ended;
-  const triggered = running.flatMap((agreement): { candidate: Candidate; runNow: boolean }[] => {
+  // A schedule's clock raises only a job with no live run: one still running would otherwise queue the slot it runs.
+  const triggered = running.flatMap((agreement): Cause[] => {
     const state = jobOf(awake.book, agreement.name);
     const entries = eventsFor(fresh, agreement);
     const candidate = triggeredBy(state, agreement, entries);
@@ -821,37 +851,32 @@ export const decide = (input: DecideInput): Decision => {
       return [{ candidate, runNow: entries.some(({ event }) => event.kind === TRIGGER.run) }];
     }
     const kind = kindOf(agreement);
-    return (kind.queued || kind.postsCard) && dueAt(ctx, agreement, state) <= ctx.nowMs
+    return (kind.queued || kind.postsCard) && state.run === undefined && dueAt(ctx, agreement, state) <= ctx.nowMs
       ? [{ candidate: { job: agreement.name, trigger: TRIGGER.schedule, force: false, holds: kind.queued }, runNow: false }]
       : [];
   });
+  const interval = intervalCandidates(awake, ctx, woke, wake !== undefined);
   const brainPending = jobOf(awake.book, BRAIN).pending;
   const brainFirst = [
-    ...intervalCandidates(awake, ctx, woke, wake !== undefined),
+    ...interval.filter(({ job }) => job === BRAIN),
     ...(brainPending && !woke && brainDue(ctx, jobOf(awake.book, BRAIN))
       ? [{ job: BRAIN, trigger: brainPending.trigger, force: true, holds: true }]
       : [])
   ];
-  const droppedBrain =
-    brainPending && !brainDue(ctx, jobOf(awake.book, BRAIN))
-      ? setJob(awake, BRAIN, ({ pending: _pending, ...state }) => state)
-      : awake;
+  const droppedBrain = brainPending && !brainDue(ctx, jobOf(awake.book, BRAIN)) ? setJob(awake, BRAIN, withoutPending) : awake;
   const afterBrain = brainFirst.reduce((acc, candidate) => admit(acc, ctx, candidate), droppedBrain);
-  const afterChain = chained(afterBrain, ctx, scoutAsk !== undefined).reduce(
-    (acc, candidate) => admit(acc, ctx, candidate),
-    afterBrain
-  );
+  const others = [...chained(afterBrain, ctx, scoutAsk !== undefined), ...interval.filter(({ job }) => job !== BRAIN)];
   // Run now first, then the queue in the order its jobs began to wait.
-  const order = (item: { runNow: boolean }): number => (item.runNow ? 0 : 1);
-  const waitedSince = (item: { candidate: Candidate }): string => jobOf(awake.book, item.candidate.job).pending?.at ?? ctx.at;
-  const afterJobs = [...triggered]
+  const order = (item: Cause): number => (item.runNow ? 0 : 1);
+  const waitedSince = (item: Cause): string => jobOf(awake.book, item.candidate.job).pending?.at ?? ctx.at;
+  const afterJobs = byJob([...triggered, ...others.map((candidate) => ({ candidate, runNow: false }))])
     .sort(
       (first, second) =>
         order(first) - order(second) ||
         waitedSince(first).localeCompare(waitedSince(second)) ||
         first.candidate.job.localeCompare(second.candidate.job)
     )
-    .reduce((acc, { candidate }) => admit(acc, ctx, candidate), afterChain);
+    .reduce((acc, { candidate }) => admit(acc, ctx, candidate), afterBrain);
   const wanted = (entry: InboxEntry): boolean =>
     entry === wake ||
     entry === scoutAsk ||
@@ -901,7 +926,7 @@ export const cardEnded = (
 ): { book: JobBook; effects: readonly Effect[] } => {
   const ctx = ctxOf(input);
   const acc = recordEnded(
-    { book, starts: [], effects, chain: [], considered: [] },
+    { book, starts: [], effects, chain: [] },
     ctx,
     job,
     runId,

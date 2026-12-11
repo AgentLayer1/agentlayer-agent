@@ -734,3 +734,57 @@ describe('fixes', () => {
     expect(healthOf(viewOf(cron.book, at(2)), new Date(at(30))), 'cron stopped').toBe(HEALTH.stopped);
   });
 });
+
+describe('one decision per job', () => {
+  const payload = (id: string, job: string): InboxEntry => ({
+    event: { v: 1, id, kind: 'review.request', source: 'test', at: at(-1), job, data: { title: 'review-421' } },
+    file: `/inbox/${id}.json`
+  });
+  const ended = (agentId: string): Seen => ({ ...SEEN, ended: [{ agentId, reason: 'answer', answer: 'quiet: done' }] });
+
+  test("a scheduled job's end starts nothing when a tick saw it running; an event while it runs still waits for it", () => {
+    expect(started({ agreements: [JOB] }), 'the control: due and idle').toEqual(['my-prs']);
+    const live = bookWith({ 'my-prs': { run: runOf('my-prs', { startedAt: at(-1) }) } }, { wokeAt: at(-1) });
+    const seen = decide(input({ agreements: [JOB], book: live, seen: { ...SEEN, agents: ['agent-my-prs'] } }));
+    expect(jobOf(seen.book, 'my-prs').pending, 'no slot for the run it is running').toBeUndefined();
+    const end = decide(input({ agreements: [JOB], book: seen.book, now: new Date(at(1)), seen: ended('agent-my-prs') }));
+    expect(end.starts).toEqual([]);
+    const evented = decide(input({ agreements: [JOB], book: live, seen: { ...SEEN, agents: ['agent-my-prs'] }, events: [payload('r1', 'my-prs')] }));
+    expect(jobOf(evented.book, 'my-prs').pending?.events?.[0]?.data?.title).toBe('review-421');
+  });
+
+  test("a wake or the brain's end beside an event for tasks makes one run, and it carries the event", () => {
+    const tasks = agreementOf('tasks', { handler: 'tasks', schedule: 'heartbeat', tools: ['proposal_add'], on: ['review.request'] });
+    const control = decide(input({ agreements: [tasks], events: [payload('r1', 'tasks')] }));
+    expect(control.starts[0]?.events?.[0]?.data?.title, 'the control: the event alone').toBe('review-421');
+    const woke = decide(input({ agreements: [tasks], events: [eventOf('w1', 'wake'), payload('r1', 'tasks')] }));
+    expect(woke.book.events).toContain('r1');
+    expect(woke.starts.map((start) => [start.job, start.events?.[0]?.data?.title])).toEqual([['tasks', 'review-421']]);
+    const brainEnded = decide(
+      input({
+        agreements: [tasks],
+        book: bookWith({ [BRAIN]: { run: runOf(BRAIN) } }, { wokeAt: at(-1) }),
+        seen: ended(`agent-${BRAIN}`),
+        events: [payload('r2', 'tasks')]
+      })
+    );
+    expect(brainEnded.starts.map((start) => [start.job, start.events?.[0]?.data?.title])).toEqual([['tasks', 'review-421']]);
+  });
+
+  test('an event for a job past its daily cap waits in its slot with the cap recorded, and starts it the next day', () => {
+    const reviews = agreementOf('reviews', { 'runs-per-day': 1, on: ['review.request'] });
+    const capped = bookWith({ reviews: { day: '2026-12-10', runsToday: 1, lastRunAt: at(-60) } }, { wokeAt: at(-1) });
+    const today = decide(input({ agreements: [reviews], book: capped, events: [payload('r1', 'reviews')] }));
+    expect(today.starts).toEqual([]);
+    expect(today.book.events).toContain('r1');
+    expect(jobOf(today.book, 'reviews').pending?.events?.[0]?.data?.title).toBe('review-421');
+    expect(jobOf(today.book, 'reviews').skipped?.why).toBe('cap reached');
+    const later = decide(input({ agreements: [reviews], book: today.book, now: new Date(at(5)), lastTickAt: at(4) }));
+    expect(later.book.jobs.reviews, 'a later tick that day changes nothing').toEqual(today.book.jobs.reviews);
+    const tomorrow = new Date('2026-12-11T05:00:00Z');
+    const next = decide(
+      input({ agreements: [reviews], book: today.book, now: tomorrow, lastTickAt: '2026-12-11T04:59:00Z', lastUseAt: '2026-12-11T04:59:00Z' })
+    );
+    expect(next.starts.map((start) => [start.job, start.events?.[0]?.data?.title])).toEqual([['reviews', 'review-421']]);
+  });
+});

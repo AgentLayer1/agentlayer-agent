@@ -68,6 +68,8 @@ interface Next {
 /** As much of `cache/heartbeat.json` as the band draws and the runner reads. */
 interface BandView {
   tickedAt: string;
+  /** The job book's revision when the view was made; 0 in a view from before revisions. */
+  revision: number;
   offAt?: string;
   runner: { beatAt: string; live: boolean } | null;
   running: Running[];
@@ -128,6 +130,8 @@ const textOf = (value: unknown): string | undefined => (typeof value === 'string
 
 const textsOf = (value: unknown): string[] | undefined =>
   Array.isArray(value) && value.every((item) => typeof item === 'string') ? value.filter((item) => typeof item === 'string') : undefined;
+
+const revisionOf = (value: unknown): number => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0);
 
 const parseJson = (text: string): unknown => {
   try {
@@ -219,7 +223,7 @@ export const parseAnswer = (stdout: string, dropped: (value: unknown) => void = 
     }
     return run ? [run] : [];
   });
-  return { runner: data.runner, runs, nextAt: data.nextAt };
+  return { runner: data.runner, runs, nextAt: data.nextAt, revision: revisionOf(data.revision) };
 };
 
 const parsePlace = (value: unknown): RunnerPlace | undefined => {
@@ -261,6 +265,7 @@ export const parseView = (text: string): BandView | null => {
   const offAt = textOf(data.offAt);
   return {
     tickedAt: data.tickedAt,
+    revision: revisionOf(data.revision),
     ...(offAt ? { offAt } : {}),
     runner: beatAt ? { beatAt, live: runner.live === true } : null,
     running,

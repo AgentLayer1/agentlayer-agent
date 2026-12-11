@@ -180,6 +180,8 @@ export interface Answer {
   runner: boolean;
   runs: Run[];
   nextAt: string;
+  /** The job book's revision this tick's decision left. */
+  revision: number;
 }
 
 /** A run's end, waiting for the next tick: its agent, why it ended, and the report it handed back. */

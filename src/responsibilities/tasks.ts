@@ -10,7 +10,8 @@ import { resolve } from 'node:path';
 
 const SUMMARY_STALE_MS = 6 * 60 * 60 * 1000;
 
-const summaryWrittenAt = (): string => {
+/** When the tasks summary at the top of TASKS.md was written, '' with none. */
+export const summaryWrittenAt = (): string => {
   const path = resolve(FOLDERS.PROJECTS, 'TASKS.md');
   return existsSync(path) ? (parseTasksSummary(readFileSync(path, 'utf-8'))?.writtenAt ?? '') : '';
 };
@@ -30,8 +31,7 @@ export const summaryLine = (writtenAt: string, now: Date): string => {
  * What the tasks responsibility reads, as one digest: the day, every task's state, the sessions open, its own cards
  * showing, and whether the summary is stale. While it holds, a run would propose the same, so none is spent.
  */
-export const tasksFingerprint = (now: Date, sessions: string): string => {
-  const writtenAt = summaryWrittenAt();
+export const tasksFingerprint = (now: Date, sessions: string, writtenAt: string = summaryWrittenAt()): string => {
   const inputs = {
     day: todayDate(now),
     tasks: buildWork().tasks.map((task) => `${task.id}:${task.status}:${task.priority}:${task.due}:${task.updated}`),
@@ -51,4 +51,5 @@ export const tasksFingerprint = (now: Date, sessions: string): string => {
 };
 
 /** The tasks responsibility's own section of its brief. */
-export const tasksSection = (now: Date): string => ['### The tasks summary', '', summaryLine(summaryWrittenAt(), now)].join('\n');
+export const tasksSection = (now: Date, writtenAt: string = summaryWrittenAt()): string =>
+  ['### The tasks summary', '', summaryLine(writtenAt, now)].join('\n');

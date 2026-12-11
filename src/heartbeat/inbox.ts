@@ -58,6 +58,14 @@ const isEventValue = (value: unknown): value is EventValue =>
 const isFlat = (value: unknown): value is Record<string, EventValue> =>
   isRecord(value) && Object.values(value).every(isEventValue);
 
+/** Whether a value read back from the job book is an event a brief can quote. */
+export const isTriggerEvent = (value: unknown): value is TriggerEvent =>
+  isRecord(value) &&
+  typeof value.kind === 'string' &&
+  typeof value.source === 'string' &&
+  typeof value.at === 'string' &&
+  (value.data === undefined || isFlat(value.data));
+
 const REQUIRED = ['id', 'kind', 'source', 'at'] as const;
 
 const problemOf = (raw: Record<string, unknown>): string | null => {

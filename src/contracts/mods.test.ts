@@ -201,6 +201,7 @@ test("the heartbeat mod reads the CLI's own tick answer, view and runner lock, s
     const view = JSON.parse(readFileSync(viewPath, 'utf-8'));
     expect(parseView(readFileSync(viewPath, 'utf-8'))).toEqual({
       tickedAt: view.tickedAt,
+      revision: view.revision,
       runner: { beatAt: view.runner.beatAt, live: view.runner.live },
       running: view.running.map(({ job, startedAt }: { job: string; startedAt: string }) => ({ job, startedAt })),
       waiting: view.waiting,

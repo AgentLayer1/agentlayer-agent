@@ -53,7 +53,7 @@ test('status --json prints a valid view, built now', async () => {
   const { result, lines } = await quietlyAsync(() => runHeartbeatCommand('status', ['--json']));
   expect(result).toBe(0);
   const view = JSON.parse(lines[0] ?? '');
-  expect(Object.keys(view).toSorted()).toEqual(['inbox', 'jobs', 'next', 'recent', 'runner', 'running', 'tickedAt', 'today', 'v', 'waiting']);
+  expect(Object.keys(view).toSorted()).toEqual(['inbox', 'jobs', 'next', 'recent', 'revision', 'runner', 'running', 'tickedAt', 'today', 'v', 'waiting']);
   expect(view.v).toBe(1);
   expect(Object.keys(view.jobs).toSorted()).toEqual(['needs-you', 'off', 'on']);
   expect(Object.keys(view.today).toSorted()).toEqual(['cap', 'notes', 'refreshedAt', 'runs']);

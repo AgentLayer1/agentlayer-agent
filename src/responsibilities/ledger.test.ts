@@ -12,7 +12,7 @@ import {
   type BookFiles,
   type JobBook
 } from '@/responsibilities/ledger';
-import { EMPTY_STATE, NO_POLICY, type ResponsibilityState } from '@/responsibilities/rules';
+import { EMPTY_STATE, NO_POLICY, type ResponsibilityState, type Run } from '@/responsibilities/rules';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -104,7 +104,7 @@ describe('the job book', () => {
     writeFileSync(path.runs, '{ not json');
     changeJob('my-prs', (state) => ({ ...state, lastLine: 'ticked' }), path);
     expect(jobOf(readBook(path), 'my-prs').lastLine).toBe('ticked');
-    expect(JSON.parse(readFileSync(path.runs, 'utf-8'))).toEqual({ jobs: {}, events: [] });
+    expect(JSON.parse(readFileSync(path.runs, 'utf-8'))).toEqual({ jobs: {}, events: [], revision: 1 });
   });
 
   test('refuses a name that could leave its entry, and leaves out entries that are not a job state', () => {
@@ -145,7 +145,8 @@ describe('the job book', () => {
       events: ['event-1'],
       settleUntil: '2026-12-10T05:02:00Z',
       wokeAt: '2026-12-10T05:00:00Z',
-      offAt: '2026-12-10T05:00:00Z'
+      offAt: '2026-12-10T05:00:00Z',
+      revision: 0
     };
     updateBook(() => ({ next: book, result: undefined }), path);
     const durable = readFileSync(path.jobs, 'utf-8');
@@ -164,12 +165,43 @@ describe('the job book', () => {
       events: ['event-1'],
       settleUntil: book.settleUntil,
       wokeAt: book.wokeAt,
-      offAt: book.offAt
+      offAt: book.offAt,
+      revision: 1
     });
-    expect(readBook(path)).toEqual(book);
+    expect(readBook(path)).toEqual({ ...book, revision: 1 });
     rmSync(path.runs);
     const restored = jobOf(readBook(path), 'my-prs');
     expect([restored.history, restored.run]).toEqual([[record], undefined]);
+  });
+
+  test('a live field in the wrong shape is dropped alone, so the rest of the book still reads', () => {
+    const policy = { ...NO_POLICY, worktrees: ['/abs/tree'] };
+    const run: Run = { id: 'r-1', job: 'my-prs', kind: 'agent', trigger: 'schedule', startedAt: 'a', deadlineAt: 'b', runner: 'tok', agent: { type: 'acme:x' }, policy };
+    const event = { kind: 'review.request', source: 'acme', at: '2026-12-10T05:00:00Z', data: { title: 'review-421' } };
+    const parsed = parseBook(
+      { jobs: { 'my-prs': { ...EMPTY_STATE, worktrees: {} }, reviews: EMPTY_STATE } },
+      {
+        jobs: {
+          'my-prs': { run: { ...run, policy: { ...policy, worktrees: {} } }, pending: { trigger: 'review.request', at: 'a', events: {} }, triedAt: 'c' },
+          reviews: { run, pending: { trigger: 'review.request', at: 'a', events: [event, { kind: 1 }] } },
+          triage: { pending: { trigger: 'review.request', at: 'a', events: [event], dropped: 2 } }
+        },
+        revision: 7
+      }
+    );
+    expect(jobOf(parsed, 'my-prs')).toEqual({ ...EMPTY_STATE, triedAt: 'c' });
+    expect([jobOf(parsed, 'reviews').run, jobOf(parsed, 'reviews').pending]).toEqual([run, undefined]);
+    expect(jobOf(parsed, 'triage').pending).toEqual({ trigger: 'review.request', at: 'a', events: [event], dropped: 2 });
+    expect(parsed.revision).toBe(7);
+  });
+
+  test('every change moves the revision on by one, and a change to nothing leaves it', () => {
+    const path = bookIn('revision');
+    changeJob('my-prs', (state) => ({ ...state, lastLine: 'one' }), path);
+    updateBook((book) => ({ next: { ...book, events: ['e-1'] }, result: undefined }), path);
+    expect(readBook(path).revision).toBe(2);
+    changeJob('my-prs', (state) => state, path);
+    expect(readBook(path).revision).toBe(2);
   });
 
   test('a job named after an inherited property reads as the empty state until the book holds its own', () => {

@@ -46,6 +46,8 @@ export interface ViewCard {
 export interface HeartbeatView {
   readonly v: 1;
   readonly tickedAt: string;
+  /** The job book's revision when the view was made; a runner ticks when it is newer than its last answer's. */
+  readonly revision: number;
   /** When the runner was turned off on purpose; any later tick clears it. */
   readonly offAt?: string;
   /** The runner lock as this tick found it: `live` while its beat was within `LIVE_MS` of `tickedAt`. */
@@ -81,7 +83,8 @@ export interface ViewInput {
   readonly tickedAt: string;
   readonly book: JobBook;
   readonly cards: readonly ResponsibilityCard[];
-  readonly runner: RunnerFile | null;
+  /** The runner as the last tick judged it (`viewRunner`): a view built between ticks keeps that tick's. */
+  readonly runner: HeartbeatView['runner'];
   readonly needsRunner: (job: string) => boolean;
   readonly day: string;
   readonly refreshedAt: string;
@@ -122,8 +125,9 @@ export const buildView = (input: ViewInput): HeartbeatView => {
   return {
     v: 1,
     tickedAt: input.tickedAt,
+    revision: book.revision,
     ...(book.offAt ? { offAt: book.offAt } : {}),
-    runner: runner ? { title: runner.title, session: runner.session, beatAt: runner.beatAt, live: runnerLive(runner, new Date(input.tickedAt)) } : null,
+    runner,
     running: jobs.flatMap(([job, state]) =>
       state.run && !KINDS[state.run.kind].postsCard
         ? [{ job, trigger: state.run.trigger, startedAt: state.run.startedAt, deadlineAt: state.run.deadlineAt }]
@@ -157,11 +161,25 @@ const isView = (value: unknown): value is HeartbeatView =>
   Array.isArray(value.waiting) &&
   Array.isArray(value.next);
 
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+// The runner as a saved view holds it, live exactly when `healthOf` would read it live.
+const savedRunner = (value: unknown): HeartbeatView['runner'] =>
+  isRecord(value)
+    ? { title: text(value.title), session: text(value.session), beatAt: text(value.beatAt), live: value.live === true }
+    : null;
+
 /** The last view a tick wrote, or null when none has (the heartbeat is off) or it can't be read. */
 export const readView = (path: string = FILES.HEARTBEAT_VIEW): HeartbeatView | null => {
   try {
     const data: unknown = JSON.parse(readFileSync(path, 'utf-8'));
-    return isView(data) ? data : null;
+    return isView(data)
+      ? {
+          ...data,
+          revision: Number.isInteger(data.revision) && data.revision >= 0 ? data.revision : 0,
+          runner: savedRunner(Reflect.get(data, 'runner'))
+        }
+      : null;
   } catch {
     return null;
   }
@@ -214,3 +232,9 @@ export const runnerTab = (runner: RunnerFile | null): SessionPlace | null => {
 /** Whether a runner's beat is fresh enough that it is still there. */
 export const runnerLive = (runner: RunnerFile | null, now: Date): boolean =>
   runner !== null && now.getTime() - Date.parse(runner.beatAt) <= LIVE_MS;
+
+/** The runner as a tick at `tickedAt` judges its lock: live while the beat was within `LIVE_MS` of the tick. */
+export const viewRunner = (runner: RunnerFile | null, tickedAt: string): HeartbeatView['runner'] =>
+  runner
+    ? { title: runner.title, session: runner.session, beatAt: runner.beatAt, live: runnerLive(runner, new Date(tickedAt)) }
+    : null;
