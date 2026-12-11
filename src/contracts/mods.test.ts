@@ -14,7 +14,16 @@ import { TASK_REF } from '@/tasks/prefix';
 import { MAY_HOLD_ID, linkTaskIds } from '../../mods/tasks/link';
 import { showsInRecent } from '../../mods/sidebar/paths';
 import { MESSAGE_CHOICES as MOD_CHOICES } from '../../mods/heartbeat/beat';
-import { parseAnswer, parseEvery as modEvery, parseLock, parseView } from '../../mods/heartbeat/contract';
+import {
+  healthOf as modHealthOf,
+  LIVE_MS as MOD_LIVE_MS,
+  parseAnswer,
+  parseEvery as modEvery,
+  parseLock,
+  parseView,
+  TICK_STALE_MS as MOD_TICK_STALE_MS
+} from '../../mods/heartbeat/contract';
+import { healthOf, LIVE_MS, TICK_STALE_MS } from '@/heartbeat/health';
 import { parseEvery } from '@/heartbeat/rules';
 import { readRunner } from '@/heartbeat/view';
 import { MESSAGE_CHOICES } from '@/messages/choices';
@@ -199,6 +208,7 @@ test("the heartbeat mod reads the CLI's own tick answer, view and runner lock, s
     const view = JSON.parse(readFileSync(viewPath, 'utf-8'));
     expect(parseView(readFileSync(viewPath, 'utf-8'))).toEqual({
       tickedAt: view.tickedAt,
+      runner: { beatAt: view.runner.beatAt },
       running: view.running.map(({ job, startedAt }: { job: string; startedAt: string }) => ({ job, startedAt })),
       next: view.next,
       needsYou: view.jobs['needs-you'].length
@@ -208,6 +218,26 @@ test("the heartbeat mod reads the CLI's own tick answer, view and runner lock, s
     rmSync(home, { recursive: true, force: true });
   }
 }, 60_000);
+
+test("the runner tab's band judges the heartbeat's health by the CLI's own rule", () => {
+  expect([MOD_LIVE_MS, MOD_TICK_STALE_MS]).toEqual([LIVE_MS, TICK_STALE_MS]);
+  const now = Date.parse('2026-12-11T12:00:00Z');
+  const ago = (ms: number): string => new Date(now - ms).toISOString();
+  const views = [
+    null,
+    { tickedAt: '', runner: null },
+    { tickedAt: ago(0), runner: { beatAt: ago(0) } },
+    { tickedAt: ago(TICK_STALE_MS), runner: { beatAt: ago(LIVE_MS) } },
+    { tickedAt: ago(TICK_STALE_MS + 1), runner: { beatAt: ago(0) } },
+    { tickedAt: ago(0), runner: { beatAt: ago(LIVE_MS + 1) } },
+    { tickedAt: ago(0), runner: null },
+    { tickedAt: ago(0), runner: null, offAt: ago(30_000) },
+    { tickedAt: ago(0), runner: null, offAt: ago(90_000) },
+    { tickedAt: ago(TICK_STALE_MS + 1), runner: null, offAt: ago(TICK_STALE_MS * 2) }
+  ];
+  expect(new Set(views.map((view) => healthOf(view, now))).size, 'every health is sampled').toBe(4);
+  expect(views.map((view) => modHealthOf(view, now))).toEqual(views.map((view) => healthOf(view, now)));
+});
 
 test('/heartbeat takes the same intervals the CLI does', () => {
   const samples = ['15m', '15 mins', '1h', '2 hours', '90 minutes', '2m', '25h', 'soon'];

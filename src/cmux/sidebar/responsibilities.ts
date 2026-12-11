@@ -1,3 +1,4 @@
+import { liveWords } from '../../../mods/heartbeat/contract';
 import { LANE_DETAIL, LANE_TONE, STANDING_LABEL, STANDING_OF, type Group, type Tone } from '../../../mods/shared/lanes';
 import { SCHEMA, type HomeEntry, type ResponsibilityItem } from './data';
 import { shownHealth, type ShownHealth } from './heartbeat';
@@ -128,17 +129,9 @@ const healthCard = (entry: HomeEntry, health: Exclude<ShownHealth, 'live'>) => {
   );
 };
 
-// A live heartbeat's one line: what runs and for how long, then what comes next.
-const liveWords = (entry: HomeEntry): string => {
-  const { running, next } = entry.heartbeatState;
-  const [first] = next;
-  return [
-    '💓',
-    ...running.map((run) => `${run.job} running ${Math.max(0, Math.floor((nowMs() - Date.parse(run.startedAt)) / 60_000))}m`),
-    ...(running.length ? [] : ['idle']),
-    ...(first ? [`next ${first.job} ${sentAt(first.at)}`] : [])
-  ].join(' · ');
-};
+// A live heartbeat's one line, as the runner tab's band words it: what runs and for how long, then what comes next.
+const liveLine = (entry: HomeEntry): string =>
+  ['💓', ...liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt)].join(' · ');
 
 /** Whether the agent at `home` has a responsibility on duty or paused. */
 export const hasHeartbeats = (home: string): boolean =>
@@ -171,7 +164,7 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
   return VStack({ spacing: 4 }, [
     ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
     ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) =>
-      Text(() => liveWords(one())).font(11).color('secondary').paddingHorizontal(10)
+      Text(() => liveLine(one())).font(11).color('secondary').paddingHorizontal(10)
     ),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card(one())),
     Text(() => (placed().length ? '' : query().trim() ? 'No matching heartbeats.' : 'No heartbeats on duty.'))

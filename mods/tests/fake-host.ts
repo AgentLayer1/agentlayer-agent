@@ -14,8 +14,6 @@ export const STATS_TOOL = `mcp__${PLUGIN}__sync_stats` as const;
 
 export const HOME = '/fixture/home';
 export const USER_HOME = '/fixture/user';
-/** The home's folder of session transcripts, as Claude Code keeps it under the user's config. */
-export const PROJECTS = `${USER_HOME}/.claude/projects/-fixture-home`;
 export const CODE = '/fixture/code';
 /**
  * How long the fake person takes to answer a question.
@@ -58,16 +56,12 @@ export interface FakeMachine {
   fsCalls: string[];
   notices: Notice[];
   toasts: string[];
-  /** Panes opened, by id. */
-  panes: string[];
+  /** What `$.ui.log` wrote. */
+  logs: string[];
   /** What `$.ui.copy` put on the clipboard. */
   copied: string[];
   suggestions: string[];
   commands: string[];
-  /** What each command in `commands` was run with, in the same order. */
-  commandArgs: string[];
-  /** Called as each command runs, so a test can do what the host does at that moment. */
-  onCommand?: (command: string) => void;
   /** CLI calls (`task query`) that exit 1. */
   failing: string[];
   /** CLI calls that never answer, as when the engine stops a clock mid-tick. */
@@ -90,16 +84,18 @@ export interface FakeMachine {
   shellWrites: Record<string, string[]>;
   /** Modified times by path; a file not listed was last modified at 0. */
   mtimes: Record<string, number>;
-  /** What `$.session.info()` names as this conversation's transcript; '' for a session that keeps none. */
-  transcriptPath: string;
   /** Each file's version, as `$.fs.stat` answers it and `ifVersion` compares it; a file not listed stands at 1. */
   versions: Record<string, number>;
   /** What `heartbeat tick` answers for what the runner saw, scripted by a test; left unset, no runs and the next tick in 5 minutes. */
   tick?: (seen: SeenSent) => Answer;
   /** What each `heartbeat tick` was handed on stdin. */
   ticks: SeenSent[];
+  /** Awaited before a `heartbeat tick` answers, so a test can hold one open as a slow CLI does. */
+  beforeTick?: () => Promise<void>;
   /** Called as a file is about to be written, so a test can have another tab write it first. */
   onWrite?: (path: string) => void;
+  /** Called as a file is about to be read, so a test can show it mid-write. */
+  onRead?: (path: string) => void;
 }
 
 /** What the runner hands `heartbeat tick` on stdin, as the CLI's `Seen` reads it. */
@@ -110,6 +106,8 @@ export interface SeenSent {
   ended: { agentId: string; reason: string; answer: string }[];
   worktrees: { agentId: string; path: string }[];
   workspaces: string[];
+  /** Set on the runner's last tick before `/heartbeat off` lets the lock go. */
+  off?: boolean;
 }
 
 export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
@@ -132,11 +130,10 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   fsCalls: [],
   notices: [],
   toasts: [],
-  panes: [],
+  logs: [],
   copied: [],
   suggestions: [],
   commands: [],
-  commandArgs: [],
   failing: [],
   hanging: [],
   statuses: {},
@@ -148,7 +145,6 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   isHome: true,
   shellWrites: {},
   mtimes: {},
-  transcriptPath: `${PROJECTS}/session-1.jsonl`,
   versions: {},
   ticks: [],
   ...overrides
@@ -249,7 +245,6 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   const clock = mock.clock(on, { now: NOW });
   on('session.root', () => ({ value: host.root }));
   on('session.id', () => ({ value: host.sessionId }));
-  on('session.info', () => ({ value: { transcriptPath: host.transcriptPath } }));
   // The files directly in a folder, as the home holds them.
   on('fs.list', (_$, e) => ({
     value: Object.keys(host.files)
@@ -281,7 +276,7 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   });
   on('env.get', () => ({ value: USER_HOME }));
   on('settings.read', () => ({ value: { permissions: { additionalDirectories: [CODE, '~/granted'] } } }));
-  on('process.run', (_$, e) => {
+  on('process.run', async (_$, e) => {
     host.argv.push([...e.argv]);
     host.stdin.push(e.init?.stdin);
     host.cwd.push(e.init?.cwd);
@@ -293,10 +288,14 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     if (host.hanging.some((verb) => args === verb || args.startsWith(`${verb} `))) {
       return new Promise<never>(() => {});
     }
+    if (args === 'heartbeat tick') {
+      await host.beforeTick?.();
+    }
     return cliAnswer(host, clock.now(), args, e.init?.stdin);
   });
   on('fs.read', (_$, e) => {
     host.fsCalls.push(e.path);
+    host.onRead?.(resolved(e.path));
     const text = host.files[resolved(e.path)];
     if (text === undefined) {
       throw new Error(`ENOENT ${e.path}`);
@@ -382,16 +381,13 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   on('prompt.autocomplete', () => ({ suggestions: [] }));
   on('command.run', (_$, e) => {
     host.commands.push(e.command);
-    host.commandArgs.push(e.args);
-    host.onCommand?.(e.command);
     return {};
   });
-  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Box' as const }));
-  on('ui.open', (_$, e) => {
-    host.panes.push(e.id);
-    return { value: { isPlaced: true as const } };
+  on('ui.log', (_$, e) => {
+    host.logs.push(e.text);
+    return { value: undefined };
   });
-  on('ui.close', () => ({}));
+  on('ui.render', { component: 'AbovePrompt' }, () => ({ type: 'Box' as const }));
   return Object.assign(host, { clock });
 };
 

@@ -6,10 +6,10 @@ import { nowISO } from '@/shared/date';
 import { untrusted } from '@/shared/untrusted';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { ENGINE_TOOLS } from '../../mods/heartbeat/beat';
 
 /** Registered agent names are `resp-<name>`, so the guard can tell a responsibility's run from anything else. */
 const RUNNER_PREFIX = 'resp-';
-export const ENGINE_TOOLS = ['ToolSearch', 'SubagentHandback'];
 
 export interface RunnerAgent {
   readonly agentName: string;

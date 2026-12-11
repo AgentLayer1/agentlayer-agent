@@ -3,15 +3,6 @@
 export const MESSAGE_CHOICES = ['start', 'later', 'dismiss'] as const;
 type MessageChoice = (typeof MESSAGE_CHOICES)[number];
 
-export const MINUTE_MS = 60_000;
-
-/**
- * How long a brain refresh that never finished, and failed its one retry, waits before the next try.
- */
-export const REFRESH_RETRY_MS = 6 * 60 * MINUTE_MS;
-
-export const insideRetryWindow = (triedAt: number, now: number): boolean => now - triedAt < REFRESH_RETRY_MS;
-
 // Named, so a word typed after a decision is never taken for a workspace.
 const WORKSPACE_FLAG = '--workspace=';
 
@@ -52,10 +43,10 @@ export const decisionInDraft = (text: string): (Decision & { draft: string }) | 
 };
 
 /**
- * A `/heartbeat now`, `scout`, or `run|pause|resume <job>` typed after whatever was half-written in the prompt, as a
- * sidebar button types it.
+ * A `/heartbeat run|pause|resume <job>` typed after whatever was half-written in the prompt, as a sidebar button types
+ * it; nothing in the sidebar types `now` or `scout`, so prose ending in one reaches the model.
  */
-export const HEARTBEAT_AT_END = /\/heartbeat\s+(now|scout|(?:run|pause|resume)\s+\S+)\s*$/;
+export const HEARTBEAT_AT_END = /\/heartbeat\s+((?:run|pause|resume)\s+\S+)\s*$/;
 
 /**
  * The `/heartbeat` arguments at the end of a submitted prompt, and the draft typed before them.
@@ -64,16 +55,6 @@ export const heartbeatInDraft = (text: string): { args: string; draft: string } 
   const match = HEARTBEAT_AT_END.exec(text);
   return match?.[1] ? { args: match[1], draft: text.slice(0, match.index).trimEnd() } : null;
 };
-
-/**
- * The last line of a wake turn's answer, its one-line ending, without markdown emphasis.
- */
-export const closingLine = (answer: string): string =>
-  answer
-    .split('\n')
-    .map((line) => line.replace(/[*_`]/g, '').trim())
-    .filter(Boolean)
-    .at(-1) ?? '';
 
 const WORKSPACE_LINE = /^\s*\*?\s*workspace:\S+\s+(.+?)(?:\s+\[selected\])?\s*$/;
 // cmux titles an unnamed workspace by its folder, which names no kind of work.
@@ -88,7 +69,7 @@ export const workspaceTitles = (stdout: string): string[] =>
     .map((line) => WORKSPACE_LINE.exec(line)?.[1]?.trim() ?? '')
     .filter((title) => title !== '' && !PATH_TITLE.test(title));
 
-export interface SentNote {
+interface SentNote {
   id: string;
   title: string;
   body: string;

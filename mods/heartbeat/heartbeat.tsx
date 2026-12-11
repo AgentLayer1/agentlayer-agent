@@ -16,12 +16,12 @@ import {
   type Decision
 } from './beat';
 import { runCli } from './clock';
-import { bandText, parseAsk, parseView, type HeartbeatAsk, type JobVerb } from './contract';
+import { TAB_EMPTY, bandText, parseAsk, parseView, type HeartbeatAsk, type JobVerb } from './contract';
 import { isHeartbeatType, isResponsibilityType, registerGuard } from './guard';
 import { acquire, dashboardLink, ensurePulse, heldToken, localZone, pulse, release, removeLock, roleOf, registerRunner } from './runner';
 
 // The engine reads an atom only through a handle declared in the file that reads it; runner.ts names this same atom.
-const tab = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { token: '', role: 'none', answer: null, pulsedAt: 0 });
+const tab = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, TAB_EMPTY);
 
 const USAGE = `Usage: /message <${MESSAGE_CHOICES.join('|')}> <id> [--workspace=<id>]`;
 const AGENT_REFUSED =
@@ -188,7 +188,7 @@ export const registerHeartbeat = (on: On): void => {
     return found ? dropped($, await decide($, found), found.draft) : next(e);
   });
 
-  // The same for a job's Run now, Pause or Resume, and for now and scout: the command runs and the draft goes back.
+  // The same for a job's Run now, Pause or Resume: the command runs and the draft goes back.
   on('prompt.submit', { text: HEARTBEAT_AT_END }, async ($, e, next) => {
     const found = e.command ? null : heartbeatInDraft(e.text);
     return found ? dropped($, await heartbeatCommand($, found.args), found.draft) : next(e);

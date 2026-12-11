@@ -1221,6 +1221,19 @@ var reportsBody = (entry) => {
   ]);
 };
 
+// mods/heartbeat/contract.ts
+var MINUTE_MS2 = 60000;
+var LIVE_MS2 = 3 * MINUTE_MS2;
+var TICK_STALE_MS2 = 7 * MINUTE_MS2;
+var liveWords = (running, next, now, clock) => {
+  const [first] = next;
+  return [
+    ...running.length ? running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS2))}m`) : ["idle"],
+    ...first ? [`next ${first.job} ${clock(first.at)}`] : []
+  ];
+};
+var EVERY_RANGE = { min: 5, max: 24 * 60 };
+
 // mods/shared/lanes.ts
 var GROUP = {
   needsYou: "needs-you",
@@ -1343,16 +1356,7 @@ var healthCard = (entry, health) => {
     ]).paddingTop(3)
   ]), color);
 };
-var liveWords = (entry) => {
-  const { running, next } = entry.heartbeatState;
-  const [first] = next;
-  return [
-    "\uD83D\uDC93",
-    ...running.map((run) => `${run.job} running ${Math.max(0, Math.floor((nowMs() - Date.parse(run.startedAt)) / 60000))}m`),
-    ...running.length ? [] : ["idle"],
-    ...first ? [`next ${first.job} ${sentAt(first.at)}`] : []
-  ].join(" · ");
-};
+var liveLine = (entry) => ["\uD83D\uDC93", ...liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt)].join(" · ");
 var hasHeartbeats = (home) => Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && entry.home === home && (entry.responsibilities ?? []).length > 0);
 var heartbeatsShelf = (scope) => (query) => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
@@ -1363,7 +1367,7 @@ var heartbeatsShelf = (scope) => (query) => {
   const placed = computed(() => inScope().flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line)).toSorted(byNext));
   return VStack({ spacing: 4 }, [
     ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
-    ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) => Text(() => liveWords(one())).font(11).color("secondary").paddingHorizontal(10)),
+    ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) => Text(() => liveLine(one())).font(11).color("secondary").paddingHorizontal(10)),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one())),
     Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10)
   ]).paddingTop(10);

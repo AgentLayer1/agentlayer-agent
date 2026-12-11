@@ -15,11 +15,12 @@ import {
 } from '@/responsibilities/rules';
 import { nextDue } from '@/responsibilities/schedule';
 import { isRunnable, matchesOn, ON_HEARTBEAT, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
-import { closingLine, insideRetryWindow } from '../../mods/heartbeat/beat';
 import { TICK_MAX_MS, TICK_STALE_MS } from './health';
 import { triggerOf, type HeartbeatEvent, type InboxEntry, type TriggerEvent } from './inbox';
 
 const MINUTE_MS = 60_000;
+// How long a brain refresh that never finished, and failed its one retry, waits before the next try.
+const REFRESH_RETRY_MS = 6 * 60 * MINUTE_MS;
 const GAP_MS = TICK_STALE_MS;
 const SETTLE_MS = 2 * MINUTE_MS;
 const UNATTACHED_MS = 5 * MINUTE_MS;
@@ -208,6 +209,16 @@ const setJob = (acc: Acc, name: string, change: (state: ResponsibilityState) => 
   ...acc,
   book: withJob(acc.book, name, change(jobOf(acc.book, name)))
 });
+
+const insideRetryWindow = (triedAt: number, now: number): boolean => now - triedAt < REFRESH_RETRY_MS;
+
+// The last line of a run's answer, its one-line ending, without markdown emphasis.
+const closingLine = (answer: string): string =>
+  answer
+    .split('\n')
+    .map((line) => line.replace(/[*_`]/g, '').trim())
+    .filter(Boolean)
+    .at(-1) ?? '';
 
 const isLive = (acc: Acc, name: string): boolean =>
   jobOf(acc.book, name).run !== undefined || acc.starts.some((start) => start.job === name);

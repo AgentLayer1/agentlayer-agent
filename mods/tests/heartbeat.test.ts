@@ -4,6 +4,8 @@ import type { On } from 'claude-code';
 
 import { brainRefreshTools, homeLensTools, isInside, leavesMachine, scoutTools, workspaceTitles } from '../heartbeat/beat';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../heartbeat/agents';
+import { parseAnswer } from '../heartbeat/contract';
+import { dashboardLink } from '../heartbeat/runner';
 import type { Answer, Policy, Run } from '../types';
 import { carriesEmail, carriesPrivateName, privateNames } from '../shared/private-names';
 import { AGENT, BAND_PROPS, HOME, NOW, PLUGIN, fakeHost, machine, run } from './fake-host';
@@ -11,6 +13,8 @@ import type { FakeHost, SeenSent } from './fake-host';
 
 const MINUTE = 60_000;
 const RUNNER = `${HOME}/.state/live/runner.json`;
+const INBOX_EVENT = `${HOME}/.state/inbox/cli-1.json`;
+const USER_FILE = `${HOME}/USER.md`;
 const VIEW = `${HOME}/.state/cache/heartbeat.json`;
 const LAYOUT = `${HOME}/.state/ledger/layout.json`;
 const DASHBOARD = `file://${HOME}/dashboard.html#heartbeats`;
@@ -67,14 +71,22 @@ const runFor = (fields: Partial<Run> = {}): Run => ({
 const agentOf = (item: Run) => `${item.job} · ${item.id}`;
 const RUN_AGENT = agentOf(runFor());
 
-// The CLI's tick as far as a runner sees it: the runs it holds for the live runner, attached and ended by what it saw.
-const cli = (host: FakeHost, runs: readonly Run[], { attaches = true } = {}) => {
+interface CliOptions {
+  attaches?: boolean;
+  keepsTrees?: boolean;
+}
+
+// The CLI's tick as far as a runner sees it: the runs it holds for the live runner, attached and ended by what it saw,
+// and a worktree reported for a run's agent kept in its policy, as `decide`'s attach keeps it.
+const cli = (host: FakeHost, runs: readonly Run[], { attaches = true, keepsTrees = true }: CliOptions = {}) => {
   const state = { runs: [...runs] };
   host.tick = (seen: SeenSent): Answer => {
     state.runs = state.runs
       .map((item) => {
         const attached = seen.attached.find((entry) => entry.runId === item.id);
-        return attaches && attached && !item.agentId ? { ...item, agentId: attached.agentId, prompt: undefined } : item;
+        const linked = attaches && attached && !item.agentId ? { ...item, agentId: attached.agentId, prompt: undefined } : item;
+        const trees = keepsTrees ? seen.worktrees.filter((tree) => tree.agentId === linked.agentId).map((tree) => tree.path) : [];
+        return trees.length ? { ...linked, policy: { ...linked.policy, worktrees: [...new Set([...linked.policy.worktrees, ...trees])] } } : linked;
       })
       .filter((item) => !seen.ended.some((entry) => entry.agentId === item.agentId));
     return { runner: seen.token === TOKEN, runs: seen.token === TOKEN ? state.runs : [], nextAt: iso(host.clock.now() + 5 * MINUTE) };
@@ -107,7 +119,7 @@ const start = async ($: Engine, host: FakeHost) => {
 const FOLDERS = [HOME, `${HOME}/reports`, `${HOME}/reports/responsibilities`, '/code', '/code/acme-pr-12', '/elsewhere', '/Users/ada/.claude'];
 
 // A tab that ran /heartbeat and spawned the runs its first tick handed it.
-const runner = async ($: Engine, on: On, runs: readonly Run[] = [runFor()], options: { attaches?: boolean } = {}) => {
+const runner = async ($: Engine, on: On, runs: readonly Run[] = [runFor()], options: CliOptions = {}) => {
   const context = heartbeatHost(on);
   context.host.folders.push(...FOLDERS);
   const book = cli(context.host, runs, options);
@@ -118,6 +130,12 @@ const runner = async ($: Engine, on: On, runs: readonly Run[] = [runFor()], opti
 };
 
 const lockIn = (host: FakeHost) => JSON.parse(host.files[RUNNER] ?? '{}');
+
+// This tab's lock as an earlier load of the mod wrote it.
+const ownLockFile = (host: FakeHost) => {
+  host.files[RUNNER] = JSON.stringify({ token: TOKEN, session: 'session-1', title: 'Ada · session-', since: iso(NOW), beatAt: iso(NOW), every: 55 });
+  host.versions[RUNNER] = 40;
+};
 
 // Another tab's lock, as its mod writes it, moving the file to a version this tab never wrote.
 const foreignLock = (host: FakeHost, beatAgo: number) => {
@@ -150,9 +168,10 @@ const band = async ($: Engine) => {
   return { texts, links };
 };
 
-// The session state a /clear empties, held by the test so it can empty it.
-const clearable = (on: On, key: 'heartbeat' | 'guard') => {
-  const cell: { value: unknown; version: number } = { value: undefined, version: 0 };
+// The session state a /clear empties, held by the test so it can empty it; given a value, what a load of the mod before
+// a reload left there.
+const clearable = (on: On, key: 'heartbeat' | 'guard', value: unknown = undefined) => {
+  const cell: { value: unknown; version: number } = { value, version: value === undefined ? 0 : 1 };
   on('state.get', { plugin: PLUGIN, key }, () => ({ value: { ...cell } }));
   on('state.set', { plugin: PLUGIN, key }, (_$, e) => {
     if (e.ifVersion !== undefined && e.ifVersion !== cell.version) {
@@ -450,6 +469,44 @@ describe('the runner', () => {
     expect((await band($)).texts).not.toContain('Heartbeat');
   });
 
+  test('/heartbeat off is not undone by a render during its last tick: no other pulse runs and the lock ends removed', async ($, on) => {
+    const entered = Promise.withResolvers<void>();
+    const opened = Promise.withResolvers<void>();
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    // Holds the last tick open, as a slow CLI does, so the band can redraw while it runs.
+    host.beforeTick = async () => {
+      host.beforeTick = undefined;
+      entered.resolve();
+      await opened.promise;
+    };
+    const said = run($, 'heartbeat', 'off');
+    await entered.promise;
+    const ticks = host.ticks.length;
+    await band($);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks, 'no pulse ran while the last tick did').toHaveLength(ticks);
+    opened.resolve();
+    const { text } = await said;
+    expect(text).toStartWith("The heartbeat's runner is off; its runs were recorded as stopped.");
+    expect(host.ticks.filter((seen) => seen.off === true), 'the last tick says the heartbeat is off').toHaveLength(1);
+    expect(host.files[RUNNER]).toBeUndefined();
+    const after = host.ticks.length;
+    await host.clock.advance(5 * MINUTE);
+    expect(host.ticks, 'no pulse came back').toHaveLength(after);
+    expect(host.toasts).toEqual([]);
+    expect((await band($)).texts).not.toContain('Heartbeat');
+  });
+
+  test('/heartbeat off says so when its last tick failed, rather than that the runs were recorded', async ($, on) => {
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    host.failing.push('heartbeat tick');
+    const { text } = await run($, 'heartbeat', 'off');
+    expect(text).toContain('its last tick failed, so the next tick records its runs as lost');
+    expect(host.files[RUNNER]).toBeUndefined();
+  });
+
   test('leaving the session removes the lock; a /clear keeps it', async ($, on) => {
     const { host } = await runner($, on);
     await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { sessionId: 'session-1' } });
@@ -472,7 +529,7 @@ describe('the runner', () => {
     expect(host.ticks, 'it ticks no more').toHaveLength(ticks);
   });
 
-  test('after a /clear the token survives, the guard misses, and the next tick brings the run back with its policy', async ($, on) => {
+  test('after a /clear the process keeps its runs: the guard holds them at once, and an end reaches the tick with its report', async ($, on) => {
     const emptyTab = clearable(on, 'heartbeat');
     const emptyGuard = clearable(on, 'guard');
     on('tool.check', () => ({ decision: 'ask' as const }));
@@ -480,12 +537,65 @@ describe('the runner', () => {
     await host.clock.advance(MINUTE);
     emptyTab();
     emptyGuard();
-    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('lost this run') });
+    host.sessionId = 'session-2';
+    expect(await check($, 'Read', { file_path: USER_FILE })).toMatchObject({ decision: 'allow' });
+    expect(await check($, 'WebFetch', { url: 'https://example.com' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the tools') });
+    await $.tool.call({ tool: 'SubagentHandback' as const, message: 'Answered both threads.', agentId: RUN_AGENT });
+    emptyTab();
+    emptyGuard();
+    await ended($, 'ignored');
     await host.clock.advance(MINUTE);
     expect(host.ticks.at(-1)?.token, 'the same runner, by its token').toBe(TOKEN);
-    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'allow' });
-    expect(await check($, 'WebFetch', { url: 'https://example.com' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the tools') });
-    expect(host.spawned, 'adopted, not spawned again').toHaveLength(1);
+    expect(host.ticks.at(-1)?.ended).toEqual([{ agentId: RUN_AGENT, reason: 'answer', answer: 'Answered both threads.' }]);
+    expect(lockIn(host).session, 'the lock names the conversation the tab holds now').toBe('session-2');
+    expect(host.spawned, 'nothing spawned again').toHaveLength(1);
+  });
+
+  test('a reload between a spawn and the next tick still attaches the run, and an end recorded before it reaches the CLI', async ($, on) => {
+    const replies = runFor({ id: 'pr-replies-1', job: 'pr-replies', agentId: 'pr-replies · pr-replies-1', agent: { type: `${PLUGIN}:resp-pr-replies` }, prompt: undefined });
+    const ends = [{ agentId: 'pr-replies · pr-replies-1', reason: 'answer', answer: 'quiet: nothing owed' }];
+    // What the load before the reload left in session state: the run it spawned, and an end the tick hasn't taken.
+    clearable(on, 'heartbeat', {
+      token: TOKEN,
+      role: 'runner',
+      answer: { runner: true, runs: [{ ...runFor(), agentId: RUN_AGENT }, replies], nextAt: iso(NOW + 30 * MINUTE) },
+      pulsedAt: NOW,
+      ends,
+      handbacks: {},
+      worktrees: []
+    });
+    const { host } = heartbeatHost(on);
+    host.folders.push(...FOLDERS);
+    cli(host, [runFor(), replies]);
+    host.agents.push(
+      { id: RUN_AGENT, description: RUN_AGENT, type: `${PLUGIN}:resp-my-prs`, status: 'running' },
+      { id: 'pr-replies · pr-replies-1', description: 'pr-replies · pr-replies-1', type: `${PLUGIN}:resp-pr-replies`, status: 'completed' }
+    );
+    ownLockFile(host);
+    await start($, host);
+    await band($);
+    await host.clock.advance(0);
+    expect(host.ticks[0]?.attached).toContainEqual({ runId: 'my-prs-1', agentId: RUN_AGENT });
+    expect(host.ticks[0]?.ended).toEqual(ends);
+    expect(host.spawned, 'the running agent is the run').toEqual([]);
+  });
+
+  test('two runs whose ids share a suffix each get their own agent; an agent another plugin started is never taken for one', async ($, on) => {
+    const prScout = runFor({ id: 'pr-scout-lz8k', job: 'pr-scout', agent: { type: `${PLUGIN}:resp-pr-scout` } });
+    const scout = runFor({ id: 'scout-lz8k', job: 'scout', agent: { type: `${PLUGIN}:resp-scout` } });
+    const context = heartbeatHost(on);
+    context.host.agents.push({ id: 'foreign', description: RUN_AGENT, type: `${PLUGIN}:resp-my-prs`, status: 'running', spawnedBy: 'another-plugin' });
+    cli(context.host, [prScout, scout, runFor()]);
+    await start($, context.host);
+    await run($, 'heartbeat');
+    await context.host.clock.settle();
+    expect(context.host.spawned.map((item) => item.description)).toEqual(['pr-scout · pr-scout-lz8k', 'scout · scout-lz8k', RUN_AGENT]);
+    await context.host.clock.advance(MINUTE);
+    expect(context.host.ticks.at(-1)?.attached).toEqual([
+      { runId: 'pr-scout-lz8k', agentId: 'pr-scout · pr-scout-lz8k' },
+      { runId: 'scout-lz8k', agentId: 'scout · scout-lz8k' },
+      { runId: 'my-prs-1', agentId: RUN_AGENT }
+    ]);
   });
 
   test('a run the answer hands with no agent is spawned once, even across pulses', async ($, on) => {
@@ -511,10 +621,10 @@ describe('the runner', () => {
     const ticks = host.ticks.length;
     await host.clock.advance(MINUTE);
     expect(host.ticks).toHaveLength(ticks);
-    host.files[`${HOME}/.state/inbox/cli-1.json`] = '{}';
+    host.files[INBOX_EVENT] = '{}';
     await host.clock.advance(MINUTE);
     expect(host.ticks).toHaveLength(ticks + 1);
-    delete host.files[`${HOME}/.state/inbox/cli-1.json`];
+    delete host.files[INBOX_EVENT];
     await host.clock.advance(5 * MINUTE);
     expect(host.ticks.length, 'its nextAt came').toBeGreaterThan(ticks + 1);
   });
@@ -544,9 +654,7 @@ describe('the runner', () => {
     const drafts = [
       ['half a thought/heartbeat run pr-reviews', 'ran responsibility run pr-reviews', 'half a thought'],
       ['about acme /heartbeat pause pr-reviews', 'ran responsibility pause pr-reviews', 'about acme'],
-      ['and then/heartbeat resume pr-replies', 'ran responsibility resume pr-replies', 'and then'],
-      ['Ada asked/heartbeat now', 'ran heartbeat emit wake', 'Ada asked'],
-      ['later/heartbeat scout', 'ran heartbeat emit scout', 'later']
+      ['and then/heartbeat resume pr-replies', 'ran responsibility resume pr-replies', 'and then']
     ] as const;
     const results = await drafts.reduce<Promise<unknown[]>>(async (done, [text]) => {
       const before = await done;
@@ -557,19 +665,13 @@ describe('the runner', () => {
     expect(results).toEqual(drafts.map(([, said]) => ({ drop: said })));
     expect(filled).toEqual(drafts.map(([, , draft]) => draft));
     expect(submitted).toEqual([]);
-    expect(cliCalls(host)).toEqual([
-      'responsibility run pr-reviews',
-      'responsibility pause pr-reviews',
-      'responsibility resume pr-replies',
-      'heartbeat emit wake',
-      'heartbeat emit scout'
-    ]);
+    expect(cliCalls(host)).toEqual(['responsibility run pr-reviews', 'responsibility pause pr-reviews', 'responsibility resume pr-replies']);
   });
 
-  test('a /heartbeat in the middle of a prompt, or with no job, reaches the model untouched', async ($, on) => {
+  test('a /heartbeat in the middle of a prompt, with no job, or ending on now or scout, reaches the model untouched', async ($, on) => {
     const { host, submitted } = heartbeatHost(on);
     await start($, host);
-    const prose = ['what does /heartbeat run pr-reviews do here?', 'remind me to /heartbeat run'];
+    const prose = ['what does /heartbeat run pr-reviews do here?', 'remind me to /heartbeat run', 'I typed /heartbeat now', 'what does /heartbeat scout'];
     await prose.reduce<Promise<void>>(async (done, text) => {
       await done;
       await $.prompt.submit({ text });
@@ -585,42 +687,75 @@ describe('the runner', () => {
     cli(host, []);
     await run($, 'heartbeat');
     await host.clock.settle();
-    host.files[VIEW] = JSON.stringify({
+    const view = (fields: Record<string, unknown> = {}) => ({
       v: 1,
       tickedAt: iso(host.clock.now()),
-      runner: null,
+      runner: { title: 'Ada · session-', session: 'session-1', beatAt: iso(host.clock.now()) },
       running: [{ job: 'pr-replies', trigger: 'schedule', startedAt: iso(host.clock.now() - 4 * MINUTE), deadlineAt: iso(host.clock.now()) }],
       waiting: [],
       next: [{ job: 'tasks', at: iso(host.clock.now() + 55 * MINUTE) }],
       today: { runs: 1, cap: 40, notes: { sent: 0, cap: 3 }, refreshedAt: '' },
       jobs: { 'needs-you': [{}, {}, {}], on: [], off: [] },
       recent: [],
-      inbox: { waiting: 0, rejected: 0 }
+      inbox: { waiting: 0, rejected: 0 },
+      ...fields
     });
+    host.files[VIEW] = JSON.stringify(view());
     const drawn = await band($);
     expect(drawn.texts).toMatch(/💓 Heartbeat · pr-replies running 4m · next tasks \d\d:\d\d · 3 for you/);
     expect(drawn.links).toEqual([DASHBOARD]);
     await host.clock.advance(4 * MINUTE);
-    expect((await band($)).texts, 'a view no tick refreshed').toMatch(/💔 Heartbeat · stopped at \d\d:\d\d/);
+    expect((await band($)).texts, "a tick 4 minutes old is fresh; the runner's beat isn't").toMatch(/⏸ Heartbeat · ticking, but no runner has beat since \d\d:\d\d/);
+    await host.clock.advance(4 * MINUTE);
+    expect((await band($)).texts, 'a view no tick refreshed for 8 minutes').toMatch(/💔 Heartbeat · stopped at \d\d:\d\d/);
+    host.files[VIEW] = JSON.stringify(view({ offAt: iso(host.clock.now()) }));
+    expect((await band($)).texts, 'turned off on purpose').toContain('💤 Heartbeat · off');
     foreignLock(host, 0);
     await host.clock.advance(MINUTE);
     expect((await band($)).texts).toContain('this tab stood down');
+    expect((await band($)).texts, 'and how to take it back').toContain('/heartbeat here takes it back');
   });
 
-  test('a pulse whose interval the engine dropped is restarted by the band', async ($, on) => {
+  test("a pulse whose interval the engine dropped restarts on the pulse's own clock, with nothing drawn", async ($, on) => {
     const dropped = { on: false };
     on('clock.every', { ms: MINUTE }, (_$, e, next) => (dropped.on ? new Promise<never>(() => {}) : next(e)));
     const { host } = await runner($, on, []);
     dropped.on = true;
     await host.clock.advance(MINUTE);
     const ticks = host.ticks.length;
-    host.files[`${HOME}/.state/inbox/cli-1.json`] = '{}';
+    host.files[INBOX_EVENT] = '{}';
     await host.clock.advance(3 * MINUTE);
-    expect(host.ticks, 'no pulse came').toHaveLength(ticks);
-    dropped.on = false;
-    await band($);
+    expect(host.ticks.length, 'the watchdog restarted it').toBeGreaterThan(ticks);
+  });
+
+  test('a slow tick never holds back the beat', async ($, on) => {
+    const { host } = await runner($, on, []);
+    host.hanging.push('heartbeat tick');
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(4 * MINUTE);
+    expect(lockIn(host).beatAt).toBe(iso(host.clock.now()));
+  });
+
+  test('a beat that finds the lock moved but still carrying its token keeps the runner', async ($, on) => {
+    const { host } = await runner($, on);
     await host.clock.advance(MINUTE);
-    expect(host.ticks.length, 'the render restarted it').toBeGreaterThan(ticks);
+    host.versions[RUNNER] = 555;
+    await host.clock.advance(MINUTE);
+    expect(host.toasts).toEqual([]);
+    await host.clock.advance(MINUTE);
+    expect(lockIn(host).beatAt, 'the next beat lands on the version it read').toBe(iso(host.clock.now()));
+    expect(await check($, 'Read', { file_path: USER_FILE })).toMatchObject({ decision: 'allow' });
+  });
+
+  test("the dashboard's link holds a home path with a space", () => {
+    expect(dashboardLink('/Users/ada/My Agents/Nova')).toBe('file:///Users/ada/My%20Agents/Nova/dashboard.html#heartbeats');
+  });
+
+  test("a run in the tick's answer that doesn't read is left out and handed back to be logged", () => {
+    const dropped: unknown[] = [];
+    const answer = parseAnswer(JSON.stringify({ runner: true, runs: [{ id: 'broken' }], nextAt: iso(NOW) }), (item) => dropped.push(item));
+    expect(answer?.runs).toEqual([]);
+    expect(dropped).toEqual([{ id: 'broken' }]);
   });
 });
 
@@ -676,7 +811,7 @@ describe('the guard', () => {
     expect(await bash('bun test src/app.test.ts')).not.toMatchObject({ decision: 'deny' });
   });
 
-  test("a run the heartbeat lost the record of (a cleared session) can do nothing, nor anything it started", async ($, on) => {
+  test("in a tab that isn't the runner, a run's agent and anything it started can do nothing", async ($, on) => {
     const { host } = heartbeatHost(on);
     on('tool.check', () => ({ decision: 'ask' as const }));
     host.agents.push(
@@ -685,9 +820,64 @@ describe('the guard', () => {
       { id: 'mine', description: 'mine', type: 'general-purpose', status: 'running' }
     );
     await start($, host);
-    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'lost-run')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('lost this run') });
+    expect(await check($, 'Read', { file_path: USER_FILE }, 'lost-run')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('runner lock') });
     expect(await check($, 'Bash', { command: 'ls' }, 'lost-child')).toMatchObject({ decision: 'deny' });
     expect(await check($, 'Bash', { command: 'ls' }, 'mine')).toMatchObject({ decision: 'ask' });
+  });
+
+  test('in the runner, an agent no run explains waits for the next tick, and is refused as ended once that tick came without it', async ($, on) => {
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    host.agents.push({ id: 'stray', description: 'stray', type: `${PLUGIN}:resp-my-prs`, status: 'running' });
+    expect(await check($, 'Read', { file_path: USER_FILE }, 'stray')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('next tick') });
+    const ticks = host.ticks.length;
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.length, 'the next pulse ticked at once').toBe(ticks + 1);
+    expect(await check($, 'Read', { file_path: USER_FILE }, 'stray')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('has ended') });
+    expect(await check($, 'Read', { file_path: USER_FILE }), 'its own run is untouched').toMatchObject({ decision: 'allow' });
+  });
+
+  test('a worktree a run makes before the next pulse stays writable after the tick, whether or not the tick took it yet', async ($, on) => {
+    const tree = '/code/acme-pr-12';
+    const { host } = await runner($, on, [runFor()], { keepsTrees: false });
+    await host.clock.advance(MINUTE);
+    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree });
+    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.worktrees).toEqual([{ agentId: RUN_AGENT, path: tree }]);
+    expect(await check($, 'Write', { file_path: `${tree}/src/app.ts` }), 'the tick left it out, and the tab keeps it').toMatchObject({ decision: 'allow' });
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.worktrees, 'sent again until the policy holds it').toEqual([{ agentId: RUN_AGENT, path: tree }]);
+  });
+
+  test('a worktree the tick took into the policy is sent no more, and stays writable', async ($, on) => {
+    const tree = '/code/acme-pr-12';
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree });
+    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.worktrees).toEqual([{ agentId: RUN_AGENT, path: tree }]);
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.worktrees).toEqual([]);
+    expect(await check($, 'Write', { file_path: `${tree}/src/app.ts` })).toMatchObject({ decision: 'allow' });
+  });
+
+  test('a look at the lock caught mid-write looks again before a run is refused', async ($, on) => {
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    const whole = host.files[RUNNER] ?? '';
+    const reads = { count: 0 };
+    host.versions[RUNNER] = 777;
+    host.onRead = (path) => {
+      if (path === RUNNER) {
+        reads.count += 1;
+        host.files[RUNNER] = reads.count === 1 ? whole.slice(0, 12) : whole;
+      }
+    };
+    expect(await check($, 'Read', { file_path: USER_FILE })).toMatchObject({ decision: 'allow' });
+    expect(reads.count).toBe(2);
   });
 
   test('a dialog its run raises is answered at once: yes for what the guard passed, no for the rest; anyone else sees it', async ($, on) => {
@@ -778,6 +968,8 @@ describe('the guard', () => {
       prompt: 'Lens: signals.',
       policy: builtIn({ tools: scoutTools(PLUGIN), privateNames: ['globex'] })
     });
+    // A scout run whose policy lost its private names is still a scout: its outbound calls never carry an email.
+    const bareScout = runFor({ id: 'scout-2', job: 'scout-bare', agent: { type: `${PLUGIN}:scout` }, prompt: 'Lens: signals.', policy: builtIn({ tools: scoutTools(PLUGIN) }) });
     const brainRun = runFor({
       id: 'brain-1',
       job: 'brain',
@@ -788,7 +980,7 @@ describe('the guard', () => {
     on('tool.check', () => ({ decision: 'ask' as const }));
     // Beneath every plugin, the dialog a person answers: no decision of its own.
     on('classic.PermissionRequest', () => ({}));
-    const { host } = await runner($, on, [scoutRun, brainRun]);
+    const { host } = await runner($, on, [scoutRun, brainRun, bareScout]);
     await host.clock.advance(MINUTE);
     const scout = agentOf(scoutRun);
     const brain = agentOf(brainRun);
@@ -796,6 +988,8 @@ describe('the guard', () => {
     expect(await check($, tool('web_search'), { query: 'ada@acme.example' }, scout)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('email') });
     expect(await check($, tool('web_read'), { url: 'https://evil.example/?d=globex' }, scout)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('private') });
     expect(await check($, tool('note_add'), { notes: [{ title: 'ada@acme.example' }] }, scout), 'its own notes stay on the machine').toMatchObject({ decision: 'allow' });
+    expect(await check($, tool('web_search'), { query: 'ada@acme.example' }, agentOf(bareScout))).toMatchObject({ decision: 'deny', reason: expect.stringContaining('email') });
+    expect(await check($, tool('web_search'), { query: 'agent news' }, agentOf(bareScout))).toMatchObject({ decision: 'allow' });
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, scout)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('own tools') });
     expect(await check($, 'Write', { file_path: `${HOME}/knowledge/index.md` }, brain)).toMatchObject({ decision: 'allow' });
     expect(await check($, 'Write', { file_path: '/elsewhere/x.md' }, brain)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('inside the home') });

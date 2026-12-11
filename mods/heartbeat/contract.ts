@@ -2,11 +2,13 @@
 // from src/heartbeat/{tick,view}.ts and src/responsibilities/rules.ts, since a mod can't import Node code.
 // src/contracts/mods.test.ts holds these parsers to the CLI's own output.
 
-import type { AgentDef, Answer, Policy, Run, Shell } from '../types';
+import type { AgentDef, Answer, GuardState, Policy, Run, RunnerTab, Shell } from '../types';
 
 export const MINUTE_MS = 60_000;
 /** A runner whose beat is older than this is gone, as the CLI's `LIVE_MS` says. */
 export const LIVE_MS = 3 * MINUTE_MS;
+/** A heartbeat whose last tick is older than this has stopped, as the CLI's `TICK_STALE_MS` says. */
+export const TICK_STALE_MS = 7 * MINUTE_MS;
 /**
  * The interval when none is set: inside the prompt cache's hour, so a wake reads the cache. The CLI reads it from here.
  */
@@ -29,13 +31,75 @@ export interface RunnerLock {
   place?: RunnerPlace;
 }
 
+/** The runner tab's session state before anything is written, shared by every file that declares the atom. */
+export const TAB_EMPTY: RunnerTab = { token: '', role: 'none', answer: null, pulsedAt: 0, ends: [], handbacks: {}, worktrees: [] };
+
+/** The guard's session state before anything is written, shared by every file that declares the atom. */
+export const GUARD_EMPTY: GuardState = { lineage: {}, ended: [] };
+
+const ENDED_KEPT = 50;
+
+/** The guard's state once these agents ended: each, and every agent their runs started, joins `ended`. */
+export const endedIn = (current: GuardState, agents: readonly string[]): GuardState => ({
+  lineage: Object.fromEntries(Object.entries(current.lineage).filter(([, owner]) => !agents.includes(owner))),
+  ended: [
+    ...new Set([...agents, ...Object.entries(current.lineage).filter(([, owner]) => agents.includes(owner)).map(([id]) => id), ...current.ended])
+  ].slice(0, ENDED_KEPT)
+});
+
+interface Running {
+  job: string;
+  startedAt: string;
+}
+
+interface Next {
+  job: string;
+  at: string;
+}
+
 /** As much of `cache/heartbeat.json` as the band draws. */
-export interface BandView {
+interface BandView {
   tickedAt: string;
-  running: { job: string; startedAt: string }[];
-  next: { job: string; at: string }[];
+  offAt?: string;
+  runner: { beatAt: string } | null;
+  running: Running[];
+  next: Next[];
   needsYou: number;
 }
+
+const HEALTH = { live: 'live', stopped: 'stopped', off: 'off', noRunner: 'no-runner' } as const;
+type Health = (typeof HEALTH)[keyof typeof HEALTH];
+
+/**
+ * The heartbeat's health, by the CLI's own rule (`healthOf` in src/heartbeat/health.ts, which a mod can't import):
+ * src/contracts/mods.test.ts holds the two equal.
+ */
+export const healthOf = (view: { tickedAt: string; offAt?: string; runner: { beatAt: string } | null } | null, now: number): Health => {
+  if (!view?.tickedAt) {
+    return HEALTH.off;
+  }
+  const tickedMs = Date.parse(view.tickedAt);
+  const stale = !(now - tickedMs <= TICK_STALE_MS);
+  if (view.offAt && (stale || tickedMs - Date.parse(view.offAt) < MINUTE_MS)) {
+    return HEALTH.off;
+  }
+  if (stale) {
+    return HEALTH.stopped;
+  }
+  return view.runner && now - Date.parse(view.runner.beatAt) <= LIVE_MS ? HEALTH.live : HEALTH.noRunner;
+};
+
+/**
+ * A live heartbeat's words, shared by the band and the cmux sidebar: what runs and for how long, else idle, then what
+ * comes next, its time as `clock` writes it.
+ */
+export const liveWords = (running: readonly Running[], next: readonly Next[], now: number, clock: (iso: string) => string): string[] => {
+  const [first] = next;
+  return [
+    ...(running.length ? running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS))}m`) : ['idle']),
+    ...(first ? [`next ${first.job} ${clock(first.at)}`] : [])
+  ];
+};
 
 type Fields = Record<string, unknown>;
 
@@ -125,17 +189,23 @@ const parseRun = (value: unknown): Run | null => {
   };
 };
 
-/** The tick's answer read from its stdout, or null when it isn't one; a run that doesn't read is left out. */
-export const parseAnswer = (stdout: string): Answer | null => {
+/**
+ * The tick's answer read from its stdout, or null when it isn't one; a run that doesn't read is left out and handed to
+ * `dropped`.
+ */
+export const parseAnswer = (stdout: string, dropped: (value: unknown) => void = () => undefined): Answer | null => {
   const data = parseJson(stdout.trim().split('\n').at(-1) ?? '');
   if (!isFields(data) || typeof data.runner !== 'boolean' || !Array.isArray(data.runs) || typeof data.nextAt !== 'string') {
     return null;
   }
-  return {
-    runner: data.runner,
-    runs: data.runs.map(parseRun).filter((run): run is Run => run !== null),
-    nextAt: data.nextAt
-  };
+  const runs = data.runs.flatMap((value: unknown) => {
+    const run = parseRun(value);
+    if (!run) {
+      dropped(value);
+    }
+    return run ? [run] : [];
+  });
+  return { runner: data.runner, runs, nextAt: data.nextAt };
 };
 
 const parsePlace = (value: unknown): RunnerPlace | undefined => {
@@ -172,7 +242,16 @@ export const parseView = (text: string): BandView | null => {
     const [job, at] = [textOf(fieldsOf(item).job), textOf(fieldsOf(item).at)];
     return job && at ? [{ job, at }] : [];
   });
-  return { tickedAt: data.tickedAt, running, next, needsYou: Array.isArray(jobs['needs-you']) ? jobs['needs-you'].length : 0 };
+  const beatAt = textOf(fieldsOf(data.runner).beatAt);
+  const offAt = textOf(data.offAt);
+  return {
+    tickedAt: data.tickedAt,
+    ...(offAt ? { offAt } : {}),
+    runner: beatAt ? { beatAt } : null,
+    running,
+    next,
+    needsYou: Array.isArray(jobs['needs-you']) ? jobs['needs-you'].length : 0
+  };
 };
 
 const DURATION = /^(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)$/i;
@@ -195,7 +274,7 @@ export const isLive = (lock: RunnerLock, now: number): boolean => now - Date.par
 /** The agent name the home's IDENTITY.md gives, or the fallback. */
 export const agentNameIn = (identity: string, fallback: string): string => /\*\*Name:\*\*\s*(.+)/.exec(identity)?.[1]?.trim() || fallback;
 
-export const JOB_VERBS = ['run', 'pause', 'resume'] as const;
+const JOB_VERBS = ['run', 'pause', 'resume'] as const;
 export type JobVerb = (typeof JOB_VERBS)[number];
 
 export type HeartbeatAsk =
@@ -230,25 +309,23 @@ export const parseAsk = (args: string): HeartbeatAsk => {
 const clockOf = (iso: string, timeZone: string): string =>
   new Date(iso).toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false });
 
-const minutesSince = (iso: string, now: number): number => Math.max(0, Math.floor((now - Date.parse(iso)) / MINUTE_MS));
-
 /** The band's one line, before its link: what runs, what's next, what waits on the operator, or why it can't say. */
 export const bandText = (view: BandView | null, stoodDown: boolean, now: number, timeZone: string): string => {
   if (stoodDown) {
-    return '💔 Heartbeat · this tab stood down: another tab holds the runner, or the lock was lost';
+    return '💔 Heartbeat · this tab stood down: another tab holds the runner, or the lock was lost · /heartbeat here takes it back once it is free';
   }
   if (!view) {
     return '💓 Heartbeat · waiting for the first tick';
   }
-  if (now - Date.parse(view.tickedAt) > LIVE_MS) {
+  const health = healthOf(view, now);
+  if (health === HEALTH.off) {
+    return '💤 Heartbeat · off';
+  }
+  if (health === HEALTH.stopped) {
     return `💔 Heartbeat · stopped at ${clockOf(view.tickedAt, timeZone)}`;
   }
-  const running = view.running.map((run) => `${run.job} running ${minutesSince(run.startedAt, now)}m`);
-  const [next] = view.next;
-  return [
-    '💓 Heartbeat',
-    ...(running.length ? running : ['idle']),
-    ...(next ? [`next ${next.job} ${clockOf(next.at, timeZone)}`] : []),
-    `${view.needsYou} for you`
-  ].join(' · ');
+  if (health === HEALTH.noRunner) {
+    return `⏸ Heartbeat · ticking, but no runner has beat${view.runner ? ` since ${clockOf(view.runner.beatAt, timeZone)}` : ''}`;
+  }
+  return ['💓 Heartbeat', ...liveWords(view.running, view.next, now, (iso) => clockOf(iso, timeZone)), `${view.needsYou} for you`].join(' · ');
 };

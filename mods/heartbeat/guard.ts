@@ -1,12 +1,20 @@
-import { atom, read, update } from 'claude-code';
 import type { EngineInterface, On } from 'claude-code';
 
 import { carriesEmail, carriesPrivateName } from '../shared/private-names';
-import { HEARTBEAT_AGENTS } from './agents';
+import { HEARTBEAT_AGENTS, SCOUT } from './agents';
 import { ENGINE_TOOLS, agentTool, isInside, leavesMachine } from './beat';
 import { SHELL } from './contract';
-import type { Policy, Run } from '../types';
-import { lockIsOurs, markGuardMissed, noteWorktree } from './runner';
+import type { GuardState, Run } from '../types';
+import {
+  guardState,
+  lockIsOurs,
+  noteWorktree,
+  placedRuns,
+  rememberEnded,
+  rememberLineage,
+  roleOf,
+  tickBringsBack
+} from './runner';
 
 /**
  * The guard over every run the runner started and everything those runs start: each held to the policy the tick's
@@ -14,17 +22,12 @@ import { lockIsOurs, markGuardMissed, noteWorktree } from './runner';
  * engine has no way to.
  */
 
-// The engine reads an atom only through a handle declared in the file that reads it; runner.ts names these same atoms.
-const tab = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { token: '', role: 'none', answer: null, pulsedAt: 0 });
-const guard = atom({ plugin: 'agentlayer', key: 'guard' } as const, { lineage: {}, ended: [] });
-
 const PREFIX = 'resp-';
 // How many agents deep a run's lineage is followed through the engine's own list.
 const MAX_LINEAGE = 8;
-const ENDED_KEPT = 50;
 const NOT_OWN_TOOL = 'A responsibility runs only the tools its agreement allows.';
 const ENDED_RUN = 'This responsibility run has ended.';
-const ORPHANED_RUN = "The heartbeat lost this run's record (its session was cleared), so the run can't act; the next one starts afresh.";
+const AWAITING_RECORD = "The heartbeat is fetching this run's record at its next tick; wait a minute, then try again.";
 const LOCK_LOST = "This tab no longer holds the heartbeat's runner lock, so the runs it started stop here.";
 const WRITE_OUTSIDE = 'A responsibility writes only to its reports and scratch folders and the worktrees it made, never into a .git folder.';
 const COMMAND_REFUSED =
@@ -52,7 +55,7 @@ export function isResponsibilityType($: EngineInterface, type: string | undefine
 }
 
 export function isHeartbeatType($: EngineInterface, type: string): boolean {
-  return Object.keys(HEARTBEAT_AGENTS).some((name) => type === `${$.plugin.name}:${name}`);
+  return HEARTBEAT_AGENTS.some((name) => type === `${$.plugin.name}:${name}`);
 }
 
 // Spelled out so the host lists the matcher; `isResponsibilityType` holds it to this plugin's own agents.
@@ -133,21 +136,11 @@ async function landsInside($: EngineInterface, path: string, roots: readonly str
   return target !== undefined && real.some((root) => root !== undefined && (target === root || isInside(target, root)));
 }
 
-interface Remembered {
-  lineage: Record<string, string>;
-  ended: string[];
-}
-
-// The runs the tick handed this tab that an agent has taken.
-async function placedRuns($: EngineInterface): Promise<Run[]> {
-  return ((await read($, tab)).answer?.runs ?? []).filter((run) => run.agentId !== undefined);
-}
-
 /**
  * The run an agent belongs to: the run itself or any agent it started at any depth, by the lineage first, then by the
  * parent the engine lists (a child can act before its spawn hook recorded it). Undefined for anyone else's agent.
  */
-async function runOfAgent($: EngineInterface, agentId: string, runs: readonly Run[], state: Remembered): Promise<Run | undefined> {
+async function runOfAgent($: EngineInterface, agentId: string, runs: readonly Run[], state: GuardState): Promise<Run | undefined> {
   const byAgent = (id: string | undefined): Run | undefined => (id === undefined ? undefined : runs.find((run) => run.agentId === id));
   const known = byAgent(agentId) ?? byAgent(state.lineage[agentId]);
   if (known || (runs.length === 0 && state.ended.length === 0)) {
@@ -163,19 +156,19 @@ async function runOfAgent($: EngineInterface, agentId: string, runs: readonly Ru
   const owner = climb(parents.get(agentId), 0);
   // A child that acts only after its run ended belongs to that run, so it is ended too.
   if (owner === 'ended') {
-    await update($, guard, (current) => ({ ...current, ended: [agentId, ...current.ended].slice(0, ENDED_KEPT) }));
+    await rememberEnded($, agentId);
     return undefined;
   }
   const root = owner?.agentId;
   if (root !== undefined) {
-    await update($, guard, (current) => ({ ...current, lineage: { ...current.lineage, [agentId]: root } }));
+    await rememberLineage($, agentId, root);
   }
   return owner;
 }
 
 /**
- * A heartbeat or responsibility agent, or one it started, that the runner holds no record of: a /clear emptied the
- * session state while it ran. With no policy to hold it to, it may do nothing until a tick brings its run back.
+ * A heartbeat or responsibility agent, or one it started, that the runner holds no record of: this tab stood down, or
+ * a reload and a /clear both lost the record while it ran. With no policy to hold it to, it may do nothing.
  */
 async function isOrphanedRun($: EngineInterface, agentId: string): Promise<boolean> {
   const agents = new Map((await $.agent.list().catch(() => [])).map((agent) => [agent.id, agent]));
@@ -243,11 +236,14 @@ async function guardAgreement($: EngineInterface, run: Run, tool: string, input:
  * The heartbeat's own runs (the brain refresh, the scouts): each agent its own tools; the scout's calls that leave the
  * machine never carry an email or a private name; writes land inside the home, and a shell keeps the engine's own check.
  */
-async function guardBuiltIn($: EngineInterface, policy: Policy, tool: string, input: unknown): Promise<Verdict | 'engine'> {
+async function guardBuiltIn($: EngineInterface, run: Run, tool: string, input: unknown): Promise<Verdict | 'engine'> {
+  const { policy } = run;
   if (![...policy.tools, ...ENGINE_TOOLS].includes(tool)) {
     return deny(OWN_TOOLS_ONLY);
   }
-  const outbound = policy.privateNames !== undefined && leavesMachine($.plugin.name, tool);
+  // Keyed on the agent, so a scout run whose policy lost its names still never sends an email off the machine.
+  const scout = run.agent.type === `${$.plugin.name}:${SCOUT}` || policy.privateNames !== undefined;
+  const outbound = scout && leavesMachine($.plugin.name, tool);
   if (outbound && carriesEmail(input)) {
     return deny(NO_EMAIL);
   }
@@ -263,40 +259,56 @@ async function guardBuiltIn($: EngineInterface, policy: Policy, tool: string, in
   return allow;
 }
 
+interface Judged {
+  verdict: Verdict | 'engine';
+  run?: Run;
+}
+
+// A heartbeat agent no run explains: wait while the next tick may bring its run back, else it has ended; a tab that
+// isn't the runner holds no runs at all.
+async function unplaced($: EngineInterface, agentId: string): Promise<Verdict> {
+  if ((await roleOf($)) !== 'runner') {
+    return deny(LOCK_LOST);
+  }
+  if (tickBringsBack(agentId)) {
+    return deny(AWAITING_RECORD);
+  }
+  await rememberEnded($, agentId);
+  return deny(ENDED_RUN);
+}
+
 /**
  * The guard for a run's agent and everything it started: nothing once its run has ended or this tab lost the runner
- * lock, nothing for an agent of the heartbeat's that no run explains (the next tick is asked to bring its run back),
- * and otherwise its run's policy. Returns null for a call that isn't a run's.
+ * lock, nothing for an agent of the heartbeat's that no run explains, and otherwise its run's policy, with the run it
+ * judged by. Returns null for a call that isn't a run's.
  */
-export async function guardResponsibility(
+async function guardResponsibility(
   $: EngineInterface,
   e: { agentId?: string; tool: string; input: unknown; isReadOnly?: true }
-): Promise<Verdict | 'engine' | null> {
+): Promise<Judged | null> {
   if (e.agentId === undefined) {
     return null;
   }
-  const state = await read($, guard);
+  const state = await guardState($);
   if (state.ended.includes(e.agentId)) {
-    return deny(ENDED_RUN);
+    return { verdict: deny(ENDED_RUN) };
   }
   const run = await runOfAgent($, e.agentId, await placedRuns($), state);
-  if (!run && (await read($, guard)).ended.includes(e.agentId)) {
-    return deny(ENDED_RUN);
+  if (!run && (await guardState($)).ended.includes(e.agentId)) {
+    return { verdict: deny(ENDED_RUN) };
   }
   if (!run) {
-    if (await isOrphanedRun($, e.agentId)) {
-      markGuardMissed();
-      return deny(ORPHANED_RUN);
-    }
-    return null;
+    return (await isOrphanedRun($, e.agentId)) ? { verdict: await unplaced($, e.agentId) } : null;
   }
   if (!(await lockIsOurs($))) {
-    return deny(LOCK_LOST);
+    return { verdict: deny(LOCK_LOST), run };
   }
   const tool = String(e.tool);
-  return run.policy.shell === SHELL.declared
-    ? guardAgreement($, run, tool, e.input, e.isReadOnly === true)
-    : guardBuiltIn($, run.policy, tool, e.input);
+  const verdict =
+    run.policy.shell === SHELL.declared
+      ? await guardAgreement($, run, tool, e.input, e.isReadOnly === true)
+      : await guardBuiltIn($, run, tool, e.input);
+  return { verdict, run };
 }
 
 /** The answer to a dialog a run raised, or null when the dialog isn't a run's or its run's dialogs are the operator's. */
@@ -304,14 +316,14 @@ async function answerForRun(
   $: EngineInterface,
   e: { agent_id?: string; tool_name: string; tool_input: unknown }
 ): Promise<{ decision: { behavior: 'allow' } | { behavior: 'deny'; message: string } } | null> {
-  const verdict = await guardResponsibility($, { agentId: e.agent_id, tool: e.tool_name, input: e.tool_input });
-  if (verdict === null) {
+  const judged = await guardResponsibility($, { agentId: e.agent_id, tool: e.tool_name, input: e.tool_input });
+  if (judged === null) {
     return null;
   }
+  const { verdict, run } = judged;
   if (verdict !== 'engine' && verdict.decision === 'deny') {
     return { decision: { behavior: 'deny', message: verdict.reason ?? NEEDS_A_PERSON } };
   }
-  const run = e.agent_id === undefined ? undefined : await runOfAgent($, e.agent_id, await placedRuns($), await read($, guard));
   // The heartbeat's own jobs run in its tab, as they always have: their dialogs are the operator's to answer.
   if (!run?.policy.answersDialogs) {
     return null;
@@ -353,9 +365,9 @@ export function registerGuard(on: On): void {
     const parent = typeof e.parentAgentId === 'string' ? e.parentAgentId : undefined;
     const child = typeof result === 'object' && result !== null && 'agentId' in result ? String(result.agentId) : undefined;
     if (parent && child && child !== parent) {
-      const owner = (await runOfAgent($, parent, await placedRuns($), await read($, guard)))?.agentId;
+      const owner = (await runOfAgent($, parent, await placedRuns($), await guardState($)))?.agentId;
       if (owner !== undefined) {
-        await update($, guard, (current) => ({ ...current, lineage: { ...current.lineage, [child]: owner } }));
+        await rememberLineage($, child, owner);
       }
     }
     return result;
@@ -370,21 +382,10 @@ export function registerGuard(on: On): void {
   on('tool.call', { tool: /setup_worktree$/ }, async ($, e, next) => {
     const result = await next(e);
     const path = e.tool === agentTool($.plugin.name, 'setup_worktree') ? worktreePathIn(result) : null;
-    const run = path && e.agentId !== undefined ? await runOfAgent($, e.agentId, await placedRuns($), await read($, guard)) : undefined;
+    const run = path && e.agentId !== undefined ? await runOfAgent($, e.agentId, await placedRuns($), await guardState($)) : undefined;
     const owner = run?.agentId;
-    if (path && run && owner !== undefined) {
-      noteWorktree(owner, path);
-      await update($, tab, (current) => ({
-        ...current,
-        answer: current.answer
-          ? {
-              ...current.answer,
-              runs: current.answer.runs.map((item) =>
-                item.id === run.id ? { ...item, policy: { ...item.policy, worktrees: [...item.policy.worktrees, path] } } : item
-              )
-            }
-          : current.answer
-      }));
+    if (path && owner !== undefined) {
+      await noteWorktree($, owner, path);
     }
     return result;
   }).catch(($, e, next) => next(e));
@@ -395,7 +396,7 @@ export function registerGuard(on: On): void {
   // Every run is held to its policy by the guard; a call it hands on, and anyone else's, keeps the engine's own check.
   // A failure here leaves the call to that check.
   on('tool.check', async ($, e, next) => {
-    const verdict = await guardResponsibility($, e);
-    return verdict && verdict !== 'engine' ? verdict : next(e);
+    const judged = await guardResponsibility($, e);
+    return judged && judged.verdict !== 'engine' ? judged.verdict : next(e);
   }).catch(($, e, next) => next(e));
 }

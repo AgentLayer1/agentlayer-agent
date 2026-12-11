@@ -180,7 +180,23 @@ export interface Answer {
   nextAt: string;
 }
 
-/** The runner tab's own session state: the token its process runs by, what it is now, and the tick's last answer. */
+/** A run's end, waiting for the next tick: its agent, why it ended, and the report it handed back. */
+export interface Ended {
+  agentId: string;
+  reason: string;
+  answer: string;
+}
+
+/** A worktree a run made, sent with each tick until the tick's answer holds it in the run's policy. */
+export interface Worktree {
+  agentId: string;
+  path: string;
+}
+
+/**
+ * The runner tab's own session state: the token its process runs by, what it is now, the tick's last answer, and what
+ * waits for the next tick.
+ */
 export interface RunnerTab {
   /** The token this process is the runner by, kept across a module reload; '' before /heartbeat. */
   token: string;
@@ -189,6 +205,10 @@ export interface RunnerTab {
   answer: Answer | null;
   /** When the last pulse ran, epoch ms, so the band redraws each minute. */
   pulsedAt: number;
+  ends: Ended[];
+  /** The report each run's agent handed back, by its agent, until its end is recorded. */
+  handbacks: Record<string, string>;
+  worktrees: Worktree[];
 }
 
 /** What the guard remembers of the runs' agents: each agent a run started, and the agents of runs that ended. */
