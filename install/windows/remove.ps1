@@ -45,14 +45,16 @@ function Stop-FootprintFailed {
 }
 
 # What can't be checked from here (Xcode's list, or every step once the plugin's folder is gone) ticks when the user
-# presses Enter on its shown card: they're saying it's done.
+# presses Enter on its shown card: they're saying it's done. A list that fails while the plugin is still there (a file
+# left half-edited) never ticks.
 function Test-Removed($Item) {
-  $found = if ($Item.removal.kind -eq 'manual') { $null } else { Get-Footprint @("--id=$($Item.id)") -Quiet }
-  if ($null -eq $found) {
+  if ($Item.removal.kind -eq 'manual' -or -not (Test-Path $Script:FootprintCli)) {
     if ($Script:RemovalShown -ne $Item.id) { $Script:Detail = "can't be checked from here"; return $false }
     $Script:Detail = 'done by you'
     return $true
   }
+  $found = Get-Footprint @("--id=$($Item.id)") -Quiet
+  if ($null -eq $found) { $Script:Detail = "the list can't read it now: check the file you edited"; return $false }
   if (@($found.items).Count) { $Script:Detail = 'still there'; return $false }
   $Script:Detail = 'gone'
   $true

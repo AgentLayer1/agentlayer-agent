@@ -1493,6 +1493,13 @@ describe('seeing what AgentLayer changed, and removing it', () => {
     }
   );
 
+  test.concurrent('a step that leaves its file unreadable never ticks as done', async () => {
+    const { made, installed } = withAgents('Ada');
+    const run = await guide(made, ['--uninstall'], '3t\nss', { STUB_SHELL_DOES: `echo '{' > '${installed}'` });
+    expect(run.out).not.toContain('done by you');
+    expect(run.out).toContain("the list can't read it now: check the file you edited");
+  });
+
   test.concurrent('with no plugin copy to ask, it points at the docs instead', async () => {
     const made = machine();
     everything(made);

@@ -59,16 +59,21 @@ al_read_record() {
 }
 
 # What can't be checked from here (Xcode's list, or every step once the plugin's folder is gone) ticks when the user
-# presses Enter on its shown card: they're saying it's done.
+# presses Enter on its shown card: they're saying it's done. A list that fails while the plugin is still there (a file
+# left half-edited) never ticks.
 check_removal() {
   local out
-  if [[ $AL_RM_KIND == manual ]] || ! out=$(al_footprint --steps "--id=$AL_RM_ID" 2>/dev/null); then
+  if [[ $AL_RM_KIND == manual || ! -f $AL_FOOTPRINT ]]; then
     if [[ $AL_RM_SHOWN != "$AL_RM_ID" ]]; then
       AL_DETAIL="can't be checked from here"
       return 1
     fi
     AL_DETAIL="done by you"
     return 0
+  fi
+  if ! out=$(al_footprint --steps "--id=$AL_RM_ID" 2>/dev/null); then
+    AL_DETAIL="the list can't read it now: check the file you edited"
+    return 1
   fi
   if [[ $'\n'$out == *$'\nitem\t'* ]]; then
     AL_DETAIL="still there"
