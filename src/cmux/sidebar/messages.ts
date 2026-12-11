@@ -1,4 +1,5 @@
 import type { CardBadge, HostSection, SectionCard } from 'cmux-custom-manager/sections';
+import { SIDEBAR_MARK } from '../../../mods/heartbeat/contract';
 import { isShown } from '../../messages/choices';
 import { SCHEMA, type HomeEntry, type NoteItem, type ProposalItem } from './data';
 import { clock, dayTitle } from './days';
@@ -120,8 +121,9 @@ export interface TappedButton {
 
 /**
  * A card's buttons, each typing its command where `typingTarget` finds a tab at the tap: the runner's, else an idle
- * Claude session in the home. With neither, the tap copies the CLI's equivalent and says so under the row. `lead` heads
- * the row.
+ * Claude session in the home. The typed command ends with the sidebar's mark, so the mod runs it even after a draft
+ * and never takes prose ending in one for it. With neither, the tap copies the CLI's equivalent and says so under the
+ * row. `lead` heads the row.
  */
 export const heartbeatActions = (
   entry: HomeEntry,
@@ -136,7 +138,7 @@ export const heartbeatActions = (
       cmux('surface.send_text', {
         surface_id: target.surfaceId,
         workspace_id: target.workspaceId,
-        text: `${button.command()}\n`
+        text: `${button.command()} ${SIDEBAR_MARK}\n`
       });
       return;
     }

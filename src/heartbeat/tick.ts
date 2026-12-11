@@ -12,7 +12,7 @@ import { KINDS, kindOf } from '@/responsibilities/kinds';
 import { dayOf, jobOf, readBook, updateBook, withJob, type JobBook } from '@/responsibilities/ledger';
 import { cachedRoots, loadAll, type Roots } from '@/responsibilities/load';
 import { SHELL, type Policy, type ResponsibilityState, type Run } from '@/responsibilities/rules';
-import { briefOf, feedsProposals, runnerAgentOf } from '@/responsibilities/runner';
+import { briefOf, feedsProposals, runnerAgentOf, type RunEvents } from '@/responsibilities/runner';
 import type { Agreement } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
 import { tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
@@ -32,14 +32,14 @@ import {
   cardEnded,
   dayIn,
   decide,
-  fromLiveRunner,
+  releaseClaim,
   type DecideInput,
   type Effect,
   type Seen,
   type Start
 } from './decide';
 import { healthOf } from './health';
-import { consumeEvents, inboxCounts, readInbox, type InboxEntry, type TriggerEvent } from './inbox';
+import { consumeEvents, inboxCounts, readInbox, type InboxEntry } from './inbox';
 import { refreshedAtNow, refreshNow } from './refresh';
 import { addBrainCards } from './tidy';
 import { buildView, readRunner, readView, runnerLive, writeView, type HeartbeatView } from './view';
@@ -138,7 +138,7 @@ const pathsNamed = (book: JobBook, seen: Seen | undefined): ReadonlySet<string> 
     ].filter((path) => existsSync(path))
   );
 
-type Base = Omit<DecideInput, 'book' | 'events' | 'tasksFingerprint' | 'existingPaths'>;
+type Base = Omit<DecideInput, 'book' | 'events' | 'runner' | 'tasksFingerprint' | 'existingPaths'>;
 
 const agreementsIn = (roots: Roots): Agreement[] =>
   loadAll(roots).flatMap((item) => (item.kind === 'valid' ? [item.agreement] : []));
@@ -149,7 +149,6 @@ const gather = async (now: Date, seen: Seen | undefined): Promise<Base> => {
   const notes = readNotes();
   return {
     agreements: agreementsIn(await cachedRoots()),
-    runner: runner ? { live: runnerLive(runner, now), token: runner.token, beatAt: runner.beatAt } : null,
     ...(seen ? { seen } : {}),
     lastUseAt: lastUseOf(now, runner?.session),
     refresh: { refreshedAt: refresh.refreshedAt, why: refresh.why },
@@ -187,15 +186,10 @@ const workingFolders = (): string[] => [
   ...workRootsOf(FOLDERS.HOME, readMergedSettings(FOLDERS.HOME).merged)
 ];
 
-const agreementRun = (
-  agreement: Agreement,
-  state: ResponsibilityState,
-  build: BuildContext,
-  event: TriggerEvent | undefined
-): RunShape => {
+const agreementRun = (agreement: Agreement, state: ResponsibilityState, build: BuildContext, raised: RunEvents): RunShape => {
   const agent = runnerAgentOf(agreement, build.plugin, build.pluginTools, state.worktrees ?? []);
   const feed = feedsProposals(agreement) ? { sessions: build.sessions, workspaces: [...build.workspaces] } : undefined;
-  const brief = briefOf(agreement, state, build.now, feed, event);
+  const brief = briefOf(agreement, state, build.now, feed, raised);
   return {
     agent: {
       type: `${build.plugin}:${agent.agentName}`,
@@ -263,7 +257,7 @@ const shapeOf = (
   }
   return kindOf(agreement).kind === KINDS.scout.kind
     ? scoutRun(build)
-    : { shape: agreementRun(agreement, state, build, start.event) };
+    : { shape: agreementRun(agreement, state, build, { events: start.events ?? [], dropped: start.dropped }) };
 };
 
 // Each start becomes the run the runner spawns: its agent, its brief and the policy its guard holds it to.
@@ -279,6 +273,7 @@ const buildRun = (
         run: {
           id: start.runId,
           job: start.job,
+          kind: start.kind,
           trigger: start.trigger,
           startedAt: start.startedAt,
           deadlineAt: start.deadlineAt,
@@ -309,15 +304,15 @@ interface Locked {
   readonly lenses: readonly string[];
 }
 
-/** A card job's card, posted after the book's lock, and the closing line its run is recorded by. */
+/** A card job's card, posted after the book's lock: the closing line its claim ends with, or null when it failed. */
 interface Posted {
   readonly job: string;
   readonly runId: string;
-  readonly answer: string;
+  readonly answer: string | null;
 }
 
 const postCards = (effects: readonly Effect[], byName: ReadonlyMap<string, Agreement>, now: Date): Posted[] =>
-  effects.flatMap((item) => {
+  effects.flatMap((item): Posted[] => {
     const agreement = item.kind === 'card' ? byName.get(item.job) : undefined;
     if (item.kind !== 'card' || !agreement) {
       return [];
@@ -325,8 +320,8 @@ const postCards = (effects: readonly Effect[], byName: ReadonlyMap<string, Agree
     try {
       return [{ job: item.job, runId: item.runId, answer: postRoutineCard(agreement, now) }];
     } catch (error) {
-      heartbeatLog.warn(`${item.job}: its card wasn't posted: ${String(error)}`);
-      return [];
+      heartbeatLog.warn(`${item.job}: its card wasn't posted, so the next tick tries again: ${String(error)}`);
+      return [{ job: item.job, runId: item.runId, answer: null }];
     }
   });
 
@@ -350,7 +345,7 @@ const applyStatuses = async (effects: readonly Effect[]): Promise<void> => {
 const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, deps: TickDeps): Promise<JobBook> => {
   const { entries, input } = locked;
   const effects = posted.reduce<readonly Effect[]>(
-    (acc, card) => cardEnded(input, locked.book, card.job, card.runId, card.answer, acc).effects,
+    (acc, card) => (card.answer === null ? acc : cardEnded(input, locked.book, card.job, card.runId, card.answer, acc).effects),
     locked.effects
   );
   const files = new Set(effects.flatMap((item) => (item.kind === 'consume' ? item.files : [])));
@@ -401,7 +396,10 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
     written.length || alerts || posted.length
       ? updateBook((current) => {
           const carded = posted.reduce(
-            (next, card) => cardEnded(input, next, card.job, card.runId, card.answer).book,
+            (next, card) =>
+              card.answer === null
+                ? releaseClaim(next, card.job, card.runId)
+                : cardEnded(input, next, card.job, card.runId, card.answer).book,
             current
           );
           const withReports = written.reduce(
@@ -454,9 +452,15 @@ export const viewNow = async (now: Date, tickedAt: string, known?: ViewKnown): P
   });
 };
 
+const runnerSeen = (now: Date): DecideInput['runner'] => {
+  const runner = readRunner();
+  return runner ? { live: runnerLive(runner, now), token: runner.token, beatAt: runner.beatAt } : null;
+};
+
 /**
  * One heartbeat: read the inbox, decide, start what the live runner may run, apply what needs no model, and write the
  * book and the view. Safe to call any number of times, from cron or from the runner's tab; the book's lock serialises it.
+ * Everything slow happens outside that lock: the inbox read, the sessions and tools a run is built from, and the effects.
  */
 export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = new Date()): Promise<Answer> => {
   if (!existsSync(FILES.LAYOUT)) {
@@ -466,21 +470,22 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
   const byName = new Map(base.agreements.map((agreement) => [agreement.name, agreement]));
   const first = readBook();
   const before = readView();
-  // Only the live runner's tick starts runs, so only it pays for what building one reads: the open sessions and the tools.
-  const fromRunner = fromLiveRunner(base.runner, seen);
-  const sessions = fromRunner ? await recentSessions() : '';
-  const fingerprint = fromRunner ? tasksFingerprint(now, sessions) : null;
+  // Only a tick carrying what a runner saw can start runs, so only it pays for what building one reads: the open sessions
+  // and the tools. Whether it is the live runner's is judged under the lock.
+  const sessions = seen ? await recentSessions() : '';
+  const fingerprint = seen ? tasksFingerprint(now, sessions) : null;
   const build: BuildContext = {
     now,
     sessions,
     workspaces: seen?.workspaces ?? [],
     plugin: pluginName(),
-    pluginTools: await pluginToolNames(fromRunner)
+    pluginTools: await pluginToolNames(seen !== undefined)
   };
+  const entries = readInbox({ limit: INBOX_BATCH });
   const locked = updateBook((book): { next: JobBook; result: Locked } => {
-    const entries = readInbox({ limit: INBOX_BATCH });
     const input: DecideInput = {
       ...base,
+      runner: runnerSeen(now),
       book,
       events: entries,
       tasksFingerprint: fingerprint,
@@ -526,7 +531,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
   if (JSON.stringify(book) !== JSON.stringify(first) || healthOf(before, now) !== healthOf(view, now)) {
     deps.redraw(FOLDERS.HOME);
   }
-  const token = base.runner?.token;
+  const token = locked.input.runner?.token;
   return {
     runner: locked.runner,
     runs: locked.runner

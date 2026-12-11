@@ -111,6 +111,15 @@ describe('the inbox', () => {
     consumeEvents(first);
     expect(readInbox({ limit: 2, folder: inbox }).map(({ event }) => event.id)).toEqual(['a']);
   });
+
+  test('the limit counts the files it examines, rejects included, so a flood of bad files waits for later reads', () => {
+    const inbox = inboxIn('flood');
+    Array.from({ length: 105 }, (_, i) => drop(inbox, `broken-${i}.json`, '{', new Date(Date.UTC(2026, 11, 11, 12, 0, i))));
+    drop(inbox, 'late.json', JSON.stringify({ ...EVENT, id: 'late' }), new Date(Date.UTC(2026, 11, 11, 13)));
+    expect(readInbox({ limit: 100, folder: inbox })).toEqual([]);
+    expect(readdirSync(join(inbox, 'rejected')).filter((name) => name.endsWith('.json'))).toHaveLength(100);
+    expect(readInbox({ limit: 100, folder: inbox }).map(({ event }) => event.id)).toEqual(['late']);
+  });
 });
 
 describe('heartbeat emit', () => {

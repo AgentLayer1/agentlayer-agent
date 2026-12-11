@@ -54,6 +54,7 @@ const agreementPolicy = (overrides: Partial<Policy> = {}): Policy => ({
 const runFor = (fields: Partial<Run> = {}): Run => ({
   id: 'my-prs-1',
   job: 'my-prs',
+  kind: 'agent',
   trigger: 'schedule',
   startedAt: iso(NOW),
   deadlineAt: iso(NOW + 15 * MINUTE),
@@ -214,7 +215,7 @@ describe('messages', () => {
 
   test('a decision typed after a half-written prompt runs, never reaches the model, and gives the draft back', async ($, on) => {
     const { host, submitted, filled } = heartbeatHost(on);
-    const result = await $.prompt.submit({ text: 'hello there/message dismiss p-2' });
+    const result = await $.prompt.submit({ text: 'hello there/message dismiss p-2 --from=cmux' });
     await host.clock.settle();
     expect(result).toEqual({ drop: 'ran messages decide dismiss p-2' });
     expect(submitted).toEqual([]);
@@ -225,7 +226,7 @@ describe('messages', () => {
     const { host, filled } = heartbeatHost(on);
     await run($, 'message', 'start p-1 --workspace=W-9');
     expect(host.argv.at(-1)?.slice(2)).toEqual(['messages', 'decide', 'start', 'p-1', '--workspace=W-9']);
-    await $.prompt.submit({ text: 'half a thought/message start p-2 --workspace=W-3' });
+    await $.prompt.submit({ text: 'half a thought/message start p-2 --workspace=W-3 --from=cmux' });
     await host.clock.settle();
     expect(host.argv.at(-1)?.slice(2)).toEqual(['messages', 'decide', 'start', 'p-2', '--workspace=W-3']);
     expect(filled).toEqual(['half a thought']);
@@ -390,7 +391,7 @@ const NOTE_ADD = `mcp__plugin_${PLUGIN}_${AGENT}__note_add` as const;
 
   test('a note the sidebar decided after a half-written prompt runs, never reaches the model, and gives the draft back', async ($, on) => {
     const { host, submitted, filled } = heartbeatHost(on);
-    const result = await $.prompt.submit({ text: 'half a thought/message start n-3 --workspace=W-2' });
+    const result = await $.prompt.submit({ text: 'half a thought/message start n-3 --workspace=W-2 --from=cmux' });
     await host.clock.settle();
     expect(result && 'drop' in result, 'answered here, not sent on').toBe(true);
     expect(host.argv.at(-1)?.slice(2)).toEqual(['messages', 'decide', 'start', 'n-3', '--workspace=W-2']);
@@ -652,9 +653,9 @@ describe('the runner', () => {
     const { host, submitted, filled } = heartbeatHost(on);
     await start($, host);
     const drafts = [
-      ['half a thought/heartbeat run pr-reviews', 'ran responsibility run pr-reviews', 'half a thought'],
-      ['about acme /heartbeat pause pr-reviews', 'ran responsibility pause pr-reviews', 'about acme'],
-      ['and then/heartbeat resume pr-replies', 'ran responsibility resume pr-replies', 'and then']
+      ['half a thought/heartbeat run pr-reviews --from=cmux', 'ran responsibility run pr-reviews', 'half a thought'],
+      ['about acme /heartbeat pause pr-reviews --from=cmux', 'ran responsibility pause pr-reviews', 'about acme'],
+      ['and then/heartbeat resume pr-replies --from=cmux', 'ran responsibility resume pr-replies', 'and then']
     ] as const;
     const results = await drafts.reduce<Promise<unknown[]>>(async (done, [text]) => {
       const before = await done;
@@ -666,6 +667,41 @@ describe('the runner', () => {
     expect(filled).toEqual(drafts.map(([, , draft]) => draft));
     expect(submitted).toEqual([]);
     expect(cliCalls(host)).toEqual(['responsibility run pr-reviews', 'responsibility pause pr-reviews', 'responsibility resume pr-replies']);
+  });
+
+  test("prose ending in a /heartbeat or /message command, without the sidebar's mark, reaches the model untouched", async ($, on) => {
+    const { host, submitted, filled } = heartbeatHost(on);
+    await start($, host);
+    const prose = [
+      'Explain /heartbeat pause reviews',
+      'what happens on /heartbeat run pr-reviews',
+      'tell me about /message start p-1',
+      'and /message dismiss n-2 --workspace=W-1',
+      'Explain /heartbeat pause reviews --from=cmux and more'
+    ];
+    await prose.reduce<Promise<void>>(async (done, text) => {
+      await done;
+      await $.prompt.submit({ text });
+    }, Promise.resolve());
+    await host.clock.settle();
+    expect(submitted).toEqual(prose);
+    expect(cliCalls(host)).toEqual([]);
+    expect(filled).toEqual([]);
+  });
+
+  test('a command typed on its own runs with or without the sidebar\'s mark, which it takes and ignores', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    expect((await run($, 'heartbeat', 'pause pr-reviews --from=cmux')).text).toBe('ran responsibility pause pr-reviews');
+    expect((await run($, 'heartbeat', 'pause pr-reviews')).text).toBe('ran responsibility pause pr-reviews');
+    await run($, 'message', 'start p-1 --workspace=W-9 --from=cmux');
+    await run($, 'message', 'later p-2 --from=cmux');
+    expect(cliCalls(host)).toEqual([
+      'responsibility pause pr-reviews',
+      'responsibility pause pr-reviews',
+      'messages decide start p-1 --workspace=W-9',
+      'messages decide later p-2'
+    ]);
   });
 
   test('a /heartbeat in the middle of a prompt, with no job, or ending on now or scout, reaches the model untouched', async ($, on) => {
@@ -749,6 +785,42 @@ describe('the runner', () => {
 
   test("the dashboard's link holds a home path with a space", () => {
     expect(dashboardLink('/Users/ada/My Agents/Nova')).toBe('file:///Users/ada/My%20Agents/Nova/dashboard.html#heartbeats');
+  });
+
+  test("a takeover between the tick's answer and the spawn spawns nothing, and the tab stands down", async ($, on) => {
+    const { host } = heartbeatHost(on);
+    host.folders.push(...FOLDERS);
+    // Another tab takes the lock while this tab's tick is out, so the answer comes back for a runner it no longer is.
+    host.tick = () => {
+      foreignLock(host, 0);
+      return { runner: true, runs: [runFor()], nextAt: iso(host.clock.now() + 5 * MINUTE) };
+    };
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    expect(host.ticks, 'the tick ran').toHaveLength(1);
+    expect(host.spawned).toEqual([]);
+    expect(host.toasts).toEqual(['This tab is no longer the heartbeat runner: another tab took the lock.']);
+    expect(lockIn(host).token, 'the new runner keeps its lock').toBe('session-7@other');
+  });
+
+  test("a card's claim is no run of this tab's: it is never spawned or held as one", async ($, on) => {
+    const claim = runFor({
+      id: 'digest-lz8k',
+      job: 'digest',
+      kind: 'card',
+      runner: '',
+      agent: { type: '' },
+      prompt: undefined,
+      policy: { tools: [], shell: 'none', commands: [], writes: [], grants: [], worktrees: [], answersDialogs: false }
+    });
+    const dropped: unknown[] = [];
+    expect(parseAnswer(JSON.stringify({ runner: true, runs: [claim], nextAt: iso(NOW) }), (item) => dropped.push(item))?.runs).toEqual([]);
+    expect(dropped).toEqual([claim]);
+    const { host } = await runner($, on, [claim, runFor()]);
+    await host.clock.advance(MINUTE);
+    expect(host.spawned.map((item) => item.description)).toEqual([RUN_AGENT]);
+    expect(host.ticks.at(-1)?.attached).toEqual([{ runId: 'my-prs-1', agentId: RUN_AGENT }]);
   });
 
   test("a run in the tick's answer that doesn't read is left out and handed back to be logged", () => {
@@ -862,6 +934,18 @@ describe('the guard', () => {
     await host.clock.advance(MINUTE);
     expect(host.ticks.at(-1)?.worktrees).toEqual([]);
     expect(await check($, 'Write', { file_path: `${tree}/src/app.ts` })).toMatchObject({ decision: 'allow' });
+  });
+
+  test('a run past its deadline is refused as timed out at its next call, though the last answer still holds it', async ($, on) => {
+    on('classic.PermissionRequest', () => ({}));
+    const { host } = await runner($, on);
+    await host.clock.advance(14 * MINUTE);
+    expect(await check($, 'Read', { file_path: USER_FILE }), 'inside its deadline').toMatchObject({ decision: 'allow' });
+    // Cron ends it at the deadline; this tab's answer, which the fake CLI never drops, still carries it.
+    await host.clock.advance(2 * MINUTE);
+    expect(await check($, 'Read', { file_path: USER_FILE })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('timed out') });
+    const dialog = await $.classic.PermissionRequest({ agent_id: RUN_AGENT, tool_name: 'Bash', tool_input: { command: 'bun test' } });
+    expect(dialog?.decision?.behavior, 'its dialogs too').toBe('deny');
   });
 
   test('a look at the lock caught mid-write looks again before a run is refused', async ($, on) => {

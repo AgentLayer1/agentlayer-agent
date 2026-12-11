@@ -159,10 +159,14 @@ export interface AgentDef {
   omitClaudeMd?: boolean;
 }
 
+/** A job's kind, as `JobKind['kind']` in src/responsibilities/kinds.ts names it. */
+export type RunKind = 'agent' | 'tasks' | 'scout' | 'card' | 'brain';
+
 /** One run the tick handed this runner: its agent, its brief until an agent took it, and its policy. */
 export interface Run {
   id: string;
   job: string;
+  kind: RunKind;
   trigger: string;
   startedAt: string;
   deadlineAt: string;

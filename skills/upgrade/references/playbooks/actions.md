@@ -111,6 +111,10 @@ run the upgrade again once it ends; cut off passes `cutOffRunning: true`, and th
 the job book as idle, its last line `error: cut off by the 1.4.0 upgrade`. Without that option a
 running job makes the script answer `ok: false` naming it, having changed nothing.
 
+Sessions open during the upgrade still run the old capture hook, which can write the old capture
+queue after the move. Once it's done, tell the operator to restart their open sessions, and run the
+upgrade again if its report lists a conflict naming `.state/capture-pending…jsonl`.
+
 Then ask once whether to prune old upgrade backups, keeping the newest 10 folders in
 `.state/updates/`. This run makes a backup of its own first, which takes one of the 10, so count
 from the tenth folder. Count what it would free, so the question carries the numbers:

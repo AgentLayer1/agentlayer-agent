@@ -18,7 +18,7 @@ export type Health = (typeof HEALTH)[keyof typeof HEALTH];
 export interface HealthInput {
   readonly tickedAt: string;
   readonly runner: { readonly beatAt: string } | null;
-  /** When the runner was turned off on purpose, until a runner ticks again. */
+  /** Set only while the last tick was the runner's own before it was turned off on purpose. */
   readonly offAt?: string;
 }
 
@@ -26,9 +26,9 @@ export interface HealthInput {
 export const beating = (beatAt: string, now: Date | number): boolean => Number(now) - Date.parse(beatAt) <= LIVE_MS;
 
 /**
- * The heartbeat's health, derived the same way by every reader: off with no view (or one no tick wrote), or once the
- * runner was turned off and nothing ticked a minute later; stopped once its last tick is `TICK_STALE_MS` old; no runner
- * while it ticks without a live runner tab; live otherwise.
+ * The heartbeat's health, derived the same way by every reader: off with no view (or one no tick wrote), or while the
+ * last tick was the runner's before a deliberate off; stopped once its last tick is `TICK_STALE_MS` old; no runner while
+ * it ticks without a live runner tab; live otherwise.
  */
 export const healthOf = (view: HealthInput | null, now: Date | number): Health => {
   // The same numbers as LIVE_MS and TICK_STALE_MS, written here so the function stands alone; a test holds them equal.
@@ -36,15 +36,10 @@ export const healthOf = (view: HealthInput | null, now: Date | number): Health =
   const beatMs = 3 * minute;
   const tickMs = 7 * minute;
   const nowMs = Number(now);
-  if (!view?.tickedAt) {
+  if (!view?.tickedAt || view.offAt) {
     return 'off';
   }
-  const tickedMs = Date.parse(view.tickedAt);
-  const stale = !(nowMs - tickedMs <= tickMs);
-  if (view.offAt && (stale || tickedMs - Date.parse(view.offAt) < minute)) {
-    return 'off';
-  }
-  if (stale) {
+  if (!(nowMs - Date.parse(view.tickedAt) <= tickMs)) {
     return 'stopped';
   }
   return view.runner && nowMs - Date.parse(view.runner.beatAt) <= beatMs ? 'live' : 'no-runner';

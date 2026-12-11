@@ -428,6 +428,20 @@ var shownHealth = (entry) => {
   return entry.heartbeat && health === HEALTH.live ? "gone" : health;
 };
 
+// mods/heartbeat/contract.ts
+var MINUTE_MS2 = 60000;
+var LIVE_MS2 = 3 * MINUTE_MS2;
+var TICK_STALE_MS2 = 7 * MINUTE_MS2;
+var SIDEBAR_MARK = "--from=cmux";
+var liveWords = (running, next, now, clock) => {
+  const [first] = next;
+  return [
+    ...running.length ? running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS2))}m`) : ["idle"],
+    ...first ? [`next ${first.job} ${clock(first.at)}`] : []
+  ];
+};
+var EVERY_RANGE = { min: 5, max: 24 * 60 };
+
 // src/messages/choices.ts
 var isShown = (laterUntil, nowMs) => laterUntil === "" || Date.parse(laterUntil) <= nowMs;
 
@@ -861,7 +875,7 @@ var heartbeatActions = (entry, buttons, { lead = [] } = {}) => {
       cmux("surface.send_text", {
         surface_id: target.surfaceId,
         workspace_id: target.workspaceId,
-        text: `${button.command()}
+        text: `${button.command()} ${SIDEBAR_MARK}
 `
       });
       return;
@@ -1220,19 +1234,6 @@ var reportsBody = (entry) => {
     ] : []
   ]);
 };
-
-// mods/heartbeat/contract.ts
-var MINUTE_MS2 = 60000;
-var LIVE_MS2 = 3 * MINUTE_MS2;
-var TICK_STALE_MS2 = 7 * MINUTE_MS2;
-var liveWords = (running, next, now, clock) => {
-  const [first] = next;
-  return [
-    ...running.length ? running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS2))}m`) : ["idle"],
-    ...first ? [`next ${first.job} ${clock(first.at)}`] : []
-  ];
-};
-var EVERY_RANGE = { min: 5, max: 24 * 60 };
 
 // mods/shared/lanes.ts
 var GROUP = {

@@ -1018,7 +1018,7 @@ describe('renderDashboardHtml', () => {
         state: 'waiting',
         waitingOn: 'your push of 9284312',
         waitingSince: '2026-06-11T01:30:00Z',
-        history: [{ at: '2026-06-11T01:30:00Z', outcome: 'waiting', line: 'your push of 9284312', report: 'reports/responsibilities/pr-replies.md' }]
+        history: [{ at: '2026-06-11T01:30:00Z', outcome: 'waiting', line: 'your push of 9284312', report: '/home/ada/reports/responsibilities/pr-replies.md' }]
       },
       '2026-06-11',
       '2026-06-11T04:30:00Z'
@@ -1073,7 +1073,7 @@ describe('renderDashboardHtml', () => {
     expect(jobs).toContain('waiting on your push of 9284312 since 09:30');
     expect(jobs).toContain('next 12:30');
     expect(jobs, "a job's open card keeps its detail").toContain('<code class="accent">github_review_draft</code>');
-    expect(jobs).toContain('reports%2Fresponsibilities%2Fpr-replies.md">report</a>');
+    expect(jobs, "a run's report by its own absolute path").toContain('%2Fhome%2Fada%2Freports%2Fresponsibilities%2Fpr-replies.md">report</a>');
     const off = jobs.indexOf('<h3 class="group">Off · 1</h3>');
     expect(off, 'a proposed job stands under Off').toBeGreaterThan(jobs.indexOf('<h3 class="group">On · 1</h3>'));
     expect(jobs.indexOf('<span class="lanechip tone-quiet">available</span>')).toBeGreaterThan(off);

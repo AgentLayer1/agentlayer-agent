@@ -372,8 +372,20 @@ async function tickNow($: EngineInterface, now: number, off = false): Promise<An
 const isRunAgent = (plugin: string, run: Run, agent: AgentInfo): boolean =>
   agent.description === `${run.job} · ${run.id}` && agent.type === run.agent.type && (agent.spawnedBy === undefined || agent.spawnedBy === plugin);
 
+// A takeover can land between the tick's answer and a spawn, so the lock is looked at once more right before each.
+async function mayStillSpawn($: EngineInterface): Promise<boolean> {
+  if ((await roleOf($)) !== ROLE.runner) {
+    return false;
+  }
+  if (await lockIsOurs($)) {
+    return true;
+  }
+  await standDown($, 'This tab is no longer the heartbeat runner: another tab took the lock.');
+  return false;
+}
+
 async function spawnAgent($: EngineInterface, run: Run): Promise<string | undefined> {
-  if (!run.prompt) {
+  if (!run.prompt || !(await mayStillSpawn($))) {
     return undefined;
   }
   const spec = run.agent.register;

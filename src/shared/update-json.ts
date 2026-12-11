@@ -1,12 +1,14 @@
 import { isRecord } from '@/shared/json-block';
 import { invalidJson, writeJsonAtomic } from '@/shared/utils';
 import { randomUUID } from 'node:crypto';
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-// A lease is held for milliseconds, and never waits on another's longer than WAIT_MS, so one untouched this long belongs to
-// a process that died holding it.
-const STALE_MS = 15_000;
+// A lease names its holder's pid and is never taken while that process lives. A reused pid could keep a dead holder's
+// lease forever, so one this old is taken anyway; a holder still alive then finds it lost before writing, and throws.
+const CEILING_MS = 10 * 60_000;
+// Older code's leases carry no pid, and its holders kept them for milliseconds.
+const PIDLESS_STALE_MS = 15_000;
 const WAIT_MS = 2_000;
 const RETRY_MS = 10;
 
@@ -22,65 +24,7 @@ const sleep = (ms: number): void => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
-const isTaken = (error: unknown): boolean => error instanceof Error && 'code' in error && error.code === 'EEXIST';
-
-const create = (lock: string, token: string): boolean => {
-  try {
-    writeFileSync(lock, token, { flag: 'wx' });
-    return true;
-  } catch (error) {
-    if (isTaken(error)) {
-      return false;
-    }
-    throw error;
-  }
-};
-
-// Moved aside before it's removed, so of two processes that both saw it stale, neither removes a lease taken since.
-const clearStale = (lock: string, staleIno: number): void => {
-  const aside = `${lock}.${randomUUID()}.stale`;
-  try {
-    renameSync(lock, aside);
-  } catch {
-    return;
-  }
-  if (statSync(aside, { throwIfNoEntry: false })?.ino !== staleIno) {
-    try {
-      linkSync(aside, lock);
-    } catch {
-      // A third process holds the lock now; the lease moved aside is already lost.
-    }
-  }
-  rmSync(aside, { force: true });
-};
-
-const acquire = (path: string, lock: string, token: string, deadline: number): void => {
-  if (create(lock, token)) {
-    return;
-  }
-  const held = statSync(lock, { throwIfNoEntry: false });
-  const age = held ? Date.now() - held.mtimeMs : 0;
-  if (held && age >= STALE_MS) {
-    clearStale(lock, held.ino);
-  } else if (Date.now() >= deadline) {
-    throw new Error(
-      `${path} is busy: another process has held ${lock} for ${Math.round(age / 1000)}s. Try again; if nothing else is running, remove the lock.`
-    );
-  } else {
-    sleep(RETRY_MS + Math.floor(Math.random() * RETRY_MS));
-  }
-  acquire(path, lock, token, deadline);
-};
-
-const release = (lock: string, token: string): void => {
-  try {
-    if (readFileSync(lock, 'utf-8') === token) {
-      rmSync(lock, { force: true });
-    }
-  } catch {
-    // Already gone: taken over as stale after this process held it too long.
-  }
-};
+const codeOf = (error: unknown): unknown => (error instanceof Error && 'code' in error ? error.code : undefined);
 
 const readText = (path: string): string | null => {
   try {
@@ -90,8 +34,71 @@ const readText = (path: string): string | null => {
   }
 };
 
-// A missing file reads as undefined; one that isn't a JSON object throws, so it is never written over.
-const readData = (path: string): unknown => {
+const create = (lock: string, lease: string): boolean => {
+  try {
+    writeFileSync(lock, lease, { flag: 'wx' });
+    return true;
+  } catch (error) {
+    if (codeOf(error) === 'EEXIST') {
+      return false;
+    }
+    throw error;
+  }
+};
+
+const holderOf = (lease: string): number | null => {
+  const pid = Number(lease.split(' ')[0]);
+  return Number.isInteger(pid) && pid > 0 ? pid : null;
+};
+
+// EPERM means the process exists but isn't ours to signal, so only ESRCH says the holder is gone.
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return codeOf(error) !== 'ESRCH';
+  }
+};
+
+const isStale = (lease: string, ageMs: number): boolean => {
+  if (ageMs >= CEILING_MS) {
+    return true;
+  }
+  const pid = holderOf(lease);
+  return pid === null ? ageMs >= PIDLESS_STALE_MS : !isAlive(pid);
+};
+
+// Removed only while it still holds the lease judged, so a lease taken since is never the one removed.
+const removeIfStill = (lock: string, lease: string): void => {
+  if (readText(lock) === lease) {
+    rmSync(lock, { force: true });
+  }
+};
+
+const acquire = (path: string, lock: string, lease: string, deadline: number): void => {
+  if (create(lock, lease)) {
+    return;
+  }
+  const held = readText(lock);
+  const found = statSync(lock, { throwIfNoEntry: false });
+  const age = found ? Date.now() - found.mtimeMs : 0;
+  if (held !== null && found && isStale(held, age)) {
+    removeIfStill(lock, held);
+  } else if (Date.now() >= deadline) {
+    throw new Error(
+      `${path} is busy: another process has held ${lock} for ${Math.round(age / 1000)}s. Try again; if nothing else is running, remove the lock.`
+    );
+  } else {
+    sleep(RETRY_MS + Math.floor(Math.random() * RETRY_MS));
+  }
+  acquire(path, lock, lease, deadline);
+};
+
+/**
+ * A JSON file's data: undefined when it is missing; throws when it isn't a JSON object, so it is never written over.
+ */
+export const readJsonData = (path: string): unknown => {
   const raw = readText(path);
   if (raw === null) {
     return undefined;
@@ -110,26 +117,42 @@ const readData = (path: string): unknown => {
 };
 
 /**
- * Reads a JSON file, applies `update` to it and writes the result atomically, all under the file's lock, so concurrent
+ * Runs `work` holding `path`'s lease. `held` throws once the lease is no longer this process's: call it right before
+ * each write, so a holder whose lease was taken never publishes.
+ */
+export const withLease = <R>(path: string, work: (held: () => void) => R): R => {
+  const lock = `${path}.lock`;
+  const lease = `${process.pid} ${randomUUID()}`;
+  mkdirSync(dirname(path), { recursive: true });
+  acquire(path, lock, lease, Date.now() + WAIT_MS);
+  const held = (): void => {
+    if (readText(lock) !== lease) {
+      throw new Error(`${path} was left as it was: another process took ${lock} while this one held it.`);
+    }
+  };
+  try {
+    return work(held);
+  } finally {
+    removeIfStill(lock, lease);
+  }
+};
+
+/**
+ * Reads a JSON file, applies `update` to it and writes the result atomically, all under the file's lease, so concurrent
  * writers never lose each other's changes. A missing file parses from `undefined`; one that won't parse is never written.
+ * Keep `update` quick and free of subprocesses: every other writer of the file waits on it.
  */
 export const updateJson = <T, R>(
   path: string,
   parse: (data: unknown) => T,
   update: (current: T) => JsonUpdate<T, R>
-): R => {
-  const lock = `${path}.lock`;
-  const token = randomUUID();
-  mkdirSync(dirname(path), { recursive: true });
-  acquire(path, lock, token, Date.now() + WAIT_MS);
-  try {
-    const current = parse(readData(path));
+): R =>
+  withLease(path, (held) => {
+    const current = parse(readJsonData(path));
     const { next, result } = update(current);
     if (JSON.stringify(next) !== JSON.stringify(current)) {
+      held();
       writeJsonAtomic(path, next);
     }
     return result;
-  } finally {
-    release(lock, token);
-  }
-};
+  });

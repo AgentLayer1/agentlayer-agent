@@ -21,9 +21,11 @@ import {
   parseEvery as modEvery,
   parseLock,
   parseView,
+  RUN_KINDS,
   TICK_STALE_MS as MOD_TICK_STALE_MS
 } from '../../mods/heartbeat/contract';
 import { healthOf, LIVE_MS, TICK_STALE_MS } from '@/heartbeat/health';
+import { KINDS } from '@/responsibilities/kinds';
 import { parseEvery } from '@/heartbeat/rules';
 import { readRunner } from '@/heartbeat/view';
 import { MESSAGE_CHOICES } from '@/messages/choices';
@@ -237,6 +239,10 @@ test("the runner tab's band judges the heartbeat's health by the CLI's own rule"
   ];
   expect(new Set(views.map((view) => healthOf(view, now))).size, 'every health is sampled').toBe(4);
   expect(views.map((view) => modHealthOf(view, now))).toEqual(views.map((view) => healthOf(view, now)));
+});
+
+test("the heartbeat mod reads a run of every kind the CLI's job kinds name", () => {
+  expect([...RUN_KINDS].toSorted()).toEqual(Object.values(KINDS).map((row) => row.kind).toSorted());
 });
 
 test('/heartbeat takes the same intervals the CLI does', () => {

@@ -123,7 +123,7 @@ export const buildView = (input: ViewInput): HeartbeatView => {
     ...(book.offAt ? { offAt: book.offAt } : {}),
     runner: runner ? { title: runner.title, session: runner.session, beatAt: runner.beatAt } : null,
     running: jobs.flatMap(([job, state]) =>
-      state.run
+      state.run && state.run.kind !== 'card'
         ? [{ job, trigger: state.run.trigger, startedAt: state.run.startedAt, deadlineAt: state.run.deadlineAt }]
         : []
     ),

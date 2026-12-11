@@ -2,7 +2,7 @@
 // from src/heartbeat/{tick,view}.ts and src/responsibilities/rules.ts, since a mod can't import Node code.
 // src/contracts/mods.test.ts holds these parsers to the CLI's own output.
 
-import type { AgentDef, Answer, GuardState, Policy, Run, RunnerTab, Shell } from '../types';
+import type { AgentDef, Answer, GuardState, Policy, Run, RunKind, RunnerTab, Shell } from '../types';
 
 export const MINUTE_MS = 60_000;
 /** A runner whose beat is older than this is gone, as the CLI's `LIVE_MS` says. */
@@ -13,6 +13,12 @@ export const TICK_STALE_MS = 7 * MINUTE_MS;
  * The interval when none is set: inside the prompt cache's hour, so a wake reads the cache. The CLI reads it from here.
  */
 export const DEFAULT_EVERY_MINUTES = 55;
+
+/**
+ * The word a cmux sidebar button ends the command it types with. A command found at the end of a prompt runs only with
+ * it, so prose that happens to end in one reaches the model; a command typed on its own takes it and ignores it.
+ */
+export const SIDEBAR_MARK = '--from=cmux';
 
 export const SHELL = { none: 'none', declared: 'declared', engine: 'engine' } as const satisfies Record<string, Shell>;
 
@@ -75,15 +81,10 @@ type Health = (typeof HEALTH)[keyof typeof HEALTH];
  * src/contracts/mods.test.ts holds the two equal.
  */
 export const healthOf = (view: { tickedAt: string; offAt?: string; runner: { beatAt: string } | null } | null, now: number): Health => {
-  if (!view?.tickedAt) {
+  if (!view?.tickedAt || view.offAt) {
     return HEALTH.off;
   }
-  const tickedMs = Date.parse(view.tickedAt);
-  const stale = !(now - tickedMs <= TICK_STALE_MS);
-  if (view.offAt && (stale || tickedMs - Date.parse(view.offAt) < MINUTE_MS)) {
-    return HEALTH.off;
-  }
-  if (stale) {
+  if (!(now - Date.parse(view.tickedAt) <= TICK_STALE_MS)) {
     return HEALTH.stopped;
   }
   return view.runner && now - Date.parse(view.runner.beatAt) <= LIVE_MS ? HEALTH.live : HEALTH.noRunner;
@@ -156,8 +157,14 @@ const parseAgentDef = (value: unknown): AgentDef | null => {
     : null;
 };
 
+/** Every kind of job, as `KINDS` in src/responsibilities/kinds.ts lists them. */
+export const RUN_KINDS: readonly RunKind[] = ['agent', 'tasks', 'scout', 'card', 'brain'];
+
+const kindOf = (value: unknown): RunKind | undefined => RUN_KINDS.find((kind) => kind === value);
+
 const parseRun = (value: unknown): Run | null => {
   const data = fieldsOf(value);
+  const kind = kindOf(data.kind);
   const [id, job, trigger, startedAt, deadlineAt, runner, agentId, prompt] = [
     data.id,
     data.job,
@@ -172,12 +179,13 @@ const parseRun = (value: unknown): Run | null => {
   const type = textOf(agent.type);
   const register = agent.register === undefined ? undefined : parseAgentDef(agent.register);
   const policy = parsePolicy(data.policy);
-  if (!id || !job || !trigger || !startedAt || !deadlineAt || !runner || !type || !policy || register === null) {
+  if (!id || !job || !kind || !trigger || !startedAt || !deadlineAt || !runner || !type || !policy || register === null) {
     return null;
   }
   return {
     id,
     job,
+    kind,
     trigger,
     startedAt,
     deadlineAt,

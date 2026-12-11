@@ -3,13 +3,16 @@ import { dayOf, EVENTS_KEPT, jobOf, withJob, type JobBook } from '@/responsibili
 import {
   applyRunEnd,
   mayRun,
+  NO_POLICY,
   OUTCOME,
+  PENDING_EVENTS_KEPT,
   RUN_STATE,
   SKIP,
   TERM,
   termOf,
   type Outcome,
   type ResponsibilityState,
+  type Run,
   type RunRecord,
   type Skip
 } from '@/responsibilities/rules';
@@ -48,7 +51,8 @@ export const LOST = {
   runner: 'error: the runner stopped mid-run',
   agent: 'error: its agent is gone; the run was lost',
   unattached: 'error: no agent took the run within 5 minutes',
-  timedOut: 'error: timed out'
+  timedOut: 'error: timed out',
+  card: 'error: its card was never posted'
 } as const;
 
 /** The runner as `live/runner.json` records it: live while its beat is fresh. */
@@ -96,13 +100,15 @@ export interface DecideInput {
 /** A run to start: the tick builds its agent, brief and policy. */
 export interface Start {
   readonly job: string;
+  readonly kind: JobKind['kind'];
   readonly trigger: string;
   readonly runId: string;
   readonly startedAt: string;
   readonly deadlineAt: string;
   readonly runner: string;
-  /** The event that raised it, when one did, for its brief to quote. */
-  readonly event?: TriggerEvent;
+  /** The events that raised it since the job last ran, for its brief to quote, and how many older ones were dropped. */
+  readonly events?: readonly TriggerEvent[];
+  readonly dropped?: number;
 }
 
 export type Effect =
@@ -170,7 +176,9 @@ interface Candidate {
   readonly force: boolean;
   /** An inbox event or a chain raised it, so it holds its slot until it can start. */
   readonly holds: boolean;
-  readonly event?: TriggerEvent;
+  /** Every event since the job last ran, the pending slot's and this tick's, at most `PENDING_EVENTS_KEPT`. */
+  readonly events?: readonly TriggerEvent[];
+  readonly dropped?: number;
 }
 
 const ms = (iso: string | undefined | null): number => (iso ? Date.parse(iso) : NaN);
@@ -254,8 +262,16 @@ const builtInEnd = (
   };
 };
 
+const withoutRun = (state: ResponsibilityState, runId: string): ResponsibilityState => {
+  if (state.run?.id !== runId) {
+    return state;
+  }
+  const { run: _run, ...rest } = state;
+  return rest;
+};
+
 // One run's end recorded: its outcome by its job's rules, its report and alert as effects, its worktrees kept, and the
-// chain event it raises. An end whose run the book already recorded changes nothing.
+// chain event it raises. An end whose run the book already recorded only lets go of that run, if it is still held.
 const recordEnded = (
   acc: Acc,
   ctx: Ctx,
@@ -266,9 +282,9 @@ const recordEnded = (
   reason: string,
   worktrees: readonly string[] = []
 ): Acc => {
-  const state = jobOf(acc.book, name);
+  const state = withoutRun(jobOf(acc.book, name), runId);
   if (state.history.some((record) => record.runId === runId)) {
-    return acc;
+    return state === jobOf(acc.book, name) ? acc : { ...acc, book: withJob(acc.book, name, state) };
   }
   const seconds = Math.max(0, Math.round((ctx.nowMs - ms(startedAt)) / 1000));
   const agreement = ctx.byName.get(name);
@@ -276,22 +292,22 @@ const recordEnded = (
     ctx.input.existingPaths.has(path)
   );
   const carried = {
+    ...(state.run ? { run: state.run } : {}),
     ...(state.seenStatus ? { seenStatus: state.seenStatus } : {}),
     ...(state.pending ? { pending: state.pending } : {}),
     ...(state.triedAt ? { triedAt: state.triedAt, retried: state.retried ?? false } : {}),
     ...(state.pilotSince && !agreement ? { pilotSince: state.pilotSince } : {}),
     ...(kept.length ? { worktrees: kept } : {})
   };
-  const { run: _run, ...rest } = state;
   if (!agreement) {
-    const ended = { ...builtInEnd(rest, answer, reason, { runId, at: ctx.at, seconds }), ...carried };
+    const ended = { ...builtInEnd(state, answer, reason, { runId, at: ctx.at, seconds }), ...carried };
     const outcome = ended.lastOutcome ?? OUTCOME.error;
     const next = { ...acc, book: withJob(acc.book, name, ended), chain: [...acc.chain, `job:${name}:${outcome}`] };
     return name === BRAIN ? effect(effect(next, { kind: 'brain-cards' }), { kind: 'dashboard' }) : next;
   }
   const kind = kindOf(agreement);
   const said = kind.kind === KINDS.scout.kind ? scoutAnswer(answer, reason) : answer;
-  const end = applyRunEnd(rest, agreement, { answer: said, at: ctx.at, day: ctx.day, seconds });
+  const end = applyRunEnd(state, agreement, { answer: said, at: ctx.at, day: ctx.day, seconds });
   const fingerprint =
     kind.kind === KINDS.tasks.kind && end.state.lastOutcome !== OUTCOME.error && ctx.input.tasksFingerprint !== null
       ? { fingerprint: ctx.input.tasksFingerprint }
@@ -401,13 +417,11 @@ const dueAt = (ctx: Ctx, agreement: Agreement, state: ResponsibilityState): numb
   return due ? due.getTime() : Infinity;
 };
 
-const lostLine = (
-  ctx: Ctx,
-  runner: string,
-  agentId: string | undefined,
-  startedAt: string,
-  deadlineAt: string
-): string | null => {
+const lostLine = (ctx: Ctx, { kind, runner, agentId, startedAt, deadlineAt }: Run): string | null => {
+  // A card's claim is the tick's own, handed to no runner: only the clock ends it.
+  if (KINDS[kind].postsCard) {
+    return ctx.nowMs - ms(startedAt) > UNATTACHED_MS ? LOST.card : null;
+  }
   const { runner: live, seen } = ctx.input;
   const ownRunner = live?.live === true && runner === live.token;
   // After a gap the runner may not have beaten yet, so only the clocks end a run on that tick.
@@ -452,7 +466,7 @@ const endSeen = (acc: Acc, ctx: Ctx, seen: Seen): Acc =>
 const endLost = (acc: Acc, ctx: Ctx): Acc =>
   Object.entries(acc.book.jobs).reduce((next, [name, state]) => {
     const run = state.run;
-    const line = run ? lostLine(ctx, run.runner, run.agentId, run.startedAt, run.deadlineAt) : null;
+    const line = run ? lostLine(ctx, run) : null;
     return run && line
       ? log(
           recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost, run.policy.worktrees),
@@ -472,19 +486,20 @@ const brainDue = (ctx: Ctx, state: ResponsibilityState): boolean =>
 // A trigger the operator or a chain raised bypasses the tasks gate and its cap; a clock's doesn't.
 const forceOf = (trigger: string): boolean => trigger !== TRIGGER.schedule && trigger !== TRIGGER.interval;
 
-// The slot keeps the first catch-up; a bare one gives way to one that carries an event, so its data isn't lost.
+const eventsOf = ({ events, dropped }: Pick<Candidate, 'events' | 'dropped'>): Pick<Candidate, 'events' | 'dropped'> => ({
+  ...(events?.length ? { events } : {}),
+  ...(dropped ? { dropped } : {})
+});
+
+// The slot keeps one catch-up, from when it first waited; a candidate with events carries the slot's and its own.
 const hold = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc =>
   candidate.holds
     ? setJob(acc, candidate.job, (state) =>
-        state.pending && (state.pending.event || !candidate.event)
+        state.pending && !candidate.events?.length
           ? state
           : {
               ...state,
-              pending: {
-                trigger: candidate.trigger,
-                at: state.pending?.at ?? ctx.at,
-                ...(candidate.event ? { event: candidate.event } : {})
-              }
+              pending: { trigger: candidate.trigger, at: state.pending?.at ?? ctx.at, ...eventsOf(candidate) }
             }
       )
     : acc;
@@ -527,18 +542,20 @@ const start = (acc: Acc, ctx: Ctx, candidate: Candidate, token: string): Acc => 
   const { job } = candidate;
   const kind = kindOfJob(ctx, job);
   const runId = runIdOf(ctx, job);
+  const waited = jobOf(acc.book, job).pending;
   const begun: Acc = {
     ...acc,
     starts: [
       ...acc.starts,
       {
         job,
+        kind: kind.kind,
         trigger: candidate.trigger,
         runId,
         startedAt: ctx.at,
         deadlineAt: new Date(ctx.nowMs + timeoutOf(ctx, job) * MINUTE_MS).toISOString(),
         runner: token,
-        ...(candidate.event ? { event: candidate.event } : {})
+        ...eventsOf(candidate.events ? candidate : (waited ?? {}))
       }
     ],
     chain: [...acc.chain, `job:${job}:started`]
@@ -562,6 +579,34 @@ const start = (acc: Acc, ctx: Ctx, candidate: Candidate, token: string): Acc => 
   return setJob(counted, job, ({ pending: _pending, ...state }) => ({ ...state, ...brainTry }));
 };
 
+// A card job's claim on its post, keyed by the job and the slot it came due in. Held in the book until its end is
+// recorded, so another tick sees the card taken; one whose post never ended is ended by the clock.
+const claimCard = (acc: Acc, ctx: Ctx, candidate: Candidate, agreement: Agreement | undefined): Acc => {
+  const { job } = candidate;
+  const slot = Math.min(agreement ? dueAt(ctx, agreement, jobOf(acc.book, job)) : ctx.nowMs, ctx.nowMs);
+  const claim: Run = {
+    id: `${job}-${slot.toString(36)}`,
+    job,
+    kind: KINDS.card.kind,
+    trigger: candidate.trigger,
+    startedAt: ctx.at,
+    deadlineAt: new Date(ctx.nowMs + UNATTACHED_MS).toISOString(),
+    runner: '',
+    agent: { type: '' },
+    policy: NO_POLICY
+  };
+  return setJob(effect(acc, { kind: 'card', job, runId: claim.id }), job, ({ pending: _pending, ...rest }) => ({
+    ...rest,
+    run: claim
+  }));
+};
+
+// Whether an agreement job other than `job` holds the queue: a live run admitted as queued, whether or not its file is
+// still there, or one this tick starts.
+const queueHeld = (acc: Acc, job: string): boolean =>
+  Object.entries(acc.book.jobs).some(([name, state]) => name !== job && state.run !== undefined && KINDS[state.run.kind].queued) ||
+  acc.starts.some((start) => start.job !== job && KINDS[start.kind].queued);
+
 // Admission: one live run per job, agreement jobs one at a time, only the scout beside the brain, the caps, the tasks
 // gate, and model work only in the live runner's own tick. A card job needs no model, so neither settling nor the brain
 // holds it. What can't start yet keeps its one slot.
@@ -579,10 +624,7 @@ const admit = (before: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   const settling = acc.book.settleUntil !== undefined && ms(acc.book.settleUntil) > ctx.nowMs;
   const besideBrain = kind.kind === KINDS.scout.kind || kind.kind === KINDS.brain.kind;
   const waitsForModel = !kind.postsCard && (settling || (isLive(acc, BRAIN) && !besideBrain));
-  const queuedBusy = [...ctx.byName.values()].some(
-    (other) => other.name !== job && kindOf(other).queued && isLive(acc, other.name)
-  );
-  if (waitsForModel || isLive(acc, job) || (kind.queued && queuedBusy)) {
+  if (waitsForModel || isLive(acc, job) || (kind.queued && queueHeld(acc, job))) {
     return hold(acc, ctx, candidate);
   }
   if (agreement && (kind.queued || kind.postsCard || (readsTasks && !candidate.force))) {
@@ -606,7 +648,7 @@ const admit = (before: Acc, ctx: Ctx, candidate: Candidate): Acc => {
     }
   }
   if (kind.postsCard) {
-    return setJob(effect(acc, { kind: 'card', job, runId: runIdOf(ctx, job) }), job, ({ pending: _pending, ...rest }) => rest);
+    return claimCard(acc, ctx, candidate, agreement);
   }
   if (!ctx.fromRunner || !runner || seen?.off === true) {
     return hold(acc, ctx, candidate);
@@ -615,17 +657,32 @@ const admit = (before: Acc, ctx: Ctx, candidate: Candidate): Acc => {
 };
 
 // A Run now with no data says nothing its trigger doesn't; any other event is quoted in the brief.
-const quoted = (event: HeartbeatEvent): { event?: TriggerEvent } =>
-  event.kind === TRIGGER.run && !event.data ? {} : { event: triggerOf(event) };
+const quoted = (event: HeartbeatEvent): TriggerEvent[] => (event.kind === TRIGGER.run && !event.data ? [] : [triggerOf(event)]);
 
-const directed = (events: readonly InboxEntry[], name: string): InboxEntry | undefined =>
-  events.find(({ event }) => event.job === name && event.kind === TRIGGER.run) ??
-  events.find(({ event }) => event.job === name);
+// The events for one job, oldest first: those that name it, and those its `on:` matches.
+const eventsFor = (events: readonly InboxEntry[], agreement: Agreement): InboxEntry[] =>
+  events.filter(({ event }) =>
+    event.job === undefined ? agreement.on.length > 0 && matchesOn(agreement.on, event.kind) : event.job === agreement.name
+  );
 
-const listens = (events: readonly InboxEntry[], agreement: Agreement): InboxEntry | undefined =>
-  agreement.on.length
-    ? events.find(({ event }) => event.job === undefined && matchesOn(agreement.on, event.kind))
-    : undefined;
+// This tick's events for a job joined to what its slot already carries, keeping the newest `PENDING_EVENTS_KEPT`.
+const triggeredBy = (state: ResponsibilityState, agreement: Agreement, entries: readonly InboxEntry[]): Candidate | null => {
+  const { pending } = state;
+  const raised = entries.find(({ event }) => event.kind === TRIGGER.run) ?? entries[0];
+  if (!pending && !raised) {
+    return null;
+  }
+  const all = [...(pending?.events ?? []), ...entries.flatMap(({ event }) => quoted(event))];
+  const events = all.slice(-PENDING_EVENTS_KEPT);
+  const trigger = pending && (pending.events?.length || !raised) ? pending.trigger : (raised?.event.kind ?? TRIGGER.schedule);
+  return {
+    job: agreement.name,
+    trigger,
+    force: raised !== undefined || forceOf(trigger),
+    holds: true,
+    ...eventsOf({ events, dropped: (pending?.dropped ?? 0) + all.length - events.length })
+  };
+};
 
 // The interval jobs: on a wake, or each interval while the home is in use, the brain when its reasons hold, else tasks.
 const intervalCandidates = (acc: Acc, ctx: Ctx, woke: boolean, forced: boolean): Candidate[] => {
@@ -693,8 +750,8 @@ export const decide = (input: DecideInput): Decision => {
   );
   const repeats = events.filter((entry) => !fresh.includes(entry));
   const settleUntil = ctx.gap ? new Date(ctx.nowMs + SETTLE_MS).toISOString() : book.settleUntil;
-  // A deliberate off holds until a runner ticks again; a cron tick leaves it be.
-  const offAt = ctx.fromRunner ? (seen?.off === true ? ctx.at : undefined) : book.offAt;
+  // Only the runner's last tick before a deliberate off marks it; any tick after, cron's included, clears it.
+  const offAt = ctx.fromRunner && seen?.off === true ? ctx.at : undefined;
   const { settleUntil: _settle, offAt: _off, ...rest } = book;
   const marked: JobBook = {
     ...rest,
@@ -736,39 +793,16 @@ export const decide = (input: DecideInput): Decision => {
   // A wake while settling still comes due: admission holds it in the slot until settling ends.
   const woke = wake !== undefined || (ctx.around && intervalDue && !settling);
   const awake: Acc = woke ? { ...ended, book: { ...ended.book, wokeAt: ctx.at } } : ended;
-  const triggered = running.flatMap((agreement): { candidate: Candidate; entry?: InboxEntry }[] => {
+  const triggered = running.flatMap((agreement): { candidate: Candidate; runNow: boolean }[] => {
     const state = jobOf(awake.book, agreement.name);
-    const entry = directed(fresh, agreement.name) ?? listens(fresh, agreement);
-    if (entry) {
-      return [
-        {
-          candidate: {
-            job: agreement.name,
-            trigger: entry.event.kind,
-            force: true,
-            holds: true,
-            ...quoted(entry.event)
-          },
-          entry
-        }
-      ];
-    }
-    if (state.pending) {
-      return [
-        {
-          candidate: {
-            job: agreement.name,
-            trigger: state.pending.trigger,
-            force: forceOf(state.pending.trigger),
-            holds: true,
-            ...(state.pending.event ? { event: state.pending.event } : {})
-          }
-        }
-      ];
+    const entries = eventsFor(fresh, agreement);
+    const candidate = triggeredBy(state, agreement, entries);
+    if (candidate) {
+      return [{ candidate, runNow: entries.some(({ event }) => event.kind === TRIGGER.run) }];
     }
     const kind = kindOf(agreement);
     return (kind.queued || kind.postsCard) && dueAt(ctx, agreement, state) <= ctx.nowMs
-      ? [{ candidate: { job: agreement.name, trigger: TRIGGER.schedule, force: false, holds: kind.queued } }]
+      ? [{ candidate: { job: agreement.name, trigger: TRIGGER.schedule, force: false, holds: kind.queued }, runNow: false }]
       : [];
   });
   const brainPending = jobOf(awake.book, BRAIN).pending;
@@ -787,17 +821,14 @@ export const decide = (input: DecideInput): Decision => {
     (acc, candidate) => admit(acc, ctx, candidate),
     afterBrain
   );
-  const order = (item: { candidate: Candidate; entry?: InboxEntry }): number =>
-    item.entry?.event.kind === TRIGGER.run ? 0 : 1;
+  const order = (item: { runNow: boolean }): number => (item.runNow ? 0 : 1);
   const afterJobs = [...triggered]
     .sort((first, second) => order(first) - order(second) || first.candidate.job.localeCompare(second.candidate.job))
     .reduce((acc, { candidate }) => admit(acc, ctx, candidate), afterChain);
   const wanted = (entry: InboxEntry): boolean =>
     entry === wake ||
     entry === scoutAsk ||
-    running.some((agreement) =>
-      entry.event.job === undefined ? listens([entry], agreement) !== undefined : entry.event.job === agreement.name
-    );
+    running.some((agreement) => eventsFor([entry], agreement).length > 0);
   const unwanted = fresh.filter((entry) => !wanted(entry));
   const logged = unwanted.reduce(
     (acc, { event }) =>
@@ -821,6 +852,12 @@ export const decide = (input: DecideInput): Decision => {
     effects: finished.effects,
     answer: { runner: ctx.fromRunner, nextAt: nextAtOf(finished, ctx) }
   };
+};
+
+/** The book with a card's claim let go, after its post failed, so the next tick claims and posts it again. */
+export const releaseClaim = (book: JobBook, job: string, runId: string): JobBook => {
+  const state = jobOf(book, job);
+  return state.run?.id === runId ? withJob(book, job, withoutRun(state, runId)) : book;
 };
 
 /**

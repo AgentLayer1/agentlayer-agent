@@ -135,9 +135,9 @@ describe('1.4.0 migration', () => {
 
     expect(json(home, '.state/ledger/jobs.json')).toEqual({
       day: { day: TODAY, runs: 3, notifications: 1 },
-      jobs: { 'pr-replies': jobState() },
-      events: []
+      jobs: { 'pr-replies': jobState() }
     });
+    expect(has(home, '.state/live/runs.json'), 'the fold carries no live state').toBe(false);
     expect(has(home, '.state/responsibilities')).toBe(false);
     const [event] = readdirSync(join(home, '.state', 'inbox')).filter((name) => name.endsWith('.json'));
     expect(json(home, `.state/inbox/${event}`)).toMatchObject({ v: 1, kind: 'run', source: 'upgrade', job: 'pr-replies', at: '2026-12-11T04:00:00.000Z' });
@@ -180,8 +180,7 @@ describe('1.4.0 migration', () => {
     const book = json(home, '.state/ledger/jobs.json');
     expect(book).toEqual({
       day: { day: '', runs: 0, notifications: 0 },
-      jobs: { 'my-prs': jobState({ lastLine: 'new' }), 'pr-replies': jobState() },
-      events: []
+      jobs: { 'my-prs': jobState({ lastLine: 'new' }), 'pr-replies': jobState() }
     });
     expect(report.conflicts).toEqual([
       '.state/responsibilities/broken.json: not a job\'s state; left in place',
@@ -288,6 +287,41 @@ describe('1.4.0 migration', () => {
     const home = makeHome({ ...OLD_HOME, '.state/live/capture/capture-pending.jsonl': '{"sessionId":"new"}\n' });
     run(home);
     expect(read(home, '.state/live/capture/capture-pending.jsonl')).toBe('{"sessionId":"new"}\n{"sessionId":"abc"}\n');
+  });
+
+  test('a queue a stopped run claimed but never appended is drained by the next, beside the queue written since', () => {
+    const home = makeHome({ ...OLD_HOME, '.state/capture-pending.jsonl.upgrade-fragment': '{"sessionId":"claimed"}\n' });
+    const { code } = run(home);
+    expect(code).toBe(0);
+    expect(read(home, '.state/live/capture/capture-pending.jsonl')).toBe('{"sessionId":"claimed"}\n{"sessionId":"abc"}\n');
+    expect(readdirSync(join(home, '.state')).filter((name) => name.startsWith('capture-pending'))).toEqual([]);
+  });
+
+  test('every line an old session appends to the old queue during the upgrade reaches the new one after a re-run', async () => {
+    const home = makeHome(OLD_HOME);
+    const queue = join(home, '.state', 'capture-pending.jsonl');
+    const lines = 300;
+    const writer = Bun.spawn([
+      process.execPath,
+      '-e',
+      `import { appendFileSync } from 'node:fs'; for (let i = 0; i < ${lines}; i++) { appendFileSync(${JSON.stringify(queue)}, JSON.stringify({ n: i }) + '\\n'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1); }`
+    ]);
+    const during = run(home);
+    expect(await writer.exited).toBe(0);
+    const after = run(home);
+    expect([during.code, after.code]).toEqual([0, 0]);
+    const moved = read(home, '.state/live/capture/capture-pending.jsonl').split('\n').filter((line) => line.includes('"n"'));
+    expect(moved).toHaveLength(lines);
+    expect(has(home, '.state/capture-pending.jsonl')).toBe(false);
+  }, 30_000);
+
+  test('a legacy job named after an inherited property keeps its stored history', () => {
+    const history = [{ at: '2026-12-10T04:50:00Z', seconds: 1, outcome: 'quiet', line: 'Legacy recorded this' }];
+    const home = makeHome({ ...OLD_HOME, '.state/responsibilities/constructor.json': JSON.stringify(jobState({ history })) });
+    const { code, report } = run(home);
+    expect([code, report.conflicts]).toEqual([0, []]);
+    expect(has(home, '.state/responsibilities/constructor.json')).toBe(false);
+    expect(json(home, '.state/ledger/jobs.json')).toMatchObject({ jobs: { constructor: { history } } });
   });
 
   test('pruneBackups keeps the newest 10 backup folders and every loose file; without it nothing is pruned', () => {

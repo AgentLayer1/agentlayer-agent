@@ -1199,7 +1199,7 @@ const runRow = (snap: StatusSnapshot, run: RunRecord, name = ''): string =>
   `<div class="row resp-run" data-row><span class="dim nowrap" style="flex:none;min-width:86px">${esc(homeClock(snap, run.at))}</span>${
     name ? `<span class="tid nowrap">${esc(name)}</span>` : ''
   }<span class="chip status${OUTCOME_TONE[run.outcome] ? ` ${OUTCOME_TONE[run.outcome]}` : ''}">${esc(run.outcome)}</span><span class="grow">${esc(run.line)}</span>${
-    run.report ? mdLink(snap, run.report, 'report') : ''
+    run.report ? mdLinkAbs(snap, run.report, 'report') : ''
   }</div>`;
 
 // What a job's open card says beyond its row: what it owns, how it runs, and its own last runs.

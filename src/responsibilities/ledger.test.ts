@@ -3,28 +3,34 @@ import {
   EMPTY_BOOK,
   EVENTS_KEPT,
   dayOf,
+  hasJob,
   jobOf,
   parseBook,
   readBook,
   updateBook,
-  withJob
+  withJob,
+  type BookFiles,
+  type JobBook
 } from '@/responsibilities/ledger';
-import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
+import { EMPTY_STATE, NO_POLICY, type ResponsibilityState } from '@/responsibilities/rules';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
 const base = mkdtempSync(join(tmpdir(), 'job-book-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
-const bookIn = (name: string): string => join(mkdtempSync(join(base, `${name}-`)), 'jobs.json');
+const bookIn = (name: string): BookFiles => {
+  const folder = mkdtempSync(join(base, `${name}-`));
+  return { jobs: join(folder, 'ledger', 'jobs.json'), runs: join(folder, 'live', 'runs.json') };
+};
 
-const changeJob = (name: string, change: (state: ResponsibilityState) => ResponsibilityState, path: string): void =>
+const changeJob = (name: string, change: (state: ResponsibilityState) => ResponsibilityState, path: BookFiles): void =>
   updateBook((book) => ({ next: withJob(book, name, change(jobOf(book, name))), result: undefined }), path);
 
 // Each writer waits for a shared start time, so both run their updates over the same window.
-const writer = (path: string, job: string, count: number, startAt: number): Bun.Subprocess<'ignore', 'pipe', 'pipe'> =>
+const writer = (path: BookFiles, job: string, count: number, startAt: number): Bun.Subprocess<'ignore', 'pipe', 'pipe'> =>
   Bun.spawn(
     [
       process.execPath,
@@ -85,21 +91,84 @@ describe('the job book', () => {
 
   test('a book that will not parse reads as empty and is never written over', () => {
     const path = bookIn('corrupt');
-    writeFileSync(path, '{ not json');
+    mkdirSync(dirname(path.jobs), { recursive: true });
+    writeFileSync(path.jobs, '{ not json');
     expect(readBook(path)).toEqual(EMPTY_BOOK);
     expect(() => changeJob('my-prs', (state) => state, path)).toThrow('is not valid JSON');
-    expect(readFileSync(path, 'utf-8')).toBe('{ not json');
+    expect(readFileSync(path.jobs, 'utf-8')).toBe('{ not json');
   });
 
   test('refuses a name that could leave its entry, and leaves out entries that are not a job state', () => {
     const path = bookIn('names');
     expect(() => changeJob('../escape', (state) => state, path)).toThrow('not a responsibility name');
-    const parsed = parseBook({
-      jobs: { 'my-prs': { state: 'idle', runsToday: 0, history: [] }, Bad: EMPTY_STATE, junk: { state: 'sleeping' } },
-      events: Array.from({ length: EVENTS_KEPT + 5 }, (_, i) => `e-${i}`)
-    });
+    const parsed = parseBook(
+      { jobs: { 'my-prs': { state: 'idle', runsToday: 0, history: [] }, Bad: EMPTY_STATE, junk: { state: 'sleeping' } } },
+      { events: Array.from({ length: EVENTS_KEPT + 5 }, (_, i) => `e-${i}`) }
+    );
     expect(Object.keys(parsed.jobs)).toEqual(['my-prs']);
     expect(parsed.events).toHaveLength(EVENTS_KEPT);
     expect(parsed.events[0]).toBe('e-5');
+  });
+
+  test('what should survive a restore is tracked apart from what matters only while something runs', () => {
+    const path = bookIn('halves');
+    const record = { runId: 'my-prs-1', at: '2026-12-10T04:00:00Z', outcome: 'quiet' as const, line: 'nothing new' };
+    const run = {
+      id: 'my-prs-2',
+      job: 'my-prs',
+      kind: 'agent' as const,
+      trigger: 'github.pull_request.opened',
+      startedAt: '2026-12-10T05:00:00Z',
+      deadlineAt: '2026-12-10T05:15:00Z',
+      runner: 'tok',
+      agent: { type: 'acme:resp-my-prs' },
+      prompt: 'Review the event: SECRET-PAYLOAD',
+      policy: { ...NO_POLICY, worktrees: ['/abs/worktree'] }
+    };
+    const pending = { trigger: 'review.request', at: '2026-12-10T04:59:00Z', events: [{ kind: 'review.request', source: 'acme', at: '2026-12-10T04:59:00Z', data: { title: 'SECRET-PAYLOAD' } }] };
+    const book: JobBook = {
+      day: { day: '2026-12-10', runs: 2, notifications: 1 },
+      jobs: {
+        'my-prs': { ...EMPTY_STATE, history: [record], lastRunAt: record.at, seenStatus: 'active', fingerprint: 'fp', run },
+        reviews: { ...EMPTY_STATE, pending, pilotSince: '2026-12-01T00:00:00Z', needs: 'a decision' },
+        brain: { ...EMPTY_STATE, triedAt: '2026-12-10T03:00:00Z', retried: true }
+      },
+      events: ['event-1'],
+      settleUntil: '2026-12-10T05:02:00Z',
+      wokeAt: '2026-12-10T05:00:00Z',
+      offAt: '2026-12-10T05:00:00Z'
+    };
+    updateBook(() => ({ next: book, result: undefined }), path);
+    const durable = readFileSync(path.jobs, 'utf-8');
+    expect(durable).not.toContain('SECRET-PAYLOAD');
+    expect(durable).not.toContain('/abs/worktree');
+    expect(JSON.parse(durable)).toEqual({
+      day: book.day,
+      jobs: {
+        'my-prs': { ...EMPTY_STATE, history: [record], lastRunAt: record.at, seenStatus: 'active', fingerprint: 'fp' },
+        reviews: { ...EMPTY_STATE, pilotSince: '2026-12-01T00:00:00Z', needs: 'a decision' },
+        brain: EMPTY_STATE
+      }
+    });
+    expect(JSON.parse(readFileSync(path.runs, 'utf-8'))).toEqual({
+      jobs: { 'my-prs': { run }, reviews: { pending }, brain: { triedAt: '2026-12-10T03:00:00Z', retried: true } },
+      events: ['event-1'],
+      settleUntil: book.settleUntil,
+      wokeAt: book.wokeAt,
+      offAt: book.offAt
+    });
+    expect(readBook(path)).toEqual(book);
+    rmSync(path.runs);
+    const restored = jobOf(readBook(path), 'my-prs');
+    expect([restored.history, restored.run]).toEqual([[record], undefined]);
+  });
+
+  test('a job named after an inherited property reads as the empty state until the book holds its own', () => {
+    expect(jobOf(EMPTY_BOOK, 'constructor')).toEqual(EMPTY_STATE);
+    expect(hasJob(EMPTY_BOOK, 'constructor')).toBe(false);
+    const path = bookIn('constructor');
+    changeJob('constructor', (state) => ({ ...state, runsToday: 3 }), path);
+    expect(hasJob(readBook(path), 'constructor')).toBe(true);
+    expect(jobOf(readBook(path), 'constructor').runsToday).toBe(3);
   });
 });

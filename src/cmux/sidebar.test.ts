@@ -105,7 +105,7 @@ run('Start types the choice into the agent’s heartbeat, and the card stays unt
   expect(sidebar.tap('Start')).toEqual({
     kind: 'cmux',
     method: 'surface.send_text',
-    params: { surface_id: 'w-nova-s2-surface', workspace_id: 'w-nova', text: '/message start p-a1 --workspace=w-nova\n' }
+    params: { surface_id: 'w-nova-s2-surface', workspace_id: 'w-nova', text: '/message start p-a1 --workspace=w-nova --from=cmux\n' }
   });
   expect(sidebar.visibleTexts(), 'a Start that fails leaves the card where it was').toContain('Reply to the supplier');
   const decided = { ...NOVA_ENTRY, proposals: NOVA_ENTRY.proposals.filter(({ id }) => id !== 'p-a1') };
@@ -171,9 +171,9 @@ run('the heartbeats button swaps the sessions for every job, each card open, wha
   expect(texts, 'a proposed one stays on the dashboard').not.toContain('Draft the release notes');
   expect(sidebar.tap('Run now')?.params, 'only the one the clock runs has Run now').toMatchObject({
     surface_id: 'w-nova-s2-surface',
-    text: '/heartbeat run pr-reviews\n'
+    text: '/heartbeat run pr-reviews --from=cmux\n'
   });
-  expect(sidebar.tap('Resume')?.params).toMatchObject({ text: '/heartbeat resume pr-replies\n' });
+  expect(sidebar.tap('Resume')?.params).toMatchObject({ text: '/heartbeat resume pr-replies --from=cmux\n' });
   sidebar.tap('Heartbeats');
   expect(sidebar.visibleTexts(), 'Heartbeats again keeps them').toContain('Keep the tasks moving');
   sidebar.tap('Sessions');
@@ -238,7 +238,7 @@ run('the heartbeats search narrows the cards', () => {
   const texts = sidebar.visibleTexts();
   expect(texts).toContain('Review my teammates’ PRs');
   expect(texts).not.toContain('Keep the tasks moving');
-  expect(sidebar.tap('Pause')?.params).toMatchObject({ text: '/heartbeat pause pr-reviews\n' });
+  expect(sidebar.tap('Pause')?.params).toMatchObject({ text: '/heartbeat pause pr-reviews --from=cmux\n' });
 });
 
 run('a heartbeat tab whose Claude has ended or gone offers a new heartbeat, and no buttons', () => {
@@ -264,7 +264,7 @@ run('with no runner open, a choice goes to an idle Claude session in the home, a
   expect(sidebar.tap('Later'), 'the idle Morning brief tab, never the Support sweep waiting on the operator').toEqual({
     kind: 'cmux',
     method: 'surface.send_text',
-    params: { surface_id: 'w-nova-s2-surface', workspace_id: 'w-nova', text: '/message later p-a1\n' }
+    params: { surface_id: 'w-nova-s2-surface', workspace_id: 'w-nova', text: '/message later p-a1 --from=cmux\n' }
   });
   const scout = mount(installed({ [SCOUT_HOME]: SCOUT_ENTRY }), CMUX_DATA);
   scout.tap('INBOX');
@@ -377,7 +377,7 @@ run('a runner waiting on a question is never typed into: the choice goes to anot
   const typed = mount(installed(), spare);
   typed.tap('INBOX');
   typed.tap('Reply to the supplier');
-  expect(typed.tap('Later')?.params).toEqual({ surface_id: 'w-other-s5-surface', workspace_id: 'w-other', text: '/message later p-a1\n' });
+  expect(typed.tap('Later')?.params).toEqual({ surface_id: 'w-other-s5-surface', workspace_id: 'w-other', text: '/message later p-a1 --from=cmux\n' });
 });
 
 const withHeartbeat = (state: Partial<HomeEntry['heartbeatState']>, heartbeat: HomeEntry['heartbeat'] = null): HomeEntry => ({
@@ -891,7 +891,7 @@ run("a message with no fitting workspace starts in the focused one, and Discuss 
   fromElsewhere.tap('INBOX');
   fromElsewhere.tap('Reply to the supplier');
   expect(fromElsewhere.tap('Start')?.params?.text, 'Downloads is focused and no agent’s').toBe(
-    '/message start p-a1 --workspace=w-other\n'
+    '/message start p-a1 --workspace=w-other --from=cmux\n'
   );
   const discussing = onProjects(both);
   discussing.tap('acme-app');
@@ -938,10 +938,10 @@ run('a note and the proposals share INBOX, newest first, with the same three but
   const texts = sidebar.visibleTexts();
   expect(texts.indexOf(note.title), 'newest first').toBeLessThan(texts.indexOf('Reply to the supplier'));
   sidebar.tap(note.title);
-  expect(sidebar.tap('Later')?.params?.text).toBe('/message later n-1\n');
-  expect(sidebar.tap('Dismiss')?.params?.text).toBe('/message dismiss n-1\n');
+  expect(sidebar.tap('Later')?.params?.text).toBe('/message later n-1 --from=cmux\n');
+  expect(sidebar.tap('Dismiss')?.params?.text).toBe('/message dismiss n-1 --from=cmux\n');
   expect(sidebar.tap('Start')?.params?.text, "a note with no prompt starts too, in Nova's own workspace").toBe(
-    '/message start n-1 --workspace=w-nova\n'
+    '/message start n-1 --workspace=w-nova --from=cmux\n'
   );
   const decided = (changes: Partial<Note>) =>
     homeEntry(NOVA_HOME, NOVA, { ...NOVA_STATE, notes: { notes: [{ ...note, ...changes }] } }).notes;

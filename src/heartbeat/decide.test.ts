@@ -2,8 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { EMPTY_BOOK, jobOf, type JobBook } from '@/responsibilities/ledger';
 import { EMPTY_STATE, type ResponsibilityState, type Run } from '@/responsibilities/rules';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
-import { BRAIN, cardEnded, decide, LOST, type DecideInput, type Effect, type Seen } from './decide';
+import { PENDING_EVENTS_KEPT } from '@/responsibilities/rules';
+import { BRAIN, cardEnded, decide, LOST, releaseClaim, type DecideInput, type Effect, type Seen } from './decide';
 import type { InboxEntry } from './inbox';
+import { HEALTH, healthOf } from './health';
 import { buildView } from './view';
 
 const NOW = new Date('2026-12-10T05:00:00Z');
@@ -47,6 +49,7 @@ const OTHER = agreementOf('reviews');
 const runOf = (job: string, fields: Partial<Run> = {}): Run => ({
   id: `${job}-run`,
   job,
+  kind: job === BRAIN ? 'brain' : 'agent',
   trigger: 'schedule',
   startedAt: at(-10),
   deadlineAt: at(30),
@@ -211,6 +214,15 @@ describe('agreement jobs', () => {
     expect(started({ agreements: [JOB], ...brainRunning }), 'the brain is running').toEqual([]);
   });
 
+  test('a live run whose file was deleted still holds the queue until its agent ends', () => {
+    const gone = runOf('deleted');
+    const decision = decide(
+      input({ agreements: [OTHER], book: bookWith({ deleted: { run: gone } }, { wokeAt: at(-1) }), seen: { ...SEEN, agents: ['agent-deleted'] } })
+    );
+    expect(jobOf(decision.book, 'deleted').run).toEqual(gone);
+    expect(decision.starts).toEqual([]);
+  });
+
   test("the home's daily cap and the job's own stop it for the day", () => {
     const homeFull = bookWith({}, { wokeAt: at(-1), day: { day: '2026-12-10', runs: 40, notifications: 0 } });
     expect(started({ agreements: [JOB], book: homeFull })).toEqual([]);
@@ -300,6 +312,52 @@ describe('card jobs', () => {
       lastLine: 'Proposed "Set the goals"'
     });
     expect(effectsOf({ agreements: [CARD], book: posted.book }, 'card'), 'not again today').toHaveLength(0);
+  });
+
+  test('two ticks one after another claim one card between them, and its post is recorded once', () => {
+    const yesterday = bookWith({ 'weekly-goals': { lastRunAt: at(-24 * 60) } }, { wokeAt: at(-1) });
+    const firstInput = input({ agreements: [CARD], book: yesterday, runner: null, seen: undefined });
+    const first = decide(firstInput);
+    const claim = first.effects.find((item) => item.kind === 'card');
+    expect(jobOf(first.book, 'weekly-goals').run).toMatchObject({ id: claim?.kind === 'card' ? claim.runId : '', kind: 'card', runner: '' });
+    const second = decide({ ...firstInput, book: first.book, now: new Date(NOW.getTime() + 1) });
+    expect(second.effects.filter((item) => item.kind === 'card'), 'the second sees the claim').toEqual([]);
+    const posted = cardEnded(firstInput, second.book, 'weekly-goals', claim?.kind === 'card' ? claim.runId : '', 'changed: Posted');
+    expect(jobOf(posted.book, 'weekly-goals').history.map((record) => record.outcome)).toEqual(['changed']);
+    expect(jobOf(posted.book, 'weekly-goals').run).toBeUndefined();
+  });
+
+  test('a card held by its claim never shows as running', () => {
+    const yesterday = bookWith({ 'weekly-goals': { lastRunAt: at(-24 * 60) } }, { wokeAt: at(-1) });
+    const claimed = decide(input({ agreements: [CARD], book: yesterday, runner: null, seen: undefined }));
+    expect(jobOf(claimed.book, 'weekly-goals').run?.kind).toBe('card');
+    const view = buildView({
+      tickedAt: at(0),
+      book: claimed.book,
+      cards: [],
+      runner: null,
+      needsRunner: () => true,
+      day: '2026-12-10',
+      refreshedAt: '',
+      notesSent: 0,
+      inbox: { waiting: 0, rejected: 0 },
+      reportsRoot: '/reports'
+    });
+    expect(view.running).toEqual([]);
+  });
+
+  test("a claim whose post never ended is ended by the clock; one whose post failed is let go for the next tick", () => {
+    const yesterday = bookWith({ 'weekly-goals': { lastRunAt: at(-24 * 60) } }, { wokeAt: at(-1) });
+    const claimed = decide(input({ agreements: [CARD], book: yesterday }));
+    const runId = jobOf(claimed.book, 'weekly-goals').run?.id ?? '';
+    const later = (minutes: number): DecideInput =>
+      input({ agreements: [CARD], book: claimed.book, now: new Date(NOW.getTime() + minutes * 60_000), lastTickAt: at(minutes - 1) });
+    expect(jobOf(decide(later(4)).book, 'weekly-goals').run?.id, 'still posting').toBe(runId);
+    const lost = jobOf(decide(later(6)).book, 'weekly-goals');
+    expect([lost.run, lost.history[0]?.line]).toEqual([undefined, 'its card was never posted']);
+    const released = releaseClaim(claimed.book, 'weekly-goals', runId);
+    expect(jobOf(released, 'weekly-goals').run).toBeUndefined();
+    expect(decide(input({ agreements: [CARD], book: released })).effects.filter((item) => item.kind === 'card')).toHaveLength(1);
   });
 });
 
@@ -419,14 +477,43 @@ describe('events', () => {
     const entry = eventOf('gh-3', 'github.pull_request.review_requested');
     const withData: InboxEntry = { ...entry, event: { ...entry.event, data: { repo: 'acme/web', number: 412 } } };
     const quoted = { kind: withData.event.kind, source: 'test', at: at(-1), data: { repo: 'acme/web', number: 412 } };
-    expect(decide(input({ agreements: [listening], events: [withData] })).starts[0]?.event).toEqual(quoted);
+    expect(decide(input({ agreements: [listening], events: [withData] })).starts[0]?.events).toEqual([quoted]);
     const waiting = decide(input({ agreements: [listening], events: [withData], runner: null, seen: undefined }));
-    expect(jobOf(waiting.book, 'pr-reviews').pending?.event).toEqual(quoted);
-    expect(decide(input({ agreements: [listening], book: waiting.book })).starts[0]?.event).toEqual(quoted);
+    expect(jobOf(waiting.book, 'pr-reviews').pending?.events).toEqual([quoted]);
+    expect(decide(input({ agreements: [listening], book: waiting.book })).starts[0]?.events).toEqual([quoted]);
     const book = bookWith({ 'my-prs': { lastRunAt: at(-10) } }, { wokeAt: at(-1) });
     const [bare] = decide(input({ agreements: [JOB], book, events: [eventOf('run-2', 'run', 'my-prs')] })).starts;
     expect(bare?.trigger).toBe('run');
-    expect(bare?.event).toBeUndefined();
+    expect(bare?.events).toBeUndefined();
+  });
+
+  test('with no runner, every event for a job waits in its one slot, and the catch-up run carries them all', () => {
+    const withData = (id: string, number: number): InboxEntry => {
+      const entry = eventOf(id, 'github.pull_request.opened');
+      return { ...entry, event: { ...entry.event, data: { number } } };
+    };
+    const cron = { runner: null, seen: undefined };
+    const first = decide(input({ agreements: [listening], events: [withData('gh-1', 1), withData('gh-2', 2)], ...cron }));
+    const second = decide(input({ agreements: [listening], book: first.book, events: [withData('gh-3', 3)], ...cron }));
+    const numbers = (events: readonly { data?: Readonly<Record<string, unknown>> }[] | undefined): unknown[] =>
+      (events ?? []).map((event) => event.data?.number);
+    expect(numbers(jobOf(second.book, 'pr-reviews').pending?.events)).toEqual([1, 2, 3]);
+    const caughtUp = decide(input({ agreements: [listening], book: second.book }));
+    expect(caughtUp.starts.map((start) => [start.job, numbers(start.events)])).toEqual([['pr-reviews', [1, 2, 3]]]);
+    expect(jobOf(caughtUp.book, 'pr-reviews').pending).toBeUndefined();
+  });
+
+  test('the slot keeps the newest events up to its bound and counts what it dropped; a bare Run now adds nothing', () => {
+    const many = Array.from({ length: PENDING_EVENTS_KEPT + 3 }, (_, i) => {
+      const entry = eventOf(`gh-${i}`, 'github.pull_request.opened');
+      return { ...entry, event: { ...entry.event, data: { number: i } } };
+    });
+    const cron = { runner: null, seen: undefined };
+    const held = decide(input({ agreements: [listening], events: many, ...cron }));
+    const pending = jobOf(held.book, 'pr-reviews').pending;
+    expect([pending?.events?.length, pending?.dropped, pending?.events?.[0]?.data?.number]).toEqual([PENDING_EVENTS_KEPT, 3, 3]);
+    const ran = decide(input({ agreements: [listening], book: held.book, events: [eventOf('run-1', 'run', 'pr-reviews')], ...cron }));
+    expect(jobOf(ran.book, 'pr-reviews').pending).toEqual(pending);
   });
 
   test('Run now starts the job before its schedule, and the event is consumed', () => {
@@ -561,7 +648,7 @@ describe('fixes', () => {
     expect(alerts([sent]), 'the tenth went out already').toBe(1);
   });
 
-  test('an event with data takes over a bare pending slot, keeping when it first waited', () => {
+  test('an event with data joins a bare pending slot, keeping when it first waited', () => {
     const listening = agreementOf('pr-reviews', { schedule: '', on: ['github.pull_request.*'] });
     const book = bookWith(
       { 'pr-reviews': { pending: { trigger: 'run', at: at(-30) } }, reviews: { run: runOf('reviews') } },
@@ -575,7 +662,7 @@ describe('fixes', () => {
     expect(jobOf(decision.book, 'pr-reviews').pending).toMatchObject({
       trigger: 'github.pull_request.opened',
       at: at(-30),
-      event: { data: { number: 7 } }
+      events: [{ data: { number: 7 } }]
     });
   });
 
@@ -588,10 +675,20 @@ describe('fixes', () => {
     expect(effectsOf({ agreements: [CARD], book: brainRunning, seen }, 'card')).toHaveLength(1);
   });
 
-  test("the runner's last tick before off marks the book off and starts nothing; a runner's next tick clears it, cron's keeps it", () => {
+  test("the runner's last tick before off marks the book off and starts nothing; any tick after clears it, cron's too", () => {
     const off = decide(input({ agreements: [JOB], seen: { ...SEEN, off: true } }));
     expect([off.book.offAt, off.starts]).toEqual([at(0), []]);
-    expect(decide(input({ book: off.book, runner: null, seen: undefined })).book.offAt, 'cron').toBe(at(0));
+    expect(decide(input({ book: off.book, runner: null, seen: undefined })).book.offAt, 'cron').toBeUndefined();
     expect(decide(input({ book: off.book })).book.offAt, 'a runner again').toBeUndefined();
+  });
+
+  test('a cron tick after off, then cron stopping, reads stopped, not off', () => {
+    const off = decide(input({ agreements: [JOB], seen: { ...SEEN, off: true } }));
+    const cron = decide(input({ book: off.book, runner: null, seen: undefined, now: new Date(at(2)) }));
+    const viewOf = (book: JobBook, tickedAt: string) =>
+      buildView({ tickedAt, book, cards: [], runner: null, needsRunner: () => true, day: '2026-12-10', refreshedAt: '', notesSent: 0, inbox: { waiting: 0, rejected: 0 }, reportsRoot: '/reports' });
+    expect(healthOf(viewOf(off.book, at(0)), new Date(at(30))), 'off and nothing ticked').toBe(HEALTH.off);
+    expect(healthOf(viewOf(cron.book, at(2)), new Date(at(3))), 'cron ticking').toBe(HEALTH.noRunner);
+    expect(healthOf(viewOf(cron.book, at(2)), new Date(at(30))), 'cron stopped').toBe(HEALTH.stopped);
   });
 });

@@ -1,5 +1,5 @@
 import { FOLDERS } from '@/config';
-import { updateProposals, type Proposal } from '@/proposals/ledger';
+import { readProposalLedger, updateProposals, type Proposal } from '@/proposals/ledger';
 import { LIMITS, swapProposals, type ProposalInput } from '@/proposals/rules';
 import { readCadence } from '@/shared/cadence';
 import { pluginName } from '@/shared/naming';
@@ -77,14 +77,19 @@ const cardsOf = (audit: z.infer<typeof AUDIT>): ProposalInput[] => [
     .map((row) => card(row, `Close, park or keep ${row.id}`, `"${row.title}" untouched since ${row.updated}`))
 ];
 
+const tidyCards = (proposals: readonly Proposal[]): Proposal[] => proposals.filter((proposal) => proposal.source.startsWith('tidy:'));
+
+// None is offered while one waits, put off with Later included.
+const tidyWaits = (proposals: readonly Proposal[]): boolean => tidyCards(proposals).some((proposal) => proposal.state === 'waiting');
+
 /**
- * The one tidy card to offer, or null: none while one waits (put off with Later included), and never an item the
- * operator already started or dismissed while the proposals ledger remembers it. A retired card can come back. The
- * audit only runs when a card could be offered.
+ * The one tidy card to offer, or null: none while one waits, and never an item the operator already started or
+ * dismissed while the proposals ledger remembers it. A retired card can come back. The audit only runs when a card could
+ * be offered.
  */
 export const pickTidy = (proposals: readonly Proposal[], audit: () => unknown): ProposalInput | null => {
-  const tidy = proposals.filter((proposal) => proposal.source.startsWith('tidy:'));
-  if (tidy.some((proposal) => proposal.state === 'waiting')) {
+  const tidy = tidyCards(proposals);
+  if (tidyWaits(proposals)) {
     return null;
   }
   const parsed = AUDIT.safeParse(audit());
@@ -136,10 +141,15 @@ export const syncCard = (lastSync: string, now: Date): ProposalInput | null => {
  * The brain's own cards, after a refresh: a full sync gone stale and the one tidy-up the brain audit picks. Written by
  * code under the \`brain\` badge, and the sync card retired once a sync has run.
  */
-export const addBrainCards = (now: Date): { readonly added: readonly string[]; readonly retired: readonly string[] } => {
+export const addBrainCards = (
+  now: Date,
+  audit: () => unknown = readAudit
+): { readonly added: readonly string[]; readonly retired: readonly string[] } => {
   const sync = syncCard(readCadence().sync ?? '', now);
+  // The audit is a subprocess of up to 30 seconds, so it runs before the deck's lease; the pick rechecks the deck inside.
+  const found = tidyWaits(readProposalLedger().proposals) ? null : audit();
   const result = updateProposals((ledger) => {
-    const tidy = pickTidy(ledger.proposals, readAudit);
+    const tidy = pickTidy(ledger.proposals, () => found);
     const stale = sync
       ? []
       : ledger.proposals

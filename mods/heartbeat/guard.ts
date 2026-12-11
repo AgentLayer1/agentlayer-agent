@@ -29,6 +29,7 @@ const NOT_OWN_TOOL = 'A responsibility runs only the tools its agreement allows.
 const ENDED_RUN = 'This responsibility run has ended.';
 const AWAITING_RECORD = "The heartbeat is fetching this run's record at its next tick; wait a minute, then try again.";
 const LOCK_LOST = "This tab no longer holds the heartbeat's runner lock, so the runs it started stop here.";
+const TIMED_OUT = 'This responsibility run is past its deadline, so it has timed out.';
 const WRITE_OUTSIDE = 'A responsibility writes only to its reports and scratch folders and the worktrees it made, never into a .git folder.';
 const COMMAND_REFUSED =
   'A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git, and never pushes, merges, resets or rebases. A granted commit is `git -C <its worktree> -c core.hooksPath=/dev/null commit …`, so the repo\'s hooks don\'t run.';
@@ -278,9 +279,9 @@ async function unplaced($: EngineInterface, agentId: string): Promise<Verdict> {
 }
 
 /**
- * The guard for a run's agent and everything it started: nothing once its run has ended or this tab lost the runner
- * lock, nothing for an agent of the heartbeat's that no run explains, and otherwise its run's policy, with the run it
- * judged by. Returns null for a call that isn't a run's.
+ * The guard for a run's agent and everything it started: nothing once its run has ended, passed its deadline, or this
+ * tab lost the runner lock, nothing for an agent of the heartbeat's that no run explains, and otherwise its run's
+ * policy, with the run it judged by. Returns null for a call that isn't a run's.
  */
 async function guardResponsibility(
   $: EngineInterface,
@@ -299,6 +300,10 @@ async function guardResponsibility(
   }
   if (!run) {
     return (await isOrphanedRun($, e.agentId)) ? { verdict: await unplaced($, e.agentId) } : null;
+  }
+  // The tick ends a run past its deadline on its own, possibly before this tab's answer drops it.
+  if (!((await $.clock.now()) <= Date.parse(run.deadlineAt))) {
+    return { verdict: deny(TIMED_OUT), run };
   }
   if (!(await lockIsOurs($))) {
     return { verdict: deny(LOCK_LOST), run };

@@ -27,7 +27,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { emitEvent } from '../../../src/heartbeat/inbox';
-import { isJobState, updateBook, withJob, type DayCounts } from '../../../src/responsibilities/ledger';
+import { hasJob, isJobState, jobOf, updateBook, withJob, type BookFiles, type DayCounts } from '../../../src/responsibilities/ledger';
 import { RUN_STATE, type ResponsibilityState } from '../../../src/responsibilities/rules';
 import { NAME_PATTERN } from '../../../src/responsibilities/schema';
 import { todayDate } from '../../../src/shared/date';
@@ -46,6 +46,7 @@ const OLD_JOBS = join(STATE, 'responsibilities');
 const OLD_DAY = join(OLD_JOBS, '_day.json');
 const OLD_REQUESTS = join(OLD_JOBS, 'requests');
 const BOOK = join(LEDGER, 'jobs.json');
+const BOOK_FILES: BookFiles = { jobs: BOOK, runs: join(LIVE, 'runs.json') };
 const INBOX = join(STATE, 'inbox');
 const CUT_OFF_LINE = `error: cut off by the ${VERSION} upgrade`;
 const SYNC_LIVE_MS = 60 * 60_000;
@@ -285,24 +286,46 @@ const takeCaptureLock = (folder: string): (() => void) => {
 
 const isQueue = (name: string): boolean => name.startsWith('capture-pending') && name.endsWith('.jsonl');
 
-// Always appended, never renamed over, so a line a new hook writes to the target meanwhile is kept beside the old ones.
-const moveQueue = (source: string): Partial<Report> => {
-  const target = join(CAPTURE, relative(STATE, source));
+const FRAGMENT = '.upgrade-fragment';
+
+const isFragment = (name: string): boolean => name.endsWith(FRAGMENT) && isQueue(name.slice(0, -FRAGMENT.length));
+
+const queuesIn = (): string[] => entriesOf(STATE).filter((path) => isQueue(relative(STATE, path)));
+
+const fragmentsIn = (): string[] => entriesOf(STATE).filter((path) => isFragment(relative(STATE, path)));
+
+// Appended to its queue's new home, never renamed over it, so a line a new hook writes there meanwhile is kept.
+const drainFragment = (fragment: string): Partial<Report> => {
+  const name = relative(STATE, fragment).slice(0, -FRAGMENT.length);
+  const target = join(CAPTURE, name);
   const existed = existsSync(target);
   mkdirSync(dirname(target), { recursive: true });
-  appendFileSync(target, readFileSync(source));
-  rmSync(source);
-  return { moved: [`${rel(source)} → ${rel(target)}${existed ? ' (appended)' : ''}`] };
+  appendFileSync(target, readFileSync(fragment));
+  rmSync(fragment);
+  return { moved: [`${rel(join(STATE, name))} → ${rel(target)}${existed ? ' (appended)' : ''}`] };
+};
+
+// Claimed by a rename before it is read: a session on old code that appends after it writes a new file at the old path,
+// which the next run drains, instead of a line lost between a copy and a delete.
+const claimQueue = (queue: string): string => {
+  const fragment = `${queue}${FRAGMENT}`;
+  renameSync(queue, fragment);
+  return fragment;
 };
 
 const moveCapture: Step = () => {
-  const queues = entriesOf(STATE).filter((path) => isQueue(relative(STATE, path)));
-  if (queues.length === 0 && !existsSync(join(STATE, 'conversations'))) {
+  if (queuesIn().length === 0 && fragmentsIn().length === 0 && !existsSync(join(STATE, 'conversations'))) {
     return {};
   }
   const releases = [takeCaptureLock(STATE), takeCaptureLock(CAPTURE)];
   try {
-    return combine([...queues.map(moveQueue), moveTree(join(STATE, 'conversations'), join(CAPTURE, 'conversations'))]);
+    // A fragment already here is from a run that stopped between its claim and its append.
+    const drained = [...fragmentsIn().map(drainFragment), ...queuesIn().map(claimQueue).map(drainFragment)];
+    const conversations = moveTree(join(STATE, 'conversations'), join(CAPTURE, 'conversations'));
+    const reappeared = queuesIn().map(
+      (queue) => `${rel(queue)}: a session still on old code wrote it during the upgrade; restart open sessions and run the upgrade again`
+    );
+    return combine([...drained, conversations, { conflicts: reappeared }]);
   } finally {
     releases.forEach((release) => release());
   }
@@ -422,16 +445,16 @@ const foldJobs: Step = () => {
   }
   const carried = todaysCounts();
   const { kept, dayMerged } = updateBook((book) => {
-    const withJobs = folded.filter(({ name }) => book.jobs[name] === undefined).reduce((next, { name, state }) => withJob(next, name, state), book);
+    const withJobs = folded.filter(({ name }) => !hasJob(book, name)).reduce((next, { name, state }) => withJob(next, name, state), book);
     const dayMerged = carried !== null && book.day.day !== carried.day;
     return {
       next: dayMerged && carried ? { ...withJobs, day: carried } : withJobs,
       result: {
-        kept: folded.filter(({ name, state }) => book.jobs[name] !== undefined && !sameJson(book.jobs[name], state)).map(({ name }) => name),
+        kept: folded.filter(({ name, state }) => hasJob(book, name) && !sameJson(jobOf(book, name), state)).map(({ name }) => name),
         dayMerged
       }
     };
-  }, BOOK);
+  }, BOOK_FILES);
   [...folded.map(({ path }) => path), OLD_DAY].forEach((path) => rmSync(path, { force: true }));
   return {
     merged: [...folded.map(({ path }) => `${rel(path)} → ${rel(BOOK)}`), ...(dayMerged ? [`${rel(OLD_DAY)} → ${rel(BOOK)}`] : [])],
@@ -481,7 +504,8 @@ const backUp = (): string => {
   const sources = [
     ...waitingDecks().flatMap((name) => [join(STATE, name), join(LEDGER, name)]),
     join(STATE, 'conversations'),
-    ...entriesOf(STATE).filter((path) => isQueue(relative(STATE, path))),
+    ...queuesIn(),
+    ...fragmentsIn(),
     join(STATE, 'responsibilities', 'scratch'),
     join(STATE, 'proposals'),
     ...oldJobFiles().map(({ path }) => path),

@@ -1628,7 +1628,11 @@ export const collectStatus = async (work: Work = buildWork()): Promise<StatusSna
   const base = {
     runtime: collectRuntime(),
     persona: collectPersona(),
-    responsibilities: gatherCards(cachedRootsSync()),
+    // A run's report is stored relative to the reports folder; the page links it by its absolute path.
+    responsibilities: gatherCards(cachedRootsSync()).map((card) => ({
+      ...card,
+      history: card.history.map((run) => (run.report ? { ...run, report: resolve(FOLDERS.REPORTS, run.report) } : run))
+    })),
     heartbeat: await collectHeartbeat(),
     live: readLive(),
     operator: collectOperatorInfo(knowledge.facets),

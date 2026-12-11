@@ -13,6 +13,7 @@ import {
   noticeText,
   notesSent,
   parseDecision,
+  unmarked,
   type Decision
 } from './beat';
 import { runCli } from './clock';
@@ -85,7 +86,7 @@ async function heartbeat($: EngineInterface, ask: HeartbeatAsk): Promise<string>
 
 async function heartbeatCommand($: EngineInterface, args: string): Promise<string> {
   await heldToken($);
-  const text = await heartbeat($, parseAsk(args));
+  const text = await heartbeat($, parseAsk(unmarked(args)));
   await ensurePulse($);
   return text;
 }
@@ -181,8 +182,8 @@ export const registerHeartbeat = (on: On): void => {
     );
   });
 
-  // A sidebar click can land after a half-written prompt; the decision runs, the prompt never reaches the model, and
-  // the draft goes back in the box.
+  // A sidebar click can land after a half-written prompt; the decision it marked runs, the prompt never reaches the
+  // model, and the draft goes back in the box.
   on('prompt.submit', { text: MESSAGE_AT_END }, async ($, e, next) => {
     const found = e.command ? null : decisionInDraft(e.text);
     return found ? dropped($, await decide($, found), found.draft) : next(e);

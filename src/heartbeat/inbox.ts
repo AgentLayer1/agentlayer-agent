@@ -192,8 +192,8 @@ const waiting = (folder: string): { readonly name: string; readonly mtimeMs: num
     .sort((first, second) => first.mtimeMs - second.mtimeMs || first.name.localeCompare(second.name));
 
 /**
- * Up to `limit` valid events, oldest first. Each invalid file met on the way moves to `rejected/` with its reason
- * beside it. Nothing is taken until `consumeEvents` deletes it.
+ * The valid events among the `limit` oldest files, oldest first: invalid ones count toward the limit, and each moves to
+ * `rejected/` with its reason beside it. Nothing is taken until `consumeEvents` deletes it.
  */
 export const readInbox = ({
   limit,
@@ -202,17 +202,16 @@ export const readInbox = ({
   readonly limit: number;
   readonly folder?: string;
 }): InboxEntry[] =>
-  waiting(folder).reduce<InboxEntry[]>((taken, { name, size }) => {
-    if (taken.length >= limit) {
-      return taken;
-    }
-    const file = join(folder, name);
-    const candidate = readCandidate(file, size);
-    if (candidate.kind === 'invalid') {
-      reject(folder, name, candidate.problem);
-    }
-    return candidate.kind === 'event' ? [...taken, { event: candidate.event, file }] : taken;
-  }, []);
+  waiting(folder)
+    .slice(0, limit)
+    .flatMap(({ name, size }) => {
+      const file = join(folder, name);
+      const candidate = readCandidate(file, size);
+      if (candidate.kind === 'invalid') {
+        reject(folder, name, candidate.problem);
+      }
+      return candidate.kind === 'event' ? [{ event: candidate.event, file }] : [];
+    });
 
 /** How many events wait in the inbox, and how many it rejected. */
 export const inboxCounts = (folder: string = FOLDERS.INBOX): { waiting: number; rejected: number } => ({

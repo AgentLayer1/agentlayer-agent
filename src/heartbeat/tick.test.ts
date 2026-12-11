@@ -213,6 +213,39 @@ describe('heartbeat tick, from a plain shell', () => {
     expect(book).toContain('Proposed');
   }, 60_000);
 
+  test("reads the inbox before the book's lock, and judges the runner as it stands under that lock", async () => {
+    const home = homeOf();
+    const runnerFile = join(home, `${RUNTIME_DIR}/live/runner.json`);
+    const lockOf = (token: string): string =>
+      JSON.stringify({ token, session: 's-1', title: 'Ada · main', since: minutesAgo(5), beatAt: minutesAgo(0), every: 55 });
+    write(home, `${RUNTIME_DIR}/live/runner.json`, lockOf('tok'));
+    write(home, `${RUNTIME_DIR}/inbox/bad.json`, '{');
+    // Holds the book's lock until the tick has read the inbox, then hands the runner to another tab and lets go.
+    const holder = Bun.spawn(
+      [
+        process.execPath,
+        '-e',
+        [
+          "import { existsSync, rmSync, writeFileSync } from 'node:fs';",
+          `const lock = ${JSON.stringify(join(home, `${RUNTIME_DIR}/ledger/jobs.json.lock`))};`,
+          'writeFileSync(lock, `${process.pid} holder`);',
+          "console.log('held');",
+          `const until = Date.now() + 10_000;`,
+          `while (!existsSync(${JSON.stringify(join(home, `${RUNTIME_DIR}/inbox/rejected/bad.json`))}) && Date.now() < until) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); }`,
+          `writeFileSync(${JSON.stringify(runnerFile)}, ${JSON.stringify(lockOf('another-tab'))});`,
+          'rmSync(lock);'
+        ].join('\n')
+      ],
+      { stdout: 'pipe', stderr: 'pipe' }
+    );
+    const reader = holder.stdout.getReader();
+    await reader.read();
+    const { code, answer, stderr } = await tickIn(home, JSON.stringify({ token: 'tok', agents: [] }));
+    expect(await holder.exited).toBe(0);
+    expect(code, stderr).toBe(0);
+    expect(answer).toMatchObject({ runner: false, runs: [] });
+  }, 60_000);
+
   test('refuses a home still on the old layout', async () => {
     const home = homeOf();
     rmSync(join(home, `${RUNTIME_DIR}/ledger/layout.json`));
@@ -280,11 +313,12 @@ describe('healthOf', () => {
     expect(healthOf(viewAt(ago(TICK_MAX_MS + 59_000), ago(30_000)), now)).toBe(HEALTH.live);
   });
 
-  test('a runner turned off reads off, not stopped; a tick a minute later, from cron, reads as ticking again', () => {
+  test("a runner turned off reads off, not stopped, until a later tick's view, which carries no off, says otherwise", () => {
     const off = '2026-12-11T11:00:00Z';
-    const released = { ...viewAt('2026-12-11T11:00:05Z', null), offAt: off };
+    const released = { ...viewAt(off, null), offAt: off };
     expect(healthOf(released, new Date('2026-12-11T11:00:30Z')), 'at once').toBe(HEALTH.off);
     expect(healthOf(released, now), 'an hour on').toBe(HEALTH.off);
-    expect(healthOf({ ...viewAt('2026-12-11T11:59:00Z', null), offAt: off }, now), 'cron ticks on').toBe(HEALTH.noRunner);
+    expect(healthOf(viewAt('2026-12-11T11:59:00Z', null), now), 'cron ticks on').toBe(HEALTH.noRunner);
+    expect(healthOf(viewAt('2026-12-11T11:02:00Z', null), now), 'cron stopped').toBe(HEALTH.stopped);
   });
 });

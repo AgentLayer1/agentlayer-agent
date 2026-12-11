@@ -288,9 +288,14 @@ export const FILES = {
   get LAYOUT() {
     return resolve(ledgerRoot(), 'layout.json');
   },
-  /** The job book: every job's runtime state, the day's counts, and the inbox events already taken (responsibilities/ledger.ts). */
+  /** The job book's durable half: each job's history and last outcomes, and the day's counts (responsibilities/ledger.ts). */
   get JOBS() {
     return resolve(ledgerRoot(), 'jobs.json');
+  },
+  /** The job book's live half, under the same lock: the runs going, each job's pending slot, the wake and settle clocks,
+   *  and the inbox events already taken (responsibilities/ledger.ts). */
+  get RUNS() {
+    return resolve(liveRoot(), 'runs.json');
   },
   /** Snooze streaks and snoozed-through dates per notice (notices/ledger.ts). */
   get NOTICES() {

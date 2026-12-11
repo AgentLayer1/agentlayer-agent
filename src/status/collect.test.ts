@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { FOLDERS } from '@/config';
 import { NOVA } from '@/cmux/preview/fixture';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import type { WorkTask } from '@/work/model';
@@ -72,3 +73,26 @@ test('the dashboard lists tasks by priority, then due date, then the most recent
   expect(ids(snapshot.tasks.activeList)).toEqual(['ac-004', 'ac-003', 'ac-002', 'ac-001']);
   expect(ids(snapshot.tasks.overdueList)).toEqual(['ac-006', 'ac-005']);
 });
+
+test("a job's run reports reach the dashboard by their path in the reports folder", async () => {
+  const home = mkdtempSync(resolve(tmpdir(), 'collect-reports-'));
+  const write = (rel: string, content: string): void => {
+    mkdirSync(resolve(home, rel, '..'), { recursive: true });
+    writeFileSync(resolve(home, rel), content);
+  };
+  write(`${RUNTIME_DIR}/${HOME_MARKER_FILES[0]}`, JSON.stringify({ plugin: pluginName() }));
+  write(`${RUNTIME_DIR}/cache/roots.json`, JSON.stringify({ at: Date.now(), plugins: [] }));
+  write('extensions/responsibilities/pr-replies.md', '---\ntitle: PR replies\nowns: replies\nstatus: active\nschedule: every 2h\nreview: 2099-01-10\ndone-when: done\n---\nReply.\n');
+  const record = { at: '2026-12-10T04:00:00Z', outcome: 'changed', line: 'replied', report: 'responsibilities/2026-12-10-pr-replies.md' };
+  write(`${RUNTIME_DIR}/ledger/jobs.json`, JSON.stringify({ day: { day: '', runs: 0, notifications: 0 }, jobs: { 'pr-replies': { state: 'idle', runsToday: 0, history: [record] } } }));
+  const priorHome = process.env.AGENT_HOME;
+  process.env.AGENT_HOME = home;
+  try {
+    const snapshot = await collectStatus(NOVA);
+    const card = snapshot.responsibilities.find((item) => item.name === 'pr-replies');
+    expect(card?.history[0]?.report).toBe(resolve(FOLDERS.REPORTS, 'responsibilities/2026-12-10-pr-replies.md'));
+  } finally {
+    process.env.AGENT_HOME = priorHome;
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 30_000);
