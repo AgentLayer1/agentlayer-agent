@@ -6,6 +6,7 @@ import { openNotes } from '@/notes/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
 import { proposalCards } from '@/proposals/rules';
 import { reportKind } from '@/reports/kinds';
+import { kindOf } from '@/responsibilities/kinds';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
@@ -100,7 +101,7 @@ const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[])
       ...(card.lastRunAt ? { lastRunAt: card.lastRunAt } : {}),
       owns: card.owns ?? '',
       schedule: card.scheduleText || card.schedule || '',
-      isHeartbeatJob: card.handler !== undefined,
+      isHeartbeatJob: kindOf(card).builtIn,
       isPaused: card.group === GROUP.paused,
       ...homeFileOf(home, card)
     }));

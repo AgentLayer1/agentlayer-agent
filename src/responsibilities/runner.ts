@@ -1,8 +1,9 @@
 import { FOLDERS, TIMEZONE } from '@/config';
+import { kindOf, REPORTS } from '@/responsibilities/kinds';
 import { readDay, readRequests, readState, writeDay, writeState, clearRequest, type Request } from '@/responsibilities/ledger';
 import { applyRunEnd, mayRun, RUN_STATE, TERM, termOf, type ResponsibilityState } from '@/responsibilities/rules';
 import { nextDue } from '@/responsibilities/schedule';
-import { GRANT, HANDLER, isRunnable, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
+import { GRANT, isRunnable, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { nowISO } from '@/shared/date';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -89,7 +90,7 @@ export const runnerAgents = (
 ): RunnerAgent[] =>
   loaded.flatMap((item) =>
     // A card job posts its proposal from the CLI and never runs an agent.
-    item.kind === 'valid' && isRunnable(item.agreement) && item.agreement.handler !== HANDLER.card && termOf(item.agreement, day) !== TERM.ended
+    item.kind === 'valid' && isRunnable(item.agreement) && !kindOf(item.agreement).postsCard && termOf(item.agreement, day) !== TERM.ended
       ? [runnerAgentOf(item.agreement, plugin, pluginTools, stateOf(item.agreement.name).worktrees)]
       : []
   );
@@ -133,8 +134,8 @@ export const planDue = (input: {
   const inTerm = input.agreements.filter((agreement) => isRunnable(agreement) && RUNS_IN_TERM.has(termOf(agreement, input.day)));
   const dueAt = (agreement: Agreement): Date | null => nextDue(agreement.schedule, input.stateOf(agreement.name), input.now, TIMEZONE);
   const isDue = (agreement: Agreement): boolean => (dueAt(agreement)?.getTime() ?? Infinity) <= input.now.getTime();
-  const cards = inTerm.filter((agreement) => agreement.handler === HANDLER.card);
-  const open = inTerm.filter((agreement) => !agreement.handler && input.stateOf(agreement.name).state !== RUN_STATE.running);
+  const cards = inTerm.filter((agreement) => kindOf(agreement).postsCard);
+  const open = inTerm.filter((agreement) => kindOf(agreement).queued && input.stateOf(agreement.name).state !== RUN_STATE.running);
   const requested = new Set(input.requests.map((request) => request.name));
   const checked = open
     .filter((agreement) => requested.has(agreement.name) || isDue(agreement))
@@ -236,7 +237,7 @@ export const recordStart = (agreement: Pick<Agreement, 'name' | 'handler'>, now:
   readRequests(dir)
     .filter((request) => request.name === name)
     .forEach(clearRequest);
-  if (!agreement.handler) {
+  if (kindOf(agreement).countsTowardHomeCap) {
     const counts = readDay(nowISO(now).slice(0, 10), dir);
     writeDay({ ...counts, runs: counts.runs + 1 }, dir);
   }
@@ -270,7 +271,7 @@ export const recordEnd = async (
   // The heartbeat's own jobs leave their work in proposals and notes; only a run that needs the operator or failed reports.
   const alarming = end.state.state === RUN_STATE.needsYou || end.state.state === RUN_STATE.error;
   const report =
-    end.report && (!agreement.handler || alarming)
+    end.report && (kindOf(agreement).reports === REPORTS.always || alarming)
       ? await deps.writeReport(agreement.name, `${agreement.title}: ${end.line}`, answer, alarming ? 'critical' : 'findings').catch(() => undefined)
       : undefined;
   if (report) {

@@ -1,8 +1,8 @@
+import { kindOf } from '@/responsibilities/kinds';
 import { readState, writeState } from '@/responsibilities/ledger';
 import { layerFiles, merge, teamApproval, type Roots } from '@/responsibilities/load';
 import { RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
 import {
-  HANDLER,
   isRunnable,
   LAYER,
   NAME_PATTERN,
@@ -151,7 +151,7 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
     return { ok: false, errors: after.errors };
   }
   const problems = [
-    moveProblem(statusOf(before), after.agreement.status, change.short === true || after.agreement.handler === HANDLER.card),
+    moveProblem(statusOf(before), after.agreement.status, change.short === true || kindOf(after.agreement).skipsPilot),
     // A job with an end is a short one, on every write, not only the one that made it.
     change.short || after.agreement.until !== undefined ? shortProblem(after, now) : null,
     overdueProblem(after.agreement, now)

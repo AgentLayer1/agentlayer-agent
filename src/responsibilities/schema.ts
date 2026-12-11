@@ -1,4 +1,5 @@
 import { splitFrontmatter } from '@/knowledge/utils';
+import { kindOf } from '@/responsibilities/kinds';
 import { isRecord } from '@/shared/json-block';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -266,6 +267,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
 
   const handlerText = text(fields, 'handler');
   const handler = Object.values(HANDLER).find((known) => known === handlerText);
+  const kind = kindOf({ handler });
   const writes = list(fields, 'writes');
   const errors = [
     NAME_PATTERN.test(name) ? '' : `name: "${name}" must be lowercase letters, digits and hyphens`,
@@ -280,12 +282,12 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     runnable && !body ? 'instructions: the file needs a body saying how to do the job' : '',
     // The heartbeat's own jobs run as long as the heartbeat does, and a short job ends on its own; everything else gets
     // looked at again.
-    status === RESPONSIBILITY_STATUS.active && !review && !until && !handler ? 'review: required while active (a date to look at it again)' : '',
+    status === RESPONSIBILITY_STATUS.active && !review && !until && kind.needsReview ? 'review: required while active (a date to look at it again)' : '',
     handlerText && !handler ? `handler: one of ${Object.values(HANDLER).join(', ')}` : '',
-    schedule === ON_HEARTBEAT && !handler ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
+    schedule === ON_HEARTBEAT && !kind.onHeartbeat && !kind.postsCard ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
     // A card job posts one proposal on its clock and never runs an agent: it needs the card's title and the prompt Start opens.
-    handler === HANDLER.card && (!text(fields, 'card') || !text(fields, 'prompt')) ? 'card: a card job needs a card (its title) and a prompt (what Start opens)' : '',
-    handler === HANDLER.card && schedule === ON_HEARTBEAT ? `schedule: a card job runs on its own clock, not "${ON_HEARTBEAT}"` : '',
+    kind.postsCard && (!text(fields, 'card') || !text(fields, 'prompt')) ? 'card: a card job needs a card (its title) and a prompt (what Start opens)' : '',
+    kind.postsCard && schedule === ON_HEARTBEAT ? `schedule: a card job runs on its own clock, not "${ON_HEARTBEAT}"` : '',
     ...writes.filter((path) => path.startsWith('/') || path.split('/').includes('..')).map((path) => `writes: "${path}" must be a path inside the home, written from it`),
     review && !ISO_DATE.test(review) ? 'review: an ISO date (2027-01-10)' : '',
     // A day, not a time: the job runs through it and retires the day after, as every view and the term read it.

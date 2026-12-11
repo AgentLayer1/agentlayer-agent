@@ -3,6 +3,7 @@ import { FOLDERS } from '@/config';
 import { readHeartbeat } from '@/heartbeat/ledger';
 import { writeReport } from '@/reports/reports';
 import { sendAlert } from '@/responsibilities/alerts';
+import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
 import { dropRequest, readDay, readRequests, readState, writeState } from '@/responsibilities/ledger';
 import { cachedRoots, loadAll, type Roots } from '@/responsibilities/load';
 import { mayRun, RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
@@ -19,7 +20,7 @@ import {
   runnerAgents,
   type EndDeps
 } from '@/responsibilities/runner';
-import { HANDLER, isRunnable, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
+import { isRunnable, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
 import { postRoutineCard } from '@/responsibilities/cards';
 import { gatherCards } from '@/responsibilities/status';
@@ -171,7 +172,7 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       }
       const feed = feedsProposals(agreement) ? { sessions: await recentSessions(), workspaces: parseList(flag(args, 'workspaces')) } : undefined;
       const state = readState(agreement.name);
-      if (agreement.handler === HANDLER.tasks) {
+      if (kindOf(agreement).readsTasks) {
         // While nothing it reads has changed since its last good run, a run would propose the same: skip, spend nothing.
         const forced = args.includes('--force');
         const capped = mayRun(agreement, state, 0, Infinity, day);
@@ -203,7 +204,7 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       worktrees
     });
     // What it read after it ran, its own new cards included, so the next wake skips until something else changes.
-    if (agreement.handler === HANDLER.tasks && result.outcome !== RUN_STATE.error) {
+    if (kindOf(agreement).readsTasks && result.outcome !== RUN_STATE.error) {
       writeState(agreement.name, { ...readState(agreement.name), fingerprint: tasksFingerprint(now, await recentSessions()) });
     }
     redrawHome(FOLDERS.HOME);
@@ -287,11 +288,12 @@ export const runResponsibilityCommand = async (command: string | undefined, args
       console.log(json ? JSON.stringify(card) : cardText(card));
       return 0;
     }
-    if (command === 'run' && card.handler) {
+    const { runNow } = kindOf(card);
+    if (command === 'run' && runNow !== RUN_NOW.request) {
       console.log(
-        card.handler === HANDLER.card
+        runNow === RUN_NOW.ownClock
           ? `${card.name} posts its card on its own clock (${card.scheduleText || card.schedule}); start the session it opens from the deck any time.`
-          : card.handler === HANDLER.scout
+          : runNow === RUN_NOW.withBrain
             ? `${card.name} runs beside each brain refresh; /heartbeat scout in the heartbeat's tab runs it at once.`
             : `${card.name} runs each time the heartbeat wakes; /heartbeat now runs it at once.`
       );
@@ -308,7 +310,7 @@ export const runResponsibilityCommand = async (command: string | undefined, args
       return 0;
     }
     // A job paused before its first review date goes back to pilot: active needs a date to look at it again.
-    const target = command === 'resume' && !card.review && !card.handler ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
+    const target = command === 'resume' && !card.review && kindOf(card).needsReview ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
     const result = setStatus(roots, card.name, target);
     if (!result.ok) {
       console.error(result.errors.join('\n'));
