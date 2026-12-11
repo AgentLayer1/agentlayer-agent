@@ -39,7 +39,7 @@ import {
   type NotesBrief
 } from './beat';
 
-import { note, runCli, workspacesNow } from './clock';
+import { note, runCli, SETTLE_MS, workspacesNow } from './clock';
 import { responsibilitiesCommand } from '../responsibilities/responsibilities';
 import {
   armDue,
@@ -47,6 +47,7 @@ import {
   giveUpOnResponsibility,
   keepDue,
   guardResponsibility,
+  isHeartbeatType,
   isResponsibilityType,
   registerResponsibilities,
   registerResponsibilityHooks,
@@ -54,13 +55,15 @@ import {
   stopDue,
 } from './responsibilities';
 
+// The engine reads an atom only through a handle declared in the file that reads it, so these name the same atoms as
+// responsibilities.ts and clock.ts. Session state outlives a reload of this module; a /clear empties it.
+const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
 // The responsibility runner's state, read here for the band's line about what is running.
 const runnerState = atom({ plugin: 'agentlayer', key: 'responsibilities' } as const, { agents: {}, runs: {}, lineage: {}, ended: [] });
 
 const USAGE = `Usage: /message <${MESSAGE_CHOICES.join('|')}> <id> [--workspace=<id>]`;
 // Inside the engine's short bound on every session.end hook.
 const RELEASE_TIMEOUT_MS = 1000;
-// TODO(windows): cmux is a macOS app, found only in /Applications.
 // A run still going this long after it started is given up on; any report it sends later is still kept out.
 const REFRESH_TIMEOUT_MS = 45 * MINUTE_MS;
 const SCOUT_TIMEOUT_MS = 20 * MINUTE_MS;
@@ -68,9 +71,6 @@ const AGENT_REFUSED =
   "Only the heartbeat starts its agents, on a task its code writes; a prompt a model wrote could carry the home's private facts to the web.";
 const REPORT_KEPT = "A heartbeat agent's work is in Proposals, the notes and the brain; its report stays out of this conversation.";
 
-
-// Kept in session state, which outlives a reload of this module, unlike its own variables; a /clear empties it.
-const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
 
 // When the band last redrew, set each minute so the countdown stays true between ticks; it costs no model turn.
 const redrawn = atom({ plugin: 'agentlayer', key: 'heartbeatRedraw' } as const, 0);
@@ -91,11 +91,8 @@ const stopClocks = (): void => {
 // A wake overdue by more than this means its clock stopped, not that it is running a little late.
 const STALL_MS = 2 * MINUTE_MS;
 
-// macOS runs timers in the brief wakes of a sleeping machine, and a run started in one dies mid-response when the
-// machine sleeps again. A wait that ends on time is the sign the machine stayed awake. Re-arming the clocks leaves the
-// wait alone, and one left behind by a heartbeat that was given up ends at its tick, which finds the job gone.
-const SETTLE_MS = 2 * MINUTE_MS;
-
+// Re-arming the clocks leaves a settling wait alone, and one left behind by a heartbeat that was given up ends at its
+// tick, which finds the job gone.
 function tickOnceSettled($: EngineInterface, from: number): void {
   if (settling) {
     return;
@@ -130,8 +127,9 @@ async function onRedraw($: EngineInterface): Promise<void> {
   const [last, now] = await Promise.all([read($, redrawn), $.clock.now()]);
   await update($, redrawn, () => now);
   await giveUpOnResponsibility($);
-  await keepDue($);
+  // A late redraw woke with the machine: the due clock's own late timer is settling, so neither clock is called stopped.
   if (last === 0 || now - last <= STALL_MS) {
+    await keepDue($);
     await revive($);
   }
 }
@@ -191,7 +189,6 @@ function dropped($: EngineInterface, text: string, draft: string): { drop: strin
   return { drop: text };
 }
 
-// The open workspaces' titles, so a proposal or a note can name the one its session belongs in; none when cmux can't answer.
 // The responsibility a wake runs when no refresh is due: the tasks job, which skips itself (no model call) when nothing it
 // reads has changed. One the operator asks for, or one after a refresh, always runs.
 const ON_WAKE = 'tasks';
@@ -295,8 +292,8 @@ const held = (status: Bound, now: number) => ({
   ...facts(status)
 });
 
-async function ticked($: EngineInterface, status: Bound, now: number, skipped = '', refreshDeclined = false): Promise<void> {
-  await update($, beat, (current) => ({ ...current, ...held(status, now), refreshDeclined }));
+async function ticked($: EngineInterface, status: Bound, now: number, skipped = ''): Promise<void> {
+  await update($, beat, (current) => ({ ...current, ...held(status, now) }));
   if (skipped) {
     await note($, { at: now, kind: 'skip', text: skipped });
   }
@@ -398,7 +395,7 @@ async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
   // overnight runs at the first wake after the operator is back. A home it can't see is treated as in use, since
   // skipping would stop the heartbeat for good.
   if (used !== null && now - used >= status.heartbeat.everyMinutes * MINUTE_MS) {
-    await ticked($, status, now, 'home idle', status.refreshDue);
+    await ticked($, status, now, 'home idle');
     return;
   }
   if (lateMs > 0) {
@@ -412,7 +409,7 @@ async function tick($: EngineInterface, revivedLateMs = 0): Promise<void> {
     return;
   }
   const mayTry = !unfinished(status) || !refreshTry.isRetry || !insideRetryWindow(refreshTry.at, now);
-  await ticked($, status, now, '', status.refreshDue && !mayTry);
+  await ticked($, status, now);
   // The status says why a refresh is due, from what waits to compile; with nothing to compile it never is.
   if (status.refreshDue && mayTry) {
     await refresh($, now, status);
@@ -533,9 +530,6 @@ async function heartbeat($: EngineInterface, args: string): Promise<string> {
   $.clock.after(0, first.start);
   return `${text}${notesHint($.plugin.name, bound.notes)} ${first.says}`;
 }
-
-const isHeartbeatType = ($: EngineInterface, type: string): boolean =>
-  Object.keys(HEARTBEAT_AGENTS).some((name) => type === `${$.plugin.name}:${name}`);
 
 // A heartbeat agent's report, and a responsibility's, stays out of the conversation: theirs is in Proposals, the notes,
 // the brain, or the responsibility's own reports and state.

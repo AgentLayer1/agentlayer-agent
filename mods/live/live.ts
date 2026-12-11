@@ -36,13 +36,19 @@ async function report($: EngineInterface, state: string): Promise<void> {
     .catch(() => undefined);
 }
 
+// Reports go out one after another, so a slow one never lands after the state that followed it.
+let reported: Promise<void> = Promise.resolve();
+const publish = ($: EngineInterface, state: string): void => {
+  reported = reported.then(() => report($, state));
+};
+
 /** Each change in what this session is doing goes to the home's live list, for the dashboard's Live now. */
 export const registerLive = (on: On): void => {
   on('session.state', async ($, e, next) => {
     const state = stateOf(e);
     beating?.cancel();
-    beating = state === 'working' ? $.clock.every(BEAT_MS, () => void report($, 'working')) : undefined;
-    void report($, state);
+    beating = state === 'working' ? $.clock.every(BEAT_MS, () => publish($, 'working')) : undefined;
+    publish($, state);
     return next(e);
   });
 };

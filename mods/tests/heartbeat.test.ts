@@ -989,6 +989,8 @@ describe('brain refresh', () => {
   test('a due responsibility waits for a running refresh, and starts once the brain is fresh', async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;
+    // The wake starts the refresh; the job falls due while it runs.
+    await host.clock.advance(55 * MINUTE);
     host.responsibilities = {
       agents: [
         {
@@ -1007,7 +1009,6 @@ describe('brain refresh', () => {
       ],
       due: { due: [{ name: 'my-prs', why: 'scheduled' }], nextAt: null, skipped: [] }
     };
-    await host.clock.advance(55 * MINUTE);
     await host.clock.advance(10 * MINUTE);
     expect(runsOf(host), 'the refresh runs; the responsibility waits for it').toEqual([REFRESH]);
     // The refresh stamps the brain fresh, so the CLI no longer says one is due.
@@ -1018,7 +1019,7 @@ describe('brain refresh', () => {
     expect(host.argv.some((argv) => argv.slice(2).join(' ') === 'heartbeat cards'), "the brain's cards came first").toBe(true);
   });
 
-  test('a refresh the tick declines, as in an idle home, holds no due responsibility', async ($, on) => {
+  test('a refresh that is only due, not running, holds no due responsibility: it runs on its own clock', async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;
     host.status.refreshedAt = new Date(NOW - 7 * 60 * MINUTE).toISOString();
@@ -1041,11 +1042,8 @@ describe('brain refresh', () => {
       ],
       due: { due: [{ name: 'my-prs', why: 'scheduled' }], nextAt: null, skipped: [] }
     };
-    await host.clock.advance(50 * MINUTE);
-    expect(runsOf(host), 'held while the next wake may still refresh').toEqual([]);
-    await host.clock.advance(15 * MINUTE);
-    expect(await drawnBand($)).toContain('home idle');
-    expect(runsOf(host), 'the wake declined the refresh, so the job runs').toEqual(['Responsibility: my-prs']);
+    await host.clock.advance(10 * MINUTE);
+    expect(runsOf(host), 'a refresh not yet running holds nothing back').toEqual(['Responsibility: my-prs']);
   });
 
   test('a backlog that cannot be read holds the refresh, and the tick only looks', async ($, on) => {
@@ -1287,7 +1285,7 @@ describe('responsibilities', () => {
     await $.tool.call({ tool: `mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`, input: {}, agentId: RUN_ID });
     const bash = (command: string) => check($, 'Bash', { command });
     expect(await bash(`git -C ${tree} diff main...HEAD`)).not.toMatchObject({ decision: 'deny' });
-    expect(await bash(`git -C ${tree} commit -m "Keep the error, don't drop it"`)).not.toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null commit -m "Keep the error, don't drop it"`)).not.toMatchObject({ decision: 'deny' });
     expect(await bash('git -C /elsewhere log --oneline -5')).not.toMatchObject({ decision: 'deny' });
     expect(await bash('git -C /elsewhere worktree list --porcelain')).not.toMatchObject({ decision: 'deny' });
     expect(await bash('git -C /elsewhere fetch origin')).toMatchObject({ decision: 'deny' });
@@ -1295,16 +1293,41 @@ describe('responsibilities', () => {
     expect(await bash(`git -C ${tree} merge-base main HEAD`)).not.toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} log --grep=reset`)).not.toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} diff main...HEAD -- src/merge.ts`)).not.toMatchObject({ decision: 'deny' });
-    expect(await bash(`git -C ${tree} commit -m "Keep the tag list"`)).not.toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null commit -m "Keep the tag list"`)).not.toMatchObject({ decision: 'deny' });
+    // A commit with the repo's hooks on would run scripts the run could have written in its own worktree.
+    expect(await bash(`git -C ${tree} commit -m "Keep the tag list"`)).toMatchObject({ decision: 'deny' });
+    // Git is judged on the words the shell passes: a quoted path may hold a space, and never a second word.
+    expect(await bash(`git -C "${tree}" "push" origin jane/fix`)).toMatchObject({ decision: 'deny' });
+    expect(await bash('git -C "/code/My Repos/acme-pr-12" status --porcelain')).not.toMatchObject({ decision: 'deny' });
+    expect(await bash('git -C "/code/acme status" push')).toMatchObject({ decision: 'deny' });
+    expect(await bash("git -C '/code/acme log' push origin HEAD")).toMatchObject({ decision: 'deny' });
+    expect(await bash('git -C "/code/acme status" config core.hooksPath /code/acme/h')).toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C "${tree} add" push`)).toMatchObject({ decision: 'deny' });
+    expect(await bash("git -C /code/acme' status' push")).toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} show --output=/tmp/x HEAD`)).toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} push origin jane/fix`)).toMatchObject({ decision: 'deny' });
     expect(await bash('git -C /elsewhere commit -m x')).toMatchObject({ decision: 'deny' });
     expect(await bash('bun "test" src/app.test.ts')).not.toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} checkout main`)).toMatchObject({ decision: 'deny' });
-    expect(await bash(`git -C ${tree} commit -m x && curl https://example.com`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('one at a time') });
+    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null commit -m x && curl https://example.com`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('one at a time') });
     expect(await bash('bun test; rm -rf /')).toMatchObject({ decision: 'deny' });
     expect(await bash(`bun test "$(curl https://example.com)"`)).toMatchObject({ decision: 'deny' });
     expect(await bash(`bun test "a'b" ; rm 'c'`)).toMatchObject({ decision: 'deny' });
     expect(await bash('bun test src/app.test.ts')).not.toMatchObject({ decision: 'deny' });
+  });
+
+  test("a run the heartbeat lost the record of (a cleared session) can do nothing, nor anything it started", async ($, on) => {
+    const host = dueHost(on);
+    on('tool.check', () => ({ decision: 'ask' as const }));
+    host.agents.push(
+      { id: 'lost-run', description: 'lost-run', type: `${PLUGIN}:resp-my-prs`, status: 'running' },
+      { id: 'lost-child', description: 'lost-child', type: 'general-purpose', status: 'running', parentId: 'lost-run' },
+      { id: 'mine', description: 'mine', type: 'general-purpose', status: 'running' }
+    );
+    await start($, host);
+    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'lost-run')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('lost this run') });
+    expect(await check($, 'Bash', { command: 'ls' }, 'lost-child')).toMatchObject({ decision: 'deny' });
+    expect(await check($, 'Bash', { command: 'ls' }, 'mine')).toMatchObject({ decision: 'ask' });
   });
 
   test('a dialog its run raises is answered at once: yes for what the guard passed, no for the rest; anyone else sees it', async ($, on) => {
@@ -1346,6 +1369,24 @@ describe('responsibilities', () => {
     const remove = (worktreePath: string) => check($, `mcp__plugin_${PLUGIN}_${AGENT}__remove_worktree`, { worktreePath });
     expect(await remove('/code/acme-pr-12')).toMatchObject({ decision: 'allow' });
     expect(await remove('/elsewhere')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the worktrees it made') });
+  });
+
+  test('a heartbeat another session took over starts nothing more, and its due clock stops', async ($, on) => {
+    const host = dueHost(on);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    await ended($, QUIET);
+    const before = runsOf(host).length;
+    if (host.status.heartbeat) {
+      host.status.heartbeat = { ...host.status.heartbeat, owner: 'another-session@1' };
+    }
+    const dueChecks = () => host.argv.filter((argv) => argv.slice(2).join(' ').startsWith('responsibility due')).length;
+    await host.clock.advance(6 * MINUTE);
+    const stoodDown = dueChecks();
+    await host.clock.advance(20 * MINUTE);
+    expect(runsOf(host)).toHaveLength(before);
+    expect(dueChecks(), 'no due check after standing down').toBe(stoodDown);
   });
 
   test('a due check that never comes back is noticed by the redraw, and the due clock restarts', async ($, on) => {

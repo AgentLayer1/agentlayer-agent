@@ -310,7 +310,7 @@ export const ENGINE_TOOLS = ['ToolSearch', 'SubagentHandback'];
 /**
  * A tool of the plugin's MCP server by the name the engine gives it.
  */
-const agentTool = (plugin: string, name: string): string => `mcp__plugin_${plugin}_agent__${name}`;
+export const agentTool = (plugin: string, name: string): string => `mcp__plugin_${plugin}_agent__${name}`;
 
 const agentTools = (plugin: string, names: readonly string[]): string[] => names.map((name) => agentTool(plugin, name));
 
