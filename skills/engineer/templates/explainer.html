@@ -1505,9 +1505,9 @@
       sync();
     });
 
-    const firstTab = root.dataset.mockTab ?? body.querySelector("[data-mock-tab]")?.dataset.mockTab;
-    root.dataset.mockTab = firstTab ?? "";
     body.innerHTML = html;
+    const firstTab = root.dataset.mockTab ?? body.querySelector("[data-mock-tab]")?.dataset.mockTab ?? "";
+    root.dataset.mockTab = firstTab;
     sync();
   });
 
