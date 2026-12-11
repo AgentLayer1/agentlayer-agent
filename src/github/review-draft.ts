@@ -23,8 +23,9 @@ query PendingReview($owner: String!, $name: String!, $number: Int!) {
     pullRequest(number: $number) {
       id
       url
+      headRefOid
       reviews(states: [PENDING], first: 10) {
-        nodes { id author { login } comments(first: 100) { nodes { path line body } } }
+        nodes { id author { login } commit { oid } comments(first: 100) { nodes { path line body } } }
       }
       reviewThreads(first: 100) {
         nodes { id comments(last: 1) { nodes { author { login } pullRequestReview { state } } } }
@@ -65,11 +66,13 @@ const pendingSchema = z.object({
       pullRequest: z.object({
         id: z.string(),
         url: z.string(),
+        headRefOid: z.string(),
         reviews: z.object({
           nodes: z.array(
             z.object({
               id: z.string(),
               author: z.object({ login: z.string() }).nullable(),
+              commit: z.object({ oid: z.string() }).nullable(),
               comments: z.object({ nodes: z.array(z.object({ path: z.string(), line: z.number().nullable(), body: z.string() })) })
             })
           )
@@ -149,14 +152,20 @@ const pendingReview = async (target: string, number: number, summary: string | u
   const { data } = pendingSchema.parse(await graphql(target, PENDING_QUERY, { owner, name, number }));
   const pull = data.repository.pullRequest;
   const isViewer = (author: { login: string } | null): boolean => author?.login.toLowerCase() === data.viewer.login.toLowerCase();
-  // Answered means the thread's last word is the viewer's pending reply, the sweep's rule: someone speaking after it
-  // makes the thread owed again.
+  // Answered means the thread's last word is the viewer's pending reply: someone speaking after it makes the thread owed
+  // again.
   const answered = new Set(
     pull.reviewThreads.nodes
       .filter((thread) => thread.comments.nodes.some((last) => isViewer(last.author) && last.pullRequestReview?.state === 'PENDING'))
       .map((thread) => thread.id)
   );
   const mine = pull.reviews.nodes.find((review) => isViewer(review.author));
+  // Lines are read from the head the caller sees; a draft begun on an older head is anchored to another diff.
+  if (mine?.commit && mine.commit.oid !== pull.headRefOid) {
+    throw new Error(
+      `Your pending review on ${pull.url} was started at ${mine.commit.oid.slice(0, 7)}, before the PR's head ${pull.headRefOid.slice(0, 7)}: submit or discard it on GitHub first, then draft again.`
+    );
+  }
   if (mine) {
     if (summary !== undefined) {
       await graphql(target, SET_SUMMARY, { pullRequestReviewId: mine.id, body: summary });

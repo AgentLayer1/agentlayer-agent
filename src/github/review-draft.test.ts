@@ -19,6 +19,8 @@ describe('github_review_draft', () => {
     answers?: string[];
     /** Threads where a reviewer spoke after the viewer's pending reply. */
     reopened?: string[];
+    /** The head the pending review was started at; the PR's head when unset. */
+    at?: string;
   }
   const pendingAnswer = (reviews: Drafted[]): string =>
     JSON.stringify({
@@ -28,7 +30,10 @@ describe('github_review_draft', () => {
           pullRequest: {
             id: 'PR_1',
             url: 'https://github.com/acme/app/pull/12',
-            reviews: { nodes: reviews.map(({ id, login, comments = [] }) => ({ id, author: { login }, comments: { nodes: comments } })) },
+            headRefOid: 'b2c3d4e5f6',
+            reviews: {
+              nodes: reviews.map(({ id, login, comments = [], at = 'b2c3d4e5f6' }) => ({ id, author: { login }, commit: { oid: at }, comments: { nodes: comments } }))
+            },
             reviewThreads: {
               nodes: reviews.flatMap(({ login, answers = [], reopened = [] }) => [
                 ...answers.map((id) => ({ id, comments: { nodes: [{ author: { login }, pullRequestReview: { state: 'PENDING' } }] } })),
@@ -112,6 +117,14 @@ describe('github_review_draft', () => {
     const result = await draftReview({ repo: 'acme/app', number: 12, comments: [comment], replies: [reply] });
     expect(result).toMatchObject({ review: 'R_mine', comments: 0, replies: 0 });
     expect(result.skipped).toHaveLength(2);
+    expect(calls().filter((call) => call.includes('mutation'))).toEqual([]);
+  });
+
+  test('a pending review begun at an older head is refused before anything is added to it', async () => {
+    writeFileSync(pending, pendingAnswer([{ id: 'R_mine', login: 'jane-doe', at: 'a1b2c3d4e5' }]));
+    await expect(draftReview({ repo: 'acme/app', number: 12, comments: [comment] })).rejects.toThrow(
+      'was started at a1b2c3d, before the PR\'s head b2c3d4e: submit or discard it on GitHub first'
+    );
     expect(calls().filter((call) => call.includes('mutation'))).toEqual([]);
   });
 
