@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, On } from 'claude-code';
 
-import { LANE_LABEL, LANE_ORDER, type Group } from '../shared/lanes';
+import { LANE_LABEL, LANE_ORDER, RUNNING_LANES, type Group } from '../shared/lanes';
 import { armDue } from '../heartbeat/responsibilities';
 import { cliArgv, cliError } from '../shared/cli';
 import type { PaneCard, ResponsibilityPane } from '../types';
@@ -97,11 +97,14 @@ async function load($: EngineInterface): Promise<void> {
   await update($, pane, (current) => ({ ...current, cards: parseCards(listed), stamp, beat: beatLine }));
 }
 
-// The newest write in the ledger's folder, so the pane reloads only when something changed.
+// The newest write to the ledger or the home's own job files (a pause, a grant, a job taken on), so the pane reloads
+// only when something changed.
 async function newestChange($: EngineInterface): Promise<number> {
-  const folder = `${await $.session.root()}/.state/responsibilities`;
-  const entries = await $.fs.list(folder).catch(() => []);
-  return Math.max(0, ...entries.map((entry) => entry.mtimeMs));
+  const root = await $.session.root();
+  const listed = await Promise.all(
+    ['.state/responsibilities', 'extensions/responsibilities'].map((folder) => $.fs.list(`${root}/${folder}`).catch(() => []))
+  );
+  return Math.max(0, ...listed.flat().map((entry) => entry.mtimeMs));
 }
 
 async function watch($: EngineInterface): Promise<void> {
@@ -278,8 +281,13 @@ export const registerResponsibilities = (on: On): void => {
           </Box>
         ) : null}
         <Box gap={1} marginTop={1} flexWrap="wrap">
-          {card.handler ? null : <Button key="resp:run" hotkey="r" variant="primary" label="Run now" onPress={() => pressed($, 'run', card.name)} />}
-          <Button key="resp:pause" hotkey="p" label={paused ? 'Resume' : 'Pause'} onPress={() => pressed($, paused ? 'resume' : 'pause', card.name)} />
+          {/* Only a job that's on can run now; a request left on one that's off would fire the moment it's switched on. */}
+          {card.handler || !RUNNING_LANES.includes(card.group) ? null : (
+            <Button key="resp:run" hotkey="r" variant="primary" label="Run now" onPress={() => pressed($, 'run', card.name)} />
+          )}
+          {card.group === 'retired' || card.group === 'invalid' ? null : (
+            <Button key="resp:pause" hotkey="p" label={paused ? 'Resume' : 'Pause'} onPress={() => pressed($, paused ? 'resume' : 'pause', card.name)} />
+          )}
           <Button key="resp:talk" hotkey="t" label="Talk" onPress={() => talk($, card.name)} />
           <Button key="resp:details" hotkey="d" label={details ? 'Less' : 'Details'} onPress={() => toggleDetails($)} />
           <Button key="resp:back" hotkey="b" label="Back" onPress={() => showCard($, '')} />

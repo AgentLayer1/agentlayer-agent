@@ -167,9 +167,6 @@ export interface HeartbeatClock {
   notesThisWake?: number;
   /** When a sync or brain refresh last ran, epoch ms; 0 when never. */
   refreshedAt?: number;
-  /** Set when the last tick found a refresh due and didn't run one (the home idle, a failed one waiting out its window),
-   *  so the due clock stops holding responsibilities for it. */
-  refreshDeclined?: boolean;
   /** The latest ticks, newest first. */
   log?: HeartbeatEvent[];
 }

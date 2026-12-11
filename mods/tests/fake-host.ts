@@ -76,9 +76,10 @@ export interface FakeMachine {
   notesBrief?: NotesBrief;
   /** Why the tasks job's brief says nothing changed, skipping its run; unset, it always has something to read. */
   tasksSkip?: string;
-  /** What `responsibility list --json` prints, and when the ledger's folder last changed. */
+  /** What `responsibility list --json` prints, and when the ledger's folder and the home's job files last changed. */
   paneCards?: unknown[];
   ledgerChangedAt?: number;
+  jobsChangedAt?: number;
   toasts: string[];
   /** Panes opened, by id. */
   panes: string[];
@@ -314,10 +315,14 @@ const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string)
   if (host.responsibilities && args === 'responsibility agents') {
     return ran(0, JSON.stringify(host.responsibilities.agents));
   }
-  if (host.responsibilities && args === 'responsibility due') {
-    const backlog = Object.values(host.compilePending).reduce((sum, count) => sum + count, 0);
+  // As the CLI: a caller that doesn't hold the heartbeat is told so, and nothing is planned.
+  const dueFor = /^responsibility due(?: --owner=(\S*))?$/.exec(args);
+  if (host.responsibilities && dueFor) {
+    if (dueFor[1] !== undefined && host.status.heartbeat?.owner !== dueFor[1]) {
+      return ran(0, JSON.stringify({ owner: false }));
+    }
     const due = host.responsibilities.due;
-    return ran(0, JSON.stringify({ ...(typeof due === 'object' ? due : {}), refreshFirst: refreshDueNow(host, backlog, now) }));
+    return ran(0, JSON.stringify(typeof due === 'object' ? due : {}));
   }
   if (host.responsibilities && args.startsWith('responsibility brief ')) {
     const name = args.slice('responsibility brief '.length).split(' ')[0];
@@ -353,6 +358,9 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     if (e.path.endsWith('/.state/responsibilities')) {
       return { value: [{ name: 'tasks.json', kind: 'file' as const, size: 1, mtimeMs: host.ledgerChangedAt ?? 0, isLink: false }] };
     }
+    if (e.path.endsWith('/extensions/responsibilities')) {
+      return { value: [{ name: 'my-prs.md', kind: 'file' as const, size: 1, mtimeMs: host.jobsChangedAt ?? 0, isLink: false }] };
+    }
     if (e.path !== PROJECTS) {
       throw new Error(`ENOENT ${e.path}`);
     }
@@ -384,7 +392,8 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
       return tail === undefined ? ran(1, '', 'no such file') : ran(0, tail);
     }
     const args = e.argv.slice(2).join(' ');
-    if (host.hanging.includes(args)) {
+    // A call hangs by its verb, whatever flags follow it.
+    if (host.hanging.some((verb) => args === verb || args.startsWith(`${verb} `))) {
       return new Promise<never>(() => {});
     }
     return cliAnswer(host, clock.now(), args, e.init?.stdin);

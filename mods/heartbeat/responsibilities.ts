@@ -6,6 +6,7 @@ import type { AgentRules, ResponsibilityRun, RunnerState } from '../types';
 import { carriesEmail, carriesPrivateName } from '../shared/private-names';
 import { HEARTBEAT_AGENTS, type HeartbeatAgent } from './agents';
 import {
+  agentTool,
   ENGINE_TOOLS,
   MINUTE_MS,
   brainRefreshTools,
@@ -17,7 +18,7 @@ import {
   parseStatus,
   scoutTools
 } from './beat';
-import { note, runCli, workspacesNow } from './clock';
+import { note, runCli, SETTLE_MS, workspacesNow } from './clock';
 
 /**
  * The heartbeat's responsibility runner: it registers one agent per runnable responsibility file, wakes when one is due
@@ -62,13 +63,13 @@ const withRun = (state: RunnerState, name: string, change: (run: ResponsibilityR
 };
 // A due responsibility is looked for at least this often, so a "run now" asked from another session waits no longer.
 const RECHECK_MS = 5 * MINUTE_MS;
-const SETTLE_MS = 2 * MINUTE_MS;
 const ENDED_KEPT = 50;
 const NOT_OWN_TOOL = "A responsibility runs only the tools its agreement allows.";
 const ENDED_RUN = 'This responsibility run has ended.';
+const ORPHANED_RUN = "The heartbeat lost this run's record (its session was cleared), so the run can't act; the next one starts afresh.";
 const WRITE_OUTSIDE = "A responsibility writes only to its reports and scratch folders and the worktrees it made, never into a .git folder.";
 const COMMAND_REFUSED =
-  "A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git, and never pushes, merges, resets or rebases.";
+  "A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git, and never pushes, merges, resets or rebases. A granted commit is `git -C <its worktree> -c core.hooksPath=/dev/null commit …`, so the repo's hooks don't run.";
 const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
 const NOT_OWN_WORKTREE = 'A responsibility removes only the worktrees it made.';
 const NOT_OWN_NAME = 'A responsibility proposes under its own name.';
@@ -138,6 +139,7 @@ export function armDue($: EngineInterface, delayMs = 0): void {
     const now = await $.clock.now();
     // A timer that fires late woke with the machine; it waits for the machine to stay awake before starting a run.
     if (delayMs > 0 && isLate((await armedAt) + delayMs, now)) {
+      dueSeenAt = now;
       armDue($, SETTLE_MS);
       return;
     }
@@ -183,14 +185,21 @@ async function checkDue($: EngineInterface): Promise<void> {
       return;
     }
     await registerResponsibilities($);
-    const plan = parseJson(await runCli($, ['responsibility', 'due']).catch(() => 'null'));
-    // A refresh the brain needs goes first: the heartbeat's tick runs it, and its end runs this check again. One the tick
-    // declined (the home idle, a failed one waiting out its window) holds nothing.
-    const due = isPlan(plan) && (plan.refreshFirst !== true || heartbeat.refreshDeclined === true) ? plan.due : [];
+    const plan = parseJson(await runCli($, ['responsibility', 'due', `--owner=${heartbeat.owner}`]).catch(() => 'null'));
+    // The home's heartbeat moved to another session, or was turned off: this one stops before its next wake says so.
+    if (isStoodDown(plan)) {
+      wait = undefined;
+      stopDue();
+      await update($, beat, (current) => ({ ...current, isHeartbeat: false }));
+      await note($, { at: await $.clock.now(), kind: 'stopped', text: 'another session holds the heartbeat now' });
+      return;
+    }
+    const due = isPlan(plan) ? plan.due : [];
     const { runs } = await read($, runner);
     const first = due[0];
-    // Responsibilities run one at a time; the heartbeat's own runs go beside them.
-    if (!Object.values(runs ?? {}).some(holdsTheQueue) && first) {
+    // Responsibilities run one at a time; the heartbeat's own runs go beside them, except a refresh begun since the plan
+    // was read, which every run waits for.
+    if (!Object.values(runs ?? {}).some(holdsTheQueue) && !runs?.brain && first) {
       await start($, first.name);
     }
     const now = await $.clock.now();
@@ -225,11 +234,12 @@ export async function runOnWake($: EngineInterface, name: string, force = false)
 interface Plan {
   due: { name: string }[];
   nextAt: string | null;
-  refreshFirst?: boolean;
 }
 
 const isPlan = (value: unknown): value is Plan =>
   typeof value === 'object' && value !== null && 'due' in value && Array.isArray(value.due);
+
+const isStoodDown = (value: unknown): boolean => typeof value === 'object' && value !== null && Reflect.get(value, 'owner') === false;
 
 // Names a start is under way for, and since when: claimed before anything is awaited, so two starts of one run never
 // overlap. A claim outlives every CLI call's timeout only when the engine dropped the start mid-way, so it lapses then.
@@ -381,12 +391,19 @@ const commandOf = (input: unknown): string => (textField(input, 'command') ?? ''
 
 const pathOf = (input: unknown): string => textField(input, 'file_path') ?? '';
 
-const NEVER = /^git(?:\s+-{1,2}[^\s=]+(?:=\S*|\s+[^-\s]\S*)?)*\s+(push|reset|rebase|merge|tag|filter-branch|update-ref)(\s|$)/;
-const COMMIT_IN = /^git -C (\S+) (add|commit)\b/;
-// Reads only: nothing here writes a ref, the index or the tree. The options that would write a file or run a program
-// from a repo's config are refused whatever the subcommand.
-const READ_GIT = /^git -C \S+ (log|diff|show|blame|status|merge-base|rev-parse|rev-list|range-diff|ls-files|worktree list)\b/;
-const WRITING_OPTION = /\s--(output|no-index|ext-diff|textconv)\b/;
+// Git runs in two shapes only, judged on the words the shell passes, never on the text: a read in a named repo, or a
+// granted add or commit in the run's own worktree. Reads write no ref, index or tree; the options that would write a
+// file or run a program from a repo's config are refused whatever the subcommand.
+const READ_VERBS: readonly string[] = ['log', 'diff', 'show', 'blame', 'status', 'merge-base', 'rev-parse', 'rev-list', 'range-diff', 'ls-files'];
+const WRITING_OPTION = /^--(output|no-index|ext-diff|textconv)\b/;
+// A commit runs the repo's hooks, scripts the run could have written itself, so a run's commit switches them off.
+const HOOKS_OFF = 'core.hooksPath=/dev/null';
+
+/**
+ * The words the shell passes for a command `chains` already let through: bare text and quoted text, nothing expanded.
+ */
+const wordsOf = (command: string): string[] =>
+  (command.match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g) ?? []).map((word) => word.replace(/'([^']*)'|"([^"]*)"/g, '$1$2'));
 // A run never writes git's own files: a hook, a config or a gitdir pointer would run or redirect what git does next.
 const DOT_GIT = /(^|\/)\.git(\/|$)/;
 // Tools that steer the run rather than act; anything else of the host's must say it only reads.
@@ -470,6 +487,23 @@ async function runOfAgent($: EngineInterface, agentId: string, state: RunnerStat
   return owner;
 }
 
+export function isHeartbeatType($: EngineInterface, type: string): boolean {
+  return Object.keys(HEARTBEAT_AGENTS).some((name) => type === `${$.plugin.name}:${name}`);
+}
+
+/**
+ * A heartbeat or responsibility agent, or one it started, that the runner holds no record of: a /clear emptied the
+ * session state while it ran. With no agreement left to hold it to, it may do nothing.
+ */
+async function isOrphanedRun($: EngineInterface, agentId: string): Promise<boolean> {
+  const agents = new Map((await $.agent.list().catch(() => [])).map((agent) => [agent.id, agent]));
+  const climb = (id: string | undefined, depth: number): boolean => {
+    const agent = id === undefined || depth >= MAX_LINEAGE ? undefined : agents.get(id);
+    return agent !== undefined && (isResponsibilityType($, agent.type) || isHeartbeatType($, agent.type) || climb(agent.parentId, depth + 1));
+  };
+  return climb(agentId, 0);
+}
+
 /**
  * The guard for a responsibility's run and everything it started: its tools only (the host's must only read), its
  * writes inside its reports, scratch and own worktrees through any link and never into git's own files, its shell
@@ -491,10 +525,13 @@ export async function guardResponsibility(
   if (!run && (await read($, runner)).ended.includes(e.agentId)) {
     return { decision: 'deny', reason: ENDED_RUN };
   }
-  if (run?.profile) {
+  if (!run) {
+    return (await isOrphanedRun($, e.agentId)) ? { decision: 'deny', reason: ORPHANED_RUN } : null;
+  }
+  if (run.profile) {
     return guardHeartbeatRun($, run, String(e.tool), e.input);
   }
-  if (!run || !isAgreementRun(run)) {
+  if (!isAgreementRun(run)) {
     return null;
   }
   const rules = state.agents[`${$.plugin.name}:${PREFIX}${run.name}`];
@@ -511,21 +548,33 @@ export async function guardResponsibility(
   }
   if (tool === 'Bash') {
     const command = commandOf(e.input);
-    // Playbooks quote their paths; matching ignores the quotes, the chaining check never does.
-    const bare = command.replaceAll('"', '');
-    const commit = COMMIT_IN.exec(bare);
+    if (chains(command)) {
+      return { decision: 'deny', reason: COMMAND_REFUSED };
+    }
+    const words = wordsOf(command);
+    const [program, flag, repo = '', verb = '', next = '', after = ''] = words;
+    const inRepo = program === 'git' && flag === '-C' && repo !== '';
+    const reading =
+      inRepo && (READ_VERBS.includes(verb) || (verb === 'worktree' && next === 'list')) && !words.some((word) => WRITING_OPTION.test(word));
     const committing =
-      commit !== null && rules.grants.includes('git-commit-in-worktree') && (await landsInside($, commit[1] ?? '', run.worktrees));
-    const declared = rules.commands.some((prefix) => bare === prefix || bare.startsWith(`${prefix} `));
-    const reading = READ_GIT.test(bare) && !WRITING_OPTION.test(bare);
-    const allowed = committing || declared || reading;
-    return !chains(command) && !NEVER.test(command) && allowed ? 'engine' : { decision: 'deny', reason: COMMAND_REFUSED };
+      inRepo &&
+      (verb === 'add' || (verb === '-c' && next === HOOKS_OFF && after === 'commit')) &&
+      rules.grants.includes('git-commit-in-worktree') &&
+      (await landsInside($, repo, run.worktrees));
+    // A declared command never names git: git runs only in the two shapes above.
+    const declared =
+      program !== 'git' &&
+      rules.commands.some((prefix) => {
+        const declaredWords = wordsOf(prefix);
+        return declaredWords.length > 0 && declaredWords.every((word, index) => words[index] === word);
+      });
+    return reading || committing || declared ? 'engine' : { decision: 'deny', reason: COMMAND_REFUSED };
   }
   // A card's badge says which responsibility stands behind it, so a run proposes and retires under its own name only.
-  if (/__proposal_add$/.test(tool) && textField(e.input, 'responsibility') !== run.name) {
+  if (tool === agentTool($.plugin.name, 'proposal_add') && textField(e.input, 'responsibility') !== run.name) {
     return { decision: 'deny', reason: `${NOT_OWN_NAME} Pass responsibility: "${run.name}".` };
   }
-  if (/__remove_worktree$/.test(tool)) {
+  if (tool === agentTool($.plugin.name, 'remove_worktree')) {
     const own = await landsInside($, textField(e.input, 'worktreePath') ?? '', run.worktrees);
     return own ? { decision: 'allow' } : { decision: 'deny', reason: NOT_OWN_WORKTREE };
   }
@@ -562,7 +611,7 @@ async function guardHeartbeatRun(
     return { decision: 'deny', reason: NO_PRIVATE_NAME };
   }
   const root = await $.session.root();
-  if (run.agent === 'brain-refresh' && (tool === 'Edit' || tool === 'Write') && !isInside(pathOf(input), root)) {
+  if (run.agent === 'brain-refresh' && (tool === 'Edit' || tool === 'Write') && !(await landsInside($, pathOf(input), [root]))) {
     return { decision: 'deny', reason: HOME_ONLY };
   }
   return run.agent === 'brain-refresh' && tool === 'Bash' ? 'engine' : { decision: 'allow' };
@@ -687,8 +736,9 @@ async function answerForRun(
   // Yes only for what the agreement itself vouches for: a command the guard passed, the granted draft, and removing
   // its own worktree (the guard checked it is). Any other tool's dialog is a person's to answer, and none is here.
   const granted =
-    /(^|__)github_review_draft$/.test(e.tool_name) && Boolean(run && agents[`${$.plugin.name}:${PREFIX}${run.name}`]?.grants.includes('github_review_draft'));
-  const ownTree = /__remove_worktree$/.test(e.tool_name);
+    e.tool_name === agentTool($.plugin.name, 'github_review_draft') &&
+    Boolean(run && agents[`${$.plugin.name}:${PREFIX}${run.name}`]?.grants.includes('github_review_draft'));
+  const ownTree = e.tool_name === agentTool($.plugin.name, 'remove_worktree');
   return verdict === 'engine' || granted || ownTree ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: NEEDS_A_PERSON } };
 }
 
@@ -737,7 +787,8 @@ export function registerResponsibilityHooks(on: On): void {
 
   on('tool.call', { tool: /setup_worktree$/ }, async ($, e, next) => {
     const result = await next(e);
-    const path = worktreePathIn(result);
+    // Only this plugin's own tool makes a worktree a run may then write in.
+    const path = e.tool === agentTool($.plugin.name, 'setup_worktree') ? worktreePathIn(result) : null;
     const run = path && e.agentId !== undefined ? await runOfAgent($, e.agentId, await read($, runner)) : undefined;
     if (run && path) {
       await update($, runner, (current) => withRun(current, run.name, (item) => ({ ...item, worktrees: [...item.worktrees, path] })));

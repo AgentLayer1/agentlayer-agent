@@ -88,6 +88,12 @@ describe('the responsibilities pane', () => {
     const tasks = await $.ui.mount(PANE);
     expect(await tasks.find({ type: 'Button', key: 'resp:run' })).toBeUndefined();
     await tasks.unmount();
+    // A job that's off has no Run now: the request would wait, then fire the moment it's switched on.
+    await run($, 'heartbeat', 'responsibilities pr-replies');
+    const proposed = await $.ui.mount(PANE);
+    expect(await proposed.find({ type: 'Button', key: 'resp:run' })).toBeUndefined();
+    expect(await proposed.find({ type: 'Button', key: 'resp:pause' })).toBeDefined();
+    await proposed.unmount();
   });
 
   test('run, pause and resume work from the prompt too, in a line', async ($, on) => {
@@ -108,5 +114,15 @@ describe('the responsibilities pane', () => {
     await host.clock.advance(2_000);
     expect(lists()).toBe(before + 1);
     expect(await texts($)).toContain('|Active|');
+  });
+
+  test('a pause or a grant written to a job file reloads it too', async ($, on) => {
+    const host = fakeHost(on, machine({ paneCards: CARDS, ledgerChangedAt: 1, jobsChangedAt: 1 }));
+    await run($, 'heartbeat', 'responsibilities');
+    const lists = () => host.argv.filter((argv) => argv.slice(2).join(' ') === 'responsibility list --json').length;
+    const before = lists();
+    host.jobsChangedAt = 3;
+    await host.clock.advance(2_000);
+    expect(lists()).toBe(before + 1);
   });
 });
