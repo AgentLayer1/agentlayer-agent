@@ -191,10 +191,11 @@ details.projcard[open] summary { border-bottom: 1px solid var(--border); }
 
 /* ── responsibilities: the task rows, a dot coloured by lane, and the arm card's body ── */
 details.task.resp .lanedot { flex: none; width: 14px; text-align: center; color: var(--dim); }
-details.task.resp .lanedot.tone-bad { color: var(--red); }
-details.task.resp .lanedot.tone-warn { color: var(--amber); }
-details.task.resp .lanedot.tone-run { color: var(--blue); }
-details.task.resp .lanedot.tone-good { color: var(--green); }
+details.task.resp .lanechip { flex: none; font-size: 11px; line-height: 17px; padding: 0 8px; border-radius: 9px; color: var(--dim); background: color-mix(in srgb, currentColor 12%, transparent); }
+details.task.resp .tone-bad { color: var(--red); }
+details.task.resp .tone-warn { color: var(--amber); }
+details.task.resp .tone-run { color: var(--blue); }
+details.task.resp .tone-good { color: var(--green); }
 .resp-title { color: var(--text); font-weight: 600; margin-top: 2px; }
 .resp-owns { color: var(--text); margin: 4px 0 2px; line-height: 1.5; }
 .resp-done, .resp-list { margin-top: 6px; line-height: 1.7; }

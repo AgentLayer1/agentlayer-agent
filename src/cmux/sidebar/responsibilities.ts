@@ -1,4 +1,4 @@
-import { LANE_LABEL, LANE_TONE, type Tone } from '../../../mods/shared/lanes';
+import { LANE_DETAIL, LANE_TONE, STANDING_LABEL, STANDING_OF, type Group, type Tone } from '../../../mods/shared/lanes';
 import { SCHEMA, type HomeEntry, type ResponsibilityItem } from './data';
 import { heartbeatRoute } from './heartbeat';
 import { choiceButton, fact, heartbeatActions, sentAt } from './messages';
@@ -8,6 +8,12 @@ import { matchesQuery } from './view';
 
 // A lane's tone in the sidebar's colours, on its pill and its card.
 const TONE_COLOR: Readonly<Record<Tone, string>> = { bad: RED, warn: ORANGE, run: ACCENT, good: GREEN, quiet: GREY };
+
+// The pill says what the row adds (Waiting, Running, Pilot, Paused…), else where the job stands (On, Needs you).
+const pillText = (group: Group): string => {
+  const detail = LANE_DETAIL[group];
+  return detail ? `${detail.charAt(0).toUpperCase()}${detail.slice(1)}` : STANDING_LABEL[STANDING_OF[group]];
+};
 
 interface Placed {
   entry: HomeEntry;
@@ -69,7 +75,7 @@ const card = ({ entry, item }: Placed) => {
   return openCard(
     VStack({ spacing: 5, alignment: 'leading' }, [
       HStack({ spacing: 6 }, [
-        pill(LANE_LABEL[item.group], color),
+        pill(pillText(item.group), color),
         Spacer({ minLength: 0 }),
         Text(() => nextWords(item)).font(10).color('tertiary').fixedSize('horizontal'),
         HStack({ spacing: 0 }, [

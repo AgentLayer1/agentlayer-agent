@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, On } from 'claude-code';
 
-import { LANE_LABEL, LANE_ORDER, LANE_TONE, RUNNING_LANES, type Group, type Tone } from '../shared/lanes';
+import { LANE_DETAIL, LANE_ORDER, LANE_TONE, RUNNING_LANES, STANDING_LABEL, STANDING_OF, STANDINGS, type Group, type Tone } from '../shared/lanes';
 import { armDue } from '../heartbeat/responsibilities';
 import { cliArgv, cliError } from '../shared/cli';
 import type { PaneCard, ResponsibilityPane } from '../types';
@@ -196,24 +196,30 @@ export const registerResponsibilities = (on: On): void => {
     const noteRow = note ? <Text color="yellow">{clip(note, width)}</Text> : null;
 
     if (!card) {
-      const lanes = LANE_ORDER.map((lane) => ({ lane, items: cards.filter((item) => item.group === lane) })).filter(({ items }) => items.length);
+      // Three groups, each in the lanes' own order, so what needs the operator leads and a waiting job sits by a running one.
+      const lanes = STANDINGS.map((standing) => ({
+        standing,
+        items: LANE_ORDER.flatMap((lane) => (STANDING_OF[lane] === standing ? cards.filter((item) => item.group === lane) : []))
+      })).filter(({ items }) => items.length);
       return (
         <Box flexDirection="column">
           <Text dimColor>Jobs the heartbeat keeps doing for you, on their own.</Text>
           <Text dimColor>{beatLine}</Text>
           {noteRow}
           {cards.length === 0 ? <Text dimColor>None yet: add one in extensions/responsibilities/.</Text> : null}
-          {lanes.map(({ lane, items }) => (
+          {lanes.map(({ standing, items }) => (
             <Box flexDirection="column" marginTop={1}>
-              <Text weight="semibold">{LANE_LABEL[lane]}</Text>
+              <Text weight="semibold">{`${STANDING_LABEL[standing]} · ${items.length}`}</Text>
               {items.map((item) => {
                 const next = clock(item.nextDueAt, now);
+                const detail = LANE_DETAIL[item.group];
                 return (
                   <Button key={`resp:${item.name}`} plain onPress={() => showCard($, item.name)}>
                     <Box flexDirection="column">
                       <Box gap={1}>
                         <Text color={laneColor(item.group)}>{item.dot}</Text>
-                        <Text>{clip(item.title, width - 3)}</Text>
+                        <Text>{clip(item.title, width - 4 - detail.length)}</Text>
+                        {detail ? <Text color={laneColor(item.group)} dimColor={LANE_TONE[item.group] === 'quiet'}>{detail}</Text> : null}
                       </Box>
                       <Box paddingLeft={2}>
                         <Text dimColor>{clip(`${nowLine(item, now)}${next ? ` · next ${next}` : ''}`, width - 2)}</Text>
@@ -245,7 +251,7 @@ export const registerResponsibilities = (on: On): void => {
           <Text color={laneColor(card.group)}>{card.dot}</Text>
           <Text weight="semibold">{card.title}</Text>
         </Box>
-        <Text dimColor>{`${LANE_LABEL[card.group]} · ${card.name}`}</Text>
+        <Text dimColor>{[STANDING_LABEL[STANDING_OF[card.group]], LANE_DETAIL[card.group], card.name].filter(Boolean).join(' · ')}</Text>
         {noteRow}
         {card.owns ? (
           <Box marginTop={1}>
@@ -286,7 +292,12 @@ export const registerResponsibilities = (on: On): void => {
             <Button key="resp:run" hotkey="r" variant="primary" label="Run now" onPress={() => pressed($, 'run', card.name)} />
           )}
           {card.group === 'retired' || card.group === 'invalid' ? null : (
-            <Button key="resp:pause" hotkey="p" label={paused ? 'Resume' : 'Pause'} onPress={() => pressed($, paused ? 'resume' : 'pause', card.name)} />
+            <Button
+              key="resp:pause"
+              hotkey="p"
+              label={card.group === 'proposed' ? 'Switch on' : paused ? 'Resume' : 'Pause'}
+              onPress={() => pressed($, paused ? 'resume' : 'pause', card.name)}
+            />
           )}
           <Button key="resp:talk" hotkey="t" label="Talk" onPress={() => talk($, card.name)} />
           <Button key="resp:details" hotkey="d" label={details ? 'Less' : 'Details'} onPress={() => toggleDetails($)} />

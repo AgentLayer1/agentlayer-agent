@@ -1207,19 +1207,32 @@ var GROUP = {
   invalid: "invalid"
 };
 var LANE_ORDER = Object.values(GROUP);
-var LANE_LABEL = {
-  "needs-you": "Needs you",
-  error: "Error",
-  waiting: "Waiting",
-  running: "Running",
-  active: "Active",
-  pilot: "Pilot",
-  proposed: "Proposed",
-  paused: "Paused",
-  retired: "Retired",
-  invalid: "Invalid"
-};
 var RUNNING_LANES = [GROUP.needsYou, GROUP.error, GROUP.waiting, GROUP.running, GROUP.active, GROUP.pilot];
+var STANDING_LABEL = { "needs-you": "Needs you", on: "On", off: "Off" };
+var STANDING_OF = {
+  "needs-you": "needs-you",
+  error: "needs-you",
+  invalid: "needs-you",
+  waiting: "on",
+  running: "on",
+  active: "on",
+  pilot: "on",
+  proposed: "off",
+  paused: "off",
+  retired: "off"
+};
+var LANE_DETAIL = {
+  "needs-you": "",
+  error: "failed",
+  invalid: "file won’t load",
+  waiting: "waiting",
+  running: "running",
+  active: "",
+  pilot: "pilot",
+  proposed: "available",
+  paused: "paused",
+  retired: "retired"
+};
 var LANE_TONE = {
   "needs-you": "bad",
   error: "bad",
@@ -1235,6 +1248,10 @@ var LANE_TONE = {
 
 // src/cmux/sidebar/responsibilities.ts
 var TONE_COLOR = { bad: RED, warn: ORANGE, run: ACCENT, good: GREEN, quiet: GREY };
+var pillText2 = (group) => {
+  const detail = LANE_DETAIL[group];
+  return detail ? `${detail.charAt(0).toUpperCase()}${detail.slice(1)}` : STANDING_LABEL[STANDING_OF[group]];
+};
 var rank = ({ item }) => item.group === "needs-you" || item.group === "error" ? 0 : item.isPaused ? 3 : item.isHeartbeatJob && !item.nextDueAt ? 1 : 2;
 var byNext = (first, second) => rank(first) - rank(second) || (first.item.nextDueAt ?? "").localeCompare(second.item.nextDueAt ?? "") || first.item.title.localeCompare(second.item.title);
 var cardIcon = (symbol, help, onTap) => Image(symbol).font(10).color("tertiary").padding(2).cursor("pointer").help(help).onTap(onTap);
@@ -1256,7 +1273,7 @@ var card2 = ({ entry, item }) => {
   const color = TONE_COLOR[LANE_TONE[item.group]];
   return openCard(VStack({ spacing: 5, alignment: "leading" }, [
     HStack({ spacing: 6 }, [
-      pill(LANE_LABEL[item.group], color),
+      pill(pillText2(item.group), color),
       Spacer({ minLength: 0 }),
       Text(() => nextWords(item)).font(10).color("tertiary").fixedSize("horizontal"),
       HStack({ spacing: 0 }, [

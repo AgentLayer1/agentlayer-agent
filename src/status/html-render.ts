@@ -33,7 +33,7 @@ import { THEME_BLOCK } from '@/shared/theme';
 import { issueLabel } from '@/tasks/issue';
 import { daysUntil, dueBucket, goalShelf, toneOf, type DueBucket, type DueTone } from '@/work/due';
 import { orderCategories, reportKind } from '@/reports/kinds';
-import { GROUP, LANE_LABEL, LANE_ORDER, LANE_TONE, RUNNING_LANES, type Group } from '../../mods/shared/lanes';
+import { GROUP, LANE_DETAIL, LANE_ORDER, LANE_TONE, STANDING_LABEL, STANDING_OF, STANDINGS, type Standing } from '../../mods/shared/lanes';
 import type { LiveSession } from '@/live/live';
 import type { RunRecord } from '@/responsibilities/rules';
 import type { ResponsibilityCard } from '@/responsibilities/view';
@@ -1230,45 +1230,41 @@ const armCard = (snap: StatusSnapshot, card: ResponsibilityCard): string => {
   const files = card.files.length ? `<div class="resp-files">${card.files.map((file) => pathLink(file)).join('<br>')}</div>` : '';
   return `<details class="task resp" data-row data-cat="${esc(card.group)}"><summary><span class="lanedot tone-${LANE_TONE[card.group]}" aria-hidden="true">${esc(
     card.dot
-  )}</span><span class="tid nowrap">${esc(card.name)}</span><span class="ttl">${esc(line)}</span>${
+  )}</span><span class="tid nowrap">${esc(card.name)}</span>${
+    LANE_DETAIL[card.group] ? `<span class="lanechip tone-${LANE_TONE[card.group]}">${esc(LANE_DETAIL[card.group])}</span>` : ''
+  }<span class="ttl">${esc(line)}</span>${
     card.nextDueAt ? `<span class="meta">next ${esc(homeClock(snap, card.nextDueAt))}</span>` : ''
   }<span class="caret" aria-hidden="true">▸</span></summary><div class="taskbody"><div class="resp-title">${esc(
     card.title
   )}</div>${prose}<div class="tb-meta">${meta}</div>${lists}${problems}${runs}${files}</div></details>`;
 };
 
-const laneGroups = (snap: StatusSnapshot, cards: ResponsibilityCard[], lanes: readonly Group[]): string =>
-  lanes
-    .map((lane) => {
-      const inLane = cards.filter((card) => card.group === lane);
-      return inLane.length ? `<h3 class="group">${esc(LANE_LABEL[lane])} · ${inLane.length}</h3>${inLane.map((card) => armCard(snap, card)).join('')}` : '';
-    })
-    .join('');
+// Each standing's jobs in the lanes' own order, so what needs the operator leads and a waiting job sits by a running one.
+const standingCards = (cards: ResponsibilityCard[], standing: Standing): ResponsibilityCard[] =>
+  LANE_ORDER.flatMap((lane) => (STANDING_OF[lane] === standing ? cards.filter((card) => card.group === lane) : []));
 
 const RUNS_SHOWN = 50;
 
 const pageHeartbeats = (snap: StatusSnapshot): string => {
   const cards = snap.responsibilities;
-  const count = (...lanes: Group[]): number => cards.filter((card) => lanes.includes(card.group)).length;
-  // A job whose file won't load needs the operator as much as one that asked, so it shows with what's on duty.
-  const nowLanes: readonly Group[] = [...RUNNING_LANES, GROUP.invalid];
-  const offLanes = LANE_ORDER.filter((lane) => !nowLanes.includes(lane));
+  const of = (standing: Standing): ResponsibilityCard[] => standingCards(cards, standing);
   const runs = cards
     .flatMap((card) => card.history.map((run) => ({ run, name: card.name })))
     .sort((first, second) => second.run.at.localeCompare(first.run.at))
     .slice(0, RUNS_SHOWN);
   const empty = hint(`No responsibilities yet. Add one in extensions/responsibilities/, or ask ${snap.persona.name || 'the agent'} to take one on.`);
   const strip = statStrip([
-    { num: count(GROUP.needsYou, GROUP.error, GROUP.invalid), label: 'need you', tone: count(GROUP.needsYou, GROUP.error, GROUP.invalid) ? 'bad' : '', nav: 'heartbeats/now' },
-    { num: count(GROUP.waiting), label: 'waiting', tone: count(GROUP.waiting) ? 'warn' : '', nav: 'heartbeats/now' },
-    { num: count(GROUP.running), label: 'running', nav: 'heartbeats/now' },
-    { num: count(GROUP.active, GROUP.pilot), label: 'on duty', tone: count(GROUP.active, GROUP.pilot) ? 'good' : '', nav: 'heartbeats/now' },
-    { num: count(...offLanes), label: 'off duty', nav: 'heartbeats/off' }
+    { num: of('needs-you').length, label: 'need you', tone: of('needs-you').length ? 'bad' : '', nav: 'heartbeats/jobs' },
+    { num: of('on').length, label: 'on', tone: of('on').length ? 'good' : '', nav: 'heartbeats/jobs' },
+    { num: of('off').length, label: 'off', nav: 'heartbeats/jobs' }
   ]);
+  const jobs = STANDINGS.map((standing) => {
+    const inIt = of(standing);
+    return inIt.length ? `<h3 class="group">${esc(STANDING_LABEL[standing])} · ${inIt.length}</h3>${inIt.map((card) => armCard(snap, card)).join('')}` : '';
+  }).join('');
   const body = cards.length
     ? `${strip}${subTabs([
-        { id: 'now', label: 'Now', body: section('On duty', '', laneGroups(snap, cards, nowLanes) || hint('Nothing on duty: switch one on from Off duty.')) },
-        { id: 'off', label: 'Off duty', body: section('Off duty', '', laneGroups(snap, cards, offLanes) || hint('Every responsibility is on duty.')) },
+        { id: 'jobs', label: 'Jobs', body: section('Responsibilities', '', jobs) },
         { id: 'runs', label: 'Runs', body: section('Latest runs', `last ${RUNS_SHOWN}`, runs.length ? runs.map(({ run, name }) => runRow(snap, run, name)).join('') : hint('No runs yet.')) }
       ])}`
     : empty;

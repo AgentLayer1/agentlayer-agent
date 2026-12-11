@@ -36,22 +36,23 @@ const texts = async ($: Engine): Promise<string> => {
 };
 
 describe('the responsibilities pane', () => {
-  test('/heartbeat responsibilities opens a pane on every job, by lane, with no model turn', async ($, on) => {
+  test('/heartbeat responsibilities opens a pane on every job, needs you, on and off, with no model turn', async ($, on) => {
     const host = fakeHost(on, machine({ paneCards: CARDS }));
     expect(await run($, 'heartbeat', 'responsibilities')).toEqual({});
     expect(host.panes).toEqual(['responsibilities']);
     const drawn = await texts($);
     expect(drawn).toStartWith('Jobs the heartbeat keeps doing for you, on their own.|No heartbeat is running: /heartbeat in one tab starts it.');
-    expect(drawn).toContain('|Waiting|◌|Own pr-reviews|waiting on CI on #214|');
+    // Three groups; the lane is a word on the row, and a job simply on duty needs none.
+    expect(drawn).toContain('|On · 2|◌|Own pr-reviews|waiting|waiting on CI on #214|✓|Own tasks|quiet|Off · 1|✓|Own pr-replies|available|');
     expect(drawn.indexOf('Own pr-reviews')).toBeLessThan(drawn.indexOf('Own tasks'));
-    expect(drawn, 'a proposed one says how to switch it on, not its title again').toContain('|Own pr-replies|off until you switch it on: open it, then p');
+    expect(drawn, 'a proposed one says how to switch it on, not its title again').toContain('|Own pr-replies|available|off until you switch it on: open it, then p');
   });
 
   test('a name or a prefix opens its card, plain first, the tools and grants behind Details; Back goes to the list', async ($, on) => {
     fakeHost(on, machine({ paneCards: CARDS }));
     await run($, 'heartbeat', 'responsibilities pr-rev');
     const drawn = await texts($);
-    expect(drawn).toContain('Own pr-reviews|Waiting · pr-reviews|pr-reviews is kept|now|waiting on CI on #214');
+    expect(drawn).toContain('Own pr-reviews|On · waiting · pr-reviews|pr-reviews is kept|now|waiting on CI on #214');
     expect(drawn).not.toContain('github_review_draft');
     const ui = await $.ui.mount(PANE);
     await ui.press({ key: 'resp:details' });
@@ -60,7 +61,7 @@ describe('the responsibilities pane', () => {
     const back = await $.ui.mount(PANE);
     await back.press({ key: 'resp:back' });
     await back.unmount();
-    expect(await texts($)).toContain('|Waiting|');
+    expect(await texts($)).toContain('|On · 2|');
   });
 
   test('a prefix that names two opens the list and says so', async ($, on) => {
@@ -113,7 +114,7 @@ describe('the responsibilities pane', () => {
     host.paneCards = [card('pr-reviews', 'active')];
     await host.clock.advance(2_000);
     expect(lists()).toBe(before + 1);
-    expect(await texts($)).toContain('|Active|');
+    expect(await texts($)).toContain('|On · 1|');
   });
 
   test('a heartbeat bound or turned off in another tab reloads it', async ($, on) => {

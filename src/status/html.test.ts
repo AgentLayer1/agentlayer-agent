@@ -985,7 +985,7 @@ describe('renderDashboardHtml', () => {
     expect(html).toContain('class="chip auto"');
   });
 
-  test('the responsibilities page groups jobs by lane, opens each into its arm card, and lists the latest runs', () => {
+  test('the responsibilities page groups jobs as needs you, on and off, the lane a chip on the row, and lists the latest runs', () => {
     const agreement = (name: string, fields: Fields) => {
       const loaded = validate(name, { title: `Own ${name}`, owns: `${name} is kept`, 'done-when': 'done', schedule: 'every 2h', ...fields }, 'Do it.', []);
       return loaded;
@@ -1005,12 +1005,15 @@ describe('renderDashboardHtml', () => {
     const proposed = cardOf(agreement('pr-reviews', { status: 'proposed' }), EMPTY_STATE, '2026-06-11');
     const html = renderDashboardHtml(makeSnapshot({ responsibilities: [waiting, proposed] }));
     const page = html.slice(html.indexOf('data-page="heartbeats"'), html.indexOf('data-page="reports"'));
-    expect(page).toContain('<h3 class="group">Waiting · 1</h3>');
+    expect(page).toContain('<h3 class="group">On · 1</h3>');
+    expect(page).toContain('<span class="lanechip tone-warn">waiting</span>');
     expect(page).toContain('waiting on your push of 9284312 since 09:30');
     expect(page).toContain('next 12:30');
     expect(page).toContain('<code class="accent">github_review_draft</code>');
     expect(page).toContain('reports%2Fresponsibilities%2Fpr-replies.md">report</a>');
-    expect(page.indexOf('<h3 class="group">Proposed · 1</h3>')).toBeGreaterThan(page.indexOf('data-subpanel="all"'));
+    const off = page.indexOf('<h3 class="group">Off · 1</h3>');
+    expect(off, 'a proposed job stands under Off').toBeGreaterThan(page.indexOf('<h3 class="group">On · 1</h3>'));
+    expect(page.indexOf('<span class="lanechip tone-quiet">available</span>')).toBeGreaterThan(off);
     expect(renderDashboardHtml(makeSnapshot())).toContain('No responsibilities yet.');
     expect(html).not.toContain('data-page="scheduler"');
   });
