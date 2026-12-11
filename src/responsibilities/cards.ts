@@ -1,5 +1,5 @@
 import { FOLDERS } from '@/config';
-import { readProposalLedger, writeProposalLedger } from '@/proposals/ledger';
+import { updateProposals } from '@/proposals/ledger';
 import { addProposals, type ProposalInput } from '@/proposals/rules';
 import type { Agreement } from '@/responsibilities/schema';
 import { todayDate } from '@/shared/date';
@@ -30,9 +30,11 @@ export const routineCard = (agreement: Agreement, now: Date): ProposalInput => (
 /** Posts a card job's proposal, with no agent; the closing line its run is recorded by. */
 export const postRoutineCard = (agreement: Agreement, now: Date): string => {
   const card = routineCard(agreement, now);
-  const result = addProposals(readProposalLedger(), [card], now, agreement.name);
+  const result = updateProposals((ledger) => {
+    const proposed = addProposals(ledger, [card], now, agreement.name);
+    return { next: proposed.added.length > 0 ? proposed.ledger : ledger, result: proposed };
+  });
   if (result.added.length > 0) {
-    writeProposalLedger(result.ledger);
     return `changed: Proposed "${card.title}"`;
   }
   return `quiet: ${result.refused[0]?.reason ?? 'already proposed'}`;

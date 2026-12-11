@@ -3,7 +3,7 @@ import { FOLDERS, TIMEZONE } from '@/config';
 import { canScout, readPublic } from '@/notes/brief';
 import { notesProblem, readNotes } from '@/notes/ledger';
 import { DAILY_CAP, notesOn, roomToday } from '@/notes/rules';
-import { ledgerProblem, readProposalLedger, writeProposalLedger } from '@/proposals/ledger';
+import { ledgerProblem, readProposalLedger, updateProposals } from '@/proposals/ledger';
 import { showingNow, swapProposals, type ProposalInput } from '@/proposals/rules';
 import { readCadence } from '@/shared/cadence';
 import { env } from '@/shared/env';
@@ -154,17 +154,18 @@ const brainCards = (): number => {
     return 1;
   }
   const now = new Date();
-  const ledger = readProposalLedger();
   const sync = syncCard(readCadence().sync ?? '', now);
-  const tidy = pickTidy(ledger.proposals, readAudit);
-  const stale = sync
-    ? []
-    : ledger.proposals
-        .filter((proposal) => proposal.responsibility === 'brain' && proposal.source === 'sync' && proposal.state === 'waiting')
-        .map(({ id }) => ({ id, reason: 'a sync has run since' }));
-  const result = swapProposals(ledger, [sync, tidy].filter((card): card is ProposalInput => card !== null), stale, now, 'brain');
+  const result = updateProposals((ledger) => {
+    const tidy = pickTidy(ledger.proposals, readAudit);
+    const stale = sync
+      ? []
+      : ledger.proposals
+          .filter((proposal) => proposal.responsibility === 'brain' && proposal.source === 'sync' && proposal.state === 'waiting')
+          .map(({ id }) => ({ id, reason: 'a sync has run since' }));
+    const swapped = swapProposals(ledger, [sync, tidy].filter((card): card is ProposalInput => card !== null), stale, now, 'brain');
+    return { next: swapped.added.length || swapped.retired.length ? swapped.ledger : ledger, result: swapped };
+  });
   if (result.added.length || result.retired.length) {
-    writeProposalLedger(result.ledger);
     publish();
   }
   console.log(JSON.stringify({ added: result.added.map(({ title }) => title), retired: result.retired.map(({ title }) => title) }));

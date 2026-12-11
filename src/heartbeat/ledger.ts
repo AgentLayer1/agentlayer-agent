@@ -1,5 +1,5 @@
 import { FILES } from '@/config';
-import { readProposalLedger, writeProposalLedger } from '@/proposals/ledger';
+import { updateProposals } from '@/proposals/ledger';
 import { parsePlace, type SessionPlace } from '@/sessions/launch';
 import { isRecord } from '@/shared/json-block';
 import { jsonProblem, writeJsonChecked } from '@/shared/utils';
@@ -47,7 +47,7 @@ export const readHeartbeat = (): Heartbeat | null => {
   if (legacy) {
     try {
       writeHeartbeat(legacy);
-      writeProposalLedger(readProposalLedger());
+      updateProposals((ledger) => ({ next: ledger, result: undefined }));
     } catch {
       // A file that won't parse is left for the operator; the heartbeat still reads from where it was.
     }

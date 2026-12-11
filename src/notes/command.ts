@@ -1,7 +1,7 @@
 import { CLI_COMMAND } from '@/shared/naming';
 import { agentFor, canScout, homeBrief, readPublic, scoutBrief } from './brief';
 import { nowISO } from '@/shared/date';
-import { notesProblem, readNotes, writeNotes } from './ledger';
+import { notesProblem, readNotes, updateNotes } from './ledger';
 import { FILES, FOLDERS } from '@/config';
 import { flagOf } from '@/shared/utils';
 import { existsSync } from 'node:fs';
@@ -58,13 +58,14 @@ const brief = (args: readonly string[]): number => {
     console.error(problem);
     return 1;
   }
-  const ledger = readNotes();
   const now = new Date();
   const known = readPublic();
   known?.refused.forEach(({ line, reason }) => console.error(`Left out of the public brief: "${line}" (${reason}).`));
-  const lens = pickLens(lensRecord(ledger), known && canScout(known.facts) ? LENS_KEYS : HOME_LENS_KEYS);
   // A brief is handed to a run, so its lens counts as run whether or not it finds anything.
-  writeNotes({ ...ledger, ranAt: { ...ledger.ranAt, [lens]: nowISO(now) } });
+  const { ledger, lens } = updateNotes((current) => {
+    const picked = pickLens(lensRecord(current), known && canScout(known.facts) ? LENS_KEYS : HOME_LENS_KEYS);
+    return { next: { ...current, ranAt: { ...current.ranAt, [picked]: nowISO(now) } }, result: { ledger: current, lens: picked } };
+  });
   const web = webLensOf(lens);
   const home = homeLensOf(lens);
   const prompt = web && known ? scoutBrief(known.facts, web, ledger, now) : home ? homeBrief(home, ledger, now, workspacesOf(args), rulesFile()) : '';

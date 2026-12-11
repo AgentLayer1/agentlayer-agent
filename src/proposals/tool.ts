@@ -2,7 +2,7 @@ import { announceProposals, redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
-import { readProposalLedger, writeProposalLedger } from './ledger';
+import { updateProposals } from './ledger';
 import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals } from './rules';
 
 const text = (max: number) => z.string().trim().max(max);
@@ -73,9 +73,11 @@ export const tools: ToolDef[] = [
         throw new Error('Pass proposals to add, retire to withdraw, or both.');
       }
       const now = new Date();
-      const { ledger, added, refused, retired, kept } = swapProposals(readProposalLedger(), proposals, retire, now, responsibility);
+      const { ledger, added, refused, retired, kept } = updateProposals((current) => {
+        const swapped = swapProposals(current, proposals, retire, now, responsibility);
+        return { next: swapped.added.length || swapped.retired.length ? swapped.ledger : current, result: swapped };
+      });
       if (added.length || retired.length) {
-        writeProposalLedger(ledger);
         redrawHome(FOLDERS.HOME);
       }
       announceProposals(added.map(({ title }) => title));

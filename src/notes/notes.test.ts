@@ -8,7 +8,7 @@ import type { SessionLauncher, StartContext } from '@/sessions/launch';
 import type { MessageChoice } from '@/messages/choices';
 import { decideMessage } from '@/messages/decide';
 import { noteMessages } from './kind';
-import { EMPTY_NOTES, parseNotes, readNotes, writeNotes, type Note, type NoteLedger } from './ledger';
+import { EMPTY_NOTES, parseNotes, readNotes, updateNotes, type Note, type NoteLedger } from './ledger';
 import {
   addNotes,
   DAILY_CAP,
@@ -107,7 +107,7 @@ const launcher = (fails: boolean) => {
 test('Start records the note before opening a session, so a repeat opens nothing, and puts it back when the session fails', () => {
   rmSync(FILES.NOTES, { force: true });
   try {
-    writeNotes(addNotes(EMPTY_NOTES, [input('a'), input('b')], NOW, counter()).ledger);
+    updateNotes(() => ({ next: addNotes(EMPTY_NOTES, [input('a'), input('b')], NOW, counter()).ledger, result: undefined }));
     const context = (adapter: SessionLauncher): StartContext => ({ home: FOLDERS.HOME, adapters: [adapter], env: {}, now: NOW });
     const works = launcher(false);
     expect(decideMessage(noteMessages, 'n-0', 'start', context(works.adapter))).toBe('Started: Found a. Opened it in a new tab.');
