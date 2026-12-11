@@ -5,7 +5,7 @@ import { validate, type Agreement, type Fields } from '@/responsibilities/schema
 import { PENDING_EVENTS_KEPT } from '@/responsibilities/rules';
 import { BRAIN, cardEnded, decide, LOST, releaseClaim, type DecideInput, type Effect, type Seen } from './decide';
 import type { InboxEntry } from './inbox';
-import { HEALTH, healthOf } from './health';
+import { HEALTH, healthOf } from '../../mods/heartbeat/contract';
 import { buildView } from './view';
 
 const NOW = new Date('2026-12-10T05:00:00Z');
@@ -624,8 +624,50 @@ describe('fixes', () => {
     expect(jobOf(decide(input({ agreements: [JOB], book: late, ...lost })).book, 'my-prs').history[0]?.line).toBe(
       LOST.timedOut.replace('error: ', '')
     );
-    const next = decide(input({ agreements: [JOB], book: kept.book, ...lost, lastTickAt: at(-1) }));
-    expect(jobOf(next.book, 'my-prs').history[0]?.line).toBe(LOST.runner.replace('error: ', ''));
+    const next = decide(input({ agreements: [JOB], book: kept.book, ...lost, now: new Date(at(3)), lastTickAt: at(2) }));
+    expect(jobOf(next.book, 'my-prs').history[0]?.line, 'once settled').toBe(LOST.runner.replace('error: ', ''));
+  });
+
+  test("no run is ended as its runner's while settling, though cron's next tick has no gap", () => {
+    const lost = { runner: { ...RUNNER, live: false }, seen: undefined };
+    const gap = decide(input({ agreements: [JOB], book: bookWith({ 'my-prs': { run: runOf('my-prs') } }), ...lost, lastTickAt: at(-30) }));
+    const minuteOn = decide(input({ agreements: [JOB], book: gap.book, ...lost, now: new Date(at(1)), lastTickAt: at(0) }));
+    expect(jobOf(minuteOn.book, 'my-prs').run?.id, 'a minute into settling').toBe('my-prs-run');
+  });
+
+  test("off ends every run its runner holds, attached or not, so the heartbeat reads off, not runnerless", () => {
+    const book = bookWith({ 'my-prs': { run: runOf('my-prs', { agentId: undefined }) }, reviews: { run: runOf('reviews') } }, { wokeAt: at(-1) });
+    const seen: Seen = {
+      ...SEEN,
+      off: true,
+      agents: ['agent-reviews'],
+      ended: [{ agentId: 'agent-reviews', reason: 'off', answer: 'error: the heartbeat was turned off' }]
+    };
+    const off = decide(input({ agreements: [JOB, OTHER], book, seen }));
+    expect(['my-prs', 'reviews'].map((name) => [jobOf(off.book, name).run, jobOf(off.book, name).history.map((record) => record.line)])).toEqual([
+      [undefined, ['the heartbeat was turned off']],
+      [undefined, ['the heartbeat was turned off']]
+    ]);
+    const view = buildView({ tickedAt: at(0), book: off.book, cards: [], runner: null, needsRunner: () => true, day: '2026-12-10', refreshedAt: '', notesSent: 0, inbox: { waiting: 0, rejected: 0 }, reportsRoot: '/reports' });
+    expect(healthOf(view, new Date(at(1)))).toBe(HEALTH.off);
+  });
+
+  test('the queue starts the job that has waited longest, not the first by name', () => {
+    const [first, second] = [agreementOf('a-first'), agreementOf('b-second')];
+    const book = bookWith(
+      { 'a-first': { pending: { trigger: 'run', at: at(-5) } }, 'b-second': { pending: { trigger: 'run', at: at(-30) } } },
+      { wokeAt: at(-1) }
+    );
+    expect(started({ agreements: [first, second], book })).toEqual(['b-second']);
+  });
+
+  test("an agent that ended without answering ends its run as an error, whatever its last line says", () => {
+    const book = bookWith({ 'my-prs': { run: runOf('my-prs') } }, { wokeAt: at(-1) });
+    const seen = { ...SEEN, agents: ['agent-my-prs'], ended: [{ agentId: 'agent-my-prs', reason: 'max_turns', answer: 'changed: two replies drafted' }] };
+    expect(jobOf(decide(input({ agreements: [JOB], book, seen })).book, 'my-prs').history[0]).toMatchObject({
+      outcome: 'error',
+      line: 'the run stopped (max_turns)'
+    });
   });
 
   test('a brain refresh that answers quiet is recorded quiet', () => {

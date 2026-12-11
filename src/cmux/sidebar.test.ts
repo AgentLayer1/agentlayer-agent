@@ -16,6 +16,12 @@ import { cliFor } from '@/shared/naming';
 const run = test.skipIf(!hasRuntime);
 const NOVA_ENTRY = homeEntry(NOVA_HOME, NOVA, NOVA_STATE);
 
+const withHeartbeat = (state: Partial<HomeEntry['heartbeatState']>, heartbeat: HomeEntry['heartbeat'] = null): HomeEntry => ({
+  ...NOVA_ENTRY,
+  heartbeat,
+  heartbeatState: { ...NOVA_ENTRY.heartbeatState, ...state }
+});
+
 const installed = (homes: Record<string, HomeEntry> = { [NOVA_HOME]: NOVA_ENTRY }) =>
   renderSidebar({ version: '1.1.0', homes, bundle: readFileSync(DIST, 'utf8') });
 
@@ -202,7 +208,7 @@ run('the gear opens its session in the workspace the operator is in, as a propos
 run('with no heartbeat running, the shelf leads with starting it, and only a stuck card has a button', () => {
   const [reviews, ...rest] = NOVA_ENTRY.responsibilities ?? [];
   const asking = reviews && { ...reviews, group: 'needs-you' as const, line: 'approve the draft on acme/app #214', since: undefined };
-  const offline = { ...NOVA_ENTRY, heartbeat: { surfaceId: 'closed-surface', workspaceId: 'w-nova' }, responsibilities: [...(asking ? [asking] : []), ...rest] };
+  const offline = { ...withHeartbeat({ health: 'off' }, { surfaceId: 'closed-surface', workspaceId: 'w-nova' }), responsibilities: [...(asking ? [asking] : []), ...rest] };
   const sidebar = mount(installed({ [NOVA_HOME]: offline }), CMUX_DATA);
   sidebar.tap('Heartbeats');
   const texts = sidebar.visibleTexts();
@@ -332,7 +338,7 @@ run('with no workspace selected, or a remote one, the heartbeat opens in a new w
 });
 
 run('with no heartbeat reachable, INBOX starts folded too, and the header opens it', () => {
-  const gone = { ...NOVA_ENTRY, heartbeat: null };
+  const gone = withHeartbeat({ health: 'off' });
   const sidebar = mount(installed({ [NOVA_HOME]: gone, [SCOUT_HOME]: SCOUT_ENTRY }), selecting('w-other'));
   const texts = sidebar.visibleTexts();
   expect(texts).toContain('INBOX');
@@ -380,12 +386,6 @@ run('a runner waiting on a question is never typed into: the choice goes to anot
   expect(typed.tap('Later')?.params).toEqual({ surface_id: 'w-other-s5-surface', workspace_id: 'w-other', text: '/message later p-a1 --from=cmux\n' });
 });
 
-const withHeartbeat = (state: Partial<HomeEntry['heartbeatState']>, heartbeat: HomeEntry['heartbeat'] = null): HomeEntry => ({
-  ...NOVA_ENTRY,
-  heartbeat,
-  heartbeatState: { ...NOVA_ENTRY.heartbeatState, ...state }
-});
-
 run('the heartbeats shelf leads with a stopped, gone or runnerless heartbeat, each with a Restart', () => {
   const shelf = (entry: HomeEntry) => {
     const sidebar = mount(installed({ [NOVA_HOME]: entry }), CMUX_DATA);
@@ -403,15 +403,28 @@ run('the heartbeats shelf leads with a stopped, gone or runnerless heartbeat, ea
   const live = shelf(
     withHeartbeat(
       {
-        health: 'no-runner',
+        health: 'live',
         running: [{ job: 'pr-reviews', startedAt: new Date((NOW - 4 * 60) * 1000).toISOString(), deadlineAt: new Date((NOW + 41 * 60) * 1000).toISOString() }]
       },
       NOVA_ENTRY.heartbeat
     )
   );
   const texts = live.visibleTexts();
-  expect(texts.some((text) => text.startsWith('💓 · pr-reviews running 4m')), 'a runner tab cmux shows open is live').toBe(true);
+  expect(texts.some((text) => text.startsWith('💓 · pr-reviews running 4m')), 'live, its runner tab open').toBe(true);
   expect(texts).not.toContain('Restart');
+});
+
+run("an open runner tab never makes a heartbeat live: turned off reads off, and runnerless reads runnerless", () => {
+  const shelf = (entry: HomeEntry) => {
+    const sidebar = mount(installed({ [NOVA_HOME]: entry }), CMUX_DATA);
+    sidebar.tap('Heartbeats');
+    return sidebar;
+  };
+  const off = shelf(withHeartbeat({ health: 'off' }, NOVA_ENTRY.heartbeat));
+  expect(off.visibleTexts()).toContain('Nova’s heartbeat isn’t running, so none of these run on their own.');
+  expect(off.visibleTexts()).toContain('Start heartbeat');
+  const runnerless = shelf(withHeartbeat({ health: 'no-runner', waiting: ['brain'] }, NOVA_ENTRY.heartbeat));
+  expect(runnerless.visibleTexts()).toContain('⏸ No runner: Nova’s heartbeat ticks, but 1 job waits for a Claude Code tab to run it.');
 });
 
 run('INBOX shows with no proposals anywhere while a home has no heartbeat', () => {

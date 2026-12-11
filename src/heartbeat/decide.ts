@@ -18,7 +18,7 @@ import {
 } from '@/responsibilities/rules';
 import { nextDue } from '@/responsibilities/schedule';
 import { isRunnable, matchesOn, ON_HEARTBEAT, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
-import { TICK_MAX_MS, TICK_STALE_MS } from './health';
+import { TICK_MAX_MS, TICK_STALE_MS } from '../../mods/heartbeat/contract';
 import { triggerOf, type HeartbeatEvent, type InboxEntry, type TriggerEvent } from './inbox';
 
 const MINUTE_MS = 60_000;
@@ -36,7 +36,7 @@ export const HOME_DAILY_RUNS = 40;
 const DAILY_ALERTS = 10;
 
 /** The triggers the heartbeat raises itself, beside an event's own kind. */
-const TRIGGER = {
+export const TRIGGER = {
   schedule: 'schedule',
   interval: 'interval',
   run: 'run',
@@ -44,8 +44,8 @@ const TRIGGER = {
   scout: 'scout'
 } as const;
 
-/** Why a run's agent ended: it answered, or the heartbeat found the run lost. */
-export const END_REASON = { answer: 'answer', lost: 'lost' } as const;
+/** Why a run's agent ended: it answered, the heartbeat found the run lost, or the heartbeat was turned off. */
+const END_REASON = { answer: 'answer', lost: 'lost', off: 'off' } as const;
 
 export const LOST = {
   runner: 'error: the runner stopped mid-run',
@@ -54,6 +54,8 @@ export const LOST = {
   timedOut: 'error: timed out',
   card: 'error: its card was never posted'
 } as const;
+
+const OFF_LINE = 'error: the heartbeat was turned off';
 
 /** The runner as `live/runner.json` records it: live while its beat is fresh. */
 export interface RunnerSeen {
@@ -65,13 +67,20 @@ export interface RunnerSeen {
 /** What the runner's tab saw since its last tick: its agents, the runs it attached, and the ones that ended. */
 export interface Seen {
   readonly token: string;
+  /** Every agent of its own still live; required, since a run whose agent isn't listed ends as lost. */
   readonly agents: readonly string[];
   readonly attached?: readonly { readonly runId: string; readonly agentId: string }[];
+  /**
+   * Each agent that ended, with its closing answer. Only `reason: 'answer'` means it answered; any other reason ends its
+   * run as an error.
+   */
   readonly ended?: readonly { readonly agentId: string; readonly reason: string; readonly answer: string }[];
   readonly worktrees?: readonly { readonly agentId: string; readonly path: string }[];
   /** The cmux workspaces open now, which a feeder's and the home lens's briefs list. */
   readonly workspaces?: readonly string[];
-  /** Set on the runner's last tick before `/heartbeat off` releases it. */
+  /** Every folder the runner's session can see, from every settings source, whose names the web scout may not carry out. */
+  readonly folders?: readonly string[];
+  /** Set on the runner's last tick before `/heartbeat off` releases it: every run it holds ends, attached or not. */
   readonly off?: boolean;
 }
 
@@ -188,7 +197,7 @@ export const dayIn = (date: Date, timeZone: string): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
 
 /** Whether a tick that carries `seen` is the live runner's own. */
-export const fromLiveRunner = (runner: RunnerSeen | null, seen: Seen | undefined): boolean =>
+const fromLiveRunner = (runner: RunnerSeen | null, seen: Seen | undefined): boolean =>
   seen !== undefined && runner?.live === true && seen.token === runner.token;
 
 const ctxOf = (input: DecideInput): Ctx => {
@@ -262,6 +271,10 @@ const builtInEnd = (
   };
 };
 
+// Only an agent that answered speaks for its run; any other end is an error, in its own words when it gave an error line.
+const endedAnswer = (answer: string, reason: string): string =>
+  reason === END_REASON.answer || /^error\s*:/i.test(closingLine(answer)) ? answer : `error: the run stopped (${reason})`;
+
 const withoutRun = (state: ResponsibilityState, runId: string): ResponsibilityState => {
   if (state.run?.id !== runId) {
     return state;
@@ -306,7 +319,7 @@ const recordEnded = (
     return name === BRAIN ? effect(effect(next, { kind: 'brain-cards' }), { kind: 'dashboard' }) : next;
   }
   const kind = kindOf(agreement);
-  const said = kind.kind === KINDS.scout.kind ? scoutAnswer(answer, reason) : answer;
+  const said = kind.kind === KINDS.scout.kind ? scoutAnswer(answer, reason) : endedAnswer(answer, reason);
   const end = applyRunEnd(state, agreement, { answer: said, at: ctx.at, day: ctx.day, seconds });
   const fingerprint =
     kind.kind === KINDS.tasks.kind && end.state.lastOutcome !== OUTCOME.error && ctx.input.tasksFingerprint !== null
@@ -417,15 +430,17 @@ const dueAt = (ctx: Ctx, agreement: Agreement, state: ResponsibilityState): numb
   return due ? due.getTime() : Infinity;
 };
 
-const lostLine = (ctx: Ctx, { kind, runner, agentId, startedAt, deadlineAt }: Run): string | null => {
+const settlingIn = (book: JobBook, ctx: Ctx): boolean => book.settleUntil !== undefined && ms(book.settleUntil) > ctx.nowMs;
+
+const lostLine = (ctx: Ctx, settling: boolean, { kind, runner, agentId, startedAt, deadlineAt }: Run): string | null => {
   // A card's claim is the tick's own, handed to no runner: only the clock ends it.
   if (KINDS[kind].postsCard) {
     return ctx.nowMs - ms(startedAt) > UNATTACHED_MS ? LOST.card : null;
   }
   const { runner: live, seen } = ctx.input;
   const ownRunner = live?.live === true && runner === live.token;
-  // After a gap the runner may not have beaten yet, so only the clocks end a run on that tick.
-  if (!ownRunner && !ctx.gap) {
+  // While settling after a gap the runner may not have beaten yet, so only the clocks end a run.
+  if (!ownRunner && !settling) {
     return LOST.runner;
   }
   if (ownRunner && ctx.fromRunner && agentId !== undefined && seen?.agents.includes(agentId) !== true) {
@@ -463,10 +478,22 @@ const endSeen = (acc: Acc, ctx: Ctx, seen: Seen): Acc =>
       : next;
   }, acc);
 
+// The runner's last tick before off ends every run it holds, attached or not, so none waits on a spawn that never comes.
+const endOff = (acc: Acc, ctx: Ctx, seen: Seen): Acc =>
+  Object.entries(acc.book.jobs).reduce((next, [name, state]) => {
+    const run = state.run;
+    return run && run.runner === seen.token
+      ? log(
+          recordEnded(next, ctx, name, run.id, run.startedAt, OFF_LINE, END_REASON.off, run.policy.worktrees),
+          `${name}: ${OFF_LINE}`
+        )
+      : next;
+  }, acc);
+
 const endLost = (acc: Acc, ctx: Ctx): Acc =>
   Object.entries(acc.book.jobs).reduce((next, [name, state]) => {
     const run = state.run;
-    const line = run ? lostLine(ctx, run) : null;
+    const line = run ? lostLine(ctx, settlingIn(acc.book, ctx), run) : null;
     return run && line
       ? log(
           recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost, run.policy.worktrees),
@@ -475,10 +502,11 @@ const endLost = (acc: Acc, ctx: Ctx): Acc =>
       : next;
   }, acc);
 
-const brainMayTry = (ctx: Ctx, state: ResponsibilityState): boolean => {
-  const unfinished = ms(state.triedAt) > (ms(ctx.input.refresh.refreshedAt) || 0);
-  return !unfinished || !state.retried || !insideRetryWindow(ms(state.triedAt), ctx.nowMs);
-};
+// The brain's last try came after its last refresh, so it never finished, and it is still inside the retry window.
+const unfinishedTry = (ctx: Ctx, state: ResponsibilityState): boolean =>
+  ms(state.triedAt) > (ms(ctx.input.refresh.refreshedAt) || 0) && insideRetryWindow(ms(state.triedAt), ctx.nowMs);
+
+const brainMayTry = (ctx: Ctx, state: ResponsibilityState): boolean => !(unfinishedTry(ctx, state) && state.retried === true);
 
 const brainDue = (ctx: Ctx, state: ResponsibilityState): boolean =>
   ctx.input.refresh.why !== '' && !ctx.input.syncRunning && brainMayTry(ctx, state);
@@ -566,16 +594,7 @@ const start = (acc: Acc, ctx: Ctx, candidate: Candidate, token: string): Acc => 
         book: { ...begun.book, day: { ...dayOf(begun.book, ctx.day), runs: dayOf(begun.book, ctx.day).runs + 1 } }
       }
     : begun;
-  const prior = jobOf(counted.book, job);
-  const brainTry =
-    job === BRAIN
-      ? {
-          triedAt: ctx.at,
-          retried:
-            ms(prior.triedAt) > (ms(ctx.input.refresh.refreshedAt) || 0) &&
-            insideRetryWindow(ms(prior.triedAt), ctx.nowMs)
-        }
-      : {};
+  const brainTry = job === BRAIN ? { triedAt: ctx.at, retried: unfinishedTry(ctx, jobOf(counted.book, job)) } : {};
   return setJob(counted, job, ({ pending: _pending, ...state }) => ({ ...state, ...brainTry }));
 };
 
@@ -621,7 +640,7 @@ const admit = (before: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   const readsTasks = kind.kind === KINDS.tasks.kind;
   const state = jobOf(acc.book, job);
   const { runner, seen } = ctx.input;
-  const settling = acc.book.settleUntil !== undefined && ms(acc.book.settleUntil) > ctx.nowMs;
+  const settling = settlingIn(acc.book, ctx);
   const besideBrain = kind.kind === KINDS.scout.kind || kind.kind === KINDS.brain.kind;
   const waitsForModel = !kind.postsCard && (settling || (isLive(acc, BRAIN) && !besideBrain));
   if (waitsForModel || isLive(acc, job) || (kind.queued && queueHeld(acc, job))) {
@@ -784,7 +803,8 @@ export const decide = (input: DecideInput): Decision => {
           : setJob(acc, agreement.name, (state) => ({ ...state, armedAt: ctx.at })),
       dropStalePending(statuses, ctx)
     );
-  const ended = endLost(seen && ctx.fromRunner ? endSeen(attach(armed, seen), ctx, seen) : armed, ctx);
+  const seenEnded = seen && ctx.fromRunner ? endSeen(attach(armed, seen), ctx, seen) : armed;
+  const ended = endLost(seen?.off === true && ctx.fromRunner ? endOff(seenEnded, ctx, seen) : seenEnded, ctx);
   const running = input.agreements.filter((agreement) => inTerm(agreement, ctx.day));
   const wake = fresh.find(({ event }) => event.job === undefined && event.kind === TRIGGER.wake);
   const scoutAsk = fresh.find(({ event }) => event.job === undefined && event.kind === TRIGGER.scout);
@@ -821,9 +841,16 @@ export const decide = (input: DecideInput): Decision => {
     (acc, candidate) => admit(acc, ctx, candidate),
     afterBrain
   );
+  // Run now first, then the queue in the order its jobs began to wait.
   const order = (item: { runNow: boolean }): number => (item.runNow ? 0 : 1);
+  const waitedSince = (item: { candidate: Candidate }): string => jobOf(awake.book, item.candidate.job).pending?.at ?? ctx.at;
   const afterJobs = [...triggered]
-    .sort((first, second) => order(first) - order(second) || first.candidate.job.localeCompare(second.candidate.job))
+    .sort(
+      (first, second) =>
+        order(first) - order(second) ||
+        waitedSince(first).localeCompare(waitedSince(second)) ||
+        first.candidate.job.localeCompare(second.candidate.job)
+    )
     .reduce((acc, { candidate }) => admit(acc, ctx, candidate), afterChain);
   const wanted = (entry: InboxEntry): boolean =>
     entry === wake ||

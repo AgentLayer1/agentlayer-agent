@@ -4,24 +4,6 @@ import { isoMs } from '@/shared/date';
  * How long the brain may go without a sync or a refresh before the heartbeat refreshes it.
  */
 const REFRESH_EVERY_HOURS = 6;
-const EVERY_RANGE = { min: 5, max: 24 * 60 } as const;
-
-const DURATION = /^(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours)$/i;
-
-/**
- * Minutes from `15m`, `15 mins`, `1h` or `90 minutes`, within 5 minutes and a day; an error saying why otherwise.
- */
-export const parseEvery = (text: string): number | Error => {
-  const match = DURATION.exec(text.trim());
-  if (!match) {
-    return new Error(`"${text}" isn't a duration like 15m, 15 mins, 1h or 90 minutes.`);
-  }
-  const amount = Number(match[1]);
-  const minutes = /^h/i.test(match[2] ?? '') ? amount * 60 : amount;
-  return minutes < EVERY_RANGE.min || minutes > EVERY_RANGE.max
-    ? new Error(`Pick an interval between ${EVERY_RANGE.min} minutes and 24 hours.`)
-    : minutes;
-};
 
 /**
  * The later of the last full sync and the last brain refresh, as an ISO time; '' when neither ever ran.

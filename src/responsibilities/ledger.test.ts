@@ -98,6 +98,15 @@ describe('the job book', () => {
     expect(readFileSync(path.jobs, 'utf-8')).toBe('{ not json');
   });
 
+  test('a live half that will not parse costs only the runs going now: the tick goes on and writes it afresh', () => {
+    const path = bookIn('live-corrupt');
+    mkdirSync(dirname(path.runs), { recursive: true });
+    writeFileSync(path.runs, '{ not json');
+    changeJob('my-prs', (state) => ({ ...state, lastLine: 'ticked' }), path);
+    expect(jobOf(readBook(path), 'my-prs').lastLine).toBe('ticked');
+    expect(JSON.parse(readFileSync(path.runs, 'utf-8'))).toEqual({ jobs: {}, events: [] });
+  });
+
   test('refuses a name that could leave its entry, and leaves out entries that are not a job state', () => {
     const path = bookIn('names');
     expect(() => changeJob('../escape', (state) => state, path)).toThrow('not a responsibility name');

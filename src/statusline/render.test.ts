@@ -139,7 +139,7 @@ describe('heartbeatSegment', () => {
   const now = Date.parse('2026-12-11T12:00:00Z');
   const view = (tickedAt: string, beatAt: string | null, waiting: string[] = []) => ({
     tickedAt,
-    runner: beatAt ? { beatAt } : null,
+    runner: beatAt ? { beatAt, live: true } : null,
     waiting
   });
 

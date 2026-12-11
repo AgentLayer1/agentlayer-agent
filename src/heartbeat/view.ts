@@ -1,15 +1,16 @@
 import { FILES } from '@/config';
 import { DAILY_CAP } from '@/notes/rules';
+import { KINDS } from '@/responsibilities/kinds';
 import { type JobBook } from '@/responsibilities/ledger';
 import { type ResponsibilityCard } from '@/responsibilities/view';
 import type { SessionPlace } from '@/sessions/launch';
 import { isRecord } from '@/shared/json-block';
 import { writeFileAtomic } from '@/shared/utils';
+import { LIVE_MS } from '../../mods/heartbeat/contract';
 import { STANDING_OF, STANDINGS, type Group, type Standing } from '../../mods/shared/lanes';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { HOME_DAILY_RUNS } from './decide';
-import { beating } from './health';
 
 const NEXT_SHOWN = 5;
 const RECENT_SHOWN = 30;
@@ -45,16 +46,17 @@ export interface ViewCard {
 export interface HeartbeatView {
   readonly v: 1;
   readonly tickedAt: string;
-  /** When the runner was turned off on purpose, until a runner ticks again. */
+  /** When the runner was turned off on purpose; any later tick clears it. */
   readonly offAt?: string;
-  readonly runner: { readonly title: string; readonly session: string; readonly beatAt: string } | null;
+  /** The runner lock as this tick found it: `live` while its beat was within `LIVE_MS` of `tickedAt`. */
+  readonly runner: { readonly title: string; readonly session: string; readonly beatAt: string; readonly live: boolean } | null;
   readonly running: readonly {
     readonly job: string;
     readonly trigger: string;
     readonly startedAt: string;
     readonly deadlineAt: string;
   }[];
-  /** Jobs whose model work waits for a runner. */
+  /** Jobs whose model work waits in its slot: for a runner, the queue, the brain or the settle after a gap. */
   readonly waiting: readonly string[];
   readonly next: readonly { readonly job: string; readonly at: string }[];
   readonly today: {
@@ -121,9 +123,9 @@ export const buildView = (input: ViewInput): HeartbeatView => {
     v: 1,
     tickedAt: input.tickedAt,
     ...(book.offAt ? { offAt: book.offAt } : {}),
-    runner: runner ? { title: runner.title, session: runner.session, beatAt: runner.beatAt } : null,
+    runner: runner ? { title: runner.title, session: runner.session, beatAt: runner.beatAt, live: runnerLive(runner, new Date(input.tickedAt)) } : null,
     running: jobs.flatMap(([job, state]) =>
-      state.run && state.run.kind !== 'card'
+      state.run && !KINDS[state.run.kind].postsCard
         ? [{ job, trigger: state.run.trigger, startedAt: state.run.startedAt, deadlineAt: state.run.deadlineAt }]
         : []
     ),
@@ -210,4 +212,5 @@ export const runnerTab = (runner: RunnerFile | null): SessionPlace | null => {
 };
 
 /** Whether a runner's beat is fresh enough that it is still there. */
-export const runnerLive = (runner: RunnerFile | null, now: Date): boolean => runner !== null && beating(runner.beatAt, now);
+export const runnerLive = (runner: RunnerFile | null, now: Date): boolean =>
+  runner !== null && now.getTime() - Date.parse(runner.beatAt) <= LIVE_MS;

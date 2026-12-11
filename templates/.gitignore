@@ -27,7 +27,6 @@ certificates/
 !.state/ledger/
 .state/ledger/*.lock
 .state/ledger/*.tmp
-.state/ledger/*.lock.*.stale
 
 # finances: statements, receipts, the ledger and the dashboard built from them carry every
 # account number and amount, so they stay on this machine and out of history

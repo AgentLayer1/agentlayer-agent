@@ -1,3 +1,4 @@
+import { KINDS } from '@/responsibilities/kinds';
 import { RUN_STATE, TERM, termOf, type ResponsibilityState, type RunRecord } from '@/responsibilities/rules';
 import { DOT, GROUP, LANE_ORDER, type Group } from '../../mods/shared/lanes';
 import { RESPONSIBILITY_STATUS, type Agreement, type Fields, type Loaded } from '@/responsibilities/schema';
@@ -45,6 +46,10 @@ export interface ResponsibilityCard {
   readonly errors: readonly string[];
 }
 
+// A card job's claim on its post is the tick's own bookkeeping, never a run the operator would see going.
+const runningOf = (state: ResponsibilityState): string | undefined =>
+  state.run && !KINDS[state.run.kind].postsCard ? state.run.startedAt : undefined;
+
 const groupOf = (agreement: Agreement, state: ResponsibilityState, day: string): Group => {
   if (agreement.status === RESPONSIBILITY_STATUS.retired || termOf(agreement, day) === TERM.ended) {
     return GROUP.retired;
@@ -55,7 +60,7 @@ const groupOf = (agreement: Agreement, state: ResponsibilityState, day: string):
   if (agreement.status === RESPONSIBILITY_STATUS.proposed) {
     return GROUP.proposed;
   }
-  if (state.run) {
+  if (runningOf(state)) {
     return GROUP.running;
   }
   if (state.state === RUN_STATE.needsYou) {
@@ -142,7 +147,7 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
     ...(agreement.until ? { until: agreement.until } : {}),
     ...(state.waitingOn ? { waitingOn: state.waitingOn } : {}),
     ...(state.waitingSince ? { waitingSince: state.waitingSince } : {}),
-    ...(state.run ? { runningSince: state.run.startedAt } : {}),
+    ...(runningOf(state) ? { runningSince: runningOf(state) } : {}),
     ...(state.needs ? { needs: state.needs } : {}),
     history: state.history.slice(0, HISTORY_SHOWN),
     files: agreement.layers.map((layer) => layer.path),

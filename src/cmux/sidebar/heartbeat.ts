@@ -1,4 +1,4 @@
-import { HEALTH, type Health } from '../../heartbeat/health';
+import { HEALTH, type Health } from '../../../mods/heartbeat/contract';
 import type { HeartbeatPlace, HomeEntry } from './data';
 import { homeOf } from './scope';
 
@@ -71,14 +71,11 @@ export const typingTarget = (entry: HomeEntry): HeartbeatPlace | null => {
 export type ShownHealth = Health | 'gone';
 
 /**
- * The heartbeat's health as the sidebar shows it. The entry's is as of its last write, and nothing rewrites it when a
- * heartbeat dies, so cmux's own word on the runner's tab overrides it: open with Claude running is live, and closed
- * while the entry still says live means the tab is gone.
+ * The heartbeat's health as the sidebar shows it: the entry's, as of its last write, save that a live one whose runner
+ * tab cmux no longer shows with Claude running is gone. Nothing else overrides it: an open tab says nothing of whether
+ * the heartbeat ticks or was turned off.
  */
 export const shownHealth = (entry: HomeEntry): ShownHealth => {
-  if (heartbeatRoute(entry.heartbeat)) {
-    return HEALTH.live;
-  }
   const { health } = entry.heartbeatState;
-  return entry.heartbeat && health === HEALTH.live ? 'gone' : health;
+  return health === HEALTH.live && entry.heartbeat && !heartbeatRoute(entry.heartbeat) ? 'gone' : health;
 };

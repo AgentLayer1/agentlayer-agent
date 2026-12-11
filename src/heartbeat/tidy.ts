@@ -103,7 +103,7 @@ export const pickTidy = (proposals: readonly Proposal[], audit: () => unknown): 
 /**
  * The home's brain audit, as the self-review skill reads it; null when it can't run.
  */
-export const readAudit = (): unknown => {
+const readAudit = (): unknown => {
   const run = Bun.spawnSync([process.execPath, AUDIT_SCRIPT, '--home', FOLDERS.HOME], { timeout: 30_000 });
   if (run.exitCode !== 0) {
     return null;

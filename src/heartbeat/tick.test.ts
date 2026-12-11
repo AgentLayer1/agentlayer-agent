@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
-import { HEALTH, healthOf, LIVE_MS, TICK_MAX_MS, TICK_STALE_MS } from './health';
-import type { HeartbeatView } from './view';
+import { updateNotes } from '@/notes/ledger';
+import { HEALTH, healthOf, TICK_MAX_MS, TICK_STALE_MS } from '../../mods/heartbeat/contract';
+import { readView, type HeartbeatView } from './view';
 
 const base = mkdtempSync(join(tmpdir(), 'heartbeat-tick-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -246,6 +247,13 @@ describe('heartbeat tick, from a plain shell', () => {
     expect(answer).toMatchObject({ runner: false, runs: [] });
   }, 60_000);
 
+  test('refuses a Seen with no agents array, which would end every attached run', async () => {
+    const home = homeOf();
+    const { code, stderr } = await tickIn(home, JSON.stringify({ token: 'tok' }));
+    expect(code).toBe(1);
+    expect(stderr).toContain('is not a Seen');
+  }, 60_000);
+
   test('refuses a home still on the old layout', async () => {
     const home = homeOf();
     rmSync(join(home, `${RUNTIME_DIR}/ledger/layout.json`));
@@ -255,7 +263,91 @@ describe('heartbeat tick, from a plain shell', () => {
   }, 60_000);
 });
 
+const inHome = async <T>(home: string, work: () => Promise<T>): Promise<T> => {
+  const saved = process.env.AGENT_HOME;
+  process.env.AGENT_HOME = home;
+  try {
+    return await work();
+  } finally {
+    process.env.AGENT_HOME = saved;
+  }
+};
+
+const runnerLock = (beatAt: string): string =>
+  JSON.stringify({ token: 'tok', session: 's-1', title: 'Ada · main', since: beatAt, beatAt, every: 55 });
+
+const PUBLIC = ['---', 'title: Public', '---', '## Names', '- Acme Widgets', ''].join('\n');
+
+interface Built {
+  job: string;
+  agent: { type: string; register?: { name: string; prompt: string; tools: readonly string[] } };
+  policy: { privateNames?: readonly string[] };
+}
+
+// A home whose brain and scout are both due at the live runner's next tick: a capture to compile, a wake and notes on.
+const scoutingHome = (publicFacts: boolean): string => {
+  const home = homeOf();
+  write(home, `${RUNTIME_DIR}/live/runner.json`, runnerLock(minutesAgo(0)));
+  write(home, 'extensions/responsibilities/scout.md', '---\nstatus: active\n---\n');
+  write(home, 'knowledge/raw/inbox/a-capture.md', '# A capture\n\nSomething to keep.\n');
+  write(home, `${RUNTIME_DIR}/inbox/wake-1.json`, JSON.stringify({ v: 1, id: 'wake-1', kind: 'wake', source: 'test', at: minutesAgo(0) }));
+  if (publicFacts) {
+    write(home, 'knowledge/public.md', PUBLIC);
+  }
+  return home;
+};
+
+const builtRuns = async (home: string, folders: readonly string[]): Promise<Built[]> =>
+  inHome(home, async () => {
+    const saved = process.env.AGENT_NOTES_SCOUT;
+    process.env.AGENT_NOTES_SCOUT = 'true';
+    try {
+      updateNotes(() => ({ next: { notes: [], ranAt: { brain: minutesAgo(60), waiting: minutesAgo(60) } }, result: undefined }));
+      const { tick } = await import('./tick');
+      const answer = await tick({ token: 'tok', agents: [], folders }, { alerts: [], redraw: () => undefined });
+      return answer.runs.map((run) => ({ job: run.job, agent: run.agent, policy: run.policy }));
+    } finally {
+      process.env.AGENT_NOTES_SCOUT = saved;
+    }
+  });
+
 describe('heartbeat tick, in process', () => {
+  test('every built-in run carries its whole agent, so any runner can register it', async () => {
+    const web = await builtRuns(scoutingHome(true), []);
+    const home = await builtRuns(scoutingHome(false), []);
+    const agents = [...web, ...home].map((run) => [run.agent.type.split(':').at(-1), run.agent.register?.name, Boolean(run.agent.register?.prompt), run.agent.register?.tools.length ? 'tools' : 'none']);
+    expect(agents.toSorted()).toEqual(
+      [
+        ['brain-refresh', 'brain-refresh', true, 'tools'],
+        ['brain-refresh', 'brain-refresh', true, 'tools'],
+        ['home-lens', 'home-lens', true, 'tools'],
+        ['scout', 'scout', true, 'tools']
+      ].toSorted()
+    );
+  }, 60_000);
+
+  test("the web scout's private names hold every folder the runner's session can see, not only the home's settings'", async () => {
+    const [scout] = (await builtRuns(scoutingHome(true), ['/Users/ada/Clients/Initech-billing'])).filter((run) => run.job === 'scout');
+    expect(scout?.policy.privateNames).toContain('initechbilling');
+  }, 60_000);
+
+  test("an idle runner's heartbeat reads live all the way to its next tick five minutes on", async () => {
+    const home = mkdtempSync(join(base, 'idle-'));
+    write(home, `${RUNTIME_DIR}/${HOME_MARKER_FILES[0]}`, JSON.stringify({ plugin: pluginName() }));
+    write(home, `${RUNTIME_DIR}/ledger/layout.json`, '{"layout":2}\n');
+    write(home, `${RUNTIME_DIR}/cache/roots.json`, JSON.stringify({ at: Date.now(), plugins: [] }));
+    const now = new Date();
+    write(home, `${RUNTIME_DIR}/live/runner.json`, runnerLock(now.toISOString()));
+    const view = await inHome(home, async () => {
+      const { tick } = await import('./tick');
+      await tick(undefined, { alerts: [], redraw: () => undefined }, now);
+      return readView();
+    });
+    const later = (ms: number): Date => new Date(now.getTime() + ms);
+    expect([later(4 * 60_000), later(TICK_MAX_MS)].map((at) => healthOf(view, at)), 'between ticks').toEqual([HEALTH.live, HEALTH.live]);
+    expect(healthOf(view, later(TICK_STALE_MS + 1)), 'no tick for seven minutes').toBe(HEALTH.stopped);
+  }, 60_000);
+
   test('a change of health redraws the surfaces, and a tick that changes nothing does not', async () => {
     const home = mkdtempSync(join(base, 'quiet-'));
     write(home, `${RUNTIME_DIR}/${HOME_MARKER_FILES[0]}`, JSON.stringify({ plugin: pluginName() }));
@@ -281,10 +373,10 @@ describe('heartbeat tick, in process', () => {
 describe('healthOf', () => {
   const now = new Date('2026-12-11T12:00:00Z');
   const ago = (ms: number): string => new Date(now.getTime() - ms).toISOString();
-  const viewAt = (tickedAt: string, beatAt: string | null): HeartbeatView => ({
+  const viewAt = (tickedAt: string, live: boolean | null): HeartbeatView => ({
     v: 1,
     tickedAt,
-    runner: beatAt ? { title: 'Ada · main', session: 's', beatAt } : null,
+    runner: live === null ? null : { title: 'Ada · main', session: 's', beatAt: tickedAt, live },
     running: [],
     waiting: [],
     next: [],
@@ -294,23 +386,18 @@ describe('healthOf', () => {
     inbox: { waiting: 0, rejected: 0 }
   });
 
-  test('off with no view, stopped once the last tick is seven minutes old, no runner without a fresh beat, live otherwise', () => {
+  test('off with no view, stopped once the last tick is seven minutes old, no runner unless the tick found one live, live otherwise', () => {
     expect(healthOf(null, now)).toBe(HEALTH.off);
     expect(healthOf(viewAt('', null), now), 'a view built before any tick').toBe(HEALTH.off);
-    expect(healthOf(viewAt('2026-12-11T11:52:00Z', '2026-12-11T11:59:00Z'), now)).toBe(HEALTH.stopped);
+    expect(healthOf(viewAt('2026-12-11T11:52:00Z', true), now)).toBe(HEALTH.stopped);
     expect(healthOf(viewAt('2026-12-11T11:59:00Z', null), now)).toBe(HEALTH.noRunner);
-    expect(healthOf(viewAt('2026-12-11T11:59:00Z', '2026-12-11T11:50:00Z'), now)).toBe(HEALTH.noRunner);
-    expect(healthOf(viewAt('2026-12-11T11:59:00Z', '2026-12-11T11:59:30Z'), now)).toBe(HEALTH.live);
+    expect(healthOf(viewAt('2026-12-11T11:59:00Z', false), now)).toBe(HEALTH.noRunner);
+    expect(healthOf(viewAt('2026-12-11T11:59:00Z', true), now)).toBe(HEALTH.live);
   });
 
-  test("its own thresholds are LIVE_MS for the runner's beat and TICK_STALE_MS for the last tick", () => {
-    expect(healthOf(viewAt(ago(TICK_STALE_MS), ago(LIVE_MS)), now)).toBe(HEALTH.live);
-    expect(healthOf(viewAt(ago(TICK_STALE_MS + 1), ago(0)), now)).toBe(HEALTH.stopped);
-    expect(healthOf(viewAt(ago(0), ago(LIVE_MS + 1)), now)).toBe(HEALTH.noRunner);
-  });
-
-  test('a runner idling between its five-minute ticks stays live', () => {
-    expect(healthOf(viewAt(ago(TICK_MAX_MS + 59_000), ago(30_000)), now)).toBe(HEALTH.live);
+  test("its own threshold is TICK_STALE_MS for the last tick", () => {
+    expect(healthOf(viewAt(ago(TICK_STALE_MS), true), now)).toBe(HEALTH.live);
+    expect(healthOf(viewAt(ago(TICK_STALE_MS + 1), true), now)).toBe(HEALTH.stopped);
   });
 
   test("a runner turned off reads off, not stopped, until a later tick's view, which carries no off, says otherwise", () => {

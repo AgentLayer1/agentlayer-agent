@@ -3,7 +3,7 @@ import type { AgentInfo, EngineInterface, On, Timer } from 'claude-code';
 
 import { DEFAULT_AGENT_NAME } from '../shared/agent';
 import { TURN_REASONS } from '../shared/turns';
-import { runCli, workspacesNow } from './clock';
+import { foldersNow, runCli, workspacesNow } from './host';
 import {
   DEFAULT_EVERY_MINUTES,
   GUARD_EMPTY,
@@ -61,9 +61,10 @@ let chain: Promise<void> = Promise.resolve();
 let tickQueued = false;
 // When the next tick is due; 0 ticks at the next pulse.
 let nextAt = 0;
-let ticks = 0;
-// Agents the guard couldn't place, each with the tick count when it first asked.
-let missed: ReadonlyMap<string, number> = new Map();
+// When this tab's own last tick answered, so a later tick in the view is another's (cron's).
+let ownTickAt = 0;
+// Set while `/heartbeat off` records the runs and lets the lock go.
+let releasing: Promise<void> | undefined;
 
 /** The machine's own time zone, which the home's day follows. */
 export const localZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -109,9 +110,14 @@ async function changeGuard($: EngineInterface, change: (current: GuardState) => 
   return next;
 }
 
-/** The token this process runs by, '' when it has none; after a reload of this module, read back from session state. */
-export async function heldToken($: EngineInterface): Promise<string> {
+// The token this process runs by, '' when it has none; after a reload of this module, read back from session state.
+async function heldToken($: EngineInterface): Promise<string> {
   return (await keptNow($)).tab.token;
+}
+
+/** Puts this process's runner state back into session state after a /clear, and reads it back after a reload. */
+export async function restore($: EngineInterface): Promise<void> {
+  await keptNow($);
 }
 
 async function ownToken($: EngineInterface): Promise<string> {
@@ -124,8 +130,14 @@ async function ownToken($: EngineInterface): Promise<string> {
   return (await changeTab($, (current) => (current.token ? current : { ...current, token: made }))).token;
 }
 
+// A tab that stops being the runner keeps nothing of its runs: the next runner's tick ends them.
 async function setRole($: EngineInterface, next: Role): Promise<void> {
-  await changeTab($, (current) => ({ ...current, role: next, ...(next === ROLE.runner ? {} : { answer: null }) }));
+  await changeTab($, (current) =>
+    next === ROLE.runner ? { ...current, role: next } : { ...current, role: next, answer: null, ends: [], handbacks: {}, worktrees: [] }
+  );
+  if (next !== ROLE.runner) {
+    await changeGuard($, (current) => ({ ...current, lineage: {} }));
+  }
 }
 
 /** What this tab is now: the runner, stood down, or neither. */
@@ -200,6 +212,9 @@ export async function acquire($: EngineInterface, every: number | undefined): Pr
   const [root, now] = await Promise.all([$.session.root(), $.clock.now()]);
   if (!(await $.fs.exists(layoutPath(root)).catch(() => false))) {
     return `This home's state is on the old layout; run /${$.plugin.name}:upgrade first.`;
+  }
+  if (releasing) {
+    return 'The heartbeat is still turning off; run /heartbeat again in a moment.';
   }
   const [token, name] = await Promise.all([ownToken($), agentName($, root)]);
   const path = runnerPath(root);
@@ -327,7 +342,8 @@ const withTrees = (run: Run, trees: readonly Worktree[]): Run => {
 };
 
 // The tick's answer, with what this tab knows that the tick hasn't taken yet: the agent of a run it attached, and a
-// worktree a run made that its policy doesn't hold yet. The ends the tick took leave the list.
+// worktree a run made that its policy doesn't hold yet. The ends the tick took leave the list, and so does the report of
+// an agent whose run the answer no longer holds.
 const afterTick = (current: RunnerTab, answer: Answer, sent: readonly Ended[]): RunnerTab => {
   const known = current.answer?.runs ?? [];
   const attached = answer.runs.map((run) => {
@@ -341,27 +357,43 @@ const afterTick = (current: RunnerTab, answer: Answer, sent: readonly Ended[]): 
     ...current,
     answer: { ...answer, runs: attached.map((run) => withTrees(run, worktrees)) },
     ends: current.ends.filter((item) => !sent.some((ended) => ended.agentId === item.agentId)),
+    handbacks: Object.fromEntries(Object.entries(current.handbacks).filter(([agentId]) => attached.some((run) => run.agentId === agentId))),
     worktrees
   };
 };
 
-/** One `heartbeat tick` with what this tab saw since the last: its agents, the runs they took, ends and worktrees. */
+/**
+ * One `heartbeat tick` with what this tab saw since the last: its agents, the runs they took, ends, worktrees and the
+ * folders its session sees. Null when the tick failed, or answered for a runner this tab isn't.
+ */
 async function tickNow($: EngineInterface, now: number, off = false): Promise<Answer | null> {
+  // The agents before the ends: an agent that ends in between is sent with its end, never as gone without one.
+  const listedFor = (await keptNow($)).tab.answer?.runs ?? [];
+  const [agents, workspaces, folders] = await Promise.all([liveAgents($, listedFor), workspacesNow($), foldersNow($)]);
   const state = (await keptNow($)).tab;
   const before = state.answer?.runs ?? [];
   const attached = before.flatMap((run) => (run.agentId ? [{ runId: run.id, agentId: run.agentId }] : []));
-  const [agents, workspaces] = await Promise.all([liveAgents($, before), workspacesNow($)]);
-  const seen = { token: state.token, agents, attached, ended: state.ends, worktrees: state.worktrees, workspaces, ...(off ? { off: true } : {}) };
+  const seen = { token: state.token, agents, attached, ended: state.ends, worktrees: state.worktrees, workspaces, folders, ...(off ? { off: true } : {}) };
   const dropped = (run: unknown): void => $.ui.log(`heartbeat: the tick's answer held a run that doesn't read, left out: ${JSON.stringify(run)}`, { to: 'debug' });
   const answer = await runCli($, ['heartbeat', 'tick'], JSON.stringify(seen)).then(
     (stdout) => parseAnswer(stdout, dropped),
-    () => null
+    (error: unknown) => {
+      $.ui.log(`heartbeat: the tick failed: ${error instanceof Error ? error.message : String(error)}`, { to: 'debug' });
+      return null;
+    }
   );
   if (!answer) {
     nextAt = now + MINUTE_MS;
     return null;
   }
-  ticks += 1;
+  ownTickAt = await $.clock.now();
+  // The CLI took nothing this tab saw from a tick it didn't count as the live runner's, so the answer changes nothing
+  // here; the next beat finds out whether the lock is still this tab's.
+  if (!answer.runner) {
+    $.ui.log("heartbeat: the tick didn't count this tab as the live runner; its answer was left unused", { to: 'debug' });
+    nextAt = now + MINUTE_MS;
+    return null;
+  }
   nextAt = Date.parse(answer.nextAt) || now + MINUTE_MS;
   await endDropped($, before, answer.runs);
   await changeTab($, (current) => afterTick(current, answer, state.ends));
@@ -371,6 +403,31 @@ async function tickNow($: EngineInterface, now: number, off = false): Promise<An
 // The run's agent only: its exact description and type, and, where the engine says who spawned it, this plugin.
 const isRunAgent = (plugin: string, run: Run, agent: AgentInfo): boolean =>
   agent.description === `${run.job} · ${run.id}` && agent.type === run.agent.type && (agent.spawnedBy === undefined || agent.spawnedBy === plugin);
+
+async function attachAgent($: EngineInterface, runId: string, agentId: string): Promise<void> {
+  await changeTab($, (current) => ({
+    ...current,
+    answer: current.answer
+      ? { ...current.answer, runs: current.answer.runs.map((item) => (item.id === runId ? { ...item, agentId } : item)) }
+      : current.answer
+  }));
+}
+
+/**
+ * Places a run's own agent that acts before its spawn's answer attached it: the unattached run of this tab whose
+ * description and type it carries. Undefined when no run of this tab's is its.
+ */
+export async function placeAgent($: EngineInterface, agent: AgentInfo): Promise<Run | undefined> {
+  const { tab: state } = await keptNow($);
+  const run = (state.answer?.runs ?? []).find(
+    (item) => item.runner === state.token && item.agentId === undefined && isRunAgent($.plugin.name, item, agent)
+  );
+  if (!run) {
+    return undefined;
+  }
+  await attachAgent($, run.id, agent.id);
+  return { ...run, agentId: agent.id };
+}
 
 // A takeover can land between the tick's answer and a spawn, so the lock is looked at once more right before each.
 async function mayStillSpawn($: EngineInterface): Promise<boolean> {
@@ -414,15 +471,9 @@ async function spawnAgent($: EngineInterface, run: Run): Promise<string | undefi
 async function startRun($: EngineInterface, run: Run): Promise<void> {
   const listed = await $.agent.list().catch(() => []);
   const agentId = listed.find((agent) => isRunAgent($.plugin.name, run, agent))?.id ?? (await spawnAgent($, run));
-  if (agentId === undefined) {
-    return;
+  if (agentId !== undefined) {
+    await attachAgent($, run.id, agentId);
   }
-  await changeTab($, (current) => ({
-    ...current,
-    answer: current.answer
-      ? { ...current.answer, runs: current.answer.runs.map((item) => (item.id === run.id ? { ...item, agentId } : item)) }
-      : current.answer
-  }));
 }
 
 /** Spawns each run the answer handed this tab that has no agent yet, one at a time. */
@@ -436,13 +487,25 @@ async function reconcile($: EngineInterface, token: string): Promise<void> {
 const unacknowledged = (answer: Answer | null): boolean =>
   (answer?.runs ?? []).some((run) => run.agentId !== undefined && run.prompt !== undefined);
 
+// Another tick since this tab's own (cron's) can take an event into a job's slot, whose model work only the runner's
+// tick starts.
+async function waitsAfterOtherTick($: EngineInterface, root: string): Promise<boolean> {
+  const view = parseView(await $.fs.read(viewPath(root)).catch(() => ''));
+  return view !== null && view.waiting.length > 0 && Date.parse(view.tickedAt) > ownTickAt;
+}
+
 async function tickAndReconcile($: EngineInterface): Promise<void> {
   if ((await roleOf($)) !== ROLE.runner) {
     return;
   }
   const [root, now, { tab: state }] = await Promise.all([$.session.root(), $.clock.now(), keptNow($)]);
   const news =
-    now >= nextAt || state.ends.length > 0 || state.worktrees.length > 0 || unacknowledged(state.answer) || (await inboxWaiting($, root));
+    now >= nextAt ||
+    state.ends.length > 0 ||
+    state.worktrees.length > 0 ||
+    unacknowledged(state.answer) ||
+    (await inboxWaiting($, root)) ||
+    (await waitsAfterOtherTick($, root));
   if (news) {
     await tickNow($, now);
   }
@@ -500,6 +563,15 @@ async function restartPulse($: EngineInterface): Promise<void> {
   $.clock.after(0, () => void pulse($));
 }
 
+/** In the runner's tab, a tick at the next moment rather than when the last answer asked: what it reads just changed. */
+export async function tickSoon($: EngineInterface): Promise<void> {
+  if ((await roleOf($)) !== ROLE.runner) {
+    return;
+  }
+  nextAt = 0;
+  $.clock.after(0, () => void pulse($));
+}
+
 /**
  * Restarts an interval the engine dropped (a refused period ends one silently) or a reload of this module stopped. The
  * pulse's own clock calls it two minutes after the last pulse, and so do the band's render and the mod's hooks.
@@ -514,11 +586,36 @@ export async function ensurePulse($: EngineInterface): Promise<void> {
   await restartPulse($);
 }
 
+// The rest of `/heartbeat off`, after the beat and tick in flight: the last tick ends every run this tab holds, attached
+// or not, as turned off and marks the heartbeat off; then the lock goes. Its line says how that went.
+async function turnOff($: EngineInterface, root: string): Promise<string> {
+  const { tab: state } = await keptNow($);
+  const agents = (state.answer?.runs ?? []).flatMap((run) => (run.agentId ? [run.agentId] : []));
+  await changeTab($, (current) => ({
+    ...current,
+    role: ROLE.none,
+    ends: [
+      ...current.ends,
+      ...agents.filter((agentId) => !current.ends.some((item) => item.agentId === agentId)).map((agentId) => ({ agentId, reason: OFF_REASON, answer: OFF_LINE }))
+    ]
+  }));
+  await changeGuard($, (current) => endedIn(current, agents));
+  const last = await tickNow($, await $.clock.now(), true);
+  const removed = await removeLock($);
+  await setRole($, ROLE.none);
+  const runs = last ? 'its runs were recorded as stopped' : "its last tick failed, so the next tick records its runs as lost";
+  const lock = removed ? '' : " The runner lock had changed since this tab's last beat, so it was left in place.";
+  return `The heartbeat's runner is off; ${runs}. Cron, if set up, keeps ticking.${lock} ${dashboardLink(root)}`;
+}
+
 /**
- * `/heartbeat off`: one last tick records every run this tab holds as ended by the operator and marks the heartbeat
- * off, then the lock is removed, and a tick with no runner ends any run that last tick handed out before an agent took it.
+ * `/heartbeat off`: the tab stops being the runner at once and answers at once, inside its hook's budget; the last
+ * tick and the lock's release follow on the pulse's chain, and a toast says how they went.
  */
 export async function release($: EngineInterface): Promise<string> {
+  if (releasing) {
+    return 'The heartbeat is already turning off.';
+  }
   const root = await $.session.root();
   if ((await roleOf($)) !== ROLE.runner) {
     const found = await readLock($, runnerPath(root));
@@ -534,27 +631,18 @@ export async function release($: EngineInterface): Promise<string> {
   if (before) {
     kept = { ...before, tab: { ...before.tab, role: ROLE.none } };
   }
-  await Promise.all([beats, chain]);
-  const { tab: state } = await keptNow($);
-  const agents = (state.answer?.runs ?? []).flatMap((run) => (run.agentId ? [run.agentId] : []));
-  await changeTab($, (current) => ({
-    ...current,
-    role: ROLE.none,
-    ends: [
-      ...current.ends,
-      ...agents.filter((agentId) => !current.ends.some((item) => item.agentId === agentId)).map((agentId) => ({ agentId, reason: OFF_REASON, answer: OFF_LINE }))
-    ]
-  }));
-  await changeGuard($, (current) => endedIn(current, agents));
-  const last = await tickNow($, await $.clock.now(), true);
-  const removed = await removeLock($);
-  if (last?.runs.length) {
-    await runCli($, ['heartbeat', 'tick'], '').catch(() => '');
-  }
-  await changeTab($, (current) => ({ ...current, answer: null, ends: [], handbacks: {}, worktrees: [] }));
-  const runs = last ? 'its runs were recorded as stopped' : "its last tick failed, so the next tick records its runs as lost";
-  const lock = removed ? '' : " The runner lock had changed since this tab's last beat, so it was left in place.";
-  return `The heartbeat's runner is off; ${runs}. Cron, if set up, keeps ticking.${lock} ${dashboardLink(root)}`;
+  const done = Promise.all([beats, chain])
+    .then(() => turnOff($, root))
+    .then(
+      (said) => void $.ui.toast(said),
+      (error: unknown) => $.ui.log(`heartbeat: turning off failed: ${error instanceof Error ? error.message : String(error)}`, { to: 'debug' })
+    )
+    .finally(() => {
+      releasing = undefined;
+    });
+  releasing = done;
+  chain = done;
+  return 'Turning off: recording its runs, then releasing the lock.';
 }
 
 /** Removes the lock, only while it still stands at the version this tab last wrote; whether it did. */
@@ -601,22 +689,6 @@ export async function noteWorktree($: EngineInterface, agentId: string, path: st
   });
 }
 
-/**
- * For a heartbeat agent no run explains: true while a tick may still bring its run back (the next pulse ticks at
- * once), false once a tick since the guard first asked came and didn't.
- */
-export function tickBringsBack(agentId: string): boolean {
-  const asked = missed.get(agentId);
-  if (asked !== undefined && ticks > asked) {
-    return false;
-  }
-  if (asked === undefined) {
-    missed = new Map([...missed, [agentId, ticks]]);
-  }
-  nextAt = 0;
-  return true;
-}
-
 /** Records an agent's end for the next tick, once, with the report it handed back. */
 async function noteEnd($: EngineInterface, agentId: string, reason: string, answer: string): Promise<void> {
   const { guard: remembered, tab: state } = await keptNow($);
@@ -650,8 +722,10 @@ export function registerRunner(on: On): void {
 
   on('turn.complete', { reason: TURN_REASONS }, async ($, e, next) => {
     const runs = (await keptNow($)).tab.answer?.runs ?? [];
+    // The tick records the end at once, so the screens show it without waiting for the minute.
     if (e.agentId !== undefined && runs.some((run) => run.agentId === e.agentId)) {
       await noteEnd($, e.agentId, e.reason, e.answer ?? '');
+      await tickSoon($);
     }
     await ensurePulse($);
     return next(e);

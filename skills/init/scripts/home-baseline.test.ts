@@ -123,15 +123,13 @@ describe('home-baseline gitignore', () => {
       '!.state/review.json',
       '!.state/ledger/',
       '.state/ledger/*.lock',
-      '.state/ledger/*.tmp',
-      '.state/ledger/*.lock.*.stale'
+      '.state/ledger/*.tmp'
     ]);
     expect(ignored(home, '.state/cadence.json')).toBe(false);
     expect(ignored(home, '.state/review.json')).toBe(false);
     expect(ignored(home, '.state/ledger/proposals.json')).toBe(false);
     expect(ignored(home, '.state/ledger/proposals.json.lock')).toBe(true);
     expect(ignored(home, '.state/ledger/jobs.json.123.0f1e.tmp'), "a dead write's temp file").toBe(true);
-    expect(ignored(home, '.state/ledger/jobs.json.lock.0f1e.stale'), 'a stale lock moved aside').toBe(true);
     expect(ignored(home, '.state/cache/lint.md')).toBe(true);
     expect(ignored(home, '.state/live/sync.lock')).toBe(true);
     expect(ignored(home, '.state/secrets/.env')).toBe(true);

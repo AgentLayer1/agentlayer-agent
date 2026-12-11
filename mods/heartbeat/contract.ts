@@ -5,10 +5,12 @@
 import type { AgentDef, Answer, GuardState, Policy, Run, RunKind, RunnerTab, Shell } from '../types';
 
 export const MINUTE_MS = 60_000;
-/** A runner whose beat is older than this is gone, as the CLI's `LIVE_MS` says. */
+/** A runner whose beat is older than this is gone: it beats every minute. */
 export const LIVE_MS = 3 * MINUTE_MS;
-/** A heartbeat whose last tick is older than this has stopped, as the CLI's `TICK_STALE_MS` says. */
-export const TICK_STALE_MS = 7 * MINUTE_MS;
+/** The longest the heartbeat goes between ticks: an idle runner ticks only this often, and no cron may run. */
+export const TICK_MAX_MS = 5 * MINUTE_MS;
+/** A heartbeat whose last tick is older than this has stopped, and the next tick after such a gap is a wake. */
+export const TICK_STALE_MS = TICK_MAX_MS + 2 * MINUTE_MS;
 /**
  * The interval when none is set: inside the prompt cache's hour, so a wake reads the cache. The CLI reads it from here.
  */
@@ -63,31 +65,45 @@ interface Next {
   at: string;
 }
 
-/** As much of `cache/heartbeat.json` as the band draws. */
+/** As much of `cache/heartbeat.json` as the band draws and the runner reads. */
 interface BandView {
   tickedAt: string;
   offAt?: string;
-  runner: { beatAt: string } | null;
+  runner: { beatAt: string; live: boolean } | null;
   running: Running[];
+  /** The jobs whose model work waits in its slot. */
+  waiting: string[];
   next: Next[];
   needsYou: number;
 }
 
-const HEALTH = { live: 'live', stopped: 'stopped', off: 'off', noRunner: 'no-runner' } as const;
-type Health = (typeof HEALTH)[keyof typeof HEALTH];
+export const HEALTH = { live: 'live', stopped: 'stopped', off: 'off', noRunner: 'no-runner' } as const;
+export type Health = (typeof HEALTH)[keyof typeof HEALTH];
+
+/** As much of the view as its health reads. */
+export interface HealthInput {
+  readonly tickedAt: string;
+  /** The runner as the tick that wrote the view found it: `live` while its beat was within `LIVE_MS` of that tick. */
+  readonly runner: { readonly live: boolean } | null;
+  /** Set only while the last tick was the runner's own before it was turned off on purpose. */
+  readonly offAt?: string;
+}
 
 /**
- * The heartbeat's health, by the CLI's own rule (`healthOf` in src/heartbeat/health.ts, which a mod can't import):
- * src/contracts/mods.test.ts holds the two equal.
+ * The heartbeat's health, the one rule every reader uses: off with no view (or one no tick wrote), or while the last tick
+ * was the runner's before a deliberate off; stopped once its last tick is `TICK_STALE_MS` old; no runner while the last
+ * tick found no live runner; live otherwise. It reaches nothing outside its body, so the dashboard's page ships its source.
  */
-export const healthOf = (view: { tickedAt: string; offAt?: string; runner: { beatAt: string } | null } | null, now: number): Health => {
+export const healthOf = (view: HealthInput | null, now: Date | number): Health => {
+  // TICK_STALE_MS, written here so the function stands alone; a test holds them equal.
+  const tickStaleMs = 7 * 60_000;
   if (!view?.tickedAt || view.offAt) {
-    return HEALTH.off;
+    return 'off';
   }
-  if (!(now - Date.parse(view.tickedAt) <= TICK_STALE_MS)) {
-    return HEALTH.stopped;
+  if (!(Number(now) - Date.parse(view.tickedAt) <= tickStaleMs)) {
+    return 'stopped';
   }
-  return view.runner && now - Date.parse(view.runner.beatAt) <= LIVE_MS ? HEALTH.live : HEALTH.noRunner;
+  return view.runner?.live === true ? 'live' : 'no-runner';
 };
 
 /**
@@ -162,32 +178,22 @@ export const RUN_KINDS: readonly RunKind[] = ['agent', 'tasks', 'scout', 'card',
 
 const kindOf = (value: unknown): RunKind | undefined => RUN_KINDS.find((kind) => kind === value);
 
+// Only the fields the runner and the guard read: a field the mod never reads never costs a run its agent.
 const parseRun = (value: unknown): Run | null => {
   const data = fieldsOf(value);
   const kind = kindOf(data.kind);
-  const [id, job, trigger, startedAt, deadlineAt, runner, agentId, prompt] = [
-    data.id,
-    data.job,
-    data.trigger,
-    data.startedAt,
-    data.deadlineAt,
-    data.runner,
-    data.agentId,
-    data.prompt
-  ].map(textOf);
+  const [id, job, deadlineAt, runner, agentId, prompt] = [data.id, data.job, data.deadlineAt, data.runner, data.agentId, data.prompt].map(textOf);
   const agent = fieldsOf(data.agent);
   const type = textOf(agent.type);
   const register = agent.register === undefined ? undefined : parseAgentDef(agent.register);
   const policy = parsePolicy(data.policy);
-  if (!id || !job || !kind || !trigger || !startedAt || !deadlineAt || !runner || !type || !policy || register === null) {
+  if (!id || !job || !kind || !deadlineAt || !runner || !type || !policy || register === null) {
     return null;
   }
   return {
     id,
     job,
     kind,
-    trigger,
-    startedAt,
     deadlineAt,
     runner,
     ...(agentId ? { agentId } : {}),
@@ -250,13 +256,15 @@ export const parseView = (text: string): BandView | null => {
     const [job, at] = [textOf(fieldsOf(item).job), textOf(fieldsOf(item).at)];
     return job && at ? [{ job, at }] : [];
   });
-  const beatAt = textOf(fieldsOf(data.runner).beatAt);
+  const runner = fieldsOf(data.runner);
+  const beatAt = textOf(runner.beatAt);
   const offAt = textOf(data.offAt);
   return {
     tickedAt: data.tickedAt,
     ...(offAt ? { offAt } : {}),
-    runner: beatAt ? { beatAt } : null,
+    runner: beatAt ? { beatAt, live: runner.live === true } : null,
     running,
+    waiting: textsOf(data.waiting) ?? [],
     next,
     needsYou: Array.isArray(jobs['needs-you']) ? jobs['needs-you'].length : 0
   };

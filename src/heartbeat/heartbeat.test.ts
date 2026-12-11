@@ -6,7 +6,7 @@ import { SyncKind, takeSyncLock } from '@/shared/sync-lock';
 import { refreshTask } from './brief';
 import { runHeartbeatCommand } from './command';
 import { refreshNow } from './refresh';
-import { lastRefreshed, parseEvery, refreshReason } from './rules';
+import { lastRefreshed, refreshReason } from './rules';
 import { syncCard } from './tidy';
 
 const NOW = new Date('2026-11-20T10:00:00+08:00');
@@ -20,13 +20,6 @@ const quietlyAsync = async (run: () => number | Promise<number>): Promise<{ resu
     said.mockRestore();
   }
 };
-
-test('intervals read as minutes, within 5 minutes and a day', () => {
-  expect(['15m', '15 mins', '1h', '2 hours', '90 minutes'].map(parseEvery)).toEqual([15, 15, 60, 120, 90]);
-  expect(parseEvery('2m')).toBeInstanceOf(Error);
-  expect(parseEvery('25h')).toBeInstanceOf(Error);
-  expect(parseEvery('soon')).toBeInstanceOf(Error);
-});
 
 test('a refresh is due six hours after the later of the last sync and the last refresh, and at once when neither ran', () => {
   const hoursAgo = (hours: number) => new Date(NOW.getTime() - hours * 60 * 60 * 1000).toISOString();

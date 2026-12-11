@@ -61,11 +61,10 @@ export const readHeartbeat = (dir: string | undefined): StatusLineHeartbeat | nu
       return null;
     }
     const runner: unknown = Reflect.get(data, 'runner');
-    const beatAt = typeof runner === 'object' && runner !== null ? Reflect.get(runner, 'beatAt') : undefined;
     const offAt: unknown = Reflect.get(data, 'offAt');
     return {
       tickedAt: String(Reflect.get(data, 'tickedAt')),
-      runner: typeof beatAt === 'string' ? { beatAt } : null,
+      runner: typeof runner === 'object' && runner !== null ? { live: Reflect.get(runner, 'live') === true } : null,
       ...(typeof offAt === 'string' ? { offAt } : {}),
       waiting: strings(Reflect.get(data, 'waiting'))
     };

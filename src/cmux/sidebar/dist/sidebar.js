@@ -385,12 +385,21 @@ var manager = ({
 // src/cmux/sidebar/data.ts
 var SCHEMA = 14;
 
-// src/heartbeat/health.ts
+// mods/heartbeat/contract.ts
 var MINUTE_MS = 60000;
 var LIVE_MS = 3 * MINUTE_MS;
 var TICK_MAX_MS = 5 * MINUTE_MS;
 var TICK_STALE_MS = TICK_MAX_MS + 2 * MINUTE_MS;
+var SIDEBAR_MARK = "--from=cmux";
 var HEALTH = { live: "live", stopped: "stopped", off: "off", noRunner: "no-runner" };
+var liveWords = (running, next, now, clock) => {
+  const [first] = next;
+  return [
+    ...running.length ? running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS))}m`) : ["idle"],
+    ...first ? [`next ${first.job} ${clock(first.at)}`] : []
+  ];
+};
+var EVERY_RANGE = { min: 5, max: 24 * 60 };
 
 // src/cmux/sidebar/scope.ts
 var homeOf = (homes, path) => path ? homes.filter((home) => path === home || path.startsWith(`${home}/`)).toSorted((a, b) => b.length - a.length)[0] : undefined;
@@ -421,26 +430,9 @@ var typingTarget = (entry) => {
   return runner && !heartbeatWaiting(runner) ? runner : idleClaudeTab(entry);
 };
 var shownHealth = (entry) => {
-  if (heartbeatRoute(entry.heartbeat)) {
-    return HEALTH.live;
-  }
   const { health } = entry.heartbeatState;
-  return entry.heartbeat && health === HEALTH.live ? "gone" : health;
+  return health === HEALTH.live && entry.heartbeat && !heartbeatRoute(entry.heartbeat) ? "gone" : health;
 };
-
-// mods/heartbeat/contract.ts
-var MINUTE_MS2 = 60000;
-var LIVE_MS2 = 3 * MINUTE_MS2;
-var TICK_STALE_MS2 = 7 * MINUTE_MS2;
-var SIDEBAR_MARK = "--from=cmux";
-var liveWords = (running, next, now, clock) => {
-  const [first] = next;
-  return [
-    ...running.length ? running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS2))}m`) : ["idle"],
-    ...first ? [`next ${first.job} ${clock(first.at)}`] : []
-  ];
-};
-var EVERY_RANGE = { min: 5, max: 24 * 60 };
 
 // src/messages/choices.ts
 var isShown = (laterUntil, nowMs) => laterUntil === "" || Date.parse(laterUntil) <= nowMs;

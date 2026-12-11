@@ -1,7 +1,9 @@
 import { redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
 import { emitRefusal } from '@/heartbeat/command';
-import { emitEvent, newEventId, RUN_EVENT } from '@/heartbeat/inbox';
+import { TRIGGER } from '@/heartbeat/decide';
+import { emitEvent, newEventId } from '@/heartbeat/inbox';
+import { readRunner, runnerLive } from '@/heartbeat/view';
 import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
 import { cachedRoots } from '@/responsibilities/load';
 import { isRunnable, RESPONSIBILITY_STATUS } from '@/responsibilities/schema';
@@ -135,8 +137,12 @@ export const runResponsibilityCommand = async (command: string | undefined, args
         console.error(refused);
         return 1;
       }
-      emitEvent({ v: 1, id: newEventId('cli'), kind: RUN_EVENT, source: 'cli', at: new Date().toISOString(), job: card.name });
-      console.log(`Asked the heartbeat to run ${card.name}; it starts at its next tick.`);
+      emitEvent({ v: 1, id: newEventId('cli'), kind: TRIGGER.run, source: 'cli', at: new Date().toISOString(), job: card.name });
+      console.log(
+        runnerLive(readRunner(), new Date())
+          ? `Asked the heartbeat to run ${card.name}; it starts at the runner's next tick.`
+          : `Asked the heartbeat to run ${card.name}; it waits for a runner: run /heartbeat in a Claude Code tab.`
+      );
       return 0;
     }
     // A job paused before its first review date goes back to pilot: active needs a date to look at it again.

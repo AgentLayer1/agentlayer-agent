@@ -4,8 +4,9 @@
  * deleted (their readers rebuild them in `cache/`), and running state that can't be rebuilt moves into `live/`.
  *
  * Steps run in order; each is idempotent, so a re-run after a failure finishes the job. `ledger/layout.json` is written
- * last, as the commit marker. A merged root deck is replaced by one line of text, so a session still on old code fails
- * loudly at its next write instead of starting a second deck. The old per-job files fold into the job book
+ * last, as the commit marker. A root deck is claimed by a rename before it merges, and a folder takes its old path, so a
+ * session still on old code fails loudly at its next write (a rename onto a folder fails) instead of starting a second
+ * deck; one that wrote a new deck in between is left and reported for a re-run. The old per-job files fold into the job book
  * (`ledger/jobs.json`) and pending Run now requests become inbox events. A job still running refuses the upgrade, changing
  * nothing, unless `AGENT_UPGRADE_OPTIONS` carries `cutOffRunning: true`; it may also carry `pruneBackups: true`.
  *
@@ -139,9 +140,17 @@ const markerOf = (name: string): string => `${MOVED_MARK}${name} by the ${VERSIO
 const DECKS = ['proposals.json', 'notes.json', 'notices.json'] as const;
 type Deck = (typeof DECKS)[number];
 
-const isMarked = (path: string): boolean => existsSync(path) && readFileSync(path, 'utf-8').startsWith(MOVED_MARK);
+const CLAIMED = '.upgrade-claimed';
 
-const waitingDecks = (): Deck[] => DECKS.filter((name) => existsSync(join(STATE, name)) && !isMarked(join(STATE, name)));
+const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+
+// The one-line marker an earlier build of this upgrade wrote; an old writer could replace it, so it becomes the folder.
+const isLineMarker = (path: string): boolean => isFile(path) && readFileSync(path, 'utf-8').startsWith(MOVED_MARK);
+
+const deckWaits = (name: Deck): boolean =>
+  existsSync(join(STATE, `${name}${CLAIMED}`)) || (isFile(join(STATE, name)) && !isLineMarker(join(STATE, name)));
+
+const waitingDecks = (): Deck[] => DECKS.filter(deckWaits);
 
 const byId = (items: unknown): Json[] => (Array.isArray(items) ? items.filter(isRecord) : []);
 
@@ -190,11 +199,47 @@ const readOld = (path: string): Json => {
   return parsed;
 };
 
+// Claimed by a rename before it is read, as a capture queue is: a write old code makes after the claim lands in a new
+// file at the old path, never in the copy being merged. A claim a stopped run left is merged first.
+const claimDeck = (name: Deck): string | null => {
+  const from = join(STATE, name);
+  const claimed = `${from}${CLAIMED}`;
+  if (existsSync(claimed)) {
+    return claimed;
+  }
+  if (isLineMarker(from)) {
+    rmSync(from);
+    return null;
+  }
+  if (!isFile(from)) {
+    return null;
+  }
+  renameSync(from, claimed);
+  return claimed;
+};
+
+// A folder at the old path, made only where nothing stands, so every old writer's rename onto it fails; a deck old code
+// wrote since the claim is left for the next run.
+const markDeck = (name: Deck): Partial<Report> => {
+  const from = join(STATE, name);
+  if (existsSync(from)) {
+    return isFile(from)
+      ? { conflicts: [`${rel(from)}: a session still on old code wrote it during the upgrade; restart open sessions and run the upgrade again`] }
+      : {};
+  }
+  mkdirSync(from);
+  writeFileSync(join(from, 'MOVED'), markerOf(name), { flag: 'wx' });
+  return {};
+};
+
 const mergeDecks: Step = () =>
-  waitingDecks().reduce<Partial<Report>>(
-    (report, name) => {
-      const from = join(STATE, name);
-      const old = readOld(from);
+  combine(
+    DECKS.map((name): Partial<Report> => {
+      const claimed = claimDeck(name);
+      if (!claimed) {
+        return markDeck(name);
+      }
+      const old = readOld(claimed);
       const clashes = updateJson(
         join(LEDGER, name),
         (data) => (isRecord(data) ? data : {}),
@@ -203,13 +248,12 @@ const mergeDecks: Step = () =>
           return { next: merged.next, result: merged.clashes };
         }
       );
-      writeFileSync(from, markerOf(name));
-      return {
-        merged: [...(report.merged ?? []), `${rel(from)} → ${rel(join(LEDGER, name))}`],
-        conflicts: [...(report.conflicts ?? []), ...clashes]
-      };
-    },
-    {}
+      rmSync(claimed);
+      return combine([
+        { merged: [`${rel(join(STATE, name))} → ${rel(join(LEDGER, name))}`], conflicts: clashes },
+        markDeck(name)
+      ]);
+    })
   );
 
 // 1.3 kept a file per session at `live/<host>-<session>.json`; the runner's lock at `live/runner.json` is new, and stays.
@@ -229,8 +273,10 @@ const deleteDerived: Step = () => {
   return { deleted: derived.map(rel) };
 };
 
+type Move = (source: string, target: string) => Partial<Report>;
+
 // A target that already holds the same bytes drops the source; one that differs leaves it where it is, reported.
-const moveFile = (source: string, target: string): Partial<Report> => {
+const moveFile: Move = (source, target) => {
   if (existsSync(target)) {
     if (readFileSync(source).equals(readFileSync(target))) {
       rmSync(source);
@@ -243,8 +289,18 @@ const moveFile = (source: string, target: string): Partial<Report> => {
   return { moved: [`${rel(source)} → ${rel(target)}`] };
 };
 
-const moveTree = (from: string, to: string): Partial<Report> => {
-  const report = combine(filesUnder(from).map((source) => moveFile(source, join(to, relative(from, source)))));
+// A conversation's cursor a session open across the update already rewrote at its new path wins: the cursor itself lives
+// in the session index, and `ackedSize` is only a hint.
+const moveCursor: Move = (source, target) => {
+  if (!existsSync(target)) {
+    return moveFile(source, target);
+  }
+  rmSync(source);
+  return { deleted: [`${rel(source)} (its session already wrote ${rel(target)})`] };
+};
+
+const moveTree = (from: string, to: string, move: Move = moveFile): Partial<Report> => {
+  const report = combine(filesUnder(from).map((source) => move(source, join(to, relative(from, source)))));
   removeEmptyDirs(from);
   return report;
 };
@@ -321,7 +377,7 @@ const moveCapture: Step = () => {
   try {
     // A fragment already here is from a run that stopped between its claim and its append.
     const drained = [...fragmentsIn().map(drainFragment), ...queuesIn().map(claimQueue).map(drainFragment)];
-    const conversations = moveTree(join(STATE, 'conversations'), join(CAPTURE, 'conversations'));
+    const conversations = moveTree(join(STATE, 'conversations'), join(CAPTURE, 'conversations'), moveCursor);
     const reappeared = queuesIn().map(
       (queue) => `${rel(queue)}: a session still on old code wrote it during the upgrade; restart open sessions and run the upgrade again`
     );
@@ -502,7 +558,7 @@ const stamp = (now: Date = new Date()): string => {
 // Nothing to move makes no backup, so a run that finds the home migrated leaves no trace.
 const backUp = (): string => {
   const sources = [
-    ...waitingDecks().flatMap((name) => [join(STATE, name), join(LEDGER, name)]),
+    ...waitingDecks().flatMap((name) => [join(STATE, name), join(STATE, `${name}${CLAIMED}`), join(LEDGER, name)]),
     join(STATE, 'conversations'),
     ...queuesIn(),
     ...fragmentsIn(),

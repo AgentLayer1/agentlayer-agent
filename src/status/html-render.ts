@@ -34,7 +34,7 @@ import { issueLabel } from '@/tasks/issue';
 import { daysUntil, dueBucket, goalShelf, toneOf, type DueBucket, type DueTone } from '@/work/due';
 import { orderCategories, reportKind } from '@/reports/kinds';
 import { GROUP, LANE_DETAIL, LANE_ORDER, LANE_TONE, STANDING_LABEL, STANDING_OF, STANDINGS } from '../../mods/shared/lanes';
-import { HEALTH, healthOf } from '@/heartbeat/health';
+import { healthOf } from '../../mods/heartbeat/contract';
 import type { LiveSession } from '@/live/live';
 import type { RunRecord } from '@/responsibilities/rules';
 import type { ResponsibilityCard } from '@/responsibilities/view';
@@ -1232,7 +1232,6 @@ const armDetail = (snap: StatusSnapshot, card: ResponsibilityCard): string => {
 };
 
 const heartbeatConfig = (snap: StatusSnapshot): HeartbeatPageConfig => ({
-  health: HEALTH,
   laneOrder: LANE_ORDER,
   laneDetail: LANE_DETAIL,
   laneTone: LANE_TONE,

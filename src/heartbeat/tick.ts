@@ -10,11 +10,11 @@ import { sendAlert, type AlertAdapter } from '@/responsibilities/alerts';
 import { postRoutineCard } from '@/responsibilities/cards';
 import { KINDS, kindOf } from '@/responsibilities/kinds';
 import { dayOf, jobOf, readBook, updateBook, withJob, type JobBook } from '@/responsibilities/ledger';
-import { cachedRoots, loadAll, type Roots } from '@/responsibilities/load';
-import { SHELL, type Policy, type ResponsibilityState, type Run } from '@/responsibilities/rules';
+import { cachedRoots, loadAll } from '@/responsibilities/load';
+import { SHELL, type AgentDef, type Policy, type ResponsibilityState, type Run } from '@/responsibilities/rules';
 import { briefOf, feedsProposals, runnerAgentOf, type RunEvents } from '@/responsibilities/runner';
-import type { Agreement } from '@/responsibilities/schema';
-import { gatherCards } from '@/responsibilities/status';
+import type { Agreement, Loaded } from '@/responsibilities/schema';
+import { cardsOf } from '@/responsibilities/status';
 import { tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
 import { recentSessions } from '@/sessions/recent';
 import { agentDisplayName } from '@/shared/agent-name';
@@ -23,8 +23,9 @@ import { log } from '@/shared/log';
 import { pluginName } from '@/shared/naming';
 import { syncRunning } from '@/shared/sync-lock';
 import { existsSync } from 'node:fs';
-import { brainRefreshTools, ENGINE_TOOLS, homeLensTools, scoutTools } from '../../mods/heartbeat/beat';
-import { DEFAULT_EVERY_MINUTES } from '../../mods/heartbeat/contract';
+import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../../mods/heartbeat/agents';
+import { ENGINE_TOOLS } from '../../mods/heartbeat/beat';
+import { DEFAULT_EVERY_MINUTES, healthOf } from '../../mods/heartbeat/contract';
 import { privateNames } from '../../mods/shared/private-names';
 import { refreshTask } from './brief';
 import {
@@ -38,7 +39,6 @@ import {
   type Seen,
   type Start
 } from './decide';
-import { healthOf } from './health';
 import { consumeEvents, inboxCounts, readInbox, type InboxEntry } from './inbox';
 import { refreshedAtNow, refreshNow } from './refresh';
 import { addBrainCards } from './tidy';
@@ -94,14 +94,16 @@ export const parseSeen = (raw: string): Seen | null => {
     data === null ||
     Array.isArray(data) ||
     !('token' in data) ||
-    typeof data.token !== 'string'
+    typeof data.token !== 'string' ||
+    !('agents' in data) ||
+    !Array.isArray(data.agents)
   ) {
     return null;
   }
   const field = (key: string): unknown => Reflect.get(data, key);
   return {
     token: data.token,
-    agents: strings(field('agents')),
+    agents: strings(data.agents),
     attached: records(field('attached'), (item) => {
       const [runId, agentId] = [text(item, 'runId'), text(item, 'agentId')];
       return runId && agentId ? { runId, agentId } : null;
@@ -115,6 +117,7 @@ export const parseSeen = (raw: string): Seen | null => {
       return agentId && path ? { agentId, path } : null;
     }),
     workspaces: strings(field('workspaces')),
+    folders: strings(field('folders')),
     ...(field('off') === true ? { off: true } : {})
   };
 };
@@ -138,17 +141,21 @@ const pathsNamed = (book: JobBook, seen: Seen | undefined): ReadonlySet<string> 
     ].filter((path) => existsSync(path))
   );
 
-type Base = Omit<DecideInput, 'book' | 'events' | 'runner' | 'tasksFingerprint' | 'existingPaths'>;
+type Base = Omit<DecideInput, 'book' | 'events' | 'runner' | 'tasksFingerprint' | 'existingPaths'> & {
+  readonly loaded: readonly Loaded[];
+};
 
-const agreementsIn = (roots: Roots): Agreement[] =>
-  loadAll(roots).flatMap((item) => (item.kind === 'valid' ? [item.agreement] : []));
+const agreementsIn = (loaded: readonly Loaded[]): Agreement[] =>
+  loaded.flatMap((item) => (item.kind === 'valid' ? [item.agreement] : []));
 
 const gather = async (now: Date, seen: Seen | undefined): Promise<Base> => {
   const runner = readRunner();
   const refresh = await refreshNow(now);
   const notes = readNotes();
+  const loaded = loadAll(await cachedRoots());
   return {
-    agreements: agreementsIn(await cachedRoots()),
+    loaded,
+    agreements: agreementsIn(loaded),
     ...(seen ? { seen } : {}),
     lastUseAt: lastUseOf(now, runner?.session),
     refresh: { refreshedAt: refresh.refreshedAt, why: refresh.why },
@@ -165,6 +172,8 @@ interface BuildContext {
   readonly now: Date;
   readonly sessions: string;
   readonly workspaces: readonly string[];
+  /** The folders the runner's session can see, beside the home's own settings' (`Seen.folders`). */
+  readonly folders: readonly string[];
   readonly plugin: string;
   readonly pluginTools: ReadonlySet<string>;
 }
@@ -180,11 +189,14 @@ const builtInPolicy = (tools: readonly string[], overrides: Partial<Policy> = {}
   ...overrides
 });
 
-// The folders the engine shows every agent in its context, whose names the web scout may not carry out.
-const workingFolders = (): string[] => [
-  FOLDERS.HOME,
-  ...workRootsOf(FOLDERS.HOME, readMergedSettings(FOLDERS.HOME).merged)
+// The folders the engine shows every agent in its context, whose names the web scout may not carry out: the home's,
+// those its settings grant, and those the runner's session sees from every settings source.
+const workingFolders = (seen: readonly string[]): string[] => [
+  ...new Set([FOLDERS.HOME, ...workRootsOf(FOLDERS.HOME, readMergedSettings(FOLDERS.HOME).merged), ...seen])
 ];
+
+// A heartbeat agent as a run carries it: its type, and its whole definition for the runner to register.
+const builtInAgent = (plugin: string, def: AgentDef): Run['agent'] => ({ type: `${plugin}:${def.name}`, register: def });
 
 const agreementRun = (agreement: Agreement, state: ResponsibilityState, build: BuildContext, raised: RunEvents): RunShape => {
   const agent = runnerAgentOf(agreement, build.plugin, build.pluginTools, state.worktrees ?? []);
@@ -224,24 +236,28 @@ const scoutRun = (build: BuildContext): { shape: RunShape; lens: string } | null
   if (!brief.prompt) {
     return null;
   }
-  const web = brief.agent === 'scout';
+  const agent = brief.agent === 'scout' ? scoutAgent(build.plugin) : homeLensAgent(build.plugin);
   return {
     lens: brief.lens,
     shape: {
-      agent: { type: `${build.plugin}:${brief.agent}` },
+      agent: builtInAgent(build.plugin, agent),
       prompt: brief.prompt,
-      policy: web
-        ? builtInPolicy(scoutTools(build.plugin), { privateNames: privateNames(workingFolders(), brief.prompt) })
-        : builtInPolicy(homeLensTools(build.plugin))
+      policy:
+        brief.agent === 'scout'
+          ? builtInPolicy(agent.tools, { privateNames: privateNames(workingFolders(build.folders), brief.prompt) })
+          : builtInPolicy(agent.tools)
     }
   };
 };
 
-const brainRun = (build: BuildContext): RunShape => ({
-  agent: { type: `${build.plugin}:brain-refresh` },
-  prompt: refreshTask(),
-  policy: builtInPolicy(brainRefreshTools(build.plugin), { shell: SHELL.engine, writes: [FOLDERS.HOME] })
-});
+const brainRun = (build: BuildContext): RunShape => {
+  const agent = brainRefreshAgent(build.plugin);
+  return {
+    agent: builtInAgent(build.plugin, agent),
+    prompt: refreshTask(),
+    policy: builtInPolicy(agent.tools, { shell: SHELL.engine, writes: [FOLDERS.HOME] })
+  };
+};
 
 const shapeOf = (
   start: Start,
@@ -427,21 +443,20 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
 };
 
 /** What the tick already read, so the view it writes reads neither again. */
-export interface ViewKnown {
-  readonly agreements: readonly Agreement[];
+interface ViewKnown {
+  readonly loaded: readonly Loaded[];
   readonly refreshedAt: string;
 }
 
 /** The view as it stands now, from the book and the jobs' files; `tickedAt` is when it was made. */
 export const viewNow = async (now: Date, tickedAt: string, known?: ViewKnown): Promise<HeartbeatView> => {
-  const roots = await cachedRoots();
+  const loaded = known?.loaded ?? loadAll(await cachedRoots());
   const book = readBook();
-  const agreements = known?.agreements ?? agreementsIn(roots);
-  const byName = new Map(agreements.map((agreement) => [agreement.name, agreement]));
+  const byName = new Map(agreementsIn(loaded).map((agreement) => [agreement.name, agreement]));
   return buildView({
     tickedAt,
     book,
-    cards: gatherCards(roots, now, book),
+    cards: cardsOf(loaded, now, book),
     runner: readRunner(),
     needsRunner: (job) => !kindOf(byName.get(job) ?? {}).postsCard,
     day: dayIn(now, TIMEZONE),
@@ -478,6 +493,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     now,
     sessions,
     workspaces: seen?.workspaces ?? [],
+    folders: seen?.folders ?? [],
     plugin: pluginName(),
     pluginTools: await pluginToolNames(seen !== undefined)
   };
@@ -525,7 +541,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     }
   });
   const book = await applyAfter(locked, postCards(locked.effects, byName, now), now, deps);
-  const view = await viewNow(now, now.toISOString(), { agreements: base.agreements, refreshedAt: base.refresh.refreshedAt });
+  const view = await viewNow(now, now.toISOString(), { loaded: base.loaded, refreshedAt: base.refresh.refreshedAt });
   writeView(view);
   // The surfaces redraw from the view, never on a clock, so a change of health redraws them as a changed book does.
   if (JSON.stringify(book) !== JSON.stringify(first) || healthOf(before, now) !== healthOf(view, now)) {

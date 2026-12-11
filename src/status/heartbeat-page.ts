@@ -1,10 +1,9 @@
-import type { Health, HealthInput } from '@/heartbeat/health';
 import type { HeartbeatView, ViewCard } from '@/heartbeat/view';
+import type { Health, HealthInput } from '../../mods/heartbeat/contract';
 import type { Group, Standing, Tone } from '../../mods/shared/lanes';
 
 /** What the Heartbeats page's renderer is built with: the rules and words it shares with the rest of the plugin. */
 export interface HeartbeatPageConfig {
-  readonly health: Readonly<{ live: Health; stopped: Health; off: Health; noRunner: Health }>;
   readonly laneOrder: readonly Group[];
   readonly laneDetail: Readonly<Record<Group, string>>;
   readonly laneTone: Readonly<Record<Group, Tone>>;
@@ -33,7 +32,7 @@ export interface HeartbeatPageRenderer {
 }
 
 /**
- * The Heartbeats page's renderer, judging health by `healthOf` (`@/heartbeat/health`'s). The dashboard build draws the
+ * The Heartbeats page's renderer, judging health by `healthOf` (mods/heartbeat/contract.ts's). The dashboard build draws the
  * page with it, and the page ships its source and `healthOf`'s to redraw itself from the live view, so neither may reach
  * anything outside its own body.
  */
@@ -67,10 +66,11 @@ export const heartbeatPage = (
     );
   };
   const tickedMs = (view: HeartbeatView): number => Date.parse(view.tickedAt) || 0;
+  // openerAttrs' rule: the opener app unless it's an HTML page and the app isn't Obsidian, else the file in a new tab.
   const reportLink = (path: string): string =>
-    config.markdownUrl
+    config.markdownUrl && (config.markdownUrl.startsWith('obsidian://') || !path.endsWith('.html'))
       ? `<a href="${esc(config.markdownUrl.replace('{path}', encodeURIComponent(path)))}">report</a>`
-      : `<a href="${esc(`file://${encodeURI(path)}`)}" target="_blank">report</a>`;
+      : `<a href="${esc(`file://${path.split('/').map(encodeURIComponent).join('/')}`)}" target="_blank">report</a>`;
 
   // Ties keep the embedded view: the build made it after the tick it names.
   const newer = (embedded: HeartbeatView, loaded: unknown): HeartbeatView =>
@@ -89,10 +89,10 @@ export const heartbeatPage = (
 
   const healthLook = (health: Health, view: HeartbeatView, now: number) => {
     const last = view.tickedAt ? clock(view.tickedAt, now) : '';
-    if (health === config.health.live) {
+    if (health === 'live') {
       return { icon: '💓', label: 'live', tone: 'good', line: `Live · last tick ${last}` };
     }
-    if (health === config.health.noRunner) {
+    if (health === 'no-runner') {
       return {
         icon: '⏸',
         label: 'no runner',
@@ -100,7 +100,7 @@ export const heartbeatPage = (
         line: `Ticking with no runner tab · last tick ${last}${view.waiting.length ? ` · ${view.waiting.length} waiting` : ''}`
       };
     }
-    if (health === config.health.stopped) {
+    if (health === 'stopped') {
       return { icon: '💔', label: 'stopped', tone: 'bad', line: `Stopped at ${last}` };
     }
     return {
@@ -117,7 +117,7 @@ export const heartbeatPage = (
     return `<div class="statstrip">${[
       tile(health.icon, health.label, health.tone, view.tickedAt ? `last tick ${clock(view.tickedAt, now)}` : ''),
       tile(String(view.running.length), 'running', view.running.length ? 'good' : ''),
-      tile(String(view.waiting.length), 'waiting for a runner', view.waiting.length ? 'warn' : ''),
+      tile(String(view.waiting.length), 'waiting', view.waiting.length ? 'warn' : ''),
       tile(String(needsYou), 'need you', needsYou ? 'bad' : ''),
       tile(`${view.today.runs}/${view.today.cap}`, 'runs today', '')
     ].join('')}</div>`;
@@ -130,10 +130,10 @@ export const heartbeatPage = (
       ? row(`beat ${esc(clock(view.runner.beatAt, now))}`, `Runner tab <span class="tid">${esc(view.runner.title)}</span>`)
       : row('', 'No runner tab holds the heartbeat');
     const restart =
-      health === config.health.live
+      health === 'live'
         ? ''
         : hint(
-            health === config.health.noRunner
+            health === 'no-runner'
               ? 'Work that needs a model waits until a runner comes back: run /heartbeat in a Claude Code tab.'
               : 'Start it with /heartbeat in a Claude Code tab, or add the cron line.'
           );
@@ -157,7 +157,7 @@ export const heartbeatPage = (
     return [
       section('Health', look.label, `${row('', esc(look.line), statusChip(look.label, look.tone === 'good' ? 'clean' : look.tone === 'warn' ? 'findings' : look.tone === 'bad' ? 'critical' : ''))}${runner}${restart}`),
       section('Running', running.length ? String(running.length) : '', running.length ? running.join('') : hint('Nothing running.')),
-      ...(waiting.length ? [section('Waiting for a runner', String(waiting.length), waiting.join(''))] : []),
+      ...(waiting.length ? [section('Waiting', String(waiting.length), waiting.join(''))] : []),
       section('Next', '', next.length ? next.join('') : hint('Nothing scheduled.')),
       section('Today', '', today.join(''))
     ].join('');
@@ -172,7 +172,7 @@ export const heartbeatPage = (
     )}</span><span class="tid nowrap">${esc(job.name)}</span>${detail ? `<span class="lanechip tone-${tone}">${esc(detail)}</span>` : ''}<span class="ttl">${esc(
       `${job.line}${since ? ` since ${clock(since, now)}` : ''}`
     )}</span>${job.nextDueAt ? `<span class="meta">next ${esc(clock(job.nextDueAt, now))}</span>` : ''}<span class="caret" aria-hidden="true">▸</span></summary><div class="taskbody">${
-      details[job.name] ?? `<div class="resp-title">${esc(job.title)}</div>`
+      (Object.hasOwn(details, job.name) ? details[job.name] : undefined) ?? `<div class="resp-title">${esc(job.title)}</div>`
     }</div></details>`;
   };
 

@@ -14,9 +14,6 @@ const TMP = '.tmp';
 const REJECTED = 'rejected';
 const EVENT_EXTENSION = '.json';
 
-/** The kind Run now writes, naming its job. */
-export const RUN_EVENT = 'run';
-
 export type EventValue = string | number | boolean | null;
 
 /**

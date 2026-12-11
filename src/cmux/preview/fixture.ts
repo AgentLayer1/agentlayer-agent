@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { RunnerFile } from '@/heartbeat/view';
+import type { HeartbeatView, RunnerFile } from '@/heartbeat/view';
 import type { Proposal, ProposalLedger } from '@/proposals/ledger';
 import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
 import { validate, type Fields } from '@/responsibilities/schema';
@@ -233,6 +233,20 @@ const NOVA_HEARTBEAT: RunnerFile = {
   place: { cmux: { surfaceId: 'w-nova-s2-surface', workspaceId: 'w-nova' } }
 };
 
+/** The view of a tick a moment before the fixture is read, with `runner` live, so a heartbeat draws live at any clock. */
+export const liveViewOf = (runner: RunnerFile): HeartbeatView => ({
+  v: 1,
+  tickedAt: new Date().toISOString(),
+  runner: { title: runner.title, session: runner.session, beatAt: runner.beatAt, live: true },
+  running: [],
+  waiting: [],
+  next: [],
+  today: { runs: 0, cap: 40, notes: { sent: 0, cap: 3 }, refreshedAt: '' },
+  jobs: { 'needs-you': [], on: [], off: [] },
+  recent: [],
+  inbox: { waiting: 0, rejected: 0 }
+});
+
 // A project's files carry its slug, the folder after projects/.
 export const changed = (date: string, time: string, title: string, kind: string, ...path: string[]): RecentFile => ({
   path: join(...path),
@@ -282,6 +296,7 @@ export const NOVA_RESPONSIBILITIES: ResponsibilityCard[] = [
 export const NOVA_STATE: Partial<HomeState> = {
   proposals: NOVA_LEDGER,
   heartbeat: NOVA_HEARTBEAT,
+  view: liveViewOf(NOVA_HEARTBEAT),
   recent: NOVA_RECENT,
   responsibilities: NOVA_RESPONSIBILITIES
 };

@@ -1,6 +1,5 @@
 import { extname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { HEALTH, healthOf } from '@/heartbeat/health';
 import { readRunner, readView, runnerTab, type HeartbeatView, type RunnerFile } from '@/heartbeat/view';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
@@ -11,7 +10,7 @@ import { kindOf } from '@/responsibilities/kinds';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
-import { DEFAULT_EVERY_MINUTES } from '../../mods/heartbeat/contract';
+import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf } from '../../mods/heartbeat/contract';
 import { GROUP, RUNNING_LANES } from '../../mods/shared/lanes';
 import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
 import { cliFor, pluginName } from '@/shared/naming';

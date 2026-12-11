@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { runInNewContext } from 'node:vm';
-import { HEALTH, healthOf } from '@/heartbeat/health';
+import { HEALTH, healthOf } from '../../mods/heartbeat/contract';
 import { buildView, type HeartbeatView } from '@/heartbeat/view';
 import { EMPTY_BOOK } from '@/responsibilities/ledger';
 import { EMPTY_STATE } from '@/responsibilities/rules';
@@ -1062,7 +1062,7 @@ describe('renderDashboardHtml', () => {
     expect(now).toContain('Live · last tick 09:59');
     expect(now).toContain('Runner tab <span class="tid">Ada · heartbeat</span>');
     expect(now).toContain('<span class="tid">tasks</span> <span class="dim">· schedule · 4m of 45m</span>');
-    expect(now).toContain('<h2>Waiting for a runner<i></i><span class="right">1</span></h2>');
+    expect(now).toContain('<h2>Waiting<i></i><span class="right">1</span></h2>');
     expect(now).toContain('<span class="tid">pr-replies</span>');
     expect(now).toContain('3 of 40 today');
     expect(now).toContain('1 of 3 today');
@@ -1127,6 +1127,30 @@ describe('renderDashboardHtml', () => {
     expect(render.newer(built, { v: 2, tickedAt: '2030-01-01T00:00:00Z' }), 'nor one that is not a view').toBe(built);
   });
 
+  test("the page's report links follow every other page's rule, and a job named like a built-in property draws its own title", () => {
+    const rendererFor = (markdownUrl: string): HeartbeatPageRenderer => {
+      const source = /<script>(window\.agentlayerHeartbeatPage = [\s\S]*?)<\/script>/.exec(renderDashboardHtml(makeSnapshot({ markdownUrl })))?.[1] ?? '';
+      const window: { agentlayerHeartbeatPage?: HeartbeatPageRenderer } = {};
+      runInNewContext(source, { window });
+      if (!window.agentlayerHeartbeatPage) {
+        throw new Error('the page carries no renderer');
+      }
+      return window.agentlayerHeartbeatPage;
+    };
+    const recent = [
+      { job: 'a', at: '2026-12-11T11:00:00Z', outcome: 'changed', line: 'page', report: '/home/ada/reports/responsibilities/a #1.html' },
+      { job: 'b', at: '2026-12-11T11:00:00Z', outcome: 'changed', line: 'note', report: '/home/ada/reports/responsibilities/b.md' }
+    ];
+    const runs = rendererFor('markedit://open?path={path}').parts(heartbeatView({ recent }), Date.parse('2026-12-11T12:00:00Z'), {}).runs;
+    expect(runs).toContain('href="file:///home/ada/reports/responsibilities/a%20%231.html" target="_blank"');
+    expect(runs).toContain(`href="markedit://open?path=${encodeURIComponent('/home/ada/reports/responsibilities/b.md')}"`);
+    const obsidian = rendererFor('obsidian://open?path={path}').parts(heartbeatView({ recent }), Date.parse('2026-12-11T12:00:00Z'), {}).runs;
+    expect(obsidian).toContain(`href="obsidian://open?path=${encodeURIComponent('/home/ada/reports/responsibilities/a #1.html')}"`);
+    const constructor = { name: 'constructor', title: 'Built-in name', group: 'active', dot: '●', line: 'quiet' } as const;
+    const jobs = rendererFor('').parts(heartbeatView({ jobs: { 'needs-you': [], on: [constructor], off: [] } }), Date.parse('2026-12-11T12:00:00Z'), {}).jobs;
+    expect(jobs).toContain('<div class="resp-title">Built-in name</div>');
+  });
+
   test("the page judges health by the CLI's own rule, shipped as its source", () => {
     const html = renderDashboardHtml(makeSnapshot());
     const source = /<script>(window\.agentlayerHeartbeatPage = [\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
@@ -1135,11 +1159,11 @@ describe('renderDashboardHtml', () => {
     const now = new Date('2026-12-11T12:00:00Z');
     const cases = [
       heartbeatView(),
-      heartbeatView({ tickedAt: '2026-12-11T11:52:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:59:00Z' } }),
+      heartbeatView({ tickedAt: '2026-12-11T11:52:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:51:00Z', live: true } }),
       heartbeatView({ tickedAt: '2026-12-11T11:00:05Z', offAt: '2026-12-11T11:00:00Z' }),
       heartbeatView({ tickedAt: '2026-12-11T11:59:00Z' }),
-      heartbeatView({ tickedAt: '2026-12-11T11:59:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:50:00Z' } }),
-      heartbeatView({ tickedAt: '2026-12-11T11:59:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:59:30Z' } })
+      heartbeatView({ tickedAt: '2026-12-11T11:59:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:50:00Z', live: false } }),
+      heartbeatView({ tickedAt: '2026-12-11T11:59:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:58:30Z', live: true } })
     ];
     expect(cases.map((view) => window.agentlayerHeartbeatPage?.healthOf(view, now.getTime()))).toEqual(cases.map((view) => healthOf(view, now)));
     expect(new Set(cases.map((view) => healthOf(view, now)))).toEqual(new Set(Object.values(HEALTH)));

@@ -12,7 +12,7 @@
  */
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { HEALTH, healthOf, type HealthInput } from '@/heartbeat/health';
+import { HEALTH, healthOf, type HealthInput } from '../../mods/heartbeat/contract';
 import { ANSI, paint } from '@/shared/ansi';
 
 /**

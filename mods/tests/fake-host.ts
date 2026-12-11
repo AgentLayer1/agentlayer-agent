@@ -49,8 +49,6 @@ export interface FakeMachine {
   brainStale: number;
   store: Map<string, unknown>;
   argv: string[][];
-  /** What each CLI call was given on stdin, beside its argv. */
-  stdin: (string | undefined)[];
   cwd: (string | undefined)[];
   toolText: Record<string, string>;
   fsCalls: string[];
@@ -92,6 +90,8 @@ export interface FakeMachine {
   ticks: SeenSent[];
   /** Awaited before a `heartbeat tick` answers, so a test can hold one open as a slow CLI does. */
   beforeTick?: () => Promise<void>;
+  /** Awaited before `$.agent.list()` answers, so a test can end an agent while it is listed. */
+  beforeList?: () => Promise<void>;
   /** Called as a file is about to be written, so a test can have another tab write it first. */
   onWrite?: (path: string) => void;
   /** Called as a file is about to be read, so a test can show it mid-write. */
@@ -106,6 +106,8 @@ export interface SeenSent {
   ended: { agentId: string; reason: string; answer: string }[];
   worktrees: { agentId: string; path: string }[];
   workspaces: string[];
+  /** Every folder the runner's session sees: its root and the directories its settings grant. */
+  folders: string[];
   /** Set on the runner's last tick before `/heartbeat off` lets the lock go. */
   off?: boolean;
 }
@@ -124,7 +126,6 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   brainStale: 12,
   store: new Map(),
   argv: [],
-  stdin: [],
   cwd: [],
   toolText: {},
   fsCalls: [],
@@ -278,7 +279,6 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   on('settings.read', () => ({ value: { permissions: { additionalDirectories: [CODE, '~/granted'] } } }));
   on('process.run', async (_$, e) => {
     host.argv.push([...e.argv]);
-    host.stdin.push(e.init?.stdin);
     host.cwd.push(e.init?.cwd);
     if (e.argv[1]?.endsWith('/brain-audit.ts')) {
       return ran(0, JSON.stringify({ counts: { staleTasks: host.brainStale, oldestWaiting: '2026-01-01' } }));
@@ -353,7 +353,10 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     host.spawned.push({ description: e.description, prompt: e.prompt });
     return { model: 'fake', agentId: e.description };
   });
-  on('agent.list', () => ({ value: host.agents }));
+  on('agent.list', async () => {
+    await host.beforeList?.();
+    return { value: host.agents };
+  });
   on('agent.register', (_$, e) => {
     host.registered.push({ name: e.name, model: e.model, omitClaudeMd: e.omitClaudeMd, tools: e.tools });
     return { value: { agent: `${PLUGIN}:${e.name}` } };

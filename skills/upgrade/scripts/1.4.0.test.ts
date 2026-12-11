@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pluginName } from '../../../src/shared/naming';
@@ -104,7 +104,7 @@ describe('1.4.0 migration', () => {
     expect(json(home, '.state/ledger/notes.json')).toEqual({ notes: [{ id: 'n-1', title: 'Found a' }], ranAt: { brain: '2026-12-01' } });
     expect(json(home, '.state/ledger/notices.json')).toEqual({ streaks: { sync: 2 }, snoozedThrough: {} });
     ['proposals.json', 'notes.json', 'notices.json'].forEach((name) =>
-      expect(read(home, `.state/${name}`)).toBe(`moved to .state/ledger/${name} by the 1.4.0 upgrade; restart this session\n`)
+      expect(read(home, `.state/${name}/MOVED`)).toBe(`moved to .state/ledger/${name} by the 1.4.0 upgrade; restart this session\n`)
     );
     expect(json(home, '.state/ledger/layout.json')).toEqual({ layout: 2 });
 
@@ -225,6 +225,40 @@ describe('1.4.0 migration', () => {
     expect(report.conflicts).toEqual(['.state/responsibilities/requests/odd.json: not a Run now request; left in place']);
   });
 
+  test("the old deck's path becomes a folder, so an old session's write there fails instead of replacing it", () => {
+    const home = makeHome(OLD_HOME);
+    run(home);
+    const tmp = join(home, '.state', 'notices.json.tmp');
+    writeFileSync(tmp, '{}');
+    expect(() => renameSync(tmp, join(home, '.state', 'notices.json')), "1.3's atomic write").toThrow();
+  });
+
+  test('a deck old code wrote after the claim is left and reported, then merged by the next run', () => {
+    const home = makeHome({
+      ...OLD_HOME,
+      '.state/proposals.json.upgrade-claimed': JSON.stringify({ proposals: [proposal('p-1', 'Reply to Ada')] }),
+      '.state/proposals.json': JSON.stringify({ proposals: [proposal('p-9', 'Written since the claim')] })
+    });
+    const first = run(home);
+    expect(first.code).toBe(0);
+    expect(first.report.conflicts).toEqual([
+      '.state/proposals.json: a session still on old code wrote it during the upgrade; restart open sessions and run the upgrade again'
+    ]);
+    expect(json(home, '.state/proposals.json'), 'left as old code wrote it').toEqual({ proposals: [proposal('p-9', 'Written since the claim')] });
+    const second = run(home);
+    expect(second.report.conflicts).toEqual([]);
+    expect(json(home, '.state/ledger/proposals.json')).toEqual({ proposals: [proposal('p-9', 'Written since the claim'), proposal('p-1', 'Reply to Ada')] });
+    expect(has(home, '.state/proposals.json/MOVED')).toBe(true);
+  });
+
+  test('a conversation cursor a session already rewrote at its new path wins, with no conflict left behind', () => {
+    const home = makeHome({ ...OLD_HOME, '.state/live/capture/conversations/abc.json': '{"ackedSize":9}' });
+    const { report } = run(home);
+    expect(report.conflicts).toEqual([]);
+    expect(read(home, '.state/live/capture/conversations/abc.json')).toBe('{"ackedSize":9}');
+    expect(has(home, '.state/conversations')).toBe(false);
+  });
+
   test('a deck at both paths merges by id, the ledger winning, and the old path then holds the marker', () => {
     const home = makeHome({
       ...OLD_HOME,
@@ -239,7 +273,7 @@ describe('1.4.0 migration', () => {
     });
     expect(json(home, '.state/ledger/notices.json')).toEqual({ streaks: { sync: 0, lint: 1 }, snoozedThrough: { sync: '2026-12-01' } });
     expect(report.conflicts).toEqual(["proposals.json: p-1 (kept the ledger's copy)"]);
-    expect(read(home, '.state/proposals.json')).toStartWith('moved to .state/ledger/proposals.json');
+    expect(read(home, '.state/proposals.json/MOVED')).toStartWith('moved to .state/ledger/proposals.json');
   });
 
   test('a sync running now refuses, changing nothing', () => {

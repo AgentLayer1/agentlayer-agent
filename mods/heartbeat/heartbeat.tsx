@@ -3,7 +3,6 @@ import type { EngineInterface, On } from 'claude-code';
 
 import { HEARTBEAT_FEATURE } from '../shared/catalog';
 import { errorText } from '../shared/cli';
-import { brainRefreshAgent, homeLensAgent, scoutAgent } from './agents';
 import {
   HEARTBEAT_AT_END,
   MESSAGE_AT_END,
@@ -16,10 +15,10 @@ import {
   unmarked,
   type Decision
 } from './beat';
-import { runCli } from './clock';
+import { runCli } from './host';
 import { TAB_EMPTY, bandText, parseAsk, parseView, type HeartbeatAsk, type JobVerb } from './contract';
 import { isHeartbeatType, isResponsibilityType, registerGuard } from './guard';
-import { acquire, dashboardLink, ensurePulse, heldToken, localZone, pulse, release, removeLock, roleOf, registerRunner } from './runner';
+import { acquire, dashboardLink, ensurePulse, localZone, release, removeLock, restore, roleOf, registerRunner, tickSoon } from './runner';
 
 // The engine reads an atom only through a handle declared in the file that reads it; runner.ts names this same atom.
 const tab = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, TAB_EMPTY);
@@ -50,18 +49,15 @@ function dropped($: EngineInterface, text: string, draft: string): { drop: strin
 // them at once.
 async function emit($: EngineInterface, kind: 'wake' | 'scout'): Promise<string> {
   const text = await said($, ['heartbeat', 'emit', kind]);
-  if ((await roleOf($)) === 'runner') {
-    $.clock.after(0, () => void pulse($));
-  }
+  await tickSoon($);
   return text;
 }
 
-// A job's run, pause or resume is the CLI's, so it works from any tab; a run asked in the runner's own is taken at once.
+// A job's run, pause or resume is the CLI's, so it works from any tab; the runner's own ticks at once, so the screens
+// show it.
 async function job($: EngineInterface, verb: JobVerb, name: string): Promise<string> {
   const text = await said($, ['responsibility', verb, name]);
-  if (verb === 'run' && (await roleOf($)) === 'runner') {
-    $.clock.after(0, () => void pulse($));
-  }
+  await tickSoon($);
   return text;
 }
 
@@ -85,7 +81,7 @@ async function heartbeat($: EngineInterface, ask: HeartbeatAsk): Promise<string>
 }
 
 async function heartbeatCommand($: EngineInterface, args: string): Promise<string> {
-  await heldToken($);
+  await restore($);
   const text = await heartbeat($, parseAsk(unmarked(args)));
   await ensurePulse($);
   return text;
@@ -102,15 +98,9 @@ export const registerHeartbeat = (on: On): void => {
   registerGuard(on);
   registerRunner(on);
 
+  // A run's agent, the heartbeat's own included, is registered from its run right before its spawn.
   on('session.start', { isInteractive: true }, async ($, e, next) => {
     await Promise.all(HEARTBEAT_FEATURE.commands.map((command) => $.command.register(command)));
-    // An agent that couldn't be registered fails to spawn; the tick ends that run as lost.
-    const plugin = $.plugin.name;
-    await Promise.all(
-      [scoutAgent(plugin), homeLensAgent(plugin), brainRefreshAgent(plugin)].map((agent) =>
-        $.agent.register(agent).catch(() => undefined)
-      )
-    );
     return next(e);
   });
 
@@ -162,8 +152,8 @@ export const registerHeartbeat = (on: On): void => {
   // also where a dropped pulse is noticed.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const below = await next(e);
-    const [{ role }, now, root] = await Promise.all([read($, tab), $.clock.now(), $.session.root()]);
-    const current = role === 'none' ? await roleOf($) : role;
+    // Read for the redraw it subscribes to; the role is the process's own, which a /clear never empties.
+    const [, current, now, root] = await Promise.all([read($, tab), roleOf($), $.clock.now(), $.session.root()]);
     if (current === 'none' || e.props.hasSurvey) {
       return below;
     }

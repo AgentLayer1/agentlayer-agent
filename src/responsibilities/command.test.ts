@@ -49,7 +49,7 @@ const homeWith = ({ upgraded, tickedAt }: { upgraded: boolean; tickedAt?: Date }
   writeFileSync(join(home, RUNTIME_DIR, HOME_MARKER_FILES[0]), JSON.stringify({ plugin: pluginName() }));
   mkdirSync(FOLDERS.HOME_RESPONSIBILITIES, { recursive: true });
   writeFileSync(join(FOLDERS.HOME_RESPONSIBILITIES, 'ada-reviews.md'), JOB);
-  mkdirSync(FOLDERS.CACHE, { recursive: true });
+  mkdirSync(dirname(FILES.RESPONSIBILITY_ROOTS), { recursive: true });
   writeFileSync(FILES.RESPONSIBILITY_ROOTS, JSON.stringify({ at: Date.now(), plugins: [] }));
   if (upgraded) {
     mkdirSync(dirname(FILES.LAYOUT), { recursive: true });
@@ -65,6 +65,15 @@ test('Run now puts a run event for the job in the inbox', async () => {
   expect((await quietly('run', ['ada-reviews'])).code).toBe(0);
   const [asked] = readInbox({ limit: 10 });
   expect(asked?.event).toMatchObject({ v: 1, kind: 'run', source: 'cli', job: 'ada-reviews' });
+});
+
+test('Run now says the job waits for a runner while none is live, and starts at its next tick once one is', async () => {
+  homeWith({ upgraded: true, tickedAt: new Date() });
+  expect((await quietly('run', ['ada-reviews'])).lines).toEqual(['Asked the heartbeat to run ada-reviews; it waits for a runner: run /heartbeat in a Claude Code tab.']);
+  const beatAt = new Date().toISOString();
+  mkdirSync(dirname(FILES.RUNNER), { recursive: true });
+  writeFileSync(FILES.RUNNER, JSON.stringify({ token: 'tok', session: 's-1', title: 'Ada · main', since: beatAt, beatAt, every: 55 }));
+  expect((await quietly('run', ['ada-reviews'])).lines).toEqual(["Asked the heartbeat to run ada-reviews; it starts at the runner's next tick."]);
 });
 
 test('Run now refuses with no heartbeat ticking, as heartbeat emit does, and queues nothing', async () => {

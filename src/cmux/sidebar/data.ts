@@ -1,4 +1,4 @@
-import type { Health } from '../../heartbeat/health';
+import type { Health } from '../../../mods/heartbeat/contract';
 import type { Group } from '../../../mods/shared/lanes';
 import type { AgentColors } from '../../shared/persona';
 

@@ -14,19 +14,8 @@ import { TASK_REF } from '@/tasks/prefix';
 import { MAY_HOLD_ID, linkTaskIds } from '../../mods/tasks/link';
 import { showsInRecent } from '../../mods/sidebar/paths';
 import { MESSAGE_CHOICES as MOD_CHOICES } from '../../mods/heartbeat/beat';
-import {
-  healthOf as modHealthOf,
-  LIVE_MS as MOD_LIVE_MS,
-  parseAnswer,
-  parseEvery as modEvery,
-  parseLock,
-  parseView,
-  RUN_KINDS,
-  TICK_STALE_MS as MOD_TICK_STALE_MS
-} from '../../mods/heartbeat/contract';
-import { healthOf, LIVE_MS, TICK_STALE_MS } from '@/heartbeat/health';
+import { parseAnswer, parseEvery, parseLock, parseView, RUN_KINDS } from '../../mods/heartbeat/contract';
 import { KINDS } from '@/responsibilities/kinds';
-import { parseEvery } from '@/heartbeat/rules';
 import { readRunner } from '@/heartbeat/view';
 import { MESSAGE_CHOICES } from '@/messages/choices';
 import { readRecentFiles } from '@/cmux/recent';
@@ -201,17 +190,20 @@ test("the heartbeat mod reads the CLI's own tick answer, view and runner lock, s
     });
     const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
     expect(code, stderr).toBe(0);
-    const cli: unknown = JSON.parse(stdout.trim().split('\n').at(-1) ?? 'null');
+    const cli: { runs: Record<string, unknown>[] } = JSON.parse(stdout.trim().split('\n').at(-1) ?? 'null');
     const read: unknown = parseAnswer(stdout);
     expect(parseAnswer(stdout)?.runs.length, 'the due job is answered as a run').toBe(1);
-    expect(read, 'every field of every run, its policy whole').toEqual(cli);
+    // The mod reads every field of every run but the two only the CLI uses.
+    const unread = ({ trigger: _trigger, startedAt: _startedAt, ...run }: Record<string, unknown>) => run;
+    expect(read, 'every field of every run the mod reads, its policy whole').toEqual({ ...cli, runs: cli.runs.map(unread) });
     const viewPath = join(home, RUNTIME_DIR, 'cache', 'heartbeat.json');
     expect(existsSync(viewPath)).toBe(true);
     const view = JSON.parse(readFileSync(viewPath, 'utf-8'));
     expect(parseView(readFileSync(viewPath, 'utf-8'))).toEqual({
       tickedAt: view.tickedAt,
-      runner: { beatAt: view.runner.beatAt },
+      runner: { beatAt: view.runner.beatAt, live: view.runner.live },
       running: view.running.map(({ job, startedAt }: { job: string; startedAt: string }) => ({ job, startedAt })),
+      waiting: view.waiting,
       next: view.next,
       needsYou: view.jobs['needs-you'].length
     });
@@ -221,33 +213,13 @@ test("the heartbeat mod reads the CLI's own tick answer, view and runner lock, s
   }
 }, 60_000);
 
-test("the runner tab's band judges the heartbeat's health by the CLI's own rule", () => {
-  expect([MOD_LIVE_MS, MOD_TICK_STALE_MS]).toEqual([LIVE_MS, TICK_STALE_MS]);
-  const now = Date.parse('2026-12-11T12:00:00Z');
-  const ago = (ms: number): string => new Date(now - ms).toISOString();
-  const views = [
-    null,
-    { tickedAt: '', runner: null },
-    { tickedAt: ago(0), runner: { beatAt: ago(0) } },
-    { tickedAt: ago(TICK_STALE_MS), runner: { beatAt: ago(LIVE_MS) } },
-    { tickedAt: ago(TICK_STALE_MS + 1), runner: { beatAt: ago(0) } },
-    { tickedAt: ago(0), runner: { beatAt: ago(LIVE_MS + 1) } },
-    { tickedAt: ago(0), runner: null },
-    { tickedAt: ago(0), runner: null, offAt: ago(30_000) },
-    { tickedAt: ago(0), runner: null, offAt: ago(90_000) },
-    { tickedAt: ago(TICK_STALE_MS + 1), runner: null, offAt: ago(TICK_STALE_MS * 2) }
-  ];
-  expect(new Set(views.map((view) => healthOf(view, now))).size, 'every health is sampled').toBe(4);
-  expect(views.map((view) => modHealthOf(view, now))).toEqual(views.map((view) => healthOf(view, now)));
-});
-
 test("the heartbeat mod reads a run of every kind the CLI's job kinds name", () => {
   expect([...RUN_KINDS].toSorted()).toEqual(Object.values(KINDS).map((row) => row.kind).toSorted());
 });
 
-test('/heartbeat takes the same intervals the CLI does', () => {
+test('/heartbeat reads intervals as minutes, within 5 minutes and a day', () => {
   const samples = ['15m', '15 mins', '1h', '2 hours', '90 minutes', '2m', '25h', 'soon'];
-  expect(samples.map(modEvery).map((minutes) => (typeof minutes === 'number' ? minutes : 'refused'))).toEqual(
-    samples.map(parseEvery).map((minutes) => (typeof minutes === 'number' ? minutes : 'refused'))
-  );
+  expect(samples.map(parseEvery).map((minutes) => (typeof minutes === 'number' ? minutes : 'refused'))).toEqual([
+    15, 15, 60, 120, 90, 'refused', 'refused', 'refused'
+  ]);
 });

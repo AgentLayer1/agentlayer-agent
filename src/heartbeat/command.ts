@@ -5,7 +5,7 @@ import { CLI_COMMAND } from '@/shared/naming';
 import { existsSync } from 'node:fs';
 import { checkEvent, emitEvent, newEventId, type EventValue } from './inbox';
 import { oldLayout, parseSeen, tick, viewNow } from './tick';
-import { HEALTH, healthOf } from './health';
+import { HEALTH, healthOf } from '../../mods/heartbeat/contract';
 import { readView, type HeartbeatView } from './view';
 
 const USAGE = [
@@ -21,7 +21,7 @@ const statusLines = (view: HeartbeatView, now: Date): string[] => [
   `Heartbeat: ${healthOf(view, now)}${view.tickedAt ? ` · last tick ${clock(view.tickedAt)}` : ''}`,
   view.runner ? `Runner: ${view.runner.title} · beat ${clock(view.runner.beatAt)}` : 'Runner: none',
   ...view.running.map((run) => `Running: ${run.job} since ${clock(run.startedAt)} (${run.trigger})`),
-  ...(view.waiting.length ? [`Waiting for a runner: ${view.waiting.join(', ')}`] : []),
+  ...(view.waiting.length ? [`Waiting: ${view.waiting.join(', ')}`] : []),
   ...(view.next.length ? [`Next: ${view.next.map((item) => `${item.job} ${clock(item.at)}`).join(' · ')}`] : []),
   `Today: ${view.today.runs} of ${view.today.cap} runs · ${view.today.notes.sent} of ${view.today.notes.cap} notes${view.today.refreshedAt ? ` · brain refreshed ${nowISO(new Date(view.today.refreshedAt)).slice(0, 16).replace('T', ' ')}` : ''}`
 ];
@@ -37,7 +37,7 @@ const runTick = async (): Promise<number> => {
   const raw = process.stdin.isTTY ? '' : await Bun.stdin.text();
   const seen = parseSeen(raw);
   if (raw.trim() && !seen) {
-    console.error('What the runner saw on stdin is not a Seen: { token, agents, attached?, ended?, worktrees? }.');
+    console.error('What the runner saw on stdin is not a Seen: { token, agents, attached?, ended?, worktrees?, workspaces?, folders?, off? }.');
     return 1;
   }
   try {
@@ -133,7 +133,7 @@ const emit = (args: readonly string[]): number => {
 };
 
 /**
- * `heartbeat …`: the CLI over the session that keeps the home's work coming. Returns the process exit code.
+ * `heartbeat …`: the CLI that keeps the home's work coming. Returns the process exit code.
  */
 export const runHeartbeatCommand = (command: string | undefined, args: readonly string[]): number | Promise<number> => {
   if (command === 'status') {

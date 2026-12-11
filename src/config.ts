@@ -132,10 +132,6 @@ export const FOLDERS = {
   get DATA() {
     return dataRoot();
   },
-  /** What its readers rebuild, so it may be deleted any time. */
-  get CACHE() {
-    return cacheRoot();
-  },
   /** Events waiting for the heartbeat, one JSON file each. */
   get INBOX() {
     return resolve(dataRoot(), 'inbox');

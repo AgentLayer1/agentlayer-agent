@@ -1,10 +1,9 @@
 import type { CardBadge, HostSection, SectionCard } from 'cmux-custom-manager/sections';
-import { SIDEBAR_MARK } from '../../../mods/heartbeat/contract';
+import { HEALTH, SIDEBAR_MARK } from '../../../mods/heartbeat/contract';
 import { isShown } from '../../messages/choices';
 import { SCHEMA, type HomeEntry, type NoteItem, type ProposalItem } from './data';
 import { clock, dayTitle } from './days';
 import { isoDay } from './due';
-import { HEALTH } from '../../heartbeat/health';
 import { shownHealth, typingTarget } from './heartbeat';
 import type { WorkHint } from './placement';
 import { openSession, placeSession } from './session';

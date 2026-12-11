@@ -3,6 +3,7 @@ import { KINDS } from '@/responsibilities/kinds';
 import { EMPTY_STATE, RUN_STATE, type Pending, type ResponsibilityState, type Run } from '@/responsibilities/rules';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { isRecord } from '@/shared/json-block';
+import { log } from '@/shared/log';
 import { readJsonData, withLease, type JsonUpdate } from '@/shared/update-json';
 import { writeJsonAtomic } from '@/shared/utils';
 
@@ -22,7 +23,7 @@ export interface JobBook {
   readonly day: DayCounts;
   readonly jobs: Readonly<Record<string, ResponsibilityState>>;
   readonly events: readonly string[];
-  /** Until when nothing starts, after the machine woke from sleep. */
+  /** Until when no model work starts and no run is ended as its runner's, after a gap in the ticks; card jobs still post. */
   readonly settleUntil?: string;
   /** When the interval jobs last came due, while the home was in use. */
   readonly wokeAt?: string;
@@ -41,26 +42,6 @@ export const EVENTS_KEPT = 500;
 export const EMPTY_BOOK: JobBook = { day: { day: '', runs: 0, notifications: 0 }, jobs: {}, events: [] };
 
 const bookFiles = (): BookFiles => ({ jobs: FILES.JOBS, runs: FILES.RUNS });
-
-// A job's fields that matter only while something runs: its run (prompt, policy, worktrees), what waits to run, and the
-// brain's refresh retry, which a restore may forget at the cost of one extra try.
-type LiveJob = Pick<ResponsibilityState, 'run' | 'pending' | 'triedAt' | 'retried'>;
-type DurableJob = Omit<ResponsibilityState, keyof LiveJob>;
-
-const durableOf = ({
-  run: _run,
-  pending: _pending,
-  triedAt: _triedAt,
-  retried: _retried,
-  ...rest
-}: ResponsibilityState): DurableJob => rest;
-
-const liveOf = ({ run, pending, triedAt, retried }: ResponsibilityState): LiveJob => ({
-  ...(run ? { run } : {}),
-  ...(pending ? { pending } : {}),
-  ...(triedAt ? { triedAt } : {}),
-  ...(retried !== undefined ? { retried } : {})
-});
 
 const isRunState = (value: unknown): value is ResponsibilityState['state'] =>
   Object.values(RUN_STATE).some((state) => state === value);
@@ -81,15 +62,40 @@ const isRun = (value: unknown): value is Run =>
 const isPending = (value: unknown): value is Pending =>
   isRecord(value) && isString(value.trigger) && isString(value.at);
 
+const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
+
+// A job's fields that matter only while something runs, each with the check a read from disk passes: its run (prompt,
+// policy, worktrees), what waits to run, and the brain's refresh retry, which a restore may forget at one extra try's cost.
+const LIVE_FIELDS = { run: isRun, pending: isPending, triedAt: isString, retried: isBoolean } as const;
+type LiveField = keyof typeof LIVE_FIELDS;
+type LiveJob = Pick<ResponsibilityState, LiveField>;
+type DurableJob = Omit<ResponsibilityState, LiveField>;
+
+const isLiveField = (key: string): key is LiveField => Object.hasOwn(LIVE_FIELDS, key);
+
+// Object.fromEntries forgets its keys; what is left of a job's state without its live fields is its durable half.
+const durableOf = (state: ResponsibilityState): DurableJob =>
+  Object.fromEntries(Object.entries(state).filter(([key]) => !isLiveField(key))) as DurableJob;
+
 const liveFrom = (value: unknown): LiveJob =>
   isRecord(value)
-    ? {
-        ...(isRun(value.run) ? { run: value.run } : {}),
-        ...(isPending(value.pending) ? { pending: value.pending } : {}),
-        ...(isString(value.triedAt) ? { triedAt: value.triedAt } : {}),
-        ...(typeof value.retried === 'boolean' ? { retried: value.retried } : {})
-      }
+    ? Object.entries(LIVE_FIELDS).reduce<LiveJob>(
+        (live, [key, valid]) => (valid(value[key]) ? { ...live, [key]: value[key] } : live),
+        {}
+      )
     : {};
+
+const liveOf = (state: ResponsibilityState): LiveJob => liveFrom(state);
+
+// The heartbeat's clocks, kept in the live half beside the runs.
+const CLOCKS = ['settleUntil', 'wokeAt', 'offAt'] as const;
+type Clocks = Pick<JobBook, (typeof CLOCKS)[number]>;
+
+const clocksOf = (source: Partial<Record<keyof Clocks, unknown>>): Clocks =>
+  CLOCKS.reduce<Clocks>((clocks, key) => {
+    const value = source[key];
+    return isString(value) ? { ...clocks, [key]: value } : clocks;
+  }, {});
 
 const named = <T>(value: unknown, pick: (entry: unknown) => T | null): Record<string, T> =>
   isRecord(value)
@@ -121,10 +127,6 @@ export const parseBook = (durable: unknown, live?: unknown): JobBook => {
     const picked = liveFrom(state);
     return Object.keys(picked).length ? picked : null;
   });
-  const clock = (key: 'settleUntil' | 'wokeAt' | 'offAt'): Partial<JobBook> => {
-    const value = isRecord(live) ? live[key] : undefined;
-    return isString(value) ? { [key]: value } : {};
-  };
   const events = isRecord(live) && Array.isArray(live.events) ? live.events.filter(isString).slice(-EVENTS_KEPT) : [];
   return {
     day: dayFrom(isRecord(durable) ? durable.day : undefined),
@@ -135,9 +137,7 @@ export const parseBook = (durable: unknown, live?: unknown): JobBook => {
       ])
     ),
     events,
-    ...clock('settleUntil'),
-    ...clock('wokeAt'),
-    ...clock('offAt')
+    ...clocksOf(isRecord(live) ? live : {})
   };
 };
 
@@ -154,9 +154,7 @@ const splitBook = (book: JobBook): { durable: object; live: object } => {
         })
       ),
       events: book.events,
-      ...(book.settleUntil ? { settleUntil: book.settleUntil } : {}),
-      ...(book.wokeAt ? { wokeAt: book.wokeAt } : {}),
-      ...(book.offAt ? { offAt: book.offAt } : {})
+      ...clocksOf(book)
     }
   };
 };
@@ -169,6 +167,16 @@ const readOr = (path: string): unknown => {
   }
 };
 
+// Losing the live half costs only the runs going now, so one that doesn't parse reads as empty and is written afresh.
+const readLive = (path: string): { readonly data: unknown; readonly broken: boolean } => {
+  try {
+    return { data: readJsonData(path), broken: false };
+  } catch (error) {
+    log.with('ledger').warn(`the job book's live half didn't read, so its runs start empty: ${String(error)}`);
+    return { data: undefined, broken: true };
+  }
+};
+
 /** The book as it stands, either half read as empty when it is missing or can't be read. */
 export const readBook = (files: BookFiles = bookFiles()): JobBook => parseBook(readOr(files.jobs), readOr(files.runs));
 
@@ -178,12 +186,13 @@ export const readBook = (files: BookFiles = bookFiles()): JobBook => parseBook(r
  */
 export const updateBook = <R>(change: (book: JobBook) => JsonUpdate<JobBook, R>, files: BookFiles = bookFiles()): R =>
   withLease(files.jobs, (held) => {
-    const current = parseBook(readJsonData(files.jobs), readJsonData(files.runs));
+    const live = readLive(files.runs);
+    const current = parseBook(readJsonData(files.jobs), live.data);
     const { next, result } = change(current);
     const [before, after] = [splitBook(current), splitBook(next)];
     const halves = [
       [files.jobs, before.durable, after.durable],
-      [files.runs, before.live, after.live]
+      [files.runs, live.broken ? null : before.live, after.live]
     ] as const;
     halves.forEach(([path, was, now]) => {
       if (JSON.stringify(was) !== JSON.stringify(now)) {
