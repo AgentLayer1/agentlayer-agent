@@ -163,6 +163,12 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       return 1;
     }
     if (command === 'brief') {
+      // The last word before a spawn: a heartbeat another session took over starts nothing.
+      const owner = flag(args, 'owner');
+      if (owner !== undefined && readHeartbeat()?.owner !== owner) {
+        console.log(JSON.stringify({ owner: false }));
+        return 0;
+      }
       const feed = feedsProposals(agreement) ? { sessions: await recentSessions(), workspaces: parseList(flag(args, 'workspaces')) } : undefined;
       const state = readState(agreement.name);
       if (agreement.handler === HANDLER.tasks) {

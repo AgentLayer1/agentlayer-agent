@@ -116,6 +116,20 @@ describe('the responsibilities pane', () => {
     expect(await texts($)).toContain('|Active|');
   });
 
+  test('a heartbeat bound or turned off in another tab reloads it', async ($, on) => {
+    const host = fakeHost(on, machine({ paneCards: CARDS, ledgerChangedAt: 1, jobsChangedAt: 1 }));
+    host.status.heartbeat = null;
+    await run($, 'heartbeat', 'responsibilities');
+    const lists = () => host.argv.filter((argv) => argv.slice(2).join(' ') === 'responsibility list --json').length;
+    const before = lists();
+    host.status.heartbeat = { owner: 'session-7@x', everyMinutes: 55 };
+    await host.clock.advance(2_000);
+    expect(lists(), 'bound').toBe(before + 1);
+    host.status.heartbeat = null;
+    await host.clock.advance(2_000);
+    expect(lists(), 'turned off: a file gone counts too').toBe(before + 2);
+  });
+
   test('a pause or a grant written to a job file reloads it too', async ($, on) => {
     const host = fakeHost(on, machine({ paneCards: CARDS, ledgerChangedAt: 1, jobsChangedAt: 1 }));
     await run($, 'heartbeat', 'responsibilities');

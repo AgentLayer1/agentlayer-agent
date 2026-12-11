@@ -240,6 +240,8 @@ const isPlan = (value: unknown): value is Plan =>
   typeof value === 'object' && value !== null && 'due' in value && Array.isArray(value.due);
 
 const isStoodDown = (value: unknown): boolean => typeof value === 'object' && value !== null && Reflect.get(value, 'owner') === false;
+// What a brief says to a session that no longer holds the heartbeat.
+const STOOD_DOWN = '{"owner":false}';
 
 // Names a start is under way for, and since when: claimed before anything is awaited, so two starts of one run never
 // overlap. A claim outlives every CLI call's timeout only when the engine dropped the start mid-way, so it lapses then.
@@ -273,9 +275,28 @@ async function startOnce($: EngineInterface, name: string, force: boolean): Prom
   }
   const type = `${$.plugin.name}:${PREFIX}${name}`;
   const rules = agents[type];
-  const args = ['responsibility', 'brief', name, `--workspaces=${JSON.stringify(await workspacesNow($))}`, ...(force ? ['--force'] : [])];
+  // An unattended start names the heartbeat, so a session another took it from starts nothing; one the operator asked
+  // for (forced) runs as asked, wherever it was typed.
+  const { isHeartbeat, owner } = await read($, beat);
+  const args = [
+    'responsibility',
+    'brief',
+    name,
+    `--workspaces=${JSON.stringify(await workspacesNow($))}`,
+    ...(force ? ['--force'] : isHeartbeat === true && owner ? [`--owner=${owner}`] : [])
+  ];
   const brief = await runCli($, args).catch(() => '');
   const now = await $.clock.now();
+  if (brief.trim() === STOOD_DOWN) {
+    stopDue();
+    await update($, beat, (current) => ({ ...current, isHeartbeat: false }));
+    await note($, { at: now, kind: 'stopped', text: 'another session holds the heartbeat now' });
+    return;
+  }
+  // A brain refresh that began while the brief was read goes first: the job waits for the next check.
+  if (rules && !rules.handler && (await read($, runner)).runs?.brain) {
+    return;
+  }
   // A job whose gate found nothing changed spends no run: its schedule moves on and the band says why.
   const skip = /^skip:\s*(.+)/.exec(brief.trim());
   if (rules && skip) {

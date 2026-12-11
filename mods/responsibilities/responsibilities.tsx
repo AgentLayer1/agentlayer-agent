@@ -8,7 +8,7 @@ import type { PaneCard, ResponsibilityPane } from '../types';
 
 const PANE = 'responsibilities';
 const TITLE = 'Responsibilities';
-const EMPTY: ResponsibilityPane = { card: '', cards: [], stamp: 0, note: '', details: false, beat: '' };
+const EMPTY: ResponsibilityPane = { card: '', cards: [], stamp: '', note: '', details: false, beat: '' };
 const pane = atom({ plugin: 'agentlayer', key: 'responsibilityPane' } as const, EMPTY);
 // The heartbeat's own record, read to know whether this tab is the heartbeat; heartbeat.tsx owns it.
 const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
@@ -91,20 +91,25 @@ async function heartbeatLine($: EngineInterface): Promise<string> {
 async function load($: EngineInterface): Promise<void> {
   const [listed, stamp, beatLine] = await Promise.all([
     runCli($, ['responsibility', 'list', '--json']).catch(() => '[]'),
-    newestChange($),
+    whatChanged($),
     heartbeatLine($)
   ]);
   await update($, pane, (current) => ({ ...current, cards: parseCards(listed), stamp, beat: beatLine }));
 }
 
-// The newest write to the ledger or the home's own job files (a pause, a grant, a job taken on), so the pane reloads
-// only when something changed.
-async function newestChange($: EngineInterface): Promise<number> {
+// Every file the pane draws from, by name and time: the ledger, the home's own job files (a pause, a grant, a job taken
+// on) and the heartbeat's own record (bound or turned off in another tab). Any difference, a file gone included,
+// reloads it.
+async function whatChanged($: EngineInterface): Promise<string> {
   const root = await $.session.root();
   const listed = await Promise.all(
-    ['.state/responsibilities', 'extensions/responsibilities'].map((folder) => $.fs.list(`${root}/${folder}`).catch(() => []))
+    ['.state/responsibilities', 'extensions/responsibilities', '.state'].map(async (folder) =>
+      (await $.fs.list(`${root}/${folder}`).catch(() => []))
+        .filter((entry) => folder !== '.state' || entry.name === 'heartbeat.json')
+        .map((entry) => `${folder}/${entry.name}:${entry.mtimeMs}`)
+    )
   );
-  return Math.max(0, ...listed.flat().map((entry) => entry.mtimeMs));
+  return listed.flat().sort().join('|');
 }
 
 async function watch($: EngineInterface): Promise<void> {
@@ -113,8 +118,8 @@ async function watch($: EngineInterface): Promise<void> {
 }
 
 async function refreshIfChanged($: EngineInterface): Promise<void> {
-  const [{ stamp }, newest] = await Promise.all([read($, pane), newestChange($)]);
-  if (newest > stamp) {
+  const [{ stamp }, now] = await Promise.all([read($, pane), whatChanged($)]);
+  if (now !== stamp) {
     await load($);
   }
 }

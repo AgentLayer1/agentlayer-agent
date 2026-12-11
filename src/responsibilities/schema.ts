@@ -288,7 +288,8 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     handler === HANDLER.card && schedule === ON_HEARTBEAT ? `schedule: a card job runs on its own clock, not "${ON_HEARTBEAT}"` : '',
     ...writes.filter((path) => path.startsWith('/') || path.split('/').includes('..')).map((path) => `writes: "${path}" must be a path inside the home, written from it`),
     review && !ISO_DATE.test(review) ? 'review: an ISO date (2027-01-10)' : '',
-    until && !ISO_DATE.test(until) ? 'until: an ISO date or date-time' : '',
+    // A day, not a time: the job runs through it and retires the day after, as every view and the term read it.
+    until && !/^\d{4}-\d{2}-\d{2}$/.test(until) ? 'until: a date (2027-01-10); the job ends after that day' : '',
     engage ? '' : `engage: one of ${Object.values(ENGAGE).join(', ')}`,
     context ? '' : `context: one of ${Object.values(RUN_CONTEXT).join(', ')}`,
     !model || oneOf(MODELS, model) ? '' : `model: one of ${MODELS.join(', ')}`,

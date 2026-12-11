@@ -14,6 +14,7 @@ import {
 } from '@/responsibilities/schema';
 import { isRecord } from '@/shared/json-block';
 import { writeJsonAtomic } from '@/shared/utils';
+import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 
@@ -32,8 +33,15 @@ export const defaultRoots = async (): Promise<Roots> => ({
   builtin: resolve(FOLDERS.ROOT, 'responsibilities')
 });
 
-/** What a home's file records when it switches on, or grants, a job a team plugin's file defines. */
-export const APPROVED_TEAM = 'team';
+/**
+ * What a home's file records when it switches on, or grants, a job a team plugin's file defines: that definition's
+ * fingerprint, so an update to it, or another team's file taking its place, waits for the home's yes again. A plugin
+ * update that leaves the file as it was keeps the approval.
+ */
+export const teamApproval = (files: readonly LayerFile[]): string | undefined => {
+  const team = files.find((file) => file.kind === LAYER.plugin);
+  return team && `team:${createHash('sha256').update(JSON.stringify([team.fields, team.body])).digest('hex').slice(0, 16)}`;
+};
 
 // Beside the jobs' state files, under a name no job can take (see ledger.ts).
 const ROOTS_FILE = '_roots.json';
@@ -117,7 +125,7 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   const team = files.filter((file) => file.kind === LAYER.plugin);
   // The home's switch-on and grants hold for the definition they were given for: one a team file took over since
   // waits as proposed, with no grants, until the home switches it on again.
-  const holds = team.length === 0 || home.approved === APPROVED_TEAM;
+  const holds = team.length === 0 || home.approved === teamApproval(files);
   // Only the home grants; a team plugin can only propose, so nothing of a team's runs until the home switches it on.
   const ignored = [
     ...files
@@ -130,7 +138,7 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
       ? [`${team[0]?.path}: changes a job this plugin ships, so it waits as proposed until the home sets its status`]
       : []),
     ...(!holds && (home.status !== undefined || home.grants !== undefined)
-      ? [`${team[0]?.path}: came after the home switched this job on, so it waits as proposed, with no grants, until the home switches it on again`]
+      ? [`${team[0]?.path}: isn't the definition the home switched on (new or changed since), so it waits as proposed, with no grants, until the home switches it on again`]
       : []),
     ...files
       .filter((file) => file.kind !== LAYER.builtin && file.fields.handler !== undefined)

@@ -47,6 +47,8 @@ export interface ResponsibilityState {
   readonly worktrees?: readonly string[];
   /** What a skip-when-unchanged job last read; while it holds, no run is spent. */
   readonly fingerprint?: string;
+  /** When it last went back to pilot, so its first run since reaches the operator as a new pilot's would. */
+  readonly pilotSince?: string;
 }
 
 export const EMPTY_STATE: ResponsibilityState = { state: RUN_STATE.idle, runsToday: 0, history: [] };
@@ -92,7 +94,8 @@ export const applyRunEnd = (
     outcome === OUTCOME.waiting &&
     waitingSince !== undefined &&
     isoMs(run.at) - isoMs(waitingSince) >= agreement.staleAfterMinutes * 60_000;
-  const firstPilotRun = agreement.status === RESPONSIBILITY_STATUS.pilot && current.history.length === 0;
+  const firstPilotRun =
+    agreement.status === RESPONSIBILITY_STATUS.pilot && !current.history.some((record) => record.at >= (current.pilotSince ?? ''));
   const changedNews =
     outcome === OUTCOME.changed &&
     (agreement.engage === ENGAGE.always || (agreement.engage === ENGAGE.onChange && text !== current.lastChangedLine));

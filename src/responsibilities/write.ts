@@ -1,5 +1,5 @@
 import { readState, writeState } from '@/responsibilities/ledger';
-import { APPROVED_TEAM, layerFiles, merge, type Roots } from '@/responsibilities/load';
+import { layerFiles, merge, teamApproval, type Roots } from '@/responsibilities/load';
 import { RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
 import {
   HANDLER,
@@ -137,13 +137,13 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
     return { ok: false, errors: current.errors.map((error) => `${path}: ${error}; fix the file first`) };
   }
   const kept = Object.fromEntries(Object.entries(current?.fields ?? {}).filter(([key]) => !(change.unset ?? []).includes(key)));
-  // A switch-on or a grant over a team plugin's definition says so, so one that comes later can't run under it.
-  const approves = files.some((file) => file.kind === LAYER.plugin) && (change.set?.status !== undefined || change.grants !== undefined);
+  // A switch-on or a grant over a team plugin's definition names that definition, so no other can run under it.
+  const approval = change.set?.status !== undefined || change.grants !== undefined ? teamApproval(files) : undefined;
   const fields: Fields = {
     ...kept,
     ...(change.set ?? {}),
     ...(change.grants !== undefined ? { grants: [...change.grants] } : {}),
-    ...(approves ? { approved: APPROVED_TEAM } : {})
+    ...(approval ? { approved: approval } : {})
   };
   const home: LayerFile = { kind: LAYER.home, path, fields, body: (change.body ?? current?.body ?? '').trim(), errors: [] };
   const after = merge(name, [home, ...files.filter((file) => file.kind !== LAYER.home)], warnings);
@@ -152,7 +152,8 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
   }
   const problems = [
     moveProblem(statusOf(before), after.agreement.status, change.short === true || after.agreement.handler === HANDLER.card),
-    change.short ? shortProblem(after, now) : null,
+    // A job with an end is a short one, on every write, not only the one that made it.
+    change.short || after.agreement.until !== undefined ? shortProblem(after, now) : null,
     overdueProblem(after.agreement, now)
   ].filter((problem): problem is string => problem !== null);
   if (problems.length > 0) {
@@ -161,6 +162,10 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
   writeFileAtomic(path, render(fields, home.body));
   if (statusOf(before) === paused && isRunnable(after.agreement)) {
     clearNeeds(name);
+  }
+  // Back in pilot after running before: its next run reaches the operator again, whatever it finds.
+  if (statusOf(before) !== null && statusOf(before) !== pilot && after.agreement.status === pilot) {
+    writeState(name, { ...readState(name), pilotSince: now.toISOString() });
   }
   return { ok: true, path, loaded: after, created: current === undefined };
 };

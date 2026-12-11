@@ -326,6 +326,11 @@ const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string)
   }
   if (host.responsibilities && args.startsWith('responsibility brief ')) {
     const name = args.slice('responsibility brief '.length).split(' ')[0];
+    // As the CLI: a brief asked by a heartbeat that no longer holds the home is refused.
+    const owner = /--owner=(\S+)/.exec(args)?.[1];
+    if (owner !== undefined && host.status.heartbeat?.owner !== owner) {
+      return ran(0, JSON.stringify({ owner: false }));
+    }
     // The tasks job's gate, as the CLI keeps it: unchanged since its last run means no run, unless forced.
     if (name === 'tasks' && host.tasksSkip && !args.includes('--force')) {
       return ran(0, `skip: ${host.tasksSkip}`);
@@ -360,6 +365,9 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     }
     if (e.path.endsWith('/extensions/responsibilities')) {
       return { value: [{ name: 'my-prs.md', kind: 'file' as const, size: 1, mtimeMs: host.jobsChangedAt ?? 0, isLink: false }] };
+    }
+    if (e.path.endsWith('/.state')) {
+      return { value: host.status.heartbeat ? [{ name: 'heartbeat.json', kind: 'file' as const, size: 1, mtimeMs: 1, isLink: false }] : [] };
     }
     if (e.path !== PROJECTS) {
       throw new Error(`ENOENT ${e.path}`);

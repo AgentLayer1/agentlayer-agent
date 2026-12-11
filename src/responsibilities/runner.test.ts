@@ -182,6 +182,19 @@ describe('recordStart and recordEnd', () => {
     expect(state.history[0]?.report).toBe('reports/responsibilities/2026-12-10-1300-my-prs.md');
   });
 
+  test('a report or alert that fails still ends the run, so the queue never sticks on it', async () => {
+    const dir = mkdtempSync(join(base, 'run-'));
+    recordStart({ name: 'my-prs' }, NOW, dir);
+    const failing = {
+      agentName: 'Nova',
+      writeReport: () => Promise.reject(new Error('disk full')),
+      alert: () => Promise.reject(new Error('no cmux'))
+    };
+    const result = await recordEnd(agreementOf('my-prs'), 'error: the sweep hit a rate limit', NOW, failing, { dir });
+    expect(result).toMatchObject({ outcome: 'error', alerted: null });
+    expect(readState('my-prs', dir)).toMatchObject({ state: 'error', lastLine: 'the sweep hit a rate limit' });
+  });
+
   test('the worktrees a run leaves are kept for the next run, and one since removed is dropped', async () => {
     const dir = mkdtempSync(join(base, 'trees-'));
     const tree = mkdtempSync(join(base, 'tree-'));

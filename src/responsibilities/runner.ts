@@ -158,7 +158,9 @@ export const planDue = (input: {
     .filter((date): date is Date => date !== null)
     .map((date) => date.toISOString())
     .sort()[0];
-  return { due: checked.due.map((name) => ({ name })), cards: cards.filter(isDue), nextAt: nextAt ?? null };
+  // A card job counts toward its own daily cap, never the home's: it runs no agent.
+  const underOwnCap = (agreement: Agreement): boolean => mayRun(agreement, input.stateOf(agreement.name), 0, Infinity, input.day).ok;
+  return { due: checked.due.map((name) => ({ name })), cards: cards.filter((agreement) => isDue(agreement) && underOwnCap(agreement)), nextAt: nextAt ?? null };
 };
 
 /** What a run that may propose is told beside its agreement: the sessions open now and the workspaces they sit in. */
@@ -191,7 +193,7 @@ export const briefOf = (agreement: Agreement, state: ResponsibilityState, now: D
     `- Tools: ${list(agreement.tools)}`,
     `- Shell commands, by prefix: ${list(agreement.commands)}`,
     `- Granted: ${agreement.grants.length ? agreement.grants.join(', ') : 'nothing outward'}`,
-    `- Write only under reports/responsibilities/, ${agreement.writes.length ? `${agreement.writes.join(', ')}, ` : ''}inside worktrees you create with setup_worktree, and in your scratch folder ${scratchOf(agreement.name)}, which stands in for any \`mktemp -d\` a playbook asks for.`,
+    `- Write only under reports/responsibilities/, ${agreement.writes.length ? `${agreement.writes.join(', ')}, ` : ''}inside worktrees you create with setup_worktree${state.worktrees?.length ? ` or your earlier runs made (${state.worktrees.join(', ')})` : ''}, and in your scratch folder ${scratchOf(agreement.name)}, which stands in for any \`mktemp -d\` a playbook asks for. Any other checkout is the operator's: read it, never write it.`,
     ...(agreement.maxItemsPerRun ? [`- At most ${agreement.maxItemsPerRun} items this run; leave the rest for the next one.`] : []),
     ...(settings.length ? ['', '## Settings', ...settings] : []),
     '',
@@ -248,7 +250,8 @@ export interface EndDeps {
 
 /**
  * A run's end: its state, its report when it had something to say, and an alert when the operator should hear now,
- * within the day's alert cap. The answer is the run's whole final message.
+ * within the day's alert cap. The answer is the run's whole final message. The state is written first, so a report or
+ * an alert that fails never leaves the run marked running.
  */
 export const recordEnd = async (
   agreement: Agreement,
@@ -260,26 +263,23 @@ export const recordEnd = async (
   const dir = options.dir ?? FOLDERS.RESPONSIBILITY_STATE;
   const day = nowISO(now).slice(0, 10);
   const current = readState(agreement.name, dir);
-  const at = now.toISOString();
-  const preview = applyRunEnd(current, agreement, { answer, at, day });
-  // The heartbeat's own jobs leave their work in proposals and notes; only a run that needs the operator or failed reports.
-  const alarming = preview.state.state === RUN_STATE.needsYou || preview.state.state === RUN_STATE.error;
-  const report = preview.report && (!agreement.handler || alarming)
-    ? await deps.writeReport(agreement.name, `${agreement.title}: ${preview.line}`, answer, alarming ? 'critical' : 'findings')
-    : undefined;
-  const end = applyRunEnd(current, agreement, {
-    answer,
-    at,
-    day,
-    ...(options.seconds !== undefined ? { seconds: options.seconds } : {}),
-    ...(report ? { report } : {})
-  });
+  const end = applyRunEnd(current, agreement, { answer, at: now.toISOString(), day, ...(options.seconds !== undefined ? { seconds: options.seconds } : {}) });
   const kept = [...new Set([...(current.worktrees ?? []), ...(options.worktrees ?? [])])].filter((path) => existsSync(path));
-  writeState(agreement.name, { ...end.state, ...(kept.length ? { worktrees: kept } : { worktrees: undefined }) }, dir);
+  const ended: ResponsibilityState = { ...end.state, ...(kept.length ? { worktrees: kept } : { worktrees: undefined }) };
+  writeState(agreement.name, ended, dir);
+  // The heartbeat's own jobs leave their work in proposals and notes; only a run that needs the operator or failed reports.
+  const alarming = end.state.state === RUN_STATE.needsYou || end.state.state === RUN_STATE.error;
+  const report =
+    end.report && (!agreement.handler || alarming)
+      ? await deps.writeReport(agreement.name, `${agreement.title}: ${end.line}`, answer, alarming ? 'critical' : 'findings').catch(() => undefined)
+      : undefined;
+  if (report) {
+    writeState(agreement.name, { ...ended, history: ended.history.map((run, index) => (index === 0 ? { ...run, report } : run)) }, dir);
+  }
   const counts = readDay(day, dir);
   const alerted =
     end.notify && counts.notifications < DAILY_ALERTS
-      ? await deps.alert(agreement.notify, `${deps.agentName} · ${agreement.title}`, end.line)
+      ? await deps.alert(agreement.notify, `${deps.agentName} · ${agreement.title}`, end.line).catch(() => null)
       : null;
   if (alerted) {
     writeDay({ ...counts, notifications: counts.notifications + 1 }, dir);

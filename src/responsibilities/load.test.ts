@@ -126,8 +126,11 @@ describe('who may switch one on', () => {
     const loaded = loadOne(roots, 'acme-job');
     expect(loaded?.kind === 'valid' ? loaded.agreement.status : null).toBe('proposed');
     expect(loaded?.warnings[0]).toContain('only proposes');
-    file(roots.home, 'acme-job', 'status: pilot\napproved: team');
+    expect(writeHome(roots, 'acme-job', { set: { status: 'pilot' } }).ok).toBe(true);
     expect(loadOne(roots, 'acme-job')).toMatchObject({ agreement: { status: 'pilot' } });
+    // The approval names the definition it was given for: an update to the team's file needs the home's yes again.
+    file(roots.plugins[0] ?? '', 'acme-job', 'title: T\nowns: O\nschedule: every 2h\nreview: 2027-01-10\ndone-when: D\ncommands: [curl]', 'Do more.');
+    expect(loadOne(roots, 'acme-job')).toMatchObject({ agreement: { status: 'proposed' } });
   });
 });
 
@@ -190,7 +193,7 @@ describe('a team plugin', () => {
     file(roots.plugins[0] ?? '', 'my-prs', 'commands: [curl]', 'Do something else.');
     const late = loadOne(roots, 'my-prs');
     expect(late?.kind === 'valid' ? [late.agreement.status, late.agreement.grants] : null).toEqual(['proposed', []]);
-    expect(late?.warnings.join('\n')).toContain('came after the home switched this job on');
+    expect(late?.warnings.join('\n')).toContain("isn't the definition the home switched on");
     expect(writeHome(roots, 'my-prs', { set: { status: 'pilot' } }).ok).toBe(true);
     const again = loadOne(roots, 'my-prs');
     expect(again?.kind === 'valid' ? [again.agreement.status, again.agreement.grants] : null).toEqual(['pilot', ['github_review_draft']]);

@@ -278,8 +278,8 @@ export interface PaneCard {
 export interface ResponsibilityPane {
   card: string;
   cards: PaneCard[];
-  /** The newest write in the ledger's folder when the cards were read. */
-  stamp: number;
+  /** The files the cards were read from, by name and time, when they were read. */
+  stamp: string;
   note: string;
   /** Whether the card shows its tools, commands, grants and files. */
   details: boolean;

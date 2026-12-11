@@ -124,6 +124,9 @@ describe('writeHome', () => {
     expect(writeHome(roots, 'deploy', { set: { ...job, until: '2026-12-11' }, body: 'Check prod.', short: true }, NOW).ok).toBe(true);
     const { review: _review, ...noReview } = job;
     expect(writeHome(roots, 'release', { set: { ...noReview, until: '2026-12-11' }, body: 'Check prod.', short: true }, NOW).ok, 'its end is its review').toBe(true);
+    // Its limits hold on every later write, and it ends after a day, never at a time.
+    expect(writeHome(roots, 'release', { grants: ['github_review_draft'] }, NOW).ok, 'a short job carries no grants').toBe(false);
+    expect(writeHome(roots, 'release', { set: { until: '2026-12-11T09:00:00Z' } }, NOW).ok).toBe(false);
   });
 
   test('an active job whose work changes goes back to pilot', () => {

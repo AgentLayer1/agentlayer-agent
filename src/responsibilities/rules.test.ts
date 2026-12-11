@@ -85,6 +85,9 @@ describe('applyRunEnd', () => {
     const first = applyRunEnd(EMPTY_STATE, pilot, run('quiet: nothing owed'));
     expect(first.notify).toBe(true);
     expect(applyRunEnd(first.state, pilot, run('quiet: nothing owed')).notify).toBe(false);
+    // Sent back to pilot after a change, its next run is a first run again; its history stays.
+    const back = { ...first.state, pilotSince: '2026-12-10T10:00:00+08:00' };
+    expect(applyRunEnd(back, pilot, run('quiet: nothing owed', '2026-12-10T11:00:00+08:00')).notify).toBe(true);
   });
 
   test('waiting stays silent and keeps its start while the reason is the same; a new reason restarts it', () => {
