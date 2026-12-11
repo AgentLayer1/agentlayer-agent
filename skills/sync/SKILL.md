@@ -38,7 +38,7 @@ The heartbeat runs this unattended, so nobody is there to answer: **never call `
 
 Each step's text is in the playbook the [Protocol](#protocol) table names: before step 0 and steps 0–4 in [preflight-and-compile](references/playbooks/preflight-and-compile.md), step 5 in [flywheel-and-attention](references/playbooks/flywheel-and-attention.md), step 11 in [briefing-and-dashboards](references/playbooks/briefing-and-dashboards.md), step 12 in [history-and-closing](references/playbooks/history-and-closing.md).
 
-Skip steps 6–10 and 13, and write no output block. End with one line, which the heartbeat's band shows, so nothing goes on a line after it: `🧠 Brain refreshed: compiled <n>, lint fixed <n>, flywheel closed <n>, stalled <n>.`, with the stalled tasks appended to that same line as `<id> (<n>d)`, comma-separated, when there are any. A step that fails is one clause on that line (`compile failed: <reason>`), never a stop.
+Skip steps 6–10 and 13, and write no output block. End with one line, which the heartbeat records as the run's line on the dashboard's Heartbeats page, so nothing goes on a line after it: `🧠 Brain refreshed: compiled <n>, lint fixed <n>, flywheel closed <n>, stalled <n>.`, with the stalled tasks appended to that same line as `<id> (<n>d)`, comma-separated, when there are any. A step that fails is one clause on that line (`compile failed: <reason>`), never a stop.
 
 ## Why this shape
 
