@@ -89,7 +89,6 @@ describe('planDue', () => {
   test('due ones in name order; not yet due, running, paused and capped ones left out', () => {
     const result = plan();
     expect(result.due.map((item) => item.name)).toEqual(['inbox', 'my-prs']);
-    expect(result.skipped).toEqual([{ name: 'capped', skip: 'cap' }]);
     // The clock waits for the next one that could still start: neither those starting now nor the capped one.
     expect(result.nextAt).toBe('2026-12-10T06:30:00.000Z');
   });
@@ -108,7 +107,17 @@ describe('planDue', () => {
   });
 
   test('an asked-for run goes first even before it is due', () => {
-    expect(plan([{ name: 'reviews' }]).due.map((item) => `${item.name}:${item.why}`)).toEqual(['reviews:requested', 'inbox:scheduled', 'my-prs:scheduled']);
+    expect(plan([{ name: 'reviews' }]).due.map((item) => item.name)).toEqual(['reviews', 'inbox', 'my-prs']);
+  });
+
+  test("a card job comes due on its own clock, outside the queue, and its next time wakes the clock", () => {
+    const card = agreementOf('weekly-goals', { handler: 'card', schedule: '0 8 * * 1', card: 'Set the goals', prompt: 'Run goals.' });
+    const plan = (lastRunAt: string) =>
+      planDue({ agreements: [card], stateOf: () => ({ ...EMPTY_STATE, lastRunAt }), requests: [], homeRunsToday: 0, homeCap: 24, day: DAY, now: NOW });
+    const due = plan('2026-11-01T00:00:00Z');
+    expect([due.due, due.cards.map(({ name }) => name)]).toEqual([[], ['weekly-goals']]);
+    const later = plan(NOW.toISOString());
+    expect([later.cards, typeof later.nextAt]).toEqual([[], 'string']);
   });
 
   test("the heartbeat's own jobs never enter the queue, even asked for: its wake runs them", () => {

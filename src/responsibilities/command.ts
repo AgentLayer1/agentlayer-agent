@@ -22,7 +22,6 @@ import {
 import { HANDLER, isRunnable, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
 import { postRoutineCard } from '@/responsibilities/cards';
-import { nextDue } from '@/responsibilities/schedule';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard, type ResponsibilityCard } from '@/responsibilities/view';
 import { STATUS_FOR_VERB, setStatus } from '@/responsibilities/write';
@@ -129,35 +128,25 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       .map((agreement) => ({ name: agreement.name, state: readState(agreement.name) }))
       .filter(({ state }) => !state.lastRunAt && !state.armedAt);
     unarmed.forEach(({ name, state }) => writeState(name, { ...state, armedAt: now.toISOString() }));
-    // A card job posts its proposal here once its clock comes round, with no agent; one at a time, since each writes the
-    // deck. Its next time wakes the due clock, though it never enters the queue.
-    const cardsDueAt = agreements
-      .filter((agreement) => agreement.handler === HANDLER.card && isRunnable(agreement) && termOf(agreement, day) !== TERM.ended)
-      .map((agreement) => ({ agreement, at: nextDue(agreement.schedule, readState(agreement.name), now)?.getTime() ?? Infinity }));
-    const cardJobs = cardsDueAt.filter(({ at }) => at <= now.getTime()).map(({ agreement }) => agreement);
-    await cardJobs.reduce(async (previous, agreement) => {
-      await previous;
-      recordStart(agreement, now);
-      await recordEnd(agreement, postRoutineCard(agreement, now), now, endDeps());
-    }, Promise.resolve());
-    if (moved || lost.length + unarmed.length + cardJobs.length > 0) {
-      redrawHome(FOLDERS.HOME);
-    }
-    const counts = readDay(day);
     const plan = planDue({
       agreements,
       stateOf: (name) => readState(name),
       requests: readRequests(),
-      homeRunsToday: counts.runs,
+      homeRunsToday: readDay(day).runs,
       homeCap: HOME_DAILY_RUNS,
       day,
       now
     });
-    const cardNext = cardsDueAt
-      .filter(({ at }) => at > now.getTime() && Number.isFinite(at))
-      .map(({ at }) => new Date(at).toISOString());
-    const nextAt = [plan.nextAt, ...cardNext].filter((at): at is string => typeof at === 'string').sort()[0] ?? null;
-    console.log(JSON.stringify({ ...plan, nextAt }));
+    // A card job posts its proposal here, with no agent; one at a time, since each writes the deck.
+    await plan.cards.reduce(async (previous, agreement) => {
+      await previous;
+      recordStart(agreement, now);
+      await recordEnd(agreement, postRoutineCard(agreement, now), now, endDeps());
+    }, Promise.resolve());
+    if (moved || lost.length + unarmed.length + plan.cards.length > 0) {
+      redrawHome(FOLDERS.HOME);
+    }
+    console.log(JSON.stringify({ due: plan.due, nextAt: plan.nextAt }));
     return 0;
   }
   const agreement = validAgreements(loadAll(roots)).find((item) => item.name === nameArg(args));

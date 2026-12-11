@@ -106,22 +106,20 @@ export const lostRuns = (agreements: readonly Agreement[], stateOf: (name: strin
     return state.state === RUN_STATE.running && Number.isFinite(since) && now.getTime() - since > (agreement.timeoutMinutes + LOST_GRACE_MINUTES) * 60_000;
   });
 
-export const DUE_WHY = { scheduled: 'scheduled', requested: 'requested' } as const;
-export type DueWhy = (typeof DUE_WHY)[keyof typeof DUE_WHY];
-
 export interface DuePlan {
-  readonly due: readonly { readonly name: string; readonly why: DueWhy }[];
-  /** When the next one comes due, for the heartbeat's clock; null when nothing is runnable. */
+  readonly due: readonly { readonly name: string }[];
+  /** Card jobs whose time has come: their card is posted by the CLI, with no agent. */
+  readonly cards: readonly Agreement[];
+  /** When the next one comes due, card jobs included, for the heartbeat's clock; null when nothing is runnable. */
   readonly nextAt: string | null;
-  readonly skipped: readonly { readonly name: string; readonly skip: string }[];
 }
 
 // A responsibility keeps running through the week after its review date; after that the term pauses it.
 const RUNS_IN_TERM: ReadonlySet<string> = new Set([TERM.running, TERM.reviewDue]);
 
 /**
- * What should run now, in order: asked-for runs, then due ones, the heartbeat's own jobs first; each within its own and
- * the home's daily caps. A running responsibility isn't offered again.
+ * What should run now, in order: asked-for runs, then due ones; each within its own and the home's daily caps. A running
+ * responsibility isn't offered again, and the heartbeat's own jobs run on its wake, not here.
  */
 export const planDue = (input: {
   readonly agreements: readonly Agreement[];
@@ -131,55 +129,36 @@ export const planDue = (input: {
   readonly homeCap: number;
   readonly day: string;
   readonly now: Date;
-  readonly timeZone?: string;
 }): DuePlan => {
-  const open = input.agreements.filter(
-    (agreement) =>
-      isRunnable(agreement) &&
-      !agreement.handler &&
-      RUNS_IN_TERM.has(termOf(agreement, input.day)) &&
-      input.stateOf(agreement.name).state !== RUN_STATE.running
-  );
-  const dueAt = (agreement: Agreement): Date | null =>
-    nextDue(agreement.schedule, input.stateOf(agreement.name), input.now, input.timeZone ?? TIMEZONE);
+  const inTerm = input.agreements.filter((agreement) => isRunnable(agreement) && RUNS_IN_TERM.has(termOf(agreement, input.day)));
+  const dueAt = (agreement: Agreement): Date | null => nextDue(agreement.schedule, input.stateOf(agreement.name), input.now, TIMEZONE);
+  const isDue = (agreement: Agreement): boolean => (dueAt(agreement)?.getTime() ?? Infinity) <= input.now.getTime();
+  const cards = inTerm.filter((agreement) => agreement.handler === HANDLER.card);
+  const open = inTerm.filter((agreement) => !agreement.handler && input.stateOf(agreement.name).state !== RUN_STATE.running);
   const requested = new Set(input.requests.map((request) => request.name));
-  const candidates = open
-    .flatMap((agreement) => {
-      const due = dueAt(agreement);
-      const why: DueWhy | null = requested.has(agreement.name)
-        ? DUE_WHY.requested
-        : due !== null && due.getTime() <= input.now.getTime()
-          ? DUE_WHY.scheduled
-          : null;
-      return why ? [{ agreement, why }] : [];
-    })
-    .sort(
-      (first, second) =>
-        Number(second.why === DUE_WHY.requested) - Number(first.why === DUE_WHY.requested) ||
-        first.agreement.name.localeCompare(second.agreement.name)
+  const checked = open
+    .filter((agreement) => requested.has(agreement.name) || isDue(agreement))
+    .sort((first, second) => Number(requested.has(second.name)) - Number(requested.has(first.name)) || first.name.localeCompare(second.name))
+    .reduce<{ due: string[]; runs: number }>(
+      (acc, agreement) =>
+        mayRun(agreement, input.stateOf(agreement.name), acc.runs, input.homeCap, input.day).ok
+          ? { due: [...acc.due, agreement.name], runs: acc.runs + 1 }
+          : acc,
+      { due: [], runs: input.homeRunsToday }
     );
-  const checked = candidates.reduce<{ due: DuePlan['due']; skipped: DuePlan['skipped']; runs: number }>(
-    (acc, { agreement, why }) => {
-      const verdict = mayRun(agreement, input.stateOf(agreement.name), acc.runs, input.homeCap, input.day);
-      return verdict.ok
-        ? { ...acc, due: [...acc.due, { name: agreement.name, why }], runs: acc.runs + 1 }
-        : { ...acc, skipped: [...acc.skipped, { name: agreement.name, skip: verdict.skip }] };
-    },
-    { due: [], skipped: [], runs: input.homeRunsToday }
-  );
   // Only what could still start counts toward the clock: not one starting now, and not one its caps have stopped for the day.
-  const starting = new Set(checked.due.map((item) => item.name));
-  const nextAt = open
-    .filter(
-      (agreement) =>
-        !starting.has(agreement.name) &&
-        mayRun(agreement, input.stateOf(agreement.name), checked.runs, input.homeCap, input.day).ok
-    )
+  const waiting = [
+    ...open.filter(
+      (agreement) => !checked.due.includes(agreement.name) && mayRun(agreement, input.stateOf(agreement.name), checked.runs, input.homeCap, input.day).ok
+    ),
+    ...cards.filter((agreement) => !isDue(agreement))
+  ];
+  const nextAt = waiting
     .map(dueAt)
     .filter((date): date is Date => date !== null)
     .map((date) => date.toISOString())
     .sort()[0];
-  return { due: checked.due, skipped: checked.skipped, nextAt: nextAt ?? null };
+  return { due: checked.due.map((name) => ({ name })), cards: cards.filter(isDue), nextAt: nextAt ?? null };
 };
 
 /** What a run that may propose is told beside its agreement: the sessions open now and the workspaces they sit in. */
