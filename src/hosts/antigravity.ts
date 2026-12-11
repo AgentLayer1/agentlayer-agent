@@ -258,7 +258,7 @@ export const antigravityHost = {
     },
     live: {
       level: 'partial',
-      note: 'working from its first tool call and idle at each turn end; it never says it waits on you or a permission prompt'
+      note: 'working from its first tool call and idle at each turn end; it never says it waits on you or a permission prompt, and with no end event a closed conversation shows as idle until the day-old sweep'
     },
     statusline: { level: 'yes' },
     team: { level: 'yes' },

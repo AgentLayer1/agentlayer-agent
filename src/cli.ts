@@ -147,7 +147,7 @@ Hook commands (internal — wired into Claude Code hooks; safe to run manually f
                                     Pin the home the payload's session works in, before any settings load (the Antigravity
                                     plugin's hooks, which run in the plugin's folder). Outside a home the hook does nothing
                                     but tell the model the plugin doesn't apply
-  session-state --session-id=X --state=working|waiting-input|needs-permission|idle|ended [--host=claude]
+  session-state --session-id=X --state=working|waiting-input|needs-permission|idle|ended
                                     A session's own report of what it is doing, for the dashboard's Live now (Claude's mod
                                     sends it; Codex and Antigravity report through their guard, policy and capture hooks)
   policy --hook-protocol=antigravity --home-from-payload
@@ -235,6 +235,7 @@ Responsibility commands:
   responsibility run <name>         Ask the heartbeat to run it now
   responsibility pause|resume|retire <name>
                                     Move its status in the home's own file
+  responsibility reload             Read the plugins' responsibilities again now, not in 15 minutes
 
 Heartbeat commands:
   heartbeat status [--json]         Who the heartbeat is, its interval, the brain's last refresh and why one is due, and the room for notes

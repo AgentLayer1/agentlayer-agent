@@ -17,7 +17,7 @@ import { DEFAULT_HOST, hostNamed } from '@/hosts/registry';
 import { CLI_COMMAND } from '@/shared/naming';
 import { log as baseLog } from '@/shared/log';
 import { pinHome } from '@/shared/settings-env';
-import { LIVE_STATE, type LiveState } from '@/live/live';
+import { endLive, isLiveState, LIVE_STATE, writeLive, type LiveState } from '@/live/live';
 
 const log = baseLog.session.with('capture');
 
@@ -85,7 +85,6 @@ const noteLive = async (host: string, payload: Pick<HookPayload, 'sessionId' | '
   if (!payload?.sessionId || payload.origin === 'child' || !isInitialized()) {
     return;
   }
-  const { endLive, writeLive } = await import('@/live/live');
   try {
     if (state === 'ended') {
       endLive(host, payload.sessionId);
@@ -97,15 +96,15 @@ const noteLive = async (host: string, payload: Pick<HookPayload, 'sessionId' | '
   }
 };
 
-/** `session-state`: a session's own report of what it is doing, from a host that has an event for it (Claude's mod). */
+/** `session-state`: a Claude session's own report of what it is doing, from its mod's state event. */
 export const runSessionState = async (flag: Flag): Promise<number> => {
   const state = flag('state');
   const sessionId = flag('session-id');
-  if (!sessionId || !(state === 'ended' || Object.values(LIVE_STATE).some((known) => known === state))) {
-    console.error(`Usage: ${CLI_COMMAND} session-state --session-id=X --state=${Object.values(LIVE_STATE).join('|')}|ended [--host=claude]`);
+  if (!sessionId || !(state === 'ended' || isLiveState(state))) {
+    console.error(`Usage: ${CLI_COMMAND} session-state --session-id=X --state=${Object.values(LIVE_STATE).join('|')}|ended`);
     return 2;
   }
-  await noteLive(flag('host') ?? 'claude', { sessionId, origin: 'user' }, state === 'ended' ? 'ended' : (Object.values(LIVE_STATE).find((known) => known === state) ?? LIVE_STATE.idle));
+  await noteLive('claude', { sessionId, origin: 'user' }, state);
   return 0;
 };
 
@@ -119,7 +118,10 @@ export const runGuard = async (flag: Flag): Promise<number> => {
   const host = hostNamed(flag('hook-protocol') ?? '') ?? DEFAULT_HOST;
   const raw = await hookStdin();
   const payload = raw.trim() ? host.readPayload(raw) : undefined;
-  await noteLive(host.name, payload, LIVE_STATE.working);
+  // A subagent's shell call here carries the parent's id, and would cover a wait on the operator the mod reported.
+  if (!host.liveFromMod) {
+    await noteLive(host.name, payload, LIVE_STATE.working);
+  }
   const { call, cwd } = payload ?? {};
   if (call?.kind !== 'shell' || !cwd) {
     return 0;

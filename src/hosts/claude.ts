@@ -43,6 +43,7 @@ export const claudeHost: HostAdapter = {
   setup: `Install the plugin with /plugin install agentlayer@agentlayer, then run ${SKILL_PREFIX}init`,
   machineIssues: () => [],
   ...claudeProtocol,
+  liveFromMod: true,
   launchDir: () => env('CLAUDE_PROJECT_DIR'),
   delivery: { kind: 'import' },
   terminal: () => env('CLAUDE_CODE_ENTRYPOINT') === 'cli',

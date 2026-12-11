@@ -26,7 +26,7 @@ const WORKING_STALE_MS = 10 * 60_000;
 // Any file this old is a session long gone: it is removed when a list is read.
 const GONE_MS = 24 * 60 * 60_000;
 
-const isState = (value: unknown): value is LiveState => Object.values(LIVE_STATE).some((state) => state === value);
+export const isLiveState = (value: unknown): value is LiveState => Object.values(LIVE_STATE).some((state) => state === value);
 
 const fileOf = (host: string, sessionId: string, dir: string): string =>
   resolve(dir, `${host}-${sessionId.replace(/[^\w.-]/g, '_')}.json`);
@@ -37,7 +37,7 @@ const readOne = (path: string): LiveSession | null => {
     return isRecord(data) &&
       typeof data.host === 'string' &&
       typeof data.sessionId === 'string' &&
-      isState(data.state) &&
+      isLiveState(data.state) &&
       typeof data.since === 'string' &&
       typeof data.beat === 'string'
       ? { host: data.host, sessionId: data.sessionId, state: data.state, since: data.since, beat: data.beat }

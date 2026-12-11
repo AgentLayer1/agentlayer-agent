@@ -164,6 +164,10 @@ export interface HostAdapter {
    * The hooks run outside the home, so each verb takes the home from the payload and does nothing without one.
    */
   homeFromPayload?: true;
+  /**
+   * A mod reports the session's live state as it changes, waits on the operator included, so its tool hooks don't.
+   */
+  liveFromMod?: true;
   sessionStartReply: (result: SessionStartResult) => HookReply;
   /**
    * The session start's answer in a folder that isn't a home, for a host that loads the plugin in every folder.

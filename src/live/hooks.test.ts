@@ -25,7 +25,7 @@ describe("a session's own hooks report what it is doing", () => {
     expect(cli(['session-state', '--session-id=c1', '--state=needs-permission']).exitCode).toBe(0);
     expect(live()).toContain('claude:c1:needs-permission');
     cli(['session-state', '--session-id=c1', '--state=ended']);
-    expect(live()).not.toContain('claude:c1:needs-permission');
+    expect(live().filter((row) => row.startsWith('claude:c1'))).toEqual([]);
     expect(cli(['session-state', '--session-id=c1', '--state=asleep']).exitCode).toBe(2);
   });
 

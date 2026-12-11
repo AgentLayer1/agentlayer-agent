@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { endLive, readLive, writeLive } from '@/live/live';
@@ -30,13 +30,13 @@ describe('live sessions', () => {
     expect(existsSync(join(dir, 'claude-i.json'))).toBe(false);
   });
 
-  test("a session's end removes its file, and a broken file is skipped", () => {
+  test("a session's end removes its file, and a broken file is removed when read", () => {
     const dir = join(base, 'end');
     writeLive('claude', 'e', 'idle', at(0), dir);
     writeFileSync(join(dir, 'claude-broken.json'), '{');
-    utimesSync(join(dir, 'claude-broken.json'), at(0), at(0));
     endLive('claude', 'e', dir);
     expect(readLive(at(1), dir)).toEqual([]);
+    expect(existsSync(join(dir, 'claude-broken.json'))).toBe(false);
   });
 
   test("a session id never leaves the folder", () => {
