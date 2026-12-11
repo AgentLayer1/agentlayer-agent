@@ -1,5 +1,5 @@
 import { LAUNCHERS, redrawHome } from '@/adapters';
-import { FOLDERS, TIMEZONE } from '@/config';
+import { FILES, FOLDERS, TIMEZONE } from '@/config';
 import { canScout, readPublic } from '@/notes/brief';
 import { notesProblem, readNotes } from '@/notes/ledger';
 import { DAILY_CAP, notesOn, roomToday } from '@/notes/rules';
@@ -9,7 +9,9 @@ import { readCadence } from '@/shared/cadence';
 import { env } from '@/shared/env';
 import { CLI_COMMAND, pluginName } from '@/shared/naming';
 import { flagOf } from '@/shared/utils';
+import { existsSync } from 'node:fs';
 import { refreshTask } from './brief';
+import { checkEvent, emitEvent, newEventId, type EventValue } from './inbox';
 import { heartbeatProblem, readHeartbeat, writeHeartbeat } from './ledger';
 import { refreshNow } from './refresh';
 import { DEFAULT_EVERY_MINUTES, parseEvery, released } from './rules';
@@ -22,7 +24,8 @@ const USAGE = [
   `  bind --owner=<token> [--every=<duration>]  Make that session the heartbeat (every 55m unless set)`,
   `  release --owner=<token>                    End that session's heartbeat, if it still holds it`,
   `  off                                        No heartbeat`,
-  `  brief --kind=refresh                       The whole task of the agent a brain refresh runs in, as JSON`
+  `  brief --kind=refresh                       The whole task of the agent a brain refresh runs in, as JSON`,
+  `  emit <kind> [--job=<name>] [--data key=value ...]   Put an event in the heartbeat's inbox`
 ].join('\n');
 
 const publish = (): void => redrawHome(FOLDERS.HOME);
@@ -121,6 +124,82 @@ const brief = (args: readonly string[]): number => {
   return 0;
 };
 
+// Each says why an event can't go in now, or null; the first that answers refuses it.
+const EMIT_GATES: readonly (() => string | null)[] = [
+  () => (existsSync(FILES.LAYOUT) ? null : `This home's state is on the old layout; run /${pluginName()}:upgrade first.`)
+];
+
+interface EmitArgs {
+  readonly kind?: string;
+  readonly job?: string;
+  readonly data: Readonly<Record<string, EventValue>>;
+  readonly inData: boolean;
+  readonly problem?: string;
+}
+
+const pairInto = (parsed: EmitArgs, pair: string): EmitArgs => {
+  const at = pair.indexOf('=');
+  return at > 0 ? { ...parsed, data: { ...parsed.data, [pair.slice(0, at)]: pair.slice(at + 1) } } : { ...parsed, problem: `--data takes key=value, not "${pair}"` };
+};
+
+const parseEmit = (args: readonly string[]): EmitArgs =>
+  args.reduce<EmitArgs>(
+    (parsed, arg) => {
+      if (parsed.problem) {
+        return parsed;
+      }
+      if (arg === '--data') {
+        return { ...parsed, inData: true };
+      }
+      if (arg.startsWith('--data=')) {
+        return pairInto({ ...parsed, inData: true }, arg.slice('--data='.length));
+      }
+      if (arg.startsWith('--job=')) {
+        return { ...parsed, job: arg.slice('--job='.length), inData: false };
+      }
+      if (arg.startsWith('--')) {
+        return { ...parsed, problem: `unknown flag ${arg}` };
+      }
+      if (parsed.inData) {
+        return pairInto(parsed, arg);
+      }
+      return parsed.kind === undefined ? { ...parsed, kind: arg } : { ...parsed, problem: `one kind only, not "${arg}" as well` };
+    },
+    { data: {}, inData: false }
+  );
+
+const refuseEmit = (why: string): number => {
+  console.error(`${why}\n${USAGE}`);
+  return 1;
+};
+
+const emit = (args: readonly string[]): number => {
+  const refused = EMIT_GATES.map((gate) => gate()).find((reason) => reason !== null);
+  if (refused) {
+    console.error(refused);
+    return 1;
+  }
+  const parsed = parseEmit(args);
+  if (parsed.problem) {
+    return refuseEmit(parsed.problem);
+  }
+  const checked = checkEvent({
+    v: 1,
+    id: newEventId('cli'),
+    kind: parsed.kind,
+    source: 'cli',
+    at: new Date().toISOString(),
+    ...(parsed.job !== undefined ? { job: parsed.job } : {}),
+    ...(Object.keys(parsed.data).length ? { data: parsed.data } : {})
+  });
+  if (!checked.ok) {
+    return refuseEmit(checked.problem);
+  }
+  emitEvent(checked.event);
+  console.log(`Queued ${checked.event.kind} as ${checked.event.id}; the heartbeat takes it at its next tick.`);
+  return 0;
+};
+
 const SYNC_OVERDUE_DAYS = 3;
 
 /** The card for a full sync gone stale: its interviews, goals and briefings wait for the operator, which a refresh doesn't do. */
@@ -190,6 +269,9 @@ export const runHeartbeatCommand = (command: string | undefined, args: readonly 
   }
   if (command === 'cards') {
     return brainCards();
+  }
+  if (command === 'emit') {
+    return emit(args);
   }
   if (command === 'off') {
     readHeartbeat();

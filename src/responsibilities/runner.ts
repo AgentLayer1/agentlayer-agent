@@ -1,6 +1,7 @@
-import { FOLDERS, TIMEZONE } from '@/config';
+import { FILES, FOLDERS, TIMEZONE } from '@/config';
+import { consumeEvents, readInbox, RUN_EVENT, type InboxEntry } from '@/heartbeat/inbox';
 import { kindOf, REPORTS } from '@/responsibilities/kinds';
-import { readDay, readRequests, readState, writeDay, writeState, clearRequest, type Request } from '@/responsibilities/ledger';
+import { dayOf, jobOf, readBook, updateBook, updateJob, withJob } from '@/responsibilities/ledger';
 import { applyRunEnd, mayRun, RUN_STATE, TERM, termOf, type ResponsibilityState } from '@/responsibilities/rules';
 import { nextDue } from '@/responsibilities/schedule';
 import { GRANT, isRunnable, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
@@ -86,7 +87,7 @@ export const runnerAgents = (
   plugin: string,
   pluginTools: ReadonlySet<string>,
   day: string,
-  stateOf: (name: string) => ResponsibilityState = readState
+  stateOf: (name: string) => ResponsibilityState
 ): RunnerAgent[] =>
   loaded.flatMap((item) =>
     // A card job posts its proposal from the CLI and never runs an agent.
@@ -125,7 +126,8 @@ const RUNS_IN_TERM: ReadonlySet<string> = new Set([TERM.running, TERM.reviewDue]
 export const planDue = (input: {
   readonly agreements: readonly Agreement[];
   readonly stateOf: (name: string) => ResponsibilityState;
-  readonly requests: readonly Request[];
+  /** The jobs Run now asked for. */
+  readonly requested: readonly string[];
   readonly homeRunsToday: number;
   readonly homeCap: number;
   readonly day: string;
@@ -136,7 +138,7 @@ export const planDue = (input: {
   const isDue = (agreement: Agreement): boolean => (dueAt(agreement)?.getTime() ?? Infinity) <= input.now.getTime();
   const cards = inTerm.filter((agreement) => kindOf(agreement).postsCard);
   const open = inTerm.filter((agreement) => kindOf(agreement).queued && input.stateOf(agreement.name).state !== RUN_STATE.running);
-  const requested = new Set(input.requests.map((request) => request.name));
+  const requested = new Set(input.requested);
   const checked = open
     .filter((agreement) => requested.has(agreement.name) || isDue(agreement))
     .sort((first, second) => Number(requested.has(second.name)) - Number(requested.has(first.name)) || first.name.localeCompare(second.name))
@@ -227,20 +229,35 @@ export const briefOf = (agreement: Agreement, state: ResponsibilityState, now: D
   ].join('\n');
 };
 
+const runNowEvents = (inbox: string): InboxEntry[] =>
+  readInbox({ limit: Infinity, folder: inbox }).filter(({ event }) => event.kind === RUN_EVENT && event.job !== undefined);
+
+/** The jobs Run now asked for and the heartbeat hasn't started yet, from the inbox's `run` events. */
+export const runNowAsked = (inbox: string = FOLDERS.INBOX): string[] => [
+  ...new Set(runNowEvents(inbox).flatMap(({ event }) => (event.job ? [event.job] : [])))
+];
+
 /**
- * A run starting: its state becomes running, a request for it is spent, and the home's count for the day goes up, except
- * for the heartbeat's own jobs, which its wake and their own caps limit.
+ * A run starting: its state becomes running and the home's count for the day goes up, in one change to the book, except
+ * for the heartbeat's own jobs, which its wake and their own caps limit. Run now's asks for it are then spent.
  */
-export const recordStart = (agreement: Pick<Agreement, 'name' | 'handler'>, now: Date, dir: string = FOLDERS.RESPONSIBILITY_STATE): void => {
+export const recordStart = (
+  agreement: Pick<Agreement, 'name' | 'handler'>,
+  now: Date,
+  book: string = FILES.JOBS,
+  inbox: string = FOLDERS.INBOX
+): void => {
   const { name } = agreement;
-  writeState(name, { ...readState(name, dir), state: RUN_STATE.running, since: now.toISOString() }, dir);
-  readRequests(dir)
-    .filter((request) => request.name === name)
-    .forEach(clearRequest);
-  if (kindOf(agreement).countsTowardHomeCap) {
-    const counts = readDay(nowISO(now).slice(0, 10), dir);
-    writeDay({ ...counts, runs: counts.runs + 1 }, dir);
-  }
+  const day = nowISO(now).slice(0, 10);
+  updateBook((current) => {
+    const started = withJob(current, name, { ...jobOf(current, name), state: RUN_STATE.running, since: now.toISOString() });
+    const counts = dayOf(current, day);
+    return {
+      next: kindOf(agreement).countsTowardHomeCap ? { ...started, day: { ...counts, runs: counts.runs + 1 } } : started,
+      result: undefined
+    };
+  }, book);
+  consumeEvents(runNowEvents(inbox).filter(({ event }) => event.job === name));
 };
 
 export interface EndDeps {
@@ -259,15 +276,17 @@ export const recordEnd = async (
   answer: string,
   now: Date,
   deps: EndDeps,
-  options: { readonly seconds?: number; readonly dir?: string; readonly worktrees?: readonly string[] } = {}
+  options: { readonly seconds?: number; readonly book?: string; readonly worktrees?: readonly string[] } = {}
 ): Promise<{ readonly line: string; readonly outcome: string; readonly report?: string; readonly alerted: string | null }> => {
-  const dir = options.dir ?? FOLDERS.RESPONSIBILITY_STATE;
+  const book = options.book ?? FILES.JOBS;
   const day = nowISO(now).slice(0, 10);
-  const current = readState(agreement.name, dir);
-  const end = applyRunEnd(current, agreement, { answer, at: now.toISOString(), day, ...(options.seconds !== undefined ? { seconds: options.seconds } : {}) });
-  const kept = [...new Set([...(current.worktrees ?? []), ...(options.worktrees ?? [])])].filter((path) => existsSync(path));
-  const ended: ResponsibilityState = { ...end.state, ...(kept.length ? { worktrees: kept } : { worktrees: undefined }) };
-  writeState(agreement.name, ended, dir);
+  const end = updateBook((current) => {
+    const state = jobOf(current, agreement.name);
+    const ran = applyRunEnd(state, agreement, { answer, at: now.toISOString(), day, ...(options.seconds !== undefined ? { seconds: options.seconds } : {}) });
+    const kept = [...new Set([...(state.worktrees ?? []), ...(options.worktrees ?? [])])].filter((path) => existsSync(path));
+    const ended: ResponsibilityState = { ...ran.state, ...(kept.length ? { worktrees: kept } : { worktrees: undefined }) };
+    return { next: withJob(current, agreement.name, ended), result: ran };
+  }, book);
   // The heartbeat's own jobs leave their work in proposals and notes; only a run that needs the operator or failed reports.
   const alarming = end.state.state === RUN_STATE.needsYou || end.state.state === RUN_STATE.error;
   const report =
@@ -275,15 +294,17 @@ export const recordEnd = async (
       ? await deps.writeReport(agreement.name, `${agreement.title}: ${end.line}`, answer, alarming ? 'critical' : 'findings').catch(() => undefined)
       : undefined;
   if (report) {
-    writeState(agreement.name, { ...ended, history: ended.history.map((run, index) => (index === 0 ? { ...run, report } : run)) }, dir);
+    updateJob(agreement.name, (state) => ({ ...state, history: state.history.map((run, index) => (index === 0 ? { ...run, report } : run)) }), book);
   }
-  const counts = readDay(day, dir);
   const alerted =
-    end.notify && counts.notifications < DAILY_ALERTS
+    end.notify && dayOf(readBook(book), day).notifications < DAILY_ALERTS
       ? await deps.alert(agreement.notify, `${deps.agentName} · ${agreement.title}`, end.line).catch(() => null)
       : null;
   if (alerted) {
-    writeDay({ ...counts, notifications: counts.notifications + 1 }, dir);
+    updateBook((current) => {
+      const counts = dayOf(current, day);
+      return { next: { ...current, day: { ...counts, notifications: counts.notifications + 1 } }, result: undefined };
+    }, book);
   }
   return { line: end.line, outcome: end.state.lastOutcome ?? 'error', ...(report ? { report } : {}), alerted };
 };

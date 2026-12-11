@@ -1,19 +1,9 @@
-import { FOLDERS } from '@/config';
-import { isRecord } from '@/shared/json-block';
-import { writeJsonAtomic } from '@/shared/utils';
-import { NAME_PATTERN } from '@/responsibilities/schema';
+import { FILES } from '@/config';
 import { EMPTY_STATE, RUN_STATE, type ResponsibilityState } from '@/responsibilities/rules';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
-
-/**
- * `.state/responsibilities/`: a state file per responsibility (one writer at a time, the heartbeat during a run), the
- * day's home-wide counts, and request files other sessions drop for the heartbeat to apply. Every surface reads here and
- * none writes state directly.
- */
-// The scheduler's own files start with a character no responsibility's name can, so a job never shares one.
-const DAY_FILE = '_day.json';
-const REQUESTS = 'requests';
+import { NAME_PATTERN } from '@/responsibilities/schema';
+import { isRecord } from '@/shared/json-block';
+import { updateJson, type JsonUpdate } from '@/shared/update-json';
+import { readFileSync } from 'node:fs';
 
 export interface DayCounts {
   readonly day: string;
@@ -21,82 +11,88 @@ export interface DayCounts {
   readonly notifications: number;
 }
 
-/** Only "run now" travels as a request: pause, resume and retire are edits to the definition file, which the heartbeat rereads. */
-export const REQUEST_VERB = { run: 'run' } as const;
-export type RequestVerb = (typeof REQUEST_VERB)[keyof typeof REQUEST_VERB];
-
-export interface Request {
-  readonly name: string;
-  readonly verb: RequestVerb;
-  readonly at: string;
-  readonly file: string;
+/**
+ * The job book, `.state/ledger/jobs.json`: every job's runtime state, the home's counts for the day, and the ids of the
+ * last inbox events taken. One file, changed only through `updateBook`, so no reader sees half of an update.
+ */
+export interface JobBook {
+  readonly day: DayCounts;
+  readonly jobs: Readonly<Record<string, ResponsibilityState>>;
+  readonly events: readonly string[];
 }
 
-const readJson = (path: string): unknown => {
-  try {
-    return JSON.parse(readFileSync(path, 'utf-8'));
-  } catch {
-    return null;
-  }
-};
+export const EVENTS_KEPT = 500;
 
-const stateFile = (dir: string, name: string): string => resolve(dir, `${name}.json`);
+export const EMPTY_BOOK: JobBook = { day: { day: '', runs: 0, notifications: 0 }, jobs: {}, events: [] };
 
 const isRunState = (value: unknown): value is ResponsibilityState['state'] =>
   Object.values(RUN_STATE).some((state) => state === value);
 
-/** A responsibility's state, or the empty state when it has none yet or its file can't be read. */
-export const readState = (name: string, dir: string = FOLDERS.RESPONSIBILITY_STATE): ResponsibilityState => {
-  const raw = readJson(stateFile(dir, name));
-  if (!isRecord(raw) || !isRunState(raw.state) || typeof raw.runsToday !== 'number' || !Array.isArray(raw.history)) {
-    return EMPTY_STATE;
+/** Whether a value holds the fields every reader of a job's state relies on. */
+export const isJobState = (value: unknown): value is ResponsibilityState =>
+  isRecord(value) && isRunState(value.state) && typeof value.runsToday === 'number' && Array.isArray(value.history);
+
+const dayFrom = (value: unknown): DayCounts =>
+  isRecord(value) &&
+  typeof value.day === 'string' &&
+  typeof value.runs === 'number' &&
+  typeof value.notifications === 'number'
+    ? { day: value.day, runs: value.runs, notifications: value.notifications }
+    : EMPTY_BOOK.day;
+
+/** A book read from parsed JSON; entries that don't hold a job's state are left out. */
+export const parseBook = (data: unknown): JobBook => {
+  if (!isRecord(data)) {
+    return EMPTY_BOOK;
   }
-  return raw as unknown as ResponsibilityState; // shape checked on the fields every reader relies on above
+  const jobs = isRecord(data.jobs)
+    ? Object.fromEntries(
+        Object.entries(data.jobs).flatMap(([name, state]): [string, ResponsibilityState][] =>
+          NAME_PATTERN.test(name) && isJobState(state) ? [[name, state]] : []
+        )
+      )
+    : {};
+  const events = Array.isArray(data.events)
+    ? data.events.filter((id): id is string => typeof id === 'string').slice(-EVENTS_KEPT)
+    : [];
+  return { day: dayFrom(data.day), jobs, events };
 };
 
-export const writeState = (name: string, state: ResponsibilityState, dir: string = FOLDERS.RESPONSIBILITY_STATE): void => {
+/** The book as it stands, or the empty book when it is missing or can't be read. */
+export const readBook = (path: string = FILES.JOBS): JobBook => {
+  try {
+    return parseBook(JSON.parse(readFileSync(path, 'utf-8')));
+  } catch {
+    return EMPTY_BOOK;
+  }
+};
+
+/** Changes the book under its lock, deciding against the book as it is now; returns what `change` decided. */
+export const updateBook = <R>(change: (book: JobBook) => JsonUpdate<JobBook, R>, path: string = FILES.JOBS): R =>
+  updateJson(path, parseBook, change);
+
+/** A job's state in the book, or the empty state when it has none yet. */
+export const jobOf = (book: JobBook, name: string): ResponsibilityState => book.jobs[name] ?? EMPTY_STATE;
+
+/** The book's counts for `day`; another day's read as zero. */
+export const dayOf = (book: JobBook, day: string): DayCounts =>
+  book.day.day === day ? book.day : { day, runs: 0, notifications: 0 };
+
+/** The book with one job's state replaced. */
+export const withJob = (book: JobBook, name: string, state: ResponsibilityState): JobBook => {
   if (!NAME_PATTERN.test(name)) {
     throw new Error(`not a responsibility name: ${name}`);
   }
-  writeJsonAtomic(stateFile(dir, name), state);
+  return { ...book, jobs: { ...book.jobs, [name]: state } };
 };
 
-export const readDay = (day: string, dir: string = FOLDERS.RESPONSIBILITY_STATE): DayCounts => {
-  const raw = readJson(resolve(dir, DAY_FILE));
-  return isRecord(raw) && raw.day === day && typeof raw.runs === 'number' && typeof raw.notifications === 'number'
-    ? { day, runs: raw.runs, notifications: raw.notifications }
-    : { day, runs: 0, notifications: 0 };
-};
-
-export const writeDay = (counts: DayCounts, dir: string = FOLDERS.RESPONSIBILITY_STATE): void =>
-  writeJsonAtomic(resolve(dir, DAY_FILE), counts);
-
-/** Drops a request for the heartbeat; written atomically under a unique name, so two sessions never collide. */
-export const dropRequest = (name: string, verb: RequestVerb, at: string, dir: string = FOLDERS.RESPONSIBILITY_STATE): string => {
-  if (!NAME_PATTERN.test(name)) {
-    throw new Error(`not a responsibility name: ${name}`);
-  }
-  const file = resolve(dir, REQUESTS, `${name}.${verb}.${at.replace(/[^0-9]/g, '')}.json`);
-  writeJsonAtomic(file, { name, verb, at });
-  return file;
-};
-
-/** Pending requests, oldest first. Unreadable or foreign files are left alone. */
-export const readRequests = (dir: string = FOLDERS.RESPONSIBILITY_STATE): Request[] => {
-  const folder = resolve(dir, REQUESTS);
-  if (!existsSync(folder)) {
-    return [];
-  }
-  return readdirSync(folder)
-    .filter((entry) => entry.endsWith('.json'))
-    .map((entry) => ({ entry, raw: readJson(resolve(folder, entry)) }))
-    .flatMap(({ entry, raw }) => {
-      const verb = isRecord(raw) ? Object.values(REQUEST_VERB).find((value) => value === raw.verb) : undefined;
-      return isRecord(raw) && verb && typeof raw.name === 'string' && NAME_PATTERN.test(raw.name) && typeof raw.at === 'string'
-        ? [{ name: raw.name, verb, at: raw.at, file: resolve(folder, entry) }]
-        : [];
-    })
-    .sort((first, second) => first.at.localeCompare(second.at));
-};
-
-export const clearRequest = (request: Request): void => rmSync(request.file, { force: true });
+/** Changes one job's state under the book's lock; returns its new state. */
+export const updateJob = (
+  name: string,
+  change: (state: ResponsibilityState) => ResponsibilityState,
+  path: string = FILES.JOBS
+): ResponsibilityState =>
+  updateBook((book) => {
+    const next = change(jobOf(book, name));
+    return { next: withJob(book, name, next), result: next };
+  }, path);

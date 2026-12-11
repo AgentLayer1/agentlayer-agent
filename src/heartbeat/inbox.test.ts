@@ -1,0 +1,181 @@
+import { afterAll, describe, expect, spyOn, test } from 'bun:test';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { FILES, FOLDERS } from '@/config';
+import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
+import { runHeartbeatCommand } from './command';
+import { consumeEvents, emitEvent, EVENT_MAX_BYTES, readInbox, type HeartbeatEvent } from './inbox';
+
+const base = mkdtempSync(join(tmpdir(), 'heartbeat-inbox-'));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
+
+const inboxIn = (name: string): string => mkdtempSync(join(base, `${name}-`));
+
+const EVENT: HeartbeatEvent = {
+  v: 1,
+  id: 'gh-8f3a',
+  kind: 'github.pull_request.review_requested',
+  source: 'github-webhook',
+  at: '2026-12-11T12:00:00Z',
+  job: 'pr-reviews',
+  data: { repo: 'acme/web', number: 412, draft: false, label: null }
+};
+
+const drop = (folder: string, name: string, content: string, mtime?: Date): void => {
+  writeFileSync(join(folder, name), content);
+  if (mtime) {
+    utimesSync(join(folder, name), mtime, mtime);
+  }
+};
+
+describe('the inbox', () => {
+  test('an event written in reads back whole, leaving nothing staged', () => {
+    const inbox = inboxIn('round-trip');
+    const file = emitEvent(EVENT, inbox);
+    expect(file).toBe(join(inbox, 'gh-8f3a.json'));
+    expect(readInbox({ limit: 10, folder: inbox })).toEqual([{ event: EVENT, file }]);
+    expect(readdirSync(join(inbox, '.tmp'))).toEqual([]);
+  });
+
+  test('an event that breaks the contract is never written', () => {
+    const inbox = inboxIn('refused');
+    expect(() => emitEvent({ ...EVENT, kind: 'GitHub.Push' }, inbox)).toThrow('not a heartbeat event: kind');
+    expect(() => emitEvent({ ...EVENT, data: { body: 'x'.repeat(EVENT_MAX_BYTES) } }, inbox)).toThrow('over 64 KB');
+    expect(readdirSync(inbox).filter((name) => name.endsWith('.json'))).toEqual([]);
+  });
+
+  test('each invalid file moves to rejected/ with its reason beside it, and the valid ones still come through', () => {
+    const inbox = inboxIn('invalid');
+    const valid = JSON.stringify(EVENT);
+    const bad: Record<string, string> = {
+      'not-json.json': '{ "v": 1,',
+      'too-big.json': JSON.stringify({ ...EVENT, id: 'too-big', pad: 'x'.repeat(EVENT_MAX_BYTES) }),
+      'version.json': JSON.stringify({ ...EVENT, id: 'version', v: 2 }),
+      'bad-id.json': JSON.stringify({ ...EVENT, id: 'has a space' }),
+      'bad-kind.json': JSON.stringify({ ...EVENT, id: 'bad-kind', kind: 'GitHub.Push' }),
+      'no-source.json': JSON.stringify({ ...EVENT, id: 'no-source', source: undefined }),
+      'nested.json': JSON.stringify({ ...EVENT, id: 'nested', data: { pr: { number: 412 } } }),
+      'list.json': JSON.stringify([EVENT])
+    };
+    Object.entries(bad).forEach(([name, content]) => drop(inbox, name, content));
+    drop(inbox, 'good.json', valid);
+    expect(readInbox({ limit: 10, folder: inbox }).map(({ event }) => event.id)).toEqual(['gh-8f3a']);
+    const reasons = Object.fromEntries(
+      Object.keys(bad).map((name) => [
+        name,
+        readFileSync(join(inbox, 'rejected', `${name}.reason.txt`), 'utf-8').trim()
+      ])
+    );
+    expect(reasons).toEqual({
+      'not-json.json': 'not JSON',
+      'too-big.json': 'over 64 KB',
+      'version.json': 'v: must be 1',
+      'bad-id.json': 'id: 1 to 128 of A-Z a-z 0-9 . _ : -',
+      'bad-kind.json': 'kind: 1 to 128 of a-z 0-9 . _ : -',
+      'no-source.json': 'missing: source',
+      'nested.json': 'data: a flat object of strings, numbers, booleans or null',
+      'list.json': 'not a JSON object'
+    });
+    expect(
+      Object.keys(bad).every((name) => existsSync(join(inbox, 'rejected', name)) && !existsSync(join(inbox, name)))
+    ).toBe(true);
+    expect(readInbox({ limit: 10, folder: inbox }).map(({ event }) => event.id)).toEqual(['gh-8f3a']);
+  });
+
+  test('a file still being written under .tmp/ is never read', () => {
+    const inbox = inboxIn('staged');
+    mkdirSync(join(inbox, '.tmp'));
+    drop(join(inbox, '.tmp'), 'half.json', JSON.stringify(EVENT));
+    expect(readInbox({ limit: 10, folder: inbox })).toEqual([]);
+    expect(existsSync(join(inbox, '.tmp', 'half.json'))).toBe(true);
+  });
+
+  test('takes at most the limit, oldest first, and a consumed event is gone for the next read', () => {
+    const inbox = inboxIn('limit');
+    const at = (minutes: number): Date => new Date(Date.UTC(2026, 11, 11, 12, minutes));
+    drop(inbox, 'c.json', JSON.stringify({ ...EVENT, id: 'c' }), at(1));
+    drop(inbox, 'a.json', JSON.stringify({ ...EVENT, id: 'a' }), at(3));
+    drop(inbox, 'b.json', JSON.stringify({ ...EVENT, id: 'b' }), at(2));
+    const first = readInbox({ limit: 2, folder: inbox });
+    expect(first.map(({ event }) => event.id)).toEqual(['c', 'b']);
+    consumeEvents(first);
+    expect(readInbox({ limit: 2, folder: inbox }).map(({ event }) => event.id)).toEqual(['a']);
+  });
+});
+
+describe('heartbeat emit', () => {
+  const preload = process.env.AGENT_HOME;
+  const homeOf = (upgraded: boolean): string => {
+    const home = mkdtempSync(join(base, 'home-'));
+    mkdirSync(join(home, RUNTIME_DIR), { recursive: true });
+    writeFileSync(join(home, RUNTIME_DIR, HOME_MARKER_FILES[0]), JSON.stringify({ plugin: pluginName() }));
+    process.env.AGENT_HOME = home;
+    if (upgraded) {
+      mkdirSync(join(home, RUNTIME_DIR, 'ledger'), { recursive: true });
+      writeFileSync(FILES.LAYOUT, '{"layout":2}\n');
+    }
+    return home;
+  };
+  const said = (stream: 'log' | 'error', args: readonly string[]): { code: number; lines: string[] } => {
+    const spy = spyOn(console, stream).mockImplementation(() => {});
+    try {
+      const code = runHeartbeatCommand('emit', args);
+      return { code: typeof code === 'number' ? code : -1, lines: spy.mock.calls.map(([line]) => String(line)) };
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  test('writes one valid event from the command line', () => {
+    try {
+      homeOf(true);
+      const { code } = said('log', ['github.push', '--job=pr-reviews', '--data', 'repo=acme/web', 'number=412']);
+      expect(code).toBe(0);
+      const [entry] = readInbox({ limit: 10 });
+      expect(entry?.event).toMatchObject({
+        v: 1,
+        kind: 'github.push',
+        source: 'cli',
+        job: 'pr-reviews',
+        data: { repo: 'acme/web', number: '412' }
+      });
+      expect(entry?.event.id).toStartWith('cli-');
+      expect(Number.isFinite(Date.parse(entry?.event.at ?? ''))).toBe(true);
+    } finally {
+      process.env.AGENT_HOME = preload;
+    }
+  });
+
+  test('refuses a bad kind or a stray --data, writing nothing', () => {
+    try {
+      homeOf(true);
+      expect(said('error', ['Not.A.Kind']).code).toBe(1);
+      expect(said('error', ['wake', '--data', 'oops']).lines[0]).toStartWith('--data takes key=value');
+      expect(readInbox({ limit: 10 })).toEqual([]);
+    } finally {
+      process.env.AGENT_HOME = preload;
+    }
+  });
+
+  test('refuses on a home still on the old layout, saying to upgrade', () => {
+    try {
+      homeOf(false);
+      const { code, lines } = said('error', ['wake']);
+      expect(code).toBe(1);
+      expect(lines).toEqual([`This home's state is on the old layout; run /${pluginName()}:upgrade first.`]);
+      expect(existsSync(FOLDERS.INBOX)).toBe(false);
+    } finally {
+      process.env.AGENT_HOME = preload;
+    }
+  });
+});

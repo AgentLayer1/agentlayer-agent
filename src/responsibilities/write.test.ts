@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { readState, writeState } from '@/responsibilities/ledger';
+import { jobOf, readBook, updateJob } from '@/responsibilities/ledger';
 import { loadOne, type Roots } from '@/responsibilities/load';
 import { EMPTY_STATE } from '@/responsibilities/rules';
 import { asProposed, setStatus, writeHome } from '@/responsibilities/write';
@@ -63,14 +63,15 @@ describe('a job paused a week past its review', () => {
     writeHome(roots, 'my-prs', { set: NEW_JOB, body: 'Run the sweep.' }, NOW);
     writeHome(roots, 'my-prs', { set: { status: 'active', review: '2026-12-20' } }, NOW);
     writeHome(roots, 'my-prs', { set: { status: 'paused' } }, NOW);
-    writeState('my-prs', { ...EMPTY_STATE, state: 'needs-you', needs: 'paused: its review was due', lastLine: 'paused: its review was due' });
+    updateJob('my-prs', () => ({ ...EMPTY_STATE, state: 'needs-you', needs: 'paused: its review was due', lastLine: 'paused: its review was due' }));
     const late = new Date('2027-01-05T01:00:00Z');
     const refused = writeHome(roots, 'my-prs', { set: { status: 'active' } }, late);
     expect(refused.ok ? null : refused.errors).toEqual(['review: 2026-12-20 is over a week past; set a new review date to switch it on']);
     expect(writeHome(roots, 'my-prs', { set: { status: 'active', review: '2027-02-01' } }, late).ok).toBe(true);
-    expect(readState('my-prs')).toMatchObject({ state: 'idle' });
-    expect(readState('my-prs').needs).toBeUndefined();
-    expect(readState('my-prs').lastLine).toBeUndefined();
+    const state = jobOf(readBook(), 'my-prs');
+    expect(state).toMatchObject({ state: 'idle' });
+    expect(state.needs).toBeUndefined();
+    expect(state.lastLine).toBeUndefined();
   });
 });
 

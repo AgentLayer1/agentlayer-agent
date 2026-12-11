@@ -102,7 +102,7 @@ Groups:
   compile                           Knowledge-compile state (synthesis runs in Claude Code, not here)
   knowledge                         Wiki maintenance (lint)
   notices                           What to nudge the operator about (upgrade, sync) as JSON; \`notices record <id> --outcome=acted|snoozed\` logs what they did
-  heartbeat                         The session that keeps the home's work coming: status, bind, release, off
+  heartbeat                         The session that keeps the home's work coming: status, bind, release, off, emit
   messages                          What the agent surfaced on its own, proposals and notes alike: decide
   notes                             What the agent found and sent on its own, at most three a day: list
   proposals                         Sessions the agent proposes: list
@@ -245,6 +245,8 @@ Heartbeat commands:
   heartbeat off                     No heartbeat
   heartbeat brief --kind=refresh    The whole task of the agent a brain refresh runs in, as JSON
   heartbeat cards                   The brain's own proposals after a refresh: a stale full sync and the one tidy-up
+  heartbeat emit <kind> [--job=<name>] [--data key=value ...]
+                                    Put an event in the heartbeat's inbox (.state/inbox/): a job whose on: matches the kind, or the one --job names, runs
 
 Database commands:
   database list                     List configured AGENT_DB_<NAME> connections (name + host/db, never credentials)

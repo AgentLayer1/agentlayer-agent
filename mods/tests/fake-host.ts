@@ -360,8 +360,8 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   on('session.info', () => ({ value: { transcriptPath: host.transcriptPath } }));
   // This conversation's own transcript and a subagent folder ride along, as in a real project folder.
   on('fs.list', (_$, e) => {
-    if (e.path.endsWith('/.state/responsibilities')) {
-      return { value: [{ name: 'tasks.json', kind: 'file' as const, size: 1, mtimeMs: host.ledgerChangedAt ?? 0, isLink: false }] };
+    if (e.path.endsWith('/.state/ledger')) {
+      return { value: [{ name: 'jobs.json', kind: 'file' as const, size: 1, mtimeMs: host.ledgerChangedAt ?? 0, isLink: false }] };
     }
     if (e.path.endsWith('/extensions/responsibilities')) {
       return { value: [{ name: 'my-prs.md', kind: 'file' as const, size: 1, mtimeMs: host.jobsChangedAt ?? 0, isLink: false }] };

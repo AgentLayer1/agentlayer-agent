@@ -13,6 +13,12 @@ afterAll(() => homes.forEach((home) => rmSync(home, { recursive: true, force: tr
 
 const proposal = (id: string, title: string) => ({ id, title, state: 'waiting' });
 
+const TODAY = new Date().toISOString().slice(0, 10);
+
+const jobState = (fields: Record<string, unknown> = {}) => ({ state: 'idle', runsToday: 1, history: [], lastLine: 'quiet: nothing owed', ...fields });
+
+const REQUEST = '.state/responsibilities/requests/pr-replies.run.20261211040000000.json';
+
 const backupFolders = Array.from({ length: 12 }, (_, i) => `.state/updates/1.3.${i}-to-1.3.${i + 1}-2026120${i % 10}-0900${String(i).padStart(2, '0')}/AGENTS.md`);
 
 const OLD_HOME: Record<string, string> = {
@@ -25,7 +31,9 @@ const OLD_HOME: Record<string, string> = {
   '.state/appstore/123.json': '{}',
   '.state/work.json': '{}',
   '.state/responsibilities/_roots.json': '{}',
-  '.state/responsibilities/pr-replies.json': '{"state":"idle"}',
+  '.state/responsibilities/pr-replies.json': JSON.stringify(jobState()),
+  '.state/responsibilities/_day.json': JSON.stringify({ day: TODAY, runs: 3, notifications: 1 }),
+  [REQUEST]: JSON.stringify({ name: 'pr-replies', verb: 'run', at: '2026-12-11T04:00:00.000Z' }),
   '.state/responsibilities/roots.json': '{}',
   '.state/responsibilities/day.json': '{}',
   '.state/responsibilities/scratch/pr-replies/brief.md': 'brief\n',
@@ -89,7 +97,7 @@ describe('1.4.0 migration', () => {
     const { code, report } = run(home);
     expect(code).toBe(0);
     expect(report.ok).toBe(true);
-    expect(report.merged).toHaveLength(3);
+    expect(report.merged).toHaveLength(5);
     expect(report.conflicts).toEqual([]);
 
     expect(json(home, '.state/ledger/proposals.json')).toEqual({ proposals: [proposal('p-1', 'Reply to Ada')] });
@@ -125,7 +133,14 @@ describe('1.4.0 migration', () => {
     expect(read(home, '.state/live/prompts/p-1.prompt')).toBe('fresh prompt\n');
     expect(has(home, '.state/live/prompts/p-0.prompt')).toBe(false);
 
-    expect(read(home, '.state/responsibilities/pr-replies.json')).toBe('{"state":"idle"}');
+    expect(json(home, '.state/ledger/jobs.json')).toEqual({
+      day: { day: TODAY, runs: 3, notifications: 1 },
+      jobs: { 'pr-replies': jobState() },
+      events: []
+    });
+    expect(has(home, '.state/responsibilities')).toBe(false);
+    const [event] = readdirSync(join(home, '.state', 'inbox')).filter((name) => name.endsWith('.json'));
+    expect(json(home, `.state/inbox/${event}`)).toMatchObject({ v: 1, kind: 'run', source: 'upgrade', job: 'pr-replies', at: '2026-12-11T04:00:00.000Z' });
     expect(read(home, '.state/review.json')).toBe('{}');
     expect(read(home, '.state/cadence.json')).toBe('{"sync":"2026-12-01"}');
     expect(report.pruned).toEqual([]);
@@ -139,10 +154,73 @@ describe('1.4.0 migration', () => {
     const home = makeHome(OLD_HOME);
     run(home);
     const before = updates(home);
+    const book = read(home, '.state/ledger/jobs.json');
+    const inbox = readdirSync(join(home, '.state', 'inbox'));
     const { code, report } = run(home);
     expect(code).toBe(0);
     expect(report).toMatchObject({ ok: true, merged: [], moved: [], deleted: [], pruned: [], conflicts: [] });
     expect(updates(home)).toEqual(before);
+    expect(read(home, '.state/ledger/jobs.json')).toBe(book);
+    expect(readdirSync(join(home, '.state', 'inbox'))).toEqual(inbox);
+  });
+
+  test("job files fold into the book, an entry already there winning; a stale day is dropped and an unreadable file stays", () => {
+    const home = makeHome({
+      ...OLD_HOME,
+      '.state/responsibilities/my-prs.json': JSON.stringify(jobState({ lastLine: 'old' })),
+      '.state/responsibilities/broken.json': '{"state":"sleeping"}',
+      '.state/responsibilities/_day.json': JSON.stringify({ day: '2026-01-01', runs: 9, notifications: 9 }),
+      '.state/ledger/jobs.json': JSON.stringify({ day: { day: '', runs: 0, notifications: 0 }, jobs: { 'my-prs': jobState({ lastLine: 'new' }) }, events: [] })
+    });
+    const { code, report } = run(home);
+    expect(code).toBe(0);
+    const book = json(home, '.state/ledger/jobs.json');
+    expect(book).toEqual({
+      day: { day: '', runs: 0, notifications: 0 },
+      jobs: { 'my-prs': jobState({ lastLine: 'new' }), 'pr-replies': jobState() },
+      events: []
+    });
+    expect(report.conflicts).toEqual([
+      '.state/responsibilities/broken.json: not a job\'s state; left in place',
+      "jobs.json: my-prs (kept the ledger's copy)"
+    ]);
+    expect(report.deleted).toContain('.state/responsibilities/_day.json');
+    expect(readdirSync(join(home, '.state', 'responsibilities'))).toEqual(['broken.json']);
+  });
+
+  test('a job still running refuses the upgrade, changing nothing; with cutOffRunning it folds as idle, cut off', () => {
+    const files = { ...OLD_HOME, '.state/responsibilities/pr-replies.json': JSON.stringify(jobState({ state: 'running', since: '2026-12-11T04:00:00.000Z' })) };
+    const refused = makeHome(files);
+    const { code, report } = run(refused);
+    expect(code).not.toBe(0);
+    expect(report.ok).toBe(false);
+    expect(report.error).toContain('pr-replies');
+    expect(read(refused, '.state/proposals.json')).toBe(OLD_HOME['.state/proposals.json']);
+    expect(read(refused, '.state/responsibilities/pr-replies.json')).toBe(files['.state/responsibilities/pr-replies.json']);
+    expect(has(refused, '.state/ledger')).toBe(false);
+    expect(updates(refused)).toHaveLength(13);
+
+    const cut = makeHome(files);
+    expect(run(cut, { cutOffRunning: true }).code).toBe(0);
+    const book = json(cut, '.state/ledger/jobs.json');
+    expect(book).toMatchObject({ jobs: { 'pr-replies': { state: 'idle', lastLine: 'error: cut off by the 1.4.0 upgrade' } } });
+    expect(JSON.stringify(book)).not.toContain('since');
+  });
+
+  test('each pending Run now becomes one inbox event for its job, and a malformed request stays put', () => {
+    const home = makeHome({
+      ...OLD_HOME,
+      '.state/responsibilities/requests/reviews.run.20261211050000000.json': JSON.stringify({ name: 'reviews', verb: 'run', at: '2026-12-11T05:00:00.000Z' }),
+      '.state/responsibilities/requests/odd.json': JSON.stringify({ name: '../x', verb: 'run', at: 'now' })
+    });
+    const { report } = run(home);
+    const events = readdirSync(join(home, '.state', 'inbox'))
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => json(home, `.state/inbox/${name}`));
+    const jobs = events.map((event) => (typeof event === 'object' && event !== null && 'job' in event ? String(event.job) : ''));
+    expect(jobs.sort()).toEqual(['pr-replies', 'reviews']);
+    expect(has(home, REQUEST)).toBe(false);
+    expect(report.conflicts).toEqual(['.state/responsibilities/requests/odd.json: not a Run now request; left in place']);
   });
 
   test('a deck at both paths merges by id, the ledger winning, and the old path then holds the marker', () => {

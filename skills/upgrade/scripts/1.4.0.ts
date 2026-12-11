@@ -5,12 +5,14 @@
  *
  * Steps run in order; each is idempotent, so a re-run after a failure finishes the job. `ledger/layout.json` is written
  * last, as the commit marker. A merged root deck is replaced by one line of text, so a session still on old code fails
- * loudly at its next write instead of starting a second deck. `AGENT_UPGRADE_OPTIONS` may carry `pruneBackups: true`.
+ * loudly at its next write instead of starting a second deck. The old per-job files fold into the job book
+ * (`ledger/jobs.json`) and pending Run now requests become inbox events. A job still running refuses the upgrade, changing
+ * nothing, unless `AGENT_UPGRADE_OPTIONS` carries `cutOffRunning: true`; it may also carry `pruneBackups: true`.
  *
  * Run by the upgrade skill via `run_upgrade`. Contract: prints a single-line JSON report as its LAST stdout line; exits
  * non-zero on failure.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   appendFileSync,
   cpSync,
@@ -23,7 +25,12 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
+import { emitEvent } from '../../../src/heartbeat/inbox';
+import { isJobState, updateBook, withJob, type DayCounts } from '../../../src/responsibilities/ledger';
+import { RUN_STATE, type ResponsibilityState } from '../../../src/responsibilities/rules';
+import { NAME_PATTERN } from '../../../src/responsibilities/schema';
+import { todayDate } from '../../../src/shared/date';
 import { RUNTIME_DIR, pluginName, recordedPlugin } from '../../../src/shared/naming';
 import { updateJson } from '../../../src/shared/update-json';
 
@@ -35,6 +42,12 @@ const LEDGER = join(STATE, 'ledger');
 const LIVE = join(STATE, 'live');
 const CAPTURE = join(LIVE, 'capture');
 const UPDATES = join(STATE, 'updates');
+const OLD_JOBS = join(STATE, 'responsibilities');
+const OLD_DAY = join(OLD_JOBS, '_day.json');
+const OLD_REQUESTS = join(OLD_JOBS, 'requests');
+const BOOK = join(LEDGER, 'jobs.json');
+const INBOX = join(STATE, 'inbox');
+const CUT_OFF_LINE = `error: cut off by the ${VERSION} upgrade`;
 const SYNC_LIVE_MS = 60 * 60_000;
 const PROMPT_KEEP_MS = 24 * 60 * 60_000;
 const BACKUPS_KEPT = 10;
@@ -43,6 +56,7 @@ const CAPTURE_LOCK_WAIT_MS = 5_000;
 
 interface Options {
   pruneBackups: boolean;
+  cutOffRunning: boolean;
 }
 
 interface Report {
@@ -75,9 +89,9 @@ const sleep = (ms: number): void => {
 const optionsOf = (): Options => {
   try {
     const parsed: unknown = JSON.parse(process.env.AGENT_UPGRADE_OPTIONS || '{}');
-    return { pruneBackups: isRecord(parsed) && parsed.pruneBackups === true };
+    return { pruneBackups: isRecord(parsed) && parsed.pruneBackups === true, cutOffRunning: isRecord(parsed) && parsed.cutOffRunning === true };
   } catch {
-    return { pruneBackups: false };
+    return { pruneBackups: false, cutOffRunning: false };
   }
 };
 
@@ -332,6 +346,93 @@ const pruneBackups: Step = ({ options, backup }) => {
   return { pruned: pruned.map(rel) };
 };
 
+const readJson = (path: string): unknown => {
+  try {
+    return JSON.parse(readFileSync(path, 'utf-8'));
+  } catch {
+    return undefined;
+  }
+};
+
+// The scheduler's own files start with `_`, which no job name can; `roots` and `day` are older junk deleteJunk removes.
+const OLD_JUNK_NAMES = new Set(['roots', 'day']);
+
+const oldJobFiles = (): { name: string; path: string }[] =>
+  entriesOf(OLD_JOBS)
+    .filter((path) => path.endsWith('.json') && statSync(path).isFile())
+    .map((path) => ({ name: basename(path, '.json'), path }))
+    .filter(({ name }) => NAME_PATTERN.test(name) && !OLD_JUNK_NAMES.has(name));
+
+const runningJobs = (): string[] =>
+  oldJobFiles()
+    .filter(({ path }) => {
+      const state = readJson(path);
+      return isJobState(state) && state.state === RUN_STATE.running;
+    })
+    .map(({ name }) => name);
+
+const cutOff = (state: ResponsibilityState): ResponsibilityState => {
+  const { since: _since, ...rest } = state;
+  return { ...rest, state: RUN_STATE.idle, lastLine: CUT_OFF_LINE };
+};
+
+// The day's counts carry over only while they are still today's; another day's read as zero anyway.
+const todaysCounts = (): DayCounts | null => {
+  const day = readJson(OLD_DAY);
+  return isRecord(day) && day.day === todayDate() && typeof day.runs === 'number' && typeof day.notifications === 'number'
+    ? { day: day.day, runs: day.runs, notifications: day.notifications }
+    : null;
+};
+
+// An entry the book already holds was written by new code since, so it wins over the old file.
+const foldJobs: Step = ({ options }) => {
+  const files = oldJobFiles().map((file) => ({ ...file, state: readJson(file.path) }));
+  const folded = files.flatMap(({ name, path, state }) =>
+    isJobState(state) ? [{ name, path, state: options.cutOffRunning && state.state === RUN_STATE.running ? cutOff(state) : state }] : []
+  );
+  const unreadable = files.filter(({ state }) => !isJobState(state)).map(({ path }) => `${rel(path)}: not a job's state; left in place`);
+  const hasDay = existsSync(OLD_DAY);
+  if (folded.length === 0 && !hasDay) {
+    return { conflicts: unreadable };
+  }
+  const carried = todaysCounts();
+  const kept = updateBook((book) => {
+    const withJobs = folded.filter(({ name }) => book.jobs[name] === undefined).reduce((next, { name, state }) => withJob(next, name, state), book);
+    return {
+      next: carried && book.day.day !== carried.day ? { ...withJobs, day: carried } : withJobs,
+      result: folded.filter(({ name }) => book.jobs[name] !== undefined).map(({ name }) => name)
+    };
+  }, BOOK);
+  [...folded.map(({ path }) => path), OLD_DAY].forEach((path) => rmSync(path, { force: true }));
+  return {
+    merged: [...folded.map(({ path }) => `${rel(path)} → ${rel(BOOK)}`), ...(carried ? [`${rel(OLD_DAY)} → ${rel(BOOK)}`] : [])],
+    deleted: hasDay && !carried ? [rel(OLD_DAY)] : [],
+    conflicts: [...unreadable, ...kept.map((name) => `jobs.json: ${name} (kept the ledger's copy)`)]
+  };
+};
+
+// The id comes from the request's own name, so a re-run after a crash rewrites the same event instead of adding one.
+const requestEventId = (path: string): string => `upgrade-${createHash('sha256').update(basename(path)).digest('hex').slice(0, 24)}`;
+
+const requestsToEvents: Step = () => {
+  const requests = entriesOf(OLD_REQUESTS).filter((path) => path.endsWith('.json') && statSync(path).isFile());
+  const report = combine(
+    requests.map((path): Partial<Report> => {
+      const request = readJson(path);
+      if (!isRecord(request) || typeof request.name !== 'string' || !NAME_PATTERN.test(request.name) || request.verb !== 'run') {
+        return { conflicts: [`${rel(path)}: not a Run now request; left in place`] };
+      }
+      const at = typeof request.at === 'string' && Number.isFinite(Date.parse(request.at)) ? new Date(request.at).toISOString() : new Date().toISOString();
+      const event = emitEvent({ v: 1, id: requestEventId(path), kind: 'run', source: 'upgrade', at, job: request.name }, INBOX);
+      rmSync(path);
+      return { moved: [`${rel(path)} → ${rel(event)}`] };
+    })
+  );
+  removeEmptyDirs(OLD_REQUESTS);
+  removeEmptyDirs(OLD_JOBS);
+  return report;
+};
+
 const fromVersion = (): string => {
   try {
     const parsed: unknown = JSON.parse(readFileSync(join(STATE, 'version.json'), 'utf-8'));
@@ -353,7 +454,11 @@ const backUp = (): string => {
     join(STATE, 'conversations'),
     ...entriesOf(STATE).filter((path) => isQueue(relative(STATE, path))),
     join(STATE, 'responsibilities', 'scratch'),
-    join(STATE, 'proposals')
+    join(STATE, 'proposals'),
+    ...oldJobFiles().map(({ path }) => path),
+    OLD_DAY,
+    OLD_REQUESTS,
+    ...(oldJobFiles().length > 0 || existsSync(OLD_DAY) ? [BOOK] : [])
   ].filter((path) => existsSync(path));
   if (sources.length === 0) {
     return '';
@@ -363,7 +468,17 @@ const backUp = (): string => {
   return backup;
 };
 
-const STEPS: readonly Step[] = [mergeDecks, deleteDerived, moveCapture, moveScratch, movePrompts, deleteJunk, pruneBackups];
+const STEPS: readonly Step[] = [
+  mergeDecks,
+  deleteDerived,
+  moveCapture,
+  moveScratch,
+  movePrompts,
+  deleteJunk,
+  foldJobs,
+  requestsToEvents,
+  pruneBackups
+];
 
 const combine = (parts: readonly Partial<Report>[]): Report =>
   parts.reduce<Report>(
@@ -391,7 +506,14 @@ const migrate = (): Report & { backup: string } => {
   if (refused) {
     throw new Error(refused);
   }
-  const run: Run = { options: optionsOf(), backup: backUp() };
+  const options = optionsOf();
+  const running = runningJobs();
+  if (running.length > 0 && !options.cutOffRunning) {
+    throw new Error(
+      `A job is running: ${running.join(', ')}. Run the upgrade again once it ends, or with cutOffRunning to stop it now.`
+    );
+  }
+  const run: Run = { options, backup: backUp() };
   const report = STEPS.reduce<Report>((done, step) => combine([done, step(run)]), EMPTY);
   writeLayout();
   return { ...report, backup: run.backup ? rel(run.backup) : '' };

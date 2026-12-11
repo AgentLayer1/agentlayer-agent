@@ -1,61 +1,102 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { clearRequest, dropRequest, readDay, readRequests, readState, writeDay, writeState } from '@/responsibilities/ledger';
+import {
+  EMPTY_BOOK,
+  EVENTS_KEPT,
+  dayOf,
+  jobOf,
+  parseBook,
+  readBook,
+  updateBook,
+  updateJob
+} from '@/responsibilities/ledger';
 import { EMPTY_STATE } from '@/responsibilities/rules';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
-const dir = mkdtempSync(join(tmpdir(), 'responsibility-ledger-'));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const base = mkdtempSync(join(tmpdir(), 'job-book-'));
+afterAll(() => rmSync(base, { recursive: true, force: true }));
 
-describe('state files', () => {
-  test('a responsibility with no file reads as the empty state', () => {
-    expect(readState('never-ran', dir)).toEqual(EMPTY_STATE);
+const bookIn = (name: string): string => join(mkdtempSync(join(base, `${name}-`)), 'jobs.json');
+
+// Each writer waits for a shared start time, so both run their updates over the same window.
+const writer = (path: string, job: string, count: number, startAt: number): Bun.Subprocess<'ignore', 'pipe', 'pipe'> =>
+  Bun.spawn(
+    [
+      process.execPath,
+      '-e',
+      [
+        `import { updateJob } from ${JSON.stringify(resolve(PLUGIN_SOURCE_ROOT, 'src', 'responsibilities', 'ledger.ts'))};`,
+        `const wait = ${startAt} - Date.now();`,
+        'if (wait > 0) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait); }',
+        `Array.from({ length: ${count} }).forEach(() =>`,
+        `  updateJob(${JSON.stringify(job)}, (state) => ({ ...state, runsToday: state.runsToday + 1 }), ${JSON.stringify(path)})`,
+        ');'
+      ].join('\n')
+    ],
+    {
+      cwd: PLUGIN_SOURCE_ROOT,
+      stdin: 'ignore',
+      stdout: 'pipe',
+      stderr: 'pipe',
+      env: { PATH: dirname(process.execPath), HOME: base, AGENT_HOME: process.env.AGENT_HOME ?? '' }
+    }
+  );
+
+describe('the job book', () => {
+  test('a missing book reads as empty, and every job in it as the empty state', () => {
+    const path = bookIn('missing');
+    expect(readBook(path)).toEqual(EMPTY_BOOK);
+    expect(jobOf(readBook(path), 'never-ran')).toEqual(EMPTY_STATE);
+    expect(dayOf(readBook(path), '2026-12-10')).toEqual({ day: '2026-12-10', runs: 0, notifications: 0 });
   });
 
-  test('round-trips one responsibility without touching another', () => {
-    const state = { ...EMPTY_STATE, state: 'waiting' as const, waitingOn: 'CI on #412', runsToday: 1 };
-    writeState('my-prs', state, dir);
-    expect(readState('my-prs', dir)).toEqual(state);
-    expect(readState('reviews', dir)).toEqual(EMPTY_STATE);
+  test('one job changes without touching another, and the day counts only for its own day', () => {
+    const path = bookIn('two-jobs');
+    updateJob('my-prs', (state) => ({ ...state, state: 'waiting', waitingOn: 'CI on #412' }), path);
+    updateJob('reviews', (state) => ({ ...state, runsToday: 2 }), path);
+    updateBook(
+      (book) => ({ next: { ...book, day: { day: '2026-12-09', runs: 7, notifications: 3 } }, result: undefined }),
+      path
+    );
+    const book = readBook(path);
+    expect(jobOf(book, 'my-prs')).toMatchObject({ state: 'waiting', waitingOn: 'CI on #412' });
+    expect(jobOf(book, 'reviews').runsToday).toBe(2);
+    expect(dayOf(book, '2026-12-10')).toEqual({ day: '2026-12-10', runs: 0, notifications: 0 });
+    expect(dayOf(book, '2026-12-09')).toEqual({ day: '2026-12-09', runs: 7, notifications: 3 });
   });
 
-  test('a corrupt file reads as the empty state rather than throwing', () => {
-    writeFileSync(join(dir, 'corrupt.json'), '{ not json');
-    expect(readState('corrupt', dir)).toEqual(EMPTY_STATE);
+  test('two processes updating different jobs at once keep both changes', async () => {
+    const path = bookIn('interleaved');
+    const count = 50;
+    const startAt = Date.now() + 1_000;
+    const writers = [writer(path, 'my-prs', count, startAt), writer(path, 'reviews', count, startAt)];
+    const codes = await Promise.all(writers.map((proc) => proc.exited));
+    const errors = await Promise.all(writers.map((proc) => new Response(proc.stderr).text()));
+    expect(errors).toEqual(['', '']);
+    expect(codes).toEqual([0, 0]);
+    const book = readBook(path);
+    expect([jobOf(book, 'my-prs').runsToday, jobOf(book, 'reviews').runsToday]).toEqual([count, count]);
+  }, 20_000);
+
+  test('a book that will not parse reads as empty and is never written over', () => {
+    const path = bookIn('corrupt');
+    writeFileSync(path, '{ not json');
+    expect(readBook(path)).toEqual(EMPTY_BOOK);
+    expect(() => updateJob('my-prs', (state) => state, path)).toThrow('is not valid JSON');
+    expect(readFileSync(path, 'utf-8')).toBe('{ not json');
   });
 
-  test('refuses a name that could leave the folder', () => {
-    expect(() => writeState('../escape', EMPTY_STATE, dir)).toThrow('not a responsibility name');
-  });
-});
-
-describe('day counts', () => {
-  test("yesterday's counts read as zero today", () => {
-    writeDay({ day: '2026-12-09', runs: 7, notifications: 3 }, dir);
-    expect(readDay('2026-12-10', dir)).toEqual({ day: '2026-12-10', runs: 0, notifications: 0 });
-    expect(readDay('2026-12-09', dir)).toEqual({ day: '2026-12-09', runs: 7, notifications: 3 });
-  });
-});
-
-describe('requests', () => {
-  test('dropped requests read back oldest first, and clear one at a time', () => {
-    const requests = mkdtempSync(join(tmpdir(), 'responsibility-requests-'));
-    dropRequest('my-prs', 'run', '2026-12-10T09:05:00+08:00', requests);
-    dropRequest('reviews', 'run', '2026-12-10T09:01:00+08:00', requests);
-    const pending = readRequests(requests);
-    expect(pending.map(({ name, verb }) => `${name}.${verb}`)).toEqual(['reviews.run', 'my-prs.run']);
-    clearRequest(pending[0] ?? pending[1]);
-    expect(readRequests(requests).map(({ name }) => name)).toEqual(['my-prs']);
-    rmSync(requests, { recursive: true, force: true });
-  });
-
-  test('a foreign or malformed file in the folder is left out', () => {
-    const requests = mkdtempSync(join(tmpdir(), 'responsibility-requests-'));
-    mkdirSync(join(requests, 'requests'), { recursive: true });
-    writeFileSync(join(requests, 'requests', 'note.json'), '{"name":"../x","verb":"run","at":"now"}');
-    writeFileSync(join(requests, 'requests', 'junk.json'), 'nope');
-    expect(readRequests(requests)).toEqual([]);
-    rmSync(requests, { recursive: true, force: true });
+  test('refuses a name that could leave its entry, and leaves out entries that are not a job state', () => {
+    const path = bookIn('names');
+    expect(() => updateJob('../escape', (state) => state, path)).toThrow('not a responsibility name');
+    const parsed = parseBook({
+      jobs: { 'my-prs': { state: 'idle', runsToday: 0, history: [] }, Bad: EMPTY_STATE, junk: { state: 'sleeping' } },
+      events: Array.from({ length: EVENTS_KEPT + 5 }, (_, i) => `e-${i}`)
+    });
+    expect(Object.keys(parsed.jobs)).toEqual(['my-prs']);
+    expect(parsed.events).toHaveLength(EVENTS_KEPT);
+    expect(parsed.events[0]).toBe('e-5');
   });
 });

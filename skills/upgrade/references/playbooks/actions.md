@@ -99,17 +99,29 @@ one to them with the file and heading it names, and apply their answer by hand. 
 still holds old code — see Step 7's restart ordering; `run_upgrade` is part
 of the server, so a deps/code change means restart **before** the script can run.)
 
-**1.4.0's question** — before `run_upgrade { version: "1.4.0" }`, ask once whether to prune old
-upgrade backups, keeping the newest 10 folders in `.state/updates/`. Count what it would free first,
-so the question carries the numbers:
+**1.4.0's questions** — before `run_upgrade { version: "1.4.0" }`, check whether a job is running
+now: any `.state/responsibilities/<name>.json` whose `state` is `running` (`_day.json` aside).
+
+```bash
+( cd "$DATA_DIR/responsibilities" 2>/dev/null && grep -l '"state": *"running"' -- [a-z0-9]*.json )
+```
+
+If one is, ask "`<name>` is running. Wait for it to end, or cut it off now?". Wait means stop here and
+run the upgrade again once it ends; cut off passes `cutOffRunning: true`, and the job is folded into
+the job book as idle, its last line `error: cut off by the 1.4.0 upgrade`. Without that option a
+running job makes the script answer `ok: false` naming it, having changed nothing.
+
+Then ask once whether to prune old upgrade backups, keeping the newest 10 folders in
+`.state/updates/`. Count what it would free first, so the question carries the numbers:
 
 ```bash
 ( cd "$DATA_DIR/updates" 2>/dev/null && ls -1dt -- */ | tail -n +11 | tr '\n' '\0' | xargs -0 du -sk 2>/dev/null | awk '{ kb += $1; n += 1 } END { printf "%d folders, %.0f MB\n", n, kb / 1024 }' )
 ```
 
 Show it as "Prune N old upgrade backups (M MB), keeping the newest 10?". With nothing past the newest
-10, skip the question. Pass the answer as `options: { pruneBackups: true|false }`. Loose files in
-`updates/` and this run's own backups are never pruned.
+10, skip the question. Pass the answers together as
+`options: { pruneBackups: true|false, cutOffRunning: true|false }`. Loose files in `updates/` and
+this run's own backups are never pruned.
 
 **settings (mandatory)** — merge the named entries into `$HOME_DIR/.claude/settings.json`, except
 an entry naming a path on this machine (an absolute folder, as an older release's code-root action

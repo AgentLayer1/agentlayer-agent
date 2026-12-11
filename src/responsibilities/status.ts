@@ -1,5 +1,4 @@
-import { FOLDERS } from '@/config';
-import { readState } from '@/responsibilities/ledger';
+import { jobOf, readBook, type JobBook } from '@/responsibilities/ledger';
 import { kindOf } from '@/responsibilities/kinds';
 import { loadAll, type Roots } from '@/responsibilities/load';
 import { nextDue } from '@/responsibilities/schedule';
@@ -9,12 +8,12 @@ import { env } from '@/shared/env';
 import { GROUP } from '../../mods/shared/lanes';
 
 /** Every responsibility's card, merged across its layers and joined with its state: the one read every surface uses. */
-export const gatherCards = (roots: Roots, now: Date = new Date(), stateDir: string = FOLDERS.RESPONSIBILITY_STATE): ResponsibilityCard[] => {
+export const gatherCards = (roots: Roots, now: Date = new Date(), book: JobBook = readBook()): ResponsibilityCard[] => {
   const day = todayDate(now);
   return sortCards(
     loadAll(roots).map((loaded) => {
       const name = loaded.kind === 'valid' ? loaded.agreement.name : loaded.name;
-      const state = readState(name, stateDir);
+      const state = jobOf(book, name);
       const due =
         loaded.kind === 'valid' && loaded.agreement.schedule
           ? nextDue(loaded.agreement.schedule, state, now)?.toISOString()

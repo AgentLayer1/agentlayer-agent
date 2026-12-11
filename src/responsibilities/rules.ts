@@ -27,7 +27,7 @@ export interface RunRecord {
   readonly seconds?: number;
 }
 
-/** One responsibility's runtime state, the whole of `.state/responsibilities/<name>.json`. */
+/** One responsibility's runtime state, its entry in the job book (responsibilities/ledger.ts). */
 export interface ResponsibilityState {
   readonly state: RunState;
   readonly since?: string;

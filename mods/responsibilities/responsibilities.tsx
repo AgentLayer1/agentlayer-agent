@@ -103,7 +103,7 @@ async function load($: EngineInterface): Promise<void> {
 async function whatChanged($: EngineInterface): Promise<string> {
   const root = await $.session.root();
   const listed = await Promise.all(
-    ['.state/responsibilities', 'extensions/responsibilities', '.state'].map(async (folder) =>
+    ['.state/ledger', 'extensions/responsibilities', '.state'].map(async (folder) =>
       (await $.fs.list(`${root}/${folder}`).catch(() => []))
         .filter((entry) => folder !== '.state' || entry.name === 'heartbeat.json')
         .map((entry) => `${folder}/${entry.name}:${entry.mtimeMs}`)

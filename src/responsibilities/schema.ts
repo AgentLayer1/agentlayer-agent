@@ -55,6 +55,8 @@ export interface Agreement {
   readonly status: ResponsibilityStatus;
   readonly schedule: string;
   readonly scheduleText: string;
+  /** The inbox event kinds that start it, each exact or a `prefix.*`. */
+  readonly on: readonly string[];
   readonly until?: string;
   readonly review?: string;
   readonly engage: Engage;
@@ -95,6 +97,7 @@ const AGREEMENT_KEYS = [
   'status',
   'schedule',
   'schedule-text',
+  'on',
   'until',
   'review',
   'engage',
@@ -121,6 +124,26 @@ export type Handler = (typeof HANDLER)[keyof typeof HANDLER];
 const BOOKKEEPING_KEYS = ['created', 'updated', 'approved'];
 
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+/** An inbox event's kind: lowercase, dotted (`github.pull_request.review_requested`). */
+export const KIND_PATTERN = /^[a-z0-9_.:-]{1,128}$/;
+const PREFIX_SUFFIX = '.*';
+
+const onProblem = (pattern: string): string | null => {
+  const kind = pattern.endsWith(PREFIX_SUFFIX) ? pattern.slice(0, -PREFIX_SUFFIX.length) : pattern;
+  return KIND_PATTERN.test(kind)
+    ? null
+    : `on: "${pattern}" isn't an event kind (lowercase, dotted: github.pull_request.opened) or a prefix ending in .* (github.pull_request.*)`;
+};
+
+/**
+ * Whether an event of `kind` starts a job whose `on:` lists `patterns`: an exact kind, or a prefix ending in `.*`, which
+ * matches any kind below it but not the prefix itself.
+ */
+export const matchesOn = (patterns: readonly string[], kind: string): boolean =>
+  patterns.some((pattern) => {
+    const prefix = pattern.slice(0, -1);
+    return pattern.endsWith(PREFIX_SUFFIX) ? kind.length > prefix.length && kind.startsWith(prefix) : pattern === kind;
+  });
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/;
 const CRON_FIELD = /^[0-9*,/-]+$/;
 const EVERY = /^every\s+(\d+\s*[mhd])$/i;
@@ -251,6 +274,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const contextText = text(fields, 'context') || RUN_CONTEXT.home;
   const model = text(fields, 'model');
   const schedule = text(fields, 'schedule');
+  const on = list(fields, 'on');
   const until = text(fields, 'until');
   const review = text(fields, 'review');
   const notify = list(fields, 'notify');
@@ -276,7 +300,8 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     text(fields, 'title') ? '' : 'title: required',
     text(fields, 'owns') ? '' : 'owns: required, one sentence saying the outcome owned',
     status ? '' : `status: one of ${Object.values(RESPONSIBILITY_STATUS).join(', ')}`,
-    runnable && !schedule ? 'schedule: required to run' : '',
+    runnable && !schedule && on.length === 0 ? 'schedule: required to run, unless on: lists the events it runs on' : '',
+    ...on.map(onProblem).filter((problem): problem is string => problem !== null),
     schedule ? (scheduleProblem(schedule) ?? '') : '',
     runnable && !text(fields, 'done-when') ? 'done-when: required to run' : '',
     runnable && !body ? 'instructions: the file needs a body saying how to do the job' : '',
@@ -320,6 +345,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       status,
       schedule,
       scheduleText: text(fields, 'schedule-text'),
+      on,
       ...(until ? { until } : {}),
       ...(review ? { review } : {}),
       engage,

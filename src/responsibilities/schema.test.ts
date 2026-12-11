@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { durationMinutes, LAYER, readLayerFile, scheduleProblem, validate, type Fields } from '@/responsibilities/schema';
+import { durationMinutes, LAYER, matchesOn, readLayerFile, scheduleProblem, validate, type Fields } from '@/responsibilities/schema';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,7 +43,7 @@ describe('validate', () => {
 
   test('running needs a schedule, a done-when and instructions; active also needs a review date', () => {
     expect(errorsOf({ title: 't', owns: 'o', status: 'active' }, '')).toEqual([
-      'schedule: required to run',
+      'schedule: required to run, unless on: lists the events it runs on',
       'done-when: required to run',
       'instructions: the file needs a body saying how to do the job',
       'review: required while active (a date to look at it again)'
@@ -75,6 +75,56 @@ describe('validate', () => {
       'timeout: between 1 and 60 minutes',
       'runs-per-day: a whole number of at least 1'
     ]);
+  });
+});
+
+describe('on:', () => {
+  const { schedule: _schedule, ...unscheduled } = ACTIVE;
+
+  test('a job that runs on events needs no schedule, and keeps on: out of its settings', () => {
+    const loaded = validate('my-prs', { ...unscheduled, on: ['github.pull_request.*', 'run'] }, BODY, []);
+    expect(loaded.kind === 'valid' ? [loaded.agreement.on, loaded.agreement.schedule, loaded.agreement.settings] : loaded.errors).toEqual([
+      ['github.pull_request.*', 'run'],
+      '',
+      {}
+    ]);
+  });
+
+  test('a lone kind reads as a list of one, and a job with neither on: nor a schedule still has none to run on', () => {
+    const loaded = validate('my-prs', { ...ACTIVE, on: 'wake' }, BODY, []);
+    expect(loaded.kind === 'valid' ? loaded.agreement.on : []).toEqual(['wake']);
+    expect(errorsOf(unscheduled)).toEqual(['schedule: required to run, unless on: lists the events it runs on']);
+  });
+
+  test('anything but a lowercase dotted kind or a prefix ending in .* is refused by name', () => {
+    expect(errorsOf({ ...ACTIVE, on: ['GitHub.Push', 'github.*.opened', '*', '.*', 'github.pull_request.*'] })).toEqual(
+      ['GitHub.Push', 'github.*.opened', '*', '.*'].map(
+        (pattern) =>
+          `on: "${pattern}" isn't an event kind (lowercase, dotted: github.pull_request.opened) or a prefix ending in .* (github.pull_request.*)`
+      )
+    );
+  });
+});
+
+describe('matchesOn', () => {
+  test('an exact kind matches only itself', () => {
+    expect(matchesOn(['run'], 'run')).toBe(true);
+    expect(matchesOn(['run'], 'runs')).toBe(false);
+    expect(matchesOn(['github.push'], 'github.push.tag')).toBe(false);
+  });
+
+  test('a prefix matches every kind below it, not the prefix itself or a longer word', () => {
+    const patterns = ['github.pull_request.*'];
+    expect(matchesOn(patterns, 'github.pull_request.review_requested')).toBe(true);
+    expect(matchesOn(patterns, 'github.pull_request.opened.draft')).toBe(true);
+    expect(matchesOn(patterns, 'github.pull_request')).toBe(false);
+    expect(matchesOn(patterns, 'github.pull_requests.opened')).toBe(false);
+    expect(matchesOn(patterns, 'github.issue.opened')).toBe(false);
+  });
+
+  test('no patterns match nothing; any one matching is enough', () => {
+    expect(matchesOn([], 'run')).toBe(false);
+    expect(matchesOn(['wake', 'github.*'], 'github.push')).toBe(true);
   });
 });
 

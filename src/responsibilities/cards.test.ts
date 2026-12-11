@@ -4,6 +4,7 @@ import { FOLDERS } from '@/config';
 import { readProposalLedger } from '@/proposals/ledger';
 import { postRoutineCard, routineCard } from '@/responsibilities/cards';
 import { loadAll } from '@/responsibilities/load';
+import { EMPTY_STATE } from '@/responsibilities/rules';
 import { runnerAgents } from '@/responsibilities/runner';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
 
@@ -48,7 +49,7 @@ describe('a card job', () => {
 
   test('runs no agent: the runner registers none for it', () => {
     const loaded = [validate('weekly-goals', CARD_JOB, 'x', [])];
-    expect(runnerAgents(loaded, 'agentlayer', new Set(), '2026-12-14')).toEqual([]);
+    expect(runnerAgents(loaded, 'agentlayer', new Set(), '2026-12-14', () => EMPTY_STATE)).toEqual([]);
   });
 });
 
