@@ -56,7 +56,7 @@ const homeWith = ({ upgraded, tickedAt }: { upgraded: boolean; tickedAt?: Date }
     writeFileSync(FILES.LAYOUT, '{"layout":2}\n');
   }
   if (tickedAt) {
-    writeFileSync(FILES.HEARTBEAT_VIEW, JSON.stringify({ v: 1, tickedAt: tickedAt.toISOString(), today: {}, jobs: {} }));
+    writeFileSync(FILES.HEARTBEAT_VIEW, JSON.stringify({ v: 1, tickedAt: tickedAt.toISOString(), today: {}, jobs: { 'needs-you': [], on: [], off: [] }, running: [], waiting: [], next: [] }));
   }
 };
 
@@ -71,7 +71,7 @@ test('Run now refuses with no heartbeat ticking, as heartbeat emit does, and que
   homeWith({ upgraded: true });
   const refusal = 'No heartbeat is running; start one with /heartbeat, or add the cron line.';
   expect(await quietly('run', ['ada-reviews'], 'error')).toEqual({ code: 1, lines: [refusal] });
-  homeWith({ upgraded: true, tickedAt: new Date(Date.now() - 4 * 60_000) });
+  homeWith({ upgraded: true, tickedAt: new Date(Date.now() - 8 * 60_000) });
   expect(await quietly('run', ['ada-reviews'], 'error')).toEqual({ code: 1, lines: [refusal] });
   expect(readInbox({ limit: 10 })).toEqual([]);
 });

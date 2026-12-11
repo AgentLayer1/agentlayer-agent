@@ -2,8 +2,9 @@
  * The CLI's `statusline`: Claude Code's or Antigravity's status-line JSON in on stdin, the rendered rows out.
  * Runs on every render tick, so it stays clear of the home resolution and settings walk the
  * rest of the CLI does: the folder comes from the payload, the emoji from the launch
- * directory's IDENTITY.md, the branch from one bounded git call, and the palette from Claude
- * Code's theme setting (three small file reads, plus one `defaults` call when it is `auto`).
+ * directory's IDENTITY.md, the branch from one bounded git call, the palette from Claude Code's
+ * theme setting and the heartbeat from its view (small file reads, plus one `defaults` call when
+ * the theme is `auto`).
  * Never fails the host: a payload it cannot read renders nothing and exits 0.
  */
 import { renderStatusLine, type StatusLineHeartbeat, type StatusLinePayload } from '@/statusline/render';
@@ -61,9 +62,11 @@ export const readHeartbeat = (dir: string | undefined): StatusLineHeartbeat | nu
     }
     const runner: unknown = Reflect.get(data, 'runner');
     const beatAt = typeof runner === 'object' && runner !== null ? Reflect.get(runner, 'beatAt') : undefined;
+    const offAt: unknown = Reflect.get(data, 'offAt');
     return {
       tickedAt: String(Reflect.get(data, 'tickedAt')),
       runner: typeof beatAt === 'string' ? { beatAt } : null,
+      ...(typeof offAt === 'string' ? { offAt } : {}),
       waiting: strings(Reflect.get(data, 'waiting'))
     };
   } catch {

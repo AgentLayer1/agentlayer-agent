@@ -12,7 +12,6 @@ const RUNNER_PREFIX = 'resp-';
 export const ENGINE_TOOLS = ['ToolSearch', 'SubagentHandback'];
 
 export interface RunnerAgent {
-  readonly name: string;
   readonly agentName: string;
   readonly description: string;
   readonly prompt: string;
@@ -25,9 +24,6 @@ export interface RunnerAgent {
   readonly writeRoots: readonly string[];
   /** Worktrees its earlier runs made and left, which this run may keep working in. */
   readonly worktrees: readonly string[];
-  /** The heartbeat's own job it is, when it is one: it runs beside a responsibility's run, not instead of it. */
-  readonly handler?: string;
-  readonly timeoutMinutes: number;
 }
 
 const runnerPrompt = (title: string): string =>
@@ -59,7 +55,6 @@ export const runnerAgentOf = (
   );
   const tools = [...new Set([...agreement.tools.map((tool) => engineToolName(tool, plugin, pluginTools)), ...granted, ...ENGINE_TOOLS])];
   return {
-    name: agreement.name,
     agentName: `${RUNNER_PREFIX}${agreement.name}`,
     description: `Responsibility: ${agreement.title}. Started only by the heartbeat; never offered to a model.`,
     prompt: runnerPrompt(agreement.title),
@@ -69,12 +64,9 @@ export const runnerAgentOf = (
     commands: agreement.commands,
     grants: agreement.grants,
     writeRoots: [resolve(FOLDERS.REPORTS, 'responsibilities'), scratchOf(agreement.name), ...agreement.writes.map((path) => resolve(FOLDERS.HOME, path))],
-    worktrees,
-    ...(agreement.handler ? { handler: agreement.handler } : {}),
-    timeoutMinutes: agreement.timeoutMinutes
+    worktrees
   };
 };
-
 
 /** What a run that may propose is told beside its agreement: the sessions open now and the workspaces they sit in. */
 export interface ProposalFeed {

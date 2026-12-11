@@ -1,6 +1,6 @@
 import type { TriggerEvent } from '@/heartbeat/inbox';
 import { DAY_MS, isoMs } from '@/shared/date';
-import { ENGAGE, isRunnable, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
+import { ENGAGE, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
 
 export const OUTCOME = {
   quiet: 'quiet',
@@ -43,9 +43,7 @@ export const SHELL = { none: 'none', declared: 'declared', engine: 'engine' } as
 export type Shell = (typeof SHELL)[keyof typeof SHELL];
 
 /**
- * What the runner's guard holds a run, and every agent it starts, to: its tools; its shell (none, declared prefixes plus
- * read-only git and granted commits, or the engine's own check); where it writes; its grants and worktrees; the private
- * names its outbound calls may not carry; whether its dialogs are answered for it; and the name it proposes under.
+ * What the runner's guard holds a run, and every agent it starts, to.
  */
 export interface Policy {
   readonly tools: readonly string[];
@@ -207,10 +205,10 @@ export const applyRunEnd = (
   };
 };
 
-export const SKIP = { cap: 'cap', homeCap: 'home-cap', notRunnable: 'not-runnable' } as const;
+export const SKIP = { cap: 'cap', homeCap: 'home-cap' } as const;
 export type Skip = (typeof SKIP)[keyof typeof SKIP];
 
-/** Whether a due responsibility may run now: it must be runnable, and under its own and the home's daily caps. */
+/** Whether a due responsibility may run now: under its own and the home's daily caps. */
 export const mayRun = (
   agreement: Agreement,
   current: ResponsibilityState,
@@ -218,9 +216,6 @@ export const mayRun = (
   homeCap: number,
   day: string
 ): { readonly ok: true } | { readonly ok: false; readonly skip: Skip } => {
-  if (!isRunnable(agreement)) {
-    return { ok: false, skip: SKIP.notRunnable };
-  }
   if ((current.day === day ? current.runsToday : 0) >= agreement.runsPerDay) {
     return { ok: false, skip: SKIP.cap };
   }

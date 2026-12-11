@@ -23,6 +23,8 @@ export interface JobBook {
   readonly settleUntil?: string;
   /** When the interval jobs last came due, while the home was in use. */
   readonly wokeAt?: string;
+  /** When the runner was turned off on purpose, until a runner ticks again. */
+  readonly offAt?: string;
 }
 
 export const EVENTS_KEPT = 500;
@@ -64,7 +66,8 @@ export const parseBook = (data: unknown): JobBook => {
     jobs,
     events,
     ...(typeof data.settleUntil === 'string' ? { settleUntil: data.settleUntil } : {}),
-    ...(typeof data.wokeAt === 'string' ? { wokeAt: data.wokeAt } : {})
+    ...(typeof data.wokeAt === 'string' ? { wokeAt: data.wokeAt } : {}),
+    ...(typeof data.offAt === 'string' ? { offAt: data.offAt } : {})
   };
 };
 

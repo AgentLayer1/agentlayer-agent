@@ -128,7 +128,7 @@ describe('heartbeat emit', () => {
   };
   const beating = (tickedAt: Date): void => {
     mkdirSync(dirname(FILES.HEARTBEAT_VIEW), { recursive: true });
-    writeFileSync(FILES.HEARTBEAT_VIEW, JSON.stringify({ v: 1, tickedAt: tickedAt.toISOString(), today: {}, jobs: {} }));
+    writeFileSync(FILES.HEARTBEAT_VIEW, JSON.stringify({ v: 1, tickedAt: tickedAt.toISOString(), today: {}, jobs: { 'needs-you': [], on: [], off: [] }, running: [], waiting: [], next: [] }));
   };
   const said = (stream: 'log' | 'error', args: readonly string[]): { code: number; lines: string[] } => {
     const spy = spyOn(console, stream).mockImplementation(() => {});
@@ -173,12 +173,23 @@ describe('heartbeat emit', () => {
     }
   });
 
-  test('refuses with no heartbeat ticking: none ever, or its last tick over three minutes ago', () => {
+  test("takes an event between an idle runner's five-minute ticks", () => {
+    try {
+      homeOf(true);
+      beating(new Date(Date.now() - 6 * 60_000));
+      expect(said('log', ['wake']).code).toBe(0);
+      expect(readInbox({ limit: 10 })).toHaveLength(1);
+    } finally {
+      process.env.AGENT_HOME = preload;
+    }
+  });
+
+  test('refuses with no heartbeat ticking: none ever, or its last tick over seven minutes ago', () => {
     try {
       homeOf(true);
       const refusal = 'No heartbeat is running; start one with /heartbeat, or add the cron line.';
       expect(said('error', ['wake']).lines).toEqual([refusal]);
-      beating(new Date(Date.now() - 4 * 60_000));
+      beating(new Date(Date.now() - 8 * 60_000));
       expect(said('error', ['wake']).lines).toEqual([refusal]);
       expect(readInbox({ limit: 10 })).toEqual([]);
     } finally {

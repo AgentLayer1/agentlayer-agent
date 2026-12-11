@@ -7,7 +7,7 @@ import { cardOf, type ResponsibilityCard } from '@/responsibilities/view';
 import type { HomeState } from '../entry';
 import type { RecentFile } from '../recent';
 import { parseGoals } from '@/work/goals';
-import { WORK_SCHEMA, type Work, type WorkReport, type WorkTask } from '@/work/model';
+import { type Work, type WorkReport, type WorkTask } from '@/work/model';
 
 export const NOVA_HOME = join('/Users', 'ada', 'Documents', 'Agents', 'Nova');
 export const SCOUT_HOME = join('/Users', 'ada', 'Documents', 'Agents', 'Scout');
@@ -111,7 +111,6 @@ _Foundations: the books closed every month._
  * quiet. The fixture's clock reads 9 Nov 2026, so the due dates cover overdue, tomorrow and later.
  */
 export const NOVA: Work = {
-  schema: WORK_SCHEMA,
   agent: { name: 'Nova', emoji: '🦉', colors: { primary: '#2F7FC1', accent: '#E0664A' } },
   roadmap: 'roadmap.html',
   projects: [
@@ -156,7 +155,6 @@ export const NOVA: Work = {
  * An invented home with no projects or roadmap.
  */
 export const SCOUT: Work = {
-  schema: WORK_SCHEMA,
   agent: { name: 'Scout', emoji: '🐢', colors: { primary: '#C7354B', accent: '#C99A2E' } },
   roadmap: '',
   projects: [],

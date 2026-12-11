@@ -5,7 +5,7 @@ import type { AgentColors } from '../../shared/persona';
 /**
  * The entry format's version. A sidebar shows an entry with another schema as "update this agent".
  */
-export const SCHEMA = 13;
+export const SCHEMA = 14;
 
 export interface TaskItem {
   id: string;
@@ -265,6 +265,10 @@ export interface HeartbeatState {
    */
   waiting: string[];
   next: { job: string; at: string }[];
+  /**
+   * The minutes between the interval's runs while the home is in use: the runner's, else the default a new one takes.
+   */
+  every: number;
 }
 
 /**

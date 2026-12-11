@@ -25,17 +25,13 @@ if [ ! -f "$VERSION_FILE" ]; then
   TODAY=$(date +%Y-%m-%d)
   printf '{\n  "plugin": "%s",\n  "templateVersion": "%s",\n  "initializedAt": "%s",\n  "history": []\n}\n' "$PLUGIN_NAME" "$PLUGIN_VERSION" "$TODAY" > "$VERSION_FILE"
   cp -R "<plugin root>/templates" "$HOME_DIR/.state/template-base"
+  printf '{\n  "layout": 2\n}\n' > "$HOME_DIR/.state/ledger/layout.json"
 fi
 ```
 
 The `template-base` copy is what the next upgrade merges against: it tells a line the operator wrote from the template's own wording.
 
-**Mark the state layout.** `.state/` keeps durable records in `ledger/`, rebuildable files in `cache/` and running state in `live/`; `ledger/layout.json` says the home is on that layout, so an upgrade never moves it again. **Skip the write if the file already exists.**
-
-```bash
-LAYOUT_FILE="$HOME_DIR/.state/ledger/layout.json"
-[ -f "$LAYOUT_FILE" ] || printf '{\n  "layout": 2\n}\n' > "$LAYOUT_FILE"
-```
+The same branch marks the state layout. `.state/` keeps durable records in `ledger/`, rebuildable files in `cache/` and running state in `live/`; `ledger/layout.json` says the home is on that layout, so an upgrade never moves it again. Only a fresh home gets it: re-running init on an older home must leave its layout to the upgrade that moves it.
 
 **Queue the first-session welcome.** Init can't ask what to do first, because the operator relaunches before anything runs. So it leaves a flag the SessionStart hook reads: while `welcome` is `pending`, the first session opens by asking where to start, the roadmap first ([welcome](../welcome.md)), and clears the flag once answered. **Skip the write if the file already exists**, so a re-init of a running home never re-welcomes.
 

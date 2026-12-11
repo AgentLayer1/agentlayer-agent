@@ -153,6 +153,8 @@ describe('1.4.0 migration', () => {
   test('a second run changes nothing', () => {
     const home = makeHome(OLD_HOME);
     run(home);
+    const lock = JSON.stringify({ token: 'tok', session: 's-1', title: 'Ada · main', since: '', beatAt: '', every: 55 });
+    writeFileSync(join(home, '.state', 'live', 'runner.json'), lock);
     const before = updates(home);
     const book = read(home, '.state/ledger/jobs.json');
     const inbox = readdirSync(join(home, '.state', 'inbox'));
@@ -160,6 +162,7 @@ describe('1.4.0 migration', () => {
     expect(code).toBe(0);
     expect(report).toMatchObject({ ok: true, merged: [], moved: [], deleted: [], pruned: [], conflicts: [] });
     expect(updates(home)).toEqual(before);
+    expect(read(home, '.state/live/runner.json')).toBe(lock);
     expect(read(home, '.state/ledger/jobs.json')).toBe(book);
     expect(readdirSync(join(home, '.state', 'inbox'))).toEqual(inbox);
   });
@@ -256,7 +259,35 @@ describe('1.4.0 migration', () => {
     const home = makeHome({ ...OLD_HOME, '.state/sync.lock': '{}' });
     const old = new Date(Date.now() - 2 * 60 * 60_000);
     utimesSync(join(home, '.state', 'sync.lock'), old, old);
-    expect(run(home).code).toBe(0);
+    const { code, report } = run(home);
+    expect(code).toBe(0);
+    expect(report.deleted).toContain('.state/sync.lock');
+    expect(has(home, '.state/sync.lock')).toBe(false);
+  });
+
+  test('a re-run after a crash finds the jobs it folded already in the book, and reports no clash', () => {
+    const home = makeHome({
+      ...OLD_HOME,
+      '.state/ledger/jobs.json': JSON.stringify({ day: { day: TODAY, runs: 3, notifications: 1 }, jobs: { 'pr-replies': jobState() }, events: [] })
+    });
+    const { code, report } = run(home);
+    expect(code).toBe(0);
+    expect(report.conflicts).toEqual([]);
+    expect(report.merged).not.toContain('.state/responsibilities/_day.json → .state/ledger/jobs.json');
+    expect(report.deleted).toContain('.state/responsibilities/_day.json');
+  });
+
+  test('the old review backups are copied into the upgrade backup before they go', () => {
+    const home = makeHome(OLD_HOME);
+    run(home);
+    const backup = updates(home).find((name) => name.startsWith('1.3.1-to-1.4.0-'));
+    expect(read(home, `.state/updates/${backup}/.state/review.json.bak-20261101`)).toBe('{}');
+  });
+
+  test('a capture queue moves by appending, so lines already at the target are kept', () => {
+    const home = makeHome({ ...OLD_HOME, '.state/live/capture/capture-pending.jsonl': '{"sessionId":"new"}\n' });
+    run(home);
+    expect(read(home, '.state/live/capture/capture-pending.jsonl')).toBe('{"sessionId":"new"}\n{"sessionId":"abc"}\n');
   });
 
   test('pruneBackups keeps the newest 10 backup folders and every loose file; without it nothing is pruned', () => {

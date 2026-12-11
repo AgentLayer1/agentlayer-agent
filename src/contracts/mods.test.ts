@@ -94,7 +94,7 @@ describe('mods', () => {
       'extensions/skills/briefing.md',
       'extensions/skills/helper.ts',
       'scripts/run.md',
-      '.state/work.json',
+      '.state/cache/lint.md',
       '.claude/rules/xcode.md'
     ];
     const home = mkdtempSync(join(tmpdir(), 'recent-contract-'));
@@ -148,7 +148,7 @@ const tickedHome = (): { home: string; lock: string } => {
     [`${RUNTIME_DIR}/${HOME_MARKER_FILES[0]}`]: JSON.stringify({ plugin: pluginName() }),
     [`${RUNTIME_DIR}/ledger/layout.json`]: '{"layout":2}\n',
     [`${RUNTIME_DIR}/cache/roots.json`]: JSON.stringify({ at: Date.now(), plugins: [] }),
-    [`${RUNTIME_DIR}/cache/heartbeat.json`]: JSON.stringify({ v: 1, tickedAt: minutesAgo(1), today: {}, jobs: {} }),
+    [`${RUNTIME_DIR}/cache/heartbeat.json`]: JSON.stringify({ v: 1, tickedAt: minutesAgo(1), today: {}, jobs: { 'needs-you': [], on: [], off: [] }, running: [], waiting: [], next: [] }),
     [`${RUNTIME_DIR}/live/runner.json`]: lock,
     [`${RUNTIME_DIR}/ledger/jobs.json`]: JSON.stringify({
       day: { day: '', runs: 0, notifications: 0 },

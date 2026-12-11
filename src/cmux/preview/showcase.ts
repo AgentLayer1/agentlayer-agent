@@ -10,7 +10,7 @@ import type { ProposalLedger } from '@/proposals/ledger';
 import type { HomeState } from '../entry';
 import { parseGoals } from '@/work/goals';
 import { DEFAULT_AGENT_COLORS } from '@/shared/persona';
-import { WORK_SCHEMA, type Work } from '@/work/model';
+import { type Work } from '@/work/model';
 import { changed, closed, NOVA_GOALS, NOVA_HOME, NOVA_RESPONSIBILITIES, NOW, project, proposal, report, SCOUT_HOME, task } from './fixture';
 
 export const OPPI_HOME = join('/Users', 'ada', 'Documents', 'Agents', 'Oppi');
@@ -347,7 +347,6 @@ const pin = (title: string, icon: string, ...path: string[]) => ({ title, icon, 
  * reports across four days, pins, and goals set for this week.
  */
 export const SHOWCASE_OPPI: Work = {
-  schema: WORK_SCHEMA,
   agent: { name: 'Oppi', emoji: agentNamed('Oppi').emoji, colors: DEFAULT_AGENT_COLORS },
   roadmap: 'roadmap.html',
   projects: [
@@ -405,7 +404,6 @@ export const SHOWCASE_OPPI: Work = {
 };
 
 const quietHome = (name: string, projects: Work['projects'], tasks: Work['tasks']): Work => ({
-  schema: WORK_SCHEMA,
   agent: { name, emoji: agentNamed(name).emoji, colors: { primary: '#2F7FC1', accent: '#E0664A' } },
   roadmap: '',
   projects,

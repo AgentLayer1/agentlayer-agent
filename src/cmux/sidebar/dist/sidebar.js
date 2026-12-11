@@ -383,10 +383,13 @@ var manager = ({
 };
 
 // src/cmux/sidebar/data.ts
-var SCHEMA = 13;
+var SCHEMA = 14;
 
 // src/heartbeat/health.ts
-var LIVE_MS = 3 * 60000;
+var MINUTE_MS = 60000;
+var LIVE_MS = 3 * MINUTE_MS;
+var TICK_MAX_MS = 5 * MINUTE_MS;
+var TICK_STALE_MS = TICK_MAX_MS + 2 * MINUTE_MS;
 var HEALTH = { live: "live", stopped: "stopped", off: "off", noRunner: "no-runner" };
 
 // src/cmux/sidebar/scope.ts
@@ -897,7 +900,7 @@ var card = ({ entry, message }) => {
   };
 };
 var heartbeatBody = (entry) => VStack({ spacing: 5, alignment: "leading" }, [
-  Text(`Opens a session in ${entry.name}’s home that keeps the home’s responsibilities running. It wakes now, then every 55 minutes while the home’s other sessions are active: it refreshes the brain when changes build up (at least every 6 hours), proposes the tasks that are due, and scouts for up to three notes a day.`).font(11).color("secondary"),
+  Text(`Opens a session in ${entry.name}’s home that keeps the home’s responsibilities running. It wakes now, then every ${entry.heartbeatState.every} minutes while the home’s other sessions are active: it refreshes the brain when changes build up (at least every 6 hours), proposes the tasks that are due, and scouts for up to three notes a day.`).font(11).color("secondary"),
   HStack({ spacing: 4 }, [
     choiceButton("Start heartbeat", () => openSession(entry, "/heartbeat"), entry.colors?.primary ?? PURPLE),
     Spacer({ minLength: 0 })
@@ -916,7 +919,7 @@ var messagesSection = (scope) => {
     const home = scope();
     return home ? entries.filter((entry) => entry.home === home) : entries;
   });
-  const reachable = computed(() => entries.filter((entry) => heartbeatRoute(entry.heartbeat) !== null).map((entry) => entry.home).join(`
+  const live = computed(() => entries.filter((entry) => shownHealth(entry) === HEALTH.live).map((entry) => entry.home).join(`
 `));
   const waiting = (entry, now) => [
     ...entry.proposals.map((item) => ({ kind: "proposal", item })),
@@ -924,11 +927,11 @@ var messagesSection = (scope) => {
   ].filter(({ item }) => isShown(item.laterUntil, now)).map((message) => ({ entry, message }));
   const cards = computed(() => {
     const now = minute();
-    const live = new Set(reachable().split(`
+    const running = new Set(live().split(`
 `));
     return [
-      ...inScope().filter((entry) => live.has(entry.home)).flatMap((entry) => waiting(entry, now)).toSorted(newestFirst).map(card),
-      ...inScope().filter((entry) => !live.has(entry.home)).flatMap((entry) => [heartbeatCard(entry), ...waiting(entry, now).toSorted(newestFirst).map(card)])
+      ...inScope().filter((entry) => !running.has(entry.home)).map(heartbeatCard),
+      ...inScope().flatMap((entry) => waiting(entry, now)).toSorted(newestFirst).map(card)
     ];
   });
   return {
@@ -1319,7 +1322,8 @@ var plural = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
 var healthWords = (entry, health) => {
   const { stoppedAt, waiting } = entry.heartbeatState;
   if (health === "no-runner") {
-    return `⏸ No runner: ${entry.name}’s heartbeat ticks, but ${waiting.length ? plural(waiting.length, "job") : "work that needs a model"} wait${waiting.length === 1 ? "s" : ""} for a Claude Code tab to run ${waiting.length === 1 ? "it" : "them"}.`;
+    const what = waiting.length === 0 ? "work that needs a model waits" : `${plural(waiting.length, "job")} wait${waiting.length === 1 ? "s" : ""}`;
+    return `⏸ No runner: ${entry.name}’s heartbeat ticks, but ${what} for a Claude Code tab to run ${waiting.length > 1 ? "them" : "it"}.`;
   }
   if (health === "stopped") {
     return `\uD83D\uDC94 ${entry.name}’s heartbeat stopped${stoppedAt ? ` at ${sentAt(stoppedAt)}` : ""}, so none of these run on their own.`;

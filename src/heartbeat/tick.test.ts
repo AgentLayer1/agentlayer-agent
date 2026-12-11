@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
-import { HEALTH, healthOf } from './health';
+import { HEALTH, healthOf, LIVE_MS, TICK_MAX_MS, TICK_STALE_MS } from './health';
 import type { HeartbeatView } from './view';
 
 const base = mkdtempSync(join(tmpdir(), 'heartbeat-tick-'));
@@ -41,7 +41,7 @@ const homeOf = (): string => {
   write(
     home,
     `${RUNTIME_DIR}/cache/heartbeat.json`,
-    JSON.stringify({ v: 1, tickedAt: minutesAgo(1), today: {}, jobs: {} })
+    JSON.stringify({ v: 1, tickedAt: minutesAgo(1), today: {}, jobs: { 'needs-you': [], on: [], off: [] }, running: [], waiting: [], next: [] })
   );
   write(home, 'extensions/responsibilities/weekly-goals.md', '---\nstatus: active\nschedule: "*/15 * * * *"\n---\n');
   write(home, 'extensions/responsibilities/ada-reviews.md', JOB);
@@ -188,6 +188,31 @@ describe('heartbeat tick, from a plain shell', () => {
     expect(onEvent.policy).toBe(onClock.policy);
   }, 60_000);
 
+  test("posts a card only once the book's lease is released, so the deck's lease never waits inside it", async () => {
+    const home = homeOf();
+    const deckLock = join(home, `${RUNTIME_DIR}/ledger/proposals.json.lock`);
+    const bookLock = join(home, `${RUNTIME_DIR}/ledger/jobs.json.lock`);
+    writeFileSync(deckLock, 'held by another writer');
+    const ticking = tickIn(home);
+    const started = Date.now();
+    const sample = async (seen: readonly boolean[]): Promise<readonly boolean[]> => {
+      if (Date.now() - started >= 1_500) {
+        return seen;
+      }
+      await Bun.sleep(20);
+      return sample([...seen, existsSync(bookLock)]);
+    };
+    const samples = await sample([]);
+    rmSync(deckLock);
+    const { code, stderr } = await ticking;
+    expect(code, stderr).toBe(0);
+    expect(samples.filter(Boolean).length, 'the book stayed locked while the deck was held').toBeLessThan(10);
+    expect(JSON.stringify(json(home, `${RUNTIME_DIR}/ledger/proposals.json`))).toContain("Set this week's goals");
+    const book = JSON.stringify(json(home, `${RUNTIME_DIR}/ledger/jobs.json`));
+    expect(book).toContain('"weekly-goals"');
+    expect(book).toContain('Proposed');
+  }, 60_000);
+
   test('refuses a home still on the old layout', async () => {
     const home = homeOf();
     rmSync(join(home, `${RUNTIME_DIR}/ledger/layout.json`));
@@ -203,7 +228,7 @@ describe('heartbeat tick, in process', () => {
     write(home, `${RUNTIME_DIR}/${HOME_MARKER_FILES[0]}`, JSON.stringify({ plugin: pluginName() }));
     write(home, `${RUNTIME_DIR}/ledger/layout.json`, '{"layout":2}\n');
     write(home, `${RUNTIME_DIR}/cache/roots.json`, JSON.stringify({ at: Date.now(), plugins: [] }));
-    write(home, `${RUNTIME_DIR}/cache/heartbeat.json`, JSON.stringify({ v: 1, tickedAt: minutesAgo(10), runner: null, today: {}, jobs: {} }));
+    write(home, `${RUNTIME_DIR}/cache/heartbeat.json`, JSON.stringify({ v: 1, tickedAt: minutesAgo(10), runner: null, today: {}, jobs: { 'needs-you': [], on: [], off: [] }, running: [], waiting: [], next: [] }));
     const saved = process.env.AGENT_HOME;
     process.env.AGENT_HOME = home;
     try {
@@ -222,6 +247,7 @@ describe('heartbeat tick, in process', () => {
 
 describe('healthOf', () => {
   const now = new Date('2026-12-11T12:00:00Z');
+  const ago = (ms: number): string => new Date(now.getTime() - ms).toISOString();
   const viewAt = (tickedAt: string, beatAt: string | null): HeartbeatView => ({
     v: 1,
     tickedAt,
@@ -235,12 +261,30 @@ describe('healthOf', () => {
     inbox: { waiting: 0, rejected: 0 }
   });
 
-  test('off with no view, stopped once the last tick is three minutes old, no runner without a fresh beat, live otherwise', () => {
+  test('off with no view, stopped once the last tick is seven minutes old, no runner without a fresh beat, live otherwise', () => {
     expect(healthOf(null, now)).toBe(HEALTH.off);
     expect(healthOf(viewAt('', null), now), 'a view built before any tick').toBe(HEALTH.off);
-    expect(healthOf(viewAt('2026-12-11T11:56:00Z', '2026-12-11T11:59:00Z'), now)).toBe(HEALTH.stopped);
+    expect(healthOf(viewAt('2026-12-11T11:52:00Z', '2026-12-11T11:59:00Z'), now)).toBe(HEALTH.stopped);
     expect(healthOf(viewAt('2026-12-11T11:59:00Z', null), now)).toBe(HEALTH.noRunner);
     expect(healthOf(viewAt('2026-12-11T11:59:00Z', '2026-12-11T11:50:00Z'), now)).toBe(HEALTH.noRunner);
     expect(healthOf(viewAt('2026-12-11T11:59:00Z', '2026-12-11T11:59:30Z'), now)).toBe(HEALTH.live);
+  });
+
+  test("its own thresholds are LIVE_MS for the runner's beat and TICK_STALE_MS for the last tick", () => {
+    expect(healthOf(viewAt(ago(TICK_STALE_MS), ago(LIVE_MS)), now)).toBe(HEALTH.live);
+    expect(healthOf(viewAt(ago(TICK_STALE_MS + 1), ago(0)), now)).toBe(HEALTH.stopped);
+    expect(healthOf(viewAt(ago(0), ago(LIVE_MS + 1)), now)).toBe(HEALTH.noRunner);
+  });
+
+  test('a runner idling between its five-minute ticks stays live', () => {
+    expect(healthOf(viewAt(ago(TICK_MAX_MS + 59_000), ago(30_000)), now)).toBe(HEALTH.live);
+  });
+
+  test('a runner turned off reads off, not stopped; a tick a minute later, from cron, reads as ticking again', () => {
+    const off = '2026-12-11T11:00:00Z';
+    const released = { ...viewAt('2026-12-11T11:00:05Z', null), offAt: off };
+    expect(healthOf(released, new Date('2026-12-11T11:00:30Z')), 'at once').toBe(HEALTH.off);
+    expect(healthOf(released, now), 'an hour on').toBe(HEALTH.off);
+    expect(healthOf({ ...viewAt('2026-12-11T11:59:00Z', null), offAt: off }, now), 'cron ticks on').toBe(HEALTH.noRunner);
   });
 });

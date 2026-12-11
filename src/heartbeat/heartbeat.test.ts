@@ -66,19 +66,15 @@ test('status --json prints a valid view, built now', async () => {
   expect(Object.keys(view.today).toSorted()).toEqual(['cap', 'notes', 'refreshedAt', 'runs']);
 });
 
-test('no refresh is due while a sync or a refresh runs in another session, and one is due again once it ends', async () => {
+test('a refresh is due for an inbox capture, whatever else runs: the tick weighs a running sync', async () => {
   const cadence = existsSync(FILES.CADENCE) ? readFileSync(FILES.CADENCE, 'utf-8') : null;
   rmSync(FILES.CADENCE, { force: true });
-  // Something to compile, or no refresh is ever due.
   const capture = resolve(FOLDERS.KNOWLEDGE, 'raw', 'inbox', 'heartbeat-test-capture.md');
   mkdirSync(dirname(capture), { recursive: true });
   writeFileSync(capture, '# A thought worth keeping\n');
-  const due = async (): Promise<boolean> => (await refreshNow(new Date())).why !== '';
   try {
     expect(takeSyncLock(SyncKind.Sync).taken).toBe(true);
-    expect(await due()).toBe(false);
-    rmSync(FILES.SYNC_LOCK, { force: true });
-    expect(await due()).toBe(true);
+    expect((await refreshNow(new Date())).why).toBe('1 inbox capture');
   } finally {
     rmSync(capture, { force: true });
     rmSync(FILES.SYNC_LOCK, { force: true });

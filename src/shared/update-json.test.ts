@@ -99,3 +99,11 @@ test('a missing file updates from the empty value, and an update that changes no
   updateJson(path, parseItems, (current) => ({ next: current, result: undefined }));
   expect(readFileSync(path, 'utf-8')).toBe('{"items":["first"]}');
 });
+
+test('an update that changes nothing leaves a file its parser normalises untouched, byte for byte', () => {
+  const path = fileIn('normalised');
+  const raw = '{ "items": ["kept", 7], "addedLater": { "by": "a newer writer" } }\n';
+  writeFileSync(path, raw);
+  updateJson(path, parseItems, (current) => ({ next: current, result: undefined }));
+  expect(readFileSync(path, 'utf-8')).toBe(raw);
+});

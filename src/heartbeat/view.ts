@@ -5,13 +5,14 @@ import { type ResponsibilityCard } from '@/responsibilities/view';
 import type { SessionPlace } from '@/sessions/launch';
 import { isRecord } from '@/shared/json-block';
 import { writeFileAtomic } from '@/shared/utils';
+import { STANDING_OF, STANDINGS, type Group, type Standing } from '../../mods/shared/lanes';
 import { readFileSync } from 'node:fs';
-import { STANDING_OF, type Group, type Standing } from '../../mods/shared/lanes';
+import { resolve } from 'node:path';
 import { HOME_DAILY_RUNS } from './decide';
-import { LIVE_MS } from './health';
+import { beating } from './health';
 
 const NEXT_SHOWN = 5;
-const RECENT_SHOWN = 10;
+const RECENT_SHOWN = 30;
 
 /** Where the runner's tab sits in a launcher: the tab the cmux sidebar's buttons type into. */
 export interface RunnerPlace {
@@ -44,6 +45,8 @@ export interface ViewCard {
 export interface HeartbeatView {
   readonly v: 1;
   readonly tickedAt: string;
+  /** When the runner was turned off on purpose, until a runner ticks again. */
+  readonly offAt?: string;
   readonly runner: { readonly title: string; readonly session: string; readonly beatAt: string } | null;
   readonly running: readonly {
     readonly job: string;
@@ -66,6 +69,8 @@ export interface HeartbeatView {
     readonly at: string;
     readonly outcome: string;
     readonly line: string;
+    /** The run's report, an absolute path. */
+    readonly report?: string;
   }[];
   readonly inbox: { readonly waiting: number; readonly rejected: number };
 }
@@ -80,6 +85,8 @@ export interface ViewInput {
   readonly refreshedAt: string;
   readonly notesSent: number;
   readonly inbox: { readonly waiting: number; readonly rejected: number };
+  /** The folder a run's report path is relative to. */
+  readonly reportsRoot: string;
 }
 
 /** The view of a book and its cards, small enough for a status line to read every few seconds. */
@@ -99,7 +106,13 @@ export const buildView = (input: ViewInput): HeartbeatView => {
   const byStanding = (standing: Standing): ViewCard[] =>
     cards.filter((card) => STANDING_OF[card.group] === standing).map(slim);
   const runs = jobs.flatMap(([job, state]) =>
-    state.history.map((record) => ({ job, at: record.at, outcome: record.outcome, line: record.line }))
+    state.history.map((record) => ({
+      job,
+      at: record.at,
+      outcome: record.outcome,
+      line: record.line,
+      ...(record.report ? { report: resolve(input.reportsRoot, record.report) } : {})
+    }))
   );
   const skips = jobs.flatMap(([job, state]) =>
     state.skipped ? [{ job, at: state.skipped.at, outcome: 'skipped', line: state.skipped.why }] : []
@@ -107,6 +120,7 @@ export const buildView = (input: ViewInput): HeartbeatView => {
   return {
     v: 1,
     tickedAt: input.tickedAt,
+    ...(book.offAt ? { offAt: book.offAt } : {}),
     runner: runner ? { title: runner.title, session: runner.session, beatAt: runner.beatAt } : null,
     running: jobs.flatMap(([job, state]) =>
       state.run
@@ -135,7 +149,11 @@ const isView = (value: unknown): value is HeartbeatView =>
   value.v === 1 &&
   typeof value.tickedAt === 'string' &&
   isRecord(value.today) &&
-  isRecord(value.jobs);
+  isRecord(value.jobs) &&
+  STANDINGS.every((standing) => isRecord(value.jobs) && Array.isArray(value.jobs[standing])) &&
+  Array.isArray(value.running) &&
+  Array.isArray(value.waiting) &&
+  Array.isArray(value.next);
 
 /** The last view a tick wrote, or null when none has (the heartbeat is off) or it can't be read. */
 export const readView = (path: string = FILES.HEARTBEAT_VIEW): HeartbeatView | null => {
@@ -192,5 +210,4 @@ export const runnerTab = (runner: RunnerFile | null): SessionPlace | null => {
 };
 
 /** Whether a runner's beat is fresh enough that it is still there. */
-export const runnerLive = (runner: RunnerFile | null, now: Date): boolean =>
-  runner !== null && now.getTime() - Date.parse(runner.beatAt) <= LIVE_MS;
+export const runnerLive = (runner: RunnerFile | null, now: Date): boolean => runner !== null && beating(runner.beatAt, now);

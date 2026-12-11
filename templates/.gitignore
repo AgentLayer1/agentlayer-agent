@@ -15,7 +15,8 @@ certificates/
 # rolled back, the next blind compile re-ingests everything and corrupts memory), the
 # template baseline (what version this home's files are reconciled to; if lost,
 # upgrade-tracking resets and "are you behind?" breaks), the cadence and self-review
-# watermarks, and the ledger (proposals, notes, notices, jobs.json), without its write locks.
+# watermarks, and the ledger (proposals, notes, notices, jobs.json), without its write locks
+# and the leftovers of a write that died (temp files, stale locks moved aside).
 .state/*
 !.state/knowledge.json
 !.state/version.json
@@ -23,6 +24,8 @@ certificates/
 !.state/review.json
 !.state/ledger/
 .state/ledger/*.lock
+.state/ledger/*.tmp
+.state/ledger/*.lock.*.stale
 
 # finances: statements, receipts, the ledger and the dashboard built from them carry every
 # account number and amount, so they stay on this machine and out of history

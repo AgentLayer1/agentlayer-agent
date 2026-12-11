@@ -124,7 +124,7 @@ const refusal = (): string | null => {
   if (owner !== pluginName()) {
     return `${rel(join(STATE, 'version.json'))} records ${owner ? `"${owner}"` : 'no plugin'}, not ${pluginName()}: this isn't its home.`;
   }
-  const busy = [join(STATE, 'sync.lock'), join(LIVE, 'sync.lock')].find((lock) => {
+  const busy = [OLD_SYNC_LOCK, join(LIVE, 'sync.lock')].find((lock) => {
     const age = ageMs(lock);
     return age !== null && age < SYNC_LIVE_MS;
   });
@@ -211,8 +211,11 @@ const mergeDecks: Step = () =>
     {}
   );
 
+// 1.3 kept a file per session at `live/<host>-<session>.json`; the runner's lock at `live/runner.json` is new, and stays.
+const OLD_SESSION_FILE = /^(claude|codex|antigravity)-.+\.json$/;
+
 const deleteDerived: Step = () => {
-  const oldSessions = entriesOf(LIVE).filter((path) => path.endsWith('.json') && statSync(path).isFile());
+  const oldSessions = entriesOf(LIVE).filter((path) => OLD_SESSION_FILE.test(basename(path)) && statSync(path).isFile());
   const derived = [
     join(STATE, 'lint.md'),
     join(STATE, 'attention'),
@@ -282,15 +285,14 @@ const takeCaptureLock = (folder: string): (() => void) => {
 
 const isQueue = (name: string): boolean => name.startsWith('capture-pending') && name.endsWith('.jsonl');
 
-// A queue already at the target gains the old one's lines; nothing a deferred capture asked for is dropped.
+// Always appended, never renamed over, so a line a new hook writes to the target meanwhile is kept beside the old ones.
 const moveQueue = (source: string): Partial<Report> => {
   const target = join(CAPTURE, relative(STATE, source));
-  if (!existsSync(target)) {
-    return moveFile(source, target);
-  }
+  const existed = existsSync(target);
+  mkdirSync(dirname(target), { recursive: true });
   appendFileSync(target, readFileSync(source));
   rmSync(source);
-  return { moved: [`${rel(source)} → ${rel(target)} (appended)`] };
+  return { moved: [`${rel(source)} → ${rel(target)}${existed ? ' (appended)' : ''}`] };
 };
 
 const moveCapture: Step = () => {
@@ -331,13 +333,19 @@ const endOldBinding: Step = () => {
   return { deleted: [rel(binding)] };
 };
 
+const reviewBackups = (): string[] => entriesOf(STATE).filter((path) => relative(STATE, path).startsWith('review.json.bak-'));
+
+const OLD_SYNC_LOCK = join(STATE, 'sync.lock');
+
 const deleteJunk: Step = () => {
   const config = join(STATE, 'config');
   const junk = [
     join(STATE, 'responsibilities', 'roots.json'),
     join(STATE, 'responsibilities', 'day.json'),
     join(STATE, '.DS_Store'),
-    ...entriesOf(STATE).filter((path) => relative(STATE, path).startsWith('review.json.bak-')),
+    ...reviewBackups(),
+    // `refusal` has already turned away a lock touched within the hour, so one still here is a dead sync's.
+    ...((ageMs(OLD_SYNC_LOCK) ?? 0) >= SYNC_LIVE_MS ? [OLD_SYNC_LOCK] : []),
     ...(existsSync(config) && statSync(config).isDirectory() && readdirSync(config).length === 0 ? [config] : [])
   ].filter((path) => existsSync(path));
   junk.forEach((path) => rmSync(path, { recursive: true, force: true }));
@@ -413,17 +421,21 @@ const foldJobs: Step = () => {
     return { conflicts: unreadable };
   }
   const carried = todaysCounts();
-  const kept = updateBook((book) => {
+  const { kept, dayMerged } = updateBook((book) => {
     const withJobs = folded.filter(({ name }) => book.jobs[name] === undefined).reduce((next, { name, state }) => withJob(next, name, state), book);
+    const dayMerged = carried !== null && book.day.day !== carried.day;
     return {
-      next: carried && book.day.day !== carried.day ? { ...withJobs, day: carried } : withJobs,
-      result: folded.filter(({ name }) => book.jobs[name] !== undefined).map(({ name }) => name)
+      next: dayMerged && carried ? { ...withJobs, day: carried } : withJobs,
+      result: {
+        kept: folded.filter(({ name, state }) => book.jobs[name] !== undefined && !sameJson(book.jobs[name], state)).map(({ name }) => name),
+        dayMerged
+      }
     };
   }, BOOK);
   [...folded.map(({ path }) => path), OLD_DAY].forEach((path) => rmSync(path, { force: true }));
   return {
-    merged: [...folded.map(({ path }) => `${rel(path)} → ${rel(BOOK)}`), ...(carried ? [`${rel(OLD_DAY)} → ${rel(BOOK)}`] : [])],
-    deleted: hasDay && !carried ? [rel(OLD_DAY)] : [],
+    merged: [...folded.map(({ path }) => `${rel(path)} → ${rel(BOOK)}`), ...(dayMerged ? [`${rel(OLD_DAY)} → ${rel(BOOK)}`] : [])],
+    deleted: hasDay && !dayMerged ? [rel(OLD_DAY)] : [],
     conflicts: [...unreadable, ...kept.map((name) => `jobs.json: ${name} (kept the ledger's copy)`)]
   };
 };
@@ -473,6 +485,7 @@ const backUp = (): string => {
     join(STATE, 'responsibilities', 'scratch'),
     join(STATE, 'proposals'),
     ...oldJobFiles().map(({ path }) => path),
+    ...reviewBackups(),
     OLD_DAY,
     OLD_REQUESTS,
     ...(oldJobFiles().length > 0 || existsSync(OLD_DAY) ? [BOOK] : [])

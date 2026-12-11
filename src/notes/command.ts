@@ -1,7 +1,7 @@
 import { CLI_COMMAND } from '@/shared/naming';
 import { agentFor, canScout, homeBrief, readPublic, scoutBrief } from './brief';
 import { nowISO } from '@/shared/date';
-import { notesProblem, readNotes, updateNotes } from './ledger';
+import { notesProblem, readNotes, updateNotes, type NoteLedger } from './ledger';
 import { FILES, FOLDERS } from '@/config';
 import { flagOf } from '@/shared/utils';
 import { existsSync } from 'node:fs';
@@ -58,21 +58,36 @@ export interface NotesBrief {
   readonly prompt: string;
 }
 
-/**
- * Hands out the next scouting run's brief: the scout for a web lens, the home lens agent otherwise. Its lens counts as
- * run whether or not it finds anything.
- */
-export const handOutBrief = (now: Date, workspaces: readonly string[]): NotesBrief => {
+const briefFrom = (ledger: NoteLedger, now: Date, workspaces: readonly string[]): NotesBrief => {
   const known = readPublic();
-  const { ledger, lens } = updateNotes((current) => {
-    const picked = pickLens(lensRecord(current), known && canScout(known.facts) ? LENS_KEYS : HOME_LENS_KEYS);
-    return { next: { ...current, ranAt: { ...current.ranAt, [picked]: nowISO(now) } }, result: { ledger: current, lens: picked } };
-  });
+  const lens = pickLens(lensRecord(ledger), known && canScout(known.facts) ? LENS_KEYS : HOME_LENS_KEYS);
   const web = webLensOf(lens);
   const home = homeLensOf(lens);
   const prompt = web && known ? scoutBrief(known.facts, web, ledger, now) : home ? homeBrief(home, ledger, now, workspaces, rulesFile()) : '';
   return { lens, agent: agentFor(lens), prompt };
 };
+
+const withLensRun = (ledger: NoteLedger, lens: string, now: Date): NoteLedger => ({ ...ledger, ranAt: { ...ledger.ranAt, [lens]: nowISO(now) } });
+
+/**
+ * The next scouting run's brief, as `handOutBrief` gives it, without recording its lens: for a caller holding another
+ * lock, which records it with `recordLens` once that lock is released.
+ */
+export const nextBrief = (now: Date, workspaces: readonly string[]): NotesBrief => briefFrom(readNotes(), now, workspaces);
+
+/** Records `lens` as run at `now`, so the next brief picks another. */
+export const recordLens = (lens: string, now: Date): void =>
+  updateNotes((current) => ({ next: withLensRun(current, lens, now), result: undefined }));
+
+/**
+ * Hands out the next scouting run's brief: the scout for a web lens, the home lens agent otherwise. Its lens counts as
+ * run whether or not it finds anything.
+ */
+export const handOutBrief = (now: Date, workspaces: readonly string[]): NotesBrief =>
+  updateNotes((current) => {
+    const brief = briefFrom(current, now, workspaces);
+    return { next: withLensRun(current, brief.lens, now), result: brief };
+  });
 
 const brief = (args: readonly string[]): number => {
   const problem = notesProblem();

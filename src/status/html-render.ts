@@ -27,14 +27,14 @@ import type { HistoryState } from '@/home/history';
 import { HOUSE_CSS, sideBanner } from '@/shared/house';
 import { escapeHtml, openerAttrs, projectHue } from '@/shared/html';
 import { jsonBlock, serializeJson } from '@/shared/json-block';
-import { RUNTIME_DIR } from '@/shared/naming';
+import { cliFor, RUNTIME_DIR } from '@/shared/naming';
 import { DEFAULT_AGENT_EMOJI } from '@/shared/persona';
 import { THEME_BLOCK } from '@/shared/theme';
 import { issueLabel } from '@/tasks/issue';
 import { daysUntil, dueBucket, goalShelf, toneOf, type DueBucket, type DueTone } from '@/work/due';
 import { orderCategories, reportKind } from '@/reports/kinds';
 import { GROUP, LANE_DETAIL, LANE_ORDER, LANE_TONE, STANDING_LABEL, STANDING_OF, STANDINGS } from '../../mods/shared/lanes';
-import { HEALTH, LIVE_MS } from '@/heartbeat/health';
+import { HEALTH, healthOf } from '@/heartbeat/health';
 import type { LiveSession } from '@/live/live';
 import type { RunRecord } from '@/responsibilities/rules';
 import type { ResponsibilityCard } from '@/responsibilities/view';
@@ -1232,7 +1232,6 @@ const armDetail = (snap: StatusSnapshot, card: ResponsibilityCard): string => {
 };
 
 const heartbeatConfig = (snap: StatusSnapshot): HeartbeatPageConfig => ({
-  liveMs: LIVE_MS,
   health: HEALTH,
   laneOrder: LANE_ORDER,
   laneDetail: LANE_DETAIL,
@@ -1242,7 +1241,8 @@ const heartbeatConfig = (snap: StatusSnapshot): HeartbeatPageConfig => ({
   standingLabel: STANDING_LABEL,
   outcomeTone: OUTCOME_TONE,
   timeZone: snap.runtime.timezone,
-  agent: snap.persona.name
+  agent: snap.persona.name,
+  markdownUrl: snap.markdownUrl
 });
 
 const HEARTBEAT_PANELS = ['now', 'jobs', 'runs'] as const;
@@ -1252,17 +1252,17 @@ const HEARTBEAT_PANELS = ['now', 'jobs', 'runs'] as const;
 const pageHeartbeats = (snap: StatusSnapshot): string => {
   const config = heartbeatConfig(snap);
   const details = Object.fromEntries(snap.responsibilities.map((card) => [card.name, armDetail(snap, card)]));
-  const parts = heartbeatPage(config).parts(snap.heartbeat.view, Date.parse(snap.runtime.generatedAt), details);
+  const parts = heartbeatPage(config, healthOf).parts(snap.heartbeat.view, Date.parse(snap.runtime.generatedAt), details);
   const tabs = subTabs(
     HEARTBEAT_PANELS.map((id) => ({ id, label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`, body: parts[id] }))
   );
   const act = hint(
-    `This page only shows. To act, use the cmux sidebar's buttons, /heartbeat run|pause|resume <job> in a Claude Code tab, ${snap.runtime.pluginName} responsibility run|pause|resume <job> in a terminal, or ask ${snap.persona.name || 'the agent'}.`
+    `This page only shows. To act, use the cmux sidebar's buttons, /heartbeat run|pause|resume <job> in a Claude Code tab, ${cliFor(snap.runtime.home)} responsibility run|pause|resume <job> in a terminal, or ask ${snap.persona.name || 'the agent'}.`
   );
   const script = [
     jsonBlock('heartbeat-data', snap.heartbeat.view, 'HEARTBEAT'),
     jsonBlock('heartbeat-details', details, 'HEARTBEAT_DETAILS'),
-    `<script>window.agentlayerHeartbeatPage = (${String(heartbeatPage)})(${serializeJson(config, 'HEARTBEAT_CONFIG')});</script>`
+    `<script>window.agentlayerHeartbeatPage = (${String(heartbeatPage)})(${serializeJson(config, 'HEARTBEAT_CONFIG')}, ${String(healthOf)});</script>`
   ].join('');
   return page(
     'heartbeats',

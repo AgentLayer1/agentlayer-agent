@@ -101,7 +101,8 @@ const plural = (count: number, one: string): string => `${count} ${one}${count =
 const healthWords = (entry: HomeEntry, health: Exclude<ShownHealth, 'live'>): string => {
   const { stoppedAt, waiting } = entry.heartbeatState;
   if (health === 'no-runner') {
-    return `⏸ No runner: ${entry.name}’s heartbeat ticks, but ${waiting.length ? plural(waiting.length, 'job') : 'work that needs a model'} wait${waiting.length === 1 ? 's' : ''} for a Claude Code tab to run ${waiting.length === 1 ? 'it' : 'them'}.`;
+    const what = waiting.length === 0 ? 'work that needs a model waits' : `${plural(waiting.length, 'job')} wait${waiting.length === 1 ? 's' : ''}`;
+    return `⏸ No runner: ${entry.name}’s heartbeat ticks, but ${what} for a Claude Code tab to run ${waiting.length > 1 ? 'them' : 'it'}.`;
   }
   if (health === 'stopped') {
     return `💔 ${entry.name}’s heartbeat stopped${stoppedAt ? ` at ${sentAt(stoppedAt)}` : ''}, so none of these run on their own.`;

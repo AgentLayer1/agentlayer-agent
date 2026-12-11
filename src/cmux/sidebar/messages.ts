@@ -3,7 +3,8 @@ import { isShown } from '../../messages/choices';
 import { SCHEMA, type HomeEntry, type NoteItem, type ProposalItem } from './data';
 import { clock, dayTitle } from './days';
 import { isoDay } from './due';
-import { heartbeatRoute, typingTarget } from './heartbeat';
+import { HEALTH } from '../../heartbeat/health';
+import { shownHealth, typingTarget } from './heartbeat';
 import type { WorkHint } from './placement';
 import { openSession, placeSession } from './session';
 import { ACCENT, nowMs, ORANGE, PINK, PURPLE, when } from './style';
@@ -187,7 +188,7 @@ const card = ({ entry, message }: Placed): SectionCard => {
 const heartbeatBody = (entry: HomeEntry) =>
   VStack({ spacing: 5, alignment: 'leading' }, [
     Text(
-      `Opens a session in ${entry.name}’s home that keeps the home’s responsibilities running. It wakes now, then every 55 minutes while the home’s other sessions are active: it refreshes the brain when changes build up (at least every 6 hours), proposes the tasks that are due, and scouts for up to three notes a day.`
+      `Opens a session in ${entry.name}’s home that keeps the home’s responsibilities running. It wakes now, then every ${entry.heartbeatState.every} minutes while the home’s other sessions are active: it refreshes the brain when changes build up (at least every 6 hours), proposes the tasks that are due, and scouts for up to three notes a day.`
     )
       .font(11)
       .color('secondary'),
@@ -208,21 +209,21 @@ const newestFirst = (a: Placed, b: Placed) => Date.parse(b.message.item.at) - Da
 /**
  * The Manager's INBOX: the messages the agents surfaced on their own, proposals and notes alike, newest first, those
  * put off with Later hidden until their time. It shows the agent `scope` names, or every joined agent when it names
- * none. Messages a reachable heartbeat can decide come first; each agent without one follows as a card that starts its
- * heartbeat, then its messages. A button types `/message <choice> <id>` into one of that agent's tabs (see
- * `heartbeatActions`).
+ * none. Each agent whose heartbeat isn't live leads with a card that starts it; its messages sort with the rest, since a
+ * button acts without the heartbeat: it types `/message <choice> <id>` into one of that agent's tabs, or copies the CLI's
+ * command (see `heartbeatActions`).
  */
 export const messagesSection = (scope: () => string | undefined): HostSection => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
-  // The list is rebuilt when the minute, the scope or the set of reachable heartbeats changes, never on a clock tick.
+  // The list is rebuilt when the minute, the scope or the set of live heartbeats changes, never on a clock tick.
   const minute = computed(() => Math.floor(nowMs() / 60_000) * 60_000);
   const inScope = computed(() => {
     const home = scope();
     return home ? entries.filter((entry) => entry.home === home) : entries;
   });
-  const reachable = computed(() =>
+  const live = computed(() =>
     entries
-      .filter((entry) => heartbeatRoute(entry.heartbeat) !== null)
+      .filter((entry) => shownHealth(entry) === HEALTH.live)
       .map((entry) => entry.home)
       .join('\n')
   );
@@ -235,16 +236,15 @@ export const messagesSection = (scope: () => string | undefined): HostSection =>
       .map((message) => ({ entry, message }));
   const cards = computed(() => {
     const now = minute();
-    const live = new Set(reachable().split('\n'));
+    const running = new Set(live().split('\n'));
     return [
       ...inScope()
-        .filter((entry) => live.has(entry.home))
+        .filter((entry) => !running.has(entry.home))
+        .map(heartbeatCard),
+      ...inScope()
         .flatMap((entry) => waiting(entry, now))
         .toSorted(newestFirst)
-        .map(card),
-      ...inScope()
-        .filter((entry) => !live.has(entry.home))
-        .flatMap((entry) => [heartbeatCard(entry), ...waiting(entry, now).toSorted(newestFirst).map(card)])
+        .map(card)
     ];
   });
   return {

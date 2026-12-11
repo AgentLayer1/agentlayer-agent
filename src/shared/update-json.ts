@@ -1,10 +1,12 @@
-import { jsonProblem, writeJsonChecked } from '@/shared/utils';
+import { isRecord } from '@/shared/json-block';
+import { invalidJson, writeJsonAtomic } from '@/shared/utils';
 import { randomUUID } from 'node:crypto';
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-// A lease is held for milliseconds, so one untouched this long belongs to a process that died holding it.
-const STALE_MS = 5_000;
+// A lease is held for milliseconds, and never waits on another's longer than WAIT_MS, so one untouched this long belongs to
+// a process that died holding it.
+const STALE_MS = 15_000;
 const WAIT_MS = 2_000;
 const RETRY_MS = 10;
 
@@ -88,6 +90,25 @@ const readText = (path: string): string | null => {
   }
 };
 
+// A missing file reads as undefined; one that isn't a JSON object throws, so it is never written over.
+const readData = (path: string): unknown => {
+  const raw = readText(path);
+  if (raw === null) {
+    return undefined;
+  }
+  const data: unknown = (() => {
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  })();
+  if (!isRecord(data)) {
+    throw new Error(invalidJson(path));
+  }
+  return data;
+};
+
 /**
  * Reads a JSON file, applies `update` to it and writes the result atomically, all under the file's lock, so concurrent
  * writers never lose each other's changes. A missing file parses from `undefined`; one that won't parse is never written.
@@ -102,15 +123,10 @@ export const updateJson = <T, R>(
   mkdirSync(dirname(path), { recursive: true });
   acquire(path, lock, token, Date.now() + WAIT_MS);
   try {
-    const problem = jsonProblem(path);
-    if (problem) {
-      throw new Error(problem);
-    }
-    const raw = readText(path);
-    const data: unknown = raw === null ? undefined : JSON.parse(raw);
-    const { next, result } = update(parse(data));
-    if (JSON.stringify(next) !== JSON.stringify(data)) {
-      writeJsonChecked(path, next);
+    const current = parse(readData(path));
+    const { next, result } = update(current);
+    if (JSON.stringify(next) !== JSON.stringify(current)) {
+      writeJsonAtomic(path, next);
     }
     return result;
   } finally {

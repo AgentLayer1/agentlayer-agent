@@ -132,17 +132,9 @@ export const FOLDERS = {
   get DATA() {
     return dataRoot();
   },
-  /** What can't be rebuilt: the decks, the notices and the layout marker; tracked in git, never deleted. */
-  get LEDGER() {
-    return ledgerRoot();
-  },
   /** What its readers rebuild, so it may be deleted any time. */
   get CACHE() {
     return cacheRoot();
-  },
-  /** What matters only while something runs: sessions, captures, prompts, scratch and locks. */
-  get LIVE() {
-    return liveRoot();
   },
   /** Events waiting for the heartbeat, one JSON file each. */
   get INBOX() {

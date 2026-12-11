@@ -112,10 +112,11 @@ the job book as idle, its last line `error: cut off by the 1.4.0 upgrade`. Witho
 running job makes the script answer `ok: false` naming it, having changed nothing.
 
 Then ask once whether to prune old upgrade backups, keeping the newest 10 folders in
-`.state/updates/`. Count what it would free first, so the question carries the numbers:
+`.state/updates/`. This run makes a backup of its own first, which takes one of the 10, so count
+from the tenth folder. Count what it would free, so the question carries the numbers:
 
 ```bash
-( cd "$DATA_DIR/updates" 2>/dev/null && ls -1dt -- */ | tail -n +11 | tr '\n' '\0' | xargs -0 du -sk 2>/dev/null | awk '{ kb += $1; n += 1 } END { printf "%d folders, %.0f MB\n", n, kb / 1024 }' )
+( cd "$DATA_DIR/updates" 2>/dev/null && ls -1dt -- */ | tail -n +10 | tr '\n' '\0' | xargs -0 du -sk 2>/dev/null | awk '{ kb += $1; n += 1 } END { printf "%d folders, %.0f MB\n", n, kb / 1024 }' )
 ```
 
 Show it as "Prune N old upgrade backups (M MB), keeping the newest 10?". With nothing past the newest

@@ -2,15 +2,15 @@ import { FILES, FOLDERS, TIMEZONE } from '@/config';
 import { workRootsOf } from '@/home/work-roots';
 import { readMergedSettings } from '@/home/settings-scope';
 import { readLive } from '@/live/live';
-import { handOutBrief } from '@/notes/command';
+import { nextBrief, recordLens } from '@/notes/command';
 import { notesProblem, readNotes } from '@/notes/ledger';
 import { notesOn, roomToday } from '@/notes/rules';
 import { writeReport } from '@/reports/reports';
 import { sendAlert, type AlertAdapter } from '@/responsibilities/alerts';
 import { postRoutineCard } from '@/responsibilities/cards';
-import { kindOf } from '@/responsibilities/kinds';
-import { jobOf, readBook, updateBook, withJob, type JobBook } from '@/responsibilities/ledger';
-import { cachedRoots, loadAll } from '@/responsibilities/load';
+import { KINDS, kindOf } from '@/responsibilities/kinds';
+import { dayOf, jobOf, readBook, updateBook, withJob, type JobBook } from '@/responsibilities/ledger';
+import { cachedRoots, loadAll, type Roots } from '@/responsibilities/load';
 import { SHELL, type Policy, type ResponsibilityState, type Run } from '@/responsibilities/rules';
 import { briefOf, ENGINE_TOOLS, feedsProposals, runnerAgentOf } from '@/responsibilities/runner';
 import type { Agreement } from '@/responsibilities/schema';
@@ -22,16 +22,25 @@ import { env } from '@/shared/env';
 import { log } from '@/shared/log';
 import { pluginName } from '@/shared/naming';
 import { syncRunning } from '@/shared/sync-lock';
-import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { brainRefreshTools, homeLensTools, scoutTools } from '../../mods/heartbeat/beat';
 import { DEFAULT_EVERY_MINUTES } from '../../mods/heartbeat/contract';
 import { privateNames } from '../../mods/shared/private-names';
 import { refreshTask } from './brief';
-import { BRAIN, cardEnded, dayIn, decide, type DecideInput, type Effect, type Seen, type Start } from './decide';
+import {
+  BRAIN,
+  cardEnded,
+  dayIn,
+  decide,
+  fromLiveRunner,
+  type DecideInput,
+  type Effect,
+  type Seen,
+  type Start
+} from './decide';
 import { healthOf } from './health';
-import { consumeEvents, readInbox, type TriggerEvent } from './inbox';
-import { refreshNow } from './refresh';
+import { consumeEvents, inboxCounts, readInbox, type InboxEntry, type TriggerEvent } from './inbox';
+import { refreshedAtNow, refreshNow } from './refresh';
 import { addBrainCards } from './tidy';
 import { buildView, readRunner, readView, runnerLive, writeView, type HeartbeatView } from './view';
 
@@ -105,7 +114,8 @@ export const parseSeen = (raw: string): Seen | null => {
       const [agentId, path] = [text(item, 'agentId'), text(item, 'path')];
       return agentId && path ? { agentId, path } : null;
     }),
-    workspaces: strings(field('workspaces'))
+    workspaces: strings(field('workspaces')),
+    ...(field('off') === true ? { off: true } : {})
   };
 };
 
@@ -116,17 +126,6 @@ const lastUseOf = (now: Date, runnerSession: string | undefined): string | null 
     .map((session) => session.beat)
     .sort()
     .at(-1) ?? null;
-
-const countJson = (folder: string): number =>
-  existsSync(folder)
-    ? readdirSync(folder, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith('.json'))
-        .length
-    : 0;
-
-const inboxCounts = (): { waiting: number; rejected: number } => ({
-  waiting: countJson(FOLDERS.INBOX),
-  rejected: countJson(join(FOLDERS.INBOX, 'rejected'))
-});
 
 const pathsNamed = (book: JobBook, seen: Seen | undefined): ReadonlySet<string> =>
   new Set(
@@ -139,32 +138,27 @@ const pathsNamed = (book: JobBook, seen: Seen | undefined): ReadonlySet<string> 
     ].filter((path) => existsSync(path))
   );
 
-interface Inputs {
-  readonly base: Omit<DecideInput, 'book' | 'events' | 'tasksFingerprint' | 'existingPaths'>;
-  readonly agreements: readonly Agreement[];
-}
+type Base = Omit<DecideInput, 'book' | 'events' | 'tasksFingerprint' | 'existingPaths'>;
 
-const gather = async (now: Date, seen: Seen | undefined): Promise<Inputs> => {
-  const roots = await cachedRoots();
-  const agreements = loadAll(roots).flatMap((item) => (item.kind === 'valid' ? [item.agreement] : []));
+const agreementsIn = (roots: Roots): Agreement[] =>
+  loadAll(roots).flatMap((item) => (item.kind === 'valid' ? [item.agreement] : []));
+
+const gather = async (now: Date, seen: Seen | undefined): Promise<Base> => {
   const runner = readRunner();
   const refresh = await refreshNow(now);
   const notes = readNotes();
   return {
-    agreements,
-    base: {
-      agreements,
-      runner: runner ? { live: runnerLive(runner, now), token: runner.token, beatAt: runner.beatAt } : null,
-      ...(seen ? { seen } : {}),
-      lastUseAt: lastUseOf(now, runner?.session),
-      refresh: { refreshedAt: refresh.refreshedAt, why: refresh.why },
-      syncRunning: syncRunning(now.getTime()),
-      notes: { on: env('AGENT_NOTES_SCOUT') === 'true', room: notesProblem() ? 0 : roomToday(notes, now) },
-      lastTickAt: readView()?.tickedAt ?? null,
-      everyMinutes: runner?.every ?? DEFAULT_EVERY_MINUTES,
-      now,
-      timeZone: TIMEZONE
-    }
+    agreements: agreementsIn(await cachedRoots()),
+    runner: runner ? { live: runnerLive(runner, now), token: runner.token, beatAt: runner.beatAt } : null,
+    ...(seen ? { seen } : {}),
+    lastUseAt: lastUseOf(now, runner?.session),
+    refresh: { refreshedAt: refresh.refreshedAt, why: refresh.why },
+    syncRunning: syncRunning(now.getTime()),
+    notes: { on: env('AGENT_NOTES_SCOUT') === 'true', room: notesProblem() ? 0 : roomToday(notes, now) },
+    lastTickAt: readView()?.tickedAt ?? null,
+    everyMinutes: runner?.every ?? DEFAULT_EVERY_MINUTES,
+    now,
+    timeZone: TIMEZONE
   };
 };
 
@@ -198,7 +192,7 @@ const agreementRun = (
   state: ResponsibilityState,
   build: BuildContext,
   event: TriggerEvent | undefined
-): Omit<Run, keyof Start | 'id'> => {
+): RunShape => {
   const agent = runnerAgentOf(agreement, build.plugin, build.pluginTools, state.worktrees ?? []);
   const feed = feedsProposals(agreement) ? { sessions: build.sessions, workspaces: [...build.workspaces] } : undefined;
   const brief = briefOf(agreement, state, build.now, feed, event);
@@ -214,7 +208,7 @@ const agreementRun = (
         ...(agent.omitClaudeMd ? { omitClaudeMd: true } : {})
       }
     },
-    prompt: kindOf(agreement).readsTasks ? `${brief}\n\n${tasksSection(build.now)}` : brief,
+    prompt: kindOf(agreement).kind === KINDS.tasks.kind ? `${brief}\n\n${tasksSection(build.now)}` : brief,
     policy: {
       tools: agent.tools,
       shell: SHELL.declared,
@@ -228,26 +222,49 @@ const agreementRun = (
   };
 };
 
-const scoutRun = (build: BuildContext): Omit<Run, keyof Start | 'id'> | null => {
-  const brief = handOutBrief(build.now, build.workspaces);
+type RunShape = Omit<Run, keyof Start | 'id'>;
+
+// The lens is recorded once the book's lock is released, so the notes' lease never waits inside the book's.
+const scoutRun = (build: BuildContext): { shape: RunShape; lens: string } | null => {
+  const brief = nextBrief(build.now, build.workspaces);
   if (!brief.prompt) {
     return null;
   }
   const web = brief.agent === 'scout';
   return {
-    agent: { type: `${build.plugin}:${brief.agent}` },
-    prompt: brief.prompt,
-    policy: web
-      ? builtInPolicy(scoutTools(build.plugin), { privateNames: privateNames(workingFolders(), brief.prompt) })
-      : builtInPolicy(homeLensTools(build.plugin))
+    lens: brief.lens,
+    shape: {
+      agent: { type: `${build.plugin}:${brief.agent}` },
+      prompt: brief.prompt,
+      policy: web
+        ? builtInPolicy(scoutTools(build.plugin), { privateNames: privateNames(workingFolders(), brief.prompt) })
+        : builtInPolicy(homeLensTools(build.plugin))
+    }
   };
 };
 
-const brainRun = (build: BuildContext): Omit<Run, keyof Start | 'id'> => ({
+const brainRun = (build: BuildContext): RunShape => ({
   agent: { type: `${build.plugin}:brain-refresh` },
   prompt: refreshTask(),
   policy: builtInPolicy(brainRefreshTools(build.plugin), { shell: SHELL.engine, writes: [FOLDERS.HOME] })
 });
+
+const shapeOf = (
+  start: Start,
+  agreement: Agreement | undefined,
+  state: ResponsibilityState,
+  build: BuildContext
+): { shape: RunShape; lens?: string } | null => {
+  if (start.job === BRAIN) {
+    return { shape: brainRun(build) };
+  }
+  if (!agreement) {
+    return null;
+  }
+  return kindOf(agreement).kind === KINDS.scout.kind
+    ? scoutRun(build)
+    : { shape: agreementRun(agreement, state, build, start.event) };
+};
 
 // Each start becomes the run the runner spawns: its agent, its brief and the policy its guard holds it to.
 const buildRun = (
@@ -255,24 +272,20 @@ const buildRun = (
   agreement: Agreement | undefined,
   state: ResponsibilityState,
   build: BuildContext
-): Run | null => {
-  const shape =
-    start.job === BRAIN
-      ? brainRun(build)
-      : agreement && kindOf(agreement).kind === 'scout'
-        ? scoutRun(build)
-        : agreement
-          ? agreementRun(agreement, state, build, start.event)
-          : null;
-  return shape
+): { run: Run; lens?: string } | null => {
+  const built = shapeOf(start, agreement, state, build);
+  return built
     ? {
-        id: start.runId,
-        job: start.job,
-        trigger: start.trigger,
-        startedAt: start.startedAt,
-        deadlineAt: start.deadlineAt,
-        runner: start.runner,
-        ...shape
+        run: {
+          id: start.runId,
+          job: start.job,
+          trigger: start.trigger,
+          startedAt: start.startedAt,
+          deadlineAt: start.deadlineAt,
+          runner: start.runner,
+          ...built.shape
+        },
+        ...(built.lens ? { lens: built.lens } : {})
       }
     : null;
 };
@@ -287,18 +300,59 @@ const pluginToolNames = async (fromRunner: boolean): Promise<ReadonlySet<string>
 
 interface Locked {
   readonly book: JobBook;
+  readonly input: DecideInput;
   readonly effects: readonly Effect[];
   readonly nextAt: string;
   readonly runner: boolean;
-  readonly entries: ReturnType<typeof readInbox>;
+  readonly entries: readonly InboxEntry[];
+  /** The scout lenses handed out, recorded once the book's lock is released. */
+  readonly lenses: readonly string[];
 }
 
-const applyAfter = async (
-  effects: readonly Effect[],
-  entries: ReturnType<typeof readInbox>,
-  now: Date,
-  deps: TickDeps
-): Promise<void> => {
+/** A card job's card, posted after the book's lock, and the closing line its run is recorded by. */
+interface Posted {
+  readonly job: string;
+  readonly runId: string;
+  readonly answer: string;
+}
+
+const postCards = (effects: readonly Effect[], byName: ReadonlyMap<string, Agreement>, now: Date): Posted[] =>
+  effects.flatMap((item) => {
+    const agreement = item.kind === 'card' ? byName.get(item.job) : undefined;
+    if (item.kind !== 'card' || !agreement) {
+      return [];
+    }
+    try {
+      return [{ job: item.job, runId: item.runId, answer: postRoutineCard(agreement, now) }];
+    } catch (error) {
+      heartbeatLog.warn(`${item.job}: its card wasn't posted: ${String(error)}`);
+      return [];
+    }
+  });
+
+const applyStatuses = async (effects: readonly Effect[]): Promise<void> => {
+  const statuses = effects.flatMap((item) => (item.kind === 'status' ? [item] : []));
+  if (!statuses.length) {
+    return;
+  }
+  const roots = await cachedRoots();
+  const { setStatus } = await import('@/responsibilities/write');
+  statuses.forEach(({ job, status }) => {
+    const result = setStatus(roots, job, status);
+    if (!result.ok) {
+      heartbeatLog.warn(`${job} wasn't set ${status}: ${result.errors.join('; ')}`);
+    }
+  });
+};
+
+// What needs no model and no lock: events consumed, statuses, cards, reports and alerts, then one more turn of the book
+// to record the cards' ends, the reports' paths and the alerts sent. Returns the book as it stands after.
+const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, deps: TickDeps): Promise<JobBook> => {
+  const { entries, input } = locked;
+  const effects = posted.reduce<readonly Effect[]>(
+    (acc, card) => cardEnded(input, locked.book, card.job, card.runId, card.answer, acc).effects,
+    locked.effects
+  );
   const files = new Set(effects.flatMap((item) => (item.kind === 'consume' ? item.files : [])));
   consumeEvents(entries.filter((entry) => files.has(entry.file)));
   effects.forEach((item) => {
@@ -306,12 +360,7 @@ const applyAfter = async (
       heartbeatLog.info(item.line);
     }
   });
-  const statuses = effects.flatMap((item) => (item.kind === 'status' ? [item] : []));
-  if (statuses.length) {
-    const roots = await cachedRoots();
-    const { setStatus } = await import('@/responsibilities/write');
-    statuses.forEach(({ job, status }) => setStatus(roots, job, status));
-  }
+  await applyStatuses(effects);
   if (effects.some((item) => item.kind === 'brain-cards')) {
     addBrainCards(now);
   }
@@ -348,52 +397,60 @@ const applyAfter = async (
     Promise.resolve(0)
   );
   const written = reports.flatMap((item) => (item ? [item] : []));
-  if (written.length || alerts) {
-    const day = dayIn(now, TIMEZONE);
-    updateBook((book) => {
-      const withReports = written.reduce(
-        (next, { job, runId, path }) =>
-          withJob(next, job, {
-            ...jobOf(next, job),
-            history: jobOf(next, job).history.map((record) =>
-              record.runId === runId ? { ...record, report: path } : record
-            )
-          }),
-        book
-      );
-      const counts = withReports.day.day === day ? withReports.day : { day, runs: 0, notifications: 0 };
-      return {
-        next: { ...withReports, day: { ...counts, notifications: counts.notifications + alerts } },
-        result: undefined
-      };
-    });
-  }
+  const book =
+    written.length || alerts || posted.length
+      ? updateBook((current) => {
+          const carded = posted.reduce(
+            (next, card) => cardEnded(input, next, card.job, card.runId, card.answer).book,
+            current
+          );
+          const withReports = written.reduce(
+            (next, { job, runId, path }) =>
+              withJob(next, job, {
+                ...jobOf(next, job),
+                history: jobOf(next, job).history.map((record) =>
+                  record.runId === runId ? { ...record, report: path } : record
+                )
+              }),
+            carded
+          );
+          const counts = dayOf(withReports, dayIn(now, TIMEZONE));
+          const next = { ...withReports, day: { ...counts, notifications: counts.notifications + alerts } };
+          return { next, result: next };
+        })
+      : locked.book;
   if (effects.some((item) => item.kind === 'dashboard')) {
     const { rebuildDashboards } = await import('@/status/html');
     await rebuildDashboards().catch((error: unknown) =>
       heartbeatLog.warn(`the dashboard didn't rebuild: ${String(error)}`)
     );
   }
+  return book;
 };
 
+/** What the tick already read, so the view it writes reads neither again. */
+export interface ViewKnown {
+  readonly agreements: readonly Agreement[];
+  readonly refreshedAt: string;
+}
+
 /** The view as it stands now, from the book and the jobs' files; `tickedAt` is when it was made. */
-export const viewNow = async (now: Date, tickedAt: string): Promise<HeartbeatView> => {
+export const viewNow = async (now: Date, tickedAt: string, known?: ViewKnown): Promise<HeartbeatView> => {
   const roots = await cachedRoots();
   const book = readBook();
-  const byName = new Map(
-    loadAll(roots).flatMap((item) => (item.kind === 'valid' ? [[item.agreement.name, item.agreement] as const] : []))
-  );
-  const refresh = await refreshNow(now);
+  const agreements = known?.agreements ?? agreementsIn(roots);
+  const byName = new Map(agreements.map((agreement) => [agreement.name, agreement]));
   return buildView({
     tickedAt,
     book,
     cards: gatherCards(roots, now, book),
     runner: readRunner(),
-    needsRunner: (job) => (job === BRAIN ? true : kindOf(byName.get(job) ?? {}).needsRunner),
+    needsRunner: (job) => !kindOf(byName.get(job) ?? {}).postsCard,
     day: dayIn(now, TIMEZONE),
-    refreshedAt: refresh.refreshedAt,
+    refreshedAt: known?.refreshedAt ?? refreshedAtNow(),
     notesSent: notesProblem() ? 0 : notesOn(readNotes(), now).length,
-    inbox: inboxCounts()
+    inbox: inboxCounts(),
+    reportsRoot: FOLDERS.REPORTS
   });
 };
 
@@ -405,12 +462,12 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
   if (!existsSync(FILES.LAYOUT)) {
     throw new Error(oldLayout());
   }
-  const { base, agreements } = await gather(now, seen);
-  const byName = new Map(agreements.map((agreement) => [agreement.name, agreement]));
+  const base = await gather(now, seen);
+  const byName = new Map(base.agreements.map((agreement) => [agreement.name, agreement]));
   const first = readBook();
   const before = readView();
   // Only the live runner's tick starts runs, so only it pays for what building one reads: the open sessions and the tools.
-  const fromRunner = seen !== undefined && base.runner?.live === true && seen.token === base.runner.token;
+  const fromRunner = fromLiveRunner(base.runner, seen);
   const sessions = fromRunner ? await recentSessions() : '';
   const fingerprint = fromRunner ? tasksFingerprint(now, sessions) : null;
   const build: BuildContext = {
@@ -430,39 +487,43 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
       existingPaths: pathsNamed(book, seen)
     };
     const decision = decide(input);
-    const carded = decision.effects
-      .flatMap((item) => (item.kind === 'card' ? [item] : []))
-      .reduce<{ book: JobBook; effects: readonly Effect[] }>(
-        (acc, card) => {
-          const agreement = byName.get(card.job);
-          if (!agreement) {
-            return acc;
-          }
-          const ended = cardEnded(input, acc.book, card.job, card.runId, postRoutineCard(agreement, now));
-          return { book: ended.book, effects: [...acc.effects, ...ended.effects] };
-        },
-        { book: decision.book, effects: decision.effects }
-      );
-    const started = decision.starts.reduce((next, start) => {
-      const run = buildRun(start, byName.get(start.job), jobOf(next, start.job), build);
-      return run ? withJob(next, start.job, { ...jobOf(next, start.job), run }) : next;
-    }, carded.book);
+    const started = decision.starts.reduce<{ book: JobBook; lenses: readonly string[] }>(
+      (acc, start) => {
+        const built = buildRun(start, byName.get(start.job), jobOf(acc.book, start.job), build);
+        return built
+          ? {
+              book: withJob(acc.book, start.job, { ...jobOf(acc.book, start.job), run: built.run }),
+              lenses: built.lens ? [...acc.lenses, built.lens] : acc.lenses
+            }
+          : acc;
+      },
+      { book: decision.book, lenses: [] }
+    );
     return {
-      next: started,
+      next: started.book,
       result: {
-        book: started,
-        effects: carded.effects,
+        book: started.book,
+        input,
+        effects: decision.effects,
         nextAt: decision.answer.nextAt,
         runner: decision.answer.runner,
-        entries
+        entries,
+        lenses: started.lenses
       }
     };
   });
-  await applyAfter(locked.effects, locked.entries, now, deps);
-  const view = await viewNow(now, now.toISOString());
+  locked.lenses.forEach((lens) => {
+    try {
+      recordLens(lens, now);
+    } catch (error) {
+      heartbeatLog.warn(`the scout's ${lens} lens wasn't recorded as run: ${String(error)}`);
+    }
+  });
+  const book = await applyAfter(locked, postCards(locked.effects, byName, now), now, deps);
+  const view = await viewNow(now, now.toISOString(), { agreements: base.agreements, refreshedAt: base.refresh.refreshedAt });
   writeView(view);
   // The surfaces redraw from the view, never on a clock, so a change of health redraws them as a changed book does.
-  if (JSON.stringify(locked.book) !== JSON.stringify(first) || healthOf(before, now) !== healthOf(view, now)) {
+  if (JSON.stringify(book) !== JSON.stringify(first) || healthOf(before, now) !== healthOf(view, now)) {
     deps.redraw(FOLDERS.HOME);
   }
   const token = base.runner?.token;

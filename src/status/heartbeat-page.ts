@@ -1,10 +1,9 @@
-import type { Health } from '@/heartbeat/health';
+import type { Health, HealthInput } from '@/heartbeat/health';
 import type { HeartbeatView, ViewCard } from '@/heartbeat/view';
 import type { Group, Standing, Tone } from '../../mods/shared/lanes';
 
 /** What the Heartbeats page's renderer is built with: the rules and words it shares with the rest of the plugin. */
 export interface HeartbeatPageConfig {
-  readonly liveMs: number;
   readonly health: Readonly<{ live: Health; stopped: Health; off: Health; noRunner: Health }>;
   readonly laneOrder: readonly Group[];
   readonly laneDetail: Readonly<Record<Group, string>>;
@@ -15,6 +14,8 @@ export interface HeartbeatPageConfig {
   readonly outcomeTone: Readonly<Record<string, string>>;
   readonly timeZone: string;
   readonly agent: string;
+  /** The app a report opens in (`{path}` stands for it), or '' to open it as a file. */
+  readonly markdownUrl: string;
 }
 
 /** The page's parts the renderer redraws: the stat strip and each tab's panel. */
@@ -32,10 +33,14 @@ export interface HeartbeatPageRenderer {
 }
 
 /**
- * The Heartbeats page's renderer. The dashboard build draws the page with it, and the page ships its source to redraw
- * itself from the live view, so it must reach nothing outside its own body.
+ * The Heartbeats page's renderer, judging health by `healthOf` (`@/heartbeat/health`'s). The dashboard build draws the
+ * page with it, and the page ships its source and `healthOf`'s to redraw itself from the live view, so neither may reach
+ * anything outside its own body.
  */
-export const heartbeatPage = (config: HeartbeatPageConfig): HeartbeatPageRenderer => {
+export const heartbeatPage = (
+  config: HeartbeatPageConfig,
+  healthOf: (view: HealthInput | null, now: number) => Health
+): HeartbeatPageRenderer => {
   const MINUTE = 60_000;
   const esc = (raw: string): string =>
     raw.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch);
@@ -48,23 +53,24 @@ export const heartbeatPage = (config: HeartbeatPageConfig): HeartbeatPageRendere
       : `${new Date(at).toLocaleDateString('en-US', { timeZone: config.timeZone, month: 'short', day: 'numeric' })} ${time}`;
   };
   const minutes = (from: string, to: number): number => Math.max(0, Math.floor((to - Date.parse(from)) / MINUTE));
-  const isView = (value: unknown): value is HeartbeatView =>
-    typeof value === 'object' &&
-    value !== null &&
-    Reflect.get(value, 'v') === 1 &&
-    typeof Reflect.get(value, 'tickedAt') === 'string' &&
-    typeof Reflect.get(value, 'jobs') === 'object';
-  const tickedMs = (view: HeartbeatView): number => Date.parse(view.tickedAt) || 0;
-
-  const healthOf = (view: HeartbeatView, now: number): Health => {
-    if (!view.tickedAt) {
-      return config.health.off;
+  const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null && !Array.isArray(value);
+  const isView = (value: unknown): value is HeartbeatView => {
+    if (!isObject(value) || Reflect.get(value, 'v') !== 1 || typeof Reflect.get(value, 'tickedAt') !== 'string') {
+      return false;
     }
-    if (!(now - Date.parse(view.tickedAt) <= config.liveMs)) {
-      return config.health.stopped;
-    }
-    return view.runner && now - Date.parse(view.runner.beatAt) <= config.liveMs ? config.health.live : config.health.noRunner;
+    const jobs: unknown = Reflect.get(value, 'jobs');
+    return (
+      isObject(Reflect.get(value, 'today')) &&
+      isObject(jobs) &&
+      config.standings.every((standing) => Array.isArray(Reflect.get(jobs, standing))) &&
+      ['running', 'waiting', 'next'].every((key) => Array.isArray(Reflect.get(value, key)))
+    );
   };
+  const tickedMs = (view: HeartbeatView): number => Date.parse(view.tickedAt) || 0;
+  const reportLink = (path: string): string =>
+    config.markdownUrl
+      ? `<a href="${esc(config.markdownUrl.replace('{path}', encodeURIComponent(path)))}">report</a>`
+      : `<a href="${esc(`file://${encodeURI(path)}`)}" target="_blank">report</a>`;
 
   // Ties keep the embedded view: the build made it after the tick it names.
   const newer = (embedded: HeartbeatView, loaded: unknown): HeartbeatView =>
@@ -97,7 +103,12 @@ export const heartbeatPage = (config: HeartbeatPageConfig): HeartbeatPageRendere
     if (health === config.health.stopped) {
       return { icon: '💔', label: 'stopped', tone: 'bad', line: `Stopped at ${last}` };
     }
-    return { icon: '○', label: 'off', tone: '', line: 'Off · no heartbeat has ticked in this home' };
+    return {
+      icon: '○',
+      label: 'off',
+      tone: '',
+      line: view.offAt ? `Off · turned off at ${clock(view.offAt, now)}` : 'Off · no heartbeat has ticked in this home'
+    };
   };
 
   const strip = (view: HeartbeatView, now: number): string => {
@@ -192,7 +203,9 @@ export const heartbeatPage = (config: HeartbeatPageConfig): HeartbeatPageRendere
               (run) =>
                 `<div class="row resp-run" data-row><span class="dim nowrap" style="flex:none;min-width:86px">${esc(clock(run.at, now))}</span><span class="tid nowrap">${esc(
                   run.job
-                )}</span>${statusChip(run.outcome, config.outcomeTone[run.outcome] ?? '')}<span class="grow">${esc(run.line)}</span></div>`
+                )}</span>${statusChip(run.outcome, config.outcomeTone[run.outcome] ?? '')}<span class="grow">${esc(run.line)}</span>${
+                  run.report ? reportLink(run.report) : ''
+                }</div>`
             )
             .join('')
         : hint('No runs yet.')

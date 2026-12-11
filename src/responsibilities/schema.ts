@@ -307,9 +307,9 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     runnable && !body ? 'instructions: the file needs a body saying how to do the job' : '',
     // The heartbeat's own jobs run as long as the heartbeat does, and a short job ends on its own; everything else gets
     // looked at again.
-    status === RESPONSIBILITY_STATUS.active && !review && !until && kind.needsReview ? 'review: required while active (a date to look at it again)' : '',
+    status === RESPONSIBILITY_STATUS.active && !review && !until && !kind.builtIn ? 'review: required while active (a date to look at it again)' : '',
     handlerText && !handler ? `handler: one of ${Object.values(HANDLER).join(', ')}` : '',
-    schedule === ON_HEARTBEAT && !kind.onHeartbeat && !kind.postsCard ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
+    schedule === ON_HEARTBEAT && !kind.builtIn ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
     // A card job posts one proposal on its clock and never runs an agent: it needs the card's title and the prompt Start opens.
     kind.postsCard && (!text(fields, 'card') || !text(fields, 'prompt')) ? 'card: a card job needs a card (its title) and a prompt (what Start opens)' : '',
     kind.postsCard && schedule === ON_HEARTBEAT ? `schedule: a card job runs on its own clock, not "${ON_HEARTBEAT}"` : '',

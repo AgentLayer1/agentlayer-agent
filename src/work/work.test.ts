@@ -8,7 +8,7 @@ import { DEFAULT_AGENT_COLORS } from '@/shared/persona';
 import { serializeTask } from '@/tasks/schema';
 import type { TaskFrontmatter } from '@/tasks/types';
 import { buildWork } from './build';
-import { WORK_SCHEMA, type Work, type WorkTask } from './model';
+import type { Work, WorkTask } from './model';
 import { taskOrder } from './order';
 import {
   byLastUpdate,
@@ -137,7 +137,6 @@ const ids = (tasks: readonly WorkTask[]) => tasks.map((task) => task.id);
 describe('buildWork', () => {
   test('reads every task file once, archived ones flagged, ordered by path', () => {
     const work = buildWork();
-    expect(work.schema).toBe(WORK_SCHEMA);
     expect(work.agent).toEqual({ name: 'Nova', emoji: '🦉', colors: DEFAULT_AGENT_COLORS });
     expect(work.roadmap).toBe('');
     expect(work.tasks.map((task) => [task.id, task.archived])).toEqual([
@@ -281,7 +280,6 @@ describe('views', () => {
 
 test('a model that holds nothing for a home with no projects', () => {
   const empty: Work = {
-    schema: WORK_SCHEMA,
     agent: { name: 'Scout', emoji: '', colors: DEFAULT_AGENT_COLORS },
     roadmap: '',
     projects: [],

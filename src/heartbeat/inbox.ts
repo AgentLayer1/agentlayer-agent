@@ -214,6 +214,12 @@ export const readInbox = ({
     return candidate.kind === 'event' ? [...taken, { event: candidate.event, file }] : taken;
   }, []);
 
+/** How many events wait in the inbox, and how many it rejected. */
+export const inboxCounts = (folder: string = FOLDERS.INBOX): { waiting: number; rejected: number } => ({
+  waiting: waiting(folder).length,
+  rejected: waiting(join(folder, REJECTED)).length
+});
+
 /** Deletes the events taken, so no later read sees them again. */
 export const consumeEvents = (entries: readonly InboxEntry[]): void =>
   entries.forEach(({ file }) => rmSync(file, { force: true }));

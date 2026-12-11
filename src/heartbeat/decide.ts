@@ -1,41 +1,47 @@
-import { kindOf, REPORTS } from '@/responsibilities/kinds';
+import { KINDS, kindOf, type JobKind } from '@/responsibilities/kinds';
 import { dayOf, EVENTS_KEPT, jobOf, withJob, type JobBook } from '@/responsibilities/ledger';
 import {
   applyRunEnd,
   mayRun,
   OUTCOME,
   RUN_STATE,
+  SKIP,
   TERM,
   termOf,
   type Outcome,
   type ResponsibilityState,
-  type RunRecord
+  type RunRecord,
+  type Skip
 } from '@/responsibilities/rules';
 import { nextDue } from '@/responsibilities/schedule';
 import { isRunnable, matchesOn, ON_HEARTBEAT, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
 import { closingLine, insideRetryWindow } from '../../mods/heartbeat/beat';
+import { TICK_MAX_MS, TICK_STALE_MS } from './health';
 import { triggerOf, type HeartbeatEvent, type InboxEntry, type TriggerEvent } from './inbox';
 
 const MINUTE_MS = 60_000;
-const GAP_MS = 2 * MINUTE_MS;
+const GAP_MS = TICK_STALE_MS;
 const SETTLE_MS = 2 * MINUTE_MS;
 const UNATTACHED_MS = 5 * MINUTE_MS;
 const NEXT_MIN_MS = MINUTE_MS;
-const NEXT_MAX_MS = 5 * MINUTE_MS;
+const NEXT_MAX_MS = TICK_MAX_MS;
 export const BRAIN = 'brain';
-export const BRAIN_TIMEOUT_MINUTES = 45;
-export const SCOUT_TIMEOUT_MINUTES = 20;
+const BRAIN_TIMEOUT_MINUTES = 45;
+const SCOUT_TIMEOUT_MINUTES = 20;
 export const HOME_DAILY_RUNS = 40;
-export const DAILY_ALERTS = 10;
+const DAILY_ALERTS = 10;
 
 /** The triggers the heartbeat raises itself, beside an event's own kind. */
-export const TRIGGER = {
+const TRIGGER = {
   schedule: 'schedule',
   interval: 'interval',
   run: 'run',
   wake: 'wake',
   scout: 'scout'
 } as const;
+
+/** Why a run's agent ended: it answered, or the heartbeat found the run lost. */
+export const END_REASON = { answer: 'answer', lost: 'lost' } as const;
 
 export const LOST = {
   runner: 'error: the runner stopped mid-run',
@@ -60,6 +66,8 @@ export interface Seen {
   readonly worktrees?: readonly { readonly agentId: string; readonly path: string }[];
   /** The cmux workspaces open now, which a feeder's and the home lens's briefs list. */
   readonly workspaces?: readonly string[];
+  /** Set on the runner's last tick before `/heartbeat off` releases it. */
+  readonly off?: boolean;
 }
 
 export interface DecideInput {
@@ -115,7 +123,11 @@ export type Effect =
     }
   | { readonly kind: 'brain-cards' }
   | { readonly kind: 'dashboard' }
-  | { readonly kind: 'status'; readonly job: string; readonly status: 'paused' | 'retired' }
+  | {
+      readonly kind: 'status';
+      readonly job: string;
+      readonly status: typeof RESPONSIBILITY_STATUS.paused | typeof RESPONSIBILITY_STATUS.retired;
+    }
   | { readonly kind: 'consume'; readonly files: readonly string[] }
   | { readonly kind: 'log'; readonly line: string };
 
@@ -142,6 +154,12 @@ interface Ctx {
   readonly at: string;
   readonly day: string;
   readonly byName: ReadonlyMap<string, Agreement>;
+  /** The tick is the live runner's own. */
+  readonly fromRunner: boolean;
+  /** The last tick was long enough ago that the machine slept or nothing ticked. */
+  readonly gap: boolean;
+  /** Another session in the home was active within the interval. */
+  readonly around: boolean;
 }
 
 interface Candidate {
@@ -159,6 +177,28 @@ const ms = (iso: string | undefined | null): number => (iso ? Date.parse(iso) : 
 /** The calendar day of `date` in `timeZone`, as YYYY-MM-DD. */
 export const dayIn = (date: Date, timeZone: string): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date);
+
+/** Whether a tick that carries `seen` is the live runner's own. */
+export const fromLiveRunner = (runner: RunnerSeen | null, seen: Seen | undefined): boolean =>
+  seen !== undefined && runner?.live === true && seen.token === runner.token;
+
+const ctxOf = (input: DecideInput): Ctx => {
+  const nowMs = input.now.getTime();
+  return {
+    input,
+    nowMs,
+    at: input.now.toISOString(),
+    day: dayIn(input.now, input.timeZone),
+    byName: new Map(input.agreements.map((agreement) => [agreement.name, agreement])),
+    fromRunner: fromLiveRunner(input.runner, input.seen),
+    gap: input.lastTickAt === null || nowMs - ms(input.lastTickAt) > GAP_MS,
+    around: input.lastUseAt !== null && nowMs - ms(input.lastUseAt) < input.everyMinutes * MINUTE_MS
+  };
+};
+
+const kindOfJob = (ctx: Ctx, job: string): JobKind => (job === BRAIN ? KINDS.brain : kindOf(ctx.byName.get(job) ?? {}));
+
+const runIdOf = (ctx: Ctx, job: string): string => `${job}-${ctx.nowMs.toString(36)}`;
 
 const log = (acc: Acc, line: string): Acc => ({ ...acc, effects: [...acc.effects, { kind: 'log', line }] });
 
@@ -178,7 +218,7 @@ const scoutAnswer = (answer: string, reason: string): string => {
     return answer;
   }
   const line = closingLine(answer) || 'done';
-  return reason === 'answer'
+  return reason === END_REASON.answer
     ? `${/^sent [1-9]/i.test(line) ? 'changed' : 'quiet'}: ${line}`
     : `error: the scout stopped (${reason})`;
 };
@@ -191,8 +231,8 @@ const builtInEnd = (
   record: Omit<RunRecord, 'outcome' | 'line'>
 ): ResponsibilityState => {
   const line = closingLine(answer) || 'done';
-  const failed = reason !== 'answer' || /^error\s*:/i.test(line);
-  const outcome: Outcome = failed ? OUTCOME.error : OUTCOME.changed;
+  const failed = reason !== END_REASON.answer || /^error\s*:/i.test(line);
+  const outcome: Outcome = failed ? OUTCOME.error : /^quiet\s*:/i.test(line) ? OUTCOME.quiet : OUTCOME.changed;
   return {
     ...state,
     state: failed ? RUN_STATE.error : RUN_STATE.idle,
@@ -203,7 +243,7 @@ const builtInEnd = (
   };
 };
 
-// One run's end recorded: its outcome by today's rules, its report and alert as effects, its worktrees kept, and the
+// One run's end recorded: its outcome by its job's rules, its report and alert as effects, its worktrees kept, and the
 // chain event it raises. An end whose run the book already recorded changes nothing.
 const recordEnded = (
   acc: Acc,
@@ -239,10 +279,10 @@ const recordEnded = (
     return name === BRAIN ? effect(effect(next, { kind: 'brain-cards' }), { kind: 'dashboard' }) : next;
   }
   const kind = kindOf(agreement);
-  const said = kind.kind === 'scout' ? scoutAnswer(answer, reason) : answer;
+  const said = kind.kind === KINDS.scout.kind ? scoutAnswer(answer, reason) : answer;
   const end = applyRunEnd(rest, agreement, { answer: said, at: ctx.at, day: ctx.day, seconds });
   const fingerprint =
-    kind.readsTasks && end.state.lastOutcome !== OUTCOME.error && ctx.input.tasksFingerprint !== null
+    kind.kind === KINDS.tasks.kind && end.state.lastOutcome !== OUTCOME.error && ctx.input.tasksFingerprint !== null
       ? { fingerprint: ctx.input.tasksFingerprint }
       : end.state.fingerprint
         ? { fingerprint: end.state.fingerprint }
@@ -263,7 +303,7 @@ const recordEnded = (
     chain: [...acc.chain, `job:${name}:${outcome}`]
   };
   const reported =
-    end.report && (kind.reports === REPORTS.always || alarming)
+    end.report && (!kind.builtIn || alarming)
       ? effect(withEnd, {
           kind: 'report',
           job: name,
@@ -307,16 +347,17 @@ const applyTerm = (acc: Acc, ctx: Ctx, agreement: Agreement): Acc => {
   }
   const term = termOf(agreement, ctx.day);
   if (term === TERM.ended) {
-    return setJob(effect(acc, { kind: 'status', job: agreement.name, status: 'retired' }), agreement.name, (state) => ({
-      ...state,
-      seenStatus: RESPONSIBILITY_STATUS.retired
-    }));
+    return setJob(
+      effect(acc, { kind: 'status', job: agreement.name, status: RESPONSIBILITY_STATUS.retired }),
+      agreement.name,
+      (state) => ({ ...state, seenStatus: RESPONSIBILITY_STATUS.retired })
+    );
   }
   if (term !== TERM.pauseForReview) {
     return acc;
   }
   const needs = `paused: its review was due ${agreement.review ?? ''}; give it a new review date to switch it back on`;
-  return setJob(effect(acc, { kind: 'status', job: agreement.name, status: 'paused' }), agreement.name, (state) => ({
+  return setJob(effect(acc, { kind: 'status', job: agreement.name, status: RESPONSIBILITY_STATUS.paused }), agreement.name, (state) => ({
     ...state,
     state: RUN_STATE.needsYou,
     needs,
@@ -329,6 +370,18 @@ const RUNS_IN_TERM: ReadonlySet<string> = new Set([TERM.running, TERM.reviewDue]
 
 const inTerm = (agreement: Agreement, day: string): boolean =>
   isRunnable(agreement) && RUNS_IN_TERM.has(termOf(agreement, day));
+
+const inTermOf = (ctx: Ctx, kind: JobKind['kind']): Agreement | undefined =>
+  [...ctx.byName.values()].find((agreement) => kindOf(agreement).kind === kind && inTerm(agreement, ctx.day));
+
+// A job that no longer runs (paused, retired, out of term, or its file gone) drops what waited for it.
+const dropStalePending = (acc: Acc, ctx: Ctx): Acc =>
+  Object.entries(acc.book.jobs)
+    .filter(([name, state]) => {
+      const agreement = ctx.byName.get(name);
+      return name !== BRAIN && state.pending !== undefined && !(agreement && inTerm(agreement, ctx.day));
+    })
+    .reduce((next, [name]) => setJob(next, name, ({ pending: _pending, ...state }) => state), acc);
 
 const isScheduled = (agreement: Agreement): boolean => agreement.schedule !== '' && agreement.schedule !== ON_HEARTBEAT;
 
@@ -345,10 +398,12 @@ const lostLine = (
   deadlineAt: string
 ): string | null => {
   const { runner: live, seen } = ctx.input;
-  if (!live?.live || runner !== live.token) {
+  const ownRunner = live?.live === true && runner === live.token;
+  // After a gap the runner may not have beaten yet, so only the clocks end a run on that tick.
+  if (!ownRunner && !ctx.gap) {
     return LOST.runner;
   }
-  if (seen && seen.token === live.token && agentId !== undefined && !seen.agents.includes(agentId)) {
+  if (ownRunner && ctx.fromRunner && agentId !== undefined && seen?.agents.includes(agentId) !== true) {
     return LOST.agent;
   }
   if (ctx.nowMs > ms(deadlineAt)) {
@@ -361,8 +416,9 @@ const attach = (acc: Acc, seen: Seen): Acc =>
   Object.entries(acc.book.jobs).reduce((next, [name, state]) => {
     const run = state.run;
     const attached = run && seen.attached?.find((item) => item.runId === run.id);
-    const trees = run?.agentId
-      ? (seen.worktrees ?? []).filter((item) => item.agentId === run.agentId).map((item) => item.path)
+    const agentId = run?.agentId ?? attached?.agentId;
+    const trees = agentId
+      ? (seen.worktrees ?? []).filter((item) => item.agentId === agentId).map((item) => item.path)
       : [];
     if (!run || (!attached && trees.length === 0)) {
       return next;
@@ -387,7 +443,10 @@ const endLost = (acc: Acc, ctx: Ctx): Acc =>
     const run = state.run;
     const line = run ? lostLine(ctx, run.runner, run.agentId, run.startedAt, run.deadlineAt) : null;
     return run && line
-      ? log(recordEnded(next, ctx, name, run.id, run.startedAt, line, 'lost', run.policy.worktrees), `${name}: ${line}`)
+      ? log(
+          recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost, run.policy.worktrees),
+          `${name}: ${line}`
+        )
       : next;
   }, acc);
 
@@ -402,39 +461,61 @@ const brainDue = (ctx: Ctx, state: ResponsibilityState): boolean =>
 // A trigger the operator or a chain raised bypasses the tasks gate and its cap; a clock's doesn't.
 const forceOf = (trigger: string): boolean => trigger !== TRIGGER.schedule && trigger !== TRIGGER.interval;
 
+// The slot keeps the first catch-up; a bare one gives way to one that carries an event, so its data isn't lost.
 const hold = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc =>
   candidate.holds
     ? setJob(acc, candidate.job, (state) =>
-        state.pending
+        state.pending && (state.pending.event || !candidate.event)
           ? state
           : {
               ...state,
-              pending: { trigger: candidate.trigger, at: ctx.at, ...(candidate.event ? { event: candidate.event } : {}) }
+              pending: {
+                trigger: candidate.trigger,
+                at: state.pending?.at ?? ctx.at,
+                ...(candidate.event ? { event: candidate.event } : {})
+              }
             }
       )
     : acc;
 
-const skip = (acc: Acc, ctx: Ctx, name: string, why: string): Acc =>
-  log(
-    setJob(acc, name, ({ pending: _pending, ...state }) => ({
-      ...state,
+const capWhy = (skip: Skip): string => `${skip} reached`;
+
+const CAP_WHYS: ReadonlySet<string> = new Set(Object.values(SKIP).map(capWhy));
+
+const skippedToday = (ctx: Ctx, state: ResponsibilityState): boolean =>
+  state.skipped !== undefined && dayIn(new Date(state.skipped.at), ctx.input.timeZone) === ctx.day;
+
+const cappedToday = (ctx: Ctx, state: ResponsibilityState): boolean =>
+  skippedToday(ctx, state) && CAP_WHYS.has(state.skipped?.why ?? '');
+
+// The same skip already recorded today changes nothing, so a job held by its cap leaves the book alone each tick.
+const skip = (acc: Acc, ctx: Ctx, name: string, why: string): Acc => {
+  const state = jobOf(acc.book, name);
+  if (state.pending === undefined && state.skipped?.why === why && skippedToday(ctx, state)) {
+    return acc;
+  }
+  return log(
+    setJob(acc, name, ({ pending: _pending, ...rest }) => ({
+      ...rest,
       lastLine: `skipped: ${why}`,
       skipped: { at: ctx.at, why }
     })),
     `${name}: skipped, ${why}`
   );
+};
 
-const timeoutOf = (ctx: Ctx, name: string): number =>
-  name === BRAIN
-    ? BRAIN_TIMEOUT_MINUTES
-    : kindOf(ctx.byName.get(name) ?? {}).kind === 'scout'
-      ? SCOUT_TIMEOUT_MINUTES
-      : (ctx.byName.get(name)?.timeoutMinutes ?? 15);
+const timeoutOf = (ctx: Ctx, name: string): number => {
+  const { kind } = kindOfJob(ctx, name);
+  if (kind === KINDS.brain.kind) {
+    return BRAIN_TIMEOUT_MINUTES;
+  }
+  return kind === KINDS.scout.kind ? SCOUT_TIMEOUT_MINUTES : (ctx.byName.get(name)?.timeoutMinutes ?? 15);
+};
 
 const start = (acc: Acc, ctx: Ctx, candidate: Candidate, token: string): Acc => {
   const { job } = candidate;
-  const kind = job === BRAIN ? kindOf({ handler: BRAIN }) : kindOf(ctx.byName.get(job) ?? {});
-  const runId = `${job}-${ctx.nowMs.toString(36)}`;
+  const kind = kindOfJob(ctx, job);
+  const runId = runIdOf(ctx, job);
   const begun: Acc = {
     ...acc,
     starts: [
@@ -451,7 +532,7 @@ const start = (acc: Acc, ctx: Ctx, candidate: Candidate, token: string): Acc => 
     ],
     chain: [...acc.chain, `job:${job}:started`]
   };
-  const counted = kind.countsTowardHomeCap
+  const counted = kind.queued
     ? {
         ...begun,
         book: { ...begun.book, day: { ...dayOf(begun.book, ctx.day), runs: dayOf(begun.book, ctx.day).runs + 1 } }
@@ -471,7 +552,8 @@ const start = (acc: Acc, ctx: Ctx, candidate: Candidate, token: string): Acc => 
 };
 
 // Admission: one live run per job, agreement jobs one at a time, only the scout beside the brain, the caps, the tasks
-// gate, and model work only in the live runner's own tick. What can't start yet keeps its one slot.
+// gate, and model work only in the live runner's own tick. A card job needs no model, so neither settling nor the brain
+// holds it. What can't start yet keeps its one slot.
 const admit = (before: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   const { job } = candidate;
   if (before.considered.includes(job)) {
@@ -479,24 +561,20 @@ const admit = (before: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   }
   const acc: Acc = { ...before, considered: [...before.considered, job] };
   const agreement = ctx.byName.get(job);
-  const kind = job === BRAIN ? kindOf({ handler: BRAIN }) : kindOf(agreement ?? {});
+  const kind = kindOfJob(ctx, job);
+  const readsTasks = kind.kind === KINDS.tasks.kind;
   const state = jobOf(acc.book, job);
-  const { runner, seen, now } = ctx.input;
-  const fromRunner = Boolean(seen && runner?.live && seen.token === runner.token);
-  const settling = acc.book.settleUntil !== undefined && ms(acc.book.settleUntil) > now.getTime();
-  const brainRunning = isLive(acc, BRAIN);
+  const { runner, seen } = ctx.input;
+  const settling = acc.book.settleUntil !== undefined && ms(acc.book.settleUntil) > ctx.nowMs;
+  const besideBrain = kind.kind === KINDS.scout.kind || kind.kind === KINDS.brain.kind;
+  const waitsForModel = !kind.postsCard && (settling || (isLive(acc, BRAIN) && !besideBrain));
   const queuedBusy = [...ctx.byName.values()].some(
     (other) => other.name !== job && kindOf(other).queued && isLive(acc, other.name)
   );
-  if (
-    settling ||
-    isLive(acc, job) ||
-    (brainRunning && kind.kind !== 'scout' && job !== BRAIN) ||
-    (kind.queued && queuedBusy)
-  ) {
+  if (waitsForModel || isLive(acc, job) || (kind.queued && queuedBusy)) {
     return hold(acc, ctx, candidate);
   }
-  if (agreement && (kind.queued || kind.postsCard || (kind.readsTasks && !candidate.force))) {
+  if (agreement && (kind.queued || kind.postsCard || (readsTasks && !candidate.force))) {
     const capped = mayRun(
       agreement,
       state,
@@ -505,10 +583,10 @@ const admit = (before: Acc, ctx: Ctx, candidate: Candidate): Acc => {
       ctx.day
     );
     if (!capped.ok) {
-      return skip(acc, ctx, job, `${capped.skip} reached`);
+      return skip(acc, ctx, job, capWhy(capped.skip));
     }
   }
-  if (kind.readsTasks && !candidate.force) {
+  if (readsTasks && !candidate.force) {
     if (ctx.input.tasksFingerprint === null) {
       return hold(acc, ctx, candidate);
     }
@@ -517,10 +595,9 @@ const admit = (before: Acc, ctx: Ctx, candidate: Candidate): Acc => {
     }
   }
   if (kind.postsCard) {
-    const runId = `${job}-${ctx.nowMs.toString(36)}`;
-    return setJob(effect(acc, { kind: 'card', job, runId }), job, ({ pending: _pending, ...rest }) => rest);
+    return setJob(effect(acc, { kind: 'card', job, runId: runIdOf(ctx, job) }), job, ({ pending: _pending, ...rest }) => rest);
   }
-  if (!fromRunner || !runner) {
+  if (!ctx.fromRunner || !runner || seen?.off === true) {
     return hold(acc, ctx, candidate);
   }
   return start(acc, ctx, candidate, runner.token);
@@ -545,9 +622,7 @@ const intervalCandidates = (acc: Acc, ctx: Ctx, woke: boolean, forced: boolean):
     return [];
   }
   const trigger = forced ? TRIGGER.wake : TRIGGER.interval;
-  const tasks = [...ctx.byName.values()].find(
-    (agreement) => kindOf(agreement).readsTasks && inTerm(agreement, ctx.day)
-  );
+  const tasks = inTermOf(ctx, KINDS.tasks.kind);
   if (brainDue(ctx, jobOf(acc.book, BRAIN))) {
     return [{ job: BRAIN, trigger, force: forced, holds: true }];
   }
@@ -556,12 +631,8 @@ const intervalCandidates = (acc: Acc, ctx: Ctx, woke: boolean, forced: boolean):
 
 const chained = (acc: Acc, ctx: Ctx, scoutAsked: boolean): Candidate[] => {
   const raised = acc.chain;
-  const scout = [...ctx.byName.values()].find(
-    (agreement) => kindOf(agreement).kind === 'scout' && inTerm(agreement, ctx.day)
-  );
-  const tasks = [...ctx.byName.values()].find(
-    (agreement) => kindOf(agreement).readsTasks && inTerm(agreement, ctx.day)
-  );
+  const scout = inTermOf(ctx, KINDS.scout.kind);
+  const tasks = inTermOf(ctx, KINDS.tasks.kind);
   const brainStarted = raised.includes(`job:${BRAIN}:started`);
   const brainEnded = raised.some((event) => event.startsWith(`job:${BRAIN}:`) && event !== `job:${BRAIN}:started`);
   const notesRoom = ctx.input.notes.on && ctx.input.notes.room > 0;
@@ -581,11 +652,13 @@ const chained = (acc: Acc, ctx: Ctx, scoutAsked: boolean): Candidate[] => {
 };
 
 const nextAtOf = (acc: Acc, ctx: Ctx): string => {
-  const { everyMinutes, lastUseAt } = ctx.input;
-  const around = lastUseAt !== null && ctx.nowMs - ms(lastUseAt) < everyMinutes * MINUTE_MS;
-  const interval = around && acc.book.wokeAt ? ms(acc.book.wokeAt) + everyMinutes * MINUTE_MS : Infinity;
+  const { everyMinutes } = ctx.input;
+  const interval = ctx.around && acc.book.wokeAt ? ms(acc.book.wokeAt) + everyMinutes * MINUTE_MS : Infinity;
   const schedules = [...ctx.byName.values()]
-    .filter((agreement) => inTerm(agreement, ctx.day) && !isLive(acc, agreement.name))
+    .filter(
+      (agreement) =>
+        inTerm(agreement, ctx.day) && !isLive(acc, agreement.name) && !cappedToday(ctx, jobOf(acc.book, agreement.name))
+    )
     .map((agreement) => dueAt(ctx, agreement, jobOf(acc.book, agreement.name)));
   const runs = Object.values(acc.book.jobs).flatMap((state) =>
     state.run ? [ms(state.run.deadlineAt), ...(state.run.agentId ? [] : [ms(state.run.startedAt) + UNATTACHED_MS])] : []
@@ -596,38 +669,36 @@ const nextAtOf = (acc: Acc, ctx: Ctx): string => {
 
 /**
  * The heartbeat's one decision, with no I/O and no clock: the job book after this tick, the runs to start, and what the
- * shell must do. Its rules are today's: settling after sleep, the interval jobs while the home is in use, the brain's
- * reasons and its one retry, the chain (scout on the brain's start, tasks on its end), schedules, Run now and `on:`
- * events, terms, caps, admission, lost runs and ends applied by run id.
+ * shell must do. Its rules: settling after sleep, the interval jobs while the home is in use, the brain's reasons and its
+ * one retry, the chain (scout on the brain's start, tasks on its end), schedules, Run now and `on:` events, terms, caps,
+ * admission, lost runs and ends applied by run id.
  */
 export const decide = (input: DecideInput): Decision => {
-  const { now, book, events, runner, seen } = input;
-  const ctx: Ctx = {
-    input,
-    nowMs: now.getTime(),
-    at: now.toISOString(),
-    day: dayIn(now, input.timeZone),
-    byName: new Map(input.agreements.map((agreement) => [agreement.name, agreement]))
-  };
+  const { book, events, seen } = input;
+  const ctx = ctxOf(input);
   const known = new Set(book.events);
   const fresh = events.filter(
     ({ event }, index) => !known.has(event.id) && events.findIndex((other) => other.event.id === event.id) === index
   );
   const repeats = events.filter((entry) => !fresh.includes(entry));
-  const gap = input.lastTickAt === null || ctx.nowMs - ms(input.lastTickAt) > GAP_MS;
-  const settleUntil = gap ? new Date(ctx.nowMs + SETTLE_MS).toISOString() : book.settleUntil;
-  const { settleUntil: _settle, ...rest } = book;
-  const settled = settleUntil !== undefined && ms(settleUntil) > ctx.nowMs ? { ...rest, settleUntil } : rest;
-  const fromRunner = Boolean(seen && runner?.live && seen.token === runner.token);
+  const settleUntil = ctx.gap ? new Date(ctx.nowMs + SETTLE_MS).toISOString() : book.settleUntil;
+  // A deliberate off holds until a runner ticks again; a cron tick leaves it be.
+  const offAt = ctx.fromRunner ? (seen?.off === true ? ctx.at : undefined) : book.offAt;
+  const { settleUntil: _settle, offAt: _off, ...rest } = book;
+  const marked: JobBook = {
+    ...rest,
+    ...(settleUntil !== undefined && ms(settleUntil) > ctx.nowMs ? { settleUntil } : {}),
+    ...(offAt ? { offAt } : {})
+  };
   const begin: Acc = {
-    book: settled,
+    book: marked,
     starts: [],
     effects: [
       ...repeats.map((entry): Effect => ({ kind: 'log', line: `dropped a repeat of event ${entry.event.id}` })),
-      ...(seen && !fromRunner
+      ...(seen && !ctx.fromRunner
         ? [{ kind: 'log', line: "a tick from a runner that isn't the live one changed none of its runs" } as const]
         : []),
-      ...(gap ? [{ kind: 'log', line: 'woke after a gap; nothing starts for 2 minutes' } as const] : [])
+      ...(ctx.gap ? [{ kind: 'log', line: 'woke after a gap; no model work starts for 2 minutes' } as const] : [])
     ],
     chain: [],
     considered: []
@@ -643,16 +714,16 @@ export const decide = (input: DecideInput): Decision => {
         jobOf(acc.book, agreement.name).lastRunAt || jobOf(acc.book, agreement.name).armedAt
           ? acc
           : setJob(acc, agreement.name, (state) => ({ ...state, armedAt: ctx.at })),
-      statuses
+      dropStalePending(statuses, ctx)
     );
-  const ended = endLost(seen && fromRunner ? endSeen(attach(armed, seen), ctx, seen) : armed, ctx);
+  const ended = endLost(seen && ctx.fromRunner ? endSeen(attach(armed, seen), ctx, seen) : armed, ctx);
   const running = input.agreements.filter((agreement) => inTerm(agreement, ctx.day));
   const wake = fresh.find(({ event }) => event.job === undefined && event.kind === TRIGGER.wake);
   const scoutAsk = fresh.find(({ event }) => event.job === undefined && event.kind === TRIGGER.scout);
-  const around = input.lastUseAt !== null && ctx.nowMs - ms(input.lastUseAt) < input.everyMinutes * MINUTE_MS;
   const intervalDue = !ended.book.wokeAt || ctx.nowMs - ms(ended.book.wokeAt) >= input.everyMinutes * MINUTE_MS;
   const settling = ended.book.settleUntil !== undefined;
-  const woke = (wake !== undefined || (around && intervalDue)) && !settling;
+  // A wake while settling still comes due: admission holds it in the slot until settling ends.
+  const woke = wake !== undefined || (ctx.around && intervalDue && !settling);
   const awake: Acc = woke ? { ...ended, book: { ...ended.book, wokeAt: ctx.at } } : ended;
   const triggered = running.flatMap((agreement): { candidate: Candidate; entry?: InboxEntry }[] => {
     const state = jobOf(awake.book, agreement.name);
@@ -737,33 +808,31 @@ export const decide = (input: DecideInput): Decision => {
     book: finished.book,
     starts: finished.starts,
     effects: finished.effects,
-    answer: { runner: fromRunner, nextAt: nextAtOf(finished, ctx) }
+    answer: { runner: ctx.fromRunner, nextAt: nextAtOf(finished, ctx) }
   };
 };
 
-/** A card job's end, once the tick has posted its card: recorded by today's rules, with its effects. */
+/**
+ * A card job's end, once the tick has posted its card: recorded by its job's rules, after `effects` this tick already
+ * has, whose alerts count toward the day's.
+ */
 export const cardEnded = (
   input: DecideInput,
   book: JobBook,
   job: string,
   runId: string,
-  answer: string
+  answer: string,
+  effects: readonly Effect[] = []
 ): { book: JobBook; effects: readonly Effect[] } => {
-  const ctx: Ctx = {
-    input,
-    nowMs: input.now.getTime(),
-    at: input.now.toISOString(),
-    day: dayIn(input.now, input.timeZone),
-    byName: new Map(input.agreements.map((agreement) => [agreement.name, agreement]))
-  };
+  const ctx = ctxOf(input);
   const acc = recordEnded(
-    { book, starts: [], effects: [], chain: [], considered: [] },
+    { book, starts: [], effects, chain: [], considered: [] },
     ctx,
     job,
     runId,
     ctx.at,
     answer,
-    'answer'
+    END_REASON.answer
   );
   return { book: acc.book, effects: acc.effects };
 };

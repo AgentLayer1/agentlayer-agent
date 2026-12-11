@@ -11,9 +11,10 @@ import { kindOf } from '@/responsibilities/kinds';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
+import { DEFAULT_EVERY_MINUTES } from '../../mods/heartbeat/contract';
 import { GROUP, RUNNING_LANES } from '../../mods/shared/lanes';
 import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
-import { CLI_COMMAND, pluginName } from '@/shared/naming';
+import { cliFor, pluginName } from '@/shared/naming';
 import { nameHue } from '@/shared/html';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
@@ -137,14 +138,15 @@ const heartbeatPlace = (heartbeat: RunnerFile | null): HeartbeatPlace | null => 
 };
 
 // The view's health at the write, and what it says runs, waits and comes next: none of it moves with each tick.
-const heartbeatStateOf = (view: HeartbeatView | null, now: Date): HeartbeatState => {
+const heartbeatStateOf = (view: HeartbeatView | null, runner: RunnerFile | null, now: Date): HeartbeatState => {
   const health = healthOf(view, now);
   return {
     health,
     stoppedAt: health === HEALTH.stopped && view ? view.tickedAt : '',
     running: (view?.running ?? []).map(({ job, startedAt, deadlineAt }) => ({ job, startedAt, deadlineAt })),
     waiting: [...(view?.waiting ?? [])],
-    next: (view?.next ?? []).map(({ job, at }) => ({ job, at }))
+    next: (view?.next ?? []).map(({ job, at }) => ({ job, at })),
+    every: runner?.every ?? DEFAULT_EVERY_MINUTES
   };
 };
 
@@ -221,8 +223,8 @@ export const homeEntry = (
     responsibilities: responsibilityItems(home, responsibilities),
     folder: fileUrl(home),
     heartbeat: heartbeatPlace(heartbeat),
-    heartbeatState: heartbeatStateOf(view, now),
-    cli: `AGENT_HOME="${home}" ${CLI_COMMAND}`,
+    heartbeatState: heartbeatStateOf(view, heartbeat, now),
+    cli: cliFor(home),
     launcher: homeLauncher(home),
     codeFolders: configuredRepoPaths(),
     home,

@@ -7,6 +7,7 @@ import { EMPTY_STATE } from '@/responsibilities/rules';
 import { validate, type Fields } from '@/responsibilities/schema';
 import { cardOf } from '@/responsibilities/view';
 import { escapeHtml } from '@/shared/html';
+import { cliFor } from '@/shared/naming';
 import { THEME_BLOCK } from '@/shared/theme';
 import type { StatusSnapshot, TaskRef } from './collect';
 import type { HeartbeatPageRenderer } from './heartbeat-page';
@@ -42,7 +43,8 @@ const heartbeatView = (overrides: Partial<HeartbeatView> = {}): HeartbeatView =>
     day: '2026-06-11',
     refreshedAt: '',
     notesSent: 0,
-    inbox: { waiting: 0, rejected: 0 }
+    inbox: { waiting: 0, rejected: 0 },
+    reportsRoot: '/home/ada/reports'
   }),
   ...overrides
 });
@@ -1033,11 +1035,20 @@ describe('renderDashboardHtml', () => {
         day: '2026-06-11',
         refreshedAt: '2026-06-11T00:30:00Z',
         notesSent: 1,
-        inbox: { waiting: 2, rejected: 1 }
+        inbox: { waiting: 2, rejected: 1 },
+        reportsRoot: '/home/ada/reports'
       }),
       running: [{ job: 'tasks', trigger: 'schedule', startedAt: '2026-06-11T01:56:00Z', deadlineAt: '2026-06-11T02:41:00Z' }],
       waiting: ['brain'],
-      recent: [{ job: 'pr-replies', at: '2026-06-11T01:30:00Z', outcome: 'waiting', line: 'your push of 9284312' }]
+      recent: [
+        {
+          job: 'pr-replies',
+          at: '2026-06-11T01:30:00Z',
+          outcome: 'waiting',
+          line: 'your push of 9284312',
+          report: '/home/ada/reports/responsibilities/pr-replies.md'
+        }
+      ]
     };
     return makeSnapshot({ responsibilities: cards, heartbeat: { view, script: '.state/cache/heartbeat.js' } });
   };
@@ -1068,7 +1079,13 @@ describe('renderDashboardHtml', () => {
     expect(jobs.indexOf('<span class="lanechip tone-quiet">available</span>')).toBeGreaterThan(off);
     const runs = page.slice(page.indexOf('data-subpanel="runs"'));
     expect(runs).toContain('<span class="tid nowrap">pr-replies</span><span class="chip status findings">waiting</span>');
+    expect(runs, "a run's report is a link").toContain(
+      `<a href="${escapeHtml(`obsidian://open?path=${encodeURIComponent('/home/ada/reports/responsibilities/pr-replies.md')}`)}">report</a>`
+    );
     expect(page, 'it says once how to act').toContain('This page only shows. To act, use the cmux sidebar');
+    expect(page, 'with a terminal command that runs').toContain(
+      escapeHtml(`${cliFor(heartbeatSnapshot().runtime.home)} responsibility run|pause|resume`)
+    );
     const empty = heartbeatsOf(renderDashboardHtml(makeSnapshot()));
     expect(empty).toContain('No responsibilities yet.');
     expect(empty).toContain('Off · no heartbeat has ticked in this home');
@@ -1110,7 +1127,7 @@ describe('renderDashboardHtml', () => {
     expect(render.newer(built, { v: 2, tickedAt: '2030-01-01T00:00:00Z' }), 'nor one that is not a view').toBe(built);
   });
 
-  test("the page judges health by the CLI's own rule", () => {
+  test("the page judges health by the CLI's own rule, shipped as its source", () => {
     const html = renderDashboardHtml(makeSnapshot());
     const source = /<script>(window\.agentlayerHeartbeatPage = [\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
     const window: { agentlayerHeartbeatPage?: HeartbeatPageRenderer } = {};
@@ -1118,7 +1135,8 @@ describe('renderDashboardHtml', () => {
     const now = new Date('2026-12-11T12:00:00Z');
     const cases = [
       heartbeatView(),
-      heartbeatView({ tickedAt: '2026-12-11T11:56:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:59:00Z' } }),
+      heartbeatView({ tickedAt: '2026-12-11T11:52:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:59:00Z' } }),
+      heartbeatView({ tickedAt: '2026-12-11T11:00:05Z', offAt: '2026-12-11T11:00:00Z' }),
       heartbeatView({ tickedAt: '2026-12-11T11:59:00Z' }),
       heartbeatView({ tickedAt: '2026-12-11T11:59:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:50:00Z' } }),
       heartbeatView({ tickedAt: '2026-12-11T11:59:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:59:30Z' } })

@@ -1,10 +1,11 @@
 /**
  * The two-line footer a Claude Code or Antigravity session shows.
  *
- * Line one: model with its effort level, folder (a `file://` link), git branch. Line two: a context bar with the
- * percentage, session cost with the hourly rate, elapsed time, and the Pro/Max rate-limit
- * windows (Antigravity's quota buckets) with the time until each resets, when the host reports them. Pure given
- * `now`: the payload is the host's status-line JSON and the branch is looked up by the caller.
+ * Line one: model with its effort level, folder (a `file://` link), git branch, and a word on the home's heartbeat when
+ * it stopped or waits for a runner. Line two: a context bar with the percentage, session cost with the hourly rate,
+ * elapsed time, and the Pro/Max rate-limit windows (Antigravity's quota buckets) with the time until each resets, when
+ * the host reports them. Pure given `now`: the payload is the host's status-line JSON and the branch is looked up by the
+ * caller.
  *
  * Ported from the bash status line in trailofbits/claude-code-config
  * (https://github.com/trailofbits/claude-code-config), credit to Trail of Bits.

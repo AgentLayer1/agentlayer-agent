@@ -11,7 +11,7 @@ import { hasRuntime, mount } from './runtime-harness';
 import type { HomeEntry } from './sidebar/data';
 import type { Note, NoteLedger } from '@/notes/ledger';
 import { nowISO } from '@/shared/date';
-import { CLI_COMMAND } from '@/shared/naming';
+import { cliFor } from '@/shared/naming';
 
 const run = test.skipIf(!hasRuntime);
 const NOVA_ENTRY = homeEntry(NOVA_HOME, NOVA, NOVA_STATE);
@@ -270,7 +270,7 @@ run('with no runner open, a choice goes to an idle Claude session in the home, a
   scout.tap('INBOX');
   scout.tap('Audit the dark mode colours');
   expect(scout.tap('Dismiss'), 'Scout’s only session is working, so nothing is typed').toBeUndefined();
-  const command = `AGENT_HOME="${SCOUT_HOME}" ${CLI_COMMAND} messages decide dismiss p-b1`;
+  const command = `${cliFor(SCOUT_HOME)} messages decide dismiss p-b1`;
   expect(scout.copied).toEqual([command]);
   expect(scout.visibleTexts()).toContain(`No Scout session is free to take it; run it in a terminal (copied): ${command}`);
 });
@@ -361,7 +361,7 @@ run('a runner waiting on a question is never typed into: the choice goes to anot
   sidebar.tap('INBOX');
   sidebar.tap('Reply to the supplier');
   expect(sidebar.tap('Later')).toBeUndefined();
-  expect(sidebar.copied).toEqual([`AGENT_HOME="${NOVA_HOME}" ${CLI_COMMAND} messages decide later p-a1`]);
+  expect(sidebar.copied).toEqual([`${cliFor(NOVA_HOME)} messages decide later p-a1`]);
   const spare = {
     ...asking,
     workspaces: asking.workspaces.map((item) =>
@@ -421,19 +421,19 @@ run('INBOX shows with no proposals anywhere while a home has no heartbeat', () =
   expect(sidebar.visibleTexts()).toContain('Start Scout’s heartbeat');
 });
 
-run('in a workspace no agent owns, every joined agent’s messages share the section, the ones a heartbeat can decide first', () => {
+run('in a workspace no agent owns, every joined agent’s messages share the section newest first, after a card to start each heartbeat that isn’t live', () => {
   const sidebar = mount(installed({ [SCOUT_HOME]: SCOUT_ENTRY, [NOVA_HOME]: NOVA_ENTRY }), selecting('w-other'));
   sidebar.tap('INBOX');
   const texts = sidebar.visibleTexts();
   const titles = [
-    'Reply to the supplier',
-    'Reproduce the rounding bug',
     'Start Scout’s heartbeat',
-    'Audit the dark mode colours'
+    'Audit the dark mode colours',
+    'Reply to the supplier',
+    'Reproduce the rounding bug'
   ];
   expect(
     texts.filter((text) => titles.includes(text)),
-    'Nova’s first, then Scout’s heartbeat card and its proposal'
+    'Scout’s card first; a home with no runner still acts, so its proposal sorts with Nova’s'
   ).toEqual(titles);
   expect(texts, 'the kind leads the badges; the scope names the agent').not.toContain('🐢 Scout');
 });
@@ -970,4 +970,24 @@ run('a preview can open with the Tasks card and a project already unfolded', () 
   expect(folded).not.toContain('IN FLIGHT');
   expect(folded).not.toContain('Publish the refunds FAQ');
   expect(unfolded).toEqual(expect.arrayContaining(['IN FLIGHT', 'Publish the refunds FAQ']));
+});
+
+run('INBOX offers no start card for a live runner cmux doesn’t show, and names the interval a new one takes', () => {
+  const outside = { ...NOVA_ENTRY, heartbeat: null, heartbeatState: { ...NOVA_ENTRY.heartbeatState, health: 'live' as const } };
+  const sidebar = mount(installed({ [NOVA_HOME]: outside }), CMUX_DATA);
+  sidebar.tap('INBOX');
+  expect(sidebar.visibleTexts()).not.toContain('Start Nova’s heartbeat');
+  const thirty = { ...SCOUT_ENTRY, heartbeatState: { ...SCOUT_ENTRY.heartbeatState, every: 30 } };
+  const scout = mount(installed({ [SCOUT_HOME]: thirty }), CMUX_DATA);
+  scout.tap('INBOX');
+  scout.tap('Start Scout’s heartbeat');
+  expect(scout.visibleTexts().some((text) => text.includes('It wakes now, then every 30 minutes'))).toBe(true);
+});
+
+run('with no runner and nothing waiting, the shelf says work waits for a tab, in one grammatical line', () => {
+  const sidebar = mount(installed({ [NOVA_HOME]: withHeartbeat({ health: 'no-runner', waiting: [] }) }), CMUX_DATA);
+  sidebar.tap('Heartbeats');
+  expect(sidebar.visibleTexts()).toContain(
+    '⏸ No runner: Nova’s heartbeat ticks, but work that needs a model waits for a Claude Code tab to run it.'
+  );
 });

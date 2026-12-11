@@ -124,7 +124,7 @@ export const runResponsibilityCommand = async (command: string | undefined, args
       );
       return 0;
     }
-    // A Run now waits until the job runs, so one left on a job that's off would fire the moment it's switched on.
+    // The heartbeat drops an event for a job that's off, so a Run now there would vanish unrun.
     if (command === 'run' && !isRunnable({ status: card.status ?? null })) {
       console.error(`${card.name} is ${card.status ?? card.group}; switch it on before running it.`);
       return 1;
@@ -140,7 +140,7 @@ export const runResponsibilityCommand = async (command: string | undefined, args
       return 0;
     }
     // A job paused before its first review date goes back to pilot: active needs a date to look at it again.
-    const target = command === 'resume' && !card.review && kindOf(card).needsReview ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
+    const target = command === 'resume' && !card.review && !kindOf(card).builtIn ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
     const result = setStatus(roots, card.name, target);
     if (!result.ok) {
       console.error(result.errors.join('\n'));
