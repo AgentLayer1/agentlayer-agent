@@ -16,7 +16,7 @@ For each flagged job ask what to do (AskUserQuestion): keep, change, pause, or r
 
 ## Change one (talk)
 
-When the operator opens with "About the `<name>` responsibility:" or picks change: read its card, ask what should be different, then (a card that needs them, failed or waits opens with a question about it: start from its last run's line, say plainly what, if anything, is theirs to do, help them do it, and change the job only if that's the fix):
+When the operator opens with "About the `<name>` responsibility:" or picks change, read its card first. An opening that asks a question about it (a card that needs them, failed or waits) starts from its last run's line: say plainly what, if anything, is theirs to do, help them do it, and change the job only if that's the fix. Any other opening: ask what should be different, then:
 
 - **Its own job** (its only file is the home's): apply it with one `responsibility_write` (keys, settings, or a new body). A change to what it does, not just when, gets the [new](new.md) pilot again before it runs unattended: set it back to `pilot`.
 - **A job a plugin ships** (its card's files include one outside this home's `extensions/responsibilities/`): when it runs, its status, settings (`repos`…) and commands change here with `responsibility_write`. What it does (its instructions, what it owns, done-when, tools) stays the plugin's, and the write refuses it. Offer the copy instead: a job under a new name with the plugin's agreement and body as the start, the change made, piloted as in [new](new.md), and the plugin's one paused.

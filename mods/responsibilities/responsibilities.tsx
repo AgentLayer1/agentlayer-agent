@@ -168,11 +168,6 @@ export async function responsibilitiesCommand($: EngineInterface, args: string):
     const name = rest.join(' ');
     return { text: name ? await act($, verb, name) : `Usage: /heartbeat responsibilities ${verb} <name>` };
   }
-  if (first === 'reload') {
-    await runCli($, ['responsibility', 'reload']).catch(() => '');
-    await load($);
-    return { text: 'Reloaded the responsibilities.' };
-  }
   if (!first) {
     return open($, '');
   }

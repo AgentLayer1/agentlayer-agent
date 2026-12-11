@@ -3,7 +3,7 @@ import { isRecord } from '@/shared/json-block';
 import { jsonProblem, writeJsonChecked } from '@/shared/utils';
 import { readFileSync } from 'node:fs';
 
-// Retired: the agent withdrew it, outranked, taken up by a session already, or no longer true.
+// Retired: the agent withdrew it, taken up by a session already, or no longer true.
 const STATES = ['waiting', 'started', 'dismissed', 'retired'] as const;
 type ProposalState = (typeof STATES)[number];
 

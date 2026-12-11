@@ -249,16 +249,7 @@ describe('the heartbeat', () => {
     expect((await run($, 'heartbeat', '15m')).text).toContain('--every=15m');
   });
 
-  test('/heartbeat with proposals already full still looks, since a better one can replace a card', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    host.status.showing = 5;
-    await start($, host);
-    expect((await run($, 'heartbeat')).text).toEndWith(' Looking at the tasks now.');
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([TASKS]);
-  });
-
-  test('the heartbeat wakes on its interval when the session is idle and proposals are short', async ($, on) => {
+  test('the heartbeat wakes on its interval when the session is idle', async ($, on) => {
     const { host } = await bound($, on);
     await host.clock.advance(54 * MINUTE);
     expect(runsOf(host)).toEqual([]);
@@ -974,18 +965,6 @@ describe('brain refresh', () => {
     expect(await drawnBand($)).toContain('skipped · the brain refresh is still running');
   });
 
-  test('a due refresh with nothing waiting to compile waits, and the tick only looks', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    host.compilePending = { sessions: 0, feedback: 0, inbox: 0 };
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
-    await ended($, QUIET);
-    host.compilePending = { sessions: 1, feedback: 0, inbox: 0 };
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host), 'a session was saved for compiling').toEqual([TASKS, REFRESH]);
-  });
-
   test('a due responsibility waits for a running refresh, and starts once the brain is fresh', async ($, on) => {
     const { host } = await bound($, on);
     host.status.refreshDue = true;
@@ -1044,14 +1023,6 @@ describe('brain refresh', () => {
     };
     await host.clock.advance(10 * MINUTE);
     expect(runsOf(host), 'a refresh not yet running holds nothing back').toEqual(['Responsibility: my-prs']);
-  });
-
-  test('a backlog that cannot be read holds the refresh, and the tick only looks', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    host.failing.push('compile status');
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
   });
 
   test('an idle home gets no refresh, even a due one with something to absorb, until a session writes again', async ($, on) => {

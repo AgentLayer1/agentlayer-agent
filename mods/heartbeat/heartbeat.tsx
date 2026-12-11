@@ -457,11 +457,7 @@ async function describe($: EngineInterface): Promise<string> {
   return `${who} is the heartbeat, every ${status.heartbeat.everyMinutes}m, skipping a wake when no other session in the home was active in that time (${activity}) and the tasks job when nothing it reads changed. ${showing}.${next}${notesHint($.plugin.name, status.notes)}`;
 }
 
-async function heartbeat($: EngineInterface, args: string): Promise<string> {
-  const ask = parseAsk(args);
-  if (ask.kind === 'responsibilities') {
-    return (await responsibilitiesCommand($, ask.args)).text ?? '';
-  }
+async function heartbeat($: EngineInterface, ask: Exclude<ReturnType<typeof parseAsk>, { kind: 'responsibilities' }>): Promise<string> {
   // A wake the operator asks for, or a status check, also finds a wake clock that stopped.
   if (ask.kind === 'status' || ask.kind === 'now') {
     await revive($);
@@ -576,7 +572,7 @@ export const registerHeartbeat = (on: On): void => {
   // `/heartbeat responsibilities …` opens the pane on what the heartbeat runs, or runs, pauses or resumes one.
   on('command.run', { command: 'heartbeat' }, async ($, e) => {
     const ask = parseAsk(e.args);
-    return ask.kind === 'responsibilities' ? responsibilitiesCommand($, ask.args) : { text: await heartbeat($, e.args) };
+    return ask.kind === 'responsibilities' ? responsibilitiesCommand($, ask.args) : { text: await heartbeat($, ask) };
   });
 
   // A note the session sends lands in its scrollback as a notice the model never reads; the heartbeat's band counts it.

@@ -11,12 +11,7 @@ const RETIRE = z.object({
   id: z.string().trim().min(1).describe('A showing proposal, by its id.'),
   reason: text(160)
     .min(1)
-    .describe('Why it goes: "outranked by the overdue tax reply", "a session is already on pw-045", "the task closed".'),
-  for: z
-    .string()
-    .trim()
-    .optional()
-    .describe('The source of the new proposal in this call that replaces it; if that one is refused, this card stays.')
+    .describe('Why it goes: "a session is already on pw-045", "the task closed", "no longer true".')
 });
 
 const PROPOSAL = z.object({

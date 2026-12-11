@@ -531,9 +531,6 @@ export async function guardResponsibility(
   if (run.profile) {
     return guardHeartbeatRun($, run, String(e.tool), e.input);
   }
-  if (!isAgreementRun(run)) {
-    return null;
-  }
   const rules = state.agents[`${$.plugin.name}:${PREFIX}${run.name}`];
   const tool = String(e.tool);
   if (!rules || ![...rules.tools, ...ENGINE_TOOLS].includes(tool)) {

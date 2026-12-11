@@ -10,9 +10,8 @@ export interface RefreshView {
 }
 
 /**
- * Whether the brain should refresh now, as the heartbeat's status and the responsibilities' due plan both read it. A
- * sync or refresh running in another session is doing its work already, and a backlog that can't be read holds it,
- * since the refresh would fail at the same read.
+ * Whether the brain should refresh now, as the heartbeat's status reads it. A sync or refresh running in another session
+ * is doing its work already, and a backlog that can't be read holds it, since the refresh would fail at the same read.
  */
 export const refreshNow = async (now: Date): Promise<RefreshView> => {
   const cadence = readCadence();

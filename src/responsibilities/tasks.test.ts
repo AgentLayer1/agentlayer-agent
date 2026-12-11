@@ -7,15 +7,15 @@ const NOW = new Date('2026-12-10T05:00:00Z');
 
 describe('the tasks job', () => {
   test('reads the same while nothing it reads changes, and differently when a session opens or the day turns', () => {
-    const first = tasksFingerprint(NOW, 'a1 · 5m · main · the tax reply');
-    expect(tasksFingerprint(NOW, 'a1 · 9m · main · the tax reply'), 'a session only aging').toBe(first);
-    expect(tasksFingerprint(NOW, 'a1 · 5m · main\nb2 · 1m · fix')).not.toBe(first);
-    expect(tasksFingerprint(NOW, 'b2 · 1m · fix\na1 · 5m · main'), 'the same sessions in another order').toBe(tasksFingerprint(NOW, 'a1 · 5m · main\nb2 · 1m · fix'));
-    expect(tasksFingerprint(new Date('2026-12-11T05:00:00Z'), 'a1 · 5m · main · the tax reply')).not.toBe(first);
     // The session list's own shape: id · host · age · branch · topic · latest ask.
-    const onA = tasksFingerprint(NOW, '12345678 · claude · 1m ago · work · Task A · latest: taking task A');
+    const a = '12345678 · claude · 1m ago · work · Task A · latest: taking task A';
+    const b = '9abcdef0 · codex · 3m ago · fix · Task C · latest: on it';
+    const onA = tasksFingerprint(NOW, a);
     expect(tasksFingerprint(NOW, '12345678 · claude · 4m ago · work · Task A · latest: still on it'), 'only aging and talking').toBe(onA);
     expect(tasksFingerprint(NOW, '12345678 · claude · 1m ago · work · Task B · latest: taking task B'), 'moved to other work').not.toBe(onA);
+    expect(tasksFingerprint(NOW, `${a}\n${b}`), 'a session opened').not.toBe(onA);
+    expect(tasksFingerprint(NOW, `${b}\n${a}`), 'the same sessions in another order').toBe(tasksFingerprint(NOW, `${a}\n${b}`));
+    expect(tasksFingerprint(new Date('2026-12-11T05:00:00Z'), a), 'the day turned').not.toBe(onA);
   });
 
   test('writes a missing summary, rewrites one six hours old, and leaves a fresh one', () => {

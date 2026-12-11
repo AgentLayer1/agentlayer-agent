@@ -32,23 +32,16 @@ const add = (args: { proposals?: ReturnType<typeof proposal>[]; retire?: { id: s
   return tool.handler({ proposals: args.proposals ?? [], retire: args.retire ?? [] }) as Promise<Answer>;
 };
 
-test('a card retired for a replacement that is refused stays; one retired for its own reason goes', async () => {
+test('a retired card goes, and one already proposed is refused, in one call', async () => {
   rmSync(FILES.PROPOSALS, { force: true });
   const { added } = await add({
     proposals: [proposal('task:aa-001'), proposal('task:aa-002'), proposal('task:aa-003')]
   });
-  const [first, second] = added.map(({ id }) => id);
-  // task:aa-003 is already waiting, so the replacement is refused.
-  const answer = await add({
-    proposals: [proposal('task:aa-003')],
-    retire: [
-      { id: first ?? '', reason: 'outranked', for: 'task:aa-003' },
-      { id: second ?? '', reason: 'the task closed' }
-    ]
-  });
+  const [, second] = added.map(({ id }) => id);
+  // task:aa-003 is already waiting, so it is refused.
+  const answer = await add({ proposals: [proposal('task:aa-003')], retire: [{ id: second ?? '', reason: 'the task closed' }] });
   expect(answer.added).toEqual([]);
   expect(answer.retired.map(({ id }) => id)).toEqual([second]);
-  expect(answer.keptShowing).toEqual([{ id: first, reason: 'its replacement was refused' }]);
   expect(readProposalLedger().proposals.map(({ state }) => state)).toEqual(['waiting', 'retired', 'waiting']);
   rmSync(FILES.PROPOSALS, { force: true });
 });
