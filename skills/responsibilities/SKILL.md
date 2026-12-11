@@ -18,7 +18,7 @@ A responsibility is an outcome the agent owns over time ("every PR review commen
 | "what could you take on for me?", "what should you be watching?" | [suggest](references/suggest.md) |
 | "what are you keeping an eye on?", "review my responsibilities", "About the `<name>` responsibility:", "pause everything" | [review](references/review.md) |
 | "pause / resume / retire `<name>`" | `responsibility_write` with `set: { status: paused \| active \| retired }`; resuming a job with no review date sets `pilot`. Say what changed in one line |
-| "run `<name>` now" | `/heartbeat responsibilities run <name>` (in the heartbeat's own tab it starts at once). A job the heartbeat runs on its own wake (`tasks`, `scout`) runs with `/heartbeat now` |
+| "run `<name>` now" | `/heartbeat responsibilities run <name>` (in the heartbeat's own tab it starts at once). `tasks` runs with `/heartbeat now`, `scout` with `/heartbeat scout` in the heartbeat's tab |
 | "show me what you're running" | `/heartbeat responsibilities` opens the pane, in any session |
 | One thing to do once | Not a responsibility: hand it to a task, and say why |
 

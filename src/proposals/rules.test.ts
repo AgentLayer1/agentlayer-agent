@@ -192,4 +192,8 @@ test('a swap retires first, so a full backlog still takes the replacement, and a
   expect(refused.retired).toEqual([]);
   expect(refused.kept).toEqual([{ id: 'p-0', reason: 'its replacement was refused' }]);
   expect(refused.ledger.proposals.find(({ id }) => id === 'p-0')?.state).toBe('waiting');
+  // The refused replacement's slot never opens for another proposal in the same call: the backlog stays at its cap.
+  const crowded = swapProposals(full, [input('task:aa-3'), input('task:cc-1')], [{ id: 'p-0', reason: 'outranked', for: 'task:aa-3' }], NOW);
+  expect(crowded.ledger.proposals.filter(({ state }) => state === 'waiting')).toHaveLength(BACKLOG);
+  expect(crowded.added).toEqual([]);
 });

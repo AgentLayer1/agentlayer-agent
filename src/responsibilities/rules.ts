@@ -1,5 +1,5 @@
 import { DAY_MS, isoMs } from '@/shared/date';
-import { ENGAGE, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
+import { ENGAGE, isRunnable, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
 
 export const OUTCOME = {
   quiet: 'quiet',
@@ -52,7 +52,7 @@ export interface ResponsibilityState {
 export const EMPTY_STATE: ResponsibilityState = { state: RUN_STATE.idle, runsToday: 0, history: [] };
 
 const HISTORY_KEPT = 20;
-const LINE_PATTERN = /^(quiet|changed|waiting|needs-you)\s*:\s*(.+)$/i;
+const LINE_PATTERN = /^(quiet|changed|waiting|needs-you|error)\s*:\s*(.+)$/i;
 const PAUSE_AFTER_REVIEW_DAYS = 7;
 
 /** A run's closing line read as its outcome; anything else, or nothing, is an error carrying what came back. */
@@ -151,7 +151,7 @@ export const mayRun = (
   homeCap: number,
   day: string
 ): { readonly ok: true } | { readonly ok: false; readonly skip: Skip } => {
-  if (agreement.status !== RESPONSIBILITY_STATUS.active && agreement.status !== RESPONSIBILITY_STATUS.pilot) {
+  if (!isRunnable(agreement)) {
     return { ok: false, skip: SKIP.notRunnable };
   }
   if ((current.day === day ? current.runsToday : 0) >= agreement.runsPerDay) {

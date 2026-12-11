@@ -1,5 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
+import { readState, writeState } from '@/responsibilities/ledger';
 import { loadOne, type Roots } from '@/responsibilities/load';
+import { EMPTY_STATE } from '@/responsibilities/rules';
 import { asProposed, setStatus, writeHome } from '@/responsibilities/write';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,6 +33,44 @@ describe('writeHome on a job a plugin ships', () => {
     const changed = writeHome(roots, 'tasks', { set: { owns: 'Something else' }, body: 'Mine.' }, NOW);
     expect(changed.ok ? null : changed.errors[0]).toStartWith('tasks ships with a plugin, so owns, its instructions stay the plugin');
     expect(writeHome(roots, 'my-tasks', { set: { ...NEW_JOB, title: 'My tasks' }, body: 'Mine.' }, NOW).ok, 'a copy under a new name is free').toBe(true);
+  });
+
+  test('a proposed card job switches straight on: no agent runs, so there is no pilot', () => {
+    const roots = rootsFor('card');
+    writeFileSync(
+      join(roots.builtin, 'weekly-goals.md'),
+      '---\ntitle: Weekly goals\nowns: The week gets goals\nstatus: proposed\nhandler: card\nschedule: "0 8 * * 1"\ndone-when: the card is up\ncard: Set the goals\nprompt: Run goals.\n---\nPosts a card.\n'
+    );
+    expect(setStatus(roots, 'weekly-goals', 'active').ok).toBe(true);
+    const loaded = loadOne(roots, 'weekly-goals');
+    expect(loaded?.kind === 'valid' ? loaded.agreement.status : null).toBe('active');
+  });
+
+  test('a job the heartbeat runs with an agent still goes through its pilot', () => {
+    const roots = rootsFor('tasks-pilot');
+    writeFileSync(
+      join(roots.builtin, 'tasks.md'),
+      '---\ntitle: Tasks\nowns: Tasks move\nstatus: proposed\nhandler: tasks\nschedule: heartbeat\ndone-when: moved\n---\nShipped.\n'
+    );
+    const skipped = setStatus(roots, 'tasks', 'active');
+    expect(skipped.ok ? null : skipped.errors[0]).toContain("proposed can't move to active");
+  });
+});
+
+describe('a job paused a week past its review', () => {
+  test('switches back on only with a new review date, and its pause stops asking for the operator', () => {
+    const roots = rootsFor('review-pause');
+    writeHome(roots, 'my-prs', { set: NEW_JOB, body: 'Run the sweep.' }, NOW);
+    writeHome(roots, 'my-prs', { set: { status: 'active', review: '2026-12-20' } }, NOW);
+    writeHome(roots, 'my-prs', { set: { status: 'paused' } }, NOW);
+    writeState('my-prs', { ...EMPTY_STATE, state: 'needs-you', needs: 'paused: its review was due', lastLine: 'paused: its review was due' });
+    const late = new Date('2027-01-05T01:00:00Z');
+    const refused = writeHome(roots, 'my-prs', { set: { status: 'active' } }, late);
+    expect(refused.ok ? null : refused.errors).toEqual(['review: 2026-12-20 is over a week past; set a new review date to switch it on']);
+    expect(writeHome(roots, 'my-prs', { set: { status: 'active', review: '2027-02-01' } }, late).ok).toBe(true);
+    expect(readState('my-prs')).toMatchObject({ state: 'idle' });
+    expect(readState('my-prs').needs).toBeUndefined();
+    expect(readState('my-prs').lastLine).toBeUndefined();
   });
 });
 
@@ -82,6 +122,15 @@ describe('writeHome', () => {
     });
     expect(writeHome(roots, 'deploy', { set: { ...job, until: '2027-02-01' }, body: 'Check prod.', short: true }, NOW).ok).toBe(false);
     expect(writeHome(roots, 'deploy', { set: { ...job, until: '2026-12-11' }, body: 'Check prod.', short: true }, NOW).ok).toBe(true);
+    const { review: _review, ...noReview } = job;
+    expect(writeHome(roots, 'release', { set: { ...noReview, until: '2026-12-11' }, body: 'Check prod.', short: true }, NOW).ok, 'its end is its review').toBe(true);
+  });
+
+  test('an active job whose work changes goes back to pilot', () => {
+    const roots = rootsFor('repilot');
+    writeHome(roots, 'my-prs', { set: NEW_JOB, body: 'Run the sweep.' }, NOW);
+    writeHome(roots, 'my-prs', { set: { status: 'active', review: '2027-01-10' } }, NOW);
+    expect(writeHome(roots, 'my-prs', { set: { status: 'pilot' }, body: 'Run the sweep twice.' }, NOW).ok).toBe(true);
   });
 
   test("a home file that doesn't parse is never rewritten from nothing", () => {
@@ -93,13 +142,13 @@ describe('writeHome', () => {
 
   test('pausing a shipped responsibility writes a home override, leaving the shipped file alone', () => {
     const roots = rootsFor('override');
-    const shipped = '---\ntitle: Brain\nowns: The brain stays compiled\nstatus: active\nschedule: every 6h\nreview: 2027-01-10\ndone-when: Nothing left to compile\n---\nRefresh the brain.\n';
-    writeFileSync(join(roots.builtin, 'brain.md'), shipped);
-    expect(setStatus(roots, 'brain', 'paused').ok).toBe(true);
-    expect(readFileSync(join(roots.builtin, 'brain.md'), 'utf-8')).toBe(shipped);
-    expect(readFileSync(join(roots.home, 'brain.md'), 'utf-8')).toContain('status: paused');
-    const loaded = loadOne(roots, 'brain');
-    expect(loaded?.kind === 'valid' ? [loaded.agreement.status, loaded.agreement.instructions] : null).toEqual(['paused', 'Refresh the brain.']);
+    const shipped = '---\ntitle: Digest\nowns: The digest stays current\nstatus: active\nschedule: every 6h\nreview: 2027-01-10\ndone-when: Nothing left to digest\n---\nRefresh the digest.\n';
+    writeFileSync(join(roots.builtin, 'digest.md'), shipped);
+    expect(setStatus(roots, 'digest', 'paused').ok).toBe(true);
+    expect(readFileSync(join(roots.builtin, 'digest.md'), 'utf-8')).toBe(shipped);
+    expect(readFileSync(join(roots.home, 'digest.md'), 'utf-8')).toContain('status: paused');
+    const loaded = loadOne(roots, 'digest');
+    expect(loaded?.kind === 'valid' ? [loaded.agreement.status, loaded.agreement.instructions] : null).toEqual(['paused', 'Refresh the digest.']);
   });
 });
 

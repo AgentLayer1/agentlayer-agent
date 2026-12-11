@@ -11,7 +11,8 @@ import { resolve } from 'node:path';
  * day's home-wide counts, and request files other sessions drop for the heartbeat to apply. Every surface reads here and
  * none writes state directly.
  */
-const DAY_FILE = 'day.json';
+// The scheduler's own files start with a character no responsibility's name can, so a job never shares one.
+const DAY_FILE = '_day.json';
 const REQUESTS = 'requests';
 
 export interface DayCounts {

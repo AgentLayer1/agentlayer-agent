@@ -39,6 +39,13 @@ describe('readOutcome', () => {
     });
   });
 
+  test('a run may end on an error line of its own, read as the error it names', () => {
+    expect(readOutcome('The sweep hit a rate limit.\n\nerror: GitHub rate limit on acme/app')).toEqual({
+      outcome: 'error',
+      text: 'GitHub rate limit on acme/app'
+    });
+  });
+
   test('a missing or malformed line is an error that says what came back', () => {
     expect(readOutcome('').outcome).toBe('error');
     expect(readOutcome('All good, nothing to do').text).toContain('no outcome line; it ended: All good');

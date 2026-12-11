@@ -177,8 +177,8 @@ interface Swapped extends Added {
 }
 
 /**
- * Retires, then adds, as one change to the ledger. A card retired to make way for a proposal that was refused is put
- * back as it was, so a swap never only shrinks the list.
+ * Retires, then adds, as one change to the ledger. A card retired to make way for one proposal goes only together with
+ * that proposal, so a refused replacement frees no slot for anything else and a swap never only shrinks the list.
  */
 export const swapProposals = (
   ledger: ProposalLedger,
@@ -188,27 +188,26 @@ export const swapProposals = (
   responsibility = '',
   makeId: () => string = randomId
 ): Swapped => {
-  const withdrawn = retireProposals(ledger, retiring, now, responsibility);
-  const grown = addProposals(withdrawn.ledger, inputs, now, responsibility, makeId);
-  const refusedSources = new Set(grown.refused.map(({ source }) => source));
-  const putBack = new Set(
-    retiring
-      .filter((item) => item.for !== undefined && refusedSources.has(item.for))
-      .map(({ id }) => id)
-      .filter((id) => withdrawn.retired.some((retired) => retired.id === id))
-  );
-  const before = new Map(ledger.proposals.map((proposal) => [proposal.id, proposal]));
-  return {
-    ...grown,
-    ledger: {
-      ...grown.ledger,
-      proposals: grown.ledger.proposals.map((proposal) =>
-        putBack.has(proposal.id) ? (before.get(proposal.id) ?? proposal) : proposal
-      )
-    },
-    retired: withdrawn.retired.filter(({ id }) => !putBack.has(id)),
-    kept: [...withdrawn.refused, ...[...putBack].map((id) => ({ id, reason: 'its replacement was refused' }))]
-  };
+  const withdrawn = retireProposals(ledger, retiring.filter((item) => item.for === undefined), now, responsibility);
+  const paired = retiring
+    .filter((item) => item.for !== undefined)
+    .reduce<Swapped>(
+      (state, item) => {
+        const replacement = inputs.find((input) => input.source === item.for);
+        const out = retireProposals(state.ledger, [item], now, responsibility);
+        if (out.retired.length === 0) {
+          return { ...state, kept: [...state.kept, ...out.refused] };
+        }
+        const grown = addProposals(out.ledger, replacement ? [replacement] : [], now, responsibility, makeId);
+        return !replacement || grown.added.length > 0
+          ? { ...state, ledger: grown.ledger, added: [...state.added, ...grown.added], retired: [...state.retired, ...out.retired] }
+          : { ...state, refused: [...state.refused, ...grown.refused], kept: [...state.kept, { id: item.id, reason: 'its replacement was refused' }] };
+      },
+      { ledger: withdrawn.ledger, added: [], refused: [], retired: withdrawn.retired, kept: withdrawn.refused }
+    );
+  const replacements = new Set(retiring.flatMap((item) => (item.for === undefined ? [] : [item.for])));
+  const rest = addProposals(paired.ledger, inputs.filter((input) => !replacements.has(input.source)), now, responsibility, makeId);
+  return { ...paired, ledger: rest.ledger, added: [...paired.added, ...rest.added], refused: [...paired.refused, ...rest.refused] };
 };
 
 // Later leaves a proposal waiting, with the time it shows again.

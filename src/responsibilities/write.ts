@@ -1,9 +1,14 @@
-import { layerFiles, merge, type Roots } from '@/responsibilities/load';
+import { readState, writeState } from '@/responsibilities/ledger';
+import { APPROVED_TEAM, layerFiles, merge, type Roots } from '@/responsibilities/load';
+import { RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
 import {
+  HANDLER,
+  isRunnable,
   LAYER,
   NAME_PATTERN,
   parseLayerText,
   RESPONSIBILITY_STATUS,
+  type Agreement,
   type Fields,
   type FlatValue,
   type LayerFile,
@@ -11,7 +16,7 @@ import {
   type ResponsibilityStatus
 } from '@/responsibilities/schema';
 import { writeFileAtomic } from '@/shared/utils';
-import { DAY_MS } from '@/shared/date';
+import { DAY_MS, todayDate } from '@/shared/date';
 import { resolve } from 'node:path';
 
 const SHORT_JOB_MAX_DAYS = 14;
@@ -21,7 +26,8 @@ const { proposed, pilot, active, paused, retired } = RESPONSIBILITY_STATUS;
 const MOVES: Readonly<Record<ResponsibilityStatus, readonly ResponsibilityStatus[]>> = {
   proposed: [pilot, retired],
   pilot: [active, proposed, paused, retired],
-  active: [paused, retired],
+  // Back to pilot when what it does changes, so its next unattended run reaches the operator again.
+  active: [pilot, paused, retired],
   paused: [active, pilot, retired],
   retired: [proposed]
 };
@@ -47,16 +53,19 @@ const render = (fields: Fields, body: string): string =>
 const statusOf = (loaded: Loaded | null): ResponsibilityStatus | null =>
   loaded?.kind === 'valid' ? loaded.agreement.status : null;
 
-const moveProblem = (from: ResponsibilityStatus | null, to: ResponsibilityStatus, short: boolean): string | null => {
+// A short job, and a card job (which posts a card and runs no agent), skip the pilot: there's no unattended agent to try.
+const moveProblem = (from: ResponsibilityStatus | null, to: ResponsibilityStatus, skipsPilot: boolean): string | null => {
   if (from === to) {
     return null;
   }
   if (from === null) {
-    return to === proposed || to === pilot || (short && to === active)
+    return to === proposed || to === pilot || (skipsPilot && to === active)
       ? null
-      : `status: a new responsibility starts as proposed or pilot${short ? '' : ' (a short job may start active)'}`;
+      : `status: a new responsibility starts as proposed or pilot${skipsPilot ? '' : ' (a short job may start active)'}`;
   }
-  return MOVES[from].includes(to) ? null : `status: ${from} can't move to ${to}; it can move to ${MOVES[from].join(', ')}`;
+  return MOVES[from].includes(to) || (skipsPilot && from === proposed && to === active)
+    ? null
+    : `status: ${from} can't move to ${to}; it can move to ${MOVES[from].join(', ')}`;
 };
 
 // What a job does, as opposed to when and with what: a home changes these only in a job of its own.
@@ -88,6 +97,21 @@ const shortProblem = (loaded: Loaded, now: Date): string | null => {
   return Date.parse(until) - now.getTime() > SHORT_JOB_MAX_DAYS * DAY_MS ? `until: a short job ends within ${SHORT_JOB_MAX_DAYS} days` : null;
 };
 
+// The heartbeat pauses a job a week past its review date; switching it back on with that date still standing would only
+// be paused again at its next check.
+const overdueProblem = (agreement: Agreement, now: Date): string | null =>
+  isRunnable(agreement) && termOf(agreement, todayDate(now)) === TERM.pauseForReview
+    ? `review: ${agreement.review ?? ''} is over a week past; set a new review date to switch it on`
+    : null;
+
+// What a pause asked of the operator is answered once they switch the job back on, its line with it.
+const clearNeeds = (name: string): void => {
+  const { needs, lastLine, ...state } = readState(name);
+  if (needs !== undefined) {
+    writeState(name, { ...state, state: RUN_STATE.idle, ...(lastLine !== undefined && lastLine !== needs ? { lastLine } : {}) });
+  }
+};
+
 /**
  * Creates or changes a responsibility's file in the home, the only layer the home owns. The change is merged with the
  * other layers and validated before anything is written, so an edit that would leave the responsibility invalid, or move
@@ -113,10 +137,13 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
     return { ok: false, errors: current.errors.map((error) => `${path}: ${error}; fix the file first`) };
   }
   const kept = Object.fromEntries(Object.entries(current?.fields ?? {}).filter(([key]) => !(change.unset ?? []).includes(key)));
+  // A switch-on or a grant over a team plugin's definition says so, so one that comes later can't run under it.
+  const approves = files.some((file) => file.kind === LAYER.plugin) && (change.set?.status !== undefined || change.grants !== undefined);
   const fields: Fields = {
     ...kept,
     ...(change.set ?? {}),
-    ...(change.grants !== undefined ? { grants: [...change.grants] } : {})
+    ...(change.grants !== undefined ? { grants: [...change.grants] } : {}),
+    ...(approves ? { approved: APPROVED_TEAM } : {})
   };
   const home: LayerFile = { kind: LAYER.home, path, fields, body: (change.body ?? current?.body ?? '').trim(), errors: [] };
   const after = merge(name, [home, ...files.filter((file) => file.kind !== LAYER.home)], warnings);
@@ -124,13 +151,17 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
     return { ok: false, errors: after.errors };
   }
   const problems = [
-    moveProblem(statusOf(before), after.agreement.status, change.short === true),
-    change.short ? shortProblem(after, now) : null
+    moveProblem(statusOf(before), after.agreement.status, change.short === true || after.agreement.handler === HANDLER.card),
+    change.short ? shortProblem(after, now) : null,
+    overdueProblem(after.agreement, now)
   ].filter((problem): problem is string => problem !== null);
   if (problems.length > 0) {
     return { ok: false, errors: problems };
   }
   writeFileAtomic(path, render(fields, home.body));
+  if (statusOf(before) === paused && isRunnable(after.agreement)) {
+    clearNeeds(name);
+  }
   return { ok: true, path, loaded: after, created: current === undefined };
 };
 
@@ -143,7 +174,7 @@ export const asProposed = (text: string): string | null => {
   if (layer.errors.length > 0) {
     return null;
   }
-  const { grants: _grants, session: _session, ...kept } = layer.fields;
+  const { grants: _grants, session: _session, approved: _approved, ...kept } = layer.fields;
   return render({ ...kept, status: proposed }, layer.body);
 };
 

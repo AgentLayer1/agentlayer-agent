@@ -1,5 +1,6 @@
 import { ALERT_ADAPTERS, redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
+import { readHeartbeat } from '@/heartbeat/ledger';
 import { writeReport } from '@/reports/reports';
 import { sendAlert } from '@/responsibilities/alerts';
 import { dropRequest, readDay, readRequests, readState, writeState } from '@/responsibilities/ledger';
@@ -10,7 +11,6 @@ import {
   briefOf,
   feedsProposals,
   HOME_DAILY_RUNS,
-  isRunnable,
   LOST_ANSWER,
   lostRuns,
   planDue,
@@ -19,14 +19,13 @@ import {
   runnerAgents,
   type EndDeps
 } from '@/responsibilities/runner';
-import { HANDLER, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
+import { HANDLER, isRunnable, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
 import { postRoutineCard } from '@/responsibilities/cards';
 import { nextDue } from '@/responsibilities/schedule';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard, type ResponsibilityCard } from '@/responsibilities/view';
 import { STATUS_FOR_VERB, setStatus } from '@/responsibilities/write';
-import { refreshNow } from '@/heartbeat/refresh';
 import { recentSessions } from '@/sessions/recent';
 import { agentDisplayName } from '@/shared/agent-name';
 import { nowISO } from '@/shared/date';
@@ -110,30 +109,38 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
     return 0;
   }
   if (command === 'due') {
-    applyTerms(roots, validAgreements(loadAll(roots)), day, now);
+    // Only the heartbeat that holds the home acts: a tab another took it from, or one turned off, changes nothing.
+    const owner = flag(args, 'owner');
+    if (owner !== undefined && readHeartbeat()?.owner !== owner) {
+      console.log(JSON.stringify({ owner: false }));
+      return 0;
+    }
+    const moved = applyTerms(roots, validAgreements(loadAll(roots)), day, now);
     const agreements = validAgreements(loadAll(roots));
-    await Promise.all(lostRuns(agreements, readState, now).map((lost) => recordEnd(lost, LOST_ANSWER, now, endDeps())));
+    // One at a time, as the card jobs below: each end counts the day's alerts in one file.
+    const lost = lostRuns(agreements, readState, now);
+    await lost.reduce(async (previous, run) => {
+      await previous;
+      await recordEnd(run, LOST_ANSWER, now, endDeps());
+    }, Promise.resolve());
     // A schedule that has never run counts from when the heartbeat first saw it switched on.
-    agreements
+    const unarmed = agreements
       .filter(isRunnable)
       .map((agreement) => ({ name: agreement.name, state: readState(agreement.name) }))
-      .filter(({ state }) => !state.lastRunAt && !state.armedAt)
-      .forEach(({ name, state }) => writeState(name, { ...state, armedAt: now.toISOString() }));
+      .filter(({ state }) => !state.lastRunAt && !state.armedAt);
+    unarmed.forEach(({ name, state }) => writeState(name, { ...state, armedAt: now.toISOString() }));
     // A card job posts its proposal here once its clock comes round, with no agent; one at a time, since each writes the
-    // deck.
-    const cardJobs = agreements.filter(
-      (agreement) =>
-        agreement.handler === HANDLER.card &&
-        isRunnable(agreement) &&
-        termOf(agreement, day) !== TERM.ended &&
-        (nextDue(agreement.schedule, readState(agreement.name), now)?.getTime() ?? Infinity) <= now.getTime()
-    );
+    // deck. Its next time wakes the due clock, though it never enters the queue.
+    const cardsDueAt = agreements
+      .filter((agreement) => agreement.handler === HANDLER.card && isRunnable(agreement) && termOf(agreement, day) !== TERM.ended)
+      .map((agreement) => ({ agreement, at: nextDue(agreement.schedule, readState(agreement.name), now)?.getTime() ?? Infinity }));
+    const cardJobs = cardsDueAt.filter(({ at }) => at <= now.getTime()).map(({ agreement }) => agreement);
     await cardJobs.reduce(async (previous, agreement) => {
       await previous;
       recordStart(agreement, now);
       await recordEnd(agreement, postRoutineCard(agreement, now), now, endDeps());
     }, Promise.resolve());
-    if (cardJobs.length > 0) {
+    if (moved || lost.length + unarmed.length + cardJobs.length > 0) {
       redrawHome(FOLDERS.HOME);
     }
     const counts = readDay(day);
@@ -146,16 +153,19 @@ const kernel = async (command: string, args: readonly string[], roots: Roots): P
       day,
       now
     });
-    // A brain refresh goes before any run, so each reads a fresh brain; the heartbeat runs it and then this plan again.
-    const { why } = await refreshNow(now);
-    console.log(JSON.stringify({ ...plan, refreshFirst: why !== '' }));
+    const cardNext = cardsDueAt
+      .filter(({ at }) => at > now.getTime() && Number.isFinite(at))
+      .map(({ at }) => new Date(at).toISOString());
+    const nextAt = [plan.nextAt, ...cardNext].filter((at): at is string => typeof at === 'string').sort()[0] ?? null;
+    console.log(JSON.stringify({ ...plan, nextAt }));
     return 0;
   }
   const agreement = validAgreements(loadAll(roots)).find((item) => item.name === nameArg(args));
   if (command === 'skipped' && agreement) {
-    // A skip moves its schedule on and counts against no cap: no run was spent.
+    // No run was spent, so its last run stands; the card says why it passed.
     const why = flag(args, 'why') ?? 'nothing to do';
-    writeState(agreement.name, { ...readState(agreement.name), lastRunAt: now.toISOString(), lastLine: `skipped: ${why}` });
+    writeState(agreement.name, { ...readState(agreement.name), lastLine: `skipped: ${why}` });
+    redrawHome(FOLDERS.HOME);
     return 0;
   }
   if (command === 'brief' || command === 'started' || command === 'ended') {
@@ -224,20 +234,24 @@ const parseList = (raw: string | undefined): string[] => {
   }
 };
 
-// A job past its end retires; one a week past its review pauses and says so, so nothing runs forever unreviewed.
-const applyTerms = (roots: Roots, agreements: readonly Agreement[], day: string, now: Date): void =>
+// A job past its end retires; one a week past its review pauses and says so, so nothing runs forever unreviewed. True when
+// any moved.
+const applyTerms = (roots: Roots, agreements: readonly Agreement[], day: string, now: Date): boolean =>
   agreements
-    .filter((agreement) => agreement.status === RESPONSIBILITY_STATUS.active || agreement.status === RESPONSIBILITY_STATUS.pilot)
-    .forEach((agreement) => {
+    .filter(isRunnable)
+    .map((agreement) => {
       const term = termOf(agreement, day);
       if (term === TERM.ended) {
-        setStatus(roots, agreement.name, RESPONSIBILITY_STATUS.retired);
+        return setStatus(roots, agreement.name, RESPONSIBILITY_STATUS.retired).ok;
       }
       if (term === TERM.pauseForReview && setStatus(roots, agreement.name, RESPONSIBILITY_STATUS.paused).ok) {
-        const needs = `paused: its review was due ${agreement.review ?? ''}; look at it, then resume it`;
+        const needs = `paused: its review was due ${agreement.review ?? ''}; give it a new review date to switch it back on`;
         writeState(agreement.name, { ...readState(agreement.name), state: RUN_STATE.needsYou, needs, lastLine: needs, since: now.toISOString() });
+        return true;
       }
-    });
+      return false;
+    })
+    .some(Boolean);
 
 /**
  * `responsibility …`: the CLI over responsibilities. Returns the process exit code.
@@ -282,9 +296,16 @@ export const runResponsibilityCommand = async (command: string | undefined, args
       console.log(
         card.handler === HANDLER.card
           ? `${card.name} posts its card on its own clock (${card.scheduleText || card.schedule}); start the session it opens from the deck any time.`
-          : `${card.name} runs each time the heartbeat wakes; /heartbeat now runs it at once.`
+          : card.handler === HANDLER.scout
+            ? `${card.name} runs beside each brain refresh; /heartbeat scout in the heartbeat's tab runs it at once.`
+            : `${card.name} runs each time the heartbeat wakes; /heartbeat now runs it at once.`
       );
       return 0;
+    }
+    // A request waits until the job runs, so one left on a job that's off would fire the moment it's switched on.
+    if (command === 'run' && !isRunnable({ status: card.status ?? null })) {
+      console.error(`${card.name} is ${card.status ?? card.group}; switch it on before running it.`);
+      return 1;
     }
     if (command === 'run') {
       dropRequest(card.name, 'run', new Date().toISOString());

@@ -13,4 +13,6 @@ timeout: 20m
 ---
 Run the briefing skill's evening wrap (`Skill` with `briefing`, then its evening playbook) exactly as an asked-for wrap, writing its report. Ask the operator nothing: where the playbook would ask, take its default and say so in the report.
 
+Your shell runs `date` and read-only git (`git -C <path> log|status …`) only. Where a step reaches for another command, gather the same with what you have: a project's changed files from `git -C <home> log --since=… --name-only` and `git -C <home> status --porcelain`, or Glob and Read; the tasks closed today with Grep (`^closed: <date>` in `projects/**/*.md`). What you still can't gather (a Hijri date the playbook computes) is named in the report as not gathered, never read as nothing to report.
+
 End with `changed: Evening wrap written: <the report's title>`, or `error: <why it couldn't be written>`.

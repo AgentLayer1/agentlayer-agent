@@ -35,10 +35,12 @@ export const tasksFingerprint = (now: Date, sessions: string): string => {
   const inputs = {
     day: todayDate(now),
     tasks: buildWork().tasks.map((task) => `${task.id}:${task.status}:${task.priority}:${task.due}:${task.updated}`),
+    // A session by its id, branch and topic: what it is working on, never its age or latest words, which change each read.
     sessions: sessions
       .split('\n')
-      .map((line) => line.split(' ')[0] ?? '')
-      .filter(Boolean)
+      .map((line) => line.split(' · '))
+      .filter(([id]) => Boolean(id?.trim()))
+      .map(([id, , , branch, topic]) => [id, branch, topic].join(' · '))
       .sort(),
     cards: showingNow(readProposalLedger(), now)
       .filter((card) => card.responsibility === 'tasks')

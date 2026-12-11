@@ -15,7 +15,7 @@ One session, open until the operator approves. Nothing is saved until step 5.
 ## 3. Round two
 
 - **What it reads** (`tools`): the fewest that do the job. Its host tools may only read; it writes only its reports, scratch, and paths named in `writes`.
-- **Commands** it runs, by prefix (a repo's test command, a plugin script as `bun <plugin root>/…`).
+- **Commands** it runs, by prefix (a repo's test command; a plugin script written with the plugin-root token exactly as the shipped `pr-replies.md`'s `commands` write it, which each load expands, never the path itself, which moves with every plugin update).
 - **Settings** it reads as plain keys (`repos: [acme/web]`, a project slug), **done-when** (how a run knows it's finished), and a **review date** (a month out is a good default).
 - **Grants**, only for an outward action the job can't do without (a commit in its own worktree, a drafted GitHub review): ask each one alone, saying what it lets the job do unattended, and apply it with `responsibility_grant` after the operator's yes.
 

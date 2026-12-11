@@ -32,7 +32,11 @@ export const defaultRoots = async (): Promise<Roots> => ({
   builtin: resolve(FOLDERS.ROOT, 'responsibilities')
 });
 
-const ROOTS_FILE = 'roots.json';
+/** What a home's file records when it switches on, or grants, a job a team plugin's file defines. */
+export const APPROVED_TEAM = 'team';
+
+// Beside the jobs' state files, under a name no job can take (see ledger.ts).
+const ROOTS_FILE = '_roots.json';
 const ROOTS_MAX_AGE_MS = 15 * 60_000;
 
 /**
@@ -111,6 +115,9 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   const parseErrors = files.flatMap((file) => file.errors.map((error) => `${file.path}: ${error}`));
   const home = files.find((file) => file.kind === LAYER.home)?.fields ?? {};
   const team = files.filter((file) => file.kind === LAYER.plugin);
+  // The home's switch-on and grants hold for the definition they were given for: one a team file took over since
+  // waits as proposed, with no grants, until the home switches it on again.
+  const holds = team.length === 0 || home.approved === APPROVED_TEAM;
   // Only the home grants; a team plugin can only propose, so nothing of a team's runs until the home switches it on.
   const ignored = [
     ...files
@@ -121,6 +128,9 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
       .map((file) => `${file.path}: a team plugin only proposes; this stays proposed until the home sets its status`),
     ...(team.length > 0 && home.status === undefined && files.some((file) => file.kind === LAYER.builtin)
       ? [`${team[0]?.path}: changes a job this plugin ships, so it waits as proposed until the home sets its status`]
+      : []),
+    ...(!holds && (home.status !== undefined || home.grants !== undefined)
+      ? [`${team[0]?.path}: came after the home switched this job on, so it waits as proposed, with no grants, until the home switches it on again`]
       : []),
     ...files
       .filter((file) => file.kind !== LAYER.builtin && file.fields.handler !== undefined)
@@ -146,8 +156,8 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   const fields: Fields = {
     ...merged,
     // A team's file changes what runs, so with one present nothing runs until the home itself says so.
-    status: (team.length > 0 ? home.status : merged.status) ?? RESPONSIBILITY_STATUS.proposed,
-    ...(home.grants !== undefined ? { grants: home.grants } : {}),
+    status: (team.length > 0 ? (holds ? home.status : undefined) : merged.status) ?? RESPONSIBILITY_STATUS.proposed,
+    ...(holds && home.grants !== undefined ? { grants: home.grants } : {}),
     ...(commands.length > 0 ? { commands } : {})
   };
   const body = files.find((file) => file.body)?.body ?? '';

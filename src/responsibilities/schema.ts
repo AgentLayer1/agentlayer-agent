@@ -12,6 +12,10 @@ export const RESPONSIBILITY_STATUS = {
 } as const;
 export type ResponsibilityStatus = (typeof RESPONSIBILITY_STATUS)[keyof typeof RESPONSIBILITY_STATUS];
 
+/** A responsibility that is switched on: piloting or active. */
+export const isRunnable = ({ status }: { status: string | null }): boolean =>
+  status === RESPONSIBILITY_STATUS.pilot || status === RESPONSIBILITY_STATUS.active;
+
 export const ENGAGE = { silent: 'silent', onChange: 'on-change', always: 'always' } as const;
 export type Engage = (typeof ENGAGE)[keyof typeof ENGAGE];
 
@@ -112,7 +116,8 @@ const AGREEMENT_KEYS = [
 /** The heartbeat's own jobs a built-in responsibility can name for the code that runs it; no other file may. */
 export const HANDLER = { tasks: 'tasks', scout: 'scout', card: 'card' } as const;
 export type Handler = (typeof HANDLER)[keyof typeof HANDLER];
-const BOOKKEEPING_KEYS = ['created', 'updated'];
+// `approved` records whose definition the home's switch-on and grants were given for (see load.ts's merge).
+const BOOKKEEPING_KEYS = ['created', 'updated', 'approved'];
 
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/;
@@ -257,13 +262,15 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const engage = oneOf(Object.values(ENGAGE), engageText) ? engageText : null;
   const context = oneOf(Object.values(RUN_CONTEXT), contextText) ? contextText : null;
   const knownGrants = grants.filter((grant): grant is Grant => oneOf(Object.values(GRANT), grant));
-  const runnable = status === RESPONSIBILITY_STATUS.pilot || status === RESPONSIBILITY_STATUS.active;
+  const runnable = isRunnable({ status });
 
   const handlerText = text(fields, 'handler');
   const handler = Object.values(HANDLER).find((known) => known === handlerText);
   const writes = list(fields, 'writes');
   const errors = [
     NAME_PATTERN.test(name) ? '' : `name: "${name}" must be lowercase letters, digits and hyphens`,
+    // The heartbeat's own brain refresh runs under this name beside the responsibilities.
+    name === 'brain' ? 'name: "brain" is the heartbeat\'s brain refresh; pick another' : '',
     text(fields, 'title') ? '' : 'title: required',
     text(fields, 'owns') ? '' : 'owns: required, one sentence saying the outcome owned',
     status ? '' : `status: one of ${Object.values(RESPONSIBILITY_STATUS).join(', ')}`,
@@ -271,8 +278,9 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     schedule ? (scheduleProblem(schedule) ?? '') : '',
     runnable && !text(fields, 'done-when') ? 'done-when: required to run' : '',
     runnable && !body ? 'instructions: the file needs a body saying how to do the job' : '',
-    // The heartbeat's own jobs run as long as the heartbeat does; everything else gets looked at again.
-    status === RESPONSIBILITY_STATUS.active && !review && !handler ? 'review: required while active (a date to look at it again)' : '',
+    // The heartbeat's own jobs run as long as the heartbeat does, and a short job ends on its own; everything else gets
+    // looked at again.
+    status === RESPONSIBILITY_STATUS.active && !review && !until && !handler ? 'review: required while active (a date to look at it again)' : '',
     handlerText && !handler ? `handler: one of ${Object.values(HANDLER).join(', ')}` : '',
     schedule === ON_HEARTBEAT && !handler ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
     // A card job posts one proposal on its clock and never runs an agent: it needs the card's title and the prompt Start opens.

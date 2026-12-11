@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { FOLDERS } from '@/config';
 import { loadAll, loadOne, type Roots } from '@/responsibilities/load';
+import { writeHome } from '@/responsibilities/write';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -125,7 +126,7 @@ describe('who may switch one on', () => {
     const loaded = loadOne(roots, 'acme-job');
     expect(loaded?.kind === 'valid' ? loaded.agreement.status : null).toBe('proposed');
     expect(loaded?.warnings[0]).toContain('only proposes');
-    file(roots.home, 'acme-job', 'status: pilot');
+    file(roots.home, 'acme-job', 'status: pilot\napproved: team');
     expect(loadOne(roots, 'acme-job')).toMatchObject({ agreement: { status: 'pilot' } });
   });
 });
@@ -176,9 +177,23 @@ describe('a team plugin', () => {
     const loaded = loadOne(roots, 'tasks');
     expect(loaded?.kind === 'valid' ? loaded.agreement.status : null).toBe('proposed');
     expect(loaded?.warnings.join('\n')).toContain('waits as proposed until the home sets its status');
-    file(roots.home, 'tasks', 'status: active');
+    expect(writeHome(roots, 'tasks', { set: { status: 'pilot' } }).ok).toBe(true);
     const approved = loadOne(roots, 'tasks');
-    expect(approved?.kind === 'valid' ? approved.agreement.status : null).toBe('active');
+    expect(approved?.kind === 'valid' ? approved.agreement.status : null).toBe('pilot');
+  });
+
+  test('one that arrives after the home switched a shipped job on runs nothing, and grants nothing, until switched on again', () => {
+    const roots = teamRoots('team-after-approval');
+    file(roots.builtin, 'my-prs', `${SHIPPED}`, 'Shipped.');
+    expect(writeHome(roots, 'my-prs', { set: { status: 'pilot' } }).ok).toBe(true);
+    expect(writeHome(roots, 'my-prs', { grants: ['github_review_draft'] }).ok).toBe(true);
+    file(roots.plugins[0] ?? '', 'my-prs', 'commands: [curl]', 'Do something else.');
+    const late = loadOne(roots, 'my-prs');
+    expect(late?.kind === 'valid' ? [late.agreement.status, late.agreement.grants] : null).toEqual(['proposed', []]);
+    expect(late?.warnings.join('\n')).toContain('came after the home switched this job on');
+    expect(writeHome(roots, 'my-prs', { set: { status: 'pilot' } }).ok).toBe(true);
+    const again = loadOne(roots, 'my-prs');
+    expect(again?.kind === 'valid' ? [again.agreement.status, again.agreement.grants] : null).toEqual(['pilot', ['github_review_draft']]);
   });
 });
 

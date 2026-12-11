@@ -2,7 +2,7 @@ import { FOLDERS, TIMEZONE } from '@/config';
 import { readDay, readRequests, readState, writeDay, writeState, clearRequest, type Request } from '@/responsibilities/ledger';
 import { applyRunEnd, mayRun, RUN_STATE, TERM, termOf, type ResponsibilityState } from '@/responsibilities/rules';
 import { nextDue } from '@/responsibilities/schedule';
-import { GRANT, HANDLER, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
+import { GRANT, HANDLER, isRunnable, RESPONSIBILITY_STATUS, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { nowISO } from '@/shared/date';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -43,9 +43,6 @@ const runnerPrompt = (title: string): string =>
     'Stay inside what the agreement lets you do. Nothing you do reaches another person: no push, no merge, no posting, no submitting.',
     'End with exactly the one line your task message asks for, and nothing after it.'
   ].join(' ');
-
-export const isRunnable = (agreement: Agreement): boolean =>
-  agreement.status === RESPONSIBILITY_STATUS.pilot || agreement.status === RESPONSIBILITY_STATUS.active;
 
 /** The run's own folder for scratch files (briefs, data, probes' output), standing in for a `mktemp -d` it can't make. */
 export const scratchOf = (name: string): string => resolve(FOLDERS.RESPONSIBILITY_STATE, 'scratch', name);
@@ -243,7 +240,8 @@ export const briefOf = (agreement: Agreement, state: ResponsibilityState, now: D
     '- `quiet: <why there was nothing to do>`',
     '- `changed: <what you did, in one line>`',
     '- `waiting: <what outside thing you are blocked on>`: never for a decision the operator must make',
-    '- `needs-you: <the one decision or action only the operator can take>`'
+    '- `needs-you: <the one decision or action only the operator can take>`',
+    '- `error: <what stopped the work>`'
   ].join('\n');
 };
 
