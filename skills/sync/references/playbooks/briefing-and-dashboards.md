@@ -2,11 +2,11 @@
 
 ## 7. Read the dust-settled state
 
-After all mutations above, both `projects/TASKS.md` and the lint report at `.state/lint.md` are current — `TASKS.md` auto-regenerates on every task mutation (flywheel's closes/updates already rewrote it), and `task_scan` is read-only, so post-scan state equals post-flywheel state. Read them once each — these are your sources for the summary, not the per-tool return values:
+After all mutations above, both `projects/TASKS.md` and the lint report at `.state/cache/lint.md` are current — `TASKS.md` auto-regenerates on every task mutation (flywheel's closes/updates already rewrote it), and `task_scan` is read-only, so post-scan state equals post-flywheel state. Read them once each — these are your sources for the summary, not the per-tool return values:
 
 ```
 Read <HOME>/projects/TASKS.md
-Read <HOME>/.state/lint.md
+Read <HOME>/.state/cache/lint.md
 Read <HOME>/knowledge/memory/index.md   # for narrative context
 ```
 

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { AGENT_SLUG, CONTEXT, FILES, FOLDERS, PLUGIN_VERSION, staticContextFiles } from '@/config';
 import { CLI_FILE, HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import { manualOverflow, sessionStart } from '@/hooks/session-start';
@@ -62,7 +62,10 @@ describe('sessionStart', () => {
     mkdirSync(resolve(home, RUNTIME_DIR), { recursive: true });
     writeFileSync(resolve(home, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringify({ plugin: pluginName() })}\n`);
     mkdirSync(resolve(home, '.claude'), { recursive: true });
-    for (const [rel, content] of Object.entries(files)) writeFileSync(resolve(home, rel), content);
+    for (const [rel, content] of Object.entries(files)) {
+      mkdirSync(dirname(resolve(home, rel)), { recursive: true });
+      writeFileSync(resolve(home, rel), content);
+    }
   };
 
   test('a migrated home with the bridge in place raises no layout warning', async () => {
@@ -462,7 +465,7 @@ describe('sessionStart', () => {
   });
 
   const rowStamp = (version: string, date = todayDate()) => ({
-    [`${RUNTIME_DIR}/notices.json`]: JSON.stringify({ streaks: {}, snoozedThrough: {}, row: { version, date } })
+    [`${RUNTIME_DIR}/ledger/notices.json`]: JSON.stringify({ streaks: {}, snoozedThrough: {}, row: { version, date } })
   });
 
   const hookBanner = (entrypoint: string, files: Record<string, string>) =>

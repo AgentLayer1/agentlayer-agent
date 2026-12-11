@@ -328,7 +328,7 @@ write(
   )
 );
 write(
-  '.state/lint.md',
+  '.state/cache/lint.md',
   `# Knowledge Lint Report\n\nDate: ${isoOf(minutesAgo(40))}\n\n## Summary\n\n- Remaining issues: 2\n- Errors: 0\n- Warnings: 1\n- Suggestions: 1\n\n## Memory budget\n\n- **WARN**: Active Threads bullet 1 is 262 characters (budget 250)\n- **SUGGESTION**: concepts/brain-fed-planning has no inbound links\n`
 );
 write(
@@ -722,7 +722,7 @@ Weekly active workspaces 1,840 to 2,100
 
 // The last queue pull and a dated roadmap, so Today opens on a real attention view.
 write(
-  '.state/attention/queue.json',
+  '.state/cache/attention/queue.json',
   `${JSON.stringify(
     {
       fetchedAt: minutesAgo(35).toISOString(),

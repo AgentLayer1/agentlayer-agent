@@ -46,7 +46,7 @@ const runnerPrompt = (title: string): string =>
   ].join(' ');
 
 /** The run's own folder for scratch files (briefs, data, probes' output), standing in for a `mktemp -d` it can't make. */
-export const scratchOf = (name: string): string => resolve(FOLDERS.RESPONSIBILITY_STATE, 'scratch', name);
+export const scratchOf = (name: string): string => resolve(FOLDERS.SCRATCH, name);
 
 /** A tool by the name the engine gives it: the plugin's own by its MCP name, anything else as written. */
 export const engineToolName = (tool: string, plugin: string, pluginTools: ReadonlySet<string>): string =>

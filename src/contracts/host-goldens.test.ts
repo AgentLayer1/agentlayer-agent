@@ -266,7 +266,7 @@ describe.skipIf(!POSIX_GIT)('session start, per host and home state', () => {
   test("an Antigravity session start records its conversation for the drain, and a subagent's does not", () => {
     const home = makeHome('initialized');
     antigravityTranscript(home, 1);
-    const open = resolve(home, RUNTIME_DIR, 'conversations');
+    const open = resolve(home, RUNTIME_DIR, 'live', 'capture', 'conversations');
     const child = antigravityPayload(home, {
       conversationId: 'child-0000',
       lastUserInput: '',
@@ -286,7 +286,7 @@ describe.skipIf(!POSIX_GIT)('session start, per host and home state', () => {
   test.skipIf(process.getuid?.() === 0)("a conversation list that can't be written costs the session nothing", () => {
     const home = makeHome('initialized');
     antigravityTranscript(home, 1);
-    const conversations = resolve(home, RUNTIME_DIR, 'conversations');
+    const conversations = resolve(home, RUNTIME_DIR, 'live', 'capture', 'conversations');
     mkdirSync(conversations, { recursive: true });
     chmodSync(conversations, 0o555);
     const run = cli(home, ['session-start', '--hook-protocol=antigravity', '--home-from-payload'], {
@@ -581,7 +581,8 @@ describe.skipIf(!POSIX_GIT)('session capture, per host', () => {
   test("a queued Claude Code capture is drained at Claude Code's session start", () => {
     const home = makeHome('initialized');
     const queued = { transcriptPath: claudeTranscript(home, 4), cwd: home, sessionId: SESSION_ID, mode: 'session-end' };
-    writeFileSync(resolve(home, RUNTIME_DIR, 'capture-pending.jsonl'), `${JSON.stringify(queued)}\n`);
+    mkdirSync(resolve(home, RUNTIME_DIR, 'live', 'capture'), { recursive: true });
+    writeFileSync(resolve(home, RUNTIME_DIR, 'live', 'capture', 'capture-pending.jsonl'), `${JSON.stringify(queued)}\n`);
     const run = cli(home, ['session-start', '--hook-protocol=claude'], { env: { CLAUDE_PROJECT_DIR: home } });
     expect(run.exit).toBe(0);
     expect(dayFiles(home)).toMatchSnapshot();
@@ -596,7 +597,8 @@ describe.skipIf(!POSIX_GIT)('session capture, per host', () => {
       mode: 'session-end',
       format: 'codex'
     };
-    writeFileSync(resolve(home, RUNTIME_DIR, 'capture-pending.jsonl'), `${JSON.stringify(queued)}\n`);
+    mkdirSync(resolve(home, RUNTIME_DIR, 'live', 'capture'), { recursive: true });
+    writeFileSync(resolve(home, RUNTIME_DIR, 'live', 'capture', 'capture-pending.jsonl'), `${JSON.stringify(queued)}\n`);
     const run = cli(home, ['session-start', '--hook-protocol=codex', `--home=${home}`]);
     expect(run.exit).toBe(0);
     expect(dayFiles(home)).toMatchSnapshot();

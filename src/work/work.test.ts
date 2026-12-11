@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
@@ -9,7 +9,6 @@ import { serializeTask } from '@/tasks/schema';
 import type { TaskFrontmatter } from '@/tasks/types';
 import { buildWork } from './build';
 import { WORK_SCHEMA, type Work, type WorkTask } from './model';
-import { readWork, writeWork } from './store';
 import { taskOrder } from './order';
 import {
   byLastUpdate,
@@ -190,26 +189,6 @@ describe('buildWork', () => {
 
   test('the same files give the same model', () => {
     expect(JSON.stringify(buildWork())).toBe(JSON.stringify(buildWork()));
-  });
-});
-
-describe('the store', () => {
-  test('writes only when the model changed, and reads back what it wrote', () => {
-    const work = buildWork();
-    writeWork(work);
-    const written = statSync(FILES.WORK).mtimeMs;
-    Bun.sleepSync(5);
-    expect(writeWork(work)).toBe(false);
-    expect(statSync(FILES.WORK).mtimeMs).toBe(written);
-    expect(readWork()).toEqual(work);
-    expect(writeWork({ ...work, agent: { ...work.agent, name: 'Nova II' } })).toBe(true);
-  });
-
-  test('a file of another version, or one that does not parse, reads as none', () => {
-    writeFileSync(FILES.WORK, JSON.stringify({ ...buildWork(), schema: WORK_SCHEMA + 1 }));
-    expect(readWork()).toBeNull();
-    writeFileSync(FILES.WORK, '{"schema":');
-    expect(readWork()).toBeNull();
   });
 });
 

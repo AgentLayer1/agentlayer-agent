@@ -24,7 +24,7 @@ const PRELOAD_HOME = process.env.AGENT_HOME;
 process.env.AGENT_HOME = HOME;
 
 const SESSIONS = resolve(HOME, 'knowledge', 'raw', 'sessions');
-const OPEN = resolve(HOME, RUNTIME_DIR, 'conversations');
+const OPEN = resolve(HOME, RUNTIME_DIR, 'live', 'capture', 'conversations');
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 

@@ -124,7 +124,7 @@ const PENDING_FILE = `${QUEUE_STEM}.jsonl`;
 const claimedFile = (): string => `${QUEUE_STEM}.${Date.now()}-${process.pid}.jsonl`;
 const isClaimedFile = (name: string): boolean =>
   name !== PENDING_FILE && name.startsWith(`${QUEUE_STEM}.`) && name.endsWith('.jsonl');
-const lockDirPath = (): string => resolve(FOLDERS.DATA, 'capture.lock');
+const lockDirPath = (): string => resolve(FOLDERS.CAPTURE, 'capture.lock');
 
 /**
  * Cross-process mutex via atomic `mkdir`. Serializes the read-modify-write of
@@ -141,7 +141,7 @@ const lockDirPath = (): string => resolve(FOLDERS.DATA, 'capture.lock');
  */
 async function acquireCaptureLock(maxWaitMs = LOCK_MAX_WAIT_MS): Promise<(() => Promise<void>) | null> {
   const lockDir = lockDirPath();
-  await mkdir(FOLDERS.DATA, { recursive: true }); // ensure lock's parent exists
+  await mkdir(FOLDERS.CAPTURE, { recursive: true }); // ensure lock's parent exists
   const deadline = Date.now() + maxWaitMs;
   const ownerFile = resolve(lockDir, 'owner');
   const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -230,7 +230,7 @@ export async function captureSession(opts: CaptureSessionOpts): Promise<CaptureS
   // queued in the pending file and the next capture to hold the lock runs it.
   const release = await acquireCaptureLock();
   if (!release) {
-    await appendFile(resolve(FOLDERS.DATA, PENDING_FILE), `${JSON.stringify(opts)}\n`, 'utf-8');
+    await appendFile(resolve(FOLDERS.CAPTURE, PENDING_FILE), `${JSON.stringify(opts)}\n`, 'utf-8');
     log.warn(`deferred (${mode}) [${opts.sessionId}] — capture lock held; queued for the next capture`);
     return { saved: false, reason: 'deferred' };
   }
@@ -243,19 +243,19 @@ export async function captureSession(opts: CaptureSessionOpts): Promise<CaptureS
 }
 
 const claimPendingQueue = async (): Promise<void> => {
-  const pendingPath = resolve(FOLDERS.DATA, PENDING_FILE);
+  const pendingPath = resolve(FOLDERS.CAPTURE, PENDING_FILE);
   if (existsSync(pendingPath)) {
-    await rename(pendingPath, resolve(FOLDERS.DATA, claimedFile()));
+    await rename(pendingPath, resolve(FOLDERS.CAPTURE, claimedFile()));
   }
 };
 
 const claimedQueues = async (): Promise<string[]> =>
-  (await readdir(FOLDERS.DATA).catch((): string[] => [])).filter(isClaimedFile).sort();
+  (await readdir(FOLDERS.CAPTURE).catch((): string[] => [])).filter(isClaimedFile).sort();
 
 async function drainPending(): Promise<void> {
   await claimPendingQueue();
   for (const name of await claimedQueues()) {
-    const claimedPath = resolve(FOLDERS.DATA, name);
+    const claimedPath = resolve(FOLDERS.CAPTURE, name);
     const lines = (await readFile(claimedPath, 'utf-8')).split('\n').filter((line) => line.trim());
     for (const line of lines) {
       // A live drain keeps its lock fresh, so only a dead one is judged stale and has its claimed queue replayed.
@@ -282,7 +282,7 @@ export async function drainDeferredCaptures(): Promise<void> {
   if (!isInitialized()) {
     return;
   }
-  if (!existsSync(resolve(FOLDERS.DATA, PENDING_FILE)) && (await claimedQueues()).length === 0) {
+  if (!existsSync(resolve(FOLDERS.CAPTURE, PENDING_FILE)) && (await claimedQueues()).length === 0) {
     return;
   }
   const release = await acquireCaptureLock(0);
@@ -318,7 +318,7 @@ const RETIRE_MS = 14 * 24 * 60 * 60_000;
 /** The drain runs inside a session hook, so what it can't reach waits for the next one. */
 const DRAIN_BUDGET_MS = 3_000;
 
-const conversationsDir = (): string => resolve(FOLDERS.DATA, 'conversations');
+const conversationsDir = (): string => resolve(FOLDERS.CAPTURE, 'conversations');
 const conversationFile = (sessionId: string): string =>
   resolve(conversationsDir(), `${encodeURIComponent(sessionId)}.json`);
 /** The one list every conversation shared before each got its own file; the drain splits a leftover one. */

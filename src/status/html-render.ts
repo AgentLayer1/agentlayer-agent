@@ -1070,7 +1070,7 @@ const pageBrain = (snap: StatusSnapshot): string => {
               ['errors', `<span class="${lint.errors ? 'bad' : 'dim'}">${lint.errors}</span>`],
               ['warnings', `<span class="${lint.warnings ? 'warn' : 'dim'}">${lint.warnings}</span>`],
               ['suggestions', `<span class="dim">${lint.suggestions}</span>`],
-              ['report', mdLink(snap, `${RUNTIME_DIR}/lint.md`, 'open lint.md')]
+              ['report', mdLink(snap, `${RUNTIME_DIR}/cache/lint.md`, 'open lint.md')]
             ]
           )
         ),

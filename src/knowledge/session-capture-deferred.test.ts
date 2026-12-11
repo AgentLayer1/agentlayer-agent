@@ -15,8 +15,9 @@ process.env.AGENT_HOME = HOME;
 
 const DATA = resolve(HOME, RUNTIME_DIR);
 const SESSIONS = resolve(HOME, 'knowledge', 'raw', 'sessions');
-const LOCK = resolve(DATA, 'capture.lock');
-const PENDING = resolve(DATA, 'capture-pending.jsonl');
+const CAPTURE = resolve(DATA, 'live', 'capture');
+const LOCK = resolve(CAPTURE, 'capture.lock');
+const PENDING = resolve(CAPTURE, 'capture-pending.jsonl');
 
 let captureSession: typeof import('@/knowledge/session-capture').captureSession;
 let drainDeferredCaptures: typeof import('@/knowledge/session-capture').drainDeferredCaptures;
@@ -119,7 +120,7 @@ describe('deferred capture', () => {
     'a drain killed mid-replay leaves its claimed queue, and the next drain finishes it',
     async () => {
       const claimed = () =>
-        readdirSync(DATA).filter((name) => name.startsWith('capture-pending.') && name !== 'capture-pending.jsonl');
+        readdirSync(CAPTURE).filter((name) => name.startsWith('capture-pending.') && name !== 'capture-pending.jsonl');
       const stuck = resolve(HOME, 'stuck.jsonl');
       expect(Bun.spawnSync(['mkfifo', stuck]).exitCode).toBe(0);
       const queued = [

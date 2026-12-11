@@ -1,7 +1,7 @@
 import { beforeAll, afterAll, describe, expect, test } from 'bun:test';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { AGENT_SLUG } from '@/config';
 import { RUNTIME_DIR, pluginName } from '@/shared/naming';
 
@@ -152,8 +152,9 @@ describe('captureSession', () => {
   });
 
   test('a damaged deferred-capture line costs only that line, never the capture running now', async () => {
-    const pending = resolve(HOME, RUNTIME_DIR, 'capture-pending.jsonl');
+    const pending = resolve(HOME, RUNTIME_DIR, 'live', 'capture', 'capture-pending.jsonl');
     writeTranscript(4);
+    mkdirSync(dirname(pending), { recursive: true });
     writeFileSync(pending, '{"transcriptPath": "/nowhere", "sessionId": \n');
     const result = await captureSession({ transcriptPath, cwd: HOME, sessionId: 'drained0beef', mode: 'session-end' });
     expect(result.saved).toBe(true);

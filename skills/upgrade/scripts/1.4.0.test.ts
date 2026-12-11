@@ -1,0 +1,206 @@
+import { afterAll, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { pluginName } from '../../../src/shared/naming';
+
+const SCRIPT = resolve(import.meta.dir, '1.4.0.ts');
+const DAY_MS = 24 * 60 * 60_000;
+
+const homes: string[] = [];
+afterAll(() => homes.forEach((home) => rmSync(home, { recursive: true, force: true })));
+
+const proposal = (id: string, title: string) => ({ id, title, state: 'waiting' });
+
+const backupFolders = Array.from({ length: 12 }, (_, i) => `.state/updates/1.3.${i}-to-1.3.${i + 1}-2026120${i % 10}-0900${String(i).padStart(2, '0')}/AGENTS.md`);
+
+const OLD_HOME: Record<string, string> = {
+  '.state/version.json': JSON.stringify({ plugin: pluginName(), templateVersion: '1.3.1' }),
+  '.state/proposals.json': JSON.stringify({ proposals: [proposal('p-1', 'Reply to Ada')] }),
+  '.state/notes.json': JSON.stringify({ notes: [{ id: 'n-1', title: 'Found a' }], ranAt: { brain: '2026-12-01' } }),
+  '.state/notices.json': JSON.stringify({ streaks: { sync: 2 }, snoozedThrough: {} }),
+  '.state/lint.md': '# Knowledge Lint Report\n',
+  '.state/attention/queue.json': '{}',
+  '.state/appstore/123.json': '{}',
+  '.state/work.json': '{}',
+  '.state/responsibilities/_roots.json': '{}',
+  '.state/responsibilities/pr-replies.json': '{"state":"idle"}',
+  '.state/responsibilities/roots.json': '{}',
+  '.state/responsibilities/day.json': '{}',
+  '.state/responsibilities/scratch/pr-replies/brief.md': 'brief\n',
+  '.state/live/claude-abc.json': '{}',
+  '.state/conversations/abc.json': '{"ackedSize":3}',
+  '.state/capture-pending.jsonl': '{"sessionId":"abc"}\n',
+  '.state/proposals/p-1.prompt': 'fresh prompt\n',
+  '.state/proposals/p-0.prompt': 'old prompt\n',
+  '.state/review.json': '{}',
+  '.state/review.json.bak-20261101': '{}',
+  '.state/.DS_Store': '',
+  '.state/cadence.json': '{"sync":"2026-12-01"}',
+  '.state/updates/notes.md': 'loose\n',
+  ...Object.fromEntries(backupFolders.map((path) => [path, 'backup\n']))
+};
+
+const makeHome = (files: Record<string, string>): string => {
+  const home = mkdtempSync(join(tmpdir(), 'migrate-140-'));
+  homes.push(home);
+  Object.entries(files).forEach(([rel, content]) => {
+    mkdirSync(dirname(join(home, rel)), { recursive: true });
+    writeFileSync(join(home, rel), content);
+  });
+  mkdirSync(join(home, '.state', 'config'), { recursive: true });
+  const old = new Date(Date.now() - 2 * DAY_MS);
+  utimesSync(join(home, '.state', 'proposals', 'p-0.prompt'), old, old);
+  backupFolders.forEach((path, i) => {
+    const at = new Date(Date.now() - (30 - i) * DAY_MS);
+    utimesSync(join(home, dirname(path)), at, at);
+  });
+  return home;
+};
+
+interface Report {
+  ok: boolean;
+  error?: string;
+  merged: string[];
+  moved: string[];
+  deleted: string[];
+  pruned: string[];
+  conflicts: string[];
+}
+
+const run = (home: string, options: Record<string, unknown> = {}): { code: number | null; report: Report } => {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('AGENT_')));
+  const result = spawnSync(process.execPath, [SCRIPT], {
+    env: { ...env, AGENT_HOME: home, AGENT_UPGRADE_OPTIONS: JSON.stringify(options) },
+    encoding: 'utf-8'
+  });
+  return { code: result.status, report: JSON.parse(result.stdout.trim().split('\n').at(-1) ?? '{}') };
+};
+
+const read = (home: string, rel: string): string => readFileSync(join(home, rel), 'utf-8');
+const json = (home: string, rel: string): unknown => JSON.parse(read(home, rel));
+const has = (home: string, rel: string): boolean => existsSync(join(home, rel));
+const updates = (home: string): string[] => readdirSync(join(home, '.state', 'updates')).sort();
+
+describe('1.4.0 migration', () => {
+  test('moves every file into its drawer and writes the layout last', () => {
+    const home = makeHome(OLD_HOME);
+    const { code, report } = run(home);
+    expect(code).toBe(0);
+    expect(report.ok).toBe(true);
+    expect(report.merged).toHaveLength(3);
+    expect(report.conflicts).toEqual([]);
+
+    expect(json(home, '.state/ledger/proposals.json')).toEqual({ proposals: [proposal('p-1', 'Reply to Ada')] });
+    expect(json(home, '.state/ledger/notes.json')).toEqual({ notes: [{ id: 'n-1', title: 'Found a' }], ranAt: { brain: '2026-12-01' } });
+    expect(json(home, '.state/ledger/notices.json')).toEqual({ streaks: { sync: 2 }, snoozedThrough: {} });
+    ['proposals.json', 'notes.json', 'notices.json'].forEach((name) =>
+      expect(read(home, `.state/${name}`)).toBe(`moved to .state/ledger/${name} by the 1.4.0 upgrade; restart this session\n`)
+    );
+    expect(json(home, '.state/ledger/layout.json')).toEqual({ layout: 2 });
+
+    [
+      '.state/lint.md',
+      '.state/attention',
+      '.state/appstore',
+      '.state/work.json',
+      '.state/responsibilities/_roots.json',
+      '.state/live/claude-abc.json',
+      '.state/responsibilities/roots.json',
+      '.state/responsibilities/day.json',
+      '.state/review.json.bak-20261101',
+      '.state/.DS_Store',
+      '.state/config',
+      '.state/conversations',
+      '.state/capture-pending.jsonl',
+      '.state/responsibilities/scratch',
+      '.state/proposals'
+    ].forEach((rel) => expect([rel, has(home, rel)]).toEqual([rel, false]));
+
+    expect(read(home, '.state/live/capture/conversations/abc.json')).toBe('{"ackedSize":3}');
+    expect(read(home, '.state/live/capture/capture-pending.jsonl')).toBe('{"sessionId":"abc"}\n');
+    expect(has(home, '.state/live/capture/capture.lock')).toBe(false);
+    expect(read(home, '.state/live/scratch/pr-replies/brief.md')).toBe('brief\n');
+    expect(read(home, '.state/live/prompts/p-1.prompt')).toBe('fresh prompt\n');
+    expect(has(home, '.state/live/prompts/p-0.prompt')).toBe(false);
+
+    expect(read(home, '.state/responsibilities/pr-replies.json')).toBe('{"state":"idle"}');
+    expect(read(home, '.state/review.json')).toBe('{}');
+    expect(read(home, '.state/cadence.json')).toBe('{"sync":"2026-12-01"}');
+    expect(report.pruned).toEqual([]);
+    expect(updates(home)).toHaveLength(12 + 2);
+    const backup = updates(home).find((name) => name.startsWith('1.3.1-to-1.4.0-'));
+    expect(backup).toBeDefined();
+    expect(read(home, `.state/updates/${backup}/.state/proposals.json`)).toBe(OLD_HOME['.state/proposals.json']);
+  });
+
+  test('a second run changes nothing', () => {
+    const home = makeHome(OLD_HOME);
+    run(home);
+    const before = updates(home);
+    const { code, report } = run(home);
+    expect(code).toBe(0);
+    expect(report).toMatchObject({ ok: true, merged: [], moved: [], deleted: [], pruned: [], conflicts: [] });
+    expect(updates(home)).toEqual(before);
+  });
+
+  test('a deck at both paths merges by id, the ledger winning, and the old path then holds the marker', () => {
+    const home = makeHome({
+      ...OLD_HOME,
+      '.state/proposals.json': JSON.stringify({ proposals: [proposal('p-1', 'Old title'), proposal('p-2', 'Only old')] }),
+      '.state/ledger/proposals.json': JSON.stringify({ proposals: [proposal('p-1', 'New title'), proposal('p-3', 'Only new')] }),
+      '.state/notices.json': JSON.stringify({ streaks: { sync: 2, lint: 1 }, snoozedThrough: { sync: '2026-12-01' } }),
+      '.state/ledger/notices.json': JSON.stringify({ streaks: { sync: 0 }, snoozedThrough: {} })
+    });
+    const { report } = run(home);
+    expect(json(home, '.state/ledger/proposals.json')).toEqual({
+      proposals: [proposal('p-1', 'New title'), proposal('p-2', 'Only old'), proposal('p-3', 'Only new')]
+    });
+    expect(json(home, '.state/ledger/notices.json')).toEqual({ streaks: { sync: 0, lint: 1 }, snoozedThrough: { sync: '2026-12-01' } });
+    expect(report.conflicts).toEqual(["proposals.json: p-1 (kept the ledger's copy)"]);
+    expect(read(home, '.state/proposals.json')).toStartWith('moved to .state/ledger/proposals.json');
+  });
+
+  test('a sync running now refuses, changing nothing', () => {
+    const home = makeHome({ ...OLD_HOME, '.state/sync.lock': '{}' });
+    const { code, report } = run(home);
+    expect(code).not.toBe(0);
+    expect(report.ok).toBe(false);
+    expect(report.error).toContain('sync.lock');
+    expect(read(home, '.state/proposals.json')).toBe(OLD_HOME['.state/proposals.json']);
+    expect(has(home, '.state/ledger')).toBe(false);
+    expect(has(home, '.state/lint.md')).toBe(true);
+    expect(updates(home)).toHaveLength(13);
+  });
+
+  test('a sync lock untouched for an hour is gone, so the upgrade runs', () => {
+    const home = makeHome({ ...OLD_HOME, '.state/sync.lock': '{}' });
+    const old = new Date(Date.now() - 2 * 60 * 60_000);
+    utimesSync(join(home, '.state', 'sync.lock'), old, old);
+    expect(run(home).code).toBe(0);
+  });
+
+  test('pruneBackups keeps the newest 10 backup folders and every loose file; without it nothing is pruned', () => {
+    const home = makeHome(OLD_HOME);
+    const { report } = run(home, { pruneBackups: true });
+    const own = updates(home).find((name) => name.startsWith('1.3.1-to-1.4.0-'));
+    expect(own).toBeDefined();
+    expect(report.pruned).toHaveLength(3);
+    const kept = updates(home).filter((name) => name !== 'notes.md');
+    expect(kept).toHaveLength(10);
+    expect(kept).toContain(own ?? '');
+    expect(kept).not.toContain(dirname(backupFolders[0] ?? '').split('/').at(-1));
+    expect(read(home, '.state/updates/notes.md')).toBe('loose\n');
+    expect(run(makeHome(OLD_HOME)).report.pruned).toEqual([]);
+  });
+
+  test("a home whose version.json names another plugin is refused", () => {
+    const home = makeHome({ ...OLD_HOME, '.state/version.json': JSON.stringify({ plugin: 'acme-agent' }) });
+    const { code, report } = run(home);
+    expect(code).not.toBe(0);
+    expect(report.error).toContain('acme-agent');
+    expect(read(home, '.state/proposals.json')).toBe(OLD_HOME['.state/proposals.json']);
+    expect(has(home, '.state/ledger')).toBe(false);
+  });
+});

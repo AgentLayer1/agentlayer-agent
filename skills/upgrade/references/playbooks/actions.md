@@ -99,6 +99,18 @@ one to them with the file and heading it names, and apply their answer by hand. 
 still holds old code — see Step 7's restart ordering; `run_upgrade` is part
 of the server, so a deps/code change means restart **before** the script can run.)
 
+**1.4.0's question** — before `run_upgrade { version: "1.4.0" }`, ask once whether to prune old
+upgrade backups, keeping the newest 10 folders in `.state/updates/`. Count what it would free first,
+so the question carries the numbers:
+
+```bash
+( cd "$DATA_DIR/updates" 2>/dev/null && ls -1dt -- */ | tail -n +11 | tr '\n' '\0' | xargs -0 du -sk 2>/dev/null | awk '{ kb += $1; n += 1 } END { printf "%d folders, %.0f MB\n", n, kb / 1024 }' )
+```
+
+Show it as "Prune N old upgrade backups (M MB), keeping the newest 10?". With nothing past the newest
+10, skip the question. Pass the answer as `options: { pruneBackups: true|false }`. Loose files in
+`updates/` and this run's own backups are never pruned.
+
 **settings (mandatory)** — merge the named entries into `$HOME_DIR/.claude/settings.json`, except
 an entry naming a path on this machine (an absolute folder, as an older release's code-root action
 names), which goes to `$HOME_DIR/.claude/settings.local.json`. Claude Code reads the two as one

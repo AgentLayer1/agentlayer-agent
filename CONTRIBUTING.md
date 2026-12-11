@@ -177,7 +177,7 @@ Proposals are sessions the agent prepared and waits on a yes for: Start opens a 
 
 | Piece | Lives in |
 | --- | --- |
-| The core: ledger (`.state/proposals.json`), the rules (dedupe by `source`, a waiting cap of 10 per responsibility, each retiring only its own cards, Later, decide once per id), `proposal_add`, the `proposals` CLI | `src/proposals/` |
+| The core: ledger (`.state/ledger/proposals.json`), the rules (dedupe by `source`, a waiting cap of 10 per responsibility, each retiring only its own cards, Later, decide once per id), `proposal_add`, the `proposals` CLI | `src/proposals/` |
 | The launcher contract (`SessionLauncher`: `locate`, `start`), the launchers, and the one home redraw (`redrawHome`) | `src/sessions/launch.ts`, `src/adapters.ts` |
 | The heartbeat's record (`.state/heartbeat.json`), its interval, when the brain needs a refresh and why (`refresh.ts`, `rules.ts`), the `heartbeat` CLI (`status`, `bind`, `release`, `off`, `brief --kind=refresh`, `cards` for the brain's own proposals) | `src/heartbeat/` |
 | `/message <start\|later\|dismiss> <id>` (a proposal `p-…` or a note `n-…`), `/heartbeat [15m\|2h\|off\|now\|scout\|status]`, the wake clock, the band, and the heartbeat's three agents (`agents.ts`: the brain refresh and the two scouting agents) | `mods/heartbeat/heartbeat.tsx` |
@@ -186,8 +186,8 @@ Proposals are sessions the agent prepared and waits on a yes for: Start opens a 
 | Taking one on, suggesting some, and reviewing what runs: the interview, the hand-run pilot with the empty case, the inventory and reset prompts | `skills/responsibilities/` (the pane is `/heartbeat responsibilities`, since the host refuses a skill and a command of one name) |
 | The one view model every surface draws (`gatherCards` → `ResponsibilityCard`), and its lanes, pure data in `mods/` because a mod imports only from there | `src/responsibilities/{status,view}.ts`, `mods/shared/lanes.ts` |
 | Where it is drawn: the `/heartbeat responsibilities` pane, the dashboard's Heartbeats page, the cmux sidebar's Heartbeats shelf (a search-row button that swaps the sessions for the cards, through cmux-custom-manager's `shelves`) | `mods/responsibilities/`, `src/status/html-render.ts`, `src/cmux/sidebar/responsibilities.ts` |
-| Each session's live state (`.state/live/`): Claude's `session.state` mod, the other hosts' guard, policy and capture hooks, and the dashboard's Live now | `src/live/`, `mods/live/`, `src/hooks/handlers.ts` |
-| Notes: the ledger (`.state/notes.json`), the rules (at most 3 a day, a source not repeated for two weeks or once dismissed, open for a week), `note_add`, the adapters' contract, the lenses and each scouting run's brief (`notes brief`) | `src/notes/` |
+| Each session's live state (`.state/live/sessions/`): Claude's `session.state` mod, the other hosts' guard, policy and capture hooks, and the dashboard's Live now | `src/live/`, `mods/live/`, `src/hooks/handlers.ts` |
+| Notes: the ledger (`.state/ledger/notes.json`), the rules (at most 3 a day, a source not repeated for two weeks or once dismissed, open for a week), `note_add`, the adapters' contract, the lenses and each scouting run's brief (`notes brief`) | `src/notes/` |
 | Deciding any message by its id, whichever ledger holds it | `src/messages/command.ts` |
 | The cmux launcher (Start as a new tab beside the heartbeat) and the Manager's INBOX (the messages section in code), proposals and notes in one list scoped to the selected workspace's agent | `src/cmux/launcher.ts`, `src/cmux/sidebar/messages.ts`, `src/cmux/sidebar/heartbeat.ts` |
 

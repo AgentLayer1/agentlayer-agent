@@ -209,7 +209,7 @@ export interface LintIssue {
   text: string;
 }
 
-/** Parsed <data-dir>/lint.md — the last knowledge_lint run. */
+/** The parsed lint report — the last knowledge_lint run. */
 export interface LintReport {
   date: string;
   errors: number;
@@ -424,7 +424,7 @@ export interface StatusSnapshot {
   sessions: SessionRef[];
   /** Headlines from the most recent briefing reports, newest first. */
   news: NewsItem[];
-  /** Last knowledge-lint run, parsed from <data-dir>/lint.md. */
+  /** Last knowledge-lint run, parsed from its report. */
   lint: LintReport;
   /** The bin CLI's HELP text, parsed into sections. */
   cli: CliSection[];
@@ -1301,12 +1301,12 @@ const collectNews = (): NewsItem[] => {
   return items.slice(0, MAX_NEWS);
 };
 
-/** Parse <data-dir>/lint.md (written by knowledge_lint) into counts + issues. */
+/** Parse the lint report (written by knowledge_lint) into counts + issues. */
 const collectLint = (): LintReport => {
   const empty: LintReport = { date: '', errors: 0, warnings: 0, suggestions: 0, issues: [], present: false };
   let content = '';
   try {
-    content = readFileSync(resolve(FOLDERS.DATA, 'lint.md'), 'utf-8');
+    content = readFileSync(FILES.LINT, 'utf-8');
   } catch {
     return empty;
   }
