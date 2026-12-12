@@ -1,8 +1,8 @@
 import { FILES, FOLDERS } from '@/config';
 import { otherPluginRoots } from '@/hosts/plugin-roots';
+import { kindOf } from '@/responsibilities/kinds';
 import { cronProblem } from '@/responsibilities/schedule';
 import {
-  HANDLER,
   LAYER,
   list,
   RESPONSIBILITY_STATUS,
@@ -27,9 +27,6 @@ export interface Roots {
 }
 
 const FILE_EXTENSION = '.md';
-
-// Keys that name code the plugin ships, so only its own files may set them: a home or team file can't point a job at it.
-const CODE_KEYS: readonly string[] = ['handler', 'check'];
 
 export const defaultRoots = async (): Promise<Roots> => ({
   home: FOLDERS.HOME_RESPONSIBILITIES,
@@ -142,11 +139,9 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
     ...(!holds && (home.status !== undefined || home.grants !== undefined)
       ? [`${team[0]?.path}: isn't the definition the home switched on (new or changed since), so it waits as proposed, with no grants, until the home switches it on again`]
       : []),
-    ...files.flatMap((file) =>
-      CODE_KEYS.filter((key) => file.kind !== LAYER.builtin && file.fields[key] !== undefined).map(
-        (key) => `${file.path}: ${key} is code this plugin ships for its own jobs, so only its own file names one`
-      )
-    )
+    ...files
+      .filter((file) => file.kind !== LAYER.builtin && file.fields.handler !== undefined)
+      .map((file) => `${file.path}: handler is code this plugin ships for its own jobs, so only its own file names one`)
   ];
   const merged = [...files].reverse().reduce<Record<string, Fields[string]>>(
     (fields, file) => ({
@@ -154,9 +149,7 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
       ...Object.fromEntries(
         Object.entries(file.fields).filter(
           ([key]) =>
-            key !== 'grants' &&
-            !(key === 'status' && file.kind === LAYER.plugin) &&
-            !(CODE_KEYS.includes(key) && file.kind !== LAYER.builtin)
+            key !== 'grants' && !(key === 'status' && file.kind === LAYER.plugin) && !(key === 'handler' && file.kind !== LAYER.builtin)
         )
       )
     }),
@@ -176,17 +169,17 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   };
   const body = files.find((file) => file.body)?.body ?? '';
   const warnings = [...shadowed, ...ignored];
-  // A check runs the plugin's code, never instructions, so a job of the home's or a team's that shares its name would
-  // turn into the check without a word: it stays broken until renamed instead.
-  const clashes =
-    files.find((file) => file.kind === LAYER.builtin)?.fields.handler === HANDLER.check
-      ? files
-          .filter((file) => file.kind !== LAYER.builtin && file.body)
-          .map(
-            (file) =>
-              `${file.path}: has instructions, but the plugin ships a check named ${name}, which runs its own code; rename this job`
-          )
-      : [];
+  // A shipped job whose kind runs its own code never reads instructions, so a home's or team's job of the same name would
+  // turn into it without a word: it stays broken until renamed instead.
+  const shipped = files.find((file) => file.kind === LAYER.builtin)?.fields.handler;
+  const clashes = kindOf({ handler: typeof shipped === 'string' ? shipped : undefined }).readsBody
+    ? []
+    : files
+        .filter((file) => file.kind !== LAYER.builtin && file.body)
+        .map(
+          (file) =>
+            `${file.path}: has instructions, but the plugin ships a job named ${name} that runs its own code; rename this job`
+        );
   if (parseErrors.length > 0 || clashes.length > 0) {
     return { kind: 'invalid', name, errors: [...parseErrors, ...clashes], warnings, layers };
   }

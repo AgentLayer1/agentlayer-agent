@@ -169,7 +169,7 @@ export const parseGitHubRemote = (url: string): string | null => {
 };
 
 /** `owner/repo` from an absolute checkout's `origin` remote, or null if it isn't a GitHub repo. */
-const repoSlugFromPath = async (path: string): Promise<string | null> => {
+export const repoSlugFromPath = async (path: string): Promise<string | null> => {
   try {
     const { stdout } = await execFileAsync('git', ['-C', path, 'remote', 'get-url', 'origin'], {
       encoding: 'utf8'

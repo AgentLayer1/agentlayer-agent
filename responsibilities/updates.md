@@ -3,7 +3,6 @@ title: Keep the agent up to date
 owns: The operator hears when a new release of the plugin is out, with the steps to update it the way it's installed here, and when this home lags the plugin it runs.
 status: active
 handler: check
-check: updates
 schedule: every 2d
 on: [sync.completed]
 schedule-text: Every two days, and after each full sync

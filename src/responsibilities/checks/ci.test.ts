@@ -37,24 +37,24 @@ const readsOf = (overrides: Partial<CiReads> = {}): CiReads => ({
 describe('the CI check', () => {
   test("posts a card for each of the operator's open pull requests that fails, across every repo", async () => {
     const found = await checkCi(readsOf());
-    expect(found.line).toBe('changed: 1 of your 3 open pull requests fail CI');
+    expect(found.note).toBe('1 of your 3 open pull requests fail CI');
     expect(found.post.map(({ source }) => source)).toEqual(['ci:acme/web#12']);
     expect(found.post[0]?.prompt).toContain('fix the failing CI on acme/web#12');
-    expect(found.keep, 'one that passes again retires its card').toEqual([]);
+    expect(found.looked, 'one that passes again retires its card').toBe(true);
   });
 
   test('a pull request with no checks has none failing', async () => {
     const found = await checkCi(
       readsOf({ checks: async () => Promise.reject(new Error("no checks reported on the 'ada/x' branch")) })
     );
-    expect(found).toMatchObject({ line: 'quiet: all 3 of your open pull requests pass CI', post: [], keep: [] });
+    expect(found).toMatchObject({ note: 'all 3 of your open pull requests pass CI', post: [], looked: true });
   });
 
   test("checks GitHub wouldn't give (a 403, a rate limit) are never read as passing: every card waits", async () => {
     const found = await checkCi(
       readsOf({ checks: async () => Promise.reject(new Error('HTTP 403: Resource not accessible')) })
     );
-    expect(found).toMatchObject({ post: [], keep: 'all' });
+    expect(found).toMatchObject({ post: [], looked: false });
   });
 
   test("a repo GitHub won't answer for keeps every card that waits", async () => {
@@ -62,12 +62,12 @@ describe('the CI check', () => {
       readsOf({ openPrs: async (repo) => (repo === 'acme/api' ? Promise.reject(new Error('401')) : (PRS[repo] ?? [])) })
     );
     expect(found.post.map(({ source }) => source)).toEqual(['ci:acme/web#12']);
-    expect(found.keep).toBe('all');
+    expect(found.looked).toBe(false);
   });
 
   test('says what it needs when it has no login or no repo, keeping what waits', async () => {
-    expect(await checkCi(readsOf({ login: () => '' }))).toMatchObject({ post: [], keep: 'all' });
-    expect((await checkCi(readsOf({ login: () => '' }))).line).toContain('GitHub login');
-    expect(await checkCi(readsOf({ repos: async () => [] }))).toMatchObject({ post: [], keep: 'all' });
+    expect(await checkCi(readsOf({ login: () => '' }))).toMatchObject({ post: [], looked: false });
+    expect((await checkCi(readsOf({ login: () => '' }))).note).toContain('GitHub login');
+    expect(await checkCi(readsOf({ repos: async () => [] }))).toMatchObject({ post: [], looked: false });
   });
 });

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { FILES } from '@/config';
 import { readProposalLedger } from '@/proposals/ledger';
+import { decide } from '@/proposals/rules';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
 import { runCheck } from './run';
 
@@ -10,7 +11,6 @@ const CHECK_JOB: Fields = {
   owns: 'A full sync is offered once the last one is three days old',
   status: 'active',
   handler: 'check',
-  check: 'sync-due',
   schedule: 'every 1d',
   'done-when': 'a recent sync, or its card'
 };
@@ -38,10 +38,8 @@ afterEach(() => {
 });
 
 describe('a check job', () => {
-  test('names a check the plugin ships, and runs on its own clock', () => {
-    const { check: _check, ...unnamed } = CHECK_JOB;
-    expect(validate('sync-due', unnamed, 'x', []).kind).toBe('invalid');
-    expect(validate('sync-due', { ...CHECK_JOB, check: 'no-such-check' }, 'x', []).kind).toBe('invalid');
+  test('is named for a check the plugin ships, and runs on its own clock', () => {
+    expect(validate('no-such-check', CHECK_JOB, 'x', []).kind).toBe('invalid');
     expect(validate('sync-due', { ...CHECK_JOB, schedule: 'heartbeat' }, 'x', []).kind).toBe('invalid');
     expect(validate('sync-due', CHECK_JOB, 'x', []).kind).toBe('valid');
   });
@@ -57,6 +55,21 @@ describe('a check job', () => {
     cadence({ sync: daysAgo(0) });
     expect(await runCheck(job, NOW)).toBe('quiet: the last full sync was 0 days ago');
     expect(waiting(), 'a sync since retires the card').toEqual([]);
+  });
+
+  test('a card put off with Later still retires once its finding clears, so it never returns after the sync it asked for', async () => {
+    const job = agreementOf(CHECK_JOB);
+    cadence({ sync: daysAgo(4) });
+    await runCheck(job, NOW);
+    const [card] = readProposalLedger().proposals;
+    const putOff = card ? decide(readProposalLedger(), card.id, 'later', NOW) : null;
+    if (putOff?.outcome !== 'decided') {
+      throw new Error('the fixture decision should apply');
+    }
+    writeFileSync(FILES.PROPOSALS, JSON.stringify(putOff.ledger));
+    cadence({ sync: daysAgo(0) });
+    await runCheck(job, NOW);
+    expect(readProposalLedger().proposals.map(({ state }) => state)).toEqual(['retired']);
   });
 
   test("a check whose cards can't be saved ends on an error line, never a throw, so it waits for its next run", async () => {

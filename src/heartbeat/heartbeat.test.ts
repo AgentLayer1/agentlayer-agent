@@ -7,7 +7,6 @@ import { refreshTask } from './brief';
 import { runHeartbeatCommand } from './command';
 import { refreshNow } from './refresh';
 import { lastRefreshed, refreshReason } from './rules';
-import { syncCard } from './tidy';
 
 const NOW = new Date('2026-11-20T10:00:00+08:00');
 
@@ -40,13 +39,6 @@ test('a refresh comes early for a capture, feedback or a few sessions, at most h
   expect(refreshReason(hoursAgo(2), NOW, { ...none, sessions: 2 })).toBe('');
   expect(refreshReason(hoursAgo(5.99), NOW, { ...none, sessions: 1 })).toBe('');
   expect(refreshReason(hoursAgo(6), NOW, { ...none, sessions: 1 })).toBe('6h since the last refresh');
-});
-
-test('the full-sync card comes once the last sync is three days old, never before', () => {
-  const daysAgo = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
-  expect(syncCard(daysAgo(2.9), NOW)).toBeNull();
-  expect(syncCard(daysAgo(3), NOW)).toMatchObject({ source: 'sync', trigger: 'The last full sync ran 3 days ago' });
-  expect(syncCard('', NOW)?.trigger).toBe('No full sync has run yet');
 });
 
 test('status --json prints a valid view, built now', async () => {

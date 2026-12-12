@@ -80,22 +80,22 @@ export const checkUpdates = async (): Promise<CheckResult> => {
   const upstream = upstreamOf();
   const latest = upstream ? await latestRelease(upstream).catch(() => undefined) : null;
   if (latest === undefined) {
-    return { line: "quiet: couldn't reach GitHub to see the latest release", post: [], keep: 'all' };
+    return { note: "couldn't reach GitHub to see the latest release", post: [], looked: false };
   }
   if (upstream && latest && compareSemver(latest, PLUGIN_VERSION) > 0) {
     return {
-      line: `changed: v${latest} is out; this home runs v${PLUGIN_VERSION}`,
+      note: `v${latest} is out; this home runs v${PLUGIN_VERSION}`,
       post: [releaseCard(await installNow(upstream), latest)],
-      keep: []
+      looked: true
     };
   }
   const status = getUpgradeStatus();
   if (status.state === 'pending') {
     return {
-      line: `changed: the plugin is v${status.installed}, this home ${status.baseline ?? 'untracked'}`,
+      note: `the plugin is v${status.installed}, this home ${status.baseline ?? 'untracked'}`,
       post: [upgradeCard(status.installed)],
-      keep: []
+      looked: true
     };
   }
-  return { line: `quiet: on v${PLUGIN_VERSION}${latest ? ', the latest' : ''}`, post: [], keep: [] };
+  return { note: `on v${PLUGIN_VERSION}${latest ? ', the latest' : ''}`, post: [], looked: true };
 };

@@ -73,6 +73,7 @@ const brokenManifest = (reason: string, cause?: unknown): Error =>
 interface PluginManifest {
   name?: unknown;
   version?: unknown;
+  repository?: unknown;
   mcpServers?: unknown;
 }
 
@@ -101,6 +102,12 @@ export const pluginName = (): string => {
 export const pluginVersion = (): string => {
   const { version } = manifest();
   return typeof version === 'string' && version ? version : '0.0.0';
+};
+
+/** The repo URL this plugin's manifest names as its home, or null when it names none. */
+export const pluginRepository = (): string | null => {
+  const { repository } = manifest();
+  return typeof repository === 'string' && repository ? repository : null;
 };
 
 /**

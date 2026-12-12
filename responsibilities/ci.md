@@ -3,7 +3,6 @@ title: Failing CI on my pull requests
 owns: Every open pull request of the operator's whose checks fail has a card saying which, with a Start that finds the cause and fixes it.
 status: proposed
 handler: check
-check: ci
 schedule: every 3h
 schedule-text: Every three hours
 done-when: Each of the operator's open pull requests passes CI, or its card is on the deck.

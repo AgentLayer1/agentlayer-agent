@@ -316,8 +316,8 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     schedule === ON_HEARTBEAT && !kind.builtIn ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
     // A card job posts one proposal on its clock and never runs an agent: it needs the card's title and the prompt Start opens.
     kind === KINDS.card && (!text(fields, 'card') || !text(fields, 'prompt')) ? 'card: a card job needs a card (its title) and a prompt (what Start opens)' : '',
-    // A check job runs code the plugin ships, named here; its cards come from what the code finds.
-    kind === KINDS.check && !oneOf(CHECK_NAMES, text(fields, 'check')) ? `check: one of ${CHECK_NAMES.join(', ')}` : '',
+    // A check job runs the code the plugin ships under the job's own name; its cards come from what the code finds.
+    kind === KINDS.check && !oneOf(CHECK_NAMES, name) ? `handler: check is for the checks the plugin ships (${CHECK_NAMES.join(', ')})` : '',
     kind.postsCard && schedule === ON_HEARTBEAT ? `schedule: a ${kind.kind} job runs on its own clock, not "${ON_HEARTBEAT}"` : '',
     ...writes.filter((path) => path.startsWith('/') || path.split('/').includes('..')).map((path) => `writes: "${path}" must be a path inside the home, written from it`),
     review && !ISO_DATE.test(review) ? 'review: an ISO date (2027-01-10)' : '',

@@ -9,6 +9,7 @@ import {
   proposalCards,
   type ProposalInput,
   retireProposals,
+  settleLane,
   showingNow,
   swapProposals
 } from './rules';
@@ -165,23 +166,20 @@ test('retiring refuses what the operator owns: one put off, one decided, one unk
   expect(ledger).toBe(started.ledger);
 });
 
-test("a run's card stands apart: it never fills its job's backlog, and a newer run replaces it even when put off", () => {
+test("a lane its owner's code settles takes no backlog slot, replaces a card put off, and leaves the rest of the owner's cards", () => {
+  const runs = (proposal: { source: string }): boolean => proposal.source.startsWith('run:');
   const full = addProposals(EMPTY_LEDGER, Array.from({ length: BACKLOG }, (_, index) => input(`task:aa-${index}`)), NOW, 'nova', counter());
-  const first = addProposals(full.ledger, [input('run:r1')], NOW, 'nova', () => 'p-run1');
-  expect(first.added.map(({ source }) => source), 'a full backlog still takes the run card').toEqual(['run:r1']);
-  expect(addProposals(first.ledger, [input('task:bb-1')], NOW, 'nova').refused[0]?.reason, 'the run card takes no slot').toBe(
-    `${BACKLOG} of nova are already waiting`
-  );
-  expect(addProposals(full.ledger, [input('task:bb-1')], NOW, 'nova').added, 'nor did the slot open before').toEqual([]);
-  const putOff = decide(first.ledger, 'p-run1', 'later', NOW);
+  const first = settleLane(full.ledger, 'nova', runs, [input('run:r1')], NOW, () => 'p-run1');
+  expect(first.proposals.filter(runs).map(({ source }) => source), 'a full backlog still takes the lane card').toEqual(['run:r1']);
+  const putOff = decide(first, 'p-run1', 'later', NOW);
   if (putOff.outcome !== 'decided') {
     throw new Error('the fixture decision should apply');
   }
-  const swapped = swapProposals(putOff.ledger, [input('run:r2')], [{ id: 'p-run1', reason: 'a newer run replaced it' }], NOW, 'nova');
-  expect(swapped.kept, 'put off, it is still replaced').toEqual([]);
-  expect(swapped.ledger.proposals.filter(({ source, state }) => source.startsWith('run:') && state === 'waiting').map(({ source }) => source)).toEqual([
-    'run:r2'
-  ]);
+  const settled = settleLane(putOff.ledger, 'nova', runs, [input('run:r2')], NOW);
+  const waiting = settled.proposals.filter(({ state }) => state === 'waiting').map(({ source }) => source);
+  expect(waiting.filter((source) => source.startsWith('run:')), 'put off, it is still replaced').toEqual(['run:r2']);
+  expect(waiting.filter((source) => source.startsWith('task:')), "the owner's other cards stay").toHaveLength(BACKLOG);
+  expect(settleLane(settled, 'nova', runs, [input('run:r2')], NOW).proposals.filter(runs), 'the same card posts once').toHaveLength(2);
 });
 
 test('a ledger written before folder and workspace existed still reads, with both empty', () => {

@@ -16,6 +16,8 @@ export interface JobKind {
   readonly queued: boolean;
   /** Its run's brief quotes the events that started it, so an event carrying data may target it. */
   readonly quotesEvents: boolean;
+  /** Its run follows the instructions in the job's file; a kind whose code decides what runs never reads them. */
+  readonly readsBody: boolean;
   readonly runNow: RunNow;
 }
 
@@ -24,12 +26,12 @@ export interface JobKind {
  * defines it.
  */
 export const KINDS = {
-  agent: { kind: 'agent', builtIn: false, postsCard: false, queued: true, quotesEvents: true, runNow: RUN_NOW.request },
-  tasks: { kind: 'tasks', builtIn: true, postsCard: false, queued: false, quotesEvents: true, runNow: RUN_NOW.onWake },
-  scout: { kind: 'scout', builtIn: true, postsCard: false, queued: false, quotesEvents: false, runNow: RUN_NOW.withBrain },
-  card: { kind: 'card', builtIn: true, postsCard: true, queued: false, quotesEvents: false, runNow: RUN_NOW.ownClock },
-  check: { kind: 'check', builtIn: true, postsCard: true, queued: false, quotesEvents: false, runNow: RUN_NOW.ownClock },
-  brain: { kind: 'brain', builtIn: true, postsCard: false, queued: false, quotesEvents: false, runNow: RUN_NOW.onWake }
+  agent: { kind: 'agent', builtIn: false, postsCard: false, queued: true, quotesEvents: true, readsBody: true, runNow: RUN_NOW.request },
+  tasks: { kind: 'tasks', builtIn: true, postsCard: false, queued: false, quotesEvents: true, readsBody: true, runNow: RUN_NOW.onWake },
+  scout: { kind: 'scout', builtIn: true, postsCard: false, queued: false, quotesEvents: false, readsBody: false, runNow: RUN_NOW.withBrain },
+  card: { kind: 'card', builtIn: true, postsCard: true, queued: false, quotesEvents: false, readsBody: false, runNow: RUN_NOW.ownClock },
+  check: { kind: 'check', builtIn: true, postsCard: true, queued: false, quotesEvents: false, readsBody: false, runNow: RUN_NOW.ownClock },
+  brain: { kind: 'brain', builtIn: true, postsCard: false, queued: false, quotesEvents: false, readsBody: false, runNow: RUN_NOW.onWake }
 } as const satisfies Record<JobKind['kind'], JobKind>;
 
 /**

@@ -1,15 +1,14 @@
 import { FOLDERS } from '@/config';
-import { parseGitHubRemote } from '@/github/reads';
+import { parseGitHubRemote, repoSlugFromPath } from '@/github/reads';
 import { codexDataDir } from '@/hosts/codex';
-import { resolveEnv } from '@/shared/naming';
-import { execFile } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { envWithoutSecrets } from '@/shared/env';
+import { pluginRepository, resolveEnv } from '@/shared/naming';
+import { existingTarget, isInside } from '@/shared/paths';
+import { runGroup } from '@/shared/process-group';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
-import { promisify } from 'node:util';
+import { join, relative, sep } from 'node:path';
 import { compareSemver } from './version';
-
-const execFileAsync = promisify(execFile);
 
 /** How the running plugin got onto this machine, which decides how it is brought up to date. */
 export type Install =
@@ -29,12 +28,9 @@ export interface InstallFacts {
   readonly origin: string | null;
 }
 
-// The first folder of `root` under `cache`, the marketplace a host's cache names it by; undefined when `root` is elsewhere.
-const cachedUnder = (cache: string, root: string): string | undefined => {
-  const path = relative(cache, root);
-  const [first] = path.split(sep);
-  return path && !path.startsWith('..') && !isAbsolute(path) ? first : undefined;
-};
+// The marketplace a host's cache names `root` by, its first folder under `cache`; undefined when `root` is elsewhere.
+const cachedUnder = (cache: string, root: string): string | undefined =>
+  isInside(root, cache) ? relative(cache, root).split(sep)[0] || undefined : undefined;
 
 /**
  * Which install `facts` describe: a host's version-pinned cache by its path, else a git checkout, which is a fork unless
@@ -62,51 +58,21 @@ export const installOf = (facts: InstallFacts): Install => {
 
 /** The upstream repo the running plugin's manifest names, `owner/repo`, or null when it names none on GitHub. */
 export const upstreamOf = (): string | null => {
-  try {
-    const manifest: unknown = JSON.parse(readFileSync(join(FOLDERS.ROOT, '.claude-plugin', 'plugin.json'), 'utf-8'));
-    const repository =
-      typeof manifest === 'object' && manifest !== null ? Reflect.get(manifest, 'repository') : undefined;
-    return typeof repository === 'string' ? parseGitHubRemote(repository) : null;
-  } catch {
-    return null;
-  }
+  const repository = pluginRepository();
+  return repository ? parseGitHubRemote(repository) : null;
 };
 
-const GIT_TIMEOUT_MS = 20_000;
-
-// Never asks for a password: a private or missing repo fails at once instead of waiting on a prompt nobody sees.
-const git = async (args: readonly string[]): Promise<string> =>
-  (
-    await execFileAsync('git', [...args], {
-      encoding: 'utf8',
-      timeout: GIT_TIMEOUT_MS,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
-    })
-  ).stdout;
-
-// Each side of the path comparison as the disk resolves it, so a symlinked `~/.claude` still holds its own cache.
-const real = (path: string): string => {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-};
-
-/** The running plugin's install, read from this machine. */
+/** The running plugin's install, read from this machine; each path compared as the disk resolves it. */
 export const installNow = async (upstream: string): Promise<Install> => {
   const root = FOLDERS.ROOT;
   const hasGit = existsSync(join(root, '.git'));
-  const origin = hasGit
-    ? parseGitHubRemote(await git(['-C', root, 'remote', 'get-url', 'origin']).catch(() => ''))
-    : null;
   return installOf({
-    root: real(root),
-    claudeDir: real(resolveEnv('CLAUDE_CONFIG_DIR') ?? join(homedir(), '.claude')),
-    codexDir: real(codexDataDir()),
+    root: existingTarget(root),
+    claudeDir: existingTarget(resolveEnv('CLAUDE_CONFIG_DIR') ?? join(homedir(), '.claude')),
+    codexDir: existingTarget(codexDataDir()),
     upstream,
     hasGit,
-    origin
+    origin: hasGit ? await repoSlugFromPath(root) : null
   });
 };
 
@@ -125,9 +91,22 @@ export const newestRelease = (lines: string): string | null =>
       null
     );
 
+const LS_REMOTE_TIMEOUT_MS = 20_000;
+
 /**
- * The newest release tag on GitHub for `upstream`, over git's own protocol: no token, no API rate limit. Throws when
- * GitHub can't be reached in time.
+ * The newest release tag on GitHub for `upstream`, over git's own protocol: no token, no API rate limit. Git never asks
+ * for a password, so a private or missing repo fails at once, and its whole process group ends with the call. Throws
+ * when GitHub can't be reached in time.
  */
-export const latestRelease = async (upstream: string): Promise<string | null> =>
-  newestRelease(await git(['ls-remote', '--tags', '--refs', `https://github.com/${upstream}.git`, 'refs/tags/v*']));
+export const latestRelease = async (upstream: string): Promise<string | null> => {
+  const listed = await runGroup(
+    ['git', 'ls-remote', '--tags', '--refs', `https://github.com/${upstream}.git`, 'refs/tags/v*'],
+    { cwd: FOLDERS.HOME, timeoutMs: LS_REMOTE_TIMEOUT_MS, env: { ...envWithoutSecrets(), GIT_TERMINAL_PROMPT: '0' } }
+  );
+  if (listed.exitCode !== 0) {
+    throw new Error(
+      listed.stopped ? `git ls-remote ${listed.stopped}` : listed.stderr.trim() || 'git ls-remote failed'
+    );
+  }
+  return newestRelease(listed.stdout);
+};

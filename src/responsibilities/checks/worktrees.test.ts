@@ -39,7 +39,7 @@ const readsOf = (overrides: Partial<WorktreeReads> = {}): WorktreeReads => ({
 describe('the worktrees check', () => {
   test('offers the worktrees whose work landed, one card per repo, never one still being worked', async () => {
     const found = await checkWorktrees(readsOf());
-    expect(found.line).toBe('changed: 2 worktrees can go');
+    expect(found.note).toBe('2 worktrees can go');
     expect(found.post).toHaveLength(1);
     expect(found.post[0]).toMatchObject({
       title: '2 worktrees in acme-mono can go',
@@ -59,7 +59,19 @@ describe('the worktrees check', () => {
     expect(one).not.toBe(both);
     expect(
       await checkWorktrees(readsOf({ busy: () => ['/src/acme-mono-billing', '/src/acme-mono-billing-v2'] }))
-    ).toMatchObject({ post: [], keep: [] });
+    ).toMatchObject({ post: [], looked: true });
+  });
+
+  test('reads no sessions when no worktree could go, and only beneath the ones that could', async () => {
+    const asked: (readonly string[])[] = [];
+    const busy = (paths: readonly string[]): readonly string[] => {
+      asked.push(paths);
+      return [];
+    };
+    await checkWorktrees(readsOf({ worktrees: () => [tree('/src/acme-mono-search', 'uncommitted')], busy }));
+    expect(asked).toEqual([]);
+    await checkWorktrees(readsOf({ busy }));
+    expect(asked).toEqual([['/src/acme-mono-billing', '/src/acme-mono-billing-v2']]);
   });
 
   test("a repo whose worktrees can't be listed keeps what waits", async () => {
@@ -75,6 +87,6 @@ describe('the worktrees check', () => {
       })
     );
     expect(found.post).toHaveLength(1);
-    expect(found.keep).toBe('all');
+    expect(found.looked).toBe(false);
   });
 });

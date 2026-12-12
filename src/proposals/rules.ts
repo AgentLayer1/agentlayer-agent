@@ -16,9 +16,6 @@ export const BACKLOG = 10;
  */
 export const LIMITS = { source: 120, title: 100, trigger: 160, quote: 200 } as const;
 
-/** Text cut to fit a card's field, an ellipsis marking the cut. */
-export const fit = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
-
 /**
  * What a source key looks like: `task:ab-012`, `gh:owner/repo#79`, `sync`.
  */
@@ -37,13 +34,6 @@ export type ProposalInput = Pick<
   Partial<Pick<Proposal, 'folder' | 'workspace'>>;
 
 const ownedBy = (responsibility: string) => (proposal: Proposal): boolean => proposal.responsibility === responsibility;
-
-/** The source of the card a heartbeat run leaves, `run:<runId>`. */
-export const RUN_SOURCE = 'run:';
-
-// A run's card stands for that run alone: it never fills its job's backlog, and a newer run's card replaces it, put
-// off or not, since the newer one says what's true now.
-const isRunCard = ({ source }: { source: string }): boolean => source.startsWith(RUN_SOURCE);
 
 interface Refusal {
   source: string;
@@ -82,6 +72,24 @@ interface Added {
   refused: Refusal[];
 }
 
+const proposalOf = (
+  input: ProposalInput,
+  responsibility: string,
+  proposals: readonly Proposal[],
+  now: Date,
+  makeId: () => string
+): Proposal => ({
+  ...input,
+  folder: input.folder ?? '',
+  workspace: input.workspace ?? '',
+  responsibility,
+  id: freshId(new Set(proposals.map(({ id }) => id)), makeId),
+  createdAt: nowISO(now),
+  state: 'waiting',
+  laterUntil: '',
+  decidedAt: ''
+});
+
 /**
  * Adds each input that isn't blocked by its source or by the backlog, in order.
  */
@@ -96,24 +104,15 @@ export const addProposals = (
   return inputs.reduce<Added>(
     (result, input) => {
       const { proposals } = result.ledger;
-      const backlog = proposals.filter(isWaiting).filter(ownedBy(responsibility)).filter((proposal) => !isRunCard(proposal));
       const reason =
         blockedBy(proposals, input.source, nowMs) ||
-        (!isRunCard(input) && backlog.length >= BACKLOG ? `${BACKLOG} of ${responsibility || 'yours'} are already waiting` : '');
+        (proposals.filter(isWaiting).filter(ownedBy(responsibility)).length >= BACKLOG
+          ? `${BACKLOG} of ${responsibility || 'yours'} are already waiting`
+          : '');
       if (reason) {
         return { ...result, refused: [...result.refused, { source: input.source, title: input.title, reason }] };
       }
-      const proposal: Proposal = {
-        ...input,
-        folder: input.folder ?? '',
-        workspace: input.workspace ?? '',
-        responsibility,
-        id: freshId(new Set(proposals.map(({ id }) => id)), makeId),
-        createdAt: nowISO(now),
-        state: 'waiting',
-        laterUntil: '',
-        decidedAt: ''
-      };
+      const proposal = proposalOf(input, responsibility, proposals, now, makeId);
       return {
         ...result,
         ledger: { ...result.ledger, proposals: [...proposals, proposal] },
@@ -146,7 +145,7 @@ const keptBy = (proposal: Proposal | undefined, nowMs: number, responsibility: s
   if (!isWaiting(proposal)) {
     return `already ${proposal.state}`;
   }
-  return isShown(proposal.laterUntil, nowMs) || isRunCard(proposal) ? '' : 'put off by the operator';
+  return isShown(proposal.laterUntil, nowMs) ? '' : 'put off by the operator';
 };
 
 /**
@@ -195,6 +194,34 @@ export const swapProposals = (
   const withdrawn = retireProposals(ledger, retiring, now, responsibility);
   const grown = addProposals(withdrawn.ledger, inputs, now, responsibility, makeId);
   return { ...grown, retired: withdrawn.retired, kept: withdrawn.refused };
+};
+
+/**
+ * Settles the cards an owner's code keeps in one lane, as one change: its waiting cards there that `cards` no longer
+ * holds retire, put off or not, since the code says what's true now, and the new ones join outside the owner's backlog,
+ * each source once (one already waiting, started in the last day or dismissed in the last week is left as it is).
+ */
+export const settleLane = (
+  ledger: ProposalLedger,
+  owner: string,
+  inLane: (proposal: Proposal) => boolean,
+  cards: readonly ProposalInput[],
+  now: Date,
+  makeId: () => string = randomId
+): ProposalLedger => {
+  const nowMs = now.getTime();
+  const holding = new Set(cards.map(({ source }) => source));
+  const settled = prune(ledger.proposals, nowMs).map((proposal): Proposal =>
+    proposal.responsibility === owner && isWaiting(proposal) && inLane(proposal) && !holding.has(proposal.source)
+      ? { ...proposal, state: 'retired', decidedAt: nowISO(now) }
+      : proposal
+  );
+  const proposals = cards.reduce<Proposal[]>(
+    (current, card) =>
+      blockedBy(current, card.source, nowMs) ? current : [...current, proposalOf(card, owner, current, now, makeId)],
+    settled
+  );
+  return { ...ledger, proposals };
 };
 
 // Later leaves a proposal waiting, with the time it shows again.

@@ -145,22 +145,25 @@ describe('handlers', () => {
     expect(loadOne(roots, 'tasks')).toMatchObject({ kind: 'valid', agreement: { handler: 'tasks', writes: ['projects/TASKS.md'] } });
   });
 
-  test("a home file can switch a shipped check off or move its clock, never point it at other code", () => {
+  test('a home file can switch a shipped check off or move its clock', () => {
     const roots = rootsFor('checks');
-    file(roots.builtin, 'sync-due', 'title: T\nowns: O\nstatus: active\nhandler: check\ncheck: sync-due\nschedule: "0 9 * * *"\ndone-when: D', 'Checks.');
-    file(roots.home, 'sync-due', 'status: paused\nschedule: "0 7 * * *"\ncheck: ci', '');
-    const loaded = loadOne(roots, 'sync-due');
-    expect(loaded).toMatchObject({ kind: 'valid', agreement: { status: 'paused', schedule: '0 7 * * *', settings: { check: 'sync-due' } } });
-    expect(loaded?.warnings.join(' ')).toContain('check is code this plugin ships');
+    file(roots.builtin, 'sync-due', 'title: T\nowns: O\nstatus: active\nhandler: check\nschedule: "0 9 * * *"\ndone-when: D', 'Checks.');
+    file(roots.home, 'sync-due', 'status: paused\nschedule: "0 7 * * *"', '');
+    expect(loadOne(roots, 'sync-due')).toMatchObject({ kind: 'valid', agreement: { handler: 'check', status: 'paused', schedule: '0 7 * * *' } });
   });
 
-  test("a home job that shares a shipped check's name is broken until renamed, never silently turned into the check", () => {
+  test("a home job that shares the name of a shipped job running its own code is broken until renamed, never silently turned into it", () => {
     const roots = rootsFor('check-clash');
-    file(roots.builtin, 'ci', 'title: T\nowns: O\nstatus: proposed\nhandler: check\ncheck: ci\nschedule: every 3h\ndone-when: D', 'Checks.');
+    file(roots.builtin, 'ci', 'title: T\nowns: O\nstatus: proposed\nhandler: check\nschedule: every 3h\ndone-when: D', 'Checks.');
     file(roots.home, 'ci', 'title: My CI job\nowns: O\nstatus: active\nschedule: every 1h\ndone-when: D\nreview: 2027-01-10', 'Run the full test suite and tell me what broke.');
     const loaded = loadOne(roots, 'ci');
     expect(loaded?.kind).toBe('invalid');
     expect(loaded?.kind === 'invalid' ? loaded.errors.join(' ') : '').toContain('rename this job');
+    file(roots.builtin, 'weekly-goals', 'title: T\nowns: O\nstatus: proposed\nhandler: card\nschedule: "0 8 * * 1"\ndone-when: D\ncard: C\nprompt: P', 'Posts a card.');
+    file(roots.home, 'weekly-goals', 'status: active', 'My own weekly review steps.');
+    expect(loadOne(roots, 'weekly-goals')?.kind, 'a card job runs its own code too').toBe('invalid');
+    file(roots.home, 'weekly-goals', 'status: active', '');
+    expect(loadOne(roots, 'weekly-goals')?.kind, 'switching it on, with no instructions, is fine').toBe('valid');
   });
 });
 

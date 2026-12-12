@@ -3,7 +3,6 @@ title: Keep the full sync on time
 owns: The operator is offered a full sync, as a card, whenever the last one is three days old or more.
 status: active
 handler: check
-check: sync-due
 schedule: every 1d
 on: [sync.completed]
 schedule-text: Once a day, and after each full sync, when the last one is three days old or more

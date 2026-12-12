@@ -1,8 +1,9 @@
 import { FOLDERS } from '@/config';
 import { configuredRepoSlugs, prChecks, prListArgs, runGh, type PrChecks } from '@/github/reads';
-import { fit, LIMITS, type ProposalInput } from '@/proposals/rules';
+import { LIMITS, type ProposalInput } from '@/proposals/rules';
 import { pluginName } from '@/shared/naming';
 import { operatorGithubLogin } from '@/status/collect';
+import { truncate } from '@/status/format';
 import type { CheckResult } from './run';
 
 /** One of the operator's open pull requests, as `gh pr list` returns it. */
@@ -41,8 +42,8 @@ const GITHUB: CiReads = {
 
 const ciCard = (repo: string, pr: OwnPr, failing: readonly string[]): ProposalInput => ({
   source: `ci:${repo}#${pr.number}`,
-  title: fit(`CI failing on #${pr.number}: ${pr.title}`, LIMITS.title),
-  trigger: fit(`${failing.length} failing: ${failing.join(', ')}`, LIMITS.trigger),
+  title: truncate(`CI failing on #${pr.number}: ${pr.title}`, LIMITS.title),
+  trigger: truncate(`${failing.length} failing: ${failing.join(', ')}`, LIMITS.trigger),
   quote: '',
   detail: `Your pull request ${repo}#${pr.number} has checks failing on its latest push.`,
   reach: 'Reads the failing logs and fixes the branch; pushes nothing without you.',
@@ -88,21 +89,19 @@ const readRepo = async (reads: CiReads, repo: string, login: string): Promise<Re
 export const checkCi = async (reads: CiReads = GITHUB): Promise<CheckResult> => {
   const login = reads.login();
   if (!login) {
-    return { line: 'quiet: needs your GitHub login on the "GitHub login:" line of USER.md', post: [], keep: 'all' };
+    return { note: 'needs your GitHub login on the "GitHub login:" line of USER.md', post: [], looked: false };
   }
   const repos = await reads.repos();
   if (!repos.length) {
-    return { line: 'quiet: no GitHub repo is configured (AGENT_CODE_PATH, AGENT_GIT_REPOS)', post: [], keep: 'all' };
+    return { note: 'no GitHub repo is configured (AGENT_CODE_PATH, AGENT_GIT_REPOS)', post: [], looked: false };
   }
   const read = await Promise.all(repos.map((repo) => readRepo(reads, repo, login)));
   const post = read.flatMap((repo) => repo.cards);
-  const keep = read.every((repo) => repo.read) ? [] : 'all';
+  const looked = read.every((repo) => repo.read);
   if (!read.some((repo) => repo.read)) {
-    return { line: "quiet: GitHub didn't answer; is the GitHub pack set up?", post, keep };
+    return { note: "GitHub didn't answer; is the GitHub pack set up?", post, looked };
   }
   const open = read.reduce((sum, repo) => sum + repo.open, 0);
   const passing = open ? `all ${open} of your open pull requests pass CI` : 'none of your pull requests are open';
-  return post.length
-    ? { line: `changed: ${post.length} of your ${open} open pull requests fail CI`, post, keep }
-    : { line: `quiet: ${passing}`, post, keep };
+  return { note: post.length ? `${post.length} of your ${open} open pull requests fail CI` : passing, post, looked };
 };

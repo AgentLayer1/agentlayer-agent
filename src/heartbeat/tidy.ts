@@ -1,8 +1,6 @@
 import { FOLDERS } from '@/config';
 import { readProposalLedger, updateProposals, type Proposal } from '@/proposals/ledger';
-import { LIMITS, swapProposals, type ProposalInput } from '@/proposals/rules';
-import { readCadence } from '@/shared/cadence';
-import { pluginName } from '@/shared/naming';
+import { addProposals, LIMITS, type ProposalInput } from '@/proposals/rules';
 import { truncate } from '@/status/format';
 import { resolve } from 'node:path';
 import { z } from 'zod';
@@ -115,48 +113,17 @@ const readAudit = (): unknown => {
   }
 };
 
-const SYNC_OVERDUE_DAYS = 3;
-
-/** The card for a full sync gone stale: its interviews, goals and briefings wait for the operator, which a refresh doesn't do. */
-export const syncCard = (lastSync: string, now: Date): ProposalInput | null => {
-  const days = lastSync ? Math.floor((now.getTime() - Date.parse(lastSync)) / 86_400_000) : Infinity;
-  if (days < SYNC_OVERDUE_DAYS) {
-    return null;
-  }
-  return {
-    source: 'sync',
-    title: 'Run the full sync',
-    trigger: lastSync ? `The last full sync ran ${days} days ago` : 'No full sync has run yet',
-    quote: '',
-    detail: 'Runs the sync: the interviews, goals and briefings waiting for you, then the dashboards.',
-    reach: 'Writes the brain, the dashboards and reports; sends nothing.',
-    estimate: '15m',
-    due: '',
-    folder: FOLDERS.HOME,
-    prompt: `Run /${pluginName()}:sync end to end, then stop and show me what needs me.`
-  };
-};
-
 /**
- * The brain's own cards, after a refresh: a full sync gone stale and the one tidy-up the brain audit picks. Written by
- * code under the \`brain\` badge, and the sync card retired once a sync has run.
+ * The brain's own card, after a refresh: the one tidy-up the brain audit picks, written by code under the \`brain\`
+ * badge. A full sync gone stale is the `sync-due` check's card.
  */
-export const addBrainCards = (
-  now: Date,
-  audit: () => unknown = readAudit
-): { readonly added: readonly string[]; readonly retired: readonly string[] } => {
-  const sync = syncCard(readCadence().sync ?? '', now);
+export const addBrainCards = (now: Date, audit: () => unknown = readAudit): { readonly added: readonly string[] } => {
   // The audit is a subprocess of up to 30 seconds, so it runs before the deck's lease; the pick rechecks the deck inside.
   const found = tidyWaits(readProposalLedger().proposals) ? null : audit();
   const result = updateProposals((ledger) => {
     const tidy = pickTidy(ledger.proposals, () => found);
-    const stale = sync
-      ? []
-      : ledger.proposals
-          .filter((proposal) => proposal.responsibility === 'brain' && proposal.source === 'sync' && proposal.state === 'waiting')
-          .map(({ id }) => ({ id, reason: 'a sync has run since' }));
-    const swapped = swapProposals(ledger, [sync, tidy].filter((card): card is ProposalInput => card !== null), stale, now, 'brain');
-    return { next: swapped.added.length || swapped.retired.length ? swapped.ledger : ledger, result: swapped };
+    const added = addProposals(ledger, tidy ? [tidy] : [], now, 'brain');
+    return { next: added.added.length ? added.ledger : ledger, result: added };
   });
-  return { added: result.added.map(({ title }) => title), retired: result.retired.map(({ title }) => title) };
+  return { added: result.added.map(({ title }) => title) };
 };

@@ -3,7 +3,6 @@ title: Clear out finished worktrees
 owns: The operator is offered, each week, the worktrees whose work already landed and that no session is using, to remove.
 status: proposed
 handler: check
-check: worktrees
 schedule: "0 9 * * 1"
 schedule-text: Mondays at 9
 done-when: No configured repo has a merged worktree nobody uses, or its card is on the deck.

@@ -13,17 +13,16 @@ import type { CheckResult } from './run';
 export const checkSyncDue = async (): Promise<CheckResult> => {
   const cadence = readCadence();
   if (cadence.welcome === 'pending') {
-    return { line: 'quiet: the home is still being set up', post: [], keep: 'all' };
+    return { note: 'the home is still being set up', post: [], looked: false };
   }
   const age = daysSince(cadence.sync);
+  const ago = age === null ? 'the home has never had a full sync' : `the last full sync was ${countOf(age, 'day')} ago`;
   if (syncLevel(age) === null) {
-    return { line: `quiet: the last full sync was ${countOf(age ?? 0, 'day')} ago`, post: [], keep: [] };
+    return { note: ago, post: [], looked: true };
   }
   const last = cadence.sync ? todayDate(new Date(cadence.sync)) : '';
   return {
-    line: last
-      ? `changed: the last full sync was ${countOf(age ?? 0, 'day')} ago`
-      : 'changed: the home has never had a full sync',
+    note: ago,
     post: [
       {
         source: `sync-due:${last || 'never'}`,
@@ -39,6 +38,6 @@ export const checkSyncDue = async (): Promise<CheckResult> => {
         prompt: `/${pluginName()}:sync`
       }
     ],
-    keep: []
+    looked: true
   };
 };
