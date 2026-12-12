@@ -58,20 +58,27 @@ interface RepoRead {
   readonly read: boolean;
 }
 
+// `gh pr checks` fails this way on a PR with no checks at all, which has none failing; any other failure is a read that
+// didn't happen.
+const NO_CHECKS = /no checks reported/i;
+
+const failingOn = async (reads: CiReads, repo: string, pr: OwnPr): Promise<readonly string[] | null> =>
+  reads.checks(repo, pr.number).then(
+    ({ checks }) => checks.filter(({ bucket }) => bucket === 'fail').map(({ name }) => name),
+    (error: unknown) => (NO_CHECKS.test(String(error)) ? [] : null)
+  );
+
 const readRepo = async (reads: CiReads, repo: string, login: string): Promise<RepoRead> => {
   const prs = await reads.openPrs(repo, login).catch(() => null);
   if (prs === null) {
     return { cards: [], open: 0, read: false };
   }
-  const cards = await Promise.all(
-    prs.map(async (pr) => {
-      // A PR with no checks at all throws, as `gh` does; it has none failing.
-      const rows = (await reads.checks(repo, pr.number).catch(() => null))?.checks ?? [];
-      const failing = rows.filter(({ bucket }) => bucket === 'fail').map(({ name }) => name);
-      return failing.length ? [ciCard(repo, pr, failing)] : [];
-    })
-  );
-  return { cards: cards.flat(), open: prs.length, read: true };
+  const failing = await Promise.all(prs.map(async (pr) => ({ pr, names: await failingOn(reads, repo, pr) })));
+  return {
+    cards: failing.flatMap(({ pr, names }) => (names?.length ? [ciCard(repo, pr, names)] : [])),
+    open: prs.length,
+    read: failing.every(({ names }) => names !== null)
+  };
 };
 
 /**

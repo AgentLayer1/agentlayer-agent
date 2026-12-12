@@ -59,6 +59,13 @@ describe('a check job', () => {
     expect(waiting(), 'a sync since retires the card').toEqual([]);
   });
 
+  test("a check whose cards can't be saved ends on an error line, never a throw, so it waits for its next run", async () => {
+    cadence({ sync: daysAgo(4) });
+    writeFileSync(FILES.PROPOSALS, '{ not json');
+    const line = await runCheck(agreementOf(CHECK_JOB), NOW);
+    expect(line).toStartWith('error: ');
+  });
+
   test("a check that couldn't look keeps every card it posted", async () => {
     const job = agreementOf(CHECK_JOB);
     cadence({ sync: daysAgo(5) });

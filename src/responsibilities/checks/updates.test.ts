@@ -28,10 +28,13 @@ describe("a release's card", () => {
   test('from a fork, merges the upstream tag as a merge commit, gates it, and leaves the push to the operator', () => {
     const { prompt } = releaseCard({ kind: 'checkout', root: '/src/agentlayer-agent', fork: true, upstream: UPSTREAM }, '9.9.9');
     expect(prompt).toContain(`https://github.com/${UPSTREAM}.git`);
-    expect(prompt).toContain('Merge `v9.9.9`');
+    expect(prompt).toContain('merge `v9.9.9` as a merge commit');
     expect(prompt).toContain('never a rebase or a reset');
     expect(prompt).toContain('Pushing to the fork is mine');
     expect(prompt, 'a merge another home already made is skipped').toContain('merge-base --is-ancestor v9.9.9 HEAD');
+    expect(prompt.indexOf('git fetch upstream --tags'), 'the tag is fetched before it is looked for').toBeLessThan(prompt.indexOf('merge-base'));
+    expect(prompt, 'the live checkout only ever fast-forwards to a merge that passed').toContain('setup-worktree');
+    expect(prompt).toContain('--ff-only');
   });
 
   test("from a clone of upstream, it's the upgrade alone, which fast-forwards the clone", () => {

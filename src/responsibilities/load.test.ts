@@ -153,6 +153,15 @@ describe('handlers', () => {
     expect(loaded).toMatchObject({ kind: 'valid', agreement: { status: 'paused', schedule: '0 7 * * *', settings: { check: 'sync-due' } } });
     expect(loaded?.warnings.join(' ')).toContain('check is code this plugin ships');
   });
+
+  test("a home job that shares a shipped check's name is broken until renamed, never silently turned into the check", () => {
+    const roots = rootsFor('check-clash');
+    file(roots.builtin, 'ci', 'title: T\nowns: O\nstatus: proposed\nhandler: check\ncheck: ci\nschedule: every 3h\ndone-when: D', 'Checks.');
+    file(roots.home, 'ci', 'title: My CI job\nowns: O\nstatus: active\nschedule: every 1h\ndone-when: D\nreview: 2027-01-10', 'Run the full test suite and tell me what broke.');
+    const loaded = loadOne(roots, 'ci');
+    expect(loaded?.kind).toBe('invalid');
+    expect(loaded?.kind === 'invalid' ? loaded.errors.join(' ') : '').toContain('rename this job');
+  });
 });
 
 describe('commands across layers', () => {

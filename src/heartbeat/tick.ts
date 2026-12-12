@@ -344,7 +344,8 @@ interface Posted {
   readonly answer: string | null;
 }
 
-// Each claim runs on its own, so one check that throws or waits on the network costs its own job alone.
+// Each claim runs on its own: a card whose post throws is tried again next tick, and a check ends on its own line (an
+// error included) within its budget, so none holds the tick past it.
 const postCards = async (effects: readonly Effect[], byName: ReadonlyMap<string, Agreement>, now: Date): Promise<Posted[]> =>
   Promise.all(
     effects.flatMap((item) => {
@@ -352,7 +353,8 @@ const postCards = async (effects: readonly Effect[], byName: ReadonlyMap<string,
       if (item.kind !== 'card' || !agreement) {
         return [];
       }
-      const run = kindOf(agreement) === KINDS.check ? runCheck(agreement, now) : Promise.resolve(postRoutineCard(agreement, now));
+      const run =
+        kindOf(agreement) === KINDS.check ? runCheck(agreement, now) : Promise.resolve().then(() => postRoutineCard(agreement, now));
       return [
         run.then(
           (answer): Posted => ({ job: item.job, runId: item.runId, answer }),

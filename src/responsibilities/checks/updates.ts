@@ -24,11 +24,12 @@ const stepsFor = (install: Install, latest: string, upgrade: string): string => 
   }
   if (install.kind === 'checkout' && install.fork) {
     return [
-      `This plugin runs from a fork at ${install.root}, so updating means bringing upstream's v${latest} into it; its origin is the fork, so the upgrade's own fast-forward never sees upstream.`,
-      `1. In that checkout, check \`git status\` is clean and see whether \`v${latest}\` is already merged (\`git merge-base --is-ancestor v${latest} HEAD\` after a fetch). If it is, another home on this checkout did it: skip to step 4.`,
-      `2. Add an \`upstream\` remote for https://github.com/${install.upstream}.git if it has none, and \`git fetch upstream --tags\`.`,
-      `3. Merge \`v${latest}\` into the branch it runs from, as a merge commit (never a rebase or a reset), resolving any conflict with me. Then run the repo's gate (\`bun run typecheck && bun test\`) and show me its pass and fail counts. Pushing to the fork is mine to do.`,
-      `4. Tell me to restart Claude Code and run ${upgrade} in this home.`
+      `This plugin runs from a fork at ${install.root}, so updating means bringing upstream's v${latest} into it; its origin is the fork, so the upgrade's own fast-forward never sees upstream. Every session on this machine loads that checkout live, so the merge happens in a worktree beside it and reaches the checkout only once it passes.`,
+      `1. In the checkout, check \`git status\` is clean. Add an \`upstream\` remote for https://github.com/${install.upstream}.git if it has none, and \`git fetch upstream --tags\`.`,
+      `2. If \`git merge-base --is-ancestor v${latest} HEAD\` succeeds, another home on this checkout already merged it: skip to step 5.`,
+      `3. Make a sibling worktree of the checkout's branch with /${pluginName()}:setup-worktree, and there merge \`v${latest}\` as a merge commit (never a rebase or a reset), resolving any conflict with me. Run the repo's gate there (\`bun run typecheck && bun test\`) and show me its pass and fail counts.`,
+      `4. With the gate passing, fast-forward the checkout's branch to the worktree's (\`git merge --ff-only\`), then remove the worktree. Pushing to the fork is mine to do.`,
+      `5. Tell me to restart Claude Code and run ${upgrade} in this home.`
     ].join('\n');
   }
   if (install.kind === 'checkout') {

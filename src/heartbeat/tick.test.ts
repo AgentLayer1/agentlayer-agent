@@ -132,6 +132,15 @@ describe('heartbeat tick, from a plain shell', () => {
     );
   }, 60_000);
 
+  test("a deck that won't take a card costs that card alone: the tick still answers and writes its view", async () => {
+    const home = homeOf();
+    write(home, `${RUNTIME_DIR}/ledger/proposals.json`, '{ not json');
+    const { code, answer, stderr } = await tickIn(home);
+    expect(code, stderr).toBe(0);
+    expect(answer).toMatchObject({ runner: false });
+    expect(json(home, `${RUNTIME_DIR}/cache/heartbeat.json`)).toMatchObject({ v: 1 });
+  }, 60_000);
+
   test("with the live runner's Seen, a due job is answered as a run to spawn; its end next tick is recorded and reported", async () => {
     const home = homeOf();
     write(

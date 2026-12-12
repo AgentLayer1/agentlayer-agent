@@ -3,7 +3,7 @@ import { parseGitHubRemote } from '@/github/reads';
 import { codexDataDir } from '@/hosts/codex';
 import { resolveEnv } from '@/shared/naming';
 import { execFile } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { promisify } from 'node:util';
@@ -73,14 +73,23 @@ const git = async (args: readonly string[]): Promise<string> =>
   (await execFileAsync('git', [...args], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }))
     .stdout;
 
+// Each side of the path comparison as the disk resolves it, so a symlinked `~/.claude` still holds its own cache.
+const real = (path: string): string => {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+};
+
 /** The running plugin's install, read from this machine. */
 export const installNow = async (upstream: string, root: string = FOLDERS.ROOT): Promise<Install> => {
   const hasGit = existsSync(join(root, '.git'));
   const origin = hasGit ? parseGitHubRemote(await git(['-C', root, 'remote', 'get-url', 'origin']).catch(() => '')) : null;
   return installOf({
-    root,
-    claudeDir: resolveEnv('CLAUDE_CONFIG_DIR') ?? join(homedir(), '.claude'),
-    codexDir: codexDataDir(),
+    root: real(root),
+    claudeDir: real(resolveEnv('CLAUDE_CONFIG_DIR') ?? join(homedir(), '.claude')),
+    codexDir: real(codexDataDir()),
     upstream,
     hasGit,
     origin

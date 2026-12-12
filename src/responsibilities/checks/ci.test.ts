@@ -34,8 +34,13 @@ describe('the CI check', () => {
   });
 
   test('a pull request with no checks has none failing', async () => {
-    const found = await checkCi(readsOf({ checks: async () => Promise.reject(new Error('no checks reported')) }));
-    expect(found).toMatchObject({ line: 'quiet: all 3 of your open pull requests pass CI', post: [] });
+    const found = await checkCi(readsOf({ checks: async () => Promise.reject(new Error("no checks reported on the 'ada/x' branch")) }));
+    expect(found).toMatchObject({ line: 'quiet: all 3 of your open pull requests pass CI', post: [], keep: [] });
+  });
+
+  test("checks GitHub wouldn't give (a 403, a rate limit) are never read as passing: every card waits", async () => {
+    const found = await checkCi(readsOf({ checks: async () => Promise.reject(new Error('HTTP 403: Resource not accessible')) }));
+    expect(found).toMatchObject({ post: [], keep: 'all' });
   });
 
   test("a repo GitHub won't answer for keeps every card that waits", async () => {
