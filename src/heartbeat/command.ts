@@ -100,6 +100,17 @@ const parseEmit = (args: readonly string[]): EmitArgs =>
     { data: {}, inData: false }
   );
 
+/**
+ * Raises a data-less event from plugin code when a heartbeat ticks to take it, so none waits unread; whether it went in.
+ */
+export const raiseEvent = (kind: string, source: string): boolean => {
+  if (emitRefusal()) {
+    return false;
+  }
+  emitEvent({ v: 1, id: newEventId(source), kind, source, at: new Date().toISOString() });
+  return true;
+};
+
 const refuseEmit = (why: string): number => {
   console.error(`${why}\n${USAGE}`);
   return 1;

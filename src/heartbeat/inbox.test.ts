@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
-import { runHeartbeatCommand } from './command';
+import { raiseEvent, runHeartbeatCommand } from './command';
 import { consumeEvents, emitEvent, EVENT_MAX_BYTES, readInbox, type HeartbeatEvent } from './inbox';
 
 const base = mkdtempSync(join(tmpdir(), 'heartbeat-inbox-'));
@@ -167,6 +167,21 @@ describe('heartbeat emit', () => {
       });
       expect(entry?.event.id).toStartWith('cli-');
       expect(Number.isFinite(Date.parse(entry?.event.at ?? ''))).toBe(true);
+    } finally {
+      process.env.AGENT_HOME = preload;
+    }
+  });
+
+  test("plugin code raises an event only while a heartbeat ticks to take it, so none waits unread", () => {
+    try {
+      homeOf(true);
+      expect(raiseEvent('sync.completed', 'sync'), 'no heartbeat ticks yet').toBe(false);
+      expect(readInbox({ limit: 10 })).toEqual([]);
+      beating(new Date());
+      expect(raiseEvent('sync.completed', 'sync')).toBe(true);
+      const [entry] = readInbox({ limit: 10 });
+      expect(entry?.event).toMatchObject({ v: 1, kind: 'sync.completed', source: 'sync' });
+      expect(entry?.event.data).toBeUndefined();
     } finally {
       process.env.AGENT_HOME = preload;
     }

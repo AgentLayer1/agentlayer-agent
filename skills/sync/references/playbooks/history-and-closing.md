@@ -42,6 +42,20 @@ Apply the stalled-task answers first, so nothing below can skip them. Then honor
 - **Act now** → do the picks this session, one after another in the order they were offered. External/outbound actions (emails, messages, public posts, `git push`, anything that leaves the machine) still confirm first per the operating rules — an interview pick is not standing authorization for those.
 - **Queue as tasks** → for each pick: if it maps to an existing task, `task_thread` a note and bump priority/status as fitting; otherwise `task_create` one. Confirm each id/title back in one line, then stop.
 
+**What's left waits in the inbox.** Once the answers are applied, or when the interview ended on self-review's **Run it now**, post what sync found and isn't being done now with one `proposal_add` call (no `responsibility`): each candidate question 1 offered that the operator didn't pick, or would have offered, and each pick whose answer collapsed to its slash command (a helpdesk routine, `upgrade`). Task-backed candidates and stalled tasks stay out: the task is the record, and the heartbeat's `tasks` job proposes it. A goals or self-review cadence whose card job shows on in `bun "<plugin root>/src/cli.ts" responsibility list` stays out too, since that job posts its own card. One card each, under a stable source, so a later sync's same finding is refused as already waiting:
+
+| What sync found | Source | Start's prompt |
+|---|---|---|
+| New App Store reviews | `sync:appstore:<slug>` | `/agentlayer:helpdesk reviews <slug>` |
+| GitHub replies owed | `sync:github-sweep` | `/agentlayer:engineer sweep` |
+| A helpdesk routine due | `sync:helpdesk:<routine>:<slug>` | `/agentlayer:helpdesk <routine> <slug>` |
+| A goals or roadmap cadence due | `sync:cadence:<invoke>` | `/agentlayer:<invoke>` |
+| A pending upgrade | `sync:upgrade` | `/agentlayer:upgrade` |
+| New Slack channels | `sync:slack-channels` | `/agentlayer:slack sort new channels` |
+| A suggested next move | `sync:next:<a short slug of it>` | the move, as the prompt a fresh session needs |
+
+The card's title is the option's label, its trigger the description's why-now, its reach what Start runs and touches. A refusal (already proposed, started in the last day, dismissed in the last week) is the deck working: mention none of them. With nothing left, make no call.
+
 **Cadence and upgrade picks:** a due goals cadence picked with **Act now** runs through the Skill tool (`agentlayer:goals` with the rest of `invoke` as its argument, e.g. `week interview`), a due `roadmap` runs `agentlayer:roadmap` the same way, and **Queue as tasks** files it like any other pick. A tax close needs the operator's documents, a finances import may need them to name an account or confirm a PDF, a helpdesk routine (the reviews check included) reads untrusted ticket or review text, and `upgrade` chains sync itself, so sync invoking it would recurse: for those four, both answers collapse to the same thing — surface the exact slash command for the operator to type.
 
 **The GitHub sweep pick:** **Act now** runs the engineer skill through the Skill tool (`agentlayer:engineer` with `sweep`), which drafts the replies and posts nothing; **Queue as tasks** files it like any other pick.

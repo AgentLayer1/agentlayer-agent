@@ -53,7 +53,7 @@ export const PHASES: readonly Phase[] = [
   phase('dashboard', { tools: ['dashboard'], scripts: ['page.ts'] }),
   phase('history', { scripts: ['commit-brain.ts'] }),
   phase('next', {
-    tools: ['AskUserQuestion'],
+    tools: ['AskUserQuestion', 'proposal_add'],
     scripts: ['review-defer.ts'],
     skills: ['goals', 'roadmap', 'self-review', 'engineer', 'slack']
   })

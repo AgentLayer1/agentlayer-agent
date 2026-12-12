@@ -29,6 +29,9 @@ export const tools: ToolDef[] = [
     handler: async ({ sync, refresh }) => {
       if (sync) {
         stampSync();
+        // A job answers a full sync with `on: [sync.completed]`; a heartbeat that isn't ticking takes none.
+        const { raiseEvent } = await import('@/heartbeat/command');
+        raiseEvent('sync.completed', 'sync');
       }
       if (refresh) {
         stampRefresh();
