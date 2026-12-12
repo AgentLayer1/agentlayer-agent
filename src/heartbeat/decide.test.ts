@@ -214,6 +214,25 @@ describe('agreement jobs', () => {
     expect(started({ agreements: [JOB], ...brainRunning }), 'the brain is running').toEqual([]);
   });
 
+  test('a Run now that had to wait keeps its place ahead of jobs that waited longer', () => {
+    const jobs = ['alpha', 'bravo', 'charlie'].map((name) => agreementOf(name));
+    const book = bookWith(
+      {
+        alpha: { run: runOf('alpha') },
+        bravo: { lastRunAt: at(-60), pending: { trigger: 'schedule', at: at(-30) } },
+        charlie: { lastRunAt: at(-10) }
+      },
+      { wokeAt: at(-1) }
+    );
+    const held = decide(
+      input({ agreements: jobs, book, seen: { ...SEEN, agents: ['agent-alpha'] }, events: [eventOf('run-1', 'run', 'charlie')] })
+    );
+    expect(held.starts).toEqual([]);
+    expect(jobOf(held.book, 'charlie').pending?.trigger).toBe('run');
+    const ended = { ...SEEN, ended: [{ agentId: 'agent-alpha', reason: 'answer', answer: 'quiet: nothing' }] };
+    expect(started({ agreements: jobs, book: held.book, seen: ended })).toEqual(['charlie']);
+  });
+
   test('a live run whose file was deleted still holds the queue until its agent ends', () => {
     const gone = runOf('deleted');
     const decision = decide(
@@ -503,7 +522,7 @@ describe('events', () => {
     expect(jobOf(caughtUp.book, 'pr-reviews').pending).toBeUndefined();
   });
 
-  test('the slot keeps the newest events up to its bound and counts what it dropped; a bare Run now adds nothing', () => {
+  test('the slot keeps the newest events up to its bound and counts what it dropped; a bare Run now adds none', () => {
     const many = Array.from({ length: PENDING_EVENTS_KEPT + 3 }, (_, i) => {
       const entry = eventOf(`gh-${i}`, 'github.pull_request.opened');
       return { ...entry, event: { ...entry.event, data: { number: i } } };
@@ -513,7 +532,7 @@ describe('events', () => {
     const pending = jobOf(held.book, 'pr-reviews').pending;
     expect([pending?.events?.length, pending?.dropped, pending?.events?.[0]?.data?.number]).toEqual([PENDING_EVENTS_KEPT, 3, 3]);
     const ran = decide(input({ agreements: [listening], book: held.book, events: [eventOf('run-1', 'run', 'pr-reviews')], ...cron }));
-    expect(jobOf(ran.book, 'pr-reviews').pending).toEqual(pending);
+    expect(jobOf(ran.book, 'pr-reviews').pending).toMatchObject({ events: pending?.events, dropped: 3, trigger: 'run' });
   });
 
   test('Run now starts the job before its schedule, and the event is consumed', () => {
@@ -690,7 +709,7 @@ describe('fixes', () => {
     expect(alerts([sent]), 'the tenth went out already').toBe(1);
   });
 
-  test('an event with data joins a bare pending slot, keeping when it first waited', () => {
+  test('an event with data joins a held Run now, which keeps its place and when it first waited', () => {
     const listening = agreementOf('pr-reviews', { schedule: '', on: ['github.pull_request.*'] });
     const book = bookWith(
       { 'pr-reviews': { pending: { trigger: 'run', at: at(-30) } }, reviews: { run: runOf('reviews') } },
@@ -702,7 +721,7 @@ describe('fixes', () => {
       input({ agreements: [listening, OTHER], book, seen: { ...SEEN, agents: ['agent-reviews'] }, events: [withData] })
     );
     expect(jobOf(decision.book, 'pr-reviews').pending).toMatchObject({
-      trigger: 'github.pull_request.opened',
+      trigger: 'run',
       at: at(-30),
       events: [{ data: { number: 7 } }]
     });

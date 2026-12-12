@@ -6,7 +6,7 @@ import { type ResponsibilityCard } from '@/responsibilities/view';
 import type { SessionPlace } from '@/sessions/launch';
 import { isRecord } from '@/shared/json-block';
 import { writeFileAtomic } from '@/shared/utils';
-import { LIVE_MS } from '../../mods/heartbeat/contract';
+import { isLive } from '../../mods/heartbeat/contract';
 import { STANDING_OF, STANDINGS, type Group, type Standing } from '../../mods/shared/lanes';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -231,7 +231,7 @@ export const runnerTab = (runner: RunnerFile | null): SessionPlace | null => {
 
 /** Whether a runner's beat is fresh enough that it is still there. */
 export const runnerLive = (runner: RunnerFile | null, now: Date): boolean =>
-  runner !== null && now.getTime() - Date.parse(runner.beatAt) <= LIVE_MS;
+  runner !== null && isLive(runner, now.getTime());
 
 /** The runner as a tick at `tickedAt` judges its lock: live while the beat was within `LIVE_MS` of the tick. */
 export const viewRunner = (runner: RunnerFile | null, tickedAt: string): HeartbeatView['runner'] =>

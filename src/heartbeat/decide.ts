@@ -188,13 +188,7 @@ interface Candidate {
   readonly dropped?: number;
 }
 
-/** A candidate with whether a Run now raised it, which puts it first in the queue. */
-interface Cause {
-  readonly candidate: Candidate;
-  readonly runNow: boolean;
-}
-
-const ms =(iso: string | undefined | null): number => (iso ? Date.parse(iso) : NaN);
+const ms = (iso: string | undefined | null): number => (iso ? Date.parse(iso) : NaN);
 
 /** The calendar day of `date` in `timeZone`, as YYYY-MM-DD. */
 export const dayIn = (date: Date, timeZone: string): string =>
@@ -575,7 +569,6 @@ const start = (acc: Acc, ctx: Ctx, candidate: Candidate, token: string): Acc => 
   const { job } = candidate;
   const kind = kindOfJob(ctx, job);
   const runId = runIdOf(ctx, job);
-  const waited = jobOf(acc.book, job).pending;
   const begun: Acc = {
     ...acc,
     starts: [
@@ -588,7 +581,7 @@ const start = (acc: Acc, ctx: Ctx, candidate: Candidate, token: string): Acc => 
         startedAt: ctx.at,
         deadlineAt: new Date(ctx.nowMs + timeoutOf(ctx, job) * MINUTE_MS).toISOString(),
         runner: token,
-        ...eventsOf(candidate.events ? candidate : (waited ?? {}))
+        ...eventsOf(candidate)
       }
     ],
     chain: [...acc.chain, `job:${job}:started`]
@@ -683,6 +676,15 @@ const eventsFor = (events: readonly InboxEntry[], agreement: Agreement): InboxEn
     event.job === undefined ? agreement.on.length > 0 && matchesOn(agreement.on, event.kind) : event.job === agreement.name
   );
 
+// Which trigger a job keeps when several raised it: Run now, then any event or chain, then the clocks; the first on a tie.
+const triggerRank = (trigger: string): number =>
+  trigger === TRIGGER.run ? 0 : trigger === TRIGGER.interval ? 2 : trigger === TRIGGER.schedule ? 3 : 1;
+
+const strongest = (...triggers: readonly (string | undefined)[]): string =>
+  triggers
+    .filter((trigger): trigger is string => trigger !== undefined)
+    .reduce((best, trigger) => (triggerRank(trigger) < triggerRank(best) ? trigger : best), TRIGGER.schedule);
+
 // This tick's events for a job joined to what its slot already carries, keeping the newest `PENDING_EVENTS_KEPT`.
 const triggeredBy = (state: ResponsibilityState, agreement: Agreement, entries: readonly InboxEntry[]): Candidate | null => {
   const { pending } = state;
@@ -692,7 +694,7 @@ const triggeredBy = (state: ResponsibilityState, agreement: Agreement, entries: 
   }
   const all = [...(pending?.events ?? []), ...entries.flatMap(({ event }) => quoted(event))];
   const events = all.slice(-PENDING_EVENTS_KEPT);
-  const trigger = pending && (pending.events?.length || !raised) ? pending.trigger : (raised?.event.kind ?? TRIGGER.schedule);
+  const trigger = strongest(pending?.trigger, raised?.event.kind);
   return {
     job: agreement.name,
     trigger,
@@ -738,33 +740,25 @@ const chained = (acc: Acc, ctx: Ctx, scoutAsked: boolean): Candidate[] => {
   ];
 };
 
-// Which trigger a job's one candidate keeps when several raised it: Run now, then any event or chain, then the clocks.
-const triggerRank = (trigger: string): number =>
-  trigger === TRIGGER.run ? 0 : trigger === TRIGGER.interval ? 2 : trigger === TRIGGER.schedule ? 3 : 1;
-
-const mergeCauses = (first: Cause, second: Cause): Cause => {
-  const [one, two] = [first.candidate, second.candidate];
+const merge = (one: Candidate, two: Candidate): Candidate => {
   const all = [...(one.events ?? []), ...(two.events ?? [])];
   const events = all.slice(-PENDING_EVENTS_KEPT);
   return {
-    candidate: {
-      job: one.job,
-      trigger: triggerRank(two.trigger) < triggerRank(one.trigger) ? two.trigger : one.trigger,
-      force: one.force || two.force,
-      holds: one.holds || two.holds,
-      ...eventsOf({ events, dropped: (one.dropped ?? 0) + (two.dropped ?? 0) + all.length - events.length })
-    },
-    runNow: first.runNow || second.runNow
+    job: one.job,
+    trigger: strongest(one.trigger, two.trigger),
+    force: one.force || two.force,
+    holds: one.holds || two.holds,
+    ...eventsOf({ events, dropped: (one.dropped ?? 0) + (two.dropped ?? 0) + all.length - events.length })
   };
 };
 
 // Every cause of one job made one candidate, so admission decides each job once and no event misses its run or slot.
-const byJob = (causes: readonly Cause[]): Cause[] => [
-  ...causes
-    .reduce((jobs, cause) => {
-      const was = jobs.get(cause.candidate.job);
-      return new Map(jobs).set(cause.candidate.job, was ? mergeCauses(was, cause) : cause);
-    }, new Map<string, Cause>())
+const byJob = (candidates: readonly Candidate[]): Candidate[] => [
+  ...candidates
+    .reduce((jobs, candidate) => {
+      const was = jobs.get(candidate.job);
+      return new Map(jobs).set(candidate.job, was ? merge(was, candidate) : candidate);
+    }, new Map<string, Candidate>())
     .values()
 ];
 
@@ -843,16 +837,15 @@ export const decide = (input: DecideInput): Decision => {
   const woke = wake !== undefined || (ctx.around && intervalDue && !settling);
   const awake: Acc = woke ? { ...ended, book: { ...ended.book, wokeAt: ctx.at } } : ended;
   // A schedule's clock raises only a job with no live run: one still running would otherwise queue the slot it runs.
-  const triggered = running.flatMap((agreement): Cause[] => {
+  const triggered = running.flatMap((agreement): Candidate[] => {
     const state = jobOf(awake.book, agreement.name);
-    const entries = eventsFor(fresh, agreement);
-    const candidate = triggeredBy(state, agreement, entries);
+    const candidate = triggeredBy(state, agreement, eventsFor(fresh, agreement));
     if (candidate) {
-      return [{ candidate, runNow: entries.some(({ event }) => event.kind === TRIGGER.run) }];
+      return [candidate];
     }
     const kind = kindOf(agreement);
     return (kind.queued || kind.postsCard) && state.run === undefined && dueAt(ctx, agreement, state) <= ctx.nowMs
-      ? [{ candidate: { job: agreement.name, trigger: TRIGGER.schedule, force: false, holds: kind.queued }, runNow: false }]
+      ? [{ job: agreement.name, trigger: TRIGGER.schedule, force: false, holds: kind.queued }]
       : [];
   });
   const interval = intervalCandidates(awake, ctx, woke, wake !== undefined);
@@ -866,17 +859,17 @@ export const decide = (input: DecideInput): Decision => {
   const droppedBrain = brainPending && !brainDue(ctx, jobOf(awake.book, BRAIN)) ? setJob(awake, BRAIN, withoutPending) : awake;
   const afterBrain = brainFirst.reduce((acc, candidate) => admit(acc, ctx, candidate), droppedBrain);
   const others = [...chained(afterBrain, ctx, scoutAsk !== undefined), ...interval.filter(({ job }) => job !== BRAIN)];
-  // Run now first, then the queue in the order its jobs began to wait.
-  const order = (item: Cause): number => (item.runNow ? 0 : 1);
-  const waitedSince = (item: Cause): string => jobOf(awake.book, item.candidate.job).pending?.at ?? ctx.at;
-  const afterJobs = byJob([...triggered, ...others.map((candidate) => ({ candidate, runNow: false }))])
+  // Run now first, waiting or not, then the queue in the order its jobs began to wait.
+  const order = (candidate: Candidate): number => (candidate.trigger === TRIGGER.run ? 0 : 1);
+  const waitedSince = (candidate: Candidate): string => jobOf(awake.book, candidate.job).pending?.at ?? ctx.at;
+  const afterJobs = byJob([...triggered, ...others])
     .sort(
       (first, second) =>
         order(first) - order(second) ||
         waitedSince(first).localeCompare(waitedSince(second)) ||
-        first.candidate.job.localeCompare(second.candidate.job)
+        first.job.localeCompare(second.job)
     )
-    .reduce((acc, { candidate }) => admit(acc, ctx, candidate), afterBrain);
+    .reduce((acc, candidate) => admit(acc, ctx, candidate), afterBrain);
   const wanted = (entry: InboxEntry): boolean =>
     entry === wake ||
     entry === scoutAsk ||
