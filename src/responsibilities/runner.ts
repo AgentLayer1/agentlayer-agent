@@ -6,7 +6,7 @@ import { nowISO } from '@/shared/date';
 import { untrusted } from '@/shared/untrusted';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ENGINE_TOOLS } from '../../mods/heartbeat/beat';
+import { ENGINE_TOOLS, agentTool } from '../../mods/heartbeat/beat';
 
 /** Registered agent names are `resp-<name>`, so the guard can tell a responsibility's run from anything else. */
 const RUNNER_PREFIX = 'resp-';
@@ -41,7 +41,7 @@ export const scratchOf = (name: string): string => resolve(FOLDERS.SCRATCH, name
 
 /** A tool by the name the engine gives it: the plugin's own by its MCP name, anything else as written. */
 export const engineToolName = (tool: string, plugin: string, pluginTools: ReadonlySet<string>): string =>
-  tool.startsWith('mcp__') || !pluginTools.has(tool) ? tool : `mcp__plugin_${plugin}_agent__${tool}`;
+  tool.startsWith('mcp__') || !pluginTools.has(tool) ? tool : agentTool(plugin, tool);
 
 /** The agent the heartbeat registers for one runnable responsibility, holding exactly the tools its agreement allows. */
 export const runnerAgentOf = (

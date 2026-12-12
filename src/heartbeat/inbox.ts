@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { join } from 'node:path';
 
 export const EVENT_MAX_BYTES = 64 * 1024;
-// No `:`: an id is a file name, and Windows refuses one.
+// Short and plain, so the log and the tick's list of ids already taken stay readable.
 const ID_PATTERN = /^[A-Za-z0-9._-]{1,128}$/;
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const SOURCE_MAX = 64;
@@ -133,7 +133,8 @@ export const emitEvent = (event: HeartbeatEvent, folder: string = FOLDERS.INBOX)
   if (Buffer.byteLength(text) > EVENT_MAX_BYTES) {
     throw new Error(`not a heartbeat event: over ${EVENT_MAX_BYTES / 1024} KB`);
   }
-  const name = `${checked.event.id}${EVENT_EXTENSION}`;
+  // A name of its own, not the id: two ids differing only in case would share a file on a case-insensitive disk.
+  const name = `${randomUUID()}${EVENT_EXTENSION}`;
   const staged = join(folder, TMP, name);
   const file = join(folder, name);
   mkdirSync(join(folder, TMP), { recursive: true });
@@ -175,16 +176,18 @@ const readCandidate = (file: string, size: number): Candidate => {
   return checked.ok ? { kind: 'event', event: checked.event } : { kind: 'invalid', problem: checked.problem };
 };
 
-// The file goes aside with its reason beside it, so a bad writer is visible and the inbox never chokes on it twice.
+// The file goes aside with its reason beside it, so a bad writer is visible and the inbox never chokes on it twice. It
+// takes a name of its own there, which a long one with `.reason.txt` added can't overflow; the reason keeps the original.
 const reject = (folder: string, name: string, problem: string): void => {
   const rejected = join(folder, REJECTED);
+  const aside = randomUUID();
   mkdirSync(rejected, { recursive: true });
   try {
-    renameSync(join(folder, name), join(rejected, name));
+    renameSync(join(folder, name), join(rejected, `${aside}${EVENT_EXTENSION}`));
   } catch {
     return;
   }
-  writeFileSync(join(rejected, `${name}.reason.txt`), `${problem}\n`);
+  writeFileSync(join(rejected, `${aside}.reason.txt`), `${name}: ${problem}\n`);
 };
 
 const waiting = (folder: string): { readonly name: string; readonly mtimeMs: number; readonly size: number }[] =>

@@ -135,7 +135,7 @@ describe('heartbeat tick, from a plain shell', () => {
     const home = homeOf();
     write(
       home,
-      `${RUNTIME_DIR}/live/runner.json`,
+      `${RUNTIME_DIR}/live/heartbeat/runner.json`,
       JSON.stringify({
         token: 'tok',
         session: 's-1',
@@ -180,7 +180,7 @@ describe('heartbeat tick, from a plain shell', () => {
       write(home, 'extensions/responsibilities/ada-reviews.md', JOB.replace('tools: [Read]', 'tools: [Read]\non: [github.pull_request.*]'));
       write(
         home,
-        `${RUNTIME_DIR}/live/runner.json`,
+        `${RUNTIME_DIR}/live/heartbeat/runner.json`,
         JSON.stringify({ token: 'tok', session: 's-1', title: 'Ada · main', since: minutesAgo(5), beatAt: minutesAgo(0), every: 55 })
       );
       if (event) {
@@ -238,10 +238,10 @@ describe('heartbeat tick, from a plain shell', () => {
 
   test("reads the inbox before the book's lock, and judges the runner as it stands under that lock", async () => {
     const home = homeOf();
-    const runnerFile = join(home, `${RUNTIME_DIR}/live/runner.json`);
+    const runnerFile = join(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`);
     const lockOf = (token: string): string =>
       JSON.stringify({ token, session: 's-1', title: 'Ada · main', since: minutesAgo(5), beatAt: minutesAgo(0), every: 55 });
-    write(home, `${RUNTIME_DIR}/live/runner.json`, lockOf('tok'));
+    write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, lockOf('tok'));
     write(home, `${RUNTIME_DIR}/inbox/bad.json`, '{');
     // Holds the book's lock until the tick has read the inbox, then hands the runner to another tab and lets go.
     const holder = Bun.spawn(
@@ -249,12 +249,13 @@ describe('heartbeat tick, from a plain shell', () => {
         process.execPath,
         '-e',
         [
-          "import { existsSync, rmSync, writeFileSync } from 'node:fs';",
+          "import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';",
           `const lock = ${JSON.stringify(join(home, `${RUNTIME_DIR}/ledger/jobs.json.lock`))};`,
           'writeFileSync(lock, `${process.pid} holder`);',
           "console.log('held');",
           `const until = Date.now() + 10_000;`,
-          `while (!existsSync(${JSON.stringify(join(home, `${RUNTIME_DIR}/inbox/rejected/bad.json`))}) && Date.now() < until) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); }`,
+          `const rejected = ${JSON.stringify(join(home, `${RUNTIME_DIR}/inbox/rejected`))};`,
+          `while (!(existsSync(rejected) && readdirSync(rejected).some((name) => name.endsWith('.json'))) && Date.now() < until) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10); }`,
           `writeFileSync(${JSON.stringify(runnerFile)}, ${JSON.stringify(lockOf('another-tab'))});`,
           'rmSync(lock);'
         ].join('\n')
@@ -281,10 +282,10 @@ describe('heartbeat tick, from a plain shell', () => {
 
   test('after the runner tab lets its lock go, the status verb, the dashboard and the saved view judge health alike', async () => {
     const home = homeOf();
-    write(home, `${RUNTIME_DIR}/live/runner.json`, runnerLock(minutesAgo(0)));
+    write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(minutesAgo(0)));
     const first = await tickIn(home, JSON.stringify({ token: 'tok', agents: [] }));
     expect(first.code, first.stderr).toBe(0);
-    rmSync(join(home, `${RUNTIME_DIR}/live/runner.json`));
+    rmSync(join(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`));
     const saved = readView(join(home, `${RUNTIME_DIR}/cache/heartbeat.json`));
     const status = await cliIn(home, ['heartbeat', 'status', '--json']);
     expect(status.code, status.stderr).toBe(0);
@@ -302,7 +303,7 @@ describe('heartbeat tick, from a plain shell', () => {
 
   test("reads the tasks summary and the scout's notes and public brief before the book's lock, never inside it", async () => {
     const home = homeOf();
-    write(home, `${RUNTIME_DIR}/live/runner.json`, runnerLock(minutesAgo(0)));
+    write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(minutesAgo(0)));
     write(home, 'extensions/responsibilities/scout.md', '---\nstatus: active\n---\n');
     write(home, 'knowledge/public.md', PUBLIC);
     write(home, `${RUNTIME_DIR}/inbox/wake-1.json`, JSON.stringify({ v: 1, id: 'wake-1', kind: 'wake', source: 'test', at: minutesAgo(0) }));
@@ -343,7 +344,7 @@ describe('heartbeat tick, from a plain shell', () => {
     const run = { id: 'r-1', job: 'weekly-goals', kind: 'card', trigger: 'schedule', startedAt: minutesAgo(1), deadlineAt: minutesAgo(-4), runner: '', agent: { type: '' }, policy };
     write(
       home,
-      `${RUNTIME_DIR}/live/runs.json`,
+      `${RUNTIME_DIR}/live/heartbeat/runs.json`,
       JSON.stringify({ jobs: { 'ada-reviews': { pending: { at: minutesAgo(1), trigger: 'review.request', events: {} } }, 'weekly-goals': { run } }, events: [] })
     );
     const { code, stderr } = await tickIn(home);
@@ -391,7 +392,7 @@ interface Built {
 // A home whose brain and scout are both due at the live runner's next tick: a capture to compile, a wake and notes on.
 const scoutingHome = (publicFacts: boolean): string => {
   const home = homeOf();
-  write(home, `${RUNTIME_DIR}/live/runner.json`, runnerLock(minutesAgo(0)));
+  write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(minutesAgo(0)));
   write(home, 'extensions/responsibilities/scout.md', '---\nstatus: active\n---\n');
   write(home, 'knowledge/raw/inbox/a-capture.md', '# A capture\n\nSomething to keep.\n');
   write(home, `${RUNTIME_DIR}/inbox/wake-1.json`, JSON.stringify({ v: 1, id: 'wake-1', kind: 'wake', source: 'test', at: minutesAgo(0) }));
@@ -441,7 +442,7 @@ describe('heartbeat tick, in process', () => {
     write(home, `${RUNTIME_DIR}/ledger/layout.json`, '{"layout":2}\n');
     write(home, `${RUNTIME_DIR}/cache/roots.json`, JSON.stringify({ at: Date.now(), plugins: [] }));
     const now = new Date();
-    write(home, `${RUNTIME_DIR}/live/runner.json`, runnerLock(now.toISOString()));
+    write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(now.toISOString()));
     const view = await inHome(home, async () => {
       const { tick } = await import('./tick');
       await tick(undefined, { alerts: [], redraw: () => undefined }, now);
@@ -512,5 +513,15 @@ describe('healthOf', () => {
     expect(healthOf(released, now), 'an hour on').toBe(HEALTH.off);
     expect(healthOf(viewAt('2026-12-11T11:59:00Z', null), now), 'cron ticks on').toBe(HEALTH.noRunner);
     expect(healthOf(viewAt('2026-12-11T11:02:00Z', null), now), 'cron stopped').toBe(HEALTH.stopped);
+  });
+});
+
+describe('what a runner sends', () => {
+  test('a list of live agents holding anything but ids is refused whole, as a missing one is', async () => {
+    const { parseSeen } = await import('./tick');
+    expect(parseSeen(JSON.stringify({ token: 'tok', agents: ['a'] }))?.agents).toEqual(['a']);
+    expect(parseSeen(JSON.stringify({ token: 'tok', agents: [{ id: 'a' }] }))).toBeNull();
+    expect(parseSeen(JSON.stringify({ token: 'tok', agents: ['a', ''] }))).toBeNull();
+    expect(parseSeen(JSON.stringify({ token: 'tok' }))).toBeNull();
   });
 });

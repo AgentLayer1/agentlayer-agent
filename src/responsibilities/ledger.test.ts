@@ -23,7 +23,7 @@ afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const bookIn = (name: string): BookFiles => {
   const folder = mkdtempSync(join(base, `${name}-`));
-  return { jobs: join(folder, 'ledger', 'jobs.json'), runs: join(folder, 'live', 'runs.json') };
+  return { jobs: join(folder, 'ledger', 'jobs.json'), runs: join(folder, 'live', 'heartbeat', 'runs.json') };
 };
 
 const changeJob = (name: string, change: (state: ResponsibilityState) => ResponsibilityState, path: BookFiles): void =>
@@ -176,22 +176,22 @@ describe('the job book', () => {
 
   test('a live field in the wrong shape is dropped alone, so the rest of the book still reads', () => {
     const policy = { ...NO_POLICY, worktrees: ['/abs/tree'] };
-    const run: Run = { id: 'r-1', job: 'my-prs', kind: 'agent', trigger: 'schedule', startedAt: 'a', deadlineAt: 'b', runner: 'tok', agent: { type: 'acme:x' }, policy };
+    const run: Run = { id: 'r-1', job: 'my-prs', kind: 'agent', trigger: 'schedule', startedAt: '2026-12-10T04:00:00Z', deadlineAt: '2026-12-10T04:15:00Z', runner: 'tok', agent: { type: 'acme:x' }, policy };
     const event = { kind: 'review.request', source: 'acme', at: '2026-12-10T05:00:00Z', data: { title: 'review-421' } };
     const parsed = parseBook(
       { jobs: { 'my-prs': { ...EMPTY_STATE, worktrees: {} }, reviews: EMPTY_STATE } },
       {
         jobs: {
-          'my-prs': { run: { ...run, policy: { ...policy, worktrees: {} } }, pending: { trigger: 'review.request', at: 'a', events: {} }, triedAt: 'c' },
+          'my-prs': { run: { ...run, policy: { ...policy, worktrees: {} } }, pending: { trigger: 'review.request', at: '2026-12-10T04:00:00Z', events: {} }, triedAt: '2026-12-10T04:30:00Z' },
           reviews: { run, pending: { trigger: 'review.request', at: 'a', events: [event, { kind: 1 }] } },
-          triage: { pending: { trigger: 'review.request', at: 'a', events: [event], dropped: 2 } }
+          triage: { pending: { trigger: 'review.request', at: '2026-12-10T04:00:00Z', events: [event], dropped: 2 } }
         },
         revision: 7
       }
     );
-    expect(jobOf(parsed, 'my-prs')).toEqual({ ...EMPTY_STATE, triedAt: 'c' });
+    expect(jobOf(parsed, 'my-prs')).toEqual({ ...EMPTY_STATE, triedAt: '2026-12-10T04:30:00Z' });
     expect([jobOf(parsed, 'reviews').run, jobOf(parsed, 'reviews').pending]).toEqual([run, undefined]);
-    expect(jobOf(parsed, 'triage').pending).toEqual({ trigger: 'review.request', at: 'a', events: [event], dropped: 2 });
+    expect(jobOf(parsed, 'triage').pending).toEqual({ trigger: 'review.request', at: '2026-12-10T04:00:00Z', events: [event], dropped: 2 });
     expect(parsed.revision).toBe(7);
   });
 
@@ -211,5 +211,19 @@ describe('the job book', () => {
     changeJob('constructor', (state) => ({ ...state, runsToday: 3 }), path);
     expect(hasJob(readBook(path), 'constructor')).toBe(true);
     expect(jobOf(readBook(path), 'constructor').runsToday).toBe(3);
+  });
+
+  test('a run its history already records as ended is over, whatever the live half still says', () => {
+    const run: Run = { id: 'r-9', job: 'my-prs', kind: 'agent', trigger: 'schedule', startedAt: '2026-12-10T04:00:00Z', deadlineAt: '2026-12-10T04:15:00Z', runner: 'tok', prompt: 'Go.', agent: { type: 'acme:x' }, policy: NO_POLICY };
+    const record = { runId: 'r-9', at: '2026-12-10T04:10:00Z', outcome: 'quiet' as const, line: 'nothing new' };
+    const parsed = parseBook({ jobs: { 'my-prs': { ...EMPTY_STATE, history: [record] } } }, { jobs: { 'my-prs': { run } } });
+    expect([jobOf(parsed, 'my-prs').run, jobOf(parsed, 'my-prs').history]).toEqual([undefined, [record]]);
+  });
+
+  test("a stored time that isn't one is dropped with its field, so the tick can still read the clock", () => {
+    const run: Run = { id: 'r-1', job: 'my-prs', kind: 'agent', trigger: 'schedule', startedAt: '2026-12-10T04:00:00Z', deadlineAt: 'invalid', runner: 'tok', agent: { type: 'acme:x' }, policy: NO_POLICY };
+    const parsed = parseBook({ jobs: {} }, { jobs: { 'my-prs': { run } }, wokeAt: 'soon', settleUntil: '2026-12-10T04:02:00Z' });
+    expect(jobOf(parsed, 'my-prs').run).toBeUndefined();
+    expect([parsed.wokeAt, parsed.settleUntil]).toEqual([undefined, '2026-12-10T04:02:00Z']);
   });
 });

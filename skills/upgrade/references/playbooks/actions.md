@@ -99,21 +99,16 @@ one to them with the file and heading it names, and apply their answer by hand. 
 still holds old code — see Step 7's restart ordering; `run_upgrade` is part
 of the server, so a deps/code change means restart **before** the script can run.)
 
-**1.4.0's questions** — before `run_upgrade { version: "1.4.0" }`, check whether a job is running
-now: any `.state/responsibilities/<name>.json` whose `state` is `running` (`_day.json` aside).
+**1.4.0's questions** — a job a 1.3 tab may still be running makes `run_upgrade { version: "1.4.0" }`
+answer `ok: false`, naming it and the time its tab will have given up on it, having changed nothing.
+Only that tab can stop its agent, so nothing cuts it off: tell the operator "`<name>` is running; the
+upgrade waits until it ends, or until <time>." and run the upgrade again then. A run its tab already gave
+up on folds into the job book as idle, its last line `error: lost before the 1.4.0 upgrade`.
 
-```bash
-( cd "$DATA_DIR/responsibilities" 2>/dev/null && grep -l '"state": *"running"' -- [a-z0-9]*.json )
-```
-
-If one is, ask "`<name>` is running. Wait for it to end, or cut it off now?". Wait means stop here and
-run the upgrade again once it ends; cut off passes `cutOffRunning: true`, and the job is folded into
-the job book as idle, its last line `error: cut off by the 1.4.0 upgrade`. Without that option a
-running job makes the script answer `ok: false` naming it, having changed nothing.
-
-Sessions open during the upgrade still run the old capture hook, which can write the old capture
+Sessions open during the upgrade still run old code, which can write the old decks or the old capture
 queue after the move. Once it's done, tell the operator to restart their open sessions, and run the
-upgrade again if its report lists a conflict naming `.state/capture-pending…jsonl`.
+upgrade again if its report lists a conflict naming a root deck (`.state/proposals.json`,
+`notes.json`, `notices.json`) or `.state/capture-pending…jsonl`.
 
 Then ask once whether to prune old upgrade backups, keeping the newest 10 folders in
 `.state/updates/`. This run makes a backup of its own first, which takes one of the 10, so count
@@ -125,7 +120,7 @@ from the tenth folder. Count what it would free, so the question carries the num
 
 Show it as "Prune N old upgrade backups (M MB), keeping the newest 10?". With nothing past the newest
 10, skip the question. Pass the answers together as
-`options: { pruneBackups: true|false, cutOffRunning: true|false }`. Loose files in `updates/` and
+`options: { pruneBackups: true|false }`. Loose files in `updates/` and
 this run's own backups are never pruned.
 
 **settings (mandatory)** — merge the named entries into `$HOME_DIR/.claude/settings.json`, except

@@ -474,7 +474,7 @@ describe('settling and waiting', () => {
         events: [eventOf('r2', 'run', 'my-prs'), eventOf('r3', 'run', 'my-prs')]
       })
     );
-    expect(jobOf(again.book, 'my-prs').pending).toEqual({ trigger: 'run', at: at(-30) });
+    expect(jobOf(again.book, 'my-prs').pending).toEqual({ trigger: 'run', force: true, at: at(-30) });
     expect(again.starts).toEqual([]);
   });
 });
@@ -805,5 +805,61 @@ describe('one decision per job', () => {
       input({ agreements: [reviews], book: today.book, now: tomorrow, lastTickAt: '2026-12-11T04:59:00Z', lastUseAt: '2026-12-11T04:59:00Z' })
     );
     expect(next.starts.map((start) => [start.job, start.events?.[0]?.data?.title])).toEqual([['reviews', 'review-421']]);
+  });
+});
+
+describe('what a waiting slot remembers', () => {
+  const cron = { runner: null, seen: undefined };
+  const withData = (id: string, kind: string, job: string, data: Record<string, string>): InboxEntry => {
+    const entry = eventOf(id, kind, job);
+    return { ...entry, event: { ...entry.event, data } };
+  };
+
+  test('a bare Run now on a job already waiting on its clock takes the slot ahead of older waiters', () => {
+    const jobs = [agreementOf('earlier'), agreementOf('reviews')];
+    const queued = bookWith(
+      { earlier: { pending: { trigger: 'schedule', at: at(-20) } }, reviews: { pending: { trigger: 'schedule', at: at(-5) } } },
+      { wokeAt: at(-1) }
+    );
+    const held = decide(input({ agreements: jobs, book: queued, events: [eventOf('button', 'run', 'reviews')], ...cron }));
+    expect(jobOf(held.book, 'reviews').pending).toEqual({ trigger: 'run', force: true, at: at(-5) });
+    const next = decide(input({ agreements: jobs, book: held.book }));
+    expect(next.starts.map((start) => [start.job, start.trigger])).toEqual([['reviews', 'run']]);
+  });
+
+  test('a wake held while settling passes the tasks gate when it starts, though a clock was waiting first', () => {
+    const queued = bookWith({ tasks: { fingerprint: 'fp-same', pending: { trigger: 'interval', at: at(-5) } } }, { wokeAt: at(-1) });
+    const settling = decide(
+      input({ agreements: [TASKS], book: queued, lastTickAt: at(-12), tasksFingerprint: 'fp-same', events: [eventOf('w', 'wake')] })
+    );
+    expect(settling.starts).toEqual([]);
+    expect(jobOf(settling.book, 'tasks').pending).toMatchObject({ force: true, at: at(-5) });
+    const later = decide(
+      input({ agreements: [TASKS], book: settling.book, tasksFingerprint: 'fp-same', now: new Date(at(3)), lastTickAt: at(2) })
+    );
+    expect(later.starts.map((start) => start.job)).toEqual(['tasks']);
+  });
+
+  test('an event whose kind reads like a clock still passes the tasks gate after it waited, with its data', () => {
+    const tasks = agreementOf('tasks', { handler: 'tasks', schedule: 'heartbeat', on: ['interval'] });
+    const book = bookWith({ tasks: { fingerprint: 'fp-same' } }, { wokeAt: at(-1) });
+    const held = decide(
+      input({ agreements: [tasks], book, tasksFingerprint: 'fp-same', events: [withData('ext', 'interval', 'tasks', { ticket: 'one' })], ...cron })
+    );
+    const next = decide(input({ agreements: [tasks], book: held.book, tasksFingerprint: 'fp-same' }));
+    expect(next.starts.map((start) => start.events?.[0]?.data?.ticket)).toEqual(['one']);
+  });
+
+  test("an event carrying data never reaches the scout, whose input stays public; it's logged as unwanted", () => {
+    const decision = decide(input({ agreements: [SCOUT], events: [withData('s-1', 'review.request', 'scout', { ticket: 'private' })] }));
+    expect(decision.starts).toEqual([]);
+    expect(decision.effects).toContainEqual({ kind: 'log', line: 'nobody wants event s-1 (review.request for scout)' });
+  });
+
+  test("a scout that stopped without answering is an error, whatever its last line claims", () => {
+    const book = bookWith({ scout: { run: runOf('scout', { kind: 'scout' }) } }, { wokeAt: at(-1) });
+    const seen = { ...SEEN, ended: [{ agentId: 'agent-scout', reason: 'max_turns', answer: 'changed: drafted' }] };
+    const decision = decide(input({ agreements: [SCOUT], book, seen }));
+    expect(jobOf(decision.book, 'scout').history.map((record) => record.outcome)).toEqual(['error']);
   });
 });

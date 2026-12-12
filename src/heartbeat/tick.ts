@@ -100,7 +100,9 @@ export const parseSeen = (raw: string): Seen | null => {
     !('token' in data) ||
     typeof data.token !== 'string' ||
     !('agents' in data) ||
-    !Array.isArray(data.agents)
+    !Array.isArray(data.agents) ||
+    // The live agents decide which runs are lost, so a list holding anything but ids is refused whole.
+    !data.agents.every((id: unknown) => typeof id === 'string' && id !== '')
   ) {
     return null;
   }

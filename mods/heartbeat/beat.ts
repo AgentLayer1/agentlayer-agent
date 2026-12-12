@@ -86,7 +86,7 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
 
 /**
  * The tools the web scout may run: it reads the web and sends notes, nothing else. The plugin's search and page reader
- * come first because they hand back page text wrapped as untrusted; the host's pair is the fallback without the Browser pack.
+ * come first because they hand back page text wrapped as untrusted; the host's search is the fallback without the Browser pack.
  */
 export const scoutTools = (plugin: string): string[] => [
   ...agentTools(plugin, ['web_search', 'web_read']),

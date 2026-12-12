@@ -28,7 +28,7 @@ export interface RunnerPlace {
   cmux?: { surfaceId: string; workspaceId: string };
 }
 
-/** `live/runner.json`, which only the runner tab's mod writes. */
+/** `live/heartbeat/runner.json`, which only the runner tab's mod writes. */
 export interface RunnerLock {
   token: string;
   session: string;

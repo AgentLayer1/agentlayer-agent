@@ -20,7 +20,7 @@ export interface RunnerPlace {
   readonly cmux?: { readonly surfaceId: string; readonly workspaceId: string };
 }
 
-/** The runner tab's lock, as its mod writes `live/runner.json`. */
+/** The runner tab's lock, as its mod writes `live/heartbeat/runner.json`. */
 export interface RunnerFile {
   readonly token: string;
   readonly session: string;

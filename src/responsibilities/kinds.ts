@@ -3,7 +3,8 @@ export type RunNow = (typeof RUN_NOW)[keyof typeof RUN_NOW];
 
 /**
  * What a kind of job is to the heartbeat. The rest follows from these: a queued job counts toward the home's daily runs,
- * a card job needs no runner and may skip its pilot, and a job the home agreed to reports every run and needs a review.
+ * a card job needs no runner and may skip its pilot, and a job the home agreed to needs a review and reports what changed
+ * or needs the operator.
  */
 export interface JobKind {
   readonly kind: 'agent' | 'tasks' | 'scout' | 'card' | 'brain';
@@ -13,6 +14,8 @@ export interface JobKind {
   readonly postsCard: boolean;
   /** Waits in the agreement jobs' queue, one at a time. */
   readonly queued: boolean;
+  /** Its run's brief quotes the events that started it, so an event carrying data may target it. */
+  readonly quotesEvents: boolean;
   readonly runNow: RunNow;
 }
 
@@ -21,11 +24,11 @@ export interface JobKind {
  * defines it.
  */
 export const KINDS = {
-  agent: { kind: 'agent', builtIn: false, postsCard: false, queued: true, runNow: RUN_NOW.request },
-  tasks: { kind: 'tasks', builtIn: true, postsCard: false, queued: false, runNow: RUN_NOW.onWake },
-  scout: { kind: 'scout', builtIn: true, postsCard: false, queued: false, runNow: RUN_NOW.withBrain },
-  card: { kind: 'card', builtIn: true, postsCard: true, queued: false, runNow: RUN_NOW.ownClock },
-  brain: { kind: 'brain', builtIn: true, postsCard: false, queued: false, runNow: RUN_NOW.onWake }
+  agent: { kind: 'agent', builtIn: false, postsCard: false, queued: true, quotesEvents: true, runNow: RUN_NOW.request },
+  tasks: { kind: 'tasks', builtIn: true, postsCard: false, queued: false, quotesEvents: true, runNow: RUN_NOW.onWake },
+  scout: { kind: 'scout', builtIn: true, postsCard: false, queued: false, quotesEvents: false, runNow: RUN_NOW.withBrain },
+  card: { kind: 'card', builtIn: true, postsCard: true, queued: false, quotesEvents: false, runNow: RUN_NOW.ownClock },
+  brain: { kind: 'brain', builtIn: true, postsCard: false, queued: false, quotesEvents: false, runNow: RUN_NOW.onWake }
 } as const satisfies Record<JobKind['kind'], JobKind>;
 
 /**

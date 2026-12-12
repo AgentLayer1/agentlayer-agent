@@ -57,7 +57,7 @@ export const LOST = {
 
 const OFF_LINE = 'error: the heartbeat was turned off';
 
-/** The runner as `live/runner.json` records it: live while its beat is fresh. */
+/** The runner as `live/heartbeat/runner.json` records it: live while its beat is fresh. */
 export interface RunnerSeen {
   readonly live: boolean;
   readonly token: string;
@@ -241,14 +241,12 @@ const isLive = (acc: Acc, name: string): boolean =>
   jobOf(acc.book, name).run !== undefined || acc.starts.some((start) => start.job === name);
 
 // The scout reports what it sent, not a quiet/changed line; its outcome is read from that line.
-const scoutAnswer = (answer: string, reason: string): string => {
+const scoutAnswer = (answer: string): string => {
   if (/^(quiet|changed|waiting|needs-you|error)\s*:/i.test(closingLine(answer))) {
     return answer;
   }
   const line = closingLine(answer) || 'done';
-  return reason === END_REASON.answer
-    ? `${/^sent [1-9]/i.test(line) ? 'changed' : 'quiet'}: ${line}`
-    : `error: the scout stopped (${reason})`;
+  return `${/^sent [1-9]/i.test(line) ? 'changed' : 'quiet'}: ${line}`;
 };
 
 // A job no file defines (the brain, or one whose file went while it ran) is recorded with the outcome its answer gives.
@@ -319,7 +317,8 @@ const recordEnded = (
     return name === BRAIN ? effect(effect(next, { kind: 'brain-cards' }), { kind: 'dashboard' }) : next;
   }
   const kind = kindOf(agreement);
-  const said = kind.kind === KINDS.scout.kind ? scoutAnswer(answer, reason) : endedAnswer(answer, reason);
+  const said =
+    reason === END_REASON.answer && kind.kind === KINDS.scout.kind ? scoutAnswer(answer) : endedAnswer(answer, reason);
   const end = applyRunEnd(state, agreement, { answer: said, at: ctx.at, day: ctx.day, seconds });
   const fingerprint =
     kind.kind === KINDS.tasks.kind && end.state.lastOutcome !== OUTCOME.error && ctx.input.tasksFingerprint !== null
@@ -511,25 +510,24 @@ const brainMayTry = (ctx: Ctx, state: ResponsibilityState): boolean => !(unfinis
 const brainDue = (ctx: Ctx, state: ResponsibilityState): boolean =>
   ctx.input.refresh.why !== '' && !ctx.input.syncRunning && brainMayTry(ctx, state);
 
-// A trigger the operator or a chain raised bypasses the tasks gate and its cap; a clock's doesn't.
-const forceOf = (trigger: string): boolean => trigger !== TRIGGER.schedule && trigger !== TRIGGER.interval;
-
 const eventsOf = ({ events, dropped }: Pick<Candidate, 'events' | 'dropped'>): Pick<Candidate, 'events' | 'dropped'> => ({
   ...(events?.length ? { events } : {}),
   ...(dropped ? { dropped } : {})
 });
 
-// The slot keeps one catch-up, from when it first waited; a candidate with events carries the slot's and its own.
+// The slot keeps one catch-up, from when it first waited, with the strongest trigger and whether anything forced it; a
+// candidate with events carries the slot's and its own.
 const hold = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc =>
   candidate.holds
-    ? setJob(acc, candidate.job, (state) =>
-        state.pending && !candidate.events?.length
-          ? state
-          : {
-              ...state,
-              pending: { trigger: candidate.trigger, at: state.pending?.at ?? ctx.at, ...eventsOf(candidate) }
-            }
-      )
+    ? setJob(acc, candidate.job, (state) => ({
+        ...state,
+        pending: {
+          trigger: strongest(state.pending?.trigger, candidate.trigger),
+          ...(candidate.force || state.pending?.force ? { force: true } : {}),
+          at: state.pending?.at ?? ctx.at,
+          ...eventsOf(candidate.events?.length ? candidate : (state.pending ?? {}))
+        }
+      }))
     : acc;
 
 const capWhy = (skip: Skip): string => `${skip} reached`;
@@ -671,9 +669,12 @@ const admit = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc => {
 const quoted = (event: HeartbeatEvent): TriggerEvent[] => (event.kind === TRIGGER.run && !event.data ? [] : [triggerOf(event)]);
 
 // The events for one job, oldest first: those that name it, and those its `on:` matches.
+// An event carrying data goes only to a job whose brief quotes it; the scout's input stays public, a card has no brief.
 const eventsFor = (events: readonly InboxEntry[], agreement: Agreement): InboxEntry[] =>
-  events.filter(({ event }) =>
-    event.job === undefined ? agreement.on.length > 0 && matchesOn(agreement.on, event.kind) : event.job === agreement.name
+  events.filter(
+    ({ event }) =>
+      (event.data === undefined || kindOf(agreement).quotesEvents) &&
+      (event.job === undefined ? agreement.on.length > 0 && matchesOn(agreement.on, event.kind) : event.job === agreement.name)
   );
 
 // Which trigger a job keeps when several raised it: Run now, then any event or chain, then the clocks; the first on a tie.
@@ -698,7 +699,7 @@ const triggeredBy = (state: ResponsibilityState, agreement: Agreement, entries: 
   return {
     job: agreement.name,
     trigger,
-    force: raised !== undefined || forceOf(trigger),
+    force: raised !== undefined || pending?.force === true,
     holds: true,
     ...eventsOf({ events, dropped: (pending?.dropped ?? 0) + all.length - events.length })
   };

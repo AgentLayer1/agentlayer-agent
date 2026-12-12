@@ -7,8 +7,8 @@
  * last, as the commit marker. A root deck is claimed by a rename before it merges, and a folder takes its old path, so a
  * session still on old code fails loudly at its next write (a rename onto a folder fails) instead of starting a second
  * deck; one that wrote a new deck in between is left and reported for a re-run. The old per-job files fold into the job book
- * (`ledger/jobs.json`) and pending Run now requests become inbox events. A job still running refuses the upgrade, changing
- * nothing, unless `AGENT_UPGRADE_OPTIONS` carries `cutOffRunning: true`; it may also carry `pruneBackups: true`.
+ * (`ledger/jobs.json`) and pending Run now requests become inbox events. A job an old tab may still be running refuses the
+ * upgrade, changing nothing; `AGENT_UPGRADE_OPTIONS` may carry `pruneBackups: true`.
  *
  * Run by the upgrade skill via `run_upgrade`. Contract: prints a single-line JSON report as its LAST stdout line; exits
  * non-zero on failure.
@@ -30,7 +30,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { emitEvent } from '../../../src/heartbeat/inbox';
 import { hasJob, isJobState, jobOf, updateBook, withJob, type BookFiles, type DayCounts } from '../../../src/responsibilities/ledger';
 import { RUN_STATE, type ResponsibilityState } from '../../../src/responsibilities/rules';
-import { NAME_PATTERN } from '../../../src/responsibilities/schema';
+import { MAX_TIMEOUT_MINUTES, NAME_PATTERN } from '../../../src/responsibilities/schema';
 import { todayDate } from '../../../src/shared/date';
 import { RUNTIME_DIR, pluginName, recordedPlugin } from '../../../src/shared/naming';
 import { updateJson } from '../../../src/shared/update-json';
@@ -47,9 +47,9 @@ const OLD_JOBS = join(STATE, 'responsibilities');
 const OLD_DAY = join(OLD_JOBS, '_day.json');
 const OLD_REQUESTS = join(OLD_JOBS, 'requests');
 const BOOK = join(LEDGER, 'jobs.json');
-const BOOK_FILES: BookFiles = { jobs: BOOK, runs: join(LIVE, 'runs.json') };
+const BOOK_FILES: BookFiles = { jobs: BOOK, runs: join(LIVE, 'heartbeat', 'runs.json') };
 const INBOX = join(STATE, 'inbox');
-const CUT_OFF_LINE = `error: cut off by the ${VERSION} upgrade`;
+const LOST_LINE = `error: lost before the ${VERSION} upgrade`;
 const SYNC_LIVE_MS = 60 * 60_000;
 const PROMPT_KEEP_MS = 24 * 60 * 60_000;
 const BACKUPS_KEPT = 10;
@@ -58,7 +58,6 @@ const CAPTURE_LOCK_WAIT_MS = 5_000;
 
 interface Options {
   pruneBackups: boolean;
-  cutOffRunning: boolean;
 }
 
 interface Report {
@@ -91,9 +90,9 @@ const sleep = (ms: number): void => {
 const optionsOf = (): Options => {
   try {
     const parsed: unknown = JSON.parse(process.env.AGENT_UPGRADE_OPTIONS || '{}');
-    return { pruneBackups: isRecord(parsed) && parsed.pruneBackups === true, cutOffRunning: isRecord(parsed) && parsed.cutOffRunning === true };
+    return { pruneBackups: isRecord(parsed) && parsed.pruneBackups === true };
   } catch {
-    return { pruneBackups: false, cutOffRunning: false };
+    return { pruneBackups: false };
   }
 };
 
@@ -256,7 +255,7 @@ const mergeDecks: Step = () =>
     })
   );
 
-// 1.3 kept a file per session at `live/<host>-<session>.json`; the runner's lock at `live/runner.json` is new, and stays.
+// 1.3 kept a file per session at `live/<host>-<session>.json`; the runner's lock at `live/heartbeat/runner.json` is new, and stays.
 const OLD_SESSION_FILE = /^(claude|codex|antigravity)-.+\.json$/;
 
 const deleteDerived: Step = () => {
@@ -474,27 +473,39 @@ const oldJobFiles = (): { name: string; path: string }[] => {
     .filter(({ name }) => NAME_PATTERN.test(name));
 };
 
-// 1.3 kept a run in the job's own state: `running`, from `since`. The book keeps runs apart, so a running one is cut off.
+// 1.3 kept a run in the job's own state: `running`, from `since`. Only the tab that started it could stop its agent, and
+// that tab gave up on a run past its timeout plus five minutes; no timeout is longer than the schema's cap. Until then the
+// old agent may still act, so the upgrade waits for it; after, the run is lost and folds as idle.
 const OLD_RUNNING = 'running';
+const GIVEN_UP_MS = (MAX_TIMEOUT_MINUTES + 5) * 60_000;
 
 const wasRunning = (value: unknown): boolean => isRecord(value) && value.state === OLD_RUNNING;
+
+// When the old tab will have given up on a run, or null when it already has (a run with no readable start never ends).
+const givenUpAt = (value: unknown): number | null => {
+  const since = isRecord(value) && typeof value.since === 'string' ? Date.parse(value.since) : NaN;
+  return Number.isFinite(since) && since + GIVEN_UP_MS > Date.now() ? since + GIVEN_UP_MS : null;
+};
 
 const asBookState = (value: unknown): ResponsibilityState | null => {
   if (!isRecord(value)) {
     return null;
   }
   const { since: _since, ...rest } = value;
-  const state = wasRunning(value) ? { ...rest, state: RUN_STATE.idle, lastLine: CUT_OFF_LINE } : rest;
+  const state = wasRunning(value) ? { ...rest, state: RUN_STATE.idle, lastLine: LOST_LINE } : rest;
   return isJobState(state) ? state : null;
 };
 
-const runningJobs = (): string[] =>
-  oldJobFiles()
-    .filter(({ path }) => {
+// The jobs an old tab may still be running, with when the last of them is given up.
+const stillRunning = (): { names: string[]; until: number } =>
+  oldJobFiles().reduce(
+    (found, { name, path }) => {
       const state = readJson(path);
-      return wasRunning(state) && asBookState(state) !== null;
-    })
-    .map(({ name }) => name);
+      const until = wasRunning(state) && asBookState(state) !== null ? givenUpAt(state) : null;
+      return until === null ? found : { names: [...found.names, name], until: Math.max(found.until, until) };
+    },
+    { names: [] as string[], until: 0 }
+  );
 
 // The day's counts carry over only while they are still today's; another day's read as zero anyway.
 const todaysCounts = (): DayCounts | null => {
@@ -533,7 +544,7 @@ const foldJobs: Step = () => {
   };
 };
 
-// The id comes from the request's own name, so a re-run after a crash rewrites the same event instead of adding one.
+// The id comes from the request's own name, so the event a re-run after a crash adds again is dropped as a repeat.
 const requestEventId = (path: string): string => `upgrade-${createHash('sha256').update(basename(path)).digest('hex').slice(0, 24)}`;
 
 const requestsToEvents: Step = () => {
@@ -632,10 +643,10 @@ const migrate = (): Report & { backup: string } => {
     throw new Error(refused);
   }
   const options = optionsOf();
-  const running = runningJobs();
-  if (running.length > 0 && !options.cutOffRunning) {
+  const running = stillRunning();
+  if (running.names.length > 0) {
     throw new Error(
-      `A job is running: ${running.join(', ')}. Run the upgrade again once it ends, or with cutOffRunning to stop it now.`
+      `A job is running: ${running.names.join(', ')}. Run the upgrade again once it ends, or after ${new Date(running.until).toISOString()}, when its tab has given up on it.`
     );
   }
   const run: Run = { options, backup: backUp() };

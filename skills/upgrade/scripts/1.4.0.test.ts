@@ -137,7 +137,7 @@ describe('1.4.0 migration', () => {
       day: { day: TODAY, runs: 3, notifications: 1 },
       jobs: { 'pr-replies': jobState() }
     });
-    expect(json(home, '.state/live/runs.json'), "the fold carries no live state, only the book's revision").toEqual({ jobs: {}, events: [], revision: 1 });
+    expect(json(home, '.state/live/heartbeat/runs.json'), "the fold carries no live state, only the book's revision").toEqual({ jobs: {}, events: [], revision: 1 });
     expect(has(home, '.state/responsibilities')).toBe(false);
     const [event] = readdirSync(join(home, '.state', 'inbox')).filter((name) => name.endsWith('.json'));
     expect(json(home, `.state/inbox/${event}`)).toMatchObject({ v: 1, kind: 'run', source: 'upgrade', job: 'pr-replies', at: '2026-12-11T04:00:00.000Z' });
@@ -154,7 +154,7 @@ describe('1.4.0 migration', () => {
     const home = makeHome(OLD_HOME);
     run(home);
     const lock = JSON.stringify({ token: 'tok', session: 's-1', title: 'Ada · main', since: '', beatAt: '', every: 55 });
-    writeFileSync(join(home, '.state', 'live', 'runner.json'), lock);
+    writeFileSync(join(home, '.state', 'live', 'heartbeat', 'runner.json'), lock);
     const before = updates(home);
     const book = read(home, '.state/ledger/jobs.json');
     const inbox = readdirSync(join(home, '.state', 'inbox'));
@@ -162,7 +162,7 @@ describe('1.4.0 migration', () => {
     expect(code).toBe(0);
     expect(report).toMatchObject({ ok: true, merged: [], moved: [], deleted: [], pruned: [], conflicts: [] });
     expect(updates(home)).toEqual(before);
-    expect(read(home, '.state/live/runner.json')).toBe(lock);
+    expect(read(home, '.state/live/heartbeat/runner.json')).toBe(lock);
     expect(read(home, '.state/ledger/jobs.json')).toBe(book);
     expect(readdirSync(join(home, '.state', 'inbox'))).toEqual(inbox);
   });
@@ -190,8 +190,9 @@ describe('1.4.0 migration', () => {
     expect(readdirSync(join(home, '.state', 'responsibilities'))).toEqual(['broken.json']);
   });
 
-  test('a job still running refuses the upgrade, changing nothing; with cutOffRunning it folds as idle, cut off', () => {
-    const files = { ...OLD_HOME, '.state/responsibilities/pr-replies.json': JSON.stringify(jobState({ state: 'running', since: '2026-12-11T04:00:00.000Z' })) };
+  test('a job an old tab may still be running refuses the upgrade, changing nothing; once that tab has given up, it folds as idle, lost', () => {
+    const running = (since: Date): string => JSON.stringify(jobState({ state: 'running', since: since.toISOString() }));
+    const files = { ...OLD_HOME, '.state/responsibilities/pr-replies.json': running(new Date(Date.now() - 10 * 60_000)) };
     const refused = makeHome(files);
     const { code, report } = run(refused);
     expect(code).not.toBe(0);
@@ -202,10 +203,12 @@ describe('1.4.0 migration', () => {
     expect(has(refused, '.state/ledger')).toBe(false);
     expect(updates(refused)).toHaveLength(13);
 
-    const cut = makeHome(files);
-    expect(run(cut, { cutOffRunning: true }).code).toBe(0);
-    const book = json(cut, '.state/ledger/jobs.json');
-    expect(book).toMatchObject({ jobs: { 'pr-replies': { state: 'idle', lastLine: 'error: cut off by the 1.4.0 upgrade' } } });
+    expect(run(refused, { cutOffRunning: true }).code, 'no option overrides it').not.toBe(0);
+
+    const lost = makeHome({ ...files, '.state/responsibilities/pr-replies.json': running(new Date(Date.now() - 66 * 60_000)) });
+    expect(run(lost).code).toBe(0);
+    const book = json(lost, '.state/ledger/jobs.json');
+    expect(book).toMatchObject({ jobs: { 'pr-replies': { state: 'idle', lastLine: 'error: lost before the 1.4.0 upgrade' } } });
     expect(JSON.stringify(book)).not.toContain('since');
   });
 
@@ -364,7 +367,7 @@ describe('1.4.0 migration', () => {
     expect(read(home, `.state/updates/${backup}/.state/responsibilities/roots.json`)).toBe(files['.state/responsibilities/roots.json']);
     expect(read(home, `.state/updates/${backup}/.state/responsibilities/day.json`)).toBe(files['.state/responsibilities/day.json']);
 
-    const running = makeHome({ ...files, '.state/responsibilities/day.json': JSON.stringify(jobState({ state: 'running', since: '2026-12-11T04:00:00.000Z' })) });
+    const running = makeHome({ ...files, '.state/responsibilities/day.json': JSON.stringify(jobState({ state: 'running', since: new Date(Date.now() - 10 * 60_000).toISOString() })) });
     const refused = run(running);
     expect(refused.code).not.toBe(0);
     expect(refused.report.error).toContain('A job is running: day.');

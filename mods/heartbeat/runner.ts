@@ -21,7 +21,7 @@ import {
 import type { Answer, Ended, GuardState, Run, RunnerTab, Worktree } from '../types';
 
 /**
- * The runner: the one Claude Code tab per home that holds `live/runner.json`, beats it every minute by compare-and-swap,
+ * The runner: the one Claude Code tab per home that holds `live/heartbeat/runner.json`, beats it every minute by compare-and-swap,
  * ticks the CLI with what it saw, and spawns the runs the tick hands it. Every decision is the CLI's (`heartbeat tick`);
  * this module only keeps the lock and drives the engine.
  */
@@ -61,6 +61,8 @@ let chain: Promise<void> = Promise.resolve();
 let tickQueued = false;
 // When the next tick is due; 0 ticks at the next pulse.
 let nextAt = 0;
+// A tick asked for since the last one began, apart from `nextAt`, which an answer still in flight would overwrite.
+let tickAsked = false;
 // The book's revision this tab's last answer came from: a view of a later one is another tick's (cron's).
 let answeredRevision = 0;
 // Set while `/heartbeat off` records the runs and lets the lock go.
@@ -69,7 +71,7 @@ let releasing: Promise<void> | undefined;
 /** The machine's own time zone, which the home's day follows. */
 export const localZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-const runnerPath = (root: string): string => `${root}/.state/live/runner.json`;
+const runnerPath = (root: string): string => `${root}/.state/live/heartbeat/runner.json`;
 const layoutPath = (root: string): string => `${root}/.state/ledger/layout.json`;
 const inboxPath = (root: string): string => `${root}/.state/inbox`;
 const viewPath = (root: string): string => `${root}/.state/cache/heartbeat.json`;
@@ -287,15 +289,17 @@ async function beat($: EngineInterface, root: string, now: number): Promise<bool
   return true;
 }
 
-async function lockMatches($: EngineInterface, path: string, token: string): Promise<boolean> {
+// Ours while it carries this tab's token and its last beat that landed is as fresh as the CLI requires of a live runner,
+// so a tab whose beats stop landing loses its runs' authority when a tick would end them.
+async function lockMatches($: EngineInterface, path: string, token: string, now: number): Promise<boolean> {
   const stat = await $.fs.stat(path).catch(() => undefined);
   if (!stat) {
     return false;
   }
-  if (held && stat.version !== undefined && stat.version === held.version) {
-    return true;
-  }
-  return parseLock(await $.fs.read(path).catch(() => ''))?.token === token;
+  const lock = held && stat.version !== undefined && stat.version === held.version
+    ? held.lock
+    : parseLock(await $.fs.read(path).catch(() => ''));
+  return lock?.token === token && isLive(lock, now);
 }
 
 /**
@@ -306,12 +310,12 @@ export async function lockIsOurs($: EngineInterface): Promise<boolean> {
   if ((await roleOf($)) !== ROLE.runner) {
     return false;
   }
-  const [root, token] = await Promise.all([$.session.root(), heldToken($)]);
+  const [root, token, now] = await Promise.all([$.session.root(), heldToken($), $.clock.now()]);
   if (!token) {
     return false;
   }
   // A look can land between this tab's own beat and its answer, or on a file being written: a miss looks once more.
-  return (await lockMatches($, runnerPath(root), token)) || (await lockMatches($, runnerPath(root), token));
+  return (await lockMatches($, runnerPath(root), token, now)) || (await lockMatches($, runnerPath(root), token, now));
 }
 
 async function inboxWaiting($: EngineInterface, root: string): Promise<boolean> {
@@ -442,21 +446,28 @@ async function mayStillSpawn($: EngineInterface): Promise<boolean> {
 }
 
 async function spawnAgent($: EngineInterface, run: Run): Promise<string | undefined> {
-  if (!run.prompt || !(await mayStillSpawn($))) {
+  if (!run.prompt) {
     return undefined;
   }
   const spec = run.agent.register;
-  if (spec) {
-    await $.agent
-      .register({
-        name: spec.name,
-        description: spec.description,
-        prompt: spec.prompt,
-        tools: spec.tools,
-        ...(spec.model ? { model: spec.model } : {}),
-        ...(spec.omitClaudeMd ? { omitClaudeMd: true as const } : {})
-      })
-      .catch(() => undefined);
+  const registered = spec
+    ? await $.agent
+        .register({
+          name: spec.name,
+          description: spec.description,
+          prompt: spec.prompt,
+          tools: spec.tools,
+          ...(spec.model ? { model: spec.model } : {}),
+          ...(spec.omitClaudeMd ? { omitClaudeMd: true as const } : {})
+        })
+        .then(
+          () => true,
+          () => false
+        )
+    : true;
+  // Ownership is checked last, since the lock can change hands while the registration is awaited.
+  if (!registered || !(await mayStillSpawn($))) {
+    return undefined;
   }
   const started = await $.agent
     .spawn({ prompt: run.prompt, subagentType: run.agent.type, description: `${run.job} · ${run.id}` })
@@ -499,7 +510,10 @@ async function tickAndReconcile($: EngineInterface): Promise<void> {
     return;
   }
   const [root, now, { tab: state }] = await Promise.all([$.session.root(), $.clock.now(), keptNow($)]);
+  const asked = tickAsked;
+  tickAsked = false;
   const news =
+    asked ||
     now >= nextAt ||
     state.ends.length > 0 ||
     state.worktrees.length > 0 ||
@@ -568,7 +582,7 @@ export async function tickSoon($: EngineInterface): Promise<void> {
   if ((await roleOf($)) !== ROLE.runner) {
     return;
   }
-  nextAt = 0;
+  tickAsked = true;
   $.clock.after(0, () => void pulse($));
 }
 

@@ -36,7 +36,6 @@ import { orderCategories, reportKind } from '@/reports/kinds';
 import { GROUP, LANE_DETAIL, LANE_ORDER, LANE_TONE, STANDING_LABEL, STANDING_OF, STANDINGS } from '../../mods/shared/lanes';
 import { healthOf } from '../../mods/heartbeat/contract';
 import type { LiveSession } from '@/live/live';
-import type { RunRecord } from '@/responsibilities/rules';
 import type { ResponsibilityCard } from '@/responsibilities/view';
 import type { GoalsView, GoalView, ProjectLoad } from '@/work/views';
 import type {
@@ -1195,23 +1194,17 @@ const OUTCOME_TONE: Readonly<Record<string, 'clean' | 'findings' | 'critical'>> 
   error: 'critical'
 };
 
-const runRow = (snap: StatusSnapshot, run: RunRecord, name = ''): string =>
-  `<div class="row resp-run" data-row><span class="dim nowrap" style="flex:none;min-width:86px">${esc(homeClock(snap, run.at))}</span>${
-    name ? `<span class="tid nowrap">${esc(name)}</span>` : ''
-  }<span class="chip status${OUTCOME_TONE[run.outcome] ? ` ${OUTCOME_TONE[run.outcome]}` : ''}">${esc(run.outcome)}</span><span class="grow">${esc(run.line)}</span>${
-    run.report ? mdLinkAbs(snap, run.report, 'report') : ''
-  }</div>`;
-
-// What a job's open card says beyond its row: what it owns, how it runs, and its own last runs.
+// What a job's open card says beyond its row: what its file says it owns and how it runs, as this build read it. What
+// changes with each run (the last run, the day's count, the history) stays in the row and the Runs tab, which every tick
+// redraws, so an open page never shows a stale copy beside a fresh one.
 const armDetail = (snap: StatusSnapshot, card: ResponsibilityCard): string => {
   const item = (key: string, valueHtml: string): string =>
     valueHtml ? `<span class="tb-item"><span class="tb-k">${esc(key)}</span><span class="tb-v">${valueHtml}</span></span>` : '';
   const settings = Object.entries(card.settings).map(([key, value]) => item(key, esc(Array.isArray(value) ? value.join(', ') : String(value))));
   const meta = [
     item('schedule', esc(card.scheduleText || card.schedule || '')),
-    item('last run', card.lastRunAt ? esc(homeClock(snap, card.lastRunAt)) : ''),
     item('speaks', card.engage ? esc(`${card.engage}${card.notify.length ? ` via ${card.notify.join(', ')}` : ''}`) : ''),
-    item('runs', card.context ? esc(`${card.context} context${card.model ? ` on ${card.model}` : ''} · ${card.runsToday}/${card.runsPerDay ?? '?'} today`) : ''),
+    item('runs', card.context ? esc(`${card.context} context${card.model ? ` on ${card.model}` : ''}${card.runsPerDay ? ` · up to ${card.runsPerDay} a day` : ''}`) : ''),
     item('review', card.review ? esc(`${card.review}${card.reviewDue ? ' (due)' : ''}`) : ''),
     item('ends', esc(card.until ?? '')),
     ...settings
@@ -1226,9 +1219,9 @@ const armDetail = (snap: StatusSnapshot, card: ResponsibilityCard): string => {
     card.doneWhen ? `<div class="resp-done"><span class="tb-k">done when</span> ${esc(card.doneWhen)}</div>` : ''
   ].join('');
   const problems = [...card.errors.map((text) => `<div class="tb-note bad">${esc(text)}</div>`), ...card.warnings.map((text) => `<div class="tb-note">${esc(text)}</div>`)].join('');
-  const runs = card.history.length ? `<div class="resp-runs">${card.history.map((run) => runRow(snap, run)).join('')}</div>` : '';
   const files = card.files.length ? `<div class="resp-files">${card.files.map((file) => pathLink(file)).join('<br>')}</div>` : '';
-  return `<div class="resp-title">${esc(card.title)}</div>${prose}<div class="tb-meta">${meta}</div>${lists}${problems}${runs}${files}`;
+  const asOf = `<div class="tb-note dim">Its file as of ${esc(homeClock(snap, snap.runtime.generatedAt))}; refresh the dashboard after editing it.</div>`;
+  return `<div class="resp-title">${esc(card.title)}</div>${prose}<div class="tb-meta">${meta}</div>${lists}${problems}${files}${asOf}`;
 };
 
 const heartbeatConfig = (snap: StatusSnapshot): HeartbeatPageConfig => ({

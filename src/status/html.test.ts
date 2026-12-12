@@ -1073,7 +1073,8 @@ describe('renderDashboardHtml', () => {
     expect(jobs).toContain('waiting on your push of 9284312 since 09:30');
     expect(jobs).toContain('next 12:30');
     expect(jobs, "a job's open card keeps its detail").toContain('<code class="accent">github_review_draft</code>');
-    expect(jobs, "a run's report by its own absolute path").toContain('%2Fhome%2Fada%2Freports%2Fresponsibilities%2Fpr-replies.md">report</a>');
+    expect(jobs, "what changes with each run stays in the row and the Runs tab, never a stale copy in the detail").not.toContain('">report</a>');
+    expect(jobs, 'the detail says which build it is').toContain('Its file as of 10:00; refresh the dashboard after editing it.');
     const off = jobs.indexOf('<h3 class="group">Off · 1</h3>');
     expect(off, 'a proposed job stands under Off').toBeGreaterThan(jobs.indexOf('<h3 class="group">On · 1</h3>'));
     expect(jobs.indexOf('<span class="lanechip tone-quiet">available</span>')).toBeGreaterThan(off);

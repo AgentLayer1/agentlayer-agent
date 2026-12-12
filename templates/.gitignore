@@ -17,7 +17,7 @@ certificates/
 # upgrade-tracking resets and "are you behind?" breaks), the cadence and self-review
 # watermarks, and the ledger (proposals, notes, notices, and jobs.json's run history), without
 # its write locks and the temp files a write that died left behind.
-# The runs going now, their prompts and the events waiting for them live in live/runs.json,
+# The runs going now, their prompts and the events waiting for them live in live/heartbeat/runs.json,
 # which stays out.
 .state/*
 !.state/knowledge.json

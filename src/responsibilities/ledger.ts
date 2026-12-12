@@ -17,7 +17,7 @@ export interface DayCounts {
 /**
  * The job book: every job's runtime state, the home's counts for the day, the ids of the last inbox events taken, and the
  * heartbeat's clocks. Read and changed whole, though it lives in two files: what should survive a restore in
- * `ledger/jobs.json` (tracked in the home's history), and what matters only while something runs in `live/runs.json`.
+ * `ledger/jobs.json` (tracked in the home's history), and what matters only while something runs in `live/heartbeat/runs.json`.
  * Changed only through `updateBook`, under one lock, so no reader sees half of an update.
  */
 export interface JobBook {
@@ -54,6 +54,8 @@ export const isJobState = (value: unknown): value is ResponsibilityState =>
   isRecord(value) && isRunState(value.state) && typeof value.runsToday === 'number' && Array.isArray(value.history);
 
 const isString = (value: unknown): value is string => typeof value === 'string';
+// A stored time a tick compares with the clock; a string that isn't one would stop the tick, so it never reads.
+const isTime = (value: unknown): value is string => isString(value) && Number.isFinite(Date.parse(value));
 
 const isStrings = (value: unknown): value is readonly string[] => Array.isArray(value) && value.every(isString);
 
@@ -72,7 +74,8 @@ const isAgentDef = (value: unknown): boolean =>
 
 const isRun = (value: unknown): value is Run =>
   isRecord(value) &&
-  [value.id, value.job, value.trigger, value.startedAt, value.deadlineAt, value.runner].every(isString) &&
+  [value.id, value.job, value.trigger, value.runner].every(isString) &&
+  [value.startedAt, value.deadlineAt].every(isTime) &&
   Object.values(KINDS).some((row) => row.kind === value.kind) &&
   (value.agentId === undefined || isString(value.agentId)) &&
   (value.prompt === undefined || isString(value.prompt)) &&
@@ -84,13 +87,14 @@ const isRun = (value: unknown): value is Run =>
 const isPending = (value: unknown): value is Pending =>
   isRecord(value) &&
   isString(value.trigger) &&
-  isString(value.at) &&
+  (value.force === undefined || value.force === true) &&
+  isTime(value.at) &&
   (value.events === undefined || (Array.isArray(value.events) && value.events.every(isTriggerEvent))) &&
   (value.dropped === undefined || (Number.isInteger(value.dropped) && Number(value.dropped) >= 0));
 
 // A job's fields that matter only while something runs, each with the check a read from disk passes: its run (prompt,
 // policy, worktrees), what waits to run, and the brain's refresh retry, which a restore may forget at one extra try's cost.
-const LIVE_FIELDS = { run: isRun, pending: isPending, triedAt: isString, retried: isBoolean } as const;
+const LIVE_FIELDS = { run: isRun, pending: isPending, triedAt: isTime, retried: isBoolean } as const;
 type LiveField = keyof typeof LIVE_FIELDS;
 type LiveJob = Pick<ResponsibilityState, LiveField>;
 type DurableJob = Omit<ResponsibilityState, LiveField>;
@@ -125,7 +129,7 @@ type Clocks = Pick<JobBook, (typeof CLOCKS)[number]>;
 const clocksOf = (source: Partial<Record<keyof Clocks, unknown>>): Clocks =>
   CLOCKS.reduce<Clocks>((clocks, key) => {
     const value = source[key];
-    return isString(value) ? { ...clocks, [key]: value } : clocks;
+    return isTime(value) ? { ...clocks, [key]: value } : clocks;
   }, {});
 
 const named = <T>(value: unknown, pick: (entry: unknown, name: string) => T | null): Record<string, T> =>
@@ -157,6 +161,12 @@ const durableFrom = (state: ResponsibilityState): DurableJob => {
 
 const revisionFrom = (value: unknown): number => (Number.isInteger(value) && Number(value) >= 0 ? Number(value) : 0);
 
+// A run its own history already records ended between the two halves' writes: it is over, whatever the live half says.
+const settled = (state: ResponsibilityState): ResponsibilityState => {
+  const { run, ...rest } = state;
+  return run && state.history.some((record) => record.runId === run.id) ? rest : state;
+};
+
 /**
  * The book from its two halves' parsed JSON; entries that don't hold a job's state are left out, and so is any live field
  * that doesn't read as its shape (a run and its policy, a pending slot and its events), with a warning, so the rest ticks.
@@ -175,7 +185,7 @@ export const parseBook = (durable: unknown, live?: unknown): JobBook => {
     jobs: Object.fromEntries(
       [...new Set([...Object.keys(kept), ...Object.keys(going)])].map((name) => [
         name,
-        { ...EMPTY_STATE, ...own(kept, name), ...own(going, name) }
+        settled({ ...EMPTY_STATE, ...own(kept, name), ...own(going, name) })
       ])
     ),
     events,

@@ -30,7 +30,7 @@ export interface RunRecord {
   readonly seconds?: number;
 }
 
-/** An agent the runner registers before spawning a run in it; absent for the heartbeat's own agents, registered at start. */
+/** The agent the runner registers right before spawning a run in it; every model run carries one, the heartbeat's own included. */
 export interface AgentDef {
   readonly name: string;
   readonly description: string;
@@ -92,6 +92,8 @@ export const PENDING_EVENTS_KEPT = 20;
  */
 export interface Pending {
   readonly trigger: string;
+  /** The operator, a wake, an event or a chain asked, so it passes the tasks gate and the job's own cap when it starts. */
+  readonly force?: true;
   readonly at: string;
   readonly events?: readonly TriggerEvent[];
   readonly dropped?: number;

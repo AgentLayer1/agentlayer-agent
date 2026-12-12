@@ -291,7 +291,7 @@ export const FILES = {
   /** The job book's live half, under the same lock: the runs going, each job's pending slot, the wake and settle clocks,
    *  and the inbox events already taken (responsibilities/ledger.ts). */
   get RUNS() {
-    return resolve(liveRoot(), 'runs.json');
+    return resolve(liveRoot(), 'heartbeat', 'runs.json');
   },
   /** Snooze streaks and snoozed-through dates per notice (notices/ledger.ts). */
   get NOTICES() {
@@ -303,7 +303,7 @@ export const FILES = {
   },
   /** The runner tab's lock and beat: which Claude Code tab runs the model work, written only by that tab's mod. */
   get RUNNER() {
-    return resolve(liveRoot(), 'runner.json');
+    return resolve(liveRoot(), 'heartbeat', 'runner.json');
   },
   /** The heartbeat's view, written by every tick (heartbeat/view.ts). */
   get HEARTBEAT_VIEW() {

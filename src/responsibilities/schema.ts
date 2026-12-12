@@ -149,7 +149,7 @@ const CRON_FIELD = /^[0-9*,/-]+$/;
 const EVERY = /^every\s+(\d+\s*[mhd])$/i;
 const DURATION = /^(\d+)\s*(m|h|d)$/i;
 const MIN_EVERY_MINUTES = 15;
-const MAX_TIMEOUT_MINUTES = 60;
+export const MAX_TIMEOUT_MINUTES = 60;
 const DEFAULTS = { staleAfter: '3d', runsPerDay: 4, timeout: '15m' } as const;
 
 const isScalar = (value: unknown): value is Scalar =>

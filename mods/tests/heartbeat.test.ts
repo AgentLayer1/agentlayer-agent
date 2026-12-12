@@ -12,7 +12,7 @@ import { AGENT, BAND_PROPS, CODE, HOME, NOW, PLUGIN, USER_HOME, fakeHost, machin
 import type { FakeHost, SeenSent } from './fake-host';
 
 const MINUTE = 60_000;
-const RUNNER = `${HOME}/.state/live/runner.json`;
+const RUNNER = `${HOME}/.state/live/heartbeat/runner.json`;
 const INBOX_EVENT = `${HOME}/.state/inbox/cli-1.json`;
 const USER_FILE = `${HOME}/USER.md`;
 const VIEW = `${HOME}/.state/cache/heartbeat.json`;
@@ -1304,5 +1304,90 @@ describe('the guard', () => {
     expect(await check($, 'Bash', { command: 'git -C /elsewhere push' }, brain), "the engine's own check decides").toMatchObject({ decision: 'ask' });
     // Its dialogs are the operator's, as they always were.
     expect((await $.classic.PermissionRequest({ agent_id: brain, tool_name: 'Bash', tool_input: { command: 'ls' } }))?.decision).toBeUndefined();
+  });
+});
+
+describe('the runner boundary', () => {
+  const LOCK = `${HOME}/.state/live/heartbeat/runner.json`;
+  const readRun = (seen: SeenSent, deadlineMs: number): Run => ({
+    id: 'rev-1',
+    job: 'rev',
+    kind: 'agent',
+    runner: seen.token,
+    deadlineAt: new Date(deadlineMs).toISOString(),
+    agent: { type: `${PLUGIN}:resp-rev`, register: { name: 'resp-rev', description: 'Read', prompt: 'Read.', tools: ['Read'] } },
+    prompt: 'Read.',
+    policy: { tools: ['Read'], shell: 'none', commands: [], writes: [], grants: [], worktrees: [], answersDialogs: false }
+  });
+  const answering = (host: FakeHost, runs: (seen: SeenSent) => Run[]): void => {
+    host.tick = (seen) => ({ runner: true, revision: 1, nextAt: new Date(host.clock.now() + 5 * MINUTE).toISOString(), runs: runs(seen) });
+  };
+  // Registration is where the fixtures below step in: it fails, or another tab takes the lock while it's awaited.
+  const registering = (fixture: ReturnType<typeof machine>, during: () => void): void => {
+    const recorded = fixture.registered;
+    Object.defineProperty(fixture, 'registered', {
+      get: () => {
+        during();
+        return recorded;
+      }
+    });
+  };
+  const start = async ($: Engine, host: FakeHost): Promise<void> => {
+    await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true });
+    await host.clock.advance(0);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+  };
+
+  test('a tab whose beats stop landing loses its authority when the CLI would end its runs, though its version never moved', async ($, on) => {
+    const host = fakeHost(on, machine());
+    answering(host, (seen) => [readRun(seen, host.clock.now() + 15 * MINUTE)]);
+    await start($, host);
+    const read = { agentId: 'rev · rev-1', tool: 'Read', input: { file_path: `${HOME}/IDENTITY.md` }, isReadOnly: true as const };
+    expect(await $.tool.check(read)).toMatchObject({ decision: 'allow' });
+    host.onWrite = (path) => {
+      if (path === LOCK) {
+        throw new Error('write unavailable');
+      }
+    };
+    await host.clock.advance(4 * MINUTE + 1000);
+    expect(await $.tool.check(read)).toMatchObject({ decision: 'deny' });
+  });
+
+  test('a run whose agent failed to register is never spawned', async ($, on) => {
+    const fixture = machine();
+    registering(fixture, () => {
+      throw new Error('registration failed');
+    });
+    const host = fakeHost(on, fixture);
+    answering(host, (seen) => [readRun(seen, host.clock.now() + 15 * MINUTE)]);
+    await start($, host);
+    expect(host.spawned).toHaveLength(0);
+  });
+
+  test('a tab that loses the lock while it registers an agent spawns nothing', async ($, on) => {
+    const fixture = machine();
+    registering(fixture, () => {
+      fixture.versions[LOCK] = 1000;
+      fixture.files[LOCK] = JSON.stringify({ ...JSON.parse(fixture.files[LOCK] ?? '{}'), token: 'other' });
+    });
+    const host = fakeHost(on, fixture);
+    answering(host, (seen) => [readRun(seen, host.clock.now() + 15 * MINUTE)]);
+    await start($, host);
+    expect(JSON.parse(host.files[LOCK] ?? '{}').token).toBe('other');
+    expect(host.spawned).toHaveLength(0);
+  });
+
+  test('a pause made while a tick is out still ticks once that tick has answered', async ($, on) => {
+    const host = fakeHost(on, machine());
+    answering(host, () => []);
+    host.beforeTick = async () => {
+      host.beforeTick = undefined;
+      await run($, 'heartbeat', 'pause rev');
+      await host.clock.advance(0);
+    };
+    await start($, host);
+    expect(host.argv.map((args) => args.slice(2).join(' '))).toContain('responsibility pause rev');
+    expect(host.ticks).toHaveLength(2);
   });
 });

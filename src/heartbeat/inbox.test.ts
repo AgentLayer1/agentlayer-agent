@@ -42,7 +42,7 @@ describe('the inbox', () => {
   test('an event written in reads back whole, leaving nothing staged', () => {
     const inbox = inboxIn('round-trip');
     const file = emitEvent(EVENT, inbox);
-    expect(file).toBe(join(inbox, 'gh-8f3a.json'));
+    expect(dirname(file)).toBe(inbox);
     expect(readInbox({ limit: 10, folder: inbox })).toEqual([{ event: EVENT, file }]);
     expect(readdirSync(join(inbox, '.tmp'))).toEqual([]);
   });
@@ -70,11 +70,14 @@ describe('the inbox', () => {
     Object.entries(bad).forEach(([name, content]) => drop(inbox, name, content));
     drop(inbox, 'good.json', valid);
     expect(readInbox({ limit: 10, folder: inbox }).map(({ event }) => event.id)).toEqual(['gh-8f3a']);
+    const rejected = join(inbox, 'rejected');
     const reasons = Object.fromEntries(
-      Object.keys(bad).map((name) => [
-        name,
-        readFileSync(join(inbox, 'rejected', `${name}.reason.txt`), 'utf-8').trim()
-      ])
+      readdirSync(rejected)
+        .filter((name) => name.endsWith('.reason.txt'))
+        .map((name) => {
+          const [original = '', ...why] = readFileSync(join(rejected, name), 'utf-8').trim().split(': ');
+          return [original, why.join(': ')];
+        })
     );
     expect(reasons).toEqual({
       'not-json.json': 'not JSON',
@@ -86,9 +89,8 @@ describe('the inbox', () => {
       'nested.json': 'data: a flat object of strings, numbers, booleans or null',
       'list.json': 'not a JSON object'
     });
-    expect(
-      Object.keys(bad).every((name) => existsSync(join(inbox, 'rejected', name)) && !existsSync(join(inbox, name)))
-    ).toBe(true);
+    expect(readdirSync(rejected).filter((name) => name.endsWith('.json'))).toHaveLength(Object.keys(bad).length);
+    expect(Object.keys(bad).some((name) => existsSync(join(inbox, name)))).toBe(false);
     expect(readInbox({ limit: 10, folder: inbox }).map(({ event }) => event.id)).toEqual(['gh-8f3a']);
   });
 
@@ -216,5 +218,24 @@ describe('heartbeat emit', () => {
     } finally {
       process.env.AGENT_HOME = preload;
     }
+  });
+});
+
+describe('inbox file names', () => {
+  test('two ids differing only in case stay two events, on any disk', () => {
+    const inbox = inboxIn('case');
+    emitEvent({ ...EVENT, id: 'caseTest' }, inbox);
+    emitEvent({ ...EVENT, id: 'casetest' }, inbox);
+    expect(readInbox({ limit: 10, folder: inbox }).map(({ event }) => event.id).sort()).toEqual(['caseTest', 'casetest']);
+  });
+
+  test('an invalid file with a name near the limit goes aside, and the batch carries on', () => {
+    const inbox = inboxIn('long-name');
+    const long = `${'x'.repeat(245)}.json`;
+    drop(inbox, long, 'not json');
+    drop(inbox, 'good.json', JSON.stringify(EVENT));
+    expect(readInbox({ limit: 10, folder: inbox }).map(({ event }) => event.id)).toEqual([EVENT.id]);
+    const reasons = readdirSync(join(inbox, 'rejected')).filter((name) => name.endsWith('.reason.txt'));
+    expect(readFileSync(join(inbox, 'rejected', reasons[0] ?? ''), 'utf-8').trim()).toBe(`${long}: not JSON`);
   });
 });

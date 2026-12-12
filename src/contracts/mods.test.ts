@@ -149,7 +149,7 @@ const tickedHome = (): { home: string; lock: string } => {
     [`${RUNTIME_DIR}/ledger/layout.json`]: '{"layout":2}\n',
     [`${RUNTIME_DIR}/cache/roots.json`]: JSON.stringify({ at: Date.now(), plugins: [] }),
     [`${RUNTIME_DIR}/cache/heartbeat.json`]: JSON.stringify({ v: 1, tickedAt: minutesAgo(1), today: {}, jobs: { 'needs-you': [], on: [], off: [] }, running: [], waiting: [], next: [] }),
-    [`${RUNTIME_DIR}/live/runner.json`]: lock,
+    [`${RUNTIME_DIR}/live/heartbeat/runner.json`]: lock,
     [`${RUNTIME_DIR}/ledger/jobs.json`]: JSON.stringify({
       day: { day: '', runs: 0, notifications: 0 },
       jobs: { 'ada-reviews': { state: 'idle', runsToday: 0, history: [], seenStatus: 'active' } },
@@ -208,7 +208,7 @@ test("the heartbeat mod reads the CLI's own tick answer, view and runner lock, s
       next: view.next,
       needsYou: view.jobs['needs-you'].length
     });
-    expect(readRunner(join(home, RUNTIME_DIR, 'live', 'runner.json')), 'the lock the mod writes').toEqual(parseLock(lock));
+    expect(readRunner(join(home, RUNTIME_DIR, 'live', 'heartbeat', 'runner.json')), 'the lock the mod writes').toEqual(parseLock(lock));
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
