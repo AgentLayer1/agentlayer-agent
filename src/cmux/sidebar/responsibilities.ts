@@ -62,7 +62,8 @@ const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string) => {
   return heartbeatActions(
     entry,
     [
-      ...(item.isHeartbeatJob || item.isPaused
+      // A job running now has nothing to run; a second tap would only queue another.
+      ...(item.isHeartbeatJob || item.isPaused || item.group === 'running'
         ? []
         : [{ label: 'Run now', command: () => `/heartbeat run ${item.name}`, cli: () => `responsibility run ${item.name}`, main: true }]),
       { label: item.isPaused ? 'Resume' : 'Pause', command: () => `/heartbeat ${verb} ${item.name}`, cli: () => `responsibility ${verb} ${item.name}` }

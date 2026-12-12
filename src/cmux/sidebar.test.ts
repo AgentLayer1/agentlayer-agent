@@ -166,6 +166,16 @@ run('a heartbeat tab moved to another workspace gets the choice where it is now'
   expect(sidebar.tap('Start')?.params).toMatchObject({ surface_id: 'w-nova-s2-surface', workspace_id: 'w-code' });
 });
 
+run('a job running now offers no Run now, only Pause', () => {
+  const running: HomeEntry = {
+    ...NOVA_ENTRY,
+    responsibilities: (NOVA_ENTRY.responsibilities ?? []).map((item) => (item.name === 'pr-reviews' ? { ...item, group: 'running' } : item))
+  };
+  const sidebar = mount(installed({ [NOVA_HOME]: running }), CMUX_DATA);
+  sidebar.tap('Heartbeats');
+  expect(sidebar.visibleTexts()).not.toContain('Run now');
+});
+
 run("a card's buttons wear the card's own colour, never the agent's", () => {
   const sidebar = mount(installed(), CMUX_DATA);
   sidebar.tap('INBOX');

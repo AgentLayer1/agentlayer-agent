@@ -1298,7 +1298,7 @@ var actions = (entry, item, color) => {
   const ask = LOOK[item.group];
   const verb = item.isPaused ? "resume" : "pause";
   return heartbeatActions(entry, [
-    ...item.isHeartbeatJob || item.isPaused ? [] : [{ label: "Run now", command: () => `/heartbeat run ${item.name}`, cli: () => `responsibility run ${item.name}`, main: true }],
+    ...item.isHeartbeatJob || item.isPaused || item.group === "running" ? [] : [{ label: "Run now", command: () => `/heartbeat run ${item.name}`, cli: () => `responsibility run ${item.name}`, main: true }],
     { label: item.isPaused ? "Resume" : "Pause", command: () => `/heartbeat ${verb} ${item.name}`, cli: () => `responsibility ${verb} ${item.name}` }
   ], { tint: color, lead: ask === undefined ? [] : [{ label: "Take a look", onTap: talkItThrough(entry, item, ask) }] });
 };
