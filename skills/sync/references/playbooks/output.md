@@ -34,10 +34,10 @@ One block, tight. Skip empty sections — don't pad.
   - GitHub: <n> replies owed (<n> new since the last sweep, <n> from bots) · <n> re-reviews · <n> pending reviews · <n> of your PRs conflict with main   (omit without the GitHub pack; "nothing waiting" when all are 0; "can't read <repo>: <reason>" on an error)
 
 🔔 Slack — waiting an hour or more (omit entirely when Slack isn't set up for this agent, as attention skipped it; "nothing waiting" when both lists are empty and no channel is unmapped)
-  - You: <from> · #<channel> · <wait, e.g. 2h 10m> → <url>   (one line per `Replies I owe` item, longest wait first)
-  - External: <from> · #<channel> · <wait> → <url>   (one line per `External threads waiting` item)
-  - New channels not in the map: #<name>, … → /agentlayer:slack sorts them into slack-channels.md   (one line, from `unmapped`; omit when empty, and when it's `null` (no map yet) say `no channel map yet` instead)
-  - <"+<n> more on the attention page" past 10 lines in total | "can't read <channels>" when the group carried an unavailable note>
+  - You: <from> · #<channel> · <wait, e.g. 2h 10m> → <url>   (one line per `Replies I owe` item, longest wait first; with more than one workspace signed in, `#<channel>` reads `<workspace> #<channel>`)
+  - External: <from> · #<channel> · <wait> → <url>   (one line per `External threads waiting` item, the workspace shown the same way)
+  - New channels not in the <workspace> map: #<name>, … → /agentlayer:slack sorts them into that workspace's map   (one line per workspace, from `unmapped`; omit when empty, and when it's `null` (no map yet) say `no channel map for <workspace> yet` instead)
+  - <"+<n> more on the attention page" past 10 lines in total | "can't read <channels>" when the group carried an unavailable note | "<workspace>: sign-in expired" for an unavailable workspace>
 
 🎫 Support (omit entirely when no helpdesk is configured; one entry per queue)
   - <project slug | no project | <connection>, no profile yet>, last 24h: <total, or total+ when more is true> <open | all-status> tickets active (<status> <n> · …) · <n> unassigned · <n> opened in the window

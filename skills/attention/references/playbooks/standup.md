@@ -155,8 +155,9 @@ happened). Landings only; skip the session scan, the worktree walk and Slack. Th
 "here's what's older, in case it never got said" list, not a second standup, and keeping it to
 three cheap queries is what makes the cap affordable to be honest about.
 
-**9. Slack, for what they already said** — `slack_whoami`, then `slack_search` for their own
-messages in the window. This is a *subtractive* input: its job is to stop the operator
+**9. Slack, for what they already said** — `slack_whoami`, then, for each workspace it lists with
+`ok: true`, `slack_search` with that `workspace` for their own messages in the window
+(`from:<@user_id>` with that workspace's `user_id`). This is a *subtractive* input: its job is to stop the operator
 re-announcing something they already posted, and to surface a question someone asked them that
 they never answered. Skip silently if Slack isn't configured (no Slack tools, or `slack_whoami` says `connected: false`).
 

@@ -59,4 +59,4 @@ The card's title is the option's label, its trigger the description's why-now, i
 
 **The GitHub sweep pick:** **Act now** runs the engineer skill through the Skill tool (`agentlayer:engineer` with `sweep`), which drafts the replies and posts nothing; **Queue as tasks** files it like any other pick.
 
-**The Slack channels pick:** **Act now** runs the slack skill through the Skill tool (`agentlayer:slack` with `sort new channels`), whose diff-and-extend files each unmapped channel into its section of `slack-channels.md` and reads no message text; **Queue as tasks** files it like any other pick.
+**The Slack channels pick:** **Act now** runs the slack skill through the Skill tool (`agentlayer:slack` with `sort new channels`), whose diff-and-extend files each unmapped channel into its section of its workspace's channel map and reads no message text; **Queue as tasks** files it like any other pick.
