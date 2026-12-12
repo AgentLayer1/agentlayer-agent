@@ -34,6 +34,8 @@ export function formatMessage(msg: SlackMessage, ctx: MessageContext): Formatted
     channel: ctx.channelName,
     channel_id: ctx.channelId,
     user: userDisplay,
+    user_id: msg.user,
+    bot_id: msg.bot_id,
     ts: msg.ts,
     iso: tsToIso(msg.ts),
     text: msg.text,

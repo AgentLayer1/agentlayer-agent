@@ -91,7 +91,12 @@ export interface SlackUser {
 export interface FormattedMessage {
   channel: string;
   channel_id: string;
+  /** The author's display name. */
   user: string;
+  /** The author's Slack id, to tell the operator's own messages (whoami's `user_id`) from others'. */
+  user_id?: string;
+  /** Set when a bot or app posted it. */
+  bot_id?: string;
   ts: string;
   iso: string;
   text: string;
