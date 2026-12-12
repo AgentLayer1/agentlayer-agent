@@ -33,7 +33,7 @@ test('a Mac gets a plain notification naming where the note is; another OS gets 
   await adapter.deliver?.(NOTE, CONTEXT);
   expect(calls).toEqual([
     [
-      '/usr/bin/osascript',
+      'osascript',
       '-e',
       'display notification "A \\"quoted\\" \\\\ title · in reports/notes" with title "Oppi · Note"'
     ]

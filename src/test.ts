@@ -9,7 +9,7 @@
  *
  * It pins the machine the same way: no `AGENT_*` or `GIT_*` variable from the launching shell, a git with no global or
  * system config, and stand-in host CLIs first on PATH, so a run from a session matches the gate's empty environment
- * and no suite waits on the real `claude`, `codex` or `agy` starting up.
+ * and no suite waits on the real `claude`, `codex` or `agy` starting up, or shows a notification through `osascript`.
  *
  * Reads `process.env` directly rather than via `@/shared/env` because importing that module
  * self-loads the home's `secrets/.env` from whatever home is current — which is the thing this
@@ -55,7 +55,8 @@ mkdirSync(bin);
 [
   ['claude', '2.9.999 (Claude Code)'],
   ['codex', 'codex-cli 9.999.0'],
-  ['agy', '9.999.0']
+  ['agy', '9.999.0'],
+  ['osascript', '']
 ].forEach(([name, version]) => {
   if (process.platform === 'win32') {
     writeFileSync(resolve(bin, `${name}.cmd`), `@echo ${version}\r\n`);

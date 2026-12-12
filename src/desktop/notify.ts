@@ -6,7 +6,7 @@ import type { AlertAdapter } from '@/responsibilities/alerts';
  */
 export const appleScriptString = (text: string): string => `"${text.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 
-const OSASCRIPT = '/usr/bin/osascript';
+const OSASCRIPT = 'osascript';
 
 /**
  * Notes as a plain macOS notification, standing in for a notifier earlier in the list that can't reach the operator.
