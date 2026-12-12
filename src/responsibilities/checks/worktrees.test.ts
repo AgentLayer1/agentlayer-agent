@@ -1,0 +1,75 @@
+import { describe, expect, test } from 'bun:test';
+import type { WorktreeStatus, WorktreeVerdict } from '@/worktree/setup';
+import { checkWorktrees, type WorktreeReads } from './worktrees';
+
+const tree = (path: string, verdict: WorktreeVerdict): WorktreeStatus => ({
+  path,
+  isMain: false,
+  branch: 'ada/feature',
+  head: 'abc1234',
+  locked: false,
+  missing: false,
+  uncommitted: 0,
+  unpushed: 0,
+  aheadOfBase: 0,
+  behindBase: 0,
+  merged: verdict === 'deletable',
+  squashMerged: false,
+  lastCommit: null,
+  lastCommitDays: 3,
+  verdict
+});
+
+const TREES: Record<string, readonly WorktreeStatus[]> = {
+  '/src/acme-mono': [
+    tree('/src/acme-mono-billing', 'deletable'),
+    tree('/src/acme-mono-billing-v2', 'deletable'),
+    tree('/src/acme-mono-search', 'uncommitted'),
+    tree('/src/acme-mono-dark', 'pushed-unmerged')
+  ]
+};
+
+const readsOf = (overrides: Partial<WorktreeReads> = {}): WorktreeReads => ({
+  repos: () => Object.keys(TREES),
+  worktrees: (repo) => TREES[repo] ?? [],
+  busy: () => [],
+  ...overrides
+});
+
+describe('the worktrees check', () => {
+  test('offers the worktrees whose work landed, one card per repo, never one still being worked', async () => {
+    const found = await checkWorktrees(readsOf());
+    expect(found.line).toBe('changed: 2 worktrees can go');
+    expect(found.post).toHaveLength(1);
+    expect(found.post[0]).toMatchObject({ title: '2 worktrees in acme-mono can go', detail: 'acme-mono-billing, acme-mono-billing-v2' });
+    expect(found.post[0]?.source).toStartWith('worktrees:acme-mono:');
+  });
+
+  test("leaves out one a session used in the last day, matching its folder, not a sibling's name", async () => {
+    const found = await checkWorktrees(readsOf({ busy: () => ['/src/acme-mono-billing/packages/api'] }));
+    expect(found.post[0]).toMatchObject({ title: '1 worktree in acme-mono can go', detail: 'acme-mono-billing-v2' });
+  });
+
+  test('a different set of worktrees is a new card; none left retires it', async () => {
+    const both = (await checkWorktrees(readsOf())).post[0]?.source;
+    const one = (await checkWorktrees(readsOf({ busy: () => ['/src/acme-mono-billing'] }))).post[0]?.source;
+    expect(one).not.toBe(both);
+    expect(await checkWorktrees(readsOf({ busy: () => ['/src/acme-mono-billing', '/src/acme-mono-billing-v2'] }))).toMatchObject({ post: [], keep: [] });
+  });
+
+  test("a repo whose worktrees can't be listed keeps what waits", async () => {
+    const found = await checkWorktrees(
+      readsOf({
+        repos: () => ['/src/acme-mono', '/src/gone'],
+        worktrees: (repo) => {
+          if (repo === '/src/gone') {
+            throw new Error('not a git repository');
+          }
+          return TREES[repo] ?? [];
+        }
+      })
+    );
+    expect(found.post).toHaveLength(1);
+    expect(found.keep).toBe('all');
+  });
+});

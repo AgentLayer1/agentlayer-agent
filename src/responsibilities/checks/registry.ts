@@ -6,6 +6,8 @@ import type { Check } from './run';
  * network, GitHub, git).
  */
 export const CHECKS: Readonly<Record<CheckName, Check>> = {
+  ci: () => import('./ci').then(({ checkCi }) => checkCi()),
   'sync-due': () => import('./sync-due').then(({ checkSyncDue }) => checkSyncDue()),
-  updates: () => import('./updates').then(({ checkUpdates }) => checkUpdates())
+  updates: () => import('./updates').then(({ checkUpdates }) => checkUpdates()),
+  worktrees: () => import('./worktrees').then(({ checkWorktrees }) => checkWorktrees())
 };
