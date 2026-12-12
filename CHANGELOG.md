@@ -84,6 +84,15 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - `/heartbeat list` lists every job from any tab. The cmux sidebar groups jobs as the dashboard
   does (Needs you, On, Off), offers the off ones with Turn on, and its Live links to the runner's
   tab. A tab refused the runner says which session holds it and how to move it.
+- Check jobs: plugin code the heartbeat runs with no model and no runner, cron included, posting a
+  card for what it finds and retiring it once it no longer holds. Two ship switched on: `updates`
+  asks GitHub every two days (over git, no token) for the newest release and words its card for
+  how the plugin is installed here (a Claude Code or Codex marketplace, a clone, or a fork, which
+  merges the release's tag), or runs the upgrade when the home lags its plugin; `sync-due` offers a
+  full sync once the last one is three days old. Two are offered: `ci`, for failing checks on your
+  open pull requests, and `worktrees`, for finished worktrees nobody is using.
+- A full sync feeds the inbox: what it found and you didn't take in its closing questions waits as
+  a card, and a finished sync raises `sync.completed`, so a job can run after it with `on:`.
 - `github_review_draft` drafts comments and replies into your pending GitHub review, which nobody
   sees until you submit. The PR playbooks end on one question (draft, commit, or paste), with
   `--draft`, `--commit` and `--unattended` for a run nobody watches.
