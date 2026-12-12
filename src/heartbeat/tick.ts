@@ -160,6 +160,7 @@ const gather = async (now: Date, seen: Seen | undefined): Promise<Base> => {
   return {
     loaded,
     agreements: agreementsIn(loaded),
+    defined: loaded.map((item) => (item.kind === 'valid' ? item.agreement.name : item.name)),
     ...(seen ? { seen } : {}),
     lastUseAt: lastUseOf(now, runner?.session),
     refresh: { refreshedAt: refresh.refreshedAt, why: refresh.why },

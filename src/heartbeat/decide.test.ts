@@ -71,10 +71,12 @@ const eventOf = (id: string, kind: string, job?: string): InboxEntry => ({
   file: `/inbox/${id}.json`
 });
 
-// A home in use a minute ago, ticked a minute ago, its interval jobs just run, with a live runner ticking.
+// A home in use a minute ago, ticked a minute ago, its interval jobs just run, with a live runner ticking. Every job the
+// book or the agreements name has a file, unless a test says which do.
 const input = (fields: Partial<DecideInput> = {}): DecideInput => ({
   book: bookWith({}, { wokeAt: at(-1) }),
   agreements: [],
+  defined: [...(fields.agreements ?? []).map((agreement) => agreement.name), ...Object.keys(fields.book?.jobs ?? {})],
   events: [],
   runner: RUNNER,
   seen: SEEN,
@@ -861,5 +863,31 @@ describe('what a waiting slot remembers', () => {
     const seen = { ...SEEN, ended: [{ agentId: 'agent-scout', reason: 'max_turns', answer: 'changed: drafted' }] };
     const decision = decide(input({ agreements: [SCOUT], book, seen }));
     expect(jobOf(decision.book, 'scout').history.map((record) => record.outcome)).toEqual(['error']);
+  });
+});
+
+describe('a job whose file is gone', () => {
+  test('keeps nothing once no run of it is live, so a new job of its name starts fresh; a live run and the brain stay', () => {
+    const record = { runId: 'old-1', at: at(-60), outcome: 'quiet' as const, line: 'nothing new' };
+    const book = bookWith(
+      {
+        gone: { lastRunAt: at(-60), armedAt: at(-120), history: [record] },
+        going: { run: runOf('going') },
+        [BRAIN]: { lastRunAt: at(-60) },
+        reviews: { lastRunAt: at(-60) }
+      },
+      { wokeAt: at(-1) }
+    );
+    const running = { ...SEEN, agents: ['agent-going'] };
+    const decision = decide(input({ agreements: [OTHER], book, defined: ['reviews'], seen: running }));
+    expect(Object.keys(decision.book.jobs).sort()).toEqual([BRAIN, 'going', 'reviews'].sort());
+    const ended = { ...SEEN, ended: [{ agentId: 'agent-going', reason: 'answer', answer: 'quiet: done' }] };
+    const after = decide(input({ agreements: [OTHER], book: decision.book, defined: ['reviews'], seen: ended }));
+    expect(Object.keys(after.book.jobs).sort(), 'once its run is recorded').toEqual([BRAIN, 'reviews'].sort());
+  });
+
+  test("a file that doesn't read still defines its job, so a typo never wipes its history", () => {
+    const book = bookWith({ broken: { lastRunAt: at(-60) } }, { wokeAt: at(-1) });
+    expect(Object.keys(decide(input({ book, defined: ['broken'] })).book.jobs)).toContain('broken');
   });
 });

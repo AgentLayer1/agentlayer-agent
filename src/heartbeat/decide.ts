@@ -87,6 +87,8 @@ export interface Seen {
 export interface DecideInput {
   readonly book: JobBook;
   readonly agreements: readonly Agreement[];
+  /** Every job a file defines, one that doesn't read included; a job none defines keeps nothing once its run ends. */
+  readonly defined: readonly string[];
   readonly events: readonly InboxEntry[];
   readonly runner: RunnerSeen | null;
   readonly seen?: Seen;
@@ -882,10 +884,14 @@ export const decide = (input: DecideInput): Decision => {
     afterJobs
   );
   const consumed = [...fresh, ...repeats];
+  // A job whose file is gone keeps nothing once no run of it is live, so a new job of its name starts fresh.
+  const defined = new Set(input.defined);
+  const kept = Object.entries(logged.book.jobs).filter(([name, state]) => name === BRAIN || defined.has(name) || state.run !== undefined);
   const finished: Acc = {
     ...logged,
     book: {
       ...logged.book,
+      jobs: Object.fromEntries(kept),
       events: [...logged.book.events, ...fresh.map(({ event }) => event.id)].slice(-EVENTS_KEPT)
     },
     effects: consumed.length
