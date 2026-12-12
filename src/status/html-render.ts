@@ -27,7 +27,7 @@ import type { HistoryState } from '@/home/history';
 import { HOUSE_CSS, sideBanner } from '@/shared/house';
 import { escapeHtml, openerAttrs, projectHue } from '@/shared/html';
 import { jsonBlock, serializeJson } from '@/shared/json-block';
-import { cliFor, RUNTIME_DIR } from '@/shared/naming';
+import { RUNTIME_DIR } from '@/shared/naming';
 import { DEFAULT_AGENT_EMOJI } from '@/shared/persona';
 import { THEME_BLOCK } from '@/shared/theme';
 import { issueLabel } from '@/tasks/issue';
@@ -1249,7 +1249,9 @@ const pageHeartbeats = (snap: StatusSnapshot): string => {
     HEARTBEAT_PANELS.map((id) => ({ id, label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`, body: parts[id] }))
   );
   const act = hint(
-    `This page only shows. To act, use the cmux sidebar's buttons, /heartbeat run|pause|resume <job> in a Claude Code tab, ${cliFor(snap.runtime.home)} responsibility run|pause|resume <job> in a terminal, or ask ${snap.persona.name || 'the agent'}.`
+    `In a Claude Code tab here, /heartbeat starts the heartbeat, /heartbeat list shows every job, and /heartbeat run, pause or resume and a job's name acts on one.${
+      snap.heartbeat.cmux ? ' In cmux, the Heartbeats switch in the sidebar does the same.' : ''
+    }`
   );
   const script = [
     jsonBlock('heartbeat-data', snap.heartbeat.view, 'HEARTBEAT'),

@@ -148,8 +148,8 @@ export const HEARTBEAT_FEATURE = {
     {
       name: 'heartbeat',
       description:
-        "Make this tab the heartbeat's runner (in the runner, its status), at an interval when one is given (55m unless set); off releases it; now wakes the heartbeat, scout asks for one scouting run, and run, pause or resume <job> acts on one job, from any tab",
-      argumentHint: '[15m | 2h | off | now | scout | run <job> | pause <job> | resume <job>]',
+        "Make this tab the heartbeat's runner (in the runner, its status), at an interval when one is given (55m unless set); off releases it; list shows every job and where it stands; now wakes the heartbeat, scout asks for one scouting run, and run, pause or resume <job> acts on one job, from any tab",
+      argumentHint: '[list | 15m | 2h | off | now | scout | run <job> | pause <job> | resume <job>]',
       immediate: true
     }
   ],

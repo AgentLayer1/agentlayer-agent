@@ -674,6 +674,15 @@ describe('the runner', () => {
     expect(cliCalls(host)).toEqual(['heartbeat emit wake', 'heartbeat emit scout']);
   });
 
+  test('/heartbeat list prints every job from the CLI, and how to act on one, from any tab', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    const { text } = await run($, 'heartbeat', 'list');
+    expect(text).toStartWith('ran responsibility list');
+    expect(text).toContain(`/${PLUGIN}:responsibilities turns one on`);
+    expect(cliCalls(host)).toEqual(['responsibility list']);
+  });
+
   test('/heartbeat run, pause and resume call the CLI on the job and print its line, from any tab', async ($, on) => {
     const { host } = heartbeatHost(on);
     await start($, host);
@@ -791,9 +800,9 @@ describe('the runner', () => {
     expect((await band($)).texts, 'and how to take it back').toContain('/heartbeat here takes it back');
   });
 
-  test("a pulse whose interval the engine dropped restarts on the pulse's own clock, with nothing drawn", async ($, on) => {
+  test("a pulse whose next timer the engine dropped restarts on the pulse's own clock, with nothing drawn", async ($, on) => {
     const dropped = { on: false };
-    on('clock.every', { ms: MINUTE }, (_$, e, next) => (dropped.on ? new Promise<never>(() => {}) : next(e)));
+    on('clock.after', { ms: MINUTE }, (_$, e, next) => (dropped.on ? new Promise<never>(() => {}) : next(e)));
     const { host } = await runner($, on, []);
     dropped.on = true;
     await host.clock.advance(MINUTE);
@@ -801,6 +810,17 @@ describe('the runner', () => {
     host.files[INBOX_EVENT] = '{}';
     await host.clock.advance(3 * MINUTE);
     expect(host.ticks.length, 'the watchdog restarted it').toBeGreaterThan(ticks);
+  });
+
+  test('the runner beats every minute where the engine never fires a one-minute interval', async ($, on) => {
+    on('clock.every', { ms: MINUTE }, () => new Promise<never>(() => {}));
+    const { host } = await runner($, on, []);
+    const beatAt = (): number => Date.parse(JSON.parse(host.files[RUNNER] ?? '{}').beatAt);
+    const first = beatAt();
+    await host.clock.advance(MINUTE);
+    const second = beatAt();
+    await host.clock.advance(MINUTE);
+    expect([second - first, beatAt() - second]).toEqual([MINUTE, MINUTE]);
   });
 
   test('a slow tick never holds back the beat', async ($, on) => {

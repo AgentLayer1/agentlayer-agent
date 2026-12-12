@@ -22,6 +22,7 @@ import {
   type SecretEntry,
   TIMEZONE
 } from '@/config';
+import { sidebarJoined } from '@/cmux/lifecycle';
 import { contextManifest, type ManifestEntry } from '@/hooks/context';
 import { importedStack } from '@/shared/weight';
 import { type HistoryState, historyStatus, type LastCommit } from '@/home/history';
@@ -394,7 +395,7 @@ export interface StatusSnapshot {
   /** Every responsibility as the one view model draws it, in lane order. */
   responsibilities: ResponsibilityCard[];
   /** The heartbeat's view as of this build, and where the page loads the one each tick writes, relative to the home. */
-  heartbeat: { view: HeartbeatView; script: string };
+  heartbeat: { view: HeartbeatView; script: string; cmux: boolean };
   /** The sessions in this home open now, as their own hooks last said. */
   live: LiveSession[];
   operator: OperatorInfo;
@@ -1615,7 +1616,8 @@ const MAX_REPORTS = 60;
 // Built now, so the page is current with no heartbeat running; it keeps the last tick's time, which says how fresh it is.
 const collectHeartbeat = async (): Promise<StatusSnapshot['heartbeat']> => ({
   view: await viewNow(new Date()),
-  script: relative(FOLDERS.HOME, FILES.HEARTBEAT_VIEW_JS).split(sep).join('/')
+  script: relative(FOLDERS.HOME, FILES.HEARTBEAT_VIEW_JS).split(sep).join('/'),
+  cmux: sidebarJoined(FOLDERS.HOME)
 });
 
 /**

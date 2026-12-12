@@ -27,6 +27,8 @@ const USAGE = `Usage: /message <${MESSAGE_CHOICES.join('|')}> <id> [--workspace=
 const AGENT_REFUSED =
   "Only the heartbeat starts its agents, on a task its code writes; a prompt a model wrote could carry the home's private facts to the web.";
 const REPORT_KEPT = "A heartbeat agent's work is in Proposals, the notes and the brain; its report stays out of this conversation.";
+const listHint = (plugin: string): string =>
+  `/heartbeat run, pause or resume <job> acts on one; /${plugin}:responsibilities turns one on, or takes a new one on.`;
 
 async function said($: EngineInterface, args: readonly string[]): Promise<string> {
   return runCli($, args).then((stdout) => stdout.trim(), errorText);
@@ -74,8 +76,11 @@ async function heartbeat($: EngineInterface, ask: HeartbeatAsk): Promise<string>
   if (ask.kind === 'off') {
     return release($);
   }
+  if (ask.kind === 'list') {
+    return `${await said($, ['responsibility', 'list'])}\n\n${listHint($.plugin.name)}`;
+  }
   if (ask.kind === 'unknown') {
-    return `${ask.why} /heartbeat takes an interval (15m, 2h), off, now, scout, or run, pause or resume and a job's name.`;
+    return `${ask.why} /heartbeat takes list, an interval (15m, 2h), off, now, scout, or run, pause or resume and a job's name.`;
   }
   return acquire($, ask.every);
 }

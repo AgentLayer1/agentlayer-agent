@@ -1,10 +1,10 @@
 import { liveWords } from '../../../mods/heartbeat/contract';
-import { LANE_DETAIL, LANE_TONE, STANDING_LABEL, STANDING_OF, type Group, type Tone } from '../../../mods/shared/lanes';
+import { GROUP, LANE_DETAIL, LANE_TONE, STANDING_LABEL, STANDING_OF, type Group, type Tone } from '../../../mods/shared/lanes';
 import { SCHEMA, type HomeEntry, type ResponsibilityItem } from './data';
 import { shownHealth, type ShownHealth } from './heartbeat';
 import { choiceButton, fact, heartbeatActions, sentAt } from './messages';
 import { openSession } from './session';
-import { ACCENT, GREEN, GREY, nowMs, openCard, ORANGE, pill, PURPLE, RED } from './style';
+import { ACCENT, GREEN, GREY, nowMs, openCard, ORANGE, pill, PURPLE, RED, when } from './style';
 import { matchesQuery } from './view';
 
 // A lane's tone in the sidebar's colours, on its pill and its card.
@@ -131,37 +131,85 @@ const healthCard = (entry: HomeEntry, health: Exclude<ShownHealth, 'live'>) => {
 
 // A live heartbeat's one line, as the runner tab's band words it: what runs and for how long, then what comes next.
 const liveLine = (entry: HomeEntry): string =>
-  ['💓', ...liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt)].join(' · ');
+  liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt).join(' · ');
 
-/** Whether the agent at `home` has a responsibility on duty or paused. */
+const isOff = (item: ResponsibilityItem): boolean => item.group === GROUP.proposed;
+
+// The heartbeat's health in a word, in the colour the shelf's title gives it.
+const HEALTH_LOOK: Readonly<Record<ShownHealth, { word: string; color: string }>> = {
+  live: { word: 'Live', color: GREEN },
+  'no-runner': { word: 'No runner', color: ORANGE },
+  stopped: { word: 'Stopped', color: RED },
+  gone: { word: 'Stopped', color: RED },
+  off: { word: 'Off', color: GREY }
+};
+
+// A section title as the Manager draws its sessions': an icon, the label in capitals and its count, here never folding;
+// a word on the right when there is one.
+const sectionTitle = (icon: string, color: () => string, label: string, count: () => number, right?: () => string) =>
+  HStack({ spacing: 5 }, [
+    Image(icon).font(9).color(color).frame({ width: 12 }),
+    Text(label).font(10).weight('bold').color('secondary'),
+    Text(() => String(count())).font(10).monospaced().color('tertiary'),
+    Spacer(),
+    ...(right ? [Text(right).font(10).weight('semibold').color(color)] : [])
+  ])
+    .paddingLeading(7)
+    .paddingTrailing(10)
+    .paddingTop(10)
+    .paddingBottom(2)
+    .frame({ maxWidth: 'infinity' });
+
+// A job offered to turn on: what it would own and when it would run, and the one button, which talks it through.
+const offCard = ({ entry, item }: Placed) =>
+  openCard(
+    VStack({ spacing: 5, alignment: 'leading' }, [
+      Text(item.title).font(12).weight('semibold'),
+      ...(item.owns ? [fact('target', item.owns, 'tertiary')] : []),
+      ...(item.schedule ? [fact('calendar', item.schedule, 'tertiary')] : []),
+      HStack({ spacing: 4 }, [
+        choiceButton('Turn on', talkItThrough(entry, item, ' turn it on.'), entry.colors?.primary ?? PURPLE),
+        Spacer({ minLength: 0 })
+      ]).paddingTop(3)
+    ])
+  );
+
+/** Whether the agent at `home` has a responsibility on duty, paused or offered. */
 export const hasHeartbeats = (home: string): boolean =>
   Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && entry.home === home && (entry.responsibilities ?? []).length > 0);
 
 /**
- * The Manager's heartbeats shelf: the heartbeat's health, then every responsibility on duty or paused for the agent
- * `scope` names, each card open, what's next first, narrowed by what's typed in the search row. A button types
- * `/heartbeat <verb> <name>` into one of that agent's tabs (see `heartbeatActions`).
+ * The Manager's heartbeats shelf for the agent `scope` names: a HEARTBEATS title with the heartbeat's health, what it
+ * runs now, every responsibility on duty or paused, each card open, what's next first, then an OFF section of the ones
+ * offered to turn on; all narrowed by what's typed in the search row. A button types `/heartbeat <verb> <name>` into one
+ * of that agent's tabs (see `heartbeatActions`); Turn on opens a session that talks it through.
  */
 export const heartbeatsShelf = (scope: () => string | undefined) => (query: () => string) => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
   const inScope = computed(() => entries.filter((entry) => entry.home === scope()));
-  const healths = computed(() =>
-    inScope()
-      .filter((entry) => (entry.responsibilities ?? []).some((item) => !item.isPaused))
-      .map((entry) => ({ entry, health: shownHealth(entry) }))
-  );
+  const healths = computed(() => inScope().map((entry) => ({ entry, health: shownHealth(entry) })));
+  const look = computed(() => HEALTH_LOOK[healths()[0]?.health ?? 'off']);
+  // A heartbeat that isn't live says so only while a job on duty waits on it.
   const unwell = computed(() =>
-    healths().flatMap(({ entry, health }) => (health === 'live' ? [] : [{ entry, health }]))
+    healths().flatMap(({ entry, health }) =>
+      health !== 'live' && (entry.responsibilities ?? []).some((item) => !item.isPaused && !isOff(item)) ? [{ entry, health }] : []
+    )
   );
   const live = computed(() => healths().flatMap(({ entry, health }) => (health === 'live' ? [entry] : [])));
-  const placed = computed(() =>
+  const matching = computed(() =>
     inScope()
       .flatMap((entry) => (entry.responsibilities ?? []).map((item): Placed => ({ entry, item })))
       .filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line))
-      .toSorted(byNext)
   );
-  // The same gaps as the sessions under the same search row: ten above the first card, four between cards.
+  const placed = computed(() => matching().filter(({ item }) => !isOff(item)).toSorted(byNext));
+  const offered = computed(() =>
+    matching()
+      .filter(({ item }) => isOff(item))
+      .toSorted((first, second) => first.item.title.localeCompare(second.item.title))
+  );
+  // The same gaps as the sessions under the same search row: four between cards.
   return VStack({ spacing: 4 }, [
+    sectionTitle('heart.fill', () => look().color, 'HEARTBEATS', () => placed().length, () => look().word),
     ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
     ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) =>
       Text(() => liveLine(one())).font(11).color('secondary').paddingHorizontal(10)
@@ -170,7 +218,15 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
     Text(() => (placed().length ? '' : query().trim() ? 'No matching heartbeats.' : 'No heartbeats on duty.'))
       .font(11)
       .color('tertiary')
-      .paddingHorizontal(10)
-  ]).paddingTop(10);
+      .paddingHorizontal(10),
+    when(
+      () => offered().length > 0,
+      () =>
+        VStack({ spacing: 4 }, [
+          sectionTitle('power', () => GREY, 'OFF', () => offered().length),
+          ForEach({ items: offered, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => offCard(one()))
+        ])
+    )
+  ]);
 };
 

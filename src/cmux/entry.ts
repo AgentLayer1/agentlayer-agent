@@ -91,10 +91,11 @@ const homeFileOf = (home: string, card: ResponsibilityCard): { file?: string } =
   return file ? { file } : {};
 };
 
-// The sidebar lists what is on duty or paused; proposed, retired and broken ones stay on the dashboard.
+// The sidebar lists what is on duty or paused, and what is offered to turn on; retired and broken ones stay on the
+// dashboard.
 const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[]): ResponsibilityItem[] =>
   cards
-    .filter((card) => RUNNING_LANES.includes(card.group) || card.group === GROUP.paused)
+    .filter((card) => RUNNING_LANES.includes(card.group) || card.group === GROUP.paused || card.group === GROUP.proposed)
     .map((card) => ({
       name: card.name,
       title: card.title,

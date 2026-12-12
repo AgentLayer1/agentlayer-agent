@@ -115,7 +115,7 @@ export const healthOf = (view: HealthInput | null, now: Date | number): Health =
 export const liveWords = (running: readonly Running[], next: readonly Next[], now: number, clock: (iso: string) => string): string[] => {
   const [first] = next;
   return [
-    ...(running.length ? running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS))}m`) : ['idle']),
+    ...(running.length ? running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS))}m`) : ['nothing running']),
     ...(first ? [`next ${first.job} ${clock(first.at)}`] : [])
   ];
 };
@@ -301,6 +301,7 @@ export type JobVerb = (typeof JOB_VERBS)[number];
 export type HeartbeatAsk =
   | { kind: 'acquire'; every?: number }
   | { kind: 'off' }
+  | { kind: 'list' }
   | { kind: 'now' }
   | { kind: 'scout' }
   | { kind: 'job'; verb: JobVerb; job: string }
@@ -308,10 +309,10 @@ export type HeartbeatAsk =
 
 const jobVerbOf = (word: string): JobVerb | undefined => JOB_VERBS.find((verb) => verb === word);
 
-/** What `/heartbeat <args>` asks for: the runner (with an interval), off, now, scout, or a job run, paused or resumed. */
+/** What `/heartbeat <args>` asks for: the runner (with an interval), off, the list, now, scout, or a job run, paused or resumed. */
 export const parseAsk = (args: string): HeartbeatAsk => {
   const text = args.trim();
-  if (text === 'off' || text === 'now' || text === 'scout') {
+  if (text === 'off' || text === 'list' || text === 'now' || text === 'scout') {
     return { kind: text };
   }
   const [first = '', ...rest] = text.split(/\s+/);

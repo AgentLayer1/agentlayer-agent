@@ -174,7 +174,11 @@ run('the heartbeats button swaps the sessions for every job, each card open, wha
   expect(texts.indexOf('Keep the tasks moving'), 'the job each wake runs first').toBeLessThan(texts.indexOf('Review my teammates’ PRs'));
   expect(texts.indexOf('Review my teammates’ PRs'), 'paused last').toBeLessThan(texts.indexOf('Answer reviews on my PRs'));
   expect(texts.some((text) => text.startsWith('waiting on CI on acme/app #214 before the review since '))).toBe(true);
-  expect(texts, 'a proposed one stays on the dashboard').not.toContain('Draft the release notes');
+  expect(texts.slice(texts.indexOf('HEARTBEATS'), texts.indexOf('HEARTBEATS') + 3), 'a title as the sessions have, with the health').toEqual(['HEARTBEATS', '3', 'Live']);
+  expect(texts, "it says nothing runs, never that the heartbeat's idle").toContain('nothing running');
+  const off = texts.indexOf('OFF');
+  expect(texts.slice(off, off + 3), 'a proposed one stands under Off, last').toEqual(['OFF', '1', 'Draft the release notes']);
+  expect(texts.at(-1), 'with the one button that turns it on').toBe('Turn on');
   expect(sidebar.tap('Run now')?.params, 'only the one the clock runs has Run now').toMatchObject({
     surface_id: 'w-nova-s2-surface',
     text: '/heartbeat run pr-reviews --from=cmux\n'
@@ -410,7 +414,7 @@ run('the heartbeats shelf leads with a stopped, gone or runnerless heartbeat, ea
     )
   );
   const texts = live.visibleTexts();
-  expect(texts.some((text) => text.startsWith('💓 · pr-reviews running 4m')), 'live, its runner tab open').toBe(true);
+  expect(texts.some((text) => text.startsWith('pr-reviews running 4m')), 'live, its runner tab open').toBe(true);
   expect(texts).not.toContain('Restart');
 });
 

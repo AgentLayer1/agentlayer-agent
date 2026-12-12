@@ -535,7 +535,7 @@ async function beatNow($: EngineInterface): Promise<boolean> {
   return beat($, root, now);
 }
 
-// Every pulse moves the watchdog on, so it fires only after two minutes with no pulse: an interval the engine dropped.
+// Every pulse moves the watchdog on, so it fires only after two minutes with no pulse: a timer the engine dropped.
 function armWatchdog($: EngineInterface): void {
   watchdog?.cancel();
   watchdog = $.clock.after(STALL_MS, () => void ensurePulse($));
@@ -563,17 +563,24 @@ export function pulse($: EngineInterface): Promise<void> {
   return chain;
 }
 
+// Each timed pulse arms the next a minute on. A one-minute `clock.every` never fired in a live session (only the
+// watchdog's restarts beat, every two minutes); `clock.after` fires.
+function armNextPulse($: EngineInterface): void {
+  pulseTimer?.cancel();
+  pulseTimer = $.clock.after(MINUTE_MS, async () => {
+    lastPulseAt = await $.clock.now();
+    armNextPulse($);
+    await pulse($);
+  });
+}
+
 async function restartPulse($: EngineInterface): Promise<void> {
   const now = await $.clock.now();
   if (kept?.tab.role !== ROLE.runner) {
     return;
   }
-  pulseTimer?.cancel();
   lastPulseAt = now;
-  pulseTimer = $.clock.every(MINUTE_MS, async () => {
-    lastPulseAt = await $.clock.now();
-    await pulse($);
-  });
+  armNextPulse($);
   $.clock.after(0, () => void pulse($));
 }
 
