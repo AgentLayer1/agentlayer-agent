@@ -440,10 +440,10 @@ describe('the runner', () => {
     const { host } = heartbeatHost(on);
     foreignLock(host, 20_000);
     await start($, host);
-    const started = clockOf(iso(host.clock.now() - 60 * MINUTE), localZone());
     const { text } = await run($, 'heartbeat');
-    expect(text).toBe(
-      `Ada's runner is another session, *Ada · session-*, started ${started}, last beat 20s ago. To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go 3 minutes after its last beat. ${DASHBOARD}`
+    expect(text).toContain(`started ${clockOf(iso(host.clock.now() - 60 * MINUTE), localZone())}, `);
+    expect(text.replace(/started [^,]+, /, 'started …, ')).toBe(
+      `Ada's runner is another session, *Ada · session-*, started …, last beat 20s ago. To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go 3 minutes after its last beat. ${DASHBOARD}`
     );
     expect(text, 'a runner outside cmux has no sidebar to point at').not.toContain('cmux');
     expect(lockIn(host).token, 'the holder keeps it').toBe('session-7@other');
@@ -456,7 +456,15 @@ describe('the runner', () => {
     foreignLock(host, 20_000);
     host.files[RUNNER] = JSON.stringify({ ...JSON.parse(host.files[RUNNER] ?? '{}'), place: { cmux: { surfaceId: 'S1', workspaceId: 'W1' } } });
     await start($, host);
-    expect((await run($, 'heartbeat')).text).toContain('last beat 20s ago. Go to runner in the cmux sidebar takes you to its tab. To run it here');
+    expect((await run($, 'heartbeat')).text).toContain("last beat 20s ago. In cmux, tap Live in the sidebar's HEARTBEATS title to go to its tab. To run it here");
+  });
+
+  test('a runner started on an earlier day says which day', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    foreignLock(host, 20_000);
+    host.files[RUNNER] = JSON.stringify({ ...JSON.parse(host.files[RUNNER] ?? '{}'), since: iso(host.clock.now() - 3 * 24 * 60 * MINUTE) });
+    await start($, host);
+    expect((await run($, 'heartbeat')).text).toMatch(/started \d{1,2} [A-Z][a-z]{2,3} \d{2}:\d{2}, last beat 20s ago/);
   });
 
   test('an old-layout home is refused and told to upgrade', async ($, on) => {

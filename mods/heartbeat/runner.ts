@@ -192,9 +192,13 @@ async function newLock($: EngineInterface, token: string, every: number, now: nu
 // A session killed without exiting never releases its lock, so the refusal says when that one lets go by itself.
 function refusal(name: string, lock: RunnerLock, now: number, root: string): string {
   const seconds = Math.max(0, Math.round((now - Date.parse(lock.beatAt)) / 1000));
-  const find = lock.place?.cmux ? ' Go to runner in the cmux sidebar takes you to its tab.' : '';
+  const timeZone = localZone();
+  const dayOf = (at: string | number): string => new Date(at).toLocaleDateString('en-GB', { timeZone, day: 'numeric', month: 'short' });
+  // A runner tab lives for days, so one started before today says which day.
+  const started = `${dayOf(lock.since) === dayOf(now) ? '' : `${dayOf(lock.since)} `}${clockOf(lock.since, timeZone)}`;
+  const find = lock.place?.cmux ? " In cmux, tap Live in the sidebar's HEARTBEATS title to go to its tab." : '';
   return [
-    `${name}'s runner is another session, *${lock.title}*, started ${clockOf(lock.since, localZone())}, last beat ${seconds}s ago.${find}`,
+    `${name}'s runner is another session, *${lock.title}*, started ${started}, last beat ${seconds}s ago.${find}`,
     `To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go ${LIVE_MS / MINUTE_MS} minutes after its last beat.`,
     dashboardLink(root)
   ].join(' ');

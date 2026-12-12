@@ -1,19 +1,16 @@
 import { updateProposals } from '@/proposals/ledger';
-import { LIMITS, swapProposals, type ProposalInput } from '@/proposals/rules';
+import { LIMITS, RUN_SOURCE, swapProposals, type ProposalInput } from '@/proposals/rules';
 import { untrusted } from '@/shared/untrusted';
 import type { Effect } from './decide';
 
 type Result = Extract<Effect, { kind: 'result' }>;
-
-// A run's card is keyed by its run, so each run has its own and none is refused as one already decided.
-const RESULT_SOURCE = 'run:';
 
 const DETAIL_CHARS = 800;
 
 const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
 
 const cardOf = (result: Result, report: string | undefined): ProposalInput => ({
-  source: `${RESULT_SOURCE}${result.runId}`,
+  source: `${RUN_SOURCE}${result.runId}`,
   title: clip(result.title, LIMITS.title),
   trigger: clip(result.line, LIMITS.trigger),
   quote: '',
@@ -44,7 +41,7 @@ export const addResultCards = (
   updateProposals((ledger) => {
     const next = results.reduce((current, result) => {
       const replaced = current.proposals
-        .filter((card) => card.responsibility === result.job && card.state === 'waiting' && card.source.startsWith(RESULT_SOURCE))
+        .filter((card) => card.responsibility === result.job && card.state === 'waiting' && card.source.startsWith(RUN_SOURCE))
         .map(({ id }) => ({ id, reason: 'a newer run replaced it' }));
       return swapProposals(current, [cardOf(result, reports.get(result.runId))], replaced, now, result.job).ledger;
     }, ledger);

@@ -165,6 +165,25 @@ test('retiring refuses what the operator owns: one put off, one decided, one unk
   expect(ledger).toBe(started.ledger);
 });
 
+test("a run's card stands apart: it never fills its job's backlog, and a newer run replaces it even when put off", () => {
+  const full = addProposals(EMPTY_LEDGER, Array.from({ length: BACKLOG }, (_, index) => input(`task:aa-${index}`)), NOW, 'nova', counter());
+  const first = addProposals(full.ledger, [input('run:r1')], NOW, 'nova', () => 'p-run1');
+  expect(first.added.map(({ source }) => source), 'a full backlog still takes the run card').toEqual(['run:r1']);
+  expect(addProposals(first.ledger, [input('task:bb-1')], NOW, 'nova').refused[0]?.reason, 'the run card takes no slot').toBe(
+    `${BACKLOG} of nova are already waiting`
+  );
+  expect(addProposals(full.ledger, [input('task:bb-1')], NOW, 'nova').added, 'nor did the slot open before').toEqual([]);
+  const putOff = decide(first.ledger, 'p-run1', 'later', NOW);
+  if (putOff.outcome !== 'decided') {
+    throw new Error('the fixture decision should apply');
+  }
+  const swapped = swapProposals(putOff.ledger, [input('run:r2')], [{ id: 'p-run1', reason: 'a newer run replaced it' }], NOW, 'nova');
+  expect(swapped.kept, 'put off, it is still replaced').toEqual([]);
+  expect(swapped.ledger.proposals.filter(({ source, state }) => source.startsWith('run:') && state === 'waiting').map(({ source }) => source)).toEqual([
+    'run:r2'
+  ]);
+});
+
 test('a ledger written before folder and workspace existed still reads, with both empty', () => {
   const { ledger } = addProposals(EMPTY_LEDGER, [input('sync')], NOW, '', counter());
   const old = JSON.parse(JSON.stringify(ledger)) as { proposals: Record<string, unknown>[] };

@@ -35,6 +35,13 @@ export type ProposalInput = Pick<
 
 const ownedBy = (responsibility: string) => (proposal: Proposal): boolean => proposal.responsibility === responsibility;
 
+/** The source of the card a heartbeat run leaves, `run:<runId>`. */
+export const RUN_SOURCE = 'run:';
+
+// A run's card stands for that run alone: it never fills its job's backlog, and a newer run's card replaces it, put
+// off or not, since the newer one says what's true now.
+const isRunCard = ({ source }: { source: string }): boolean => source.startsWith(RUN_SOURCE);
+
 interface Refusal {
   source: string;
   title: string;
@@ -86,11 +93,10 @@ export const addProposals = (
   return inputs.reduce<Added>(
     (result, input) => {
       const { proposals } = result.ledger;
+      const backlog = proposals.filter(isWaiting).filter(ownedBy(responsibility)).filter((proposal) => !isRunCard(proposal));
       const reason =
         blockedBy(proposals, input.source, nowMs) ||
-        (proposals.filter(isWaiting).filter(ownedBy(responsibility)).length >= BACKLOG
-          ? `${BACKLOG} of ${responsibility || 'yours'} are already waiting`
-          : '');
+        (!isRunCard(input) && backlog.length >= BACKLOG ? `${BACKLOG} of ${responsibility || 'yours'} are already waiting` : '');
       if (reason) {
         return { ...result, refused: [...result.refused, { source: input.source, title: input.title, reason }] };
       }
@@ -137,7 +143,7 @@ const keptBy = (proposal: Proposal | undefined, nowMs: number, responsibility: s
   if (!isWaiting(proposal)) {
     return `already ${proposal.state}`;
   }
-  return isShown(proposal.laterUntil, nowMs) ? '' : 'put off by the operator';
+  return isShown(proposal.laterUntil, nowMs) || isRunCard(proposal) ? '' : 'put off by the operator';
 };
 
 /**

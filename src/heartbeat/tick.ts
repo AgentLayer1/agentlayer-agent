@@ -432,11 +432,6 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
     Promise.resolve(0)
   );
   const written = reports.flatMap((item) => (item ? [item] : []));
-  addResultCards(
-    effects.flatMap((item) => (item.kind === 'result' ? [item] : [])),
-    new Map(written.map(({ runId, path }) => [runId, path])),
-    now
-  );
   const book =
     written.length || alerts || posted.length
       ? updateBook((current) => {
@@ -462,6 +457,16 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
           return { next, result: next };
         })
       : locked.book;
+  // After the book, so a deck that won't take a card costs that card alone, never the tick's records.
+  try {
+    addResultCards(
+      effects.flatMap((item) => (item.kind === 'result' ? [item] : [])),
+      new Map(written.map(({ runId, path }) => [runId, path])),
+      now
+    );
+  } catch (error) {
+    heartbeatLog.warn(`a run's card didn't reach the inbox: ${String(error)}`);
+  }
   if (effects.some((item) => item.kind === 'dashboard')) {
     const { rebuildDashboards } = await import('@/status/html');
     await rebuildDashboards().catch((error: unknown) =>
