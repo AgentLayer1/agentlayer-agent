@@ -395,7 +395,7 @@ var HEALTH = { live: "live", stopped: "stopped", off: "off", noRunner: "no-runne
 var liveWords = (running, next, now, clock) => {
   const [first] = next;
   return [
-    ...running.length ? running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS))}m`) : ["nothing running"],
+    ...running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS))}m`),
     ...first ? [`next ${first.job} ${clock(first.at)}`] : []
   ];
 };
@@ -1346,16 +1346,19 @@ var healthCard = (entry, health) => openCard(VStack({ spacing: 5, alignment: "le
   buttonRow([choiceButton(health === HEALTH.off ? "Start heartbeat" : "Restart", () => openSession(entry, "/heartbeat"), RED)])
 ]), RED);
 var liveLine = (entry) => liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt).join(" · ");
-var liveRow = (entry) => HStack({ spacing: 6 }, [
-  Text(() => liveLine(entry())).font(11).color("secondary"),
-  Spacer({ minLength: 0 }),
-  when2(() => heartbeatRoute(entry().heartbeat) !== null, () => Text("Go to runner").font(10).weight("semibold").color(GREEN).fixedSize("horizontal").cursor("pointer").help(`Open the tab that runs ${entry().name}’s heartbeat`).onTap(() => {
-    const place = heartbeatRoute(entry().heartbeat);
-    if (place) {
-      goToTab(place);
-    }
-  }))
-]).paddingHorizontal(10).paddingBottom(6);
+var liveRow = (entry) => when2(() => liveLine(entry()) !== "", () => Text(() => liveLine(entry())).font(11).color("secondary").paddingHorizontal(10).paddingBottom(6));
+var healthWord = (look, runnerTab) => {
+  const word = () => Text(() => look().word).font(10).weight("semibold").color(() => TONE_COLOR[look().tone]);
+  return [
+    when2(() => runnerTab() === null, word),
+    when2(() => runnerTab() !== null, () => HStack({ spacing: 3 }, [word(), Image("link").font(9).color(() => TONE_COLOR[look().tone])]).cursor("pointer").help("Go to the tab that runs the heartbeat").onTap(() => {
+      const place = runnerTab();
+      if (place) {
+        goToTab(place);
+      }
+    }))
+  ];
+};
 var isOff = (item) => STANDING_OF[item.group] === "off";
 var HEALTH_LOOK = {
   [HEALTH.live]: { word: "Live", tone: "good" },
@@ -1364,12 +1367,12 @@ var HEALTH_LOOK = {
   gone: { word: "Stopped", tone: "bad" },
   [HEALTH.off]: { word: "Off", tone: "quiet" }
 };
-var sectionTitle = (icon, color, label, count, right) => HStack({ spacing: 5 }, [
+var sectionTitle = (icon, color, label, count, trailing = []) => HStack({ spacing: 5 }, [
   Image(icon).font(9).color(color).frame({ width: 12 }),
   Text(label).font(10).weight("bold").color("secondary"),
   Text(() => String(count())).font(10).monospaced().color("tertiary"),
   Spacer(),
-  ...right ? [Text(right).font(10).weight("semibold").color(color)] : []
+  ...trailing
 ]).paddingLeading(7).paddingTrailing(10).paddingTop(10).paddingBottom(2).frame({ maxWidth: "infinity" });
 var offCard = ({ entry, item }) => {
   const color = TONE_COLOR[LANE_TONE[item.group]];
@@ -1388,11 +1391,12 @@ var heartbeatsShelf = (scope) => (query) => {
   const look = computed(() => HEALTH_LOOK[healths()[0]?.health ?? HEALTH.off]);
   const unwell = computed(() => healths().flatMap(({ entry, health }) => health !== HEALTH.live && (entry.responsibilities ?? []).some((item) => !isOff(item)) ? [{ entry, health }] : []));
   const live = computed(() => healths().flatMap(({ entry, health }) => health === HEALTH.live ? [entry] : []));
+  const runnerTab = computed(() => live().map((entry) => heartbeatRoute(entry.heartbeat)).find((place) => place !== null) ?? null);
   const matching = computed(() => inScope().flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line)));
   const placed = computed(() => matching().filter(({ item }) => !isOff(item)).toSorted(byNext));
   const offered = computed(() => matching().filter(({ item }) => isOff(item)).toSorted((first, second) => Number(second.item.isPaused) - Number(first.item.isPaused) || first.item.title.localeCompare(second.item.title)));
   return VStack({ spacing: 4 }, [
-    sectionTitle("heart.fill", () => TONE_COLOR[look().tone], "HEARTBEATS", () => placed().length, () => look().word),
+    sectionTitle("heart.fill", () => TONE_COLOR[look().tone], "HEARTBEATS", () => placed().length, healthWord(look, runnerTab)),
     ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
     ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) => liveRow(one)),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one())),

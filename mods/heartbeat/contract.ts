@@ -109,13 +109,13 @@ export const healthOf = (view: HealthInput | null, now: Date | number): Health =
 };
 
 /**
- * A live heartbeat's words, shared by the band and the cmux sidebar: what runs and for how long, else idle, then what
- * comes next, its time as `clock` writes it.
+ * A live heartbeat's words, shared by the band and the cmux sidebar: what runs and for how long, then what comes next,
+ * its time as `clock` writes it; none when nothing runs or is due.
  */
 export const liveWords = (running: readonly Running[], next: readonly Next[], now: number, clock: (iso: string) => string): string[] => {
   const [first] = next;
   return [
-    ...(running.length ? running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS))}m`) : ['nothing running']),
+    ...running.map((run) => `${run.job} running ${Math.max(0, Math.floor((now - Date.parse(run.startedAt)) / MINUTE_MS))}m`),
     ...(first ? [`next ${first.job} ${clock(first.at)}`] : [])
   ];
 };
@@ -355,5 +355,10 @@ export const bandText = (view: BandView | null, stoodDown: boolean, now: number,
   if (health === HEALTH.noRunner) {
     return `⏸ Heartbeat · ticking, but no runner has beat${view.runner ? ` since ${clockOf(view.runner.beatAt, timeZone)}` : ''}`;
   }
-  return ['💓 Heartbeat', ...liveWords(view.running, view.next, now, (iso) => clockOf(iso, timeZone)), `${view.needsYou} for you`].join(' · ');
+  return [
+    '💓 Heartbeat',
+    ...(view.running.length ? [] : ['nothing running']),
+    ...liveWords(view.running, view.next, now, (iso) => clockOf(iso, timeZone)),
+    `${view.needsYou} for you`
+  ].join(' · ');
 };

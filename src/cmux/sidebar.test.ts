@@ -199,7 +199,7 @@ run('the heartbeats button swaps the sessions for every job, each card open, wha
   expect(texts.indexOf('Review my teammates’ PRs'), 'paused last').toBeLessThan(texts.indexOf('Answer reviews on my PRs'));
   expect(texts.some((text) => text.startsWith('waiting on CI on acme/app #214 before the review since '))).toBe(true);
   expect(texts.slice(texts.indexOf('HEARTBEATS'), texts.indexOf('HEARTBEATS') + 3), 'a title as the sessions have, with the health').toEqual(['HEARTBEATS', '2', 'Live']);
-  expect(texts, "it says nothing runs, never that the heartbeat's idle").toContain('nothing running');
+  expect(texts, 'nothing running goes unsaid: Live already says it').not.toContain('nothing running');
   const off = texts.indexOf('OFF');
   expect(texts.slice(off, off + 2), 'what is off stands under OFF, as on the dashboard').toEqual(['OFF', '2']);
   expect(texts.indexOf('Answer reviews on my PRs'), 'the paused one first, with its Resume').toBeGreaterThan(off);
@@ -446,16 +446,18 @@ run('the heartbeats shelf leads with a stopped, gone or runnerless heartbeat, ea
   expect(texts.some((text) => text.startsWith('pr-reviews running 4m')), 'live, its runner tab open').toBe(true);
   expect(texts).not.toContain('Restart');
   const before = live.actions.length;
-  live.tap('Go to runner');
+  live.tap('Live');
   expect(
     live.actions.slice(before).map((action) => [action.method, action.params]),
-    'the link brings the runner tab forward'
+    'the health word brings the runner tab forward'
   ).toEqual([
     ['workspace.select', { workspace_id: 'w-nova' }],
     ['surface.focus', { surface_id: 'w-nova-s2-surface' }]
   ]);
-  const outside = shelf(withHeartbeat({ health: 'live' }));
-  expect(outside.visibleTexts(), 'a runner in a terminal outside cmux has no tab to go to').not.toContain('Go to runner');
+  const outside = shelf(withHeartbeat({ health: 'live', running: [], next: [] }));
+  expect(outside.visibleTexts(), 'still live, only not a link').toContain('Live');
+  expect(() => outside.tap('Live'), 'a runner in a terminal outside cmux has no tab to go to').toThrow('nothing tappable');
+  expect(outside.visibleTexts(), 'an idle heartbeat with nothing due has no line under its title').not.toContain('nothing running');
 });
 
 run("an open runner tab never makes a heartbeat live: turned off reads off, and runnerless reads runnerless", () => {
