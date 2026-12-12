@@ -8,7 +8,8 @@
  * session still on old code fails loudly at its next write (a rename onto a folder fails) instead of starting a second
  * deck; one that wrote a new deck in between is left and reported for a re-run. The old per-job files fold into the job book
  * (`ledger/jobs.json`) and pending Run now requests become inbox events. A job an old tab may still be running refuses the
- * upgrade, changing nothing; `AGENT_UPGRADE_OPTIONS` may carry `pruneBackups: true`.
+ * upgrade, changing nothing; `AGENT_UPGRADE_OPTIONS` may carry `pruneBackups: true`. Before any of that, a Codex home
+ * still on the old default model (`gpt-6.2-sol`) moves to `gpt-6.3-astra`; any other model is the operator's and stays.
  *
  * Run by the upgrade skill via `run_upgrade`. Contract: prints a single-line JSON report as its LAST stdout line; exits
  * non-zero on failure.
@@ -55,6 +56,11 @@ const PROMPT_KEEP_MS = 24 * 60 * 60_000;
 const BACKUPS_KEPT = 10;
 const CAPTURE_LOCK_STALE_MS = 10_000;
 const CAPTURE_LOCK_WAIT_MS = 5_000;
+const CODEX_CONFIG = join(HOME, '.codex', 'config.toml');
+const RETIRED_CODEX_MODEL = 'gpt-6.2-sol';
+const CODEX_MODEL = 'gpt-6.3-astra';
+// Top-level keys precede every table, so when the home's model is Sol 6.2 this first match is it.
+const RETIRED_MODEL_LINE = /^(\s*model\s*=\s*)(["'])gpt-6\.2-sol\2/m;
 
 interface Options {
   pruneBackups: boolean;
@@ -71,6 +77,11 @@ interface Report {
 interface Run {
   options: Options;
   backup: string;
+}
+
+interface CodexModel {
+  action: 'no-codex-config' | 'kept' | 'switched';
+  model?: unknown;
 }
 
 type Step = (run: Run) => Partial<Report>;
@@ -637,7 +648,31 @@ const writeLayout = (): void => {
   }
 };
 
-const migrate = (): Report & { backup: string } => {
+const modelOf = (text: string): unknown => {
+  const parsed = Bun.TOML.parse(text);
+  return isRecord(parsed) ? parsed.model : undefined;
+};
+
+const switchCodexModel = (): CodexModel => {
+  if (!existsSync(CODEX_CONFIG)) {
+    return { action: 'no-codex-config' };
+  }
+  const text = readFileSync(CODEX_CONFIG, 'utf-8');
+  const model = modelOf(text);
+  if (model !== RETIRED_CODEX_MODEL) {
+    return { action: 'kept', model };
+  }
+  const updated = text.replace(RETIRED_MODEL_LINE, `$1$2${CODEX_MODEL}$2`);
+  if (modelOf(updated) !== CODEX_MODEL) {
+    throw new Error(
+      `${rel(CODEX_CONFIG)} sets model to ${RETIRED_CODEX_MODEL} in a form this script does not rewrite; set model = "${CODEX_MODEL}" by hand and run the upgrade again`
+    );
+  }
+  writeFileSync(CODEX_CONFIG, updated);
+  return { action: 'switched', model: CODEX_MODEL };
+};
+
+const migrate = (): Report & { backup: string; codexModel: CodexModel } => {
   const refused = refusal();
   if (refused) {
     throw new Error(refused);
@@ -649,10 +684,11 @@ const migrate = (): Report & { backup: string } => {
       `A job is running: ${running.names.join(', ')}. Run the upgrade again once it ends, or after ${new Date(running.until).toISOString()}, when its tab has given up on it.`
     );
   }
+  const codexModel = switchCodexModel();
   const run: Run = { options, backup: backUp() };
   const report = STEPS.reduce<Report>((done, step) => combine([done, step(run)]), EMPTY);
   writeLayout();
-  return { ...report, backup: run.backup ? rel(run.backup) : '' };
+  return { ...report, codexModel, backup: run.backup ? rel(run.backup) : '' };
 };
 
 try {

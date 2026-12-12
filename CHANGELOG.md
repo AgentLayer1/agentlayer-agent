@@ -92,7 +92,8 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   dashboard's Heartbeats page, and the Scheduler page is replaced by it.
 - Every read-modify-write of the proposals deck, notes, notices and cadence takes a lock, so two
   sessions never lose each other's change.
-- New Codex homes, and homes with no model set, get gpt-6.3-astra at high effort.
+- New Codex homes, and homes with no model set, get gpt-6.3-astra at high effort; a home still
+  on the old default, gpt-6.2-sol, moves to it.
 - SOUL's core truths: figure things out by trying them, and never preach.
 - The manual is 28,993 bytes, up from 28,968: its `.state/` line names the drawers, and its
   Session Rules section, which repeated Context Loading, is gone.
@@ -101,7 +102,9 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - `script: required` — run skills/upgrade/scripts/1.4.0.ts: sorts `.state/` into its drawers,
   merges the decks and notices into `ledger/`, folds each job's file into the job book, turns
   waiting Run now requests into inbox events, and prunes old upgrade backups when you say so. A
-  job a 1.3 tab may still be running makes it wait, naming the time.
+  job a 1.3 tab may still be running makes it wait, naming the time. First, a Codex home whose
+  `.codex/config.toml` sets `model = "gpt-6.2-sol"` moves to `gpt-6.3-astra`; any other model,
+  and a home with no Codex config, is left as it is.
 - `template/AGENTS.md: mandatory` — the Knowledge Structure's `.state/` line, and the Session
   Rules section removed.
 - `template/SOUL.md: optional` — "Figure it out" adds trying things; "Stay humble about access"

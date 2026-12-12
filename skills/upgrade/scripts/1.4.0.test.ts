@@ -75,6 +75,7 @@ interface Report {
   deleted: string[];
   pruned: string[];
   conflicts: string[];
+  codexModel: { action: string; model?: unknown };
 }
 
 const run = (home: string, options: Record<string, unknown> = {}): { code: number | null; report: Report } => {
@@ -422,5 +423,45 @@ describe('1.4.0 migration', () => {
     expect(report.error).toContain('acme-agent');
     expect(read(home, '.state/proposals.json')).toBe(OLD_HOME['.state/proposals.json']);
     expect(has(home, '.state/ledger')).toBe(false);
+  });
+});
+
+describe('1.4.0 Codex model default', () => {
+  const CONFIG = '.codex/config.toml';
+
+  test('switches the old default to Astra 6.3, keeping every other line, then is a no-op', () => {
+    const home = makeHome({
+      ...OLD_HOME,
+      [CONFIG]: 'default_permissions = "agentlayer"\nmodel = "gpt-6.2-sol" # shipped default\nmodel_reasoning_effort = "high"\n\n[tui]\nanimations = false\n'
+    });
+    const { code, report } = run(home);
+    expect(code).toBe(0);
+    expect(report.codexModel).toEqual({ action: 'switched', model: 'gpt-6.3-astra' });
+    expect(read(home, CONFIG)).toBe(
+      'default_permissions = "agentlayer"\nmodel = "gpt-6.3-astra" # shipped default\nmodel_reasoning_effort = "high"\n\n[tui]\nanimations = false\n'
+    );
+    expect(run(home).report.codexModel).toEqual({ action: 'kept', model: 'gpt-6.3-astra' });
+  });
+
+  test('keeps a model the operator chose, and a profile still on the old default', () => {
+    const config = 'model = "gpt-6.2-astra"\n\n[profiles.fast]\nmodel = "gpt-6.2-sol"\n';
+    const home = makeHome({ ...OLD_HOME, [CONFIG]: config });
+    expect(run(home).report.codexModel).toEqual({ action: 'kept', model: 'gpt-6.2-astra' });
+    expect(read(home, CONFIG)).toBe(config);
+  });
+
+  test('a top-level key in a form it cannot rewrite refuses the upgrade, changing nothing', () => {
+    const config = '"model" = "gpt-6.2-sol"\n';
+    const home = makeHome({ ...OLD_HOME, [CONFIG]: config });
+    const { code, report } = run(home);
+    expect(code).not.toBe(0);
+    expect(report.error).toContain('by hand');
+    expect(read(home, CONFIG)).toBe(config);
+    expect(read(home, '.state/proposals.json')).toBe(OLD_HOME['.state/proposals.json']);
+    expect(has(home, '.state/ledger')).toBe(false);
+  });
+
+  test('does nothing for a home not wired to Codex', () => {
+    expect(run(makeHome(OLD_HOME)).report.codexModel).toEqual({ action: 'no-codex-config' });
   });
 });
