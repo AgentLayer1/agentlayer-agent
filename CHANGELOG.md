@@ -135,8 +135,8 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 ### Fixed
 - Deleting a job's file forgets its state, so a new job with the same name starts fresh instead of
   inheriting the old one's timer and history.
-- Parallel Slack reads that meet an expired token share one refresh, and a refresh never writes
-  over another process's newer tokens, so a rotating refresh token is never spent twice.
+- Parallel Slack reads in one session that meet an expired token share one refresh, and a refresh
+  never writes over newer tokens another process saved.
 
 ### Upgrade
 - `script: required` — run skills/upgrade/scripts/1.4.0.ts: sorts `.state/` into its drawers,
@@ -145,10 +145,11 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   job a 1.3 tab may still be running makes it wait, naming the time. First, a Codex home whose
   `.codex/config.toml` sets `model = "gpt-6.2-sol"` moves to `gpt-6.3-astra`; any other model,
   and a home with no Codex config, is left as it is. Last, a Slack sign-in moves to its
-  workspace's own file and `slack-channels.md` is stamped with that workspace's `slack_team`,
-  keeping its name; a sign-in it can't move is removed, and the report gives the `slack auth`
-  command to sign in again. Slack reads nothing in the old format, so until this runs, Slack
-  reads as not connected.
+  workspace's own file (a newer sign-in made since stays) and `slack-channels.md` is stamped with
+  that workspace's `slack_team`, keeping its name; a sign-in it can't move is removed, and the
+  report gives the `slack auth` command to sign in again. Slack reads nothing in the old format,
+  so until this runs, `slack_whoami` lists `slack-tokens.json` as not a sign-in and Slack reads
+  nothing: run the upgrade rather than signing in again.
 - `template/AGENTS.md: mandatory` — the Knowledge Structure's `.state/` line, and the Session
   Rules section removed.
 - `template/SOUL.md: optional` — "Figure it out" adds trying things; "Stay humble about access"

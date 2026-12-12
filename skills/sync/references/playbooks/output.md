@@ -37,7 +37,7 @@ One block, tight. Skip empty sections — don't pad.
   - You: <from> · #<channel> · <wait, e.g. 2h 10m> → <url>   (one line per `Replies I owe` item, longest wait first; with more than one workspace signed in, `#<channel>` reads `<workspace> #<channel>`)
   - External: <from> · #<channel> · <wait> → <url>   (one line per `External threads waiting` item, the workspace shown the same way)
   - New channels not in the <workspace> map: #<name>, … → /agentlayer:slack sorts them into that workspace's map   (one line per workspace, from `unmapped`; omit when empty, and when it's `null` (no map yet) say `no channel map for <workspace> yet` instead)
-  - <"+<n> more on the attention page" past 10 lines in total | "can't read <channels>" when the group carried an unavailable note | "<workspace>: sign-in expired" for an unavailable workspace>
+  - <"+<n> more on the attention page" past 10 lines in total | "can't read <channels>" when the group carried an unavailable note | "<workspace>: <its error, in a few words>" for an unavailable workspace>
 
 🎫 Support (omit entirely when no helpdesk is configured; one entry per queue)
   - <project slug | no project | <connection>, no profile yet>, last 24h: <total, or total+ when more is true> <open | all-status> tickets active (<status> <n> · …) · <n> unassigned · <n> opened in the window

@@ -22,7 +22,7 @@ Read-only access to Slack, built on the Slack pack's `slack_*` MCP tools (per-op
 | Search | `slack_search` (`query`, `in`, `since`) |
 | What's waiting, and channels missing from the maps | `slack_waiting` (`channels`, `since`, `after`) |
 
-**Workspaces.** There is no default workspace. A link names its own (`acme.slack.com/archives/…`), a channel id is found in whichever workspace has it, and a `#name` is looked up in every workspace: one that more than one has is reported as `ambiguous`, never guessed. Every tool takes `workspace` (the subdomain, team id or name `slack_whoami` shows) to narrow to one; the reads that cover everything (`slack_channels`, `slack_search`, `slack_waiting`) tag each item with its `workspace` and list a workspace they couldn't read under `unavailable`.
+**Workspaces.** There is no default workspace. A link names its own (`acme.slack.com/archives/…`), a channel id is found in whichever workspace has it, and a `#name` is looked up in every workspace: one that more than one has is reported as `ambiguous`, and one a workspace that couldn't be read might also have is `unchecked`, never guessed. Every tool takes `workspace` (the subdomain, team id or name `slack_whoami` shows) to narrow to exactly one; every multi-workspace read (`slack_channels`, `slack_search`, `slack_batch_history`, `slack_waiting`) tags each item with its `workspace` and lists what it couldn't read under `unavailable`. A workspace or channel under `unavailable` was not read: it is never quiet, never "all clear", and its channels are never "left".
 
 `bun "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" slack auth` stays a CLI command (interactive OAuth) that the operator runs from their own terminal, once per workspace, walked through by `/agentlayer:configure-skills` → Slack. The skill never shells out for reads.
 
@@ -131,7 +131,7 @@ Below 7, include them silently under their likeliest category.
 
 "What's happening with external channels in the last day":
 1. Read each workspace's map → its channels under **External**.
-2. **One `slack_batch_history` call per workspace**: `{ channels: [...], workspace, since: '24h' }`, so a name two workspaces share is never ambiguous. For big scans pass `outDir` (one JSON file per channel, named by channel id, and a summary back) and read the files. Looping `slack_history` re-resolves the channel list each time; keep it for single channels.
+2. **One `slack_batch_history` call per workspace**: `{ channels: [...], workspace, since: '24h' }`, so a name two workspaces share is never ambiguous. For big scans pass `outDir` (one JSON file per channel, named `<workspace>.<channel id>.json`, and a summary back) and read the files. Looping `slack_history` re-resolves the channel list each time; keep it for single channels.
 3. Filter for signal: drop acks (`👍`, `ty`, `ok`), drop bot posts unless they're an incident, deploy or alert, drop threads the operator already answered. Keep unanswered questions, errors, asks, decisions and blockers.
 4. Compose the brief by workspace, then by channel, most urgent first.
 
@@ -179,7 +179,7 @@ Channel names go in backticks with **no leading `#`**: Obsidian reads `#name` as
     Action: <…>
 ```
 
-Skip empty categories and quiet workspaces. Nothing actionable anywhere: `Slack — all clear (<window>, <N> channels in <W> workspaces scanned).`
+Skip empty categories and quiet workspaces (read, and nothing actionable). Name every workspace or channel under `unavailable` with its error, in one line at the end. Nothing actionable anywhere and nothing unavailable: `Slack — all clear (<window>, <N> channels in <W> workspaces scanned).`
 
 ## Anti-patterns
 

@@ -4,7 +4,7 @@
 
 Gives the agent read-only Slack through the `slack_*` MCP tools, in every workspace the operator signs in to: the `slack` skill's pulses, the attention queue's `Replies I owe` and `External threads waiting`, and sync's `🔔 Slack` block. Each operator authorizes their own Slack account with a **user token via PKCE OAuth**, once per workspace: the agent sees only the channels that account can see. No bot, no DM scope, no write scope. Reads run in the unsandboxed MCP server, which can read the deny-gated sign-ins; only each `auth` runs in a terminal.
 
-If `slack_whoami` already answers `connected: true`, the pack is set up: offer **Add another workspace** (below) or **Remove** instead of walking it again.
+If `slack_whoami` lists a workspace with `ok: true`, the pack is set up: offer **Add another workspace** (below) or **Remove** instead of walking it again. A row for `slack-tokens.json` is a sign-in from before 1.4.0: run `/agentlayer:upgrade`, which moves it, rather than signing in again.
 
 **(0) Find the Slack app's Client ID.** Read `AGENT_SLACK_CLIENT_ID` from `$SETTINGS_FILE` `env` (only that key). If it's set and not empty, a teammate or an earlier run already created the app: skip to (1). Otherwise ask with `AskUserQuestion`: **"Does your Slack workspace already have an app for the agent?"**, with the options *Yes, I have its Client ID* / *No, walk me through creating one* / *Skip Slack for now*.
 
