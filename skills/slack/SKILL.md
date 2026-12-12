@@ -42,11 +42,11 @@ Single-channel asks (`what happened in #team-eng today`, or a pasted channel lin
 
 Call `slack_whoami`. If it returns `connected: false` (never signed in), say `Run bun "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" slack auth from your terminal first (or /agentlayer:configure-skills → Slack)` and stop. Otherwise it lists each workspace: one with `ok: false` carries its error and the command to sign in again; name it in one line and carry on with the rest. An `EACCES`/`EPERM` deny-gate message means something shelled out to the CLI: use the `slack_*` tools instead.
 
-Then check the maps (below): a `slack-channels*.md` in `<HOME>/knowledge/concepts/` with no `slack_team` belongs to no workspace yet. With one workspace signed in, stamp it with that workspace's `team_id`; with several, ask which one with `AskUserQuestion` (the workspaces as options, plus *None, leave it*). Stamp means adding `slack_team: <team_id>` to its frontmatter and renaming it `slack-channels-<workspace>.md` if it isn't already.
+Then check the maps (below): a `slack-channels*.md` in `<HOME>/knowledge/concepts/` with no `slack_team` belongs to no workspace yet. With one workspace signed in, stamp it with that workspace's `team_id`; with several, ask which one with `AskUserQuestion` (the workspaces as options, plus *None, leave it*). Stamp means adding `slack_team: <team_id>` to its frontmatter; the file keeps its name.
 
 ## Source of truth: one map per workspace
 
-Each workspace has its own map, `<HOME>/knowledge/concepts/slack-channels-<workspace>.md`, which the operator curates. **The `slack_team` frontmatter is what ties a map to its workspace**; the file name is only a label, so a workspace renamed in Slack keeps its map.
+Each workspace has its own map in `<HOME>/knowledge/concepts/`, which the operator curates: a new one is `slack-channels-<workspace>.md`, and a home's first may still be `slack-channels.md`. **The `slack_team` frontmatter is what ties a map to its workspace**; the file name is only a label, so a workspace renamed in Slack keeps its map.
 
 ```markdown
 ---

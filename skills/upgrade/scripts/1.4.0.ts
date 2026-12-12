@@ -10,7 +10,7 @@
  * (`ledger/jobs.json`) and pending Run now requests become inbox events. A job an old tab may still be running refuses the
  * upgrade, changing nothing; `AGENT_UPGRADE_OPTIONS` may carry `pruneBackups: true`. Before any of that, a Codex home
  * still on the old default model (`gpt-6.2-sol`) moves to `gpt-6.3-astra`; any other model is the operator's and stays.
- * Last, the Slack sign-in and channel map become the first workspace's of many (`slack-workspaces.ts`).
+ * Last, the Slack sign-in and channel map become the first of many workspaces' (`slack-workspaces.ts`).
  *
  * Run by the upgrade skill via `run_upgrade`. Contract: prints a single-line JSON report as its LAST stdout line; exits
  * non-zero on failure.
@@ -695,7 +695,7 @@ const migrate = (): Report & { backup: string; codexModel: CodexModel } => {
 
 try {
   const report = migrate();
-  const slack = await migrateSlackWorkspaces();
+  const slack = migrateSlackWorkspaces();
   process.stdout.write(JSON.stringify({ ok: true, version: VERSION, home: HOME, ...report, slack }) + '\n');
 } catch (err) {
   const message = err instanceof Error ? err.message : String(err);

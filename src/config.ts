@@ -65,7 +65,7 @@ export function listSecretEntries(): SecretEntry[] {
   const slackDir = resolve(secretsRoot(), 'slack');
   const slack = existsSync(slackDir)
     ? readdirSync(slackDir)
-        .filter((name) => name.endsWith('.json'))
+        .filter((name) => /^T[A-Z0-9]+\.json$/.test(name))
         .sort()
         .map((name) => ({ name: `slack/${name.slice(0, -5)}`, present: true }))
     : [];

@@ -44,7 +44,6 @@ export interface SlackOAuthResponse {
     scope?: string;
     token_type?: string;
   };
-  team?: { id: string; name: string };
 }
 
 export interface SlackChannel {

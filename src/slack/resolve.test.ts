@@ -115,7 +115,7 @@ describe('one dead sign-in never hides the others', () => {
       ['T0REVOKED', false]
     ]);
     expect(workspaces[0]).toMatchObject({ user_id: 'UT0ACME', url: 'https://acme.slack.com/' });
-    expect(workspaces[2]?.error).toContain('slack auth --team=T0REVOKED');
+    expect(workspaces[2]).toMatchObject({ ok: false, error: expect.stringContaining('slack auth --team=T0REVOKED') });
   });
 
   test('a fan-out read returns what it could reach and names what it could not', async () => {

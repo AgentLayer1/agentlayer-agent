@@ -5,7 +5,7 @@
  * into the `<HOME>/.claude/settings.local.json` env block by the configure-skills Slack walk, and each sign-in keeps
  * the one that minted it.
  *
- * Channel categorisation lives in one map per workspace, `<HOME>/knowledge/concepts/slack-channels-<domain>.md`,
+ * Channel categorisation lives in one map per workspace, `<HOME>/knowledge/concepts/slack-channels*.md`,
  * keyed by its `slack_team` frontmatter: operator-curated markdown, read by the `slack` skill and by `channel-map.ts`,
  * never written by this code. The CLI exposes primitives only.
  */

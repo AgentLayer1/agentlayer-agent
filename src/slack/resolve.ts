@@ -6,9 +6,9 @@
 import type { AuthTestResponse } from './api';
 import * as slack from './client';
 import { readStore } from './store';
-import type { SlackChannel } from './types';
+import type { SlackRecord } from './types';
 
-/** A signed-in workspace, labelled from `auth.test`. */
+/** A signed-in workspace, labelled from `auth.test`, with its sign-in's facts (never its tokens). */
 export interface Workspace {
   /** Its Slack subdomain (`acme` for acme.slack.com): how every result names the workspace. */
   workspace: string;
@@ -17,11 +17,15 @@ export interface Workspace {
   url: string;
   user: string;
   user_id: string;
+  scope: string;
+  expires_at: string;
+  authed_at: string;
 }
 
-/** A workspace a read couldn't reach, and why. */
+/** A workspace a read couldn't reach, and why: by subdomain when known, else its team id or the file. */
 export interface Unavailable {
   workspace: string;
+  team_id?: string;
   error: string;
 }
 
@@ -38,7 +42,28 @@ export interface Ambiguous {
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-const domainOf = (url: string): string => new URL(url).hostname.split('.')[0] ?? url;
+export const domainOf = (url: string): string => new URL(url).hostname.split('.')[0] ?? url;
+
+/** Runs `work` on each item in parallel; an item that fails becomes `unavailable` instead of failing the rest. */
+const settle = async <T, R>(
+  items: readonly T[],
+  work: (item: T) => Promise<R>,
+  failedAs: (item: T) => Omit<Unavailable, 'error'>
+): Promise<{ results: Array<{ item: T; value: R }>; unavailable: Unavailable[] }> => {
+  const settled = await Promise.all(
+    items.map(async (item) => {
+      try {
+        return { ok: true as const, item, value: await work(item) };
+      } catch (error) {
+        return { ok: false as const, failed: { ...failedAs(item), error: messageOf(error) } };
+      }
+    })
+  );
+  return {
+    results: settled.flatMap((entry) => (entry.ok ? [{ item: entry.item, value: entry.value }] : [])),
+    unavailable: settled.flatMap((entry) => (entry.ok ? [] : [entry.failed]))
+  };
+};
 
 // Labels never change for a sign-in's lifetime in practice, so one auth.test per workspace per process; a failed one
 // isn't kept, so the next read retries.
@@ -57,8 +82,20 @@ const identify = (team: string): Promise<AuthTestResponse> => {
   return pending;
 };
 
-const matches = (workspace: Workspace, filter: string): boolean =>
-  [workspace.workspace, workspace.team_id, workspace.team].some((label) => label.toLowerCase() === filter.toLowerCase());
+const toWorkspace = (record: SlackRecord, identity: AuthTestResponse): Workspace => ({
+  workspace: domainOf(identity.url),
+  team_id: record.team_id,
+  team: identity.team,
+  url: identity.url,
+  user: identity.user,
+  user_id: record.user_id,
+  scope: record.scope,
+  expires_at: new Date(record.expires_at * 1000).toISOString(),
+  authed_at: record.authed_at
+});
+
+const matches = (filter: string, ...labels: Array<string | undefined>): boolean =>
+  labels.some((label) => label?.toLowerCase() === filter.toLowerCase());
 
 /**
  * Every signed-in workspace that answers, in team-id order, narrowed to `filter` (a subdomain, team id or name) when
@@ -66,44 +103,31 @@ const matches = (workspace: Workspace, filter: string): boolean =>
  */
 export const signedIn = async (filter?: string): Promise<{ workspaces: Workspace[]; unavailable: Unavailable[] }> => {
   const { records, broken } = readStore();
-  const settled = await Promise.all(
-    records.map(async (record) => {
-      try {
-        const identity = await identify(record.team_id);
-        return {
-          ok: true as const,
-          workspace: {
-            workspace: domainOf(identity.url),
-            team_id: record.team_id,
-            team: identity.team,
-            url: identity.url,
-            user: identity.user,
-            user_id: record.user_id
-          }
-        };
-      } catch (error) {
-        return { ok: false as const, failed: { workspace: record.team_id, error: messageOf(error) } };
-      }
-    })
+  const { results, unavailable: failed } = await settle(
+    records,
+    async (record) => toWorkspace(record, await identify(record.team_id)),
+    (record) => ({ workspace: record.team_id, team_id: record.team_id })
   );
-  const workspaces = settled.flatMap((entry) => (entry.ok ? [entry.workspace] : []));
-  const unavailable = [
-    ...settled.flatMap((entry) => (entry.ok ? [] : [entry.failed])),
-    ...broken.map(({ file, error }) => ({ workspace: file, error }))
-  ];
+  const workspaces = results.map(({ value }) => value);
+  const unavailable: Unavailable[] = [...failed, ...broken.map(({ file, error }) => ({ workspace: file, error }))];
   if (!filter) {
     return { workspaces, unavailable };
   }
-  const picked = workspaces.filter((workspace) => matches(workspace, filter));
-  const pickedFailed = unavailable.filter((entry) => entry.workspace.toLowerCase() === filter.toLowerCase());
+  const picked = workspaces.filter((each) => matches(filter, each.workspace, each.team_id, each.team));
+  const pickedFailed = unavailable.filter((each) => matches(filter, each.workspace, each.team_id));
   if (picked.length === 0 && pickedFailed.length === 0) {
-    const known = [...workspaces.map((workspace) => workspace.workspace), ...unavailable.map((entry) => entry.workspace)];
+    const known = [...workspaces, ...unavailable].map((each) => each.workspace);
     throw new Error(
       `No signed-in Slack workspace matches "${filter}". Signed in: ${known.length ? known.join(', ') : 'none'}.`
     );
   }
   return { workspaces: picked, unavailable: pickedFailed };
 };
+
+const unreachable = (workspace: Workspace): Omit<Unavailable, 'error'> => ({
+  workspace: workspace.workspace,
+  team_id: workspace.team_id
+});
 
 /**
  * Runs `work` in each workspace `filter` reaches. A workspace whose read fails lands in `unavailable` beside the
@@ -114,18 +138,10 @@ export const eachWorkspace = async <T>(
   work: (workspace: Workspace) => Promise<T>
 ): Promise<{ results: Array<{ workspace: Workspace; value: T }>; unavailable: Unavailable[] }> => {
   const { workspaces, unavailable } = await signedIn(filter);
-  const settled = await Promise.all(
-    workspaces.map(async (workspace) => {
-      try {
-        return { ok: true as const, workspace, value: await work(workspace) };
-      } catch (error) {
-        return { ok: false as const, failed: { workspace: workspace.workspace, error: messageOf(error) } };
-      }
-    })
-  );
+  const settled = await settle(workspaces, work, unreachable);
   return {
-    results: settled.flatMap((entry) => (entry.ok ? [{ workspace: entry.workspace, value: entry.value }] : [])),
-    unavailable: [...unavailable, ...settled.flatMap((entry) => (entry.ok ? [] : [entry.failed]))]
+    results: settled.results.map(({ item, value }) => ({ workspace: item, value })),
+    unavailable: [...unavailable, ...settled.unavailable]
   };
 };
 
@@ -157,15 +173,17 @@ export const parseSlackUrl = (input: string): SlackLink | undefined => {
   if (!archive) {
     return undefined;
   }
-  const domain = url.hostname === 'app.slack.com' ? undefined : url.hostname.split('.')[0];
   // Permalinks drop the decimal: p1767225600000100 → 1767225600.000100.
   const messageTs = archive[2] ? `${archive[2].slice(0, -6)}.${archive[2].slice(-6)}` : undefined;
   return {
-    ...(domain ? { domain } : {}),
+    ...(url.hostname === 'app.slack.com' ? {} : { domain: domainOf(url.href) }),
     channel: archive[1],
     ...(messageTs ? { thread_ts: url.searchParams.get('thread_ts') ?? messageTs } : {})
   };
 };
+
+/** A channel link, id or `#name` as the id or name a membership lists. */
+export const channelKey = (ref: string): string => parseSlackUrl(ref)?.channel ?? ref.trim().replace(/^#/, '');
 
 const CHANNEL_ID = /^[CG][A-Z0-9]+$/;
 
@@ -179,67 +197,44 @@ const probe = async (workspaces: readonly Workspace[], id: string): Promise<Targ
 };
 
 /**
- * Resolves channel references (a link, an id, or a `#name`) to the workspace each lives in. A link's workspace is the
- * one its host or team names; one that names no signed-in workspace (a renamed one) is probed like a bare id, and a
- * channel two workspaces share (Slack Connect) is the first's, in team-id order.
+ * Resolves channel references (a link, an id, or a `#name`) to the workspace each lives in. A link or id is probed with
+ * `conversations.info`, first in the workspace a link's host or team names (one that names none, as after a rename,
+ * looks everywhere), and a channel two workspaces share (Slack Connect) is the first's, in team-id order. A name is
+ * looked up in each workspace's membership, listed only when some reference is a name; one two workspaces have is
+ * ambiguous.
  */
 export const resolveChannels = async (
   refs: readonly string[],
   filter?: string
 ): Promise<{ targets: Target[]; missing: string[]; ambiguous: Ambiguous[]; unavailable: Unavailable[] }> => {
   const { workspaces, unavailable } = await signedIn(filter);
-  const memberships = new Map<string, Promise<SlackChannel[]>>();
-  const membershipOf = (workspace: Workspace): Promise<SlackChannel[]> => {
-    const listed = memberships.get(workspace.team_id) ?? slack.listChannels(workspace.team_id).catch(() => []);
-    memberships.set(workspace.team_id, listed);
-    return listed;
+  const cleaned = refs.map((ref) => ref.trim()).filter(Boolean);
+  const listed = cleaned.some((ref) => !CHANNEL_ID.test(channelKey(ref)))
+    ? await settle(workspaces, (workspace) => slack.listChannels(workspace.team_id), unreachable)
+    : { results: [], unavailable: [] };
+
+  const resolveOne = async (ref: string): Promise<Target | Ambiguous | undefined> => {
+    const key = channelKey(ref);
+    if (CHANNEL_ID.test(key)) {
+      const link = parseSlackUrl(ref);
+      const named = workspaces.filter((each) => each.workspace === link?.domain || each.team_id === link?.team);
+      return probe(named.length ? named : workspaces, key);
+    }
+    const found = listed.results.flatMap(({ item, value }) => {
+      const channel = value.find((each) => each.name === key);
+      return channel ? [{ workspace: item, id: channel.id, name: channel.name }] : [];
+    });
+    return found.length > 1
+      ? { channel: ref, workspaces: found.map(({ workspace }) => workspace.workspace) }
+      : found[0];
   };
 
-  const resolved = await Promise.all(
-    refs
-      .map((ref) => ref.trim())
-      .filter(Boolean)
-      .map(async (ref) => {
-        const link = parseSlackUrl(ref);
-        const bare = ref.replace(/^#/, '');
-        const id = link?.channel ?? (CHANNEL_ID.test(bare) ? bare : undefined);
-        if (id) {
-          const named = workspaces.filter(
-            (workspace) => workspace.workspace === link?.domain || workspace.team_id === link?.team
-          );
-          const target = await probe(named.length ? named : workspaces, id);
-          return target ? { ref, target } : { ref, missing: true as const };
-        }
-        const having = await Promise.all(
-          workspaces.map(async (workspace) => ({
-            workspace,
-            channel: (await membershipOf(workspace)).find((channel) => channel.name === bare)
-          }))
-        );
-        const found = having.flatMap(({ workspace, channel }) => (channel ? [{ workspace, channel }] : []));
-        if (found.length > 1) {
-          return { ref, ambiguous: found.map(({ workspace }) => workspace.workspace) };
-        }
-        const [only] = found;
-        return only
-          ? { ref, target: { workspace: only.workspace, id: only.channel.id, name: only.channel.name } }
-          : { ref, missing: true as const };
-      })
-  );
-
-  const targets = resolved.flatMap((entry) => ('target' in entry && entry.target ? [entry.target] : []));
+  const outcomes = await Promise.all(cleaned.map(resolveOne));
   return {
-    targets: targets.filter(
-      (target, index) =>
-        targets.findIndex(
-          (other) => other.id === target.id && other.workspace.team_id === target.workspace.team_id
-        ) === index
-    ),
-    missing: resolved.flatMap((entry) => ('missing' in entry ? [entry.ref] : [])),
-    ambiguous: resolved.flatMap((entry) =>
-      'ambiguous' in entry && entry.ambiguous ? [{ channel: entry.ref, workspaces: entry.ambiguous }] : []
-    ),
-    unavailable
+    targets: outcomes.flatMap((outcome) => (outcome && 'id' in outcome ? [outcome] : [])),
+    missing: cleaned.flatMap((ref, index) => (outcomes[index] ? [] : [ref])),
+    ambiguous: outcomes.flatMap((outcome) => (outcome && 'workspaces' in outcome ? [outcome] : [])),
+    unavailable: [...unavailable, ...listed.unavailable]
   };
 };
 

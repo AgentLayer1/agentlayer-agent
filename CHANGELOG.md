@@ -109,8 +109,8 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 ### Changed
 - `slack_whoami` lists every signed-in workspace, each `ok` or with its `error`, and
   `slack_waiting` checks each workspace's own map's External sections by itself, with `unmapped`
-  per workspace. Channel maps are `concepts/slack-channels-<workspace>.md`, tied to their
-  workspace by `slack_team` in their frontmatter.
+  per workspace. Each workspace has its own channel map, tied to it by `slack_team` in its
+  frontmatter; a new one is `concepts/slack-channels-<workspace>.md`.
 - `.state/` has four drawers: `ledger/` (job history, proposals, notes, notices; tracked in the
   home's history), `inbox/`, `cache/` (rebuilt any time) and `live/` (what matters while
   something runs or waits). The upgrade moves every home.
@@ -145,9 +145,10 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   job a 1.3 tab may still be running makes it wait, naming the time. First, a Codex home whose
   `.codex/config.toml` sets `model = "gpt-6.2-sol"` moves to `gpt-6.3-astra`; any other model,
   and a home with no Codex config, is left as it is. Last, a Slack sign-in moves to its
-  workspace's own file and `slack-channels.md` becomes that workspace's map, its links following;
-  a sign-in it can't move is removed, and the report gives the `slack auth` command to sign in
-  again. Slack reads nothing in the old format, so until this runs, Slack reads as not connected.
+  workspace's own file and `slack-channels.md` is stamped with that workspace's `slack_team`,
+  keeping its name; a sign-in it can't move is removed, and the report gives the `slack auth`
+  command to sign in again. Slack reads nothing in the old format, so until this runs, Slack
+  reads as not connected.
 - `template/AGENTS.md: mandatory` — the Knowledge Structure's `.state/` line, and the Session
   Rules section removed.
 - `template/SOUL.md: optional` — "Figure it out" adds trying things; "Stay humble about access"

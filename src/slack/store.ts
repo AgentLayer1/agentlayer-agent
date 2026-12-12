@@ -11,7 +11,7 @@ import type { SlackRecord } from './types';
 
 const STRINGS = ['team_id', 'user_id', 'client_id', 'access_token', 'refresh_token', 'scope', 'authed_at'] as const;
 
-const parseRecord = (data: unknown): SlackRecord | undefined =>
+export const parseRecord = (data: unknown): SlackRecord | undefined =>
   isRecord(data) &&
   STRINGS.every((key) => typeof data[key] === 'string' && data[key] !== '') &&
   typeof data.expires_at === 'number'

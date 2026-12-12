@@ -101,15 +101,8 @@ export const tools: ToolDef[] = [
     handler: async (args) => {
       const batch = await getBatchHistory(args);
       if (args.outDir) {
-        const written = await writeBatchDir(batch, args.outDir, 'json');
-        return {
-          requested: batch.requested,
-          resolved: batch.resolved,
-          missing: batch.missing,
-          ambiguous: batch.ambiguous,
-          unavailable: batch.unavailable,
-          written
-        };
+        const { channels, ...summary } = batch;
+        return { ...summary, written: await writeBatchDir(channels, args.outDir, 'json') };
       }
       return fromSlack('batch_history', batch);
     }
@@ -117,13 +110,13 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'slack_waiting',
     description:
-      "What Slack is waiting on, read-only, in every signed-in workspace (or the one named), each judged by its own team and operator: `external`, threads whose last word is from outside that workspace (another organization in a shared channel, or a guest) and has waited at least `after` minutes with no reply or reaction from the workspace; `mentions`, mentions of the operator they haven't replied to in that time; and `unmapped`, per workspace, the channels the operator is in that the workspace's channel map (knowledge/concepts/slack-channels-<domain>.md, matched by its `slack_team` frontmatter) doesn't list (null when it has no map yet). Without `channels`, each workspace checks the channels under its own map's External sections. Every item carries its `workspace`; a bot's post, an auto-acknowledgement included, doesn't count as a reply, and a thread is never in both lists. Returns channel, author, wait and a link, never message text, so it's safe unattended; open a thread with slack_thread when its content matters.",
+      "What Slack is waiting on, read-only, in every signed-in workspace (or the one named), each judged by its own team and operator: `external`, threads whose last word is from outside that workspace (another organization in a shared channel, or a guest) and has waited at least `after` minutes with no reply or reaction from the workspace; `mentions`, mentions of the operator they haven't replied to in that time; and `unmapped`, per workspace, the channels the operator is in that the workspace's channel map (knowledge/concepts/slack-channels*.md, matched by its `slack_team` frontmatter) doesn't list (null when it has no map yet). Without `channels`, each workspace checks the channels under its own map's External sections. Every item carries its `workspace`; a bot's post, an auto-acknowledgement included, doesn't count as a reply, and a thread is never in both lists. Returns channel, author, wait and a link, never message text, so it's safe unattended; open a thread with slack_thread when its content matters.",
     inputSchema: {
       channels: z
         .array(z.string().min(1))
         .optional()
         .describe(
-          "External channels to check instead of each map's External sections (links, ids or #names), each in the workspace it lives in."
+          "External channels to check instead of each map's External sections (links, ids or #names), each checked in whichever workspace has it."
         ),
       workspace: WORKSPACE,
       since: SINCE.optional().describe('How far back to look for threads and mentions. Default 7d.'),

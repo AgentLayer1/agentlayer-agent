@@ -20,9 +20,9 @@ import {
   signedIn,
   type Ambiguous,
   type Target,
-  type Unavailable
+  type Unavailable,
+  type Workspace
 } from './resolve';
-import { readStore } from './store';
 import type { FormattedMessage, SlackChannel, SlackUser } from './types';
 
 const SECONDS_PER_UNIT: Record<string, number> = { h: 3600, d: 86400, w: 604800, m: 2592000 };
@@ -140,25 +140,18 @@ export async function getBatchHistory(opts: {
       messages: await slack.history(target.workspace.team_id, target.id, { oldest, limit })
     }))
   );
-  const teams = [...new Set(targets.map((target) => target.workspace.team_id))];
-  const users = new Map(
-    await Promise.all(
-      teams.map(
-        async (team) =>
-          [
-            team,
-            await buildUserCache(
-              team,
-              histories
-                .filter((entry) => entry.target.workspace.team_id === team)
-                .flatMap((entry) => entry.messages.flatMap((message) => (message.user ? [message.user] : [])))
-            )
-          ] as const
+  // One user lookup per workspace for the whole batch, not one per channel.
+  const usersIn = new Map(
+    [...Map.groupBy(histories, ({ target }) => target.workspace.team_id)].map(([team, group]) => [
+      team,
+      buildUserCache(
+        team,
+        group.flatMap(({ messages }) => messages.flatMap((message) => (message.user ? [message.user] : [])))
       )
-    )
+    ])
   );
   const channels = await Promise.all(
-    histories.map((entry) => hydrate(entry.target, entry.messages, users.get(entry.target.workspace.team_id)))
+    histories.map(async ({ target, messages }) => hydrate(target, messages, await usersIn.get(target.workspace.team_id)))
   );
   return {
     requested: targets.length + missing.length + ambiguous.length,
@@ -191,12 +184,10 @@ export async function searchSlack(opts: { query: string; in?: string; since?: st
   };
 }
 
-export type WorkspaceChannel = SlackChannel & { workspace: string };
-
 /** The channels the operator is a member of, in every workspace (or the one named), sorted by workspace then name. */
 export async function getChannels(
   workspace?: string
-): Promise<{ channels: WorkspaceChannel[]; unavailable: Unavailable[] }> {
+): Promise<{ channels: Array<SlackChannel & { workspace: string }>; unavailable: Unavailable[] }> {
   const { results, unavailable } = await eachWorkspace(workspace, (each) => slack.listChannels(each.team_id));
   return {
     channels: results.flatMap(({ workspace: each, value }) =>
@@ -209,19 +200,7 @@ export async function getChannels(
   };
 }
 
-export interface WhoamiWorkspace {
-  workspace: string;
-  team_id: string;
-  ok: boolean;
-  team?: string;
-  url?: string;
-  user?: string;
-  user_id?: string;
-  scope?: string;
-  expires_at?: string;
-  authed_at?: string;
-  error?: string;
-}
+type WhoamiWorkspace = (Workspace & { ok: true }) | { ok: false; workspace: string; error: string };
 
 /**
  * `connected: false` means this agent was never signed in to Slack, so callers can skip Slack quietly. Otherwise each
@@ -231,36 +210,21 @@ export interface WhoamiWorkspace {
 export type Whoami = { connected: true; workspaces: WhoamiWorkspace[] } | { connected: false; hint: string };
 
 export async function getWhoami(workspace?: string): Promise<Whoami> {
-  const { records, broken } = readStore();
-  if (records.length === 0 && broken.length === 0) {
+  const { workspaces, unavailable } = await signedIn(workspace);
+  if (workspaces.length === 0 && unavailable.length === 0) {
     return { connected: false, hint: `No Slack sign-in yet. Run \`${authCommand()}\` from your own terminal.` };
   }
-  const { workspaces, unavailable } = await signedIn(workspace);
-  const byTeam = new Map(records.map((record) => [record.team_id, record]));
   return {
     connected: true,
     workspaces: [
-      ...workspaces.map((each) => {
-        const record = byTeam.get(each.team_id);
-        return {
-          ok: true,
+      ...workspaces.map((each): WhoamiWorkspace => ({ ok: true, ...each })),
+      ...unavailable.map(
+        (each): WhoamiWorkspace => ({
+          ok: false,
           workspace: each.workspace,
-          team_id: each.team_id,
-          team: each.team,
-          url: each.url,
-          user: each.user,
-          user_id: each.user_id,
-          scope: record?.scope,
-          expires_at: record ? new Date(record.expires_at * 1000).toISOString() : undefined,
-          authed_at: record?.authed_at
-        };
-      }),
-      ...unavailable.map((each) => ({
-        ok: false,
-        workspace: each.workspace,
-        team_id: each.workspace,
-        error: `${each.error} Sign in again with \`${authCommand(byTeam.has(each.workspace) ? each.workspace : undefined)}\`.`
-      }))
+          error: `${each.error} Sign in again with \`${authCommand(each.team_id)}\`.`
+        })
+      )
     ]
   };
 }
@@ -284,11 +248,15 @@ export async function writeHistoryFile(history: ChannelHistory, path: string, fo
  * Write each channel of a batch to its own file in `dir`, named by channel id (names repeat across workspaces; ids
  * don't), so a big multi-channel scan returns a small summary instead of megabytes of messages.
  */
-export async function writeBatchDir(batch: BatchHistory, dir: string, format: Format): Promise<WrittenFile[]> {
+export async function writeBatchDir(
+  channels: readonly ChannelHistory[],
+  dir: string,
+  format: Format
+): Promise<WrittenFile[]> {
   await mkdir(dir, { recursive: true });
   const ext = format === 'markdown' ? 'md' : 'json';
   return Promise.all(
-    batch.channels.map(async (channel) => {
+    channels.map(async (channel) => {
       const file = join(dir, `${channel.channel_id}.${ext}`);
       const content =
         format === 'markdown'

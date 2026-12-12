@@ -8,8 +8,8 @@ import { externalIn, listedIn, mapFor, unmappedChannels } from './channel-map';
 import * as slack from './client';
 import { resolveUserDisplay, tsToIso } from './format';
 import { buildUserCache, parseSince } from './operations';
-import { eachWorkspace, parseSlackUrl, resolveChannels, type Ambiguous, type Target, type Unavailable, type Workspace } from './resolve';
-import type { SlackChannel, SlackMessage, SlackUser } from './types';
+import { channelKey, eachWorkspace, parseSlackUrl, type Unavailable, type Workspace } from './resolve';
+import type { SlackMessage, SlackUser } from './types';
 
 const CONCURRENCY = 5;
 const HISTORY_LIMIT = 200;
@@ -66,6 +66,19 @@ const threadKey = (channelId: string, threadTs: string): string => `${channelId}
 
 const byLongestWait = (left: Waiting, right: Waiting): number => right.minutes - left.minutes;
 
+/** Each thread once, the first occurrence kept. */
+const uniqueThreads = <T extends Waiting>(items: readonly T[]): T[] => {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = threadKey(item.channel_id, item.thread_ts);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+};
+
 const toWaiting = (thread: Thread, message: SlackMessage, url: string, judge: Judge): Waiting => ({
   channel: thread.channelName,
   channel_id: thread.channelId,
@@ -110,10 +123,7 @@ export const owedMentions = (mentions: readonly Mention[], me: string, judge: Ju
     )
     .filter((item) => item.minutes >= judge.after)
     .sort(byLongestWait);
-  return owed.filter(
-    (item, index) =>
-      owed.findIndex((other) => other.channel_id === item.channel_id && other.thread_ts === item.thread_ts) === index
-  );
+  return uniqueThreads(owed);
 };
 
 export const permalink =
@@ -149,22 +159,13 @@ interface WorkspaceWaiting {
   more: boolean;
 }
 
-/** The map's names and ids, matched against the operator's channels in one workspace. */
-const inMembership = (
-  membership: readonly SlackChannel[],
-  names: readonly string[]
-): { resolved: Array<{ id: string; name: string }>; missing: string[] } => ({
-  resolved: membership.filter((channel) => names.includes(channel.name) || names.includes(channel.id)),
-  missing: names.filter((name) => !membership.some((channel) => channel.name === name || channel.id === name))
-});
-
 /**
- * What is waiting in one workspace, judged by its own team and operator. `channels` are the threads to check there;
- * undefined means the External sections of the workspace's own map.
+ * What is waiting in one workspace, judged by its own team and operator. `channels` (names or ids) are the threads to
+ * check there; undefined means the External sections of the workspace's own map. `missing` is those it isn't in.
  */
 const waitingIn = async (
   workspace: Workspace,
-  channels: readonly Target[] | undefined,
+  channels: readonly string[] | undefined,
   window: { oldest: number; after: number; now: number }
 ): Promise<WorkspaceWaiting> => {
   const { oldest, after, now } = window;
@@ -184,9 +185,9 @@ const waitingIn = async (
   const searching = slack.searchMessages(team, `<@${workspace.user_id}> after:${sinceDay}`, SEARCH_LIMIT);
   const membership = await slack.listChannels(team);
   const map = mapFor(team);
-  const { resolved, missing } = channels
-    ? { resolved: channels.map(({ id, name }) => ({ id, name })), missing: [] }
-    : inMembership(membership, map ? externalIn(map) : []);
+  const wanted = channels ?? (map ? externalIn(map) : []);
+  const resolved = membership.filter((channel) => wanted.includes(channel.name) || wanted.includes(channel.id));
+  const missing = wanted.filter((name) => !resolved.some((channel) => channel.name === name || channel.id === name));
 
   const histories = await inChunks(resolved, CONCURRENCY, async (channel) => ({
     channel,
@@ -276,16 +277,9 @@ const waitingIn = async (
 
 type Tagged = Waiting & { workspace: string };
 
-/** Each thread once: a Slack Connect channel shows the same thread in two workspaces, and the first, in team order, keeps it. */
-const once = (items: readonly Tagged[]): Tagged[] =>
-  items.filter(
-    (item, index) =>
-      items.findIndex((other) => other.channel_id === item.channel_id && other.thread_ts === item.thread_ts) === index
-  );
-
 /**
  * What is waiting across every signed-in workspace (or the one named). With `channels`, those are the external
- * threads checked, each in the workspace it lives in; without, each workspace checks its own map's External sections.
+ * threads checked, in whichever workspace has each; without, each workspace checks its own map's External sections.
  */
 export async function getWaiting(opts: {
   channels?: string[];
@@ -297,8 +291,8 @@ export async function getWaiting(opts: {
   after: number;
   external: Tagged[];
   mentions: Tagged[];
+  /** Channels asked for that no workspace has, or that a workspace's map lists and the operator left. */
   missing: string[];
-  ambiguous: Ambiguous[];
   unreadable: string[];
   /** Per workspace, the channels the operator is in that its map doesn't list; null when it has no map yet. */
   unmapped: Record<string, string[] | null>;
@@ -307,16 +301,13 @@ export async function getWaiting(opts: {
   unavailable: Unavailable[];
 }> {
   const window = { now: Date.now(), after: opts.after ?? 60, oldest: parseSince(opts.since ?? '7d') ?? 0 };
-  const named = opts.channels?.length ? await resolveChannels(opts.channels, opts.workspace) : undefined;
+  const asked = opts.channels?.length ? opts.channels.map(channelKey) : undefined;
   const { results, unavailable } = await eachWorkspace(opts.workspace, (workspace) =>
-    waitingIn(
-      workspace,
-      named?.targets.filter((target) => target.workspace.team_id === workspace.team_id),
-      window
-    )
+    waitingIn(workspace, asked, window)
   );
+  // A Slack Connect channel shows the same thread in two workspaces; the first, in team order, keeps it.
   const tagged = (pick: (value: WorkspaceWaiting) => Waiting[]): Tagged[] =>
-    once(
+    uniqueThreads(
       results.flatMap(({ workspace, value }) => pick(value).map((item) => ({ workspace: workspace.workspace, ...item })))
     ).sort(byLongestWait);
   return {
@@ -324,13 +315,12 @@ export async function getWaiting(opts: {
     after: window.after,
     external: tagged((value) => value.external),
     mentions: tagged((value) => value.mentions),
-    missing: [...(named?.missing ?? []), ...results.flatMap(({ value }) => value.missing)],
-    ambiguous: named?.ambiguous ?? [],
+    missing: asked
+      ? asked.filter((name) => results.every(({ value }) => value.missing.includes(name)))
+      : results.flatMap(({ value }) => value.missing),
     unreadable: results.flatMap(({ value }) => value.unreadable),
     unmapped: Object.fromEntries(results.map(({ workspace, value }) => [workspace.workspace, value.unmapped])),
     more: results.some(({ value }) => value.more),
-    unavailable: [...(named?.unavailable ?? []), ...unavailable].filter(
-      (entry, index, all) => all.findIndex((other) => other.workspace === entry.workspace) === index
-    )
+    unavailable
   };
 }

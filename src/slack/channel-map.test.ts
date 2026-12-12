@@ -57,14 +57,13 @@ describe('a map and its workspace', () => {
   test('the frontmatter names the team, and every External section counts', () => {
     expect(teamOf(MAP)).toBe('T0ACME');
     expect(teamOf('# no frontmatter\n')).toBeUndefined();
-    const map = { file: 'concepts/x.md', sections: parseSections(MAP) };
-    expect(externalIn(map)).toEqual(['ext-acme', 'ext-globex', 'ext-initech', 'cust-umbrella']);
+    expect(externalIn(parseSections(MAP))).toEqual(['ext-acme', 'ext-globex', 'ext-initech', 'cust-umbrella']);
   });
 
   test("a workspace's map is the one that names its team, whatever the file is called; an unstamped one is no one's", () => {
     write('slack-channels-old-name.md', MAP);
-    write('slack-channels.md', MAP.replace('slack_team: T0ACME\n', ''));
-    expect(mapFor('T0ACME')?.file).toBe('concepts/slack-channels-old-name.md');
+    write('slack-channels.md', MAP.replace('slack_team: T0ACME\n', '').replace('ext-acme', 'not-acme'));
+    expect(listedIn(mapFor('T0ACME') ?? new Map()).has('ext-acme')).toBe(true);
     expect(mapFor('T0GLOBEX')).toBeUndefined();
   });
 
@@ -75,7 +74,7 @@ describe('a map and its workspace', () => {
       { id: 'C0TEAMID', name: 'team-ops' },
       { id: 'C3', name: 'announcements' }
     ];
-    expect(unmappedChannels(membership, listedIn({ file: '', sections: parseSections(MAP) }))).toEqual([
+    expect(unmappedChannels(membership, listedIn(parseSections(MAP)))).toEqual([
       'announcements',
       'ext-umbrella'
     ]);

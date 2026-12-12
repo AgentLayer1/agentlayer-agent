@@ -15,7 +15,7 @@
  * or read DMs (token scope also excludes DM and write capabilities).
  *
  * Categorisation is intentionally NOT here — it lives as operator-curated markdown, one map per workspace at
- * `<HOME>/knowledge/concepts/slack-channels-<domain>.md`, read by the `slack` skill. The CLI exposes primitives only;
+ * `<HOME>/knowledge/concepts/slack-channels*.md`, read by the `slack` skill. The CLI exposes primitives only;
  * multi-channel composition happens in the skill.
  */
 import { log as baseLog } from '@/shared/log';
@@ -31,6 +31,7 @@ import {
   writeHistoryFile
 } from './operations';
 import { runAuthFlow } from './oauth';
+import { domainOf } from './resolve';
 import { CLI_COMMAND, pluginName } from '@/shared/naming';
 
 const log = baseLog.slack.with('cli');
@@ -80,7 +81,7 @@ Global flags:
                           for large multi-channel scans — a full batch can exceed a
                           tool's stdout buffer and truncate.
 
-Categorisation lives in one map per workspace, <HOME>/knowledge/concepts/slack-channels-<domain>.md,
+Categorisation lives in one map per workspace, <HOME>/knowledge/concepts/slack-channels*.md,
 operator-curated markdown read by the /${pluginName()}:slack skill for multi-channel composition.
 
 Setup:
@@ -93,7 +94,7 @@ async function cmdAuth(args: string[]): Promise<void> {
   out(
     {
       ok: true,
-      workspace: new URL(identity.url).hostname.split('.')[0],
+      workspace: domainOf(identity.url),
       team: identity.team,
       team_id: record.team_id,
       user: identity.user,
@@ -191,16 +192,10 @@ async function cmdBatchHistory(args: string[], format: Format): Promise<void> {
   // pass --out and then read the per-channel files.
   const outDir = parseFlag(args, 'out');
   if (outDir) {
-    const written = await writeBatchDir(batch, outDir, format);
+    const { channels, ...summary } = batch;
+    const written = await writeBatchDir(channels, outDir, format);
     out(
-      {
-        requested: batch.requested,
-        resolved: batch.resolved,
-        missing: batch.missing,
-        ambiguous: batch.ambiguous,
-        unavailable: batch.unavailable,
-        written
-      },
+      { ...summary, written },
       format,
       () =>
         [

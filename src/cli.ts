@@ -182,7 +182,7 @@ Slack commands (read-only; per-operator OAuth, any number of workspaces):
   slack search <query> [--in=<channel>] [--since=7d]
 
   A <channel> is a link, an id or a #name; --workspace=<subdomain|team id|name> narrows any read to one workspace.
-  Categorisation lives in one map per workspace, <HOME>/knowledge/concepts/slack-channels-<domain>.md — read by
+  Categorisation lives in one map per workspace, <HOME>/knowledge/concepts/slack-channels*.md — read by
   the /${PLUGIN}:slack skill for multi-channel composition.
 
 Compile commands:
