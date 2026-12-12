@@ -93,6 +93,21 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   open pull requests, and `worktrees`, for finished worktrees nobody is using.
 - A full sync feeds the inbox: what it found and you didn't take in its closing questions waits as
   a card, and a finished sync raises `sync.completed`, so a job can run after it with `on:`.
+- The `orchestrator` skill: every session of the home, on every host, in one view grouped Needs
+  you, Working, Review before closing and Quieter, with facts from each one's transcript, live
+  state and own worktree, never a verdict. On your yes it tells your open Claude Code sessions
+  something, with one approval for the exact text and recipients, or brings your pull requests up
+  to date with their base. `sessions roster [--json] [--hours N] [--all]` is the same view from
+  the CLI, read on this machine with no network.
+- `github_pr_update_branch` merges a PR's base into its branch on GitHub, as its Update branch
+  button does, only at the head you previewed. It asks every time, refuses a fork's branch, a
+  conflict or a head that moved, and reports updated, pending or refused. `github_pr_view` now says
+  how far an open PR is behind its base, and `github_pr_list` returns the head commit, the base,
+  the fork flag and the merge state.
+- The cmux sidebar's buttons run in the agent's console, `cmux console`: one plain tab per home
+  that runs only Start, Later, Dismiss, Run now, Pause and Resume, on an exact id or job name. The
+  first tap opens it in the background, focus stays where it was, and what each tap came to shows
+  under its card for ten minutes, a failure in orange.
 - `github_review_draft` drafts comments and replies into your pending GitHub review, which nobody
   sees until you submit. The PR playbooks end on one question (draft, commit, or paste), with
   `--draft`, `--commit` and `--unattended` for a run nobody watches.
@@ -119,7 +134,11 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - Every read-modify-write of the proposals deck, notes, notices and cadence takes a lock, so two
   sessions never lose each other's change.
 - Run now starts a job even when it has used its own runs for the day (the home's daily cap still
-  holds), and a sidebar tap says where it went. A running job offers no Run now.
+  holds), and a sidebar tap says what it came to. A running job offers no Run now.
+- A sidebar tap no longer types into a Claude Code tab, the runner's or any other, and the runner's
+  tab is listed in the Manager like any session. The heartbeat counts your own prompts in the
+  runner's tab as you being around, so working only there keeps the brain refresh and `tasks`
+  running.
 - A card's buttons take the card's colour. A job on duty is blue, a running one green, one that
   needs you red.
 - Taking on a responsibility ends its pilot on a question with choices: save it as a pilot, change

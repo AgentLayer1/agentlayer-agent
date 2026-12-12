@@ -142,6 +142,8 @@ The home is the agent's identity and the host is replaceable. One harness-neutra
 ## Sessions and the brain
 
 - **Join on identities that survive reboots and resumes:** the session id, and a host's panel UUID. Never use recyclable keys: tty names, surface numbers, title glyphs, or a verdict that outlives its evidence. Prefer the host's structured records to rebuilding state from transcripts.
+- **The roster states facts, never verdicts.** `sessions roster` (`src/sessions/roster.ts`) joins each host's transcripts (`scanSessions`) to the home's live files by host and session id, keeps a live session with no transcript yet, and counts the files it couldn't read. Its git facts come from a session's own worktree, read once per repository through `listWorktrees`; a main checkout's edits belong to no one session, so they never become a row's fact. It reaches no network, so the heartbeat's `--brief` read stays free of git and GitHub. The radar and the roster share one session summary (`src/sessions/info.ts`).
+- **Another Claude session is addressed by its title, not its id.** `ListAgents` lists every home's sessions by title with a ref that isn't the session id, so the orchestrator's Tell sends only to a session open in this home whose title is listed exactly once.
 - **Capture is lossless, compile is editorial, and the session tail is short-term recall.** Keep the three apart. A just-in-time compile at session start was built and then removed: one day's file needed several long model passes, and its lock blocked every new session for minutes. The fix was a bounded tail read straight from the day file (`SESSION_TAIL_BYTES` in `src/config.ts`), not a new cache.
 
 ## Refreshing the demo dashboard
