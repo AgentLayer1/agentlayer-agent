@@ -346,7 +346,11 @@ interface Posted {
 
 // Each claim runs on its own: a card whose post throws is tried again next tick, and a check ends on its own line (an
 // error included) within its budget, so none holds the tick past it.
-const postCards = async (effects: readonly Effect[], byName: ReadonlyMap<string, Agreement>, now: Date): Promise<Posted[]> =>
+const postCards = async (
+  effects: readonly Effect[],
+  byName: ReadonlyMap<string, Agreement>,
+  now: Date
+): Promise<Posted[]> =>
   Promise.all(
     effects.flatMap((item) => {
       const agreement = item.kind === 'card' ? byName.get(item.job) : undefined;
@@ -354,12 +358,14 @@ const postCards = async (effects: readonly Effect[], byName: ReadonlyMap<string,
         return [];
       }
       const run =
-        kindOf(agreement) === KINDS.check ? runCheck(agreement, now) : Promise.resolve().then(() => postRoutineCard(agreement, now));
+        kindOf(agreement) === KINDS.check
+          ? runCheck(agreement, now)
+          : Promise.resolve().then(() => postRoutineCard(agreement, now));
       return [
         run.then(
           (answer): Posted => ({ job: item.job, runId: item.runId, answer }),
           (error: unknown): Posted => {
-            heartbeatLog.warn(`${item.job}: its run didn't finish, so the next tick tries again: ${String(error)}`);
+            heartbeatLog.warn(`${item.job}: its card wasn't posted, so the next tick tries again: ${String(error)}`);
             return { job: item.job, runId: item.runId, answer: null };
           }
         )

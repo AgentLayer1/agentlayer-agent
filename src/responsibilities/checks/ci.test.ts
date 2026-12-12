@@ -17,7 +17,17 @@ const readsOf = (overrides: Partial<CiReads> = {}): CiReads => ({
   openPrs: async (repo) => PRS[repo] ?? [],
   checks: async (repo, number) => ({
     checks: [
-      { name: 'build', bucket: failing.has(`${repo}#${number}`) ? 'fail' : 'pass', state: '', link: '', workflow: '', description: '', startedAt: '', completedAt: '', event: '' }
+      {
+        name: 'build',
+        bucket: failing.has(`${repo}#${number}`) ? 'fail' : 'pass',
+        state: '',
+        link: '',
+        workflow: '',
+        description: '',
+        startedAt: '',
+        completedAt: '',
+        event: ''
+      }
     ],
     note: ''
   }),
@@ -34,17 +44,23 @@ describe('the CI check', () => {
   });
 
   test('a pull request with no checks has none failing', async () => {
-    const found = await checkCi(readsOf({ checks: async () => Promise.reject(new Error("no checks reported on the 'ada/x' branch")) }));
+    const found = await checkCi(
+      readsOf({ checks: async () => Promise.reject(new Error("no checks reported on the 'ada/x' branch")) })
+    );
     expect(found).toMatchObject({ line: 'quiet: all 3 of your open pull requests pass CI', post: [], keep: [] });
   });
 
   test("checks GitHub wouldn't give (a 403, a rate limit) are never read as passing: every card waits", async () => {
-    const found = await checkCi(readsOf({ checks: async () => Promise.reject(new Error('HTTP 403: Resource not accessible')) }));
+    const found = await checkCi(
+      readsOf({ checks: async () => Promise.reject(new Error('HTTP 403: Resource not accessible')) })
+    );
     expect(found).toMatchObject({ post: [], keep: 'all' });
   });
 
   test("a repo GitHub won't answer for keeps every card that waits", async () => {
-    const found = await checkCi(readsOf({ openPrs: async (repo) => (repo === 'acme/api' ? Promise.reject(new Error('401')) : (PRS[repo] ?? [])) }));
+    const found = await checkCi(
+      readsOf({ openPrs: async (repo) => (repo === 'acme/api' ? Promise.reject(new Error('401')) : (PRS[repo] ?? [])) })
+    );
     expect(found.post.map(({ source }) => source)).toEqual(['ci:acme/web#12']);
     expect(found.keep).toBe('all');
   });

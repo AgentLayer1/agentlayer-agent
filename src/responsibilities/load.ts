@@ -2,6 +2,7 @@ import { FILES, FOLDERS } from '@/config';
 import { otherPluginRoots } from '@/hosts/plugin-roots';
 import { cronProblem } from '@/responsibilities/schedule';
 import {
+  HANDLER,
   LAYER,
   list,
   RESPONSIBILITY_STATUS,
@@ -178,10 +179,13 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   // A check runs the plugin's code, never instructions, so a job of the home's or a team's that shares its name would
   // turn into the check without a word: it stays broken until renamed instead.
   const clashes =
-    files.find((file) => file.kind === LAYER.builtin)?.fields.handler === 'check'
+    files.find((file) => file.kind === LAYER.builtin)?.fields.handler === HANDLER.check
       ? files
           .filter((file) => file.kind !== LAYER.builtin && file.body)
-          .map((file) => `${file.path}: has instructions, but the plugin ships a check named ${name}, which runs its own code; rename this job`)
+          .map(
+            (file) =>
+              `${file.path}: has instructions, but the plugin ships a check named ${name}, which runs its own code; rename this job`
+          )
       : [];
   if (parseErrors.length > 0 || clashes.length > 0) {
     return { kind: 'invalid', name, errors: [...parseErrors, ...clashes], warnings, layers };

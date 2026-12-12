@@ -24,7 +24,8 @@ const MACHINE: WorktreeReads = {
 };
 
 // In use when a session ran in it or beneath it; `acme-billing` never claims `acme-billing-v2`.
-const inUse = (path: string, busy: readonly string[]): boolean => busy.some((cwd) => cwd === path || cwd.startsWith(`${path}${sep}`));
+const inUse = (path: string, busy: readonly string[]): boolean =>
+  busy.some((cwd) => cwd === path || cwd.startsWith(`${path}${sep}`));
 
 const cardFor = (repo: string, gone: readonly WorktreeStatus[]): ProposalInput => {
   const names = gone.map(({ path }) => basename(path)).toSorted();
@@ -54,7 +55,11 @@ export const checkWorktrees = async (reads: WorktreeReads = MACHINE): Promise<Ch
   const busy = reads.busy();
   const listed = repos.map((repo) => {
     try {
-      return { repo, gone: reads.worktrees(repo).filter((tree) => tree.verdict === 'deletable' && !inUse(tree.path, busy)), read: true };
+      return {
+        repo,
+        gone: reads.worktrees(repo).filter((tree) => tree.verdict === 'deletable' && !inUse(tree.path, busy)),
+        read: true
+      };
     } catch {
       return { repo, gone: [], read: false };
     }

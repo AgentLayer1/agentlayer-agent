@@ -51,15 +51,21 @@ export const installOf = (facts: InstallFacts): Install => {
     return { kind: 'codex', marketplace: codex };
   }
   return facts.hasGit
-    ? { kind: 'checkout', root: facts.root, fork: facts.origin?.toLowerCase() !== facts.upstream.toLowerCase(), upstream: facts.upstream }
+    ? {
+        kind: 'checkout',
+        root: facts.root,
+        fork: facts.origin?.toLowerCase() !== facts.upstream.toLowerCase(),
+        upstream: facts.upstream
+      }
     : { kind: 'unknown' };
 };
 
 /** The upstream repo the running plugin's manifest names, `owner/repo`, or null when it names none on GitHub. */
-export const upstreamOf = (root: string = FOLDERS.ROOT): string | null => {
+export const upstreamOf = (): string | null => {
   try {
-    const manifest: unknown = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf-8'));
-    const repository = typeof manifest === 'object' && manifest !== null ? Reflect.get(manifest, 'repository') : undefined;
+    const manifest: unknown = JSON.parse(readFileSync(join(FOLDERS.ROOT, '.claude-plugin', 'plugin.json'), 'utf-8'));
+    const repository =
+      typeof manifest === 'object' && manifest !== null ? Reflect.get(manifest, 'repository') : undefined;
     return typeof repository === 'string' ? parseGitHubRemote(repository) : null;
   } catch {
     return null;
@@ -70,8 +76,13 @@ const GIT_TIMEOUT_MS = 20_000;
 
 // Never asks for a password: a private or missing repo fails at once instead of waiting on a prompt nobody sees.
 const git = async (args: readonly string[]): Promise<string> =>
-  (await execFileAsync('git', [...args], { encoding: 'utf8', timeout: GIT_TIMEOUT_MS, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } }))
-    .stdout;
+  (
+    await execFileAsync('git', [...args], {
+      encoding: 'utf8',
+      timeout: GIT_TIMEOUT_MS,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+    })
+  ).stdout;
 
 // Each side of the path comparison as the disk resolves it, so a symlinked `~/.claude` still holds its own cache.
 const real = (path: string): string => {
@@ -83,9 +94,12 @@ const real = (path: string): string => {
 };
 
 /** The running plugin's install, read from this machine. */
-export const installNow = async (upstream: string, root: string = FOLDERS.ROOT): Promise<Install> => {
+export const installNow = async (upstream: string): Promise<Install> => {
+  const root = FOLDERS.ROOT;
   const hasGit = existsSync(join(root, '.git'));
-  const origin = hasGit ? parseGitHubRemote(await git(['-C', root, 'remote', 'get-url', 'origin']).catch(() => '')) : null;
+  const origin = hasGit
+    ? parseGitHubRemote(await git(['-C', root, 'remote', 'get-url', 'origin']).catch(() => ''))
+    : null;
   return installOf({
     root: real(root),
     claudeDir: real(resolveEnv('CLAUDE_CONFIG_DIR') ?? join(homedir(), '.claude')),
@@ -106,7 +120,10 @@ export const newestRelease = (lines: string): string | null =>
       const version = line.trim().match(RELEASE_TAG)?.[1];
       return version ? [version] : [];
     })
-    .reduce<string | null>((newest, version) => (newest === null || compareSemver(version, newest) > 0 ? version : newest), null);
+    .reduce<string | null>(
+      (newest, version) => (newest === null || compareSemver(version, newest) > 0 ? version : newest),
+      null
+    );
 
 /**
  * The newest release tag on GitHub for `upstream`, over git's own protocol: no token, no API rate limit. Throws when

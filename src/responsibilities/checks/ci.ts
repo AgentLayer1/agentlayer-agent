@@ -1,6 +1,6 @@
 import { FOLDERS } from '@/config';
 import { configuredRepoSlugs, prChecks, prListArgs, runGh, type PrChecks } from '@/github/reads';
-import { LIMITS, type ProposalInput } from '@/proposals/rules';
+import { fit, LIMITS, type ProposalInput } from '@/proposals/rules';
 import { pluginName } from '@/shared/naming';
 import { operatorGithubLogin } from '@/status/collect';
 import type { CheckResult } from './run';
@@ -31,18 +31,18 @@ const GITHUB: CiReads = {
   login: operatorGithubLogin,
   repos: configuredRepoSlugs,
   openPrs: async (repo, login) => {
-    const listed: unknown = JSON.parse(await runGh(repo, prListArgs(repo, { author: login, state: 'open', limit: 20 })));
+    const listed: unknown = JSON.parse(
+      await runGh(repo, prListArgs(repo, { author: login, state: 'open', limit: 20 }))
+    );
     return Array.isArray(listed) ? listed.filter(isPr) : [];
   },
   checks: prChecks
 };
 
-const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
-
 const ciCard = (repo: string, pr: OwnPr, failing: readonly string[]): ProposalInput => ({
   source: `ci:${repo}#${pr.number}`,
-  title: clip(`CI failing on #${pr.number}: ${pr.title}`, LIMITS.title),
-  trigger: clip(`${failing.length} failing: ${failing.join(', ')}`, LIMITS.trigger),
+  title: fit(`CI failing on #${pr.number}: ${pr.title}`, LIMITS.title),
+  trigger: fit(`${failing.length} failing: ${failing.join(', ')}`, LIMITS.trigger),
   quote: '',
   detail: `Your pull request ${repo}#${pr.number} has checks failing on its latest push.`,
   reach: 'Reads the failing logs and fixes the branch; pushes nothing without you.',
@@ -101,7 +101,8 @@ export const checkCi = async (reads: CiReads = GITHUB): Promise<CheckResult> => 
     return { line: "quiet: GitHub didn't answer; is the GitHub pack set up?", post, keep };
   }
   const open = read.reduce((sum, repo) => sum + repo.open, 0);
+  const passing = open ? `all ${open} of your open pull requests pass CI` : 'none of your pull requests are open';
   return post.length
     ? { line: `changed: ${post.length} of your ${open} open pull requests fail CI`, post, keep }
-    : { line: `quiet: ${open ? `all ${open} of your open pull requests pass CI` : 'none of your pull requests are open'}`, post, keep };
+    : { line: `quiet: ${passing}`, post, keep };
 };

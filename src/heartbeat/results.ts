@@ -1,5 +1,5 @@
 import { updateProposals } from '@/proposals/ledger';
-import { LIMITS, RUN_SOURCE, swapProposals, type ProposalInput } from '@/proposals/rules';
+import { fit, LIMITS, RUN_SOURCE, swapProposals, type ProposalInput } from '@/proposals/rules';
 import { untrusted } from '@/shared/untrusted';
 import type { Effect } from './decide';
 
@@ -7,14 +7,12 @@ type Result = Extract<Effect, { kind: 'result' }>;
 
 const DETAIL_CHARS = 800;
 
-const clip = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
-
 const cardOf = (result: Result, report: string | undefined): ProposalInput => ({
   source: `${RUN_SOURCE}${result.runId}`,
-  title: clip(result.title, LIMITS.title),
-  trigger: clip(result.line, LIMITS.trigger),
+  title: fit(result.title, LIMITS.title),
+  trigger: fit(result.line, LIMITS.trigger),
   quote: '',
-  detail: clip(result.answer, DETAIL_CHARS),
+  detail: fit(result.answer, DETAIL_CHARS),
   reach: 'Reads what the run left; changes nothing.',
   estimate: '5m',
   due: '',

@@ -5,13 +5,15 @@ import { installNow, latestRelease, upstreamOf, type Install } from '@/upgrade/i
 import { compareSemver, getUpgradeStatus } from '@/upgrade/version';
 import type { CheckResult } from './run';
 
+const UPGRADE = `/${pluginName()}:upgrade`;
+
 // What updating takes, by how the plugin was installed. Every path ends in the upgrade skill, which migrates the home.
-const stepsFor = (install: Install, latest: string, upgrade: string): string => {
+const stepsFor = (install: Install, latest: string): string => {
   if (install.kind === 'claude-marketplace') {
     return [
       `This plugin is installed from the ${install.marketplace} marketplace in Claude Code, whose auto-update is off unless someone turned it on.`,
       `1. Run \`claude plugin marketplace update ${install.marketplace}\`, then \`claude plugin update ${pluginName()}@${install.marketplace}\`. If the CLI has no plugin commands, tell me to run \`/plugin marketplace update ${install.marketplace}\` and \`/plugin update ${pluginName()}@${install.marketplace}\` instead.`,
-      `2. Tell me to restart Claude Code and run ${upgrade} in this home.`,
+      `2. Tell me to restart Claude Code and run ${UPGRADE} in this home.`,
       `3. Offer to turn on auto-update for ${install.marketplace} in /plugin → Marketplaces, so the next release arrives on its own.`
     ].join('\n');
   }
@@ -29,43 +31,45 @@ const stepsFor = (install: Install, latest: string, upgrade: string): string => 
       `2. If \`git merge-base --is-ancestor v${latest} HEAD\` succeeds, another home on this checkout already merged it: skip to step 5.`,
       `3. Make a sibling worktree of the checkout's branch with /${pluginName()}:setup-worktree, and there merge \`v${latest}\` as a merge commit (never a rebase or a reset), resolving any conflict with me. Run the repo's gate there (\`bun run typecheck && bun test\`) and show me its pass and fail counts.`,
       `4. With the gate passing, fast-forward the checkout's branch to the worktree's (\`git merge --ff-only\`), then remove the worktree. Pushing to the fork is mine to do.`,
-      `5. Tell me to restart Claude Code and run ${upgrade} in this home.`
+      `5. Tell me to restart Claude Code and run ${UPGRADE} in this home.`
     ].join('\n');
   }
   if (install.kind === 'checkout') {
-    return `This plugin runs from a clone of ${install.upstream} at ${install.root}. Run ${upgrade}: it fast-forwards a clean main to the release, then migrates this home; restart Claude Code when it says to.`;
+    return `This plugin runs from a clone of ${install.upstream} at ${install.root}. Run ${UPGRADE}: it fast-forwards a clean main to the release, then migrates this home; restart Claude Code when it says to.`;
   }
-  return `Find how this plugin is installed here (its folder is ${FOLDERS.ROOT}), bring it to v${latest}, then run ${upgrade}.`;
+  return `Find how this plugin is installed here (its folder is ${FOLDERS.ROOT}), bring it to v${latest}, then run ${UPGRADE}.`;
 };
 
 /** The card for a release newer than the running plugin, its Start worded for how the plugin is installed here. */
-export const releaseCard = (install: Install, latest: string): ProposalInput => {
-  const upgrade = `/${pluginName()}:upgrade`;
-  return {
-    source: `release:v${latest}`,
-    title: `${pluginName()} v${latest} is out`,
-    trigger: `This home runs v${PLUGIN_VERSION}`,
-    quote: '',
-    detail: `A new release of the plugin, with its changes listed in its CHANGELOG. Start walks you through updating it the way it's installed here, then the upgrade brings this home level with it.`,
-    reach: 'Walks you through the update; asks before each change, and pushes nothing.',
-    estimate: '15m',
-    due: '',
-    folder: FOLDERS.HOME,
-    prompt: [`${pluginName()} v${latest} is out, and this home runs v${PLUGIN_VERSION}. Walk me through updating it, one step at a time.`, stepsFor(install, latest, upgrade), `Before step 1, tell me in a few lines what v${latest} changes, from the CHANGELOG once it's on disk or the release on GitHub.`].join('\n\n')
-  };
-};
+export const releaseCard = (install: Install, latest: string): ProposalInput => ({
+  source: `release:v${latest}`,
+  title: `${pluginName()} v${latest} is out`,
+  trigger: `This home runs v${PLUGIN_VERSION}`,
+  quote: '',
+  detail: `A new release of the plugin, with its changes listed in its CHANGELOG. Start walks you through updating it the way it's installed here, then the upgrade brings this home level with it.`,
+  reach: 'Walks you through the update; asks before each change, and pushes nothing.',
+  estimate: '15m',
+  due: '',
+  folder: FOLDERS.HOME,
+  prompt: [
+    `${pluginName()} v${latest} is out, and this home runs v${PLUGIN_VERSION}. Walk me through updating it, one step at a time.`,
+    stepsFor(install, latest),
+    `Before step 1, tell me in a few lines what v${latest} changes, from the CHANGELOG once it's on disk or the release on GitHub.`
+  ].join('\n\n')
+});
 
 const upgradeCard = (installed: string): ProposalInput => ({
   source: `upgrade:v${installed}`,
   title: `Upgrade this home to v${installed}`,
   trigger: 'The plugin is newer than this home',
   quote: '',
-  detail: 'The plugin was updated, but this home still has the files and settings of an older release. The upgrade migrates it, asking before it touches anything you may have changed.',
-  reach: "Runs the upgrade, which backs up what it changes and asks before anything personal.",
+  detail:
+    'The plugin was updated, but this home still has the files and settings of an older release. The upgrade migrates it, asking before it touches anything you may have changed.',
+  reach: 'Runs the upgrade, which backs up what it changes and asks before anything personal.',
   estimate: '5m',
   due: '',
   folder: FOLDERS.HOME,
-  prompt: `/${pluginName()}:upgrade`
+  prompt: UPGRADE
 });
 
 /**
@@ -79,13 +83,19 @@ export const checkUpdates = async (): Promise<CheckResult> => {
     return { line: "quiet: couldn't reach GitHub to see the latest release", post: [], keep: 'all' };
   }
   if (upstream && latest && compareSemver(latest, PLUGIN_VERSION) > 0) {
-    const install = await installNow(upstream);
-    const how = install.kind === 'checkout' ? (install.fork ? 'a fork' : 'a clone') : install.kind === 'unknown' ? 'an unknown install' : install.marketplace;
-    return { line: `changed: v${latest} is out; this home runs v${PLUGIN_VERSION} (${how})`, post: [releaseCard(install, latest)], keep: [] };
+    return {
+      line: `changed: v${latest} is out; this home runs v${PLUGIN_VERSION}`,
+      post: [releaseCard(await installNow(upstream), latest)],
+      keep: []
+    };
   }
   const status = getUpgradeStatus();
   if (status.state === 'pending') {
-    return { line: `changed: the plugin is v${status.installed}, this home ${status.baseline ?? 'untracked'}`, post: [upgradeCard(status.installed)], keep: [] };
+    return {
+      line: `changed: the plugin is v${status.installed}, this home ${status.baseline ?? 'untracked'}`,
+      post: [upgradeCard(status.installed)],
+      keep: []
+    };
   }
   return { line: `quiet: on v${PLUGIN_VERSION}${latest ? ', the latest' : ''}`, post: [], keep: [] };
 };

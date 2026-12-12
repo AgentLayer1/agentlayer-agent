@@ -41,7 +41,10 @@ describe('the worktrees check', () => {
     const found = await checkWorktrees(readsOf());
     expect(found.line).toBe('changed: 2 worktrees can go');
     expect(found.post).toHaveLength(1);
-    expect(found.post[0]).toMatchObject({ title: '2 worktrees in acme-mono can go', detail: 'acme-mono-billing, acme-mono-billing-v2' });
+    expect(found.post[0]).toMatchObject({
+      title: '2 worktrees in acme-mono can go',
+      detail: 'acme-mono-billing, acme-mono-billing-v2'
+    });
     expect(found.post[0]?.source).toStartWith('worktrees:acme-mono:');
   });
 
@@ -54,7 +57,9 @@ describe('the worktrees check', () => {
     const both = (await checkWorktrees(readsOf())).post[0]?.source;
     const one = (await checkWorktrees(readsOf({ busy: () => ['/src/acme-mono-billing'] }))).post[0]?.source;
     expect(one).not.toBe(both);
-    expect(await checkWorktrees(readsOf({ busy: () => ['/src/acme-mono-billing', '/src/acme-mono-billing-v2'] }))).toMatchObject({ post: [], keep: [] });
+    expect(
+      await checkWorktrees(readsOf({ busy: () => ['/src/acme-mono-billing', '/src/acme-mono-billing-v2'] }))
+    ).toMatchObject({ post: [], keep: [] });
   });
 
   test("a repo whose worktrees can't be listed keeps what waits", async () => {

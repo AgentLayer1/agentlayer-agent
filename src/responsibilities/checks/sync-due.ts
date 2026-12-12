@@ -21,7 +21,9 @@ export const checkSyncDue = async (): Promise<CheckResult> => {
   }
   const last = cadence.sync ? todayDate(new Date(cadence.sync)) : '';
   return {
-    line: last ? `changed: the last full sync was ${countOf(age ?? 0, 'day')} ago` : 'changed: the home has never had a full sync',
+    line: last
+      ? `changed: the last full sync was ${countOf(age ?? 0, 'day')} ago`
+      : 'changed: the home has never had a full sync',
     post: [
       {
         source: `sync-due:${last || 'never'}`,

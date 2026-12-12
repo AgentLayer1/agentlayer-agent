@@ -16,6 +16,9 @@ export const BACKLOG = 10;
  */
 export const LIMITS = { source: 120, title: 100, trigger: 160, quote: 200 } as const;
 
+/** Text cut to fit a card's field, an ellipsis marking the cut. */
+export const fit = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max - 1)}…`);
+
 /**
  * What a source key looks like: `task:ab-012`, `gh:owner/repo#79`, `sync`.
  */
