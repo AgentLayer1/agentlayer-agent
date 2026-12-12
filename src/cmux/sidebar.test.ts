@@ -445,6 +445,17 @@ run('the heartbeats shelf leads with a stopped, gone or runnerless heartbeat, ea
   const texts = live.visibleTexts();
   expect(texts.some((text) => text.startsWith('pr-reviews running 4m')), 'live, its runner tab open').toBe(true);
   expect(texts).not.toContain('Restart');
+  const before = live.actions.length;
+  live.tap('Go to runner');
+  expect(
+    live.actions.slice(before).map((action) => [action.method, action.params]),
+    'the link brings the runner tab forward'
+  ).toEqual([
+    ['workspace.select', { workspace_id: 'w-nova' }],
+    ['surface.focus', { surface_id: 'w-nova-s2-surface' }]
+  ]);
+  const outside = shelf(withHeartbeat({ health: 'live' }));
+  expect(outside.visibleTexts(), 'a runner in a terminal outside cmux has no tab to go to').not.toContain('Go to runner');
 });
 
 run("an open runner tab never makes a heartbeat live: turned off reads off, and runnerless reads runnerless", () => {

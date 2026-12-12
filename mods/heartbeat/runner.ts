@@ -8,10 +8,12 @@ import { foldersNow, runCli, workspacesNow } from './host';
 import {
   DEFAULT_EVERY_MINUTES,
   GUARD_EMPTY,
+  LIVE_MS,
   MINUTE_MS,
   TAB_EMPTY,
   agentNameIn,
   bandText,
+  clockOf,
   endedIn,
   isLive,
   parseAnswer,
@@ -187,9 +189,15 @@ async function newLock($: EngineInterface, token: string, every: number, now: nu
   };
 }
 
+// A session killed without exiting never releases its lock, so the refusal says when that one lets go by itself.
 function refusal(name: string, lock: RunnerLock, now: number, root: string): string {
   const seconds = Math.max(0, Math.round((now - Date.parse(lock.beatAt)) / 1000));
-  return `${name}'s runner is *${lock.title}*, last beat ${seconds}s ago. Stop it there with /heartbeat off. ${dashboardLink(root)}`;
+  const find = lock.place?.cmux ? ' Go to runner in the cmux sidebar takes you to its tab.' : '';
+  return [
+    `${name}'s runner is another session, *${lock.title}*, started ${clockOf(lock.since, localZone())}, last beat ${seconds}s ago.${find}`,
+    `To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go ${LIVE_MS / MINUTE_MS} minutes after its last beat.`,
+    dashboardLink(root)
+  ].join(' ');
 }
 
 // The one line the runner tab prints about itself: the band's line and the dashboard.

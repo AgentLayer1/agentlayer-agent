@@ -39,6 +39,12 @@ export const heartbeatRoute = (place: HeartbeatPlace | null): HeartbeatPlace | n
   return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
 };
 
+/** Brings a tab forward in its workspace, as cmux's own sessions list does. */
+export const goToTab = (place: HeartbeatPlace): void => {
+  cmux('workspace.select', { workspace_id: place.workspaceId });
+  cmux('surface.focus', { surface_id: place.surfaceId });
+};
+
 /**
  * An idle Claude Code session started in `entry`'s home, where a typed command runs at once: the selected workspace's
  * first, then the most recently active. One waiting on the operator or still working is never chosen.

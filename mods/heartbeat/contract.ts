@@ -334,7 +334,7 @@ export const parseAsk = (args: string): HeartbeatAsk => {
   return typeof every === 'number' ? { kind: 'acquire', every } : { kind: 'unknown', why: every };
 };
 
-const clockOf = (iso: string, timeZone: string): string =>
+export const clockOf = (iso: string, timeZone: string): string =>
   new Date(iso).toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false });
 
 /** The band's one line, before its link: what runs, what's next, what waits on the operator, or why it can't say. */

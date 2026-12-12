@@ -4,8 +4,8 @@ import type { AgentInfo, On } from 'claude-code';
 
 import { brainRefreshTools, homeLensTools, isInside, leavesMachine, scoutTools, workspaceTitles } from '../heartbeat/beat';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../heartbeat/agents';
-import { parseAnswer } from '../heartbeat/contract';
-import { dashboardLink } from '../heartbeat/runner';
+import { clockOf, parseAnswer } from '../heartbeat/contract';
+import { dashboardLink, localZone } from '../heartbeat/runner';
 import type { Answer, Policy, Run } from '../types';
 import { carriesEmail, carriesPrivateName, privateNames } from '../shared/private-names';
 import { AGENT, BAND_PROPS, CODE, HOME, NOW, PLUGIN, USER_HOME, fakeHost, machine, run } from './fake-host';
@@ -440,11 +440,23 @@ describe('the runner', () => {
     const { host } = heartbeatHost(on);
     foreignLock(host, 20_000);
     await start($, host);
+    const started = clockOf(iso(host.clock.now() - 60 * MINUTE), localZone());
     const { text } = await run($, 'heartbeat');
-    expect(text).toBe(`Ada's runner is *Ada · session-*, last beat 20s ago. Stop it there with /heartbeat off. ${DASHBOARD}`);
+    expect(text).toBe(
+      `Ada's runner is another session, *Ada · session-*, started ${started}, last beat 20s ago. To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go 3 minutes after its last beat. ${DASHBOARD}`
+    );
+    expect(text, 'a runner outside cmux has no sidebar to point at').not.toContain('cmux');
     expect(lockIn(host).token, 'the holder keeps it').toBe('session-7@other');
-    expect((await run($, 'heartbeat', 'off')).text).toStartWith("This tab isn't the runner; Ada's runner is *Ada · session-*");
+    expect((await run($, 'heartbeat', 'off')).text).toStartWith("This tab isn't the runner; Ada's runner is another session, *Ada · session-*");
     expect(host.ticks).toEqual([]);
+  });
+
+  test("a refusal points at the cmux sidebar only when the runner's tab is in cmux", async ($, on) => {
+    const { host } = heartbeatHost(on);
+    foreignLock(host, 20_000);
+    host.files[RUNNER] = JSON.stringify({ ...JSON.parse(host.files[RUNNER] ?? '{}'), place: { cmux: { surfaceId: 'S1', workspaceId: 'W1' } } });
+    await start($, host);
+    expect((await run($, 'heartbeat')).text).toContain('last beat 20s ago. Go to runner in the cmux sidebar takes you to its tab. To run it here');
   });
 
   test('an old-layout home is refused and told to upgrade', async ($, on) => {
@@ -466,7 +478,7 @@ describe('the runner', () => {
         host.versions[RUNNER] = 901;
       }
     };
-    expect((await run($, 'heartbeat')).text).toStartWith("Ada's runner is *Ada · session-*, last beat 0s ago.");
+    expect((await run($, 'heartbeat')).text).toStartWith("Ada's runner is another session, *Ada · session-*");
     expect(lockIn(host).token).toBe('session-7@other');
     host.onWrite = undefined;
     await host.clock.advance(4 * MINUTE);

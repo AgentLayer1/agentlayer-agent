@@ -1,7 +1,7 @@
 import { HEALTH, liveWords } from '../../../mods/heartbeat/contract';
 import { LANE_DETAIL, LANE_TONE, STANDING_LABEL, STANDING_OF, type Group, type Tone } from '../../../mods/shared/lanes';
 import { SCHEMA, type HomeEntry, type ResponsibilityItem } from './data';
-import { shownHealth, type ShownHealth } from './heartbeat';
+import { goToTab, heartbeatRoute, shownHealth, type ShownHealth } from './heartbeat';
 import { buttonRow, choiceButton, fact, heartbeatActions, sentAt } from './messages';
 import { openSession } from './session';
 import { ACCENT, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from './style';
@@ -128,6 +128,32 @@ const healthCard = (entry: HomeEntry, health: Exclude<ShownHealth, 'live'>) =>
 const liveLine = (entry: HomeEntry): string =>
   liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt).join(' · ');
 
+// The live line, with a link to the runner's tab while cmux shows it; a runner in a terminal outside cmux has none.
+const liveRow = (entry: () => HomeEntry) =>
+  HStack({ spacing: 6 }, [
+    Text(() => liveLine(entry())).font(11).color('secondary'),
+    Spacer({ minLength: 0 }),
+    when(
+      () => heartbeatRoute(entry().heartbeat) !== null,
+      () =>
+        Text('Go to runner')
+          .font(10)
+          .weight('semibold')
+          .color(GREEN)
+          .fixedSize('horizontal')
+          .cursor('pointer')
+          .help(`Open the tab that runs ${entry().name}’s heartbeat`)
+          .onTap(() => {
+            const place = heartbeatRoute(entry().heartbeat);
+            if (place) {
+              goToTab(place);
+            }
+          })
+    )
+  ])
+    .paddingHorizontal(10)
+    .paddingBottom(6);
+
 // Where a job stands, as every surface groups it: off is paused or offered to turn on.
 const isOff = (item: ResponsibilityItem): boolean => STANDING_OF[item.group] === 'off';
 
@@ -210,9 +236,7 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
   return VStack({ spacing: 4 }, [
     sectionTitle('heart.fill', () => TONE_COLOR[look().tone], 'HEARTBEATS', () => placed().length, () => look().word),
     ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
-    ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) =>
-      Text(() => liveLine(one())).font(11).color('secondary').paddingHorizontal(10).paddingBottom(6)
-    ),
+    ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) => liveRow(one)),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card(one())),
     Text(() => (placed().length ? '' : query().trim() ? 'No matching heartbeats.' : 'No heartbeats on duty.'))
       .font(11)

@@ -417,6 +417,10 @@ var heartbeatRoute = (place) => {
   const found = place && (data.workspaces() ?? []).find((workspace) => workspace.tabs.some((tab) => tab.surfaceId === place.surfaceId && (workspace.agents ?? []).some((agent) => agent.panelId === tab.id && isRunningClaude(agent))));
   return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
 };
+var goToTab = (place) => {
+  cmux("workspace.select", { workspace_id: place.workspaceId });
+  cmux("surface.focus", { surface_id: place.surfaceId });
+};
 var idleClaudeTab = (entry) => {
   const homes = Object.keys(DATA.homes);
   const [found] = (data.workspaces() ?? []).flatMap((workspace) => (workspace.agents ?? []).flatMap((agent) => {
@@ -1342,6 +1346,16 @@ var healthCard = (entry, health) => openCard(VStack({ spacing: 5, alignment: "le
   buttonRow([choiceButton(health === HEALTH.off ? "Start heartbeat" : "Restart", () => openSession(entry, "/heartbeat"), RED)])
 ]), RED);
 var liveLine = (entry) => liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt).join(" · ");
+var liveRow = (entry) => HStack({ spacing: 6 }, [
+  Text(() => liveLine(entry())).font(11).color("secondary"),
+  Spacer({ minLength: 0 }),
+  when2(() => heartbeatRoute(entry().heartbeat) !== null, () => Text("Go to runner").font(10).weight("semibold").color(GREEN).fixedSize("horizontal").cursor("pointer").help(`Open the tab that runs ${entry().name}’s heartbeat`).onTap(() => {
+    const place = heartbeatRoute(entry().heartbeat);
+    if (place) {
+      goToTab(place);
+    }
+  }))
+]).paddingHorizontal(10).paddingBottom(6);
 var isOff = (item) => STANDING_OF[item.group] === "off";
 var HEALTH_LOOK = {
   [HEALTH.live]: { word: "Live", tone: "good" },
@@ -1380,7 +1394,7 @@ var heartbeatsShelf = (scope) => (query) => {
   return VStack({ spacing: 4 }, [
     sectionTitle("heart.fill", () => TONE_COLOR[look().tone], "HEARTBEATS", () => placed().length, () => look().word),
     ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
-    ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) => Text(() => liveLine(one())).font(11).color("secondary").paddingHorizontal(10).paddingBottom(6)),
+    ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) => liveRow(one)),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one())),
     Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10),
     when2(() => offered().length > 0, () => VStack({ spacing: 4 }, [
