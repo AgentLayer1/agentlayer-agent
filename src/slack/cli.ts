@@ -31,7 +31,7 @@ import {
   writeHistoryFile
 } from './operations';
 import { runAuthFlow } from './oauth';
-import { domainOf } from './resolve';
+import { domainOf, type Unavailable } from './resolve';
 import { CLI_COMMAND, pluginName } from '@/shared/naming';
 
 const log = baseLog.slack.with('cli');
@@ -42,6 +42,9 @@ function parseFlag(args: string[], name: string): string | undefined {
 }
 
 const positional = (args: string[]): string[] => args.filter((arg) => !arg.startsWith('--'));
+
+const unavailableNotes = (unavailable: readonly Unavailable[]): string[] =>
+  unavailable.map((entry) => `unavailable: ${entry.workspace}${entry.channel ? ` #${entry.channel}` : ''} (${entry.error})`);
 
 function out(value: unknown, format: Format, mdRenderer?: () => string): void {
   if (format === 'markdown' && mdRenderer) {
@@ -126,12 +129,13 @@ async function cmdListChannels(args: string[], format: Format): Promise<void> {
   const listed = await getChannels(parseFlag(args, 'workspace'));
   log.info(`list-channels → ${listed.channels.length} channels`);
   out(listed, format, () =>
-    [...new Set(listed.channels.map((channel) => channel.workspace))]
-      .map(
+    [
+      ...[...new Set(listed.channels.map((channel) => channel.workspace))].map(
         (workspace) =>
           `## ${workspace}\n\n${renderChannelsMarkdown(listed.channels.filter((channel) => channel.workspace === workspace))}`
-      )
-      .join('\n\n')
+      ),
+      ...unavailableNotes(listed.unavailable)
+    ].join('\n\n')
   );
 }
 
@@ -183,7 +187,8 @@ async function cmdBatchHistory(args: string[], format: Format): Promise<void> {
   const notes = [
     ...(batch.missing.length ? [`missing: ${batch.missing.join(', ')}`] : []),
     ...batch.ambiguous.map((entry) => `ambiguous: ${entry.channel} is in ${entry.workspaces.join(', ')}`),
-    ...batch.unavailable.map((entry) => `unavailable: ${entry.workspace} (${entry.error})`)
+    ...(batch.unchecked.length ? [`unchecked: ${batch.unchecked.join(', ')}`] : []),
+    ...unavailableNotes(batch.unavailable)
   ];
 
   // --out=<dir> writes one file per channel and prints only a compact summary.
@@ -246,13 +251,14 @@ async function cmdSearch(args: string[], format: Format): Promise<void> {
     result,
     format,
     () =>
-      `Query: \`${result.query}\` — ${result.total} total\n\n` +
-      result.matches
-        .map(
+      [
+        `Query: \`${result.query}\` — ${result.total} total\n`,
+        ...result.matches.map(
           (m) =>
             `**${m.username ?? m.user ?? 'unknown'}** · ${m.workspace} #${m.channel?.name ?? '?'} · ${m.ts}\n> ${m.text}\n`
-        )
-        .join('\n')
+        ),
+        ...unavailableNotes(result.unavailable)
+      ].join('\n')
   );
 }
 

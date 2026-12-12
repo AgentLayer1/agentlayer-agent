@@ -67,16 +67,27 @@ describe('the 1.4.0 Slack step', () => {
     expect(migrateSlackWorkspaces()).toEqual({ tokens: 'none', map: 'none' });
   });
 
-  test("an old file that can't be moved is deleted, with the command to sign in again, and its map waits", () => {
-    oldSignIn({ team_id: undefined });
+  test('a sign-in made since, for the same workspace, is newer and stays', () => {
+    signIn('T0ACME', { access_token: 'xoxp-fresh', refresh_token: 'xoxe-fresh', client_id: 'A0OTHER' });
+    oldSignIn();
+    expect(migrateSlackWorkspaces()).toMatchObject({ tokens: 'kept', team: 'T0ACME' });
+    expect(readRecord('T0ACME')).toMatchObject({ refresh_token: 'xoxe-fresh', client_id: 'A0OTHER' });
+    expect(existsSync(legacy())).toBe(false);
+  });
+
+  test("an old file that can't be moved is deleted with the command to sign in again; its map still gets its team", () => {
+    signIn('T0OTHER');
+    oldSignIn({ user_id: undefined });
     write(map(), MAP);
     expect(migrateSlackWorkspaces()).toMatchObject({
       tokens: 'removed',
+      team: 'T0ACME',
       signIn: expect.stringContaining('slack auth'),
-      map: 'left'
+      map: 'stamped'
     });
+    expect(readFileSync(map(), 'utf-8')).toContain('slack_team: T0ACME');
     expect(existsSync(legacy())).toBe(false);
-    expect(readStore().records).toEqual([]);
+    expect(readStore().records.map((record) => record.team_id)).toEqual(['T0OTHER']);
 
     delete process.env.AGENT_SLACK_CLIENT_ID;
     oldSignIn();
@@ -86,12 +97,16 @@ describe('the 1.4.0 Slack step', () => {
     });
   });
 
-  test('a re-run stamps a map left unstamped once exactly one workspace is signed in', () => {
+  test('an old file naming no team leaves the map for the slack skill to ask about, never another sign-in', () => {
+    signIn('T0OTHER');
+    oldSignIn({ team_id: undefined });
     write(map(), MAP);
-    signIn('T0ACME');
-    expect(migrateSlackWorkspaces()).toEqual({ tokens: 'none', map: 'stamped' });
-    signIn('T0GLOBEX');
-    write(map(), MAP);
-    expect(migrateSlackWorkspaces()).toEqual({ tokens: 'none', map: 'left' });
+    expect(migrateSlackWorkspaces()).toMatchObject({ tokens: 'removed', map: 'left' });
+    expect(readFileSync(map(), 'utf-8')).toBe(MAP);
+  });
+
+  test('a step that fails reports it instead of failing the upgrade', () => {
+    mkdirSync(resolve(legacy(), 'not-a-file'), { recursive: true });
+    expect(migrateSlackWorkspaces()).toMatchObject({ error: expect.stringContaining('run the upgrade again') });
   });
 });

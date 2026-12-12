@@ -1,9 +1,9 @@
 /**
  * Which workspaces a read reaches, and which workspace a channel lives in. There is no default workspace: a link names
- * its own by its host, a channel id is probed in each until one has it, a name is looked up in each, and a name that
- * more than one workspace has is reported, never guessed.
+ * its own, a channel id is probed in each, a name is looked up in each, a name more than one workspace has is reported,
+ * and a channel a failed workspace might hold is reported as unchecked: never guessed.
  */
-import type { AuthTestResponse } from './api';
+import { SlackApiError, type AuthTestResponse } from './api';
 import * as slack from './client';
 import { readStore } from './store';
 import type { SlackRecord } from './types';
@@ -22,10 +22,11 @@ export interface Workspace {
   authed_at: string;
 }
 
-/** A workspace a read couldn't reach, and why: by subdomain when known, else its team id or the file. */
+/** A workspace, or one channel in it, a read couldn't reach, and why: by subdomain when known, else team id or file. */
 export interface Unavailable {
   workspace: string;
   team_id?: string;
+  channel?: string;
   error: string;
 }
 
@@ -45,7 +46,7 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 export const domainOf = (url: string): string => new URL(url).hostname.split('.')[0] ?? url;
 
 /** Runs `work` on each item in parallel; an item that fails becomes `unavailable` instead of failing the rest. */
-const settle = async <T, R>(
+export const settle = async <T, R>(
   items: readonly T[],
   work: (item: T) => Promise<R>,
   failedAs: (item: T) => Omit<Unavailable, 'error'>
@@ -65,63 +66,75 @@ const settle = async <T, R>(
   };
 };
 
-// Labels never change for a sign-in's lifetime in practice, so one auth.test per workspace per process; a failed one
-// isn't kept, so the next read retries.
-const identities = new Map<string, Promise<AuthTestResponse>>();
-
-const identify = (team: string): Promise<AuthTestResponse> => {
-  const known = identities.get(team);
-  if (known) {
-    return known;
-  }
-  const pending = slack.authTest(team).catch((error: unknown) => {
-    identities.delete(team);
-    throw error;
-  });
-  identities.set(team, pending);
-  return pending;
-};
-
+// Identity comes from Slack on every read, never a cache: a revoked or replaced sign-in shows as such at once.
 const toWorkspace = (record: SlackRecord, identity: AuthTestResponse): Workspace => ({
   workspace: domainOf(identity.url),
   team_id: record.team_id,
   team: identity.team,
   url: identity.url,
   user: identity.user,
-  user_id: record.user_id,
+  user_id: identity.user_id,
   scope: record.scope,
   expires_at: new Date(record.expires_at * 1000).toISOString(),
   authed_at: record.authed_at
 });
 
-const matches = (filter: string, ...labels: Array<string | undefined>): boolean =>
-  labels.some((label) => label?.toLowerCase() === filter.toLowerCase());
+interface Inventory {
+  workspaces: Workspace[];
+  unavailable: Unavailable[];
+}
 
-/**
- * Every signed-in workspace that answers, in team-id order, narrowed to `filter` (a subdomain, team id or name) when
- * one is given, and the sign-ins that didn't answer. A filter that matches nothing throws, naming what is signed in.
- */
-export const signedIn = async (filter?: string): Promise<{ workspaces: Workspace[]; unavailable: Unavailable[] }> => {
+const inventory = async (): Promise<Inventory> => {
   const { records, broken } = readStore();
-  const { results, unavailable: failed } = await settle(
+  const { results, unavailable } = await settle(
     records,
-    async (record) => toWorkspace(record, await identify(record.team_id)),
+    async (record) => toWorkspace(record, await slack.authTest(record.team_id)),
     (record) => ({ workspace: record.team_id, team_id: record.team_id })
   );
-  const workspaces = results.map(({ value }) => value);
-  const unavailable: Unavailable[] = [...failed, ...broken.map(({ file, error }) => ({ workspace: file, error }))];
-  if (!filter) {
-    return { workspaces, unavailable };
-  }
-  const picked = workspaces.filter((each) => matches(filter, each.workspace, each.team_id, each.team));
-  const pickedFailed = unavailable.filter((each) => matches(filter, each.workspace, each.team_id));
-  if (picked.length === 0 && pickedFailed.length === 0) {
+  return {
+    workspaces: results.map(({ value }) => value),
+    unavailable: [...unavailable, ...broken.map(({ file, error }) => ({ workspace: file, error }))]
+  };
+};
+
+/**
+ * The one sign-in `filter` names: its team id, else its subdomain, else its name. A filter that names none, or a name
+ * two teams share, throws with what to pass instead.
+ */
+const pick = ({ workspaces, unavailable }: Inventory, filter: string): Inventory => {
+  const wanted = filter.toLowerCase();
+  const labels = [
+    (each: Workspace | Unavailable) => each.team_id,
+    (each: Workspace | Unavailable) => each.workspace,
+    (each: Workspace | Unavailable) => ('team' in each ? each.team : undefined)
+  ];
+  const tier = labels
+    .map((label) => [...workspaces, ...unavailable].filter((each) => label(each)?.toLowerCase() === wanted))
+    .find((matched) => matched.length > 0);
+  if (!tier) {
     const known = [...workspaces, ...unavailable].map((each) => each.workspace);
     throw new Error(
       `No signed-in Slack workspace matches "${filter}". Signed in: ${known.length ? known.join(', ') : 'none'}.`
     );
   }
-  return { workspaces: picked, unavailable: pickedFailed };
+  if (tier.length > 1) {
+    throw new Error(
+      `"${filter}" names more than one Slack workspace (${tier.map((each) => each.team_id ?? each.workspace).join(', ')}). Pass a team id.`
+    );
+  }
+  return {
+    workspaces: workspaces.filter((each) => tier.includes(each)),
+    unavailable: unavailable.filter((each) => tier.includes(each))
+  };
+};
+
+/**
+ * Every signed-in workspace that answers, in team-id order, narrowed to the one `filter` names when given, and the
+ * sign-ins that didn't answer.
+ */
+export const signedIn = async (filter?: string): Promise<Inventory> => {
+  const all = await inventory();
+  return filter ? pick(all, filter) : all;
 };
 
 const unreachable = (workspace: Workspace): Omit<Unavailable, 'error'> => ({
@@ -183,79 +196,134 @@ export const parseSlackUrl = (input: string): SlackLink | undefined => {
 };
 
 /** A channel link, id or `#name` as the id or name a membership lists. */
-export const channelKey = (ref: string): string => parseSlackUrl(ref)?.channel ?? ref.trim().replace(/^#/, '');
+const channelKey = (ref: string): string => parseSlackUrl(ref)?.channel ?? ref.trim().replace(/^#/, '');
 
 const CHANNEL_ID = /^[CG][A-Z0-9]+$/;
 
-const probe = async (workspaces: readonly Workspace[], id: string): Promise<Target | undefined> => {
-  const [first, ...rest] = workspaces;
-  if (!first) {
-    return undefined;
+/** One workspace's answer for one channel: there, not there, or couldn't tell (and why). */
+type Look = { target: Target } | { absent: true } | { failed: Unavailable };
+
+const lookById = async (workspace: Workspace, id: string): Promise<Look> => {
+  try {
+    const channel = await slack.conversationsInfo(workspace.team_id, id);
+    return { target: { workspace, id: channel.id, name: channel.name } };
+  } catch (error) {
+    return error instanceof SlackApiError && error.code === 'channel_not_found'
+      ? { absent: true }
+      : { failed: { ...unreachable(workspace), error: messageOf(error) } };
   }
-  const found = await slack.conversationsInfo(first.team_id, id).catch(() => undefined);
-  return found ? { workspace: first, id: found.id, name: found.name } : probe(rest, id);
+};
+
+type Outcome = { target: Target } | { ambiguous: Ambiguous } | { missing: true } | { unchecked: Unavailable[] };
+
+/**
+ * Folds each workspace's answer into one outcome. An id is one channel, so its first hit wins (a Slack Connect channel
+ * is the same channel in both); a name is found only when exactly one workspace has it and every workspace answered.
+ */
+const fold = (ref: string, looks: readonly Look[], byName: boolean): Outcome => {
+  const hits = looks.flatMap((look) => ('target' in look ? [look.target] : []));
+  const failed = looks.flatMap((look) => ('failed' in look ? [look.failed] : []));
+  const [first] = hits;
+  if (byName && hits.length > 1) {
+    return { ambiguous: { channel: ref, workspaces: hits.map((hit) => hit.workspace.workspace) } };
+  }
+  if (first && (!byName || failed.length === 0)) {
+    return { target: first };
+  }
+  return failed.length > 0 ? { unchecked: failed } : { missing: true };
 };
 
 /**
- * Resolves channel references (a link, an id, or a `#name`) to the workspace each lives in. A link or id is probed with
- * `conversations.info`, first in the workspace a link's host or team names (one that names none, as after a rename,
- * looks everywhere), and a channel two workspaces share (Slack Connect) is the first's, in team-id order. A name is
- * looked up in each workspace's membership, listed only when some reference is a name; one two workspaces have is
- * ambiguous.
+ * Resolves channel references (a link, an id, or a `#name`) to the workspace each lives in. A link reads only from the
+ * workspace its host or team names (a host that names no sign-in, as after a rename, is probed everywhere); one that
+ * names a different workspace than `filter` throws. Memberships are listed only when some reference is a name.
+ * `unchecked` holds the references a failed workspace kept from settling, and `unavailable` why.
  */
 export const resolveChannels = async (
   refs: readonly string[],
   filter?: string
-): Promise<{ targets: Target[]; missing: string[]; ambiguous: Ambiguous[]; unavailable: Unavailable[] }> => {
-  const { workspaces, unavailable } = await signedIn(filter);
+): Promise<{
+  targets: Target[];
+  missing: string[];
+  ambiguous: Ambiguous[];
+  unchecked: string[];
+  unavailable: Unavailable[];
+}> => {
+  const all = await inventory();
+  const scoped = filter ? pick(all, filter) : all;
   const cleaned = refs.map((ref) => ref.trim()).filter(Boolean);
   const listed = cleaned.some((ref) => !CHANNEL_ID.test(channelKey(ref)))
-    ? await settle(workspaces, (workspace) => slack.listChannels(workspace.team_id), unreachable)
+    ? await settle(scoped.workspaces, (workspace) => slack.listChannels(workspace.team_id), unreachable)
     : { results: [], unavailable: [] };
 
-  const resolveOne = async (ref: string): Promise<Target | Ambiguous | undefined> => {
+  const resolveOne = async (ref: string): Promise<Outcome> => {
     const key = channelKey(ref);
-    if (CHANNEL_ID.test(key)) {
-      const link = parseSlackUrl(ref);
-      const named = workspaces.filter((each) => each.workspace === link?.domain || each.team_id === link?.team);
-      return probe(named.length ? named : workspaces, key);
+    if (!CHANNEL_ID.test(key)) {
+      const looks = [
+        ...listed.results.map(({ item, value }): Look => {
+          const channel = value.find((each) => each.name === key);
+          return channel ? { target: { workspace: item, id: channel.id, name: channel.name } } : { absent: true };
+        }),
+        ...[...scoped.unavailable, ...listed.unavailable].map((failed): Look => ({ failed }))
+      ];
+      return fold(ref, looks, true);
     }
-    const found = listed.results.flatMap(({ item, value }) => {
-      const channel = value.find((each) => each.name === key);
-      return channel ? [{ workspace: item, id: channel.id, name: channel.name }] : [];
-    });
-    return found.length > 1
-      ? { channel: ref, workspaces: found.map(({ workspace }) => workspace.workspace) }
-      : found[0];
+    const link = parseSlackUrl(ref);
+    const named = link
+      ? [...all.workspaces, ...all.unavailable].find(
+          (each) =>
+            (link.team !== undefined && each.team_id === link.team) || ('url' in each && each.workspace === link.domain)
+        )
+      : undefined;
+    if (named && filter && ![...scoped.workspaces, ...scoped.unavailable].includes(named)) {
+      throw new Error(`${ref} is in Slack workspace ${named.workspace}, not "${filter}".`);
+    }
+    if (named && !('url' in named)) {
+      return { unchecked: [named] };
+    }
+    const pool = named && 'url' in named ? [named] : scoped.workspaces;
+    // In turn, so a hit in the first workspace spends no probe on the rest.
+    const looks = await pool.reduce<Promise<Look[]>>(async (done, workspace) => {
+      const sofar = await done;
+      return sofar.some((look) => 'target' in look) ? sofar : [...sofar, await lookById(workspace, key)];
+    }, Promise.resolve([]));
+    return fold(ref, [...looks, ...scoped.unavailable.map((failed): Look => ({ failed }))], false);
   };
 
-  const outcomes = await Promise.all(cleaned.map(resolveOne));
+  const outcomes = await Promise.all(cleaned.map(async (ref) => ({ ref, outcome: await resolveOne(ref) })));
+  const failures = [
+    ...scoped.unavailable,
+    ...listed.unavailable,
+    ...outcomes.flatMap(({ outcome }) => ('unchecked' in outcome ? outcome.unchecked : []))
+  ];
   return {
-    targets: outcomes.flatMap((outcome) => (outcome && 'id' in outcome ? [outcome] : [])),
-    missing: cleaned.flatMap((ref, index) => (outcomes[index] ? [] : [ref])),
-    ambiguous: outcomes.flatMap((outcome) => (outcome && 'workspaces' in outcome ? [outcome] : [])),
-    unavailable: [...unavailable, ...listed.unavailable]
+    targets: outcomes.flatMap(({ outcome }) => ('target' in outcome ? [outcome.target] : [])),
+    missing: outcomes.flatMap(({ ref, outcome }) => ('missing' in outcome ? [ref] : [])),
+    ambiguous: outcomes.flatMap(({ outcome }) => ('ambiguous' in outcome ? [outcome.ambiguous] : [])),
+    unchecked: outcomes.flatMap(({ ref, outcome }) => ('unchecked' in outcome ? [ref] : [])),
+    // One entry per workspace, however many references it failed.
+    unavailable: [...new Map(failures.map((each) => [each.workspace, each])).values()]
   };
 };
 
-/** One channel reference to its workspace, or an error that says why not: unknown, or in more than one workspace. */
+/** One channel reference to its workspace, or an error that says why not: unknown, in several, or unchecked. */
 export const resolveChannel = async (ref: string, filter?: string): Promise<Target> => {
-  const { targets, ambiguous, unavailable } = await resolveChannels([ref], filter);
+  const { targets, ambiguous, unchecked, unavailable } = await resolveChannels([ref], filter);
   const [target] = targets;
+  const [clash] = ambiguous;
   if (target) {
     return target;
   }
-  const [clash] = ambiguous;
   if (clash) {
     throw new Error(
       `#${clash.channel.replace(/^#/, '')} is in more than one Slack workspace (${clash.workspaces.join(', ')}). ` +
         'Pass `workspace`, or the channel link.'
     );
   }
-  const unreached = unavailable.length
-    ? ` Not reachable: ${unavailable.map((entry) => `${entry.workspace} (${entry.error})`).join('; ')}.`
-    : '';
+  const why = unavailable.map((each) => `${each.workspace} (${each.error})`).join('; ');
   throw new Error(
-    `Channel "${ref}" isn't one you're a member of in any signed-in Slack workspace. Join it in Slack, then try again.${unreached}`
+    unchecked.length > 0
+      ? `Couldn't tell where "${ref}" is: ${why}. Pass \`workspace\`, or the channel link.`
+      : `Channel "${ref}" isn't one you're a member of in any signed-in Slack workspace. Join it in Slack, then try again.`
   );
 };

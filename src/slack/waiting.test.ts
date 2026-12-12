@@ -211,7 +211,36 @@ describe('getWaiting across workspaces', () => {
       ['acme', 'ext-shared', 120]
     ]);
     expect(waiting.unmapped).toEqual({ acme: ['new-join'], globex: [] });
-    expect(waiting.missing).toEqual(['ext-gone']);
+    expect(waiting.missing).toEqual(['globex #ext-gone']);
     expect(waiting.unavailable).toEqual([]);
+  });
+
+  test("a workspace whose mention search fails is unavailable, and the others' waits still come back", async () => {
+    const asked: SlackMessage = {
+      type: 'message',
+      user: 'UOUTSIDE',
+      user_team: 'T0OUTSIDE',
+      text: '',
+      ts: ((Date.now() - 120 * 60_000) / 1000).toFixed(6)
+    };
+    signIn('T0ACME');
+    signIn('T0GLOBEX');
+    writeMap('slack-channels-acme.md', 'T0ACME', ['ext-acme']);
+    const slack = fakeSlack([
+      {
+        team: 'T0ACME',
+        domain: 'acme',
+        name: 'Acme',
+        user: 'ada',
+        channels: [channel('C0EXT', 'ext-acme')],
+        history: { C0EXT: [asked] }
+      },
+      { team: 'T0GLOBEX', domain: 'globex', name: 'Globex', user: 'ada.g', channels: [], failing: ['search.messages'] }
+    ]);
+    restore = slack.restore;
+
+    const waiting = await getWaiting({});
+    expect(waiting.external.map((item) => item.workspace)).toEqual(['acme']);
+    expect(waiting.unavailable).toMatchObject([{ workspace: 'globex', error: expect.stringContaining('fatal_error') }]);
   });
 });

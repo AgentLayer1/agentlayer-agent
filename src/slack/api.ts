@@ -13,6 +13,16 @@ export interface ApiResponse {
   response_metadata?: { next_cursor?: string };
 }
 
+/** A Slack Web API answer of `ok: false`, carrying Slack's own error code (`channel_not_found`, `invalid_auth`, …). */
+export class SlackApiError extends Error {
+  constructor(
+    readonly method: string,
+    readonly code: string
+  ) {
+    super(`Slack API ${method} failed: ${code}`);
+  }
+}
+
 export interface AuthTestResponse extends ApiResponse {
   user: string;
   user_id: string;
@@ -44,7 +54,7 @@ export const request = async <T extends ApiResponse>(
 
     const data = (await res.json()) as T;
     if (!data.ok) {
-      throw new Error(`Slack API ${method} failed: ${data.error ?? `HTTP ${res.status}`}`);
+      throw new SlackApiError(method, data.error ?? `HTTP ${res.status}`);
     }
     return data;
   }

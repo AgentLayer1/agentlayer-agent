@@ -16,8 +16,10 @@ export interface FakeWorkspace {
   replies?: Record<string, SlackMessage[]>;
   search?: SearchMatch[];
   users?: SlackUser[];
-  /** auth.test answers `invalid_auth`, as for a revoked sign-in. */
+  /** Every method answers `invalid_auth`, as for a revoked sign-in. */
   revoked?: boolean;
+  /** Methods that answer `fatal_error`, as for an outage. */
+  failing?: string[];
 }
 
 export const channel = (id: string, name: string): SlackChannel => ({
@@ -72,6 +74,9 @@ export const fakeSlack = (
     calls.push(`${workspace?.team ?? '?'} ${method}`);
     if (!workspace || workspace.revoked) {
       return json({ ok: false, error: 'invalid_auth' });
+    }
+    if (workspace.failing?.includes(method)) {
+      return json({ ok: false, error: 'fatal_error' });
     }
     const param = (name: string): string => url.searchParams.get(name) ?? '';
     const found = workspace.channels.find((each) => each.id === param('channel'));

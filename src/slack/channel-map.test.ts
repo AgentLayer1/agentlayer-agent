@@ -2,7 +2,7 @@ import { FOLDERS } from '@/config';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { externalIn, listedIn, mapFor, parseSections, teamOf, unmappedChannels } from './channel-map';
+import { externalIn, listedIn, parseSections, readMaps, teamOf, unmappedChannels, withTeam } from './channel-map';
 
 const MAP = `---
 title: Slack Channels — acme
@@ -38,6 +38,13 @@ describe('parseSections', () => {
     ]);
   });
 
+  test('a heading used twice gathers both sections', () => {
+    expect(parseSections('## External\n- sales\n\n## Team\n- eng\n\n## External\n- support\n').get('External')).toEqual([
+      'sales',
+      'support'
+    ]);
+  });
+
   test('a file with no section lists nothing', () => {
     expect(parseSections('# Slack Channels\n\n- ext-acme\n').size).toBe(0);
   });
@@ -54,17 +61,29 @@ describe('a map and its workspace', () => {
     rmSync(concepts(), { recursive: true, force: true });
   });
 
-  test('the frontmatter names the team, and every External section counts', () => {
+  test('the frontmatter names the team, quoted or with a comment, and every External section counts', () => {
     expect(teamOf(MAP)).toBe('T0ACME');
+    expect(teamOf('---\nslack_team: "T0ACME" # set by hand\n---\n')).toBe('T0ACME');
     expect(teamOf('# no frontmatter\n')).toBeUndefined();
+    expect(teamOf('---\n---\n## External\n')).toBeUndefined();
     expect(externalIn(parseSections(MAP))).toEqual(['ext-acme', 'ext-globex', 'ext-initech', 'cust-umbrella']);
   });
 
-  test("a workspace's map is the one that names its team, whatever the file is called; an unstamped one is no one's", () => {
+  test('stamping adds the team to the header, an empty one included, and leaves the rest byte for byte', () => {
+    expect(withTeam('---\ntitle: x\n---\n## External\n- a $& b\n', 'T0ACME')).toBe(
+      '---\ntitle: x\nslack_team: T0ACME\n---\n## External\n- a $& b\n'
+    );
+    expect(withTeam('---\n---\n## External\n', 'T0ACME')).toBe('---\nslack_team: T0ACME\n---\n## External\n');
+    expect(withTeam('## External\n', 'T0ACME')).toBe('---\nslack_team: T0ACME\n---\n\n## External\n');
+  });
+
+  test("a workspace's map is the one that names its team, whatever follows slack-channels; an unstamped one is no one's", () => {
     write('slack-channels-old-name.md', MAP);
     write('slack-channels.md', MAP.replace('slack_team: T0ACME\n', '').replace('ext-acme', 'not-acme'));
-    expect(listedIn(mapFor('T0ACME') ?? new Map()).has('ext-acme')).toBe(true);
-    expect(mapFor('T0GLOBEX')).toBeUndefined();
+    const { maps, unreadable } = readMaps();
+    expect(listedIn(maps.get('T0ACME') ?? new Map()).has('ext-acme')).toBe(true);
+    expect([...maps.keys()]).toEqual(['T0ACME']);
+    expect(unreadable).toEqual([]);
   });
 
   test('only channels the map lists by neither name nor id come back as unmapped, sorted', () => {

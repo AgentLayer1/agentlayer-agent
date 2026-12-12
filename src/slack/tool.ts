@@ -87,7 +87,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'slack_batch_history',
     description:
-      'Fetch recent messages from many Slack channels, across workspaces, in one parallel call. Read-only. Names in more than one workspace come back under `ambiguous`. For large scans pass `outDir` to write one JSON file per channel (named by channel id) and return only a compact summary, avoiding an oversized response.',
+      'Fetch recent messages from many Slack channels, across workspaces, in one parallel call. Read-only. Names in more than one workspace come back under `ambiguous`; references a workspace that could not be read kept from settling under `unchecked`; workspaces and channels that could not be read under `unavailable`, never as quiet. For large scans pass `outDir` to write one JSON file per channel (named `<workspace>.<channel id>.json`) and return only a compact summary, avoiding an oversized response.',
     inputSchema: {
       channels: z.array(z.string().min(1)).min(1).describe('Channel links, ids or #names.'),
       workspace: WORKSPACE,
@@ -96,7 +96,9 @@ export const tools: ToolDef[] = [
       outDir: z
         .string()
         .optional()
-        .describe('If set, write one <channel id>.json per channel here and return a summary instead of inline messages.')
+        .describe(
+          'If set, write one <workspace>.<channel id>.json per channel here and return a summary instead of inline messages.'
+        )
     },
     handler: async (args) => {
       const batch = await getBatchHistory(args);
@@ -116,7 +118,7 @@ export const tools: ToolDef[] = [
         .array(z.string().min(1))
         .optional()
         .describe(
-          "External channels to check instead of each map's External sections (links, ids or #names), each checked in whichever workspace has it."
+          "External channels to check instead of each map's External sections (links, ids or #names), resolved like any read: a link names its workspace, and a name two workspaces share comes back under `ambiguous`."
         ),
       workspace: WORKSPACE,
       since: SINCE.optional().describe('How far back to look for threads and mentions. Default 7d.'),

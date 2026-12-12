@@ -129,4 +129,62 @@ describe('one dead sign-in never hides the others', () => {
     ]);
     expect(unavailable.map((each) => each.workspace)).toEqual(['T0REVOKED']);
   });
+
+  test('a sign-in revoked after it answered once shows as revoked at once, in the same process', async () => {
+    const live = { ...ACME };
+    signIn(live.team);
+    const slack = fakeSlack([live]);
+    restore = slack.restore;
+    expect(await getWhoami()).toMatchObject({ connected: true, workspaces: [{ ok: true }] });
+    live.revoked = true;
+    expect(await getWhoami()).toMatchObject({ connected: true, workspaces: [{ ok: false }] });
+  });
+});
+
+describe("a workspace that couldn't be checked is never read past", () => {
+  const using = (...workspaces: FakeWorkspace[]): string[] => {
+    workspaces.forEach((workspace) => signIn(workspace.team));
+    const slack = fakeSlack(workspaces);
+    restore = slack.restore;
+    return slack.calls;
+  };
+
+  test("a name one workspace has, while another workspace's channel list failed, is unchecked, not found", async () => {
+    using(ACME, { ...GLOBEX, failing: ['conversations.list'] });
+    await expect(resolveChannel('#ext-initech')).rejects.toThrow("Couldn't tell where");
+    const batch = await resolveChannels(['ext-initech']);
+    expect(batch).toMatchObject({ targets: [], missing: [], unchecked: ['ext-initech'] });
+    expect(batch.unavailable.map((each) => each.workspace)).toEqual(['globex']);
+    expect((await resolveChannel('#ext-initech', 'acme')).workspace.workspace).toBe('acme');
+  });
+
+  test('an id probe that fails for a reason other than "not found" is unchecked, not missing', async () => {
+    using({ ...ACME, failing: ['conversations.info'] }, GLOBEX);
+    const batch = await resolveChannels(['C0EXTACME', 'C0ENG']);
+    expect(batch.targets.map((each) => each.id)).toEqual(['C0ENG']);
+    expect(batch).toMatchObject({ missing: [], unchecked: ['C0EXTACME'] });
+  });
+
+  test('a link to a workspace whose sign-in failed is unchecked, never read from another workspace', async () => {
+    const calls = using({ ...ACME, channels: [...ACME.channels, channel('C0SHARED', 'shared')] }, {
+      ...GLOBEX,
+      revoked: true
+    });
+    const batch = await resolveChannels(['https://app.slack.com/client/T0GLOBEX/C0SHARED']);
+    expect(batch).toMatchObject({ targets: [], unchecked: ['https://app.slack.com/client/T0GLOBEX/C0SHARED'] });
+    expect(calls).not.toContain('T0ACME conversations.info');
+  });
+
+  test('a link that names a different workspace than the filter is refused', async () => {
+    using(ACME, GLOBEX);
+    await expect(resolveChannel('https://globex.slack.com/archives/C0ENG', 'acme')).rejects.toThrow(
+      'is in Slack workspace globex, not "acme"'
+    );
+  });
+
+  test('a filter names one workspace: team id, then subdomain, then a name only one team has', async () => {
+    using(ACME, { ...GLOBEX, name: 'acme' });
+    expect((await resolveChannel('general', 'acme')).workspace.workspace).toBe('acme');
+    expect((await resolveChannel('general', 'T0GLOBEX')).workspace.workspace).toBe('globex');
+  });
 });

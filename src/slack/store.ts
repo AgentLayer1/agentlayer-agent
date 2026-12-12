@@ -56,7 +56,16 @@ export const readStore = (): { records: SlackRecord[]; broken: BrokenRecord[] } 
   return {
     records: read.flatMap(({ record }) => (record ? [record] : [])),
     broken: read.flatMap(({ file, record }) =>
-      record ? [] : [{ file, error: `${file} in ${dir} is not a Slack sign-in; remove it and sign in again.` }]
+      record
+        ? []
+        : [
+            {
+              file,
+              error:
+                `${file} in ${dir} is not a Slack sign-in. If it's slack-tokens.json, from before 1.4.0, run ` +
+                'the upgrade, which moves it; otherwise remove it and sign in again.'
+            }
+          ]
     )
   };
 };
@@ -74,15 +83,18 @@ const ensureDir = (): void => {
 /**
  * Writes a sign-in under its file's lease and returns what the file holds afterwards. With `replaces`, the write is a
  * compare-and-swap: it lands only while the file still holds that refresh token, so a refresh never overwrites
- * another process's rotation or a newer sign-in. A first sign-in to a workspace keeps no earlier `authed_at`; a later
- * one keeps the first.
+ * another process's rotation or a newer sign-in, and never brings back a workspace signed out meanwhile (it throws). A
+ * first sign-in to a workspace keeps no earlier `authed_at`; a later one keeps the first.
  */
 export const saveRecord = (record: SlackRecord, replaces?: string): SlackRecord => {
   ensureDir();
   const path = slackRecordFile(record.team_id);
   return withLease(path, (held) => {
     const current = readFile(path);
-    if (replaces !== undefined && current && current.refresh_token !== replaces) {
+    if (replaces !== undefined && current?.refresh_token !== replaces) {
+      if (!current) {
+        throw new Error(`Slack workspace ${record.team_id} was signed out while its token refreshed.`);
+      }
       return current;
     }
     const next = { ...record, authed_at: current?.authed_at ?? record.authed_at };

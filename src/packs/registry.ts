@@ -289,7 +289,11 @@ export const PACKS = {
     removable: true,
     parts: (probe) => [
       { label: 'Slack tool permissions', ok: granted(probe, SLACK) },
-      { label: 'a Slack app (AGENT_SLACK_CLIENT_ID)', ok: hasEnv(probe, 'AGENT_SLACK_CLIENT_ID') },
+      // A sign-in carries the app that made it, so one is enough without the default.
+      {
+        label: 'a Slack app (AGENT_SLACK_CLIENT_ID)',
+        ok: hasEnv(probe, 'AGENT_SLACK_CLIENT_ID') || probe.signedIn.has('slack')
+      },
       { label: 'signed in to Slack', ok: probe.signedIn.has('slack') }
     ],
     grants: SLACK,

@@ -17,6 +17,7 @@ import {
   parseSlackUrl,
   resolveChannel,
   resolveChannels,
+  settle,
   signedIn,
   type Ambiguous,
   type Target,
@@ -62,10 +63,14 @@ export interface ChannelHistory {
 
 export interface BatchHistory {
   requested: number;
+  /** Channels read. */
   resolved: number;
   missing: string[];
   /** Names more than one workspace has: pass `workspace` or a link to read one. */
   ambiguous: Ambiguous[];
+  /** References a workspace under `unavailable` kept from settling. */
+  unchecked: string[];
+  /** Workspaces, and channels (with `channel`), that couldn't be read. */
   unavailable: Unavailable[];
   channels: ChannelHistory[];
 }
@@ -131,15 +136,15 @@ export async function getBatchHistory(opts: {
 }): Promise<BatchHistory> {
   const oldest = parseSince(opts.since);
   const limit = opts.limit ?? 100;
-  const { targets, missing, ambiguous, unavailable } = await resolveChannels(opts.channels, opts.workspace);
+  const { targets, missing, ambiguous, unchecked, unavailable } = await resolveChannels(opts.channels, opts.workspace);
 
-  // Parallel history fetch (Slack tier-3 limit is 50+/min — safe for batches ≤ 40).
-  const histories = await Promise.all(
-    targets.map(async (target) => ({
-      target,
-      messages: await slack.history(target.workspace.team_id, target.id, { oldest, limit })
-    }))
+  // Parallel history fetch (Slack tier-3 limit is 50+/min — safe for batches ≤ 40); one failed channel never sinks the rest.
+  const read = await settle(
+    targets,
+    (target) => slack.history(target.workspace.team_id, target.id, { oldest, limit }),
+    (target) => ({ workspace: target.workspace.workspace, team_id: target.workspace.team_id, channel: target.name })
   );
+  const histories = read.results.map(({ item, value }) => ({ target: item, messages: value }));
   // One user lookup per workspace for the whole batch, not one per channel.
   const usersIn = new Map(
     [...Map.groupBy(histories, ({ target }) => target.workspace.team_id)].map(([team, group]) => [
@@ -154,11 +159,12 @@ export async function getBatchHistory(opts: {
     histories.map(async ({ target, messages }) => hydrate(target, messages, await usersIn.get(target.workspace.team_id)))
   );
   return {
-    requested: targets.length + missing.length + ambiguous.length,
-    resolved: targets.length,
+    requested: opts.channels.length,
+    resolved: channels.length,
     missing,
     ambiguous,
-    unavailable,
+    unchecked,
+    unavailable: [...unavailable, ...read.unavailable],
     channels
   };
 }
@@ -190,12 +196,9 @@ export async function getChannels(
 ): Promise<{ channels: Array<SlackChannel & { workspace: string }>; unavailable: Unavailable[] }> {
   const { results, unavailable } = await eachWorkspace(workspace, (each) => slack.listChannels(each.team_id));
   return {
-    channels: results.flatMap(({ workspace: each, value }) =>
-      value
-        .slice()
-        .sort((left, right) => left.name.localeCompare(right.name))
-        .map((channel) => ({ workspace: each.workspace, ...channel }))
-    ),
+    channels: results
+      .flatMap(({ workspace: each, value }) => value.map((channel) => ({ workspace: each.workspace, ...channel })))
+      .sort((left, right) => left.workspace.localeCompare(right.workspace) || left.name.localeCompare(right.name)),
     unavailable
   };
 }
@@ -222,7 +225,8 @@ export async function getWhoami(workspace?: string): Promise<Whoami> {
         (each): WhoamiWorkspace => ({
           ok: false,
           workspace: each.workspace,
-          error: `${each.error} Sign in again with \`${authCommand(each.team_id)}\`.`
+          // A file that isn't a sign-in carries its own advice; a team's failed sign-in gets the command to replace it.
+          error: each.team_id ? `${each.error} Sign in again with \`${authCommand(each.team_id)}\`.` : each.error
         })
       )
     ]
@@ -245,8 +249,9 @@ export async function writeHistoryFile(history: ChannelHistory, path: string, fo
 }
 
 /**
- * Write each channel of a batch to its own file in `dir`, named by channel id (names repeat across workspaces; ids
- * don't), so a big multi-channel scan returns a small summary instead of megabytes of messages.
+ * Write each channel of a batch to its own file in `dir`, named `<workspace>.<channel id>` (names repeat across
+ * workspaces, and a Slack Connect id appears in both), so a big multi-channel scan returns a small summary instead of
+ * megabytes of messages.
  */
 export async function writeBatchDir(
   channels: readonly ChannelHistory[],
@@ -257,7 +262,7 @@ export async function writeBatchDir(
   const ext = format === 'markdown' ? 'md' : 'json';
   return Promise.all(
     channels.map(async (channel) => {
-      const file = join(dir, `${channel.channel_id}.${ext}`);
+      const file = join(dir, `${channel.workspace}.${channel.channel_id}.${ext}`);
       const content =
         format === 'markdown'
           ? `# ${channel.workspace} · #${channel.channel} (${channel.count})\n\n${renderMessagesMarkdown(channel.messages)}\n`

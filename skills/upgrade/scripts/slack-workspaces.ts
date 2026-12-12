@@ -3,47 +3,50 @@
  * `secrets/slack/<team id>.json`, and its channel map (`concepts/slack-channels.md`) is stamped with that workspace's
  * `slack_team`, which is how a map is found now; the file keeps its name and its links.
  *
- * Nothing reads the old file after this, so it never survives the step: one that can't be moved is deleted and the
- * report carries the command to sign in again. No network: a moved sign-in Slack no longer accepts shows as such in
- * `slack_whoami`. Idempotent: with no old file, an unstamped map is stamped when exactly one workspace is signed in.
+ * The team is the one the old file names, never a guess from other sign-ins. A sign-in made since (with this code) is
+ * newer and is kept. Nothing reads the old file after this, so it never survives the step: one that can't be moved is
+ * deleted and the report carries the command to sign in again, but only after the map is stamped, so a run stopped
+ * midway redoes the same work. No network, and an error stays in the report instead of failing the upgrade.
  */
 import { FOLDERS } from '../../../src/config';
 import { teamOf, withTeam } from '../../../src/slack/channel-map';
 import { defaultClientId, slackSecretsDir } from '../../../src/slack/config';
 import { authCommand } from '../../../src/slack/oauth';
-import { parseRecord, readStore, saveRecord } from '../../../src/slack/store';
+import { parseRecord, readRecord, saveRecord } from '../../../src/slack/store';
 import { isRecord } from '../../../src/shared/json-block';
 import { readTextIfExists } from '../../../src/shared/text';
 import { readJsonData } from '../../../src/shared/update-json';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { writeFileAtomic } from '../../../src/shared/utils';
+import { existsSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export interface SlackMigration {
-  /** none: no old sign-in; moved: now `<team>.json`; removed: it couldn't be moved, so `signIn` again. */
-  tokens: 'none' | 'moved' | 'removed';
+  /**
+   * none: no old sign-in; moved: now `<team>.json`; kept: that team already had a newer sign-in, which stays;
+   * removed: it couldn't be moved, so `signIn` again.
+   */
+  tokens: 'none' | 'moved' | 'kept' | 'removed';
   team?: string;
   error?: string;
   signIn?: string;
-  /** none: no unstamped map; stamped: it names `team` now; left: its workspace isn't known, so the slack skill asks. */
+  /** none: no unstamped map; stamped: it names `team` now; left: the old file named no team, so the slack skill asks. */
   map: 'none' | 'stamped' | 'left';
 }
 
 const legacyFile = (): string => resolve(slackSecretsDir(), 'slack-tokens.json');
 
-const readLegacy = (): unknown => {
+const readLegacy = (): Record<string, unknown> | undefined => {
   try {
-    return readJsonData(legacyFile());
+    const data = readJsonData(legacyFile());
+    return isRecord(data) ? data : undefined;
   } catch {
     return undefined;
   }
 };
 
-const moveTokens = (): Pick<SlackMigration, 'tokens' | 'team' | 'error' | 'signIn'> => {
-  const old = readLegacy();
+const moveTokens = (old: Record<string, unknown> | undefined): Pick<SlackMigration, 'tokens' | 'error' | 'signIn'> => {
   const clientId = defaultClientId();
-  const record = isRecord(old)
-    ? parseRecord({ authed_at: new Date().toISOString(), ...old, client_id: clientId })
-    : undefined;
+  const record = old ? parseRecord({ authed_at: new Date().toISOString(), ...old, client_id: clientId }) : undefined;
   if (!record) {
     return {
       tokens: 'removed',
@@ -53,7 +56,11 @@ const moveTokens = (): Pick<SlackMigration, 'tokens' | 'team' | 'error' | 'signI
       signIn: authCommand()
     };
   }
-  return { tokens: 'moved', team: saveRecord(record).team_id };
+  if (readRecord(record.team_id)) {
+    return { tokens: 'kept' };
+  }
+  saveRecord(record);
+  return { tokens: 'moved' };
 };
 
 const stampMap = (team: string | undefined): SlackMigration['map'] => {
@@ -65,14 +72,26 @@ const stampMap = (team: string | undefined): SlackMigration['map'] => {
   if (!team) {
     return 'left';
   }
-  writeFileSync(map, withTeam(text, team));
+  writeFileAtomic(map, withTeam(text, team));
   return 'stamped';
 };
 
 export const migrateSlackWorkspaces = (): SlackMigration => {
-  const tokens = existsSync(legacyFile()) ? moveTokens() : { tokens: 'none' as const };
-  rmSync(legacyFile(), { force: true });
-  const { records } = readStore();
-  const only = records.length === 1 ? records[0]?.team_id : undefined;
-  return { ...tokens, map: stampMap(tokens.tokens === 'moved' ? tokens.team : only) };
+  try {
+    if (!existsSync(legacyFile())) {
+      return { tokens: 'none', map: 'none' };
+    }
+    const old = readLegacy();
+    const team = typeof old?.team_id === 'string' && old.team_id !== '' ? old.team_id : undefined;
+    const tokens = moveTokens(old);
+    const map = stampMap(team);
+    rmSync(legacyFile(), { force: true });
+    return { ...tokens, ...(team ? { team } : {}), map };
+  } catch (error) {
+    return {
+      tokens: 'none',
+      map: 'none',
+      error: `the Slack step stopped (${error instanceof Error ? error.message : String(error)}); run the upgrade again`
+    };
+  }
 };
