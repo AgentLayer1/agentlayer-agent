@@ -78,6 +78,12 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - The dashboard's Heartbeats page (Now, Jobs, Runs), which reloads each minute while open, the
   cmux sidebar's Heartbeats switch, and a status-line word when the heartbeat stopped or has no
   runner, all read from one view the tick writes.
+- A run that has something to say leaves a card in the inbox: what it found, the report it wrote,
+  and a Start that walks you through it. A job keeps one such card: a newer run's replaces it, and
+  it never counts toward the ten a job may have waiting.
+- `/heartbeat list` lists every job from any tab. The cmux sidebar groups jobs as the dashboard
+  does (Needs you, On, Off), offers the off ones with Turn on, and its Live links to the runner's
+  tab. A tab refused the runner says which session holds it and how to move it.
 - `github_review_draft` drafts comments and replies into your pending GitHub review, which nobody
   sees until you submit. The PR playbooks end on one question (draft, commit, or paste), with
   `--draft`, `--commit` and `--unattended` for a run nobody watches.
@@ -92,11 +98,23 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   dashboard's Heartbeats page, and the Scheduler page is replaced by it.
 - Every read-modify-write of the proposals deck, notes, notices and cadence takes a lock, so two
   sessions never lose each other's change.
+- Run now starts a job even when it has used its own runs for the day (the home's daily cap still
+  holds), and a sidebar tap says where it went. A running job offers no Run now.
+- A card's buttons take the card's colour. A job on duty is blue, a running one green, one that
+  needs you red.
+- Taking on a responsibility ends its pilot on a question with choices: save it as a pilot, change
+  something first, or don't save.
+- Every mod's repeating timer is built from one-shot timers: the host's repeating timer never fired
+  in a live session, which stopped the runner's one-minute beat.
 - New Codex homes, and homes with no model set, get gpt-6.3-astra at high effort; a home still
   on the old default, gpt-6.2-sol, moves to it.
 - SOUL's core truths: figure things out by trying them, and never preach.
 - The manual is 28,993 bytes, up from 28,968: its `.state/` line names the drawers, and its
   Session Rules section, which repeated Context Loading, is gone.
+
+### Fixed
+- Deleting a job's file forgets its state, so a new job with the same name starts fresh instead of
+  inheriting the old one's timer and history.
 
 ### Upgrade
 - `script: required` — run skills/upgrade/scripts/1.4.0.ts: sorts `.state/` into its drawers,
