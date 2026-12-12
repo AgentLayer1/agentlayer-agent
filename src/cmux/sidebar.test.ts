@@ -195,7 +195,8 @@ run('the heartbeats button swaps the sessions for every job, each card open, wha
   expect(sidebar.visibleTexts(), 'not in the agent list any more').not.toContain('RESPONSIBILITIES');
   sidebar.tap('Heartbeats');
   const texts = sidebar.visibleTexts();
-  expect(texts.indexOf('Keep the tasks moving'), 'the job each wake runs first').toBeLessThan(texts.indexOf('Review my teammates’ PRs'));
+  expect(texts.indexOf('Keep the tasks moving'), 'the job the interval runs comes first').toBeLessThan(texts.indexOf('Review my teammates’ PRs'));
+  expect(texts, 'it says when, from the runner’s interval, never "each wake"').toContain('every 55m');
   expect(texts.indexOf('Review my teammates’ PRs'), 'paused last').toBeLessThan(texts.indexOf('Answer reviews on my PRs'));
   expect(texts.some((text) => text.startsWith('waiting on CI on acme/app #214 before the review since '))).toBe(true);
   expect(texts.slice(texts.indexOf('HEARTBEATS'), texts.indexOf('HEARTBEATS') + 3), 'a title as the sessions have, with the health').toEqual(['HEARTBEATS', '2', 'Live']);

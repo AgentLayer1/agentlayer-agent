@@ -1291,7 +1291,7 @@ var pillText2 = (group) => {
 var rank = ({ item }) => STANDING_OF[item.group] === "needs-you" ? 0 : item.isHeartbeatJob && !item.nextDueAt ? 1 : 2;
 var byNext = (first, second) => rank(first) - rank(second) || (first.item.nextDueAt ?? "").localeCompare(second.item.nextDueAt ?? "") || first.item.title.localeCompare(second.item.title);
 var cardIcon = (symbol, help, onTap) => Image(symbol).font(10).color("tertiary").padding(2).cursor("pointer").help(help).onTap(onTap);
-var nextWords = (item) => item.isPaused ? "paused" : item.nextDueAt ? Date.parse(item.nextDueAt) <= nowMs() ? "overdue" : `next ${sentAt(item.nextDueAt)}` : item.isHeartbeatJob ? "each wake" : "";
+var nextWords = (item) => item.isPaused ? "paused" : item.nextDueAt ? Date.parse(item.nextDueAt) <= nowMs() ? "overdue" : `next ${sentAt(item.nextDueAt)}` : item.cadence ?? "";
 var LOOK = {
   "needs-you": " what does it need from me?",
   error: " why did its last run fail?",

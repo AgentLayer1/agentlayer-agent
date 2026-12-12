@@ -39,9 +39,7 @@ const nextWords = (item: ResponsibilityItem): string =>
       ? Date.parse(item.nextDueAt) <= nowMs()
         ? 'overdue'
         : `next ${sentAt(item.nextDueAt)}`
-      : item.isHeartbeatJob
-        ? 'each wake'
-        : '';
+      : (item.cadence ?? '');
 
 // What Take a look asks, for the lanes whose line is something the operator may have to act on.
 const LOOK: Readonly<Record<string, string>> = {

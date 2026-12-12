@@ -195,8 +195,10 @@ export interface ResponsibilityItem {
   lastRunAt?: string;
   owns: string;
   schedule: string;
-  /** A job the heartbeat runs on its own wake: it has no Run now. */
+  /** A job the heartbeat runs on its own: it has no Run now. */
   isHeartbeatJob: boolean;
+  /** When a heartbeat job with no clock of its own runs, in a word or two: `every 55m`, `with each refresh`. */
+  cadence?: string;
   /** The home's own file for it, a path; absent for a job only a plugin ships, which the home never edits in place. */
   file?: string;
   isPaused: boolean;

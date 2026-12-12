@@ -287,7 +287,7 @@ export const NOVA_RESPONSIBILITIES: ResponsibilityCard[] = [
   ),
   duty(
     'tasks',
-    { title: 'Keep the tasks moving', status: 'active', handler: 'tasks', schedule: 'heartbeat', 'schedule-text': 'Each time the heartbeat wakes' },
+    { title: 'Keep the tasks moving', status: 'active', handler: 'tasks', schedule: 'heartbeat', 'schedule-text': "Every 55 minutes (the heartbeat's interval) while you're around" },
     { lastRunAt: '2026-11-10T00:05:00Z', lastLine: 'Proposed 2: Ship the exporter fix; Close the load test', history: [{ at: '2026-11-10T00:05:00Z', outcome: 'changed', line: 'Proposed 2' }] }
   ),
   duty('pr-replies', { title: 'Answer reviews on my PRs', status: 'paused' }, {}),

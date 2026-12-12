@@ -122,7 +122,7 @@ export const runResponsibilityCommand = async (command: string | undefined, args
           ? `${card.name} posts its card on its own clock (${card.scheduleText || card.schedule}); start the session it opens from the deck any time.`
           : runNow === RUN_NOW.withBrain
             ? `${card.name} runs beside each brain refresh; /heartbeat scout runs it at once, from any Claude Code tab.`
-            : `${card.name} runs each time the heartbeat wakes; /heartbeat now runs it at once.`
+            : `${card.name} runs at the heartbeat's interval while you're around; /heartbeat now runs it at once.`
       );
       return 0;
     }

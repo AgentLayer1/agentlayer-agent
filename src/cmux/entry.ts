@@ -6,7 +6,7 @@ import { openNotes } from '@/notes/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
 import { proposalCards } from '@/proposals/rules';
 import { reportKind } from '@/reports/kinds';
-import { kindOf } from '@/responsibilities/kinds';
+import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
@@ -92,7 +92,13 @@ const homeFileOf = (home: string, card: ResponsibilityCard): { file?: string } =
 };
 
 // The sidebar lists every job but the retired and the broken, which stay on the dashboard.
-const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[]): ResponsibilityItem[] =>
+// A heartbeat job with no clock of its own runs on the runner's interval, or beside the brain refresh.
+const cadenceOf = (card: ResponsibilityCard, every: number): string | undefined => {
+  const { runNow } = kindOf(card);
+  return runNow === RUN_NOW.onWake ? `every ${every}m` : runNow === RUN_NOW.withBrain ? 'with each refresh' : undefined;
+};
+
+const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[], every: number): ResponsibilityItem[] =>
   cards
     .filter((card) => card.group !== GROUP.retired && card.group !== GROUP.invalid)
     .map((card) => ({
@@ -106,6 +112,7 @@ const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[])
       owns: card.owns ?? '',
       schedule: card.scheduleText || card.schedule || '',
       isHeartbeatJob: kindOf(card).builtIn,
+      ...(cadenceOf(card, every) ? { cadence: cadenceOf(card, every) } : {}),
       isPaused: card.group === GROUP.paused,
       ...homeFileOf(home, card)
     }));
@@ -192,6 +199,7 @@ export const homeEntry = (
       folder: fileUrl(join(home, relative(FOLDERS.HOME, FOLDERS.PROJECTS), project.slug))
     };
   };
+  const heartbeatState = heartbeatStateOf(view, heartbeat, now);
   return {
     schema: SCHEMA,
     name: work.agent.name,
@@ -218,10 +226,10 @@ export const homeEntry = (
       folder,
       workspace
     })),
-    responsibilities: responsibilityItems(home, responsibilities),
+    responsibilities: responsibilityItems(home, responsibilities, heartbeatState.every),
     folder: fileUrl(home),
     heartbeat: heartbeatPlace(heartbeat),
-    heartbeatState: heartbeatStateOf(view, heartbeat, now),
+    heartbeatState,
     cli: cliFor(home),
     launcher: homeLauncher(home),
     codeFolders: configuredRepoPaths(),
