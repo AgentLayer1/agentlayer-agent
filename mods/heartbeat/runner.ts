@@ -78,6 +78,7 @@ const runnerPath = (root: string): string => `${root}/.state/live/heartbeat/runn
 const layoutPath = (root: string): string => `${root}/.state/ledger/layout.json`;
 const inboxPath = (root: string): string => `${root}/.state/inbox`;
 const viewPath = (root: string): string => `${root}/.state/cache/heartbeat.json`;
+const promptPath = (root: string): string => `${root}/.state/live/heartbeat/prompt.json`;
 
 /** Where the operator sees the heartbeat: the dashboard's Heartbeats page. */
 export const dashboardLink = (root: string): string => `file://${root.split('/').map(encodeURIComponent).join('/')}/dashboard.html#heartbeats`;
@@ -734,7 +735,16 @@ async function noteEnd($: EngineInterface, agentId: string, reason: string, answ
   await changeGuard($, (current) => endedIn(current, [agentId]));
 }
 
-/** The runner's own hooks: the report a run hands back, and its end. */
+// When the operator last sent a prompt in the runner's tab, for the tick to count as use.
+async function notePrompt($: EngineInterface): Promise<void> {
+  if ((await roleOf($)) !== ROLE.runner) {
+    return;
+  }
+  const [root, now] = await Promise.all([$.session.root(), $.clock.now()]);
+  await $.fs.write(promptPath(root), `${JSON.stringify({ at: new Date(now).toISOString() })}\n`).catch(() => null);
+}
+
+/** The runner's own hooks: the report a run hands back, the operator's prompts, and a run's end. */
 export function registerRunner(on: On): void {
   on('tool.call', { tool: /^SubagentHandback$/ }, async ($, e, next) => {
     const result = await next(e);
@@ -745,6 +755,17 @@ export function registerRunner(on: On): void {
       await changeTab($, (current) => ({ ...current, handbacks: { ...current.handbacks, [agentId]: message } }));
     }
     return result;
+  }).catch(($, e, next) => next(e));
+
+  // The operator working only in the runner's tab is still around: the tick counts their own prompts there, typed or sent
+  // through Remote Control, as it counts the other sessions' beats. Never a notification, a peer's message or a plugin's.
+  on('prompt.submit', { origin: { kind: 'composer' } }, async ($, e, next) => {
+    await notePrompt($);
+    return next(e);
+  }).catch(($, e, next) => next(e));
+  on('prompt.submit', { origin: { kind: 'bridge' } }, async ($, e, next) => {
+    await notePrompt($);
+    return next(e);
   }).catch(($, e, next) => next(e));
 
   on('turn.complete', { reason: TURN_REASONS }, async ($, e, next) => {

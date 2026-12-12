@@ -1,4 +1,5 @@
 import { startPrompt, type StartContext } from '@/sessions/launch';
+import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
 import type { JsonUpdate } from '@/shared/update-json';
 import type { Decision, MessageChoice } from './choices';
 
@@ -30,10 +31,10 @@ export const decideMessage = <Ledger, Item extends Message>(
   id: string,
   choice: MessageChoice,
   context: StartContext
-): string | null => {
+): ActionResult | null => {
   const problem = kind.problem();
   if (problem) {
-    return problem;
+    return { status: ACTION_STATUS.failed, line: problem };
   }
   const decision = kind.update((ledger) => {
     const decided = kind.decide(ledger, id, choice, context.now);
@@ -43,16 +44,22 @@ export const decideMessage = <Ledger, Item extends Message>(
     return null;
   }
   if (decision.outcome === 'already') {
-    return `${decision.item.title}: already ${decision.item.state}.`;
+    return { status: ACTION_STATUS.unchanged, line: `${decision.item.title}: already ${decision.item.state}.` };
   }
   const { item } = decision;
   if (choice !== 'start') {
-    return choice === 'later' ? `Later: ${item.title} comes back in the morning.` : `Dismissed: ${item.title}.`;
+    return {
+      status: ACTION_STATUS.applied,
+      line: choice === 'later' ? `Later: ${item.title} comes back in the morning.` : `Dismissed: ${item.title}.`
+    };
   }
   const opened = startPrompt({ id, prompt: kind.prompt(item) }, context);
   if ('error' in opened) {
     kind.update((ledger) => ({ next: kind.reopen(ledger, id), result: undefined }));
-    return `Couldn't start ${item.title}: ${opened.error}`;
+    return {
+      status: ACTION_STATUS.failed,
+      line: `Couldn't start ${item.title}: ${opened.error} Start is available again.`
+    };
   }
-  return `Started: ${item.title}. ${opened.where}`;
+  return { status: ACTION_STATUS.applied, line: `Started: ${item.title}. ${opened.where}` };
 };

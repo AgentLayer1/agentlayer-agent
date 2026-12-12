@@ -106,7 +106,7 @@ test('a Start through the core passes the prompt only as a file the new shell re
   const { adapter, calls } = recorder();
   const env = { CMUX_SURFACE_ID: 'surface-1', CMUX_WORKSPACE_ID: 'workspace-1' };
   const said = decideMessage(proposalMessages, id, 'start', { home: FOLDERS.HOME, adapters: [adapter], env, now: new Date() });
-  expect(said).toBe('Started: Reply to the review. Opened it in a new tab.');
+  expect(said?.line).toBe('Started: Reply to the review. Opened it in a new tab.');
   const args = calls.find((call) => call[0] === 'new-surface') ?? [];
   expect(valueOf(args, '--workspace')).toBe('workspace-1');
   expect(valueOf(args, '--working-directory')).toBe(FOLDERS.HOME);

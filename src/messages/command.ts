@@ -3,6 +3,7 @@ import { FOLDERS } from '@/config';
 import { noteMessages } from '@/notes/kind';
 import { proposalMessages } from '@/proposals/kind';
 import type { StartContext } from '@/sessions/launch';
+import { ACTION_STATUS, recordActivity } from '@/shared/activity';
 import { CLI_COMMAND } from '@/shared/naming';
 import { flagOf } from '@/shared/utils';
 import { MESSAGE_CHOICES } from './choices';
@@ -28,6 +29,7 @@ export const runMessagesCommand = (command: string | undefined, args: readonly s
   const problem = proposalMessages.problem() || noteMessages.problem();
   if (problem) {
     console.error(problem);
+    recordActivity({ verb: choice, target: id, status: ACTION_STATUS.failed, line: problem });
     return 1;
   }
   const workspace = flagOf(args, 'workspace');
@@ -38,11 +40,13 @@ export const runMessagesCommand = (command: string | undefined, args: readonly s
     now: new Date(),
     ...(workspace ? { workspace } : {})
   };
-  const said =
-    decideMessage(proposalMessages, id, choice, context) ??
-    decideMessage(noteMessages, id, choice, context) ??
-    `Nothing waits with the id ${id}.`;
-  console.log(said);
+  const result = decideMessage(proposalMessages, id, choice, context) ??
+    decideMessage(noteMessages, id, choice, context) ?? {
+      status: ACTION_STATUS.unchanged,
+      line: `Nothing waits with the id ${id}.`
+    };
+  console.log(result.line);
+  recordActivity({ verb: choice, target: id, ...result });
   redrawHome(FOLDERS.HOME);
   return 0;
 };

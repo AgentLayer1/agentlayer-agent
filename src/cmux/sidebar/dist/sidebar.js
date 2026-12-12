@@ -390,7 +390,6 @@ var MINUTE_MS = 60000;
 var LIVE_MS = 3 * MINUTE_MS;
 var TICK_MAX_MS = 5 * MINUTE_MS;
 var TICK_STALE_MS = TICK_MAX_MS + 2 * MINUTE_MS;
-var SIDEBAR_MARK = "--from=cmux";
 var HEALTH = { live: "live", stopped: "stopped", off: "off", noRunner: "no-runner" };
 var liveWords = (running, next, now, clock) => {
   const [first] = next;
@@ -400,43 +399,6 @@ var liveWords = (running, next, now, clock) => {
   ];
 };
 var EVERY_RANGE = { min: 5, max: 24 * 60 };
-
-// src/cmux/sidebar/scope.ts
-var homeOf = (homes, path) => path ? homes.filter((home) => path === home || path.startsWith(`${home}/`)).toSorted((a, b) => b.length - a.length)[0] : undefined;
-var newestHome = (homes, agents = []) => agents.toSorted((a, b) => b.lastActivityAt - a.lastActivityAt).map((agent) => homeOf(homes, agent.directory)).find((home) => home !== undefined);
-var workspaceHome = (homes, workspaces) => {
-  const selected = workspaces.find((workspace) => workspace.selected);
-  return homeOf(homes, selected?.directory) ?? newestHome(homes, selected?.agents);
-};
-var scopedHome = (homes, workspaces) => workspaceHome(homes, workspaces) ?? newestHome(homes, workspaces.flatMap((workspace) => workspace.agents ?? [])) ?? homes[0];
-
-// src/cmux/sidebar/heartbeat.ts
-var isRunningClaude = (agent) => agent.kind === "claude" && agent.status !== "ended";
-var heartbeatWaiting = (place) => place !== null && (data.workspaces() ?? []).some((workspace) => workspace.tabs.some((tab) => tab.surfaceId === place.surfaceId && (workspace.agents ?? []).some((agent) => agent.panelId === tab.id && agent.status === "needs_input")));
-var heartbeatRoute = (place) => {
-  const found = place && (data.workspaces() ?? []).find((workspace) => workspace.tabs.some((tab) => tab.surfaceId === place.surfaceId && (workspace.agents ?? []).some((agent) => agent.panelId === tab.id && isRunningClaude(agent))));
-  return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
-};
-var goToTab = (place) => {
-  cmux("workspace.select", { workspace_id: place.workspaceId });
-  cmux("surface.focus", { surface_id: place.surfaceId });
-};
-var idleClaudeTab = (entry) => {
-  const homes = Object.keys(DATA.homes);
-  const [found] = (data.workspaces() ?? []).flatMap((workspace) => (workspace.agents ?? []).flatMap((agent) => {
-    const tab = workspace.tabs.find((item) => item.id === agent.panelId);
-    return agent.kind === "claude" && agent.status === "idle" && tab?.surfaceId && homeOf(homes, agent.directory) === entry.home ? [{ place: { surfaceId: tab.surfaceId, workspaceId: workspace.id }, selected: workspace.selected, at: agent.lastActivityAt }] : [];
-  })).toSorted((first, second) => Number(second.selected) - Number(first.selected) || second.at - first.at);
-  return found?.place ?? null;
-};
-var typingTarget = (entry) => {
-  const runner = heartbeatRoute(entry.heartbeat);
-  return runner && !heartbeatWaiting(runner) ? runner : idleClaudeTab(entry);
-};
-var shownHealth = (entry) => {
-  const { health } = entry.heartbeatState;
-  return health === HEALTH.live && entry.heartbeat && !heartbeatRoute(entry.heartbeat) ? "gone" : health;
-};
 
 // src/messages/choices.ts
 var isShown = (laterUntil, nowMs) => laterUntil === "" || Date.parse(laterUntil) <= nowMs;
@@ -806,6 +768,27 @@ var dayCards = (groups, searching, row) => ForEach({ items: groups, key: (group)
   }, () => dividedList(() => group().items, (item) => targetKey(item.target), row));
 });
 
+// src/cmux/sidebar/heartbeat.ts
+var isRunningClaude = (agent) => agent.kind === "claude" && agent.status !== "ended";
+var heartbeatRoute = (place) => {
+  const found = place && (data.workspaces() ?? []).find((workspace) => workspace.tabs.some((tab) => tab.surfaceId === place.surfaceId && (workspace.agents ?? []).some((agent) => agent.panelId === tab.id && isRunningClaude(agent))));
+  return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
+};
+var goToTab = (place) => {
+  cmux("workspace.select", { workspace_id: place.workspaceId });
+  cmux("surface.focus", { surface_id: place.surfaceId });
+};
+var consoleTab = (entry) => {
+  const place = entry.console;
+  const found = place && (data.workspaces() ?? []).find((workspace) => workspace.tabs.some((tab) => tab.surfaceId === place.surfaceId && !(workspace.agents ?? []).some((agent) => agent.panelId === tab.id)));
+  return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
+};
+var focusedSurface = () => (data.workspaces() ?? []).find((workspace) => workspace.selected)?.tabs.find((tab) => tab.focused)?.surfaceId;
+var shownHealth = (entry) => {
+  const { health } = entry.heartbeatState;
+  return health === HEALTH.live && entry.heartbeat && !heartbeatRoute(entry.heartbeat) ? "gone" : health;
+};
+
 // src/cmux/sidebar/messages.ts
 var proposalBadge = (responsibility) => ({ text: responsibility || "Proposal", color: PINK, icon: "sparkles" });
 var NOTE_BADGE = { text: "Note", color: ACCENT, icon: "note.text" };
@@ -864,29 +847,59 @@ var lookOf2 = (message) => {
     face: { span: sentAt(item.at), badges: [NOTE_BADGE], summary: item.next, searchText: `${item.body} ${item.next}` }
   };
 };
-var heartbeatActions = (entry, buttons, { tint, lead = [] }) => {
+var opening = new Map;
+var OPENING_MS = 15000;
+var RESULT_MS = 10 * 60000;
+var consoleWorkspace = (entry) => {
+  const runner = heartbeatRoute(entry.heartbeat);
+  if (runner) {
+    return runner.workspaceId;
+  }
+  const placed = placeSession(entry, {}, "selected");
+  return placed.kind === "workspace" ? placed.id : undefined;
+};
+var heartbeatActions = (entry, buttons, { tint, lead = [], target = "" }) => {
   const [handed, setHanded] = signal("");
   const act = (button) => () => {
-    const target = typingTarget(entry);
-    if (target) {
-      setHanded(`${button.label}: sent to ${entry.name}; this card updates once the heartbeat takes it.`);
-      cmux("surface.send_text", {
-        surface_id: target.surfaceId,
-        workspace_id: target.workspaceId,
-        text: `${button.command()} ${SIDEBAR_MARK}
-`
-      });
+    const line = button.cli();
+    const tab = consoleTab(entry);
+    if (tab) {
+      setHanded(`${button.label}: sent to the console`);
+      cmux("surface.send_text", { surface_id: tab.surfaceId, workspace_id: tab.workspaceId, text: `${line}
+` });
       return;
     }
-    const command = `${entry.cli} ${button.cli()}`;
-    setHanded(`No ${entry.name} session is free to take it; run it in a terminal${clipboard.write(command) ? " (copied)" : ""}: ${command}`);
+    if (nowMs() - (opening.get(entry.home) ?? 0) < OPENING_MS) {
+      setHanded("Opening the console… tap again once it’s open");
+      return;
+    }
+    const workspace = consoleWorkspace(entry);
+    if (workspace && entry.consoleCommand) {
+      opening.set(entry.home, nowMs());
+      const looking = focusedSurface();
+      cmux("surface.create", {
+        workspace_id: workspace,
+        working_directory: entry.home,
+        initial_input: `${entry.consoleCommand}\r${line}\r`,
+        focus: false
+      });
+      if (looking) {
+        cmux("surface.focus", { surface_id: looking });
+      }
+      setHanded(`${button.label}: opening the console…`);
+      return;
+    }
+    const command = `${entry.cli} ${line}`;
+    setHanded(`No console here; run it in a terminal${clipboard.write(command) ? " (copied)" : ""}: ${command}`);
   };
+  const result = () => (entry.activity ?? []).find((item) => target !== "" && item.target === target && nowMs() - Date.parse(item.at) < RESULT_MS);
+  const shown = () => handed() || result()?.line || "";
   return [
     buttonRow([
       ...lead.map((button) => choiceButton(button.label, button.onTap, tint)),
       ...buttons.map((button) => choiceButton(button.label, act(button), tint, button.main === true))
     ]),
-    when2(() => handed() !== "", () => Text(handed).font(10).color("tertiary").paddingTop(3))
+    when2(() => shown() !== "", () => Text(shown).font(10).color(() => !handed() && result()?.status === "failed" ? ORANGE : "tertiary").paddingTop(3))
   ];
 };
 var card = ({ entry, message }) => {
@@ -903,10 +916,10 @@ var card = ({ entry, message }) => {
     body: () => VStack({ spacing: 5, alignment: "leading" }, [
       ...details(),
       ...heartbeatActions(entry, [
-        { label: "Start", command: () => `/message ${start()}`, cli: () => `messages decide ${start()}`, main: true },
-        { label: "Later", command: () => `/message later ${item.id}`, cli: () => `messages decide later ${item.id}` },
-        { label: "Dismiss", command: () => `/message dismiss ${item.id}`, cli: () => `messages decide dismiss ${item.id}` }
-      ], { tint: INBOX_COLOR })
+        { label: "Start", cli: () => `messages decide ${start()}`, main: true },
+        { label: "Later", cli: () => `messages decide later ${item.id}` },
+        { label: "Dismiss", cli: () => `messages decide dismiss ${item.id}` }
+      ], { tint: INBOX_COLOR, target: item.id })
     ])
   };
 };
@@ -1229,6 +1242,15 @@ var reportsBody = (entry) => {
   ]);
 };
 
+// src/cmux/sidebar/scope.ts
+var homeOf = (homes, path) => path ? homes.filter((home) => path === home || path.startsWith(`${home}/`)).toSorted((a, b) => b.length - a.length)[0] : undefined;
+var newestHome = (homes, agents = []) => agents.toSorted((a, b) => b.lastActivityAt - a.lastActivityAt).map((agent) => homeOf(homes, agent.directory)).find((home) => home !== undefined);
+var workspaceHome = (homes, workspaces) => {
+  const selected = workspaces.find((workspace) => workspace.selected);
+  return homeOf(homes, selected?.directory) ?? newestHome(homes, selected?.agents);
+};
+var scopedHome = (homes, workspaces) => workspaceHome(homes, workspaces) ?? newestHome(homes, workspaces.flatMap((workspace) => workspace.agents ?? [])) ?? homes[0];
+
 // mods/shared/lanes.ts
 var GROUP = {
   needsYou: "needs-you",
@@ -1302,9 +1324,9 @@ var actions = (entry, item, color) => {
   const ask = LOOK[item.group];
   const verb = item.isPaused ? "resume" : "pause";
   return heartbeatActions(entry, [
-    ...item.isHeartbeatJob || item.isPaused || item.group === "running" ? [] : [{ label: "Run now", command: () => `/heartbeat run ${item.name}`, cli: () => `responsibility run ${item.name}`, main: true }],
-    { label: item.isPaused ? "Resume" : "Pause", command: () => `/heartbeat ${verb} ${item.name}`, cli: () => `responsibility ${verb} ${item.name}` }
-  ], { tint: color, lead: ask === undefined ? [] : [{ label: "Take a look", onTap: talkItThrough(entry, item, ask) }] });
+    ...item.isHeartbeatJob || item.isPaused || item.group === "running" ? [] : [{ label: "Run now", cli: () => `responsibility run ${item.name} --exact`, main: true }],
+    { label: item.isPaused ? "Resume" : "Pause", cli: () => `responsibility ${verb} ${item.name} --exact` }
+  ], { tint: color, target: item.name, lead: ask === undefined ? [] : [{ label: "Take a look", onTap: talkItThrough(entry, item, ask) }] });
 };
 var card2 = ({ entry, item }) => {
   const color = TONE_COLOR[LANE_TONE[item.group]];
@@ -1428,8 +1450,6 @@ var app = () => {
   const current = computed(() => scopedHome(homes, workspaces()));
   const scopedHomeNow = computed(() => workspaceHome(homes, workspaces()));
   const messages = messagesSection(scopedHomeNow);
-  const heartbeats = computed(() => new Set(Object.values(DATA.homes).flatMap((entry) => entry.schema === SCHEMA ? heartbeatRoute(entry.heartbeat)?.surfaceId ?? [] : [])));
-  const isQuietHeartbeat = (card) => card.focusId !== undefined && heartbeats().has(card.focusId) && isRunningClaude(card.agent) && card.agent.status !== "needs_input";
   const page = (body) => () => scopedPage(current, body);
   const scoped = computed(() => {
     const path = current();
@@ -1448,7 +1468,6 @@ var app = () => {
   return VStack({ spacing: 8 }, [
     manager({
       sections: [messages],
-      exclude: isQuietHeartbeat,
       pages: [
         { id: "projects", label: "Projects", view: page(projectsBody) },
         { id: "reports", label: "Reports", view: page(reportsBody) },

@@ -1,26 +1,11 @@
 import { HEALTH, type Health } from '../../../mods/heartbeat/contract';
 import type { HeartbeatPlace, HomeEntry } from './data';
-import { homeOf } from './scope';
 
 /**
  * Claude, still running: the only agent a heartbeat's tab can hold.
  */
 export const isRunningClaude = (agent: { kind: string; status: string }): boolean =>
   agent.kind === 'claude' && agent.status !== 'ended';
-
-/**
- * Whether the heartbeat's tab is waiting on the operator (a permission prompt, a question), where typed text and its
- * Enter would answer it.
- */
-export const heartbeatWaiting = (place: HeartbeatPlace | null): boolean =>
-  place !== null &&
-  (data.workspaces() ?? []).some((workspace) =>
-    workspace.tabs.some(
-      (tab) =>
-        tab.surfaceId === place.surfaceId &&
-        (workspace.agents ?? []).some((agent) => agent.panelId === tab.id && agent.status === 'needs_input')
-    )
-  );
 
 /**
  * Where the heartbeat is now: its tab, in whichever workspace holds it, while Claude runs there. A closed tab, the
@@ -46,32 +31,24 @@ export const goToTab = (place: HeartbeatPlace): void => {
 };
 
 /**
- * An idle Claude Code session started in `entry`'s home, where a typed command runs at once: the selected workspace's
- * first, then the most recently active. One waiting on the operator or still working is never chosen.
+ * The tab the buttons type into: this home's console, in whichever workspace now holds it, while cmux shows it with no
+ * agent running there. Null when it was never opened, was closed, or its tab now runs something else.
  */
-export const idleClaudeTab = (entry: HomeEntry): HeartbeatPlace | null => {
-  const homes = Object.keys(DATA.homes);
-  const [found] = (data.workspaces() ?? [])
-    .flatMap((workspace) =>
-      (workspace.agents ?? []).flatMap((agent) => {
-        const tab = workspace.tabs.find((item) => item.id === agent.panelId);
-        return agent.kind === 'claude' && agent.status === 'idle' && tab?.surfaceId && homeOf(homes, agent.directory) === entry.home
-          ? [{ place: { surfaceId: tab.surfaceId, workspaceId: workspace.id }, selected: workspace.selected, at: agent.lastActivityAt }]
-          : [];
-      })
-    )
-    .toSorted((first, second) => Number(second.selected) - Number(first.selected) || second.at - first.at);
-  return found?.place ?? null;
+export const consoleTab = (entry: HomeEntry): HeartbeatPlace | null => {
+  const place = entry.console;
+  const found =
+    place &&
+    (data.workspaces() ?? []).find((workspace) =>
+      workspace.tabs.some(
+        (tab) => tab.surfaceId === place.surfaceId && !(workspace.agents ?? []).some((agent) => agent.panelId === tab.id)
+      )
+    );
+  return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
 };
 
-/**
- * Where a button's command is typed: the runner's tab while it's live and not waiting on the operator, else an idle
- * Claude tab in the home; null when neither is open, and the button copies its command for a terminal instead.
- */
-export const typingTarget = (entry: HomeEntry): HeartbeatPlace | null => {
-  const runner = heartbeatRoute(entry.heartbeat);
-  return runner && !heartbeatWaiting(runner) ? runner : idleClaudeTab(entry);
-};
+/** The tab the operator is looking at: the selected workspace's focused one, if cmux says. */
+export const focusedSurface = (): string | undefined =>
+  (data.workspaces() ?? []).find((workspace) => workspace.selected)?.tabs.find((tab) => tab.focused)?.surfaceId;
 
 /** What the sidebar says of a heartbeat: the view's health, or `gone` for a runner tab cmux no longer shows. */
 export type ShownHealth = Health | 'gone';

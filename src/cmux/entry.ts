@@ -13,7 +13,8 @@ import type { ResponsibilityCard } from '@/responsibilities/view';
 import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf } from '../../mods/heartbeat/contract';
 import { GROUP } from '../../mods/shared/lanes';
 import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
-import { cliFor, pluginName } from '@/shared/naming';
+import { readActivity } from '@/shared/activity';
+import { CLI_COMMAND, cliFor, pluginName } from '@/shared/naming';
 import { nameHue } from '@/shared/html';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
@@ -31,6 +32,7 @@ import {
   type ResponsibilityItem,
   type TaskItem
 } from './sidebar/data';
+import { consolePlace } from './console-claim';
 import { readRecentFiles, stemOf, type RecentFile } from './recent';
 
 // Enough for a few weeks of reports while keeping the shared sidebar file small; the dashboard lists them all.
@@ -231,6 +233,9 @@ export const homeEntry = (
     heartbeat: heartbeatPlace(heartbeat),
     heartbeatState,
     cli: cliFor(home),
+    console: consolePlace(),
+    consoleCommand: `${cliFor(home).slice(0, -CLI_COMMAND.length)}exec ${CLI_COMMAND} cmux console`,
+    activity: readActivity(),
     launcher: homeLauncher(home),
     codeFolders: configuredRepoPaths(),
     home,

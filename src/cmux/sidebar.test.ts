@@ -54,20 +54,27 @@ run('the Manager’s title and tallies stay on every tab', () => {
   });
 });
 
-run('the Manager leaves out the heartbeat’s own tab until it needs you', () => {
-  expect(mount(installed(), CMUX_DATA).visibleTexts()).not.toContain('Morning brief');
-  const asking = {
-    ...CMUX_DATA,
-    workspaces: CMUX_DATA.workspaces.map((item) => ({
-      ...item,
-      agents: item.agents.map((agent) =>
-        agent.title === 'Morning brief' ? { ...agent, status: 'needs_input' as const } : agent
-      )
-    }))
-  };
-  expect(mount(installed(), asking).visibleTexts()).toContain('Morning brief');
-  const noHeartbeat = { [NOVA_HOME]: { ...NOVA_ENTRY, heartbeat: null } };
-  expect(mount(installed(noHeartbeat), CMUX_DATA).visibleTexts()).toContain('Morning brief');
+run('the Manager lists the heartbeat’s own tab like any session, so the home is there to come back to', () => {
+  expect(mount(installed(), CMUX_DATA).visibleTexts()).toContain('Morning brief');
+});
+
+// The home's console: a plain terminal tab the sidebar types its actions into, never a Claude tab.
+const CONSOLE = { surfaceId: 'w-nova-console-surface', workspaceId: 'w-nova' };
+const CONSOLED: HomeEntry = { ...NOVA_ENTRY, console: CONSOLE };
+
+const withConsoleTab = (data: typeof CMUX_DATA = CMUX_DATA, workspaceId = 'w-nova'): typeof CMUX_DATA => ({
+  ...data,
+  workspaces: data.workspaces.map((item) =>
+    item.id === workspaceId
+      ? {
+          ...item,
+          tabs: [
+            ...item.tabs,
+            { id: 'w-nova-console-panel', surfaceId: CONSOLE.surfaceId, title: 'console', focused: false, pinned: false, hasUnread: false, directory: NOVA_HOME }
+          ]
+        }
+      : item
+  )
 });
 
 const SCOUT_ENTRY = homeEntry(SCOUT_HOME, SCOUT, SCOUT_STATE);
@@ -104,15 +111,16 @@ run('INBOX leads the Manager above NEEDS YOU, its cards closed and its put-off a
   expect(texts).not.toContain('Run the sync');
 });
 
-run('Start types the choice into the agent’s heartbeat, and the card stays until the published ledger drops it', () => {
-  const sidebar = mount(installed(), CMUX_DATA);
+run('Start types the choice into the home’s console, and the card stays until the published ledger drops it', () => {
+  const sidebar = mount(installed({ [NOVA_HOME]: CONSOLED }), withConsoleTab());
   sidebar.tap('INBOX');
   sidebar.tap('Reply to the supplier');
   expect(sidebar.tap('Start')).toEqual({
     kind: 'cmux',
     method: 'surface.send_text',
-    params: { surface_id: 'w-nova-s2-surface', workspace_id: 'w-nova', text: '/message start p-a1 --workspace=w-nova --from=cmux\n' }
+    params: { surface_id: CONSOLE.surfaceId, workspace_id: 'w-nova', text: 'messages decide start p-a1 --workspace=w-nova\n' }
   });
+  expect(sidebar.visibleTexts()).toContain('Start: sent to the console');
   expect(sidebar.visibleTexts(), 'a Start that fails leaves the card where it was').toContain('Reply to the supplier');
   const decided = { ...NOVA_ENTRY, proposals: NOVA_ENTRY.proposals.filter(({ id }) => id !== 'p-a1') };
   const redrawn = mount(installed({ [NOVA_HOME]: decided }), CMUX_DATA);
@@ -145,25 +153,11 @@ run('another agent started in the heartbeat’s old tab is not the heartbeat, an
   expect(sidebar.visibleTexts()).not.toContain('Start');
 });
 
-run('a heartbeat tab moved to another workspace gets the choice where it is now', () => {
-  const [nova, code, ...rest] = CMUX_DATA.workspaces;
-  const heartbeatTab = nova?.tabs.find((tab) => tab.surfaceId === 'w-nova-s2-surface');
-  const heartbeatAgent = nova?.agents.find((agent) => agent.panelId === 'w-nova-s2-panel');
-  if (!nova || !code || !heartbeatTab || !heartbeatAgent) {
-    throw new Error('the fixture lost its heartbeat tab');
-  }
-  const moved = {
-    ...CMUX_DATA,
-    workspaces: [
-      { ...nova, tabs: nova.tabs.filter((tab) => tab !== heartbeatTab), agents: nova.agents.filter((agent) => agent !== heartbeatAgent) },
-      { ...code, tabs: [...code.tabs, heartbeatTab], agents: [...code.agents, heartbeatAgent] },
-      ...rest
-    ]
-  };
-  const sidebar = mount(installed(), moved);
+run('a console moved to another workspace gets the choice where it is now', () => {
+  const sidebar = mount(installed({ [NOVA_HOME]: CONSOLED }), withConsoleTab(CMUX_DATA, 'w-code'));
   sidebar.tap('INBOX');
   sidebar.tap('Reply to the supplier');
-  expect(sidebar.tap('Start')?.params).toMatchObject({ surface_id: 'w-nova-s2-surface', workspace_id: 'w-code' });
+  expect(sidebar.tap('Later')?.params).toMatchObject({ surface_id: CONSOLE.surfaceId, workspace_id: 'w-code' });
 });
 
 run('a job running now offers no Run now, only Pause', () => {
@@ -191,7 +185,7 @@ run("a card's buttons wear the card's own colour, never the agent's", () => {
 });
 
 run('the heartbeats button swaps the sessions for every job, each card open, what is next first, and back', () => {
-  const sidebar = mount(installed(), CMUX_DATA);
+  const sidebar = mount(installed({ [NOVA_HOME]: CONSOLED }), withConsoleTab());
   expect(sidebar.visibleTexts(), 'not in the agent list any more').not.toContain('RESPONSIBILITIES');
   sidebar.tap('Heartbeats');
   const texts = sidebar.visibleTexts();
@@ -206,14 +200,12 @@ run('the heartbeats button swaps the sessions for every job, each card open, wha
   expect(texts.indexOf('Answer reviews on my PRs'), 'the paused one first, with its Resume').toBeGreaterThan(off);
   expect(texts.indexOf('Resume')).toBeLessThan(texts.indexOf('Draft the release notes'));
   expect(texts.at(-1), 'then the one offered, with the one button that turns it on').toBe('Turn on');
-  expect(sidebar.tap('Run now')?.params, 'only the one the clock runs has Run now').toMatchObject({
-    surface_id: 'w-nova-s2-surface',
-    text: '/heartbeat run pr-reviews --from=cmux\n'
+  expect(sidebar.tap('Run now')?.params, 'only the one the clock runs has Run now, its name matched exactly').toMatchObject({
+    surface_id: CONSOLE.surfaceId,
+    text: 'responsibility run pr-reviews --exact\n'
   });
-  expect(sidebar.visibleTexts(), 'the card says the tap went somewhere').toContain(
-    'Run now: sent to Nova; this card updates once the heartbeat takes it.'
-  );
-  expect(sidebar.tap('Resume')?.params).toMatchObject({ text: '/heartbeat resume pr-replies --from=cmux\n' });
+  expect(sidebar.visibleTexts(), 'the card says the tap went somewhere').toContain('Run now: sent to the console');
+  expect(sidebar.tap('Resume')?.params).toMatchObject({ text: 'responsibility resume pr-replies --exact\n' });
   sidebar.tap('Heartbeats');
   expect(sidebar.visibleTexts(), 'Heartbeats again keeps them').toContain('Keep the tasks moving');
   sidebar.tap('Sessions');
@@ -272,13 +264,13 @@ run('a waiting card asks what it waits on, and a next run already past reads ove
 });
 
 run('the heartbeats search narrows the cards', () => {
-  const sidebar = mount(installed(), CMUX_DATA);
+  const sidebar = mount(installed({ [NOVA_HOME]: CONSOLED }), withConsoleTab());
   sidebar.tap('Heartbeats');
   sidebar.type('teammates');
   const texts = sidebar.visibleTexts();
   expect(texts).toContain('Review my teammates’ PRs');
   expect(texts).not.toContain('Keep the tasks moving');
-  expect(sidebar.tap('Pause')?.params).toMatchObject({ text: '/heartbeat pause pr-reviews --from=cmux\n' });
+  expect(sidebar.tap('Pause')?.params).toMatchObject({ text: 'responsibility pause pr-reviews --exact\n' });
 });
 
 run('a heartbeat tab whose Claude has ended or gone offers a new heartbeat, and no buttons', () => {
@@ -295,24 +287,60 @@ run('a heartbeat tab whose Claude has ended or gone offers a new heartbeat, and 
   });
 });
 
-run('with no runner open, a choice goes to an idle Claude session in the home, and with none the CLI command is copied', () => {
-  const gone = { ...NOVA_ENTRY, heartbeat: { surfaceId: 'closed-surface', workspaceId: 'w-nova' } };
-  const sidebar = mount(installed({ [NOVA_HOME]: gone }), CMUX_DATA);
+run('with no console, the first tap opens one beside the work without taking focus, and a second waits for it', () => {
+  const sidebar = mount(installed(), CMUX_DATA);
   sidebar.tap('INBOX');
   sidebar.tap('Reply to the supplier');
-  expect(sidebar.visibleTexts()).not.toContain('Run /heartbeat in one of Nova’s sessions to act on these here.');
-  expect(sidebar.tap('Later'), 'the idle Morning brief tab, never the Support sweep waiting on the operator').toEqual({
+  expect(sidebar.tap('Later'), 'the tap is the console’s first line, typed after the command that starts it').toEqual({
     kind: 'cmux',
-    method: 'surface.send_text',
-    params: { surface_id: 'w-nova-s2-surface', workspace_id: 'w-nova', text: '/message later p-a1 --from=cmux\n' }
+    method: 'surface.create',
+    params: {
+      workspace_id: 'w-nova',
+      working_directory: NOVA_HOME,
+      initial_input: `${NOVA_ENTRY.consoleCommand}\rmessages decide later p-a1\r`,
+      focus: 'false'
+    }
   });
-  const scout = mount(installed({ [SCOUT_HOME]: SCOUT_ENTRY }), CMUX_DATA);
+  expect(NOVA_ENTRY.consoleCommand, 'the console replaces the shell, so closing it leaves none behind').toContain(' exec ');
+  expect(sidebar.tap('Dismiss'), 'a second tap never opens a second console').toBeUndefined();
+  expect(sidebar.visibleTexts()).toContain('Opening the console… tap again once it’s open');
+  const looking = mount(installed(), {
+    ...CMUX_DATA,
+    workspaces: CMUX_DATA.workspaces.map((item) =>
+      item.id === 'w-nova' ? { ...item, tabs: item.tabs.map((tab) => ({ ...tab, focused: tab.surfaceId === 'w-nova-s1-surface' })) } : item
+    )
+  });
+  looking.tap('INBOX');
+  looking.tap('Reply to the supplier');
+  looking.tap('Later');
+  expect(looking.actions.at(-1), 'focus goes back to the tab the operator was in, in the same tap').toEqual({
+    kind: 'cmux',
+    method: 'surface.focus',
+    params: { surface_id: 'w-nova-s1-surface' }
+  });
+});
+
+run('with no workspace to open a console in, the CLI command is copied', () => {
+  const scout = mount(installed({ [SCOUT_HOME]: SCOUT_ENTRY }), selecting('none'));
   scout.tap('INBOX');
   scout.tap('Audit the dark mode colours');
-  expect(scout.tap('Dismiss'), 'Scout’s only session is working, so nothing is typed').toBeUndefined();
+  expect(scout.tap('Dismiss')).toBeUndefined();
   const command = `${cliFor(SCOUT_HOME)} messages decide dismiss p-b1`;
   expect(scout.copied).toEqual([command]);
-  expect(scout.visibleTexts()).toContain(`No Scout session is free to take it; run it in a terminal (copied): ${command}`);
+  expect(scout.visibleTexts()).toContain(`No console here; run it in a terminal (copied): ${command}`);
+});
+
+run('a card shows what its last action came to, a failure in orange, until it grows old', () => {
+  const at = new Date(NOW * 1000 - 60_000).toISOString();
+  const failed = { at, verb: 'run', target: 'pr-reviews', status: 'failed' as const, line: 'pr-reviews is paused; switch it on before running it.' };
+  const sidebar = mount(installed({ [NOVA_HOME]: { ...NOVA_ENTRY, activity: [failed] } }), CMUX_DATA);
+  sidebar.tap('Heartbeats');
+  expect(sidebar.visibleTexts()).toContain(failed.line);
+  expect(sidebar.propsOf(failed.line)?.color).toBe('#DB7100');
+  const old = { ...failed, at: new Date(NOW * 1000 - 60 * 60_000).toISOString() };
+  const later = mount(installed({ [NOVA_HOME]: { ...NOVA_ENTRY, activity: [old] } }), CMUX_DATA);
+  later.tap('Heartbeats');
+  expect(later.visibleTexts()).not.toContain(failed.line);
 });
 
 const HEARTBEAT_LINE =
@@ -389,35 +417,13 @@ run('a reachable heartbeat adds no card to start it', () => {
   expect(sidebar.visibleTexts()).not.toContain('Start Nova’s heartbeat');
 });
 
-run('a runner waiting on a question is never typed into: the choice goes to another idle session in the home, or is copied', () => {
-  const asking = {
-    ...CMUX_DATA,
-    workspaces: CMUX_DATA.workspaces.map((item) => ({
-      ...item,
-      agents: item.agents.map((agent) => (agent.title === 'Morning brief' ? { ...agent, status: 'needs_input' as const } : agent))
-    }))
-  };
-  const sidebar = mount(installed(), asking);
+run('a tap never types into a Claude tab, even one sitting where the console was', () => {
+  const reused = { ...NOVA_ENTRY, console: { surfaceId: 'w-nova-s2-surface', workspaceId: 'w-nova' } };
+  const sidebar = mount(installed({ [NOVA_HOME]: reused }), CMUX_DATA);
   sidebar.tap('INBOX');
   sidebar.tap('Reply to the supplier');
-  expect(sidebar.tap('Later')).toBeUndefined();
-  expect(sidebar.copied).toEqual([`${cliFor(NOVA_HOME)} messages decide later p-a1`]);
-  const spare = {
-    ...asking,
-    workspaces: asking.workspaces.map((item) =>
-      item.id === 'w-other'
-        ? {
-            ...item,
-            tabs: [...item.tabs, { ...item.tabs[0], id: 'w-other-s5-panel', surfaceId: 'w-other-s5-surface', title: 'Spare', directory: NOVA_HOME }],
-            agents: [...item.agents, { ...item.agents[0], id: 'w-other-s5', panelId: 'w-other-s5-panel', title: 'Spare', status: 'idle' as const, directory: NOVA_HOME }]
-          }
-        : item
-    )
-  };
-  const typed = mount(installed(), spare);
-  typed.tap('INBOX');
-  typed.tap('Reply to the supplier');
-  expect(typed.tap('Later')?.params).toEqual({ surface_id: 'w-other-s5-surface', workspace_id: 'w-other', text: '/message later p-a1 --from=cmux\n' });
+  expect(sidebar.tap('Later')?.method, 'a new console, never the runner’s prompt').toBe('surface.create');
+  expect(sidebar.actions.some(({ method }) => method === 'surface.send_text')).toBe(false);
 });
 
 run('the heartbeats shelf leads with a stopped, gone or runnerless heartbeat, each with a Restart', () => {
@@ -947,11 +953,11 @@ run('the Discuss icon on a task or a goal opens a session about it, and the task
 
 run("a message with no fitting workspace starts in the focused one, and Discuss in the agent's own", () => {
   const both = { [NOVA_HOME]: NOVA_ENTRY, [SCOUT_HOME]: SCOUT_ENTRY };
-  const fromElsewhere = mount(installed(both), selecting('w-other'));
+  const fromElsewhere = mount(installed({ ...both, [NOVA_HOME]: CONSOLED }), withConsoleTab(selecting('w-other')));
   fromElsewhere.tap('INBOX');
   fromElsewhere.tap('Reply to the supplier');
   expect(fromElsewhere.tap('Start')?.params?.text, 'Downloads is focused and no agent’s').toBe(
-    '/message start p-a1 --workspace=w-other --from=cmux\n'
+    'messages decide start p-a1 --workspace=w-other\n'
   );
   const discussing = onProjects(both);
   discussing.tap('acme-app');
@@ -992,16 +998,16 @@ run('a note and the proposals share INBOX, newest first, with the same three but
     workspace: ''
   };
   const notes: NoteLedger = { notes: [note] };
-  const sidebar = mount(installed({ [NOVA_HOME]: homeEntry(NOVA_HOME, NOVA, { ...NOVA_STATE, notes }) }), CMUX_DATA);
+  const sidebar = mount(installed({ [NOVA_HOME]: { ...homeEntry(NOVA_HOME, NOVA, { ...NOVA_STATE, notes }), console: CONSOLE } }), withConsoleTab());
   expect(sidebar.visibleTexts(), 'folded, even with a fresh note').not.toContain(note.title);
   sidebar.tap('INBOX');
   const texts = sidebar.visibleTexts();
   expect(texts.indexOf(note.title), 'newest first').toBeLessThan(texts.indexOf('Reply to the supplier'));
   sidebar.tap(note.title);
-  expect(sidebar.tap('Later')?.params?.text).toBe('/message later n-1 --from=cmux\n');
-  expect(sidebar.tap('Dismiss')?.params?.text).toBe('/message dismiss n-1 --from=cmux\n');
+  expect(sidebar.tap('Later')?.params?.text).toBe('messages decide later n-1\n');
+  expect(sidebar.tap('Dismiss')?.params?.text).toBe('messages decide dismiss n-1\n');
   expect(sidebar.tap('Start')?.params?.text, "a note with no prompt starts too, in Nova's own workspace").toBe(
-    '/message start n-1 --workspace=w-nova --from=cmux\n'
+    'messages decide start n-1 --workspace=w-nova\n'
   );
   const decided = (changes: Partial<Note>) =>
     homeEntry(NOVA_HOME, NOVA, { ...NOVA_STATE, notes: { notes: [{ ...note, ...changes }] } }).notes;

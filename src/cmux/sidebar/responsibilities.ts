@@ -63,10 +63,10 @@ const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string) => {
       // A job running now has nothing to run; a second tap would only queue another.
       ...(item.isHeartbeatJob || item.isPaused || item.group === 'running'
         ? []
-        : [{ label: 'Run now', command: () => `/heartbeat run ${item.name}`, cli: () => `responsibility run ${item.name}`, main: true }]),
-      { label: item.isPaused ? 'Resume' : 'Pause', command: () => `/heartbeat ${verb} ${item.name}`, cli: () => `responsibility ${verb} ${item.name}` }
+        : [{ label: 'Run now', cli: () => `responsibility run ${item.name} --exact`, main: true }]),
+      { label: item.isPaused ? 'Resume' : 'Pause', cli: () => `responsibility ${verb} ${item.name} --exact` }
     ],
-    { tint: color, lead: ask === undefined ? [] : [{ label: 'Take a look', onTap: talkItThrough(entry, item, ask) }] }
+    { tint: color, target: item.name, lead: ask === undefined ? [] : [{ label: 'Take a look', onTap: talkItThrough(entry, item, ask) }] }
   );
 };
 

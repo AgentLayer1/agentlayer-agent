@@ -110,11 +110,14 @@ test('Start records the note before opening a session, so a repeat opens nothing
     updateNotes(() => ({ next: addNotes(EMPTY_NOTES, [input('a'), input('b')], NOW, counter()).ledger, result: undefined }));
     const context = (adapter: SessionLauncher): StartContext => ({ home: FOLDERS.HOME, adapters: [adapter], env: {}, now: NOW });
     const works = launcher(false);
-    expect(decideMessage(noteMessages, 'n-0', 'start', context(works.adapter))).toBe('Started: Found a. Opened it in a new tab.');
-    expect(decideMessage(noteMessages, 'n-0', 'start', context(works.adapter))).toBe('Found a: already started.');
+    expect(decideMessage(noteMessages, 'n-0', 'start', context(works.adapter))?.line).toBe('Started: Found a. Opened it in a new tab.');
+    expect(decideMessage(noteMessages, 'n-0', 'start', context(works.adapter))?.line).toBe('Found a: already started.');
     expect(works.opened).toHaveLength(1);
     const broken = launcher(true);
-    expect(decideMessage(noteMessages, 'n-1', 'start', context(broken.adapter))).toBe("Couldn't start Found b: cmux is not running");
+    expect(decideMessage(noteMessages, 'n-1', 'start', context(broken.adapter))).toEqual({
+      status: 'failed',
+      line: "Couldn't start Found b: cmux is not running Start is available again."
+    });
     expect(readNotes().notes[1]?.state, 'put back, so it can be started again').toBe('waiting');
   } finally {
     rmSync(FILES.NOTES, { force: true });

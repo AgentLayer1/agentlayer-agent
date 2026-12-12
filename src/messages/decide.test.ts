@@ -62,7 +62,7 @@ const context = (adapters: readonly SessionLauncher[]): StartContext => ({
 test('Start hands the prompt as a file to the launcher that can reach this session, with its place', () => {
   const id = seed();
   const { adapter, started, places } = fakeAdapter(true);
-  expect(decideMessage(proposalMessages, id, 'start', context([adapter]))).toBe('Started: Reply to the review. Opened a workspace.');
+  expect(decideMessage(proposalMessages, id, 'start', context([adapter]))).toEqual({ status: 'applied', line: 'Started: Reply to the review. Opened a workspace.' });
   expect(started).toHaveLength(1);
   expect(places).toEqual([PLACE]);
   expect(readFileSync(started[0]?.promptFile ?? '', 'utf-8')).toBe(input.prompt);
@@ -80,7 +80,7 @@ test('a second Start opens nothing', () => {
   const id = seed();
   const { adapter, started } = fakeAdapter(true);
   decideMessage(proposalMessages, id, 'start', context([adapter]));
-  expect(decideMessage(proposalMessages, id, 'start', context([adapter]))).toBe('Reply to the review: already started.');
+  expect(decideMessage(proposalMessages, id, 'start', context([adapter]))).toEqual({ status: 'unchanged', line: 'Reply to the review: already started.' });
   expect(started).toHaveLength(1);
 });
 
@@ -116,28 +116,31 @@ test('two Starts on one card pressed at once, from two processes, open one sessi
 test('with no adapter that can reach this session, Start says what to run, and the prompt stays in its file', () => {
   const id = seed();
   const { adapter, started } = fakeAdapter(false);
-  const message = decideMessage(proposalMessages, id, 'start', context([adapter]));
+  const message = decideMessage(proposalMessages, id, 'start', context([adapter]))?.line;
   expect(started).toHaveLength(0);
   expect(message).toStartWith(`Started: Reply to the review. To start it, run from ${FOLDERS.HOME}: `);
   expect(message).not.toContain('PR 12');
   expect(readdirSync(FOLDERS.PROMPTS)).toContain(`${id}.prompt`);
-  expect(decideMessage(proposalMessages, seed(), 'start', context([]))).toContain('To start it, run from');
+  expect(decideMessage(proposalMessages, seed(), 'start', context([]))?.line).toContain('To start it, run from');
 });
 
 test('a Start whose session cannot open puts the proposal back', () => {
   const id = seed();
   const { adapter } = fakeAdapter(true, true);
-  expect(decideMessage(proposalMessages, id, 'start', context([adapter]))).toBe("Couldn't start Reply to the review: cmux is not running");
+  expect(decideMessage(proposalMessages, id, 'start', context([adapter]))).toEqual({
+    status: 'failed',
+    line: "Couldn't start Reply to the review: cmux is not running Start is available again."
+  });
   expect(readProposalLedger().proposals[0]?.state).toBe('waiting');
 });
 
 test('Later and Dismiss record the choice', () => {
   const later = fakeAdapter(true);
-  expect(decideMessage(proposalMessages, seed(), 'later', context([later.adapter]))).toBe(
+  expect(decideMessage(proposalMessages, seed(), 'later', context([later.adapter]))?.line).toBe(
     'Later: Reply to the review comes back in the morning.'
   );
   expect(readProposalLedger().proposals.at(-1)?.laterUntil).not.toBe('');
-  expect(decideMessage(proposalMessages, seed(), 'dismiss', context([]))).toBe('Dismissed: Reply to the review.');
+  expect(decideMessage(proposalMessages, seed(), 'dismiss', context([]))).toEqual({ status: 'applied', line: 'Dismissed: Reply to the review.' });
   expect(decideMessage(proposalMessages, 'p-none', 'dismiss', context([]))).toBeNull();
 });
 
@@ -148,7 +151,7 @@ test('a ledger that won’t parse is never written over, a Start on it opens not
   writeFileSync(FILES.PROPOSALS, broken);
   expect(() => updateProposals(() => ({ next: EMPTY_LEDGER, result: undefined }))).toThrow('is not valid JSON');
   const { adapter, started } = fakeAdapter(true);
-  expect(decideMessage(proposalMessages, id, 'start', context([adapter]))).toContain('is not valid JSON');
+  expect(decideMessage(proposalMessages, id, 'start', context([adapter]))?.line).toContain('is not valid JSON');
   expect(started).toHaveLength(0);
   expect(runProposalsCommand('list', ['--json'])).toBe(1);
   expect(readFileSync(FILES.PROPOSALS, 'utf-8')).toBe(broken);
@@ -162,7 +165,7 @@ test("a prompt file that can't be written leaves the proposal waiting, with the 
   writeFileSync(FOLDERS.PROMPTS, 'a file where the folder goes');
   try {
     const { adapter, started } = fakeAdapter(true);
-    expect(decideMessage(proposalMessages, id, 'start', context([adapter]))).toStartWith("Couldn't start Reply to the review:");
+    expect(decideMessage(proposalMessages, id, 'start', context([adapter]))?.line).toStartWith("Couldn't start Reply to the review:");
     expect(started).toHaveLength(0);
     expect(readProposalLedger().proposals[0]?.state).toBe('waiting');
   } finally {
