@@ -69,16 +69,17 @@ export const LANE_DETAIL: Readonly<Record<Group, string>> = {
 };
 
 /** What a lane asks of the operator, which each surface draws in its own palette, so all of them agree. */
-export type Tone = 'bad' | 'warn' | 'run' | 'good' | 'quiet';
+export type Tone = 'bad' | 'warn' | 'calm' | 'good' | 'quiet';
 
+// Running is the one lane that moves, so it gets the bright tone; a job on duty and waiting its turn stays calm.
 export const LANE_TONE: Readonly<Record<Group, Tone>> = {
   'needs-you': 'bad',
   error: 'bad',
   invalid: 'bad',
   waiting: 'warn',
-  running: 'run',
-  active: 'good',
-  pilot: 'good',
+  running: 'good',
+  active: 'calm',
+  pilot: 'calm',
   proposed: 'quiet',
   paused: 'quiet',
   retired: 'quiet'

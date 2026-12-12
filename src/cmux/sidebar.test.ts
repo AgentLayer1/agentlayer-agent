@@ -184,6 +184,9 @@ run("a card's buttons wear the card's own colour, never the agent's", () => {
   expect(sidebar.propsOf('Start')?.color, 'an inbox card is purple').toBe('#BF5AF2');
   sidebar.tap('Heartbeats');
   expect(sidebar.propsOf('Run now')?.color, 'a waiting job is orange').toBe('#DB7100');
+  expect(sidebar.propsOf('Pause')?.background, 'one on duty washes its quiet button in a calm blue, so running can be green').toBe(
+    '#0A84FF12'
+  );
   expect(sidebar.propsOf('Turn on')?.color, 'one that is off is grey').toBe('#8E8E93');
 });
 

@@ -1270,16 +1270,16 @@ var LANE_TONE = {
   error: "bad",
   invalid: "bad",
   waiting: "warn",
-  running: "run",
-  active: "good",
-  pilot: "good",
+  running: "good",
+  active: "calm",
+  pilot: "calm",
   proposed: "quiet",
   paused: "quiet",
   retired: "quiet"
 };
 
 // src/cmux/sidebar/responsibilities.ts
-var TONE_COLOR = { bad: RED, warn: ORANGE, run: ACCENT, good: GREEN, quiet: GREY };
+var TONE_COLOR = { bad: RED, warn: ORANGE, calm: ACCENT, good: GREEN, quiet: GREY };
 var pillText2 = (group) => {
   const detail = LANE_DETAIL[group];
   return detail ? `${detail.charAt(0).toUpperCase()}${detail.slice(1)}` : STANDING_LABEL[STANDING_OF[group]];

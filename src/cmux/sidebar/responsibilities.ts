@@ -8,7 +8,7 @@ import { ACCENT, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from '.
 import { matchesQuery } from './view';
 
 // A lane's tone in the sidebar's colours, on its pill and its card.
-const TONE_COLOR: Readonly<Record<Tone, string>> = { bad: RED, warn: ORANGE, run: ACCENT, good: GREEN, quiet: GREY };
+const TONE_COLOR: Readonly<Record<Tone, string>> = { bad: RED, warn: ORANGE, calm: ACCENT, good: GREEN, quiet: GREY };
 
 // The pill says what the row adds (Waiting, Running, Pilot, Paused…), else where the job stands (On, Needs you).
 const pillText = (group: Group): string => {
