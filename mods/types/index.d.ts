@@ -160,7 +160,7 @@ export interface AgentDef {
 }
 
 /** A job's kind, as `JobKind['kind']` in src/responsibilities/kinds.ts names it. */
-export type RunKind = 'agent' | 'tasks' | 'scout' | 'card' | 'brain';
+export type RunKind = 'agent' | 'tasks' | 'scout' | 'card' | 'check' | 'brain';
 
 /** One run the tick handed this runner, as far as the mod reads it: its agent, its brief until an agent took it, and its policy. */
 export interface Run {

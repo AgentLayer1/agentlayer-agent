@@ -178,7 +178,7 @@ const parseAgentDef = (value: unknown): AgentDef | null => {
 };
 
 /** Every kind of job, as `KINDS` in src/responsibilities/kinds.ts lists them. */
-export const RUN_KINDS: readonly RunKind[] = ['agent', 'tasks', 'scout', 'card', 'brain'];
+export const RUN_KINDS: readonly RunKind[] = ['agent', 'tasks', 'scout', 'card', 'check', 'brain'];
 
 const kindOf = (value: unknown): RunKind | undefined => RUN_KINDS.find((kind) => kind === value);
 

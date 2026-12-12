@@ -27,6 +27,9 @@ export interface Roots {
 
 const FILE_EXTENSION = '.md';
 
+// Keys that name code the plugin ships, so only its own files may set them: a home or team file can't point a job at it.
+const CODE_KEYS: readonly string[] = ['handler', 'check'];
+
 export const defaultRoots = async (): Promise<Roots> => ({
   home: FOLDERS.HOME_RESPONSIBILITIES,
   plugins: (await otherPluginRoots()).map((root) => resolve(root, 'extensions', 'responsibilities')),
@@ -138,9 +141,11 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
     ...(!holds && (home.status !== undefined || home.grants !== undefined)
       ? [`${team[0]?.path}: isn't the definition the home switched on (new or changed since), so it waits as proposed, with no grants, until the home switches it on again`]
       : []),
-    ...files
-      .filter((file) => file.kind !== LAYER.builtin && file.fields.handler !== undefined)
-      .map((file) => `${file.path}: handler is code this plugin ships for its own jobs, so only its own file names one`)
+    ...files.flatMap((file) =>
+      CODE_KEYS.filter((key) => file.kind !== LAYER.builtin && file.fields[key] !== undefined).map(
+        (key) => `${file.path}: ${key} is code this plugin ships for its own jobs, so only its own file names one`
+      )
+    )
   ];
   const merged = [...files].reverse().reduce<Record<string, Fields[string]>>(
     (fields, file) => ({
@@ -148,7 +153,9 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
       ...Object.fromEntries(
         Object.entries(file.fields).filter(
           ([key]) =>
-            key !== 'grants' && !(key === 'status' && file.kind === LAYER.plugin) && !(key === 'handler' && file.kind !== LAYER.builtin)
+            key !== 'grants' &&
+            !(key === 'status' && file.kind === LAYER.plugin) &&
+            !(CODE_KEYS.includes(key) && file.kind !== LAYER.builtin)
         )
       )
     }),

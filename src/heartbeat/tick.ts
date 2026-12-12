@@ -8,6 +8,7 @@ import { notesOn, roomToday } from '@/notes/rules';
 import { writeReport } from '@/reports/reports';
 import { sendAlert, type AlertAdapter } from '@/responsibilities/alerts';
 import { postRoutineCard } from '@/responsibilities/cards';
+import { runCheck } from '@/responsibilities/checks/run';
 import { KINDS, kindOf } from '@/responsibilities/kinds';
 import { dayOf, jobOf, readBook, revised, updateBook, withJob, type JobBook } from '@/responsibilities/ledger';
 import { cachedRoots, loadAll } from '@/responsibilities/load';
@@ -334,26 +335,35 @@ interface Locked {
   readonly lenses: readonly string[];
 }
 
-/** A card job's card, posted after the book's lock: the closing line its claim ends with, or null when it failed. */
+/**
+ * A card or check job's inline run, after the book's lock: the closing line its claim ends with, or null when it failed.
+ */
 interface Posted {
   readonly job: string;
   readonly runId: string;
   readonly answer: string | null;
 }
 
-const postCards = (effects: readonly Effect[], byName: ReadonlyMap<string, Agreement>, now: Date): Posted[] =>
-  effects.flatMap((item): Posted[] => {
-    const agreement = item.kind === 'card' ? byName.get(item.job) : undefined;
-    if (item.kind !== 'card' || !agreement) {
-      return [];
-    }
-    try {
-      return [{ job: item.job, runId: item.runId, answer: postRoutineCard(agreement, now) }];
-    } catch (error) {
-      heartbeatLog.warn(`${item.job}: its card wasn't posted, so the next tick tries again: ${String(error)}`);
-      return [{ job: item.job, runId: item.runId, answer: null }];
-    }
-  });
+// Each claim runs on its own, so one check that throws or waits on the network costs its own job alone.
+const postCards = async (effects: readonly Effect[], byName: ReadonlyMap<string, Agreement>, now: Date): Promise<Posted[]> =>
+  Promise.all(
+    effects.flatMap((item) => {
+      const agreement = item.kind === 'card' ? byName.get(item.job) : undefined;
+      if (item.kind !== 'card' || !agreement) {
+        return [];
+      }
+      const run = kindOf(agreement) === KINDS.check ? runCheck(agreement, now) : Promise.resolve(postRoutineCard(agreement, now));
+      return [
+        run.then(
+          (answer): Posted => ({ job: item.job, runId: item.runId, answer }),
+          (error: unknown): Posted => {
+            heartbeatLog.warn(`${item.job}: its run didn't finish, so the next tick tries again: ${String(error)}`);
+            return { job: item.job, runId: item.runId, answer: null };
+          }
+        )
+      ];
+    })
+  );
 
 // Whether any job's file was changed, so the view the tick writes reads the files again.
 const applyStatuses = async (effects: readonly Effect[]): Promise<boolean> => {
@@ -588,7 +598,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
       heartbeatLog.warn(`the scout's ${lens} lens wasn't recorded as run: ${String(error)}`);
     }
   });
-  const { book, filesChanged } = await applyAfter(locked, postCards(locked.effects, byName, now), now, deps);
+  const { book, filesChanged } = await applyAfter(locked, await postCards(locked.effects, byName, now), now, deps);
   const tickedAt = now.toISOString();
   const view = await viewNow(now, {
     tickedAt,

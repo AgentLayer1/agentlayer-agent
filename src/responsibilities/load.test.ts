@@ -144,6 +144,15 @@ describe('handlers', () => {
     file(roots.builtin, 'tasks', 'title: T\nowns: O\nstatus: active\nhandler: tasks\nschedule: every 1h\ndone-when: D\nwrites: [projects/TASKS.md]', 'Do it.');
     expect(loadOne(roots, 'tasks')).toMatchObject({ kind: 'valid', agreement: { handler: 'tasks', writes: ['projects/TASKS.md'] } });
   });
+
+  test("a home file can switch a shipped check off or move its clock, never point it at other code", () => {
+    const roots = rootsFor('checks');
+    file(roots.builtin, 'sync-due', 'title: T\nowns: O\nstatus: active\nhandler: check\ncheck: sync-due\nschedule: "0 9 * * *"\ndone-when: D', 'Checks.');
+    file(roots.home, 'sync-due', 'status: paused\nschedule: "0 7 * * *"\ncheck: ci', '');
+    const loaded = loadOne(roots, 'sync-due');
+    expect(loaded).toMatchObject({ kind: 'valid', agreement: { status: 'paused', schedule: '0 7 * * *', settings: { check: 'sync-due' } } });
+    expect(loaded?.warnings.join(' ')).toContain('check is code this plugin ships');
+  });
 });
 
 describe('commands across layers', () => {

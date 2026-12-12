@@ -48,7 +48,7 @@ const SYNC_DAYS = { hint: 3, nudge: 5, alert: 8 } as const;
 /**
  * Calendar days since `stamp` in the operator's timezone, or `null` without a valid stamp.
  */
-const daysSince = (stamp: string | undefined): number | null => {
+export const daysSince = (stamp: string | undefined): number | null => {
   const at = Date.parse(stamp ?? '');
   return Number.isNaN(at) ? null : daysBetween(todayDate(new Date(at)), todayDate());
 };

@@ -73,7 +73,7 @@ const cliIn = async (
     stdin: new TextEncoder().encode(stdin),
     stdout: 'pipe',
     stderr: 'pipe',
-    env: { PATH: process.env.PATH ?? '', HOME: home, AGENT_HOME: home, TZ: 'UTC', ...env }
+    env: { PATH: process.env.PATH ?? '', HOME: home, AGENT_HOME: home, TZ: 'UTC', GIT_ALLOW_PROTOCOL: 'file', ...env }
   });
   const [stdout, stderr, code] = await Promise.all([
     new Response(proc.stdout).text(),
@@ -124,6 +124,7 @@ describe('heartbeat tick, from a plain shell', () => {
     expect(answer).toMatchObject({ runner: false, runs: [] });
     const deck = JSON.stringify(json(home, `${RUNTIME_DIR}/ledger/proposals.json`));
     expect(deck).toContain("Set this week's goals");
+    expect(deck, 'a check job runs with no runner too: this home has never had a full sync').toContain('Run a full sync');
     const view = json(home, `${RUNTIME_DIR}/cache/heartbeat.json`);
     expect(view).toMatchObject({ v: 1, runner: null, waiting: ['ada-reviews'] });
     expect(readFileSync(join(home, `${RUNTIME_DIR}/cache/heartbeat.js`), 'utf-8')).toStartWith(

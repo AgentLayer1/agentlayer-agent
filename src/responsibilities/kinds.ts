@@ -7,10 +7,10 @@ export type RunNow = (typeof RUN_NOW)[keyof typeof RUN_NOW];
  * or needs the operator.
  */
 export interface JobKind {
-  readonly kind: 'agent' | 'tasks' | 'scout' | 'card' | 'brain';
+  readonly kind: 'agent' | 'tasks' | 'scout' | 'card' | 'check' | 'brain';
   /** The heartbeat's own job, run by code the plugin ships, rather than one the home agreed to. */
   readonly builtIn: boolean;
-  /** Starts by posting its card inline, with no agent. */
+  /** Runs inline in the tick, with no agent and no runner: posts its card, or runs its check and posts what it found. */
   readonly postsCard: boolean;
   /** Waits in the agreement jobs' queue, one at a time. */
   readonly queued: boolean;
@@ -28,6 +28,7 @@ export const KINDS = {
   tasks: { kind: 'tasks', builtIn: true, postsCard: false, queued: false, quotesEvents: true, runNow: RUN_NOW.onWake },
   scout: { kind: 'scout', builtIn: true, postsCard: false, queued: false, quotesEvents: false, runNow: RUN_NOW.withBrain },
   card: { kind: 'card', builtIn: true, postsCard: true, queued: false, quotesEvents: false, runNow: RUN_NOW.ownClock },
+  check: { kind: 'check', builtIn: true, postsCard: true, queued: false, quotesEvents: false, runNow: RUN_NOW.ownClock },
   brain: { kind: 'brain', builtIn: true, postsCard: false, queued: false, quotesEvents: false, runNow: RUN_NOW.onWake }
 } as const satisfies Record<JobKind['kind'], JobKind>;
 

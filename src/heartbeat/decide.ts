@@ -629,7 +629,7 @@ const claimCard = (acc: Acc, ctx: Ctx, candidate: Candidate, agreement: Agreemen
   const claim: Run = {
     id: `${job}-${slot.toString(36)}`,
     job,
-    kind: KINDS.card.kind,
+    kind: agreement ? kindOf(agreement).kind : KINDS.card.kind,
     trigger: candidate.trigger,
     startedAt: ctx.at,
     deadlineAt: new Date(ctx.nowMs + UNATTACHED_MS).toISOString(),

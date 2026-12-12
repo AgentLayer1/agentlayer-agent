@@ -47,10 +47,10 @@ describe('a card job', () => {
 });
 
 describe('the shipped responsibilities', () => {
-  test('every one loads valid, and only the heartbeat’s own jobs ship switched on', () => {
+  test('every one loads valid, and only the heartbeat’s own jobs and the free checks ship switched on', () => {
     const shipped = loadAll({ home: resolve(FOLDERS.HOME, 'no-such-folder'), plugins: [], builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
     expect(shipped.filter((item) => item.kind === 'invalid').map((item) => item.name)).toEqual([]);
     const on = shipped.flatMap((item) => (item.kind === 'valid' && item.agreement.status !== 'proposed' ? [item.agreement.name] : []));
-    expect(on.sort()).toEqual(['scout', 'tasks']);
+    expect(on.sort()).toEqual(['scout', 'sync-due', 'tasks', 'updates']);
   });
 });

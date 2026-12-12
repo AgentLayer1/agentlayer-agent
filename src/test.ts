@@ -45,6 +45,8 @@ const gitConfig = resolve(machine, 'gitconfig');
 writeFileSync(gitConfig, '[user]\n\tname = Test\n\temail = test@example.com\n');
 process.env.GIT_CONFIG_GLOBAL = gitConfig;
 process.env.GIT_CONFIG_NOSYSTEM = '1';
+// No test reaches a remote: git refuses every transport but a local path, so a check that asks GitHub fails at once.
+process.env.GIT_ALLOW_PROTOCOL = 'file';
 
 // `bun test` runs in UTC without exporting it, so a CLI a suite spawns would count days in the machine's zone.
 process.env.TZ = 'UTC';

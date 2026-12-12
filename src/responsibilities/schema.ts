@@ -1,5 +1,6 @@
 import { splitFrontmatter } from '@/knowledge/utils';
-import { kindOf } from '@/responsibilities/kinds';
+import { CHECK_NAMES } from '@/responsibilities/checks/names';
+import { KINDS, kindOf } from '@/responsibilities/kinds';
 import { isRecord } from '@/shared/json-block';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -121,7 +122,7 @@ const AGREEMENT_KEYS = [
 ] as const;
 
 /** The heartbeat's own jobs a built-in responsibility can name for the code that runs it; no other file may. */
-export const HANDLER = { tasks: 'tasks', scout: 'scout', card: 'card' } as const;
+export const HANDLER = { tasks: 'tasks', scout: 'scout', card: 'card', check: 'check' } as const;
 export type Handler = (typeof HANDLER)[keyof typeof HANDLER];
 // `approved` records whose definition the home's switch-on and grants were given for (see load.ts's merge).
 const BOOKKEEPING_KEYS = ['created', 'updated', 'approved'];
@@ -314,8 +315,10 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     handlerText && !handler ? `handler: one of ${Object.values(HANDLER).join(', ')}` : '',
     schedule === ON_HEARTBEAT && !kind.builtIn ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
     // A card job posts one proposal on its clock and never runs an agent: it needs the card's title and the prompt Start opens.
-    kind.postsCard && (!text(fields, 'card') || !text(fields, 'prompt')) ? 'card: a card job needs a card (its title) and a prompt (what Start opens)' : '',
-    kind.postsCard && schedule === ON_HEARTBEAT ? `schedule: a card job runs on its own clock, not "${ON_HEARTBEAT}"` : '',
+    kind === KINDS.card && (!text(fields, 'card') || !text(fields, 'prompt')) ? 'card: a card job needs a card (its title) and a prompt (what Start opens)' : '',
+    // A check job runs code the plugin ships, named here; its cards come from what the code finds.
+    kind === KINDS.check && !oneOf(CHECK_NAMES, text(fields, 'check')) ? `check: one of ${CHECK_NAMES.join(', ')}` : '',
+    kind.postsCard && schedule === ON_HEARTBEAT ? `schedule: a ${kind.kind} job runs on its own clock, not "${ON_HEARTBEAT}"` : '',
     ...writes.filter((path) => path.startsWith('/') || path.split('/').includes('..')).map((path) => `writes: "${path}" must be a path inside the home, written from it`),
     review && !ISO_DATE.test(review) ? 'review: an ISO date (2027-01-10)' : '',
     // A day, not a time: the job runs through it and retires the day after, as every view and the term read it.
