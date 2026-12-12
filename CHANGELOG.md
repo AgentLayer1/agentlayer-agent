@@ -156,8 +156,10 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   adds never preaching.
 - `template/knowledge/concepts/agent-responsibilities.md: optional` — how the agent keeps its
   responsibilities now.
-- `settings: mandatory` — add `mcp__plugin_agentlayer_agent__responsibility_grant` to
-  `permissions.ask`: a grant lets one job act on its own, so you approve each.
+- `settings: mandatory` — add `mcp__plugin_agentlayer_agent__responsibility_grant` and
+  `mcp__plugin_agentlayer_agent__github_pr_update_branch` to `permissions.ask`: a grant lets one
+  job act on its own, and an update merges a PR's base into its branch on GitHub, so you approve
+  each.
 - `manual: optional` — restart your other open sessions once the upgrade is done, and run it again
   if its report lists a conflict. Then run `/heartbeat` in one Claude Code tab to make it the
   runner, and, to keep the heartbeat going with no Claude open, add the cron line from the docs.

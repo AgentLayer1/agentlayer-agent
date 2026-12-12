@@ -2,16 +2,16 @@
 name: orchestrator
 description: >
   Every session of this home in one view, on every host: what needs you, what's working, what to
-  check before closing. Triggers on "which session needs me", "orchestrate",
-  /orchestrator.
-allowed-tools: Bash, Read, AskUserQuestion, mcp__plugin_agentlayer_agent__github_pr_list
+  check before closing. Tells open sessions something and updates PR branches, asking first.
+  Triggers on "which session needs me", "update my PRs", "orchestrate", /orchestrator.
+allowed-tools: Bash, Read, AskUserQuestion, mcp__plugin_agentlayer_agent__github_pr_list, mcp__plugin_agentlayer_agent__github_pr_view, mcp__plugin_agentlayer_agent__github_pr_update_branch
 ---
 
 # Orchestrator
 
 The home session's view over the agent's other sessions, so the operator can come back to one place and see which of
-them needs them. It reads; it never closes, deletes or saves anything, and the dashboard's full snapshot stays with
-`attention checkpoint all`.
+them needs them. It reads first; its two write actions, Tell and Update PRs, each wait for the operator's yes. It never
+closes, deletes or saves anything, and the dashboard's full snapshot stays with `attention checkpoint all`.
 
 **Plugin root:** `${CLAUDE_PLUGIN_ROOT}`. Under Codex, which leaves it unset, read it as the plugin root the session
 context names, or this skill's base directory two levels up.
@@ -62,8 +62,18 @@ When the operator asks what can be closed or tidied:
 - **A worktree to remove** goes through the `setup-worktree` skill's audit, dry run and approval, never from here.
 - **Tasks stay as they are.** Triage never closes or changes a task.
 
+## Acting on them
+
+Two actions, independent of each other, each on the operator's word:
+
+| The operator says | Do |
+| --- | --- |
+| "ask them all for a status", "tell my sessions …", "broadcast …" | [tell](references/tell.md): Claude Code only, the exact text and recipients approved once |
+| "update my PRs with main", "bring my branches up to date" | [update PRs](references/update-prs.md): a preview, one pick, then `github_pr_update_branch` per PR, which asks each time |
+
 ## Boundaries
 
-- Read-only: no session is closed, messaged or changed, and nothing is written to the home.
-- No GitHub call unless the operator asked for PR facts.
+- Nothing is closed, and nothing is written to the home. A session hears only text the operator approved.
+- No GitHub call unless the operator asked for PR facts or an update.
+- A denied or refused action is reported, never reached another way (another session, the shell, a retry).
 - A session from another home is out of scope, whatever its folder.
