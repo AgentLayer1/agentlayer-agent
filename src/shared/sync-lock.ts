@@ -2,7 +2,8 @@ import { FILES } from '@/config';
 import { nowISO } from '@/shared/date';
 import { isRecord } from '@/shared/json-block';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 /**
  * A lock nobody has touched for this long belongs to a run that stopped (interrupted, crashed, the machine slept
@@ -67,6 +68,7 @@ const create = (kind: SyncKind): string | null => {
   const token = randomUUID();
   const lock: LockFile = { token, kind, startedAt: nowISO() };
   try {
+    mkdirSync(dirname(FILES.SYNC_LOCK), { recursive: true });
     writeFileSync(FILES.SYNC_LOCK, `${JSON.stringify(lock)}\n`, { flag: 'wx' });
     return token;
   } catch (error) {

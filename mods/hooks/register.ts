@@ -8,7 +8,6 @@ import { registerHeartbeat } from '../heartbeat/heartbeat';
 import { registerLive } from '../live/live';
 import { registerQueue } from '../queue/queue';
 import { registerReports } from '../reports/reports';
-import { registerResponsibilities } from '../responsibilities/responsibilities';
 import { registerSetup } from '../setup/setup';
 import { registerSidebar } from '../sidebar/sidebar';
 import { registerSync } from '../sync/tracker';
@@ -23,7 +22,6 @@ export const register: Register = (on) => {
   registerNotices(on);
   registerQueue(on);
   registerHeartbeat(on);
-  registerResponsibilities(on);
   registerLive(on);
   registerSetup(on);
   registerAgents(on);

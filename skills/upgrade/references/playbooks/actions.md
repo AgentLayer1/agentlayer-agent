@@ -99,6 +99,30 @@ one to them with the file and heading it names, and apply their answer by hand. 
 still holds old code — see Step 7's restart ordering; `run_upgrade` is part
 of the server, so a deps/code change means restart **before** the script can run.)
 
+**1.4.0's questions** — a job a 1.3 tab may still be running makes `run_upgrade { version: "1.4.0" }`
+answer `ok: false`, naming it and the time its tab will have given up on it, having changed nothing.
+Only that tab can stop its agent, so nothing cuts it off: tell the operator "`<name>` is running; the
+upgrade waits until it ends, or until <time>." and run the upgrade again then. A run its tab already gave
+up on folds into the job book as idle, its last line `error: lost before the 1.4.0 upgrade`.
+
+Sessions open during the upgrade still run old code, which can write the old decks or the old capture
+queue after the move. Once it's done, tell the operator to restart their open sessions, and run the
+upgrade again if its report lists a conflict naming a root deck (`.state/proposals.json`,
+`notes.json`, `notices.json`) or `.state/capture-pending…jsonl`.
+
+Then ask once whether to prune old upgrade backups, keeping the newest 10 folders in
+`.state/updates/`. This run makes a backup of its own first, which takes one of the 10, so count
+from the tenth folder. Count what it would free, so the question carries the numbers:
+
+```bash
+( cd "$DATA_DIR/updates" 2>/dev/null && ls -1dt -- */ | tail -n +10 | tr '\n' '\0' | xargs -0 du -sk 2>/dev/null | awk '{ kb += $1; n += 1 } END { printf "%d folders, %.0f MB\n", n, kb / 1024 }' )
+```
+
+Show it as "Prune N old upgrade backups (M MB), keeping the newest 10?". With nothing past the newest
+10, skip the question. Pass the answers together as
+`options: { pruneBackups: true|false }`. Loose files in `updates/` and
+this run's own backups are never pruned.
+
 **settings (mandatory)** — merge the named entries into `$HOME_DIR/.claude/settings.json`, except
 an entry naming a path on this machine (an absolute folder, as an older release's code-root action
 names), which goes to `$HOME_DIR/.claude/settings.local.json`. Claude Code reads the two as one

@@ -39,7 +39,7 @@ describe('sidebar refresh', () => {
 
   test('state, settings, raw inputs and files outside the home cost no process or filesystem call', async ($, on) => {
     const host = fakeHost(on, withSidebar());
-    await write($, `${HOME}/.state/work.json`);
+    await write($, `${HOME}/.state/cache/lint.md`);
     await write($, `${HOME}/.claude/settings.local.json`);
     await write($, `${HOME}/knowledge/raw/sessions/2026-03-10.md`);
     await write($, '/elsewhere/app/index.ts');

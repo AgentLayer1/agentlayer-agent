@@ -66,7 +66,6 @@ test('the rebuild a task change queues never lands over a later refresh with old
   // The queued rebuild has no handle to await; give it time to land if it is going to land late.
   await Bun.sleep(750);
   expect(readFileSync(FILES.DASHBOARD, 'utf8')).toContain('After the edit');
-  expect(readFileSync(FILES.WORK, 'utf8')).toContain('After the edit');
 });
 
 test('requests made before a write starts share it, since it reads the files after all of them', async () => {

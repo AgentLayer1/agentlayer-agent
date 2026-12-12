@@ -3,8 +3,8 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { FILES } from '@/config';
 import { addNotes } from '@/notes/rules';
-import { EMPTY_NOTES, readNotes, writeNotes } from '@/notes/ledger';
-import { EMPTY_LEDGER, readProposalLedger, writeProposalLedger } from '@/proposals/ledger';
+import { EMPTY_NOTES, readNotes, updateNotes } from '@/notes/ledger';
+import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
 import { addProposals } from '@/proposals/rules';
 import { runMessagesCommand } from './command';
 
@@ -32,7 +32,7 @@ test('decide finds a message by its id in either ledger, and Dismiss means the s
       ],
       NOW
     );
-    writeProposalLedger(proposal.ledger);
+    updateProposals(() => ({ next: proposal.ledger, result: undefined }));
     const note = addNotes(
       EMPTY_NOTES,
       [
@@ -47,7 +47,7 @@ test('decide finds a message by its id in either ledger, and Dismiss means the s
       ],
       NOW
     );
-    writeNotes(note.ledger);
+    updateNotes(() => ({ next: note.ledger, result: undefined }));
     const proposalId = proposal.added[0]?.id ?? '';
     const noteId = note.added[0]?.id ?? '';
     expect(runMessagesCommand('decide', ['dismiss', proposalId])).toBe(0);

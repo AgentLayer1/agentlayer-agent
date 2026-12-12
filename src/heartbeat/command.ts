@@ -1,201 +1,149 @@
-import { LAUNCHERS, redrawHome } from '@/adapters';
-import { FOLDERS, TIMEZONE } from '@/config';
-import { canScout, readPublic } from '@/notes/brief';
-import { notesProblem, readNotes } from '@/notes/ledger';
-import { DAILY_CAP, notesOn, roomToday } from '@/notes/rules';
-import { ledgerProblem, readProposalLedger, writeProposalLedger } from '@/proposals/ledger';
-import { showingNow, swapProposals, type ProposalInput } from '@/proposals/rules';
-import { readCadence } from '@/shared/cadence';
-import { env } from '@/shared/env';
-import { CLI_COMMAND, pluginName } from '@/shared/naming';
-import { flagOf } from '@/shared/utils';
-import { refreshTask } from './brief';
-import { heartbeatProblem, readHeartbeat, writeHeartbeat } from './ledger';
-import { refreshNow } from './refresh';
-import { DEFAULT_EVERY_MINUTES, parseEvery, released } from './rules';
-import { pickTidy, readAudit } from './tidy';
+import { ALERT_ADAPTERS, redrawHome } from '@/adapters';
+import { FILES } from '@/config';
+import { nowISO } from '@/shared/date';
+import { CLI_COMMAND } from '@/shared/naming';
+import { existsSync } from 'node:fs';
+import { checkEvent, emitEvent, newEventId, type EventValue } from './inbox';
+import { oldLayout, parseSeen, tick, viewNow } from './tick';
+import { HEALTH, healthOf } from '../../mods/heartbeat/contract';
+import { readView, type HeartbeatView } from './view';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} heartbeat <command>`,
-  `  status [--json]                            Who the heartbeat is, the brain's last refresh and why one is due, and the proposals showing and the room for notes`,
-  `  cards                                      Add the brain's own proposals (a stale full sync, the audit's tidy-up), after a refresh`,
-  `  bind --owner=<token> [--every=<duration>]  Make that session the heartbeat (every 55m unless set)`,
-  `  release --owner=<token>                    End that session's heartbeat, if it still holds it`,
-  `  off                                        No heartbeat`,
-  `  brief --kind=refresh                       The whole task of the agent a brain refresh runs in, as JSON`
+  `  tick                                       One heartbeat: decide, start what may start, write the book and the view; a runner pipes what it saw on stdin`,
+  `  status [--json]                            The heartbeat's view, built now: its health, the runner, what runs and waits, what comes next`,
+  `  emit <kind> [--job=<name>] [--data key=value ...]   Put an event in the heartbeat's inbox`
 ].join('\n');
 
-const publish = (): void => redrawHome(FOLDERS.HOME);
+const clock = (iso: string): string => nowISO(new Date(iso)).slice(11, 16);
 
-const scoutable = (): boolean => {
-  const known = readPublic();
-  return known !== null && canScout(known.facts);
-};
+const statusLines = (view: HeartbeatView, now: Date): string[] => [
+  `Heartbeat: ${healthOf(view, now)}${view.tickedAt ? ` · last tick ${clock(view.tickedAt)}` : ''}`,
+  view.runner ? `Runner: ${view.runner.title} · beat ${clock(view.runner.beatAt)}` : 'Runner: none',
+  ...view.running.map((run) => `Running: ${run.job} since ${clock(run.startedAt)} (${run.trigger})`),
+  ...(view.waiting.length ? [`Waiting: ${view.waiting.join(', ')}`] : []),
+  ...(view.next.length ? [`Next: ${view.next.map((item) => `${item.job} ${clock(item.at)}`).join(' · ')}`] : []),
+  `Today: ${view.today.runs} of ${view.today.cap} runs · ${view.today.notes.sent} of ${view.today.notes.cap} notes${view.today.refreshedAt ? ` · brain refreshed ${nowISO(new Date(view.today.refreshedAt)).slice(0, 16).replace('T', ' ')}` : ''}`
+];
 
-// An unreadable record fails the status, so the heartbeat's tick skips and keeps its clock instead of seeing none.
 const status = async (args: readonly string[]): Promise<number> => {
-  const problem = heartbeatProblem() || ledgerProblem();
-  if (problem) {
-    console.error(problem);
+  const now = new Date();
+  const view = await viewNow(now);
+  console.log(args.includes('--json') ? JSON.stringify(view) : statusLines(view, now).join('\n'));
+  return 0;
+};
+
+const runTick = async (): Promise<number> => {
+  const raw = process.stdin.isTTY ? '' : await Bun.stdin.text();
+  const seen = parseSeen(raw);
+  if (raw.trim() && !seen) {
+    console.error('What the runner saw on stdin is not a Seen: { token, agents, attached?, ended?, worktrees?, workspaces?, folders?, off? }.');
     return 1;
   }
-  const beat = readHeartbeat();
-  const now = new Date();
-  const proposals = readProposalLedger();
-  const notes = readNotes();
-  const { refreshedAt, why: refreshWhy } = await refreshNow(now);
-  const view = {
-    heartbeat: beat,
-    timezone: TIMEZONE,
-    refreshedAt,
-    refreshDue: refreshWhy !== '',
-    refreshWhy,
-    proposals: { showing: showingNow(proposals, now).length },
-    notes: {
-      cap: DAILY_CAP,
-      today: notesOn(notes, now).length,
-      room: notesProblem() ? 0 : roomToday(notes, now),
-      // Off until the operator approves the public brief, which turns it on (configure-skills' notes walk).
-      scout: env('AGENT_NOTES_SCOUT') === 'true',
-      // Whether knowledge/public.md gives the web scout something to search with; without it only home lenses run.
-      web: scoutable()
-    }
-  };
-  if (args.includes('--json')) {
-    console.log(JSON.stringify(view));
+  try {
+    console.log(JSON.stringify(await tick(seen ?? undefined, { alerts: ALERT_ADAPTERS, redraw: redrawHome })));
     return 0;
-  }
-  const facts = [
-    beat ? `Heartbeat every ${beat.everyMinutes}m` : 'No heartbeat',
-    `${view.proposals.showing} proposals showing`,
-    view.notes.scout ? `${view.notes.today} of ${view.notes.cap} notes today` : 'scouting off',
-    refreshedAt ? `brain refreshed ${refreshedAt}` : 'brain never refreshed'
-  ];
-  console.log(facts.join(' · '));
-  return 0;
-};
-
-const bind = (args: readonly string[]): number => {
-  const owner = flagOf(args, 'owner');
-  const every = flagOf(args, 'every');
-  const minutes = every ? parseEvery(every) : DEFAULT_EVERY_MINUTES;
-  if (!owner || minutes instanceof Error) {
-    console.error(minutes instanceof Error ? minutes.message : USAGE);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
-  const before = readHeartbeat();
-  const places = LAUNCHERS.map((launcher) => launcher.locate(process.env)).filter((place) => place !== null);
-  writeHeartbeat({ owner, places, everyMinutes: minutes });
-  publish();
-  const from =
-    before && before.owner !== owner
-      ? ' It replaced an earlier heartbeat; if that session is still open, it stops at its next tick.'
-      : '';
-  const warm = minutes > 60 ? ' Over an hour apart, each wake pays to load the context again.' : '';
-  console.log(`This session is the heartbeat now: it wakes every ${minutes} minutes to run the home's responsibilities.${from}${warm}`);
-  return 0;
 };
 
-const release = (args: readonly string[]): number => {
-  const owner = flagOf(args, 'owner');
-  if (!owner) {
-    console.error(USAGE);
+// Each says why an event can't go in now, or null; the first that answers refuses it.
+const EMIT_GATES: readonly (() => string | null)[] = [
+  () => (existsSync(FILES.LAYOUT) ? null : oldLayout()),
+  () => {
+    const health = healthOf(readView(), new Date());
+    return health === HEALTH.off || health === HEALTH.stopped ? 'No heartbeat is running; start one with /heartbeat, or add the cron line.' : null;
+  }
+];
+
+/** Why no event can go in the inbox now (an old-layout home, or no heartbeat ticking), or null when one can. */
+export const emitRefusal = (): string | null => EMIT_GATES.map((gate) => gate()).find((reason) => reason !== null) ?? null;
+
+interface EmitArgs {
+  readonly kind?: string;
+  readonly job?: string;
+  readonly data: Readonly<Record<string, EventValue>>;
+  readonly inData: boolean;
+  readonly problem?: string;
+}
+
+const pairInto = (parsed: EmitArgs, pair: string): EmitArgs => {
+  const at = pair.indexOf('=');
+  return at > 0 ? { ...parsed, data: { ...parsed.data, [pair.slice(0, at)]: pair.slice(at + 1) } } : { ...parsed, problem: `--data takes key=value, not "${pair}"` };
+};
+
+const parseEmit = (args: readonly string[]): EmitArgs =>
+  args.reduce<EmitArgs>(
+    (parsed, arg) => {
+      if (parsed.problem) {
+        return parsed;
+      }
+      if (arg === '--data') {
+        return { ...parsed, inData: true };
+      }
+      if (arg.startsWith('--data=')) {
+        return pairInto({ ...parsed, inData: true }, arg.slice('--data='.length));
+      }
+      if (arg.startsWith('--job=')) {
+        return { ...parsed, job: arg.slice('--job='.length), inData: false };
+      }
+      if (arg.startsWith('--')) {
+        return { ...parsed, problem: `unknown flag ${arg}` };
+      }
+      if (parsed.inData) {
+        return pairInto(parsed, arg);
+      }
+      return parsed.kind === undefined ? { ...parsed, kind: arg } : { ...parsed, problem: `one kind only, not "${arg}" as well` };
+    },
+    { data: {}, inData: false }
+  );
+
+const refuseEmit = (why: string): number => {
+  console.error(`${why}\n${USAGE}`);
+  return 1;
+};
+
+const emit = (args: readonly string[]): number => {
+  const refused = emitRefusal();
+  if (refused) {
+    console.error(refused);
     return 1;
   }
-  const before = readHeartbeat();
-  const after = released(before, owner);
-  if (after !== before) {
-    writeHeartbeat(after);
-    publish();
+  const parsed = parseEmit(args);
+  if (parsed.problem) {
+    return refuseEmit(parsed.problem);
   }
-  return 0;
-};
-
-// The refresh agent's prompt is written here, whole, so no model chooses a word of the task it runs.
-const brief = (args: readonly string[]): number => {
-  if (flagOf(args, 'kind') !== 'refresh') {
-    console.error(USAGE);
-    return 1;
+  const checked = checkEvent({
+    v: 1,
+    id: newEventId('cli'),
+    kind: parsed.kind,
+    source: 'cli',
+    at: new Date().toISOString(),
+    ...(parsed.job !== undefined ? { job: parsed.job } : {}),
+    ...(Object.keys(parsed.data).length ? { data: parsed.data } : {})
+  });
+  if (!checked.ok) {
+    return refuseEmit(checked.problem);
   }
-  console.log(JSON.stringify({ kind: 'refresh', prompt: refreshTask() }));
-  return 0;
-};
-
-const SYNC_OVERDUE_DAYS = 3;
-
-/** The card for a full sync gone stale: its interviews, goals and briefings wait for the operator, which a refresh doesn't do. */
-export const syncCard = (lastSync: string, now: Date): ProposalInput | null => {
-  const days = lastSync ? Math.floor((now.getTime() - Date.parse(lastSync)) / 86_400_000) : Infinity;
-  if (days < SYNC_OVERDUE_DAYS) {
-    return null;
-  }
-  return {
-    source: 'sync',
-    title: 'Run the full sync',
-    trigger: lastSync ? `The last full sync ran ${days} days ago` : 'No full sync has run yet',
-    quote: '',
-    detail: 'Runs the sync: the interviews, goals and briefings waiting for you, then the dashboards.',
-    reach: 'Writes the brain, the dashboards and reports; sends nothing.',
-    estimate: '15m',
-    due: '',
-    folder: FOLDERS.HOME,
-    prompt: `Run /${pluginName()}:sync end to end, then stop and show me what needs me.`
-  };
-};
-
-/**
- * The brain's own cards, after a refresh: a full sync gone stale and the one tidy-up the brain audit picks. Written by
- * code under the \`brain\` badge, and the sync card retired once a sync has run.
- */
-const brainCards = (): number => {
-  const problem = ledgerProblem();
-  if (problem) {
-    console.error(problem);
-    return 1;
-  }
-  const now = new Date();
-  const ledger = readProposalLedger();
-  const sync = syncCard(readCadence().sync ?? '', now);
-  const tidy = pickTidy(ledger.proposals, readAudit);
-  const stale = sync
-    ? []
-    : ledger.proposals
-        .filter((proposal) => proposal.responsibility === 'brain' && proposal.source === 'sync' && proposal.state === 'waiting')
-        .map(({ id }) => ({ id, reason: 'a sync has run since' }));
-  const result = swapProposals(ledger, [sync, tidy].filter((card): card is ProposalInput => card !== null), stale, now, 'brain');
-  if (result.added.length || result.retired.length) {
-    writeProposalLedger(result.ledger);
-    publish();
-  }
-  console.log(JSON.stringify({ added: result.added.map(({ title }) => title), retired: result.retired.map(({ title }) => title) }));
+  emitEvent(checked.event);
+  console.log(`Queued ${checked.event.kind} as ${checked.event.id}; the heartbeat takes it at its next tick.`);
   return 0;
 };
 
 /**
- * `heartbeat …`: the CLI over the session that keeps the home's work coming. Returns the process exit code.
+ * `heartbeat …`: the CLI that keeps the home's work coming. Returns the process exit code.
  */
 export const runHeartbeatCommand = (command: string | undefined, args: readonly string[]): number | Promise<number> => {
   if (command === 'status') {
     return status(args);
   }
-  if (command === 'bind') {
-    return bind(args);
+  if (command === 'tick') {
+    return runTick();
   }
-  if (command === 'release') {
-    return release(args);
-  }
-  if (command === 'brief') {
-    return brief(args);
-  }
-  if (command === 'cards') {
-    return brainCards();
-  }
-  if (command === 'off') {
-    readHeartbeat();
-    writeHeartbeat(null);
-    publish();
-    console.log('No heartbeat now.');
-    return 0;
+  if (command === 'emit') {
+    return emit(args);
   }
   console.error(USAGE);
   return 1;

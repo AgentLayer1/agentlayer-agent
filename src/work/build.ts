@@ -10,7 +10,7 @@ import { discoverProjects, scanTasks } from '@/tasks/scan';
 import type { TaskFile } from '@/tasks/types';
 import { parseGoals } from './goals';
 import { parseTasksSummary } from './summary';
-import { WORK_SCHEMA, type Work, type WorkProject, type WorkTask } from './model';
+import type { Work, WorkProject, WorkTask } from './model';
 
 const fromHome = (path: string): string => relative(FOLDERS.HOME, path);
 
@@ -81,7 +81,6 @@ export const buildWork = (): Work => {
   const tasksFile = readTextIfExists(resolve(FOLDERS.PROJECTS, 'TASKS.md'));
   const fronts = projectFrontmatter();
   return {
-    schema: WORK_SCHEMA,
     agent: { name: agentDisplayName(), emoji: agentEmoji(), colors: agentColors() },
     roadmap: pageAt(FILES.ROADMAP),
     projects: slugs.map(toProject(fronts, projectHues(fronts))),

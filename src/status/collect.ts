@@ -53,6 +53,8 @@ import { readLive, type LiveSession } from '@/live/live';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
+import { viewNow } from '@/heartbeat/tick';
+import type { HeartbeatView } from '@/heartbeat/view';
 import { buildWork } from '@/work/build';
 import type { Work, WorkReport, WorkTask } from '@/work/model';
 import { taskOrder } from '@/work/order';
@@ -209,7 +211,7 @@ export interface LintIssue {
   text: string;
 }
 
-/** Parsed <data-dir>/lint.md — the last knowledge_lint run. */
+/** The parsed lint report — the last knowledge_lint run. */
 export interface LintReport {
   date: string;
   errors: number;
@@ -391,6 +393,8 @@ export interface StatusSnapshot {
   persona: Persona;
   /** Every responsibility as the one view model draws it, in lane order. */
   responsibilities: ResponsibilityCard[];
+  /** The heartbeat's view as of this build, and where the page loads the one each tick writes, relative to the home. */
+  heartbeat: { view: HeartbeatView; script: string };
   /** The sessions in this home open now, as their own hooks last said. */
   live: LiveSession[];
   operator: OperatorInfo;
@@ -424,7 +428,7 @@ export interface StatusSnapshot {
   sessions: SessionRef[];
   /** Headlines from the most recent briefing reports, newest first. */
   news: NewsItem[];
-  /** Last knowledge-lint run, parsed from <data-dir>/lint.md. */
+  /** Last knowledge-lint run, parsed from its report. */
   lint: LintReport;
   /** The bin CLI's HELP text, parsed into sections. */
   cli: CliSection[];
@@ -1301,12 +1305,12 @@ const collectNews = (): NewsItem[] => {
   return items.slice(0, MAX_NEWS);
 };
 
-/** Parse <data-dir>/lint.md (written by knowledge_lint) into counts + issues. */
+/** Parse the lint report (written by knowledge_lint) into counts + issues. */
 const collectLint = (): LintReport => {
   const empty: LintReport = { date: '', errors: 0, warnings: 0, suggestions: 0, issues: [], present: false };
   let content = '';
   try {
-    content = readFileSync(resolve(FOLDERS.DATA, 'lint.md'), 'utf-8');
+    content = readFileSync(FILES.LINT, 'utf-8');
   } catch {
     return empty;
   }
@@ -1608,6 +1612,12 @@ const toReportRef = (report: WorkReport): ReportRef => {
 
 const MAX_REPORTS = 60;
 
+// Built now, so the page is current with no heartbeat running; it keeps the last tick's time, which says how fresh it is.
+const collectHeartbeat = async (): Promise<StatusSnapshot['heartbeat']> => ({
+  view: await viewNow(new Date()),
+  script: relative(FOLDERS.HOME, FILES.HEARTBEAT_VIEW_JS).split(sep).join('/')
+});
+
 /**
  * Everything the dashboard shows. The tasks and projects come from `work`, so a rebuild that already built the
  * model passes it in rather than reading the files again.
@@ -1618,7 +1628,12 @@ export const collectStatus = async (work: Work = buildWork()): Promise<StatusSna
   const base = {
     runtime: collectRuntime(),
     persona: collectPersona(),
-    responsibilities: gatherCards(cachedRootsSync()),
+    // A run's report is stored relative to the reports folder; the page links it by its absolute path.
+    responsibilities: gatherCards(cachedRootsSync()).map((card) => ({
+      ...card,
+      history: card.history.map((run) => (run.report ? { ...run, report: resolve(FOLDERS.REPORTS, run.report) } : run))
+    })),
+    heartbeat: await collectHeartbeat(),
     live: readLive(),
     operator: collectOperatorInfo(knowledge.facets),
     markdownUrl: MARKDOWN_URL,

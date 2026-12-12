@@ -1,4 +1,4 @@
-import { FOLDERS } from '@/config';
+import { FILES, FOLDERS } from '@/config';
 import { otherPluginRoots } from '@/hosts/plugin-roots';
 import { cronProblem } from '@/responsibilities/schedule';
 import {
@@ -43,8 +43,6 @@ export const teamApproval = (files: readonly LayerFile[]): string | undefined =>
   return team && `team:${createHash('sha256').update(JSON.stringify([team.fields, team.body])).digest('hex').slice(0, 16)}`;
 };
 
-// Beside the jobs' state files, under a name no job can take (see ledger.ts).
-const ROOTS_FILE = '_roots.json';
 const ROOTS_MAX_AGE_MS = 15 * 60_000;
 
 /**
@@ -54,7 +52,7 @@ const ROOTS_MAX_AGE_MS = 15 * 60_000;
 // The other plugins' folders as last listed, and when; null when never listed.
 const readRootsCache = (): { at: number; plugins: string[] } | null => {
   try {
-    const cached: unknown = JSON.parse(readFileSync(resolve(FOLDERS.RESPONSIBILITY_STATE, ROOTS_FILE), 'utf-8'));
+    const cached: unknown = JSON.parse(readFileSync(FILES.RESPONSIBILITY_ROOTS, 'utf-8'));
     return isRecord(cached) && typeof cached.at === 'number' && Array.isArray(cached.plugins)
       ? { at: cached.at, plugins: cached.plugins.filter((plugin): plugin is string => typeof plugin === 'string') }
       : null;
@@ -71,7 +69,7 @@ export const cachedRoots = async (refresh = false, now: number = Date.now()): Pr
     return rootsWith(cached.plugins);
   }
   const roots = await defaultRoots();
-  writeJsonAtomic(resolve(FOLDERS.RESPONSIBILITY_STATE, ROOTS_FILE), { at: now, plugins: roots.plugins });
+  writeJsonAtomic(FILES.RESPONSIBILITY_ROOTS, { at: now, plugins: roots.plugins });
   return roots;
 };
 

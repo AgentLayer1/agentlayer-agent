@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { placeOf, readHeartbeat } from '@/heartbeat/ledger';
+import { readRunner, runnerTab } from '@/heartbeat/view';
 import type { NoteAdapter } from '@/notes/adapter';
 import type { AlertAdapter } from '@/responsibilities/alerts';
 import type { SessionPlace } from '@/sessions/launch';
@@ -39,7 +39,7 @@ export const cmuxNotesAdapterWith = (
 export const cmuxNotesAdapter = cmuxNotesAdapterWith(
   callCmux,
   () => existsSync(CMUX_APP),
-  () => placeOf(readHeartbeat(), 'cmux')
+  () => runnerTab(readRunner())
 );
 
 /**
@@ -60,7 +60,7 @@ export const cmuxAlertWith = (run: Run, installed: () => boolean, heartbeatTab: 
 export const cmuxAlert = cmuxAlertWith(
   callCmux,
   () => existsSync(CMUX_APP),
-  () => placeOf(readHeartbeat(), 'cmux')
+  () => runnerTab(readRunner())
 );
 
 /**
@@ -80,5 +80,5 @@ export const cmuxProposalsAnnouncerWith =
 export const cmuxProposalsAnnouncer = cmuxProposalsAnnouncerWith(
   callCmux,
   () => existsSync(CMUX_APP),
-  () => placeOf(readHeartbeat(), 'cmux')
+  () => runnerTab(readRunner())
 );

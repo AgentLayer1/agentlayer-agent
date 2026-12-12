@@ -18,7 +18,7 @@ const cli = (args: string[], stdin = '') =>
     env: { PATH: dirname(process.execPath), HOME: join(HOME, 'user'), AGENT_HOME: HOME }
   });
 
-const live = () => readLive(new Date(), join(HOME, '.state', 'live')).map(({ host, sessionId, state }) => `${host}:${sessionId}:${state}`);
+const live = () => readLive(new Date(), join(HOME, '.state', 'live', 'sessions')).map(({ host, sessionId, state }) => `${host}:${sessionId}:${state}`);
 
 describe("a session's own hooks report what it is doing", () => {
   test('Claude reports through session-state, and its end takes it off the list', () => {

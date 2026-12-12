@@ -122,14 +122,13 @@ describe('applyRunEnd', () => {
 });
 
 describe('mayRun', () => {
-  test('runs within both caps, and only when pilot or active', () => {
+  test('runs within both caps', () => {
     const agreement = agreementOf({ 'runs-per-day': 2 });
     const twice: ResponsibilityState = { ...EMPTY_STATE, day: DAY, runsToday: 2 };
     expect(mayRun(agreement, EMPTY_STATE, 0, 24, DAY)).toEqual({ ok: true });
     expect(mayRun(agreement, twice, 0, 24, DAY)).toEqual({ ok: false, skip: 'cap' });
     expect(mayRun(agreement, twice, 0, 24, '2026-12-11')).toEqual({ ok: true });
     expect(mayRun(agreement, EMPTY_STATE, 24, 24, DAY)).toEqual({ ok: false, skip: 'home-cap' });
-    expect(mayRun(agreementOf({ status: 'paused' }), EMPTY_STATE, 0, 24, DAY)).toEqual({ ok: false, skip: 'not-runnable' });
   });
 });
 

@@ -1,10 +1,5 @@
 import { z } from 'zod';
 
-/**
- * The model's version. A reader treats a file with another version as missing, and the next rebuild rewrites it.
- */
-export const WORK_SCHEMA = 7;
-
 const PinSchema = z.object({ title: z.string(), icon: z.string(), path: z.string() });
 
 const ProjectSchema = z.object({
@@ -142,7 +137,6 @@ const TasksSummarySchema = z.object({
 });
 
 export const WorkSchema = z.object({
-  schema: z.literal(WORK_SCHEMA),
   agent: z.object({
     name: z.string(),
     emoji: z.string(),

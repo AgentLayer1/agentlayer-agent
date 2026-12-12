@@ -1,7 +1,7 @@
 import { CLI_COMMAND } from '@/shared/naming';
 import { agentFor, canScout, homeBrief, readPublic, scoutBrief } from './brief';
 import { nowISO } from '@/shared/date';
-import { notesProblem, readNotes, writeNotes } from './ledger';
+import { notesProblem, readNotes, updateNotes, type NoteLedger } from './ledger';
 import { FILES, FOLDERS } from '@/config';
 import { flagOf } from '@/shared/utils';
 import { existsSync } from 'node:fs';
@@ -51,25 +51,54 @@ const rulesFile = (): string => {
   return existsSync(path) ? relative(FOLDERS.HOME, path) : '';
 };
 
-// The heartbeat hands the brief, whole, to the agent it names: the scout for a web lens, the home lens agent otherwise.
+/** A scouting run's brief: the lens whose turn it is (recorded as run), the agent it runs in, and that agent's whole task. */
+export interface NotesBrief {
+  readonly lens: string;
+  readonly agent: 'scout' | 'home-lens';
+  readonly prompt: string;
+}
+
+const briefFrom = (ledger: NoteLedger, now: Date, workspaces: readonly string[]): NotesBrief => {
+  const known = readPublic();
+  const lens = pickLens(lensRecord(ledger), known && canScout(known.facts) ? LENS_KEYS : HOME_LENS_KEYS);
+  const web = webLensOf(lens);
+  const home = homeLensOf(lens);
+  const prompt = web && known ? scoutBrief(known.facts, web, ledger, now) : home ? homeBrief(home, ledger, now, workspaces, rulesFile()) : '';
+  return { lens, agent: agentFor(lens), prompt };
+};
+
+const withLensRun = (ledger: NoteLedger, lens: string, now: Date): NoteLedger => ({ ...ledger, ranAt: { ...ledger.ranAt, [lens]: nowISO(now) } });
+
+/**
+ * The next scouting run's brief, as `handOutBrief` gives it, without recording its lens: for a caller holding another
+ * lock, which records it with `recordLens` once that lock is released.
+ */
+export const nextBrief = (now: Date, workspaces: readonly string[]): NotesBrief => briefFrom(readNotes(), now, workspaces);
+
+/** Records `lens` as run at `now`, so the next brief picks another. */
+export const recordLens = (lens: string, now: Date): void =>
+  updateNotes((current) => ({ next: withLensRun(current, lens, now), result: undefined }));
+
+/**
+ * Hands out the next scouting run's brief: the scout for a web lens, the home lens agent otherwise. Its lens counts as
+ * run whether or not it finds anything.
+ */
+export const handOutBrief = (now: Date, workspaces: readonly string[]): NotesBrief =>
+  updateNotes((current) => {
+    const brief = briefFrom(current, now, workspaces);
+    return { next: withLensRun(current, brief.lens, now), result: brief };
+  });
+
 const brief = (args: readonly string[]): number => {
   const problem = notesProblem();
   if (problem) {
     console.error(problem);
     return 1;
   }
-  const ledger = readNotes();
-  const now = new Date();
-  const known = readPublic();
-  known?.refused.forEach(({ line, reason }) => console.error(`Left out of the public brief: "${line}" (${reason}).`));
-  const lens = pickLens(lensRecord(ledger), known && canScout(known.facts) ? LENS_KEYS : HOME_LENS_KEYS);
-  // A brief is handed to a run, so its lens counts as run whether or not it finds anything.
-  writeNotes({ ...ledger, ranAt: { ...ledger.ranAt, [lens]: nowISO(now) } });
-  const web = webLensOf(lens);
-  const home = homeLensOf(lens);
-  const prompt = web && known ? scoutBrief(known.facts, web, ledger, now) : home ? homeBrief(home, ledger, now, workspacesOf(args), rulesFile()) : '';
+  readPublic()?.refused.forEach(({ line, reason }) => console.error(`Left out of the public brief: "${line}" (${reason}).`));
+  const { lens, agent, prompt } = handOutBrief(new Date(), workspacesOf(args));
   if (args.includes('--json')) {
-    console.log(JSON.stringify({ lens, agent: agentFor(lens), prompt }));
+    console.log(JSON.stringify({ lens, agent, prompt }));
     return 0;
   }
   console.log(prompt);

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { Heartbeat } from '@/heartbeat/ledger';
+import type { HeartbeatView, RunnerFile } from '@/heartbeat/view';
 import type { Proposal, ProposalLedger } from '@/proposals/ledger';
 import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
 import { validate, type Fields } from '@/responsibilities/schema';
@@ -7,7 +7,7 @@ import { cardOf, type ResponsibilityCard } from '@/responsibilities/view';
 import type { HomeState } from '../entry';
 import type { RecentFile } from '../recent';
 import { parseGoals } from '@/work/goals';
-import { WORK_SCHEMA, type Work, type WorkReport, type WorkTask } from '@/work/model';
+import { type Work, type WorkReport, type WorkTask } from '@/work/model';
 
 export const NOVA_HOME = join('/Users', 'ada', 'Documents', 'Agents', 'Nova');
 export const SCOUT_HOME = join('/Users', 'ada', 'Documents', 'Agents', 'Scout');
@@ -111,7 +111,6 @@ _Foundations: the books closed every month._
  * quiet. The fixture's clock reads 9 Nov 2026, so the due dates cover overdue, tomorrow and later.
  */
 export const NOVA: Work = {
-  schema: WORK_SCHEMA,
   agent: { name: 'Nova', emoji: '🦉', colors: { primary: '#2F7FC1', accent: '#E0664A' } },
   roadmap: 'roadmap.html',
   projects: [
@@ -156,7 +155,6 @@ export const NOVA: Work = {
  * An invented home with no projects or roadmap.
  */
 export const SCOUT: Work = {
-  schema: WORK_SCHEMA,
   agent: { name: 'Scout', emoji: '🐢', colors: { primary: '#C7354B', accent: '#C99A2E' } },
   roadmap: '',
   projects: [],
@@ -225,11 +223,30 @@ const NOVA_LEDGER: ProposalLedger = {
   ]
 };
 
-const NOVA_HEARTBEAT: Heartbeat = {
-  owner: 'nova-heartbeat',
-  everyMinutes: 55,
-  places: [{ adapter: 'cmux', surfaceId: 'w-nova-s2-surface', workspaceId: 'w-nova' }]
+const NOVA_HEARTBEAT: RunnerFile = {
+  token: 'nova-heartbeat',
+  session: 'nova-heartbeat-session',
+  title: 'nova-heartbeat',
+  since: '2026-11-09T08:00:00Z',
+  beatAt: '2026-11-09T09:59:00Z',
+  every: 55,
+  place: { cmux: { surfaceId: 'w-nova-s2-surface', workspaceId: 'w-nova' } }
 };
+
+/** The view of a tick a moment before the fixture is read, with `runner` live, so a heartbeat draws live at any clock. */
+export const liveViewOf = (runner: RunnerFile): HeartbeatView => ({
+  v: 1,
+  tickedAt: new Date().toISOString(),
+  revision: 0,
+  runner: { title: runner.title, session: runner.session, beatAt: runner.beatAt, live: true },
+  running: [],
+  waiting: [],
+  next: [],
+  today: { runs: 0, cap: 40, notes: { sent: 0, cap: 3 }, refreshedAt: '' },
+  jobs: { 'needs-you': [], on: [], off: [] },
+  recent: [],
+  inbox: { waiting: 0, rejected: 0 }
+});
 
 // A project's files carry its slug, the folder after projects/.
 export const changed = (date: string, time: string, title: string, kind: string, ...path: string[]): RecentFile => ({
@@ -280,6 +297,7 @@ export const NOVA_RESPONSIBILITIES: ResponsibilityCard[] = [
 export const NOVA_STATE: Partial<HomeState> = {
   proposals: NOVA_LEDGER,
   heartbeat: NOVA_HEARTBEAT,
+  view: liveViewOf(NOVA_HEARTBEAT),
   recent: NOVA_RECENT,
   responsibilities: NOVA_RESPONSIBILITIES
 };

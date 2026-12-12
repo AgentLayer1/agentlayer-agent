@@ -1,7 +1,11 @@
 import { expect, mock, test } from 'bun:test';
-import type { Proposal } from '@/proposals/ledger';
+import { FILES } from '@/config';
+import { readProposalLedger, type Proposal } from '@/proposals/ledger';
 import { LIMITS, SOURCE_PATTERN } from '@/proposals/rules';
-import { pickTidy, tidySource } from './tidy';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { addBrainCards, pickTidy, tidySource } from './tidy';
 
 const line = (kind: string, hash: string, text: string) => ({
   key: `quality:${kind}:${hash}`,
@@ -90,4 +94,23 @@ test('an audit key becomes a source key the proposals tool accepts', () => {
   expect(source).toBe('tidy:memory:active-threads:abc123');
   expect(source).toMatch(SOURCE_PATTERN);
   expect(tidySource(`pin:reports/pinned.md#${'x'.repeat(200)}`).length).toBe(LIMITS.source);
+});
+
+test("the brain audit runs before the deck's lease is taken, and its card lands in the deck", () => {
+  const saved = process.env.AGENT_HOME;
+  const home = mkdtempSync(join(tmpdir(), 'tidy-lease-'));
+  process.env.AGENT_HOME = home;
+  try {
+    const leased: boolean[] = [];
+    const added = addBrainCards(new Date('2026-12-10T05:00:00Z'), () => {
+      leased.push(existsSync(`${FILES.PROPOSALS}.lock`));
+      return audit;
+    });
+    expect(leased).toEqual([false]);
+    expect(added.added).toContain('Fix a loaded line about finished work');
+    expect(readProposalLedger().proposals.map(({ source }) => source)).toContain('tidy:quality:closed:aaa');
+  } finally {
+    process.env.AGENT_HOME = saved;
+    rmSync(home, { recursive: true, force: true });
+  }
 });

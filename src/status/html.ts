@@ -9,7 +9,6 @@ import { FILES, FOLDERS } from '@/config';
 import { writeFileAtomic } from '@/shared/utils';
 import { writeDashboard, type DashboardCounts } from '@/tasks/dashboard';
 import { buildWork, readTasks } from '@/work/build';
-import { writeWork } from '@/work/store';
 import { collectStatus } from './collect';
 import { writeAttentionPagesSafe } from './attention';
 import { renderDashboardHtml } from './html-render';
@@ -22,7 +21,6 @@ interface Written {
 
 const writeNow = async (): Promise<Written> => {
   const work = buildWork();
-  writeWork(work);
   writeAttentionPagesSafe(work);
   const snapshot = await collectStatus(work);
   const html = renderDashboardHtml(snapshot);
@@ -37,7 +35,7 @@ let previous: Promise<unknown> = Promise.resolve();
 let waiting: Promise<Written> | null = null;
 
 /**
- * Writes `<HOME>/dashboard.html`, with `.state/work.json`, the attention pages and the cmux sidebar, from the files
+ * Writes `<HOME>/dashboard.html`, with the attention pages and the cmux sidebar, from the files
  * as they are when the write starts. Writes run one at a time, so an older one never lands after a newer one, and a
  * request made while one waits to start shares it: that write reads the files after the request anyway.
  */

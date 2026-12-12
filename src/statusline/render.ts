@@ -1,16 +1,18 @@
 /**
  * The two-line footer a Claude Code or Antigravity session shows.
  *
- * Line one: model with its effort level, folder (a `file://` link), git branch. Line two: a context bar with the
- * percentage, session cost with the hourly rate, elapsed time, and the Pro/Max rate-limit
- * windows (Antigravity's quota buckets) with the time until each resets, when the host reports them. Pure given
- * `now`: the payload is the host's status-line JSON and the branch is looked up by the caller.
+ * Line one: model with its effort level, folder (a `file://` link), git branch, and a word on the home's heartbeat when
+ * it stopped or waits for a runner. Line two: a context bar with the percentage, session cost with the hourly rate,
+ * elapsed time, and the Pro/Max rate-limit windows (Antigravity's quota buckets) with the time until each resets, when
+ * the host reports them. Pure given `now`: the payload is the host's status-line JSON and the branch is looked up by the
+ * caller.
  *
  * Ported from the bash status line in trailofbits/claude-code-config
  * (https://github.com/trailofbits/claude-code-config), credit to Trail of Bits.
  */
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { HEALTH, healthOf, type HealthInput } from '../../mods/heartbeat/contract';
 import { ANSI, paint } from '@/shared/ansi';
 
 /**
@@ -54,6 +56,12 @@ export interface StatusLineOptions {
   theme?: Theme;
   /** Epoch milliseconds the reset countdowns count from. */
   now?: number;
+  /** The home's heartbeat view, as far as its health and what waits for a runner; absent outside a home. */
+  heartbeat?: StatusLineHeartbeat | null;
+}
+
+export interface StatusLineHeartbeat extends HealthInput {
+  readonly waiting: readonly string[];
 }
 
 interface Palette {
@@ -118,6 +126,21 @@ const contextPercent = (window: StatusLinePayload['context_window']): number | n
   return Math.floor((input * 100) / size);
 };
 
+const localClock = (iso: string): string =>
+  new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+/** Nothing while the heartbeat is live or off; a word when it stopped, or runs with no runner while work waits for one. */
+export const heartbeatSegment = (view: StatusLineHeartbeat | null, now: number): string => {
+  const health = healthOf(view, new Date(now));
+  if (view && health === HEALTH.stopped) {
+    return paint(`💔 heartbeat stopped ${localClock(view.tickedAt)}`, ANSI.red);
+  }
+  if (view && health === HEALTH.noRunner && view.waiting.length > 0) {
+    return paint(`⏸ no runner · ${view.waiting.length} waiting`, ANSI.yellow);
+  }
+  return '';
+};
+
 const folderLink = (dir: string): string =>
   `\x1b]8;;${pathToFileURL(dir).href}\x1b\\${basename(dir) || dir}\x1b]8;;\x1b\\`;
 
@@ -128,19 +151,21 @@ export const renderStatusLine = (payload: StatusLinePayload, options: StatusLine
   const durationMs = payload.cost?.total_duration_ms ?? 0;
   const context = contextPercent(payload.context_window);
   const palette = PALETTES[options.theme ?? 'dark'];
+  const now = options.now ?? Date.now();
+  const heartbeat = heartbeatSegment(options.heartbeat ?? null, now);
 
   const effort = payload.effort?.level ? ` ${paint(payload.effort.level, ANSI.dim)}` : '';
 
   const first = [
     `${options.emoji ?? '🤖'} ${paint(model, palette.text)}${effort}`,
     paint(`📁 ${folderLink(dir)}`, palette.folder),
-    ...(options.branch ? [paint(`🌿 ${options.branch}`, palette.branch)] : [])
+    ...(options.branch ? [paint(`🌿 ${options.branch}`, palette.branch)] : []),
+    ...(heartbeat ? [heartbeat] : [])
   ];
 
   const usage = context === null ? [] : [`${contextBar(context)} ${paint(`${context}%`, palette.text)}`];
   const hourly =
     durationMs > 0 ? ` ${paint(`($${((cost / (durationMs / 1000)) * 3600).toFixed(2)}/hr)`, ANSI.dim)}` : '';
-  const now = options.now ?? Date.now();
   const limit = (label: string, window: RateLimitWindow | undefined): string[] => {
     const used = percentOrNull(window?.used_percentage);
     if (used === null) {

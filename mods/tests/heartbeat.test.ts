@@ -1,36 +1,112 @@
 import { describe, expect, mock, test } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
-import type { On } from 'claude-code';
+import type { AgentInfo, On } from 'claude-code';
 
-import {
-  brainRefreshTools,
-  eventView,
-  homeLensTools,
-  isInside,
-  nextWake,
-  parseBrief,
-  parseRunBrief,
-  newestStamp,
-  leavesMachine,
-  scoutTools,
-  workspaceTitles
-} from '../heartbeat/beat';
+import { brainRefreshTools, homeLensTools, isInside, leavesMachine, scoutTools, workspaceTitles } from '../heartbeat/beat';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../heartbeat/agents';
+import { parseAnswer } from '../heartbeat/contract';
+import { dashboardLink } from '../heartbeat/runner';
+import type { Answer, Policy, Run } from '../types';
 import { carriesEmail, carriesPrivateName, privateNames } from '../shared/private-names';
-import { AGENT, BAND_PROPS, HOME, NOW, PLUGIN, fakeHost, machine, run } from './fake-host';
-import type { FakeHost } from './fake-host';
+import { AGENT, BAND_PROPS, CODE, HOME, NOW, PLUGIN, USER_HOME, fakeHost, machine, run } from './fake-host';
+import type { FakeHost, SeenSent } from './fake-host';
 
 const MINUTE = 60_000;
-const TASKS_ID = 'Responsibility: tasks';
-const REFRESH_ID = 'Refresh the brain';
-const HOME_ID = 'Scout the home for notes';
-const SCOUT_ID = 'Scout the web for notes';
-const TASKS = 'tasks';
-const REFRESH = 'refresh';
-const QUIET = 'Nothing new worth proposing.';
+const RUNNER = `${HOME}/.state/live/heartbeat/runner.json`;
+const INBOX_EVENT = `${HOME}/.state/inbox/cli-1.json`;
+const USER_FILE = `${HOME}/USER.md`;
+const VIEW = `${HOME}/.state/cache/heartbeat.json`;
+const LAYOUT = `${HOME}/.state/ledger/layout.json`;
+const DASHBOARD = `file://${HOME}/dashboard.html#heartbeats`;
+// The token /heartbeat takes the lock with: the conversation id and the clock when it was first chosen.
+const TOKEN = `session-1@${NOW.toString(36)}`;
+const tool = (name: string) => `mcp__plugin_${PLUGIN}_${AGENT}__${name}`;
+const NOTE_ADD = `mcp__plugin_${PLUGIN}_${AGENT}__note_add` as const;
+const iso = (ms: number) => new Date(ms).toISOString();
 
-const heartbeatHost = (on: On, heartbeat: FakeHost['status']['heartbeat'] = null) => {
-  const host = fakeHost(on, machine({ status: { showing: 0, heartbeat } }));
+const AGREEMENT_TOOLS = [
+  'Read',
+  tool('github_sweep'),
+  tool('setup_worktree'),
+  tool('remove_worktree'),
+  tool('proposal_add'),
+  'NotebookEdit',
+  'Agent',
+  'Bash',
+  'Write',
+  'ToolSearch',
+  'SubagentHandback'
+];
+
+// The heartbeat's own runs' policy: no shell and no writes unless given.
+const builtInPolicy = (fields: Partial<Policy> = {}): Policy => ({
+  tools: [],
+  shell: 'none',
+  commands: [],
+  writes: [],
+  grants: [],
+  worktrees: [],
+  answersDialogs: false,
+  ...fields
+});
+
+const agreementPolicy = (overrides: Partial<Policy> = {}): Policy => ({
+  tools: AGREEMENT_TOOLS,
+  shell: 'declared',
+  commands: ['bun test'],
+  writes: [`${HOME}/reports/responsibilities`],
+  grants: ['git-commit-in-worktree'],
+  worktrees: [],
+  answersDialogs: true,
+  proposesAs: 'my-prs',
+  ...overrides
+});
+
+// A run the tick hands the runner: an agreement job's by default, its agent registered before the spawn.
+const runFor = (fields: Partial<Run> = {}): Run => ({
+  id: 'my-prs-1',
+  job: 'my-prs',
+  kind: 'agent',
+  deadlineAt: iso(NOW + 15 * MINUTE),
+  runner: TOKEN,
+  agent: {
+    type: `${PLUGIN}:resp-my-prs`,
+    register: { name: 'resp-my-prs', description: 'Responsibility: comments on my PRs.', prompt: 'You are a responsibility run.', tools: AGREEMENT_TOOLS }
+  },
+  prompt: 'The task for my-prs.',
+  policy: agreementPolicy(),
+  ...fields
+});
+
+// The fake host's spawn names an agent by its description, which carries the run id.
+const agentOf = (item: Run) => `${item.job} · ${item.id}`;
+const RUN_AGENT = agentOf(runFor());
+
+interface CliOptions {
+  attaches?: boolean;
+  keepsTrees?: boolean;
+}
+
+// The CLI's tick as far as a runner sees it: the runs it holds for the live runner, attached and ended by what it saw,
+// and a worktree reported for a run's agent kept in its policy, as `decide`'s attach keeps it.
+const cli = (host: FakeHost, runs: readonly Run[], { attaches = true, keepsTrees = true }: CliOptions = {}) => {
+  const state = { runs: [...runs] };
+  host.tick = (seen: SeenSent): Answer => {
+    state.runs = state.runs
+      .map((item) => {
+        const attached = seen.attached.find((entry) => entry.runId === item.id);
+        const linked = attaches && attached && !item.agentId ? { ...item, agentId: attached.agentId, prompt: undefined } : item;
+        const trees = keepsTrees ? seen.worktrees.filter((tree) => tree.agentId === linked.agentId).map((tree) => tree.path) : [];
+        return trees.length ? { ...linked, policy: { ...linked.policy, worktrees: [...new Set([...linked.policy.worktrees, ...trees])] } } : linked;
+      })
+      .filter((item) => !seen.ended.some((entry) => entry.agentId === item.agentId));
+    return { runner: seen.token === TOKEN, runs: seen.token === TOKEN ? state.runs : [], nextAt: iso(host.clock.now() + 5 * MINUTE) };
+  };
+  return state;
+};
+
+const heartbeatHost = (on: On) => {
+  const host = fakeHost(on, machine());
   const submitted: string[] = [];
   const filled: string[] = [];
   on('prompt.submit', (_$, e) => {
@@ -50,75 +126,82 @@ const start = async ($: Engine, host: FakeHost) => {
   await host.clock.advance(0);
 };
 
-// The token /heartbeat binds with: the conversation id and the clock when it was first chosen.
-const TOKEN = `session-1@${NOW.toString(36)}`;
+// The folders a run's paths land in, so the guard can place them as the real file system would.
+const FOLDERS = [HOME, `${HOME}/reports`, `${HOME}/reports/responsibilities`, '/code', '/code/acme-pr-12', '/elsewhere', '/Users/ada/.claude'];
 
-// The runs the heartbeat started, by kind: the tasks job, a brain refresh, or a scouting agent by its description.
-const runsOf = (host: FakeHost): string[] =>
-  host.spawned.map(({ description }) => (description === TASKS_ID ? TASKS : description === REFRESH_ID ? REFRESH : description));
-
-// A run's end as the engine reports it, from that run's own loop; with no agent id, a turn in the conversation itself.
-const ended = ($: Engine, answer: string, agentId: string | undefined = TASKS_ID, reason: 'answer' | 'error' = 'answer') =>
-  $.turn.complete({ answer, durationMs: 0, isAborted: false, turnId: 't1', reason, ...(agentId ? { agentId } : {}) });
-
-// A session that ran /heartbeat, so it is the heartbeat from the clock's current time; the wake it takes at once has
-// ended quietly and is left out of what the test then counts.
-const bound = async ($: Engine, on: On, every = '') => {
+// A tab that ran /heartbeat and spawned the runs its first tick handed it.
+const runner = async ($: Engine, on: On, runs: readonly Run[] = [runFor()], options: CliOptions = {}) => {
   const context = heartbeatHost(on);
+  context.host.folders.push(...FOLDERS);
+  const book = cli(context.host, runs, options);
   await start($, context.host);
-  await run($, 'heartbeat', every);
+  const said = (await run($, 'heartbeat')).text;
   await context.host.clock.settle();
-  await ended($, QUIET);
-  await context.host.clock.settle();
-  context.host.spawned.length = 0;
-  context.host.commands.length = 0;
-  context.host.commandArgs.length = 0;
-  return context;
+  return { ...context, book, said };
 };
 
-const heartbeatCalls = (host: FakeHost) => cliCalls(host).filter((args) => args.startsWith('heartbeat ') && !args.startsWith('heartbeat status') && !args.startsWith('heartbeat brief'));
+const lockIn = (host: FakeHost) => JSON.parse(host.files[RUNNER] ?? '{}');
+
+// This tab's lock as an earlier load of the mod wrote it.
+const ownLockFile = (host: FakeHost) => {
+  host.files[RUNNER] = JSON.stringify({ token: TOKEN, session: 'session-1', title: 'Ada · session-', since: iso(NOW), beatAt: iso(NOW), every: 55 });
+  host.versions[RUNNER] = 40;
+};
+
+// Another tab's lock, as its mod writes it, moving the file to a version this tab never wrote.
+const foreignLock = (host: FakeHost, beatAgo: number) => {
+  host.files[RUNNER] = JSON.stringify({
+    token: 'session-7@other',
+    session: 'session-7',
+    title: 'Ada · session-',
+    since: iso(host.clock.now() - 60 * MINUTE),
+    beatAt: iso(host.clock.now() - beatAgo),
+    every: 55
+  });
+  host.versions[RUNNER] = 900;
+};
+
+// A run's end as the engine reports it, from that run's own loop.
+const ended = ($: Engine, answer: string, agentId: string = RUN_AGENT, reason: 'answer' | 'error' = 'answer') =>
+  $.turn.complete({ answer, durationMs: 0, isAborted: false, turnId: 't1', reason, agentId });
+
+// The engine marks a host tool that only reads; a test's query states it.
+const READS = ['Read', 'Grep', 'Glob', 'WebFetch'];
+const check = ($: Engine, name: string, input: Record<string, unknown>, agentId = RUN_AGENT) =>
+  $.tool.check({ tool: name, input, agentId, ...(READS.includes(name) ? { isReadOnly: true as const } : {}) });
 
 const cliCalls = (host: FakeHost) => host.argv.map((argv) => argv.slice(2).join(' ')).filter((args) => /^(proposals|heartbeat|messages|responsibility) /.test(args));
 
-const drawnBand = async ($: Engine) =>
-  (await (await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: BAND_PROPS })).findAll({ type: 'Text' }))
-    .map((element) => element.text)
-    .join('|');
-
-// When the band last redrew, held by the test so a wake from sleep can be made by moving it back.
-const redrawState = (on: On) => {
-  const cell = { value: 0, version: 0 };
-  on('state.get', { plugin: PLUGIN, key: 'heartbeatRedraw' }, () => ({ value: { ...cell } }));
-  on('state.set', { plugin: PLUGIN, key: 'heartbeatRedraw' }, (_$, e) => {
-    cell.value = typeof e.value === 'number' ? e.value : 0;
-    cell.version += 1;
-    return { value: { isSet: true as const, version: cell.version } };
-  });
-  return { set: (value: number) => Object.assign(cell, { value, version: cell.version + 1 }) };
+const band = async ($: Engine) => {
+  const mounted = await $.ui.mount({ plugin: PLUGIN, surface: 'terminal', component: 'AbovePrompt', props: BAND_PROPS });
+  const texts = (await mounted.findAll({ type: 'Text' })).map((element) => element.text).join('|');
+  const links = (await mounted.findAll({ type: 'Link' })).map((element) => String(element.props.href));
+  return { texts, links };
 };
 
-// The heartbeat's session state, held by the test so it can empty it as a /clear does or move a value in it.
-const heartbeatState = (on: On) => {
-  const cell: { value: unknown; version: number } = { value: undefined, version: 0 };
-  const put = (value: unknown) => {
-    cell.value = value;
-    cell.version += 1;
-  };
-  on('state.get', { plugin: PLUGIN, key: 'heartbeat' }, () => ({ value: { ...cell } }));
-  on('state.set', { plugin: PLUGIN, key: 'heartbeat' }, (_$, e) => {
+// The session state a /clear empties, held by the test so it can empty it and read it; given a value, what a load of the
+// mod before a reload left there.
+const clearable = (on: On, key: 'heartbeat' | 'guard', value: unknown = undefined) => {
+  const cell: { value: unknown; version: number } = { value, version: value === undefined ? 0 : 1 };
+  on('state.get', { plugin: PLUGIN, key }, () => ({ value: { ...cell } }));
+  on('state.set', { plugin: PLUGIN, key }, (_$, e) => {
     if (e.ifVersion !== undefined && e.ifVersion !== cell.version) {
       return { value: { isSet: false as const, version: cell.version } };
     }
-    put(e.value);
+    cell.value = e.value;
+    cell.version += 1;
     return { value: { isSet: true as const, version: cell.version } };
   });
-  return {
-    empty: () => put(undefined),
-    patch: (change: Record<string, unknown>) => put({ ...(typeof cell.value === 'object' ? cell.value : {}), ...change })
+  const empty = () => {
+    cell.value = undefined;
+    cell.version = 0;
   };
+  return Object.assign(empty, { value: () => cell.value });
 };
 
-describe('the heartbeat', () => {
+const OFF_SAID = 'Turning off: recording its runs, then releasing the lock.';
+
+describe('messages', () => {
   test('/message decides a proposal through the CLI with no model turn', async ($, on) => {
     const { host } = heartbeatHost(on);
     const { text } = await run($, 'message', 'start p-1');
@@ -145,7 +228,7 @@ describe('the heartbeat', () => {
 
   test('a decision typed after a half-written prompt runs, never reaches the model, and gives the draft back', async ($, on) => {
     const { host, submitted, filled } = heartbeatHost(on);
-    const result = await $.prompt.submit({ text: 'hello there/message dismiss p-2' });
+    const result = await $.prompt.submit({ text: 'hello there/message dismiss p-2 --from=cmux' });
     await host.clock.settle();
     expect(result).toEqual({ drop: 'ran messages decide dismiss p-2' });
     expect(submitted).toEqual([]);
@@ -156,7 +239,7 @@ describe('the heartbeat', () => {
     const { host, filled } = heartbeatHost(on);
     await run($, 'message', 'start p-1 --workspace=W-9');
     expect(host.argv.at(-1)?.slice(2)).toEqual(['messages', 'decide', 'start', 'p-1', '--workspace=W-9']);
-    await $.prompt.submit({ text: 'half a thought/message start p-2 --workspace=W-3' });
+    await $.prompt.submit({ text: 'half a thought/message start p-2 --workspace=W-3 --from=cmux' });
     await host.clock.settle();
     expect(host.argv.at(-1)?.slice(2)).toEqual(['messages', 'decide', 'start', 'p-2', '--workspace=W-3']);
     expect(filled).toEqual(['half a thought']);
@@ -188,347 +271,13 @@ describe('the heartbeat', () => {
     expect(submitted).toEqual(['what should I propose next?']);
   });
 
-  test('/heartbeat makes this session the heartbeat by its token, at an interval when one is given', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    await run($, 'heartbeat');
-    await run($, 'heartbeat', '15 mins');
-    await run($, 'heartbeat', 'off');
-    expect(heartbeatCalls(host)).toEqual([
-      `heartbeat bind --owner=${TOKEN}`,
-      `heartbeat bind --owner=${TOKEN} --every=15 mins`,
-      'heartbeat off'
-    ]);
-  });
-
-  test('a session that never ran /heartbeat starts without reading the proposals', async ($, on) => {
-    const { host } = heartbeatHost(on, { owner: 'session-9@other', everyMinutes: 55 });
-    await start($, host);
-    expect(cliCalls(host)).toEqual([]);
-  });
-
-  test('/heartbeat looks for proposals at once, then on its interval, at any hour', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    await host.clock.set(Date.parse('2026-03-11T02:10:00+08:00'));
-    await start($, host);
-    expect((await run($, 'heartbeat')).text).toEndWith(' Looking at the tasks now.');
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([TASKS]);
-    await ended($, QUIET);
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS, TASKS]);
-  });
-
-  test('/heartbeat with the brain due for a refresh refreshes it first, then looks at the tasks', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    host.status.refreshDue = true;
-    host.status.refreshWhy = '1 inbox capture';
-    await start($, host);
-    expect((await run($, 'heartbeat')).text).toEndWith(' Refreshing the brain first (1 inbox capture), then looking at the tasks.');
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([REFRESH]);
-    host.status.refreshDue = false;
-    await ended($, 'Brain refreshed: compiled 1.', REFRESH_ID);
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([REFRESH, TASKS]);
-  });
-
-  test('binding and the status say how to turn notes on, or add the web, and nothing once both run', async ($, on) => {
-    const { host } = await bound($, on);
-    expect((await run($, 'heartbeat', 'status')).text).not.toContain('Notes');
-    host.notesWeb = false;
-    expect((await run($, 'heartbeat', 'status')).text).toContain(`Notes scout your home only: /${PLUGIN}:configure-skills → Notes`);
-    host.notesScout = false;
-    expect((await run($, 'heartbeat', '15m')).text).toContain(`Notes are off: run /${PLUGIN}:configure-skills and choose Notes`);
-  });
-
-  test('a bare /heartbeat in the tab that already is the heartbeat only says so; an interval still rebinds', async ($, on) => {
-    const { host } = await bound($, on);
-    expect((await run($, 'heartbeat')).text).toStartWith('This session is the heartbeat, every 55m');
-    await host.clock.settle();
-    expect(runsOf(host), 'no second look').toEqual([]);
-    expect((await run($, 'heartbeat', '15m')).text).toContain('--every=15m');
-  });
-
-  test('the heartbeat wakes on its interval when the session is idle', async ($, on) => {
-    const { host } = await bound($, on);
-    await host.clock.advance(54 * MINUTE);
-    expect(runsOf(host)).toEqual([]);
-    await host.clock.advance(MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
-  });
-
-  test('a new interval replaces the old clock rather than adding one', async ($, on) => {
-    const { host } = await bound($, on);
-    await run($, 'heartbeat', '15m');
-    await host.clock.settle();
-    await ended($, QUIET);
-    host.spawned.length = 0;
-    await host.clock.advance(15 * MINUTE);
-    await ended($, QUIET);
-    await host.clock.advance(15 * MINUTE);
-    await ended($, QUIET);
-    await host.clock.advance(15 * MINUTE);
-    await ended($, QUIET);
-    await host.clock.advance(10 * MINUTE);
-    expect(runsOf(host), 'three 15-minute looks; a leftover 55-minute clock would add a fourth').toEqual([TASKS, TASKS, TASKS]);
-  });
-
-  test('a heartbeat bound by another process costs this one nothing, even one named by this conversation id', async ($, on) => {
-    const { host } = heartbeatHost(on, { owner: 'session-1', everyMinutes: 55 });
-    await start($, host);
-    await host.clock.advance(3 * 55 * MINUTE);
-    expect(runsOf(host)).toEqual([]);
-    expect(host.toasts, 'it never held the heartbeat, so it has nothing to say').toEqual([]);
-    expect((await run($, 'heartbeat', 'status')).text).toStartWith('Another session is the heartbeat');
-  });
-
-  test('a newer session that takes the heartbeat over keeps it', async ($, on) => {
-    const { host } = await bound($, on);
-    host.sessionId = 'session-2';
-    host.status.heartbeat = { owner: 'session-7@newer', everyMinutes: 15 };
-    await host.clock.advance(2 * 55 * MINUTE);
-    expect(runsOf(host)).toEqual([]);
-    expect(heartbeatCalls(host)).toEqual([`heartbeat bind --owner=${TOKEN}`]);
-    expect(host.status.heartbeat).toEqual({ owner: 'session-7@newer', everyMinutes: 15 });
-    expect(host.toasts, 'said once, when it stopped').toEqual([
-      'Another session took over the heartbeat; this one stopped running its jobs.'
-    ]);
-  });
-
-  test('a heartbeat turned off from another session says so once, and stops', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.heartbeat = null;
-    await host.clock.advance(3 * 55 * MINUTE);
-    expect(runsOf(host)).toEqual([]);
-    expect(host.toasts).toEqual(['The heartbeat was turned off; this session stopped running its jobs.']);
-  });
-
-  test("a turn in the heartbeat's own tab never holds a look, which runs in its own agent", async ($, on) => {
-    const { host } = await bound($, on);
-    await $.turn.start({ text: '', turnId: 't1' });
-    host.status.showing = 5;
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
-    expect(host.commands, 'nothing runs in this conversation').toEqual([]);
-  });
-
-  test('a look still running holds the next tick, and one given up on after 15 minutes does not', async ($, on) => {
-    const { host } = await bound($, on, '10m');
-    await host.clock.advance(10 * MINUTE);
-    await host.clock.advance(10 * MINUTE);
-    expect(runsOf(host), 'the 09:20 tick found the 09:10 look still running').toEqual([TASKS]);
-    expect(await drawnBand($)).toContain('skipped · tasks is still running');
-    await host.clock.advance(10 * MINUTE);
-    expect(await drawnBand($)).toContain('tasks: It didn\'t finish within 15 minutes');
-    expect(runsOf(host), 'the 09:30 tick found it given up on').toEqual([TASKS, TASKS]);
-  });
-
-  test('/heartbeat with an interval looks at once, then waits that full interval', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    await start($, host);
-    await run($, 'heartbeat', '15m');
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([TASKS]);
-    await ended($, QUIET);
-    await host.clock.advance(14 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
-    await host.clock.advance(MINUTE);
-    expect(runsOf(host)).toEqual([TASKS, TASKS]);
-  });
-
-  test('a wake skips when no other session in the home wrote in the interval, and the next one after one does wakes', async ($, on) => {
-    const { host } = await bound($, on);
-    host.transcripts = { 'session-9': NOW };
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host), 'its own transcript, written just now, is not another session').toEqual([]);
-    await host.clock.advance(20 * MINUTE);
-    host.transcripts = { 'session-9': host.clock.now() };
-    await host.clock.advance(35 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
-  });
-
-  test('a home with no other session skips every wake, though the bind still looked', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    host.transcripts = {};
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    await ended($, QUIET);
-    await host.clock.advance(3 * 55 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
-  });
-
-  test('a session that keeps no transcript wakes on its interval, since it cannot tell', async ($, on) => {
-    const { host } = await bound($, on);
-    host.transcriptPath = '';
-    host.transcripts = {};
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
-  });
-
-  test('the heartbeat never clears its conversation: not for a new day, not for a refresh', async ($, on) => {
-    const { host } = await bound($, on);
-    // An idle home holds the ticks the jump to tomorrow fires; a session written to just now wakes the next one.
-    host.transcripts = { 'session-9': NOW };
-    await host.clock.set(NOW + 24 * 60 * MINUTE);
-    delete host.transcripts;
-    host.status.refreshDue = true;
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([REFRESH]);
-    expect(host.commands).toEqual([]);
-  });
-
-  test("the operator's own /clear or /resume in the heartbeat's tab keeps it the heartbeat", async ($, on) => {
-    const { host } = await bound($, on);
-    await host.clock.advance(55 * MINUTE);
-    await ended($, QUIET);
-    host.sessionId = 'session-3';
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS, TASKS]);
-    expect((await run($, 'heartbeat', 'status')).text).toStartWith('This session is the heartbeat');
-  });
-
-  test("the operator's own /clear empties session state, and the next tick puts the band back", async ($, on) => {
-    const state = heartbeatState(on);
-    const { host } = await bound($, on);
-    state.empty();
-    expect(await drawnBand($)).not.toContain('Heartbeat');
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
-    expect(await drawnBand($)).toContain('Heartbeat');
-  });
-
-  test('a /heartbeat off that fails after a /clear leaves the heartbeat running', async ($, on) => {
-    const { host } = await bound($, on);
-    host.sessionId = 'session-2';
-    host.failing.push('heartbeat off');
-    expect((await run($, 'heartbeat', 'off')).text).toContain('failed');
-    await host.clock.advance(55 * MINUTE);
-    await ended($, QUIET);
-    await host.clock.advance(55 * MINUTE);
-    await ended($, QUIET);
-    expect(runsOf(host)).toEqual([TASKS, TASKS]);
-    host.failing.length = 0;
-    await run($, 'heartbeat', 'off');
-    await host.clock.advance(2 * 55 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS, TASKS]);
-  });
-
-  test('leaving the heartbeat session gives the heartbeat up; a /clear or a /resume keeps it', async ($, on) => {
-    const { host } = await bound($, on);
-    await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { id: 'session-1' } });
-    await $.session.end({ reason: 'resume', sessionId: 'session-1', resume: { id: 'session-1' } });
-    expect(host.status.heartbeat?.owner).toBe(TOKEN);
-    await $.session.end({ reason: 'other', sessionId: 'session-1', resume: { id: 'session-1' } });
-    expect(heartbeatCalls(host)).toEqual([`heartbeat bind --owner=${TOKEN}`, `heartbeat release --owner=${TOKEN}`]);
-    expect(host.status.heartbeat).toBeNull();
-  });
-
-  test('a session that never ran /heartbeat releases nothing when it exits', async ($, on) => {
-    const { host } = heartbeatHost(on, { owner: 'session-9@other', everyMinutes: 55 });
-    await start($, host);
-    await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { id: 'session-1' } });
-    expect(cliCalls(host)).toEqual([]);
-    expect(host.status.heartbeat?.owner).toBe('session-9@other');
-  });
-
-  test("a failed read of the heartbeat's status skips the tick with its reason, and keeps the clock", async ($, on) => {
-    const { host } = await bound($, on);
-    host.failing.push('heartbeat status --json');
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([]);
-    await host.clock.advance(3 * MINUTE);
-    const band = await drawnBand($);
-    expect(band, 'the reason, not a stopped clock').toContain('heartbeat status --json failed');
-    expect(band).not.toContain('never came');
-    host.failing.length = 0;
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
-  });
-
-  test('/heartbeat now in an ordinary session looks on any day, in an agent, and says how it went', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    await run($, 'heartbeat', 'now');
-    await host.clock.settle();
-    await ended($, 'Proposed 1: Draft the reply.');
-    await host.clock.settle();
-    await host.clock.set(NOW + 24 * 60 * MINUTE);
-    await run($, 'heartbeat', 'now');
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([TASKS, TASKS]);
-    expect(host.commands).toEqual([]);
-    expect(host.toasts, 'no band shows it here').toEqual(['tasks: Proposed 1: Draft the reply.']);
-  });
-
-  test('/heartbeat now wakes at once, and status says who the heartbeat is', async ($, on) => {
-    const { host } = await bound($, on);
-    expect((await run($, 'heartbeat', 'now')).text).toBe('Looking at the tasks now.');
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([TASKS]);
-    expect((await run($, 'heartbeat', 'now')).text).toBe('The tasks job is already running; the band says when it ends.');
-    expect((await run($, 'heartbeat', 'status')).text).toBe(
-      'This session is the heartbeat, every 55m, skipping a wake when no other session in the home was active in that time (last activity 0m ago) and the tasks job when nothing it reads changed. 0 proposals showing. Its next wake in 55m · 09:55.'
-    );
-  });
-});
-
-describe('the tasks job on the wake', () => {
-  test('a wake runs the tasks responsibility in its own agent, on the brief the CLI wrote, so this conversation takes no turn', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    expect(host.spawned).toEqual([{ description: TASKS_ID, prompt: 'The task for tasks.' }]);
-    expect(cliCalls(host).some((call) => call.startsWith('responsibility brief tasks'))).toBe(true);
-    expect(host.commands).toEqual([]);
-  });
-
-  test("a wake whose tasks job finds nothing changed spends no run and says so, and one with something new runs", async ($, on) => {
-    const { host } = await bound($, on);
-    host.tasksSkip = 'nothing changed since 09:00';
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([]);
-    expect(cliCalls(host)).toContain('responsibility skipped tasks --why=nothing changed since 09:00');
-    expect(await drawnBand($)).toContain('tasks: nothing changed since 09:00');
-    host.tasksSkip = undefined;
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
-  });
-
-  test('the tasks job the operator asks for runs even when nothing changed, and so does the one after a refresh', async ($, on) => {
-    const { host } = await bound($, on);
-    host.tasksSkip = 'nothing changed since 09:00';
-    await run($, 'heartbeat', 'now');
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([TASKS]);
-    await ended($, QUIET);
-    host.status.refreshDue = true;
-    await host.clock.advance(55 * MINUTE);
-    host.status.refreshDue = false;
-    await ended($, 'Brain refreshed: compiled 2.', REFRESH_ID);
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([TASKS, REFRESH, TASKS]);
-  });
-
-  test("an agent that ends by handing its report back gives the band that line", async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    await host.clock.advance(55 * MINUTE);
-    const line = '🧠 Brain refreshed: compiled 2, lint fixed 0, flywheel closed 0, stalled 1, ab-012 (9d).';
-    // A call from an agent's loop carries its agentId, which the kit's typed literal leaves out.
-    const handback = { tool: 'SubagentHandback' as const, message: `Done.\n\n${line}`, agentId: REFRESH_ID };
-    await $.tool.call(handback);
-    await ended($, '', REFRESH_ID);
-    await host.clock.settle();
-    expect(await drawnBand($)).toContain(`|↻|${line}`);
-  });
-
   test("a heartbeat agent's report is kept out of every conversation, and no model is offered or can start one", async ($, on) => {
-    await bound($, on);
+    const { host } = heartbeatHost(on);
+    await start($, host);
     // A registered type's provider isn't this plugin's name, so nothing here may hang on it.
     const provider = { plugin: 'engine', tier: 'core' as const };
     const types = ['scout', 'home-lens', 'brain-refresh'].map((name) => `${PLUGIN}:${name}`);
-    const report = { agentId: TASKS_ID, provider, status: 'completed' as const, text: 'Proposed 1.' };
+    const report = { agentId: 'some-agent', provider, status: 'completed' as const, text: 'Proposed 1.' };
     await Promise.all(
       types.map(async (subagentType) => {
         expect(await $.agent.report({ ...report, subagentType })).toEqual({ consumed: expect.any(String) });
@@ -551,18 +300,26 @@ describe('the tasks job on the wake', () => {
     expect(await $.agent.spawn({ ...dispatch, subagentType: 'general-purpose' })).toHaveProperty('agentId');
   });
 
-  test('every session registers the three heartbeat agents: the scouts and the refresh', async ($, on) => {
+  test('a heartbeat agent is registered from its run right before its spawn; a session start registers none', async ($, on) => {
+    const scoutRun = runFor({
+      id: 'scout-1',
+      job: 'scout',
+      kind: 'scout',
+      agent: { type: `${PLUGIN}:scout`, register: scoutAgent(PLUGIN) },
+      prompt: 'Lens: signals.',
+      policy: builtInPolicy({ tools: scoutTools(PLUGIN) })
+    });
     const { host } = heartbeatHost(on);
     await start($, host);
-    expect(host.registered.filter(({ name }) => !name.startsWith('resp-'))).toEqual([
-      { name: 'scout', model: 'sonnet', omitClaudeMd: true, tools: scoutTools(PLUGIN) },
-      { name: 'home-lens', model: undefined, omitClaudeMd: undefined, tools: homeLensTools(PLUGIN) },
-      { name: 'brain-refresh', model: undefined, omitClaudeMd: undefined, tools: brainRefreshTools(PLUGIN) }
-    ]);
+    expect(host.registered, 'nothing at session start').toEqual([]);
+    cli(host, [scoutRun]);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    expect(host.registered).toEqual([{ name: 'scout', model: 'sonnet', omitClaudeMd: true, tools: scoutTools(PLUGIN) }]);
+    expect(host.spawned.map((item) => item.description)).toEqual([agentOf(scoutRun)]);
   });
 
   test('the refresh writes the brain and has a shell, and never asks; a path climbing out of the home is outside it', () => {
-    const tool = (name: string) => `mcp__plugin_${PLUGIN}_${AGENT}__${name}`;
     const refresh = brainRefreshTools(PLUGIN);
     expect(refresh).toContain('Bash');
     expect(refresh).toContain(tool('compile_write'));
@@ -573,206 +330,7 @@ describe('the tasks job on the wake', () => {
     expect(isInside(undefined, HOME)).toBe(false);
   });
 
-  test("a refresh's brief reads only with a prompt", () => {
-    expect(parseRunBrief('{"kind":"refresh","prompt":"Refresh."}')).toEqual({ prompt: 'Refresh.' });
-    expect(parseRunBrief('{"kind":"refresh","prompt":""}')).toBeNull();
-    expect(parseRunBrief('not json')).toBeNull();
-  });
-});
-
-describe('heartbeat band', () => {
-  test('shows in the heartbeat session only, with its interval and next wake', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    await start($, host);
-    expect(await drawnBand($)).not.toContain('Heartbeat');
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    expect(await drawnBand($), 'the first look is under way').toContain('💓|Heartbeat|◉ running tasks… since 09:00|every 55m · 0 proposals showing');
-    await ended($, QUIET);
-    await host.clock.advance(5 * MINUTE);
-    expect(await drawnBand($), 'the countdown redraws each minute').toContain('○ next wake in 50m · 09:55');
-  });
-
-  test('says what each tick did: a look by its closing line, a skip by its reason', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    await ended($, 'Read the queue.\n\n**Proposed 2: Draft the reply; Run the sync.**');
-    host.transcripts = { 'session-9': NOW };
-    await host.clock.advance(55 * MINUTE);
-    expect(await drawnBand($)).toContain('|09:55|–|skipped · home idle|09:00|✓|tasks: Proposed 2: Draft the reply; Run the sync.');
-    await host.clock.advance(2 * 55 * MINUTE);
-    expect(await drawnBand($), 'repeats fold into one line').toContain('|11:45|–|skipped 3× since 09:55 · home idle|09:00|✓|');
-  });
-
-  test('a look that ends rebuilds the dashboard and sidebar; a turn in the tab rebuilds nothing', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    const rebuilds = () => host.argv.filter((argv) => argv.slice(2).join(' ') === 'dashboard').length;
-    expect(rebuilds()).toBe(0);
-    await ended($, QUIET);
-    await host.clock.settle();
-    expect(rebuilds()).toBe(1);
-    await ended($, 'Just chatting.', undefined);
-    await host.clock.settle();
-    expect(rebuilds(), 'an ordinary turn rebuilds nothing').toBe(1);
-  });
-
-  test('a refresh wake rebuilds the dashboard once, after the tasks run that follows it', async ($, on) => {
-    const { host } = await bound($, on);
-    const rebuilds = () => host.argv.filter((argv) => argv.slice(2).join(' ') === 'dashboard').length;
-    const before = rebuilds();
-    host.notesRoom = 2;
-    host.status.refreshDue = true;
-    await host.clock.advance(55 * MINUTE);
-    await ended($, 'Brain refreshed.', REFRESH_ID);
-    await host.clock.settle();
-    expect(rebuilds() - before, 'the refresh rebuilds nothing itself').toBe(0);
-    await ended($, QUIET);
-    await host.clock.settle();
-    expect(rebuilds() - before).toBe(1);
-  });
-
-  test("an ordinary turn in the heartbeat's tab is not read as a look", async ($, on) => {
-    const { host } = heartbeatHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    await ended($, 'Proposed 1: x.');
-    await ended($, 'Just chatting.', undefined);
-    const band = await drawnBand($);
-    expect(band).toContain('|✓|tasks: Proposed 1: x.');
-    expect(band).not.toContain('Just chatting');
-  });
-
-  test('a heartbeat that lost the job hides its band', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.heartbeat = { owner: 'session-7@newer', everyMinutes: 55 };
-    await host.clock.advance(55 * MINUTE);
-    expect(await drawnBand($)).not.toContain('Heartbeat');
-  });
-
-  test('a look that never came is noticed by the redraw within minutes: it restarts the clock and the band says so', async ($, on) => {
-    const { host } = await bound($, on);
-    // A tick that never finishes leaves the next wake where it was, as a period the engine refused does.
-    host.hanging.push('heartbeat status --json');
-    await host.clock.advance(55 * MINUTE);
-    host.hanging.length = 0;
-    expect(runsOf(host)).toEqual([]);
-    await host.clock.advance(3 * MINUTE);
-    expect(runsOf(host), 'the redraw found the wake overdue, and waits to see the machine stay awake').toEqual([]);
-    expect(await drawnBand($)).toContain('the wake due 09:55 never came; the clock restarted');
-    await host.clock.advance(2 * MINUTE);
-    expect(runsOf(host), 'two minutes on and still awake, it looks').toEqual([TASKS]);
-    expect(
-      host.argv.map((argv) => argv.slice(2).join(' ')),
-      'the late start is in the CLI log, which outlives the band'
-    ).toContain('heartbeat status --json --late=3m');
-    await ended($, QUIET);
-    host.spawned.length = 0;
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host), 'the restarted clock keeps its interval').toEqual([TASKS]);
-  });
-
-  test('a look whose clock fires late waits to see the machine stay awake', async ($, on) => {
-    const state = heartbeatState(on);
-    const { host } = await bound($, on);
-    await host.clock.advance(53 * MINUTE);
-    // The mock clock fires every timer on time, so the wake is made late by moving when it was due.
-    state.patch({ nextAt: host.clock.now() + MINUTE / 2 });
-    await host.clock.advance(2 * MINUTE);
-    expect(runsOf(host), 'due 90 seconds before its clock fired').toEqual([]);
-    expect(cliCalls(host)).toContain('heartbeat status --json --late=2m');
-    expect(await drawnBand($)).toContain('started late; waking once the machine stays awake');
-    // A failed /heartbeat off arms the clocks again, as a session start does; the wake is still owed.
-    host.failing.push('heartbeat off');
-    await run($, 'heartbeat', 'off');
-    await host.clock.advance(2 * MINUTE);
-    expect(runsOf(host), 'two minutes on and still awake, it looks').toEqual([TASKS]);
-  });
-
-  test('a wake from sleep ticks once, from the wake clock, and calls nothing stopped', async ($, on) => {
-    const state = heartbeatState(on);
-    const redraw = redrawState(on);
-    const { host } = await bound($, on);
-    await host.clock.advance(53 * MINUTE);
-    // The mock clock fires every timer on time, so the sleep is made by moving when the wake was due and the band last drew.
-    state.patch({ nextAt: host.clock.now() - 3 * MINUTE });
-    redraw.set(host.clock.now() - 50 * MINUTE);
-    await host.clock.advance(2 * MINUTE);
-    expect(cliCalls(host).filter((args) => args.startsWith('heartbeat status --json --late')), 'one late tick, not two').toHaveLength(1);
-    const band = await drawnBand($);
-    expect(band).toContain('started late; waking once the machine stays awake');
-    expect(band).not.toContain('never came');
-    await host.clock.advance(2 * MINUTE);
-    expect(runsOf(host), 'two minutes on and still awake, it looks').toEqual([TASKS]);
-  });
-
-  test('/heartbeat status finds a look clock that stopped, and looks', async ($, on) => {
-    const { host } = await bound($, on);
-    host.hanging.push('heartbeat status --json');
-    await host.clock.advance(55 * MINUTE);
-    host.hanging.length = 0;
-    // Past the two minutes that count as stalled, before the redraw's next wake at it.
-    await host.clock.advance(2.5 * MINUTE);
-    expect(runsOf(host)).toEqual([]);
-    await run($, 'heartbeat', 'status');
-    await host.clock.settle();
-    expect(runsOf(host), 'restarted, and waiting out the settle time').toEqual([]);
-    await host.clock.advance(2 * MINUTE);
-    expect(runsOf(host)).toEqual([TASKS]);
-  });
-
-  test('a scouting run is marked by the notes it sent, however its line is worded', () => {
-    const at = Date.parse('2026-03-11T10:00:00+08:00');
-    const mark = (sent: number, text: string) => eventView({ at, kind: 'notes', text, sent }, 'Asia/Kuala_Lumpur').mark;
-    expect(mark(1, 'Sent 1 note: The snippet names the old plugin.')).toBe('✎');
-    expect(mark(0, 'Nothing earned a note this time.')).toBe('·');
-  });
-
-  test('a next wake the Mac slept through reads late', () => {
-    const due = Date.parse('2026-03-11T10:00:00+08:00');
-    expect(nextWake(due, due - 90 * MINUTE, 'Asia/Kuala_Lumpur')).toBe('next wake in 1h 30m · 10:00');
-    expect(nextWake(due, due + MINUTE, 'Asia/Kuala_Lumpur')).toBe('next wake now · 10:00');
-    expect(nextWake(due, due + 2 * MINUTE, 'Asia/Kuala_Lumpur')).toBe('next wake was due 10:00');
-  });
-});
-
-describe('notes', () => {
-  const NOTE_ADD = `mcp__plugin_${PLUGIN}_${AGENT}__note_add` as const;
-
-  test('a refresh with room for notes hands its lens to an agent beside the refresh; with none it skips', async ($, on) => {
-    const { host } = await bound($, on);
-    host.notesRoom = 2;
-    host.status.refreshDue = true;
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host), 'nothing runs in this conversation').toEqual([REFRESH, HOME_ID]);
-    expect(host.spawned[1]).toEqual({ description: HOME_ID, prompt: 'Lens: brain.' });
-    expect(host.argv.some((argv) => argv.slice(2).join(' ').startsWith('notes brief --json --workspaces=['))).toBe(true);
-    await ended($, 'Brain refreshed.', REFRESH_ID);
-    await ended($, 'No note worth sending.', HOME_ID);
-    await host.clock.settle();
-    await ended($, QUIET);
-    host.spawned.length = 0;
-    host.notesRoom = 0;
-    host.status.refreshedAt = new Date(host.clock.now() - 7 * 60 * MINUTE).toISOString();
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host), 'no room left today').toEqual([REFRESH]);
-    await ended($, 'Brain refreshed.', REFRESH_ID);
-    await host.clock.settle();
-    await ended($, QUIET);
-    host.spawned.length = 0;
-    host.notesRoom = 2;
-    host.notesScout = false;
-    host.status.refreshedAt = new Date(host.clock.now() - 7 * 60 * MINUTE).toISOString();
-    await host.clock.advance(7 * 60 * MINUTE);
-    expect(runsOf(host).filter((kind) => kind === HOME_ID), 'the home switched scouting off').toEqual([]);
-  });
-
-  test("a sent note lands in the session's scrollback as a notice, and the band counts the day's notes", async ($, on) => {
+  test("a sent note lands in the session's scrollback as a notice, never read by the model", async ($, on) => {
     const session = mock.session(on);
     on('tool.call', { tool: NOTE_ADD }, () => ({
       result: 'ok',
@@ -793,7 +351,8 @@ describe('notes', () => {
         today: 1
       })
     }));
-    const { host } = await bound($, on);
+    const { host } = heartbeatHost(on);
+    await start($, host);
     await $.tool.call({
       tool: NOTE_ADD,
       notes: [
@@ -811,61 +370,6 @@ describe('notes', () => {
     const notices = session.appended().map((row) => JSON.stringify(row));
     expect(notices.join('\n')).toContain('📝 The snippet names the old plugin');
     expect(notices.join('\n')).toContain('/message start n-1 · /message later n-1 · /message dismiss n-1');
-    await host.clock.advance(MINUTE);
-    expect(await drawnBand($)).toContain('1 of 3 notes today');
-  });
-
-  const BRIEF = 'Lens: signals. Look for news.\nNames:\n- Acme Widgets';
-  const webWake = async ($: Engine, on: On) => {
-    const context = await bound($, on);
-    context.host.notesRoom = 2;
-    context.host.status.refreshDue = true;
-    context.host.notesBrief = { lens: 'signals', agent: 'scout', prompt: BRIEF };
-    await context.host.clock.advance(55 * MINUTE);
-    return context;
-  };
-
-  test('after a /clear empties session state, the tab is still the heartbeat', async ($, on) => {
-    // A /clear starts a new conversation, whose session state starts empty.
-    const state = heartbeatState(on);
-    const { host } = await bound($, on);
-    host.notesRoom = 2;
-    state.empty();
-    expect((await run($, 'heartbeat', 'status')).text).toStartWith('This session is the heartbeat');
-    expect((await run($, 'heartbeat', 'scout')).text).toStartWith('Scouting now');
-  });
-
-  test('/heartbeat scout runs one scouting pass now in the heartbeat, and says why not anywhere else', async ($, on) => {
-    const { host } = await bound($, on);
-    host.notesRoom = 2;
-    host.notesBrief = { lens: 'waiting', agent: 'home-lens', prompt: 'Lens: waiting.' };
-    expect((await run($, 'heartbeat', 'scout')).text).toStartWith('Scouting now');
-    await host.clock.settle();
-    expect(host.commands, 'the tab runs nothing').toEqual([]);
-    expect(host.spawned).toEqual([{ description: HOME_ID, prompt: 'Lens: waiting.' }]);
-    expect((await run($, 'heartbeat', 'scout')).text).toBe('A scout is already out; the band says when it ends.');
-    await ended($, 'No note worth sending.', HOME_ID);
-    host.notesRoom = 0;
-    expect((await run($, 'heartbeat', 'scout')).text).toBe('No room for notes today.');
-    host.notesRoom = 2;
-    host.notesScout = false;
-    expect((await run($, 'heartbeat', 'scout')).text).toStartWith('Scouting is off');
-    host.status.heartbeat = { owner: 'session-7@newer', everyMinutes: 55 };
-    expect((await run($, 'heartbeat', 'scout')).text).toStartWith("Scouting runs in the heartbeat's own tab");
-  });
-
-  test('a web lens runs in the scout on the brief the CLI wrote, beside the refresh', async ($, on) => {
-    const { host } = await webWake($, on);
-    expect(host.commands).toEqual([]);
-    expect(runsOf(host)).toEqual([REFRESH, SCOUT_ID]);
-    expect(host.spawned[1]).toEqual({ description: SCOUT_ID, prompt: BRIEF });
-  });
-
-  test('a scouting run that ends says what it sent on the band', async ($, on) => {
-    const { host } = await webWake($, on);
-    await ended($, 'Sent 1 note: The snippet names the old plugin.', SCOUT_ID);
-    await host.clock.settle();
-    expect(await drawnBand($)).toContain('Sent 1 note: The snippet names the old plugin.');
   });
 
   test("the scout's tools are search, fetch and its own note_add; the home lens's read the home and reach no web", () => {
@@ -905,20 +409,9 @@ describe('notes', () => {
     expect(carriesEmail({ url: 'https://praywatch.app/support', prompt: 'Is 28.1.0 named?' })).toBe(false);
   });
 
-  test('a brief reads only with a lens, an agent the heartbeat knows, and a prompt', () => {
-    expect(parseBrief('{"lens":"signals","agent":"scout","prompt":"Lens: signals."}')).toEqual({
-      lens: 'signals',
-      agent: 'scout',
-      prompt: 'Lens: signals.'
-    });
-    expect(parseBrief('{"lens":"brain","agent":"home-lens","prompt":""}')).toBeNull();
-    expect(parseBrief('{"lens":"brain","agent":"general-purpose","prompt":"x"}')).toBeNull();
-    expect(parseBrief('not json')).toBeNull();
-  });
-
   test('a note the sidebar decided after a half-written prompt runs, never reaches the model, and gives the draft back', async ($, on) => {
     const { host, submitted, filled } = heartbeatHost(on);
-    const result = await $.prompt.submit({ text: 'half a thought/message start n-3 --workspace=W-2' });
+    const result = await $.prompt.submit({ text: 'half a thought/message start n-3 --workspace=W-2 --from=cmux' });
     await host.clock.settle();
     expect(result && 'drop' in result, 'answered here, not sent on').toBe(true);
     expect(host.argv.at(-1)?.slice(2)).toEqual(['messages', 'decide', 'start', 'n-3', '--workspace=W-2']);
@@ -927,314 +420,625 @@ describe('notes', () => {
   });
 });
 
-describe('brain refresh', () => {
-  const LINE = '🧠 Brain refreshed: compiled 3, lint fixed 1, flywheel closed 0, stalled 1, ab-012 (9d).';
-  const refreshes = (host: FakeHost) => runsOf(host).filter((kind) => kind === REFRESH).length;
-
-  test('a due refresh with something new to absorb runs in its agent, then the tasks job runs on the fresh brain', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    host.status.refreshedAt = new Date(NOW - 7 * 60 * MINUTE).toISOString();
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([REFRESH]);
-    expect(host.spawned[0]).toEqual({ description: REFRESH_ID, prompt: 'Refresh the brain.' });
-    expect(host.commands).toEqual([]);
-    await ended($, LINE, REFRESH_ID);
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([REFRESH, TASKS]);
-    expect(host.spawned[1]?.prompt).toBe('The task for tasks.');
+describe('the runner', () => {
+  test('/heartbeat takes the free lock, spawns the run its first tick hands it, and in the runner prints its status', async ($, on) => {
+    const { host, said } = await runner($, on);
+    expect(said).toStartWith("This tab is Ada's heartbeat runner now");
+    expect(said).toContain(DASHBOARD);
+    expect(lockIn(host)).toMatchObject({ token: TOKEN, session: 'session-1', title: 'Ada · session-', every: 55 });
+    expect(host.ticks[0]).toMatchObject({ token: TOKEN, ended: [], attached: [] });
+    expect(host.registered.find((agent) => agent.name === 'resp-my-prs')?.tools).toEqual(AGREEMENT_TOOLS);
+    expect(host.spawned).toEqual([{ description: RUN_AGENT, prompt: 'The task for my-prs.' }]);
+    const again = (await run($, 'heartbeat')).text;
+    expect(again).toContain('this tab is the runner, every 55m');
+    expect((await run($, 'heartbeat', '15m')).text).toStartWith("This tab is Ada's heartbeat runner now");
+    expect(lockIn(host).every, 'an interval changes the lock').toBe(15);
+    expect((await run($, 'heartbeat', 'soon')).text).toContain("isn't a duration");
   });
 
-  test('the tasks run after a refresh runs even when nothing else it reads changed', async ($, on) => {
-    const { host } = await bound($, on);
-    await host.clock.advance(55 * MINUTE);
-    await ended($, QUIET);
-    host.tasksSkip = 'nothing changed since 09:00';
-    host.status.refreshDue = true;
-    await host.clock.advance(55 * MINUTE);
-    await ended($, LINE, REFRESH_ID);
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([TASKS, REFRESH, TASKS]);
+  test("a second tab's /heartbeat is refused, naming the holder and its last beat", async ($, on) => {
+    const { host } = heartbeatHost(on);
+    foreignLock(host, 20_000);
+    await start($, host);
+    const { text } = await run($, 'heartbeat');
+    expect(text).toBe(`Ada's runner is *Ada · session-*, last beat 20s ago. Stop it there with /heartbeat off. ${DASHBOARD}`);
+    expect(lockIn(host).token, 'the holder keeps it').toBe('session-7@other');
+    expect((await run($, 'heartbeat', 'off')).text).toStartWith("This tab isn't the runner; Ada's runner is *Ada · session-*");
+    expect(host.ticks).toEqual([]);
   });
 
-  test('a tick while the refresh runs waits for it', async ($, on) => {
-    const { host } = await bound($, on, '15m');
-    host.status.refreshDue = true;
-    await host.clock.advance(2 * 15 * MINUTE);
-    expect(runsOf(host)).toEqual([REFRESH]);
-    expect(await drawnBand($)).toContain('skipped · the brain refresh is still running');
+  test('an old-layout home is refused and told to upgrade', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    delete host.files[LAYOUT];
+    await start($, host);
+    expect((await run($, 'heartbeat')).text).toBe(`This home's state is on the old layout; run /${PLUGIN}:upgrade first.`);
+    expect(host.files[RUNNER]).toBeUndefined();
   });
 
-  test('a due responsibility waits for a running refresh, and starts once the brain is fresh', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    // The wake starts the refresh; the job falls due while it runs.
-    await host.clock.advance(55 * MINUTE);
-    host.responsibilities = {
-      agents: [
-        {
-          name: 'my-prs',
-          agentName: 'resp-my-prs',
-          description: 'Responsibility: comments on my PRs.',
-          prompt: 'You are a responsibility run.',
-          tools: ['Read'],
-          omitClaudeMd: false,
-          commands: [],
-          grants: [],
-          writeRoots: [],
-          worktrees: [],
-          timeoutMinutes: 15
-        }
-      ],
-      due: { due: [{ name: 'my-prs', why: 'scheduled' }], nextAt: null, skipped: [] }
+  test('a stale lock is taken by exactly one of two tabs: the one whose write lands first', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    foreignLock(host, 4 * MINUTE);
+    await start($, host);
+    // The other tab saw the same stale lock and wrote first, between this tab's look and its write.
+    host.onWrite = (path) => {
+      if (path === RUNNER && host.versions[RUNNER] === 900) {
+        foreignLock(host, 0);
+        host.versions[RUNNER] = 901;
+      }
     };
-    await host.clock.advance(10 * MINUTE);
-    expect(runsOf(host), 'the refresh runs; the responsibility waits for it').toEqual([REFRESH]);
-    // The refresh stamps the brain fresh, so the CLI no longer says one is due.
-    host.status.refreshDue = false;
-    await ended($, 'Brain refreshed: compiled 2.', REFRESH_ID);
+    expect((await run($, 'heartbeat')).text).toStartWith("Ada's runner is *Ada · session-*, last beat 0s ago.");
+    expect(lockIn(host).token).toBe('session-7@other');
+    host.onWrite = undefined;
+    await host.clock.advance(4 * MINUTE);
+    const took = (await run($, 'heartbeat')).text;
+    expect(took).toContain('It took over from *Ada · session-*, whose beat had stopped.');
+    expect(lockIn(host).token).toBe(TOKEN);
+  });
+
+  test('/heartbeat off records each run as turned off in one last tick, then releases the lock', async ($, on) => {
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    expect((await check($, 'Read', { file_path: `${HOME}/USER.md` })).decision).toBe('allow');
+    const { text } = await run($, 'heartbeat', 'off');
+    expect(text).toBe(OFF_SAID);
     await host.clock.settle();
-    expect(runsOf(host)).toContain('Responsibility: my-prs');
-    expect(host.argv.some((argv) => argv.slice(2).join(' ') === 'heartbeat cards'), "the brain's cards came first").toBe(true);
-  });
-
-  test('a refresh that is only due, not running, holds no due responsibility: it runs on its own clock', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    host.status.refreshedAt = new Date(NOW - 7 * 60 * MINUTE).toISOString();
-    host.transcripts = { 'session-9': NOW - 5 * MINUTE };
-    host.responsibilities = {
-      agents: [
-        {
-          name: 'my-prs',
-          agentName: 'resp-my-prs',
-          description: 'Responsibility: comments on my PRs.',
-          prompt: 'You are a responsibility run.',
-          tools: ['Read'],
-          omitClaudeMd: false,
-          commands: [],
-          grants: [],
-          writeRoots: [],
-          worktrees: [],
-          timeoutMinutes: 15
-        }
-      ],
-      due: { due: [{ name: 'my-prs', why: 'scheduled' }], nextAt: null, skipped: [] }
-    };
-    await host.clock.advance(10 * MINUTE);
-    expect(runsOf(host), 'a refresh not yet running holds nothing back').toEqual(['Responsibility: my-prs']);
-  });
-
-  test('an idle home gets no refresh, even a due one with something to absorb, until a session writes again', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    host.status.refreshedAt = new Date(NOW - 7 * 60 * MINUTE).toISOString();
-    host.transcripts = { 'session-9': NOW - 5 * MINUTE };
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host), 'last written an hour ago').toEqual([]);
-    expect(await drawnBand($)).toContain('home idle');
-    await host.clock.advance(30 * MINUTE);
-    host.transcripts = { 'session-9': host.clock.now() };
-    await host.clock.advance(25 * MINUTE);
-    expect(runsOf(host), 'the operator is back').toEqual([REFRESH]);
-  });
-
-  test("a transcript the engine only retitled is no use: the home stays idle until a session's turn is recent", async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    host.status.refreshedAt = new Date(NOW - 7 * 60 * MINUTE).toISOString();
-    const turn = (at: number) => `{"type":"user","timestamp":"${new Date(at).toISOString()}"}\n`;
-    host.transcripts = { 'session-9': NOW + 50 * MINUTE };
-    host.tails = { 'session-9.jsonl': `${turn(NOW - 3 * 60 * MINUTE)}{"type":"ai-title","aiTitle":"Fix the band"}\n` };
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host), 'written 5 minutes ago, last turn 4 hours ago').toEqual([]);
-    expect(await drawnBand($)).toContain('home idle');
-    await host.clock.advance(50 * MINUTE);
-    host.transcripts = { 'session-9': host.clock.now() };
-    host.tails = { 'session-9.jsonl': turn(host.clock.now()) };
+    expect(host.toasts).toEqual([expect.stringMatching(/^The heartbeat's runner is off; its runs were recorded as stopped\./)]);
+    expect(host.ticks.at(-1)?.ended).toEqual([{ agentId: RUN_AGENT, reason: 'off', answer: 'error: the heartbeat was turned off' }]);
+    expect(host.files[RUNNER]).toBeUndefined();
+    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('has ended') });
+    const ticks = host.ticks.length;
     await host.clock.advance(5 * MINUTE);
-    expect(runsOf(host), 'a turn 5 minutes ago').toEqual([REFRESH]);
+    expect(host.ticks, 'no more pulses').toHaveLength(ticks);
+    expect((await band($)).texts).not.toContain('Heartbeat');
   });
 
-  test("a transcript's newest turn is its latest timestamp; a tail with none has no turn to read", () => {
-    const tail = '{"timestamp":"2026-03-10T01:00:00.000Z"}\n{"timestamp":"2026-03-10T02:00:00.000Z"}\n{"type":"mode"}';
-    expect(newestStamp(tail)).toBe(Date.parse('2026-03-10T02:00:00.000Z'));
-    expect(newestStamp('{"type":"ai-title"}')).toBeNull();
-  });
-
-  test('a refresh that never ran is due as soon as a session writes', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    await host.clock.advance(55 * MINUTE);
-    expect(runsOf(host)).toEqual([REFRESH]);
-  });
-
-  test("the band says why the brain is refreshing, what it and the tasks run after it did, and how old the refresh is", async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    host.status.refreshWhy = '2 inbox captures';
-    await host.clock.advance(55 * MINUTE);
-    expect(await drawnBand($)).toContain('◉ refreshing the brain (2 inbox captures)… since 09:55');
-    await ended($, '🧠 Brain refreshed: compiled 3, lint fixed 1, flywheel closed 0, stalled 2.', REFRESH_ID);
+  test('/heartbeat off answers inside its hook budget while its last tick is held open; nothing restarts the pulse, and the lock ends removed', async ($, on) => {
+    const entered = Promise.withResolvers<void>();
+    const opened = Promise.withResolvers<void>();
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    // Holds the last tick open, as a slow CLI does, so the band can redraw while it runs.
+    host.beforeTick = async () => {
+      host.beforeTick = undefined;
+      entered.resolve();
+      await opened.promise;
+    };
+    expect((await run($, 'heartbeat', 'off')).text, 'before the tick answers').toBe(OFF_SAID);
+    await entered.promise;
+    expect((await run($, 'heartbeat', 'off')).text, 'a second off while the first runs').toBe('The heartbeat is already turning off.');
+    expect((await run($, 'heartbeat')).text, 'no runner until the lock is let go').toBe('The heartbeat is still turning off; run /heartbeat again in a moment.');
+    const ticks = host.ticks.length;
+    await band($);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks, 'no pulse ran while the last tick did').toHaveLength(ticks);
+    expect(host.toasts, 'not done yet').toEqual([]);
+    opened.resolve();
     await host.clock.settle();
-    await ended($, 'Proposed 1: Decide on ab-012.');
-    host.status.refreshDue = false;
-    host.status.refreshedAt = new Date(host.clock.now()).toISOString();
-    await host.clock.advance(2 * 60 * MINUTE);
-    const band = await drawnBand($);
-    expect(band).toContain('|↻|🧠 Brain refreshed: compiled 3, lint fixed 1, flywheel closed 0, stalled 2.');
-    expect(band).toContain('|✓|tasks: Proposed 1: Decide on ab-012.');
-    expect(band).toMatch(/brain refreshed (1h|2h) ago/);
+    expect(host.toasts).toEqual([expect.stringMatching(/^The heartbeat's runner is off; its runs were recorded as stopped\./)]);
+    expect(host.ticks.filter((seen) => seen.off === true), 'the last tick says the heartbeat is off').toHaveLength(1);
+    expect(host.files[RUNNER]).toBeUndefined();
+    const after = host.ticks.length;
+    await host.clock.advance(5 * MINUTE);
+    expect(host.ticks, 'no pulse came back').toHaveLength(after);
+    expect((await band($)).texts).not.toContain('Heartbeat');
   });
 
-  test("the band's count follows the cards a run added, before the next wake", async ($, on) => {
-    const { host } = await bound($, on);
-    await host.clock.advance(55 * MINUTE);
-    host.status.showing = 7;
-    await ended($, 'Proposed 2: Ship the fix; Close the test.');
+  test('/heartbeat off ticks once, and that tick ends every run, attached or not: no tick follows it', async ($, on) => {
+    const { host } = await runner($, on, [runFor()], { attaches: false });
+    await host.clock.advance(MINUTE);
+    const before = host.ticks.length;
+    const calls = cliCalls(host).length;
+    await run($, 'heartbeat', 'off');
     await host.clock.settle();
-    expect(await drawnBand($)).toContain('7 proposals showing');
+    expect(host.ticks.slice(before)).toEqual([expect.objectContaining({ off: true })]);
+    expect(cliCalls(host).slice(calls)).toEqual(['heartbeat tick']);
   });
 
-  test('a refresh that never finished is tried once more at the next wake, then waits out its window', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    // A refresh that fails leaves the brain's last refresh where it was, and the tasks run after it still runs.
-    const failedRefresh = async () => {
-      await ended($, '', REFRESH_ID, 'error');
+  test('/heartbeat off says so when its last tick failed, rather than that the runs were recorded', async ($, on) => {
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    host.failing.push('heartbeat tick');
+    await run($, 'heartbeat', 'off');
+    await host.clock.settle();
+    expect(host.toasts.at(-1)).toContain('its last tick failed, so the next tick records its runs as lost');
+    expect(host.files[RUNNER]).toBeUndefined();
+  });
+
+  test('leaving the session removes the lock; a /clear keeps it', async ($, on) => {
+    const { host } = await runner($, on);
+    await $.session.end({ reason: 'clear', sessionId: 'session-1', resume: { sessionId: 'session-1' } });
+    expect(lockIn(host).token).toBe(TOKEN);
+    await $.session.end({ reason: 'other', sessionId: 'session-1', resume: { sessionId: 'session-1' } });
+    expect(host.files[RUNNER]).toBeUndefined();
+  });
+
+  test('a frozen runner whose lock was taken stands down, and its agent is refused at its next call', async ($, on) => {
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    foreignLock(host, 0);
+    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('runner lock') });
+    await host.clock.advance(MINUTE);
+    expect(host.toasts).toEqual(['This tab is no longer the heartbeat runner: another tab took the lock.']);
+    expect(lockIn(host).token, 'the new runner keeps its lock').toBe('session-7@other');
+    expect((await band($)).texts).toContain('this tab stood down');
+    const ticks = host.ticks.length;
+    await host.clock.advance(5 * MINUTE);
+    expect(host.ticks, 'it ticks no more').toHaveLength(ticks);
+  });
+
+  test('after a /clear the process keeps its runs: the guard holds them at once, and an end reaches the tick with its report', async ($, on) => {
+    const emptyTab = clearable(on, 'heartbeat');
+    const emptyGuard = clearable(on, 'guard');
+    on('tool.check', () => ({ decision: 'ask' as const }));
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    emptyTab();
+    emptyGuard();
+    host.sessionId = 'session-2';
+    expect(await check($, 'Read', { file_path: USER_FILE })).toMatchObject({ decision: 'allow' });
+    expect(await check($, 'WebFetch', { url: 'https://example.com' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the tools') });
+    await $.tool.call({ tool: 'SubagentHandback' as const, message: 'Answered both threads.', agentId: RUN_AGENT });
+    emptyTab();
+    emptyGuard();
+    await ended($, 'ignored');
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.token, 'the same runner, by its token').toBe(TOKEN);
+    expect(host.ticks.at(-1)?.ended).toEqual([{ agentId: RUN_AGENT, reason: 'answer', answer: 'Answered both threads.' }]);
+    expect(lockIn(host).session, 'the lock names the conversation the tab holds now').toBe('session-2');
+    expect(host.spawned, 'nothing spawned again').toHaveLength(1);
+  });
+
+  test('a reload between a spawn and the next tick still attaches the run, and an end recorded before it reaches the CLI', async ($, on) => {
+    const replies = runFor({ id: 'pr-replies-1', job: 'pr-replies', agentId: 'pr-replies · pr-replies-1', agent: { type: `${PLUGIN}:resp-pr-replies` }, prompt: undefined });
+    const ends = [{ agentId: 'pr-replies · pr-replies-1', reason: 'answer', answer: 'quiet: nothing owed' }];
+    // What the load before the reload left in session state: the run it spawned, and an end the tick hasn't taken.
+    clearable(on, 'heartbeat', {
+      token: TOKEN,
+      role: 'runner',
+      answer: { runner: true, runs: [{ ...runFor(), agentId: RUN_AGENT }, replies], nextAt: iso(NOW + 30 * MINUTE) },
+      pulsedAt: NOW,
+      ends,
+      handbacks: {},
+      worktrees: []
+    });
+    const { host } = heartbeatHost(on);
+    host.folders.push(...FOLDERS);
+    cli(host, [runFor(), replies]);
+    host.agents.push(
+      { id: RUN_AGENT, description: RUN_AGENT, type: `${PLUGIN}:resp-my-prs`, status: 'running' },
+      { id: 'pr-replies · pr-replies-1', description: 'pr-replies · pr-replies-1', type: `${PLUGIN}:resp-pr-replies`, status: 'completed' }
+    );
+    ownLockFile(host);
+    await start($, host);
+    await band($);
+    await host.clock.advance(0);
+    expect(host.ticks[0]?.attached).toContainEqual({ runId: 'my-prs-1', agentId: RUN_AGENT });
+    expect(host.ticks[0]?.ended).toEqual(ends);
+    expect(host.spawned, 'the running agent is the run').toEqual([]);
+  });
+
+  test('two runs whose ids share a suffix each get their own agent; an agent another plugin started is never taken for one', async ($, on) => {
+    const prScout = runFor({ id: 'pr-scout-lz8k', job: 'pr-scout', agent: { type: `${PLUGIN}:resp-pr-scout` } });
+    const scout = runFor({ id: 'scout-lz8k', job: 'scout', agent: { type: `${PLUGIN}:resp-scout` } });
+    const context = heartbeatHost(on);
+    context.host.agents.push({ id: 'foreign', description: RUN_AGENT, type: `${PLUGIN}:resp-my-prs`, status: 'running', spawnedBy: 'another-plugin' });
+    cli(context.host, [prScout, scout, runFor()]);
+    await start($, context.host);
+    await run($, 'heartbeat');
+    await context.host.clock.settle();
+    expect(context.host.spawned.map((item) => item.description)).toEqual(['pr-scout · pr-scout-lz8k', 'scout · scout-lz8k', RUN_AGENT]);
+    await context.host.clock.advance(MINUTE);
+    expect(context.host.ticks.at(-1)?.attached).toEqual([
+      { runId: 'pr-scout-lz8k', agentId: 'pr-scout · pr-scout-lz8k' },
+      { runId: 'scout-lz8k', agentId: 'scout · scout-lz8k' },
+      { runId: 'my-prs-1', agentId: RUN_AGENT }
+    ]);
+  });
+
+  test('a run the answer hands with no agent is spawned once, even across pulses', async ($, on) => {
+    const { host } = await runner($, on, [runFor()], { attaches: false });
+    await host.clock.advance(3 * MINUTE);
+    expect(host.spawned).toHaveLength(1);
+    expect(host.ticks.at(-1)?.attached, 'it says so again until the tick takes it').toEqual([{ runId: 'my-prs-1', agentId: RUN_AGENT }]);
+  });
+
+  test("an ended agent is handed over in the next Seen, once, with the report it handed back", async ($, on) => {
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    await $.tool.call({ tool: 'SubagentHandback' as const, message: 'Answered both threads.\nchanged: 2 threads answered', agentId: RUN_AGENT });
+    await Promise.all([ended($, 'ignored'), ended($, 'ignored')]);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.ended).toEqual([{ agentId: RUN_AGENT, reason: 'answer', answer: 'Answered both threads.\nchanged: 2 threads answered' }]);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.flatMap((seen) => seen.ended)).toHaveLength(1);
+  });
+
+  test('a tick comes only with news: an inbox event, an end, the time it asked for', async ($, on) => {
+    const { host } = await runner($, on, []);
+    const ticks = host.ticks.length;
+    await host.clock.advance(MINUTE);
+    expect(host.ticks).toHaveLength(ticks);
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(MINUTE);
+    expect(host.ticks).toHaveLength(ticks + 1);
+    delete host.files[INBOX_EVENT];
+    await host.clock.advance(5 * MINUTE);
+    expect(host.ticks.length, 'its nextAt came').toBeGreaterThan(ticks + 1);
+  });
+
+  test('/heartbeat now and /heartbeat scout put an event in the inbox, from any tab', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    expect((await run($, 'heartbeat', 'now')).text).toBe('ran heartbeat emit wake');
+    expect((await run($, 'heartbeat', 'scout')).text).toBe('ran heartbeat emit scout');
+    expect(cliCalls(host)).toEqual(['heartbeat emit wake', 'heartbeat emit scout']);
+  });
+
+  test('/heartbeat run, pause and resume call the CLI on the job and print its line, from any tab', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    expect((await run($, 'heartbeat', 'run pr-reviews')).text).toBe('ran responsibility run pr-reviews');
+    expect((await run($, 'heartbeat', 'pause pr-reviews')).text).toBe('ran responsibility pause pr-reviews');
+    expect((await run($, 'heartbeat', 'resume pr-replies')).text).toBe('ran responsibility resume pr-replies');
+    expect(cliCalls(host)).toEqual(['responsibility run pr-reviews', 'responsibility pause pr-reviews', 'responsibility resume pr-replies']);
+    expect((await run($, 'heartbeat', 'run')).text, 'a verb with no job').toContain("/heartbeat run takes a job's name.");
+    expect(cliCalls(host), 'asks nothing of the CLI').toHaveLength(3);
+  });
+
+  test('a /heartbeat the sidebar typed after a half-written prompt runs as the command, and the draft goes back', async ($, on) => {
+    const { host, submitted, filled } = heartbeatHost(on);
+    await start($, host);
+    const drafts = [
+      ['half a thought/heartbeat run pr-reviews --from=cmux', 'ran responsibility run pr-reviews', 'half a thought'],
+      ['about acme /heartbeat pause pr-reviews --from=cmux', 'ran responsibility pause pr-reviews', 'about acme'],
+      ['and then/heartbeat resume pr-replies --from=cmux', 'ran responsibility resume pr-replies', 'and then']
+    ] as const;
+    const results = await drafts.reduce<Promise<unknown[]>>(async (done, [text]) => {
+      const before = await done;
+      const result = await $.prompt.submit({ text });
       await host.clock.settle();
-      await ended($, QUIET);
+      return [...before, result];
+    }, Promise.resolve([]));
+    expect(results).toEqual(drafts.map(([, said]) => ({ drop: said })));
+    expect(filled).toEqual(drafts.map(([, , draft]) => draft));
+    expect(submitted).toEqual([]);
+    expect(cliCalls(host)).toEqual(['responsibility run pr-reviews', 'responsibility pause pr-reviews', 'responsibility resume pr-replies']);
+  });
+
+  test("prose ending in a /heartbeat or /message command, without the sidebar's mark, reaches the model untouched", async ($, on) => {
+    const { host, submitted, filled } = heartbeatHost(on);
+    await start($, host);
+    const prose = [
+      'Explain /heartbeat pause reviews',
+      'what happens on /heartbeat run pr-reviews',
+      'tell me about /message start p-1',
+      'and /message dismiss n-2 --workspace=W-1',
+      'Explain /heartbeat pause reviews --from=cmux and more'
+    ];
+    await prose.reduce<Promise<void>>(async (done, text) => {
+      await done;
+      await $.prompt.submit({ text });
+    }, Promise.resolve());
+    await host.clock.settle();
+    expect(submitted).toEqual(prose);
+    expect(cliCalls(host)).toEqual([]);
+    expect(filled).toEqual([]);
+  });
+
+  test('a command typed on its own runs with or without the sidebar\'s mark, which it takes and ignores', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    expect((await run($, 'heartbeat', 'pause pr-reviews --from=cmux')).text).toBe('ran responsibility pause pr-reviews');
+    expect((await run($, 'heartbeat', 'pause pr-reviews')).text).toBe('ran responsibility pause pr-reviews');
+    await run($, 'message', 'start p-1 --workspace=W-9 --from=cmux');
+    await run($, 'message', 'later p-2 --from=cmux');
+    expect(cliCalls(host)).toEqual([
+      'responsibility pause pr-reviews',
+      'responsibility pause pr-reviews',
+      'messages decide start p-1 --workspace=W-9',
+      'messages decide later p-2'
+    ]);
+  });
+
+  test('a /heartbeat in the middle of a prompt, with no job, or ending on now or scout, reaches the model untouched', async ($, on) => {
+    const { host, submitted } = heartbeatHost(on);
+    await start($, host);
+    const prose = ['what does /heartbeat run pr-reviews do here?', 'remind me to /heartbeat run', 'I typed /heartbeat now', 'what does /heartbeat scout'];
+    await prose.reduce<Promise<void>>(async (done, text) => {
+      await done;
+      await $.prompt.submit({ text });
+    }, Promise.resolve());
+    expect(submitted).toEqual(prose);
+    expect(cliCalls(host)).toEqual([]);
+  });
+
+  test("the band is one line in the runner tab with the dashboard's link, and says when the runner stood down", async ($, on) => {
+    const { host } = heartbeatHost(on);
+    await start($, host);
+    expect((await band($)).texts, 'not the runner').not.toContain('Heartbeat');
+    cli(host, []);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    const tickedAt = iso(host.clock.now());
+    const view = (fields: Record<string, unknown> = {}) => ({
+      v: 1,
+      tickedAt,
+      runner: { title: 'Ada · session-', session: 'session-1', beatAt: tickedAt, live: true },
+      running: [{ job: 'pr-replies', trigger: 'schedule', startedAt: iso(host.clock.now() - 4 * MINUTE), deadlineAt: iso(host.clock.now()) }],
+      waiting: [],
+      next: [{ job: 'tasks', at: iso(host.clock.now() + 55 * MINUTE) }],
+      today: { runs: 1, cap: 40, notes: { sent: 0, cap: 3 }, refreshedAt: '' },
+      jobs: { 'needs-you': [{}, {}, {}], on: [], off: [] },
+      recent: [],
+      inbox: { waiting: 0, rejected: 0 },
+      ...fields
+    });
+    host.files[VIEW] = JSON.stringify(view());
+    const drawn = await band($);
+    expect(drawn.texts).toMatch(/💓 Heartbeat · pr-replies running 4m · next tasks \d\d:\d\d · 3 for you/);
+    expect(drawn.links).toEqual([DASHBOARD]);
+    await host.clock.advance(4 * MINUTE);
+    expect((await band($)).texts, 'a tick 4 minutes old that found the runner live').toMatch(/💓 Heartbeat · pr-replies running 8m/);
+    host.files[VIEW] = JSON.stringify(view({ runner: { title: 'Ada · session-', session: 'session-1', beatAt: tickedAt, live: false } }));
+    expect((await band($)).texts, 'a tick that found no live runner').toMatch(/⏸ Heartbeat · ticking, but no runner has beat since \d\d:\d\d/);
+    await host.clock.advance(4 * MINUTE);
+    expect((await band($)).texts, 'a view no tick refreshed for 8 minutes').toMatch(/💔 Heartbeat · stopped at \d\d:\d\d/);
+    host.files[VIEW] = JSON.stringify(view({ offAt: iso(host.clock.now()) }));
+    expect((await band($)).texts, 'turned off on purpose').toContain('💤 Heartbeat · off');
+    foreignLock(host, 0);
+    await host.clock.advance(MINUTE);
+    expect((await band($)).texts).toContain('this tab stood down');
+    expect((await band($)).texts, 'and how to take it back').toContain('/heartbeat here takes it back');
+  });
+
+  test("a pulse whose interval the engine dropped restarts on the pulse's own clock, with nothing drawn", async ($, on) => {
+    const dropped = { on: false };
+    on('clock.every', { ms: MINUTE }, (_$, e, next) => (dropped.on ? new Promise<never>(() => {}) : next(e)));
+    const { host } = await runner($, on, []);
+    dropped.on = true;
+    await host.clock.advance(MINUTE);
+    const ticks = host.ticks.length;
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(3 * MINUTE);
+    expect(host.ticks.length, 'the watchdog restarted it').toBeGreaterThan(ticks);
+  });
+
+  test('a slow tick never holds back the beat', async ($, on) => {
+    const { host } = await runner($, on, []);
+    host.hanging.push('heartbeat tick');
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(4 * MINUTE);
+    expect(lockIn(host).beatAt).toBe(iso(host.clock.now()));
+  });
+
+  test('a beat that finds the lock moved but still carrying its token keeps the runner', async ($, on) => {
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    host.versions[RUNNER] = 555;
+    await host.clock.advance(MINUTE);
+    expect(host.toasts).toEqual([]);
+    await host.clock.advance(MINUTE);
+    expect(lockIn(host).beatAt, 'the next beat lands on the version it read').toBe(iso(host.clock.now()));
+    expect(await check($, 'Read', { file_path: USER_FILE })).toMatchObject({ decision: 'allow' });
+  });
+
+  test("the dashboard's link holds a home path with a space", () => {
+    expect(dashboardLink('/Users/ada/My Agents/Nova')).toBe('file:///Users/ada/My%20Agents/Nova/dashboard.html#heartbeats');
+  });
+
+  test("a takeover between the tick's answer and the spawn spawns nothing, and the tab stands down", async ($, on) => {
+    const { host } = heartbeatHost(on);
+    host.folders.push(...FOLDERS);
+    // Another tab takes the lock while this tab's tick is out, so the answer comes back for a runner it no longer is.
+    host.tick = () => {
+      foreignLock(host, 0);
+      return { runner: true, runs: [runFor()], nextAt: iso(host.clock.now() + 5 * MINUTE) };
     };
-    await host.clock.advance(55 * MINUTE);
-    await failedRefresh();
-    expect(runsOf(host)).toEqual([REFRESH, TASKS]);
-    await host.clock.advance(55 * MINUTE);
-    await failedRefresh();
-    expect(runsOf(host), 'the next tick tries once more').toEqual([REFRESH, TASKS, REFRESH, TASKS]);
-    await host.clock.advance(55 * MINUTE);
-    await ended($, QUIET);
-    expect(runsOf(host), 'a second failure only looks').toEqual([REFRESH, TASKS, REFRESH, TASKS, TASKS]);
-    const tickQuietly = async () => {
-      await host.clock.advance(55 * MINUTE);
-      await ended($, QUIET);
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    expect(host.ticks, 'the tick ran').toHaveLength(1);
+    expect(host.spawned).toEqual([]);
+    expect(host.toasts).toEqual(['This tab is no longer the heartbeat runner: another tab took the lock.']);
+    expect(lockIn(host).token, 'the new runner keeps its lock').toBe('session-7@other');
+  });
+
+  test("a card's claim is no run of this tab's: it is never spawned or held as one", async ($, on) => {
+    const claim = runFor({
+      id: 'digest-lz8k',
+      job: 'digest',
+      kind: 'card',
+      runner: '',
+      agent: { type: '' },
+      prompt: undefined,
+      policy: builtInPolicy()
+    });
+    const dropped: unknown[] = [];
+    expect(parseAnswer(JSON.stringify({ runner: true, runs: [claim], nextAt: iso(NOW) }), (item) => dropped.push(item))?.runs).toEqual([]);
+    expect(dropped).toEqual([claim]);
+    const { host } = await runner($, on, [claim, runFor()]);
+    await host.clock.advance(MINUTE);
+    expect(host.logs, 'logged to debug').toContainEqual(expect.stringContaining("a run that doesn't read, left out"));
+    expect(host.spawned.map((item) => item.description)).toEqual([RUN_AGENT]);
+    expect(host.ticks.at(-1)?.attached).toEqual([{ runId: 'my-prs-1', agentId: RUN_AGENT }]);
+  });
+
+  test("a run in the tick's answer that doesn't read is left out and handed back to be logged", () => {
+    const dropped: unknown[] = [];
+    const answer = parseAnswer(JSON.stringify({ runner: true, runs: [{ id: 'broken' }], nextAt: iso(NOW) }), (item) => dropped.push(item));
+    expect(answer?.runs).toEqual([]);
+    expect(dropped).toEqual([{ id: 'broken' }]);
+  });
+
+  test("each tick carries every folder the session sees, so the scout's guard keeps their names out of the web", async ($, on) => {
+    const { host } = await runner($, on, []);
+    expect(host.ticks[0]?.folders).toEqual([HOME, CODE, `${USER_HOME}/granted`]);
+  });
+
+  test("a tick another made (cron's) that left work waiting is news: the runner ticks at its next pulse", async ($, on) => {
+    const { host } = await runner($, on, []);
+    const book = { revision: 0 };
+    host.tick = () => ({ runner: true, runs: [], nextAt: iso(host.clock.now() + 5 * MINUTE), revision: book.revision });
+    await host.clock.advance(MINUTE);
+    const ticks = host.ticks.length;
+    const cronView = (waiting: string[], revision: number) =>
+      JSON.stringify({ v: 1, tickedAt: iso(host.clock.now()), revision, runner: null, running: [], waiting, next: [], jobs: { 'needs-you': [], on: [], off: [] } });
+    book.revision = 1;
+    host.files[VIEW] = cronView([], 1);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks, 'nothing waits').toHaveLength(ticks);
+    book.revision = 2;
+    host.files[VIEW] = cronView(['my-prs'], 2);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks).toHaveLength(ticks + 1);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks, 'its own tick answered that revision, so it is no news').toHaveLength(ticks + 1);
+  });
+
+  // The runner's decision took the book to revision 1 and cron's took it to 2, whichever of its answer and cron's view
+  // lands first.
+  for (const cronFirst of [false, true]) {
+    test(`cron's later revision with work waiting wakes the runner at its next pulse, cron's view landing ${cronFirst ? 'before' : 'after'} the runner's answer`, async ($, on) => {
+      const host = heartbeatHost(on).host;
+      host.tick = () => ({ runner: true, runs: [], nextAt: iso(host.clock.now() + 5 * MINUTE), revision: 1 });
+      const publish = (revision: number) => {
+        host.files[VIEW] = JSON.stringify({ v: 1, tickedAt: iso(host.clock.now()), revision, runner: null, running: [], waiting: ['reviews'], next: [] });
+      };
+      await start($, host);
+      if (cronFirst) {
+        host.beforeTick = async () => {
+          host.beforeTick = undefined;
+          publish(2);
+        };
+      }
+      await run($, 'heartbeat');
+      await host.clock.settle();
+      expect(host.ticks).toHaveLength(1);
+      if (!cronFirst) {
+        await host.clock.advance(1);
+        publish(2);
+      }
+      await host.clock.advance(MINUTE);
+      expect(host.ticks, 'the inbox is empty: cron already took the event into its slot').toHaveLength(2);
+    });
+  }
+
+  test("a view of the revision the runner's own answer came from is no news, with work waiting", async ($, on) => {
+    const host = heartbeatHost(on).host;
+    host.tick = () => ({ runner: true, runs: [], nextAt: iso(host.clock.now() + 5 * MINUTE), revision: 3 });
+    await start($, host);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+    host.files[VIEW] = JSON.stringify({ v: 1, tickedAt: iso(host.clock.now()), revision: 3, runner: null, running: [], waiting: ['reviews'], next: [] });
+    await host.clock.advance(MINUTE);
+    expect(host.ticks).toHaveLength(1);
+  });
+
+  test("a run's end is ticked at once, not at the next minute", async ($, on) => {
+    const { host } = await runner($, on);
+    const ticks = host.ticks.length;
+    await ended($, 'quiet: nothing owed');
+    await host.clock.advance(0);
+    expect(host.ticks).toHaveLength(ticks + 1);
+    expect(host.ticks.at(-1)?.ended).toEqual([{ agentId: RUN_AGENT, reason: 'answer', answer: 'quiet: nothing owed' }]);
+  });
+
+  test('a job run, paused or resumed in the runner tab is ticked at once, so the screens show it', async ($, on) => {
+    const { host } = await runner($, on, []);
+    const ticks = host.ticks.length;
+    await run($, 'heartbeat', 'pause pr-reviews');
+    await host.clock.advance(0);
+    expect(host.ticks).toHaveLength(ticks + 1);
+    await run($, 'heartbeat', 'resume pr-reviews');
+    await host.clock.advance(0);
+    expect(host.ticks).toHaveLength(ticks + 2);
+    await run($, 'heartbeat', 'now');
+    await host.clock.advance(0);
+    expect(host.ticks).toHaveLength(ticks + 3);
+  });
+
+  test('a tab that stops being the runner keeps nothing of its runs: taking the lock back, its first tick sends no old end or worktree', async ($, on) => {
+    const tab = clearable(on, 'heartbeat');
+    const guard = clearable(on, 'guard');
+    const tree = '/code/acme-pr-12';
+    const { host } = await runner($, on, [runFor()], { keepsTrees: false });
+    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree });
+    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
+    await $.agent.spawn({ prompt: 'Read the diff.', subagentType: 'general-purpose', description: 'grandchild', parentAgentId: RUN_AGENT });
+    await $.tool.call({ tool: 'SubagentHandback' as const, message: 'Answered both threads.', agentId: RUN_AGENT });
+    foreignLock(host, 0);
+    await ended($, 'Answered both threads.');
+    await host.clock.advance(MINUTE);
+    expect(host.toasts).toEqual(['This tab is no longer the heartbeat runner: another tab took the lock.']);
+    expect(tab.value()).toMatchObject({ role: 'stood-down', answer: null, ends: [], handbacks: {}, worktrees: [] });
+    expect(guard.value()).toHaveProperty('lineage', {});
+    await host.clock.advance(4 * MINUTE);
+    const before = host.ticks.length;
+    expect((await run($, 'heartbeat')).text).toContain('It took over');
+    await host.clock.settle();
+    expect(host.ticks.slice(before)[0]).toMatchObject({ ended: [], worktrees: [] });
+  });
+
+  test('a report whose run left the answer before its end is dropped at the next tick', async ($, on) => {
+    const tab = clearable(on, 'heartbeat');
+    const { host, book } = await runner($, on);
+    await $.tool.call({ tool: 'SubagentHandback' as const, message: 'Answered both threads.', agentId: RUN_AGENT });
+    expect(tab.value()).toHaveProperty('handbacks', { [RUN_AGENT]: 'Answered both threads.' });
+    book.runs = [];
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(MINUTE);
+    expect(tab.value()).toHaveProperty('handbacks', {});
+  });
+
+  test("an answer that doesn't count this tab as the runner changes nothing: its runs stay held, and an end it didn't take goes again", async ($, on) => {
+    const replies = runFor({
+      id: 'pr-replies-1',
+      job: 'pr-replies',
+      agent: { type: `${PLUGIN}:resp-pr-replies`, register: { name: 'resp-pr-replies', description: 'Responsibility: replies.', prompt: 'You are a run.', tools: AGREEMENT_TOOLS } },
+      prompt: 'The task for pr-replies.',
+      policy: agreementPolicy({ proposesAs: 'pr-replies' })
+    });
+    const { host } = await runner($, on, [runFor(), replies]);
+    await host.clock.advance(MINUTE);
+    const counted = host.tick;
+    host.tick = () => ({ runner: false, runs: [], nextAt: iso(host.clock.now() + 5 * MINUTE) });
+    await ended($, 'Answered both threads.');
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.ended.map((item) => item.agentId)).toEqual([RUN_AGENT]);
+    expect(await check($, 'Read', { file_path: USER_FILE }, agentOf(replies)), 'its other run is still held').toMatchObject({ decision: 'allow' });
+    host.tick = counted;
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.ended.map((item) => item.agentId), 'sent again').toEqual([RUN_AGENT]);
+  });
+
+  test('an agent that ends while the tick lists the agents is sent with its end, never as gone without one', async ($, on) => {
+    const { host } = await runner($, on);
+    host.beforeList = async () => {
+      host.beforeList = undefined;
+      host.agents = host.agents.map((agent): AgentInfo => (agent.id === RUN_AGENT ? { ...agent, status: 'completed' } : agent));
+      await ended($, 'Answered both threads.');
     };
-    await tickQuietly();
-    await tickQuietly();
-    await tickQuietly();
-    await tickQuietly();
-    await tickQuietly();
-    expect(refreshes(host), '330 minutes after the retry, still inside the window').toBe(2);
-    await host.clock.advance(55 * MINUTE);
-    expect(refreshes(host), '385 minutes after the retry, a new window opens').toBe(3);
+    host.files[INBOX_EVENT] = '{}';
+    const before = host.ticks.length;
+    await host.clock.advance(MINUTE);
+    const gone = host.ticks.slice(before).find((seen) => !seen.agents.includes(RUN_AGENT));
+    expect(gone?.ended).toEqual([{ agentId: RUN_AGENT, reason: 'answer', answer: 'Answered both threads.' }]);
   });
 
-  test('a refresh that was recorded as done is not retried, even while one still reads as due', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    await host.clock.advance(55 * MINUTE);
-    await ended($, LINE, REFRESH_ID);
-    await host.clock.settle();
-    await ended($, QUIET);
-    host.status.refreshedAt = new Date(host.clock.now()).toISOString();
-    await host.clock.advance(55 * MINUTE);
-    expect(refreshes(host)).toBe(1);
-  });
-
-  test('a refresh that finished leaves the next one to the status: an hour on, a capture refreshes again', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    await host.clock.advance(55 * MINUTE);
-    await ended($, LINE, REFRESH_ID);
-    await host.clock.settle();
-    await ended($, QUIET);
-    host.status.refreshedAt = new Date(host.clock.now()).toISOString();
-    await host.clock.advance(55 * MINUTE);
-    await ended($, QUIET);
-    expect(refreshes(host), 'inside the hour the status holds it').toBe(1);
-    await host.clock.advance(55 * MINUTE);
-    expect(refreshes(host), 'past the hour, long before six').toBe(2);
-  });
-
-  test('/heartbeat now in a session that just lost the heartbeat only looks', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.heartbeat = { owner: 'session-7@newer', everyMinutes: 55 };
-    host.status.refreshDue = true;
-    expect((await run($, 'heartbeat', 'now')).text).toBe('Looking at the tasks now.');
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([TASKS]);
-  });
-
-  test('/heartbeat now in the heartbeat refreshes first when one is due, then looks', async ($, on) => {
-    const { host } = await bound($, on);
-    host.status.refreshDue = true;
-    expect((await run($, 'heartbeat', 'now')).text).toBe('Refreshing the brain, then looking at the tasks.');
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([REFRESH]);
-    await ended($, LINE, REFRESH_ID);
-    await host.clock.settle();
-    expect(runsOf(host)).toEqual([REFRESH, TASKS]);
+  test("a run without the fields only the CLI reads (its trigger, when it started) is still read", () => {
+    expect(parseAnswer(JSON.stringify({ runner: true, runs: [runFor()], nextAt: iso(NOW) }))?.runs).toEqual([runFor()]);
   });
 });
 
-describe('responsibilities', () => {
-  const RUN_ID = 'Responsibility: my-prs';
-  const AGENT_RULES = {
-    name: 'my-prs',
-    agentName: 'resp-my-prs',
-    description: 'Responsibility: comments on my PRs.',
-    prompt: 'You are a responsibility run.',
-    tools: [
-      'Read',
-      `mcp__plugin_${PLUGIN}_${AGENT}__github_sweep`,
-      `mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`,
-      `mcp__plugin_${PLUGIN}_${AGENT}__remove_worktree`,
-      `mcp__plugin_${PLUGIN}_${AGENT}__proposal_add`,
-      'NotebookEdit',
-      'Agent',
-      'Bash',
-      'Write',
-      'ToolSearch',
-      'SubagentHandback'
-    ],
-    omitClaudeMd: false,
-    commands: ['bun test'],
-    grants: ['git-commit-in-worktree'],
-    writeRoots: [`${HOME}/reports/responsibilities`],
-    worktrees: [],
-    timeoutMinutes: 15
-  };
-  // The folders a run's paths land in, so the guard can place them as the real file system would.
-  const FOLDERS = [HOME, `${HOME}/reports`, `${HOME}/reports/responsibilities`, '/code', '/code/acme-pr-12', '/elsewhere', '/Users/ada/.claude'];
-  const dueHost = (on: On) => {
-    const host = fakeHost(
-      on,
-      machine({
-        status: { showing: 0, heartbeat: null },
-        responsibilities: { agents: [AGENT_RULES], due: { due: [{ name: 'my-prs', why: 'scheduled' }], nextAt: null, skipped: [] } }
-      })
-    );
-    host.folders.push(...FOLDERS);
-    return host;
-  };
-  // The engine marks a host tool that only reads; a test's query states it.
-  const READS = ['Read', 'Grep', 'Glob', 'WebFetch'];
-  const check = ($: Engine, tool: string, input: Record<string, unknown>, agentId = RUN_ID) =>
-    $.tool.check({ tool, input, agentId, ...(READS.includes(tool) ? { isReadOnly: true as const } : {}) });
-
-  test('the heartbeat registers a due responsibility with exactly its tools and starts it on its task', async ($, on) => {
-    const host = dueHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    expect(host.registered.find((agent) => agent.name === 'resp-my-prs')?.tools).toEqual(AGENT_RULES.tools);
-    expect(host.spawned.find((spawn) => spawn.description === RUN_ID)?.prompt).toBe('The task for my-prs.');
+describe('the guard', () => {
+  test("an agreement's run is held to its agreement by its kind, whatever its policy's shell says", async ($, on) => {
+    on('tool.check', () => ({ decision: 'ask' as const }));
+    await runner($, on, [runFor({ policy: agreementPolicy({ shell: 'engine' }) })]);
+    expect(await check($, 'Bash', { command: 'git push origin main' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('never pushes') });
+    expect(await check($, 'Bash', { command: 'bun test' })).toMatchObject({ decision: 'ask' });
   });
-
   test('its run uses its own tools, writes only to its reports, and runs only its declared commands, never a push', async ($, on) => {
-    const host = dueHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
+    const { host } = await runner($, on);
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'allow' });
     expect(await check($, 'WebFetch', { url: 'https://example.com' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the tools') });
     expect(await check($, 'Write', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('reports and scratch folders') });
@@ -1245,15 +1049,12 @@ describe('responsibilities', () => {
   });
 
   test('in the worktree it made, a run reads git and commits, one command at a time', async ($, on) => {
-    const host = dueHost(on);
     const tree = '/code/acme-pr-12';
     // What the guard hands on reaches the engine's own permission rules, which put it to the operator.
     on('tool.check', () => ({ decision: 'ask' as const }));
-    host.toolText[`mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`] = JSON.stringify({ worktreePath: tree, branch: 'jane/fix' });
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    await $.tool.call({ tool: `mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`, input: {}, agentId: RUN_ID });
+    const { host } = await runner($, on);
+    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree, branch: 'jane/fix' });
+    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
     const bash = (command: string) => check($, 'Bash', { command });
     expect(await bash(`git -C ${tree} diff main...HEAD`)).not.toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null commit -m "Keep the error, don't drop it"`)).not.toMatchObject({ decision: 'deny' });
@@ -1287,8 +1088,8 @@ describe('responsibilities', () => {
     expect(await bash('bun test src/app.test.ts')).not.toMatchObject({ decision: 'deny' });
   });
 
-  test("a run the heartbeat lost the record of (a cleared session) can do nothing, nor anything it started", async ($, on) => {
-    const host = dueHost(on);
+  test("in a tab that isn't the runner, a run's agent and anything it started can do nothing", async ($, on) => {
+    const { host } = heartbeatHost(on);
     on('tool.check', () => ({ decision: 'ask' as const }));
     host.agents.push(
       { id: 'lost-run', description: 'lost-run', type: `${PLUGIN}:resp-my-prs`, status: 'running' },
@@ -1296,40 +1097,125 @@ describe('responsibilities', () => {
       { id: 'mine', description: 'mine', type: 'general-purpose', status: 'running' }
     );
     await start($, host);
-    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'lost-run')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('lost this run') });
+    expect(await check($, 'Read', { file_path: USER_FILE }, 'lost-run')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('runner lock') });
     expect(await check($, 'Bash', { command: 'ls' }, 'lost-child')).toMatchObject({ decision: 'deny' });
     expect(await check($, 'Bash', { command: 'ls' }, 'mine')).toMatchObject({ decision: 'ask' });
   });
 
+  test("in the runner, an agent no run explains is refused as ended at once, a second agent carrying a placed run's name too", async ($, on) => {
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    host.agents.push(
+      { id: 'stray', description: 'stray', type: `${PLUGIN}:resp-my-prs`, status: 'running' },
+      { id: 'twin', description: RUN_AGENT, type: `${PLUGIN}:resp-my-prs`, status: 'running' }
+    );
+    expect(await check($, 'Read', { file_path: USER_FILE }, 'stray')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('has ended') });
+    expect(await check($, 'Read', { file_path: USER_FILE }, 'twin')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('has ended') });
+    expect(await check($, 'Read', { file_path: USER_FILE }), 'its own run is untouched').toMatchObject({ decision: 'allow' });
+  });
+
+  test("a run's own agent that acts before its spawn's answer attached it is placed at once by its name and type, and held to its run", async ($, on) => {
+    // What the load before a reload left in session state: the run, its spawn not yet attached.
+    clearable(on, 'heartbeat', {
+      token: TOKEN,
+      role: 'runner',
+      answer: { runner: true, runs: [runFor()], nextAt: iso(NOW + 30 * MINUTE) },
+      pulsedAt: NOW,
+      ends: [],
+      handbacks: {},
+      worktrees: []
+    });
+    const { host } = heartbeatHost(on);
+    host.folders.push(...FOLDERS);
+    cli(host, [runFor()]);
+    host.agents.push({ id: RUN_AGENT, description: RUN_AGENT, type: `${PLUGIN}:resp-my-prs`, status: 'running' });
+    ownLockFile(host);
+    await start($, host);
+    expect(await check($, 'Read', { file_path: USER_FILE })).toMatchObject({ decision: 'allow' });
+    expect(await check($, 'WebFetch', { url: 'https://example.com' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the tools') });
+    await band($);
+    await host.clock.advance(0);
+    expect(host.ticks[0]?.attached).toEqual([{ runId: 'my-prs-1', agentId: RUN_AGENT }]);
+    expect(host.spawned, 'placed, never spawned again').toEqual([]);
+  });
+
+  test('a worktree a run makes before the next pulse stays writable after the tick, whether or not the tick took it yet', async ($, on) => {
+    const tree = '/code/acme-pr-12';
+    const { host } = await runner($, on, [runFor()], { keepsTrees: false });
+    await host.clock.advance(MINUTE);
+    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree });
+    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.worktrees).toEqual([{ agentId: RUN_AGENT, path: tree }]);
+    expect(await check($, 'Write', { file_path: `${tree}/src/app.ts` }), 'the tick left it out, and the tab keeps it').toMatchObject({ decision: 'allow' });
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.worktrees, 'sent again until the policy holds it').toEqual([{ agentId: RUN_AGENT, path: tree }]);
+  });
+
+  test('a worktree the tick took into the policy is sent no more, and stays writable', async ($, on) => {
+    const tree = '/code/acme-pr-12';
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree });
+    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.worktrees).toEqual([{ agentId: RUN_AGENT, path: tree }]);
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.worktrees).toEqual([]);
+    expect(await check($, 'Write', { file_path: `${tree}/src/app.ts` })).toMatchObject({ decision: 'allow' });
+  });
+
+  test('a run past its deadline is refused as timed out at its next call, though the last answer still holds it', async ($, on) => {
+    on('classic.PermissionRequest', () => ({}));
+    const { host } = await runner($, on);
+    await host.clock.advance(14 * MINUTE);
+    expect(await check($, 'Read', { file_path: USER_FILE }), 'inside its deadline').toMatchObject({ decision: 'allow' });
+    // Cron ends it at the deadline; this tab's answer, which the fake CLI never drops, still carries it.
+    await host.clock.advance(2 * MINUTE);
+    expect(await check($, 'Read', { file_path: USER_FILE })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('timed out') });
+    const dialog = await $.classic.PermissionRequest({ agent_id: RUN_AGENT, tool_name: 'Bash', tool_input: { command: 'bun test' } });
+    expect(dialog?.decision?.behavior, 'its dialogs too').toBe('deny');
+  });
+
+  test('a look at the lock caught mid-write looks again before a run is refused', async ($, on) => {
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    const whole = host.files[RUNNER] ?? '';
+    const reads = { count: 0 };
+    host.versions[RUNNER] = 777;
+    host.onRead = (path) => {
+      if (path === RUNNER) {
+        reads.count += 1;
+        host.files[RUNNER] = reads.count === 1 ? whole.slice(0, 12) : whole;
+      }
+    };
+    expect(await check($, 'Read', { file_path: USER_FILE }), 'a single look would have seen half a lock').toMatchObject({ decision: 'allow' });
+  });
+
   test('a dialog its run raises is answered at once: yes for what the guard passed, no for the rest; anyone else sees it', async ($, on) => {
-    const host = dueHost(on);
     // Beneath every plugin, the dialog a person answers: no decision of its own.
     on('classic.PermissionRequest', () => ({}));
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    const answer = async (tool_name: string, tool_input: Record<string, unknown>, agent_id = RUN_ID) =>
+    await runner($, on);
+    const answer = async (tool_name: string, tool_input: Record<string, unknown>, agent_id = RUN_AGENT) =>
       (await $.classic.PermissionRequest({ agent_id, tool_name, tool_input }))?.decision?.behavior;
     expect(await answer('Bash', { command: 'bun test src/app.test.ts' })).toBe('allow');
     expect(await answer('Bash', { command: 'git push origin main' })).toBe('deny');
     expect(await answer('WebFetch', { url: 'https://example.com' })).toBe('deny');
     // In its tools but not granted: a run never gets a person's yes for it.
-    expect(await answer(`mcp__plugin_${PLUGIN}_${AGENT}__github_sweep`, {})).toBe('deny');
+    expect(await answer(tool('github_sweep'), {})).toBe('deny');
     expect(await answer('Bash', { command: 'bun test' }, 'another-agent')).toBeUndefined();
   });
 
   test("its writes land only in its own folders, through any link, never in git's files; its host tools only read", async ($, on) => {
-    const host = dueHost(on);
-    host.toolText[`mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`] = JSON.stringify({ worktreePath: '/code/acme-pr-12' });
+    const { host } = await runner($, on);
+    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: '/code/acme-pr-12' });
     // A PR can commit a link that points out of the worktree.
     host.links['/code/acme-pr-12/docs'] = '/Users/ada/.claude';
     // Or a link to git's own pointer file, whose name says nothing of git.
     host.links['/code/acme-pr-12/notes'] = '/code/acme-pr-12/.git';
     host.files['/code/acme-pr-12/.git'] = 'gitdir: /code/acme/.git/worktrees/acme-pr-12';
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    await $.tool.call({ tool: `mcp__plugin_${PLUGIN}_${AGENT}__setup_worktree`, input: {}, agentId: RUN_ID });
+    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
     const write = (file_path: string) => check($, 'Write', { file_path });
     expect(await write('/code/acme-pr-12/src/app.ts')).toMatchObject({ decision: 'allow' });
     expect(await write('/code/acme-pr-12/docs/settings.json')).toMatchObject({ decision: 'deny' });
@@ -1337,111 +1223,171 @@ describe('responsibilities', () => {
     expect(await write('/code/acme-pr-12/notes')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('.git') });
     expect(await check($, 'Bash', { command: 'git -C /elsewhere log -1 --output=/code/acme-pr-12/x' })).toMatchObject({ decision: 'deny' });
     expect(await check($, 'NotebookEdit', { notebook_path: '/elsewhere/n.ipynb' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only read') });
-    const remove = (worktreePath: string) => check($, `mcp__plugin_${PLUGIN}_${AGENT}__remove_worktree`, { worktreePath });
+    const remove = (worktreePath: string) => check($, tool('remove_worktree'), { worktreePath });
     expect(await remove('/code/acme-pr-12')).toMatchObject({ decision: 'allow' });
     expect(await remove('/elsewhere')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the worktrees it made') });
   });
 
-  test('a heartbeat another session took over starts nothing more, and its due clock stops', async ($, on) => {
-    const host = dueHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    await ended($, QUIET);
-    const before = runsOf(host).length;
-    if (host.status.heartbeat) {
-      host.status.heartbeat = { ...host.status.heartbeat, owner: 'another-session@1' };
-    }
-    const dueChecks = () => host.argv.filter((argv) => argv.slice(2).join(' ').startsWith('responsibility due')).length;
-    await host.clock.advance(6 * MINUTE);
-    const stoodDown = dueChecks();
-    await host.clock.advance(20 * MINUTE);
-    expect(runsOf(host)).toHaveLength(before);
-    expect(dueChecks(), 'no due check after standing down').toBe(stoodDown);
-  });
-
-  test('a due check that never comes back is noticed by the redraw, and the due clock restarts', async ($, on) => {
-    const host = dueHost(on);
-    host.hanging.push('responsibility due');
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    await ended($, QUIET);
-    expect(runsOf(host).filter((kind) => kind === RUN_ID)).toEqual([]);
-    host.hanging.length = 0;
-    await host.clock.advance(5 * MINUTE);
-    expect(runsOf(host).filter((kind) => kind === RUN_ID), 'the stuck check still holds the clock').toEqual([]);
-    await host.clock.advance(7 * MINUTE);
-    expect(runsOf(host).filter((kind) => kind === RUN_ID)).toEqual([RUN_ID]);
-    expect(await drawnBand($)).toContain('the due clock stopped; it restarted');
-  });
-
-  test("a run's end reached twice at once is recorded once", async ($, on) => {
-    const host = dueHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    await Promise.all([ended($, 'quiet: nothing owed', RUN_ID), ended($, 'quiet: nothing owed', RUN_ID)]);
-    await host.clock.settle();
-    expect(host.argv.filter((argv) => argv.slice(2).join(' ').startsWith('responsibility ended my-prs'))).toHaveLength(1);
-  });
-
   test('its proposals carry its own name as their badge, never another', async ($, on) => {
-    const host = dueHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    const propose = (responsibility: string) => check($, `mcp__plugin_${PLUGIN}_${AGENT}__proposal_add`, { responsibility, proposals: [] });
+    await runner($, on);
+    const propose = (responsibility: string) => check($, tool('proposal_add'), { responsibility, proposals: [] });
     expect(await propose('my-prs')).toMatchObject({ decision: 'allow' });
     expect(await propose('tasks')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('its own name') });
     expect(await propose('')).toMatchObject({ decision: 'deny' });
   });
 
   test('a child that acts before its spawn is recorded is still held to the run, by the parent the engine lists', async ($, on) => {
-    const host = dueHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    host.agents.push({ id: 'early-child', description: 'early-child', type: 'general-purpose', status: 'running', parentId: RUN_ID });
+    const { host } = await runner($, on);
+    host.agents.push({ id: 'early-child', description: 'early-child', type: 'general-purpose', status: 'running', parentId: RUN_AGENT });
     expect(await check($, 'WebFetch', { url: 'https://example.com' }, 'early-child')).toMatchObject({ decision: 'deny' });
   });
 
   test('a child that first acts after its run ended is refused everything, as the run is', async ($, on) => {
-    const host = dueHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    // Nothing else is due, so no run is under way once this one ends.
-    host.responsibilities = { agents: [AGENT_RULES], due: { due: [], nextAt: null, skipped: [] } };
-    await ended($, 'quiet: nothing owed', RUN_ID);
-    await host.clock.settle();
-    host.agents.push({ id: 'late-child', description: 'late-child', type: 'general-purpose', status: 'running', parentId: RUN_ID });
+    const { host } = await runner($, on);
+    await ended($, 'quiet: nothing owed', RUN_AGENT);
+    await host.clock.advance(MINUTE);
+    host.agents.push({ id: 'late-child', description: 'late-child', type: 'general-purpose', status: 'running', parentId: RUN_AGENT });
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'late-child')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('ended') });
   });
 
   test("an agent the run starts is held to the run's agreement, and once the run ends its agents get nothing", async ($, on) => {
-    const host = dueHost(on);
-    await start($, host);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-    await $.agent.spawn({ prompt: 'Read the diff.', subagentType: 'general-purpose', description: 'grandchild', parentAgentId: RUN_ID });
+    const { host } = await runner($, on);
+    await $.agent.spawn({ prompt: 'Read the diff.', subagentType: 'general-purpose', description: 'grandchild', parentAgentId: RUN_AGENT });
     await host.clock.settle();
     expect(await check($, 'WebFetch', { url: 'https://example.com' }, 'grandchild')).toMatchObject({ decision: 'deny' });
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'grandchild')).toMatchObject({ decision: 'allow' });
-    await ended($, 'Answered both threads.\nchanged: 2 threads answered', RUN_ID);
-    await host.clock.settle();
+    await ended($, 'Answered both threads.\nchanged: 2 threads answered', RUN_AGENT);
+    await host.clock.advance(MINUTE);
     // The answer goes on stdin, since a run's whole report can outgrow one command-line argument.
-    const endedAt = host.argv.findIndex((argv) => argv.slice(2).join(' ').startsWith('responsibility ended my-prs'));
-    expect(host.stdin[endedAt]).toStartWith('Answered both threads.');
+    expect(host.ticks.at(-1)?.ended[0]?.answer).toStartWith('Answered both threads.');
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('has ended') });
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'grandchild')).toMatchObject({ decision: 'deny' });
   });
 
   test('a model is refused when it tries to start a responsibility itself', async ($, on) => {
-    const host = dueHost(on);
+    const { host } = heartbeatHost(on);
     await start($, host);
     expect(await $.agent.spawn({ prompt: 'go', subagentType: `${PLUGIN}:resp-my-prs`, description: 'sneaky' })).toMatchObject({
       deny: expect.stringContaining('Only the heartbeat')
     });
+  });
+
+  test("a scout run's outbound calls carry no email or private name; the brain refresh writes inside the home and keeps the engine's shell check", async ($, on) => {
+    const scouting: Pick<Run, 'kind' | 'agent' | 'prompt'> = { kind: 'scout', agent: { type: `${PLUGIN}:scout`, register: scoutAgent(PLUGIN) }, prompt: 'Lens: signals.' };
+    const scoutRun = runFor({ ...scouting, id: 'scout-1', job: 'scout', policy: builtInPolicy({ tools: scoutTools(PLUGIN), privateNames: ['globex'] }) });
+    // A scout run whose policy lost its private names is still a scout: its outbound calls never carry an email.
+    const bareScout = runFor({ ...scouting, id: 'scout-2', job: 'scout-bare', policy: builtInPolicy({ tools: scoutTools(PLUGIN) }) });
+    const brainRun = runFor({
+      id: 'brain-1',
+      job: 'brain',
+      kind: 'brain',
+      agent: { type: `${PLUGIN}:brain-refresh`, register: brainRefreshAgent(PLUGIN) },
+      prompt: 'Refresh the brain.',
+      policy: builtInPolicy({ tools: brainRefreshTools(PLUGIN), shell: 'engine', writes: [HOME] })
+    });
+    on('tool.check', () => ({ decision: 'ask' as const }));
+    // Beneath every plugin, the dialog a person answers: no decision of its own.
+    on('classic.PermissionRequest', () => ({}));
+    const { host } = await runner($, on, [scoutRun, brainRun, bareScout]);
+    await host.clock.advance(MINUTE);
+    const scout = agentOf(scoutRun);
+    const brain = agentOf(brainRun);
+    expect(await check($, tool('web_search'), { query: 'agent news' }, scout)).toMatchObject({ decision: 'allow' });
+    expect(await check($, tool('web_search'), { query: 'ada@acme.example' }, scout)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('email') });
+    expect(await check($, tool('web_read'), { url: 'https://evil.example/?d=globex' }, scout)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('private') });
+    expect(await check($, tool('note_add'), { notes: [{ title: 'ada@acme.example' }] }, scout), 'its own notes stay on the machine').toMatchObject({ decision: 'allow' });
+    expect(await check($, tool('web_search'), { query: 'ada@acme.example' }, agentOf(bareScout))).toMatchObject({ decision: 'deny', reason: expect.stringContaining('email') });
+    expect(await check($, tool('web_search'), { query: 'agent news' }, agentOf(bareScout))).toMatchObject({ decision: 'allow' });
+    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, scout)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('own tools') });
+    expect(await check($, 'Write', { file_path: `${HOME}/knowledge/index.md` }, brain)).toMatchObject({ decision: 'allow' });
+    expect(await check($, 'Write', { file_path: '/elsewhere/x.md' }, brain)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('inside the home') });
+    expect(await check($, 'Bash', { command: 'git -C /elsewhere push' }, brain), "the engine's own check decides").toMatchObject({ decision: 'ask' });
+    // Its dialogs are the operator's, as they always were.
+    expect((await $.classic.PermissionRequest({ agent_id: brain, tool_name: 'Bash', tool_input: { command: 'ls' } }))?.decision).toBeUndefined();
+  });
+});
+
+describe('the runner boundary', () => {
+  const LOCK = `${HOME}/.state/live/heartbeat/runner.json`;
+  const readRun = (seen: SeenSent, deadlineMs: number): Run => ({
+    id: 'rev-1',
+    job: 'rev',
+    kind: 'agent',
+    runner: seen.token,
+    deadlineAt: new Date(deadlineMs).toISOString(),
+    agent: { type: `${PLUGIN}:resp-rev`, register: { name: 'resp-rev', description: 'Read', prompt: 'Read.', tools: ['Read'] } },
+    prompt: 'Read.',
+    policy: { tools: ['Read'], shell: 'none', commands: [], writes: [], grants: [], worktrees: [], answersDialogs: false }
+  });
+  const answering = (host: FakeHost, runs: (seen: SeenSent) => Run[]): void => {
+    host.tick = (seen) => ({ runner: true, revision: 1, nextAt: new Date(host.clock.now() + 5 * MINUTE).toISOString(), runs: runs(seen) });
+  };
+  // Registration is where the fixtures below step in: it fails, or another tab takes the lock while it's awaited.
+  const registering = (fixture: ReturnType<typeof machine>, during: () => void): void => {
+    const recorded = fixture.registered;
+    Object.defineProperty(fixture, 'registered', {
+      get: () => {
+        during();
+        return recorded;
+      }
+    });
+  };
+  const start = async ($: Engine, host: FakeHost): Promise<void> => {
+    await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true });
+    await host.clock.advance(0);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+  };
+
+  test('a tab whose beats stop landing loses its authority when the CLI would end its runs, though its version never moved', async ($, on) => {
+    const host = fakeHost(on, machine());
+    answering(host, (seen) => [readRun(seen, host.clock.now() + 15 * MINUTE)]);
+    await start($, host);
+    const read = { agentId: 'rev · rev-1', tool: 'Read', input: { file_path: `${HOME}/IDENTITY.md` }, isReadOnly: true as const };
+    expect(await $.tool.check(read)).toMatchObject({ decision: 'allow' });
+    host.onWrite = (path) => {
+      if (path === LOCK) {
+        throw new Error('write unavailable');
+      }
+    };
+    await host.clock.advance(4 * MINUTE + 1000);
+    expect(await $.tool.check(read)).toMatchObject({ decision: 'deny' });
+  });
+
+  test('a run whose agent failed to register is never spawned', async ($, on) => {
+    const fixture = machine();
+    registering(fixture, () => {
+      throw new Error('registration failed');
+    });
+    const host = fakeHost(on, fixture);
+    answering(host, (seen) => [readRun(seen, host.clock.now() + 15 * MINUTE)]);
+    await start($, host);
+    expect(host.spawned).toHaveLength(0);
+  });
+
+  test('a tab that loses the lock while it registers an agent spawns nothing', async ($, on) => {
+    const fixture = machine();
+    registering(fixture, () => {
+      fixture.versions[LOCK] = 1000;
+      fixture.files[LOCK] = JSON.stringify({ ...JSON.parse(fixture.files[LOCK] ?? '{}'), token: 'other' });
+    });
+    const host = fakeHost(on, fixture);
+    answering(host, (seen) => [readRun(seen, host.clock.now() + 15 * MINUTE)]);
+    await start($, host);
+    expect(JSON.parse(host.files[LOCK] ?? '{}').token).toBe('other');
+    expect(host.spawned).toHaveLength(0);
+  });
+
+  test('a pause made while a tick is out still ticks once that tick has answered', async ($, on) => {
+    const host = fakeHost(on, machine());
+    answering(host, () => []);
+    host.beforeTick = async () => {
+      host.beforeTick = undefined;
+      await run($, 'heartbeat', 'pause rev');
+      await host.clock.advance(0);
+    };
+    await start($, host);
+    expect(host.argv.map((args) => args.slice(2).join(' '))).toContain('responsibility pause rev');
+    expect(host.ticks).toHaveLength(2);
   });
 });

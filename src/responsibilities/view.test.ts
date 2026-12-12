@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
+import { EMPTY_STATE, NO_POLICY, type ResponsibilityState } from '@/responsibilities/rules';
 import { validate, type Fields, type Loaded } from '@/responsibilities/schema';
 import { cardOf, matchCard, sortCards } from '@/responsibilities/view';
 
@@ -24,6 +24,12 @@ const loadedOf = (name: string, fields: Fields = {}): Loaded =>
 const card = (name: string, fields: Fields = {}, state: ResponsibilityState = EMPTY_STATE) => cardOf(loadedOf(name, fields), state, DAY, '2026-12-10T10:00:00.000Z');
 
 describe('cardOf', () => {
+  test("a card job's claim on its post never shows as running", () => {
+    const claim = { id: 'weekly-goals-1', job: 'weekly-goals', kind: 'card', trigger: 'schedule', startedAt: '2026-12-10T08:00:00Z', deadlineAt: '2026-12-10T08:05:00Z', runner: '', agent: { type: '' }, policy: NO_POLICY } as const;
+    const claimed = card('weekly-goals', { handler: 'card', schedule: '0 8 * * *', card: 'Set the goals', prompt: 'Run goals.' }, { ...EMPTY_STATE, run: claim });
+    expect([claimed.group, claimed.runningSince]).toEqual(['active', undefined]);
+  });
+
   test('lanes follow the state, then the status', () => {
     expect(card('a', {}, { ...EMPTY_STATE, state: 'needs-you', needs: 'push 2 commits' }).group).toBe('needs-you');
     const waiting = card('a', {}, { ...EMPTY_STATE, state: 'waiting', waitingOn: 'CI on #412', waitingSince: '2026-12-09T09:00:00Z' });

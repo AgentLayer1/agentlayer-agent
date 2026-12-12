@@ -10,14 +10,23 @@ certificates/
 # local overrides (and any temp or backup copy of them)
 .claude/settings.local.json*
 
-# runtime state (tokens, logs) — but TRACK two records that must survive a clone
-# or restore: the compile cursor (the only record of what's been ingested; if
-# rolled back, the next blind compile re-ingests everything and corrupts memory)
-# and the template baseline (what version this home's files are reconciled to;
-# if lost, upgrade-tracking resets and "are you behind?" breaks).
+# runtime state (tokens, logs, caches, live sessions) — but TRACK what must survive a
+# clone or restore: the compile cursor (the only record of what's been ingested; if
+# rolled back, the next blind compile re-ingests everything and corrupts memory), the
+# template baseline (what version this home's files are reconciled to; if lost,
+# upgrade-tracking resets and "are you behind?" breaks), the cadence and self-review
+# watermarks, and the ledger (proposals, notes, notices, and jobs.json's run history), without
+# its write locks and the temp files a write that died left behind.
+# The runs going now, their prompts and the events waiting for them live in live/heartbeat/runs.json,
+# which stays out.
 .state/*
 !.state/knowledge.json
 !.state/version.json
+!.state/cadence.json
+!.state/review.json
+!.state/ledger/
+.state/ledger/*.lock
+.state/ledger/*.tmp
 
 # finances: statements, receipts, the ledger and the dashboard built from them carry every
 # account number and amount, so they stay on this machine and out of history

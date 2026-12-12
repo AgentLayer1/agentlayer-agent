@@ -1,17 +1,19 @@
 import { extname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { placeOf, readHeartbeat, type Heartbeat } from '@/heartbeat/ledger';
+import { readRunner, readView, runnerTab, type HeartbeatView, type RunnerFile } from '@/heartbeat/view';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
 import { proposalCards } from '@/proposals/rules';
 import { reportKind } from '@/reports/kinds';
+import { kindOf } from '@/responsibilities/kinds';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
+import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf } from '../../mods/heartbeat/contract';
 import { GROUP, RUNNING_LANES } from '../../mods/shared/lanes';
 import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
-import { pluginName } from '@/shared/naming';
+import { cliFor, pluginName } from '@/shared/naming';
 import { nameHue } from '@/shared/html';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
@@ -19,6 +21,7 @@ import { byLastUpdate, goalsView, lastUpdate, live, projectLoad } from '@/work/v
 import {
   SCHEMA,
   type HeartbeatPlace,
+  type HeartbeatState,
   type HomeEntry,
   type PinItem,
   type PinTarget,
@@ -67,7 +70,8 @@ const reportItem = (home: string, report: WorkReport): ReportItem => {
 export interface HomeState {
   proposals: ProposalLedger;
   notes: NoteLedger;
-  heartbeat: Heartbeat | null;
+  heartbeat: RunnerFile | null;
+  view: HeartbeatView | null;
   recent: RecentFile[];
   responsibilities: ResponsibilityCard[];
 }
@@ -75,7 +79,8 @@ export interface HomeState {
 export const readHomeState = (): HomeState => ({
   proposals: readProposalLedger(),
   notes: readNotes(),
-  heartbeat: readHeartbeat(),
+  heartbeat: readRunner(),
+  view: readView(),
   recent: readRecentFiles(),
   responsibilities: gatherCards(cachedRootsSync())
 });
@@ -100,7 +105,7 @@ const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[])
       ...(card.lastRunAt ? { lastRunAt: card.lastRunAt } : {}),
       owns: card.owns ?? '',
       schedule: card.scheduleText || card.schedule || '',
-      isHeartbeatJob: card.handler !== undefined,
+      isHeartbeatJob: kindOf(card).builtIn,
       isPaused: card.group === GROUP.paused,
       ...homeFileOf(home, card)
     }));
@@ -125,10 +130,23 @@ const recentItems = (home: string, work: Work, files: readonly RecentFile[]): Re
   });
 };
 
-// The heartbeat's cmux tab, where the sidebar's buttons type; null when it isn't a cmux session.
-const heartbeatPlace = (heartbeat: Heartbeat | null): HeartbeatPlace | null => {
-  const place = placeOf(heartbeat, 'cmux');
+// The runner's cmux tab, where the sidebar's buttons type; null when no runner holds the lock from a cmux tab.
+const heartbeatPlace = (heartbeat: RunnerFile | null): HeartbeatPlace | null => {
+  const place = runnerTab(heartbeat);
   return place ? { surfaceId: place.surfaceId, workspaceId: place.workspaceId } : null;
+};
+
+// The view's health at the write, and what it says runs, waits and comes next: none of it moves with each tick.
+const heartbeatStateOf = (view: HeartbeatView | null, runner: RunnerFile | null, now: Date): HeartbeatState => {
+  const health = healthOf(view, now);
+  return {
+    health,
+    stoppedAt: health === HEALTH.stopped && view ? view.tickedAt : '',
+    running: (view?.running ?? []).map(({ job, startedAt, deadlineAt }) => ({ job, startedAt, deadlineAt })),
+    waiting: [...(view?.waiting ?? [])],
+    next: (view?.next ?? []).map(({ job, at }) => ({ job, at })),
+    every: runner?.every ?? DEFAULT_EVERY_MINUTES
+  };
 };
 
 /**
@@ -139,7 +157,8 @@ const heartbeatPlace = (heartbeat: Heartbeat | null): HeartbeatPlace | null => {
 export const homeEntry = (
   home: string,
   work: Work,
-  { proposals = EMPTY_LEDGER, notes = EMPTY_NOTES, heartbeat = null, recent = [], responsibilities = [] }: Partial<HomeState> = {}
+  { proposals = EMPTY_LEDGER, notes = EMPTY_NOTES, heartbeat = null, view = null, recent = [], responsibilities = [] }: Partial<HomeState> = {},
+  now: Date = new Date()
 ): HomeEntry => {
   // An index line without a link names a report nothing can open.
   const openable = byLastUpdate(work.reports.filter((report) => report.path !== ''));
@@ -203,6 +222,8 @@ export const homeEntry = (
     responsibilities: responsibilityItems(home, responsibilities),
     folder: fileUrl(home),
     heartbeat: heartbeatPlace(heartbeat),
+    heartbeatState: heartbeatStateOf(view, heartbeat, now),
+    cli: cliFor(home),
     launcher: homeLauncher(home),
     codeFolders: configuredRepoPaths(),
     home,

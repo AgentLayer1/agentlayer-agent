@@ -1,4 +1,5 @@
 import { splitFrontmatter } from '@/knowledge/utils';
+import { kindOf } from '@/responsibilities/kinds';
 import { isRecord } from '@/shared/json-block';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -54,6 +55,8 @@ export interface Agreement {
   readonly status: ResponsibilityStatus;
   readonly schedule: string;
   readonly scheduleText: string;
+  /** The inbox event kinds that start it, each exact or a `prefix.*`. */
+  readonly on: readonly string[];
   readonly until?: string;
   readonly review?: string;
   readonly engage: Engage;
@@ -94,6 +97,7 @@ const AGREEMENT_KEYS = [
   'status',
   'schedule',
   'schedule-text',
+  'on',
   'until',
   'review',
   'engage',
@@ -120,12 +124,32 @@ export type Handler = (typeof HANDLER)[keyof typeof HANDLER];
 const BOOKKEEPING_KEYS = ['created', 'updated', 'approved'];
 
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
+/** An inbox event's kind: lowercase, dotted (`github.pull_request.review_requested`). */
+export const KIND_PATTERN = /^[a-z0-9_.:-]{1,128}$/;
+const PREFIX_SUFFIX = '.*';
+
+const onProblem = (pattern: string): string | null => {
+  const kind = pattern.endsWith(PREFIX_SUFFIX) ? pattern.slice(0, -PREFIX_SUFFIX.length) : pattern;
+  return KIND_PATTERN.test(kind)
+    ? null
+    : `on: "${pattern}" isn't an event kind (lowercase, dotted: github.pull_request.opened) or a prefix ending in .* (github.pull_request.*)`;
+};
+
+/**
+ * Whether an event of `kind` starts a job whose `on:` lists `patterns`: an exact kind, or a prefix ending in `.*`, which
+ * matches any kind below it but not the prefix itself.
+ */
+export const matchesOn = (patterns: readonly string[], kind: string): boolean =>
+  patterns.some((pattern) => {
+    const prefix = pattern.slice(0, -1);
+    return pattern.endsWith(PREFIX_SUFFIX) ? kind.length > prefix.length && kind.startsWith(prefix) : pattern === kind;
+  });
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/;
 const CRON_FIELD = /^[0-9*,/-]+$/;
 const EVERY = /^every\s+(\d+\s*[mhd])$/i;
 const DURATION = /^(\d+)\s*(m|h|d)$/i;
 const MIN_EVERY_MINUTES = 15;
-const MAX_TIMEOUT_MINUTES = 60;
+export const MAX_TIMEOUT_MINUTES = 60;
 const DEFAULTS = { staleAfter: '3d', runsPerDay: 4, timeout: '15m' } as const;
 
 const isScalar = (value: unknown): value is Scalar =>
@@ -250,6 +274,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const contextText = text(fields, 'context') || RUN_CONTEXT.home;
   const model = text(fields, 'model');
   const schedule = text(fields, 'schedule');
+  const on = list(fields, 'on');
   const until = text(fields, 'until');
   const review = text(fields, 'review');
   const notify = list(fields, 'notify');
@@ -266,6 +291,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
 
   const handlerText = text(fields, 'handler');
   const handler = Object.values(HANDLER).find((known) => known === handlerText);
+  const kind = kindOf({ handler });
   const writes = list(fields, 'writes');
   const errors = [
     NAME_PATTERN.test(name) ? '' : `name: "${name}" must be lowercase letters, digits and hyphens`,
@@ -274,18 +300,19 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     text(fields, 'title') ? '' : 'title: required',
     text(fields, 'owns') ? '' : 'owns: required, one sentence saying the outcome owned',
     status ? '' : `status: one of ${Object.values(RESPONSIBILITY_STATUS).join(', ')}`,
-    runnable && !schedule ? 'schedule: required to run' : '',
+    runnable && !schedule && on.length === 0 ? 'schedule: required to run, unless on: lists the events it runs on' : '',
+    ...on.map(onProblem).filter((problem): problem is string => problem !== null),
     schedule ? (scheduleProblem(schedule) ?? '') : '',
     runnable && !text(fields, 'done-when') ? 'done-when: required to run' : '',
     runnable && !body ? 'instructions: the file needs a body saying how to do the job' : '',
     // The heartbeat's own jobs run as long as the heartbeat does, and a short job ends on its own; everything else gets
     // looked at again.
-    status === RESPONSIBILITY_STATUS.active && !review && !until && !handler ? 'review: required while active (a date to look at it again)' : '',
+    status === RESPONSIBILITY_STATUS.active && !review && !until && !kind.builtIn ? 'review: required while active (a date to look at it again)' : '',
     handlerText && !handler ? `handler: one of ${Object.values(HANDLER).join(', ')}` : '',
-    schedule === ON_HEARTBEAT && !handler ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
+    schedule === ON_HEARTBEAT && !kind.builtIn ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
     // A card job posts one proposal on its clock and never runs an agent: it needs the card's title and the prompt Start opens.
-    handler === HANDLER.card && (!text(fields, 'card') || !text(fields, 'prompt')) ? 'card: a card job needs a card (its title) and a prompt (what Start opens)' : '',
-    handler === HANDLER.card && schedule === ON_HEARTBEAT ? `schedule: a card job runs on its own clock, not "${ON_HEARTBEAT}"` : '',
+    kind.postsCard && (!text(fields, 'card') || !text(fields, 'prompt')) ? 'card: a card job needs a card (its title) and a prompt (what Start opens)' : '',
+    kind.postsCard && schedule === ON_HEARTBEAT ? `schedule: a card job runs on its own clock, not "${ON_HEARTBEAT}"` : '',
     ...writes.filter((path) => path.startsWith('/') || path.split('/').includes('..')).map((path) => `writes: "${path}" must be a path inside the home, written from it`),
     review && !ISO_DATE.test(review) ? 'review: an ISO date (2027-01-10)' : '',
     // A day, not a time: the job runs through it and retires the day after, as every view and the term read it.
@@ -318,6 +345,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       status,
       schedule,
       scheduleText: text(fields, 'schedule-text'),
+      on,
       ...(until ? { until } : {}),
       ...(review ? { review } : {}),
       engage,

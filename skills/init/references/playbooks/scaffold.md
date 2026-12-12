@@ -10,7 +10,7 @@ KNOWLEDGE_ROOT="${AGENT_KNOWLEDGE:-$HOME_DIR/knowledge}"
 PROJECTS_ROOT="${AGENT_PROJECTS:-$HOME_DIR/projects}"
 REPORTS_ROOT="${AGENT_REPORTS:-$HOME_DIR/reports}"
 
-mkdir -p "$HOME_DIR"/.state/{config,logs} "$HOME_DIR"/{assets,scripts}
+mkdir -p "$HOME_DIR"/.state/{ledger,logs} "$HOME_DIR"/{assets,scripts}
 mkdir -p "$KNOWLEDGE_ROOT"/{user/assets,concepts,memory,raw/{sessions,user,inbox,archive/inbox}}
 mkdir -p "$PROJECTS_ROOT" "$REPORTS_ROOT"
 ```
@@ -25,10 +25,13 @@ if [ ! -f "$VERSION_FILE" ]; then
   TODAY=$(date +%Y-%m-%d)
   printf '{\n  "plugin": "%s",\n  "templateVersion": "%s",\n  "initializedAt": "%s",\n  "history": []\n}\n' "$PLUGIN_NAME" "$PLUGIN_VERSION" "$TODAY" > "$VERSION_FILE"
   cp -R "<plugin root>/templates" "$HOME_DIR/.state/template-base"
+  printf '{\n  "layout": 2\n}\n' > "$HOME_DIR/.state/ledger/layout.json"
 fi
 ```
 
 The `template-base` copy is what the next upgrade merges against: it tells a line the operator wrote from the template's own wording.
+
+The same branch marks the state layout. `.state/` keeps durable records in `ledger/`, rebuildable files in `cache/` and running state in `live/`; `ledger/layout.json` says the home is on that layout, so an upgrade never moves it again. Only a fresh home gets it: re-running init on an older home must leave its layout to the upgrade that moves it.
 
 **Queue the first-session welcome.** Init can't ask what to do first, because the operator relaunches before anything runs. So it leaves a flag the SessionStart hook reads: while `welcome` is `pending`, the first session opens by asking where to start, the roadmap first ([welcome](../welcome.md)), and clears the flag once answered. **Skip the write if the file already exists**, so a re-init of a running home never re-welcomes.
 
@@ -172,9 +175,9 @@ context every session from then on.
 
 If `COLLISION="yes"`, note this for the Step 9 status block so the user knows the manual was appended below their existing `AGENTS.md`. Their instructions and the agent's coexist in one file that every harness reads, and the `.claude/CLAUDE.md` bridge still pulls in the identity stack for Claude Code.
 
-Write a `.gitignore` so the home dir is safe to track in git out of the box. **Collision-aware**: if one already exists, don't overwrite — but append every template rule it lacks (`.claude/settings.local.json` holds local config, `.state/*` ignores the secrets dir + runtime tokens + logs while **tracking the `knowledge.json` compile cursor and the `version.json` template baseline**, `reports/captures/` keeps binary captures out of history, `.obsidian/workspace.json` churns on every Obsidian pane move). The first two must be gitignored or the user will leak secrets (`.state/secrets/` lives under `.state/*`) / churn on every agent run; the rest keep the working tree clean.
+Write a `.gitignore` so the home dir is safe to track in git out of the box. **Collision-aware**: if one already exists, don't overwrite — but append every template rule it lacks (`.claude/settings.local.json` holds local config, `.state/*` ignores the secrets dir + runtime tokens + logs + caches while **tracking the `knowledge.json` compile cursor, the `version.json` template baseline, the `cadence.json` and `review.json` watermarks, and the `ledger/` (without its `*.lock` files)**, `reports/captures/` keeps binary captures out of history, `.obsidian/workspace.json` churns on every Obsidian pane move). The first two must be gitignored or the user will leak secrets (`.state/secrets/` lives under `.state/*`) / churn on every agent run; the rest keep the working tree clean.
 
-Two records inside `.state/` must survive a clone or restore, so we un-ignore them while keeping the rest (tokens, logs) ignored: the compile cursor (`.state/knowledge.json`) is the *only* record of what's been ingested — rolled back (iCloud, restore, fresh clone), the next blind compile re-ingests everything and corrupts memory; the template baseline (`.state/version.json`) records which plugin version this home's scaffolded files are reconciled to — lost, upgrade-tracking resets to onboarding and the "you're behind" signal breaks.
+Records inside `.state/` must survive a clone or restore, so we un-ignore them while keeping the rest (tokens, logs, caches, live state) ignored. The two that matter most: the compile cursor (`.state/knowledge.json`) is the *only* record of what's been ingested — rolled back (iCloud, restore, fresh clone), the next blind compile re-ingests everything and corrupts memory; the template baseline (`.state/version.json`) records which plugin version this home's scaffolded files are reconciled to — lost, upgrade-tracking resets to onboarding and the "you're behind" signal breaks.
 
 ```bash
 bun "$PLUGIN_ROOT/skills/init/scripts/home-baseline.ts" --home "$HOME_DIR" --write

@@ -115,6 +115,26 @@ describe('home-baseline gitignore', () => {
     expect(ignored(home, '.state/secrets/.env')).toBe(true);
   });
 
+  test('tracks the watermarks and the ledger, but not its locks or the caches, in a home on the old rules', () => {
+    const home = scratchHome({ gitignore: '.state/*\n!.state/knowledge.json\n!.state/version.json\n' });
+    const { added } = run(home, ['--write']).gitignore;
+    expect(added.filter((rule: string) => rule.includes('.state'))).toEqual([
+      '!.state/cadence.json',
+      '!.state/review.json',
+      '!.state/ledger/',
+      '.state/ledger/*.lock',
+      '.state/ledger/*.tmp'
+    ]);
+    expect(ignored(home, '.state/cadence.json')).toBe(false);
+    expect(ignored(home, '.state/review.json')).toBe(false);
+    expect(ignored(home, '.state/ledger/proposals.json')).toBe(false);
+    expect(ignored(home, '.state/ledger/proposals.json.lock')).toBe(true);
+    expect(ignored(home, '.state/ledger/jobs.json.123.0f1e.tmp'), "a dead write's temp file").toBe(true);
+    expect(ignored(home, '.state/cache/lint.md')).toBe(true);
+    expect(ignored(home, '.state/live/sync.lock')).toBe(true);
+    expect(ignored(home, '.state/secrets/.env')).toBe(true);
+  });
+
   test('keeps CRLF line endings', () => {
     const home = scratchHome({ gitignore: 'build/\r\n.state/\r\n' });
     run(home, ['--write']);

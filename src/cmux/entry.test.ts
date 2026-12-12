@@ -175,7 +175,7 @@ test('the entry carries the home as a file URL for the Finder button', () => {
 
 test('a home with no heartbeat, or none in cmux, has no place for the buttons', () => {
   expect(homeEntry(SCOUT_HOME, SCOUT, SCOUT_STATE).heartbeat).toBeNull();
-  const elsewhere = { ...NOVA_STATE, heartbeat: { owner: 's', everyMinutes: 55, places: [] } };
+  const elsewhere = { ...NOVA_STATE, heartbeat: { token: 's', session: 's', title: 's', since: '', beatAt: '', every: 55 } };
   expect(homeEntry(NOVA_HOME, NOVA, elsewhere).heartbeat).toBeNull();
 });
 

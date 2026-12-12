@@ -1,7 +1,7 @@
 import { FILES, PLUGIN_VERSION } from '@/config';
 import { todayDate } from '@/shared/date';
 import { isRecord } from '@/shared/json-block';
-import { writeJsonAtomic } from '@/shared/utils';
+import { updateJson } from '@/shared/update-json';
 import { readFileSync } from 'node:fs';
 
 export const OUTCOMES = ['acted', 'snoozed'] as const;
@@ -29,18 +29,19 @@ const entriesOf = <T>(data: unknown, keep: (item: unknown) => item is T): Record
     ? Object.fromEntries(Object.entries(data).filter((entry): entry is [string, T] => keep(entry[1])))
     : {};
 
+const parseLedger = (data: unknown): NoticeLedger => {
+  const root = isRecord(data) ? data : {};
+  const row = isRecord(root.row) ? root.row : {};
+  return {
+    streaks: entriesOf(root.streaks, isStreak),
+    snoozedThrough: entriesOf(root.snoozedThrough, isLocalDate),
+    ...(typeof row.version === 'string' && isLocalDate(row.date) ? { row: { version: row.version, date: row.date } } : {})
+  };
+};
+
 export const readLedger = (): NoticeLedger => {
   try {
-    const data: unknown = JSON.parse(readFileSync(FILES.NOTICES, 'utf-8'));
-    const root = isRecord(data) ? data : {};
-    const row = isRecord(root.row) ? root.row : {};
-    return {
-      streaks: entriesOf(root.streaks, isStreak),
-      snoozedThrough: entriesOf(root.snoozedThrough, isLocalDate),
-      ...(typeof row.version === 'string' && isLocalDate(row.date)
-        ? { row: { version: row.version, date: row.date } }
-        : {})
-    };
+    return parseLedger(JSON.parse(readFileSync(FILES.NOTICES, 'utf-8')));
   } catch {
     return { streaks: {}, snoozedThrough: {} };
   }
@@ -49,21 +50,23 @@ export const readLedger = (): NoticeLedger => {
 /**
  * Acting resets the streak and lifts a snooze; snoozing hides the notice for the rest of today.
  */
-export const recordOutcome = (id: string, outcome: (typeof OUTCOMES)[number]): NoticeLedger => {
-  const ledger = readLedger();
-  const isActed = outcome === 'acted';
-  const otherSnoozes = Object.fromEntries(Object.entries(ledger.snoozedThrough).filter(([key]) => key !== id));
-  const next: NoticeLedger = {
-    ...ledger,
-    streaks: { ...ledger.streaks, [id]: isActed ? 0 : (ledger.streaks[id] ?? 0) + 1 },
-    snoozedThrough: isActed ? otherSnoozes : { ...otherSnoozes, [id]: todayDate() }
-  };
-  writeJsonAtomic(FILES.NOTICES, next);
-  return next;
-};
+export const recordOutcome = (id: string, outcome: (typeof OUTCOMES)[number]): NoticeLedger =>
+  updateJson(FILES.NOTICES, parseLedger, (ledger) => {
+    const isActed = outcome === 'acted';
+    const otherSnoozes = Object.fromEntries(Object.entries(ledger.snoozedThrough).filter(([key]) => key !== id));
+    const next: NoticeLedger = {
+      ...ledger,
+      streaks: { ...ledger.streaks, [id]: isActed ? 0 : (ledger.streaks[id] ?? 0) + 1 },
+      snoozedThrough: isActed ? otherSnoozes : { ...otherSnoozes, [id]: todayDate() }
+    };
+    return { next, result: next };
+  });
 
 /**
  * Records that the prompt row is drawing notices, which lets the terminal banner leave them to it.
  */
 export const stampRow = (): void =>
-  writeJsonAtomic(FILES.NOTICES, { ...readLedger(), row: { version: PLUGIN_VERSION, date: todayDate() } });
+  updateJson(FILES.NOTICES, parseLedger, (ledger) => ({
+    next: { ...ledger, row: { version: PLUGIN_VERSION, date: todayDate() } },
+    result: undefined
+  }));

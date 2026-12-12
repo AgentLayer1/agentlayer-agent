@@ -2,16 +2,19 @@
  * The CLI's `statusline`: Claude Code's or Antigravity's status-line JSON in on stdin, the rendered rows out.
  * Runs on every render tick, so it stays clear of the home resolution and settings walk the
  * rest of the CLI does: the folder comes from the payload, the emoji from the launch
- * directory's IDENTITY.md, the branch from one bounded git call, and the palette from Claude
- * Code's theme setting (three small file reads, plus one `defaults` call when it is `auto`).
+ * directory's IDENTITY.md, the branch from one bounded git call, the palette from Claude Code's
+ * theme setting and the heartbeat from its view (small file reads, plus one `defaults` call when
+ * the theme is `auto`).
  * Never fails the host: a payload it cannot read renders nothing and exits 0.
  */
-import { renderStatusLine, type StatusLinePayload } from '@/statusline/render';
+import { renderStatusLine, type StatusLineHeartbeat, type StatusLinePayload } from '@/statusline/render';
 import { statusLineSetting } from '@/statusline/setting';
 import { terminalTheme } from '@/statusline/theme';
+import { dataDirOf } from '@/shared/naming';
 import { emojiIn } from '@/shared/persona';
 import { readText } from '@/shared/text';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const GIT_TIMEOUT_MS = 1000;
@@ -38,6 +41,35 @@ const identityEmoji = (dir: string | undefined): string | undefined => {
     return emojiIn(readText(resolve(dir, 'IDENTITY.md'))) || undefined;
   } catch {
     return undefined;
+  }
+};
+
+const strings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+
+/**
+ * The home's heartbeat view as far as the status line reads it, one small file read; null outside a home or when the
+ * file is missing or doesn't read.
+ */
+export const readHeartbeat = (dir: string | undefined): StatusLineHeartbeat | null => {
+  if (!dir) {
+    return null;
+  }
+  try {
+    const data: unknown = JSON.parse(readFileSync(resolve(dataDirOf(dir), 'cache', 'heartbeat.json'), 'utf-8'));
+    if (typeof data !== 'object' || data === null || typeof Reflect.get(data, 'tickedAt') !== 'string') {
+      return null;
+    }
+    const runner: unknown = Reflect.get(data, 'runner');
+    const offAt: unknown = Reflect.get(data, 'offAt');
+    return {
+      tickedAt: String(Reflect.get(data, 'tickedAt')),
+      runner: typeof runner === 'object' && runner !== null ? { live: Reflect.get(runner, 'live') === true } : null,
+      ...(typeof offAt === 'string' ? { offAt } : {}),
+      waiting: strings(Reflect.get(data, 'waiting'))
+    };
+  } catch {
+    return null;
   }
 };
 
@@ -70,7 +102,8 @@ export const runStatusLine = async (args: string[], cliPath: string): Promise<vo
     renderStatusLine(payload, {
       branch: dir ? currentBranch(dir) : '',
       emoji: identityEmoji(projectDir),
-      theme: terminalTheme(projectDir)
+      theme: terminalTheme(projectDir),
+      heartbeat: readHeartbeat(projectDir)
     })
   );
 };

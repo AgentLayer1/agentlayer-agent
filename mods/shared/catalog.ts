@@ -136,8 +136,8 @@ export const HEARTBEAT_FEATURE = {
   id: 'heartbeat',
   title: 'Proposals and the heartbeat',
   summary:
-    'Start, put off or dismiss what the agent surfaced (its proposals and notes), and make one long session the heartbeat that keeps them coming, with no model turn for either.',
-  where: 'slash commands · the heartbeat wakes on its own clock',
+    "Start, put off or dismiss what the agent surfaced (its proposals and notes), and make one tab the heartbeat's runner, which spawns its model work as background agents and guards them, with no model turn for either.",
+  where: 'slash commands · one line above the prompt in the runner tab',
   commands: [
     {
       name: 'message',
@@ -148,21 +148,11 @@ export const HEARTBEAT_FEATURE = {
     {
       name: 'heartbeat',
       description:
-        "Make this session the heartbeat: it runs the home's responsibilities now, then every 55m unless set (in the heartbeat itself, it shows its status); or off, now, scout (one scouting run for notes), status; or responsibilities, a pane of what it runs (any session; a name opens one, run|pause|resume one)",
-      argumentHint: '[15m | 2h | off | now | scout | status | responsibilities [name | run|pause|resume <name>]]',
+        "Make this tab the heartbeat's runner (in the runner, its status), at an interval when one is given (55m unless set); off releases it; now wakes the heartbeat, scout asks for one scouting run, and run, pause or resume <job> acts on one job, from any tab",
+      argumentHint: '[15m | 2h | off | now | scout | run <job> | pause <job> | resume <job>]',
       immediate: true
     }
   ],
-  tools: []
-} as const satisfies ModFeature;
-
-export const RESPONSIBILITIES_FEATURE = {
-  id: 'responsibilities',
-  title: 'Responsibilities',
-  summary:
-    'See every ongoing job the heartbeat runs in a side pane: where each stands, what it owns, its last runs; run, pause or resume one, with no model turn.',
-  where: '/heartbeat responsibilities · a pane beside the chat, in any session',
-  commands: [],
   tools: []
 } as const satisfies ModFeature;
 
@@ -203,7 +193,6 @@ export const MOD_FEATURES: readonly ModFeature[] = [
   NOTICES_FEATURE,
   QUEUE_FEATURE,
   HEARTBEAT_FEATURE,
-  RESPONSIBILITIES_FEATURE,
   LIVE_FEATURE,
   SETUP_FEATURE,
   AGENTS_FEATURE,

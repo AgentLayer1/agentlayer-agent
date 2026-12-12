@@ -1,8 +1,7 @@
-import { readState, writeState } from '@/responsibilities/ledger';
+import { kindOf } from '@/responsibilities/kinds';
 import { layerFiles, merge, teamApproval, type Roots } from '@/responsibilities/load';
-import { RUN_STATE, TERM, termOf } from '@/responsibilities/rules';
+import { TERM, termOf } from '@/responsibilities/rules';
 import {
-  HANDLER,
   isRunnable,
   LAYER,
   NAME_PATTERN,
@@ -104,14 +103,6 @@ const overdueProblem = (agreement: Agreement, now: Date): string | null =>
     ? `review: ${agreement.review ?? ''} is over a week past; set a new review date to switch it on`
     : null;
 
-// What a pause asked of the operator is answered once they switch the job back on, its line with it.
-const clearNeeds = (name: string): void => {
-  const { needs, lastLine, ...state } = readState(name);
-  if (needs !== undefined) {
-    writeState(name, { ...state, state: RUN_STATE.idle, ...(lastLine !== undefined && lastLine !== needs ? { lastLine } : {}) });
-  }
-};
-
 /**
  * Creates or changes a responsibility's file in the home, the only layer the home owns. The change is merged with the
  * other layers and validated before anything is written, so an edit that would leave the responsibility invalid, or move
@@ -151,7 +142,7 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
     return { ok: false, errors: after.errors };
   }
   const problems = [
-    moveProblem(statusOf(before), after.agreement.status, change.short === true || after.agreement.handler === HANDLER.card),
+    moveProblem(statusOf(before), after.agreement.status, change.short === true || kindOf(after.agreement).postsCard),
     // A job with an end is a short one, on every write, not only the one that made it.
     change.short || after.agreement.until !== undefined ? shortProblem(after, now) : null,
     overdueProblem(after.agreement, now)
@@ -160,13 +151,6 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
     return { ok: false, errors: problems };
   }
   writeFileAtomic(path, render(fields, home.body));
-  if (statusOf(before) === paused && isRunnable(after.agreement)) {
-    clearNeeds(name);
-  }
-  // Back in pilot after running before: its next run reaches the operator again, whatever it finds.
-  if (statusOf(before) !== null && statusOf(before) !== pilot && after.agreement.status === pilot) {
-    writeState(name, { ...readState(name), pilotSince: now.toISOString() });
-  }
   return { ok: true, path, loaded: after, created: current === undefined };
 };
 

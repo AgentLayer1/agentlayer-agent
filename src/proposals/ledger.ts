@@ -1,6 +1,7 @@
 import { FILES } from '@/config';
 import { isRecord } from '@/shared/json-block';
-import { jsonProblem, writeJsonChecked } from '@/shared/utils';
+import { updateJson, type JsonUpdate } from '@/shared/update-json';
+import { jsonProblem } from '@/shared/utils';
 import { readFileSync } from 'node:fs';
 
 // Retired: the agent withdrew it, taken up by a session already, or no longer true.
@@ -140,4 +141,8 @@ export const readProposalLedger = (): ProposalLedger => {
  */
 export const ledgerProblem = (): string => jsonProblem(FILES.PROPOSALS);
 
-export const writeProposalLedger = (ledger: ProposalLedger): void => writeJsonChecked(FILES.PROPOSALS, ledger);
+/**
+ * Changes the deck under its lock: `change` gets the deck as it is now, and every decision against it is made there.
+ */
+export const updateProposals = <R>(change: (ledger: ProposalLedger) => JsonUpdate<ProposalLedger, R>): R =>
+  updateJson(FILES.PROPOSALS, parseLedger, change);

@@ -1,22 +1,13 @@
-import { atom, update } from 'claude-code';
 import type { EngineInterface } from 'claude-code';
 
+import { expandHome } from '../manuals/repo';
 import { cliArgv, cliError } from '../shared/cli';
-import type { HeartbeatEvent } from '../types';
-import { logged, MINUTE_MS, workspaceTitles } from './beat';
+import { workspaceTitles } from './beat';
 
 const CMUX_BIN = '/Applications/cmux.app/Contents/Resources/bin/cmux';
 const CMUX_TIMEOUT_MS = 5000;
-// The tasks brief lists the sessions (its own 30-second bound) and reads every task, past the engine's 30-second default.
+// A runner's tick lists the sessions (its own 30-second bound) and reads every task, past the engine's 30-second default.
 const CLI_TIMEOUT_MS = 2 * 60_000;
-
-// The heartbeat's band log lives in its session state. The engine reads an atom only through a handle declared in the
-// file that reads it, so each file of the heartbeat names the same atom itself.
-const beat = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, { owner: '' });
-
-// macOS runs timers in the brief wakes of a sleeping machine, and a run started in one dies mid-response when the
-// machine sleeps again. A wait that ends on time is the sign the machine stayed awake.
-export const SETTLE_MS = 2 * MINUTE_MS;
 
 // The session root, not its cwd: a shell `cd` in a turn moves the cwd out of the home.
 export async function runCli($: EngineInterface, args: readonly string[], stdin?: string): Promise<string> {
@@ -31,13 +22,21 @@ export async function runCli($: EngineInterface, args: readonly string[], stdin?
   return stdout;
 }
 
-/** One event on the heartbeat's band, folded with the ones before it. */
-export async function note($: EngineInterface, event: HeartbeatEvent): Promise<void> {
-  await update($, beat, (current) => ({ ...current, log: logged(current.log ?? [], event) }));
-}
-
 /** The titles of the cmux workspaces open now, across every agent on the machine; none without cmux. */
 export async function workspacesNow($: EngineInterface): Promise<string[]> {
   const listed = await $.process.run([CMUX_BIN, 'workspace', 'list'], { timeoutMs: CMUX_TIMEOUT_MS }).catch(() => null);
   return listed?.exitCode === 0 ? workspaceTitles(listed.stdout) : [];
+}
+
+/** Every folder the session can see: its root, and the directories the settings grant it, merged over every source. */
+export async function foldersNow($: EngineInterface): Promise<string[]> {
+  const [root, home, settings] = await Promise.all([
+    $.session.root(),
+    $.env.get('HOME'),
+    $.settings.read().catch((): Readonly<Record<string, unknown>> => ({}))
+  ]);
+  const permissions: unknown = settings.permissions;
+  const granted: unknown = typeof permissions === 'object' && permissions !== null ? Reflect.get(permissions, 'additionalDirectories') : undefined;
+  const listed = Array.isArray(granted) ? granted.filter((entry): entry is string => typeof entry === 'string') : [];
+  return [...new Set([root, ...listed.map((entry) => expandHome(entry, home))])];
 }

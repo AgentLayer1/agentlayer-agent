@@ -1,9 +1,10 @@
 import type { CardBadge, HostSection, SectionCard } from 'cmux-custom-manager/sections';
+import { HEALTH, SIDEBAR_MARK } from '../../../mods/heartbeat/contract';
 import { isShown } from '../../messages/choices';
 import { SCHEMA, type HomeEntry, type NoteItem, type ProposalItem } from './data';
 import { clock, dayTitle } from './days';
 import { isoDay } from './due';
-import { heartbeatRoute, heartbeatWaiting } from './heartbeat';
+import { shownHealth, typingTarget } from './heartbeat';
 import type { WorkHint } from './placement';
 import { openSession, placeSession } from './session';
 import { ACCENT, nowMs, ORANGE, PINK, PURPLE, when } from './style';
@@ -100,10 +101,12 @@ const lookOf = (message: Message) => {
   };
 };
 
-/** A card's button: the command it types into the agent's heartbeat, worked out at the tap, in the agent's colour. */
+/** A card's button: the command it types into one of the agent's tabs, worked out at the tap, in the agent's colour. */
 export interface TypedButton {
   label: string;
   command: () => string;
+  /** The same, as the CLI's verb and arguments, which the button copies when no tab can take it. */
+  cli: () => string;
   /** The card's main action, its label in the colour; the rest stay quiet. */
   main?: boolean;
 }
@@ -116,51 +119,41 @@ export interface TappedButton {
 }
 
 /**
- * A card's buttons, each typing its command into the agent's heartbeat; with no heartbeat to reach, the hint, or nothing
- * when `hint` is off. `lead` heads the row whether a heartbeat can be reached or not.
+ * A card's buttons, each typing its command where `typingTarget` finds a tab at the tap: the runner's, else an idle
+ * Claude session in the home. The typed command ends with the sidebar's mark, so the mod runs it even after a draft
+ * and never takes prose ending in one for it. With neither, the tap copies the CLI's equivalent and says so under the
+ * row. `lead` heads the row.
  */
 export const heartbeatActions = (
   entry: HomeEntry,
   buttons: readonly TypedButton[],
-  { hint = true, lead = [] }: { hint?: boolean; lead?: readonly TappedButton[] } = {}
+  { lead = [] }: { lead?: readonly TappedButton[] } = {}
 ) => {
-  const route = computed(() => heartbeatRoute(entry.heartbeat));
-  const waiting = computed(() => heartbeatWaiting(route()));
-  const type = (command: string) => {
-    const target = route();
-    if (target && !waiting()) {
+  const [handed, setHanded] = signal('');
+  const act = (button: TypedButton) => () => {
+    const target = typingTarget(entry);
+    if (target) {
+      setHanded('');
       cmux('surface.send_text', {
         surface_id: target.surfaceId,
         workspace_id: target.workspaceId,
-        text: `${command}\n`
+        text: `${button.command()} ${SIDEBAR_MARK}\n`
       });
+      return;
     }
+    const command = `${entry.cli} ${button.cli()}`;
+    setHanded(`No ${entry.name} session is free to take it; run it in a terminal${clipboard.write(command) ? ' (copied)' : ''}: ${command}`);
   };
   return [
+    HStack({ spacing: 4 }, [
+      ...lead.map((button) => choiceButton(button.label, button.onTap, button.tint)),
+      ...buttons.map((button) => choiceButton(button.label, act(button), entry.colors?.primary ?? PURPLE, button.main === true)),
+      Spacer({ minLength: 0 })
+    ]).paddingTop(3),
     when(
-      () => waiting(),
+      () => handed() !== '',
       () =>
-        Text(`${entry.name}’s heartbeat is waiting on you in its tab; answer it there first.`)
-          .font(10)
-          .color('tertiary')
-          .paddingTop(3)
-    ),
-    // Keyed by what the row holds, so it rebuilds when the heartbeat comes or goes.
-    ForEach(
-      { items: () => (route() !== null && !waiting() ? ['typed'] : lead.length > 0 ? ['lead'] : []), key: (row) => row },
-      (row) =>
-        HStack({ spacing: 4 }, [
-          ...lead.map((button) => choiceButton(button.label, button.onTap, button.tint)),
-          ...(row() === 'typed'
-            ? buttons.map((button) => choiceButton(button.label, () => type(button.command()), entry.colors?.primary ?? PURPLE, button.main === true))
-            : []),
-          Spacer({ minLength: 0 })
-        ]).paddingTop(3)
-    ),
-    when(
-      () => hint && route() === null,
-      () =>
-        Text(`Run /heartbeat in one of ${entry.name}’s sessions to act on these here.`)
+        Text(handed)
           .font(10)
           .color('tertiary')
           .paddingTop(3)
@@ -175,7 +168,7 @@ const card = ({ entry, message }: Placed): SectionCard => {
   // fits the work, else the focused one, never another agent's.
   const start = () => {
     const target = placeSession(entry, hint, 'selected');
-    return `/message start ${item.id}${target.kind === 'workspace' ? ` --workspace=${target.id}` : ''}`;
+    return `start ${item.id}${target.kind === 'workspace' ? ` --workspace=${target.id}` : ''}`;
   };
   return {
     key: `${entry.home}#${item.id}`,
@@ -185,9 +178,9 @@ const card = ({ entry, message }: Placed): SectionCard => {
       VStack({ spacing: 5, alignment: 'leading' }, [
         ...details(),
         ...heartbeatActions(entry, [
-          { label: 'Start', command: start, main: true },
-          { label: 'Later', command: () => `/message later ${item.id}` },
-          { label: 'Dismiss', command: () => `/message dismiss ${item.id}` }
+          { label: 'Start', command: () => `/message ${start()}`, cli: () => `messages decide ${start()}`, main: true },
+          { label: 'Later', command: () => `/message later ${item.id}`, cli: () => `messages decide later ${item.id}` },
+          { label: 'Dismiss', command: () => `/message dismiss ${item.id}`, cli: () => `messages decide dismiss ${item.id}` }
         ])
       ])
   };
@@ -196,7 +189,7 @@ const card = ({ entry, message }: Placed): SectionCard => {
 const heartbeatBody = (entry: HomeEntry) =>
   VStack({ spacing: 5, alignment: 'leading' }, [
     Text(
-      `Opens a session in ${entry.name}’s home that keeps the home’s responsibilities running. It wakes now, then every 55 minutes while the home’s other sessions are active: it refreshes the brain when changes build up (at least every 6 hours), proposes the tasks that are due, and scouts for up to three notes a day.`
+      `Opens a session in ${entry.name}’s home that keeps the home’s responsibilities running. It wakes now, then every ${entry.heartbeatState.every} minutes while the home’s other sessions are active: it refreshes the brain when changes build up (at least every 6 hours), proposes the tasks that are due, and scouts for up to three notes a day.`
     )
       .font(11)
       .color('secondary'),
@@ -217,20 +210,21 @@ const newestFirst = (a: Placed, b: Placed) => Date.parse(b.message.item.at) - Da
 /**
  * The Manager's INBOX: the messages the agents surfaced on their own, proposals and notes alike, newest first, those
  * put off with Later hidden until their time. It shows the agent `scope` names, or every joined agent when it names
- * none. Messages a reachable heartbeat can decide come first; each agent without one follows as a card that starts its
- * heartbeat, then its messages. A button types `/message <choice> <id>` into that agent's heartbeat.
+ * none. Each agent whose heartbeat isn't live leads with a card that starts it; its messages sort with the rest, since a
+ * button acts without the heartbeat: it types `/message <choice> <id>` into one of that agent's tabs, or copies the CLI's
+ * command (see `heartbeatActions`).
  */
 export const messagesSection = (scope: () => string | undefined): HostSection => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
-  // The list is rebuilt when the minute, the scope or the set of reachable heartbeats changes, never on a clock tick.
+  // The list is rebuilt when the minute, the scope or the set of live heartbeats changes, never on a clock tick.
   const minute = computed(() => Math.floor(nowMs() / 60_000) * 60_000);
   const inScope = computed(() => {
     const home = scope();
     return home ? entries.filter((entry) => entry.home === home) : entries;
   });
-  const reachable = computed(() =>
+  const live = computed(() =>
     entries
-      .filter((entry) => heartbeatRoute(entry.heartbeat) !== null)
+      .filter((entry) => shownHealth(entry) === HEALTH.live)
       .map((entry) => entry.home)
       .join('\n')
   );
@@ -243,16 +237,15 @@ export const messagesSection = (scope: () => string | undefined): HostSection =>
       .map((message) => ({ entry, message }));
   const cards = computed(() => {
     const now = minute();
-    const live = new Set(reachable().split('\n'));
+    const running = new Set(live().split('\n'));
     return [
       ...inScope()
-        .filter((entry) => live.has(entry.home))
+        .filter((entry) => !running.has(entry.home))
+        .map(heartbeatCard),
+      ...inScope()
         .flatMap((entry) => waiting(entry, now))
         .toSorted(newestFirst)
-        .map(card),
-      ...inScope()
-        .filter((entry) => !live.has(entry.home))
-        .flatMap((entry) => [heartbeatCard(entry), ...waiting(entry, now).toSorted(newestFirst).map(card)])
+        .map(card)
     ];
   });
   return {

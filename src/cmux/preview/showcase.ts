@@ -5,13 +5,13 @@
  * groups and workspaces both come from AGENTS, so the two sides of a screenshot tell one story.
  */
 import { join } from 'node:path';
-import type { Heartbeat } from '@/heartbeat/ledger';
+import type { RunnerFile } from '@/heartbeat/view';
 import type { ProposalLedger } from '@/proposals/ledger';
 import type { HomeState } from '../entry';
 import { parseGoals } from '@/work/goals';
 import { DEFAULT_AGENT_COLORS } from '@/shared/persona';
-import { WORK_SCHEMA, type Work } from '@/work/model';
-import { changed, closed, NOVA_GOALS, NOVA_HOME, NOVA_RESPONSIBILITIES, NOW, project, proposal, report, SCOUT_HOME, task } from './fixture';
+import { type Work } from '@/work/model';
+import { changed, closed, liveViewOf, NOVA_GOALS, NOVA_HOME, NOVA_RESPONSIBILITIES, NOW, project, proposal, report, SCOUT_HOME, task } from './fixture';
 
 export const OPPI_HOME = join('/Users', 'ada', 'Documents', 'Agents', 'Oppi');
 
@@ -347,7 +347,6 @@ const pin = (title: string, icon: string, ...path: string[]) => ({ title, icon, 
  * reports across four days, pins, and goals set for this week.
  */
 export const SHOWCASE_OPPI: Work = {
-  schema: WORK_SCHEMA,
   agent: { name: 'Oppi', emoji: agentNamed('Oppi').emoji, colors: DEFAULT_AGENT_COLORS },
   roadmap: 'roadmap.html',
   projects: [
@@ -405,7 +404,6 @@ export const SHOWCASE_OPPI: Work = {
 };
 
 const quietHome = (name: string, projects: Work['projects'], tasks: Work['tasks']): Work => ({
-  schema: WORK_SCHEMA,
   agent: { name, emoji: agentNamed(name).emoji, colors: { primary: '#2F7FC1', accent: '#E0664A' } },
   roadmap: '',
   projects,
@@ -466,10 +464,14 @@ const SHOWCASE_OPPI_LEDGER: ProposalLedger = {
   ]
 };
 
-const SHOWCASE_OPPI_HEARTBEAT: Heartbeat = {
-  owner: 'oppi-heartbeat',
-  everyMinutes: 55,
-  places: [{ adapter: 'cmux', surfaceId: 'w-oppi-morning-brief-surface', workspaceId: 'w-oppi' }]
+const SHOWCASE_OPPI_HEARTBEAT: RunnerFile = {
+  token: 'oppi-heartbeat',
+  session: 'oppi-heartbeat-session',
+  title: 'oppi-heartbeat',
+  since: '2026-11-09T08:00:00Z',
+  beatAt: '2026-11-09T09:59:00Z',
+  every: 55,
+  place: { cmux: { surfaceId: 'w-oppi-morning-brief-surface', workspaceId: 'w-oppi' } }
 };
 
 export const SHOWCASE_OPPI_STATE: Partial<HomeState> = {
@@ -505,13 +507,18 @@ const SHOWCASE_NOVA_LEDGER: ProposalLedger = {
   ]
 };
 
-const SHOWCASE_NOVA_HEARTBEAT: Heartbeat = {
-  owner: 'nova-heartbeat',
-  everyMinutes: 55,
-  places: [{ adapter: 'cmux', surfaceId: 'w-nova-month-end-surface', workspaceId: 'w-nova' }]
+const SHOWCASE_NOVA_HEARTBEAT: RunnerFile = {
+  token: 'nova-heartbeat',
+  session: 'nova-heartbeat-session',
+  title: 'nova-heartbeat',
+  since: '2026-11-09T08:00:00Z',
+  beatAt: '2026-11-09T09:59:00Z',
+  every: 55,
+  place: { cmux: { surfaceId: 'w-nova-month-end-surface', workspaceId: 'w-nova' } }
 };
 
 export const SHOWCASE_NOVA_STATE: Partial<HomeState> = {
   proposals: SHOWCASE_NOVA_LEDGER,
-  heartbeat: SHOWCASE_NOVA_HEARTBEAT
+  heartbeat: SHOWCASE_NOVA_HEARTBEAT,
+  view: liveViewOf(SHOWCASE_NOVA_HEARTBEAT)
 };

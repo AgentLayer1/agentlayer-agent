@@ -1,6 +1,7 @@
 import { FILES } from '@/config';
 import { isRecord } from '@/shared/json-block';
-import { jsonProblem, writeJsonChecked } from '@/shared/utils';
+import { updateJson, type JsonUpdate } from '@/shared/update-json';
+import { jsonProblem } from '@/shared/utils';
 import { readFileSync } from 'node:fs';
 
 const STATES = ['waiting', 'started', 'dismissed'] as const;
@@ -116,4 +117,8 @@ export const readNotes = (): NoteLedger => {
  */
 export const notesProblem = (): string => jsonProblem(FILES.NOTES);
 
-export const writeNotes = (ledger: NoteLedger): void => writeJsonChecked(FILES.NOTES, ledger);
+/**
+ * Changes the notes under their lock: `change` gets the ledger as it is now, and every decision against it is made there.
+ */
+export const updateNotes = <R>(change: (ledger: NoteLedger) => JsonUpdate<NoteLedger, R>): R =>
+  updateJson(FILES.NOTES, parseNotes, change);

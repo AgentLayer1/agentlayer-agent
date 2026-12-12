@@ -71,10 +71,14 @@ const isUnreadable = (path: string): boolean => {
 };
 
 /**
+ * What a JSON file that won't parse as an object is told: fix it or remove it.
+ */
+export const invalidJson = (path: string): string => `${path} is not valid JSON; fix or remove it, then try again.`;
+
+/**
  * What's wrong with a JSON file that should hold an object, or '' when it reads or is missing (which reads as empty).
  */
-export const jsonProblem = (path: string): string =>
-  isUnreadable(path) ? `${path} is not valid JSON; fix or remove it, then try again.` : '';
+export const jsonProblem = (path: string): string => (isUnreadable(path) ? invalidJson(path) : '');
 
 /**
  * Replaces a JSON file, unless it won't parse: that one is left for the operator rather than written over.

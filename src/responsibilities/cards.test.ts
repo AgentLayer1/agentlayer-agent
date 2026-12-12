@@ -4,7 +4,6 @@ import { FOLDERS } from '@/config';
 import { readProposalLedger } from '@/proposals/ledger';
 import { postRoutineCard, routineCard } from '@/responsibilities/cards';
 import { loadAll } from '@/responsibilities/load';
-import { runnerAgents } from '@/responsibilities/runner';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
 
 const CARD_JOB: Fields = {
@@ -44,11 +43,6 @@ describe('a card job', () => {
     expect(postRoutineCard(agreement, MONDAY)).toStartWith('quiet:');
     const posted = readProposalLedger().proposals.filter((proposal) => proposal.source === 'routine:weekly-goals:2026-12-14');
     expect(posted.map((proposal) => proposal.responsibility)).toEqual(['weekly-goals']);
-  });
-
-  test('runs no agent: the runner registers none for it', () => {
-    const loaded = [validate('weekly-goals', CARD_JOB, 'x', [])];
-    expect(runnerAgents(loaded, 'agentlayer', new Set(), '2026-12-14')).toEqual([]);
   });
 });
 

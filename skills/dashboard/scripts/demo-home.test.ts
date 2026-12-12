@@ -20,6 +20,10 @@ describe('demo-home', () => {
     expect(html).toContain('Billing dual-write reconciliation report');
     expect(html).toContain('data-stale-hours="876000"');
     expect(html).toContain('/home/alex/agent-acme');
+    expect(html, 'the Heartbeats page draws from its embedded view, with no .state beside the published page').toContain(
+      'Off · no heartbeat has ticked in this home'
+    );
+    expect(html).toContain('<script type="application/json" id="heartbeat-data">');
     expect(html.includes(homedir())).toBe(false);
     expect(html.includes(tmpdir())).toBe(false);
     expect(html.includes(encodeURIComponent(tmpdir()))).toBe(false);

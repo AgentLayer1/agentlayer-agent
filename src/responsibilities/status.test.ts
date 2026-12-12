@@ -3,13 +3,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { FOLDERS } from '@/config';
+import { EMPTY_BOOK } from '@/responsibilities/ledger';
 import { gatherCards } from '@/responsibilities/status';
 
 const base = mkdtempSync(join(tmpdir(), 'responsibility-status-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 const scoutLine = (): string | undefined =>
-  gatherCards({ home: join(base, 'home'), plugins: [], builtin: resolve(FOLDERS.ROOT, 'responsibilities') }, new Date(), join(base, 'state')).find(
+  gatherCards({ home: join(base, 'home'), plugins: [], builtin: resolve(FOLDERS.ROOT, 'responsibilities') }, new Date(), EMPTY_BOOK).find(
     (card) => card.name === 'scout'
   )?.line;
 

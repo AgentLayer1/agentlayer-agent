@@ -49,6 +49,7 @@ export const mount = (script: string, data: Record<string, unknown> = {}) => {
   const nodes = new Map<string, SceneNode>();
   const scene = { root: '' };
   const actions: HostAction[] = [];
+  const copied: string[] = [];
   const apply = (op: Op) => {
     const node = nodes.get(op.id);
     switch (op.op) {
@@ -80,7 +81,7 @@ export const mount = (script: string, data: Record<string, unknown> = {}) => {
     __host_applyOps: (json: string) => (JSON.parse(json) as Op[]).forEach(apply),
     __host_action: (json: string) => actions.push(JSON.parse(json) as HostAction),
     __host_log: () => {},
-    __host_clipboardWrite: () => false
+    __host_clipboardWrite: (text: string) => copied.push(text) > 0
   });
   runInContext(readFileSync(RUNTIME, 'utf8'), context);
   const setData = (next: Record<string, unknown>) =>
@@ -125,5 +126,5 @@ export const mount = (script: string, data: Record<string, unknown> = {}) => {
    */
   const propsOf = (text: string): Record<string, unknown> | undefined =>
     nodes.get(walk(scene.root).find((id) => nodes.get(id)?.props.text === text) ?? '')?.props;
-  return { visibleTexts, tap, type, setData, actions, propsOf };
+  return { visibleTexts, tap, type, setData, actions, copied, propsOf };
 };

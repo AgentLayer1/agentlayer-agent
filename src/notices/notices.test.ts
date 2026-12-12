@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { FILES, PLUGIN_VERSION } from '@/config';
 import { nowISO, todayDate } from '@/shared/date';
 import { RUNTIME_DIR, pluginName } from '@/shared/naming';
@@ -14,7 +14,10 @@ import { DOWNGRADE_AFTER, applyLedger, collectNotices, rowDraws, syncLevel, upgr
 const withHome = async <T>(files: Record<string, string>, fn: () => Promise<T>): Promise<T> => {
   const home = mkdtempSync(resolve(tmpdir(), 'notices-test-'));
   mkdirSync(resolve(home, RUNTIME_DIR), { recursive: true });
-  Object.entries(files).forEach(([rel, content]) => writeFileSync(resolve(home, RUNTIME_DIR, rel), content));
+  Object.entries(files).forEach(([rel, content]) => {
+    mkdirSync(dirname(resolve(home, RUNTIME_DIR, rel)), { recursive: true });
+    writeFileSync(resolve(home, RUNTIME_DIR, rel), content);
+  });
   const priorHome = process.env.AGENT_HOME;
   process.env.AGENT_HOME = home;
   try {
@@ -147,7 +150,7 @@ describe('the ledger', () => {
     expect(ledger.snoozed.snoozedThrough.sync).toBeDefined();
     expect(ledger.acted.streaks.sync).toBe(0);
     expect(ledger.acted.snoozedThrough).toEqual({});
-    expect(ledger.path).toEndWith(`${RUNTIME_DIR}/notices.json`);
+    expect(ledger.path).toEndWith(`${RUNTIME_DIR}/ledger/notices.json`);
   });
 
   test('a hand-edited value of the wrong type is dropped, never obeyed', async () => {
@@ -155,7 +158,7 @@ describe('the ledger', () => {
       {
         ...versionAt(PLUGIN_VERSION),
         ...syncedDaysAgo(9),
-        'notices.json': JSON.stringify({ streaks: { sync: '4' }, snoozedThrough: { sync: {} }, row: { version: 1 } })
+        'ledger/notices.json': JSON.stringify({ streaks: { sync: '4' }, snoozedThrough: { sync: {} }, row: { version: 1 } })
       },
       async () => {
         const shown = await collectNotices();

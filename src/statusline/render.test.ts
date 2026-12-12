@@ -3,6 +3,7 @@ import {
   contextBar,
   formatCountdown,
   formatDuration,
+  heartbeatSegment,
   renderStatusLine,
   shortModelName,
   type StatusLinePayload
@@ -131,6 +132,29 @@ describe('renderStatusLine', () => {
 
   test('an empty payload still renders without throwing', () => {
     expect(plain(renderStatusLine({}))).toBe('🤖 Unknown │ 📁 unknown\n\n$0.00');
+  });
+});
+
+describe('heartbeatSegment', () => {
+  const now = Date.parse('2026-12-11T12:00:00Z');
+  const view = (tickedAt: string, beatAt: string | null, waiting: string[] = []) => ({
+    tickedAt,
+    runner: beatAt ? { beatAt, live: true } : null,
+    waiting
+  });
+
+  test('says nothing while live or off, the stop time once stopped, and a runnerless wait only when something waits', () => {
+    expect(heartbeatSegment(view('2026-12-11T11:59:00Z', '2026-12-11T11:59:30Z', ['brain']), now), 'live').toBe('');
+    expect(heartbeatSegment(null, now), 'off').toBe('');
+    expect(plain(heartbeatSegment(view('2026-12-11T11:52:00Z', '2026-12-11T11:52:00Z'), now))).toBe('💔 heartbeat stopped 11:52');
+    expect(plain(heartbeatSegment(view('2026-12-11T11:59:00Z', null, ['brain', 'pr-reviews']), now))).toBe('⏸ no runner · 2 waiting');
+    expect(heartbeatSegment(view('2026-12-11T11:59:00Z', null), now), 'no runner, nothing waiting').toBe('');
+  });
+
+  test('ends line one when it has something to say', () => {
+    const stopped = renderStatusLine(payload, { branch: 'main', now, heartbeat: view('2026-12-11T11:52:00Z', null) });
+    expect(plain(stopped).split('\n')[0]).toEndWith('🌿 main │ 💔 heartbeat stopped 11:52');
+    expect(plain(renderStatusLine(payload, { branch: 'main', now })).split('\n')[0]).toEndWith('🌿 main');
   });
 });
 

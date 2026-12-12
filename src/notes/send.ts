@@ -1,6 +1,6 @@
 import { agentDisplayName } from '@/shared/agent-name';
 import { chosenAdapters, deliverNote, type NoteAdapter, type NoteContext } from './adapter';
-import { readNotes, writeNotes } from './ledger';
+import { updateNotes } from './ledger';
 import { addNotes, DAILY_CAP, notesOn, type NoteInput } from './rules';
 
 export const noteContext = (): NoteContext => ({ agentName: agentDisplayName() });
@@ -28,8 +28,10 @@ export const sendNotes = async (
   adapters: readonly NoteAdapter[],
   now: Date
 ): Promise<Sent> => {
-  const { ledger, added, refused } = addNotes(readNotes(), inputs, now);
-  writeNotes(ledger);
+  const { ledger, added, refused } = updateNotes((current) => {
+    const sent = addNotes(current, inputs, now);
+    return { next: sent.ledger, result: sent };
+  });
   const context = noteContext();
   const chosen = chosenAdapters(adapters, process.env);
   const results = await Promise.all(

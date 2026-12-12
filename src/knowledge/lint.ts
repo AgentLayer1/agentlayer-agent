@@ -13,12 +13,12 @@
  * Auto-fix (`--fix`) rewrites stale wikilinks and inserts missing backlinks.
  */
 
-import { FOLDERS } from '@/config';
+import { FILES, FOLDERS } from '@/config';
 import { createLogger } from '@/shared/log';
 import { nowISO } from '@/shared/date';
 import { readTextAsync } from '@/shared/text';
 import { repoRelative } from '@/shared/utils';
-import { writeFile } from 'fs/promises';
+import { mkdir, writeFile } from 'fs/promises';
 import { basename, dirname, relative, resolve } from 'path';
 import { loadLinkTargets, rewriteAllWikilinks, type WikilinkMap } from './links';
 import { loadState, saveState } from './state';
@@ -601,7 +601,8 @@ export async function run(opts: LintOptions = {}): Promise<LintSummary> {
       : allIssues;
 
     // Persist report + state
-    const reportPath = resolve(FOLDERS.DATA, 'lint.md');
+    const reportPath = FILES.LINT;
+    await mkdir(dirname(reportPath), { recursive: true });
     await writeFile(reportPath, generateReport(unfixedIssues, fixedIssues), 'utf-8');
 
     const state = await loadState();
@@ -649,7 +650,7 @@ export async function run(opts: LintOptions = {}): Promise<LintSummary> {
       warnings: 0,
       suggestions: 0,
       fixed: 0,
-      reportPath: resolve(FOLDERS.DATA, 'lint.md')
+      reportPath: FILES.LINT
     };
   }
 }

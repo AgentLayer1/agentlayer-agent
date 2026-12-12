@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { LAUNCHERS } from '@/adapters';
 import { FILES, FOLDERS } from '@/config';
 import type { SessionPlace, StartInput } from '@/sessions/launch';
-import { EMPTY_LEDGER, readProposalLedger, writeProposalLedger } from '@/proposals/ledger';
+import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
 import { addProposals } from '@/proposals/rules';
 import { decideMessage } from '@/messages/decide';
 import { proposalMessages } from '@/proposals/kind';
@@ -101,7 +101,7 @@ test('a Start through the core passes the prompt only as a file the new shell re
     ],
     new Date('2026-11-09T10:00:00Z')
   );
-  writeProposalLedger(ledger);
+  updateProposals(() => ({ next: ledger, result: undefined }));
   const id = added[0]?.id ?? '';
   const { adapter, calls } = recorder();
   const env = { CMUX_SURFACE_ID: 'surface-1', CMUX_WORKSPACE_ID: 'workspace-1' };

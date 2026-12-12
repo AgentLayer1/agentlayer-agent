@@ -35,7 +35,7 @@ test('a Mac gets a plain notification naming where the note is; another OS gets 
     [
       '/usr/bin/osascript',
       '-e',
-      'display notification "A \\"quoted\\" \\\\ title · in the heartbeat\'s tab and reports/notes" with title "Oppi · Note"'
+      'display notification "A \\"quoted\\" \\\\ title · in reports/notes" with title "Oppi · Note"'
     ]
   ]);
 });

@@ -1,5 +1,7 @@
+import type { TriggerEvent } from '@/heartbeat/inbox';
+import type { JobKind } from '@/responsibilities/kinds';
 import { DAY_MS, isoMs } from '@/shared/date';
-import { ENGAGE, isRunnable, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
+import { ENGAGE, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
 
 export const OUTCOME = {
   quiet: 'quiet',
@@ -12,7 +14,6 @@ export type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
 
 export const RUN_STATE = {
   idle: 'idle',
-  running: 'running',
   waiting: 'waiting',
   needsYou: 'needs-you',
   error: 'error'
@@ -20,6 +21,8 @@ export const RUN_STATE = {
 export type RunState = (typeof RUN_STATE)[keyof typeof RUN_STATE];
 
 export interface RunRecord {
+  /** The run it records, so an end applied twice is recorded once. */
+  readonly runId?: string;
   readonly at: string;
   readonly outcome: Outcome;
   readonly line: string;
@@ -27,10 +30,87 @@ export interface RunRecord {
   readonly seconds?: number;
 }
 
-/** One responsibility's runtime state, the whole of `.state/responsibilities/<name>.json`. */
+/** The agent the runner registers right before spawning a run in it; every model run carries one, the heartbeat's own included. */
+export interface AgentDef {
+  readonly name: string;
+  readonly description: string;
+  readonly prompt: string;
+  readonly tools: readonly string[];
+  readonly model?: string;
+  readonly omitClaudeMd?: boolean;
+}
+
+export const SHELL = { none: 'none', declared: 'declared', engine: 'engine' } as const;
+export type Shell = (typeof SHELL)[keyof typeof SHELL];
+
+/**
+ * What the runner's guard holds a run, and every agent it starts, to.
+ */
+export interface Policy {
+  readonly tools: readonly string[];
+  readonly shell: Shell;
+  readonly commands: readonly string[];
+  readonly writes: readonly string[];
+  readonly grants: readonly string[];
+  readonly worktrees: readonly string[];
+  /** Set for the web scout: its calls that leave the machine carry no email and none of these names. */
+  readonly privateNames?: readonly string[];
+  readonly answersDialogs: boolean;
+  readonly proposesAs?: string;
+}
+
+/** A policy that grants nothing: a card's claim, which no agent runs. */
+export const NO_POLICY: Policy = { tools: [], shell: SHELL.none, commands: [], writes: [], grants: [], worktrees: [], answersDialogs: false };
+
+/**
+ * One run, live from its start until its end is recorded: what the runner spawns, and the guard holds it to. A card job's
+ * run is the tick's own claim on its post, handed to no runner (`runner` is empty).
+ */
+export interface Run {
+  readonly id: string;
+  readonly job: string;
+  /** Its job's kind when it was admitted, so the queue still counts it after the job's file is gone. */
+  readonly kind: JobKind['kind'];
+  readonly trigger: string;
+  readonly startedAt: string;
+  readonly deadlineAt: string;
+  /** The token of the runner it was handed to. */
+  readonly runner: string;
+  readonly agentId?: string;
+  readonly agent: { readonly type: string; readonly register?: AgentDef };
+  /** The task it starts on, kept only until an agent is attached. */
+  readonly prompt?: string;
+  readonly policy: Policy;
+}
+
+/** The most events one pending slot carries; older ones are dropped and counted. */
+export const PENDING_EVENTS_KEPT = 20;
+
+/**
+ * A trigger that couldn't start yet: one slot per job, so a job catches up in one run, never a backlog. It carries every
+ * event since the job last ran, up to `PENDING_EVENTS_KEPT`, the oldest dropped first.
+ */
+export interface Pending {
+  readonly trigger: string;
+  /** The operator, a wake, an event or a chain asked, so it passes the tasks gate and the job's own cap when it starts. */
+  readonly force?: true;
+  readonly at: string;
+  readonly events?: readonly TriggerEvent[];
+  readonly dropped?: number;
+}
+
+/** One job's runtime state, its entry in the job book (responsibilities/ledger.ts). */
 export interface ResponsibilityState {
   readonly state: RunState;
-  readonly since?: string;
+  readonly run?: Run;
+  readonly pending?: Pending;
+  /** The status its file had at the last tick, so a change the operator made is noticed once. */
+  readonly seenStatus?: string;
+  /** Its last skip, when a run would have changed nothing. */
+  readonly skipped?: { readonly at: string; readonly why: string };
+  /** The brain's last refresh start, and whether that start was the one retry of a refresh that never finished. */
+  readonly triedAt?: string;
+  readonly retried?: boolean;
   /** When a never-run cron schedule started counting, set the first time the heartbeat sees it runnable. */
   readonly armedAt?: string;
   readonly lastRunAt?: string;
@@ -143,10 +223,10 @@ export const applyRunEnd = (
   };
 };
 
-export const SKIP = { cap: 'cap', homeCap: 'home-cap', notRunnable: 'not-runnable' } as const;
+export const SKIP = { cap: 'cap', homeCap: 'home-cap' } as const;
 export type Skip = (typeof SKIP)[keyof typeof SKIP];
 
-/** Whether a due responsibility may run now: it must be runnable, and under its own and the home's daily caps. */
+/** Whether a due responsibility may run now: under its own and the home's daily caps. */
 export const mayRun = (
   agreement: Agreement,
   current: ResponsibilityState,
@@ -154,9 +234,6 @@ export const mayRun = (
   homeCap: number,
   day: string
 ): { readonly ok: true } | { readonly ok: false; readonly skip: Skip } => {
-  if (!isRunnable(agreement)) {
-    return { ok: false, skip: SKIP.notRunnable };
-  }
   if ((current.day === day ? current.runsToday : 0) >= agreement.runsPerDay) {
     return { ok: false, skip: SKIP.cap };
   }

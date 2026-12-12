@@ -1,18 +1,9 @@
 // Pure helpers for the heartbeat: no engine calls, so tests can run them as they are.
 
-import type { HeartbeatEvent } from '../types';
+import { SIDEBAR_MARK } from './contract';
 
 export const MESSAGE_CHOICES = ['start', 'later', 'dismiss'] as const;
 type MessageChoice = (typeof MESSAGE_CHOICES)[number];
-
-export const MINUTE_MS = 60_000;
-
-/**
- * How long a brain refresh that never finished, and failed its one retry, waits before the next try.
- */
-export const REFRESH_RETRY_MS = 6 * 60 * MINUTE_MS;
-
-export const insideRetryWindow = (triedAt: number, now: number): boolean => now - triedAt < REFRESH_RETRY_MS;
 
 // Named, so a word typed after a decision is never taken for a workspace.
 const WORKSPACE_FLAG = '--workspace=';
@@ -24,14 +15,18 @@ export interface Decision {
   workspace?: string;
 }
 
+const MARKED = `\\s+${SIDEBAR_MARK}\\s*$`;
+
+/** The arguments without the sidebar's mark. */
+export const unmarked = (args: string): string => args.replace(new RegExp(MARKED), '');
+
 const DECISION = `(${MESSAGE_CHOICES.join('|')})\\s+(\\S+)(?:\\s+${WORKSPACE_FLAG}(\\S+))?`;
 const DECISION_ALONE = new RegExp(`^${DECISION}$`);
 
 /**
- * A `/message <start|later|dismiss> <id>` typed after whatever was half-written in the prompt, as a sidebar button
- * types it.
+ * A `/message <start|later|dismiss> <id>` a sidebar button typed after whatever was half-written in the prompt.
  */
-export const MESSAGE_AT_END = new RegExp(`/message\\s+${DECISION}\\s*$`);
+export const MESSAGE_AT_END = new RegExp(`/message\\s+${DECISION}${MARKED}`);
 
 const decisionOf = (match: RegExpExecArray | null): Decision | null => {
   const [, word, id, workspace] = match ?? [];
@@ -42,7 +37,7 @@ const decisionOf = (match: RegExpExecArray | null): Decision | null => {
   return workspace ? { choice, id, workspace } : { choice, id };
 };
 
-export const parseDecision = (args: string): Decision | null => decisionOf(DECISION_ALONE.exec(args.trim()));
+export const parseDecision = (args: string): Decision | null => decisionOf(DECISION_ALONE.exec(unmarked(args).trim()));
 
 /**
  * The decision at the end of a submitted prompt, and the draft typed before it.
@@ -53,179 +48,17 @@ export const decisionInDraft = (text: string): (Decision & { draft: string }) | 
   return match && found ? { ...found, draft: text.slice(0, match.index).trimEnd() } : null;
 };
 
-type HeartbeatAsk =
-  | { kind: 'bind'; every: string }
-  | { kind: 'off' }
-  | { kind: 'now' }
-  | { kind: 'scout' }
-  | { kind: 'status' }
-  | { kind: 'responsibilities'; args: string };
-
-const RESPONSIBILITIES = /^responsibilities(?:\s+(.*))?$/s;
-
-export const parseAsk = (args: string): HeartbeatAsk => {
-  const text = args.trim();
-  if (text === 'off' || text === 'now' || text === 'scout' || text === 'status') {
-    return { kind: text };
-  }
-  const responsibilities = RESPONSIBILITIES.exec(text);
-  if (responsibilities) {
-    return { kind: 'responsibilities', args: responsibilities[1] ?? '' };
-  }
-  return { kind: 'bind', every: text };
-};
-
-const TRANSCRIPT = '.jsonl';
-
-export const otherTranscripts = (
-  entries: readonly { name: string; kind: string; mtimeMs: number }[],
-  skip: readonly string[]
-): { name: string; mtimeMs: number }[] =>
-  entries.filter(({ name, kind }) => kind === 'file' && name.endsWith(TRANSCRIPT) && !skip.includes(name.slice(0, -TRANSCRIPT.length)));
+/**
+ * A `/heartbeat run|pause|resume <job>` a sidebar button typed after whatever was half-written in the prompt.
+ */
+export const HEARTBEAT_AT_END = new RegExp(`/heartbeat\\s+((?:run|pause|resume)\\s+\\S+)${MARKED}`);
 
 /**
- * The newest entry time in a transcript's tail, epoch ms; null when the tail holds no timestamped entry.
+ * The `/heartbeat` arguments at the end of a submitted prompt, and the draft typed before them.
  */
-export const newestStamp = (tail: string): number | null => {
-  const stamps = [...tail.matchAll(/"timestamp":"([^"]+)"/g)].map((match) => Date.parse(match[1] ?? '')).filter(Number.isFinite);
-  return stamps.length ? Math.max(...stamps) : null;
-};
-
-export const dayIn = (epochMs: number, timeZone: string): string =>
-  new Date(epochMs).toLocaleDateString('sv-SE', { timeZone });
-
-/**
- * What `heartbeat status --json` prints, as far as the mod reads it.
- */
-export interface HeartbeatStatus {
-  heartbeat: { owner: string; everyMinutes: number } | null;
-  /** The home's timezone, which the day's first wake is read in. */
-  timezone: string;
-  /** When a sync or brain refresh last ran, an ISO time or ''; and whether the heartbeat should refresh now. */
-  refreshedAt: string;
-  refreshDue: boolean;
-  refreshWhy: string;
-  /** How many proposals show. */
-  proposals: { showing: number };
-  /** How many notes may still go out today, and whether the home lets the heartbeat scout for them. */
-  notes: { room: number; scout: boolean; web: boolean };
-}
-
-export const parseStatus = (stdout: string): HeartbeatStatus | null => {
-  try {
-    const data = record(JSON.parse(stdout));
-    const { showing } = record(data.proposals);
-    const beat = record(data.heartbeat);
-    const notes = record(data.notes);
-    if (typeof data.timezone !== 'string' || typeof showing !== 'number') {
-      return null;
-    }
-    return {
-      heartbeat:
-        typeof beat.owner === 'string' && typeof beat.everyMinutes === 'number'
-          ? { owner: beat.owner, everyMinutes: beat.everyMinutes }
-          : null,
-      timezone: data.timezone,
-      refreshedAt: text(data.refreshedAt),
-      refreshDue: data.refreshDue === true,
-      refreshWhy: text(data.refreshWhy),
-      proposals: { showing },
-      notes: { room: typeof notes.room === 'number' ? notes.room : 0, scout: notes.scout === true, web: notes.web === true }
-    };
-  } catch {
-    return null;
-  }
-};
-
-const LOG_SIZE = 3;
-
-// A skip that repeats the newest one folds into it, so a quiet night is one line, not the whole log.
-export const logged = (log: readonly HeartbeatEvent[], event: HeartbeatEvent): HeartbeatEvent[] => {
-  const [newest, ...older] = log;
-  if (event.kind === 'skip' && newest?.kind === 'skip' && newest.text === event.text) {
-    return [{ ...event, count: (newest.count ?? 1) + 1, since: newest.since ?? newest.at }, ...older];
-  }
-  return [event, ...log].slice(0, LOG_SIZE);
-};
-
-export const clockIn = (epochMs: number, timeZone: string): string =>
-  new Date(epochMs).toLocaleTimeString('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false });
-
-/**
- * The last line of a wake turn's answer, its one-line ending, without markdown emphasis.
- */
-export const closingLine = (answer: string): string =>
-  answer
-    .split('\n')
-    .map((line) => line.replace(/[*_`]/g, '').trim())
-    .filter(Boolean)
-    .at(-1) ?? '';
-
-/**
- * Whether a wake is overdue by more than a minute, as when the Mac slept through it.
- */
-export const isLate = (nextAt: number, now: number): boolean => now - nextAt > MINUTE_MS;
-
-const span = (minutes: number): string =>
-  minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}`;
-
-/**
- * When the next wake comes: a countdown and its clock time, or when it was due once it is late.
- */
-export const nextWake = (nextAt: number, now: number, timeZone: string): string => {
-  const at = clockIn(nextAt, timeZone);
-  if (isLate(nextAt, now)) {
-    return `next wake was due ${at}`;
-  }
-  const minutes = Math.ceil((nextAt - now) / MINUTE_MS);
-  return minutes <= 1 ? `next wake now · ${at}` : `next wake in ${span(minutes)} · ${at}`;
-};
-
-/**
- * How the band draws one event: its mark, the mark's colour (absent for dim), and its words.
- */
-export const eventView = (
-  event: HeartbeatEvent,
-  timeZone: string
-): { mark: string; color?: 'green' | 'cyan' | 'red' | 'magenta'; text: string } => {
-  if (event.kind === 'skip') {
-    const times = event.count && event.since ? ` ${event.count}× since ${clockIn(event.since, timeZone)}` : '';
-    return { mark: '–', text: `skipped${times} · ${event.text}` };
-  }
-  if (event.kind === 'refresh') {
-    return { mark: '↻', color: 'cyan', text: event.text };
-  }
-  if (event.kind === 'notes') {
-    return event.sent ? { mark: '✎', color: 'magenta', text: event.text } : { mark: '·', text: event.text };
-  }
-  if (event.kind === 'stopped') {
-    return { mark: '✗', color: 'red', text: event.text };
-  }
-  if (event.kind === 'responsibility') {
-    const marks: Record<string, { mark: string; color?: 'green' | 'cyan' | 'red' | 'magenta' }> = {
-      running: { mark: '◉', color: 'cyan' },
-      changed: { mark: '✓', color: 'green' },
-      waiting: { mark: '◌' },
-      'needs-you': { mark: '●', color: 'magenta' },
-      error: { mark: '✗', color: 'red' }
-    };
-    return { ...(marks[event.outcome ?? ''] ?? { mark: '·' }), text: event.text };
-  }
-  return { mark: '·', text: event.text };
-};
-
-/**
- * How long ago a time was, in the largest whole unit: just now, 12m, 3h, 2d.
- */
-export const ago = (epochMs: number, now: number): string => {
-  const minutes = Math.floor((now - epochMs) / MINUTE_MS);
-  if (minutes < 1) {
-    return 'just now';
-  }
-  if (minutes < 60) {
-    return `${minutes}m ago`;
-  }
-  return minutes < 48 * 60 ? `${Math.floor(minutes / 60)}h ago` : `${Math.floor(minutes / (24 * 60))}d ago`;
+export const heartbeatInDraft = (text: string): { args: string; draft: string } | null => {
+  const match = HEARTBEAT_AT_END.exec(text);
+  return match?.[1] ? { args: match[1], draft: text.slice(0, match.index).trimEnd() } : null;
 };
 
 const WORKSPACE_LINE = /^\s*\*?\s*workspace:\S+\s+(.+?)(?:\s+\[selected\])?\s*$/;
@@ -241,7 +74,7 @@ export const workspaceTitles = (stdout: string): string[] =>
     .map((line) => WORKSPACE_LINE.exec(line)?.[1]?.trim() ?? '')
     .filter((title) => title !== '' && !PATH_TITLE.test(title));
 
-export interface SentNote {
+interface SentNote {
   id: string;
   title: string;
   body: string;
@@ -252,42 +85,8 @@ export interface SentNote {
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 
 /**
- * What `notes brief --json` hands the heartbeat: the lens to run, and for a web lens the scout's whole task ('' for a
- * home lens).
- */
-export interface NotesBrief {
-  lens: string;
-  agent: 'scout' | 'home-lens';
-  prompt: string;
-}
-
-export const parseBrief = (stdout: string): NotesBrief | null => {
-  try {
-    const data = record(JSON.parse(stdout));
-    const agent = data.agent === 'scout' || data.agent === 'home-lens' ? data.agent : null;
-    const prompt = text(data.prompt);
-    return typeof data.lens === 'string' && data.lens && agent && prompt ? { lens: data.lens, agent, prompt } : null;
-  } catch {
-    return null;
-  }
-};
-
-/**
- * What the heartbeat says about notes when it binds or reports: how to turn scouting on, or how to add the web to it;
- * nothing once both run.
- */
-export const notesHint = (plugin: string, notes: { scout: boolean; web: boolean }): string => {
-  if (!notes.scout) {
-    return ` Notes are off: run /${plugin}:configure-skills and choose Notes to have it scout for findings too.`;
-  }
-  return notes.web
-    ? ''
-    : ` Notes scout your home only: /${plugin}:configure-skills → Notes adds the public facts the web scout may search with.`;
-};
-
-/**
  * The tools the web scout may run: it reads the web and sends notes, nothing else. The plugin's search and page reader
- * come first because they hand back page text wrapped as untrusted; the host's pair is the fallback without the Browser pack.
+ * come first because they hand back page text wrapped as untrusted; the host's search is the fallback without the Browser pack.
  */
 export const scoutTools = (plugin: string): string[] => [
   ...agentTools(plugin, ['web_search', 'web_read']),
@@ -361,23 +160,6 @@ export const brainRefreshTools = (plugin: string): string[] => [
  */
 export const isInside = (path: unknown, folder: string): boolean =>
   typeof path === 'string' && path.startsWith(`${folder}/`) && !path.split('/').includes('..');
-
-/**
- * What `heartbeat brief` hands a brain refresh: its agent's whole task.
- */
-interface RunBrief {
-  prompt: string;
-}
-
-export const parseRunBrief = (stdout: string): RunBrief | null => {
-  try {
-    const data = record(JSON.parse(stdout));
-    const prompt = text(data.prompt);
-    return prompt ? { prompt } : null;
-  } catch {
-    return null;
-  }
-};
 
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? Object.fromEntries(Object.entries(value)) : {};

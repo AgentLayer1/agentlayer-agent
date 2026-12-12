@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import {
+  CLI_COMMAND,
+  cliFor,
   PLUGIN_SOURCE_ROOT,
   RUNTIME_DIR,
   dataDirOf,
@@ -74,4 +76,10 @@ describe('pluginRootAbove', () => {
     expect(existsSync(resolve(PLUGIN_SOURCE_ROOT, 'skills'))).toBe(true);
     expect(existsSync(resolve(PLUGIN_SOURCE_ROOT, 'hooks'))).toBe(true);
   });
+});
+
+test("the CLI's command for a home hands a shell the home's path as written", () => {
+  const home = `/tmp/Ada's "home" $HOME \`id\``;
+  const shown = Bun.spawnSync(['sh', '-c', cliFor(home).replace(CLI_COMMAND, 'printenv AGENT_HOME')]);
+  expect(shown.stdout.toString().trim()).toBe(home);
 });

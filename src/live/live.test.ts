@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
+import { FILES, FOLDERS } from '@/config';
 import { endLive, readLive, writeLive } from '@/live/live';
 
 const base = mkdtempSync(join(tmpdir(), 'live-'));
@@ -44,4 +45,16 @@ describe('live sessions', () => {
     writeLive('claude', '../../escape', 'idle', at(0), dir);
     expect(existsSync(join(dir, 'claude-.._.._escape.json'))).toBe(true);
   });
+
+  test("1.3's reader, pointed at the whole live folder as a session left open across the upgrade does, leaves the heartbeat's files", () => {
+    const live = join(base, 'old-scan');
+    const files = [FILES.RUNNER, FILES.RUNS].map((path) => join(live, relative(dirname(FOLDERS.LIVE_STATE), path)));
+    files.forEach((path) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, '{"token":"tok"}');
+    });
+    readLive(at(0), live);
+    expect(files.map((path) => existsSync(path))).toEqual([true, true]);
+  });
 });
+

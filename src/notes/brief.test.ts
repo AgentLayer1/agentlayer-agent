@@ -4,11 +4,13 @@ import { dirname } from 'node:path';
 import { FILES } from '@/config';
 import { homeBrief, parsePublic, scoutBrief } from './brief';
 import { runNotesCommand } from './command';
-import { EMPTY_NOTES, readNotes as readNotesForTest, writeNotes, type Note, type NoteLedger } from './ledger';
+import { EMPTY_NOTES, readNotes as readNotesForTest, updateNotes, type Note, type NoteLedger } from './ledger';
 import { HOME_LENSES, WEB_LENSES } from './lenses';
 import { pickLens } from './rules';
 
 const NOW = new Date('2026-11-22T10:00:00+08:00');
+
+const writeNotes = (ledger: NoteLedger): void => updateNotes(() => ({ next: ledger, result: undefined }));
 
 const PUBLIC = [
   '---',

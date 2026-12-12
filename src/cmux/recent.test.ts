@@ -61,7 +61,7 @@ const kept = [
 ];
 
 const left = [
-  join('.state', 'work.json'),
+  join('.state', 'cache', 'lint.md'),
   join('.state', 'logs', 'app.md'),
   join('.claude', 'rules', 'xcode.md'),
   join('projects', '.obsidian', 'notes.md'),

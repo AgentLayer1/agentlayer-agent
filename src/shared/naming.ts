@@ -58,6 +58,11 @@ export const CLI_PATH = resolve(PLUGIN_SOURCE_ROOT, CLI_FILE);
 /** The command that runs this plugin's CLI from anywhere: nothing puts it on a PATH. */
 export const CLI_COMMAND = `bun "${CLI_PATH}"`;
 
+/**
+ * The CLI's command for the home at `home`, its path single-quoted so a shell takes it as written.
+ */
+export const cliFor = (home: string): string => `AGENT_HOME='${home.replaceAll("'", "'\\''")}' ${CLI_COMMAND}`;
+
 const brokenManifest = (reason: string, cause?: unknown): Error =>
   new Error(
     `Cannot read this plugin's name: ${reason} (${MANIFEST_PATH}). Its data dir can't be recognised. ` +
