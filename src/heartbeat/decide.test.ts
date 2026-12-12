@@ -282,6 +282,19 @@ describe('agreement jobs', () => {
     expect(effectsOf({ agreements: [JOB], book, seen }, 'alert'), 'an active job stays quiet').toHaveLength(0);
   });
 
+  test('a run that speaks leaves a card in the inbox, holding what it said; a quiet one leaves none', () => {
+    const book = bookWith({ 'my-prs': { run: runOf('my-prs') } }, { wokeAt: at(-1) });
+    const ended = (answer: string) => ({
+      ...SEEN,
+      agents: ['agent-my-prs'],
+      ended: [{ agentId: 'agent-my-prs', reason: 'answer', answer }]
+    });
+    expect(effectsOf({ agreements: [JOB], book, seen: ended('changed: 2 threads answered') }, 'result')).toEqual([
+      { kind: 'result', job: 'my-prs', runId: 'my-prs-run', title: JOB.title, line: '2 threads answered', answer: 'changed: 2 threads answered' }
+    ]);
+    expect(effectsOf({ agreements: [JOB], book, seen: ended('quiet: nothing owed') }, 'result')).toEqual([]);
+  });
+
   test('a review a week overdue pauses the job and says why', () => {
     const late = agreementOf('my-prs', { review: '2026-12-01' });
     const decision = decide(input({ agreements: [late] }));

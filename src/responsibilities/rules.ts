@@ -150,7 +150,7 @@ export const readOutcome = (answer: string): { readonly outcome: Outcome; readon
 
 export interface RunEnd {
   readonly state: ResponsibilityState;
-  /** Whether the operator hears about this run (subject to the day's notification cap). */
+  /** Whether the operator hears about this run: a card in the inbox, and a notification under the day's cap. */
   readonly notify: boolean;
   /** Whether the run gets a report file and an index line; quiet runs and ongoing waits live in the state only. */
   readonly report: boolean;
@@ -159,8 +159,9 @@ export interface RunEnd {
 }
 
 /**
- * A run's end applied to its responsibility's state. Waiting never notifies until it has lasted `stale-after`, from the
- * first run that waited on the same thing; then it becomes needs-you. A pilot's first run always reaches the operator.
+ * A run's end applied to its responsibility's state. Waiting becomes needs-you once it has lasted `stale-after`, from the
+ * first run that waited on the same thing. A pilot's first run always reaches the operator, and so does every run of a
+ * job that engages always.
  */
 export const applyRunEnd = (
   current: ResponsibilityState,
@@ -176,9 +177,10 @@ export const applyRunEnd = (
     isoMs(run.at) - isoMs(waitingSince) >= agreement.staleAfterMinutes * 60_000;
   const firstPilotRun =
     agreement.status === RESPONSIBILITY_STATUS.pilot && !current.history.some((record) => record.at >= (current.pilotSince ?? ''));
-  const changedNews =
-    outcome === OUTCOME.changed &&
-    (agreement.engage === ENGAGE.always || (agreement.engage === ENGAGE.onChange && text !== current.lastChangedLine));
+  // Always speaks every run, a quiet one included; on-change only when something changed that it hasn't said before.
+  const speaks =
+    agreement.engage === ENGAGE.always ||
+    (agreement.engage === ENGAGE.onChange && outcome === OUTCOME.changed && text !== current.lastChangedLine);
   const line = stale ? `still waiting on ${text} since ${(waitingSince ?? '').slice(0, 10)}` : text;
   const state: RunState = stale
     ? RUN_STATE.needsYou
@@ -214,11 +216,10 @@ export const applyRunEnd = (
     history: [record, ...current.history].slice(0, HISTORY_KEPT)
   };
   const alarming = outcome === OUTCOME.needsYou || outcome === OUTCOME.error || stale;
-  const silent = agreement.engage === ENGAGE.silent;
   return {
     state: next,
     line,
-    notify: firstPilotRun || alarming || (!silent && changedNews),
+    notify: firstPilotRun || alarming || speaks,
     report: alarming || outcome === OUTCOME.changed
   };
 };

@@ -41,6 +41,7 @@ import {
 } from './decide';
 import { consumeEvents, inboxCounts, readInbox, type InboxEntry } from './inbox';
 import { refreshedAtNow, refreshNow } from './refresh';
+import { addResultCards } from './results';
 import { addBrainCards } from './tidy';
 import { buildView, readRunner, readView, runnerLive, viewRunner, writeView, type HeartbeatView } from './view';
 
@@ -431,6 +432,11 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
     Promise.resolve(0)
   );
   const written = reports.flatMap((item) => (item ? [item] : []));
+  addResultCards(
+    effects.flatMap((item) => (item.kind === 'result' ? [item] : [])),
+    new Map(written.map(({ runId, path }) => [runId, path])),
+    now
+  );
   const book =
     written.length || alerts || posted.length
       ? updateBook((current) => {

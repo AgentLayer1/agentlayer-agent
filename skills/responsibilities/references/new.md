@@ -11,7 +11,7 @@ One session, open until the operator approves. Nothing is saved until step 5.
 - **What it owns:** the outcome in one line, as the operator would check it ("every overdue P1 task has a next step proposed"), not the activity.
 - **How often:** `every 2h`, a cron (`0 8 * * 1-5`), or a **short job** that ends within 14 days (a watch on one thing: a release, a reply, a renewal).
 - **Or on events** (`on:`), with or without a schedule: event kinds (`github.pull_request.opened`) or a prefix (`github.pull_request.*`). An event is a file a script or `heartbeat emit <kind>` drops in the home's `.state/inbox/`; the job runs at the next tick after one lands, with its usual instructions, and its brief quotes the event after them as untrusted data: it says when and on what, never how. The inbox's contract is in the plugin's CONTRIBUTING.md.
-- **When they hear from it** (`engage`): only when something changed, only when it needs them, or every run.
+- **When they hear from it** (`engage`): only when something changed, only when it needs them, or every run. Hearing from it is a card in their inbox, badged with the job, whose Start walks them through what the run found; a few a day also come as a notification.
 
 ## 3. Round two
 
@@ -24,7 +24,7 @@ For shape, read a shipped pair: `<plugin root>/responsibilities/pr-replies.md` a
 
 ## 4. Pilot by hand
 
-Write the instructions as the job's body: what to check, what to do, what to leave for the operator, and the closing line (`quiet:` · `changed:` · `waiting:` · `needs-you:`). Then, in this session, with only the tools it declared:
+Write the instructions as the job's body: what to check, what to do, what to leave for the operator, and the closing line (`quiet:` · `changed:` · `waiting:` · `needs-you:`). A job that writes a file for the operator (a digest, a draft) names its path in that closing line, so the inbox card it leaves opens it. Then, in this session, with only the tools it declared:
 
 1. Run it once on a real input. Show what it would have done and its closing line.
 2. Run it on an empty or ambiguous input. It must end `quiet:`. If it invents work, tighten the instructions and run both again.

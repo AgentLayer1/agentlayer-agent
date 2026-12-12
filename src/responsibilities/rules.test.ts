@@ -61,11 +61,13 @@ describe('applyRunEnd', () => {
     expect([repeat.notify, repeat.report]).toEqual([false, true]);
   });
 
-  test('silent never notifies a change, always notifies every one', () => {
+  test('silent never notifies a change, always notifies every run, a quiet one included', () => {
     expect(applyRunEnd(EMPTY_STATE, agreementOf({ engage: 'silent' }), run('changed: x')).notify).toBe(false);
     const always = agreementOf({ engage: 'always' });
     const first = applyRunEnd(EMPTY_STATE, always, run('changed: x'));
     expect(applyRunEnd(first.state, always, run('changed: x')).notify).toBe(true);
+    expect(applyRunEnd(first.state, always, run('quiet: nothing new')).notify, 'every run, as the operator was told').toBe(true);
+    expect(applyRunEnd(first.state, agreementOf(), run('quiet: nothing new')).notify, 'on-change stays quiet').toBe(false);
   });
 
   test('needs-you and error always notify and report, even when silent', () => {

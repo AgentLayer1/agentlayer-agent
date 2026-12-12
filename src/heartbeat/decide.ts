@@ -139,6 +139,14 @@ export type Effect =
       readonly title: string;
       readonly body: string;
     }
+  | {
+      readonly kind: 'result';
+      readonly job: string;
+      readonly runId: string;
+      readonly title: string;
+      readonly line: string;
+      readonly answer: string;
+    }
   | { readonly kind: 'brain-cards' }
   | { readonly kind: 'dashboard' }
   | {
@@ -358,7 +366,12 @@ const recordEnded = (
     end.notify && dayOf(acc.book, ctx.day).notifications + alertsSoFar < DAILY_ALERTS
       ? effect(reported, { kind: 'alert', job: name, notify: agreement.notify, title: agreement.title, body: end.line })
       : reported;
-  return kind.builtIn ? effect(alerted, { kind: 'dashboard' }) : alerted;
+  // A run that speaks leaves a card in the inbox, uncapped, unless its job's whole work is posting a card.
+  const resulted =
+    end.notify && !kind.postsCard
+      ? effect(alerted, { kind: 'result', job: name, runId, title: agreement.title, line: end.line, answer: said })
+      : alerted;
+  return kind.builtIn ? effect(resulted, { kind: 'dashboard' }) : resulted;
 };
 
 // An operator's status change, noticed against the status the last tick saw: back from paused answers the pause's
