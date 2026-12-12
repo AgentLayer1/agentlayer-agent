@@ -138,7 +138,8 @@ export const heartbeatActions = (
   const act = (button: TypedButton) => () => {
     const target = typingTarget(entry);
     if (target) {
-      setHanded('');
+      // Says what happened until the next redraw brings the change itself.
+      setHanded(`${button.label}: sent to ${entry.name}; this card updates once the heartbeat takes it.`);
       cmux('surface.send_text', {
         surface_id: target.surfaceId,
         workspace_id: target.workspaceId,

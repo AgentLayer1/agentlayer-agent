@@ -865,7 +865,7 @@ var heartbeatActions = (entry, buttons, { tint, lead = [] }) => {
   const act = (button) => () => {
     const target = typingTarget(entry);
     if (target) {
-      setHanded("");
+      setHanded(`${button.label}: sent to ${entry.name}; this card updates once the heartbeat takes it.`);
       cmux("surface.send_text", {
         surface_id: target.surfaceId,
         workspace_id: target.workspaceId,
@@ -1380,7 +1380,7 @@ var heartbeatsShelf = (scope) => (query) => {
   return VStack({ spacing: 4 }, [
     sectionTitle("heart.fill", () => TONE_COLOR[look().tone], "HEARTBEATS", () => placed().length, () => look().word),
     ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
-    ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) => Text(() => liveLine(one())).font(11).color("secondary").paddingHorizontal(10)),
+    ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) => Text(() => liveLine(one())).font(11).color("secondary").paddingHorizontal(10).paddingBottom(6)),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one())),
     Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10),
     when2(() => offered().length > 0, () => VStack({ spacing: 4 }, [

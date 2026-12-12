@@ -196,6 +196,9 @@ run('the heartbeats button swaps the sessions for every job, each card open, wha
     surface_id: 'w-nova-s2-surface',
     text: '/heartbeat run pr-reviews --from=cmux\n'
   });
+  expect(sidebar.visibleTexts(), 'the card says the tap went somewhere').toContain(
+    'Run now: sent to Nova; this card updates once the heartbeat takes it.'
+  );
   expect(sidebar.tap('Resume')?.params).toMatchObject({ text: '/heartbeat resume pr-replies --from=cmux\n' });
   sidebar.tap('Heartbeats');
   expect(sidebar.visibleTexts(), 'Heartbeats again keeps them').toContain('Keep the tasks moving');

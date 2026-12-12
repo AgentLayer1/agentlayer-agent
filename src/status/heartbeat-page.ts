@@ -128,7 +128,7 @@ export const heartbeatPage = (
     const look = healthLook(health, view, now);
     const runner = view.runner
       ? row(`beat ${esc(clock(view.runner.beatAt, now))}`, `Runner tab <span class="tid">${esc(view.runner.title)}</span>`)
-      : row('', 'No runner tab holds the heartbeat');
+      : row('runner', 'No runner tab holds the heartbeat');
     const restart =
       health === 'live'
         ? ''
@@ -146,7 +146,8 @@ export const heartbeatPage = (
         statusChip('running', 'clean')
       )
     );
-    const waiting = view.waiting.map((job) => row('', `<span class="tid">${esc(job)}</span>`, statusChip('waiting', 'findings')));
+    // A row with no time carries its chip where the time would be, so it lines up with the rows that have one.
+    const waiting = view.waiting.map((job) => row(statusChip('waiting', 'findings'), `<span class="tid">${esc(job)}</span>`));
     const next = view.next.map((item) => row(esc(clock(item.at, now)), `<span class="tid">${esc(item.job)}</span>`));
     const today = [
       row('runs', `${view.today.runs} of ${view.today.cap} today`),
@@ -155,7 +156,7 @@ export const heartbeatPage = (
       row('inbox', `${view.inbox.waiting} waiting · ${view.inbox.rejected} rejected`)
     ];
     return [
-      section('Health', look.label, `${row('', esc(look.line), statusChip(look.label, look.tone === 'good' ? 'clean' : look.tone === 'warn' ? 'findings' : look.tone === 'bad' ? 'critical' : ''))}${runner}${restart}`),
+      section('Health', look.label, `${row(statusChip(look.label, look.tone === 'good' ? 'clean' : look.tone === 'warn' ? 'findings' : look.tone === 'bad' ? 'critical' : ''), esc(look.line))}${runner}${restart}`),
       section('Running', running.length ? String(running.length) : '', running.length ? running.join('') : hint('Nothing running.')),
       ...(waiting.length ? [section('Waiting', String(waiting.length), waiting.join(''))] : []),
       section('Next', '', next.length ? next.join('') : hint('Nothing scheduled.')),

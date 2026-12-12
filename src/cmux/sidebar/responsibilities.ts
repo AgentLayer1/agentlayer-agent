@@ -210,7 +210,7 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
     sectionTitle('heart.fill', () => TONE_COLOR[look().tone], 'HEARTBEATS', () => placed().length, () => look().word),
     ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
     ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) =>
-      Text(() => liveLine(one())).font(11).color('secondary').paddingHorizontal(10)
+      Text(() => liveLine(one())).font(11).color('secondary').paddingHorizontal(10).paddingBottom(6)
     ),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card(one())),
     Text(() => (placed().length ? '' : query().trim() ? 'No matching heartbeats.' : 'No heartbeats on duty.'))

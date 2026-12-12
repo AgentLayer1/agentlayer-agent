@@ -248,12 +248,19 @@ describe('agreement jobs', () => {
     const homeFull = bookWith({}, { wokeAt: at(-1), day: { day: '2026-12-10', runs: 40, notifications: 0 } });
     expect(started({ agreements: [JOB], book: homeFull })).toEqual([]);
     expect(jobOf(decide(input({ agreements: [JOB], book: homeFull })).book, 'my-prs').lastLine).toBe(
-      'skipped: home-cap reached'
+      "skipped: the home's runs for today are used up"
     );
     const ownFull = bookWith({ 'my-prs': { day: '2026-12-10', runsToday: 4 } }, { wokeAt: at(-1) });
     expect(jobOf(decide(input({ agreements: [JOB], book: ownFull })).book, 'my-prs').lastLine).toBe(
-      'skipped: cap reached'
+      "skipped: today's runs are used up"
     );
+  });
+
+  test("Run now is the operator asking: the job's own daily runs don't hold it, the home's still do", () => {
+    const ownFull = bookWith({ 'my-prs': { day: '2026-12-10', runsToday: 4, lastRunAt: at(-10) } }, { wokeAt: at(-1) });
+    expect(started({ agreements: [JOB], book: ownFull, events: [eventOf('run-1', 'run', 'my-prs')] })).toEqual(['my-prs']);
+    const homeFull = { ...ownFull, day: { day: '2026-12-10', runs: 40, notifications: 0 } };
+    expect(started({ agreements: [JOB], book: homeFull, events: [eventOf('run-2', 'run', 'my-prs')] })).toEqual([]);
   });
 
   test('a start counts toward the home, and the run is answered for this runner', () => {
@@ -799,7 +806,7 @@ describe('one decision per job', () => {
     expect(today.starts).toEqual([]);
     expect(today.book.events).toContain('r1');
     expect(jobOf(today.book, 'reviews').pending?.events?.[0]?.data?.title).toBe('review-421');
-    expect(jobOf(today.book, 'reviews').skipped?.why).toBe('cap reached');
+    expect(jobOf(today.book, 'reviews').skipped?.why).toBe("today's runs are used up");
     const later = decide(input({ agreements: [reviews], book: today.book, now: new Date(at(5)), lastTickAt: at(4) }));
     expect(later.book.jobs.reviews, 'a later tick that day changes nothing').toEqual(today.book.jobs.reviews);
     const tomorrow = new Date('2026-12-11T05:00:00Z');

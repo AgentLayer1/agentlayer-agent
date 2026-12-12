@@ -538,7 +538,13 @@ const hold = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc =>
       }))
     : acc;
 
-const capWhy = (skip: Skip): string => `${skip} reached`;
+// Why a cap held a job, as its card says it.
+const CAP_WORDS: Readonly<Record<Skip, string>> = {
+  [SKIP.cap]: "today's runs are used up",
+  [SKIP.homeCap]: "the home's runs for today are used up"
+};
+
+const capWhy = (skip: Skip): string => CAP_WORDS[skip];
 
 const CAP_WHYS: ReadonlySet<string> = new Set(Object.values(SKIP).map(capWhy));
 
@@ -644,8 +650,9 @@ const admit = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc => {
     return hold(acc, ctx, candidate);
   }
   if (agreement && (kind.queued || kind.postsCard || (readsTasks && !candidate.force))) {
+    // Run now is the operator asking, so the job's own daily runs don't hold it; the home's still do.
     const capped = mayRun(
-      agreement,
+      candidate.trigger === TRIGGER.run ? { ...agreement, runsPerDay: Infinity } : agreement,
       state,
       kind.queued ? dayOf(acc.book, ctx.day).runs : 0,
       kind.queued ? HOME_DAILY_RUNS : Infinity,
