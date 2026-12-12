@@ -65,7 +65,7 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   a hand-run pilot with the empty case), suggests some from your own work, and reviews what runs.
 - The routines ship as proposed responsibilities you switch on: the morning brief and evening wrap
   run unattended; weekly and monthly goals and the monthly self-review post a card at the right
-  time. `my-prs` and `reviews` answer review threads on your PRs and draft reviews of teammates'.
+  time. `pr-replies` and `pr-reviews` answer review threads on your PRs and draft reviews of teammates'.
 - `heartbeat tick`, the whole heartbeat as one idempotent CLI command. A cron line or LaunchAgent
   keeps it going with no Claude open: cards post, review dates and end dates hold, lost runs end,
   and model work waits for a runner.
