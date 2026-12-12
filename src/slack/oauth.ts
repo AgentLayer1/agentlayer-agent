@@ -1,5 +1,5 @@
 /**
- * Slack OAuth v2 with PKCE — public client, no client_secret.
+ * Slack OAuth v2 with PKCE — public client, no client_secret — one sign-in per workspace.
  *
  * Confirmed GA 2026-03-30: https://docs.slack.dev/changelog/2026/03/30/pkce/
  *
@@ -13,25 +13,25 @@ import { agentDisplayName } from '@/shared/agent-name';
 import { fetchSignal } from '@/shared/call-signal';
 import { log as baseLog } from '@/shared/log';
 import { CLI_COMMAND, pluginName } from '@/shared/naming';
-import { writeJsonAtomic } from '@/shared/utils';
+import { request, type AuthTestResponse } from './api';
 import {
+  defaultClientId,
   REFRESH_THRESHOLD_SECONDS,
-  SLACK_CLIENT_ID,
   SLACK_OAUTH_AUTHORIZE_URL,
   SLACK_OAUTH_TOKEN_URL,
-  SLACK_USER_SCOPES,
-  slackSecretsDir,
-  slackTokensFile
+  SLACK_USER_SCOPES
 } from './config';
-import type { SlackOAuthResponse, SlackTokens } from './types';
+import { readRecord, saveRecord } from './store';
+import type { SlackOAuthResponse, SlackRecord } from './types';
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-
 const log = baseLog.slack.with('oauth');
+
+/** The sign-in command, naming the workspace when it is a re-sign-in to a known one. */
+export const authCommand = (team?: string): string => `${CLI_COMMAND} slack auth${team ? ` --team=${team}` : ''}`;
 
 function b64url(buf: Buffer): string {
   return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -43,30 +43,12 @@ function generatePkce(): { verifier: string; challenge: string } {
   return { verifier, challenge };
 }
 
-function ensureConfigDir(): void {
-  const dir = slackSecretsDir();
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true });
-    chmodSync(dir, 0o700);
-  }
-}
-
 function openInBrowser(url: string): void {
   const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
   try {
     spawn(opener, [url], { detached: true, stdio: 'ignore' }).unref();
   } catch {
     // operator can paste from terminal
-  }
-}
-
-function assertClientConfigured(): void {
-  if (!SLACK_CLIENT_ID) {
-    throw new Error(
-      'AGENT_SLACK_CLIENT_ID is not set in the env. ' +
-        `Run \`/${pluginName()}:configure-skills\` → Slack, which walks you through creating the Slack app and plants its Client ID ` +
-        'in <HOME>/.claude/settings.local.json under env.'
-    );
   }
 }
 
@@ -92,99 +74,100 @@ function assertReadOnlyScopes(scopeString: string): void {
       `Refusing token with non-read scopes: ${violations.join(', ')}. ` +
         `The ${CLI_COMMAND} slack CLI is read-only by design. Re-create the Slack app at https://api.slack.com/apps ` +
         `with ONLY user-token scopes from the read-only set (channels:history, channels:read, groups:history, ` +
-        `groups:read, users:read, search:read) and re-run \`${CLI_COMMAND} slack auth\`.`
+        `groups:read, users:read, search:read) and re-run \`${authCommand()}\`.`
     );
   }
 }
 
-export function loadTokens(): SlackTokens {
-  const tokensPath = slackTokensFile();
-  if (!existsSync(tokensPath)) {
-    throw new Error(`Slack tokens not found at ${tokensPath}. Run \`${CLI_COMMAND} slack auth\` to authenticate.`);
-  }
-  let raw: string;
-  try {
-    raw = readFileSync(tokensPath, 'utf-8');
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'EACCES' || code === 'EPERM') {
-      throw new Error(
-        `Slack tokens at ${tokensPath} exist but can't be read (${code}). This is the secrets deny-gate: ` +
-          `call the slack_* MCP tools (which run in the unsandboxed MCP server), not the \`${CLI_COMMAND} slack\` CLI over a sandboxed shell.`
-      );
-    }
-    throw error;
-  }
-  try {
-    return JSON.parse(raw);
-  } catch {
-    throw new Error(
-      `Slack tokens file at ${tokensPath} is corrupted. Delete it and re-run \`${CLI_COMMAND} slack auth\`.`
-    );
-  }
-}
+const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 
-function persistTokens(tokens: SlackTokens): void {
-  ensureConfigDir();
-  writeJsonAtomic(slackTokensFile(), tokens, 0o600);
-}
+const isFresh = (record: SlackRecord): boolean => record.expires_at - nowSeconds() > REFRESH_THRESHOLD_SECONDS;
 
-/** Returns a valid access token, refreshing if expired or close to it. */
-export async function getAccessToken(): Promise<string> {
-  let tokens = loadTokens();
-  const now = Math.floor(Date.now() / 1000);
-  if (tokens.expires_at - now > REFRESH_THRESHOLD_SECONDS) {
-    return tokens.access_token;
-  }
-  tokens = await refreshTokens(tokens);
-  return tokens.access_token;
-}
-
-async function refreshTokens(current: SlackTokens): Promise<SlackTokens> {
-  assertClientConfigured();
-  log.info('refreshing access token');
-
-  const body = new URLSearchParams({
-    client_id: SLACK_CLIENT_ID,
-    grant_type: 'refresh_token',
-    refresh_token: current.refresh_token
-  });
-
+const postToken = async (body: Record<string, string>): Promise<SlackOAuthResponse> => {
   const res = await fetch(SLACK_OAUTH_TOKEN_URL, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     signal: fetchSignal(),
-    body
+    body: new URLSearchParams(body)
   });
-  const data = (await res.json()) as SlackOAuthResponse;
-  // Refresh-token grant returns tokens at the top level; authed_user is
-  // present but only carries {id}. Fall back to authed_user for the
-  // hypothetical case where Slack ever nests them on a rotation.
+  return (await res.json()) as SlackOAuthResponse;
+};
+
+/**
+ * Rotates one workspace's tokens. The write is a compare-and-swap on the refresh token this rotation spent, so when
+ * another process rotated first (or a new sign-in landed), its record is the one kept and returned.
+ */
+const refresh = async (record: SlackRecord): Promise<SlackRecord> => {
+  log.info(`refreshing the access token for ${record.team_id}`);
+  const data = await postToken({
+    client_id: record.client_id,
+    grant_type: 'refresh_token',
+    refresh_token: record.refresh_token
+  });
+  // A refresh returns the tokens at the top level; authed_user carries only {id}, unless Slack ever nests them.
   const access_token = data.access_token ?? data.authed_user?.access_token;
-  const refresh_token = data.refresh_token ?? data.authed_user?.refresh_token;
-  const scope = data.scope ?? data.authed_user?.scope ?? current.scope;
-  const expires_in = data.expires_in ?? data.authed_user?.expires_in ?? 43200;
   if (!data.ok || !access_token) {
+    const current = readRecord(record.team_id);
+    if (current && current.refresh_token !== record.refresh_token && isFresh(current)) {
+      return current;
+    }
     throw new Error(
-      `Token refresh failed: ${data.error ?? 'unknown'}. ` +
-        `Refresh tokens expire after 30 days of inactivity — re-run \`${CLI_COMMAND} slack auth\` to re-authenticate.`
+      `Slack token refresh for ${record.team_id} failed: ${data.error ?? 'unknown'}. ` +
+        `Refresh tokens expire after 30 days unused; sign in again with \`${authCommand(record.team_id)}\`.`
     );
   }
-
+  const scope = data.scope ?? data.authed_user?.scope ?? record.scope;
   assertReadOnlyScopes(scope);
-  const next: SlackTokens = {
-    ...current,
-    access_token,
-    refresh_token: refresh_token ?? current.refresh_token,
-    expires_at: Math.floor(Date.now() / 1000) + expires_in,
-    scope
-  };
-  persistTokens(next);
-  return next;
-}
+  return saveRecord(
+    {
+      ...record,
+      access_token,
+      refresh_token: data.refresh_token ?? data.authed_user?.refresh_token ?? record.refresh_token,
+      expires_at: nowSeconds() + (data.expires_in ?? data.authed_user?.expires_in ?? 43200),
+      scope
+    },
+    record.refresh_token
+  );
+};
 
-export async function runAuthFlow(): Promise<SlackTokens> {
-  assertClientConfigured();
+// Parallel reads of one workspace that meet an expired token share one refresh: a second refresh with the same
+// rotating token would spend it twice.
+const refreshing = new Map<string, Promise<SlackRecord>>();
+
+/** A valid access token for one workspace, refreshed first when it is about to expire. */
+export const accessToken = async (team: string): Promise<string> => {
+  const record = readRecord(team);
+  if (!record) {
+    throw new Error(`Not signed in to Slack workspace ${team}. Sign in with \`${authCommand()}\`.`);
+  }
+  if (isFresh(record)) {
+    return record.access_token;
+  }
+  const pending =
+    refreshing.get(team) ??
+    refresh(record).finally(() => {
+      refreshing.delete(team);
+    });
+  refreshing.set(team, pending);
+  return (await pending).access_token;
+};
+
+/**
+ * Signs in to one workspace, whichever the operator picks on Slack's page, and saves its record. The app is
+ * `clientId`, else the one `team`'s record was minted by (a re-sign-in), else the default `AGENT_SLACK_CLIENT_ID`.
+ */
+export async function runAuthFlow(
+  options: { clientId?: string; team?: string } = {}
+): Promise<{ record: SlackRecord; identity: AuthTestResponse }> {
+  const clientId =
+    options.clientId ?? (options.team ? readRecord(options.team)?.client_id : undefined) ?? defaultClientId();
+  if (!clientId) {
+    throw new Error(
+      'No Slack app to sign in with: AGENT_SLACK_CLIENT_ID is not set in the env and no --client-id was given. ' +
+        `Run \`/${pluginName()}:configure-skills\` → Slack, which walks you through creating the Slack app and plants its Client ID ` +
+        'in <HOME>/.claude/settings.local.json under env.'
+    );
+  }
 
   const { verifier, challenge } = generatePkce();
   const stateParam = b64url(randomBytes(32));
@@ -198,7 +181,7 @@ export async function runAuthFlow(): Promise<SlackTokens> {
   const redirect_uri = `http://localhost:${port}/callback`;
 
   const authUrl = new URL(SLACK_OAUTH_AUTHORIZE_URL);
-  authUrl.searchParams.set('client_id', SLACK_CLIENT_ID);
+  authUrl.searchParams.set('client_id', clientId);
   authUrl.searchParams.set('user_scope', SLACK_USER_SCOPES.join(','));
   authUrl.searchParams.set('redirect_uri', redirect_uri);
   authUrl.searchParams.set('code_challenge', challenge);
@@ -213,11 +196,7 @@ export async function runAuthFlow(): Promise<SlackTokens> {
     const timeout = setTimeout(
       () => {
         server.close();
-        reject(
-          new Error(
-            `OAuth timed out after 5 minutes — re-run \`${CLI_COMMAND} slack auth\` and complete the browser flow.`
-          )
-        );
+        reject(new Error(`OAuth timed out after 5 minutes — re-run \`${authCommand()}\` and complete the browser flow.`));
       },
       5 * 60 * 1000
     );
@@ -258,34 +237,23 @@ export async function runAuthFlow(): Promise<SlackTokens> {
     });
   });
 
-  const body = new URLSearchParams({
-    client_id: SLACK_CLIENT_ID,
-    code,
-    code_verifier: verifier,
-    redirect_uri
-  });
-  const exchange = await fetch(SLACK_OAUTH_TOKEN_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    signal: fetchSignal(),
-    body
-  });
-  const data = (await exchange.json()) as SlackOAuthResponse;
-  if (!data.ok || !data.authed_user?.access_token || !data.authed_user.refresh_token || !data.authed_user.scope) {
+  const data = await postToken({ client_id: clientId, code, code_verifier: verifier, redirect_uri });
+  const minted = data.authed_user;
+  if (!data.ok || !minted?.access_token || !minted.refresh_token || !minted.scope) {
     throw new Error(`Slack token exchange failed: ${data.error ?? JSON.stringify(data)}`);
   }
-  assertReadOnlyScopes(data.authed_user.scope);
-  const expires_in = data.authed_user.expires_in ?? 43200;
-  const tokens: SlackTokens = {
-    access_token: data.authed_user.access_token,
-    refresh_token: data.authed_user.refresh_token,
-    expires_at: Math.floor(Date.now() / 1000) + expires_in,
-    user_id: data.authed_user.id,
-    team_id: data.team?.id,
-    team_name: data.team?.name,
-    scope: data.authed_user.scope,
+  assertReadOnlyScopes(minted.scope);
+  // The exchange names no workspace URL, and the record is filed under the team the token itself answers for.
+  const identity = await request<AuthTestResponse>(minted.access_token, 'auth.test');
+  const record = saveRecord({
+    team_id: identity.team_id,
+    user_id: identity.user_id,
+    client_id: clientId,
+    access_token: minted.access_token,
+    refresh_token: minted.refresh_token,
+    expires_at: nowSeconds() + (minted.expires_in ?? 43200),
+    scope: minted.scope,
     authed_at: new Date().toISOString()
-  };
-  persistTokens(tokens);
-  return tokens;
+  });
+  return { record, identity };
 }

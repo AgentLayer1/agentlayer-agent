@@ -47,7 +47,10 @@ export const readProbe = (home: string): Probe => {
         )
       : {},
     key: (name) => env(name) !== undefined,
-    signedIn: new Set((['google', 'slack'] as const).filter((service) => present.has(`${service}/tokens`))),
+    signedIn: new Set([
+      ...(present.has('google/tokens') ? (['google'] as const) : []),
+      ...([...present].some((name) => name.startsWith('slack/')) ? (['slack'] as const) : [])
+    ]),
     connections: {
       github: githubTokenKeys().length + (env(GITHUB_TOKEN_KEY) === undefined ? 0 : 1),
       database: dbConnections().length,

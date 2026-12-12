@@ -1,7 +1,7 @@
 import { PLUGIN_SOURCE_ROOT, agentSlug, dataDirOf, pluginName, pluginVersion } from '@/shared/naming';
 import { agentHomePath, env, isAgentHome, loadedSecretKeyNames } from '@/shared/env';
 import { expandTilde } from '@/shared/paths';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const fromEnv = (key: string, fallback: string) => expandTilde(env(key) || fallback);
@@ -51,7 +51,8 @@ export interface SecretEntry {
  * from what was loaded at boot (names only — values never leave config); the
  * Google/Slack OAuth files are checked on disk so a mid-session auth shows up
  * without a restart. Rows appear only once each auth flow has created its dir,
- * so homes that never connect Google/Slack aren't shown empty rows.
+ * so homes that never connect Google/Slack aren't shown empty rows; Slack has
+ * one row per signed-in workspace, `slack/<team id>`.
  */
 export function listSecretEntries(): SecretEntry[] {
   const googleDir = resolve(secretsRoot(), 'google');
@@ -63,7 +64,10 @@ export function listSecretEntries(): SecretEntry[] {
     : [];
   const slackDir = resolve(secretsRoot(), 'slack');
   const slack = existsSync(slackDir)
-    ? [{ name: 'slack/tokens', present: existsSync(resolve(slackDir, 'slack-tokens.json')) }]
+    ? readdirSync(slackDir)
+        .filter((name) => name.endsWith('.json'))
+        .sort()
+        .map((name) => ({ name: `slack/${name.slice(0, -5)}`, present: true }))
     : [];
   return [...loadedSecretKeyNames().map((name) => ({ name, present: true })), ...google, ...slack];
 }

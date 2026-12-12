@@ -172,17 +172,18 @@ Seed commands (prefer the /${PLUGIN}:seed export skill inside Claude Code — it
   seed import <bundlePath> [--overwrite] [--dry-run]
                                     Overlay a bundle onto THIS home; --dry-run prints the plan + conflicts first
 
-Slack commands (read-only; per-operator OAuth):
-  slack auth                        One-time OAuth (PKCE) — opens browser, mints + persists user token
-  slack whoami                      Show authenticated Slack identity
-  slack list-channels               List channels you're a member of (name, id, topic)
+Slack commands (read-only; per-operator OAuth, any number of workspaces):
+  slack auth [--client-id=<id>] [--team=<team id>]    Sign in to one workspace (OAuth with PKCE); once per workspace
+  slack whoami                      Show every signed-in workspace
+  slack list-channels               List channels you're a member of (workspace, name, id, topic)
   slack history <channel> [--since=24h] [--limit=100]
   slack batch-history <ch1,ch2,...> [--since=24h] [--limit=100]    Multi-channel history in one process
-  slack thread <channel> <thread_ts>
+  slack thread <message link> | <channel> <thread_ts>
   slack search <query> [--in=<channel>] [--since=7d]
 
-  Categorisation lives in <HOME>/knowledge/concepts/slack-channels.md — read by the
-  /${PLUGIN}:slack skill for multi-channel composition.
+  A <channel> is a link, an id or a #name; --workspace=<subdomain|team id|name> narrows any read to one workspace.
+  Categorisation lives in one map per workspace, <HOME>/knowledge/concepts/slack-channels-<domain>.md — read by
+  the /${PLUGIN}:slack skill for multi-channel composition.
 
 Compile commands:
   compile status                    Show queue (pending sessions, feedback, inbox)

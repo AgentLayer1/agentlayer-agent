@@ -1,6 +1,20 @@
-import { describe, expect, test } from 'bun:test';
+import { FOLDERS } from '@/config';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { slackSecretsDir } from './config';
+import { channel, fakeSlack, signIn, type FakeWorkspace } from './fixture';
 import type { SlackMessage, SlackUser } from './types';
-import { owedMentions, permalink, sideFor, waitingThreads, type Judge, type Mention, type Thread } from './waiting';
+import {
+  getWaiting,
+  owedMentions,
+  permalink,
+  sideFor,
+  waitingThreads,
+  type Judge,
+  type Mention,
+  type Thread
+} from './waiting';
 
 const OURS = 'T0OURS';
 const ME = 'UME';
@@ -140,5 +154,64 @@ describe('owedMentions', () => {
     expect(owed).toHaveLength(1);
     expect(owed[0]?.minutes).toBe(150);
     expect(owed[0]?.url).toContain(`thread_ts=${root.ts}`);
+  });
+});
+
+describe('getWaiting across workspaces', () => {
+  let restore = (): void => {};
+
+  afterEach(() => {
+    restore();
+    rmSync(slackSecretsDir(), { recursive: true, force: true });
+    rmSync(FOLDERS.CONCEPTS, { recursive: true, force: true });
+  });
+
+  const writeMap = (name: string, team: string, external: string[]): void => {
+    mkdirSync(FOLDERS.CONCEPTS, { recursive: true });
+    writeFileSync(
+      resolve(FOLDERS.CONCEPTS, name),
+      `---\nslack_team: ${team}\n---\n\n## External\n${external.map((each) => `- ${each}`).join('\n')}\n`
+    );
+  };
+
+  test("each workspace checks its own map's External channels, and a shared channel's thread is reported once", async () => {
+    const asked: SlackMessage = {
+      type: 'message',
+      user: 'UOUTSIDE',
+      user_team: 'T0OUTSIDE',
+      text: '',
+      ts: ((Date.now() - 120 * 60_000) / 1000).toFixed(6)
+    };
+    const shared = channel('C0SHARED', 'ext-shared');
+    const acme: FakeWorkspace = {
+      team: 'T0ACME',
+      domain: 'acme',
+      name: 'Acme',
+      user: 'ada',
+      channels: [shared, channel('C0NEW', 'new-join')],
+      history: { C0SHARED: [asked] }
+    };
+    const globex: FakeWorkspace = {
+      team: 'T0GLOBEX',
+      domain: 'globex',
+      name: 'Globex',
+      user: 'ada.g',
+      channels: [shared],
+      history: { C0SHARED: [asked] }
+    };
+    signIn('T0ACME');
+    signIn('T0GLOBEX');
+    writeMap('slack-channels-acme.md', 'T0ACME', ['ext-shared']);
+    writeMap('slack-channels-globex.md', 'T0GLOBEX', ['ext-shared', 'ext-gone']);
+    const slack = fakeSlack([acme, globex]);
+    restore = slack.restore;
+
+    const waiting = await getWaiting({});
+    expect(waiting.external.map((item) => [item.workspace, item.channel, item.minutes])).toEqual([
+      ['acme', 'ext-shared', 120]
+    ]);
+    expect(waiting.unmapped).toEqual({ acme: ['new-join'], globex: [] });
+    expect(waiting.missing).toEqual(['ext-gone']);
+    expect(waiting.unavailable).toEqual([]);
   });
 });

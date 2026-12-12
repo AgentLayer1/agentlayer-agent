@@ -3,17 +3,21 @@
  * we ignore; types here cover the fields we touch.
  */
 
-export interface SlackTokens {
+/**
+ * One workspace's sign-in, stored as `secrets/slack/<team_id>.json`. Only facts that never change hold here; the
+ * workspace's domain, URL and name come from `auth.test`, so a renamed workspace needs nothing rewritten.
+ */
+export interface SlackRecord {
+  team_id: string;
+  user_id: string;
+  /** The Slack app that minted these tokens: its refreshes must name the same app. */
+  client_id: string;
   access_token: string;
   refresh_token: string;
   /** Unix epoch seconds at which `access_token` expires. */
   expires_at: number;
-  user_id: string;
-  user_name?: string;
-  team_id?: string;
-  team_name?: string;
   scope: string;
-  /** Set once at first auth — used to detect when scopes need a re-auth. */
+  /** The first sign-in to this workspace; signing in again keeps it. */
   authed_at: string;
 }
 
