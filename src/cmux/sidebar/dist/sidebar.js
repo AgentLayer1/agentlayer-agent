@@ -1351,7 +1351,7 @@ var healthWord = (look, runnerTab) => {
   const word = () => Text(() => look().word).font(10).weight("semibold").color(() => TONE_COLOR[look().tone]);
   return [
     when2(() => runnerTab() === null, word),
-    when2(() => runnerTab() !== null, () => HStack({ spacing: 3 }, [word(), Image("link").font(9).color(() => TONE_COLOR[look().tone])]).cursor("pointer").help("Go to the tab that runs the heartbeat").onTap(() => {
+    when2(() => runnerTab() !== null, () => HStack({ spacing: 3 }, [word(), Image("arrow.up.forward.square").font(9).color(() => TONE_COLOR[look().tone])]).cursor("pointer").help("Go to the tab that runs the heartbeat").onTap(() => {
       const place = runnerTab();
       if (place) {
         goToTab(place);

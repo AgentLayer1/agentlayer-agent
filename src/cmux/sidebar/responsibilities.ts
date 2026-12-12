@@ -143,7 +143,7 @@ const healthWord = (look: () => { word: string; tone: Tone }, runnerTab: () => H
     when(
       () => runnerTab() !== null,
       () =>
-        HStack({ spacing: 3 }, [word(), Image('link').font(9).color(() => TONE_COLOR[look().tone])])
+        HStack({ spacing: 3 }, [word(), Image('arrow.up.forward.square').font(9).color(() => TONE_COLOR[look().tone])])
           .cursor('pointer')
           .help('Go to the tab that runs the heartbeat')
           .onTap(() => {
