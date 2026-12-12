@@ -98,8 +98,19 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   `--draft`, `--commit` and `--unattended` for a run nobody watches.
 - `footprint` lists everything AgentLayer put on a machine, and how to remove each piece; the
   setup guides walk through removing it.
+- Slack reads any number of workspaces. `slack auth` signs in to one more each time (`--client-id`
+  for a workspace with its own Slack app, `--team` to sign in again with the app it already uses),
+  and each workspace keeps its own sign-in and its own channel map. There is no default workspace:
+  a pasted link reads from the workspace it names, a channel id is found wherever it lives, and a
+  `#name` two workspaces share comes back as ambiguous. Every `slack_*` tool takes `workspace`;
+  whoami, channels, search and waiting cover every workspace, tag each item with its own, and
+  name a workspace whose sign-in stopped working instead of failing.
 
 ### Changed
+- `slack_whoami` lists every signed-in workspace, each `ok` or with its `error`, and
+  `slack_waiting` checks each workspace's own map's External sections by itself, with `unmapped`
+  per workspace. Channel maps are `concepts/slack-channels-<workspace>.md`, tied to their
+  workspace by `slack_team` in their frontmatter.
 - `.state/` has four drawers: `ledger/` (job history, proposals, notes, notices; tracked in the
   home's history), `inbox/`, `cache/` (rebuilt any time) and `live/` (what matters while
   something runs or waits). The upgrade moves every home.
@@ -124,6 +135,8 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 ### Fixed
 - Deleting a job's file forgets its state, so a new job with the same name starts fresh instead of
   inheriting the old one's timer and history.
+- Parallel Slack reads that meet an expired token share one refresh, and a refresh never writes
+  over another process's newer tokens, so a rotating refresh token is never spent twice.
 
 ### Upgrade
 - `script: required` — run skills/upgrade/scripts/1.4.0.ts: sorts `.state/` into its drawers,
@@ -131,7 +144,10 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   waiting Run now requests into inbox events, and prunes old upgrade backups when you say so. A
   job a 1.3 tab may still be running makes it wait, naming the time. First, a Codex home whose
   `.codex/config.toml` sets `model = "gpt-6.2-sol"` moves to `gpt-6.3-astra`; any other model,
-  and a home with no Codex config, is left as it is.
+  and a home with no Codex config, is left as it is. Last, a Slack sign-in moves to its
+  workspace's own file and `slack-channels.md` becomes that workspace's map, its links following;
+  a sign-in it can't move is removed, and the report gives the `slack auth` command to sign in
+  again. Slack reads nothing in the old format, so until this runs, Slack reads as not connected.
 - `template/AGENTS.md: mandatory` — the Knowledge Structure's `.state/` line, and the Session
   Rules section removed.
 - `template/SOUL.md: optional` — "Figure it out" adds trying things; "Stay humble about access"
