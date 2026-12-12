@@ -29,7 +29,7 @@ Write the instructions as the job's body: what to check, what to do, what to lea
 1. Run it once on a real input. Show what it would have done and its closing line.
 2. Run it on an empty or ambiguous input. It must end `quiet:`. If it invents work, tighten the instructions and run both again.
 
-Show the operator both runs and the agreement in their words; ask to save.
+Show the operator both runs and the agreement in their words, then end on AskUserQuestion, never a question in prose: "Save `<name>` as a pilot, first run `<when>`?" with **Save as a pilot** (Recommended), **Change something first** (then ask what, revise, and run both again), and **Don't save**. Nothing is written until they pick Save.
 
 ## 5. Save
 
