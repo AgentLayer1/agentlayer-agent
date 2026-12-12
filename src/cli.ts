@@ -104,6 +104,7 @@ Groups:
   notices                           What to nudge the operator about (upgrade, sync) as JSON; \`notices record <id> --outcome=acted|snoozed\` logs what they did
   heartbeat                         The home's clock and its runs: tick, status, emit
   messages                          What the agent surfaced on its own, proposals and notes alike: decide
+  sessions                          The home's sessions on every host, grouped by what each needs: roster
   notes                             What the agent found and sent on its own, at most three a day: list
   proposals                         Sessions the agent proposes: list
   responsibility                    Ongoing jobs the heartbeat runs: list, status, next, run, pause, resume, retire
@@ -225,6 +226,10 @@ Notes commands:
   notes public                      What the code keeps of knowledge/public.md, and each line it leaves out; hands out no run
   messages decide <start|later|dismiss> <id> [--workspace=<id>]
                                     Open a session on a proposal or a note (in that cmux workspace when named), put it off until morning, or drop it
+
+Sessions commands:
+  sessions roster [--json] [--hours N] [--all]
+                                    Needs you, Working, Review before closing and Quieter, over the last 24 hours by default; facts from transcripts, live files and local git, no network
 
 Proposals commands:
   proposals list [--json]           What's showing, by the responsibility that proposed it
@@ -699,6 +704,11 @@ async function run(): Promise<void> {
   if (group === 'messages') {
     const { runMessagesCommand } = await import('@/messages/command');
     process.exit(runMessagesCommand(command, args));
+  }
+
+  if (group === 'sessions') {
+    const { runSessionsCommand } = await import('@/sessions/command');
+    process.exit(runSessionsCommand(command, args));
   }
 
   if (group === 'notes') {

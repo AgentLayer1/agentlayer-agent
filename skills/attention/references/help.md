@@ -22,7 +22,7 @@ Your day in one place: what today is for, what slipped, the week and month, the 
 | Ask | Playbook | You get |
 |---|---|---|
 | "Checkpoint this session", "write a handoff" | **checkpoint** | This session as a checklist: done, now, next, and what's waiting on you; filed into knowledge when it ends |
-| "What was I working on?", "which session needs me?", `/attention checkpoint all 48` | **checkpoint all** | The same checklist for every session from the last 24h: the decisions waiting on you first, ranked, each card with its resume command, then an offer to jump to one |
+| "What was I working on?", `/attention checkpoint all 48` | **checkpoint all** | The same checklist for every session from the last 24h: the decisions waiting on you first, ranked, each card with its resume command, then an offer to jump to one |
 
 ### 💬 With Slack connected
 
