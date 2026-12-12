@@ -52,6 +52,68 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.4.0] - 2026-12-12
+
+The agent takes on ongoing jobs. Responsibilities are written agreements the heartbeat runs on its
+own, and the heartbeat is now one CLI command anything can keep ticking, cron included, with a
+Claude Code tab as the runner for model work and an inbox the outside world can write to.
+
+### Added
+- Responsibilities: one file per job in `extensions/responsibilities/`, each an agreement (what it
+  owns, its schedule or the events it answers, when it speaks, what it may read and do, done-when,
+  a review date). The `responsibilities` skill takes one on with you (interview, grants one by one,
+  a hand-run pilot with the empty case), suggests some from your own work, and reviews what runs.
+- The routines ship as proposed responsibilities you switch on: the morning brief and evening wrap
+  run unattended; weekly and monthly goals and the monthly self-review post a card at the right
+  time. `my-prs` and `reviews` answer review threads on your PRs and draft reviews of teammates'.
+- `heartbeat tick`, the whole heartbeat as one idempotent CLI command. A cron line or LaunchAgent
+  keeps it going with no Claude open: cards post, review dates and end dates hold, lost runs end,
+  and model work waits for a runner.
+- The runner: one Claude Code tab per home that ran `/heartbeat` spawns the model work on your
+  plan, holds each run to its agreement through a guard, and refuses a second tab. A killed tab
+  reads "no runner" (with cron) or "stopped" on every screen, and its runs end as lost.
+- The heartbeat's inbox, `.state/inbox/`: one JSON file per event. A webhook app, a script or
+  `heartbeat emit <kind>` drops one in; a job answers it with `on:` in its file, and its run's
+  brief quotes the event as untrusted input.
+- The dashboard's Heartbeats page (Now, Jobs, Runs), which reloads each minute while open, the
+  cmux sidebar's Heartbeats switch, and a status-line word when the heartbeat stopped or has no
+  runner, all read from one view the tick writes.
+- `github_review_draft` drafts comments and replies into your pending GitHub review, which nobody
+  sees until you submit. The PR playbooks end on one question (draft, commit, or paste), with
+  `--draft`, `--commit` and `--unattended` for a run nobody watches.
+- `footprint` lists everything AgentLayer put on a machine, and how to remove each piece; the
+  setup guides walk through removing it.
+
+### Changed
+- `.state/` has four drawers: `ledger/` (job history, proposals, notes, notices; tracked in the
+  home's history), `inbox/`, `cache/` (rebuilt any time) and `live/` (what matters while
+  something runs or waits). The upgrade moves every home.
+- The heartbeat's pane and its multi-line band are gone: the band is one line linking to the
+  dashboard's Heartbeats page, and the Scheduler page is replaced by it.
+- Every read-modify-write of the proposals deck, notes, notices and cadence takes a lock, so two
+  sessions never lose each other's change.
+- New Codex homes, and homes with no model set, get gpt-6.3-astra at high effort.
+- SOUL's core truths: figure things out by trying them, and never preach.
+- The manual is 28,993 bytes, up from 28,968: its `.state/` line names the drawers, and its
+  Session Rules section, which repeated Context Loading, is gone.
+
+### Upgrade
+- `script: required` — run skills/upgrade/scripts/1.4.0.ts: sorts `.state/` into its drawers,
+  merges the decks and notices into `ledger/`, folds each job's file into the job book, turns
+  waiting Run now requests into inbox events, and prunes old upgrade backups when you say so. A
+  job a 1.3 tab may still be running makes it wait, naming the time.
+- `template/AGENTS.md: mandatory` — the Knowledge Structure's `.state/` line, and the Session
+  Rules section removed.
+- `template/SOUL.md: optional` — "Figure it out" adds trying things; "Stay humble about access"
+  adds never preaching.
+- `template/knowledge/concepts/agent-responsibilities.md: optional` — how the agent keeps its
+  responsibilities now.
+- `settings: mandatory` — add `mcp__plugin_agentlayer_agent__responsibility_grant` to
+  `permissions.ask`: a grant lets one job act on its own, so you approve each.
+- `manual: optional` — restart your other open sessions once the upgrade is done, and run it again
+  if its report lists a conflict. Then run `/heartbeat` in one Claude Code tab to make it the
+  runner, and, to keep the heartbeat going with no Claude open, add the cron line from the docs.
+
 ## [1.3.1] - 2026-12-09
 
 Antigravity runs setup and upgrade on its own and shows the agent's status line, and Codex
