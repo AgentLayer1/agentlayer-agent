@@ -3,6 +3,7 @@ import type { AgentStatus, EngineInterface, On, Timer } from 'claude-code';
 
 import { SYNC_FEATURE } from '../shared/catalog';
 import { cliArgv } from '../shared/cli';
+import { repeat } from '../shared/repeat';
 import type { SyncRun, SyncSnapshot } from '../types';
 import { BRAIN_PHASES, PHASES, bareToolName, classify } from './phases';
 import {
@@ -130,7 +131,7 @@ export const registerSync = (on: On): void => {
       const before = await snapshot($).catch(() => null);
       await update($, syncRun, () => startRun(now, before, loop, BRAIN_RUN.test(e.text)));
       ticker?.cancel();
-      ticker = $.clock.every(TICK_MS, () => void update($, syncTick, (tick) => tick + 1));
+      ticker = repeat($, TICK_MS, () => update($, syncTick, (tick) => tick + 1));
     }
     if ((await read($, syncRun))?.isBrain) {
       return result;

@@ -1,6 +1,7 @@
 import type { EngineInterface, On, SessionState } from 'claude-code';
 
 import { cliArgv } from '../shared/cli';
+import { repeat } from '../shared/repeat';
 
 // A long turn changes no state; saying so every few minutes keeps it from reading as stopped (the list's ten minutes).
 const BEAT_MS = 5 * 60_000;
@@ -47,7 +48,7 @@ export const registerLive = (on: On): void => {
   on('session.state', async ($, e, next) => {
     const state = stateOf(e);
     beating?.cancel();
-    beating = state === 'working' ? $.clock.every(BEAT_MS, () => publish($, 'working')) : undefined;
+    beating = state === 'working' ? repeat($, BEAT_MS, () => publish($, 'working')) : undefined;
     publish($, state);
     return next(e);
   });

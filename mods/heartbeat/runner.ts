@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code';
 import type { AgentInfo, EngineInterface, On, Timer } from 'claude-code';
 
 import { DEFAULT_AGENT_NAME } from '../shared/agent';
+import { repeat } from '../shared/repeat';
 import { TURN_REASONS } from '../shared/turns';
 import { foldersNow, runCli, workspacesNow } from './host';
 import {
@@ -563,24 +564,17 @@ export function pulse($: EngineInterface): Promise<void> {
   return chain;
 }
 
-// Each timed pulse arms the next a minute on. A one-minute `clock.every` never fired in a live session (only the
-// watchdog's restarts beat, every two minutes); `clock.after` fires.
-function armNextPulse($: EngineInterface): void {
-  pulseTimer?.cancel();
-  pulseTimer = $.clock.after(MINUTE_MS, async () => {
-    lastPulseAt = await $.clock.now();
-    armNextPulse($);
-    await pulse($);
-  });
-}
-
 async function restartPulse($: EngineInterface): Promise<void> {
   const now = await $.clock.now();
   if (kept?.tab.role !== ROLE.runner) {
     return;
   }
+  pulseTimer?.cancel();
   lastPulseAt = now;
-  armNextPulse($);
+  pulseTimer = repeat($, MINUTE_MS, async () => {
+    lastPulseAt = await $.clock.now();
+    await pulse($);
+  });
   $.clock.after(0, () => void pulse($));
 }
 
@@ -594,7 +588,7 @@ export async function tickSoon($: EngineInterface): Promise<void> {
 }
 
 /**
- * Restarts an interval the engine dropped (a refused period ends one silently) or a reload of this module stopped. The
+ * Restarts a pulse whose timer the engine dropped or a reload of this module stopped. The
  * pulse's own clock calls it two minutes after the last pulse, and so do the band's render and the mod's hooks.
  */
 export async function ensurePulse($: EngineInterface): Promise<void> {

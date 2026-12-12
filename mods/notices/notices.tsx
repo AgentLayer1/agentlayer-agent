@@ -2,6 +2,7 @@ import { atom, read, update } from 'claude-code';
 import type { EngineInterface, On, Timer } from 'claude-code';
 
 import { cliArgv, cliError } from '../shared/cli';
+import { repeat } from '../shared/repeat';
 import { TURN_REASONS } from '../shared/turns';
 import { SYNC_HISTORY_KEY, formatDuration, parseHistory, typicalMs } from '../sync/stats';
 import type { Notice, NoticeActing } from '../types';
@@ -137,7 +138,7 @@ export const registerNotices = (on: On): void => {
     // After the session is up: the CLI call is a process spawn the prompt shouldn't wait on.
     $.clock.after(0, () => void announce($));
     refresher?.cancel();
-    refresher = $.clock.every(REFRESH_MS, () => void refresh($));
+    refresher = repeat($, REFRESH_MS, () => refresh($));
     return result;
   });
 
