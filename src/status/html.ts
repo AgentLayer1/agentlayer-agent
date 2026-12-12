@@ -25,7 +25,7 @@ const writeNow = async (): Promise<Written> => {
   const snapshot = await collectStatus(work);
   const html = renderDashboardHtml(snapshot);
   writeFileAtomic(FILES.DASHBOARD, html);
-  // The cmux pack is optional, so the dashboard loads it only here.
+  // The cmux pack is optional, so the dashboard loads it only when it reaches for it.
   const { refreshSidebarQuietly } = await import('@/cmux/lifecycle');
   const sidebar = refreshSidebarQuietly(FOLDERS.HOME, work);
   return { path: FILES.DASHBOARD, bytes: Buffer.byteLength(html), sidebar };

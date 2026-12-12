@@ -1,7 +1,7 @@
 import { jobOf, readBook, type JobBook } from '@/responsibilities/ledger';
 import { KINDS, kindOf } from '@/responsibilities/kinds';
 import { loadAll, type Roots } from '@/responsibilities/load';
-import type { Loaded } from '@/responsibilities/schema';
+import { loadedName, type Loaded } from '@/responsibilities/schema';
 import { nextDue } from '@/responsibilities/schedule';
 import { cardOf, sortCards, type ResponsibilityCard } from '@/responsibilities/view';
 import { todayDate } from '@/shared/date';
@@ -17,7 +17,7 @@ export const cardsOf = (all: readonly Loaded[], now: Date, book: JobBook): Respo
   const day = todayDate(now);
   return sortCards(
     all.map((loaded) => {
-      const name = loaded.kind === 'valid' ? loaded.agreement.name : loaded.name;
+      const name = loadedName(loaded);
       const state = jobOf(book, name);
       const due =
         loaded.kind === 'valid' && loaded.agreement.schedule

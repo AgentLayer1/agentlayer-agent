@@ -309,11 +309,17 @@ export type HeartbeatAsk =
 
 const jobVerbOf = (word: string): JobVerb | undefined => JOB_VERBS.find((verb) => verb === word);
 
+// The words `/heartbeat` takes alone.
+const ASK_WORDS = ['off', 'list', 'now', 'scout'] as const;
+
+const askWordOf = (text: string): (typeof ASK_WORDS)[number] | undefined => ASK_WORDS.find((word) => word === text);
+
 /** What `/heartbeat <args>` asks for: the runner (with an interval), off, the list, now, scout, or a job run, paused or resumed. */
 export const parseAsk = (args: string): HeartbeatAsk => {
   const text = args.trim();
-  if (text === 'off' || text === 'list' || text === 'now' || text === 'scout') {
-    return { kind: text };
+  const word = askWordOf(text);
+  if (word) {
+    return { kind: word };
   }
   const [first = '', ...rest] = text.split(/\s+/);
   const verb = jobVerbOf(first);

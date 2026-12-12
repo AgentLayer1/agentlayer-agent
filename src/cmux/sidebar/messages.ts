@@ -21,6 +21,9 @@ interface Placed {
 const proposalBadge = (responsibility: string | undefined): CardBadge => ({ text: responsibility || 'Proposal', color: PINK, icon: 'sparkles' });
 const NOTE_BADGE: CardBadge = { text: 'Note', color: ACCENT, icon: 'note.text' };
 
+// The INBOX's colour, which the Manager tints its cards with, and so their buttons.
+const INBOX_COLOR = PURPLE;
+
 // Every button rests on a faint wash of its tint, so a hover deepens what's already there instead of painting a grey box
 // from nothing. The main action carries the tint as its text; the others stay quiet beside it.
 export const choiceButton = (label: string, onTap: () => void, tint: string, main = true) =>
@@ -36,6 +39,9 @@ export const choiceButton = (label: string, onTap: () => void, tint: string, mai
     .cursor('pointer')
     .fixedSize('horizontal')
     .onTap(onTap);
+
+/** A card's buttons in one row, held to its leading edge, a step below what's above them. */
+export const buttonRow = (buttons: readonly View[]) => HStack({ spacing: 4 }, [...buttons, Spacer({ minLength: 0 })]).paddingTop(3);
 
 // An instant read in this Mac's own zone: its time today, else its day.
 export const sentAt = (at: string): string => {
@@ -101,7 +107,7 @@ const lookOf = (message: Message) => {
   };
 };
 
-/** A card's button: the command it types into one of the agent's tabs, worked out at the tap, in the agent's colour. */
+/** A card's button: the command it types into one of the agent's tabs, worked out at the tap, in the card's colour. */
 export interface TypedButton {
   label: string;
   command: () => string;
@@ -111,23 +117,22 @@ export interface TypedButton {
   main?: boolean;
 }
 
-/** A card's button that acts on its own when tapped, without the heartbeat, as a main action in `tint`. */
+/** A card's button that acts on its own when tapped, without the heartbeat, as a main action. */
 export interface TappedButton {
   label: string;
   onTap: () => void;
-  tint: string;
 }
 
 /**
  * A card's buttons, each typing its command where `typingTarget` finds a tab at the tap: the runner's, else an idle
  * Claude session in the home. The typed command ends with the sidebar's mark, so the mod runs it even after a draft
  * and never takes prose ending in one for it. With neither, the tap copies the CLI's equivalent and says so under the
- * row. `lead` heads the row.
+ * row. `lead` heads the row. Every button wears `tint`, the colour of the card it sits on.
  */
 export const heartbeatActions = (
   entry: HomeEntry,
   buttons: readonly TypedButton[],
-  { lead = [] }: { lead?: readonly TappedButton[] } = {}
+  { tint, lead = [] }: { tint: string; lead?: readonly TappedButton[] }
 ) => {
   const [handed, setHanded] = signal('');
   const act = (button: TypedButton) => () => {
@@ -145,11 +150,10 @@ export const heartbeatActions = (
     setHanded(`No ${entry.name} session is free to take it; run it in a terminal${clipboard.write(command) ? ' (copied)' : ''}: ${command}`);
   };
   return [
-    HStack({ spacing: 4 }, [
-      ...lead.map((button) => choiceButton(button.label, button.onTap, button.tint)),
-      ...buttons.map((button) => choiceButton(button.label, act(button), entry.colors?.primary ?? PURPLE, button.main === true)),
-      Spacer({ minLength: 0 })
-    ]).paddingTop(3),
+    buttonRow([
+      ...lead.map((button) => choiceButton(button.label, button.onTap, tint)),
+      ...buttons.map((button) => choiceButton(button.label, act(button), tint, button.main === true))
+    ]),
     when(
       () => handed() !== '',
       () =>
@@ -181,7 +185,7 @@ const card = ({ entry, message }: Placed): SectionCard => {
           { label: 'Start', command: () => `/message ${start()}`, cli: () => `messages decide ${start()}`, main: true },
           { label: 'Later', command: () => `/message later ${item.id}`, cli: () => `messages decide later ${item.id}` },
           { label: 'Dismiss', command: () => `/message dismiss ${item.id}`, cli: () => `messages decide dismiss ${item.id}` }
-        ])
+        ], { tint: INBOX_COLOR })
       ])
   };
 };
@@ -193,10 +197,7 @@ const heartbeatBody = (entry: HomeEntry) =>
     )
       .font(11)
       .color('secondary'),
-    HStack({ spacing: 4 }, [
-      choiceButton('Start heartbeat', () => openSession(entry, '/heartbeat'), entry.colors?.primary ?? PURPLE),
-      Spacer({ minLength: 0 })
-    ]).paddingTop(3)
+    buttonRow([choiceButton('Start heartbeat', () => openSession(entry, '/heartbeat'), INBOX_COLOR)])
   ]);
 
 const heartbeatCard = (entry: HomeEntry): SectionCard => ({
@@ -251,7 +252,7 @@ export const messagesSection = (scope: () => string | undefined): HostSection =>
   return {
     label: 'INBOX',
     icon: 'tray.full.fill',
-    color: PURPLE,
+    color: INBOX_COLOR,
     folded: true,
     expandFirst: false,
     cards

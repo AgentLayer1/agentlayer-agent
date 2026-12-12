@@ -11,7 +11,7 @@ import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
 import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf } from '../../mods/heartbeat/contract';
-import { GROUP, RUNNING_LANES } from '../../mods/shared/lanes';
+import { GROUP } from '../../mods/shared/lanes';
 import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
 import { cliFor, pluginName } from '@/shared/naming';
 import { nameHue } from '@/shared/html';
@@ -91,11 +91,10 @@ const homeFileOf = (home: string, card: ResponsibilityCard): { file?: string } =
   return file ? { file } : {};
 };
 
-// The sidebar lists what is on duty or paused, and what is offered to turn on; retired and broken ones stay on the
-// dashboard.
+// The sidebar lists every job but the retired and the broken, which stay on the dashboard.
 const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[]): ResponsibilityItem[] =>
   cards
-    .filter((card) => RUNNING_LANES.includes(card.group) || card.group === GROUP.paused || card.group === GROUP.proposed)
+    .filter((card) => card.group !== GROUP.retired && card.group !== GROUP.invalid)
     .map((card) => ({
       name: card.name,
       title: card.title,
@@ -197,7 +196,6 @@ export const homeEntry = (
     schema: SCHEMA,
     name: work.agent.name,
     emoji: work.agent.emoji,
-    colors: work.agent.colors,
     dashboard: fileUrl(join(home, 'dashboard.html')),
     roadmap: pageUrl(home, work.roadmap),
     projects: work.projects.map(card).toSorted(byWork),

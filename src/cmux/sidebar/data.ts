@@ -1,6 +1,5 @@
 import type { Health } from '../../../mods/heartbeat/contract';
 import type { Group } from '../../../mods/shared/lanes';
-import type { AgentColors } from '../../shared/persona';
 
 /**
  * The entry format's version. A sidebar shows an entry with another schema as "update this agent".
@@ -295,11 +294,6 @@ export interface HomeEntry {
   plugin: string;
   name: string;
   emoji: string;
-  /**
-   * The agent's `#RRGGBB` pair from its IDENTITY.md; its chip is drawn in the primary. Absent in an entry an older
-   * plugin wrote, which still gets a chip.
-   */
-  colors?: AgentColors;
   /**
    * `file://` URL of the home's dashboard.html, which deep-links a page by its hash.
    */

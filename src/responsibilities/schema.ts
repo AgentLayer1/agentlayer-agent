@@ -90,6 +90,9 @@ export type Loaded =
       readonly layers: readonly Layer[];
     };
 
+/** A loaded responsibility's name, whether its file reads or not. */
+export const loadedName = (loaded: Loaded): string => (loaded.kind === 'valid' ? loaded.agreement.name : loaded.name);
+
 /** The agreement's own keys; any other flat key is a setting handed to the run, and these two are bookkeeping. */
 const AGREEMENT_KEYS = [
   'title',

@@ -424,6 +424,12 @@ const dropStalePending = (acc: Acc, ctx: Ctx): Acc =>
     })
     .reduce((next, [name]) => setJob(next, name, withoutPending), acc);
 
+// The jobs a file defines, the brain (which has none), and any other only while a run of it is live.
+const withoutGone = (jobs: JobBook['jobs'], defined: readonly string[]): JobBook['jobs'] => {
+  const named = new Set([...defined, BRAIN]);
+  return Object.fromEntries(Object.entries(jobs).filter(([name, state]) => named.has(name) || state.run !== undefined));
+};
+
 const isScheduled = (agreement: Agreement): boolean => agreement.schedule !== '' && agreement.schedule !== ON_HEARTBEAT;
 
 const dueAt = (ctx: Ctx, agreement: Agreement, state: ResponsibilityState): number => {
@@ -884,14 +890,11 @@ export const decide = (input: DecideInput): Decision => {
     afterJobs
   );
   const consumed = [...fresh, ...repeats];
-  // A job whose file is gone keeps nothing once no run of it is live, so a new job of its name starts fresh.
-  const defined = new Set(input.defined);
-  const kept = Object.entries(logged.book.jobs).filter(([name, state]) => name === BRAIN || defined.has(name) || state.run !== undefined);
   const finished: Acc = {
     ...logged,
     book: {
       ...logged.book,
-      jobs: Object.fromEntries(kept),
+      jobs: withoutGone(logged.book.jobs, input.defined),
       events: [...logged.book.events, ...fresh.map(({ event }) => event.id)].slice(-EVENTS_KEPT)
     },
     effects: consumed.length

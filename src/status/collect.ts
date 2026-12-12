@@ -22,7 +22,6 @@ import {
   type SecretEntry,
   TIMEZONE
 } from '@/config';
-import { sidebarJoined } from '@/cmux/lifecycle';
 import { contextManifest, type ManifestEntry } from '@/hooks/context';
 import { importedStack } from '@/shared/weight';
 import { type HistoryState, historyStatus, type LastCommit } from '@/home/history';
@@ -1617,7 +1616,7 @@ const MAX_REPORTS = 60;
 const collectHeartbeat = async (): Promise<StatusSnapshot['heartbeat']> => ({
   view: await viewNow(new Date()),
   script: relative(FOLDERS.HOME, FILES.HEARTBEAT_VIEW_JS).split(sep).join('/'),
-  cmux: sidebarJoined(FOLDERS.HOME)
+  cmux: (await import('@/cmux/lifecycle')).sidebarJoined(FOLDERS.HOME)
 });
 
 /**

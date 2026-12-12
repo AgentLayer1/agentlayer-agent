@@ -1249,7 +1249,7 @@ const pageHeartbeats = (snap: StatusSnapshot): string => {
     HEARTBEAT_PANELS.map((id) => ({ id, label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`, body: parts[id] }))
   );
   const act = hint(
-    `In a Claude Code tab here, /heartbeat starts the heartbeat, /heartbeat list shows every job, and /heartbeat run, pause or resume and a job's name acts on one.${
+    `In a Claude Code tab here, /heartbeat starts the heartbeat, /heartbeat list shows every job, and /heartbeat run, pause or resume followed by a job's name acts on one.${
       snap.heartbeat.cmux ? ' In cmux, the Heartbeats switch in the sidebar does the same.' : ''
     }`
   );

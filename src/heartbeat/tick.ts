@@ -13,7 +13,7 @@ import { dayOf, jobOf, readBook, revised, updateBook, withJob, type JobBook } fr
 import { cachedRoots, loadAll } from '@/responsibilities/load';
 import { SHELL, type AgentDef, type Policy, type ResponsibilityState, type Run } from '@/responsibilities/rules';
 import { briefOf, feedsProposals, runnerAgentOf, type RunEvents } from '@/responsibilities/runner';
-import type { Agreement, Loaded } from '@/responsibilities/schema';
+import { loadedName, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { cardsOf } from '@/responsibilities/status';
 import { summaryWrittenAt, tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
 import { recentSessions } from '@/sessions/recent';
@@ -160,7 +160,7 @@ const gather = async (now: Date, seen: Seen | undefined): Promise<Base> => {
   return {
     loaded,
     agreements: agreementsIn(loaded),
-    defined: loaded.map((item) => (item.kind === 'valid' ? item.agreement.name : item.name)),
+    defined: loaded.map(loadedName),
     ...(seen ? { seen } : {}),
     lastUseAt: lastUseOf(now, runner?.session),
     refresh: { refreshedAt: refresh.refreshedAt, why: refresh.why },

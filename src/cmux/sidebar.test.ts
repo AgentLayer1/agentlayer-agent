@@ -166,6 +166,17 @@ run('a heartbeat tab moved to another workspace gets the choice where it is now'
   expect(sidebar.tap('Start')?.params).toMatchObject({ surface_id: 'w-nova-s2-surface', workspace_id: 'w-code' });
 });
 
+run("a card's buttons wear the card's own colour, never the agent's", () => {
+  const sidebar = mount(installed(), CMUX_DATA);
+  sidebar.tap('INBOX');
+  sidebar.tap('Reply to the supplier');
+  // The sidebar's purple, orange and grey (src/cmux/sidebar/style.ts), which this side can't import.
+  expect(sidebar.propsOf('Start')?.color, 'an inbox card is purple').toBe('#BF5AF2');
+  sidebar.tap('Heartbeats');
+  expect(sidebar.propsOf('Run now')?.color, 'a waiting job is orange').toBe('#DB7100');
+  expect(sidebar.propsOf('Turn on')?.color, 'one that is off is grey').toBe('#8E8E93');
+});
+
 run('the heartbeats button swaps the sessions for every job, each card open, what is next first, and back', () => {
   const sidebar = mount(installed(), CMUX_DATA);
   expect(sidebar.visibleTexts(), 'not in the agent list any more').not.toContain('RESPONSIBILITIES');
@@ -174,11 +185,13 @@ run('the heartbeats button swaps the sessions for every job, each card open, wha
   expect(texts.indexOf('Keep the tasks moving'), 'the job each wake runs first').toBeLessThan(texts.indexOf('Review my teammates’ PRs'));
   expect(texts.indexOf('Review my teammates’ PRs'), 'paused last').toBeLessThan(texts.indexOf('Answer reviews on my PRs'));
   expect(texts.some((text) => text.startsWith('waiting on CI on acme/app #214 before the review since '))).toBe(true);
-  expect(texts.slice(texts.indexOf('HEARTBEATS'), texts.indexOf('HEARTBEATS') + 3), 'a title as the sessions have, with the health').toEqual(['HEARTBEATS', '3', 'Live']);
+  expect(texts.slice(texts.indexOf('HEARTBEATS'), texts.indexOf('HEARTBEATS') + 3), 'a title as the sessions have, with the health').toEqual(['HEARTBEATS', '2', 'Live']);
   expect(texts, "it says nothing runs, never that the heartbeat's idle").toContain('nothing running');
   const off = texts.indexOf('OFF');
-  expect(texts.slice(off, off + 3), 'a proposed one stands under Off, last').toEqual(['OFF', '1', 'Draft the release notes']);
-  expect(texts.at(-1), 'with the one button that turns it on').toBe('Turn on');
+  expect(texts.slice(off, off + 2), 'what is off stands under OFF, as on the dashboard').toEqual(['OFF', '2']);
+  expect(texts.indexOf('Answer reviews on my PRs'), 'the paused one first, with its Resume').toBeGreaterThan(off);
+  expect(texts.indexOf('Resume')).toBeLessThan(texts.indexOf('Draft the release notes'));
+  expect(texts.at(-1), 'then the one offered, with the one button that turns it on').toBe('Turn on');
   expect(sidebar.tap('Run now')?.params, 'only the one the clock runs has Run now').toMatchObject({
     surface_id: 'w-nova-s2-surface',
     text: '/heartbeat run pr-reviews --from=cmux\n'
