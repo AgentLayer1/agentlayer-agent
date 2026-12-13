@@ -71,7 +71,7 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   and model work waits for a runner.
 - The runner: one Claude Code tab per home that ran `/heartbeat` spawns the model work on your
   plan, holds each run to its agreement through a guard, and refuses a second tab. A killed tab
-  reads "no runner" (with cron) or "stopped" on every screen, and its runs end as lost.
+  reads "no runner" (with cron) or "stopped" on every screen, and its runs end as interrupted.
 - The heartbeat's inbox, `.state/inbox/`: one JSON file per event. A webhook app, a script or
   `heartbeat emit <kind>` drops one in; a job answers it with `on:` in its file, and its run's
   brief quotes the event as untrusted input.
@@ -82,13 +82,13 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   and a Start that walks you through it. A job keeps one such card: a newer run's replaces it, and
   it never counts toward the ten a job may have waiting.
 - `/heartbeat list` lists every job from any tab. The cmux sidebar groups jobs as the dashboard
-  does (Needs you, On, Off), offers the off ones with Turn on, and its Live links to the runner's
-  tab. A tab refused the runner says which session holds it and how to move it.
+  does (Needs you, On, Off) and offers the off ones with Turn on. A tab refused the runner says
+  which session holds it and how to move it.
 - Check jobs: plugin code the heartbeat runs with no model and no runner, cron included, posting a
   card for what it finds and retiring it once it no longer holds. Two ship switched on: `updates`
   asks GitHub every two days (over git, no token) for the newest release and words its card for
   how the plugin is installed here (a Claude Code or Codex marketplace, a clone, or a fork, which
-  merges the release's tag), or runs the upgrade when the home lags its plugin; `sync-due` offers a
+  merges the release's tag), or offers the upgrade when the home lags its plugin; `sync-due` offers a
   full sync once the last one is three days old. Two are offered: `ci`, for failing checks on your
   open pull requests, and `worktrees`, for finished worktrees nobody is using.
 - A full sync feeds the inbox: what it found and you didn't take in its closing questions waits as
@@ -120,6 +120,15 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - Clear: `responsibility clear <name>`, the `responsibility_clear` tool and a Clear button set a
   failed job back to idle and retire its run's card, for a failure that needs nothing from you.
   Take a look clears one when it finds nothing to fix.
+- The dashboard's Today tab shows the inbox, so a home without cmux sees what the agent surfaced on
+  its own, the `updates` and `sync-due` cards included: newest first, a card put off with Later
+  hidden until its time, each with its badge, one line and the commands that start, put off or
+  dismiss it. Outside cmux, Start prints the command that opens the session and leaves the card
+  waiting.
+- A job's grants and commands change only through `responsibility_grant`, which asks you. When a
+  team plugin changes a job you switched on, switching it on again asks for both again, and a seed
+  bundle's jobs arrive without them. A job's `writes` can't name the home itself, a dot folder or
+  `extensions/`, where its own agreement lives.
 - `github_review_draft` drafts comments and replies into your pending GitHub review, which nobody
   sees until you submit. The PR playbooks end on one question (draft, commit, or paste), with
   `--draft`, `--commit` and `--unattended` for a run nobody watches.
@@ -156,6 +165,11 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   Failed: the job stays as it was, runs again on its schedule, and posts no card or alert. The heartbeat counts your own prompts in the
   runner's tab as you being around, so working only there keeps the brain refresh and `tasks`
   running.
+- Proposals and notes share one Start, Later and Dismiss; a retired card leaves the deck after a
+  day, and a run's card holds at most 8,000 characters of its answer, as `proposal_add` does.
+- A schedule is checked once, the way it runs: day names like `0 9 * * MON-FRI` work, and an
+  impossible time is refused when the job is saved. The CI and worktrees checks retire the cards
+  of every repo they read, even when another repo didn't answer.
 - A card's buttons take the card's colour. A job on duty is blue, a running one green, one that
   needs you red.
 - Taking on a responsibility ends its pilot on a question with choices: save it as a pilot, change
