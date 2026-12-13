@@ -5,7 +5,7 @@ import { goToTab, heartbeatRoute, runnerWaiting, shownHealth } from './heartbeat
 import { buttonRow, choiceButton } from './messages';
 import { HEALTH_LOOK, healthWords, liveLine, TONE_COLOR } from './responsibilities';
 import { openSession } from './session';
-import { nowMs, openCard, ORANGE, when } from './style';
+import { nowMs, openCard, ORANGE, PURPLE, when } from './style';
 
 // How long the home's newest action stays on its card.
 const RECENT_MS = 10 * 60_000;
@@ -23,8 +23,8 @@ const newestAction = (entry: HomeEntry): ActivityItem | undefined =>
 const needsYou = (entry: HomeEntry): number =>
   (entry.responsibilities ?? []).filter((item) => STANDING_OF[item.group] === 'needs-you').length;
 
-// The home's health in a word, and the colour its card takes: Live, or Waiting on you while the runner's tab waits on a
-// prompt.
+// The home's health in a word and its colour: Live, or Waiting on you while the runner's tab waits on a prompt. The word
+// alone carries the health; the card itself is INBOX's purple, grey while there's no home.
 const lookOf = (entry: HomeEntry): { word: string; color: string } => {
   const health = shownHealth(entry);
   if (health === HEALTH.live && runnerWaiting(heartbeatRoute(entry.heartbeat))) {
@@ -93,12 +93,12 @@ const homeCard = (entry: () => HomeEntry) => {
             choiceButton(
               shownHealth(entry()) === HEALTH.off ? 'Start heartbeat' : 'Restart',
               () => openSession(entry(), '/heartbeat', {}, 'selected'),
-              look().color
+              PURPLE
             )
           ])
       )
     ]),
-    look().color
+    () => (shownHealth(entry()) === HEALTH.off ? null : PURPLE)
   )
     .cursor('pointer')
     .help('Go to the home: the tab that runs the heartbeat')
@@ -112,7 +112,7 @@ const homeCard = (entry: () => HomeEntry) => {
 
 /**
  * The home, pinned at the top of INBOX: one card per agent in `entries` with its heartbeat's health, what it's doing and
- * the newest action taken from the sidebar, tinted by that health. Tapping it brings the home, the runner's tab,
+ * the newest action taken from the sidebar, in INBOX's purple (grey while there's no home). Tapping it brings the home, the runner's tab,
  * forward; with no heartbeat it offers to start one where you are.
  */
 export const homeCards = (entries: () => HomeEntry[]) =>

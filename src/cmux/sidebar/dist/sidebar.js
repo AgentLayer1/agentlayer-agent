@@ -164,10 +164,14 @@ var sectionHeader = (section, count, folded, onTap, pinned = false) => {
     Text(() => String(count())).font(10).monospaced().color("tertiary"),
     Spacer(),
     ...pinned ? [] : [
-      Image(() => folded() ? "chevron.right" : "chevron.down").font(9).weight("semibold").color("tertiary")
+      ForEach({ items: () => count() > 0 ? ["chevron"] : [], key: (name) => name }, () => Image(() => folded() ? "chevron.right" : "chevron.down").font(9).weight("semibold").color("tertiary"))
     ]
   ]).paddingLeading(7).paddingTrailing(10).paddingTop(10).paddingBottom(2).frame({ maxWidth: "infinity" });
-  return pinned ? row : row.cursor("pointer").onTap(onTap);
+  return pinned ? row : row.cursor("pointer").onTap(() => {
+    if (count() > 0) {
+      onTap();
+    }
+  });
 };
 var cardRow = (card) => VStack({ spacing: 4 }, [
   HStack({ spacing: 8, alignment: "top" }, [
@@ -607,7 +611,10 @@ var foldingCard = (header, expanded, setExpanded, body) => VStack({ spacing: 0 }
   when2(expanded, () => body().paddingHorizontal(10).paddingBottom(8))
 ]).background(CARD).cornerRadius(10).frame({ maxWidth: "infinity" });
 var CARD_TINT2 = "14";
-var openCard = (content, color) => content.paddingHorizontal(10).paddingVertical(8).background(color ? `${color}${CARD_TINT2}` : CARD).cornerRadius(10).frame({ maxWidth: "infinity", alignment: "leading" });
+var openCard = (content, color) => content.paddingHorizontal(10).paddingVertical(8).background(typeof color === "function" ? () => {
+  const tint = color();
+  return tint ? `${tint}${CARD_TINT2}` : CARD;
+} : color ? `${color}${CARD_TINT2}` : CARD).cornerRadius(10).frame({ maxWidth: "infinity", alignment: "leading" });
 var foldCard = ({ title, count, icon, color, expanded, setExpanded }, content) => foldingCard(HStack({ spacing: 7 }, [
   Image(icon).font(11).color(color),
   Text(() => textOf(title)).font(12).weight("semibold").lineLimit(1).truncation("tail").frame({ maxWidth: "infinity", alignment: "leading" }),
@@ -904,7 +911,7 @@ var lookOf2 = (message) => {
   };
 };
 var opening = new Map;
-var OPENING_MS = 15000;
+var OPENING_MS = 3000;
 var RESULT_MS = 10 * 60000;
 var quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 var openConsole = (entry, line) => {
@@ -1031,8 +1038,7 @@ var actions = (entry, item, color) => {
   const verb = item.isPaused ? "resume" : "pause";
   return heartbeatActions(entry, [
     ...item.isHeartbeatJob || item.isPaused || item.group === "running" ? [] : [{ label: "Run now", cli: () => `responsibility run ${item.name} --exact`, main: true }],
-    { label: item.isPaused ? "Resume" : "Pause", cli: () => `responsibility ${verb} ${item.name} --exact` },
-    ...item.group === "error" ? [{ label: "Clear", cli: () => `responsibility clear ${item.name} --exact` }] : []
+    item.group === "error" ? { label: "Clear", cli: () => `responsibility clear ${item.name} --exact` } : { label: item.isPaused ? "Resume" : "Pause", cli: () => `responsibility ${verb} ${item.name} --exact` }
   ], { tint: color, target: item.name, lead: ask === undefined ? [] : [{ label: "Take a look", onTap: talkItThrough(entry, item, ask) }] });
 };
 var card2 = ({ entry, item }) => {
@@ -1070,10 +1076,6 @@ var healthWords = (entry, health) => {
   }
   return `${entry.name}’s heartbeat isn’t running, so none of these run on their own.`;
 };
-var healthCard = (entry, health) => openCard(VStack({ spacing: 5, alignment: "leading" }, [
-  Text(healthWords(entry, health)).font(11).color("secondary"),
-  buttonRow([choiceButton(health === HEALTH.off ? "Start heartbeat" : "Restart", () => openSession(entry, "/heartbeat", {}, "selected"), RED)])
-]), RED);
 var liveLine = (entry) => liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt).join(" · ");
 var isOff = (item) => STANDING_OF[item.group] === "off";
 var HEALTH_LOOK = {
@@ -1105,13 +1107,11 @@ var heartbeatsShelf = (scope) => (query) => {
   const inScope = computed(() => entries.filter((entry) => entry.home === scope()));
   const healths = computed(() => inScope().map((entry) => ({ entry, health: shownHealth(entry) })));
   const look = computed(() => HEALTH_LOOK[healths()[0]?.health ?? HEALTH.off]);
-  const unwell = computed(() => healths().flatMap(({ entry, health }) => health !== HEALTH.live && (entry.responsibilities ?? []).some((item) => !isOff(item)) ? [{ entry, health }] : []));
   const matching = computed(() => inScope().flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line)));
   const placed = computed(() => matching().filter(({ item }) => !isOff(item)).toSorted(byNext));
   const offered = computed(() => matching().filter(({ item }) => isOff(item)).toSorted((first, second) => Number(second.item.isPaused) - Number(first.item.isPaused) || first.item.title.localeCompare(second.item.title)));
   return VStack({ spacing: 4 }, [
     sectionTitle("heart.fill", () => TONE_COLOR[look().tone], "HEARTBEATS", () => placed().length),
-    ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one())),
     Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10),
     when2(() => offered().length > 0, () => VStack({ spacing: 4 }, [
@@ -1168,9 +1168,9 @@ var homeCard = (entry) => {
       return item ? `${MARK[item.status]} ${item.line}` : "";
     }).font(10).color(() => action()?.status === "failed" ? ORANGE : "tertiary")),
     when2(() => shownHealth(entry()) !== HEALTH.live, () => buttonRow([
-      choiceButton(shownHealth(entry()) === HEALTH.off ? "Start heartbeat" : "Restart", () => openSession(entry(), "/heartbeat", {}, "selected"), look().color)
+      choiceButton(shownHealth(entry()) === HEALTH.off ? "Start heartbeat" : "Restart", () => openSession(entry(), "/heartbeat", {}, "selected"), PURPLE)
     ]))
-  ]), look().color).cursor("pointer").help("Go to the home: the tab that runs the heartbeat").onTap(() => {
+  ]), () => shownHealth(entry()) === HEALTH.off ? null : PURPLE).cursor("pointer").help("Go to the home: the tab that runs the heartbeat").onTap(() => {
     const place = route();
     if (place) {
       goToTab(place);

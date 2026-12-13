@@ -107,13 +107,14 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - The cmux sidebar's buttons run in the agent's console, `cmux console`: a quiet pane split below
   the home that runs only Start, Later, Dismiss, Run now, Pause, Resume and Clear, on an exact id
   or job name. cmux runs it with no typed command line, keys typed into it never reach a line, `q`
-  closes it, and it closes itself after two idle minutes. Each tap shows as one line there (✓, ↻,
-  ·, ✗), and under its card for ten minutes, a failure in orange.
+  closes it, and it closes itself five seconds after its last tap is done. Each tap shows as one
+  line there (✓, ↻, ·, ✗), and under its card for ten minutes, a failure in orange.
 - The home card, pinned at the top of the cmux sidebar's INBOX and shown even while INBOX is folded:
-  the agent's heartbeat as one card under its emoji, Live, No runner, Stopped, Off or Waiting on
-  you, tinted to match, with what it's doing and the newest action, and a tap that brings the home
-  tab forward. With no heartbeat it offers to start one in the workspace you're in. The Heartbeats
-  shelf no longer repeats the heartbeat's own status.
+  the agent's heartbeat as one purple card under its emoji (grey while there's no heartbeat), its
+  health in a coloured word (Live, No runner, Stopped, Off or Waiting on you), with what it's doing
+  and the newest action, and a tap that brings the home tab forward. With no heartbeat it offers to
+  start one in the workspace you're in. The Heartbeats shelf no longer repeats the heartbeat's own
+  status, and a failed job's Clear takes Pause's place. A section with nothing in it no longer folds.
 - A tab that becomes the runner welcomes you to the agent's home, with what to try there, and its
   band reads 🏠 Home.
 - Clear: `responsibility clear <name>`, the `responsibility_clear` tool and a Clear button set a

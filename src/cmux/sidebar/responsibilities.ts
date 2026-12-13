@@ -53,7 +53,8 @@ const talkItThrough = (entry: HomeEntry, item: ResponsibilityItem, ask: string) 
   openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:${ask}`, {}, 'selected');
 
 // Run now and Pause run in the home's console. A card stuck on something (it needs the operator, failed, or waits) leads
-// with Take a look, which opens a session about it; a failed one also offers Clear, for a failure that needs nothing.
+// with Take a look, which opens a session about it; a failed one offers Clear in Pause's place, for a failure that needs
+// nothing, so its row stays three buttons wide.
 const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string) => {
   const ask = LOOK[item.group];
   const verb = item.isPaused ? 'resume' : 'pause';
@@ -64,8 +65,9 @@ const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string) => {
       ...(item.isHeartbeatJob || item.isPaused || item.group === 'running'
         ? []
         : [{ label: 'Run now', cli: () => `responsibility run ${item.name} --exact`, main: true }]),
-      { label: item.isPaused ? 'Resume' : 'Pause', cli: () => `responsibility ${verb} ${item.name} --exact` },
-      ...(item.group === 'error' ? [{ label: 'Clear', cli: () => `responsibility clear ${item.name} --exact` }] : [])
+      item.group === 'error'
+        ? { label: 'Clear', cli: () => `responsibility clear ${item.name} --exact` }
+        : { label: item.isPaused ? 'Resume' : 'Pause', cli: () => `responsibility ${verb} ${item.name} --exact` }
     ],
     { tint: color, target: item.name, lead: ask === undefined ? [] : [{ label: 'Take a look', onTap: talkItThrough(entry, item, ask) }] }
   );
@@ -112,16 +114,6 @@ export const healthWords = (entry: HomeEntry, health: Exclude<ShownHealth, 'live
   }
   return `${entry.name}’s heartbeat isn’t running, so none of these run on their own.`;
 };
-
-// A heartbeat that isn't live comes first, in red, with the one button that fixes it: a tab running /heartbeat.
-const healthCard = (entry: HomeEntry, health: Exclude<ShownHealth, 'live'>) =>
-  openCard(
-    VStack({ spacing: 5, alignment: 'leading' }, [
-      Text(healthWords(entry, health)).font(11).color('secondary'),
-      buttonRow([choiceButton(health === HEALTH.off ? 'Start heartbeat' : 'Restart', () => openSession(entry, '/heartbeat', {}, 'selected'), RED)])
-    ]),
-    RED
-  );
 
 // A live heartbeat's one line, as the runner tab's band words it: what runs and for how long, then what comes next.
 export const liveLine = (entry: HomeEntry): string =>
@@ -174,9 +166,8 @@ export const hasHeartbeats = (home: string): boolean =>
   Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && entry.home === home && (entry.responsibilities ?? []).length > 0);
 
 /**
- * The Manager's heartbeats shelf for the agent `scope` names: a HEARTBEATS title tinted by the heartbeat's health, a red
- * card while it isn't running and a job on duty waits on it, every responsibility on duty, each card open, what's next
- * first, then an OFF section of the ones paused or offered to turn on; all narrowed by what's typed in the search row. The
+ * The Manager's heartbeats shelf for the agent `scope` names: a HEARTBEATS title tinted by the heartbeat's health, every
+ * responsibility on duty, each card open, what's next first, then an OFF section of the ones paused or offered to turn on; all narrowed by what's typed in the search row. The
  * heartbeat's own status is the home card's, atop INBOX. A button runs in the home's console (see `heartbeatActions`);
  * Turn on opens a session that talks it through.
  */
@@ -185,12 +176,6 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
   const inScope = computed(() => entries.filter((entry) => entry.home === scope()));
   const healths = computed(() => inScope().map((entry) => ({ entry, health: shownHealth(entry) })));
   const look = computed(() => HEALTH_LOOK[healths()[0]?.health ?? HEALTH.off]);
-  // A heartbeat that isn't live says so only while a job on duty waits on it.
-  const unwell = computed(() =>
-    healths().flatMap(({ entry, health }) =>
-      health !== HEALTH.live && (entry.responsibilities ?? []).some((item) => !isOff(item)) ? [{ entry, health }] : []
-    )
-  );
   const matching = computed(() =>
     inScope()
       .flatMap((entry) => (entry.responsibilities ?? []).map((item): Placed => ({ entry, item })))
@@ -208,7 +193,6 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
   // The same gaps as the sessions under the same search row: four between cards.
   return VStack({ spacing: 4 }, [
     sectionTitle('heart.fill', () => TONE_COLOR[look().tone], 'HEARTBEATS', () => placed().length),
-    ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card(one())),
     Text(() => (placed().length ? '' : query().trim() ? 'No matching heartbeats.' : 'No heartbeats on duty.'))
       .font(11)

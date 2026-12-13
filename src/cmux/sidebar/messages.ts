@@ -122,7 +122,7 @@ export interface TappedButton {
 
 // A console a tap just asked cmux to open isn't registered yet: a second tap meanwhile would open another.
 const opening = new Map<string, number>();
-const OPENING_MS = 15_000;
+const OPENING_MS = 3_000;
 // How long a card keeps showing what its last action came to.
 const RESULT_MS = 10 * 60_000;
 

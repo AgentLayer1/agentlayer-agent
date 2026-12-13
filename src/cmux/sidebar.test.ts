@@ -250,22 +250,20 @@ run('the gear opens its session in the workspace the operator is in, as a propos
   expect(sidebar.tap('Change it with Nova')).toMatchObject({ method: 'surface.create', params: { workspace_id: 'w-other' } });
 });
 
-run('with no heartbeat running, the shelf leads with starting it, and only a stuck card has a button', () => {
+run('with no heartbeat running, the shelf leaves its health to the home card, and only a stuck card has a button', () => {
   const [reviews, ...rest] = NOVA_ENTRY.responsibilities ?? [];
   const asking = reviews && { ...reviews, group: 'needs-you' as const, line: 'approve the draft on acme/app #214', since: undefined };
   const offline = { ...withHeartbeat({ health: 'off' }, { surfaceId: 'closed-surface', workspaceId: 'w-nova' }), responsibilities: [...(asking ? [asking] : []), ...rest] };
   const sidebar = mount(installed({ [NOVA_HOME]: offline }), CMUX_DATA);
   sidebar.tap('Heartbeats');
   const texts = sidebar.visibleTexts();
-  expect(texts.indexOf('Nova’s heartbeat isn’t running, so none of these run on their own.')).toBeLessThan(
-    texts.indexOf('approve the draft on acme/app #214')
-  );
-  expect(texts.some((text) => text.startsWith('Run /heartbeat'))).toBe(false);
+  expect(texts).toContain('approve the draft on acme/app #214');
+  expect(texts.some((text) => text.includes('heartbeat isn’t running'))).toBe(false);
+  expect(texts).not.toContain('Start heartbeat');
   expect(texts, 'a button still acts, through another tab or the CLI').toContain('Pause');
   expect(sidebar.tap('Take a look')?.params?.initial_input).toBe(
     'claude "/agentlayer:responsibilities About the pr-reviews responsibility: what does it need from me?"\r'
   );
-  expect(sidebar.tap('Start heartbeat')?.params?.initial_input).toBe('claude "/heartbeat"\r');
 });
 
 run('a waiting card asks what it waits on, and a next run already past reads overdue', () => {
@@ -449,22 +447,20 @@ run('a tap never types into a Claude tab, even one sitting where the console was
   expect(sidebar.actions.some(({ method }) => method === 'surface.send_text')).toBe(false);
 });
 
-run('the heartbeats shelf leads with a stopped, gone or runnerless heartbeat, each with a Restart', () => {
-  const shelf = (entry: HomeEntry) => {
-    const sidebar = mount(installed({ [NOVA_HOME]: entry }), CMUX_DATA);
-    sidebar.tap('Heartbeats');
-    return sidebar;
-  };
-  const stopped = shelf(withHeartbeat({ health: 'stopped', stoppedAt: new Date((NOW - 10 * 60) * 1000).toISOString() }));
+run('the home card says why a stopped, gone or runnerless heartbeat isn’t live, each with a Restart; the shelf adds no card', () => {
+  const home = (entry: HomeEntry) => mount(installed({ [NOVA_HOME]: entry }), CMUX_DATA);
+  const stopped = home(withHeartbeat({ health: 'stopped', stoppedAt: new Date((NOW - 10 * 60) * 1000).toISOString() }));
   expect(stopped.visibleTexts().some((text) => text.startsWith('💔 Nova’s heartbeat stopped at '))).toBe(true);
   expect(stopped.tap('Restart')?.params?.initial_input).toBe('claude "/heartbeat"\r');
-  const gone = shelf(withHeartbeat({ health: 'live' }, { surfaceId: 'closed-surface', workspaceId: 'w-nova' }));
+  const gone = home(withHeartbeat({ health: 'live' }, { surfaceId: 'closed-surface', workspaceId: 'w-nova' }));
   expect(gone.visibleTexts()).toContain('💔 Nova’s heartbeat tab is gone, so none of these run on their own.');
-  const runnerless = shelf(withHeartbeat({ health: 'no-runner', waiting: ['brain', 'pr-reviews'] }));
+  const runnerless = home(withHeartbeat({ health: 'no-runner', waiting: ['brain', 'pr-reviews'] }));
   expect(runnerless.visibleTexts()).toContain('⏸ No runner: Nova’s heartbeat ticks, but 2 jobs wait for a Claude Code tab to run them.');
   expect(runnerless.tap('Restart')?.params?.initial_input).toBe('claude "/heartbeat"\r');
-  const live = shelf(withHeartbeat({ health: 'live' }, NOVA_ENTRY.heartbeat));
-  expect(live.visibleTexts(), 'a live heartbeat adds nothing to the shelf').not.toContain('Restart');
+  runnerless.tap('Heartbeats');
+  expect(runnerless.visibleTexts(), 'the shelf leaves the heartbeat’s health to the home card').not.toContain('Restart');
+  const live = home(withHeartbeat({ health: 'live' }, NOVA_ENTRY.heartbeat));
+  expect(live.visibleTexts(), 'a live home offers no restart').not.toContain('Restart');
 });
 
 run('the home card says what a live heartbeat runs, and a runner outside cmux has no tab to go to', () => {
@@ -485,15 +481,12 @@ run('the home card says what a live heartbeat runs, and a runner outside cmux ha
 });
 
 run("an open runner tab never makes a heartbeat live: turned off reads off, and runnerless reads runnerless", () => {
-  const shelf = (entry: HomeEntry) => {
-    const sidebar = mount(installed({ [NOVA_HOME]: entry }), CMUX_DATA);
-    sidebar.tap('Heartbeats');
-    return sidebar;
-  };
-  const off = shelf(withHeartbeat({ health: 'off' }, NOVA_ENTRY.heartbeat));
-  expect(off.visibleTexts()).toContain('Nova’s heartbeat isn’t running, so none of these run on their own.');
+  const home = (entry: HomeEntry) => mount(installed({ [NOVA_HOME]: entry }), CMUX_DATA);
+  const off = home(withHeartbeat({ health: 'off' }, NOVA_ENTRY.heartbeat));
+  expect(off.visibleTexts()).toContain('No home yet: start the heartbeat and its tab becomes Nova’s home, where its jobs run.');
   expect(off.visibleTexts()).toContain('Start heartbeat');
-  const runnerless = shelf(withHeartbeat({ health: 'no-runner', waiting: ['brain'] }, NOVA_ENTRY.heartbeat));
+  expect(off.propsOf('Start heartbeat')?.background, 'INBOX’s purple, not the health’s colour').toBe('#BF5AF21f');
+  const runnerless = home(withHeartbeat({ health: 'no-runner', waiting: ['brain'] }, NOVA_ENTRY.heartbeat));
   expect(runnerless.visibleTexts()).toContain('⏸ No runner: Nova’s heartbeat ticks, but 1 job waits for a Claude Code tab to run it.');
 });
 
@@ -1063,9 +1056,8 @@ run('a live runner cmux doesn’t show reads Live on the home card, with nothing
   expect(texts).not.toContain('Start heartbeat');
 });
 
-run('with no runner and nothing waiting, the shelf says work waits for a tab, in one grammatical line', () => {
+run('with no runner and nothing waiting, the home card says work waits for a tab, in one grammatical line', () => {
   const sidebar = mount(installed({ [NOVA_HOME]: withHeartbeat({ health: 'no-runner', waiting: [] }) }), CMUX_DATA);
-  sidebar.tap('Heartbeats');
   expect(sidebar.visibleTexts()).toContain(
     '⏸ No runner: Nova’s heartbeat ticks, but work that needs a model waits for a Claude Code tab to run it.'
   );
@@ -1078,7 +1070,7 @@ run('the home card shows the newest action under its status while it is fresh', 
   expect(sidebar.visibleTexts()).toContain('✓ Paused · Review my teammates’ PRs');
 });
 
-run('a failed job offers Clear beside Take a look, run through the console', () => {
+run('a failed job offers Clear in Pause’s place, so its row stays three buttons wide, run through the console', () => {
   const failed: HomeEntry = {
     ...CONSOLED,
     responsibilities: (CONSOLED.responsibilities ?? []).map((item) =>
@@ -1087,6 +1079,9 @@ run('a failed job offers Clear beside Take a look, run through the console', () 
   };
   const sidebar = mount(installed({ [NOVA_HOME]: failed }), withConsoleTab());
   sidebar.tap('Heartbeats');
-  expect(sidebar.visibleTexts()).toEqual(expect.arrayContaining(['Take a look', 'Clear']));
+  const texts = sidebar.visibleTexts();
+  const clear = texts.indexOf('Clear');
+  expect(texts.slice(clear - 2, clear + 1)).toEqual(['Take a look', 'Run now', 'Clear']);
+  expect(texts[clear + 1], 'four buttons widened the panel').not.toBe('Pause');
   expect(sidebar.tap('Clear')?.params).toMatchObject({ surface_id: CONSOLE.surfaceId, text: 'responsibility clear pr-reviews --exact\n' });
 });

@@ -17,7 +17,7 @@ const EXACT = '--exact';
 // What the sidebar's buttons do to a job; retiring one stays with the responsibilities skill.
 const CONSOLE_JOB_VERBS = ['run', 'pause', 'resume', 'clear'] as const satisfies readonly JobVerb[];
 // How long the console waits for a tap before it closes itself.
-const IDLE_MS = 2 * 60_000;
+const IDLE_MS = 5_000;
 
 /** A line the console runs; anything else is refused, so no line ever reaches a shell. */
 type ConsoleLine =
@@ -116,7 +116,7 @@ const runLine = async (line: string): Promise<void> => {
 /**
  * `cmux console`: where the cmux sidebar's buttons run, so a tap never lands in a chat's prompt. It runs `--run`'s line
  * first, then each whole line the sidebar sends, one at a time; keys typed into it never echo and never reach a line, and
- * q, Esc or Ctrl+C close it. It closes itself after two idle minutes, releasing its claim and its pane. Returns the exit
+ * q, Esc or Ctrl+C close it. It closes itself five seconds after its last line is done, releasing its claim and its pane. Returns the exit
  * code.
  */
 export const runConsole = async (args: readonly string[]): Promise<number> => {
@@ -139,17 +139,29 @@ export const runConsole = async (args: readonly string[]): Promise<number> => {
     process.exit(0);
   };
   ['SIGHUP', 'SIGINT', 'SIGTERM'].forEach((signal) => process.on(signal, stop));
-  const idle = { timer: setTimeout(stop, IDLE_MS) };
-  const touched = () => {
+  const idle = { timer: setTimeout(stop, IDLE_MS), pending: 0 };
+  // One at a time, in order: a tap made while another runs waits its turn.
+  const queue = { done: Promise.resolve(), buffer: '' };
+  // The idle wait starts once the last line is done, so a line that takes a while is never cut short.
+  const enqueue = (line: string) => {
+    idle.pending += 1;
     clearTimeout(idle.timer);
-    idle.timer = setTimeout(stop, IDLE_MS);
+    queue.done = queue.done
+      .then(() => runLine(line))
+      .finally(() => {
+        idle.pending -= 1;
+        if (idle.pending === 0) {
+          idle.timer = setTimeout(stop, IDLE_MS);
+        }
+      });
   };
   console.log(
-    `🐙 ${agentDisplayName()} console · your sidebar taps show here · closes after 2 idle minutes · q to close`
+    `🐙 ${agentDisplayName()} console · your sidebar taps show here · closes after 5 idle seconds · q to close`
   );
   const first = flagOf(args, 'run');
-  // One at a time, in order: a tap made while another runs waits its turn.
-  const queue = { done: first ? runLine(first) : Promise.resolve(), buffer: '' };
+  if (first) {
+    enqueue(first);
+  }
   if (process.stdin.isTTY) {
     process.stdin.setRawMode(true);
   }
@@ -160,10 +172,7 @@ export const runConsole = async (args: readonly string[]): Promise<number> => {
     }
     const { lines, rest } = takeLines(queue.buffer + chunk);
     queue.buffer = rest;
-    lines.forEach((line) => {
-      touched();
-      queue.done = queue.done.then(() => runLine(line));
-    });
+    lines.forEach(enqueue);
   });
   process.stdin.on('end', () => void queue.done.then(stop));
   return new Promise<number>(() => undefined);

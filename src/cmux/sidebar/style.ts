@@ -208,13 +208,23 @@ export const foldingCard = (
 const CARD_TINT = '14';
 
 /**
- * A card that never folds: everything in it shows, on the tint of a folding one or of `color` when it has one.
+ * A card that never folds: everything in it shows, on the tint of a folding one or of `color` when it has one. A
+ * getter for `color` follows it as the card's data changes; null takes the folding card's tint.
  */
-export const openCard = (content: View, color?: string) =>
+export const openCard = (content: View, color?: string | (() => string | null)) =>
   content
     .paddingHorizontal(10)
     .paddingVertical(8)
-    .background(color ? `${color}${CARD_TINT}` : CARD)
+    .background(
+      typeof color === 'function'
+        ? () => {
+            const tint = color();
+            return tint ? `${tint}${CARD_TINT}` : CARD;
+          }
+        : color
+          ? `${color}${CARD_TINT}`
+          : CARD
+    )
     .cornerRadius(10)
     .frame({ maxWidth: 'infinity', alignment: 'leading' });
 
