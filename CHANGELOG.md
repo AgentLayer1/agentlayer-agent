@@ -138,7 +138,21 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   with the title, channel and date, wrapped as untrusted, and `video: true` also downloads the
   video for screenshots. It runs only YouTube's extractors, leaves your own yt-dlp settings and
   cookies out, refuses playlists and live streams, and asks you before each link. Links to other
-  video sites aren't fetched. It runs the latest yt-dlp through `uv` (`brew install uv`).
+  video sites aren't fetched. It runs the latest yt-dlp through `uv` (`brew install uv`). A
+  capture folder is named after the video, and when YouTube's captions fail, `source.json` and the
+  transcript say why.
+- A YouTube video can go into the brain: "keep what this video says" runs the media skill's
+  `remember`, which captures the summary, its source and the transcript into the inbox, and the
+  next compile files what it teaches into a concept article. `capture` on a YouTube link points
+  there, since it would capture the page without the talk.
+- Two new packs. **Media** checks the programs the media tools run (`uv`, `ffmpeg`, and `yap` on a
+  Mac) and gives the install line for each one missing. **Search** is Perplexity, now a pack of
+  its own: the `web_search` permission, your `PERPLEXITY_API_KEY`, and a walk through the
+  account, the API credits and where the key goes.
+- The setup guide asks which packs to get ready (Media and Search, the two that need something on
+  the machine or an account) and shows only their steps: ffmpeg and yap for Media, with uv
+  required, and the Perplexity sign-up for Search. `--packs media,search` (`-Packs` on Windows)
+  answers without asking, and setup walks the packs you picked first.
 - The `move-in` skill brings your history in: what a web AI app knows about you (one prompt, its
   reply captured) and your local agent history (`history_scan`, then the folders you pick, with a
   size warning and an estimate, `history_import`, summaries and the compile). Setup runs both once
@@ -161,6 +175,8 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   running: cmux's own Antigravity hooks can't see the prompt.
 
 ### Changed
+- The Browser pack is Playwright only: screenshots, PDFs, page text and flows. Perplexity moved to
+  the Search pack; a home that already had it set up reads as Search ready, with nothing to redo.
 - Team plugins Codex has on are found from Codex's own config and plugin cache, no longer by running
   `codex plugin list`, which reached Codex's servers each time the plugin looked (every 15 minutes).
 - `slack_whoami` lists every signed-in workspace, each `ok` or with its `error`, and
@@ -250,6 +266,9 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   `permissions.allow`, so the new skills and core tools never prompt (`responsibility_grant` still
   asks, and `responsibility_write` refuses grants and commands); in a home with the GitHub pack,
   add `mcp__plugin_agentlayer_agent__github_review_draft` too.
+- `manual: optional` — to transcribe YouTube links and recordings, set up the Media pack from
+  configure-skills: it checks `uv`, `ffmpeg` and (on a Mac) `yap`, and gives the install line for
+  any that's missing.
 - `manual: optional` — restart your other open sessions once the upgrade is done, and run it again
   if its report lists a conflict. Then run `/heartbeat` in one Claude Code tab to make it the
   runner, and, to keep the heartbeat going with no Claude open, add the cron line from the docs.
