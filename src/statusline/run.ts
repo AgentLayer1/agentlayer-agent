@@ -4,7 +4,7 @@
  * rest of the CLI does: the folder comes from the payload, the emoji from the launch
  * directory's IDENTITY.md, the branch from one bounded git call, the palette from Claude Code's
  * theme setting and the heartbeat from its view (small file reads, plus one `defaults` call when
- * the theme is `auto`).
+ * the theme is `auto`). For Antigravity it also records an open approval prompt in the home's live state.
  * Never fails the host: a payload it cannot read renders nothing and exits 0.
  */
 import { renderStatusLine, type StatusLineHeartbeat, type StatusLinePayload } from '@/statusline/render';
@@ -12,6 +12,7 @@ import { statusLineSetting } from '@/statusline/setting';
 import { terminalTheme } from '@/statusline/theme';
 import { dataDirOf } from '@/shared/naming';
 import { emojiIn } from '@/shared/persona';
+import { homeOfSession } from '@/shared/settings-env';
 import { readText } from '@/shared/text';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -81,6 +82,46 @@ const parse = <T>(raw: string): T | undefined => {
   }
 };
 
+/** What Antigravity's status-line payload says about its session beyond what the footer shows. */
+interface AntigravityStatus {
+  product?: string;
+  conversation_id?: string;
+  agent_state?: string;
+  tool_confirmation_pending?: boolean;
+}
+
+/**
+ * Antigravity's approval prompt fires no hook, but it reruns the status line, so the session in a home is recorded as
+ * waiting on a permission here. Never in the way of the footer.
+ */
+const notePrompt = async (payload: AntigravityStatus & Pick<StatusLinePayload, 'cwd'>, projectDir: string | undefined): Promise<void> => {
+  const sessionId = payload.conversation_id;
+  if (payload.product !== 'antigravity' || !sessionId || !projectDir) {
+    return;
+  }
+  try {
+    const home = homeOfSession({ workspacePaths: [projectDir], cwd: payload.cwd });
+    if (!home) {
+      return;
+    }
+    const [{ liveStateDirOf }, { liveStateOf, promptState, writeLive }] = await Promise.all([
+      import('@/config'),
+      import('@/live/live')
+    ]);
+    const dir = liveStateDirOf(home);
+    const state = promptState(
+      payload.tool_confirmation_pending === true,
+      liveStateOf('antigravity', sessionId, dir),
+      payload.agent_state === 'idle'
+    );
+    if (state !== null) {
+      writeLive('antigravity', sessionId, state, new Date(), dir);
+    }
+  } catch {
+    return;
+  }
+};
+
 // Seconds between Claude Code's reruns of the status line, beside its own events.
 const REFRESH_SECONDS = 30;
 
@@ -99,10 +140,11 @@ export const runStatusLine = async (args: string[], cliPath: string): Promise<vo
     return;
   }
   const raw = await Bun.stdin.text();
-  const payload = parse<StatusLinePayload>(raw);
+  const payload = parse<StatusLinePayload & AntigravityStatus>(raw);
   if (!payload) return;
   const dir = payload.workspace?.current_dir ?? payload.cwd;
   const projectDir = payload.workspace?.project_dir ?? dir;
+  await notePrompt(payload, projectDir);
   await print(
     renderStatusLine(payload, {
       branch: dir ? currentBranch(dir) : '',

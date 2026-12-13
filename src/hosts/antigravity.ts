@@ -227,7 +227,7 @@ export const antigravityHost = {
     context: { level: 'yes' },
     banner: {
       level: 'partial',
-      note: "the first reply relays it word for word, after your first message: Antigravity's documented user_markdown, set inside the injected step as its docs show, still crashes its hook runner on 1.5.27"
+      note: "the first reply relays it word for word, after your first message: no hook runs before it, and Antigravity's user_markdown no longer crashes its hook runner but still draws nothing (1.5.30)"
     },
     capture: {
       level: 'partial',
@@ -258,7 +258,7 @@ export const antigravityHost = {
     },
     live: {
       level: 'partial',
-      note: 'working from its first tool call and idle at each turn end; it never says it waits on you or a permission prompt, and with no end event a closed conversation shows as idle until the day-old sweep'
+      note: 'working from its first tool call, waiting on a permission while its approval prompt shows (read by the plugin\'s status line, so only where it is set), and idle at each turn end; it never says it waits on an answer, and with no end event a closed conversation shows as idle until the day-old sweep'
     },
     statusline: { level: 'yes' },
     team: { level: 'yes' },

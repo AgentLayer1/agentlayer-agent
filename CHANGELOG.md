@@ -152,6 +152,10 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   `#name` two workspaces share comes back as ambiguous. Every `slack_*` tool takes `workspace`;
   whoami, channels, search and waiting cover every workspace, tag each item with its own, and
   name a workspace whose sign-in stopped working instead of failing.
+- An Antigravity session in a home reads waiting on a permission while its approval prompt shows,
+  so the orchestrator and the dashboard's Sessions list it under Needs you. The status line reads
+  the prompt, since no Antigravity hook fires for one. The cmux sidebar still shows the session as
+  running: cmux's own Antigravity hooks can't see the prompt.
 
 ### Changed
 - Team plugins Codex has on are found from Codex's own config and plugin cache, no longer by running
@@ -196,6 +200,9 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   sets it. This uses more context so Codex can match everyday requests to skill descriptions,
   which Codex 0.176.0 began hiding by default.
 - SOUL's core truths: figure things out by trying them, and never preach.
+- `hosts status` says Antigravity's session banner still arrives in the first reply on 1.5.30:
+  `user_markdown` no longer crashes its hook runner, but Antigravity draws nothing from it, and no
+  hook runs before your first message.
 - The manual is 28,993 bytes, up from 28,968: its `.state/` line names the drawers, and its
   Session Rules section, which repeated Context Loading, is gone.
 

@@ -58,6 +58,24 @@ export const writeLive = (host: string, sessionId: string, state: LiveState, now
   writeJsonAtomic(path, { host, sessionId, state, since: current?.state === state ? current.since : at, beat: at });
 };
 
+/** A session's recorded state, or undefined when it has none. */
+export const liveStateOf = (host: string, sessionId: string, dir: string = FOLDERS.LIVE_STATE): LiveState | undefined =>
+  readOne(fileOf(host, sessionId, dir))?.state;
+
+/**
+ * The state a host's approval prompt, which no hook sees, sets: waiting on a permission while it shows, then working
+ * again (idle when the agent stopped); null when the hooks' state stands.
+ */
+export const promptState = (prompting: boolean, recorded: LiveState | undefined, agentIdle: boolean): LiveState | null => {
+  if (prompting) {
+    return recorded === LIVE_STATE.needsPermission ? null : LIVE_STATE.needsPermission;
+  }
+  if (recorded !== LIVE_STATE.needsPermission) {
+    return null;
+  }
+  return agentIdle ? LIVE_STATE.idle : LIVE_STATE.working;
+};
+
 /** A session's end: its file goes. */
 export const endLive = (host: string, sessionId: string, dir: string = FOLDERS.LIVE_STATE): void => {
   rmSync(fileOf(host, sessionId, dir), { force: true });

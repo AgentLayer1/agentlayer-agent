@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
-import { endLive, readLive, writeLive } from '@/live/live';
+import { endLive, promptState, readLive, writeLive } from '@/live/live';
 
 const base = mkdtempSync(join(tmpdir(), 'live-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -55,6 +55,17 @@ describe('live sessions', () => {
     });
     readLive(at(0), live);
     expect(files.map((path) => existsSync(path))).toEqual([true, true]);
+  });
+
+  test('an approval prompt waits on a permission while it shows, then hands back to working or idle', () => {
+    expect(promptState(true, 'working', false)).toBe('needs-permission');
+    expect(promptState(true, undefined, false)).toBe('needs-permission');
+    expect(promptState(true, 'needs-permission', false)).toBeNull();
+    expect(promptState(false, 'needs-permission', false)).toBe('working');
+    expect(promptState(false, 'needs-permission', true)).toBe('idle');
+    expect(promptState(false, 'working', true)).toBeNull();
+    expect(promptState(false, 'idle', false)).toBeNull();
+    expect(promptState(false, undefined, false)).toBeNull();
   });
 });
 

@@ -1,9 +1,11 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { AGENT_SLUG } from '@/config';
+import { AGENT_SLUG, liveStateDirOf } from '@/config';
+import { readLive } from '@/live/live';
+import { pluginName } from '@/shared/naming';
 
 const CLI = resolve(import.meta.dir, '..', 'cli.ts');
 const dirs: string[] = [];
@@ -79,6 +81,32 @@ describe(`${AGENT_SLUG} statusline`, () => {
     const proc = run('{not json', scratch());
     expect(proc.status).toBe(0);
     expect(proc.stdout).toBe('');
+  });
+
+  test("Antigravity's approval prompt marks its session in a home as waiting on a permission, and its close clears it", () => {
+    const home = scratch();
+    mkdirSync(join(home, '.state'));
+    writeFileSync(join(home, '.state', 'version.json'), JSON.stringify({ plugin: pluginName() }));
+    const outside = scratch();
+    const live = liveStateDirOf(home);
+    const status = (dir: string, extra: Record<string, unknown>) =>
+      run(
+        JSON.stringify({ product: 'antigravity', conversation_id: 'c1', workspace: { current_dir: dir, project_dir: dir }, ...extra }),
+        dir
+      );
+    const recorded = () => readLive(new Date(), live).map((session) => [session.host, session.sessionId, session.state]);
+
+    expect(status(home, { agent_state: 'tool_use', tool_confirmation_pending: true }).status).toBe(0);
+    expect(recorded()).toEqual([['antigravity', 'c1', 'needs-permission']]);
+    status(home, { agent_state: 'working' });
+    expect(recorded()).toEqual([['antigravity', 'c1', 'working']]);
+    status(home, { agent_state: 'idle' });
+    expect(recorded()).toEqual([['antigravity', 'c1', 'working']]);
+
+    status(outside, { tool_confirmation_pending: true });
+    expect(existsSync(liveStateDirOf(outside))).toBe(false);
+    run(JSON.stringify({ conversation_id: 'c2', tool_confirmation_pending: true, workspace: { current_dir: home, project_dir: home } }), home);
+    expect(recorded()).toEqual([['antigravity', 'c1', 'working']]);
   });
 
   test('--setting prints the settings entry that runs this very script', () => {

@@ -22,7 +22,10 @@ const knowledgeRoot = (): string => fromEnv('AGENT_KNOWLEDGE', resolve(homeRoot(
 const dataRoot = (): string => dataDirOf(homeRoot());
 const ledgerRoot = (): string => resolve(dataRoot(), 'ledger');
 const cacheRoot = (): string => resolve(dataRoot(), 'cache');
-const liveRoot = (): string => resolve(dataRoot(), 'live');
+const liveRootOf = (home: string): string => resolve(dataDirOf(home), 'live');
+const liveRoot = (): string => liveRootOf(homeRoot());
+/** A given home's live-state folder, for a reader that knows the home without resolving it (the status line). */
+export const liveStateDirOf = (home: string): string => resolve(liveRootOf(home), 'sessions');
 const secretsRoot = (): string => resolve(dataRoot(), 'secrets');
 
 /**
@@ -214,7 +217,7 @@ export const FOLDERS = {
   },
   /** Each open session's live state, written by its own hooks: a file per session. */
   get LIVE_STATE() {
-    return resolve(liveRoot(), 'sessions');
+    return liveStateDirOf(homeRoot());
   }
 } as const;
 
