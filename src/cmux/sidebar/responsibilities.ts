@@ -1,7 +1,7 @@
 import { HEALTH, liveWords } from '../../../mods/heartbeat/contract';
 import { LANE_DETAIL, LANE_TONE, STANDING_LABEL, STANDING_OF, type Group, type Tone } from '../../../mods/shared/lanes';
-import { SCHEMA, type HeartbeatPlace, type HomeEntry, type ResponsibilityItem } from './data';
-import { goToTab, heartbeatRoute, shownHealth, type ShownHealth } from './heartbeat';
+import { SCHEMA, type HomeEntry, type ResponsibilityItem } from './data';
+import { shownHealth, type ShownHealth } from './heartbeat';
 import { buttonRow, choiceButton, fact, heartbeatActions, sentAt } from './messages';
 import { openSession } from './session';
 import { ACCENT, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from './style';
@@ -127,34 +127,6 @@ const healthCard = (entry: HomeEntry, health: Exclude<ShownHealth, 'live'>) =>
 export const liveLine = (entry: HomeEntry): string =>
   liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt).join(' · ');
 
-// The live line, only while something runs or is due: an idle heartbeat already says Live in the title.
-const liveRow = (entry: () => HomeEntry) =>
-  when(
-    () => liveLine(entry()) !== '',
-    () => Text(() => liveLine(entry())).font(11).color('secondary').paddingHorizontal(10).paddingBottom(6)
-  );
-
-// The title's health word, which takes you to the runner's tab while cmux shows it; a runner outside cmux has no tab.
-const healthWord = (look: () => { word: string; tone: Tone }, runnerTab: () => HeartbeatPlace | null) => {
-  const word = () => Text(() => look().word).font(10).weight('semibold').color(() => TONE_COLOR[look().tone]);
-  return [
-    when(() => runnerTab() === null, word),
-    when(
-      () => runnerTab() !== null,
-      () =>
-        HStack({ spacing: 3 }, [word(), Image('arrow.up.forward.square').font(9).color(() => TONE_COLOR[look().tone])])
-          .cursor('pointer')
-          .help('Go to the tab that runs the heartbeat')
-          .onTap(() => {
-            const place = runnerTab();
-            if (place) {
-              goToTab(place);
-            }
-          })
-    )
-  ];
-};
-
 // Where a job stands, as every surface groups it: off is paused or offered to turn on.
 const isOff = (item: ResponsibilityItem): boolean => STANDING_OF[item.group] === 'off';
 
@@ -202,10 +174,11 @@ export const hasHeartbeats = (home: string): boolean =>
   Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && entry.home === home && (entry.responsibilities ?? []).length > 0);
 
 /**
- * The Manager's heartbeats shelf for the agent `scope` names: a HEARTBEATS title with the heartbeat's health, what it
- * runs now, every responsibility on duty, each card open, what's next first, then an OFF section of the ones paused or
- * offered to turn on; all narrowed by what's typed in the search row. A button types `/heartbeat <verb> <name>` into one
- * of that agent's tabs (see `heartbeatActions`); Turn on opens a session that talks it through.
+ * The Manager's heartbeats shelf for the agent `scope` names: a HEARTBEATS title tinted by the heartbeat's health, a red
+ * card while it isn't running and a job on duty waits on it, every responsibility on duty, each card open, what's next
+ * first, then an OFF section of the ones paused or offered to turn on; all narrowed by what's typed in the search row. The
+ * heartbeat's own status is the home card's, atop INBOX. A button runs in the home's console (see `heartbeatActions`);
+ * Turn on opens a session that talks it through.
  */
 export const heartbeatsShelf = (scope: () => string | undefined) => (query: () => string) => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
@@ -218,8 +191,6 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
       health !== HEALTH.live && (entry.responsibilities ?? []).some((item) => !isOff(item)) ? [{ entry, health }] : []
     )
   );
-  const live = computed(() => healths().flatMap(({ entry, health }) => (health === HEALTH.live ? [entry] : [])));
-  const runnerTab = computed(() => live().map((entry) => heartbeatRoute(entry.heartbeat)).find((place) => place !== null) ?? null);
   const matching = computed(() =>
     inScope()
       .flatMap((entry) => (entry.responsibilities ?? []).map((item): Placed => ({ entry, item })))
@@ -236,9 +207,8 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
   );
   // The same gaps as the sessions under the same search row: four between cards.
   return VStack({ spacing: 4 }, [
-    sectionTitle('heart.fill', () => TONE_COLOR[look().tone], 'HEARTBEATS', () => placed().length, healthWord(look, runnerTab)),
+    sectionTitle('heart.fill', () => TONE_COLOR[look().tone], 'HEARTBEATS', () => placed().length),
     ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
-    ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) => liveRow(one)),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card(one())),
     Text(() => (placed().length ? '' : query().trim() ? 'No matching heartbeats.' : 'No heartbeats on duty.'))
       .font(11)

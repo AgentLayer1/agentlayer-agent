@@ -109,10 +109,11 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   or job name. cmux runs it with no typed command line, keys typed into it never reach a line, `q`
   closes it, and it closes itself after two idle minutes. Each tap shows as one line there (✓, ↻,
   ·, ✗), and under its card for ten minutes, a failure in orange.
-- HOME, pinned at the top of the cmux sidebar's Sessions: the agent's heartbeat as one card, Live,
-  No runner, Stopped, Off or Waiting on you, with what it's doing and the newest action, and a tap
-  that brings the home tab forward. With no heartbeat it offers to start one in the workspace
-  you're in.
+- The home card, pinned at the top of the cmux sidebar's INBOX and shown even while INBOX is folded:
+  the agent's heartbeat as one card under its emoji, Live, No runner, Stopped, Off or Waiting on
+  you, tinted to match, with what it's doing and the newest action, and a tap that brings the home
+  tab forward. With no heartbeat it offers to start one in the workspace you're in. The Heartbeats
+  shelf no longer repeats the heartbeat's own status.
 - A tab that becomes the runner welcomes you to the agent's home, with what to try there, and its
   band reads 🏠 Home.
 - Clear: `responsibility clear <name>`, the `responsibility_clear` tool and a Clear button set a
@@ -147,8 +148,8 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   sessions never lose each other's change.
 - Run now starts a job even when it has used its own runs for the day (the home's daily cap still
   holds), and a sidebar tap says what it came to. A running job offers no Run now.
-- A sidebar tap no longer types into a Claude Code tab, the runner's or any other; HOME stands for
-  the runner's tab, so the Manager doesn't list it twice. Start heartbeat opens in the workspace
+- A sidebar tap no longer types into a Claude Code tab, the runner's or any other; the home card
+  stands for the runner's tab, so the Manager doesn't list it twice. Start heartbeat opens in the workspace
   you're in.
 - A run cut off because its runner closed or the heartbeat was turned off reads Interrupted, not
   Failed: the job stays as it was, runs again on its schedule, and posts no card or alert. The heartbeat counts your own prompts in the

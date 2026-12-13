@@ -1,12 +1,11 @@
-import type { HostSection } from 'cmux-custom-manager/sections';
 import { HEALTH } from '../../../mods/heartbeat/contract';
 import { STANDING_OF } from '../../../mods/shared/lanes';
-import { SCHEMA, type ActivityItem, type HomeEntry } from './data';
+import type { ActivityItem, HomeEntry } from './data';
 import { goToTab, heartbeatRoute, runnerWaiting, shownHealth } from './heartbeat';
 import { buttonRow, choiceButton } from './messages';
 import { HEALTH_LOOK, healthWords, liveLine, TONE_COLOR } from './responsibilities';
 import { openSession } from './session';
-import { ACCENT, nowMs, openCard, ORANGE, when } from './style';
+import { nowMs, openCard, ORANGE, when } from './style';
 
 // How long the home's newest action stays on its card.
 const RECENT_MS = 10 * 60_000;
@@ -24,7 +23,8 @@ const newestAction = (entry: HomeEntry): ActivityItem | undefined =>
 const needsYou = (entry: HomeEntry): number =>
   (entry.responsibilities ?? []).filter((item) => STANDING_OF[item.group] === 'needs-you').length;
 
-// The home's health in a word, and its tone: Live, or Waiting on you while the runner's tab waits on a prompt.
+// The home's health in a word, and the colour its card takes: Live, or Waiting on you while the runner's tab waits on a
+// prompt.
 const lookOf = (entry: HomeEntry): { word: string; color: string } => {
   const health = shownHealth(entry);
   if (health === HEALTH.live && runnerWaiting(heartbeatRoute(entry.heartbeat))) {
@@ -34,9 +34,12 @@ const lookOf = (entry: HomeEntry): { word: string; color: string } => {
   return { word: look.word, color: TONE_COLOR[look.tone] };
 };
 
-// What the heartbeat is doing, as the runner tab's band words it; or why it isn't running.
+// What the heartbeat is doing, as the runner tab's band words it; or that there's no home yet, and why.
 const statusLine = (entry: HomeEntry): string => {
   const health = shownHealth(entry);
+  if (health === HEALTH.off) {
+    return `No home yet: start the heartbeat and its tab becomes ${entry.name}’s home, where its jobs run.`;
+  }
   if (health !== HEALTH.live) {
     return healthWords(entry, health);
   }
@@ -51,16 +54,17 @@ const homeCard = (entry: () => HomeEntry) => {
   return openCard(
     VStack({ spacing: 4, alignment: 'leading' }, [
       HStack({ spacing: 4 }, [
-        Text(() =>
-          shownHealth(entry()) === HEALTH.off ? `🏠 No home yet for ${entry().name}` : `🏠 ${entry().name} home`
-        )
+        Text(() => `${entry().emoji} ${entry().name}`)
           .font(12)
-          .weight('semibold'),
-        Spacer(),
+          .weight('semibold')
+          .lineLimit(1),
+        Text('home').font(12).color('secondary'),
+        Spacer({ minLength: 4 }),
         Text(() => look().word)
           .font(10)
           .weight('semibold')
-          .color(() => look().color),
+          .color(() => look().color)
+          .fixedSize(),
         when(
           () => route() !== null,
           () =>
@@ -89,12 +93,12 @@ const homeCard = (entry: () => HomeEntry) => {
             choiceButton(
               shownHealth(entry()) === HEALTH.off ? 'Start heartbeat' : 'Restart',
               () => openSession(entry(), '/heartbeat', {}, 'selected'),
-              ACCENT
+              look().color
             )
           ])
       )
     ]),
-    ACCENT
+    look().color
   )
     .cursor('pointer')
     .help('Go to the home: the tab that runs the heartbeat')
@@ -107,23 +111,9 @@ const homeCard = (entry: () => HomeEntry) => {
 };
 
 /**
- * The Manager's HOME, pinned above INBOX: one card per agent in scope (the selected workspace's, or every joined agent
- * when none can be told), with its heartbeat's health, what it's doing and the newest action taken from the sidebar.
- * Tapping it brings the home, the runner's tab, forward; with no heartbeat it offers to start one where you are.
+ * The home, pinned at the top of INBOX: one card per agent in `entries` with its heartbeat's health, what it's doing and
+ * the newest action taken from the sidebar, tinted by that health. Tapping it brings the home, the runner's tab,
+ * forward; with no heartbeat it offers to start one where you are.
  */
-export const homeSection = (scope: () => string | undefined): HostSection => {
-  const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
-  const inScope = computed(() => {
-    const home = scope();
-    return home ? entries.filter((entry) => entry.home === home) : entries;
-  });
-  return {
-    label: 'HOME',
-    icon: 'house.fill',
-    color: ACCENT,
-    folded: () => false,
-    count: () => inScope().length,
-    content: () =>
-      VStack({ spacing: 4 }, [ForEach({ items: inScope, key: (entry) => entry.home }, (one) => homeCard(one))])
-  };
-};
+export const homeCards = (entries: () => HomeEntry[]) =>
+  VStack({ spacing: 4 }, [ForEach({ items: entries, key: (entry) => entry.home }, (one) => homeCard(one))]);

@@ -21,10 +21,10 @@
  */
 
 import { manager, type ShelfSwitch } from 'cmux-custom-manager/manager';
-import { SCHEMA, type HomeEntry } from './data';
 import type { Card } from 'cmux-custom-manager/model';
+import { SCHEMA, type HomeEntry } from './data';
 import { heartbeatRoute } from './heartbeat';
-import { homeSection } from './home';
+import { homeCards } from './home';
 import { messagesSection } from './messages';
 import { projectsBody } from './projects';
 import { recentBody } from './recent';
@@ -59,9 +59,9 @@ const app = () => {
   const workspaces = () => data.workspaces() ?? [];
   const current = computed(() => scopedHome(homes, workspaces()));
   const scopedHomeNow = computed(() => workspaceHome(homes, workspaces()));
-  const messages = messagesSection(scopedHomeNow);
-  const home = homeSection(scopedHomeNow);
-  // HOME stands for the runner's tab, its waiting state included, so the Manager doesn't list it twice.
+  const messages = messagesSection(scopedHomeNow, homeCards);
+  // The home card, pinned atop INBOX, stands for the runner's tab, its waiting state included, so the Manager doesn't
+  // list it twice.
   const runnerTabs = computed(
     () =>
       new Set(
@@ -92,7 +92,7 @@ const app = () => {
 
   return VStack({ spacing: 8 }, [
     manager({
-      sections: [home, messages],
+      sections: [messages],
       exclude: isRunnerTab,
       pages: [
         { id: 'projects', label: 'Projects', view: page(projectsBody) },

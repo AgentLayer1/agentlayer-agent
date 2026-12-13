@@ -240,10 +240,13 @@ const newestFirst = (a: Placed, b: Placed) => Date.parse(b.message.item.at) - Da
 /**
  * The Manager's INBOX: the messages the agents surfaced on their own, proposals and notes alike, newest first, those
  * put off with Later hidden until their time. It shows the agent `scope` names, or every joined agent when it names
- * none. A button acts without the heartbeat, through the home's console (see `heartbeatActions`); starting the heartbeat
- * is HOME's (see `homeSection`).
+ * none. `lead` draws what's pinned above the messages for those agents, shown even while INBOX is folded: their homes
+ * (see `homeCards`). A button acts without the heartbeat, through the home's console (see `heartbeatActions`).
  */
-export const messagesSection = (scope: () => string | undefined): HostSection => {
+export const messagesSection = (
+  scope: () => string | undefined,
+  lead: (entries: () => HomeEntry[]) => View
+): HostSection => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
   // The list is rebuilt when the minute or the scope changes, never on a clock tick.
   const minute = computed(() => Math.floor(nowMs() / 60_000) * 60_000);
@@ -271,6 +274,8 @@ export const messagesSection = (scope: () => string | undefined): HostSection =>
     color: INBOX_COLOR,
     folded: true,
     expandFirst: false,
+    // An entry from an older plugin has no home card, so INBOX doesn't show for one.
+    ...(entries.length > 0 ? { lead: () => lead(inScope) } : {}),
     cards
   };
 };

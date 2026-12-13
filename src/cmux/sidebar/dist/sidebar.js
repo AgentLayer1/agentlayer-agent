@@ -156,15 +156,18 @@ var searchField = (placeholder, onEdit) => HStack([
   ]).paddingHorizontal(9).paddingVertical(6).background("#7f7f7f24").cornerRadius(8).frame({ maxWidth: "infinity" })
 ]);
 var lookOf = (section) => typeof section === "string" ? SECTIONS[section] : section;
-var sectionHeader = (section, count, folded, onTap) => {
+var sectionHeader = (section, count, folded, onTap, pinned = false) => {
   const { label, color, icon } = lookOf(section);
-  return HStack({ spacing: 5 }, [
+  const row = HStack({ spacing: 5 }, [
     Image(icon).font(9).color(color).frame({ width: 12 }),
     Text(label).font(10).weight("bold").color("secondary"),
     Text(() => String(count())).font(10).monospaced().color("tertiary"),
     Spacer(),
-    Image(() => folded() ? "chevron.right" : "chevron.down").font(9).weight("semibold").color("tertiary")
-  ]).paddingLeading(7).paddingTrailing(10).paddingTop(10).paddingBottom(2).frame({ maxWidth: "infinity" }).cursor("pointer").onTap(onTap);
+    ...pinned ? [] : [
+      Image(() => folded() ? "chevron.right" : "chevron.down").font(9).weight("semibold").color("tertiary")
+    ]
+  ]).paddingLeading(7).paddingTrailing(10).paddingTop(10).paddingBottom(2).frame({ maxWidth: "infinity" });
+  return pinned ? row : row.cursor("pointer").onTap(onTap);
 };
 var cardRow = (card) => VStack({ spacing: 4 }, [
   HStack({ spacing: 8, alignment: "top" }, [
@@ -249,10 +252,12 @@ var cardList = (section, query) => {
 var hostSection = (section, query) => {
   const [tapped, setTapped] = signal(null);
   const given = section.folded;
-  const folded = () => tapped() ?? (typeof given === "function" ? given() : given ?? false);
+  const folded = () => !section.pinned && (tapped() ?? (typeof given === "function" ? given() : given ?? false));
   const { shown, count, view: body } = "content" in section ? { shown: () => [], count: section.count, view: section.content } : cardList(section, query);
-  const view = () => when(() => count() > 0, () => VStack({ spacing: 4 }, [
-    sectionHeader(section, count, folded, () => setTapped(!folded())),
+  const lead = "lead" in section ? section.lead : undefined;
+  const view = () => when(() => count() > 0 || lead !== undefined, () => VStack({ spacing: 4 }, [
+    sectionHeader(section, count, folded, () => setTapped(!folded()), section.pinned === true),
+    ...lead ? [lead()] : [],
     when(() => !folded(), body)
   ]));
   return { look: section, count, cards: shown, view };
@@ -979,7 +984,7 @@ var card = ({ entry, message }) => {
   };
 };
 var newestFirst = (a, b) => Date.parse(b.message.item.at) - Date.parse(a.message.item.at);
-var messagesSection = (scope) => {
+var messagesSection = (scope, lead) => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
   const minute = computed(() => Math.floor(nowMs() / 60000) * 60000);
   const inScope = computed(() => {
@@ -1000,6 +1005,7 @@ var messagesSection = (scope) => {
     color: INBOX_COLOR,
     folded: true,
     expandFirst: false,
+    ...entries.length > 0 ? { lead: () => lead(inScope) } : {},
     cards
   };
 };
@@ -1069,19 +1075,6 @@ var healthCard = (entry, health) => openCard(VStack({ spacing: 5, alignment: "le
   buttonRow([choiceButton(health === HEALTH.off ? "Start heartbeat" : "Restart", () => openSession(entry, "/heartbeat", {}, "selected"), RED)])
 ]), RED);
 var liveLine = (entry) => liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt).join(" · ");
-var liveRow = (entry) => when2(() => liveLine(entry()) !== "", () => Text(() => liveLine(entry())).font(11).color("secondary").paddingHorizontal(10).paddingBottom(6));
-var healthWord = (look, runnerTab) => {
-  const word = () => Text(() => look().word).font(10).weight("semibold").color(() => TONE_COLOR[look().tone]);
-  return [
-    when2(() => runnerTab() === null, word),
-    when2(() => runnerTab() !== null, () => HStack({ spacing: 3 }, [word(), Image("arrow.up.forward.square").font(9).color(() => TONE_COLOR[look().tone])]).cursor("pointer").help("Go to the tab that runs the heartbeat").onTap(() => {
-      const place = runnerTab();
-      if (place) {
-        goToTab(place);
-      }
-    }))
-  ];
-};
 var isOff = (item) => STANDING_OF[item.group] === "off";
 var HEALTH_LOOK = {
   [HEALTH.live]: { word: "Live", tone: "good" },
@@ -1113,15 +1106,12 @@ var heartbeatsShelf = (scope) => (query) => {
   const healths = computed(() => inScope().map((entry) => ({ entry, health: shownHealth(entry) })));
   const look = computed(() => HEALTH_LOOK[healths()[0]?.health ?? HEALTH.off]);
   const unwell = computed(() => healths().flatMap(({ entry, health }) => health !== HEALTH.live && (entry.responsibilities ?? []).some((item) => !isOff(item)) ? [{ entry, health }] : []));
-  const live = computed(() => healths().flatMap(({ entry, health }) => health === HEALTH.live ? [entry] : []));
-  const runnerTab = computed(() => live().map((entry) => heartbeatRoute(entry.heartbeat)).find((place) => place !== null) ?? null);
   const matching = computed(() => inScope().flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line)));
   const placed = computed(() => matching().filter(({ item }) => !isOff(item)).toSorted(byNext));
   const offered = computed(() => matching().filter(({ item }) => isOff(item)).toSorted((first, second) => Number(second.item.isPaused) - Number(first.item.isPaused) || first.item.title.localeCompare(second.item.title)));
   return VStack({ spacing: 4 }, [
-    sectionTitle("heart.fill", () => TONE_COLOR[look().tone], "HEARTBEATS", () => placed().length, healthWord(look, runnerTab)),
+    sectionTitle("heart.fill", () => TONE_COLOR[look().tone], "HEARTBEATS", () => placed().length),
     ForEach({ items: unwell, key: ({ entry, health }) => `${entry.home}#${health}` }, (one) => healthCard(one().entry, one().health)),
-    ForEach({ items: live, key: (entry) => `${entry.home}#live` }, (one) => liveRow(one)),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one())),
     Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10),
     when2(() => offered().length > 0, () => VStack({ spacing: 4 }, [
@@ -1151,6 +1141,9 @@ var lookOf3 = (entry) => {
 };
 var statusLine = (entry) => {
   const health = shownHealth(entry);
+  if (health === HEALTH.off) {
+    return `No home yet: start the heartbeat and its tab becomes ${entry.name}’s home, where its jobs run.`;
+  }
   if (health !== HEALTH.live) {
     return healthWords(entry, health);
   }
@@ -1163,9 +1156,10 @@ var homeCard = (entry) => {
   const action = () => newestAction(entry());
   return openCard(VStack({ spacing: 4, alignment: "leading" }, [
     HStack({ spacing: 4 }, [
-      Text(() => shownHealth(entry()) === HEALTH.off ? `\uD83C\uDFE0 No home yet for ${entry().name}` : `\uD83C\uDFE0 ${entry().name} home`).font(12).weight("semibold"),
-      Spacer(),
-      Text(() => look().word).font(10).weight("semibold").color(() => look().color),
+      Text(() => `${entry().emoji} ${entry().name}`).font(12).weight("semibold").lineLimit(1),
+      Text("home").font(12).color("secondary"),
+      Spacer({ minLength: 4 }),
+      Text(() => look().word).font(10).weight("semibold").color(() => look().color).fixedSize(),
       when2(() => route() !== null, () => Image("arrow.up.forward.square").font(9).color(() => look().color))
     ]),
     Text(() => statusLine(entry())).font(11).color("secondary"),
@@ -1174,30 +1168,16 @@ var homeCard = (entry) => {
       return item ? `${MARK[item.status]} ${item.line}` : "";
     }).font(10).color(() => action()?.status === "failed" ? ORANGE : "tertiary")),
     when2(() => shownHealth(entry()) !== HEALTH.live, () => buttonRow([
-      choiceButton(shownHealth(entry()) === HEALTH.off ? "Start heartbeat" : "Restart", () => openSession(entry(), "/heartbeat", {}, "selected"), ACCENT)
+      choiceButton(shownHealth(entry()) === HEALTH.off ? "Start heartbeat" : "Restart", () => openSession(entry(), "/heartbeat", {}, "selected"), look().color)
     ]))
-  ]), ACCENT).cursor("pointer").help("Go to the home: the tab that runs the heartbeat").onTap(() => {
+  ]), look().color).cursor("pointer").help("Go to the home: the tab that runs the heartbeat").onTap(() => {
     const place = route();
     if (place) {
       goToTab(place);
     }
   });
 };
-var homeSection = (scope) => {
-  const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
-  const inScope = computed(() => {
-    const home = scope();
-    return home ? entries.filter((entry) => entry.home === home) : entries;
-  });
-  return {
-    label: "HOME",
-    icon: "house.fill",
-    color: ACCENT,
-    folded: () => false,
-    count: () => inScope().length,
-    content: () => VStack({ spacing: 4 }, [ForEach({ items: inScope, key: (entry) => entry.home }, (one) => homeCard(one))])
-  };
-};
+var homeCards = (entries) => VStack({ spacing: 4 }, [ForEach({ items: entries, key: (entry) => entry.home }, (one) => homeCard(one))]);
 
 // src/cmux/sidebar/goals.ts
 var SHELVES = [
@@ -1504,8 +1484,7 @@ var app = () => {
   const workspaces = () => data.workspaces() ?? [];
   const current = computed(() => scopedHome(homes, workspaces()));
   const scopedHomeNow = computed(() => workspaceHome(homes, workspaces()));
-  const messages = messagesSection(scopedHomeNow);
-  const home = homeSection(scopedHomeNow);
+  const messages = messagesSection(scopedHomeNow, homeCards);
   const runnerTabs = computed(() => new Set(Object.values(DATA.homes).flatMap((entry) => entry.schema === SCHEMA ? heartbeatRoute(entry.heartbeat)?.surfaceId ?? [] : [])));
   const isRunnerTab = (card) => card.focusId !== undefined && runnerTabs().has(card.focusId);
   const page = (body) => () => scopedPage(current, body);
@@ -1525,7 +1504,7 @@ var app = () => {
   });
   return VStack({ spacing: 8 }, [
     manager({
-      sections: [home, messages],
+      sections: [messages],
       exclude: isRunnerTab,
       pages: [
         { id: "projects", label: "Projects", view: page(projectsBody) },

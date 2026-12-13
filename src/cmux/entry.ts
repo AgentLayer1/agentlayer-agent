@@ -14,7 +14,7 @@ import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf } from '../../mods/heartbeat/co
 import { GROUP } from '../../mods/shared/lanes';
 import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
 import { readActivity } from '@/shared/activity';
-import { cliFor, pluginName } from '@/shared/naming';
+import { CLI_PATH, cliFor, pluginName, shellQuoted } from '@/shared/naming';
 import { nameHue } from '@/shared/html';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
@@ -234,8 +234,9 @@ export const homeEntry = (
     heartbeatState,
     cli: cliFor(home),
     console: consolePlace(),
-    // cmux runs a pane's command as `exec -l <command>`, so the command is one program: `env`, never a shell builtin.
-    consoleCommand: `env ${cliFor(home)} cmux console`,
+    // cmux runs a pane's command as `exec -l <command>` in a shell that read no profile, so the command is one program
+    // (`env`, never a builtin) and names bun by its path: the operator's PATH isn't there.
+    consoleCommand: `env AGENT_HOME=${shellQuoted(home)} ${shellQuoted(process.execPath)} ${shellQuoted(CLI_PATH)} cmux console`,
     activity: readActivity(),
     launcher: homeLauncher(home),
     codeFolders: configuredRepoPaths(),
