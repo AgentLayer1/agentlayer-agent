@@ -81,9 +81,13 @@ function Invoke-Guide {
   $dev = $Script:PathChoice -eq 'dev'
   if (-not $Script:PathFromHome) { Write-Done 'Path' $(if ($dev) { 'develop the plugin' } else { 'use the agent' }) }
 
-  # Only the packs that need something on this PC or an account are asked about; setup offers the rest.
+  # Only the packs that need something on this PC or an account are asked about; setup offers the rest. They
+  # belong to setting an agent up, or preparing a PC for one: checking agents already here never asks.
   $Script:Packs = $Packs
-  if (-not $Script:Packs) {
+  $adding = $Name -or $HomeFolder -or $Script:NewAgent -or $homes.Count -eq 0
+  $asked = -not $Script:Packs -and $Script:Mode -ne 'check' -and ($adding -or $Script:Goal -eq 'prereqs')
+  if (-not $Script:Packs -and -not $asked) { $Script:Packs = 'none' }
+  if ($asked) {
     $picked = @()
     $media = Read-Choice "Analyze YouTube links and video? (the Media pack)`nTranscripts of YouTube links from their captions, and screenshots from video. Transcribing a recording needs a Mac for now." @(
       "Yes, get it ready`tinstalls ffmpeg and uv", 'No, skip it')
@@ -93,7 +97,7 @@ function Invoke-Guide {
     if ($search -eq 2) { $picked += 'search' }
     $Script:Packs = if ($picked.Count) { $picked -join ',' } else { 'none' }
   }
-  Write-Done 'Packs' $($Script:Packs -replace ',', ', ')
+  if ($asked -or $Packs) { Write-Done 'Packs' $($Script:Packs -replace ',', ', ') }
   $mediaPack = ",$($Script:Packs)," -like '*,media,*'
   $searchPack = ",$($Script:Packs)," -like '*,search,*'
 

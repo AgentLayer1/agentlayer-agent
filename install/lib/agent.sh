@@ -388,7 +388,7 @@ al_agent_steps() {
   if ((AL_PENDING > 0)); then finish; fi
   # Where the plugin comes from is the machine's, so it's settled before the agent is named.
   al_resolve_source
-  if [[ -n $AL_NAME || -n $AL_HOME || -n $AL_NEW_AGENT || -z ${AL_HOMES[*]+set} ]]; then
+  if al_adding_agent; then
     choose_new_home
   fi
   if [[ -n $AL_NEW_HOME ]]; then

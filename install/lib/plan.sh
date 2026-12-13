@@ -156,9 +156,17 @@ path_label() {
 
 al_has_pack() { [[ ,$AL_PACKS, == *,$1,* ]]; }
 
-# Only the packs that need something on this machine or an account are asked about; setup offers the rest.
+# A new agent is being set up: named or placed by a flag, picked from the menu, or the first on this machine.
+al_adding_agent() { [[ -n $AL_NAME || -n $AL_HOME || -n $AL_NEW_AGENT || -z ${AL_HOMES[*]+set} ]]; }
+
+# Only the packs that need something on this machine or an account are asked about; setup offers the rest. They
+# belong to setting an agent up, or preparing a machine for one: checking agents already here never asks.
 decide_packs() {
   local picked="" tools="ffmpeg and uv" what="Timestamped transcripts, screenshots from video, and a summary of what was said and shown."
+  if [[ -z $AL_PACKS ]] && { [[ $AL_MODE == check ]] || ! { al_adding_agent || [[ $AL_GOAL == prereqs ]]; }; }; then
+    AL_PACKS=none
+    return 0
+  fi
   if [[ -z $AL_PACKS ]]; then
     if [[ $AL_OS_NAME == macOS ]]; then
       tools="ffmpeg, uv and yap"

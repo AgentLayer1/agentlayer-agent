@@ -1188,11 +1188,20 @@ describe('packs', () => {
 
   test.concurrent('asked, Media is the default and Search waits, so only Media’s tools come up', async () => {
     const { made } = setUpMac();
-    const run = await guide(made, ['--list'], '', asked);
+    const run = await guide(made, ['--list', '--name', 'Ada'], '', asked);
     expect(run.out).toContain('✓ Packs · media');
     expect(run.out).toContain('ffmpeg pulls screenshots out of a video');
     expect(run.out).not.toContain('Perplexity account');
     expect(changingCalls(run)).toEqual([]);
+  });
+
+  test.concurrent('checking the agents already here never asks about packs; preparing the Mac does', async () => {
+    const { made } = setUpMac();
+    const checking = await guide(made, ['--list'], '', asked);
+    expect(checking.out).not.toContain('Packs');
+    expect(checking.out).not.toContain('ffmpeg');
+    const preparing = await guide(made, ['--list', '--prereqs'], '', asked);
+    expect(preparing.out).toContain('✓ Packs · media');
   });
 
   test.concurrent('both packs bring ffmpeg, yap and the Perplexity account; none brings neither', async () => {
@@ -1209,7 +1218,7 @@ describe('packs', () => {
 
   test.concurrent('on Linux, Media asks for ffmpeg and uv but no yap', async () => {
     const { made } = setUpLinux();
-    const run = await linux(made, ['--list'], '', asked);
+    const run = await linux(made, ['--list', '--name', 'Ada'], '', asked);
     expect(run.out).toContain('✓ Packs · media');
     expect(run.out).toContain('ffmpeg pulls screenshots out of a video');
     expect(run.out).not.toContain('yap');
