@@ -32,15 +32,19 @@ const MOVES: Readonly<Record<ResponsibilityStatus, readonly ResponsibilityStatus
 };
 
 export interface Change {
-  /** Keys to set in the home's file; `grants` is refused here, since only `responsibility_grant` may grant. */
+  /** Keys to set in the home's file; `grants` and `commands` are refused here and in `unset`. */
   readonly set?: Readonly<Record<string, FlatValue>>;
   readonly unset?: readonly string[];
   readonly body?: string;
   /** A short job handed off mid-session: may start active, must end within 14 days, never carries grants. */
   readonly short?: boolean;
-  /** Only the grant path sets this. */
+  /** Only the grant path sets these. */
   readonly grants?: readonly string[];
+  readonly commands?: readonly string[];
 }
+
+// What a job may do on its own and the commands it may run change only behind the operator's yes.
+const ASKED_KEYS = ['grants', 'commands'];
 
 export type WriteResult =
   | { readonly ok: true; readonly path: string; readonly loaded: Loaded; readonly created: boolean }
@@ -112,8 +116,9 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
   if (!NAME_PATTERN.test(name)) {
     return { ok: false, errors: [`name: "${name}" must be lowercase letters, digits and hyphens`] };
   }
-  if (change.set && 'grants' in change.set) {
-    return { ok: false, errors: ['grants: changed only through responsibility_grant, which asks the operator'] };
+  const asked = ASKED_KEYS.filter((key) => Object.hasOwn(change.set ?? {}, key) || (change.unset ?? []).includes(key));
+  if (asked.length > 0) {
+    return { ok: false, errors: asked.map((key) => `${key}: changed only through responsibility_grant, which asks the operator`) };
   }
   const { files, warnings } = layerFiles(roots, name);
   const shipped = shippedProblem(name, files, change);
@@ -127,13 +132,19 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
   if (current && current.errors.length > 0) {
     return { ok: false, errors: current.errors.map((error) => `${path}: ${error}; fix the file first`) };
   }
-  const kept = Object.fromEntries(Object.entries(current?.fields ?? {}).filter(([key]) => !(change.unset ?? []).includes(key)));
+  const granting = change.grants !== undefined || change.commands !== undefined;
   // A switch-on or a grant over a team plugin's definition names that definition, so no other can run under it.
-  const approval = change.set?.status !== undefined || change.grants !== undefined ? teamApproval(files) : undefined;
+  const approval = change.set?.status !== undefined || granting ? teamApproval(files) : undefined;
+  // Grants and commands given for a team definition that changed since are asked for again, never carried over.
+  const lapsed = approval !== undefined && approval !== current?.fields.approved;
+  const kept = Object.fromEntries(
+    Object.entries(current?.fields ?? {}).filter(([key]) => !(change.unset ?? []).includes(key) && !(lapsed && ASKED_KEYS.includes(key)))
+  );
   const fields: Fields = {
     ...kept,
     ...(change.set ?? {}),
     ...(change.grants !== undefined ? { grants: [...change.grants] } : {}),
+    ...(change.commands !== undefined ? { commands: [...change.commands] } : {}),
     ...(approval ? { approved: approval } : {})
   };
   const home: LayerFile = { kind: LAYER.home, path, fields, body: (change.body ?? current?.body ?? '').trim(), errors: [] };
@@ -143,8 +154,12 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
   }
   const problems = [
     moveProblem(statusOf(before), after.agreement.status, change.short === true || kindOf(after.agreement).postsCard),
-    // A job with an end is a short one, on every write, not only the one that made it.
-    change.short || after.agreement.until !== undefined ? shortProblem(after, now) : null,
+    // A job with an end is a short one on every write that leaves it running or grants it something, not only the one that
+    // made it; pausing or retiring one is always allowed.
+    change.short ||
+    (after.agreement.until !== undefined && (isRunnable(after.agreement) || change.grants !== undefined))
+      ? shortProblem(after, now)
+      : null,
     overdueProblem(after.agreement, now)
   ].filter((problem): problem is string => problem !== null);
   if (problems.length > 0) {
@@ -155,15 +170,16 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
 };
 
 /**
- * A responsibility file arriving from a seed bundle, as it lands in this home: proposed, with no grants and no session
- * of the sender's, so its schedule and every grant are approved again here before anything runs. Null when unreadable.
+ * A responsibility file arriving from a seed bundle, as it lands in this home: proposed, with no grants, commands or
+ * session of the sender's, so its schedule, every grant and every command are approved again here before anything
+ * runs. Null when unreadable.
  */
 export const asProposed = (text: string): string | null => {
   const layer = parseLayerText(text, 'seed', LAYER.home);
   if (layer.errors.length > 0) {
     return null;
   }
-  const { grants: _grants, session: _session, approved: _approved, ...kept } = layer.fields;
+  const { grants: _grants, commands: _commands, session: _session, approved: _approved, ...kept } = layer.fields;
   return render({ ...kept, status: proposed }, layer.body);
 };
 

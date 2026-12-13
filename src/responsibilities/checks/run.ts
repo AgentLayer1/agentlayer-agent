@@ -1,8 +1,7 @@
 import { updateProposals } from '@/proposals/ledger';
 import { settleLane, type ProposalInput } from '@/proposals/rules';
 import type { Agreement } from '@/responsibilities/schema';
-import { CHECK_NAMES } from './names';
-import { CHECKS } from './registry';
+import { CHECKS, isCheckName } from './registry';
 
 /**
  * What a check found: a note saying it, the cards to post, and whether it looked at all. Its run's closing line is
@@ -13,7 +12,13 @@ export interface CheckResult {
   readonly note: string;
   readonly post: readonly ProposalInput[];
   readonly looked: boolean;
+  /** The card sources, by prefix, of the parts it couldn't read (a repo GitHub didn't answer for); their cards stay. */
+  readonly unread?: readonly string[];
 }
+
+/** Whether a check's run settles the card from `source`: it looked, and read the part that card is about. */
+export const settles = ({ looked, unread = [] }: CheckResult, source: string): boolean =>
+  looked && !unread.some((prefix) => source.startsWith(prefix));
 
 export type Check = () => Promise<CheckResult>;
 
@@ -48,14 +53,14 @@ const withinBudget = async (check: Promise<CheckResult>): Promise<CheckResult> =
  * for the job's next run rather than retrying every tick.
  */
 export const runCheck = async (agreement: Agreement, now: Date): Promise<string> => {
-  const name = CHECK_NAMES.find((known) => known === agreement.name);
-  if (!name) {
-    return `error: the plugin ships no check named ${agreement.name}`;
+  const { name } = agreement;
+  if (!isCheckName(name)) {
+    return `error: the plugin ships no check named ${name}`;
   }
   try {
     const found = await withinBudget(CHECKS[name]());
     updateProposals((ledger) => ({
-      next: settleLane(ledger, agreement.name, () => found.looked, found.post, now),
+      next: settleLane(ledger, name, ({ source }) => settles(found, source), found.post, now),
       result: undefined
     }));
     return `${found.post.length ? 'changed' : 'quiet'}: ${found.note}`;

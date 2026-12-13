@@ -8,7 +8,7 @@ allowed-tools: AskUserQuestion, Read, Grep, Glob, mcp__plugin_agentlayer_agent__
 
 A responsibility is an outcome the agent owns over time ("every PR review comment on my PRs gets a verified answer"), run by the heartbeat on a schedule or on events (`on:`) and judged by a done-when, not a to-do that ends. Each is one file in `extensions/responsibilities/<name>.md` (the home's) over the plugin's and team plugins' files; its state is the heartbeat's. Read and change them only through the tools below, never by editing state.
 
-**Plugin root:** `${CLAUDE_PLUGIN_ROOT}`. The playbooks call it `<plugin root>`.
+> **Plugin root:** `${CLAUDE_PLUGIN_ROOT}`. Claude Code writes the real path there when it loads this file; Codex leaves it unfilled, and there the plugin root is the one the session context names, or, in a session without one, this skill's base directory two levels up (the `<skill>` block's `<path>`). The playbooks call it `<plugin root>`.
 
 ## Pick the mode
 
@@ -17,7 +17,7 @@ A responsibility is an outcome the agent owns over time ("every PR review commen
 | "take this on", "keep an eye on X", "every morning check Y", a pasted job | [new](references/new.md) |
 | "what could you take on for me?", "what should you be watching?" | [suggest](references/suggest.md) |
 | "what are you keeping an eye on?", "review my responsibilities", "About the `<name>` responsibility:", "pause everything" | [review](references/review.md) |
-| "pause / resume / retire `<name>`" | `responsibility_write` with `set: { status: paused \| active \| retired }`; resuming a job with no review date sets `pilot`, except `tasks`, `scout` and the card jobs, which resume `active`. Say what changed in one line. From any Claude Code tab, `/heartbeat pause <name>` and `/heartbeat resume <name>` do the same |
+| "pause / resume / retire `<name>`" | `responsibility_write` with `set: { status: paused \| active \| retired }`; resuming a job with no review date sets `pilot`, except the plugin's built-in jobs (`tasks`, `scout`, the card and check jobs), which resume `active`. Say what changed in one line. From any Claude Code tab, `/heartbeat pause <name>` and `/heartbeat resume <name>` do the same |
 | "run `<name>` now" | Give them `/heartbeat run <name>` for any Claude Code tab, or `responsibility run <name>` for the plugin's CLI; it starts at the runner's next tick. `tasks` runs with `/heartbeat now`, `scout` with `/heartbeat scout` |
 | "show me what you're running" | The dashboard's Heartbeats page, or the cmux sidebar's Heartbeats shelf; here, `responsibility_status` |
 | One thing to do once | Not a responsibility: hand it to a task, and say why |
@@ -25,6 +25,6 @@ A responsibility is an outcome the agent owns over time ("every PR review commen
 ## Rules every mode keeps
 
 - **Look for overlap first.** `responsibility_status` lists every job and what it owns; change one that covers the ask instead of adding a second.
-- **Grants only through `responsibility_grant`,** one at a time, after saying what the grant lets the job do alone. It asks the operator; never work around a no.
+- **Grants and commands only through `responsibility_grant`,** after saying what each grant or command lets the job do alone. It asks the operator; never work around a no.
 - **Nothing runs unattended untried.** A new job is saved as `pilot` only after a hand-run and an empty case in this session; its first unattended run reaches the operator whatever it found.
 - **Say it in the operator's words**: what it owns and when they'll hear from it, never the file's keys.

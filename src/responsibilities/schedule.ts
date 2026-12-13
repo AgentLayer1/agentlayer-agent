@@ -1,29 +1,9 @@
 import { TIMEZONE } from '@/config';
-import { durationMinutes, ON_HEARTBEAT } from '@/responsibilities/schema';
+import { everyMinutes, ON_HEARTBEAT } from '@/responsibilities/schema';
 import { Cron } from 'croner';
-
-const EVERY = /^every\s+(\d+\s*[mhd])$/i;
-
-const intervalMinutes = (schedule: string): number | null => {
-  const match = EVERY.exec(schedule.trim());
-  return match ? durationMinutes(match[1] ?? '') : null;
-};
 
 // `paused` keeps croner from arming a timer: the kernel's own clock decides when to run, croner only does the maths.
 const cronOf = (schedule: string, timeZone: string): Cron => new Cron(schedule.trim(), { timezone: timeZone, paused: true });
-
-/** Why croner can't read a schedule in `timeZone`, or null. `every <duration>` needs no cron. */
-export const cronProblem = (schedule: string, timeZone: string = TIMEZONE): string | null => {
-  if (intervalMinutes(schedule) !== null || schedule.trim() === ON_HEARTBEAT) {
-    return null;
-  }
-  try {
-    cronOf(schedule, timeZone);
-    return null;
-  } catch (error) {
-    return `schedule: ${error instanceof Error ? error.message : String(error)}`;
-  }
-};
 
 /** The moments a schedule counts from: its last run, and when it was first armed (a cron job that has never run). */
 export interface ScheduleAnchor {
@@ -41,7 +21,7 @@ export const nextDue = (schedule: string, { lastRunAt, armedAt }: ScheduleAnchor
   if (schedule.trim() === ON_HEARTBEAT) {
     return null;
   }
-  const interval = intervalMinutes(schedule);
+  const interval = everyMinutes(schedule);
   if (interval !== null) {
     return lastRunAt ? new Date(Date.parse(lastRunAt) + interval * 60_000) : now;
   }

@@ -1,9 +1,11 @@
 import { FOLDERS } from '@/config';
 import { updateProposals } from '@/proposals/ledger';
-import { addProposals, type ProposalInput } from '@/proposals/rules';
+import { settleLane, type ProposalInput } from '@/proposals/rules';
 import type { Agreement } from '@/responsibilities/schema';
 import { todayDate } from '@/shared/date';
 import { pluginName } from '@/shared/naming';
+
+const ROUTINE_SOURCE = 'routine:';
 
 const setting = (agreement: Agreement, key: string): string => {
   const value = agreement.settings[key];
@@ -15,7 +17,7 @@ const setting = (agreement: Agreement, key: string): string => {
  * to the day so a day never gets two.
  */
 export const routineCard = (agreement: Agreement, now: Date): ProposalInput => ({
-  source: `routine:${agreement.name}:${todayDate(now)}`,
+  source: `${ROUTINE_SOURCE}${agreement.name}:${todayDate(now)}`,
   title: setting(agreement, 'card'),
   trigger: agreement.scheduleText || agreement.schedule,
   quote: '',
@@ -27,15 +29,16 @@ export const routineCard = (agreement: Agreement, now: Date): ProposalInput => (
   prompt: setting(agreement, 'prompt').replaceAll('<plugin>', pluginName())
 });
 
-/** Posts a card job's proposal, with no agent; the closing line its run is recorded by. */
+/**
+ * Posts a card job's proposal, with no agent; the closing line its run is recorded by. Its newest card replaces one still
+ * waiting from an earlier day, so an ignored card never piles up beside the next.
+ */
 export const postRoutineCard = (agreement: Agreement, now: Date): string => {
   const card = routineCard(agreement, now);
-  const result = updateProposals((ledger) => {
-    const proposed = addProposals(ledger, [card], now, agreement.name);
-    return { next: proposed.added.length > 0 ? proposed.ledger : ledger, result: proposed };
+  const added = updateProposals((ledger) => {
+    const next = settleLane(ledger, agreement.name, (proposal) => proposal.source.startsWith(ROUTINE_SOURCE), [card], now);
+    const isNew = !ledger.proposals.some(({ source }) => source === card.source) && next.proposals.some(({ source }) => source === card.source);
+    return { next, result: isNew };
   });
-  if (result.added.length > 0) {
-    return `changed: Proposed "${card.title}"`;
-  }
-  return `quiet: ${result.refused[0]?.reason ?? 'already proposed'}`;
+  return added ? `changed: Proposed "${card.title}"` : 'quiet: already proposed today';
 };

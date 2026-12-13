@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { cronProblem, nextDue } from '@/responsibilities/schedule';
+import { nextDue } from '@/responsibilities/schedule';
 
 const KL = 'Asia/Kuala_Lumpur';
 const NY = 'America/New_York';
@@ -41,13 +41,5 @@ describe('when a cron job comes due', () => {
 
   test('not due before its time', () => {
     expect(due('0 9 * * *', { lastRunAt: '2026-12-10T01:00:00Z' }, new Date('2026-12-10T05:00:00Z'))).toBe(false);
-  });
-});
-
-describe('cronProblem', () => {
-  test('passes valid cron and every-durations, and names what croner refuses', () => {
-    expect(cronProblem('0 9 * * 1-5', KL)).toBeNull();
-    expect(cronProblem('every 2h', KL)).toBeNull();
-    expect(cronProblem('61 9 * * *', KL)).toStartWith('schedule:');
   });
 });

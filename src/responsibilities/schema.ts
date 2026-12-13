@@ -1,9 +1,17 @@
 import { splitFrontmatter } from '@/knowledge/utils';
-import { CHECK_NAMES } from '@/responsibilities/checks/names';
-import { KINDS, kindOf } from '@/responsibilities/kinds';
+import { CHECKS, isCheckName } from '@/responsibilities/checks/registry';
+import { KINDS, kindOf, type JobKind } from '@/responsibilities/kinds';
 import { isRecord } from '@/shared/json-block';
+import { Cron } from 'croner';
 import { readFileSync } from 'node:fs';
-import { basename } from 'node:path';
+import { basename, normalize } from 'node:path';
+
+// A run never writes the whole home, a dot folder (host settings, hooks, state, secrets) or `extensions/`, where its
+// own agreement and grants live: any of them would let it change what it's allowed.
+const guardedWrite = (path: string): boolean => {
+  const [head = ''] = normalize(path).split('/');
+  return head.startsWith('.') || head === 'extensions';
+};
 
 export const RESPONSIBILITY_STATUS = {
   proposed: 'proposed',
@@ -72,7 +80,6 @@ export interface Agreement {
   readonly runsPerDay: number;
   readonly maxItemsPerRun?: number;
   readonly timeoutMinutes: number;
-  readonly session?: string;
   /** Home-relative files or folders its runs may also write, beside its reports and scratch folders. */
   readonly writes: readonly string[];
   readonly handler?: Handler;
@@ -94,7 +101,7 @@ export type Loaded =
 /** A loaded responsibility's name, whether its file reads or not. */
 export const loadedName = (loaded: Loaded): string => (loaded.kind === 'valid' ? loaded.agreement.name : loaded.name);
 
-/** The agreement's own keys; any other flat key is a setting handed to the run, and these two are bookkeeping. */
+/** The agreement's own keys; any other flat key is a setting handed to the run, unless it's bookkeeping. */
 const AGREEMENT_KEYS = [
   'title',
   'owns',
@@ -116,16 +123,19 @@ const AGREEMENT_KEYS = [
   'runs-per-day',
   'max-items-per-run',
   'timeout',
-  'session',
   'writes',
   'handler'
 ] as const;
 
 /** The heartbeat's own jobs a built-in responsibility can name for the code that runs it; no other file may. */
-export const HANDLER = { tasks: 'tasks', scout: 'scout', card: 'card', check: 'check' } as const;
-export type Handler = (typeof HANDLER)[keyof typeof HANDLER];
-// `approved` records whose definition the home's switch-on and grants were given for (see load.ts's merge).
-const BOOKKEEPING_KEYS = ['created', 'updated', 'approved'];
+export type Handler = Exclude<JobKind['kind'], typeof KINDS.agent.kind | typeof KINDS.brain.kind>;
+// An agent job is the default no file names, and no file defines the brain.
+const HANDLERS: readonly Handler[] = Object.values(KINDS).flatMap(({ kind }) =>
+  kind === KINDS.agent.kind || kind === KINDS.brain.kind ? [] : [kind]
+);
+// `approved` records whose definition the home's switch-on and grants were given for (see load.ts's merge); `session`
+// the one that saved the job.
+const BOOKKEEPING_KEYS = ['created', 'updated', 'approved', 'session'];
 
 export const NAME_PATTERN = /^[a-z0-9][a-z0-9-]*$/;
 /** An inbox event's kind: lowercase, dotted (`github.pull_request.review_requested`). */
@@ -149,7 +159,6 @@ export const matchesOn = (patterns: readonly string[], kind: string): boolean =>
     return pattern.endsWith(PREFIX_SUFFIX) ? kind.length > prefix.length && kind.startsWith(prefix) : pattern === kind;
   });
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:\d{2})?)?$/;
-const CRON_FIELD = /^[0-9*,/-]+$/;
 const EVERY = /^every\s+(\d+\s*[mhd])$/i;
 const DURATION = /^(\d+)\s*(m|h|d)$/i;
 const MIN_EVERY_MINUTES = 15;
@@ -226,20 +235,32 @@ export const durationMinutes = (text: string): number | null => {
 /** The schedule of a job the heartbeat runs on its own wake (with its idle and late rules), never on the due clock. */
 export const ON_HEARTBEAT = 'heartbeat';
 
-/** Why a schedule can't run, or null: `every <duration>` of at least 15 minutes, or five cron fields. */
+/** Minutes between the runs of an `every <duration>` schedule; null for any other. */
+export const everyMinutes = (schedule: string): number | null => {
+  const match = EVERY.exec(schedule.trim());
+  return match ? durationMinutes(match[1] ?? '') : null;
+};
+
+/** Why a schedule can't run, or null: the heartbeat's own, `every <duration>` of at least 15 minutes, or five cron fields croner reads. */
 export const scheduleProblem = (schedule: string): string | null => {
-  if (schedule.trim() === ON_HEARTBEAT) {
+  const trimmed = schedule.trim();
+  if (trimmed === ON_HEARTBEAT) {
     return null;
   }
-  const every = EVERY.exec(schedule.trim());
-  if (every) {
-    const minutes = durationMinutes(every[1] ?? '');
-    return minutes !== null && minutes >= MIN_EVERY_MINUTES ? null : `schedule: every runs at most every ${MIN_EVERY_MINUTES} minutes`;
+  const every = everyMinutes(trimmed);
+  if (every !== null) {
+    return every >= MIN_EVERY_MINUTES ? null : `schedule: every runs at most every ${MIN_EVERY_MINUTES} minutes`;
   }
-  const cron = schedule.trim().split(/\s+/);
-  return cron.length === 5 && cron.every((field) => CRON_FIELD.test(field))
-    ? null
-    : 'schedule: use five cron fields ("0 9 * * 1-5") or "every 2h"';
+  // Croner also reads a seconds field, which would run a job on every tick.
+  if (trimmed.split(/\s+/).length !== 5) {
+    return 'schedule: use five cron fields ("0 9 * * 1-5") or "every 2h"';
+  }
+  try {
+    new Cron(trimmed, { paused: true });
+    return null;
+  } catch (error) {
+    return `schedule: ${error instanceof Error ? error.message : String(error)}`;
+  }
 };
 
 const text = (fields: Fields, key: string): string => {
@@ -294,7 +315,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const runnable = isRunnable({ status });
 
   const handlerText = text(fields, 'handler');
-  const handler = Object.values(HANDLER).find((known) => known === handlerText);
+  const handler = HANDLERS.find((known) => known === handlerText);
   const kind = kindOf({ handler });
   const writes = list(fields, 'writes');
   const errors = [
@@ -312,14 +333,15 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     // The heartbeat's own jobs run as long as the heartbeat does, and a short job ends on its own; everything else gets
     // looked at again.
     status === RESPONSIBILITY_STATUS.active && !review && !until && !kind.builtIn ? 'review: required while active (a date to look at it again)' : '',
-    handlerText && !handler ? `handler: one of ${Object.values(HANDLER).join(', ')}` : '',
+    handlerText && !handler ? `handler: one of ${HANDLERS.join(', ')}` : '',
     schedule === ON_HEARTBEAT && !kind.builtIn ? `schedule: "${ON_HEARTBEAT}" is for the heartbeat's own jobs` : '',
     // A card job posts one proposal on its clock and never runs an agent: it needs the card's title and the prompt Start opens.
     kind === KINDS.card && (!text(fields, 'card') || !text(fields, 'prompt')) ? 'card: a card job needs a card (its title) and a prompt (what Start opens)' : '',
     // A check job runs the code the plugin ships under the job's own name; its cards come from what the code finds.
-    kind === KINDS.check && !oneOf(CHECK_NAMES, name) ? `handler: check is for the checks the plugin ships (${CHECK_NAMES.join(', ')})` : '',
+    kind === KINDS.check && !isCheckName(name) ? `handler: check is for the checks the plugin ships (${Object.keys(CHECKS).join(', ')})` : '',
     kind.postsCard && schedule === ON_HEARTBEAT ? `schedule: a ${kind.kind} job runs on its own clock, not "${ON_HEARTBEAT}"` : '',
     ...writes.filter((path) => path.startsWith('/') || path.split('/').includes('..')).map((path) => `writes: "${path}" must be a path inside the home, written from it`),
+    ...writes.filter(guardedWrite).map((path) => `writes: "${path}" would let a run rewrite the home's settings or its own agreement; name a folder inside it`),
     review && !ISO_DATE.test(review) ? 'review: an ISO date (2027-01-10)' : '',
     // A day, not a time: the job runs through it and retires the day after, as every view and the term read it.
     until && !/^\d{4}-\d{2}-\d{2}$/.test(until) ? 'until: a date (2027-01-10); the job ends after that day' : '',
@@ -366,7 +388,6 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       runsPerDay: runsPerDay.value ?? DEFAULTS.runsPerDay,
       ...(maxItems.value ? { maxItemsPerRun: maxItems.value } : {}),
       timeoutMinutes: timeout ?? 0,
-      ...(text(fields, 'session') ? { session: text(fields, 'session') } : {}),
       writes,
       ...(handler ? { handler } : {}),
       settings,

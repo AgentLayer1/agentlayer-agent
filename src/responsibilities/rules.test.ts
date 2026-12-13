@@ -92,6 +92,12 @@ describe('applyRunEnd', () => {
     expect(applyRunEnd(back, pilot, run('quiet: nothing owed', '2026-12-10T11:00:00+08:00')).notify).toBe(true);
   });
 
+  test("an interrupted run doesn't use up a pilot's first run", () => {
+    const pilot = agreementOf({ status: 'pilot' });
+    const cut = { ...EMPTY_STATE, history: [{ runId: 'r0', at: '2026-12-10T09:00:00+08:00', seconds: 5, outcome: 'interrupted' as const, line: 'the runner stopped mid-run' }] };
+    expect(applyRunEnd(cut, pilot, run('quiet: nothing owed')).notify).toBe(true);
+  });
+
   test('waiting stays silent and keeps its start while the reason is the same; a new reason restarts it', () => {
     const agreement = agreementOf({ 'stale-after': '3d' });
     const first = applyRunEnd(EMPTY_STATE, agreement, run('waiting: CI on #412'));

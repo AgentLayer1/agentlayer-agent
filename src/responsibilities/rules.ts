@@ -9,7 +9,7 @@ export const OUTCOME = {
   waiting: 'waiting',
   needsYou: 'needs-you',
   error: 'error',
-  /** Cut off by its runner going away, never the job's own answer: no agent can end a run with it. */
+  /** Cut off by its runner going away or the heartbeat turning off, read from why the run ended, never its answer. */
   interrupted: 'interrupted'
 } as const;
 export type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
@@ -177,8 +177,10 @@ export const applyRunEnd = (
     outcome === OUTCOME.waiting &&
     waitingSince !== undefined &&
     isoMs(run.at) - isoMs(waitingSince) >= agreement.staleAfterMinutes * 60_000;
+  // An interrupted run never reached anyone, so the pilot's first real run still does.
   const firstPilotRun =
-    agreement.status === RESPONSIBILITY_STATUS.pilot && !current.history.some((record) => record.at >= (current.pilotSince ?? ''));
+    agreement.status === RESPONSIBILITY_STATUS.pilot &&
+    !current.history.some((record) => record.outcome !== OUTCOME.interrupted && record.at >= (current.pilotSince ?? ''));
   // Always speaks every run, a quiet one included; on-change only when something changed that it hasn't said before.
   const speaks =
     agreement.engage === ENGAGE.always ||

@@ -40,8 +40,11 @@ const GITHUB: CiReads = {
   checks: prChecks
 };
 
+// Every card of one repo's pull requests starts with this.
+const repoSource = (repo: string): string => `ci:${repo}#`;
+
 const ciCard = (repo: string, pr: OwnPr, failing: readonly string[]): ProposalInput => ({
-  source: `ci:${repo}#${pr.number}`,
+  source: `${repoSource(repo)}${pr.number}`,
   title: truncate(`CI failing on #${pr.number}: ${pr.title}`, LIMITS.title),
   trigger: truncate(`${failing.length} failing: ${failing.join(', ')}`, LIMITS.trigger),
   quote: '',
@@ -54,6 +57,7 @@ const ciCard = (repo: string, pr: OwnPr, failing: readonly string[]): ProposalIn
 });
 
 interface RepoRead {
+  readonly repo: string;
   readonly cards: readonly ProposalInput[];
   readonly open: number;
   readonly read: boolean;
@@ -72,10 +76,11 @@ const failingOn = async (reads: CiReads, repo: string, pr: OwnPr): Promise<reado
 const readRepo = async (reads: CiReads, repo: string, login: string): Promise<RepoRead> => {
   const prs = await reads.openPrs(repo, login).catch(() => null);
   if (prs === null) {
-    return { cards: [], open: 0, read: false };
+    return { repo, cards: [], open: 0, read: false };
   }
   const failing = await Promise.all(prs.map(async (pr) => ({ pr, names: await failingOn(reads, repo, pr) })));
   return {
+    repo,
     cards: failing.flatMap(({ pr, names }) => (names?.length ? [ciCard(repo, pr, names)] : [])),
     open: prs.length,
     read: failing.every(({ names }) => names !== null)
@@ -84,7 +89,7 @@ const readRepo = async (reads: CiReads, repo: string, login: string): Promise<Re
 
 /**
  * A card for each of the operator's open pull requests whose checks fail, across every configured repo; a PR that
- * passes again, closes or merges retires its card. A repo GitHub wouldn't answer for keeps what waits.
+ * passes again, closes or merges retires its card. A repo GitHub wouldn't answer for keeps its cards that wait.
  */
 export const checkCi = async (reads: CiReads = GITHUB): Promise<CheckResult> => {
   const login = reads.login();
@@ -97,11 +102,16 @@ export const checkCi = async (reads: CiReads = GITHUB): Promise<CheckResult> => 
   }
   const read = await Promise.all(repos.map((repo) => readRepo(reads, repo, login)));
   const post = read.flatMap((repo) => repo.cards);
-  const looked = read.every((repo) => repo.read);
   if (!read.some((repo) => repo.read)) {
-    return { note: "GitHub didn't answer; is the GitHub pack set up?", post, looked };
+    return { note: "GitHub didn't answer; is the GitHub pack set up?", post, looked: false };
   }
+  const unread = read.filter((repo) => !repo.read).map((repo) => repoSource(repo.repo));
   const open = read.reduce((sum, repo) => sum + repo.open, 0);
   const passing = open ? `all ${open} of your open pull requests pass CI` : 'none of your pull requests are open';
-  return { note: post.length ? `${post.length} of your ${open} open pull requests fail CI` : passing, post, looked };
+  return {
+    note: post.length ? `${post.length} of your ${open} open pull requests fail CI` : passing,
+    post,
+    looked: true,
+    unread
+  };
 };

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { checkCi, type CiReads, type OwnPr } from './ci';
+import { settles } from './run';
 
 const PRS: Record<string, readonly OwnPr[]> = {
   'acme/web': [
@@ -57,12 +58,13 @@ describe('the CI check', () => {
     expect(found).toMatchObject({ post: [], looked: false });
   });
 
-  test("a repo GitHub won't answer for keeps every card that waits", async () => {
+  test("a repo GitHub won't answer for keeps its cards that wait, and the repos it read settle theirs", async () => {
     const found = await checkCi(
       readsOf({ openPrs: async (repo) => (repo === 'acme/api' ? Promise.reject(new Error('401')) : (PRS[repo] ?? [])) })
     );
     expect(found.post.map(({ source }) => source)).toEqual(['ci:acme/web#12']);
-    expect(found.looked).toBe(false);
+    expect(settles(found, 'ci:acme/web#13'), 'a PR passing again in a repo it read').toBe(true);
+    expect(settles(found, 'ci:acme/api#7'), "a PR in the repo it couldn't read").toBe(false);
   });
 
   test('says what it needs when it has no login or no repo, keeping what waits', async () => {

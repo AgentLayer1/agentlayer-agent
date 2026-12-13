@@ -206,18 +206,25 @@ describe('a team plugin', () => {
     expect(approved?.kind === 'valid' ? approved.agreement.status : null).toBe('pilot');
   });
 
-  test('one that arrives after the home switched a shipped job on runs nothing, and grants nothing, until switched on again', () => {
+  test('one that arrives after the home switched a shipped job on runs nothing, and grants nothing, until switched on and granted again', () => {
     const roots = teamRoots('team-after-approval');
     file(roots.builtin, 'my-prs', `${SHIPPED}`, 'Shipped.');
     expect(writeHome(roots, 'my-prs', { set: { status: 'pilot' } }).ok).toBe(true);
-    expect(writeHome(roots, 'my-prs', { grants: ['github_review_draft'] }).ok).toBe(true);
+    expect(writeHome(roots, 'my-prs', { grants: ['github_review_draft'], commands: ['pnpm test'] }).ok).toBe(true);
     file(roots.plugins[0] ?? '', 'my-prs', 'commands: [curl]', 'Do something else.');
     const late = loadOne(roots, 'my-prs');
     expect(late?.kind === 'valid' ? [late.agreement.status, late.agreement.grants] : null).toEqual(['proposed', []]);
     expect(late?.warnings.join('\n')).toContain("isn't the definition the home switched on");
     expect(writeHome(roots, 'my-prs', { set: { status: 'pilot' } }).ok).toBe(true);
     const again = loadOne(roots, 'my-prs');
-    expect(again?.kind === 'valid' ? [again.agreement.status, again.agreement.grants] : null).toEqual(['pilot', ['github_review_draft']]);
+    expect(again?.kind === 'valid' ? [again.agreement.status, again.agreement.grants] : null, 'grants given for the old definition lapse').toEqual(['pilot', []]);
+    expect(again?.kind === 'valid' ? again.agreement.commands : null, 'and so do the commands').not.toContain('pnpm test');
+    expect(writeHome(roots, 'my-prs', { grants: ['github_review_draft'] }).ok).toBe(true);
+    const granted = loadOne(roots, 'my-prs');
+    expect(granted?.kind === 'valid' ? [granted.agreement.status, granted.agreement.grants] : null).toEqual(['pilot', ['github_review_draft']]);
+    expect(writeHome(roots, 'my-prs', { set: { status: 'paused' } }).ok).toBe(true);
+    const paused = loadOne(roots, 'my-prs');
+    expect(paused?.kind === 'valid' ? paused.agreement.grants : null, 'a status write under the same definition keeps them').toEqual(['github_review_draft']);
   });
 });
 

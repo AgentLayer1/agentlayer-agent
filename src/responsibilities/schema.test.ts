@@ -37,6 +37,18 @@ describe('validate', () => {
     expect(loaded.agreement.settings).toEqual({ repos: ['acme/web', 'acme/api'] });
   });
 
+  test('the session that saved it is bookkeeping: neither part of the agreement nor a setting', () => {
+    const loaded = validate('my-prs', { ...ACTIVE, session: 'abc-123' }, BODY, []);
+    expect(loaded.kind === 'valid' ? ['session' in loaded.agreement, loaded.agreement.settings] : null).toEqual([false, {}]);
+  });
+
+  test('a handler names a built-in kind a file can name, never an agent or the brain', () => {
+    const job = { ...ACTIVE, schedule: 'heartbeat' };
+    expect(validate('tasks', { ...job, handler: 'tasks' }, BODY, []).kind).toBe('valid');
+    expect(errorsOf({ ...job, handler: 'brain' })).toContain('handler: one of tasks, scout, card, check');
+    expect(errorsOf({ ...job, handler: 'agent' })).toContain('handler: one of tasks, scout, card, check');
+  });
+
   test('a proposed responsibility needs no schedule, done-when, review or body', () => {
     expect(errorsOf({ title: 'Later', owns: 'Something later' }, '')).toEqual([]);
   });
@@ -65,6 +77,12 @@ describe('validate', () => {
       'notify: "slack" isn\'t one of cmux, mac',
       'grants: "git-push" isn\'t a grant the guard knows (git-commit-in-worktree, github_review_draft)'
     ]);
+  });
+
+  test('writes may name a folder or file in the home, never the home itself, a dot folder or extensions/', () => {
+    expect(errorsOf({ ...ACTIVE, writes: ['projects/TASKS.md', 'knowledge/raw/inbox'] })).toEqual([]);
+    const refused = ['.', './', 'extensions', 'extensions/responsibilities', '.claude/settings.json', '.state', 'projects/../.codex'];
+    expect(errorsOf({ ...ACTIVE, writes: refused }).filter((error) => error.includes('rewrite the home'))).toHaveLength(refused.length);
   });
 
   test('a bad name, date, timeout or count is refused', () => {
@@ -134,12 +152,20 @@ describe('scheduleProblem', () => {
     expect(scheduleProblem('*/30 8-18 * * *')).toBeNull();
     expect(scheduleProblem('every 2h')).toBeNull();
     expect(scheduleProblem('every 15m')).toBeNull();
+    expect(scheduleProblem('heartbeat')).toBeNull();
+    expect(scheduleProblem('0 9 * * MON-FRI'), 'day names, which croner reads').toBeNull();
   });
 
-  test('a short every, a wrong field count or words are refused', () => {
+  test('a short every, a wrong field count, words or a field out of range are refused', () => {
     expect(scheduleProblem('every 5m')).toBe('schedule: every runs at most every 15 minutes');
     expect(scheduleProblem('0 9 * *')).toContain('five cron fields');
+    expect(scheduleProblem('0 0 9 * * *'), 'a seconds field').toContain('five cron fields');
     expect(scheduleProblem('weekdays at nine')).toContain('five cron fields');
+    expect(scheduleProblem('61 9 * * *')).toStartWith('schedule:');
+  });
+
+  test('validate refuses what scheduleProblem refuses', () => {
+    expect(errorsOf({ ...ACTIVE, schedule: '61 9 * * *' })).toEqual([scheduleProblem('61 9 * * *') ?? 'a problem']);
   });
 });
 

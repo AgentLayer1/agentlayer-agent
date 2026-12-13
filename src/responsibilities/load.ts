@@ -1,7 +1,6 @@
 import { FILES, FOLDERS } from '@/config';
 import { otherPluginRoots } from '@/hosts/plugin-roots';
 import { kindOf } from '@/responsibilities/kinds';
-import { cronProblem } from '@/responsibilities/schedule';
 import {
   LAYER,
   list,
@@ -183,9 +182,7 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   if (parseErrors.length > 0 || clashes.length > 0) {
     return { kind: 'invalid', name, errors: [...parseErrors, ...clashes], warnings, layers };
   }
-  const loaded = validate(name, fields, body, layers, warnings);
-  const problem = loaded.kind === 'valid' && loaded.agreement.schedule ? cronProblem(loaded.agreement.schedule) : null;
-  return problem ? { kind: 'invalid', name, errors: [problem], warnings, layers } : loaded;
+  return validate(name, fields, body, layers, warnings);
 };
 
 /** One responsibility by name, merged across its layers; null when no layer has it. */

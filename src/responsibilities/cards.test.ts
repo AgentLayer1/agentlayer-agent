@@ -44,6 +44,15 @@ describe('a card job', () => {
     const posted = readProposalLedger().proposals.filter((proposal) => proposal.source === 'routine:weekly-goals:2026-12-14');
     expect(posted.map((proposal) => proposal.responsibility)).toEqual(['weekly-goals']);
   });
+
+  test("an ignored card is replaced by the next one, never piled up beside it", () => {
+    const agreement = agreementOf(CARD_JOB);
+    const nextMonday = new Date(MONDAY.getTime() + 7 * 86_400_000);
+    postRoutineCard(agreement, MONDAY);
+    expect(postRoutineCard(agreement, nextMonday)).toStartWith('changed:');
+    const waiting = readProposalLedger().proposals.filter(({ responsibility, state }) => responsibility === 'weekly-goals' && state === 'waiting');
+    expect(waiting.map(({ source }) => source)).toEqual(['routine:weekly-goals:2026-12-21']);
+  });
 });
 
 describe('the shipped responsibilities', () => {

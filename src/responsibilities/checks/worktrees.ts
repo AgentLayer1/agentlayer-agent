@@ -25,10 +25,13 @@ const MACHINE: WorktreeReads = {
   busy: (paths) => readSessions({ since: Date.now() - DAY_MS, scopes: paths }).flatMap(({ cwd }) => (cwd ? [cwd] : []))
 };
 
+// Every card of one repo starts with this.
+const repoSource = (repo: string): string => `worktrees:${basename(repo)}:`;
+
 const cardFor = (repo: string, gone: readonly WorktreeStatus[]): ProposalInput => {
   const names = gone.map(({ path }) => basename(path)).toSorted();
   return {
-    source: `worktrees:${basename(repo)}:${createHash('sha256').update(names.join('\n')).digest('hex').slice(0, 8)}`,
+    source: `${repoSource(repo)}${createHash('sha256').update(names.join('\n')).digest('hex').slice(0, 8)}`,
     title: `${countOf(gone.length, 'worktree')} in ${basename(repo)} can go`,
     trigger: `Merged, and no session used ${gone.length === 1 ? 'it' : 'them'} in the last day`,
     quote: '',
@@ -43,8 +46,8 @@ const cardFor = (repo: string, gone: readonly WorktreeStatus[]): ProposalInput =
 
 /**
  * A card per configured repo with worktrees whose work already landed and that no session used in the last day; a
- * repo whose worktrees can't be listed keeps what waits. Sessions are read only when a worktree could go, and only
- * beneath it.
+ * repo whose worktrees can't be listed keeps its card that waits. Sessions are read only when a worktree could go, and
+ * only beneath it.
  */
 export const checkWorktrees = async (reads: WorktreeReads = MACHINE): Promise<CheckResult> => {
   const repos = reads.repos();
@@ -69,6 +72,7 @@ export const checkWorktrees = async (reads: WorktreeReads = MACHINE): Promise<Ch
   return {
     note: count ? `${countOf(count, 'worktree')} can go` : 'no worktree is ready to remove',
     post,
-    looked: listed.every(({ read }) => read)
+    looked: listed.some(({ read }) => read),
+    unread: listed.filter(({ read }) => !read).map(({ repo }) => repoSource(repo))
   };
 };

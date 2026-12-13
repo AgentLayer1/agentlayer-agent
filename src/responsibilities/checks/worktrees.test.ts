@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { WorktreeStatus, WorktreeVerdict } from '@/worktree/setup';
+import { settles } from './run';
 import { checkWorktrees, type WorktreeReads } from './worktrees';
 
 const tree = (path: string, verdict: WorktreeVerdict): WorktreeStatus => ({
@@ -74,7 +75,7 @@ describe('the worktrees check', () => {
     expect(asked).toEqual([['/src/acme-mono-billing', '/src/acme-mono-billing-v2']]);
   });
 
-  test("a repo whose worktrees can't be listed keeps what waits", async () => {
+  test("a repo whose worktrees can't be listed keeps its card that waits, and the repos it read settle theirs", async () => {
     const found = await checkWorktrees(
       readsOf({
         repos: () => ['/src/acme-mono', '/src/gone'],
@@ -87,6 +88,7 @@ describe('the worktrees check', () => {
       })
     );
     expect(found.post).toHaveLength(1);
-    expect(found.looked).toBe(false);
+    expect(settles(found, 'worktrees:acme-mono:0000aaaa'), 'an older card of a repo it read').toBe(true);
+    expect(settles(found, 'worktrees:gone:0000aaaa'), "the card of the repo it couldn't list").toBe(false);
   });
 });
