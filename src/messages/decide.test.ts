@@ -84,15 +84,17 @@ test('a second Start opens nothing', () => {
   expect(started).toHaveLength(1);
 });
 
-test('two Starts on one card pressed at once, from two processes, open one session', async () => {
-  const id = seed();
+// Two presses of `messages decide` at once, from two processes outside cmux, as two taps on one card would be.
+const pressTwice = async (choice: string, id: string, holdLock: boolean): Promise<{ codes: number[]; said: string[] }> => {
   const user = mkdtempSync(join(tmpdir(), 'decide-user-'));
   const lock = `${FILES.PROPOSALS}.lock`;
   // Held while both start, so both wait on the deck and decide the moment it frees.
-  writeFileSync(lock, 'held-by-the-test');
+  if (holdLock) {
+    writeFileSync(lock, 'held-by-the-test');
+  }
   try {
     const presses = [0, 1].map(() =>
-      Bun.spawn([process.execPath, CLI_PATH, 'messages', 'decide', 'start', id], {
+      Bun.spawn([process.execPath, CLI_PATH, 'messages', 'decide', choice, id], {
         cwd: PLUGIN_SOURCE_ROOT,
         stdin: 'ignore',
         stdout: 'pipe',
@@ -100,28 +102,45 @@ test('two Starts on one card pressed at once, from two processes, open one sessi
         env: { PATH: process.env.PATH ?? '', HOME: user, TZ: 'UTC', AGENT_HOME: FOLDERS.HOME }
       })
     );
-    await Bun.sleep(1_000);
-    rmSync(lock, { force: true });
-    expect(await Promise.all(presses.map((press) => press.exited))).toEqual([0, 0]);
+    if (holdLock) {
+      await Bun.sleep(1_000);
+      rmSync(lock, { force: true });
+    }
+    const codes = await Promise.all(presses.map((press) => press.exited));
     const said = (await Promise.all(presses.map((press) => new Response(press.stdout).text()))).map((text) => text.trim());
-    expect(said.filter((line) => line.startsWith('Started: Reply to the review.'))).toHaveLength(1);
-    expect(said.filter((line) => line === 'Reply to the review: already started.')).toHaveLength(1);
-    expect(readProposalLedger().proposals[0]?.state).toBe('started');
+    return { codes, said };
   } finally {
     rmSync(lock, { force: true });
     rmSync(user, { recursive: true, force: true });
   }
+};
+
+test('two Dismisses on one card pressed at once, from two processes, decide it once', async () => {
+  const { codes, said } = await pressTwice('dismiss', seed(), true);
+  expect(codes).toEqual([0, 0]);
+  expect(said.toSorted()).toEqual(['Dismissed: Reply to the review.', 'Reply to the review: already dismissed.']);
+  expect(readProposalLedger().proposals[0]?.state).toBe('dismissed');
 }, 30_000);
 
-test('with no adapter that can reach this session, Start says what to run, and the prompt stays in its file', () => {
+test('a Start from the CLI outside cmux hands back the command and leaves the card waiting, however often it is pressed', async () => {
+  const id = seed();
+  const { codes, said } = await pressTwice('start', id, false);
+  expect(codes).toEqual([0, 0]);
+  said.forEach((line) => expect(line).toStartWith('Reply to the review is still waiting. Run this to start it: '));
+  expect(readProposalLedger().proposals[0]?.state).toBe('waiting');
+}, 30_000);
+
+test('with no launcher that can reach this session, Start hands back a one-line command, leaves the card waiting, and keeps the prompt in its file', () => {
   const id = seed();
   const { adapter, started } = fakeAdapter(false);
-  const message = decideMessage(proposalMessages, id, 'start', context([adapter]))?.line;
+  const result = decideMessage(proposalMessages, id, 'start', context([adapter]));
   expect(started).toHaveLength(0);
-  expect(message).toStartWith(`Started: Reply to the review. To start it, run from ${FOLDERS.HOME}: `);
-  expect(message).not.toContain('PR 12');
+  expect(result?.status).toBe('requested');
+  expect(result?.line).toStartWith(`Reply to the review is still waiting. Run this to start it: cd '${FOLDERS.HOME}' && `);
+  expect(result?.line).not.toContain('PR 12');
   expect(readdirSync(FOLDERS.PROMPTS)).toContain(`${id}.prompt`);
-  expect(decideMessage(proposalMessages, seed(), 'start', context([]))?.line).toContain('To start it, run from');
+  expect(readProposalLedger().proposals[0]).toMatchObject({ state: 'waiting', decidedAt: '' });
+  expect(decideMessage(proposalMessages, id, 'start', context([]))?.status, 'a second press hands it back again').toBe('requested');
 });
 
 test('a Start whose session cannot open puts the proposal back', () => {

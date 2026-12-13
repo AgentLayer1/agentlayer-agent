@@ -3,7 +3,7 @@ import { isRecord } from '@/shared/json-block';
 import { log } from '@/shared/log';
 import { readJsonData, updateJson } from '@/shared/update-json';
 
-/** How an action on a card or a job went: done, asked of the heartbeat, already so, or not done. */
+/** How an action on a card or a job went: done, asked of the heartbeat or handed to the operator, already so, or not done. */
 export const ACTION_STATUS = {
   applied: 'applied',
   requested: 'requested',
@@ -25,8 +25,8 @@ export interface Activity extends ActionResult {
   readonly target: string;
 }
 
-// The sidebar shows the newest per card; a few more cover a burst of taps between redraws.
-const KEPT = 5;
+// The sidebar shows each card's newest action for ten minutes, so that's what's kept: one per card, that long.
+const KEPT_MS = 10 * 60_000;
 
 const isStatus = (value: unknown): value is ActionStatus =>
   Object.values(ACTION_STATUS).some((status) => status === value);
@@ -70,7 +70,14 @@ export const recordActivity = (action: Omit<Activity, 'at'>, now: Date = new Dat
       FILES.ACTIVITY,
       (data) => ({ entries: parseActivity(data) }),
       (current) => ({
-        next: { entries: [{ ...action, at: now.toISOString() }, ...current.entries].slice(0, KEPT) },
+        next: {
+          entries: [
+            { ...action, at: now.toISOString() },
+            ...current.entries.filter(
+              (entry) => entry.target !== action.target && now.getTime() - Date.parse(entry.at) < KEPT_MS
+            )
+          ]
+        },
         result: undefined
       })
     );

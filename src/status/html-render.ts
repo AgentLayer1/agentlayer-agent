@@ -24,6 +24,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { ManifestEntry } from '@/hooks/context';
 import type { HistoryState } from '@/home/history';
+import { MESSAGE_CHOICES } from '@/messages/choices';
 import { HOUSE_CSS, sideBanner } from '@/shared/house';
 import { escapeHtml, openerAttrs, projectHue } from '@/shared/html';
 import { jsonBlock, serializeJson } from '@/shared/json-block';
@@ -52,9 +53,10 @@ import type {
   TaskRef
 } from './collect';
 import { attentionData, horizonLabel } from './attention-data';
-import { ATTENTION_CSS, renderAttentionLanes } from './attention-render';
+import { ATTENTION_CSS, laneHead, renderAttentionLanes } from './attention-render';
 import { humanBytes, relTime, shortToolName, tildifyHome, truncate } from './format';
 import { heartbeatPage, type HeartbeatPageConfig } from './heartbeat-page';
+import type { InboxCard } from './inbox';
 
 const TEMPLATE = readFileSync(new URL('dashboard.html', import.meta.url), 'utf-8');
 
@@ -382,6 +384,33 @@ const CATEGORY_DOT: Record<string, string> = {
 
 // ── attention (Today) ─────────────────────────────────────────────────────
 
+const inboxRow = (snap: StatusSnapshot, card: InboxCard): string => {
+  const commands = MESSAGE_CHOICES.map(
+    (choice) =>
+      `<div><span class="verb">${choice[0].toUpperCase()}${choice.slice(1)}</span><code>${esc(
+        `${snap.inbox.cli} messages decide ${choice} ${card.id}`
+      )}</code></div>`
+  ).join('');
+  return `<li class="row" data-row data-cat="*"><span class="mark">${card.kind === 'proposal' ? '✦' : '✎'}</span><span class="title"><span class="chip">${esc(
+    card.badge
+  )}</span>${esc(card.title)}</span><span class="meta"><span>${esc(homeClock(snap, card.at))}</span></span>${
+    card.summary ? `<div class="summary">${esc(card.summary)}</div>` : ''
+  }<details class="cmds"><summary>Start · Later · Dismiss</summary>${commands}</details></li>`;
+};
+
+/**
+ * Today → Attention's Inbox: what the agent surfaced on its own, as the cmux sidebar's INBOX lists it, so a home
+ * without cmux sees it too. The page runs nothing, so each card carries the CLI lines that decide it, to copy.
+ */
+const inboxLane = (snap: StatusSnapshot): string => {
+  const { cards } = snap.inbox;
+  return cards.length
+    ? `<section id="attention-inbox" class="inbox" style="--i:1" data-rowgroup>${laneHead('Inbox', cards.length)}<ul>${cards
+        .map((card) => inboxRow(snap, card))
+        .join('')}</ul></section>`
+    : '';
+};
+
 /** Today → Attention: the attention page's own lanes, restyled under `.attentionview`, with the project chips. */
 const attentionTab = (snap: StatusSnapshot): string => {
   const { attention } = snap;
@@ -397,7 +426,7 @@ const attentionTab = (snap: StatusSnapshot): string => {
   const summary = snap.tasksSummary
     ? `<div class="goaltheme"><span class="glabel">Tasks at a glance · ${esc(relTime(snap.tasksSummary.writtenAt))}</span><span class="gtheme">${esc(snap.tasksSummary.text)}</span></div>`
     : '';
-  return `${summary}<div data-filterbox>${filterInput('filter tasks…')}${projectFilterChips(tasks, snap.projectHues)}<div class="attentionview"><div class="lanes">${renderAttentionLanes(attention)}</div></div></div>`;
+  return `${summary}<div data-filterbox>${filterInput('filter tasks…')}${projectFilterChips(tasks, snap.projectHues)}<div class="attentionview"><div class="lanes">${renderAttentionLanes(attention, inboxLane(snap))}</div></div></div>`;
 };
 
 /** Today's header: the day as attention sees it, each tile opening the Attention tab. */

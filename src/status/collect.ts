@@ -78,6 +78,7 @@ import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { MOD_FEATURES, type ModFeature } from '../../mods/shared/catalog';
 import { collectAttentionView } from './attention';
 import type { AttentionView } from './attention-data';
+import { collectInbox, type Inbox } from './inbox';
 import { projectHues, surfaceFiles } from './surfaces';
 
 export interface SettingsLayer {
@@ -511,6 +512,8 @@ export interface StatusSnapshot {
   radarLatest: RadarLatest | null;
   /** The home attention view: the dashboard's Today tab, and the attention-data block it embeds. */
   attention: AttentionView;
+  /** The proposals and notes showing now, the Today tab's Inbox. */
+  inbox: Inbox;
   /** Parsed CHANGELOG.md entries (newest first) for the System → Changelog tab. */
   changelog: ChangelogEntry[];
   health: Health;
@@ -1666,6 +1669,7 @@ export const collectStatus = async (work: Work = buildWork()): Promise<StatusSna
     reportsTotal: allReports.length,
     radarLatest: await collectRadarLatest(allReports, work),
     attention: collectAttentionView('', work),
+    inbox: collectInbox(),
     changelog: parseChangelog()
   };
   return { ...base, health: computeHealth(base) };

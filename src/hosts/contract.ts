@@ -32,7 +32,8 @@ export const CAPABILITIES = [
   { id: 'live', label: 'Live state' },
   { id: 'statusline', label: 'Status line' },
   { id: 'team', label: 'Team plugin flows' },
-  { id: 'responsibilities', label: 'Responsibilities' }
+  { id: 'responsibilities', label: 'Responsibilities' },
+  { id: 'inbox', label: 'Inbox Start' }
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number]['id'];
@@ -53,7 +54,11 @@ export const CLAUDE_CODE_ONLY = {
   },
   responsibilities: {
     level: 'partial',
-    note: 'listed, written and paused here, but only a Claude Code heartbeat runs them'
+    note: 'listed, written and paused here, and card and check jobs run from cron, but model work needs a Claude Code tab running /heartbeat'
+  },
+  inbox: {
+    level: 'partial',
+    note: "Start on an inbox card opens a Claude Code session; the dashboard's Today tab lists each card's commands"
   }
 } as const satisfies Partial<Record<Capability, Support>>;
 

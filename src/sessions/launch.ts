@@ -1,6 +1,7 @@
 import { FOLDERS, homeLauncher } from '@/config';
 import { DAY_MS } from '@/shared/date';
 import { isRecord } from '@/shared/json-block';
+import { shellQuoted } from '@/shared/shell-quote';
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -22,8 +23,6 @@ export const parsePlace = (data: unknown): SessionPlace | null =>
     : null;
 
 export type Launcher = ReturnType<typeof homeLauncher>;
-
-const shellQuoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
 /**
  * The shell line that starts the launcher on a prompt file's text. The path is quoted, so nothing in it runs as shell,
@@ -83,37 +82,44 @@ const writePromptFile = ({ id, prompt }: { id: string; prompt: string }, now: Da
 };
 
 const manualStart = ({ home, promptFile, launcher }: StartInput): string =>
-  `To start it, run from ${home}: ${promptLaunch(launcher, promptFile)}`;
+  `cd ${shellQuoted(home)} && ${promptLaunch(launcher, promptFile)}`;
 
-interface Located {
+/**
+ * A launcher that can reach this session, and the place a Start opens at.
+ */
+export interface Located {
   adapter: SessionLauncher;
   place: SessionPlace;
 }
 
-const locateIn = (adapters: readonly SessionLauncher[], env: StartContext['env']): Located | undefined =>
-  adapters.flatMap((adapter): Located[] => {
-    const place = adapter.locate(env);
+/**
+ * The first launcher that can reach this session, at its place or in the workspace the context names; none when no
+ * launcher reaches it, and a Start is the operator's to run by hand.
+ */
+export const locateLauncher = (context: StartContext): Located | undefined => {
+  const [found] = context.adapters.flatMap((adapter): Located[] => {
+    const place = adapter.locate(context.env);
     return place ? [{ adapter, place }] : [];
-  })[0];
+  });
+  return found && context.workspace ? { ...found, place: { ...found.place, workspaceId: context.workspace } } : found;
+};
 
 /**
- * Opens a session on a prompt through the first launcher that can reach this session, beside it (or in the workspace
- * the context names), and says where; with none, the command to run by hand.
+ * Writes the prompt's file and opens a session on it through the launcher `locateLauncher` found, saying where; with
+ * none, the one-line command that starts it by hand.
  */
 export const startPrompt = (
   item: { id: string; prompt: string },
-  context: StartContext
-): { where: string } | { error: string } => {
-  const found = locateIn(context.adapters, context.env);
-  const located =
-    found && context.workspace ? { ...found, place: { ...found.place, workspaceId: context.workspace } } : found;
+  context: StartContext,
+  located: Located | undefined
+): { where: string } | { manual: string } | { error: string } => {
   try {
     const input: StartInput = {
       home: context.home,
       promptFile: writePromptFile(item, context.now),
       launcher: homeLauncher(context.home)
     };
-    return { where: located ? located.adapter.start(input, located.place) : manualStart(input) };
+    return located ? { where: located.adapter.start(input, located.place) } : { manual: manualStart(input) };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }

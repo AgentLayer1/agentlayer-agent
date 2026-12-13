@@ -62,7 +62,7 @@ const taskList = (view: AttentionView, open: AttentionTask[], done: AttentionTas
     ...done.map((task) => taskRow(view, task, { mark: '✓', done: true }))
   ].join('')}</ol>`;
 
-const laneHead = (label: string, count: number): string =>
+export const laneHead = (label: string, count: number): string =>
   `<div class="lane-head"><h2>${esc(label)}</h2><span class="count">${count}</span><span class="rule"></span></div>`;
 
 const section = (index: number, id: string, cls: string, head: string, inner: string): string =>
@@ -221,11 +221,15 @@ const pinsSection = (view: AttentionView): string =>
       )
     : '';
 
-/** The lanes on their timeline: Today, Roadmap, the week and month, the queue, the project's pins, then Later and Not planned. */
-export const renderAttentionLanes = (view: AttentionView): string => {
+/**
+ * The lanes on their timeline: Today, the `inbox` lane the dashboard passes, Roadmap, the week and month, the queue, the
+ * project's pins, then Later and Not planned.
+ */
+export const renderAttentionLanes = (view: AttentionView, inbox = ''): string => {
   const monthName = formatDate(view.today, { month: 'long' });
   return [
     todaySection(view),
+    inbox,
     roadmapSection(view),
     periodSection(
       view,

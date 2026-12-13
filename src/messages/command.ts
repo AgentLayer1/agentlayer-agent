@@ -11,16 +11,15 @@ import { decideMessage } from './decide';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} messages <command>`,
-  `  decide <${MESSAGE_CHOICES.join('|')}> <id> [--workspace=<id>]  Open a session on a proposal or a note (in that cmux workspace when named), put it off until morning, or drop it`
+  `  decide <${MESSAGE_CHOICES.join('|')}> <id> [--workspace=<id>]  Open a session on a proposal or a note (in that cmux workspace when named; outside cmux, print the command that opens it), put it off until morning, or drop it`
 ].join('\n');
 
-/** Decides one message by id, whichever ledger holds it, and how it went: what the sidebar's console runs. */
+/**
+ * Decides one message by id, whichever ledger holds it, and how it went: what the sidebar's console runs. A ledger that
+ * won't read fails the decision with its file named, never "nothing waits"; the notes are read only for an id no
+ * proposal holds.
+ */
 export const decideById = (choice: MessageChoice, id: string, workspace?: string): ActionResult => {
-  // The lookup reads a broken ledger as empty, so it would answer "nothing waits" instead of naming the file.
-  const problem = proposalMessages.problem() || noteMessages.problem();
-  if (problem) {
-    return { status: ACTION_STATUS.failed, line: problem };
-  }
   const context: StartContext = {
     home: FOLDERS.HOME,
     adapters: LAUNCHERS,

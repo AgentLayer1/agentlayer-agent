@@ -1,5 +1,6 @@
-import { DAY_MS, isoMs, nextMorning, nowISO, todayDate } from '@/shared/date';
+import { DAY_MS, isoMs, nowISO, todayDate } from '@/shared/date';
 import type { Decision, MessageChoice } from '@/messages/choices';
+import { decideAmong, reopenAmong } from '@/messages/decide';
 import { freshId, shortId } from '@/shared/utils';
 import type { Note, NoteLedger } from './ledger';
 
@@ -105,8 +106,7 @@ export const openNotes = (ledger: NoteLedger, now: Date): Note[] =>
     .toSorted((a, b) => isoMs(b.at) - isoMs(a.at));
 
 /**
- * Records the operator's choice. Start and Dismiss are final, so a second Start changes nothing and a double click
- * can't open two sessions; Later puts the note off until the next morning and can be chosen again.
+ * Records the operator's choice, as `decideAmong` does for every kind of message.
  */
 export const decideNote = (
   ledger: NoteLedger,
@@ -114,18 +114,8 @@ export const decideNote = (
   choice: MessageChoice,
   now: Date
 ): Decision<NoteLedger, Note> => {
-  const found = ledger.notes.find((note) => note.id === id);
-  if (!found) {
-    return { outcome: 'unknown' };
-  }
-  if (found.state !== 'waiting') {
-    return { outcome: 'already', item: found };
-  }
-  const note: Note =
-    choice === 'later'
-      ? { ...found, laterUntil: nextMorning(now) }
-      : { ...found, state: choice === 'start' ? 'started' : 'dismissed', laterUntil: '', decidedAt: nowISO(now) };
-  return { outcome: 'decided', ledger: { ...ledger, notes: ledger.notes.map((item) => (item.id === id ? note : item)) }, item: note };
+  const decision = decideAmong(ledger.notes, id, choice, now);
+  return decision.outcome === 'decided' ? { ...decision, ledger: { ...ledger, notes: decision.ledger } } : decision;
 };
 
 /**
@@ -133,7 +123,7 @@ export const decideNote = (
  */
 export const reopenNote = (ledger: NoteLedger, id: string): NoteLedger => ({
   ...ledger,
-  notes: ledger.notes.map((note) => (note.id === id ? { ...note, state: 'waiting', decidedAt: '' } : note))
+  notes: reopenAmong(ledger.notes, id)
 });
 
 /**

@@ -6,6 +6,7 @@ import {
   addProposals,
   BACKLOG,
   decide,
+  isRunCard,
   proposalCards,
   type ProposalInput,
   retireProposals,
@@ -117,6 +118,7 @@ test('Later puts a proposal off until the next 08:00 in the home timezone', () =
     throw new Error('expected Later to land');
   }
   expect(showingNow(later.ledger, NOW).map(({ id }) => id)).toEqual(['p-1']);
+  expect(later.item.decidedAt, 'still waiting, so nothing is decided yet, as with a note').toBe('');
   const back = new Date(Date.parse(later.item.laterUntil));
   expect(showingNow(later.ledger, back).map(({ id }) => id)).toEqual(['p-0', 'p-1']);
 });
@@ -147,6 +149,21 @@ test('retiring withdraws a showing proposal, whose source can come straight back
   expect(refused).toEqual([]);
   expect(showingNow(ledger, NOW).map(({ id }) => id)).toEqual(['p-1']);
   expect(addProposals(ledger, [input('task:aa-001')], NOW).added).toHaveLength(1);
+});
+
+test('a retired card leaves the ledger after a day, while a decided one stays for the rules that read it', () => {
+  const retired = retireProposals(withTwo(), [{ id: 'p-0', reason: 'outranked' }], NOW).ledger;
+  const dismissed = decide(retired, 'p-1', 'dismiss', NOW);
+  if (dismissed.outcome !== 'decided') {
+    throw new Error('the fixture decision should apply');
+  }
+  const kept = (hours: number) =>
+    addProposals(dismissed.ledger, [], new Date(NOW.getTime() + hours * 60 * 60 * 1000)).ledger.proposals.map(({ id, state }) => [id, state]);
+  expect(kept(23)).toEqual([
+    ['p-0', 'retired'],
+    ['p-1', 'dismissed']
+  ]);
+  expect(kept(25)).toEqual([['p-1', 'dismissed']]);
 });
 
 test('retiring refuses what the operator owns: one put off, one decided, one unknown', () => {
@@ -180,6 +197,12 @@ test("a lane its owner's code settles takes no backlog slot, replaces a card put
   expect(waiting.filter((source) => source.startsWith('run:')), 'put off, it is still replaced').toEqual(['run:r2']);
   expect(waiting.filter((source) => source.startsWith('task:')), "the owner's other cards stay").toHaveLength(BACKLOG);
   expect(settleLane(settled, 'nova', runs, [input('run:r2')], NOW).proposals.filter(runs), 'the same card posts once').toHaveLength(2);
+});
+
+test("a job's run card never takes one of its backlog slots", () => {
+  const withRun = settleLane(EMPTY_LEDGER, 'nova', isRunCard, [input('run:r1')], NOW, () => 'p-run1');
+  const { added } = addProposals(withRun, Array.from({ length: BACKLOG }, (_, index) => input(`task:aa-${index}`)), NOW, 'nova', counter());
+  expect(added).toHaveLength(BACKLOG);
 });
 
 test('a ledger written before folder and workspace existed still reads, with both empty', () => {

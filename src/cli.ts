@@ -225,7 +225,7 @@ Notes commands:
                                     Hand out the next scouting run's lens (recorded as run), the agent it runs in, and that agent's whole task; names each line of knowledge/public.md it leaves out
   notes public                      What the code keeps of knowledge/public.md, and each line it leaves out; hands out no run
   messages decide <start|later|dismiss> <id> [--workspace=<id>]
-                                    Open a session on a proposal or a note (in that cmux workspace when named), put it off until morning, or drop it
+                                    Open a session on a proposal or a note (in that cmux workspace when named; outside cmux, print the command that opens it), put it off until morning, or drop it
 
 Sessions commands:
   sessions roster [--json] [--hours=N] [--all]

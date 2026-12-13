@@ -10,8 +10,11 @@ import { escapeHtml } from '@/shared/html';
 import { THEME_BLOCK } from '@/shared/theme';
 import type { StatusSnapshot, TaskRef } from './collect';
 import type { HeartbeatPageRenderer } from './heartbeat-page';
+import type { Note } from '@/notes/ledger';
+import type { Proposal } from '@/proposals/ledger';
 import { buildAttentionView } from './attention';
 import { readAttentionData } from './attention-data';
+import { inboxCards } from './inbox';
 // html-render is pure by design (see its header), so this suite needs no filesystem or HOME.
 import { PAGES, renderDashboardHtml } from './html-render';
 
@@ -386,6 +389,7 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
   reportsTotal: 12,
   radarLatest: null,
   attention: emptyAttention,
+  inbox: { cli: `AGENT_HOME='/tmp/home' bun "/tmp/plugin/src/cli.ts"`, cards: [] },
   changelog: [],
   health: { overdue: 0, pendingCompiles: 0, logErrors: 0, missingImports: 0, malformedTasks: 0, ok: true },
   ...overrides
@@ -523,6 +527,93 @@ describe('renderDashboardHtml', () => {
     expect(readAttentionData(html)?.lanes.today.map((item) => item.id)).toEqual(['lo-101']);
     expect(html).toContain('.attentionview .lanes {');
     expect(html).not.toContain('{{ATTENTION_CSS}}');
+  });
+
+  describe("Today's Inbox", () => {
+    const NOW = new Date('2026-06-11T10:00:00+08:00');
+    const proposal = (overrides: Partial<Proposal> = {}): Proposal => ({
+      id: 'p-1',
+      source: 'check:updates',
+      responsibility: 'updates',
+      title: 'Update the plugin',
+      trigger: 'A new release is out',
+      quote: '',
+      detail: 'Runs the upgrade and stops.',
+      reach: 'The home only.',
+      estimate: '5m',
+      due: '',
+      prompt: 'Upgrade, then stop.',
+      folder: '',
+      workspace: '',
+      createdAt: '2026-06-11T08:00:00+08:00',
+      state: 'waiting',
+      laterUntil: '',
+      decidedAt: '',
+      ...overrides
+    });
+    const note: Note = {
+      id: 'n-1',
+      at: '2026-06-10T21:15:00+08:00',
+      source: 'site:install-snippet',
+      lens: 'drift',
+      title: 'The install line changed',
+      body: 'The site shows the old command.',
+      sources: [],
+      next: 'Update the snippet on the home page',
+      state: 'waiting',
+      decidedAt: '',
+      laterUntil: '',
+      folder: '',
+      workspace: ''
+    };
+    const todayOf = (proposals: Proposal[], notes: Note[]): string => {
+      const html = renderDashboardHtml(
+        makeSnapshot({
+          inbox: { cli: `AGENT_HOME='/tmp/home' bun "/tmp/plugin/src/cli.ts"`, cards: inboxCards({ proposals }, { notes }, NOW) }
+        })
+      );
+      return html.slice(html.indexOf('data-page="today"'), html.indexOf('data-page="tasks"'));
+    };
+
+    test('draws a waiting proposal and a note after Today, each with its badge, summary, time and three commands', () => {
+      const today = todayOf([proposal()], [note]);
+      const lane = today.slice(today.indexOf('<section id="attention-inbox"'), today.indexOf('</section>', today.indexOf('id="attention-inbox"')));
+      expect(today.indexOf('id="attention-today"')).toBeLessThan(today.indexOf('id="attention-inbox"'));
+      expect(lane).toContain('<h2>Inbox</h2><span class="count">2</span>');
+      expect(lane).toContain('<span class="chip">updates</span>Update the plugin</span><span class="meta"><span>08:00</span>');
+      expect(lane).toContain('<div class="summary">A new release is out</div>');
+      expect(lane).toContain('<span class="chip">Note</span>The install line changed</span><span class="meta"><span>Jun 10 21:15</span>');
+      expect(lane).toContain('<div class="summary">Update the snippet on the home page</div>');
+      expect(lane.indexOf('Update the plugin')).toBeLessThan(lane.indexOf('The install line changed'));
+      const cli = escapeHtml(`AGENT_HOME='/tmp/home' bun "/tmp/plugin/src/cli.ts"`);
+      ['p-1', 'n-1'].forEach((id) =>
+        ['start', 'later', 'dismiss'].forEach((choice) =>
+          expect(lane).toContain(`<code>${cli} messages decide ${choice} ${id}</code>`)
+        )
+      );
+    });
+
+    test('a card put off with Later stays out until its time', () => {
+      const today = todayOf([proposal({ laterUntil: '2026-06-12T08:00:00+08:00' })], [note]);
+      expect(today).toContain('<h2>Inbox</h2><span class="count">1</span>');
+      expect(today).not.toContain('Update the plugin');
+      expect(today).not.toContain('messages decide start p-1');
+    });
+
+    test("a card's agent-written text is escaped", () => {
+      const today = todayOf([proposal({ title: '<img src=x onerror=alert(1)>', trigger: '"quoted" & <b>bold</b>', responsibility: '<i>x</i>' })], []);
+      expect(today).toContain('&lt;img src=x onerror=alert(1)&gt;');
+      expect(today).toContain('&quot;quoted&quot; &amp; &lt;b&gt;bold&lt;/b&gt;');
+      expect(today).toContain('<span class="chip">&lt;i&gt;x&lt;/i&gt;</span>');
+      expect(today).not.toContain('<img src=x');
+      expect(today).not.toContain('<b>bold</b>');
+    });
+
+    test('an empty inbox leaves the lane out, as an empty roadmap or pin list does', () => {
+      const today = todayOf([], []);
+      expect(today).not.toContain('attention-inbox');
+      expect(today).not.toContain('messages decide');
+    });
   });
 
   test('tasks agenda leads with what is in flight, lists each task once, and its stats open the right tab', () => {

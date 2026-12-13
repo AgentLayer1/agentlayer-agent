@@ -1,5 +1,6 @@
 import { announceProposals, redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
+import { NAME_PATTERN } from '@/responsibilities/schema';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
 import { updateProposals } from './ledger';
@@ -43,7 +44,7 @@ const PROPOSAL = z.object({
     .describe(
       "The title of the agent's workspace the session belongs in, from the list the heartbeat was given; empty when none fits."
     ),
-  prompt: text(8000)
+  prompt: text(LIMITS.prompt)
     .min(1)
     .describe(
       'The whole first message for a fresh session that has none of this context: what to do, the task or issue id, what it may touch (drafts only, never sends), and where to stop.'
@@ -53,12 +54,13 @@ const PROPOSAL = z.object({
 export const tools: ToolDef[] = [
   defineTool({
     name: 'proposal_add',
-    description: `Propose sessions for the operator to start later, and retire your own showing ones that a session already covers or that are no longer true. Each waits in Proposals, badged with the responsibility that proposed it, until they choose Start (a fresh session runs its prompt), Later (back tomorrow morning) or Dismiss. A source already waiting, started in the last day or dismissed in the last week is refused, as is anything past ${BACKLOG} of one responsibility's waiting. Returns what was added, what was refused and why, and what's showing.`,
+    description: `Propose sessions for the operator to start later, and retire your own showing ones that a session already covers or that are no longer true. Each waits in Proposals, badged with the responsibility that proposed it, until they choose Start (a fresh session runs its prompt), Later (back at 08:00) or Dismiss. A source already waiting, started in the last day or dismissed in the last week is refused, as is anything past ${BACKLOG} of one responsibility's waiting. Returns what was added, what was refused and why, and what's showing.`,
     inputSchema: {
       responsibility: z
         .string()
         .trim()
         .max(64)
+        .refine((name) => name === '' || NAME_PATTERN.test(name), 'a responsibility name: lowercase letters, digits and hyphens')
         .default('')
         .describe("The responsibility proposing, by its name, when a responsibility's run calls; empty from a session."),
       proposals: z.array(PROPOSAL).max(10).default([]).describe('The sessions to propose, best first.'),

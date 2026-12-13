@@ -1,7 +1,8 @@
-import { DAY_MS, isoMs, nextMorning, nowISO } from '@/shared/date';
+import { DAY_MS, isoMs, nowISO } from '@/shared/date';
 import { freshId, shortId } from '@/shared/utils';
 import type { Proposal, ProposalLedger } from './ledger';
 import { isShown, type Decision, type MessageChoice } from '@/messages/choices';
+import { decideAmong, reopenAmong } from '@/messages/decide';
 
 const randomId = shortId('p');
 
@@ -14,7 +15,7 @@ export const BACKLOG = 10;
 /**
  * The longest each text field may be; `proposal_add` refuses a proposal over any of them.
  */
-export const LIMITS = { source: 120, title: 100, trigger: 160, quote: 200 } as const;
+export const LIMITS = { source: 120, title: 100, trigger: 160, quote: 200, prompt: 8000 } as const;
 
 /**
  * What a source key looks like: `task:ab-012`, `gh:owner/repo#79`, `sync`.
@@ -26,6 +27,8 @@ const STARTED_QUIET_MS = DAY_MS;
 const DISMISSED_QUIET_MS = 7 * DAY_MS;
 // Decided proposals older than this are dropped, once no rule above can read them.
 const KEEP_DECIDED_MS = 30 * DAY_MS;
+// No rule reads a retired card; it stays a day so a tap on one a surface still shows says it retired.
+const KEEP_RETIRED_MS = DAY_MS;
 
 export type ProposalInput = Pick<
   Proposal,
@@ -48,6 +51,10 @@ export type ProposalCard = Omit<Proposal, 'prompt' | 'state' | 'createdAt' | 'de
 
 const isWaiting = (proposal: Proposal): boolean => proposal.state === 'waiting';
 
+/** A run's card is keyed by its run: a job keeps one, a newer run's replacing it, and it never counts toward the backlog. */
+export const RUN_SOURCE = 'run:';
+export const isRunCard = (proposal: { readonly source: string }): boolean => proposal.source.startsWith(RUN_SOURCE);
+
 // Why a source can't be proposed now, or '' when it can.
 const blockedBy = (proposals: readonly Proposal[], source: string, nowMs: number): string => {
   const same = proposals.filter((proposal) => proposal.source === source);
@@ -64,7 +71,11 @@ const blockedBy = (proposals: readonly Proposal[], source: string, nowMs: number
 };
 
 const prune = (proposals: readonly Proposal[], nowMs: number): Proposal[] =>
-  proposals.filter((proposal) => isWaiting(proposal) || nowMs - isoMs(proposal.decidedAt) < KEEP_DECIDED_MS);
+  proposals.filter(
+    (proposal) =>
+      isWaiting(proposal) ||
+      nowMs - isoMs(proposal.decidedAt) < (proposal.state === 'retired' ? KEEP_RETIRED_MS : KEEP_DECIDED_MS)
+  );
 
 interface Added {
   ledger: ProposalLedger;
@@ -106,7 +117,8 @@ export const addProposals = (
       const { proposals } = result.ledger;
       const reason =
         blockedBy(proposals, input.source, nowMs) ||
-        (proposals.filter(isWaiting).filter(ownedBy(responsibility)).length >= BACKLOG
+        (proposals.filter((proposal) => isWaiting(proposal) && !isRunCard(proposal)).filter(ownedBy(responsibility)).length >=
+        BACKLOG
           ? `${BACKLOG} of ${responsibility || 'yours'} are already waiting`
           : '');
       if (reason) {
@@ -224,12 +236,8 @@ export const settleLane = (
   return { ...ledger, proposals };
 };
 
-// Later leaves a proposal waiting, with the time it shows again.
-const STATE_OF: Record<MessageChoice, Proposal['state']> = { start: 'started', later: 'waiting', dismiss: 'dismissed' };
-
 /**
- * Records the operator's choice. Start and Dismiss are final: a second Start changes nothing, so a double click can't
- * open two sessions. Later can be chosen again.
+ * Records the operator's choice, as `decideAmong` does for every kind of message.
  */
 export const decide = (
   ledger: ProposalLedger,
@@ -237,24 +245,8 @@ export const decide = (
   choice: MessageChoice,
   now: Date
 ): Decision<ProposalLedger, Proposal> => {
-  const found = ledger.proposals.find((proposal) => proposal.id === id);
-  if (!found) {
-    return { outcome: 'unknown' };
-  }
-  if (!isWaiting(found)) {
-    return { outcome: 'already', item: found };
-  }
-  const proposal: Proposal = {
-    ...found,
-    state: STATE_OF[choice],
-    laterUntil: choice === 'later' ? nextMorning(now) : '',
-    decidedAt: nowISO(now)
-  };
-  return {
-    outcome: 'decided',
-    ledger: { ...ledger, proposals: ledger.proposals.map((item) => (item.id === id ? proposal : item)) },
-    item: proposal
-  };
+  const decision = decideAmong(ledger.proposals, id, choice, now);
+  return decision.outcome === 'decided' ? { ...decision, ledger: { ...ledger, proposals: decision.ledger } } : decision;
 };
 
 /**
@@ -262,9 +254,7 @@ export const decide = (
  */
 export const reopen = (ledger: ProposalLedger, id: string): ProposalLedger => ({
   ...ledger,
-  proposals: ledger.proposals.map((proposal) =>
-    proposal.id === id ? { ...proposal, state: 'waiting', laterUntil: '', decidedAt: '' } : proposal
-  )
+  proposals: reopenAmong(ledger.proposals, id)
 });
 
 /**

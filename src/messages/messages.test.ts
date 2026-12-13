@@ -79,3 +79,28 @@ test("a decision on a ledger that won't parse names the file instead of saying n
     rmSync(FILES.PROPOSALS, { force: true });
   }
 });
+
+test("a notes ledger that won't parse fails only a note's decision, never a proposal's", () => {
+  rmSync(FILES.PROPOSALS, { force: true });
+  const proposal = addProposals(
+    EMPTY_LEDGER,
+    [{ source: 'task:aa-1', title: 'Reply', trigger: 't', quote: '', detail: 'd', reach: 'r', estimate: '', due: '', prompt: 'p' }],
+    NOW
+  );
+  updateProposals(() => ({ next: proposal.ledger, result: undefined }));
+  mkdirSync(dirname(FILES.NOTES), { recursive: true });
+  writeFileSync(FILES.NOTES, '{"notes": [');
+  const said = spyOn(console, 'log').mockImplementation(() => {});
+  const failed = spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    expect(runMessagesCommand('decide', ['dismiss', proposal.added[0]?.id ?? ''])).toBe(0);
+    expect(readProposalLedger().proposals[0]?.state).toBe('dismissed');
+    expect(runMessagesCommand('decide', ['dismiss', 'n-ab12'])).toBe(1);
+    expect(String(failed.mock.calls[0]?.[0])).toContain('is not valid JSON');
+  } finally {
+    said.mockRestore();
+    failed.mockRestore();
+    rmSync(FILES.PROPOSALS, { force: true });
+    rmSync(FILES.NOTES, { force: true });
+  }
+});

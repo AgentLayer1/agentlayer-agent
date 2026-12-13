@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readProposalLedger } from '@/proposals/ledger';
+import { LIMITS } from '@/proposals/rules';
 import { addResultCards } from './results';
 
 const preload = process.env.AGENT_HOME;
@@ -36,5 +37,13 @@ describe('a run that speaks', () => {
     addResultCards([result('ai-news-2', '3 items')], new Map(), new Date('2026-12-13T05:00:00Z'));
     const waiting = readProposalLedger().proposals.filter((proposal) => proposal.state === 'waiting');
     expect(waiting.map((proposal) => proposal.trigger)).toEqual(['3 items']);
+  });
+
+  test("holds a prompt no longer than proposal_add takes, cutting the answer so its untrusted wrap still closes", () => {
+    const long = { ...result('ai-news-3', 'a long answer'), answer: `changed: ${'x'.repeat(3 * LIMITS.prompt)}` };
+    addResultCards([long], new Map(), new Date('2026-12-14T05:00:00Z'));
+    const card = readProposalLedger().proposals.find((proposal) => proposal.source === 'run:ai-news-3');
+    expect(card?.prompt.length).toBe(LIMITS.prompt);
+    expect(card?.prompt).toEndWith('…\n</untrusted-source>');
   });
 });
