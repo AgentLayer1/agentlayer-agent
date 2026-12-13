@@ -102,8 +102,9 @@ const isWithin = (parent: string, path: string) => {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
 };
 
-/** Run git with argv (no shell), capturing trimmed stdout; throws on non-zero. */
-const git = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+/** Run git with argv (no shell), capturing trimmed stdout; throws on non-zero, with git's stderr in the error. */
+const git = (cwd: string, args: string[]) =>
+  execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 /** True if `ref` resolves to any object (branch, tag, remote ref, SHA) in the repo at `cwd`. */
 const refExists = (cwd: string, ref: string): boolean => {
