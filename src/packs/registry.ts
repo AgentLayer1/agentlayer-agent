@@ -36,6 +36,8 @@ export interface Probe {
   /** Each finances entity, and whether a company one lists its accounts. */
   finances: readonly { slug: string; company: boolean; accounts: boolean }[];
   macos: boolean;
+  /** The command-line tools a pack needs that answer on PATH (`yap`, `ffmpeg`, `uvx`). */
+  commands: ReadonlySet<string>;
   cmuxApp: boolean;
   /** This session runs in a cmux terminal. */
   inCmux: boolean;
@@ -139,21 +141,39 @@ export const PACKS = {
   browser: {
     label: 'Browser',
     group: PackGroup.Web,
-    blurb: 'screenshots, PDFs and page text from any site, scripted flows, optional Perplexity search',
+    blurb: 'screenshots, PDFs and page text from any site, and scripted flows',
     walk: 'browser',
     removable: true,
-    // Playwright works with no key, and search falls back to the built-in web search.
+    // Playwright works with no key.
     recommended: () => true,
+    parts: (probe) => [{ label: 'browser tool permissions', ok: granted(probe, PLAYWRIGHT) }],
+    grants: PLAYWRIGHT
+  },
+  search: {
+    label: 'Search',
+    group: PackGroup.Web,
+    blurb: 'better web search through Perplexity: dated results with snippets, and recency, site and country filters',
+    walk: 'search',
+    removable: true,
     parts: (probe) => [
-      { label: 'browser tool permissions', ok: granted(probe, PLAYWRIGHT) },
-      {
-        label: 'Perplexity search key',
-        ok: granted(probe, mcp(['web_search'])) && probe.key('PERPLEXITY_API_KEY'),
-        optional: true
-      }
+      { label: 'the search tool permission', ok: granted(probe, mcp(['web_search'])) },
+      { label: 'a Perplexity key (PERPLEXITY_API_KEY)', ok: probe.key('PERPLEXITY_API_KEY') }
     ],
-    grants: [...mcp(['web_search']), ...PLAYWRIGHT],
+    grants: mcp(['web_search']),
     secretKeys: ['PERPLEXITY_API_KEY']
+  },
+  media: {
+    label: 'Media',
+    group: PackGroup.Web,
+    blurb: 'transcripts of recordings and YouTube links, and screenshots from video',
+    walk: 'media',
+    removable: false,
+    // The tools are core; what this pack sets up is the programs they run.
+    parts: (probe) => [
+      { label: 'uv, which runs yt-dlp for YouTube links', ok: probe.commands.has('uvx') },
+      { label: 'ffmpeg, for screenshots and audio from links', ok: probe.commands.has('ffmpeg') },
+      ...(probe.macos ? [{ label: 'yap, for speech on this Mac (macOS 26+)', ok: probe.commands.has('yap') }] : [])
+    ]
   },
   seo: {
     label: 'SEO',

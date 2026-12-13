@@ -2,29 +2,9 @@
 
 ## Set up
 
-The Browser pack has two pieces, each independently activatable:
-1. **Perplexity (optional upgrade)** — grant `web_search` permission + ensure `PERPLEXITY_API_KEY` placeholder. Search works without it through the host's built-in web search, no account needed; the key adds a date and a page snippet on every result, official sources ranked higher, and recency, domain and country filters.
-2. **Playwright + browser-flows** — grant `browser_{screenshot,pdf,record}` + `browser_flows` permissions (no key; Chromium runs locally).
+The Browser pack is Playwright and browser-flows: grant `browser_{screenshot,pdf,markdown,record}`, `browser_flows` and `web_read` (no key; Chromium runs locally). Nothing is pre-granted by `/init`. Better web search through Perplexity is its own pack, Search ([search](search.md)).
 
-Neither is pre-granted by `/init` anymore — they only land when the user activates the matching piece.
-
-**(1) Perplexity** — `mcp__plugin_agentlayer_agent__web_search`.
-
-`AskUserQuestion`:
-
-> **Upgrade web search with Perplexity?**
-> Search already works without an account, through your host's built-in web search. A Perplexity key adds a date and a page snippet on every result, ranks official sources higher, and filters by recency, domain and country. Yes adds `mcp__plugin_agentlayer_agent__web_search` to `permissions.allow` and ensures `.state/secrets/.env` exists; you add the `PERPLEXITY_API_KEY=<value>` line in your editor afterwards (sign up at https://perplexity.ai/settings/api). Until you do, search keeps using the built-in one.
->
-> - Yes — grant permission + ensure placeholder
-> - Skip (no permission grant, no placeholder)
-
-If yes:
-- Add `mcp__plugin_agentlayer_agent__web_search` to `permissions.allow` via §E.
-- Ensure the secret store exists via §D.1 and tell the user to add a `PERPLEXITY_API_KEY=<value>` line to `.state/secrets/.env` (Claude doesn't read/write the gated file).
-- **Do not** ask the user to paste the key value.
-- **Do not** touch `$MCP_FILE` — `web_search` lives inside the `agent` MCP server, not a separate project-registered server.
-
-**(2) Playwright + browser-flows** — the `browser_{screenshot,pdf,markdown,record}` capture tools and `browser_flows` (runs pluggable browser flows in a visible browser; same bundled Chromium, no API key).
+**Playwright + browser-flows** — the `browser_{screenshot,pdf,markdown,record}` capture tools and `browser_flows` (runs pluggable browser flows in a visible browser; same bundled Chromium, no API key).
 
 `AskUserQuestion`:
 
@@ -58,11 +38,9 @@ sudo <plugin root>/node_modules/.bin/playwright install-deps chromium
 
 (Skip this on macOS — the libraries are part of the OS there.)
 
-After both pieces processed, print Browser pack summary.
+Then print the Browser pack summary.
 
 ## Remove
 
-- Revoke Browser-gated MCP tool grants from `permissions.allow` (§E remove helper): `web_search`, `web_read`, `browser_screenshot`, `browser_pdf`, `browser_markdown`, `browser_record`, `browser_flows`. Always-on core stays.
-- `AskUserQuestion`: "Remove `PERPLEXITY_API_KEY` from `.state/secrets/.env`?" (Yes/No). If yes, tell the user to delete that line in their editor (§D.1 — Claude can't edit the gated file).
-- Do **not** touch `$MCP_FILE` — `web_search` lives inside the `agent` MCP server, not a project-registered server.
+- Revoke Browser-gated MCP tool grants from `permissions.allow` (§E remove helper): `web_read`, `browser_screenshot`, `browser_pdf`, `browser_markdown`, `browser_record`, `browser_flows`. Always-on core stays, and so does Search's `web_search`.
 - Remind user: playwright + chromium stay installed (part of plugin base deps); only the permission grants get removed.

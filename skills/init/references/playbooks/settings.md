@@ -473,7 +473,8 @@ Concrete approach: `Read` the existing file (treat as `{}` if absent), build the
 |---|---|---|
 | Always-on core | `ping`, `capture`, `compile_*`, `memory_prune`, `task_*`, `links_rewrite`, `report_write`, `dashboard`, `attention_write`, `home_history`, `history_scan`, `history_import`, `setup_worktree`, `video_frames`, `media_transcribe`, `run_upgrade`, `codex_setup`, `seed_scan`, `seed_export`, `packs_status`, `proposal_add`, `note_add`, `responsibility_status`, `responsibility_write`, `responsibility_clear` | `/init` (above) |
 | SEO-gated | `serpapi_search`, `open_page_rank`, `gsc_*`, `page_speed_*`, `google_auth` | configure-skills, SEO pack |
-| Browser-gated | `web_search`, `browser_*` | configure-skills, Browser pack |
+| Search-gated | `web_search` | configure-skills, Search pack |
+| Browser-gated | `browser_*`, `web_read` | configure-skills, Browser pack |
 | Database-gated | `database_list`, `database_query`, `database_schema`, `database_fork` | configure-skills, Database pack |
 | GitHub-gated | `github_pr_*`, `github_run_*`, `github_issue_*`, `github_fast_forward` | configure-skills, GitHub pack |
 | Helpdesk-gated | `helpdesk_connections`, `helpdesk_tickets`, `helpdesk_ticket`, `helpdesk_attachment`, `helpdesk_accounts`, `helpdesk_lookups`, `helpdesk_stats`, `helpdesk_note`, `helpdesk_assign` | configure-skills, Helpdesk pack |

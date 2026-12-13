@@ -18,6 +18,7 @@ const probe = (extra: Partial<Probe> = {}): Probe => ({
   cmuxJoined: false,
   finances: [],
   macos: true,
+  commands: new Set(),
   cmuxApp: true,
   inCmux: false,
   hosts: { codex: { installed: true, wired: false }, antigravity: { installed: true, wired: false } },
@@ -34,11 +35,34 @@ describe('statusOf', () => {
   });
 
   test('a pack with every required part is ready, its optional parts still off listed apart', () => {
-    expect(statusOf('browser', probe({ allow: without(PACKS.browser.grants, 'web_search') }))).toMatchObject({
+    const helpdesk = probe({
+      allow: without(PACKS.helpdesk.grants, 'helpdesk_note', 'helpdesk_assign'),
+      connections: { github: 0, database: 0, helpdesk: 1 }
+    });
+    expect(statusOf('helpdesk', helpdesk)).toMatchObject({
       state: PackState.Ready,
       missing: [],
-      optional: ['Perplexity search key']
+      optional: ['draft notes and assigning']
     });
+  });
+
+  test('Search needs the search permission and a Perplexity key, so a home that already had both reads as ready', () => {
+    const grant = new Set(PACKS.search.grants);
+    expect(statusOf('search', probe({ allow: grant })).missing).toEqual(['a Perplexity key (PERPLEXITY_API_KEY)']);
+    const key = (name: string): boolean => name === 'PERPLEXITY_API_KEY';
+    expect(statusOf('search', probe({ allow: grant, key })).state).toBe(PackState.Ready);
+    expect(statusOf('browser', probe({ allow: new Set(PACKS.browser.grants) })).state).toBe(PackState.Ready);
+  });
+
+  test('Media is ready once its programs answer, and asks for yap only on a Mac', () => {
+    const all = new Set(['uvx', 'ffmpeg', 'yap']);
+    expect(statusOf('media', probe({ commands: all })).state).toBe(PackState.Ready);
+    expect(statusOf('media', probe({ commands: new Set(['uvx', 'ffmpeg']) })).missing).toEqual([
+      'yap, for speech on this Mac (macOS 26+)'
+    ]);
+    expect(statusOf('media', probe({ macos: false, commands: new Set(['uvx', 'ffmpeg']) })).state).toBe(
+      PackState.Ready
+    );
   });
 
   test('a pack with some of its parts is half-done, naming what is left', () => {

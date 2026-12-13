@@ -66,8 +66,8 @@ Blank line, then the **Next** heading (same style as Ready), then the relaunch p
 > 🚀 **Next**
 >
 > **Fill any secret/env values.** Two files, by sensitivity:
-> - **Secrets → `<HOME_DIR>/.state/secrets/.env`** (0600, deny-gated, gitignored; the agent loads it into the environment at boot). If you ticked SEO / Browser / Database at Step 8, the walk created this file — add the lines you need (it's deny-gated, so you fill it yourself):
->   - `PERPLEXITY_API_KEY` — Browser pack, optional upgrade: search works without it through the built-in web search; the key adds dated results with snippets and recency and country filters (sign up at https://perplexity.ai/settings/api)
+> - **Secrets → `<HOME_DIR>/.state/secrets/.env`** (0600, deny-gated, gitignored; the agent loads it into the environment at boot). If you ticked SEO / Search / Database at Step 8, the walk created this file — add the lines you need (it's deny-gated, so you fill it yourself):
+>   - `PERPLEXITY_API_KEY` — Search pack: search works without it through the built-in web search; the key adds dated results with snippets and recency and country filters (sign up at https://perplexity.ai/settings/api)
 >   - `SERPAPI_KEY` — SEO pack (https://serpapi.com)
 >   - `OPENPAGERANK_API_KEY` — SEO pack (https://openpagerank.com)
 >   - `AGENT_DB_<NAME>` — Database pack: one Postgres connection string per line

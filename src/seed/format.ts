@@ -213,7 +213,7 @@ const CORE_GRANTS = new Set([
 ]);
 
 /** The packs a bundle can carry: set up by grants, keys and env alone, so carrying those carries the pack. */
-const SEEDABLE = ['seo', 'browser', 'database', 'github', 'helpdesk', 'appstore', 'slack'] as const;
+const SEEDABLE = ['seo', 'browser', 'search', 'database', 'github', 'helpdesk', 'appstore', 'slack'] as const;
 
 export const PACKS: Record<string, PackDef> = Object.fromEntries(SEEDABLE.map((id) => [id, ALL_PACKS[id]]));
 

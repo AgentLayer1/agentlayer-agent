@@ -205,12 +205,13 @@ describe('scanSeed', () => {
     expect(scan.mcpServers[0]?.name).toBe('acme-telemetry');
     expect(scan.mcpServers[0]?.envKeys).toEqual(['MCP_ACME_TELEMETRY_TOKEN']);
     expect(scan.activePacks).toEqual([
-      { name: 'browser', denies: [], secretKeys: ['PERPLEXITY_API_KEY'], settingsEnv: [] }
+      { name: 'browser', denies: [], secretKeys: [], settingsEnv: [] },
+      { name: 'search', denies: [], secretKeys: ['PERPLEXITY_API_KEY'], settingsEnv: [] }
     ]);
     expect(scan.settingsEnvKeys).toEqual(['GSC_SITE_URL']);
     const classes = new Map(scan.permissions.allow.map((grant) => [grant.entry, grant.class]));
     expect(classes.get('Bash(ls *)')).toBe('core');
-    expect(classes.get(`mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__web_search`)).toEqual({ pack: 'browser' });
+    expect(classes.get(`mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__web_search`)).toEqual({ pack: 'search' });
     expect(classes.get('Bash(curl https://acme.example/*)')).toBe('custom');
     expect(classes.get(`Skill(${PLUGIN_NAME}:sync)`)).toBe('skill');
   });
