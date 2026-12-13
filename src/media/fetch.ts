@@ -1,6 +1,6 @@
 /**
- * A public video from a link (YouTube, and the other sites yt-dlp supports) turned into the same
- * capture folder `media_transcribe` writes: the site's own captions when it has them, else the
+ * A public video from a link (YouTube, and the other sites yt-dlp has an extractor for) turned into
+ * the same capture folder `media_transcribe` writes: YouTube's own captions when it has them, else the
  * audio transcribed on-device. The logic behind the `media_fetch` MCP tool, outside the Bash sandbox.
  */
 
@@ -16,12 +16,23 @@ import {
   type TranscriptSegment
 } from '@/media/transcribe';
 import { runGroup } from '@/shared/process-group';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 
-// uvx with @latest pulls each yt-dlp release as it lands, which is what keeps pace with YouTube.
-const YT_DLP = ['uvx', '--from', 'yt-dlp[default]@latest', 'yt-dlp'];
+// uvx with @latest pulls each yt-dlp release as it lands, which is what keeps pace with YouTube. The operator's
+// own yt-dlp config and plugins (cookies among them) stay out, and so does the generic extractor, which would
+// follow any URL a page hands it, past the public-web check on the link.
+const YT_DLP = [
+  'uvx',
+  '--from',
+  'yt-dlp[default]@latest',
+  'yt-dlp',
+  '--ignore-config',
+  '--no-plugin-dirs',
+  '--use-extractors',
+  'default,-generic'
+];
 const INFO_TIMEOUT_MS = 180_000;
 const DOWNLOAD_TIMEOUT_MS = 1_800_000;
 const SEGMENT_CHARS = 200;
@@ -32,6 +43,7 @@ type Tracks = z.infer<typeof Tracks>;
 
 const Info = z.object({
   _type: z.string().optional(),
+  live_status: z.string().nullish(),
   id: z.string(),
   title: z.string().optional(),
   channel: z.string().nullish(),
@@ -77,7 +89,7 @@ interface FetchOptions {
   url: string;
   /** BCP-47 language wanted (default `en-US`): picks the captions, and the locale when there are none. */
   language?: string;
-  /** Also download the video (720p at most) for `video_frames`. */
+  /** Also download the video (720p where the site offers it) for `video_frames`. */
   video?: boolean;
   name?: string;
   signal?: AbortSignal;
@@ -213,116 +225,117 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
   const primary = primaryOf(language);
   mkdirSync(BROWSER.CAPTURES_DIR, { recursive: true });
 
-  // One read of the page; every later step loads this record instead of asking the site again.
-  const raw = await ytDlp(
-    ['--no-playlist', '--flat-playlist', '--match-filters', '!is_live', '-J', '--', url.href],
-    INFO_TIMEOUT_MS,
-    signal
-  );
-  if (raw.trim() === '') {
-    throw new Error(`yt-dlp found no video at ${url.href} (a live stream?).`);
-  }
+  // Later steps load this record; yt-dlp reads the page again only to recover from a failed download.
+  const raw = await ytDlp(['--no-playlist', '--flat-playlist', '-J', '--', url.href], INFO_TIMEOUT_MS, signal);
   const info = Info.parse(JSON.parse(raw));
   if (info._type !== undefined && info._type !== 'video') {
     throw new Error(`${url.href} is a ${info._type}, not one video: pass a single video's link.`);
   }
+  if (info.live_status === 'is_live' || info.live_status === 'is_upcoming') {
+    throw new Error(`${url.href} is a live stream or hasn't started: only a finished video can be fetched.`);
+  }
 
   const dir = stampedPath(BROWSER.CAPTURES_DIR, options.name ?? 'video');
   mkdirSync(dir, { recursive: true });
-  const infoPath = resolve(dir, 'info.json');
-  writeFileSync(infoPath, raw);
-  const fromInfo = (args: string[], timeoutMs: number) =>
-    ytDlp(['--load-info-json', infoPath, ...args], timeoutMs, signal);
-  const download = async (file: string, format: string[]): Promise<string> => {
-    await fromInfo([...format, '-o', resolve(dir, file.replace(/\.\w+$/, '.%(ext)s'))], DOWNLOAD_TIMEOUT_MS);
-    const path = resolve(dir, file);
-    if (!existsSync(path)) {
-      throw new Error(`yt-dlp finished without writing ${path}.`);
-    }
-    return path;
-  };
-
-  const videoPath = options.video
-    ? await download('video.mp4', [
-        '-f',
-        'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/b[height<=720]/b',
-        '--merge-output-format',
-        'mp4'
-      ])
-    : undefined;
-
-  // A track the site won't hand over (YouTube rate-limits captions) leaves the audio to transcribe here.
-  const track = chooseTrack(info, primary);
-  const captionPath = track
-    ? await fromInfo(
-        [
-          '--skip-download',
-          track.kind === CaptionKind.HUMAN ? '--write-subs' : '--write-auto-subs',
-          '--sub-format',
-          'json3',
-          '--sub-langs',
-          track.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
-          '-o',
-          resolve(dir, 'source.%(ext)s')
-        ],
-        INFO_TIMEOUT_MS
-      ).then(
-        () => resolve(dir, `source.${track.key}.json3`),
-        (error: unknown) => {
-          if (signal?.aborted) {
-            throw error;
-          }
-          return undefined;
-        }
-      )
-    : undefined;
-  const captions = track && captionPath && existsSync(captionPath) ? { track, path: captionPath } : undefined;
-
-  const transcript: Transcript = captions
-    ? {
-        engine: 'captions',
-        language: primary,
-        duration: info.duration ?? 0,
-        segments: mergeCues(parseJson3(readFileSync(captions.path, 'utf8')))
+  try {
+    const infoPath = resolve(dir, 'info.json');
+    writeFileSync(infoPath, raw);
+    const fromInfo = (args: string[], timeoutMs: number) =>
+      ytDlp(['--load-info-json', infoPath, ...args], timeoutMs, signal);
+    // The file yt-dlp finally wrote, as it reports it: the container depends on what the site offers.
+    const download = async (stem: string, format: string[]): Promise<string> => {
+      const printed = await fromInfo(
+        [...format, '--no-simulate', '--print', 'after_move:filepath', '-o', resolve(dir, `${stem}.%(ext)s`)],
+        DOWNLOAD_TIMEOUT_MS
+      );
+      const path = printed.trim().split('\n').at(-1) ?? '';
+      if (!existsSync(path)) {
+        throw new Error(`yt-dlp finished without writing the ${stem}.`);
       }
-    : await engineFor(process.platform)({
-        file:
-          videoPath ??
-          (await download('audio.m4a', ['-f', 'bestaudio[ext=m4a]/bestaudio', '-x', '--audio-format', 'm4a'])),
-        language,
-        signal
-      });
+      return path;
+    };
 
-  const chapters = (info.chapters ?? []).map((chapter) => ({ start: chapter.start_time, title: chapter.title }));
-  const source = {
-    title: info.title ?? info.id,
-    channel: info.channel ?? info.uploader ?? undefined,
-    url: info.webpage_url ?? url.href,
-    uploadDate: info.upload_date?.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'),
-    duration: info.duration ?? transcript.duration,
-    spokenLanguage: info.language ?? undefined,
-    chapters,
-    captions: captions?.track
-  };
-  const sourcePath = resolve(dir, 'source.json');
-  writeFileSync(sourcePath, `${JSON.stringify({ ...source, description: info.description }, null, 2)}\n`);
+    const videoPath = options.video
+      ? await download('video', ['-f', 'bv*+ba/b', '-S', 'res:720,ext:mp4:m4a', '--merge-output-format', 'mp4'])
+      : undefined;
 
-  const facts = [source.channel, source.uploadDate, label(source.duration), source.url].filter(Boolean).join(' · ');
-  const credit = captions
-    ? `Captions: ${captions.track.name}, ${captions.track.kind}`
-    : `Transcribed on this computer (${transcript.engine}, ${transcript.language}); ${
-        track ? 'the site refused its captions' : `the site had no ${primary} captions it could hand over`
-      }`;
-  const markdown = `# ${source.title}\n\n${facts}\n${credit}\n\n${renderTranscript(transcript, chapters)}`;
+    // A track the site won't hand over (YouTube rate-limits captions) leaves the audio to transcribe here.
+    const track = chooseTrack(info, primary);
+    const captionPath = track
+      ? await fromInfo(
+          [
+            '--skip-download',
+            track.kind === CaptionKind.HUMAN ? '--write-subs' : '--write-auto-subs',
+            '--sub-format',
+            'json3',
+            '--sub-langs',
+            track.key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+            '-o',
+            resolve(dir, 'source.%(ext)s')
+          ],
+          INFO_TIMEOUT_MS
+        ).then(
+          () => resolve(dir, `source.${track.key}.json3`),
+          (error: unknown) => {
+            if (signal?.aborted) {
+              throw error;
+            }
+            return undefined;
+          }
+        )
+      : undefined;
+    const captions = track && captionPath && existsSync(captionPath) ? { track, path: captionPath } : undefined;
 
-  return {
-    dir,
-    engine: transcript.engine,
-    language: transcript.language,
-    segmentCount: transcript.segments.length,
-    ...writeTranscript(dir, transcript, markdown),
-    ...source,
-    sourcePath,
-    videoPath
-  };
+    const transcript: Transcript = captions
+      ? {
+          engine: 'captions',
+          language: primary,
+          duration: info.duration ?? 0,
+          segments: mergeCues(parseJson3(readFileSync(captions.path, 'utf8')))
+        }
+      : await engineFor(process.platform)({
+          file:
+            videoPath ??
+            (await download('audio', ['-f', 'bestaudio[ext=m4a]/bestaudio/best', '-x', '--audio-format', 'm4a'])),
+          language,
+          signal
+        });
+
+    const chapters = (info.chapters ?? []).map((chapter) => ({ start: chapter.start_time, title: chapter.title }));
+    const source = {
+      title: info.title ?? info.id,
+      channel: info.channel ?? info.uploader ?? undefined,
+      url: info.webpage_url ?? url.href,
+      uploadDate: info.upload_date?.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'),
+      duration: info.duration ?? transcript.duration,
+      spokenLanguage: info.language ?? undefined,
+      chapters,
+      captions: captions?.track
+    };
+    const sourcePath = resolve(dir, 'source.json');
+    writeFileSync(sourcePath, `${JSON.stringify({ ...source, description: info.description }, null, 2)}\n`);
+
+    const facts = [source.channel, source.uploadDate, label(source.duration), source.url].filter(Boolean).join(' · ');
+    const credit = captions
+      ? `Captions: ${captions.track.name}, ${captions.track.kind}`
+      : `Transcribed on this computer (${transcript.engine}, ${transcript.language}); ${
+          track ? 'the site refused its captions' : `the site had no ${primary} captions it could hand over`
+        }`;
+    const markdown = `# ${source.title}\n\n${facts}\n${credit}\n\n${renderTranscript(transcript, chapters)}`;
+
+    return {
+      dir,
+      engine: transcript.engine,
+      language: transcript.language,
+      segmentCount: transcript.segments.length,
+      ...writeTranscript(dir, transcript, markdown),
+      ...source,
+      sourcePath,
+      videoPath
+    };
+  } catch (error) {
+    // A fetch that fails leaves nothing behind that no result points at.
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
 };
