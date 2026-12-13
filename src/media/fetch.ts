@@ -105,6 +105,8 @@ interface VideoSource {
   spokenLanguage?: string;
   chapters: Chapter[];
   captions?: CaptionTrack;
+  /** Why the chosen caption track gave no transcript, when one was tried and the audio was transcribed instead. */
+  captionsError?: string;
 }
 
 interface FetchResult extends TranscriptResult, VideoSource {
@@ -113,6 +115,9 @@ interface FetchResult extends TranscriptResult, VideoSource {
 }
 
 const primaryOf = (language: string): string => (language.split('-')[0] ?? language).toLowerCase();
+
+const firstLine = (error: unknown): string =>
+  (error instanceof Error ? error.message : String(error)).split('\n')[0]?.slice(0, 300) ?? '';
 
 const readable = (tracks: Tracks | null | undefined, key: string): boolean =>
   tracks?.[key]?.some((format) => format.ext === 'json3') ?? false;
@@ -248,7 +253,9 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
   }
 
   // The folder is this call's alone, so the cleanup below can never reach another call's capture.
-  const dir = mkdtempSync(`${stampedPath(BROWSER.CAPTURES_DIR, options.name ?? 'video')}-`);
+  // Named after the video; a title with no Latin letters or digits would slug to nothing, so its id stands in.
+  const named = info.title !== undefined && /[a-z0-9]/i.test(info.title) ? info.title : info.id;
+  const dir = mkdtempSync(`${stampedPath(BROWSER.CAPTURES_DIR, options.name ?? named)}-`);
   try {
     const infoPath = resolve(dir, 'info.json');
     writeFileSync(infoPath, raw);
@@ -274,7 +281,7 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
     // Captions count once they hold words: YouTube rate-limits them and sometimes serves a file with none,
     // and either way the audio is transcribed here instead.
     const track = chooseTrack(info, primary);
-    const segments = track
+    const attempt: { segments: TranscriptSegment[]; error?: string } = track
       ? await fromInfo(
           [
             '--skip-download',
@@ -289,14 +296,18 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
           INFO_TIMEOUT_MS
         )
           .then(() => mergeCues(parseJson3(readFileSync(resolve(dir, `source.${track.key}.json3`), 'utf8'))))
+          .then((segments) => ({
+            segments,
+            ...(segments.length === 0 && { error: 'the caption file held no words' })
+          }))
           .catch((error: unknown) => {
             if (signal?.aborted) {
               throw error;
             }
-            return [];
+            return { segments: [], error: firstLine(error) };
           })
-      : [];
-    const captions = track && segments.length > 0 ? { track, segments } : undefined;
+      : { segments: [] };
+    const captions = track && attempt.segments.length > 0 ? { track, segments: attempt.segments } : undefined;
 
     const transcript: Transcript = captions
       ? { engine: 'captions', language: primary, duration: info.duration ?? 0, segments: captions.segments }
@@ -316,7 +327,8 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
       duration: info.duration ?? transcript.duration,
       spokenLanguage: info.language ?? undefined,
       chapters: (info.chapters ?? []).map((chapter) => ({ start: chapter.start_time, title: chapter.title })),
-      captions: captions?.track
+      captions: captions?.track,
+      captionsError: attempt.error
     };
     const sourcePath = resolve(dir, 'source.json');
     writeFileSync(sourcePath, `${JSON.stringify({ ...source, description: info.description }, null, 2)}\n`);
@@ -324,7 +336,7 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
     const credit = captions
       ? `Captions: ${captions.track.name}, ${captions.track.kind}`
       : `Transcribed on this computer (${transcript.engine}, ${transcript.language}); ${
-          track ? "YouTube's captions couldn't be read" : `YouTube has no ${primary} captions for it`
+          track ? `YouTube's captions couldn't be read: ${attempt.error}` : `YouTube has no ${primary} captions for it`
         }`;
     const paths = writeTranscript(dir, transcript, transcriptMarkdown(source, credit, transcript));
     // yt-dlp's raw record carries signed media URLs, and nothing reads it once the fetch is done.
