@@ -52,7 +52,7 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
-## [1.4.0] - 2026-12-12
+## [1.4.0] - 2026-12-14
 
 The agent takes on ongoing jobs. Responsibilities are written agreements the heartbeat runs on its
 own, and the heartbeat is now one CLI command anything can keep ticking, cron included, with a
@@ -151,8 +151,9 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   Mac) and gives the install line for each one missing. **Search** is Perplexity, now a pack of
   its own: the `web_search` permission, your `PERPLEXITY_API_KEY`, and a walk through the
   account, the API credits and where the key goes.
-- The setup guide asks which packs to get ready (Media and Search, the two that need something on
-  the machine or an account) and shows only their steps: ffmpeg and yap for Media, with uv
+- When it adds an agent or prepares the machine, the setup guide asks which packs to get ready
+  (Media and Search, the two that need something on the machine or an account) and shows only
+  their steps: ffmpeg and yap for Media, with uv
   required, and the Perplexity sign-up for Search. `--packs media,search` (`-Packs` on Windows)
   answers without asking, and setup walks the packs you picked first.
 - The `move-in` skill brings your history in: what a web AI app knows about you (one prompt, its
@@ -251,6 +252,8 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   report gives the `slack auth` command to sign in again. Slack reads nothing in the old format,
   so until this runs, `slack_whoami` lists `slack-tokens.json` as not a sign-in and Slack reads
   nothing: run the upgrade rather than signing in again.
+- `deps: required` — new dependency `croner` (job schedules), and `cmux-custom-manager` moves to
+  `a977e50`; run `bun install` in the plugin root.
 - `template/AGENTS.md: mandatory` — the Knowledge Structure's `.state/` line, and the Session
   Rules section removed.
 - `template/SOUL.md: optional` — "Figure it out" adds trying things; "Stay humble about access"
