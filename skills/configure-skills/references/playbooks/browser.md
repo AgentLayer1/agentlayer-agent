@@ -3,7 +3,7 @@
 ## Set up
 
 The Browser pack has two pieces, each independently activatable:
-1. **Perplexity (optional)** — grant `web_search` permission + ensure `PERPLEXITY_API_KEY` placeholder. Without it, the briefings search through the host's built-in web search; the key adds recency, domain and country filters and dated results.
+1. **Perplexity (optional upgrade)** — grant `web_search` permission + ensure `PERPLEXITY_API_KEY` placeholder. Search works without it through the host's built-in web search, no account needed; the key adds a date and a page snippet on every result, official sources ranked higher, and recency, domain and country filters.
 2. **Playwright + browser-flows** — grant `browser_{screenshot,pdf,record}` + `browser_flows` permissions (no key; Chromium runs locally).
 
 Neither is pre-granted by `/init` anymore — they only land when the user activates the matching piece.
@@ -12,8 +12,8 @@ Neither is pre-granted by `/init` anymore — they only land when the user activ
 
 `AskUserQuestion`:
 
-> **Activate Perplexity search?**
-> Adds `mcp__plugin_agentlayer_agent__web_search` to `permissions.allow` and ensures `.state/secrets/.env` exists. You add the `PERPLEXITY_API_KEY=<value>` line via your editor after this completes (sign up at https://perplexity.ai/settings/api). Optional: until you fill it, the tool returns "missing env var" and briefings use the host's built-in web search, which has no recency or country filter.
+> **Upgrade web search with Perplexity?**
+> Search already works without an account, through your host's built-in web search. A Perplexity key adds a date and a page snippet on every result, ranks official sources higher, and filters by recency, domain and country. Yes adds `mcp__plugin_agentlayer_agent__web_search` to `permissions.allow` and ensures `.state/secrets/.env` exists; you add the `PERPLEXITY_API_KEY=<value>` line in your editor afterwards (sign up at https://perplexity.ai/settings/api). Until you do, search keeps using the built-in one.
 >
 > - Yes — grant permission + ensure placeholder
 > - Skip (no permission grant, no placeholder)
