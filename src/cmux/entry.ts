@@ -234,7 +234,8 @@ export const homeEntry = (
     heartbeatState,
     cli: cliFor(home),
     console: consolePlace(),
-    consoleCommand: `exec env ${cliFor(home)} cmux console`,
+    // cmux runs a pane's command as `exec -l <command>`, so the command is one program: `env`, never a shell builtin.
+    consoleCommand: `env ${cliFor(home)} cmux console`,
     activity: readActivity(),
     launcher: homeLauncher(home),
     codeFolders: configuredRepoPaths(),

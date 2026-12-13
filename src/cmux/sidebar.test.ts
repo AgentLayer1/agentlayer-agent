@@ -314,7 +314,7 @@ run('with no console, the first tap opens one under the home without taking focu
       focus: 'false'
     }
   });
-  expect(NOVA_ENTRY.consoleCommand, 'the console replaces the shell, so closing it leaves none behind').toStartWith('exec ');
+  expect(NOVA_ENTRY.consoleCommand, 'cmux execs the pane’s command, so it names a program, never a builtin').toStartWith('env AGENT_HOME=');
   expect(sidebar.tap('Dismiss'), 'a second tap never opens a second console').toBeUndefined();
   expect(sidebar.visibleTexts()).toContain('Opening the console… tap again once it’s open');
   const looking = mount(installed(), {

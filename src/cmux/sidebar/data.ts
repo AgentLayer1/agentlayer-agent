@@ -369,7 +369,7 @@ export interface HomeEntry {
    */
   console?: HeartbeatPlace | null;
   /**
-   * What a new console tab is typed to start, replacing its shell with the console so none is left when it closes.
+   * The command a new console pane runs: cmux runs it in place of a shell, so none is left when it closes.
    */
   consoleCommand?: string;
   /** The newest actions taken on this home's cards and jobs, newest first. */
