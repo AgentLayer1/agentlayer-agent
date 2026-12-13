@@ -268,9 +268,10 @@ export function redactSecrets(text: string): string {
       '$1$2<REDACTED:VALUE>'
     )
     // Env-style assignments (`SERPAPI_KEY=…`, `GH_TOKEN: …`): the rule above needs its keyword to start a word, so a
-    // name ending in one slips past it. A reference to another variable or a placeholder is left as it is.
+    // name ending in one slips past it. Only a token-shaped value (16+ characters of letters and digits, no dots or
+    // brackets) counts, so code like `WEBHOOK_TOKEN: z.string()` or `SYNC_KEY = 'sync-history'` stays readable.
     .replace(
-      /\b([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*_(?:KEY|TOKEN|SECRET|PASSWORD))(\s*[=:]\s*["']?)(?!process\.env\b|\$|<)([^\s"'<>]{12,})/gi,
+      /\b([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*_(?:KEY|TOKEN|SECRET|PASSWORD))(\s*[=:]\s*["']?)(?=[A-Za-z0-9_+/=-]*\d)(?=[A-Za-z0-9_+/=-]*[A-Za-z])([A-Za-z0-9_+/=-]{16,})(?![A-Za-z0-9_+/=.(-])/gi,
       '$1$2<REDACTED:VALUE>'
     );
 
