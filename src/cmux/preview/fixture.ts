@@ -1,5 +1,6 @@
 import { join } from 'node:path';
-import type { HeartbeatView, RunnerFile } from '@/heartbeat/view';
+import type { HeartbeatView } from '@/heartbeat/view';
+import type { RunnerLock } from '../../../mods/heartbeat/contract';
 import type { Proposal, ProposalLedger } from '@/proposals/ledger';
 import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
 import { validate, type Fields } from '@/responsibilities/schema';
@@ -223,7 +224,7 @@ const NOVA_LEDGER: ProposalLedger = {
   ]
 };
 
-const NOVA_HEARTBEAT: RunnerFile = {
+const NOVA_HEARTBEAT: RunnerLock = {
   token: 'nova-heartbeat',
   session: 'nova-heartbeat-session',
   title: 'nova-heartbeat',
@@ -234,7 +235,7 @@ const NOVA_HEARTBEAT: RunnerFile = {
 };
 
 /** The view of a tick a moment before the fixture is read, with `runner` live, so a heartbeat draws live at any clock. */
-export const liveViewOf = (runner: RunnerFile): HeartbeatView => ({
+export const liveViewOf = (runner: RunnerLock): HeartbeatView => ({
   v: 1,
   tickedAt: new Date().toISOString(),
   revision: 0,

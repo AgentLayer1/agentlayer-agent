@@ -1,7 +1,5 @@
 // Pure helpers for the heartbeat: no engine calls, so tests can run them as they are.
 
-import { SIDEBAR_MARK } from './contract';
-
 export const MESSAGE_CHOICES = ['start', 'later', 'dismiss'] as const;
 type MessageChoice = (typeof MESSAGE_CHOICES)[number];
 
@@ -15,50 +13,15 @@ export interface Decision {
   workspace?: string;
 }
 
-const MARKED = `\\s+${SIDEBAR_MARK}\\s*$`;
+const DECISION = new RegExp(`^(${MESSAGE_CHOICES.join('|')})\\s+(\\S+)(?:\\s+${WORKSPACE_FLAG}(\\S+))?$`);
 
-/** The arguments without the sidebar's mark. */
-export const unmarked = (args: string): string => args.replace(new RegExp(MARKED), '');
-
-const DECISION = `(${MESSAGE_CHOICES.join('|')})\\s+(\\S+)(?:\\s+${WORKSPACE_FLAG}(\\S+))?`;
-const DECISION_ALONE = new RegExp(`^${DECISION}$`);
-
-/**
- * A `/message <start|later|dismiss> <id>` a sidebar button typed after whatever was half-written in the prompt.
- */
-export const MESSAGE_AT_END = new RegExp(`/message\\s+${DECISION}${MARKED}`);
-
-const decisionOf = (match: RegExpExecArray | null): Decision | null => {
-  const [, word, id, workspace] = match ?? [];
+export const parseDecision = (args: string): Decision | null => {
+  const [, word, id, workspace] = DECISION.exec(args.trim()) ?? [];
   const choice = MESSAGE_CHOICES.find((item) => item === word);
   if (!choice || !id) {
     return null;
   }
   return workspace ? { choice, id, workspace } : { choice, id };
-};
-
-export const parseDecision = (args: string): Decision | null => decisionOf(DECISION_ALONE.exec(unmarked(args).trim()));
-
-/**
- * The decision at the end of a submitted prompt, and the draft typed before it.
- */
-export const decisionInDraft = (text: string): (Decision & { draft: string }) | null => {
-  const match = MESSAGE_AT_END.exec(text);
-  const found = decisionOf(match);
-  return match && found ? { ...found, draft: text.slice(0, match.index).trimEnd() } : null;
-};
-
-/**
- * A `/heartbeat run|pause|resume <job>` a sidebar button typed after whatever was half-written in the prompt.
- */
-export const HEARTBEAT_AT_END = new RegExp(`/heartbeat\\s+((?:run|pause|resume)\\s+\\S+)${MARKED}`);
-
-/**
- * The `/heartbeat` arguments at the end of a submitted prompt, and the draft typed before them.
- */
-export const heartbeatInDraft = (text: string): { args: string; draft: string } | null => {
-  const match = HEARTBEAT_AT_END.exec(text);
-  return match?.[1] ? { args: match[1], draft: text.slice(0, match.index).trimEnd() } : null;
 };
 
 const WORKSPACE_LINE = /^\s*\*?\s*workspace:\S+\s+(.+?)(?:\s+\[selected\])?\s*$/;

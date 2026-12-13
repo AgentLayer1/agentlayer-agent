@@ -162,13 +162,13 @@ const novaHeartbeatAgents = (change: (agents: (typeof CMUX_DATA.workspaces)[numb
   workspaces: CMUX_DATA.workspaces.map((item) => (item.id === 'w-nova' ? { ...item, agents: change(item.agents) } : item))
 });
 
-run('another agent started in the heartbeat’s old tab is not the heartbeat, keeps its Manager card, and HOME offers a restart', () => {
+run('another agent started in the heartbeat’s old tab is not the heartbeat, keeps its Manager card, and HOME says when a new one can take over', () => {
   const codex = novaHeartbeatAgents((agents) =>
     agents.map((agent) => (agent.panelId === 'w-nova-s2-panel' ? { ...agent, kind: 'codex' } : agent))
   );
   const texts = mount(installed(), codex).visibleTexts();
   expect(texts).toContain('Morning brief');
-  expect(texts).toContain('Restart');
+  expect(texts.some((text) => text.startsWith('💔 Nova’s heartbeat tab is gone; a new one can take over at '))).toBe(true);
 });
 
 run('a console moved to another workspace gets the choice where it is now', () => {
@@ -290,13 +290,14 @@ run('the heartbeats search narrows the cards', () => {
   expect(sidebar.tap('Pause')?.params).toMatchObject({ text: 'responsibility pause pr-reviews --exact\n' });
 });
 
-run('a heartbeat tab whose Claude has ended or gone reads Stopped on HOME, with a Restart', () => {
+run('a heartbeat tab whose Claude has ended or gone reads Stopped on HOME, with a Restart once its lock lets go', () => {
   const ended = novaHeartbeatAgents((agents) =>
     agents.map((agent) => (agent.panelId === 'w-nova-s2-panel' ? { ...agent, status: 'ended' as const } : agent))
   );
   const gone = novaHeartbeatAgents((agents) => agents.filter((agent) => agent.panelId !== 'w-nova-s2-panel'));
+  const letGo = withHeartbeat({ beatAt: new Date((NOW - 4 * 60) * 1000).toISOString() }, NOVA_ENTRY.heartbeat);
   [ended, gone].forEach((data) => {
-    const texts = mount(installed(), data).visibleTexts();
+    const texts = mount(installed({ [NOVA_HOME]: letGo }), data).visibleTexts();
     expect(texts).toEqual(expect.arrayContaining(['Stopped', 'Restart']));
   });
 });
@@ -453,8 +454,10 @@ run('the home card says why a stopped, gone or runnerless heartbeat isn’t live
   expect(stopped.visibleTexts().some((text) => text.startsWith('💔 Nova’s heartbeat stopped at '))).toBe(true);
   expect(stopped.tap('Restart')?.params?.initial_input).toBe('claude "/heartbeat"\r');
   expect(stopped.propsOf('Restart')?.background, 'the purple of the card it sits on').toBe('#BF5AF21f');
-  const gone = home(withHeartbeat({ health: 'live' }, { surfaceId: 'closed-surface', workspaceId: 'w-nova' }));
-  expect(gone.visibleTexts()).toContain('💔 Nova’s heartbeat tab is gone, so none of these run on their own.');
+  const gone = home(
+    withHeartbeat({ health: 'live', beatAt: new Date((NOW - 4 * 60) * 1000).toISOString() }, { surfaceId: 'closed-surface', workspaceId: 'w-nova' })
+  );
+  expect(gone.visibleTexts()).toContain('💔 Nova’s heartbeat tab is gone, so its jobs don’t run on their own.');
   const runnerless = home(withHeartbeat({ health: 'no-runner', waiting: ['brain', 'pr-reviews'] }));
   expect(runnerless.visibleTexts()).toContain('⏸ No runner: Nova’s heartbeat ticks, but 2 jobs wait for a Claude Code tab to run them.');
   expect(runnerless.tap('Restart')?.params?.initial_input).toBe('claude "/heartbeat"\r');
@@ -462,6 +465,23 @@ run('the home card says why a stopped, gone or runnerless heartbeat isn’t live
   expect(runnerless.visibleTexts(), 'the shelf leaves the heartbeat’s health to the home card').not.toContain('Restart');
   const live = home(withHeartbeat({ health: 'live' }, NOVA_ENTRY.heartbeat));
   expect(live.visibleTexts(), 'a live home offers no restart').not.toContain('Restart');
+});
+
+run('a gone tab that still holds its lock offers no Restart and says when a new one can take over; once it lets go, Restart', () => {
+  const gone = (beatAgoSeconds: number) =>
+    mount(
+      installed({
+        [NOVA_HOME]: withHeartbeat(
+          { health: 'live', beatAt: new Date((NOW - beatAgoSeconds) * 1000).toISOString() },
+          { surfaceId: 'closed-surface', workspaceId: 'w-nova' }
+        )
+      }),
+      CMUX_DATA
+    ).visibleTexts();
+  const holding = gone(60);
+  expect(holding).not.toContain('Restart');
+  expect(holding.some((text) => text.startsWith('💔 Nova’s heartbeat tab is gone; a new one can take over at '))).toBe(true);
+  expect(gone(4 * 60), 'its lock has let go').toContain('Restart');
 });
 
 run('the home card says what a live heartbeat runs, and a runner outside cmux has no tab to go to', () => {

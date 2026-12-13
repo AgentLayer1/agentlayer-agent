@@ -1,9 +1,9 @@
-import { HEALTH } from '../../../mods/heartbeat/contract';
+import { HEALTH, LIVE_MS } from '../../../mods/heartbeat/contract';
 import { STANDING_OF } from '../../../mods/shared/lanes';
 import type { ActivityItem, HomeEntry } from './data';
-import { goToTab, heartbeatRoute, runnerWaiting, shownHealth } from './heartbeat';
-import { buttonRow, choiceButton } from './messages';
-import { HEALTH_LOOK, healthWords, liveLine, TONE_COLOR } from './responsibilities';
+import { goToTab, heartbeatRoute, runnerWaiting, shownHealth, type ShownHealth } from './heartbeat';
+import { buttonRow, choiceButton, sentAt } from './messages';
+import { HEALTH_LOOK, liveLine, TONE_COLOR } from './responsibilities';
 import { openSession } from './session';
 import { GREY, nowMs, openCard, ORANGE, PURPLE, when } from './style';
 
@@ -37,6 +37,31 @@ const lookOf = (entry: HomeEntry): { word: string; color: string } => {
   return { word: look.word, color: TONE_COLOR[look.tone] };
 };
 
+const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
+
+// A runner tab killed without exiting holds its lock until its last beat is LIVE_MS old, refusing a new runner till
+// then: when that is, while it's still ahead.
+const takeOverAt = (entry: HomeEntry): string | null => {
+  const beat = entry.heartbeatState.beatAt;
+  const at = beat && shownHealth(entry) === 'gone' ? Date.parse(beat) + LIVE_MS : 0;
+  return at > nowMs() ? new Date(at).toISOString() : null;
+};
+
+// Why a heartbeat that's on isn't live, from the view's health at the entry's write.
+const notLiveWords = (entry: HomeEntry, health: Exclude<ShownHealth, 'live' | 'off'>): string => {
+  const { stoppedAt, waiting } = entry.heartbeatState;
+  if (health === HEALTH.noRunner) {
+    const what = waiting.length === 0 ? 'work that needs a model waits' : `${plural(waiting.length, 'job')} wait${waiting.length === 1 ? 's' : ''}`;
+    return `⏸ No runner: ${entry.name}’s heartbeat ticks, but ${what} for a Claude Code tab to run ${waiting.length > 1 ? 'them' : 'it'}.`;
+  }
+  const held = takeOverAt(entry);
+  if (held) {
+    return `💔 ${entry.name}’s heartbeat tab is gone; a new one can take over at ${sentAt(held)}.`;
+  }
+  const what = health === HEALTH.stopped ? `stopped${stoppedAt ? ` at ${sentAt(stoppedAt)}` : ''}` : 'tab is gone';
+  return `💔 ${entry.name}’s heartbeat ${what}, so its jobs don’t run on their own.`;
+};
+
 // What the heartbeat is doing, as the runner tab's band words it; or that there's no home yet, and why.
 const statusLine = (entry: HomeEntry): string => {
   const health = shownHealth(entry);
@@ -44,7 +69,7 @@ const statusLine = (entry: HomeEntry): string => {
     return `No home yet: start the heartbeat and its tab becomes ${entry.name}’s home, where its jobs run.`;
   }
   if (health !== HEALTH.live) {
-    return healthWords(entry, health);
+    return notLiveWords(entry, health);
   }
   const waiting = needsYou(entry);
   return [liveLine(entry) || 'nothing running', ...(waiting > 0 ? [`${waiting} for you`] : [])].join(' · ');
@@ -94,7 +119,7 @@ const homeCard = (entry: () => HomeEntry) => {
         {
           items: () => {
             const health = shownHealth(entry());
-            return health === HEALTH.live ? [] : [health === HEALTH.off ? START : RESTART];
+            return health === HEALTH.live || takeOverAt(entry()) ? [] : [health === HEALTH.off ? START : RESTART];
           },
           key: (offer) => offer.label
         },

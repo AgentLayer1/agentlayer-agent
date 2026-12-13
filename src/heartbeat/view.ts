@@ -6,7 +6,7 @@ import { type ResponsibilityCard } from '@/responsibilities/view';
 import type { SessionPlace } from '@/sessions/launch';
 import { isRecord } from '@/shared/json-block';
 import { writeFileAtomic } from '@/shared/utils';
-import { isLive } from '../../mods/heartbeat/contract';
+import { isLive, parseLock, type RunnerLock } from '../../mods/heartbeat/contract';
 import { STANDING_OF, STANDINGS, type Group, type Standing } from '../../mods/shared/lanes';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -14,22 +14,6 @@ import { HOME_DAILY_RUNS } from './decide';
 
 const NEXT_SHOWN = 5;
 const RECENT_SHOWN = 30;
-
-/** Where the runner's tab sits in a launcher: the tab the cmux sidebar's buttons type into. */
-export interface RunnerPlace {
-  readonly cmux?: { readonly surfaceId: string; readonly workspaceId: string };
-}
-
-/** The runner tab's lock, as its mod writes `live/heartbeat/runner.json`. */
-export interface RunnerFile {
-  readonly token: string;
-  readonly session: string;
-  readonly title: string;
-  readonly since: string;
-  readonly beatAt: string;
-  readonly every: number;
-  readonly place?: RunnerPlace;
-}
 
 export interface ViewCard {
   readonly name: string;
@@ -192,49 +176,27 @@ export const writeView = (view: HeartbeatView): void => {
   writeFileAtomic(FILES.HEARTBEAT_VIEW_JS, `window.agentlayerHeartbeat = ${json};\n`);
 };
 
-const isRunnerFile = (value: unknown): value is RunnerFile =>
-  isRecord(value) &&
-  typeof value.token === 'string' &&
-  typeof value.session === 'string' &&
-  typeof value.title === 'string' &&
-  typeof value.since === 'string' &&
-  typeof value.beatAt === 'string' &&
-  typeof value.every === 'number';
-
-const placeOf = (value: unknown): RunnerPlace | undefined => {
-  const cmux = isRecord(value) ? value.cmux : undefined;
-  return isRecord(cmux) && typeof cmux.surfaceId === 'string' && typeof cmux.workspaceId === 'string'
-    ? { cmux: { surfaceId: cmux.surfaceId, workspaceId: cmux.workspaceId } }
-    : undefined;
-};
-
-/** The runner tab's lock, or null when no tab holds it or it can't be read; a place it can't read is left out. */
-export const readRunner = (path: string = FILES.RUNNER): RunnerFile | null => {
+/** The runner tab's lock, read as its mod reads it, or null when no tab holds it or it can't be read. */
+export const readRunner = (path: string = FILES.RUNNER): RunnerLock | null => {
   try {
-    const data: unknown = JSON.parse(readFileSync(path, 'utf-8'));
-    if (!isRunnerFile(data)) {
-      return null;
-    }
-    const { place: _place, ...lock } = data;
-    const place = placeOf(Reflect.get(data, 'place'));
-    return place ? { ...lock, place } : lock;
+    return parseLock(readFileSync(path, 'utf-8'));
   } catch {
     return null;
   }
 };
 
-/** The runner's tab in cmux, where the sidebar's buttons type; null when no runner holds the lock from a cmux tab. */
-export const runnerTab = (runner: RunnerFile | null): SessionPlace | null => {
+/** The runner's tab in cmux, the home card's place; null when no runner holds the lock from a cmux tab. */
+export const runnerTab = (runner: RunnerLock | null): SessionPlace | null => {
   const cmux = runner?.place?.cmux;
   return cmux ? { adapter: 'cmux', surfaceId: cmux.surfaceId, workspaceId: cmux.workspaceId } : null;
 };
 
 /** Whether a runner's beat is fresh enough that it is still there. */
-export const runnerLive = (runner: RunnerFile | null, now: Date): boolean =>
+export const runnerLive = (runner: RunnerLock | null, now: Date): boolean =>
   runner !== null && isLive(runner, now.getTime());
 
 /** The runner as a tick at `tickedAt` judges its lock: live while the beat was within `LIVE_MS` of the tick. */
-export const viewRunner = (runner: RunnerFile | null, tickedAt: string): HeartbeatView['runner'] =>
+export const viewRunner = (runner: RunnerLock | null, tickedAt: string): HeartbeatView['runner'] =>
   runner
     ? { title: runner.title, session: runner.session, beatAt: runner.beatAt, live: runnerLive(runner, new Date(tickedAt)) }
     : null;

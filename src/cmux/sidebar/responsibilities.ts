@@ -97,23 +97,6 @@ const card = ({ entry, item }: Placed) => {
   );
 };
 
-const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
-
-// What the shelf's lead card says of a heartbeat that isn't live, from the view's health at the entry's write.
-export const healthWords = (entry: HomeEntry, health: Exclude<ShownHealth, 'live'>): string => {
-  const { stoppedAt, waiting } = entry.heartbeatState;
-  if (health === 'no-runner') {
-    const what = waiting.length === 0 ? 'work that needs a model waits' : `${plural(waiting.length, 'job')} wait${waiting.length === 1 ? 's' : ''}`;
-    return `⏸ No runner: ${entry.name}’s heartbeat ticks, but ${what} for a Claude Code tab to run ${waiting.length > 1 ? 'them' : 'it'}.`;
-  }
-  if (health === 'stopped') {
-    return `💔 ${entry.name}’s heartbeat stopped${stoppedAt ? ` at ${sentAt(stoppedAt)}` : ''}, so none of these run on their own.`;
-  }
-  if (health === 'gone') {
-    return `💔 ${entry.name}’s heartbeat tab is gone, so none of these run on their own.`;
-  }
-  return `${entry.name}’s heartbeat isn’t running, so none of these run on their own.`;
-};
 
 // A live heartbeat's one line, as the runner tab's band words it: what runs and for how long, then what comes next.
 export const liveLine = (entry: HomeEntry): string =>

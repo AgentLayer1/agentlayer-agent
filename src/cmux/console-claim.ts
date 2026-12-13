@@ -36,7 +36,8 @@ export const consolePlace = (): ConsolePlace | null => {
 
 /**
  * Claims the home's console for this process, atomically: the file is created only when there is none, and a claim
- * whose owner is gone is cleared once. Returns the live owner's pid when another console holds it.
+ * whose owner is gone is taken over (two consoles racing for one can both take it; the sidebar follows the last
+ * written). Returns the live owner's pid when another console holds it.
  */
 export const claimConsole = (place: ConsolePlace, pid: number = process.pid): number | null => {
   mkdirSync(dirname(FILES.CONSOLE), { recursive: true });

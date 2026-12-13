@@ -31,9 +31,6 @@ export const DOT: Readonly<Record<Group, string>> = {
   invalid: '!'
 };
 
-/** The lanes where a job runs on its own: the dashboard's Now, the sidebar's whole list with paused. */
-export const RUNNING_LANES: readonly Group[] = [GROUP.needsYou, GROUP.error, GROUP.waiting, GROUP.running, GROUP.active, GROUP.pilot];
-
 /**
  * Where a job stands, the only groups a surface shows: what needs the operator, what's on, what's off. The lane underneath
  * stays the code's, and says the rest on the job's own row (`LANE_DETAIL`).

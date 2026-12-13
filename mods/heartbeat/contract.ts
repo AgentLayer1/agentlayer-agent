@@ -16,12 +16,6 @@ export const TICK_STALE_MS = TICK_MAX_MS + 2 * MINUTE_MS;
  */
 export const DEFAULT_EVERY_MINUTES = 55;
 
-/**
- * The word a cmux sidebar button ends the command it types with. A command found at the end of a prompt runs only with
- * it, so prose that happens to end in one reaches the model; a command typed on its own takes it and ignores it.
- */
-export const SIDEBAR_MARK = '--from=cmux';
-
 export const SHELL = { none: 'none', declared: 'declared', engine: 'engine' } as const satisfies Record<string, Shell>;
 
 export interface RunnerPlace {

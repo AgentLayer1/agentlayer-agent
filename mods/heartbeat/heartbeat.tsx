@@ -3,18 +3,7 @@ import type { EngineInterface, On } from 'claude-code';
 
 import { HEARTBEAT_FEATURE } from '../shared/catalog';
 import { errorText } from '../shared/cli';
-import {
-  HEARTBEAT_AT_END,
-  MESSAGE_AT_END,
-  MESSAGE_CHOICES,
-  decisionInDraft,
-  heartbeatInDraft,
-  noticeText,
-  notesSent,
-  parseDecision,
-  unmarked,
-  type Decision
-} from './beat';
+import { MESSAGE_CHOICES, noticeText, notesSent, parseDecision, type Decision } from './beat';
 import { runCli } from './host';
 import { TAB_EMPTY, bandText, parseAsk, parseView, type HeartbeatAsk, type JobVerb } from './contract';
 import { isHeartbeatType, isResponsibilityType, registerGuard } from './guard';
@@ -37,14 +26,6 @@ async function said($: EngineInterface, args: readonly string[]): Promise<string
 // A message is a proposal or a note; the CLI finds which by its id.
 async function decide($: EngineInterface, { choice, id, workspace }: Decision): Promise<string> {
   return said($, ['messages', 'decide', choice, id, ...(workspace ? [`--workspace=${workspace}`] : [])]);
-}
-
-// A decision's answer in place of the prompt it ended, with the draft typed before it put back in the box.
-function dropped($: EngineInterface, text: string, draft: string): { drop: string } {
-  if (draft) {
-    $.clock.after(0, () => void $.prompt.fill({ text: draft, mode: 'replace' }));
-  }
-  return { drop: text };
 }
 
 // `/heartbeat now` and `/heartbeat scout` are events in the inbox, so they work from any tab; the runner's own takes
@@ -87,7 +68,7 @@ async function heartbeat($: EngineInterface, ask: HeartbeatAsk): Promise<string>
 
 async function heartbeatCommand($: EngineInterface, args: string): Promise<string> {
   await restore($);
-  const text = await heartbeat($, parseAsk(unmarked(args)));
+  const text = await heartbeat($, parseAsk(args));
   await ensurePulse($);
   return text;
 }
@@ -110,7 +91,7 @@ export const registerHeartbeat = (on: On): void => {
   });
 
   // A /clear or a /resume keeps this process, and with it the lock; only leaving gives it up. The bound on this hook is
-  // too short for a tick, so the next tick anywhere records this tab's runs as stopped.
+  // too short for a tick, so the next tick anywhere records this tab's runs as interrupted.
   on('session.end', { reason: ['prompt_input_exit', 'logout', 'other', 'unload'] }, async ($, e, next) => {
     if ((await roleOf($)) === 'runner') {
       await removeLock($).catch(() => undefined);
@@ -175,18 +156,5 @@ export const registerHeartbeat = (on: On): void => {
         {below}
       </Box>
     );
-  });
-
-  // A sidebar click can land after a half-written prompt; the decision it marked runs, the prompt never reaches the
-  // model, and the draft goes back in the box.
-  on('prompt.submit', { text: MESSAGE_AT_END }, async ($, e, next) => {
-    const found = e.command ? null : decisionInDraft(e.text);
-    return found ? dropped($, await decide($, found), found.draft) : next(e);
-  });
-
-  // The same for a job's Run now, Pause or Resume: the command runs and the draft goes back.
-  on('prompt.submit', { text: HEARTBEAT_AT_END }, async ($, e, next) => {
-    const found = e.command ? null : heartbeatInDraft(e.text);
-    return found ? dropped($, await heartbeatCommand($, found.args), found.draft) : next(e);
   });
 };

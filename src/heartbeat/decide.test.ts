@@ -450,6 +450,14 @@ describe('the runner and lost runs', () => {
     expect(late.effects.some((item) => item.kind === 'result')).toBe(true);
   });
 
+  test("an agent's answer that reads like an interruption is still its own failure, and an interruption counts no run", () => {
+    const book = bookWith({ 'my-prs': { run: runOf('my-prs') } }, { wokeAt: at(-1) });
+    const posing = decide(input({ agreements: [JOB], book, seen: { ...SEEN, ended: [{ agentId: 'agent-my-prs', reason: 'answer', answer: LOST.runner }] } }));
+    expect(jobOf(posing.book, 'my-prs').lastOutcome).toBe('error');
+    const cut = decide(input({ agreements: [JOB], book, runner: { ...RUNNER, live: false }, seen: undefined }));
+    expect(jobOf(cut.book, 'my-prs').runsToday).toBe(jobOf(book, 'my-prs').runsToday);
+  });
+
   test('an attached run loses its prompt and keeps its agent', () => {
     const book = bookWith(
       { 'my-prs': { run: runOf('my-prs', { agentId: undefined, prompt: 'Do it.' }) } },
@@ -691,18 +699,15 @@ describe('fixes', () => {
     expect(jobOf(minuteOn.book, 'my-prs').run?.id, 'a minute into settling').toBe('my-prs-run');
   });
 
-  test("off ends every run its runner holds, attached or not, so the heartbeat reads off, not runnerless", () => {
+  test("off ends every run its runner holds, attached or not, once and interrupted, so the heartbeat reads off, not runnerless", () => {
     const book = bookWith({ 'my-prs': { run: runOf('my-prs', { agentId: undefined }) }, reviews: { run: runOf('reviews') } }, { wokeAt: at(-1) });
-    const seen: Seen = {
-      ...SEEN,
-      off: true,
-      agents: ['agent-reviews'],
-      ended: [{ agentId: 'agent-reviews', reason: 'off', answer: 'error: the heartbeat was turned off' }]
-    };
+    const seen: Seen = { ...SEEN, off: true, agents: ['agent-reviews'] };
     const off = decide(input({ agreements: [JOB, OTHER], book, seen }));
-    expect(['my-prs', 'reviews'].map((name) => [jobOf(off.book, name).run, jobOf(off.book, name).history.map((record) => record.line)])).toEqual([
-      [undefined, ['the heartbeat was turned off']],
-      [undefined, ['the heartbeat was turned off']]
+    expect(
+      ['my-prs', 'reviews'].map((name) => [jobOf(off.book, name).run, jobOf(off.book, name).history.map((record) => [record.outcome, record.line])])
+    ).toEqual([
+      [undefined, [['interrupted', 'the heartbeat was turned off']]],
+      [undefined, [['interrupted', 'the heartbeat was turned off']]]
     ]);
     const view = buildView({ tickedAt: at(0), book: off.book, cards: [], runner: null, needsRunner: () => true, day: '2026-12-10', refreshedAt: '', notesSent: 0, inbox: { waiting: 0, rejected: 0 }, reportsRoot: '/reports' });
     expect(healthOf(view, new Date(at(1)))).toBe(HEALTH.off);

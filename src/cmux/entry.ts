@@ -1,6 +1,6 @@
 import { extname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readRunner, readView, runnerTab, type HeartbeatView, type RunnerFile } from '@/heartbeat/view';
+import { readRunner, readView, runnerTab, type HeartbeatView } from '@/heartbeat/view';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
@@ -10,11 +10,12 @@ import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
-import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf } from '../../mods/heartbeat/contract';
+import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf, type RunnerLock } from '../../mods/heartbeat/contract';
 import { GROUP } from '../../mods/shared/lanes';
 import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
 import { readActivity } from '@/shared/activity';
-import { CLI_PATH, cliFor, pluginName, shellQuoted } from '@/shared/naming';
+import { CLI_PATH, cliFor, pluginName } from '@/shared/naming';
+import { shellQuoted } from '@/shared/shell-quote';
 import { nameHue } from '@/shared/html';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
@@ -72,7 +73,7 @@ const reportItem = (home: string, report: WorkReport): ReportItem => {
 export interface HomeState {
   proposals: ProposalLedger;
   notes: NoteLedger;
-  heartbeat: RunnerFile | null;
+  heartbeat: RunnerLock | null;
   view: HeartbeatView | null;
   recent: RecentFile[];
   responsibilities: ResponsibilityCard[];
@@ -139,18 +140,19 @@ const recentItems = (home: string, work: Work, files: readonly RecentFile[]): Re
   });
 };
 
-// The runner's cmux tab, where the sidebar's buttons type; null when no runner holds the lock from a cmux tab.
-const heartbeatPlace = (heartbeat: RunnerFile | null): HeartbeatPlace | null => {
+// The runner's cmux tab, the home card's place; null when no runner holds the lock from a cmux tab.
+const heartbeatPlace = (heartbeat: RunnerLock | null): HeartbeatPlace | null => {
   const place = runnerTab(heartbeat);
   return place ? { surfaceId: place.surfaceId, workspaceId: place.workspaceId } : null;
 };
 
 // The view's health at the write, and what it says runs, waits and comes next: none of it moves with each tick.
-const heartbeatStateOf = (view: HeartbeatView | null, runner: RunnerFile | null, now: Date): HeartbeatState => {
+const heartbeatStateOf = (view: HeartbeatView | null, runner: RunnerLock | null, now: Date): HeartbeatState => {
   const health = healthOf(view, now);
   return {
     health,
     stoppedAt: health === HEALTH.stopped && view ? view.tickedAt : '',
+    beatAt: runner?.beatAt ?? '',
     running: (view?.running ?? []).map(({ job, startedAt, deadlineAt }) => ({ job, startedAt, deadlineAt })),
     waiting: [...(view?.waiting ?? [])],
     next: (view?.next ?? []).map(({ job, at }) => ({ job, at })),

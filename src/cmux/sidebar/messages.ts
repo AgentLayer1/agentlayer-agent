@@ -1,5 +1,6 @@
 import type { CardBadge, HostSection, SectionCard } from 'cmux-custom-manager/sections';
 import { isShown } from '../../messages/choices';
+import { shellQuoted } from '../../shared/shell-quote';
 import { SCHEMA, type HomeEntry, type NoteItem, type ProposalItem } from './data';
 import { clock, dayTitle } from './days';
 import { isoDay } from './due';
@@ -126,8 +127,6 @@ const OPENING_MS = 3_000;
 // How long a card keeps showing what its last action came to.
 const RESULT_MS = 10 * 60_000;
 
-// A line for the shell, single-quoted whole, so nothing in it is read as anything but text.
-const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
 /**
  * Opens the home's console, the tap's line its first: a pane split below the runner's tab while it's live, else a tab in
@@ -139,7 +138,7 @@ const openConsole = (entry: HomeEntry, line: string): boolean => {
   if (!command) {
     return false;
   }
-  const initial = `${command} --run=${quoted(line)}`;
+  const initial = `${command} --run=${shellQuoted(line)}`;
   const runner = heartbeatRoute(entry.heartbeat);
   if (runner) {
     cmux('surface.split', { surface_id: runner.surfaceId, direction: 'down', initial_command: initial, focus: false });

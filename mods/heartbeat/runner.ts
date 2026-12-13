@@ -39,8 +39,6 @@ type Role = (typeof ROLE)[keyof typeof ROLE];
 
 // The pulse restarts once its last beat is this old: one dropped period, and a minute's grace.
 const STALL_MS = 2 * MINUTE_MS;
-const OFF_LINE = 'error: the heartbeat was turned off';
-const OFF_REASON = 'off';
 
 interface Kept {
   tab: RunnerTab;
@@ -197,7 +195,7 @@ function refusal(name: string, lock: RunnerLock, now: number, root: string): str
   const dayOf = (at: string | number): string => new Date(at).toLocaleDateString('en-GB', { timeZone, day: 'numeric', month: 'short' });
   // A runner tab lives for days, so one started before today says which day.
   const started = `${dayOf(lock.since) === dayOf(now) ? '' : `${dayOf(lock.since)} `}${clockOf(lock.since, timeZone)}`;
-  const find = lock.place?.cmux ? " In cmux, tap Live in the sidebar's HEARTBEATS title to go to its tab." : '';
+  const find = lock.place?.cmux ? " In cmux, tap the home card at the top of the sidebar's INBOX to go to its tab." : '';
   return [
     `${name}'s runner is another session, *${lock.title}*, started ${started}, last beat ${seconds}s ago.${find}`,
     `To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go ${LIVE_MS / MINUTE_MS} minutes after its last beat.`,
@@ -254,15 +252,16 @@ export async function acquire($: EngineInterface, every: number | undefined): Pr
   }
   await becomeRunner($, written.version, lock);
   const replaced = found?.lock && !ours ? ` It took over from *${found.lock.title}*, whose beat had stopped.` : '';
-  return welcome(name, lock.every, replaced, dashboardLink(root));
+  return welcome(name, lock.every, replaced, lock.place?.cmux !== undefined, dashboardLink(root));
 }
 
-// What a tab that just became the runner says: that it's the home now, what to try here, and how to stop.
-const welcome = (name: string, every: number, replaced: string, link: string): string =>
+// What a tab that just became the runner says: that it's the home now, what to try here, and how to stop; the sidebar
+// only in cmux.
+const welcome = (name: string, every: number, replaced: string, inCmux: boolean, link: string): string =>
   [
     `🏠 **This tab is ${name}'s home now.** It runs ${name}'s heartbeat (a tick every minute, model work at most every ${every}m while you're around) and watches over your other sessions. Come back here any time.${replaced}`,
     'Try: *which session needs me?* · *ask my sessions for a status* · *update my PRs with main* · *what needs me today?*',
-    `In cmux, the home card at the top of the sidebar's INBOX brings you back here, and its buttons show what they did in a small console below this tab. To stop, run /heartbeat off or close this tab. ${link}`
+    `${inCmux ? "The home card at the top of the sidebar's INBOX brings you back here, and its buttons show what they did in a small console below this tab. " : ''}To stop, run /heartbeat off or close this tab. ${link}`
   ].join('\n\n');
 
 function stopTimers(): void {
@@ -622,24 +621,17 @@ export async function ensurePulse($: EngineInterface): Promise<void> {
   await restartPulse($);
 }
 
-// The rest of `/heartbeat off`, after the beat and tick in flight: the last tick ends every run this tab holds, attached
-// or not, as turned off and marks the heartbeat off; then the lock goes. Its line says how that went.
+// The rest of `/heartbeat off`, after the beat and tick in flight: the last tick marks the heartbeat off, and the CLI
+// ends every run this tab holds, attached or not; then the lock goes. Its line says how that went.
 async function turnOff($: EngineInterface, root: string): Promise<string> {
   const { tab: state } = await keptNow($);
   const agents = (state.answer?.runs ?? []).flatMap((run) => (run.agentId ? [run.agentId] : []));
-  await changeTab($, (current) => ({
-    ...current,
-    role: ROLE.none,
-    ends: [
-      ...current.ends,
-      ...agents.filter((agentId) => !current.ends.some((item) => item.agentId === agentId)).map((agentId) => ({ agentId, reason: OFF_REASON, answer: OFF_LINE }))
-    ]
-  }));
+  await changeTab($, (current) => ({ ...current, role: ROLE.none }));
   await changeGuard($, (current) => endedIn(current, agents));
   const last = await tickNow($, await $.clock.now(), true);
   const removed = await removeLock($);
   await setRole($, ROLE.none);
-  const runs = last ? 'its runs were recorded as stopped' : "its last tick failed, so the next tick records its runs as lost";
+  const runs = last ? 'its runs were recorded as interrupted' : "its last tick failed, so the next tick records its runs as interrupted";
   const lock = removed ? '' : " The runner lock had changed since this tab's last beat, so it was left in place.";
   return `The heartbeat's runner is off; ${runs}. Cron, if set up, keeps ticking.${lock} ${dashboardLink(root)}`;
 }

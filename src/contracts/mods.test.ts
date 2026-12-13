@@ -14,9 +14,8 @@ import { TASK_REF } from '@/tasks/prefix';
 import { MAY_HOLD_ID, linkTaskIds } from '../../mods/tasks/link';
 import { showsInRecent } from '../../mods/sidebar/paths';
 import { MESSAGE_CHOICES as MOD_CHOICES } from '../../mods/heartbeat/beat';
-import { parseAnswer, parseEvery, parseLock, parseView, RUN_KINDS } from '../../mods/heartbeat/contract';
+import { parseAnswer, parseEvery, parseView, RUN_KINDS } from '../../mods/heartbeat/contract';
 import { KINDS } from '@/responsibilities/kinds';
-import { readRunner } from '@/heartbeat/view';
 import { MESSAGE_CHOICES } from '@/messages/choices';
 import { readRecentFiles } from '@/cmux/recent';
 
@@ -132,7 +131,7 @@ test("/message takes exactly the choices messages decide does, so the sidebar's 
 });
 
 // A home on the new layout with one agreement job due and the runner lock as the mod writes it, so a tick answers it a run.
-const tickedHome = (): { home: string; lock: string } => {
+const tickedHome = (): string => {
   const home = mkdtempSync(join(tmpdir(), 'mods-contract-'));
   const minutesAgo = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
   const lock = `${JSON.stringify({
@@ -175,11 +174,11 @@ const tickedHome = (): { home: string; lock: string } => {
     mkdirSync(dirname(join(home, rel)), { recursive: true });
     writeFileSync(join(home, rel), content);
   });
-  return { home, lock };
+  return home;
 };
 
-test("the heartbeat mod reads the CLI's own tick answer, view and runner lock, so a field renamed on either side fails here", async () => {
-  const { home, lock } = tickedHome();
+test("the heartbeat mod reads the CLI's own tick answer and view, so a field renamed on either side fails here", async () => {
+  const home = tickedHome();
   try {
     const proc = Bun.spawn([process.execPath, resolve(PLUGIN_SOURCE_ROOT, 'src', 'cli.ts'), 'heartbeat', 'tick'], {
       cwd: home,
@@ -208,7 +207,6 @@ test("the heartbeat mod reads the CLI's own tick answer, view and runner lock, s
       next: view.next,
       needsYou: view.jobs['needs-you'].length
     });
-    expect(readRunner(join(home, RUNTIME_DIR, 'live', 'heartbeat', 'runner.json')), 'the lock the mod writes').toEqual(parseLock(lock));
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

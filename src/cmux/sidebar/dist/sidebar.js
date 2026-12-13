@@ -442,7 +442,6 @@ var GROUP = {
   invalid: "invalid"
 };
 var LANE_ORDER = Object.values(GROUP);
-var RUNNING_LANES = [GROUP.needsYou, GROUP.error, GROUP.waiting, GROUP.running, GROUP.active, GROUP.pilot];
 var STANDING_LABEL = { "needs-you": "Needs you", on: "On", off: "Off" };
 var STANDING_OF = {
   "needs-you": "needs-you",
@@ -483,6 +482,9 @@ var LANE_TONE = {
 
 // src/messages/choices.ts
 var isShown = (laterUntil, nowMs) => laterUntil === "" || Date.parse(laterUntil) <= nowMs;
+
+// src/shared/shell-quote.ts
+var shellQuoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 
 // src/work/due.ts
 var DAY_MS = 86400000;
@@ -913,13 +915,12 @@ var lookOf2 = (message) => {
 var opening = new Map;
 var OPENING_MS = 3000;
 var RESULT_MS = 10 * 60000;
-var quoted = (text) => `'${text.replaceAll("'", "'\\''")}'`;
 var openConsole = (entry, line) => {
   const command = entry.consoleCommand;
   if (!command) {
     return false;
   }
-  const initial = `${command} --run=${quoted(line)}`;
+  const initial = `${command} --run=${shellQuoted(line)}`;
   const runner = heartbeatRoute(entry.heartbeat);
   if (runner) {
     cmux("surface.split", { surface_id: runner.surfaceId, direction: "down", initial_command: initial, focus: false });
@@ -1061,21 +1062,6 @@ var card2 = ({ entry, item }) => {
     ...actions(entry, item, color)
   ]), color);
 };
-var plural = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
-var healthWords = (entry, health) => {
-  const { stoppedAt, waiting } = entry.heartbeatState;
-  if (health === "no-runner") {
-    const what = waiting.length === 0 ? "work that needs a model waits" : `${plural(waiting.length, "job")} wait${waiting.length === 1 ? "s" : ""}`;
-    return `⏸ No runner: ${entry.name}’s heartbeat ticks, but ${what} for a Claude Code tab to run ${waiting.length > 1 ? "them" : "it"}.`;
-  }
-  if (health === "stopped") {
-    return `\uD83D\uDC94 ${entry.name}’s heartbeat stopped${stoppedAt ? ` at ${sentAt(stoppedAt)}` : ""}, so none of these run on their own.`;
-  }
-  if (health === "gone") {
-    return `\uD83D\uDC94 ${entry.name}’s heartbeat tab is gone, so none of these run on their own.`;
-  }
-  return `${entry.name}’s heartbeat isn’t running, so none of these run on their own.`;
-};
 var liveLine = (entry) => liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt).join(" · ");
 var isOff = (item) => STANDING_OF[item.group] === "off";
 var HEALTH_LOOK = {
@@ -1141,13 +1127,32 @@ var lookOf3 = (entry) => {
   const look = HEALTH_LOOK[health];
   return { word: look.word, color: TONE_COLOR[look.tone] };
 };
+var plural = (count, one) => `${count} ${one}${count === 1 ? "" : "s"}`;
+var takeOverAt = (entry) => {
+  const beat = entry.heartbeatState.beatAt;
+  const at = beat && shownHealth(entry) === "gone" ? Date.parse(beat) + LIVE_MS : 0;
+  return at > nowMs() ? new Date(at).toISOString() : null;
+};
+var notLiveWords = (entry, health) => {
+  const { stoppedAt, waiting } = entry.heartbeatState;
+  if (health === HEALTH.noRunner) {
+    const what = waiting.length === 0 ? "work that needs a model waits" : `${plural(waiting.length, "job")} wait${waiting.length === 1 ? "s" : ""}`;
+    return `⏸ No runner: ${entry.name}’s heartbeat ticks, but ${what} for a Claude Code tab to run ${waiting.length > 1 ? "them" : "it"}.`;
+  }
+  const held = takeOverAt(entry);
+  if (held) {
+    return `\uD83D\uDC94 ${entry.name}’s heartbeat tab is gone; a new one can take over at ${sentAt(held)}.`;
+  }
+  const what = health === HEALTH.stopped ? `stopped${stoppedAt ? ` at ${sentAt(stoppedAt)}` : ""}` : "tab is gone";
+  return `\uD83D\uDC94 ${entry.name}’s heartbeat ${what}, so its jobs don’t run on their own.`;
+};
 var statusLine = (entry) => {
   const health = shownHealth(entry);
   if (health === HEALTH.off) {
     return `No home yet: start the heartbeat and its tab becomes ${entry.name}’s home, where its jobs run.`;
   }
   if (health !== HEALTH.live) {
-    return healthWords(entry, health);
+    return notLiveWords(entry, health);
   }
   const waiting = needsYou(entry);
   return [liveLine(entry) || "nothing running", ...waiting > 0 ? [`${waiting} for you`] : []].join(" · ");
@@ -1172,7 +1177,7 @@ var homeCard = (entry) => {
     ForEach({
       items: () => {
         const health = shownHealth(entry());
-        return health === HEALTH.live ? [] : [health === HEALTH.off ? START : RESTART];
+        return health === HEALTH.live || takeOverAt(entry()) ? [] : [health === HEALTH.off ? START : RESTART];
       },
       key: (offer) => offer.label
     }, (offer) => buttonRow([choiceButton(offer().label, () => openSession(entry(), "/heartbeat", {}, "selected"), offer().color)]))

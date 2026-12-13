@@ -47,6 +47,8 @@ export interface FakeMachine {
   compilePending: { sessions: number; feedback: number; inbox: number };
   taskScan: { overdue: number; stale: number; dueSoon: number };
   brainStale: number;
+  /** Environment variables a test sets or clears; any other reads as the user's home folder. */
+  env: Record<string, string | undefined>;
   store: Map<string, unknown>;
   argv: string[][];
   cwd: (string | undefined)[];
@@ -124,6 +126,7 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   compilePending: { sessions: 3, feedback: 1, inbox: 0 },
   taskScan: { overdue: 7, stale: 12, dueSoon: 2 },
   brainStale: 12,
+  env: {},
   store: new Map(),
   argv: [],
   cwd: [],
@@ -275,7 +278,7 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     delete host.versions[path];
     return { value: e.ifVersion === undefined ? undefined : { isDeleted: true, version: 0 } };
   });
-  on('env.get', () => ({ value: USER_HOME }));
+  on('env.get', (_$, e) => ({ value: e.name in host.env ? host.env[e.name] : USER_HOME }));
   on('settings.read', () => ({ value: { permissions: { additionalDirectories: [CODE, '~/granted'] } } }));
   on('process.run', async (_$, e) => {
     host.argv.push([...e.argv]);

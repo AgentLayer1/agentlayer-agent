@@ -5,7 +5,7 @@
  * groups and workspaces both come from AGENTS, so the two sides of a screenshot tell one story.
  */
 import { join } from 'node:path';
-import type { RunnerFile } from '@/heartbeat/view';
+import type { RunnerLock } from '../../../mods/heartbeat/contract';
 import type { ProposalLedger } from '@/proposals/ledger';
 import type { HomeState } from '../entry';
 import { parseGoals } from '@/work/goals';
@@ -464,7 +464,7 @@ const SHOWCASE_OPPI_LEDGER: ProposalLedger = {
   ]
 };
 
-const SHOWCASE_OPPI_HEARTBEAT: RunnerFile = {
+const SHOWCASE_OPPI_HEARTBEAT: RunnerLock = {
   token: 'oppi-heartbeat',
   session: 'oppi-heartbeat-session',
   title: 'oppi-heartbeat',
@@ -507,7 +507,7 @@ const SHOWCASE_NOVA_LEDGER: ProposalLedger = {
   ]
 };
 
-const SHOWCASE_NOVA_HEARTBEAT: RunnerFile = {
+const SHOWCASE_NOVA_HEARTBEAT: RunnerLock = {
   token: 'nova-heartbeat',
   session: 'nova-heartbeat-session',
   title: 'nova-heartbeat',

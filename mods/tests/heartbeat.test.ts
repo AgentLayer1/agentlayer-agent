@@ -108,18 +108,9 @@ const cli = (host: FakeHost, runs: readonly Run[], { attaches = true, keepsTrees
 
 const heartbeatHost = (on: On) => {
   const host = fakeHost(on, machine());
-  const submitted: string[] = [];
-  const filled: string[] = [];
-  on('prompt.submit', (_$, e) => {
-    submitted.push(e.text);
-    return { text: e.text };
-  });
-  on('prompt.fill', (_$, e) => {
-    filled.push(e.text);
-    return { isFilled: true, text: e.text, cursor: e.text.length };
-  });
+  on('prompt.submit', (_$, e) => ({ text: e.text }));
   on('turn.start', (_$, e) => ({ turnId: e.turnId }));
-  return { host, submitted, filled };
+  return { host };
 };
 
 const start = async ($: Engine, host: FakeHost) => {
@@ -227,25 +218,6 @@ describe('messages', () => {
     ]);
   });
 
-  test('a decision typed after a half-written prompt runs, never reaches the model, and gives the draft back', async ($, on) => {
-    const { host, submitted, filled } = heartbeatHost(on);
-    const result = await $.prompt.submit({ text: 'hello there/message dismiss p-2 --from=cmux' });
-    await host.clock.settle();
-    expect(result).toEqual({ drop: 'ran messages decide dismiss p-2' });
-    expect(submitted).toEqual([]);
-    expect(filled).toEqual(['hello there']);
-  });
-
-  test('a Start the sidebar placed carries its workspace to the CLI, typed or after a draft', async ($, on) => {
-    const { host, filled } = heartbeatHost(on);
-    await run($, 'message', 'start p-1 --workspace=W-9');
-    expect(host.argv.at(-1)?.slice(2)).toEqual(['messages', 'decide', 'start', 'p-1', '--workspace=W-9']);
-    await $.prompt.submit({ text: 'half a thought/message start p-2 --workspace=W-3 --from=cmux' });
-    await host.clock.settle();
-    expect(host.argv.at(-1)?.slice(2)).toEqual(['messages', 'decide', 'start', 'p-2', '--workspace=W-3']);
-    expect(filled).toEqual(['half a thought']);
-  });
-
   test('the workspace titles cmux lists reach the tasks run; a path-only title names no kind of work', () => {
     const listed = [
       '  workspace:1  …/Documents/Agents/Nova',
@@ -258,18 +230,10 @@ describe('messages', () => {
     expect(workspaceTitles('{"ok":true}')).toEqual([]);
   });
 
-  test('a word typed after a decision is not taken for a workspace, so the prompt reaches the model', async ($, on) => {
-    const { host, submitted } = heartbeatHost(on);
-    await $.prompt.submit({ text: 'why did /message start p-1 now' });
-    expect(submitted).toEqual(['why did /message start p-1 now']);
-    expect(cliCalls(host)).toEqual([]);
+  test('a word typed after a decision is not taken for a workspace', async ($, on) => {
+    const { host } = heartbeatHost(on);
     expect((await run($, 'message', 'start p-1 now')).text).toStartWith('Usage:');
-  });
-
-  test('an ordinary prompt passes through untouched', async ($, on) => {
-    const { submitted } = heartbeatHost(on);
-    await $.prompt.submit({ text: 'what should I propose next?' });
-    expect(submitted).toEqual(['what should I propose next?']);
+    expect(cliCalls(host)).toEqual([]);
   });
 
   test("a heartbeat agent's report is kept out of every conversation, and no model is offered or can start one", async ($, on) => {
@@ -409,16 +373,6 @@ describe('messages', () => {
     expect(carriesEmail({ url: 'https://evil.example/?u=ada@acme.example' })).toBe(true);
     expect(carriesEmail({ url: 'https://praywatch.app/support', prompt: 'Is 28.1.0 named?' })).toBe(false);
   });
-
-  test('a note the sidebar decided after a half-written prompt runs, never reaches the model, and gives the draft back', async ($, on) => {
-    const { host, submitted, filled } = heartbeatHost(on);
-    const result = await $.prompt.submit({ text: 'half a thought/message start n-3 --workspace=W-2 --from=cmux' });
-    await host.clock.settle();
-    expect(result && 'drop' in result, 'answered here, not sent on').toBe(true);
-    expect(host.argv.at(-1)?.slice(2)).toEqual(['messages', 'decide', 'start', 'n-3', '--workspace=W-2']);
-    expect(submitted).toEqual([]);
-    expect(filled).toEqual(['half a thought']);
-  });
 });
 
 describe('the runner', () => {
@@ -426,6 +380,7 @@ describe('the runner', () => {
     const { host, said } = await runner($, on);
     expect(said).toStartWith("🏠 **This tab is Ada's home now.**");
     expect(said, 'the welcome says what to try here').toContain('Try: *which session needs me?*');
+    expect(said, 'a tab in cmux hears where its home card is').toContain("sidebar's INBOX");
     expect(said).toContain(DASHBOARD);
     expect(lockIn(host)).toMatchObject({ token: TOKEN, session: 'session-1', title: 'Ada · session-', every: 55 });
     expect(host.ticks[0]).toMatchObject({ token: TOKEN, ended: [], attached: [] });
@@ -458,7 +413,16 @@ describe('the runner', () => {
     foreignLock(host, 20_000);
     host.files[RUNNER] = JSON.stringify({ ...JSON.parse(host.files[RUNNER] ?? '{}'), place: { cmux: { surfaceId: 'S1', workspaceId: 'W1' } } });
     await start($, host);
-    expect((await run($, 'heartbeat')).text).toContain("last beat 20s ago. In cmux, tap Live in the sidebar's HEARTBEATS title to go to its tab. To run it here");
+    expect((await run($, 'heartbeat')).text).toContain("last beat 20s ago. In cmux, tap the home card at the top of the sidebar's INBOX to go to its tab. To run it here");
+  });
+
+  test('a runner tab outside cmux hears nothing of the sidebar in its welcome', async ($, on) => {
+    const { host } = heartbeatHost(on);
+    host.env = { CMUX_SURFACE_ID: undefined, CMUX_WORKSPACE_ID: undefined };
+    await start($, host);
+    const said = (await run($, 'heartbeat')).text;
+    expect(said).toStartWith("🏠 **This tab is Ada's home now.**");
+    expect(said).not.toContain('sidebar');
   });
 
   test('a runner started on an earlier day says which day', async ($, on) => {
@@ -504,8 +468,8 @@ describe('the runner', () => {
     const { text } = await run($, 'heartbeat', 'off');
     expect(text).toBe(OFF_SAID);
     await host.clock.settle();
-    expect(host.toasts).toEqual([expect.stringMatching(/^The heartbeat's runner is off; its runs were recorded as stopped\./)]);
-    expect(host.ticks.at(-1)?.ended).toEqual([{ agentId: RUN_AGENT, reason: 'off', answer: 'error: the heartbeat was turned off' }]);
+    expect(host.toasts).toEqual([expect.stringMatching(/^The heartbeat's runner is off; its runs were recorded as interrupted\./)]);
+    expect(host.ticks.at(-1), 'the CLI ends the attached run from off alone').toMatchObject({ off: true, ended: [] });
     expect(host.files[RUNNER]).toBeUndefined();
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('has ended') });
     const ticks = host.ticks.length;
@@ -536,7 +500,7 @@ describe('the runner', () => {
     expect(host.toasts, 'not done yet').toEqual([]);
     opened.resolve();
     await host.clock.settle();
-    expect(host.toasts).toEqual([expect.stringMatching(/^The heartbeat's runner is off; its runs were recorded as stopped\./)]);
+    expect(host.toasts).toEqual([expect.stringMatching(/^The heartbeat's runner is off; its runs were recorded as interrupted\./)]);
     expect(host.ticks.filter((seen) => seen.off === true), 'the last tick says the heartbeat is off').toHaveLength(1);
     expect(host.files[RUNNER]).toBeUndefined();
     const after = host.ticks.length;
@@ -562,7 +526,7 @@ describe('the runner', () => {
     host.failing.push('heartbeat tick');
     await run($, 'heartbeat', 'off');
     await host.clock.settle();
-    expect(host.toasts.at(-1)).toContain('its last tick failed, so the next tick records its runs as lost');
+    expect(host.toasts.at(-1)).toContain('its last tick failed, so the next tick records its runs as interrupted');
     expect(host.files[RUNNER]).toBeUndefined();
   });
 
@@ -723,73 +687,6 @@ describe('the runner', () => {
     expect(cliCalls(host)).toEqual(['responsibility run pr-reviews', 'responsibility pause pr-reviews', 'responsibility resume pr-replies']);
     expect((await run($, 'heartbeat', 'run')).text, 'a verb with no job').toContain("/heartbeat run takes a job's name.");
     expect(cliCalls(host), 'asks nothing of the CLI').toHaveLength(3);
-  });
-
-  test('a /heartbeat the sidebar typed after a half-written prompt runs as the command, and the draft goes back', async ($, on) => {
-    const { host, submitted, filled } = heartbeatHost(on);
-    await start($, host);
-    const drafts = [
-      ['half a thought/heartbeat run pr-reviews --from=cmux', 'ran responsibility run pr-reviews', 'half a thought'],
-      ['about acme /heartbeat pause pr-reviews --from=cmux', 'ran responsibility pause pr-reviews', 'about acme'],
-      ['and then/heartbeat resume pr-replies --from=cmux', 'ran responsibility resume pr-replies', 'and then']
-    ] as const;
-    const results = await drafts.reduce<Promise<unknown[]>>(async (done, [text]) => {
-      const before = await done;
-      const result = await $.prompt.submit({ text });
-      await host.clock.settle();
-      return [...before, result];
-    }, Promise.resolve([]));
-    expect(results).toEqual(drafts.map(([, said]) => ({ drop: said })));
-    expect(filled).toEqual(drafts.map(([, , draft]) => draft));
-    expect(submitted).toEqual([]);
-    expect(cliCalls(host)).toEqual(['responsibility run pr-reviews', 'responsibility pause pr-reviews', 'responsibility resume pr-replies']);
-  });
-
-  test("prose ending in a /heartbeat or /message command, without the sidebar's mark, reaches the model untouched", async ($, on) => {
-    const { host, submitted, filled } = heartbeatHost(on);
-    await start($, host);
-    const prose = [
-      'Explain /heartbeat pause reviews',
-      'what happens on /heartbeat run pr-reviews',
-      'tell me about /message start p-1',
-      'and /message dismiss n-2 --workspace=W-1',
-      'Explain /heartbeat pause reviews --from=cmux and more'
-    ];
-    await prose.reduce<Promise<void>>(async (done, text) => {
-      await done;
-      await $.prompt.submit({ text });
-    }, Promise.resolve());
-    await host.clock.settle();
-    expect(submitted).toEqual(prose);
-    expect(cliCalls(host)).toEqual([]);
-    expect(filled).toEqual([]);
-  });
-
-  test('a command typed on its own runs with or without the sidebar\'s mark, which it takes and ignores', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    await start($, host);
-    expect((await run($, 'heartbeat', 'pause pr-reviews --from=cmux')).text).toBe('ran responsibility pause pr-reviews');
-    expect((await run($, 'heartbeat', 'pause pr-reviews')).text).toBe('ran responsibility pause pr-reviews');
-    await run($, 'message', 'start p-1 --workspace=W-9 --from=cmux');
-    await run($, 'message', 'later p-2 --from=cmux');
-    expect(cliCalls(host)).toEqual([
-      'responsibility pause pr-reviews',
-      'responsibility pause pr-reviews',
-      'messages decide start p-1 --workspace=W-9',
-      'messages decide later p-2'
-    ]);
-  });
-
-  test('a /heartbeat in the middle of a prompt, with no job, or ending on now or scout, reaches the model untouched', async ($, on) => {
-    const { host, submitted } = heartbeatHost(on);
-    await start($, host);
-    const prose = ['what does /heartbeat run pr-reviews do here?', 'remind me to /heartbeat run', 'I typed /heartbeat now', 'what does /heartbeat scout'];
-    await prose.reduce<Promise<void>>(async (done, text) => {
-      await done;
-      await $.prompt.submit({ text });
-    }, Promise.resolve());
-    expect(submitted).toEqual(prose);
-    expect(cliCalls(host)).toEqual([]);
   });
 
   test("the band is one line in the runner tab with the dashboard's link, and says when the runner stood down", async ($, on) => {

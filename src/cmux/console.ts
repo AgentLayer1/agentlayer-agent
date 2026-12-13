@@ -5,7 +5,7 @@ import { decideById } from '@/messages/command';
 import { actOnJob, type JobVerb } from '@/responsibilities/command';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { ACTION_STATUS, recordActivity, type ActionResult, type ActionStatus } from '@/shared/activity';
-import { agentDisplayName } from '@/shared/agent-name';
+import { agentDisplayName, agentEmoji } from '@/shared/agent-name';
 import { env } from '@/shared/env';
 import { flagOf } from '@/shared/utils';
 import { callCmux } from './app';
@@ -64,8 +64,9 @@ export const parseLine = (line: string): ConsoleLine => {
 
 // Escape sequences (arrows, function keys) and any other control byte a stray key leaves in the input.
 const NOISE = /\x1b(?:\[[0-9;?]*[ -/]*[@-~])?|[\x00-\x1f\x7f]/g;
-// Every line the sidebar sends starts with one of these; whatever came before it on the same line is a stray key.
-const SENT = /(?:messages decide |responsibility )(?!.*(?:messages decide |responsibility ))/;
+// Every line the sidebar sends starts with one of these; whatever came before the first on the same line is a stray
+// key. The first, since a job's own name may end in "responsibility".
+const SENT = /messages decide |responsibility /;
 
 /**
  * The whole lines in `buffer`, each cleaned of stray keys typed before the sidebar's line, and what's left of a line
@@ -104,10 +105,16 @@ const runLine = async (line: string): Promise<void> => {
     );
     return;
   }
-  const [verb, target, result] =
-    parsed.kind === 'messages'
-      ? [parsed.choice, parsed.id, decideById(parsed.choice, parsed.id, parsed.workspace)]
-      : [parsed.verb, parsed.name, await actOnJob(parsed.verb, parsed.name)];
+  const [verb, target] = parsed.kind === 'messages' ? [parsed.choice, parsed.id] : [parsed.verb, parsed.name];
+  // A throw (a deck that won't parse, a lock held too long) is that tap's failure, never the console's end.
+  const result = await Promise.resolve()
+    .then(() =>
+      parsed.kind === 'messages' ? decideById(parsed.choice, parsed.id, parsed.workspace) : actOnJob(parsed.verb, parsed.name)
+    )
+    .catch((error: unknown): ActionResult => ({
+      status: ACTION_STATUS.failed,
+      line: `Didn't work: ${error instanceof Error ? error.message : String(error)}`
+    }));
   recordActivity({ verb, target, ...result });
   redrawHome(FOLDERS.HOME);
   console.log(shownLine(result));
@@ -116,30 +123,45 @@ const runLine = async (line: string): Promise<void> => {
 /**
  * `cmux console`: where the cmux sidebar's buttons run, so a tap never lands in a chat's prompt. It runs `--run`'s line
  * first, then each whole line the sidebar sends, one at a time; keys typed into it never echo and never reach a line, and
- * q, Esc or Ctrl+C close it. It closes itself three seconds after its last line is done, releasing its claim and its pane. Returns the exit
- * code.
+ * q, Esc or Ctrl+C close it. Opened by the sidebar, it also closes itself three seconds after its last line is done,
+ * releasing its claim and its pane. Returns the exit code.
  */
 export const runConsole = async (args: readonly string[]): Promise<number> => {
   const surfaceId = env('CMUX_SURFACE_ID');
   const workspaceId = env('CMUX_WORKSPACE_ID');
+  const first = flagOf(args, 'run');
+  // The sidebar opens the console in a pane of its own with its tap as `--run`; only that pane closes itself, never a
+  // terminal the operator ran the console in by hand.
+  const pane = first ? surfaceId : undefined;
+  const closePane = () => {
+    if (pane) {
+      callCmux(['close-surface', '--surface', pane]);
+    }
+  };
   if (surfaceId && workspaceId) {
     const owner = claimConsole({ surfaceId, workspaceId });
     if (owner !== null) {
-      console.error(`This agent's console is already open (process ${owner}); its taps run there.`);
+      // The claim only routes later taps: this one still runs here, so a race between two openings never loses it.
+      if (first) {
+        await runLine(first);
+        closePane();
+      } else {
+        console.error(`This agent's console is already open (process ${owner}); its taps run there.`);
+      }
       return 0;
     }
     redrawHome(FOLDERS.HOME);
   }
+  // No redraw on the way out: the sidebar stops finding the console once cmux stops showing its pane, and closing that
+  // pane first leaves the least time for a tap to reach a console that's going.
   const stop = (): never => {
     releaseConsole();
-    redrawHome(FOLDERS.HOME);
-    if (surfaceId) {
-      callCmux(['close-surface', '--surface', surfaceId]);
-    }
+    closePane();
     process.exit(0);
   };
   ['SIGHUP', 'SIGINT', 'SIGTERM'].forEach((signal) => process.on(signal, stop));
-  const idle = { timer: setTimeout(stop, IDLE_MS), pending: 0 };
+  const arm = () => (pane ? setTimeout(stop, IDLE_MS) : undefined);
+  const idle = { timer: arm(), pending: 0 };
   // One at a time, in order: a tap made while another runs waits its turn.
   const queue = { done: Promise.resolve(), buffer: '' };
   // The idle wait starts once the last line is done, so a line that takes a while is never cut short.
@@ -151,14 +173,13 @@ export const runConsole = async (args: readonly string[]): Promise<number> => {
       .finally(() => {
         idle.pending -= 1;
         if (idle.pending === 0) {
-          idle.timer = setTimeout(stop, IDLE_MS);
+          idle.timer = arm();
         }
       });
   };
   console.log(
-    `🐙 ${agentDisplayName()} console · your sidebar taps show here · closes after 3 idle seconds · q to close`
+    `${agentEmoji()} ${agentDisplayName()} console · your sidebar taps show here · ${pane ? 'closes after 3 idle seconds · ' : ''}q to close`
   );
-  const first = flagOf(args, 'run');
   if (first) {
     enqueue(first);
   }

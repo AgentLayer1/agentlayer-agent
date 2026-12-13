@@ -58,8 +58,10 @@ export const LOST = {
 
 const OFF_LINE = 'error: the heartbeat was turned off';
 
-// The ends that are no fault of the job: its runner went away, or the heartbeat was turned off, mid-run.
-const INTERRUPTIONS: ReadonlySet<string> = new Set([LOST.runner, OFF_LINE]);
+// The ends that are no fault of the job: the heartbeat turned off, or its runner gone, mid-run. Read from why the run
+// ended, never from its text, so no agent's answer can pass for one.
+const isInterruption = (reason: string, line: string): boolean =>
+  reason === END_REASON.off || (reason === END_REASON.lost && line === LOST.runner);
 
 /** The runner as `live/heartbeat/runner.json` records it: live while its beat is fresh. */
 export interface RunnerSeen {
@@ -324,8 +326,9 @@ const recordEnded = (
     ...(state.pilotSince && !agreement ? { pilotSince: state.pilotSince } : {}),
     ...(kept.length ? { worktrees: kept } : {})
   };
-  // An interrupted run leaves the job as it was, says so, and runs again on its schedule: no card, alert or report.
-  if (INTERRUPTIONS.has(answer)) {
+  // An interrupted run leaves the job as it was, says so, and runs again on its schedule: no card, alert or report, and
+  // it never counts toward the job's runs today.
+  if (isInterruption(reason, answer)) {
     const line = answer.replace(/^error:\s*/, '');
     const ended: ResponsibilityState = {
       ...state,
@@ -333,8 +336,6 @@ const recordEnded = (
       lastRunAt: ctx.at,
       lastOutcome: OUTCOME.interrupted,
       lastLine: `interrupted: ${line}`,
-      day: ctx.day,
-      runsToday: state.day === ctx.day ? state.runsToday + 1 : 1,
       history: [{ runId, at: ctx.at, seconds, outcome: OUTCOME.interrupted, line }, ...state.history].slice(0, HISTORY_KEPT)
     };
     return { ...acc, book: withJob(acc.book, name, ended), chain: [...acc.chain, `job:${name}:${OUTCOME.interrupted}`] };

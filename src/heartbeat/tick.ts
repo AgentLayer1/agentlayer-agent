@@ -24,11 +24,11 @@ import { log } from '@/shared/log';
 import { pluginName } from '@/shared/naming';
 import { syncRunning } from '@/shared/sync-lock';
 import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../../mods/heartbeat/agents';
 import { ENGINE_TOOLS } from '../../mods/heartbeat/beat';
 import { DEFAULT_EVERY_MINUTES, healthOf, parsePromptedAt } from '../../mods/heartbeat/contract';
 import { privateNames } from '../../mods/shared/private-names';
-import { refreshTask } from './brief';
 import {
   BRAIN,
   cardEnded,
@@ -278,6 +278,16 @@ const scoutRun = (now: Date, workspaces: readonly string[], folders: readonly st
   };
 };
 
+/**
+ * The refresh agent's task: the sync skill's brain refresh, read from the skill itself.
+ */
+export const refreshTask = (): string =>
+  [
+    `Run the heartbeat's brain refresh. Read ${resolve(FOLDERS.ROOT, 'skills', 'sync', 'SKILL.md')}, then do what its "Brain refresh (\`brain\`)" section says and nothing else, reading each protocol step it names in the file it names.`,
+    `Wherever the skill names CLAUDE_PLUGIN_ROOT, it is ${FOLDERS.ROOT}. The home is ${FOLDERS.HOME}.`,
+    'You run unattended: nobody can answer a question. End with the section\'s one line, and nothing after it.'
+  ].join('\n\n');
+
 const brainRun = (build: BuildContext): RunShape => {
   const agent = brainRefreshAgent(build.plugin);
   return {
@@ -427,9 +437,6 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
     }
   });
   const filesChanged = await applyStatuses(effects);
-  if (effects.some((item) => item.kind === 'brain-cards')) {
-    addBrainCards(now);
-  }
   const reports = await Promise.all(
     effects.flatMap((item) =>
       item.kind === 'report'
@@ -489,6 +496,13 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
         })
       : locked.book;
   // After the book, so a deck that won't take a card costs that card alone, never the tick's records.
+  try {
+    if (effects.some((item) => item.kind === 'brain-cards')) {
+      addBrainCards(now);
+    }
+  } catch (error) {
+    heartbeatLog.warn(`the brain's cards didn't reach the inbox: ${String(error)}`);
+  }
   try {
     addResultCards(
       effects.flatMap((item) => (item.kind === 'result' ? [item] : [])),
@@ -589,12 +603,14 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     const started = decision.starts.reduce<{ book: JobBook; lenses: readonly string[] }>(
       (acc, start) => {
         const built = buildRun(start, byName.get(start.job), jobOf(acc.book, start.job), build);
-        return built
-          ? {
-              book: withJob(acc.book, start.job, { ...jobOf(acc.book, start.job), run: built.run }),
-              lenses: built.lens ? [...acc.lenses, built.lens] : acc.lenses
-            }
-          : acc;
+        if (!built) {
+          heartbeatLog.warn(`started ${start.job} but built no run for it, so this start was dropped`);
+          return acc;
+        }
+        return {
+          book: withJob(acc.book, start.job, { ...jobOf(acc.book, start.job), run: built.run }),
+          lenses: built.lens ? [...acc.lenses, built.lens] : acc.lenses
+        };
       },
       { book: decision.book, lenses: [] }
     );

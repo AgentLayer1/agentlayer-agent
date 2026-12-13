@@ -260,6 +260,10 @@ export interface HeartbeatState {
    * The last tick of a heartbeat that had stopped when the entry was written, an ISO time; '' otherwise.
    */
   stoppedAt: string;
+  /**
+   * The runner's last beat, an ISO time; '' with no runner. Absent in an entry an older plugin wrote.
+   */
+  beatAt?: string;
   running: { job: string; startedAt: string; deadlineAt: string }[];
   /**
    * Jobs whose model work waits for a runner.
@@ -273,7 +277,7 @@ export interface HeartbeatState {
 }
 
 /**
- * The cmux tab of the home's heartbeat session, where the sidebar's buttons type their choice.
+ * Where a tab sits in cmux: the home's runner tab, or its console.
  */
 export interface HeartbeatPlace {
   surfaceId: string;
@@ -283,7 +287,7 @@ export interface HeartbeatPlace {
 /** One action taken on a card or a job, and how it went, as the plugin recorded it. */
 export interface ActivityItem {
   at: string;
-  /** `start`, `later`, `dismiss`, `run`, `pause` or `resume`. */
+  /** `start`, `later`, `dismiss`, `run`, `pause`, `resume` or `clear`. */
   verb: string;
   /** The card's id or the job's name the action was on. */
   target: string;
@@ -360,12 +364,12 @@ export interface HomeEntry {
   heartbeat: HeartbeatPlace | null;
   heartbeatState: HeartbeatState;
   /**
-   * What a button that finds no Claude tab to type into copies for a terminal, before its verb: the CLI, pointed at
-   * this home.
+   * What a button with no console and no workspace to open one in copies for a terminal, before its verb: the CLI,
+   * pointed at this home.
    */
   cli: string;
   /**
-   * The tab the buttons type into, while its console runs; null with none. Absent in an entry an older plugin wrote.
+   * The home's console, where the buttons send their lines while it runs; null with none. Absent in an entry an older plugin wrote.
    */
   console?: HeartbeatPlace | null;
   /**

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { shellQuoted } from './shell-quote';
 
 /**
  * Agent naming — the bottom of the config stack: how env keys resolve, the name
@@ -58,8 +59,6 @@ export const CLI_PATH = resolve(PLUGIN_SOURCE_ROOT, CLI_FILE);
 /** The command that runs this plugin's CLI from anywhere: nothing puts it on a PATH. */
 export const CLI_COMMAND = `bun "${CLI_PATH}"`;
 
-/** `text` single-quoted for a POSIX shell, so it is taken as written. */
-export const shellQuoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
 /**
  * The CLI's command for the home at `home`, its path single-quoted so a shell takes it as written.

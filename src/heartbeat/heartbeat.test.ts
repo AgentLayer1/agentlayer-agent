@@ -1,12 +1,14 @@
 import { expect, spyOn, test } from 'bun:test';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
 import { SyncKind, takeSyncLock } from '@/shared/sync-lock';
-import { refreshTask } from './brief';
 import { runHeartbeatCommand } from './command';
 import { refreshNow } from './refresh';
 import { lastRefreshed, refreshReason } from './rules';
+import { refreshTask } from './tick';
+import { readRunner } from './view';
 
 const NOW = new Date('2026-11-20T10:00:00+08:00');
 
@@ -89,6 +91,20 @@ test("a notes file that won't parse never stops the status: it reads, counting n
     expect(JSON.parse(lines[0] ?? '').today.notes.sent).toBe(0);
   } finally {
     rmSync(FILES.NOTES, { force: true });
+  }
+});
+
+test('the CLI reads the runner lock as its mod does: one with no token is no runner, and a place it cannot read is left out', () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'runner-lock-'));
+  const path = resolve(dir, 'runner.json');
+  const lock = { token: 'tok', session: 's-1', title: 'Ada · s-1', since: NOW.toISOString(), beatAt: NOW.toISOString(), every: 55 };
+  try {
+    writeFileSync(path, JSON.stringify({ ...lock, place: { cmux: { surfaceId: 'surface-1' } } }));
+    expect(readRunner(path)).toEqual(lock);
+    writeFileSync(path, JSON.stringify({ ...lock, token: '' }));
+    expect(readRunner(path)).toBeNull();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

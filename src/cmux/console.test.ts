@@ -66,6 +66,12 @@ describe("the console's input", () => {
     ]);
   });
 
+  test('a job whose name ends in "responsibility" keeps its whole line', () => {
+    expect(takeLines('responsibility pause team-responsibility --exact\n').lines).toEqual([
+      'responsibility pause team-responsibility --exact'
+    ]);
+  });
+
   test('a half line waits for the rest, and a line with nothing the sidebar sends is dropped', () => {
     expect(takeLines('messages decide la')).toEqual({ lines: [], rest: 'messages decide la' });
     expect(takeLines('ls -la\nmessages decide later p-1\nmore')).toEqual({
