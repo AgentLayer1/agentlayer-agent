@@ -90,11 +90,6 @@ export const codexRecommendations = (home: string, config: Toml, catalog: unknow
     { path: ['otel', 'trace_exporter'], value: 'none', why: 'no trace export' },
     { path: ['otel', 'log_user_prompt'], value: false, why: 'prompts never leave the machine as telemetry' },
     {
-      path: ['tui', 'animations'],
-      value: false,
-      why: 'no shimmer or spinner redraws, the Claude home sets no-flicker'
-    },
-    {
       path: ['tui', 'alternate_screen'],
       value: 'never',
       why: 'keep the scrollback so earlier output stays selectable'

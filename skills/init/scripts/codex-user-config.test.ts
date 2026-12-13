@@ -41,7 +41,7 @@ describe('codex-user-config', () => {
         'approval_policy = "on-request"\napprovals_reviewer = "user"\ncheck_for_update_on_startup = true\n\n[analytics]'
       )
     ).toBe(true);
-    expect(json.block).toContain('[tui]\nanimations = false\nalternate_screen = "never"');
+    expect(json.block).toContain('[tui]\nalternate_screen = "never"');
     expect(json.missing.map((m: { key: string }) => m.key)).not.toContain('model_reasoning_effort');
     expect(json.missing.map((m: { key: string }) => m.key)).not.toContain('model_context_window');
     expect(Bun.TOML.parse(json.block)).toMatchObject({ otel: { exporter: 'none', log_user_prompt: false } });
