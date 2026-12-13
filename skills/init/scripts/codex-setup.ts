@@ -228,8 +228,8 @@ const OWNED_TABLE_KEYS: Record<string, OwnedTableKeys> = {
       status_line_use_colors: true
     }
   },
-  // Codex renders every skill's description each turn under a budget of 2% of the model window
-  // (5,440 tokens on 272K) and trims them to fit; 10,000 is the most an explicit value may claim.
+  features: { label: 'the skill description setting', keys: { omit_skill_descriptions: false } },
+  // Codex caps the explicit skills budget at 10,000 tokens and trims descriptions to fit.
   skills: { label: 'the skills context budget', keys: { max_context_tokens: 10_000 } },
   // Codex's docs list the keys a project config can't set (otel, notify, providers); these two aren't
   // among them, so the home turns them off for its own sessions whatever the user's config says.

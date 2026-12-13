@@ -16,6 +16,9 @@ status_line = ["model-with-reasoning", "current-dir", "git-branch", "approval-mo
 status_line_use_colors = true
 theme = "dark"
 
+[features]
+omit_skill_descriptions = false
+
 [skills]
 max_context_tokens = 10000
 

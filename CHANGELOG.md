@@ -128,6 +128,9 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   in a live session, which stopped the runner's one-minute beat.
 - New Codex homes, and homes with no model set, get gpt-6.3-astra at high effort; a home still
   on the old default, gpt-6.2-sol, moves to it.
+- Codex setup and upgrade set `features.omit_skill_descriptions = false` unless the home already
+  sets it. This uses more context so Codex can match everyday requests to skill descriptions,
+  which Codex 0.176.0 began hiding by default.
 - SOUL's core truths: figure things out by trying them, and never preach.
 - The manual is 28,993 bytes, up from 28,968: its `.state/` line names the drawers, and its
   Session Rules section, which repeated Context Loading, is gone.

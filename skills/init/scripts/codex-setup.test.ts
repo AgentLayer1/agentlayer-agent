@@ -264,6 +264,7 @@ describe('codex-setup mcp registration', () => {
       status_line: ['model-with-reasoning', 'current-dir', 'git-branch', 'approval-mode', 'context-used'],
       status_line_use_colors: true
     });
+    expect(config.features).toEqual({ omit_skill_descriptions: false });
     expect(config.skills).toEqual({ max_context_tokens: 10_000 });
     expect(json.profile).toEqual({ name: `${PLUGIN_NAME}`, workspaceRoots: [], rules: [], forbidden: [], servers: [] });
     expect(readFileSync(json.rules.path, 'utf-8')).not.toContain('prefix_rule');
@@ -424,7 +425,7 @@ describe('codex-setup mcp registration', () => {
     const written = readFileSync(json.mcp.path, 'utf-8');
     expect(written).toContain('model = "gpt-6"\n\n[mcp_servers.other]\ncommand = "other"\n\n[tui]\n');
     expect(written).toContain(
-      `status_line_use_colors = true\n\n[skills]\nmax_context_tokens = 10000\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[mcp_servers.${PLUGIN_NAME}]\n`
+      `status_line_use_colors = true\n\n[features]\nomit_skill_descriptions = false\n\n[skills]\nmax_context_tokens = 10000\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[mcp_servers.${PLUGIN_NAME}]\n`
     );
     expect(written.startsWith(`default_permissions = "${PLUGIN_NAME}"\n`)).toBe(true);
     expect(written).not.toContain(`/old/${PLUGIN_NAME}`);
@@ -473,6 +474,20 @@ describe('codex-setup mcp registration', () => {
     const config = Bun.TOML.parse(readFileSync(dotted.json.mcp.path, 'utf-8')) as Record<string, any>;
     expect(config.tui).toEqual({ theme: 'dark' });
     expect(dotted.json.notes).toEqual([expect.stringContaining('status line was not added')]);
+  });
+
+  test.each([
+    { setting: '', omitted: false },
+    { setting: 'omit_skill_descriptions = true\n', omitted: true }
+  ])('upgrades an existing [features] table without overriding a choice: $setting', ({ setting, omitted }) => {
+    const home = scratch();
+    const path = seed(home, 'config.toml', `[features]\nhooks = true\n${setting}`);
+    const first = run('--home', home, '--plugin-root', PLUGIN, '--write');
+    expect(first.code).toBe(0);
+    expect(Bun.TOML.parse(readFileSync(path, 'utf-8'))).toMatchObject({
+      features: { hooks: true, omit_skill_descriptions: omitted }
+    });
+    expect(run('--home', home, '--plugin-root', PLUGIN, '--write').json.mcp.changed).toBe(false);
   });
 
   test("keeps the operator's own skills budget, and adds the [skills] header after their [[skills.config]] entries", () => {
