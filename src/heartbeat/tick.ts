@@ -644,8 +644,13 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     refreshedAt: base.refresh.refreshedAt
   });
   writeView(view);
-  // The surfaces redraw from the view, never on a clock, so a change of health redraws them as a changed book does.
-  if (book.revision !== first.revision || healthOf(before, now) !== healthOf(view, now)) {
+  // The surfaces redraw from the view, never on a clock: a changed book, a change of health, or a new runner tab, which
+  // moves the home while it stays live.
+  if (
+    book.revision !== first.revision ||
+    healthOf(before, now) !== healthOf(view, now) ||
+    before?.runner?.session !== view.runner?.session
+  ) {
     deps.redraw(FOLDERS.HOME);
   }
   const token = locked.input.runner?.token;

@@ -503,6 +503,18 @@ describe('heartbeat tick, in process', () => {
       expect(drawn, 'stopped to no runner').toHaveLength(1);
       await tick(undefined, deps);
       expect(drawn, 'no runner again, the book as it was').toHaveLength(1);
+      const lock = (session: string) =>
+        write(
+          home,
+          `${RUNTIME_DIR}/live/heartbeat/runner.json`,
+          JSON.stringify({ token: `${session}@t`, session, title: `Acme · ${session}`, since: minutesAgo(1), beatAt: minutesAgo(0), every: 55 })
+        );
+      lock('first');
+      await tick(undefined, deps);
+      expect(drawn, 'a runner took the lock').toHaveLength(2);
+      lock('second');
+      await tick(undefined, deps);
+      expect(drawn, 'another tab took over a live home: same health, a new place').toHaveLength(3);
     } finally {
       process.env.AGENT_HOME = saved;
     }
