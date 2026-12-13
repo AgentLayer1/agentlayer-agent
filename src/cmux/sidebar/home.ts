@@ -5,10 +5,13 @@ import { goToTab, heartbeatRoute, runnerWaiting, shownHealth } from './heartbeat
 import { buttonRow, choiceButton } from './messages';
 import { HEALTH_LOOK, healthWords, liveLine, TONE_COLOR } from './responsibilities';
 import { openSession } from './session';
-import { nowMs, openCard, ORANGE, PURPLE, when } from './style';
+import { GREY, nowMs, openCard, ORANGE, PURPLE, when } from './style';
 
 // How long the home's newest action stays on its card.
 const RECENT_MS = 10 * 60_000;
+
+const START = { label: 'Start heartbeat', color: GREY };
+const RESTART = { label: 'Restart', color: PURPLE };
 
 const MARK: Readonly<Record<ActivityItem['status'], string>> = {
   applied: '✓',
@@ -86,16 +89,17 @@ const homeCard = (entry: () => HomeEntry) => {
             .font(10)
             .color(() => (action()?.status === 'failed' ? ORANGE : 'tertiary'))
       ),
-      when(
-        () => shownHealth(entry()) !== HEALTH.live,
-        () =>
-          buttonRow([
-            choiceButton(
-              shownHealth(entry()) === HEALTH.off ? 'Start heartbeat' : 'Restart',
-              () => openSession(entry(), '/heartbeat', {}, 'selected'),
-              PURPLE
-            )
-          ])
+      // Keyed by what it offers, so the label and its colour change with the heartbeat: grey on the grey card, else purple.
+      ForEach(
+        {
+          items: () => {
+            const health = shownHealth(entry());
+            return health === HEALTH.live ? [] : [health === HEALTH.off ? START : RESTART];
+          },
+          key: (offer) => offer.label
+        },
+        (offer) =>
+          buttonRow([choiceButton(offer().label, () => openSession(entry(), '/heartbeat', {}, 'selected'), offer().color)])
       )
     ]),
     () => (shownHealth(entry()) === HEALTH.off ? null : PURPLE)

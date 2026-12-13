@@ -1123,6 +1123,8 @@ var heartbeatsShelf = (scope) => (query) => {
 
 // src/cmux/sidebar/home.ts
 var RECENT_MS = 10 * 60000;
+var START = { label: "Start heartbeat", color: GREY };
+var RESTART = { label: "Restart", color: PURPLE };
 var MARK = {
   applied: "✓",
   requested: "↻",
@@ -1167,9 +1169,13 @@ var homeCard = (entry) => {
       const item = action();
       return item ? `${MARK[item.status]} ${item.line}` : "";
     }).font(10).color(() => action()?.status === "failed" ? ORANGE : "tertiary")),
-    when2(() => shownHealth(entry()) !== HEALTH.live, () => buttonRow([
-      choiceButton(shownHealth(entry()) === HEALTH.off ? "Start heartbeat" : "Restart", () => openSession(entry(), "/heartbeat", {}, "selected"), PURPLE)
-    ]))
+    ForEach({
+      items: () => {
+        const health = shownHealth(entry());
+        return health === HEALTH.live ? [] : [health === HEALTH.off ? START : RESTART];
+      },
+      key: (offer) => offer.label
+    }, (offer) => buttonRow([choiceButton(offer().label, () => openSession(entry(), "/heartbeat", {}, "selected"), offer().color)]))
   ]), () => shownHealth(entry()) === HEALTH.off ? null : PURPLE).cursor("pointer").help("Go to the home: the tab that runs the heartbeat").onTap(() => {
     const place = route();
     if (place) {

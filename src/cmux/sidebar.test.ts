@@ -452,6 +452,7 @@ run('the home card says why a stopped, gone or runnerless heartbeat isn’t live
   const stopped = home(withHeartbeat({ health: 'stopped', stoppedAt: new Date((NOW - 10 * 60) * 1000).toISOString() }));
   expect(stopped.visibleTexts().some((text) => text.startsWith('💔 Nova’s heartbeat stopped at '))).toBe(true);
   expect(stopped.tap('Restart')?.params?.initial_input).toBe('claude "/heartbeat"\r');
+  expect(stopped.propsOf('Restart')?.background, 'the purple of the card it sits on').toBe('#BF5AF21f');
   const gone = home(withHeartbeat({ health: 'live' }, { surfaceId: 'closed-surface', workspaceId: 'w-nova' }));
   expect(gone.visibleTexts()).toContain('💔 Nova’s heartbeat tab is gone, so none of these run on their own.');
   const runnerless = home(withHeartbeat({ health: 'no-runner', waiting: ['brain', 'pr-reviews'] }));
@@ -485,7 +486,7 @@ run("an open runner tab never makes a heartbeat live: turned off reads off, and 
   const off = home(withHeartbeat({ health: 'off' }, NOVA_ENTRY.heartbeat));
   expect(off.visibleTexts()).toContain('No home yet: start the heartbeat and its tab becomes Nova’s home, where its jobs run.');
   expect(off.visibleTexts()).toContain('Start heartbeat');
-  expect(off.propsOf('Start heartbeat')?.background, 'INBOX’s purple, not the health’s colour').toBe('#BF5AF21f');
+  expect(off.propsOf('Start heartbeat')?.background, 'the grey of the card it sits on').toBe('#8E8E931f');
   const runnerless = home(withHeartbeat({ health: 'no-runner', waiting: ['brain'] }, NOVA_ENTRY.heartbeat));
   expect(runnerless.visibleTexts()).toContain('⏸ No runner: Nova’s heartbeat ticks, but 1 job waits for a Claude Code tab to run it.');
 });
