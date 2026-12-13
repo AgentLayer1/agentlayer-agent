@@ -14,7 +14,7 @@ checkouts are never touched. Every update goes through `github_pr_update_branch`
 
 ## 2. Preview
 
-For each PR, `github_pr_view`, and say plainly:
+For each PR, `github_pr_view` with `behind_by: true`, and say plainly:
 
 | PR | Base ← head | Behind | Conflicts | Sessions on it |
 | --- | --- | --- | --- | --- |

@@ -283,9 +283,9 @@ export interface HeartbeatPlace {
 /** One action taken on a card or a job, and how it went, as the plugin recorded it. */
 export interface ActivityItem {
   at: string;
-  /** `start`, `later`, `dismiss`, `run`, `pause`, `resume`, or `console` for a refused or skipped line. */
+  /** `start`, `later`, `dismiss`, `run`, `pause` or `resume`. */
   verb: string;
-  /** The card's id or the job's name the action was on; empty for the console's own lines. */
+  /** The card's id or the job's name the action was on. */
   target: string;
   status: 'applied' | 'requested' | 'unchanged' | 'failed';
   line: string;

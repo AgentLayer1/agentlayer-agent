@@ -18,7 +18,7 @@ context names, or this skill's base directory two levels up.
 
 ## Status (the default)
 
-1. Run `bun "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" sessions roster --json`, with `--hours <n>` when the operator asks for a
+1. Run `bun "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" sessions roster --json`, with `--hours=<n>` when the operator asks for a
    longer window (24 hours by default). It reads this home's transcripts on every host, their live files and local git
    only: no prompt, no network, nothing written.
 2. Show it as the view below: the agent's name, then the groups in the order the roster gives them, numbered across

@@ -759,12 +759,13 @@ export function registerRunner(on: On): void {
 
   // The operator working only in the runner's tab is still around: the tick counts their own prompts there, typed or sent
   // through Remote Control, as it counts the other sessions' beats. Never a notification, a peer's message or a plugin's.
-  on('prompt.submit', { origin: { kind: 'composer' } }, async ($, e, next) => {
-    await notePrompt($);
+  // Recorded beside the prompt, never ahead of it.
+  on('prompt.submit', { origin: { kind: 'composer' } }, ($, e, next) => {
+    notePrompt($).catch(() => undefined);
     return next(e);
   }).catch(($, e, next) => next(e));
-  on('prompt.submit', { origin: { kind: 'bridge' } }, async ($, e, next) => {
-    await notePrompt($);
+  on('prompt.submit', { origin: { kind: 'bridge' } }, ($, e, next) => {
+    notePrompt($).catch(() => undefined);
     return next(e);
   }).catch(($, e, next) => next(e));
 

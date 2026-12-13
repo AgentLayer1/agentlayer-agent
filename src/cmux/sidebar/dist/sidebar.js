@@ -770,19 +770,16 @@ var dayCards = (groups, searching, row) => ForEach({ items: groups, key: (group)
 
 // src/cmux/sidebar/heartbeat.ts
 var isRunningClaude = (agent) => agent.kind === "claude" && agent.status !== "ended";
-var heartbeatRoute = (place) => {
-  const found = place && (data.workspaces() ?? []).find((workspace) => workspace.tabs.some((tab) => tab.surfaceId === place.surfaceId && (workspace.agents ?? []).some((agent) => agent.panelId === tab.id && isRunningClaude(agent))));
+var placeOf = (place, fits) => {
+  const found = place && (data.workspaces() ?? []).find((workspace) => workspace.tabs.some((tab) => tab.surfaceId === place.surfaceId && fits((workspace.agents ?? []).filter((agent) => agent.panelId === tab.id))));
   return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
 };
+var heartbeatRoute = (place) => placeOf(place, (agents) => agents.some(isRunningClaude));
 var goToTab = (place) => {
   cmux("workspace.select", { workspace_id: place.workspaceId });
   cmux("surface.focus", { surface_id: place.surfaceId });
 };
-var consoleTab = (entry) => {
-  const place = entry.console;
-  const found = place && (data.workspaces() ?? []).find((workspace) => workspace.tabs.some((tab) => tab.surfaceId === place.surfaceId && !(workspace.agents ?? []).some((agent) => agent.panelId === tab.id)));
-  return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
-};
+var consoleTab = (entry) => placeOf(entry.console, (agents) => agents.length === 0);
 var focusedSurface = () => (data.workspaces() ?? []).find((workspace) => workspace.selected)?.tabs.find((tab) => tab.focused)?.surfaceId;
 var shownHealth = (entry) => {
   const { health } = entry.heartbeatState;
@@ -858,7 +855,7 @@ var consoleWorkspace = (entry) => {
   const placed = placeSession(entry, {}, "selected");
   return placed.kind === "workspace" ? placed.id : undefined;
 };
-var heartbeatActions = (entry, buttons, { tint, lead = [], target = "" }) => {
+var heartbeatActions = (entry, buttons, { tint, lead = [], target }) => {
   const [handed, setHanded] = signal("");
   const act = (button) => () => {
     const line = button.cli();
@@ -892,7 +889,7 @@ var heartbeatActions = (entry, buttons, { tint, lead = [], target = "" }) => {
     const command = `${entry.cli} ${line}`;
     setHanded(`No console here; run it in a terminal${clipboard.write(command) ? " (copied)" : ""}: ${command}`);
   };
-  const result = () => (entry.activity ?? []).find((item) => target !== "" && item.target === target && nowMs() - Date.parse(item.at) < RESULT_MS);
+  const result = () => (entry.activity ?? []).find((item) => item.target === target && nowMs() - Date.parse(item.at) < RESULT_MS);
   const shown = () => handed() || result()?.line || "";
   return [
     buttonRow([

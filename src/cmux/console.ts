@@ -4,7 +4,6 @@ import { MESSAGE_CHOICES } from '@/messages/choices';
 import { runMessagesCommand } from '@/messages/command';
 import { runResponsibilityCommand } from '@/responsibilities/command';
 import { NAME_PATTERN } from '@/responsibilities/schema';
-import { ACTION_STATUS, recordActivity } from '@/shared/activity';
 import { env } from '@/shared/env';
 import { createInterface } from 'node:readline';
 import { claimConsole, releaseConsole } from './console-claim';
@@ -15,7 +14,7 @@ const EXACT = '--exact';
 const JOB_VERBS = ['run', 'pause', 'resume'] as const;
 
 /** A line the console runs, as the CLI's arguments; anything else is refused, so no line ever reaches a shell. */
-export type ConsoleLine =
+type ConsoleLine =
   | { readonly kind: 'messages'; readonly args: readonly string[] }
   | { readonly kind: 'responsibility'; readonly verb: (typeof JOB_VERBS)[number]; readonly name: string }
   | { readonly kind: 'refused' };
@@ -58,7 +57,7 @@ export const parseLine = (line: string): ConsoleLine => {
 };
 
 /** Runs one line the way the CLI would, its outcome printed and recorded by the verb itself. */
-export const runLine = async (line: string): Promise<void> => {
+const runLine = async (line: string): Promise<void> => {
   const parsed = parseLine(line);
   if (parsed.kind === 'messages') {
     runMessagesCommand('decide', parsed.args);
@@ -68,10 +67,9 @@ export const runLine = async (line: string): Promise<void> => {
     await runResponsibilityCommand(parsed.verb, [parsed.name, EXACT]);
     return;
   }
-  const refused =
-    "Refused a line the console doesn't run; it runs only the sidebar's Start, Later, Dismiss, Run, Pause and Resume.";
-  console.error(refused);
-  recordActivity({ verb: 'console', target: '', status: ACTION_STATUS.failed, line: refused });
+  console.error(
+    "Refused a line the console doesn't run; it runs only the sidebar's Start, Later, Dismiss, Run, Pause and Resume."
+  );
 };
 
 /**
@@ -85,9 +83,7 @@ export const runConsole = async (): Promise<number> => {
   if (surfaceId && workspaceId) {
     const owner = claimConsole({ surfaceId, workspaceId });
     if (owner !== null) {
-      const skipped = `Skipped: this home's console is already open (process ${owner}); tap again and it runs there.`;
-      console.error(skipped);
-      recordActivity({ verb: 'console', target: '', status: ACTION_STATUS.failed, line: skipped });
+      console.error(`Skipped: this home's console is already open (process ${owner}); tap again and it runs there.`);
       return 0;
     }
     redrawHome(FOLDERS.HOME);

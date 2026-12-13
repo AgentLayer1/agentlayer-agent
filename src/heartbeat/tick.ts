@@ -133,7 +133,8 @@ export const parseSeen = (raw: string): Seen | null => {
 // The runner's own tab counts only by the operator's prompts there, which its mod records; never by its beat.
 const runnerPromptAt = (): string[] => {
   try {
-    return [parsePromptedAt(readFileSync(FILES.RUNNER_PROMPT, 'utf8'))].flatMap((at) => (at ? [at] : []));
+    const at = parsePromptedAt(readFileSync(FILES.RUNNER_PROMPT, 'utf8'));
+    return at ? [at] : [];
   } catch {
     return [];
   }

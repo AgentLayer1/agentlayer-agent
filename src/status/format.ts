@@ -17,11 +17,11 @@ export const humanBytes = (bytes: number): string => {
 };
 
 /** Coarse relative time from an ISO timestamp — `just now`, `5m ago`, `3d ago`. */
-export const relTime = (iso: string | null): string => {
+export const relTime = (iso: string | null, now: number = Date.now()): string => {
   if (!iso) return 'never';
   const then = new Date(iso).getTime();
   if (Number.isNaN(then)) return iso;
-  const seconds = Math.max(0, (Date.now() - then) / 1000);
+  const seconds = Math.max(0, (now - then) / 1000);
   if (seconds < 90) return 'just now';
   const minutes = seconds / 60;
   if (minutes < 90) return `${Math.round(minutes)}m ago`;

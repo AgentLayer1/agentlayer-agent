@@ -49,8 +49,14 @@ const clip = (text: string, max: number): string => [...text].slice(0, max).join
  * checkpoint never has, and is every session's work rather than this one's. The dashboard's
  * `radarSummary` (src/status/radar-refs.ts) reads the same glyphs.
  */
-export const isCheckpoint = (text: string): boolean =>
+const isCheckpoint = (text: string): boolean =>
   /^✓ /m.test(text) && /^(?:▶ |▷ next:|★ )/m.test(text) && !/^## /m.test(text);
+
+/** Text on one line, cut to `limit` with an ellipsis; empty when there is none. */
+export const oneLine = (text: string | null | undefined, limit: number): string => {
+  const flat = (text ?? '').replace(/\s+/g, ' ').trim();
+  return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
+};
 
 /** A session's summary, as of `now` (epoch ms). */
 export const sessionInfo = (session: HostSession, now: number): SessionInfo => {

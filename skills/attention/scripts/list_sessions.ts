@@ -8,7 +8,7 @@
  * --brief prints one line per session (id, host, age, branch, what it is about, its latest ask) instead of JSON.
  */
 import { readSessions } from '../../../src/hosts/sessions';
-import { sessionInfo, toLocalIsoMinutes, type SessionInfo } from '../../../src/sessions/info';
+import { oneLine, sessionInfo, toLocalIsoMinutes, type SessionInfo } from '../../../src/sessions/info';
 import { dirname, resolve } from 'node:path';
 
 /** Parse `--key value` and `--key=value` flags into a map. */
@@ -63,11 +63,6 @@ const now = Date.now();
 const sessions = readSessions({ since: now - hours * 3600 * 1000, scopes })
   .map((session) => sessionInfo(session, now))
   .filter((info) => info.user_turns > 0); // hook-only / empty shells, nothing to resume
-
-const oneLine = (text: string | null | undefined, limit: number): string => {
-  const flat = (text ?? '').replace(/\s+/g, ' ').trim();
-  return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
-};
 
 const briefLine = (info: SessionInfo): string =>
   [

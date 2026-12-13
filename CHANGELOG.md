@@ -97,12 +97,12 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   you, Working, Review before closing and Quieter, with facts from each one's transcript, live
   state and own worktree, never a verdict. On your yes it tells your open Claude Code sessions
   something, with one approval for the exact text and recipients, or brings your pull requests up
-  to date with their base. `sessions roster [--json] [--hours N] [--all]` is the same view from
+  to date with their base. `sessions roster [--json] [--hours=N] [--all]` is the same view from
   the CLI, read on this machine with no network.
 - `github_pr_update_branch` merges a PR's base into its branch on GitHub, as its Update branch
   button does, only at the head you previewed. It asks every time, refuses a fork's branch, a
-  conflict or a head that moved, and reports updated, pending or refused. `github_pr_view` now says
-  how far an open PR is behind its base, and `github_pr_list` returns the head commit, the base,
+  conflict or a head that moved, and reports updated, pending or refused. `github_pr_view` says, when
+  asked, how far an open PR is behind its base, and `github_pr_list` returns the head commit, the base,
   the fork flag and the merge state.
 - The cmux sidebar's buttons run in the agent's console, `cmux console`: one plain tab per home
   that runs only Start, Later, Dismiss, Run now, Pause and Resume, on an exact id or job name. The

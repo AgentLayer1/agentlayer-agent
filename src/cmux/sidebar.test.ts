@@ -301,7 +301,7 @@ run('with no console, the first tap opens one beside the work without taking foc
       focus: 'false'
     }
   });
-  expect(NOVA_ENTRY.consoleCommand, 'the console replaces the shell, so closing it leaves none behind').toContain(' exec ');
+  expect(NOVA_ENTRY.consoleCommand, 'the console replaces the shell, so closing it leaves none behind').toStartWith('exec ');
   expect(sidebar.tap('Dismiss'), 'a second tap never opens a second console').toBeUndefined();
   expect(sidebar.visibleTexts()).toContain('Opening the console… tap again once it’s open');
   const looking = mount(installed(), {

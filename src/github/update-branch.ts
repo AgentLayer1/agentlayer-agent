@@ -8,8 +8,8 @@ import { z } from 'zod';
 import { behindBy, repoField, resolveRepo, runGh } from './reads';
 
 /** How an update went: done, accepted by GitHub and not yet visible, or not sent. */
-export const UPDATE_OUTCOME = { updated: 'updated', pending: 'pending', refused: 'refused' } as const;
-export type UpdateOutcome = (typeof UPDATE_OUTCOME)[keyof typeof UPDATE_OUTCOME];
+const UPDATE_OUTCOME = { updated: 'updated', pending: 'pending', refused: 'refused' } as const;
+type UpdateOutcome = (typeof UPDATE_OUTCOME)[keyof typeof UPDATE_OUTCOME];
 
 /** The PR as GitHub reports it before the update. */
 export interface BranchState {
@@ -58,7 +58,7 @@ const readPr = async (target: string, number: number): Promise<BranchState> => {
   };
 };
 
-export interface UpdateResult {
+interface UpdateResult {
   readonly ok: boolean;
   readonly repo: string;
   readonly number: number;
@@ -83,13 +83,20 @@ export const tools: ToolDef[] = [
     askOnly: true,
     handler: async ({ repo, number, expected_head_sha }): Promise<UpdateResult> => {
       const target = await resolveRepo(repo);
-      const url = `https://github.com/${target}/pull/${number}`;
+      const reply = (outcome: UpdateOutcome, line: string): UpdateResult => ({
+        ok: outcome !== UPDATE_OUTCOME.refused,
+        repo: target,
+        number,
+        outcome,
+        line,
+        url: `https://github.com/${target}/pull/${number}`
+      });
       const pr = await readPr(target, number);
       const behind =
         pr.state === 'OPEN' && !pr.isCrossRepository ? await behindBy(target, pr.baseRefName, pr.headRefOid) : 0;
       const refused = refusalOf(pr, expected_head_sha, behind);
       if (refused) {
-        return { ok: false, repo: target, number, outcome: UPDATE_OUTCOME.refused, line: refused, url };
+        return reply(UPDATE_OUTCOME.refused, refused);
       }
       try {
         await runGh(target, [
@@ -101,28 +108,19 @@ export const tools: ToolDef[] = [
           `expected_head_sha=${expected_head_sha}`
         ]);
       } catch (error) {
-        const line = `GitHub refused the update: ${error instanceof Error ? error.message : String(error)}`;
-        return { ok: false, repo: target, number, outcome: UPDATE_OUTCOME.refused, line, url };
+        return reply(
+          UPDATE_OUTCOME.refused,
+          `GitHub refused the update: ${error instanceof Error ? error.message : String(error)}`
+        );
       }
       // GitHub answers 202 and merges in the background: one look, never a retry loop.
       const after = await behindBy(target, pr.baseRefName, pr.headRefName).catch(() => -1);
       return after === 0
-        ? {
-            ok: true,
-            repo: target,
-            number,
-            outcome: UPDATE_OUTCOME.updated,
-            line: `Updated with ${pr.baseRefName}.`,
-            url
-          }
-        : {
-            ok: true,
-            repo: target,
-            number,
-            outcome: UPDATE_OUTCOME.pending,
-            line: `GitHub accepted the update and is still merging ${pr.baseRefName}; check the PR in a minute.`,
-            url
-          };
+        ? reply(UPDATE_OUTCOME.updated, `Updated with ${pr.baseRefName}.`)
+        : reply(
+            UPDATE_OUTCOME.pending,
+            `GitHub accepted the update and is still merging ${pr.baseRefName}; check the PR in a minute.`
+          );
     }
   })
 ];

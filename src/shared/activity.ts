@@ -52,6 +52,14 @@ export const readActivity = (): Activity[] => {
   }
 };
 
+/** Prints an action's outcome and records it; the exit code: 1 when it failed. */
+export const reportAction = (verb: string, target: string, result: ActionResult): number => {
+  const failed = result.status === ACTION_STATUS.failed;
+  (failed ? console.error : console.log)(result.line);
+  recordActivity({ verb, target, ...result });
+  return failed ? 1 : 0;
+};
+
 /**
  * Records an action's outcome, newest first. A record that can't be written is logged and dropped: the action itself
  * already happened, so nothing is ever retried for it.

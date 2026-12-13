@@ -4,25 +4,27 @@ import type { HeartbeatPlace, HomeEntry } from './data';
 /**
  * Claude, still running: the only agent a heartbeat's tab can hold.
  */
-export const isRunningClaude = (agent: { kind: string; status: string }): boolean =>
+const isRunningClaude = (agent: { kind: string; status: string }): boolean =>
   agent.kind === 'claude' && agent.status !== 'ended';
+
+// Where a tab is now: the workspace whose tab has its surface, while the agents in that tab pass `fits`.
+const placeOf = (place: HeartbeatPlace | null | undefined, fits: (agents: readonly Agent[]) => boolean): HeartbeatPlace | null => {
+  const found =
+    place &&
+    (data.workspaces() ?? []).find((workspace) =>
+      workspace.tabs.some(
+        (tab) => tab.surfaceId === place.surfaceId && fits((workspace.agents ?? []).filter((agent) => agent.panelId === tab.id))
+      )
+    );
+  return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
+};
 
 /**
  * Where the heartbeat is now: its tab, in whichever workspace holds it, while Claude runs there. A closed tab, the
  * shell Claude exited to, or another agent started in that tab has no route.
  */
-export const heartbeatRoute = (place: HeartbeatPlace | null): HeartbeatPlace | null => {
-  const found =
-    place &&
-    (data.workspaces() ?? []).find((workspace) =>
-      workspace.tabs.some(
-        (tab) =>
-          tab.surfaceId === place.surfaceId &&
-          (workspace.agents ?? []).some((agent) => agent.panelId === tab.id && isRunningClaude(agent))
-      )
-    );
-  return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
-};
+export const heartbeatRoute = (place: HeartbeatPlace | null): HeartbeatPlace | null =>
+  placeOf(place, (agents) => agents.some(isRunningClaude));
 
 /** Brings a tab forward in its workspace, as cmux's own sessions list does. */
 export const goToTab = (place: HeartbeatPlace): void => {
@@ -34,17 +36,7 @@ export const goToTab = (place: HeartbeatPlace): void => {
  * The tab the buttons type into: this home's console, in whichever workspace now holds it, while cmux shows it with no
  * agent running there. Null when it was never opened, was closed, or its tab now runs something else.
  */
-export const consoleTab = (entry: HomeEntry): HeartbeatPlace | null => {
-  const place = entry.console;
-  const found =
-    place &&
-    (data.workspaces() ?? []).find((workspace) =>
-      workspace.tabs.some(
-        (tab) => tab.surfaceId === place.surfaceId && !(workspace.agents ?? []).some((agent) => agent.panelId === tab.id)
-      )
-    );
-  return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
-};
+export const consoleTab = (entry: HomeEntry): HeartbeatPlace | null => placeOf(entry.console, (agents) => agents.length === 0);
 
 /** The tab the operator is looking at: the selected workspace's focused one, if cmux says. */
 export const focusedSurface = (): string | undefined =>

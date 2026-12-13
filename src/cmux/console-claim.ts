@@ -1,5 +1,6 @@
 import { FILES } from '@/config';
 import { isRecord } from '@/shared/json-block';
+import { isAlive } from '@/shared/process-group';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -27,20 +28,10 @@ const readClaim = (): ConsoleClaim | null => {
   }
 };
 
-// A process another user owns answers EPERM: it lives all the same.
-const alive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error instanceof Error && 'code' in error && error.code === 'EPERM';
-  }
-};
-
 /** The console's tab while its process lives; null when none was claimed, or its owner is gone. */
 export const consolePlace = (): ConsolePlace | null => {
   const claim = readClaim();
-  return claim && alive(claim.pid) ? { surfaceId: claim.surfaceId, workspaceId: claim.workspaceId } : null;
+  return claim && isAlive(claim.pid) ? { surfaceId: claim.surfaceId, workspaceId: claim.workspaceId } : null;
 };
 
 /**
@@ -61,7 +52,7 @@ export const claimConsole = (place: ConsolePlace, pid: number = process.pid): nu
     return null;
   }
   const held = readClaim();
-  if (held && held.pid !== pid && alive(held.pid)) {
+  if (held && held.pid !== pid && isAlive(held.pid)) {
     return held.pid;
   }
   rmSync(FILES.CONSOLE, { force: true });

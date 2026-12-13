@@ -3,10 +3,11 @@ import { readRunner } from '@/heartbeat/view';
 import { scanSessions } from '@/hosts/sessions';
 import { LIVE_STATE, readLive, type LiveSession, type LiveState } from '@/live/live';
 import { env } from '@/shared/env';
+import { countOf } from '@/shared/utils';
 import { listWorktrees, type WorktreeStatus } from '@/worktree/setup';
 import { existsSync } from 'node:fs';
 import { dirname, sep } from 'node:path';
-import { sessionInfo, type SessionInfo } from './info';
+import { oneLine, sessionInfo, type SessionInfo } from './info';
 
 /** The roster's groups, in the order it shows them: what waits on the operator first. */
 export const ROSTER_GROUP = {
@@ -18,10 +19,11 @@ export const ROSTER_GROUP = {
 export type RosterGroup = (typeof ROSTER_GROUP)[keyof typeof ROSTER_GROUP];
 
 /** What a session's last checkpoint said: a decision waits on the operator, work is in progress, or nothing is left. */
-export const CHECKPOINT_STATE = { waiting: 'waiting', open: 'open', done: 'done' } as const;
+const CHECKPOINT_STATE = { waiting: 'waiting', open: 'open', done: 'done' } as const;
 export type CheckpointState = (typeof CHECKPOINT_STATE)[keyof typeof CHECKPOINT_STATE];
 
-const GROUP_ORDER: readonly RosterGroup[] = Object.values(ROSTER_GROUP);
+/** The groups in the order the roster shows them. */
+export const GROUP_ORDER: readonly RosterGroup[] = Object.values(ROSTER_GROUP);
 
 /** One session: facts read from its transcript, its live file and its folder's git, never a verdict on it. */
 export interface RosterRow {
@@ -64,13 +66,6 @@ export interface FolderLook {
 /** Looks at a folder, reading each repository once. */
 export type FolderFacts = (folder: string) => FolderLook;
 
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
-
-const oneLine = (text: string | null | undefined, limit: number): string | null => {
-  const flat = (text ?? '').replace(/\s+/g, ' ').trim();
-  return flat ? (flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat) : null;
-};
-
 // The checkpoint's `▶` (now) or `▷ next:` line, the step it said comes next.
 const nextOf = (info: SessionInfo): string | null =>
   oneLine(
@@ -79,7 +74,7 @@ const nextOf = (info: SessionInfo): string | null =>
       .find((line) => /^(?:▷ next:|▶ )/.test(line))
       ?.replace(/^(?:▷ next:|▶ )\s*/, ''),
     160
-  );
+  ) || null;
 
 const checkpointOf = (info: SessionInfo): RosterRow['checkpoint'] =>
   info.last_checkpoint === null || info.turns_since_checkpoint === null
@@ -113,19 +108,18 @@ interface RosterInput {
 
 /**
  * The sessions grouped: Needs you (open and waiting on a permission or an answer), Working (open and working), Review
- * before closing (closed, with something in its folder to look at first) and Quieter (the rest). A session open with no
- * transcript in the window still shows. Two sessions in one folder each say so.
+ * before closing (no live signal, with something in its own worktree to look at first) and Quieter (the rest). A
+ * session open with no transcript in the window still shows. Two sessions in one worktree each say so.
  */
 export const groupRoster = ({ infos, live, runnerSession, folderFacts }: RosterInput): RosterRow[] => {
   const liveBy = new Map(live.map((session) => [keyOf(session.host, session.sessionId), session]));
-  const known = new Set(infos.map((info) => keyOf(info.host, info.session_id)));
   const looks = new Map(
     infos.map((info) => [keyOf(info.host, info.session_id), info.cwd ? folderFacts(info.cwd) : null])
   );
   const worktrees = [...looks.values()].flatMap((look) => (look?.worktree ? [look.worktree] : []));
   const shared = (worktree: string | null | undefined): string[] => {
     const others = worktree ? worktrees.filter((other) => other === worktree).length - 1 : 0;
-    return others > 0 ? [`${plural(others, 'other session')} in this worktree`] : [];
+    return others > 0 ? [`${countOf(others, 'other session')} in this worktree`] : [];
   };
   const fromTranscript = infos.map((info): RosterRow => {
     const state = liveBy.get(keyOf(info.host, info.session_id))?.state ?? null;
@@ -134,12 +128,12 @@ export const groupRoster = ({ infos, live, runnerSession, folderFacts }: RosterI
     return {
       host: info.host,
       id: info.session_id,
-      title: oneLine(info.title ?? info.first_user_msg, 90),
+      title: oneLine(info.title ?? info.first_user_msg, 90) || null,
       folder: info.cwd,
       branch: info.git_branch,
       lastActive: info.last_active,
       live: state,
-      ask: oneLine(info.recent_user_msgs.at(-1), 160),
+      ask: oneLine(info.recent_user_msgs.at(-1), 160) || null,
       next: nextOf(info),
       checkpoint: checkpointOf(info),
       facts,
@@ -149,7 +143,7 @@ export const groupRoster = ({ infos, live, runnerSession, folderFacts }: RosterI
     };
   });
   const liveOnly = live
-    .filter((session) => !known.has(keyOf(session.host, session.sessionId)))
+    .filter((session) => !looks.has(keyOf(session.host, session.sessionId)))
     .map(
       (session): RosterRow => ({
         host: session.host,
@@ -176,12 +170,12 @@ export const groupRoster = ({ infos, live, runnerSession, folderFacts }: RosterI
 };
 
 /** What git says about one worktree of a session's own, as facts. */
-export const worktreeFacts = (worktree: WorktreeStatus, baseRef: string): string[] => {
+const worktreeFacts = (worktree: WorktreeStatus, baseRef: string): string[] => {
   // Its own commits no remote has: in a repo with no remote, the base's history counts as unpushed too.
   const unpushed = Math.min(worktree.unpushed, worktree.aheadOfBase);
   return [
-    ...(worktree.uncommitted > 0 ? [plural(worktree.uncommitted, 'local edit')] : []),
-    ...(unpushed > 0 ? [plural(unpushed, 'unpushed commit')] : []),
+    ...(worktree.uncommitted > 0 ? [countOf(worktree.uncommitted, 'local edit')] : []),
+    ...(unpushed > 0 ? [countOf(unpushed, 'unpushed commit')] : []),
     // Merged, squash-merged or never committed to: git can't tell a landed branch from an empty one, so it says neither.
     ...(worktree.branch && worktree.verdict === 'deletable'
       ? [`nothing on ${worktree.branch} that ${baseRef} lacks`]

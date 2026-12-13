@@ -10,7 +10,7 @@ import { isRunnable, RESPONSIBILITY_STATUS } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard, type ResponsibilityCard } from '@/responsibilities/view';
 import { STATUS_FOR_VERB, setStatus } from '@/responsibilities/write';
-import { ACTION_STATUS, recordActivity, type ActionResult } from '@/shared/activity';
+import { ACTION_STATUS, reportAction, type ActionResult } from '@/shared/activity';
 import { nowISO } from '@/shared/date';
 import { CLI_COMMAND } from '@/shared/naming';
 
@@ -109,23 +109,21 @@ export const runResponsibilityCommand = async (command: string | undefined, args
   // The sidebar's console names a job exactly: a stale tap must never land on another job its name prefixes.
   const card = args.includes('--exact') ? (cards.find(({ name }) => name === wanted) ?? null) : matchCard(cards, wanted);
   if (command === 'status' || command === 'run' || command === 'pause' || command === 'resume' || command === 'retire') {
-    if (!card) {
-      const missing = wanted ? `No single responsibility matches "${wanted}".` : USAGE;
-      console.error(missing);
-      if (wanted && command !== 'status') {
-        recordActivity({ verb: command, target: wanted, status: ACTION_STATUS.failed, line: missing });
+    const noMatch = `No single responsibility matches "${wanted}".`;
+    if (command === 'status' || !wanted) {
+      if (!card) {
+        console.error(wanted ? noMatch : USAGE);
+        return 1;
       }
-      return 1;
+      if (command === 'status') {
+        console.log(json ? JSON.stringify(card) : cardText(card));
+        return 0;
+      }
     }
-    if (command === 'status') {
-      console.log(json ? JSON.stringify(card) : cardText(card));
-      return 0;
-    }
-    const result = actOn(card, command, roots);
-    (result.status === ACTION_STATUS.failed ? console.error : console.log)(result.line);
-    recordActivity({ verb: command, target: card.name, ...result });
+    const result = card ? actOn(card, command, roots) : { status: ACTION_STATUS.failed, line: noMatch };
+    const code = reportAction(command, card?.name ?? wanted, result);
     redrawHome(FOLDERS.HOME);
-    return result.status === ACTION_STATUS.failed ? 1 : 0;
+    return code;
   }
   console.error(USAGE);
   return 1;

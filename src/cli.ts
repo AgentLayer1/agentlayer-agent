@@ -228,7 +228,7 @@ Notes commands:
                                     Open a session on a proposal or a note (in that cmux workspace when named), put it off until morning, or drop it
 
 Sessions commands:
-  sessions roster [--json] [--hours N] [--all]
+  sessions roster [--json] [--hours=N] [--all]
                                     Needs you, Working, Review before closing and Quieter, over the last 24 hours by default; facts from transcripts, live files and local git, no network
 
 Proposals commands:

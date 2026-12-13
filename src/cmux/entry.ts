@@ -14,7 +14,7 @@ import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf } from '../../mods/heartbeat/co
 import { GROUP } from '../../mods/shared/lanes';
 import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
 import { readActivity } from '@/shared/activity';
-import { CLI_COMMAND, cliFor, pluginName } from '@/shared/naming';
+import { cliFor, pluginName } from '@/shared/naming';
 import { nameHue } from '@/shared/html';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
@@ -234,7 +234,7 @@ export const homeEntry = (
     heartbeatState,
     cli: cliFor(home),
     console: consolePlace(),
-    consoleCommand: `${cliFor(home).slice(0, -CLI_COMMAND.length)}exec ${CLI_COMMAND} cmux console`,
+    consoleCommand: `exec env ${cliFor(home)} cmux console`,
     activity: readActivity(),
     launcher: homeLauncher(home),
     codeFolders: configuredRepoPaths(),

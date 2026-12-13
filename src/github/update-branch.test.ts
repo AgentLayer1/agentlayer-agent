@@ -126,7 +126,9 @@ describe('github_pr_update_branch', () => {
     if (!view) {
       throw new Error('github_pr_view is not registered');
     }
-    const shown = await view.handler(z.object(view.inputSchema).parse({ repo: 'acme/app', number: 42 }));
+    const shown = await view.handler(
+      z.object(view.inputSchema).parse({ repo: 'acme/app', number: 42, behind_by: true })
+    );
     expect(String(shown)).toContain('"behindBy": 3');
   });
 });

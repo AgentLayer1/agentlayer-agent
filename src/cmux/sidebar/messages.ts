@@ -147,7 +147,7 @@ const consoleWorkspace = (entry: HomeEntry): string | undefined => {
 export const heartbeatActions = (
   entry: HomeEntry,
   buttons: readonly TypedButton[],
-  { tint, lead = [], target = '' }: { tint: string; lead?: readonly TappedButton[]; target?: string }
+  { tint, lead = [], target }: { tint: string; lead?: readonly TappedButton[]; target: string }
 ) => {
   const [handed, setHanded] = signal('');
   const act = (button: TypedButton) => () => {
@@ -183,7 +183,7 @@ export const heartbeatActions = (
     setHanded(`No console here; run it in a terminal${clipboard.write(command) ? ' (copied)' : ''}: ${command}`);
   };
   const result = () =>
-    (entry.activity ?? []).find((item) => target !== '' && item.target === target && nowMs() - Date.parse(item.at) < RESULT_MS);
+    (entry.activity ?? []).find((item) => item.target === target && nowMs() - Date.parse(item.at) < RESULT_MS);
   const shown = () => handed() || result()?.line || '';
   return [
     buttonRow([
