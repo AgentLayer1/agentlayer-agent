@@ -3,8 +3,10 @@ import { FOLDERS } from '@/config';
 import { emitRefusal } from '@/heartbeat/command';
 import { TRIGGER } from '@/heartbeat/decide';
 import { emitEvent, newEventId } from '@/heartbeat/inbox';
+import { retireResultCard } from '@/heartbeat/results';
 import { readRunner, runnerLive } from '@/heartbeat/view';
 import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
+import { clearError } from '@/responsibilities/ledger';
 import { cachedRoots } from '@/responsibilities/load';
 import { isRunnable, RESPONSIBILITY_STATUS } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
@@ -20,8 +22,15 @@ const USAGE = [
   '  status <name> [--json]   One responsibility in full (a prefix of its name is enough)',
   '  next [--json]            The runnable responsibility due soonest',
   '  run <name>               Ask the heartbeat to run it now',
-  '  pause|resume|retire <name>   Move its status, in the home’s own file'
+  '  pause|resume|retire <name>   Move its status, in the home’s own file',
+  '  clear <name>             Set a failed job back to idle, when its failure needs nothing from you'
 ].join('\n');
+
+/** What the sidebar's console and the CLI may do to one job. */
+export const JOB_VERBS = ['run', 'pause', 'resume', 'retire', 'clear'] as const;
+export type JobVerb = (typeof JOB_VERBS)[number];
+
+const isJobVerb = (value: string | undefined): value is JobVerb => JOB_VERBS.some((verb) => verb === value);
 
 /** A stored instant as the home's own clock reads it: `17:00` today, `2026-12-09 17:00` any other day. */
 const homeTime = (iso: string, now = new Date()): string => {
@@ -108,7 +117,7 @@ export const runResponsibilityCommand = async (command: string | undefined, args
   const wanted = nameArg(args);
   // The sidebar's console names a job exactly: a stale tap must never land on another job its name prefixes.
   const card = args.includes('--exact') ? (cards.find(({ name }) => name === wanted) ?? null) : matchCard(cards, wanted);
-  if (command === 'status' || command === 'run' || command === 'pause' || command === 'resume' || command === 'retire') {
+  if (command === 'status' || isJobVerb(command)) {
     const noMatch = `No single responsibility matches "${wanted}".`;
     if (command === 'status' || !wanted) {
       if (!card) {
@@ -129,12 +138,22 @@ export const runResponsibilityCommand = async (command: string | undefined, args
   return 1;
 };
 
-// Run now, Pause, Resume or Retire on one job, and how it went.
-const actOn = (
-  card: ResponsibilityCard,
-  command: 'run' | 'pause' | 'resume' | 'retire',
-  roots: Awaited<ReturnType<typeof cachedRoots>>
-): ActionResult => {
+/** One verb on the job named exactly, never by a prefix, and how it went: what the sidebar's console runs. */
+export const actOnJob = async (verb: JobVerb, name: string): Promise<ActionResult> => {
+  const roots = await cachedRoots();
+  const card = gatherCards(roots).find((item) => item.name === name);
+  return card ? actOn(card, verb, roots) : { status: ACTION_STATUS.failed, line: `No single responsibility matches "${name}".` };
+};
+
+// Run now, Pause, Resume, Retire or Clear on one job, and how it went.
+const actOn = (card: ResponsibilityCard, command: JobVerb, roots: Awaited<ReturnType<typeof cachedRoots>>): ActionResult => {
+  if (command === 'clear') {
+    if (!clearError(card.name)) {
+      return { status: ACTION_STATUS.unchanged, line: `${card.title} hasn’t failed; nothing to clear.` };
+    }
+    retireResultCard(card.name, new Date());
+    return { status: ACTION_STATUS.applied, line: `Cleared · ${card.title}` };
+  }
   const { runNow } = kindOf(card);
   if (command === 'run' && runNow !== RUN_NOW.request) {
     return {

@@ -26,6 +26,10 @@ const placeOf = (place: HeartbeatPlace | null | undefined, fits: (agents: readon
 export const heartbeatRoute = (place: HeartbeatPlace | null): HeartbeatPlace | null =>
   placeOf(place, (agents) => agents.some(isRunningClaude));
 
+/** Whether the runner's tab waits on the operator now: a permission prompt or a question. */
+export const runnerWaiting = (place: HeartbeatPlace | null): boolean =>
+  placeOf(place, (agents) => agents.some((agent) => isRunningClaude(agent) && agent.status === 'needs_input')) !== null;
+
 /** Brings a tab forward in its workspace, as cmux's own sessions list does. */
 export const goToTab = (place: HeartbeatPlace): void => {
   cmux('workspace.select', { workspace_id: place.workspaceId });

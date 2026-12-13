@@ -363,7 +363,7 @@ export const bandText = (view: BandView | null, stoodDown: boolean, now: number,
     return `⏸ Heartbeat · ticking, but no runner has beat${view.runner ? ` since ${clockOf(view.runner.beatAt, timeZone)}` : ''}`;
   }
   return [
-    '💓 Heartbeat',
+    '🏠 Home',
     ...(view.running.length ? [] : ['nothing running']),
     ...liveWords(view.running, view.next, now, (iso) => clockOf(iso, timeZone)),
     `${view.needsYou} for you`

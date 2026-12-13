@@ -22,6 +22,9 @@
 
 import { manager, type ShelfSwitch } from 'cmux-custom-manager/manager';
 import { SCHEMA, type HomeEntry } from './data';
+import type { Card } from 'cmux-custom-manager/model';
+import { heartbeatRoute } from './heartbeat';
+import { homeSection } from './home';
 import { messagesSection } from './messages';
 import { projectsBody } from './projects';
 import { recentBody } from './recent';
@@ -57,6 +60,17 @@ const app = () => {
   const current = computed(() => scopedHome(homes, workspaces()));
   const scopedHomeNow = computed(() => workspaceHome(homes, workspaces()));
   const messages = messagesSection(scopedHomeNow);
+  const home = homeSection(scopedHomeNow);
+  // HOME stands for the runner's tab, its waiting state included, so the Manager doesn't list it twice.
+  const runnerTabs = computed(
+    () =>
+      new Set(
+        Object.values(DATA.homes).flatMap((entry) =>
+          entry.schema === SCHEMA ? (heartbeatRoute(entry.heartbeat)?.surfaceId ?? []) : []
+        )
+      )
+  );
+  const isRunnerTab = (card: Card) => card.focusId !== undefined && runnerTabs().has(card.focusId);
   const page = (body: (entry: HomeEntry) => View) => () => scopedPage(current, body);
   const scoped = computed(() => {
     const path = current();
@@ -78,7 +92,8 @@ const app = () => {
 
   return VStack({ spacing: 8 }, [
     manager({
-      sections: [messages],
+      sections: [home, messages],
+      exclude: isRunnerTab,
       pages: [
         { id: 'projects', label: 'Projects', view: page(projectsBody) },
         { id: 'reports', label: 'Reports', view: page(reportsBody) },

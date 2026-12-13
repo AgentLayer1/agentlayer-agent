@@ -2,20 +2,22 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { FILES } from '@/config';
 import { claimConsole, consolePlace, releaseConsole } from './console-claim';
-import { parseLine } from './console';
+import { parseLine, shownLine, takeLines } from './console';
 
 const PLACE = { surfaceId: 'surface-1', workspaceId: 'workspace-1' };
 
 afterEach(() => rmSync(FILES.CONSOLE, { force: true }));
 
 describe("the console's grammar", () => {
-  test("runs the sidebar's six actions", () => {
+  test("runs the sidebar's actions", () => {
     expect(parseLine('messages decide start p-a1 --workspace=W-9')).toEqual({
       kind: 'messages',
-      args: ['start', 'p-a1', '--workspace=W-9']
+      choice: 'start',
+      id: 'p-a1',
+      workspace: 'W-9'
     });
-    expect(parseLine('messages decide later n-3')).toEqual({ kind: 'messages', args: ['later', 'n-3'] });
-    expect(parseLine('messages decide dismiss p-a1')).toEqual({ kind: 'messages', args: ['dismiss', 'p-a1'] });
+    expect(parseLine('messages decide later n-3')).toEqual({ kind: 'messages', choice: 'later', id: 'n-3' });
+    expect(parseLine('messages decide dismiss p-a1')).toEqual({ kind: 'messages', choice: 'dismiss', id: 'p-a1' });
     expect(parseLine('responsibility run ai-news --exact')).toEqual({
       kind: 'responsibility',
       verb: 'run',
@@ -25,6 +27,11 @@ describe("the console's grammar", () => {
       kind: 'responsibility',
       verb: 'pause',
       name: 'sync-due'
+    });
+    expect(parseLine('responsibility clear ai-news --exact')).toEqual({
+      kind: 'responsibility',
+      verb: 'clear',
+      name: 'ai-news'
     });
     expect(parseLine('  responsibility resume weekly-goals  ')).toEqual({
       kind: 'responsibility',
@@ -48,6 +55,29 @@ describe("the console's grammar", () => {
       'heartbeat tick',
       ''
     ].forEach((line) => expect(parseLine(line), line).toEqual({ kind: 'refused' }));
+  });
+});
+
+describe("the console's input", () => {
+  test('a stray Escape, arrow key or typed word before a sent line is dropped, and the line still runs', () => {
+    expect(takeLines('\x1bmessages decide later p-1\n').lines).toEqual(['messages decide later p-1']);
+    expect(takeLines('\x1b[Ahello responsibility pause tasks --exact\r').lines).toEqual([
+      'responsibility pause tasks --exact'
+    ]);
+  });
+
+  test('a half line waits for the rest, and a line with nothing the sidebar sends is dropped', () => {
+    expect(takeLines('messages decide la')).toEqual({ lines: [], rest: 'messages decide la' });
+    expect(takeLines('ls -la\nmessages decide later p-1\nmore')).toEqual({
+      lines: ['messages decide later p-1'],
+      rest: 'more'
+    });
+  });
+
+  test('an outcome reads as a mark, the time and its line', () => {
+    expect(shownLine({ status: 'applied', line: 'Paused · Keep the tasks moving' }, '11:42')).toBe(
+      '\x1b[32m✓\x1b[0m 11:42  Paused · Keep the tasks moving'
+    );
   });
 });
 

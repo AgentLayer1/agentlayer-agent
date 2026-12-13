@@ -254,8 +254,16 @@ export async function acquire($: EngineInterface, every: number | undefined): Pr
   }
   await becomeRunner($, written.version, lock);
   const replaced = found?.lock && !ours ? ` It took over from *${found.lock.title}*, whose beat had stopped.` : '';
-  return `This tab is ${name}'s heartbeat runner now: it ticks every minute and starts model work at most every ${lock.every}m while you're around.${replaced} ${dashboardLink(root)}`;
+  return welcome(name, lock.every, replaced, dashboardLink(root));
 }
+
+// What a tab that just became the runner says: that it's the home now, what to try here, and how to stop.
+const welcome = (name: string, every: number, replaced: string, link: string): string =>
+  [
+    `🏠 **This tab is ${name}'s home now.** It runs ${name}'s heartbeat (a tick every minute, model work at most every ${every}m while you're around) and watches over your other sessions. Come back here any time.${replaced}`,
+    'Try: *which session needs me?* · *ask my sessions for a status* · *update my PRs with main* · *what needs me today?*',
+    `In cmux, the sidebar's HOME card brings you back here, and its buttons show what they did in a small console below this tab. To stop, run /heartbeat off or close this tab. ${link}`
+  ].join('\n\n');
 
 function stopTimers(): void {
   pulseTimer?.cancel();

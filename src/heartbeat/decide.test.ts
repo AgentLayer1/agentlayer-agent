@@ -435,6 +435,21 @@ describe('the runner and lost runs', () => {
     expect(lostWith(runOf('my-prs'), agentThere), 'a healthy run keeps going').toBeUndefined();
   });
 
+  test("a run its runner's going away cut off is interrupted, not failed: no card, alert or report; a timed-out one still fails", () => {
+    const ended = (run: Run, fields: Partial<DecideInput>) =>
+      decide(input({ agreements: [JOB], book: bookWith({ 'my-prs': { run } }, { wokeAt: at(-1) }), ...fields }));
+    const cut = ended(runOf('my-prs'), { runner: { ...RUNNER, live: false }, seen: undefined });
+    expect(jobOf(cut.book, 'my-prs')).toMatchObject({
+      state: 'idle',
+      lastOutcome: 'interrupted',
+      lastLine: 'interrupted: the runner stopped mid-run'
+    });
+    expect(cut.effects.filter((item) => ['result', 'alert', 'report'].includes(item.kind))).toEqual([]);
+    const late = ended(runOf('my-prs', { deadlineAt: at(-1) }), { seen: { ...SEEN, agents: ['agent-my-prs'] } });
+    expect(jobOf(late.book, 'my-prs')).toMatchObject({ state: 'error', lastOutcome: 'error' });
+    expect(late.effects.some((item) => item.kind === 'result')).toBe(true);
+  });
+
   test('an attached run loses its prompt and keeps its agent', () => {
     const book = bookWith(
       { 'my-prs': { run: runOf('my-prs', { agentId: undefined, prompt: 'Do it.' }) } },

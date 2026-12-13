@@ -8,7 +8,7 @@ import { ACCENT, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from '.
 import { matchesQuery } from './view';
 
 // A lane's tone in the sidebar's colours, on its pill and its card.
-const TONE_COLOR: Readonly<Record<Tone, string>> = { bad: RED, warn: ORANGE, calm: ACCENT, good: GREEN, quiet: GREY };
+export const TONE_COLOR: Readonly<Record<Tone, string>> = { bad: RED, warn: ORANGE, calm: ACCENT, good: GREEN, quiet: GREY };
 
 // The pill says what the row adds (Waiting, Running, Pilot, Paused…), else where the job stands (On, Needs you).
 const pillText = (group: Group): string => {
@@ -52,8 +52,8 @@ const LOOK: Readonly<Record<string, string>> = {
 const talkItThrough = (entry: HomeEntry, item: ResponsibilityItem, ask: string) => () =>
   openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:${ask}`, {}, 'selected');
 
-// Run now and Pause type into a Claude tab in the home, or copy the CLI's command when none is free. A card stuck on
-// something (it needs the operator, failed, or waits) leads with Take a look, which opens a session about it.
+// Run now and Pause run in the home's console. A card stuck on something (it needs the operator, failed, or waits) leads
+// with Take a look, which opens a session about it; a failed one also offers Clear, for a failure that needs nothing.
 const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string) => {
   const ask = LOOK[item.group];
   const verb = item.isPaused ? 'resume' : 'pause';
@@ -64,7 +64,8 @@ const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string) => {
       ...(item.isHeartbeatJob || item.isPaused || item.group === 'running'
         ? []
         : [{ label: 'Run now', cli: () => `responsibility run ${item.name} --exact`, main: true }]),
-      { label: item.isPaused ? 'Resume' : 'Pause', cli: () => `responsibility ${verb} ${item.name} --exact` }
+      { label: item.isPaused ? 'Resume' : 'Pause', cli: () => `responsibility ${verb} ${item.name} --exact` },
+      ...(item.group === 'error' ? [{ label: 'Clear', cli: () => `responsibility clear ${item.name} --exact` }] : [])
     ],
     { tint: color, target: item.name, lead: ask === undefined ? [] : [{ label: 'Take a look', onTap: talkItThrough(entry, item, ask) }] }
   );
@@ -97,7 +98,7 @@ const card = ({ entry, item }: Placed) => {
 const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 // What the shelf's lead card says of a heartbeat that isn't live, from the view's health at the entry's write.
-const healthWords = (entry: HomeEntry, health: Exclude<ShownHealth, 'live'>): string => {
+export const healthWords = (entry: HomeEntry, health: Exclude<ShownHealth, 'live'>): string => {
   const { stoppedAt, waiting } = entry.heartbeatState;
   if (health === 'no-runner') {
     const what = waiting.length === 0 ? 'work that needs a model waits' : `${plural(waiting.length, 'job')} wait${waiting.length === 1 ? 's' : ''}`;
@@ -117,13 +118,13 @@ const healthCard = (entry: HomeEntry, health: Exclude<ShownHealth, 'live'>) =>
   openCard(
     VStack({ spacing: 5, alignment: 'leading' }, [
       Text(healthWords(entry, health)).font(11).color('secondary'),
-      buttonRow([choiceButton(health === HEALTH.off ? 'Start heartbeat' : 'Restart', () => openSession(entry, '/heartbeat'), RED)])
+      buttonRow([choiceButton(health === HEALTH.off ? 'Start heartbeat' : 'Restart', () => openSession(entry, '/heartbeat', {}, 'selected'), RED)])
     ]),
     RED
   );
 
 // A live heartbeat's one line, as the runner tab's band words it: what runs and for how long, then what comes next.
-const liveLine = (entry: HomeEntry): string =>
+export const liveLine = (entry: HomeEntry): string =>
   liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt).join(' · ');
 
 // The live line, only while something runs or is due: an idle heartbeat already says Live in the title.
@@ -158,7 +159,7 @@ const healthWord = (look: () => { word: string; tone: Tone }, runnerTab: () => H
 const isOff = (item: ResponsibilityItem): boolean => STANDING_OF[item.group] === 'off';
 
 // The heartbeat's health in a word, in the tone the shelf's title gives it.
-const HEALTH_LOOK: Readonly<Record<ShownHealth, { word: string; tone: Tone }>> = {
+export const HEALTH_LOOK: Readonly<Record<ShownHealth, { word: string; tone: Tone }>> = {
   [HEALTH.live]: { word: 'Live', tone: 'good' },
   [HEALTH.noRunner]: { word: 'No runner', tone: 'warn' },
   [HEALTH.stopped]: { word: 'Stopped', tone: 'bad' },

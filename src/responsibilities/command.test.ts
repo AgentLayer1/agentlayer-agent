@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
 import { readInbox } from '@/heartbeat/inbox';
 import { runResponsibilityCommand } from '@/responsibilities/command';
+import { jobOf, readBook, updateBook, withJob } from '@/responsibilities/ledger';
+import type { ResponsibilityState } from '@/responsibilities/rules';
 import { readActivity } from '@/shared/activity';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
 
@@ -98,4 +100,20 @@ test('Run now refuses on a home still on the old layout, saying to upgrade', asy
     lines: [`This home's state is on the old layout; run /${pluginName()}:upgrade first.`]
   });
   expect(existsSync(FOLDERS.INBOX)).toBe(false);
+});
+
+test('clear sets a failed job back to idle, keeps its history, and leaves a job that has not failed alone', async () => {
+  homeWith({ upgraded: true });
+  const failed: ResponsibilityState = {
+    state: 'error',
+    lastOutcome: 'error',
+    lastLine: 'timed out',
+    runsToday: 1,
+    history: [{ at: '2026-12-12T05:42:15Z', outcome: 'error', line: 'timed out' }]
+  };
+  updateBook((book) => ({ next: withJob(book, 'ada-reviews', failed), result: undefined }));
+  const cleared = await quietly('clear', ['ada-reviews']);
+  expect(cleared).toEqual({ code: 0, lines: ['Cleared · Ada’s reviews'] });
+  expect(jobOf(readBook(), 'ada-reviews')).toMatchObject({ state: 'idle', lastLine: 'cleared by you', history: [{ line: 'timed out' }] });
+  expect((await quietly('clear', ['ada-reviews'])).lines).toEqual(['Ada’s reviews hasn’t failed; nothing to clear.']);
 });

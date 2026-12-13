@@ -30,7 +30,7 @@ export const runCmuxCommand = async (command: string | undefined, args: string[]
   const [verb] = args.filter((arg) => !arg.startsWith('--'));
   if (command === 'console') {
     const { runConsole } = await import('./console');
-    return runConsole();
+    return runConsole(args);
   }
   const target = defaultTarget();
   if (command !== 'sidebar') {

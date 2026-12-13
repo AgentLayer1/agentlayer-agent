@@ -1,12 +1,11 @@
 import type { CardBadge, HostSection, SectionCard } from 'cmux-custom-manager/sections';
-import { HEALTH } from '../../../mods/heartbeat/contract';
 import { isShown } from '../../messages/choices';
 import { SCHEMA, type HomeEntry, type NoteItem, type ProposalItem } from './data';
 import { clock, dayTitle } from './days';
 import { isoDay } from './due';
-import { consoleTab, focusedSurface, heartbeatRoute, shownHealth } from './heartbeat';
+import { consoleTab, focusedSurface, heartbeatRoute } from './heartbeat';
 import type { WorkHint } from './placement';
-import { openSession, placeSession } from './session';
+import { placeSession } from './session';
 import { ACCENT, nowMs, ORANGE, PINK, PURPLE, when } from './style';
 import { today } from './tasks';
 
@@ -127,20 +126,37 @@ const OPENING_MS = 15_000;
 // How long a card keeps showing what its last action came to.
 const RESULT_MS = 10 * 60_000;
 
-// The workspace a new console opens in: the runner's, else the one this home's sessions would open in.
-const consoleWorkspace = (entry: HomeEntry): string | undefined => {
+// A line for the shell, single-quoted whole, so nothing in it is read as anything but text.
+const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+
+/**
+ * Opens the home's console, the tap's line its first: a pane split below the runner's tab while it's live, else a tab in
+ * the workspace this home's sessions would open in. cmux runs the command itself, so nothing is typed into a shell, and
+ * the operator's focus stays put. False when there's nowhere to open it.
+ */
+const openConsole = (entry: HomeEntry, line: string): boolean => {
+  const command = entry.consoleCommand;
+  if (!command) {
+    return false;
+  }
+  const initial = `${command} --run=${quoted(line)}`;
   const runner = heartbeatRoute(entry.heartbeat);
   if (runner) {
-    return runner.workspaceId;
+    cmux('surface.split', { surface_id: runner.surfaceId, direction: 'down', initial_command: initial, focus: false });
+    return true;
   }
   const placed = placeSession(entry, {}, 'selected');
-  return placed.kind === 'workspace' ? placed.id : undefined;
+  if (placed.kind !== 'workspace') {
+    return false;
+  }
+  cmux('surface.create', { workspace_id: placed.id, working_directory: entry.home, initial_command: initial, focus: false });
+  return true;
 };
 
 /**
- * A card's buttons. Each runs its CLI line in the home's console, a tab that runs only the sidebar's actions, so a tap
- * never lands in a chat's prompt: typed into it when it's open, else it opens without taking focus, the tap as its
- * first line. With no workspace to open it in, the tap copies the command for a terminal. Under the row, what the
+ * A card's buttons. Each runs its CLI line in the home's console, which runs only the sidebar's actions, so a tap
+ * never lands in a chat's prompt: typed into it when it's open, else it opens below the home without taking focus, the
+ * tap as its first line. With no workspace to open it in, the tap copies the command for a terminal. Under the row, what the
  * card's last action came to, from the activity the plugin records, else what the tap just did. `lead` heads the row,
  * and every button wears `tint`, the colour of the card it sits on.
  */
@@ -162,16 +178,9 @@ export const heartbeatActions = (
       setHanded('Opening the console… tap again once it’s open');
       return;
     }
-    const workspace = consoleWorkspace(entry);
-    if (workspace && entry.consoleCommand) {
+    const looking = focusedSurface();
+    if (openConsole(entry, line)) {
       opening.set(entry.home, nowMs());
-      const looking = focusedSurface();
-      cmux('surface.create', {
-        workspace_id: workspace,
-        working_directory: entry.home,
-        initial_input: `${entry.consoleCommand}\r${line}\r`,
-        focus: false
-      });
       // In case cmux moved focus anyway; the same tap only, so a later switch of the operator's own is never undone.
       if (looking) {
         cmux('surface.focus', { surface_id: looking });
@@ -226,44 +235,22 @@ const card = ({ entry, message }: Placed): SectionCard => {
   };
 };
 
-const heartbeatBody = (entry: HomeEntry) =>
-  VStack({ spacing: 5, alignment: 'leading' }, [
-    Text(
-      `Opens a session in ${entry.name}’s home that keeps the home’s responsibilities running. It wakes now, then every ${entry.heartbeatState.every} minutes while the home’s other sessions are active: it refreshes the brain when changes build up (at least every 6 hours), proposes the tasks that are due, and scouts for up to three notes a day.`
-    )
-      .font(11)
-      .color('secondary'),
-    buttonRow([choiceButton('Start heartbeat', () => openSession(entry, '/heartbeat'), INBOX_COLOR)])
-  ]);
-
-const heartbeatCard = (entry: HomeEntry): SectionCard => ({
-  key: `${entry.home}#heartbeat`,
-  title: `Start ${entry.name}’s heartbeat`,
-  body: () => heartbeatBody(entry)
-});
-
 const newestFirst = (a: Placed, b: Placed) => Date.parse(b.message.item.at) - Date.parse(a.message.item.at);
 
 /**
  * The Manager's INBOX: the messages the agents surfaced on their own, proposals and notes alike, newest first, those
  * put off with Later hidden until their time. It shows the agent `scope` names, or every joined agent when it names
- * none. Each agent whose heartbeat isn't live leads with a card that starts it; its messages sort with the rest, since a
- * button acts without the heartbeat, through the home's console (see `heartbeatActions`).
+ * none. A button acts without the heartbeat, through the home's console (see `heartbeatActions`); starting the heartbeat
+ * is HOME's (see `homeSection`).
  */
 export const messagesSection = (scope: () => string | undefined): HostSection => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
-  // The list is rebuilt when the minute, the scope or the set of live heartbeats changes, never on a clock tick.
+  // The list is rebuilt when the minute or the scope changes, never on a clock tick.
   const minute = computed(() => Math.floor(nowMs() / 60_000) * 60_000);
   const inScope = computed(() => {
     const home = scope();
     return home ? entries.filter((entry) => entry.home === home) : entries;
   });
-  const live = computed(() =>
-    entries
-      .filter((entry) => shownHealth(entry) === HEALTH.live)
-      .map((entry) => entry.home)
-      .join('\n')
-  );
   const waiting = (entry: HomeEntry, now: number): Placed[] =>
     [
       ...entry.proposals.map((item): Message => ({ kind: 'proposal', item })),
@@ -273,16 +260,10 @@ export const messagesSection = (scope: () => string | undefined): HostSection =>
       .map((message) => ({ entry, message }));
   const cards = computed(() => {
     const now = minute();
-    const running = new Set(live().split('\n'));
-    return [
-      ...inScope()
-        .filter((entry) => !running.has(entry.home))
-        .map(heartbeatCard),
-      ...inScope()
-        .flatMap((entry) => waiting(entry, now))
-        .toSorted(newestFirst)
-        .map(card)
-    ];
+    return inScope()
+      .flatMap((entry) => waiting(entry, now))
+      .toSorted(newestFirst)
+      .map(card);
   });
   return {
     label: 'INBOX',

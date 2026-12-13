@@ -1,7 +1,7 @@
 ---
 name: responsibilities
 description: Ongoing jobs the heartbeat runs on its own. Take one on (interview, hand-run pilot), suggest some from the home's work, or review what runs. Triggers on "take this on", "keep an eye on", "what could you take on", "what are you keeping an eye on", "pause everything", "About the <name> responsibility:". A one-off is a task.
-allowed-tools: AskUserQuestion, Read, Grep, Glob, mcp__plugin_agentlayer_agent__responsibility_status, mcp__plugin_agentlayer_agent__responsibility_write, mcp__plugin_agentlayer_agent__responsibility_grant, mcp__plugin_agentlayer_agent__task_query, mcp__plugin_agentlayer_agent__task_get
+allowed-tools: AskUserQuestion, Read, Grep, Glob, mcp__plugin_agentlayer_agent__responsibility_status, mcp__plugin_agentlayer_agent__responsibility_clear, mcp__plugin_agentlayer_agent__responsibility_write, mcp__plugin_agentlayer_agent__responsibility_grant, mcp__plugin_agentlayer_agent__task_query, mcp__plugin_agentlayer_agent__task_get
 ---
 
 # Responsibilities

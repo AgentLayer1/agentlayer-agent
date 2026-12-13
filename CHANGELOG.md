@@ -104,10 +104,20 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   conflict or a head that moved, and reports updated, pending or refused. `github_pr_view` says, when
   asked, how far an open PR is behind its base, and `github_pr_list` returns the head commit, the base,
   the fork flag and the merge state.
-- The cmux sidebar's buttons run in the agent's console, `cmux console`: one plain tab per home
-  that runs only Start, Later, Dismiss, Run now, Pause and Resume, on an exact id or job name. The
-  first tap opens it in the background, focus stays where it was, and what each tap came to shows
-  under its card for ten minutes, a failure in orange.
+- The cmux sidebar's buttons run in the agent's console, `cmux console`: a quiet pane split below
+  the home that runs only Start, Later, Dismiss, Run now, Pause, Resume and Clear, on an exact id
+  or job name. cmux runs it with no typed command line, keys typed into it never reach a line, `q`
+  closes it, and it closes itself after two idle minutes. Each tap shows as one line there (✓, ↻,
+  ·, ✗), and under its card for ten minutes, a failure in orange.
+- HOME, pinned at the top of the cmux sidebar's Sessions: the agent's heartbeat as one card, Live,
+  No runner, Stopped, Off or Waiting on you, with what it's doing and the newest action, and a tap
+  that brings the home tab forward. With no heartbeat it offers to start one in the workspace
+  you're in.
+- A tab that becomes the runner welcomes you to the agent's home, with what to try there, and its
+  band reads 🏠 Home.
+- Clear: `responsibility clear <name>`, the `responsibility_clear` tool and a Clear button set a
+  failed job back to idle and retire its run's card, for a failure that needs nothing from you.
+  Take a look clears one when it finds nothing to fix.
 - `github_review_draft` drafts comments and replies into your pending GitHub review, which nobody
   sees until you submit. The PR playbooks end on one question (draft, commit, or paste), with
   `--draft`, `--commit` and `--unattended` for a run nobody watches.
@@ -135,8 +145,11 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   sessions never lose each other's change.
 - Run now starts a job even when it has used its own runs for the day (the home's daily cap still
   holds), and a sidebar tap says what it came to. A running job offers no Run now.
-- A sidebar tap no longer types into a Claude Code tab, the runner's or any other, and the runner's
-  tab is listed in the Manager like any session. The heartbeat counts your own prompts in the
+- A sidebar tap no longer types into a Claude Code tab, the runner's or any other; HOME stands for
+  the runner's tab, so the Manager doesn't list it twice. Start heartbeat opens in the workspace
+  you're in.
+- A run cut off because its runner closed or the heartbeat was turned off reads Interrupted, not
+  Failed: the job stays as it was, runs again on its schedule, and posts no card or alert. The heartbeat counts your own prompts in the
   runner's tab as you being around, so working only there keeps the brain refresh and `tasks`
   running.
 - A card's buttons take the card's colour. A job on duty is blue, a running one green, one that

@@ -107,7 +107,7 @@ Groups:
   sessions                          The home's sessions on every host, grouped by what each needs: roster
   notes                             What the agent found and sent on its own, at most three a day: list
   proposals                         Sessions the agent proposes: list
-  responsibility                    Ongoing jobs the heartbeat runs: list, status, next, run, pause, resume, retire
+  responsibility                    Ongoing jobs the heartbeat runs: list, status, next, run, pause, resume, retire, clear
   prune                             Delete memory/YYYY-MM-DD*.md older than 14 days
   links                             Rewrite bare task IDs + shorthand into [[wikilinks]]
   dashboard                         Rebuild the Agent OS dashboard at <HOME>/dashboard.html + projects/TASKS.md (open in any browser)
@@ -213,7 +213,7 @@ Sidebar commands for cmux (this CLI's, not the cmux app's own; run them from a t
   cmux sidebar install              Add this home to the AgentLayer sidebar (starting it if it's the first), have cmux check it, and show it
   cmux sidebar refresh              Put this home's latest projects and tasks into the sidebar (every dashboard refresh also does this)
   cmux sidebar remove               Take this home out of the sidebar; the last home out deletes it
-  cmux console                      The tab the sidebar types its Start, Later, Dismiss, Run, Pause and Resume into, so a tap never lands in a chat
+  cmux console [--run=<line>]       Where the sidebar's buttons run, so a tap never lands in a chat; it closes itself after two idle minutes
   cmux settings --file=<ghostty|cmux> [--launcher=<claude|agent>] [--host=<codex,antigravity>] [--json]
                                     Compare a Mac's Ghostty or cmux settings with the recommended ones (read-only;
                                     prints what to paste and the command to run; without --json, exit 3 unless the file is complete);
@@ -242,6 +242,7 @@ Responsibility commands:
   responsibility run <name>         Ask the heartbeat to run it now
   responsibility pause|resume|retire <name>
                                     Move its status in the home's own file
+  responsibility clear <name>       Set a failed job back to idle, when its failure needs nothing from you
   responsibility reload             Read the plugins' responsibilities again now, not in 15 minutes
 
 Heartbeat commands:
@@ -342,8 +343,9 @@ async function run(): Promise<void> {
   // MCP-invoked traffic. Lazy-imported because @/shared/log resolves AGENT_HOME
   // and we want loadProjectEnv() to have run first.
   const { log } = await import('@/shared/log');
-  if (group !== 'guard' && group !== 'policy' && group !== 'session-state') {
-    // guard runs before every shell command, session-state on every turn; logging each run would drown the file.
+  if (group !== 'guard' && group !== 'policy' && group !== 'session-state' && !(group === 'cmux' && command === 'console')) {
+    // guard runs before every shell command, session-state on every turn; logging each run would drown the file. The
+    // console is a screen of its own, where the line would be the first thing a non-technical operator reads.
     log.with('cli').info(`${group}${command ? ` ${command}` : ''}${args.length ? ` ${args.join(' ')}` : ''}`);
   }
 

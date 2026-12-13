@@ -8,7 +8,9 @@ export const OUTCOME = {
   changed: 'changed',
   waiting: 'waiting',
   needsYou: 'needs-you',
-  error: 'error'
+  error: 'error',
+  /** Cut off by its runner going away, never the job's own answer: no agent can end a run with it. */
+  interrupted: 'interrupted'
 } as const;
 export type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
 
@@ -133,7 +135,7 @@ export interface ResponsibilityState {
 
 export const EMPTY_STATE: ResponsibilityState = { state: RUN_STATE.idle, runsToday: 0, history: [] };
 
-const HISTORY_KEPT = 20;
+export const HISTORY_KEPT = 20;
 const LINE_PATTERN = /^(quiet|changed|waiting|needs-you|error)\s*:\s*(.+)$/i;
 const PAUSE_AFTER_REVIEW_DAYS = 7;
 

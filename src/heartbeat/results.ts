@@ -28,6 +28,13 @@ const cardOf = (result: Result, report: string | undefined): ProposalInput => ({
   ].join('\n\n')
 });
 
+/** Retires the job's run card from the inbox, as clearing its failure does. */
+export const retireResultCard = (job: string, now: Date): void =>
+  updateProposals((ledger) => ({
+    next: settleLane(ledger, job, (card) => card.source.startsWith(RUN_SOURCE), [], now),
+    result: undefined
+  }));
+
 /**
  * Puts a card in the inbox for each run that speaks, badged with its job, holding what it found and a link to its
  * report. A job keeps one such card: a newer run's replaces it, put off or not, and none counts toward its backlog.

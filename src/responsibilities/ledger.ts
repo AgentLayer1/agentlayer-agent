@@ -264,6 +264,18 @@ export const updateBook = <R>(change: (book: JobBook) => JsonUpdate<JobBook, R>,
     return result;
   });
 
+/**
+ * Clears a failed job back to idle, as the operator does when its failure needs nothing from them; its history keeps the
+ * run that failed. Returns whether it had failed.
+ */
+export const clearError = (name: string, files: BookFiles = bookFiles()): boolean =>
+  updateBook((book) => {
+    const state = jobOf(book, name);
+    return state.state === RUN_STATE.error
+      ? { next: withJob(book, name, { ...state, state: RUN_STATE.idle, lastLine: 'cleared by you' }), result: true }
+      : { next: book, result: false };
+  }, files);
+
 /** Whether the book holds a job of its own by that name. */
 export const hasJob = (book: JobBook, name: string): boolean => Object.hasOwn(book.jobs, name);
 

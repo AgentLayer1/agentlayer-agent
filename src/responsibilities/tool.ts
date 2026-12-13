@@ -1,5 +1,6 @@
 import { redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
+import { actOnJob } from '@/responsibilities/command';
 import { cachedRoots as defaultRoots } from '@/responsibilities/load';
 import { GRANT, NAME_PATTERN } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
@@ -12,6 +13,17 @@ const NAME = z.string().trim().regex(NAME_PATTERN, 'lowercase letters, digits an
 const SCALAR = z.union([z.string(), z.number(), z.boolean()]);
 
 export const tools: ToolDef[] = [
+  defineTool({
+    name: 'responsibility_clear',
+    description:
+      "Set a failed responsibility back to idle and retire its run's card from the inbox, when its failure needs nothing from the operator (say so to them first, in one line). Its history keeps the run that failed, and it runs again on its schedule. A job that hasn't failed is left as it is.",
+    inputSchema: { name: NAME },
+    handler: async ({ name }) => {
+      const result = await actOnJob('clear', name);
+      redrawHome(FOLDERS.HOME);
+      return result;
+    }
+  }),
   defineTool({
     name: 'responsibility_status',
     description:

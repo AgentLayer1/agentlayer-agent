@@ -424,7 +424,8 @@ describe('messages', () => {
 describe('the runner', () => {
   test('/heartbeat takes the free lock, spawns the run its first tick hands it, and in the runner prints its status', async ($, on) => {
     const { host, said } = await runner($, on);
-    expect(said).toStartWith("This tab is Ada's heartbeat runner now");
+    expect(said).toStartWith("🏠 **This tab is Ada's home now.**");
+    expect(said, 'the welcome says what to try here').toContain('Try: *which session needs me?*');
     expect(said).toContain(DASHBOARD);
     expect(lockIn(host)).toMatchObject({ token: TOKEN, session: 'session-1', title: 'Ada · session-', every: 55 });
     expect(host.ticks[0]).toMatchObject({ token: TOKEN, ended: [], attached: [] });
@@ -432,7 +433,7 @@ describe('the runner', () => {
     expect(host.spawned).toEqual([{ description: RUN_AGENT, prompt: 'The task for my-prs.' }]);
     const again = (await run($, 'heartbeat')).text;
     expect(again).toContain('this tab is the runner, every 55m');
-    expect((await run($, 'heartbeat', '15m')).text).toStartWith("This tab is Ada's heartbeat runner now");
+    expect((await run($, 'heartbeat', '15m')).text).toStartWith("🏠 **This tab is Ada's home now.**");
     expect(lockIn(host).every, 'an interval changes the lock').toBe(15);
     expect((await run($, 'heartbeat', 'soon')).text).toContain("isn't a duration");
   });
@@ -814,10 +815,10 @@ describe('the runner', () => {
     });
     host.files[VIEW] = JSON.stringify(view());
     const drawn = await band($);
-    expect(drawn.texts).toMatch(/💓 Heartbeat · pr-replies running 4m · next tasks \d\d:\d\d · 3 for you/);
+    expect(drawn.texts).toMatch(/🏠 Home · pr-replies running 4m · next tasks \d\d:\d\d · 3 for you/);
     expect(drawn.links).toEqual([DASHBOARD]);
     await host.clock.advance(4 * MINUTE);
-    expect((await band($)).texts, 'a tick 4 minutes old that found the runner live').toMatch(/💓 Heartbeat · pr-replies running 8m/);
+    expect((await band($)).texts, 'a tick 4 minutes old that found the runner live').toMatch(/🏠 Home · pr-replies running 8m/);
     host.files[VIEW] = JSON.stringify(view({ runner: { title: 'Ada · session-', session: 'session-1', beatAt: tickedAt, live: false } }));
     expect((await band($)).texts, 'a tick that found no live runner').toMatch(/⏸ Heartbeat · ticking, but no runner has beat since \d\d:\d\d/);
     await host.clock.advance(4 * MINUTE);
