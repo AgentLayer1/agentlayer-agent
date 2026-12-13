@@ -63,6 +63,11 @@ test('a home’s projects, at work first, and every live task in one list by pri
   expect(entry.projects[2]).toMatchObject({ done: 2, roadmap: null, pins: [] });
 });
 
+test('a runner whose tab let go of its lock since the last tick reads as no runner, not live', () => {
+  expect(homeEntry(NOVA_HOME, NOVA, NOVA_STATE).heartbeatState.health).toBe('live');
+  expect(homeEntry(NOVA_HOME, NOVA, { ...NOVA_STATE, heartbeat: null }).heartbeatState.health).toBe('no-runner');
+});
+
 test('a home with no projects or roadmap', () => {
   expect(homeEntry(SCOUT_HOME, SCOUT, SCOUT_STATE)).toMatchObject({ name: 'Scout', roadmap: null, projects: [] });
 });

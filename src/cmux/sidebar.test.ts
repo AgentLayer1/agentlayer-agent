@@ -162,13 +162,13 @@ const novaHeartbeatAgents = (change: (agents: (typeof CMUX_DATA.workspaces)[numb
   workspaces: CMUX_DATA.workspaces.map((item) => (item.id === 'w-nova' ? { ...item, agents: change(item.agents) } : item))
 });
 
-run('another agent started in the heartbeat’s old tab is not the heartbeat, keeps its Manager card, and HOME says when a new one can take over', () => {
+run('another agent started in the heartbeat’s old tab is not the heartbeat, keeps its Manager card, and HOME offers a restart', () => {
   const codex = novaHeartbeatAgents((agents) =>
     agents.map((agent) => (agent.panelId === 'w-nova-s2-panel' ? { ...agent, kind: 'codex' } : agent))
   );
   const texts = mount(installed(), codex).visibleTexts();
   expect(texts).toContain('Morning brief');
-  expect(texts.some((text) => text.startsWith('💔 Nova’s heartbeat tab is gone; a new one can take over at '))).toBe(true);
+  expect(texts).toContain('Restart');
 });
 
 run('a console moved to another workspace gets the choice where it is now', () => {
@@ -467,7 +467,7 @@ run('the home card says why a stopped, gone or runnerless heartbeat isn’t live
   expect(live.visibleTexts(), 'a live home offers no restart').not.toContain('Restart');
 });
 
-run('a gone tab that still holds its lock offers no Restart and says when a new one can take over; once it lets go, Restart', () => {
+run('a gone tab always offers Restart, a closed one having let go at once, and says when a killed one lets go', () => {
   const gone = (beatAgoSeconds: number) =>
     mount(
       installed({
@@ -478,10 +478,12 @@ run('a gone tab that still holds its lock offers no Restart and says when a new 
       }),
       CMUX_DATA
     ).visibleTexts();
-  const holding = gone(60);
-  expect(holding).not.toContain('Restart');
-  expect(holding.some((text) => text.startsWith('💔 Nova’s heartbeat tab is gone; a new one can take over at '))).toBe(true);
-  expect(gone(4 * 60), 'its lock has let go').toContain('Restart');
+  const fresh = gone(60);
+  expect(fresh).toContain('Restart');
+  expect(fresh.some((text) => /^💔 Nova’s heartbeat tab is gone\. Restart now, or at .+ if it was killed rather than closed\.$/.test(text))).toBe(true);
+  const late = gone(4 * 60);
+  expect(late, 'a killed tab has let go by now').toContain('Restart');
+  expect(late).toContain('💔 Nova’s heartbeat tab is gone, so its jobs don’t run on their own.');
 });
 
 run('the home card says what a live heartbeat runs, and a runner outside cmux has no tab to go to', () => {

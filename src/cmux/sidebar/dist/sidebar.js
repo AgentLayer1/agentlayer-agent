@@ -1141,7 +1141,7 @@ var notLiveWords = (entry, health) => {
   }
   const held = takeOverAt(entry);
   if (held) {
-    return `\uD83D\uDC94 ${entry.name}’s heartbeat tab is gone; a new one can take over at ${sentAt(held)}.`;
+    return `\uD83D\uDC94 ${entry.name}’s heartbeat tab is gone. Restart now, or at ${sentAt(held)} if it was killed rather than closed.`;
   }
   const what = health === HEALTH.stopped ? `stopped${stoppedAt ? ` at ${sentAt(stoppedAt)}` : ""}` : "tab is gone";
   return `\uD83D\uDC94 ${entry.name}’s heartbeat ${what}, so its jobs don’t run on their own.`;
@@ -1177,7 +1177,7 @@ var homeCard = (entry) => {
     ForEach({
       items: () => {
         const health = shownHealth(entry());
-        return health === HEALTH.live || takeOverAt(entry()) ? [] : [health === HEALTH.off ? START : RESTART];
+        return health === HEALTH.live ? [] : [health === HEALTH.off ? START : RESTART];
       },
       key: (offer) => offer.label
     }, (offer) => buttonRow([choiceButton(offer().label, () => openSession(entry(), "/heartbeat", {}, "selected"), offer().color)]))

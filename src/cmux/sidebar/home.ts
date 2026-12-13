@@ -40,7 +40,7 @@ const lookOf = (entry: HomeEntry): { word: string; color: string } => {
 const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
 // A runner tab killed without exiting holds its lock until its last beat is LIVE_MS old, refusing a new runner till
-// then: when that is, while it's still ahead.
+// then; one closed lets go at once, and the sidebar can't tell which. When that is, while it's still ahead.
 const takeOverAt = (entry: HomeEntry): string | null => {
   const beat = entry.heartbeatState.beatAt;
   const at = beat && shownHealth(entry) === 'gone' ? Date.parse(beat) + LIVE_MS : 0;
@@ -56,7 +56,7 @@ const notLiveWords = (entry: HomeEntry, health: Exclude<ShownHealth, 'live' | 'o
   }
   const held = takeOverAt(entry);
   if (held) {
-    return `💔 ${entry.name}’s heartbeat tab is gone; a new one can take over at ${sentAt(held)}.`;
+    return `💔 ${entry.name}’s heartbeat tab is gone. Restart now, or at ${sentAt(held)} if it was killed rather than closed.`;
   }
   const what = health === HEALTH.stopped ? `stopped${stoppedAt ? ` at ${sentAt(stoppedAt)}` : ''}` : 'tab is gone';
   return `💔 ${entry.name}’s heartbeat ${what}, so its jobs don’t run on their own.`;
@@ -119,7 +119,7 @@ const homeCard = (entry: () => HomeEntry) => {
         {
           items: () => {
             const health = shownHealth(entry());
-            return health === HEALTH.live || takeOverAt(entry()) ? [] : [health === HEALTH.off ? START : RESTART];
+            return health === HEALTH.live ? [] : [health === HEALTH.off ? START : RESTART];
           },
           key: (offer) => offer.label
         },

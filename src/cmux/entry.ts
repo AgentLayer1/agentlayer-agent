@@ -148,7 +148,9 @@ const heartbeatPlace = (heartbeat: RunnerLock | null): HeartbeatPlace | null => 
 
 // The view's health at the write, and what it says runs, waits and comes next: none of it moves with each tick.
 const heartbeatStateOf = (view: HeartbeatView | null, runner: RunnerLock | null, now: Date): HeartbeatState => {
-  const health = healthOf(view, now);
+  // A tab that exited since the last tick let go of its lock at once, and the next tick may be minutes away: with no
+  // lock at this write, there is no runner, whatever that tick saw.
+  const health = healthOf(view && runner === null ? { ...view, runner: null } : view, now);
   return {
     health,
     stoppedAt: health === HEALTH.stopped && view ? view.tickedAt : '',
