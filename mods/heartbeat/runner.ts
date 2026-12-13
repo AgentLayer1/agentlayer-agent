@@ -259,7 +259,7 @@ export async function acquire($: EngineInterface, every: number | undefined): Pr
 // only in cmux.
 const welcome = (name: string, every: number, replaced: string, inCmux: boolean, link: string): string =>
   [
-    `🏠 **This tab is ${name}'s home now.** It runs ${name}'s heartbeat (a tick every minute, model work at most every ${every}m while you're around) and watches over your other sessions. Come back here any time.${replaced}`,
+    `🏠 **This tab is ${name}'s home now.** It runs ${name}'s heartbeat (checking in every minute, model work at most every ${every}m while you're around) and watches over your other sessions. Come back here any time.${replaced}`,
     'Try: *which session needs me?* · *ask my sessions for a status* · *update my PRs with main* · *what needs me today?*',
     `${inCmux ? "The home card at the top of the sidebar's INBOX brings you back here, and its buttons show what they did in a small console below this tab. " : ''}To stop, run /heartbeat off or close this tab. ${link}`
   ].join('\n\n');

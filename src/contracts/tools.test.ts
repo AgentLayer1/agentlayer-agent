@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MCP_PREFIX } from '@/config';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
@@ -39,5 +39,15 @@ describe('the tool registry', () => {
     const askOnly = TOOLS.filter((tool) => tool.askOnly).map((tool) => tool.name);
     expect(askOnly.length).toBeGreaterThan(0);
     expect(askOnly.toSorted()).toEqual(asked.toSorted());
+  });
+
+  test("every skill the model may invoke has its grant in init's baseline, so it never prompts", () => {
+    const init = readFileSync(join(PLUGIN_SOURCE_ROOT, 'skills', 'init', 'references', 'playbooks', 'settings.md'), 'utf-8');
+    const skills = readdirSync(join(PLUGIN_SOURCE_ROOT, 'skills')).filter((name) => {
+      const path = join(PLUGIN_SOURCE_ROOT, 'skills', name, 'SKILL.md');
+      return existsSync(path) && !/^disable-model-invocation: true$/m.test(readFileSync(path, 'utf-8'));
+    });
+    expect(skills.length).toBeGreaterThan(30);
+    expect(skills.filter((name) => !init.includes(`"Skill(agentlayer:${name})"`))).toEqual([]);
   });
 });
