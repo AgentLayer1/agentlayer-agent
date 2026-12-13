@@ -17,6 +17,24 @@ describe('redactSecrets', () => {
     expect(redactSecrets(text)).not.toContain(secret);
   });
 
+  test.each([
+    ['a hex key assigned to a name ending in _KEY', fake('SERPAPI', '_KEY=', '3f9c2a7e1b4d8f60a5c3e9d7b2f1a0c4'), '3f9c2a7e1b4d'],
+    ['a key whose name ends in _API_KEY', fake('OPENPAGERANK_API', '_KEY=', 'k8s0wc4gso0g8kc0cgc4w8s4'), 'k8s0wc4gso0g'],
+    ['a quoted value after a colon', fake('DEPLOY', '_TOKEN: "', 'a1B2c3D4e5F6g7H8i9J0', '"'), 'a1B2c3D4e5F6'],
+    ['a lower-case secret name', fake('db', '_password = ', 'correct-horse-battery'), 'correct-horse']
+  ])('redacts %s', (_label, text, secret) => {
+    expect(redactSecrets(text)).not.toContain(secret);
+  });
+
+  test.each([
+    ['a reference to another variable', 'SERPAPI_KEY: process.env.SERPAPI_KEY'],
+    ['a shell expansion', 'GH_TOKEN=${GITHUB_TOKEN_ACME}'],
+    ['a name with no value', '`SERPAPI_KEY` — your serpapi.com API key'],
+    ['a short value', 'MAX_TOKEN=4096']
+  ])('leaves %s alone', (_label, text) => {
+    expect(redactSecrets(text)).toBe(text);
+  });
+
   test('leaves prose, hashes and ordinary dotted names alone', () => {
     const prose = 'Commit a1b2c3d4e5f6a7b8c9d0 bumped next.config.ts and the token budget to 2,000.';
     expect(redactSecrets(prose)).toBe(prose);

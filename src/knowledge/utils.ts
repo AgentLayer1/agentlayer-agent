@@ -266,6 +266,12 @@ export function redactSecrets(text: string): string {
     .replace(
       /\b(api[_-]?key|access[_-]?token|token|authorization|bearer)([=:\s]+)([A-Za-z0-9_-]{20,})/gi,
       '$1$2<REDACTED:VALUE>'
+    )
+    // Env-style assignments (`SERPAPI_KEY=…`, `GH_TOKEN: …`): the rule above needs its keyword to start a word, so a
+    // name ending in one slips past it. A reference to another variable or a placeholder is left as it is.
+    .replace(
+      /\b([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)*_(?:KEY|TOKEN|SECRET|PASSWORD))(\s*[=:]\s*["']?)(?!process\.env\b|\$|<)([^\s"'<>]{12,})/gi,
+      '$1$2<REDACTED:VALUE>'
     );
 
   // Pass 3: base64 blobs. Data URIs first so the mime prefix survives.
