@@ -2,7 +2,7 @@
 
 Works on audio files (voice memos, calls) as well as video.
 
-1. `media_transcribe({ file, name })`. For speech that isn't US English, pass `language` as a BCP-47 code (see [Read the recording](../../SKILL.md#read-the-recording)).
+1. `media_transcribe({ file, name })`, or `media_fetch({ url, name })` for a video link. For speech that isn't US English, pass `language` as a BCP-47 code (see [Read the recording](../../SKILL.md#read-the-recording)).
 2. `Read` the `transcriptPath`.
 
 No frames and no summary unless asked.

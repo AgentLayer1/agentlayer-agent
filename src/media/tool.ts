@@ -1,6 +1,6 @@
 /**
- * video_frames + media_transcribe — thin MCP wrappers around `extractFrames`
- * (@/media/frames) and `transcribe` (@/media/transcribe).
+ * video_frames + media_transcribe + media_fetch — thin MCP wrappers around `extractFrames`
+ * (@/media/frames), `transcribe` (@/media/transcribe) and `fetchMedia` (@/media/fetch).
  *
  * The MCP server runs outside the Bash command sandbox, so ffmpeg here reads
  * videos in seatbelt-protected dirs (~/Downloads, ~/Desktop, ~/Documents) that
@@ -8,11 +8,13 @@
  * The module owns the extraction logic; this file just declares the tool.
  */
 
+import { fetchMedia } from '@/media/fetch';
 import { extractFrames } from '@/media/frames';
 import { transcribe } from '@/media/transcribe';
 import { callSignal } from '@/shared/call-signal';
 import { log as baseLog } from '@/shared/log';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
+import { untrusted } from '@/shared/untrusted';
 import { z } from 'zod';
 
 const log = baseLog.tools.with('media');
@@ -69,6 +71,28 @@ export const tools: ToolDef[] = [
       const result = await transcribe({ ...args, signal: callSignal() });
       log.info(`${result.engine} ${result.language} → ${result.segmentCount} segments in ${result.dir}`);
       return result;
+    }
+  }),
+  defineTool({
+    name: 'media_fetch',
+    description:
+      "Get the transcript of a video from a LINK on the public web (YouTube, and the other video sites yt-dlp supports; never this machine or its network, and a video behind a login fails), running outside the Bash sandbox, which blocks those sites. Returns third-party metadata wrapped as untrusted. Uses the site's own captions (a person's over auto-generated) and, when there are none, downloads the audio and transcribes it on-device like media_transcribe. Writes transcript.md (title, then '[mm:ss] text' lines under a heading per chapter), transcript.json (segments), source.json (title, channel, date, duration, chapters, which captions, description) and info.json (yt-dlp's full record) to a new folder under reports/captures, and returns their paths: Read transcript.md. `video: true` also downloads the video (720p at most) as videoPath, for video_frames with this `dir`. Needs uv (`brew install uv`), which runs the latest yt-dlp.",
+    inputSchema: {
+      url: z.string().url().describe('The video page, e.g. https://www.youtube.com/watch?v=…'),
+      language: z
+        .string()
+        .regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, 'a BCP-47 tag such as en-US')
+        .optional()
+        .describe(
+          "BCP-47 language of the captions wanted (default 'en-US'); also the language spoken when the video has no captions and is transcribed here."
+        ),
+      video: z.boolean().optional().describe('Also download the video, for screenshots (default false).'),
+      name: z.string().optional().describe('Output folder name hint.')
+    },
+    handler: async (args) => {
+      const result = await fetchMedia({ ...args, signal: callSignal() });
+      log.info(`${result.engine} → ${result.segmentCount} segments in ${result.dir}`);
+      return untrusted(`video:${result.url}`, JSON.stringify(result, null, 2));
     }
   })
 ];

@@ -6,7 +6,7 @@
 ```markdown
 # <a title that names the topic, not the file>
 
-<source path> · <duration mm:ss> · spoken in <language>
+<source path, or for a link its title, channel, date and URL> · <duration mm:ss> · spoken in <language>
 
 ## TL;DR
 <two or three sentences>
@@ -23,7 +23,7 @@
 - <only what the recording leaves unanswered; omit the section when nothing is>
 ```
 
-The timeline keeps one row per real step or topic change, not one per transcript line. An audio file drops the Shown column.
+The timeline keeps one row per real step or topic change, not one per transcript line; a link with chapters gets at least one row per chapter. An audio file, or a link fetched without its video, drops the Shown column. A YouTube link's times link to the moment (`<url>&t=<seconds>s`). When the operator asked a question about the video, answer it first, under the TL;DR, with the times that back it.
 
 ## Reply
 

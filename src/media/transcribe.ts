@@ -56,6 +56,19 @@ export const engineFor = (platform: NodeJS.Platform): TranscribeEngine => {
 export const toMarkdown = (transcript: Transcript): string =>
   `${transcript.segments.map((segment) => `[${label(segment.start)}] ${segment.text}`).join('\n')}\n`;
 
+/** The capture folder's `transcript.json` (segments) and `transcript.md` (what an agent reads). */
+export const writeTranscript = (
+  dir: string,
+  transcript: Transcript,
+  markdown = toMarkdown(transcript)
+): { transcriptPath: string; jsonPath: string } => {
+  const jsonPath = resolve(dir, 'transcript.json');
+  const transcriptPath = resolve(dir, 'transcript.md');
+  writeFileSync(jsonPath, `${JSON.stringify(transcript, null, 2)}\n`);
+  writeFileSync(transcriptPath, markdown);
+  return { transcriptPath, jsonPath };
+};
+
 /** Transcribe a local audio or video file into `<captures>/<stamp>-<name>/transcript.{json,md}`. */
 export const transcribe = async (options: TranscribeOptions): Promise<TranscriptResult> => {
   const file = resolveMediaPath(options.file);
@@ -70,10 +83,6 @@ export const transcribe = async (options: TranscribeOptions): Promise<Transcript
 
   const dir = stampedPath(BROWSER.CAPTURES_DIR, options.name ?? 'media');
   mkdirSync(dir, { recursive: true });
-  const jsonPath = resolve(dir, 'transcript.json');
-  const transcriptPath = resolve(dir, 'transcript.md');
-  writeFileSync(jsonPath, `${JSON.stringify(transcript, null, 2)}\n`);
-  writeFileSync(transcriptPath, toMarkdown(transcript));
 
   return {
     dir,
@@ -81,7 +90,6 @@ export const transcribe = async (options: TranscribeOptions): Promise<Transcript
     language: transcript.language,
     duration: transcript.duration,
     segmentCount: transcript.segments.length,
-    transcriptPath,
-    jsonPath
+    ...writeTranscript(dir, transcript)
   };
 };

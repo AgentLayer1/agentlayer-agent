@@ -186,6 +186,7 @@ const CORE_GRANTS = new Set([
     'setup_worktree',
     'video_frames',
     'media_transcribe',
+    'media_fetch',
     'task_close',
     'task_create',
     'task_get',

@@ -1,10 +1,10 @@
 ## 🎬 Media: what I can do
 
-Give me a video or audio file on this computer (a path, or drag it in). The speech is transcribed on this Mac and never uploaded. Needs `yap` (`brew install yap`, macOS 26+) for speech and `ffmpeg` (`brew install ffmpeg`) for screenshots.
+Give me a video or audio file on this computer (a path, or drag it in), or a link to a public video online (YouTube and other video sites). A file's speech is transcribed on this Mac and never uploaded; a link uses the site's own captions, and its audio is transcribed here when it has none. Needs `yap` (`brew install yap`, macOS 26+) for speech, `ffmpeg` (`brew install ffmpeg`) for screenshots, and `uv` (`brew install uv`) for links.
 
 | Ask | Playbook | You get |
 |---|---|---|
-| "What's in this video?", `/media summarize` | **summarize** | A short summary, a timeline of what was said and shown, and the key points |
+| "What's in this video?", a YouTube link, `/media summarize` | **summarize** | A short summary, a timeline of what was said and shown, and the key points |
 | "The ticket has a video", `/media ticket` | **ticket** | Steps to reproduce, expected vs actual, on-screen errors, and questions for the reporter |
 | "Transcribe this", `/media transcribe` | **transcribe** | The transcript with a timestamp on every line |
 | "Screenshot at 1:13", `/media screenshots` | **screenshots** | Still images at scene changes, at set times, or every few seconds |

@@ -132,6 +132,12 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - `github_review_draft` drafts comments and replies into your pending GitHub review, which nobody
   sees until you submit. The PR playbooks end on one question (draft, commit, or paste), with
   `--draft`, `--commit` and `--unattended` for a run nobody watches.
+- The `media` skill takes a public video link (YouTube and other video sites): `media_fetch` gets
+  the site's own captions (a person's over auto-generated ones), or transcribes the audio on your
+  Mac when there are none or the site refuses them, and writes the transcript under a heading per
+  chapter with the title, channel and date. `video: true` also downloads the video for
+  screenshots. Like `web_read`, it reads the public web only, never your machine or network. It
+  runs the latest yt-dlp through `uv` (`brew install uv`).
 - The `move-in` skill brings your history in: what a web AI app knows about you (one prompt, its
   reply captured) and your local agent history (`history_scan`, then the folders you pick, with a
   size warning and an estimate, `history_import`, summaries and the compile). Setup runs both once
@@ -225,10 +231,10 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   each.
 - `settings: mandatory` — add `Skill(agentlayer:responsibilities)`, `Skill(agentlayer:orchestrator)`,
   `Skill(agentlayer:move-in)`, and the `mcp__plugin_agentlayer_agent__` tools `history_scan`,
-  `history_import`, `responsibility_status`, `responsibility_write` and `responsibility_clear` to
-  `permissions.allow`, so the new skills and core tools never prompt (`responsibility_grant` still
-  asks, and `responsibility_write` refuses grants and commands); in a home with the GitHub pack, add
-  `mcp__plugin_agentlayer_agent__github_review_draft` too.
+  `history_import`, `media_fetch`, `responsibility_status`, `responsibility_write` and
+  `responsibility_clear` to `permissions.allow`, so the new skills and core tools never prompt
+  (`responsibility_grant` still asks, and `responsibility_write` refuses grants and commands); in a
+  home with the GitHub pack, add `mcp__plugin_agentlayer_agent__github_review_draft` too.
 - `manual: optional` — restart your other open sessions once the upgrade is done, and run it again
   if its report lists a conflict. Then run `/heartbeat` in one Claude Code tab to make it the
   runner, and, to keep the heartbeat going with no Claude open, add the cron line from the docs.
