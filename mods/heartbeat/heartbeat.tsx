@@ -93,8 +93,12 @@ export const registerHeartbeat = (on: On): void => {
   // A /clear or a /resume keeps this process, and with it the lock; only leaving gives it up. The bound on this hook is
   // too short for a tick, so the next tick anywhere records this tab's runs as interrupted.
   on('session.end', { reason: ['prompt_input_exit', 'logout', 'other', 'unload'] }, async ($, e, next) => {
-    if ((await roleOf($)) === 'runner') {
-      await removeLock($).catch(() => undefined);
+    const role = await roleOf($);
+    if (role === 'runner') {
+      const released = await removeLock($).catch((error: unknown) => `failed: ${error instanceof Error ? error.message : String(error)}`);
+      $.ui.log(`heartbeat: leaving (${e.reason}) as the runner; the lock ${released === true ? 'was released' : `stayed (${String(released)})`}`, { to: 'debug' });
+    } else {
+      $.ui.log(`heartbeat: leaving (${e.reason}) as ${role || 'no role'}`, { to: 'debug' });
     }
     return next(e);
   });

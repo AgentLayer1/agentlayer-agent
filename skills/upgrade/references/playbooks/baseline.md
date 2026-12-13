@@ -108,8 +108,9 @@ bun "$PLUGIN_ROOT/src/cli.ts" statusline --setting
 ```
 
 Claude Code uses the `statusLine` in `settings.local.json` when it has one, else the one in
-`settings.json`. If that one's command runs `src/cli.ts statusline` from another path, replace the
-object with the printed one in the file that holds it; if neither file has a `statusLine`, add it to
+`settings.json`. If that one's command runs `src/cli.ts statusline` and the object differs from the
+printed one (another path, or a key the printed one sets differently or adds), replace the object with
+the printed one in the file that holds it; if neither file has a `statusLine`, add it to
 `settings.local.json`, since the command names this machine's checkout; anything else is the
 operator's own line and is kept. Same write discipline as the `ask` backfill above (in-memory merge, the
 Write tool, no `jq`, and the permission-error fallback to a `manual:` note). A changed entry shows

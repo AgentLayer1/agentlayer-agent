@@ -81,6 +81,9 @@ const parse = <T>(raw: string): T | undefined => {
   }
 };
 
+// Seconds between Claude Code's reruns of the status line, beside its own events.
+const REFRESH_SECONDS = 30;
+
 /** Awaited so the caller can exit right after: a pipe write is not guaranteed to have flushed when it returns. */
 const print = (text: string): Promise<number> => Bun.write(Bun.stdout, text);
 
@@ -90,7 +93,9 @@ const print = (text: string): Promise<number> => Bun.write(Bun.stdout, text);
  */
 export const runStatusLine = async (args: string[], cliPath: string): Promise<void> => {
   if (args.includes('--setting')) {
-    await print(`${JSON.stringify({ statusLine: statusLineSetting(cliPath) }, null, 2)}\n`);
+    // Claude Code reruns the line only on this session's own events; the heartbeat's state changes in another tab.
+    const statusLine = { ...statusLineSetting(cliPath), refreshInterval: REFRESH_SECONDS };
+    await print(`${JSON.stringify({ statusLine }, null, 2)}\n`);
     return;
   }
   const raw = await Bun.stdin.text();

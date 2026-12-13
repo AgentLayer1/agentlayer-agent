@@ -538,6 +538,12 @@ describe('the runner', () => {
     expect(host.files[RUNNER]).toBeUndefined();
   });
 
+  test('/exit straight after /heartbeat removes the lock', async ($, on) => {
+    const { host } = await runner($, on);
+    await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { sessionId: 'session-1' } });
+    expect(host.files[RUNNER]).toBeUndefined();
+  });
+
   // A test's prompt carries no origin, so it stands for a plugin's or a peer's; the operator's own (composer, bridge) is
   // proven live, since no test can stamp one.
   test("a prompt in the runner's tab that isn't the operator's is never counted as them being around", async ($, on) => {

@@ -170,6 +170,9 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - A schedule is checked once, the way it runs: day names like `0 9 * * MON-FRI` work, and an
   impossible time is refused when the job is saved. The CI and worktrees checks retire the cards
   of every repo they read, even when another repo didn't answer.
+- Claude Code's status line redraws every 30 seconds as well as on the session's own events, so the
+  heartbeat's state from another tab shows without a prompt; the upgrade adds `refreshInterval` to
+  the home's entry.
 - A card's buttons take the card's colour. A job on duty is blue, a running one green, one that
   needs you red.
 - Taking on a responsibility ends its pilot on a question with choices: save it as a pilot, change

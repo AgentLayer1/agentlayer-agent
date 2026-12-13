@@ -83,6 +83,6 @@ describe(`${AGENT_SLUG} statusline`, () => {
 
   test('--setting prints the settings entry that runs this very script', () => {
     const proc = run('', scratch(), '--setting');
-    expect(JSON.parse(proc.stdout)).toEqual({ statusLine: { type: 'command', command: `bun "${CLI}" statusline` } });
+    expect(JSON.parse(proc.stdout)).toEqual({ statusLine: { type: 'command', command: `bun "${CLI}" statusline`, refreshInterval: 30 } });
   });
 });
