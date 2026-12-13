@@ -1183,6 +1183,58 @@ describe('Linux', () => {
   });
 });
 
+describe('packs', () => {
+  const asked = { AL_PACKS: '' };
+
+  test.concurrent('asked, Media is the default and Search waits, so only Media’s tools come up', async () => {
+    const { made } = setUpMac();
+    const run = await guide(made, ['--list'], '', asked);
+    expect(run.out).toContain('✓ Packs · media');
+    expect(run.out).toContain('ffmpeg pulls screenshots out of a video');
+    expect(run.out).not.toContain('Perplexity account');
+    expect(changingCalls(run)).toEqual([]);
+  });
+
+  test.concurrent('both packs bring ffmpeg, yap and the Perplexity account; none brings neither', async () => {
+    const { made } = setUpMac();
+    const both = await guide(made, ['--list', '--packs', 'media,search']);
+    expect(both.out).toContain('✓ Packs · media, search');
+    expect(both.out).toContain('yap transcribes speech on this Mac');
+    expect(both.out).toContain('Perplexity account');
+    const none = await guide(made, ['--list', '--packs', 'none']);
+    expect(none.out).toContain('✓ Packs · none');
+    expect(none.out).not.toContain('ffmpeg');
+    expect(none.out).not.toContain('Perplexity account');
+  });
+
+  test.concurrent('on Linux, Media asks for ffmpeg and uv but no yap', async () => {
+    const { made } = setUpLinux();
+    const run = await linux(made, ['--list'], '', asked);
+    expect(run.out).toContain('✓ Packs · media');
+    expect(run.out).toContain('ffmpeg pulls screenshots out of a video');
+    expect(run.out).not.toContain('yap');
+  });
+
+  test.concurrent('a new agent’s setup line carries the packs picked', async () => {
+    const { made } = setUpMac();
+    stub(made, 'ffmpeg', 'echo "ffmpeg version 7.1"\nexit 0');
+    stub(made, 'yap', 'exit 0');
+    const ada = join(made.home, 'Documents', 'Agents', 'Ada');
+    mkdirSync(ada, { recursive: true });
+    plugins(made, [{ home: ada, root: pluginFolder(made, 'cache', { packages: true }) }]);
+    const run = await guide(made, ['--name', 'Ada', '--marketplace', '--packs', 'media,search']);
+    expect(run.code).toBe(0);
+    expect(run.out).toContain('claude "/agentlayer:init name=Ada packs=media,search"');
+    expect(changingCalls(run)).toEqual([]);
+  });
+
+  test.concurrent('a pack the guide doesn’t know is refused', async () => {
+    const run = await guide(machine(), ['--packs', 'video']);
+    expect(run.code).toBe(2);
+    expect(run.out).toContain("isn't a pack list");
+  });
+});
+
 describe('the front door', () => {
   const darwin = (made: ReturnType<typeof machine>) => stub(made, 'uname', 'echo Darwin');
 

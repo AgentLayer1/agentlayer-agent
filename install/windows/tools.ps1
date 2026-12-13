@@ -65,4 +65,17 @@ function Test-App([string]$Path) {
 }
 
 function Test-Windows { [bool]$IsWindows }
+
+# Done once an agent here already holds a key: the account exists. A new one's key goes in during setup.
+function Test-PerplexityKey([string[]]$Homes) {
+  foreach ($folder in $Homes) {
+    $secrets = Join-Path $folder '.state' 'secrets' '.env'
+    if ((Test-Path $secrets) -and (Select-String -Path $secrets -Pattern '^PERPLEXITY_API_KEY=.+' -Quiet)) {
+      $Script:Detail = "a key in $(Split-Path $folder -Leaf)"
+      return $true
+    }
+  }
+  $Script:Detail = 'the key goes in during setup'
+  return $false
+}
 # agentlayer:end

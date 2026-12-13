@@ -16,6 +16,10 @@ function Invoke-Guide {
     Write-Host "  `"$Team`" isn't a plugin name: lowercase letters, digits and hyphens." -ForegroundColor Red
     exit 2
   }
+  if ($Packs -and $Packs -notmatch '^(none|(media|search)(,(media|search))*)$') {
+    Write-Host "  `"$Packs`" isn't a pack list: media, search, media,search or none." -ForegroundColor Red
+    exit 2
+  }
   if ($Team -and -not $Dev -and -not $Repo) {
     Write-Host "  A team's plugin comes from the team's marketplace: add -Repo <owner/repo>, or -Dev with its clone." -ForegroundColor Red
     exit 2
@@ -77,6 +81,22 @@ function Invoke-Guide {
   $dev = $Script:PathChoice -eq 'dev'
   if (-not $Script:PathFromHome) { Write-Done 'Path' $(if ($dev) { 'develop the plugin' } else { 'use the agent' }) }
 
+  # Only the packs that need something on this PC or an account are asked about; setup offers the rest.
+  $Script:Packs = $Packs
+  if (-not $Script:Packs) {
+    $picked = @()
+    $media = Read-Choice "Analyze YouTube links and video? (the Media pack)`nTranscripts of YouTube links from their captions, and screenshots from video. Transcribing a recording needs a Mac for now." @(
+      "Yes, get it ready`tinstalls ffmpeg and uv", 'No, skip it')
+    if ($media -eq 1) { $picked += 'media' }
+    $search = Read-Choice "Better web search with Perplexity? (the Search pack)`nDated results with snippets, and recency, site and country filters. It needs a Perplexity account with API credits." @(
+      "Not now`tsearch uses your host's built-in web search", "Yes, set it up`tan account and an API key")
+    if ($search -eq 2) { $picked += 'search' }
+    $Script:Packs = if ($picked.Count) { $picked -join ',' } else { 'none' }
+  }
+  Write-Done 'Packs' $($Script:Packs -replace ',', ', ')
+  $mediaPack = ",$($Script:Packs)," -like '*,media,*'
+  $searchPack = ",$($Script:Packs)," -like '*,search,*'
+
   $null = Invoke-Step 'Git for Windows' 'required' { Test-Tool 'git' } {
     Write-Para 'git versions what the agent knows, and Git Bash comes with it. Install it from its site, or run this:'
     Write-Box @('winget install --id Git.Git -e --source winget')
@@ -108,13 +128,26 @@ function Invoke-Guide {
     Write-Para 'jq reads JSON on the command line, and agents reach for it often.'
     Write-Box @('winget install --id jqlang.jq -e')
   }
-  $null = Invoke-Step 'uv' 'recommended' { Test-Tool 'uv' } {
-    Write-Para "uv runs the agent's Python scripts in a throwaway environment each time. Follow the Windows install on its page."
+  $null = Invoke-Step 'uv' $(if ($mediaPack) { 'required' } else { 'recommended' }) { Test-Tool 'uv' } {
+    Write-Para "uv runs the agent's Python scripts in a throwaway environment each time.$(if ($mediaPack) { ' The Media pack runs the latest yt-dlp through it to read YouTube links.' }) Follow the Windows install on its page, or run this:"
+    Write-Box @('winget install --id astral-sh.uv -e')
     Write-Link 'https://docs.astral.sh/uv/getting-started/installation/'
   }
   $null = Invoke-Step 'gh' $(if ($dev) { 'recommended' } else { 'optional' }) { Test-Tool 'gh' } {
     Write-Para $(if ($dev) { "GitHub's command line. The agent's GitHub tools run through it: reviewing a pull request, replying to its comments, and the GitHub sweep. Skip it and those stop working." } else { "GitHub's command line. Only the GitHub pack needs it." })
     Write-Box @('winget install --id GitHub.cli -e')
+  }
+  if ($mediaPack) {
+    $null = Invoke-Step 'ffmpeg' 'required' { Test-Tool 'ffmpeg' } {
+      Write-Para 'ffmpeg pulls screenshots out of a video, and the audio out of a YouTube video that has no captions.'
+      Write-Box @('winget install --id Gyan.FFmpeg -e')
+    }
+  }
+  if ($searchPack) {
+    $null = Invoke-Step 'Perplexity account' 'optional' { Test-PerplexityKey $homes } {
+      Write-Para 'Sign up at Perplexity, open its API settings, add API credits (billed per use, apart from any Perplexity subscription) and generate a key. Keep it handy: setup shows where it goes, and never asks for it in chat.'
+      Write-Link 'https://perplexity.ai/settings/api'
+    }
   }
   $programs = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs'
   $null = Invoke-Step 'Obsidian' 'recommended' { Test-App (Join-Path $programs 'Obsidian' 'Obsidian.exe') } {

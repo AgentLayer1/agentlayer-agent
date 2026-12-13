@@ -65,6 +65,24 @@ show_macos() {
   al_link "$AL_DOCS"
 }
 
+# --- yap (the Media pack) ---
+
+# yap has no version flag. The on-device speech engine it drives needs macOS 26, which this guide already requires.
+check_yap() {
+  if ! command -v yap >/dev/null 2>&1; then
+    AL_DETAIL="not found"
+    return 1
+  fi
+  AL_DETAIL="installed"
+}
+
+show_yap() {
+  al_para "yap transcribes speech on this Mac with Apple's on-device engine, so a recording never leaves it."
+  os_package yap
+}
+
+os_media_steps() { al_step "yap" recommended check_yap show_yap; }
+
 # --- CotEditor ---
 
 check_coteditor() { mac_app_check CotEditor; }
@@ -268,6 +286,7 @@ main() {
 
   decide_path
   [[ $AL_PATH_CHOICE == dev ]] && gh_kind=recommended
+  decide_packs
 
   al_step "CotEditor" recommended check_coteditor show_coteditor
   al_step "MarkEdit" recommended check_markedit show_markedit
@@ -278,8 +297,9 @@ main() {
   al_step "Claude Code" required check_claude show_claude
   al_step "poppler" recommended check_poppler show_poppler
   al_step "jq" recommended check_jq show_jq
-  al_step "uv" recommended check_uv show_uv
+  al_step "uv" "$(al_has_pack media && printf required || printf recommended)" check_uv show_uv
   al_step "gh" "$gh_kind" check_gh show_gh
+  al_pack_steps
 
   decide_cmux
   if [[ $AL_CMUX == yes ]]; then

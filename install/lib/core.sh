@@ -27,6 +27,9 @@ AL_NAME=""
 AL_NEW_AGENT=""
 AL_HOME=""
 AL_CMUX=""
+# The packs whose tools this machine gets ready, comma-separated, or "none"; asked once when empty. Read from the
+# environment too, so tests that aren't about packs skip the questions.
+AL_PACKS=${AL_PACKS:-}
 AL_PATH_CHOICE=""
 AL_CLONE=""
 AL_PATH_FROM_HOME=""
@@ -56,6 +59,7 @@ or a command for you to read, copy and run. It installs and changes nothing itse
   --dev [<folder>]    get the plugin from a local clone or fork (to develop it): of agentlayer, or of a plugin
                       built on it
   --cmux, --no-cmux   use cmux as the agent's workspace, or don't ask (macOS)
+  --packs <list>      get these packs' tools ready without asking: media, search, both (media,search), or none
   --check             print what's done and what's left, then stop
   --uninstall         list everything AgentLayer put on this machine, then walk through removing it
                       (with --list, only the list)
@@ -114,6 +118,12 @@ al_parse_args() {
         ;;
       --cmux) AL_CMUX=yes ;;
       --no-cmux) AL_CMUX=no ;;
+      --packs)
+        [[ $# -ge 2 ]] || al_die "--packs needs a value: media, search, media,search or none." 2
+        AL_PACKS=$2
+        shift
+        ;;
+      --packs=*) AL_PACKS=${1#--packs=} ;;
       --prereqs | --prerequisites) AL_GOAL=prereqs ;;
       --uninstall) AL_GOAL=remove ;;
       --check) AL_MODE=check ;;
@@ -134,6 +144,9 @@ al_parse_args() {
   fi
   if [[ -n $AL_TEAM && ! $AL_TEAM =~ $AL_PLUGIN_PATTERN ]]; then
     al_die "\"$AL_TEAM\" isn't a plugin name: lowercase letters, digits and hyphens." 2
+  fi
+  if [[ -n $AL_PACKS && ! $AL_PACKS =~ ^(none|(media|search)(,(media|search))*)$ ]]; then
+    al_die "\"$AL_PACKS\" isn't a pack list: media, search, media,search or none." 2
   fi
   if [[ -n $AL_TEAM && $AL_PATH_CHOICE != dev && -z $AL_MARKETPLACE ]]; then
     al_die "A team's plugin comes from the team's marketplace: add --marketplace <owner/repo>, or --dev with its clone." 2

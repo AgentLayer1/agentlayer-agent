@@ -251,6 +251,8 @@ const environment = (machine: Machine, extra: Record<string, string>): Record<st
   TERM: 'dumb',
   SHELL: join(machine.bin, 'shell'),
   AL_TOOL_DIRS: machine.toolDirs,
+  // The pack questions are their own tests; everywhere else they'd shift the keys a run types.
+  AL_PACKS: 'none',
   AL_APP_DIRS: `${machine.apps}:${machine.userApps}`,
   STUB_LOG: machine.log,
   STUB_PLUGINS: machine.plugins,
@@ -324,6 +326,7 @@ const READ_ONLY = [
   /^sw_vers -productVersion$/,
   /^xcode-select -p$/,
   /^pdftoppm -v$/,
+  /^ffmpeg -version$/,
   /^claude plugin list --json$/,
   /^bun -e /,
   /^fnm exec --using=default node --version$/,

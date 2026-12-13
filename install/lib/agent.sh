@@ -323,17 +323,19 @@ al_agents_table() {
 # A home with its own Claude subscription starts with the agent launcher, which passes that file to Claude Code;
 # started with claude, it would bill the default login instead.
 start_line() {
-  local home=$1 init=$2 only=${3:-} claude cd
+  local home=$1 init=$2 only=${3:-} claude cd picked=""
   claude=$(al_tool_path claude)
+  # Setup walks the packs the guide got ready first; with none picked it offers them all as usual.
+  [[ -n $AL_PACKS && $AL_PACKS != none ]] && picked=" packs=$AL_PACKS"
   [[ -n $only ]] || cd="cd $(al_show_path "$home") && "
   if [[ -z $init && -f $home/.state/secrets/.env.claude.json ]]; then
     printf '%sagent' "${cd:-}"
   elif [[ -z $init ]]; then
     printf '%s%s' "${cd:-}" "$claude"
   elif [[ -n $AL_NAME ]]; then
-    printf 'cd %s && %s "/%s:init name=%s"' "$(al_show_path "$home")" "$claude" "$AL_PLUGIN" "$AL_NAME"
+    printf 'cd %s && %s "/%s:init name=%s%s"' "$(al_show_path "$home")" "$claude" "$AL_PLUGIN" "$AL_NAME" "$picked"
   else
-    printf 'cd %s && %s "/%s:init"' "$(al_show_path "$home")" "$claude" "$AL_PLUGIN"
+    printf 'cd %s && %s "/%s:init%s"' "$(al_show_path "$home")" "$claude" "$AL_PLUGIN" "$picked"
   fi
 }
 

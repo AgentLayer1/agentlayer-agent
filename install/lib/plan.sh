@@ -152,6 +152,39 @@ path_label() {
   if [[ $AL_PATH_CHOICE == dev ]]; then printf 'develop the plugin'; else printf 'use the agent'; fi
 }
 
+# --- Packs ---
+
+al_has_pack() { [[ ,$AL_PACKS, == *,$1,* ]]; }
+
+# Only the packs that need something on this machine or an account are asked about; setup offers the rest.
+decide_packs() {
+  local picked="" tools="ffmpeg and uv" what="Timestamped transcripts, screenshots from video, and a summary of what was said and shown."
+  if [[ -z $AL_PACKS ]]; then
+    if [[ $AL_OS_NAME == macOS ]]; then
+      tools="ffmpeg, uv and yap"
+    else
+      what="Transcripts of YouTube links from their captions, and screenshots from video. Transcribing a recording needs a Mac for now."
+    fi
+    al_choose "Analyze recordings and YouTube links? (the Media pack)"$'\n'"$what" \
+      "Yes, get it ready"$'\t'"installs $tools" "No, skip it"
+    [[ $AL_CHOICE == 1 ]] && picked=media
+    al_choose "Better web search with Perplexity? (the Search pack)"$'\n'"Dated results with snippets, and recency, site and country filters. It needs a Perplexity account with API credits." \
+      "Not now"$'\t'"search uses your host's built-in web search" "Yes, set it up"$'\t'"an account and an API key"
+    [[ $AL_CHOICE == 2 ]] && picked=${picked:+$picked,}search
+    AL_PACKS=${picked:-none}
+  fi
+  if [[ $AL_PACKS == none ]]; then al_done "Packs" "none"; else al_done "Packs" "${AL_PACKS//,/, }"; fi
+}
+
+# The tools of the packs picked, and only theirs, so a machine is never asked for what it won't use.
+al_pack_steps() {
+  if al_has_pack media; then
+    al_step "ffmpeg" required check_ffmpeg show_ffmpeg
+    if declare -F os_media_steps >/dev/null; then os_media_steps; fi
+  fi
+  al_has_pack search && al_step "Perplexity account" optional check_perplexity show_perplexity
+}
+
 # --- The clone (develop the plugin) ---
 
 AL_STEP_CLONE=""

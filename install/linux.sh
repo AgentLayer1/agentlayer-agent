@@ -122,6 +122,7 @@ main() {
 
   decide_path
   [[ $AL_PATH_CHOICE == dev ]] && gh_kind=recommended
+  decide_packs
 
   al_step "git" required check_git show_git
   al_step "Node.js" required check_node show_node
@@ -129,8 +130,9 @@ main() {
   al_step "Claude Code" required check_claude show_claude
   al_step "poppler" recommended check_poppler show_poppler
   al_step "jq" recommended check_jq show_jq
-  al_step "uv" recommended check_uv show_uv
+  al_step "uv" "$(al_has_pack media && printf required || printf recommended)" check_uv show_uv
   al_step "gh" "$gh_kind" check_gh show_gh
+  al_pack_steps
   al_step "Obsidian" recommended check_obsidian show_obsidian
   [[ $AL_PATH_CHOICE == dev ]] && al_step "VS Code" recommended check_vscode show_vscode
 

@@ -3,8 +3,10 @@
 # Dot-sourcing it loads the functions without running the guide, which is how its tests drive it.
 # -Repo names a marketplace other than AgentLayer's (and implies -Marketplace); -Team the plugin to install from it.
 # -Uninstall lists everything AgentLayer put on this PC, then walks through removing it (with -List, only the list).
+# -Packs media, search, media,search or none gets those packs' tools ready without asking.
 param(
   [string]$Name = '',
+  [string]$Packs = '',
   [string]$HomeFolder = '',
   [switch]$Marketplace,
   [string]$Repo = '',
@@ -34,6 +36,8 @@ $Script:Mode = 'guide'
 # agent (set one up) or prereqs (only the apps and tools); empty until a parameter or the welcome menu picks.
 $Script:Goal = ''
 $Script:Pending = 0
+# The packs whose tools this PC gets ready, comma-separated, or none; settled once from -Packs or the questions.
+$Script:Packs = ''
 $Script:PathChoice = ''
 $Script:CloneFolder = ''
 $Script:Listing = $null

@@ -160,8 +160,33 @@ show_vscode() {
 }
 
 show_uv() {
-  al_para "uv runs the agent's Python scripts in a throwaway environment each time, so nothing on this machine gets Python packages installed. Follow the standalone install on its page."
+  al_para "uv runs the agent's Python scripts in a throwaway environment each time, so nothing on this machine gets Python packages installed.$(al_has_pack media && printf ' The Media pack runs the latest yt-dlp through it to read YouTube links.') Follow the standalone install on its page."
   al_link https://docs.astral.sh/uv/getting-started/installation/
+}
+
+check_ffmpeg() { al_tool_check ffmpeg "" -version; }
+
+show_ffmpeg() {
+  al_para "ffmpeg pulls screenshots out of a video, and the audio out of a YouTube video that has no captions."
+  os_package ffmpeg
+}
+
+# Done once an agent here already holds a key: the account exists. A new one's key goes in during setup.
+check_perplexity() {
+  local home
+  for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
+    if grep -qE '^PERPLEXITY_API_KEY=.+' "$home/.state/secrets/.env" 2>/dev/null; then
+      AL_DETAIL="a key in $(basename "$home")"
+      return 0
+    fi
+  done
+  AL_DETAIL="the key goes in during setup"
+  return 1
+}
+
+show_perplexity() {
+  al_para "Sign up at Perplexity, open its API settings, add API credits (billed per use, apart from any Perplexity subscription) and generate a key. Keep it handy: setup shows where it goes, and never asks for it in chat."
+  al_link https://perplexity.ai/settings/api
 }
 
 # --- Prepare only ---
