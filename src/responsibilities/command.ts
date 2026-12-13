@@ -10,6 +10,7 @@ import { isRunnable, RESPONSIBILITY_STATUS } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard, type ResponsibilityCard } from '@/responsibilities/view';
 import { STATUS_FOR_VERB, setStatus } from '@/responsibilities/write';
+import { ACTION_STATUS, reportAction, type ActionResult } from '@/shared/activity';
 import { nowISO } from '@/shared/date';
 import { CLI_COMMAND } from '@/shared/naming';
 
@@ -105,57 +106,68 @@ export const runResponsibilityCommand = async (command: string | undefined, args
     return 0;
   }
   const wanted = nameArg(args);
-  const card = matchCard(cards, wanted);
+  // The sidebar's console names a job exactly: a stale tap must never land on another job its name prefixes.
+  const card = args.includes('--exact') ? (cards.find(({ name }) => name === wanted) ?? null) : matchCard(cards, wanted);
   if (command === 'status' || command === 'run' || command === 'pause' || command === 'resume' || command === 'retire') {
-    if (!card) {
-      console.error(wanted ? `No single responsibility matches "${wanted}".` : USAGE);
-      return 1;
+    const noMatch = `No single responsibility matches "${wanted}".`;
+    if (command === 'status' || !wanted) {
+      if (!card) {
+        console.error(wanted ? noMatch : USAGE);
+        return 1;
+      }
+      if (command === 'status') {
+        console.log(json ? JSON.stringify(card) : cardText(card));
+        return 0;
+      }
     }
-    if (command === 'status') {
-      console.log(json ? JSON.stringify(card) : cardText(card));
-      return 0;
-    }
-    const { runNow } = kindOf(card);
-    if (command === 'run' && runNow !== RUN_NOW.request) {
-      console.log(
+    const result = card ? actOn(card, command, roots) : { status: ACTION_STATUS.failed, line: noMatch };
+    const code = reportAction(command, card?.name ?? wanted, result);
+    redrawHome(FOLDERS.HOME);
+    return code;
+  }
+  console.error(USAGE);
+  return 1;
+};
+
+// Run now, Pause, Resume or Retire on one job, and how it went.
+const actOn = (
+  card: ResponsibilityCard,
+  command: 'run' | 'pause' | 'resume' | 'retire',
+  roots: Awaited<ReturnType<typeof cachedRoots>>
+): ActionResult => {
+  const { runNow } = kindOf(card);
+  if (command === 'run' && runNow !== RUN_NOW.request) {
+    return {
+      status: ACTION_STATUS.unchanged,
+      line:
         runNow === RUN_NOW.ownClock
           ? `${card.name} posts its card on its own clock (${card.scheduleText || card.schedule}); start the session it opens from the deck any time.`
           : runNow === RUN_NOW.withBrain
             ? `${card.name} runs beside each brain refresh; /heartbeat scout runs it at once, from any Claude Code tab.`
             : `${card.name} runs at the heartbeat's interval while you're around; /heartbeat now runs it at once.`
-      );
-      return 0;
-    }
-    // The heartbeat drops an event for a job that's off, so a Run now there would vanish unrun.
-    if (command === 'run' && !isRunnable({ status: card.status ?? null })) {
-      console.error(`${card.name} is ${card.status ?? card.group}; switch it on before running it.`);
-      return 1;
-    }
-    if (command === 'run') {
-      const refused = emitRefusal();
-      if (refused) {
-        console.error(refused);
-        return 1;
-      }
-      emitEvent({ v: 1, id: newEventId('cli'), kind: TRIGGER.run, source: 'cli', at: new Date().toISOString(), job: card.name });
-      console.log(
-        runnerLive(readRunner(), new Date())
-          ? `Asked the heartbeat to run ${card.name}; it starts at the runner's next tick.`
-          : `Asked the heartbeat to run ${card.name}; it waits for a runner: run /heartbeat in a Claude Code tab.`
-      );
-      return 0;
-    }
-    // A job paused before its first review date goes back to pilot: active needs a date to look at it again.
-    const target = command === 'resume' && !card.review && !kindOf(card).builtIn ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
-    const result = setStatus(roots, card.name, target);
-    if (!result.ok) {
-      console.error(result.errors.join('\n'));
-      return 1;
-    }
-    redrawHome(FOLDERS.HOME);
-    console.log(`${card.name} is ${target} (${result.path}).`);
-    return 0;
+    };
   }
-  console.error(USAGE);
-  return 1;
+  // The heartbeat drops an event for a job that's off, so a Run now there would vanish unrun.
+  if (command === 'run' && !isRunnable({ status: card.status ?? null })) {
+    return { status: ACTION_STATUS.failed, line: `${card.name} is ${card.status ?? card.group}; switch it on before running it.` };
+  }
+  if (command === 'run') {
+    const refused = emitRefusal();
+    if (refused) {
+      return { status: ACTION_STATUS.failed, line: refused };
+    }
+    emitEvent({ v: 1, id: newEventId('cli'), kind: TRIGGER.run, source: 'cli', at: new Date().toISOString(), job: card.name });
+    return {
+      status: ACTION_STATUS.requested,
+      line: runnerLive(readRunner(), new Date())
+        ? `Run requested · ${card.title}`
+        : `Run requested · ${card.title} · waiting for a runner: run /heartbeat in a Claude Code tab`
+    };
+  }
+  // A job paused before its first review date goes back to pilot: active needs a date to look at it again.
+  const target = command === 'resume' && !card.review && !kindOf(card).builtIn ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
+  const result = setStatus(roots, card.name, target);
+  return result.ok
+    ? { status: ACTION_STATUS.applied, line: `${target === RESPONSIBILITY_STATUS.paused ? 'Paused' : `Now ${target}`} · ${card.title}` }
+    : { status: ACTION_STATUS.failed, line: result.errors.join('; ') };
 };

@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
 import { readInbox } from '@/heartbeat/inbox';
 import { runResponsibilityCommand } from '@/responsibilities/command';
+import { readActivity } from '@/shared/activity';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
 
 const preload = process.env.AGENT_HOME;
@@ -69,11 +70,16 @@ test('Run now puts a run event for the job in the inbox', async () => {
 
 test('Run now says the job waits for a runner while none is live, and starts at its next tick once one is', async () => {
   homeWith({ upgraded: true, tickedAt: new Date() });
-  expect((await quietly('run', ['ada-reviews'])).lines).toEqual(['Asked the heartbeat to run ada-reviews; it waits for a runner: run /heartbeat in a Claude Code tab.']);
+  const waiting = (await quietly('run', ['ada-reviews'])).lines;
+  expect(waiting[0]).toStartWith('Run requested · ');
+  expect(waiting[0]).toContain('waiting for a runner');
+  expect(readActivity()[0], 'the request is recorded for the surface that asked').toMatchObject({ verb: 'run', target: 'ada-reviews', status: 'requested' });
   const beatAt = new Date().toISOString();
   mkdirSync(dirname(FILES.RUNNER), { recursive: true });
   writeFileSync(FILES.RUNNER, JSON.stringify({ token: 'tok', session: 's-1', title: 'Ada · main', since: beatAt, beatAt, every: 55 }));
-  expect((await quietly('run', ['ada-reviews'])).lines).toEqual(["Asked the heartbeat to run ada-reviews; it starts at the runner's next tick."]);
+  const live = (await quietly('run', ['ada-reviews'])).lines;
+  expect(live[0]).toStartWith('Run requested · ');
+  expect(live[0]).not.toContain('waiting for a runner');
 });
 
 test('Run now refuses with no heartbeat ticking, as heartbeat emit does, and queues nothing', async () => {

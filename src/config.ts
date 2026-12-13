@@ -309,6 +309,18 @@ export const FILES = {
   get RUNNER() {
     return resolve(liveRoot(), 'heartbeat', 'runner.json');
   },
+  /** When the operator last prompted in the runner's own tab, written by its mod; the tick reads it as the home in use. */
+  get RUNNER_PROMPT() {
+    return resolve(liveRoot(), 'heartbeat', 'prompt.json');
+  },
+  /** The console tab the cmux sidebar types its actions into, claimed by the console while it runs (cmux/console.ts). */
+  get CONSOLE() {
+    return resolve(liveRoot(), 'cmux', 'console.json');
+  },
+  /** The last few actions taken on cards and jobs, and how each went, for the surface that asked (shared/activity.ts). */
+  get ACTIVITY() {
+    return resolve(cacheRoot(), 'activity.json');
+  },
   /** The heartbeat's view, written by every tick (heartbeat/view.ts). */
   get HEARTBEAT_VIEW() {
     return resolve(cacheRoot(), 'heartbeat.json');

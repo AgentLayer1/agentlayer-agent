@@ -280,6 +280,17 @@ export interface HeartbeatPlace {
   workspaceId: string;
 }
 
+/** One action taken on a card or a job, and how it went, as the plugin recorded it. */
+export interface ActivityItem {
+  at: string;
+  /** `start`, `later`, `dismiss`, `run`, `pause` or `resume`. */
+  verb: string;
+  /** The card's id or the job's name the action was on. */
+  target: string;
+  status: 'applied' | 'requested' | 'unchanged' | 'failed';
+  line: string;
+}
+
 /**
  * What the sidebar knows about one home, rewritten whenever its projects, tasks, pins, reports, goals or proposals
  * change.
@@ -353,6 +364,16 @@ export interface HomeEntry {
    * this home.
    */
   cli: string;
+  /**
+   * The tab the buttons type into, while its console runs; null with none. Absent in an entry an older plugin wrote.
+   */
+  console?: HeartbeatPlace | null;
+  /**
+   * What a new console tab is typed to start, replacing its shell with the console so none is left when it closes.
+   */
+  consoleCommand?: string;
+  /** The newest actions taken on this home's cards and jobs, newest first. */
+  activity?: ActivityItem[];
   /**
    * What starts Claude in this home: `agent` when it bills its own subscription, else `claude`.
    */

@@ -2,12 +2,11 @@
 name: attention
 description: >
   The operator's day in one place: what today is for, what slipped, the week and month, the roadmap
-  in flight, who is waiting on them, and where each session left off. The home view is the dashboard's
-  Today tab; a project has its own page. Plans tasks into today, the week or the month, writes the
+  in flight, who is waiting on them, and where each session left off. Plans tasks into today, the week or the month, writes the
   standup, sorts a brain dump, and checkpoints one session or all of them.
   Triggers on "what should I work on", "plan my day", "I'm overwhelmed", "get organized", "take this
   on", "add this to my list", "what do I owe people", "standup is coming up", "what did I do
-  yesterday", "what was I working on", "which session needs me", "checkpoint this session",
+  yesterday", "what was I working on", "checkpoint this session",
   "checkpoint all", a pasted link as something to do, or /attention.
 allowed-tools:
   - AskUserQuestion
@@ -57,7 +56,7 @@ The operator's day: what it's for, what slipped, what the week and month are for
 | "I'm overwhelmed", "get organized", "too much in my head", `/attention organize` | [organize](references/playbooks/organize.md) |
 | "standup is coming up", "what did I do yesterday", "I need my update", `/attention standup 48` | [standup](references/playbooks/standup.md) |
 | "checkpoint this session", "save where we are", "where are we in this session", "write a handoff", `/attention checkpoint` | [checkpoint](references/playbooks/checkpoint.md) |
-| "checkpoint all", "what was I working on", "which sessions are open", "which session needs me", "what should I tend to", `/attention checkpoint all 48` | [checkpoint](references/playbooks/checkpoint.md), all sessions |
+| "checkpoint all", "what was I working on", "which sessions are open", "what should I tend to", `/attention checkpoint all 48` | [checkpoint](references/playbooks/checkpoint.md), all sessions |
 | First refresh with Slack connected: pull the priorities already posted there | [backfill](references/playbooks/backfill.md) |
 
 Setting goals for the day, week, month or year, and scoring the week, is the goals skill; plan reads the goals it writes. When the operator names *what* a past session worked on (a branch, a PR, a bug) rather than when, that's the find-session skill, not checkpoint all.

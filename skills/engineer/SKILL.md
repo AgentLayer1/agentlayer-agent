@@ -7,7 +7,7 @@ description: >
   swarm, get a branch ready for its PR, or drive a long run to a finish line. Pull requests too, publishing nothing:
   review a teammate's PR with verified findings and paste-ready comments, answer the review on
   your own PR (fixes and replies drafted), or prep your own PR for standup
-  and its test video. Picks the playbook, applies 24 engineering principles, and runs a comment pass before a diff is shown. Triggers on "fix", "build", "refactor", "simplify", "why is this slow", "how
+  and its test video. Triggers on "fix", "build", "refactor", "simplify", "why is this slow", "how
   does X work", "why is X like this", "architect this", "blast radius", "interrogate", "get this ready for a
   PR", "review PR 123", "reply to the comments on my PR", "walk me through my PR", "github sweep", "engineer help".
 allowed-tools:

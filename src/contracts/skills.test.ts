@@ -15,7 +15,7 @@ const DESCRIPTION_CAP = 1024;
 const FRONTMATTER_CAP = 64 * 1024;
 // Hosts list every model-invocable description up to a budget (Codex ~2% of the window, Claude Code 1%);
 // this is the combined size after the playbook consolidation, and it only comes down.
-const CATALOG_BUDGET = 16_200;
+const CATALOG_BUDGET = 16_188;
 const SLASH_ONLY = ['ask', 'discuss', 'init', 'release', 'rename-agent'];
 const FRONTMATTER_RE = /^---\r?\n([\s\S]*?)\r?\n---/;
 const LINK_RE = /\]\(([^)\s]+)\)/g;

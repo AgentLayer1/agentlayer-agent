@@ -21,9 +21,7 @@
  */
 
 import { manager, type ShelfSwitch } from 'cmux-custom-manager/manager';
-import type { Card } from 'cmux-custom-manager/model';
 import { SCHEMA, type HomeEntry } from './data';
-import { heartbeatRoute, isRunningClaude } from './heartbeat';
 import { messagesSection } from './messages';
 import { projectsBody } from './projects';
 import { recentBody } from './recent';
@@ -59,21 +57,6 @@ const app = () => {
   const current = computed(() => scopedHome(homes, workspaces()));
   const scopedHomeNow = computed(() => workspaceHome(homes, workspaces()));
   const messages = messagesSection(scopedHomeNow);
-  const heartbeats = computed(
-    () =>
-      new Set(
-        Object.values(DATA.homes).flatMap((entry) =>
-          entry.schema === SCHEMA ? (heartbeatRoute(entry.heartbeat)?.surfaceId ?? []) : []
-        )
-      )
-  );
-  // The heartbeat waits in its tab all day; the Manager lists it only when it needs you.
-  const isQuietHeartbeat = (card: Card) =>
-    card.focusId !== undefined &&
-    heartbeats().has(card.focusId) &&
-    isRunningClaude(card.agent) &&
-    card.agent.status !== 'needs_input';
-
   const page = (body: (entry: HomeEntry) => View) => () => scopedPage(current, body);
   const scoped = computed(() => {
     const path = current();
@@ -96,7 +79,6 @@ const app = () => {
   return VStack({ spacing: 8 }, [
     manager({
       sections: [messages],
-      exclude: isQuietHeartbeat,
       pages: [
         { id: 'projects', label: 'Projects', view: page(projectsBody) },
         { id: 'reports', label: 'Reports', view: page(reportsBody) },

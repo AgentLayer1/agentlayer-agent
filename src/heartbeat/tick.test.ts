@@ -426,6 +426,30 @@ const builtRuns = async (home: string, folders: readonly string[]): Promise<Buil
     }
   });
 
+describe('whether the operator is around', () => {
+  test("the runner's tab counts by the operator's prompts there, never by its own beat", async () => {
+    const { lastUseOf } = await import('./tick');
+    const { FILES } = await import('@/config');
+    const { writeLive } = await import('@/live/live');
+    const saved = process.env.AGENT_HOME;
+    process.env.AGENT_HOME = mkdtempSync(join(base, 'around-'));
+    try {
+      const now = new Date('2026-12-12T10:00:00Z');
+      writeLive('claude', 'runner-1', 'idle', now);
+      expect(lastUseOf(now, 'runner-1'), 'working only in the home, with no prompt yet').toBeNull();
+      writeLive('claude', 'other-1', 'idle', new Date('2026-12-12T09:00:00Z'));
+      expect(lastUseOf(now, 'runner-1'), 'another session’s beat').toBe('2026-12-12T09:00:00.000Z');
+      mkdirSync(dirname(FILES.RUNNER_PROMPT), { recursive: true });
+      writeFileSync(FILES.RUNNER_PROMPT, JSON.stringify({ at: '2026-12-12T09:58:00.000Z' }));
+      expect(lastUseOf(now, 'runner-1'), 'a prompt in the runner’s tab, newer than any beat').toBe('2026-12-12T09:58:00.000Z');
+      writeFileSync(FILES.RUNNER_PROMPT, 'not json');
+      expect(lastUseOf(now, 'runner-1'), 'an unreadable record counts for nothing').toBe('2026-12-12T09:00:00.000Z');
+    } finally {
+      process.env.AGENT_HOME = saved;
+    }
+  });
+});
+
 describe('heartbeat tick, in process', () => {
   test('every built-in run carries its whole agent, so any runner can register it', async () => {
     const web = await builtRuns(scoutingHome(true), []);

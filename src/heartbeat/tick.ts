@@ -23,10 +23,10 @@ import { env } from '@/shared/env';
 import { log } from '@/shared/log';
 import { pluginName } from '@/shared/naming';
 import { syncRunning } from '@/shared/sync-lock';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../../mods/heartbeat/agents';
 import { ENGINE_TOOLS } from '../../mods/heartbeat/beat';
-import { DEFAULT_EVERY_MINUTES, healthOf } from '../../mods/heartbeat/contract';
+import { DEFAULT_EVERY_MINUTES, healthOf, parsePromptedAt } from '../../mods/heartbeat/contract';
 import { privateNames } from '../../mods/shared/private-names';
 import { refreshTask } from './brief';
 import {
@@ -130,12 +130,25 @@ export const parseSeen = (raw: string): Seen | null => {
   };
 };
 
-// The newest sign of use from any session in the home but the runner's own, from every host's live files.
-const lastUseOf = (now: Date, runnerSession: string | undefined): string | null =>
-  readLive(now)
-    .filter((session) => session.sessionId !== runnerSession)
-    .map((session) => session.beat)
-    .sort()
+// The runner's own tab counts only by the operator's prompts there, which its mod records; never by its beat.
+const runnerPromptAt = (): string[] => {
+  try {
+    const at = parsePromptedAt(readFileSync(FILES.RUNNER_PROMPT, 'utf8'));
+    return at ? [at] : [];
+  } catch {
+    return [];
+  }
+};
+
+// The newest sign of use in the home: another session's beat, from every host's live files, or a prompt in the runner's.
+export const lastUseOf = (now: Date, runnerSession: string | undefined): string | null =>
+  [
+    ...readLive(now)
+      .filter((session) => session.sessionId !== runnerSession)
+      .map((session) => session.beat),
+    ...runnerPromptAt()
+  ]
+    .sort((first, second) => Date.parse(first) - Date.parse(second))
     .at(-1) ?? null;
 
 const pathsNamed = (book: JobBook, seen: Seen | undefined): string[] => [

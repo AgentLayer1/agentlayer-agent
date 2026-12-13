@@ -1,10 +1,10 @@
 import type { CardBadge, HostSection, SectionCard } from 'cmux-custom-manager/sections';
-import { HEALTH, SIDEBAR_MARK } from '../../../mods/heartbeat/contract';
+import { HEALTH } from '../../../mods/heartbeat/contract';
 import { isShown } from '../../messages/choices';
 import { SCHEMA, type HomeEntry, type NoteItem, type ProposalItem } from './data';
 import { clock, dayTitle } from './days';
 import { isoDay } from './due';
-import { shownHealth, typingTarget } from './heartbeat';
+import { consoleTab, focusedSurface, heartbeatRoute, shownHealth } from './heartbeat';
 import type { WorkHint } from './placement';
 import { openSession, placeSession } from './session';
 import { ACCENT, nowMs, ORANGE, PINK, PURPLE, when } from './style';
@@ -107,11 +107,9 @@ const lookOf = (message: Message) => {
   };
 };
 
-/** A card's button: the command it types into one of the agent's tabs, worked out at the tap, in the card's colour. */
+/** A card's button: the CLI verb and arguments it runs in the home's console, worked out at the tap, in the card's colour. */
 export interface TypedButton {
   label: string;
-  command: () => string;
-  /** The same, as the CLI's verb and arguments, which the button copies when no tab can take it. */
   cli: () => string;
   /** The card's main action, its label in the colour; the rest stay quiet. */
   main?: boolean;
@@ -123,44 +121,81 @@ export interface TappedButton {
   onTap: () => void;
 }
 
+// A console a tap just asked cmux to open isn't registered yet: a second tap meanwhile would open another.
+const opening = new Map<string, number>();
+const OPENING_MS = 15_000;
+// How long a card keeps showing what its last action came to.
+const RESULT_MS = 10 * 60_000;
+
+// The workspace a new console opens in: the runner's, else the one this home's sessions would open in.
+const consoleWorkspace = (entry: HomeEntry): string | undefined => {
+  const runner = heartbeatRoute(entry.heartbeat);
+  if (runner) {
+    return runner.workspaceId;
+  }
+  const placed = placeSession(entry, {}, 'selected');
+  return placed.kind === 'workspace' ? placed.id : undefined;
+};
+
 /**
- * A card's buttons, each typing its command where `typingTarget` finds a tab at the tap: the runner's, else an idle
- * Claude session in the home. The typed command ends with the sidebar's mark, so the mod runs it even after a draft
- * and never takes prose ending in one for it. With neither, the tap copies the CLI's equivalent and says so under the
- * row. `lead` heads the row. Every button wears `tint`, the colour of the card it sits on.
+ * A card's buttons. Each runs its CLI line in the home's console, a tab that runs only the sidebar's actions, so a tap
+ * never lands in a chat's prompt: typed into it when it's open, else it opens without taking focus, the tap as its
+ * first line. With no workspace to open it in, the tap copies the command for a terminal. Under the row, what the
+ * card's last action came to, from the activity the plugin records, else what the tap just did. `lead` heads the row,
+ * and every button wears `tint`, the colour of the card it sits on.
  */
 export const heartbeatActions = (
   entry: HomeEntry,
   buttons: readonly TypedButton[],
-  { tint, lead = [] }: { tint: string; lead?: readonly TappedButton[] }
+  { tint, lead = [], target }: { tint: string; lead?: readonly TappedButton[]; target: string }
 ) => {
   const [handed, setHanded] = signal('');
   const act = (button: TypedButton) => () => {
-    const target = typingTarget(entry);
-    if (target) {
-      // Says what happened until the next redraw brings the change itself.
-      setHanded(`${button.label}: sent to ${entry.name}; this card updates once the heartbeat takes it.`);
-      cmux('surface.send_text', {
-        surface_id: target.surfaceId,
-        workspace_id: target.workspaceId,
-        text: `${button.command()} ${SIDEBAR_MARK}\n`
-      });
+    const line = button.cli();
+    const tab = consoleTab(entry);
+    if (tab) {
+      setHanded(`${button.label}: sent to the console`);
+      cmux('surface.send_text', { surface_id: tab.surfaceId, workspace_id: tab.workspaceId, text: `${line}\n` });
       return;
     }
-    const command = `${entry.cli} ${button.cli()}`;
-    setHanded(`No ${entry.name} session is free to take it; run it in a terminal${clipboard.write(command) ? ' (copied)' : ''}: ${command}`);
+    if (nowMs() - (opening.get(entry.home) ?? 0) < OPENING_MS) {
+      setHanded('Opening the console… tap again once it’s open');
+      return;
+    }
+    const workspace = consoleWorkspace(entry);
+    if (workspace && entry.consoleCommand) {
+      opening.set(entry.home, nowMs());
+      const looking = focusedSurface();
+      cmux('surface.create', {
+        workspace_id: workspace,
+        working_directory: entry.home,
+        initial_input: `${entry.consoleCommand}\r${line}\r`,
+        focus: false
+      });
+      // In case cmux moved focus anyway; the same tap only, so a later switch of the operator's own is never undone.
+      if (looking) {
+        cmux('surface.focus', { surface_id: looking });
+      }
+      setHanded(`${button.label}: opening the console…`);
+      return;
+    }
+    const command = `${entry.cli} ${line}`;
+    setHanded(`No console here; run it in a terminal${clipboard.write(command) ? ' (copied)' : ''}: ${command}`);
   };
+  const result = () =>
+    (entry.activity ?? []).find((item) => item.target === target && nowMs() - Date.parse(item.at) < RESULT_MS);
+  const shown = () => handed() || result()?.line || '';
   return [
     buttonRow([
       ...lead.map((button) => choiceButton(button.label, button.onTap, tint)),
       ...buttons.map((button) => choiceButton(button.label, act(button), tint, button.main === true))
     ]),
     when(
-      () => handed() !== '',
+      () => shown() !== '',
       () =>
-        Text(handed)
+        Text(shown)
           .font(10)
-          .color('tertiary')
+          .color(() => (!handed() && result()?.status === 'failed' ? ORANGE : 'tertiary'))
           .paddingTop(3)
     )
   ];
@@ -183,10 +218,10 @@ const card = ({ entry, message }: Placed): SectionCard => {
       VStack({ spacing: 5, alignment: 'leading' }, [
         ...details(),
         ...heartbeatActions(entry, [
-          { label: 'Start', command: () => `/message ${start()}`, cli: () => `messages decide ${start()}`, main: true },
-          { label: 'Later', command: () => `/message later ${item.id}`, cli: () => `messages decide later ${item.id}` },
-          { label: 'Dismiss', command: () => `/message dismiss ${item.id}`, cli: () => `messages decide dismiss ${item.id}` }
-        ], { tint: INBOX_COLOR })
+          { label: 'Start', cli: () => `messages decide ${start()}`, main: true },
+          { label: 'Later', cli: () => `messages decide later ${item.id}` },
+          { label: 'Dismiss', cli: () => `messages decide dismiss ${item.id}` }
+        ], { tint: INBOX_COLOR, target: item.id })
       ])
   };
 };
@@ -213,8 +248,7 @@ const newestFirst = (a: Placed, b: Placed) => Date.parse(b.message.item.at) - Da
  * The Manager's INBOX: the messages the agents surfaced on their own, proposals and notes alike, newest first, those
  * put off with Later hidden until their time. It shows the agent `scope` names, or every joined agent when it names
  * none. Each agent whose heartbeat isn't live leads with a card that starts it; its messages sort with the rest, since a
- * button acts without the heartbeat: it types `/message <choice> <id>` into one of that agent's tabs, or copies the CLI's
- * command (see `heartbeatActions`).
+ * button acts without the heartbeat, through the home's console (see `heartbeatActions`).
  */
 export const messagesSection = (scope: () => string | undefined): HostSection => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);

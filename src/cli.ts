@@ -104,6 +104,7 @@ Groups:
   notices                           What to nudge the operator about (upgrade, sync) as JSON; \`notices record <id> --outcome=acted|snoozed\` logs what they did
   heartbeat                         The home's clock and its runs: tick, status, emit
   messages                          What the agent surfaced on its own, proposals and notes alike: decide
+  sessions                          The home's sessions on every host, grouped by what each needs: roster
   notes                             What the agent found and sent on its own, at most three a day: list
   proposals                         Sessions the agent proposes: list
   responsibility                    Ongoing jobs the heartbeat runs: list, status, next, run, pause, resume, retire
@@ -212,6 +213,7 @@ Sidebar commands for cmux (this CLI's, not the cmux app's own; run them from a t
   cmux sidebar install              Add this home to the AgentLayer sidebar (starting it if it's the first), have cmux check it, and show it
   cmux sidebar refresh              Put this home's latest projects and tasks into the sidebar (every dashboard refresh also does this)
   cmux sidebar remove               Take this home out of the sidebar; the last home out deletes it
+  cmux console                      The tab the sidebar types its Start, Later, Dismiss, Run, Pause and Resume into, so a tap never lands in a chat
   cmux settings --file=<ghostty|cmux> [--launcher=<claude|agent>] [--host=<codex,antigravity>] [--json]
                                     Compare a Mac's Ghostty or cmux settings with the recommended ones (read-only;
                                     prints what to paste and the command to run; without --json, exit 3 unless the file is complete);
@@ -224,6 +226,10 @@ Notes commands:
   notes public                      What the code keeps of knowledge/public.md, and each line it leaves out; hands out no run
   messages decide <start|later|dismiss> <id> [--workspace=<id>]
                                     Open a session on a proposal or a note (in that cmux workspace when named), put it off until morning, or drop it
+
+Sessions commands:
+  sessions roster [--json] [--hours=N] [--all]
+                                    Needs you, Working, Review before closing and Quieter, over the last 24 hours by default; facts from transcripts, live files and local git, no network
 
 Proposals commands:
   proposals list [--json]           What's showing, by the responsibility that proposed it
@@ -698,6 +704,11 @@ async function run(): Promise<void> {
   if (group === 'messages') {
     const { runMessagesCommand } = await import('@/messages/command');
     process.exit(runMessagesCommand(command, args));
+  }
+
+  if (group === 'sessions') {
+    const { runSessionsCommand } = await import('@/sessions/command');
+    process.exit(runSessionsCommand(command, args));
   }
 
   if (group === 'notes') {

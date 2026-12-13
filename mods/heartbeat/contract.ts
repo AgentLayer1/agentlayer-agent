@@ -245,6 +245,13 @@ export const parseLock = (text: string): RunnerLock | null => {
     : null;
 };
 
+/** `live/heartbeat/prompt.json`: when the operator last sent a prompt in the runner's tab, which only that tab's mod writes. */
+export const parsePromptedAt = (text: string): string | null => {
+  const data = parseJson(text);
+  const at = isFields(data) ? textOf(data.at) : undefined;
+  return at && !Number.isNaN(Date.parse(at)) ? at : null;
+};
+
 /** The view as far as the band reads it, or null when it doesn't read. */
 export const parseView = (text: string): BandView | null => {
   const data = parseJson(text);

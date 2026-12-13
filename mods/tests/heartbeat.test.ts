@@ -13,6 +13,7 @@ import type { FakeHost, SeenSent } from './fake-host';
 
 const MINUTE = 60_000;
 const RUNNER = `${HOME}/.state/live/heartbeat/runner.json`;
+const PROMPTED = `${HOME}/.state/live/heartbeat/prompt.json`;
 const INBOX_EVENT = `${HOME}/.state/inbox/cli-1.json`;
 const USER_FILE = `${HOME}/USER.md`;
 const VIEW = `${HOME}/.state/cache/heartbeat.json`;
@@ -570,6 +571,15 @@ describe('the runner', () => {
     expect(lockIn(host).token).toBe(TOKEN);
     await $.session.end({ reason: 'other', sessionId: 'session-1', resume: { sessionId: 'session-1' } });
     expect(host.files[RUNNER]).toBeUndefined();
+  });
+
+  // A test's prompt carries no origin, so it stands for a plugin's or a peer's; the operator's own (composer, bridge) is
+  // proven live, since no test can stamp one.
+  test("a prompt in the runner's tab that isn't the operator's is never counted as them being around", async ($, on) => {
+    const { host } = await runner($, on);
+    expect(lockIn(host).token).toBe(TOKEN);
+    await $.prompt.submit({ text: 'what needs me today?' });
+    expect(host.files[PROMPTED]).toBeUndefined();
   });
 
   test('a frozen runner whose lock was taken stands down, and its agent is refused at its next call', async ($, on) => {

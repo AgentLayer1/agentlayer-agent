@@ -35,6 +35,7 @@ import {
 import { callSignal } from '@/shared/call-signal';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { env, envWithoutSecrets, GITHUB_TOKEN_KEY, githubTokenKeyFor, githubTokenKeys, isGitHubTokenKey } from '@/shared/env';
+import { isRecord } from '@/shared/json-block';
 import { log } from '@/shared/log';
 import { expandTilde } from '@/shared/paths';
 import { clip } from '@/shared/text';
@@ -204,6 +205,19 @@ export const resolveRepo = async (repo: string | undefined): Promise<string> => 
     return repo;
   }
   return resolveDefaultRepo();
+};
+
+/**
+ * The base's commits a head lacks, from the compare API. mergeStateStatus says BEHIND only where branch protection asks
+ * for an up-to-date branch, so it can't answer this.
+ */
+export const behindBy = async (target: string, base: string, head: string): Promise<number> => {
+  const said = (await runGh(target, ['api', `repos/${target}/compare/${base}...${head}`, '--jq', '.behind_by'])).trim();
+  const count = Number(said);
+  if (said === '' || !Number.isInteger(count)) {
+    throw new Error(`GitHub's compare of ${base}...${head} gave no count: ${said || 'nothing'}`);
+  }
+  return count;
 };
 
 /** Run a `--json` gh command (args already include `-R <repo>`) and return the parsed value wrapped as untrusted. */
@@ -503,12 +517,16 @@ const PR_LIST_FIELDS = [
   'state',
   'author',
   'headRefName',
+  'headRefOid',
+  'baseRefName',
+  'isCrossRepository',
   'isDraft',
   'createdAt',
   'updatedAt',
   'url',
   'reviewDecision',
   'mergeable',
+  'mergeStateStatus',
   'labels'
 ].join(',');
 
@@ -724,7 +742,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_pr_list',
     description:
-      'List pull requests for a repo (read-only). Returns number, title, state, author, branch, draft flag, review decision, mergeability, labels, timestamps. Filter by state, author, a pending review request, or a GitHub search query; cap with limit.',
+      'List pull requests for a repo (read-only). Returns number, title, state, author, head branch and commit, base branch, fork flag, draft flag, review decision, mergeability and merge state, labels, timestamps. Filter by state, author, a pending review request, or a GitHub search query; cap with limit.',
     inputSchema: {
       ...repoField,
       state: z.enum(['open', 'closed', 'merged', 'all']).optional().describe('Defaults to open.'),
@@ -742,19 +760,28 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_pr_view',
     description:
-      'View one pull request in full (read-only): body, latest reviews, conversation comments, changed files, diff stats, label/review state, mergeability, the head commit and fork flag, and the merge commit once merged. Use github_pr_comments for inline review threads, github_pr_diff for the actual patch.',
-    inputSchema: { ...repoField, ...prNumberField },
-    handler: async ({ repo, number }) => {
+      'View one pull request in full (read-only): body, latest reviews, conversation comments, changed files, diff stats, label/review state, mergeability, the head commit and fork flag, the merge commit once merged, and with behind_by, for an open PR from this repository, behindBy: the commits on its base its branch lacks (null when that read failed). Use github_pr_comments for inline review threads, github_pr_diff for the actual patch.',
+    inputSchema: {
+      ...repoField,
+      ...prNumberField,
+      behind_by: z.boolean().optional().describe("Also count the commits on its base its branch lacks: one more GitHub call.")
+    },
+    handler: async ({ repo, number, behind_by }) => {
       const target = await resolveRepo(repo);
-      return ghJson(`github:pr_view:${target}#${number}`, target, [
-        'pr',
-        'view',
-        String(number),
-        '-R',
-        target,
-        '--json',
-        PR_VIEW_FIELDS
-      ]);
+      const label = `github:pr_view:${target}#${number}`;
+      const pr: unknown = JSON.parse(await runGh(target, ['pr', 'view', String(number), '-R', target, '--json', PR_VIEW_FIELDS]));
+      if (
+        !behind_by ||
+        !isRecord(pr) ||
+        pr.state !== 'OPEN' ||
+        pr.isCrossRepository !== false ||
+        typeof pr.baseRefName !== 'string' ||
+        typeof pr.headRefOid !== 'string'
+      ) {
+        return untrusted(label, JSON.stringify(pr, null, 2));
+      }
+      const behind = await behindBy(target, pr.baseRefName, pr.headRefOid).catch(() => null);
+      return untrusted(label, JSON.stringify({ ...pr, behindBy: behind }, null, 2));
     }
   }),
 
