@@ -6,7 +6,7 @@ import type { TranscriptTurn } from '@/knowledge/types';
 import { isRecord } from '@/shared/json-block';
 import { log as baseLog } from '@/shared/log';
 import { Database } from 'bun:sqlite';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -435,6 +435,106 @@ const antigravitySessions = (store: string, { since, scopes }: ReadOptions): Rea
       .map(({ id, path }) => readAntigravity(path, id, workspaces, titles, scopes))
   );
 };
+
+// ── Listing without reading ──────────────────────────────────────────
+
+/**
+ * A session's file as a listing sees it, read no further than its opening records: where it ran, its size and its dates.
+ */
+export interface SessionFile {
+  host: HostName;
+  file: string;
+  cwd: string;
+  bytes: number;
+  /**
+   * Epoch ms of the file's creation and its last change.
+   */
+  created: number;
+  modified: number;
+}
+
+const HEAD_BYTES = 64 * 1024;
+
+/**
+ * The records in a file's first 64 KB, without the line the cut ends in.
+ */
+const headLines = (path: string): unknown[] => {
+  try {
+    const fd = openSync(path, 'r');
+    try {
+      const buffer = Buffer.alloc(HEAD_BYTES);
+      const read = readSync(fd, buffer, 0, HEAD_BYTES, 0);
+      const raw = buffer.subarray(0, read).toString('utf-8');
+      return parseLines(read === HEAD_BYTES ? raw.slice(0, raw.lastIndexOf('\n') + 1) : raw);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return [];
+  }
+};
+
+const fileOf = (host: HostName, file: string, cwd: string): SessionFile[] => {
+  try {
+    const stats = statSync(file);
+    return [{ host, file, cwd, bytes: stats.size, created: stats.birthtimeMs, modified: stats.mtimeMs }];
+  } catch {
+    return [];
+  }
+};
+
+/**
+ * Every session in a Claude Code folder ran from the folder's launch cwd, so the newest transcript that names one names
+ * it for all of them.
+ */
+const claudeFolderCwd = (files: readonly string[]): string | null =>
+  [...files]
+    .sort((first, second) => mtimeOf(second) - mtimeOf(first))
+    .slice(0, 3)
+    .map(
+      (file) =>
+        (headLines(file).filter(isRecord) as ClaudeRecord[]).find((record) => !record.isSidechain && record.cwd)?.cwd
+    )
+    .find((cwd): cwd is string => Boolean(cwd)) ?? null;
+
+const claudeListing = (store: string): SessionFile[] =>
+  entries(store).flatMap((folder) => {
+    const files = entries(join(store, folder))
+      .filter((name) => name.endsWith('.jsonl') && !name.startsWith('agent-'))
+      .map((name) => join(store, folder, name));
+    const cwd = files.length ? claudeFolderCwd(files) : null;
+    return cwd === null ? [] : files.flatMap((file) => fileOf('claude', file, cwd));
+  });
+
+const codexListing = (store: string): SessionFile[] =>
+  codexFiles(store).flatMap((file) => {
+    const meta = headLines(file)
+      .filter(isRecord)
+      .find((record) => record.type === 'session_meta')?.payload;
+    const operatorThread =
+      isRecord(meta) && !isSubagentThread(meta) && (meta.thread_source === undefined || meta.thread_source === 'user');
+    const cwd = operatorThread ? text(meta.cwd) : undefined;
+    return cwd === undefined ? [] : fileOf('codex', file, cwd);
+  });
+
+const antigravityListing = (store: string): SessionFile[] => {
+  const workspaces = antigravityWorkspaces(store);
+  return entries(join(store, 'brain')).flatMap((id) => {
+    const cwd = workspaces.get(id);
+    const file = antigravityTranscript(store, id);
+    return cwd !== undefined && existsSync(file) ? fileOf('antigravity', file, cwd) : [];
+  });
+};
+
+/**
+ * Every host's operator sessions on this machine, from their names, sizes and opening records only, so a store of many
+ * gigabytes lists in well under a second. Subagent threads, headless runs and sessions with no folder are left out.
+ */
+export const listSessionFiles = (stores: SessionStores = defaultStores()): SessionFile[] => [
+  ...claudeListing(stores.claude),
+  ...codexListing(stores.codex),
+  ...antigravityListing(stores.antigravity)
+];
 
 // ── Every host ───────────────────────────────────────────────────────
 

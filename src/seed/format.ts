@@ -171,6 +171,8 @@ const CORE_GRANTS = new Set([
     'compile_status',
     'compile_write',
     'dashboard',
+    'history_import',
+    'history_scan',
     'home_history',
     'knowledge_lint',
     'links_rewrite',
