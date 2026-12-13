@@ -6,6 +6,7 @@ import { isRecord } from '@/shared/json-block';
 import { pluginName } from '@/shared/naming';
 import { existingTarget } from '@/shared/paths';
 import { runGroup } from '@/shared/process-group';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const LISTING_TIMEOUT_MS = 10_000;
@@ -39,30 +40,69 @@ const claudePluginRoots = async (): Promise<string[]> => {
   }
 };
 
-// Codex lists its installed plugins for the user: a local one is read where it lives, any other from Codex's copy.
-const codexPluginRoots = async (): Promise<string[]> => {
+const tomlAt = (path: string): Record<string, unknown> => {
   try {
-    const listed: unknown = JSON.parse(await listing(['codex', 'plugin', 'list', '--json']));
-    const installed = isRecord(listed) && Array.isArray(listed.installed) ? listed.installed : [];
-    const self = `${pluginName()}@`;
-    return installed
-      .filter(isRecord)
-      .filter((copy) => copy.enabled === true && !textOf(copy, 'pluginId').startsWith(self))
-      .map(
-        (copy) =>
-          (isRecord(copy.source) ? textOf(copy.source, 'path') : '') ||
-          resolve(
-            codexDataDir(),
-            'plugins',
-            'cache',
-            textOf(copy, 'marketplaceName'),
-            textOf(copy, 'name'),
-            textOf(copy, 'version')
-          )
-      );
+    const parsed: unknown = Bun.TOML.parse(readFileSync(path, 'utf-8'));
+    return isRecord(parsed) ? parsed : {};
   } catch {
-    return [];
+    return {};
   }
+};
+
+const tableOf = (config: Record<string, unknown>, key: string): Record<string, unknown> => {
+  const table = config[key];
+  return isRecord(table) ? table : {};
+};
+
+// A local marketplace names each plugin's folder in its manifest, relative to the marketplace.
+const localPluginPath = (marketplace: string, name: string): string | null => {
+  try {
+    const manifest: unknown = JSON.parse(
+      readFileSync(resolve(marketplace, '.agents', 'plugins', 'marketplace.json'), 'utf-8')
+    );
+    const entry = (isRecord(manifest) && Array.isArray(manifest.plugins) ? manifest.plugins : [])
+      .filter(isRecord)
+      .find((plugin) => plugin.name === name);
+    const path = entry && isRecord(entry.source) ? textOf(entry.source, 'path') : '';
+    return path ? resolve(marketplace, path) : null;
+  } catch {
+    return null;
+  }
+};
+
+// Codex's own copy of a plugin from any other marketplace: the newest version it cached.
+const cachedPluginPath = (marketplace: string, name: string): string | null => {
+  const folder = resolve(codexDataDir(), 'plugins', 'cache', marketplace, name);
+  const versions = existsSync(folder)
+    ? readdirSync(folder).toSorted((first, second) => first.localeCompare(second, 'en', { numeric: true }))
+    : [];
+  const newest = versions.at(-1);
+  return newest ? resolve(folder, newest) : null;
+};
+
+// Codex's enabled plugins, read from its config files (the user's, then the home's) and its plugin cache. Never through
+// `codex plugin list`, which reaches Codex's servers every time it runs.
+const codexPluginRoots = (): string[] => {
+  const configs = [
+    tomlAt(resolve(codexDataDir(), 'config.toml')),
+    tomlAt(resolve(FOLDERS.HOME, '.codex', 'config.toml'))
+  ];
+  const plugins = Object.assign({}, ...configs.map((config) => tableOf(config, 'plugins')));
+  const marketplaces = Object.assign({}, ...configs.map((config) => tableOf(config, 'marketplaces')));
+  const self = `${pluginName()}@`;
+  return Object.entries(plugins).flatMap(([id, entry]) => {
+    const [name, marketplace] = id.split('@');
+    if (!isRecord(entry) || entry.enabled !== true || id.startsWith(self) || !name || !marketplace) {
+      return [];
+    }
+    const source = marketplaces[marketplace];
+    const local =
+      isRecord(source) && source.source_type === 'local' && typeof source.source === 'string'
+        ? localPluginPath(source.source, name)
+        : null;
+    const path = local ?? cachedPluginPath(marketplace, name);
+    return path ? [path] : [];
+  });
 };
 
 /**

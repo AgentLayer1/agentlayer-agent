@@ -68,17 +68,40 @@ beforeAll(async () => {
     { name: 'installed', enabled: true, path: pluginFolder('installed') },
     { name: 'disabled', enabled: false, path: pluginFolder('disabled') }
   ]);
-  listPlugins('codex', {
-    installed: [
-      { pluginId: 'local@market', enabled: true, source: { source: 'local', path: pluginFolder('local') } },
-      { pluginId: 'paused@market', enabled: false, source: { source: 'local', path: pluginFolder('paused') } },
-      { pluginId: `${pluginName()}@market`, enabled: true, source: { source: 'local', path: pluginFolder('own') } },
-      { pluginId: 'cached@market', name: 'cached', marketplaceName: 'market', version: '1.0.0', enabled: true }
-    ],
-    available: []
-  });
+  // Codex's plugins are read from its config and its local marketplace's manifest, never from `codex plugin list`.
+  ['local', 'paused', 'own'].forEach(pluginFolder);
+  mkdirSync(resolve(PLUGINS, '.agents', 'plugins'), { recursive: true });
+  writeFileSync(
+    resolve(PLUGINS, '.agents', 'plugins', 'marketplace.json'),
+    JSON.stringify({
+      name: 'local-market',
+      plugins: [
+        { name: 'local', source: { source: 'local', path: './local' } },
+        { name: 'paused', source: { source: 'local', path: './paused' } },
+        { name: pluginName(), source: { source: 'local', path: './own' } }
+      ]
+    })
+  );
   // A plugin Codex installed from a remote marketplace is read from its copy, under Codex's own data folder.
   process.env.CODEX_HOME = resolve(PLUGINS, 'codex-home');
+  mkdirSync(process.env.CODEX_HOME, { recursive: true });
+  writeFileSync(
+    resolve(process.env.CODEX_HOME, 'config.toml'),
+    [
+      '[marketplaces.local-market]',
+      'source_type = "local"',
+      `source = "${PLUGINS}"`,
+      '[plugins."local@local-market"]',
+      'enabled = true',
+      '[plugins."paused@local-market"]',
+      'enabled = false',
+      `[plugins."${pluginName()}@local-market"]`,
+      'enabled = true',
+      '[plugins."cached@market"]',
+      'enabled = true',
+      ''
+    ].join('\n')
+  );
   writeFlow(
     resolve(PLUGINS, 'codex-home', 'plugins', 'cache', 'market', 'cached', '1.0.0', 'extensions', 'flows'),
     'cached-flow',

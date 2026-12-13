@@ -132,6 +132,8 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   name a workspace whose sign-in stopped working instead of failing.
 
 ### Changed
+- Team plugins Codex has on are found from Codex's own config and plugin cache, no longer by running
+  `codex plugin list`, which reached Codex's servers each time the plugin looked (every 15 minutes).
 - `slack_whoami` lists every signed-in workspace, each `ok` or with its `error`, and
   `slack_waiting` checks each workspace's own map's External sections by itself, with `unmapped`
   per workspace. Each workspace has its own channel map, tied to it by `slack_team` in its
