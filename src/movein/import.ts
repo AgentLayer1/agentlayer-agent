@@ -252,26 +252,11 @@ const writeFolder = (
   return { written, summarize };
 };
 
-const withoutImported = (
-  pending: PendingMove | null,
-  folders: readonly string[],
-  memory: readonly string[]
-): PendingMove | null => {
-  if (pending === null) {
-    return null;
-  }
-  const left = {
-    ...pending,
-    folders: pending.folders.filter((folder) => !folders.includes(folder)),
-    memory: pending.memory.filter((path) => !memory.includes(path))
-  };
-  return left.folders.length || left.memory.length ? left : null;
-};
-
 /**
  * Brings the picked folders' local agent history and the picked memory files into the inbox, in tiers by age and
  * size. `save` records the picks for later, `estimate` reports sizes and tokens without writing, `run` writes the notes
- * and the summary inputs and moves the folders' watermarks, so a second run only adds newer sessions.
+ * and the summary inputs, moves the folders' watermarks so a second run only adds newer sessions, and settles the saved
+ * picks: what the operator ran is their answer to them.
  */
 export const importHistory = ({
   folders,
@@ -355,9 +340,8 @@ export const importHistory = ({
     )
   );
   const copied = [...plans.flatMap((planned) => planned.memoryFiles), ...pickedMemory];
-  const pending = withoutImported(state.pending, folders, memory);
   writeMoveIn({
-    pending,
+    pending: null,
     imported: {
       ...state.imported,
       ...Object.fromEntries(plans.map((planned) => [planned.row.folder, { through: planned.through, at: today }]))
@@ -371,6 +355,6 @@ export const importHistory = ({
     ...outcome,
     written: [...results.flatMap((result) => result.written), ...globalNotes],
     summarize: results.flatMap((result) => result.summarize),
-    pending
+    pending: null
   };
 };

@@ -194,7 +194,7 @@ describe('history import', () => {
     expect(readMoveIn().pending?.folders).toEqual([paths.acme, paths.notes]);
   });
 
-  test('writes the notes with secrets scrubbed, and clears what it imported from the pending picks', () => {
+  test('writes the notes with secrets scrubbed, and settles the saved picks', () => {
     const claudeMemory = join(user, '.claude', 'CLAUDE.md');
     const outcome = run('run', [paths.acme], [claudeMemory]);
     const folder = join(FOLDERS.INBOX_RAW, 'history', 'acme');
@@ -205,7 +205,7 @@ describe('history import', () => {
     expect(full).not.toContain(FAKE_KEY);
     expect(readFileSync(join(folder, 'memory-2026-12-13.md'), 'utf-8')).toContain('Always use pnpm.');
     expect(outcome.written.some((path) => path.endsWith(join('memory', 'claude-2026-12-13.md')))).toBe(true);
-    expect(readMoveIn().pending?.folders).toEqual([paths.notes]);
+    expect(readMoveIn().pending).toBeNull();
   });
 
   test('a second run adds only newer sessions and unchanged memory is not copied again', () => {
