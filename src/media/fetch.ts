@@ -1,7 +1,7 @@
 /**
- * A public video from a link (YouTube, and the other sites yt-dlp has an extractor for) turned into
- * the same capture folder `media_transcribe` writes: YouTube's own captions when it has them, else the
- * audio transcribed on-device. The logic behind the `media_fetch` MCP tool, outside the Bash sandbox.
+ * A YouTube video from its link turned into the same capture folder `media_transcribe` writes: YouTube's
+ * own captions when it has them, else the audio transcribed on-device. The logic behind the `media_fetch`
+ * MCP tool, outside the Bash sandbox.
  */
 
 import { resolvesToPublicWeb } from '@/browser/page';
@@ -16,13 +16,14 @@ import {
   type TranscriptSegment
 } from '@/media/transcribe';
 import { runGroup } from '@/shared/process-group';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { untrusted } from '@/shared/untrusted';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 
 // uvx with @latest pulls each yt-dlp release as it lands, which is what keeps pace with YouTube. The operator's
-// own yt-dlp config and plugins (cookies among them) stay out, and so does the generic extractor, which would
-// follow any URL a page hands it, past the public-web check on the link.
+// own yt-dlp config and plugins (cookies among them) stay out. Only YouTube's extractors run: others accept any
+// host, or let the linked page name the next one, so a link could steer yt-dlp past the public-web check.
 const YT_DLP = [
   'uvx',
   '--from',
@@ -31,7 +32,7 @@ const YT_DLP = [
   '--ignore-config',
   '--no-plugin-dirs',
   '--use-extractors',
-  'default,-generic'
+  'youtube,youtube:tab'
 ];
 const INFO_TIMEOUT_MS = 180_000;
 const DOWNLOAD_TIMEOUT_MS = 1_800_000;
@@ -89,20 +90,24 @@ interface FetchOptions {
   url: string;
   /** BCP-47 language wanted (default `en-US`): picks the captions, and the locale when there are none. */
   language?: string;
-  /** Also download the video (720p where the site offers it) for `video_frames`. */
+  /** Also download the video (preferring 720p and mp4) for `video_frames`. */
   video?: boolean;
   name?: string;
   signal?: AbortSignal;
 }
 
-interface FetchResult extends TranscriptResult {
+interface VideoSource {
   title: string;
   channel?: string;
   url: string;
   uploadDate?: string;
+  duration: number;
   spokenLanguage?: string;
   chapters: Chapter[];
   captions?: CaptionTrack;
+}
+
+interface FetchResult extends TranscriptResult, VideoSource {
   sourcePath: string;
   videoPath?: string;
 }
@@ -183,6 +188,13 @@ export const renderTranscript = (transcript: Transcript, chapters: Chapter[]): s
   return `${lead && `${lead}\n`}${sections.join('\n')}`;
 };
 
+/** A link's `transcript.md`: title, facts and transcript, all a stranger's words, so wrapped whole as untrusted. */
+export const transcriptMarkdown = (source: VideoSource, credit: string, transcript: Transcript): string => {
+  const facts = [source.channel, source.uploadDate, label(source.duration), source.url].filter(Boolean).join(' · ');
+  const body = `# ${source.title}\n\n${facts}\n${credit}\n\n${renderTranscript(transcript, source.chapters)}`;
+  return `${untrusted(`video:${source.url}`, body)}\n`;
+};
+
 const ytDlp = async (args: string[], timeoutMs: number, signal?: AbortSignal): Promise<string> => {
   const run = await runGroup(
     [...YT_DLP, '--js-runtimes', `bun:${process.execPath}`, '--no-warnings', '--no-progress', ...args],
@@ -235,8 +247,8 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
     throw new Error(`${url.href} is a live stream or hasn't started: only a finished video can be fetched.`);
   }
 
-  const dir = stampedPath(BROWSER.CAPTURES_DIR, options.name ?? 'video');
-  mkdirSync(dir, { recursive: true });
+  // The folder is this call's alone, so the cleanup below can never reach another call's capture.
+  const dir = mkdtempSync(`${stampedPath(BROWSER.CAPTURES_DIR, options.name ?? 'video')}-`);
   try {
     const infoPath = resolve(dir, 'info.json');
     writeFileSync(infoPath, raw);
@@ -259,9 +271,10 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
       ? await download('video', ['-f', 'bv*+ba/b', '-S', 'res:720,ext:mp4:m4a', '--merge-output-format', 'mp4'])
       : undefined;
 
-    // A track the site won't hand over (YouTube rate-limits captions) leaves the audio to transcribe here.
+    // Captions count once they hold words: YouTube rate-limits them and sometimes serves a file with none,
+    // and either way the audio is transcribed here instead.
     const track = chooseTrack(info, primary);
-    const captionPath = track
+    const segments = track
       ? await fromInfo(
           [
             '--skip-download',
@@ -274,25 +287,19 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
             resolve(dir, 'source.%(ext)s')
           ],
           INFO_TIMEOUT_MS
-        ).then(
-          () => resolve(dir, `source.${track.key}.json3`),
-          (error: unknown) => {
+        )
+          .then(() => mergeCues(parseJson3(readFileSync(resolve(dir, `source.${track.key}.json3`), 'utf8'))))
+          .catch((error: unknown) => {
             if (signal?.aborted) {
               throw error;
             }
-            return undefined;
-          }
-        )
-      : undefined;
-    const captions = track && captionPath && existsSync(captionPath) ? { track, path: captionPath } : undefined;
+            return [];
+          })
+      : [];
+    const captions = track && segments.length > 0 ? { track, segments } : undefined;
 
     const transcript: Transcript = captions
-      ? {
-          engine: 'captions',
-          language: primary,
-          duration: info.duration ?? 0,
-          segments: mergeCues(parseJson3(readFileSync(captions.path, 'utf8')))
-        }
+      ? { engine: 'captions', language: primary, duration: info.duration ?? 0, segments: captions.segments }
       : await engineFor(process.platform)({
           file:
             videoPath ??
@@ -301,34 +308,34 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
           signal
         });
 
-    const chapters = (info.chapters ?? []).map((chapter) => ({ start: chapter.start_time, title: chapter.title }));
-    const source = {
+    const source: VideoSource = {
       title: info.title ?? info.id,
       channel: info.channel ?? info.uploader ?? undefined,
       url: info.webpage_url ?? url.href,
       uploadDate: info.upload_date?.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'),
       duration: info.duration ?? transcript.duration,
       spokenLanguage: info.language ?? undefined,
-      chapters,
+      chapters: (info.chapters ?? []).map((chapter) => ({ start: chapter.start_time, title: chapter.title })),
       captions: captions?.track
     };
     const sourcePath = resolve(dir, 'source.json');
     writeFileSync(sourcePath, `${JSON.stringify({ ...source, description: info.description }, null, 2)}\n`);
 
-    const facts = [source.channel, source.uploadDate, label(source.duration), source.url].filter(Boolean).join(' · ');
     const credit = captions
       ? `Captions: ${captions.track.name}, ${captions.track.kind}`
       : `Transcribed on this computer (${transcript.engine}, ${transcript.language}); ${
-          track ? 'the site refused its captions' : `the site had no ${primary} captions it could hand over`
+          track ? "YouTube's captions couldn't be read" : `YouTube has no ${primary} captions for it`
         }`;
-    const markdown = `# ${source.title}\n\n${facts}\n${credit}\n\n${renderTranscript(transcript, chapters)}`;
+    const paths = writeTranscript(dir, transcript, transcriptMarkdown(source, credit, transcript));
+    // yt-dlp's raw record carries signed media URLs, and nothing reads it once the fetch is done.
+    rmSync(infoPath);
 
     return {
       dir,
       engine: transcript.engine,
       language: transcript.language,
       segmentCount: transcript.segments.length,
-      ...writeTranscript(dir, transcript, markdown),
+      ...paths,
       ...source,
       sourcePath,
       videoPath

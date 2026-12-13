@@ -132,9 +132,12 @@ with an `### Upgrade` block (format documented at the top of the CHANGELOG).
   check — proceed.)
 - **No CHANGELOG / no entries** → the installed plugin predates release tracking.
   Tell the user there's nothing to apply; stop.
-- **`BASELINE` present and `BASELINE == INSTALLED`** → "Already up to date (vX)." Three checks
-  still run before stopping: the **codex wiring** and **antigravity** paragraphs in Step 4 and
-  the **Re-point the status line** paragraph in Step 5. None is a migration or has a version (an existing, current
+- **`BASELINE` present and `BASELINE == INSTALLED`** → "Already up to date (vX)." Four checks
+  still run before stopping, in this order: the **Reconcile the init baseline** paragraph in Step
+  5 (a checkout stamped with a version can gain a tool or grant under that same version, and an
+  ask-only tool is refused until its `permissions.ask` rule exists), then the **codex wiring** and
+  **antigravity** paragraphs in Step 4, which read the reconciled rules, and the **Re-point the
+  status line** paragraph in Step 5. None is a migration or has a version (an existing, current
   home run from Codex for the first time has no `.codex/` yet; one taken to Antigravity has no
   user settings for it yet, and the setup line in `hosts status` sends the operator here for the
   note; switching marketplaces or checkouts at the same version leaves the footer pinned to the
@@ -171,4 +174,4 @@ If the CHANGELOG's newest version is **below** `INSTALLED` (producer bumped
 `plugin.json` but didn't log the release), warn the user and proceed with whatever
 entries exist.
 
-On the same-version path, **codex wiring** and **antigravity** are in [actions](references/playbooks/actions.md) (Step 4), **Re-point the status line** is in [baseline](references/playbooks/baseline.md) (Step 5), and Step 6's wording is in [report](references/playbooks/report.md). Otherwise read [actions](references/playbooks/actions.md) next.
+On the same-version path, **Reconcile the init baseline** and **Re-point the status line** are in [baseline](references/playbooks/baseline.md) (Step 5), **codex wiring** and **antigravity** are in [actions](references/playbooks/actions.md) (Step 4), and Step 6's wording is in [report](references/playbooks/report.md). Otherwise read [actions](references/playbooks/actions.md) next.

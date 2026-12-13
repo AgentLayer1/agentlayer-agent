@@ -398,7 +398,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'web_read',
     description:
-      'Read one public web page or PDF and hand its text back, wrapped as an untrusted source, quotes intact. Only http(s) URLs on the public web (never localhost or a private address); nothing is saved. The reader for agents that work only on the public web (research readers, the scout, ask). A video page (YouTube and the like) has no transcript in its text: media_fetch gets that. Requires the Browser pack installed.',
+      'Read one public web page or PDF and hand its text back, wrapped as an untrusted source, quotes intact. Only http(s) URLs on the public web (never localhost or a private address); nothing is saved. The reader for agents that work only on the public web (research readers, the scout, ask). A YouTube page has no transcript in its text: media_fetch gets that. Requires the Browser pack installed.',
     inputSchema: {
       url: z
         .string()

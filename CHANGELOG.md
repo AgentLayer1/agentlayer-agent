@@ -132,13 +132,13 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - `github_review_draft` drafts comments and replies into your pending GitHub review, which nobody
   sees until you submit. The PR playbooks end on one question (draft, commit, or paste), with
   `--draft`, `--commit` and `--unattended` for a run nobody watches.
-- The `media` skill takes a public video link (YouTube and other video sites): `media_fetch` uses
-  YouTube's own captions (a person's over auto-generated ones); any other site, and a YouTube video
-  without readable captions, has its audio transcribed on your Mac (`yap`, macOS 26+, and
-  `ffmpeg`). The transcript comes back under a heading per chapter with the title, channel and
-  date, and `video: true` also downloads the video for screenshots. It reads the public web only,
-  never your machine or network, leaves your own yt-dlp settings and cookies out, refuses a live
-  stream, and asks you before each link. It runs the latest yt-dlp through `uv` (`brew install uv`).
+- The `media` skill takes a YouTube link: `media_fetch` uses YouTube's own captions (a person's
+  over auto-generated ones), and a video without readable captions has its audio transcribed on
+  your Mac (`yap`, macOS 26+, and `ffmpeg`). The transcript comes back under a heading per chapter
+  with the title, channel and date, wrapped as untrusted, and `video: true` also downloads the
+  video for screenshots. It runs only YouTube's extractors, leaves your own yt-dlp settings and
+  cookies out, refuses playlists and live streams, and asks you before each link. Links to other
+  video sites aren't fetched. It runs the latest yt-dlp through `uv` (`brew install uv`).
 - The `move-in` skill brings your history in: what a web AI app knows about you (one prompt, its
   reply captured) and your local agent history (`history_scan`, then the folders you pick, with a
   size warning and an estimate, `history_import`, summaries and the compile). Setup runs both once
@@ -200,6 +200,9 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   Session Rules section, which repeated Context Loading, is gone.
 
 ### Fixed
+- `upgrade` on a home already at the installed version still adds the permission rules it's
+  missing, before the Codex wiring reads them, so a tool or grant added under the same version
+  (an ask-only tool the server would otherwise refuse) reaches the home.
 - Deleting a job's file forgets its state, so a new job with the same name starts fresh instead of
   inheriting the old one's timer and history.
 - Parallel Slack reads in one session that meet an expired token share one refresh, and a refresh

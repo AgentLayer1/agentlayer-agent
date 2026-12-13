@@ -1,6 +1,6 @@
 # Screenshots — still frames from a video (`/media screenshots <file>`)
 
-A video link is fetched first with `media_fetch({ url, video: true })`; its `videoPath` is the `video` and its `dir` the `dir` below.
+A YouTube link is fetched first with `media_fetch({ url, video: true })`; its `videoPath` is the `video` and its `dir` the `dir` below.
 
 Pick the `video_frames` mode from the ask:
 
