@@ -29,6 +29,12 @@ export const statusLineSetting = (cliPath: string): StatusLineSetting => ({
   command: `bun ${quote(cliPath.replaceAll('\\', '/'))} statusline`
 });
 
+/** Antigravity's `title` entry: the same verb, printing the conversation's title for the terminal tab. */
+export const titleSetting = (cliPath: string): StatusLineSetting => {
+  const statusLine = statusLineSetting(cliPath);
+  return { ...statusLine, command: `${statusLine.command} --title` };
+};
+
 /** The path a command of ours points at, when it is ours (`bun "<root>/src/cli.ts" statusline`). */
 export const commandCliPath = (command: string): string | undefined =>
   /^bun "?(.+?[\\/]src[\\/]cli\.ts)"? statusline(?:\s|$)/.exec(command.trim())?.[1];

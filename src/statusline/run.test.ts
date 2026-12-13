@@ -109,6 +109,14 @@ describe(`${AGENT_SLUG} statusline`, () => {
     expect(recorded()).toEqual([['antigravity', 'c1', 'working']]);
   });
 
+  test("--title prints the conversation's title on one line, and Antigravity before it has one", () => {
+    const dir = scratch();
+    expect(run(JSON.stringify({ conversation_title: '  Read /etc/hosts\nline count ' }), dir, '--title').stdout).toBe(
+      'Read /etc/hosts line count'
+    );
+    expect(run(JSON.stringify({ conversation_id: 'c1' }), dir, '--title').stdout).toBe('Antigravity');
+  });
+
   test('--setting prints the settings entry that runs this very script', () => {
     const proc = run('', scratch(), '--setting');
     expect(JSON.parse(proc.stdout)).toEqual({ statusLine: { type: 'command', command: `bun "${CLI}" statusline`, refreshInterval: 30 } });

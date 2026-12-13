@@ -4,7 +4,8 @@
  * rest of the CLI does: the folder comes from the payload, the emoji from the launch
  * directory's IDENTITY.md, the branch from one bounded git call, the palette from Claude Code's
  * theme setting and the heartbeat from its view (small file reads, plus one `defaults` call when
- * the theme is `auto`). For Antigravity it also records an open approval prompt in the home's live state.
+ * the theme is `auto`). For Antigravity it also records an open approval prompt in the home's live state, and with
+ * `--title` prints the terminal title instead.
  * Never fails the host: a payload it cannot read renders nothing and exits 0.
  */
 import { renderStatusLine, type StatusLineHeartbeat, type StatusLinePayload } from '@/statusline/render';
@@ -86,6 +87,7 @@ const parse = <T>(raw: string): T | undefined => {
 interface AntigravityStatus {
   product?: string;
   conversation_id?: string;
+  conversation_title?: string;
   agent_state?: string;
   tool_confirmation_pending?: boolean;
 }
@@ -122,6 +124,10 @@ const notePrompt = async (payload: AntigravityStatus & Pick<StatusLinePayload, '
   }
 };
 
+/** Antigravity's terminal title: the conversation's, so the tab (and the cmux card it names) reads like a Claude one. */
+const windowTitle = (payload: AntigravityStatus): string =>
+  payload.conversation_title?.replace(/\s+/g, ' ').trim() || 'Antigravity';
+
 // Seconds between Claude Code's reruns of the status line, beside its own events.
 const REFRESH_SECONDS = 30;
 
@@ -142,6 +148,10 @@ export const runStatusLine = async (args: string[], cliPath: string): Promise<vo
   const raw = await Bun.stdin.text();
   const payload = parse<StatusLinePayload & AntigravityStatus>(raw);
   if (!payload) return;
+  if (args.includes('--title')) {
+    await print(windowTitle(payload));
+    return;
+  }
   const dir = payload.workspace?.current_dir ?? payload.cwd;
   const projectDir = payload.workspace?.project_dir ?? dir;
   await notePrompt(payload, projectDir);

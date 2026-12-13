@@ -23,7 +23,7 @@ import { cliSettings, entriesOf, namesCheckout, personalManifest } from '../../.
 import { stringsOf, valueAt } from '../../../src/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '../../../src/shared/naming';
 import { claudeForm, expandTilde, fixedPrefix, isInside, nativeForm, resolvedPath } from '../../../src/shared/paths';
-import { commandCliPath, statusLineSetting, type StatusLineSetting } from '../../../src/statusline/setting';
+import { commandCliPath, statusLineSetting, titleSetting, type StatusLineSetting } from '../../../src/statusline/setting';
 import { denyGlobs, shellPrefixes } from './wiring';
 
 type Json = Record<string, unknown>;
@@ -54,6 +54,7 @@ export interface UserConfig {
     enableTerminalSandbox?: true;
     permissions?: { allow?: string[]; ask?: string[]; deny?: string[] };
     statusLine?: StatusLineSetting;
+    title?: StatusLineSetting;
   };
   /** Claude denies a path rule can't hold: denied file by file as they stand today, and by the policy hook inside a home. */
   heldByHook: string[];
@@ -206,14 +207,16 @@ export const buildUserConfig = (inputs: UserConfigInputs): UserConfig => {
     ...(missingAsk.length > 0 ? { ask: missingAsk } : {}),
     ...(missingDeny.length > 0 ? { deny: missingDeny } : {})
   };
-  // Ours when absent, or when ours names another checkout; an operator's own status line is theirs.
-  const ownStatusLine = statusLineSetting(join(checkout, 'src', 'cli.ts'));
-  const currentStatusLine = valueAt(inputs.settings, 'statusLine', 'command');
-  const statusLine =
-    typeof currentStatusLine !== 'string' ||
-    (commandCliPath(currentStatusLine) !== undefined && currentStatusLine !== ownStatusLine.command)
-      ? ownStatusLine
+  // Ours when absent, or when ours names another checkout; an operator's own status line or title is theirs.
+  const cliPath = join(checkout, 'src', 'cli.ts');
+  const ownWhereMissing = (key: 'statusLine' | 'title', own: StatusLineSetting): StatusLineSetting | undefined => {
+    const current = valueAt(inputs.settings, key, 'command');
+    return typeof current !== 'string' || (commandCliPath(current) !== undefined && current !== own.command)
+      ? own
       : undefined;
+  };
+  const statusLine = ownWhereMissing('statusLine', statusLineSetting(cliPath));
+  const title = ownWhereMissing('title', titleSetting(cliPath));
   return {
     manifest: !Array.isArray(valueAt(inputs.manifest, 'entries'))
       ? 'missing'
@@ -223,7 +226,8 @@ export const buildUserConfig = (inputs: UserConfigInputs): UserConfig => {
     settings: {
       ...(valueAt(inputs.settings, 'enableTerminalSandbox') === true ? {} : { enableTerminalSandbox: true }),
       ...(Object.keys(permissions).length > 0 ? { permissions } : {}),
-      ...(statusLine ? { statusLine } : {})
+      ...(statusLine ? { statusLine } : {}),
+      ...(title ? { title } : {})
     },
     heldByHook
   };

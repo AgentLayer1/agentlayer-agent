@@ -152,6 +152,9 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
   `#name` two workspaces share comes back as ambiguous. Every `slack_*` tool takes `workspace`;
   whoami, channels, search and waiting cover every workspace, tag each item with its own, and
   name a workspace whose sign-in stopped working instead of failing.
+- Antigravity names a session's terminal tab after its conversation, so the tab and its cmux card
+  read like a Claude Code one instead of `agy`. The setup note adds a `title` command beside the
+  status line, and keeps one you set.
 - An Antigravity session in a home reads waiting on a permission while its approval prompt shows,
   so the orchestrator and the dashboard's Sessions list it under Needs you. The status line reads
   the prompt, since no Antigravity hook fires for one. The cmux sidebar still shows the session as
@@ -250,6 +253,9 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - `manual: optional` — restart your other open sessions once the upgrade is done, and run it again
   if its report lists a conflict. Then run `/heartbeat` in one Claude Code tab to make it the
   runner, and, to keep the heartbeat going with no Claude open, add the cron line from the docs.
+- `manual: optional` — Antigravity only: paste the `title` entry from the note the upgrade writes to
+  `.state/updates/antigravity-user-config.md` into `~/.gemini/antigravity-cli/settings.json`,
+  beside `statusLine`, so each session's tab carries its conversation's title.
 
 ## [1.3.1] - 2026-12-09
 

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pluginName } from '../../../src/shared/naming';
-import { statusLineSetting } from '../../../src/statusline/setting';
+import { statusLineSetting, titleSetting } from '../../../src/statusline/setting';
 import { buildUserConfig, rulePath, type UserConfigInputs } from './antigravity-user-config';
 
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'antigravity-user-config-')));
@@ -105,11 +105,22 @@ describe('the CLI settings', () => {
     expect(buildUserConfig(inputs({ settings: theirs })).settings.statusLine).toBeUndefined();
   });
 
+  test("add the agent's window title the same way, keeping the operator's own", () => {
+    const own = titleSetting(join(CHECKOUT, 'src', 'cli.ts'));
+    expect(own.command).toEndWith(' statusline --title');
+    expect(settings.title).toEqual(own);
+    const stale = { title: titleSetting(join(SCRATCH, 'old-plugin', 'src', 'cli.ts')) };
+    expect(buildUserConfig(inputs({ settings: stale })).settings.title).toEqual(own);
+    const theirs = { title: { type: 'command', command: '~/.gemini/antigravity-cli/title.sh' } };
+    expect(buildUserConfig(inputs({ settings: theirs })).settings.title).toBeUndefined();
+  });
+
   test("list only what the user's file lacks", () => {
     const current = {
       enableTerminalSandbox: true,
       permissions: { allow, ask, deny },
-      statusLine: statusLineSetting(join(CHECKOUT, 'src', 'cli.ts'))
+      statusLine: statusLineSetting(join(CHECKOUT, 'src', 'cli.ts')),
+      title: titleSetting(join(CHECKOUT, 'src', 'cli.ts'))
     };
     expect(buildUserConfig(inputs({ settings: current })).settings).toEqual({});
   });
