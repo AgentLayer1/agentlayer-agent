@@ -2,7 +2,7 @@
 name: init
 description: Guided first-run onboarding for the agentlayer plugin. Walks through the agent's character (SOUL), role (IDENTITY), your basics (name, timezone), an optional web pull from your blog/site/LinkedIn/etc., your projects, goals, company and documents, and communication style — then scaffolds AGENTS.md (the harness-neutral operating manual), .claude/CLAUDE.md (the Claude Code bridge that @-imports it plus the identity stack), SOUL.md, IDENTITY.md, USER.md, .claude/settings.json, and seeds four system-architecture concept articles into knowledge/concepts/. If an AGENTS.md already exists at the home directory, the agent's manual is appended to it; a pre-existing CLAUDE.md is never touched. Skill packs are configured inline at the end or via /agentlayer:configure-skills any time later. Invoke once after installing the plugin.
 disable-model-invocation: true
-allowed-tools: Read, Write, Edit, AskUserQuestion, WebFetch, mcp__plugin_agentlayer_agent__packs_status, mcp__plugin_agentlayer_agent__codex_setup, mcp__plugin_agentlayer_agent__home_history, mcp__plugin_agentlayer_agent__run_upgrade, Bash(mkdir *), Bash(cp *), Bash(cat *), Bash(ls *), Bash(find *), Bash(git config *), Bash(readlink *), Bash(uname *), Bash(date *), Bash(echo *), Bash(test *), Bash([ *), Bash(grep *), Bash(printf *), Bash(sed *), Bash(bun *), Bash(unzip -l *)
+allowed-tools: Read, Write, Edit, AskUserQuestion, WebFetch, mcp__plugin_agentlayer_agent__packs_status, mcp__plugin_agentlayer_agent__codex_setup, mcp__plugin_agentlayer_agent__home_history, mcp__plugin_agentlayer_agent__run_upgrade, mcp__plugin_agentlayer_agent__history_scan, mcp__plugin_agentlayer_agent__history_import, mcp__plugin_agentlayer_agent__capture, Bash(mkdir *), Bash(cp *), Bash(cat *), Bash(ls *), Bash(find *), Bash(git config *), Bash(readlink *), Bash(uname *), Bash(date *), Bash(echo *), Bash(test *), Bash([ *), Bash(grep *), Bash(printf *), Bash(sed *), Bash(bun *), Bash(unzip -l *)
 ---
 
 > Operator-invoked only. Run this when the operator named this skill, or when a skill the operator invoked calls for it as a documented step; otherwise stop and ask before doing anything. Claude Code enforces this through the frontmatter above, Codex through `agents/openai.yaml`; this line is the backstop for any host that reads neither.
@@ -40,8 +40,18 @@ Each phase is a playbook in `references/playbooks/`. Read one when the run reach
 | 7 | [scaffold](references/playbooks/scaffold.md) | Every file in the home; it hands over to [settings](references/playbooks/settings.md) for the two settings files midway |
 | 7c | [codex](references/playbooks/codex.md) | Codex wiring, when Codex runs here |
 | 7d | [antigravity](references/playbooks/antigravity.md) | Antigravity, when `agy` is installed |
+| 7e | below | Your history: what an AI app knows about you, and the folders local agents ran in |
 | 8–8b | below | Packs and history |
 | 9 | [confirmation](references/playbooks/confirmation.md) | The banner, what landed, and the relaunch |
+
+## Step 7e — Your history
+
+The agent shouldn't start from zero when another AI already knows the operator. This runs after Step 7 because its tools need the home Step 7 marks. Both parts are optional; open with one line: *"Have you used another AI? I can bring what it knows about you, so we don't start from scratch."*
+
+1. **An AI app** (ChatGPT, Claude, Gemini, Perplexity, another). Follow `${CLAUDE_PLUGIN_ROOT}/skills/move-in/references/playbooks/web.md` steps 1–3: the apps, the prompt, each reply captured to the inbox. Read what each reply says about the operator into the user facets now, with Step 5's routing and rules, citing the app as the source; the rest waits for the first compile. Mention the deeper pass in one line and move on.
+2. **Coding agents on this computer.** Follow `${CLAUDE_PLUGIN_ROOT}/skills/move-in/references/playbooks/local.md` steps 1–3: the scan, the picks with the size warning, the projects question, and the picks saved for later. When the scan finds nothing, say nothing about it. The import itself runs after the relaunch: the welcome offers **Absorb your history**.
+
+Record for Step 9's `<MOVE_IN_ROW>`: the apps captured, and the folders and memory files saved.
 
 ## Step 8 — Optional: set up packs
 

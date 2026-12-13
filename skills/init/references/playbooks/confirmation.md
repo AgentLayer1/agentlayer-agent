@@ -28,6 +28,7 @@ Blank line, then the status block as plain prose (one row per line, two-space gu
 > `<ANTIGRAVITY_ROW>`
 > ✅ Knowledge     `<FACET_FILES_FILLED>/5` facets populated `<from blog · LinkedIn · GitHub, if Step 5 ran>`
 > `<WORLD_ROW>`
+> `<MOVE_IN_ROW>`
 > ✅ Indexes       knowledge/index.md · knowledge/memory/index.md · projects/TASKS.md
 > ✅ Dashboard     dashboard.html — open it in any browser; rebuilt by every sync or `/agentlayer:dashboard`
 > ✅ Concepts      4 seeded: karpathy-wiki · markdown-native-task-management · self-evolution-loop · audit-premise-decay
@@ -42,6 +43,8 @@ For `<CODEX_HOOKS_ROW>`: if Step 7c ran → `✅ Codex wiring  .codex/hooks.json
 For `<ANTIGRAVITY_ROW>`: if Step 7d ran → `⏳ Antigravity   paste .state/updates/antigravity-user-config.md (plugins.json + settings.json), then start agy from this home`; otherwise omit the row.
 
 For `<WORLD_ROW>`, from Step 5d: what landed, e.g. `✅ Your world    3 projects · roadmap draft · company profile · 4 documents in the inbox`; when every part was skipped → `⏳ Your world    nothing yet — drop documents into <KNOWLEDGE>/raw/inbox/ any time and run /agentlayer:knowledge-compile`.
+
+For `<MOVE_IN_ROW>`, from Step 7e: what was brought or saved, e.g. `✅ Moving in     ChatGPT's memory in the inbox · 3 folders saved: say yes to Absorb your history after the relaunch`; when both parts were skipped or found nothing → `⏳ Moving in     nothing yet — say "bring my history" any time`.
 
 For `<SKILL_PACK_ROW>`, render the row based on what Step 8 did. Note: "activated" here means permissions granted + `.state/secrets/.env` ensured (and the `GSC_SITE_URL` placeholder planted), not key values — those come from the user editing `.state/secrets/.env` (secrets) and `settings.local.json` (`GSC_SITE_URL`).
 - If user skipped Step 8 entirely → `⏳ Skill packs   none activated — run /agentlayer:configure-skills later`

@@ -1,6 +1,6 @@
 ---
 name: find-session
-description: Find a past session by what it worked on — a branch, a PR number, a worktree, a bug, a feature, a task id — and hand back its resume command or, from any host, its notes from the brain. Searches transcripts and session logs. Use when the operator asks "find the session that…", "which session was working on/with X", "give me the session that did X", "what session was I fixing X in", "search my sessions for X", or "resume the session about X". Complements the attention skill's checkpoint all (the recent-sessions radar) — reach for this when the operator names WHAT the session did rather than WHEN it ran.
+description: Find a past session by what it worked on — a branch, a PR number, a worktree, a bug, a feature, a task id — and hand back its resume command or, from any host, its notes from the brain. Use when the operator asks "find the session that…", "which session was working on/with X", "give me the session that did X", "what session was I fixing X in", "search my sessions for X", or "resume the session about X". Use it when the operator names what the session did, not when it ran.
 allowed-tools: Bash, Read, AskUserQuestion
 ---
 

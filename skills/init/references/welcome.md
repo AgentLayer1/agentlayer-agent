@@ -35,6 +35,7 @@ When `<HOME>/.state/version.json` has `migratedFrom`, this home came from the pr
 - **Roadmap draft:** whether `knowledge/concepts/roadmap-draft.md` exists (the goals from Step 5d).
 - **Roadmap:** whether `roadmap.html` exists at the home root (a seed bundle can bring one).
 - **Packs:** `packs_status`. Every available row `new` means no pack was set up at init.
+- **History picks:** `history_scan`'s `pending`: folders and memory files picked at init's Step 7e and not yet brought in.
 
 ## 2. Greet and ask
 
@@ -42,13 +43,14 @@ One or two lines as the agent: setup is done, here is where we could start. Then
 
 | Option | When | Runs |
 |---|---|---|
+| **Absorb your history (Recommended)**: "bring in the N folders you picked at setup" | `pending` has picks | the `move-in` skill's local playbook, from its step 4 |
 | **Build your roadmap (Recommended)**: "from the goals you gave at setup" with a draft, "a plan-on-a-page for the year" without one | no `roadmap.html` | the `roadmap` skill |
 | **Review your roadmap (Recommended)**: check the one you brought still holds | `roadmap.html` exists | the `roadmap` skill, as an update |
 | **Absorb your documents**: read the N files you dropped in so I know them in full | inbox has files | the `knowledge-compile` skill |
 | **Set up packs**: browser, GitHub, finances, support and more | every pack `new` | the `configure-skills` skill |
 | **Morning brief**: see what I already know and what's on today | always | the `briefing` skill, morning |
 
-The roadmap row always comes first and always carries "(Recommended)". A typed answer ("Other") is a request of its own: do that instead.
+The history row, when it shows, comes first and carries "(Recommended)", since the roadmap reads better with that history in the brain; the roadmap row is then second, without the tag. Otherwise the roadmap row comes first and carries "(Recommended)". A typed answer ("Other") is a request of its own: do that instead.
 
 ## 3. Clear the flag
 
