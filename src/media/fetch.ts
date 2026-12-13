@@ -8,6 +8,7 @@ import { resolvesToPublicWeb } from '@/browser/page';
 import { BROWSER } from '@/config';
 import { label, stampedPath } from '@/media/files';
 import {
+  canTranscribe,
   engineFor,
   toMarkdown,
   writeTranscript,
@@ -278,9 +279,11 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
       ? await download('video', ['-f', 'bv*+ba/b', '-S', 'res:720,ext:mp4:m4a', '--merge-output-format', 'mp4'])
       : undefined;
 
-    // Captions count once they hold words: YouTube rate-limits them and sometimes serves a file with none,
-    // and either way the audio is transcribed here instead.
-    const track = chooseTrack(info, primary);
+    // A person's captions beat any speech engine, and this Mac's engine beats YouTube's own speech recognition,
+    // so machine-made captions stand in only where nothing here can transcribe. Captions count once they hold
+    // words: YouTube rate-limits them and sometimes serves a file with none, and then the audio is transcribed.
+    const offered = chooseTrack(info, primary);
+    const track = offered?.kind === CaptionKind.HUMAN || !canTranscribe() ? offered : undefined;
     const attempt: { segments: TranscriptSegment[]; error?: string } = track
       ? await fromInfo(
           [
@@ -336,7 +339,11 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
     const credit = captions
       ? `Captions: ${captions.track.name}, ${captions.track.kind}`
       : `Transcribed on this computer (${transcript.engine}, ${transcript.language}); ${
-          track ? `YouTube's captions couldn't be read: ${attempt.error}` : `YouTube has no ${primary} captions for it`
+          track
+            ? `YouTube's captions couldn't be read: ${attempt.error}`
+            : offered
+              ? `YouTube's ${offered.kind} captions are less accurate than transcribing here`
+              : `YouTube has no ${primary} captions for it`
         }`;
     const paths = writeTranscript(dir, transcript, transcriptMarkdown(source, credit, transcript));
     // yt-dlp's raw record carries signed media URLs, and nothing reads it once the fetch is done.

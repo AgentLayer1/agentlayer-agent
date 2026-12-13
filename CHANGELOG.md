@@ -132,15 +132,17 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - `github_review_draft` drafts comments and replies into your pending GitHub review, which nobody
   sees until you submit. The PR playbooks end on one question (draft, commit, or paste), with
   `--draft`, `--commit` and `--unattended` for a run nobody watches.
-- The `media` skill takes a YouTube link: `media_fetch` uses YouTube's own captions (a person's
-  over auto-generated ones), and a video without readable captions has its audio transcribed on
-  your Mac (`yap`, macOS 26+, and `ffmpeg`). The transcript comes back under a heading per chapter
+- The `media` skill takes a YouTube link: `media_fetch` uses captions a person wrote when the
+  video has them, and otherwise transcribes its audio on your Mac (`yap`, macOS 26+, and
+  `ffmpeg`), the same engine as a recording, since YouTube's machine-made captions misspell names
+  and jargon. Only where nothing can transcribe (Linux, Windows) do they stand in, labelled as
+  auto-generated. The transcript comes back under a heading per chapter
   with the title, channel and date, wrapped as untrusted, and `video: true` also downloads the
   video for screenshots. It runs only YouTube's extractors, leaves your own yt-dlp settings and
   cookies out, refuses playlists and live streams, and asks you before each link. Links to other
   video sites aren't fetched. It runs the latest yt-dlp through `uv` (`brew install uv`). A
-  capture folder is named after the video, and when YouTube's captions fail, `source.json` and the
-  transcript say why.
+  capture folder is named after the video, and the transcript says where its words came from;
+  when captions it tried fail, `source.json` says why.
 - A YouTube video can go into the brain: "keep what this video says" runs the media skill's
   `remember`, which captures the summary, its source and the transcript into the inbox, and the
   next compile files what it teaches into a concept article. `capture` on a YouTube link points

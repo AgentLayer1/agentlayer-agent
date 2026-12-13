@@ -1,6 +1,6 @@
 ## 🎬 Media: what I can do
 
-Give me a video or audio file on this computer (a path, or drag it in), or a YouTube link. A file's speech is transcribed on this Mac and never uploaded. A YouTube link uses YouTube's own captions, and a video without them has its audio transcribed here; links to other video sites aren't fetched, so download those and give me the file. I ask you before fetching each link. Needs `yap` (`brew install yap`, macOS 26+) for speech, `ffmpeg` (`brew install ffmpeg`) for screenshots and for links without captions, and `uv` (`brew install uv`) for links.
+Give me a video or audio file on this computer (a path, or drag it in), or a YouTube link. A file's speech is transcribed on this Mac and never uploaded. A YouTube link uses captions a person wrote when it has them; otherwise its audio is transcribed here, since YouTube's machine-made captions get words wrong. Links to other video sites aren't fetched, so download those and give me the file. I ask you before fetching each link. Needs `yap` (`brew install yap`, macOS 26+) for speech, `ffmpeg` (`brew install ffmpeg`) for screenshots and the audio of links, and `uv` (`brew install uv`) for links.
 
 | Ask | Playbook | You get |
 |---|---|---|

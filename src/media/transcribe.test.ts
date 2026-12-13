@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { yap } from './engines/yap';
-import { engineFor, toMarkdown } from './transcribe';
+import { canTranscribe, engineFor, toMarkdown } from './transcribe';
 
 describe('engineFor', () => {
   test('macOS uses yap', () => {
@@ -9,6 +9,11 @@ describe('engineFor', () => {
 
   test('a platform without an engine fails with a clear message', () => {
     expect(() => engineFor('win32')).toThrow("Transcription isn't supported on win32 yet");
+  });
+
+  test('a platform without an engine cannot transcribe, so captions stand in there', () => {
+    expect(canTranscribe('win32')).toBe(false);
+    expect(canTranscribe('linux')).toBe(false);
   });
 });
 

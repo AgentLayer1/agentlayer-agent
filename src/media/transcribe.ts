@@ -42,7 +42,10 @@ export interface TranscriptResult extends Omit<Transcript, 'segments'> {
   jsonPath: string;
 }
 
-const ENGINES: Partial<Record<NodeJS.Platform, TranscribeEngine>> = { darwin: yap };
+// Each platform's engine with the program it runs, so a caller can ask before downloading anything.
+const ENGINES: Partial<Record<NodeJS.Platform, { command: string; transcribe: TranscribeEngine }>> = {
+  darwin: { command: 'yap', transcribe: yap }
+};
 
 export const engineFor = (platform: NodeJS.Platform): TranscribeEngine => {
   const engine = ENGINES[platform];
@@ -50,7 +53,13 @@ export const engineFor = (platform: NodeJS.Platform): TranscribeEngine => {
     // TODO(windows): add an engine in engines/ (whisper.cpp also covers Linux) and map it here.
     throw new Error(`Transcription isn't supported on ${platform} yet; it needs macOS 26+ for now.`);
   }
-  return engine;
+  return engine.transcribe;
+};
+
+/** Whether this machine has a speech engine installed to transcribe with. */
+export const canTranscribe = (platform: NodeJS.Platform = process.platform): boolean => {
+  const engine = ENGINES[platform];
+  return engine !== undefined && Bun.which(engine.command) !== null;
 };
 
 export const toMarkdown = (transcript: Transcript): string =>

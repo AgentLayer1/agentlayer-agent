@@ -7,8 +7,8 @@ The media skill's tools (`media_transcribe`, `media_fetch`, `video_frames`) come
 | Program | For | Where |
 |---|---|---|
 | `uv` | YouTube links: it runs the latest yt-dlp each time | every system |
-| `ffmpeg` | screenshots from video, and the audio of a YouTube video without captions | every system |
-| `yap` | transcribing speech on this Mac (Apple's on-device engine) | macOS 26 or later only |
+| `ffmpeg` | screenshots from video, and the audio of a YouTube video | every system |
+| `yap` | transcribing speech on this Mac (Apple's on-device engine): recordings, and every YouTube video without a person's captions | macOS 26 or later only |
 
 **(1) Check** what answers:
 
@@ -16,7 +16,7 @@ The media skill's tools (`media_transcribe`, `media_fetch`, `video_frames`) come
 for program in uv ffmpeg yap; do command -v "$program" >/dev/null 2>&1 && echo "$program: yes" || echo "$program: missing"; done
 ```
 
-On Linux and Windows, leave `yap` out: there's no on-device speech engine there yet, so a recording can't be transcribed, and a YouTube link works only when the video has captions.
+On Linux and Windows, leave `yap` out: there's no on-device speech engine there yet, so a recording can't be transcribed, and a YouTube link uses its captions, YouTube's machine-made ones included.
 
 **(2) A missing program** is the operator's to install. Print the line for their system and stop; never run it.
 
