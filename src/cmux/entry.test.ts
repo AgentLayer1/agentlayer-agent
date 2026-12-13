@@ -170,7 +170,7 @@ test('the proposals still to decide, put-off ones included, carry what a card sh
   });
   expect(proposals[2]?.laterUntil).toBe(LATER_UNTIL);
   expect(JSON.stringify(proposals)).not.toContain('Touch nothing outside the home');
-  expect(heartbeat).toEqual({ surfaceId: 'w-nova-s2-surface', workspaceId: 'w-nova' });
+  expect(heartbeat).toEqual({ surfaceId: 'w-nova-s2-surface', workspaceId: 'w-nova', session: 'w-nova-s2' });
 });
 
 test('the entry carries the home as a file URL for the Finder button', () => {

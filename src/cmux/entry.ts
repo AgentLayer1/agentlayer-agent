@@ -143,7 +143,9 @@ const recentItems = (home: string, work: Work, files: readonly RecentFile[]): Re
 // The runner's cmux tab, the home card's place; null when no runner holds the lock from a cmux tab.
 const heartbeatPlace = (heartbeat: RunnerLock | null): HeartbeatPlace | null => {
   const place = runnerTab(heartbeat);
-  return place ? { surfaceId: place.surfaceId, workspaceId: place.workspaceId } : null;
+  return place && heartbeat
+    ? { surfaceId: place.surfaceId, workspaceId: place.workspaceId, session: heartbeat.session }
+    : null;
 };
 
 // The view's health at the write, and what it says runs, waits and comes next: none of it moves with each tick.

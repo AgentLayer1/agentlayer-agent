@@ -282,6 +282,11 @@ export interface HeartbeatState {
 export interface HeartbeatPlace {
   surfaceId: string;
   workspaceId: string;
+  /**
+   * The runner's Claude session, as cmux names its agent; another session started in the same tab is not the runner.
+   * Absent for a console, and in an entry an older plugin wrote.
+   */
+  session?: string;
 }
 
 /** One action taken on a card or a job, and how it went, as the plugin recorded it. */

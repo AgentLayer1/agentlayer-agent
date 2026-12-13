@@ -466,7 +466,7 @@ const SHOWCASE_OPPI_LEDGER: ProposalLedger = {
 
 const SHOWCASE_OPPI_HEARTBEAT: RunnerLock = {
   token: 'oppi-heartbeat',
-  session: 'oppi-heartbeat-session',
+  session: 'w-oppi-morning-brief',
   title: 'oppi-heartbeat',
   since: '2026-11-09T08:00:00Z',
   beatAt: '2026-11-09T09:59:00Z',
@@ -509,7 +509,7 @@ const SHOWCASE_NOVA_LEDGER: ProposalLedger = {
 
 const SHOWCASE_NOVA_HEARTBEAT: RunnerLock = {
   token: 'nova-heartbeat',
-  session: 'nova-heartbeat-session',
+  session: 'w-nova-month-end',
   title: 'nova-heartbeat',
   since: '2026-11-09T08:00:00Z',
   beatAt: '2026-11-09T09:59:00Z',

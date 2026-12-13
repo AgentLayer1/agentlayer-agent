@@ -7,6 +7,10 @@ import type { HeartbeatPlace, HomeEntry } from './data';
 const isRunningClaude = (agent: { kind: string; status: string }): boolean =>
   agent.kind === 'claude' && agent.status !== 'ended';
 
+// The runner's own session, still running: a Claude started later in its tab, once it exited, is someone else.
+const isRunner = (place: HeartbeatPlace | null, agent: Agent): boolean =>
+  isRunningClaude(agent) && (place?.session === undefined || agent.id === place.session);
+
 // Where a tab is now: the workspace whose tab has its surface, while the agents in that tab pass `fits`.
 const placeOf = (place: HeartbeatPlace | null | undefined, fits: (agents: readonly Agent[]) => boolean): HeartbeatPlace | null => {
   const found =
@@ -24,11 +28,11 @@ const placeOf = (place: HeartbeatPlace | null | undefined, fits: (agents: readon
  * shell Claude exited to, or another agent started in that tab has no route.
  */
 export const heartbeatRoute = (place: HeartbeatPlace | null): HeartbeatPlace | null =>
-  placeOf(place, (agents) => agents.some(isRunningClaude));
+  placeOf(place, (agents) => agents.some((agent) => isRunner(place, agent)));
 
 /** Whether the runner's tab waits on the operator now: a permission prompt or a question. */
 export const runnerWaiting = (place: HeartbeatPlace | null): boolean =>
-  placeOf(place, (agents) => agents.some((agent) => isRunningClaude(agent) && agent.status === 'needs_input')) !== null;
+  placeOf(place, (agents) => agents.some((agent) => isRunner(place, agent) && agent.status === 'needs_input')) !== null;
 
 /** Brings a tab forward in its workspace, as cmux's own sessions list does. */
 export const goToTab = (place: HeartbeatPlace): void => {

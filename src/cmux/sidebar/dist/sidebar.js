@@ -411,12 +411,13 @@ var EVERY_RANGE = { min: 5, max: 24 * 60 };
 
 // src/cmux/sidebar/heartbeat.ts
 var isRunningClaude = (agent) => agent.kind === "claude" && agent.status !== "ended";
+var isRunner = (place, agent) => isRunningClaude(agent) && (place?.session === undefined || agent.id === place.session);
 var placeOf = (place, fits) => {
   const found = place && (data.workspaces() ?? []).find((workspace) => workspace.tabs.some((tab) => tab.surfaceId === place.surfaceId && fits((workspace.agents ?? []).filter((agent) => agent.panelId === tab.id))));
   return place && found ? { surfaceId: place.surfaceId, workspaceId: found.id } : null;
 };
-var heartbeatRoute = (place) => placeOf(place, (agents) => agents.some(isRunningClaude));
-var runnerWaiting = (place) => placeOf(place, (agents) => agents.some((agent) => isRunningClaude(agent) && agent.status === "needs_input")) !== null;
+var heartbeatRoute = (place) => placeOf(place, (agents) => agents.some((agent) => isRunner(place, agent)));
+var runnerWaiting = (place) => placeOf(place, (agents) => agents.some((agent) => isRunner(place, agent) && agent.status === "needs_input")) !== null;
 var goToTab = (place) => {
   cmux("workspace.select", { workspace_id: place.workspaceId });
   cmux("surface.focus", { surface_id: place.surfaceId });

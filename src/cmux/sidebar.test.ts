@@ -171,6 +171,16 @@ run('another agent started in the heartbeat’s old tab is not the heartbeat, ke
   expect(texts).toContain('Restart');
 });
 
+run('another Claude session started in the heartbeat’s old tab is not the heartbeat: HOME offers a restart', () => {
+  const later = novaHeartbeatAgents((agents) =>
+    agents.map((agent) => (agent.panelId === 'w-nova-s2-panel' ? { ...agent, id: 'a-later-session' } : agent))
+  );
+  const texts = mount(installed(), later).visibleTexts();
+  expect(texts).not.toContain('Live');
+  expect(texts).toContain('Restart');
+  expect(mount(installed(), CMUX_DATA).visibleTexts(), 'the runner’s own session').toContain('Live');
+});
+
 run('a console moved to another workspace gets the choice where it is now', () => {
   const sidebar = mount(installed({ [NOVA_HOME]: CONSOLED }), withConsoleTab(CMUX_DATA, 'w-code'));
   sidebar.tap('INBOX');
