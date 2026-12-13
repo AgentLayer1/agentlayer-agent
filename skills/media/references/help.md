@@ -8,4 +8,4 @@ Give me a video or audio file on this computer (a path, or drag it in), or a You
 | "The ticket has a video", `/media ticket` | **ticket** | Steps to reproduce, expected vs actual, on-screen errors, and questions for the reporter |
 | "Transcribe this", `/media transcribe` | **transcribe** | The transcript with a timestamp on every line |
 | "Screenshot at 1:13", `/media screenshots` | **screenshots** | Still images at scene changes, at set times, or every few seconds |
-| "Remember this meeting", `/media remember` | **remember** | The summary and transcript saved to the brain for the next compile |
+| "Remember this meeting", a YouTube link to keep, `/media remember` | **remember** | The summary and transcript saved to the brain; the next compile files what it teaches into a concept article |

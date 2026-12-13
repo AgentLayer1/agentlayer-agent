@@ -64,6 +64,10 @@ export interface CaptureResult {
   duplicate: boolean;
 }
 
+const YOUTUBE_HOSTS = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i;
+
+const isYouTube = (url: string): boolean => YOUTUBE_HOSTS.test(URL.parse(url)?.hostname ?? '');
+
 async function fetchUrl(url: string): Promise<{ content: string; sourceHint: string }> {
   let res: Response;
   try {
@@ -97,6 +101,11 @@ async function resolveContent(opts: CaptureOpts): Promise<{ content: string; sou
     return { content: opts.text, sourceHint: 'text' };
   }
   if (opts.url) {
+    if (isYouTube(opts.url)) {
+      throw new Error(
+        "A YouTube link captures as the page without its talk: use the media skill's remember playbook, which gets the transcript through media_fetch and captures that."
+      );
+    }
     return fetchUrl(opts.url);
   }
   if (opts.file) {

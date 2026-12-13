@@ -29,11 +29,11 @@ Turns a recording into something you can read: what was said (a transcript with 
 | "the ticket has a video", "what's the bug in this video", `/media ticket` | [ticket](references/playbooks/ticket.md) |
 | "transcribe this", a voice memo, "what did they say", `/media transcribe` | [transcribe](references/playbooks/transcribe.md) |
 | "grab screenshots", "frame at 1:13", "a screenshot every 10 seconds", `/media screenshots` | [screenshots](references/playbooks/screenshots.md) |
-| "save this to my brain", "remember this meeting", `/media remember` | [remember](references/playbooks/remember.md) |
+| "save this to my brain", "remember this meeting", "keep what this video says", `/media remember` | [remember](references/playbooks/remember.md) |
 
 ## Read the recording
 
-The summarize, ticket and remember playbooks start here. A transcript or frames this session already made for the same file are reused, not made again.
+The summarize, ticket and remember playbooks start here. A transcript or frames this session already made for the same file or link are reused, not made again.
 
 1. **Transcript.** `media_transcribe({ file, name })`, or `media_fetch({ url, name })` for a link, then `Read` its `transcriptPath`. The language defaults to `en-US`; when the operator says the speech is in another language, pass its BCP-47 code (`ar-SA`, `ms-MY`). An unsupported-language error is the engine's answer: relay it and stop. A link's transcript opens with the title, channel and date and says where the words came from (a person's captions, auto-generated or auto-translated ones, or transcribed here); a link's chapters are its headings.
 2. **Frames** (video only; skip for audio files such as `.m4a`, `.mp3`, `.wav`). A link has no frames unless the ask is about what's on screen (a demo, slides, a tutorial, "screenshot at 1:13"): then fetch with `video: true` and use its `videoPath` as the file. A talk or podcast is summarized from the transcript alone.
