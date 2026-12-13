@@ -17,7 +17,7 @@ const EXACT = '--exact';
 // What the sidebar's buttons do to a job; retiring one stays with the responsibilities skill.
 const CONSOLE_JOB_VERBS = ['run', 'pause', 'resume', 'clear'] as const satisfies readonly JobVerb[];
 // How long the console waits for a tap before it closes itself.
-const IDLE_MS = 5_000;
+const IDLE_MS = 3_000;
 
 /** A line the console runs; anything else is refused, so no line ever reaches a shell. */
 type ConsoleLine =
@@ -116,7 +116,7 @@ const runLine = async (line: string): Promise<void> => {
 /**
  * `cmux console`: where the cmux sidebar's buttons run, so a tap never lands in a chat's prompt. It runs `--run`'s line
  * first, then each whole line the sidebar sends, one at a time; keys typed into it never echo and never reach a line, and
- * q, Esc or Ctrl+C close it. It closes itself five seconds after its last line is done, releasing its claim and its pane. Returns the exit
+ * q, Esc or Ctrl+C close it. It closes itself three seconds after its last line is done, releasing its claim and its pane. Returns the exit
  * code.
  */
 export const runConsole = async (args: readonly string[]): Promise<number> => {
@@ -156,7 +156,7 @@ export const runConsole = async (args: readonly string[]): Promise<number> => {
       });
   };
   console.log(
-    `🐙 ${agentDisplayName()} console · your sidebar taps show here · closes after 5 idle seconds · q to close`
+    `🐙 ${agentDisplayName()} console · your sidebar taps show here · closes after 3 idle seconds · q to close`
   );
   const first = flagOf(args, 'run');
   if (first) {

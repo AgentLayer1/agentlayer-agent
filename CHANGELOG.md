@@ -107,7 +107,7 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 - The cmux sidebar's buttons run in the agent's console, `cmux console`: a quiet pane split below
   the home that runs only Start, Later, Dismiss, Run now, Pause, Resume and Clear, on an exact id
   or job name. cmux runs it with no typed command line, keys typed into it never reach a line, `q`
-  closes it, and it closes itself five seconds after its last tap is done. Each tap shows as one
+  closes it, and it closes itself three seconds after its last tap is done. Each tap shows as one
   line there (✓, ↻, ·, ✗), and under its card for ten minutes, a failure in orange.
 - The home card, pinned at the top of the cmux sidebar's INBOX and shown even while INBOX is folded:
   the agent's heartbeat as one purple card under its emoji (grey while there's no heartbeat), its
