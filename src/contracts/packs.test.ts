@@ -63,4 +63,12 @@ describe('the pack registry and configure-skills', () => {
     expect(named.length).toBeGreaterThan(3);
     expect(named.filter((name) => !labels.includes(name))).toEqual([]);
   });
+
+  test("the setup guides' --packs and -Packs take only real pack ids", () => {
+    const ids = ['install/lib/core.sh', 'install/windows/run.ps1'].flatMap((file) =>
+      (/\^\(none\|\(([a-z|]+)\)/.exec(readFileSync(join(PLUGIN_SOURCE_ROOT, file), 'utf-8'))?.[1] ?? '').split('|')
+    );
+    expect(ids).toEqual(['media', 'search', 'media', 'search']);
+    expect(ids.filter((id) => !(id in PACKS))).toEqual([]);
+  });
 });

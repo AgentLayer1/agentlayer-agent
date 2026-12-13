@@ -18,7 +18,7 @@ const probe = (extra: Partial<Probe> = {}): Probe => ({
   cmuxJoined: false,
   finances: [],
   macos: true,
-  commands: new Set(),
+  command: () => false,
   cmuxApp: true,
   inCmux: false,
   hosts: { codex: { installed: true, wired: false }, antigravity: { installed: true, wired: false } },
@@ -55,12 +55,15 @@ describe('statusOf', () => {
   });
 
   test('Media is ready once its programs answer, and asks for yap only on a Mac', () => {
-    const all = new Set(['uvx', 'ffmpeg', 'yap']);
-    expect(statusOf('media', probe({ commands: all })).state).toBe(PackState.Ready);
-    expect(statusOf('media', probe({ commands: new Set(['uvx', 'ffmpeg']) })).missing).toEqual([
+    const answers =
+      (...names: string[]) =>
+      (name: string): boolean =>
+        names.includes(name);
+    expect(statusOf('media', probe({ command: answers('uvx', 'ffmpeg', 'yap') })).state).toBe(PackState.Ready);
+    expect(statusOf('media', probe({ command: answers('uvx', 'ffmpeg') })).missing).toEqual([
       'yap, for speech on this Mac (macOS 26+)'
     ]);
-    expect(statusOf('media', probe({ macos: false, commands: new Set(['uvx', 'ffmpeg']) })).state).toBe(
+    expect(statusOf('media', probe({ macos: false, command: answers('uvx', 'ffmpeg') })).state).toBe(
       PackState.Ready
     );
   });

@@ -143,7 +143,7 @@ function Invoke-Guide {
   }
   if ($mediaPack) {
     $null = Invoke-Step 'ffmpeg' 'required' { Test-Tool 'ffmpeg' } {
-      Write-Para 'ffmpeg pulls screenshots out of a video, and the audio out of a YouTube video that has no captions.'
+      Write-Para 'ffmpeg pulls screenshots out of a video, and the audio out of a YouTube video to transcribe it.'
       Write-Box @('winget install --id Gyan.FFmpeg -e')
     }
   }
@@ -204,7 +204,7 @@ function Invoke-Guide {
   }
 
   $newHome = ''
-  if ($Name -or $HomeFolder -or $Script:NewAgent -or $homes.Count -eq 0) {
+  if ($adding) {
     if ($HomeFolder) { $newHome = [IO.Path]::GetFullPath($HomeFolder) }
     else {
       if (-not $Name) {

@@ -162,7 +162,7 @@ al_adding_agent() { [[ -n $AL_NAME || -n $AL_HOME || -n $AL_NEW_AGENT || -z ${AL
 # Only the packs that need something on this machine or an account are asked about; setup offers the rest. They
 # belong to setting an agent up, or preparing a machine for one: checking agents already here never asks.
 decide_packs() {
-  local picked="" tools="ffmpeg and uv" what="Timestamped transcripts, screenshots from video, and a summary of what was said and shown."
+  local picked="" tools what
   if [[ -z $AL_PACKS ]] && { [[ $AL_MODE == check ]] || ! { al_adding_agent || [[ $AL_GOAL == prereqs ]]; }; }; then
     AL_PACKS=none
     return 0
@@ -170,7 +170,9 @@ decide_packs() {
   if [[ -z $AL_PACKS ]]; then
     if [[ $AL_OS_NAME == macOS ]]; then
       tools="ffmpeg, uv and yap"
+      what="Timestamped transcripts, screenshots from video, and a summary of what was said and shown."
     else
+      tools="ffmpeg and uv"
       what="Transcripts of YouTube links from their captions, and screenshots from video. Transcribing a recording needs a Mac for now."
     fi
     al_choose "Analyze recordings and YouTube links? (the Media pack)"$'\n'"$what" \
@@ -181,7 +183,7 @@ decide_packs() {
     [[ $AL_CHOICE == 2 ]] && picked=${picked:+$picked,}search
     AL_PACKS=${picked:-none}
   fi
-  if [[ $AL_PACKS == none ]]; then al_done "Packs" "none"; else al_done "Packs" "${AL_PACKS//,/, }"; fi
+  al_done "Packs" "${AL_PACKS//,/, }"
 }
 
 # The tools of the packs picked, and only theirs, so a machine is never asked for what it won't use.

@@ -81,13 +81,13 @@ const reachOf = async (url: string): Promise<'public' | 'private' | 'unresolved'
  */
 export const resolvesToPublicWeb = async (url: string): Promise<boolean> => (await reachOf(url)) === 'public';
 
-const assertPublicWeb = async (url: string): Promise<void> => {
+export const assertPublicWeb = async (url: string, tool = 'web_read'): Promise<void> => {
   const reach = await reachOf(url);
   if (reach === 'unresolved') {
-    throw new Error(`web_read couldn't find ${url}: its name resolves to no address`);
+    throw new Error(`${tool} couldn't find ${url}: its name resolves to no address`);
   }
   if (reach === 'private') {
-    throw new Error(`web_read reads the public web only, and ${url} is on this machine or its local network`);
+    throw new Error(`${tool} reads the public web only, and ${url} is on this machine or its local network`);
   }
 };
 

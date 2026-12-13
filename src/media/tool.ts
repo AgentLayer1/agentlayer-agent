@@ -19,6 +19,11 @@ import { z } from 'zod';
 
 const log = baseLog.tools.with('media');
 
+const LANGUAGE = z
+  .string()
+  .regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, 'a BCP-47 tag such as en-US')
+  .optional();
+
 export const tools: ToolDef[] = [
   defineTool({
     name: 'video_frames',
@@ -58,13 +63,9 @@ export const tools: ToolDef[] = [
       file: z
         .string()
         .describe('Path to a local audio or video file (absolute, relative, ~-expanded, or file:// URL).'),
-      language: z
-        .string()
-        .regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, 'a BCP-47 tag such as en-US')
-        .optional()
-        .describe(
-          "BCP-47 language spoken in the file (default 'en-US'). Unsupported languages return the engine's error."
-        ),
+      language: LANGUAGE.describe(
+        "BCP-47 language spoken in the file (default 'en-US'). Unsupported languages return the engine's error."
+      ),
       name: z.string().optional().describe('Output folder name hint.')
     },
     handler: async (args) => {
@@ -80,13 +81,9 @@ export const tools: ToolDef[] = [
     askOnly: true,
     inputSchema: {
       url: z.string().url().describe('The YouTube video, e.g. https://www.youtube.com/watch?v=…'),
-      language: z
-        .string()
-        .regex(/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/, 'a BCP-47 tag such as en-US')
-        .optional()
-        .describe(
-          "BCP-47 language of the captions wanted (default 'en-US'); also the language spoken when the video has no captions and is transcribed here."
-        ),
+      language: LANGUAGE.describe(
+        "BCP-47 language of the captions wanted (default 'en-US'); also the language spoken, when the audio is transcribed here."
+      ),
       video: z.boolean().optional().describe('Also download the video, for screenshots (default false).'),
       name: z.string().optional().describe('Output folder name hint.')
     },

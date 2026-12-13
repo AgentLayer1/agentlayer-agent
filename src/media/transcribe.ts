@@ -62,14 +62,14 @@ export const canTranscribe = (platform: NodeJS.Platform = process.platform): boo
   return engine !== undefined && Bun.which(engine.command) !== null;
 };
 
-export const toMarkdown = (transcript: Transcript): string =>
-  `${transcript.segments.map((segment) => `[${label(segment.start)}] ${segment.text}`).join('\n')}\n`;
+export const toMarkdown = (segments: TranscriptSegment[]): string =>
+  `${segments.map((segment) => `[${label(segment.start)}] ${segment.text}`).join('\n')}\n`;
 
 /** The capture folder's `transcript.json` (segments) and `transcript.md` (what an agent reads). */
 export const writeTranscript = (
   dir: string,
   transcript: Transcript,
-  markdown = toMarkdown(transcript)
+  markdown = toMarkdown(transcript.segments)
 ): { transcriptPath: string; jsonPath: string } => {
   const jsonPath = resolve(dir, 'transcript.json');
   const transcriptPath = resolve(dir, 'transcript.md');

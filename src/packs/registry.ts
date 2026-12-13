@@ -36,8 +36,8 @@ export interface Probe {
   /** Each finances entity, and whether a company one lists its accounts. */
   finances: readonly { slug: string; company: boolean; accounts: boolean }[];
   macos: boolean;
-  /** The command-line tools a pack needs that answer on PATH (`yap`, `ffmpeg`, `uvx`). */
-  commands: ReadonlySet<string>;
+  /** True when a program answers on PATH. */
+  command: (name: string) => boolean;
   cmuxApp: boolean;
   /** This session runs in a cmux terminal. */
   inCmux: boolean;
@@ -170,9 +170,9 @@ export const PACKS = {
     removable: false,
     // The tools are core; what this pack sets up is the programs they run.
     parts: (probe) => [
-      { label: 'uv, which runs yt-dlp for YouTube links', ok: probe.commands.has('uvx') },
-      { label: 'ffmpeg, for screenshots and audio from links', ok: probe.commands.has('ffmpeg') },
-      ...(probe.macos ? [{ label: 'yap, for speech on this Mac (macOS 26+)', ok: probe.commands.has('yap') }] : [])
+      { label: 'uv, which runs yt-dlp for YouTube links', ok: probe.command('uvx') },
+      { label: 'ffmpeg, for screenshots and audio from links', ok: probe.command('ffmpeg') },
+      ...(probe.macos ? [{ label: 'yap, for speech on this Mac (macOS 26+)', ok: probe.command('yap') }] : [])
     ]
   },
   seo: {

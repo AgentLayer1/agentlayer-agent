@@ -1,39 +1,45 @@
 /**
- * A YouTube video from its link turned into the same capture folder `media_transcribe` writes: YouTube's
- * own captions when it has them, else the audio transcribed on-device. The logic behind the `media_fetch`
- * MCP tool, outside the Bash sandbox.
+ * A YouTube video from its link turned into the same capture folder `media_transcribe` writes: a person's
+ * captions when it has them, else the audio transcribed on-device. The logic behind the `media_fetch` MCP
+ * tool, outside the Bash sandbox.
  */
 
-import { resolvesToPublicWeb } from '@/browser/page';
+import { assertPublicWeb } from '@/browser/page';
 import { BROWSER } from '@/config';
 import { label, stampedPath } from '@/media/files';
+import { runTool } from '@/media/run';
 import {
   canTranscribe,
   engineFor,
   toMarkdown,
   writeTranscript,
+  type TranscribeEngine,
   type Transcript,
   type TranscriptResult,
   type TranscriptSegment
 } from '@/media/transcribe';
-import { runGroup } from '@/shared/process-group';
+import { isYouTubeLink } from '@/media/youtube';
 import { untrusted } from '@/shared/untrusted';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 
-// uvx with @latest pulls each yt-dlp release as it lands, which is what keeps pace with YouTube. The operator's
-// own yt-dlp config and plugins (cookies among them) stay out. Only YouTube's extractors run: others accept any
-// host, or let the linked page name the next one, so a link could steer yt-dlp past the public-web check.
-const YT_DLP = [
+// uvx with @latest pulls each yt-dlp release as it lands, which is what keeps pace with YouTube; the rest of a
+// fetch pins the release its first call got. The operator's own yt-dlp config and plugins (cookies among them)
+// stay out. Only YouTube's extractors run: others accept any host, or let the linked page name the next one.
+const ytDlpArgv = (release: string): string[] => [
   'uvx',
   '--from',
-  'yt-dlp[default]@latest',
+  `yt-dlp[default]${release}`,
   'yt-dlp',
   '--ignore-config',
   '--no-plugin-dirs',
   '--use-extractors',
-  'youtube,youtube:tab'
+  'youtube,youtube:tab',
+  '--js-runtimes',
+  `bun:${process.execPath}`,
+  '--no-warnings',
+  '--no-progress'
 ];
 const INFO_TIMEOUT_MS = 180_000;
 const DOWNLOAD_TIMEOUT_MS = 1_800_000;
@@ -45,6 +51,7 @@ type Tracks = z.infer<typeof Tracks>;
 
 const Info = z.object({
   _type: z.string().optional(),
+  _version: z.object({ version: z.string() }).nullish(),
   live_status: z.string().nullish(),
   id: z.string(),
   title: z.string().optional(),
@@ -89,7 +96,7 @@ interface Chapter {
 
 interface FetchOptions {
   url: string;
-  /** BCP-47 language wanted (default `en-US`): picks the captions, and the locale when there are none. */
+  /** BCP-47 language wanted (default `en-US`): picks the captions, and the locale the audio is transcribed in. */
   language?: string;
   /** Also download the video (preferring 720p and mp4) for `video_frames`. */
   video?: boolean;
@@ -167,21 +174,24 @@ export const parseJson3 = (raw: string): TranscriptSegment[] =>
 
 /** Joins caption cues into sentence-sized segments, like yap's `-m 200`. */
 export const mergeCues = (cues: TranscriptSegment[]): TranscriptSegment[] =>
+  // The accumulator is this call's own, so it grows in place: copying it per cue is quadratic on a long stream.
   cues.reduce<TranscriptSegment[]>((merged, cue) => {
     const last = merged.at(-1);
     if (!last || ENDS_SENTENCE.test(last.text) || last.text.length + cue.text.length >= SEGMENT_CHARS) {
-      return [...merged, cue];
+      merged.push(cue);
+    } else {
+      merged[merged.length - 1] = {
+        start: last.start,
+        end: Math.max(last.end, cue.end),
+        text: `${last.text} ${cue.text}`
+      };
     }
-    return [
-      ...merged.slice(0, -1),
-      { start: last.start, end: Math.max(last.end, cue.end), text: `${last.text} ${cue.text}` }
-    ];
+    return merged;
   }, []);
 
 /** The transcript as `[mm:ss] text` lines, under a heading per chapter when the video has them. */
 export const renderTranscript = (transcript: Transcript, chapters: Chapter[]): string => {
-  const lines = (segments: TranscriptSegment[]): string =>
-    segments.length > 0 ? toMarkdown({ ...transcript, segments }) : '';
+  const lines = (segments: TranscriptSegment[]): string => (segments.length > 0 ? toMarkdown(segments) : '');
   if (chapters.length === 0) {
     return lines(transcript.segments);
   }
@@ -201,29 +211,26 @@ export const transcriptMarkdown = (source: VideoSource, credit: string, transcri
   return `${untrusted(`video:${source.url}`, body)}\n`;
 };
 
-const ytDlp = async (args: string[], timeoutMs: number, signal?: AbortSignal): Promise<string> => {
-  const run = await runGroup(
-    [...YT_DLP, '--js-runtimes', `bun:${process.execPath}`, '--no-warnings', '--no-progress', ...args],
-    { cwd: BROWSER.CAPTURES_DIR, timeoutMs, signal }
-  ).catch((error: NodeJS.ErrnoException) => {
-    throw new Error(
-      error.code === 'ENOENT'
-        ? 'uvx not found, which runs yt-dlp. Install uv with `brew install uv` from a normal terminal, then retry.'
-        : `yt-dlp failed: ${error.message}`
-    );
+interface YtDlpOptions {
+  timeoutMs: number;
+  signal?: AbortSignal;
+  /** The uv version specifier for yt-dlp: `@latest`, or `==<version>` to stay on one release. */
+  release?: string;
+}
+
+const ytDlp = async (args: string[], { timeoutMs, signal, release = '@latest' }: YtDlpOptions): Promise<string> => {
+  const run = await runTool([...ytDlpArgv(release), ...args], {
+    label: 'yt-dlp',
+    missing: 'uvx not found, which runs yt-dlp. Install uv with `brew install uv` from a normal terminal, then retry.',
+    cwd: BROWSER.CAPTURES_DIR,
+    timeoutMs,
+    signal,
+    failure: (stderr) =>
+      stderr
+        .split('\n')
+        .filter((line) => line.startsWith('ERROR:'))
+        .join('\n') || stderr.trim()
   });
-  if (run.stopped) {
-    throw new Error(
-      run.stopped === 'cancel' ? 'yt-dlp was cancelled.' : `yt-dlp stopped after ${timeoutMs / 60_000} minutes.`
-    );
-  }
-  if (run.exitCode !== 0) {
-    const reason = run.stderr
-      .split('\n')
-      .filter((line) => line.startsWith('ERROR:'))
-      .join('\n');
-    throw new Error(`yt-dlp failed: ${reason || run.stderr.trim() || `exit ${run.exitCode}`}`);
-  }
   return run.stdout;
 };
 
@@ -233,18 +240,20 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
     throw new Error(`Only http(s) links can be fetched: ${options.url}`);
   }
-  if (!(await resolvesToPublicWeb(url.href))) {
-    throw new Error(
-      `media_fetch reads the public web only, and ${url.href} is on this machine, its network, or nowhere`
-    );
+  if (!isYouTubeLink(url.href)) {
+    throw new Error(`media_fetch reads YouTube links only: download ${url.href} and give its file instead.`);
   }
+  await assertPublicWeb(url.href, 'media_fetch');
   const { signal } = options;
   const language = options.language ?? 'en-US';
   const primary = primaryOf(language);
   mkdirSync(BROWSER.CAPTURES_DIR, { recursive: true });
 
   // Later steps load this record; yt-dlp reads the page again only to recover from a failed download.
-  const raw = await ytDlp(['--no-playlist', '--flat-playlist', '-J', '--', url.href], INFO_TIMEOUT_MS, signal);
+  const raw = await ytDlp(['--no-playlist', '--flat-playlist', '-J', '--', url.href], {
+    timeoutMs: INFO_TIMEOUT_MS,
+    signal
+  });
   const info = Info.parse(JSON.parse(raw));
   if (info._type !== undefined && info._type !== 'video') {
     throw new Error(`${url.href} is a ${info._type}, not one video: pass a single video's link.`);
@@ -260,8 +269,9 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
   try {
     const infoPath = resolve(dir, 'info.json');
     writeFileSync(infoPath, raw);
+    const release = info._version ? `==${info._version.version}` : undefined;
     const fromInfo = (args: string[], timeoutMs: number) =>
-      ytDlp(['--load-info-json', infoPath, ...args], timeoutMs, signal);
+      ytDlp(['--load-info-json', infoPath, ...args], { timeoutMs, signal, release });
     // The file yt-dlp finally wrote, as it reports it: the container depends on what the site offers.
     const download = async (stem: string, format: string[]): Promise<string> => {
       const printed = await fromInfo(
@@ -279,13 +289,11 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
       ? await download('video', ['-f', 'bv*+ba/b', '-S', 'res:720,ext:mp4:m4a', '--merge-output-format', 'mp4'])
       : undefined;
 
-    // A person's captions beat any speech engine, and this Mac's engine beats YouTube's own speech recognition,
-    // so machine-made captions stand in only where nothing here can transcribe. Captions count once they hold
-    // words: YouTube rate-limits them and sometimes serves a file with none, and then the audio is transcribed.
-    const offered = chooseTrack(info, primary);
-    const track = offered?.kind === CaptionKind.HUMAN || !canTranscribe() ? offered : undefined;
-    const attempt: { segments: TranscriptSegment[]; error?: string } = track
-      ? await fromInfo(
+    // Captions count once they hold words: YouTube rate-limits them and sometimes serves a file with none, and
+    // then the audio is transcribed instead.
+    const readCaptions = async (track: CaptionTrack): Promise<{ segments: TranscriptSegment[]; error?: string }> => {
+      try {
+        await fromInfo(
           [
             '--skip-download',
             track.kind === CaptionKind.HUMAN ? '--write-subs' : '--write-auto-subs',
@@ -297,30 +305,35 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
             resolve(dir, 'source.%(ext)s')
           ],
           INFO_TIMEOUT_MS
-        )
-          .then(() => mergeCues(parseJson3(readFileSync(resolve(dir, `source.${track.key}.json3`), 'utf8'))))
-          .then((segments) => ({
-            segments,
-            ...(segments.length === 0 && { error: 'the caption file held no words' })
-          }))
-          .catch((error: unknown) => {
-            if (signal?.aborted) {
-              throw error;
-            }
-            return { segments: [], error: firstLine(error) };
-          })
-      : { segments: [] };
+        );
+        const segments = mergeCues(parseJson3(readFileSync(resolve(dir, `source.${track.key}.json3`), 'utf8')));
+        return segments.length > 0 ? { segments } : { segments, error: 'the caption file held no words' };
+      } catch (error) {
+        if (signal?.aborted) {
+          throw error;
+        }
+        return { segments: [], error: firstLine(error) };
+      }
+    };
+    // The audio is fetched only to be heard, at about 1 MB a minute, so it goes once it has been.
+    const transcribeHere = async (engine: TranscribeEngine): Promise<Transcript> => {
+      if (videoPath) {
+        return engine({ file: videoPath, language, signal });
+      }
+      const audio = await download('audio', ['-f', 'bestaudio[ext=m4a]/bestaudio/best', '-x', '--audio-format', 'm4a']);
+      return engine({ file: audio, language, signal }).finally(() => rmSync(audio, { force: true }));
+    };
+
+    // A person's captions beat any speech engine, and this Mac's engine beats YouTube's own speech recognition,
+    // so machine-made captions stand in only where nothing here can transcribe.
+    const offered = chooseTrack(info, primary);
+    const track = offered?.kind === CaptionKind.HUMAN || !canTranscribe() ? offered : undefined;
+    const attempt = track ? await readCaptions(track) : { segments: [] };
     const captions = track && attempt.segments.length > 0 ? { track, segments: attempt.segments } : undefined;
 
     const transcript: Transcript = captions
       ? { engine: 'captions', language: primary, duration: info.duration ?? 0, segments: captions.segments }
-      : await engineFor(process.platform)({
-          file:
-            videoPath ??
-            (await download('audio', ['-f', 'bestaudio[ext=m4a]/bestaudio/best', '-x', '--audio-format', 'm4a'])),
-          language,
-          signal
-        });
+      : await transcribeHere(engineFor(process.platform));
 
     const source: VideoSource = {
       title: info.title ?? info.id,
@@ -336,15 +349,14 @@ export const fetchMedia = async (options: FetchOptions): Promise<FetchResult> =>
     const sourcePath = resolve(dir, 'source.json');
     writeFileSync(sourcePath, `${JSON.stringify({ ...source, description: info.description }, null, 2)}\n`);
 
+    const whyTranscribed = track
+      ? `YouTube's captions couldn't be read: ${attempt.error}`
+      : offered
+        ? `YouTube's ${offered.kind} captions are less accurate than transcribing here`
+        : `YouTube has no ${primary} captions for it`;
     const credit = captions
       ? `Captions: ${captions.track.name}, ${captions.track.kind}`
-      : `Transcribed on this computer (${transcript.engine}, ${transcript.language}); ${
-          track
-            ? `YouTube's captions couldn't be read: ${attempt.error}`
-            : offered
-              ? `YouTube's ${offered.kind} captions are less accurate than transcribing here`
-              : `YouTube has no ${primary} captions for it`
-        }`;
+      : `Transcribed on this computer (${transcript.engine}, ${transcript.language}); ${whyTranscribed}`;
     const paths = writeTranscript(dir, transcript, transcriptMarkdown(source, credit, transcript));
     // yt-dlp's raw record carries signed media URLs, and nothing reads it once the fetch is done.
     rmSync(infoPath);

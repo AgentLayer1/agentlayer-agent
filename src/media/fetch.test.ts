@@ -35,10 +35,17 @@ describe('transcriptMarkdown', () => {
 });
 
 describe('fetchMedia', () => {
-  test('refuses a link on this machine or its network before running yt-dlp', async () => {
-    await expect(fetchMedia({ url: 'http://127.0.0.1:8080/video' })).rejects.toThrow('public web only');
-    await expect(fetchMedia({ url: 'http://192.168.1.1/' })).rejects.toThrow('public web only');
-    await expect(fetchMedia({ url: 'http://169.254.169.254/latest/meta-data' })).rejects.toThrow('public web only');
+  test('refuses any link but YouTube before running yt-dlp, this machine and its network included', async () => {
+    const links = [
+      'http://127.0.0.1:8080/video',
+      'http://192.168.1.1/',
+      'http://169.254.169.254/latest/meta-data',
+      'https://vimeo.com/76979871',
+      'https://youtube.com.example.net/watch?v=abc'
+    ];
+    await Promise.all(
+      links.map((url) => expect(fetchMedia({ url })).rejects.toThrow('media_fetch reads YouTube links only'))
+    );
   });
 
   test('refuses a link that is not http(s)', async () => {

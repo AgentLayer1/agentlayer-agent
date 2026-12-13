@@ -16,6 +16,7 @@
 
 import { BROWSER } from '@/config';
 import { insideCaptures, label, resolveMediaPath, stampedPath } from '@/media/files';
+import { runTool } from '@/media/run';
 import { runGroup } from '@/shared/process-group';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -86,23 +87,14 @@ async function evenSpread(
 }
 
 async function spawnFfmpeg(args: string[], cwd: string, signal?: AbortSignal): Promise<string> {
-  const run = await runGroup(['ffmpeg', ...args], { cwd, timeoutMs: FFMPEG_TIMEOUT_MS, signal }).catch(
-    (error: NodeJS.ErrnoException) => {
-      throw new Error(
-        error.code === 'ENOENT'
-          ? 'ffmpeg not found. Install it with `brew install ffmpeg` (macOS) from a normal terminal, then retry.'
-          : `ffmpeg could not run: ${error.message}`
-      );
-    }
-  );
-  if (run.stopped) {
-    throw new Error(
-      run.stopped === 'cancel' ? 'ffmpeg was cancelled.' : `ffmpeg stopped after ${FFMPEG_TIMEOUT_MS / 60_000} minutes.`
-    );
-  }
-  if (run.exitCode !== 0) {
-    throw new Error(`ffmpeg failed: ${run.stderr.trim().split('\n').slice(-3).join(' ')}`);
-  }
+  const run = await runTool(['ffmpeg', ...args], {
+    label: 'ffmpeg',
+    missing: 'ffmpeg not found. Install it with `brew install ffmpeg` (macOS) from a normal terminal, then retry.',
+    cwd,
+    timeoutMs: FFMPEG_TIMEOUT_MS,
+    signal,
+    failure: (stderr) => stderr.trim().split('\n').slice(-3).join(' ')
+  });
   return run.stderr;
 }
 

@@ -19,16 +19,11 @@ describe('engineFor', () => {
 
 describe('toMarkdown', () => {
   test('writes one timestamped line per segment', () => {
-    const markdown = toMarkdown({
-      engine: 'yap',
-      language: 'en-US',
-      duration: 75,
-      segments: [
-        { start: 0.4, end: 3, text: 'Open the checkout page.' },
-        { start: 59.6, end: 62, text: 'Tap pay.' },
-        { start: 73.2, end: 75, text: 'The total shows zero.' }
-      ]
-    });
+    const markdown = toMarkdown([
+      { start: 0.4, end: 3, text: 'Open the checkout page.' },
+      { start: 59.6, end: 62, text: 'Tap pay.' },
+      { start: 73.2, end: 75, text: 'The total shows zero.' }
+    ]);
     expect(markdown).toBe('[00:00] Open the checkout page.\n[00:59] Tap pay.\n[01:13] The total shows zero.\n');
   });
 });

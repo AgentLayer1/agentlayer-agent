@@ -66,7 +66,7 @@ export const readProbe = (home: string): Probe => {
     cmuxJoined: macos && sidebarJoined(home),
     finances: financeEntities(home),
     macos,
-    commands: new Set(['yap', 'ffmpeg', 'uvx'].filter((command) => Bun.which(command) !== null)),
+    command: (name) => Bun.which(name) !== null,
     cmuxApp: macos && existsSync(CMUX_APP),
     inCmux: env('CMUX_WORKSPACE_ID') !== undefined,
     hosts: {

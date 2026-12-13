@@ -167,7 +167,7 @@ show_uv() {
 check_ffmpeg() { al_tool_check ffmpeg "" -version; }
 
 show_ffmpeg() {
-  al_para "ffmpeg pulls screenshots out of a video, and the audio out of a YouTube video that has no captions."
+  al_para "ffmpeg pulls screenshots out of a video, and the audio out of a YouTube video to transcribe it."
   os_package ffmpeg
 }
 

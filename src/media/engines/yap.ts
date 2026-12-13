@@ -5,7 +5,7 @@
  */
 
 import type { TranscribeEngine, Transcript } from '@/media/transcribe';
-import { runGroup } from '@/shared/process-group';
+import { runTool } from '@/media/run';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 
@@ -28,22 +28,12 @@ export const parseYap = (raw: string, language: string): Transcript => {
 
 // yap silences its progress output when stdout is piped, so stdout is the JSON alone.
 export const yap: TranscribeEngine = async ({ file, language, signal }) => {
-  const run = await runGroup(['yap', 'transcribe', `--locale=${language}`, '--json', '-m', '200', file], {
+  const run = await runTool(['yap', 'transcribe', `--locale=${language}`, '--json', '-m', '200', file], {
+    label: 'yap',
+    missing: 'yap not found. Install it with `brew install yap` (macOS 26+) from a normal terminal, then retry.',
     cwd: dirname(file),
     timeoutMs: YAP_TIMEOUT_MS,
     signal
-  }).catch((error: NodeJS.ErrnoException) => {
-    throw new Error(
-      error.code === 'ENOENT'
-        ? 'yap not found. Install it with `brew install yap` (macOS 26+) from a normal terminal, then retry.'
-        : `yap failed: ${error.message}`
-    );
   });
-  if (run.stopped) {
-    throw new Error(run.stopped === 'cancel' ? 'yap was cancelled.' : `yap stopped after ${YAP_TIMEOUT_MS / 60_000} minutes.`);
-  }
-  if (run.exitCode !== 0) {
-    throw new Error(`yap failed: ${run.stderr.trim() || `exit ${run.exitCode}`}`);
-  }
   return parseYap(run.stdout, language);
 };

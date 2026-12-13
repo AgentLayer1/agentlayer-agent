@@ -23,6 +23,7 @@ import {
   type StatementKey
 } from '@/knowledge/feedback-keys';
 import { hashBuffer, redactSecrets, splitFrontmatter } from '@/knowledge/utils';
+import { isYouTubeLink } from '@/media/youtube';
 import { nowISO, nowTimeCompact, todayDate } from '@/shared/date';
 import { htmlToMarkdown, renderExtracted } from '@/shared/html-to-markdown';
 import { serialQueue } from '@/shared/serial';
@@ -64,10 +65,6 @@ export interface CaptureResult {
   duplicate: boolean;
 }
 
-const YOUTUBE_HOSTS = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i;
-
-const isYouTube = (url: string): boolean => YOUTUBE_HOSTS.test(URL.parse(url)?.hostname ?? '');
-
 async function fetchUrl(url: string): Promise<{ content: string; sourceHint: string }> {
   let res: Response;
   try {
@@ -101,7 +98,7 @@ async function resolveContent(opts: CaptureOpts): Promise<{ content: string; sou
     return { content: opts.text, sourceHint: 'text' };
   }
   if (opts.url) {
-    if (isYouTube(opts.url)) {
+    if (isYouTubeLink(opts.url)) {
       throw new Error(
         "A YouTube link captures as the page without its talk: use the media skill's remember playbook, which gets the transcript through media_fetch and captures that."
       );
