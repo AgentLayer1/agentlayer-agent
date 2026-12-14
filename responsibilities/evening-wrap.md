@@ -2,6 +2,7 @@
 title: Evening wrap
 owns: Each evening the operator finds the day closed out (what shipped, what was drafted, what stalled, the goals, and tomorrow's first moves) without asking for it.
 status: proposed
+covers: [briefing-evening]
 schedule: "0 19 * * *"
 schedule-text: Every evening at 7
 done-when: Today's evening wrap is written as a report, or the run says why it couldn't be.

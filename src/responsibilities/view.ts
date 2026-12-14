@@ -27,6 +27,8 @@ export interface ResponsibilityCard {
   readonly tools: readonly string[];
   readonly commands: readonly string[];
   readonly grants: readonly string[];
+  readonly covers: Agreement['covers'];
+  readonly replaces?: string;
   readonly settings: Fields;
   readonly staleAfterMinutes?: number;
   readonly runsPerDay?: number;
@@ -105,6 +107,7 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
       tools: [],
       commands: [],
       grants: [],
+      covers: [],
       settings: {},
       runsToday: state.runsToday,
       history: state.history.slice(0, HISTORY_SHOWN),
@@ -137,6 +140,8 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
     tools: agreement.tools,
     commands: agreement.commands,
     grants: agreement.grants,
+    covers: agreement.covers,
+    ...(agreement.replaces ? { replaces: agreement.replaces } : {}),
     settings: agreement.settings,
     staleAfterMinutes: agreement.staleAfterMinutes,
     runsPerDay: agreement.runsPerDay,

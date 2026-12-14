@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { FOLDERS } from '@/config';
 import { EMPTY_BOOK } from '@/responsibilities/ledger';
-import { gatherCards, jobsOnDuty, withoutReplaced } from '@/responsibilities/status';
+import { coveredOnDuty, gatherCards, withoutReplaced } from '@/responsibilities/status';
 
 const base = mkdtempSync(join(tmpdir(), 'responsibility-status-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -32,18 +32,22 @@ describe('gatherCards', () => {
   });
 });
 
-describe('jobsOnDuty', () => {
-  test('names each job on duty and the shipped job a home copy replaces, never one left off', () => {
+describe('coveredOnDuty', () => {
+  test('names what each job on duty covers, a copy taking what the job it replaces covers, never a job left off', () => {
     const home = join(base, 'duty');
     mkdirSync(home, { recursive: true });
     writeFileSync(join(home, 'morning-brief.md'), '---\nstatus: pilot\n---\n');
     const wrap = readFileSync(resolve(FOLDERS.ROOT, 'responsibilities', 'evening-wrap.md'), 'utf8');
-    writeFileSync(join(home, 'acme-wrap.md'), wrap.replace('status: proposed', 'status: pilot\nreplaces: evening-wrap'));
+    writeFileSync(
+      join(home, 'acme-wrap.md'),
+      wrap.replace('status: proposed', 'status: pilot\nreplaces: evening-wrap').replace('covers: [briefing-evening]\n', '')
+    );
     const cards = gatherCards({ home, plugins: [], builtin: resolve(FOLDERS.ROOT, 'responsibilities') }, new Date(), EMPTY_BOOK);
-    expect(cards.find((card) => card.name === 'acme-wrap')?.group, 'the copy loads and is on').toBe('pilot');
-    const onDuty = jobsOnDuty(cards);
-    expect([...onDuty]).toEqual(expect.arrayContaining(['morning-brief', 'acme-wrap', 'evening-wrap']));
-    expect(onDuty.has('weekly-goals'), 'a job still offered is sync’s to ask about').toBe(false);
+    const copy = cards.find((card) => card.name === 'acme-wrap');
+    expect(copy?.group, 'the copy loads and is on').toBe('pilot');
+    expect(copy?.covers, 'it declares nothing of its own').toEqual([]);
+    expect(copy?.settings, 'replaces is the agreement’s, never a setting handed to the run').not.toHaveProperty('replaces');
+    expect([...coveredOnDuty(cards)].toSorted()).toEqual(['briefing-evening', 'briefing-morning']);
   });
 });
 

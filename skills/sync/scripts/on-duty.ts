@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 import { cachedRoots } from "../../../src/responsibilities/load";
-import { gatherCards, jobsOnDuty } from "../../../src/responsibilities/status";
+import { coveredOnDuty, gatherCards } from "../../../src/responsibilities/status";
 import { agentHomePath, isAgentHome } from "../../../src/shared/env";
 
 /**
- * Prints the jobs the heartbeat has taken on, a JSON array of names (`morning-brief`, `evening-wrap`…), so sync leaves
- * their work to it. Read-only.
+ * Prints what the heartbeat's jobs on duty cover, a JSON array (`briefing-morning`, `goals-week`…), so sync leaves that
+ * work to them. Read-only.
  *
  * Usage: bun on-duty.ts
  */
@@ -15,4 +15,4 @@ if (!isAgentHome(agentHomePath())) {
   process.exit(1);
 }
 
-console.log(JSON.stringify([...jobsOnDuty(gatherCards(await cachedRoots()))].sort()));
+console.log(JSON.stringify([...coveredOnDuty(gatherCards(await cachedRoots()))].sort()));

@@ -72,7 +72,7 @@ const moveProblem = (from: ResponsibilityStatus | null, to: ResponsibilityStatus
 };
 
 // What a job does, as opposed to when and with what: a home changes these only in a job of its own.
-const WHAT_IT_DOES = ['title', 'owns', 'done-when', 'tools', 'writes', 'context', 'model'];
+const WHAT_IT_DOES = ['title', 'owns', 'done-when', 'tools', 'writes', 'context', 'model', 'covers', 'replaces'];
 
 /**
  * A plugin's job is the plugin's: the home tunes when it runs, its settings, commands and grants, and pauses or retires

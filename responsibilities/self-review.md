@@ -2,6 +2,7 @@
 title: Monthly self-review
 owns: Each month the operator is offered the agent's upkeep of its own brain and rules, as a proposal they can start when they're ready.
 status: proposed
+covers: [self-review]
 handler: card
 schedule: "0 8 15 * *"
 schedule-text: The 15th of each month at 8

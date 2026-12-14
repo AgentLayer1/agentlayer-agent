@@ -3,7 +3,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { FILES, FOLDERS } from "../../../src/config";
 import { cachedRoots } from "../../../src/responsibilities/load";
-import { gatherCards, jobsOnDuty } from "../../../src/responsibilities/status";
+import { COVER } from "../../../src/responsibilities/schema";
+import { coveredOnDuty, gatherCards } from "../../../src/responsibilities/status";
 import { todayDate } from "../../../src/shared/date";
 import { agentHomePath, isAgentHome } from "../../../src/shared/env";
 import { routinesDue } from "../../helpdesk/scripts/profiles";
@@ -66,17 +67,17 @@ const bucketChanged = (last: Date | null, bucket: (date: Date) => string): boole
 const due: Due[] = [];
 
 // A cadence a heartbeat job keeps brings itself to the operator on its schedule, so it isn't asked here a second time.
-const onDuty = jobsOnDuty(gatherCards(await cachedRoots()));
+const covered = coveredOnDuty(gatherCards(await cachedRoots()));
 
 const goals = [
-  { key: "goals-week", jobs: ["weekly-goals"], invoke: "goals week interview", label: "Weekly goals", bucket: isoWeek },
-  { key: "goals-month", jobs: ["monthly-goals"], invoke: "goals month", label: "Monthly goals", bucket: calendarMonth },
-  { key: "goals-year", jobs: [], invoke: "goals year", label: "Yearly goals (quarter)", bucket: quarter },
+  { key: "goals-week", invoke: "goals week interview", label: "Weekly goals", bucket: isoWeek },
+  { key: "goals-month", invoke: "goals month", label: "Monthly goals", bucket: calendarMonth },
+  { key: "goals-year", invoke: "goals year", label: "Yearly goals (quarter)", bucket: quarter },
 ] as const;
 
 due.push(
   ...goals
-    .filter((goal) => !goal.jobs.some((job) => onDuty.has(job)) && bucketChanged(parseDate(cadence[goal.key]), goal.bucket))
+    .filter((goal) => !covered.has(goal.key) && bucketChanged(parseDate(cadence[goal.key]), goal.bucket))
     .map((goal) => ({ invoke: goal.invoke, label: goal.label, lastRun: cadence[goal.key] ?? null })),
 );
 
@@ -105,7 +106,7 @@ const brainQuality = ((): BrainQuality => {
   };
 })();
 const review = selfReviewDue(selfReview, todayDate(), feedbackChangedOn, oldestSessionDay, brainQuality);
-if (review && !onDuty.has("self-review")) due.push(review);
+if (review && !covered.has(COVER.selfReview)) due.push(review);
 
 due.push(...financesDue(join(FOLDERS.PROJECTS, "finances"), todayDate()));
 

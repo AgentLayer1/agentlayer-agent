@@ -61,6 +61,8 @@ export const cardText = (card: ResponsibilityCard): string =>
     `${card.dot} ${card.title} (${card.name}) · ${card.group}`,
     card.owns ? `owns: ${card.owns}` : '',
     card.doneWhen ? `done when: ${card.doneWhen}` : '',
+    card.replaces ? `replaces: ${card.replaces}` : '',
+    card.covers.length ? `covers: ${card.covers.join(', ')}` : '',
     card.schedule ? `schedule: ${card.scheduleText || card.schedule}${card.nextDueAt ? ` · next ${homeTime(card.nextDueAt)}` : ''}` : '',
     card.engage ? `speaks: ${card.engage}${card.notify.length ? ` via ${card.notify.join(', ')}` : ''}` : '',
     card.context ? `runs: ${card.context} context${card.model ? ` on ${card.model}` : ''} · ${card.runsToday}/${card.runsPerDay ?? '?'} today` : '',

@@ -10,22 +10,24 @@ import { GROUP, STANDING_OF } from '../../mods/shared/lanes';
 
 const isOnDuty = (card: ResponsibilityCard): boolean => STANDING_OF[card.group] !== 'off' && card.group !== GROUP.invalid;
 
-const replacedBy = (card: ResponsibilityCard): string[] => [card.settings.replaces ?? []].flat().map(String);
-
 /**
- * The jobs whose work the heartbeat has taken on: each one on duty or stuck on the operator, and each shipped job that a
- * home copy on duty names in its `replaces` setting. Sync leaves these to the heartbeat rather than asking a second time.
+ * What the heartbeat has taken over from sync: each check a job on duty (or stuck on the operator) covers, itself or
+ * through the shipped job it replaces. Sync leaves these to the heartbeat rather than asking a second time.
  */
-export const jobsOnDuty = (cards: readonly ResponsibilityCard[]): ReadonlySet<string> =>
-  new Set(cards.filter(isOnDuty).flatMap((card) => [card.name, ...replacedBy(card)]));
+export const coveredOnDuty = (cards: readonly ResponsibilityCard[]): ReadonlySet<string> => {
+  const byName = new Map(cards.map((card) => [card.name, card]));
+  return new Set(
+    cards.filter(isOnDuty).flatMap((card) => [...card.covers, ...(card.replaces ? (byName.get(card.replaces)?.covers ?? []) : [])])
+  );
+};
 
 /**
  * The cards a surface lists: a shipped job left off drops out while a home copy on duty replaces it, so it's never
  * offered beside the copy that does its work. One switched on stays, so two doing the same work both show.
  */
 export const withoutReplaced = (cards: readonly ResponsibilityCard[]): ResponsibilityCard[] => {
-  const onDuty = jobsOnDuty(cards);
-  return cards.filter((card) => isOnDuty(card) || !onDuty.has(card.name));
+  const replaced = new Set(cards.filter(isOnDuty).flatMap((card) => (card.replaces ? [card.replaces] : [])));
+  return cards.filter((card) => isOnDuty(card) || !replaced.has(card.name));
 };
 
 /** Every responsibility's card, merged across its layers and joined with its state: the one read every surface uses. */

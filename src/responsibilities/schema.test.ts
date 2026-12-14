@@ -85,6 +85,19 @@ describe('validate', () => {
     expect(errorsOf({ ...ACTIVE, writes: refused }).filter((error) => error.includes('rewrite the home'))).toHaveLength(refused.length);
   });
 
+  test('covers names only what sync hands over, and replaces names another job', () => {
+    const loaded = validate('my-brief', { ...ACTIVE, covers: ['briefing-morning'], replaces: 'morning-brief' }, BODY, []);
+    expect(loaded.kind === 'valid' ? [loaded.agreement.covers, loaded.agreement.replaces, loaded.agreement.settings] : null).toEqual([
+      ['briefing-morning'],
+      'morning-brief',
+      {}
+    ]);
+    expect(errorsOf({ ...ACTIVE, covers: ['standup'], replaces: 'my-prs' })).toEqual([
+      'covers: "standup" isn\'t one of goals-week, goals-month, self-review, briefing-morning, briefing-evening',
+      'replaces: the name of the shipped job this one stands in for'
+    ]);
+  });
+
   test('a bad name, date, timeout or count is refused', () => {
     const loaded = validate('My PRs', { ...ACTIVE, review: 'next week', timeout: '2h', 'runs-per-day': 0 }, BODY, []);
     expect(loaded.kind === 'invalid' ? loaded.errors : []).toEqual([

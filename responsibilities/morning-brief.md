@@ -2,6 +2,7 @@
 title: Morning brief
 owns: Each morning the operator finds the day's brief waiting (today's priorities, what moved overnight, the goals, and the first moves) without asking for it.
 status: proposed
+covers: [briefing-morning]
 schedule: "0 7 * * *"
 schedule-text: Every morning at 7
 done-when: Today's morning brief is written as a report, or the run says why it couldn't be.

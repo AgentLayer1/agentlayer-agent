@@ -2,6 +2,7 @@
 title: Weekly goals
 owns: Every Monday the operator is offered the week's goals to set, as a proposal they can start when they're ready.
 status: proposed
+covers: [goals-week]
 handler: card
 schedule: "0 8 * * 1"
 schedule-text: Mondays at 8

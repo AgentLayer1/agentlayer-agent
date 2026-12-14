@@ -33,6 +33,16 @@ export type Engage = (typeof ENGAGE)[keyof typeof ENGAGE];
 export const GRANT = { commitInWorktree: 'git-commit-in-worktree', reviewDraft: 'github_review_draft' } as const;
 export type Grant = (typeof GRANT)[keyof typeof GRANT];
 
+/** What sync would otherwise ask the operator for or write itself, which a job on duty takes over. */
+export const COVER = {
+  goalsWeek: 'goals-week',
+  goalsMonth: 'goals-month',
+  selfReview: 'self-review',
+  briefingMorning: 'briefing-morning',
+  briefingEvening: 'briefing-evening'
+} as const;
+export type Cover = (typeof COVER)[keyof typeof COVER];
+
 export const RUN_CONTEXT = { home: 'home', lean: 'lean' } as const;
 export type RunContext = (typeof RUN_CONTEXT)[keyof typeof RUN_CONTEXT];
 
@@ -83,6 +93,9 @@ export interface Agreement {
   /** Home-relative files or folders its runs may also write, beside its reports and scratch folders. */
   readonly writes: readonly string[];
   readonly handler?: Handler;
+  readonly covers: readonly Cover[];
+  /** The shipped job this home copy stands in for: it takes that job's covers, and surfaces stop offering that job. */
+  readonly replaces?: string;
   readonly settings: Fields;
   readonly instructions: string;
   readonly layers: readonly Layer[];
@@ -124,7 +137,9 @@ const AGREEMENT_KEYS = [
   'max-items-per-run',
   'timeout',
   'writes',
-  'handler'
+  'handler',
+  'covers',
+  'replaces'
 ] as const;
 
 /** The heartbeat's own jobs a built-in responsibility can name for the code that runs it; no other file may. */
@@ -318,6 +333,8 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const handler = HANDLERS.find((known) => known === handlerText);
   const kind = kindOf({ handler });
   const writes = list(fields, 'writes');
+  const covers = list(fields, 'covers');
+  const replaces = text(fields, 'replaces');
   const errors = [
     NAME_PATTERN.test(name) ? '' : `name: "${name}" must be lowercase letters, digits and hyphens`,
     // The heartbeat's own brain refresh runs under this name beside the responsibilities.
@@ -350,6 +367,8 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     !model || oneOf(MODELS, model) ? '' : `model: one of ${MODELS.join(', ')}`,
     ...notify.filter((adapter) => !oneOf(NOTIFY_ADAPTERS, adapter)).map((adapter) => `notify: "${adapter}" isn't one of ${NOTIFY_ADAPTERS.join(', ')}`),
     ...grants.filter((grant) => !oneOf(Object.values(GRANT), grant)).map((grant) => `grants: "${grant}" isn't a grant the guard knows (${Object.values(GRANT).join(', ')})`),
+    ...covers.filter((cover) => !oneOf(Object.values(COVER), cover)).map((cover) => `covers: "${cover}" isn't one of ${Object.values(COVER).join(', ')}`),
+    replaces && (!NAME_PATTERN.test(replaces) || replaces === name) ? 'replaces: the name of the shipped job this one stands in for' : '',
     staleAfter === null ? 'stale-after: a duration like 3d, 12h or 90m' : '',
     timeout === null ? 'timeout: a duration like 15m or 1h' : '',
     timeout !== null && (timeout < 1 || timeout > MAX_TIMEOUT_MINUTES) ? `timeout: between 1 and ${MAX_TIMEOUT_MINUTES} minutes` : '',
@@ -390,6 +409,8 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       timeoutMinutes: timeout ?? 0,
       writes,
       ...(handler ? { handler } : {}),
+      covers: covers.filter((cover): cover is Cover => oneOf(Object.values(COVER), cover)),
+      ...(replaces ? { replaces } : {}),
       settings,
       instructions: body,
       layers

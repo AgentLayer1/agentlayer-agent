@@ -2,6 +2,7 @@
 title: Monthly goals
 owns: On the first of each month the operator is offered last month's report card and this month's themes to set, as a proposal they can start when they're ready.
 status: proposed
+covers: [goals-month]
 handler: card
 schedule: "0 8 1 * *"
 schedule-text: The 1st of each month at 8
