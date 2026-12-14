@@ -371,16 +371,16 @@ export function registerGuard(on: On): void {
     isResponsibilityType($, e.subagentType) ? { deny: STARTED_ONLY_BY_HEARTBEAT } : next(e)
   ).catch(($, e, next) => (next.called ? next(e) : { deny: STARTED_ONLY_BY_HEARTBEAT }));
 
-  // Every agent a run starts, at any depth, joins its lineage, so the guard holds it to the run's policy. It runs in the
-  // foreground: a run ends with its turn and nothing wakes it, so one that ended its turn to wait for a background
-  // agent ended there, its report unwritten. Its Agent call answers with the child's report instead.
+  // Every agent a run starts, at any depth, joins its lineage, so the guard holds it to the run's policy.
   on('agent.spawn', { parentAgentId: /./ }, async ($, e, next) => {
+    const result = await next(e);
     const parent = typeof e.parentAgentId === 'string' ? e.parentAgentId : undefined;
-    const owner = parent ? heldRun(await runOfAgent($, parent, await placedRuns($), await guardState($)))?.agentId : undefined;
-    const result = await next(owner !== undefined && e.background ? { ...e, background: false } : e);
     const child = typeof result === 'object' && result !== null && 'agentId' in result ? String(result.agentId) : undefined;
-    if (owner !== undefined && child && child !== parent) {
-      await rememberLineage($, child, owner);
+    if (parent && child && child !== parent) {
+      const owner = heldRun(await runOfAgent($, parent, await placedRuns($), await guardState($)))?.agentId;
+      if (owner !== undefined) {
+        await rememberLineage($, child, owner);
+      }
     }
     return result;
   }).catch(($, e, next) => next(e));

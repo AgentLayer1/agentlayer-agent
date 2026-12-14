@@ -72,8 +72,8 @@ export interface FakeMachine {
   root: string;
   /** The subagents `$.agent.list()` answers; a spawn adds one running. */
   agents: AgentInfo[];
-  /** What each spawn was given: its description, its prompt, and whether it runs in the background. */
-  spawned: { description: string; prompt: string; background?: boolean }[];
+  /** What each spawn was given: its description and its prompt. */
+  spawned: { description: string; prompt: string }[];
   /** The agent types the plugin registered, by name, with whether each leaves CLAUDE.md out and its tools. */
   registered: { name: string; model?: string; omitClaudeMd?: true; tools?: readonly string[] }[];
   /** What `$.session.id()` answers; a test changes it to stand for another conversation. */
@@ -353,7 +353,7 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     // A plugin's own spawn reaches here as the Agent call it makes, its type spelled as that tool's input spells it.
     const type: unknown = e.subagentType ?? Reflect.get(e, 'subagent_type');
     host.agents.push({ id: e.description, description: e.description, type: String(type), status: 'running' });
-    host.spawned.push({ description: e.description, prompt: e.prompt, background: e.background });
+    host.spawned.push({ description: e.description, prompt: e.prompt });
     return { model: 'fake', agentId: e.description };
   });
   on('agent.list', async () => {

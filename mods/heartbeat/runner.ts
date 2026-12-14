@@ -346,6 +346,24 @@ async function inboxWaiting($: EngineInterface, root: string): Promise<boolean> 
 
 const GONE: readonly string[] = ['completed', 'failed', 'killed'];
 
+// An agent's descendants are bounded as the guard's lineage is, so a cycle in what the engine lists can't hang a turn.
+const MAX_DEPTH = 8;
+
+/**
+ * Whether an agent the run started, at any depth, still works. The engine holds a run that ended its turn on them and
+ * wakes it with their reports, so that turn is a wait; the run's end is a later turn. Unknown when the engine won't list
+ * its agents, which reads as no.
+ */
+async function waitsOnOwnAgents($: EngineInterface, runAgent: string): Promise<boolean> {
+  const listed = await $.agent.list().catch(() => []);
+  const parents = new Map(listed.map((agent) => [agent.id, agent.parentId]));
+  const descends = (id: string, depth: number): boolean => {
+    const parent = parents.get(id);
+    return parent === runAgent || (parent !== undefined && depth < MAX_DEPTH && descends(parent, depth + 1));
+  };
+  return listed.some((agent) => !GONE.includes(agent.status) && descends(agent.id, 0));
+}
+
 async function liveAgents($: EngineInterface, runs: readonly Run[]): Promise<string[]> {
   const listed = await $.agent.list().catch(() => null);
   return listed === null
@@ -774,9 +792,12 @@ export function registerRunner(on: On): void {
 
   on('turn.complete', { reason: TURN_REASONS }, async ($, e, next) => {
     const runs = (await keptNow($)).tab.answer?.runs ?? [];
-    // The tick records the end at once, so the screens show it without waiting for the minute.
-    if (e.agentId !== undefined && runs.some((run) => run.agentId === e.agentId)) {
-      await noteEnd($, e.agentId, e.reason, e.answer ?? '');
+    // The tick records the end at once, so the screens show it without waiting for the minute. A run that answered while
+    // its own agents still work is waiting on them; an error or an abort ends it whatever they do.
+    const agentId = e.agentId;
+    const isRun = agentId !== undefined && runs.some((run) => run.agentId === agentId);
+    if (isRun && !(e.reason === 'answer' && (await waitsOnOwnAgents($, agentId)))) {
+      await noteEnd($, agentId, e.reason, e.answer ?? '');
       await tickSoon($);
     }
     await ensurePulse($);

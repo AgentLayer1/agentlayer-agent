@@ -1234,17 +1234,20 @@ describe('the guard', () => {
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'grandchild')).toMatchObject({ decision: 'deny' });
   });
 
-  test('an agent the run starts runs in the foreground, so the run waits for its report; anyone else’s keeps the background', async ($, on) => {
+  test('a turn that ends while agents the run started still work is a wait, not the run’s end; the turn after they finish is', async ($, on) => {
     const { host } = await runner($, on);
-    await $.agent.spawn({ prompt: 'Review one lane.', subagentType: 'general-purpose', description: 'lane', parentAgentId: RUN_AGENT, background: true });
-    await $.agent.spawn({ prompt: 'Check one claim.', subagentType: 'general-purpose', description: 'verifier', parentAgentId: 'lane', background: true });
-    host.agents.push({ id: 'operator-agent', description: 'operator-agent', type: 'general-purpose', status: 'running' });
-    await $.agent.spawn({ prompt: 'Look around.', subagentType: 'general-purpose', description: 'theirs', parentAgentId: 'operator-agent', background: true });
-    expect(host.spawned.filter((item) => ['lane', 'verifier', 'theirs'].includes(item.description))).toEqual([
-      expect.objectContaining({ description: 'lane', background: false }),
-      expect.objectContaining({ description: 'verifier', background: false }),
-      expect.objectContaining({ description: 'theirs', background: true })
-    ]);
+    host.agents.push(
+      { id: 'lane', description: 'lane', type: 'general-purpose', status: 'completed', parentId: RUN_AGENT },
+      { id: 'verifier', description: 'verifier', type: 'general-purpose', status: 'running', parentId: 'lane' }
+    );
+    await ended($, 'Waiting on the lane agents.', RUN_AGENT);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.flatMap((seen) => seen.ended), 'a grandchild still works').toEqual([]);
+    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'verifier'), 'its agents keep their reach').toMatchObject({ decision: 'allow' });
+    host.agents = host.agents.map((agent): AgentInfo => (agent.id === 'verifier' ? { ...agent, status: 'completed' } : agent));
+    await ended($, 'Reviewed #214.\nchanged: review drafted on #214', RUN_AGENT);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.flatMap((seen) => seen.ended).map((end) => end.answer)).toEqual(['Reviewed #214.\nchanged: review drafted on #214']);
   });
 
   test('a model is refused when it tries to start a responsibility itself', async ($, on) => {
