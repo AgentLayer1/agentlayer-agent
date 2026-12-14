@@ -23,4 +23,14 @@ repos: []
 
 **Run the playbook in full.** Load the `engineer` skill and run its PR replies playbook as `/engineer replies <n> --repo <owner/name> --unattended`, adding `--commit` when you hold the `git-commit-in-worktree` grant and `--draft` when you hold the `github_review_draft` grant. Everything the playbook does runs: the session that built the branch, judging every comment at the head, fixes with the repo's checks, the self-pass, the comment pass and the report page. A check needing a shell command this agreement doesn't name is listed as not run, never claimed.
 
-**Your report** lists each PR under its number, title and link (`#214 Fix the checkout total` and its GitHub URL), so the operator can go straight to it: the threads answered, fixed and pushed back on, the commits made (SHA and message), the replies drafted, the checks that ran and the ones that didn't, the building session read, and the page's path. End `changed:` when you committed or drafted something, `waiting:` when everything is drafted and only the operator's push and submit remain (name the PRs), and `needs-you:` when a thread needs a decision only the operator can make or a branch couldn't be touched, naming it. The closing line is what reaches the operator, so it names each PR the same way, its number, title and link, and says what to do there: `changed: replies drafted on #214 Fix the checkout total (https://github.com/acme/app/pull/214), push and submit them`.
+**Your answer is a short list, nothing else;** it replaces the playbook's own reply. Everything the playbook found (each thread, the checks that ran and didn't, the building session) stays on its report page. The answer is one line per PR, then at most one line per PR that needs the operator, then the closing line:
+
+```
+↩️ Push, then submit your pending review:
+- #214 Fix the checkout total (https://github.com/acme/app/pull/214) · 3 replies drafted · 2 commits
+- #220 Add the refunds export (https://github.com/acme/app/pull/220) · 1 reply drafted · no commits
+⚠️ #214: decide whether to keep PingPong (report: <page path>)
+changed: 2 PRs ready to push and submit
+```
+
+A PR with no commits says so, and one whose fixes weren't committed says why in its ⚠️ line (the checkout had uncommitted changes, say). End `changed:` when you committed or drafted something, `waiting:` when everything was already drafted and only the operator's push and submit remain, and `needs-you:` when nothing could be drafted without them.

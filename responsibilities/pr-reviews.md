@@ -24,4 +24,14 @@ repos: []
 
 **Run the playbook in full.** Load the `engineer` skill and run its PR review playbook as `/engineer review <n> --repo <owner/name> --unattended`, adding `--draft` when you hold the `github_review_draft` grant. Everything the playbook does runs: the fan-out sized by its own rules, every finding verified, the outcome probes, the re-review's check of each prior finding and of each "fixed in …" claim, and the report page. A check needing a shell command this agreement doesn't name is listed as not run, never claimed, and a probe that couldn't run leaves its claim as a question.
 
-**Your report** lists each PR under its number, title and link (`#214 Fix the checkout total` and its GitHub URL), so the operator can go straight to it: the verdict and the one the operator would submit with, the findings by severity, on a re-review what was fixed and what's still open, the replies drafted, the checks that ran and the ones that didn't, the worktree kept, and the page's path. End `changed:` when you drafted something, `waiting:` when every draft is in place and only the operator's read and submit remain (name the PRs), and `needs-you:` when a PR can't be reviewed without them (a pending review at an older head, a build that needs a command you don't have), naming it. The closing line is what reaches the operator, so it names each PR the same way, its number, title and link, and says what to do there: `changed: review drafted on #214 Fix the checkout total (https://github.com/acme/app/pull/214), read and submit it`.
+**Your answer is a short list, nothing else;** it replaces the playbook's own reply. Everything the playbook found (each finding, the checks that ran and didn't, the worktree kept) stays on its report page. The answer is one line per PR, then at most one line per PR that needs the operator, then the closing line:
+
+```
+🔍 Read and submit your pending review:
+- #214 Fix the checkout total, by Ada (https://github.com/acme/app/pull/214) · request changes · 2 comments
+- #220 Add the refunds export, by Ace (https://github.com/acme/app/pull/220) · approve · 0 comments
+⚠️ #214: the pending review is at an older head; submit or discard it first (report: <page path>)
+changed: 2 reviews ready to submit
+```
+
+The verdict is the one the operator would submit with (approve, comment, request changes). End `changed:` when you drafted something, `waiting:` when every draft was already in place, and `needs-you:` when a PR can't be reviewed without them, naming it on its ⚠️ line.
