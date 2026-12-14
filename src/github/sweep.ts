@@ -117,8 +117,8 @@ export interface SweepPr {
   owed: Owed[];
   /** Threads whose last word is the operator's reply still sitting in their pending review: answered, not yet sent. */
   drafted: number;
-  /** On the operator's own PR, the checks failing on its head commit; empty when none fail or they can't be read. */
-  failingChecks: { name: string; link: string }[];
+  /** On the operator's own PR, the checks failing on its head commit; empty when none fail, null when they couldn't be read. */
+  failingChecks: { name: string; link: string }[] | null;
 }
 
 export interface SweepIssue {
@@ -482,12 +482,20 @@ const operatorLogin = (given: string | undefined): string => {
 /**
  * The sweep with each of the operator's own PRs' failing checks; a teammate's red build is theirs to fix.
  */
+// `gh pr checks` fails this way on a PR with no checks at all, which has none failing; any other failure is a read that
+// didn't happen.
+const NO_CHECKS = /no checks reported/i;
+
 export const withFailingChecks = async (sweep: Sweep, read: (number: number) => Promise<PrChecks>): Promise<Sweep> => {
   const checked = await Promise.all(
     sweep.prs.map(async (pr) => {
-      const checks = pr.mine ? await read(pr.number).catch(() => null) : null;
-      const failing = (checks?.checks ?? []).filter(({ bucket }) => bucket === 'fail');
-      return { pr: { ...pr, failingChecks: failing.map(({ name, link }) => ({ name, link })) }, note: checks?.note ?? '' };
+      const checks = pr.mine
+        ? await read(pr.number).catch((error: unknown) => (NO_CHECKS.test(String(error)) ? { checks: [], note: '' } : null))
+        : { checks: [], note: '' };
+      const failingChecks = checks
+        ? checks.checks.filter(({ bucket }) => bucket === 'fail').map(({ name, link }) => ({ name, link }))
+        : null;
+      return { pr: { ...pr, failingChecks }, note: checks?.note ?? '' };
     })
   );
   return { ...sweep, prs: checked.map(({ pr }) => pr), checksNote: checked.find(({ note }) => note)?.note ?? '' };
@@ -499,32 +507,36 @@ export const sweepRepo = async ({
   since,
   windowDays,
   everyTeammate = false,
-  prsOnly = false
+  prs,
+  checks = true
 }: {
   repo?: string;
   login?: string;
   since?: string;
   windowDays?: number;
   everyTeammate?: boolean;
-  /** Pull requests alone: no issues, and no checks read on the operator's own. */
-  prsOnly?: boolean;
+  /** Only pull requests, and only the operator's own (`mine`) or only their teammates' (`theirs`): no issues. */
+  prs?: 'mine' | 'theirs';
+  /** Read the failing checks on the operator's own pull requests (default true). */
+  checks?: boolean;
 }): Promise<Sweep> => {
   const target = await resolveRepo(repo);
   const user = operatorLogin(login);
   const from = sinceOf(since);
   const after = daysAgoDate(windowDays ?? 21);
   const queries = [
-    `is:pr is:open author:${user}`,
-    `is:pr is:open review-requested:${user}`,
-    `is:pr is:open involves:${user} -author:${user} updated:>=${after}`,
-    ...(prsOnly
-      ? []
-      : [
+    ...(prs !== 'theirs' ? [`is:pr is:open author:${user}`] : []),
+    ...(prs !== 'mine'
+      ? [`is:pr is:open review-requested:${user}`, `is:pr is:open involves:${user} -author:${user} updated:>=${after}`]
+      : []),
+    ...(prs === undefined
+      ? [
           `is:issue is:open assignee:${user}`,
           `is:issue is:open author:${user}`,
           `is:issue is:open involves:${user} -author:${user} -assignee:${user} updated:>=${after}`
-        ]),
-    ...(everyTeammate ? [`is:pr is:open -is:draft -author:${user}`] : [])
+        ]
+      : []),
+    ...(everyTeammate && prs !== 'mine' ? [`is:pr is:open -is:draft -author:${user}`] : [])
   ];
   const results = await Promise.all(queries.map(async (query) => ({ query, ...(await search(target, query)) })));
   const nodes = results.flatMap((result) => result.nodes);
@@ -540,7 +552,7 @@ export const sweepRepo = async ({
       .filter((result) => result.more)
       .map((result) => `search "${result.query}" has more than ${SEARCH_LIMIT} results`)
   });
-  return prsOnly ? sweep : withFailingChecks(sweep, (number) => prChecks(target, number));
+  return checks ? withFailingChecks(sweep, (number) => prChecks(target, number)) : sweep;
 };
 
 export const tools: ToolDef[] = [

@@ -8,17 +8,24 @@ import { operatorGithubLogin } from '@/status/collect';
 import { truncate } from '@/status/format';
 import type { CheckResult } from './run';
 
+/** Whose pull requests a check reads, and whether it needs the checks failing on the operator's own. */
+export interface SweepScope {
+  readonly mine: boolean;
+  readonly checks: boolean;
+}
+
 /** How the PR checks read GitHub, so a test can stand in for it. */
 export interface PrReads {
   readonly login: () => string;
   readonly repos: () => Promise<readonly string[]>;
-  readonly sweep: (repo: string, login: string, everyTeammate: boolean) => Promise<Sweep>;
+  readonly sweep: (repo: string, login: string, scope: SweepScope) => Promise<Sweep>;
 }
 
 const GITHUB: PrReads = {
   login: operatorGithubLogin,
   repos: configuredRepoSlugs,
-  sweep: (repo, login, everyTeammate) => sweepRepo({ repo, login, everyTeammate, prsOnly: true })
+  sweep: (repo, login, { mine, checks }) =>
+    sweepRepo({ repo, login, prs: mine ? 'mine' : 'theirs', everyTeammate: !mine, checks })
 };
 
 interface CardText {
@@ -30,9 +37,9 @@ interface CardText {
 }
 
 /** One kind of PR card: whose pull requests it reads (drafts never), why one is owed, and what its card says. */
-interface Lane {
+interface Lane extends SweepScope {
   readonly prefix: string;
-  readonly mine: boolean;
+  readonly estimate: string;
   readonly owes: (pr: SweepPr) => string | null;
   readonly text: (repo: string, pr: SweepPr, reason: string) => CardText;
   /** What the source names besides the PR, so a push or a new comment raises a fresh card after one was started. */
@@ -41,6 +48,8 @@ interface Lane {
 }
 
 const newestOwed = (pr: SweepPr): Owed | undefined => [...pr.owed].sort((left, right) => left.at.localeCompare(right.at)).at(-1);
+
+const headOf = (pr: SweepPr): string => pr.headOid.slice(0, 7);
 
 const list = (owed: readonly number[]): string => owed.map((number) => `#${number}`).join(', ');
 
@@ -52,6 +61,8 @@ const REVIEW_REASON: Partial<Record<ReviewState, string>> = {
 const REVIEWS: Lane = {
   prefix: 'review',
   mine: false,
+  checks: false,
+  estimate: '45m',
   owes: (pr) => {
     const newest = newestOwed(pr);
     return REVIEW_REASON[pr.review] ?? (pr.review !== 'pending' && newest ? `${newest.who} wrote to you` : null);
@@ -63,7 +74,7 @@ const REVIEWS: Lane = {
     reach: 'Reviews it in a worktree and drafts your pending review on GitHub; submits nothing.',
     prompt: `/${pluginName()}:engineer review ${pr.number} --repo ${repo} --draft`
   }),
-  moment: (pr) => `${pr.headOid.slice(0, 7)}:${newestOwed(pr)?.at ?? ''}`,
+  moment: (pr) => `${headOf(pr)}:${newestOwed(pr)?.at ?? ''}`,
   note: (owed, read) =>
     owed.length
       ? `${countOf(owed.length, 'pull request')} to review: ${list(owed)}`
@@ -73,6 +84,8 @@ const REVIEWS: Lane = {
 const REPLIES: Lane = {
   prefix: 'replies',
   mine: true,
+  checks: false,
+  estimate: '45m',
   owes: (pr) => (pr.owed.length ? `${countOf(pr.owed.length, 'comment')} waiting on you` : null),
   text: (repo, pr, reason) => ({
     title: `Answer the review on #${pr.number}: ${pr.title}`,
@@ -89,6 +102,28 @@ const REPLIES: Lane = {
       : `nothing waiting on you in your ${countOf(read, 'open pull request')}`
 };
 
+const failingNames = (pr: SweepPr): string => (pr.failingChecks ?? []).map(({ name }) => name).join(', ');
+
+const CI: Lane = {
+  prefix: 'ci',
+  mine: true,
+  checks: true,
+  estimate: '30m',
+  owes: (pr) => (pr.failingChecks?.length ? `${pr.failingChecks.length} failing: ${failingNames(pr)}` : null),
+  text: (repo, pr, reason) => ({
+    title: `CI failing on #${pr.number}: ${pr.title}`,
+    trigger: reason,
+    detail: `Your pull request ${repo}#${pr.number} has checks failing on its latest push.`,
+    reach: 'Reads the failing logs and fixes the branch; pushes nothing without you.',
+    prompt: `/${pluginName()}:engineer fix the failing CI on ${repo}#${pr.number} (${pr.url}). The checks failing are ${failingNames(pr)}. Read their logs, find the root cause, fix it on the PR's branch, and show me the fix before anything is pushed.`
+  }),
+  moment: headOf,
+  note: (owed, read) =>
+    owed.length
+      ? `${countOf(owed.length, 'pull request')} of yours failing CI: ${list(owed)}`
+      : `nothing failing CI in your ${countOf(read, 'open pull request')}`
+};
+
 // Every card of one repo starts with this, so a repo GitHub didn't answer for keeps its cards.
 const repoSource = (lane: Lane, repo: string): string => `${lane.prefix}:${repo}#`;
 
@@ -100,7 +135,7 @@ const cardOf = (lane: Lane, repo: string, pr: SweepPr, reason: string): Proposal
     trigger: truncate(text.trigger, LIMITS.trigger),
     source: `${repoSource(lane, repo)}${pr.number}@${lane.moment(pr)}`,
     quote: '',
-    estimate: '45m',
+    estimate: lane.estimate,
     due: '',
     folder: FOLDERS.HOME
   };
@@ -115,7 +150,7 @@ interface RepoRead {
 }
 
 const readRepo = async (reads: PrReads, lane: Lane, repo: string, login: string): Promise<RepoRead> => {
-  const sweep = await reads.sweep(repo, login, !lane.mine).catch(() => null);
+  const sweep = await reads.sweep(repo, login, lane).catch(() => null);
   if (sweep === null) {
     return { repo, cards: [], owed: [], prs: 0, read: false };
   }
@@ -129,7 +164,8 @@ const readRepo = async (reads: PrReads, lane: Lane, repo: string, login: string)
     cards: owed.map(({ pr, reason }) => cardOf(lane, repo, pr, reason)),
     owed: owed.map(({ pr }) => pr.number),
     prs: prs.length,
-    read: true
+    // Checks GitHub wouldn't give are never read as passing: the repo's waiting cards stay.
+    read: !lane.checks || prs.every((pr) => pr.failingChecks !== null)
   };
 };
 
@@ -165,3 +201,6 @@ export const checkPrReviews = (reads: PrReads = GITHUB): Promise<CheckResult> =>
 
 /** A card for each of the operator's pull requests, not a draft, with review comments to answer; Start answers them. */
 export const checkPrReplies = (reads: PrReads = GITHUB): Promise<CheckResult> => checkLane(REPLIES, reads);
+
+/** A card for each of the operator's pull requests, not a draft, whose checks fail; Start finds the cause and fixes it. */
+export const checkCi = (reads: PrReads = GITHUB): Promise<CheckResult> => checkLane(CI, reads);

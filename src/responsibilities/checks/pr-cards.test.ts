@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Owed, Sweep, SweepPr } from '@/github/sweep';
 import { EMPTY_LEDGER } from '@/proposals/ledger';
 import { decide, settleLane } from '@/proposals/rules';
-import { checkPrReplies, checkPrReviews, type PrReads } from './pr-cards';
+import { checkCi, checkPrReplies, checkPrReviews, type PrReads } from './pr-cards';
 import { settles, type CheckResult } from './run';
 
 const owedAt = (at: string, who = 'ace'): Owed => ({
@@ -138,13 +138,44 @@ describe('the PR replies check', () => {
     expect(found.note).toBe('1 pull request of yours with comments to answer: #20');
   });
 
-  test('asks the sweep for teammate pull requests only when reviewing', async () => {
-    const asked: boolean[] = [];
+  test('each check reads only the pull requests it needs, and only CI reads their checks', async () => {
+    const asked: string[] = [];
     const reads = readsOf({
-      sweep: async (repo, _login, everyTeammate) => (asked.push(everyTeammate), sweepOf(repo, []))
+      sweep: async (repo, _login, { mine, checks }) => (asked.push(`${mine ? 'mine' : 'theirs'}${checks ? '+checks' : ''}`), sweepOf(repo, []))
     });
     await checkPrReplies(reads);
     await checkPrReviews(reads);
-    expect(asked).toEqual([false, false, true, true]);
+    await checkCi(reads);
+    expect(asked).toEqual(['mine', 'mine', 'theirs', 'theirs', 'mine+checks', 'mine+checks']);
+  });
+});
+
+describe('the CI check', () => {
+  const failing = [{ name: 'build', link: 'https://ci.example/1' }];
+  const own = (number: number, fields: Partial<SweepPr> = {}) => pr(number, { mine: true, author: 'ada', ...fields });
+  const ownPrs = (repo: string): readonly SweepPr[] =>
+    repo === 'acme/web' ? [own(12, { failingChecks: failing }), own(13), own(14, { draft: true, failingChecks: failing })] : [own(7)];
+  const ciReads = (overrides: Partial<PrReads> = {}) => readsOf({ sweep: async (repo) => sweepOf(repo, ownPrs(repo)), ...overrides });
+
+  test("posts a card for each of the operator's pull requests that fails, keyed by its head, and none for a draft", async () => {
+    const found = await checkCi(ciReads());
+    expect(found.post.map(({ source }) => source)).toEqual(['ci:acme/web#12@abcdef1']);
+    expect(found.post[0]).toMatchObject({ trigger: '1 failing: build', estimate: '30m' });
+    expect(found.post[0]?.prompt).toContain('fix the failing CI on acme/web#12');
+    expect(found.note).toBe('1 pull request of yours failing CI: #12');
+  });
+
+  test("checks GitHub wouldn't give are never read as passing: that repo's cards wait, the others settle", async () => {
+    const found = await checkCi(
+      ciReads({ sweep: async (repo) => sweepOf(repo, repo === 'acme/api' ? [own(7, { failingChecks: null })] : ownPrs(repo)) })
+    );
+    expect(settles(found, 'ci:acme/api#7@abcdef7'), 'the unread repo keeps its card').toBe(false);
+    expect(settles(found, 'ci:acme/web#13@abcdef1'), 'a PR passing again in a repo it read').toBe(true);
+    expect(found.note).toBe("1 pull request of yours failing CI: #12; couldn't read acme/api");
+  });
+
+  test('every read refused leaves every card waiting', async () => {
+    const found = await checkCi(ciReads({ sweep: async (repo) => sweepOf(repo, [own(7, { failingChecks: null })]) }));
+    expect(found).toMatchObject({ looked: false, post: [] });
   });
 });

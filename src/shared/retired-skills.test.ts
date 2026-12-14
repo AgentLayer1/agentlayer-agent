@@ -34,6 +34,10 @@ describe('migrateGrant', () => {
   test('nothing is retired until a release retires it', () => {
     expect(migrateGrant('Skill(acme:daily-brief)', 'acme')).toBeNull();
   });
+
+  test("the commands tool takes over the grant tool's place in a home's permissions", () => {
+    expect(migrateGrant('mcp__plugin_acme_agent__responsibility_grant', 'acme')).toEqual(['mcp__plugin_acme_agent__responsibility_commands']);
+  });
 });
 
 describe('migrateGrants', () => {

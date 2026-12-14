@@ -84,6 +84,11 @@ describe('validate', () => {
     expect(errorsOf({ ...ACTIVE, writes: refused }).filter((error) => error.includes('rewrite the home'))).toHaveLength(refused.length);
   });
 
+  test('a run never starts agents of its own, so Agent is refused in its tools', () => {
+    expect(errorsOf({ ...ACTIVE, tools: ['Read', 'Agent'] })).toEqual(["tools: a run never starts agents of its own, so Agent isn't one"]);
+    expect(errorsOf({ ...ACTIVE, tools: ['Read', 'Skill'] })).toEqual([]);
+  });
+
   test('covers names only what sync hands over, and replaces names another job', () => {
     const loaded = validate('my-brief', { ...ACTIVE, covers: ['briefing-morning'], replaces: 'morning-brief' }, BODY, []);
     expect(loaded.kind === 'valid' ? [loaded.agreement.covers, loaded.agreement.replaces, loaded.agreement.settings] : null).toEqual([

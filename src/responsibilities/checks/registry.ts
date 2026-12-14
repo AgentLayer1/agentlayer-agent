@@ -5,7 +5,7 @@ import type { Check } from './run';
  * runs, so reading a job's file never loads a check's reach (the network, GitHub, git).
  */
 export const CHECKS = {
-  ci: () => import('./ci').then(({ checkCi }) => checkCi()),
+  ci: () => import('./pr-cards').then(({ checkCi }) => checkCi()),
   'pr-replies': () => import('./pr-cards').then(({ checkPrReplies }) => checkPrReplies()),
   'pr-reviews': () => import('./pr-cards').then(({ checkPrReviews }) => checkPrReviews()),
   'sync-due': () => import('./sync-due').then(({ checkSyncDue }) => checkSyncDue()),

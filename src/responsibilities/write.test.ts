@@ -98,12 +98,12 @@ describe('writeHome', () => {
     expect(readFileSync(join(roots.home, 'my-prs.md'), 'utf-8')).toBe(before);
   });
 
-  test('commands change only through responsibility_grant; a hand-written list keeps working', () => {
+  test('commands change only through responsibility_commands; a hand-written list keeps working', () => {
     const roots = rootsFor('commands');
     writeHome(roots, 'my-prs', { set: NEW_JOB, body: 'Run the sweep.' }, NOW);
     expect(writeHome(roots, 'my-prs', { set: { commands: ['bun'] } }, NOW)).toEqual({
       ok: false,
-      errors: ['commands: changed only through responsibility_grant, which asks the operator']
+      errors: ['commands: changed only through responsibility_commands, which asks the operator']
     });
     expect(writeHome(roots, 'my-prs', { unset: ['commands'] }, NOW).ok).toBe(false);
     expect(writeHome(roots, 'my-prs', { commands: ['pnpm test'] }, NOW).ok).toBe(true);

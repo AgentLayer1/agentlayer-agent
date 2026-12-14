@@ -1,7 +1,7 @@
 ---
 name: responsibilities
 description: Ongoing jobs the heartbeat runs on its own. Take one on (interview, hand-run pilot), suggest some from the home's work, or review what runs. Triggers on "take this on", "keep an eye on", "what could you take on", "what are you keeping an eye on", "pause everything", "About the <name> responsibility:". A one-off is a task.
-allowed-tools: AskUserQuestion, Read, Grep, Glob, mcp__plugin_agentlayer_agent__responsibility_status, mcp__plugin_agentlayer_agent__responsibility_clear, mcp__plugin_agentlayer_agent__responsibility_write, mcp__plugin_agentlayer_agent__responsibility_grant, mcp__plugin_agentlayer_agent__task_query, mcp__plugin_agentlayer_agent__task_get
+allowed-tools: AskUserQuestion, Read, Grep, Glob, mcp__plugin_agentlayer_agent__responsibility_status, mcp__plugin_agentlayer_agent__responsibility_clear, mcp__plugin_agentlayer_agent__responsibility_write, mcp__plugin_agentlayer_agent__responsibility_commands, mcp__plugin_agentlayer_agent__task_query, mcp__plugin_agentlayer_agent__task_get
 ---
 
 # Responsibilities
@@ -25,6 +25,6 @@ A responsibility is an outcome the agent owns over time ("every PR review commen
 ## Rules every mode keeps
 
 - **Look for overlap first.** `responsibility_status` lists every job and what it owns; change one that covers the ask instead of adding a second.
-- **Commands only through `responsibility_grant`,** after saying what each one lets the job do alone. It asks the operator; never work around a no.
+- **Commands only through `responsibility_commands`,** after saying what each one lets the job do alone. It asks the operator; never work around a no.
 - **Nothing runs unattended untried.** A new job is saved as `pilot` only after a hand-run and an empty case in this session; its first unattended run reaches the operator whatever it found.
 - **Say it in the operator's words**: what it owns and when they'll hear from it, never the file's keys.

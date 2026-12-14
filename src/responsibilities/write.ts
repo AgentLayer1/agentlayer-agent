@@ -114,7 +114,7 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
   }
   const asked = ASKED_KEYS.filter((key) => Object.hasOwn(change.set ?? {}, key) || (change.unset ?? []).includes(key));
   if (asked.length > 0) {
-    return { ok: false, errors: asked.map((key) => `${key}: changed only through responsibility_grant, which asks the operator`) };
+    return { ok: false, errors: asked.map((key) => `${key}: changed only through responsibility_commands, which asks the operator`) };
   }
   const { files, warnings } = layerFiles(roots, name);
   const shipped = shippedProblem(name, files, change);

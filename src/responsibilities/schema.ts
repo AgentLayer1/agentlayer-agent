@@ -364,6 +364,8 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     !model || oneOf(MODELS, model) ? '' : `model: one of ${MODELS.join(', ')}`,
     ...notify.filter((adapter) => !oneOf(NOTIFY_ADAPTERS, adapter)).map((adapter) => `notify: "${adapter}" isn't one of ${NOTIFY_ADAPTERS.join(', ')}`),
     ...covers.filter((cover) => !isCover(cover)).map((cover) => `covers: "${cover}" isn't one of ${Object.values(COVER).join(', ')}`),
+    // A run's answer is its end, so an agent it left running in the background would be cut off unrecorded.
+    list(fields, 'tools').includes('Agent') ? 'tools: a run never starts agents of its own, so Agent isn\'t one' : '',
     replaces && (!NAME_PATTERN.test(replaces) || replaces === name) ? 'replaces: the name of the shipped job this one stands in for' : '',
     staleAfter === null ? 'stale-after: a duration like 3d, 12h or 90m' : '',
     timeout === null ? 'timeout: a duration like 15m or 1h' : '',

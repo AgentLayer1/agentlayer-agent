@@ -37,7 +37,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'responsibility_write',
     description:
-      "Create or change a responsibility in the home's own file (extensions/responsibilities/<name>.md). Set keys of its agreement (title, owns, status, schedule, schedule-text, on (event kinds or `prefix.*` patterns, which can stand in for schedule), review, until, engage, notify, tools, done-when, context, model, stale-after, runs-per-day, max-items-per-run, timeout) or its settings (any other flat key, like repos), unset keys, or replace its instructions. The change is merged with the plugin's and team plugins' layers and validated first; an invalid result, or a status move the lifecycle doesn't allow (proposed → pilot → active; paused, retired), is refused whole. Never its commands: that is responsibility_grant, which asks the operator. `short` hands off a short job that starts active and ends within 14 days.",
+      "Create or change a responsibility in the home's own file (extensions/responsibilities/<name>.md). Set keys of its agreement (title, owns, status, schedule, schedule-text, on (event kinds or `prefix.*` patterns, which can stand in for schedule), review, until, engage, notify, tools, done-when, context, model, stale-after, runs-per-day, max-items-per-run, timeout) or its settings (any other flat key, like repos), unset keys, or replace its instructions. The change is merged with the plugin's and team plugins' layers and validated first; an invalid result, or a status move the lifecycle doesn't allow (proposed → pilot → active; paused, retired), is refused whole. Never its commands: that is responsibility_commands, which asks the operator. `short` hands off a short job that starts active and ends within 14 days.",
     inputSchema: {
       name: NAME,
       set: z.record(z.string(), z.union([SCALAR, z.array(SCALAR)])).default({}).describe('Keys to set, as flat values.'),
@@ -64,7 +64,7 @@ export const tools: ToolDef[] = [
     }
   }),
   defineTool({
-    name: 'responsibility_grant',
+    name: 'responsibility_commands',
     description:
       "Set the shell commands one responsibility's runs may use, by prefix, in the home's file. The list given replaces the home's; an empty one removes them all. Runs only behind the operator's approval, since a command runs with nobody watching.",
     askOnly: true,

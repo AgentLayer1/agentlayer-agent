@@ -179,7 +179,7 @@ Baseline `permissions.ask` — **always written** (unioned with whatever the ope
   "mcp__plugin_agentlayer_agent__github_pr_update_branch",
   "mcp__plugin_agentlayer_agent__install_dependencies",
   "mcp__plugin_agentlayer_agent__media_fetch",
-  "mcp__plugin_agentlayer_agent__responsibility_grant",
+  "mcp__plugin_agentlayer_agent__responsibility_commands",
   "mcp__plugin_agentlayer_agent__seed_import"
 ]
 ```
@@ -193,7 +193,7 @@ The list is deliberately short. Every entry is an action that publishes somethin
 `github_pr_create` and `github_pr_update_branch` follow the same rule: no pack walk grants them, so opening a pull request or merging its base into the operator's own branch always waits for the operator. It also takes over from `Bash(gh pr create *)`, which never fires in a home with the GitHub pack, since the pack denies `gh` in the shell; the Bash entry stays for homes without the pack.
 `media_fetch` publishes nothing; it sends a downloader to a link the model chose, outside the sandbox, so the operator sees each link before it goes, though only YouTube's extractors run.
 `install_dependencies` publishes nothing either; it runs a checkout's install scripts, which may be a teammate's, with the network on, so the operator sees each install a session starts, though a sandbox keeps them to the checkout on macOS. `setup_worktree`'s bootstrap installs a new worktree the same sandboxed way without a prompt.
-`responsibility_grant` publishes nothing either; it sets the shell commands one responsibility runs on its own, so the operator approves each list as it's given.
+`responsibility_commands` publishes nothing either; it sets the shell commands one responsibility runs on its own, so the operator approves each list as it's given.
 
 `seed_import` is the other entry that doesn't publish anything — it's here because it overwrites identity files (SOUL.md, IDENTITY.md) and merges permission grants and MCP server registrations into this home from a foreign bundle. A confirm per call is the right cost for that; its read-only siblings `seed_scan`/`seed_export` stay in `allow`.
 

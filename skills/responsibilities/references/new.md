@@ -33,4 +33,4 @@ Show the operator both runs and the agreement in their words, then end on AskUse
 
 ## 5. Save
 
-`responsibility_write` with the agreement and the body, `status: pilot`, and `session` set to this session's id; then, when it runs commands, `responsibility_grant` with its `commands`, which asks the operator. A short job instead: `short: true`, `status: active`, `until` within 14 days. Then tell them, in one line, when it first runs and that its first unattended run will reach them whatever it finds. A job that runs a model runs only while a Claude Code tab runs `/heartbeat`; on another host, say its runs wait for one.
+`responsibility_write` with the agreement and the body, `status: pilot`, and `session` set to this session's id; then, when it runs commands, `responsibility_commands` with its `commands`, which asks the operator. A short job instead: `short: true`, `status: active`, `until` within 14 days. Then tell them, in one line, when it first runs and that its first unattended run will reach them whatever it finds. A job that runs a model runs only while a Claude Code tab runs `/heartbeat`; on another host, say its runs wait for one.

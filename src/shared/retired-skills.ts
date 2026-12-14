@@ -9,7 +9,7 @@ export const RETIRED_SKILLS: Readonly<Record<string, string>> = { tax: 'finances
 /**
  * MCP tools a release renamed, by old name, with the tool that replaced each.
  */
-export const RETIRED_TOOLS: Readonly<Record<string, string>> = {};
+export const RETIRED_TOOLS: Readonly<Record<string, string>> = { responsibility_grant: 'responsibility_commands' };
 
 /** Retired names by old name, each with what replaced it. */
 export interface RetiredNames {
