@@ -34,7 +34,7 @@ export const installProfile = ({ checkout, scratch, extraWritable = [], home = h
     '(allow file-read* (regex #"/\\.env\\.example$"))',
     // A package can ship a .env (dotenv-cli does): installing it is no secret. Seatbelt matches the real path, so the
     // checkout's own .env linked in here is still refused.
-    `(allow file-read* file-write* (require-all (require-any ${[checkout, ...extraWritable].map(subpath).join(' ')}) (require-not ${subpath(join(checkout, '.git'))}) ${regex(PACKAGE_ENV)}))`,
+    `(allow file-read* file-write* (require-all (require-any ${[checkout, ...extraWritable].map(subpath).join(' ')}) ${regex(PACKAGE_ENV)}))`,
     '',
     '(allow system-socket (socket-domain AF_UNIX))',
     ...[checkout, scratch].flatMap((path) => [

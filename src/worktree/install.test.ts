@@ -38,9 +38,9 @@ describe('the install profile', () => {
     expect(profile, 'no write by file name alone, anywhere on disk').not.toMatch(/\(allow [^\n]*file-write\* \(regex/);
   });
 
-  test("opens a package's own .env inside the checkout and the stores only, never the checkout's .git", () => {
+  test("opens a package's own .env inside the checkout and the stores only", () => {
     expect(profile).toContain(
-      '(allow file-read* file-write* (require-all (require-any (subpath "/repo") (subpath "/store")) (require-not (subpath "/repo/.git")) (regex #"/node_modules/'
+      '(allow file-read* file-write* (require-all (require-any (subpath "/repo") (subpath "/store")) (regex #"/node_modules/'
     );
   });
 
