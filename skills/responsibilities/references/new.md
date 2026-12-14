@@ -18,7 +18,7 @@ One session, open until the operator approves. Nothing is saved until step 5.
 - **What it reads** (`tools`): the fewest that do the job. Its host tools may only read; it writes only its reports, scratch, and paths named in `writes`.
 - **Commands** it runs, by prefix (a repo's test command; a plugin script written with the plugin-root token exactly as the shipped `pr-replies.md`'s `commands` write it, which each load expands, never the path itself, which moves with every plugin update).
 - **Settings** it reads as plain keys (`repos: [acme/web]`, a project slug), **done-when** (how a run knows it's finished), and a **review date** (a month out is a good default).
-- **Grants**, only for an outward action the job can't do without (a commit in its own worktree, a drafted GitHub review): ask each one alone, saying what it lets the job do unattended, and apply it with `responsibility_grant` after the operator's yes.
+- **Grants**, only for an outward action the job can't do without (a commit on the PR's branch, in a worktree it made or the operator's own checkout while that is clean and level with origin; a drafted GitHub review): ask each one alone, saying what it lets the job do unattended, and apply it with `responsibility_grant` after the operator's yes.
 
 For shape, read a shipped pair: `<plugin root>/responsibilities/pr-replies.md` and `pr-reviews.md`. They show settings for repos, grants as concrete capabilities, `waiting` for a thing outside versus `needs-you` for a decision, a playbook doing the deep work through its own subagents, and a cap on items per run.
 

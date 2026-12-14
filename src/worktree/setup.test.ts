@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { listWorktrees, removeWorktree, setupWorktree, type WorktreeStatus } from './setup';
@@ -240,6 +240,20 @@ describe('setupWorktree', () => {
   test("without existing, a name a teammate's origin branch already uses still starts the operator's own new branch", async () => {
     const result = await setupWorktree({ repoPath: join(root, 'repo'), branch: 'ada-patch-1', slug: 'mine' });
     expect(result.branch).toBe('test/ada-patch-1');
+  });
+
+  test('a branch already checked out is handed back while clean and level with origin, and left alone once it isn’t', async () => {
+    const repo = join(root, 'repo');
+    const checkout = join(root, 'repo-pr-36');
+    const run = (args: string[]) => execFileSync('git', args, { cwd: checkout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    const again = await setupWorktree({ repoPath: repo, branch: 'ada-patch-1', existing: true, slug: 'pr-36-again' });
+    expect(realpathSync(again.worktreePath)).toBe(realpathSync(checkout));
+    expect(again.reused).toBe(true);
+    expect(existsSync(join(root, 'repo-pr-36-again')), 'no second checkout').toBe(false);
+    writeFileSync(join(checkout, 'README.md'), '# Mid-edit\n');
+    await expect(setupWorktree({ repoPath: repo, branch: 'ada-patch-1', existing: true })).rejects.toThrow(/with uncommitted changes/);
+    run(['commit', '-qam', 'Local work']);
+    await expect(setupWorktree({ repoPath: repo, branch: 'ada-patch-1', existing: true })).rejects.toThrow(/not level with origin/);
   });
 
   test('an extra install path outside the worktree is refused before anything is made', async () => {

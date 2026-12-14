@@ -121,7 +121,7 @@ export const briefOf = (
     `- Tools: ${list(agreement.tools)}`,
     `- Shell commands, by prefix: ${list(agreement.commands)}`,
     `- Granted: ${agreement.grants.length ? agreement.grants.join(', ') : 'nothing outward'}`,
-    `- Write only under reports/responsibilities/, ${agreement.writes.length ? `${agreement.writes.join(', ')}, ` : ''}inside worktrees you create with setup_worktree${state.worktrees?.length ? ` or your earlier runs made (${state.worktrees.join(', ')})` : ''}, and in your scratch folder ${scratchOf(agreement.name)}, which stands in for any \`mktemp -d\` a playbook asks for. Any other checkout is the operator's: read it, never write it.`,
+    `- Write only under reports/responsibilities/, ${agreement.writes.length ? `${agreement.writes.join(', ')}, ` : ''}inside worktrees setup_worktree hands you (one it makes, or the operator's own checkout of a branch it hands back as reused while that is clean and level with origin)${state.worktrees?.length ? ` or your earlier runs made (${state.worktrees.join(', ')})` : ''}, and in your scratch folder ${scratchOf(agreement.name)}, which stands in for any \`mktemp -d\` a playbook asks for. Any other checkout is the operator's: read it, never write it.`,
     ...(agreement.maxItemsPerRun ? [`- At most ${agreement.maxItemsPerRun} items this run; leave the rest for the next one.`] : []),
     ...(settings.length ? ['', '## Settings', ...settings] : []),
     '',

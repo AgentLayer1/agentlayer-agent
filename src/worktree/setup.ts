@@ -87,6 +87,8 @@ export interface SetupWorktreeResult {
   built: boolean;
   extraInstalled: string[];
   steps: StepResult[];
+  /** Set when the branch was already checked out there and that checkout was handed back: never this call's to remove. */
+  reused?: true;
 }
 
 /** True for env files to carry over: `.env` and any `.env.*` (including `.env.example`). */
@@ -229,6 +231,16 @@ const installAndBuild = async (
   return { packageManager, built, steps };
 };
 
+/** The checkout that has `branch` checked out, from a `worktree list --porcelain`; null when none does. */
+const checkoutOf = (listing: string, branch: string): string | null =>
+  listing
+    .split('\n\n')
+    .map((block) => block.split('\n'))
+    .find((lines) => lines.includes(`branch refs/heads/${branch}`))
+    ?.find((line) => line.startsWith('worktree '))
+    ?.slice('worktree '.length)
+    .trim() ?? null;
+
 export const setupWorktree = async ({
   repoPath,
   branch,
@@ -268,6 +280,32 @@ export const setupWorktree = async ({
   const onlyOnOrigin = existing === true && !localBranchExists(mainCheckout, branch) && refExists(mainCheckout, `refs/remotes/origin/${branch}`);
   if (existing === true && !onlyOnOrigin && !localBranchExists(mainCheckout, branch)) {
     throw new Error(`No branch named ${branch} here or on origin; fetch it first (github_fast_forward), or drop \`existing\` to start a new one.`);
+  }
+  // A branch already checked out can't be checked out again. Its checkout is handed back while there's nothing in it to
+  // lose and nothing to reconcile (clean, and level with origin), so work on the branch lands where its owner pushes from;
+  // otherwise someone is mid-change there, and it's left as it is.
+  const checkedOut = existing === true ? checkoutOf(listing, branch) : null;
+  if (checkedOut) {
+    const dirty = git(checkedOut, ['status', '--porcelain']) !== '';
+    const level = refExists(checkedOut, `origin/${branch}`) && git(checkedOut, ['rev-parse', 'HEAD']) === git(checkedOut, ['rev-parse', `origin/${branch}`]);
+    if (dirty || !level) {
+      throw new Error(
+        `${branch} is already checked out at ${checkedOut}, ${dirty ? 'with uncommitted changes' : 'not level with origin'}; it was left as it is.`
+      );
+    }
+    return {
+      worktreePath: checkedOut,
+      branch,
+      branchExists: true,
+      baseBranch: branch,
+      sourceCheckout: mainCheckout,
+      copied: [],
+      packageManager: null,
+      built: false,
+      extraInstalled: [],
+      steps: [{ step: 'reuse', ok: true, output: `${branch} was already checked out here, clean and level with origin` }],
+      reused: true
+    };
   }
   const namespace = branchNamespace(mainCheckout);
   const finalBranch =
