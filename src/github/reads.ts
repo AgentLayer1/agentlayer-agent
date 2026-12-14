@@ -30,6 +30,7 @@ import {
   CommitStatusSchema,
   jobChecks,
   refusesCheckRuns,
+  reportsNoChecks,
   statusChecks
 } from '@/github/checks';
 import { callSignal } from '@/shared/call-signal';
@@ -657,8 +658,8 @@ export interface PrChecks {
 }
 
 /**
- * A pull request's checks, read another way when the token can't read check runs. Throws as `gh` does otherwise, a PR
- * with no checks included.
+ * A pull request's checks, read another way when the token can't read check runs. A PR with no checks has none, whichever
+ * way they're read; any other failure throws as `gh` does.
  */
 export const prChecks = (target: string, number: number): Promise<PrChecks> =>
   // A fine-grained token is never given check runs, so it goes the other way without a refused call first; a `gh`
@@ -668,6 +669,9 @@ export const prChecks = (target: string, number: number): Promise<PrChecks> =>
     : runGh(target, ['pr', 'checks', String(number), '-R', target, '--json', PR_CHECKS_FIELDS], { allowNonZero: true }).then(
     (stdout) => ({ checks: z.array(CheckRowSchema).parse(JSON.parse(stdout)), note: '' }),
     (error: unknown) => {
+      if (error instanceof Error && reportsNoChecks(error.message)) {
+        return { checks: [], note: '' };
+      }
       if (!(error instanceof Error) || !refusesCheckRuns(error.message)) {
         throw error;
       }

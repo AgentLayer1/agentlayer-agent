@@ -475,23 +475,15 @@ const operatorLogin = (given: string | undefined): string => {
   return raw;
 };
 
-/**
- * Everything on one repo waiting on the operator, read and classified: what `github_sweep` returns before it is
- * reduced to counts or wrapped as untrusted text.
- */
+const NONE: PrChecks = { checks: [], note: '' };
+
 /**
  * The sweep with each of the operator's own PRs' failing checks; a teammate's red build is theirs to fix.
  */
-// `gh pr checks` fails this way on a PR with no checks at all, which has none failing; any other failure is a read that
-// didn't happen.
-const NO_CHECKS = /no checks reported/i;
-
 export const withFailingChecks = async (sweep: Sweep, read: (number: number) => Promise<PrChecks>): Promise<Sweep> => {
   const checked = await Promise.all(
     sweep.prs.map(async (pr) => {
-      const checks = pr.mine
-        ? await read(pr.number).catch((error: unknown) => (NO_CHECKS.test(String(error)) ? { checks: [], note: '' } : null))
-        : { checks: [], note: '' };
+      const checks = pr.mine ? await read(pr.number).catch(() => null) : NONE;
       const failingChecks = checks
         ? checks.checks.filter(({ bucket }) => bucket === 'fail').map(({ name, link }) => ({ name, link }))
         : null;
@@ -501,6 +493,10 @@ export const withFailingChecks = async (sweep: Sweep, read: (number: number) => 
   return { ...sweep, prs: checked.map(({ pr }) => pr), checksNote: checked.find(({ note }) => note)?.note ?? '' };
 };
 
+/**
+ * Everything on one repo waiting on the operator, read and classified: what `github_sweep` returns before it is
+ * reduced to counts or wrapped as untrusted text.
+ */
 export const sweepRepo = async ({
   repo,
   login,
@@ -515,7 +511,7 @@ export const sweepRepo = async ({
   since?: string;
   windowDays?: number;
   everyTeammate?: boolean;
-  /** Only pull requests, and only the operator's own (`mine`) or only their teammates' (`theirs`): no issues. */
+  /** Only pull requests that aren't drafts, and only the operator's own (`mine`) or their teammates' (`theirs`): no issues. */
   prs?: 'mine' | 'theirs';
   /** Read the failing checks on the operator's own pull requests (default true). */
   checks?: boolean;
@@ -524,20 +520,19 @@ export const sweepRepo = async ({
   const user = operatorLogin(login);
   const from = sinceOf(since);
   const after = daysAgoDate(windowDays ?? 21);
-  const queries = [
-    ...(prs !== 'theirs' ? [`is:pr is:open author:${user}`] : []),
-    ...(prs !== 'mine'
-      ? [`is:pr is:open review-requested:${user}`, `is:pr is:open involves:${user} -author:${user} updated:>=${after}`]
-      : []),
-    ...(prs === undefined
-      ? [
-          `is:issue is:open assignee:${user}`,
-          `is:issue is:open author:${user}`,
-          `is:issue is:open involves:${user} -author:${user} -assignee:${user} updated:>=${after}`
-        ]
-      : []),
-    ...(everyTeammate && prs !== 'mine' ? [`is:pr is:open -is:draft -author:${user}`] : [])
+  const open = prs ? 'is:pr is:open -is:draft' : 'is:pr is:open';
+  const mine = [`${open} author:${user}`];
+  const theirs = [
+    `${open} review-requested:${user}`,
+    `${open} involves:${user} -author:${user} updated:>=${after}`,
+    ...(everyTeammate ? [`is:pr is:open -is:draft -author:${user}`] : [])
   ];
+  const issues = [
+    `is:issue is:open assignee:${user}`,
+    `is:issue is:open author:${user}`,
+    `is:issue is:open involves:${user} -author:${user} -assignee:${user} updated:>=${after}`
+  ];
+  const queries = prs === 'mine' ? mine : prs === 'theirs' ? theirs : [...mine, ...theirs, ...issues];
   const results = await Promise.all(queries.map(async (query) => ({ query, ...(await search(target, query)) })));
   const nodes = results.flatMap((result) => result.nodes);
   const sweep = classify({

@@ -33,7 +33,7 @@ export const tools: ToolDef[] = [
         .boolean()
         .optional()
         .describe(
-          "Check out this exact, existing branch (a pull request's head), here or only on origin, instead of starting a namespaced new one. Fails when no such branch exists."
+          "Check out this exact, existing branch (a pull request's head), here or only on origin, instead of starting a namespaced new one. A local copy that only trails origin is brought level first; one that went its own way, like a checkout already holding the branch that isn't clean and level with origin, is left as it is and the call fails. Fails when no such branch exists."
         ),
       baseBranch: z
         .string()

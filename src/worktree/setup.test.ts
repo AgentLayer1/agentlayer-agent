@@ -237,6 +237,35 @@ describe('setupWorktree', () => {
     expect(run(result.worktreePath, ['rev-parse', '--abbrev-ref', '@{upstream}'])).toBe('origin/ada-patch-1');
   });
 
+  test('a local copy nothing has checked out is brought level when only behind origin, and left alone when it went its own way', async () => {
+    const repo = join(root, 'repo');
+    const web = join(root, 'web');
+    const run = (cwd: string, args: string[]) =>
+      execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+    run(repo, ['branch', 'ada-behind', 'origin/ada-patch-1']);
+    run(web, ['switch', '-q', '-c', 'ada-behind']);
+    writeFileSync(join(web, 'NOTES.md'), 'pushed from elsewhere\n');
+    run(web, ['add', '.']);
+    run(web, ['commit', '-qm', 'Pushed from elsewhere']);
+    run(web, ['push', '-q', 'origin', 'ada-behind']);
+    run(repo, ['fetch', '-q', 'origin']);
+    const level = await setupWorktree({ repoPath: repo, branch: 'ada-behind', existing: true, slug: 'behind' });
+    expect(run(level.worktreePath, ['rev-parse', 'HEAD'])).toBe(run(web, ['rev-parse', 'HEAD']));
+
+    run(repo, ['branch', 'ada-apart', 'origin/ada-patch-1']);
+    run(repo, ['branch', '-q', '--set-upstream-to=origin/ada-patch-1', 'ada-apart']);
+    const local = run(repo, ['commit-tree', '-p', 'ada-apart', '-m', 'Local only', `${run(repo, ['rev-parse', 'ada-apart'])}^{tree}`]);
+    run(repo, ['branch', '-f', 'ada-apart', local]);
+    run(web, ['switch', '-q', '-c', 'ada-apart', 'origin/ada-patch-1']);
+    writeFileSync(join(web, 'OTHER.md'), 'theirs\n');
+    run(web, ['add', '.']);
+    run(web, ['commit', '-qm', 'Theirs']);
+    run(web, ['push', '-q', 'origin', 'ada-apart']);
+    run(repo, ['fetch', '-q', 'origin']);
+    await expect(setupWorktree({ repoPath: repo, branch: 'ada-apart', existing: true, slug: 'apart' })).rejects.toThrow(/left as it is/);
+    expect(run(repo, ['rev-parse', 'ada-apart']), 'the local commit is untouched').toBe(local);
+  });
+
   test("without existing, a name a teammate's origin branch already uses still starts the operator's own new branch", async () => {
     const result = await setupWorktree({ repoPath: join(root, 'repo'), branch: 'ada-patch-1', slug: 'mine' });
     expect(result.branch).toBe('test/ada-patch-1');

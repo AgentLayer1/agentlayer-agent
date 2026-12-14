@@ -84,6 +84,16 @@ describe('validate', () => {
     expect(errorsOf({ ...ACTIVE, writes: refused }).filter((error) => error.includes('rewrite the home'))).toHaveLength(refused.length);
   });
 
+  test('a job that runs a model is capped at 4 runs a day unless it says otherwise; one that posts from code only by its schedule', () => {
+    const runsOf = (fields: Fields): number | null => {
+      const loaded = validate(fields.handler === 'check' ? 'ci' : 'my-prs', fields, BODY, []);
+      return loaded.kind === 'valid' ? loaded.agreement.runsPerDay : null;
+    };
+    expect(runsOf(ACTIVE)).toBe(4);
+    expect(runsOf({ ...ACTIVE, handler: 'check', schedule: 'every 3h' })).toBe(96);
+    expect(runsOf({ ...ACTIVE, handler: 'check', schedule: 'every 3h', 'runs-per-day': 2 })).toBe(2);
+  });
+
   test('a run never starts agents of its own, so Agent is refused in its tools', () => {
     expect(errorsOf({ ...ACTIVE, tools: ['Read', 'Agent'] })).toEqual(["tools: a run never starts agents of its own, so Agent isn't one"]);
     expect(errorsOf({ ...ACTIVE, tools: ['Read', 'Skill'] })).toEqual([]);

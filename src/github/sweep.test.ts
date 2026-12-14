@@ -350,10 +350,8 @@ describe('failing checks', () => {
     expect(checked.checksNote).toBe('read another way');
   });
 
-  test("a PR with no checks has none failing; one whose checks can't be read is never read as passing", async () => {
-    const readWith = (error: string) => withFailingChecks(run([pr({ number: 7 })]), () => Promise.reject(new Error(error)));
-    expect((await readWith("no checks reported on the 'ada/x' branch")).prs[0]?.failingChecks).toEqual([]);
-    const refused = await readWith('HTTP 403: Resource not accessible');
+  test("a PR whose checks can't be read is never read as passing", async () => {
+    const refused = await withFailingChecks(run([pr({ number: 7 })]), () => Promise.reject(new Error('HTTP 403: Resource not accessible')));
     expect(refused.prs[0]?.failingChecks).toBeNull();
     expect(refused.checksNote).toBe('');
   });

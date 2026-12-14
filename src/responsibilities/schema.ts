@@ -176,6 +176,8 @@ const DURATION = /^(\d+)\s*(m|h|d)$/i;
 const MIN_EVERY_MINUTES = 15;
 export const MAX_TIMEOUT_MINUTES = 60;
 const DEFAULTS = { staleAfter: '3d', runsPerDay: 4, timeout: '15m' } as const;
+// The default cap bounds model spend; a job that posts its card from code spends none, so only its schedule bounds it.
+const MAX_RUNS_A_DAY = (24 * 60) / MIN_EVERY_MINUTES;
 
 const isScalar = (value: unknown): value is Scalar =>
   typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
@@ -365,7 +367,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     ...notify.filter((adapter) => !oneOf(NOTIFY_ADAPTERS, adapter)).map((adapter) => `notify: "${adapter}" isn't one of ${NOTIFY_ADAPTERS.join(', ')}`),
     ...covers.filter((cover) => !isCover(cover)).map((cover) => `covers: "${cover}" isn't one of ${Object.values(COVER).join(', ')}`),
     // A run's answer is its end, so an agent it left running in the background would be cut off unrecorded.
-    list(fields, 'tools').includes('Agent') ? 'tools: a run never starts agents of its own, so Agent isn\'t one' : '',
+    list(fields, 'tools').includes('Agent') ? "tools: a run never starts agents of its own, so Agent isn't one" : '',
     replaces && (!NAME_PATTERN.test(replaces) || replaces === name) ? 'replaces: the name of the shipped job this one stands in for' : '',
     staleAfter === null ? 'stale-after: a duration like 3d, 12h or 90m' : '',
     timeout === null ? 'timeout: a duration like 15m or 1h' : '',
@@ -401,7 +403,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       context,
       ...(model ? { model } : {}),
       staleAfterMinutes: staleAfter ?? 0,
-      runsPerDay: runsPerDay.value ?? DEFAULTS.runsPerDay,
+      runsPerDay: runsPerDay.value ?? (kind.postsCard ? MAX_RUNS_A_DAY : DEFAULTS.runsPerDay),
       ...(maxItems.value ? { maxItemsPerRun: maxItems.value } : {}),
       timeoutMinutes: timeout ?? 0,
       writes,

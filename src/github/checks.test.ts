@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { bucketOf, jobChecks, refusesCheckRuns, statusChecks } from '@/github/checks';
+import { bucketOf, jobChecks, refusesCheckRuns, reportsNoChecks, statusChecks } from '@/github/checks';
 
 describe('checks without check runs', () => {
   test('a refused check run is told apart from any other refusal', () => {
@@ -8,6 +8,11 @@ describe('checks without check runs', () => {
     expect(refusesCheckRuns(refused)).toBe(true);
     expect(refusesCheckRuns('GitHub said: Resource not accessible by personal access token (repository.pullRequest)')).toBe(false);
     expect(refusesCheckRuns('gh pr failed: no checks reported on the branch')).toBe(false);
+  });
+
+  test('a pull request with no checks is told apart from a read that failed', () => {
+    expect(reportsNoChecks("no checks reported on the 'ada/x' branch")).toBe(true);
+    expect(reportsNoChecks('HTTP 403: Resource not accessible')).toBe(false);
   });
 
   test('states fall in the buckets gh pr checks uses', () => {

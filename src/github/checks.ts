@@ -56,6 +56,11 @@ export const refusesCheckRuns = (message: string): boolean =>
   /Resource not accessible by personal access token/.test(message) && /statusCheckRollup|check-runs|CheckRun/.test(message);
 
 /**
+ * Whether `gh pr checks` failed only because the pull request has no checks at all, so none fail.
+ */
+export const reportsNoChecks = (message: string): boolean => /no checks reported/i.test(message);
+
+/**
  * The bucket `gh pr checks` puts a state in, by the same rule.
  */
 export const bucketOf = (state: string): 'pass' | 'fail' | 'pending' | 'skipping' | 'cancel' => {

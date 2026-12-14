@@ -9,7 +9,7 @@ import { truncate } from '@/status/format';
 import type { CheckResult } from './run';
 
 /** Whose pull requests a check reads, and whether it needs the checks failing on the operator's own. */
-export interface SweepScope {
+interface SweepScope {
   readonly mine: boolean;
   readonly checks: boolean;
 }
@@ -47,7 +47,8 @@ interface Lane extends SweepScope {
   readonly note: (owed: readonly number[], read: number) => string;
 }
 
-const newestOwed = (pr: SweepPr): Owed | undefined => [...pr.owed].sort((left, right) => left.at.localeCompare(right.at)).at(-1);
+const newestOwed = (pr: SweepPr): Owed | undefined =>
+  pr.owed.reduce<Owed | undefined>((newest, item) => (newest && newest.at >= item.at ? newest : item), undefined);
 
 const headOf = (pr: SweepPr): string => pr.headOid.slice(0, 7);
 
@@ -165,7 +166,7 @@ const readRepo = async (reads: PrReads, lane: Lane, repo: string, login: string)
     owed: owed.map(({ pr }) => pr.number),
     prs: prs.length,
     // Checks GitHub wouldn't give are never read as passing: the repo's waiting cards stay.
-    read: !lane.checks || prs.every((pr) => pr.failingChecks !== null)
+    read: prs.every((pr) => pr.failingChecks !== null)
   };
 };
 

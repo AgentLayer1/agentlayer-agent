@@ -276,6 +276,19 @@ export const setupWorktree = async ({
       reused: true
     };
   }
+  // A local copy nothing has checked out can trail origin (a push from elsewhere, GitHub's update branch): one only behind
+  // is brought level, losing nothing; one that went its own way is someone's unreconciled work, left as it is.
+  if (existing === true && !onlyOnOrigin && refExists(mainCheckout, `refs/remotes/origin/${branch}`)) {
+    const [ahead = 0, behind = 0] = git(mainCheckout, ['rev-list', '--left-right', '--count', `${branch}...origin/${branch}`])
+      .split(/\s+/)
+      .map(Number);
+    if (ahead > 0 && behind > 0) {
+      throw new Error(`${branch} has commits origin doesn't and origin has commits it doesn't; it was left as it is.`);
+    }
+    if (behind > 0) {
+      git(mainCheckout, ['branch', '-f', branch, `origin/${branch}`]);
+    }
+  }
   const namespace = branchNamespace(mainCheckout);
   const finalBranch =
     existing === true || !namespace || branch === namespace || branch.startsWith(`${namespace}/`) ? branch : `${namespace}/${branch}`;
