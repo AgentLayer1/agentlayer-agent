@@ -51,7 +51,7 @@ import { sanitizeHtml } from '@/status/sanitize-html';
 import { firstParagraph, listDirs, listMarkdown, MARKDOWN_RE, readText, stripMarkdown } from '@/shared/text';
 import { readLive, type LiveSession } from '@/live/live';
 import { cachedRootsSync } from '@/responsibilities/load';
-import { gatherCards } from '@/responsibilities/status';
+import { gatherCards, withoutReplaced } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
 import { viewNow } from '@/heartbeat/tick';
 import type { HeartbeatView } from '@/heartbeat/view';
@@ -1633,7 +1633,7 @@ export const collectStatus = async (work: Work = buildWork()): Promise<StatusSna
     runtime: collectRuntime(),
     persona: collectPersona(),
     // A run's report is stored relative to the reports folder; the page links it by its absolute path.
-    responsibilities: gatherCards(cachedRootsSync()).map((card) => ({
+    responsibilities: withoutReplaced(gatherCards(cachedRootsSync())).map((card) => ({
       ...card,
       history: card.history.map((run) => (run.report ? { ...run, report: resolve(FOLDERS.REPORTS, run.report) } : run))
     })),

@@ -8,7 +8,7 @@ import { proposalCards } from '@/proposals/rules';
 import { reportKind } from '@/reports/kinds';
 import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
 import { cachedRootsSync } from '@/responsibilities/load';
-import { gatherCards } from '@/responsibilities/status';
+import { gatherCards, withoutReplaced } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
 import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf, type RunnerLock } from '../../mods/heartbeat/contract';
 import { GROUP } from '../../mods/shared/lanes';
@@ -85,7 +85,7 @@ export const readHomeState = (): HomeState => ({
   heartbeat: readRunner(),
   view: readView(),
   recent: readRecentFiles(),
-  responsibilities: gatherCards(cachedRootsSync())
+  responsibilities: withoutReplaced(gatherCards(cachedRootsSync()))
 });
 
 // The home's own file for a job, which the card opens; a plugin's file is the plugin's, never edited from here.

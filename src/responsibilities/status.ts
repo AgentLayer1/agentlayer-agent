@@ -13,11 +13,20 @@ import { GROUP, STANDING_OF } from '../../mods/shared/lanes';
  * home copy on duty names in its `replaces` setting. Sync leaves these to the heartbeat rather than asking a second time.
  */
 export const jobsOnDuty = (cards: readonly ResponsibilityCard[]): ReadonlySet<string> =>
-  new Set(
-    cards
-      .filter((card) => STANDING_OF[card.group] !== 'off' && card.group !== GROUP.invalid)
-      .flatMap((card) => [card.name, ...[card.settings.replaces ?? []].flat().map(String)])
-  );
+  new Set(cards.filter(isOnDuty).flatMap((card) => [card.name, ...replacedBy(card)]));
+
+const isOnDuty = (card: ResponsibilityCard): boolean => STANDING_OF[card.group] !== 'off' && card.group !== GROUP.invalid;
+
+const replacedBy = (card: ResponsibilityCard): string[] => [card.settings.replaces ?? []].flat().map(String);
+
+/**
+ * The cards a surface lists: a shipped job left off drops out while a home copy on duty replaces it, so it's never
+ * offered beside the copy that does its work. One switched on stays, so two doing the same work both show.
+ */
+export const withoutReplaced = (cards: readonly ResponsibilityCard[]): ResponsibilityCard[] => {
+  const replaced = new Set(cards.filter(isOnDuty).flatMap(replacedBy));
+  return cards.filter((card) => isOnDuty(card) || !replaced.has(card.name));
+};
 
 /** Every responsibility's card, merged across its layers and joined with its state: the one read every surface uses. */
 export const gatherCards = (roots: Roots, now: Date = new Date(), book: JobBook = readBook()): ResponsibilityCard[] =>
