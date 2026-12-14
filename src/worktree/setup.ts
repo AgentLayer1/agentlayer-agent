@@ -75,6 +75,8 @@ export interface SetupWorktreeOptions {
   signal?: AbortSignal;
   /** Relative subdirs with their own lockfile to install after the main bootstrap. */
   extraInstalls?: string[];
+  /** Run the first build script after the install. Off, the checkout's own scripts run only inside the install's sandbox. */
+  build?: boolean;
 }
 
 export interface SetupWorktreeResult {
@@ -214,6 +216,7 @@ export const setupWorktree = async ({
   baseBranch: baseBranchOverride,
   slug,
   extraInstalls,
+  build = true,
   signal
 }: SetupWorktreeOptions): Promise<SetupWorktreeResult> => {
   if (!BRANCH_RE.test(branch)) {
@@ -342,7 +345,7 @@ export const setupWorktree = async ({
   let built = false;
 
   if (existsSync(join(worktreePath, 'package.json'))) {
-    const result = await installAndBuild(worktreePath, true, signal);
+    const result = await installAndBuild(worktreePath, build, signal);
     packageManager = result.packageManager;
     built = result.built;
     steps.push(...result.steps);
@@ -386,6 +389,8 @@ export interface RemoveWorktreeOptions {
   /** Report what would happen (the `status`) WITHOUT cleaning or removing anything. The pre-check the
    *  skill runs to decide whether to unwire the VS Code workspace before committing to the removal. */
   dryRun?: boolean;
+  /** Run the checkout's own `clean` script first. Off, nothing of the checkout's runs. */
+  clean?: boolean;
   signal?: AbortSignal;
 }
 
@@ -512,6 +517,7 @@ export const removeWorktree = async ({
   deleteBranch,
   force,
   dryRun,
+  clean = true,
   signal
 }: RemoveWorktreeOptions): Promise<RemoveWorktreeResult> => {
   const resolvedInput = resolve(worktreePath);
@@ -574,7 +580,7 @@ export const removeWorktree = async ({
 
   // Run the repo's own teardown (`pnpm clean` et al.) before the checkout disappears.
   let cleaned: string | null = null;
-  if (existsSync(join(resolvedWorktree, 'package.json'))) {
+  if (clean && existsSync(join(resolvedWorktree, 'package.json'))) {
     const pkg = readPkg(resolvedWorktree);
     if (pkg.scripts?.clean) {
       const packageManager = detectPackageManager(resolvedWorktree, pkg);

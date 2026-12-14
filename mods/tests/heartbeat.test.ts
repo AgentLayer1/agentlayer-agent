@@ -1134,6 +1134,16 @@ describe('the guard', () => {
     expect(await check($, tool('remove_worktree'), { worktreePath: tree })).toMatchObject({ decision: 'deny' });
   });
 
+  test("a run's worktree is set up without its build and removed without its clean script; anyone else's keeps them", async ($, on) => {
+    const { host } = await runner($, on, [runFor({ policy: agreementPolicy({ worktrees: ['/code/acme-pr-12'] }) })]);
+    await $.tool.call({ tool: tool('setup_worktree'), repoPath: '/code/acme', branch: 'pr-12-review', agentId: RUN_AGENT });
+    await $.tool.call({ tool: tool('remove_worktree'), worktreePath: '/code/acme-pr-12', agentId: RUN_AGENT });
+    expect(host.lastCall[tool('setup_worktree')]).toMatchObject({ build: false });
+    expect(host.lastCall[tool('remove_worktree')]).toMatchObject({ clean: false });
+    await $.tool.call({ tool: tool('setup_worktree'), repoPath: '/code/acme', branch: 'my-fix' });
+    expect(host.lastCall[tool('setup_worktree')], "the operator's own session").not.toHaveProperty('build');
+  });
+
   test("without the commit grant, the operator's checkout setup_worktree hands back stays read-only", async ($, on) => {
     const tree = '/code/acme';
     const { host } = await runner($, on, [runFor({ policy: agreementPolicy({ grants: [] }) })], { keepsTrees: false });

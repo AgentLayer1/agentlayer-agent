@@ -50,6 +50,12 @@ export const tools: ToolDef[] = [
         .optional()
         .describe(
           'Relative subdirs with their own lockfile to `install` after the main bootstrap (e.g. ["packages/standalone-cli"]). Must be relative, no "..".'
+        ),
+      build: z
+        .boolean()
+        .optional()
+        .describe(
+          "Run the repo's first build script after the install (default true). It runs outside any sandbox; a responsibility run's setup never builds."
         )
     },
     handler: async (args) => setupWorktree({ ...args, signal: callSignal() })
@@ -98,6 +104,12 @@ export const tools: ToolDef[] = [
         .optional()
         .describe(
           'Pre-check only: report the status (`removable` / `blocked-*`) without running the clean script, removing the worktree, or deleting the branch. Use it before unwiring the VS Code workspace.'
+        ),
+      clean: z
+        .boolean()
+        .optional()
+        .describe(
+          "Run the worktree's own `clean` script before removing it (default true). It runs outside any sandbox; a responsibility run's removal never cleans."
         )
     },
     handler: async (args) => removeWorktree({ ...args, signal: callSignal() })

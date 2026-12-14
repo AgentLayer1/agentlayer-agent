@@ -405,17 +405,20 @@ export function registerGuard(on: On): void {
     isResponsibilityType($, e.agent) ? { isOffered: false } : next(e)
   ).catch(($, e, next) => (next.called ? next(e) : { isOffered: false }));
 
+  // A run never builds a worktree it sets up or cleans one it removes: those scripts run outside any sandbox, a
+  // teammate's code with the operator's rights. Its shell, inside the host's sandbox, still runs the checks it names.
   // Only this plugin's own tool makes a worktree a run may then write in: the guard allows it at once, and the next
   // tick keeps it in the run's policy. The operator's own checkout it hands back (`reused`) is borrowed: this run's
   // only, never kept for the next or removed.
-  on('tool.call', { tool: /setup_worktree$/ }, async ($, e, next) => {
-    const result = await next(e);
-    const tree = e.tool === agentTool($.plugin.name, 'setup_worktree') ? worktreeIn(result) : null;
-    const path = tree ? Reflect.get(tree, 'worktreePath') : undefined;
+  on('tool.call', { tool: /(setup|remove)_worktree$/ }, async ($, e, next) => {
+    const setup = e.tool === agentTool($.plugin.name, 'setup_worktree');
     const run =
-      typeof path === 'string' && e.agentId !== undefined
+      (setup || e.tool === agentTool($.plugin.name, 'remove_worktree')) && e.agentId !== undefined
         ? heldRun(await runOfAgent($, e.agentId, await placedRuns($), await guardState($)))
         : undefined;
+    const result = await next(run ? { ...e, ...(setup ? { build: false } : { clean: false }) } : e);
+    const tree = setup ? worktreeIn(result) : null;
+    const path = tree ? Reflect.get(tree, 'worktreePath') : undefined;
     const owner = run?.agentId;
     const borrowed = Reflect.get(tree ?? {}, 'reused') === true;
     // The operator's checkout is the run's to write only under the grant that lets it commit there; without it, the
