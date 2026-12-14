@@ -23,6 +23,7 @@ const COMMAND_REFUSED =
   'A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git, and never pushes, resets or rebases. A granted commit is `git -C <its worktree> -c core.hooksPath=/dev/null commit …`, so the repo\'s hooks don\'t run, and the same grant\'s one merge is `git -C <its worktree> -c core.hooksPath=/dev/null merge --no-edit origin/<base>` (or `git -C <its worktree> merge --abort`).';
 const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
 const NOT_OWN_WORKTREE = 'A responsibility removes only the worktrees it made.';
+const NOT_OWN_CHECKOUT = 'A responsibility installs only in a checkout it works in (one setup_worktree gave it).';
 const NOT_OWN_NAME = 'A responsibility proposes under its own name.';
 const HOST_TOOL_WRITES = "A responsibility's host tools only read; its writes go through Write and Edit, inside its own folders.";
 const OWN_TOOLS_ONLY = 'A heartbeat agent runs its own tools only.';
@@ -226,6 +227,9 @@ async function guardAgreement($: EngineInterface, run: Run, tool: string, input:
   if (named !== undefined && !policy.grants.includes(named)) {
     return deny(NOT_GRANTED);
   }
+  if (tool === agentTool($.plugin.name, 'install_dependencies') && !(await landsInside($, textField(input, 'checkout') ?? '', policy.worktrees))) {
+    return deny(NOT_OWN_CHECKOUT);
+  }
   const steers = tool.startsWith('mcp__') || FLOW_TOOLS.includes(tool) || ENGINE_TOOLS.includes(tool);
   return steers || isReadOnly ? allow : deny(HOST_TOOL_WRITES);
 }
@@ -413,8 +417,11 @@ export function registerGuard(on: On): void {
         ? heldRun(await runOfAgent($, e.agentId, await placedRuns($), await guardState($)))
         : undefined;
     const owner = run?.agentId;
-    if (tree && typeof path === 'string' && owner !== undefined) {
-      await noteWorktree($, owner, path, Reflect.get(tree, 'reused') === true);
+    const borrowed = Reflect.get(tree ?? {}, 'reused') === true;
+    // The operator's checkout is the run's to write only under the grant that lets it commit there; without it, the
+    // run reads it.
+    if (typeof path === 'string' && owner !== undefined && (!borrowed || run?.policy.grants.includes(COMMIT_GRANT))) {
+      await noteWorktree($, owner, path, borrowed);
     }
     return result;
   }).catch(($, e, next) => next(e));

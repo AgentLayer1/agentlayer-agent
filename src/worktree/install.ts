@@ -1,10 +1,11 @@
 /**
  * A checkout's dependency install, under a Seatbelt profile on macOS: it writes the checkout and the package
- * manager's store and caches, reaches HTTPS, and reads no secrets, so a package's install scripts can't touch the
- * rest of the machine. Off macOS nothing confines it, and the result says so.
+ * manager's store and caches, reaches any host on port 443, reads no secret files and sees none of the server's
+ * environment beyond what finds the tools, so a package's install scripts can't touch the rest of the machine. Off
+ * macOS nothing confines it, and the result says so.
  */
 import { agentHomePath, envWithoutSecrets, isAgentHome } from '@/shared/env';
-import { isInside } from '@/shared/paths';
+import { isInside, resolvedPath } from '@/shared/paths';
 import { readTextIfExists } from '@/shared/text';
 import { detectPackageManager, LOCKFILES, readPkg } from '@/worktree/package-manager';
 import { INSTALL_TIMEOUT_MS, PM_SHELL, runCapture, tail } from '@/worktree/run-capture';
@@ -21,7 +22,7 @@ export interface InstallResult {
   confined: boolean;
   ok: boolean;
   output: string;
-  /** The lockfiles' `git diff --stat`, or `lockfile unchanged`. */
+  /** Which lockfiles the install created, changed or removed, or `lockfile unchanged`. */
   lockfile: string;
 }
 
@@ -36,7 +37,9 @@ export const installDependencies = async ({
     throw new Error(`${checkout} is not an absolute path to a folder with a package.json.`);
   }
   const dir = realpathSync(checkout);
-  const wide = [homedir(), agentHome()].find((folder) => folder !== undefined && isInside(folder, dir));
+  const wide = [homedir(), agentHome()]
+    .flatMap((folder) => (folder === undefined ? [] : [resolvedPath(folder)]))
+    .find((folder) => isInside(folder, dir));
   if (wide) {
     throw new Error(`Installing in ${dir} would let its scripts write all of ${wide}; name the checkout itself.`);
   }
@@ -54,6 +57,7 @@ export const installDependencies = async ({
       installProfile({ checkout: dir, scratch, extraWritable: cacheDirs(packageManager, storeDir) })
     );
     const options = { env: installEnv(scratch, storeDir), timeoutMs: INSTALL_TIMEOUT_MS, signal, shell: PM_SHELL };
+    const before = lockfilesIn(dir);
     const result = confined
       ? await runCapture(SANDBOX_EXEC, ['-f', profile, packageManager, 'install'], dir, options)
       : await runCapture(packageManager, ['install'], dir, options);
@@ -63,7 +67,7 @@ export const installDependencies = async ({
       confined,
       ok: result.ok,
       output: tail(result.output, 40),
-      lockfile: lockfileDiff(dir)
+      lockfile: lockfileChange(before, lockfilesIn(dir))
     };
   } finally {
     rmSync(base, { recursive: true, force: true });
@@ -92,8 +96,33 @@ const cacheDirs = (packageManager: string, storeDir: string | undefined): string
   ...(storeDir ? [storeDir] : [])
 ];
 
+/**
+ * What an install sees of the server's environment: only what finds the tools, the registry and its certificates, so
+ * a token the host exports (a GitHub or npm one) never reaches a package's install scripts.
+ */
+const PASSED_ENV = [
+  'PATH',
+  'HOME',
+  'USER',
+  'LOGNAME',
+  'LANG',
+  'LC_ALL',
+  'TERM',
+  'PNPM_HOME',
+  'COREPACK_HOME',
+  'BUN_INSTALL',
+  'HTTPS_PROXY',
+  'HTTP_PROXY',
+  'NO_PROXY',
+  'https_proxy',
+  'http_proxy',
+  'no_proxy',
+  'NODE_EXTRA_CA_CERTS',
+  'SSL_CERT_FILE'
+];
+
 const installEnv = (scratch: string, storeDir: string | undefined): NodeJS.ProcessEnv => ({
-  ...envWithoutSecrets(),
+  ...Object.fromEntries(Object.entries(envWithoutSecrets()).filter(([key]) => PASSED_ENV.includes(key))),
   TMPDIR: scratch,
   COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
   // The sandbox can't read ~/.npmrc, so pnpm is told the store the last install used; another makes it recreate node_modules.
@@ -137,16 +166,14 @@ const mainCheckout = (dir: string): string | undefined => {
   }
 };
 
-const lockfileDiff = (dir: string): string => {
-  try {
-    return (
-      git(dir, ['diff', '--no-ext-diff', '--no-textconv', '--stat', '--', ...LOCKFILES.map(({ file }) => file)]) ||
-      'lockfile unchanged'
-    );
-  } catch {
-    return 'lockfile unchanged';
-  }
-};
+// Each lockfile's text, '' when absent: compared across the install itself, so a lockfile the repo doesn't track, or
+// edits made before the install, are told apart from what the install changed.
+const lockfilesIn = (dir: string): string[] => LOCKFILES.map(({ file }) => readTextIfExists(join(dir, file)));
+
+const lockfileChange = (before: readonly string[], after: readonly string[]): string =>
+  LOCKFILES.flatMap(({ file }, index) =>
+    before[index] === after[index] ? [] : [`${file} ${before[index] ? (after[index] ? 'changed' : 'removed') : 'created'}`]
+  ).join(', ') || 'lockfile unchanged';
 
 /** Git with hooks and fsmonitor off: off macOS, an install script could have rewritten the checkout's git config. */
 const git = (cwd: string, args: string[]): string =>

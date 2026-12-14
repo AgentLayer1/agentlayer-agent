@@ -351,11 +351,15 @@ const GONE: readonly string[] = ['completed', 'failed', 'killed'];
 
 /**
  * Whether an agent the run started, at any depth, still works. The engine holds a run that ended its turn on them and
- * wakes it with their reports, so that turn is a wait; the run's end is a later turn. Unknown when the engine won't list
- * its agents, which reads as no.
+ * wakes it with their reports, so that turn is a wait; the run's end is a later turn. When the engine won't list its
+ * agents it reads as waiting, as `liveAgents` keeps them alive: the run's deadline still ends a wait that never resolves,
+ * where reading it as no would record a mid-work answer as the run's end.
  */
 async function waitsOnOwnAgents($: EngineInterface, runAgent: string): Promise<boolean> {
-  const listed = await $.agent.list().catch(() => []);
+  const listed = await $.agent.list().catch(() => null);
+  if (listed === null) {
+    return true;
+  }
   const parents = new Map(listed.map((agent) => [agent.id, agent.parentId]));
   const descends = (id: string, depth: number): boolean => {
     const parent = parents.get(id);
@@ -376,18 +380,21 @@ async function endDropped($: EngineInterface, before: readonly Run[], after: rea
   const gone = before.flatMap((run) => (run.agentId && !after.some((item) => item.id === run.id) ? [run.agentId] : []));
   if (gone.length) {
     await changeGuard($, (current) => endedIn(current, gone));
+    await Promise.all(gone.map((agentId) => closeTrail($, agentId, 'dropped by the tick')));
   }
 }
 
 const withTrees = (run: Run, trees: readonly Worktree[]): Run => {
-  const added = trees.filter((tree) => tree.agentId === run.agentId && !run.policy.worktrees.includes(tree.path));
-  const borrowed = added.filter((tree) => tree.borrowed).map((tree) => tree.path);
-  return added.length
+  const mine = trees.filter((tree) => tree.agentId === run.agentId);
+  const added = mine.filter((tree) => !run.policy.worktrees.includes(tree.path)).map((tree) => tree.path);
+  // A path the policy already holds as made comes back borrowed when the operator has since checked the branch out there.
+  const borrowed = mine.filter((tree) => tree.borrowed && !(run.policy.borrowed ?? []).includes(tree.path)).map((tree) => tree.path);
+  return added.length || borrowed.length
     ? {
         ...run,
         policy: {
           ...run.policy,
-          worktrees: [...run.policy.worktrees, ...added.map((tree) => tree.path)],
+          worktrees: [...run.policy.worktrees, ...added],
           ...(borrowed.length ? { borrowed: [...(run.policy.borrowed ?? []), ...borrowed] } : {})
         }
       }
@@ -404,7 +411,11 @@ const afterTick = (current: RunnerTab, answer: Answer, sent: readonly Ended[]): 
     return agentId === undefined ? run : { ...run, agentId };
   });
   const worktrees = current.worktrees.filter((tree) =>
-    attached.some((run) => run.agentId === tree.agentId && !run.policy.worktrees.includes(tree.path))
+    attached.some(
+      (run) =>
+        run.agentId === tree.agentId &&
+        (!run.policy.worktrees.includes(tree.path) || (tree.borrowed === true && !(run.policy.borrowed ?? []).includes(tree.path)))
+    )
   );
   return {
     ...current,

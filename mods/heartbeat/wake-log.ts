@@ -17,12 +17,21 @@ const head = (text: string | undefined): string => (text ?? '').replace(/\s+/g, 
 const agentsShown = (listed: readonly AgentInfo[]) =>
   listed.map((agent) => ({ id: agent.id, parentId: agent.parentId ?? null, status: agent.status, description: agent.description }));
 
+// Appends run one at a time, since the hooks that log fire together (a report, its delivery, the turn it wakes).
+let appending: Promise<void> = Promise.resolve();
+
 /** Appends one event to the trail, keeping its newest lines; a write that fails is dropped, never the hook it rides on. */
-async function logWake($: EngineInterface, event: string, fields: Record<string, unknown>): Promise<void> {
+function logWake($: EngineInterface, event: string, fields: Record<string, unknown>): Promise<void> {
+  appending = appending.then(() => append($, event, fields));
+  return appending;
+}
+
+async function append($: EngineInterface, event: string, fields: Record<string, unknown>): Promise<void> {
   try {
     const [root, now] = await Promise.all([$.session.root(), $.clock.now()]);
     const path = `${root}/.state/logs/heartbeat-wake.jsonl`;
-    const before = (await $.fs.read(path).catch(() => '')).split('\n').filter(Boolean);
+    // A trail that can't be read is left as it is, never replaced by this one line.
+    const before = (await $.fs.exists(path)) ? (await $.fs.read(path)).split('\n').filter(Boolean) : [];
     const line = JSON.stringify({ at: new Date(now).toISOString(), event, ...fields });
     await $.fs.write(path, `${[...before, line].slice(-KEPT_LINES).join('\n')}\n`);
   } catch {

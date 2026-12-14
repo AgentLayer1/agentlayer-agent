@@ -651,7 +651,11 @@ describe('fixes', () => {
   });
 
   test("an operator's checkout a run borrowed is its own while it runs, and its job keeps only the worktree it made", () => {
-    const book = bookWith({ 'my-prs': { run: runOf('my-prs', { agentId: undefined }) } }, { wokeAt: at(-1) });
+    // An earlier run made a worktree at the same path the operator has since checked the branch out in.
+    const book = bookWith(
+      { 'my-prs': { run: runOf('my-prs', { agentId: undefined }), worktrees: ['/code/acme'] } },
+      { wokeAt: at(-1) }
+    );
     const trees = [
       { agentId: 'a-9', path: '/code/acme', borrowed: true },
       { agentId: 'a-9', path: '/wt/acme-fix' }

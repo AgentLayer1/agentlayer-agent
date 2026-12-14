@@ -12,8 +12,8 @@ interface ProfileInput {
 
 /**
  * The Seatbelt profile a dependency install runs under. It starts from nothing allowed, then opens the system services
- * a toolchain needs, reads except secrets, writes to the checkout, a scratch dir and `extraWritable` only, and HTTPS
- * with DNS for the registry.
+ * a toolchain needs, reads except secrets, writes to the checkout, a scratch dir and `extraWritable` only, and any host
+ * on port 443 with DNS, which a registry needs and nothing narrows to the registry.
  */
 export const installProfile = ({ checkout, scratch, extraWritable = [], home = homedir() }: ProfileInput): string =>
   [
@@ -31,7 +31,7 @@ export const installProfile = ({ checkout, scratch, extraWritable = [], home = h
     `(deny file-write* ${[join(checkout, '.git'), ...EXECUTED_LATER.map((name) => join(checkout, name))].map(subpath).join(' ')})`,
     // Renamed or hard-linked, a secret would read under a name no rule matches.
     `(deny file-write* ${SECRET_PATTERNS.map(regex).join(' ')})`,
-    '(allow file-read* file-write* (regex #"/\\.env\\.example$"))',
+    '(allow file-read* (regex #"/\\.env\\.example$"))',
     '',
     '(allow system-socket (socket-domain AF_UNIX))',
     ...[checkout, scratch].flatMap((path) => [

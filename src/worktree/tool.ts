@@ -57,7 +57,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'install_dependencies',
     description:
-      "Install a checkout's dependencies with its own package manager (pnpm, bun, npm or yarn) after a dependency change, such as a base merged into a pull request's branch: the operator's checkout or a worktree, theirs or a teammate's. On macOS it runs in a sandbox that writes only the checkout and the package manager's store and caches, reaches only HTTPS, and reads no secrets, so a package's install scripts can't reach the rest of the machine; off macOS it runs unconfined and says so (`confined: false`). Asks every time, except in a responsibility run holding the install_dependencies grant. Returns the output's tail and the lockfiles' diff stat.",
+      "Install a checkout's dependencies with its own package manager (pnpm, bun, npm or yarn) after a dependency change, such as a base merged into a pull request's branch: the operator's checkout or a worktree, theirs or a teammate's. On macOS it runs in a sandbox that writes only the checkout and the package manager's store and caches, reaches any host on port 443, and reads no secret files or tokens from the environment, so a package's install scripts can't reach the rest of the machine; off macOS it runs unconfined and says so (`confined: false`). Asks every time, except in a responsibility run holding the install_dependencies grant, and then only in a checkout that run works in. Returns the output's tail and which lockfiles the install changed.",
     askOnly: true,
     inputSchema: {
       checkout: z.string().describe('Absolute path to the checkout, or to a package with its own lockfile inside one.')

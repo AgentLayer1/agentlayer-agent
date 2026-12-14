@@ -298,12 +298,10 @@ const withoutRun = (state: ResponsibilityState, runId: string): ResponsibilitySt
   return rest;
 };
 
-// The worktrees a run made, which its job keeps for its next runs: never an operator's checkout it borrowed.
-const madeTrees = (policy: Run['policy']): readonly string[] =>
-  policy.worktrees.filter((path) => !(policy.borrowed ?? []).includes(path));
-
 // One run's end recorded: its outcome by its job's rules, its report and alert as effects, its worktrees kept, and the
-// chain event it raises. An end whose run the book already recorded only lets go of that run, if it is still held.
+// chain event it raises. An end whose run the book already recorded only lets go of that run, if it is still held. The
+// job keeps the worktrees its runs made for its next runs, never a checkout of the operator's this run borrowed, even
+// one an earlier run had made there.
 const recordEnded = (
   acc: Acc,
   ctx: Ctx,
@@ -312,7 +310,7 @@ const recordEnded = (
   startedAt: string,
   answer: string,
   reason: string,
-  worktrees: readonly string[] = []
+  { worktrees, borrowed = [] }: Pick<Run['policy'], 'worktrees' | 'borrowed'> = { worktrees: [] }
 ): Acc => {
   const state = withoutRun(jobOf(acc.book, name), runId);
   if (state.history.some((record) => record.runId === runId)) {
@@ -320,8 +318,8 @@ const recordEnded = (
   }
   const seconds = Math.max(0, Math.round((ctx.nowMs - ms(startedAt)) / 1000));
   const agreement = ctx.byName.get(name);
-  const kept = [...new Set([...(state.worktrees ?? []), ...worktrees])].filter((path) =>
-    ctx.input.existingPaths.has(path)
+  const kept = [...new Set([...(state.worktrees ?? []), ...worktrees])].filter(
+    (path) => !borrowed.includes(path) && ctx.input.existingPaths.has(path)
   );
   const carried = {
     ...(state.run ? { run: state.run } : {}),
@@ -524,7 +522,7 @@ const endSeen = (acc: Acc, ctx: Ctx, seen: Seen): Acc =>
     const found = Object.entries(next.book.jobs).find(([, state]) => state.run?.agentId === ended.agentId);
     const run = found?.[1].run;
     return found && run
-      ? recordEnded(next, ctx, found[0], run.id, run.startedAt, ended.answer, ended.reason, madeTrees(run.policy))
+      ? recordEnded(next, ctx, found[0], run.id, run.startedAt, ended.answer, ended.reason, run.policy)
       : next;
   }, acc);
 
@@ -534,7 +532,7 @@ const endOff = (acc: Acc, ctx: Ctx, seen: Seen): Acc =>
     const run = state.run;
     return run && run.runner === seen.token
       ? log(
-          recordEnded(next, ctx, name, run.id, run.startedAt, OFF_LINE, END_REASON.off, madeTrees(run.policy)),
+          recordEnded(next, ctx, name, run.id, run.startedAt, OFF_LINE, END_REASON.off, run.policy),
           `${name}: ${OFF_LINE}`
         )
       : next;
@@ -546,7 +544,7 @@ const endLost = (acc: Acc, ctx: Ctx): Acc =>
     const line = run ? lostLine(ctx, settlingIn(acc.book, ctx), run) : null;
     return run && line
       ? log(
-          recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost, madeTrees(run.policy)),
+          recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost, run.policy),
           `${name}: ${line}`
         )
       : next;

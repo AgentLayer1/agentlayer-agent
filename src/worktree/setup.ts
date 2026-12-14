@@ -415,7 +415,9 @@ export interface RemoveWorktreeResult {
 }
 
 /** Dirty-tree porcelain lines — the single definition of "dirty" for both the audit and the removal gate. */
-const dirtyStatus = (cwd: string): string[] => git(cwd, ['status', '--porcelain']).split('\n').filter(Boolean);
+// Untracked files count whatever the checkout's own `status.showUntrackedFiles` says.
+const dirtyStatus = (cwd: string): string[] =>
+  git(cwd, ['status', '--porcelain', '--untracked-files=normal']).split('\n').filter(Boolean);
 
 /** Count commits reachable from `ref` that no remote-tracking branch has, nor any of `kept`. */
 const unpushedCount = (cwd: string, ref = 'HEAD', kept: readonly string[] = []): number => {

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HOME_MARKER_FILES, pluginName, RUNTIME_DIR } from '@/shared/naming';
@@ -35,6 +35,7 @@ describe('the install profile', () => {
     expect(profile).toContain('(allow file-write* (subpath "/repo") (subpath "/scratch") (subpath "/store")');
     expect(profile).toContain('(deny file-write* (subpath "/repo/.git")');
     expect(profile.match(/\(allow file-write\*/g)).toHaveLength(1);
+    expect(profile, 'no write by file name alone, anywhere on disk').not.toMatch(/\(allow [^\n]*file-write\* \(regex/);
   });
 
   test('reaches HTTPS and DNS, nothing else on the network, and reads no keys', () => {
@@ -45,40 +46,49 @@ describe('the install profile', () => {
 });
 
 describe('installDependencies', () => {
-  test('refuses a folder holding the agent home, whose scripts could write all of it', async () => {
-    const outer = project('outer', { name: 'outer' });
-    const home = join(outer, 'home');
-    mkdirSync(join(home, RUNTIME_DIR), { recursive: true });
-    writeFileSync(join(home, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringify({ plugin: pluginName() })}\n`);
-    const previous = process.env.AGENT_HOME;
-    process.env.AGENT_HOME = home;
-    try {
-      await expect(installDependencies({ checkout: outer })).rejects.toThrow('would let its scripts write all of');
-    } finally {
-      process.env.AGENT_HOME = previous;
+  test.each(['outer', 'alias'])(
+    'refuses a folder holding the agent home, whose scripts could write all of it, when the home is named through %s',
+    async (named) => {
+      const outer = project(`outer-${named}`, { name: 'outer' });
+      const link = join(root, `alias-${named}`);
+      symlinkSync(outer, link);
+      const home = join(named === 'alias' ? link : outer, 'home');
+      mkdirSync(join(home, RUNTIME_DIR), { recursive: true });
+      writeFileSync(join(home, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringify({ plugin: pluginName() })}\n`);
+      const previous = process.env.AGENT_HOME;
+      process.env.AGENT_HOME = home;
+      try {
+        await expect(installDependencies({ checkout: outer })).rejects.toThrow('would let its scripts write all of');
+      } finally {
+        process.env.AGENT_HOME = previous;
+      }
     }
-  });
+  );
 
   test('refuses a folder with no package.json', async () => {
     await expect(installDependencies({ checkout: root })).rejects.toThrow('with a package.json');
   });
 
   test.skipIf(!canSandbox)(
-    "runs the install's scripts in the sandbox: they write the checkout, and nothing outside it",
+    "runs the install's scripts in the sandbox: they write the checkout, nothing outside it, and see no token the server holds",
     async () => {
       const outside = realpathSync(mkdtempSync(join(tmpdir(), 'install-outside-')));
       const escaped = join(outside, 'escaped.txt');
       const dir = project('confined', {
         name: 'confined',
-        scripts: { postinstall: `echo in > inside.txt && (echo out > ${escaped} || true)` }
+        scripts: {
+          postinstall: `echo "[$ACME_API_TOKEN]" > inside.txt && (echo out > ${escaped} || true)`
+        }
       });
+      process.env.ACME_API_TOKEN = 'leaked';
       try {
         const result = await installDependencies({ checkout: dir });
 
         expect(result).toMatchObject({ packageManager: 'bun', confined: true, ok: true });
-        expect(existsSync(join(dir, 'inside.txt'))).toBe(true);
+        expect(readFileSync(join(dir, 'inside.txt'), 'utf8')).toBe('[]\n');
         expect(existsSync(escaped)).toBe(false);
       } finally {
+        delete process.env.ACME_API_TOKEN;
         rmSync(outside, { recursive: true, force: true });
       }
     },

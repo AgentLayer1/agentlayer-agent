@@ -1134,6 +1134,17 @@ describe('the guard', () => {
     expect(await check($, tool('remove_worktree'), { worktreePath: tree })).toMatchObject({ decision: 'deny' });
   });
 
+  test("without the commit grant, the operator's checkout setup_worktree hands back stays read-only", async ($, on) => {
+    const tree = '/code/acme';
+    const { host } = await runner($, on, [runFor({ policy: agreementPolicy({ grants: [] }) })], { keepsTrees: false });
+    await host.clock.advance(MINUTE);
+    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree, reused: true });
+    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.worktrees).toEqual([]);
+    expect(await check($, 'Write', { file_path: `${tree}/src/app.ts` })).toMatchObject({ decision: 'deny' });
+  });
+
   test('a worktree the tick took into the policy is sent no more, and stays writable', async ($, on) => {
     const tree = '/code/acme-pr-12';
     const { host } = await runner($, on);
@@ -1300,6 +1311,16 @@ describe('the guard', () => {
     expect(host.ticks.flatMap((seen) => seen.ended).map((end) => end.answer)).toEqual(['Drafted the review.\nchanged: review drafted on #214']);
   });
 
+  test("a run's mid-work answer is a wait, not its end, while the engine can't list its agents", async ($, on) => {
+    const { host } = await runner($, on);
+    host.beforeList = async () => {
+      throw new Error('listing unavailable');
+    };
+    await ended($, 'Waiting on the lane agents.', RUN_AGENT);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.flatMap((seen) => seen.ended)).toEqual([]);
+  });
+
   test('a run that handed back its report is done, though it ends its turn on other words and an agent it started still works', async ($, on) => {
     const { host } = await runner($, on);
     host.agents.push({ id: 'stray', description: 'stray', type: 'general-purpose', status: 'running', parentId: RUN_AGENT });
@@ -1328,10 +1349,13 @@ describe('the guard', () => {
     expect(await check($, install, { checkout: '/repo' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('its grant') });
   });
 
-  test('a run holding the install grant may install', async ($, on) => {
+  test('a run holding the install grant installs in a checkout it works in, and nowhere else', async ($, on) => {
     const install = tool('install_dependencies');
-    await runner($, on, [runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, install], grants: ['install_dependencies'] }) })]);
-    expect(await check($, install, { checkout: '/repo' })).toMatchObject({ decision: 'allow' });
+    await runner($, on, [
+      runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, install], grants: ['install_dependencies'], worktrees: ['/code/acme-pr-12'] }) })
+    ]);
+    expect(await check($, install, { checkout: '/code/acme-pr-12' })).toMatchObject({ decision: 'allow' });
+    expect(await check($, install, { checkout: '/code/acme' }), "the operator's checkout it was never handed").toMatchObject({ decision: 'deny' });
   });
 
   test('a model is refused when it tries to start a responsibility itself', async ($, on) => {
