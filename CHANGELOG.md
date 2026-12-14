@@ -52,6 +52,72 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.4.1] - 2026-12-14
+
+The PR jobs stop acting on repos by themselves. They post a card per pull request instead, and the
+review or fix runs in a session you watch, so grants and a run's own worktrees are gone.
+
+### Added
+- `install_dependencies` runs a checkout's own package manager in a sandbox on macOS: it writes only
+  to the checkout and the package manager's store and caches, uses HTTPS and DNS only, reads no
+  secrets and sees none of the server's tokens. It asks first. `setup_worktree` installs a new
+  worktree the same way, so a teammate's install scripts no longer run with your full rights. Off
+  macOS it runs unconfined and says so (`confined: false`).
+- `covers` and `replaces` agreement keys. The goals, self-review and briefing jobs declare what they
+  cover, and sync skips those cadences while the job is on, so it no longer asks for this week's
+  goals or chains a briefing a job already writes. A home copy of a shipped job names it in
+  `replaces` and takes its covers, and the dashboard and cmux sidebar stop offering the shipped one
+  beside it.
+- `github_sweep` takes `everyTeammate`, every open teammate PR that isn't a draft and that you
+  haven't reviewed, and can be scoped to whose pull requests it reads and whether it reads checks.
+- `setup_worktree` reuses the checkout that already has the branch (`reused: true`) while it's clean,
+  brings a copy that only trails `origin` level, and refuses one that went its own way. It and
+  `remove_worktree` take `build` and `clean` to skip the checkout's own scripts.
+- Heartbeat cards in the cmux sidebar fold to two lines with a chevron, like inbox cards. Turn on, the
+  gear and Take a look go to a session already open about the job, and while one is open the off
+  card turns blue and reads Turning on.
+
+### Changed
+- `pr-reviews` and `pr-replies` are check jobs: no agent and no model. Each sweeps the configured
+  repos and posts one card per pull request waiting on you, a teammate's that you haven't reviewed or
+  that changed since, or your own with comments to answer. A push or a new comment raises a fresh
+  card, and a merge, close, return to draft or your pending review retires it. Start runs the
+  engineer skill's review (`--draft`) or replies (`--commit --draft --describe`) in a session you
+  watch. `ci` is the third lane of the same sweep, and skips drafts too.
+- A draft pull request owes nothing, a review request or a push included, until it's marked ready.
+- Grants are gone: no job commits, merges, drafts a review, updates a PR or installs on its own.
+  `responsibility_grant` is `responsibility_commands`, which sets the shell commands a job runs, and
+  the upgrade moves its permission rule. Git in a run only reads.
+- The engineer skill's PR playbooks run attended only. `--unattended` is gone, and `--draft`,
+  `--commit` and `--describe` answer the closing question up front. Replies merges the base in only
+  when the fetch synced and the local branch holds the PR's head.
+- `github_pr_update` and `github_pr_update_branch` refuse a pull request you didn't open.
+  `github_pr_update_branch` still asks every time.
+- A check job's daily cap is whatever its schedule allows, since it spends no model, and it takes
+  Run now like an agent job.
+- A job that lists `Agent` in its tools fails validation: a run's answer is its end, so an agent it
+  started would be cut off unrecorded.
+
+### Fixed
+- A run stored before an update turned its job into a check ends unstarted, as interrupted, instead
+  of starting on its old brief and tools.
+- A tab closed during `/heartbeat off` releases the runner lock at once, instead of holding it for
+  three minutes while the sidebar offered a Start heartbeat the lock refused.
+- A pending review left on an older push no longer hides a teammate's PR that moved on.
+- `github_pr_checks` reads a PR with no checks as none failing, and checks GitHub wouldn't give are
+  never read as passing.
+
+### Upgrade
+- `deps: required` — `cmux-custom-manager` moves to `160202b`; run `bun install` in the plugin root.
+- `settings: mandatory` — add `mcp__plugin_agentlayer_agent__install_dependencies` to
+  `permissions.ask`, since an install runs a checkout's own scripts with the network on, and move
+  `mcp__plugin_agentlayer_agent__responsibility_grant`'s rule to
+  `mcp__plugin_agentlayer_agent__responsibility_commands`.
+- `manual: optional` — restart your other open sessions once the upgrade is done, then run
+  `/heartbeat` again in the runner's tab. A runner still on 1.4.0 can drop model runs the new tick
+  starts. A `pr-replies` or `pr-reviews` job you switched on stays on and posts cards from its next
+  tick; the grants it held lapse, with nothing to do.
+
 ## [1.4.0] - 2026-12-14
 
 The agent takes on ongoing jobs. Responsibilities are written agreements the heartbeat runs on its
