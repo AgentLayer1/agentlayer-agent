@@ -3,7 +3,7 @@ import type { AgentInfo, EngineInterface, On } from 'claude-code';
 import { carriesEmail, carriesPrivateName } from '../shared/private-names';
 import { HEARTBEAT_AGENTS, SCOUT } from './agents';
 import { ENGINE_TOOLS, agentTool, isInside, leavesMachine } from './beat';
-import { SHELL } from './contract';
+import { MAX_LINEAGE, SHELL } from './contract';
 import type { GuardState, Run, RunKind } from '../types';
 import { guardState, lockIsOurs, noteWorktree, placeAgent, placedRuns, rememberEnded, rememberLineage, roleOf } from './runner';
 
@@ -14,8 +14,6 @@ import { guardState, lockIsOurs, noteWorktree, placeAgent, placedRuns, rememberE
  */
 
 const PREFIX = 'resp-';
-// How many agents deep a run's lineage is followed through the engine's own list.
-const MAX_LINEAGE = 8;
 const NOT_OWN_TOOL = 'A responsibility runs only the tools its agreement allows.';
 const ENDED_RUN = 'This responsibility run has ended.';
 const LOCK_LOST = "This tab no longer holds the heartbeat's runner lock, so the runs it started stop here.";

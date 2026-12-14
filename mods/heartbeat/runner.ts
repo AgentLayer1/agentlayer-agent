@@ -9,6 +9,7 @@ import {
   DEFAULT_EVERY_MINUTES,
   GUARD_EMPTY,
   LIVE_MS,
+  MAX_LINEAGE,
   MINUTE_MS,
   TAB_EMPTY,
   agentNameIn,
@@ -346,9 +347,6 @@ async function inboxWaiting($: EngineInterface, root: string): Promise<boolean> 
 
 const GONE: readonly string[] = ['completed', 'failed', 'killed'];
 
-// An agent's descendants are bounded as the guard's lineage is, so a cycle in what the engine lists can't hang a turn.
-const MAX_DEPTH = 8;
-
 /**
  * Whether an agent the run started, at any depth, still works. The engine holds a run that ended its turn on them and
  * wakes it with their reports, so that turn is a wait; the run's end is a later turn. Unknown when the engine won't list
@@ -359,7 +357,7 @@ async function waitsOnOwnAgents($: EngineInterface, runAgent: string): Promise<b
   const parents = new Map(listed.map((agent) => [agent.id, agent.parentId]));
   const descends = (id: string, depth: number): boolean => {
     const parent = parents.get(id);
-    return parent === runAgent || (parent !== undefined && depth < MAX_DEPTH && descends(parent, depth + 1));
+    return parent === runAgent || (parent !== undefined && depth < MAX_LINEAGE && descends(parent, depth + 1));
   };
   return listed.some((agent) => !GONE.includes(agent.status) && descends(agent.id, 0));
 }

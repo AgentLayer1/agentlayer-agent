@@ -33,7 +33,10 @@ export type Engage = (typeof ENGAGE)[keyof typeof ENGAGE];
 export const GRANT = { commitInWorktree: 'git-commit-in-worktree', reviewDraft: 'github_review_draft' } as const;
 export type Grant = (typeof GRANT)[keyof typeof GRANT];
 
-/** What sync would otherwise ask the operator for or write itself, which a job on duty takes over. */
+/**
+ * What sync would otherwise ask the operator for or write itself, which a job on duty takes over. The goals ones are
+ * the keys sync's cadence check already keeps their watermarks under, which it looks them up by.
+ */
 export const COVER = {
   goalsWeek: 'goals-week',
   goalsMonth: 'goals-month',

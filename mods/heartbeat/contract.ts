@@ -5,6 +5,8 @@
 import type { AgentDef, Answer, GuardState, Policy, Run, RunKind, RunnerTab, Shell } from '../types';
 
 export const MINUTE_MS = 60_000;
+/** How many agents deep a run's lineage is followed through the engine's list, so a cycle there can't hang a hook. */
+export const MAX_LINEAGE = 8;
 /** A runner whose beat is older than this is gone: it beats every minute. */
 export const LIVE_MS = 3 * MINUTE_MS;
 /** The longest the heartbeat goes between ticks: an idle runner ticks only this often, and no cron may run. */
