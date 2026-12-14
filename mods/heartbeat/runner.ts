@@ -22,6 +22,7 @@ import {
   parseView,
   type RunnerLock
 } from './contract';
+import { noteEnded, noteWaiting } from './wake-log';
 import type { Answer, Ended, GuardState, Run, RunnerTab, Worktree } from '../types';
 
 /**
@@ -794,8 +795,12 @@ export function registerRunner(on: On): void {
     // its own agents still work is waiting on them; an error or an abort ends it whatever they do.
     const agentId = e.agentId;
     const isRun = agentId !== undefined && runs.some((run) => run.agentId === agentId);
-    if (isRun && !(e.reason === 'answer' && (await waitsOnOwnAgents($, agentId)))) {
+    const waits = isRun && e.reason === 'answer' && (await waitsOnOwnAgents($, agentId));
+    if (isRun && waits) {
+      await noteWaiting($, agentId, e.answer ?? '').catch(() => undefined);
+    } else if (isRun) {
       await noteEnd($, agentId, e.reason, e.answer ?? '');
+      await noteEnded($, agentId, e.reason).catch(() => undefined);
       await tickSoon($);
     }
     await ensurePulse($);

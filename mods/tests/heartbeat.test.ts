@@ -1248,6 +1248,9 @@ describe('the guard', () => {
     await ended($, 'Reviewed #214.\nchanged: review drafted on #214', RUN_AGENT);
     await host.clock.advance(MINUTE);
     expect(host.ticks.flatMap((seen) => seen.ended).map((end) => end.answer)).toEqual(['Reviewed #214.\nchanged: review drafted on #214']);
+    const trail = (host.files[`${HOME}/.state/logs/heartbeat-wake.jsonl`] ?? '').trim().split('\n').map((line) => JSON.parse(line));
+    expect(trail.map((entry) => entry.event), 'the wait and its end are on the trail').toEqual(['wait', 'end']);
+    expect(trail[0]).toMatchObject({ run: RUN_AGENT, agents: expect.arrayContaining([expect.objectContaining({ id: 'verifier', status: 'running' })]) });
   });
 
   test('a model is refused when it tries to start a responsibility itself', async ($, on) => {

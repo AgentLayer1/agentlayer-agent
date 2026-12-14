@@ -8,6 +8,7 @@ import { runCli } from './host';
 import { TAB_EMPTY, bandText, parseAsk, parseView, type HeartbeatAsk, type JobVerb } from './contract';
 import { isHeartbeatType, isResponsibilityType, registerGuard } from './guard';
 import { acquire, dashboardLink, ensurePulse, isReleasing, localZone, release, removeLock, restore, roleOf, registerRunner, tickSoon } from './runner';
+import { registerWakeLog } from './wake-log';
 
 // The engine reads an atom only through a handle declared in the file that reads it; runner.ts names this same atom.
 const tab = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, TAB_EMPTY);
@@ -83,6 +84,7 @@ const HEARTBEAT_TYPE = /:(scout|home-lens|brain-refresh)$/;
 export const registerHeartbeat = (on: On): void => {
   registerGuard(on);
   registerRunner(on);
+  registerWakeLog(on);
 
   // A run's agent, the heartbeat's own included, is registered from its run right before its spawn.
   on('session.start', { isInteractive: true }, async ($, e, next) => {
