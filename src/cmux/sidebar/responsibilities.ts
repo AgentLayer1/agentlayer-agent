@@ -4,7 +4,7 @@ import { SCHEMA, type HeartbeatPlace, type HomeEntry, type ResponsibilityItem } 
 import { goToTab, shownHealth, type ShownHealth } from './heartbeat';
 import { buttonRow, choiceButton, fact, heartbeatActions, sentAt } from './messages';
 import { openSession } from './session';
-import { ACCENT, chevron, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from './style';
+import { ACCENT, CARD_TINT, chevron, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from './style';
 import { matchesQuery } from './view';
 
 // A lane's tone in the sidebar's colours, on its pill and its card.
@@ -82,18 +82,19 @@ const talkAbout = (entry: HomeEntry, item: ResponsibilityItem): Talk | null => {
         : [];
     })
   )[0];
-  return live ?? (nowMs() - (asked()[askedKey(entry, item)] ?? 0) < ASKED_MS ? { words: 'Opening its session…' } : null);
+  // The clock is read only for a card just tapped, so the rest don't redraw with every tick.
+  const tapped = asked()[askedKey(entry, item)];
+  return live ?? (tapped !== undefined && nowMs() - tapped < ASKED_MS ? { words: 'Opening its session…' } : null);
 };
 
 // Opens in the workspace the operator is in, as a proposal's Start does, unless that one is another agent's. A session
 // already open about the job comes forward instead, so a second tap never starts a second one.
 const talkItThrough = (entry: HomeEntry, item: ResponsibilityItem, ask: string) => () => {
-  const open = talkAbout(entry, item);
-  if (open?.place) {
-    goToTab(open.place);
-    return;
-  }
-  if (open) {
+  const talk = talkAbout(entry, item);
+  if (talk) {
+    if (talk.place) {
+      goToTab(talk.place);
+    }
     return;
   }
   setAsked({ ...asked(), [askedKey(entry, item)]: nowMs() });
@@ -126,8 +127,7 @@ const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string, open
   );
 };
 
-// How strongly a card takes its colour, folded and open: the Manager's inbox cards'.
-const FOLDED_TINT = '14';
+// How strongly an open card takes its colour: the Manager's open inbox card's.
 const OPEN_TINT = '1f';
 
 // A card folds as an inbox card does. Folded, its line clipped to two lines over what it owns, its schedule and its last
@@ -136,6 +136,7 @@ const OPEN_TINT = '1f';
 const card = ({ entry, item }: Placed) => {
   const color = TONE_COLOR[LANE_TONE[item.group]];
   const [open, setOpen] = signal(STANDING_OF[item.group] === 'needs-you');
+  const toggle = () => setOpen(!open());
   const line = `${item.line}${item.since ? ` since ${sentAt(item.since)}` : ''}`;
   return VStack({ spacing: 5, alignment: 'leading' }, [
     HStack({ spacing: 6 }, [
@@ -150,7 +151,7 @@ const card = ({ entry, item }: Placed) => {
         .padding(2)
         .cursor('pointer')
         .help(() => (open() ? 'Fold it' : 'Open it'))
-        .onTap(() => setOpen(!open()))
+        .onTap(toggle)
     ]),
     VStack({ spacing: 5, alignment: 'leading' }, [
       Text(item.title).font(12).weight('semibold'),
@@ -165,12 +166,12 @@ const card = ({ entry, item }: Placed) => {
     ])
       .frame({ maxWidth: 'infinity', alignment: 'leading' })
       .cursor('pointer')
-      .onTap(() => setOpen(!open())),
+      .onTap(toggle),
     ...actions(entry, item, color, open)
   ])
     .paddingHorizontal(10)
     .paddingVertical(8)
-    .background(() => `${color}${open() ? OPEN_TINT : FOLDED_TINT}`)
+    .background(() => `${color}${open() ? OPEN_TINT : CARD_TINT}`)
     .hoverBackground('#7f7f7f26')
     .cornerRadius(10)
     .frame({ maxWidth: 'infinity', alignment: 'leading' });
@@ -209,20 +210,10 @@ const sectionTitle = (icon: string, color: () => string, label: string, count: (
     .paddingBottom(2)
     .frame({ maxWidth: 'infinity' });
 
-// What an OFF card's foot holds: Turn on, which talks it through; Go to it while that session is open; nothing while
-// it opens.
-const offButtons = ({ entry, item }: Placed, talk: Talk | null, color: string): View[] => {
-  const place = talk?.place;
-  if (place) {
-    return [buttonRow([choiceButton('Go to it', () => goToTab(place), color)])];
-  }
-  return talk ? [] : [buttonRow([choiceButton('Turn on', talkItThrough(entry, item, ' turn it on.'), color)])];
-};
-
-// A job offered to turn on: what it would own and when it would run, and the one button. While a session about it is
-// open the card turns blue and says where that session stands; it leaves OFF once the job is on.
-const offCard = (placed: Placed, talk: Talk | null) => {
-  const { item } = placed;
+// A job offered to turn on: what it would own and when it would run, and the one button, which talks it through. While
+// a session about it is open the card turns blue, says where that session stands, and its button goes to it (none while
+// it opens); it leaves OFF once the job is on.
+const offCard = ({ entry, item, talk }: Placed & { talk: Talk | null }) => {
   const color = talk ? ACCENT : TONE_COLOR[LANE_TONE[item.group]];
   return openCard(
     VStack({ spacing: 5, alignment: 'leading' }, [
@@ -231,7 +222,9 @@ const offCard = (placed: Placed, talk: Talk | null) => {
       ...(talk ? [Text(talk.words).font(11).color('secondary')] : []),
       ...(item.owns ? [fact('target', item.owns, 'tertiary')] : []),
       ...(item.schedule ? [fact('calendar', item.schedule, 'tertiary')] : []),
-      ...offButtons(placed, talk, color)
+      ...(talk && !talk.place
+        ? []
+        : [buttonRow([choiceButton(talk ? 'Go to it' : 'Turn on', talkItThrough(entry, item, ' turn it on.'), color)])])
     ]),
     color
   );
@@ -283,8 +276,8 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
         VStack({ spacing: 4 }, [
           sectionTitle('power', () => GREY, 'OFF', () => offered().length),
           ForEach(
-            { items: offered, key: ({ entry, item, talk }) => `${entry.home}#${item.name}#${talk?.words ?? ''}#${talk?.place?.surfaceId ?? ''}` },
-            (one) => (one().item.isPaused ? card(one()) : offCard(one(), one().talk))
+            { items: offered, key: ({ entry, item, talk }) => `${askedKey(entry, item)}#${talk?.words ?? ''}` },
+            (one) => (one().item.isPaused ? card(one()) : offCard(one()))
           )
         ])
     )

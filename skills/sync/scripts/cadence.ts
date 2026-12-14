@@ -69,14 +69,14 @@ const due: Due[] = [];
 const onDuty = jobsOnDuty(gatherCards(await cachedRoots()));
 
 const goals = [
-  { key: "goals-week", job: "weekly-goals", invoke: "goals week interview", label: "Weekly goals", bucket: isoWeek },
-  { key: "goals-month", job: "monthly-goals", invoke: "goals month", label: "Monthly goals", bucket: calendarMonth },
-  { key: "goals-year", job: "", invoke: "goals year", label: "Yearly goals (quarter)", bucket: quarter },
+  { key: "goals-week", jobs: ["weekly-goals"], invoke: "goals week interview", label: "Weekly goals", bucket: isoWeek },
+  { key: "goals-month", jobs: ["monthly-goals"], invoke: "goals month", label: "Monthly goals", bucket: calendarMonth },
+  { key: "goals-year", jobs: [], invoke: "goals year", label: "Yearly goals (quarter)", bucket: quarter },
 ] as const;
 
 due.push(
   ...goals
-    .filter((goal) => !onDuty.has(goal.job) && bucketChanged(parseDate(cadence[goal.key]), goal.bucket))
+    .filter((goal) => !goal.jobs.some((job) => onDuty.has(job)) && bucketChanged(parseDate(cadence[goal.key]), goal.bucket))
     .map((goal) => ({ invoke: goal.invoke, label: goal.label, lastRun: cadence[goal.key] ?? null })),
 );
 

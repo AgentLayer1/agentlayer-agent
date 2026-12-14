@@ -1055,15 +1055,15 @@ var talkAbout = (entry, item) => {
       }
     ] : [];
   }))[0];
-  return live ?? (nowMs() - (asked()[askedKey(entry, item)] ?? 0) < ASKED_MS ? { words: "Opening its session…" } : null);
+  const tapped = asked()[askedKey(entry, item)];
+  return live ?? (tapped !== undefined && nowMs() - tapped < ASKED_MS ? { words: "Opening its session…" } : null);
 };
 var talkItThrough = (entry, item, ask) => () => {
-  const open = talkAbout(entry, item);
-  if (open?.place) {
-    goToTab(open.place);
-    return;
-  }
-  if (open) {
+  const talk = talkAbout(entry, item);
+  if (talk) {
+    if (talk.place) {
+      goToTab(talk.place);
+    }
     return;
   }
   setAsked({ ...asked(), [askedKey(entry, item)]: nowMs() });
@@ -1082,11 +1082,11 @@ var actions = (entry, item, color, open) => {
     open
   });
 };
-var FOLDED_TINT = "14";
 var OPEN_TINT = "1f";
 var card2 = ({ entry, item }) => {
   const color = TONE_COLOR[LANE_TONE[item.group]];
   const [open, setOpen] = signal(STANDING_OF[item.group] === "needs-you");
+  const toggle = () => setOpen(!open());
   const line = `${item.line}${item.since ? ` since ${sentAt(item.since)}` : ""}`;
   return VStack({ spacing: 5, alignment: "leading" }, [
     HStack({ spacing: 6 }, [
@@ -1097,7 +1097,7 @@ var card2 = ({ entry, item }) => {
         ...item.file ? [cardIcon("doc.text", "Open its file", () => cmux("file.open", { path: item.file ?? "" }))] : [],
         cardIcon("gearshape", `Change it with ${entry.name}`, talkItThrough(entry, item, ""))
       ]).fixedSize(),
-      chevron(open).padding(2).cursor("pointer").help(() => open() ? "Fold it" : "Open it").onTap(() => setOpen(!open()))
+      chevron(open).padding(2).cursor("pointer").help(() => open() ? "Fold it" : "Open it").onTap(toggle)
     ]),
     VStack({ spacing: 5, alignment: "leading" }, [
       Text(item.title).font(12).weight("semibold"),
@@ -1106,9 +1106,9 @@ var card2 = ({ entry, item }) => {
       ...item.owns ? [fact("target", item.owns, "tertiary")] : [],
       ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
       ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : []
-    ]).frame({ maxWidth: "infinity", alignment: "leading" }).cursor("pointer").onTap(() => setOpen(!open())),
+    ]).frame({ maxWidth: "infinity", alignment: "leading" }).cursor("pointer").onTap(toggle),
     ...actions(entry, item, color, open)
-  ]).paddingHorizontal(10).paddingVertical(8).background(() => `${color}${open() ? OPEN_TINT : FOLDED_TINT}`).hoverBackground("#7f7f7f26").cornerRadius(10).frame({ maxWidth: "infinity", alignment: "leading" });
+  ]).paddingHorizontal(10).paddingVertical(8).background(() => `${color}${open() ? OPEN_TINT : CARD_TINT2}`).hoverBackground("#7f7f7f26").cornerRadius(10).frame({ maxWidth: "infinity", alignment: "leading" });
 };
 var liveLine = (entry) => liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt).join(" · ");
 var isOff = (item) => STANDING_OF[item.group] === "off";
@@ -1126,15 +1126,7 @@ var sectionTitle = (icon, color, label, count, trailing = []) => HStack({ spacin
   Spacer(),
   ...trailing
 ]).paddingLeading(7).paddingTrailing(10).paddingTop(10).paddingBottom(2).frame({ maxWidth: "infinity" });
-var offButtons = ({ entry, item }, talk, color) => {
-  const place = talk?.place;
-  if (place) {
-    return [buttonRow([choiceButton("Go to it", () => goToTab(place), color)])];
-  }
-  return talk ? [] : [buttonRow([choiceButton("Turn on", talkItThrough(entry, item, " turn it on."), color)])];
-};
-var offCard = (placed, talk) => {
-  const { item } = placed;
+var offCard = ({ entry, item, talk }) => {
   const color = talk ? ACCENT : TONE_COLOR[LANE_TONE[item.group]];
   return openCard(VStack({ spacing: 5, alignment: "leading" }, [
     ...talk ? [HStack({ spacing: 6 }, [pill("Turning on", color), Spacer({ minLength: 0 })])] : [],
@@ -1142,7 +1134,7 @@ var offCard = (placed, talk) => {
     ...talk ? [Text(talk.words).font(11).color("secondary")] : [],
     ...item.owns ? [fact("target", item.owns, "tertiary")] : [],
     ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
-    ...offButtons(placed, talk, color)
+    ...talk && !talk.place ? [] : [buttonRow([choiceButton(talk ? "Go to it" : "Turn on", talkItThrough(entry, item, " turn it on."), color)])]
   ]), color);
 };
 var hasHeartbeats = (home) => Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && entry.home === home && (entry.responsibilities ?? []).length > 0);
@@ -1160,7 +1152,7 @@ var heartbeatsShelf = (scope) => (query) => {
     Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10),
     when2(() => offered().length > 0, () => VStack({ spacing: 4 }, [
       sectionTitle("power", () => GREY, "OFF", () => offered().length),
-      ForEach({ items: offered, key: ({ entry, item, talk }) => `${entry.home}#${item.name}#${talk?.words ?? ""}#${talk?.place?.surfaceId ?? ""}` }, (one) => one().item.isPaused ? card2(one()) : offCard(one(), one().talk))
+      ForEach({ items: offered, key: ({ entry, item, talk }) => `${askedKey(entry, item)}#${talk?.words ?? ""}` }, (one) => one().item.isPaused ? card2(one()) : offCard(one()))
     ]))
   ]);
 };

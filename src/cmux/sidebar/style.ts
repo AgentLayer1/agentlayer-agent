@@ -205,7 +205,7 @@ export const foldingCard = (
     .frame({ maxWidth: 'infinity' });
 
 // How strongly a card takes its colour: the cmux Manager's own card tint.
-const CARD_TINT = '14';
+export const CARD_TINT = '14';
 
 /**
  * A card that never folds: everything in it shows, on the tint of a folding one or of `color` when it has one. A
