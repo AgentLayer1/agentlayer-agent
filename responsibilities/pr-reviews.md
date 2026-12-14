@@ -1,10 +1,10 @@
 ---
 title: Review my teammates' PRs
-owns: Every pull request waiting on the operator's review has a full, verified review ready for them to read and submit, and every author's answer to their comments is checked against the code.
+owns: Every open teammate pull request that isn't a draft, whether or not it requests the operator's review, has a full, verified review ready for them to read and submit, and every author's answer to their comments is checked against the code.
 status: proposed
 schedule: every 3h
 schedule-text: Every three hours
-done-when: Every PR in the repos listed that requests the operator's review, was pushed to since their last review, or has an author's answer to their comments, has a review drafted at its current head by a full PR review run, or is named as left for the next run or for the operator.
+done-when: Every open teammate PR in the repos listed that isn't a draft and that the operator hasn't reviewed, was pushed to since their last review, or has an author's answer to their comments, has a review drafted at its current head by a full PR review run, or is named as left for the next run or for the operator.
 engage: on-change
 tools: [github_sweep, github_pr_view, github_pr_comments, github_pr_diff, github_pr_checks, github_pr_list, github_issue_view, github_run_view, github_run_log, github_fast_forward, setup_worktree, remove_worktree, report_write, Skill, Agent, Read, Grep, Glob, Edit, Write, Bash]
 commands: ["bun ${CLAUDE_PLUGIN_ROOT}/skills/engineer/scripts/pr-report.ts"]
@@ -14,7 +14,7 @@ timeout: 60m
 stale-after: 1d
 repos: []
 ---
-**Find the work.** For each repo in `repos` (the configured codebase when the list is empty), call `github_sweep` with `since` set to your last run's start. If the sweep fails (a rate limit, say), end `error:` naming it; never guess at PRs. Take the teammates' PRs whose `review` is `owed`, `re-review` or `pending`, and those where an author answered one of the operator's comments since, oldest request first, at most the number this run allows. For each, read `github_pr_comments` (the operator's reviews carry the head each was written at) and decide where it stands, first match wins:
+**Find the work.** For each repo in `repos` (the configured codebase when the list is empty), call `github_sweep` with `since` set to your last run's start and `everyTeammate: true`. If the sweep fails (a rate limit, say), end `error:` naming it; never guess at PRs. Every open teammate PR that isn't a draft is yours to review, whether or not it requests the operator's review: a draft waits until it's marked ready. Take those whose `review` is `owed`, `re-review` or `pending`, and those where an author answered one of the operator's comments since, oldest first, at most the number this run allows. For each, read `github_pr_comments` (the operator's reviews carry the head each was written at) and decide where it stands, first match wins:
 
 1. **The operator's pending review is at the PR's current head** → nothing to do but wait for them to read and submit it.
 2. **The operator's pending review is at an older head** (the author pushed before it was submitted) → leave it: the operator submits or discards it, and the next run re-reviews from there. Never delete or rewrite a pending review; the operator may have edited it.

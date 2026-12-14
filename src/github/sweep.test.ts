@@ -178,6 +178,21 @@ describe('review state', () => {
     expect(run([theirs({ reviewRequests: requests, isDraft: true })]).prs[0]?.review).toBe('none');
   });
 
+  test('with every teammate, an unrequested PR I never reviewed is owed; a draft, or one I reviewed and nothing moved, is not', () => {
+    const everyTeammate = (prs: PrNode[]) =>
+      classify({ login: ME, repo: 'acme/app', since: null, fetchedAt: '2026-10-28T00:00:00Z', prs, issues: [], everyTeammate: true });
+    expect(run([theirs({})]).prs[0]?.review, 'without it, an unrequested PR waits for a request').toBe('none');
+    expect(everyTeammate([theirs({})]).prs[0]?.review).toBe('owed');
+    expect(everyTeammate([theirs({ isDraft: true })]).prs[0]?.review).toBe('none');
+    expect(everyTeammate([theirs({ reviews: { nodes: [review(ME, 'APPROVED', '2026-10-15T00:00:00Z')] } })]).prs[0]?.review).toBe('none');
+  });
+
+  test('a push to a draft makes no re-review due until it leaves draft', () => {
+    const pushed = { nodes: [{ commit: { committedDate: '2026-10-20T00:00:00Z' } }] };
+    const reviewed = { nodes: [review(ME, 'CHANGES_REQUESTED', '2026-10-15T00:00:00Z')] };
+    expect(run([theirs({ commits: pushed, reviews: reviewed, isDraft: true })]).prs[0]?.review).toBe('none');
+  });
+
   test('my own PENDING review wins over everything', () => {
     const sweep = run([
       theirs({

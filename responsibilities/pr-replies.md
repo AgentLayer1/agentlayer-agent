@@ -1,10 +1,10 @@
 ---
 title: Answer reviews on my PRs
-owns: Every review comment on the operator's open pull requests gets a verified answer, the accurate ones fixed, and every reply ready for the operator to send.
+owns: Every review comment on the operator's open pull requests that aren't drafts gets a verified answer, the accurate ones fixed, and every reply ready for the operator to send.
 status: proposed
 schedule: every 3h
 schedule-text: Every three hours
-done-when: Every unresolved thread on the operator's open PRs, in the repos listed, where someone else spoke last has been answered by a full PR replies run, or is named as left for the next run or for the operator.
+done-when: Every unresolved thread on the operator's open PRs that aren't drafts, in the repos listed, where someone else spoke last has been answered by a full PR replies run, or is named as left for the next run or for the operator.
 engage: on-change
 tools: [github_sweep, github_pr_view, github_pr_comments, github_pr_diff, github_pr_checks, github_pr_list, github_issue_view, github_run_view, github_run_log, github_fast_forward, setup_worktree, report_write, Skill, Agent, Read, Grep, Glob, Edit, Write, Bash]
 commands: ["bun ${CLAUDE_PLUGIN_ROOT}/skills/engineer/scripts/pr-report.ts", "bun ${CLAUDE_PLUGIN_ROOT}/skills/find-session/scripts/find_session.ts"]
@@ -14,7 +14,7 @@ timeout: 60m
 stale-after: 2d
 repos: []
 ---
-**Find the work.** For each repo in `repos` (the configured codebase when the list is empty), call `github_sweep` with `since` set to your last run's start. If the sweep fails (a rate limit, say), end `error:` naming it; never guess at PRs. Take the operator's own open PRs, newest comment first, at most the number this run allows, and decide where each stands, first match wins:
+**Find the work.** For each repo in `repos` (the configured codebase when the list is empty), call `github_sweep` with `since` set to your last run's start. If the sweep fails (a rate limit, say), end `error:` naming it; never guess at PRs. Take the operator's own open PRs that aren't drafts (`draft` is false; a draft waits until it's marked ready), newest comment first, at most the number this run allows, and decide where each stands, first match wins:
 
 1. **Every owed thread already holds the operator's pending reply** (the PR's `drafted` count covers them, nothing owed) → nothing to do but wait for their push and submit.
 2. **The PR's branch is checked out in a worktree with changes this run didn't make, or the branch is behind or diverged from `origin`** → leave it: the operator may be working there. Name which.

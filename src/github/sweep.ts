@@ -245,14 +245,19 @@ const conversationOwed = (pr: PrNode, login: string, mine: boolean, since: strin
     .map(({ comment, where }) => owedFrom(comment, where, since));
 };
 
-const reviewState = (pr: PrNode, login: string): ReviewState => {
+// A draft isn't ready for review: nothing is owed on it, a request or a push included, until it leaves draft. With
+// `everyTeammate`, a teammate's PR is owed until the operator has reviewed it, whether or not it requests them.
+const reviewState = (pr: PrNode, login: string, everyTeammate: boolean): ReviewState => {
   const mineReviews = pr.reviews.nodes.filter((review) => same(review.author, login));
   if (mineReviews.some((review) => review.state === 'PENDING')) {
     return 'pending';
   }
+  if (pr.isDraft) {
+    return 'none';
+  }
   const submitted = mineReviews.filter((review) => review.submittedAt);
   const requested = pr.reviewRequests.nodes.some((request) => same(request.requestedReviewer, login));
-  if (requested && !pr.isDraft) {
+  if (requested || (everyTeammate && submitted.length === 0)) {
     return submitted.length ? 're-review' : 'owed';
   }
   const last = submitted.reduce<ReviewNode | undefined>(
@@ -275,7 +280,7 @@ const referencedIssues = (pr: PrNode): number[] =>
     .filter((number) => number !== pr.number)
     .sort((left, right) => left - right);
 
-const classifyPr = (node: PrNode, login: string, since: string | null): SweepPr => {
+const classifyPr = (node: PrNode, login: string, since: string | null, everyTeammate: boolean): SweepPr => {
   const mine = same(node.author, login);
   return {
     number: node.number,
@@ -289,7 +294,7 @@ const classifyPr = (node: PrNode, login: string, since: string | null): SweepPr 
     head: node.headRefName,
     base: node.baseRefName,
     issues: referencedIssues(node),
-    review: mine ? 'none' : reviewState(node, login),
+    review: mine ? 'none' : reviewState(node, login, everyTeammate),
     owed: [...threadOwed(node, login, mine, since), ...conversationOwed(node, login, mine, since)],
     drafted: draftedThreads(node, login),
     failingChecks: []
@@ -331,9 +336,10 @@ export const classify = (input: {
   prs: PrNode[];
   issues: IssueNode[];
   truncated?: string[];
+  everyTeammate?: boolean;
 }): Sweep => {
   const prs = input.prs
-    .map((pr) => classifyPr(pr, input.login, input.since))
+    .map((pr) => classifyPr(pr, input.login, input.since, input.everyTeammate === true))
     .sort((left, right) => right.number - left.number);
   const issues = input.issues
     .map((issue) => classifyIssue(issue, input.login, input.since, prs))
@@ -485,8 +491,9 @@ export const sweepRepo = async ({
   repo,
   login,
   since,
-  windowDays
-}: { repo?: string; login?: string; since?: string; windowDays?: number }): Promise<Sweep> => {
+  windowDays,
+  everyTeammate = false
+}: { repo?: string; login?: string; since?: string; windowDays?: number; everyTeammate?: boolean }): Promise<Sweep> => {
   const target = await resolveRepo(repo);
   const user = operatorLogin(login);
   const from = sinceOf(since);
@@ -497,7 +504,8 @@ export const sweepRepo = async ({
     `is:pr is:open involves:${user} -author:${user} updated:>=${after}`,
     `is:issue is:open assignee:${user}`,
     `is:issue is:open author:${user}`,
-    `is:issue is:open involves:${user} -author:${user} -assignee:${user} updated:>=${after}`
+    `is:issue is:open involves:${user} -author:${user} -assignee:${user} updated:>=${after}`,
+    ...(everyTeammate ? [`is:pr is:open -is:draft -author:${user}`] : [])
   ];
   const results = await Promise.all(queries.map(async (query) => ({ query, ...(await search(target, query)) })));
   const nodes = results.flatMap((result) => result.nodes);
@@ -508,6 +516,7 @@ export const sweepRepo = async ({
     fetchedAt: new Date().toISOString(),
     prs: unique(nodes.filter((node): node is PrNode => node.__typename === 'PullRequest')),
     issues: unique(nodes.filter((node): node is IssueNode => node.__typename === 'Issue')),
+    everyTeammate,
     truncated: results
       .filter((result) => result.more)
       .map((result) => `search "${result.query}" has more than ${SEARCH_LIMIT} results`)
@@ -534,10 +543,16 @@ export const tools: ToolDef[] = [
       counts: z
         .boolean()
         .optional()
-        .describe('Numbers only (owed, new, from bots, reviews, re-reviews, pending, own conflicts), no comment text.')
+        .describe('Numbers only (owed, new, from bots, reviews, re-reviews, pending, own conflicts), no comment text.'),
+      everyTeammate: z
+        .boolean()
+        .optional()
+        .describe(
+          "Also every open teammate PR that isn't a draft, owed until the operator has reviewed it, whether or not it requests their review."
+        )
     },
-    handler: async ({ repo, login, since, windowDays, counts }) => {
-      const sweep = await sweepRepo({ repo, login, since, windowDays });
+    handler: async ({ repo, login, since, windowDays, counts, everyTeammate }) => {
+      const sweep = await sweepRepo({ repo, login, since, windowDays, everyTeammate });
       const { fetchedAt, truncated } = sweep;
       const body = counts
         ? { login: sweep.login, repo: sweep.repo, fetchedAt, since: sweep.since, counts: tally(sweep), truncated }
