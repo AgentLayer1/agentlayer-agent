@@ -125,7 +125,7 @@ A review and replies save as [PR report](report.md) → Writing it describes; th
 
 ## Ending: the closing question and its flags
 
-After the report is saved, an interactive run ends on **one closing question** (AskUserQuestion, multi-select) whose options are the playbook's list (each playbook names its own), plus "Nothing, I'll paste". Each option runs exactly the steps its flag runs, so the question and the flags can't drift. A flag already given is done, not asked again. Under `--quick`, only the options that need no worktree are offered.
+After the report is saved, the run ends on **one closing question** (AskUserQuestion, multi-select) whose options are the playbook's list (each playbook names its own), plus "Nothing, I'll paste". Each option runs exactly the steps its flag runs, so the question and the flags can't drift. A flag already given is done, not asked again. Under `--quick`, only the options that need no worktree are offered.
 
 **Drafting on GitHub** (`--draft`, or its option):
 1. **Read where the draft stands.** `github_pr_comments` lists the operator's reviews with the commit each was written at (`commit.oid`). A pending review of theirs at an older head than `headRefOid` means the branch moved under an unsent draft: draft nothing, and say to submit or discard it first (a run never deletes or rewrites one; the operator may have edited it).

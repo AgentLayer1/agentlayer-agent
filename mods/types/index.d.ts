@@ -132,7 +132,7 @@ export interface ReportRow {
   title?: string;
 }
 
-/** How a run may use the shell: not at all, its declared prefixes (plus read-only git and granted commits), or the engine's own check. */
+/** How a run may use the shell: not at all, its declared prefixes (plus git that reads), or the engine's own check. */
 export type Shell = 'none' | 'declared' | 'engine';
 
 /** What the guard holds a run, and every agent it starts, to, as `heartbeat tick` hands it (src/responsibilities/rules.ts). */

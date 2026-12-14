@@ -20,7 +20,7 @@ One session, open until the operator approves. Nothing is saved until step 5.
 - **Settings** it reads as plain keys (`repos: [acme/web]`, a project slug), **done-when** (how a run knows it's finished), and a **review date** (a month out is a good default).
 - **Nothing that acts on a repo or posts for the operator** (a commit, a merge, an install, a drafted review or reply): a job that finds such work posts a card (`proposal_add`) whose Start runs it in an attended session, where every step asks. The shipped PR jobs work this way.
 
-For shape, read two shipped jobs in `<plugin root>/responsibilities/`: `morning-brief.md`, a run with the tools it reads and one command, and `tasks.md`, a run that proposes cards and retires its own.
+For shape, read `<plugin root>/responsibilities/morning-brief.md`: the tools it reads, one command, and instructions that run a skill. A job that proposes cards lists `proposal_add` and keys each card by what it's for; `tasks.md`'s instructions show how (its `handler` is the plugin's own code, which a home's job never names).
 
 ## 4. Pilot by hand
 

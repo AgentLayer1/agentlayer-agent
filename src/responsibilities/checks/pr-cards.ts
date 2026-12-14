@@ -1,8 +1,9 @@
 import { FOLDERS } from '@/config';
 import { configuredRepoSlugs } from '@/github/reads';
-import { sweepRepo, type Sweep, type SweepPr } from '@/github/sweep';
+import { sweepRepo, type ReviewState, type Sweep, type SweepPr } from '@/github/sweep';
 import { LIMITS, type ProposalInput } from '@/proposals/rules';
 import { pluginName } from '@/shared/naming';
+import { countOf } from '@/shared/utils';
 import { operatorGithubLogin } from '@/status/collect';
 import { truncate } from '@/status/format';
 import type { CheckResult } from './run';
@@ -17,15 +18,23 @@ export interface PrReads {
 const GITHUB: PrReads = {
   login: operatorGithubLogin,
   repos: configuredRepoSlugs,
-  sweep: (repo, login, everyTeammate) => sweepRepo({ repo, login, everyTeammate })
+  sweep: (repo, login, everyTeammate) => sweepRepo({ repo, login, everyTeammate, prsOnly: true })
 };
 
-/** One kind of PR card: whose pull requests it reads (drafts never), why one is owed, and the card that says so. */
+interface CardText {
+  readonly title: string;
+  readonly trigger: string;
+  readonly detail: string;
+  readonly reach: string;
+  readonly prompt: string;
+}
+
+/** One kind of PR card: whose pull requests it reads (drafts never), why one is owed, and what its card says. */
 interface Lane {
   readonly prefix: string;
   readonly mine: boolean;
   readonly owes: (pr: SweepPr) => string | null;
-  readonly card: (repo: string, pr: SweepPr, reason: string) => Omit<ProposalInput, 'source' | 'quote' | 'due'>;
+  readonly text: (repo: string, pr: SweepPr, reason: string) => CardText;
   /** What the source names besides the PR, so a push or a new comment raises a fresh card after one was started. */
   readonly moment: (pr: SweepPr) => string;
   readonly note: (owed: readonly number[], read: number) => string;
@@ -37,59 +46,72 @@ const newestOwed = (pr: SweepPr): string =>
     .sort()
     .at(-1) ?? '';
 
-const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`;
-
 const list = (owed: readonly number[]): string => owed.map((number) => `#${number}`).join(', ');
+
+const REVIEW_REASON: Partial<Record<ReviewState, string>> = {
+  owed: 'not reviewed yet',
+  're-review': 'pushed since your review'
+};
 
 const REVIEWS: Lane = {
   prefix: 'review',
   mine: false,
   owes: (pr) =>
-    pr.review === 'owed'
-      ? 'not reviewed yet'
-      : pr.review === 're-review'
-        ? 'pushed since your review'
-        : pr.review !== 'pending' && pr.owed.length > 0
-          ? `${pr.author} answered you`
-          : null,
-  card: (repo, pr, reason) => ({
+    REVIEW_REASON[pr.review] ?? (pr.review !== 'pending' && pr.owed.length > 0 ? `${pr.author} answered you` : null),
+  text: (repo, pr, reason) => ({
     title: `Review #${pr.number}: ${pr.title}`,
     trigger: `${reason} · by ${pr.author}`,
     detail: `${pr.author}'s pull request ${repo}#${pr.number} (${pr.url}) is waiting on your review.`,
     reach: 'Reviews it in a worktree and drafts your pending review on GitHub; submits nothing.',
-    estimate: '45m',
     prompt: `/${pluginName()}:engineer review ${pr.number} --repo ${repo} --draft`
   }),
   moment: (pr) => `${pr.headOid.slice(0, 7)}:${newestOwed(pr)}`,
   note: (owed, read) =>
     owed.length
-      ? `${plural(owed.length, 'pull request')} to review: ${list(owed)}`
-      : `nothing waiting on your review in ${plural(read, 'open teammate pull request')}`
+      ? `${countOf(owed.length, 'pull request')} to review: ${list(owed)}`
+      : `nothing waiting on your review in ${countOf(read, 'open teammate pull request')}`
 };
 
 const REPLIES: Lane = {
   prefix: 'replies',
   mine: true,
-  owes: (pr) => (pr.owed.length ? `${plural(pr.owed.length, 'thread')} waiting on you` : null),
-  card: (repo, pr, reason) => ({
+  owes: (pr) => (pr.owed.length ? `${countOf(pr.owed.length, 'thread')} waiting on you` : null),
+  text: (repo, pr, reason) => ({
     title: `Answer the review on #${pr.number}: ${pr.title}`,
     trigger: reason,
     detail: `Your pull request ${repo}#${pr.number} (${pr.url}) has review comments waiting on an answer.`,
     reach:
       'Fixes what is right and commits it, and drafts every reply as your pending review; pushes and submits nothing.',
-    estimate: '45m',
     prompt: `/${pluginName()}:engineer replies ${pr.number} --repo ${repo} --commit --draft`
   }),
   moment: newestOwed,
   note: (owed, read) =>
     owed.length
-      ? `${plural(owed.length, 'pull request')} of yours with comments to answer: ${list(owed)}`
-      : `nothing waiting on you in your ${plural(read, 'open pull request')}`
+      ? `${countOf(owed.length, 'pull request')} of yours with comments to answer: ${list(owed)}`
+      : `nothing waiting on you in your ${countOf(read, 'open pull request')}`
+};
+
+// Every card of one repo starts with this, so a repo GitHub didn't answer for keeps its cards.
+const repoSource = (lane: Lane, repo: string): string => `${lane.prefix}:${repo}#`;
+
+const cardOf = (lane: Lane, repo: string, pr: SweepPr, reason: string): ProposalInput => {
+  const text = lane.text(repo, pr, reason);
+  return {
+    ...text,
+    title: truncate(text.title, LIMITS.title),
+    trigger: truncate(text.trigger, LIMITS.trigger),
+    source: `${repoSource(lane, repo)}${pr.number}@${lane.moment(pr)}`,
+    quote: '',
+    estimate: '45m',
+    due: '',
+    folder: FOLDERS.HOME
+  };
 };
 
 interface RepoRead {
   readonly repo: string;
-  readonly cards: readonly { readonly number: number; readonly card: ProposalInput }[];
+  readonly cards: readonly ProposalInput[];
+  readonly owed: readonly number[];
   readonly prs: number;
   readonly read: boolean;
 }
@@ -97,27 +119,20 @@ interface RepoRead {
 const readRepo = async (reads: PrReads, lane: Lane, repo: string, login: string): Promise<RepoRead> => {
   const sweep = await reads.sweep(repo, login, !lane.mine).catch(() => null);
   if (sweep === null) {
-    return { repo, cards: [], prs: 0, read: false };
+    return { repo, cards: [], owed: [], prs: 0, read: false };
   }
   const prs = sweep.prs.filter((pr) => pr.mine === lane.mine && !pr.draft);
-  const cards = prs.flatMap((pr) => {
+  const owed = prs.flatMap((pr) => {
     const reason = lane.owes(pr);
-    return reason === null
-      ? []
-      : [
-          {
-            number: pr.number,
-            card: {
-              ...lane.card(repo, pr, reason),
-              source: `${lane.prefix}:${repo}#${pr.number}@${lane.moment(pr)}`,
-              quote: '',
-              due: '',
-              folder: FOLDERS.HOME
-            }
-          }
-        ];
+    return reason === null ? [] : [{ pr, reason }];
   });
-  return { repo, cards, prs: prs.length, read: true };
+  return {
+    repo,
+    cards: owed.map(({ pr, reason }) => cardOf(lane, repo, pr, reason)),
+    owed: owed.map(({ pr }) => pr.number),
+    prs: prs.length,
+    read: true
+  };
 };
 
 const checkLane = async (lane: Lane, reads: PrReads): Promise<CheckResult> => {
@@ -130,23 +145,18 @@ const checkLane = async (lane: Lane, reads: PrReads): Promise<CheckResult> => {
     return { note: 'no GitHub repo is configured (AGENT_CODE_PATH, AGENT_GIT_REPOS)', post: [], looked: false };
   }
   const read = await Promise.all(repos.map((repo) => readRepo(reads, lane, repo, login)));
-  const owed = read.flatMap((repo) => repo.cards);
-  const post = owed.map(({ card }) => ({
-    ...card,
-    title: truncate(card.title, LIMITS.title),
-    trigger: truncate(card.trigger, LIMITS.trigger)
-  }));
+  const post = read.flatMap((repo) => repo.cards);
   if (!read.some((repo) => repo.read)) {
     return { note: "GitHub didn't answer; is the GitHub pack set up?", post, looked: false };
   }
   return {
     note: lane.note(
-      owed.map(({ number }) => number),
+      read.flatMap((repo) => repo.owed),
       read.reduce((sum, repo) => sum + repo.prs, 0)
     ),
     post,
     looked: true,
-    unread: read.filter((repo) => !repo.read).map((repo) => `${lane.prefix}:${repo.repo}#`)
+    unread: read.filter((repo) => !repo.read).map((repo) => repoSource(lane, repo.repo))
   };
 };
 

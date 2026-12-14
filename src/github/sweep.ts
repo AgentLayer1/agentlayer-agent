@@ -496,8 +496,17 @@ export const sweepRepo = async ({
   login,
   since,
   windowDays,
-  everyTeammate = false
-}: { repo?: string; login?: string; since?: string; windowDays?: number; everyTeammate?: boolean }): Promise<Sweep> => {
+  everyTeammate = false,
+  prsOnly = false
+}: {
+  repo?: string;
+  login?: string;
+  since?: string;
+  windowDays?: number;
+  everyTeammate?: boolean;
+  /** Pull requests alone: no issues, and no checks read on the operator's own. */
+  prsOnly?: boolean;
+}): Promise<Sweep> => {
   const target = await resolveRepo(repo);
   const user = operatorLogin(login);
   const from = sinceOf(since);
@@ -506,9 +515,13 @@ export const sweepRepo = async ({
     `is:pr is:open author:${user}`,
     `is:pr is:open review-requested:${user}`,
     `is:pr is:open involves:${user} -author:${user} updated:>=${after}`,
-    `is:issue is:open assignee:${user}`,
-    `is:issue is:open author:${user}`,
-    `is:issue is:open involves:${user} -author:${user} -assignee:${user} updated:>=${after}`,
+    ...(prsOnly
+      ? []
+      : [
+          `is:issue is:open assignee:${user}`,
+          `is:issue is:open author:${user}`,
+          `is:issue is:open involves:${user} -author:${user} -assignee:${user} updated:>=${after}`
+        ]),
     ...(everyTeammate ? [`is:pr is:open -is:draft -author:${user}`] : [])
   ];
   const results = await Promise.all(queries.map(async (query) => ({ query, ...(await search(target, query)) })));
@@ -525,7 +538,7 @@ export const sweepRepo = async ({
       .filter((result) => result.more)
       .map((result) => `search "${result.query}" has more than ${SEARCH_LIMIT} results`)
   });
-  return withFailingChecks(sweep, (number) => prChecks(target, number));
+  return prsOnly ? sweep : withFailingChecks(sweep, (number) => prChecks(target, number));
 };
 
 export const tools: ToolDef[] = [

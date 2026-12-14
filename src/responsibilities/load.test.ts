@@ -169,20 +169,12 @@ describe('commands across layers', () => {
 
 describe('a team plugin', () => {
   // Laid out as plugins are: `<plugin>/extensions/responsibilities/<name>.md`.
-  const teamRoots = (name: string): Roots & { plugin: string } => {
+  const teamRoots = (name: string): Roots => {
     const roots = rootsFor(name);
-    const plugin = join(base, name, 'acme-plugin');
-    const dir = join(plugin, 'extensions', 'responsibilities');
+    const dir = join(base, name, 'acme-plugin', 'extensions', 'responsibilities');
     mkdirSync(dir, { recursive: true });
-    return { ...roots, plugins: [dir], plugin };
+    return { ...roots, plugins: [dir] };
   };
-
-  test("names its own folder as the plugin root in its commands", () => {
-    const roots = teamRoots('team-root');
-    file(roots.plugins[0] ?? '', 'lint', 'title: Lint\nowns: Lint stays clean\nschedule: every 2h\ndone-when: clean\ncommands: ["bun ${CLAUDE_PLUGIN_ROOT}/scripts/lint.ts"]', 'Lint it.');
-    const loaded = loadOne(roots, 'lint');
-    expect(loaded?.kind === 'valid' ? loaded.agreement.commands : null).toEqual([`bun ${roots.plugin}/scripts/lint.ts`]);
-  });
 
   test('changing a job this plugin ships leaves it proposed until the home sets its status', () => {
     const roots = teamRoots('team-over-builtin');

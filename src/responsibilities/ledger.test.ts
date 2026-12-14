@@ -132,7 +132,7 @@ describe('the job book', () => {
       runner: 'tok',
       agent: { type: 'acme:resp-my-prs' },
       prompt: 'Review the event: SECRET-PAYLOAD',
-      policy: { ...NO_POLICY, worktrees: ['/abs/worktree'] }
+      policy: NO_POLICY
     };
     const pending = { trigger: 'review.request', at: '2026-12-10T04:59:00Z', events: [{ kind: 'review.request', source: 'acme', at: '2026-12-10T04:59:00Z', data: { title: 'SECRET-PAYLOAD' } }] };
     const book: JobBook = {
@@ -151,7 +151,6 @@ describe('the job book', () => {
     updateBook(() => ({ next: book, result: undefined }), path);
     const durable = readFileSync(path.jobs, 'utf-8');
     expect(durable).not.toContain('SECRET-PAYLOAD');
-    expect(durable).not.toContain('/abs/worktree');
     expect(JSON.parse(durable)).toEqual({
       day: book.day,
       jobs: {

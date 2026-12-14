@@ -16,7 +16,7 @@ import { isRecord } from '@/shared/json-block';
 import { writeJsonAtomic } from '@/shared/utils';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
-import { basename, dirname, resolve } from 'node:path';
+import { basename, resolve } from 'node:path';
 
 /** Where responsibilities are read from, highest first: the home, then other enabled plugins in host order, then this plugin. */
 export interface Roots {
@@ -105,13 +105,6 @@ export const layerFiles = (roots: Roots, name: string): { files: LayerFile[]; wa
   return { files, warnings: shadowed };
 };
 
-const PLUGIN_ROOT_VARIABLE = '${CLAUDE_PLUGIN_ROOT}';
-
-// A shipped file sits at `<plugin>/responsibilities/<name>.md`, a team's at `<plugin>/extensions/responsibilities/<name>.md`;
-// a home's line names this plugin's scripts.
-const rootOf = (file: LayerFile): string =>
-  file.kind === LAYER.home ? FOLDERS.ROOT : dirname(dirname(file.kind === LAYER.plugin ? dirname(file.path) : file.path));
-
 /**
  * Merges one responsibility's layers: each frontmatter key from the highest layer that sets it, the body from the highest
  * layer that has one.
@@ -151,11 +144,8 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
     }),
     {}
   );
-  // Commands add up, so a home that adds its repo's test command keeps the scripts a shipped file needs; each names its
-  // own plugin's folder as `${CLAUDE_PLUGIN_ROOT}`.
-  const commands = [
-    ...new Set(files.flatMap((file) => list(file.fields, 'commands').map((command) => command.replaceAll(PLUGIN_ROOT_VARIABLE, rootOf(file)))))
-  ];
+  // Commands add up, so a home that adds its repo's test command keeps the ones a shipped file needs.
+  const commands = [...new Set(files.flatMap((file) => list(file.fields, 'commands')))];
   // Tools add up the same way, so a team's file that adds its own tool (its repo's test gate) keeps every tool the
   // shipped job needs.
   const tools = [...new Set(files.flatMap((file) => list(file.fields, 'tools')))];

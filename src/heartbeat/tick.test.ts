@@ -350,7 +350,7 @@ describe('heartbeat tick, from a plain shell', () => {
 
   test("a pending slot or run in the wrong shape in the live book is dropped, and the tick goes on", async () => {
     const home = homeOf();
-    const policy = { tools: [], shell: 'none', commands: [], writes: [], grants: [], worktrees: {}, answersDialogs: false };
+    const policy = { tools: [], shell: 'none', commands: {}, writes: [], answersDialogs: false };
     const run = { id: 'r-1', job: 'weekly-goals', kind: 'card', trigger: 'schedule', startedAt: minutesAgo(1), deadlineAt: minutesAgo(-4), runner: '', agent: { type: '' }, policy };
     write(
       home,
