@@ -315,12 +315,10 @@ describe('validate', () => {
     ]);
   });
 
-  test('outcome needs its probes, and a tests PR names the branch it came from', () => {
+  test('outcome needs its probes', () => {
     const data = sampleReview();
     const outcome = isRecord(data.outcome) ? data.outcome : {};
     expect(validate({ ...data, outcome: { ...outcome, probes: [] } }).errors).toEqual(['outcome.probes needs a probe per claim it tested']);
-    expect(validate({ ...data, outcome: { ...outcome, branch: undefined } }).errors).toEqual(['outcome.pr needs the branch it was opened from']);
-    expect(validate({ ...data, outcome: { ...outcome, pr: '421' } }).errors).toEqual(['outcome.pr must be the tests PR number']);
   });
 
   test('a PR with a risk file runs full unless the operator asked for less', () => {
@@ -405,7 +403,7 @@ describe('card', () => {
     expect(card).toContain('- 🟡 #2 2 nits in errors.ts · `src/web/checkout/errors.ts` · PR #418');
     expect(card).toContain('## Questions for the author\n\n- ❓ #3');
     expect(card).toContain('**PR description** 1 match · 1 partly · 1 wrong · 1 missing from the body');
-    expect(card).toContain('**Outcome** 2 hold · 1 fail · 0 not run on the head · tests in PR #421');
+    expect(card).toContain('**Outcome** 2 hold · 1 fail · 0 not run on the head');
     expect(card).toContain('- wrong · @coderabbitai\\[bot\\] · PR #418 · `src/orders/cancel.ts:19`: Holds not deleted on refund failure');
     expect(card).toContain('- unanswered · @grace · PR #418 · #3: Does this need #419 first?');
     expect(card).toContain(`[open the review](${PAGE_TOKEN})`);

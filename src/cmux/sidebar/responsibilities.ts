@@ -172,7 +172,6 @@ const card = ({ entry, item }: Placed) => {
     .paddingHorizontal(10)
     .paddingVertical(8)
     .background(() => `${color}${open() ? OPEN_TINT : CARD_TINT}`)
-    .hoverBackground('#7f7f7f26')
     .cornerRadius(10)
     .frame({ maxWidth: 'infinity', alignment: 'leading' });
 };

@@ -83,7 +83,6 @@ describe('pr-report page', () => {
     const rows = [...document.querySelectorAll('section#outcome tbody tr')].map((row) => [...row.querySelectorAll('td')].map((cell) => cell.textContent ?? ''));
     expect(rows.map((row) => row.slice(2))).toEqual([['pass', 'fail'], ['pass', '—'], ['fail', '—']]);
     expect(document.querySelector('section#outcome tbody a[href="#finding-1"]')).not.toBeNull();
-    expect(document.querySelector('section#outcome .attn a')?.getAttribute('href')).toBe('https://github.com/acme/shop/pull/421');
   });
 
   test('sections run from understanding to judging to acting, with the badges right under the title', () => {

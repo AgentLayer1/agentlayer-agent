@@ -76,6 +76,10 @@ review or fix runs in a session you watch, so grants and a run's own worktrees a
 - Heartbeat cards in the cmux sidebar fold to two lines with a chevron, like inbox cards. Turn on, the
   gear and Take a look go to a session already open about the job, and while one is open the off
   card turns blue and reads Turning on.
+- INBOX in the cmux sidebar filters by kind: open, it shows a chip for each kind of card (the job
+  that made it, `Proposal` or `Note`) with how many there are, and picking one or several shows only
+  those. INBOX's cards and the heartbeat cards no longer shade under the pointer, so a long list
+  scrolls smoothly.
 
 ### Changed
 - `pr-reviews` and `pr-replies` are check jobs: no agent and no model. Each sweeps the configured
@@ -91,6 +95,9 @@ review or fix runs in a session you watch, so grants and a run's own worktrees a
 - The engineer skill's PR playbooks run attended only. `--unattended` is gone, and `--draft`,
   `--commit` and `--describe` answer the closing question up front. Replies merges the base in only
   when the fetch synced and the local branch holds the PR's head.
+- A review no longer offers to open a tests PR: its probes go with its worktree, and a failing one
+  travels in its finding's comment. A review or replies run ends with the link to the pull
+  request's changes, where the pending review is read and submitted.
 - `github_pr_update` and `github_pr_update_branch` refuse a pull request you didn't open.
   `github_pr_update_branch` still asks every time.
 - A check job's daily cap is whatever its schedule allows, since it spends no model, and it takes
@@ -108,7 +115,7 @@ review or fix runs in a session you watch, so grants and a run's own worktrees a
   never read as passing.
 
 ### Upgrade
-- `deps: required` — `cmux-custom-manager` moves to `160202b`; run `bun install` in the plugin root.
+- `deps: required` — `cmux-custom-manager` moves to `7ea7ae0`; run `bun install` in the plugin root.
 - `settings: mandatory` — add `mcp__plugin_agentlayer_agent__install_dependencies` to
   `permissions.ask`, since an install runs a checkout's own scripts with the network on, and move
   `mcp__plugin_agentlayer_agent__responsibility_grant`'s rule to

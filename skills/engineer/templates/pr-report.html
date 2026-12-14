@@ -690,9 +690,7 @@
       { "claim": "Two buyers paying for the last unit at once: one succeeds, the other is told it just sold out", "probe": "test/outcome/last-unit.test.ts", "command": "pnpm vitest run test/outcome/last-unit.test.ts", "head": "pass", "base": "fail" },
       { "claim": "Cancelling an unpaid order puts its units back on sale", "probe": "test/outcome/cancel-release.test.ts", "command": "pnpm vitest run test/outcome/cancel-release.test.ts", "head": "pass" },
       { "claim": "Raising an order's quantity never holds more units than are in stock", "probe": "test/outcome/edit-last-unit.test.ts", "command": "pnpm vitest run test/outcome/edit-last-unit.test.ts", "head": "fail", "finding": 1 }
-    ],
-    "branch": "rev/pr-418-tests",
-    "pr": 421
+    ]
   },
   "findings": [
     {
@@ -1204,9 +1202,6 @@
       const result = (value) => value ? h("span", { class: `pill ${value}` }, value) : h("span", { class: "meta" }, "—");
       return section("outcome", "Outcome", run.sub || "Probes written from the stated intent, without reading the implementation, run on the head and, where a claim needs it, on the base.",
         statStrip([[count("pass"), "hold on the head", "ok"], [count("fail"), "fail on the head", "bad"], [count("not-run"), "not run", "warn"]]),
-        run.branch ? h("div", { class: "attn" }, h("b", {}, "Tests PR: "),
-          run.pr ? h("a", { href: `https://github.com/${DATA.pr.repo}/pull/${run.pr}` }, `#${run.pr}`) : "not opened yet",
-          ` from `, h("code", {}, run.branch), `, into this PR's branch.`) : null,
         h("div", { class: "card" }, table(["The intent says", "Probe", "Head", "Base"], list(run.probes).map((probe) => [
           h("span", {}, probe.claim, probe.finding ? [" ", h("a", { href: `#finding-${probe.finding}` }, `#${probe.finding}`)] : null, probe.note ? h("div", { class: "meta" }, probe.note) : null),
           h("span", {}, h("code", {}, probe.probe), h("div", { class: "meta mono" }, probe.command)),

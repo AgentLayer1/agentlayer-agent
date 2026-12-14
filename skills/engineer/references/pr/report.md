@@ -97,8 +97,6 @@ architecture:                      # large features only, see below
 outcome:                           # the outcome lane's probes, when it ran
   sub: one line on what the probes were written from
   probes: [{ claim, probe: repo-relative path, command, head: pass | fail | not-run, base: pass | fail | not-run, finding, note }]
-  branch: the tests branch, once the operator took the offer
-  pr: the tests PR number, once it is open
 caseAgainst: { strongest, threeMonths, cut }
 findings: [{ id, priorId, pr, severity: blocker | fix-before-merge | nit | question, topic: tests | lint, title, anchor, lanes, principle, introduced,
              raisedBy: { who, url }, scenario: [3–5 steps], diagram, snippet, proof: [{ anchor | source, fact }], failure, evidence, comment,

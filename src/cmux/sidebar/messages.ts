@@ -281,6 +281,7 @@ export const messagesSection = (
     color: INBOX_COLOR,
     folded: true,
     expandFirst: false,
+    filters: true,
     // An entry from an older plugin has no home card, so INBOX doesn't show for one.
     ...(entries.length > 0 ? { lead: () => lead(inScope) } : {}),
     cards

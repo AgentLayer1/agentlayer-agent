@@ -75,7 +75,7 @@ const KEYS = {
   concern: ['concern', 'ok', 'state', 'today', 'anchor', 'recommended', 'reuses'],
   debt: ['adds', 'paysDown'],
   pathStep: ['step', 'what'],
-  outcome: ['sub', 'probes', 'branch', 'pr'],
+  outcome: ['sub', 'probes'],
   probe: ['claim', 'probe', 'command', 'head', 'base', 'finding', 'note'],
   caseAgainst: ['strongest', 'threeMonths', 'cut'],
   finding: [
@@ -325,9 +325,7 @@ const architectureErrors = (data: Row): string[] =>
 const outcomeErrors = (data: Row): string[] => {
   const findingIds = rows(data.findings).map((finding) => finding.id);
   return objectErrors(data.outcome, 'outcome', KEYS.outcome, (run) => [
-    ...optionalTextErrors(run, ['sub', 'branch'], 'outcome'),
-    ...(run.pr === undefined || Number.isInteger(run.pr) ? [] : ['outcome.pr must be the tests PR number']),
-    ...(run.pr !== undefined && !isText(run.branch) ? ['outcome.pr needs the branch it was opened from'] : []),
+    ...optionalTextErrors(run, ['sub'], 'outcome'),
     ...(list(run.probes).length ? [] : ['outcome.probes needs a probe per claim it tested']),
     ...rowErrors(run.probes, 'outcome.probes', KEYS.probe, (row, at) => [
       ...textErrors(row, ['claim', 'probe', 'command'], at),
@@ -824,7 +822,7 @@ const reviewCard = (data: Row): string[] => {
     ...(probes.length
       ? [
           '',
-          `**Outcome** ${probeCount('pass')} hold · ${probeCount('fail')} fail · ${probeCount('not-run')} not run on the head${outcome && Number.isInteger(outcome.pr) ? ` · tests in PR #${String(outcome.pr)}` : ''}`
+          `**Outcome** ${probeCount('pass')} hold · ${probeCount('fail')} fail · ${probeCount('not-run')} not run on the head`
         ]
       : []),
     ...(onGithub.pending + onGithub.posted

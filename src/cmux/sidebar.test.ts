@@ -149,6 +149,24 @@ run('Start types the choice into the home’s console, and the card stays until 
   expect(redrawn.visibleTexts(), 'the next card stays closed').not.toContain('Runs the checkout with the totals from the issue.');
 });
 
+run('INBOX’s chips, shown only while it’s open, narrow its cards to the jobs that made them', () => {
+  const mixed = {
+    ...NOVA_ENTRY,
+    proposals: NOVA_ENTRY.proposals.map((item) => (item.id === 'p-a2' ? { ...item, responsibility: 'ci' } : item))
+  };
+  const sidebar = mount(installed({ [NOVA_HOME]: mixed }), CMUX_DATA);
+  expect(sidebar.visibleTexts(), 'folded, no chips').not.toContain('ci');
+  sidebar.tap('INBOX');
+  const texts = sidebar.visibleTexts();
+  expect(texts.slice(texts.indexOf('ci'), texts.indexOf('ci') + 4), 'one chip per job, with its count').toEqual(['ci', '1', 'Proposal', '1']);
+  expect(texts.indexOf('ci'), 'under the home card').toBeGreaterThan(texts.indexOf('INBOX') + 2);
+  sidebar.tapFirst('ci');
+  expect(sidebar.visibleTexts()).toContain('Reproduce the rounding bug');
+  expect(sidebar.visibleTexts()).not.toContain('Reply to the supplier');
+  sidebar.tapFirst('Clear');
+  expect(sidebar.visibleTexts()).toContain('Reply to the supplier');
+});
+
 run('a card put off with Later shows once the clock passes its time', () => {
   const sidebar = mount(installed(), CMUX_DATA);
   sidebar.tap('INBOX');

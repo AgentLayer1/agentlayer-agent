@@ -114,6 +114,18 @@ export const mount = (script: string, data: Record<string, unknown> = {}) => {
     context.__dispatch(id, 'tap', '');
     return actions.length > before ? actions.at(-1) : undefined;
   };
+  /**
+   * Taps the first tappable view showing `text`, where a later card wears the same word as a badge (a filter's chip).
+   */
+  const tapFirst = (text: string) => {
+    const id = walk(scene.root)
+      .filter(tappable)
+      .find((candidate) => walk(candidate).some((inner) => names(inner, text)));
+    if (!id) {
+      throw new Error(`nothing tappable shows "${text}"`);
+    }
+    context.__dispatch(id, 'tap', '');
+  };
   const type = (text: string) => {
     const field = walk(scene.root).find((id) => nodes.get(id)?.type === 'textfield');
     if (!field) {
@@ -126,5 +138,5 @@ export const mount = (script: string, data: Record<string, unknown> = {}) => {
    */
   const propsOf = (text: string): Record<string, unknown> | undefined =>
     nodes.get(walk(scene.root).find((id) => nodes.get(id)?.props.text === text) ?? '')?.props;
-  return { visibleTexts, tap, type, setData, actions, copied, propsOf };
+  return { visibleTexts, tap, tapFirst, type, setData, actions, copied, propsOf };
 };

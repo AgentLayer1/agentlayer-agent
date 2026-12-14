@@ -110,8 +110,6 @@ Received: 2
 Reading stock after `lockStock()` instead of before it closes the race.
 ````
 
-Once the operator has opened the tests PR, the comment ends with one more line naming it by number ("This probe is in #421, which targets this branch and fails until the fix lands."), and the summary comment says what that PR adds. Before the tests PR exists, a comment never mentions it.
-
 ## Questions for the author
 
 A question is a finding you could not verify. It carries what would settle it:
