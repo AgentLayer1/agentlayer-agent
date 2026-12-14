@@ -91,8 +91,8 @@ describe('github_pr_update_branch', () => {
       .split('\n')
       .filter((line) => line.includes('update-branch'));
 
-  test("runs without asking, and a teammate's PR sends nothing", async () => {
-    expect(update?.askOnly).toBeUndefined();
+  test("asks every time, and a teammate's PR sends nothing", async () => {
+    expect(update?.askOnly).toBe(true);
     writeFileSync(behind, '3\n');
     writeFileSync(pr, asGh({ ...OPEN, author: 'ace' }));
     await expect(call()).resolves.toMatchObject({ ok: false, outcome: 'refused' });

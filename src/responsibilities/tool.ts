@@ -2,7 +2,7 @@ import { redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
 import { actOnJob } from '@/responsibilities/command';
 import { cachedRoots as defaultRoots } from '@/responsibilities/load';
-import { GRANT, NAME_PATTERN } from '@/responsibilities/schema';
+import { GRANT, isGrant, NAME_PATTERN } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard } from '@/responsibilities/view';
 import { writeHome } from '@/responsibilities/write';
@@ -65,11 +65,13 @@ export const tools: ToolDef[] = [
   }),
   defineTool({
     name: 'responsibility_grant',
-    description: `Set the outward actions one responsibility may take on its own, in the home's file: ${Object.values(GRANT).join(', ')}, and optionally the commands its runs may use, by prefix. Each list given replaces the home's; an empty one removes them all. Runs only behind the operator's approval, since it lets a job act without asking.`,
+    description: `Set the outward actions one responsibility may take on its own, in the home's file: ${Object.values(GRANT).join(', ')}, or another plugin's ask-first tool named in full (mcp__plugin_<plugin>__<tool>), and optionally the commands its runs may use, by prefix. Each list given replaces the home's; an empty one removes them all. Runs only behind the operator's approval, since it lets a job act without asking.`,
     askOnly: true,
     inputSchema: {
       name: NAME,
-      grants: z.array(z.enum([GRANT.commitInWorktree, GRANT.reviewDraft, GRANT.prUpdate])).describe('The full list of grants after this call.'),
+      grants: z
+        .array(z.string().refine(isGrant, "one of this plugin's grants, or another plugin's tool as mcp__plugin_<plugin>__<tool>"))
+        .describe("The full list of grants after this call: this plugin's, or another plugin's ask-first tool named in full."),
       commands: z.array(z.string().trim().min(1)).optional().describe("The home's full list of commands after this call; leave out to keep them.")
     },
     handler: async ({ name, grants, commands }) => {

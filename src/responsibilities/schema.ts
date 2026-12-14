@@ -1,3 +1,4 @@
+import { PLUGIN_NAME } from '@/config';
 import { splitFrontmatter } from '@/knowledge/utils';
 import { CHECKS, isCheckName } from '@/responsibilities/checks/registry';
 import { KINDS, kindOf, type JobKind } from '@/responsibilities/kinds';
@@ -31,7 +32,9 @@ export type Engage = (typeof ENGAGE)[keyof typeof ENGAGE];
 
 /** The outward actions a home can grant one responsibility; the guard knows each one, so nothing else can be granted. */
 export const GRANT = { commitInWorktree: 'git-commit-in-worktree', reviewDraft: 'github_review_draft', prUpdate: 'github_pr_update' } as const;
-export type Grant = (typeof GRANT)[keyof typeof GRANT];
+/** Another plugin's tool, named in full, that a run may call without asking; that plugin asks for it everywhere else. */
+export type ToolGrant = `mcp__plugin_${string}__${string}`;
+export type Grant = (typeof GRANT)[keyof typeof GRANT] | ToolGrant;
 
 /**
  * What sync would otherwise ask the operator for or write itself, which a job on duty takes over. The goals ones are
@@ -297,6 +300,12 @@ export const list = (fields: Fields, key: string): string[] => {
 
 const oneOf = <T extends string>(choices: readonly T[], value: string): value is T => (choices as readonly string[]).includes(value);
 
+const TOOL_GRANT = /^mcp__plugin_[\w-]+__[\w-]+$/;
+
+/** A grant the guard knows: one of `GRANT`, or another plugin's tool in full, never this plugin's own (those are `GRANT`'s). */
+export const isGrant = (value: string): value is Grant =>
+  oneOf(Object.values(GRANT), value) || (TOOL_GRANT.test(value) && !value.startsWith(`mcp__plugin_${PLUGIN_NAME}_`));
+
 const wholeNumber = (fields: Fields, key: string): { value?: number; error?: string } => {
   const raw = fields[key];
   if (raw === undefined) {
@@ -329,7 +338,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const status = oneOf(Object.values(RESPONSIBILITY_STATUS), statusText) ? statusText : null;
   const engage = oneOf(Object.values(ENGAGE), engageText) ? engageText : null;
   const context = oneOf(Object.values(RUN_CONTEXT), contextText) ? contextText : null;
-  const knownGrants = grants.filter((grant): grant is Grant => oneOf(Object.values(GRANT), grant));
+  const knownGrants = grants.filter(isGrant);
   const runnable = isRunnable({ status });
 
   const handlerText = text(fields, 'handler');
@@ -369,7 +378,9 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     context ? '' : `context: one of ${Object.values(RUN_CONTEXT).join(', ')}`,
     !model || oneOf(MODELS, model) ? '' : `model: one of ${MODELS.join(', ')}`,
     ...notify.filter((adapter) => !oneOf(NOTIFY_ADAPTERS, adapter)).map((adapter) => `notify: "${adapter}" isn't one of ${NOTIFY_ADAPTERS.join(', ')}`),
-    ...grants.filter((grant) => !oneOf(Object.values(GRANT), grant)).map((grant) => `grants: "${grant}" isn't a grant the guard knows (${Object.values(GRANT).join(', ')})`),
+    ...grants
+      .filter((grant) => !isGrant(grant))
+      .map((grant) => `grants: "${grant}" isn't a grant the guard knows (${Object.values(GRANT).join(', ')}, or another plugin's tool as mcp__plugin_<plugin>__<tool>)`),
     ...covers.filter((cover) => !oneOf(Object.values(COVER), cover)).map((cover) => `covers: "${cover}" isn't one of ${Object.values(COVER).join(', ')}`),
     replaces && (!NAME_PATTERN.test(replaces) || replaces === name) ? 'replaces: the name of the shipped job this one stands in for' : '',
     staleAfter === null ? 'stale-after: a duration like 3d, 12h or 90m' : '',

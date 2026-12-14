@@ -14,7 +14,7 @@ Each is a **secret**, so it follows the same editor-fill rule as every other cre
 
 > **Never prompt for the token value in chat.** A PAT is a credential; pasting it touches the transcript and the Anthropic API. This walk grants tool permissions, ensures `.state/secrets/.env` exists, and surfaces one `GITHUB_TOKEN_<OWNER>=` line per owner + minting steps. The user fills the values in their editor.
 
-**(1) Grant the GitHub tool permissions.** Add these nineteen to `permissions.allow` via §E (not `github_pr_create`, which init lists in `permissions.ask`):
+**(1) Grant the GitHub tool permissions.** Add these eighteen to `permissions.allow` via §E (not `github_pr_create` or `github_pr_update_branch`, which init lists in `permissions.ask`):
 
 - `mcp__plugin_agentlayer_agent__github_fast_forward`
 - `mcp__plugin_agentlayer_agent__github_pr_list`
@@ -32,7 +32,6 @@ Each is a **secret**, so it follows the same editor-fill rule as every other cre
 - `mcp__plugin_agentlayer_agent__github_issue_comment`
 - `mcp__plugin_agentlayer_agent__github_issue_update`
 - `mcp__plugin_agentlayer_agent__github_pr_update`
-- `mcp__plugin_agentlayer_agent__github_pr_update_branch`
 - `mcp__plugin_agentlayer_agent__github_comment_update`
 - `mcp__plugin_agentlayer_agent__github_review_draft`
 
@@ -108,8 +107,8 @@ Tool permissions granted:  github_pr_list, github_pr_view, github_pr_comments, g
                            github_pr_checks, github_run_list, github_run_view, github_run_log,
                            github_issue_list, github_issue_view, github_sweep, github_fast_forward,
                            github_issue_create, github_issue_comment, github_issue_update, github_pr_update,
-                           github_pr_update_branch, github_comment_update, github_review_draft
-Asks every time:           github_pr_create  (from init's permissions.ask)
+                           github_comment_update, github_review_draft
+Asks every time:           github_pr_create, github_pr_update_branch  (from init's permissions.ask)
 Denied:                    Bash(gh), Bash(gh *)  (GitHub goes through the tools)
 Secret lines to add:       GITHUB_TOKEN_<OWNER> per owner, e.g. GITHUB_TOKEN_MY_ORG  (add to .state/secrets/.env)
                            GITHUB_TOKEN  optional, for any owner without its own line

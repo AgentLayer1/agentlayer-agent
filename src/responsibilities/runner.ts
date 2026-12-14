@@ -50,8 +50,9 @@ export const runnerAgentOf = (
   pluginTools: ReadonlySet<string>,
   worktrees: readonly string[] = []
 ): RunnerAgent => {
-  const granted = agreement.grants.flatMap((grant) =>
-    grant === GRANT.reviewDraft ? [engineToolName(GRANT.reviewDraft, plugin, pluginTools)] : grant === GRANT.commitInWorktree ? ['Bash'] : []
+  // A grant brings the tool it names: this plugin's by its bare name, another plugin's in full; the commit grant, the shell.
+  const granted = agreement.grants.map((grant) =>
+    grant === GRANT.commitInWorktree ? 'Bash' : grant.startsWith('mcp__') ? grant : engineToolName(grant, plugin, pluginTools)
   );
   const tools = [...new Set([...agreement.tools.map((tool) => engineToolName(tool, plugin, pluginTools)), ...granted, ...ENGINE_TOOLS])];
   return {

@@ -1,7 +1,7 @@
 /**
  * Bring a pull request's branch up to date with its base, on GitHub, the way its "Update branch" button does: a merge
- * commit of the base into the head. Only on a PR the operator opened, one per call, and only at the head they saw in
- * the preview; that makes it safe to run without asking, as the operator's own push would be.
+ * commit of the base into the head. Ask-only, only on a PR the operator opened, one per call, and only at the head they
+ * saw in the preview.
  */
 import { isRecord } from '@/shared/json-block';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
@@ -90,6 +90,7 @@ export const tools: ToolDef[] = [
         .regex(/^[0-9a-f]{40}$/)
         .describe("The PR's head commit as the preview showed it (headRefOid); the update is refused if it moved.")
     },
+    askOnly: true,
     handler: async ({ repo, number, expected_head_sha }): Promise<UpdateResult> => {
       const target = await resolveRepo(repo);
       const reply = (outcome: UpdateOutcome, line: string): UpdateResult => ({

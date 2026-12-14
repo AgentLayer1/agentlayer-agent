@@ -199,9 +199,13 @@ async function guardAgreement($: EngineInterface, run: Run, tool: string, input:
     const inRepo = program === 'git' && flag === '-C' && repo !== '';
     const reading =
       inRepo && (READ_VERBS.includes(verb) || (verb === 'worktree' && next === 'list')) && !words.some((word) => WRITING_OPTION.test(word));
+    // Bringing the base in is a merge from origin, hooks off, or giving up on one that conflicted; nothing else merges.
+    const merging =
+      (words.length === 8 && verb === '-c' && next === HOOKS_OFF && after === 'merge' && words[6] === '--no-edit' && words[7]?.startsWith('origin/')) ||
+      (words.length === 5 && verb === 'merge' && next === '--abort');
     const committing =
       inRepo &&
-      (verb === 'add' || (verb === '-c' && next === HOOKS_OFF && after === 'commit')) &&
+      (verb === 'add' || (verb === '-c' && next === HOOKS_OFF && after === 'commit') || merging) &&
       policy.grants.includes(COMMIT_GRANT) &&
       (await landsInside($, repo, policy.worktrees));
     // A declared command never names git: git runs only in the two shapes above.
@@ -347,7 +351,11 @@ async function answerForRun(
   }
   // Yes only for what the agreement itself vouches for: a command the guard passed, a granted tool, and removing its own
   // worktree (the guard checked it is). Any other tool's dialog is a person's to answer, and none is here.
-  const granted = GRANTED_TOOLS.some((grant) => e.tool_name === agentTool($.plugin.name, grant) && run.policy.grants.includes(grant));
+  // Another plugin's ask-first tool is granted by its full name; this plugin's own only through `GRANTED_TOOLS`.
+  const foreign = (grant: string): boolean => grant.startsWith('mcp__') && !grant.startsWith(`mcp__plugin_${$.plugin.name}_`);
+  const granted =
+    GRANTED_TOOLS.some((grant) => e.tool_name === agentTool($.plugin.name, grant) && run.policy.grants.includes(grant)) ||
+    run.policy.grants.some((grant) => foreign(grant) && e.tool_name === grant);
   const ownTree = e.tool_name === agentTool($.plugin.name, 'remove_worktree');
   return verdict === 'engine' || granted || ownTree ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: NEEDS_A_PERSON } };
 }

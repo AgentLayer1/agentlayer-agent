@@ -21,13 +21,13 @@ repos: []
 3. **Owed threads exist** (someone else spoke last: a new comment, a reviewer's answer to an earlier reply) → run the playbook below.
 4. **Otherwise** → nothing new.
 
-**Run the playbook in full.** Load the `engineer` skill and run its PR replies playbook as `/engineer replies <n> --repo <owner/name> --unattended`, adding `--commit` when you hold the `git-commit-in-worktree` grant, `--draft` when you hold the `github_review_draft` grant, and `--describe` when you hold the `github_pr_update` grant. Everything the playbook does runs: the session that built the branch, judging every comment at the head, fixes with the repo's checks, the self-pass, the comment pass and the report page. A check needing a shell command this agreement doesn't name is listed as not run, never claimed. Commit only fixes whose checks ran and passed, so every commit is ready to push: a fix whose checks failed or couldn't run here stays uncommitted, and its PR's ⚠️ line says which.
+**Run the playbook in full.** Load the `engineer` skill and run its PR replies playbook as `/engineer replies <n> --repo <owner/name> --unattended`, adding `--commit` when you hold the `git-commit-in-worktree` grant, `--draft` when you hold the `github_review_draft` grant, and `--describe` when you hold the `github_pr_update` grant. Everything the playbook does runs: the session that built the branch, judging every comment at the head, fixes with the repo's checks, the self-pass, the comment pass and the report page. A check needing a shell command this agreement doesn't name is listed as not run, never claimed. The first thing on each PR, before any thread, is bringing its base in (the playbook's merge under `--commit`), so everything after works on the code as it will merge; a base that conflicts stops that PR, named on its ⚠️ line. Commit only fixes whose checks ran and passed, so every commit is ready to push: a fix whose checks failed or couldn't run here stays uncommitted, and its PR's ⚠️ line says which.
 
 **Your answer is a short list, nothing else;** it replaces the playbook's own reply. Everything the playbook found (each thread, the checks that ran and didn't, the building session) stays on its report page. The answer is one line per PR, then at most one line per PR that needs the operator, then the closing line:
 
 ```
 ↩️ Push, then submit your pending review:
-- #214 Fix the checkout total (https://github.com/acme/app/pull/214) · 3 replies drafted · 2 commits, checks passed · description updated
+- #214 Fix the checkout total (https://github.com/acme/app/pull/214) · 3 replies drafted · main merged · 2 commits, checks passed · description updated
 - #220 Add the refunds export (https://github.com/acme/app/pull/220) · 1 reply drafted · no commits
 ⚠️ #214: decide whether to keep PingPong (report: <page path>)
 changed: 2 PRs ready to push and submit

@@ -1177,6 +1177,33 @@ describe('the guard', () => {
     expect(await answer('Bash', { command: 'bun test' }, 'another-agent')).toBeUndefined();
   });
 
+  test("another plugin's ask-first tool gets a yes only under a grant naming it, and this plugin's own never by full name", async ($, on) => {
+    on('classic.PermissionRequest', () => ({}));
+    const install = 'mcp__plugin_acme_acme__gate_install';
+    const curl = tool('curl_run');
+    await runner($, on, [runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, install, curl], grants: [install, curl] }) })]);
+    const answer = async (tool_name: string) =>
+      (await $.classic.PermissionRequest({ agent_id: RUN_AGENT, tool_name, tool_input: {} }))?.decision?.behavior;
+    expect(await answer(install)).toBe('allow');
+    expect(await answer('mcp__plugin_acme_acme__gate_reset')).toBe('deny');
+    expect(await answer(curl), "a grant can't name one of this plugin's own tools").toBe('deny');
+  });
+
+  test('under the commit grant, a run merges its base in from origin, hooks off, or aborts the merge, in its own worktree only', async ($, on) => {
+    on('tool.check', () => ({ decision: 'ask' as const }));
+    const tree = '/code/acme-pr-12';
+    const { host } = await runner($, on);
+    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree, branch: 'jane/fix' });
+    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
+    const bash = (command: string) => check($, 'Bash', { command });
+    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null merge --no-edit origin/main`)).not.toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} merge --abort`)).not.toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} merge --no-edit origin/main`), 'hooks on').toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null merge --no-edit jane/other`), 'not from origin').toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null merge --no-edit origin/main -s ours`), 'extra words').toMatchObject({ decision: 'deny' });
+    expect(await bash('git -C /elsewhere -c core.hooksPath=/dev/null merge --no-edit origin/main'), 'not its worktree').toMatchObject({ decision: 'deny' });
+  });
+
   test("its writes land only in its own folders, through any link, never in git's files; its host tools only read", async ($, on) => {
     const { host } = await runner($, on);
     host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: '/code/acme-pr-12' });
