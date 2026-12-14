@@ -25,7 +25,7 @@ query PendingReview($owner: String!, $name: String!, $number: Int!) {
       url
       headRefOid
       reviews(states: [PENDING], first: 10) {
-        nodes { id author { login } commit { oid } comments(first: 100) { nodes { path line body } } }
+        nodes { id author { login } body commit { oid } comments(first: 100) { nodes { path line body } } }
       }
       reviewThreads(first: 100) {
         nodes { id comments(last: 1) { nodes { author { login } pullRequestReview { state } } } }
@@ -72,6 +72,7 @@ const pendingSchema = z.object({
             z.object({
               id: z.string(),
               author: z.object({ login: z.string() }).nullable(),
+              body: z.string(),
               commit: z.object({ oid: z.string() }).nullable(),
               comments: z.object({ nodes: z.array(z.object({ path: z.string(), line: z.number().nullable(), body: z.string() })) })
             })
@@ -139,6 +140,8 @@ interface PendingReview {
   id: string;
   url: string;
   started: boolean;
+  /** A summary GitHub won't take: it edits no pending review that was started without one. */
+  summaryRefused: boolean;
   /** Threads already carrying a pending reply of the viewer's, and the comments already in the draft, as `path:line:body`. */
   answered: ReadonlySet<string>;
   drafted: ReadonlySet<string>;
@@ -167,17 +170,20 @@ const pendingReview = async (target: string, number: number, summary: string | u
     );
   }
   if (mine) {
-    if (summary !== undefined) {
+    // GitHub answers "Could not edit a review with a missing body" for one begun without a summary.
+    const summaryRefused = summary !== undefined && !mine.body.trim();
+    if (summary !== undefined && !summaryRefused) {
       await graphql(target, SET_SUMMARY, { pullRequestReviewId: mine.id, body: summary });
     }
     const drafted = new Set(mine.comments.nodes.map((comment) => commentKey(comment.path, comment.line, comment.body)));
-    return { id: mine.id, url: pull.url, started: false, answered, drafted };
+    return { id: mine.id, url: pull.url, started: false, summaryRefused, answered, drafted };
   }
   const started = await graphql(target, START_REVIEW, { pullRequestId: pull.id, body: summary });
   return {
     id: idAt(started, ['data', 'addPullRequestReview', 'pullRequestReview', 'id']),
     url: pull.url,
     started: true,
+    summaryRefused: false,
     answered,
     drafted: new Set()
   };
@@ -239,6 +245,9 @@ export const draftReview = async ({ repo, number, summary, comments = [], replie
     comments: newComments.length,
     replies: newReplies.length,
     skipped: [
+      ...(review.summaryRefused
+        ? ['summary: GitHub edits no pending review begun without one, so paste it into the box when you submit']
+        : []),
       ...replies.filter((reply) => review.answered.has(reply.threadId)).map((reply) => `thread ${reply.threadId}: your pending reply is already there`),
       ...comments
         .filter((comment) => review.drafted.has(commentKey(comment.path, comment.line, comment.body)))
@@ -252,7 +261,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_review_draft',
     description:
-      "Draft a review on a pull request as your pending review on GitHub: comments on lines of the diff, replies on existing review threads (thread ids from github_pr_comments), and a summary. A pending review is seen by you alone until you submit it on GitHub; this tool never submits, approves or requests changes. A second call adds to the same pending review, and a summary replaces the pending one's. A reply on a thread that already holds your pending reply, or a comment already in the draft, is skipped and listed in `skipped`, so drafts never stack.",
+      "Draft a review on a pull request as your pending review on GitHub: comments on lines of the diff, replies on existing review threads (thread ids from github_pr_comments), and a summary. A pending review is seen by you alone until you submit it on GitHub; this tool never submits, approves or requests changes. A second call adds to the same pending review, and a summary replaces the pending one's; GitHub edits no pending review begun without a summary, so send the summary with the first call (a late one is listed in `skipped`). A reply on a thread that already holds your pending reply, or a comment already in the draft, is skipped and listed in `skipped`, so drafts never stack.",
     inputSchema: {
       ...repoField,
       number: z.number().int().positive().describe('Pull request number.'),

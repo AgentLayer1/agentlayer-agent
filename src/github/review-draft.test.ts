@@ -21,6 +21,8 @@ describe('github_review_draft', () => {
     reopened?: string[];
     /** The head the pending review was started at; the PR's head when unset. */
     at?: string;
+    /** Its summary; one begun without a summary has an empty body. */
+    body?: string;
   }
   const pendingAnswer = (reviews: Drafted[]): string =>
     JSON.stringify({
@@ -32,7 +34,13 @@ describe('github_review_draft', () => {
             url: 'https://github.com/acme/app/pull/12',
             headRefOid: 'b2c3d4e5f6',
             reviews: {
-              nodes: reviews.map(({ id, login, comments = [], at = 'b2c3d4e5f6' }) => ({ id, author: { login }, commit: { oid: at }, comments: { nodes: comments } }))
+              nodes: reviews.map(({ id, login, comments = [], at = 'b2c3d4e5f6', body = 'Earlier text.' }) => ({
+                id,
+                author: { login },
+                body,
+                commit: { oid: at },
+                comments: { nodes: comments }
+              }))
             },
             reviewThreads: {
               nodes: reviews.flatMap(({ login, answers = [], reopened = [] }) => [
@@ -103,6 +111,14 @@ describe('github_review_draft', () => {
     expect(result).toMatchObject({ review: 'R_mine', started: false });
     expect(started()).toBe(false);
     expect(calls().some((call) => call.includes('updatePullRequestReview') && call.includes('body=Two things.'))).toBe(true);
+  });
+
+  test('a summary for a pending review begun without one is handed back, and the replies still go in', async () => {
+    writeFileSync(pending, pendingAnswer([{ id: 'R_mine', login: 'jane-doe', body: '' }]));
+    const result = await draftReview({ repo: 'acme/app', number: 12, summary: 'Two things.', replies: [reply] });
+    expect(result).toMatchObject({ review: 'R_mine', replies: 1 });
+    expect(result.skipped[0]).toStartWith('summary: GitHub edits no pending review begun without one');
+    expect(calls().some((call) => call.includes('updatePullRequestReview'))).toBe(false);
   });
 
   test("another reviewer's pending review is never written to", async () => {
