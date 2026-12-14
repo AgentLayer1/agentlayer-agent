@@ -30,7 +30,7 @@ export const ENGAGE = { silent: 'silent', onChange: 'on-change', always: 'always
 export type Engage = (typeof ENGAGE)[keyof typeof ENGAGE];
 
 /** The outward actions a home can grant one responsibility; the guard knows each one, so nothing else can be granted. */
-export const GRANT = { commitInWorktree: 'git-commit-in-worktree', reviewDraft: 'github_review_draft' } as const;
+export const GRANT = { commitInWorktree: 'git-commit-in-worktree', reviewDraft: 'github_review_draft', prUpdate: 'github_pr_update' } as const;
 export type Grant = (typeof GRANT)[keyof typeof GRANT];
 
 /**

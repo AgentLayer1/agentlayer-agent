@@ -145,6 +145,13 @@ export const assertOwnComment = (author: string, login: string, commentId: numbe
   }
 };
 
+/** Refuses a pull request someone else opened: its title and description are theirs. */
+export const assertOwnPr = (author: string, login: string, number: number): void => {
+  if (!author || author.toLowerCase() !== login.toLowerCase()) {
+    throw new Error(`#${number} was opened by ${author}, not ${login}: only your own pull requests are retitled or redescribed.`);
+  }
+};
+
 const repoField = {
   repo: z
     .string()
@@ -235,7 +242,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_pr_update',
     description:
-      "Replace a pull request's title or description (writes to GitHub; the old text is gone). Only on a PR the operator asked to change: read it with github_pr_view first and show them the old and new text before calling.",
+      "Replace the title or description of a pull request the operator opened (writes to GitHub; the old text is gone); refuses anyone else's. Only on a PR the operator asked to change, or one a responsibility holding this grant updates: read it with github_pr_view first and show them the old and new text before calling.",
     inputSchema: {
       ...repoField,
       number: z.number().int().positive().describe('Pull request number.'),
@@ -244,6 +251,11 @@ export const tools: ToolDef[] = [
     },
     handler: async ({ repo, number, title, body }) => {
       const target = await resolveRepo(repo);
+      const [author, viewer] = await Promise.all([
+        runGh(target, ['pr', 'view', String(number), '--repo', target, '--json', 'author', '--jq', '.author.login']),
+        runGh(target, ['api', 'user', '--jq', '.login'])
+      ]);
+      assertOwnPr(author.trim(), viewer.trim(), number);
       await runGh(target, prEditArgs({ repo: target, number, title, body }));
       return { ok: true, repo: target, number, url: `https://github.com/${target}/pull/${number}` };
     }

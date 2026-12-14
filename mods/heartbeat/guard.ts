@@ -34,6 +34,9 @@ const NEEDS_A_PERSON =
   "A responsibility run can't wait for a person to approve this. Only its grants are approved for it; name what you needed in your report.";
 const COMMIT_GRANT = 'git-commit-in-worktree';
 const REVIEW_DRAFT_GRANT = 'github_review_draft';
+// The grants that name the tool they let a run call: a run without the grant is refused the tool, asked first or not.
+const GRANTED_TOOLS: readonly string[] = [REVIEW_DRAFT_GRANT, 'github_pr_update'];
+const NOT_GRANTED = 'This tool runs only under its grant, which this responsibility doesn’t hold; name what you needed in your report.';
 
 type Verdict = { decision: 'allow' | 'deny'; reason?: string };
 const allow: Verdict = { decision: 'allow' };
@@ -218,6 +221,10 @@ async function guardAgreement($: EngineInterface, run: Run, tool: string, input:
   if (tool === agentTool($.plugin.name, 'remove_worktree')) {
     return (await landsInside($, textField(input, 'worktreePath') ?? '', policy.worktrees)) ? allow : deny(NOT_OWN_WORKTREE);
   }
+  const named = GRANTED_TOOLS.find((grant) => tool === agentTool($.plugin.name, grant));
+  if (named !== undefined && !policy.grants.includes(named)) {
+    return deny(NOT_GRANTED);
+  }
   const steers = tool.startsWith('mcp__') || FLOW_TOOLS.includes(tool) || ENGINE_TOOLS.includes(tool);
   return steers || isReadOnly ? allow : deny(HOST_TOOL_WRITES);
 }
@@ -338,9 +345,9 @@ async function answerForRun(
   if (!run?.policy.answersDialogs) {
     return null;
   }
-  // Yes only for what the agreement itself vouches for: a command the guard passed, the granted draft, and removing
-  // its own worktree (the guard checked it is). Any other tool's dialog is a person's to answer, and none is here.
-  const granted = e.tool_name === agentTool($.plugin.name, REVIEW_DRAFT_GRANT) && run.policy.grants.includes(REVIEW_DRAFT_GRANT);
+  // Yes only for what the agreement itself vouches for: a command the guard passed, a granted tool, and removing its own
+  // worktree (the guard checked it is). Any other tool's dialog is a person's to answer, and none is here.
+  const granted = GRANTED_TOOLS.some((grant) => e.tool_name === agentTool($.plugin.name, grant) && run.policy.grants.includes(grant));
   const ownTree = e.tool_name === agentTool($.plugin.name, 'remove_worktree');
   return verdict === 'engine' || granted || ownTree ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: NEEDS_A_PERSON } };
 }

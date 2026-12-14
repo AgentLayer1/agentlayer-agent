@@ -75,7 +75,7 @@ describe('validate', () => {
       'context: one of home, lean',
       'model: one of haiku, sonnet, opus',
       'notify: "slack" isn\'t one of cmux, mac',
-      'grants: "git-push" isn\'t a grant the guard knows (git-commit-in-worktree, github_review_draft)'
+      'grants: "git-push" isn\'t a grant the guard knows (git-commit-in-worktree, github_review_draft, github_pr_update)'
     ]);
   });
 

@@ -1261,6 +1261,19 @@ describe('the guard', () => {
     expect(host.ticks.flatMap((seen) => seen.ended).map((end) => end.answer)).toEqual(['Drafted the review.\nchanged: review drafted on #214']);
   });
 
+  test('a tool a grant names runs only under that grant, though the agreement lists it', async ($, on) => {
+    const update = tool('github_pr_update');
+    const listing = (grants: string[]) => runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, update], grants }) });
+    await runner($, on, [listing([])]);
+    expect(await check($, update, { number: 214, body: 'New description.' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('its grant') });
+  });
+
+  test('a run holding the description grant may update its PR', async ($, on) => {
+    const update = tool('github_pr_update');
+    await runner($, on, [runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, update], grants: ['github_pr_update'] }) })]);
+    expect(await check($, update, { number: 214, body: 'New description.' })).toMatchObject({ decision: 'allow' });
+  });
+
   test('a model is refused when it tries to start a responsibility itself', async ($, on) => {
     const { host } = heartbeatHost(on);
     await start($, host);

@@ -69,7 +69,7 @@ export const tools: ToolDef[] = [
     askOnly: true,
     inputSchema: {
       name: NAME,
-      grants: z.array(z.enum([GRANT.commitInWorktree, GRANT.reviewDraft])).describe('The full list of grants after this call.'),
+      grants: z.array(z.enum([GRANT.commitInWorktree, GRANT.reviewDraft, GRANT.prUpdate])).describe('The full list of grants after this call.'),
       commands: z.array(z.string().trim().min(1)).optional().describe("The home's full list of commands after this call; leave out to keep them.")
     },
     handler: async ({ name, grants, commands }) => {

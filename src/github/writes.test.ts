@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { childEnv } from './reads';
 import {
   assertOwnComment,
+  assertOwnPr,
   attachArgs,
   commentEditArgs,
   issueCreateArgs,
@@ -74,6 +75,14 @@ describe('commentEditArgs', () => {
     expect(commentEditArgs({ repo: 'acme/app', commentId: 4242, body: 'Use `announce.<name>.time`' })).toEqual([
       'api', '-X', 'PATCH', 'repos/acme/app/issues/comments/4242', '--silent', '-f', 'body=Use `announce.<name>.time`'
     ]);
+  });
+});
+
+describe('assertOwnPr', () => {
+  test("passes your own pull request, whatever the login's case, and refuses a teammate's or an unknown author", () => {
+    expect(() => assertOwnPr('Jane-Doe', 'jane-doe', 214)).not.toThrow();
+    expect(() => assertOwnPr('ada', 'jane-doe', 214)).toThrow(/only your own pull requests/);
+    expect(() => assertOwnPr('', 'jane-doe', 214)).toThrow(/only your own pull requests/);
   });
 });
 
