@@ -4,7 +4,7 @@ import { SCHEMA, type HeartbeatPlace, type HomeEntry, type ResponsibilityItem } 
 import { goToTab, shownHealth, type ShownHealth } from './heartbeat';
 import { buttonRow, choiceButton, fact, heartbeatActions, sentAt } from './messages';
 import { openSession } from './session';
-import { ACCENT, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from './style';
+import { ACCENT, chevron, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from './style';
 import { matchesQuery } from './view';
 
 // A lane's tone in the sidebar's colours, on its pill and its card.
@@ -145,7 +145,12 @@ const card = ({ entry, item }: Placed) => {
       HStack({ spacing: 0 }, [
         ...(item.file ? [cardIcon('doc.text', 'Open its file', () => cmux('file.open', { path: item.file ?? '' }))] : []),
         cardIcon('gearshape', `Change it with ${entry.name}`, talkItThrough(entry, item, ''))
-      ]).fixedSize()
+      ]).fixedSize(),
+      chevron(open)
+        .padding(2)
+        .cursor('pointer')
+        .help(() => (open() ? 'Fold it' : 'Open it'))
+        .onTap(() => setOpen(!open()))
     ]),
     VStack({ spacing: 5, alignment: 'leading' }, [
       Text(item.title).font(12).weight('semibold'),

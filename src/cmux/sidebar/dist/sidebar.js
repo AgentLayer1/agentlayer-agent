@@ -211,7 +211,8 @@ var sectionCard = (card, color, expanded, onToggle) => VStack({ spacing: 4, alig
       Circle({ size: 6 }).fill(color).paddingTop(5),
       Text(() => card().title).font(13).weight("semibold").lineLimit(2).truncation("tail"),
       Spacer({ minLength: 4 }),
-      Text(() => card().span ?? "").font(10).monospaced().color("tertiary").fixedSize().paddingTop(2)
+      Text(() => card().span ?? "").font(10).monospaced().color("tertiary").fixedSize().paddingTop(2),
+      when(() => Boolean(card().body), () => Image(() => expanded() ? "chevron.down" : "chevron.right").font(9).weight("semibold").color("tertiary").paddingTop(3))
     ]),
     HStack({ spacing: 4 }, [
       ForEach({
@@ -1095,7 +1096,8 @@ var card2 = ({ entry, item }) => {
       HStack({ spacing: 0 }, [
         ...item.file ? [cardIcon("doc.text", "Open its file", () => cmux("file.open", { path: item.file ?? "" }))] : [],
         cardIcon("gearshape", `Change it with ${entry.name}`, talkItThrough(entry, item, ""))
-      ]).fixedSize()
+      ]).fixedSize(),
+      chevron(open).padding(2).cursor("pointer").help(() => open() ? "Fold it" : "Open it").onTap(() => setOpen(!open()))
     ]),
     VStack({ spacing: 5, alignment: "leading" }, [
       Text(item.title).font(12).weight("semibold"),

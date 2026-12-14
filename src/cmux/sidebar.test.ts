@@ -327,6 +327,11 @@ run('a folded card keeps its title, its line clipped to two lines, what it owns,
   expect(sidebar.propsOf(line)?.lineLimit, 'open, the whole line').toBeUndefined();
   sidebar.tap('tasks is kept');
   expect(sidebar.visibleTexts(), 'a tap on its details folds it too').not.toContain('Pause');
+  sidebar.type('tasks moving');
+  sidebar.tap('Open it');
+  expect(sidebar.visibleTexts(), 'its chevron opens it').toContain('Pause');
+  sidebar.tap('Fold it');
+  expect(sidebar.visibleTexts(), 'and folds it again').not.toContain('Pause');
 });
 
 // A session a card opened about a job, as cmux shows it: in the job's home, named by its first prompt.
