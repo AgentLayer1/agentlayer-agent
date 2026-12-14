@@ -113,6 +113,8 @@ review or fix runs in a session you watch, so grants and a run's own worktrees a
 - A pending review left on an older push no longer hides a teammate's PR that moved on.
 - `github_pr_checks` reads a PR with no checks as none failing, and checks GitHub wouldn't give are
   never read as passing.
+- The 1.4.0 upgrade no longer drops a capture an open session on older code was writing the moment
+  it moved the queue: the moved queue is read until it stops growing.
 
 ### Upgrade
 - `deps: required` — `cmux-custom-manager` moves to `7ea7ae0`; run `bun install` in the plugin root.

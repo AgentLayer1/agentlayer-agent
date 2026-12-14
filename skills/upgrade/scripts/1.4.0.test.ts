@@ -353,6 +353,33 @@ describe('1.4.0 migration', () => {
     expect(has(home, '.state/capture-pending.jsonl')).toBe(false);
   }, 30_000);
 
+  test('a line an old session was writing as the upgrade claimed the queue still reaches the new one', async () => {
+    const home = makeHome(OLD_HOME);
+    const queue = join(home, '.state', 'capture-pending.jsonl');
+    const ready = join(home, 'writer-ready');
+    writeFileSync(queue, '{"sessionId":"before"}\n');
+    // Opens the queue before the claim and writes only once the upgrade has renamed it, as a session whose append was
+    // mid-flight does: its line lands in the claimed file.
+    const writer = Bun.spawn([
+      process.execPath,
+      '-e',
+      `import { closeSync, fstatSync, openSync, statSync, writeFileSync, writeSync } from 'node:fs';
+       const fd = openSync(${JSON.stringify(queue)}, 'a');
+       const inode = fstatSync(fd).ino;
+       writeFileSync(${JSON.stringify(ready)}, '');
+       const claimed = () => { try { return statSync(${JSON.stringify(queue)}).ino !== inode; } catch { return true; } };
+       while (!claimed()) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1); }
+       writeSync(fd, '{"sessionId":"late"}\\n');
+       closeSync(fd);`
+    ]);
+    while (!existsSync(ready)) {
+      await Bun.sleep(1);
+    }
+    expect(run(home).code).toBe(0);
+    expect(await writer.exited).toBe(0);
+    expect(read(home, '.state/live/capture/capture-pending.jsonl')).toBe('{"sessionId":"before"}\n{"sessionId":"late"}\n');
+  }, 30_000);
+
   test('a job named roots or day is read by what it holds: its history folds and is backed up, and its run refuses the upgrade', () => {
     const history = [{ at: '2026-12-10T04:50:00Z', seconds: 1, outcome: 'quiet', line: 'Earlier review' }];
     const files = {

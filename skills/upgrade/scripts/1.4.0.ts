@@ -362,13 +362,26 @@ const queuesIn = (): string[] => entriesOf(STATE).filter((path) => isQueue(relat
 
 const fragmentsIn = (): string[] => entriesOf(STATE).filter((path) => isFragment(relative(STATE, path)));
 
+// A writer that opened the queue just before its claim still lands its line in the fragment, so the fragment is read
+// until it stops growing before it goes.
+const SETTLE_MS = 25;
+const drainFrom = (fragment: string, target: string, offset: number): void => {
+  const data = readFileSync(fragment);
+  if (data.length === offset) {
+    return;
+  }
+  appendFileSync(target, data.subarray(offset));
+  sleep(SETTLE_MS);
+  drainFrom(fragment, target, data.length);
+};
+
 // Appended to its queue's new home, never renamed over it, so a line a new hook writes there meanwhile is kept.
 const drainFragment = (fragment: string): Partial<Report> => {
   const name = relative(STATE, fragment).slice(0, -FRAGMENT.length);
   const target = join(CAPTURE, name);
   const existed = existsSync(target);
   mkdirSync(dirname(target), { recursive: true });
-  appendFileSync(target, readFileSync(fragment));
+  drainFrom(fragment, target, 0);
   rmSync(fragment);
   return { moved: [`${rel(join(STATE, name))} → ${rel(target)}${existed ? ' (appended)' : ''}`] };
 };
