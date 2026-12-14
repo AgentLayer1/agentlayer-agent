@@ -1218,6 +1218,19 @@ describe('the guard', () => {
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'grandchild')).toMatchObject({ decision: 'deny' });
   });
 
+  test('an agent the run starts runs in the foreground, so the run waits for its report; anyone else’s keeps the background', async ($, on) => {
+    const { host } = await runner($, on);
+    await $.agent.spawn({ prompt: 'Review one lane.', subagentType: 'general-purpose', description: 'lane', parentAgentId: RUN_AGENT, background: true });
+    await $.agent.spawn({ prompt: 'Check one claim.', subagentType: 'general-purpose', description: 'verifier', parentAgentId: 'lane', background: true });
+    host.agents.push({ id: 'operator-agent', description: 'operator-agent', type: 'general-purpose', status: 'running' });
+    await $.agent.spawn({ prompt: 'Look around.', subagentType: 'general-purpose', description: 'theirs', parentAgentId: 'operator-agent', background: true });
+    expect(host.spawned.filter((item) => ['lane', 'verifier', 'theirs'].includes(item.description))).toEqual([
+      expect.objectContaining({ description: 'lane', background: false }),
+      expect.objectContaining({ description: 'verifier', background: false }),
+      expect.objectContaining({ description: 'theirs', background: true })
+    ]);
+  });
+
   test('a model is refused when it tries to start a responsibility itself', async ($, on) => {
     const { host } = heartbeatHost(on);
     await start($, host);
