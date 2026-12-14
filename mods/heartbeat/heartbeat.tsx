@@ -7,7 +7,7 @@ import { MESSAGE_CHOICES, noticeText, notesSent, parseDecision, type Decision } 
 import { runCli } from './host';
 import { TAB_EMPTY, bandText, parseAsk, parseView, type HeartbeatAsk, type JobVerb } from './contract';
 import { isHeartbeatType, isResponsibilityType, registerGuard } from './guard';
-import { acquire, dashboardLink, ensurePulse, localZone, release, removeLock, restore, roleOf, registerRunner, tickSoon } from './runner';
+import { acquire, dashboardLink, ensurePulse, isReleasing, localZone, release, removeLock, restore, roleOf, registerRunner, tickSoon } from './runner';
 
 // The engine reads an atom only through a handle declared in the file that reads it; runner.ts names this same atom.
 const tab = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, TAB_EMPTY);
@@ -91,10 +91,11 @@ export const registerHeartbeat = (on: On): void => {
   });
 
   // A /clear or a /resume keeps this process, and with it the lock; only leaving gives it up. The bound on this hook is
-  // too short for a tick, so the next tick anywhere records this tab's runs as interrupted.
+  // too short for a tick, so the next tick anywhere records this tab's runs as interrupted. A tab left mid `/heartbeat
+  // off` is no longer the runner but still holds the lock, which would otherwise outlive it until its beat goes stale.
   on('session.end', { reason: ['prompt_input_exit', 'logout', 'other', 'unload'] }, async ($, e, next) => {
     const role = await roleOf($);
-    if (role === 'runner') {
+    if (role === 'runner' || isReleasing()) {
       const released = await removeLock($).catch((error: unknown) => `failed: ${error instanceof Error ? error.message : String(error)}`);
       $.ui.log(`heartbeat: leaving (${e.reason}) as the runner; the lock ${released === true ? 'was released' : `stayed (${String(released)})`}`, { to: 'debug' });
     } else {

@@ -673,6 +673,9 @@ export async function release($: EngineInterface): Promise<string> {
   return 'Turning off: recording its runs, then releasing the lock.';
 }
 
+/** Whether `/heartbeat off` is still recording this tab's runs and has yet to release its lock. */
+export const isReleasing = (): boolean => releasing !== undefined;
+
 /** Removes the lock, only while it still stands at the version this tab last wrote; whether it did. */
 export async function removeLock($: EngineInterface): Promise<boolean> {
   const [root, token] = await Promise.all([$.session.root(), heldToken($)]);

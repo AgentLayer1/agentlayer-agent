@@ -538,6 +538,22 @@ describe('the runner', () => {
     expect(host.files[RUNNER]).toBeUndefined();
   });
 
+  test('/exit while /heartbeat off still records its runs removes the lock, so a new tab can take over at once', async ($, on) => {
+    const entered = Promise.withResolvers<void>();
+    const { host } = await runner($, on);
+    await host.clock.advance(MINUTE);
+    host.beforeTick = async () => {
+      host.beforeTick = undefined;
+      entered.resolve();
+      await new Promise<void>(() => {});
+    };
+    await run($, 'heartbeat', 'off');
+    await entered.promise;
+    expect(lockIn(host).token, 'the last tick is still running').toBe(TOKEN);
+    await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { sessionId: 'session-1' } });
+    expect(host.files[RUNNER]).toBeUndefined();
+  });
+
   test('/exit straight after /heartbeat removes the lock', async ($, on) => {
     const { host } = await runner($, on);
     await $.session.end({ reason: 'prompt_input_exit', sessionId: 'session-1', resume: { sessionId: 'session-1' } });
