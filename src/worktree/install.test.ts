@@ -34,8 +34,14 @@ describe('the install profile', () => {
   test('writes only the checkout, the scratch folder and the stores, and never the checkout’s .git', () => {
     expect(profile).toContain('(allow file-write* (subpath "/repo") (subpath "/scratch") (subpath "/store")');
     expect(profile).toContain('(deny file-write* (subpath "/repo/.git")');
-    expect(profile.match(/\(allow file-write\*/g)).toHaveLength(1);
+    expect(profile.match(/\(allow [^\n]*file-write\*/g)).toHaveLength(2);
     expect(profile, 'no write by file name alone, anywhere on disk').not.toMatch(/\(allow [^\n]*file-write\* \(regex/);
+  });
+
+  test("opens a package's own .env inside the checkout and the stores only, never the checkout's .git", () => {
+    expect(profile).toContain(
+      '(allow file-read* file-write* (require-all (require-any (subpath "/repo") (subpath "/store")) (require-not (subpath "/repo/.git")) (regex #"/node_modules/'
+    );
   });
 
   test('reaches HTTPS and DNS, nothing else on the network, and reads no keys', () => {
@@ -93,6 +99,36 @@ describe('installDependencies', () => {
         delete process.env.ACME_API_TOKEN;
         rmSync(outside, { recursive: true, force: true });
       }
+    },
+    60_000
+  );
+
+  test.skipIf(!canSandbox)(
+    "installs a .env a package ships, while the checkout's own .env stays unreadable, linked in or not",
+    async () => {
+      const dir = project('package-env', {
+        name: 'package-env',
+        scripts: {
+          postinstall: [
+            'mkdir -p node_modules/shipped',
+            'echo fixture > node_modules/shipped/.env',
+            'cat node_modules/shipped/.env > shipped.txt',
+            'ln -s ../../app/.env node_modules/shipped/linked.env',
+            '(cat node_modules/shipped/linked.env > linked.txt 2>/dev/null || true)',
+            '(cat app/.env > own.txt 2>/dev/null || true)'
+          ].join(' && ')
+        }
+      });
+      // Not at the root, where Bun would load it before the install runs.
+      mkdirSync(join(dir, 'app'));
+      writeFileSync(join(dir, 'app', '.env'), 'ACME_SECRET=1\n');
+
+      const result = await installDependencies({ checkout: dir });
+
+      expect(result).toMatchObject({ confined: true, ok: true });
+      expect(readFileSync(join(dir, 'shipped.txt'), 'utf8')).toBe('fixture\n');
+      expect(readFileSync(join(dir, 'linked.txt'), 'utf8')).toBe('');
+      expect(readFileSync(join(dir, 'own.txt'), 'utf8')).toBe('');
     },
     60_000
   );

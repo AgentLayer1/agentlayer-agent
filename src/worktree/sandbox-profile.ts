@@ -32,6 +32,9 @@ export const installProfile = ({ checkout, scratch, extraWritable = [], home = h
     // Renamed or hard-linked, a secret would read under a name no rule matches.
     `(deny file-write* ${SECRET_PATTERNS.map(regex).join(' ')})`,
     '(allow file-read* (regex #"/\\.env\\.example$"))',
+    // A package can ship a .env (dotenv-cli does): installing it is no secret. Seatbelt matches the real path, so the
+    // checkout's own .env linked in here is still refused.
+    `(allow file-read* file-write* (require-all (require-any ${[checkout, ...extraWritable].map(subpath).join(' ')}) (require-not ${subpath(join(checkout, '.git'))}) ${regex(PACKAGE_ENV)}))`,
     '',
     '(allow system-socket (socket-domain AF_UNIX))',
     ...[checkout, scratch].flatMap((path) => [
@@ -200,6 +203,7 @@ const SECRET_PATTERNS = [
   '/Library/Application Support/.*/(metamask|electrum|exodus|phantom|solflare)[^/]*(/|$)',
   '/\\.env(\\.[^/]+)?$'
 ];
+const PACKAGE_ENV = '/node_modules/(.+/)?\\.env(\\.[^/]+)?$';
 const EXECUTED_LATER = ['.vscode', '.idea', '.claude', '.mcp.json', '.husky', '.gitmodules'];
 
 // The install's own terminal only: /dev/ttys* are other sessions' terminals.
