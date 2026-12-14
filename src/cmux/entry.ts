@@ -114,7 +114,7 @@ const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[],
       ...(card.lastRunAt ? { lastRunAt: card.lastRunAt } : {}),
       owns: card.owns ?? '',
       schedule: card.scheduleText || card.schedule || '',
-      isHeartbeatJob: kindOf(card).builtIn,
+      isHeartbeatJob: kindOf(card).runNow !== RUN_NOW.request,
       ...(cadenceOf(card, every) ? { cadence: cadenceOf(card, every) } : {}),
       isPaused: card.group === GROUP.paused,
       ...homeFileOf(home, card)

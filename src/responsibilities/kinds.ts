@@ -30,7 +30,7 @@ export const KINDS = {
   tasks: { kind: 'tasks', builtIn: true, postsCard: false, queued: false, quotesEvents: true, readsBody: true, runNow: RUN_NOW.onWake },
   scout: { kind: 'scout', builtIn: true, postsCard: false, queued: false, quotesEvents: false, readsBody: false, runNow: RUN_NOW.withBrain },
   card: { kind: 'card', builtIn: true, postsCard: true, queued: false, quotesEvents: false, readsBody: false, runNow: RUN_NOW.ownClock },
-  check: { kind: 'check', builtIn: true, postsCard: true, queued: false, quotesEvents: false, readsBody: false, runNow: RUN_NOW.ownClock },
+  check: { kind: 'check', builtIn: true, postsCard: true, queued: false, quotesEvents: false, readsBody: false, runNow: RUN_NOW.request },
   brain: { kind: 'brain', builtIn: true, postsCard: false, queued: false, quotesEvents: false, readsBody: false, runNow: RUN_NOW.onWake }
 } as const satisfies Record<JobKind['kind'], JobKind>;
 

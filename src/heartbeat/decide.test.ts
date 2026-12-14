@@ -262,6 +262,14 @@ describe('agreement jobs', () => {
     expect(started({ agreements: [JOB], book: homeFull, events: [eventOf('run-2', 'run', 'my-prs')] })).toEqual([]);
   });
 
+  test('Run now runs a check at once, before its schedule and past its daily runs, with no runner', () => {
+    const check = agreementOf('ci', { handler: 'check', schedule: 'every 3h', 'runs-per-day': 2 });
+    const ranTwice = bookWith({ ci: { day: '2026-12-10', runsToday: 2, lastRunAt: at(-10) } }, { wokeAt: at(-1) });
+    const ask = { agreements: [check], book: ranTwice, runner: null, seen: undefined };
+    expect(effectsOf(ask, 'card'), 'not due, and its runs are used up').toHaveLength(0);
+    expect(effectsOf({ ...ask, events: [eventOf('run-1', 'run', 'ci')] }, 'card')).toMatchObject([{ job: 'ci' }]);
+  });
+
   test('a start counts toward the home, and the run is answered for this runner', () => {
     const decision = decide(input({ agreements: [JOB] }));
     expect(decision.book.day).toEqual({ day: '2026-12-10', runs: 1, notifications: 0 });

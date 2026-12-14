@@ -93,8 +93,8 @@ const REPLIES: Lane = {
     trigger: reason,
     detail: `Your pull request ${repo}#${pr.number} (${pr.url}) has review comments waiting on an answer.`,
     reach:
-      'Merges the base in when the branch is behind, fixes what is right and commits it, and drafts the replies GitHub can hold as your pending review (the rest as text to paste); pushes and submits nothing.',
-    prompt: `/${pluginName()}:engineer replies ${pr.number} --repo ${repo} --commit --draft`
+      'Merges the base in when the branch is behind, fixes what is right and commits it, drafts the replies GitHub can hold as your pending review (the rest as text to paste), and corrects the PR description when the fixes made it untrue; pushes and submits nothing.',
+    prompt: `/${pluginName()}:engineer replies ${pr.number} --repo ${repo} --commit --draft --describe`
   }),
   moment: (pr) => newestOwed(pr)?.at ?? '',
   note: (owed, read) =>

@@ -132,7 +132,7 @@ describe('the PR replies check', () => {
     const found = await checkPrReplies(readsOf());
     expect(found.post.map(({ source }) => source)).toEqual(['replies:acme/web#20@2026-12-14T09:30:00Z']);
     expect(found.post[0]).toMatchObject({
-      prompt: '/agentlayer:engineer replies 20 --repo acme/web --commit --draft',
+      prompt: '/agentlayer:engineer replies 20 --repo acme/web --commit --draft --describe',
       trigger: '2 comments waiting on you'
     });
     expect(found.note).toBe('1 pull request of yours with comments to answer: #20');
