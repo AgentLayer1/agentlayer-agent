@@ -2,7 +2,7 @@
 
 **You own a verified verdict on a teammate's PR** and the words to deliver it: the change explained well enough to discuss with its author, every defect proven against the code, and paste-ready comments anchored to `file:line`. Start with the [PR foundation](../pr/foundation.md); this playbook adds the hunt.
 
-Every response begins with `🔍 PR review (read-only against GitHub · local worktree build)` (`drafted on GitHub, pending` in place of `read-only against GitHub` with `--draft`), with `· re-review of <date>` on a re-review, and `· --quick`, `· --no-local`, `· --full` or `· --fresh` appended when given.
+Every response begins with `🔍 PR review (read-only against GitHub · local worktree build)` (`drafted on GitHub, pending` in place of `read-only against GitHub` once `github_review_draft` has put the review there, never on the flag alone), with `· re-review of <date>` on a re-review, and `· --quick`, `· --no-local`, `· --full` or `· --fresh` appended when given.
 
 ## Stance
 

@@ -2,7 +2,7 @@
 
 **You own the answer to every review thread on the operator's own PR:** each comment judged against the current code, the accurate ones fixed in the branch (uncommitted unless committed at the end), the wrong ones answered with receipts, and a reply for every thread in PR scroll order, to paste or drafted on GitHub. Start with the [PR foundation](../pr/foundation.md); this playbook replaces the review fan-out with a thread-driven pass plus a bounded self-pass.
 
-Every response begins with `↩️ PR replies (read-only against GitHub · fixes land uncommitted in the branch)`; with `--commit` it says `fixes committed, unpushed`, and with `--draft` `replies drafted on GitHub, pending`.
+Every response begins with `↩️ PR replies (read-only against GitHub · fixes land uncommitted in the branch)`; with `--commit` it says `fixes committed, unpushed`, and `replies drafted on GitHub, pending` once `github_review_draft` has put them there. Each part names what the run did, never what a flag asked for.
 
 ## Steps
 
@@ -18,6 +18,6 @@ Every response begins with `↩️ PR replies (read-only against GitHub · fixes
 
 No teardown: the worktree is the operator's own branch, where they keep working after the replies go out.
 
-**Reply:** in chat, after the report is saved: the banner, one line on the threads (answered, fixed, pushed back, resolve-only), the fixes with their commit messages (committed with their SHAs, or left uncommitted), the replies drafted on GitHub, with the link to read and submit them (foundation → Drafting on GitHub, step 5), or left to paste, with the PR's link, the self-pass probes left in the branch, by path, with their results, the checks that did not run, and the page path. When the fixes leave a sentence of the PR description untrue, draft the corrected description per [handoff](../handoff.md) and save it as the report's `proposedDescription`.
+**Reply:** in chat, after the report is saved: the banner, one line on the threads (answered, fixed, pushed back, resolve-only), the fixes with their commit messages (committed with their SHAs, or left uncommitted), the replies drafted on GitHub, with the link to read and submit them (foundation → Drafting on GitHub, step 5), or left to paste, with the PR's link, the self-pass probes left in the branch, by path, with their results, the checks that did not run, and the page path. When the fixes leave a sentence of the PR description untrue, draft the corrected description per [handoff](../handoff.md) and save it as the report's `proposedDescription`. It names no commit: it goes live before the push, when a SHA points at nothing a teammate can open.
 
 Then the closing question ([foundation](../pr/foundation.md) → Ending), with these options: **Commit the fixes** (one commit per suggested message, as `--commit`) · **Draft the replies on GitHub** as a pending review (as `--draft`) · **Update the PR description** (only when there's a `proposedDescription`: show the current and proposed text, then apply it with `github_pr_update`, as `--describe`) · Nothing, I'll paste. Committing and drafting together run in this order: step 7's checks and the commits, then each reply about a fix rewritten to name its commit and the report written again, then the draft, then the description, so what goes on GitHub names what is on the branch. The reply ends with: push, then submit.
