@@ -3,7 +3,7 @@ import type { AgentInfo, EngineInterface, On } from 'claude-code';
 import { carriesEmail, carriesPrivateName } from '../shared/private-names';
 import { HEARTBEAT_AGENTS, SCOUT } from './agents';
 import { ENGINE_TOOLS, agentTool, isInside, leavesMachine } from './beat';
-import { MAX_LINEAGE, SHELL } from './contract';
+import { COMMIT_GRANT, GRANTED_TOOLS, MAX_LINEAGE, SHELL } from './contract';
 import type { GuardState, Run, RunKind } from '../types';
 import { guardState, lockIsOurs, noteWorktree, placeAgent, placedRuns, rememberEnded, rememberLineage, roleOf } from './runner';
 
@@ -32,10 +32,6 @@ const HOME_ONLY = 'The brain refresh writes inside the home only.';
 const NO_SHELL = 'A heartbeat agent without a shell runs no shell command.';
 const NEEDS_A_PERSON =
   "A responsibility run can't wait for a person to approve this. Only its grants are approved for it; name what you needed in your report.";
-const COMMIT_GRANT = 'git-commit-in-worktree';
-const REVIEW_DRAFT_GRANT = 'github_review_draft';
-// The grants that name the tool they let a run call: a run without the grant is refused the tool, asked first or not.
-const GRANTED_TOOLS: readonly string[] = [REVIEW_DRAFT_GRANT, 'github_pr_update', 'install_dependencies'];
 const NOT_GRANTED = 'This tool runs only under its grant, which this responsibility doesn’t hold; name what you needed in your report.';
 
 type Verdict = { decision: 'allow' | 'deny'; reason?: string };
@@ -223,7 +219,8 @@ async function guardAgreement($: EngineInterface, run: Run, tool: string, input:
     return deny(`${NOT_OWN_NAME} Pass responsibility: "${name}".`);
   }
   if (tool === agentTool($.plugin.name, 'remove_worktree')) {
-    return (await landsInside($, textField(input, 'worktreePath') ?? '', policy.worktrees)) ? allow : deny(NOT_OWN_WORKTREE);
+    const made = policy.worktrees.filter((path) => !(policy.borrowed ?? []).includes(path));
+    return (await landsInside($, textField(input, 'worktreePath') ?? '', made)) ? allow : deny(NOT_OWN_WORKTREE);
   }
   const named = GRANTED_TOOLS.find((grant) => tool === agentTool($.plugin.name, grant));
   if (named !== undefined && !policy.grants.includes(named)) {
@@ -360,11 +357,12 @@ async function answerForRun(
   return verdict === 'engine' || granted || ownTree ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: NEEDS_A_PERSON } };
 }
 
-// The tool's answer arrives as JSON text inside the engine's result, so look through strings as well as fields.
-const worktreePathIn = (result: unknown): string | null => {
+// The tool's answer arrives as JSON text inside the engine's result, so look through strings as well as fields: the
+// object that carries `worktreePath`.
+const worktreeIn = (result: unknown): object | null => {
   if (typeof result === 'string') {
     try {
-      return worktreePathIn(JSON.parse(result));
+      return worktreeIn(JSON.parse(result));
     } catch {
       return null;
     }
@@ -373,8 +371,9 @@ const worktreePathIn = (result: unknown): string | null => {
     return null;
   }
   const values: unknown[] = Object.values(result);
-  const own = Reflect.get(result, 'worktreePath');
-  return typeof own === 'string' ? own : (values.map(worktreePathIn).find((path) => path !== null) ?? null);
+  return typeof Reflect.get(result, 'worktreePath') === 'string'
+    ? result
+    : (values.map(worktreeIn).find((found) => found !== null) ?? null);
 };
 
 /** The guard's hooks: lineage, the worktrees a run makes, its dialogs, every tool check, and its agents kept to itself. */
@@ -403,14 +402,19 @@ export function registerGuard(on: On): void {
   ).catch(($, e, next) => (next.called ? next(e) : { isOffered: false }));
 
   // Only this plugin's own tool makes a worktree a run may then write in: the guard allows it at once, and the next
-  // tick keeps it in the run's policy.
+  // tick keeps it in the run's policy. The operator's own checkout it hands back (`reused`) is borrowed: this run's
+  // only, never kept for the next or removed.
   on('tool.call', { tool: /setup_worktree$/ }, async ($, e, next) => {
     const result = await next(e);
-    const path = e.tool === agentTool($.plugin.name, 'setup_worktree') ? worktreePathIn(result) : null;
-    const run = path && e.agentId !== undefined ? heldRun(await runOfAgent($, e.agentId, await placedRuns($), await guardState($))) : undefined;
+    const tree = e.tool === agentTool($.plugin.name, 'setup_worktree') ? worktreeIn(result) : null;
+    const path = tree ? Reflect.get(tree, 'worktreePath') : undefined;
+    const run =
+      typeof path === 'string' && e.agentId !== undefined
+        ? heldRun(await runOfAgent($, e.agentId, await placedRuns($), await guardState($)))
+        : undefined;
     const owner = run?.agentId;
-    if (path && owner !== undefined) {
-      await noteWorktree($, owner, path);
+    if (tree && typeof path === 'string' && owner !== undefined) {
+      await noteWorktree($, owner, path, Reflect.get(tree, 'reused') === true);
     }
     return result;
   }).catch(($, e, next) => next(e));

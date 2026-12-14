@@ -6,7 +6,7 @@
 import { isRecord } from '@/shared/json-block';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
-import { behindBy, repoField, resolveRepo, runGh } from './reads';
+import { behindBy, isOperator, repoField, resolveRepo, runGh, viewerLogin } from './reads';
 
 /** How an update went: done, accepted by GitHub and not yet visible, or not sent. */
 const UPDATE_OUTCOME = { updated: 'updated', pending: 'pending', refused: 'refused' } as const;
@@ -32,20 +32,23 @@ const short = (sha: string): string => sha.slice(0, 7);
  * Why this PR's branch won't be updated now, or null when it may be. `behindBy` counts the base's commits it lacks, and
  * `login` is the operator's.
  */
-export const refusalOf = (pr: BranchState, expectedHead: string, behindBy: number, login: string): string | null =>
-  pr.state !== 'OPEN'
-    ? `It is ${pr.state.toLowerCase()}, not open.`
-    : !pr.author || pr.author.toLowerCase() !== login.toLowerCase()
-      ? `It was opened by ${pr.author || 'someone else'}, not you; only your own pull requests are updated here (its Update branch button does a teammate's).`
-      : pr.isCrossRepository
-        ? 'Its branch is in a fork; only a branch in this repository is updated.'
-        : pr.headRefOid !== expectedHead
-          ? `Its head moved to ${short(pr.headRefOid)} since the preview showed ${short(expectedHead)}; look again first.`
-          : pr.mergeable === 'CONFLICTING'
-            ? `It conflicts with ${pr.baseRefName}, which needs resolving by hand.`
-            : behindBy === 0
-              ? `It already has everything on ${pr.baseRefName}.`
-              : null;
+export const refusalOf = (pr: BranchState, expectedHead: string, behindBy: number, login: string): string | null => {
+  const refusals: readonly (readonly [boolean, string])[] = [
+    [pr.state !== 'OPEN', `It is ${pr.state.toLowerCase()}, not open.`],
+    [
+      !isOperator(pr.author, login),
+      `It was opened by ${pr.author || 'someone else'}, not you; only your own pull requests are updated here (its Update branch button does a teammate's).`
+    ],
+    [pr.isCrossRepository, 'Its branch is in a fork; only a branch in this repository is updated.'],
+    [
+      pr.headRefOid !== expectedHead,
+      `Its head moved to ${short(pr.headRefOid)} since the preview showed ${short(expectedHead)}; look again first.`
+    ],
+    [pr.mergeable === 'CONFLICTING', `It conflicts with ${pr.baseRefName}, which needs resolving by hand.`],
+    [behindBy === 0, `It already has everything on ${pr.baseRefName}.`]
+  ];
+  return refusals.find(([refused]) => refused)?.[1] ?? null;
+};
 
 const readPr = async (target: string, number: number): Promise<BranchState> => {
   const data: unknown = JSON.parse(
@@ -101,10 +104,7 @@ export const tools: ToolDef[] = [
         line,
         url: `https://github.com/${target}/pull/${number}`
       });
-      const [pr, login] = await Promise.all([
-        readPr(target, number),
-        runGh(target, ['api', 'user', '--jq', '.login']).then((text) => text.trim())
-      ]);
+      const [pr, login] = await Promise.all([readPr(target, number), viewerLogin(target)]);
       const behind =
         pr.state === 'OPEN' && !pr.isCrossRepository ? await behindBy(target, pr.baseRefName, pr.headRefOid) : 0;
       const refused = refusalOf(pr, expected_head_sha, behind, login);

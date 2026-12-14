@@ -7,6 +7,13 @@ import type { AgentDef, Answer, GuardState, Policy, Run, RunKind, RunnerTab, She
 export const MINUTE_MS = 60_000;
 /** How many agents deep a run's lineage is followed through the engine's list, so a cycle there can't hang a hook. */
 export const MAX_LINEAGE = 8;
+/** The grant that lets a run commit, and merge its PR's base in, inside its own worktrees. */
+export const COMMIT_GRANT = 'git-commit-in-worktree';
+/**
+ * The grants that name the tool they let a run call: a run without the grant is refused the tool. With `COMMIT_GRANT`,
+ * every grant `GRANT` in src/responsibilities/schema.ts lets a home give.
+ */
+export const GRANTED_TOOLS: readonly string[] = ['github_review_draft', 'github_pr_update', 'install_dependencies'];
 /** A runner whose beat is older than this is gone: it beats every minute. */
 export const LIVE_MS = 3 * MINUTE_MS;
 /** The longest the heartbeat goes between ticks: an idle runner ticks only this often, and no cron may run. */
@@ -87,11 +94,16 @@ export interface HealthInput {
   readonly offAt?: string;
 }
 
-/** Whether a run's answer ends on its closing line (`changed: …`), as `readOutcome` in src/responsibilities/rules.ts reads it. */
-export const endsOnOutcome = (answer: string): boolean => {
-  const last = answer.trim().split('\n').map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
-  return /^(quiet|changed|waiting|needs-you|error)\s*:\s*\S/i.test(last.replace(/^[*_`]+|[*_`]+$/g, ''));
-};
+/** Whether a run's answer ends on its closing line (`changed: …`); `readOutcome` in src/responsibilities/rules.ts reads the same match. */
+export const endsOnOutcome = (answer: string): boolean => outcomeMatch(answer) !== null;
+
+/** An answer's last line that has any text. */
+export const lastLine = (answer: string): string =>
+  answer.trim().split('\n').map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
+
+/** The closing line's word and what follows it, read past any emphasis around the line; null when it has none. */
+export const outcomeMatch = (answer: string): RegExpExecArray | null =>
+  /^(quiet|changed|waiting|needs-you|error)\s*:\s*(.+)$/i.exec(lastLine(answer).replace(/^[*_`]+|[*_`]+$/g, ''));
 
 /**
  * The heartbeat's health, the one rule every reader uses: off with no view (or one no tick wrote), or while the last tick
@@ -150,11 +162,12 @@ const parsePolicy = (value: unknown): Policy | null => {
   const [tools, commands, writes, grants, worktrees] = [data.tools, data.commands, data.writes, data.grants, data.worktrees].map(textsOf);
   const shell = shellOf(data.shell);
   const privateNames = data.privateNames === undefined ? undefined : textsOf(data.privateNames);
+  const borrowed = data.borrowed === undefined ? undefined : textsOf(data.borrowed);
   const proposesAs = textOf(data.proposesAs);
   if (!tools || !commands || !writes || !grants || !worktrees || !shell || typeof data.answersDialogs !== 'boolean') {
     return null;
   }
-  if (data.privateNames !== undefined && !privateNames) {
+  if ((data.privateNames !== undefined && !privateNames) || (data.borrowed !== undefined && !borrowed)) {
     return null;
   }
   return {
@@ -164,6 +177,7 @@ const parsePolicy = (value: unknown): Policy | null => {
     writes,
     grants,
     worktrees,
+    ...(borrowed ? { borrowed } : {}),
     ...(privateNames ? { privateNames } : {}),
     answersDialogs: data.answersDialogs,
     ...(proposesAs ? { proposesAs } : {})

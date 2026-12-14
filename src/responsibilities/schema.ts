@@ -311,6 +311,8 @@ const TOOL_GRANT = /^mcp__plugin_[\w-]+__[\w-]+$/;
 export const isGrant = (value: string): value is Grant =>
   oneOf(Object.values(GRANT), value) || (TOOL_GRANT.test(value) && !value.startsWith(`mcp__plugin_${PLUGIN_NAME}_`));
 
+const isCover = (value: string): value is Cover => oneOf(Object.values(COVER), value);
+
 const wholeNumber = (fields: Fields, key: string): { value?: number; error?: string } => {
   const raw = fields[key];
   if (raw === undefined) {
@@ -386,7 +388,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     ...grants
       .filter((grant) => !isGrant(grant))
       .map((grant) => `grants: "${grant}" isn't a grant the guard knows (${Object.values(GRANT).join(', ')}, or another plugin's tool as mcp__plugin_<plugin>__<tool>)`),
-    ...covers.filter((cover) => !oneOf(Object.values(COVER), cover)).map((cover) => `covers: "${cover}" isn't one of ${Object.values(COVER).join(', ')}`),
+    ...covers.filter((cover) => !isCover(cover)).map((cover) => `covers: "${cover}" isn't one of ${Object.values(COVER).join(', ')}`),
     replaces && (!NAME_PATTERN.test(replaces) || replaces === name) ? 'replaces: the name of the shipped job this one stands in for' : '',
     staleAfter === null ? 'stale-after: a duration like 3d, 12h or 90m' : '',
     timeout === null ? 'timeout: a duration like 15m or 1h' : '',
@@ -428,7 +430,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       timeoutMinutes: timeout ?? 0,
       writes,
       ...(handler ? { handler } : {}),
-      covers: covers.filter((cover): cover is Cover => oneOf(Object.values(COVER), cover)),
+      covers: covers.filter(isCover),
       ...(replaces ? { replaces } : {}),
       settings,
       instructions: body,

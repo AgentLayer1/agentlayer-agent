@@ -70,8 +70,8 @@ const due: Due[] = [];
 const covered = coveredOnDuty(gatherCards(await cachedRoots()));
 
 const goals = [
-  { key: "goals-week", invoke: "goals week interview", label: "Weekly goals", bucket: isoWeek },
-  { key: "goals-month", invoke: "goals month", label: "Monthly goals", bucket: calendarMonth },
+  { key: COVER.goalsWeek, invoke: "goals week interview", label: "Weekly goals", bucket: isoWeek },
+  { key: COVER.goalsMonth, invoke: "goals month", label: "Monthly goals", bucket: calendarMonth },
   { key: "goals-year", invoke: "goals year", label: "Yearly goals (quarter)", bucket: quarter },
 ] as const;
 

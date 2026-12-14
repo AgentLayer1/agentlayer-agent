@@ -14,7 +14,16 @@ import { TASK_REF } from '@/tasks/prefix';
 import { MAY_HOLD_ID, linkTaskIds } from '../../mods/tasks/link';
 import { showsInRecent } from '../../mods/sidebar/paths';
 import { MESSAGE_CHOICES as MOD_CHOICES } from '../../mods/heartbeat/beat';
-import { endsOnOutcome, parseAnswer, parseEvery, parseView, RUN_KINDS } from '../../mods/heartbeat/contract';
+import {
+  COMMIT_GRANT,
+  endsOnOutcome,
+  GRANTED_TOOLS,
+  parseAnswer,
+  parseEvery,
+  parseView,
+  RUN_KINDS
+} from '../../mods/heartbeat/contract';
+import { GRANT } from '@/responsibilities/schema';
 import { readOutcome } from '@/responsibilities/rules';
 import { KINDS } from '@/responsibilities/kinds';
 import { MESSAGE_CHOICES } from '@/messages/choices';
@@ -224,6 +233,10 @@ test('/heartbeat reads intervals as minutes, within 5 minutes and a day', () => 
   ]);
 });
 
+test('the guard knows every grant a home can give, and nothing more', () => {
+  expect([COMMIT_GRANT, ...GRANTED_TOOLS].toSorted()).toEqual(Object.values(GRANT).toSorted());
+});
+
 test("the runner's closing-line check reads an answer as the job's own outcome reader does", () => {
   const answers = [
     'Drafted it.\nchanged: review drafted on #214',
@@ -235,6 +248,17 @@ test("the runner's closing-line check reads an answer as the job's own outcome r
     'changed:',
     ''
   ];
-  expect(answers.map(endsOnOutcome)).toEqual(answers.map((answer) => !readOutcome(answer).text.startsWith('no outcome line')));
-  expect(answers.map(endsOnOutcome), 'both ways, not all one').toEqual([true, true, true, true, true, false, false, false]);
+  expect(answers.map(endsOnOutcome)).toEqual(
+    answers.map((answer) => !readOutcome(answer).text.startsWith('no outcome line'))
+  );
+  expect(answers.map(endsOnOutcome), 'both ways, not all one').toEqual([
+    true,
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    false
+  ]);
 });

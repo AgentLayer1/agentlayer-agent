@@ -6,7 +6,7 @@ schedule: every 3h
 schedule-text: Every three hours
 done-when: Every open teammate PR in the repos listed that isn't a draft and that the operator hasn't reviewed, was pushed to since their last review, or has an author's answer to their comments, has a review drafted at its current head by a full PR review run, or is named as left for the next run or for the operator.
 engage: on-change
-tools: [github_sweep, github_pr_view, github_pr_comments, github_pr_diff, github_pr_checks, github_pr_list, github_issue_view, github_run_view, github_run_log, github_fast_forward, setup_worktree, install_dependencies, remove_worktree, report_write, Skill, Agent, Read, Grep, Glob, Edit, Write, Bash]
+tools: [github_sweep, github_pr_view, github_pr_comments, github_pr_diff, github_pr_checks, github_pr_list, github_issue_view, github_run_view, github_run_log, github_fast_forward, setup_worktree, remove_worktree, report_write, Skill, Agent, Read, Grep, Glob, Edit, Write, Bash]
 commands: ["bun ${CLAUDE_PLUGIN_ROOT}/skills/engineer/scripts/pr-report.ts"]
 runs-per-day: 4
 max-items-per-run: 1
@@ -19,7 +19,7 @@ repos: []
 1. **The operator's pending review is at the PR's current head** → nothing to do but wait for them to read and submit it.
 2. **The operator's pending review is at an older head** (the author pushed before it was submitted) → leave it: the operator submits or discards it, and the next run re-reviews from there. Never delete or rewrite a pending review; the operator may have edited it.
 3. **A prior review exists and the head moved, or the author answered the operator since** → run the playbook below; it makes this a re-review.
-4. **A review is requested and none exists** → run the playbook below, a first review.
+4. **The operator hasn't reviewed it yet**, requested or not → run the playbook below, a first review.
 5. **Otherwise** → nothing new.
 
 **Run the playbook in full.** Load the `engineer` skill and run its PR review playbook as `/engineer review <n> --repo <owner/name> --unattended`, adding `--draft` when you hold the `github_review_draft` grant. Everything the playbook does runs: the fan-out sized by its own rules, every finding verified, the outcome probes, the re-review's check of each prior finding and of each "fixed in …" claim, and the report page. A check needing a shell command this agreement doesn't name is listed as not run, never claimed, and a probe that couldn't run leaves its claim as a question.

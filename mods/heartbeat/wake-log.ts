@@ -18,22 +18,26 @@ const agentsShown = (listed: readonly AgentInfo[]) =>
   listed.map((agent) => ({ id: agent.id, parentId: agent.parentId ?? null, status: agent.status, description: agent.description }));
 
 /** Appends one event to the trail, keeping its newest lines; a write that fails is dropped, never the hook it rides on. */
-export async function logWake($: EngineInterface, event: string, fields: Record<string, unknown>): Promise<void> {
-  const [root, now] = await Promise.all([$.session.root(), $.clock.now()]);
-  const path = `${root}/.state/logs/heartbeat-wake.jsonl`;
-  const before = (await $.fs.read(path).catch(() => '')).split('\n').filter(Boolean);
-  const line = JSON.stringify({ at: new Date(now).toISOString(), event, ...fields });
-  await $.fs.write(path, `${[...before, line].slice(-KEPT_LINES).join('\n')}\n`).catch(() => undefined);
+async function logWake($: EngineInterface, event: string, fields: Record<string, unknown>): Promise<void> {
+  try {
+    const [root, now] = await Promise.all([$.session.root(), $.clock.now()]);
+    const path = `${root}/.state/logs/heartbeat-wake.jsonl`;
+    const before = (await $.fs.read(path).catch(() => '')).split('\n').filter(Boolean);
+    const line = JSON.stringify({ at: new Date(now).toISOString(), event, ...fields });
+    await $.fs.write(path, `${[...before, line].slice(-KEPT_LINES).join('\n')}\n`);
+  } catch {
+    // The trail is a diagnostic: losing a line never stops the turn it describes.
+  }
 }
 
 /** The runner holds `runAgent` as waiting on its own agents: logs what each is doing, and starts the trail. */
-export async function noteWaiting($: EngineInterface, runAgent: string, answer: string): Promise<void> {
+export async function openTrail($: EngineInterface, runAgent: string, answer: string): Promise<void> {
   waiting.add(runAgent);
   await logWake($, 'wait', { run: runAgent, answer: head(answer), agents: agentsShown(await $.agent.list().catch(() => [])) });
 }
 
 /** The runner recorded `runAgent`'s end: logs it if it had waited, and closes its trail. */
-export async function noteEnded($: EngineInterface, runAgent: string, reason: string): Promise<void> {
+export async function closeTrail($: EngineInterface, runAgent: string, reason: string): Promise<void> {
   if (waiting.delete(runAgent)) {
     await logWake($, 'end', { run: runAgent, reason });
   }
@@ -42,14 +46,14 @@ export async function noteEnded($: EngineInterface, runAgent: string, reason: st
 export function registerWakeLog(on: On): void {
   on('turn.start', { agentId: /./ }, async ($, e, next) => {
     if (e.agentId !== undefined && waiting.has(e.agentId)) {
-      await logWake($, 'woken', { run: e.agentId, text: head(e.text) }).catch(() => undefined);
+      await logWake($, 'woken', { run: e.agentId, text: head(e.text) });
     }
     return next(e);
   }).catch(($, e, next) => next(e));
 
   on('turn.complete', { agentId: /./ }, async ($, e, next) => {
     if (waiting.size > 0 && e.agentId !== undefined && !waiting.has(e.agentId)) {
-      await logWake($, 'turn-end', { agentId: e.agentId, reason: e.reason, answer: head(e.answer) }).catch(() => undefined);
+      await logWake($, 'turn-end', { agentId: e.agentId, reason: e.reason, answer: head(e.answer) });
     }
     return next(e);
   }).catch(($, e, next) => next(e));
@@ -57,21 +61,21 @@ export function registerWakeLog(on: On): void {
   on('agent.report', { subagentType: /./ }, async ($, e, next) => {
     const result = await next(e);
     if (waiting.size > 0) {
-      await logWake($, 'report', { agentId: e.agentId, type: e.subagentType, result: 'consumed' in result ? 'consumed' : 'delivered' }).catch(() => undefined);
+      await logWake($, 'report', { agentId: e.agentId, type: e.subagentType, result: 'consumed' in result ? 'consumed' : 'delivered' });
     }
     return result;
   }).catch(($, e, next) => next(e));
 
   on('session.receive', async ($, e, next) => {
     if (waiting.size > 0) {
-      await logWake($, 'receive', { origin: e.origin.kind, agentId: e.agentId ?? null, text: head(e.text) }).catch(() => undefined);
+      await logWake($, 'receive', { origin: e.origin.kind, agentId: e.agentId ?? null, text: head(e.text) });
     }
     return next(e);
   }).catch(($, e, next) => next(e));
 
   on('prompt.submit', { origin: { kind: 'task-notification' } }, async ($, e, next) => {
     if (waiting.size > 0) {
-      await logWake($, 'notice', { text: head(e.text) }).catch(() => undefined);
+      await logWake($, 'notice', { text: head(e.text) });
     }
     return next(e);
   }).catch(($, e, next) => next(e));

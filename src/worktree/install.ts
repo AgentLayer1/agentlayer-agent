@@ -3,7 +3,8 @@
  * manager's store and caches, reaches HTTPS, and reads no secrets, so a package's install scripts can't touch the
  * rest of the machine. Off macOS nothing confines it, and the result says so.
  */
-import { agentHomePath, envWithoutSecrets } from '@/shared/env';
+import { agentHomePath, envWithoutSecrets, isAgentHome } from '@/shared/env';
+import { isInside } from '@/shared/paths';
 import { readTextIfExists } from '@/shared/text';
 import { detectPackageManager, LOCKFILES, readPkg } from '@/worktree/package-manager';
 import { INSTALL_TIMEOUT_MS, PM_SHELL, runCapture, tail } from '@/worktree/run-capture';
@@ -11,7 +12,7 @@ import { installProfile } from '@/worktree/sandbox-profile';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 
 export interface InstallResult {
   checkout: string;
@@ -26,18 +27,16 @@ export interface InstallResult {
 
 export const installDependencies = async ({
   checkout,
-  signal,
-  timeoutMs = INSTALL_TIMEOUT_MS
+  signal
 }: {
   checkout: string;
   signal?: AbortSignal;
-  timeoutMs?: number;
 }): Promise<InstallResult> => {
   if (!isAbsolute(checkout) || !existsSync(join(checkout, 'package.json'))) {
     throw new Error(`${checkout} is not an absolute path to a folder with a package.json.`);
   }
   const dir = realpathSync(checkout);
-  const wide = [homedir(), agentHome()].find((folder) => folder !== undefined && isWithin(dir, folder));
+  const wide = [homedir(), agentHome()].find((folder) => folder !== undefined && isInside(folder, dir));
   if (wide) {
     throw new Error(`Installing in ${dir} would let its scripts write all of ${wide}; name the checkout itself.`);
   }
@@ -54,7 +53,7 @@ export const installDependencies = async ({
       profile,
       installProfile({ checkout: dir, scratch, extraWritable: cacheDirs(packageManager, storeDir) })
     );
-    const options = { env: installEnv(scratch, storeDir), timeoutMs, signal, shell: PM_SHELL };
+    const options = { env: installEnv(scratch, storeDir), timeoutMs: INSTALL_TIMEOUT_MS, signal, shell: PM_SHELL };
     const result = confined
       ? await runCapture(SANDBOX_EXEC, ['-f', profile, packageManager, 'install'], dir, options)
       : await runCapture(packageManager, ['install'], dir, options);
@@ -71,18 +70,10 @@ export const installDependencies = async ({
   }
 };
 
-/** The CLI's `worktree` command can run outside any agent home. */
+/** The agent home, when there is one: the CLI's `worktree` command can run outside any. */
 const agentHome = (): string | undefined => {
-  try {
-    return agentHomePath();
-  } catch {
-    return undefined;
-  }
-};
-
-const isWithin = (parent: string, path: string) => {
-  const rel = relative(parent, path);
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  const home = agentHomePath();
+  return isAgentHome(home) ? home : undefined;
 };
 
 /**

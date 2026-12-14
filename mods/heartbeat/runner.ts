@@ -23,7 +23,7 @@ import {
   parseView,
   type RunnerLock
 } from './contract';
-import { noteEnded, noteWaiting } from './wake-log';
+import { closeTrail, openTrail } from './wake-log';
 import type { Answer, Ended, GuardState, Run, RunnerTab, Worktree } from '../types';
 
 /**
@@ -380,8 +380,18 @@ async function endDropped($: EngineInterface, before: readonly Run[], after: rea
 }
 
 const withTrees = (run: Run, trees: readonly Worktree[]): Run => {
-  const paths = trees.filter((tree) => tree.agentId === run.agentId && !run.policy.worktrees.includes(tree.path)).map((tree) => tree.path);
-  return paths.length ? { ...run, policy: { ...run.policy, worktrees: [...run.policy.worktrees, ...paths] } } : run;
+  const added = trees.filter((tree) => tree.agentId === run.agentId && !run.policy.worktrees.includes(tree.path));
+  const borrowed = added.filter((tree) => tree.borrowed).map((tree) => tree.path);
+  return added.length
+    ? {
+        ...run,
+        policy: {
+          ...run.policy,
+          worktrees: [...run.policy.worktrees, ...added.map((tree) => tree.path)],
+          ...(borrowed.length ? { borrowed: [...(run.policy.borrowed ?? []), ...borrowed] } : {})
+        }
+      }
+    : run;
 };
 
 // The tick's answer, with what this tab knows that the tick hasn't taken yet: the agent of a run it attached, and a
@@ -691,9 +701,6 @@ export async function release($: EngineInterface): Promise<string> {
   return 'Turning off: recording its runs, then releasing the lock.';
 }
 
-/** Whether `/heartbeat off` is still recording this tab's runs and has yet to release its lock. */
-export const isReleasing = (): boolean => releasing !== undefined;
-
 /** Removes the lock, only while it still stands at the version this tab last wrote; whether it did. */
 export async function removeLock($: EngineInterface): Promise<boolean> {
   const [root, token] = await Promise.all([$.session.root(), heldToken($)]);
@@ -726,10 +733,14 @@ export async function rememberEnded($: EngineInterface, agentId: string): Promis
   await changeGuard($, (current) => endedIn(current, [agentId]));
 }
 
-/** A worktree a run made: the run may write in it at once, and each tick carries it until the run's policy holds it. */
-export async function noteWorktree($: EngineInterface, agentId: string, path: string): Promise<void> {
+/**
+ * A worktree a run made, or the operator's checkout handed to it (`borrowed`): the run may write in it at once, and each
+ * tick carries it until the run's policy holds it.
+ */
+export async function noteWorktree($: EngineInterface, agentId: string, path: string, borrowed: boolean): Promise<void> {
+  const tree: Worktree = borrowed ? { agentId, path, borrowed: true } : { agentId, path };
   await changeTab($, (current) => {
-    const worktrees = [...current.worktrees, { agentId, path }];
+    const worktrees = [...current.worktrees, tree];
     return {
       ...current,
       worktrees,
@@ -791,18 +802,23 @@ export function registerRunner(on: On): void {
   }).catch(($, e, next) => next(e));
 
   on('turn.complete', { reason: TURN_REASONS }, async ($, e, next) => {
-    const runs = (await keptNow($)).tab.answer?.runs ?? [];
+    const { tab } = await keptNow($);
     // The tick records the end at once, so the screens show it without waiting for the minute. A run that answered
-    // without its closing line while its own agents still work is waiting on them; one that gave its closing line is
-    // done, and an error or an abort ends it, whatever they do.
+    // without handing back its report or giving its closing line, while its own agents still work, is waiting on them;
+    // otherwise it's done, and an error or an abort ends it, whatever they do.
     const agentId = e.agentId;
-    const isRun = agentId !== undefined && runs.some((run) => run.agentId === agentId);
-    const waits = isRun && e.reason === 'answer' && !endsOnOutcome(e.answer ?? '') && (await waitsOnOwnAgents($, agentId));
-    if (isRun && waits) {
-      await noteWaiting($, agentId, e.answer ?? '').catch(() => undefined);
+    const isRun = agentId !== undefined && (tab.answer?.runs ?? []).some((run) => run.agentId === agentId);
+    const waits =
+      isRun &&
+      e.reason === 'answer' &&
+      !tab.handbacks[agentId] &&
+      !endsOnOutcome(e.answer ?? '') &&
+      (await waitsOnOwnAgents($, agentId));
+    if (waits) {
+      await openTrail($, agentId, e.answer ?? '');
     } else if (isRun) {
       await noteEnd($, agentId, e.reason, e.answer ?? '');
-      await noteEnded($, agentId, e.reason).catch(() => undefined);
+      await closeTrail($, agentId, e.reason);
       await tickSoon($);
     }
     await ensurePulse($);

@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { HOME_MARKER_FILES, pluginName, RUNTIME_DIR } from '@/shared/naming';
 import { installDependencies } from './install';
 import { installProfile } from './sandbox-profile';
 
@@ -46,8 +47,11 @@ describe('the install profile', () => {
 describe('installDependencies', () => {
   test('refuses a folder holding the agent home, whose scripts could write all of it', async () => {
     const outer = project('outer', { name: 'outer' });
+    const home = join(outer, 'home');
+    mkdirSync(join(home, RUNTIME_DIR), { recursive: true });
+    writeFileSync(join(home, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringify({ plugin: pluginName() })}\n`);
     const previous = process.env.AGENT_HOME;
-    process.env.AGENT_HOME = join(outer, 'home');
+    process.env.AGENT_HOME = home;
     try {
       await expect(installDependencies({ checkout: outer })).rejects.toThrow('would let its scripts write all of');
     } finally {

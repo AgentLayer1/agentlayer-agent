@@ -1122,6 +1122,18 @@ describe('the guard', () => {
     expect(host.ticks.at(-1)?.worktrees, 'sent again until the policy holds it').toEqual([{ agentId: RUN_AGENT, path: tree }]);
   });
 
+  test("the operator's checkout setup_worktree hands back is this run's to write, sent as borrowed, and never removable", async ($, on) => {
+    const tree = '/code/acme';
+    const { host } = await runner($, on, [runFor()], { keepsTrees: false });
+    await host.clock.advance(MINUTE);
+    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree, reused: true });
+    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.worktrees).toEqual([{ agentId: RUN_AGENT, path: tree, borrowed: true }]);
+    expect(await check($, 'Write', { file_path: `${tree}/src/app.ts` })).toMatchObject({ decision: 'allow' });
+    expect(await check($, tool('remove_worktree'), { worktreePath: tree })).toMatchObject({ decision: 'deny' });
+  });
+
   test('a worktree the tick took into the policy is sent no more, and stays writable', async ($, on) => {
     const tree = '/code/acme-pr-12';
     const { host } = await runner($, on);
@@ -1284,6 +1296,15 @@ describe('the guard', () => {
     const { host } = await runner($, on);
     host.agents.push({ id: 'stray', description: 'stray', type: 'general-purpose', status: 'running', parentId: RUN_AGENT });
     await ended($, 'Drafted the review.\nchanged: review drafted on #214', RUN_AGENT);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.flatMap((seen) => seen.ended).map((end) => end.answer)).toEqual(['Drafted the review.\nchanged: review drafted on #214']);
+  });
+
+  test('a run that handed back its report is done, though it ends its turn on other words and an agent it started still works', async ($, on) => {
+    const { host } = await runner($, on);
+    host.agents.push({ id: 'stray', description: 'stray', type: 'general-purpose', status: 'running', parentId: RUN_AGENT });
+    await $.tool.call({ tool: 'SubagentHandback' as const, message: 'Drafted the review.\nchanged: review drafted on #214', agentId: RUN_AGENT });
+    await ended($, 'Handed it back.', RUN_AGENT);
     await host.clock.advance(MINUTE);
     expect(host.ticks.flatMap((seen) => seen.ended).map((end) => end.answer)).toEqual(['Drafted the review.\nchanged: review drafted on #214']);
   });

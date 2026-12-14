@@ -143,6 +143,8 @@ export interface Policy {
   writes: string[];
   grants: string[];
   worktrees: string[];
+  /** Of `worktrees`, the operator's own checkouts setup_worktree handed back: this run's to write, never kept or removed. */
+  borrowed?: string[];
   /** Set for the web scout: its calls that leave the machine carry no email and none of these names. */
   privateNames?: string[];
   answersDialogs: boolean;
@@ -195,6 +197,8 @@ export interface Ended {
 export interface Worktree {
   agentId: string;
   path: string;
+  /** setup_worktree handed back the operator's own checkout rather than making one. */
+  borrowed?: true;
 }
 
 /**

@@ -81,7 +81,8 @@ export interface Seen {
    * run as an error.
    */
   readonly ended?: readonly { readonly agentId: string; readonly reason: string; readonly answer: string }[];
-  readonly worktrees?: readonly { readonly agentId: string; readonly path: string }[];
+  /** The worktrees runs set up; a `borrowed` one is the operator's own checkout, the run's only while it runs. */
+  readonly worktrees?: readonly { readonly agentId: string; readonly path: string; readonly borrowed?: boolean }[];
   /** The cmux workspaces open now, which a feeder's and the home lens's briefs list. */
   readonly workspaces?: readonly string[];
   /** Every folder the runner's session can see, from every settings source, whose names the web scout may not carry out. */
@@ -297,6 +298,10 @@ const withoutRun = (state: ResponsibilityState, runId: string): ResponsibilitySt
   return rest;
 };
 
+// The worktrees a run made, which its job keeps for its next runs: never an operator's checkout it borrowed.
+const madeTrees = (policy: Run['policy']): readonly string[] =>
+  policy.worktrees.filter((path) => !(policy.borrowed ?? []).includes(path));
+
 // One run's end recorded: its outcome by its job's rules, its report and alert as effects, its worktrees kept, and the
 // chain event it raises. An end whose run the book already recorded only lets go of that run, if it is still held.
 const recordEnded = (
@@ -497,15 +502,20 @@ const attach = (acc: Acc, seen: Seen): Acc =>
     const run = state.run;
     const attached = run && seen.attached?.find((item) => item.runId === run.id);
     const agentId = run?.agentId ?? attached?.agentId;
-    const trees = agentId
-      ? (seen.worktrees ?? []).filter((item) => item.agentId === agentId).map((item) => item.path)
-      : [];
+    const trees = agentId ? (seen.worktrees ?? []).filter((item) => item.agentId === agentId) : [];
     if (!run || (!attached && trees.length === 0)) {
       return next;
     }
     const { prompt: _prompt, ...rest } = run;
     const linked = attached && !run.agentId ? { ...rest, agentId: attached.agentId } : run;
-    const policy = { ...linked.policy, worktrees: [...new Set([...linked.policy.worktrees, ...trees])] };
+    const borrowed = [
+      ...new Set([...(linked.policy.borrowed ?? []), ...trees.filter((item) => item.borrowed).map((item) => item.path)])
+    ];
+    const policy = {
+      ...linked.policy,
+      worktrees: [...new Set([...linked.policy.worktrees, ...trees.map((item) => item.path)])],
+      ...(borrowed.length ? { borrowed } : {})
+    };
     return setJob(next, name, (current) => ({ ...current, run: { ...linked, policy } }));
   }, acc);
 
@@ -514,7 +524,7 @@ const endSeen = (acc: Acc, ctx: Ctx, seen: Seen): Acc =>
     const found = Object.entries(next.book.jobs).find(([, state]) => state.run?.agentId === ended.agentId);
     const run = found?.[1].run;
     return found && run
-      ? recordEnded(next, ctx, found[0], run.id, run.startedAt, ended.answer, ended.reason, run.policy.worktrees)
+      ? recordEnded(next, ctx, found[0], run.id, run.startedAt, ended.answer, ended.reason, madeTrees(run.policy))
       : next;
   }, acc);
 
@@ -524,7 +534,7 @@ const endOff = (acc: Acc, ctx: Ctx, seen: Seen): Acc =>
     const run = state.run;
     return run && run.runner === seen.token
       ? log(
-          recordEnded(next, ctx, name, run.id, run.startedAt, OFF_LINE, END_REASON.off, run.policy.worktrees),
+          recordEnded(next, ctx, name, run.id, run.startedAt, OFF_LINE, END_REASON.off, madeTrees(run.policy)),
           `${name}: ${OFF_LINE}`
         )
       : next;
@@ -536,7 +546,7 @@ const endLost = (acc: Acc, ctx: Ctx): Acc =>
     const line = run ? lostLine(ctx, settlingIn(acc.book, ctx), run) : null;
     return run && line
       ? log(
-          recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost, run.policy.worktrees),
+          recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost, madeTrees(run.policy)),
           `${name}: ${line}`
         )
       : next;

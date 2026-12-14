@@ -252,7 +252,7 @@ export const setupWorktree = async ({
   // otherwise someone is mid-change there, and it's left as it is.
   const checkedOut = existing === true ? checkoutOf(listing, branch) : null;
   if (checkedOut) {
-    const dirty = git(checkedOut, ['status', '--porcelain']) !== '';
+    const dirty = dirtyStatus(checkedOut).length > 0;
     const level = refExists(checkedOut, `origin/${branch}`) && git(checkedOut, ['rev-parse', 'HEAD']) === git(checkedOut, ['rev-parse', `origin/${branch}`]);
     if (dirty || !level) {
       throw new Error(

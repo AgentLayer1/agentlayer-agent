@@ -66,7 +66,7 @@ const isPolicy = (value: unknown): value is Policy =>
   [value.tools, value.commands, value.writes, value.grants, value.worktrees].every(isStrings) &&
   Object.values(SHELL).some((shell) => shell === value.shell) &&
   isBoolean(value.answersDialogs) &&
-  (value.privateNames === undefined || isStrings(value.privateNames)) &&
+  [value.borrowed, value.privateNames].every((list) => list === undefined || isStrings(list)) &&
   (value.proposesAs === undefined || isString(value.proposesAs));
 
 const isAgentDef = (value: unknown): boolean =>

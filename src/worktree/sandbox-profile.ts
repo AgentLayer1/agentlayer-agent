@@ -25,12 +25,12 @@ export const installProfile = ({ checkout, scratch, extraWritable = [], home = h
     ...TOOLCHAIN_RULES,
     '',
     '(allow file-read*)',
-    `(deny file-read* ${SECRET_DIRS.map((dir) => subpath(join(home, dir))).join(' ')} ${SECRET_FILES.map((file) => literal(join(home, file))).join(' ')} ${SECRET_PATTERNS.map((pattern) => `(regex #"${pattern}")`).join(' ')})`,
+    `(deny file-read* ${SECRET_DIRS.map((dir) => subpath(join(home, dir))).join(' ')} ${SECRET_FILES.map((file) => literal(join(home, file))).join(' ')} ${SECRET_PATTERNS.map(regex).join(' ')})`,
     `(allow file-write* ${[checkout, scratch, ...extraWritable].map(subpath).join(' ')} ${DEVICE_WRITES})`,
     // Untracked and run outside any sandbox later (git hooks, git config, editor and agent settings).
     `(deny file-write* ${[join(checkout, '.git'), ...EXECUTED_LATER.map((name) => join(checkout, name))].map(subpath).join(' ')})`,
     // Renamed or hard-linked, a secret would read under a name no rule matches.
-    `(deny file-write* ${SECRET_PATTERNS.map((pattern) => `(regex #"${pattern}")`).join(' ')})`,
+    `(deny file-write* ${SECRET_PATTERNS.map(regex).join(' ')})`,
     '(allow file-read* file-write* (regex #"/\\.env\\.example$"))',
     '',
     '(allow system-socket (socket-domain AF_UNIX))',
@@ -47,6 +47,7 @@ export const installProfile = ({ checkout, scratch, extraWritable = [], home = h
 const quote = (path: string): string => `"${path.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 const subpath = (path: string): string => `(subpath ${quote(path)})`;
 const literal = (path: string): string => `(literal ${quote(path)})`;
+const regex = (pattern: string): string => `(regex #"${pattern}")`;
 
 /**
  * What any toolchain needs from macOS under a deny-by-default profile. Ported from the base profile of Anthropic's

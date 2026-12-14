@@ -220,6 +220,14 @@ export const behindBy = async (target: string, base: string, head: string): Prom
   return count;
 };
 
+/** The login the repo owner's token acts as: the operator, for the tools that change only what's theirs. */
+export const viewerLogin = async (target: string): Promise<string> =>
+  (await runGh(target, ['api', 'user', '--jq', '.login'])).trim();
+
+/** Whether `author` is `login`: logins ignore case, and a missing author (a deleted account) is nobody's. */
+export const isOperator = (author: string, login: string): boolean =>
+  author !== '' && author.toLowerCase() === login.toLowerCase();
+
 /** Run a `--json` gh command (args already include `-R <repo>`) and return the parsed value wrapped as untrusted. */
 const ghJson = async (label: string, target: string, args: string[], { allowNonZero = false } = {}): Promise<string> => {
   const stdout = await runGh(target, args, { allowNonZero });

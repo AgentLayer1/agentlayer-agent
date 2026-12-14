@@ -122,7 +122,7 @@ export const parseSeen = (raw: string): Seen | null => {
     }),
     worktrees: records(field('worktrees'), (item) => {
       const [agentId, path] = [text(item, 'agentId'), text(item, 'path')];
-      return agentId && path ? { agentId, path } : null;
+      return agentId && path ? { agentId, path, ...(item.borrowed === true ? { borrowed: true } : {}) } : null;
     }),
     workspaces: strings(field('workspaces')),
     folders: strings(field('folders')),

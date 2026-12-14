@@ -11,7 +11,7 @@ import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { existsSync } from 'node:fs';
 import { extname } from 'node:path';
 import { z } from 'zod';
-import { resolveRepo, runGh } from './reads';
+import { isOperator, resolveRepo, runGh, viewerLogin } from './reads';
 
 /** The file types gh's `--attach` uploads. */
 const ATTACHABLE = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.mp4', '.mov', '.webm'] as const;
@@ -140,14 +140,14 @@ export const commentEditArgs = ({ repo, commentId, body }: CommentUpdate): strin
  * A repo owner's token can edit anyone's comment, so authorship is checked here rather than left to GitHub.
  */
 export const assertOwnComment = (author: string, login: string, commentId: number): void => {
-  if (!author || author.toLowerCase() !== login.toLowerCase()) {
+  if (!isOperator(author, login)) {
     throw new Error(`Comment ${commentId} was written by ${author}, not ${login}: only your own comments are edited.`);
   }
 };
 
 /** Refuses a pull request someone else opened: its title and description are theirs. */
 export const assertOwnPr = (author: string, login: string, number: number): void => {
-  if (!author || author.toLowerCase() !== login.toLowerCase()) {
+  if (!isOperator(author, login)) {
     throw new Error(`#${number} was opened by ${author}, not ${login}: only your own pull requests are retitled or redescribed.`);
   }
 };
@@ -253,9 +253,9 @@ export const tools: ToolDef[] = [
       const target = await resolveRepo(repo);
       const [author, viewer] = await Promise.all([
         runGh(target, ['pr', 'view', String(number), '--repo', target, '--json', 'author', '--jq', '.author.login']),
-        runGh(target, ['api', 'user', '--jq', '.login'])
+        viewerLogin(target)
       ]);
-      assertOwnPr(author.trim(), viewer.trim(), number);
+      assertOwnPr(author.trim(), viewer, number);
       await runGh(target, prEditArgs({ repo: target, number, title, body }));
       return { ok: true, repo: target, number, url: `https://github.com/${target}/pull/${number}` };
     }
@@ -273,10 +273,10 @@ export const tools: ToolDef[] = [
       const target = await resolveRepo(repo);
       const [comment, viewer] = await Promise.all([
         runGh(target, ['api', `repos/${target}/issues/comments/${comment_id}`, '--jq', '.user.login, .html_url']),
-        runGh(target, ['api', 'user', '--jq', '.login'])
+        viewerLogin(target)
       ]);
       const [author = '', url = ''] = comment.trim().split('\n');
-      assertOwnComment(author, viewer.trim(), comment_id);
+      assertOwnComment(author, viewer, comment_id);
       await runGh(target, commentEditArgs({ repo: target, commentId: comment_id, body }));
       return { ok: true, repo: target, comment_id, url };
     }
