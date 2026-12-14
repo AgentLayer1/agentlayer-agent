@@ -157,12 +157,18 @@ const openConsole = (entry: HomeEntry, line: string): boolean => {
  * never lands in a chat's prompt: typed into it when it's open, else it opens below the home without taking focus, the
  * tap as its first line. With no workspace to open it in, the tap copies the command for a terminal. Under the row, what the
  * card's last action came to, from the activity the plugin records, else what the tap just did. `lead` heads the row,
- * and every button wears `tint`, the colour of the card it sits on.
+ * and every button wears `tint`, the colour of the card it sits on. A folding card shows the row only while `open`
+ * holds, and what its last action came to either way.
  */
 export const heartbeatActions = (
   entry: HomeEntry,
   buttons: readonly TypedButton[],
-  { tint, lead = [], target }: { tint: string; lead?: readonly TappedButton[]; target: string }
+  {
+    tint,
+    lead = [],
+    target,
+    open = () => true
+  }: { tint: string; lead?: readonly TappedButton[]; target: string; open?: () => boolean }
 ) => {
   const [handed, setHanded] = signal('');
   const act = (button: TypedButton) => () => {
@@ -194,10 +200,12 @@ export const heartbeatActions = (
     (entry.activity ?? []).find((item) => item.target === target && nowMs() - Date.parse(item.at) < RESULT_MS);
   const shown = () => handed() || result()?.line || '';
   return [
-    buttonRow([
-      ...lead.map((button) => choiceButton(button.label, button.onTap, tint)),
-      ...buttons.map((button) => choiceButton(button.label, act(button), tint, button.main === true))
-    ]),
+    when(open, () =>
+      buttonRow([
+        ...lead.map((button) => choiceButton(button.label, button.onTap, tint)),
+        ...buttons.map((button) => choiceButton(button.label, act(button), tint, button.main === true))
+      ])
+    ),
     when(
       () => shown() !== '',
       () =>

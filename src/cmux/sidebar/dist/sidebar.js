@@ -5,7 +5,7 @@
  * The cmux Manager's header and tallies, then four tabs:
  *
  *   Sessions   what each agent proposes, then every session, sorted by what needs you; or its heartbeats (the jobs
- *              its heartbeat keeps doing, each card open, what's next first)
+ *              its heartbeat keeps doing, each card folded to its summary, what's next first)
  *   Projects   the agent's tasks and projects by state, or its goals (the year's theme, then today, this week, this
  *              month and this year)
  *   Reports    the agent's pins and newest reports by day
@@ -934,7 +934,12 @@ var openConsole = (entry, line) => {
   cmux("surface.create", { workspace_id: placed.id, working_directory: entry.home, initial_command: initial, focus: false });
   return true;
 };
-var heartbeatActions = (entry, buttons, { tint, lead = [], target }) => {
+var heartbeatActions = (entry, buttons, {
+  tint,
+  lead = [],
+  target,
+  open = () => true
+}) => {
   const [handed, setHanded] = signal("");
   const act = (button) => () => {
     const line = button.cli();
@@ -964,10 +969,10 @@ var heartbeatActions = (entry, buttons, { tint, lead = [], target }) => {
   const result = () => (entry.activity ?? []).find((item) => item.target === target && nowMs() - Date.parse(item.at) < RESULT_MS);
   const shown = () => handed() || result()?.line || "";
   return [
-    buttonRow([
+    when2(open, () => buttonRow([
       ...lead.map((button) => choiceButton(button.label, button.onTap, tint)),
       ...buttons.map((button) => choiceButton(button.label, act(button), tint, button.main === true))
-    ]),
+    ])),
     when2(() => shown() !== "", () => Text(shown).font(10).color(() => !handed() && result()?.status === "failed" ? ORANGE : "tertiary").paddingTop(3))
   ];
 };
@@ -1034,18 +1039,55 @@ var LOOK = {
   error: " why did its last run fail?",
   waiting: " what is it waiting on, and is it me?"
 };
-var talkItThrough = (entry, item, ask) => () => openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:${ask}`, {}, "selected");
-var actions = (entry, item, color) => {
+var [asked, setAsked] = signal({});
+var ASKED_MS = 20000;
+var askedKey = (entry, item) => `${entry.home}#${item.name}`;
+var talkAbout = (entry, item) => {
+  const words = `About the ${item.name} responsibility:`;
+  const live = (data.workspaces() ?? []).flatMap((workspace) => (workspace.agents ?? []).flatMap((agent) => {
+    const tab = workspace.tabs.find((candidate) => candidate.id === agent.panelId);
+    const isAbout = agent.status !== "ended" && (agent.directory ?? tab?.directory) === entry.home && [agent.title, tab?.latestPrompt].some((text) => text?.includes(words));
+    return isAbout && tab?.surfaceId ? [
+      {
+        place: { surfaceId: tab.surfaceId, workspaceId: workspace.id },
+        words: agent.status === "working" ? "Working in its session" : "Waiting on you in its session"
+      }
+    ] : [];
+  }))[0];
+  return live ?? (nowMs() - (asked()[askedKey(entry, item)] ?? 0) < ASKED_MS ? { words: "Opening its session…" } : null);
+};
+var talkItThrough = (entry, item, ask) => () => {
+  const open = talkAbout(entry, item);
+  if (open?.place) {
+    goToTab(open.place);
+    return;
+  }
+  if (open) {
+    return;
+  }
+  setAsked({ ...asked(), [askedKey(entry, item)]: nowMs() });
+  openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:${ask}`, {}, "selected");
+};
+var actions = (entry, item, color, open) => {
   const ask = LOOK[item.group];
   const verb = item.isPaused ? "resume" : "pause";
   return heartbeatActions(entry, [
     ...item.isHeartbeatJob || item.isPaused || item.group === "running" ? [] : [{ label: "Run now", cli: () => `responsibility run ${item.name} --exact`, main: true }],
     item.group === "error" ? { label: "Clear", cli: () => `responsibility clear ${item.name} --exact` } : { label: item.isPaused ? "Resume" : "Pause", cli: () => `responsibility ${verb} ${item.name} --exact` }
-  ], { tint: color, target: item.name, lead: ask === undefined ? [] : [{ label: "Take a look", onTap: talkItThrough(entry, item, ask) }] });
+  ], {
+    tint: color,
+    target: item.name,
+    lead: ask === undefined ? [] : [{ label: "Take a look", onTap: talkItThrough(entry, item, ask) }],
+    open
+  });
 };
+var FOLDED_TINT = "14";
+var OPEN_TINT = "1f";
 var card2 = ({ entry, item }) => {
   const color = TONE_COLOR[LANE_TONE[item.group]];
-  return openCard(VStack({ spacing: 5, alignment: "leading" }, [
+  const [open, setOpen] = signal(STANDING_OF[item.group] === "needs-you");
+  const line = `${item.line}${item.since ? ` since ${sentAt(item.since)}` : ""}`;
+  return VStack({ spacing: 5, alignment: "leading" }, [
     HStack({ spacing: 6 }, [
       pill(pillText2(item.group), color),
       Spacer({ minLength: 0 }),
@@ -1055,13 +1097,16 @@ var card2 = ({ entry, item }) => {
         cardIcon("gearshape", `Change it with ${entry.name}`, talkItThrough(entry, item, ""))
       ]).fixedSize()
     ]),
-    Text(item.title).font(12).weight("semibold"),
-    Text(`${item.line}${item.since ? ` since ${sentAt(item.since)}` : ""}`).font(11).color("secondary"),
-    ...item.owns ? [fact("target", item.owns, "tertiary")] : [],
-    ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
-    ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : [],
-    ...actions(entry, item, color)
-  ]), color);
+    VStack({ spacing: 5, alignment: "leading" }, [
+      Text(item.title).font(12).weight("semibold"),
+      when2(open, () => Text(line).font(11).color("secondary")),
+      when2(() => !open(), () => Text(line).font(11).color("secondary").lineLimit(2).truncation("tail")),
+      ...item.owns ? [fact("target", item.owns, "tertiary")] : [],
+      ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
+      ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : []
+    ]).frame({ maxWidth: "infinity", alignment: "leading" }).cursor("pointer").onTap(() => setOpen(!open())),
+    ...actions(entry, item, color, open)
+  ]).paddingHorizontal(10).paddingVertical(8).background(() => `${color}${open() ? OPEN_TINT : FOLDED_TINT}`).hoverBackground("#7f7f7f26").cornerRadius(10).frame({ maxWidth: "infinity", alignment: "leading" });
 };
 var liveLine = (entry) => liveWords(entry.heartbeatState.running, entry.heartbeatState.next, nowMs(), sentAt).join(" · ");
 var isOff = (item) => STANDING_OF[item.group] === "off";
@@ -1079,13 +1124,23 @@ var sectionTitle = (icon, color, label, count, trailing = []) => HStack({ spacin
   Spacer(),
   ...trailing
 ]).paddingLeading(7).paddingTrailing(10).paddingTop(10).paddingBottom(2).frame({ maxWidth: "infinity" });
-var offCard = ({ entry, item }) => {
-  const color = TONE_COLOR[LANE_TONE[item.group]];
+var offButtons = ({ entry, item }, talk, color) => {
+  const place = talk?.place;
+  if (place) {
+    return [buttonRow([choiceButton("Go to it", () => goToTab(place), color)])];
+  }
+  return talk ? [] : [buttonRow([choiceButton("Turn on", talkItThrough(entry, item, " turn it on."), color)])];
+};
+var offCard = (placed, talk) => {
+  const { item } = placed;
+  const color = talk ? ACCENT : TONE_COLOR[LANE_TONE[item.group]];
   return openCard(VStack({ spacing: 5, alignment: "leading" }, [
+    ...talk ? [HStack({ spacing: 6 }, [pill("Turning on", color), Spacer({ minLength: 0 })])] : [],
     Text(item.title).font(12).weight("semibold"),
+    ...talk ? [Text(talk.words).font(11).color("secondary")] : [],
     ...item.owns ? [fact("target", item.owns, "tertiary")] : [],
     ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
-    buttonRow([choiceButton("Turn on", talkItThrough(entry, item, " turn it on."), color)])
+    ...offButtons(placed, talk, color)
   ]), color);
 };
 var hasHeartbeats = (home) => Object.values(DATA.homes).some((entry) => entry.schema === SCHEMA && entry.home === home && (entry.responsibilities ?? []).length > 0);
@@ -1096,14 +1151,14 @@ var heartbeatsShelf = (scope) => (query) => {
   const look = computed(() => HEALTH_LOOK[healths()[0]?.health ?? HEALTH.off]);
   const matching = computed(() => inScope().flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line)));
   const placed = computed(() => matching().filter(({ item }) => !isOff(item)).toSorted(byNext));
-  const offered = computed(() => matching().filter(({ item }) => isOff(item)).toSorted((first, second) => Number(second.item.isPaused) - Number(first.item.isPaused) || first.item.title.localeCompare(second.item.title)));
+  const offered = computed(() => matching().filter(({ item }) => isOff(item)).toSorted((first, second) => Number(second.item.isPaused) - Number(first.item.isPaused) || first.item.title.localeCompare(second.item.title)).map((one) => ({ ...one, talk: one.item.isPaused ? null : talkAbout(one.entry, one.item) })));
   return VStack({ spacing: 4 }, [
     sectionTitle("heart.fill", () => TONE_COLOR[look().tone], "HEARTBEATS", () => placed().length),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one())),
     Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10),
     when2(() => offered().length > 0, () => VStack({ spacing: 4 }, [
       sectionTitle("power", () => GREY, "OFF", () => offered().length),
-      ForEach({ items: offered, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => one().item.isPaused ? card2(one()) : offCard(one()))
+      ForEach({ items: offered, key: ({ entry, item, talk }) => `${entry.home}#${item.name}#${talk?.words ?? ""}#${talk?.place?.surfaceId ?? ""}` }, (one) => one().item.isPaused ? card2(one()) : offCard(one(), one().talk))
     ]))
   ]);
 };

@@ -195,7 +195,9 @@ run('a job running now offers no Run now, only Pause', () => {
   };
   const sidebar = mount(installed({ [NOVA_HOME]: running }), CMUX_DATA);
   sidebar.tap('Heartbeats');
+  sidebar.tap('Review my teammates’ PRs');
   expect(sidebar.visibleTexts()).not.toContain('Run now');
+  expect(sidebar.visibleTexts()).toContain('Pause');
 });
 
 run("a card's buttons wear the card's own colour, never the agent's", () => {
@@ -205,6 +207,8 @@ run("a card's buttons wear the card's own colour, never the agent's", () => {
   // The sidebar's purple, orange and grey (src/cmux/sidebar/style.ts), which this side can't import.
   expect(sidebar.propsOf('Start')?.color, 'an inbox card is purple').toBe('#BF5AF2');
   sidebar.tap('Heartbeats');
+  sidebar.tap('Keep the tasks moving');
+  sidebar.tap('Review my teammates’ PRs');
   expect(sidebar.propsOf('Run now')?.color, 'a waiting job is orange').toBe('#DB7100');
   expect(sidebar.propsOf('Pause')?.background, 'one on duty washes its quiet button in a calm blue, so running can be green').toBe(
     '#0A84FF12'
@@ -212,7 +216,7 @@ run("a card's buttons wear the card's own colour, never the agent's", () => {
   expect(sidebar.propsOf('Turn on')?.color, 'one that is off is grey').toBe('#8E8E93');
 });
 
-run('the heartbeats button swaps the sessions for every job, each card open, what is next first, and back', () => {
+run('the heartbeats button swaps the sessions for every job, each card folded, what is next first, and back', () => {
   const sidebar = mount(installed({ [NOVA_HOME]: CONSOLED }), withConsoleTab());
   expect(sidebar.visibleTexts(), 'not in the agent list any more').not.toContain('RESPONSIBILITIES');
   sidebar.tap('Heartbeats');
@@ -226,9 +230,15 @@ run('the heartbeats button swaps the sessions for every job, each card open, wha
   expect(texts, 'nothing running goes unsaid: Live already says it').not.toContain('nothing running');
   const off = texts.indexOf('OFF');
   expect(texts.slice(off, off + 2), 'what is off stands under OFF, as on the dashboard').toEqual(['OFF', '2']);
-  expect(texts.indexOf('Answer reviews on my PRs'), 'the paused one first, with its Resume').toBeGreaterThan(off);
-  expect(texts.indexOf('Resume')).toBeLessThan(texts.indexOf('Draft the release notes'));
+  expect(texts.indexOf('Answer reviews on my PRs'), 'the paused one first').toBeGreaterThan(off);
+  expect(texts, 'every card folded, its buttons hidden').not.toContain('Run now');
+  expect(texts).not.toContain('Resume');
   expect(texts.at(-1), 'then the one offered, with the one button that turns it on').toBe('Turn on');
+  sidebar.tap('Answer reviews on my PRs');
+  expect(sidebar.visibleTexts().indexOf('Resume'), 'the paused one opens to its Resume').toBeLessThan(
+    sidebar.visibleTexts().indexOf('Draft the release notes')
+  );
+  sidebar.tap('Review my teammates’ PRs');
   expect(sidebar.tap('Run now')?.params, 'only the one the clock runs has Run now, its name matched exactly').toMatchObject({
     surface_id: CONSOLE.surfaceId,
     text: 'responsibility run pr-reviews --exact\n'
@@ -281,6 +291,7 @@ run('a waiting card asks what it waits on, and a next run already past reads ove
   sidebar.tap('Heartbeats');
   const texts = sidebar.visibleTexts();
   expect(texts, 'the heartbeat is running').not.toContain('Start heartbeat');
+  sidebar.tap('Review my teammates’ PRs');
   expect(sidebar.tap('Take a look')?.params?.initial_input).toBe(
     'claude "/agentlayer:responsibilities About the pr-reviews responsibility: what is it waiting on, and is it me?"\r'
   );
@@ -297,7 +308,94 @@ run('the heartbeats search narrows the cards', () => {
   const texts = sidebar.visibleTexts();
   expect(texts).toContain('Review my teammates’ PRs');
   expect(texts).not.toContain('Keep the tasks moving');
+  sidebar.tap('Review my teammates’ PRs');
   expect(sidebar.tap('Pause')?.params).toMatchObject({ text: 'responsibility pause pr-reviews --exact\n' });
+});
+
+run('a folded card keeps its title, its line clipped to two lines, what it owns, its schedule and its last run; a tap opens it to its buttons and another folds it', () => {
+  const sidebar = mount(installed(), CMUX_DATA);
+  sidebar.tap('Heartbeats');
+  const line = 'Proposed 2: Ship the exporter fix; Close the load test';
+  const folded = sidebar.visibleTexts();
+  expect(folded).toEqual(expect.arrayContaining(['Keep the tasks moving', line, 'tasks is kept']));
+  expect(folded.some((text) => text.startsWith('Every 55 minutes'))).toBe(true);
+  expect(folded.some((text) => text.startsWith('Last ran '))).toBe(true);
+  expect(sidebar.propsOf(line)?.lineLimit).toBe(2);
+  expect(folded).not.toContain('Pause');
+  sidebar.tap('Keep the tasks moving');
+  expect(sidebar.visibleTexts()).toContain('Pause');
+  expect(sidebar.propsOf(line)?.lineLimit, 'open, the whole line').toBeUndefined();
+  sidebar.tap('tasks is kept');
+  expect(sidebar.visibleTexts(), 'a tap on its details folds it too').not.toContain('Pause');
+});
+
+// A session a card opened about a job, as cmux shows it: in the job's home, named by its first prompt.
+const withTalk = (title: string, status: 'idle' | 'working' | 'needs_input' | 'ended', directory = NOVA_HOME): typeof CMUX_DATA => ({
+  ...CMUX_DATA,
+  workspaces: CMUX_DATA.workspaces.map((item) =>
+    item.id === 'w-nova'
+      ? {
+          ...item,
+          tabs: [
+            ...item.tabs,
+            { id: 'w-nova-talk-panel', surfaceId: 'w-nova-talk-surface', title: 'Claude Code', focused: false, pinned: false, hasUnread: false, directory }
+          ],
+          agents: [
+            ...item.agents,
+            { id: 'w-nova-talk', kind: 'claude', name: 'Claude Code', status, lastActivityAt: NOW, sinceEpoch: NOW, title, panelId: 'w-nova-talk-panel', directory }
+          ]
+        }
+      : item
+  )
+});
+const TURN_ON = '/agentlayer:responsibilities About the release-notes responsibility: turn it on.';
+
+run('Turn on opens one session, and the card follows it: opening, working, waiting on the operator, each with a way to it', () => {
+  const sidebar = mount(installed(), CMUX_DATA);
+  sidebar.tap('Heartbeats');
+  expect(sidebar.tap('Turn on')?.params?.initial_input).toBe(`claude "${TURN_ON}"\r`);
+  const opening = sidebar.visibleTexts();
+  expect(opening).toEqual(expect.arrayContaining(['Turning on', 'Opening its session…']));
+  expect(opening, 'no second tap while it opens').not.toContain('Turn on');
+  sidebar.setData({ workspaces: withTalk(TURN_ON, 'working').workspaces });
+  expect(sidebar.visibleTexts()).toEqual(expect.arrayContaining(['Turning on', 'Working in its session', 'Go to it']));
+  expect(sidebar.propsOf('Turning on')?.background, 'in blue, so it stands out under OFF').toBe('#0A84FF26');
+  sidebar.tap('Go to it');
+  expect(sidebar.actions.slice(-2).map(({ method, params }) => [method, params?.surface_id ?? params?.workspace_id])).toEqual([
+    ['workspace.select', 'w-nova'],
+    ['surface.focus', 'w-nova-talk-surface']
+  ]);
+  sidebar.setData({ workspaces: withTalk(TURN_ON, 'idle').workspaces });
+  expect(sidebar.visibleTexts()).toContain('Waiting on you in its session');
+});
+
+run('a Turn on whose session never shows lets go of the card after a while', () => {
+  const sidebar = mount(installed(), CMUX_DATA);
+  sidebar.tap('Heartbeats');
+  sidebar.tap('Turn on');
+  expect(sidebar.visibleTexts()).toContain('Opening its session…');
+  sidebar.setData({ clock: { ...CMUX_DATA.clock, epoch: CMUX_DATA.clock.epoch + 60 } });
+  expect(sidebar.visibleTexts()).toContain('Turn on');
+  expect(sidebar.visibleTexts()).not.toContain('Turning on');
+});
+
+run('a session named in transcript form counts, while an ended one, or one in another home, leaves Turn on', () => {
+  const transcript = `<command-name>/agentlayer:responsibilities</command-name>\n<command-args>About the release-notes responsibility: turn it on.</command-args>`;
+  const shown = (data: typeof CMUX_DATA) => {
+    const sidebar = mount(installed(), data);
+    sidebar.tap('Heartbeats');
+    return sidebar.visibleTexts();
+  };
+  expect(shown(withTalk(transcript, 'needs_input'))).toContain('Waiting on you in its session');
+  expect(shown(withTalk(TURN_ON, 'ended'))).toContain('Turn on');
+  expect(shown(withTalk(TURN_ON, 'working', SCOUT_HOME))).toContain('Turn on');
+});
+
+run('the gear goes to a session already open about its job rather than opening a second', () => {
+  const sidebar = mount(installed(), withTalk('/agentlayer:responsibilities About the pr-reviews responsibility:', 'idle'));
+  sidebar.tap('Heartbeats');
+  sidebar.type('teammates');
+  expect(sidebar.tap('Change it with Nova')).toMatchObject({ method: 'surface.focus', params: { surface_id: 'w-nova-talk-surface' } });
 });
 
 run('a heartbeat tab whose Claude has ended or gone reads Stopped on HOME, with a Restart once its lock lets go', () => {

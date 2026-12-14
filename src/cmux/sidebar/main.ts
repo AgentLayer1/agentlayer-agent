@@ -5,7 +5,7 @@
  * The cmux Manager's header and tallies, then four tabs:
  *
  *   Sessions   what each agent proposes, then every session, sorted by what needs you; or its heartbeats (the jobs
- *              its heartbeat keeps doing, each card open, what's next first)
+ *              its heartbeat keeps doing, each card folded to its summary, what's next first)
  *   Projects   the agent's tasks and projects by state, or its goals (the year's theme, then today, this week, this
  *              month and this year)
  *   Reports    the agent's pins and newest reports by day

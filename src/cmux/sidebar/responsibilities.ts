@@ -1,7 +1,7 @@
 import { HEALTH, liveWords } from '../../../mods/heartbeat/contract';
 import { LANE_DETAIL, LANE_TONE, STANDING_LABEL, STANDING_OF, type Group, type Tone } from '../../../mods/shared/lanes';
-import { SCHEMA, type HomeEntry, type ResponsibilityItem } from './data';
-import { shownHealth, type ShownHealth } from './heartbeat';
+import { SCHEMA, type HeartbeatPlace, type HomeEntry, type ResponsibilityItem } from './data';
+import { goToTab, shownHealth, type ShownHealth } from './heartbeat';
 import { buttonRow, choiceButton, fact, heartbeatActions, sentAt } from './messages';
 import { openSession } from './session';
 import { ACCENT, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from './style';
@@ -48,14 +48,62 @@ const LOOK: Readonly<Record<string, string>> = {
   waiting: ' what is it waiting on, and is it me?'
 };
 
-// Opens in the workspace the operator is in, as a proposal's Start does, unless that one is another agent's.
-const talkItThrough = (entry: HomeEntry, item: ResponsibilityItem, ask: string) => () =>
+interface Talk {
+  /** Its tab, once cmux shows the session; absent while it opens. */
+  place?: HeartbeatPlace;
+  words: string;
+}
+
+// The sessions a card opened lately, by home and job, until cmux shows them: a second tap meanwhile would open another.
+const [asked, setAsked] = signal<Readonly<Record<string, number>>>({});
+const ASKED_MS = 20_000;
+const askedKey = (entry: HomeEntry, item: ResponsibilityItem): string => `${entry.home}#${item.name}`;
+
+/**
+ * The session open about a job, one its card started: cmux names a session by its first prompt, which names the job, and
+ * it runs in the job's home. Its tab and whether it waits on the operator, or that it's opening; null when there's none.
+ */
+const talkAbout = (entry: HomeEntry, item: ResponsibilityItem): Talk | null => {
+  const words = `About the ${item.name} responsibility:`;
+  const live = (data.workspaces() ?? []).flatMap((workspace) =>
+    (workspace.agents ?? []).flatMap((agent) => {
+      const tab = workspace.tabs.find((candidate) => candidate.id === agent.panelId);
+      const isAbout =
+        agent.status !== 'ended' &&
+        (agent.directory ?? tab?.directory) === entry.home &&
+        [agent.title, tab?.latestPrompt].some((text) => text?.includes(words));
+      return isAbout && tab?.surfaceId
+        ? [
+            {
+              place: { surfaceId: tab.surfaceId, workspaceId: workspace.id },
+              words: agent.status === 'working' ? 'Working in its session' : 'Waiting on you in its session'
+            }
+          ]
+        : [];
+    })
+  )[0];
+  return live ?? (nowMs() - (asked()[askedKey(entry, item)] ?? 0) < ASKED_MS ? { words: 'Opening its session…' } : null);
+};
+
+// Opens in the workspace the operator is in, as a proposal's Start does, unless that one is another agent's. A session
+// already open about the job comes forward instead, so a second tap never starts a second one.
+const talkItThrough = (entry: HomeEntry, item: ResponsibilityItem, ask: string) => () => {
+  const open = talkAbout(entry, item);
+  if (open?.place) {
+    goToTab(open.place);
+    return;
+  }
+  if (open) {
+    return;
+  }
+  setAsked({ ...asked(), [askedKey(entry, item)]: nowMs() });
   openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:${ask}`, {}, 'selected');
+};
 
 // Run now and Pause run in the home's console. A card stuck on something (it needs the operator, failed, or waits) leads
 // with Take a look, which opens a session about it; a failed one offers Clear in Pause's place, for a failure that needs
 // nothing, so its row stays three buttons wide.
-const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string) => {
+const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string, open: () => boolean) => {
   const ask = LOOK[item.group];
   const verb = item.isPaused ? 'resume' : 'pause';
   return heartbeatActions(
@@ -69,32 +117,58 @@ const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string) => {
         ? { label: 'Clear', cli: () => `responsibility clear ${item.name} --exact` }
         : { label: item.isPaused ? 'Resume' : 'Pause', cli: () => `responsibility ${verb} ${item.name} --exact` }
     ],
-    { tint: color, target: item.name, lead: ask === undefined ? [] : [{ label: 'Take a look', onTap: talkItThrough(entry, item, ask) }] }
+    {
+      tint: color,
+      target: item.name,
+      lead: ask === undefined ? [] : [{ label: 'Take a look', onTap: talkItThrough(entry, item, ask) }],
+      open
+    }
   );
 };
 
+// How strongly a card takes its colour, folded and open: the Manager's inbox cards'.
+const FOLDED_TINT = '14';
+const OPEN_TINT = '1f';
+
+// A card folds as an inbox card does. Folded, its line clipped to two lines over what it owns, its schedule and its last
+// run; tapped open, the whole line and its buttons. What its last action came to shows either way, since the sidebar
+// redraws folded once the action lands. One that needs the operator starts open, its buttons showing.
 const card = ({ entry, item }: Placed) => {
   const color = TONE_COLOR[LANE_TONE[item.group]];
-  return openCard(
+  const [open, setOpen] = signal(STANDING_OF[item.group] === 'needs-you');
+  const line = `${item.line}${item.since ? ` since ${sentAt(item.since)}` : ''}`;
+  return VStack({ spacing: 5, alignment: 'leading' }, [
+    HStack({ spacing: 6 }, [
+      pill(pillText(item.group), color),
+      Spacer({ minLength: 0 }),
+      Text(() => nextWords(item)).font(10).color('tertiary').fixedSize('horizontal'),
+      HStack({ spacing: 0 }, [
+        ...(item.file ? [cardIcon('doc.text', 'Open its file', () => cmux('file.open', { path: item.file ?? '' }))] : []),
+        cardIcon('gearshape', `Change it with ${entry.name}`, talkItThrough(entry, item, ''))
+      ]).fixedSize()
+    ]),
     VStack({ spacing: 5, alignment: 'leading' }, [
-      HStack({ spacing: 6 }, [
-        pill(pillText(item.group), color),
-        Spacer({ minLength: 0 }),
-        Text(() => nextWords(item)).font(10).color('tertiary').fixedSize('horizontal'),
-        HStack({ spacing: 0 }, [
-          ...(item.file ? [cardIcon('doc.text', 'Open its file', () => cmux('file.open', { path: item.file ?? '' }))] : []),
-          cardIcon('gearshape', `Change it with ${entry.name}`, talkItThrough(entry, item, ''))
-        ]).fixedSize()
-      ]),
       Text(item.title).font(12).weight('semibold'),
-      Text(`${item.line}${item.since ? ` since ${sentAt(item.since)}` : ''}`).font(11).color('secondary'),
+      when(open, () => Text(line).font(11).color('secondary')),
+      when(
+        () => !open(),
+        () => Text(line).font(11).color('secondary').lineLimit(2).truncation('tail')
+      ),
       ...(item.owns ? [fact('target', item.owns, 'tertiary')] : []),
       ...(item.schedule ? [fact('calendar', item.schedule, 'tertiary')] : []),
-      ...(item.lastRunAt ? [fact('clock.arrow.circlepath', `Last ran ${sentAt(item.lastRunAt)}`, 'tertiary')] : []),
-      ...actions(entry, item, color)
-    ]),
-    color
-  );
+      ...(item.lastRunAt ? [fact('clock.arrow.circlepath', `Last ran ${sentAt(item.lastRunAt)}`, 'tertiary')] : [])
+    ])
+      .frame({ maxWidth: 'infinity', alignment: 'leading' })
+      .cursor('pointer')
+      .onTap(() => setOpen(!open())),
+    ...actions(entry, item, color, open)
+  ])
+    .paddingHorizontal(10)
+    .paddingVertical(8)
+    .background(() => `${color}${open() ? OPEN_TINT : FOLDED_TINT}`)
+    .hoverBackground('#7f7f7f26')
+    .cornerRadius(10)
+    .frame({ maxWidth: 'infinity', alignment: 'leading' });
 };
 
 
@@ -130,15 +204,29 @@ const sectionTitle = (icon: string, color: () => string, label: string, count: (
     .paddingBottom(2)
     .frame({ maxWidth: 'infinity' });
 
-// A job offered to turn on: what it would own and when it would run, and the one button, which talks it through.
-const offCard = ({ entry, item }: Placed) => {
-  const color = TONE_COLOR[LANE_TONE[item.group]];
+// What an OFF card's foot holds: Turn on, which talks it through; Go to it while that session is open; nothing while
+// it opens.
+const offButtons = ({ entry, item }: Placed, talk: Talk | null, color: string): View[] => {
+  const place = talk?.place;
+  if (place) {
+    return [buttonRow([choiceButton('Go to it', () => goToTab(place), color)])];
+  }
+  return talk ? [] : [buttonRow([choiceButton('Turn on', talkItThrough(entry, item, ' turn it on.'), color)])];
+};
+
+// A job offered to turn on: what it would own and when it would run, and the one button. While a session about it is
+// open the card turns blue and says where that session stands; it leaves OFF once the job is on.
+const offCard = (placed: Placed, talk: Talk | null) => {
+  const { item } = placed;
+  const color = talk ? ACCENT : TONE_COLOR[LANE_TONE[item.group]];
   return openCard(
     VStack({ spacing: 5, alignment: 'leading' }, [
+      ...(talk ? [HStack({ spacing: 6 }, [pill('Turning on', color), Spacer({ minLength: 0 })])] : []),
       Text(item.title).font(12).weight('semibold'),
+      ...(talk ? [Text(talk.words).font(11).color('secondary')] : []),
       ...(item.owns ? [fact('target', item.owns, 'tertiary')] : []),
       ...(item.schedule ? [fact('calendar', item.schedule, 'tertiary')] : []),
-      buttonRow([choiceButton('Turn on', talkItThrough(entry, item, ' turn it on.'), color)])
+      ...offButtons(placed, talk, color)
     ]),
     color
   );
@@ -150,9 +238,10 @@ export const hasHeartbeats = (home: string): boolean =>
 
 /**
  * The Manager's heartbeats shelf for the agent `scope` names: a HEARTBEATS title tinted by the heartbeat's health, every
- * responsibility on duty, each card open, what's next first, then an OFF section of the ones paused or offered to turn on; all narrowed by what's typed in the search row. The
- * heartbeat's own status is the home card's, atop INBOX. A button runs in the home's console (see `heartbeatActions`);
- * Turn on opens a session that talks it through.
+ * responsibility on duty, each card folded unless it needs the operator, what's next first, then an OFF section of the
+ * ones paused or offered to turn on; all narrowed by what's typed in the search row. The heartbeat's own status is the
+ * home card's, atop INBOX. A button runs in the home's console (see `heartbeatActions`); Turn on opens a session that
+ * talks it through, and the card follows that session until the job is on.
  */
 export const heartbeatsShelf = (scope: () => string | undefined) => (query: () => string) => {
   const entries = Object.values(DATA.homes).filter((entry) => entry.schema === SCHEMA);
@@ -165,13 +254,15 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
       .filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line))
   );
   const placed = computed(() => matching().filter(({ item }) => !isOff(item)).toSorted(byNext));
-  // Paused first, then the ones offered, each by title.
+  // Paused first, then the ones offered, each by title, with the session turning one on; its card is redrawn as that
+  // session changes.
   const offered = computed(() =>
     matching()
       .filter(({ item }) => isOff(item))
       .toSorted(
         (first, second) => Number(second.item.isPaused) - Number(first.item.isPaused) || first.item.title.localeCompare(second.item.title)
       )
+      .map((one) => ({ ...one, talk: one.item.isPaused ? null : talkAbout(one.entry, one.item) }))
   );
   // The same gaps as the sessions under the same search row: four between cards.
   return VStack({ spacing: 4 }, [
@@ -186,8 +277,9 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
       () =>
         VStack({ spacing: 4 }, [
           sectionTitle('power', () => GREY, 'OFF', () => offered().length),
-          ForEach({ items: offered, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) =>
-            one().item.isPaused ? card(one()) : offCard(one())
+          ForEach(
+            { items: offered, key: ({ entry, item, talk }) => `${entry.home}#${item.name}#${talk?.words ?? ''}#${talk?.place?.surfaceId ?? ''}` },
+            (one) => (one().item.isPaused ? card(one()) : offCard(one(), one().talk))
           )
         ])
     )
