@@ -31,7 +31,12 @@ export const ENGAGE = { silent: 'silent', onChange: 'on-change', always: 'always
 export type Engage = (typeof ENGAGE)[keyof typeof ENGAGE];
 
 /** The outward actions a home can grant one responsibility; the guard knows each one, so nothing else can be granted. */
-export const GRANT = { commitInWorktree: 'git-commit-in-worktree', reviewDraft: 'github_review_draft', prUpdate: 'github_pr_update' } as const;
+export const GRANT = {
+  commitInWorktree: 'git-commit-in-worktree',
+  reviewDraft: 'github_review_draft',
+  prUpdate: 'github_pr_update',
+  install: 'install_dependencies'
+} as const;
 /** Another plugin's tool, named in full, that a run may call without asking; that plugin asks for it everywhere else. */
 export type ToolGrant = `mcp__plugin_${string}__${string}`;
 export type Grant = (typeof GRANT)[keyof typeof GRANT] | ToolGrant;

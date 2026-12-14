@@ -35,7 +35,7 @@ const NEEDS_A_PERSON =
 const COMMIT_GRANT = 'git-commit-in-worktree';
 const REVIEW_DRAFT_GRANT = 'github_review_draft';
 // The grants that name the tool they let a run call: a run without the grant is refused the tool, asked first or not.
-const GRANTED_TOOLS: readonly string[] = [REVIEW_DRAFT_GRANT, 'github_pr_update'];
+const GRANTED_TOOLS: readonly string[] = [REVIEW_DRAFT_GRANT, 'github_pr_update', 'install_dependencies'];
 const NOT_GRANTED = 'This tool runs only under its grant, which this responsibility doesn’t hold; name what you needed in your report.';
 
 type Verdict = { decision: 'allow' | 'deny'; reason?: string };

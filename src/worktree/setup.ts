@@ -4,7 +4,8 @@
  *
  * `setupWorktree` creates a sibling git worktree, copies the gitignored local files a fresh
  * checkout lacks (`.env*`, `.claude/settings.local.json`, `.cmux`, root `.cursor`/`.cursorignore`),
- * detects the package manager, installs, and runs the first build script it finds.
+ * installs with the repo's package manager (sandboxed on macOS, see @/worktree/install), and runs the first build
+ * script it finds.
  * Read-only against the source checkout — it copies, never deletes or overwrites there.
  *
  * `removeWorktree` tears one down safely: it refuses outright on a base branch (dev/develop/main/
@@ -17,15 +18,16 @@
  * the worktree, clears the pnpm-junction husk git leaves behind (see deleteHusk). Orphan sweep across
  * stale worktrees is still out of scope.
  *
- * Runs commands as argv arrays: the package manager and the removal's git calls through runGroup, so each has a
+ * Runs commands as argv arrays: the package manager and the removal's git calls through runCapture, so each has a
  * timeout, and the rest of git through execFileSync. When invoked through
  * the MCP server this executes OUTSIDE the Bash command sandbox, so `git worktree add` can
  * write the main repo's `.git/config` and the checked-out config files (`.vscode/settings.json`,
  * `.mcp.json`) that the seatbelt denies under the Bash tool. Invoked via the CLI from a
  * sandboxed Bash, those same writes are still blocked — the CLI is the terminal/automation path.
  */
+import { installDependencies } from '@/worktree/install';
 import { detectPackageManager, readPkg } from '@/worktree/package-manager';
-import { runGroup } from '@/shared/process-group';
+import { INSTALL_TIMEOUT_MS, PM_SHELL, runCapture, tail } from '@/worktree/run-capture';
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -150,37 +152,7 @@ const branchNamespace = (cwd: string): string | null => {
   return fromEmail || null;
 };
 
-/**
- * Run a package-manager or git command, capturing output. NEVER inherit stdio — under the MCP server
- * this process's stdout is the stdio transport, so child output on it would corrupt the protocol.
- */
-const runCapture = async (
-  command: string,
-  args: string[],
-  cwd: string,
-  { timeoutMs, signal, shell }: { timeoutMs: number; signal?: AbortSignal; shell?: boolean }
-): Promise<{ ok: boolean; output: string }> => {
-  try {
-    const result = await runGroup([command, ...args], { cwd, timeoutMs, signal, shell });
-    const output = [result.stdout, result.stderr].filter(Boolean).join('\n');
-    const note =
-      result.stopped === 'timeout'
-        ? `\nstopped after ${timeoutMs / 1_000} s`
-        : result.stopped === 'cancel'
-          ? '\ncancelled'
-          : '';
-    return { ok: result.exitCode === 0 && !result.stopped, output: `${output}${note}` };
-  } catch (error) {
-    return { ok: false, output: (error as Error).message };
-  }
-};
-
-const INSTALL_TIMEOUT_MS = 1_200_000;
 const GIT_TIMEOUT_MS = 120_000;
-// The package managers' Windows shims are .cmd files, which start only through a shell.
-const PM_SHELL = process.platform === 'win32';
-
-const tail = (text: string, lines = 20) => text.split('\n').slice(-lines).join('\n');
 
 /**
  * Recursively collect local files/dirs to carry over (config files + LOCAL_DIR_NAMES), as paths
@@ -205,15 +177,9 @@ const installAndBuild = async (
   signal?: AbortSignal
 ): Promise<{ packageManager: string; built: boolean; steps: StepResult[] }> => {
   const pkg = readPkg(dir);
-  const packageManager = detectPackageManager(dir, pkg);
-  const steps: StepResult[] = [];
-
-  const install = await runCapture(packageManager, ['install'], dir, {
-    timeoutMs: INSTALL_TIMEOUT_MS,
-    signal,
-    shell: PM_SHELL
-  });
-  steps.push({ step: `${packageManager} install`, ok: install.ok, output: tail(install.output) });
+  const install = await installDependencies({ checkout: dir, signal });
+  const { packageManager } = install;
+  const steps: StepResult[] = [{ step: `${packageManager} install`, ok: install.ok, output: tail(install.output) }];
 
   let built = false;
   if (install.ok && withBuild) {

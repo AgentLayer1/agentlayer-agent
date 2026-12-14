@@ -1301,6 +1301,18 @@ describe('the guard', () => {
     expect(await check($, update, { number: 214, body: 'New description.' })).toMatchObject({ decision: 'allow' });
   });
 
+  test('a run installs dependencies only under the install grant', async ($, on) => {
+    const install = tool('install_dependencies');
+    await runner($, on, [runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, install], grants: [] }) })]);
+    expect(await check($, install, { checkout: '/repo' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('its grant') });
+  });
+
+  test('a run holding the install grant may install', async ($, on) => {
+    const install = tool('install_dependencies');
+    await runner($, on, [runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, install], grants: ['install_dependencies'] }) })]);
+    expect(await check($, install, { checkout: '/repo' })).toMatchObject({ decision: 'allow' });
+  });
+
   test('a model is refused when it tries to start a responsibility itself', async ($, on) => {
     const { host } = heartbeatHost(on);
     await start($, host);

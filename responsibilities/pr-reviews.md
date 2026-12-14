@@ -6,7 +6,7 @@ schedule: every 3h
 schedule-text: Every three hours
 done-when: Every open teammate PR in the repos listed that isn't a draft and that the operator hasn't reviewed, was pushed to since their last review, or has an author's answer to their comments, has a review drafted at its current head by a full PR review run, or is named as left for the next run or for the operator.
 engage: on-change
-tools: [github_sweep, github_pr_view, github_pr_comments, github_pr_diff, github_pr_checks, github_pr_list, github_issue_view, github_run_view, github_run_log, github_fast_forward, setup_worktree, remove_worktree, report_write, Skill, Agent, Read, Grep, Glob, Edit, Write, Bash]
+tools: [github_sweep, github_pr_view, github_pr_comments, github_pr_diff, github_pr_checks, github_pr_list, github_issue_view, github_run_view, github_run_log, github_fast_forward, setup_worktree, install_dependencies, remove_worktree, report_write, Skill, Agent, Read, Grep, Glob, Edit, Write, Bash]
 commands: ["bun ${CLAUDE_PLUGIN_ROOT}/skills/engineer/scripts/pr-report.ts"]
 runs-per-day: 4
 max-items-per-run: 1
