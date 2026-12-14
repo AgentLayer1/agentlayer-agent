@@ -17,6 +17,6 @@ Each one as the operator would hear it, with its evidence:
 
 - **Trigger, watch, hand-back:** what starts a run, what it checks, what it hands the operator ("Every weekday at 8: check overdue P1 tasks; propose the next step for each; you pick").
 - **Why this one:** the evidence, with one real instance (a task id, a session date, a report).
-- **What it needs:** a grant, a pack, a setting, or nothing.
+- **What it needs:** a command, a pack, a setting, or nothing.
 
 Best first: the one that saves the most repeated effort with the least reach. Ask which to take on (AskUserQuestion with the four; its "Other" answer covers none); a pick runs [new](new.md) with its answers filled in from here.

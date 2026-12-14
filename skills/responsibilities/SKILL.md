@@ -25,6 +25,6 @@ A responsibility is an outcome the agent owns over time ("every PR review commen
 ## Rules every mode keeps
 
 - **Look for overlap first.** `responsibility_status` lists every job and what it owns; change one that covers the ask instead of adding a second.
-- **Grants and commands only through `responsibility_grant`,** after saying what each grant or command lets the job do alone. It asks the operator; never work around a no.
+- **Commands only through `responsibility_grant`,** after saying what each one lets the job do alone. It asks the operator; never work around a no.
 - **Nothing runs unattended untried.** A new job is saved as `pilot` only after a hand-run and an empty case in this session; its first unattended run reaches the operator whatever it found.
 - **Say it in the operator's words**: what it owns and when they'll hear from it, never the file's keys.

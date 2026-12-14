@@ -16,11 +16,11 @@ One session, open until the operator approves. Nothing is saved until step 5.
 ## 3. Round two
 
 - **What it reads** (`tools`): the fewest that do the job. Its host tools may only read; it writes only its reports, scratch, and paths named in `writes`.
-- **Commands** it runs, by prefix (a repo's test command; a plugin script written with the plugin-root token exactly as the shipped `pr-replies.md`'s `commands` write it, which each load expands, never the path itself, which moves with every plugin update).
+- **Commands** it runs, by prefix (a repo's test command).
 - **Settings** it reads as plain keys (`repos: [acme/web]`, a project slug), **done-when** (how a run knows it's finished), and a **review date** (a month out is a good default).
-- **Grants**, only for an outward action the job can't do without (a commit on the PR's branch, in a worktree it made or the operator's own checkout while that is clean and level with origin; a drafted GitHub review; a dependency install, `install_dependencies`; another plugin's ask-first tool, named in full): ask each one alone, saying what it lets the job do unattended, and apply it with `responsibility_grant` after the operator's yes.
+- **Nothing that acts on a repo or posts for the operator** (a commit, a merge, an install, a drafted review or reply): a job that finds such work posts a card (`proposal_add`) whose Start runs it in an attended session, where every step asks. The shipped PR jobs work this way.
 
-For shape, read a shipped pair: `<plugin root>/responsibilities/pr-replies.md` and `pr-reviews.md`. They show settings for repos, grants as concrete capabilities, `waiting` for a thing outside versus `needs-you` for a decision, a playbook doing the deep work through its own subagents, and a cap on items per run.
+For shape, read two shipped jobs in `<plugin root>/responsibilities/`: `morning-brief.md`, a run with the tools it reads and one command, and `tasks.md`, a run that proposes cards and retires its own.
 
 ## 4. Pilot by hand
 
@@ -33,4 +33,4 @@ Show the operator both runs and the agreement in their words, then end on AskUse
 
 ## 5. Save
 
-`responsibility_write` with the agreement and the body, `status: pilot`, and `session` set to this session's id; then, when it runs commands, `responsibility_grant` with its grants and its `commands`, which asks the operator. A short job instead: `short: true`, `status: active`, `until` within 14 days, no grants. Then tell them, in one line, when it first runs and that its first unattended run will reach them whatever it finds. A job that runs a model runs only while a Claude Code tab runs `/heartbeat`; on another host, say its runs wait for one.
+`responsibility_write` with the agreement and the body, `status: pilot`, and `session` set to this session's id; then, when it runs commands, `responsibility_grant` with its `commands`, which asks the operator. A short job instead: `short: true`, `status: active`, `until` within 14 days. Then tell them, in one line, when it first runs and that its first unattended run will reach them whatever it finds. A job that runs a model runs only while a Claude Code tab runs `/heartbeat`; on another host, say its runs wait for one.

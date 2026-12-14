@@ -4,7 +4,7 @@
 
 Read-only against GitHub: nothing is posted, reviewed, resolved or submitted. The one write is the operator's own pending review, under `--draft` or the closing question's yes, which nobody else sees until they submit it. Every response begins with `🧹 GitHub sweep (read-only against GitHub)`, with `· replies drafted, pending` when it drafted.
 
-The sweep is the wide view; the [PR replies](pr-replies.md) and [PR review](pr-review.md) playbooks are the deep ones, and the sweep hands off to them rather than redoing their work. It takes the shared `--draft` and `--unattended` flags ([foundation](../pr/foundation.md) Step 0).
+The sweep is the wide view; the [PR replies](pr-replies.md) and [PR review](pr-review.md) playbooks are the deep ones, and the sweep hands off to them rather than redoing their work. It takes the shared `--draft` flag ([foundation](../pr/foundation.md) Step 0).
 
 ## Steps
 
@@ -115,4 +115,4 @@ Then the closing question ([foundation](../pr/foundation.md) → Ending), with t
 - **Run PR review** on the reviews owed.
 - Nothing, I'll work from the page.
 
-Under `--unattended` nothing is asked: `--draft` decides the first, and the deep playbooks are left as first moves (or to their responsibilities).
+With `--draft` the first is decided, and not asked.

@@ -242,7 +242,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_pr_update',
     description:
-      "Replace the title or description of a pull request the operator opened (writes to GitHub; the old text is gone); refuses anyone else's. Only on a PR the operator asked to change, or one a responsibility holding this grant updates: read it with github_pr_view first and show them the old and new text before calling.",
+      "Replace the title or description of a pull request the operator opened (writes to GitHub; the old text is gone); refuses anyone else's. Only on a PR the operator asked to change: read it with github_pr_view first and show them the old and new text before calling.",
     inputSchema: {
       ...repoField,
       number: z.number().int().positive().describe('Pull request number.'),

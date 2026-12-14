@@ -21,7 +21,7 @@ When the operator opens with "About the `<name>` responsibility:" or picks chang
 - **Its own job** (its only file is the home's): apply it with one `responsibility_write` (keys, settings, or a new body). A change to what it does, not just when, gets the [new](new.md) pilot again before it runs unattended: set it back to `pilot`.
 - **A job a plugin ships** (its card's files include one outside this home's `extensions/responsibilities/`): when it runs, its status and settings (`repos`…) change here with `responsibility_write`, and its commands with `responsibility_grant`. What it does (its instructions, what it owns, done-when, tools) stays the plugin's, and the write refuses it. Offer the copy instead: a job under a new name with the plugin's agreement and body as the start, the change made and `replaces: <the plugin's job>` (the copy takes that job's `covers`, so sync leaves their work to the heartbeat, and surfaces stop offering the original), piloted as in [new](new.md), and the plugin's one paused.
 
-A new grant or command goes through `responsibility_grant` either way.
+A new command goes through `responsibility_grant` either way.
 
 ## Retire
 
