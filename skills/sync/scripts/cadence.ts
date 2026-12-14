@@ -59,6 +59,8 @@ interface Due {
   invoke: string;
   label: string;
   lastRun: string | null;
+  /** A heartbeat job on duty brings it to the operator on its own schedule: sync leaves it out, `/goals` still runs it. */
+  covered?: true;
 }
 
 const bucketChanged = (last: Date | null, bucket: (date: Date) => string): boolean =>
@@ -66,8 +68,8 @@ const bucketChanged = (last: Date | null, bucket: (date: Date) => string): boole
 
 const due: Due[] = [];
 
-// A cadence a heartbeat job keeps brings itself to the operator on its schedule, so it isn't asked here a second time.
 const covered = coveredOnDuty(gatherCards(await cachedRoots()));
+const coverOf = (key: string): { covered?: true } => (covered.has(key) ? { covered: true } : {});
 
 const goals = [
   { key: COVER.goalsWeek, invoke: "goals week interview", label: "Weekly goals", bucket: isoWeek },
@@ -77,8 +79,8 @@ const goals = [
 
 due.push(
   ...goals
-    .filter((goal) => !covered.has(goal.key) && bucketChanged(parseDate(cadence[goal.key]), goal.bucket))
-    .map((goal) => ({ invoke: goal.invoke, label: goal.label, lastRun: cadence[goal.key] ?? null })),
+    .filter((goal) => bucketChanged(parseDate(cadence[goal.key]), goal.bucket))
+    .map((goal) => ({ invoke: goal.invoke, label: goal.label, lastRun: cadence[goal.key] ?? null, ...coverOf(goal.key) })),
 );
 
 if (!existsSync(FILES.ROADMAP)) {
@@ -106,7 +108,7 @@ const brainQuality = ((): BrainQuality => {
   };
 })();
 const review = selfReviewDue(selfReview, todayDate(), feedbackChangedOn, oldestSessionDay, brainQuality);
-if (review && !covered.has(COVER.selfReview)) due.push(review);
+if (review) due.push({ ...review, ...coverOf(COVER.selfReview) });
 
 due.push(...financesDue(join(FOLDERS.PROJECTS, "finances"), todayDate()));
 

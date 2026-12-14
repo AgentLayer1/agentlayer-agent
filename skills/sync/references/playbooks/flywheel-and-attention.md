@@ -52,13 +52,13 @@ Interpret (mirrors the upgrade skill's guards, nudge-only — no semver math nee
 - **`baseline == installed`** → current; say nothing.
 - **`baseline != installed`** → surface `Plugin vINSTALLED installed · home migrated to vBASELINE — run /upgrade`.
 
-**Also check planning + review cadence.** The calendar cadences (the goals skill's week, month and year playbooks, and self-review) are interactive interviews the operator runs with the agent, never unattended. Sync's job here is to **notice when one is due and surface the nudge**, same as it does for a pending plugin upgrade; the closing interview (step 13) offers to run it. A cadence a heartbeat job on duty covers (its `covers` names it) brings itself to the operator on that job's schedule, so the script leaves it out and sync never asks it a second time. This step is read-only detection:
+**Also check planning + review cadence.** The calendar cadences (the goals skill's week, month and year playbooks, and self-review) are interactive interviews the operator runs with the agent, never unattended. Sync's job here is to **notice when one is due and surface the nudge**, same as it does for a pending plugin upgrade; the closing interview (step 13) offers to run it. A cadence a heartbeat job on duty covers (its `covers` names it) brings itself to the operator on that job's schedule: the script marks it `covered: true`, and sync leaves every covered entry out, never asking it a second time. This step is read-only detection:
 
 ```bash
 bun "<plugin root>/skills/sync/scripts/cadence.ts"
 ```
 
-Returns a JSON array of `{ invoke, label, lastRun }` for each due item (`invoke` is the command after the plugin prefix, e.g. `goals week interview`) — empty `[]` means nothing's due (the common case; emit no Cadence block). Due rules baked into the script:
+Returns a JSON array of `{ invoke, label, lastRun, covered? }` for each due item (`invoke` is the command after the plugin prefix, e.g. `goals week interview`) — empty `[]` means nothing's due (the common case; emit no Cadence block). Due rules baked into the script:
 
 - **goals week interview** — a new ISO week has begun since `lastRun` (or never run).
 - **goals month** — a new calendar month has begun since `lastRun`.
