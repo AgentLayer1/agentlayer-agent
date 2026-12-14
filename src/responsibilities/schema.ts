@@ -1,4 +1,3 @@
-import { PLUGIN_NAME } from '@/config';
 import { splitFrontmatter } from '@/knowledge/utils';
 import { CHECKS, isCheckName } from '@/responsibilities/checks/registry';
 import { KINDS, kindOf, type JobKind } from '@/responsibilities/kinds';
@@ -8,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { basename, normalize } from 'node:path';
 
 // A run never writes the whole home, a dot folder (host settings, hooks, state, secrets) or `extensions/`, where its
-// own agreement and grants live: any of them would let it change what it's allowed.
+// own agreement and commands live: any of them would let it change what it's allowed.
 const guardedWrite = (path: string): boolean => {
   const [head = ''] = normalize(path).split('/');
   return head.startsWith('.') || head === 'extensions';
@@ -29,17 +28,6 @@ export const isRunnable = ({ status }: { status: string | null }): boolean =>
 
 export const ENGAGE = { silent: 'silent', onChange: 'on-change', always: 'always' } as const;
 export type Engage = (typeof ENGAGE)[keyof typeof ENGAGE];
-
-/** The outward actions a home can grant one responsibility; the guard knows each one, so nothing else can be granted. */
-export const GRANT = {
-  commitInWorktree: 'git-commit-in-worktree',
-  reviewDraft: 'github_review_draft',
-  prUpdate: 'github_pr_update',
-  install: 'install_dependencies'
-} as const;
-/** Another plugin's tool, named in full, that a run may call without asking; that plugin asks for it everywhere else. */
-export type ToolGrant = `mcp__plugin_${string}__${string}`;
-export type Grant = (typeof GRANT)[keyof typeof GRANT] | ToolGrant;
 
 /**
  * What sync would otherwise ask the operator for or write itself, which a job on duty takes over. The goals ones are
@@ -92,7 +80,6 @@ export interface Agreement {
   readonly engage: Engage;
   readonly notify: readonly string[];
   readonly tools: readonly string[];
-  readonly grants: readonly Grant[];
   readonly commands: readonly string[];
   readonly doneWhen: string;
   readonly context: RunContext;
@@ -138,7 +125,6 @@ const AGREEMENT_KEYS = [
   'engage',
   'notify',
   'tools',
-  'grants',
   'commands',
   'done-when',
   'context',
@@ -159,7 +145,7 @@ export type Handler = Exclude<JobKind['kind'], typeof KINDS.agent.kind | typeof 
 const HANDLERS: readonly Handler[] = Object.values(KINDS).flatMap(({ kind }) =>
   kind === KINDS.agent.kind || kind === KINDS.brain.kind ? [] : [kind]
 );
-// `approved` records whose definition the home's switch-on and grants were given for (see load.ts's merge); `session`
+// `approved` records whose definition the home's switch-on and commands were given for (see load.ts's merge); `session`
 // the one that saved the job.
 const BOOKKEEPING_KEYS = ['created', 'updated', 'approved', 'session'];
 
@@ -305,12 +291,6 @@ export const list = (fields: Fields, key: string): string[] => {
 
 const oneOf = <T extends string>(choices: readonly T[], value: string): value is T => (choices as readonly string[]).includes(value);
 
-const TOOL_GRANT = /^mcp__plugin_[\w-]+__[\w-]+$/;
-
-/** A grant the guard knows: one of `GRANT`, or another plugin's tool in full, never this plugin's own (those are `GRANT`'s). */
-export const isGrant = (value: string): value is Grant =>
-  oneOf(Object.values(GRANT), value) || (TOOL_GRANT.test(value) && !value.startsWith(`mcp__plugin_${PLUGIN_NAME}_`));
-
 const isCover = (value: string): value is Cover => oneOf(Object.values(COVER), value);
 
 const wholeNumber = (fields: Fields, key: string): { value?: number; error?: string } => {
@@ -337,7 +317,6 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const until = text(fields, 'until');
   const review = text(fields, 'review');
   const notify = list(fields, 'notify');
-  const grants = list(fields, 'grants');
   const staleAfter = durationMinutes(text(fields, 'stale-after') || DEFAULTS.staleAfter);
   const timeout = durationMinutes(text(fields, 'timeout') || DEFAULTS.timeout);
   const runsPerDay = wholeNumber(fields, 'runs-per-day');
@@ -345,7 +324,6 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const status = oneOf(Object.values(RESPONSIBILITY_STATUS), statusText) ? statusText : null;
   const engage = oneOf(Object.values(ENGAGE), engageText) ? engageText : null;
   const context = oneOf(Object.values(RUN_CONTEXT), contextText) ? contextText : null;
-  const knownGrants = grants.filter(isGrant);
   const runnable = isRunnable({ status });
 
   const handlerText = text(fields, 'handler');
@@ -385,9 +363,6 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     context ? '' : `context: one of ${Object.values(RUN_CONTEXT).join(', ')}`,
     !model || oneOf(MODELS, model) ? '' : `model: one of ${MODELS.join(', ')}`,
     ...notify.filter((adapter) => !oneOf(NOTIFY_ADAPTERS, adapter)).map((adapter) => `notify: "${adapter}" isn't one of ${NOTIFY_ADAPTERS.join(', ')}`),
-    ...grants
-      .filter((grant) => !isGrant(grant))
-      .map((grant) => `grants: "${grant}" isn't a grant the guard knows (${Object.values(GRANT).join(', ')}, or another plugin's tool as mcp__plugin_<plugin>__<tool>)`),
     ...covers.filter((cover) => !isCover(cover)).map((cover) => `covers: "${cover}" isn't one of ${Object.values(COVER).join(', ')}`),
     replaces && (!NAME_PATTERN.test(replaces) || replaces === name) ? 'replaces: the name of the shipped job this one stands in for' : '',
     staleAfter === null ? 'stale-after: a duration like 3d, 12h or 90m' : '',
@@ -419,7 +394,6 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       engage,
       notify,
       tools: list(fields, 'tools'),
-      grants: knownGrants,
       commands: list(fields, 'commands'),
       doneWhen: text(fields, 'done-when'),
       context,

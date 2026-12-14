@@ -34,7 +34,7 @@ export const defaultRoots = async (): Promise<Roots> => ({
 });
 
 /**
- * What a home's file records when it switches on, or grants, a job a team plugin's file defines: that definition's
+ * What a home's file records when it switches on, or sets the commands of, a job a team plugin's file defines: that definition's
  * fingerprint, so an update to it, or another team's file taking its place, waits for the home's yes again. A plugin
  * update that leaves the file as it was keeps the approval.
  */
@@ -114,29 +114,26 @@ const rootOf = (file: LayerFile): string =>
 
 /**
  * Merges one responsibility's layers: each frontmatter key from the highest layer that sets it, the body from the highest
- * layer that has one, and grants only from the home, since nothing outside the home may give a job an outward action.
+ * layer that has one.
  */
 export const merge = (name: string, files: readonly LayerFile[], shadowed: readonly string[] = []): Loaded => {
   const layers: Layer[] = files.map(({ kind, path }) => ({ kind, path }));
   const parseErrors = files.flatMap((file) => file.errors.map((error) => `${file.path}: ${error}`));
   const home = files.find((file) => file.kind === LAYER.home)?.fields ?? {};
   const team = files.filter((file) => file.kind === LAYER.plugin);
-  // The home's switch-on and grants hold for the definition they were given for: one a team file took over since
-  // waits as proposed, with no grants, until the home switches it on again.
+  // The home's switch-on holds for the definition it was given for: one a team file took over since waits as proposed
+  // until the home switches it on again.
   const holds = team.length === 0 || home.approved === teamApproval(files);
-  // Only the home grants; a team plugin can only propose, so nothing of a team's runs until the home switches it on.
+  // A team plugin can only propose, so nothing of a team's runs until the home switches it on.
   const ignored = [
-    ...files
-      .filter((file) => file.kind !== LAYER.home && file.fields.grants !== undefined)
-      .map((file) => `${file.path}: grants are ignored outside the home's own file`),
     ...team
       .filter((file) => file.fields.status !== undefined && file.fields.status !== RESPONSIBILITY_STATUS.proposed)
       .map((file) => `${file.path}: a team plugin only proposes; this stays proposed until the home sets its status`),
     ...(team.length > 0 && home.status === undefined && files.some((file) => file.kind === LAYER.builtin)
       ? [`${team[0]?.path}: changes a job this plugin ships, so it waits as proposed until the home sets its status`]
       : []),
-    ...(!holds && (home.status !== undefined || home.grants !== undefined)
-      ? [`${team[0]?.path}: isn't the definition the home switched on (new or changed since), so it waits as proposed, with no grants, until the home switches it on again`]
+    ...(!holds && home.status !== undefined
+      ? [`${team[0]?.path}: isn't the definition the home switched on (new or changed since), so it waits as proposed until the home switches it on again`]
       : []),
     ...files
       .filter((file) => file.kind !== LAYER.builtin && file.fields.handler !== undefined)
@@ -148,7 +145,7 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
       ...Object.fromEntries(
         Object.entries(file.fields).filter(
           ([key]) =>
-            key !== 'grants' && !(key === 'status' && file.kind === LAYER.plugin) && !(key === 'handler' && file.kind !== LAYER.builtin)
+            !(key === 'status' && file.kind === LAYER.plugin) && !(key === 'handler' && file.kind !== LAYER.builtin)
         )
       )
     }),
@@ -166,7 +163,6 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
     ...merged,
     // A team's file changes what runs, so with one present nothing runs until the home itself says so.
     status: (team.length > 0 ? (holds ? home.status : undefined) : merged.status) ?? RESPONSIBILITY_STATUS.proposed,
-    ...(holds && home.grants !== undefined ? { grants: home.grants } : {}),
     ...(commands.length > 0 ? { commands } : {}),
     ...(tools.length > 0 ? { tools } : {})
   };

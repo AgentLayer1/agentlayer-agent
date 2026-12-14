@@ -67,15 +67,14 @@ describe('validate', () => {
     expect(errorsOf({ ...pilot, status: 'pilot' })).toEqual([]);
   });
 
-  test('an unknown grant, engage, context, model or notify adapter is refused by name', () => {
+  test('an unknown engage, context, model or notify adapter is refused by name', () => {
     expect(
-      errorsOf({ ...ACTIVE, grants: ['git-push'], engage: 'loud', context: 'full', model: 'gpt', notify: ['slack'] })
+      errorsOf({ ...ACTIVE, engage: 'loud', context: 'full', model: 'gpt', notify: ['slack'] })
     ).toEqual([
       'engage: one of silent, on-change, always',
       'context: one of home, lean',
       'model: one of haiku, sonnet, opus',
-      'notify: "slack" isn\'t one of cmux, mac',
-      'grants: "git-push" isn\'t a grant the guard knows (git-commit-in-worktree, github_review_draft, github_pr_update, install_dependencies, or another plugin\'s tool as mcp__plugin_<plugin>__<tool>)'
+      'notify: "slack" isn\'t one of cmux, mac'
     ]);
   });
 
@@ -83,12 +82,6 @@ describe('validate', () => {
     expect(errorsOf({ ...ACTIVE, writes: ['projects/TASKS.md', 'knowledge/raw/inbox'] })).toEqual([]);
     const refused = ['.', './', 'extensions', 'extensions/responsibilities', '.claude/settings.json', '.state', 'projects/../.codex'];
     expect(errorsOf({ ...ACTIVE, writes: refused }).filter((error) => error.includes('rewrite the home'))).toHaveLength(refused.length);
-  });
-
-  test("a grant may name another plugin's tool in full, never this plugin's own", () => {
-    const loaded = validate('my-prs', { ...ACTIVE, grants: ['mcp__plugin_acme_acme__gate_install', 'github_review_draft'] }, BODY, []);
-    expect(loaded.kind === 'valid' ? loaded.agreement.grants : null).toEqual(['mcp__plugin_acme_acme__gate_install', 'github_review_draft']);
-    expect(errorsOf({ ...ACTIVE, grants: ['mcp__plugin_agentlayer_agent__curl_run'] })[0]).toContain("isn't a grant the guard knows");
   });
 
   test('covers names only what sync hands over, and replaces names another job', () => {

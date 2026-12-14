@@ -90,25 +90,15 @@ describe('writeHome', () => {
     expect(skipped.ok ? null : skipped.errors[0]).toContain("proposed can't move to active");
   });
 
-  test('refuses grants outside the grant path, and refuses an edit that would make it invalid, writing nothing', () => {
+  test('refuses an edit that would make it invalid, writing nothing', () => {
     const roots = rootsFor('guards');
     writeHome(roots, 'my-prs', { set: NEW_JOB, body: 'Run the sweep.' }, NOW);
     const before = readFileSync(join(roots.home, 'my-prs.md'), 'utf-8');
-    expect(writeHome(roots, 'my-prs', { set: { grants: ['github_review_draft'] } }, NOW).ok).toBe(false);
-    expect(writeHome(roots, 'my-prs', { unset: ['grants'] }, NOW).ok).toBe(false);
     expect(writeHome(roots, 'my-prs', { set: { schedule: 'whenever' } }, NOW).ok).toBe(false);
     expect(readFileSync(join(roots.home, 'my-prs.md'), 'utf-8')).toBe(before);
   });
 
-  test('the grant path sets grants the guard knows', () => {
-    const roots = rootsFor('grant');
-    writeHome(roots, 'my-prs', { set: NEW_JOB, body: 'Run the sweep.' }, NOW);
-    expect(writeHome(roots, 'my-prs', { grants: ['github_review_draft'] }, NOW).ok).toBe(true);
-    const loaded = loadOne(roots, 'my-prs');
-    expect(loaded?.kind === 'valid' ? loaded.agreement.grants : null).toEqual(['github_review_draft']);
-  });
-
-  test('commands change only on the grant path; a hand-written list keeps working', () => {
+  test('commands change only through responsibility_grant; a hand-written list keeps working', () => {
     const roots = rootsFor('commands');
     writeHome(roots, 'my-prs', { set: NEW_JOB, body: 'Run the sweep.' }, NOW);
     expect(writeHome(roots, 'my-prs', { set: { commands: ['bun'] } }, NOW)).toEqual({
@@ -116,12 +106,9 @@ describe('writeHome', () => {
       errors: ['commands: changed only through responsibility_grant, which asks the operator']
     });
     expect(writeHome(roots, 'my-prs', { unset: ['commands'] }, NOW).ok).toBe(false);
-    expect(writeHome(roots, 'my-prs', { grants: [], commands: ['pnpm test'] }, NOW).ok).toBe(true);
+    expect(writeHome(roots, 'my-prs', { commands: ['pnpm test'] }, NOW).ok).toBe(true);
     const granted = loadOne(roots, 'my-prs');
     expect(granted?.kind === 'valid' ? granted.agreement.commands : null).toEqual(['pnpm test']);
-    expect(writeHome(roots, 'my-prs', { grants: [] }, NOW).ok).toBe(true);
-    const kept = loadOne(roots, 'my-prs');
-    expect(kept?.kind === 'valid' ? kept.agreement.commands : null, 'a grant call without commands keeps them').toEqual(['pnpm test']);
     writeFileSync(join(roots.home, 'by-hand.md'), '---\ntitle: T\nowns: O\ncommands: [pnpm lint]\n---\n');
     expect(writeHome(roots, 'by-hand', { set: { title: 'Lint' } }, NOW).ok).toBe(true);
     const byHand = loadOne(roots, 'by-hand');
@@ -140,7 +127,6 @@ describe('writeHome', () => {
     const { review: _review, ...noReview } = job;
     expect(writeHome(roots, 'release', { set: { ...noReview, until: '2026-12-11' }, body: 'Check prod.', short: true }, NOW).ok, 'its end is its review').toBe(true);
     // Its limits hold on every later write, and it ends after a day, never at a time.
-    expect(writeHome(roots, 'release', { grants: ['github_review_draft'] }, NOW).ok, 'a short job carries no grants').toBe(false);
     expect(writeHome(roots, 'release', { set: { until: '2026-12-11T09:00:00Z' } }, NOW).ok).toBe(false);
   });
 
@@ -179,10 +165,9 @@ describe('writeHome', () => {
 });
 
 describe('asProposed', () => {
-  test("a seeded file lands proposed, without the sender's grants, commands or session", () => {
-    const landed = asProposed('---\ntitle: T\nowns: O\nstatus: active\ngrants: [github_review_draft]\ncommands: [bun]\nsession: abc\nrepos: [acme/web]\n---\nDo it.\n');
+  test("a seeded file lands proposed, without the sender's commands or session", () => {
+    const landed = asProposed('---\ntitle: T\nowns: O\nstatus: active\ncommands: [bun]\nsession: abc\nrepos: [acme/web]\n---\nDo it.\n');
     expect(landed).toContain('status: proposed');
-    expect(landed).not.toContain('grants');
     expect(landed).not.toContain('commands');
     expect(landed).not.toContain('session');
     expect(landed).toContain('acme/web');

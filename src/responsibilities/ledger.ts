@@ -63,10 +63,10 @@ const isBoolean = (value: unknown): value is boolean => typeof value === 'boolea
 
 const isPolicy = (value: unknown): value is Policy =>
   isRecord(value) &&
-  [value.tools, value.commands, value.writes, value.grants, value.worktrees].every(isStrings) &&
+  [value.tools, value.commands, value.writes].every(isStrings) &&
   Object.values(SHELL).some((shell) => shell === value.shell) &&
   isBoolean(value.answersDialogs) &&
-  [value.borrowed, value.privateNames].every((list) => list === undefined || isStrings(list)) &&
+  (value.privateNames === undefined || isStrings(value.privateNames)) &&
   (value.proposesAs === undefined || isString(value.proposesAs));
 
 const isAgentDef = (value: unknown): boolean =>
@@ -93,7 +93,7 @@ const isPending = (value: unknown): value is Pending =>
   (value.dropped === undefined || (Number.isInteger(value.dropped) && Number(value.dropped) >= 0));
 
 // A job's fields that matter only while something runs, each with the check a read from disk passes: its run (prompt,
-// policy, worktrees), what waits to run, and the brain's refresh retry, which a restore may forget at one extra try's cost.
+// policy), what waits to run, and the brain's refresh retry, which a restore may forget at one extra try's cost.
 const LIVE_FIELDS = { run: isRun, pending: isPending, triedAt: isTime, retried: isBoolean } as const;
 type LiveField = keyof typeof LIVE_FIELDS;
 type LiveJob = Pick<ResponsibilityState, LiveField>;
@@ -153,12 +153,6 @@ const dayFrom = (value: unknown): DayCounts =>
 const own = <T>(record: Readonly<Record<string, T>>, name: string): T | undefined =>
   Object.hasOwn(record, name) ? record[name] : undefined;
 
-// The kept worktrees are the one durable field the tick spreads, so a hand-edited one that isn't a list is left out.
-const durableFrom = (state: ResponsibilityState): DurableJob => {
-  const { worktrees, ...rest } = durableOf(state);
-  return isStrings(worktrees) ? { ...rest, worktrees } : rest;
-};
-
 const revisionFrom = (value: unknown): number => (Number.isInteger(value) && Number(value) >= 0 ? Number(value) : 0);
 
 // A run its own history already records ended between the two halves' writes: it is over, whatever the live half says.
@@ -173,7 +167,7 @@ const settled = (state: ResponsibilityState): ResponsibilityState => {
  */
 export const parseBook = (durable: unknown, live?: unknown): JobBook => {
   const kept = named(isRecord(durable) ? durable.jobs : undefined, (state) =>
-    isJobState(state) ? durableFrom(state) : null
+    isJobState(state) ? durableOf(state) : null
   );
   const going = named(isRecord(live) ? live.jobs : undefined, (state, name) => {
     const picked = liveFrom(state, (field) => ledgerLog.warn(`${name}: its live ${field} didn't read, so it was dropped`));

@@ -141,10 +141,6 @@ export interface Policy {
   shell: Shell;
   commands: string[];
   writes: string[];
-  grants: string[];
-  worktrees: string[];
-  /** Of `worktrees`, the operator's own checkouts setup_worktree handed back: this run's to write, never kept or removed. */
-  borrowed?: string[];
   /** Set for the web scout: its calls that leave the machine carry no email and none of these names. */
   privateNames?: string[];
   answersDialogs: boolean;
@@ -193,14 +189,6 @@ export interface Ended {
   answer: string;
 }
 
-/** A worktree a run made, sent with each tick until the tick's answer holds it in the run's policy. */
-export interface Worktree {
-  agentId: string;
-  path: string;
-  /** setup_worktree handed back the operator's own checkout rather than making one. */
-  borrowed?: true;
-}
-
 /**
  * The runner tab's own session state: the token its process runs by, what it is now, the tick's last answer, and what
  * waits for the next tick.
@@ -216,7 +204,6 @@ export interface RunnerTab {
   ends: Ended[];
   /** The report each run's agent handed back, by its agent, until its end is recorded. */
   handbacks: Record<string, string>;
-  worktrees: Worktree[];
 }
 
 /** What the guard remembers of the runs' agents: each agent a run started, and the agents of runs that ended. */

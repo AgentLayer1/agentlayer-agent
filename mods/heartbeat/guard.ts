@@ -3,9 +3,9 @@ import type { AgentInfo, EngineInterface, On } from 'claude-code';
 import { carriesEmail, carriesPrivateName } from '../shared/private-names';
 import { HEARTBEAT_AGENTS, SCOUT } from './agents';
 import { ENGINE_TOOLS, agentTool, isInside, leavesMachine } from './beat';
-import { COMMIT_GRANT, GRANTED_TOOLS, MAX_LINEAGE, SHELL } from './contract';
+import { SHELL } from './contract';
 import type { GuardState, Run, RunKind } from '../types';
-import { guardState, lockIsOurs, noteWorktree, placeAgent, placedRuns, rememberEnded, rememberLineage, roleOf } from './runner';
+import { guardState, lockIsOurs, placeAgent, placedRuns, rememberEnded, rememberLineage, roleOf } from './runner';
 
 /**
  * The guard over every run the runner started and everything those runs start: each held to the policy the tick's
@@ -14,16 +14,16 @@ import { guardState, lockIsOurs, noteWorktree, placeAgent, placedRuns, rememberE
  */
 
 const PREFIX = 'resp-';
+// How many agents deep a run's lineage is followed through the engine's own list.
+const MAX_LINEAGE = 8;
 const NOT_OWN_TOOL = 'A responsibility runs only the tools its agreement allows.';
 const ENDED_RUN = 'This responsibility run has ended.';
 const LOCK_LOST = "This tab no longer holds the heartbeat's runner lock, so the runs it started stop here.";
 const TIMED_OUT = 'This responsibility run is past its deadline, so it has timed out.';
-const WRITE_OUTSIDE = 'A responsibility writes only to its reports and scratch folders and the worktrees it made, never into a .git folder.';
+const WRITE_OUTSIDE = 'A responsibility writes only to its reports and scratch folders, never into a .git folder.';
 const COMMAND_REFUSED =
-  'A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git, and never pushes, resets or rebases. A granted commit is `git -C <its worktree> -c core.hooksPath=/dev/null commit …`, so the repo\'s hooks don\'t run, and the same grant\'s one merge is `git -C <its worktree> -c core.hooksPath=/dev/null merge --no-edit origin/<base>` (or `git -C <its worktree> merge --abort`).';
+  'A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus git that reads; it never changes a repository.';
 const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
-const NOT_OWN_WORKTREE = 'A responsibility removes only the worktrees it made.';
-const NOT_OWN_CHECKOUT = 'A responsibility installs only in a checkout it works in (one setup_worktree gave it).';
 const NOT_OWN_NAME = 'A responsibility proposes under its own name.';
 const HOST_TOOL_WRITES = "A responsibility's host tools only read; its writes go through Write and Edit, inside its own folders.";
 const OWN_TOOLS_ONLY = 'A heartbeat agent runs its own tools only.';
@@ -31,9 +31,7 @@ const NO_EMAIL = "The scout's searches and fetches never carry an email address.
 const NO_PRIVATE_NAME = "The scout's searches and fetches never carry a name from the operator's private folders.";
 const HOME_ONLY = 'The brain refresh writes inside the home only.';
 const NO_SHELL = 'A heartbeat agent without a shell runs no shell command.';
-const NEEDS_A_PERSON =
-  "A responsibility run can't wait for a person to approve this. Only its grants are approved for it; name what you needed in your report.";
-const NOT_GRANTED = 'This tool runs only under its grant, which this responsibility doesn’t hold; name what you needed in your report.';
+const NEEDS_A_PERSON = "A responsibility run can't wait for a person to approve this; name what you needed in your report.";
 
 type Verdict = { decision: 'allow' | 'deny'; reason?: string };
 const allow: Verdict = { decision: 'allow' };
@@ -59,13 +57,11 @@ const commandOf = (input: unknown): string => (textField(input, 'command') ?? ''
 
 const pathOf = (input: unknown): string => textField(input, 'file_path') ?? '';
 
-// Git runs in two shapes only, judged on the words the shell passes, never on the text: a read in a named repo, or a
-// granted add or commit in the run's own worktree. Reads write no ref, index or tree; the options that would write a
-// file or run a program from a repo's config are refused whatever the subcommand.
+// Git runs in one shape only, judged on the words the shell passes, never on the text: a read in a named repo. Reads
+// write no ref, index or tree; the options that would write a file or run a program from a repo's config are refused
+// whatever the subcommand.
 const READ_VERBS: readonly string[] = ['log', 'diff', 'show', 'blame', 'status', 'merge-base', 'rev-parse', 'rev-list', 'range-diff', 'ls-files'];
 const WRITING_OPTION = /^--(output|no-index|ext-diff|textconv)\b/;
-// A commit runs the repo's hooks, scripts the run could have written itself, so a run's commit switches them off.
-const HOOKS_OFF = 'core.hooksPath=/dev/null';
 
 /**
  * The words the shell passes for a command `chains` already let through: bare text and quoted text, nothing expanded.
@@ -170,9 +166,9 @@ function isOrphanedRun($: EngineInterface, agentId: string, listed: readonly Age
 }
 
 /**
- * An agreement's run: its tools only (the host's must only read), its writes inside its own folders and worktrees through
- * any link and never into git's own files, its shell commands by declared prefix, read-only git or a granted commit in
- * its own worktree, one at a time, and proposals under its own name.
+ * An agreement's run: its tools only (the host's must only read), its writes inside its own folders through any link and
+ * never into git's own files, its shell commands by declared prefix or git that reads, one at a time, and proposals
+ * under its own name.
  */
 async function guardAgreement($: EngineInterface, run: Run, tool: string, input: unknown, isReadOnly: boolean): Promise<Verdict | 'engine'> {
   const { policy } = run;
@@ -182,8 +178,7 @@ async function guardAgreement($: EngineInterface, run: Run, tool: string, input:
   if (tool === 'Write' || tool === 'Edit') {
     const path = pathOf(input);
     const target = await placed($, path);
-    const inside =
-      target !== undefined && ![path, target].some((item) => DOT_GIT.test(item)) && (await landsInside($, target, [...policy.writes, ...policy.worktrees]));
+    const inside = target !== undefined && ![path, target].some((item) => DOT_GIT.test(item)) && (await landsInside($, target, policy.writes));
     return inside ? allow : deny(WRITE_OUTSIDE);
   }
   if (tool === 'Bash') {
@@ -192,43 +187,26 @@ async function guardAgreement($: EngineInterface, run: Run, tool: string, input:
       return deny(COMMAND_REFUSED);
     }
     const words = wordsOf(command);
-    const [program, flag, repo = '', verb = '', next = '', after = ''] = words;
-    const inRepo = program === 'git' && flag === '-C' && repo !== '';
+    const [program, flag, repo = '', verb = '', next = ''] = words;
     const reading =
-      inRepo && (READ_VERBS.includes(verb) || (verb === 'worktree' && next === 'list')) && !words.some((word) => WRITING_OPTION.test(word));
-    // Bringing the base in is a merge from origin, hooks off, or giving up on one that conflicted; nothing else merges.
-    const merging =
-      (words.length === 8 && verb === '-c' && next === HOOKS_OFF && after === 'merge' && words[6] === '--no-edit' && words[7]?.startsWith('origin/')) ||
-      (words.length === 5 && verb === 'merge' && next === '--abort');
-    const committing =
-      inRepo &&
-      (verb === 'add' || (verb === '-c' && next === HOOKS_OFF && after === 'commit') || merging) &&
-      policy.grants.includes(COMMIT_GRANT) &&
-      (await landsInside($, repo, policy.worktrees));
-    // A declared command never names git: git runs only in the two shapes above.
+      program === 'git' &&
+      flag === '-C' &&
+      repo !== '' &&
+      (READ_VERBS.includes(verb) || (verb === 'worktree' && next === 'list')) &&
+      !words.some((word) => WRITING_OPTION.test(word));
+    // A declared command never names git: git only reads.
     const declared =
       program !== 'git' &&
       policy.commands.some((prefix) => {
         const declaredWords = wordsOf(prefix);
         return declaredWords.length > 0 && declaredWords.every((word, index) => words[index] === word);
       });
-    return reading || committing || declared ? 'engine' : deny(COMMAND_REFUSED);
+    return reading || declared ? 'engine' : deny(COMMAND_REFUSED);
   }
   // A card's badge says which responsibility stands behind it, so a run proposes and retires under its own name only.
   const name = policy.proposesAs ?? run.job;
   if (tool === agentTool($.plugin.name, 'proposal_add') && textField(input, 'responsibility') !== name) {
     return deny(`${NOT_OWN_NAME} Pass responsibility: "${name}".`);
-  }
-  if (tool === agentTool($.plugin.name, 'remove_worktree')) {
-    const made = policy.worktrees.filter((path) => !(policy.borrowed ?? []).includes(path));
-    return (await landsInside($, textField(input, 'worktreePath') ?? '', made)) ? allow : deny(NOT_OWN_WORKTREE);
-  }
-  const named = GRANTED_TOOLS.find((grant) => tool === agentTool($.plugin.name, grant));
-  if (named !== undefined && !policy.grants.includes(named)) {
-    return deny(NOT_GRANTED);
-  }
-  if (tool === agentTool($.plugin.name, 'install_dependencies') && !(await landsInside($, textField(input, 'checkout') ?? '', policy.worktrees))) {
-    return deny(NOT_OWN_CHECKOUT);
   }
   const steers = tool.startsWith('mcp__') || FLOW_TOOLS.includes(tool) || ENGINE_TOOLS.includes(tool);
   return steers || isReadOnly ? allow : deny(HOST_TOOL_WRITES);
@@ -350,37 +328,12 @@ async function answerForRun(
   if (!run?.policy.answersDialogs) {
     return null;
   }
-  // Yes only for what the agreement itself vouches for: a command the guard passed, a granted tool, and removing its own
-  // worktree (the guard checked it is). Any other tool's dialog is a person's to answer, and none is here.
-  // Another plugin's ask-first tool is granted by its full name; this plugin's own only through `GRANTED_TOOLS`.
-  const foreign = (grant: string): boolean => grant.startsWith('mcp__') && !grant.startsWith(`mcp__plugin_${$.plugin.name}_`);
-  const granted =
-    GRANTED_TOOLS.some((grant) => e.tool_name === agentTool($.plugin.name, grant) && run.policy.grants.includes(grant)) ||
-    run.policy.grants.some((grant) => foreign(grant) && e.tool_name === grant);
-  const ownTree = e.tool_name === agentTool($.plugin.name, 'remove_worktree');
-  return verdict === 'engine' || granted || ownTree ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: NEEDS_A_PERSON } };
+  // Yes only for a command the guard passed, which the agreement itself names. Any other dialog is a person's to answer,
+  // and none is here.
+  return verdict === 'engine' ? { decision: { behavior: 'allow' } } : { decision: { behavior: 'deny', message: NEEDS_A_PERSON } };
 }
 
-// The tool's answer arrives as JSON text inside the engine's result, so look through strings as well as fields: the
-// object that carries `worktreePath`.
-const worktreeIn = (result: unknown): object | null => {
-  if (typeof result === 'string') {
-    try {
-      return worktreeIn(JSON.parse(result));
-    } catch {
-      return null;
-    }
-  }
-  if (typeof result !== 'object' || result === null) {
-    return null;
-  }
-  const values: unknown[] = Object.values(result);
-  return typeof Reflect.get(result, 'worktreePath') === 'string'
-    ? result
-    : (values.map(worktreeIn).find((found) => found !== null) ?? null);
-};
-
-/** The guard's hooks: lineage, the worktrees a run makes, its dialogs, every tool check, and its agents kept to itself. */
+/** The guard's hooks: lineage, its dialogs, every tool check, and its agents kept to itself. */
 export function registerGuard(on: On): void {
   // A model never starts or resumes a responsibility; the heartbeat's own spawn runs no hooks of this plugin.
   on('agent.spawn', { subagentType: RESPONSIBILITY_TYPE }, async ($, e, next) =>
@@ -405,31 +358,7 @@ export function registerGuard(on: On): void {
     isResponsibilityType($, e.agent) ? { isOffered: false } : next(e)
   ).catch(($, e, next) => (next.called ? next(e) : { isOffered: false }));
 
-  // A run never builds a worktree it sets up or cleans one it removes: those scripts run outside any sandbox, a
-  // teammate's code with the operator's rights. Its shell, inside the host's sandbox, still runs the checks it names.
-  // Only this plugin's own tool makes a worktree a run may then write in: the guard allows it at once, and the next
-  // tick keeps it in the run's policy. The operator's own checkout it hands back (`reused`) is borrowed: this run's
-  // only, never kept for the next or removed.
-  on('tool.call', { tool: /(setup|remove)_worktree$/ }, async ($, e, next) => {
-    const setup = e.tool === agentTool($.plugin.name, 'setup_worktree');
-    const run =
-      (setup || e.tool === agentTool($.plugin.name, 'remove_worktree')) && e.agentId !== undefined
-        ? heldRun(await runOfAgent($, e.agentId, await placedRuns($), await guardState($)))
-        : undefined;
-    const result = await next(run ? { ...e, ...(setup ? { build: false } : { clean: false }) } : e);
-    const tree = setup ? worktreeIn(result) : null;
-    const path = tree ? Reflect.get(tree, 'worktreePath') : undefined;
-    const owner = run?.agentId;
-    const borrowed = Reflect.get(tree ?? {}, 'reused') === true;
-    // The operator's checkout is the run's to write only under the grant that lets it commit there; without it, the
-    // run reads it.
-    if (typeof path === 'string' && owner !== undefined && (!borrowed || run?.policy.grants.includes(COMMIT_GRANT))) {
-      await noteWorktree($, owner, path, borrowed);
-    }
-    return result;
-  }).catch(($, e, next) => next(e));
-
-  // A run nobody watches can't wait on a dialog: its grant and the commands the guard passed are answered yes, the rest no.
+  // A run nobody watches can't wait on a dialog: the commands the guard passed are answered yes, the rest no.
   on('classic.PermissionRequest', async ($, e, next) => (await answerForRun($, e)) ?? next(e)).catch(($, e, next) => next(e));
 
   // Every run is held to its policy by the guard; a call it hands on, and anyone else's, keeps the engine's own check.

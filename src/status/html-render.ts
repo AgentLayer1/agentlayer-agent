@@ -1240,8 +1240,7 @@ const armDetail = (snap: StatusSnapshot, card: ResponsibilityCard): string => {
   ].join('');
   const lists = [
     card.tools.length ? `<div class="resp-list"><span class="tb-k">tools</span> ${card.tools.map((tool) => `<code>${esc(tool)}</code>`).join(' ')}</div>` : '',
-    card.commands.length ? `<div class="resp-list"><span class="tb-k">commands</span> ${card.commands.map((command) => `<code>${esc(command)}</code>`).join(' ')}</div>` : '',
-    card.grants.length ? `<div class="resp-list"><span class="tb-k">granted</span> ${card.grants.map((grant) => `<code class="accent">${esc(grant)}</code>`).join(' ')}</div>` : ''
+    card.commands.length ? `<div class="resp-list"><span class="tb-k">commands</span> ${card.commands.map((command) => `<code>${esc(command)}</code>`).join(' ')}</div>` : ''
   ].join('');
   const prose = [
     card.owns ? `<div class="resp-owns">${esc(card.owns)}</div>` : '',

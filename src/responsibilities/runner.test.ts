@@ -33,23 +33,12 @@ describe('runnerAgentOf', () => {
     expect(agent.omitClaudeMd).toBe(false);
   });
 
-  test('a grant adds what it needs: the review-draft tool, or the shell for commits in its worktree', () => {
-    const agent = runnerAgentOf(
-      agreementOf('my-prs', { tools: ['Read'], grants: ['github_review_draft', 'git-commit-in-worktree'], context: 'lean' }),
-      'acme',
-      PLUGIN_TOOLS
-    );
-    expect(agent.tools).toContain('mcp__plugin_acme_agent__github_review_draft');
-    expect(agent.tools).toContain('Bash');
-    expect(agent.omitClaudeMd).toBe(true);
-  });
 });
 
 describe('commands and scratch', () => {
-  test('each run gets its own scratch folder to write in, and keeps the worktrees its earlier runs left', () => {
-    const agent = runnerAgentOf(agreementOf('pr-replies', { tools: ['Read'] }), 'acme', PLUGIN_TOOLS, ['/code/acme-pr-12']);
+  test('each run gets its own scratch folder to write in', () => {
+    const agent = runnerAgentOf(agreementOf('pr-replies', { tools: ['Read'] }), 'acme', PLUGIN_TOOLS);
     expect(agent.writeRoots).toContain(scratchOf('pr-replies'));
-    expect(agent.worktrees).toEqual(['/code/acme-pr-12']);
     expect(briefOf(agreementOf('pr-replies'), EMPTY_STATE, NOW)).toContain(scratchOf('pr-replies'));
   });
 });

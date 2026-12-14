@@ -422,10 +422,10 @@ describe('importSeed', () => {
     expect(readFileSync(join(recipient, 'IDENTITY.md'), 'utf-8')).toContain('agent-acme');
   });
 
-  test("a responsibility it can't read to strip the sender's grants is left out, never copied as sent", () => {
+  test("a responsibility it can't read to strip the sender's commands is left out, never copied as sent", () => {
     const sender = mkdtempSync(join(tmpdir(), 'seed-resp-'));
     homes.push(sender);
-    const broken = '---\nstatus: pilot\ngrants: [github_review_draft]\nnested:\n  key: value\n---\nDo it.\n';
+    const broken = '---\nstatus: pilot\ncommands: [bun test]\nnested:\n  key: value\n---\nDo it.\n';
     mkdirSync(join(sender, 'files', 'extensions', 'responsibilities'), { recursive: true });
     writeFileSync(join(sender, 'files', 'extensions', 'responsibilities', 'acme-job.md'), broken);
     writeFileSync(

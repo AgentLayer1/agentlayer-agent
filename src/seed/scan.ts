@@ -65,7 +65,7 @@ export interface SeedScanResult {
   customScripts: string[];
   /** The home's skill extensions (`extensions/skills/<skill>.md`), by path. */
   skillExtensions: string[];
-  /** The home's responsibilities (`extensions/responsibilities/<name>.md`), by path; they land proposed, without grants or commands. */
+  /** The home's responsibilities (`extensions/responsibilities/<name>.md`), by path; they land proposed, without commands. */
   responsibilities: string[];
   rules: FileCandidate[];
   mcpServers: McpServerCandidate[];

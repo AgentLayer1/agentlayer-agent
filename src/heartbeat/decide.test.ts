@@ -56,7 +56,7 @@ const runOf = (job: string, fields: Partial<Run> = {}): Run => ({
   runner: TOKEN,
   agentId: `agent-${job}`,
   agent: { type: `acme:${job}` },
-  policy: { tools: [], shell: 'none', commands: [], writes: [], grants: [], worktrees: [], answersDialogs: false },
+  policy: { tools: [], shell: 'none', commands: [], writes: [], answersDialogs: false },
   ...fields
 });
 
@@ -85,7 +85,6 @@ const input = (fields: Partial<DecideInput> = {}): DecideInput => ({
   syncRunning: false,
   notes: { on: true, room: 3 },
   tasksFingerprint: 'fp-new',
-  existingPaths: new Set(),
   lastTickAt: at(-1),
   everyMinutes: 55,
   now: NOW,
@@ -635,41 +634,6 @@ describe('fixes', () => {
     expect([held.starts, jobOf(held.book, 'tasks').pending?.trigger]).toEqual([[], 'wake']);
     const settled = decide(input({ book: { ...held.book, settleUntil: at(-1) }, agreements: [TASKS] }));
     expect(settled.starts.map((item) => [item.job, item.trigger])).toEqual([['tasks', 'wake']]);
-  });
-
-  test('a worktree reported in the same Seen as its run is attached is kept on the run', () => {
-    const book = bookWith({ 'my-prs': { run: runOf('my-prs', { agentId: undefined }) } }, { wokeAt: at(-1) });
-    const seen = {
-      ...SEEN,
-      agents: ['a-9'],
-      attached: [{ runId: 'my-prs-run', agentId: 'a-9' }],
-      worktrees: [{ agentId: 'a-9', path: '/wt/acme-fix' }]
-    };
-    expect(jobOf(decide(input({ agreements: [JOB], book, seen })).book, 'my-prs').run?.policy.worktrees).toEqual([
-      '/wt/acme-fix'
-    ]);
-  });
-
-  test("an operator's checkout a run borrowed is its own while it runs, and its job keeps only the worktree it made", () => {
-    // An earlier run made a worktree at the same path the operator has since checked the branch out in.
-    const book = bookWith(
-      { 'my-prs': { run: runOf('my-prs', { agentId: undefined }), worktrees: ['/code/acme'] } },
-      { wokeAt: at(-1) }
-    );
-    const trees = [
-      { agentId: 'a-9', path: '/code/acme', borrowed: true },
-      { agentId: 'a-9', path: '/wt/acme-fix' }
-    ];
-    const existingPaths = new Set(trees.map((tree) => tree.path));
-    const seen = { ...SEEN, agents: ['a-9'], attached: [{ runId: 'my-prs-run', agentId: 'a-9' }], worktrees: trees };
-    const during = decide(input({ agreements: [JOB], book, seen, existingPaths })).book;
-    expect(jobOf(during, 'my-prs').run?.policy).toMatchObject({
-      worktrees: ['/code/acme', '/wt/acme-fix'],
-      borrowed: ['/code/acme']
-    });
-    const ended = { ...SEEN, ended: [{ agentId: 'a-9', reason: 'answer', answer: 'changed: drafted' }] };
-    const afterEnd = decide(input({ agreements: [JOB], book: during, seen: ended, existingPaths })).book;
-    expect(jobOf(afterEnd, 'my-prs').worktrees).toEqual(['/wt/acme-fix']);
   });
 
   test("a paused job's and a deleted job's pending slot is dropped, and neither waits in the view", () => {

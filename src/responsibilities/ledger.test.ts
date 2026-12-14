@@ -175,14 +175,14 @@ describe('the job book', () => {
   });
 
   test('a live field in the wrong shape is dropped alone, so the rest of the book still reads', () => {
-    const policy = { ...NO_POLICY, worktrees: ['/abs/tree'] };
+    const policy = NO_POLICY;
     const run: Run = { id: 'r-1', job: 'my-prs', kind: 'agent', trigger: 'schedule', startedAt: '2026-12-10T04:00:00Z', deadlineAt: '2026-12-10T04:15:00Z', runner: 'tok', agent: { type: 'acme:x' }, policy };
     const event = { kind: 'review.request', source: 'acme', at: '2026-12-10T05:00:00Z', data: { title: 'review-421' } };
     const parsed = parseBook(
-      { jobs: { 'my-prs': { ...EMPTY_STATE, worktrees: {} }, reviews: EMPTY_STATE } },
+      { jobs: { 'my-prs': EMPTY_STATE, reviews: EMPTY_STATE } },
       {
         jobs: {
-          'my-prs': { run: { ...run, policy: { ...policy, worktrees: {} } }, pending: { trigger: 'review.request', at: '2026-12-10T04:00:00Z', events: {} }, triedAt: '2026-12-10T04:30:00Z' },
+          'my-prs': { run: { ...run, policy: { ...policy, commands: {} } }, pending: { trigger: 'review.request', at: '2026-12-10T04:00:00Z', events: {} }, triedAt: '2026-12-10T04:30:00Z' },
           reviews: { run, pending: { trigger: 'review.request', at: 'a', events: [event, { kind: 1 }] } },
           triage: { pending: { trigger: 'review.request', at: '2026-12-10T04:00:00Z', events: [event], dropped: 2 } }
         },

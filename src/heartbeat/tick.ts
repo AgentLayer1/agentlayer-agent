@@ -120,10 +120,6 @@ export const parseSeen = (raw: string): Seen | null => {
       const [agentId, reason, answer] = [text(item, 'agentId'), text(item, 'reason'), text(item, 'answer')];
       return agentId && reason !== null && answer !== null ? { agentId, reason, answer } : null;
     }),
-    worktrees: records(field('worktrees'), (item) => {
-      const [agentId, path] = [text(item, 'agentId'), text(item, 'path')];
-      return agentId && path ? { agentId, path, ...(item.borrowed === true ? { borrowed: true } : {}) } : null;
-    }),
     workspaces: strings(field('workspaces')),
     folders: strings(field('folders')),
     ...(field('off') === true ? { off: true } : {})
@@ -151,16 +147,7 @@ export const lastUseOf = (now: Date, runnerSession: string | undefined): string 
     .sort((first, second) => Date.parse(first) - Date.parse(second))
     .at(-1) ?? null;
 
-const pathsNamed = (book: JobBook, seen: Seen | undefined): string[] => [
-  ...Object.values(book.jobs).flatMap((state) => [...(state.worktrees ?? []), ...(state.run?.policy.worktrees ?? [])]),
-  ...(seen?.worktrees ?? []).map((item) => item.path)
-];
-
-// Looked for before the book's lock; a path named only since is taken as there until the next tick looks.
-const existingIn = (book: JobBook, seen: Seen | undefined, missing: ReadonlySet<string>): ReadonlySet<string> =>
-  new Set(pathsNamed(book, seen).filter((path) => !missing.has(path)));
-
-type Base = Omit<DecideInput, 'book' | 'events' | 'runner' | 'tasksFingerprint' | 'existingPaths'> & {
+type Base = Omit<DecideInput, 'book' | 'events' | 'runner' | 'tasksFingerprint'> & {
   readonly loaded: readonly Loaded[];
 };
 
@@ -213,8 +200,6 @@ const builtInPolicy = (tools: readonly string[], overrides: Partial<Policy> = {}
   shell: SHELL.none,
   commands: [],
   writes: [],
-  grants: [],
-  worktrees: [],
   answersDialogs: false,
   ...overrides
 });
@@ -229,7 +214,7 @@ const workingFolders = (seen: readonly string[]): string[] => [
 const builtInAgent = (plugin: string, def: AgentDef): Run['agent'] => ({ type: `${plugin}:${def.name}`, register: def });
 
 const agreementRun = (agreement: Agreement, state: ResponsibilityState, build: BuildContext, raised: RunEvents): RunShape => {
-  const agent = runnerAgentOf(agreement, build.plugin, build.pluginTools, state.worktrees ?? []);
+  const agent = runnerAgentOf(agreement, build.plugin, build.pluginTools);
   const feed = feedsProposals(agreement) ? { sessions: build.sessions, workspaces: [...build.workspaces] } : undefined;
   const brief = briefOf(agreement, state, build.now, feed, raised);
   return {
@@ -250,8 +235,6 @@ const agreementRun = (agreement: Agreement, state: ResponsibilityState, build: B
       shell: SHELL.declared,
       commands: agent.commands,
       writes: agent.writeRoots,
-      grants: agent.grants,
-      worktrees: agent.worktrees,
       answersDialogs: true,
       proposesAs: agreement.name
     }
@@ -571,7 +554,6 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
   const byName = new Map(base.agreements.map((agreement) => [agreement.name, agreement]));
   const first = readBook();
   const before = readView();
-  const missing = new Set(pathsNamed(first, seen).filter((path) => !existsSync(path)));
   // Only a tick carrying what a runner saw can start runs, so only it pays for what building one reads: the open sessions,
   // the tools, the tasks summary and the scout's brief. Whether it is the live runner's is judged under the lock.
   const sessions = seen ? await recentSessions() : '';
@@ -596,8 +578,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
       runner: runnerSeen(now),
       book,
       events: entries,
-      tasksFingerprint: fingerprint,
-      existingPaths: existingIn(book, seen, missing)
+      tasksFingerprint: fingerprint
     };
     const decision = decide(input);
     const started = decision.starts.reduce<{ book: JobBook; lenses: readonly string[] }>(

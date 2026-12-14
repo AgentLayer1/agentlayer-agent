@@ -53,8 +53,6 @@ export interface FakeMachine {
   argv: string[][];
   cwd: (string | undefined)[];
   toolText: Record<string, string>;
-  /** Each tool's last call as it reached the tool, after every hook above it. */
-  lastCall: Record<string, object>;
   fsCalls: string[];
   notices: Notice[];
   toasts: string[];
@@ -108,7 +106,6 @@ export interface SeenSent {
   agents: string[];
   attached: { runId: string; agentId: string }[];
   ended: { agentId: string; reason: string; answer: string }[];
-  worktrees: { agentId: string; path: string }[];
   workspaces: string[];
   /** Every folder the runner's session sees: its root and the directories its settings grant. */
   folders: string[];
@@ -133,7 +130,6 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   argv: [],
   cwd: [],
   toolText: {},
-  lastCall: {},
   fsCalls: [],
   notices: [],
   toasts: [],
@@ -337,7 +333,6 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   on('store.keys', () => ({ value: [...host.store.keys()] }));
   on('tool.list', () => ({ value: [{ name: STATS_TOOL, description: 'stats', mcp: true }] }));
   on('tool.call', async (_$, e) => {
-    host.lastCall[e.tool] = e;
     if (e.tool === 'AskUserQuestion') {
       await clock.sleep(QUESTION_MS);
     }

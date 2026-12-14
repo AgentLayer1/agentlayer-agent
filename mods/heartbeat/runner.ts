@@ -9,12 +9,10 @@ import {
   DEFAULT_EVERY_MINUTES,
   GUARD_EMPTY,
   LIVE_MS,
-  MAX_LINEAGE,
   MINUTE_MS,
   TAB_EMPTY,
   agentNameIn,
   bandText,
-  endsOnOutcome,
   clockOf,
   endedIn,
   isLive,
@@ -23,8 +21,7 @@ import {
   parseView,
   type RunnerLock
 } from './contract';
-import { closeTrail, openTrail } from './wake-log';
-import type { Answer, Ended, GuardState, Run, RunnerTab, Worktree } from '../types';
+import type { Answer, Ended, GuardState, Run, RunnerTab } from '../types';
 
 /**
  * The runner: the one Claude Code tab per home that holds `live/heartbeat/runner.json`, beats it every minute by compare-and-swap,
@@ -140,7 +137,7 @@ async function ownToken($: EngineInterface): Promise<string> {
 // A tab that stops being the runner keeps nothing of its runs: the next runner's tick ends them.
 async function setRole($: EngineInterface, next: Role): Promise<void> {
   await changeTab($, (current) =>
-    next === ROLE.runner ? { ...current, role: next } : { ...current, role: next, answer: null, ends: [], handbacks: {}, worktrees: [] }
+    next === ROLE.runner ? { ...current, role: next } : { ...current, role: next, answer: null, ends: [], handbacks: {} }
   );
   if (next !== ROLE.runner) {
     await changeGuard($, (current) => ({ ...current, lineage: {} }));
@@ -349,25 +346,6 @@ async function inboxWaiting($: EngineInterface, root: string): Promise<boolean> 
 
 const GONE: readonly string[] = ['completed', 'failed', 'killed'];
 
-/**
- * Whether an agent the run started, at any depth, still works. The engine holds a run that ended its turn on them and
- * wakes it with their reports, so that turn is a wait; the run's end is a later turn. When the engine won't list its
- * agents it reads as waiting, as `liveAgents` keeps them alive: the run's deadline still ends a wait that never resolves,
- * where reading it as no would record a mid-work answer as the run's end.
- */
-async function waitsOnOwnAgents($: EngineInterface, runAgent: string): Promise<boolean> {
-  const listed = await $.agent.list().catch(() => null);
-  if (listed === null) {
-    return true;
-  }
-  const parents = new Map(listed.map((agent) => [agent.id, agent.parentId]));
-  const descends = (id: string, depth: number): boolean => {
-    const parent = parents.get(id);
-    return parent === runAgent || (parent !== undefined && depth < MAX_LINEAGE && descends(parent, depth + 1));
-  };
-  return listed.some((agent) => !GONE.includes(agent.status) && descends(agent.id, 0));
-}
-
 async function liveAgents($: EngineInterface, runs: readonly Run[]): Promise<string[]> {
   const listed = await $.agent.list().catch(() => null);
   return listed === null
@@ -380,55 +358,28 @@ async function endDropped($: EngineInterface, before: readonly Run[], after: rea
   const gone = before.flatMap((run) => (run.agentId && !after.some((item) => item.id === run.id) ? [run.agentId] : []));
   if (gone.length) {
     await changeGuard($, (current) => endedIn(current, gone));
-    await Promise.all(gone.map((agentId) => closeTrail($, agentId, 'dropped by the tick')));
   }
 }
 
-const withTrees = (run: Run, trees: readonly Worktree[]): Run => {
-  const mine = trees.filter((tree) => tree.agentId === run.agentId);
-  const added = mine.filter((tree) => !run.policy.worktrees.includes(tree.path)).map((tree) => tree.path);
-  // A path the policy already holds as made comes back borrowed when the operator has since checked the branch out there.
-  const borrowed = mine.filter((tree) => tree.borrowed && !(run.policy.borrowed ?? []).includes(tree.path)).map((tree) => tree.path);
-  return added.length || borrowed.length
-    ? {
-        ...run,
-        policy: {
-          ...run.policy,
-          worktrees: [...run.policy.worktrees, ...added],
-          ...(borrowed.length ? { borrowed: [...(run.policy.borrowed ?? []), ...borrowed] } : {})
-        }
-      }
-    : run;
-};
-
-// The tick's answer, with what this tab knows that the tick hasn't taken yet: the agent of a run it attached, and a
-// worktree a run made that its policy doesn't hold yet. The ends the tick took leave the list, and so does the report of
-// an agent whose run the answer no longer holds.
+// The tick's answer, with what this tab knows that the tick hasn't taken yet: the agent of a run it attached. The ends
+// the tick took leave the list, and so does the report of an agent whose run the answer no longer holds.
 const afterTick = (current: RunnerTab, answer: Answer, sent: readonly Ended[]): RunnerTab => {
   const known = current.answer?.runs ?? [];
   const attached = answer.runs.map((run) => {
     const agentId = run.agentId ?? known.find((item) => item.id === run.id)?.agentId;
     return agentId === undefined ? run : { ...run, agentId };
   });
-  const worktrees = current.worktrees.filter((tree) =>
-    attached.some(
-      (run) =>
-        run.agentId === tree.agentId &&
-        (!run.policy.worktrees.includes(tree.path) || (tree.borrowed === true && !(run.policy.borrowed ?? []).includes(tree.path)))
-    )
-  );
   return {
     ...current,
-    answer: { ...answer, runs: attached.map((run) => withTrees(run, worktrees)) },
+    answer: { ...answer, runs: attached },
     ends: current.ends.filter((item) => !sent.some((ended) => ended.agentId === item.agentId)),
-    handbacks: Object.fromEntries(Object.entries(current.handbacks).filter(([agentId]) => attached.some((run) => run.agentId === agentId))),
-    worktrees
+    handbacks: Object.fromEntries(Object.entries(current.handbacks).filter(([agentId]) => attached.some((run) => run.agentId === agentId)))
   };
 };
 
 /**
- * One `heartbeat tick` with what this tab saw since the last: its agents, the runs they took, ends, worktrees and the
- * folders its session sees. Null when the tick failed, or answered for a runner this tab isn't.
+ * One `heartbeat tick` with what this tab saw since the last: its agents, the runs they took, ends, and the folders its
+ * session sees. Null when the tick failed, or answered for a runner this tab isn't.
  */
 async function tickNow($: EngineInterface, now: number, off = false): Promise<Answer | null> {
   // The agents before the ends: an agent that ends in between is sent with its end, never as gone without one.
@@ -437,7 +388,7 @@ async function tickNow($: EngineInterface, now: number, off = false): Promise<An
   const state = (await keptNow($)).tab;
   const before = state.answer?.runs ?? [];
   const attached = before.flatMap((run) => (run.agentId ? [{ runId: run.id, agentId: run.agentId }] : []));
-  const seen = { token: state.token, agents, attached, ended: state.ends, worktrees: state.worktrees, workspaces, folders, ...(off ? { off: true } : {}) };
+  const seen = { token: state.token, agents, attached, ended: state.ends, workspaces, folders, ...(off ? { off: true } : {}) };
   const dropped = (run: unknown): void => $.ui.log(`heartbeat: the tick's answer held a run that doesn't read, left out: ${JSON.stringify(run)}`, { to: 'debug' });
   const answer = await runCli($, ['heartbeat', 'tick'], JSON.stringify(seen)).then(
     (stdout) => parseAnswer(stdout, dropped),
@@ -576,7 +527,6 @@ async function tickAndReconcile($: EngineInterface): Promise<void> {
     asked ||
     now >= nextAt ||
     state.ends.length > 0 ||
-    state.worktrees.length > 0 ||
     unacknowledged(state.answer) ||
     (await inboxWaiting($, root)) ||
     (await waitsAfterOtherTick($, root));
@@ -744,22 +694,6 @@ export async function rememberEnded($: EngineInterface, agentId: string): Promis
   await changeGuard($, (current) => endedIn(current, [agentId]));
 }
 
-/**
- * A worktree a run made, or the operator's checkout handed to it (`borrowed`): the run may write in it at once, and each
- * tick carries it until the run's policy holds it.
- */
-export async function noteWorktree($: EngineInterface, agentId: string, path: string, borrowed: boolean): Promise<void> {
-  const tree: Worktree = borrowed ? { agentId, path, borrowed: true } : { agentId, path };
-  await changeTab($, (current) => {
-    const worktrees = [...current.worktrees, tree];
-    return {
-      ...current,
-      worktrees,
-      answer: current.answer ? { ...current.answer, runs: current.answer.runs.map((run) => withTrees(run, worktrees)) } : current.answer
-    };
-  });
-}
-
 /** Records an agent's end for the next tick, once, with the report it handed back. */
 async function noteEnd($: EngineInterface, agentId: string, reason: string, answer: string): Promise<void> {
   const { guard: remembered, tab: state } = await keptNow($);
@@ -813,23 +747,10 @@ export function registerRunner(on: On): void {
   }).catch(($, e, next) => next(e));
 
   on('turn.complete', { reason: TURN_REASONS }, async ($, e, next) => {
-    const { tab } = await keptNow($);
-    // The tick records the end at once, so the screens show it without waiting for the minute. A run that answered
-    // without handing back its report or giving its closing line, while its own agents still work, is waiting on them;
-    // otherwise it's done, and an error or an abort ends it, whatever they do.
-    const agentId = e.agentId;
-    const isRun = agentId !== undefined && (tab.answer?.runs ?? []).some((run) => run.agentId === agentId);
-    const waits =
-      isRun &&
-      e.reason === 'answer' &&
-      !tab.handbacks[agentId] &&
-      !endsOnOutcome(e.answer ?? '') &&
-      (await waitsOnOwnAgents($, agentId));
-    if (waits) {
-      await openTrail($, agentId, e.answer ?? '');
-    } else if (isRun) {
-      await noteEnd($, agentId, e.reason, e.answer ?? '');
-      await closeTrail($, agentId, e.reason);
+    const runs = (await keptNow($)).tab.answer?.runs ?? [];
+    // The tick records the end at once, so the screens show it without waiting for the minute.
+    if (e.agentId !== undefined && runs.some((run) => run.agentId === e.agentId)) {
+      await noteEnd($, e.agentId, e.reason, e.answer ?? '');
       await tickSoon($);
     }
     await ensurePulse($);

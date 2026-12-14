@@ -28,8 +28,6 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const AGREEMENT_TOOLS = [
   'Read',
   tool('github_sweep'),
-  tool('setup_worktree'),
-  tool('remove_worktree'),
   tool('proposal_add'),
   'NotebookEdit',
   'Agent',
@@ -45,8 +43,6 @@ const builtInPolicy = (fields: Partial<Policy> = {}): Policy => ({
   shell: 'none',
   commands: [],
   writes: [],
-  grants: [],
-  worktrees: [],
   answersDialogs: false,
   ...fields
 });
@@ -56,8 +52,6 @@ const agreementPolicy = (overrides: Partial<Policy> = {}): Policy => ({
   shell: 'declared',
   commands: ['bun test'],
   writes: [`${HOME}/reports/responsibilities`],
-  grants: ['git-commit-in-worktree'],
-  worktrees: [],
   answersDialogs: true,
   proposesAs: 'my-prs',
   ...overrides
@@ -85,20 +79,16 @@ const RUN_AGENT = agentOf(runFor());
 
 interface CliOptions {
   attaches?: boolean;
-  keepsTrees?: boolean;
 }
 
-// The CLI's tick as far as a runner sees it: the runs it holds for the live runner, attached and ended by what it saw,
-// and a worktree reported for a run's agent kept in its policy, as `decide`'s attach keeps it.
-const cli = (host: FakeHost, runs: readonly Run[], { attaches = true, keepsTrees = true }: CliOptions = {}) => {
+// The CLI's tick as far as a runner sees it: the runs it holds for the live runner, attached and ended by what it saw.
+const cli = (host: FakeHost, runs: readonly Run[], { attaches = true }: CliOptions = {}) => {
   const state = { runs: [...runs] };
   host.tick = (seen: SeenSent): Answer => {
     state.runs = state.runs
       .map((item) => {
         const attached = seen.attached.find((entry) => entry.runId === item.id);
-        const linked = attaches && attached && !item.agentId ? { ...item, agentId: attached.agentId, prompt: undefined } : item;
-        const trees = keepsTrees ? seen.worktrees.filter((tree) => tree.agentId === linked.agentId).map((tree) => tree.path) : [];
-        return trees.length ? { ...linked, policy: { ...linked.policy, worktrees: [...new Set([...linked.policy.worktrees, ...trees])] } } : linked;
+        return attaches && attached && !item.agentId ? { ...item, agentId: attached.agentId, prompt: undefined } : item;
       })
       .filter((item) => !seen.ended.some((entry) => entry.agentId === item.agentId));
     return { runner: seen.token === TOKEN, runs: seen.token === TOKEN ? state.runs : [], nextAt: iso(host.clock.now() + 5 * MINUTE) };
@@ -615,8 +605,7 @@ describe('the runner', () => {
       answer: { runner: true, runs: [{ ...runFor(), agentId: RUN_AGENT }, replies], nextAt: iso(NOW + 30 * MINUTE) },
       pulsedAt: NOW,
       ends,
-      handbacks: {},
-      worktrees: []
+      handbacks: {}
     });
     const { host } = heartbeatHost(on);
     host.folders.push(...FOLDERS);
@@ -927,26 +916,23 @@ describe('the runner', () => {
     expect(host.ticks).toHaveLength(ticks + 3);
   });
 
-  test('a tab that stops being the runner keeps nothing of its runs: taking the lock back, its first tick sends no old end or worktree', async ($, on) => {
+  test('a tab that stops being the runner keeps nothing of its runs: taking the lock back, its first tick sends no old end', async ($, on) => {
     const tab = clearable(on, 'heartbeat');
     const guard = clearable(on, 'guard');
-    const tree = '/code/acme-pr-12';
-    const { host } = await runner($, on, [runFor()], { keepsTrees: false });
-    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree });
-    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
+    const { host } = await runner($, on, [runFor()]);
     await $.agent.spawn({ prompt: 'Read the diff.', subagentType: 'general-purpose', description: 'grandchild', parentAgentId: RUN_AGENT });
     await $.tool.call({ tool: 'SubagentHandback' as const, message: 'Answered both threads.', agentId: RUN_AGENT });
     foreignLock(host, 0);
     await ended($, 'Answered both threads.');
     await host.clock.advance(MINUTE);
     expect(host.toasts).toEqual(['This tab is no longer the heartbeat runner: another tab took the lock.']);
-    expect(tab.value()).toMatchObject({ role: 'stood-down', answer: null, ends: [], handbacks: {}, worktrees: [] });
+    expect(tab.value()).toMatchObject({ role: 'stood-down', answer: null, ends: [], handbacks: {} });
     expect(guard.value()).toHaveProperty('lineage', {});
     await host.clock.advance(4 * MINUTE);
     const before = host.ticks.length;
     expect((await run($, 'heartbeat')).text).toContain('It took over');
     await host.clock.settle();
-    expect(host.ticks.slice(before)[0]).toMatchObject({ ended: [], worktrees: [] });
+    expect(host.ticks.slice(before)[0]).toMatchObject({ ended: [] });
   });
 
   test('a report whose run left the answer before its end is dropped at the next tick', async ($, on) => {
@@ -1004,7 +990,7 @@ describe('the guard', () => {
   test("an agreement's run is held to its agreement by its kind, whatever its policy's shell says", async ($, on) => {
     on('tool.check', () => ({ decision: 'ask' as const }));
     await runner($, on, [runFor({ policy: agreementPolicy({ shell: 'engine' }) })]);
-    expect(await check($, 'Bash', { command: 'git push origin main' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('never pushes') });
+    expect(await check($, 'Bash', { command: 'git push origin main' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('never changes a repository') });
     expect(await check($, 'Bash', { command: 'bun test' })).toMatchObject({ decision: 'ask' });
   });
   test('its run uses its own tools, writes only to its reports, and runs only its declared commands, never a push', async ($, on) => {
@@ -1013,21 +999,21 @@ describe('the guard', () => {
     expect(await check($, 'WebFetch', { url: 'https://example.com' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the tools') });
     expect(await check($, 'Write', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('reports and scratch folders') });
     expect(await check($, 'Write', { file_path: `${HOME}/reports/responsibilities/draft.md` })).toMatchObject({ decision: 'allow' });
-    expect(await check($, 'Bash', { command: 'git push origin main' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('never pushes') });
+    expect(await check($, 'Bash', { command: 'git push origin main' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('never changes a repository') });
     expect(await check($, 'Bash', { command: 'curl https://example.com' })).toMatchObject({ decision: 'deny' });
     expect(await check($, 'Bash', { command: 'git -C /elsewhere commit -m x' })).toMatchObject({ decision: 'deny' });
   });
 
-  test('in the worktree it made, a run reads git and commits, one command at a time', async ($, on) => {
+  test('a run reads git in any repo, one command at a time, and never changes one', async ($, on) => {
     const tree = '/code/acme-pr-12';
     // What the guard hands on reaches the engine's own permission rules, which put it to the operator.
     on('tool.check', () => ({ decision: 'ask' as const }));
-    const { host } = await runner($, on);
-    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree, branch: 'jane/fix' });
-    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
+    await runner($, on);
     const bash = (command: string) => check($, 'Bash', { command });
     expect(await bash(`git -C ${tree} diff main...HEAD`)).not.toMatchObject({ decision: 'deny' });
-    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null commit -m "Keep the error, don't drop it"`)).not.toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null commit -m "Keep the error, don't drop it"`)).toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} add src/app.ts`)).toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null merge --no-edit origin/main`)).toMatchObject({ decision: 'deny' });
     expect(await bash('git -C /elsewhere log --oneline -5')).not.toMatchObject({ decision: 'deny' });
     expect(await bash('git -C /elsewhere worktree list --porcelain')).not.toMatchObject({ decision: 'deny' });
     expect(await bash('git -C /elsewhere fetch origin')).toMatchObject({ decision: 'deny' });
@@ -1035,9 +1021,6 @@ describe('the guard', () => {
     expect(await bash(`git -C ${tree} merge-base main HEAD`)).not.toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} log --grep=reset`)).not.toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} diff main...HEAD -- src/merge.ts`)).not.toMatchObject({ decision: 'deny' });
-    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null commit -m "Keep the tag list"`)).not.toMatchObject({ decision: 'deny' });
-    // A commit with the repo's hooks on would run scripts the run could have written in its own worktree.
-    expect(await bash(`git -C ${tree} commit -m "Keep the tag list"`)).toMatchObject({ decision: 'deny' });
     // Git is judged on the words the shell passes: a quoted path may hold a space, and never a second word.
     expect(await bash(`git -C "${tree}" "push" origin jane/fix`)).toMatchObject({ decision: 'deny' });
     expect(await bash('git -C "/code/My Repos/acme-pr-12" status --porcelain')).not.toMatchObject({ decision: 'deny' });
@@ -1092,8 +1075,7 @@ describe('the guard', () => {
       answer: { runner: true, runs: [runFor()], nextAt: iso(NOW + 30 * MINUTE) },
       pulsedAt: NOW,
       ends: [],
-      handbacks: {},
-      worktrees: []
+      handbacks: {}
     });
     const { host } = heartbeatHost(on);
     host.folders.push(...FOLDERS);
@@ -1107,66 +1089,6 @@ describe('the guard', () => {
     await host.clock.advance(0);
     expect(host.ticks[0]?.attached).toEqual([{ runId: 'my-prs-1', agentId: RUN_AGENT }]);
     expect(host.spawned, 'placed, never spawned again').toEqual([]);
-  });
-
-  test('a worktree a run makes before the next pulse stays writable after the tick, whether or not the tick took it yet', async ($, on) => {
-    const tree = '/code/acme-pr-12';
-    const { host } = await runner($, on, [runFor()], { keepsTrees: false });
-    await host.clock.advance(MINUTE);
-    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree });
-    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
-    await host.clock.advance(MINUTE);
-    expect(host.ticks.at(-1)?.worktrees).toEqual([{ agentId: RUN_AGENT, path: tree }]);
-    expect(await check($, 'Write', { file_path: `${tree}/src/app.ts` }), 'the tick left it out, and the tab keeps it').toMatchObject({ decision: 'allow' });
-    await host.clock.advance(MINUTE);
-    expect(host.ticks.at(-1)?.worktrees, 'sent again until the policy holds it').toEqual([{ agentId: RUN_AGENT, path: tree }]);
-  });
-
-  test("the operator's checkout setup_worktree hands back is this run's to write, sent as borrowed, and never removable", async ($, on) => {
-    const tree = '/code/acme';
-    const { host } = await runner($, on, [runFor()], { keepsTrees: false });
-    await host.clock.advance(MINUTE);
-    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree, reused: true });
-    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
-    await host.clock.advance(MINUTE);
-    expect(host.ticks.at(-1)?.worktrees).toEqual([{ agentId: RUN_AGENT, path: tree, borrowed: true }]);
-    expect(await check($, 'Write', { file_path: `${tree}/src/app.ts` })).toMatchObject({ decision: 'allow' });
-    expect(await check($, tool('remove_worktree'), { worktreePath: tree })).toMatchObject({ decision: 'deny' });
-  });
-
-  test("a run's worktree is set up without its build and removed without its clean script; anyone else's keeps them", async ($, on) => {
-    const { host } = await runner($, on, [runFor({ policy: agreementPolicy({ worktrees: ['/code/acme-pr-12'] }) })]);
-    await $.tool.call({ tool: tool('setup_worktree'), repoPath: '/code/acme', branch: 'pr-12-review', agentId: RUN_AGENT });
-    await $.tool.call({ tool: tool('remove_worktree'), worktreePath: '/code/acme-pr-12', agentId: RUN_AGENT });
-    expect(host.lastCall[tool('setup_worktree')]).toMatchObject({ build: false });
-    expect(host.lastCall[tool('remove_worktree')]).toMatchObject({ clean: false });
-    await $.tool.call({ tool: tool('setup_worktree'), repoPath: '/code/acme', branch: 'my-fix' });
-    expect(host.lastCall[tool('setup_worktree')], "the operator's own session").not.toHaveProperty('build');
-  });
-
-  test("without the commit grant, the operator's checkout setup_worktree hands back stays read-only", async ($, on) => {
-    const tree = '/code/acme';
-    const { host } = await runner($, on, [runFor({ policy: agreementPolicy({ grants: [] }) })], { keepsTrees: false });
-    await host.clock.advance(MINUTE);
-    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree, reused: true });
-    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
-    await host.clock.advance(MINUTE);
-    expect(host.ticks.at(-1)?.worktrees).toEqual([]);
-    expect(await check($, 'Write', { file_path: `${tree}/src/app.ts` })).toMatchObject({ decision: 'deny' });
-  });
-
-  test('a worktree the tick took into the policy is sent no more, and stays writable', async ($, on) => {
-    const tree = '/code/acme-pr-12';
-    const { host } = await runner($, on);
-    await host.clock.advance(MINUTE);
-    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree });
-    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
-    await host.clock.advance(MINUTE);
-    expect(host.ticks.at(-1)?.worktrees).toEqual([{ agentId: RUN_AGENT, path: tree }]);
-    host.files[INBOX_EVENT] = '{}';
-    await host.clock.advance(MINUTE);
-    expect(host.ticks.at(-1)?.worktrees).toEqual([]);
-    expect(await check($, 'Write', { file_path: `${tree}/src/app.ts` })).toMatchObject({ decision: 'allow' });
   });
 
   test('a run past its deadline is refused as timed out at its next call, though the last answer still holds it', async ($, on) => {
@@ -1205,57 +1127,26 @@ describe('the guard', () => {
     expect(await answer('Bash', { command: 'bun test src/app.test.ts' })).toBe('allow');
     expect(await answer('Bash', { command: 'git push origin main' })).toBe('deny');
     expect(await answer('WebFetch', { url: 'https://example.com' })).toBe('deny');
-    // In its tools but not granted: a run never gets a person's yes for it.
+    // In its tools, but a person's yes is never there for a run to get.
     expect(await answer(tool('github_sweep'), {})).toBe('deny');
     expect(await answer('Bash', { command: 'bun test' }, 'another-agent')).toBeUndefined();
   });
 
-  test("another plugin's ask-first tool gets a yes only under a grant naming it, and this plugin's own never by full name", async ($, on) => {
-    on('classic.PermissionRequest', () => ({}));
-    const install = 'mcp__plugin_acme_acme__gate_install';
-    const curl = tool('curl_run');
-    await runner($, on, [runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, install, curl], grants: [install, curl] }) })]);
-    const answer = async (tool_name: string) =>
-      (await $.classic.PermissionRequest({ agent_id: RUN_AGENT, tool_name, tool_input: {} }))?.decision?.behavior;
-    expect(await answer(install)).toBe('allow');
-    expect(await answer('mcp__plugin_acme_acme__gate_reset')).toBe('deny');
-    expect(await answer(curl), "a grant can't name one of this plugin's own tools").toBe('deny');
-  });
-
-  test('under the commit grant, a run merges its base in from origin, hooks off, or aborts the merge, in its own worktree only', async ($, on) => {
-    on('tool.check', () => ({ decision: 'ask' as const }));
-    const tree = '/code/acme-pr-12';
-    const { host } = await runner($, on);
-    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: tree, branch: 'jane/fix' });
-    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
-    const bash = (command: string) => check($, 'Bash', { command });
-    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null merge --no-edit origin/main`)).not.toMatchObject({ decision: 'deny' });
-    expect(await bash(`git -C ${tree} merge --abort`)).not.toMatchObject({ decision: 'deny' });
-    expect(await bash(`git -C ${tree} merge --no-edit origin/main`), 'hooks on').toMatchObject({ decision: 'deny' });
-    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null merge --no-edit jane/other`), 'not from origin').toMatchObject({ decision: 'deny' });
-    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null merge --no-edit origin/main -s ours`), 'extra words').toMatchObject({ decision: 'deny' });
-    expect(await bash('git -C /elsewhere -c core.hooksPath=/dev/null merge --no-edit origin/main'), 'not its worktree').toMatchObject({ decision: 'deny' });
-  });
-
   test("its writes land only in its own folders, through any link, never in git's files; its host tools only read", async ($, on) => {
     const { host } = await runner($, on);
-    host.toolText[tool('setup_worktree')] = JSON.stringify({ worktreePath: '/code/acme-pr-12' });
-    // A PR can commit a link that points out of the worktree.
-    host.links['/code/acme-pr-12/docs'] = '/Users/ada/.claude';
-    // Or a link to git's own pointer file, whose name says nothing of git.
-    host.links['/code/acme-pr-12/notes'] = '/code/acme-pr-12/.git';
+    const reports = `${HOME}/reports/responsibilities`;
+    // A link in its own folder can point out of it.
+    host.links[`${reports}/docs`] = '/Users/ada/.claude';
+    // Or at git's own pointer file, whose name says nothing of git.
+    host.links[`${reports}/notes`] = '/code/acme-pr-12/.git';
     host.files['/code/acme-pr-12/.git'] = 'gitdir: /code/acme/.git/worktrees/acme-pr-12';
-    await $.tool.call({ tool: tool('setup_worktree'), input: {}, agentId: RUN_AGENT });
     const write = (file_path: string) => check($, 'Write', { file_path });
-    expect(await write('/code/acme-pr-12/src/app.ts')).toMatchObject({ decision: 'allow' });
-    expect(await write('/code/acme-pr-12/docs/settings.json')).toMatchObject({ decision: 'deny' });
-    expect(await write('/code/acme-pr-12/.git/hooks/pre-commit')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('.git') });
-    expect(await write('/code/acme-pr-12/notes')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('.git') });
-    expect(await check($, 'Bash', { command: 'git -C /elsewhere log -1 --output=/code/acme-pr-12/x' })).toMatchObject({ decision: 'deny' });
+    expect(await write(`${reports}/draft.md`)).toMatchObject({ decision: 'allow' });
+    expect(await write(`${reports}/docs/settings.json`)).toMatchObject({ decision: 'deny' });
+    expect(await write(`${reports}/.git/hooks/pre-commit`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('.git') });
+    expect(await write(`${reports}/notes`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('.git') });
+    expect(await check($, 'Bash', { command: `git -C /elsewhere log -1 --output=${reports}/x` })).toMatchObject({ decision: 'deny' });
     expect(await check($, 'NotebookEdit', { notebook_path: '/elsewhere/n.ipynb' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only read') });
-    const remove = (worktreePath: string) => check($, tool('remove_worktree'), { worktreePath });
-    expect(await remove('/code/acme-pr-12')).toMatchObject({ decision: 'allow' });
-    expect(await remove('/elsewhere')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only the worktrees it made') });
   });
 
   test('its proposals carry its own name as their badge, never another', async ($, on) => {
@@ -1292,80 +1183,6 @@ describe('the guard', () => {
     expect(host.ticks.at(-1)?.ended[0]?.answer).toStartWith('Answered both threads.');
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('has ended') });
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'grandchild')).toMatchObject({ decision: 'deny' });
-  });
-
-  test('a turn that ends while agents the run started still work is a wait, not the run’s end; the turn after they finish is', async ($, on) => {
-    const { host } = await runner($, on);
-    host.agents.push(
-      { id: 'lane', description: 'lane', type: 'general-purpose', status: 'completed', parentId: RUN_AGENT },
-      { id: 'verifier', description: 'verifier', type: 'general-purpose', status: 'running', parentId: 'lane' }
-    );
-    await ended($, 'Waiting on the lane agents.', RUN_AGENT);
-    await host.clock.advance(MINUTE);
-    expect(host.ticks.flatMap((seen) => seen.ended), 'a grandchild still works').toEqual([]);
-    expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, 'verifier'), 'its agents keep their reach').toMatchObject({ decision: 'allow' });
-    host.agents = host.agents.map((agent): AgentInfo => (agent.id === 'verifier' ? { ...agent, status: 'completed' } : agent));
-    await ended($, 'Reviewed #214.\nchanged: review drafted on #214', RUN_AGENT);
-    await host.clock.advance(MINUTE);
-    expect(host.ticks.flatMap((seen) => seen.ended).map((end) => end.answer)).toEqual(['Reviewed #214.\nchanged: review drafted on #214']);
-    const trail = (host.files[`${HOME}/.state/logs/heartbeat-wake.jsonl`] ?? '').trim().split('\n').map((line) => JSON.parse(line));
-    expect(trail.map((entry) => entry.event), 'the wait and its end are on the trail').toEqual(['wait', 'end']);
-    expect(trail[0]).toMatchObject({ run: RUN_AGENT, agents: expect.arrayContaining([expect.objectContaining({ id: 'verifier', status: 'running' })]) });
-  });
-
-  test('a run that gives its closing line is done, though an agent it started still works', async ($, on) => {
-    const { host } = await runner($, on);
-    host.agents.push({ id: 'stray', description: 'stray', type: 'general-purpose', status: 'running', parentId: RUN_AGENT });
-    await ended($, 'Drafted the review.\nchanged: review drafted on #214', RUN_AGENT);
-    await host.clock.advance(MINUTE);
-    expect(host.ticks.flatMap((seen) => seen.ended).map((end) => end.answer)).toEqual(['Drafted the review.\nchanged: review drafted on #214']);
-  });
-
-  test("a run's mid-work answer is a wait, not its end, while the engine can't list its agents", async ($, on) => {
-    const { host } = await runner($, on);
-    host.beforeList = async () => {
-      throw new Error('listing unavailable');
-    };
-    await ended($, 'Waiting on the lane agents.', RUN_AGENT);
-    await host.clock.advance(MINUTE);
-    expect(host.ticks.flatMap((seen) => seen.ended)).toEqual([]);
-  });
-
-  test('a run that handed back its report is done, though it ends its turn on other words and an agent it started still works', async ($, on) => {
-    const { host } = await runner($, on);
-    host.agents.push({ id: 'stray', description: 'stray', type: 'general-purpose', status: 'running', parentId: RUN_AGENT });
-    await $.tool.call({ tool: 'SubagentHandback' as const, message: 'Drafted the review.\nchanged: review drafted on #214', agentId: RUN_AGENT });
-    await ended($, 'Handed it back.', RUN_AGENT);
-    await host.clock.advance(MINUTE);
-    expect(host.ticks.flatMap((seen) => seen.ended).map((end) => end.answer)).toEqual(['Drafted the review.\nchanged: review drafted on #214']);
-  });
-
-  test('a tool a grant names runs only under that grant, though the agreement lists it', async ($, on) => {
-    const update = tool('github_pr_update');
-    const listing = (grants: string[]) => runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, update], grants }) });
-    await runner($, on, [listing([])]);
-    expect(await check($, update, { number: 214, body: 'New description.' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('its grant') });
-  });
-
-  test('a run holding the description grant may update its PR', async ($, on) => {
-    const update = tool('github_pr_update');
-    await runner($, on, [runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, update], grants: ['github_pr_update'] }) })]);
-    expect(await check($, update, { number: 214, body: 'New description.' })).toMatchObject({ decision: 'allow' });
-  });
-
-  test('a run installs dependencies only under the install grant', async ($, on) => {
-    const install = tool('install_dependencies');
-    await runner($, on, [runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, install], grants: [] }) })]);
-    expect(await check($, install, { checkout: '/repo' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('its grant') });
-  });
-
-  test('a run holding the install grant installs in a checkout it works in, and nowhere else', async ($, on) => {
-    const install = tool('install_dependencies');
-    await runner($, on, [
-      runFor({ policy: agreementPolicy({ tools: [...AGREEMENT_TOOLS, install], grants: ['install_dependencies'], worktrees: ['/code/acme-pr-12'] }) })
-    ]);
-    expect(await check($, install, { checkout: '/code/acme-pr-12' })).toMatchObject({ decision: 'allow' });
-    expect(await check($, install, { checkout: '/code/acme' }), "the operator's checkout it was never handed").toMatchObject({ decision: 'deny' });
   });
 
   test('a model is refused when it tries to start a responsibility itself', async ($, on) => {
@@ -1421,7 +1238,7 @@ describe('the runner boundary', () => {
     deadlineAt: new Date(deadlineMs).toISOString(),
     agent: { type: `${PLUGIN}:resp-rev`, register: { name: 'resp-rev', description: 'Read', prompt: 'Read.', tools: ['Read'] } },
     prompt: 'Read.',
-    policy: { tools: ['Read'], shell: 'none', commands: [], writes: [], grants: [], worktrees: [], answersDialogs: false }
+    policy: { tools: ['Read'], shell: 'none', commands: [], writes: [], answersDialogs: false }
   });
   const answering = (host: FakeHost, runs: (seen: SeenSent) => Run[]): void => {
     host.tick = (seen) => ({ runner: true, revision: 1, nextAt: new Date(host.clock.now() + 5 * MINUTE).toISOString(), runs: runs(seen) });

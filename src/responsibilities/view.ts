@@ -26,7 +26,6 @@ export interface ResponsibilityCard {
   readonly model?: string;
   readonly tools: readonly string[];
   readonly commands: readonly string[];
-  readonly grants: readonly string[];
   readonly covers: Agreement['covers'];
   readonly replaces?: string;
   readonly settings: Fields;
@@ -106,7 +105,6 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
       notify: [],
       tools: [],
       commands: [],
-      grants: [],
       covers: [],
       settings: {},
       runsToday: state.runsToday,
@@ -139,7 +137,6 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
     ...(agreement.model ? { model: agreement.model } : {}),
     tools: agreement.tools,
     commands: agreement.commands,
-    grants: agreement.grants,
     covers: agreement.covers,
     ...(agreement.replaces ? { replaces: agreement.replaces } : {}),
     settings: agreement.settings,

@@ -2,7 +2,6 @@ import type { TriggerEvent } from '@/heartbeat/inbox';
 import type { JobKind } from '@/responsibilities/kinds';
 import { DAY_MS, isoMs } from '@/shared/date';
 import { ENGAGE, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
-import { lastLine, outcomeMatch } from '../../mods/heartbeat/contract';
 
 export const OUTCOME = {
   quiet: 'quiet',
@@ -54,10 +53,6 @@ export interface Policy {
   readonly shell: Shell;
   readonly commands: readonly string[];
   readonly writes: readonly string[];
-  readonly grants: readonly string[];
-  readonly worktrees: readonly string[];
-  /** Of `worktrees`, the operator's own checkouts setup_worktree handed back: this run's to write, never kept or removed. */
-  readonly borrowed?: readonly string[];
   /** Set for the web scout: its calls that leave the machine carry no email and none of these names. */
   readonly privateNames?: readonly string[];
   readonly answersDialogs: boolean;
@@ -65,7 +60,7 @@ export interface Policy {
 }
 
 /** A policy that grants nothing: a card's claim, which no agent runs. */
-export const NO_POLICY: Policy = { tools: [], shell: SHELL.none, commands: [], writes: [], grants: [], worktrees: [], answersDialogs: false };
+export const NO_POLICY: Policy = { tools: [], shell: SHELL.none, commands: [], writes: [], answersDialogs: false };
 
 /**
  * One run, live from its start until its end is recorded: what the runner spawns, and the guard holds it to. A card job's
@@ -128,8 +123,6 @@ export interface ResponsibilityState {
   readonly day?: string;
   readonly runsToday: number;
   readonly history: readonly RunRecord[];
-  /** The worktrees its runs made and left, so a later run may keep working in them. */
-  readonly worktrees?: readonly string[];
   /** What a skip-when-unchanged job last read; while it holds, no run is spent. */
   readonly fingerprint?: string;
   /** When it last went back to pilot, so its first run since reaches the operator as a new pilot's would. */
@@ -139,12 +132,13 @@ export interface ResponsibilityState {
 export const EMPTY_STATE: ResponsibilityState = { state: RUN_STATE.idle, runsToday: 0, history: [] };
 
 export const HISTORY_KEPT = 20;
+const LINE_PATTERN = /^(quiet|changed|waiting|needs-you|error)\s*:\s*(.+)$/i;
 const PAUSE_AFTER_REVIEW_DAYS = 7;
 
 /** A run's closing line read as its outcome; anything else, or nothing, is an error carrying what came back. */
 export const readOutcome = (answer: string): { readonly outcome: Outcome; readonly text: string } => {
-  const last = lastLine(answer);
-  const match = outcomeMatch(answer);
+  const last = answer.trim().split('\n').map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
+  const match = LINE_PATTERN.exec(last.replace(/^[*_`]+|[*_`]+$/g, ''));
   const word = match?.[1]?.toLowerCase();
   const outcome = Object.values(OUTCOME).find((value) => value === word);
   return outcome && match?.[2]
@@ -207,7 +201,6 @@ export const applyRunEnd = (
   };
   const next: ResponsibilityState = {
     ...(current.armedAt ? { armedAt: current.armedAt } : {}),
-    ...(current.worktrees?.length ? { worktrees: current.worktrees } : {}),
     // A run that failed read nothing worth remembering, so the next one isn't skipped as unchanged.
     ...(current.fingerprint && outcome !== OUTCOME.error ? { fingerprint: current.fingerprint } : {}),
     state,

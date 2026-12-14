@@ -68,7 +68,6 @@ export const cardText = (card: ResponsibilityCard): string =>
     card.context ? `runs: ${card.context} context${card.model ? ` on ${card.model}` : ''} · ${card.runsToday}/${card.runsPerDay ?? '?'} today` : '',
     card.tools.length ? `tools: ${card.tools.join(', ')}` : '',
     card.commands.length ? `commands: ${card.commands.join(', ')}` : '',
-    card.grants.length ? `can do (granted): ${card.grants.join(', ')}` : '',
     ...Object.entries(card.settings).map(([key, value]) => `${key}: ${Array.isArray(value) ? value.join(', ') : String(value)}`),
     card.review ? `review: ${card.review}${card.reviewDue ? ' (due)' : ''}` : '',
     card.until ? `ends: ${card.until}` : '',

@@ -2,7 +2,7 @@ import { redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
 import { actOnJob } from '@/responsibilities/command';
 import { cachedRoots as defaultRoots } from '@/responsibilities/load';
-import { GRANT, isGrant, NAME_PATTERN } from '@/responsibilities/schema';
+import { NAME_PATTERN } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard } from '@/responsibilities/view';
 import { writeHome } from '@/responsibilities/write';
@@ -37,7 +37,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'responsibility_write',
     description:
-      "Create or change a responsibility in the home's own file (extensions/responsibilities/<name>.md). Set keys of its agreement (title, owns, status, schedule, schedule-text, on (event kinds or `prefix.*` patterns, which can stand in for schedule), review, until, engage, notify, tools, done-when, context, model, stale-after, runs-per-day, max-items-per-run, timeout) or its settings (any other flat key, like repos), unset keys, or replace its instructions. The change is merged with the plugin's and team plugins' layers and validated first; an invalid result, or a status move the lifecycle doesn't allow (proposed → pilot → active; paused, retired), is refused whole. Never grants or commands: that is responsibility_grant, which asks the operator. `short` hands off a short job that starts active, ends within 14 days and carries no grants.",
+      "Create or change a responsibility in the home's own file (extensions/responsibilities/<name>.md). Set keys of its agreement (title, owns, status, schedule, schedule-text, on (event kinds or `prefix.*` patterns, which can stand in for schedule), review, until, engage, notify, tools, done-when, context, model, stale-after, runs-per-day, max-items-per-run, timeout) or its settings (any other flat key, like repos), unset keys, or replace its instructions. The change is merged with the plugin's and team plugins' layers and validated first; an invalid result, or a status move the lifecycle doesn't allow (proposed → pilot → active; paused, retired), is refused whole. Never its commands: that is responsibility_grant, which asks the operator. `short` hands off a short job that starts active and ends within 14 days.",
     inputSchema: {
       name: NAME,
       set: z.record(z.string(), z.union([SCALAR, z.array(SCALAR)])).default({}).describe('Keys to set, as flat values.'),
@@ -65,21 +65,19 @@ export const tools: ToolDef[] = [
   }),
   defineTool({
     name: 'responsibility_grant',
-    description: `Set the outward actions one responsibility may take on its own, in the home's file: ${Object.values(GRANT).join(', ')}, or another plugin's ask-first tool named in full (mcp__plugin_<plugin>__<tool>), and optionally the commands its runs may use, by prefix. Each list given replaces the home's; an empty one removes them all. Runs only behind the operator's approval, since it lets a job act without asking.`,
+    description:
+      "Set the shell commands one responsibility's runs may use, by prefix, in the home's file. The list given replaces the home's; an empty one removes them all. Runs only behind the operator's approval, since a command runs with nobody watching.",
     askOnly: true,
     inputSchema: {
       name: NAME,
-      grants: z
-        .array(z.string().refine(isGrant, "one of this plugin's grants, or another plugin's tool as mcp__plugin_<plugin>__<tool>"))
-        .describe("The full list of grants after this call: this plugin's, or another plugin's ask-first tool named in full."),
-      commands: z.array(z.string().trim().min(1)).optional().describe("The home's full list of commands after this call; leave out to keep them.")
+      commands: z.array(z.string().trim().min(1)).describe("The home's full list of commands after this call.")
     },
-    handler: async ({ name, grants, commands }) => {
-      const result = writeHome(await defaultRoots(), name, { grants, ...(commands !== undefined ? { commands } : {}) });
+    handler: async ({ name, commands }) => {
+      const result = writeHome(await defaultRoots(), name, { commands });
       if (result.ok) {
         redrawHome(FOLDERS.HOME);
       }
-      return result.ok ? { ok: true, path: result.path, grants, ...(commands !== undefined ? { commands } : {}) } : result;
+      return result.ok ? { ok: true, path: result.path, commands } : result;
     }
   })
 ];

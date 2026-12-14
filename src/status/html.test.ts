@@ -1102,7 +1102,7 @@ describe('renderDashboardHtml', () => {
     const agreement = (name: string, fields: Fields) =>
       validate(name, { title: `Own ${name}`, owns: `${name} is kept`, 'done-when': 'done', schedule: 'every 2h', ...fields }, 'Do it.', []);
     const waiting = cardOf(
-      agreement('pr-replies', { status: 'pilot', grants: ['github_review_draft'] }),
+      agreement('pr-replies', { status: 'pilot', commands: ['pnpm test'] }),
       {
         ...EMPTY_STATE,
         state: 'waiting',
@@ -1162,7 +1162,7 @@ describe('renderDashboardHtml', () => {
     expect(jobs).toContain('<span class="lanechip tone-warn">waiting</span>');
     expect(jobs).toContain('waiting on your push of 9284312 since 09:30');
     expect(jobs).toContain('next 12:30');
-    expect(jobs, "a job's open card keeps its detail").toContain('<code class="accent">github_review_draft</code>');
+    expect(jobs, "a job's open card keeps its detail").toContain('<code>pnpm test</code>');
     expect(jobs, "what changes with each run stays in the row and the Runs tab, never a stale copy in the detail").not.toContain('">report</a>');
     expect(jobs, 'the detail says which build it is').toContain('Its file as of 10:00; refresh the dashboard after editing it.');
     const off = jobs.indexOf('<h3 class="group">Off · 1</h3>');

@@ -81,8 +81,6 @@ export interface Seen {
    * run as an error.
    */
   readonly ended?: readonly { readonly agentId: string; readonly reason: string; readonly answer: string }[];
-  /** The worktrees runs set up; a `borrowed` one is the operator's own checkout, the run's only while it runs. */
-  readonly worktrees?: readonly { readonly agentId: string; readonly path: string; readonly borrowed?: boolean }[];
   /** The cmux workspaces open now, which a feeder's and the home lens's briefs list. */
   readonly workspaces?: readonly string[];
   /** Every folder the runner's session can see, from every settings source, whose names the web scout may not carry out. */
@@ -107,8 +105,6 @@ export interface DecideInput {
   readonly notes: { readonly on: boolean; readonly room: number };
   /** What the tasks job reads now; null on a tick that didn't read the sessions (cron's), which leaves the gate to the runner's. */
   readonly tasksFingerprint: string | null;
-  /** The worktrees still on disk, of those the runs named. */
-  readonly existingPaths: ReadonlySet<string>;
   readonly lastTickAt: string | null;
   readonly everyMinutes: number;
   readonly now: Date;
@@ -298,10 +294,8 @@ const withoutRun = (state: ResponsibilityState, runId: string): ResponsibilitySt
   return rest;
 };
 
-// One run's end recorded: its outcome by its job's rules, its report and alert as effects, its worktrees kept, and the
-// chain event it raises. An end whose run the book already recorded only lets go of that run, if it is still held. The
-// job keeps the worktrees its runs made for its next runs, never a checkout of the operator's this run borrowed, even
-// one an earlier run had made there.
+// One run's end recorded: its outcome by its job's rules, its report and alert as effects, and the chain event it
+// raises. An end whose run the book already recorded only lets go of that run, if it is still held.
 const recordEnded = (
   acc: Acc,
   ctx: Ctx,
@@ -309,8 +303,7 @@ const recordEnded = (
   runId: string,
   startedAt: string,
   answer: string,
-  reason: string,
-  { worktrees, borrowed = [] }: Pick<Run['policy'], 'worktrees' | 'borrowed'> = { worktrees: [] }
+  reason: string
 ): Acc => {
   const state = withoutRun(jobOf(acc.book, name), runId);
   if (state.history.some((record) => record.runId === runId)) {
@@ -318,16 +311,12 @@ const recordEnded = (
   }
   const seconds = Math.max(0, Math.round((ctx.nowMs - ms(startedAt)) / 1000));
   const agreement = ctx.byName.get(name);
-  const kept = [...new Set([...(state.worktrees ?? []), ...worktrees])].filter(
-    (path) => !borrowed.includes(path) && ctx.input.existingPaths.has(path)
-  );
   const carried = {
     ...(state.run ? { run: state.run } : {}),
     ...(state.seenStatus ? { seenStatus: state.seenStatus } : {}),
     ...(state.pending ? { pending: state.pending } : {}),
     ...(state.triedAt ? { triedAt: state.triedAt, retried: state.retried ?? false } : {}),
-    ...(state.pilotSince && !agreement ? { pilotSince: state.pilotSince } : {}),
-    ...(kept.length ? { worktrees: kept } : {})
+    ...(state.pilotSince && !agreement ? { pilotSince: state.pilotSince } : {})
   };
   // An interrupted run leaves the job as it was, says so, and runs again on its schedule: no card, alert or report, and
   // it never counts toward the job's runs today.
@@ -363,7 +352,6 @@ const recordEnded = (
     ...end.state,
     ...carried,
     ...fingerprint,
-    worktrees: kept.length ? kept : undefined,
     history: end.state.history.map((record, index) => (index === 0 ? { runId, ...record } : record))
   };
   const outcome = ended.lastOutcome ?? OUTCOME.error;
@@ -498,23 +486,12 @@ const lostLine = (ctx: Ctx, settling: boolean, { kind, runner, agentId, startedA
 const attach = (acc: Acc, seen: Seen): Acc =>
   Object.entries(acc.book.jobs).reduce((next, [name, state]) => {
     const run = state.run;
-    const attached = run && seen.attached?.find((item) => item.runId === run.id);
-    const agentId = run?.agentId ?? attached?.agentId;
-    const trees = agentId ? (seen.worktrees ?? []).filter((item) => item.agentId === agentId) : [];
-    if (!run || (!attached && trees.length === 0)) {
+    const attached = run && !run.agentId ? seen.attached?.find((item) => item.runId === run.id) : undefined;
+    if (!run || !attached) {
       return next;
     }
     const { prompt: _prompt, ...rest } = run;
-    const linked = attached && !run.agentId ? { ...rest, agentId: attached.agentId } : run;
-    const borrowed = [
-      ...new Set([...(linked.policy.borrowed ?? []), ...trees.filter((item) => item.borrowed).map((item) => item.path)])
-    ];
-    const policy = {
-      ...linked.policy,
-      worktrees: [...new Set([...linked.policy.worktrees, ...trees.map((item) => item.path)])],
-      ...(borrowed.length ? { borrowed } : {})
-    };
-    return setJob(next, name, (current) => ({ ...current, run: { ...linked, policy } }));
+    return setJob(next, name, (current) => ({ ...current, run: { ...rest, agentId: attached.agentId } }));
   }, acc);
 
 const endSeen = (acc: Acc, ctx: Ctx, seen: Seen): Acc =>
@@ -522,7 +499,7 @@ const endSeen = (acc: Acc, ctx: Ctx, seen: Seen): Acc =>
     const found = Object.entries(next.book.jobs).find(([, state]) => state.run?.agentId === ended.agentId);
     const run = found?.[1].run;
     return found && run
-      ? recordEnded(next, ctx, found[0], run.id, run.startedAt, ended.answer, ended.reason, run.policy)
+      ? recordEnded(next, ctx, found[0], run.id, run.startedAt, ended.answer, ended.reason)
       : next;
   }, acc);
 
@@ -532,7 +509,7 @@ const endOff = (acc: Acc, ctx: Ctx, seen: Seen): Acc =>
     const run = state.run;
     return run && run.runner === seen.token
       ? log(
-          recordEnded(next, ctx, name, run.id, run.startedAt, OFF_LINE, END_REASON.off, run.policy),
+          recordEnded(next, ctx, name, run.id, run.startedAt, OFF_LINE, END_REASON.off),
           `${name}: ${OFF_LINE}`
         )
       : next;
@@ -544,7 +521,7 @@ const endLost = (acc: Acc, ctx: Ctx): Acc =>
     const line = run ? lostLine(ctx, settlingIn(acc.book, ctx), run) : null;
     return run && line
       ? log(
-          recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost, run.policy),
+          recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost),
           `${name}: ${line}`
         )
       : next;

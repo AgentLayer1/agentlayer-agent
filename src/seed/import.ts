@@ -62,7 +62,7 @@ export interface SeedImportResult {
   conflicts: string[];
   /** Files whose local copy already matches the bundle. */
   unchanged: string[];
-  /** Responsibilities left out because they couldn't be read to strip the sender's grants and status. */
+  /** Responsibilities left out because they couldn't be read to strip the sender's commands and status. */
   unreadable: string[];
   /** The manual's home-relative path when the overlay section was appended to it rather than written fresh. */
   appended: string[];
@@ -179,7 +179,7 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
         written.push(manualRel);
         continue;
       }
-      // A responsibility lands proposed, without the sender's grants or session: it runs here only once approved here.
+      // A responsibility lands proposed, without the sender's commands or session: it runs here only once approved here.
       // One that can't be read to strip them is left out, never copied as the sender wrote it.
       const isResponsibility = file.path.startsWith('extensions/responsibilities/');
       const landed = isResponsibility ? asProposed(readText(source)) : null;

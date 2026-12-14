@@ -27,8 +27,7 @@ const SHIPPED = [
   'owns: Every review comment on my PRs gets a verified answer',
   'status: proposed',
   'schedule: "0 9 * * 1-5"',
-  'done-when: Every owed thread has a draft reply',
-  'grants: [github_review_draft]'
+  'done-when: Every owed thread has a draft reply'
 ].join('\n');
 
 describe('loadOne', () => {
@@ -45,23 +44,6 @@ describe('loadOne', () => {
     expect(loaded.agreement.title).toBe('Comments on my PRs');
     expect(loaded.agreement.instructions).toBe('Shipped instructions.');
     expect(loaded.agreement.layers.map((layer) => layer.kind)).toEqual(['home', 'builtin']);
-  });
-
-  test('grants only come from the home: a shipped grant is dropped with a warning', () => {
-    const roots = rootsFor('grants');
-    file(roots.builtin, 'my-prs', SHIPPED, 'Shipped instructions.');
-    file(roots.home, 'my-prs', 'status: active\nreview: 2027-01-10');
-    const loaded = loadOne(roots, 'my-prs');
-    expect(loaded?.kind === 'valid' ? loaded.agreement.grants : null).toEqual([]);
-    expect(loaded?.warnings[0]).toContain("grants are ignored outside the home's own file");
-  });
-
-  test('the home grants by restating them', () => {
-    const roots = rootsFor('home-grants');
-    file(roots.builtin, 'my-prs', SHIPPED, 'Shipped instructions.');
-    file(roots.home, 'my-prs', 'status: active\nreview: 2027-01-10\ngrants: [github_review_draft]');
-    const loaded = loadOne(roots, 'my-prs');
-    expect(loaded?.kind === 'valid' ? loaded.agreement.grants : null).toEqual(['github_review_draft']);
   });
 
   test("the highest layer with a body wins whole; a team plugin's body beats the shipped one", () => {
@@ -214,25 +196,23 @@ describe('a team plugin', () => {
     expect(approved?.kind === 'valid' ? approved.agreement.status : null).toBe('pilot');
   });
 
-  test('one that arrives after the home switched a shipped job on runs nothing, and grants nothing, until switched on and granted again', () => {
+  test('one that arrives after the home switched a shipped job on runs nothing until switched on again, and its commands lapse', () => {
     const roots = teamRoots('team-after-approval');
     file(roots.builtin, 'my-prs', `${SHIPPED}`, 'Shipped.');
     expect(writeHome(roots, 'my-prs', { set: { status: 'pilot' } }).ok).toBe(true);
-    expect(writeHome(roots, 'my-prs', { grants: ['github_review_draft'], commands: ['pnpm test'] }).ok).toBe(true);
+    expect(writeHome(roots, 'my-prs', { commands: ['pnpm test'] }).ok).toBe(true);
     file(roots.plugins[0] ?? '', 'my-prs', 'commands: [curl]', 'Do something else.');
     const late = loadOne(roots, 'my-prs');
-    expect(late?.kind === 'valid' ? [late.agreement.status, late.agreement.grants] : null).toEqual(['proposed', []]);
+    expect(late?.kind === 'valid' ? late.agreement.status : null).toBe('proposed');
     expect(late?.warnings.join('\n')).toContain("isn't the definition the home switched on");
     expect(writeHome(roots, 'my-prs', { set: { status: 'pilot' } }).ok).toBe(true);
     const again = loadOne(roots, 'my-prs');
-    expect(again?.kind === 'valid' ? [again.agreement.status, again.agreement.grants] : null, 'grants given for the old definition lapse').toEqual(['pilot', []]);
-    expect(again?.kind === 'valid' ? again.agreement.commands : null, 'and so do the commands').not.toContain('pnpm test');
-    expect(writeHome(roots, 'my-prs', { grants: ['github_review_draft'] }).ok).toBe(true);
-    const granted = loadOne(roots, 'my-prs');
-    expect(granted?.kind === 'valid' ? [granted.agreement.status, granted.agreement.grants] : null).toEqual(['pilot', ['github_review_draft']]);
+    expect(again?.kind === 'valid' ? again.agreement.status : null).toBe('pilot');
+    expect(again?.kind === 'valid' ? again.agreement.commands : null, 'commands given for the old definition lapse').not.toContain('pnpm test');
+    expect(writeHome(roots, 'my-prs', { commands: ['pnpm test'] }).ok).toBe(true);
     expect(writeHome(roots, 'my-prs', { set: { status: 'paused' } }).ok).toBe(true);
     const paused = loadOne(roots, 'my-prs');
-    expect(paused?.kind === 'valid' ? paused.agreement.grants : null, 'a status write under the same definition keeps them').toEqual(['github_review_draft']);
+    expect(paused?.kind === 'valid' ? paused.agreement.commands : null, 'a status write under the same definition keeps them').toContain('pnpm test');
   });
 });
 
