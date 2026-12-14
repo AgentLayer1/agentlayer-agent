@@ -1,7 +1,7 @@
 # Update PRs: bring the operator's pull requests up to date with their base
 
 "Update my PRs with main": merge each PR's base into its branch on GitHub, as its Update branch button does. Local
-checkouts are never touched. Every update goes through `github_pr_update_branch`, which asks the operator each time.
+checkouts are never touched. Every update goes through `github_pr_update_branch`, which updates only a pull request the operator opened.
 
 ## 1. Gather
 
@@ -28,8 +28,8 @@ For each PR, `github_pr_view` with `behind_by: true`, and say plainly:
 ## 3. One pick, then one call per PR
 
 Ask once which to update (AskUserQuestion, multi-select, with "none"). For each picked PR, call
-`github_pr_update_branch` with its `repo`, `number` and the `expected_head_sha` the preview showed (`headRefOid`). The
-host asks before each call. Report every result, whatever another's was:
+`github_pr_update_branch` with its `repo`, `number` and the `expected_head_sha` the preview showed (`headRefOid`). Report
+every result, whatever another's was:
 
 - **updated:** the base is in;
 - **pending:** GitHub accepted it and is still merging; look at the PR in a minute (no retry loop);

@@ -1,6 +1,7 @@
 /**
  * Bring a pull request's branch up to date with its base, on GitHub, the way its "Update branch" button does: a merge
- * commit of the base into the head. Ask-only, one PR per call, and only at the head the operator saw in the preview.
+ * commit of the base into the head. Only on a PR the operator opened, one per call, and only at the head they saw in
+ * the preview; that makes it safe to run without asking, as the operator's own push would be.
  */
 import { isRecord } from '@/shared/json-block';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
@@ -13,6 +14,8 @@ type UpdateOutcome = (typeof UPDATE_OUTCOME)[keyof typeof UPDATE_OUTCOME];
 
 /** The PR as GitHub reports it before the update. */
 export interface BranchState {
+  /** The login that opened the PR. */
+  readonly author: string;
   readonly state: string;
   readonly headRefName: string;
   readonly headRefOid: string;
@@ -21,23 +24,28 @@ export interface BranchState {
   readonly mergeable: string;
 }
 
-const PR_FIELDS = 'state,headRefName,headRefOid,baseRefName,isCrossRepository,mergeable';
+const PR_FIELDS = 'author,state,headRefName,headRefOid,baseRefName,isCrossRepository,mergeable';
 
 const short = (sha: string): string => sha.slice(0, 7);
 
-/** Why this PR's branch won't be updated now, or null when it may be. `behindBy` counts the base's commits it lacks. */
-export const refusalOf = (pr: BranchState, expectedHead: string, behindBy: number): string | null =>
+/**
+ * Why this PR's branch won't be updated now, or null when it may be. `behindBy` counts the base's commits it lacks, and
+ * `login` is the operator's.
+ */
+export const refusalOf = (pr: BranchState, expectedHead: string, behindBy: number, login: string): string | null =>
   pr.state !== 'OPEN'
     ? `It is ${pr.state.toLowerCase()}, not open.`
-    : pr.isCrossRepository
-      ? 'Its branch is in a fork; only a branch in this repository is updated.'
-      : pr.headRefOid !== expectedHead
-        ? `Its head moved to ${short(pr.headRefOid)} since the preview showed ${short(expectedHead)}; look again first.`
-        : pr.mergeable === 'CONFLICTING'
-          ? `It conflicts with ${pr.baseRefName}, which needs resolving by hand.`
-          : behindBy === 0
-            ? `It already has everything on ${pr.baseRefName}.`
-            : null;
+    : !pr.author || pr.author.toLowerCase() !== login.toLowerCase()
+      ? `It was opened by ${pr.author || 'someone else'}, not you; only your own pull requests are updated here (its Update branch button does a teammate's).`
+      : pr.isCrossRepository
+        ? 'Its branch is in a fork; only a branch in this repository is updated.'
+        : pr.headRefOid !== expectedHead
+          ? `Its head moved to ${short(pr.headRefOid)} since the preview showed ${short(expectedHead)}; look again first.`
+          : pr.mergeable === 'CONFLICTING'
+            ? `It conflicts with ${pr.baseRefName}, which needs resolving by hand.`
+            : behindBy === 0
+              ? `It already has everything on ${pr.baseRefName}.`
+              : null;
 
 const readPr = async (target: string, number: number): Promise<BranchState> => {
   const data: unknown = JSON.parse(
@@ -48,7 +56,9 @@ const readPr = async (target: string, number: number): Promise<BranchState> => {
     const value = fields[key];
     return typeof value === 'string' ? value : '';
   };
+  const author = fields.author;
   return {
+    author: isRecord(author) && typeof author.login === 'string' ? author.login : '',
     state: text('state'),
     headRefName: text('headRefName'),
     headRefOid: text('headRefOid'),
@@ -71,7 +81,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_pr_update_branch',
     description:
-      "Bring one pull request's branch up to date with its base on GitHub, as its Update branch button does: a merge commit of the base into the head (writes to GitHub). Only for a PR the operator picked from a preview of base, head, conflicts and the sessions on it; expected_head_sha is the head that preview showed. Refuses a closed PR, a fork's branch, a head that moved, a conflict or a branch already up to date. Never touches a local checkout. Returns updated, pending (GitHub accepted it and is still merging) or refused, with one line.",
+      "Bring one pull request's branch up to date with its base on GitHub, as its Update branch button does: a merge commit of the base into the head (writes to GitHub). Only for a PR the operator picked from a preview of base, head, conflicts and the sessions on it; expected_head_sha is the head that preview showed. Refuses a PR the operator didn't open, a closed PR, a fork's branch, a head that moved, a conflict or a branch already up to date. Never touches a local checkout. Returns updated, pending (GitHub accepted it and is still merging) or refused, with one line.",
     inputSchema: {
       ...repoField,
       number: z.number().int().positive().describe('Pull request number.'),
@@ -80,7 +90,6 @@ export const tools: ToolDef[] = [
         .regex(/^[0-9a-f]{40}$/)
         .describe("The PR's head commit as the preview showed it (headRefOid); the update is refused if it moved.")
     },
-    askOnly: true,
     handler: async ({ repo, number, expected_head_sha }): Promise<UpdateResult> => {
       const target = await resolveRepo(repo);
       const reply = (outcome: UpdateOutcome, line: string): UpdateResult => ({
@@ -91,10 +100,13 @@ export const tools: ToolDef[] = [
         line,
         url: `https://github.com/${target}/pull/${number}`
       });
-      const pr = await readPr(target, number);
+      const [pr, login] = await Promise.all([
+        readPr(target, number),
+        runGh(target, ['api', 'user', '--jq', '.login']).then((text) => text.trim())
+      ]);
       const behind =
         pr.state === 'OPEN' && !pr.isCrossRepository ? await behindBy(target, pr.baseRefName, pr.headRefOid) : 0;
-      const refused = refusalOf(pr, expected_head_sha, behind);
+      const refused = refusalOf(pr, expected_head_sha, behind, login);
       if (refused) {
         return reply(UPDATE_OUTCOME.refused, refused);
       }

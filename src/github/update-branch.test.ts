@@ -10,6 +10,7 @@ const HEAD = 'a'.repeat(40);
 const MOVED = 'b'.repeat(40);
 
 const OPEN: BranchState = {
+  author: 'ada',
   state: 'OPEN',
   headRefName: 'ada/export',
   headRefOid: HEAD,
@@ -18,19 +19,23 @@ const OPEN: BranchState = {
   mergeable: 'MERGEABLE'
 };
 
+// The PR as `gh pr view --json` prints it: the author as an object.
+const asGh = (state: BranchState): string => JSON.stringify({ ...state, author: { login: state.author } });
+
 describe('refusalOf', () => {
   test('an open, same-repository PR at the previewed head that is behind may be updated', () => {
-    expect(refusalOf(OPEN, HEAD, 3)).toBeNull();
+    expect(refusalOf(OPEN, HEAD, 3, 'Ada')).toBeNull();
   });
 
   test('says why it would not, one reason each', () => {
-    expect(refusalOf({ ...OPEN, state: 'MERGED' }, HEAD, 3)).toBe('It is merged, not open.');
-    expect(refusalOf({ ...OPEN, isCrossRepository: true }, HEAD, 3)).toContain('fork');
-    expect(refusalOf({ ...OPEN, headRefOid: MOVED }, HEAD, 3)).toBe(
+    expect(refusalOf({ ...OPEN, state: 'MERGED' }, HEAD, 3, 'ada')).toBe('It is merged, not open.');
+    expect(refusalOf({ ...OPEN, author: 'ace' }, HEAD, 3, 'ada')).toContain('only your own pull requests');
+    expect(refusalOf({ ...OPEN, isCrossRepository: true }, HEAD, 3, 'ada')).toContain('fork');
+    expect(refusalOf({ ...OPEN, headRefOid: MOVED }, HEAD, 3, 'ada')).toBe(
       'Its head moved to bbbbbbb since the preview showed aaaaaaa; look again first.'
     );
-    expect(refusalOf({ ...OPEN, mergeable: 'CONFLICTING' }, HEAD, 3)).toContain('conflicts with main');
-    expect(refusalOf(OPEN, HEAD, 0)).toBe('It already has everything on main.');
+    expect(refusalOf({ ...OPEN, mergeable: 'CONFLICTING' }, HEAD, 3, 'ada')).toContain('conflicts with main');
+    expect(refusalOf(OPEN, HEAD, 0, 'ada')).toBe('It already has everything on main.');
   });
 });
 
@@ -53,6 +58,7 @@ describe('github_pr_update_branch', () => {
         `printf '%s\\n' "$*" >> '${log}'`,
         'case "$1 $2 $3" in',
         `  "pr view"*) cat '${pr}' ;;`,
+        `  "api user"*) echo ada ;;`,
         `  "api -X PUT") if [ -s '${putFails}' ]; then cat '${putFails}' >&2; exit 1; fi; echo '{"message":"Updating pull request branch."}' ;;`,
         `  api*) head -n 1 '${behind}'; tail -n +2 '${behind}' > '${behind}.next'; mv '${behind}.next' '${behind}' ;;`,
         'esac',
@@ -69,7 +75,7 @@ describe('github_pr_update_branch', () => {
   beforeEach(() => {
     writeFileSync(log, '');
     writeFileSync(putFails, '');
-    writeFileSync(pr, JSON.stringify(OPEN));
+    writeFileSync(pr, asGh(OPEN));
   });
 
   const call = (expected = HEAD) => {
@@ -85,8 +91,12 @@ describe('github_pr_update_branch', () => {
       .split('\n')
       .filter((line) => line.includes('update-branch'));
 
-  test('is ask-only, so every update waits for the operator', () => {
-    expect(update?.askOnly).toBe(true);
+  test("runs without asking, and a teammate's PR sends nothing", async () => {
+    expect(update?.askOnly).toBeUndefined();
+    writeFileSync(behind, '3\n');
+    writeFileSync(pr, asGh({ ...OPEN, author: 'ace' }));
+    await expect(call()).resolves.toMatchObject({ ok: false, outcome: 'refused' });
+    expect(put()).toEqual([]);
   });
 
   test('sends the previewed head with the update, and reads updated once the base is in', async () => {
@@ -107,7 +117,7 @@ describe('github_pr_update_branch', () => {
 
   test('a head that moved since the preview sends nothing', async () => {
     writeFileSync(behind, '3\n');
-    writeFileSync(pr, JSON.stringify({ ...OPEN, headRefOid: MOVED }));
+    writeFileSync(pr, asGh({ ...OPEN, headRefOid: MOVED }));
     await expect(call()).resolves.toMatchObject({ ok: false, outcome: 'refused' });
     expect(put()).toEqual([]);
   });
