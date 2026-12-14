@@ -75,6 +75,14 @@ describe('loadOne', () => {
     ]);
   });
 
+  test("a team plugin's tools add to the shipped job's, as its commands do", () => {
+    const roots = rootsFor('team-tools');
+    file(roots.builtin, 'my-prs', `${SHIPPED}\ntools: [github_sweep, Read]`, 'Shipped instructions.');
+    file(roots.plugins[0] ?? '', 'my-prs', 'tools: [mcp__plugin_acme_acme__gate_run]');
+    const loaded = loadOne(roots, 'my-prs');
+    expect(loaded?.kind === 'valid' ? [...loaded.agreement.tools].sort() : null).toEqual(['Read', 'github_sweep', 'mcp__plugin_acme_acme__gate_run']);
+  });
+
   test('two team plugins with one name: the first is used and the other is named in a warning', () => {
     const roots = rootsFor('shadow');
     file(roots.plugins[0] ?? '', 'triage', 'title: A\nowns: First');

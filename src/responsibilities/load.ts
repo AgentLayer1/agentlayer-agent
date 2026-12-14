@@ -159,12 +159,16 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   const commands = [
     ...new Set(files.flatMap((file) => list(file.fields, 'commands').map((command) => command.replaceAll(PLUGIN_ROOT_VARIABLE, rootOf(file)))))
   ];
+  // Tools add up the same way, so a team's file that adds its own tool (its repo's test gate) keeps every tool the
+  // shipped job needs.
+  const tools = [...new Set(files.flatMap((file) => list(file.fields, 'tools')))];
   const fields: Fields = {
     ...merged,
     // A team's file changes what runs, so with one present nothing runs until the home itself says so.
     status: (team.length > 0 ? (holds ? home.status : undefined) : merged.status) ?? RESPONSIBILITY_STATUS.proposed,
     ...(holds && home.grants !== undefined ? { grants: home.grants } : {}),
-    ...(commands.length > 0 ? { commands } : {})
+    ...(commands.length > 0 ? { commands } : {}),
+    ...(tools.length > 0 ? { tools } : {})
   };
   const body = files.find((file) => file.body)?.body ?? '';
   const warnings = [...shadowed, ...ignored];
