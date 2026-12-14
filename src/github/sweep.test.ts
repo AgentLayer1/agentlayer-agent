@@ -204,6 +204,13 @@ describe('review state', () => {
     expect(sweep.prs[0]?.review).toBe('pending');
   });
 
+  test('a pending review left on an older head covers nothing, so the push is owed', () => {
+    const pendingOn = (oid: string) => ({ nodes: [{ ...review(ME, 'PENDING', null), commit: { oid } }] });
+    const requested = { nodes: [{ requestedReviewer: user(ME) }] };
+    expect(run([theirs({ reviewRequests: requested, reviews: pendingOn('ab12cd34ef56') })]).prs[0]?.review).toBe('pending');
+    expect(run([theirs({ reviewRequests: requested, reviews: pendingOn('0ld0ld0ld0ld') })]).prs[0]?.review).toBe('owed');
+  });
+
   test('a push after my changes-requested review makes a re-review due; after an approval it does not', () => {
     const pushed = { nodes: [{ commit: { committedDate: '2026-10-20T00:00:00Z' } }] };
     expect(

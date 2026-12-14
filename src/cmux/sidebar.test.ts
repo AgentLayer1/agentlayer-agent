@@ -191,11 +191,11 @@ run('a console moved to another workspace gets the choice where it is now', () =
 run('a job running now offers no Run now, only Pause', () => {
   const running: HomeEntry = {
     ...NOVA_ENTRY,
-    responsibilities: (NOVA_ENTRY.responsibilities ?? []).map((item) => (item.name === 'pr-reviews' ? { ...item, group: 'running' } : item))
+    responsibilities: (NOVA_ENTRY.responsibilities ?? []).map((item) => (item.name === 'support-queue' ? { ...item, group: 'running' } : item))
   };
   const sidebar = mount(installed({ [NOVA_HOME]: running }), CMUX_DATA);
   sidebar.tap('Heartbeats');
-  sidebar.tap('Review my teammates’ PRs');
+  sidebar.tap('Keep the support queue moving');
   expect(sidebar.visibleTexts()).not.toContain('Run now');
   expect(sidebar.visibleTexts()).toContain('Pause');
 });
@@ -208,7 +208,7 @@ run("a card's buttons wear the card's own colour, never the agent's", () => {
   expect(sidebar.propsOf('Start')?.color, 'an inbox card is purple').toBe('#BF5AF2');
   sidebar.tap('Heartbeats');
   sidebar.tap('Keep the tasks moving');
-  sidebar.tap('Review my teammates’ PRs');
+  sidebar.tap('Keep the support queue moving');
   expect(sidebar.propsOf('Run now')?.color, 'a waiting job is orange').toBe('#DB7100');
   expect(sidebar.propsOf('Pause')?.background, 'one on duty washes its quiet button in a calm blue, so running can be green').toBe(
     '#0A84FF12'
@@ -221,30 +221,30 @@ run('the heartbeats button swaps the sessions for every job, each card folded, w
   expect(sidebar.visibleTexts(), 'not in the agent list any more').not.toContain('RESPONSIBILITIES');
   sidebar.tap('Heartbeats');
   const texts = sidebar.visibleTexts();
-  expect(texts.indexOf('Keep the tasks moving'), 'the job the interval runs comes first').toBeLessThan(texts.indexOf('Review my teammates’ PRs'));
+  expect(texts.indexOf('Keep the tasks moving'), 'the job the interval runs comes first').toBeLessThan(texts.indexOf('Keep the support queue moving'));
   expect(texts, 'it says when, from the runner’s interval, never "each wake"').toContain('every 55m');
-  expect(texts.indexOf('Review my teammates’ PRs'), 'paused last').toBeLessThan(texts.indexOf('Answer reviews on my PRs'));
-  expect(texts.some((text) => text.startsWith('waiting on CI on acme/app #214 before the review since '))).toBe(true);
+  expect(texts.indexOf('Keep the support queue moving'), 'paused last').toBeLessThan(texts.indexOf('Keep the changelog current'));
+  expect(texts.some((text) => text.startsWith('waiting on a reply from acme on ticket 214 since '))).toBe(true);
   expect(texts.slice(texts.indexOf('HEARTBEATS'), texts.indexOf('HEARTBEATS') + 2), 'a title as the sessions have').toEqual(['HEARTBEATS', '2']);
   expect(texts, 'the heartbeat’s own health is the home card’s, on the other side').not.toContain('Live');
   expect(texts, 'nothing running goes unsaid: Live already says it').not.toContain('nothing running');
   const off = texts.indexOf('OFF');
   expect(texts.slice(off, off + 2), 'what is off stands under OFF, as on the dashboard').toEqual(['OFF', '2']);
-  expect(texts.indexOf('Answer reviews on my PRs'), 'the paused one first').toBeGreaterThan(off);
+  expect(texts.indexOf('Keep the changelog current'), 'the paused one first').toBeGreaterThan(off);
   expect(texts, 'every card folded, its buttons hidden').not.toContain('Run now');
   expect(texts).not.toContain('Resume');
   expect(texts.at(-1), 'then the one offered, with the one button that turns it on').toBe('Turn on');
-  sidebar.tap('Answer reviews on my PRs');
+  sidebar.tap('Keep the changelog current');
   expect(sidebar.visibleTexts().indexOf('Resume'), 'the paused one opens to its Resume').toBeLessThan(
     sidebar.visibleTexts().indexOf('Draft the release notes')
   );
-  sidebar.tap('Review my teammates’ PRs');
+  sidebar.tap('Keep the support queue moving');
   expect(sidebar.tap('Run now')?.params, 'only the one the clock runs has Run now, its name matched exactly').toMatchObject({
     surface_id: CONSOLE.surfaceId,
-    text: 'responsibility run pr-reviews --exact\n'
+    text: 'responsibility run support-queue --exact\n'
   });
   expect(sidebar.visibleTexts(), 'the card says the tap went somewhere').toContain('Run now: sent to the console');
-  expect(sidebar.tap('Resume')?.params).toMatchObject({ text: 'responsibility resume pr-replies --exact\n' });
+  expect(sidebar.tap('Resume')?.params).toMatchObject({ text: 'responsibility resume changelog --exact\n' });
   sidebar.tap('Heartbeats');
   expect(sidebar.visibleTexts(), 'Heartbeats again keeps them').toContain('Keep the tasks moving');
   sidebar.tap('Sessions');
@@ -255,18 +255,18 @@ run('the heartbeats button swaps the sessions for every job, each card folded, w
 run("a card's file icon opens its file, and its gear opens a session to change it", () => {
   const sidebar = mount(installed(), CMUX_DATA);
   sidebar.tap('Heartbeats');
-  sidebar.type('teammates');
+  sidebar.type('support');
   expect(sidebar.tap('Open its file')).toMatchObject({
     method: 'file.open',
-    params: { path: join(NOVA_HOME, 'extensions', 'responsibilities', 'pr-reviews.md') }
+    params: { path: join(NOVA_HOME, 'extensions', 'responsibilities', 'support-queue.md') }
   });
-  expect(sidebar.tap('Change it with Nova')?.params?.initial_input).toBe('claude "/agentlayer:responsibilities About the pr-reviews responsibility:"\r');
+  expect(sidebar.tap('Change it with Nova')?.params?.initial_input).toBe('claude "/agentlayer:responsibilities About the support-queue responsibility:"\r');
 });
 
 run('the gear opens its session in the workspace the operator is in, as a proposal’s Start does', () => {
   const sidebar = mount(installed(), selecting('w-other'));
   sidebar.tap('Heartbeats');
-  sidebar.type('teammates');
+  sidebar.type('support');
   expect(sidebar.tap('Change it with Nova')).toMatchObject({ method: 'surface.create', params: { workspace_id: 'w-other' } });
 });
 
@@ -282,7 +282,7 @@ run('with no heartbeat running, the shelf leaves its health to the home card, an
   expect(texts).not.toContain('Start heartbeat');
   expect(texts, 'a button still acts, through another tab or the CLI').toContain('Pause');
   expect(sidebar.tap('Take a look')?.params?.initial_input).toBe(
-    'claude "/agentlayer:responsibilities About the pr-reviews responsibility: what does it need from me?"\r'
+    'claude "/agentlayer:responsibilities About the support-queue responsibility: what does it need from me?"\r'
   );
 });
 
@@ -291,9 +291,9 @@ run('a waiting card asks what it waits on, and a next run already past reads ove
   sidebar.tap('Heartbeats');
   const texts = sidebar.visibleTexts();
   expect(texts, 'the heartbeat is running').not.toContain('Start heartbeat');
-  sidebar.tap('Review my teammates’ PRs');
+  sidebar.tap('Keep the support queue moving');
   expect(sidebar.tap('Take a look')?.params?.initial_input).toBe(
-    'claude "/agentlayer:responsibilities About the pr-reviews responsibility: what is it waiting on, and is it me?"\r'
+    'claude "/agentlayer:responsibilities About the support-queue responsibility: what is it waiting on, and is it me?"\r'
   );
   const late = { ...NOVA_ENTRY, responsibilities: (NOVA_ENTRY.responsibilities ?? []).map((item) => ({ ...item, nextDueAt: item.nextDueAt && '2026-11-09T00:00:00Z' })) };
   const overdue = mount(installed({ [NOVA_HOME]: late }), CMUX_DATA);
@@ -304,12 +304,12 @@ run('a waiting card asks what it waits on, and a next run already past reads ove
 run('the heartbeats search narrows the cards', () => {
   const sidebar = mount(installed({ [NOVA_HOME]: CONSOLED }), withConsoleTab());
   sidebar.tap('Heartbeats');
-  sidebar.type('teammates');
+  sidebar.type('support');
   const texts = sidebar.visibleTexts();
-  expect(texts).toContain('Review my teammates’ PRs');
+  expect(texts).toContain('Keep the support queue moving');
   expect(texts).not.toContain('Keep the tasks moving');
-  sidebar.tap('Review my teammates’ PRs');
-  expect(sidebar.tap('Pause')?.params).toMatchObject({ text: 'responsibility pause pr-reviews --exact\n' });
+  sidebar.tap('Keep the support queue moving');
+  expect(sidebar.tap('Pause')?.params).toMatchObject({ text: 'responsibility pause support-queue --exact\n' });
 });
 
 run('a folded card keeps its title, its line clipped to two lines, what it owns, its schedule and its last run; a tap opens it to its buttons and another folds it', () => {
@@ -397,9 +397,9 @@ run('a session named in transcript form counts, while an ended one, or one in an
 });
 
 run('the gear goes to a session already open about its job rather than opening a second', () => {
-  const sidebar = mount(installed(), withTalk('/agentlayer:responsibilities About the pr-reviews responsibility:', 'idle'));
+  const sidebar = mount(installed(), withTalk('/agentlayer:responsibilities About the support-queue responsibility:', 'idle'));
   sidebar.tap('Heartbeats');
-  sidebar.type('teammates');
+  sidebar.type('support');
   expect(sidebar.tap('Change it with Nova')).toMatchObject({ method: 'surface.focus', params: { surface_id: 'w-nova-talk-surface' } });
 });
 
@@ -477,7 +477,7 @@ run('with no workspace to open a console in, the CLI command is copied', () => {
 
 run('a card shows what its last action came to, a failure in orange, until it grows old', () => {
   const at = new Date(NOW * 1000 - 60_000).toISOString();
-  const failed = { at, verb: 'run', target: 'pr-reviews', status: 'failed' as const, line: 'pr-reviews is paused; switch it on before running it.' };
+  const failed = { at, verb: 'run', target: 'support-queue', status: 'failed' as const, line: 'support-queue is paused; switch it on before running it.' };
   const sidebar = mount(installed({ [NOVA_HOME]: { ...NOVA_ENTRY, activity: [failed] } }), CMUX_DATA);
   sidebar.tap('Heartbeats');
   expect(sidebar.visibleTexts()).toContain(failed.line);
@@ -571,7 +571,7 @@ run('the home card says why a stopped, gone or runnerless heartbeat isn’t live
     withHeartbeat({ health: 'live', beatAt: new Date((NOW - 4 * 60) * 1000).toISOString() }, { surfaceId: 'closed-surface', workspaceId: 'w-nova' })
   );
   expect(gone.visibleTexts()).toContain('💔 Nova’s heartbeat tab is gone, so its jobs don’t run on their own.');
-  const runnerless = home(withHeartbeat({ health: 'no-runner', waiting: ['brain', 'pr-reviews'] }));
+  const runnerless = home(withHeartbeat({ health: 'no-runner', waiting: ['brain', 'support-queue'] }));
   expect(runnerless.visibleTexts()).toContain('⏸ No runner: Nova’s heartbeat ticks, but 2 jobs wait for a Claude Code tab to run them.');
   expect(runnerless.tap('Restart')?.params?.initial_input).toBe('claude "/heartbeat"\r');
   runnerless.tap('Heartbeats');
@@ -603,12 +603,12 @@ run('the home card says what a live heartbeat runs, and a runner outside cmux ha
   const running = withHeartbeat(
     {
       health: 'live',
-      running: [{ job: 'pr-reviews', startedAt: new Date((NOW - 4 * 60) * 1000).toISOString(), deadlineAt: new Date((NOW + 41 * 60) * 1000).toISOString() }]
+      running: [{ job: 'support-queue', startedAt: new Date((NOW - 4 * 60) * 1000).toISOString(), deadlineAt: new Date((NOW + 41 * 60) * 1000).toISOString() }]
     },
     NOVA_ENTRY.heartbeat
   );
   const sidebar = mount(installed({ [NOVA_HOME]: running }), CMUX_DATA);
-  expect(sidebar.visibleTexts().some((text) => text.startsWith('pr-reviews running 4m'))).toBe(true);
+  expect(sidebar.visibleTexts().some((text) => text.startsWith('support-queue running 4m'))).toBe(true);
   const outside = mount(installed({ [NOVA_HOME]: withHeartbeat({ health: 'live', running: [], next: [] }) }), CMUX_DATA);
   const before = outside.actions.length;
   outside.tap(`${NOVA_ENTRY.emoji} Nova`);
@@ -1201,16 +1201,16 @@ run('with no runner and nothing waiting, the home card says work waits for a tab
 
 run('the home card shows the newest action under its status while it is fresh', () => {
   const at = new Date(NOW * 1000 - 60_000).toISOString();
-  const paused = { at, verb: 'pause', target: 'pr-reviews', status: 'applied' as const, line: 'Paused · Review my teammates’ PRs' };
+  const paused = { at, verb: 'pause', target: 'support-queue', status: 'applied' as const, line: 'Paused · Keep the support queue moving' };
   const sidebar = mount(installed({ [NOVA_HOME]: { ...NOVA_ENTRY, activity: [paused] } }), CMUX_DATA);
-  expect(sidebar.visibleTexts()).toContain('✓ Paused · Review my teammates’ PRs');
+  expect(sidebar.visibleTexts()).toContain('✓ Paused · Keep the support queue moving');
 });
 
 run('a failed job offers Clear in Pause’s place, so its row stays three buttons wide, run through the console', () => {
   const failed: HomeEntry = {
     ...CONSOLED,
     responsibilities: (CONSOLED.responsibilities ?? []).map((item) =>
-      item.name === 'pr-reviews' ? { ...item, group: 'error', line: 'the runner stopped mid-run' } : item
+      item.name === 'support-queue' ? { ...item, group: 'error', line: 'the runner stopped mid-run' } : item
     )
   };
   const sidebar = mount(installed({ [NOVA_HOME]: failed }), withConsoleTab());
@@ -1219,5 +1219,5 @@ run('a failed job offers Clear in Pause’s place, so its row stays three button
   const clear = texts.indexOf('Clear');
   expect(texts.slice(clear - 2, clear + 1)).toEqual(['Take a look', 'Run now', 'Clear']);
   expect(texts[clear + 1], 'four buttons widened the panel').not.toBe('Pause');
-  expect(sidebar.tap('Clear')?.params).toMatchObject({ surface_id: CONSOLE.surfaceId, text: 'responsibility clear pr-reviews --exact\n' });
+  expect(sidebar.tap('Clear')?.params).toMatchObject({ surface_id: CONSOLE.surfaceId, text: 'responsibility clear support-queue --exact\n' });
 });

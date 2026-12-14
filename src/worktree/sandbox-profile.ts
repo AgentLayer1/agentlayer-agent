@@ -173,7 +173,9 @@ const SECRET_DIRS = [
   '.azure',
   '.gnupg',
   '.kube',
+  '.okta',
   join('.config', 'gh'),
+  join('.config', 'gcloud'),
   join('Library', 'Keychains'),
   '.claude'
 ];
@@ -181,6 +183,9 @@ const SECRET_FILES = [
   '.git-credentials',
   '.npmrc',
   '.pypirc',
+  '.vault-token',
+  '.terraformrc',
+  join('.terraform.d', 'credentials.tfrc.json'),
   join('.docker', 'config.json'),
   '.netrc',
   join('.gem', 'credentials')

@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import type { Owed, Sweep, SweepPr } from '@/github/sweep';
+import { EMPTY_LEDGER } from '@/proposals/ledger';
+import { decide, settleLane } from '@/proposals/rules';
 import { checkPrReplies, checkPrReviews, type PrReads } from './pr-cards';
-import { settles } from './run';
+import { settles, type CheckResult } from './run';
 
-const owedAt = (at: string): Owed => ({
+const owedAt = (at: string, who = 'ace'): Owed => ({
   id: at,
   url: 'https://github.com/acme/web/pull/1#c',
-  who: 'ace',
+  who,
   kind: 'person',
   at,
   where: 'inline',
@@ -51,7 +53,7 @@ const PRS: Record<string, readonly SweepPr[]> = {
     pr(13, { review: 're-review' }),
     pr(14, { review: 'pending' }),
     pr(15, { review: 'owed', draft: true }),
-    pr(16, { owed: [owedAt('2026-12-14T09:00:00Z')] }),
+    pr(16, { owed: [owedAt('2026-12-14T09:00:00Z', 'lee')] }),
     pr(17),
     pr(20, { mine: true, author: 'ada', owed: [owedAt('2026-12-14T08:00:00Z'), owedAt('2026-12-14T09:30:00Z')] }),
     pr(21, { mine: true, author: 'ada' }),
@@ -81,17 +83,25 @@ describe('the PR review check', () => {
     expect(found.post.map(({ trigger }) => trigger)).toEqual([
       'not reviewed yet · by ace',
       'pushed since your review · by ace',
-      'ace answered you · by ace',
+      'lee wrote to you · by ace',
       'not reviewed yet · by ace'
     ]);
   });
 
-  test('a push names a new head, so it raises a fresh card after the last one was started', async () => {
-    const pushed = readsOf({
-      sweep: async (repo) =>
-        sweepOf(repo, repo === 'acme/web' ? [pr(12, { review: 're-review', headOid: '9999999abc' })] : [])
-    });
-    expect((await checkPrReviews(pushed)).post.map(({ source }) => source)).toEqual(['review:acme/web#12@9999999:']);
+  test('a card started stays quiet while its pull request is unchanged, and a push raises a fresh one', async () => {
+    const at = (headOid: string) =>
+      readsOf({ repos: async () => ['acme/web'], sweep: async (repo) => sweepOf(repo, [pr(12, { review: 're-review', headOid })]) });
+    const settle = (ledger: typeof EMPTY_LEDGER, found: CheckResult) =>
+      settleLane(ledger, 'pr-reviews', ({ source }) => settles(found, source), found.post, new Date('2026-12-14T10:00:00Z'));
+    const first = settle(EMPTY_LEDGER, await checkPrReviews(at('abcdef1000')));
+    const id = first.proposals[0]?.id ?? '';
+    const started = decide(first, id, 'start', new Date('2026-12-14T10:05:00Z'));
+    if (started.outcome !== 'decided') {
+      throw new Error('the card should start');
+    }
+    const waiting = (ledger: typeof EMPTY_LEDGER) => ledger.proposals.filter(({ state }) => state === 'waiting').map(({ source }) => source);
+    expect(waiting(settle(started.ledger, await checkPrReviews(at('abcdef1000')))), 'unchanged, it stays started').toEqual([]);
+    expect(waiting(settle(started.ledger, await checkPrReviews(at('9999999abc'))))).toEqual(['review:acme/web#12@9999999:']);
   });
 
   test('a repo GitHub did not answer keeps its cards waiting; the others settle', async () => {
@@ -102,6 +112,7 @@ describe('the PR review check', () => {
       })
     );
     expect(found.looked).toBe(true);
+    expect(found.note).toBe("3 pull requests to review: #12, #13, #16; couldn't read acme/api");
     expect(settles(found, 'review:acme/api#7@abcdef7:'), 'the unread repo keeps its card').toBe(false);
     expect(settles(found, 'review:acme/web#99@abcdef9:'), 'a read repo retires what it no longer posts').toBe(true);
   });
@@ -122,7 +133,7 @@ describe('the PR replies check', () => {
     expect(found.post.map(({ source }) => source)).toEqual(['replies:acme/web#20@2026-12-14T09:30:00Z']);
     expect(found.post[0]).toMatchObject({
       prompt: '/agentlayer:engineer replies 20 --repo acme/web --commit --draft',
-      trigger: '2 threads waiting on you'
+      trigger: '2 comments waiting on you'
     });
     expect(found.note).toBe('1 pull request of yours with comments to answer: #20');
   });

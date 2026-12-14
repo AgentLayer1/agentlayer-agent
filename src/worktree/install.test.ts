@@ -42,6 +42,8 @@ describe('the install profile', () => {
     expect(profile.match(/network-outbound \(remote ip/g)).toHaveLength(1);
     expect(profile).toContain('(remote ip "*:443")');
     expect(profile).toContain('(subpath "/Users/ada/.ssh")');
+    expect(profile, 'the cloud credentials a Bash call is denied too').toContain('(subpath "/Users/ada/.config/gcloud")');
+    expect(profile).toContain('(literal "/Users/ada/.vault-token")');
   });
 });
 

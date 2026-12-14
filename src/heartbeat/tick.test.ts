@@ -290,6 +290,16 @@ describe('heartbeat tick, from a plain shell', () => {
     expect(view?.jobs.off.map(({ name }) => name)).toContain('ada-reviews');
   }, 60_000);
 
+  test("the view leaves out a shipped job left off while a home copy on duty replaces it", async () => {
+    const home = homeOf();
+    const wrap = readFileSync(resolve(PLUGIN_SOURCE_ROOT, 'responsibilities/evening-wrap.md'), 'utf8');
+    write(home, 'extensions/responsibilities/acme-wrap.md', wrap.replace('status: proposed', 'status: pilot\nreplaces: evening-wrap'));
+    const view = await inHome(home, async () => (await import('./tick')).viewNow(new Date()));
+    const listed = Object.values(view.jobs).flatMap((jobs) => jobs.map(({ name }) => name));
+    expect(listed).toContain('acme-wrap');
+    expect(listed).not.toContain('evening-wrap');
+  }, 60_000);
+
   test('after the runner tab lets its lock go, the status verb, the dashboard and the saved view judge health alike', async () => {
     const home = homeOf();
     write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(minutesAgo(0)));

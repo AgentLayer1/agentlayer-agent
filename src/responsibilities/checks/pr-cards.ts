@@ -1,6 +1,6 @@
 import { FOLDERS } from '@/config';
 import { configuredRepoSlugs } from '@/github/reads';
-import { sweepRepo, type ReviewState, type Sweep, type SweepPr } from '@/github/sweep';
+import { sweepRepo, type Owed, type ReviewState, type Sweep, type SweepPr } from '@/github/sweep';
 import { LIMITS, type ProposalInput } from '@/proposals/rules';
 import { pluginName } from '@/shared/naming';
 import { countOf } from '@/shared/utils';
@@ -40,11 +40,7 @@ interface Lane {
   readonly note: (owed: readonly number[], read: number) => string;
 }
 
-const newestOwed = (pr: SweepPr): string =>
-  pr.owed
-    .map(({ at }) => at)
-    .sort()
-    .at(-1) ?? '';
+const newestOwed = (pr: SweepPr): Owed | undefined => [...pr.owed].sort((left, right) => left.at.localeCompare(right.at)).at(-1);
 
 const list = (owed: readonly number[]): string => owed.map((number) => `#${number}`).join(', ');
 
@@ -56,8 +52,10 @@ const REVIEW_REASON: Partial<Record<ReviewState, string>> = {
 const REVIEWS: Lane = {
   prefix: 'review',
   mine: false,
-  owes: (pr) =>
-    REVIEW_REASON[pr.review] ?? (pr.review !== 'pending' && pr.owed.length > 0 ? `${pr.author} answered you` : null),
+  owes: (pr) => {
+    const newest = newestOwed(pr);
+    return REVIEW_REASON[pr.review] ?? (pr.review !== 'pending' && newest ? `${newest.who} wrote to you` : null);
+  },
   text: (repo, pr, reason) => ({
     title: `Review #${pr.number}: ${pr.title}`,
     trigger: `${reason} · by ${pr.author}`,
@@ -65,7 +63,7 @@ const REVIEWS: Lane = {
     reach: 'Reviews it in a worktree and drafts your pending review on GitHub; submits nothing.',
     prompt: `/${pluginName()}:engineer review ${pr.number} --repo ${repo} --draft`
   }),
-  moment: (pr) => `${pr.headOid.slice(0, 7)}:${newestOwed(pr)}`,
+  moment: (pr) => `${pr.headOid.slice(0, 7)}:${newestOwed(pr)?.at ?? ''}`,
   note: (owed, read) =>
     owed.length
       ? `${countOf(owed.length, 'pull request')} to review: ${list(owed)}`
@@ -75,16 +73,16 @@ const REVIEWS: Lane = {
 const REPLIES: Lane = {
   prefix: 'replies',
   mine: true,
-  owes: (pr) => (pr.owed.length ? `${countOf(pr.owed.length, 'thread')} waiting on you` : null),
+  owes: (pr) => (pr.owed.length ? `${countOf(pr.owed.length, 'comment')} waiting on you` : null),
   text: (repo, pr, reason) => ({
     title: `Answer the review on #${pr.number}: ${pr.title}`,
     trigger: reason,
     detail: `Your pull request ${repo}#${pr.number} (${pr.url}) has review comments waiting on an answer.`,
     reach:
-      'Fixes what is right and commits it, and drafts every reply as your pending review; pushes and submits nothing.',
+      'Merges the base in when the branch is behind, fixes what is right and commits it, and drafts the replies GitHub can hold as your pending review (the rest as text to paste); pushes and submits nothing.',
     prompt: `/${pluginName()}:engineer replies ${pr.number} --repo ${repo} --commit --draft`
   }),
-  moment: newestOwed,
+  moment: (pr) => newestOwed(pr)?.at ?? '',
   note: (owed, read) =>
     owed.length
       ? `${countOf(owed.length, 'pull request')} of yours with comments to answer: ${list(owed)}`
@@ -149,14 +147,16 @@ const checkLane = async (lane: Lane, reads: PrReads): Promise<CheckResult> => {
   if (!read.some((repo) => repo.read)) {
     return { note: "GitHub didn't answer; is the GitHub pack set up?", post, looked: false };
   }
+  const unread = read.filter((repo) => !repo.read).map((repo) => repo.repo);
+  const note = lane.note(
+    read.flatMap((repo) => repo.owed),
+    read.reduce((sum, repo) => sum + repo.prs, 0)
+  );
   return {
-    note: lane.note(
-      read.flatMap((repo) => repo.owed),
-      read.reduce((sum, repo) => sum + repo.prs, 0)
-    ),
+    note: unread.length ? `${note}; couldn't read ${unread.join(', ')}` : note,
     post,
     looked: true,
-    unread: read.filter((repo) => !repo.read).map((repo) => repoSource(lane, repo.repo))
+    unread: unread.map((repo) => repoSource(lane, repo))
   };
 };
 

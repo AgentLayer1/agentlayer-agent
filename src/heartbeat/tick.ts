@@ -15,7 +15,7 @@ import { cachedRoots, loadAll } from '@/responsibilities/load';
 import { SHELL, type AgentDef, type Policy, type ResponsibilityState, type Run } from '@/responsibilities/rules';
 import { briefOf, feedsProposals, runnerAgentOf, type RunEvents } from '@/responsibilities/runner';
 import { loadedName, type Agreement, type Loaded } from '@/responsibilities/schema';
-import { cardsOf } from '@/responsibilities/status';
+import { cardsOf, withoutReplaced } from '@/responsibilities/status';
 import { summaryWrittenAt, tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
 import { recentSessions } from '@/sessions/recent';
 import { agentDisplayName } from '@/shared/agent-name';
@@ -524,7 +524,7 @@ export const viewNow = async (now: Date, known?: TickKnown): Promise<HeartbeatVi
   return buildView({
     tickedAt: known?.tickedAt ?? saved?.tickedAt ?? '',
     book,
-    cards: cardsOf(loaded, now, book),
+    cards: withoutReplaced(cardsOf(loaded, now, book)),
     runner: known ? known.runner : (saved?.runner ?? null),
     needsRunner: (job) => !kindOf(byName.get(job) ?? {}).postsCard,
     day: dayIn(now, TIMEZONE),

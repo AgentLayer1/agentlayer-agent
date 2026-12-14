@@ -5,6 +5,7 @@ status: proposed
 handler: check
 schedule: every 3h
 schedule-text: Every three hours
+runs-per-day: 8
 done-when: Each of the operator's open pull requests passes CI, or its card is on the deck.
 engage: on-change
 ---

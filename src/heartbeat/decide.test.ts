@@ -449,6 +449,16 @@ describe('the runner and lost runs', () => {
     expect(late.effects.some((item) => item.kind === 'result')).toBe(true);
   });
 
+  test('a run no agent took yet, of a job an update made code, is interrupted unstarted; one its agent already runs goes on', () => {
+    const madeCode = { ...JOB, handler: 'check' as const };
+    const ended = (run: Run) =>
+      decide(input({ agreements: [madeCode], book: bookWith({ 'my-prs': { run } }, { wokeAt: at(-1) }), seen: { ...SEEN, agents: ['agent-my-prs'] } }));
+    const unstarted = jobOf(ended(runOf('my-prs', { agentId: undefined })).book, 'my-prs');
+    expect(unstarted).toMatchObject({ lastOutcome: 'interrupted', lastLine: 'interrupted: its job changed before the run started' });
+    expect(unstarted.run?.kind, 'the stored brief is gone').not.toBe('agent');
+    expect(jobOf(ended(runOf('my-prs')).book, 'my-prs').run?.id).toBe('my-prs-run');
+  });
+
   test("an agent's answer that reads like an interruption is still its own failure, and an interruption counts no run", () => {
     const book = bookWith({ 'my-prs': { run: runOf('my-prs') } }, { wokeAt: at(-1) });
     const posing = decide(input({ agreements: [JOB], book, seen: { ...SEEN, ended: [{ agentId: 'agent-my-prs', reason: 'answer', answer: LOST.runner }] } }));

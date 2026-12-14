@@ -31,6 +31,7 @@ interface CommentNode {
 interface ReviewNode extends CommentNode {
   state: string;
   submittedAt: string | null;
+  commit?: { oid: string } | null;
 }
 
 interface LastComment extends CommentNode {
@@ -249,10 +250,11 @@ const conversationOwed = (pr: PrNode, login: string, mine: boolean, since: strin
 };
 
 // A draft isn't ready for review: nothing is owed on it, a request or a push included, until it leaves draft. With
-// `everyTeammate`, a teammate's PR is owed until the operator has reviewed it, whether or not it requests them.
+// `everyTeammate`, a teammate's PR is owed until the operator has reviewed it, whether or not it requests them. A pending
+// review left on an older head covers nothing: the branch moved under it, so the PR is judged as if it weren't there.
 const reviewState = (pr: PrNode, login: string, everyTeammate: boolean): ReviewState => {
   const mineReviews = pr.reviews.nodes.filter((review) => same(review.author, login));
-  if (mineReviews.some((review) => review.state === 'PENDING')) {
+  if (mineReviews.some((review) => review.state === 'PENDING' && (review.commit?.oid ?? pr.headRefOid) === pr.headRefOid)) {
     return 'pending';
   }
   if (pr.isDraft) {
@@ -399,7 +401,7 @@ const PR_SEARCH = searchDocument(`... on PullRequest {
   reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } } } }
   commits(last: 1) { nodes { commit { committedDate } } }
   comments(last: 60) { pageInfo { hasPreviousPage } nodes ${COMMENT} }
-  reviews(last: 60) { pageInfo { hasPreviousPage } nodes { author ${ACTOR} state body submittedAt createdAt url } }
+  reviews(last: 60) { pageInfo { hasPreviousPage } nodes { author ${ACTOR} state body submittedAt createdAt url commit { oid } } }
   reviewThreads(first: 80) {
     pageInfo { hasNextPage }
     nodes {

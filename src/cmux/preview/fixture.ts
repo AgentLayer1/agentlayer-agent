@@ -281,9 +281,9 @@ const duty = (name: string, fields: Fields, state: Partial<ResponsibilityState>,
 
 export const NOVA_RESPONSIBILITIES: ResponsibilityCard[] = [
   duty(
-    'pr-reviews',
-    { title: 'Review my teammates’ PRs', status: 'pilot', 'schedule-text': 'Every three hours' },
-    { state: 'waiting', waitingOn: 'CI on acme/app #214 before the review', waitingSince: '2026-11-10T01:20:00Z', lastRunAt: '2026-11-10T01:20:00Z' },
+    'support-queue',
+    { title: 'Keep the support queue moving', status: 'pilot', 'schedule-text': 'Every three hours' },
+    { state: 'waiting', waitingOn: 'a reply from acme on ticket 214', waitingSince: '2026-11-10T01:20:00Z', lastRunAt: '2026-11-10T01:20:00Z' },
     '2026-11-10T04:20:00Z'
   ),
   duty(
@@ -291,7 +291,7 @@ export const NOVA_RESPONSIBILITIES: ResponsibilityCard[] = [
     { title: 'Keep the tasks moving', status: 'active', handler: 'tasks', schedule: 'heartbeat', 'schedule-text': "Every 55 minutes (the heartbeat's interval) while you're around" },
     { lastRunAt: '2026-11-10T00:05:00Z', lastLine: 'Proposed 2: Ship the exporter fix; Close the load test', history: [{ at: '2026-11-10T00:05:00Z', outcome: 'changed', line: 'Proposed 2' }] }
   ),
-  duty('pr-replies', { title: 'Answer reviews on my PRs', status: 'paused' }, {}),
+  duty('changelog', { title: 'Keep the changelog current', status: 'paused' }, {}),
   duty('release-notes', { title: 'Draft the release notes', status: 'proposed' }, {})
 ];
 

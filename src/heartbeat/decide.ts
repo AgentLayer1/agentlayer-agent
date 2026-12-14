@@ -53,7 +53,8 @@ export const LOST = {
   agent: 'error: its agent is gone; the run was lost',
   unattached: 'error: no agent took the run within 5 minutes',
   timedOut: 'error: timed out',
-  card: 'error: its card was never posted'
+  card: 'error: its card was never posted',
+  redefined: 'error: its job changed before the run started'
 } as const;
 
 const OFF_LINE = 'error: the heartbeat was turned off';
@@ -61,7 +62,7 @@ const OFF_LINE = 'error: the heartbeat was turned off';
 // The ends that are no fault of the job: the heartbeat turned off, or its runner gone, mid-run. Read from why the run
 // ended, never from its text, so no agent's answer can pass for one.
 const isInterruption = (reason: string, line: string): boolean =>
-  reason === END_REASON.off || (reason === END_REASON.lost && line === LOST.runner);
+  reason === END_REASON.off || (reason === END_REASON.lost && (line === LOST.runner || line === LOST.redefined));
 
 /** The runner as `live/heartbeat/runner.json` records it: live while its beat is fresh. */
 export interface RunnerSeen {
@@ -463,7 +464,11 @@ const dueAt = (ctx: Ctx, agreement: Agreement, state: ResponsibilityState): numb
 
 const settlingIn = (book: JobBook, ctx: Ctx): boolean => book.settleUntil !== undefined && ms(book.settleUntil) > ctx.nowMs;
 
-const lostLine = (ctx: Ctx, settling: boolean, { kind, runner, agentId, startedAt, deadlineAt }: Run): string | null => {
+const lostLine = (ctx: Ctx, settling: boolean, { job, kind, runner, agentId, startedAt, deadlineAt }: Run): string | null => {
+  // A run no agent has taken yet never starts on a brief its job no longer gives, as after an update made it code.
+  if (agentId === undefined && kindOfJob(ctx, job).kind !== kind) {
+    return LOST.redefined;
+  }
   // A card's claim is the tick's own, handed to no runner: only the clock ends it.
   if (KINDS[kind].postsCard) {
     return ctx.nowMs - ms(startedAt) > UNATTACHED_MS ? LOST.card : null;
