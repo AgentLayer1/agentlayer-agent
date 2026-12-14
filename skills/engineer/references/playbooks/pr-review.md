@@ -94,6 +94,39 @@ Stacked PRs are reviewed as one solution from the edge (foundation Step 0), so t
 
 **Where the operator left off.** Once they have started pasting into a GitHub review, or ask which comments are pending or posted, fetch `github_pr_comments`, save it as it is, and run `sync` then `write` ([PR report](../pr/report.md) → Writing it, step 6). Answer from the counts it prints, and name any finding marked stale: its pasted text is older than the page.
 
-**Reply:** in chat, after the report is saved: the banner, the verdict line, the top three items with anchors, the probe line (`Probes: <n> hold · <n> fail · <n> not run on the head`), the checks that did not run, the worktree line (`removed <path>` or `kept <path> (<reason>)`), the page path, and what was drafted on GitHub with the link to read and submit it (foundation → Drafting on GitHub, step 5), or the PR's link when nothing was. Nothing else. Do not repeat the report.
+**Reply:** in chat, after the report is saved, in exactly this shape. The operator acts on it from the terminal without opening the page, so it reads at a glance: the verdict and the link first, one short line per item, the detail left to the page. Nothing else, and the report is not repeated.
+
+```
+<banner>
+
+### <verdict badge> · PR #<n> (<author>): <the PR's title>
+<the PR's url>
+
+<the report's summary, at most two sentences>
+
+**Must fix**
+1. 🔴 **<what goes wrong, ten words at most>** · `<path>:<line>`
+   <one line, 25 words at most: who or what it hits, with a real number>
+2. 🟠 **…** · `<path>:<line>`
+   …
+
+**Also** <n> questions · <n> nits · <n> already raised
+**Since <date>** <n> fixed · <n> still open · <n> moved
+
+**Summary comment**
+> <the summaryComment>
+
+**Checks** probes <n> hold · <n> fail · <n> not run · CI <✅ green | ❌ red | ⏳ running> at `<short sha>` · <each local gate that did not run, with its reason in eight words at most>
+
+**Next** <the one action> → <link>
+📄 <page path> · worktree <removed | kept (<reason>)>
+```
+
+- **The verdict badge** is the button the operator presses on GitHub: `approve` → `✅ Approve`; `approve-with-fixes` → `✅ Approve with comments`; `needs-discussion` → `💬 Comment, hold the merge`; `changes-requested` → `🔴 Request changes`; `do-not-merge` → `⛔ Request changes, do not merge`.
+- **The items** are the top three in the page's order, each marked by severity: 🔴 blocker, 🟠 fix-before-merge, ❓ question, ⚪ nit. The heading is **Must fix** when any blocker or fix-before-merge stands, **Worth asking** otherwise, and the section is left out when there is nothing. The second line is the consequence, never the evidence: the evidence is on the page. On a re-review, an item still open from the last one ends `(still open)`. In a stack, the items sit under a `PR #<layer>` line each.
+- **Also** counts what the page holds beyond those three; **Since** appears only on a re-review, from `sinceReview`. A zero count is left out, and so is a line with nothing in it.
+- **The summary comment** is quoted as it goes on GitHub. When it is the long overview (a stack, an architecture section), only its first line is quoted, followed by `(full overview on the page)`. With no summary comment, the section is left out.
+- **Checks** is one line. When the operator can run a missing gate themselves, its command follows in its own code block, never inline in the sentence.
+- **Next** is one line: drafted on GitHub, `Submit the pending review as <the badge's action> (<n> comments · <n> replies · summary)` with `<url>/files` (foundation → Drafting on GitHub, step 5), plus any `skipped` line and the paste text with no pending form; not drafted, `Paste from the page, then submit as <the badge's action>` with the PR's link.
 
 Then the closing question ([foundation](../pr/foundation.md) → Ending), with these options: **Draft the review on GitHub** as a pending review (as `--draft`) · Nothing, I'll paste.
