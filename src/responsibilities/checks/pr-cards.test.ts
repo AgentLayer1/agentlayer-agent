@@ -31,6 +31,7 @@ const pr = (number: number, fields: Partial<SweepPr> = {}): SweepPr => ({
   issues: [],
   review: 'none',
   owed: [],
+  spokeAt: '',
   drafted: 0,
   failingChecks: [],
   ...fields
@@ -104,6 +105,24 @@ describe('the PR review check', () => {
     expect(waiting(settle(started.ledger, await checkPrReviews(at('9999999abc'))))).toEqual(['review:acme/web#12@9999999:']);
   });
 
+  test('only what a teammate said since the operator last spoke raises a card, and a review owed is keyed by its push', async () => {
+    const reviewed = (spokeAt: string, fields: Partial<SweepPr> = {}) =>
+      readsOf({
+        repos: async () => ['acme/web'],
+        sweep: async (repo) =>
+          sweepOf(repo, [pr(16, { owed: [owedAt('2026-11-16T15:30:00Z'), owedAt('2026-11-26T13:00:00Z')], spokeAt, ...fields })])
+      });
+    const sources = async (reads: PrReads) => (await checkPrReviews(reads)).post.map(({ source }) => source);
+
+    expect(await sources(reviewed('2026-11-30T14:00:00Z')), 'approved after both comments').toEqual([]);
+    expect(await sources(reviewed('2026-11-20T09:00:00Z')), 'one comment came after').toEqual([
+      'review:acme/web#16@abcdef1:2026-11-26T13:00:00Z'
+    ]);
+    expect(await sources(reviewed('', { review: 're-review' })), 'a push owes the review, whatever the threads say').toEqual([
+      'review:acme/web#16@abcdef1:'
+    ]);
+  });
+
   test('a repo GitHub did not answer keeps its cards waiting; the others settle', async () => {
     const found = await checkPrReviews(
       readsOf({
@@ -136,6 +155,17 @@ describe('the PR replies check', () => {
       trigger: '2 comments waiting on you'
     });
     expect(found.note).toBe('1 pull request of yours with comments to answer: #20');
+  });
+
+  test('answering the newest comment leaves no card for older ones the operator spoke after', async () => {
+    const found = await checkPrReplies(
+      readsOf({
+        repos: async () => ['acme/web'],
+        sweep: async (repo) =>
+          sweepOf(repo, [pr(20, { mine: true, author: 'ada', owed: [owedAt('2026-12-14T08:00:00Z')], spokeAt: '2026-12-14T09:45:00Z' })])
+      })
+    );
+    expect(found.post).toEqual([]);
   });
 
   test('each check reads only the pull requests it needs, and only CI reads their checks', async () => {

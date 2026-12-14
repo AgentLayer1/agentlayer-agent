@@ -115,6 +115,8 @@ export interface SweepPr {
   issues: number[];
   review: ReviewState;
   owed: Owed[];
+  /** When the operator last spoke on the PR (a review, a pending one included, or a comment); '' when they never did. */
+  spokeAt: string;
   /** Threads whose last word is the operator's reply still sitting in their pending review: answered, not yet sent. */
   drafted: number;
   /** On the operator's own PR, the checks failing on its head commit; empty when none fail, null when they couldn't be read. */
@@ -275,6 +277,15 @@ const reviewState = (pr: PrNode, login: string, everyTeammate: boolean): ReviewS
     : 'none';
 };
 
+// A reply in a thread is part of a review, so reviews and conversation comments hold every word the operator said.
+const spokeAt = (pr: PrNode, login: string): string =>
+  latest([
+    ...pr.reviews.nodes
+      .filter((review) => same(review.author, login))
+      .map((review) => review.submittedAt ?? review.createdAt),
+    ...pr.comments.nodes.filter((comment) => same(comment.author, login)).map((comment) => comment.createdAt)
+  ]);
+
 const referencedIssues = (pr: PrNode): number[] =>
   [
     ...new Set([
@@ -302,6 +313,7 @@ const classifyPr = (node: PrNode, login: string, since: string | null, everyTeam
     issues: referencedIssues(node),
     review: mine ? 'none' : reviewState(node, login, everyTeammate),
     owed: [...threadOwed(node, login, mine, since), ...conversationOwed(node, login, mine, since)],
+    spokeAt: spokeAt(node, login),
     drafted: draftedThreads(node, login),
     failingChecks: []
   };

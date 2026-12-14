@@ -47,8 +47,12 @@ interface Lane extends SweepScope {
   readonly note: (owed: readonly number[], read: number) => string;
 }
 
-const newestOwed = (pr: SweepPr): Owed | undefined =>
-  pr.owed.reduce<Owed | undefined>((newest, item) => (newest && newest.at >= item.at ? newest : item), undefined);
+// Said since the operator last spoke on the PR. What they answered around or chose to leave raises no card, so answering
+// one thread never re-keys a card on the older ones still open.
+const newestUnheard = (pr: SweepPr): Owed | undefined =>
+  pr.owed
+    .filter((item) => item.at > pr.spokeAt)
+    .reduce<Owed | undefined>((newest, item) => (newest && newest.at >= item.at ? newest : item), undefined);
 
 const headOf = (pr: SweepPr): string => pr.headOid.slice(0, 7);
 
@@ -65,7 +69,7 @@ const REVIEWS: Lane = {
   checks: false,
   estimate: '45m',
   owes: (pr) => {
-    const newest = newestOwed(pr);
+    const newest = newestUnheard(pr);
     return REVIEW_REASON[pr.review] ?? (pr.review !== 'pending' && newest ? `${newest.who} wrote to you` : null);
   },
   text: (repo, pr, reason) => ({
@@ -75,7 +79,8 @@ const REVIEWS: Lane = {
     reach: 'Reviews it in a worktree and drafts your pending review on GitHub; submits nothing.',
     prompt: `/${pluginName()}:engineer review ${pr.number} --repo ${repo} --draft`
   }),
-  moment: (pr) => `${headOf(pr)}:${newestOwed(pr)?.at ?? ''}`,
+  // A review owed answers the threads too, so only a push re-keys it.
+  moment: (pr) => `${headOf(pr)}:${REVIEW_REASON[pr.review] ? '' : (newestUnheard(pr)?.at ?? '')}`,
   note: (owed, read) =>
     owed.length
       ? `${countOf(owed.length, 'pull request')} to review: ${list(owed)}`
@@ -87,7 +92,7 @@ const REPLIES: Lane = {
   mine: true,
   checks: false,
   estimate: '45m',
-  owes: (pr) => (pr.owed.length ? `${countOf(pr.owed.length, 'comment')} waiting on you` : null),
+  owes: (pr) => (newestUnheard(pr) ? `${countOf(pr.owed.length, 'comment')} waiting on you` : null),
   text: (repo, pr, reason) => ({
     title: `Answer the review on #${pr.number}: ${pr.title}`,
     trigger: reason,
@@ -96,7 +101,7 @@ const REPLIES: Lane = {
       'Merges the base in when the branch is behind, fixes what is right and commits it, drafts the replies GitHub can hold as your pending review (the rest as text to paste), and corrects the PR description when the fixes made it untrue; pushes and submits nothing.',
     prompt: `/${pluginName()}:engineer replies ${pr.number} --repo ${repo} --commit --draft --describe`
   }),
-  moment: (pr) => newestOwed(pr)?.at ?? '',
+  moment: (pr) => newestUnheard(pr)?.at ?? '',
   note: (owed, read) =>
     owed.length
       ? `${countOf(owed.length, 'pull request')} of yours with comments to answer: ${list(owed)}`

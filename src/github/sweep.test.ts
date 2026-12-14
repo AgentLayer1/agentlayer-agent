@@ -236,6 +236,20 @@ describe('review state', () => {
   test('my own PR never owes a review', () => {
     expect(run([pr({ reviewRequests: { nodes: [{ requestedReviewer: user(ME) }] } })]).prs[0]?.review).toBe('none');
   });
+
+  test('I last spoke at my newest review, pending included, or comment, and never when I said nothing', () => {
+    const spoke = (fields: Partial<PrNode>) => run([theirs(fields)]).prs[0]?.spokeAt;
+    expect(spoke({})).toBe('');
+    expect(
+      spoke({
+        reviews: { nodes: [review(ME, 'APPROVED', '2026-10-15T00:00:00Z'), review('bob', 'COMMENTED', '2026-10-25T00:00:00Z')] },
+        comments: { nodes: [comment(ME, '2026-10-12T00:00:00Z')] }
+      })
+    ).toBe('2026-10-15T00:00:00Z');
+    expect(spoke({ reviews: { nodes: [{ ...review(ME, 'PENDING', null), createdAt: '2026-10-20T00:00:00Z' }] } })).toBe(
+      '2026-10-20T00:00:00Z'
+    );
+  });
 });
 
 describe('issues and linking', () => {
