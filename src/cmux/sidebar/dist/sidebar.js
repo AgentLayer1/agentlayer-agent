@@ -156,6 +156,7 @@ var searchField = (placeholder, onEdit) => HStack([
   ]).paddingHorizontal(9).paddingVertical(6).background("#7f7f7f24").cornerRadius(8).frame({ maxWidth: "infinity" })
 ]);
 var lookOf = (section) => typeof section === "string" ? SECTIONS[section] : section;
+var chevron = (open) => Image(() => open() ? "chevron.down" : "chevron.right").font(9).weight("semibold").color("tertiary");
 var sectionHeader = (section, count, folded, onTap, pinned = false) => {
   const { label, color, icon } = lookOf(section);
   const row = HStack({ spacing: 5 }, [
@@ -164,7 +165,7 @@ var sectionHeader = (section, count, folded, onTap, pinned = false) => {
     Text(() => String(count())).font(10).monospaced().color("tertiary"),
     Spacer(),
     ...pinned ? [] : [
-      ForEach({ items: () => count() > 0 ? ["chevron"] : [], key: (name) => name }, () => Image(() => folded() ? "chevron.right" : "chevron.down").font(9).weight("semibold").color("tertiary"))
+      ForEach({ items: () => count() > 0 ? ["chevron"] : [], key: (name) => name }, () => chevron(() => !folded()))
     ]
   ]).paddingLeading(7).paddingTrailing(10).paddingTop(10).paddingBottom(2).frame({ maxWidth: "infinity" });
   return pinned ? row : row.cursor("pointer").onTap(() => {
@@ -212,7 +213,7 @@ var sectionCard = (card, color, expanded, onToggle) => VStack({ spacing: 4, alig
       Text(() => card().title).font(13).weight("semibold").lineLimit(2).truncation("tail"),
       Spacer({ minLength: 4 }),
       Text(() => card().span ?? "").font(10).monospaced().color("tertiary").fixedSize().paddingTop(2),
-      when(() => Boolean(card().body), () => Image(() => expanded() ? "chevron.down" : "chevron.right").font(9).weight("semibold").color("tertiary").paddingTop(3))
+      when(() => Boolean(card().body), () => chevron(expanded).paddingTop(3))
     ]),
     HStack({ spacing: 4 }, [
       ForEach({
@@ -579,8 +580,8 @@ var groupTitle = (title, count) => HStack({ spacing: 4 }, [
   Text(() => String(countOf(count))).font(10).monospaced().color("quaternary"),
   Spacer({ minLength: 0 })
 ]).paddingHorizontal(4);
-var chevron = (expanded) => Image(() => expanded() ? "chevron.down" : "chevron.right").font(9).weight("semibold").color("tertiary");
-var foldTitle = (title, count, expanded, setExpanded) => HStack({ spacing: 4 }, [groupTitle(title, count), chevron(expanded)]).paddingTrailing(4).cursor("pointer").onTap(() => setExpanded(!expanded()));
+var chevron2 = (expanded) => Image(() => expanded() ? "chevron.down" : "chevron.right").font(9).weight("semibold").color("tertiary");
+var foldTitle = (title, count, expanded, setExpanded) => HStack({ spacing: 4 }, [groupTitle(title, count), chevron2(expanded)]).paddingTrailing(4).cursor("pointer").onTap(() => setExpanded(!expanded()));
 var TITLE_OPACITY = 0.85;
 var nowMs = computed(() => {
   const clock = data.clock();
@@ -623,7 +624,7 @@ var foldCard = ({ title, count, icon, color, expanded, setExpanded }, content) =
   Image(icon).font(11).color(color),
   Text(() => textOf(title)).font(12).weight("semibold").lineLimit(1).truncation("tail").frame({ maxWidth: "infinity", alignment: "leading" }),
   Text(() => String(countOf(count))).font(10).weight("medium").monospaced().color("secondary"),
-  chevron(expanded)
+  chevron2(expanded)
 ]), expanded, setExpanded, content);
 var ACCENT = "#0A84FF";
 var GREEN = "#1F9D44";
@@ -1097,7 +1098,7 @@ var card2 = ({ entry, item }) => {
         ...item.file ? [cardIcon("doc.text", "Open its file", () => cmux("file.open", { path: item.file ?? "" }))] : [],
         cardIcon("gearshape", `Change it with ${entry.name}`, talkItThrough(entry, item, ""))
       ]).fixedSize(),
-      chevron(open).padding(2).cursor("pointer").help(() => open() ? "Fold it" : "Open it").onTap(toggle)
+      chevron2(open).padding(2).cursor("pointer").help(() => open() ? "Fold it" : "Open it").onTap(toggle)
     ]),
     VStack({ spacing: 5, alignment: "leading" }, [
       Text(item.title).font(12).weight("semibold"),
@@ -1365,7 +1366,7 @@ var tasksCard = (entry, listed) => {
       ...count(total("active"), "active"),
       ...count(total("blocked"), "blocked"),
       ...count(total("open"), "open"),
-      chevron(expanded)
+      chevron2(expanded)
     ]),
     progressBar(fraction(total("done"), total("active") + total("blocked") + total("open")), ACCENT),
     ...summary ? [when2(() => !expanded(), () => summaryLine(summary))] : [],
@@ -1399,7 +1400,7 @@ var projectCard = (entry, project, tasks) => {
       ...count(project.open, "open"),
       ...links.length ? [Image("pin.fill").font(8).color("tertiary").help(`${links.length} pinned`)] : [],
       ...projectFolderButton(project.slug, project.folder),
-      chevron(expanded)
+      chevron2(expanded)
     ]),
     progressBar(fraction(project.done, project.active + project.blocked + project.open), color),
     ForEach({ items: () => next && !expanded() ? [next] : [], key: (task) => task.id }, (task) => HStack({ spacing: 5 }, [
