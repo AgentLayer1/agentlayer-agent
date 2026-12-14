@@ -6,7 +6,18 @@ import { nextDue } from '@/responsibilities/schedule';
 import { cardOf, sortCards, type ResponsibilityCard } from '@/responsibilities/view';
 import { todayDate } from '@/shared/date';
 import { env } from '@/shared/env';
-import { GROUP } from '../../mods/shared/lanes';
+import { GROUP, STANDING_OF } from '../../mods/shared/lanes';
+
+/**
+ * The jobs whose work the heartbeat has taken on: each one on duty or stuck on the operator, and each shipped job that a
+ * home copy on duty names in its `replaces` setting. Sync leaves these to the heartbeat rather than asking a second time.
+ */
+export const jobsOnDuty = (cards: readonly ResponsibilityCard[]): ReadonlySet<string> =>
+  new Set(
+    cards
+      .filter((card) => STANDING_OF[card.group] !== 'off' && card.group !== GROUP.invalid)
+      .flatMap((card) => [card.name, ...[card.settings.replaces ?? []].flat().map(String)])
+  );
 
 /** Every responsibility's card, merged across its layers and joined with its state: the one read every surface uses. */
 export const gatherCards = (roots: Roots, now: Date = new Date(), book: JobBook = readBook()): ResponsibilityCard[] =>

@@ -47,6 +47,7 @@ export const PHASES: readonly Phase[] = [
   }),
   phase('briefing', {
     tools: ['attention_write', 'web_search', 'WebSearch'],
+    scripts: ['on-duty.ts'],
     reports: [{ category: 'briefings' }]
   }),
   phase('radar', { skills: ['attention'], reports: [{ category: 'radar' }] }),

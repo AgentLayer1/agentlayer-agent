@@ -22,6 +22,7 @@ Optional first arg selects a briefing to chain after sync completes, or `brain` 
   - **No morning brief today and it's 3am–9pm** → **morning** (catch-up — even at 5pm).
   - **Morning already ran, or it's 9pm–3am** → **evening** (past 9pm the day is closing; a morning brief would be theater).
   - (`date +%H` if today's time isn't already in context.) State which briefing was auto-selected — and why, if it's a catch-up morning — in the output header.
+  - **The heartbeat's briefings come first.** Before picking, run `bun "<plugin root>/skills/sync/scripts/on-duty.ts"`: it prints the jobs the heartbeat has taken on, a home copy under its own name included. A briefing whose job is listed (`morning-brief` for morning, `evening-wrap` for evening) is the heartbeat's to write on its schedule, so the pick skips it, and with nothing left sync chains no briefing and the header says the heartbeat writes it. A briefing named as the first arg still runs.
 
 The briefing reads the post-sync state, so it's strictly better than running the briefing standalone against stale data. Output gets a second block appended (see [Output](references/playbooks/output.md)).
 

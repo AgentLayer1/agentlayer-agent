@@ -82,7 +82,7 @@ const shippedProblem = (name: string, files: readonly LayerFile[], change: Chang
   const shipped = files.some((file) => file.kind !== LAYER.home);
   const touched = [...Object.keys(change.set ?? {}).filter((key) => WHAT_IT_DOES.includes(key)), ...(change.body !== undefined ? ['its instructions'] : [])];
   return shipped && touched.length > 0
-    ? `${name} ships with a plugin, so ${touched.join(', ')} stay the plugin's: copy it under a new name with what should change, and pause ${name}. Its schedule, status, settings, commands and grants change here.`
+    ? `${name} ships with a plugin, so ${touched.join(', ')} stay the plugin's: copy it under a new name with what should change and \`replaces: ${name}\`, and pause ${name}. Its schedule, status, settings, commands and grants change here.`
     : null;
 };
 
