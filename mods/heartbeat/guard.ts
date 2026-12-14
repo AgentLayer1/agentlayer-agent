@@ -20,7 +20,7 @@ const LOCK_LOST = "This tab no longer holds the heartbeat's runner lock, so the 
 const TIMED_OUT = 'This responsibility run is past its deadline, so it has timed out.';
 const WRITE_OUTSIDE = 'A responsibility writes only to its reports and scratch folders and the worktrees it made, never into a .git folder.';
 const COMMAND_REFUSED =
-  'A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git, and never pushes, merges, resets or rebases. A granted commit is `git -C <its worktree> -c core.hooksPath=/dev/null commit …`, so the repo\'s hooks don\'t run.';
+  'A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus read-only git, and never pushes, resets or rebases. A granted commit is `git -C <its worktree> -c core.hooksPath=/dev/null commit …`, so the repo\'s hooks don\'t run, and the same grant\'s one merge is `git -C <its worktree> -c core.hooksPath=/dev/null merge --no-edit origin/<base>` (or `git -C <its worktree> merge --abort`).';
 const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
 const NOT_OWN_WORKTREE = 'A responsibility removes only the worktrees it made.';
 const NOT_OWN_NAME = 'A responsibility proposes under its own name.';
