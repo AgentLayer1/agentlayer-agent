@@ -1253,6 +1253,14 @@ describe('the guard', () => {
     expect(trail[0]).toMatchObject({ run: RUN_AGENT, agents: expect.arrayContaining([expect.objectContaining({ id: 'verifier', status: 'running' })]) });
   });
 
+  test('a run that gives its closing line is done, though an agent it started still works', async ($, on) => {
+    const { host } = await runner($, on);
+    host.agents.push({ id: 'stray', description: 'stray', type: 'general-purpose', status: 'running', parentId: RUN_AGENT });
+    await ended($, 'Drafted the review.\nchanged: review drafted on #214', RUN_AGENT);
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.flatMap((seen) => seen.ended).map((end) => end.answer)).toEqual(['Drafted the review.\nchanged: review drafted on #214']);
+  });
+
   test('a model is refused when it tries to start a responsibility itself', async ($, on) => {
     const { host } = heartbeatHost(on);
     await start($, host);

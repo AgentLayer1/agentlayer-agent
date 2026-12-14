@@ -87,6 +87,12 @@ export interface HealthInput {
   readonly offAt?: string;
 }
 
+/** Whether a run's answer ends on its closing line (`changed: …`), as `readOutcome` in src/responsibilities/rules.ts reads it. */
+export const endsOnOutcome = (answer: string): boolean => {
+  const last = answer.trim().split('\n').map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
+  return /^(quiet|changed|waiting|needs-you|error)\s*:\s*\S/i.test(last.replace(/^[*_`]+|[*_`]+$/g, ''));
+};
+
 /**
  * The heartbeat's health, the one rule every reader uses: off with no view (or one no tick wrote), or while the last tick
  * was the runner's before a deliberate off; stopped once its last tick is `TICK_STALE_MS` old; no runner while the last

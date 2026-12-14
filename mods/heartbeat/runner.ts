@@ -14,6 +14,7 @@ import {
   TAB_EMPTY,
   agentNameIn,
   bandText,
+  endsOnOutcome,
   clockOf,
   endedIn,
   isLive,
@@ -791,11 +792,12 @@ export function registerRunner(on: On): void {
 
   on('turn.complete', { reason: TURN_REASONS }, async ($, e, next) => {
     const runs = (await keptNow($)).tab.answer?.runs ?? [];
-    // The tick records the end at once, so the screens show it without waiting for the minute. A run that answered while
-    // its own agents still work is waiting on them; an error or an abort ends it whatever they do.
+    // The tick records the end at once, so the screens show it without waiting for the minute. A run that answered
+    // without its closing line while its own agents still work is waiting on them; one that gave its closing line is
+    // done, and an error or an abort ends it, whatever they do.
     const agentId = e.agentId;
     const isRun = agentId !== undefined && runs.some((run) => run.agentId === agentId);
-    const waits = isRun && e.reason === 'answer' && (await waitsOnOwnAgents($, agentId));
+    const waits = isRun && e.reason === 'answer' && !endsOnOutcome(e.answer ?? '') && (await waitsOnOwnAgents($, agentId));
     if (isRun && waits) {
       await noteWaiting($, agentId, e.answer ?? '').catch(() => undefined);
     } else if (isRun) {

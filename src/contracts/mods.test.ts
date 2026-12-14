@@ -14,7 +14,8 @@ import { TASK_REF } from '@/tasks/prefix';
 import { MAY_HOLD_ID, linkTaskIds } from '../../mods/tasks/link';
 import { showsInRecent } from '../../mods/sidebar/paths';
 import { MESSAGE_CHOICES as MOD_CHOICES } from '../../mods/heartbeat/beat';
-import { parseAnswer, parseEvery, parseView, RUN_KINDS } from '../../mods/heartbeat/contract';
+import { endsOnOutcome, parseAnswer, parseEvery, parseView, RUN_KINDS } from '../../mods/heartbeat/contract';
+import { readOutcome } from '@/responsibilities/rules';
 import { KINDS } from '@/responsibilities/kinds';
 import { MESSAGE_CHOICES } from '@/messages/choices';
 import { readRecentFiles } from '@/cmux/recent';
@@ -221,4 +222,19 @@ test('/heartbeat reads intervals as minutes, within 5 minutes and a day', () => 
   expect(samples.map(parseEvery).map((minutes) => (typeof minutes === 'number' ? minutes : 'refused'))).toEqual([
     15, 15, 60, 120, 90, 'refused', 'refused', 'refused'
   ]);
+});
+
+test("the runner's closing-line check reads an answer as the job's own outcome reader does", () => {
+  const answers = [
+    'Drafted it.\nchanged: review drafted on #214',
+    '**quiet: nothing owed**',
+    'needs-you: approve the draft',
+    'error: the sweep failed',
+    'Done.\n\nwaiting: CI on #214\n',
+    'Waiting on the lane agents.',
+    'changed:',
+    ''
+  ];
+  expect(answers.map(endsOnOutcome)).toEqual(answers.map((answer) => !readOutcome(answer).text.startsWith('no outcome line')));
+  expect(answers.map(endsOnOutcome), 'both ways, not all one').toEqual([true, true, true, true, true, false, false, false]);
 });
