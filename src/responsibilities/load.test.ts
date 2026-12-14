@@ -239,19 +239,14 @@ describe('a team plugin', () => {
 describe('the shipped responsibilities', () => {
   const shipped = (name: string): Roots => ({ ...rootsFor(`shipped-${name}`), builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
 
-  test.each(['pr-replies', 'pr-reviews'])('%s ships proposed and valid, and a home switches it on with grants and repos', (name) => {
+  test.each(['pr-replies', 'pr-reviews'])('%s ships proposed as a check that runs no agent, and a home switches it on', (name) => {
     const roots = shipped(name);
-    expect(loadOne(roots, name)).toMatchObject({ kind: 'valid', warnings: [], agreement: { status: 'proposed', grants: [] } });
-    file(roots.home, name, 'status: pilot\nrepos: [acme/web]\ngrants: [git-commit-in-worktree, github_review_draft]\ncommands: [pnpm test]');
-    const loaded = loadOne(roots, name);
-    expect(loaded).toMatchObject({ kind: 'valid', warnings: [] });
-    if (loaded?.kind !== 'valid') {
-      return;
-    }
-    expect(loaded.agreement.settings).toEqual({ repos: ['acme/web'] });
-    expect(loaded.agreement.grants).toEqual(['git-commit-in-worktree', 'github_review_draft']);
-    expect(loaded.agreement.instructions).toContain('--unattended');
-    // The shipped file names its script by the plugin's folder; it arrives as this plugin's real path.
-    expect(loaded.agreement.commands).toEqual(expect.arrayContaining(['pnpm test', `bun ${join(FOLDERS.ROOT, 'skills/engineer/scripts/pr-report.ts')}`]));
+    expect(loadOne(roots, name)).toMatchObject({
+      kind: 'valid',
+      warnings: [],
+      agreement: { status: 'proposed', handler: 'check', tools: [], commands: [] }
+    });
+    file(roots.home, name, 'status: pilot');
+    expect(loadOne(roots, name)).toMatchObject({ kind: 'valid', warnings: [], agreement: { status: 'pilot' } });
   });
 });

@@ -6,6 +6,8 @@ import type { Check } from './run';
  */
 export const CHECKS = {
   ci: () => import('./ci').then(({ checkCi }) => checkCi()),
+  'pr-replies': () => import('./pr-cards').then(({ checkPrReplies }) => checkPrReplies()),
+  'pr-reviews': () => import('./pr-cards').then(({ checkPrReviews }) => checkPrReviews()),
   'sync-due': () => import('./sync-due').then(({ checkSyncDue }) => checkSyncDue()),
   updates: () => import('./updates').then(({ checkUpdates }) => checkUpdates()),
   worktrees: () => import('./worktrees').then(({ checkWorktrees }) => checkWorktrees())

@@ -62,6 +62,7 @@ export interface PrNode {
   reviewDecision: string | null;
   author: Actor | null;
   headRefName: string;
+  headRefOid: string;
   baseRefName: string;
   closingIssuesReferences: { nodes: { number: number }[] };
   reviewRequests: { nodes: { requestedReviewer: Actor | null }[] };
@@ -107,6 +108,8 @@ export interface SweepPr {
   mergeable: string;
   reviewDecision: string | null;
   head: string;
+  /** The head commit, so a push is told apart from a comment. */
+  headOid: string;
   base: string;
   issues: number[];
   review: ReviewState;
@@ -292,6 +295,7 @@ const classifyPr = (node: PrNode, login: string, since: string | null, everyTeam
     mergeable: node.mergeable,
     reviewDecision: node.reviewDecision,
     head: node.headRefName,
+    headOid: node.headRefOid,
     base: node.baseRefName,
     issues: referencedIssues(node),
     review: mine ? 'none' : reviewState(node, login, everyTeammate),
@@ -389,7 +393,7 @@ query($q: String!, $first: Int!) {
 }`;
 
 const PR_SEARCH = searchDocument(`... on PullRequest {
-  number title url body isDraft mergeable reviewDecision headRefName baseRefName
+  number title url body isDraft mergeable reviewDecision headRefName headRefOid baseRefName
   author ${ACTOR}
   closingIssuesReferences(first: 10) { nodes { number } }
   reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } } } }

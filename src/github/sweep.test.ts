@@ -42,6 +42,7 @@ const pr = (overrides: Partial<PrNode> = {}): PrNode => ({
   reviewDecision: 'REVIEW_REQUIRED',
   author: user(ME),
   headRefName: 'alice/change',
+  headRefOid: 'ab12cd34ef56',
   baseRefName: 'main',
   closingIssuesReferences: { nodes: [] },
   reviewRequests: { nodes: [] },
