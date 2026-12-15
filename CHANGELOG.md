@@ -52,6 +52,41 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.4.2] - 2026-12-15
+
+The PR cards stop re-posting a pull request with nothing new on it, and reviews in a worktree get
+their build back.
+
+### Added
+- `browser_record` takes `click`, `hover`, `type`, `press` and `screenshot` steps, opens a local path
+  like `browser_screenshot`, and returns the screenshots it took. A step that matches nothing fails
+  after 10 seconds, naming the step. It runs in the server, so a page can be clicked through where a
+  sandboxed shell can't launch Chromium.
+
+### Changed
+- A PR review's chat reply ends on a fixed template: the verdict as the GitHub button to press, the
+  pull request link, the summary comment quoted, two lines for each top item, a count of the rest,
+  and the link where the review is submitted.
+- A PR run's banner says what the run did, not what its flags asked for. A gate handed to you is one
+  line ready to paste, and a corrected description names no unpushed commit.
+- Each kind of INBOX card in the cmux sidebar has its own badge colour and icon: a session's proposal
+  pink with sparkles, the tasks job's cards green with a checklist, other jobs' teal with circular
+  arrows, and a note blue. Badges read in lowercase.
+
+### Fixed
+- A PR card is raised only by a comment newer than your last review or comment on the pull request.
+  Answering the newest comment no longer re-posts the PR keyed to an older one, and a review owed for
+  a push is keyed by its head alone.
+- A responsibility whose card lane is full retires its lowest card for one that outranks it, instead
+  of stopping on needs-you. The retired card comes back once there is room.
+- `github_review_draft` adds a call's comments and replies when GitHub refuses a summary on a pending
+  review begun without one, and lists the summary in `skipped` to paste when you submit.
+- The install sandbox lets a package write the `.env` it ships under `node_modules`, so pnpm installs
+  in PR review worktrees no longer fail. The project's own `.env` stays refused.
+
+### Upgrade
+- None — code-only, no bun install or HOME changes.
+
 ## [1.4.1] - 2026-12-14
 
 The PR jobs stop acting on repos by themselves. They post a card per pull request instead, and the
