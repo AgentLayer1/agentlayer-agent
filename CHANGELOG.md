@@ -72,6 +72,9 @@ their build back.
 - Each kind of INBOX card in the cmux sidebar has its own badge colour and icon: a session's proposal
   pink with sparkles, the tasks job's cards green with a checklist, other jobs' teal with circular
   arrows, and a note blue. Badges read in lowercase.
+- The manual asks the agent to show each file as its own whole path on its own line, relative inside
+  the home, so it stays one link you can click instead of a folder and bare names or a wrapped path.
+- The manual is 28,996 bytes, up from 28,993.
 
 ### Fixed
 - A PR card is raised only by a comment newer than your last review or comment on the pull request.
@@ -85,7 +88,8 @@ their build back.
   in PR review worktrees no longer fail. The project's own `.env` stays refused.
 
 ### Upgrade
-- None — code-only, no bun install or HOME changes.
+- `template/AGENTS.md: mandatory` — the Platform section's line on showing a file asks for one whole
+  path per line, relative inside the home.
 
 ## [1.4.1] - 2026-12-14
 
