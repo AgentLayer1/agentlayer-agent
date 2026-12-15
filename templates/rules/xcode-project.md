@@ -1,6 +1,7 @@
 ---
 paths:
   - "**/*.pbxproj"
+  - "**/*.xcproj"
   - "**/*.xcconfig"
   - "**/*.entitlements"
   - "**/Info.plist"
@@ -16,15 +17,47 @@ paths:
 The project file is the most error-prone thing an agent touches. Prefer a tool call over a text
 edit everywhere below.
 
-## project.pbxproj
+## The project file
 
+An `.xcodeproj` holds one of two formats; list the folder to see which.
+
+- **`project.xcproj`**: JSON, the default for new projects since Xcode 27.2, opened by Xcode 27 and
+  later only ([spec](https://github.com/apple/xcode-project-format)). Hierarchical, with ids only
+  on targets and products: `files` is the group and folder tree, where a synchronized folder lists
+  its targets in `target-membership` and, per target, `membership-exceptions` (`exclusions`,
+  `inclusions`, and per-file `platforms`); `targets` carries each target's xcconfig per
+  configuration, `dependencies` by name, `build-phases` and `package-product-members`.
+- **`project.pbxproj`**: the old property list, a flat table of objects keyed by 24-character ids.
+
+Edit either through a tool first:
+
+- **The Xcode MCP** (`UpdateTargetBuildSetting`, `AddEntitlement`, `AddInfoPlist`, `XcodeNewTarget`).
+- **Xcode's `xcodeproj` CLI** (Xcode 27.3+, `/Applications/Xcode.app/Contents/Developer/usr/bin/xcodeproj`,
+  both formats): `target list`, `target info --target <t>`, `setting list --target <t>`, `pkg list`,
+  and writes under `setting`, `target`, `group`, `config` and `pkg`. Call it by that full path:
+  through `xcrun` it warns about the sandboxed cache. Reads work in the sandbox; writes fail there
+  ("You don't have permission to save the file", even on a copy in the temp folder), so a write
+  runs outside the sandbox or becomes a hand edit.
+
+Then by hand:
+
+- **A `project.xcproj` may be hand-edited** where no tool reaches (a line in a folder's
+  `exclusions` or `platforms`, a target dependency): only the lines the change needs, then
+  `xcprojformatter --input <path>.xcodeproj` (same folder as `xcodeproj`, runs in the sandbox) must
+  print the file back byte for byte, and the schemes the change touches must build.
 - **Never hand-edit a pbxproj.** A project full of explicit file references turns "add a file" into
   surgery on a several-hundred-KB file; one real app measured 544 explicit refs against 3
   synchronized groups.
+- **Converting to JSON is the operator's call**, in the File inspector (Project Format → JSON), as a
+  commit with nothing else in it. Before it lands, check that it carried everything: diff
+  `xcodeproj target info` and `setting list` for every target, and `pkg list`, between the old file
+  (`git archive HEAD` into a temp folder) and the new one; confirm each shared scheme's
+  `BlueprintIdentifier` is still a target `id`; then build every scheme and run the tests. Undo is
+  restoring the pbxproj and deleting the xcproj.
 - **Synchronized folders (Xcode 16+) make file adds zero-touch**: drop the file in the folder and it
   is in the target. Prefer converting a group to a folder (operator work in Xcode, cheapest on
   single-target folders first) over teaching an agent to edit refs.
-- **New targets come from a template**, via `XcodeNewTarget`, not a pbxproj edit.
+- **New targets come from a template**, via `XcodeNewTarget`, not a project-file edit.
 - **A hosted test target needs an explicit target dependency on the app** (Build Phases →
   Dependencies). `XcodeNewTarget` does not add it, and without it Xcode's dependency scan reports
   "missing a dependency on ..." for every module the app links.
@@ -39,7 +72,7 @@ edit everywhere below.
 
 ## Build settings
 
-- **Settings live in `*.xcconfig`, never inside the pbxproj.** Use `UpdateTargetBuildSetting` /
+- **Settings live in `*.xcconfig`, never inside the project file.** Use `UpdateTargetBuildSetting` /
   `GetTargetBuildSettings` to inspect and change them, and `AddEntitlement` / `AddInfoPlist` for
   those files.
 - Single-source the version in one xcconfig (`MARKETING_VERSION` + `CURRENT_PROJECT_VERSION`). A
@@ -81,8 +114,9 @@ edit everywhere below.
   its entry either: to look at one moment, add a throwaway `#Preview` with that single entry.
 - **An edit and the render that checks it never share a batch.** Sent in parallel, the render ran
   against the old source. A new file in a synchronized folder stays invisible to the headless server
-  until the workspace is closed and reopened, and a pbxproj change resets the active scheme, so
-  re-select it and check the build log's first line names it.
+  until the workspace is closed and reopened, and any write to the project file resets the active
+  scheme (either format; on Xcode 27.3 even a rewrite with identical bytes), so re-select it and
+  check the build log's first line names it.
 - **A forked session inherits its parent's workspace identifier** and drives the parent's workspace
   with it. Each session opens and passes only its own.
 - **Pick the preview's device instead of moving the run destination.** Since Xcode 27.2,
@@ -135,11 +169,15 @@ edit everywhere below.
   Print the new value's Unicode scalars (`RunCodeSnippet`) before rewriting the one assertion.
 - Before deleting an older simulator runtime, read `xcrun simctl list runtimes --json` and check
   the new runtime's `supportedDeviceTypes` cover every device on the old one. A point release can
-  split runtimes by device, and devices on a deleted runtime go with it. `xcrun simctl runtime
-  delete` only sees runtimes stored as disk images (`xcrun simctl runtime list`); one installed as a
-  macOS-managed asset (under `/System/Library/AssetsV2/com_apple_MobileAsset_*SimulatorRuntime/`)
-  answers "No runtime disk images or bundles found" and is removed from Xcode Settings → Components,
-  by the operator. Try `--dry-run` first.
+  split runtimes by device (27.2 gave the iPhone Duo its own) and the next can fold them back (27.3
+  did). Keep the runtimes for the deployment floor. `xcrun simctl runtime delete <id>` takes one id
+  per call, from `xcrun simctl runtime list -v`, which also prints each one's size; try `--dry-run`
+  first. On Xcode 27.3 it deleted runtimes stored as macOS-managed assets too (under
+  `/System/Library/AssetsV2/`); on an earlier Xcode one answered "No runtime disk images or bundles
+  found" and had to go from Xcode Settings → Components, by the operator.
+- **A deleted runtime leaves its devices behind** as "Unavailable" in `xcrun simctl list devices`,
+  each still holding its data folder (about 18 GB across 35 devices once). `xcrun simctl delete unavailable`
+  removes them; check `du -sh ~/Library/Developer/CoreSimulator/Devices` before and after.
 - Old runtimes for the deployment floor (watchOS 10 on Xcode 27.2) aren't offered by
   `xcodebuild -downloadPlatform`; the operator adds them from Xcode Settings → Components.
 - Apple's skills live in a folder per Xcode build, so a new build needs its own export (below).

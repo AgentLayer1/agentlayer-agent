@@ -18,7 +18,8 @@ there is a second one}}.
 
 ## Targets
 
-Single `{{PROJECT}}.xcodeproj`, {{N}} targets:
+Single `{{PROJECT}}.xcodeproj` ({{JSON `project.xcproj`, Xcode 27+ only | classic `project.pbxproj`}}),
+{{N}} targets, named as `xcodeproj target list` prints them:
 
 | Target | Product |
 |---|---|
@@ -37,8 +38,8 @@ All schemes are shared. The ones agents use:
 
 ## Settings & versioning
 
-All build-setting overrides live in `{{CONFIG_DIR}}/*.xcconfig`. Never edit settings inside the
-pbxproj. Version is single-sourced in `{{CONFIG_DIR}}/{{SHARED_XCCONFIG}}`:
+All build-setting overrides live in `{{CONFIG_DIR}}/*.xcconfig`. Never add settings to the project
+file. Version is single-sourced in `{{CONFIG_DIR}}/{{SHARED_XCCONFIG}}`:
 
 ```
 MARKETING_VERSION = {{X.Y.Z}}
@@ -81,7 +82,8 @@ reach {{the other platform}} · `DeviceInteractionStartWorkspaceSession` →
 hierarchy · `GetConsoleOutput` for logs · `RunAllTests`. Always `DeviceInteractionEndSession` when
 done. Beyond the loop the server edits build settings, entitlements, Info.plist and String Catalogs,
 adds targets from templates (`XcodeNewTarget`), renders SwiftUI previews and drives LLDB. Prefer all
-of these over hand-editing the pbxproj.
+of these over hand-editing the project file; the home's `xcode-project.md` rule says when a JSON
+`project.xcproj` may be edited by hand.
 
 Headless setup is one-time and sudo-gated: `sudo xcrun mcp-server enable` →
 `sudo xcrun mcp-server allow-folder {{CODE_ROOT}} --always` → approve the agent id shown by
