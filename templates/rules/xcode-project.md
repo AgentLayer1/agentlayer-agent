@@ -70,6 +70,33 @@ Then by hand:
   "not run", even after a shutdown. Before suspecting the change, run a control at HEAD and the same
   suite on another simulator.
 
+## Beyond build and test
+
+Xcode MCP tools the main loop doesn't name, measured on Xcode 27.3:
+
+- **The inner loop.** `XcodeRefreshCodeIssuesInFile` gives one file's diagnostics without a build.
+  `RunSomeTests` runs the suites a change touches (`testIdentifier` is the suite name, or
+  `Suite/test()`; `GetTestList` lists them) in seconds; the whole plan still runs before a handoff.
+- **Coverage.** `GetCodeCoverage` reads the last test run's coverage without running anything. Filter
+  with `symbols` (type or function names) or `files` (path suffixes); a `target` filter set to an
+  app target's name matched nothing. Report the coverage of the types a change touched in the
+  handoff, and treat 0% on new logic as a missing test.
+- **Localization.** `LocalizationStatus` counts strings per catalog and locale (`translation`,
+  `validation`). A `new` count is an untranslated string a user sees in the development language;
+  before a release it is 0 for every shipping language, or the string is marked don't-translate
+  (bundle names often are). `needs_review` strings need a native reader, not an agent's sign-off.
+  `LocalizationPlanner` and the `StringCatalog*` tools add and write translations; read the
+  `translation-coordinator` or `translation` skill and the locale's style guide first. A
+  translation written through `StringCatalogWriteTranslation` lands as `machine_translated`, and
+  the write moves the catalog's format version up (1.0 to 1.3 on Xcode 27.3).
+- **Field data.** `GetTopCrashIssues`, `GetCrashIssueLogs`, `GetTopFieldPerformanceIssues` and
+  `GetFieldPerformanceIssueLogs` (launches, hangs, disk writes, energy) read App Store Connect. From
+  the headless service they listed versions only up to the one before the newest, the hang and
+  launch logs failed even after the operator connected the app in Organizer, and the crash query
+  answered success with no signatures, which doesn't tell "no crashes" from "no access". Until a
+  call returns data, Organizer's Insights window is the source, and it has none for a Mac app.
+- **`XcodeMessageSend`** needs a window tab and does nothing headless.
+
 ## Build settings
 
 - **Settings live in `*.xcconfig`, never inside the project file.** Use `UpdateTargetBuildSetting` /
@@ -206,8 +233,13 @@ this home.
 |---|---|
 | SwiftUI code, layout, animation, performance | `swiftui-specialist`, `swiftui-whats-new-<year>` |
 | App Intents, Siri, Shortcuts | `app-intents-specialist`, `app-intents-whats-new-<year>` |
+| Letting Siri's model call the app's intents (tools, generable entities, a Skills bundle) | `siri-app-integration` (27.3+), then `xcrun sirimetadataanalyzer <built .app>` after each build, which prints the Siri Integration Advisor's findings |
+| Testing how Siri picks and fills the app's intents | `siri-evaluations` (27.3+: a physical device or the Mac, never a simulator) |
 | iPad, multiple windows, Stage Manager, the iPhone Duo | `app-resizability` |
+| Any text a person reads: strings, numbers, dates, right-to-left layout | `localization` (27.3+) |
 | Adding a language or translating String Catalogs | `translation-coordinator` (it hands strings to `translation`) |
+| Apple's on-device or server language models | `foundation-models-specialist` (27.3+) |
+| Touch input on a Mac (Sidecar) | `macos-touch-gestures` (27.3+) |
 | Checking UI on a simulator or device | `device-interaction` (gesture syntax incl. the Digital Crown, hitPoints, a subagent per session; `DeviceInteractionStartWorkspaceSession` names it in `skillToTrigger`) |
 | Slow screens, hangs, memory or energy | `xctrace` |
 | Migrating or modernizing tests | `modernize-tests` |
