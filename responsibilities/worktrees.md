@@ -1,5 +1,6 @@
 ---
 title: Clear out finished worktrees
+category: engineering
 owns: The operator is offered, each week, the worktrees whose work already landed and that no session is using, to remove.
 status: proposed
 handler: check

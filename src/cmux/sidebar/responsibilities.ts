@@ -1,10 +1,11 @@
+import { badge, kindFilter } from 'cmux-custom-manager/components';
 import { HEALTH, liveWords } from '../../../mods/heartbeat/contract';
 import { LANE_DETAIL, LANE_TONE, STANDING_LABEL, STANDING_OF, type Group, type Tone } from '../../../mods/shared/lanes';
 import { SCHEMA, type HeartbeatPlace, type HomeEntry, type ResponsibilityItem } from './data';
 import { goToTab, shownHealth, type ShownHealth } from './heartbeat';
 import { buttonRow, choiceButton, fact, heartbeatActions, sentAt } from './messages';
 import { openSession } from './session';
-import { ACCENT, CARD_TINT, chevron, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from './style';
+import { ACCENT, CARD_TINT, chevron, GREEN, GREY, nowMs, openCard, ORANGE, pill, PINK, PURPLE, RED, when, YELLOW } from './style';
 import { matchesQuery } from './view';
 
 // A lane's tone in the sidebar's colours, on its pill and its card.
@@ -26,6 +27,20 @@ const rank = ({ item }: Placed): number =>
   STANDING_OF[item.group] === 'needs-you' ? 0 : item.isHeartbeatJob && !item.nextDueAt ? 1 : 2;
 const byNext = (first: Placed, second: Placed): number =>
   rank(first) - rank(second) || (first.item.nextDueAt ?? '').localeCompare(second.item.nextDueAt ?? '') || first.item.title.localeCompare(second.item.title);
+
+// A job's category as a badge in the INBOX's look, so an operator can pass over the ones that aren't about their work.
+const CATEGORY_LOOK: Readonly<Record<string, { color: string; icon: string }>> = {
+  engineering: { color: PURPLE, icon: 'chevron.left.forwardslash.chevron.right' },
+  planning: { color: GREEN, icon: 'checklist' },
+  briefings: { color: YELLOW, icon: 'newspaper' },
+  brain: { color: PINK, icon: 'brain' }
+};
+const UNKNOWN_CATEGORY = { color: GREY, icon: 'tag' };
+const categoryKind = (category: string) => ({ text: category, ...(CATEGORY_LOOK[category] ?? UNKNOWN_CATEGORY) });
+const categoryBadge = (category: string) => {
+  const { color, icon } = categoryKind(category);
+  return HStack({ spacing: 0 }, [badge(() => ({ key: category, text: category, icon, fg: color, bg: `${color}26`, flexible: false })), Spacer({ minLength: 0 })]);
+};
 
 // A small icon at a card's top right, quiet until it's wanted: the pointer and its help say it taps, with no grey box.
 const cardIcon = (symbol: string, help: string, onTap: () => void) =>
@@ -162,7 +177,8 @@ const card = ({ entry, item }: Placed) => {
       ),
       ...(item.owns ? [fact('target', item.owns, 'tertiary')] : []),
       ...(item.schedule ? [fact('calendar', item.schedule, 'tertiary')] : []),
-      ...(item.lastRunAt ? [fact('clock.arrow.circlepath', `Last ran ${sentAt(item.lastRunAt)}`, 'tertiary')] : [])
+      ...(item.lastRunAt ? [fact('clock.arrow.circlepath', `Last ran ${sentAt(item.lastRunAt)}`, 'tertiary')] : []),
+      ...(item.category ? [categoryBadge(item.category)] : [])
     ])
       .frame({ maxWidth: 'infinity', alignment: 'leading' })
       .cursor('pointer')
@@ -221,6 +237,7 @@ const offCard = ({ entry, item, talk }: Placed & { talk: Talk | null }) => {
       ...(talk ? [Text(talk.words).font(11).color('secondary')] : []),
       ...(item.owns ? [fact('target', item.owns, 'tertiary')] : []),
       ...(item.schedule ? [fact('calendar', item.schedule, 'tertiary')] : []),
+      ...(item.category ? [categoryBadge(item.category)] : []),
       ...(talk && !talk.place
         ? []
         : [buttonRow([choiceButton(talk ? 'Go to it' : 'Turn on', talkItThrough(entry, item, ' turn it on.'), color)])])
@@ -248,13 +265,15 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
   const matching = computed(() =>
     inScope()
       .flatMap((entry) => (entry.responsibilities ?? []).map((item): Placed => ({ entry, item })))
-      .filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line))
+      .filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line, item.category ?? ''))
   );
-  const placed = computed(() => matching().filter(({ item }) => !isOff(item)).toSorted(byNext));
+  const filter = kindFilter(matching, ({ item }) => (item.category ? categoryKind(item.category) : undefined));
+  const placed = computed(() => filter.shown().filter(({ item }) => !isOff(item)).toSorted(byNext));
   // Paused first, then the ones offered, each by title, with the session turning one on; its card is redrawn as that
   // session changes.
   const offered = computed(() =>
-    matching()
+    filter
+      .shown()
       .filter(({ item }) => isOff(item))
       .toSorted(
         (first, second) => Number(second.item.isPaused) - Number(first.item.isPaused) || first.item.title.localeCompare(second.item.title)
@@ -264,8 +283,9 @@ export const heartbeatsShelf = (scope: () => string | undefined) => (query: () =
   // The same gaps as the sessions under the same search row: four between cards.
   return VStack({ spacing: 4 }, [
     sectionTitle('heart.fill', () => TONE_COLOR[look().tone], 'HEARTBEATS', () => placed().length),
+    filter.view(),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card(one())),
-    Text(() => (placed().length ? '' : query().trim() ? 'No matching heartbeats.' : 'No heartbeats on duty.'))
+    Text(() => (placed().length ? '' : query().trim() || filter.active().length ? 'No matching heartbeats.' : 'No heartbeats on duty.'))
       .font(11)
       .color('tertiary')
       .paddingHorizontal(10),

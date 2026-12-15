@@ -1,5 +1,6 @@
 ---
 title: Keep the full sync on time
+category: brain
 owns: The operator is offered a full sync, as a card, whenever the last one is three days old or more.
 status: active
 handler: check

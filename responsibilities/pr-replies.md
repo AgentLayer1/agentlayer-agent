@@ -1,5 +1,6 @@
 ---
 title: Answer reviews on my PRs
+category: engineering
 owns: Every open pull request of the operator's that isn't a draft and has review comments waiting on them has a card whose Start fixes what's right and drafts the replies.
 status: proposed
 handler: check

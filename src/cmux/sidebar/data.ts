@@ -186,6 +186,8 @@ export interface NoteItem {
 export interface ResponsibilityItem {
   name: string;
   title: string;
+  /** What it's about, in a word (`engineering`, `brain`…); absent when its file names none. */
+  category?: string;
   group: Group;
   /** Where it stands, in a line, with when that began. */
   line: string;

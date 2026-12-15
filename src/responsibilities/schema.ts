@@ -42,6 +42,10 @@ export const COVER = {
 } as const;
 export type Cover = (typeof COVER)[keyof typeof COVER];
 
+/** What a job is about, in a word, so an operator can tell at a glance which ones touch their own work. */
+export const CATEGORY = { engineering: 'engineering', planning: 'planning', briefings: 'briefings', brain: 'brain' } as const;
+export type Category = (typeof CATEGORY)[keyof typeof CATEGORY];
+
 export const RUN_CONTEXT = { home: 'home', lean: 'lean' } as const;
 export type RunContext = (typeof RUN_CONTEXT)[keyof typeof RUN_CONTEXT];
 
@@ -70,6 +74,7 @@ export interface Agreement {
   readonly name: string;
   readonly title: string;
   readonly owns: string;
+  readonly category?: Category;
   readonly status: ResponsibilityStatus;
   readonly schedule: string;
   readonly scheduleText: string;
@@ -116,6 +121,7 @@ export const loadedName = (loaded: Loaded): string => (loaded.kind === 'valid' ?
 const AGREEMENT_KEYS = [
   'title',
   'owns',
+  'category',
   'status',
   'schedule',
   'schedule-text',
@@ -314,6 +320,8 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const engageText = text(fields, 'engage') || ENGAGE.onChange;
   const contextText = text(fields, 'context') || RUN_CONTEXT.home;
   const model = text(fields, 'model');
+  const categoryText = text(fields, 'category');
+  const category = Object.values(CATEGORY).find((known) => known === categoryText);
   const schedule = text(fields, 'schedule');
   const on = list(fields, 'on');
   const until = text(fields, 'until');
@@ -340,6 +348,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     name === 'brain' ? 'name: "brain" is the heartbeat\'s brain refresh; pick another' : '',
     text(fields, 'title') ? '' : 'title: required',
     text(fields, 'owns') ? '' : 'owns: required, one sentence saying the outcome owned',
+    categoryText && !category ? `category: one of ${Object.values(CATEGORY).join(', ')}` : '',
     status ? '' : `status: one of ${Object.values(RESPONSIBILITY_STATUS).join(', ')}`,
     runnable && !schedule && on.length === 0 ? 'schedule: required to run, unless on: lists the events it runs on' : '',
     ...on.map(onProblem).filter((problem): problem is string => problem !== null),
@@ -389,6 +398,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       name,
       title: text(fields, 'title'),
       owns: text(fields, 'owns'),
+      ...(category ? { category } : {}),
       status,
       schedule,
       scheduleText: text(fields, 'schedule-text'),

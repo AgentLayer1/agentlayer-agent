@@ -107,6 +107,7 @@ const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[],
     .map((card) => ({
       name: card.name,
       title: card.title,
+      ...(card.category ? { category: card.category } : {}),
       group: card.group,
       line: card.line,
       ...((card.waitingSince ?? card.runningSince) ? { since: card.waitingSince ?? card.runningSince } : {}),

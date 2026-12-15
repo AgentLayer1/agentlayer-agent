@@ -1,5 +1,6 @@
 ---
 title: Monthly self-review
+category: brain
 owns: Each month the operator is offered the agent's upkeep of its own brain and rules, as a proposal they can start when they're ready.
 status: proposed
 covers: [self-review]

@@ -1,5 +1,6 @@
 ---
 title: Monthly goals
+category: planning
 owns: On the first of each month the operator is offered last month's report card and this month's themes to set, as a proposal they can start when they're ready.
 status: proposed
 covers: [goals-month]

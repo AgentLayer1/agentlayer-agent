@@ -67,10 +67,20 @@ describe('validate', () => {
     expect(errorsOf({ ...pilot, status: 'pilot' })).toEqual([]);
   });
 
-  test('an unknown engage, context, model or notify adapter is refused by name', () => {
+  test('a known category is kept on the agreement, and none leaves it unset', () => {
+    const categoryOf = (fields: Fields) => {
+      const loaded = validate('my-prs', fields, BODY, []);
+      return loaded.kind === 'valid' ? loaded.agreement.category : 'invalid';
+    };
+    expect(categoryOf({ ...ACTIVE, category: 'engineering' })).toBe('engineering');
+    expect(categoryOf(ACTIVE)).toBeUndefined();
+  });
+
+  test('an unknown category, engage, context, model or notify adapter is refused by name', () => {
     expect(
-      errorsOf({ ...ACTIVE, engage: 'loud', context: 'full', model: 'gpt', notify: ['slack'] })
+      errorsOf({ ...ACTIVE, category: 'news', engage: 'loud', context: 'full', model: 'gpt', notify: ['slack'] })
     ).toEqual([
+      'category: one of engineering, planning, briefings, brain',
       'engage: one of silent, on-change, always',
       'context: one of home, lean',
       'model: one of haiku, sonnet, opus',

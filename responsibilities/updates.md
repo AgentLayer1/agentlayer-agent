@@ -1,5 +1,6 @@
 ---
 title: Keep the agent up to date
+category: brain
 owns: The operator hears when a new release of the plugin is out, with the steps to update it the way it's installed here, and when this home lags the plugin it runs.
 status: active
 handler: check

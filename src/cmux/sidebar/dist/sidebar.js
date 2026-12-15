@@ -157,6 +157,40 @@ var filterChip = (item, picked, onTap) => HStack({ spacing: 3 }, [
     Text(() => String(item().count ?? "")).font(10).monospaced().color("tertiary")
   ]
 ]).paddingHorizontal(6).paddingVertical(2).background(() => `${item().color}${picked() ? "40" : "1a"}`).cornerRadius(5).hoverBackground(`${item().color}40`).cursor("pointer").fixedSize("horizontal").onTap(onTap);
+var kindsOf = (items, kindOf) => Object.values(items.reduce((kinds, item) => {
+  const kind = kindOf(item);
+  if (!kind) {
+    return kinds;
+  }
+  const choice = kinds[kind.text] ?? { key: `kind:${kind.text}`, text: kind.text, color: kind.color, icon: kind.icon ?? "", count: 0 };
+  return { ...kinds, [kind.text]: { ...choice, count: (choice.count ?? 0) + 1 } };
+}, {})).toSorted((left, right) => (right.count ?? 0) - (left.count ?? 0) || left.text.localeCompare(right.text));
+var CLEAR = { key: "clear", text: "Clear", color: "#7f7f7f", icon: "xmark" };
+var ROW_WIDTH = 266;
+var widthOf = (choice) => (choice.text.length + String(choice.count ?? "").length) * 5.5 + 30;
+var rowsOf = (choices) => choices.reduce((rows, choice) => {
+  const last = rows.at(-1);
+  const used = (last ?? []).reduce((sum, item) => sum + widthOf(item), 0);
+  return last && used + widthOf(choice) <= ROW_WIDTH ? [...rows.slice(0, -1), [...last, choice]] : [...rows, [choice]];
+}, []);
+var kindFilter = (items, kindOf) => {
+  const kinds = computed(() => kindsOf(items(), kindOf));
+  const [picked, setPicked] = signal([]);
+  const active = computed(() => picked().filter((text) => kinds().some((kind) => kind.text === text)));
+  const shown = computed(() => {
+    const on = active();
+    return on.length ? items().filter((item) => on.includes(kindOf(item)?.text ?? "")) : items();
+  });
+  const toggle = (text) => setPicked(active().includes(text) ? active().filter((item) => item !== text) : [...active(), text]);
+  const rows = computed(() => rowsOf(active().length ? [...kinds(), CLEAR] : kinds()));
+  const view = () => ForEach({ items: () => kinds().length > 1 ? ["shown"] : [], key: (name) => name }, () => VStack({ spacing: 4, alignment: "leading" }, [
+    ForEach({ items: () => rows().map((row, index) => ({ key: String(index), row })), key: (row) => row.key }, (row) => HStack({ spacing: 4 }, [
+      ForEach({ items: () => row().row, key: (choice) => choice.key }, (choice) => choice().key === CLEAR.key ? filterChip(choice, () => false, () => setPicked([])) : filterChip(choice, () => active().includes(choice().text), () => toggle(choice().text))),
+      Spacer({ minLength: 0 })
+    ]))
+  ]));
+  return { shown, active, view };
+};
 var chip = (label, active, onTap) => Text(label).font(11).weight("semibold").paddingHorizontal(8).paddingVertical(3).cornerRadius(6).color(() => active() ? "primary" : "tertiary").background(() => active() ? "#7f7f7f3d" : null).hoverBackground("#7f7f7f3d").cursor("pointer").fixedSize("horizontal").onTap(onTap);
 var searchField = (placeholder, onEdit) => HStack([
   HStack({ spacing: 6 }, [
@@ -242,44 +276,13 @@ var sectionCard = (card, color, expanded, onToggle) => VStack({ spacing: 4, alig
   when(() => expanded() && Boolean(card().body), () => (card().body?.() ?? VStack([])).paddingLeading(14).paddingTop(2))
 ]).paddingHorizontal(10).paddingVertical(8).cornerRadius(10).background(() => `${color}${expanded() ? "1f" : CARD_TINT}`).frame({ maxWidth: "infinity", alignment: "leading" });
 var CLOSED = "";
-var kindOf = (card) => card.badges?.[0]?.text ?? "";
-var kindsOf = (cards) => Object.values(cards.reduce((kinds, card) => {
-  const first = card.badges?.[0];
-  if (!first) {
-    return kinds;
-  }
-  const seen = kinds[first.text];
-  const choice = seen ?? { key: `kind:${first.text}`, text: first.text, color: first.color, icon: first.icon ?? "", count: 0 };
-  return { ...kinds, [first.text]: { ...choice, count: (choice.count ?? 0) + 1 } };
-}, {})).toSorted((left, right) => (right.count ?? 0) - (left.count ?? 0) || left.text.localeCompare(right.text));
-var CLEAR = { key: "clear", text: "Clear", color: "#7f7f7f", icon: "xmark" };
-var ROW_WIDTH = 266;
-var widthOf = (choice) => (choice.text.length + String(choice.count ?? "").length) * 5.5 + 30;
-var rowsOf = (choices) => choices.reduce((rows, choice) => {
-  const last = rows.at(-1);
-  const used = (last ?? []).reduce((sum, item) => sum + widthOf(item), 0);
-  return last && used + widthOf(choice) <= ROW_WIDTH ? [...rows.slice(0, -1), [...last, choice]] : [...rows, [choice]];
-}, []);
 var cardList = (section, query) => {
   const matched = computed(() => {
     const tokens = tokensOf(query());
     return section.cards().filter((card) => matches(card, tokens));
   });
-  const kinds = computed(() => section.filters ? kindsOf(matched()) : []);
-  const [kindsPicked, setKindsPicked] = signal([]);
-  const active = computed(() => kindsPicked().filter((text) => kinds().some((kind) => kind.text === text)));
-  const shown = computed(() => {
-    const on = active();
-    return on.length ? matched().filter((card) => on.includes(kindOf(card))) : matched();
-  });
-  const toggle = (text) => setKindsPicked(active().includes(text) ? active().filter((item) => item !== text) : [...active(), text]);
-  const filterRows = computed(() => rowsOf(active().length ? [...kinds(), CLEAR] : kinds()));
-  const filterView = () => when(() => kinds().length > 1, () => VStack({ spacing: 4, alignment: "leading" }, [
-    ForEach({ items: () => filterRows().map((row, index) => ({ key: String(index), row })), key: (row) => row.key }, (row) => HStack({ spacing: 4 }, [
-      ForEach({ items: () => row().row, key: (choice) => choice.key }, (choice) => choice().key === CLEAR.key ? filterChip(choice, () => false, () => setKindsPicked([])) : filterChip(choice, () => active().includes(choice().text), () => toggle(choice().text))),
-      Spacer({ minLength: 0 })
-    ]))
-  ]));
+  const kindOf = (card) => section.filters ? card.badges?.[0] : undefined;
+  const { shown, view: filterView } = kindFilter(matched, kindOf);
   const [picked, setPicked] = signal(null);
   const openKey = computed(() => {
     const list = shown();
@@ -1084,6 +1087,18 @@ var pillText2 = (group) => {
 };
 var rank = ({ item }) => STANDING_OF[item.group] === "needs-you" ? 0 : item.isHeartbeatJob && !item.nextDueAt ? 1 : 2;
 var byNext = (first, second) => rank(first) - rank(second) || (first.item.nextDueAt ?? "").localeCompare(second.item.nextDueAt ?? "") || first.item.title.localeCompare(second.item.title);
+var CATEGORY_LOOK = {
+  engineering: { color: PURPLE, icon: "chevron.left.forwardslash.chevron.right" },
+  planning: { color: GREEN, icon: "checklist" },
+  briefings: { color: YELLOW, icon: "newspaper" },
+  brain: { color: PINK, icon: "brain" }
+};
+var UNKNOWN_CATEGORY = { color: GREY, icon: "tag" };
+var categoryKind = (category) => ({ text: category, ...CATEGORY_LOOK[category] ?? UNKNOWN_CATEGORY });
+var categoryBadge = (category) => {
+  const { color, icon } = categoryKind(category);
+  return HStack({ spacing: 0 }, [badge(() => ({ key: category, text: category, icon, fg: color, bg: `${color}26`, flexible: false })), Spacer({ minLength: 0 })]);
+};
 var cardIcon = (symbol, help, onTap) => Image(symbol).font(10).color("tertiary").padding(2).cursor("pointer").help(help).onTap(onTap);
 var nextWords = (item) => item.isPaused ? "paused" : item.nextDueAt ? Date.parse(item.nextDueAt) <= nowMs() ? "overdue" : `next ${sentAt(item.nextDueAt)}` : item.cadence ?? "";
 var LOOK = {
@@ -1156,7 +1171,8 @@ var card2 = ({ entry, item }) => {
       when2(() => !open(), () => Text(line).font(11).color("secondary").lineLimit(2).truncation("tail")),
       ...item.owns ? [fact("target", item.owns, "tertiary")] : [],
       ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
-      ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : []
+      ...item.lastRunAt ? [fact("clock.arrow.circlepath", `Last ran ${sentAt(item.lastRunAt)}`, "tertiary")] : [],
+      ...item.category ? [categoryBadge(item.category)] : []
     ]).frame({ maxWidth: "infinity", alignment: "leading" }).cursor("pointer").onTap(toggle),
     ...actions(entry, item, color, open)
   ]).paddingHorizontal(10).paddingVertical(8).background(() => `${color}${open() ? OPEN_TINT : CARD_TINT2}`).cornerRadius(10).frame({ maxWidth: "infinity", alignment: "leading" });
@@ -1185,6 +1201,7 @@ var offCard = ({ entry, item, talk }) => {
     ...talk ? [Text(talk.words).font(11).color("secondary")] : [],
     ...item.owns ? [fact("target", item.owns, "tertiary")] : [],
     ...item.schedule ? [fact("calendar", item.schedule, "tertiary")] : [],
+    ...item.category ? [categoryBadge(item.category)] : [],
     ...talk && !talk.place ? [] : [buttonRow([choiceButton(talk ? "Go to it" : "Turn on", talkItThrough(entry, item, " turn it on."), color)])]
   ]), color);
 };
@@ -1194,13 +1211,15 @@ var heartbeatsShelf = (scope) => (query) => {
   const inScope = computed(() => entries.filter((entry) => entry.home === scope()));
   const healths = computed(() => inScope().map((entry) => ({ entry, health: shownHealth(entry) })));
   const look = computed(() => HEALTH_LOOK[healths()[0]?.health ?? HEALTH.off]);
-  const matching = computed(() => inScope().flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line)));
-  const placed = computed(() => matching().filter(({ item }) => !isOff(item)).toSorted(byNext));
-  const offered = computed(() => matching().filter(({ item }) => isOff(item)).toSorted((first, second) => Number(second.item.isPaused) - Number(first.item.isPaused) || first.item.title.localeCompare(second.item.title)).map((one) => ({ ...one, talk: one.item.isPaused ? null : talkAbout(one.entry, one.item) })));
+  const matching = computed(() => inScope().flatMap((entry) => (entry.responsibilities ?? []).map((item) => ({ entry, item }))).filter(({ item }) => matchesQuery(query(), item.name, item.title, item.owns, item.line, item.category ?? "")));
+  const filter = kindFilter(matching, ({ item }) => item.category ? categoryKind(item.category) : undefined);
+  const placed = computed(() => filter.shown().filter(({ item }) => !isOff(item)).toSorted(byNext));
+  const offered = computed(() => filter.shown().filter(({ item }) => isOff(item)).toSorted((first, second) => Number(second.item.isPaused) - Number(first.item.isPaused) || first.item.title.localeCompare(second.item.title)).map((one) => ({ ...one, talk: one.item.isPaused ? null : talkAbout(one.entry, one.item) })));
   return VStack({ spacing: 4 }, [
     sectionTitle("heart.fill", () => TONE_COLOR[look().tone], "HEARTBEATS", () => placed().length),
+    filter.view(),
     ForEach({ items: placed, key: ({ entry, item }) => `${entry.home}#${item.name}` }, (one) => card2(one())),
-    Text(() => placed().length ? "" : query().trim() ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10),
+    Text(() => placed().length ? "" : query().trim() || filter.active().length ? "No matching heartbeats." : "No heartbeats on duty.").font(11).color("tertiary").paddingHorizontal(10),
     when2(() => offered().length > 0, () => VStack({ spacing: 4 }, [
       sectionTitle("power", () => GREY, "OFF", () => offered().length),
       ForEach({ items: offered, key: ({ entry, item, talk }) => `${askedKey(entry, item)}#${talk?.words ?? ""}` }, (one) => one().item.isPaused ? card2(one()) : offCard(one()))

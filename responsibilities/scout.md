@@ -1,5 +1,6 @@
 ---
 title: Scout for notes
+category: briefings
 owns: Once the brain is fresh, the operator hears about the few things in the world or the home worth acting on this week, as notes, never more than the day's cap.
 status: active
 handler: scout

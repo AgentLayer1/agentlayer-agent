@@ -1,5 +1,6 @@
 ---
 title: Failing CI on my pull requests
+category: engineering
 owns: Every open pull request of the operator's that isn't a draft and whose checks fail has a card saying which, with a Start that finds the cause and fixes it.
 status: proposed
 handler: check

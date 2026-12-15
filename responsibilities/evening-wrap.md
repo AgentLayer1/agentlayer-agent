@@ -1,5 +1,6 @@
 ---
 title: Evening wrap
+category: briefings
 owns: Each evening the operator finds the day closed out (what shipped, what was drafted, what stalled, the goals, and tomorrow's first moves) without asking for it.
 status: proposed
 covers: [briefing-evening]

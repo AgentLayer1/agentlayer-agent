@@ -288,11 +288,11 @@ export const NOVA_RESPONSIBILITIES: ResponsibilityCard[] = [
   ),
   duty(
     'tasks',
-    { title: 'Keep the tasks moving', status: 'active', handler: 'tasks', schedule: 'heartbeat', 'schedule-text': "Every 55 minutes (the heartbeat's interval) while you're around" },
+    { title: 'Keep the tasks moving', category: 'planning', status: 'active', handler: 'tasks', schedule: 'heartbeat', 'schedule-text': "Every 55 minutes (the heartbeat's interval) while you're around" },
     { lastRunAt: '2026-11-10T00:05:00Z', lastLine: 'Proposed 2: Ship the exporter fix; Close the load test', history: [{ at: '2026-11-10T00:05:00Z', outcome: 'changed', line: 'Proposed 2' }] }
   ),
-  duty('changelog', { title: 'Keep the changelog current', status: 'paused' }, {}),
-  duty('release-notes', { title: 'Draft the release notes', status: 'proposed' }, {})
+  duty('changelog', { title: 'Keep the changelog current', category: 'engineering', status: 'paused' }, {}),
+  duty('release-notes', { title: 'Draft the release notes', category: 'engineering', status: 'proposed' }, {})
 ];
 
 export const NOVA_STATE: Partial<HomeState> = {

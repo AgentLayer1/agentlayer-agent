@@ -1,5 +1,6 @@
 ---
 title: Morning brief
+category: briefings
 owns: Each morning the operator finds the day's brief waiting (today's priorities, what moved overnight, the goals, and the first moves) without asking for it.
 status: proposed
 covers: [briefing-morning]

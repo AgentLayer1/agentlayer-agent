@@ -1,5 +1,6 @@
 ---
 title: Review my teammates' PRs
+category: engineering
 owns: Every open teammate pull request that isn't a draft and waits on the operator's review has a card whose Start runs the full review and drafts it as their pending review.
 status: proposed
 handler: check

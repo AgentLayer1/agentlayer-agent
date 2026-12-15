@@ -1,5 +1,6 @@
 ---
 title: Keep the tasks moving
+category: planning
 owns: The operator always sees, as proposals, the tasks that are due or ready for their next step, and the summary at the top of TASKS.md is current.
 status: active
 handler: tasks

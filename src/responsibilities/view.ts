@@ -9,6 +9,7 @@ const HISTORY_SHOWN = 5;
 export interface ResponsibilityCard {
   readonly name: string;
   readonly title: string;
+  readonly category?: Agreement['category'];
   readonly group: Group;
   readonly dot: string;
   readonly line: string;
@@ -120,6 +121,7 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
   return {
     name: agreement.name,
     title: agreement.title,
+    ...(agreement.category ? { category: agreement.category } : {}),
     group,
     dot: DOT[group],
     line: lineOf(group, agreement, state),
