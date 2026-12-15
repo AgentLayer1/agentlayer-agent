@@ -272,6 +272,7 @@ export const GREY = '#8E8E93';
 export const PURPLE = '#BF5AF2';
 export const PINK = '#FF375F';
 export const YELLOW = '#B88A00';
+export const TEAL = '#1A9AA8';
 
 export const note = (text: string) => Text(text).font(11).color('tertiary').paddingHorizontal(10);
 

@@ -109,14 +109,14 @@ run('INBOX leads the Manager above NEEDS YOU, its cards closed and its put-off a
   expect(
     between(sidebar.visibleTexts(), 'Reply to the supplier', 'Reproduce the rounding bug'),
     'a closed card shows why now under its badges'
-  ).toEqual(['Reply to the supplier', '~5m', 'Proposal', 'due Fri', 'The supplier wrote two hours ago']);
+  ).toEqual(['Reply to the supplier', '~5m', 'proposal', 'due fri', 'The supplier wrote two hours ago']);
   sidebar.tap('Reply to the supplier');
   const texts = sidebar.visibleTexts();
   expect(between(texts, 'Reply to the supplier', 'Reproduce the rounding bug'), 'what it does, why now, their words, its limits').toEqual([
     'Reply to the supplier',
     '~5m',
-    'Proposal',
-    'due Fri',
+    'proposal',
+    'due fri',
     'Drafts the reply with the quantities from the price list.',
     'The supplier wrote two hours ago',
     'Can you confirm the spring order by Friday?',
@@ -125,7 +125,7 @@ run('INBOX leads the Manager above NEEDS YOU, its cards closed and its put-off a
     'Later',
     'Dismiss'
   ]);
-  expect(sidebar.propsOf('Proposal'), 'a badge word reads in the text colour, light or dark').toMatchObject({ color: 'secondary' });
+  expect(sidebar.propsOf('proposal'), 'a badge word reads in the text colour, light or dark').toMatchObject({ color: 'secondary' });
   expect(texts, 'the second card starts closed').not.toContain('Runs the checkout with the totals from the issue.');
   expect(texts).not.toContain('Tidy the release notes');
   expect(texts).not.toContain('Run the sync');
@@ -158,7 +158,7 @@ run('INBOX’s chips, shown only while it’s open, narrow its cards to the jobs
   expect(sidebar.visibleTexts(), 'folded, no chips').not.toContain('ci');
   sidebar.tap('INBOX');
   const texts = sidebar.visibleTexts();
-  expect(texts.slice(texts.indexOf('ci'), texts.indexOf('ci') + 4), 'one chip per job, with its count').toEqual(['ci', '1', 'Proposal', '1']);
+  expect(texts.slice(texts.indexOf('ci'), texts.indexOf('ci') + 4), 'one chip per job, with its count').toEqual(['ci', '1', 'proposal', '1']);
   expect(texts.indexOf('ci'), 'under the home card').toBeGreaterThan(texts.indexOf('INBOX') + 2);
   sidebar.tapFirst('ci');
   expect(sidebar.visibleTexts()).toContain('Reproduce the rounding bug');

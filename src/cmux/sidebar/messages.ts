@@ -7,7 +7,7 @@ import { isoDay } from './due';
 import { consoleTab, focusedSurface, heartbeatRoute } from './heartbeat';
 import type { WorkHint } from './placement';
 import { placeSession } from './session';
-import { ACCENT, nowMs, ORANGE, PINK, PURPLE, when } from './style';
+import { ACCENT, GREEN, nowMs, ORANGE, PINK, PURPLE, TEAL, when } from './style';
 import { today } from './tasks';
 
 type Message = { kind: 'proposal'; item: ProposalItem } | { kind: 'note'; item: NoteItem };
@@ -17,9 +17,17 @@ interface Placed {
   message: Message;
 }
 
-// A proposal is badged with the responsibility that made it; one a session made says what it is.
-const proposalBadge = (responsibility: string | undefined): CardBadge => ({ text: responsibility || 'Proposal', color: PINK, icon: 'sparkles' });
-const NOTE_BADGE: CardBadge = { text: 'Note', color: ACCENT, icon: 'note.text' };
+// A card's first badge says who made it, and is its filter chip: a session's proposal, the tasks job, any other job, or
+// a note, each in its own colour and symbol. Every badge reads in lowercase.
+const proposalBadge = (responsibility: string | undefined): CardBadge => {
+  if (!responsibility) {
+    return { text: 'proposal', color: PINK, icon: 'sparkles' };
+  }
+  return responsibility === 'tasks'
+    ? { text: 'tasks', color: GREEN, icon: 'checklist' }
+    : { text: responsibility.toLowerCase(), color: TEAL, icon: 'arrow.triangle.2.circlepath' };
+};
+const NOTE_BADGE: CardBadge = { text: 'note', color: ACCENT, icon: 'note.text' };
 
 // The INBOX's colour, which the Manager tints its cards with, and so their buttons.
 const INBOX_COLOR = PURPLE;
@@ -82,7 +90,7 @@ const lookOf = (message: Message) => {
       ],
       face: {
         ...(item.estimate ? { span: `~${item.estimate}` } : {}),
-        badges: [proposalBadge(item.responsibility), ...(item.due ? [{ text: item.due, color: ORANGE, icon: 'calendar' }] : [])],
+        badges: [proposalBadge(item.responsibility), ...(item.due ? [{ text: item.due.toLowerCase(), color: ORANGE, icon: 'calendar' }] : [])],
         ...(item.trigger ? { summary: item.trigger } : {}),
         searchText: `${item.trigger} ${item.detail}`
       }

@@ -677,6 +677,7 @@ var GREY = "#8E8E93";
 var PURPLE = "#BF5AF2";
 var PINK = "#FF375F";
 var YELLOW = "#B88A00";
+var TEAL = "#1A9AA8";
 var note = (text) => Text(text).font(11).color("tertiary").paddingHorizontal(10);
 var banner = (label, text) => HStack({ spacing: 10 }, [
   Image("sparkles").font(13).color(PURPLE),
@@ -901,8 +902,13 @@ var dayCards = (groups, searching, row) => ForEach({ items: groups, key: (group)
 });
 
 // src/cmux/sidebar/messages.ts
-var proposalBadge = (responsibility) => ({ text: responsibility || "Proposal", color: PINK, icon: "sparkles" });
-var NOTE_BADGE = { text: "Note", color: ACCENT, icon: "note.text" };
+var proposalBadge = (responsibility) => {
+  if (!responsibility) {
+    return { text: "proposal", color: PINK, icon: "sparkles" };
+  }
+  return responsibility === "tasks" ? { text: "tasks", color: GREEN, icon: "checklist" } : { text: responsibility.toLowerCase(), color: TEAL, icon: "arrow.triangle.2.circlepath" };
+};
+var NOTE_BADGE = { text: "note", color: ACCENT, icon: "note.text" };
 var INBOX_COLOR = PURPLE;
 var choiceButton = (label, onTap, tint, main = true) => Text(label).font(11).weight("semibold").color(main ? tint : "secondary").paddingHorizontal(main ? 12 : 9).paddingVertical(5).background(`${tint}${main ? "1f" : "12"}`).cornerRadius(8).hoverBackground(`${tint}${main ? "38" : "26"}`).cursor("pointer").fixedSize("horizontal").onTap(onTap);
 var buttonRow = (buttons) => HStack({ spacing: 4 }, [...buttons, Spacer({ minLength: 0 })]).paddingTop(3);
@@ -937,7 +943,7 @@ var lookOf2 = (message) => {
       ],
       face: {
         ...item.estimate ? { span: `~${item.estimate}` } : {},
-        badges: [proposalBadge(item.responsibility), ...item.due ? [{ text: item.due, color: ORANGE, icon: "calendar" }] : []],
+        badges: [proposalBadge(item.responsibility), ...item.due ? [{ text: item.due.toLowerCase(), color: ORANGE, icon: "calendar" }] : []],
         ...item.trigger ? { summary: item.trigger } : {},
         searchText: `${item.trigger} ${item.detail}`
       }
