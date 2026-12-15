@@ -274,6 +274,17 @@ export const PINK = '#FF375F';
 export const YELLOW = '#B88A00';
 export const TEAL = '#1A9AA8';
 
+// A job's category as a badge, on its own card and on the INBOX cards it posts, so an operator can pass over the ones
+// that aren't about their work.
+const CATEGORY_LOOK: Readonly<Record<string, { color: string; icon: string }>> = {
+  engineering: { color: PURPLE, icon: 'chevron.left.forwardslash.chevron.right' },
+  planning: { color: GREEN, icon: 'checklist' },
+  briefings: { color: YELLOW, icon: 'newspaper' },
+  brain: { color: PINK, icon: 'brain' }
+};
+const UNKNOWN_CATEGORY = { color: GREY, icon: 'tag' };
+export const categoryKind = (category: string) => ({ text: category, ...(CATEGORY_LOOK[category] ?? UNKNOWN_CATEGORY) });
+
 export const note = (text: string) => Text(text).font(11).color('tertiary').paddingHorizontal(10);
 
 /**

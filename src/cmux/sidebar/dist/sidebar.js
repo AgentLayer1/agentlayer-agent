@@ -681,6 +681,14 @@ var PURPLE = "#BF5AF2";
 var PINK = "#FF375F";
 var YELLOW = "#B88A00";
 var TEAL = "#1A9AA8";
+var CATEGORY_LOOK = {
+  engineering: { color: PURPLE, icon: "chevron.left.forwardslash.chevron.right" },
+  planning: { color: GREEN, icon: "checklist" },
+  briefings: { color: YELLOW, icon: "newspaper" },
+  brain: { color: PINK, icon: "brain" }
+};
+var UNKNOWN_CATEGORY = { color: GREY, icon: "tag" };
+var categoryKind = (category) => ({ text: category, ...CATEGORY_LOOK[category] ?? UNKNOWN_CATEGORY });
 var note = (text) => Text(text).font(11).color("tertiary").paddingHorizontal(10);
 var banner = (label, text) => HStack({ spacing: 10 }, [
   Image("sparkles").font(13).color(PURPLE),
@@ -912,6 +920,10 @@ var proposalBadge = (responsibility) => {
   return responsibility === "tasks" ? { text: "tasks", color: GREEN, icon: "checklist" } : { text: responsibility.toLowerCase(), color: TEAL, icon: "arrow.triangle.2.circlepath" };
 };
 var NOTE_BADGE = { text: "note", color: ACCENT, icon: "note.text" };
+var categoryBadges = (entry, responsibility) => {
+  const category = (entry.responsibilities ?? []).find((job) => job.name === responsibility)?.category;
+  return category ? [categoryKind(category)] : [];
+};
 var INBOX_COLOR = PURPLE;
 var choiceButton = (label, onTap, tint, main = true) => Text(label).font(11).weight("semibold").color(main ? tint : "secondary").paddingHorizontal(main ? 12 : 9).paddingVertical(5).background(`${tint}${main ? "1f" : "12"}`).cornerRadius(8).hoverBackground(`${tint}${main ? "38" : "26"}`).cursor("pointer").fixedSize("horizontal").onTap(onTap);
 var buttonRow = (buttons) => HStack({ spacing: 4 }, [...buttons, Spacer({ minLength: 0 })]).paddingTop(3);
@@ -929,7 +941,7 @@ var fact = (symbol, text, tone, look = {}) => {
     look.oneLine ? styled.lineLimit(1).truncation("middle") : styled
   ]);
 };
-var lookOf2 = (message) => {
+var lookOf2 = (entry, message) => {
   if (message.kind === "proposal") {
     const { item } = message;
     return {
@@ -946,7 +958,11 @@ var lookOf2 = (message) => {
       ],
       face: {
         ...item.estimate ? { span: `~${item.estimate}` } : {},
-        badges: [proposalBadge(item.responsibility), ...item.due ? [{ text: item.due.toLowerCase(), color: ORANGE, icon: "calendar" }] : []],
+        badges: [
+          proposalBadge(item.responsibility),
+          ...categoryBadges(entry, item.responsibility),
+          ...item.due ? [{ text: item.due.toLowerCase(), color: ORANGE, icon: "calendar" }] : []
+        ],
         ...item.trigger ? { summary: item.trigger } : {},
         searchText: `${item.trigger} ${item.detail}`
       }
@@ -1032,7 +1048,7 @@ var heartbeatActions = (entry, buttons, {
 };
 var card = ({ entry, message }) => {
   const { item } = message;
-  const { hint, details, face } = lookOf2(message);
+  const { hint, details, face } = lookOf2(entry, message);
   const start = () => {
     const target = placeSession(entry, hint, "selected");
     return `start ${item.id}${target.kind === "workspace" ? ` --workspace=${target.id}` : ""}`;
@@ -1087,14 +1103,6 @@ var pillText2 = (group) => {
 };
 var rank = ({ item }) => STANDING_OF[item.group] === "needs-you" ? 0 : item.isHeartbeatJob && !item.nextDueAt ? 1 : 2;
 var byNext = (first, second) => rank(first) - rank(second) || (first.item.nextDueAt ?? "").localeCompare(second.item.nextDueAt ?? "") || first.item.title.localeCompare(second.item.title);
-var CATEGORY_LOOK = {
-  engineering: { color: PURPLE, icon: "chevron.left.forwardslash.chevron.right" },
-  planning: { color: GREEN, icon: "checklist" },
-  briefings: { color: YELLOW, icon: "newspaper" },
-  brain: { color: PINK, icon: "brain" }
-};
-var UNKNOWN_CATEGORY = { color: GREY, icon: "tag" };
-var categoryKind = (category) => ({ text: category, ...CATEGORY_LOOK[category] ?? UNKNOWN_CATEGORY });
 var categoryBadge = (category) => {
   const { color, icon } = categoryKind(category);
   return HStack({ spacing: 0 }, [badge(() => ({ key: category, text: category, icon, fg: color, bg: `${color}26`, flexible: false })), Spacer({ minLength: 0 })]);

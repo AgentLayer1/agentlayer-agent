@@ -7,7 +7,7 @@ import { isoDay } from './due';
 import { consoleTab, focusedSurface, heartbeatRoute } from './heartbeat';
 import type { WorkHint } from './placement';
 import { placeSession } from './session';
-import { ACCENT, GREEN, nowMs, ORANGE, PINK, PURPLE, TEAL, when } from './style';
+import { ACCENT, categoryKind, GREEN, nowMs, ORANGE, PINK, PURPLE, TEAL, when } from './style';
 import { today } from './tasks';
 
 type Message = { kind: 'proposal'; item: ProposalItem } | { kind: 'note'; item: NoteItem };
@@ -28,6 +28,12 @@ const proposalBadge = (responsibility: string | undefined): CardBadge => {
     : { text: responsibility.toLowerCase(), color: TEAL, icon: 'arrow.triangle.2.circlepath' };
 };
 const NOTE_BADGE: CardBadge = { text: 'note', color: ACCENT, icon: 'note.text' };
+
+// Its second, when a job made it: the category that job's own card wears.
+const categoryBadges = (entry: HomeEntry, responsibility: string | undefined): CardBadge[] => {
+  const category = (entry.responsibilities ?? []).find((job) => job.name === responsibility)?.category;
+  return category ? [categoryKind(category)] : [];
+};
 
 // The INBOX's colour, which the Manager tints its cards with, and so their buttons.
 const INBOX_COLOR = PURPLE;
@@ -73,7 +79,7 @@ export const fact = (symbol: string, text: string, tone: Tone, look: { italic?: 
 
 // What tells one kind from the other: where Start places its session, the details, and the face of the closed card.
 // The details read the same way for both: what it is in full colour, why and what next a step dimmer, then the limits.
-const lookOf = (message: Message) => {
+const lookOf = (entry: HomeEntry, message: Message) => {
   if (message.kind === 'proposal') {
     const { item } = message;
     return {
@@ -90,7 +96,11 @@ const lookOf = (message: Message) => {
       ],
       face: {
         ...(item.estimate ? { span: `~${item.estimate}` } : {}),
-        badges: [proposalBadge(item.responsibility), ...(item.due ? [{ text: item.due.toLowerCase(), color: ORANGE, icon: 'calendar' }] : [])],
+        badges: [
+          proposalBadge(item.responsibility),
+          ...categoryBadges(entry, item.responsibility),
+          ...(item.due ? [{ text: item.due.toLowerCase(), color: ORANGE, icon: 'calendar' }] : [])
+        ],
         ...(item.trigger ? { summary: item.trigger } : {}),
         searchText: `${item.trigger} ${item.detail}`
       }
@@ -227,7 +237,7 @@ export const heartbeatActions = (
 
 const card = ({ entry, message }: Placed): SectionCard => {
   const { item } = message;
-  const { hint, details, face } = lookOf(message);
+  const { hint, details, face } = lookOf(entry, message);
   // Start names the workspace the session belongs in, picked at the tap, where cmux's workspaces are known: the one that
   // fits the work, else the focused one, never another agent's.
   const start = () => {

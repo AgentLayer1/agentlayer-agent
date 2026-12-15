@@ -5,7 +5,7 @@ import { SCHEMA, type HeartbeatPlace, type HomeEntry, type ResponsibilityItem } 
 import { goToTab, shownHealth, type ShownHealth } from './heartbeat';
 import { buttonRow, choiceButton, fact, heartbeatActions, sentAt } from './messages';
 import { openSession } from './session';
-import { ACCENT, CARD_TINT, chevron, GREEN, GREY, nowMs, openCard, ORANGE, pill, PINK, PURPLE, RED, when, YELLOW } from './style';
+import { ACCENT, CARD_TINT, categoryKind, chevron, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from './style';
 import { matchesQuery } from './view';
 
 // A lane's tone in the sidebar's colours, on its pill and its card.
@@ -28,15 +28,6 @@ const rank = ({ item }: Placed): number =>
 const byNext = (first: Placed, second: Placed): number =>
   rank(first) - rank(second) || (first.item.nextDueAt ?? '').localeCompare(second.item.nextDueAt ?? '') || first.item.title.localeCompare(second.item.title);
 
-// A job's category as a badge in the INBOX's look, so an operator can pass over the ones that aren't about their work.
-const CATEGORY_LOOK: Readonly<Record<string, { color: string; icon: string }>> = {
-  engineering: { color: PURPLE, icon: 'chevron.left.forwardslash.chevron.right' },
-  planning: { color: GREEN, icon: 'checklist' },
-  briefings: { color: YELLOW, icon: 'newspaper' },
-  brain: { color: PINK, icon: 'brain' }
-};
-const UNKNOWN_CATEGORY = { color: GREY, icon: 'tag' };
-const categoryKind = (category: string) => ({ text: category, ...(CATEGORY_LOOK[category] ?? UNKNOWN_CATEGORY) });
 const categoryBadge = (category: string) => {
   const { color, icon } = categoryKind(category);
   return HStack({ spacing: 0 }, [badge(() => ({ key: category, text: category, icon, fg: color, bg: `${color}26`, flexible: false })), Spacer({ minLength: 0 })]);
