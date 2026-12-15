@@ -18,14 +18,29 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type { Page } from 'playwright';
 import { z } from 'zod';
 
-const StepSchema = z.object({
-  kind: z.enum(['navigate', 'scroll', 'wait']),
-  url: z.string().optional(),
-  pixels: z.number().int().optional(),
-  ms: z.number().int().optional()
-});
+const SELECTOR = z.string().describe('Playwright selector: CSS, `text=Save`, or `role=tab[name="Amount"]`');
+
+// A plain union of one-value enums, so every host sees `anyOf` and `enum` rather than `oneOf` and `const`.
+const StepSchema = z.union([
+  z.object({ kind: z.enum(['navigate']), url: z.string() }),
+  z.object({ kind: z.enum(['scroll']), pixels: z.number().int() }),
+  z.object({ kind: z.enum(['wait']), ms: z.number().int() }),
+  z.object({ kind: z.enum(['click']), selector: SELECTOR }),
+  z.object({ kind: z.enum(['hover']), selector: SELECTOR }),
+  z.object({ kind: z.enum(['type']), selector: SELECTOR, text: z.string() }),
+  z.object({
+    kind: z.enum(['press']),
+    key: z.string().describe('A key or chord: Enter, Tab, Escape, Meta+A'),
+    selector: SELECTOR.optional()
+  }),
+  z.object({ kind: z.enum(['screenshot']), name: z.string().optional(), fullPage: z.boolean().optional() })
+]);
 
 type Step = z.infer<typeof StepSchema>;
+
+// A selector that never matches fails its step in seconds, while a page load keeps Playwright's own 30s.
+const ACTION_TIMEOUT_MS = 10_000;
+const NAVIGATION_TIMEOUT_MS = 30_000;
 
 const INLINE_DEFAULT_CHARS = 20_000;
 
@@ -290,21 +305,36 @@ async function waitForDiagrams(page: Page): Promise<void> {
   }
 }
 
-async function runStep(page: Page, step: Step): Promise<void> {
+/** Runs one step; a screenshot step returns the PNG it wrote. */
+async function runStep(page: Page, step: Step): Promise<string | undefined> {
   switch (step.kind) {
     case 'navigate':
-      if (!step.url) throw new Error('navigate step missing `url`');
       await page.goto(step.url, { waitUntil: 'load' });
       return;
     case 'scroll':
-      if (step.pixels === undefined) throw new Error('scroll step missing `pixels`');
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await page.evaluate((px: number) => (globalThis as any).window.scrollBy(0, px), step.pixels);
       return;
     case 'wait':
-      if (step.ms === undefined) throw new Error('wait step missing `ms`');
       await page.waitForTimeout(step.ms);
       return;
+    case 'click':
+      await page.locator(step.selector).click();
+      return;
+    case 'hover':
+      await page.locator(step.selector).hover();
+      return;
+    case 'type':
+      await page.locator(step.selector).fill(step.text);
+      return;
+    case 'press':
+      await (step.selector ? page.locator(step.selector).press(step.key) : page.keyboard.press(step.key));
+      return;
+    case 'screenshot': {
+      const path = captureFilename('record-shot', 'png', step.name);
+      await page.screenshot({ path, fullPage: step.fullPage ?? false });
+      return path;
+    }
   }
 }
 
@@ -422,9 +452,9 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'browser_record',
     description:
-      'Drive a browser through scripted steps and return a video file. Steps: {kind: navigate|scroll|wait, url|pixels|ms}. Requires the Browser pack installed.',
+      'Drive a headless browser through steps (navigate, scroll, wait, click, hover, type, press, screenshot) and return a video, plus a PNG per screenshot step. Use it to click through a page and look at the result. A fresh browser with no logins: a flow that needs your session is browser_flows. Requires the Browser pack installed.',
     inputSchema: {
-      input: z.string().describe('Starting URL'),
+      input: z.string().describe('Starting URL, file:// URL, or absolute/relative path'),
       steps: z.array(StepSchema),
       name: z.string().optional(),
       viewport: z.object({ width: z.number().int(), height: z.number().int() }).optional()
@@ -439,9 +469,17 @@ export const tools: ToolDef[] = [
       });
       try {
         const page = await context.newPage();
-        await page.goto(input, { waitUntil: 'load' });
-        for (const step of steps) {
-          await runStep(page, step);
+        page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+        page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS);
+        await loadInto(page, normalizeInput(input));
+        const screenshots: string[] = [];
+        for (const [index, step] of steps.entries()) {
+          const shot = await runStep(page, step).catch((error: unknown) => {
+            throw new Error(`step ${index + 1} (${step.kind}) failed: ${error instanceof Error ? error.message : String(error)}`);
+          });
+          if (shot) {
+            screenshots.push(shot);
+          }
         }
         const video = page.video();
         await context.close();
@@ -459,7 +497,7 @@ export const tools: ToolDef[] = [
           // dir may not be empty if playwright wrote ancillary files; harmless
         }
         log.info(`record -> ${outPath}`);
-        return { path: outPath };
+        return screenshots.length > 0 ? { path: outPath, screenshots } : { path: outPath };
       } finally {
         await close();
       }
