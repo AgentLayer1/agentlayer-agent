@@ -72,6 +72,7 @@ The bare server form `mcp__xcode` grants exactly the same set and behaves identi
 - `Bash(xcodebuild *)`
 - `Bash(xcrun simctl *)`
 - `Bash(xcrun xctrace *)` — Instruments from the command line, for Apple's `xctrace` skill (profiling, hangs, memory).
+- `Bash(xcrun xcodeproj *)` — Xcode 27.3's project-file tool: read and edit targets, build settings, groups and package links in either project format, instead of hand-editing the file.
 - `Bash(xcrun mcp-server status)`
 
 And to `permissions.ask`, so each one waits for the operator:
@@ -87,16 +88,16 @@ And to `permissions.ask`, so each one waits for the operator:
 
 ```json
 "sandbox": {
-  "excludedCommands": ["xcrun simctl *", "xcodebuild *", "xcrun xctrace *"]
+  "excludedCommands": ["xcrun simctl *", "xcodebuild *", "xcrun xctrace *", "xcrun xcodeproj *"]
 }
 ```
 
-`simctl` needs it to reach CoreSimulatorService over XPC and write its log under `~/Library/Logs/CoreSimulator`; `xcodebuild` needs it for the keychain (distribution certificate) and DerivedData; `xctrace` needs it for Instruments' analysis cache under `/var/folders/…/C/com.apple.dt.InstrumentsCLI` (sandboxed, `xctrace version` answers but `xctrace list devices` and every recording abort with "Cannot create temporary directory for Instruments Analysis Core"). Nothing else leaves the sandbox — this is a per-command exclusion, not a sandbox disable.
+`simctl` needs it to reach CoreSimulatorService over XPC and write its log under `~/Library/Logs/CoreSimulator`; `xcodebuild` needs it for the keychain (distribution certificate) and DerivedData; `xctrace` needs it for Instruments' analysis cache under `/var/folders/…/C/com.apple.dt.InstrumentsCLI` (sandboxed, `xctrace version` answers but `xctrace list devices` and every recording abort with "Cannot create temporary directory for Instruments Analysis Core"); `xcodeproj` reads in the sandbox but every write fails, even to a project in the temp folder ("You don't have permission to save the file"). Nothing else leaves the sandbox — this is a per-command exclusion, not a sandbox disable.
 
 **The agent does not write this line.** An agent widening its own sandbox reads as self-modification, and the auto-mode classifier refuses it (observed 2026-09-18, and correctly). So generate the paste-ready block and hand it over, following the `automode-block.ts` precedent — an operator instruction is a generated artifact, never a description:
 
 1. Read `$PROJECT_SETTINGS`, `$SETTINGS_FILE` and the user-global `~/.claude/settings.json`. If none enables the sandbox, say so and stop here: the exclusion is unnecessary, and no file is written.
-2. `excludedCommands` merges across layers, so union the three files' arrays and compute only the *missing* entries. If all three patterns are already present, skip the rest of this step and say so.
+2. `excludedCommands` merges across layers, so union the three files' arrays and compute only the *missing* entries. If all four patterns are already present, skip the rest of this step and say so.
 3. Write `<HOME>/.state/updates/xcode-sandbox.md` containing the exact JSON to merge, the file path to merge it into, and one line on what each pattern buys.
 4. Quote that file verbatim in the summary (step 10). Do not paraphrase it.
 
@@ -168,7 +169,7 @@ On yes, ask for the repo path. If it sits outside the code root init granted, sa
 MCP server registered:     xcode → xcrun mcpbridge  (in <HOME>/.mcp.json)
 Tool permissions granted:  mcp__xcode__*  (the whole server), mcp__xcode__DocumentationSearch
 Gated (ask):               InvokeDebuggerCommand  ← LLDB can shell out, outside the sandbox
-Bash allowed:              xcodebuild *, xcrun simctl *, xcrun xctrace *, xcrun mcp-server status
+Bash allowed:              xcodebuild *, xcrun simctl *, xcrun xctrace *, xcrun xcodeproj *, xcrun mcp-server status
 Bash gated (ask):          simctl delete/erase/runtime delete, -exportArchive, altool, notarytool  ← uploads need your tap
 Rules seeded:              .claude/rules/xcode.md (always on), xcode-project.md (path-scoped)
 Repo scaffold:             <path written, or "skipped">
@@ -181,7 +182,7 @@ Codex:                     <codex_setup re-run: [mcp_servers.xcode] mirrored fro
 1. Sandbox exclusion (I'm not allowed to widen my own sandbox). Merge into
    <HOME>/.claude/settings.json — the exact block is in <HOME>/.state/updates/xcode-sandbox.md:
 
-   "sandbox": { "excludedCommands": ["xcrun simctl *", "xcodebuild *", "xcrun xctrace *"] }
+   "sandbox": { "excludedCommands": ["xcrun simctl *", "xcodebuild *", "xcrun xctrace *", "xcrun xcodeproj *"] }
 
 2. Headless enablement (sudo):
    sudo xcrun mcp-server enable
@@ -200,7 +201,7 @@ Then relaunch Claude Code and check /mcp — `xcode` should be connected.
 ## Remove
 
 - Remove the `xcode` entry from `$MCP_FILE` `mcpServers` (leave every other server alone), then parse-check the result. If `<HOME>/.codex/hooks.json` exists, run the `codex_setup` MCP tool afterwards: it regenerates `[mcp_servers.xcode]` from `$MCP_FILE`, so with the entry gone the table goes with it. Never hand-edit that table.
-- Revoke `mcp__xcode__*` and `mcp__xcode__DocumentationSearch` from `permissions.allow` (§E remove helper), plus `Bash(xcodebuild *)`, `Bash(xcrun simctl *)`, `Bash(xcrun xctrace *)` and `Bash(xcrun mcp-server status)`.
+- Revoke `mcp__xcode__*` and `mcp__xcode__DocumentationSearch` from `permissions.allow` (§E remove helper), plus `Bash(xcodebuild *)`, `Bash(xcrun simctl *)`, `Bash(xcrun xctrace *)`, `Bash(xcrun xcodeproj *)` and `Bash(xcrun mcp-server status)`.
 - **Leave every `permissions.ask` entry in place** — the `mcp__xcode__` one and the six Bash ones. They gate arbitrary code execution, simulator destruction and the upload path; keeping them costs nothing once the server is gone, and removing them is the one change here that *widens* what can happen silently. Say so rather than asking.
 - `AskUserQuestion`: "Also delete the seeded rules `.claude/rules/xcode.md` and `xcode-project.md`?" (Yes/No). Default to keeping them — they're instruction-only and harmless without the server, and the operator may have edited them.
-- Tell the operator the two steps they own are also theirs to undo, and that neither is done for them: remove `"xcrun simctl *"`, `"xcodebuild *"` and `"xcrun xctrace *"` from `sandbox.excludedCommands` in `.claude/settings.json`, and, to revoke this harness's access to the headless server, `sudo xcrun mcp-server deny <id>` with the agent id that `xcrun mcp-server status` lists (Claude Code and Codex are separate ids). `sudo xcrun mcp-server disable` is the wider switch: it turns headless mode off for every agent on the box, not just this home.
+- Tell the operator the two steps they own are also theirs to undo, and that neither is done for them: remove `"xcrun simctl *"`, `"xcodebuild *"`, `"xcrun xctrace *"` and `"xcrun xcodeproj *"` from `sandbox.excludedCommands` in `.claude/settings.json`, and, to revoke this harness's access to the headless server, `sudo xcrun mcp-server deny <id>` with the agent id that `xcrun mcp-server status` lists (Claude Code and Codex are separate ids). `sudo xcrun mcp-server disable` is the wider switch: it turns headless mode off for every agent on the box, not just this home.

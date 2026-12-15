@@ -34,10 +34,10 @@ Edit either through a tool first:
 - **The Xcode MCP** (`UpdateTargetBuildSetting`, `AddEntitlement`, `AddInfoPlist`, `XcodeNewTarget`).
 - **Xcode's `xcodeproj` CLI** (Xcode 27.3+, `/Applications/Xcode.app/Contents/Developer/usr/bin/xcodeproj`,
   both formats): `target list`, `target info --target <t>`, `setting list --target <t>`, `pkg list`,
-  and writes under `setting`, `target`, `group`, `config` and `pkg`. Call it by that full path:
-  through `xcrun` it warns about the sandboxed cache. Reads work in the sandbox; writes fail there
-  ("You don't have permission to save the file", even on a copy in the temp folder), so a write
-  runs outside the sandbox or becomes a hand edit.
+  and writes under `setting`, `target`, `group`, `config` and `pkg`. Reads work in the sandbox
+  by full path. Writes fail there ("You don't have permission to save the file", even on a copy
+  in the temp folder), so run them as a bare `xcrun xcodeproj …` under the Xcode pack's
+  `xcrun xcodeproj *` sandbox exclusion; without it, a write becomes a hand edit.
 
 Then by hand:
 

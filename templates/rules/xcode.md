@@ -15,12 +15,13 @@ before any file is read: "build the app" is the moment the toolchain gets reache
   `DeviceInteractionSynthesize` (screenshot + UI hierarchy) → `GetConsoleOutput` → `RunAllTests`.
   Always `DeviceInteractionEndSession` when done. Open an SPM package's directory as a workspace to
   run its test plan.
-- **Three shell exceptions**, and only when the home's settings carry the matching
+- **Four shell exceptions**, and only when the home's settings carry the matching
   `sandbox.excludedCommands` entry: `simctl` for simulator state the MCP has no action for
   (location, erase, device list, creating and pairing devices), `xcodebuild archive` /
-  `-exportArchive`, because the MCP surface has no archive action, and `xcrun xctrace` for
+  `-exportArchive`, because the MCP surface has no archive action, `xcrun xctrace` for
   profiling, because Instruments has no MCP action either (sandboxed, it dies creating its cache
-  under `/var/folders`). Anything that uploads (`-exportArchive`, `altool`, `notarytool`) or deletes
+  under `/var/folders`), and `xcrun xcodeproj` for project-file edits the MCP has no action for
+  (target dependencies, package links, groups), whose writes fail in the sandbox. Anything that uploads (`-exportArchive`, `altool`, `notarytool`) or deletes
   a simulator runtime is gated on the operator by a `permissions.ask` rule. Never widen the sandbox
   yourself.
 - **An excluded command must be the whole command line.** The exclusion matches only a bare call:
