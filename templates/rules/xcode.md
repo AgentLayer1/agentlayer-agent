@@ -21,9 +21,9 @@ before any file is read: "build the app" is the moment the toolchain gets reache
   `-exportArchive`, because the MCP surface has no archive action, `xcrun xctrace` for
   profiling, because Instruments has no MCP action either (sandboxed, it dies creating its cache
   under `/var/folders`), and `xcrun xcodeproj` for project-file edits the MCP has no action for
-  (target dependencies, package links, groups), whose writes fail in the sandbox. Anything that uploads (`-exportArchive`, `altool`, `notarytool`) or deletes
-  a simulator runtime is gated on the operator by a `permissions.ask` rule. Never widen the sandbox
-  yourself.
+  (target dependencies, package links, groups), whose writes fail in the sandbox. Anything that
+  uploads (`-exportArchive`, `altool`, `notarytool`) or deletes a simulator runtime is gated on the
+  operator by a `permissions.ask` rule. Never widen the sandbox yourself.
 - **An excluded command must be the whole command line.** The exclusion matches only a bare call:
   a leading `cd … &&` or a trailing `> log 2>&1` makes it run sandboxed, where it fails with package
   resolution `permissionDenied` and `simdiskimaged` errors. Pass absolute paths instead of `cd`, and

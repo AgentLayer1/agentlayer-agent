@@ -203,8 +203,9 @@ Xcode MCP tools the main loop doesn't name, measured on Xcode 27.3:
   `/System/Library/AssetsV2/`); on an earlier Xcode one answered "No runtime disk images or bundles
   found" and had to go from Xcode Settings → Components, by the operator.
 - **A deleted runtime leaves its devices behind** as "Unavailable" in `xcrun simctl list devices`,
-  each still holding its data folder (about 18 GB across 35 devices once). `xcrun simctl delete unavailable`
-  removes them; check `du -sh ~/Library/Developer/CoreSimulator/Devices` before and after.
+  each still holding its data folder (about 18 GB across 35 devices once).
+  `xcrun simctl delete unavailable` removes them; check
+  `du -sh ~/Library/Developer/CoreSimulator/Devices` before and after.
 - Old runtimes for the deployment floor (watchOS 10 on Xcode 27.2) aren't offered by
   `xcodebuild -downloadPlatform`; the operator adds them from Xcode Settings → Components.
 - Apple's skills live in a folder per Xcode build, so a new build needs its own export (below).
