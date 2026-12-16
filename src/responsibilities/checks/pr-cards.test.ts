@@ -4,6 +4,7 @@ import { EMPTY_LEDGER } from '@/proposals/ledger';
 import { decide, settleLane } from '@/proposals/rules';
 import { checkCi, checkPrReplies, checkPrReviews, type PrReads } from './pr-cards';
 import { settles, type CheckResult } from './run';
+import type { SavedReview } from './saved-reviews';
 
 const owedAt = (at: string, who = 'ace'): Owed => ({
   id: at,
@@ -16,7 +17,7 @@ const owedAt = (at: string, who = 'ace'): Owed => ({
   new: true
 });
 
-const pr = (number: number, fields: Partial<SweepPr> = {}): SweepPr => ({
+const pr = (number: number, { headOid = `abcdef${number}0000`, ...fields }: Partial<SweepPr> = {}): SweepPr => ({
   number,
   title: `Change ${number}`,
   url: `https://github.com/acme/web/pull/${number}`,
@@ -26,10 +27,12 @@ const pr = (number: number, fields: Partial<SweepPr> = {}): SweepPr => ({
   mergeable: 'MERGEABLE',
   reviewDecision: null,
   head: `ace/change-${number}`,
-  headOid: `abcdef${number}0000`,
+  headOid,
+  workHeads: [headOid],
   base: 'main',
   issues: [],
   review: 'none',
+  requested: false,
   owed: [],
   spokeAt: '',
   drafted: 0,
@@ -67,6 +70,8 @@ const readsOf = (overrides: Partial<PrReads> = {}): PrReads => ({
   login: () => 'ada',
   repos: async () => Object.keys(PRS),
   sweep: async (repo) => sweepOf(repo, PRS[repo] ?? []),
+  ended: async () => [],
+  saved: () => [],
   ...overrides
 });
 
@@ -79,12 +84,12 @@ describe('the PR review check', () => {
       'review:acme/web#16@abcdef1:2026-12-14T09:00:00Z',
       'review:acme/api#7@abcdef7:'
     ]);
-    expect(found.note).toBe('4 pull requests to review: #12, #13, #16, #7');
+    expect(found.note).toBe('4 teammate pull requests waiting on you: #12, #13, #16, #7');
     expect(found.post[0]?.prompt).toBe('/agentlayer:engineer review 12 --repo acme/web --draft');
     expect(found.post.map(({ trigger }) => trigger)).toEqual([
       'not reviewed yet · by ace',
       'pushed since your review · by ace',
-      'lee wrote to you · by ace',
+      'lee wrote to you',
       'not reviewed yet · by ace'
     ]);
   });
@@ -123,6 +128,43 @@ describe('the PR review check', () => {
     ]);
   });
 
+  const cardsFor = async (fields: Partial<SweepPr>, saved: readonly SavedReview[] = []) =>
+    (await checkPrReviews(readsOf({ repos: async () => ['acme/web'], sweep: async (repo) => sweepOf(repo, [pr(16, fields)]), saved: () => saved }))).post;
+
+  test('new code after an approval gets the short card, and a message the answer card; only a review owed gets the full one', async () => {
+    const kind = async (fields: Partial<SweepPr>) => (await cardsFor(fields)).map(({ prompt, estimate, title }) => [prompt, estimate, title]);
+    const command = '/agentlayer:engineer review 16 --repo acme/web';
+    expect(await kind({ review: 'catch-up' })).toEqual([
+      [`${command} --catch-up --draft`, '15m', 'New code on #16 since you approved: Change 16']
+    ]);
+    expect(await kind({ owed: [owedAt('2026-12-14T09:00:00Z', 'lee')] })).toEqual([
+      [`${command} --catch-up --draft`, '10m', 'Answer lee on #16: Change 16']
+    ]);
+    const askedAgain: Partial<SweepPr> = { review: 're-review', requested: true };
+    expect(await kind(askedAgain), 'asked again, the author wants a review').toEqual([
+      [`${command} --draft`, '45m', 'Review #16: Change 16']
+    ]);
+    const [full] = await cardsFor(askedAgain);
+    const [short] = await cardsFor({ review: 'catch-up' });
+    expect(full?.trigger).toBe('asked for your review again · by ace');
+    expect(full?.source, 'starting the short card never holds back the full one').not.toBe(short?.source);
+  });
+
+  test('work the home already wrote a review of raises no card, and what was said after it still does', async () => {
+    const head = 'abcdef1999';
+    const saved = [{ pr: 16, head: 'abcdef19', at: '2026-12-14T14:37:00+08:00' }];
+    const owes: Partial<SweepPr> = { review: 're-review', headOid: 'fffffff000', workHeads: [head, 'fffffff000'] };
+    expect(await cardsFor(owes, saved), 'the base merged in since changes nothing').toEqual([]);
+    expect(await cardsFor(owes, [{ ...saved[0], pr: 17 }]), "another PR's review").toHaveLength(1);
+    expect(await cardsFor({ ...owes, workHeads: ['9999999000'] }, saved), 'work pushed since').toHaveLength(1);
+    expect(await cardsFor({ ...owes, owed: [owedAt('2026-12-14T06:00:00Z')] }, saved), 'said before the review read it').toEqual([]);
+    expect((await cardsFor({ ...owes, owed: [owedAt('2026-12-14T07:00:00Z')] }, saved)).map(({ source }) => source)).toEqual([
+      'review:acme/web#16@abcdef1:2026-12-14T07:00:00Z'
+    ]);
+    const askedAgain: Partial<SweepPr> = { ...owes, requested: true, spokeAt: '2026-12-14T08:00:00Z' };
+    expect(await cardsFor(askedAgain, saved), 'asked again after it').toHaveLength(1);
+  });
+
   test('a repo GitHub did not answer keeps its cards waiting; the others settle', async () => {
     const found = await checkPrReviews(
       readsOf({
@@ -131,7 +173,7 @@ describe('the PR review check', () => {
       })
     );
     expect(found.looked).toBe(true);
-    expect(found.note).toBe("3 pull requests to review: #12, #13, #16; couldn't read acme/api");
+    expect(found.note).toBe("3 teammate pull requests waiting on you: #12, #13, #16; couldn't read acme/api");
     expect(settles(found, 'review:acme/api#7@abcdef7:'), 'the unread repo keeps its card').toBe(false);
     expect(settles(found, 'review:acme/web#99@abcdef9:'), 'a read repo retires what it no longer posts').toBe(true);
   });

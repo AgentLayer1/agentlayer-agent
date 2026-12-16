@@ -52,6 +52,10 @@ export interface Proposal {
    * The title of the workspace the agent picked for it, '' when none; a hint the surface resolves when Start is pressed.
    */
   workspace: string;
+  /**
+   * The pull request whose merge or close leaves it nothing to do (`owner/repo#79`); absent when none does.
+   */
+  pr?: string;
   createdAt: string;
   state: ProposalState;
   /**
@@ -59,6 +63,10 @@ export interface Proposal {
    */
   laterUntil: string;
   decidedAt: string;
+  /**
+   * The pull request whose end retired it (`owner/repo#79 merged 2026-12-16T19:12`); absent for any other reason.
+   */
+  retiredBy?: string;
 }
 
 export interface ProposalLedger {
@@ -115,7 +123,9 @@ const parseProposal = (data: unknown): Proposal | null => {
     folder: optional(data.folder),
     workspace: optional(data.workspace),
     responsibility: optional(data.responsibility),
-    state
+    state,
+    ...(typeof data.pr === 'string' ? { pr: data.pr } : {}),
+    ...(typeof data.retiredBy === 'string' ? { retiredBy: data.retiredBy } : {})
   };
 };
 

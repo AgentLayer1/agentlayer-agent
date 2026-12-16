@@ -52,6 +52,12 @@ interface Connection<Node> {
   nodes: Node[];
 }
 
+interface CommitNode {
+  oid: string;
+  committedDate: string;
+  parents: { totalCount: number };
+}
+
 export interface PrNode {
   __typename: 'PullRequest';
   number: number;
@@ -67,7 +73,7 @@ export interface PrNode {
   baseRefName: string;
   closingIssuesReferences: { nodes: { number: number }[] };
   reviewRequests: { nodes: { requestedReviewer: Actor | null }[] };
-  commits: { nodes: { commit: { committedDate: string } }[] };
+  commits: { nodes: { commit: CommitNode }[] };
   comments: Connection<CommentNode>;
   reviews: Connection<ReviewNode>;
   reviewThreads: Connection<ThreadNode>;
@@ -97,7 +103,8 @@ export interface Owed {
   outdated?: boolean;
 }
 
-export type ReviewState = 'pending' | 'owed' | 're-review' | 'none';
+/** `catch-up` is work pushed since the operator approved: the approval stands, through any comment they left after it. */
+export type ReviewState = 'pending' | 'owed' | 're-review' | 'catch-up' | 'none';
 
 export interface SweepPr {
   number: number;
@@ -111,9 +118,12 @@ export interface SweepPr {
   head: string;
   /** The head commit, so a push is told apart from a comment. */
   headOid: string;
+  /** The heads holding the branch's newest work: its last commit that isn't a merge, then the merges after it. */
+  workHeads: string[];
   base: string;
   issues: number[];
   review: ReviewState;
+  requested: boolean;
   owed: Owed[];
   /** When the operator last spoke on the PR (a review, a pending one included, or a comment); '' when they never did. */
   spokeAt: string;
@@ -251,38 +261,71 @@ const conversationOwed = (pr: PrNode, login: string, mine: boolean, since: strin
     .map(({ comment, where }) => owedFrom(comment, where, since));
 };
 
+const isMerge = (commit: CommitNode): boolean => commit.parents.totalCount > 1;
+
+const commitsOf = (pr: PrNode): CommitNode[] => pr.commits.nodes.map(({ commit }) => commit);
+
+const workHeads = (pr: PrNode): string[] => {
+  const commits = commitsOf(pr);
+  const newest = commits.findLastIndex((commit) => !isMerge(commit));
+  // A branch reset onto its base has no commits, only a head.
+  return commits.length ? commits.slice(Math.max(newest, 0)).map(({ oid }) => oid) : [pr.headRefOid];
+};
+
+// Whether the branch got work of its own since `review`. A merge is none, so an edit made resolving its conflicts goes
+// unseen. A force-push, or a branch longer than the read, loses the commit reviewed, so the dates decide instead.
+const workSince = (pr: PrNode, review: ReviewNode): boolean => {
+  const oid = review.commit?.oid ?? '';
+  if (workHeads(pr).includes(oid)) {
+    return false;
+  }
+  const commits = commitsOf(pr);
+  const at = review.submittedAt ?? review.createdAt;
+  return (
+    commits.some((commit) => commit.oid === oid) ||
+    commits.some((commit) => !isMerge(commit) && commit.committedDate > at)
+  );
+};
+
+const reviewsBy = (pr: PrNode, login: string): ReviewNode[] =>
+  pr.reviews.nodes.filter((review) => same(review.author, login));
+
+const submittedBy = (pr: PrNode, login: string): ReviewNode[] =>
+  reviewsBy(pr, login)
+    .filter((review) => review.submittedAt)
+    .toSorted((left, right) => (left.submittedAt ?? '').localeCompare(right.submittedAt ?? ''));
+
+const isRequested = (pr: PrNode, login: string): boolean =>
+  pr.reviewRequests.nodes.some((request) => same(request.requestedReviewer, login));
+
+// GitHub keeps an approval through a later comment; only a change request or a dismissal ends it.
+const isApproved = (pr: PrNode, login: string): boolean =>
+  submittedBy(pr, login).findLast(({ state }) => state !== 'COMMENTED')?.state === 'APPROVED';
+
 // A draft isn't ready for review: nothing is owed on it, a request or a push included, until it leaves draft. With
 // `everyTeammate`, a teammate's PR is owed until the operator has reviewed it, whether or not it requests them. A pending
-// review left on an older head covers nothing: the branch moved under it, so the PR is judged as if it weren't there.
+// review covers nothing once work was pushed after it: the PR is judged as if it weren't there.
 const reviewState = (pr: PrNode, login: string, everyTeammate: boolean): ReviewState => {
-  const mineReviews = pr.reviews.nodes.filter((review) => same(review.author, login));
-  if (mineReviews.some((review) => review.state === 'PENDING' && (review.commit?.oid ?? pr.headRefOid) === pr.headRefOid)) {
+  if (reviewsBy(pr, login).some((review) => review.state === 'PENDING' && (!review.commit || !workSince(pr, review)))) {
     return 'pending';
   }
   if (pr.isDraft) {
     return 'none';
   }
-  const submitted = mineReviews.filter((review) => review.submittedAt);
-  const requested = pr.reviewRequests.nodes.some((request) => same(request.requestedReviewer, login));
-  if (requested || (everyTeammate && submitted.length === 0)) {
-    return submitted.length ? 're-review' : 'owed';
+  const last = submittedBy(pr, login).at(-1);
+  if (isRequested(pr, login) || (everyTeammate && !last)) {
+    return last ? 're-review' : 'owed';
   }
-  const last = submitted.reduce<ReviewNode | undefined>(
-    (max, review) => (!max || (review.submittedAt ?? '') > (max.submittedAt ?? '') ? review : max),
-    undefined
-  );
-  const lastCommit = pr.commits.nodes[0]?.commit.committedDate ?? '';
-  return last && ['COMMENTED', 'CHANGES_REQUESTED'].includes(last.state) && lastCommit > (last.submittedAt ?? '')
-    ? 're-review'
-    : 'none';
+  if (!last || !workSince(pr, last)) {
+    return 'none';
+  }
+  return isApproved(pr, login) ? 'catch-up' : 're-review';
 };
 
 // A reply in a thread is part of a review, so reviews and conversation comments hold every word the operator said.
 const spokeAt = (pr: PrNode, login: string): string =>
   latest([
-    ...pr.reviews.nodes
-      .filter((review) => same(review.author, login))
-      .map((review) => review.submittedAt ?? review.createdAt),
+    ...reviewsBy(pr, login).map((review) => review.submittedAt ?? review.createdAt),
     ...pr.comments.nodes.filter((comment) => same(comment.author, login)).map((comment) => comment.createdAt)
   ]);
 
@@ -309,9 +352,11 @@ const classifyPr = (node: PrNode, login: string, since: string | null, everyTeam
     reviewDecision: node.reviewDecision,
     head: node.headRefName,
     headOid: node.headRefOid,
+    workHeads: workHeads(node),
     base: node.baseRefName,
     issues: referencedIssues(node),
     review: mine ? 'none' : reviewState(node, login, everyTeammate),
+    requested: isRequested(node, login),
     owed: [...threadOwed(node, login, mine, since), ...conversationOwed(node, login, mine, since)],
     spokeAt: spokeAt(node, login),
     drafted: draftedThreads(node, login),
@@ -411,7 +456,7 @@ const PR_SEARCH = searchDocument(`... on PullRequest {
   author ${ACTOR}
   closingIssuesReferences(first: 10) { nodes { number } }
   reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } } } }
-  commits(last: 1) { nodes { commit { committedDate } } }
+  commits(last: 50) { nodes { commit { oid committedDate parents(first: 1) { totalCount } } } }
   comments(last: 60) { pageInfo { hasPreviousPage } nodes ${COMMENT} }
   reviews(last: 60) { pageInfo { hasPreviousPage } nodes { author ${ACTOR} state body submittedAt createdAt url commit { oid } } }
   reviewThreads(first: 80) {
@@ -566,7 +611,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_sweep',
     description:
-      "Everything on one repo waiting on the operator (read-only): their open PRs, PRs requesting their review, PRs and issues they're involved in, and open issues assigned to or opened by them. Each comes back with conflicts-with-main, review state (owed, re-review after a push, their own review left PENDING), the checks failing on their own PRs, the comments they owe an answer to (unresolved threads where someone else spoke last, comments after their last one, mentions), and `drafted`: threads already answered by a reply still sitting in their pending review, waiting for them to submit. With counts: true it returns only the numbers, never a comment's text. Login defaults to USER.md's GitHub login.",
+      "Everything on one repo waiting on the operator (read-only): their open PRs, PRs requesting their review, PRs and issues they're involved in, and open issues assigned to or opened by them. Each comes back with conflicts-with-main, review state (owed, re-review after a push that isn't only a merge, catch-up when that push came after their approval, their own review left PENDING), the checks failing on their own PRs, the comments they owe an answer to (unresolved threads where someone else spoke last, comments after their last one, mentions), and `drafted`: threads already answered by a reply still sitting in their pending review, waiting for them to submit. With counts: true it returns only the numbers, never a comment's text. Login defaults to USER.md's GitHub login.",
     inputSchema: {
       ...repoField,
       login: z.string().optional().describe("The operator's GitHub login. Defaults to USER.md's **GitHub login:**."),

@@ -27,14 +27,15 @@ const STARTED_QUIET_MS = DAY_MS;
 const DISMISSED_QUIET_MS = 7 * DAY_MS;
 // Decided proposals older than this are dropped, once no rule above can read them.
 const KEEP_DECIDED_MS = 30 * DAY_MS;
-// No rule reads a retired card; it stays a day so a tap on one a surface still shows says it retired.
-const KEEP_RETIRED_MS = DAY_MS;
+// No rule here reads a retired card. It stays so a tap on one a surface still shows says it retired, and so the tasks job
+// won't propose again what an ended pull request retired; a week lets the task's file catch up.
+const KEEP_RETIRED_MS = 7 * DAY_MS;
 
 export type ProposalInput = Pick<
   Proposal,
   'source' | 'title' | 'trigger' | 'quote' | 'detail' | 'reach' | 'estimate' | 'due' | 'prompt'
 > &
-  Partial<Pick<Proposal, 'folder' | 'workspace'>>;
+  Partial<Pick<Proposal, 'folder' | 'workspace' | 'pr'>>;
 
 const ownedBy = (responsibility: string) => (proposal: Proposal): boolean => proposal.responsibility === responsibility;
 

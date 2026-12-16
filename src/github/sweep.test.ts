@@ -31,6 +31,8 @@ const review = (login: string, state: string, submittedAt: string | null, body =
   url: `https://github.com/acme/app/pull/1#pullrequestreview-${++seq}`
 });
 
+const commit = (oid: string, committedDate: string, parents = 1) => ({ commit: { oid, committedDate, parents: { totalCount: parents } } });
+
 const pr = (overrides: Partial<PrNode> = {}): PrNode => ({
   __typename: 'PullRequest',
   number: 1,
@@ -46,7 +48,7 @@ const pr = (overrides: Partial<PrNode> = {}): PrNode => ({
   baseRefName: 'main',
   closingIssuesReferences: { nodes: [] },
   reviewRequests: { nodes: [] },
-  commits: { nodes: [{ commit: { committedDate: '2026-10-10T00:00:00Z' } }] },
+  commits: { nodes: [commit('ab12cd34ef56', '2026-10-10T00:00:00Z')] },
   comments: { nodes: [] },
   reviews: { nodes: [] },
   reviewThreads: { nodes: [] },
@@ -189,7 +191,7 @@ describe('review state', () => {
   });
 
   test('a push to a draft makes no re-review due until it leaves draft', () => {
-    const pushed = { nodes: [{ commit: { committedDate: '2026-10-20T00:00:00Z' } }] };
+    const pushed = { nodes: [commit('ab12cd34ef56', '2026-10-20T00:00:00Z')] };
     const reviewed = { nodes: [review(ME, 'CHANGES_REQUESTED', '2026-10-15T00:00:00Z')] };
     expect(run([theirs({ commits: pushed, reviews: reviewed, isDraft: true })]).prs[0]?.review).toBe('none');
   });
@@ -211,16 +213,50 @@ describe('review state', () => {
     expect(run([theirs({ reviewRequests: requested, reviews: pendingOn('0ld0ld0ld0ld') })]).prs[0]?.review).toBe('owed');
   });
 
-  test('a push after my changes-requested review makes a re-review due; after an approval it does not', () => {
-    const pushed = { nodes: [{ commit: { committedDate: '2026-10-20T00:00:00Z' } }] };
-    expect(
-      run([theirs({ commits: pushed, reviews: { nodes: [review(ME, 'CHANGES_REQUESTED', '2026-10-15T00:00:00Z')] } })])
-        .prs[0]?.review
-    ).toBe('re-review');
-    expect(
-      run([theirs({ commits: pushed, reviews: { nodes: [review(ME, 'APPROVED', '2026-10-15T00:00:00Z')] } })]).prs[0]
-        ?.review
-    ).toBe('none');
+  const at = (oid: string, state: string, submittedAt: string | null) => ({ ...review(ME, state, submittedAt), commit: { oid } });
+  const READ = commit('1111111aaaaa', '2026-10-10T00:00:00Z');
+  const WORK = commit('2222222bbbbb', '2026-10-20T00:00:00Z');
+  const MERGE = commit('3333333ccccc', '2026-10-21T00:00:00Z', 2);
+  const branch = (commits: ReturnType<typeof commit>[], ...reviews: ReturnType<typeof at>[]) =>
+    run([theirs({ headRefOid: commits.at(-1)?.commit.oid, commits: { nodes: commits }, reviews: { nodes: reviews } })]).prs[0];
+
+  test('new work after my review makes a re-review due, and after my approval only a catch-up', () => {
+    const changes = at('1111111aaaaa', 'CHANGES_REQUESTED', '2026-10-15T00:00:00Z');
+    const approval = at('1111111aaaaa', 'APPROVED', '2026-10-15T00:00:00Z');
+    expect(branch([READ, WORK], changes)?.review).toBe('re-review');
+    expect(branch([READ, WORK], approval)?.review).toBe('catch-up');
+    expect(branch([READ], approval)?.review).toBe('none');
+  });
+
+  test('a comment I leave after approving keeps the approval; changes requested or a dismissal end it', () => {
+    const approval = at('1111111aaaaa', 'APPROVED', '2026-10-15T00:00:00Z');
+    const then = (state: string) => branch([READ, WORK], approval, at('1111111aaaaa', state, '2026-10-16T00:00:00Z'))?.review;
+    expect(then('COMMENTED')).toBe('catch-up');
+    expect(then('CHANGES_REQUESTED')).toBe('re-review');
+    expect(then('DISMISSED')).toBe('re-review');
+  });
+
+  test('a branch reset onto its base has no commits, and still has a head', () => {
+    expect(run([theirs({ commits: { nodes: [] } })]).prs[0]?.workHeads).toEqual(['ab12cd34ef56']);
+  });
+
+  test('merging the base in owes nothing, on a submitted review or a pending one, until work follows it', () => {
+    const changes = at('1111111aaaaa', 'CHANGES_REQUESTED', '2026-10-15T00:00:00Z');
+    const pending = at('1111111aaaaa', 'PENDING', null);
+    expect(branch([READ, MERGE], changes)).toMatchObject({ review: 'none', workHeads: ['1111111aaaaa', '3333333ccccc'] });
+    expect(branch([READ, MERGE], pending)?.review).toBe('pending');
+    expect(branch([READ, MERGE, WORK], changes)).toMatchObject({ review: 're-review', workHeads: ['2222222bbbbb'] });
+  });
+
+  test('work pushed late still counts by its place after the commit I read, not by its date', () => {
+    const early = commit('4444444ddddd', '2026-10-12T00:00:00Z');
+    expect(branch([READ, early], at('1111111aaaaa', 'COMMENTED', '2026-10-15T00:00:00Z'))?.review).toBe('re-review');
+  });
+
+  test('when a force-push drops the commit I read, the dates decide', () => {
+    const gone = at('0000000eeeee', 'COMMENTED', '2026-10-15T00:00:00Z');
+    expect(branch([READ, WORK], gone)?.review).toBe('re-review');
+    expect(branch([READ], gone)?.review).toBe('none');
   });
 
   test('re-requested after a review is a re-review', () => {

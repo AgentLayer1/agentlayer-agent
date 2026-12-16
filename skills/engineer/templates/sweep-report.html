@@ -313,7 +313,7 @@
   const list = (value) => (Array.isArray(value) ? value : []);
   const STORE = `sweep:${DATA.repo}:`;
   const WHERE = { inline: "inline", conversation: "conversation", review: "review body", issue: "issue" };
-  const REVIEW = { owed: ["review owed", "bad"], "re-review": ["re-review", "warn"], pending: ["pending: submit it", "bad"] };
+  const REVIEW = { owed: ["review owed", "bad"], "re-review": ["re-review", "warn"], "catch-up": ["new code since you approved", "warn"], pending: ["pending: submit it", "bad"] };
 
   // Every string comes from GitHub or the model: nodes are built from text, never from markup.
   const h = (tag, attrs, ...children) => {

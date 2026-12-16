@@ -1,6 +1,8 @@
+import type { EndedPr } from '@/github/ended';
 import { updateProposals } from '@/proposals/ledger';
 import { settleLane, type ProposalInput } from '@/proposals/rules';
 import type { Agreement } from '@/responsibilities/schema';
+import { clearEnded } from './ended';
 import { CHECKS, isCheckName } from './registry';
 
 /**
@@ -14,6 +16,8 @@ export interface CheckResult {
   readonly looked: boolean;
   /** The card sources, by prefix, of the parts it couldn't read (a repo GitHub didn't answer for); their cards stay. */
   readonly unread?: readonly string[];
+  /** The pull requests it saw had merged or closed, for `clearEnded`. */
+  readonly ended?: readonly EndedPr[];
 }
 
 /** Whether a check's run settles the card from `source`: it looked, and read the part that card is about. */
@@ -63,6 +67,9 @@ export const runCheck = async (agreement: Agreement, now: Date): Promise<string>
       next: settleLane(ledger, name, ({ source }) => settles(found, source), found.post, now),
       result: undefined
     }));
+    if (found.ended?.length) {
+      clearEnded(found.ended, now);
+    }
     return `${found.post.length ? 'changed' : 'quiet'}: ${found.note}`;
   } catch (error) {
     return `error: ${message(error)}`;

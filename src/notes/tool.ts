@@ -15,7 +15,9 @@ const NOTE = z.object({
     .min(1)
     .max(120)
     .regex(/^[a-z0-9][a-z0-9:._/#@-]*$/i, 'a key like site:install-snippet, task:ab-012 or event:demo-day-2026')
-    .describe('What it is about, the key that keeps it from being sent twice in two weeks.'),
+    .describe(
+      'What it is about, the key that keeps it from being sent twice in two weeks. A pull request is gh:<owner>/<repo>#<n>, so its note clears once it merges or closes.'
+    ),
   lens: z
     .string()
     .trim()

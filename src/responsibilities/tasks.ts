@@ -50,6 +50,22 @@ export const tasksFingerprint = (now: Date, sessions: string, writtenAt: string 
   return createHash('sha256').update(JSON.stringify(inputs)).digest('hex').slice(0, 16);
 };
 
-/** The tasks responsibility's own section of its brief. */
+const endedSection = (): string[] => {
+  const ended = readProposalLedger().proposals.filter(
+    ({ responsibility, retiredBy }) => responsibility === 'tasks' && retiredBy
+  );
+  return ended.length
+    ? [
+        '',
+        '### Your cards an ended pull request retired',
+        '',
+        "GitHub says so, whatever the task's file still reads. Never propose one again as it was: propose only what its task has left to do now, if anything.",
+        '',
+        ...ended.map(({ title, source, retiredBy }) => `- ${title} (${source}): ${retiredBy}`)
+      ]
+    : [];
+};
+
+/** The tasks responsibility's own sections of its brief. */
 export const tasksSection = (now: Date, writtenAt: string = summaryWrittenAt()): string =>
-  ['### The tasks summary', '', summaryLine(writtenAt, now)].join('\n');
+  ['### The tasks summary', '', summaryLine(writtenAt, now), ...endedSection()].join('\n');

@@ -44,6 +44,14 @@ const PROPOSAL = z.object({
     .describe(
       "The title of the agent's workspace the session belongs in, from the list the heartbeat was given; empty when none fits."
     ),
+  pr: z
+    .string()
+    .trim()
+    .regex(/^[\w.-]+\/[\w.-]+#\d+$/, 'a pull request like owner/repo#79')
+    .optional()
+    .describe(
+      'The pull request whose merge or close leaves this session nothing to do, as owner/repo#79; the card then clears itself. Leave it out when work remains after that. A gh: source already says it.'
+    ),
   prompt: text(LIMITS.prompt)
     .min(1)
     .describe(

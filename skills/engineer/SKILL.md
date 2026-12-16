@@ -82,6 +82,7 @@ Pull requests share one [foundation](references/pr/foundation.md) (resolve the P
 | Task | Playbook |
 |---|---|
 | A teammate's PR: "review 142", `/engineer review 142` | [pr review](references/playbooks/pr-review.md) |
+| Only what's new on a teammate's PR you already reviewed or approved: "what changed on 142 since I approved", `/engineer review 142 --catch-up` | [pr catch-up](references/playbooks/pr-catch-up.md) |
 | The review on your own PR: "reply to the comments", `/engineer replies 142` | [pr replies](references/playbooks/pr-replies.md) |
 | Present or record your own PR: "prep my PR for standup", `/engineer walkthrough 142` | [pr walkthrough](references/playbooks/pr-walkthrough.md) |
 | Everything on GitHub waiting on you, with a reply drafted for each: "github sweep", "what do I owe on GitHub", `/engineer sweep` | [github sweep](references/playbooks/github-sweep.md) |

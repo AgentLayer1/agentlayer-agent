@@ -4,7 +4,8 @@ import { updateJson, type JsonUpdate } from '@/shared/update-json';
 import { jsonProblem } from '@/shared/utils';
 import { readFileSync } from 'node:fs';
 
-const STATES = ['waiting', 'started', 'dismissed'] as const;
+// Retired: the pull request it was about merged or closed.
+const STATES = ['waiting', 'started', 'dismissed', 'retired'] as const;
 export type NoteState = (typeof STATES)[number];
 
 /**

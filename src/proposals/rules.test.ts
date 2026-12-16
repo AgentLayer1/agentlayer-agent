@@ -151,19 +151,19 @@ test('retiring withdraws a showing proposal, whose source can come straight back
   expect(addProposals(ledger, [input('task:aa-001')], NOW).added).toHaveLength(1);
 });
 
-test('a retired card leaves the ledger after a day, while a decided one stays for the rules that read it', () => {
+test('a retired card leaves the ledger after a week, while a decided one stays for the rules that read it', () => {
   const retired = retireProposals(withTwo(), [{ id: 'p-0', reason: 'outranked' }], NOW).ledger;
   const dismissed = decide(retired, 'p-1', 'dismiss', NOW);
   if (dismissed.outcome !== 'decided') {
     throw new Error('the fixture decision should apply');
   }
-  const kept = (hours: number) =>
-    addProposals(dismissed.ledger, [], new Date(NOW.getTime() + hours * 60 * 60 * 1000)).ledger.proposals.map(({ id, state }) => [id, state]);
-  expect(kept(23)).toEqual([
+  const kept = (days: number) =>
+    addProposals(dismissed.ledger, [], new Date(NOW.getTime() + days * 24 * 60 * 60 * 1000)).ledger.proposals.map(({ id, state }) => [id, state]);
+  expect(kept(6)).toEqual([
     ['p-0', 'retired'],
     ['p-1', 'dismissed']
   ]);
-  expect(kept(25)).toEqual([['p-1', 'dismissed']]);
+  expect(kept(8)).toEqual([['p-1', 'dismissed']]);
 });
 
 test('retiring refuses what the operator owns: one put off, one decided, one unknown', () => {
