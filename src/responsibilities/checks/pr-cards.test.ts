@@ -32,7 +32,7 @@ const pr = (number: number, { headOid = `abcdef${number}0000`, ...fields }: Part
   base: 'main',
   issues: [],
   review: 'none',
-  requested: false,
+  requestedAt: '',
   owed: [],
   spokeAt: '',
   drafted: 0,
@@ -140,7 +140,7 @@ describe('the PR review check', () => {
     expect(await kind({ owed: [owedAt('2026-12-14T09:00:00Z', 'lee')] })).toEqual([
       [`${command} --catch-up --draft`, '10m', 'Answer lee on #16: Change 16']
     ]);
-    const askedAgain: Partial<SweepPr> = { review: 're-review', requested: true };
+    const askedAgain: Partial<SweepPr> = { review: 're-review', requestedAt: '2026-12-14T09:00:00Z' };
     expect(await kind(askedAgain), 'asked again, the author wants a review').toEqual([
       [`${command} --draft`, '45m', 'Review #16: Change 16']
     ]);
@@ -150,19 +150,49 @@ describe('the PR review check', () => {
     expect(full?.source, 'starting the short card never holds back the full one').not.toBe(short?.source);
   });
 
-  test('work the home already wrote a review of raises no card, and what was said after it still does', async () => {
-    const head = 'abcdef1999';
-    const saved = [{ pr: 16, head: 'abcdef19', at: '2026-12-14T14:37:00+08:00' }];
-    const owes: Partial<SweepPr> = { review: 're-review', headOid: 'fffffff000', workHeads: [head, 'fffffff000'] };
-    expect(await cardsFor(owes, saved), 'the base merged in since changes nothing').toEqual([]);
-    expect(await cardsFor(owes, [{ ...saved[0], pr: 17 }]), "another PR's review").toHaveLength(1);
-    expect(await cardsFor({ ...owes, workHeads: ['9999999000'] }, saved), 'work pushed since').toHaveLength(1);
-    expect(await cardsFor({ ...owes, owed: [owedAt('2026-12-14T06:00:00Z')] }, saved), 'said before the review read it').toEqual([]);
-    expect((await cardsFor({ ...owes, owed: [owedAt('2026-12-14T07:00:00Z')] }, saved)).map(({ source }) => source)).toEqual([
-      'review:acme/web#16@abcdef1:2026-12-14T07:00:00Z'
-    ]);
-    const askedAgain: Partial<SweepPr> = { ...owes, requested: true, spokeAt: '2026-12-14T08:00:00Z' };
-    expect(await cardsFor(askedAgain, saved), 'asked again after it').toHaveLength(1);
+  describe('when the home already wrote a review', () => {
+    const review: SavedReview = { pr: 16, head: 'abcdef19', at: '2026-12-14T14:37:00+08:00', clean: false };
+    const owes: Partial<SweepPr> = { review: 're-review', headOid: 'fffffff000', workHeads: ['abcdef1999', 'fffffff000'] };
+    const sources = async (fields: Partial<SweepPr>, saved: readonly SavedReview[] = [review]) =>
+      (await cardsFor(fields, saved)).map(({ source }) => source.split('@')[1]);
+
+    test('of this work, the card only sends it, the base merged in since or not', async () => {
+      expect(await cardsFor(owes, [review])).toMatchObject([
+        { title: 'Put your review of #16 on GitHub: Change 16', estimate: '5m', prompt: expect.stringContaining('--catch-up --draft') }
+      ]);
+      const spokeSince = { ...owes, spokeAt: '2026-12-14T08:00:00Z' };
+      expect(await sources({ ...spokeSince, review: 'none' }), 'sent since').toEqual([]);
+      expect(await sources(spokeSince), 'answered in a comment since').toEqual([]);
+      expect(await sources({ ...spokeSince, review: 'owed' }), 'a comment is no first review').toEqual(['abcdef1:unsent']);
+      const approvedBefore = { ...owes, review: 'none' as const, spokeAt: '2026-12-14T06:00:00Z' };
+      expect(await sources(approvedBefore), 'found after approving this very commit').toEqual(['abcdef1:unsent']);
+    });
+
+    test('of other work, or before the author asked again, it counts for nothing', async () => {
+      expect(await sources(owes, [{ ...review, pr: 17 }])).toEqual(['abcdef1:']);
+      expect(await sources({ ...owes, workHeads: ['9999999000'] })).toEqual(['9999999:']);
+      const clean = [{ ...review, clean: true }];
+      const [again] = await cardsFor({ ...owes, requestedAt: '2026-12-14T08:00:00Z' }, clean);
+      expect(again).toMatchObject({ estimate: '45m', trigger: 'asked for your review again · by ace', newsAt: '2026-12-14T08:00:00Z' });
+      expect(await sources({ ...owes, requestedAt: '2026-12-14T06:00:00Z' }), 'written since they asked').toEqual(['abcdef1:unsent']);
+    });
+
+    test('a dismissed card comes back for a message, a request or a review finished since, and nothing else', async () => {
+      const newsAt = async (fields: Partial<SweepPr>, saved: readonly SavedReview[] = []) => (await cardsFor(fields, saved))[0]?.newsAt;
+      expect(await newsAt({ ...owes })).toBe('');
+      expect(await newsAt({ ...owes, owed: [owedAt('2026-12-14T09:00:00Z')] })).toBe('2026-12-14T09:00:00Z');
+      expect(await newsAt({ ...owes, owed: [owedAt('2026-12-14T05:00:00Z')] }, [review]), 'by instant, not by text').toBe(review.at);
+    });
+
+    test('that found nothing on a PR they approved, only a message since raises a card', async () => {
+      const approved: Partial<SweepPr> = { ...owes, review: 'catch-up' };
+      const clean = [review, { ...review, at: '2026-12-14T15:00:00+08:00', clean: true }];
+      expect(await sources(approved), 'it found something').toEqual(['abcdef1:unsent']);
+      expect(await sources(approved, clean), 'the newest one speaks').toEqual([]);
+      expect(await sources({ ...approved, owed: [owedAt('2026-12-14T06:00:00Z')] }, clean), 'said before it').toEqual([]);
+      expect(await sources({ ...approved, owed: [owedAt('2026-12-14T08:00:00Z')] }, clean)).toEqual(['abcdef1:2026-12-14T08:00:00Z']);
+      expect(await sources({ ...owes }, clean), 'an author still waiting on the review itself').toEqual(['abcdef1:unsent']);
+    });
   });
 
   test('a repo GitHub did not answer keeps its cards waiting; the others settle', async () => {

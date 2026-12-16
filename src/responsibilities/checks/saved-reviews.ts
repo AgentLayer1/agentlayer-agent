@@ -8,6 +8,8 @@ export interface SavedReview {
   readonly pr: number;
   readonly head: string;
   readonly at: string;
+  /** Whether it found nothing to raise. */
+  readonly clean: boolean;
 }
 
 const PR_REPORT = /-pr-\d+-/;
@@ -18,7 +20,7 @@ const parseReview = (content: string): SavedReview | null => {
   const { frontmatter } = splitFrontmatter(content);
   const field = (key: string): string =>
     (new RegExp(`^${key}:[ \\t]*(.*)$`, 'm').exec(frontmatter)?.[1] ?? '').trim().replace(/^["']|["']$/g, '');
-  const review = { pr: Number(field('pr')), head: field('head'), at: field('created') };
+  const review = { pr: Number(field('pr')), head: field('head'), at: field('created'), clean: field('status') === 'clean' };
   return MODES.includes(field('mode')) && review.pr > 0 && SHA.test(review.head) ? review : null;
 };
 

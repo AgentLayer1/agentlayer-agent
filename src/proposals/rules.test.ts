@@ -66,12 +66,43 @@ test('a started source rests a day and a dismissed one a week', () => {
   const nextWeek = new Date(NOW.getTime() + 8 * 24 * 60 * 60 * 1000);
   expect(addProposals(dismissed.ledger, again, NOW).refused.map(({ reason }) => reason)).toEqual([
     'started in the last day',
-    'dismissed in the last week'
+    'dismissed by the operator'
   ]);
   expect(addProposals(dismissed.ledger, again, nextDay).refused.map(({ reason }) => reason)).toEqual([
-    'dismissed in the last week'
+    'dismissed by the operator'
   ]);
   expect(addProposals(dismissed.ledger, again, nextWeek).refused).toEqual([]);
+});
+
+test('a source naming a moment is dismissed for good, and the next moment is a card of its own', () => {
+  const commit = input('review:acme/app#7@abc1234:');
+  const inTwoMonths = new Date(NOW.getTime() + 60 * 24 * 60 * 60 * 1000);
+  const dismissedThenPruned = (card: ProposalInput): ProposalLedger => {
+    const dismissed = decide(addProposals(EMPTY_LEDGER, [card], NOW, '', () => 'p-0').ledger, 'p-0', 'dismiss', NOW);
+    if (dismissed.outcome !== 'decided') {
+      throw new Error('expected the dismissal to land');
+    }
+    return addProposals(dismissed.ledger, [], inTwoMonths).ledger;
+  };
+  const mail = input('mail:ada@acme.com');
+  expect(addProposals(dismissedThenPruned(mail), [mail], inTwoMonths).added, 'an address is no moment').toHaveLength(1);
+  const pruned = dismissedThenPruned(commit);
+  expect(addProposals(pruned, [commit], inTwoMonths).refused.map(({ reason }) => reason)).toEqual([
+    'dismissed by the operator'
+  ]);
+  const added = (source: string) => addProposals(pruned, [input(source)], inTwoMonths).added.length;
+  expect(added('review:acme/app#7@def5678:'), 'a push').toBe(1);
+  expect(added('review:acme/app#7@abc1234:unsent'), 'another card at that commit').toBe(0);
+  expect(added('ci:acme/app#7@abc1234'), "another lane's").toBe(1);
+  const reply = dismissedThenPruned(input('replies:acme/app#7@2026-11-19T09:00:00Z'));
+  const older = { ...input('replies:acme/app#7@2026-11-18T09:00:00Z'), newsAt: '2026-11-18T09:00:00Z' };
+  expect(addProposals(reply, [older], inTwoMonths).added, 'the newer thread resolved, leaving an older one').toEqual([]);
+
+  const news = (hours: number) => ({ ...commit, newsAt: new Date(NOW.getTime() + hours * 60 * 60 * 1000).toISOString() });
+  expect(addProposals(pruned, [news(-1)], inTwoMonths).added, 'news from before the dismissal').toEqual([]);
+  const [back] = addProposals(pruned, [news(1)], inTwoMonths).added;
+  expect(back?.source, 'news since brings it back').toBe(commit.source);
+  expect(back).not.toHaveProperty('newsAt');
 });
 
 test(`refuses past ${BACKLOG} waiting`, () => {

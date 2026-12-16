@@ -48,6 +48,7 @@ const pr = (overrides: Partial<PrNode> = {}): PrNode => ({
   baseRefName: 'main',
   closingIssuesReferences: { nodes: [] },
   reviewRequests: { nodes: [] },
+  timelineItems: { nodes: [] },
   commits: { nodes: [commit('ab12cd34ef56', '2026-10-10T00:00:00Z')] },
   comments: { nodes: [] },
   reviews: { nodes: [] },
@@ -267,6 +268,19 @@ describe('review state', () => {
       })
     ]);
     expect(sweep.prs[0]?.review).toBe('re-review');
+  });
+
+  test('a request is dated by the newest event naming me, by my last word when none was read, and not at all once it ends', () => {
+    const asked = (login: string, createdAt: string) => ({ createdAt, requestedReviewer: user(login) });
+    const events = { nodes: [asked(ME, '2026-10-12T00:00:00Z'), asked(ME, '2026-10-18T00:00:00Z'), asked('bob', '2026-10-19T00:00:00Z')] };
+    const requested = {
+      reviewRequests: { nodes: [{ requestedReviewer: user(ME) }] },
+      reviews: { nodes: [review(ME, 'APPROVED', '2026-10-15T00:00:00Z')] }
+    };
+    const requestedAt = (fields: Partial<PrNode>) => run([theirs(fields)]).prs[0]?.requestedAt;
+    expect(requestedAt({ ...requested, timelineItems: events })).toBe('2026-10-18T00:00:00Z');
+    expect(requestedAt(requested)).toBe('2026-10-15T00:00:00Z');
+    expect(requestedAt({ timelineItems: events })).toBe('');
   });
 
   test('my own PR never owes a review', () => {

@@ -73,6 +73,7 @@ export interface PrNode {
   baseRefName: string;
   closingIssuesReferences: { nodes: { number: number }[] };
   reviewRequests: { nodes: { requestedReviewer: Actor | null }[] };
+  timelineItems: { nodes: { createdAt: string; requestedReviewer: Actor | null }[] };
   commits: { nodes: { commit: CommitNode }[] };
   comments: Connection<CommentNode>;
   reviews: Connection<ReviewNode>;
@@ -123,7 +124,8 @@ export interface SweepPr {
   base: string;
   issues: number[];
   review: ReviewState;
-  requested: boolean;
+  /** When the review now requested of the operator was asked for; '' when none is. */
+  requestedAt: string;
   owed: Owed[];
   /** When the operator last spoke on the PR (a review, a pending one included, or a comment); '' when they never did. */
   spokeAt: string;
@@ -329,6 +331,16 @@ const spokeAt = (pr: PrNode, login: string): string =>
     ...pr.comments.nodes.filter((comment) => same(comment.author, login)).map((comment) => comment.createdAt)
   ]);
 
+// Submitting a review ends its request, so one standing with no event read came after the operator last spoke.
+const requestedAt = (pr: PrNode, login: string): string =>
+  isRequested(pr, login)
+    ? latest(
+        pr.timelineItems.nodes
+          .filter((event) => same(event.requestedReviewer, login))
+          .map(({ createdAt }) => createdAt)
+      ) || spokeAt(pr, login)
+    : '';
+
 const referencedIssues = (pr: PrNode): number[] =>
   [
     ...new Set([
@@ -356,7 +368,7 @@ const classifyPr = (node: PrNode, login: string, since: string | null, everyTeam
     base: node.baseRefName,
     issues: referencedIssues(node),
     review: mine ? 'none' : reviewState(node, login, everyTeammate),
-    requested: isRequested(node, login),
+    requestedAt: requestedAt(node, login),
     owed: [...threadOwed(node, login, mine, since), ...conversationOwed(node, login, mine, since)],
     spokeAt: spokeAt(node, login),
     drafted: draftedThreads(node, login),
@@ -456,6 +468,9 @@ const PR_SEARCH = searchDocument(`... on PullRequest {
   author ${ACTOR}
   closingIssuesReferences(first: 10) { nodes { number } }
   reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } } } }
+  timelineItems(last: 20, itemTypes: [REVIEW_REQUESTED_EVENT]) {
+    nodes { ... on ReviewRequestedEvent { createdAt requestedReviewer { __typename ... on User { login } } } }
+  }
   commits(last: 50) { nodes { commit { oid committedDate parents(first: 1) { totalCount } } } }
   comments(last: 60) { pageInfo { hasPreviousPage } nodes ${COMMENT} }
   reviews(last: 60) { pageInfo { hasPreviousPage } nodes { author ${ACTOR} state body submittedAt createdAt url commit { oid } } }

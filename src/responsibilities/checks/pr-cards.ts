@@ -38,6 +38,7 @@ const LIVE: PrReads = {
 interface PrCard {
   /** What its source names besides the PR: when this changes, a fresh card is raised. */
   readonly moment: string;
+  readonly newsAt?: string;
   readonly title: string;
   readonly trigger: string;
   readonly detail: string;
@@ -60,25 +61,32 @@ const newestUnheard = (pr: SweepPr, heardAt = 0): Owed | undefined =>
     .filter((item) => item.at > pr.spokeAt && isoMs(item.at) > heardAt)
     .reduce<Owed | undefined>((newest, item) => (newest && newest.at >= item.at ? newest : item), undefined);
 
+// By instant: GitHub's stamps end in Z, a report's in an offset.
+const latest = (...stamps: readonly string[]): string =>
+  stamps.reduce((newest, stamp) => (isoMs(stamp) > isoMs(newest) ? stamp : newest), '');
+
 const list = (owed: readonly number[]): string => owed.map((number) => `#${number}`).join(', ');
 
-const reviewReason = ({ review, requested }: SweepPr): string => {
+const reviewReason = ({ review, requestedAt }: SweepPr): string => {
   if (review === 'owed') {
     return 'not reviewed yet';
   }
-  return requested ? 'asked for your review again' : 'pushed since your review';
+  return requestedAt ? 'asked for your review again' : 'pushed since your review';
 };
 
-// When the home last wrote a review of the PR's newest work, 0 when it hasn't. While a review is requested, one written
-// before the operator last spoke doesn't count: the request is taken as newer.
-const reviewWrittenAt = (pr: SweepPr, saved: readonly SavedReview[]): number =>
-  Math.max(
-    0,
-    ...saved
-      .filter(({ pr: number, head }) => number === pr.number && pr.workHeads.some((oid) => oid.startsWith(head)))
-      .map(({ at }) => isoMs(at))
-      .filter((at) => !pr.requested || at > isoMs(pr.spokeAt))
-  );
+// The home's newest review of the PR's newest work, written since any review now requested was asked for.
+const writtenReview = (pr: SweepPr, saved: readonly SavedReview[]): SavedReview | undefined =>
+  saved
+    .filter(({ pr: number, head }) => number === pr.number && pr.workHeads.some((oid) => oid.startsWith(head)))
+    .filter(({ at }) => isoMs(at) > isoMs(pr.requestedAt))
+    .toSorted((left, right) => isoMs(left.at) - isoMs(right.at))
+    .at(-1);
+
+// Whether that review still has to reach GitHub: they haven't spoken on the PR since it, where a first review takes more
+// than a comment, and it says something, if only to an author still waiting on a review.
+const isUnsent = ({ review, spokeAt }: SweepPr, written: SavedReview): boolean =>
+  (review === 'owed' || isoMs(written.at) > isoMs(spokeAt)) &&
+  (!written.clean || review === 'owed' || review === 're-review');
 
 const REVIEWS: Lane = {
   prefix: 'review',
@@ -91,13 +99,27 @@ const REVIEWS: Lane = {
     const command = `/${pluginName()}:engineer review ${pr.number} --repo ${repo}`;
     const which = `${pr.author}'s pull request ${repo}#${pr.number} (${pr.url})`;
     const work = pr.workHeads[0].slice(0, 7);
-    const writtenAt = reviewWrittenAt(pr, saved);
-    const due = pr.review !== 'none' && !writtenAt;
-    // A card for the work answers the threads too, so only a push re-keys it. The short one has a key of its own, so a
-    // full review asked for on the same commit still gets its card.
+    const written = writtenReview(pr, saved);
+    const due = pr.review !== 'none' && !written;
+    // A card for the work answers the threads too, so only a push re-keys it. A message, a request or a finished review
+    // since a dismissal brings it back.
+    const newsAt = latest(newestUnheard(pr)?.at ?? '', pr.requestedAt, written?.at ?? '');
+    if (written && isUnsent(pr, written)) {
+      return {
+        moment: `${work}:unsent`,
+        newsAt,
+        title: `Put your review of #${pr.number} on GitHub: ${pr.title}`,
+        trigger: `written, never sent · by ${pr.author}`,
+        detail: `The review of ${which} is saved here, but nothing of it is on GitHub, so ${pr.author} can't see it.`,
+        reach: 'Drafts the saved review as your pending review, less what was fixed or answered since; submits nothing.',
+        prompt: `${command} --catch-up --draft`,
+        estimate: '5m'
+      };
+    }
     if (due && pr.review === 'catch-up') {
       return {
         moment: `${work}:catch-up`,
+        newsAt,
         title: `New code on #${pr.number} since you approved: ${pr.title}`,
         trigger: `pushed since you approved · by ${pr.author}`,
         detail: `${which} got new commits after your approval, which still stands.`,
@@ -109,6 +131,7 @@ const REVIEWS: Lane = {
     if (due) {
       return {
         moment: `${work}:`,
+        newsAt,
         title: `Review #${pr.number}: ${pr.title}`,
         trigger: `${reviewReason(pr)} · by ${pr.author}`,
         detail: `${which} is waiting on your review.`,
@@ -117,10 +140,11 @@ const REVIEWS: Lane = {
         estimate: '45m'
       };
     }
-    const newest = newestUnheard(pr, writtenAt);
+    const newest = newestUnheard(pr, isoMs(written?.at ?? ''));
     return newest
       ? {
           moment: `${work}:${newest.at}`,
+          newsAt: newest.at,
           title: `Answer ${newest.who} on #${pr.number}: ${pr.title}`,
           trigger: `${newest.who} wrote to you`,
           detail: `${which} has a message waiting on your answer, and no new code to review.`,
@@ -145,6 +169,7 @@ const REPLIES: Lane = {
     return newest
       ? {
           moment: newest.at,
+          newsAt: newest.at,
           title: `Answer the review on #${pr.number}: ${pr.title}`,
           trigger: `${countOf(pr.owed.length, 'comment')} waiting on you`,
           detail: `Your pull request ${repo}#${pr.number} (${pr.url}) has review comments waiting on an answer.`,

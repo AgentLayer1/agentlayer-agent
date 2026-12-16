@@ -112,15 +112,18 @@ describe('clearing what an ended pull request leaves behind', () => {
 
 test('the saved reviews are the full ones and the catch-ups, never a replies run or another report', () => {
   mkdirSync(REVIEWS, { recursive: true });
-  const save = (name: string, mode: string, head = '6a0b39c9e') =>
-    writeFileSync(resolve(REVIEWS, name), `---\ntitle: "x"\ncreated: 2026-12-16T14:37:00+08:00\npr: 921\nhead: ${head}\nmode: ${mode}\n---\n# x\n`);
+  const save = (name: string, mode: string, head = '6a0b39c9e', status = 'findings') =>
+    writeFileSync(
+      resolve(REVIEWS, name),
+      `---\ntitle: "x"\ncreated: 2026-12-16T14:37:00+08:00\nstatus: ${status}\npr: 921\nhead: ${head}\nmode: ${mode}\n---\n# x\n`
+    );
   save('2026-12-16-1437-pr-921-topic.md', 'review');
-  save('2026-12-16-1500-pr-921-catch-up.md', 'catch-up', '477bd78');
+  save('2026-12-16-1500-pr-921-catch-up.md', 'catch-up', '477bd78', 'clean');
   save('2026-12-16-1501-pr-921-replies.md', 'reply');
   save('2026-12-16-1502-github-sweep.md', 'review');
   save('2026-12-16-1503-pr-921-broken.md', 'review', 'null');
   expect(savedReviews()).toEqual([
-    { pr: 921, head: '6a0b39c9e', at: '2026-12-16T14:37:00+08:00' },
-    { pr: 921, head: '477bd78', at: '2026-12-16T14:37:00+08:00' }
+    { pr: 921, head: '6a0b39c9e', at: '2026-12-16T14:37:00+08:00', clean: false },
+    { pr: 921, head: '477bd78', at: '2026-12-16T14:37:00+08:00', clean: true }
   ]);
 });

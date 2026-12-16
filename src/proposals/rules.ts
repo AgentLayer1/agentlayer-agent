@@ -22,9 +22,14 @@ export const LIMITS = { source: 120, title: 100, trigger: 160, quote: 200, promp
  */
 export const SOURCE_PATTERN = /^[a-z0-9][a-z0-9:._/#@-]*$/i;
 
-// A source started within a day, or dismissed within a week, isn't proposed again.
+// A source started within a day isn't proposed again.
 const STARTED_QUIET_MS = DAY_MS;
-const DISMISSED_QUIET_MS = 7 * DAY_MS;
+// Nor is one dismissed within a week. A dismissal at a moment on a pull request (`review:…#79@<commit>:…`) is for good and
+// for every card of that lane at that commit, or on that pull request when no commit is named, until there's news. A year
+// stands in for good, so the ledger can't grow without end.
+const MOMENT = /^.+#\d+@(?:[0-9a-f]{7}\b)?/;
+const dismissalKey = (source: string): string => MOMENT.exec(source)?.[0] ?? source;
+const dismissedQuietMs = ({ source }: Proposal): number => (MOMENT.test(source) ? 365 : 7) * DAY_MS;
 // Decided proposals older than this are dropped, once no rule above can read them.
 const KEEP_DECIDED_MS = 30 * DAY_MS;
 // No rule here reads a retired card. It stays so a tap on one a surface still shows says it retired, and so the tasks job
@@ -35,7 +40,10 @@ export type ProposalInput = Pick<
   Proposal,
   'source' | 'title' | 'trigger' | 'quote' | 'detail' | 'reach' | 'estimate' | 'due' | 'prompt'
 > &
-  Partial<Pick<Proposal, 'folder' | 'workspace' | 'pr'>>;
+  Partial<Pick<Proposal, 'folder' | 'workspace' | 'pr'>> & {
+    /** When something last happened on it, an ISO time: later than its dismissal, it brings the card back. Never stored. */
+    newsAt?: string;
+  };
 
 const ownedBy = (responsibility: string) => (proposal: Proposal): boolean => proposal.responsibility === responsibility;
 
@@ -56,8 +64,15 @@ const isWaiting = (proposal: Proposal): boolean => proposal.state === 'waiting';
 export const RUN_SOURCE = 'run:';
 export const isRunCard = (proposal: { readonly source: string }): boolean => proposal.source.startsWith(RUN_SOURCE);
 
+const keptFor = (proposal: Proposal): number => {
+  if (proposal.state === 'retired') {
+    return KEEP_RETIRED_MS;
+  }
+  return proposal.state === 'dismissed' ? Math.max(KEEP_DECIDED_MS, dismissedQuietMs(proposal)) : KEEP_DECIDED_MS;
+};
+
 // Why a source can't be proposed now, or '' when it can.
-const blockedBy = (proposals: readonly Proposal[], source: string, nowMs: number): string => {
+const blockedBy = (proposals: readonly Proposal[], { source, newsAt = '' }: ProposalInput, nowMs: number): string => {
   const same = proposals.filter((proposal) => proposal.source === source);
   if (same.some(isWaiting)) {
     return 'already proposed';
@@ -65,18 +80,18 @@ const blockedBy = (proposals: readonly Proposal[], source: string, nowMs: number
   if (same.some((proposal) => proposal.state === 'started' && nowMs - isoMs(proposal.decidedAt) < STARTED_QUIET_MS)) {
     return 'started in the last day';
   }
-  if (same.some((proposal) => proposal.state === 'dismissed' && nowMs - isoMs(proposal.decidedAt) < DISMISSED_QUIET_MS)) {
-    return 'dismissed in the last week';
-  }
-  return '';
+  const isDismissed = proposals.some(
+    (proposal) =>
+      proposal.state === 'dismissed' &&
+      dismissalKey(proposal.source) === dismissalKey(source) &&
+      isoMs(proposal.decidedAt) >= isoMs(newsAt) &&
+      nowMs - isoMs(proposal.decidedAt) < dismissedQuietMs(proposal)
+  );
+  return isDismissed ? 'dismissed by the operator' : '';
 };
 
 const prune = (proposals: readonly Proposal[], nowMs: number): Proposal[] =>
-  proposals.filter(
-    (proposal) =>
-      isWaiting(proposal) ||
-      nowMs - isoMs(proposal.decidedAt) < (proposal.state === 'retired' ? KEEP_RETIRED_MS : KEEP_DECIDED_MS)
-  );
+  proposals.filter((proposal) => isWaiting(proposal) || nowMs - isoMs(proposal.decidedAt) < keptFor(proposal));
 
 interface Added {
   ledger: ProposalLedger;
@@ -85,7 +100,7 @@ interface Added {
 }
 
 const proposalOf = (
-  input: ProposalInput,
+  { newsAt: _newsAt, ...input }: ProposalInput,
   responsibility: string,
   proposals: readonly Proposal[],
   now: Date,
@@ -117,7 +132,7 @@ export const addProposals = (
     (result, input) => {
       const { proposals } = result.ledger;
       const reason =
-        blockedBy(proposals, input.source, nowMs) ||
+        blockedBy(proposals, input, nowMs) ||
         (proposals.filter((proposal) => isWaiting(proposal) && !isRunCard(proposal)).filter(ownedBy(responsibility)).length >=
         BACKLOG
           ? `${BACKLOG} of ${responsibility || 'yours'} are already waiting`
@@ -212,7 +227,7 @@ export const swapProposals = (
 /**
  * Settles the cards an owner's code keeps in one lane, as one change: its waiting cards there that `cards` no longer
  * holds retire, put off or not, since the code says what's true now, and the new ones join outside the owner's backlog,
- * each source once (one already waiting, started in the last day or dismissed in the last week is left as it is).
+ * each source once (one already waiting, or started or dismissed too lately, is left as it is).
  */
 export const settleLane = (
   ledger: ProposalLedger,
@@ -231,7 +246,7 @@ export const settleLane = (
   );
   const proposals = cards.reduce<Proposal[]>(
     (current, card) =>
-      blockedBy(current, card.source, nowMs) ? current : [...current, proposalOf(card, owner, current, now, makeId)],
+      blockedBy(current, card, nowMs) ? current : [...current, proposalOf(card, owner, current, now, makeId)],
     settled
   );
   return { ...ledger, proposals };
