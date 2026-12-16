@@ -1038,10 +1038,13 @@ var heartbeatActions = (entry, buttons, {
   };
   const result = () => (entry.activity ?? []).find((item) => item.target === target && nowMs() - Date.parse(item.at) < RESULT_MS);
   const shown = () => handed() || result()?.line || "";
+  const showing = () => buttons.filter((button) => button.shown?.() ?? true);
+  const row = () => open() ? [showing().map((button) => button.label).join(`
+`)] : [];
   return [
-    when2(open, () => buttonRow([
+    ForEach({ items: row, key: (labels) => labels }, () => buttonRow([
       ...lead.map((button) => choiceButton(button.label, button.onTap, tint)),
-      ...buttons.map((button) => choiceButton(button.label, act(button), tint, button.main === true))
+      ...showing().map((button) => choiceButton(button.label, act(button), tint, button.main === true))
     ])),
     when2(() => shown() !== "", () => Text(shown).font(10).color(() => !handed() && result()?.status === "failed" ? ORANGE : "tertiary").paddingTop(3))
   ];
@@ -1143,11 +1146,22 @@ var talkItThrough = (entry, item, ask) => () => {
   setAsked({ ...asked(), [askedKey(entry, item)]: nowMs() });
   openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:${ask}`, {}, "selected");
 };
+var runRequested = (entry, item) => {
+  const last = (entry.activity ?? []).find((action) => action.target === item.name);
+  return last?.verb === "run" && last.status === "requested" && (!item.lastRunAt || Date.parse(last.at) > Date.parse(item.lastRunAt)) && nowMs() - Date.parse(last.at) < RESULT_MS;
+};
 var actions = (entry, item, color, open) => {
   const ask = LOOK[item.group];
   const verb = item.isPaused ? "resume" : "pause";
   return heartbeatActions(entry, [
-    ...item.isHeartbeatJob || item.isPaused || item.group === "running" ? [] : [{ label: "Run now", cli: () => `responsibility run ${item.name} --exact`, main: true }],
+    ...item.isHeartbeatJob || item.isPaused || item.group === "running" ? [] : [
+      {
+        label: "Run now",
+        cli: () => `responsibility run ${item.name} --exact`,
+        main: true,
+        shown: () => !runRequested(entry, item)
+      }
+    ],
     item.group === "error" ? { label: "Clear", cli: () => `responsibility clear ${item.name} --exact` } : { label: item.isPaused ? "Resume" : "Pause", cli: () => `responsibility ${verb} ${item.name} --exact` }
   ], {
     tint: color,

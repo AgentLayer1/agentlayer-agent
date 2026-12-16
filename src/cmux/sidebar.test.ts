@@ -218,6 +218,34 @@ run('a job running now offers no Run now, only Pause', () => {
   expect(sidebar.visibleTexts()).toContain('Pause');
 });
 
+run('a job asked to run offers no Run now until it runs, or the request grows old', () => {
+  const asked = {
+    at: new Date(NOW * 1000 - 60_000).toISOString(),
+    verb: 'run',
+    target: 'support-queue',
+    status: 'requested' as const,
+    line: 'Run requested · Keep the support queue moving'
+  };
+  const ranAt = (lastRunAt: string): HomeEntry => ({
+    ...NOVA_ENTRY,
+    activity: [asked],
+    responsibilities: (NOVA_ENTRY.responsibilities ?? []).map((item) => (item.name === 'support-queue' ? { ...item, lastRunAt } : item))
+  });
+  const opened = (entry: HomeEntry) => {
+    const sidebar = mount(installed({ [NOVA_HOME]: entry }), CMUX_DATA);
+    sidebar.tap('Heartbeats');
+    sidebar.tap('Keep the support queue moving');
+    return sidebar;
+  };
+  const waiting = opened(ranAt(new Date(NOW * 1000 - 60 * 60_000).toISOString()));
+  expect(waiting.visibleTexts()).not.toContain('Run now');
+  expect(waiting.visibleTexts(), 'the line says why').toContain(asked.line);
+  expect(waiting.visibleTexts()).toContain('Pause');
+  waiting.setData({ clock: { ...CMUX_DATA.clock, epoch: CMUX_DATA.clock.epoch + 10 * 60 } });
+  expect(waiting.visibleTexts(), 'a request the heartbeat never ran stops hiding it').toContain('Run now');
+  expect(opened(ranAt(new Date(NOW * 1000 - 30_000).toISOString())).visibleTexts(), 'a run since the request').toContain('Run now');
+});
+
 run("a card's buttons wear the card's own colour, never the agent's", () => {
   const sidebar = mount(installed(), CMUX_DATA);
   sidebar.tap('INBOX');

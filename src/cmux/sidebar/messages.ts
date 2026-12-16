@@ -131,6 +131,8 @@ export interface TypedButton {
   cli: () => string;
   /** The card's main action, its label in the colour; the rest stay quiet. */
   main?: boolean;
+  /** Whether it shows now, read as the sidebar redraws; always when absent. */
+  shown?: () => boolean;
 }
 
 /** A card's button that acts on its own when tapped, without the heartbeat, as a main action. */
@@ -143,7 +145,7 @@ export interface TappedButton {
 const opening = new Map<string, number>();
 const OPENING_MS = 3_000;
 // How long a card keeps showing what its last action came to.
-const RESULT_MS = 10 * 60_000;
+export const RESULT_MS = 10 * 60_000;
 
 
 /**
@@ -217,11 +219,14 @@ export const heartbeatActions = (
   const result = () =>
     (entry.activity ?? []).find((item) => item.target === target && nowMs() - Date.parse(item.at) < RESULT_MS);
   const shown = () => handed() || result()?.line || '';
+  const showing = () => buttons.filter((button) => button.shown?.() ?? true);
+  // Keyed by the buttons showing, so the row is rebuilt only when one comes or goes.
+  const row = () => (open() ? [showing().map((button) => button.label).join('\n')] : []);
   return [
-    when(open, () =>
+    ForEach({ items: row, key: (labels) => labels }, () =>
       buttonRow([
         ...lead.map((button) => choiceButton(button.label, button.onTap, tint)),
-        ...buttons.map((button) => choiceButton(button.label, act(button), tint, button.main === true))
+        ...showing().map((button) => choiceButton(button.label, act(button), tint, button.main === true))
       ])
     ),
     when(

@@ -3,7 +3,7 @@ import { HEALTH, liveWords } from '../../../mods/heartbeat/contract';
 import { LANE_DETAIL, LANE_TONE, STANDING_LABEL, STANDING_OF, type Group, type Tone } from '../../../mods/shared/lanes';
 import { SCHEMA, type HeartbeatPlace, type HomeEntry, type ResponsibilityItem } from './data';
 import { goToTab, shownHealth, type ShownHealth } from './heartbeat';
-import { buttonRow, choiceButton, fact, heartbeatActions, sentAt } from './messages';
+import { buttonRow, choiceButton, fact, heartbeatActions, RESULT_MS, sentAt } from './messages';
 import { openSession } from './session';
 import { ACCENT, CARD_TINT, categoryKind, chevron, GREEN, GREY, nowMs, openCard, ORANGE, pill, RED, when } from './style';
 import { matchesQuery } from './view';
@@ -107,6 +107,18 @@ const talkItThrough = (entry: HomeEntry, item: ResponsibilityItem, ask: string) 
   openSession(entry, `/${entry.plugin}:responsibilities About the ${item.name} responsibility:${ask}`, {}, 'selected');
 };
 
+// A Run now the heartbeat hasn't run yet, for as long as the card's last line says it was requested. A check never shows
+// as running, so without this its button stays through the wait. The clock is read last, so other cards don't redraw with it.
+const runRequested = (entry: HomeEntry, item: ResponsibilityItem): boolean => {
+  const last = (entry.activity ?? []).find((action) => action.target === item.name);
+  return (
+    last?.verb === 'run' &&
+    last.status === 'requested' &&
+    (!item.lastRunAt || Date.parse(last.at) > Date.parse(item.lastRunAt)) &&
+    nowMs() - Date.parse(last.at) < RESULT_MS
+  );
+};
+
 // Run now and Pause run in the home's console. A card stuck on something (it needs the operator, failed, or waits) leads
 // with Take a look, which opens a session about it; a failed one offers Clear in Pause's place, for a failure that needs
 // nothing, so its row stays three buttons wide.
@@ -116,10 +128,17 @@ const actions = (entry: HomeEntry, item: ResponsibilityItem, color: string, open
   return heartbeatActions(
     entry,
     [
-      // A job running now has nothing to run; a second tap would only queue another.
+      // A job running now, or asked to run, has nothing to run; a second tap would only ask again.
       ...(item.isHeartbeatJob || item.isPaused || item.group === 'running'
         ? []
-        : [{ label: 'Run now', cli: () => `responsibility run ${item.name} --exact`, main: true }]),
+        : [
+            {
+              label: 'Run now',
+              cli: () => `responsibility run ${item.name} --exact`,
+              main: true,
+              shown: () => !runRequested(entry, item)
+            }
+          ]),
       item.group === 'error'
         ? { label: 'Clear', cli: () => `responsibility clear ${item.name} --exact` }
         : { label: item.isPaused ? 'Resume' : 'Pause', cli: () => `responsibility ${verb} ${item.name} --exact` }
