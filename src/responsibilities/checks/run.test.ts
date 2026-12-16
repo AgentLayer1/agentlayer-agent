@@ -47,10 +47,10 @@ describe('a check job', () => {
   test('posts what it finds, badged with its name, and retires it once it no longer holds', async () => {
     const job = agreementOf(CHECK_JOB);
     cadence({ sync: daysAgo(4) });
-    expect(await runCheck(job, NOW)).toBe('changed: the last full sync was 4 days ago');
+    expect(await runCheck(job, NOW)).toBe('changed: Run a full sync; the last full sync was 4 days ago');
     expect(waiting()).toHaveLength(1);
     expect(waiting()[0]).toStartWith('sync-due:');
-    expect(await runCheck(job, NOW), 'the same finding posts nothing twice').toStartWith('changed:');
+    expect(await runCheck(job, NOW), 'the same finding posts nothing twice').toBe('quiet: the last full sync was 4 days ago');
     expect(waiting()).toHaveLength(1);
     cadence({ sync: daysAgo(0) });
     expect(await runCheck(job, NOW)).toBe('quiet: the last full sync was 0 days ago');

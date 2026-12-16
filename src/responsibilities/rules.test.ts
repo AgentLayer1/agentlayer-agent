@@ -61,6 +61,22 @@ describe('applyRunEnd', () => {
     expect([repeat.notify, repeat.report]).toEqual([false, true]);
   });
 
+  test('a card job notifies each new card, whatever its line said last time', () => {
+    const loaded = validate(
+      'pr-reviews',
+      { title: 'T', owns: 'O', status: 'active', handler: 'check', schedule: 'every 1h', 'done-when': 'D' },
+      'Runs the check.',
+      []
+    );
+    if (loaded.kind !== 'valid') {
+      throw new Error(loaded.errors.join('; '));
+    }
+    const first = applyRunEnd(EMPTY_STATE, loaded.agreement, run('changed: Review #12; 1 waiting: #12'));
+    const pushed = applyRunEnd(first.state, loaded.agreement, run('changed: Review #12; 1 waiting: #12'));
+    expect(pushed.notify).toBe(true);
+    expect(applyRunEnd(pushed.state, loaded.agreement, run('quiet: 1 waiting: #12')).notify).toBe(false);
+  });
+
   test('silent never notifies a change, always notifies every run, a quiet one included', () => {
     expect(applyRunEnd(EMPTY_STATE, agreementOf({ engage: 'silent' }), run('changed: x')).notify).toBe(false);
     const always = agreementOf({ engage: 'always' });

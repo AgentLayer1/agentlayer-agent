@@ -1,5 +1,5 @@
 import type { TriggerEvent } from '@/heartbeat/inbox';
-import type { JobKind } from '@/responsibilities/kinds';
+import { kindOf, type JobKind } from '@/responsibilities/kinds';
 import { DAY_MS, isoMs } from '@/shared/date';
 import { ENGAGE, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
 
@@ -177,10 +177,13 @@ export const applyRunEnd = (
   const firstPilotRun =
     agreement.status === RESPONSIBILITY_STATUS.pilot &&
     !current.history.some((record) => record.outcome !== OUTCOME.interrupted && record.at >= (current.pilotSince ?? ''));
-  // Always speaks every run, a quiet one included; on-change only when something changed that it hasn't said before.
+  // Always speaks every run, a quiet one included; on-change only when something changed that it hasn't said before. A card
+  // job's change is a new card each time, so its words may repeat.
   const speaks =
     agreement.engage === ENGAGE.always ||
-    (agreement.engage === ENGAGE.onChange && outcome === OUTCOME.changed && text !== current.lastChangedLine);
+    (agreement.engage === ENGAGE.onChange &&
+      outcome === OUTCOME.changed &&
+      (kindOf(agreement).postsCard || text !== current.lastChangedLine));
   const line = stale ? `still waiting on ${text} since ${(waitingSince ?? '').slice(0, 10)}` : text;
   const state: RunState = stale
     ? RUN_STATE.needsYou

@@ -2,12 +2,13 @@ import type { EndedPr } from '@/github/ended';
 import { updateProposals } from '@/proposals/ledger';
 import { settleLane, type ProposalInput } from '@/proposals/rules';
 import type { Agreement } from '@/responsibilities/schema';
+import { countOf } from '@/shared/utils';
 import { clearEnded } from './ended';
 import { CHECKS, isCheckName } from './registry';
 
 /**
  * What a check found: a note saying it, the cards to post, and whether it looked at all. Its run's closing line is
- * `changed:` when it posts and `quiet:` when it doesn't; one that looked retires its cards no longer posted, and one
+ * `changed:` when a card joins the deck and `quiet:` when none does; one that looked retires its cards no longer posted, and one
  * that couldn't look keeps every card.
  */
 export interface CheckResult {
@@ -63,14 +64,18 @@ export const runCheck = async (agreement: Agreement, now: Date): Promise<string>
   }
   try {
     const found = await withinBudget(CHECKS[name]());
-    updateProposals((ledger) => ({
-      next: settleLane(ledger, name, ({ source }) => settles(found, source), found.post, now),
-      result: undefined
-    }));
+    const added = updateProposals((ledger) => {
+      const next = settleLane(ledger, name, ({ source }) => settles(found, source), found.post, now);
+      const before = new Set(ledger.proposals.map(({ id }) => id));
+      return { next, result: next.proposals.filter(({ id }) => !before.has(id)) };
+    });
     if (found.ended?.length) {
       clearEnded(found.ended, now);
     }
-    return `${found.post.length ? 'changed' : 'quiet'}: ${found.note}`;
+    if (!added.length) {
+      return `quiet: ${found.note}`;
+    }
+    return `changed: ${added.length === 1 ? added[0].title : countOf(added.length, 'new card')}; ${found.note}`;
   } catch (error) {
     return `error: ${message(error)}`;
   }
