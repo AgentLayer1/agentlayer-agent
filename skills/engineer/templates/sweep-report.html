@@ -576,7 +576,7 @@
     return {
       owed: owed.length,
       fresh: owed.filter((entry) => entry.new).length,
-      reviews: theirs.filter((pr) => pr.review === "owed" || pr.review === "re-review").length,
+      reviews: theirs.filter((pr) => ["owed", "re-review", "catch-up"].includes(pr.review)).length,
       pending: theirs.filter((pr) => pr.review === "pending").length,
       conflicts: list(DATA.conflicts).length,
       needsCode: list(DATA.needsCode).length

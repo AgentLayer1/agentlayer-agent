@@ -48,7 +48,7 @@ The sweep is the wide view; the [PR replies](pr-replies.md) and [PR review](pr-r
       ```
 8. **Refresh attention.** Call `attention_write` with two queue groups from the same data, so the dashboard agrees with the page:
    - `My pull requests`: each of the operator's PRs, with `detail` saying owed count, drafted replies waiting for a submit, conflicts, review decision and whether its description needs updating.
-   - `Reviews I owe`: owed, re-review and pending reviews.
+   - `Reviews I owe`: owed, re-review, catch-up and pending reviews.
 
    Tone follows the attention skill's refresh playbook.
 
@@ -67,7 +67,7 @@ Give each drafter this, filled in. It is the whole of what it knows.
 >
 > For each of `<login>`'s own PRs, compare the live title and body (`github_pr_view`) with the branch head. When they no longer match (stale numbers, a removed feature, a superseding PR, later commits that change behaviour), write a `descriptions` entry: the complete new title and body in `<login>`'s PR-description style, per `<skill dir>/references/handoff.md` → PR description and `<skill dir>/references/technical-writing.md`. It is paste text, so no HOME paths, task ids or review findings. For a branch in your slice that should become a PR, write an `open` entry with its base and compare link.
 >
-> For every PR in your slice, write `next`: the one next action. For a `review` of `owed`, say what to review first, and whether a drafted review from the listed reports is still current. For `pending`, say the review was started and never submitted, with the comments it holds. For a `re-review`, say what changed since your last review. For your own PR, name what blocks merging. For every issue, write `status`: one line on what's left to close it.
+> For every PR in your slice, write `next`: the one next action. For a `review` of `owed`, say what to review first, and whether a drafted review from the listed reports is still current. For `pending`, say the review was started and never submitted, with the comments it holds. For a `re-review` or a `catch-up` (pushed to since you approved), say what changed since your last review. For your own PR, name what blocks merging. For every issue, write `status`: one line on what's left to close it.
 >
 > Copy `id`, `url`, `who`, `kind`, `at`, `new` and `where` from the tool's JSON unchanged. Write `point` (about five words) and `quote` (the comment's opening words, exact). Write your slice to `<dir>/<slice>.json` as `{ "issues": [...], "prs": [...], "descriptions": [...] }` in the shape below, and return a summary under 100 words. Don't paste the file back.
 >

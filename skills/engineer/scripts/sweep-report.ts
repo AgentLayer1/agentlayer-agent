@@ -262,7 +262,7 @@ export const countsOf = (
   return {
     owed: owed.length,
     newOwed: owed.filter((item) => item.new === true).length,
-    reviews: theirs.filter((pr) => pr.review === 'owed' || pr.review === 're-review').length,
+    reviews: theirs.filter((pr) => ['owed', 're-review', 'catch-up'].includes(text(pr.review))).length,
     pending: theirs.filter((pr) => pr.review === 'pending').length,
     conflicts: list(data.conflicts).length,
     needsCode: list(data.needsCode).length,
