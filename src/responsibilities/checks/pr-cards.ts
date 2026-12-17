@@ -78,6 +78,7 @@ const reviewReason = ({ review, requestedAt }: SweepPr): string => {
 // The home's newest review of the PR's newest work, written since any review now requested was asked for.
 const writtenReview = (pr: SweepPr, saved: readonly SavedReview[]): SavedReview | undefined =>
   saved
+    .filter(({ mode }) => mode !== 'reply')
     .filter(({ pr: number, head }) => number === pr.number && pr.workHeads.some((oid) => oid.startsWith(head)))
     .filter(({ at }) => isoMs(at) > isoMs(pr.requestedAt))
     .toSorted((left, right) => isoMs(left.at) - isoMs(right.at))
@@ -165,21 +166,40 @@ const REPLIES: Lane = {
   prefix: 'replies',
   mine: true,
   checks: false,
-  card: (repo, pr) => {
+  card: (repo, pr, saved) => {
     const newest = newestUnheard(pr);
-    return newest
-      ? {
-          moment: newest.at,
-          newsAt: newest.at,
-          title: `Answer the review on #${pr.number}: ${pr.title}`,
-          trigger: `${countOf(pr.owed.length, 'comment')} waiting on you`,
-          detail: `Your pull request ${repo}#${pr.number} (${pr.url}) has review comments waiting on an answer.`,
-          reach:
-            'Merges the base in when the branch is behind, fixes what is right and commits it, drafts the replies GitHub can hold as your pending review (the rest as text to paste), and corrects the PR description when the fixes made it untrue; pushes and submits nothing.',
-          prompt: `/${pluginName()}:engineer replies ${pr.number} --repo ${repo} --commit --draft --describe`,
-          estimate: '45m'
-        }
-      : null;
+    if (!newest) {
+      return null;
+    }
+    const command = `/${pluginName()}:engineer replies ${pr.number} --repo ${repo}`;
+    // Replies the home already wrote for the newest comment, that haven't reached GitHub since: sending them is the job.
+    const written = saved.find(
+      ({ mode, pr: number, at, clean }) =>
+        mode === 'reply' && number === pr.number && !clean && isoMs(at) > isoMs(newest.at) && isoMs(at) > isoMs(pr.spokeAt)
+    );
+    if (written) {
+      return {
+        moment: `${newest.at}:unsent`,
+        newsAt: newest.at,
+        title: `Post your saved replies on #${pr.number}: ${pr.title}`,
+        trigger: 'answered here, never posted',
+        detail: `The replies for your pull request ${repo}#${pr.number} (${pr.url}) are written and saved here, but none reached GitHub.`,
+        reach: 'Drafts the saved replies as your pending review and gives the rest as text to paste; runs nothing again, submits nothing.',
+        prompt: `${command} --draft`,
+        estimate: '5m'
+      };
+    }
+    return {
+      moment: newest.at,
+      newsAt: newest.at,
+      title: `Answer the review on #${pr.number}: ${pr.title}`,
+      trigger: `${countOf(pr.owed.length, 'comment')} waiting on you`,
+      detail: `Your pull request ${repo}#${pr.number} (${pr.url}) has review comments waiting on an answer.`,
+      reach:
+        'Merges the base in when the branch is behind, fixes what is right and commits it, drafts the replies GitHub can hold as your pending review (the rest as text to paste), and corrects the PR description when the fixes made it untrue; pushes and submits nothing.',
+      prompt: `${command} --commit --draft --describe`,
+      estimate: '45m'
+    };
   },
   note: (owed, read) =>
     owed.length
@@ -215,8 +235,15 @@ const CI: Lane = {
 // Every card of one repo starts with this, so a repo GitHub didn't answer for keeps its cards.
 const repoSource = (lane: Lane, repo: string): string => `${lane.prefix}:${repo}#`;
 
+// GitHub holds one pending review per person, so an unsent one on an older head refuses every new draft until it goes.
+const draftNote = (pr: SweepPr, prompt: string): string =>
+  pr.staleDraftAt && prompt.includes('--draft')
+    ? ` Your unsent pending review from ${pr.staleDraftAt.slice(5, 10)} blocks the draft: submit or discard it at ${pr.url}/files first.`
+    : '';
+
 const proposalOf = (lane: Lane, repo: string, pr: SweepPr, { moment, ...card }: PrCard): ProposalInput => ({
   ...card,
+  detail: `${card.detail}${draftNote(pr, card.prompt)}`,
   title: truncate(card.title, LIMITS.title),
   trigger: truncate(card.trigger, LIMITS.trigger),
   source: `${repoSource(lane, repo)}${pr.number}@${moment}`,
@@ -273,7 +300,7 @@ const checkLane = async (lane: Lane, reads: PrReads): Promise<CheckResult> => {
   if (!repos.length) {
     return { note: 'no GitHub repo is configured (AGENT_CODE_PATH, AGENT_GIT_REPOS)', post: [], looked: false };
   }
-  const saved = lane.mine ? [] : reads.saved();
+  const saved = lane.checks ? [] : reads.saved();
   const [read, ended] = await Promise.all([
     Promise.all(repos.map((repo) => readRepo(reads, lane, repo, login, saved))),
     // Clearing what ended is a courtesy to other cards, so a read that errors leaves them and doesn't fail the check.

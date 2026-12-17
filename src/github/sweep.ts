@@ -126,6 +126,8 @@ export interface SweepPr {
   review: ReviewState;
   /** When the review now requested of the operator was asked for; '' when none is. */
   requestedAt: string;
+  /** When the operator began a pending review that sits on an older head, which blocks a new draft; '' when none does. */
+  staleDraftAt: string;
   owed: Owed[];
   /** When the operator last spoke on the PR (a review, a pending one included, or a comment); '' when they never did. */
   spokeAt: string;
@@ -369,6 +371,11 @@ const classifyPr = (node: PrNode, login: string, since: string | null, everyTeam
     issues: referencedIssues(node),
     review: mine ? 'none' : reviewState(node, login, everyTeammate),
     requestedAt: requestedAt(node, login),
+    staleDraftAt: latest(
+      reviewsBy(node, login)
+        .filter((review) => review.state === 'PENDING' && review.commit && review.commit.oid !== node.headRefOid)
+        .map(({ createdAt }) => createdAt)
+    ),
     owed: [...threadOwed(node, login, mine, since), ...conversationOwed(node, login, mine, since)],
     spokeAt: spokeAt(node, login),
     drafted: draftedThreads(node, login),

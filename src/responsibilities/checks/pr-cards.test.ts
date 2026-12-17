@@ -33,6 +33,7 @@ const pr = (number: number, { headOid = `abcdef${number}0000`, ...fields }: Part
   issues: [],
   review: 'none',
   requestedAt: '',
+  staleDraftAt: '',
   owed: [],
   spokeAt: '',
   drafted: 0,
@@ -151,7 +152,7 @@ describe('the PR review check', () => {
   });
 
   describe('when the home already wrote a review', () => {
-    const review: SavedReview = { pr: 16, head: 'abcdef19', at: '2026-12-14T14:37:00+08:00', clean: false };
+    const review: SavedReview = { mode: 'review', pr: 16, head: 'abcdef19', at: '2026-12-14T14:37:00+08:00', clean: false };
     const owes: Partial<SweepPr> = { review: 're-review', headOid: 'fffffff000', workHeads: ['abcdef1999', 'fffffff000'] };
     const sources = async (fields: Partial<SweepPr>, saved: readonly SavedReview[] = [review]) =>
       (await cardsFor(fields, saved)).map(({ source }) => source.split('@')[1]);
@@ -227,6 +228,36 @@ describe('the PR replies check', () => {
       trigger: '2 comments waiting on you'
     });
     expect(found.note).toBe('1 pull request of yours with comments to answer: #20');
+  });
+
+  test('replies the home already wrote for the newest comment get a card that only posts them', async () => {
+    const mine: Partial<SweepPr> = { mine: true, author: 'ada', owed: [owedAt('2026-12-14T09:30:00Z')], spokeAt: '2026-12-14T08:00:00Z' };
+    const reply: SavedReview = { mode: 'reply', pr: 20, head: 'abcdef2', at: '2026-12-14T10:00:00Z', clean: false };
+    const cards = async (fields: Partial<SweepPr>, saved: readonly SavedReview[]) =>
+      (
+        await checkPrReplies(
+          readsOf({ repos: async () => ['acme/web'], sweep: async (repo) => sweepOf(repo, [pr(20, { ...mine, ...fields })]), saved: () => saved })
+        )
+      ).post.map(({ source, estimate, prompt }) => [source.split('@')[1], estimate, prompt.split(' ').at(-1)]);
+    expect(await cards({}, [reply])).toEqual([['2026-12-14T09:30:00Z:unsent', '5m', '--draft']]);
+    expect(await cards({}, [{ ...reply, at: '2026-12-14T09:00:00Z' }]), 'written before the newest comment').toEqual([
+      ['2026-12-14T09:30:00Z', '45m', '--describe']
+    ]);
+    expect(await cards({}, [{ ...reply, clean: true }]), 'nothing left to post').toEqual([['2026-12-14T09:30:00Z', '45m', '--describe']]);
+    expect(await cards({}, [{ ...reply, mode: 'review' }]), "a review isn't a reply").toEqual([['2026-12-14T09:30:00Z', '45m', '--describe']]);
+  });
+
+  test('a card that drafts says when an unsent draft on an older head will block it', async () => {
+    const [card] = (
+      await checkPrReplies(
+        readsOf({
+          repos: async () => ['acme/web'],
+          sweep: async (repo) =>
+            sweepOf(repo, [pr(20, { mine: true, author: 'ada', owed: [owedAt('2026-12-14T09:30:00Z')], staleDraftAt: '2026-12-12T03:00:00Z' })])
+        })
+      )
+    ).post;
+    expect(card?.detail).toEndWith(' Your unsent pending review from 12-12 blocks the draft: submit or discard it at https://github.com/acme/web/pull/20/files first.');
   });
 
   test('answering the newest comment leaves no card for older ones the operator spoke after', async () => {

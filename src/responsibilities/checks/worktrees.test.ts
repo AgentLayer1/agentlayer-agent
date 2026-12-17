@@ -75,6 +75,25 @@ describe('the worktrees check', () => {
     expect(asked).toEqual([['/src/acme-mono-billing', '/src/acme-mono-billing-v2']]);
   });
 
+  test('offers a PR review worktree whatever its verdict, with its branch, once no session used it for a day', async () => {
+    const review = (path: string, branch: string, verdict: WorktreeVerdict) => ({ ...tree(path, verdict), branch });
+    const trees = [
+      tree('/src/acme-mono-billing', 'deletable'),
+      review('/src/acme-mono-pr-142', 'ada/pr-142-review', 'uncommitted'),
+      review('/src/acme-mono-pr-142-base', 'ada/pr-142-base', 'pushed-unmerged'),
+      review('/src/acme-mono-pr-150', 'ada/pr-150-review', 'unpushed'),
+      review('/src/acme-mono-pr-review-tool', 'ada/pr-review-tool', 'pushed-unmerged')
+    ];
+    const found = await checkWorktrees(readsOf({ worktrees: () => trees, busy: () => ['/src/acme-mono-pr-150'] }));
+    expect(found.post[0]).toMatchObject({
+      title: '3 worktrees in acme-mono can go',
+      trigger: 'merged, or from a finished PR review, and no session used them in the last day',
+      detail: 'acme-mono-billing, acme-mono-pr-142, acme-mono-pr-142-base'
+    });
+    expect(found.post[0]?.prompt).toContain('- the PR review worktrees: acme-mono-pr-142, acme-mono-pr-142-base.');
+    expect(found.post[0]?.prompt).toContain('- the deletable ones: acme-mono-billing;');
+  });
+
   test("a repo whose worktrees can't be listed keeps its card that waits, and the repos it read settle theirs", async () => {
     const found = await checkWorktrees(
       readsOf({

@@ -28,24 +28,43 @@ const MACHINE: WorktreeReads = {
 // Every card of one repo starts with this.
 const repoSource = (repo: string): string => `worktrees:${basename(repo)}:`;
 
+// A PR review's own throwaway checkout (`<namespace>/pr-142-review`, and `-base` for its probes): it holds the author's
+// commits and the review's probe files, so it never looks merged, and a review ended early leaves it behind.
+const REVIEW_BRANCH = /(^|\/)pr-\d+-(review|base)$/;
+const isReview = ({ branch }: WorktreeStatus): boolean => REVIEW_BRANCH.test(branch ?? '');
+
+const names = (trees: readonly WorktreeStatus[]): string[] => trees.map(({ path }) => basename(path)).toSorted();
+
 const cardFor = (repo: string, gone: readonly WorktreeStatus[]): ProposalInput => {
-  const names = gone.map(({ path }) => basename(path)).toSorted();
+  const landed = names(gone.filter((tree) => !isReview(tree)));
+  const reviews = names(gone.filter(isReview));
+  const all = [...landed, ...reviews];
   return {
-    source: `${repoSource(repo)}${createHash('sha256').update(names.join('\n')).digest('hex').slice(0, 8)}`,
+    source: `${repoSource(repo)}${createHash('sha256').update(all.toSorted().join('\n')).digest('hex').slice(0, 8)}`,
     title: `${countOf(gone.length, 'worktree')} in ${basename(repo)} can go`,
-    trigger: `Merged, and no session used ${gone.length === 1 ? 'it' : 'them'} in the last day`,
+    trigger: `${[landed.length ? 'merged' : '', reviews.length ? 'from a finished PR review' : ''].filter(Boolean).join(', or ')}, and no session used ${gone.length === 1 ? 'it' : 'them'} in the last day`,
     quote: '',
-    detail: names.join(', '),
-    reach: 'Shows each worktree and asks before removing any; keeps the branches unless you say otherwise.',
+    detail: all.join(', '),
+    reach: 'Shows each worktree and asks before removing any; a review worktree goes with its branch, the others keep theirs unless you say otherwise.',
     estimate: '5m',
     due: '',
     folder: FOLDERS.HOME,
-    prompt: `Use /${pluginName()}:setup-worktree to audit the worktrees of ${repo} and offer to tear down the deletable ones (${names.join(', ')}), checking again that no session is in them first.`
+    prompt: [
+      `Use /${pluginName()}:setup-worktree to audit the worktrees of ${repo}, checking again that no session is in them, and offer to tear down:`,
+      ...(landed.length ? [`- the deletable ones: ${landed.join(', ')};`] : []),
+      ...(reviews.length
+        ? [
+            `- the PR review worktrees: ${reviews.join(', ')}. Each holds only the PR author's pushed commits and the review's own probe files. In each, delete exactly the untracked files \`git status --porcelain\` lists, then remove it with \`force: true\` and \`deleteBranch: true\`. A tracked file changed there means someone worked in it: leave that one and say so.`,
+            `Also offer the PR review branches no worktree holds any more: \`git -C ${repo} for-each-ref --format='%(refname:short) %(worktreepath)' 'refs/heads/*/pr-*-review' 'refs/heads/*/pr-*-base'\`, the ones with no path.`
+          ]
+        : [])
+    ].join('\n')
   };
 };
 
 /**
- * A card per configured repo with worktrees whose work already landed and that no session used in the last day; a
+ * A card per configured repo with worktrees whose work already landed, or that a PR review left behind, and that no
+ * session used in the last day; a
  * repo whose worktrees can't be listed keeps its card that waits. Sessions are read only when a worktree could go, and
  * only beneath it.
  */
@@ -56,7 +75,10 @@ export const checkWorktrees = async (reads: WorktreeReads = MACHINE): Promise<Ch
   }
   const listed = repos.map((repo) => {
     try {
-      return { repo, deletable: reads.worktrees(repo).filter((tree) => tree.verdict === 'deletable'), read: true };
+      const deletable = reads
+        .worktrees(repo)
+        .filter((tree) => !tree.isMain && (tree.verdict === 'deletable' || (isReview(tree) && !tree.missing)));
+      return { repo, deletable, read: true };
     } catch {
       return { repo, deletable: [], read: false };
     }

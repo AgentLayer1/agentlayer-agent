@@ -237,6 +237,13 @@ describe('review state', () => {
     expect(then('DISMISSED')).toBe('re-review');
   });
 
+  test('a pending review of mine on an older head is a stale draft; one on the head, or a submitted one, is not', () => {
+    const draftOn = (oid: string) => run([theirs({ reviews: { nodes: [{ ...at(oid, 'PENDING', null), createdAt: '2026-10-12T00:00:00Z' }] } })]).prs[0];
+    expect(draftOn('1111111aaaaa')?.staleDraftAt).toBe('2026-10-12T00:00:00Z');
+    expect(draftOn('ab12cd34ef56')?.staleDraftAt).toBe('');
+    expect(run([theirs({ reviews: { nodes: [at('1111111aaaaa', 'COMMENTED', '2026-10-15T00:00:00Z')] } })]).prs[0]?.staleDraftAt).toBe('');
+  });
+
   test('a branch reset onto its base has no commits, and still has a head', () => {
     expect(run([theirs({ commits: { nodes: [] } })]).prs[0]?.workHeads).toEqual(['ab12cd34ef56']);
   });

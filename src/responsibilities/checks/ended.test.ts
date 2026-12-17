@@ -110,7 +110,7 @@ describe('clearing what an ended pull request leaves behind', () => {
   });
 });
 
-test('the saved reviews are the full ones and the catch-ups, never a replies run or another report', () => {
+test('the saved reports are the full reviews, the catch-ups and the replies, never another report', () => {
   mkdirSync(REVIEWS, { recursive: true });
   const save = (name: string, mode: string, head = '6a0b39c9e', status = 'findings') =>
     writeFileSync(
@@ -123,7 +123,8 @@ test('the saved reviews are the full ones and the catch-ups, never a replies run
   save('2026-12-16-1502-github-sweep.md', 'review');
   save('2026-12-16-1503-pr-921-broken.md', 'review', 'null');
   expect(savedReviews()).toEqual([
-    { pr: 921, head: '6a0b39c9e', at: '2026-12-16T14:37:00+08:00', clean: false },
-    { pr: 921, head: '477bd78', at: '2026-12-16T14:37:00+08:00', clean: true }
+    { mode: 'review', pr: 921, head: '6a0b39c9e', at: '2026-12-16T14:37:00+08:00', clean: false },
+    { mode: 'catch-up', pr: 921, head: '477bd78', at: '2026-12-16T14:37:00+08:00', clean: true },
+    { mode: 'reply', pr: 921, head: '6a0b39c9e', at: '2026-12-16T14:37:00+08:00', clean: false }
   ]);
 });
