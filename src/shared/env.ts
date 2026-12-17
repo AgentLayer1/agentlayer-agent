@@ -207,9 +207,10 @@ export function loadSecretsEnv(): void {
 
 /**
  * How long a tool waits on a store before it fails with the reason: a dialog nobody answers (a background subagent, the
- * heartbeat) must not hold the call forever. The next read asks again.
+ * heartbeat) must not hold the call forever. The next read asks again. It ends inside a heartbeat check's 45 s, so the
+ * check can name the key it couldn't read.
  */
-const STORE_WAIT_MS = 60_000;
+const STORE_WAIT_MS = 30_000;
 
 /** A stored key that couldn't be read: its store failed or held nothing, or its line is broken. Names the key, never a value. */
 export class SecretUnreadable extends Error {}

@@ -179,10 +179,14 @@ export const tools: ToolDef[] = [
     inputSchema: {},
     handler: async () => {
       const connections = await Promise.all(
-        discoverConnections().map(async (connection) => ({
-          name: connection.name,
-          ...safeConnectionInfo((await secret(connection.envKey)) ?? '')
-        }))
+        // One stored connection that can't be read is named with its reason, never hiding the rest.
+        discoverConnections().map(async (connection) => {
+          try {
+            return { name: connection.name, ...safeConnectionInfo((await secret(connection.envKey)) ?? '') };
+          } catch (error) {
+            return { name: connection.name, unreadable: error instanceof Error ? error.message : String(error) };
+          }
+        })
       );
       if (!connections.length) {
         return {

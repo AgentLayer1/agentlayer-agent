@@ -103,7 +103,7 @@ const requireCredentials = async (connection?: string): Promise<Credentials> => 
   const keys = keysFor(connection);
   const site = env(keys.url)?.replace(/\/+$/, '');
   const username = env(keys.username);
-  const password = await secret(keys.password);
+  const password = site && username ? await secret(keys.password) : undefined;
   if (!site || !username || !password) {
     throw new Error(
       `SupportCandy${connection ? ` connection "${connection}"` : ''} isn't configured. Set ${keys.url} and ${keys.username} in settings.local.json env and ` +
