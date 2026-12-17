@@ -285,6 +285,8 @@ The preview draws `src/cmux/preview/showcase.ts`: three made-up agents (🐙 Opp
 
 Every command names that window, except `workspace-group create`, which runs inside it. It closes the window at the end, so no other window, workspace or group is touched. The one exception is the appearance: cmux has a single one for the whole app, so the run sets `app.appearance` in `~/.config/cmux/cmux.json` to dark, then light (light shots end in `-light`), and every cmux window follows for those seconds. The file is put back byte for byte at the end, on Ctrl-C too (`src/cmux/preview/appearance.ts`), and a file that isn't valid JSON stops the run before anything is written. `png.ts` and `window.ts` are copies of cmux-custom-manager's `preview/`, kept in step by hand.
 
+**cmux 2.0 has no classic custom sidebars.** It maps `sidebars/<name>.js` to a `customize/main.js` that only redraws hover cards and row badges, and moves the rest to a draft extensions platform. So the pack runs on 0.65.2 up to 2.0: `MIN_CMUX` and `CMUX_BEFORE` in `src/cmux/app.ts`, copied into the installer as `AL_MIN_CMUX` and `AL_CMUX_BEFORE` (a test keeps them equal).
+
 What cmux allows, probed on 0.65.2:
 
 - **The sidebar can't read files or reach the network.** It sees only cmux's own data plus what the plugin writes into its JS file. With no state or push API, every rewrite reloads it from scratch, so `lifecycle.ts` writes only when the data changed, never on a timer.

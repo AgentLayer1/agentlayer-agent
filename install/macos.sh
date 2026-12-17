@@ -196,8 +196,12 @@ check_cmux() {
   local primary
   primary=$(mac_primary_apps)
   if [[ -d "$primary/cmux.app" ]]; then
-    al_meets_floor "$(mac_app_version "$primary/cmux.app")" "$AL_MIN_CMUX"
-    return
+    local version
+    version=$(mac_app_version "$primary/cmux.app")
+    al_meets_floor "$version" "$AL_MIN_CMUX" || return 1
+    al_version_ge "${version:-0}" "$AL_CMUX_BEFORE" || return 0
+    AL_DETAIL="$version doesn't run custom sidebars"
+    return 1
   fi
   if mac_app cmux; then
     AL_DETAIL="in $(al_show_path "$(dirname "$AL_APP_PATH")"), not $primary"
@@ -210,6 +214,10 @@ check_cmux() {
 show_cmux() {
   case "$AL_DETAIL" in
     *" is older than "*) al_para "Open cmux and choose cmux, Check for Updates, in its menu. The AgentLayer sidebar needs $AL_MIN_CMUX or later." ;;
+    *" doesn't run custom sidebars")
+      al_para "cmux $AL_CMUX_BEFORE replaced the custom sidebars the AgentLayer sidebar is built on. Install cmux 0.65.2.2 in its place."
+      al_link https://github.com/manaflow-ai/cmux/releases/tag/v0.65.2.2
+      ;;
     in\ *) al_para "Move cmux.app into $(mac_primary_apps): the AgentLayer sidebar looks for it there." ;;
     *)
       al_para "Download cmux, drag it into Applications, and open it once."

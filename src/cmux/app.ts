@@ -5,6 +5,10 @@ import { compareSemver } from '@/upgrade/version';
 // TODO(windows): cmux is a macOS app, so the pack only looks for it in /Applications.
 export const CMUX_APP = join('/Applications', 'cmux.app');
 export const MIN_CMUX = '0.65.2';
+/**
+ * The first cmux the sidebar can't run on: 2.0 replaced classic custom sidebars with its extensions platform.
+ */
+export const CMUX_BEFORE = '2.0.0';
 const CMUX_BIN = join(CMUX_APP, 'Contents', 'Resources', 'bin', 'cmux');
 const INFO_PLIST = join(CMUX_APP, 'Contents', 'Info.plist');
 
@@ -21,6 +25,8 @@ export const cmuxVersion = (): string | null => {
 };
 
 export const cmuxTooOld = (version: string): boolean => compareSemver(version, MIN_CMUX) < 0;
+
+export const cmuxTooNew = (version: string): boolean => compareSemver(version, CMUX_BEFORE) >= 0;
 
 /**
  * Runs the cmux CLI with its output passed through. It only answers from a terminal inside cmux.

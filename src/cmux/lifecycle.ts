@@ -2,7 +2,7 @@ import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { log } from '@/shared/log';
 import { pluginVersion } from '@/shared/naming';
 import { writeFileAtomic } from '@/shared/utils';
-import { cmuxTooOld, MIN_CMUX } from './app';
+import { CMUX_BEFORE, cmuxTooNew, cmuxTooOld, MIN_CMUX } from './app';
 import { DIST } from './build';
 import { buildWork } from '@/work/build';
 import type { Work } from '@/work/model';
@@ -141,6 +141,12 @@ export const installSidebar = (
     return {
       ok: false,
       message: `cmux ${cmux.version} is too old for the sidebar: update it to ${MIN_CMUX} or later.`
+    };
+  }
+  if (cmuxTooNew(cmux.version)) {
+    return {
+      ok: false,
+      message: `cmux ${cmux.version} doesn't run custom sidebars, which the AgentLayer sidebar is built on (cmux ${CMUX_BEFORE} replaced them). Install cmux 0.65.2.2 from https://github.com/manaflow-ai/cmux/releases/tag/v0.65.2.2, then run this again.`
     };
   }
   const live = sidebarFile(target.dir);

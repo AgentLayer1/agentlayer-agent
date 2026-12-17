@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MIN_CMUX } from '@/cmux/app';
+import { CMUX_BEFORE, MIN_CMUX } from '@/cmux/app';
 import { NAME_RE } from '@/shared/agent-name';
 import { BANNER_LINES, DEFAULT_AGENT_COLORS, DEFAULT_AGENT_NAME } from '@/shared/persona';
 import { secretsReadBlocked } from '@/shared/sandbox-probe';
@@ -337,6 +337,14 @@ describe('cmux', () => {
     const run = await guide(made, ['--list']);
     expect(run.out).toContain('0.60.0 is older than 0.65.2');
     expect(run.out).toContain('Check for Updates');
+  });
+
+  test.concurrent('a cmux without custom sidebars points back at the classic release', async () => {
+    const { made } = setUpMac();
+    app(made, 'cmux', '2.0.0');
+    const run = await guide(made, ['--list']);
+    expect(run.out).toContain("2.0.0 doesn't run custom sidebars");
+    expect(run.out).toContain('releases/tag/v0.65.2.2');
   });
 
   test.concurrent('cmux in ~/Applications is asked to move, since the sidebar looks in /Applications', async () => {
@@ -1332,6 +1340,7 @@ describe('the guide’s copies of the plugin’s rules', () => {
     expect(value('AL_MIN_BUN')).toBe(floor('bun'));
     expect(value('AL_MIN_CLAUDE')).toBe(floor('claude'));
     expect(value('AL_MIN_CMUX')).toBe(MIN_CMUX);
+    expect(value('AL_CMUX_BEFORE')).toBe(CMUX_BEFORE);
     expect(value('AL_NAME_PATTERN')).toBe(NAME_RE.source);
   });
 
