@@ -191,6 +191,14 @@ Compile commands:
   compile next                      Print next work item (no synthesis — run /${PLUGIN}:knowledge-compile for that)
   compile write <itemId>            Mark item complete (advanced — synthesis writes use this internally)
 
+Keys commands (run them in your own terminal: the agent's shell can't reach the secret store):
+  keys set <KEY>                    Store a value in the system secret store (macOS Keychain, Windows Credential Manager,
+                                    Linux Secret Service), leaving only a @secret: reference in .state/secrets/.env. Type
+                                    the value (hidden) or pipe it in; it is never printed.
+  keys move <KEY>... [--to=file]    Move plain values from .env into the secret store, or with --to=file back into .env.
+  keys delete <KEY>                 Remove the key from .env and from the secret store.
+  keys list                         Where each key lives and whether it has a value; never values.
+
 Worktree commands:
   worktree <repoPath> --branch=BRANCH [--base=REF] [--slug=SLUG] [--extra=sub1,sub2]
                                     Create <repoPath>-<slug> as a sibling of the main checkout, copy gitignored locals,
@@ -337,6 +345,13 @@ async function run(): Promise<void> {
     const rows = colorChoices(agentColors()).join('\n');
     console.log(env('NO_COLOR') ? stripAnsi(rows) : rows);
     return;
+  }
+
+  // Before the invocation log below: a value pasted on a keys line by mistake would land in it. It logs its own line once
+  // its arguments are known to be only a verb, key names and its one flag.
+  if (group === 'keys') {
+    const { runKeys } = await import('@/keystore/cli');
+    process.exit(await runKeys(command, args));
   }
 
   // One info line per CLI invocation so file logs reveal user-invoked vs

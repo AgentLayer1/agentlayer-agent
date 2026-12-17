@@ -1901,11 +1901,12 @@ const pageSystem = (snap: StatusSnapshot): string => {
       `<span class="dim">${esc(entry.scope)}</span>`
     ];
   });
-  // Names only — values live in the deny-gated data-dir `secrets/.env`, loaded by
-  // the MCP server at boot, and are never carried into the dashboard.
+  // Names only — values live in the deny-gated data-dir `secrets/.env` or the secret
+  // store a line there points at, and are never carried into the dashboard.
   const secretRows = settings.secrets.map((entry) => [
     `<span class="nowrap">${esc(entry.name)}</span>`,
-    entry.present ? '<span class="good">● set</span>' : '<span class="dim">○ not set</span>'
+    (entry.present ? '<span class="good">● set</span>' : '<span class="dim">○ not set</span>') +
+      (entry.location === 'file' ? '' : ` <span class="dim">· ${esc(entry.location)}</span>`)
   ]);
   // One row per settings layer, so the user/project/local scopes and what
   // each contributes are visible at a glance.

@@ -7,7 +7,15 @@ import { connectors } from '@/helpdesk/connectors';
 import { readMergedSettings, readSettingsFile } from '@/home/settings-scope';
 import { antigravityHost } from '@/hosts/antigravity';
 import { codexHost } from '@/hosts/codex';
-import { dbConnections, env, GITHUB_TOKEN_KEY, githubTokenKeys } from '@/shared/env';
+import {
+  dbConnections,
+  env,
+  GITHUB_TOKEN_KEY,
+  githubTokenKeys,
+  isDeclared,
+  isStorable,
+  secretStatus
+} from '@/shared/env';
 import { isRecord, stringsOf } from '@/shared/json-block';
 import { listMarkdown, readText } from '@/shared/text';
 import { runVersion } from '@/upgrade/hosts';
@@ -46,13 +54,13 @@ export const readProbe = (home: string): Probe => {
           Object.entries(merged.env).filter((pair): pair is [string, string] => typeof pair[1] === 'string')
         )
       : {},
-    key: (name) => env(name) !== undefined,
+    key: isDeclared,
     signedIn: new Set([
       ...(present.has('google/tokens') ? (['google'] as const) : []),
       ...([...present].some((name) => name.startsWith('slack/')) ? (['slack'] as const) : [])
     ]),
     connections: {
-      github: githubTokenKeys().length + (env(GITHUB_TOKEN_KEY) === undefined ? 0 : 1),
+      github: githubTokenKeys().length + (isDeclared(GITHUB_TOKEN_KEY) ? 1 : 0),
       database: dbConnections().length,
       helpdesk: connectors().length
     },
@@ -72,6 +80,9 @@ export const readProbe = (home: string): Probe => {
     hosts: {
       codex: { installed: runVersion('codex') !== null, wired: codexHost.usedBy(home) },
       antigravity: { installed: runVersion('antigravity') !== null, wired: antigravityHost.usedBy() }
-    }
+    },
+    keys: secretStatus()
+      .filter(({ name, problem }) => isStorable(name) && !problem)
+      .map(({ name, location }) => ({ name, location }))
   };
 };

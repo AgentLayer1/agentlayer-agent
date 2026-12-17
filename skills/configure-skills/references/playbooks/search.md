@@ -15,7 +15,7 @@ Gives the agent `web_search` through Perplexity. Search already works without it
 
 **(2) Grant** via §E: `mcp__plugin_agentlayer_agent__web_search`. Do **not** touch `$MCP_FILE`: `web_search` lives inside the `agent` MCP server.
 
-**(3) The key line.** Ensure the secret store exists via §D.1, then tell the operator to add `PERPLEXITY_API_KEY=<their key>` to `.state/secrets/.env` in their editor. Never ask for the key in chat, and never read or write the gated file.
+**(3) The key line.** Following §D.1, tell the operator to add `PERPLEXITY_API_KEY=<their key>` to `.state/secrets/.env` in their editor. Never ask for the key in chat, and never read or write the gated file.
 
 **(4) Summary:**
 

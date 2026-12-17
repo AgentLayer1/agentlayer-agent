@@ -41,7 +41,8 @@ export function writeFileAtomic(path: string, content: string | Uint8Array, mode
   const existing = statSync(target, { throwIfNoEntry: false });
   const keep = mode ?? (existing ? existing.mode & 0o7777 : undefined);
   try {
-    writeFileSync(tmp, content);
+    // Created with the final mode, so a secret is never readable by others between the write and the chmod.
+    writeFileSync(tmp, content, { mode: keep ?? 0o666, flag: 'wx' });
     if (keep !== undefined) {
       chmodSync(tmp, keep);
     }

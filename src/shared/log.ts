@@ -93,6 +93,10 @@ const SENSITIVE_KEYS = [
 /** Secrets with a per-owner or per-connection suffix (`GITHUB_TOKEN_<OWNER>`, `PYLON_API_TOKEN_<NAME>`), whose names aren't known ahead. */
 const SENSITIVE_KEY_RE = /^(GITHUB_TOKEN|PYLON_API_TOKEN|SUPPORTCANDY_APP_PASSWORD)(_|$)/;
 
+/** True for a key whose value is a secret the logger never prints. */
+export const isSensitiveKey = (key: string): boolean =>
+  SENSITIVE_KEYS.some((name) => name === key) || SENSITIVE_KEY_RE.test(key);
+
 // ── Rotation helpers ──────────────────────────────────────────────────
 
 /** Local-time timestamp suffix for rotated files: 20260523-160300. */
@@ -123,11 +127,25 @@ const TOKEN_PATTERNS: RegExp[] = [
   /\b[a-z][a-z0-9+.-]*:\/\/[^\s/@]+:[^\s/@]+@\S+/gi // connection strings: scheme://user:pass@host
 ];
 
+/** Redactors a module that knows secret values registers; the logger itself imports none of them. */
+const redactors: ((text: string) => string)[] = [];
+
+/** Masks what `redact` masks in every later log line, before the logger's own passes. */
+export const addRedactor = (redact: (text: string) => string): void => {
+  redactors.push(redact);
+};
+
 function scrub(str: string): string {
-  let out = str;
-  for (const key of [...SENSITIVE_KEYS, ...Object.keys(process.env).filter((name) => SENSITIVE_KEY_RE.test(name))]) {
-    const value = process.env[key];
-    if (value && value.length >= 8) out = out.split(value).join('[REDACTED]');
+  let out = redactors.reduce((text, redact) => redact(text), str);
+  const envValues = [...SENSITIVE_KEYS, ...Object.keys(process.env).filter((name) => SENSITIVE_KEY_RE.test(name))].map(
+    (key) => process.env[key]
+  );
+  // Longest first, so a value inside a longer one never leaves the longer one's tail behind.
+  const values = envValues
+    .filter((value): value is string => value !== undefined && value.length >= 8)
+    .sort((first, second) => second.length - first.length);
+  for (const value of values) {
+    out = out.split(value).join('[REDACTED]');
   }
   for (const pattern of TOKEN_PATTERNS) {
     out = out.replace(pattern, '[REDACTED]');

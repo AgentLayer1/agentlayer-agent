@@ -22,6 +22,7 @@ const probe = (extra: Partial<Probe> = {}): Probe => ({
   cmuxApp: true,
   inCmux: false,
   hosts: { codex: { installed: true, wired: false }, antigravity: { installed: true, wired: false } },
+  keys: [],
   ...extra
 });
 
@@ -32,6 +33,34 @@ describe('statusOf', () => {
   test('a home with nothing set up has every pack new, and nothing missing listed', () => {
     const all = packIds().map((id) => statusOf(id, probe()));
     expect(all.every((pack) => pack.state === PackState.New && pack.missing.length === 0)).toBe(true);
+  });
+
+  test('Secret store shows only once .env has keys, then lists the plain ones as left to move until every one is stored', () => {
+    expect(statusOf('secretStore', probe()).available).toBe(false);
+    const plain = statusOf(
+      'secretStore',
+      probe({
+        keys: [
+          { name: 'A_KEY', location: 'file' },
+          { name: 'B_KEY', location: 'file' }
+        ]
+      })
+    );
+    expect([plain.available, plain.state, plain.missing]).toEqual([
+      true,
+      PackState.Partial,
+      ['A_KEY in the secret store', 'B_KEY in the secret store']
+    ]);
+    const moved = statusOf(
+      'secretStore',
+      probe({
+        keys: [
+          { name: 'A_KEY', location: 'system' },
+          { name: 'B_KEY', location: 'system' }
+        ]
+      })
+    );
+    expect([moved.state, moved.missing]).toEqual([PackState.Ready, []]);
   });
 
   test('a pack with every required part is ready, its optional parts still off listed apart', () => {

@@ -1,4 +1,5 @@
 import { FILES, FOLDERS, MCP_PREFIX, PLUGIN_NAME } from '@/config';
+import type { Location } from '@/shared/keystore/adapter';
 import { relative } from 'node:path';
 
 /**
@@ -43,6 +44,8 @@ export interface Probe {
   inCmux: boolean;
   /** Each other host: whether its CLI answers here, and whether the agent is wired into it. */
   hosts: Readonly<Record<'codex' | 'antigravity', { installed: boolean; wired: boolean }>>;
+  /** Each key in `.env` with a usable line that may move to a secret store, by name, and where its value lives. */
+  keys: readonly { name: string; location: Location }[];
 }
 
 /** One thing a set-up pack has; an optional part never holds a pack back from set up. */
@@ -362,6 +365,20 @@ export const PACKS = {
         label: 'a server in .mcp.json',
         ok: probe.mcpServers.some((name) => !PACK_SERVERS.includes(name))
       }
+    ]
+  },
+  secretStore: {
+    label: 'Secret store',
+    group: PackGroup.Extend,
+    blurb:
+      "your API keys and database passwords in your system's secret store instead of .env. Not needed: .env is already sandboxed and hidden from the agent; the store only adds keeping keys out of the file and its backups",
+    walk: 'secret-store',
+    removable: false,
+    available: (probe) => probe.keys.length > 0,
+    // Keys in .env count as started, so a home with plain keys lists each one as left to move rather than as new.
+    parts: (probe) => [
+      { label: 'keys in .state/secrets/.env', ok: probe.keys.length > 0 },
+      ...probe.keys.map(({ name, location }) => ({ label: `${name} in the secret store`, ok: location !== 'file' }))
     ]
   }
 } satisfies Record<string, PackDef>;

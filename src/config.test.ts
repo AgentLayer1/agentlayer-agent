@@ -14,9 +14,10 @@
  * other suites that share `process.env` — same discipline as `shared/env.test.ts`.
  */
 import { describe, expect, test } from 'bun:test';
-import { AGENT_SLUG, FILES, FOLDERS, PLUGIN_NAME } from '@/config';
+import { AGENT_SLUG, ensureSecretsFile, FILES, FOLDERS, PLUGIN_NAME } from '@/config';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
-import { readdirSync, readFileSync } from 'node:fs';
+import { secretsReadBlocked } from '@/shared/sandbox-probe';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const PROBE = '/tmp/agentlayer-config-probe';
@@ -113,5 +114,21 @@ describe("the agent's names", () => {
   test("the mods' state contract is keyed by the plugin name", () => {
     const contract = readFileSync(resolve(checkout, 'mods', 'types', 'index.d.ts'), 'utf-8');
     expect(contract).toMatch(new RegExp(`['"]?${PLUGIN_NAME}['"]?\\s*:\\s*\\{`));
+  });
+});
+
+describe.skipIf(secretsReadBlocked())('ensureSecretsFile', () => {
+  test('creates the secrets file empty and owner-only, and never touches one that exists', () => {
+    const file = resolve(FOLDERS.SECRETS, '.env');
+    ensureSecretsFile();
+    expect([readFileSync(file, 'utf-8'), statSync(file).mode & 0o777, statSync(FOLDERS.SECRETS).mode & 0o777]).toEqual([
+      '',
+      0o600,
+      0o700
+    ]);
+    writeFileSync(file, 'KEPT_KEY=kept\n');
+    ensureSecretsFile();
+    expect(readFileSync(file, 'utf-8')).toBe('KEPT_KEY=kept\n');
+    writeFileSync(file, '');
   });
 });

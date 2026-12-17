@@ -11,12 +11,12 @@ For third-party **remote** MCP servers (an `https://…` endpoint authenticated 
 3. **Pin the client version.** Unpinned `npx -y mcp-remote` re-resolves latest each spawn and drifts behavior between sessions.
 4. **Bare `$VAR` only, never `${…}`.** The Claude Code host interpolates `${VAR}` in `.mcp.json` *before* the shell sees the command, so `${A:-B}` silently becomes empty text. All shell logic uses bare `$VAR` + `[ -z ]` chains.
 
-(Why not Claude Code's native `"type": "http"` remote config? It avoids `mcp-remote` entirely, but its `headers` can only expand tokens from the host process env — the credential would have to move out of the deny-gated secret store into `settings.local.json`. The wrapper keeps secrets where they belong.)
+(Why not Claude Code's native `"type": "http"` remote config? It avoids `mcp-remote` entirely, but its `headers` can only expand tokens from the host process env — the credential would have to move out of the deny-gated `.state/secrets/.env` into `settings.local.json`. The wrapper keeps secrets where they belong.)
 
 **Walk:**
 
 1. Collect: server name (kebab-case, e.g. `acme-telemetry`), remote URL, and secret key name (upper-snake, `MCP_<NAME>_TOKEN` convention).
-2. Ensure the secret store exists (§D.1) and tell the user to add the `MCP_<NAME>_TOKEN=<value>` line in their editor — same never-in-chat rule as every other credential.
+2. Following §D.1, tell the user to add the `MCP_<NAME>_TOKEN=<value>` line in their editor — same never-in-chat rule as every other credential.
 3. Merge this entry into `$MCP_FILE` (create `{"mcpServers": {}}` if the file is missing; never clobber existing servers), substituting `<server-name>`, `<TOKEN_KEY>`, `<REMOTE_URL>`, and the literal resolved `$HOME_DIR`:
 
 ```json

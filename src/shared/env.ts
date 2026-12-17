@@ -1,4 +1,15 @@
-import { RUNTIME_DIR, TEST_HOME_VAR, ownDataDir, resolveEnv } from '@/shared/naming';
+import { parseEnv } from '@/shared/dotenv-line';
+import { ADAPTERS, parseSecretValue, type Location, type SecretRef, type SecretValue } from '@/shared/keystore/adapter';
+import {
+  fingerprintIndex,
+  fingerprintsDir,
+  readFingerprint,
+  redactLength,
+  textForms,
+  writeFingerprint
+} from '@/shared/keystore/fingerprints';
+import { addRedactor, isSensitiveKey } from '@/shared/log';
+import { CLI_COMMAND, RUNTIME_DIR, TEST_HOME_VAR, ownDataDir, resolveEnv } from '@/shared/naming';
 import { existingTarget, expandTilde, isInside } from '@/shared/paths';
 import { homeAbove } from '@/shared/settings-env';
 import { readFileSync } from 'node:fs';
@@ -99,38 +110,22 @@ export const isAgentHome = (path: string): boolean => ownDataDir(expandTilde(pat
  * `<HOME>/<data-dir>/secrets/.env`, resolved live so a test that sets AGENT_HOME is honoured;
  * null outside this agent's home, where no store is proven to be its own.
  */
-const secretsEnvFile = (): string | null => {
+export const secretsEnvFile = (): string | null => {
   const dataDir = ownDataDir(agentHomePath());
   return dataDir ? resolve(dataDir, 'secrets', '.env') : null;
 };
 
-const gatedSecretsDir = (): string => resolve(agentHomePath(), RUNTIME_DIR, 'secrets');
+const MIN_SCRUB = 12;
 
-/**
- * Minimal dotenv parser — private. Handing a raw env-file parser (or raw secret
- * values) to other modules is a leak vector. `KEY=value`; `#` comments and blank
- * lines ignored; surrounding quotes stripped.
- */
-function parseDotenv(raw: string): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const line of raw.split('\n')) {
-    const trimmed = line.trim().replace(/^export\s+/, '');
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq <= 0) continue;
-    const key = trimmed.slice(0, eq).trim();
-    if (!key) continue;
-    let value = trimmed.slice(eq + 1).trim();
-    if (
-      value.length >= 2 &&
-      ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'")))
-    ) {
-      value = value.slice(1, -1);
-    }
-    out[key] = value;
+const readEnvLinesIfAny = (file: string): Record<string, string> => {
+  try {
+    return parseEnv(readFileSync(file, 'utf-8'));
+  } catch {
+    return {};
   }
-  return out;
-}
+};
+
+const gatedSecretsDir = (): string => resolve(agentHomePath(), RUNTIME_DIR, 'secrets');
 
 /**
  * Parse a standalone `.env` file into a plain map — for callers that inject
@@ -159,14 +154,15 @@ export function readEnvFile(path: string): Record<string, string> {
   } catch {
     return {}; // can't establish the gate (unreadable manifest) — read nothing
   }
-  try {
-    return parseDotenv(readFileSync(resolved, 'utf-8'));
-  } catch {
-    return {};
-  }
+  return readEnvLinesIfAny(resolved);
 }
 
-const secretKeyNames: string[] = [];
+/** Each key of the loaded `secrets/.env`, as its line reads: a value, a reference, or a broken reference. */
+let entries = new Map<string, SecretValue>();
+/** One read per referenced key per load, shared by every caller that asks while it runs or after it lands. */
+let reads = new Map<string, Promise<string>>();
+/** The values this process read from an adapter, so `scrubValues` can redact them. */
+let resolved = new Map<string, string>();
 let loadedFrom: string | null | undefined;
 
 /**
@@ -185,53 +181,157 @@ let loadedFrom: string | null | undefined;
  * leak into the new one. Only keys this function set are removed — but note that a
  * same-named value inherited from the shell was already overwritten, so it does not
  * come back. Homes don't change mid-process outside tests.
+ *
+ * A `@secret:<adapter>` line never reaches `process.env`: `secret()` reads its value from the adapter.
  */
 export function loadSecretsEnv(): void {
   const file = secretsEnvFile();
   if (loadedFrom === file) return;
-  for (const key of secretKeyNames) {
+  for (const key of entries.keys()) {
     delete process.env[key];
   }
-  secretKeyNames.length = 0;
+  entries = new Map();
+  reads = new Map();
+  resolved = new Map();
   loadedFrom = file;
-  if (file === null) {
-    return;
-  }
-  let raw: string;
-  try {
-    raw = readFileSync(file, 'utf-8');
-  } catch {
-    return;
-  }
-  for (const [key, value] of Object.entries(parseDotenv(raw))) {
-    process.env[key] = value;
-    secretKeyNames.push(key);
+  for (const [key, value] of Object.entries(file ? readEnvLinesIfAny(file) : {})) {
+    const parsed = parseSecretValue(value);
+    entries.set(key, parsed);
+    if (parsed.kind === 'plain') {
+      process.env[key] = value;
+    } else {
+      delete process.env[key]; // a same-named value from the shell never stands in for an unread or broken reference
+    }
   }
 }
+
+/**
+ * How long a tool waits on a store before it fails with the reason: a dialog nobody answers (a background subagent, the
+ * heartbeat) must not hold the call forever. The next read asks again.
+ */
+const STORE_WAIT_MS = 60_000;
+
+/** A stored key that couldn't be read: its store failed or held nothing, or its line is broken. Names the key, never a value. */
+export class SecretUnreadable extends Error {}
+
+const readReference = async (key: string, ref: SecretRef, file: string): Promise<string> => {
+  const where = `the ${ref.adapter} secret store`;
+  let value: string | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    value = await Promise.race([
+      ADAPTERS[ref.adapter].get(agentHomePath(), key),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`no answer in ${STORE_WAIT_MS / 1000} seconds; a password dialog may be waiting`)),
+          STORE_WAIT_MS
+        );
+      })
+    ]);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new SecretUnreadable(`${key} couldn't be read from ${where}${reason ? `: ${reason}` : ''}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  const trimmed = value?.trim();
+  if (!trimmed) {
+    throw new SecretUnreadable(
+      `${key} has no value in ${where}. Store one with \`${CLI_COMMAND} keys set ${key} --home="${agentHomePath()}"\` in a terminal.`
+    );
+  }
+  if (entries.get(key) === ref) {
+    resolved.set(key, trimmed);
+    try {
+      writeFingerprint(fingerprintsDir(file), key, trimmed);
+    } catch {
+      // Best effort: a missing fingerprint only means a hook can't redact this value until the next read writes one.
+    }
+  }
+  return trimmed;
+};
+
+/**
+ * Read one secret: the trimmed value from `secrets/.env` or the environment, or, for a key whose line is a `@secret:`
+ * reference, the value its adapter holds, read on the first call and shared by every call after it. Undefined when
+ * the key has no line and no value; rejects with the reason when a reference can't be read, so a caller never mistakes
+ * an unread secret for an unset one. Hooks never call it: a store can answer with a system dialog.
+ */
+export const secret = (key: string): Promise<string | undefined> => {
+  loadSecretsEnv();
+  const entry = entries.get(key);
+  const file = loadedFrom;
+  if (entry?.kind === 'invalid') {
+    return Promise.reject(new SecretUnreadable(`${key} has no value: ${entry.reason}.`));
+  }
+  if (entry?.kind !== 'ref' || !file) {
+    return Promise.resolve(resolveEnv(key));
+  }
+  const known = reads.get(key);
+  if (known) {
+    return known;
+  }
+  const read = readReference(key, entry, file);
+  reads.set(key, read);
+  read.catch(() => {
+    if (reads.get(key) === read) {
+      reads.delete(key); // a cancelled dialog or a locked store is asked again on the next read
+    }
+  });
+  return read;
+};
+
+/** True when the key's line is a `@secret:` reference, readable or broken. */
+const isReference = (key: string): boolean => (entries.get(key)?.kind ?? 'plain') !== 'plain';
+
+const declared = (key: string): boolean => isReference(key) || resolveEnv(key) !== undefined;
+
+/** True when the key has a value or a reference to one, without reading a store. */
+export const isDeclared = (key: string): boolean => {
+  loadSecretsEnv();
+  return declared(key);
+};
+
+const declaredKeys = (): string[] => {
+  loadSecretsEnv();
+  return [...new Set([...Object.keys(process.env), ...entries.keys()])].filter(declared);
+};
+
+interface SecretStatus {
+  name: string;
+  location: Location;
+  problem?: string;
+}
+
+/** Each key of `secrets/.env` and where its value lives, without reading a store. Never a value. */
+export const secretStatus = (): SecretStatus[] => {
+  loadSecretsEnv();
+  return [...entries].map(([name, entry]) => {
+    const problem =
+      entry.kind === 'invalid' ? entry.reason : entry.kind === 'plain' && !resolveEnv(name) ? 'its line is empty' : '';
+    return { name, location: entry.kind === 'ref' ? entry.adapter : 'file', ...(problem ? { problem } : {}) };
+  });
+};
 
 loadSecretsEnv();
 
 /**
  * Read one environment value through the gate. Trimmed, or `undefined` when
- * unset/blank.
+ * unset/blank. A key whose `secrets/.env` line is a `@secret:` reference throws: read it with `secret()`.
  */
 export const env = (key: string): string | undefined => {
   loadSecretsEnv();
+  if (isReference(key)) {
+    throw new Error(`${key} is a @secret: reference in secrets/.env; read it with \`await secret('${key}')\`.`);
+  }
   return resolveEnv(key);
-};
-
-/** Names of the keys loaded from `secrets/.env` (values never leave this module). */
-export const loadedSecretKeyNames = (): readonly string[] => {
-  loadSecretsEnv();
-  return secretKeyNames;
 };
 
 /** `process.env` without the keys the secret store loaded, for a child process the store isn't meant for. */
 export const envWithoutSecrets = (): NodeJS.ProcessEnv => {
-  const secrets = new Set(loadedSecretKeyNames());
-  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !secrets.has(key)));
+  loadSecretsEnv();
+  return Object.fromEntries(Object.entries(process.env).filter(([key]) => !entries.has(key)));
 };
-
 export interface DbConnection {
   name: string;
   envKey: string;
@@ -239,14 +339,16 @@ export interface DbConnection {
 
 const DB_ENV_PREFIX = 'AGENT_DB_';
 
-/** Every DB connection configured in `secrets/.env` as `AGENT_DB_<NAME>`, name lowercased. */
-export const dbConnections = (): DbConnection[] => {
-  loadSecretsEnv();
-  return Object.keys(process.env)
-    .filter((key) => key.startsWith(DB_ENV_PREFIX) && key.length > DB_ENV_PREFIX.length && process.env[key]?.trim())
-    .map((envKey) => ({ name: envKey.slice(DB_ENV_PREFIX.length).toLowerCase(), envKey }))
-    .sort((first, second) => first.name.localeCompare(second.name));
-};
+/** The grammar every key name the `keys` CLI and the secret store accept follows: capitals, digits and underscores. */
+export const isKeyName = (key: string): boolean => /^[A-Z][A-Z0-9_]*$/.test(key);
+
+/**
+ * A key the keys CLI may keep in a secret store: a secret the plugin reads with `secret()`. Everything else stays in the
+ * file, read by `env()` (a site URL, a username) or by something besides the plugin (a remote MCP server's launch
+ * wrapper sources `MCP_<NAME>_TOKEN` from the file).
+ */
+export const isStorable = (key: string): boolean =>
+  isKeyName(key) && ((key.startsWith(DB_ENV_PREFIX) && key.length > DB_ENV_PREFIX.length) || isSensitiveKey(key));
 
 /** The env key a free-form connection name resolves to: `AGENT_DB_<NAME>`. */
 export const dbEnvKeyFor = (name: string): string => `${DB_ENV_PREFIX}${name.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`;
@@ -255,14 +357,16 @@ export const dbEnvKeyFor = (name: string): string => `${DB_ENV_PREFIX}${name.toU
 export const suffixedKey = (prefix: string, name: string): string => `${prefix}_${name.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`;
 
 /** Every named connection of `prefix` that holds a value (`<PREFIX>_<NAME>`), name lowercased, sorted. */
-export const namedKeys = (prefix: string): { name: string; envKey: string }[] => {
-  loadSecretsEnv();
+export const namedKeys = (prefix: string): DbConnection[] => {
   const start = `${prefix}_`;
-  return Object.keys(process.env)
-    .filter((key) => key.startsWith(start) && key.length > start.length && process.env[key]?.trim())
+  return declaredKeys()
+    .filter((key) => key.startsWith(start) && key.length > start.length)
     .map((envKey) => ({ name: envKey.slice(start.length).toLowerCase(), envKey }))
     .sort((first, second) => first.name.localeCompare(second.name));
 };
+
+/** Every DB connection configured in `secrets/.env` as `AGENT_DB_<NAME>`, name lowercased. */
+export const dbConnections = (): DbConnection[] => namedKeys('AGENT_DB');
 
 /** The catch-all GitHub token, used for any owner without a key of its own. */
 export const GITHUB_TOKEN_KEY = 'GITHUB_TOKEN';
@@ -278,35 +382,66 @@ export const githubTokenKeyFor = (owner: string): string =>
 
 /** Names of the per-owner GitHub token keys that hold a value, sorted. */
 export const githubTokenKeys = (): string[] => {
-  loadSecretsEnv();
-  return Object.keys(process.env)
-    .filter((key) => key.startsWith(GITHUB_OWNER_PREFIX) && process.env[key]?.trim())
+  return declaredKeys()
+    .filter((key) => key.startsWith(GITHUB_OWNER_PREFIX))
     .sort();
 };
 
+interface Known {
+  name: string;
+  form: string;
+}
+
+const formsOf = (values: Iterable<readonly [string, string]>): Known[] =>
+  [...values].flatMap(([name, value]) => textForms(value).map((form) => ({ name, form })));
+
+const printsOf = (file: string | null | undefined, names: readonly string[]): Map<number, Map<string, string>> =>
+  fingerprintIndex(new Map(file ? names.map((name) => [name, readFingerprint(fingerprintsDir(file), name)]) : []));
+
+/** Replaces each known form and each fingerprinted stretch with `<REDACTED:KEY>`, one length at a time, longest first. */
+const redact = (
+  text: string,
+  known: readonly Known[],
+  prints: ReadonlyMap<number, ReadonlyMap<string, string>>
+): string =>
+  [...new Set([...known.map(({ form }) => form.length), ...prints.keys()])]
+    .filter((length) => length >= MIN_SCRUB)
+    .sort((first, second) => second - first)
+    .reduce((out, length) => {
+      const literal = known
+        .filter(({ form }) => form.length === length)
+        .reduce((acc, { name, form }) => (acc.includes(form) ? acc.replaceAll(form, `<REDACTED:${name}>`) : acc), out);
+      const byHash = prints.get(length);
+      return byHash ? redactLength(literal, length, byHash) : literal;
+    }, text);
+
 /**
- * Exact-match redaction. Replaces every value in `secrets/.env` (≥12 chars, to
- * avoid scrubbing short common strings) with `<REDACTED:KEY_NAME>`. Read and
- * matched here so callers (the session-capture redactor) scrub text without ever
- * holding a raw secret value. `settings.local.json` is NOT scrubbed: by design
- * it holds only private, non-secret config.
+ * Exact-match redaction for what the brain keeps (session captures, captured notes). Replaces every value in
+ * `secrets/.env` (≥12 chars, to avoid scrubbing short common strings), as written and JSON-escaped, with
+ * `<REDACTED:KEY_NAME>`, longest first so a value inside another can't expose the rest. The file is read on every call,
+ * so a key added since the process started is covered too. A key whose line is a `@secret:` reference is matched by
+ * the value this process read (still in use until a restart) and by its current fingerprint, which is how a hook
+ * redacts a value it never reads. `settings.local.json` is NOT scrubbed: by design it holds only private, non-secret
+ * config.
  */
 export function scrubValues(text: string): string {
-  const file = secretsEnvFile();
-  if (file === null) {
-    return text;
-  }
-  let secrets: Record<string, string>;
-  try {
-    secrets = parseDotenv(readFileSync(file, 'utf-8'));
-  } catch {
-    return text; // no/unreadable secrets/.env — prefix heuristics in the caller still run
-  }
-  let out = text;
-  for (const [name, value] of Object.entries(secrets)) {
-    if (value.length < 12) continue;
-    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(escaped, 'g'), `<REDACTED:${name}>`);
-  }
-  return out;
+  loadSecretsEnv();
+  const lines = Object.entries(loadedFrom ? readEnvLinesIfAny(loadedFrom) : {}).map(
+    ([name, value]) => [name, value, parseSecretValue(value).kind] as const
+  );
+  const plain = lines.flatMap(([name, value, kind]) => (kind === 'plain' ? [[name, value] as const] : []));
+  const refs = lines.flatMap(([name, , kind]) => (kind === 'ref' ? [name] : []));
+  return redact(text, formsOf([...plain, ...resolved]), printsOf(loadedFrom, refs));
 }
+
+/**
+ * The logger's share: only values behind `@secret:` lines, which never enter `process.env` for it to mask, read by this
+ * process or matched by fingerprint. A home with plain keys only logs exactly as before.
+ */
+const scrubStored = (text: string): string => {
+  loadSecretsEnv();
+  const refs = [...entries.keys()].filter(isReference);
+  return refs.length === 0 && resolved.size === 0 ? text : redact(text, formsOf(resolved), printsOf(loadedFrom, refs));
+};
+
+addRedactor(scrubStored);

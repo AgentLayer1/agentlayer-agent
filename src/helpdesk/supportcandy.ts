@@ -10,7 +10,7 @@
  * numeric ids, dates as UTC `Y-m-d H:i:s`.
  */
 import { pluginName, RUNTIME_DIR } from '@/shared/naming';
-import { env, suffixedKey } from '@/shared/env';
+import { env, isDeclared, secret, suffixedKey } from '@/shared/env';
 import { htmlToText } from '@/shared/html-to-markdown';
 import { inChunks } from '@/shared/utils';
 import { fetchFile } from './download';
@@ -96,24 +96,21 @@ const keysFor = (connection?: string) => {
 };
 
 /** A named connection reads only its own keys: the default ones belong to a different site. */
-const credentials = (connection?: string): Credentials | null => {
+const isConfigured = (connection?: string): boolean => Object.values(keysFor(connection)).every(isDeclared);
+
+/** Rejects when a key is missing, or when a stored password can't be read. */
+const requireCredentials = async (connection?: string): Promise<Credentials> => {
   const keys = keysFor(connection);
   const site = env(keys.url)?.replace(/\/+$/, '');
   const username = env(keys.username);
-  const password = env(keys.password);
-  return site && username && password ? { site, username, password } : null;
-};
-
-const requireCredentials = (connection?: string): Credentials => {
-  const found = credentials(connection);
-  if (!found) {
-    const keys = keysFor(connection);
+  const password = await secret(keys.password);
+  if (!site || !username || !password) {
     throw new Error(
       `SupportCandy${connection ? ` connection "${connection}"` : ''} isn't configured. Set ${keys.url} and ${keys.username} in settings.local.json env and ` +
         `${keys.password} in <HOME>/${RUNTIME_DIR}/secrets/.env (run /${pluginName()}:configure-skills → Helpdesk pack).`
     );
   }
-  return found;
+  return { site, username, password };
 };
 
 const call = async <T>(creds: Credentials, path: string, init: { method?: 'GET' | 'POST'; query?: Record<string, string | number>; form?: Record<string, string> } = {}): Promise<T> => {
@@ -248,10 +245,10 @@ export const supportcandy = (connection?: string): HelpdeskConnector => {
     ...(connection && { connection }),
     keys: [keys.url, keys.username, keys.password],
     ...(site && { site }),
-    configured: () => credentials(connection) !== null,
+    configured: () => isConfigured(connection),
     filters: new Set(),
     list: async (query) => {
-      const creds = requireCredentials(connection);
+      const creds = await requireCredentials(connection);
       const names = await lookups(creds);
       const isFresh = (ticket: ScTicket): boolean =>
         query.updatedSince === undefined || Date.parse(toIso(ticket.date_updated) ?? '') >= Date.parse(query.updatedSince);
@@ -272,7 +269,7 @@ export const supportcandy = (connection?: string): HelpdeskConnector => {
       return { tickets: kept.map((raw) => mapTicket(raw, names, creds.site, requesters)), more: unread || found.length > query.limit };
     },
     get: async (id) => {
-      const creds = requireCredentials(connection);
+      const creds = await requireCredentials(connection);
       const [raw, names, threads] = await Promise.all([
         call<ScTicket>(creds, `/tickets/${encodeURIComponent(id)}`),
         lookups(creds),
@@ -286,30 +283,30 @@ export const supportcandy = (connection?: string): HelpdeskConnector => {
       return { ticket: mapTicket(raw, names, creds.site, everyone), messages };
     },
     addNote: async (id, bodyHtml) => {
-      const created = await call<{ id?: number } | ScThread>(requireCredentials(connection), `/tickets/${encodeURIComponent(id)}/threads`, {
+      const created = await call<{ id?: number } | ScThread>(await requireCredentials(connection), `/tickets/${encodeURIComponent(id)}/threads`, {
         method: 'POST',
         form: { type: 'note', body: bodyHtml }
       });
       return String(created.id ?? '');
     },
     assign: async (id, teammate) => {
-      const creds = requireCredentials(connection);
+      const creds = await requireCredentials(connection);
       const path = `/tickets/${encodeURIComponent(id)}`;
       await call<unknown>(creds, `${path}/update-fields`, { method: 'POST', form: { assigned_agent: teammate } });
       const [raw, names] = await Promise.all([call<ScTicket>(creds, path), lookups(creds)]);
       return (raw.assigned_agent ?? []).map((agent) => ({ id: String(agent), ...(names.agents.get(String(agent)) && { name: names.agents.get(String(agent)) }) }));
     },
     download: async (attachmentId) => {
-      const attachment = await call<ScAttachment>(requireCredentials(connection), `/attachments/${encodeURIComponent(attachmentId)}`);
+      const attachment = await call<ScAttachment>(await requireCredentials(connection), `/attachments/${encodeURIComponent(attachmentId)}`);
       if (!attachment.url) {
         throw new Error(`SupportCandy attachment ${attachmentId} has no download link`);
       }
       return fetchFile(attachment.url, attachment.name ?? `attachment-${attachmentId}`);
     },
     lookups: {
-      statuses: async () => asLookups((await lookups(requireCredentials(connection))).statuses),
-      categories: async () => asLookups((await lookups(requireCredentials(connection))).categories),
-      teammates: async () => asLookups((await lookups(requireCredentials(connection))).agents)
+      statuses: async () => asLookups((await lookups(await requireCredentials(connection))).statuses),
+      categories: async () => asLookups((await lookups(await requireCredentials(connection))).categories),
+      teammates: async () => asLookups((await lookups(await requireCredentials(connection))).agents)
     }
   };
 };

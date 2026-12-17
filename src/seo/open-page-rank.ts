@@ -1,7 +1,7 @@
 /**
  * OpenPageRank MCP tool.
  */
-import { env } from '@/shared/env';
+import { secret } from '@/shared/env';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
 import { z } from 'zod';
@@ -18,7 +18,7 @@ export const tools: ToolDef[] = [
       domains: z.array(z.string()).min(1).max(100)
     },
     handler: async ({ domains }) => {
-      const key = env('OPENPAGERANK_API_KEY');
+      const key = await secret('OPENPAGERANK_API_KEY');
       if (!key) throw new Error('OPENPAGERANK_API_KEY env var not set');
       const params = new URLSearchParams();
       domains.forEach((d, i) => params.append(`domains[${i}]`, d));

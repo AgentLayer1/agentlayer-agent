@@ -35,7 +35,16 @@ import {
 } from '@/github/checks';
 import { callSignal } from '@/shared/call-signal';
 import { RUNTIME_DIR } from '@/shared/naming';
-import { env, envWithoutSecrets, GITHUB_TOKEN_KEY, githubTokenKeyFor, githubTokenKeys, isGitHubTokenKey } from '@/shared/env';
+import {
+  envWithoutSecrets,
+  GITHUB_TOKEN_KEY,
+  githubTokenKeyFor,
+  githubTokenKeys,
+  isDeclared,
+  isGitHubTokenKey,
+  secret,
+  SecretUnreadable
+} from '@/shared/env';
 import { isRecord } from '@/shared/json-block';
 import { log } from '@/shared/log';
 import { expandTilde } from '@/shared/paths';
@@ -66,15 +75,15 @@ interface GitHubCredential {
   readonly value: string;
 }
 
-/** The owner's own key, else the catch-all `GITHUB_TOKEN`, else none (gh's own login). */
-export const tokenFor = (owner: string): GitHubCredential | undefined => {
+/**
+ * The owner's own key, else the catch-all `GITHUB_TOKEN`, else none (gh's own login). A key that has a line is the one
+ * used, so a stored token that can't be read rejects rather than running as another identity.
+ */
+export const tokenFor = async (owner: string): Promise<GitHubCredential | undefined> => {
   const ownerKey = githubTokenKeyFor(owner);
-  const ownerToken = env(ownerKey);
-  if (ownerToken) {
-    return { key: ownerKey, value: ownerToken };
-  }
-  const fallback = env(GITHUB_TOKEN_KEY);
-  return fallback ? { key: GITHUB_TOKEN_KEY, value: fallback } : undefined;
+  const key = [ownerKey, GITHUB_TOKEN_KEY].find(isDeclared);
+  const value = key && (await secret(key));
+  return key && value ? { key, value } : undefined;
 };
 
 const ownerOf = (slug: string): string => slug.slice(0, slug.indexOf('/'));
@@ -116,7 +125,7 @@ export const isPermissionDenied = (stderr: string): boolean =>
  */
 export const runGh = async (target: string, args: string[], { allowNonZero = false } = {}): Promise<string> => {
   const owner = ownerOf(target);
-  const credential = tokenFor(owner);
+  const credential = await tokenFor(owner);
   try {
     const { stdout } = await execFileAsync('gh', args, {
       env: childEnv(credential?.value),
@@ -143,7 +152,7 @@ export const runGh = async (target: string, args: string[], { allowNonZero = fal
     const said = (failure.stderr || failure.message || String(error)).trim();
     if (credential && isRejectedToken(said)) {
       throw new Error(
-        `GitHub rejected ${credential.key}: it has expired, been revoked, or is mistyped. Mint a new token for ${owner} on GitHub, replace that line in <HOME>/${RUNTIME_DIR}/secrets/.env, then restart the session. GitHub said: ${said.split('\n')[0]}`
+        `GitHub rejected ${credential.key}: it has expired, been revoked, or is mistyped. Mint a new token for ${owner} on GitHub and put it where the old one was (its line in <HOME>/${RUNTIME_DIR}/secrets/.env, or \`keys set ${credential.key}\` when it's in the secret store), then restart the session. GitHub said: ${said.split('\n')[0]}`
       );
     }
     if (isPermissionDenied(said)) {
@@ -274,6 +283,7 @@ const FetchFailureReason = {
   NoAccess: 'NO_ACCESS',
   Auth: 'AUTH',
   Network: 'NETWORK',
+  TokenUnreadable: 'TOKEN_UNREADABLE',
   Unknown: 'UNKNOWN'
 } as const;
 type FetchFailureReason = (typeof FetchFailureReason)[keyof typeof FetchFailureReason];
@@ -436,7 +446,23 @@ const syncRepo = async (path: string): Promise<RepoSyncReport> => {
     return { repo: path, status: RepoSyncStatus.NotGitHub, branches: [] };
   }
   const owner = ownerOf(slug);
-  const credential = tokenFor(owner);
+  // A stored token that can't be read is this repo's row, never the whole sync's error, and never "no token".
+  const credential = await tokenFor(owner).catch((err: unknown) => {
+    if (err instanceof SecretUnreadable) {
+      return err.message;
+    }
+    throw err;
+  });
+  if (typeof credential === 'string') {
+    return {
+      repo: path,
+      slug,
+      status: RepoSyncStatus.FetchFailed,
+      reason: FetchFailureReason.TokenUnreadable,
+      detail: credential,
+      branches: []
+    };
+  }
   if (!credential) {
     return {
       repo: path,
@@ -661,10 +687,10 @@ export interface PrChecks {
  * A pull request's checks, read another way when the token can't read check runs. A PR with no checks has none, whichever
  * way they're read; any other failure throws as `gh` does.
  */
-export const prChecks = (target: string, number: number): Promise<PrChecks> =>
+export const prChecks = async (target: string, number: number): Promise<PrChecks> =>
   // A fine-grained token is never given check runs, so it goes the other way without a refused call first; a `gh`
   // login is known only by GitHub's refusal.
-  tokenFor(ownerOf(target))?.value.startsWith('github_pat_')
+  (await tokenFor(ownerOf(target)))?.value.startsWith('github_pat_')
     ? checksWithoutCheckRuns(target, number)
     : runGh(target, ['pr', 'checks', String(number), '-R', target, '--json', PR_CHECKS_FIELDS], { allowNonZero: true }).then(
     (stdout) => ({ checks: z.array(CheckRowSchema).parse(JSON.parse(stdout)), note: '' }),
@@ -981,7 +1007,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_fast_forward',
     description:
-      "Fast-forward the default branches (main||master and develop||dev) of the configured local checkouts so the agent grounds against current code. Authenticates with the repo owner's token (GITHUB_TOKEN_<OWNER>, else GITHUB_TOKEN) over HTTPS — one fetch per repo — then does every ref update locally; the checkout's own remote (SSH or otherwise) is neither used for transport nor rewritten. Strictly forward-only: never checks out, stashes, resets, rebases, cleans, or commits, and a dirty, diverged, or worktree-held branch is reported rather than resolved. Reports rather than throws when the GitHub pack isn't configured, or a repo's owner has no token, so a caller can carry on. Returns per-repo status (SYNCED / NOT_CONFIGURED / NOT_A_MAIN_CHECKOUT / NOT_GITHUB / FETCH_FAILED with a reason) and per-branch status (UPDATED / CURRENT / AHEAD / SKIPPED_DIRTY / CLAIMED_BY_WORKTREE / NOT_FAST_FORWARD).",
+      "Fast-forward the default branches (main||master and develop||dev) of the configured local checkouts so the agent grounds against current code. Authenticates with the repo owner's token (GITHUB_TOKEN_<OWNER>, else GITHUB_TOKEN) over HTTPS — one fetch per repo — then does every ref update locally; the checkout's own remote (SSH or otherwise) is neither used for transport nor rewritten. Strictly forward-only: never checks out, stashes, resets, rebases, cleans, or commits, and a dirty, diverged, or worktree-held branch is reported rather than resolved. Reports rather than throws when the GitHub pack isn't configured, or a repo's owner has no token, so a caller can carry on. Returns per-repo status (SYNCED / NOT_CONFIGURED / NOT_A_MAIN_CHECKOUT / NOT_GITHUB / FETCH_FAILED with a reason, TOKEN_UNREADABLE when the owner's token is in the secret store and couldn't be read) and per-branch status (UPDATED / CURRENT / AHEAD / SKIPPED_DIRTY / CLAIMED_BY_WORKTREE / NOT_FAST_FORWARD).",
     inputSchema: {
       repos: z
         .array(z.string())
@@ -1006,7 +1032,7 @@ export const tools: ToolDef[] = [
           detail: `No checkouts configured — set AGENT_CODE_PATH or AGENT_GIT_REPOS, or pass repos explicitly.`
         });
       }
-      if (!env(GITHUB_TOKEN_KEY) && githubTokenKeys().length === 0) {
+      if (!isDeclared(GITHUB_TOKEN_KEY) && githubTokenKeys().length === 0) {
         return report({
           repos: paths.map((path) => ({ repo: path, status: RepoSyncStatus.NotConfigured, branches: [] })),
           detail: `No GitHub token set (GITHUB_TOKEN_<OWNER> or ${GITHUB_TOKEN_KEY}) — run /${PLUGIN_NAME}:configure-skills → GitHub pack. Checkouts were left untouched.`

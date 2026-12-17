@@ -17,7 +17,7 @@
 
 The walk handles these tasks per capability:
 1. Add SEO-gated MCP tool grants to `$PROJECT_SETTINGS` → `permissions.allow` (§E).
-2. Ensure the secret store exists and tell the user which lines to add: the **secret** keys `SERPAPI_KEY` + `OPENPAGERANK_API_KEY` → `.state/secrets/.env` (§D.1 — Claude can't read/edit the gated file; the user adds the lines); the **non-secret** `GSC_SITE_URL` → `$SETTINGS_FILE` `env` (§D.2, Claude-writable). Never overwrite a filled value.
+2. Following §D.1, tell the user which lines to add: the **secret** keys `SERPAPI_KEY` + `OPENPAGERANK_API_KEY` → `.state/secrets/.env` (§D.1 — Claude can't read/edit the gated file; the user adds the lines); the **non-secret** `GSC_SITE_URL` → `$SETTINGS_FILE` `env` (§D.2, Claude-writable). Never overwrite a filled value.
 3. Surface the Google OAuth file-drop flow (no value passes through chat).
 4. If `GSC_SITE_URL` is set, add host-scoped curl grants for `wordpress-rest` (locked to the user's actual site, not blanket `Bash(curl *)`).
 
@@ -33,7 +33,7 @@ Walk the 4 capabilities that *need keys* one at a time (SERP, Rank, Search Conso
 > - Skip (no permission grant, no placeholder)
 
 If yes:
-- For secret keys (`SERPAPI_KEY`, `OPENPAGERANK_API_KEY`): ensure the secret store exists (§D.1) and surface the `KEY=value` lines for the user to add in their editor. Claude doesn't read or write the gated file's contents. **Don't ask the user to paste the value.**
+- For secret keys (`SERPAPI_KEY`, `OPENPAGERANK_API_KEY`): following §D.1, surface the `KEY=value` lines for the user to add in their editor. Claude doesn't read or write the gated file's contents. **Don't ask the user to paste the value.**
 - For `GSC_SITE_URL` (non-secret): ensure it exists in `$SETTINGS_FILE` `env` (§D.2), empty if missing.
 - For Google OAuth: walk the user through obtaining a client JSON, then placing it. Surface these steps verbatim:
   1. Open [Google Cloud Console → APIs & Services → Credentials](https://console.cloud.google.com/apis/credentials).

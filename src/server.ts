@@ -75,6 +75,19 @@ const homeFromRootsNow = async (): Promise<void> => {
   }
 };
 
+/**
+ * What an error says, for the agent: its message, or, when that's empty (pg's AggregateError for a refused connection),
+ * the messages of the errors inside it, then its code.
+ */
+const errorText = (err: unknown): string => {
+  if (!(err instanceof Error)) {
+    return String(err);
+  }
+  const inner = err instanceof AggregateError ? err.errors.map(errorText).filter(Boolean).join('; ') : '';
+  const code = (err as NodeJS.ErrnoException).code;
+  return err.message || inner || code || err.name;
+};
+
 for (const tool of TOOLS) {
   const toolLog = log.with(() => `tool:${tool.name}`);
   server.registerTool(
@@ -121,7 +134,7 @@ for (const tool of TOOLS) {
           content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result, null, 2) }]
         };
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = errorText(err);
         toolLog.error(`failed: ${message}`);
         return { content: [{ type: 'text', text: `Error: ${message}` }], isError: true };
       }
