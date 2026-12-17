@@ -174,8 +174,13 @@ const REPLIES: Lane = {
     const command = `/${pluginName()}:engineer replies ${pr.number} --repo ${repo}`;
     // Replies the home already wrote for the newest comment, that haven't reached GitHub since: sending them is the job.
     const written = saved.find(
-      ({ mode, pr: number, at, clean }) =>
-        mode === 'reply' && number === pr.number && !clean && isoMs(at) > isoMs(newest.at) && isoMs(at) > isoMs(pr.spokeAt)
+      ({ mode, pr: number, head, at, clean }) =>
+        mode === 'reply' &&
+        number === pr.number &&
+        pr.workHeads.some((oid) => oid.startsWith(head)) &&
+        !clean &&
+        isoMs(at) > isoMs(newest.at) &&
+        isoMs(at) > isoMs(pr.spokeAt)
     );
     if (written) {
       return {

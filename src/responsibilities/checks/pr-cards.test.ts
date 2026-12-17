@@ -245,6 +245,9 @@ describe('the PR replies check', () => {
     ]);
     expect(await cards({}, [{ ...reply, clean: true }]), 'nothing left to post').toEqual([['2026-12-14T09:30:00Z', '45m', '--describe']]);
     expect(await cards({}, [{ ...reply, mode: 'review' }]), "a review isn't a reply").toEqual([['2026-12-14T09:30:00Z', '45m', '--describe']]);
+    expect(await cards({}, [{ ...reply, head: '1234567' }]), "another repo's #20, or an older head").toEqual([
+      ['2026-12-14T09:30:00Z', '45m', '--describe']
+    ]);
   });
 
   test('a card that drafts says when an unsent draft on an older head will block it', async () => {
