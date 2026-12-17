@@ -6,7 +6,8 @@ import { isInside } from '@/shared/paths';
 import { countOf } from '@/shared/utils';
 import { listWorktrees, type WorktreeStatus } from '@/worktree/setup';
 import { createHash } from 'node:crypto';
-import { basename } from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
+import { basename, resolve } from 'node:path';
 import type { CheckResult } from './run';
 
 /** How the check reads the machine, so a test can stand in for it. */
@@ -15,6 +16,8 @@ export interface WorktreeReads {
   readonly worktrees: (repo: string) => readonly WorktreeStatus[];
   /** The folders a session ran in over the last day, on any host, read only beneath `paths`. */
   readonly busy: (paths: readonly string[]) => readonly string[];
+  /** When git last wrote the worktree's index, in epoch ms; now when that can't be read. */
+  readonly touchedAt: (path: string) => number;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -22,7 +25,15 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const MACHINE: WorktreeReads = {
   repos: configuredRepoPaths,
   worktrees: (repo) => listWorktrees({ repoPath: repo }).worktrees,
-  busy: (paths) => readSessions({ since: Date.now() - DAY_MS, scopes: paths }).flatMap(({ cwd }) => (cwd ? [cwd] : []))
+  busy: (paths) => readSessions({ since: Date.now() - DAY_MS, scopes: paths }).flatMap(({ cwd }) => (cwd ? [cwd] : [])),
+  touchedAt: (path) => {
+    try {
+      const gitDir = /^gitdir:\s*(.+)$/m.exec(readFileSync(resolve(path, '.git'), 'utf8'))?.[1]?.trim() ?? '';
+      return statSync(resolve(path, gitDir, 'index')).mtimeMs;
+    } catch {
+      return Date.now();
+    }
+  }
 };
 
 // Every card of one repo starts with this.
@@ -32,6 +43,11 @@ const repoSource = (repo: string): string => `worktrees:${basename(repo)}:`;
 // commits and the review's probe files, so it never looks merged, and a review ended early leaves it behind.
 const REVIEW_BRANCH = /(^|\/)pr-\d+-(review|base)$/;
 const isReview = ({ branch }: WorktreeStatus): boolean => REVIEW_BRANCH.test(branch ?? '');
+
+// A review works in its worktree through `git -C` and subshells, never as a session's folder, so the sessions can't show
+// one still running: an index git wrote in the last day keeps it.
+const reviewLeft = (reads: WorktreeReads, tree: WorktreeStatus): boolean =>
+  isReview(tree) && !tree.missing && Date.now() - reads.touchedAt(tree.path) > DAY_MS;
 
 const names = (trees: readonly WorktreeStatus[]): string[] => trees.map(({ path }) => basename(path)).toSorted();
 
@@ -77,7 +93,7 @@ export const checkWorktrees = async (reads: WorktreeReads = MACHINE): Promise<Ch
     try {
       const deletable = reads
         .worktrees(repo)
-        .filter((tree) => !tree.isMain && (tree.verdict === 'deletable' || (isReview(tree) && !tree.missing)));
+        .filter((tree) => !tree.isMain && (tree.verdict === 'deletable' || reviewLeft(reads, tree)));
       return { repo, deletable, read: true };
     } catch {
       return { repo, deletable: [], read: false };

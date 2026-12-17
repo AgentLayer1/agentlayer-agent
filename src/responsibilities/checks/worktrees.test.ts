@@ -34,6 +34,7 @@ const readsOf = (overrides: Partial<WorktreeReads> = {}): WorktreeReads => ({
   repos: () => Object.keys(TREES),
   worktrees: (repo) => TREES[repo] ?? [],
   busy: () => [],
+  touchedAt: () => 0,
   ...overrides
 });
 
@@ -92,6 +93,12 @@ describe('the worktrees check', () => {
     });
     expect(found.post[0]?.prompt).toContain('- the PR review worktrees: acme-mono-pr-142, acme-mono-pr-142-base.');
     expect(found.post[0]?.prompt).toContain('- the deletable ones: acme-mono-billing;');
+    const running = await checkWorktrees(
+      readsOf({ worktrees: () => trees, touchedAt: (path) => (path === '/src/acme-mono-pr-142' ? Date.now() : 0) })
+    );
+    expect(running.post[0]?.detail, 'a review whose index git wrote in the last day is still running').toBe(
+      'acme-mono-billing, acme-mono-pr-142-base, acme-mono-pr-150'
+    );
   });
 
   test("a repo whose worktrees can't be listed keeps its card that waits, and the repos it read settle theirs", async () => {
