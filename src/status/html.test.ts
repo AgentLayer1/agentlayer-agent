@@ -358,8 +358,8 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
     deny: 1,
     env: [{ key: 'ACME_API_KEY', value: '••••abcd', scope: 'workspace' }],
     secrets: [
-      { name: 'PERPLEXITY_API_KEY', present: true },
-      { name: 'google/tokens', present: false }
+      { name: 'PERPLEXITY_API_KEY', present: true, location: 'file' },
+      { name: 'google/tokens', present: false, location: 'file' }
     ],
     enabledPlugins: ['agentlayer@agentlayer'],
     plugin: { ref: 'agentlayer@agentlayer', marketplace: 'agentlayer', sourceType: 'github', sourcePath: 'a/b' }

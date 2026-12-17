@@ -7,7 +7,7 @@
  * Bash sandbox; the MCP server reads it through `shared/env`.
  */
 import { pluginName, RUNTIME_DIR } from '@/shared/naming';
-import { env, suffixedKey } from '@/shared/env';
+import { secret, suffixedKey } from '@/shared/env';
 
 export const PYLON_API_BASE = 'https://api.usepylon.com';
 
@@ -17,9 +17,9 @@ export const PYLON_TOKEN_KEY = 'PYLON_API_TOKEN';
 export const pylonTokenKey = (connection?: string): string => (connection ? suffixedKey(PYLON_TOKEN_KEY, connection) : PYLON_TOKEN_KEY);
 
 /** A named connection never falls back to the default: that token reaches a different workspace. */
-export function pylonToken(connection?: string): string {
+export async function pylonToken(connection?: string): Promise<string> {
   const key = pylonTokenKey(connection);
-  const token = env(key);
+  const token = await secret(key);
   if (!token) {
     throw new Error(
       `${key} not set. Add a Pylon API token to <HOME>/${RUNTIME_DIR}/secrets/.env as ${key} ` +

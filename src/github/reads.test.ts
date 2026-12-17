@@ -257,22 +257,22 @@ describe('tokenFor', () => {
     });
   });
 
-  test("the owner's own key wins over the catch-all", () => {
+  test("the owner's own key wins over the catch-all", async () => {
     process.env.GITHUB_TOKEN = 'catch-all';
     process.env.GITHUB_TOKEN_MY_ORG = 'my-org-only';
-    expect(tokenFor('my-org')).toEqual({ key: 'GITHUB_TOKEN_MY_ORG', value: 'my-org-only' });
+    expect(await tokenFor('my-org')).toEqual({ key: 'GITHUB_TOKEN_MY_ORG', value: 'my-org-only' });
   });
 
-  test('an owner without a key falls back to GITHUB_TOKEN', () => {
+  test('an owner without a key falls back to GITHUB_TOKEN', async () => {
     process.env.GITHUB_TOKEN = 'catch-all';
     delete process.env.GITHUB_TOKEN_MY_ORG;
-    expect(tokenFor('my-org')).toEqual({ key: 'GITHUB_TOKEN', value: 'catch-all' });
+    expect(await tokenFor('my-org')).toEqual({ key: 'GITHUB_TOKEN', value: 'catch-all' });
   });
 
-  test("with neither, there is no token and gh uses its own login", () => {
+  test("with neither, there is no token and gh uses its own login", async () => {
     delete process.env.GITHUB_TOKEN;
     delete process.env.GITHUB_TOKEN_MY_ORG;
-    expect(tokenFor('my-org')).toBeUndefined();
+    expect(await tokenFor('my-org')).toBeUndefined();
   });
 });
 

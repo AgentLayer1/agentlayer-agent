@@ -1,8 +1,25 @@
 import { PLUGIN_SOURCE_ROOT, agentSlug, dataDirOf, pluginName, pluginVersion } from '@/shared/naming';
-import { agentHomePath, env, isAgentHome, loadedSecretKeyNames } from '@/shared/env';
+import { agentHomePath, env, isAgentHome, secretStatus } from '@/shared/env';
+import type { Location } from '@/shared/keystore/adapter';
 import { expandTilde } from '@/shared/paths';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+
+/**
+ * Creates the home's `secrets/.env` empty and readable by its owner alone when it's missing; an existing one is left as
+ * it is. The agent can't create it (its shell and file tools are denied the folder), so the plugin does, before the
+ * operator is asked to add lines to it.
+ */
+export const ensureSecretsFile = (): void => {
+  mkdirSync(secretsRoot(), { recursive: true, mode: 0o700 });
+  try {
+    writeFileSync(resolve(secretsRoot(), '.env'), '', { mode: 0o600, flag: 'wx' });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+      throw err;
+    }
+  }
+};
 
 const fromEnv = (key: string, fallback: string) => expandTilde(env(key) || fallback);
 
@@ -47,6 +64,8 @@ export const homeLauncher = (home: string): 'agent' | 'claude' =>
 export interface SecretEntry {
   name: string;
   present: boolean;
+  /** Where the value lives: the file, or the adapter a `secrets/.env` reference points at. */
+  location: Location;
 }
 
 /**
@@ -58,11 +77,16 @@ export interface SecretEntry {
  * one row per signed-in workspace, `slack/<team id>`.
  */
 export function listSecretEntries(): SecretEntry[] {
+  const FILE: Location = 'file';
   const googleDir = resolve(secretsRoot(), 'google');
   const google = existsSync(googleDir)
     ? [
-        { name: 'google/oauth-client', present: existsSync(resolve(googleDir, 'google-oauth-client.json')) },
-        { name: 'google/tokens', present: existsSync(resolve(googleDir, 'google-tokens.json')) }
+        {
+          name: 'google/oauth-client',
+          present: existsSync(resolve(googleDir, 'google-oauth-client.json')),
+          location: FILE
+        },
+        { name: 'google/tokens', present: existsSync(resolve(googleDir, 'google-tokens.json')), location: FILE }
       ]
     : [];
   const slackDir = resolve(secretsRoot(), 'slack');
@@ -70,9 +94,13 @@ export function listSecretEntries(): SecretEntry[] {
     ? readdirSync(slackDir)
         .filter((name) => /^T[A-Z0-9]+\.json$/.test(name))
         .sort()
-        .map((name) => ({ name: `slack/${name.slice(0, -5)}`, present: true }))
+        .map((name) => ({ name: `slack/${name.slice(0, -5)}`, present: true, location: FILE }))
     : [];
-  return [...loadedSecretKeyNames().map((name) => ({ name, present: true })), ...google, ...slack];
+  return [
+    ...secretStatus().map(({ name, location, problem }) => ({ name, present: !problem, location })),
+    ...google,
+    ...slack
+  ];
 }
 
 const isTimeZone = (zone: string): boolean => {

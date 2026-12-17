@@ -22,7 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { RUNTIME_DIR } from '@/shared/naming';
-import { dbConnections, env } from '@/shared/env';
+import { dbConnections, secret } from '@/shared/env';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { assertDbName, decodeDbName, encodeConnectionCredentials, resolveConnectionString } from '@/database/query';
 import pg from 'pg';
@@ -43,7 +43,7 @@ export const isLocalHost = (host: string): boolean => host.startsWith('/') || LO
 export const connectionHost = (url: string): string => new pg.Client({ connectionString: url }).host;
 
 /** Resolve a configured connection name (or the first configured one) to its string. */
-const resolveConnection = (name?: string): { name: string; url: string } => {
+const resolveConnection = async (name?: string): Promise<{ name: string; url: string }> => {
   const connections = dbConnections();
   if (!connections.length) {
     throw new Error(
@@ -51,7 +51,7 @@ const resolveConnection = (name?: string): { name: string; url: string } => {
     );
   }
   const chosen = name ? connections.find((connection) => connection.name === name.toLowerCase()) : connections[0];
-  const url = chosen && env(chosen.envKey);
+  const url = chosen && (await secret(chosen.envKey));
   if (!chosen || !url) {
     throw new Error(
       `Unknown database connection "${name}". Available: ${connections.map((connection) => connection.name).join(', ')}.`
@@ -64,25 +64,20 @@ const resolveConnection = (name?: string): { name: string; url: string } => {
  * Every database pinned by a configured connection. These are real,
  * configured databases — never valid drop/fork targets, so a fork name that
  * matches one is refused. Defensive against clobbering a connection's DB.
+ * Rejects when a stored connection can't be read, since an unread one could pin the target.
  */
-export const configuredDatabases = (): Set<string> => {
-  const databases = new Set<string>();
-  for (const { envKey } of dbConnections()) {
-    const url = env(envKey);
-    if (!url) {
-      continue;
-    }
+export const configuredDatabases = async (): Promise<Set<string>> => {
+  const urls = await Promise.all(dbConnections().map(({ envKey }) => secret(envKey)));
+  const databases = urls.flatMap((url) => {
     try {
-      const database = decodeDbName(new URL(encodeConnectionCredentials(url)).pathname.replace(/^\//, ''));
-      if (database) {
-        databases.add(database);
-      }
+      return url ? [decodeDbName(new URL(encodeConnectionCredentials(url)).pathname.replace(/^\//, ''))] : [];
     } catch {
       // Unparseable connection string — dbConnections still lists it, but
       // it pins no usable database name to protect.
+      return [];
     }
-  }
-  return databases;
+  });
+  return new Set(databases.filter(Boolean));
 };
 
 /** Current branch at `cwd`, or null when it isn't a git repo. */
@@ -236,7 +231,7 @@ export const tools: ToolDef[] = [
       terminateSource,
       drop
     }) => {
-      const resolved = resolveConnection(connection);
+      const resolved = await resolveConnection(connection);
       const sourceUrl = resolved.url;
       const host = connectionHost(resolveConnectionString(sourceUrl, 'postgres'));
       if (!isLocalHost(host)) {
@@ -260,7 +255,7 @@ export const tools: ToolDef[] = [
       // Never drop or replace a database any configured connection points at —
       // those are real, configured DBs, never fork targets. Covers the active
       // connection's default and every other configured one.
-      if (configuredDatabases().has(forkDb)) {
+      if ((await configuredDatabases()).has(forkDb)) {
         throw new Error(
           `Refusing to operate on "${forkDb}" — an AGENT_DB_* connection points at it. Forks must use a separate name.`
         );

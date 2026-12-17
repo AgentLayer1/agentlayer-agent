@@ -48,6 +48,20 @@ process.env.GIT_CONFIG_NOSYSTEM = '1';
 // No test reaches a remote: git refuses every transport but a local path, so a check that asks GitHub fails at once.
 process.env.GIT_ALLOW_PROTOCOL = 'file';
 
+// An in-memory stand-in for the system secret store, so no suite reads or writes the operator's Keychain or Credential
+// Manager. A suite that wants a store to fail replaces a method and puts it back.
+const credentials = new Map<string, string>();
+const credential = ({ service, name }: { service: string; name: string }): string => `${service}\u0000${name}`;
+Object.assign(Bun, {
+  secrets: {
+    get: async (options) => credentials.get(credential(options)) ?? null,
+    set: async (options) => {
+      credentials.set(credential(options), options.value);
+    },
+    delete: async (options) => credentials.delete(credential(options))
+  } satisfies typeof Bun.secrets
+});
+
 // `bun test` runs in UTC without exporting it, so a CLI a suite spawns would count days in the machine's zone.
 process.env.TZ = 'UTC';
 

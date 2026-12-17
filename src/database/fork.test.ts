@@ -141,17 +141,17 @@ describe('configuredDatabases', () => {
     for (const key of added) delete process.env[key];
   });
 
-  test('collects the pinned database of every configured connection', () => {
+  test('collects the pinned database of every configured connection', async () => {
     setEnv('AGENT_DB_APP', 'postgres://u:p@localhost:5432/app');
     setEnv('AGENT_DB_ANALYTICS', 'postgres://u:p@remote:5432/analytics');
-    const dbs = configuredDatabases();
+    const dbs = await configuredDatabases();
     expect(dbs.has('app')).toBe(true);
     expect(dbs.has('analytics')).toBe(true);
   });
 
-  test('skips a connection that pins no database', () => {
+  test('skips a connection that pins no database', async () => {
     setEnv('AGENT_DB_NODB', 'postgres://u:p@localhost:5432');
-    expect(configuredDatabases().has('')).toBe(false);
+    expect((await configuredDatabases()).has('')).toBe(false);
   });
 });
 

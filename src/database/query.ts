@@ -21,7 +21,7 @@
  * write (error 25006), so reads are enforced by the server, not by parsing SQL.
  */
 import { RUNTIME_DIR } from '@/shared/naming';
-import { dbConnections, dbEnvKeyFor, env } from '@/shared/env';
+import { dbConnections, dbEnvKeyFor, secret } from '@/shared/env';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import pg from 'pg';
 import { z } from 'zod';
@@ -120,12 +120,14 @@ const pools = new Map<string, pg.Pool>();
  * database on that connection's server. Pools are keyed per (connection,
  * database). Throws (listing names) if the connection is unknown.
  */
-const getPool = (name: string, database?: string): pg.Pool => {
+const getPool = async (name: string, database?: string): Promise<pg.Pool> => {
   const envKey = dbEnvKeyFor(name);
   const cacheKey = database === undefined ? envKey : `${envKey}::${database}`;
   const existing = pools.get(cacheKey);
   if (existing) return existing;
-  const url = env(envKey);
+  const url = await secret(envKey);
+  const raced = pools.get(cacheKey);
+  if (raced) return raced;
   if (!url) {
     const available = discoverConnections().map((connection) => connection.name);
     const hint = available.length
@@ -145,7 +147,7 @@ const inReadOnlyTx = async <Result>(
   run: (client: pg.PoolClient) => Promise<Result>,
   database?: string
 ): Promise<Result> => {
-  const client = await getPool(name, database).connect();
+  const client = await (await getPool(name, database)).connect();
   try {
     await client.query('BEGIN READ ONLY');
     await client.query(`SET LOCAL statement_timeout = ${Math.trunc(timeoutMs)}`);
@@ -176,10 +178,12 @@ export const tools: ToolDef[] = [
     description: `List the Postgres connections available to query. Each is configured via an AGENT_DB_<NAME> env var. Returns name + host/port/database only — never credentials or the connection string. A blank \`database\` means the connection pins no default — pass \`database\` to database_query/database_schema to pick one; either tool can also override a pinned database per call to reach another DB on the same server.`,
     inputSchema: {},
     handler: async () => {
-      const connections = discoverConnections().map((connection) => ({
-        name: connection.name,
-        ...safeConnectionInfo(env(connection.envKey) ?? '')
-      }));
+      const connections = await Promise.all(
+        discoverConnections().map(async (connection) => ({
+          name: connection.name,
+          ...safeConnectionInfo((await secret(connection.envKey)) ?? '')
+        }))
+      );
       if (!connections.length) {
         return {
           connections: [],

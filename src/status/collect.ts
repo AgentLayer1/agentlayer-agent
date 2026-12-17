@@ -38,7 +38,7 @@ import { agentColors, agentDisplayName, agentEmoji } from '@/shared/agent-name';
 import type { AgentColors } from '@/shared/persona';
 import { CLI_PATH } from '@/shared/naming';
 import { routerPlaybooks } from '@/status/playbooks';
-import { env } from '@/shared/env';
+import { env, secretStatus } from '@/shared/env';
 import {
   composeMetaBox,
   composeMetaRows,
@@ -614,10 +614,22 @@ const collectMcpTools = async (): Promise<ToolInfo[]> => {
   try {
     const [{ TOOLS }, database] = await Promise.all([import('@/tools'), import('@/database/query')]);
     const databaseTools = new Set(database.tools.map((tool) => tool.name));
-    const dbConnections = database.discoverConnections().map((conn) => ({
-      name: conn.name,
-      ...database.safeConnectionInfo(env(conn.envKey) ?? '')
-    }));
+    // A stored connection isn't read here: the page is drawn by hooks and background runs, where a store's dialog
+    // would hold them.
+    const unread = new Map(
+      secretStatus().flatMap(({ name, location, problem }) =>
+        location !== 'file' ? [[name, '(in the secret store)']] : problem ? [[name, '(broken line)']] : []
+      )
+    );
+    const dbConnections = database.discoverConnections().map((conn) => {
+      const placeholder = unread.get(conn.envKey);
+      return {
+        name: conn.name,
+        ...(placeholder
+          ? { host: placeholder, port: '', database: '' }
+          : database.safeConnectionInfo(env(conn.envKey) ?? ''))
+      };
+    });
     return TOOLS.map((tool) => ({
       name: tool.name,
       description: firstSentence(tool.description),

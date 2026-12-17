@@ -14,7 +14,7 @@
  * settings.local.json, and secret key NAMES come back as a fill-this checklist
  * (the store is ensured to exist; its contents are never read or written).
  */
-import { FOLDERS, PLUGIN_NAME } from '@/config';
+import { ensureSecretsFile, FOLDERS, PLUGIN_NAME } from '@/config';
 import { asProposed } from '@/responsibilities/write';
 import {
   CREDENTIAL_KEY_RE,
@@ -30,7 +30,6 @@ import { readText } from '@/shared/text';
 import { execFileSync } from 'node:child_process';
 import {
   appendFileSync,
-  chmodSync,
   copyFileSync,
   existsSync,
   lstatSync,
@@ -270,11 +269,7 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
     // the values are the operator's to fill in their editor.
     const secretKeysToFill = [...new Set([...(manifest.secretKeys ?? []), ...misroutedSecrets])].sort();
     if (!dryRun && secretKeysToFill.length > 0) {
-      mkdirSync(FOLDERS.SECRETS, { recursive: true });
-      chmodSync(FOLDERS.SECRETS, 0o700);
-      const envFile = join(FOLDERS.SECRETS, '.env');
-      if (!existsSync(envFile)) writeFileSync(envFile, '');
-      chmodSync(envFile, 0o600);
+      ensureSecretsFile();
     }
 
     return {
