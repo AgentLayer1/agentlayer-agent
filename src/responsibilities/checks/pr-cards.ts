@@ -4,6 +4,7 @@ import { configuredRepoSlugs } from '@/github/reads';
 import { sweepRepo, type Owed, type Sweep, type SweepPr } from '@/github/sweep';
 import { LIMITS, type ProposalInput } from '@/proposals/rules';
 import { isoMs } from '@/shared/date';
+import { SecretUnreadable } from '@/shared/env';
 import { pluginName } from '@/shared/naming';
 import { countOf } from '@/shared/utils';
 import { operatorGithubLogin } from '@/status/collect';
@@ -230,6 +231,8 @@ interface RepoRead {
   readonly owed: readonly number[];
   readonly prs: number;
   readonly read: boolean;
+  /** Why a token kept in the secret store couldn't be read for this repo. */
+  readonly unreadable?: string;
 }
 
 const readRepo = async (
@@ -239,9 +242,12 @@ const readRepo = async (
   login: string,
   saved: readonly SavedReview[]
 ): Promise<RepoRead> => {
-  const sweep = await reads.sweep(repo, login, lane).catch(() => null);
-  if (sweep === null) {
-    return { repo, cards: [], owed: [], prs: 0, read: false };
+  // A token kept in the secret store that can't be read says so; any other failure reads as GitHub not answering.
+  const sweep = await reads
+    .sweep(repo, login, lane)
+    .catch((err: unknown) => (err instanceof SecretUnreadable ? err.message : null));
+  if (typeof sweep === 'string' || sweep === null) {
+    return { repo, cards: [], owed: [], prs: 0, read: false, ...(sweep ? { unreadable: sweep } : {}) };
   }
   const prs = sweep.prs.filter((pr) => pr.mine === lane.mine && !pr.draft);
   const owed = prs.flatMap((pr) => {
@@ -275,7 +281,8 @@ const checkLane = async (lane: Lane, reads: PrReads): Promise<CheckResult> => {
   ]);
   const post = read.flatMap((repo) => repo.cards);
   if (!read.some((repo) => repo.read)) {
-    return { note: "GitHub didn't answer; is the GitHub pack set up?", post, looked: false };
+    const unreadable = read.find((repo) => repo.unreadable)?.unreadable;
+    return { note: unreadable ?? "GitHub didn't answer; is the GitHub pack set up?", post, looked: false };
   }
   const unread = read.filter((repo) => !repo.read).map((repo) => repo.repo);
   const note = lane.note(
