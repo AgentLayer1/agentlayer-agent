@@ -27,13 +27,13 @@ A named connection reads only its own keys and never borrows the default's, sinc
 4. **Keep the API out of the page cache.** A caching plugin can save the answer to the assistant's API reads and hand it to anyone who asks for the same address, login or not, since the application password travels in a header rather than a cookie. Reads then go stale, and the ticket list is readable without a login. In LiteSpeed Cache, turn off **Cache → Cache REST API**, or add `/wp-json/supportcandy/` to **Excludes → Do Not Cache URIs**; then purge the cache. Other caching plugins have an equivalent exclude.
 5. **Create its application password:** Users → that user → Application Passwords → name it after this agent → Add, and copy the password. WordPress only offers this on an HTTPS site.
 6. For each connection, ask for the site address and the username (`AskUserQuestion`; neither is a secret) and write them with §D.2: `SUPPORTCANDY_URL` (the site root, e.g. `https://help.acme.test`) and `SUPPORTCANDY_USERNAME`, or `SUPPORTCANDY_URL_<NAME>` and `SUPPORTCANDY_USERNAME_<NAME>` for a named one. Steps 1–5 happen on each site.
-7. Ensure the secret store exists (§D.1) and have the operator add one password line per connection, in their editor:
+7. Following §D.1, have the operator add one password line per connection, in their editor:
    ```
    SUPPORTCANDY_APP_PASSWORD=xxxx xxxx xxxx xxxx xxxx xxxx
    SUPPORTCANDY_APP_PASSWORD_<NAME>=xxxx xxxx xxxx xxxx xxxx xxxx
    ```
 
-**(4) Pylon** — a Pylon admin mints an API token under Settings → API. The token reads the whole workspace, and notes are posted as the token's user. Ensure the secret store (§D.1) and have the operator add `PYLON_API_TOKEN=…` in their editor, plus `PYLON_API_TOKEN_<NAME>=…` for each named workspace.
+**(4) Pylon** — a Pylon admin mints an API token under Settings → API. The token reads the whole workspace, and notes are posted as the token's user. Following §D.1, have the operator add `PYLON_API_TOKEN=…` in their editor, plus `PYLON_API_TOKEN_<NAME>=…` for each named workspace.
 
 **(5) Grant** via §E: `mcp__plugin_agentlayer_agent__helpdesk_connections`, `mcp__plugin_agentlayer_agent__helpdesk_tickets`, `mcp__plugin_agentlayer_agent__helpdesk_ticket`, `mcp__plugin_agentlayer_agent__helpdesk_attachment`, `mcp__plugin_agentlayer_agent__helpdesk_accounts`, `mcp__plugin_agentlayer_agent__helpdesk_lookups`, `mcp__plugin_agentlayer_agent__helpdesk_stats`, and, at the recommended level, `mcp__plugin_agentlayer_agent__helpdesk_note` and `mcp__plugin_agentlayer_agent__helpdesk_assign`.
 

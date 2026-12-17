@@ -83,7 +83,7 @@ Then surface these steps verbatim, once per owner:
    - Do **NOT** add **Workflows** — despite the name, that permission grants *write* access to the `.github/workflows/*.yml` files (editing the CI definitions), which the agent never does. `Actions: Read` is the correct one for reading run status.
    - **Contents (Read)** is what `git fetch` authenticates against, so `github_fast_forward` (sync step 0) needs it — and `github_pr_diff` too, since a PR diff returns file content. Without it both fail while the PR, issue, and run tools keep working fine. Verified against a live org: three different states all surface as `403` on the git endpoint — a PAT awaiting org approval, an approved PAT missing `Contents`, and (as `404 Repository not found`) a repo the token can't see at all. The status code won't tell you which, but **one probe will**: a pending token can only read *public* resources, so if the PR/issue tools return private data the token is already approved and `Contents` is the thing missing. `Contents: Read` grants no ability to push: that takes `Contents: Read and write`, which the agent never needs.
 5. Generate, copy the `github_pat_…` value.
-6. Ensure the secret store exists (§D.1) and add one line per owner in your editor, named for the owner:
+6. Following §D.1, add one line per owner in your editor, named for the owner:
    ```
    GITHUB_TOKEN_MY_ORG=github_pat_...
    GITHUB_TOKEN_MY_LOGIN=github_pat_...

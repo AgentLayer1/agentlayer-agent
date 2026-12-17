@@ -1,6 +1,6 @@
 ---
 name: configure-skills
-description: Set up, change or remove the agent's optional packs (Browser, Search, Media, SEO, Notes, GitHub, Database, API, Xcode, Codex, Antigravity, Helpdesk, App Store, Slack, cmux, Finances, Third-party libraries, Remote MCP servers), starting from what this home already has. Pack skills ship with the plugin; this wires up their API keys, MCP servers, database connections, coding rules and tool permissions. Invoked at the end of /agentlayer:init or any time after. Triggers on "set up the SEO pack", "add my SerpAPI key", "configure a pack", "turn off the database pack", or /configure-skills.
+description: Set up, change or remove the agent's optional packs (Browser, Search, Media, SEO, Notes, GitHub, Database, API, Xcode, Codex, Antigravity, Helpdesk, App Store, Slack, cmux, Finances, Third-party libraries, Remote MCP servers, Secret store), starting from what this home has. Pack skills ship with the plugin; this wires up their API keys, MCP servers, database connections, coding rules and tool permissions. Runs after /agentlayer:init or any time. Triggers on "set up the SEO pack", "add my SerpAPI key", "move my keys to Keychain", "turn off the database pack", or /configure-skills.
 allowed-tools: Read, Write, Edit, AskUserQuestion, mcp__plugin_agentlayer_agent__codex_setup, Bash(mkdir *), Bash(cat *), Bash(cp *), Bash(ls *), Bash(rm *), Bash(rmdir *), Bash(bunx skills *), Bash(test *), Bash(head *), Bash(command -v *), Bash(bun -e *), Bash(sw_vers *), Bash(xcode-select -p), Bash(xcodebuild -version), Bash(xcrun -f *), Bash(xcrun mcp-server status), Bash(bun *src/cli.ts notes public*), Bash(bun *skills/finances/scripts/*), Bash(bun *skills/init/scripts/*-user-config.ts *)
 ---
 
@@ -54,6 +54,8 @@ Call `packs_status` and keep the rows with `available: true` (a pack this machin
 
 > ✅ 5 set up · ◐ 1 half-done · ○ 8 you can add
 
+When the operator asks about the keys themselves rather than a pack (add a key outside the file, move their keys to Keychain or the OS store, where their keys live, remove a key), follow the [secret store](references/playbooks/secret-store.md) playbook instead of the table.
+
 When the operator already named a pack or a branch ("set up the SEO pack", "add my SerpAPI key", "turn off the database pack"), go straight to that pack's playbook (Step 2 says where it is) and its `## Set up` or `## Remove`. Otherwise `AskUserQuestion` (single-select), leaving out a branch with no rows:
 
 > **What would you like to do?**
@@ -101,29 +103,23 @@ Nothing picked returns to Step 1. After the last walk, call `packs_status` again
 ## §D — Helper: write keys (secrets → `.state/secrets/.env`, private config → `settings.local.json`)
 
 **Route by sensitivity.** Credentials (API keys, DB connection strings) go to the deny-gated
-dotenv `$SECRETS_ENV` (the secret store); private config (`GSC_SITE_URL`, codebase paths,
-tunables) goes to the `env` block of `$SETTINGS_FILE`. Each store has an **ensure placeholder**
-(used by pack walks) and a **set value** variant (migration only — **never** in response to a chat paste).
+dotenv `$SECRETS_ENV` (or the secret store it can point at); private config (`GSC_SITE_URL`, codebase paths,
+tunables) goes to the `env` block of `$SETTINGS_FILE`. The operator writes every secret (§D.1); `$SETTINGS_FILE` has an
+**ensure placeholder** (used by pack walks) and a **set value** variant (migration only — **never** in response to a
+chat paste).
 
 ### D.1 — Secrets → `$SECRETS_ENV` (dotenv) — for every API key + `AGENT_DB_*`
 
-`$SECRETS_ENV` is **deny-gated**: once `/init`'s rules are active, both the Read tool and Bash
-`cat`/`grep` on `.state/secrets/**` are blocked — Claude cannot read it, by design. So this walk
-does **not** read or rewrite the file. It only ensures the store **exists** (a write-only op) and
-then tells the **user** which lines to add or remove in their editor. This extends the standing
-"secret *values* are user-filled via editor, never in chat" rule to the key lines themselves.
+`$SECRETS_ENV` is **deny-gated**: once `/init`'s rules are active, Claude can neither read nor write
+anything under `.state/secrets/`, not with its file tools and not from Bash, by design. So this walk
+never touches the file: it tells the **user** which lines to add or remove in their editor. `packs_status`
+(Step 1) creates the file, empty and readable by its owner alone, when it's missing. This extends the
+standing "secret *values* are user-filled via editor, never in chat" rule to the key lines themselves.
 
-**Ensure the store exists** (idempotent, write-only — never reads content):
+Every pack walk writes its secret keys through this section, so the walk names the keys and this section renders
+them.
 
-```bash
-mkdir -p "$HOME_DIR/.state/secrets" && chmod 700 "$HOME_DIR/.state/secrets"
-touch "$HOME_DIR/.state/secrets/.env" && chmod 600 "$HOME_DIR/.state/secrets/.env"
-```
-
-`touch` creates an empty file if absent and leaves an existing one's contents untouched — no
-clobber, no read. (`chmod` is a no-op on Windows — `TODO(windows)`.)
-
-**Tell the user what to add** — surface the exact `KEY=value` lines for `.state/secrets/.env`, e.g.:
+**Keys go in the file.** Surface the exact `KEY=value` lines to add to `.state/secrets/.env` in their editor, e.g.:
 
 ```
 SERPAPI_KEY=<your key>
@@ -131,11 +127,16 @@ OPENPAGERANK_API_KEY=<your key>
 AGENT_DB_MAIN=<postgres connection string>
 ```
 
-Never paste the values in chat. The agent's config loader reads the file at boot and surfaces the keys
-into `process.env`; ad-hoc Bash that Claude spawns never loads it — that's the point.
+Never offer the system's secret store during a pack walk. It's for operators who ask for it: the Secret store row, or
+a request to add or move a key there, follows the [secret store](references/playbooks/secret-store.md) playbook.
 
-**Deactivation** — tell the user to delete the matching `KEY=` line(s) from `.state/secrets/.env`
-in their editor. Claude can't edit (or even read) the gated file, so this is always a user step.
+Never paste the values in chat. The agent's tools read the file when a session starts, and a key kept in the secret store
+when a tool first needs it; ad-hoc Bash that Claude spawns never loads either, which is the point.
+
+**Remove** — tell the user to delete the matching `KEY=` lines from `.state/secrets/.env` in their editor. A line
+that reads `@secret:…` is in the secret store: hand over the secret store playbook's `keys delete <KEY>` line for it
+instead, which removes the line and the stored value. Claude can't edit (or even read) the gated file, so this is
+always a user step.
 
 ### D.2 — Private config → `$SETTINGS_FILE` `env` (JSON) — `GSC_SITE_URL`, `AGENT_SLACK_CLIENT_ID` + tunables only
 
