@@ -52,14 +52,14 @@ export interface UpgradeStatus {
   releasesBehind: number;
 }
 
-const SEMVER_RE = /^\s*v?(\d+)\.(\d+)\.(\d+)/;
+const SEMVER_RE = /^\s*v?(\d+)\.(\d+)(?:\.(\d+))?/;
 
-/** Numeric semver compare (pre-release/build suffixes ignored). Non-parseable
+/** Numeric semver compare (pre-release/build suffixes ignored, a missing patch is 0). Non-parseable
  *  inputs sort as 0.0.0. Returns -1 | 0 | 1. */
 export const compareSemver = (a: string, b: string): number => {
   const parts = (v: string): [number, number, number] => {
     const m = v.match(SEMVER_RE);
-    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)] : [0, 0, 0];
   };
   const [a0, a1, a2] = parts(a);
   const [b0, b1, b2] = parts(b);

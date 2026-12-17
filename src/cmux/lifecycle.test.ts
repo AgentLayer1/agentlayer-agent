@@ -68,6 +68,9 @@ test('install refuses without cmux, or with a cmux outside the range that runs c
   expect(installSidebar(NOVA_HOME, nova, where, { ...fakeCmux(), version: '2.0.0' }).message).toContain(
     'doesn\'t run custom sidebars'
   );
+  expect(installSidebar(NOVA_HOME, nova, where, { ...fakeCmux(), version: '2.0' }).message).toContain(
+    'doesn\'t run custom sidebars'
+  );
   expect(installSidebar(NOVA_HOME, nova, where, { ...fakeCmux(), version: '0.65.2.2' }).ok).toBe(true);
   rmSync(sidebarFile(where.dir));
   expect(existsSync(sidebarFile(where.dir))).toBe(false);
