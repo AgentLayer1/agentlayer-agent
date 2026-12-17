@@ -227,6 +227,8 @@ describe('review state', () => {
     expect(branch([READ, WORK], changes)?.review).toBe('re-review');
     expect(branch([READ, WORK], approval)?.review).toBe('catch-up');
     expect(branch([READ], approval)?.review).toBe('none');
+    const caughtUp = run([theirs({ headRefOid: WORK.commit.oid, commits: { nodes: [READ, WORK] }, reviews: { nodes: [approval] } })]);
+    expect(tally(caughtUp).reReviews, "sync's count still includes a catch-up").toBe(1);
   });
 
   test('a comment I leave after approving keeps the approval; changes requested or a dismissal end it', () => {

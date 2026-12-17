@@ -450,7 +450,7 @@ export const tally = (sweep: Sweep): SweepCounts => {
     newReplies: owed.filter((item) => item.new).length,
     fromBots: owed.filter((item) => item.kind === 'bot').length,
     reviews: inReview('owed'),
-    reReviews: inReview('re-review'),
+    reReviews: inReview('re-review') + inReview('catch-up'),
     pendingReviews: inReview('pending'),
     drafted: sweep.prs.reduce((sum, pr) => sum + pr.drafted, 0),
     conflicts: sweep.prs.filter((pr) => pr.mine && pr.mergeable === 'CONFLICTING').length
