@@ -62,7 +62,7 @@ const PROPOSAL = z.object({
 export const tools: ToolDef[] = [
   defineTool({
     name: 'proposal_add',
-    description: `Propose sessions for the operator to start later, and retire your own showing ones that a session already covers or that are no longer true. Each waits in Proposals, badged with the responsibility that proposed it, until they choose Start (a fresh session runs its prompt), Later (back at 08:00) or Dismiss. A source already waiting, started in the last day or dismissed in the last week is refused, as is anything past ${BACKLOG} of one responsibility's waiting. Returns what was added, what was refused and why, and what's showing.`,
+    description: `Propose sessions for the operator to start later, and retire your own showing ones that a session already covers or that are no longer true. Each waits in Proposals, badged with the responsibility that proposed it, until they choose Start (a fresh session runs its prompt), Later (back at 08:00) or Dismiss. A source already waiting, started in the last day or dismissed in the last week (the last year for a pull request card, a source holding \`#<n>@\`) is refused, as is anything past ${BACKLOG} of one responsibility's waiting. Returns what was added, what was refused and why, and what's showing.`,
     inputSchema: {
       responsibility: z
         .string()

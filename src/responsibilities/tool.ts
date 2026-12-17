@@ -2,7 +2,7 @@ import { redrawHome } from '@/adapters';
 import { FOLDERS } from '@/config';
 import { actOnJob } from '@/responsibilities/command';
 import { cachedRoots as defaultRoots } from '@/responsibilities/load';
-import { NAME_PATTERN } from '@/responsibilities/schema';
+import { CATEGORY, NAME_PATTERN } from '@/responsibilities/schema';
 import { gatherCards } from '@/responsibilities/status';
 import { matchCard } from '@/responsibilities/view';
 import { writeHome } from '@/responsibilities/write';
@@ -37,7 +37,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'responsibility_write',
     description:
-      "Create or change a responsibility in the home's own file (extensions/responsibilities/<name>.md). Set keys of its agreement (title, owns, category (engineering, planning, briefings or brain: what the card's badge says it's about), status, schedule, schedule-text, on (event kinds or `prefix.*` patterns, which can stand in for schedule), review, until, engage, notify, tools, done-when, context, model, stale-after, runs-per-day, max-items-per-run, timeout) or its settings (any other flat key, like repos), unset keys, or replace its instructions. The change is merged with the plugin's and team plugins' layers and validated first; an invalid result, or a status move the lifecycle doesn't allow (proposed → pilot → active; paused, retired), is refused whole. Never its commands: that is responsibility_commands, which asks the operator. `short` hands off a short job that starts active and ends within 14 days.",
+      `Create or change a responsibility in the home's own file (extensions/responsibilities/<name>.md). Set keys of its agreement (title, owns, category (one of ${Object.values(CATEGORY).join(', ')}: what the card's badge says it's about), status, schedule, schedule-text, on (event kinds or \`prefix.*\` patterns, which can stand in for schedule), review, until, engage, notify, tools, done-when, context, model, stale-after, runs-per-day, max-items-per-run, timeout) or its settings (any other flat key, like repos), unset keys, or replace its instructions. The change is merged with the plugin's and team plugins' layers and validated first; an invalid result, or a status move the lifecycle doesn't allow (proposed → pilot → active; paused, retired), is refused whole. Never its commands: that is responsibility_commands, which asks the operator. \`short\` hands off a short job that starts active and ends within 14 days.`,
     inputSchema: {
       name: NAME,
       set: z.record(z.string(), z.union([SCALAR, z.array(SCALAR)])).default({}).describe('Keys to set, as flat values.'),
