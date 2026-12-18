@@ -137,7 +137,7 @@ describe('footprint', () => {
     const install = items[0];
     expect(install?.removal).toEqual({
       kind: 'command',
-      commands: [`cd '${ada}' && claude plugin uninstall ${PLUGIN}@acme -s local`]
+      commands: [`( cd '${ada}' && claude plugin uninstall ${PLUGIN}@acme -s local )`]
     });
     expect(items.find((item) => item.id === `folder:${ada}`)?.removal.kind).toBe('folder');
   });
@@ -546,7 +546,7 @@ describe('footprint', () => {
     write(join(dirs.codex, 'config.toml'), `[projects."${ada}"]\ntrust_level = "trusted"\n`);
     const text = footprintDetailText(gather(), { version: '9.9.9', color: false, width: 120 });
     expect(text).toContain('  Ada   ');
-    expect(text).toContain(`  run   cd '${ada}' && claude plugin uninstall ${PLUGIN}@acme -s local`);
+    expect(text).toContain(`  run   ( cd '${ada}' && claude plugin uninstall ${PLUGIN}@acme -s local )`);
     expect(text).toContain(`  edit  ${join(dirs.codex, 'config.toml')}`);
     expect(text).toContain(`        − [projects."${ada}"]`);
     expect(text).toContain('  keep  Your files. Delete the folder yourself only if you mean to.');

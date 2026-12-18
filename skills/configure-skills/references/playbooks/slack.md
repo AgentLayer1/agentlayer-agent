@@ -33,7 +33,7 @@ Then hand over, with both paths filled in:
 > **Slack sign-in, in your own terminal (about 30 seconds)**
 >
 > 1. Open a new terminal window, not this session.
-> 2. Paste: `cd <HOME_DIR> && bun <AGENT_CLI> slack auth`
+> 2. Paste: `( cd <HOME_DIR> && bun <AGENT_CLI> slack auth )`
 > 3. Your browser opens Slack's authorize page. Pick the workspace (top right) if you're in several, click **Allow**, then close the tab once it says you're signed in.
 > 4. The terminal prints `{"ok": true, "workspace": …}`. Come back and say **done** (or paste the error).
 
@@ -64,7 +64,7 @@ To add another workspace later: /agentlayer:configure-skills → Slack → Add a
 Every workspace is its own sign-in; the others keep working. The question is only which Slack app signs in there.
 
 1. **Try the default app first.** It works in the new workspace when the app is distributed: at <https://api.slack.com/apps> → the app → **Manage Distribution** → **Activate Public Distribution** (it stays unlisted; this only lets other workspaces install it). If the checklist refuses (Slack asks for HTTPS redirect URLs for distributed apps, and whether it accepts `http://localhost` on a PKCE app isn't confirmed), go to step 2. Otherwise hand over step (2) above unchanged and pick the new workspace on Slack's page.
-2. **Else, an app in that workspace.** Hand over the six creation steps from (0) for the new workspace, then the sign-in with its Client ID: `cd <HOME_DIR> && bun <AGENT_CLI> slack auth --client-id=<its Client ID>`. That workspace's sign-in remembers its app, so its refreshes and later sign-ins (`--team=<team id>`) use it; `AGENT_SLACK_CLIENT_ID` stays the default.
+2. **Else, an app in that workspace.** Hand over the six creation steps from (0) for the new workspace, then the sign-in with its Client ID: `( cd <HOME_DIR> && bun <AGENT_CLI> slack auth --client-id=<its Client ID> )`. That workspace's sign-in remembers its app, so its refreshes and later sign-ins (`--team=<team id>`) use it; `AGENT_SLACK_CLIENT_ID` stays the default.
 3. A workspace that requires admin approval needs it either way: someone who runs that workspace approves the app once. A partner's or alumni workspace is theirs to approve.
 4. Then (3) Verify and (4) Bootstrap for the new workspace, and its line in the summary.
 

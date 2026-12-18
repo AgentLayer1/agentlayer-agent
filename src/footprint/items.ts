@@ -175,7 +175,7 @@ export const deleteEmptyCommand = (path: string, platform: NodeJS.Platform): str
   platform === 'win32' ? `[System.IO.Directory]::Delete(${quoted(path, platform)})` : `rmdir ${quoted(path, platform)}`;
 
 export const inFolder = (folder: string, command: string, platform: NodeJS.Platform): string =>
-  `cd ${quoted(folder, platform)} && ${command}`;
+  platform === 'win32' ? `cd ${quoted(folder, platform)} && ${command}` : `( cd ${quoted(folder, platform)} && ${command} )`;
 
 /** A host's own copies of the plugin, one per marketplace, under its plugin cache. */
 export const cachedCopies = (
