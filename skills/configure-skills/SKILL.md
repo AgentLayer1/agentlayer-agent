@@ -1,6 +1,6 @@
 ---
 name: configure-skills
-description: Set up, change or remove the agent's optional packs (Browser, Search, Media, SEO, Notes, GitHub, Database, API, Xcode, Codex, Antigravity, Helpdesk, App Store, Slack, cmux, Finances, Third-party libraries, Remote MCP servers, Secret store), starting from what this home has. Pack skills ship with the plugin; this wires up their API keys, MCP servers, database connections, coding rules and tool permissions. Runs after /agentlayer:init or any time. Triggers on "set up the SEO pack", "add my SerpAPI key", "move my keys to Keychain", "turn off the database pack", or /configure-skills.
+description: Set up, change or remove the agent's optional packs (Browser, Search, Media, SEO, Notes, GitHub, Database, API, Xcode, Codex, Antigravity, Helpdesk, App Store, Slack, cmux, Finances, Third-party libraries, Remote MCP servers, Claude account, Secret store), starting from what this home has. Pack skills ship with the plugin; this wires up their API keys, MCP servers, database connections, coding rules and tool permissions. Runs after /agentlayer:init or any time. Triggers on "set up the SEO pack", "add my SerpAPI key", "move my keys to Keychain", "turn off the database pack", or /configure-skills.
 allowed-tools: Read, Write, Edit, AskUserQuestion, mcp__plugin_agentlayer_agent__codex_setup, Bash(mkdir *), Bash(cat *), Bash(cp *), Bash(ls *), Bash(rm *), Bash(rmdir *), Bash(bunx skills *), Bash(test *), Bash(head *), Bash(command -v *), Bash(bun -e *), Bash(sw_vers *), Bash(xcode-select -p), Bash(xcodebuild -version), Bash(xcrun -f *), Bash(xcrun mcp-server status), Bash(bun *src/cli.ts notes public*), Bash(bun *skills/finances/scripts/*), Bash(bun *skills/init/scripts/*-user-config.ts *)
 ---
 
@@ -54,7 +54,7 @@ Call `packs_status` and keep the rows with `available: true` (a pack this machin
 
 > ✅ 5 set up · ◐ 1 half-done · ○ 8 you can add
 
-When the operator asks about the keys themselves rather than a pack (add a key outside the file, move their keys to Keychain or the OS store, where their keys live, remove a key), follow the [secret store](references/playbooks/secret-store.md) playbook instead of the table.
+When the operator asks about the keys themselves rather than a pack (add a key outside the file, move their keys to Keychain or the OS store, where their keys live, remove a key), follow the [secret store](references/playbooks/secret-store.md) playbook instead of the table. Putting this agent on its own Claude account, or off it, is the [Claude account](references/playbooks/claude-account.md) playbook.
 
 When the operator already named a pack or a branch ("set up the SEO pack", "add my SerpAPI key", "turn off the database pack"), go straight to that pack's playbook (Step 2 says where it is) and its `## Set up` or `## Remove`. Otherwise `AskUserQuestion` (single-select), leaving out a branch with no rows:
 
@@ -85,7 +85,7 @@ Show the branch's rows as one table per `group`, in the order the tool returns t
 
 - **Pack** is the row's `label`, with ★ when its `recommended` is true.
 - **What it gives you** is the row's `blurb`, word for word.
-- **Status** is `○ new`, `◐ needs: <missing>` for a half-done pack, or `✅ set up`, followed by `· optional: <optional>` when that list isn't empty.
+- **Status** is `○ new`, `◐ needs: <missing>` for a half-done pack, or `✅ set up`, followed by `· optional: <optional>` when that list isn't empty. Name at most two items of a list, then `+<n> more`: a long cell makes the terminal draw the whole group as cards instead of a table.
 - Leave out a group with no rows in this branch.
 
 Then ask in one line: *"Reply with the numbers (`2, 5`), a group (`all of Code`), `recommended`, or `none`."*

@@ -23,6 +23,7 @@ const probe = (extra: Partial<Probe> = {}): Probe => ({
   inCmux: false,
   hosts: { codex: { installed: true, wired: false }, antigravity: { installed: true, wired: false } },
   keys: [],
+  agentCommand: undefined,
   ...extra
 });
 
@@ -61,6 +62,36 @@ describe('statusOf', () => {
       })
     );
     expect([moved.state, moved.missing]).toEqual([PackState.Ready, []]);
+  });
+
+  test('Claude account is new without a usable token, and once it has one, waits on the agent command that runs the launcher', () => {
+    const token = { keys: [{ name: 'CLAUDE_CODE_OAUTH_TOKEN', location: 'file' as const }] };
+    const status = (extra: Partial<Probe>) => {
+      const { state, missing } = statusOf('claudeAccount', probe({ command: (name) => name === 'claude', ...extra }));
+      return { state, missing };
+    };
+    expect(status({ agentCommand: { current: true, older: [] } })).toEqual({ state: PackState.New, missing: [] });
+    // A settings file holding no usable token (blank, `{}`, broken JSON) lists no key, so the row stays new.
+    expect(
+      status({ exists: (path) => path.endsWith('.env.claude.json'), agentCommand: { current: true, older: [] } })
+    ).toEqual({
+      state: PackState.New,
+      missing: []
+    });
+    expect(status({ ...token, agentCommand: { current: true, older: [] } })).toEqual({
+      state: PackState.Ready,
+      missing: []
+    });
+    expect(status({ ...token, agentCommand: { current: true, older: ['/Users/ada/.zprofile'] } })).toEqual({
+      state: PackState.Partial,
+      missing: ['the agent command in your shell profile (an older one is in /Users/ada/.zprofile)']
+    });
+    expect(status({ ...token, agentCommand: { current: false, older: [] } }).missing).toEqual([
+      'the agent command in your shell profile'
+    ]);
+    // Where the profile can't be read, the token alone decides.
+    expect(status(token).state).toBe(PackState.Ready);
+    expect(statusOf('claudeAccount', probe()).available).toBe(false);
   });
 
   test('a pack with every required part is ready, its optional parts still off listed apart', () => {
@@ -192,8 +223,10 @@ describe('readProbe', () => {
     mkdirSync(join(home, '.claude/skills'), { recursive: true });
     symlinkSync(join(home, 'library'), join(home, '.claude/skills/lib'));
     mkdirSync(join(home, '.claude/skills/own'));
-    const read = readProbe(home);
+    write('user/.zshrc', 'agent() {\n  bun "$PWD/.state/secrets/launch.js" # .env.claude.json\n}\n');
+    const read = readProbe(home, join(home, 'user'));
     expect([...read.allow].toSorted()).toEqual(['a', 'b']);
+    expect(read.agentCommand).toEqual(process.platform === 'win32' ? undefined : { current: true, older: [] });
     expect(read.deny.has('Bash(gh *)')).toBe(true);
     expect(read.env.GSC_SITE_URL).toBe('x');
     expect(read.mcpServers).toEqual(['xcode', 'linear']);

@@ -1,4 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CMUX_APP } from '@/cmux/app';
 import { sidebarJoined } from '@/cmux/lifecycle';
@@ -6,6 +7,7 @@ import { listSecretEntries } from '@/config';
 import { connectors } from '@/helpdesk/connectors';
 import { readMergedSettings, readSettingsFile } from '@/home/settings-scope';
 import { antigravityHost } from '@/hosts/antigravity';
+import { agentCommand } from '@/hosts/claude-launcher';
 import { codexHost } from '@/hosts/codex';
 import {
   dbConnections,
@@ -39,7 +41,7 @@ const financeEntities = (home: string): Probe['finances'] => {
 };
 
 /** Everything the pack detectors read, from this home's settings (both layers, as Claude Code merges them), files and secret store. */
-export const readProbe = (home: string): Probe => {
+export const readProbe = (home: string, userDir = homedir()): Probe => {
   const { merged } = readMergedSettings(home);
   const permissions = isRecord(merged.permissions) ? merged.permissions : {};
   const servers = readSettingsFile(join(home, '.mcp.json')).mcpServers;
@@ -83,6 +85,7 @@ export const readProbe = (home: string): Probe => {
     },
     keys: secretStatus()
       .filter(({ name, problem }) => isStorable(name) && !problem)
-      .map(({ name, location }) => ({ name, location }))
+      .map(({ name, location }) => ({ name, location })),
+    agentCommand: process.platform === 'win32' ? undefined : agentCommand(userDir)
   };
 };

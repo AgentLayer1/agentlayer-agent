@@ -1,9 +1,12 @@
-import { FOLDERS } from '@/config';
+import { claudeSubscriptionOf, FOLDERS } from '@/config';
+import { AGENT_FUNCTION_TEMPLATE, agentCommand, refreshLauncher } from '@/hosts/claude-launcher';
 import { deleteKey, moveToFile, plainValues, reasonOf, storeKeys, type Moved } from '@/keystore/keys';
-import { isKeyName, isStorable, secret, secretsEnvFile, secretStatus } from '@/shared/env';
+import { CLAUDE_TOKEN, isKeyName, isStorable, secret, secretsEnvFile, secretStatus } from '@/shared/env';
 import { log } from '@/shared/log';
-import { isAdapterName, type Location } from '@/shared/keystore/adapter';
+import { ADAPTERS, isAdapterName, type Location } from '@/shared/keystore/adapter';
 import { CLI_COMMAND } from '@/shared/naming';
+import { homedir } from 'node:os';
+import { basename } from 'node:path';
 
 /**
  * `keys set|move|delete|list`, run in the operator's own terminal: the agent's shell reaches neither the file nor the
@@ -53,8 +56,31 @@ const notStorable = (keys: readonly string[]): string[] =>
     .filter((key) => !isStorable(key))
     .map((key) => `${key}: it isn't a secret the agent reads from the secret store, so it stays in .env`);
 
+/**
+ * Without the home's launcher, `agent` passes `.env.claude.json` to Claude Code as it is, and so does an older
+ * `agent()`: a stored token would reach Claude Code as its reference. So storing the token writes the launcher first,
+ * and waits until the shell profile has the `agent()` that runs it.
+ */
+const readyForStoredToken = (keys: readonly string[], userDir: string, home: string): void => {
+  if (!keys.includes(CLAUDE_TOKEN)) {
+    return;
+  }
+  const { older } = agentCommand(userDir);
+  if (older.length > 0) {
+    throw new Error(
+      `The agent() in ${older.join(', ')} can't start Claude Code with a stored ${CLAUDE_TOKEN}. Replace it with the one in ${AGENT_FUNCTION_TEMPLATE}, open a new terminal, then run this again. Nothing was stored.`
+    );
+  }
+  refreshLauncher(home);
+};
+
+const merged = (results: readonly Moved[]): Moved => ({
+  moved: results.flatMap((result) => result.moved),
+  failed: results.flatMap((result) => result.failed)
+});
+
 const report = ({ moved, failed }: Moved, to: Location): number => {
-  const where = to === 'file' ? 'In .env as plain text now' : 'In the secret store now';
+  const where = to === 'file' ? 'In the file as plain text now' : 'In the secret store now';
   console.log(
     moved.length > 0 ? `${where}: ${moved.join(', ')}. Start a new session so the agent reads them.` : 'Nothing moved.'
   );
@@ -78,12 +104,30 @@ const parse = (verb: string, args: readonly string[]): { keys: string[]; to: Loc
   return { keys, to };
 };
 
-export const runKeys = async (verb: string | undefined, args: readonly string[]): Promise<number> => {
+/**
+ * Undefined when a stored key reads, else why not. Only Claude Code reads the Claude token, so it's read from the store
+ * directly; every other key goes through `secret()`, which also writes the fingerprint a hook redacts it by.
+ */
+const readsBack = (home: string, name: string, location: Exclude<Location, 'file'>): Promise<string | undefined> =>
+  name === CLAUDE_TOKEN
+    ? ADAPTERS[location]
+        .get(home, name)
+        .then((value) => (value?.trim() ? undefined : 'the store holds no value'), reasonOf)
+    : secret(name).then(() => undefined, reasonOf);
+
+export const runKeys = async (
+  verb: string | undefined,
+  args: readonly string[],
+  userDir = homedir()
+): Promise<number> => {
   const file = secretsEnvFile();
   if (!file) {
     throw new Error(`${FOLDERS.HOME} isn't an agent home. Run this from the home, or pass --home=PATH.`);
   }
   const home = FOLDERS.HOME;
+  // The Claude token lives in the settings `agent` starts Claude Code with; every other key in `.env`.
+  const fileFor = (key: string): string => (key === CLAUDE_TOKEN ? claudeSubscriptionOf(home) : file);
+  const byFile = (keys: readonly string[]): [string, string[]][] => [...Map.groupBy(keys, fileFor)];
   switch (verb) {
     case 'set': {
       const { keys } = parse(verb, args);
@@ -92,25 +136,33 @@ export const runKeys = async (verb: string | undefined, args: readonly string[])
       if (refused.length > 0) {
         throw new Error(refused.join('\n'));
       }
+      readyForStoredToken(keys, userDir, home);
       const value = await readValue(key);
       if (!value.trim()) {
         throw new Error('The value is empty; nothing was stored.');
       }
-      return report(await storeKeys(file, home, { [key]: value }), 'system');
+      return report(await storeKeys(fileFor(key), home, { [key]: value }), 'system');
     }
     case 'move': {
       const { keys, to } = parse(verb, args);
       if (to === 'file') {
-        return report(await moveToFile(file, home, keys), to);
+        const results = await Promise.all(byFile(keys).map(([target, named]) => moveToFile(target, home, named)));
+        return report(merged(results), to);
       }
-      const refused = notStorable(keys);
-      const { values, failed } = plainValues(file, keys.filter(isStorable));
-      const moved = await storeKeys(file, home, values, to);
-      return report({ moved: moved.moved, failed: [...refused, ...failed, ...moved.failed] }, to);
+      readyForStoredToken(keys, userDir, home);
+      const results = await Promise.all(
+        byFile(keys.filter(isStorable)).map(async ([target, named]) => {
+          const { values, failed } = plainValues(target, named);
+          const moved = await storeKeys(target, home, values, to);
+          return { moved: moved.moved, failed: [...failed, ...moved.failed] };
+        })
+      );
+      return report(merged([{ moved: [], failed: notStorable(keys) }, ...results]), to);
     }
     case 'delete': {
       const [key = ''] = parse(verb, args).keys;
-      console.log(`${key} removed from .env${(await deleteKey(file, home, key)) ? ' and the secret store' : ''}.`);
+      const stored = await deleteKey(fileFor(key), home, key);
+      console.log(`${key} removed from ${basename(fileFor(key))}${stored ? ' and the secret store' : ''}.`);
       return 0;
     }
     case 'list': {
@@ -122,8 +174,7 @@ export const runKeys = async (verb: string | undefined, args: readonly string[])
       // fingerprint a hook redacts it by.
       const rows = await Promise.all(
         secretStatus().map(async ({ name, location, problem }) => {
-          const unread =
-            problem ?? (location === 'file' ? undefined : await secret(name).then(() => undefined, reasonOf));
+          const unread = problem ?? (location === 'file' ? undefined : await readsBack(home, name, location));
           return { name, location, unread };
         })
       );

@@ -8,7 +8,8 @@ import { basename, resolve } from 'node:path';
  * separate label), and its account is `<KEY> (<home path>)`, so two homes with one folder name stay apart. The home is
  * canonical (absolute, symlinks resolved), so one home has one item per key however it was named, and it comes from the
  * caller, never a line, so no line can reach another home's item or another app's. The only module that may call
- * `Bun.secrets` (`contracts/secret-store-access.test.ts`).
+ * `Bun.secrets` (`contracts/secret-store-access.test.ts`), besides the `agent` launcher, which names its items alike
+ * (`templates/shell/launch.js`, held to this by its test).
  */
 const item = (home: string, key: string): { service: string; name: string } => {
   const canonical = existingTarget(resolve(home));

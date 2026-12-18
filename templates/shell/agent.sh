@@ -1,10 +1,11 @@
-# Why a separately named function rather than the alternatives, each of which failed under cmux:
-# an exported token var is stripped by cmux's wrapper, a `claude()` function is reinstalled over
-# by cmux's first-prompt hook, a `claude` script on PATH hands Claude Code two `--settings` (only
-# one is kept), and `apiKeyHelper` authenticates but bills as API usage.
-# Claude with subscription segmentation
+
+# AgentLayer: start Claude with scoped billing
 agent() {
-  local s=$PWD/.state/secrets/.env.claude.json
-  [[ -f $s ]] && set -- --settings "$s" "$@"
-  claude "$@"
+  local launch="$PWD/.state/secrets/launch.js" legacy="$PWD/.state/secrets/.env.claude.json" settings=""
+  if [ -f "$launch" ]; then
+    settings=$(bun --config=/dev/null "$launch") || return 1
+  elif [ -f "$legacy" ]; then
+    settings=$legacy
+  fi
+  if [ -n "$settings" ]; then claude --settings "$settings" "$@"; else claude "$@"; fi
 }

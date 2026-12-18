@@ -17,6 +17,11 @@ Only the secrets the agent reads can move: database connections (`AGENT_DB_*`), 
 keys, and helpdesk tokens and passwords. Site URLs and usernames stay in the file, and so do remote MCP tokens
 (`MCP_*_TOKEN`), which the server's launch line reads from the file itself.
 
+The agent's own Claude token (`CLAUDE_CODE_OAUTH_TOKEN`, from the [Claude account](claude-account.md) playbook) can
+move too. It lives in `.env.claude.json` rather than `.env`, and the same commands find it there. Storing it needs
+the `agent()` that runs the home's launcher: `keys` refuses while the shell profile still ends on an older one, and
+says which file. Then the operator replaces it, as step 6 of that playbook says, and runs the line again.
+
 Also reached from Step 1 when the operator asks to add a key without plain text, to remove one, or to put a stored key
 back in the file. Pack walks never offer it: keys go in the file unless the operator comes here.
 
@@ -49,8 +54,10 @@ Bash on Windows there is no terminal to type into, so use the clipboard line the
 1. The keys still in plain text are the row's `missing`, each as `<KEY> in the secret store`.
 2. `AskUserQuestion` (single-select), naming them and what the move means: out of the file and backups, encrypted by
    the system, readable by `bun` outside the agent's sandbox (which is what the plugin runs on) and by no other app.
-   The move creates each item from `bun`, so reads rarely show a dialog; one nobody answers fails that read after a
-   minute and asks again next time.
+   The move creates each item from `bun`, so reads rarely show a dialog; one nobody answers fails a tool's read after
+   30 seconds and asks again next time. When `CLAUDE_CODE_OAUTH_TOKEN` is among them, also say: `agent` reads it each
+   start, waiting on any dialog, and while the agent runs the token is part of the command that started it, which
+   other programs the operator runs can see.
    **All of them (Recommended)**, **Choose which**, or Cancel. On **Choose which**, list them by number and ask which.
 3. Hand over one `keys move` line naming the chosen keys. A key it couldn't store keeps its plain line and is named in
    the output; the rest still move.

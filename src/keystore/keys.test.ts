@@ -179,3 +179,47 @@ describe('deleteKey', () => {
     expect(await deleteKey(file, '/acme', 'LOCKED_KEY')).toBe(true);
   });
 });
+
+describe('the Claude token in .env.claude.json', () => {
+  const TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN';
+  const claudeFile = (settings?: unknown): string => {
+    const file = resolve(mkdtempSync(resolve(tmpdir(), 'agentlayer-claude-')), '.env.claude.json');
+    if (settings !== undefined) {
+      writeFileSync(file, JSON.stringify(settings), { mode: 0o600 });
+    }
+    return file;
+  };
+  const read = (file: string): unknown => JSON.parse(readFileSync(file, 'utf-8'));
+
+  test('stores the token and points the file at it, keeping its other settings, and moves it back', async () => {
+    const file = claudeFile({ model: 'opus', env: { [TOKEN]: 'sk-ant-plain-1234', AGENT_SUBSCRIPTION: '1' } });
+    const { values } = plainValues(file, [TOKEN]);
+    expect(await storeKeys(file, '/acme', values)).toEqual({ moved: [TOKEN], failed: [] });
+    expect(read(file)).toEqual({ model: 'opus', env: { [TOKEN]: '@secret:system', AGENT_SUBSCRIPTION: '1' } });
+    expect(await store.get('/acme', TOKEN)).toBe('sk-ant-plain-1234');
+    expect(await moveToFile(file, '/acme', [TOKEN])).toEqual({ moved: [TOKEN], failed: [] });
+    expect(read(file)).toEqual({ model: 'opus', env: { [TOKEN]: 'sk-ant-plain-1234', AGENT_SUBSCRIPTION: '1' } });
+    expect(await store.get('/acme', TOKEN)).toBeUndefined();
+  });
+
+  test('a token set in a home without the file creates it, owner-only and marked as billed to the agent', async () => {
+    const file = claudeFile();
+    expect(await storeKeys(file, '/acme', { [TOKEN]: 'sk-ant-new-1234' })).toEqual({ moved: [TOKEN], failed: [] });
+    expect(read(file)).toEqual({ env: { AGENT_SUBSCRIPTION: '1', [TOKEN]: '@secret:system' } });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  test('deleting the token removes the file with it, and the stored value it pointed at', async () => {
+    const file = claudeFile();
+    await storeKeys(file, '/acme', { [TOKEN]: 'sk-ant-gone-1234' });
+    expect(await deleteKey(file, '/acme', TOKEN)).toBe(true);
+    expect([existsSync(file), await store.get('/acme', TOKEN)]).toEqual([false, undefined]);
+  });
+
+  test('never rewrites a file that is not JSON', async () => {
+    const file = claudeFile();
+    writeFileSync(file, '{ "env": ');
+    await expect(storeKeys(file, '/acme', { [TOKEN]: 'sk-ant-new-1234' })).rejects.toThrow();
+    expect([readFileSync(file, 'utf-8'), await store.get('/acme', TOKEN)]).toEqual(['{ "env": ', undefined]);
+  });
+});

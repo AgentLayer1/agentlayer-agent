@@ -8,12 +8,13 @@ import {
   textForms,
   writeFingerprint
 } from '@/shared/keystore/fingerprints';
+import { isRecord } from '@/shared/json-block';
 import { addRedactor, isSensitiveKey } from '@/shared/log';
 import { CLI_COMMAND, RUNTIME_DIR, TEST_HOME_VAR, ownDataDir, resolveEnv } from '@/shared/naming';
 import { existingTarget, expandTilde, isInside } from '@/shared/paths';
 import { homeAbove } from '@/shared/settings-env';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 
 /**
  * The env gate: `shared/naming.ts` plus the home's secret store.
@@ -304,14 +305,46 @@ interface SecretStatus {
   problem?: string;
 }
 
-/** Each key of `secrets/.env` and where its value lives, without reading a store. Never a value. */
+/** The agent's own Claude token, which only Claude Code reads, from `.env.claude.json` beside `.env`. */
+export const CLAUDE_TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN';
+
+const tokenIn = (file: string): unknown => {
+  try {
+    const settings: unknown = JSON.parse(readFileSync(file, 'utf-8'));
+    return isRecord(settings) && isRecord(settings.env) ? settings.env[CLAUDE_TOKEN] : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/** Where `.env.claude.json`'s token lives, if it has one. Never loaded into the env. */
+const claudeTokenStatus = (): SecretStatus[] => {
+  const value = loadedFrom ? tokenIn(resolve(dirname(loadedFrom), '.env.claude.json')) : undefined;
+  if (typeof value !== 'string') {
+    return [];
+  }
+  const entry = parseSecretValue(value);
+  const problem = entry.kind === 'invalid' ? entry.reason : value.trim() ? '' : 'its value is empty';
+  return [
+    { name: CLAUDE_TOKEN, location: entry.kind === 'ref' ? entry.adapter : 'file', ...(problem ? { problem } : {}) }
+  ];
+};
+
+/** Each key of `secrets/.env`, then the Claude token, and where its value lives, without reading a store. Never a value. */
 export const secretStatus = (): SecretStatus[] => {
   loadSecretsEnv();
-  return [...entries].map(([name, entry]) => {
-    const problem =
-      entry.kind === 'invalid' ? entry.reason : entry.kind === 'plain' && !resolveEnv(name) ? 'its line is empty' : '';
-    return { name, location: entry.kind === 'ref' ? entry.adapter : 'file', ...(problem ? { problem } : {}) };
-  });
+  return [
+    ...[...entries].map(([name, entry]): SecretStatus => {
+      const problem =
+        entry.kind === 'invalid'
+          ? entry.reason
+          : entry.kind === 'plain' && !resolveEnv(name)
+            ? 'its line is empty'
+            : '';
+      return { name, location: entry.kind === 'ref' ? entry.adapter : 'file', ...(problem ? { problem } : {}) };
+    }),
+    ...claudeTokenStatus()
+  ];
 };
 
 loadSecretsEnv();
@@ -344,8 +377,8 @@ const DB_ENV_PREFIX = 'AGENT_DB_';
 export const isKeyName = (key: string): boolean => /^[A-Z][A-Z0-9_]*$/.test(key);
 
 /**
- * A key the keys CLI may keep in a secret store: a secret the plugin reads with `secret()`. Everything else stays in the
- * file, read by `env()` (a site URL, a username) or by something besides the plugin (a remote MCP server's launch
+ * A key the keys CLI may keep in a secret store: a secret the plugin reads with `secret()`, or the agent's own Claude
+ * token, which its launcher reads. Everything else stays in the file, read by `env()` (a site URL, a username) or by something besides the plugin (a remote MCP server's launch
  * wrapper sources `MCP_<NAME>_TOKEN` from the file).
  */
 export const isStorable = (key: string): boolean =>

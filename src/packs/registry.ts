@@ -1,4 +1,6 @@
 import { FILES, FOLDERS, MCP_PREFIX, PLUGIN_NAME } from '@/config';
+import type { AgentCommand } from '@/hosts/claude-launcher';
+import { CLAUDE_TOKEN } from '@/shared/env';
 import type { Location } from '@/shared/keystore/adapter';
 import { relative } from 'node:path';
 
@@ -46,6 +48,8 @@ export interface Probe {
   hosts: Readonly<Record<'codex' | 'antigravity', { installed: boolean; wired: boolean }>>;
   /** Each key in `.env` with a usable line that may move to a secret store, by name, and where its value lives. */
   keys: readonly { name: string; location: Location }[];
+  /** The `agent()` in the operator's shell profiles; undefined where they can't be read (Windows' PowerShell). */
+  agentCommand: AgentCommand | undefined;
 }
 
 /** One thing a set-up pack has; an optional part never holds a pack back from set up. */
@@ -367,11 +371,33 @@ export const PACKS = {
       }
     ]
   },
+  claudeAccount: {
+    label: 'Claude account',
+    group: PackGroup.Extend,
+    blurb: 'bill this agent to its own Claude subscription instead of your /login account',
+    walk: 'claude-account',
+    removable: true,
+    available: (probe) => probe.command('claude'),
+    parts: (probe) => {
+      const token = probe.keys.some(({ name }) => name === CLAUDE_TOKEN);
+      const command = token ? probe.agentCommand : undefined;
+      return [
+        { label: "this agent's own Claude token (.state/secrets/.env.claude.json)", ok: token },
+        ...(command
+          ? [
+              {
+                label: `the agent command in your shell profile${command.older.length > 0 ? ` (an older one is in ${command.older.join(', ')})` : ''}`,
+                ok: command.current && command.older.length === 0
+              }
+            ]
+          : [])
+      ];
+    }
+  },
   secretStore: {
     label: 'Secret store',
     group: PackGroup.Extend,
-    blurb:
-      "your API keys and database passwords in your system's secret store instead of .env. Not needed: .env is already sandboxed and hidden from the agent; the store only adds keeping keys out of the file and its backups",
+    blurb: "your keys in your system's secret store, out of .env and its backups; optional, since .env is already hidden from the agent",
     walk: 'secret-store',
     removable: false,
     available: (probe) => probe.keys.length > 0,

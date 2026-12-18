@@ -87,7 +87,8 @@ const SENSITIVE_KEYS = [
   'OPENPAGERANK_API_KEY',
   'PYLON_API_TOKEN',
   'SUPPORTCANDY_APP_PASSWORD',
-  'GOOGLE_OAUTH_CLIENT_SECRET'
+  'GOOGLE_OAUTH_CLIENT_SECRET',
+  'CLAUDE_CODE_OAUTH_TOKEN'
 ] as const;
 
 /** Secrets with a per-owner or per-connection suffix (`GITHUB_TOKEN_<OWNER>`, `PYLON_API_TOKEN_<NAME>`), whose names aren't known ahead. */

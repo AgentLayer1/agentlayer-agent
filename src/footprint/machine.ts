@@ -10,6 +10,7 @@ import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
 import { downloadsFolder } from '@/helpdesk/download';
 import { boundHome, linkTarget, ownsHome, recordedGitDir } from '@/home/git-dir-record';
 import { entriesOf } from '@/hosts/antigravity';
+import { agentFunctions } from '@/hosts/claude-launcher';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
 import { listDirs } from '@/shared/text';
@@ -241,31 +242,22 @@ const ghostty = (machine: Machine): FootprintItem[] => {
   });
 };
 
-const RC_FILES = ['.zshrc', '.zprofile', '.bashrc', '.bash_profile', '.profile'];
-
-const shellFunction = (machine: Machine): FootprintItem[] =>
-  RC_FILES.map((name) => join(machine.dirs.user, name)).flatMap((path): FootprintItem[] => {
-    const lines = readLines(path);
-    const start = lines.findIndex((line) => line.trim() === 'agent() {');
-    const end = lines.findIndex((line, index) => index > start && line.trim() === '}');
-    const body = start === -1 || end === -1 ? [] : lines.slice(start, end + 1);
-    return when(
-      body.some((line) => line.includes('.env.claude.json')),
-      {
-        id: `shell-function:${path}`,
-        group: GROUPS.PASTED,
-        area: 'Shell',
-        title: 'The agent launcher, agent()',
-        why: 'Starts Claude Code with the agent’s own Claude sign-in when its folder has one, and plain claude anywhere else. The cmux Claude Code button can run it too.',
-        path,
-        removal: {
-          kind: 'edit',
-          lines: body,
-          note: 'Delete the function, from its first line to its closing brace, then open a new terminal. Until then, an agent with its own sign-in still starts through it.'
-        }
-      }
-    );
-  });
+const shellFunction = (machine: Machine): FootprintItem[] => {
+  const byFile = Map.groupBy(agentFunctions(machine.dirs.user), (found) => found.path);
+  return [...byFile].map(([path, found]) => ({
+    id: `shell-function:${path}`,
+    group: GROUPS.PASTED,
+    area: 'Shell',
+    title: 'The agent launcher, agent()',
+    why: 'Starts Claude Code with the agent’s own Claude sign-in when its folder has one, and plain claude anywhere else. The cmux Claude Code button can run it too.',
+    path,
+    removal: {
+      kind: 'edit',
+      lines: found.flatMap((each) => each.lines),
+      note: 'Delete the function, from its first line to its closing brace, then open a new terminal. Until then, an agent with its own sign-in still starts through it.'
+    }
+  }));
+};
 
 const helpdesk = (machine: Machine): FootprintItem[] => {
   const { temp, platform } = machine.dirs;

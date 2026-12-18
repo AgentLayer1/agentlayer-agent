@@ -1,5 +1,14 @@
-# Claude with subscription segmentation
+
+# AgentLayer: start Claude with scoped billing
 function agent {
-  $s = Join-Path $PWD '.state/secrets/.env.claude.json'
-  if (Test-Path $s) { claude --settings $s @args } else { claude @args }
+  $launch = Join-Path $PWD '.state/secrets/launch.js'
+  $legacy = Join-Path $PWD '.state/secrets/.env.claude.json'
+  $settings = ''
+  if (Test-Path $launch) {
+    $settings = bun $launch
+    if ($LASTEXITCODE) { return }
+  } elseif (Test-Path $legacy) {
+    $settings = $legacy
+  }
+  if ($settings) { claude --settings $settings @args } else { claude @args }
 }

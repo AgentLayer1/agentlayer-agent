@@ -382,6 +382,47 @@ plugin_steps_for() {
   return 0
 }
 
+# --- The agent command ---
+
+# Where the guide adds agent(): the profile a new terminal reads. A Mac terminal starts bash as a login shell, which
+# reads .bash_profile and not .bashrc.
+agent_rc() {
+  case ${SHELL##*/}:$(uname -s) in
+    zsh:*) printf '%s/.zshrc' "$HOME" ;;
+    bash:Darwin) printf '%s/.bash_profile' "$HOME" ;;
+    *) printf '%s/.bashrc' "$HOME" ;;
+  esac
+}
+
+# An agent with its own Claude account starts through agent(), which runs the home's launcher. An older agent() passes
+# the token file as it is, so it can't start a token kept in the system's secret store.
+check_agent_command() {
+  grep -q 'launch\.js' "$(agent_rc)" 2>/dev/null
+}
+
+show_agent_command() {
+  local rc
+  rc=$(agent_rc)
+  al_para "An agent with its own Claude account starts with agent, a command your terminal loads from $(al_show_path "$rc"). Run this to add it, then open a new terminal:"
+  if grep -q '\.env\.claude\.json' "$rc" 2>/dev/null; then
+    al_para "Delete the older agent() in that file first, from agent() { to its closing brace."
+  fi
+  printf '\n'
+  al_box "cat $(al_show_path "$AL_FIRST_ROOT/templates/shell/agent.sh") >> $(al_show_path "$rc")"
+}
+
+# Shown once any agent has its own Claude account, and only by a plugin that ships the launcher.
+agent_command_step() {
+  local home
+  grep -q 'launch\.js' "$AL_FIRST_ROOT/templates/shell/agent.sh" 2>/dev/null || return 0
+  for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
+    if [[ -f $home/.state/secrets/.env.claude.json ]]; then
+      al_step "The agent command" recommended check_agent_command show_agent_command
+      return 0
+    fi
+  done
+}
+
 # The end of every guide.
 al_agent_steps() {
   local home problem=""
@@ -415,6 +456,7 @@ al_agent_steps() {
     for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do plugin_steps_for "$home"; done
     AL_QUIET=""
   fi
+  agent_command_step
   os_after_agents
   finish
 }

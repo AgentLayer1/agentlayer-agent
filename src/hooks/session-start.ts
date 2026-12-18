@@ -7,13 +7,14 @@
  *  - **Stranded**: a `SOUL.md` but no data dir — another agent's home, or this
  *    one's marker lost in a restore. Explain, and steer away from init.
  *  - **Post-init**: assemble the dynamic lane (today, last session tail, today's
- *    and pinned reports, git activity).
+ *    and pinned reports, git activity), and rewrite the `agent` launcher when stale.
  *
  * Always returns a result — internal errors are caught and emitted as an
  * empty payload + `error` field so the host never chokes on hook output.
  */
 import { AGENT_SLUG, FILES, FOLDERS, isInitialized, PLUGIN_NAME } from '@/config';
 import { assembleContext } from '@/hooks/context';
+import { refreshLauncher } from '@/hosts/claude-launcher';
 import type { HostAdapter, SkillCommand } from '@/hosts/contract';
 import { renderGlossary } from '@/hosts/dialect';
 import { DEFAULT_HOST } from '@/hosts/registry';
@@ -122,6 +123,11 @@ export async function sessionStart({
         systemMessage: color ? result.systemMessage : result.systemMessage.replace(BANNER, PLAIN_BANNER),
         additionalContext: [...glossary, result.additionalContext].join('\n\n')
       };
+    }
+    try {
+      refreshLauncher(FOLDERS.HOME);
+    } catch (err) {
+      log.error('agent launcher not written', err);
     }
     await drainDeferredCaptures().catch((err: unknown) => log.error('deferred captures not drained', err));
     await drainOpenConversations().catch((err: unknown) => log.error('open conversations not drained', err));
