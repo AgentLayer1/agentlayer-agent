@@ -64,12 +64,16 @@ with one setup line, and a PR card is sized to what's new on the pull request.
   seconds at most, never falling back to another key. Database connections, GitHub tokens, the
   search and SEO keys and helpdesk credentials can move. `keys set | move | delete | list`, run in
   your own terminal, never print a value, and configure-skills' Secret store row walks moving keys
-  in and back. Plain lines work as before and stay the default.
+  in and back. `keys set` on a stored key replaces its value, read back before it counts, to rotate a
+  password or renew a token. Session captures still redact a stored value, by a fingerprint kept in
+  `.state/secrets/fingerprints/`, without reading it. Plain lines work as before and stay the default.
 - A Claude account row in configure-skills: an agent bills its own Claude subscription with a token
   in `.state/secrets/.env.claude.json`, started with `agent`. One script asks for the token without
   showing it, saves it owner-only, and puts the current `agent()` in your shell profile after
   copying the profile to `.state/updates/`. The token can live in the secret store too, read by the
-  home's launcher, and the installer shows the `agent` step once an agent has a token.
+  home's launcher, and the installer shows the `agent` step once an agent has a token. After moving
+  the token to the store, start a fresh session: Claude Code resumes an older one with the settings
+  file it had, which now holds the store reference in the token's place, and gets a 401.
 - Each responsibility has a category (engineering, planning, briefings or brain), shown as a badge
   on its HEARTBEATS card with filter chips on the shelf, and as a second badge on the INBOX cards it
   posts.
@@ -93,6 +97,8 @@ with one setup line, and a PR card is sized to what's new on the pull request.
 - A review removes its worktree even when an earlier review left it, and the worktrees job offers
   review worktrees git hasn't touched for a day, with their branches.
 - A check announces each new card, and only a new one.
+- configure-skills names at most two of a pack's missing parts, then "+N more", so a long status
+  no longer turns its group from a table into cards.
 - Run now hides on a sidebar card while its run is requested, and returns once the request ages out.
 - The cmux sidebar install and the installer refuse cmux 2.0, which dropped classic custom
   sidebars. The sidebar runs on cmux 0.65.2 up to 2.0.
