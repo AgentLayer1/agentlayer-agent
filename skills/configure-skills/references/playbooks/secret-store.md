@@ -20,7 +20,7 @@ keys, and helpdesk tokens and passwords. Site URLs and usernames stay in the fil
 The agent's own Claude token (`CLAUDE_CODE_OAUTH_TOKEN`, from the [Claude account](claude-account.md) playbook) can
 move too. It lives in `.env.claude.json` rather than `.env`, and the same commands find it there. Storing it needs
 the `agent()` that runs the home's launcher: `keys` refuses while the shell profile still ends on an older one, and
-says which file. Then the operator replaces it, as step 6 of that playbook says, and runs the line again.
+says which file. Then the operator runs that playbook's step 5 line, which replaces it, and runs this line again.
 
 Also reached from Step 1 when the operator asks to add a key without plain text, to remove one, or to put a stored key
 back in the file. Pack walks never offer it: keys go in the file unless the operator comes here.
@@ -41,8 +41,8 @@ back in the file. Pack walks never offer it: keys go in the file unless the oper
 |---|---|
 | Move plain keys into the store | `bun "<plugin root>/src/cli.ts" keys move <KEY>... --home="<home>"` |
 | Put stored keys back in the file | `bun "<plugin root>/src/cli.ts" keys move <KEY>... --to=file --home="<home>"` |
-| Add a key, typed hidden | `bun "<plugin root>/src/cli.ts" keys set <KEY> --home="<home>"` |
-| Add a key from the clipboard | `pbpaste \| bun "<plugin root>/src/cli.ts" keys set <KEY> --home="<home>"` |
+| Add or replace a key, typed hidden | `bun "<plugin root>/src/cli.ts" keys set <KEY> --home="<home>"` |
+| Add or replace a key from the clipboard | `pbpaste \| bun "<plugin root>/src/cli.ts" keys set <KEY> --home="<home>"` |
 | Where each key lives, and whether it reads | `bun "<plugin root>/src/cli.ts" keys list --home="<home>"` |
 | Remove a key | `bun "<plugin root>/src/cli.ts" keys delete <KEY> --home="<home>"` |
 
@@ -68,6 +68,9 @@ Bash on Windows there is no terminal to type into, so use the clipboard line the
 Work out its name: a database is `AGENT_DB_<NAME>`, a pack's key is the name its playbook gives. A name outside the
 secrets above is refused by `set`; it goes in the file (§D.1). Hand over the typed-hidden line, or the clipboard one
 when they'd rather paste.
+
+The same line replaces a stored key's value, to rotate a password or renew a token: the line keeps pointing at the
+store, the new value is read back before it counts, and a failed write puts the old value back.
 
 ## Platform notes
 

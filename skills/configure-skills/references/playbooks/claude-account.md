@@ -30,37 +30,35 @@ the sandbox.
    bills. Sign out and in again if it isn't this agent's.
 4. **Create the token:** in a new terminal, `claude setup-token`; approve in the browser. The line starting `sk-ant-`
    is the token. It lasts a year and is shown once, so leave it on screen.
-5. **Save it.** The line below asks for the token without showing it, then writes the file; a blank answer writes
-   nothing. Hand it over, and the operator copies the token from the terminal when it asks. Into the file, the default:
-   - macOS and Linux: `cd "<home>" && mkdir -p .state/secrets && printf 'Paste the token, then Enter: ' && read -rs t && echo && [ -n "$t" ] && (umask 077 && printf '{"env":{"CLAUDE_CODE_OAUTH_TOKEN":"%s","AGENT_SUBSCRIPTION":"1"}}\n' "$t" > .state/secrets/.env.claude.json && chmod 600 .state/secrets/.env.claude.json); unset t; cd ~`
-   - Windows (PowerShell 7): `Set-Location "<home>" -ErrorAction Stop; $t = (Read-Host -MaskInput 'Paste the token, then Enter').Trim(); if ($t) { New-Item -ItemType Directory -Force .state/secrets | Out-Null; @{ env = @{ CLAUDE_CODE_OAUTH_TOKEN = $t; AGENT_SUBSCRIPTION = '1' } } | ConvertTo-Json | Set-Content .state/secrets/.env.claude.json }; Remove-Variable t; Set-Location ~`
+5. **Save it and set up `agent`:** hand over one line, run in a terminal:
+   `bun "<plugin root>/skills/configure-skills/scripts/claude-account.ts" --home="<home>"`. It asks for the token
+   without showing it (the operator copies it from the `setup-token` output and pastes it); a blank answer keeps a token
+   already saved, and with none saved it stops there. A token already in the secret store stays there. It saves the
+   token in `.state/secrets/.env.claude.json`, readable only by the operator. On macOS and Linux
+   it then puts the current `agent` function in the profile the shell reads (`~/.zshrc` for zsh, `~/.bash_profile` for
+   bash on macOS, `~/.bashrc` on Linux): the profile is copied into this home's `.state/updates/agent-command-<time>/`
+   first, every `agent` function that runs `claude` comes out (any shape, with the comment just above it), and any
+   other `agent` function stays.
 
-   Only when the operator asks to keep it out of the file, the system's secret store instead, typed hidden the same
-   way: `bun "<plugin root>/src/cli.ts" keys set CLAUDE_CODE_OAUTH_TOKEN --home="<home>"`. It writes the file with
-   `"@secret:system"` in the token's place, and refuses while the shell profile has an older `agent()` (next step).
-   Say first that while the agent runs, the token is part of the command that started it, which other programs the
-   operator runs can see, the same as they can read the file. The [secret store](secret-store.md) playbook covers the
-   store itself.
-6. **The `agent` command:** call `packs_status`. On macOS and Linux, hand it over when the Claude account row lists
-   `the agent command in your shell profile` as missing; on Windows the row can't tell, so always hand it over:
-   - macOS with zsh (the default): `cat "<plugin root>/templates/shell/agent.sh" >> ~/.zshrc`.
-     macOS with bash: the same into `~/.bash_profile`. Linux with bash: into `~/.bashrc`.
-   - Windows: `if (!(Test-Path $PROFILE.CurrentUserAllHosts)) { New-Item -ItemType File -Force $PROFILE.CurrentUserAllHosts | Out-Null }; code $PROFILE.CurrentUserAllHosts`,
-     then paste `<plugin root>/templates/shell/agent.ps1` at the end. A token kept in the secret store reaches
-     `claude` as a JSON argument, which needs PowerShell 7.3 or later and Claude Code from its native installer
-     (`claude.exe`); an older PowerShell or an npm install's `claude.cmd` can strip its quotes. A token in the file
-     works with either.
-
-   An older function (its body names `.env.claude.json` but not `launch.js`) can't start a stored token: the operator
-   deletes it, from `agent() {` (Windows: `function agent {`) to its closing brace, in the file the row's status
-   names. The function is the same for every agent; once a computer has the current one, skip this step.
+   On Windows the script saves the token and says to paste the function by hand: hand over
+   `if (!(Test-Path $PROFILE.CurrentUserAllHosts)) { New-Item -ItemType File -Force $PROFILE.CurrentUserAllHosts | Out-Null }; code $PROFILE.CurrentUserAllHosts`,
+   then the operator pastes `<plugin root>/templates/shell/agent.ps1` at the end, deleting an older `function agent {`
+   first. A token kept in the secret store reaches `claude` as a JSON argument, which needs PowerShell 7.3 or later
+   and Claude Code from its native installer (`claude.exe`); an older PowerShell or an npm install's `claude.cmd` can
+   strip its quotes. A token in the file works with either.
+6. **Only when the operator asks to keep the token out of the file:** say first that while the agent runs, the token
+   is part of the command that started it, which other programs the operator runs can see, the same as they can read
+   the file. Then hand over `bun "<plugin root>/src/cli.ts" keys move CLAUDE_CODE_OAUTH_TOKEN --home="<home>"`. The
+   [secret store](secret-store.md) playbook covers the store itself. After the move, start a fresh session with
+   `agent`: a session from before it fails with "401 Invalid bearer token" when resumed, since Claude Code resumes it
+   with the settings file it last had, which now holds `"@secret:system"` in the token's place.
 7. **Start it:** a new terminal window, then `cd "<home>" && agent`. In the new session, `/status` names
    `CLAUDE_CODE_OAUTH_TOKEN` and the banner names the plan, not "API Usage Billing".
 
 Typing `claude` instead still bills the `/login` account, and the agent's first message warns about it. Each token
-lasts a year: when it runs out, repeat steps 3 to 5 with the line for where the token lives now (`packs_status`: the
-Secret store row has `CLAUDE_CODE_OAUTH_TOKEN in the secret store` done when it's stored). The file's line replaces the file; `keys set` replaces the stored one. Using the file's line on a
-stored token would leave the old one in the store.
+lasts a year: when it runs out, repeat steps 3 to 5. For a token kept in the store, step 5's script leaves it alone;
+hand over `bun "<plugin root>/src/cli.ts" keys set CLAUDE_CODE_OAUTH_TOKEN --home="<home>"` instead, which asks for the
+new one the same way.
 
 ## Remove
 

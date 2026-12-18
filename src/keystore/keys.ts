@@ -117,6 +117,13 @@ const CLAUDE_SETTINGS: KeyFormat = {
 
 const formatOf = (file: string): KeyFormat => (file.endsWith('.json') ? CLAUDE_SETTINGS : DOTENV);
 
+/** What the file holds for the key, as written: a plain value, a store reference, or undefined. */
+export const valueInFile = (file: string, key: string): string | undefined => formatOf(file).read(file)[key];
+
+/** Writes a plain value into the file, owner-only, keeping every other key; no store is touched. */
+export const saveInFile = (file: string, key: string, value: string): void =>
+  formatOf(file).write(file, { [key]: value });
+
 export interface Moved {
   moved: string[];
   failed: string[];

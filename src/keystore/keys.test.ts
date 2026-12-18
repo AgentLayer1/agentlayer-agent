@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { deleteKey, moveToFile, plainValues, setLine, storeKeys } from '@/keystore/keys';
+import { deleteKey, moveToFile, plainValues, saveInFile, setLine, storeKeys, valueInFile } from '@/keystore/keys';
 import { ADAPTERS } from '@/shared/keystore/adapter';
 
 // The preload stands in an in-memory store for Bun.secrets, so these never reach the real secret store.
@@ -221,5 +221,17 @@ describe('the Claude token in .env.claude.json', () => {
     writeFileSync(file, '{ "env": ');
     await expect(storeKeys(file, '/acme', { [TOKEN]: 'sk-ant-new-1234' })).rejects.toThrow();
     expect([readFileSync(file, 'utf-8'), await store.get('/acme', TOKEN)]).toEqual(['{ "env": ', undefined]);
+  });
+
+  test('saveInFile writes a plain token, owner-only, marked as billed to the agent, keeping other settings', () => {
+    const file = claudeFile({ model: 'opus', env: { [TOKEN]: 'sk-ant-old-1234' } });
+    saveInFile(file, TOKEN, 'sk-ant-new-1234');
+    expect(read(file)).toEqual({ model: 'opus', env: { AGENT_SUBSCRIPTION: '1', [TOKEN]: 'sk-ant-new-1234' } });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(readFileSync(file, 'utf-8')).toBe(
+      `{\n  "model": "opus",\n  "env": {\n    "AGENT_SUBSCRIPTION": "1",\n    "${TOKEN}": "sk-ant-new-1234"\n  }\n}\n`
+    );
+    expect(valueInFile(file, TOKEN)).toBe('sk-ant-new-1234');
+    expect(valueInFile(claudeFile(), TOKEN)).toBeUndefined();
   });
 });

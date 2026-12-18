@@ -21,7 +21,7 @@ const USAGE = `Usage:
   ${CLI_COMMAND} keys list                          where each key lives; never values`;
 
 /** A typed value without echo, or a piped one without the line ending the pipe adds. */
-const readValue = async (key: string): Promise<string> => {
+export const readValue = async (prompt: string): Promise<string> => {
   const input = process.stdin;
   if (!input.isTTY) {
     return (await Bun.stdin.text()).replace(/\r?\n$/, '');
@@ -30,7 +30,7 @@ const readValue = async (key: string): Promise<string> => {
   try {
     input.setRawMode(true);
     input.setEncoding('utf8');
-    process.stderr.write(`Value for ${key} (hidden, Enter to finish): `);
+    process.stderr.write(prompt);
     for await (const chunk of input) {
       const chars = [...String(chunk)];
       const end = chars.findIndex((char) => char === '\r' || char === '\n' || char === '\u0003');
@@ -137,7 +137,7 @@ export const runKeys = async (
         throw new Error(refused.join('\n'));
       }
       readyForStoredToken(keys, userDir, home);
-      const value = await readValue(key);
+      const value = await readValue(`Value for ${key} (hidden, Enter to finish): `);
       if (!value.trim()) {
         throw new Error('The value is empty; nothing was stored.');
       }
