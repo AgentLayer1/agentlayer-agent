@@ -52,6 +52,72 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.5.0] - 2026-12-18
+
+Keys can leave plain text for the system's secret store, an agent can bill its own Claude account
+with one setup line, and a PR card is sized to what's new on the pull request.
+
+### Added
+- A line in `.state/secrets/.env` can read `KEY=@secret:system`: the value sits in macOS Keychain,
+  Windows Credential Manager or the Linux Secret Service instead of the file. A tool reads it the
+  first time it needs it, and a key that can't be read fails that tool with the reason, after 30
+  seconds at most, never falling back to another key. Database connections, GitHub tokens, the
+  search and SEO keys and helpdesk credentials can move. `keys set | move | delete | list`, run in
+  your own terminal, never print a value, and configure-skills' Secret store row walks moving keys
+  in and back. Plain lines work as before and stay the default.
+- A Claude account row in configure-skills: an agent bills its own Claude subscription with a token
+  in `.state/secrets/.env.claude.json`, started with `agent`. One script asks for the token without
+  showing it, saves it owner-only, and puts the current `agent()` in your shell profile after
+  copying the profile to `.state/updates/`. The token can live in the secret store too, read by the
+  home's launcher, and the installer shows the `agent` step once an agent has a token.
+- Each responsibility has a category (engineering, planning, briefings or brain), shown as a badge
+  on its HEARTBEATS card with filter chips on the shelf, and as a second badge on the INBOX cards it
+  posts.
+- PR cards for what's new: code pushed since your approval gets a short catch-up card, a message
+  with no new code an answer card, a finished review that never reached GitHub a card that sends it,
+  and replies already saved a card that posts them without running again.
+- A card that drafts says when your unsent pending review on an older commit blocks the new draft,
+  and a PR card names a stored GitHub token it couldn't read.
+- The Xcode pack allows `xcrun xcodeproj` and adds it to the sandbox exclusion it hands you, since
+  its writes fail sandboxed. The Xcode rules describe the JSON project format (`project.xcproj`),
+  route Xcode 27.3's MCP tools (per-file diagnostics, named test runs, coverage, String Catalogs,
+  field data) and its five new skills.
+
+### Changed
+- An approval sticks through a comment you leave after it. A merge of the base isn't new work, and
+  a PR card leaves once the pull request merges or closes.
+- Dismiss on a PR card holds for that commit; a push, a message, a new request or a newly finished
+  review brings one back. Other cards still come back after a week.
+- `engineer review` reuses a complete review of the same head instead of running it again, every
+  review agent gets the home's hard rules, and the catch-up keeps the full review's safeguards.
+- A review removes its worktree even when an earlier review left it, and the worktrees job offers
+  review worktrees git hasn't touched for a day, with their branches.
+- A check announces each new card, and only a new one.
+- Run now hides on a sidebar card while its run is requested, and returns once the request ages out.
+- The cmux sidebar install and the installer refuse cmux 2.0, which dropped classic custom
+  sidebars. The sidebar runs on cmux 0.65.2 up to 2.0.
+- The agent can't write `.state/secrets` or a `bunfig.toml` anywhere in its home, which Bun would
+  read when the plugin's hooks start there with your rights. Codex can't refuse one file, so its
+  capability row says the `bunfig.toml` gap stays open there.
+- The Xcode rule is 5,610 bytes, up from 5,462.
+
+### Fixed
+- A tool whose error has no message, like a refused Postgres connection, names the cause instead of
+  answering a bare "Error:".
+
+### Upgrade
+- `deps: required` — `cmux-custom-manager` moves to `98183ab`; run `bun install` in the plugin root.
+- `settings: mandatory` — add `Edit(//**/.state/secrets/**)` and `Edit(/**/bunfig.toml)` to
+  `permissions.deny`, beside `Read(//**/.state/secrets/**)`.
+- `manual: optional` — with the Xcode pack on, run configure-skills → Xcode again: it refreshes the
+  Xcode rules, allows `xcrun xcodeproj *`, and hands you the sandbox exclusion with
+  `xcrun xcodeproj *` added to paste.
+- `manual: optional` — an agent on its own Claude token keeps working with the `agent()` you have.
+  To keep the token in the secret store, run configure-skills → Claude account: it puts the current
+  `agent()` in your shell profile and hands you the `keys move` line for the token.
+- `manual: optional` — if cmux updated itself to 2.0, the sidebar stops installing: put cmux
+  0.65.2.2 back from its releases page.
+
 ## [1.4.2] - 2026-12-15
 
 The PR cards stop re-posting a pull request with nothing new on it, and reviews in a worktree get
