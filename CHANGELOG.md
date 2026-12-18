@@ -115,8 +115,10 @@ with one setup line, and a PR card is sized to what's new on the pull request.
 - `deps: required` — `cmux-custom-manager` moves to `98183ab`; run `bun install` in the plugin root.
 - `settings: mandatory` — add `Edit(//**/.state/secrets/**)` and `Edit(/**/bunfig.toml)` to
   `permissions.deny`, beside `Read(//**/.state/secrets/**)`.
-- `manual: optional` — with the Xcode pack on, run configure-skills → Xcode again: it refreshes the
-  Xcode rules, allows `xcrun xcodeproj *`, and hands you the sandbox exclusion with
+- `manual: optional` — Xcode pack only: merge the plugin's `templates/rules/xcode.md` and
+  `templates/rules/xcode-project.md` into `.claude/rules/`, or copy each over an unedited one;
+  configure-skills keeps an existing rule. Then run configure-skills → Xcode → Update a setting →
+  Permissions + sandbox: it allows `xcrun xcodeproj *` and hands you the sandbox exclusion with
   `xcrun xcodeproj *` added to paste.
 - `manual: optional` — an agent on its own Claude token keeps working with the `agent()` you have.
   To keep the token in the secret store, run configure-skills → Claude account: it puts the current
