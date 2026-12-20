@@ -23,8 +23,9 @@ const revisionIn = (dir: string): string => {
 };
 
 /**
- * Writes this home's feed for its sidebar page: data.js, then rev.js, which the page polls and which names the data it
- * may now load. Nothing is written when the data hasn't changed.
+ * Writes this home's feed: data.json for any app that reads a file, data.js for the sidebar page (which, opened from
+ * disk, can load a script but not fetch a file), then rev.js, which the page polls and which names the data it may now
+ * load. Nothing is written when the data hasn't changed.
  */
 export const writeSidebarFeed = (
   home: string,
@@ -38,6 +39,7 @@ export const writeSidebarFeed = (
   if (revisionIn(dir) === rev) {
     return 'unchanged';
   }
+  writeFileAtomic(join(dir, 'data.json'), `${json}\n`, PRIVATE);
   writeFileAtomic(join(dir, 'data.js'), `agentPanel.apply(${json});\n`, PRIVATE);
   writeFileAtomic(join(dir, 'rev.js'), `agentPanel.rev(${JSON.stringify(rev)});\n`, PRIVATE);
   return 'written';

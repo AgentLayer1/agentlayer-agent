@@ -52,7 +52,10 @@ describe('the sidebar feed', () => {
       expect(writeSidebarFeed(FOLDERS.HOME, work, () => places, dir)).toBe('written');
       const data = readFileSync(join(dir, 'data.js'), 'utf8');
       expect(data.startsWith('agentPanel.apply({')).toBe(true);
-      expect(JSON.parse(data.slice('agentPanel.apply('.length, -');\n'.length)).places).toEqual(places);
+      const plain = readFileSync(join(dir, 'data.json'), 'utf8');
+      expect(JSON.parse(plain).places).toEqual(places);
+      expect(data).toBe(`agentPanel.apply(${plain.trimEnd()});\n`);
+      expect(statSync(join(dir, 'data.json')).mode & 0o777).toBe(0o600);
       expect(readFileSync(join(dir, 'rev.js'), 'utf8')).toMatch(/^agentPanel\.rev\("[\da-f]{16}"\);\n$/);
       expect(statSync(join(dir, 'data.js')).mode & 0o777).toBe(0o600);
       expect(writeSidebarFeed(FOLDERS.HOME, work, () => places, dir)).toBe('unchanged');
