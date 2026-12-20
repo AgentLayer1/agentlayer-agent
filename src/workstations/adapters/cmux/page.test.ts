@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { pathToFileURL } from 'node:url';
-import { activeFolder, activeWorkspace, activeWindow, browsersIn, dockMove, pageSurface, selectedFolder } from '../../../../mods/workstations/adapters/cmux/read';
+import { activeFolder, activeWorkspace, activeWindow, browsersIn, dockMove, pageSurface, selectedWorkspace, windowOf } from '../../../../mods/workstations/adapters/cmux/read';
 import { pageUrl, parseTake, samePage } from '../../../../mods/workstations/page';
 
 const ADA = '/Users/ada/Agents/Ada';
@@ -47,13 +47,34 @@ test("the Dock's sidebar follows to this home only when the selected workspace i
   expect(dockMove(tree('https://example.com'), ADA, ADA), 'not a sidebar page').toBeNull();
 });
 
-test('a selection names its folder in the event, which the bridge trusts over a second look at cmux', () => {
+test('a selection names its folder and workspace in the event, which the bridge trusts over a second look at cmux', () => {
   const event = (payload: Record<string, unknown>, name = 'workspace.selected') =>
     JSON.stringify({ category: 'workspace', name, payload, type: 'event', workspace_id: 'W-2' });
-  expect(selectedFolder(event({ cwd: `${ADA}/projects`, previous_workspace_id: 'W-1', selected: true, workspace_id: 'W-2' }))).toBe(`${ADA}/projects`);
-  expect(selectedFolder(event({ cwd: ADA }, 'workspace.closed')), 'another event').toBeUndefined();
-  expect(selectedFolder(event({ workspace_id: 'W-2' })), 'no folder in it').toBeUndefined();
-  expect(selectedFolder('not json')).toBeUndefined();
+  expect(selectedWorkspace(event({ cwd: `${ADA}/projects`, previous_workspace_id: 'W-1', selected: true, workspace_id: 'W-2' }))).toEqual({
+    folder: `${ADA}/projects`,
+    workspace: 'W-2'
+  });
+  expect(selectedWorkspace(event({ cwd: ADA })), 'no id: the folder alone').toEqual({ folder: ADA, workspace: undefined });
+  expect(selectedWorkspace(event({ cwd: ADA }, 'workspace.closed')), 'another event').toBeUndefined();
+  expect(selectedWorkspace(event({ workspace_id: 'W-2' })), 'no folder in it').toBeUndefined();
+  expect(selectedWorkspace('not json')).toBeUndefined();
+});
+
+test("a selection moves only the Dock of the window that holds the workspace, as cmux's tree lays windows out", () => {
+  const nova = pageUrl('/Users/ada/Agents/Nova');
+  const dock = (url: string, ref: string) => ({ panes: [{ surfaces: [surface('browser', url, ref, true)] }] });
+  const tree = (first: string, second: string) => ({
+    active: { window_ref: 'window:2', workspace_id: 'W-2' },
+    windows: [
+      { ref: 'window:1', workspaces: [{ id: 'W-1', ...dock(first, 'surface:1') }] },
+      { ref: 'window:2', workspaces: [{ id: 'W-2', ...dock(second, 'surface:2') }] }
+    ]
+  });
+  expect(windowOf(tree(nova, nova), 'W-2')).toBe('window:2');
+  expect(windowOf(tree(nova, nova), 'W-9')).toBeUndefined();
+  expect(dockMove(tree(nova, nova), ADA, ADA, 'window:2')?.ref, 'the second window moves, not the first listed').toBe('surface:2');
+  expect(dockMove(tree(nova, PAGE), ADA, ADA, 'window:2'), "the second already shows this home: the first is another window's").toBeNull();
+  expect(browsersIn(tree(nova, PAGE)).map(({ window }) => window)).toEqual(['window:1', 'window:2']);
 });
 
 test("at start, the folder is the workspace the operator is in, by the tree's active workspace", () => {

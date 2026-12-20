@@ -11,21 +11,25 @@ const listOf = (value: unknown, key: string): Record<string, unknown>[] => {
   return Array.isArray(list) ? list.map(fieldsOf) : [];
 };
 
-export const browsersIn = (tree: unknown): { ref: string; url: string; docked: boolean }[] =>
-  listOf(tree, 'windows')
-    .flatMap((window) => listOf(window, 'workspaces'))
-    .flatMap((workspace) => listOf(workspace, 'panes'))
-    .flatMap((pane) => listOf(pane, 'surfaces'))
-    .flatMap((surface) => {
-      const [ref, url] = [textOf(surface.ref), textOf(surface.url)];
-      return surface.type === 'browser' && ref && url ? [{ ref, url, docked: surface.dock_scope !== undefined }] : [];
-    });
+/** Every browser in the tree, with the window it is in: each window has a Dock of its own. */
+export const browsersIn = (tree: unknown): { ref: string; url: string; docked: boolean; window: string | undefined }[] =>
+  listOf(tree, 'windows').flatMap((window) =>
+    listOf(window, 'workspaces')
+      .flatMap((workspace) => listOf(workspace, 'panes'))
+      .flatMap((pane) => listOf(pane, 'surfaces'))
+      .flatMap((surface) => {
+        const [ref, url] = [textOf(surface.ref), textOf(surface.url)];
+        return surface.type === 'browser' && ref && url
+          ? [{ ref, url, docked: surface.dock_scope !== undefined, window: textOf(window.ref) }]
+          : [];
+      })
+  );
 
 /** The ref of a browser showing `page`, the first one cmux lists; null when none does. */
 export const pageSurface = (tree: unknown, page: string): string | null =>
   browsersIn(tree).find((browser) => samePage(browser.url, page))?.ref ?? null;
 
-export const dockedSidebars = (tree: unknown): { ref: string; url: string }[] =>
+export const dockedSidebars = (tree: unknown): { ref: string; url: string; window: string | undefined }[] =>
   browsersIn(tree).filter((browser) => browser.docked && pageAddress(browser.url).endsWith(`/${SIDEBAR_PAGE}`));
 
 const active = (tree: unknown): Record<string, unknown> => fieldsOf(fieldsOf(tree).active);
@@ -45,22 +49,33 @@ export const activeFolder = (tree: unknown, workspaces: unknown): string | undef
   return textOf(selected?.current_directory);
 };
 
-/** The folder of the workspace a `cmux events` line says was selected. */
-export const selectedFolder = (line: string): string | undefined => {
+/** The window that holds a workspace, by its id. */
+export const windowOf = (tree: unknown, workspaceId: string): string | undefined =>
+  textOf(listOf(tree, 'windows').find((window) => listOf(window, 'workspaces').some((workspace) => workspace.id === workspaceId))?.ref);
+
+/** The workspace a `cmux events` line says was selected: its folder, and its id when the event names it. */
+export const selectedWorkspace = (line: string): { folder: string; workspace: string | undefined } | undefined => {
   const event = fieldsOf(parseJson(line));
-  return event.name === 'workspace.selected' ? textOf(fieldsOf(event.payload).cwd) : undefined;
+  const payload = fieldsOf(event.payload);
+  const folder = event.name === 'workspace.selected' ? textOf(payload.cwd) : undefined;
+  return folder === undefined ? undefined : { folder, workspace: textOf(payload.workspace_id) };
 };
 
 /**
  * The docked sidebar page to move to `home`'s, keeping its view and host, when `folder` (the selected workspace's) sits
- * in `home`; null when nothing should move.
+ * in `home`; null when nothing should move. With `window`, only that window's Dock moves.
  */
-export const dockMove = (tree: unknown, folder: string | undefined, home: string): { ref: string; url: string } | null => {
+export const dockMove = (
+  tree: unknown,
+  folder: string | undefined,
+  home: string,
+  window?: string | null
+): { ref: string; url: string } | null => {
   if (folder === undefined || !isUnder(folder, home)) {
     return null;
   }
   const page = pageUrl(home);
-  const other = dockedSidebars(tree).find((browser) => !samePage(browser.url, page));
+  const other = dockedSidebars(tree).find((browser) => (!window || browser.window === window) && !samePage(browser.url, page));
   if (!other) {
     return null;
   }
