@@ -10,6 +10,7 @@ import { env } from '@/shared/env';
 import { flagOf } from '@/shared/utils';
 import { callCmux } from './app';
 import { claimConsole, releaseConsole } from './console-claim';
+import { DISCUSS_REF, startTalk, TALK_TOPICS, type TalkTopic } from './talk';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const WORKSPACE = /^--workspace=([A-Za-z0-9-]{1,64})$/;
@@ -23,6 +24,7 @@ const IDLE_MS = 3_000;
 type ConsoleLine =
   | { readonly kind: 'messages'; readonly choice: MessageChoice; readonly id: string; readonly workspace?: string }
   | { readonly kind: 'responsibility'; readonly verb: (typeof CONSOLE_JOB_VERBS)[number]; readonly name: string }
+  | { readonly kind: 'session'; readonly topic: TalkTopic; readonly ref: string; readonly workspace?: string }
   | { readonly kind: 'refused' };
 
 const REFUSED: ConsoleLine = { kind: 'refused' };
@@ -53,11 +55,25 @@ const responsibilityLine = (verb: string | undefined, rest: readonly string[]): 
   return job && name && NAME_PATTERN.test(name) && tail ? { kind: 'responsibility', verb: job, name } : REFUSED;
 };
 
+// `session <look|turn-on> <job> [--workspace=<id>]` or `session discuss <task:…|goal:…> [--workspace=<id>]`.
+const sessionLine = (word: string | undefined, rest: readonly string[]): ConsoleLine => {
+  const topic = TALK_TOPICS.find((known) => known === word);
+  const [ref, place, ...extra] = rest;
+  const workspace = place === undefined ? null : (WORKSPACE.exec(place)?.[1] ?? undefined);
+  const known = topic === 'discuss' ? DISCUSS_REF.test(ref ?? '') : NAME_PATTERN.test(ref ?? '');
+  return topic && ref && known && workspace !== undefined && extra.length === 0
+    ? { kind: 'session', topic, ref, ...(workspace ? { workspace } : {}) }
+    : REFUSED;
+};
+
 /** The console's grammar: the sidebar's actions and nothing else. */
 export const parseLine = (line: string): ConsoleLine => {
   const [group, verb, ...rest] = line.trim().split(/\s+/);
   if (group === 'messages' && verb === 'decide') {
     return messagesLine(rest);
+  }
+  if (group === 'session') {
+    return sessionLine(verb, rest);
   }
   return group === 'responsibility' ? responsibilityLine(verb, rest) : REFUSED;
 };
@@ -66,7 +82,7 @@ export const parseLine = (line: string): ConsoleLine => {
 const NOISE = /\x1b(?:\[[0-9;?]*[ -/]*[@-~])?|[\x00-\x1f\x7f]/g;
 // Every line the sidebar sends starts with one of these; whatever came before the first on the same line is a stray
 // key. The first, since a job's own name may end in "responsibility".
-const SENT = /messages decide |responsibility /;
+const SENT = /messages decide |responsibility |session /;
 
 /**
  * The whole lines in `buffer`, each cleaned of stray keys typed before the sidebar's line, and what's left of a line
@@ -105,11 +121,20 @@ export const actOnLine = async (line: string): Promise<ActionResult> => {
   if (parsed.kind === 'refused') {
     return { status: ACTION_STATUS.failed, line: "Refused: the console runs only the sidebar's buttons." };
   }
-  const [verb, target] = parsed.kind === 'messages' ? [parsed.choice, parsed.id] : [parsed.verb, parsed.name];
+  const [verb, target] =
+    parsed.kind === 'messages'
+      ? [parsed.choice, parsed.id]
+      : parsed.kind === 'session'
+        ? [parsed.topic, parsed.ref]
+        : [parsed.verb, parsed.name];
   // A throw (a deck that won't parse, a lock held too long) is that tap's failure, never the console's end.
   const result = await Promise.resolve()
     .then(() =>
-      parsed.kind === 'messages' ? decideById(parsed.choice, parsed.id, parsed.workspace) : actOnJob(parsed.verb, parsed.name)
+      parsed.kind === 'messages'
+        ? decideById(parsed.choice, parsed.id, parsed.workspace)
+        : parsed.kind === 'session'
+          ? startTalk(parsed.topic, parsed.ref, parsed.workspace)
+          : actOnJob(parsed.verb, parsed.name)
     )
     .catch((error: unknown): ActionResult => ({
       status: ACTION_STATUS.failed,

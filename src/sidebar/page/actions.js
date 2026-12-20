@@ -71,11 +71,13 @@ const agentlayerBridge = (() => {
 })();
 window.agentlayerBridge = agentlayerBridge;
 
-// The console's line for a button, which a bridge runs; only the buttons the cmux console runs have one.
-const MESSAGE_CHOICES = ['start', 'later', 'dismiss'];
-const JOB_VERBS = ['run', 'pause', 'resume', 'clear'];
-const bridgeLine = ({ verb, id }) =>
-  MESSAGE_CHOICES.includes(verb) ? `messages decide ${verb} ${id}` : JOB_VERBS.includes(verb) ? `responsibility ${verb} ${id}` : '';
+// The console's line for a button, which a bridge runs; the bridge builds a session's prompt itself from its topic.
+const BRIDGE_GROUPS = [
+  { verbs: ['start', 'later', 'dismiss'], line: (verb, id) => `messages decide ${verb} ${id}` },
+  { verbs: ['run', 'pause', 'resume', 'clear'], line: (verb, id) => `responsibility ${verb} ${id}` },
+  { verbs: ['look', 'turn-on', 'discuss'], line: (verb, id) => `session ${verb} ${id}` }
+];
+const bridgeLine = ({ verb, id }) => BRIDGE_GROUPS.find((group) => group.verbs.includes(verb))?.line(verb, id) || '';
 
 const routeAction = (action, entry, options, platform) => {
   if (action.line) {

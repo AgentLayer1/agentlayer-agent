@@ -38,6 +38,10 @@ describe("the console's grammar", () => {
       verb: 'resume',
       name: 'weekly-goals'
     });
+    expect(parseLine('session look ai-news --workspace=W-9')).toEqual({ kind: 'session', topic: 'look', ref: 'ai-news', workspace: 'W-9' });
+    expect(parseLine('session turn-on weekly-goals')).toEqual({ kind: 'session', topic: 'turn-on', ref: 'weekly-goals' });
+    expect(parseLine('session discuss task:lo-096')).toEqual({ kind: 'session', topic: 'discuss', ref: 'task:lo-096' });
+    expect(parseLine('session discuss goal:week:2')).toEqual({ kind: 'session', topic: 'discuss', ref: 'goal:week:2' });
   });
 
   test('refuses everything else, so no line reaches a shell or another verb', () => {
@@ -53,6 +57,12 @@ describe("the console's grammar", () => {
       'responsibility run AI-News',
       'responsibility run ai-news --exact --exact',
       'heartbeat tick',
+      'session look ../etc',
+      'session discuss ai-news',
+      'session discuss task:x; rm -rf ~',
+      'session discuss goal:week:2 now',
+      'session chat ai-news',
+      'session look ai-news --workspace=$(whoami)',
       ''
     ].forEach((line) => expect(parseLine(line), line).toEqual({ kind: 'refused' }));
   });

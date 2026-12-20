@@ -165,7 +165,9 @@ describe('the page’s rules', () => {
     const run = (verb: string, id: string) => pageApi.routeAction({ verb, id, label: verb, line: 'CLI …' }, entry, {}, 'MacIntel');
     expect(run('start', 'p-9aky')).toMatchObject({ kind: 'run', bridge: 'messages decide start p-9aky' });
     expect(run('pause', 'morning-brief')).toMatchObject({ bridge: 'responsibility pause morning-brief' });
-    expect(run('discuss', 'task:x')).toMatchObject({ kind: 'run', bridge: '' });
+    expect(run('discuss', 'task:x')).toMatchObject({ kind: 'run', bridge: 'session discuss task:x' });
+    expect(run('turn-on', 'weekly-goals')).toMatchObject({ bridge: 'session turn-on weekly-goals' });
+    expect(run('open', 'x')).toMatchObject({ bridge: '' });
     expect(pageApi.routeAction(pageApi.link('x', entry.folder), entry, {}, 'MacIntel')).toMatchObject({ kind: 'copy', folder: entry.folder });
   });
 
