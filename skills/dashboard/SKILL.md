@@ -22,18 +22,13 @@ with these same two steps.
 
 ## Refresh the sidebar only
 
-"Refresh my sidebar" or "update the sidebar" means the sidebar alone: `dashboard.sidebar.html`, wherever it's open (cmux's Dock, a browser), and the older native cmux sidebar where a home still has it. Skip the steps below and make one call:
+"Refresh my sidebar" or "update the sidebar" means the sidebar alone: `dashboard.sidebar.html`, wherever it's open (cmux's Dock, a browser). Skip the steps below and make one call:
 
 ```
 mcp__plugin_agentlayer_agent__dashboard
 ```
 
-The tool runs outside the shell's sandbox, so it can write where the CLI run from Bash can't. The sidebar shows no session radar, so no `checkpoint all` first. The page's data is rewritten on every call, and an open page shows it within a second, so reply "The sidebar now shows this home's latest." Add one line only when the result's `workstations.cmux` says the older native sidebar needs something:
-
-| `workstations.cmux` | Add |
-|---|---|
-| `written`, `unchanged`, `not-installed`, `not-joined` | Nothing: the native sidebar is current, or this home doesn't use it. |
-| `failed` | The native sidebar's refresh failed; the reason is in the plugin log. |
+The tool runs outside the shell's sandbox, so it can write where the CLI run from Bash can't. The sidebar shows no session radar, so no `checkpoint all` first. The page's data is rewritten on every call, and an open page shows it within a second, so reply "The sidebar now shows this home's latest."
 
 ## Run
 
@@ -54,7 +49,7 @@ The tool runs outside the shell's sandbox, so it can write where the CLI run fro
 mcp__plugin_agentlayer_agent__dashboard
 ```
 
-Returns `{ path, bytes, workstations, tasks }`; a full refresh mentions `workstations.cmux` only when it is `failed`.
+Returns `{ path, bytes, tasks }`.
 
 3. Open it for the user (macOS) — ONLY if this session's Bash tool runs
    commands unsandboxed. If the Bash tool description mentions a command

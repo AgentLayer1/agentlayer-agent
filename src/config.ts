@@ -352,10 +352,6 @@ export const FILES = {
   get RUNNER_PROMPT() {
     return resolve(liveRoot(), 'heartbeat', 'prompt.json');
   },
-  /** The console tab the cmux sidebar types its actions into, claimed by the console while it runs (cmux/console.ts). */
-  get CONSOLE() {
-    return resolve(liveRoot(), 'cmux', 'console.json');
-  },
   /** The last few actions taken on cards and jobs, and how each went, for the surface that asked (shared/activity.ts). */
   get ACTIVITY() {
     return resolve(cacheRoot(), 'activity.json');

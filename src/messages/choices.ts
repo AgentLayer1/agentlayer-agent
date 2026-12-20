@@ -1,6 +1,6 @@
 /*
  * What a message (a proposal or a note) is to the operator: the three choices on one, what a decision on one returns,
- * and whether it shows now. Imports nothing, so the cmux sidebar's bundle can use it.
+ * and whether it shows now.
  */
 
 export const MESSAGE_CHOICES = ['start', 'later', 'dismiss'] as const;

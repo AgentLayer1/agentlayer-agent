@@ -6,10 +6,9 @@ import { pathToFileURL } from 'node:url';
 import { claudeSubscriptionOf } from '@/config';
 import { secretsReadBlocked } from '@/shared/sandbox-probe';
 import { nameHue } from '@/shared/html';
-import { REPORT_LIMIT } from '@/sidebar/entry';
-import { homeEntry } from './entry';
-import { LATER_UNTIL, NOVA, NOVA_HOME, NOVA_STATE, SCOUT, SCOUT_HOME, SCOUT_STATE } from './preview/fixture';
-import { SCHEMA } from './sidebar/data';
+import { REPORT_LIMIT, sidebarEntry as homeEntry } from './entry';
+import { LATER_UNTIL, NOVA, NOVA_HOME, NOVA_STATE, SCOUT, SCOUT_HOME, SCOUT_STATE } from './fixture';
+import { SCHEMA } from './data';
 
 const url = (...parts: string[]) => pathToFileURL(join(...parts)).href;
 const taskPath = (project: string, id: string) => join(NOVA_HOME, 'projects', project, 'tasks', `${id}.md`);
@@ -152,7 +151,7 @@ test('the goals carry the year’s theme, each block’s date or month, and a pr
 });
 
 test('the proposals still to decide, put-off ones included, carry what a card shows and never the prompt or source', () => {
-  const { proposals, heartbeat } = homeEntry(NOVA_HOME, NOVA, NOVA_STATE);
+  const { proposals } = homeEntry(NOVA_HOME, NOVA, NOVA_STATE);
   expect(proposals.map((item) => item.id)).toEqual(['p-a1', 'p-a2', 'p-a3']);
   expect(proposals[0]).toEqual({
     id: 'p-a1',
@@ -171,17 +170,10 @@ test('the proposals still to decide, put-off ones included, carry what a card sh
   });
   expect(proposals[2]?.laterUntil).toBe(LATER_UNTIL);
   expect(JSON.stringify(proposals)).not.toContain('Touch nothing outside the home');
-  expect(heartbeat).toEqual({ surfaceId: 'w-nova-s2-surface', workspaceId: 'w-nova', session: 'w-nova-s2' });
 });
 
 test('the entry carries the home as a file URL for the Finder button', () => {
   expect(homeEntry(NOVA_HOME, NOVA, NOVA_STATE).folder).toBe(pathToFileURL(NOVA_HOME).href);
-});
-
-test('a home with no heartbeat, or none in cmux, has no place for the buttons', () => {
-  expect(homeEntry(SCOUT_HOME, SCOUT, SCOUT_STATE).heartbeat).toBeNull();
-  const elsewhere = { ...NOVA_STATE, heartbeat: { token: 's', session: 's', title: 's', since: '', beatAt: '', every: 55 } };
-  expect(homeEntry(NOVA_HOME, NOVA, elsewhere).heartbeat).toBeNull();
 });
 
 // The launcher reads the given home's secrets, so each case gets a home of its own.

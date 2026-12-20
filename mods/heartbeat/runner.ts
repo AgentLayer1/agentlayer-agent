@@ -196,7 +196,7 @@ function refusal(name: string, lock: RunnerLock, now: number, root: string): str
   const dayOf = (at: string | number): string => new Date(at).toLocaleDateString('en-GB', { timeZone, day: 'numeric', month: 'short' });
   // A runner tab lives for days, so one started before today says which day.
   const started = `${dayOf(lock.since) === dayOf(now) ? '' : `${dayOf(lock.since)} `}${clockOf(lock.since, timeZone)}`;
-  const find = lock.place?.cmux ? " In cmux, tap the home card at the top of the sidebar's INBOX to go to its tab." : '';
+  const find = lock.place?.cmux ? " In cmux, the sidebar's Runner link, under its jobs, goes to its tab." : '';
   return [
     `${name}'s runner is another session, *${lock.title}*, started ${started}, last beat ${seconds}s ago.${find}`,
     `To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go ${LIVE_MS / MINUTE_MS} minutes after its last beat.`,
@@ -262,7 +262,7 @@ const welcome = (name: string, every: number, replaced: string, inCmux: boolean,
   [
     `🏠 **This tab is ${name}'s home now.** It runs ${name}'s heartbeat (checking in every minute, model work at most every ${every}m while you're around) and watches over your other sessions. Come back here any time.${replaced}`,
     'Try: *which session needs me?* · *ask my sessions for a status* · *update my PRs with main* · *what needs me today?*',
-    `${inCmux ? "The home card at the top of the sidebar's INBOX brings you back here, and its buttons show what they did in a small console below this tab. " : ''}To stop, run /heartbeat off or close this tab. ${link}`
+    `${inCmux ? "The sidebar's Runner link, under its jobs, brings you back here, and this tab runs the sidebar's buttons. " : ''}To stop, run /heartbeat off or close this tab. ${link}`
   ].join('\n\n');
 
 function stopTimers(): void {

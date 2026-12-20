@@ -363,7 +363,7 @@ describe('footprint', () => {
     });
   });
 
-  test('cmux: each agent in the sidebar, the pasted buttons and shortcuts that match, and the backups', () => {
+  test('cmux: the older native sidebar file, the pasted buttons and shortcuts that match, and the backups', () => {
     const { dirs, write, agent, gather } = machine();
     const ada = agent('Ada');
     write(
@@ -382,10 +382,9 @@ describe('footprint', () => {
     });
     write(join(dirs.user, '.config', 'cmux', 'cmux.json.bak-20261201'), '{}');
     const items = gather().items;
-    expect(items.find(({ id }) => id === `cmux-sidebar:${ada}`)?.removal).toEqual({
-      kind: 'command',
-      commands: [`bun '${join(dirs.plugin, 'src', 'cli.ts')}' cmux sidebar remove --home='${ada}'`]
-    });
+    const sidebar = items.find(({ id }) => id === 'cmux-sidebar-file');
+    expect(sidebar).toMatchObject({ path: join(dirs.user, '.config', 'cmux', 'sidebars', 'agentlayer.js'), removal: { kind: 'command' } });
+    expect(items.some(({ id }) => id.startsWith('cmux-sidebar:'))).toBe(false);
     expect(items.find(({ id }) => id === 'cmux-settings')?.removal).toMatchObject({
       lines: [
         'actions.manager',

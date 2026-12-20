@@ -93,7 +93,7 @@ const until = (iso) => {
   if (diff < 3_600_000) return `in ${Math.max(1, Math.round(diff / 60_000))}m`;
   return when(iso);
 };
-// A due date in the cmux sidebar's words and tone (src/cmux/sidebar/due.ts, src/work/due.ts).
+// A due date in the dashboard's words and tone (src/work/due.ts).
 const dueWord = (due) => {
   const days = daysUntil(due);
   if (days === null) return null;
@@ -115,7 +115,7 @@ const matcher = (query) => {
   return (...texts) => !needle || texts.join(' ').toLowerCase().includes(needle);
 };
 
-// The same CLI lines the cmux console runs and the same prompts its session buttons open (src/cmux/sidebar).
+// The CLI lines and session prompts a button copies when no bridge runs it; the bridge runs the same (src/cmux/clicks.ts).
 // Every value from the data is quoted: the operator pastes these into a shell.
 const commandsFor = (entry) => {
   const session = (slash) => `( cd ${shellQuote(entry.home)} && ${entry.launcher} ${shellQuote(slash)} )`;

@@ -370,7 +370,7 @@ describe('the runner', () => {
     const { host, said } = await runner($, on);
     expect(said).toStartWith("🏠 **This tab is Ada's home now.**");
     expect(said, 'the welcome says what to try here').toContain('Try: *which session needs me?*');
-    expect(said, 'a tab in cmux hears where its home card is').toContain("sidebar's INBOX");
+    expect(said, 'a tab in cmux hears how the sidebar finds it').toContain("sidebar's Runner link");
     expect(said).toContain(DASHBOARD);
     expect(lockIn(host)).toMatchObject({ token: TOKEN, session: 'session-1', title: 'Ada · session-', every: 55 });
     expect(host.ticks[0]).toMatchObject({ token: TOKEN, ended: [], attached: [] });
@@ -398,12 +398,12 @@ describe('the runner', () => {
     expect(host.ticks).toEqual([]);
   });
 
-  test("a refusal points at the cmux sidebar only when the runner's tab is in cmux", async ($, on) => {
+  test("a refusal points at the sidebar only when the runner's tab is in cmux", async ($, on) => {
     const { host } = heartbeatHost(on);
     foreignLock(host, 20_000);
     host.files[RUNNER] = JSON.stringify({ ...JSON.parse(host.files[RUNNER] ?? '{}'), place: { cmux: { surfaceId: 'S1', workspaceId: 'W1' } } });
     await start($, host);
-    expect((await run($, 'heartbeat')).text).toContain("last beat 20s ago. In cmux, tap the home card at the top of the sidebar's INBOX to go to its tab. To run it here");
+    expect((await run($, 'heartbeat')).text).toContain("last beat 20s ago. In cmux, the sidebar's Runner link, under its jobs, goes to its tab. To run it here");
   });
 
   test('a runner tab outside cmux hears nothing of the sidebar in its welcome', async ($, on) => {

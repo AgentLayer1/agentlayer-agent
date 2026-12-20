@@ -1,10 +1,10 @@
-import type { Health } from '../../../mods/heartbeat/contract';
-import type { Group } from '../../../mods/shared/lanes';
+import type { Health } from '../../mods/heartbeat/contract';
+import type { Group } from '../../mods/shared/lanes';
 
 /**
- * The entry format's version. A sidebar shows an entry with another schema as "update this agent".
+ * The entry format's version, which moves when a field changes meaning.
  */
-export const SCHEMA = 14;
+export const SCHEMA = 15;
 
 export interface TaskItem {
   id: string;
@@ -278,19 +278,6 @@ export interface HeartbeatState {
   every: number;
 }
 
-/**
- * Where a tab sits in cmux: the home's runner tab, or its console.
- */
-export interface HeartbeatPlace {
-  surfaceId: string;
-  workspaceId: string;
-  /**
-   * The runner's Claude session, as cmux names its agent; another session started in the same tab is not the runner.
-   * Absent for a console, and in an entry an older plugin wrote.
-   */
-  session?: string;
-}
-
 /** One action taken on a card or a job, and how it went, as the plugin recorded it. */
 export interface ActivityItem {
   at: string;
@@ -368,21 +355,11 @@ export interface HomeEntry {
    * `file://` URL of the home, for the Finder button on Sessions; absent in an older entry.
    */
   folder?: string;
-  heartbeat: HeartbeatPlace | null;
   heartbeatState: HeartbeatState;
   /**
-   * What a button with no console and no workspace to open one in copies for a terminal, before its verb: the CLI,
-   * pointed at this home.
+   * What a button copies for a terminal, before its verb, when no bridge runs it: the CLI, pointed at this home.
    */
   cli: string;
-  /**
-   * The home's console, where the buttons send their lines while it runs; null with none. Absent in an entry an older plugin wrote.
-   */
-  console?: HeartbeatPlace | null;
-  /**
-   * The command a new console pane runs: cmux runs it in place of a shell, so none is left when it closes.
-   */
-  consoleCommand?: string;
   /** The newest actions taken on this home's cards and jobs, newest first. */
   activity?: ActivityItem[];
   /**
@@ -394,27 +371,4 @@ export interface HomeEntry {
    * older plugin wrote.
    */
   codeFolders?: string[];
-}
-
-export interface StartPage {
-  tab: 'sessions' | 'projects' | 'reports' | 'recent';
-  /**
-   * Projects opens on the goals instead of the projects.
-   */
-  goals?: boolean;
-  /**
-   * Cards that start open: `tasks` for the Tasks card, or a project's slug.
-   */
-  expanded?: string[];
-}
-
-export interface SidebarData {
-  /**
-   * Keyed by the home's absolute path.
-   */
-  homes: Record<string, HomeEntry>;
-  /**
-   * The page to open on; only a preview sets it, so a screenshot can show any page. Absent, Sessions.
-   */
-  open?: StartPage;
 }

@@ -16,10 +16,6 @@ import { renderDashboardHtml } from './html-render';
 interface Written {
   path: string;
   bytes: number;
-  /**
-   * How each workstation's own view took the home, by its name.
-   */
-  workstations: Record<string, string>;
 }
 
 const writeNow = async (): Promise<Written> => {
@@ -31,15 +27,15 @@ const writeNow = async (): Promise<Written> => {
   writeSidebarPage(FOLDERS.HOME, work);
   // The adapters bring every workstation's code, so the dashboard loads them only when it reaches for them.
   const { refreshHome } = await import('@/adapters');
-  const workstations = refreshHome(FOLDERS.HOME, work);
-  return { path: FILES.DASHBOARD, bytes: Buffer.byteLength(html), workstations };
+  refreshHome(FOLDERS.HOME, work);
+  return { path: FILES.DASHBOARD, bytes: Buffer.byteLength(html) };
 };
 
 let previous: Promise<unknown> = Promise.resolve();
 let waiting: Promise<Written> | null = null;
 
 /**
- * Writes `<HOME>/dashboard.html`, with the attention pages and the cmux sidebar, from the files
+ * Writes `<HOME>/dashboard.html`, with the attention pages and the sidebar page, from the files
  * as they are when the write starts. Writes run one at a time, so an older one never lands after a newer one, and a
  * request made while one waits to start shares it: that write reads the files after the request anyway.
  */

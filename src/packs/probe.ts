@@ -2,7 +2,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { CMUX_APP } from '@/cmux/app';
-import { sidebarJoined } from '@/cmux/lifecycle';
+import { dockSeeded } from '@/cmux/dock';
+import { readRoster } from '@/sidebar/roster';
 import { listSecretEntries } from '@/config';
 import { connectors } from '@/helpdesk/connectors';
 import { readMergedSettings, readSettingsFile } from '@/home/settings-scope';
@@ -73,7 +74,7 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
       readdirSync(skills, { withFileTypes: true }).some(
         (entry) => !entry.name.startsWith('.') && entry.isSymbolicLink()
       ),
-    cmuxJoined: macos && sidebarJoined(home),
+    cmuxDocked: macos && dockSeeded() && readRoster().some((agent) => agent.home === home),
     finances: financeEntities(home),
     macos,
     command: (name) => Bun.which(name) !== null,

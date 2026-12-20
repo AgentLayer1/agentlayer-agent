@@ -2,7 +2,6 @@ import type { NoteAdapter } from '@/notes/adapter';
 import type { AlertAdapter } from '@/responsibilities/alerts';
 import type { SessionLauncher } from '@/sessions/launch';
 import type { HomeState } from '@/sidebar/entry';
-import type { Work } from '@/work/model';
 
 export interface PlaceLink {
   label: string;
@@ -40,14 +39,6 @@ export interface Workstation {
    * Tells the operator new proposals are waiting.
    */
   announce?: (titles: readonly string[], agentName: string) => void;
-  /**
-   * Redraws the workstation's own view of the home and says how it went; never throws.
-   */
-  refresh?: (home: string, work: Work) => string;
-  /**
-   * Whether the home shows in the workstation's own view.
-   */
-  joined?: (home: string) => boolean;
   /**
    * The places the web sidebar links to when it is shown inside this workstation.
    */

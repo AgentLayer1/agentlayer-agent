@@ -399,8 +399,8 @@ const inboxRow = (snap: StatusSnapshot, card: InboxCard): string => {
 };
 
 /**
- * Today → Attention's Inbox: what the agent surfaced on its own, as the cmux sidebar's INBOX lists it, so a home
- * without cmux sees it too. The page runs nothing, so each card carries the CLI lines that decide it, to copy.
+ * Today → Attention's Inbox: what the agent surfaced on its own, as the sidebar's inbox lists it, so the
+ * dashboard shows it too. The page runs nothing, so each card carries the CLI lines that decide it, to copy.
  */
 const inboxLane = (snap: StatusSnapshot): string => {
   const { cards } = snap.inbox;
@@ -1204,7 +1204,7 @@ const pageReports = (snap: StatusSnapshot): string => {
 };
 
 // ── responsibilities ──────────────────────────────────────────────────
-// Ongoing jobs the heartbeat runs, drawn from the one view model the cmux sidebar and `responsibility list` draw too.
+// Ongoing jobs the heartbeat runs, drawn from the one view model the sidebar and `responsibility list` draw too.
 
 /** A stored instant on the home's clock: `16:30` today, `Dec 9 16:30` another day. */
 const homeClock = (snap: StatusSnapshot, iso: string): string => {
@@ -1277,9 +1277,7 @@ const pageHeartbeats = (snap: StatusSnapshot): string => {
     HEARTBEAT_PANELS.map((id) => ({ id, label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`, body: parts[id] }))
   );
   const act = hint(
-    `In a Claude Code tab here, /heartbeat starts the heartbeat, /heartbeat list shows every job, and /heartbeat run, pause or resume followed by a job's name acts on one.${
-      snap.heartbeat.cmux ? ' In cmux, the Heartbeats switch in the sidebar does the same.' : ''
-    }`
+    `In a Claude Code tab here, /heartbeat starts the heartbeat, /heartbeat list shows every job, and /heartbeat run, pause or resume followed by a job's name acts on one.`
   );
   const script = [
     jsonBlock('heartbeat-data', snap.heartbeat.view, 'HEARTBEAT'),

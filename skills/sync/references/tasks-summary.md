@@ -1,6 +1,6 @@
 # The tasks summary
 
-The theme of the open tasks, in one line, the way the year's goals have a theme, kept in `<HOME>/projects/TASKS.md` between `<!-- SUMMARY:START -->` and `<!-- SUMMARY:END -->`, right under the goals. The cmux sidebar opens its Projects page on it. Sync writes it on every run; the heartbeat's `tasks` job rewrites it once it's six hours old.
+The theme of the open tasks, in one line, the way the year's goals have a theme, kept in `<HOME>/projects/TASKS.md` between `<!-- SUMMARY:START -->` and `<!-- SUMMARY:END -->`, right under the goals. Sync writes it on every run; the heartbeat's `tasks` job rewrites it once it's six hours old.
 
 Replace only what sits between the markers, with Edit; a rebuild of TASKS.md keeps the block, as it keeps the goals. The block holds three things:
 

@@ -1,6 +1,6 @@
 import { extname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { readRecentFiles, stemOf, type RecentFile } from '@/cmux/recent';
+import { readRecentFiles, stemOf, type RecentFile } from './recent';
 import {
   SCHEMA,
   type HeartbeatState,
@@ -12,7 +12,7 @@ import {
   type ReportItem,
   type ResponsibilityItem,
   type TaskItem
-} from '@/cmux/sidebar/data';
+} from './data';
 import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
 import { readRunner, readView, type HeartbeatView } from '@/heartbeat/view';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
@@ -32,11 +32,6 @@ import { taskOrderById } from '@/work/order';
 import { byLastUpdate, goalsView, lastUpdate, live, projectLoad } from '@/work/views';
 import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf, type RunnerLock } from '../../mods/heartbeat/contract';
 import { GROUP } from '../../mods/shared/lanes';
-
-/**
- * A home as every sidebar shows it. A workstation adds the places only it can reach (cmux its runner and console tabs).
- */
-export type SidebarEntry = Omit<HomeEntry, 'heartbeat' | 'console' | 'consoleCommand'>;
 
 // Enough for a few weeks of reports while keeping the shared sidebar file small; the dashboard lists them all.
 export const REPORT_LIMIT = 40;
@@ -169,7 +164,7 @@ export const sidebarEntry = (
   work: Work,
   { proposals = EMPTY_LEDGER, notes = EMPTY_NOTES, heartbeat = null, view = null, recent = [], responsibilities = [] }: Partial<HomeState> = {},
   now: Date = new Date()
-): SidebarEntry => {
+): HomeEntry => {
   // An index line without a link names a report nothing can open.
   const openable = byLastUpdate(work.reports.filter((report) => report.path !== ''));
   const tasks = live(work)

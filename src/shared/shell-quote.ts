@@ -1,5 +1,4 @@
 /**
- * `text` single-quoted for a POSIX shell, so it is taken as written. Imports nothing, so the cmux sidebar's bundle can
- * include it.
+ * `text` single-quoted for a POSIX shell, so it is taken as written.
  */
 export const shellQuoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;

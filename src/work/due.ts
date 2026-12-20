@@ -1,6 +1,5 @@
 /*
- * How a date reads against a day: the dashboard and the cmux sidebar both class and word dates through this file. It
- * imports nothing, because the sidebar bundles it into cmux's runtime, where its typecheck has no Node or Bun.
+ * How a date reads against a day: the dashboard and the sidebar both class and word dates through this file.
  */
 
 const DAY_MS = 86_400_000;

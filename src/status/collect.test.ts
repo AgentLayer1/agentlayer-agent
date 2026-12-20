@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { FOLDERS } from '@/config';
-import { NOVA } from '@/cmux/preview/fixture';
+import { NOVA } from '@/sidebar/fixture';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import type { WorkTask } from '@/work/model';
 import { collectStatus, operatorGithubLogin } from './collect';

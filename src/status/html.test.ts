@@ -100,7 +100,7 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
     soulSections: [{ title: 'Vibe', lines: ['Concise by default. Walls of text are a crime.'] }]
   },
   responsibilities: [],
-  heartbeat: { view: heartbeatView(), script: '.state/cache/heartbeat.js', cmux: false },
+  heartbeat: { view: heartbeatView(), script: '.state/cache/heartbeat.js' },
   live: [],
   operator: {
     name: 'Alex',
@@ -1140,7 +1140,7 @@ describe('renderDashboardHtml', () => {
         }
       ]
     };
-    return makeSnapshot({ responsibilities: cards, heartbeat: { view, script: '.state/cache/heartbeat.js', cmux: false } });
+    return makeSnapshot({ responsibilities: cards, heartbeat: { view, script: '.state/cache/heartbeat.js' } });
   };
   const heartbeatsOf = (html: string): string => html.slice(html.indexOf('data-page="heartbeats"'), html.indexOf('data-page="reports"'));
 
@@ -1174,9 +1174,6 @@ describe('renderDashboardHtml', () => {
       `<a href="${escapeHtml(`obsidian://open?path=${encodeURIComponent('/home/ada/reports/responsibilities/pr-replies.md')}`)}">report</a>`
     );
     expect(page, 'it says once how to act, in /heartbeat').toContain('In a Claude Code tab here, /heartbeat starts the heartbeat, /heartbeat list shows every job');
-    expect(page, 'naming cmux only where its sidebar is set up').not.toContain('In cmux');
-    const withCmux = renderDashboardHtml(makeSnapshot({ heartbeat: { ...heartbeatSnapshot().heartbeat, cmux: true } }));
-    expect(heartbeatsOf(withCmux)).toContain('In cmux, the Heartbeats switch in the sidebar does the same.');
     const empty = heartbeatsOf(renderDashboardHtml(makeSnapshot()));
     expect(empty).toContain('No responsibilities yet.');
     expect(empty).toContain('Off · no heartbeat has ticked in this home');

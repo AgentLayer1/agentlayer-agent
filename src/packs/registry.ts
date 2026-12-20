@@ -35,7 +35,7 @@ export interface Probe {
   exists: (path: string) => boolean;
   /** A third-party skill library is linked into `.claude/skills/`. */
   libraries: boolean;
-  cmuxJoined: boolean;
+  cmuxDocked: boolean;
   /** Each finances entity, and whether a company one lists its accounts. */
   finances: readonly { slug: string; company: boolean; accounts: boolean }[];
   macos: boolean;
@@ -329,12 +329,12 @@ export const PACKS = {
   cmux: {
     label: 'cmux',
     group: PackGroup.Workspace,
-    blurb: "the AgentLayer sidebar in cmux: every session by what needs you, each agent's tasks and pages",
+    blurb: "the AgentLayer sidebar in cmux's Dock: each agent's inbox, jobs, tasks and pages, its buttons run by the heartbeat",
     walk: 'cmux',
     removable: true,
     available: (probe) => probe.cmuxApp,
     recommended: (probe) => probe.inCmux,
-    parts: (probe) => [{ label: 'this home in the cmux sidebar', ok: probe.cmuxJoined }]
+    parts: (probe) => [{ label: 'the sidebar in the Dock, with this home in its picker', ok: probe.cmuxDocked }]
   },
   finances: {
     label: 'Finances',

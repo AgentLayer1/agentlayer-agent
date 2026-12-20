@@ -2,8 +2,8 @@ import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { homeEntry } from './entry';
-import { NOVA, NOVA_HOME } from './preview/fixture';
+import { sidebarEntry as homeEntry } from './entry';
+import { NOVA, NOVA_HOME } from './fixture';
 import { readRecentFiles, RECENT_LIMIT, type HomeFolders } from './recent';
 
 const NOW = Date.UTC(2026, 10, 9, 2, 0);

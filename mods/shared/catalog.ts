@@ -178,8 +178,8 @@ export const SIDEBAR_FEATURE = {
   id: 'sidebar',
   title: 'Sidebar refresh',
   summary:
-    "A file this conversation writes or edits in the home shows in the cmux sidebar's Recent within seconds, with no model turn.",
-  where: 'the cmux sidebar',
+    "A file this conversation writes or edits in the home shows in the sidebar's Recent within seconds, with no model turn.",
+  where: 'the sidebar page',
   commands: [],
   tools: []
 } as const satisfies ModFeature;

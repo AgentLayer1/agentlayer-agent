@@ -103,7 +103,7 @@ export const healthOf = (view: HealthInput | null, now: Date | number): Health =
 };
 
 /**
- * A live heartbeat's words, shared by the band and the cmux sidebar: what runs and for how long, then what comes next,
+ * A live heartbeat's words, shared by the band and the dashboard: what runs and for how long, then what comes next,
  * its time as `clock` writes it; none when nothing runs or is due.
  */
 export const liveWords = (running: readonly Running[], next: readonly Next[], now: number, clock: (iso: string) => string): string[] => {

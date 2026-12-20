@@ -1,11 +1,10 @@
 /**
- * What AgentLayer leaves on the machine outside the host CLIs: the history folders, the cmux sidebar and terminal
+ * What AgentLayer leaves on the machine outside the host CLIs: the history folders, the older cmux sidebar and terminal
  * settings, a shell function, helpdesk downloads, Xcode's folder grant, the plugin's own folders, and each agent's
  * folder itself.
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { sidebarFile, parseSidebar, SIDEBAR_NAME } from '@/cmux/file';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
 import { downloadsFolder } from '@/helpdesk/download';
 import { boundHome, linkTarget, ownsHome, recordedGitDir } from '@/home/git-dir-record';
@@ -20,10 +19,8 @@ import {
   deleteCommand,
   deleteEmptyCommand,
   GROUPS,
-  homeNamed,
   isPluginCopy,
   MATCHED_NOTE,
-  quoted,
   readJson,
   readLines,
   readToml,
@@ -109,41 +106,18 @@ const history = (machine: Machine): FootprintItem[] => {
   ];
 };
 
+// The native cmux sidebar the plugin wrote before the web sidebar replaced it; nothing manages the file now.
 const sidebar = (machine: Machine): FootprintItem[] => {
-  const { dirs } = machine;
-  const path = sidebarFile(join(dirs.user, '.config', 'cmux', 'sidebars'));
-  if (!existsSync(path)) {
-    return [];
-  }
-  const parsed = parseSidebar(readFileSync(path, 'utf-8'));
-  const joined = Object.keys(parsed?.homes ?? {}).flatMap((folder) => homeNamed(machine, folder) ?? []);
-  const cli = join(dirs.plugin, 'src', 'cli.ts');
-  return [
-    ...joined.map(
-      (home): FootprintItem => ({
-        id: `cmux-sidebar:${home}`,
-        group: GROUPS.AGENT,
-        home,
-        area: 'cmux',
-        title: 'In the AgentLayer sidebar',
-        why: 'The sidebar shows each agent’s projects and tasks; the last agent out deletes the sidebar file.',
-        path,
-        removal: {
-          kind: 'command',
-          commands: [`bun ${quoted(cli, dirs.platform)} cmux sidebar remove --home=${quoted(home, dirs.platform)}`]
-        }
-      })
-    ),
-    ...when(joined.length === 0, {
-      id: 'cmux-sidebar-file',
-      group: GROUPS.SHARED,
-      area: 'cmux',
-      title: 'The AgentLayer sidebar',
-      why: `The sidebar file, ${SIDEBAR_NAME}.js, with no agent left in it.`,
-      path,
-      removal: { kind: 'command', commands: [deleteCommand(path, dirs.platform)] }
-    })
-  ];
+  const path = join(machine.dirs.user, '.config', 'cmux', 'sidebars', 'agentlayer.js');
+  return when(existsSync(path), {
+    id: 'cmux-sidebar-file',
+    group: GROUPS.SHARED,
+    area: 'cmux',
+    title: 'The older AgentLayer sidebar',
+    why: 'The native cmux sidebar file from before the sidebar moved to the Dock; no agent uses it.',
+    path,
+    removal: { kind: 'command', commands: [deleteCommand(path, machine.dirs.platform)] }
+  });
 };
 
 const cmuxSettings = (machine: Machine): FootprintItem[] => {
@@ -184,7 +158,7 @@ const cmuxSettings = (machine: Machine): FootprintItem[] => {
       group: GROUPS.PASTED,
       area: 'cmux',
       title: 'Recommended buttons and shortcuts',
-      why: 'The setup recommended a button per agent CLI, a Manager button that opens the sidebar, and a few shortcuts.',
+      why: 'The setup recommended a button per agent CLI, an Agents button that opens the Dock, and a few shortcuts.',
       path,
       removal: {
         kind: 'edit',

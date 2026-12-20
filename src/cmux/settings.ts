@@ -264,7 +264,7 @@ const checkCmux = (home: string, applications: string, launcher: Launcher, hosts
     text === null
       ? {
           kind: 'none',
-          why: `cmux has no settings file yet. The recommended one adds a Claude Code button${hosts.map((name) => `, an ${HOST_ACTIONS[name].title} button`).join('')} and a Manager button that opens the AgentLayer sidebar, plus a few shortcuts.`
+          why: `cmux has no settings file yet. The recommended one adds a Claude Code button${hosts.map((name) => `, an ${HOST_ACTIONS[name].title} button`).join('')} and an Agents button that opens the Dock, where the AgentLayer sidebar is, plus a few shortcuts.`
         }
       : yours === null
         ? { kind: 'broken', why: `${shown} isn't valid JSON, so cmux ignores it. Fix it first, then check again.` }

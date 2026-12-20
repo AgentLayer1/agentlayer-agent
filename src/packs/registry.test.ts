@@ -15,7 +15,7 @@ const probe = (extra: Partial<Probe> = {}): Probe => ({
   mcpServers: [],
   exists: () => false,
   libraries: false,
-  cmuxJoined: false,
+  cmuxDocked: false,
   finances: [],
   macos: true,
   command: () => false,

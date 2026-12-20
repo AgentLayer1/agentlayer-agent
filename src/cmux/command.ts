@@ -1,31 +1,12 @@
 import { pathToFileURL } from 'node:url';
 import { FILES, FOLDERS } from '@/config';
 import { CLI_COMMAND } from '@/shared/naming';
-import { readHomeState } from '@/sidebar/entry';
 import { writeSidebarPage } from '@/sidebar/page';
 import { buildWork } from '@/work/build';
 import { cmuxTooOld, cmuxVersion, MIN_CMUX } from './app';
 import { seedDock, showInDock } from './dock';
-import { homeEntry } from './entry';
-import { defaultTarget, refreshSidebar, removeSidebar } from './lifecycle';
 
-const USAGE = `Usage: ${CLI_COMMAND} cmux sidebar <install|refresh|remove> | cmux console | cmux act <line>`;
-const INSTALL = `${CLI_COMMAND} cmux sidebar install`;
-const NOT_INSTALLED = `The AgentLayer sidebar isn’t installed. Add this home from a terminal inside cmux with: ${INSTALL}`;
-
-const REFRESHED = {
-  'not-installed': NOT_INSTALLED,
-  'not-joined': `This home isn’t in the AgentLayer sidebar. Add it from a terminal inside cmux with: ${INSTALL}`,
-  unchanged: 'The sidebar is up to date.',
-  written: 'The sidebar now shows this home’s latest projects and tasks.'
-} as const;
-
-const REMOVED = {
-  'not-installed': 'The AgentLayer sidebar isn’t installed.',
-  'not-joined': 'This home isn’t in the AgentLayer sidebar.',
-  removed: 'This home is out of the AgentLayer sidebar; the other homes stay.',
-  'removed-file': `This was the sidebar's last home, so it's deleted. Pick another right sidebar with: cmux right-sidebar set files`
-} as const;
+const USAGE = `Usage: ${CLI_COMMAND} cmux sidebar <install|refresh> | cmux act <line>`;
 
 const SEEDED = {
   added: 'New cmux windows open it in their Dock too (~/.config/cmux/dock.json, backed up first).',
@@ -69,17 +50,12 @@ const installInDock = async (): Promise<number> => {
  */
 export const runCmuxCommand = async (command: string | undefined, args: string[]): Promise<number> => {
   const [verb] = args.filter((arg) => !arg.startsWith('--'));
-  if (command === 'console') {
-    const { runConsole } = await import('./console');
-    return runConsole(args);
-  }
   if (command === 'act') {
     const { act } = await import('./act');
     // Always 0: the result says how it went, so the runner that asked reads it rather than an error.
     console.log(JSON.stringify(await act(args.join(' '))));
     return 0;
   }
-  const target = defaultTarget();
   if (command !== 'sidebar') {
     console.error(USAGE);
     return 1;
@@ -88,12 +64,8 @@ export const runCmuxCommand = async (command: string | undefined, args: string[]
     return installInDock();
   }
   if (verb === 'refresh') {
-    const entry = homeEntry(FOLDERS.HOME, buildWork(), readHomeState());
-    console.log(REFRESHED[refreshSidebar(FOLDERS.HOME, entry, target)]);
-    return 0;
-  }
-  if (verb === 'remove') {
-    console.log(REMOVED[removeSidebar(FOLDERS.HOME, target)]);
+    const { redrawHome } = await import('@/adapters');
+    redrawHome(FOLDERS.HOME);
     return 0;
   }
   console.error(USAGE);

@@ -35,7 +35,7 @@ export interface Inbox {
 const newestFirst = (a: InboxCard, b: InboxCard): number => Date.parse(b.at) - Date.parse(a.at);
 
 /**
- * What the cmux sidebar's INBOX shows for one home: proposals and notes, newest first, those put off with Later hidden
+ * What the sidebar's inbox shows for one home: proposals and notes, newest first, those put off with Later hidden
  * until their time.
  */
 export const inboxCards = (proposals: ProposalLedger, notes: NoteLedger, now: Date): InboxCard[] =>

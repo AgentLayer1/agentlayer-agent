@@ -27,6 +27,5 @@
     "strictPropertyInitialization": false,
     "verbatimModuleSyntax": true
   },
-  "include": ["src", "skills/**/*.ts", "test/**/*.ts"],
-  "exclude": ["src/cmux/sidebar"]
+  "include": ["src", "skills/**/*.ts", "test/**/*.ts"]
 }

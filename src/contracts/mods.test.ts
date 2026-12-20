@@ -17,7 +17,7 @@ import { MESSAGE_CHOICES as MOD_CHOICES } from '../../mods/heartbeat/beat';
 import { parseAnswer, parseEvery, parseView, RUN_KINDS } from '../../mods/heartbeat/contract';
 import { KINDS } from '@/responsibilities/kinds';
 import { MESSAGE_CHOICES } from '@/messages/choices';
-import { readRecentFiles } from '@/cmux/recent';
+import { readRecentFiles } from '@/sidebar/recent';
 
 describe('mods', () => {
   test("the task linker's id shape is the plugin's, collision prefixes and four-digit ids included", () => {

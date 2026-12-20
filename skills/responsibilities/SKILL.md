@@ -19,7 +19,7 @@ A responsibility is an outcome the agent owns over time ("every PR review commen
 | "what are you keeping an eye on?", "review my responsibilities", "About the `<name>` responsibility:", "pause everything" | [review](references/review.md) |
 | "pause / resume / retire `<name>`" | `responsibility_write` with `set: { status: paused \| active \| retired }`; resuming a job with no review date sets `pilot`, except the plugin's built-in jobs (`tasks`, `scout`, the card and check jobs), which resume `active`. Say what changed in one line. From any Claude Code tab, `/heartbeat pause <name>` and `/heartbeat resume <name>` do the same |
 | "run `<name>` now" | Give them `/heartbeat run <name>` for any Claude Code tab, or `responsibility run <name>` for the plugin's CLI; it starts at the runner's next tick. `tasks` runs with `/heartbeat now`, `scout` with `/heartbeat scout`. A card job (`handler: card`) posts only on its own clock: its card's Start, from the deck, is the way in |
-| "show me what you're running" | The dashboard's Heartbeats page, or the cmux sidebar's Heartbeats shelf; here, `responsibility_status` |
+| "show me what you're running" | The dashboard's Heartbeats page, or the sidebar's jobs; here, `responsibility_status` |
 | One thing to do once | Not a responsibility: hand it to a task, and say why |
 
 ## Rules every mode keeps

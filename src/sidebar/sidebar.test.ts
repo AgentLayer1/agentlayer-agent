@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
-import { parseLine } from '@/cmux/console';
+import { parseLine } from '@/cmux/clicks';
 import { healthOf } from '../../mods/heartbeat/contract';
 import { FILES, FOLDERS } from '@/config';
 import { buildWork } from '@/work/build';

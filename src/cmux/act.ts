@@ -6,12 +6,12 @@ import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
 import { isRecord } from '@/shared/json-block';
 import { activeWorkspace } from '../../mods/heartbeat/page';
 import { callCmux } from './app';
-import { actOnLine } from './console';
+import { actOnLine } from './clicks';
 
 // The lines that open a session, which open in the workspace the operator is in.
 const OPENS_SESSION = /^(?:messages decide start|session (?:look|turn-on|discuss)) \S+$/;
 
-/** A line that opens a session gets the workspace the operator is in, as the cmux sidebar's buttons do. */
+/** A line that opens a session gets the workspace the operator is in, so it opens where the operator is. */
 export const lineIn = (line: string, workspace: string | null): string =>
   workspace && OPENS_SESSION.test(line.trim()) ? `${line.trim()} --workspace=${workspace}` : line;
 
@@ -46,7 +46,7 @@ const workspaceNow = (): string | null => {
 };
 
 /**
- * `cmux act <line>`: one click from the sidebar page, run once in this home: a console line (a session-opening one in
+ * `cmux act <line>`: one click from the sidebar page, run once in this home: a click's line (a session-opening one in
  * the workspace the operator is in), or `open <file-url>` for a folder.
  */
 export const act = async (line: string): Promise<ActionResult> => {

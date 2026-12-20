@@ -36,4 +36,4 @@ Keys:              none
 
 ## Remove
 
-- Close the sidebar's tab in the Dock, and remove the `agentlayer-sidebar` control from `~/.config/cmux/dock.json` so new windows don't open it. A home installed before the Dock sidebar may still be in the older native sidebar: hand the operator `bun "<plugin root>/src/cli.ts" cmux sidebar remove --home="<HOME_DIR>"` to run in their own terminal (the sandbox can't write `~/.config/cmux/`), and `cmux right-sidebar set files` picks another right sidebar once the last home is out.
+- Close the sidebar's tab in the Dock, and remove the `agentlayer-sidebar` control from `~/.config/cmux/dock.json` so new windows don't open it. A Mac set up before the Dock sidebar may still have the older native sidebar's file, `~/.config/cmux/sidebars/agentlayer.js`, which nothing updates now: the operator deletes it in their own terminal (the sandbox can't write `~/.config/cmux/`), and `cmux right-sidebar set dock` shows the Dock instead.

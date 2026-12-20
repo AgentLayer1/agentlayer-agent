@@ -3,10 +3,9 @@
  * then what the agents share, the settings the setup had pasted, what was left behind, and last the copy of the plugin
  * this list runs from. Reads only.
  */
-import { readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { parseSidebar, sidebarFile } from '@/cmux/file';
+import { readRoster } from '@/sidebar/roster';
 import { codexDataDir } from '@/hosts/codex';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
@@ -36,14 +35,9 @@ const defaultDirs = (): FootprintDirs => {
   };
 };
 
-const sidebarHomes = (dirs: FootprintDirs): string[] => {
-  try {
-    const text = readFileSync(sidebarFile(join(dirs.user, '.config', 'cmux', 'sidebars')), 'utf-8');
-    return Object.keys(parseSidebar(text)?.homes ?? {});
-  } catch {
-    return [];
-  }
-};
+// The agents the web sidebar's picker lists, each added when its page was written.
+const sidebarHomes = (dirs: FootprintDirs, plugin: string): string[] =>
+  readRoster(join(dirs.state, plugin, 'sidebar', 'agents.js')).map((agent) => agent.home);
 
 /** Every folder some record names as an agent; the ones that still are agents are the machine's agents. */
 const candidates = (dirs: FootprintDirs, plugin: string, asked: string | undefined): string[] => {
@@ -64,7 +58,7 @@ const candidates = (dirs: FootprintDirs, plugin: string, asked: string | undefin
     ...listDirs(dirs.agents).map((name) => join(dirs.agents, name)),
     ...installs,
     ...codexFolders,
-    ...sidebarHomes(dirs),
+    ...sidebarHomes(dirs, plugin),
     ...stringsOf(valueAt(settings, 'autoMode', 'environment')).flatMap((entry) => listedHomes(entry, dirs.user)),
     ...(typeof pinned === 'string' ? [pinned] : []),
     ...(asked ? [asked] : [])

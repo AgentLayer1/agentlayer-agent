@@ -55,6 +55,10 @@ export const seedDock = (page: string, path: string = dockFile(), now: Date = ne
   return 'added';
 };
 
+/** Whether the Dock config new windows start from opens the sidebar. */
+export const dockSeeded = (path: string = dockFile()): boolean =>
+  existsSync(path) && withSidebarControl(readFileSync(path, 'utf8'), dockControl('')).kind === 'present';
+
 /** Puts the page in the Dock of the cmux window this runs in, unless an agent's sidebar page is docked there already. */
 export const showInDock = (page: string, call: (args: string[]) => CmuxCall = callCmux): 'shown' | 'already' | 'failed' => {
   const listed = call(['--json', 'tree']);

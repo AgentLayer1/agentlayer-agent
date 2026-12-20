@@ -395,7 +395,7 @@ export interface StatusSnapshot {
   /** Every responsibility as the one view model draws it, in lane order. */
   responsibilities: ResponsibilityCard[];
   /** The heartbeat's view as of this build, and where the page loads the one each tick writes, relative to the home. */
-  heartbeat: { view: HeartbeatView; script: string; cmux: boolean };
+  heartbeat: { view: HeartbeatView; script: string };
   /** The sessions in this home open now, as their own hooks last said. */
   live: LiveSession[];
   operator: OperatorInfo;
@@ -1630,8 +1630,7 @@ const MAX_REPORTS = 60;
 // Built now, so the page is current with no heartbeat running; it keeps the last tick's time, which says how fresh it is.
 const collectHeartbeat = async (): Promise<StatusSnapshot['heartbeat']> => ({
   view: await viewNow(new Date()),
-  script: relative(FOLDERS.HOME, FILES.HEARTBEAT_VIEW_JS).split(sep).join('/'),
-  cmux: (await import('@/adapters')).joinedWorkstations(FOLDERS.HOME).includes('cmux')
+  script: relative(FOLDERS.HOME, FILES.HEARTBEAT_VIEW_JS).split(sep).join('/')
 });
 
 /**

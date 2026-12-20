@@ -11,7 +11,7 @@ export const reportAdapter: NoteAdapter = {
   available: () => true,
   deliver: async (note) => {
     const sources = note.sources.map((url) => `- ${url}`).join('\n');
-    const start = `\n\nStart it from the Manager's INBOX, or with \`/message start ${note.id}\` in any Claude Code tab.`;
+    const start = `\n\nStart it from the sidebar's inbox, or with \`/message start ${note.id}\` in any Claude Code tab.`;
     await writeReport({
       category: 'notes',
       slug: slugify(note.title) || 'note',

@@ -51,12 +51,10 @@ const placesOf: PlacesOf = (state) =>
   );
 
 /**
- * Redraws every view of the home from `work`: the web sidebar's feed, then each workstation's own view, with how each
- * workstation's went, by its name.
+ * Redraws the sidebar's feed from `work`, with each workstation's places in it.
  */
-export const refreshHome = (home: string, work: Work): Record<string, string> => {
+export const refreshHome = (home: string, work: Work): void => {
   redrawSidebarFeed(home, work, placesOf);
-  return Object.fromEntries(WORKSTATIONS.flatMap((station) => (station.refresh ? [[station.name, station.refresh(home, work)]] : [])));
 };
 
 /**
@@ -66,12 +64,6 @@ export const redrawHome = (home: string): void => {
   // A fresh scan, not the saved model: a summary or task changed since the last dashboard rebuild would be undone.
   refreshHome(home, buildWork());
 };
-
-/**
- * The workstations whose own view shows the home.
- */
-export const joinedWorkstations = (home: string): string[] =>
-  WORKSTATIONS.filter((station) => station.joined?.(home)).map((station) => station.name);
 
 /**
  * Tells the operator new proposals are waiting, wherever a workstation reaches them; one that fails is logged.
