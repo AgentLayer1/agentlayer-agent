@@ -1,8 +1,8 @@
-import type { EngineInterface } from 'claude-code';
+import type { EngineInterface, HookStream, ProcessSpawnChunk, ProcessSpawnResult } from 'claude-code';
 
 import { fieldsOf, textOf } from './contract';
 import { CMUX_BIN, runCli } from './host';
-import { pageSurface, parseClicks, type PageClick } from './page';
+import { followMove, pageSurface, parseClicks, type PageClick } from './page';
 
 // How long one wait for a click lasts; the page counts the runner as gone after 45 seconds without hearing from it.
 export const BRIDGE_WAIT_MS = 20_000;
@@ -65,7 +65,40 @@ export async function bridgePass($: EngineInterface): Promise<number> {
   return 0;
 }
 
+/** Moves the Dock's sidebar to this home's page when the operator selected one of this home's workspaces. */
+export async function follow($: EngineInterface): Promise<void> {
+  const [root, tree, listed] = await Promise.all([
+    $.session.root(),
+    cmux($, ['--json', 'tree', '--all']),
+    cmux($, ['--json', 'workspace', 'list'])
+  ]);
+  const move = tree === null || listed === null ? null : followMove(JSON.parse(tree), JSON.parse(listed), root, pageUrl(root));
+  if (move) {
+    await browser($, move.ref, 'goto', move.url);
+  }
+}
+
 let generation = 0;
+let follower: HookStream<ProcessSpawnChunk, ProcessSpawnResult> | undefined;
+
+// cmux's workspace selections, as they happen, for as long as this bridge runs: leaving the loop ends the child.
+async function followSelections($: EngineInterface, mine: number): Promise<void> {
+  const events = $.process.spawn({
+    argv: [CMUX_BIN, 'events', '--name', 'workspace.selected', '--reconnect', '--no-heartbeat', '--no-ack']
+  });
+  follower = events;
+  const pending = { text: '' };
+  for await (const { text } of events) {
+    if (mine !== generation) {
+      break;
+    }
+    const lines = `${pending.text}${text}`.split('\n');
+    pending.text = lines.pop() ?? '';
+    if (lines.some((line) => line.includes('workspace.selected'))) {
+      await follow($).catch(() => undefined);
+    }
+  }
+}
 
 /**
  * Starts the runner's bridge beside its pulse, in a tab inside cmux: the sidebar page's buttons run here while this
@@ -89,9 +122,12 @@ export async function startBridge($: EngineInterface): Promise<void> {
   };
   // A second after the pulse starts, so its first beat and tick go first.
   $.clock.after(1_000, () => void pass());
+  void followSelections($, mine).catch(() => undefined);
 }
 
-/** Ends the bridge; a pass in flight finishes and schedules nothing more. */
+/** Ends the bridge and its watch on workspace selections; a pass in flight finishes and schedules nothing more. */
 export function stopBridge(): void {
   generation += 1;
+  void follower?.return({ code: null, signal: null });
+  follower = undefined;
 }

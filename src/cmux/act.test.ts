@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { activeWorkspace, browsersIn, pageSurface, parseClicks } from '../../mods/heartbeat/page';
+import { activeWorkspace, browsersIn, followMove, pageSurface, parseClicks } from '../../mods/heartbeat/page';
 import { folderIn, lineIn } from './act';
 import { startTalk } from './talk';
 
@@ -24,6 +24,19 @@ test('finds the home’s page in any pane by its address, whatever follows it', 
   expect(browsersIn(TREE).map(({ ref, docked }) => `${ref}:${docked}`)).toEqual(['surface:2:false', 'surface:3:true']);
   expect(activeWorkspace(TREE)).toBe('11111111-1111-1111-1111-111111111111');
   expect(activeWorkspace({})).toBeNull();
+});
+
+test("the Dock's sidebar follows to this home only when its workspace is selected and another agent's page shows", () => {
+  const nova = 'file:///Users/ada/Agents/Nova/dashboard.sidebar.html';
+  const tree = (url: string, dock = true) => ({ windows: [{ workspaces: [{ panes: [{ surfaces: [surface('browser', url, 'surface:4', dock)] }] }] }] });
+  const selected = (folder: string) => ({ workspaces: [{ selected: false, current_directory: '/x' }, { selected: true, current_directory: folder }] });
+  const ada = '/Users/ada/Agents/Ada';
+  expect(followMove(tree(`${nova}#agent=Nova&view=jobs`), selected(`${ada}/projects`), ada, PAGE)).toEqual({ ref: 'surface:4', url: `${PAGE}#view=jobs` });
+  expect(followMove(tree(nova), selected(ada), `${ada}/`, PAGE)).toEqual({ ref: 'surface:4', url: `${PAGE}#host=cmux` });
+  expect(followMove(tree(nova), selected('/Users/ada/Agents/Ada2'), ada, PAGE), 'a sibling folder is not this home').toBeNull();
+  expect(followMove(tree(`${PAGE}#jobs`), selected(ada), ada, PAGE), 'already here').toBeNull();
+  expect(followMove(tree(nova, false), selected(ada), ada, PAGE), 'a page in a pane, not the Dock, stays').toBeNull();
+  expect(followMove(tree('https://example.com'), selected(ada), ada, PAGE), 'not a sidebar page').toBeNull();
 });
 
 test('takes only well-formed clicks from the outbox', () => {

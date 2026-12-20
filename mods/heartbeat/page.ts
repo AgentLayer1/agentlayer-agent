@@ -31,6 +31,30 @@ export const browsersIn = (tree: unknown): { ref: string; url: string; docked: b
 export const pageSurface = (tree: unknown, page: string): string | null =>
   browsersIn(tree).find((browser) => pageAddress(browser.url) === page)?.ref ?? null;
 
+const SIDEBAR_PAGE = '/dashboard.sidebar.html';
+
+const inside = (home: string, path: string | undefined): boolean => path !== undefined && (path === home || path.startsWith(`${home}/`));
+
+/**
+ * Where the Dock's sidebar should go once the operator selected a workspace, read from `cmux --json tree --all` and
+ * `cmux --json workspace list`: to `page` when the selected workspace's folder is in `home` and a docked browser shows
+ * another agent's sidebar page, keeping the view and host from its address. Null when nothing should move.
+ */
+export const followMove = (tree: unknown, workspaces: unknown, home: string, page: string): { ref: string; url: string } | null => {
+  const selected = listOf(workspaces, 'workspaces').find((workspace) => workspace.selected === true);
+  if (!inside(home.replace(/\/$/, ''), textOf(selected?.current_directory))) {
+    return null;
+  }
+  const other = browsersIn(tree).find(
+    (browser) => browser.docked && pageAddress(browser.url).endsWith(SIDEBAR_PAGE) && pageAddress(browser.url) !== page
+  );
+  if (!other) {
+    return null;
+  }
+  const kept = (other.url.split('#')[1] ?? '').split('&').filter((part) => part !== '' && !part.startsWith('agent='));
+  return { ref: other.ref, url: `${page}#${kept.join('&') || 'host=cmux'}` };
+};
+
 /** The workspace the operator is in. */
 export const activeWorkspace = (tree: unknown): string | null => textOf(fieldsOf(fieldsOf(tree).active).workspace_id) ?? null;
 

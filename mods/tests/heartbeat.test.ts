@@ -1382,13 +1382,36 @@ describe("the runner's bridge to the sidebar page", () => {
     expect(host.cmuxCalls).toEqual([]);
   });
 
+  test("moves the Dock's sidebar to this home's page when one of its workspaces is selected, keeping the view", async ($, on) => {
+    const host = fakeHost(on, machine());
+    host.page = { clicks: [], answers: [], url: 'file:///fixture/nova/dashboard.sidebar.html#agent=Nova&view=jobs&host=cmux' };
+    host.selectedFolder = `${HOME}/projects`;
+    host.events.push('{"name":"workspace.selected","seq":7}');
+    await start($, host);
+    await host.clock.advance(2_000);
+    expect(host.cmuxCalls).toContainEqual(['events', '--name', 'workspace.selected', '--reconnect', '--no-heartbeat', '--no-ack']);
+    expect(host.page.url).toBe(`file://${HOME}/dashboard.sidebar.html#view=jobs&host=cmux`);
+  });
+
+  test("leaves the sidebar where it is when the selected workspace is another agent's", async ($, on) => {
+    const host = fakeHost(on, machine());
+    const nova = 'file:///fixture/nova/dashboard.sidebar.html#host=cmux';
+    host.page = { clicks: [], answers: [], url: nova };
+    host.selectedFolder = '/fixture/nova';
+    host.events.push('{"name":"workspace.selected","seq":8}');
+    await start($, host);
+    await host.clock.advance(2_000);
+    expect(host.page.url).toBe(nova);
+  });
+
   test('with no page open it only looks for one, every ten seconds', async ($, on) => {
     const host = fakeHost(on, machine());
     await start($, host);
     await host.clock.advance(MINUTE);
-    expect(host.cmuxCalls.every((args) => args[0] === '--json')).toBe(true);
-    expect(host.cmuxCalls.length).toBeGreaterThanOrEqual(5);
-    expect(host.cmuxCalls.length).toBeLessThanOrEqual(7);
+    const looks = host.cmuxCalls.filter((args) => args[0] !== 'events');
+    expect(looks.every((args) => args[0] === '--json')).toBe(true);
+    expect(looks.length).toBeGreaterThanOrEqual(5);
+    expect(looks.length).toBeLessThanOrEqual(7);
   });
 });
 
