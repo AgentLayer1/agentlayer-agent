@@ -1,5 +1,5 @@
 import { describe, expect, setSystemTime, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -13,7 +13,6 @@ import { buildWork } from '@/work/build';
 import { buildSidebarPage } from './build';
 import { writeSidebarFeed } from './feed';
 import { sidebarPageFor, writeSidebarPage } from './page';
-import { joinRoster, readRoster, rosterPath } from './roster';
 
 const PAGE = fileURLToPath(new URL('./page/', import.meta.url));
 
@@ -35,14 +34,12 @@ describe('the sidebar page', () => {
     expect(page).toMatch(/<meta name="agentlayer:version" content="\d+\.\d+\.\d+[^"]*">/);
   });
 
-  test('is written once, joins the roster, and is left alone while nothing changed', () => {
+  test('is written once, and left alone while nothing changed', () => {
     // A dashboard rebuild in another suite of this run may have written it already.
     rmSync(FILES.SIDEBAR_PAGE, { force: true });
-    const work = buildWork();
-    expect(writeSidebarPage(FOLDERS.HOME, work)).toBe('written');
-    expect(writeSidebarPage(FOLDERS.HOME, work)).toBe('unchanged');
+    expect(writeSidebarPage(FOLDERS.HOME)).toBe('written');
+    expect(writeSidebarPage(FOLDERS.HOME)).toBe('unchanged');
     expect(readFileSync(FILES.SIDEBAR_PAGE, 'utf8')).toBe(sidebarPageFor(FOLDERS.HOME));
-    expect(readRoster().some((agent) => agent.home === FOLDERS.HOME && agent.page.endsWith('/dashboard.sidebar.html'))).toBe(true);
   });
 });
 
@@ -59,7 +56,7 @@ describe('the sidebar feed', () => {
       expect(data.startsWith('agentPanel.apply({')).toBe(true);
       const plain = readFileSync(join(dir, 'data.json'), 'utf8');
       expect(JSON.parse(plain).places).toEqual(places);
-      expect(JSON.parse(plain).agents, "the machine's agents travel in the home's data, for the picker").toEqual(readRoster());
+      expect(JSON.parse(plain), 'the page is locked to its home: no other agents in its data').not.toHaveProperty('agents');
       expect(data).toBe(`agentPanel.apply(${plain.trimEnd()});\n`);
       expect(statSync(join(dir, 'data.json')).mode & 0o777).toBe(0o600);
       expect(readFileSync(join(dir, 'rev.js'), 'utf8')).toMatch(/^agentPanel\.rev\("[\da-f]{16}"\);\n$/);
@@ -70,37 +67,6 @@ describe('the sidebar feed', () => {
       setSystemTime();
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-});
-
-describe('the roster', () => {
-  test('adds an agent, updates it in place, and drops agents whose folder is gone', () => {
-    const root = mkdtempSync(resolve(tmpdir(), 'sidebar-roster-'));
-    const path = join(root, 'agents.js');
-    const home = (name: string) => {
-      const folder = join(root, name);
-      mkdirSync(folder, { recursive: true });
-      return folder;
-    };
-    const ada = { name: 'Ada', emoji: '🦊', home: home('Ada'), page: 'file:///ada/dashboard.sidebar.html' };
-    const nova = { name: 'Nova', emoji: '🌟', home: home('Nova'), page: 'file:///nova/dashboard.sidebar.html' };
-    try {
-      expect(joinRoster(nova, path)).toBe('written');
-      expect(joinRoster(ada, path)).toBe('written');
-      expect(readRoster(path).map((agent) => agent.name)).toEqual(['Ada', 'Nova']);
-      expect(joinRoster(ada, path)).toBe('unchanged');
-      expect(joinRoster({ ...ada, emoji: '🐙' }, path)).toBe('written');
-      expect(readRoster(path).find((agent) => agent.name === 'Ada')?.emoji).toBe('🐙');
-      rmSync(nova.home, { recursive: true });
-      joinRoster(ada, path);
-      expect(readRoster(path).map((agent) => agent.name)).toEqual(['Ada']);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  test('lives in the state folder the tests point elsewhere, never the machine’s own', () => {
-    expect(rosterPath().startsWith(resolve(tmpdir()))).toBe(true);
   });
 });
 
@@ -245,10 +211,9 @@ describe('the page’s rules', () => {
 
   test('reads the address in its long and short forms', () => {
     const read = (href: string) => ({ ...pageApi.readLocation(new URL(href)) });
-    expect(read('file:///x/s.html#jobs')).toEqual({ agent: '', view: 'jobs', host: '', folder: '' });
-    expect(read('file:///x/s.html#Ada').agent).toBe('Ada');
-    expect(read('file:///x/s.html#agent=Nova&view=jobs&host=cmux')).toEqual({ agent: 'Nova', view: 'jobs', host: 'cmux', folder: '' });
-    expect(read('file:///x/s.html?host=rex&folder=vscode#work:goals')).toEqual({ agent: '', view: 'work:goals', host: 'rex', folder: 'vscode' });
+    expect(read('file:///x/s.html#jobs')).toEqual({ view: 'jobs', host: '', folder: '' });
+    expect(read('file:///x/s.html#view=jobs&host=cmux')).toEqual({ view: 'jobs', host: 'cmux', folder: '' });
+    expect(read('file:///x/s.html?host=rex&folder=vscode#work:goals')).toEqual({ view: 'work:goals', host: 'rex', folder: 'vscode' });
   });
 
   test('judges the heartbeat as the plugin does', () => {

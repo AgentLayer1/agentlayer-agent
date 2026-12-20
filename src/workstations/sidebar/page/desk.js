@@ -1,12 +1,9 @@
 'use strict';
 
-const deskBar = (ui, model, agents) => {
+const deskBar = (ui, model) => {
   const [emoji, name, beat] = identityView(model);
-  const agent = agents.length > 1
-    ? agentPicker(ui, agents, model.data.entry)
-    : h('button', { 'aria-label': 'Go to inbox', onclick: () => ui.jump('inbox') }, emoji, name);
   return [
-    h('div', { class: 'identity' }, agent, beat),
+    h('div', { class: 'identity' }, h('button', { 'aria-label': 'Go to inbox', onclick: () => ui.jump('inbox') }, emoji, name), beat),
     h('button', { class: 'tool', 'aria-label': 'Search', onclick: ui.search }, icon('search')),
     h('button', { class: 'tool', 'aria-label': 'Responsibilities',
       'aria-expanded': String(ui.open('jobs')), onclick: ui.settings }, icon('settings'))
@@ -125,17 +122,6 @@ const deskView = (ui, model, state) => {
     ui.open('reports') && older ? h('button', { class: 'more',
       onclick: () => ui.act(link('Older reports', model.data.entry.dashboard + '#reports')) }, older + ' older reports') : ''
   ];
-};
-
-const agentPicker = (ui, agents, selected) => {
-  const options = agents.map(({ name, emoji }) =>
-    h('option', { value: name, selected: name === selected?.name }, [emoji, name].filter(Boolean).join(' ')));
-  return h('label', { class: 'agent-picker' },
-    h('span', { class: 'emoji' }, selected?.emoji),
-    h('strong', null, selected?.name || 'Select agent'),
-    icon('chevron'),
-    h('select', { 'aria-label': 'Switch agent', onchange: (event) => ui.selectAgent(event.target.value) },
-      selected ? '' : h('option', { value: '', disabled: true, selected: true }, 'Select agent'), options));
 };
 
 const taskWidget = (ui, model, state) => {

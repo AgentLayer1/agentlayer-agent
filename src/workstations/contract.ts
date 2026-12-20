@@ -20,10 +20,14 @@ export interface Places {
 
 /** How a workstation shows the web sidebar page. */
 export interface WorkstationSidebar {
-  /** Puts the page in the workstation, said in one line; `ok` is false when it couldn't. */
+  /** Puts the agent's page in the workstation, said in one line; `ok` is false when it couldn't. */
   install: (page: string, agentName: string) => { ok: boolean; line: string };
-  /** Whether the workstation opens the page in new windows, which is what being set up means. */
-  shown: () => boolean;
+  /** Has the workstation open the agent's page in new windows; a config it can't read is left as it is. */
+  remember: (page: string, agentName: string) => 'written' | 'present' | 'unreadable';
+  /** Whether the workstation opens this page in new windows, which is what being set up means. */
+  shown: (page: string) => boolean;
+  /** Whether it opens any agent's page in new windows: the machine uses the sidebar there. */
+  inUse: () => boolean;
   /** The workspace the operator is in now, where a click that opens a session opens it. */
   activeWorkspace: () => string | null;
 }

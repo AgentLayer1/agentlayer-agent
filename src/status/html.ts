@@ -27,7 +27,7 @@ const writeNow = async (): Promise<Written> => {
   const snapshot = await collectStatus(work);
   const html = renderDashboardHtml(snapshot);
   writeFileAtomic(FILES.DASHBOARD, html);
-  const sidebar = { page: writeSidebarPage(FOLDERS.HOME, work), data: redrawHome(FOLDERS.HOME, work) };
+  const sidebar = { page: writeSidebarPage(FOLDERS.HOME), data: redrawHome(FOLDERS.HOME, work) };
   return { path: FILES.DASHBOARD, bytes: Buffer.byteLength(html), sidebar };
 };
 

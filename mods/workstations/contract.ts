@@ -11,7 +11,7 @@ export interface WorkstationPlace {
  *
  * Its behaviour is functions its adapter folder exports, which `registry.ts` calls by name: `locate($)` (where this
  * session runs in it, or null), `workspaces($)` (the titles of the workspaces open now), and, where it shows the sidebar,
- * `sidebarShown($)`, `startBridge($)` and `stopBridge()`. The engine follows `$` only into a function it can name, so
+ * `sidebarShown($, home)`, `startBridge($)` and `stopBridge()`. The engine follows `$` only into a function it can name, so
  * they are never reached through this object.
  */
 export interface ModWorkstation {

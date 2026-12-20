@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 
-import { HOME, USER_HOME, fakeHost, machine } from './fake-host';
+import { HOME, PAGE_URL, USER_HOME, fakeHost, machine } from './fake-host';
 import type { FakeHost } from './fake-host';
 
 const SIDEBAR = `${USER_HOME}/.config/cmux/dock.json`;
@@ -11,8 +11,9 @@ const refreshes = (host: FakeHost) => host.argv.filter((argv) => argv.slice(2).j
 
 const write = ($: Engine, file_path: string) => $.tool.call({ tool: 'Write', file_path, content: 'x' });
 
-const withSidebar = () =>
-  machine({ files: { ...machine().files, [SIDEBAR]: JSON.stringify({ controls: [{ id: 'git' }, { id: 'agentlayer-sidebar' }] }) } });
+const control = (url: string) => ({ id: 'agentlayer-ada', title: 'Ada', type: 'browser', url, chrome: false });
+const withDock = (controls: unknown[]) => machine({ files: { ...machine().files, [SIDEBAR]: JSON.stringify({ controls }) } });
+const withSidebar = () => withDock([{ id: 'git' }, control(PAGE_URL)]);
 
 describe('sidebar refresh', () => {
   test("a file written in the home refreshes that home's sidebar page, from the home", async ($, on) => {
@@ -59,7 +60,14 @@ describe('sidebar refresh', () => {
   });
 
   test('without the sidebar in the Dock, a write in the home refreshes nothing, even with a Dock config', async ($, on) => {
-    const host = fakeHost(on, machine({ files: { ...machine().files, [SIDEBAR]: JSON.stringify({ controls: [{ id: 'git' }] }) } }));
+    const host = fakeHost(on, withDock([{ id: 'git' }]));
+    await write($, `${HOME}/projects/acme/README.md`);
+    await host.clock.settle();
+    expect(refreshes(host)).toHaveLength(0);
+  });
+
+  test("another agent's sidebar in the Dock refreshes nothing here", async ($, on) => {
+    const host = fakeHost(on, withDock([control('file:///fixture/nova/dashboard.sidebar.html#host=cmux')]));
     await write($, `${HOME}/projects/acme/README.md`);
     await host.clock.settle();
     expect(refreshes(host)).toHaveLength(0);

@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { deleteCommand, GROUPS, MATCHED_NOTE, readJson, readLines, when, type FootprintItem, type Machine } from '@/footprint/items';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
-import { DOCK_CONTROL_ID } from '../../../../mods/workstations/adapters/cmux/read';
+import { sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from './settings';
 
 const filesIn = (dir: string): string[] => {
@@ -28,30 +28,30 @@ const nativeSidebar = (machine: Machine): FootprintItem[] => {
   });
 };
 
-// The control `workstations sidebar install` adds so every new cmux window opens the page in its Dock, and the copies
-// it made of the file first.
+// The control `workstations sidebar install` adds for each agent so every new cmux window opens its page in the Dock,
+// and the copies it made of the file first.
 const dock = (machine: Machine): FootprintItem[] => {
   const folder = join(machine.dirs.user, '.config', 'cmux');
   const path = join(folder, 'dock.json');
-  const controls = valueAt(readJson(path), 'controls');
-  const seeded = Array.isArray(controls) && controls.some((control) => isRecord(control) && control.id === DOCK_CONTROL_ID);
   const backups = filesIn(folder)
     .filter((name) => name.startsWith('dock.json.bak-'))
     .map((name) => join(folder, name));
   return [
-    ...when(seeded, {
-      id: 'cmux-dock-control',
-      group: GROUPS.SHARED,
-      area: 'cmux',
-      title: 'The sidebar in new windows’ Dock',
-      why: 'Installing the sidebar added a control so every new cmux window opens it in the Dock.',
-      path,
-      removal: {
-        kind: 'edit',
-        lines: [`controls: the entry whose id is "${DOCK_CONTROL_ID}"`],
-        note: 'Delete that entry from the list, then close the sidebar’s tab in any Dock that has it open.'
-      }
-    }),
+    ...sidebarControls(readJson(path)).map(
+      (control): FootprintItem => ({
+        id: `cmux-dock-control:${control.id}`,
+        group: GROUPS.SHARED,
+        area: 'cmux',
+        title: `${control.title}’s sidebar in new windows’ Dock`,
+        why: 'Installing the sidebar added a control so every new cmux window opens this agent’s page as a Dock tab.',
+        path,
+        removal: {
+          kind: 'edit',
+          lines: [`controls: the entry whose id is "${control.id}"`],
+          note: 'Delete that entry from the list, then close its tab in any Dock that has it open.'
+        }
+      })
+    ),
     ...when(backups.length > 0, {
       id: 'cmux-dock-backups',
       group: GROUPS.SHARED,
@@ -102,7 +102,7 @@ const cmuxSettings = (machine: Machine): FootprintItem[] => {
       group: GROUPS.PASTED,
       area: 'cmux',
       title: 'Recommended buttons and shortcuts',
-      why: 'The setup recommended a button per agent CLI, an Agents button that opens the Dock, and a few shortcuts.',
+      why: 'The setup recommended a button per agent CLI, a Sessions button that opens the cmux Manager, and a few shortcuts.',
       path,
       removal: {
         kind: 'edit',

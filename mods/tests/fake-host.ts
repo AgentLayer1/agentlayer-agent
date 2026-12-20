@@ -72,10 +72,6 @@ export interface FakeMachine {
   page?: { clicks: unknown[]; answers: unknown[]; url?: string; refusesWait?: boolean };
   /** The calls to cmux's tree and browser, kept apart from `argv` so the CLI calls tests read stay as they were. */
   cmuxCalls: string[][];
-  /** The folder of the workspace selected in cmux, as `cmux workspace list` reports it. */
-  selectedFolder?: string;
-  /** The lines `cmux events` writes, each once, when the bridge starts watching. */
-  events: string[];
   /** Status changes the CLI made (`task close`, `task update --status`), by task id. */
   statuses: Record<string, string>;
   /** The folder the session started in. */
@@ -152,7 +148,6 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   failing: [],
   hanging: [],
   cmuxCalls: [],
-  events: [],
   statuses: {},
   root: HOME,
   agents: [],
@@ -184,10 +179,6 @@ export const PAGE_DOC = 'doc-1';
 const fakeCmux = async (host: FakeMachine, args: string[], clock: MockClock): Promise<{ value: ProcessRunResult }> => {
   host.cmuxCalls.push(args);
   const { page } = host;
-  if (args[0] === '--json' && args[1] === 'workspace') {
-    const folder = host.selectedFolder ?? '/elsewhere';
-    return ran(0, JSON.stringify({ workspaces: [{ id: 'W-1', selected: true, current_directory: folder }] }));
-  }
   if (args[0] === '--json') {
     const surfaces = page ? [{ type: 'browser', ref: 'surface:9', url: page.url ?? PAGE_URL, dock_scope: 'global' }] : [];
     return ran(0, JSON.stringify({ active: { workspace_id: 'W-1' }, windows: [{ workspaces: [{ panes: [{ surfaces }] }] }] }));
@@ -195,10 +186,6 @@ const fakeCmux = async (host: FakeMachine, args: string[], clock: MockClock): Pr
   const script = args.at(-1) ?? '';
   if (!page) {
     return ran(1, '', 'no such surface');
-  }
-  if (args[3] === 'goto') {
-    page.url = script;
-    return ran(0, 'OK');
   }
   if (args.includes('wait')) {
     if (page.refusesWait) {
@@ -349,15 +336,6 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   });
   on('env.get', (_$, e) => ({ value: e.name in host.env ? host.env[e.name] : USER_HOME }));
   on('settings.read', () => ({ value: { permissions: { additionalDirectories: [CODE, '~/granted'] } } }));
-  // `cmux events`: the lines a test scripts, written once, then the stream ends.
-  on('process.spawn', async function* (_$, e) {
-    host.cmuxCalls.push([...e.argv.slice(1)]);
-    const lines = host.events.splice(0);
-    if (lines.length > 0) {
-      yield { stream: 'stdout' as const, text: lines.map((line) => `${line}\n`).join('') };
-    }
-    return { value: { code: 0, signal: null } };
-  });
   on('process.run', async (_$, e) => {
     if (e.argv[0] === CMUX_BIN && (e.argv[1] === 'browser' || e.argv[1] === '--json')) {
       return fakeCmux(host, e.argv.slice(1), clock);

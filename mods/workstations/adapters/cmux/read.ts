@@ -1,87 +1,43 @@
-import { fieldsOf, parseJson, textOf } from '../../../heartbeat/contract';
-import { isUnder } from '../../../manuals/repo';
-import { pageAddress, pageUrl, samePage, SIDEBAR_PAGE } from '../../page';
+import { fieldsOf, textOf } from '../../../heartbeat/contract';
+import { pageAddress, samePage, SIDEBAR_PAGE } from '../../page';
 
-// Pure readers of what the cmux CLI prints: its tree and its workspace list.
-
-export const DOCK_CONTROL_ID = 'agentlayer-sidebar';
+// Pure readers of what the cmux CLI prints (its tree and its workspace list) and of its Dock config.
 
 const listOf = (value: unknown, key: string): Record<string, unknown>[] => {
   const list = fieldsOf(value)[key];
   return Array.isArray(list) ? list.map(fieldsOf) : [];
 };
 
-/** Every browser in the tree, with the window it is in: each window has a Dock of its own. */
-export const browsersIn = (tree: unknown): { ref: string; url: string; docked: boolean; window: string | undefined }[] =>
-  listOf(tree, 'windows').flatMap((window) =>
-    listOf(window, 'workspaces')
-      .flatMap((workspace) => listOf(workspace, 'panes'))
-      .flatMap((pane) => listOf(pane, 'surfaces'))
-      .flatMap((surface) => {
-        const [ref, url] = [textOf(surface.ref), textOf(surface.url)];
-        return surface.type === 'browser' && ref && url
-          ? [{ ref, url, docked: surface.dock_scope !== undefined, window: textOf(window.ref) }]
-          : [];
-      })
-  );
+/** Every browser in the tree, and whether it sits in a Dock. */
+export const browsersIn = (tree: unknown): { ref: string; url: string; docked: boolean }[] =>
+  listOf(tree, 'windows')
+    .flatMap((window) => listOf(window, 'workspaces'))
+    .flatMap((workspace) => listOf(workspace, 'panes'))
+    .flatMap((pane) => listOf(pane, 'surfaces'))
+    .flatMap((surface) => {
+      const [ref, url] = [textOf(surface.ref), textOf(surface.url)];
+      return surface.type === 'browser' && ref && url ? [{ ref, url, docked: surface.dock_scope !== undefined }] : [];
+    });
 
 /** The ref of a browser showing `page`, the first one cmux lists; null when none does. */
 export const pageSurface = (tree: unknown, page: string): string | null =>
   browsersIn(tree).find((browser) => samePage(browser.url, page))?.ref ?? null;
 
-export const dockedSidebars = (tree: unknown): { ref: string; url: string; window: string | undefined }[] =>
-  browsersIn(tree).filter((browser) => browser.docked && pageAddress(browser.url).endsWith(`/${SIDEBAR_PAGE}`));
+/** Whether a Dock in the tree shows `page`. */
+export const pageDocked = (tree: unknown, page: string): boolean =>
+  browsersIn(tree).some((browser) => browser.docked && samePage(browser.url, page));
 
-const active = (tree: unknown): Record<string, unknown> => fieldsOf(fieldsOf(tree).active);
+/** The Dock config's controls that open an agent's sidebar page, each agent's own. */
+export const sidebarControls = (config: unknown): { id: string; title: string; url: string }[] =>
+  listOf(config, 'controls').flatMap((control) => {
+    const [id, url] = [textOf(control.id), textOf(control.url)];
+    return control.type === 'browser' && id && url && pageAddress(url).endsWith(`/${SIDEBAR_PAGE}`)
+      ? [{ id, title: textOf(control.title) ?? id, url }]
+      : [];
+  });
 
 /** The workspace the operator is in, across every window. */
-export const activeWorkspace = (tree: unknown): string | null => textOf(active(tree).workspace_id) ?? null;
-
-/** The window the operator is in, whose workspaces `cmux workspace list --window` lists. */
-export const activeWindow = (tree: unknown): string | null => textOf(active(tree).window_ref) ?? null;
-
-/** The folder of the workspace the operator is in, from the tree's active workspace in `cmux workspace list`. */
-export const activeFolder = (tree: unknown, workspaces: unknown): string | undefined => {
-  const names = [activeWorkspace(tree), textOf(active(tree).workspace_ref)].flatMap((name) => (name ? [name] : []));
-  const selected = listOf(workspaces, 'workspaces').find((workspace) =>
-    names.some((name) => name === workspace.id || name === workspace.ref)
-  );
-  return textOf(selected?.current_directory);
-};
-
-/** The window that holds a workspace, by its id. */
-export const windowOf = (tree: unknown, workspaceId: string): string | undefined =>
-  textOf(listOf(tree, 'windows').find((window) => listOf(window, 'workspaces').some((workspace) => workspace.id === workspaceId))?.ref);
-
-/** The workspace a `cmux events` line says was selected: its folder, and its id when the event names it. */
-export const selectedWorkspace = (line: string): { folder: string; workspace: string | undefined } | undefined => {
-  const event = fieldsOf(parseJson(line));
-  const payload = fieldsOf(event.payload);
-  const folder = event.name === 'workspace.selected' ? textOf(payload.cwd) : undefined;
-  return folder === undefined ? undefined : { folder, workspace: textOf(payload.workspace_id) };
-};
-
-/**
- * The docked sidebar page to move to `home`'s, keeping its view and host, when `folder` (the selected workspace's) sits
- * in `home`; null when nothing should move. With `window`, only that window's Dock moves.
- */
-export const dockMove = (
-  tree: unknown,
-  folder: string | undefined,
-  home: string,
-  window?: string | null
-): { ref: string; url: string } | null => {
-  if (folder === undefined || !isUnder(folder, home)) {
-    return null;
-  }
-  const page = pageUrl(home);
-  const other = dockedSidebars(tree).find((browser) => (!window || browser.window === window) && !samePage(browser.url, page));
-  if (!other) {
-    return null;
-  }
-  const kept = (other.url.split('#')[1] ?? '').split('&').filter((part) => part !== '' && !part.startsWith('agent='));
-  return { ref: other.ref, url: `${page}#${kept.join('&') || 'host=cmux'}` };
-};
+export const activeWorkspace = (tree: unknown): string | null => textOf(fieldsOf(fieldsOf(tree).active).workspace_id) ?? null;
 
 const WORKSPACE_LINE = /^\s*\*?\s*workspace:\S+\s+(.+?)(?:\s+\[selected\])?\s*$/;
 // cmux titles an unnamed workspace by its folder, which names no kind of work.

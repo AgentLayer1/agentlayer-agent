@@ -4,7 +4,7 @@
  * folder itself.
  */
 import { existsSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { downloadsFolder } from '@/helpdesk/download';
 import { boundHome, linkTarget, ownsHome, recordedGitDir } from '@/home/git-dir-record';
 import { entriesOf } from '@/hosts/adapters/antigravity/host';
@@ -14,7 +14,6 @@ import { isInside, resolvedPath, samePath } from '@/shared/paths';
 import { listDirs } from '@/shared/text';
 import { countOf } from '@/shared/utils';
 import { WORKSTATIONS } from '@/workstations/registry';
-import { rosterIn } from '@/workstations/sidebar/roster';
 import { claudeMarketplaces } from './claude';
 import {
   deleteCommand,
@@ -64,7 +63,6 @@ const history = (machine: Machine): FootprintItem[] => {
     ];
   });
   const orphans = listDirs(root)
-    .filter((name) => join(root, name) !== rosterFolder(machine))
     .map((name) => join(root, name))
     .filter((folder) => !kept.some((path) => samePath(resolvedPath(path), resolvedPath(folder), dirs.platform)))
     .map((folder): FootprintItem => {
@@ -216,29 +214,8 @@ const folders = (machine: Machine): FootprintItem[] =>
     removal: { kind: 'folder', commands: [deleteCommand(home, machine.dirs.platform)] }
   }));
 
-// The web sidebar's roster shares the plugin's state folder with the histories, so the history scan passes over it.
-const rosterFolder = ({ dirs, plugin }: Machine): string => dirname(rosterIn(dirs.state, plugin));
-
-const webSidebar = (machine: Machine): FootprintItem[] => {
-  const { dirs } = machine;
-  const folder = rosterFolder(machine);
-  return when(existsSync(folder), {
-    id: 'web-sidebar-roster',
-    group: GROUPS.SHARED,
-    area: 'Sidebar',
-    title: 'The list of agents the sidebar can switch between',
-    why: 'Each agent adds itself when its sidebar page is written, so every agent’s sidebar can go to the others. Each page and its data live in the agent’s own folder.',
-    path: folder,
-    removal: { kind: 'command', commands: [deleteCommand(folder, dirs.platform)] }
-  });
-};
-
-/**
- * Everything outside the host CLIs, each agent's folder last so it is the last of that agent's items. The roster comes
- * before the histories, whose state folder it sits in and which goes only once it is empty.
- */
+/** Everything outside the host CLIs, each agent's folder last so it is the last of that agent's items. */
 export const machineItems = (machine: Machine): FootprintItem[] => [
-  ...webSidebar(machine),
   ...history(machine),
   ...xcode(machine),
   ...pluginItems(machine),

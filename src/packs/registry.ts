@@ -42,7 +42,7 @@ export interface Probe {
   command: (name: string) => boolean;
   /**
    * Each workstation by name: whether it is on this machine, whether this session runs inside it, and whether it shows
-   * the sidebar with this home in its picker.
+   * this home's sidebar page in new windows.
    */
   workstations: Readonly<Record<string, { installed: boolean; here: boolean; sidebar: boolean }>>;
   /** Each other host: whether its CLI answers here, and whether the agent is wired into it. */
@@ -330,12 +330,12 @@ export const PACKS = {
   cmux: {
     label: 'cmux',
     group: PackGroup.Workspace,
-    blurb: "the AgentLayer sidebar in cmux's Dock: each agent's inbox, jobs, tasks and pages, its buttons run by the heartbeat",
+    blurb: "the AgentLayer sidebar in cmux's Dock: a tab per agent with its inbox, jobs, tasks and pages, its buttons run by its heartbeat",
     walk: 'cmux',
     removable: true,
     available: (probe) => probe.workstations.cmux?.installed ?? false,
     recommended: (probe) => probe.workstations.cmux?.here ?? false,
-    parts: (probe) => [{ label: 'the sidebar in the Dock, with this home in its picker', ok: probe.workstations.cmux?.sidebar ?? false }]
+    parts: (probe) => [{ label: "this agent's sidebar as a tab in the Dock", ok: probe.workstations.cmux?.sidebar ?? false }]
   },
   finances: {
     label: 'Finances',

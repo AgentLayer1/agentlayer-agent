@@ -1,7 +1,8 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
-import { listSecretEntries } from '@/config';
+import { basename, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { FILES, listSecretEntries } from '@/config';
 import { connectors } from '@/helpdesk/registry';
 import { readMergedSettings, readSettingsFile } from '@/home/settings-scope';
 import { antigravityHost } from '@/hosts/adapters/antigravity/host';
@@ -19,7 +20,6 @@ import { isRecord, stringsOf } from '@/shared/json-block';
 import { listMarkdown, readText } from '@/shared/text';
 import { runVersion } from '@/upgrade/hosts';
 import { WORKSTATIONS } from '@/workstations/registry';
-import { readRoster } from '@/workstations/sidebar/roster';
 import type { Probe } from './registry';
 
 // The finances skill's own rules (skills/finances/scripts/calendar.ts parseEntity): an entity is a
@@ -47,7 +47,6 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
   const skills = join(home, '.claude', 'skills');
   const present = new Set(listSecretEntries().flatMap((entry) => (entry.present ? [entry.name] : [])));
   const macos = process.platform === 'darwin';
-  const joined = readRoster().some((agent) => agent.home === home);
   return {
     allow: new Set(stringsOf(permissions.allow)),
     deny: new Set(stringsOf(permissions.deny)),
@@ -82,7 +81,7 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
         {
           installed: station.installed(),
           here: station.locate(process.env) !== null,
-          sidebar: (station.sidebar?.shown() ?? false) && joined
+          sidebar: station.sidebar?.shown(pathToFileURL(join(home, basename(FILES.SIDEBAR_PAGE))).href) ?? false
         }
       ])
     ),

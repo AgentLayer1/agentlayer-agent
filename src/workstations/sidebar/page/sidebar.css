@@ -325,16 +325,6 @@ body, .app { background: var(--canvas); }
 }
 #bar { height: 48px; padding: 10px var(--gutter) 8px; gap: 2px; }
 #bar .identity { gap: 5px; }
-#bar .identity:has(.agent-picker) { gap: 3px; padding: 0; }
-.agent-picker {
-  position: relative; display: flex; align-items: center; gap: 5px; min-width: 0; padding: 3px; border-radius: 7px;
-}
-.agent-picker .ic { width: 13px; height: 13px; color: var(--tertiary); }
-.agent-picker select {
-  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; font: inherit;
-}
-.agent-picker:hover, .agent-picker:focus-within { background: var(--well); }
-.agent-picker:has(:focus-visible) { outline: 2px solid var(--blue); }
 #bar .emoji { font-size: 17px; }
 #bar strong { font-size: 14px; font-weight: 685; letter-spacing: -.015em; }
 #bar .tool { color: var(--secondary); border-radius: 7px; }

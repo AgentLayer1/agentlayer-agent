@@ -223,9 +223,11 @@ const mergedTabBar = (yours: string[], ours: string[]): string[] =>
     return after === 0 ? [...bar, name] : [...bar.slice(0, after), name, ...bar.slice(after)];
   }, yours);
 
-// Commands an earlier template recommended, which count as missing rather than as yours: the native sidebar the
-// Manager button opened is gone.
-const RETIRED_COMMANDS: Readonly<Record<string, readonly string[]>> = { manager: ['cmux right-sidebar set custom agentlayer && exit'] };
+// Commands an earlier template recommended, which count as missing rather than as yours: the Manager button opened the
+// native AgentLayer sidebar, which is gone, and then the Dock, which holds a tab per agent of its own.
+const RETIRED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
+  manager: ['cmux right-sidebar set custom agentlayer && exit', 'cmux right-sidebar set dock && exit']
+};
 
 const checkCmux = (home: string, applications: string, launcher: Launcher, hosts: readonly HostButton[]): SettingsReport => {
   const path = join(home, '.config', 'cmux', 'cmux.json');
@@ -270,7 +272,7 @@ const checkCmux = (home: string, applications: string, launcher: Launcher, hosts
     text === null
       ? {
           kind: 'none',
-          why: `cmux has no settings file yet. The recommended one adds a Claude Code button${hosts.map((name) => `, an ${HOST_ACTIONS[name].title} button`).join('')} and an Agents button that opens the Dock, where the AgentLayer sidebar is, plus a few shortcuts.`
+          why: `cmux has no settings file yet. The recommended one adds a Claude Code button${hosts.map((name) => `, an ${HOST_ACTIONS[name].title} button`).join('')} and a Sessions button that opens the cmux Manager, plus a few shortcuts.`
         }
       : yours === null
         ? { kind: 'broken', why: `${shown} isn't valid JSON, so cmux ignores it. Fix it first, then check again.` }

@@ -100,13 +100,15 @@ test('a cmux file missing the Manager button gets a fragment to merge, after a b
   expect(fragment.shortcuts).toBeUndefined();
 });
 
-test('the button an earlier template recommended for the native sidebar counts as missing, and its fragment opens the Dock', () => {
+test('a button an earlier template recommended (the native sidebar, then the Dock) counts as missing, and its fragment opens the Manager', () => {
   const earlier = JSON.parse(CMUX_TEMPLATE);
-  earlier.actions.manager = { ...earlier.actions.manager, title: 'Manager', command: 'cmux right-sidebar set custom agentlayer && exit' };
-  write(CMUX, JSON.stringify(earlier));
-  const report = checkSettings('cmux', home, apps());
-  expect(report.missing).toEqual(['manager button']);
-  expect(JSON.parse(report.paste).actions.manager.command).toBe('cmux right-sidebar set dock && exit');
+  ['cmux right-sidebar set custom agentlayer && exit', 'cmux right-sidebar set dock && exit'].forEach((command) => {
+    earlier.actions.manager = { ...earlier.actions.manager, title: 'Agents', command };
+    write(CMUX, JSON.stringify(earlier));
+    const report = checkSettings('cmux', home, apps());
+    expect(report.missing, command).toEqual(['manager button']);
+    expect(JSON.parse(report.paste).actions.manager).toMatchObject({ title: 'Sessions', command: 'cmux right-sidebar set custom manager && exit' });
+  });
   earlier.actions.manager.command = 'cmux right-sidebar set custom mine && exit';
   write(CMUX, JSON.stringify(earlier));
   expect(checkSettings('cmux', home, apps()).missing, "the user's own command stays theirs").toEqual([]);

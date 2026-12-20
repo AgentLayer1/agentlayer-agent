@@ -8,7 +8,6 @@ const input = find.querySelector('input');
 const state = { work: 'priorities', query: '', open: new Set(['inbox', 'work']), searchOpen: new Set() };
 let entry;
 let heartbeat = null;
-let agents = [];
 let model;
 
 const header = document.getElementById('center-header');
@@ -119,7 +118,7 @@ const holdReadingPosition = (before, focused, scroll) => {
 const clearDepartures = () => desk.parentElement.querySelectorAll('.departing').forEach((el) => el.remove());
 
 const draw = (previous) => {
-  const header = deskBar(ui, model, agents);
+  const header = deskBar(ui, model);
   const beat = bar.querySelector('.beat');
   if (beat) { beat.title = header[0].querySelector('.beat').title; }
   if (!sameChildren(bar, header)) { bar.replaceChildren(...header); }
@@ -168,14 +167,9 @@ const clearSearch = () => {
   state.query = '';
   find.hidden = true;
 };
-const agentNamed = (name) => agents.find((agent) => agent.name.toLowerCase() === name.toLowerCase());
 const ui = {
   act: sidebarActions(() => entry, () => !heartbeat || healthOf(heartbeat, Date.now()) === 'live'),
   get places() { return placesFor(entry, readLocation().host); },
-  selectAgent: (name) => {
-    const agent = agentNamed(name);
-    if (agent && agent.home !== entry.home) { location.assign(agentPageHref(agent.page, readLocation().view)); }
-  },
   open: (id) => disclosures().has(id),
   fold: (id) => {
     remember();
@@ -251,21 +245,10 @@ document.addEventListener('keydown', (event) => {
   event.preventDefault();
 });
 
-const namedElsewhere = () => {
-  const { agent: name } = readLocation();
-  return entry && name && name.toLowerCase() !== entry.name.toLowerCase() ? agentNamed(name) : null;
-};
-
-// `fromAddress` applies the address's view, as on first load or a hash change; one naming another agent on the roster
-// opens that agent's own page instead.
+// `fromAddress` applies the address's view, as on first load or a hash change.
 const render = (fromAddress) => {
   if (!entry) { return; }
   const { view } = readLocation();
-  const elsewhere = fromAddress && namedElsewhere();
-  if (elsewhere) {
-    location.assign(agentPageHref(elsewhere.page, view));
-    return;
-  }
   remember();
   const previous = fromAddress ? null : model;
   model = ideaModel(entry, heartbeat);
@@ -287,7 +270,6 @@ window.addEventListener('hashchange', () => render(true));
 watchFeed(desk, {
   onEntry: (next, first) => {
     entry = next;
-    agents = Array.isArray(next.agents) ? next.agents : [];
     render(first);
   },
   onHeartbeat: (view) => {

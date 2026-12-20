@@ -12,9 +12,9 @@
     },
     "manager": {
       "type": "command",
-      "command": "cmux right-sidebar set dock && exit",
+      "command": "cmux right-sidebar set custom manager && exit",
       "target": "newTabInCurrentPane",
-      "title": "Agents",
+      "title": "Sessions",
       "icon": { "type": "symbol", "name": "square.grid.2x2" }
     }
   },

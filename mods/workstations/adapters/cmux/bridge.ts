@@ -1,11 +1,11 @@
-import type { EngineInterface, HookStream, ProcessSpawnChunk, ProcessSpawnResult } from 'claude-code';
+import type { EngineInterface } from 'claude-code';
 
 import { fieldsOf, parseJson, textOf } from '../../../heartbeat/contract';
 import { errorText } from '../../../shared/cli';
 import { runCli } from '../../../shared/run-cli';
 import { PAGE_CALLS, pageUrl, parseTake, type PageClick } from '../../page';
-import { CMUX_BIN, cmux } from './cli';
-import { activeFolder, activeWindow, dockMove, pageSurface, selectedWorkspace, windowOf } from './read';
+import { cmux } from './cli';
+import { pageSurface } from './read';
 
 // How long one wait for a click lasts; the page counts the runner as gone after 45 seconds without hearing from it.
 const BRIDGE_WAIT_MS = 20_000;
@@ -49,43 +49,7 @@ async function passThenDelayMs($: EngineInterface): Promise<number> {
   return 0;
 }
 
-// `selected` is the workspace its event names; without one, the workspace the operator is in now. Only the Dock of the
-// window that holds it moves.
-async function dockToThisHome($: EngineInterface, selected?: { folder: string; workspace: string | undefined }): Promise<void> {
-  const [root, listed] = await Promise.all([$.session.root(), cmux($, ['--json', 'tree', '--all'])]);
-  const tree = listed === null ? null : parseJson(listed);
-  const window = (selected?.workspace ? windowOf(tree, selected.workspace) : undefined) ?? activeWindow(tree);
-  const workspaces =
-    selected === undefined ? await cmux($, ['--json', 'workspace', 'list', ...(window ? ['--window', window] : [])]) : null;
-  const folder = selected?.folder ?? (workspaces === null ? undefined : activeFolder(tree, parseJson(workspaces)));
-  const move = dockMove(tree, folder, root, window);
-  if (move) {
-    await browser($, move.ref, ['goto', move.url]);
-  }
-}
-
 let generation = 0;
-let follower: HookStream<ProcessSpawnChunk, ProcessSpawnResult> | undefined;
-
-// cmux's workspace selections, as they happen, for as long as this bridge runs: leaving the loop ends the child.
-async function followSelections($: EngineInterface, mine: number): Promise<void> {
-  const events = $.process.spawn({
-    argv: [CMUX_BIN, 'events', '--name', 'workspace.selected', '--reconnect', '--no-heartbeat', '--no-ack']
-  });
-  follower = events;
-  const pending = { text: '' };
-  for await (const { text } of events) {
-    if (mine !== generation) {
-      break;
-    }
-    const lines = `${pending.text}${text}`.split('\n');
-    pending.text = lines.pop() ?? '';
-    const selected = lines.map(selectedWorkspace).findLast((found) => found !== undefined);
-    if (selected !== undefined) {
-      await dockToThisHome($, selected).catch(() => undefined);
-    }
-  }
-}
 
 /** Runs the sidebar page's buttons from this runner tab in cmux; `stopBridge` or a later start ends it. */
 export async function startBridge($: EngineInterface): Promise<void> {
@@ -101,14 +65,9 @@ export async function startBridge($: EngineInterface): Promise<void> {
     }
   };
   $.clock.after(BRIDGE_START_AFTER_MS, () => void pass());
-  void followSelections($, mine).catch(() => undefined);
-  // A runner that starts while one of its home's workspaces is selected brings the Dock's sidebar to its page.
-  void dockToThisHome($).catch(() => undefined);
 }
 
-/** Ends the bridge and its watch on workspace selections; a pass in flight finishes and schedules nothing more. */
+/** Ends the bridge; a pass in flight finishes and schedules nothing more. */
 export function stopBridge(): void {
   generation += 1;
-  void follower?.return({ code: null, signal: null });
-  follower = undefined;
 }

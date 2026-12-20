@@ -7,7 +7,6 @@ import { writeFileAtomic } from '@/shared/utils';
 import type { Work } from '@/work/model';
 import type { Places } from '@/workstations/contract';
 import { readHomeState, sidebarEntry, type HomeState } from './entry';
-import { readRoster } from './roster';
 
 /** Each workstation's places for the home, by its name, so the page shown in one links to that one's. */
 export type PlacesOf = (state: HomeState) => Record<string, Places>;
@@ -30,8 +29,7 @@ export const writeSidebarFeed = (
   dir: string = FOLDERS.SIDEBAR_FEED
 ): 'written' | 'unchanged' => {
   const state = readHomeState();
-  // The machine's agents travel in the home's own data: a browser may read only files under the page's folder.
-  const json = JSON.stringify({ ...sidebarEntry(home, work, state), places: placesOf(state), agents: readRoster() });
+  const json = JSON.stringify({ ...sidebarEntry(home, work, state), places: placesOf(state) });
   const rev = createHash('sha256').update(json).digest('hex').slice(0, 16);
   if (revisionIn(dir) === rev) {
     return 'unchanged';

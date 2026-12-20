@@ -11,19 +11,13 @@ const VIEWS = [
 const OPEN_FIRST = 'inbox:open';
 
 // One read of the page's address. The hash wins over the query, so a host can pass options either way:
-// `#agent=Ada&view=jobs&host=cmux`, or the short forms `#jobs` and `#Ada`.
+// `#view=jobs&host=cmux`, or the short form `#jobs`.
 const readLocation = (url = new URL(location.href)) => {
   const hash = new URLSearchParams(url.hash.slice(1).replace('?', '&'));
   const get = (name) => hash.get(name) || url.searchParams.get(name) || '';
   const token = hash.keys().next().value || '';
   const isView = token === OPEN_FIRST || VIEWS.some((view) => view.route === token);
-  const bare = token && !isView && !url.hash.includes('=') ? token : '';
-  return { agent: get('agent') || bare, view: get('view') || (isView ? token : ''), host: get('host'), folder: get('folder') };
-};
-const agentPageHref = (page, view) => {
-  const { host, folder } = readLocation();
-  const hash = new URLSearchParams(Object.entries({ view, host, folder }).filter(([, value]) => value)).toString();
-  return hash ? page + '#' + hash : page;
+  return { view: get('view') || (isView ? token : ''), host: get('host'), folder: get('folder') };
 };
 
 const placesFor = (entry, host) => {
@@ -38,7 +32,7 @@ const BRIDGE_FRESH_MS = 45_000;
 const BRIDGE_EXPIRES_MS = 30_000;
 const pagePath = (url) => decodeURI(String(url).split(/[?#]/)[0]);
 const agentlayerBridge = (() => {
-  // One id per page load: a surface the picker or a runner moved to another agent's page never settles this one's click.
+  // One id per page load: a surface that reloaded or moved to another page never settles this one's click.
   const doc = Math.random().toString(36).slice(2);
   const state = { seenAt: 0, next: 1 };
   const outbox = [];

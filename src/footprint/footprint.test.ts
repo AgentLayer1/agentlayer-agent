@@ -337,14 +337,11 @@ describe('footprint', () => {
     git('--git-dir', kept, 'config', HOME_BINDING_KEY, ada);
     mkdirSync(orphan, { recursive: true });
     write(join(ada, '.git'), `gitdir: ${kept}\n`);
-    write(join(dirs.state, PLUGIN, 'sidebar', 'agents.js'), 'agentPanel.roster([]);\n');
     const all = ids();
     expect(all).toEqual(expect.arrayContaining([`history:${ada}`, `history:${orphan}`]));
     expect(all).not.toContain(`history:${kept}`);
-    expect(all.some((id) => id.endsWith('/sidebar')), 'the roster is not a history').toBe(false);
-    // The holding folder goes only once it is empty, so it comes after every history in it, and after the roster.
+    // The holding folder goes only once it is empty, so it comes after every history in it.
     expect(all.indexOf('history-root')).toBeGreaterThan(all.indexOf(`history:${orphan}`));
-    expect(all.indexOf('history-root')).toBeGreaterThan(all.indexOf('web-sidebar-roster'));
     expect(gather({ id: 'history-root' }).items[0]?.group).toBe(GROUPS.LEFTOVER);
     expect(deleteEmptyCommand('C:\\x', 'win32')).toBe("[System.IO.Directory]::Delete('C:\\x')");
 
@@ -384,12 +381,24 @@ describe('footprint', () => {
       shortcuts: { bindings: { newSurface: 'cmd+t', quit: 'cmd+shift+q' } }
     });
     write(join(dirs.user, '.config', 'cmux', 'cmux.json.bak-20261201'), '{}');
-    write(join(dirs.user, '.config', 'cmux', 'dock.json'), { controls: [{ id: 'mine' }, { id: 'agentlayer-sidebar', type: 'browser' }] });
+    const page = (home: string) => `file://${home}/dashboard.sidebar.html#host=cmux`;
+    write(join(dirs.user, '.config', 'cmux', 'dock.json'), {
+      controls: [
+        { id: 'mine', type: 'browser', url: 'https://example.com' },
+        { id: 'agentlayer-ada', title: 'Ada', type: 'browser', url: page(ada) },
+        { id: 'agentlayer-nova', title: 'Nova', type: 'browser', url: page(join(dirs.agents, 'Nova')) }
+      ]
+    });
     write(join(dirs.user, '.config', 'cmux', 'dock.json.bak-20261220-101500'), '{}');
     const items = gather().items;
-    expect(items.find(({ id }) => id === 'cmux-dock-control')).toMatchObject({
+    expect(items.filter(({ id }) => id.startsWith('cmux-dock-control:')).map(({ id }) => id), 'one per agent, never theirs').toEqual([
+      'cmux-dock-control:agentlayer-ada',
+      'cmux-dock-control:agentlayer-nova'
+    ]);
+    expect(items.find(({ id }) => id === 'cmux-dock-control:agentlayer-ada')).toMatchObject({
+      title: 'Ada’s sidebar in new windows’ Dock',
       path: join(dirs.user, '.config', 'cmux', 'dock.json'),
-      removal: { kind: 'edit', lines: ['controls: the entry whose id is "agentlayer-sidebar"'] }
+      removal: { kind: 'edit', lines: ['controls: the entry whose id is "agentlayer-ada"'] }
     });
     expect(items.find(({ id }) => id === 'cmux-dock-backups')?.removal).toMatchObject({ kind: 'command' });
     const sidebar = items.find(({ id }) => id === 'cmux-sidebar-file');

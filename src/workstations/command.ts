@@ -66,7 +66,7 @@ export const runClick = async (click: ClickLine): Promise<ActionResult> => {
 export const act = (line: string): Promise<ActionResult> =>
   runClick(placed(parseLine(line), () => workstationHere(process.env)?.sidebar?.activeWorkspace() ?? null));
 
-// This home's sidebar page, written and in the roster, put in the workstation named, else the one this runs inside.
+// This home’s sidebar page, written and put in the workstation named, else the one this runs inside.
 const install = (named: string | undefined): number => {
   const station = named ? workstationNamed(named) : workstationHere(process.env);
   if (!station?.sidebar) {
@@ -79,7 +79,7 @@ const install = (named: string | undefined): number => {
     return 1;
   }
   const work = buildWork();
-  if (writeSidebarPage(FOLDERS.HOME, work) === 'failed') {
+  if (writeSidebarPage(FOLDERS.HOME) === 'failed') {
     console.error('The sidebar page couldn’t be written; the reason is in the plugin log.');
     return 1;
   }

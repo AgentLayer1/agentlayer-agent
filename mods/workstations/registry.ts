@@ -23,9 +23,9 @@ export async function workspacesNow($: EngineInterface): Promise<string[]> {
   return cmuxWorkspaces($);
 }
 
-/** Whether a workstation shows the sidebar page, so a home's edits are worth a refresh. */
-export async function sidebarShown($: EngineInterface): Promise<boolean> {
-  return cmuxSidebarShown($);
+/** Whether a workstation shows the home's sidebar page, so its edits are worth a refresh. */
+export async function sidebarShown($: EngineInterface, home: string): Promise<boolean> {
+  return cmuxSidebarShown($, home);
 }
 
 /** Runs the sidebar page's buttons from this runner tab, in the workstation it is inside; nothing outside every one. */

@@ -1393,49 +1393,13 @@ describe("the runner's bridge to the sidebar page", () => {
     expect(host.cmuxCalls).toEqual([]);
   });
 
-  const selected = (cwd: string) => JSON.stringify({ name: 'workspace.selected', payload: { cwd, selected: true }, type: 'event' });
-
-  test("moves the Dock's sidebar to this home's page when the event names one of its workspaces, keeping the view", async ($, on) => {
-    const host = fakeHost(on, machine());
-    host.page = { clicks: [], answers: [], url: 'file:///fixture/nova/dashboard.sidebar.html#agent=Nova&view=jobs&host=cmux' };
-    // cmux still reports the workspace selected before: the event's own folder is the one that counts.
-    host.selectedFolder = '/fixture/nova';
-    host.events.push(selected(`${HOME}/projects`));
-    await start($, host);
-    await host.clock.advance(2_000);
-    expect(host.cmuxCalls).toContainEqual(['events', '--name', 'workspace.selected', '--reconnect', '--no-heartbeat', '--no-ack']);
-    expect(host.page.url).toBe(`file://${HOME}/dashboard.sidebar.html#view=jobs&host=cmux`);
-  });
-
-  test("leaves the sidebar where it is when the selected workspace is another agent's", async ($, on) => {
-    const host = fakeHost(on, machine());
-    const nova = 'file:///fixture/nova/dashboard.sidebar.html#host=cmux';
-    host.page = { clicks: [], answers: [], url: nova };
-    host.selectedFolder = '/fixture/nova';
-    host.events.push(selected('/fixture/nova'));
-    await start($, host);
-    await host.clock.advance(2_000);
-    expect(host.page.url).toBe(nova);
-  });
-
-  test("a runner that starts in one of its home's workspaces brings the sidebar to its page, with no selection", async ($, on) => {
-    const host = fakeHost(on, machine());
-    host.page = { clicks: [], answers: [], url: 'file:///fixture/nova/dashboard.sidebar.html#view=jobs&host=cmux' };
-    host.selectedFolder = HOME;
-    await start($, host);
-    await host.clock.advance(2_000);
-    expect(host.page.url).toBe(`file://${HOME}/dashboard.sidebar.html#view=jobs&host=cmux`);
-  });
-
   test('with no page open it only looks for one, every ten seconds', async ($, on) => {
     const host = fakeHost(on, machine());
     await start($, host);
     await host.clock.advance(MINUTE);
-    const calls = host.cmuxCalls.filter((args) => args[0] !== 'events');
-    expect(calls.every((args) => args[0] === '--json')).toBe(true);
-    // One check of the workspace the operator is in at start; every other call is a look for the page.
-    expect(calls.filter((args) => args[1] === 'workspace')).toHaveLength(1);
-    const looks = calls.filter((args) => args[1] === 'tree');
+    const calls = host.cmuxCalls;
+    expect(calls.every((args) => args[0] === '--json' && args[1] === 'tree'), 'every call is a look for the page').toBe(true);
+    const looks = calls;
     expect(looks.length).toBeGreaterThanOrEqual(6);
     expect(looks.length).toBeLessThanOrEqual(8);
   });

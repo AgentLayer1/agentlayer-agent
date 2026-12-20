@@ -43,7 +43,7 @@ async function shownHome($: EngineInterface, path: string): Promise<string | und
     return undefined;
   }
   const root = await home($);
-  return root === folder && (await sidebarShown($)) ? root : undefined;
+  return root === folder && (await sidebarShown($, root)) ? root : undefined;
 }
 
 async function drain($: EngineInterface, root: string): Promise<void> {

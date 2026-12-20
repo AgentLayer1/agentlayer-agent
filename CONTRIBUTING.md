@@ -200,7 +200,7 @@ The core never imports an adapter (a test fails if it does); `proposal_add` and 
 
 **Reading a home from another app** (a companion panel, a launcher): `.state/cache/sidebar/data.json` is what every sidebar shows of the home, with each workstation's `places`, rewritten owner-only and only when it changes, so watching the file is enough.
 
-**The sidebar page's buttons in cmux** run through the home's heartbeat runner (`mods/workstations/adapters/cmux/bridge.ts`): beside its pulse it finds the page in cmux's tree, waits on the page's outbox with `cmux browser wait`, runs each click once through `workstations sidebar act` (the click grammar in `src/workstations/sidebar/clicks.ts`: messages, jobs, `session …` lines and `open <folder>`), and answers on the page, which copies the command instead while no runner has checked in for 45 seconds. It also watches `cmux events` for `workspace.selected` and moves a Dock page to its own home's page when a workspace in its home is selected, so only the selected agent's runner ever moves it. `workstations sidebar install` puts the page in the workstation the session runs in; in cmux, the Dock, seeding `~/.config/cmux/dock.json` (`src/workstations/adapters/cmux/dock.ts`).
+**The sidebar page's buttons in cmux** run through the home's heartbeat runner (`mods/workstations/adapters/cmux/bridge.ts`): beside its pulse it finds the page in cmux's tree, waits on the page's outbox with `cmux browser wait`, runs each click once through `workstations sidebar act` (the click grammar in `src/workstations/sidebar/clicks.ts`: messages, jobs, `session …` lines and `open <folder>`), and answers on the page, which copies the command instead while no runner has checked in for 45 seconds. It serves only its own home's page, found by its address, and never moves a page. `workstations sidebar install` puts the page in the workstation the session runs in; in cmux, a Dock tab of the agent's own, with its control in `~/.config/cmux/dock.json` (`src/workstations/adapters/cmux/dock.ts`).
 
 **Adding a note adapter** (Slack, email): write a `NoteAdapter` (`name`, `available`, `deliver`; `always` to run whatever the setting says, `group` to stand in for the others in the group) in its own pack, and add it to `NOTE_ADAPTERS` in `src/workstations/registry.ts` (or to its workstation, when it belongs to one). The report adapter always runs; `AGENT_NOTES_DELIVER` (comma-separated adapter names) narrows the rest.
 
@@ -259,13 +259,14 @@ The core never imports an adapter (a test fails if it does); `proposal_add` and 
 
 ## The sidebar in cmux
 
-The sidebar is `dashboard.sidebar.html`, the page every home gets beside its dashboard (`src/workstations/sidebar/`); in cmux it lives in the Dock (`workstations sidebar install`). cmux's adapter adds to it the launcher, notifications tied to the heartbeat's tab, the Runner link, the Dock (`src/workstations/adapters/cmux/`), and the heartbeat runner's bridge (`mods/workstations/adapters/cmux/bridge.ts`, described under the heartbeat above). Sessions are the ADE's: cmux's own sidebar or the standalone cmux Manager lists them.
+The sidebar is `dashboard.sidebar.html`, the page every home gets beside its dashboard (`src/workstations/sidebar/`), locked to that home; in cmux each agent's page is a Dock tab of its own (`workstations sidebar install`), and switching agents is choosing its tab. cmux's adapter adds to it the launcher, notifications tied to the heartbeat's tab, the Runner link, the Dock (`src/workstations/adapters/cmux/`), and the heartbeat runner's bridge (`mods/workstations/adapters/cmux/bridge.ts`, described under the heartbeat above). Sessions are the ADE's: the recommended Sessions button opens the standalone cmux Manager.
 
 What cmux allows, probed on 0.65.2:
 
 - **A custom sidebar can't read files or reach the network**, so the plugin's own native sidebar (retired) had to be rewritten into its file to update, which reset it each time. The page reads its data from files instead, and updates in place.
 - **cmux's browser runs pages from `file://` and hands `cmux://` links to the app**, and `cmux browser eval` / `wait --function` reach a Dock page from the CLI: that is the bridge.
-- **`cmux events --name workspace.selected`** streams workspace switches, which the bridge follows.
+- **A `file://` page reads only its own folder and below**, so a page can't load another home's data or open another home's page: each agent's page stays its own tab.
+- **The Dock config is one file, `~/.config/cmux/dock.json`.** cmux 0.65.2 ignores a per-folder `.cmux/dock.json` (cmux issue 8304), fills each new window's Dock from it once, and keeps a closed tab closed; `cmux new-surface --placement dock` adds one back, which is how install reopens it.
 - **Probe cmux from a terminal inside cmux.** A sandboxed shell can be refused the socket (EPERM), while `cmux help` works there because it never connects, so a passing `help` proves nothing.
 
 The installer takes any cmux from `MIN_CMUX` up. The Dock and `cmux browser` are unprobed on 2.0; if its CLI differs enough, that is a `cmux2` adapter beside this one.

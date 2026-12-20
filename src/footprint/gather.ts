@@ -5,7 +5,6 @@
  */
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { readRoster, rosterIn } from '@/workstations/sidebar/roster';
 import { codexDataDir } from '@/hosts/adapters/codex/host';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
@@ -35,9 +34,6 @@ const defaultDirs = (): FootprintDirs => {
   };
 };
 
-const rosterHomes = (dirs: FootprintDirs, plugin: string): string[] =>
-  readRoster(rosterIn(dirs.state, plugin)).map((agent) => agent.home);
-
 /** Every folder some record names as an agent; the ones that still are agents are the machine's agents. */
 const candidates = (dirs: FootprintDirs, plugin: string, asked: string | undefined): string[] => {
   const installed = readJson(join(dirs.claude, 'plugins', 'installed_plugins.json')).plugins;
@@ -57,7 +53,6 @@ const candidates = (dirs: FootprintDirs, plugin: string, asked: string | undefin
     ...listDirs(dirs.agents).map((name) => join(dirs.agents, name)),
     ...installs,
     ...codexFolders,
-    ...rosterHomes(dirs, plugin),
     ...stringsOf(valueAt(settings, 'autoMode', 'environment')).flatMap((entry) => listedHomes(entry, dirs.user)),
     ...(typeof pinned === 'string' ? [pinned] : []),
     ...(asked ? [asked] : [])
