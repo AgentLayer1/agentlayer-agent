@@ -1631,7 +1631,7 @@ const MAX_REPORTS = 60;
 const collectHeartbeat = async (): Promise<StatusSnapshot['heartbeat']> => ({
   view: await viewNow(new Date()),
   script: relative(FOLDERS.HOME, FILES.HEARTBEAT_VIEW_JS).split(sep).join('/'),
-  cmux: (await import('@/cmux/lifecycle')).sidebarJoined(FOLDERS.HOME)
+  cmux: (await import('@/adapters')).joinedWorkstations(FOLDERS.HOME).includes('cmux')
 });
 
 /**

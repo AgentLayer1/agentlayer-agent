@@ -114,8 +114,8 @@ const deskView = (ui, model, state) => {
     ui.open('jobs') ? deskSection(ui, model, 'jobs', 'Responsibilities', lists.jobs, {
       intro: [
         h('p', { class: 'quiet' }, 'Next · ' + model.schedule),
-        ui.surfaces.length ? h('div', { class: 'project-links surface-links' }, ui.host.surfacesLabel,
-          ui.surfaces.map((action) => h('button', { onclick: () => ui.act(action) }, action.label))) : ''
+        ui.places.links.length ? h('div', { class: 'project-links surface-links' }, ui.places.label,
+          ui.places.links.map((action) => h('button', { onclick: () => ui.act(action) }, action.label))) : ''
       ]
     }) : '',
     ...centerSections(ui, model, state),

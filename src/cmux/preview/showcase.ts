@@ -7,7 +7,7 @@
 import { join } from 'node:path';
 import type { RunnerLock } from '../../../mods/heartbeat/contract';
 import type { ProposalLedger } from '@/proposals/ledger';
-import type { HomeState } from '../entry';
+import type { HomeState } from '../../sidebar/entry';
 import { parseGoals } from '@/work/goals';
 import { DEFAULT_AGENT_COLORS } from '@/shared/persona';
 import { type Work } from '@/work/model';

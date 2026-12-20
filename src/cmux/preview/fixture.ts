@@ -5,7 +5,7 @@ import type { Proposal, ProposalLedger } from '@/proposals/ledger';
 import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
 import { validate, type Fields } from '@/responsibilities/schema';
 import { cardOf, type ResponsibilityCard } from '@/responsibilities/view';
-import type { HomeState } from '../entry';
+import type { HomeState } from '../../sidebar/entry';
 import type { RecentFile } from '../recent';
 import { parseGoals } from '@/work/goals';
 import { type Work, type WorkReport, type WorkTask } from '@/work/model';

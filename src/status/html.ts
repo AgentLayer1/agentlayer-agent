@@ -4,9 +4,7 @@
  * Kept separate from the renderer so the rendering stays pure and testable without
  * touching the filesystem.
  */
-import type { RefreshResult } from '@/cmux/lifecycle';
 import { FILES, FOLDERS } from '@/config';
-import { redrawSidebarFeed } from '@/sidebar/feed';
 import { writeSidebarPage } from '@/sidebar/page';
 import { writeFileAtomic } from '@/shared/utils';
 import { writeDashboard, type DashboardCounts } from '@/tasks/dashboard';
@@ -18,7 +16,10 @@ import { renderDashboardHtml } from './html-render';
 interface Written {
   path: string;
   bytes: number;
-  sidebar: RefreshResult | 'failed';
+  /**
+   * How each workstation's own view took the home, by its name.
+   */
+  workstations: Record<string, string>;
 }
 
 const writeNow = async (): Promise<Written> => {
@@ -28,11 +29,10 @@ const writeNow = async (): Promise<Written> => {
   const html = renderDashboardHtml(snapshot);
   writeFileAtomic(FILES.DASHBOARD, html);
   writeSidebarPage(FOLDERS.HOME, work);
-  redrawSidebarFeed(FOLDERS.HOME, work);
-  // The cmux pack is optional, so the dashboard loads it only when it reaches for it.
-  const { refreshSidebarQuietly } = await import('@/cmux/lifecycle');
-  const sidebar = refreshSidebarQuietly(FOLDERS.HOME, work);
-  return { path: FILES.DASHBOARD, bytes: Buffer.byteLength(html), sidebar };
+  // The adapters bring every workstation's code, so the dashboard loads them only when it reaches for them.
+  const { refreshHome } = await import('@/adapters');
+  const workstations = refreshHome(FOLDERS.HOME, work);
+  return { path: FILES.DASHBOARD, bytes: Buffer.byteLength(html), workstations };
 };
 
 let previous: Promise<unknown> = Promise.resolve();

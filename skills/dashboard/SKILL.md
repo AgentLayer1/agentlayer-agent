@@ -28,9 +28,9 @@ with these same two steps.
 mcp__plugin_agentlayer_agent__dashboard
 ```
 
-The tool runs outside the shell's sandbox, so it can write the sidebar where the CLI run from Bash can't. The sidebar shows no session radar, so no `checkpoint all` first. Reply with one line from the result's `sidebar`:
+The tool runs outside the shell's sandbox, so it can write the sidebar where the CLI run from Bash can't. The sidebar shows no session radar, so no `checkpoint all` first. Reply with one line from the result's `workstations.cmux`:
 
-| `sidebar` | Reply |
+| `workstations.cmux` | Reply |
 |---|---|
 | `written` | The sidebar now shows this home's latest projects, tasks, reports and goals. |
 | `unchanged` | The sidebar was already up to date. |
@@ -57,7 +57,7 @@ The tool runs outside the shell's sandbox, so it can write the sidebar where the
 mcp__plugin_agentlayer_agent__dashboard
 ```
 
-Returns `{ path, bytes, sidebar, tasks }`; a full refresh mentions `sidebar` only when it isn't `written` or `unchanged`.
+Returns `{ path, bytes, workstations, tasks }`; a full refresh mentions `workstations.cmux` only when it isn't `written` or `unchanged`.
 
 3. Open it for the user (macOS) — ONLY if this session's Bash tool runs
    commands unsandboxed. If the Bash tool description mentions a command

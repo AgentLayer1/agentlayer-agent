@@ -3,7 +3,6 @@ import { DAILY_CAP } from '@/notes/rules';
 import { KINDS } from '@/responsibilities/kinds';
 import { type JobBook } from '@/responsibilities/ledger';
 import { type ResponsibilityCard } from '@/responsibilities/view';
-import type { SessionPlace } from '@/sessions/launch';
 import { isRecord } from '@/shared/json-block';
 import { writeFileAtomic } from '@/shared/utils';
 import { isLive, parseLock, type RunnerLock } from '../../mods/heartbeat/contract';
@@ -183,12 +182,6 @@ export const readRunner = (path: string = FILES.RUNNER): RunnerLock | null => {
   } catch {
     return null;
   }
-};
-
-/** The runner's tab in cmux, the home card's place; null when no runner holds the lock from a cmux tab. */
-export const runnerTab = (runner: RunnerLock | null): SessionPlace | null => {
-  const cmux = runner?.place?.cmux;
-  return cmux ? { adapter: 'cmux', surfaceId: cmux.surfaceId, workspaceId: cmux.workspaceId } : null;
 };
 
 /** Whether a runner's beat is fresh enough that it is still there. */

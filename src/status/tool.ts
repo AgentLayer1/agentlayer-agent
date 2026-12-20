@@ -13,9 +13,10 @@ export const tools: ToolDef[] = [
     description:
       'Rebuild both derived views in one pass: projects/TASKS.md (from task frontmatter — the top priorities, Blocked, ' +
       'Overdue and a count per project; preserves the goals block) and <HOME>/dashboard.html (the static Agent OS ' +
-      'dashboard from a fresh status snapshot), then this home in the cmux sidebar. Self-contained, no server, ' +
-      'zero external requests. Task mutations refresh all three automatically; invoke explicitly to force a refresh. ' +
-      'Returns `sidebar`: written, unchanged, not-installed, not-joined or failed.',
+      'dashboard from a fresh status snapshot), the sidebar page beside it, then this home in each workstation\'s own ' +
+      'view (the cmux sidebar). Self-contained, no server, zero external requests. Task mutations refresh them ' +
+      'automatically; invoke explicitly to force a refresh. Returns `workstations`, by name; `workstations.cmux` is ' +
+      'written, unchanged, not-installed, not-joined or failed.',
     inputSchema: {
       sync: z
         .boolean()

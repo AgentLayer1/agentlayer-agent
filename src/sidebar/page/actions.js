@@ -27,22 +27,17 @@ const agentPageHref = (page, view) => {
   return hash ? page + '#' + hash : page;
 };
 
-const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
-
-// What the page can do depends on where it is shown. Every host-specific rule lives here.
-const hostOf = (name) => {
-  const cmuxSurfaces = (entry) => [['Runner', entry.heartbeat], ['Console', entry.console]]
-    .filter(([, place]) => place && UUID.test(place.workspaceId) && UUID.test(place.surfaceId))
-    .map(([label, place]) => link(label, `cmux://workspace/${place.workspaceId}/surface/${place.surfaceId}`));
-  const cmux = name === 'cmux';
-  return {
-    name: name || 'browser',
-    surfacesLabel: cmux ? 'Open in cmux' : '',
-    surfaces: (entry) => (cmux ? cmuxSurfaces(entry) : []),
-    // A host that can run commands supplies this; until one does, commands are copied for a terminal.
-    run: null
-  };
-};
+// What the page can do depends on where it is shown. The links to a host's own places come from the feed, where each
+// workstation puts its own under its name; every other host-specific rule lives here.
+const hostOf = (name) => ({
+  name: name || 'browser',
+  places: (entry) => {
+    const places = entry.places && Object.hasOwn(entry.places, name) ? entry.places[name] : null;
+    return { label: places?.label || '', links: (places?.links || []).map((place) => link(place.label, place.href)) };
+  },
+  // A host that can run commands supplies this; until one does, commands are copied for a terminal.
+  run: null
+});
 
 const routeAction = (action, entry, options, platform) => {
   if (action.line) {
@@ -50,7 +45,7 @@ const routeAction = (action, entry, options, platform) => {
   }
   const url = URL.parse(action.href);
   if (!url) { return { kind: 'blocked' }; }
-  if (url.protocol === 'cmux:' && hostOf(options.host).surfaces(entry).some((target) => target.href === url.href)) {
+  if (hostOf(options.host).places(entry).links.some((target) => target.href === url.href)) {
     return { kind: 'app', href: url.href };
   }
   if (url.protocol === 'https:' || url.protocol === 'http:') {

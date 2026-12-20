@@ -2,7 +2,8 @@ import { FOLDERS } from '@/config';
 import { CLI_COMMAND } from '@/shared/naming';
 import { buildWork } from '@/work/build';
 import { cmuxVersion, runCmux } from './app';
-import { homeEntry, readHomeState } from './entry';
+import { readHomeState } from '@/sidebar/entry';
+import { homeEntry } from './entry';
 import { defaultTarget, installSidebar, refreshSidebar, removeSidebar } from './lifecycle';
 
 const USAGE = `Usage: ${CLI_COMMAND} cmux sidebar <install|refresh|remove> | cmux console`;

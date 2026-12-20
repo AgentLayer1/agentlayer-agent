@@ -47,13 +47,16 @@ describe('the sidebar feed', () => {
     const work = buildWork();
     // A job that has never run is due "now", so the data holds only while the clock does.
     setSystemTime(new Date('2026-12-20T10:00:00Z'));
+    const places = { rex: { label: 'Open in Rex', links: [{ label: 'Runner', href: 'rex://session/1' }] } };
     try {
-      expect(writeSidebarFeed(FOLDERS.HOME, work, dir)).toBe('written');
+      expect(writeSidebarFeed(FOLDERS.HOME, work, () => places, dir)).toBe('written');
       const data = readFileSync(join(dir, 'data.js'), 'utf8');
       expect(data.startsWith('agentPanel.apply({')).toBe(true);
+      expect(JSON.parse(data.slice('agentPanel.apply('.length, -');\n'.length)).places).toEqual(places);
       expect(readFileSync(join(dir, 'rev.js'), 'utf8')).toMatch(/^agentPanel\.rev\("[\da-f]{16}"\);\n$/);
       expect(statSync(join(dir, 'data.js')).mode & 0o777).toBe(0o600);
-      expect(writeSidebarFeed(FOLDERS.HOME, work, dir)).toBe('unchanged');
+      expect(writeSidebarFeed(FOLDERS.HOME, work, () => places, dir)).toBe('unchanged');
+      expect(writeSidebarFeed(FOLDERS.HOME, work, () => ({}), dir)).toBe('written');
     } finally {
       setSystemTime();
       rmSync(dir, { recursive: true, force: true });
@@ -106,20 +109,19 @@ const pageApi = (() => {
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
     routeAction: (action: object, entry: object, options: object, platform: string) => { kind: string };
     readLocation: (url: URL) => Record<string, string>;
-    hostOf: (name: string) => { surfaces: (entry: object) => unknown[] };
+    hostOf: (name: string) => { places: (entry: object) => { label: string; links: unknown[] } };
     link: (label: string, href: string) => object;
     healthOf: (view: object | null, now: number) => string;
   };
 })();
 
 describe('the page’s rules', () => {
-  const uuid = (n: number) => `${String(n).repeat(8)}-${String(n).repeat(4)}-${String(n).repeat(4)}-${String(n).repeat(4)}-${String(n).repeat(12)}`;
+  const cmuxLink = (workspace: number) => `cmux://workspace/${workspace}/surface/2`;
   const entry = {
     home: '/Users/ada/Agents/Ada', cli: 'CLI', launcher: 'agent', plugin: 'agentlayer', folder: 'file:///Users/ada/Agents/Ada',
     projects: [{ folder: 'file:///Users/ada/Agents/Ada/projects/x' }],
-    heartbeat: { workspaceId: uuid(1), surfaceId: uuid(2) }, console: null
+    places: { cmux: { label: 'Open in cmux', links: [{ label: 'Runner', href: cmuxLink(1) }] } }
   };
-  const cmuxLink = (workspace: number) => `cmux://workspace/${uuid(workspace)}/surface/${uuid(2)}`;
   const route = (href: string, host = '') => pageApi.routeAction(pageApi.link('x', href), entry, { host }, 'MacIntel').kind;
 
   test('quotes every value from the data in a command the operator pastes', () => {
@@ -141,7 +143,10 @@ describe('the page’s rules', () => {
     expect(route(cmuxLink(1), 'cmux')).toBe('app');
     expect(route(cmuxLink(1))).toBe('blocked');
     expect(route(cmuxLink(9), 'cmux')).toBe('blocked');
-    expect(pageApi.hostOf('').surfaces(entry)).toHaveLength(0);
+    expect(route(cmuxLink(1), 'rex')).toBe('blocked');
+    expect(pageApi.hostOf('').places(entry).links).toHaveLength(0);
+    expect(pageApi.hostOf('__proto__').places(entry).links).toHaveLength(0);
+    expect(pageApi.hostOf('cmux').places(entry).label).toBe('Open in cmux');
   });
 
   test('reads the address in its long and short forms', () => {

@@ -3,10 +3,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 
-// A core takes its adapters from src/adapters.ts through its tool and command files, never by import.
-const ADAPTER = /from '@\/(adapters|cmux\/|reports\/notes|desktop\/)/;
+// A core takes its adapters from src/adapters.ts through its tool and command files, never by import. The entry's
+// schema and the recent-files reader sit in cmux because its sidebar bundles them; every sidebar shares them.
+const ADAPTER = /from '@\/(adapters|cmux\/(?!sidebar\/data'|recent')|reports\/notes|desktop\/)/;
 
-test.each(['proposals', 'notes', 'heartbeat', 'messages', 'sessions'])(
+test.each(['proposals', 'notes', 'heartbeat', 'messages', 'sessions', 'sidebar', 'workstations'])(
   'the %s core never imports an adapter',
   (domain) => {
     const dir = resolve(PLUGIN_SOURCE_ROOT, 'src', domain);

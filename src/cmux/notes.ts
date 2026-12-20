@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
-import { readRunner, runnerTab } from '@/heartbeat/view';
+import { readRunner } from '@/heartbeat/view';
 import type { NoteAdapter } from '@/notes/adapter';
 import type { AlertAdapter } from '@/responsibilities/alerts';
 import type { SessionPlace } from '@/sessions/launch';
 import { callCmux, CMUX_APP, type CmuxCall } from './app';
+import { runnerTab } from './places';
 
 type Run = (args: string[]) => CmuxCall;
 

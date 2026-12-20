@@ -173,7 +173,7 @@ const agentNamed = (name) => agents.find((agent) => agent.name.toLowerCase() ===
 const ui = {
   act: sidebarActions(() => entry),
   get host() { return hostOf(readLocation().host); },
-  get surfaces() { return ui.host.surfaces(entry); },
+  get places() { return ui.host.places(entry); },
   selectAgent: (name) => {
     const agent = agentNamed(name);
     if (agent && agent.home !== entry.home) { location.assign(agentPageHref(agent.page, readLocation().view)); }
