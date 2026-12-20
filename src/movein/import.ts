@@ -2,7 +2,7 @@ import { FOLDERS } from '@/config';
 import type { HostName } from '@/hosts/contract';
 import { scanSessions, type HostSession, type SessionStores } from '@/hosts/sessions';
 import { redactSecrets } from '@/knowledge/utils';
-import { slugify } from '@/tasks/mutate';
+import { slugify } from '@/shared/text';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';

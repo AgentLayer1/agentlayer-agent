@@ -4,7 +4,7 @@ import { dirname, extname, join, relative } from 'node:path';
 import { FOLDERS } from '../../../src/config';
 import { hashBuffer } from '../../../src/knowledge/utils';
 import { daysBetween, todayDate } from '../../../src/shared/date';
-import { slugify } from '../../../src/tasks/mutate';
+import { slugify } from '../../../src/shared/text';
 import { classifyAll, loadFinance } from './build';
 import { argValue, loadEntities, positionals, refuse } from './calendar';
 import { cents, csvLine, DATA, loadReceipts, monthOf, type Receipt } from './layout';

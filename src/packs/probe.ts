@@ -1,8 +1,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { FILES, listSecretEntries } from '@/config';
+import { join } from 'node:path';
+import { listSecretEntries } from '@/config';
 import { connectors } from '@/helpdesk/registry';
 import { readMergedSettings, readSettingsFile } from '@/home/settings-scope';
 import { antigravityHost } from '@/hosts/adapters/antigravity/host';
@@ -81,7 +80,7 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
         {
           installed: station.installed(),
           here: station.locate(process.env) !== null,
-          sidebar: station.sidebar?.shown(pathToFileURL(join(home, basename(FILES.SIDEBAR_PAGE))).href) ?? false
+          sidebar: station.sidebar?.shown(home) ?? false
         }
       ])
     ),

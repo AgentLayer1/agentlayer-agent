@@ -27,7 +27,7 @@ import { isYouTubeLink } from '@/media/youtube';
 import { nowISO, nowTimeCompact, todayDate } from '@/shared/date';
 import { htmlToMarkdown, renderExtracted } from '@/shared/html-to-markdown';
 import { serialQueue } from '@/shared/serial';
-import { slugify } from '@/tasks/mutate';
+import { slugify } from '@/shared/text';
 import { existsSync, statSync } from 'node:fs';
 import { appendFile, copyFile, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { basename, extname, join, relative, resolve } from 'node:path';

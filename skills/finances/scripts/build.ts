@@ -5,7 +5,7 @@ import { FOLDERS } from '../../../src/config';
 import { hashBuffer } from '../../../src/knowledge/utils';
 import { isRecord } from '../../../src/shared/json-block';
 import { daysBetween, shiftDate, todayDate } from '../../../src/shared/date';
-import { slugify } from '../../../src/tasks/mutate';
+import { slugify } from '../../../src/shared/text';
 import { shiftMonth } from './books';
 import {
   argValue,

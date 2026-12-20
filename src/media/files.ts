@@ -1,6 +1,6 @@
 import { BROWSER } from '@/config';
 import { expandTilde, isInside } from '@/shared/paths';
-import { slugify } from '@/tasks/mutate';
+import { slugify } from '@/shared/text';
 import { isAbsolute, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 

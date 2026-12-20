@@ -38,6 +38,10 @@ test('keeps an own control the operator retitled, and two agents of one name apa
   expect(controlsOf(withAgentControl(JSON.stringify({ controls: [retitled] }), other))).toEqual([retitled, dockControl('agentlayer-ada-2', other)]);
   const twice = [dockControl('agentlayer-ada', ADA), { ...dockControl('agentlayer-ada-2', ADA) }];
   expect(controlsOf(withAgentControl(JSON.stringify({ controls: twice }), ADA)), 'a page listed twice is listed once').toEqual([dockControl('agentlayer-ada', ADA)]);
+  const sidebar = { name: 'Sidebar', page: 'file:///Users/ada/Agents/Sidebar/dashboard.sidebar.html' };
+  const placed = withAgentControl(null, sidebar);
+  expect(controlsOf(placed), 'the old shared id is never given out').toEqual([dockControl('agentlayer-sidebar-2', sidebar)]);
+  expect(withAgentControl('text' in placed ? placed.text : null, sidebar), 'so its control stays put').toEqual({ kind: 'present' });
 });
 
 test('writes the Dock config, backing up the one there first, and leaves it alone after', () => {

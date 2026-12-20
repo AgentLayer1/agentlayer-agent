@@ -3,6 +3,14 @@ import { readFile } from 'node:fs/promises';
 
 export const toLf = (text: string): string => text.replace(/\r\n/g, '\n');
 
+/** Lowercase letters and digits joined by single hyphens, at most 50 characters; '' when the text has none. */
+export const slugify = (text: string): string =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 50);
+
 /** Text broken into lines of at most `width` characters at spaces, for a terminal; a longer word keeps its own line. */
 export const wrap = (text: string, width: number): string[] =>
   text.split(' ').reduce<string[]>((lines, word) => {

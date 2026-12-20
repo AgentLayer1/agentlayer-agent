@@ -16,13 +16,13 @@
  * the sandbox, which can't write `~/.config/cmux/`. `AGENT_UPGRADE_OPTIONS` may carry `managerUrl`. Contract: prints a
  * single-line JSON report as its LAST stdout line; exits non-zero on failure.
  */
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { agentDisplayName } from '../../../src/shared/agent-name';
-import { isRecord } from '../../../src/shared/json-block';
+import { isRecord, valueAt } from '../../../src/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '../../../src/shared/naming';
+import { writeFileAtomic } from '../../../src/shared/utils';
 import { workstationNamed } from '../../../src/workstations/registry';
 
 const VERSION = '1.6.0';
@@ -47,8 +47,8 @@ interface Report {
 
 const managerUrl = (): string => {
   try {
-    const parsed: unknown = JSON.parse(process.env.AGENT_UPGRADE_OPTIONS || '{}');
-    return isRecord(parsed) && typeof parsed.managerUrl === 'string' ? parsed.managerUrl : MANAGER_URL;
+    const url = valueAt(JSON.parse(process.env.AGENT_UPGRADE_OPTIONS || '{}'), 'managerUrl');
+    return typeof url === 'string' ? url : MANAGER_URL;
   } catch {
     return MANAGER_URL;
   }
@@ -65,17 +65,10 @@ const readJson = (path: string): Record<string, unknown> | null => {
   }
 };
 
-const dock = (): Report['dock'] => {
-  const sidebar = workstationNamed('cmux')?.sidebar;
-  if (!sidebar?.inUse()) {
-    return 'unused';
-  }
-  return sidebar.remember(pathToFileURL(join(HOME, 'dashboard.sidebar.html')).href, agentDisplayName());
-};
+const dock = (): Report['dock'] => workstationNamed('cmux')?.sidebar?.remember(HOME, agentDisplayName()) ?? 'unused';
 
 const templateManager = (): Record<string, unknown> => {
-  const actions = readJson(join(PLUGIN_SOURCE_ROOT, 'install', 'templates', 'cmux.json'))?.actions;
-  const manager = isRecord(actions) ? actions.manager : undefined;
+  const manager = valueAt(readJson(join(PLUGIN_SOURCE_ROOT, 'install', 'templates', 'cmux.json')), 'actions', 'manager');
   if (!isRecord(manager)) {
     throw new Error('the cmux template has no Manager button');
   }
@@ -90,51 +83,40 @@ const managerButton = (): Report['managerButton'] => {
   if (settings === null) {
     return 'unreadable';
   }
-  const actions = isRecord(settings.actions) ? settings.actions : {};
-  const command = isRecord(actions.manager) ? actions.manager.command : undefined;
+  const command = valueAt(settings, 'actions', 'manager', 'command');
   if (typeof command !== 'string' || !RETIRED_MANAGER_COMMANDS.includes(command)) {
-    return isRecord(actions.manager) ? 'kept' : 'none';
+    return isRecord(valueAt(settings, 'actions', 'manager')) ? 'kept' : 'none';
   }
   copyFileSync(SETTINGS, `${SETTINGS}.bak-${stamp()}`);
-  const next = { ...settings, actions: { ...actions, manager: templateManager() } };
-  writeFileSync(SETTINGS, `${JSON.stringify(next, null, 2)}\n`);
+  const actions = isRecord(settings.actions) ? settings.actions : {};
+  writeFileAtomic(SETTINGS, `${JSON.stringify({ ...settings, actions: { ...actions, manager: templateManager() } }, null, 2)}\n`);
   return 'switched';
 };
 
-const opensManager = (): boolean => {
-  const actions = readJson(SETTINGS)?.actions;
-  const manager = isRecord(actions) ? actions.manager : undefined;
-  return isRecord(manager) && manager.command === templateManager().command;
-};
-
 const managerSidebar = async (): Promise<Report['managerSidebar']> => {
-  if (!opensManager()) {
+  if (valueAt(readJson(SETTINGS), 'actions', 'manager', 'command') !== templateManager().command) {
     return 'unused';
   }
   if (existsSync(MANAGER_FILE)) {
     return 'present';
   }
-  mkdirSync(join(CMUX, 'sidebars'), { recursive: true });
-  const partial = `${MANAGER_FILE}.download-${process.pid}`;
   try {
     const response = await fetch(managerUrl(), { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
     const text = response.ok ? await response.text() : '';
     if (text.trim() === '') {
       return 'failed';
     }
-    writeFileSync(partial, text);
-    renameSync(partial, MANAGER_FILE);
+    writeFileAtomic(MANAGER_FILE, text);
     return 'downloaded';
   } catch {
     return 'failed';
-  } finally {
-    rmSync(partial, { force: true });
   }
 };
 
-// Where the sidebar's roster lived: the per-user state folder every home shares.
+// Where the sidebar's roster lived: the per-user state folder every home shares, on any system a home ran on.
 const roster = (): Report['roster'] => {
-  const folder = join(process.env.AGENT_STATE_HOME?.trim() || join(USER, '.local', 'state'), pluginName(), 'sidebar');
+  const state = process.platform === 'win32' ? (process.env.LOCALAPPDATA ?? join(USER, 'AppData', 'Local')) : join(USER, '.local', 'state');
+  const folder = join(state, pluginName(), 'sidebar');
   const file = join(folder, 'agents.js');
   if (!existsSync(file)) {
     return 'none';

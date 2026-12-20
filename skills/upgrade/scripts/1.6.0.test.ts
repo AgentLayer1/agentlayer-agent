@@ -30,18 +30,17 @@ const machine = () => {
   const dock = join(user, '.config', 'cmux', 'dock.json');
   const settings = join(user, '.config', 'cmux', 'cmux.json');
   const manager = join(user, '.config', 'cmux', 'sidebars', 'manager.js');
-  const state = join(root, 'state');
   const served = join(root, 'served-manager.js');
   write(served, '/* cmux manager */\n');
   const run = (home: string, managerUrl = pathToFileURL(served).href) => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('AGENT_')));
     const result = spawnSync('bun', [SCRIPT], {
-      env: { ...env, HOME: user, AGENT_HOME: home, AGENT_STATE_HOME: state, AGENT_UPGRADE_OPTIONS: JSON.stringify({ managerUrl }) },
+      env: { ...env, HOME: user, AGENT_HOME: home, AGENT_UPGRADE_OPTIONS: JSON.stringify({ managerUrl }) },
       encoding: 'utf-8'
     });
     return JSON.parse(result.stdout.trim().split('\n').at(-1) ?? '{}');
   };
-  return { user, agent, page, dock, settings, manager, state, run };
+  return { user, agent, page, dock, settings, manager, run };
 };
 
 const controls = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8')).controls;
@@ -108,8 +107,7 @@ describe('1.6.0 migration', () => {
     write(settings, { actions: { manager: { command: 'cmux right-sidebar set dock && exit' } } });
     const report = run(ada, pathToFileURL('/nonexistent/manager.js').href);
     expect(report.managerSidebar).toBe('failed');
-    expect(existsSync(manager)).toBe(false);
-    expect(readdirSync(dirname(manager))).toEqual([]);
+    expect(existsSync(dirname(manager)), 'nothing left behind, not even the folder').toBe(false);
     expect(report.next.at(-1)).toContain('curl -fsSL https://raw.githubusercontent.com/AgentLayer1/cmux-custom-manager/main/dist/manager.js');
   });
 
@@ -121,8 +119,8 @@ describe('1.6.0 migration', () => {
   });
 
   test("deletes the picker's roster, once", () => {
-    const { agent, state, run } = machine();
-    const roster = join(state, pluginName(), 'sidebar', 'agents.js');
+    const { agent, user, run } = machine();
+    const roster = join(user, '.local', 'state', pluginName(), 'sidebar', 'agents.js');
     write(roster, 'agentPanel.roster([]);\n');
     const ada = agent('Ada');
     expect(run(ada).roster).toBe('deleted');

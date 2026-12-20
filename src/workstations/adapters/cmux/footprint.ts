@@ -1,8 +1,8 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { deleteCommand, GROUPS, MATCHED_NOTE, readJson, readLines, when, type FootprintItem, type Machine } from '@/footprint/items';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
-import { sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
+import { dockConfigPath, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from './settings';
 
 const filesIn = (dir: string): string[] => {
@@ -31,8 +31,8 @@ const nativeSidebar = (machine: Machine): FootprintItem[] => {
 // The control `workstations sidebar install` adds for each agent so every new cmux window opens its page in the Dock,
 // and the copies it made of the file first.
 const dock = (machine: Machine): FootprintItem[] => {
-  const folder = join(machine.dirs.user, '.config', 'cmux');
-  const path = join(folder, 'dock.json');
+  const path = dockConfigPath(machine.dirs.user);
+  const folder = dirname(path);
   const backups = filesIn(folder)
     .filter((name) => name.startsWith('dock.json.bak-'))
     .map((name) => join(folder, name));

@@ -219,8 +219,8 @@ Worktree commands:
 
 Workstation commands (the sidebar verbs act on the workstation this runs inside, or the one --workstation names):
   workstations sidebar install [--workstation=<name>]
-                                    Put the sidebar page (dashboard.sidebar.html) in the workstation (cmux: this window's Dock,
-                                    seeded into new windows' Docks), and add this home to its agent picker
+                                    Put this agent's sidebar page (dashboard.sidebar.html) in the workstation (cmux: a Dock tab of
+                                    its own in this window and in new windows), or bring back a closed one
   workstations sidebar refresh      Put this home's latest into its sidebar page's data (every change and dashboard refresh also does this)
   workstations sidebar act <line>   Run one click from dashboard.sidebar.html in this home and print how it went as JSON: a line of the click
                                     grammar (a session-opening one opens in the workspace you're in), or open <file-url> for a folder in Finder

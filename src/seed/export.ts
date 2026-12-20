@@ -10,7 +10,7 @@
 import { FILES, FOLDERS, KNOWLEDGE } from '@/config';
 import { agentNameIn, NAME_RE, renameAgent, withoutFormerNames } from '@/shared/agent-name';
 import { env } from '@/shared/env';
-import { readText } from '@/shared/text';
+import { readText, slugify } from '@/shared/text';
 import {
   CREDENTIAL_KEY_RE,
   HOME_PLACEHOLDER,
@@ -61,12 +61,6 @@ export interface SeedExportResult {
   /** `.env` files found inside an included folder and left out of the bundle. */
   skippedEnvFiles: string[];
 }
-
-const slugify = (value: string): string =>
-  value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '') || 'agent';
 
 /** Expand an include entry to concrete home-relative file paths. */
 const expandInclude = (home: string, path: string): string[] => {
@@ -197,7 +191,7 @@ export const exportSeed = (options: SeedExportOptions): SeedExportResult => {
         join(
           FOLDERS.REPORTS,
           'seeds',
-          `${new Date().toISOString().slice(0, 10)}-${slugify(options.agentName)}-seed.zip`
+          `${new Date().toISOString().slice(0, 10)}-${slugify(options.agentName) || 'agent'}-seed.zip`
         )
     );
     mkdirSync(dirname(bundlePath), { recursive: true });

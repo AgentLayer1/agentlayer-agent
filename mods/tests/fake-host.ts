@@ -69,7 +69,7 @@ export interface FakeMachine {
   /** CLI calls that never answer, as when the engine stops a clock mid-tick. */
   hanging: string[];
   /** The web sidebar page open in cmux, when a test opens one: the clicks waiting in its outbox, and its answers. */
-  page?: { clicks: unknown[]; answers: unknown[]; url?: string; refusesWait?: boolean };
+  page?: { clicks: unknown[]; answers: unknown[]; refusesWait?: boolean };
   /** The calls to cmux's tree and browser, kept apart from `argv` so the CLI calls tests read stay as they were. */
   cmuxCalls: string[][];
   /** Status changes the CLI made (`task close`, `task update --status`), by task id. */
@@ -180,8 +180,8 @@ const fakeCmux = async (host: FakeMachine, args: string[], clock: MockClock): Pr
   host.cmuxCalls.push(args);
   const { page } = host;
   if (args[0] === '--json') {
-    const surfaces = page ? [{ type: 'browser', ref: 'surface:9', url: page.url ?? PAGE_URL, dock_scope: 'global' }] : [];
-    return ran(0, JSON.stringify({ active: { workspace_id: 'W-1' }, windows: [{ workspaces: [{ panes: [{ surfaces }] }] }] }));
+    const surfaces = page ? [{ type: 'browser', ref: 'surface:9', url: PAGE_URL }] : [];
+    return ran(0, JSON.stringify({ windows: [{ workspaces: [{ panes: [{ surfaces }] }] }] }));
   }
   const script = args.at(-1) ?? '';
   if (!page) {
@@ -199,7 +199,7 @@ const fakeCmux = async (host: FakeMachine, args: string[], clock: MockClock): Pr
   }
   if (script.startsWith(TAKE)) {
     const asked = JSON.parse(script.slice(TAKE.length, -1));
-    const mine = asked === (page.url ?? PAGE_URL).split(/[?#]/)[0];
+    const mine = asked === PAGE_URL.split(/[?#]/)[0];
     return ran(0, JSON.stringify(mine ? { doc: PAGE_DOC, click: page.clicks.shift() ?? null } : { doc: null }));
   }
   if (script.startsWith(ANSWER) && script.endsWith(')')) {

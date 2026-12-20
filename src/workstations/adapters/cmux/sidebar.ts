@@ -1,4 +1,5 @@
 import { activeWorkspace } from '../../../../mods/workstations/adapters/cmux/read';
+import { pageUrl } from '../../../../mods/workstations/page';
 import type { WorkstationSidebar } from '@/workstations/contract';
 import { cmuxJson, cmuxTooOld, cmuxVersion, MIN_CMUX } from './app';
 import { dockHasPage, dockHasSidebar, showInDock, writeDockControl } from './dock';
@@ -10,7 +11,7 @@ const WRITTEN = {
 } as const;
 
 // Each agent's page is a Dock tab of its own, here and in every new window; switching agents is choosing its tab.
-const install = (page: string, agentName: string): { ok: boolean; line: string } => {
+const install = (home: string, agentName: string): { ok: boolean; line: string } => {
   const version = cmuxVersion();
   if (!version || cmuxTooOld(version)) {
     return {
@@ -20,7 +21,7 @@ const install = (page: string, agentName: string): { ok: boolean; line: string }
         : 'cmux isn’t installed in /Applications. Get it from https://cmux.com, then run this again.'
     };
   }
-  const agent = { name: agentName, page };
+  const agent = { name: agentName, page: pageUrl(home) };
   const shown = showInDock(agent);
   if (shown === 'failed') {
     return { ok: false, line: 'cmux didn’t add the sidebar to the Dock. Run this from a terminal inside cmux.' };
@@ -31,8 +32,7 @@ const install = (page: string, agentName: string): { ok: boolean; line: string }
 
 export const cmuxSidebar: WorkstationSidebar = {
   install,
-  remember: (page, agentName) => writeDockControl({ name: agentName, page }),
-  shown: (page) => dockHasPage(page),
-  inUse: () => dockHasSidebar(),
+  remember: (home, agentName) => (dockHasSidebar() ? writeDockControl({ name: agentName, page: pageUrl(home) }) : 'unused'),
+  shown: (home) => dockHasPage(pageUrl(home)),
   activeWorkspace: () => activeWorkspace(cmuxJson(['--json', 'tree', '--all']))
 };

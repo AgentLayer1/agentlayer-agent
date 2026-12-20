@@ -1397,9 +1397,8 @@ describe("the runner's bridge to the sidebar page", () => {
     const host = fakeHost(on, machine());
     await start($, host);
     await host.clock.advance(MINUTE);
-    const calls = host.cmuxCalls;
-    expect(calls.every((args) => args[0] === '--json' && args[1] === 'tree'), 'every call is a look for the page').toBe(true);
-    const looks = calls;
+    const looks = host.cmuxCalls;
+    expect(looks.every((args) => args[0] === '--json' && args[1] === 'tree'), 'every call is a look for the page').toBe(true);
     expect(looks.length).toBeGreaterThanOrEqual(6);
     expect(looks.length).toBeLessThanOrEqual(8);
   });

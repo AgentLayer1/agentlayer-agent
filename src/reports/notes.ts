@@ -1,5 +1,5 @@
 import type { NoteAdapter } from '@/notes/adapter';
-import { slugify } from '@/tasks/mutate';
+import { slugify } from '@/shared/text';
 import { writeReport } from './reports';
 
 /**

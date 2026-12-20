@@ -10,7 +10,7 @@ import {
   type UpdateTaskOptions
 } from '@/tasks/types';
 import { todayDate } from '@/shared/date';
-import { readText } from '@/shared/text';
+import { readText, slugify } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
 import { existsSync, renameSync } from 'fs';
 import { dirname, join } from 'path';
@@ -50,13 +50,6 @@ const isFieldEqual = (a: unknown, b: unknown): boolean => {
   }
   return a === b;
 };
-
-export const slugify = (title: string): string =>
-  title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 50);
 
 const updateTaskOnDisk = (
   filePath: string,

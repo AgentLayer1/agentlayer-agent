@@ -1,16 +1,13 @@
 import { copyFileSync, existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { isRecord } from '@/shared/json-block';
+import { slugify } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
-import { pageDocked, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
-import { samePage } from '../../../../mods/workstations/page';
+import { parseJson } from '../../../../mods/heartbeat/contract';
+import { dockConfigPath, dockOpens, opensPage, pageDocked, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
 import { callCmux, cmuxJson, type CmuxCall } from './app';
 
-// cmux's personal Dock config, which fills the Dock of every new window. cmux 0.65 reads no per-folder one.
-export const dockFile = (userHome: string = homedir()): string => join(userHome, '.config', 'cmux', 'dock.json');
-
-export interface DockAgent {
+interface DockAgent {
   name: string;
   /** `file://` URL of the agent's own sidebar page. */
   page: string;
@@ -20,18 +17,9 @@ const CONTROL_PREFIX = 'agentlayer-';
 // The one control every agent shared before each had its own; it showed the last agent to install.
 const SHARED_CONTROL_ID = 'agentlayer-sidebar';
 
-const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'agent';
+const tabUrl = (page: string): string => `${page}#host=cmux`;
 
-export const dockControl = (id: string, agent: DockAgent) => ({
-  id,
-  title: agent.name,
-  type: 'browser',
-  url: `${agent.page}#host=cmux`,
-  chrome: false
-});
-
-const showsPage = (control: unknown, page: string): boolean =>
-  isRecord(control) && control.type === 'browser' && typeof control.url === 'string' && samePage(control.url, page);
+export const dockControl = (id: string, agent: DockAgent) => ({ id, title: agent.name, type: 'browser', url: tabUrl(agent.page), chrome: false });
 
 type Merged = { kind: 'write'; text: string } | { kind: 'present' } | { kind: 'unreadable' };
 
@@ -46,19 +34,20 @@ export const withAgentControl = (text: string | null, agent: DockAgent): Merged 
     if (!isRecord(config) || !Array.isArray(controls)) {
       return { kind: 'unreadable' };
     }
-    const mine = controls.filter((control) => showsPage(control, agent.page));
+    const mine = controls.filter((control) => opensPage(control, agent.page));
     const [own] = mine;
     // One control of its own stays as the operator left it (a title they changed, its place in the list).
     if (mine.length === 1 && isRecord(own) && own.id !== SHARED_CONTROL_ID) {
       return { kind: 'present' };
     }
-    const first = controls.findIndex((control) => showsPage(control, agent.page));
-    const others = controls.filter((control) => !showsPage(control, agent.page));
-    const taken = new Set(others.flatMap((control) => (isRecord(control) && typeof control.id === 'string' ? [control.id] : [])));
-    const base = `${CONTROL_PREFIX}${slugOf(agent.name)}`;
-    // Two agents of one name each keep a control of their own; one more name than there are controls is always free.
-    const id = [base, ...others.map((_, index) => `${base}-${index + 2}`)].find((candidate) => !taken.has(candidate)) ?? base;
-    const at = first === -1 ? others.length : first;
+    const others = controls.filter((control) => !mine.includes(control));
+    // The shared id stays reserved, so a new control never looks like the one to take over.
+    const taken = new Set([SHARED_CONTROL_ID, ...others.flatMap((control) => (isRecord(control) && typeof control.id === 'string' ? [control.id] : []))]);
+    const base = `${CONTROL_PREFIX}${slugify(agent.name) || 'agent'}`;
+    // Two agents of one name each keep a control of their own; one more name than there are taken ids is always free.
+    const id = [base, ...[...taken].map((_, index) => `${base}-${index + 2}`)].find((candidate) => !taken.has(candidate)) ?? base;
+    // Everything before the first of its controls is another's, so that index is its place among the others too.
+    const at = own === undefined ? others.length : controls.indexOf(own);
     const next = [...others.slice(0, at), dockControl(id, agent), ...others.slice(at)];
     return { kind: 'write', text: `${JSON.stringify({ ...config, controls: next }, null, 2)}\n` };
   } catch {
@@ -74,7 +63,7 @@ const stamp = (now: Date): string => now.toISOString().slice(0, 19).replace(/[-:
  */
 export const writeDockControl = (
   agent: DockAgent,
-  path: string = dockFile(),
+  path: string = dockConfigPath(homedir()),
   now: Date = new Date()
 ): 'written' | 'present' | 'unreadable' => {
   const text = existsSync(path) ? readFileSync(path, 'utf8') : null;
@@ -89,20 +78,13 @@ export const writeDockControl = (
   return 'written';
 };
 
-const sidebarsIn = (path: string): ReturnType<typeof sidebarControls> => {
-  try {
-    return sidebarControls(JSON.parse(readFileSync(path, 'utf8')));
-  } catch {
-    return [];
-  }
-};
+const readDock = (path: string): unknown => (existsSync(path) ? parseJson(readFileSync(path, 'utf8')) : null);
 
 /** Whether the Dock config opens this page in new windows. */
-export const dockHasPage = (page: string, path: string = dockFile()): boolean =>
-  sidebarsIn(path).some((control) => samePage(control.url, page));
+export const dockHasPage = (page: string, path: string = dockConfigPath(homedir())): boolean => dockOpens(readDock(path), page);
 
-/** Whether the Dock config opens any agent's page. */
-export const dockHasSidebar = (path: string = dockFile()): boolean => sidebarsIn(path).length > 0;
+/** Whether the Dock config opens any agent's page, which is the Mac using the sidebar there. */
+export const dockHasSidebar = (path: string = dockConfigPath(homedir())): boolean => sidebarControls(readDock(path)).length > 0;
 
 /**
  * Puts the page in the Dock of the cmux window this runs in, unless it is there already, and shows the Dock. Also the
@@ -110,7 +92,7 @@ export const dockHasSidebar = (path: string = dockFile()): boolean => sidebarsIn
  */
 export const showInDock = (agent: DockAgent, call: (args: string[]) => CmuxCall = callCmux): 'shown' | 'already' | 'failed' => {
   const already = pageDocked(cmuxJson(['--json', 'tree'], call), agent.page);
-  const shown = already || call(['new-surface', '--type', 'browser', '--placement', 'dock', '--url', dockControl('', agent).url]).ok;
+  const shown = already || call(['new-surface', '--type', 'browser', '--placement', 'dock', '--url', tabUrl(agent.page)]).ok;
   if (!shown) {
     return 'failed';
   }

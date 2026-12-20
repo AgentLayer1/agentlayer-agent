@@ -2,9 +2,9 @@ import type { EngineInterface } from 'claude-code';
 
 import type { ModWorkstation, WorkstationPlace } from '../../contract';
 import { parseJson } from '../../../heartbeat/contract';
-import { pageUrl, samePage } from '../../page';
+import { pageUrl } from '../../page';
 import { cmux } from './cli';
-import { sidebarControls, workspaceTitles } from './read';
+import { dockConfigPath, dockOpens, workspaceTitles } from './read';
 
 export const CMUX: ModWorkstation = {
   name: 'cmux',
@@ -25,6 +25,6 @@ export async function cmuxWorkspaces($: EngineInterface): Promise<string[]> {
 // `workstations sidebar install` puts the home's own control in the Dock config, so new windows open its page.
 export async function cmuxSidebarShown($: EngineInterface, home: string): Promise<boolean> {
   const userHome = await $.env.get('HOME');
-  const dock = userHome === undefined ? '' : await $.fs.read(`${userHome}/.config/cmux/dock.json`).catch(() => '');
-  return sidebarControls(parseJson(dock)).some((control) => samePage(control.url, pageUrl(home)));
+  const dock = userHome === undefined ? '' : await $.fs.read(dockConfigPath(userHome)).catch(() => '');
+  return dockOpens(parseJson(dock), pageUrl(home));
 }

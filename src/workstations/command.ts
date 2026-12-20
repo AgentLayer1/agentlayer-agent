@@ -1,7 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { FILES, FOLDERS } from '@/config';
+import { FOLDERS } from '@/config';
 import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
 import { CLI_COMMAND } from '@/shared/naming';
 import { buildWork } from '@/work/build';
@@ -84,7 +83,7 @@ const install = (named: string | undefined): number => {
     return 1;
   }
   redrawHome(FOLDERS.HOME, work);
-  const { ok, line } = station.sidebar.install(pathToFileURL(FILES.SIDEBAR_PAGE).href, work.agent.name);
+  const { ok, line } = station.sidebar.install(FOLDERS.HOME, work.agent.name);
   (ok ? console.log : console.error)(line);
   return ok ? 0 : 1;
 };
