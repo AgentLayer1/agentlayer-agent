@@ -153,9 +153,10 @@ const jobActions = (data, job) => {
     job.file ? link('Open file', fileHref(job.file)) : null
   ].filter(Boolean);
 };
+// A Discuss button's id is the ref it discusses, as the bridge reads it.
 const taskActions = (data, task) => [
   link('Open task', fileHref(task.path), true),
-  run('discuss', task.id, 'Discuss', data.commands.discuss(`task:${task.id}`))
+  run('discuss', `task:${task.id}`, 'Discuss', data.commands.discuss(`task:${task.id}`))
 ];
 const goalActions = (data, horizon, goal) => {
   const ref = `goal:${horizon}:${goal.number}`;
@@ -202,7 +203,9 @@ const homeOf = (data, view) => {
   return {
     health,
     look: HEALTH[health] || HEALTH.off,
-    beatAt: view?.runner?.beatAt || hb.beatAt || '',
+    // The page reads the view each tick writes, so the last tick is what it knows; the runner's minute beats stay in
+    // its lock, which the page can't load.
+    checkedAt: view?.tickedAt || hb.beatAt || '',
     next: ((view || hb).next || [])[0] || null
   };
 };

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { parseLine } from '@/cmux/console';
 import { healthOf } from '../../mods/heartbeat/contract';
 import { FILES, FOLDERS } from '@/config';
 import { buildWork } from '@/work/build';
@@ -108,7 +109,10 @@ const pageApi = (() => {
     window: {}
   });
   const source = ['model.js', 'actions.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
-  vm.runInContext(`${source}\n;globalThis.api = { commandsFor, routeAction, readLocation, hostOf, link, healthOf, agentlayerBridge };`, context);
+  vm.runInContext(
+    `${source}\n;globalThis.api = { commandsFor, routeAction, readLocation, hostOf, link, healthOf, agentlayerBridge, taskActions, goalActions };`,
+    context
+  );
   return Reflect.get(context, 'api') as {
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
     routeAction: (action: object, entry: object, options: object, platform: string) => { kind: string };
@@ -116,6 +120,8 @@ const pageApi = (() => {
     hostOf: (name: string) => { places: (entry: object) => { label: string; links: unknown[] } };
     link: (label: string, href: string) => object;
     healthOf: (view: object | null, now: number) => string;
+    taskActions: (data: object, task: object) => object[];
+    goalActions: (data: object, horizon: string, goal: object) => object[];
     agentlayerBridge: {
       live: () => boolean;
       send: (item: object, onAnswer: (ok: boolean, line: string) => void) => void;
@@ -168,6 +174,12 @@ describe('the page’s rules', () => {
     expect(run('discuss', 'task:x')).toMatchObject({ kind: 'run', bridge: 'session discuss task:x' });
     expect(run('turn-on', 'weekly-goals')).toMatchObject({ bridge: 'session turn-on weekly-goals' });
     expect(run('open', 'x')).toMatchObject({ bridge: '' });
+    // The cards' own buttons, as the page builds them, hand over lines the console's grammar takes.
+    const data = { commands: pageApi.commandsFor(entry) };
+    const bridgeOf = (action: object | undefined) => pageApi.routeAction(action ?? {}, entry, {}, 'MacIntel');
+    expect(bridgeOf(pageApi.taskActions(data, { id: 'fp-020', path: '/x.md' })[1])).toMatchObject({ bridge: 'session discuss task:fp-020' });
+    expect(bridgeOf(pageApi.goalActions(data, 'week', { number: 2 })[0])).toMatchObject({ bridge: 'session discuss goal:week:2' });
+    expect(parseLine('session discuss task:fp-020')).toMatchObject({ kind: 'session' });
     expect(pageApi.routeAction(pageApi.link('x', entry.folder), entry, {}, 'MacIntel')).toMatchObject({ kind: 'copy', folder: entry.folder });
   });
 

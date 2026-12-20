@@ -57,7 +57,7 @@ const identityView = (model) => {
     h('span', {
       class: 'beat ink-c' + (home.health === 'live' ? '' : ' still'),
       style: tint(home.look.c),
-      title: home.beatAt ? `Last beat ${ago(home.beatAt)}` : 'Heartbeat'
+      title: home.checkedAt ? `Checked in ${ago(home.checkedAt)}` : 'Heartbeat'
     }, beatLine(), home.look.word)
   ];
 };
