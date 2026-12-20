@@ -5,7 +5,7 @@ import { errorText } from '../../../shared/cli';
 import { runCli } from '../../../shared/run-cli';
 import { PAGE_CALLS, pageUrl, parseClicks, type PageClick } from '../../page';
 import { CMUX_BIN, cmux } from './cli';
-import { activeWindow, followMove, pageSurface } from './read';
+import { activeFolder, activeWindow, dockMove, pageSurface, selectedFolder } from './read';
 
 // How long one wait for a click lasts; the page counts the runner as gone after 45 seconds without hearing from it.
 const BRIDGE_WAIT_MS = 20_000;
@@ -49,12 +49,14 @@ async function passThenDelayMs($: EngineInterface): Promise<number> {
   return 0;
 }
 
-async function dockToThisHome($: EngineInterface): Promise<void> {
+// `folder` is the selected workspace's, as its event names it; without one, the workspace the operator is in now.
+async function dockToThisHome($: EngineInterface, folder?: string): Promise<void> {
   const [root, listed] = await Promise.all([$.session.root(), cmux($, ['--json', 'tree', '--all'])]);
   const tree = listed === null ? null : parseJson(listed);
   const window = activeWindow(tree);
-  const workspaces = await cmux($, ['--json', 'workspace', 'list', ...(window ? ['--window', window] : [])]);
-  const move = workspaces === null ? null : followMove(tree, parseJson(workspaces), root);
+  const workspaces =
+    folder === undefined ? await cmux($, ['--json', 'workspace', 'list', ...(window ? ['--window', window] : [])]) : null;
+  const move = dockMove(tree, folder ?? (workspaces === null ? undefined : activeFolder(tree, parseJson(workspaces))), root);
   if (move) {
     await browser($, move.ref, ['goto', move.url]);
   }
@@ -76,8 +78,9 @@ async function followSelections($: EngineInterface, mine: number): Promise<void>
     }
     const lines = `${pending.text}${text}`.split('\n');
     pending.text = lines.pop() ?? '';
-    if (lines.some((line) => line.includes('workspace.selected'))) {
-      await dockToThisHome($).catch(() => undefined);
+    const folder = lines.map(selectedFolder).findLast((found) => found !== undefined);
+    if (folder !== undefined) {
+      await dockToThisHome($, folder).catch(() => undefined);
     }
   }
 }
@@ -97,6 +100,8 @@ export async function startBridge($: EngineInterface): Promise<void> {
   };
   $.clock.after(BRIDGE_START_AFTER_MS, () => void pass());
   void followSelections($, mine).catch(() => undefined);
+  // A runner that starts while one of its home's workspaces is selected brings the Dock's sidebar to its page.
+  void dockToThisHome($).catch(() => undefined);
 }
 
 /** Ends the bridge and its watch on workspace selections; a pass in flight finishes and schedules nothing more. */

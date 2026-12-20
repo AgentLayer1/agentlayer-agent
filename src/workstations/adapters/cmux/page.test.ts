@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { pathToFileURL } from 'node:url';
-import { activeWorkspace, activeWindow, browsersIn, followMove, pageSurface } from '../../../../mods/workstations/adapters/cmux/read';
+import { activeFolder, activeWorkspace, activeWindow, browsersIn, dockMove, pageSurface, selectedFolder } from '../../../../mods/workstations/adapters/cmux/read';
 import { pageUrl, parseClicks } from '../../../../mods/workstations/page';
 
 const ADA = '/Users/ada/Agents/Ada';
@@ -35,17 +35,32 @@ test('finds the home’s page in any pane by its address, whatever follows it', 
   expect(activeWorkspace({})).toBeNull();
 });
 
-test("the Dock's sidebar follows to this home only when the operator's workspace is its and another agent's page shows", () => {
+test("the Dock's sidebar follows to this home only when the selected workspace is its and another agent's page shows", () => {
   const nova = pageUrl('/Users/ada/Agents/Nova');
-  const tree = (url: string, dock = true) => ({ active: { workspace_id: 'W-2' }, windows: [{ workspaces: [{ panes: [{ surfaces: [surface('browser', url, 'surface:4', dock)] }] }] }] });
-  const listed = (folder: string) => ({ workspaces: [{ id: 'W-1', current_directory: ADA }, { id: 'W-2', current_directory: folder }] });
-  expect(followMove(tree(`${nova}#agent=Nova&view=jobs`), listed(`${ADA}/projects`), ADA)).toEqual({ ref: 'surface:4', url: `${PAGE}#view=jobs` });
-  expect(followMove(tree(nova), listed(ADA), `${ADA}/`)).toEqual({ ref: 'surface:4', url: `${PAGE}#host=cmux` });
-  expect(followMove(tree(nova), listed('/Users/ada/Agents/Ada2'), ADA), 'a sibling folder is not this home').toBeNull();
-  expect(followMove(tree(nova), { workspaces: [{ id: 'W-1', current_directory: ADA }] }, ADA), 'only the workspace the operator is in counts').toBeNull();
-  expect(followMove(tree(`${PAGE}#jobs`), listed(ADA), ADA), 'already here').toBeNull();
-  expect(followMove(tree(nova, false), listed(ADA), ADA), 'a page in a pane, not the Dock, stays').toBeNull();
-  expect(followMove(tree('https://example.com'), listed(ADA), ADA), 'not a sidebar page').toBeNull();
+  const tree = (url: string, dock = true) => ({ windows: [{ workspaces: [{ panes: [{ surfaces: [surface('browser', url, 'surface:4', dock)] }] }] }] });
+  expect(dockMove(tree(`${nova}#agent=Nova&view=jobs`), `${ADA}/projects`, ADA)).toEqual({ ref: 'surface:4', url: `${PAGE}#view=jobs` });
+  expect(dockMove(tree(nova), ADA, `${ADA}/`)).toEqual({ ref: 'surface:4', url: `${PAGE}#host=cmux` });
+  expect(dockMove(tree(nova), '/Users/ada/Agents/Ada2', ADA), 'a sibling folder is not this home').toBeNull();
+  expect(dockMove(tree(nova), undefined, ADA), 'no folder, no move').toBeNull();
+  expect(dockMove(tree(`${PAGE}#jobs`), ADA, ADA), 'already here').toBeNull();
+  expect(dockMove(tree(nova, false), ADA, ADA), 'a page in a pane, not the Dock, stays').toBeNull();
+  expect(dockMove(tree('https://example.com'), ADA, ADA), 'not a sidebar page').toBeNull();
+});
+
+test('a selection names its folder in the event, which the bridge trusts over a second look at cmux', () => {
+  const event = (payload: Record<string, unknown>, name = 'workspace.selected') =>
+    JSON.stringify({ category: 'workspace', name, payload, type: 'event', workspace_id: 'W-2' });
+  expect(selectedFolder(event({ cwd: `${ADA}/projects`, previous_workspace_id: 'W-1', selected: true, workspace_id: 'W-2' }))).toBe(`${ADA}/projects`);
+  expect(selectedFolder(event({ cwd: ADA }, 'workspace.closed')), 'another event').toBeUndefined();
+  expect(selectedFolder(event({ workspace_id: 'W-2' })), 'no folder in it').toBeUndefined();
+  expect(selectedFolder('not json')).toBeUndefined();
+});
+
+test("at start, the folder is the workspace the operator is in, by the tree's active workspace", () => {
+  const listed = { workspaces: [{ id: 'W-1', current_directory: '/Users/ada/Agents/Nova' }, { id: 'W-2', ref: 'workspace:2', current_directory: ADA }] };
+  expect(activeFolder({ active: { workspace_id: 'W-2' } }, listed)).toBe(ADA);
+  expect(activeFolder({ active: { workspace_ref: 'workspace:2' } }, listed)).toBe(ADA);
+  expect(activeFolder({ active: {} }, listed), 'no active workspace, no folder').toBeUndefined();
 });
 
 test('takes only well-formed clicks from the outbox', () => {

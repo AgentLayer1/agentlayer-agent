@@ -1,4 +1,4 @@
-import { fieldsOf, textOf } from '../../../heartbeat/contract';
+import { fieldsOf, parseJson, textOf } from '../../../heartbeat/contract';
 import { isUnder } from '../../../manuals/repo';
 import { pageAddress, pageUrl, SIDEBAR_PAGE } from '../../page';
 
@@ -36,16 +36,26 @@ export const activeWorkspace = (tree: unknown): string | null => textOf(active(t
 /** The window the operator is in, whose workspaces `cmux workspace list --window` lists. */
 export const activeWindow = (tree: unknown): string | null => textOf(active(tree).window_ref) ?? null;
 
-/**
- * The docked sidebar page to move to `home`'s, keeping its view and host, when the workspace the operator is in sits in
- * `home`; null when nothing should move.
- */
-export const followMove = (tree: unknown, workspaces: unknown, home: string): { ref: string; url: string } | null => {
+/** The folder of the workspace the operator is in, from the tree's active workspace in `cmux workspace list`. */
+export const activeFolder = (tree: unknown, workspaces: unknown): string | undefined => {
   const names = [activeWorkspace(tree), textOf(active(tree).workspace_ref)].flatMap((name) => (name ? [name] : []));
   const selected = listOf(workspaces, 'workspaces').find((workspace) =>
     names.some((name) => name === workspace.id || name === workspace.ref)
   );
-  const folder = textOf(selected?.current_directory);
+  return textOf(selected?.current_directory);
+};
+
+/** The folder of the workspace a `cmux events` line says was selected. */
+export const selectedFolder = (line: string): string | undefined => {
+  const event = fieldsOf(parseJson(line));
+  return event.name === 'workspace.selected' ? textOf(fieldsOf(event.payload).cwd) : undefined;
+};
+
+/**
+ * The docked sidebar page to move to `home`'s, keeping its view and host, when `folder` (the selected workspace's) sits
+ * in `home`; null when nothing should move.
+ */
+export const dockMove = (tree: unknown, folder: string | undefined, home: string): { ref: string; url: string } | null => {
   if (folder === undefined || !isUnder(folder, home)) {
     return null;
   }
