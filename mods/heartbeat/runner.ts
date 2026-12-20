@@ -288,7 +288,17 @@ async function beat($: EngineInterface, root: string, now: number): Promise<bool
   }
   const lock = { ...current.lock, beatAt: new Date(now).toISOString(), session: await $.session.id() };
   const written = await $.fs.write(path, lockText(lock), { ifVersion: current.version }).catch(() => null);
-  held = written?.isSet ? { version: written.version, lock } : current;
+  if (written?.isSet) {
+    held = { version: written.version, lock };
+    return true;
+  }
+  // A missed write: the version moved, maybe because another tab took the lock in between, so it is read again.
+  const after = await readLock($, path);
+  if (after?.lock?.token !== token) {
+    await standDown($, `This tab is no longer the heartbeat runner: ${after?.lock ? 'another tab took the lock' : 'its lock was removed'}.`);
+    return false;
+  }
+  held = current;
   return true;
 }
 

@@ -28,7 +28,12 @@ with these same two steps.
 mcp__plugin_agentlayer_agent__dashboard
 ```
 
-The tool runs outside the shell's sandbox, so it can write where the CLI run from Bash can't. The sidebar shows no session radar, so no `checkpoint all` first. The page's data is rewritten on every call, and an open page shows it within a second, so reply "The sidebar now shows this home's latest."
+The tool runs outside the shell's sandbox, so it can write where the CLI run from Bash can't. The sidebar shows no session radar, so no `checkpoint all` first. An open page shows new data within a second. Reply from the result's `sidebar`:
+
+| `sidebar` | Reply |
+|---|---|
+| `page` and `data` each `written` or `unchanged` | "The sidebar now shows this home's latest." |
+| either `failed` | "The sidebar couldn't be written; the reason is in the plugin log." |
 
 ## Run
 

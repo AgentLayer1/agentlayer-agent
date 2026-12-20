@@ -73,3 +73,10 @@ test('requests made before a write starts share it, since it reads the files aft
   expect(writeDashboardHtml()).toBe(first);
   await first;
 });
+
+test("a rebuild says how the sidebar page and its data came out, so a refresh can report a failed write", async () => {
+  const { sidebar } = await rebuildDashboards();
+  expect(['written', 'unchanged']).toContain(sidebar.page);
+  expect(['written', 'unchanged']).toContain(sidebar.data);
+  expect((await rebuildDashboards()).sidebar.page, 'the same page is left as it is').toBe('unchanged');
+});

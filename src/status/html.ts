@@ -17,6 +17,8 @@ import { renderDashboardHtml } from './html-render';
 interface Written {
   path: string;
   bytes: number;
+  /** How the sidebar page and its data came out, so a refresh reports a failed write rather than success. */
+  sidebar: { page: 'written' | 'unchanged' | 'failed'; data: 'written' | 'unchanged' | 'failed' };
 }
 
 const writeNow = async (): Promise<Written> => {
@@ -25,9 +27,8 @@ const writeNow = async (): Promise<Written> => {
   const snapshot = await collectStatus(work);
   const html = renderDashboardHtml(snapshot);
   writeFileAtomic(FILES.DASHBOARD, html);
-  writeSidebarPage(FOLDERS.HOME, work);
-  redrawHome(FOLDERS.HOME, work);
-  return { path: FILES.DASHBOARD, bytes: Buffer.byteLength(html) };
+  const sidebar = { page: writeSidebarPage(FOLDERS.HOME, work), data: redrawHome(FOLDERS.HOME, work) };
+  return { path: FILES.DASHBOARD, bytes: Buffer.byteLength(html), sidebar };
 };
 
 let previous: Promise<unknown> = Promise.resolve();

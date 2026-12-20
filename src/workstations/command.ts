@@ -103,7 +103,10 @@ export const runSidebarCommand = async (args: readonly string[], named: string |
     return install(named);
   }
   if (verb === 'refresh') {
-    redrawHome(FOLDERS.HOME);
+    if (redrawHome(FOLDERS.HOME) === 'failed') {
+      console.error('The sidebar’s data couldn’t be written; the reason is in the plugin log.');
+      return 1;
+    }
     return 0;
   }
   console.error(USAGE);

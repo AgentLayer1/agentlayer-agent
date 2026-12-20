@@ -56,9 +56,8 @@ const placesOf: PlacesOf = (state) =>
  * Redraws the sidebar's feed, with each workstation's places in it: from the model a rebuild hands in, else from a fresh
  * scan, since a summary or task changed since the last rebuild would otherwise be undone.
  */
-export const redrawHome = (home: string, work: Work = buildWork()): void => {
+export const redrawHome = (home: string, work: Work = buildWork()): 'written' | 'unchanged' | 'failed' =>
   redrawSidebarFeed(home, work, placesOf);
-};
 
 /**
  * Tells the operator new proposals are waiting, wherever a workstation reaches them; one that fails is logged.
