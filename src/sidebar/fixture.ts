@@ -75,7 +75,7 @@ export const project = (slug: string, hue: number, pages: Partial<Work['projects
 });
 
 // The goal blocks as the goals skill writes them into TASKS.md. The week was set for the week before the clock's.
-export const NOVA_GOALS = `<!-- GOALS:START -->
+const NOVA_GOALS = `<!-- GOALS:START -->
 ## Daily Goals — 2026-11-09
 
 1. Ship the invoice export to staging (ac-101)
@@ -235,7 +235,7 @@ const NOVA_HEARTBEAT: RunnerLock = {
 };
 
 /** The view of a tick a moment before the fixture is read, with `runner` live, so a heartbeat draws live at any clock. */
-export const liveViewOf = (runner: RunnerLock): HeartbeatView => ({
+const liveViewOf = (runner: RunnerLock): HeartbeatView => ({
   v: 1,
   tickedAt: new Date().toISOString(),
   revision: 0,
@@ -279,7 +279,7 @@ const duty = (name: string, fields: Fields, state: Partial<ResponsibilityState>,
   return cardOf(loaded, { ...EMPTY_STATE, ...state }, '2026-11-10', nextDueAt);
 };
 
-export const NOVA_RESPONSIBILITIES: ResponsibilityCard[] = [
+const NOVA_RESPONSIBILITIES: ResponsibilityCard[] = [
   duty(
     'support-queue',
     { title: 'Keep the support queue moving', status: 'pilot', 'schedule-text': 'Every three hours' },
@@ -317,83 +317,3 @@ const SCOUT_LEDGER: ProposalLedger = {
 };
 
 export const SCOUT_STATE: Partial<HomeState> = { proposals: SCOUT_LEDGER };
-
-const session = (
-  workspace: string,
-  id: string,
-  title: string,
-  status: 'idle' | 'working' | 'needs_input' | 'ended',
-  directory: string,
-  minutesAgo: number
-) => ({
-  tab: {
-    id: `${workspace}-${id}-panel`,
-    surfaceId: `${workspace}-${id}-surface`,
-    title,
-    focused: false,
-    pinned: false,
-    hasUnread: false,
-    directory
-  },
-  agent: {
-    id: `${workspace}-${id}`,
-    kind: 'claude',
-    name: 'Claude Code',
-    status,
-    lastActivityAt: NOW - minutesAgo * 60,
-    sinceEpoch: NOW - minutesAgo * 60,
-    title,
-    panelId: `${workspace}-${id}-panel`,
-    directory
-  }
-});
-
-const workspace = (
-  id: string,
-  title: string,
-  directory: string,
-  selected: boolean,
-  sessions: ReturnType<typeof session>[]
-) => ({
-  id,
-  title,
-  selected,
-  pinned: false,
-  index: 0,
-  directory,
-  ports: [],
-  portCount: 0,
-  unread: 0,
-  status: 'working',
-  tabs: sessions.map((item) => item.tab),
-  tabCount: sessions.length,
-  agents: sessions.map((item) => item.agent)
-});
-
-const CODE_REPO = join('/Users', 'ada', 'Developer', 'acme-app');
-const DOWNLOADS = join('/Users', 'ada', 'Downloads');
-
-/**
- * cmux's data for the fixture: Nova's own workspace (selected), a code repo where Scout is working,
- * and a session outside any home.
- */
-export const CMUX_DATA = {
-  workspaces: [
-    workspace('w-nova', 'Nova', NOVA_HOME, true, [
-      session('w-nova', 's1', 'Support sweep', 'needs_input', NOVA_HOME, 4),
-      session('w-nova', 's2', 'Morning brief', 'idle', NOVA_HOME, 30)
-    ]),
-    workspace('w-code', 'acme-app', CODE_REPO, false, [
-      session('w-code', 's3', 'Fix the checkout total', 'working', SCOUT_HOME, 2)
-    ]),
-    workspace('w-other', 'Downloads', DOWNLOADS, false, [
-      session('w-other', 's4', 'Rename the photos', 'idle', DOWNLOADS, 10)
-    ])
-  ],
-  clock: { hour: 10, minute: 0, second: 0, weekday: 1, epoch: NOW }
-};
-
-export const selecting = (id: string) => ({
-  ...CMUX_DATA,
-  workspaces: CMUX_DATA.workspaces.map((item) => ({ ...item, selected: item.id === id }))
-});

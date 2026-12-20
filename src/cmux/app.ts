@@ -6,7 +6,8 @@ import { compareSemver } from '@/upgrade/version';
 export const CMUX_APP = join('/Applications', 'cmux.app');
 export const MIN_CMUX = '0.65.2';
 /**
- * The first cmux the sidebar can't run on: 2.0 replaced classic custom sidebars with its extensions platform.
+ * The first cmux the one-line installer refuses, set when the sidebar needed classic custom sidebars (2.0 dropped them);
+ * the Dock sidebar is unprobed on 2.0. The installer's copy is tested against this one.
  */
 export const CMUX_BEFORE = '2.0.0';
 const CMUX_BIN = join(CMUX_APP, 'Contents', 'Resources', 'bin', 'cmux');
@@ -26,19 +27,6 @@ export const cmuxVersion = (): string | null => {
 
 export const cmuxTooOld = (version: string): boolean => compareSemver(version, MIN_CMUX) < 0;
 
-export const cmuxTooNew = (version: string): boolean => compareSemver(version, CMUX_BEFORE) >= 0;
-
-/**
- * Runs the cmux CLI with its output passed through. It only answers from a terminal inside cmux.
- */
-export const runCmux = (args: string[]): boolean => {
-  try {
-    return Bun.spawnSync([CMUX_BIN, ...args], { stdout: 'inherit', stderr: 'inherit' }).exitCode === 0;
-  } catch {
-    return false;
-  }
-};
-
 export interface CmuxCall {
   ok: boolean;
   /**
@@ -57,5 +45,15 @@ export const callCmux = (args: string[]): CmuxCall => {
     return { ok: result.exitCode === 0, output: `${result.stdout}${result.stderr}`.trim() };
   } catch (error) {
     return { ok: false, output: error instanceof Error ? error.message : String(error) };
+  }
+};
+
+/** A cmux CLI call's JSON answer, or null when it failed or wasn't JSON. */
+export const cmuxJson = (args: string[], call: (args: string[]) => CmuxCall = callCmux): unknown => {
+  const answer = call(args);
+  try {
+    return answer.ok ? JSON.parse(answer.output) : null;
+  } catch {
+    return null;
   }
 };

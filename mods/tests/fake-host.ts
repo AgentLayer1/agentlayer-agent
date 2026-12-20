@@ -2,6 +2,8 @@ import { mock } from 'claude-code/testing';
 import type { Engine, MockClock } from 'claude-code/testing';
 import type { AgentInfo, FsStat, On, ProcessRunResult } from 'claude-code';
 
+import { CMUX_BIN } from '../heartbeat/host';
+import { PAGE_CALLS, pageUrl } from '../heartbeat/page';
 import type { Answer, Notice } from '../types';
 
 /**
@@ -67,7 +69,7 @@ export interface FakeMachine {
   /** CLI calls that never answer, as when the engine stops a clock mid-tick. */
   hanging: string[];
   /** The web sidebar page open in cmux, when a test opens one: the clicks waiting in its outbox, and its answers. */
-  page?: { clicks: unknown[]; answers: unknown[]; url?: string };
+  page?: { clicks: unknown[]; answers: unknown[]; url?: string; refusesWait?: boolean };
   /** The calls to cmux's tree and browser, kept apart from `argv` so the CLI calls tests read stay as they were. */
   cmuxCalls: string[][];
   /** The folder of the workspace selected in cmux, as `cmux workspace list` reports it. */
@@ -170,9 +172,9 @@ const ran = (exitCode: number, stdout: string, stderr = ''): { value: ProcessRun
   value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false }
 });
 
-const CMUX = '/Applications/cmux.app/Contents/Resources/bin/cmux';
 /** The address the home's sidebar page is open at, in the Dock, when a test opens it. */
-export const PAGE_URL = `file://${HOME}/dashboard.sidebar.html#host=cmux`;
+export const PAGE_URL = `${pageUrl(HOME)}#host=cmux`;
+const ANSWER = `${PAGE_CALLS.answer({ n: 0, ok: true, line: '' }).split('(')[0]}(`;
 
 // cmux's tree and its browser, as far as the runner's bridge reads them: a wait with nothing clicked blocks for its
 // whole timeout, as cmux's does.
@@ -196,21 +198,23 @@ const fakeCmux = async (host: FakeMachine, args: string[], clock: MockClock): Pr
     return ran(0, 'OK');
   }
   if (args.includes('wait')) {
+    if (page.refusesWait) {
+      return ran(1, '', 'unknown option --function');
+    }
     if (page.clicks.length === 0) {
       await clock.sleep(Number(args[args.indexOf('--timeout-ms') + 1]));
       return ran(1, '', 'timed out');
     }
     return ran(0, 'OK');
   }
-  if (script === 'agentlayerBridge.attach()') {
+  if (script === PAGE_CALLS.attach) {
     return ran(0, 'attached');
   }
-  if (script === 'agentlayerBridge.take()') {
+  if (script === PAGE_CALLS.take) {
     return ran(0, JSON.stringify(page.clicks.splice(0)));
   }
-  const answer = /^agentlayerBridge\.answer\((.*)\)$/.exec(script);
-  if (answer?.[1]) {
-    page.answers.push(JSON.parse(answer[1]));
+  if (script.startsWith(ANSWER) && script.endsWith(')')) {
+    page.answers.push(JSON.parse(script.slice(ANSWER.length, -1)));
     return ran(0, 'undefined');
   }
   return ran(1, '', `unknown script ${script}`);
@@ -353,7 +357,7 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     return { value: { code: 0, signal: null } };
   });
   on('process.run', async (_$, e) => {
-    if (e.argv[0] === CMUX && (e.argv[1] === 'browser' || e.argv[1] === '--json')) {
+    if (e.argv[0] === CMUX_BIN && (e.argv[1] === 'browser' || e.argv[1] === '--json')) {
       return fakeCmux(host, e.argv.slice(1), clock);
     }
     host.argv.push([...e.argv]);

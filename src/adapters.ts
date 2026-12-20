@@ -51,18 +51,11 @@ const placesOf: PlacesOf = (state) =>
   );
 
 /**
- * Redraws the sidebar's feed from `work`, with each workstation's places in it.
+ * Redraws the sidebar's feed, with each workstation's places in it: from the model a rebuild hands in, else from a fresh
+ * scan, since a summary or task changed since the last rebuild would otherwise be undone.
  */
-export const refreshHome = (home: string, work: Work): void => {
+export const redrawHome = (home: string, work: Work = buildWork()): void => {
   redrawSidebarFeed(home, work, placesOf);
-};
-
-/**
- * Redraws every surface that shows the home, after a proposal, a note or the heartbeat changed.
- */
-export const redrawHome = (home: string): void => {
-  // A fresh scan, not the saved model: a summary or task changed since the last dashboard rebuild would be undone.
-  refreshHome(home, buildWork());
 };
 
 /**

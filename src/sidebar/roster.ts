@@ -3,10 +3,10 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { env } from '@/shared/env';
+import { isRecord } from '@/shared/json-block';
 import { pluginName } from '@/shared/naming';
 import { writeFileAtomic } from '@/shared/utils';
 
-/** One agent the sidebar's picker can go to: its own page shows it. */
 export interface RosterAgent {
   name: string;
   emoji: string;
@@ -17,23 +17,21 @@ export interface RosterAgent {
 
 const CALL = 'agentPanel.roster(';
 
-/**
- * Where the machine's roster lives: the per-user local state folder every agent home shares (`%LOCALAPPDATA%` on
- * Windows, `~/.local/state` elsewhere), or `AGENT_STATE_HOME` when set, as the tests set it.
- */
-export const rosterPath = (): string => {
-  const stateRoot =
+/** The machine's roster, in the per-user state folder every agent home shares, or under `AGENT_STATE_HOME`. */
+export const rosterPath = (): string =>
+  rosterIn(
     env('AGENT_STATE_HOME') ??
-    (process.platform === 'win32' ? (env('LOCALAPPDATA') ?? join(homedir(), 'AppData', 'Local')) : join(homedir(), '.local', 'state'));
-  return join(stateRoot, pluginName(), 'sidebar', 'agents.js');
-};
+      (process.platform === 'win32' ? (env('LOCALAPPDATA') ?? join(homedir(), 'AppData', 'Local')) : join(homedir(), '.local', 'state')),
+    pluginName()
+  );
+
+/** The roster under a state folder, for a plugin of that name. */
+export const rosterIn = (stateRoot: string, plugin: string): string => join(stateRoot, plugin, 'sidebar', 'agents.js');
 
 export const rosterUrl = (): string => pathToFileURL(rosterPath()).href;
 
 const isAgent = (value: unknown): value is RosterAgent =>
-  typeof value === 'object' &&
-  value !== null &&
-  ['name', 'emoji', 'home', 'page'].every((key) => typeof Reflect.get(value, key) === 'string');
+  isRecord(value) && ['name', 'emoji', 'home', 'page'].every((key) => typeof value[key] === 'string');
 
 /** The roster as written, or none when the file is missing or isn't one. */
 export const readRoster = (path: string = rosterPath()): RosterAgent[] => {

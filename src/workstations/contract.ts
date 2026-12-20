@@ -23,24 +23,11 @@ export interface Places {
  */
 export interface Workstation {
   name: string;
-  /**
-   * Opens a session beside this one.
-   */
   launcher?: SessionLauncher;
-  /**
-   * Tells the operator something now.
-   */
   alert?: AlertAdapter;
-  /**
-   * Delivers a note.
-   */
   notes?: NoteAdapter;
-  /**
-   * Tells the operator new proposals are waiting.
-   */
+  /** Tells the operator new proposals are waiting. */
   announce?: (titles: readonly string[], agentName: string) => void;
-  /**
-   * The places the web sidebar links to when it is shown inside this workstation.
-   */
+  /** The places the web sidebar links to when it is shown inside this workstation (`?host=<name>`). */
   places?: (state: HomeState) => Places | null;
 }

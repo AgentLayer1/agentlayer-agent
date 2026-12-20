@@ -159,11 +159,6 @@ async function readLock($: EngineInterface, path: string): Promise<{ version: nu
   return { version: stat.version ?? 0, lock: parseLock(text) };
 }
 
-async function ownLock($: EngineInterface, path: string, token: string): Promise<Held | undefined> {
-  const found = await readLock($, path);
-  return found?.lock && found.lock.token === token ? { version: found.version, lock: found.lock } : undefined;
-}
-
 const lockText = (lock: RunnerLock): string => `${JSON.stringify(lock)}\n`;
 
 async function agentName($: EngineInterface, root: string): Promise<string> {
@@ -282,37 +277,21 @@ async function standDown($: EngineInterface, why: string): Promise<void> {
 }
 
 // One beat: the lock rewritten with a fresh time and this conversation's id (a /clear changes it), only while it still
-// stands at the version this tab last wrote.
+// carries this tab's token.
 async function beat($: EngineInterface, root: string, now: number): Promise<boolean> {
   const path = runnerPath(root);
   const token = await heldToken($);
-  const current = held ?? (await ownLock($, path, token));
+  // Read now, never the version the last write answered: the engine reads a version from the file's times, so it can
+  // move with no write. Still this tab's only while the lock carries its token.
+  const found = await readLock($, path);
+  const current = found?.lock && found.lock.token === token ? { version: found.version, lock: found.lock } : undefined;
   if (!current) {
-    await standDown($, 'This tab is no longer the heartbeat runner: another tab holds the lock, or it was removed.');
+    await standDown($, `This tab is no longer the heartbeat runner: ${found?.lock ? 'another tab took the lock' : 'its lock was removed'}.`);
     return false;
   }
   const lock = { ...current.lock, beatAt: new Date(now).toISOString(), session: await $.session.id() };
   const written = await $.fs.write(path, lockText(lock), { ifVersion: current.version }).catch(() => null);
-  if (written === null) {
-    // Nothing was written, so the lock stands as this tab last saw it; the next beat tries again.
-    held = current;
-    return true;
-  }
-  if (written.isSet) {
-    held = { version: written.version, lock };
-    return true;
-  }
-  // The lock moved since this tab's last write: still this tab's only while it carries this tab's token.
-  const moved = await ownLock($, path, token);
-  if (!moved) {
-    await standDown($, 'This tab is no longer the heartbeat runner: another tab took the lock.');
-    return false;
-  }
-  // A version can move with no write (the engine reads it from the file's times), so a lock still carrying this tab's
-  // token takes the beat at the version it stands at now, rather than losing the minute.
-  const again = { ...moved.lock, beatAt: lock.beatAt, session: lock.session };
-  const retried = await $.fs.write(path, lockText(again), { ifVersion: moved.version }).catch(() => null);
-  held = retried?.isSet ? { version: retried.version, lock: again } : moved;
+  held = written?.isSet ? { version: written.version, lock } : current;
   return true;
 }
 
@@ -669,11 +648,11 @@ export async function release($: EngineInterface): Promise<string> {
   return 'Turning off: recording its runs, then releasing the lock.';
 }
 
-/** Removes the lock, only while it still stands at the version this tab last wrote; whether it did. */
+/** Removes the lock, only while it still carries this tab's token; whether it did. */
 export async function removeLock($: EngineInterface): Promise<boolean> {
   const [root, token] = await Promise.all([$.session.root(), heldToken($)]);
-  // Read now, not the version the last beat answered: a version can move with no write.
   held = undefined;
+  // Read now, not the version the last beat answered: a version can move with no write.
   const found = await readLock($, runnerPath(root));
   if (!found || found.lock?.token !== token) {
     return false;

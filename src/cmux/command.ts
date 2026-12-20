@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { redrawHome } from '@/adapters';
 import { FILES, FOLDERS } from '@/config';
 import { CLI_COMMAND } from '@/shared/naming';
 import { writeSidebarPage } from '@/sidebar/page';
@@ -31,8 +32,7 @@ const installInDock = async (): Promise<number> => {
     console.error('The sidebar page couldn’t be written; the reason is in the plugin log.');
     return 1;
   }
-  const { refreshHome } = await import('@/adapters');
-  refreshHome(FOLDERS.HOME, work);
+  redrawHome(FOLDERS.HOME, work);
   const page = pathToFileURL(FILES.SIDEBAR_PAGE).href;
   const shown = showInDock(page);
   if (shown === 'failed') {
@@ -64,7 +64,6 @@ export const runCmuxCommand = async (command: string | undefined, args: string[]
     return installInDock();
   }
   if (verb === 'refresh') {
-    const { redrawHome } = await import('@/adapters');
     redrawHome(FOLDERS.HOME);
     return 0;
   }

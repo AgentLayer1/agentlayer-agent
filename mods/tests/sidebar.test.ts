@@ -1,17 +1,18 @@
 import { describe, expect, test } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 
-import { HOME, fakeHost, machine } from './fake-host';
+import { HOME, USER_HOME, fakeHost, machine } from './fake-host';
 import type { FakeHost } from './fake-host';
 
-const SIDEBAR = `${HOME}/dashboard.sidebar.html`;
+const SIDEBAR = `${USER_HOME}/.config/cmux/dock.json`;
 const REFRESH = ['cmux', 'sidebar', 'refresh', `--home=${HOME}`];
 
 const refreshes = (host: FakeHost) => host.argv.filter((argv) => argv.slice(2).join(' ') === REFRESH.join(' '));
 
 const write = ($: Engine, file_path: string) => $.tool.call({ tool: 'Write', file_path, content: 'x' });
 
-const withSidebar = () => machine({ files: { ...machine().files, [SIDEBAR]: '<!doctype html>' } });
+const withSidebar = () =>
+  machine({ files: { ...machine().files, [SIDEBAR]: JSON.stringify({ controls: [{ id: 'git' }, { id: 'agentlayer-sidebar' }] }) } });
 
 describe('sidebar refresh', () => {
   test("a file written in the home refreshes that home's sidebar page, from the home", async ($, on) => {
@@ -57,7 +58,14 @@ describe('sidebar refresh', () => {
     expect(host.fsCalls, 'never looks for the sidebar').not.toContain(SIDEBAR);
   });
 
-  test('without a sidebar page, a write in the home refreshes nothing', async ($, on) => {
+  test('without the sidebar in the Dock, a write in the home refreshes nothing, even with a Dock config', async ($, on) => {
+    const host = fakeHost(on, machine({ files: { ...machine().files, [SIDEBAR]: JSON.stringify({ controls: [{ id: 'git' }] }) } }));
+    await write($, `${HOME}/projects/acme/README.md`);
+    await host.clock.settle();
+    expect(refreshes(host)).toHaveLength(0);
+  });
+
+  test('with no Dock config, a write in the home refreshes nothing', async ($, on) => {
     const host = fakeHost(on, machine());
     await write($, `${HOME}/projects/acme/README.md`);
     await host.clock.settle();

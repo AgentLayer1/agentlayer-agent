@@ -11,7 +11,6 @@ import { readHomeState, sidebarEntry, type HomeState } from './entry';
 /** Each workstation's places for the home, by its name, so the page shown in one links to that one's. */
 export type PlacesOf = (state: HomeState) => Record<string, Places>;
 
-// The feed holds the home's proposals, notes and tasks: readable by its owner only.
 const PRIVATE = 0o600;
 
 const revisionIn = (dir: string): string => {
@@ -22,11 +21,7 @@ const revisionIn = (dir: string): string => {
   }
 };
 
-/**
- * Writes this home's feed: data.json for any app that reads a file, data.js for the sidebar page (which, opened from
- * disk, can load a script but not fetch a file), then rev.js, which the page polls and which names the data it may now
- * load. Nothing is written when the data hasn't changed.
- */
+/** Writes this home's feed when its data changed: data.json, data.js, then rev.js, which names the data the page may load. */
 export const writeSidebarFeed = (
   home: string,
   work: Work,

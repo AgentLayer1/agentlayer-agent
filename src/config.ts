@@ -183,7 +183,7 @@ export const FOLDERS = {
   get APPSTORE() {
     return resolve(cacheRoot(), 'appstore');
   },
-  /** The web sidebar's feed: data.js and rev.js, scripts the page loads from disk (sidebar/feed.ts). */
+  /** The web sidebar's feed: data.js and rev.js, scripts the page loads from disk, and data.json (sidebar/feed.ts). */
   get SIDEBAR_FEED() {
     return resolve(cacheRoot(), 'sidebar');
   },

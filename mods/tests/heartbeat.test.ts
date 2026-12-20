@@ -1325,7 +1325,7 @@ describe("the runner's bridge to the sidebar page", () => {
 
   test("runs each click on the home's page once, through the CLI, and answers it on the page", async ($, on) => {
     const host = fakeHost(on, machine());
-    host.page = { clicks: [{ n: 1, line: 'messages decide later p-1' }, { n: 2, open: `file://${HOME}/projects/x` }], answers: [] };
+    host.page = { clicks: [{ n: 1, line: 'messages decide later p-1' }, { n: 2, line: `open file://${HOME}/projects/x` }], answers: [] };
     await start($, host);
     await host.clock.advance(5_000);
     expect(acted(host)).toEqual(['cmux act messages decide later p-1', `cmux act open file://${HOME}/projects/x`]);
@@ -1357,6 +1357,16 @@ describe("the runner's bridge to the sidebar page", () => {
     await host.clock.advance(12 * MINUTE);
     expect(host.cmuxCalls.filter((args) => args.includes('wait')).length).toBeGreaterThan(10);
     expect(host.ticks.length).toBeGreaterThan(ticks);
+  });
+
+  test('a cmux that refuses the wait at once is asked again in ten seconds, never in a loop', async ($, on) => {
+    const host = fakeHost(on, machine());
+    host.page = { clicks: [], answers: [], refusesWait: true };
+    await start($, host);
+    await host.clock.advance(MINUTE);
+    const waits = host.cmuxCalls.filter((args) => args.includes('wait')).length;
+    expect(waits).toBeGreaterThanOrEqual(5);
+    expect(waits).toBeLessThanOrEqual(7);
   });
 
   test('stops with the runner: nothing reaches cmux after /heartbeat off', async ($, on) => {

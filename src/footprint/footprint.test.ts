@@ -337,11 +337,14 @@ describe('footprint', () => {
     git('--git-dir', kept, 'config', HOME_BINDING_KEY, ada);
     mkdirSync(orphan, { recursive: true });
     write(join(ada, '.git'), `gitdir: ${kept}\n`);
+    write(join(dirs.state, PLUGIN, 'sidebar', 'agents.js'), 'agentPanel.roster([]);\n');
     const all = ids();
     expect(all).toEqual(expect.arrayContaining([`history:${ada}`, `history:${orphan}`]));
     expect(all).not.toContain(`history:${kept}`);
-    // The holding folder goes only once it is empty, so it comes after every history in it.
+    expect(all.some((id) => id.endsWith('/sidebar')), 'the roster is not a history').toBe(false);
+    // The holding folder goes only once it is empty, so it comes after every history in it, and after the roster.
     expect(all.indexOf('history-root')).toBeGreaterThan(all.indexOf(`history:${orphan}`));
+    expect(all.indexOf('history-root')).toBeGreaterThan(all.indexOf('web-sidebar-roster'));
     expect(gather({ id: 'history-root' }).items[0]?.group).toBe(GROUPS.LEFTOVER);
     expect(deleteEmptyCommand('C:\\x', 'win32')).toBe("[System.IO.Directory]::Delete('C:\\x')");
 

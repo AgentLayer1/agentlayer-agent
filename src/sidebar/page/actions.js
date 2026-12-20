@@ -20,22 +20,16 @@ const readLocation = (url = new URL(location.href)) => {
   const bare = token && !isView && !url.hash.includes('=') ? token : '';
   return { agent: get('agent') || bare, view: get('view') || (isView ? token : ''), host: get('host'), folder: get('folder') };
 };
-// Another agent's own page, with this page's host and folder options carried over.
 const agentPageHref = (page, view) => {
   const { host, folder } = readLocation();
   const hash = new URLSearchParams(Object.entries({ view, host, folder }).filter(([, value]) => value)).toString();
   return hash ? page + '#' + hash : page;
 };
 
-// What the page can do depends on where it is shown. The links to a host's own places come from the feed, where each
-// workstation puts its own under its name; every other host-specific rule lives here.
-const hostOf = (name) => ({
-  name: name || 'browser',
-  places: (entry) => {
-    const places = entry.places && Object.hasOwn(entry.places, name) ? entry.places[name] : null;
-    return { label: places?.label || '', links: (places?.links || []).map((place) => link(place.label, place.href)) };
-  }
-});
+const placesFor = (entry, host) => {
+  const places = entry.places && Object.hasOwn(entry.places, host) ? entry.places[host] : null;
+  return { label: places?.label || '', links: (places?.links || []).map((place) => link(place.label, place.href)) };
+};
 
 // A helper beside the page (in cmux, the home's heartbeat runner) takes the clicks the page can't act on: it waits on
 // pending(), takes the outbox and answers each. While none has attached lately, those clicks are copied instead.
@@ -64,14 +58,14 @@ const agentlayerBridge = (() => {
       const taken = outbox.splice(0);
       const fresh = taken.filter((item) => state.seenAt - item.at < BRIDGE_EXPIRES_MS);
       taken.filter((item) => !fresh.includes(item)).forEach(({ n }) => answer({ n, ok: false, line: 'Too old to run; click again.' }));
-      return JSON.stringify(fresh.map(({ n, line, open }) => ({ n, line, open })));
+      return JSON.stringify(fresh.map(({ n, line }) => ({ n, line })));
     },
     answer
   };
 })();
 window.agentlayerBridge = agentlayerBridge;
 
-// The console's line for a button, which a bridge runs; the bridge builds a session's prompt itself from its topic.
+// A button's line in the click grammar (src/cmux/clicks.ts); the bridge builds a session's prompt itself from its topic.
 const BRIDGE_GROUPS = [
   { verbs: ['start', 'later', 'dismiss'], line: (verb, id) => `messages decide ${verb} ${id}` },
   { verbs: ['run', 'pause', 'resume', 'clear'], line: (verb, id) => `responsibility ${verb} ${id}` },
@@ -85,7 +79,7 @@ const routeAction = (action, entry, options, platform) => {
   }
   const url = URL.parse(action.href);
   if (!url) { return { kind: 'blocked' }; }
-  if (hostOf(options.host).places(entry).links.some((target) => target.href === url.href)) {
+  if (placesFor(entry, options.host).links.some((target) => target.href === url.href)) {
     return { kind: 'app', href: url.href };
   }
   if (url.protocol === 'https:' || url.protocol === 'http:') {
@@ -113,7 +107,7 @@ const routeAction = (action, entry, options, platform) => {
     if (options.folder === 'shortcut') {
       return { kind: 'app', href: 'shortcuts://run-shortcut?name=Open%20Folder%20in%20Finder&input=text&text=' + encodeURIComponent(path) };
     }
-    return { kind: 'copy', text: path, label: 'Folder path', hint: 'Finder · ⇧⌘G, paste, then Return', folder: url.href };
+    return { kind: 'copy', text: path, label: 'Folder path', hint: 'Finder · ⇧⌘G, paste, then Return', bridge: `open ${url.href}` };
   }
   if (/^win/i.test(platform)) {
     path = path.replace(/^\/(?=[A-Za-z]:)/, '').replaceAll('/', '\\');
@@ -132,7 +126,6 @@ const sidebarActions = (getEntry) => {
     toast.classList.add('show');
     timer = setTimeout(hide, 3500);
   };
-  // One toast for a handed-over click: its mark spins until the answer, then the same toast says how it went.
   const progress = (title) => {
     clearTimeout(timer);
     const mark = h('span', { class: 'toast-mark busy', 'aria-hidden': 'true' });
@@ -170,9 +163,8 @@ const sidebarActions = (getEntry) => {
     if (!entry) { return; }
     const options = readLocation();
     const route = routeAction(action, entry, options, navigator.platform);
-    const handOver = route.kind === 'run' ? route.bridge && { line: route.bridge } : route.folder && { open: route.folder };
-    if (handOver && agentlayerBridge.live()) {
-      agentlayerBridge.send(handOver, progress(route.kind === 'run' ? route.label : 'Folder'));
+    if (route.bridge && agentlayerBridge.live()) {
+      agentlayerBridge.send({ line: route.bridge }, progress(route.kind === 'run' ? route.label : 'Folder'));
       return;
     }
     if (route.kind === 'run' || route.kind === 'copy') { return copy(route); }

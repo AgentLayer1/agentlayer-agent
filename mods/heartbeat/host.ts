@@ -24,8 +24,14 @@ export async function runCli($: EngineInterface, args: readonly string[], stdin?
 
 /** The titles of the cmux workspaces open now, across every agent on the machine; none without cmux. */
 export async function workspacesNow($: EngineInterface): Promise<string[]> {
-  const listed = await $.process.run([CMUX_BIN, 'workspace', 'list'], { timeoutMs: CMUX_TIMEOUT_MS }).catch(() => null);
-  return listed?.exitCode === 0 ? workspaceTitles(listed.stdout) : [];
+  const listed = await cmux($, ['workspace', 'list']);
+  return listed === null ? [] : workspaceTitles(listed);
+}
+
+/** A cmux CLI call's output, or null when it failed, timed out or cmux isn't there. */
+export async function cmux($: EngineInterface, args: readonly string[], timeoutMs = CMUX_TIMEOUT_MS): Promise<string | null> {
+  const ran = await $.process.run([CMUX_BIN, ...args], { timeoutMs }).catch(() => null);
+  return ran?.exitCode === 0 ? ran.stdout.trim() : null;
 }
 
 /** Every folder the session can see: its root, and the directories the settings grant it, merged over every source. */

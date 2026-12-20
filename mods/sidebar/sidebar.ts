@@ -1,9 +1,9 @@
 import type { EngineInterface, On } from 'claude-code';
 
+import { DOCK_CONTROL_ID } from '../heartbeat/page';
 import { cliArgv } from '../shared/cli';
 import { showsInRecent } from './paths';
 
-const SIDEBAR_PAGE = 'dashboard.sidebar.html';
 const HOME_RECHECK_MS = 60_000;
 
 let homeCache: { home: Promise<string | undefined>; at: number } | undefined;
@@ -35,22 +35,19 @@ async function home($: EngineInterface): Promise<string | undefined> {
   return lookup;
 }
 
-// The home a write landed in, when Recent lists the file and the home has its sidebar page to show it. Sessions start
-// in their home, so a path outside the session's folder, or one Recent leaves out, costs no call at all.
+// The home a write landed in, when Recent lists the file and `cmux sidebar install` put the sidebar in the Dock config.
+// Sessions start in their home, so a path outside the session's folder, or one Recent leaves out, costs no call at all.
 async function shownHome($: EngineInterface, path: string): Promise<string | undefined> {
   const folder = await $.session.root();
   if (!path.startsWith(`${folder}/`) || !showsInRecent(path.slice(folder.length + 1))) {
     return undefined;
   }
-  const root = await home($);
-  if (root !== folder) {
+  const [root, userHome] = await Promise.all([home($), $.env.get('HOME')]);
+  if (root !== folder || userHome === undefined) {
     return undefined;
   }
-  const installed = await $.fs.stat(`${root}/${SIDEBAR_PAGE}`).then(
-    (stat) => stat.kind === 'file',
-    () => false
-  );
-  return installed ? root : undefined;
+  const dock = await $.fs.read(`${userHome}/.config/cmux/dock.json`).catch(() => '');
+  return dock.includes(`"${DOCK_CONTROL_ID}"`) ? root : undefined;
 }
 
 async function drain($: EngineInterface, root: string): Promise<void> {

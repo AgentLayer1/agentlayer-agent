@@ -1,19 +1,18 @@
 import { extname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readRecentFiles, stemOf, type RecentFile } from './recent';
-import {
-  SCHEMA,
-  type HeartbeatState,
-  type HomeEntry,
-  type PinItem,
-  type PinTarget,
-  type ProjectCard,
-  type RecentItem,
-  type ReportItem,
-  type ResponsibilityItem,
-  type TaskItem
+import type {
+  HeartbeatState,
+  HomeEntry,
+  PinItem,
+  PinTarget,
+  ProjectCard,
+  RecentItem,
+  ReportItem,
+  ResponsibilityItem,
+  TaskItem
 } from './data';
-import { configuredRepoPaths, FOLDERS, homeLauncher } from '@/config';
+import { FOLDERS, homeLauncher } from '@/config';
 import { readRunner, readView, type HeartbeatView } from '@/heartbeat/view';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
@@ -24,16 +23,14 @@ import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards, withoutReplaced } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
-import { readActivity } from '@/shared/activity';
-import { nameHue } from '@/shared/html';
 import { cliFor, pluginName } from '@/shared/naming';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
 import { byLastUpdate, goalsView, lastUpdate, live, projectLoad } from '@/work/views';
-import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf, type RunnerLock } from '../../mods/heartbeat/contract';
+import { DEFAULT_EVERY_MINUTES, healthOf, type RunnerLock } from '../../mods/heartbeat/contract';
 import { GROUP } from '../../mods/shared/lanes';
 
-// Enough for a few weeks of reports while keeping the shared sidebar file small; the dashboard lists them all.
+// Enough for a few weeks of reports while keeping the feed small; the dashboard lists them all.
 export const REPORT_LIMIT = 40;
 
 // Projects at work first, then the busiest, then by name, so the same tasks always render the same bytes.
@@ -60,7 +57,7 @@ const pinItem = (home: string, { title, icon, path }: WorkProject['pins'][number
 const reportItem = (home: string, report: WorkReport): ReportItem => {
   const kind = reportKind(report);
   const { title, status, path } = report;
-  return { title, kind, hue: nameHue(kind), ...lastUpdate(report), status, target: targetOf(home, path) };
+  return { title, kind, ...lastUpdate(report), status, target: targetOf(home, path) };
 };
 
 /**
@@ -101,22 +98,24 @@ const cadenceOf = (card: ResponsibilityCard, every: number): string | undefined 
 const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[], every: number): ResponsibilityItem[] =>
   cards
     .filter((card) => card.group !== GROUP.retired && card.group !== GROUP.invalid)
-    .map((card) => ({
-      name: card.name,
-      title: card.title,
-      ...(card.category ? { category: card.category } : {}),
-      group: card.group,
-      line: card.line,
-      ...((card.waitingSince ?? card.runningSince) ? { since: card.waitingSince ?? card.runningSince } : {}),
-      ...(card.nextDueAt ? { nextDueAt: card.nextDueAt } : {}),
-      ...(card.lastRunAt ? { lastRunAt: card.lastRunAt } : {}),
-      owns: card.owns ?? '',
-      schedule: card.scheduleText || card.schedule || '',
-      isHeartbeatJob: kindOf(card).runNow !== RUN_NOW.request,
-      ...(cadenceOf(card, every) ? { cadence: cadenceOf(card, every) } : {}),
-      isPaused: card.group === GROUP.paused,
-      ...homeFileOf(home, card)
-    }));
+    .map((card) => {
+      const cadence = cadenceOf(card, every);
+      return {
+        name: card.name,
+        title: card.title,
+        ...(card.category ? { category: card.category } : {}),
+        group: card.group,
+        line: card.line,
+        ...(card.nextDueAt ? { nextDueAt: card.nextDueAt } : {}),
+        ...(card.lastRunAt ? { lastRunAt: card.lastRunAt } : {}),
+        owns: card.owns ?? '',
+        schedule: card.scheduleText || card.schedule || '',
+        isHeartbeatJob: kindOf(card).runNow !== RUN_NOW.request,
+        ...(cadence ? { cadence } : {}),
+        isPaused: card.group === GROUP.paused,
+        ...homeFileOf(home, card)
+      };
+    });
 
 // A row shows a page over its note, and the reports index may name either one.
 const recentItems = (home: string, work: Work, files: readonly RecentFile[]): RecentItem[] => {
@@ -129,7 +128,6 @@ const recentItems = (home: string, work: Work, files: readonly RecentFile[]): Re
     return {
       title: tasks.get(path) ?? report?.title ?? title,
       kind,
-      hue: nameHue(kind),
       project,
       date,
       time,
@@ -138,27 +136,15 @@ const recentItems = (home: string, work: Work, files: readonly RecentFile[]): Re
   });
 };
 
-// The view's health at the write, and what it says runs, waits and comes next: none of it moves with each tick.
-const heartbeatStateOf = (view: HeartbeatView | null, runner: RunnerLock | null, now: Date): HeartbeatState => {
+const heartbeatStateOf = (view: HeartbeatView | null, runner: RunnerLock | null, now: Date): HeartbeatState => ({
   // A tab that exited since the last tick let go of its lock at once, and the next tick may be minutes away: with no
   // lock at this write, there is no runner, whatever that tick saw.
-  const health = healthOf(view && runner === null ? { ...view, runner: null } : view, now);
-  return {
-    health,
-    stoppedAt: health === HEALTH.stopped && view ? view.tickedAt : '',
-    beatAt: runner?.beatAt ?? '',
-    running: (view?.running ?? []).map(({ job, startedAt, deadlineAt }) => ({ job, startedAt, deadlineAt })),
-    waiting: [...(view?.waiting ?? [])],
-    next: (view?.next ?? []).map(({ job, at }) => ({ job, at })),
-    every: runner?.every ?? DEFAULT_EVERY_MINUTES
-  };
-};
+  health: healthOf(view && runner === null ? { ...view, runner: null } : view, now),
+  beatAt: runner?.beatAt ?? '',
+  next: (view?.next ?? []).map(({ job, at }) => ({ job, at }))
+});
 
-/**
- * What a sidebar shows of the home at `home`: its agent, pages, each project's counts and live tasks, its pins, its
- * newest reports, the files changed lately, its goals, the proposals waiting with the heartbeat that decides them, and
- * the notes still waiting, from the last week.
- */
+/** What the sidebar shows of the home at `home`, its feed's data. */
 export const sidebarEntry = (
   home: string,
   work: Work,
@@ -170,14 +156,13 @@ export const sidebarEntry = (
   const tasks = live(work)
     .toSorted(taskOrderById)
     .map(
-      ({ id, title, project, status, priority, due, comments, path }): TaskItem => ({
+      ({ id, title, project, status, priority, due, path }): TaskItem => ({
         id,
         title,
         project,
         status,
         priority,
         due,
-        comments,
         path: join(home, path)
       })
     );
@@ -185,7 +170,6 @@ export const sidebarEntry = (
     const { active, open, blocked, done } = projectLoad(work, project);
     return {
       slug: project.slug,
-      hue: project.hue,
       active,
       open,
       blocked,
@@ -197,9 +181,7 @@ export const sidebarEntry = (
       folder: fileUrl(join(home, relative(FOLDERS.HOME, FOLDERS.PROJECTS), project.slug))
     };
   };
-  const heartbeatState = heartbeatStateOf(view, heartbeat, now);
   return {
-    schema: SCHEMA,
     name: work.agent.name,
     emoji: work.agent.emoji,
     dashboard: fileUrl(join(home, 'dashboard.html')),
@@ -211,26 +193,21 @@ export const sidebarEntry = (
     olderReports: Math.max(0, openable.length - REPORT_LIMIT),
     recent: recentItems(home, work, recent),
     goals: goalsView(work),
-    tasksSummary: work.tasksSummary,
     proposals: proposalCards(proposals),
-    notes: openNotes(notes, new Date()).map(({ id, title, body, next, sources, at, laterUntil, folder, workspace }) => ({
+    notes: openNotes(notes, now).map(({ id, title, body, next, sources, at, laterUntil }) => ({
       id,
       title,
       body,
       next,
       sources,
       at,
-      laterUntil,
-      folder,
-      workspace
+      laterUntil
     })),
-    responsibilities: responsibilityItems(home, responsibilities, heartbeatState.every),
+    responsibilities: responsibilityItems(home, responsibilities, heartbeat?.every ?? DEFAULT_EVERY_MINUTES),
     folder: fileUrl(home),
-    heartbeatState,
+    heartbeatState: heartbeatStateOf(view, heartbeat, now),
     cli: cliFor(home),
-    activity: readActivity(),
     launcher: homeLauncher(home),
-    codeFolders: configuredRepoPaths(),
     home,
     plugin: pluginName()
   };

@@ -13,8 +13,8 @@ export type TalkTopic = (typeof TALK_TOPICS)[number];
 /** `task:<id>` or `goal:<horizon>:<number>`, the refs the discuss skill reads. */
 export const DISCUSS_REF = /^(?:task:[A-Za-z0-9-]{1,40}|goal:[a-z]{1,10}:\d{1,3})$/;
 
-// What Take a look asks, for the lanes whose line is something the operator may have to act on; the sidebars ask the same.
-const LOOK: Readonly<Record<string, string>> = {
+/** What Take a look asks, for the lanes whose line is something the operator may have to act on; the page asks the same. */
+export const LOOK: Readonly<Record<string, string>> = {
   'needs-you': ' what does it need from me?',
   error: ' why did its last run fail?',
   waiting: ' what is it waiting on, and is it me?'
@@ -31,7 +31,7 @@ const promptFor = (topic: TalkTopic, ref: string): string | null => {
 };
 
 /**
- * Opens a session to talk `ref` through, in `workspace` when given, as a session button on either sidebar does; with
+ * Opens a session to talk `ref` through, in `workspace` when given, as the sidebar's session buttons do; with
  * no launcher that reaches this place, the line to run by hand.
  */
 export const startTalk = (

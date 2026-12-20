@@ -3,21 +3,16 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { isRecord } from '@/shared/json-block';
 import { writeFileAtomic } from '@/shared/utils';
-import { browsersIn, pageAddress } from '../../mods/heartbeat/page';
-import { callCmux, type CmuxCall } from './app';
+import { DOCK_CONTROL_ID as CONTROL_ID, dockedSidebars } from '../../mods/heartbeat/page';
+import { callCmux, cmuxJson, type CmuxCall } from './app';
 
-const CONTROL_ID = 'agentlayer-sidebar';
-const SIDEBAR_PAGE = '/dashboard.sidebar.html';
+// cmux's personal Dock config, which seeds the Dock of every new window.
+const dockFile = (): string => join(homedir(), '.config', 'cmux', 'dock.json');
 
-/** cmux's personal Dock config, which seeds the Dock of every new window. */
-export const dockFile = (): string => join(homedir(), '.config', 'cmux', 'dock.json');
-
-/** The sidebar as a Dock control: the page with no browser chrome, told it is shown in cmux. */
 export const dockControl = (page: string) => ({ id: CONTROL_ID, title: 'Agents', type: 'browser', url: `${page}#host=cmux`, chrome: false });
 
 type Merged = { kind: 'add'; text: string } | { kind: 'present' } | { kind: 'unreadable' };
 
-/** A Dock config with the sidebar's control added after the others; nothing to add when one is there already. */
 export const withSidebarControl = (text: string | null, control: ReturnType<typeof dockControl>): Merged => {
   if (text === null) {
     return { kind: 'add', text: `${JSON.stringify({ controls: [control] }, null, 2)}\n` };
@@ -55,22 +50,13 @@ export const seedDock = (page: string, path: string = dockFile(), now: Date = ne
   return 'added';
 };
 
-/** Whether the Dock config new windows start from opens the sidebar. */
 export const dockSeeded = (path: string = dockFile()): boolean =>
   existsSync(path) && withSidebarControl(readFileSync(path, 'utf8'), dockControl('')).kind === 'present';
 
 /** Puts the page in the Dock of the cmux window this runs in, unless an agent's sidebar page is docked there already. */
 export const showInDock = (page: string, call: (args: string[]) => CmuxCall = callCmux): 'shown' | 'already' | 'failed' => {
-  const listed = call(['--json', 'tree']);
-  const tree = ((): unknown => {
-    try {
-      return listed.ok ? JSON.parse(listed.output) : null;
-    } catch {
-      return null;
-    }
-  })();
-  if (browsersIn(tree).some((browser) => browser.docked && pageAddress(browser.url).endsWith(SIDEBAR_PAGE))) {
+  if (dockedSidebars(cmuxJson(['--json', 'tree'], call)).length > 0) {
     return 'already';
   }
-  return call(['new-surface', '--type', 'browser', '--placement', 'dock', '--url', `${page}#host=cmux`]).ok ? 'shown' : 'failed';
+  return call(['new-surface', '--type', 'browser', '--placement', 'dock', '--url', dockControl(page).url]).ok ? 'shown' : 'failed';
 };

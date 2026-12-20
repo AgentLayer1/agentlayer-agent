@@ -103,7 +103,7 @@ export const healthOf = (view: HealthInput | null, now: Date | number): Health =
 };
 
 /**
- * A live heartbeat's words, shared by the band and the dashboard: what runs and for how long, then what comes next,
+ * A live heartbeat's words for the band: what runs and for how long, then what comes next,
  * its time as `clock` writes it; none when nothing runs or is due.
  */
 export const liveWords = (running: readonly Running[], next: readonly Next[], now: number, clock: (iso: string) => string): string[] => {
@@ -127,7 +127,7 @@ const textsOf = (value: unknown): string[] | undefined =>
 
 const revisionOf = (value: unknown): number => (typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0);
 
-const parseJson = (text: string): unknown => {
+export const parseJson = (text: string): unknown => {
   try {
     return JSON.parse(text);
   } catch {

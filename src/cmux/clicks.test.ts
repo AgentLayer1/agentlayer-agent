@@ -35,6 +35,7 @@ describe("the grammar of the sidebar's clicks", () => {
     expect(parseLine('session turn-on weekly-goals')).toEqual({ kind: 'session', topic: 'turn-on', ref: 'weekly-goals' });
     expect(parseLine('session discuss task:lo-096')).toEqual({ kind: 'session', topic: 'discuss', ref: 'task:lo-096' });
     expect(parseLine('session discuss goal:week:2')).toEqual({ kind: 'session', topic: 'discuss', ref: 'goal:week:2' });
+    expect(parseLine('open file:///Users/ada/Agents/Ada/projects/x')).toEqual({ kind: 'open', href: 'file:///Users/ada/Agents/Ada/projects/x' });
   });
 
   test('refuses everything else, so no line reaches a shell or another verb', () => {
@@ -55,6 +56,10 @@ describe("the grammar of the sidebar's clicks", () => {
       'session discuss task:x; rm -rf ~',
       'session discuss goal:week:2 now',
       'session chat ai-news',
+      'open https://example.com',
+      'open file:///Users/ada x',
+      'open /Users/ada',
+      'open',
       'session look ai-news --workspace=$(whoami)',
       ''
     ].forEach((line) => expect(parseLine(line), line).toEqual({ kind: 'refused' }));

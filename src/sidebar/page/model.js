@@ -115,7 +115,7 @@ const matcher = (query) => {
   return (...texts) => !needle || texts.join(' ').toLowerCase().includes(needle);
 };
 
-// The CLI lines and session prompts a button copies when no bridge runs it; the bridge runs the same (src/cmux/clicks.ts).
+// The CLI lines and session prompts a button copies when no bridge runs it.
 // Every value from the data is quoted: the operator pastes these into a shell.
 const commandsFor = (entry) => {
   const session = (slash) => `( cd ${shellQuote(entry.home)} && ${entry.launcher} ${shellQuote(slash)} )`;
@@ -168,7 +168,6 @@ const projectActions = (project) => [
   project.folder ? link('Folder', project.folder) : null
 ].filter(Boolean);
 
-// Who made a message: the word it is tagged with and its icon.
 const makerOf = (message) => {
   if (message.kind === 'note') return { key: 'note', icon: 'note' };
   const job = message.item.responsibility;

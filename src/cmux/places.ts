@@ -3,7 +3,7 @@ import type { HomeState } from '@/sidebar/entry';
 import type { Places } from '@/workstations/contract';
 import type { RunnerLock } from '../../mods/heartbeat/contract';
 
-/** The runner's tab in cmux, the home card's place; null when no runner holds the lock from a cmux tab. */
+/** The runner's tab in cmux, where its notifications land; null when no runner holds the lock from a cmux tab. */
 export const runnerTab = (runner: RunnerLock | null): SessionPlace | null => {
   const cmux = runner?.place?.cmux;
   return cmux ? { adapter: 'cmux', surfaceId: cmux.surfaceId, workspaceId: cmux.workspaceId } : null;

@@ -5,10 +5,8 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { claudeSubscriptionOf } from '@/config';
 import { secretsReadBlocked } from '@/shared/sandbox-probe';
-import { nameHue } from '@/shared/html';
 import { REPORT_LIMIT, sidebarEntry as homeEntry } from './entry';
 import { LATER_UNTIL, NOVA, NOVA_HOME, NOVA_STATE, SCOUT, SCOUT_HOME, SCOUT_STATE } from './fixture';
-import { SCHEMA } from './data';
 
 const url = (...parts: string[]) => pathToFileURL(join(...parts)).href;
 const taskPath = (project: string, id: string) => join(NOVA_HOME, 'projects', project, 'tasks', `${id}.md`);
@@ -16,7 +14,6 @@ const taskPath = (project: string, id: string) => join(NOVA_HOME, 'projects', pr
 test('a home’s projects, at work first, and every live task in one list by priority, then due date', () => {
   const entry = homeEntry(NOVA_HOME, NOVA, NOVA_STATE);
   expect(entry).toMatchObject({
-    schema: SCHEMA,
     name: 'Nova',
     emoji: '🦉',
     dashboard: url(NOVA_HOME, 'dashboard.html'),
@@ -25,7 +22,6 @@ test('a home’s projects, at work first, and every live task in one list by pri
   expect(entry.projects.map((project) => project.slug)).toEqual(['acme-app', 'garden-shop', 'blog']);
   expect(entry.projects[0]).toEqual({
     slug: 'acme-app',
-    hue: 210,
     active: 1,
     open: 2,
     blocked: 0,
@@ -57,7 +53,6 @@ test('a home’s projects, at work first, and every live task in one list by pri
     status: 'open',
     priority: 'P0',
     due: '2026-11-10',
-    comments: 0,
     path: taskPath('acme-app', 'ac-102')
   });
   expect(entry.projects[2]).toMatchObject({ done: 2, roadmap: null, pins: [] });
@@ -90,7 +85,7 @@ test('a path with a space becomes a URL a browser can open', () => {
   );
 });
 
-test('the newest reports, each with the kind and hue the dashboard gives it, and the home pins', () => {
+test('the newest reports, each with its kind, and the home pins', () => {
   const entry = homeEntry(NOVA_HOME, NOVA, NOVA_STATE);
   expect(entry.reports.map((item) => [item.date, item.time, item.kind, item.status])).toEqual([
     ['2026-11-09', '08:30', 'briefing', 'findings'],
@@ -99,7 +94,6 @@ test('the newest reports, each with the kind and hue the dashboard gives it, and
     ['2026-11-02', '14:20', 'plans', 'draft']
   ]);
   expect(entry.reports[0]).toMatchObject({
-    hue: nameHue('briefing'),
     target: { kind: 'file', path: join(NOVA_HOME, 'reports', 'briefings', '2026-11-09-0830-morning.md') }
   });
   expect(entry.pins).toEqual([

@@ -4,7 +4,7 @@
  * folder itself.
  */
 import { existsSync, readdirSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
 import { downloadsFolder } from '@/helpdesk/download';
 import { boundHome, linkTarget, ownsHome, recordedGitDir } from '@/home/git-dir-record';
@@ -14,6 +14,7 @@ import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
 import { listDirs } from '@/shared/text';
 import { countOf } from '@/shared/utils';
+import { rosterIn } from '@/sidebar/roster';
 import { claudeMarketplaces } from './claude';
 import {
   deleteCommand,
@@ -75,7 +76,7 @@ const history = (machine: Machine): FootprintItem[] => {
     ];
   });
   const orphans = listDirs(root)
-    .filter((name) => name !== SIDEBAR_STATE)
+    .filter((name) => join(root, name) !== rosterFolder(machine))
     .map((name) => join(root, name))
     .filter((folder) => !kept.some((path) => samePath(resolvedPath(path), resolvedPath(folder), dirs.platform)))
     .map((folder): FootprintItem => {
@@ -106,7 +107,6 @@ const history = (machine: Machine): FootprintItem[] => {
   ];
 };
 
-// The native cmux sidebar the plugin wrote before the web sidebar replaced it; nothing manages the file now.
 const sidebar = (machine: Machine): FootprintItem[] => {
   const path = join(machine.dirs.user, '.config', 'cmux', 'sidebars', 'agentlayer.js');
   return when(existsSync(path), {
@@ -339,11 +339,11 @@ const folders = (machine: Machine): FootprintItem[] =>
   }));
 
 // The web sidebar's roster shares the plugin's state folder with the histories, so the history scan passes over it.
-const SIDEBAR_STATE = 'sidebar';
+const rosterFolder = ({ dirs, plugin }: Machine): string => dirname(rosterIn(dirs.state, plugin));
 
 const webSidebar = (machine: Machine): FootprintItem[] => {
-  const { dirs, plugin } = machine;
-  const folder = join(dirs.state, plugin, SIDEBAR_STATE);
+  const { dirs } = machine;
+  const folder = rosterFolder(machine);
   return when(existsSync(folder), {
     id: 'web-sidebar-roster',
     group: GROUPS.SHARED,
@@ -355,11 +355,14 @@ const webSidebar = (machine: Machine): FootprintItem[] => {
   });
 };
 
-/** Everything outside the host CLIs, each agent's folder last so it is the last of that agent's items. */
+/**
+ * Everything outside the host CLIs, each agent's folder last so it is the last of that agent's items. The roster comes
+ * before the histories, whose state folder it sits in and which goes only once it is empty.
+ */
 export const machineItems = (machine: Machine): FootprintItem[] => [
+  ...webSidebar(machine),
   ...history(machine),
   ...sidebar(machine),
-  ...webSidebar(machine),
   ...xcode(machine),
   ...pluginItems(machine),
   ...cmuxSettings(machine),

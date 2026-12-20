@@ -1,11 +1,6 @@
 import type { Health } from '../../mods/heartbeat/contract';
 import type { Group } from '../../mods/shared/lanes';
 
-/**
- * The entry format's version, which moves when a field changes meaning.
- */
-export const SCHEMA = 15;
-
 export interface TaskItem {
   id: string;
   title: string;
@@ -19,10 +14,6 @@ export interface TaskItem {
    * `YYYY-MM-DD`, or `''` when the task has no due date. The sidebar words it against today's date.
    */
   due: string;
-  /**
-   * Entries in the task's thread, as the dashboard counts them.
-   */
-  comments: number;
   /**
    * Absolute path of the task file.
    */
@@ -42,7 +33,6 @@ export interface PinItem {
 
 export interface ProjectCard {
   slug: string;
-  hue: number;
   active: number;
   open: number;
   blocked: number;
@@ -54,15 +44,15 @@ export interface ProjectCard {
   /**
    * `file://` URL of the project's own dashboard.html, or `null` when it has none.
    */
-  dashboard?: string | null;
+  dashboard: string | null;
   /**
    * The pins in the project README.
    */
   pins: PinItem[];
   /**
-   * `file://` URL of the project's folder, for its card's Finder button; absent in an older entry.
+   * `file://` URL of the project's folder, for its card's Finder button.
    */
-  folder?: string;
+  folder: string;
 }
 
 export interface ReportItem {
@@ -71,10 +61,6 @@ export interface ReportItem {
    * The skill that wrote it, or its folder when no skill is recorded.
    */
   kind: string;
-  /**
-   * The hue the dashboard gives `kind`'s chip.
-   */
-  hue: number;
   /**
    * `YYYY-MM-DD` and `HH:MM`; the sidebar words the day against today.
    */
@@ -93,10 +79,9 @@ export interface ReportItem {
 export interface RecentItem {
   title: string;
   /**
-   * What sort of file it is (`task`, `roadmap`, a report's kind), and the hue its chip takes.
+   * What sort of file it is: `task`, `roadmap`, a report's kind.
    */
   kind: string;
-  hue: number;
   /**
    * The slug of the project it sits in, '' when none.
    */
@@ -173,11 +158,6 @@ export interface NoteItem {
    * When a note put off with Later shows again, an ISO time with an offset; '' when it shows now.
    */
   laterUntil: string;
-  /**
-   * The folder the next step works in, and the workspace the agent picked for it; '' when none was named.
-   */
-  folder: string;
-  workspace: string;
 }
 
 /**
@@ -189,9 +169,8 @@ export interface ResponsibilityItem {
   /** What it's about, in a word (`engineering`, `brain`…); absent when its file names none. */
   category?: string;
   group: Group;
-  /** Where it stands, in a line, with when that began. */
+  /** Where it stands, in a line. */
   line: string;
-  since?: string;
   /** ISO times, read in this Mac's own zone. */
   nextDueAt?: string;
   lastRunAt?: string;
@@ -254,39 +233,15 @@ export interface ProposalItem {
 
 /**
  * The heartbeat as its view said when the entry was written: only what changes when the heartbeat does, never a tick's
- * own time, so the sidebar isn't rewritten every minute.
+ * own time, so the feed isn't rewritten every minute.
  */
 export interface HeartbeatState {
   health: Health;
   /**
-   * The last tick of a heartbeat that had stopped when the entry was written, an ISO time; '' otherwise.
+   * The runner's last beat, an ISO time; '' with no runner.
    */
-  stoppedAt: string;
-  /**
-   * The runner's last beat, an ISO time; '' with no runner. Absent in an entry an older plugin wrote.
-   */
-  beatAt?: string;
-  running: { job: string; startedAt: string; deadlineAt: string }[];
-  /**
-   * Jobs whose model work waits for a runner.
-   */
-  waiting: string[];
+  beatAt: string;
   next: { job: string; at: string }[];
-  /**
-   * The minutes between the interval's runs while the home is in use: the runner's, else the default a new one takes.
-   */
-  every: number;
-}
-
-/** One action taken on a card or a job, and how it went, as the plugin recorded it. */
-export interface ActivityItem {
-  at: string;
-  /** `start`, `later`, `dismiss`, `run`, `pause`, `resume` or `clear`. */
-  verb: string;
-  /** The card's id or the job's name the action was on. */
-  target: string;
-  status: 'applied' | 'requested' | 'unchanged' | 'failed';
-  line: string;
 }
 
 /**
@@ -294,7 +249,6 @@ export interface ActivityItem {
  * change.
  */
 export interface HomeEntry {
-  schema: number;
   /**
    * The home's folder, where a session the sidebar opens starts.
    */
@@ -331,44 +285,33 @@ export interface HomeEntry {
    */
   olderReports: number;
   /**
-   * The files changed lately, newest first; absent in an entry an older plugin wrote.
+   * The files changed lately, newest first.
    */
-  recent?: RecentItem[];
+  recent: RecentItem[];
   goals: GoalsItem;
-  /**
-   * What the open tasks add up to, as sync or the heartbeat last wrote it in TASKS.md; null when none is written.
-   */
-  tasksSummary: { text: string; writtenAt: string } | null;
   /**
    * Every proposal still to decide, oldest first, those put off included; the sidebar hides those against its clock.
    */
   proposals: ProposalItem[];
   /**
-   * The notes still waiting on the operator, newest first; absent in an entry an older plugin wrote.
+   * The notes still waiting on the operator, newest first.
    */
-  notes?: NoteItem[];
+  notes: NoteItem[];
   /**
-   * The responsibilities on duty or paused, in lane order (what needs the operator first); absent in an older entry.
+   * The responsibilities on duty or paused, in lane order (what needs the operator first).
    */
-  responsibilities?: ResponsibilityItem[];
+  responsibilities: ResponsibilityItem[];
   /**
-   * `file://` URL of the home, for the Finder button on Sessions; absent in an older entry.
+   * `file://` URL of the home, for its Finder button.
    */
-  folder?: string;
+  folder: string;
   heartbeatState: HeartbeatState;
   /**
    * What a button copies for a terminal, before its verb, when no bridge runs it: the CLI, pointed at this home.
    */
   cli: string;
-  /** The newest actions taken on this home's cards and jobs, newest first. */
-  activity?: ActivityItem[];
   /**
    * What starts Claude in this home: `agent` when it bills its own subscription, else `claude`.
    */
   launcher: 'agent' | 'claude';
-  /**
-   * The code checkouts this home works in, which mark a workspace opened there as this agent's. Absent in an entry an
-   * older plugin wrote.
-   */
-  codeFolders?: string[];
 }

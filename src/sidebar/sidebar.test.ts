@@ -5,7 +5,9 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { parseLine } from '@/cmux/clicks';
+import { LOOK } from '@/cmux/talk';
 import { healthOf } from '../../mods/heartbeat/contract';
+import { PAGE_CALLS } from '../../mods/heartbeat/page';
 import { FILES, FOLDERS } from '@/config';
 import { buildWork } from '@/work/build';
 import { buildSidebarPage } from './build';
@@ -110,14 +112,15 @@ const pageApi = (() => {
   });
   const source = ['model.js', 'actions.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
   vm.runInContext(
-    `${source}\n;globalThis.api = { commandsFor, routeAction, readLocation, hostOf, link, healthOf, agentlayerBridge, taskActions, goalActions };`,
+    `${source}\n;globalThis.api = { commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION };`,
     context
   );
   return Reflect.get(context, 'api') as {
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
     routeAction: (action: object, entry: object, options: object, platform: string) => { kind: string };
     readLocation: (url: URL) => Record<string, string>;
-    hostOf: (name: string) => { places: (entry: object) => { label: string; links: unknown[] } };
+    placesFor: (entry: object, host: string) => { label: string; links: unknown[] };
+    LOOK_QUESTION: Record<string, string>;
     link: (label: string, href: string) => object;
     healthOf: (view: object | null, now: number) => string;
     taskActions: (data: object, task: object) => object[];
@@ -162,25 +165,27 @@ describe('the page’s rules', () => {
     expect(route(cmuxLink(1))).toBe('blocked');
     expect(route(cmuxLink(9), 'cmux')).toBe('blocked');
     expect(route(cmuxLink(1), 'rex')).toBe('blocked');
-    expect(pageApi.hostOf('').places(entry).links).toHaveLength(0);
-    expect(pageApi.hostOf('__proto__').places(entry).links).toHaveLength(0);
-    expect(pageApi.hostOf('cmux').places(entry).label).toBe('Open in cmux');
+    expect(pageApi.placesFor(entry, '').links).toHaveLength(0);
+    expect(pageApi.placesFor(entry, '__proto__').links).toHaveLength(0);
+    expect(pageApi.placesFor(entry, 'cmux').label).toBe('Open in cmux');
   });
 
-  test('hands a button to the bridge as the console’s own line, and a project’s folder as its address', () => {
+  test('hands a button to the bridge as a line of the click grammar, and a folder as an open line', () => {
     const run = (verb: string, id: string) => pageApi.routeAction({ verb, id, label: verb, line: 'CLI …' }, entry, {}, 'MacIntel');
     expect(run('start', 'p-9aky')).toMatchObject({ kind: 'run', bridge: 'messages decide start p-9aky' });
     expect(run('pause', 'morning-brief')).toMatchObject({ bridge: 'responsibility pause morning-brief' });
     expect(run('discuss', 'task:x')).toMatchObject({ kind: 'run', bridge: 'session discuss task:x' });
     expect(run('turn-on', 'weekly-goals')).toMatchObject({ bridge: 'session turn-on weekly-goals' });
     expect(run('open', 'x')).toMatchObject({ bridge: '' });
-    // The cards' own buttons, as the page builds them, hand over lines the console's grammar takes.
+    // The cards' own buttons, as the page builds them, hand over lines the click grammar takes.
     const data = { commands: pageApi.commandsFor(entry) };
     const bridgeOf = (action: object | undefined) => pageApi.routeAction(action ?? {}, entry, {}, 'MacIntel');
     expect(bridgeOf(pageApi.taskActions(data, { id: 'fp-020', path: '/x.md' })[1])).toMatchObject({ bridge: 'session discuss task:fp-020' });
     expect(bridgeOf(pageApi.goalActions(data, 'week', { number: 2 })[0])).toMatchObject({ bridge: 'session discuss goal:week:2' });
     expect(parseLine('session discuss task:fp-020')).toMatchObject({ kind: 'session' });
-    expect(pageApi.routeAction(pageApi.link('x', entry.folder), entry, {}, 'MacIntel')).toMatchObject({ kind: 'copy', folder: entry.folder });
+    const folder = pageApi.routeAction(pageApi.link('x', entry.folder), entry, {}, 'MacIntel');
+    expect(folder).toMatchObject({ kind: 'copy', bridge: `open ${entry.folder}` });
+    expect(parseLine(`open ${entry.folder}`)).toEqual({ kind: 'open', href: entry.folder });
   });
 
   test('gives the bridge each click once, answers it, and drops one left too long', () => {
@@ -192,16 +197,24 @@ describe('the page’s rules', () => {
     setSystemTime(new Date('2026-12-20T10:00:00Z'));
     bridge.send({ line: 'messages decide later p-1' }, (ok, line) => answers.push(`${ok}:${line}`));
     setSystemTime(new Date('2026-12-20T10:00:40Z'));
-    bridge.send({ open: entry.folder }, (ok, line) => answers.push(`${ok}:${line}`));
+    bridge.send({ line: `open ${entry.folder}` }, (ok, line) => answers.push(`${ok}:${line}`));
     expect(bridge.pending()).toBe(true);
-    const taken: { n: number; open?: string }[] = JSON.parse(bridge.take());
+    const taken: { n: number; line: string }[] = JSON.parse(bridge.take());
     setSystemTime();
-    expect(taken).toEqual([{ n: 2, open: entry.folder }]);
+    expect(taken).toEqual([{ n: 2, line: `open ${entry.folder}` }]);
     expect(answers).toEqual(['false:Too old to run; click again.']);
     expect(bridge.pending()).toBe(false);
     bridge.answer({ n: 2, ok: true, line: 'Opened Ada in Finder.' });
     bridge.answer({ n: 2, ok: true, line: 'twice' });
     expect(answers).toEqual(['false:Too old to run; click again.', 'true:Opened Ada in Finder.']);
+  });
+
+  test('answers every call the runner makes, and asks Take a look as the CLI does', () => {
+    const bridge = pageApi.agentlayerBridge;
+    ['attach', 'pending', 'take', 'answer'].forEach((name) => expect(typeof Reflect.get(bridge, name), name).toBe('function'));
+    expect([PAGE_CALLS.attach, PAGE_CALLS.pending, PAGE_CALLS.take, PAGE_CALLS.answer({ n: 1, ok: true, line: '' })].map((call) => call.split('(')[0]))
+      .toEqual(['agentlayerBridge.attach', 'agentlayerBridge.pending', 'agentlayerBridge.take', 'agentlayerBridge.answer']);
+    expect({ ...pageApi.LOOK_QUESTION }).toEqual({ ...LOOK });
   });
 
   test('reads the address in its long and short forms', () => {

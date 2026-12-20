@@ -4,6 +4,7 @@
  * Kept separate from the renderer so the rendering stays pure and testable without
  * touching the filesystem.
  */
+import { redrawHome } from '@/adapters';
 import { FILES, FOLDERS } from '@/config';
 import { writeSidebarPage } from '@/sidebar/page';
 import { writeFileAtomic } from '@/shared/utils';
@@ -25,9 +26,7 @@ const writeNow = async (): Promise<Written> => {
   const html = renderDashboardHtml(snapshot);
   writeFileAtomic(FILES.DASHBOARD, html);
   writeSidebarPage(FOLDERS.HOME, work);
-  // The adapters bring every workstation's code, so the dashboard loads them only when it reaches for them.
-  const { refreshHome } = await import('@/adapters');
-  refreshHome(FOLDERS.HOME, work);
+  redrawHome(FOLDERS.HOME, work);
   return { path: FILES.DASHBOARD, bytes: Buffer.byteLength(html) };
 };
 

@@ -1,5 +1,6 @@
 /*
- * How a date reads against a day: the dashboard and the sidebar both class and word dates through this file.
+ * How a date reads against a day: the dashboard classes and words dates through this file. The sidebar page, a classic
+ * script, words them with its own copy in src/sidebar/page/model.js.
  */
 
 const DAY_MS = 86_400_000;

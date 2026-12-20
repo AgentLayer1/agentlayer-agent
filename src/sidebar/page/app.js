@@ -6,7 +6,6 @@ const shortcuts = document.getElementById('shortcuts');
 const find = document.getElementById('find');
 const input = find.querySelector('input');
 const state = { work: 'priorities', query: '', open: new Set(['inbox', 'work']), searchOpen: new Set() };
-// This page shows one agent: its own home's. The roster lists every agent on the machine, each with its own page.
 let entry;
 let heartbeat = null;
 let agents = [];
@@ -172,8 +171,7 @@ const clearSearch = () => {
 const agentNamed = (name) => agents.find((agent) => agent.name.toLowerCase() === name.toLowerCase());
 const ui = {
   act: sidebarActions(() => entry),
-  get host() { return hostOf(readLocation().host); },
-  get places() { return ui.host.places(entry); },
+  get places() { return placesFor(entry, readLocation().host); },
   selectAgent: (name) => {
     const agent = agentNamed(name);
     if (agent && agent.home !== entry.home) { location.assign(agentPageHref(agent.page, readLocation().view)); }
@@ -253,26 +251,31 @@ document.addEventListener('keydown', (event) => {
   event.preventDefault();
 });
 
-// Draws this agent; `navigate` applies the address's view, as on first load or a hash change. An address naming
-// another agent on the roster opens that agent's own page instead.
-const render = (navigate) => {
+const namedElsewhere = () => {
+  const { agent: name } = readLocation();
+  return entry && name && name.toLowerCase() !== entry.name.toLowerCase() ? agentNamed(name) : null;
+};
+
+// `fromAddress` applies the address's view, as on first load or a hash change; one naming another agent on the roster
+// opens that agent's own page instead.
+const render = (fromAddress) => {
   if (!entry) { return; }
-  const { agent: name, view } = readLocation();
-  const elsewhere = navigate && name && name.toLowerCase() !== entry.name.toLowerCase() && agentNamed(name);
+  const { view } = readLocation();
+  const elsewhere = fromAddress && namedElsewhere();
   if (elsewhere) {
     location.assign(agentPageHref(elsewhere.page, view));
     return;
   }
   remember();
-  const previous = navigate ? null : model;
+  const previous = fromAddress ? null : model;
   model = ideaModel(entry, heartbeat);
   document.title = entry.name + ' · ' + TITLE;
-  const target = navigate && VIEWS.find((candidate) => candidate.route === view);
+  const target = fromAddress && VIEWS.find((candidate) => candidate.route === view);
   if (target) {
     ui.jump(target.section);
     return;
   }
-  if (navigate && view === OPEN_FIRST) {
+  if (fromAddress && view === OPEN_FIRST) {
     clearSearch();
     const item = model.lists.stacks[0]?.items[0];
     if (item) { state.open.add('all/' + item.key); }
@@ -287,17 +290,18 @@ watchFeed(desk, {
     render(first);
   },
   onRoster: (list) => {
+    const changed = JSON.stringify(list) !== JSON.stringify(agents);
     agents = list;
-    const { agent: name, view } = readLocation();
-    const other = entry && name && name.toLowerCase() !== entry.name.toLowerCase() && agentNamed(name);
+    const other = namedElsewhere();
     if (other) {
-      location.assign(agentPageHref(other.page, view));
+      location.assign(agentPageHref(other.page, readLocation().view));
       return;
     }
-    if (entry) { render(false); }
+    if (entry && changed) { render(false); }
   },
   onHeartbeat: (view) => {
+    const changed = JSON.stringify(view) !== JSON.stringify(heartbeat);
     heartbeat = view;
-    if (entry) { render(false); }
+    if (entry && changed) { render(false); }
   }
 });

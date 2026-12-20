@@ -5,7 +5,7 @@
  */
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { readRoster } from '@/sidebar/roster';
+import { readRoster, rosterIn } from '@/sidebar/roster';
 import { codexDataDir } from '@/hosts/codex';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
@@ -35,9 +35,8 @@ const defaultDirs = (): FootprintDirs => {
   };
 };
 
-// The agents the web sidebar's picker lists, each added when its page was written.
-const sidebarHomes = (dirs: FootprintDirs, plugin: string): string[] =>
-  readRoster(join(dirs.state, plugin, 'sidebar', 'agents.js')).map((agent) => agent.home);
+const rosterHomes = (dirs: FootprintDirs, plugin: string): string[] =>
+  readRoster(rosterIn(dirs.state, plugin)).map((agent) => agent.home);
 
 /** Every folder some record names as an agent; the ones that still are agents are the machine's agents. */
 const candidates = (dirs: FootprintDirs, plugin: string, asked: string | undefined): string[] => {
@@ -58,7 +57,7 @@ const candidates = (dirs: FootprintDirs, plugin: string, asked: string | undefin
     ...listDirs(dirs.agents).map((name) => join(dirs.agents, name)),
     ...installs,
     ...codexFolders,
-    ...sidebarHomes(dirs, plugin),
+    ...rosterHomes(dirs, plugin),
     ...stringsOf(valueAt(settings, 'autoMode', 'environment')).flatMap((entry) => listedHomes(entry, dirs.user)),
     ...(typeof pinned === 'string' ? [pinned] : []),
     ...(asked ? [asked] : [])
