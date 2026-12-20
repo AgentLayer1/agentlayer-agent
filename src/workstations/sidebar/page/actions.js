@@ -122,7 +122,9 @@ const routeAction = (action, entry, options, platform) => {
   return { kind: 'copy', text: path, label: 'Folder path', hint: 'Paste into your file manager’s address bar' };
 };
 
-const sidebarActions = (getEntry) => {
+// `runnerLive` says whether the heartbeat view shows a live runner: a click hands over only then, since a runner that
+// just stopped still looks attached for a while.
+const sidebarActions = (getEntry, runnerLive) => {
   const toast = document.getElementById('toast');
   let timer;
   const hide = () => toast.classList.remove('show');
@@ -170,7 +172,7 @@ const sidebarActions = (getEntry) => {
     if (!entry) { return; }
     const options = readLocation();
     const route = routeAction(action, entry, options, navigator.platform);
-    if (route.bridge && agentlayerBridge.live()) {
+    if (route.bridge && agentlayerBridge.live() && runnerLive()) {
       agentlayerBridge.send({ line: route.bridge }, progress(route.kind === 'run' ? route.label : 'Folder'));
       return;
     }

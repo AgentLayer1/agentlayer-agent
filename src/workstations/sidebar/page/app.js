@@ -170,7 +170,7 @@ const clearSearch = () => {
 };
 const agentNamed = (name) => agents.find((agent) => agent.name.toLowerCase() === name.toLowerCase());
 const ui = {
-  act: sidebarActions(() => entry),
+  act: sidebarActions(() => entry, () => !heartbeat || healthOf(heartbeat, Date.now()) === 'live'),
   get places() { return placesFor(entry, readLocation().host); },
   selectAgent: (name) => {
     const agent = agentNamed(name);
