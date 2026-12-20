@@ -8,10 +8,10 @@ export const pageUrl = (home: string): string =>
 
 /** The page's bridge, as a workstation's browser reaches it (src/workstations/sidebar/page/actions.js defines it). */
 export const PAGE_CALLS = {
-  attach: 'agentlayerBridge.attach()',
   pending: 'agentlayerBridge.pending()',
-  take: 'agentlayerBridge.take()',
-  answer: (answer: { n: number; ok: boolean; line: string }): string => `agentlayerBridge.answer(${JSON.stringify(answer)})`
+  take: (page: string): string => `agentlayerBridge.take(${JSON.stringify(page)})`,
+  answer: (answer: { doc: string; n: number; ok: boolean; line: string }): string =>
+    `agentlayerBridge.answer(${JSON.stringify(answer)})`
 } as const;
 
 /** A click the page handed over: one line of the click grammar (src/workstations/sidebar/clicks.ts). */
@@ -22,11 +22,23 @@ export interface PageClick {
 
 export const pageAddress = (url: string): string => url.split(/[?#]/)[0] ?? url;
 
-/** The clicks in what the page's outbox gave up; anything else in it is dropped. */
-export const parseClicks = (text: string): PageClick[] => {
-  const items = parseJson(text);
-  return (Array.isArray(items) ? items : []).flatMap((item): PageClick[] => {
-    const { n, line } = fieldsOf(item);
-    return typeof n === 'number' && typeof line === 'string' ? [{ n, line }] : [];
-  });
+const decoded = (url: string): string => {
+  try {
+    return decodeURI(pageAddress(url));
+  } catch {
+    return pageAddress(url);
+  }
+};
+
+/** Whether two file URLs name one page, whichever encoder spelled them (Node's encodes `~`, a browser may not). */
+export const samePage = (url: string, page: string): boolean => decoded(url) === decoded(page);
+
+/** What a take gave: the page load's id and its oldest fresh click; null when the page isn't the one asked for. */
+export const parseTake = (text: string): { doc: string; click: PageClick | null } | null => {
+  const { doc, click } = fieldsOf(parseJson(text));
+  if (typeof doc !== 'string') {
+    return null;
+  }
+  const { n, line } = fieldsOf(click);
+  return { doc, click: typeof n === 'number' && typeof line === 'string' ? { n, line } : null };
 };

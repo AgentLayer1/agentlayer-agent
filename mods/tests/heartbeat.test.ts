@@ -9,7 +9,7 @@ import { clockOf, parseAnswer } from '../heartbeat/contract';
 import { dashboardLink, localZone } from '../heartbeat/runner';
 import type { Answer, Policy, Run } from '../types';
 import { carriesEmail, carriesPrivateName, privateNames } from '../shared/private-names';
-import { AGENT, BAND_PROPS, CODE, HOME, NOW, PLUGIN, USER_HOME, fakeHost, machine, run } from './fake-host';
+import { AGENT, BAND_PROPS, CODE, HOME, NOW, PAGE_DOC, PLUGIN, USER_HOME, fakeHost, machine, run } from './fake-host';
 import type { FakeHost, SeenSent } from './fake-host';
 
 const MINUTE = 60_000;
@@ -1331,8 +1331,8 @@ describe("the runner's bridge to the sidebar page", () => {
     await host.clock.advance(5_000);
     expect(acted(host)).toEqual(['workstations sidebar act messages decide later p-1', `workstations sidebar act open file://${HOME}/projects/x`]);
     expect(host.page.answers).toEqual([
-      { n: 1, ok: true, line: 'ran messages decide later p-1' },
-      { n: 2, ok: true, line: `ran open file://${HOME}/projects/x` }
+      { doc: PAGE_DOC, n: 1, ok: true, line: 'ran messages decide later p-1' },
+      { doc: PAGE_DOC, n: 2, ok: true, line: `ran open file://${HOME}/projects/x` }
     ]);
     await host.clock.advance(MINUTE);
     expect(acted(host), 'a click is taken once').toHaveLength(2);

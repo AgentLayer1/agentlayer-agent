@@ -174,7 +174,10 @@ const ran = (exitCode: number, stdout: string, stderr = ''): { value: ProcessRun
 
 /** The address the home's sidebar page is open at, in the Dock, when a test opens it. */
 export const PAGE_URL = `${pageUrl(HOME)}#host=cmux`;
-const ANSWER = `${PAGE_CALLS.answer({ n: 0, ok: true, line: '' }).split('(')[0]}(`;
+const ANSWER = `${PAGE_CALLS.answer({ doc: '', n: 0, ok: true, line: '' }).split('(')[0]}(`;
+const TAKE = `${PAGE_CALLS.take('').split('(')[0]}(`;
+// The fake page's load id, which its answers must carry.
+export const PAGE_DOC = 'doc-1';
 
 // cmux's tree and its browser, as far as the runner's bridge reads them: a wait with nothing clicked blocks for its
 // whole timeout, as cmux's does.
@@ -207,11 +210,10 @@ const fakeCmux = async (host: FakeMachine, args: string[], clock: MockClock): Pr
     }
     return ran(0, 'OK');
   }
-  if (script === PAGE_CALLS.attach) {
-    return ran(0, 'attached');
-  }
-  if (script === PAGE_CALLS.take) {
-    return ran(0, JSON.stringify(page.clicks.splice(0)));
+  if (script.startsWith(TAKE)) {
+    const asked = JSON.parse(script.slice(TAKE.length, -1));
+    const mine = asked === (page.url ?? PAGE_URL).split(/[?#]/)[0];
+    return ran(0, JSON.stringify(mine ? { doc: PAGE_DOC, click: page.clicks.shift() ?? null } : { doc: null }));
   }
   if (script.startsWith(ANSWER) && script.endsWith(')')) {
     page.answers.push(JSON.parse(script.slice(ANSWER.length, -1)));

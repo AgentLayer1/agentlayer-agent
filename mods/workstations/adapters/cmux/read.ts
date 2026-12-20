@@ -1,6 +1,6 @@
 import { fieldsOf, parseJson, textOf } from '../../../heartbeat/contract';
 import { isUnder } from '../../../manuals/repo';
-import { pageAddress, pageUrl, SIDEBAR_PAGE } from '../../page';
+import { pageAddress, pageUrl, samePage, SIDEBAR_PAGE } from '../../page';
 
 // Pure readers of what the cmux CLI prints: its tree and its workspace list.
 
@@ -23,7 +23,7 @@ export const browsersIn = (tree: unknown): { ref: string; url: string; docked: b
 
 /** The ref of a browser showing `page`, the first one cmux lists; null when none does. */
 export const pageSurface = (tree: unknown, page: string): string | null =>
-  browsersIn(tree).find((browser) => pageAddress(browser.url) === page)?.ref ?? null;
+  browsersIn(tree).find((browser) => samePage(browser.url, page))?.ref ?? null;
 
 export const dockedSidebars = (tree: unknown): { ref: string; url: string }[] =>
   browsersIn(tree).filter((browser) => browser.docked && pageAddress(browser.url).endsWith(`/${SIDEBAR_PAGE}`));
@@ -60,7 +60,7 @@ export const dockMove = (tree: unknown, folder: string | undefined, home: string
     return null;
   }
   const page = pageUrl(home);
-  const other = dockedSidebars(tree).find((browser) => pageAddress(browser.url) !== page);
+  const other = dockedSidebars(tree).find((browser) => !samePage(browser.url, page));
   if (!other) {
     return null;
   }

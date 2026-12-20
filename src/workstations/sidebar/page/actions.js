@@ -32,15 +32,18 @@ const placesFor = (entry, host) => {
 };
 
 // A helper beside the page (in cmux, the home's heartbeat runner) takes the clicks the page can't act on: it waits on
-// pending(), takes the outbox and answers each. While none has attached lately, those clicks are copied instead.
+// pending(), then takes them one at a time and answers each. While none has taken lately, those clicks are copied instead.
 const BRIDGE_FRESH_MS = 45_000;
 // A click left untaken this long is dropped, so a helper that comes back never runs an old Start.
 const BRIDGE_EXPIRES_MS = 30_000;
+const pagePath = (url) => decodeURI(String(url).split(/[?#]/)[0]);
 const agentlayerBridge = (() => {
+  // One id per page load: a surface the picker or a runner moved to another agent's page never settles this one's click.
+  const doc = Math.random().toString(36).slice(2);
   const state = { seenAt: 0, next: 1 };
   const outbox = [];
   const waiting = new Map();
-  const answer = ({ n, ok, line }) => {
+  const settle = (n, ok, line) => {
     waiting.get(n)?.(ok, line);
     waiting.delete(n);
   };
@@ -51,16 +54,20 @@ const agentlayerBridge = (() => {
       outbox.push({ ...item, n, at: Date.now() });
       waiting.set(n, onAnswer);
     },
-    attach: () => { state.seenAt = Date.now(); return 'attached'; },
     pending: () => outbox.length > 0,
-    take: () => {
+    // The helper's check-in: the oldest fresh click, and only for the page it serves, so a helper whose surface now
+    // shows another agent's page takes nothing and isn't counted as here.
+    take: (page) => {
+      if (pagePath(location.href) !== pagePath(page)) { return JSON.stringify({ doc: null }); }
       state.seenAt = Date.now();
-      const taken = outbox.splice(0);
-      const fresh = taken.filter((item) => state.seenAt - item.at < BRIDGE_EXPIRES_MS);
-      taken.filter((item) => !fresh.includes(item)).forEach(({ n }) => answer({ n, ok: false, line: 'Too old to run; click again.' }));
-      return JSON.stringify(fresh.map(({ n, line }) => ({ n, line })));
+      const stale = outbox.filter((item) => state.seenAt - item.at >= BRIDGE_EXPIRES_MS);
+      stale.forEach((item) => { outbox.splice(outbox.indexOf(item), 1); settle(item.n, false, 'Too old to run; click again.'); });
+      const click = outbox.shift();
+      return JSON.stringify({ doc, click: click ? { n: click.n, line: click.line } : null });
     },
-    answer
+    answer: ({ doc: to, n, ok, line }) => {
+      if (to === doc) { settle(n, ok, line); }
+    }
   };
 })();
 window.agentlayerBridge = agentlayerBridge;

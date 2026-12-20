@@ -130,10 +130,9 @@ const pageApi = (() => {
     agentlayerBridge: {
       live: () => boolean;
       send: (item: object, onAnswer: (ok: boolean, line: string) => void) => void;
-      attach: () => string;
       pending: () => boolean;
-      take: () => string;
-      answer: (answer: { n: number; ok: boolean; line: string }) => void;
+      take: (page: string) => string;
+      answer: (answer: { doc: string; n: number; ok: boolean; line: string }) => void;
     };
   };
 })();
@@ -190,32 +189,40 @@ describe('the page’s rules', () => {
     expect(parseLine(`open ${entry.folder}`)).toEqual({ kind: 'open', href: entry.folder });
   });
 
-  test('gives the bridge each click once, answers it, and drops one left too long', () => {
+  test('hands the runner one click per take, only for its own page, and drops one left too long', () => {
     const bridge = pageApi.agentlayerBridge;
+    const page = 'file:///x/dashboard.sidebar.html';
     const answers: string[] = [];
+    const take = (asked: string): { doc: string | null; click?: { n: number; line: string } | null } => JSON.parse(bridge.take(asked));
     expect(bridge.live()).toBe(false);
-    bridge.attach();
-    expect(bridge.live()).toBe(true);
+    expect(take('file:///y/dashboard.sidebar.html'), "another agent's page takes nothing").toEqual({ doc: null });
+    expect(bridge.live(), 'and checks no runner in').toBe(false);
     setSystemTime(new Date('2026-12-20T10:00:00Z'));
     bridge.send({ line: 'messages decide later p-1' }, (ok, line) => answers.push(`${ok}:${line}`));
     setSystemTime(new Date('2026-12-20T10:00:40Z'));
     bridge.send({ line: `open ${entry.folder}` }, (ok, line) => answers.push(`${ok}:${line}`));
+    bridge.send({ line: 'messages decide later p-3' }, (ok, line) => answers.push(`${ok}:${line}`));
     expect(bridge.pending()).toBe(true);
-    const taken: { n: number; line: string }[] = JSON.parse(bridge.take());
-    setSystemTime();
-    expect(taken).toEqual([{ n: 2, line: `open ${entry.folder}` }]);
+    const first = take(page);
+    expect(bridge.live()).toBe(true);
+    expect(first.click).toEqual({ n: 2, line: `open ${entry.folder}` });
     expect(answers).toEqual(['false:Too old to run; click again.']);
+    expect(bridge.pending(), 'the next click waits for its own take').toBe(true);
+    const doc = first.doc ?? '';
+    bridge.answer({ doc: 'another-load', n: 2, ok: true, line: 'meant for another page' });
+    bridge.answer({ doc, n: 2, ok: true, line: 'Opened Ada in Finder.' });
+    bridge.answer({ doc, n: 2, ok: true, line: 'twice' });
+    expect(take(page).click).toEqual({ n: 3, line: 'messages decide later p-3' });
+    setSystemTime();
     expect(bridge.pending()).toBe(false);
-    bridge.answer({ n: 2, ok: true, line: 'Opened Ada in Finder.' });
-    bridge.answer({ n: 2, ok: true, line: 'twice' });
     expect(answers).toEqual(['false:Too old to run; click again.', 'true:Opened Ada in Finder.']);
   });
 
   test('answers every call the runner makes, and asks Take a look as the CLI does', () => {
     const bridge = pageApi.agentlayerBridge;
-    ['attach', 'pending', 'take', 'answer'].forEach((name) => expect(typeof Reflect.get(bridge, name), name).toBe('function'));
-    expect([PAGE_CALLS.attach, PAGE_CALLS.pending, PAGE_CALLS.take, PAGE_CALLS.answer({ n: 1, ok: true, line: '' })].map((call) => call.split('(')[0]))
-      .toEqual(['agentlayerBridge.attach', 'agentlayerBridge.pending', 'agentlayerBridge.take', 'agentlayerBridge.answer']);
+    ['pending', 'take', 'answer'].forEach((name) => expect(typeof Reflect.get(bridge, name), name).toBe('function'));
+    expect([PAGE_CALLS.pending, PAGE_CALLS.take('file:///x'), PAGE_CALLS.answer({ doc: 'd', n: 1, ok: true, line: '' })].map((call) => call.split('(')[0]))
+      .toEqual(['agentlayerBridge.pending', 'agentlayerBridge.take', 'agentlayerBridge.answer']);
     expect({ ...pageApi.LOOK_QUESTION }).toEqual({ ...LOOK });
   });
 

@@ -3,7 +3,7 @@ import type { EngineInterface, HookStream, ProcessSpawnChunk, ProcessSpawnResult
 import { fieldsOf, parseJson, textOf } from '../../../heartbeat/contract';
 import { errorText } from '../../../shared/cli';
 import { runCli } from '../../../shared/run-cli';
-import { PAGE_CALLS, pageUrl, parseClicks, type PageClick } from '../../page';
+import { PAGE_CALLS, pageUrl, parseTake, type PageClick } from '../../page';
 import { CMUX_BIN, cmux } from './cli';
 import { activeFolder, activeWindow, dockMove, pageSurface, selectedFolder } from './read';
 
@@ -26,26 +26,26 @@ async function runClick($: EngineInterface, click: PageClick): Promise<{ ok: boo
   }
 }
 
+// Each pass checks in with a take, which hands over one click and only on this home's page; with none, it waits for one.
 async function passThenDelayMs($: EngineInterface): Promise<number> {
   const [root, tree] = await Promise.all([$.session.root(), cmux($, ['--json', 'tree', '--all'])]);
-  const ref = tree === null ? null : pageSurface(parseJson(tree), pageUrl(root));
-  if (!ref || (await browser($, ref, ['eval', PAGE_CALLS.attach])) === null) {
+  const page = pageUrl(root);
+  const ref = tree === null ? null : pageSurface(parseJson(tree), page);
+  const taken = ref ? parseTake((await browser($, ref, ['eval', PAGE_CALLS.take(page)])) ?? '') : null;
+  if (!ref || !taken) {
     return BRIDGE_LOOK_MS;
+  }
+  if (taken.click) {
+    const result = await runClick($, taken.click);
+    await browser($, ref, ['eval', PAGE_CALLS.answer({ doc: taken.doc, n: taken.click.n, ...result })]);
+    return 0;
   }
   const started = await $.clock.now();
   const wait = ['wait', '--function', PAGE_CALLS.pending, '--timeout-ms', String(BRIDGE_WAIT_MS)];
   if ((await browser($, ref, wait, BRIDGE_WAIT_MS + 5_000)) === null) {
-    // A wait that ends long before its timeout was refused, not idle: look again later rather than at once.
+    // A wait that ends long before its timeout was refused, not idle: take again later rather than at once.
     return (await $.clock.now()) - started < BRIDGE_WAIT_MS / 2 ? BRIDGE_LOOK_MS : 0;
   }
-  const clicks = parseClicks((await browser($, ref, ['eval', PAGE_CALLS.take])) ?? '');
-  await clicks.reduce(
-    (done, click) =>
-      done.then(async () => {
-        await browser($, ref, ['eval', PAGE_CALLS.answer({ n: click.n, ...(await runClick($, click)) })]);
-      }),
-    Promise.resolve()
-  );
   return 0;
 }
 
@@ -87,7 +87,7 @@ async function followSelections($: EngineInterface, mine: number): Promise<void>
 
 /** Runs the sidebar page's buttons from this runner tab in cmux; `stopBridge` or a later start ends it. */
 export async function startBridge($: EngineInterface): Promise<void> {
-  generation += 1;
+  stopBridge();
   const mine = generation;
   const pass = async (): Promise<void> => {
     if (mine !== generation) {

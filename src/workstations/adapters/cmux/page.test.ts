@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { pathToFileURL } from 'node:url';
 import { activeFolder, activeWorkspace, activeWindow, browsersIn, dockMove, pageSurface, selectedFolder } from '../../../../mods/workstations/adapters/cmux/read';
-import { pageUrl, parseClicks } from '../../../../mods/workstations/page';
+import { pageUrl, parseTake, samePage } from '../../../../mods/workstations/page';
 
 const ADA = '/Users/ada/Agents/Ada';
 const PAGE = pageUrl(ADA);
@@ -63,9 +63,17 @@ test("at start, the folder is the workspace the operator is in, by the tree's ac
   expect(activeFolder({ active: {} }, listed), 'no active workspace, no folder').toBeUndefined();
 });
 
-test('takes only well-formed clicks from the outbox', () => {
-  expect(parseClicks('[{"n":1,"line":"messages decide later p-1"},{"n":2,"open":"file:///x/"},{"n":"3","line":"x"},{"line":"y"},5]')).toEqual([
-    { n: 1, line: 'messages decide later p-1' }
-  ]);
-  expect(parseClicks('OK')).toEqual([]);
+test("reads a take: the page load's id and its click, or nothing when the page wasn't the one asked for", () => {
+  expect(parseTake('{"doc":"d1","click":{"n":1,"line":"messages decide later p-1"}}')).toEqual({ doc: 'd1', click: { n: 1, line: 'messages decide later p-1' } });
+  expect(parseTake('{"doc":"d1","click":null}')).toEqual({ doc: 'd1', click: null });
+  expect(parseTake('{"doc":"d1","click":{"n":"1","line":"x"}}')).toEqual({ doc: 'd1', click: null });
+  expect(parseTake('{"doc":null}')).toBeNull();
+  expect(parseTake('OK')).toBeNull();
+});
+
+test('one page whichever encoder spelled its address, and never another', () => {
+  expect(samePage('file:///Users/ada/A~B/dashboard.sidebar.html#jobs', 'file:///Users/ada/A%7EB/dashboard.sidebar.html')).toBe(true);
+  expect(samePage('file:///Users/ada/My%20Agents/dashboard.sidebar.html?host=cmux', pageUrl('/Users/ada/My Agents'))).toBe(true);
+  expect(samePage(pageUrl('/Users/ada/Agents/Nova'), PAGE)).toBe(false);
+  expect(samePage('file:///bad%E0%A4%A/dashboard.sidebar.html', 'file:///bad%E0%A4%A/dashboard.sidebar.html'), 'a malformed escape still compares').toBe(true);
 });
