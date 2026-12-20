@@ -1,7 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { env } from '@/shared/env';
 import { isRecord } from '@/shared/json-block';
 import { pluginName } from '@/shared/naming';
@@ -27,8 +26,6 @@ export const rosterPath = (): string =>
 
 /** The roster under a state folder, for a plugin of that name. */
 export const rosterIn = (stateRoot: string, plugin: string): string => join(stateRoot, plugin, 'sidebar', 'agents.js');
-
-export const rosterUrl = (): string => pathToFileURL(rosterPath()).href;
 
 const isAgent = (value: unknown): value is RosterAgent =>
   isRecord(value) && ['name', 'emoji', 'home', 'page'].every((key) => typeof value[key] === 'string');

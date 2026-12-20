@@ -27,11 +27,11 @@ describe('the sidebar page', () => {
     expect(page.match(/<\/script>/g)?.length).toBe(8);
   });
 
-  test('carries the home’s places, relative to the home, and the machine’s roster', () => {
+  test('loads only files under the home, relative to it, since a browser may read nothing outside the page’s folder', () => {
     const page = sidebarPageFor(FOLDERS.HOME);
     expect(page).toContain('<meta name="agentlayer:feed" content=".state/cache/sidebar/">');
     expect(page).toContain('<meta name="agentlayer:heartbeat" content=".state/cache/heartbeat.js">');
-    expect(page).toMatch(/<meta name="agentlayer:roster" content="file:\/\/[^"]+\/sidebar\/agents\.js">/);
+    expect(page).not.toMatch(/content="file:\/\//);
     expect(page).toMatch(/<meta name="agentlayer:version" content="\d+\.\d+\.\d+[^"]*">/);
   });
 
@@ -59,6 +59,7 @@ describe('the sidebar feed', () => {
       expect(data.startsWith('agentPanel.apply({')).toBe(true);
       const plain = readFileSync(join(dir, 'data.json'), 'utf8');
       expect(JSON.parse(plain).places).toEqual(places);
+      expect(JSON.parse(plain).agents, "the machine's agents travel in the home's data, for the picker").toEqual(readRoster());
       expect(data).toBe(`agentPanel.apply(${plain.trimEnd()});\n`);
       expect(statSync(join(dir, 'data.json')).mode & 0o777).toBe(0o600);
       expect(readFileSync(join(dir, 'rev.js'), 'utf8')).toMatch(/^agentPanel\.rev\("[\da-f]{16}"\);\n$/);
@@ -129,7 +130,8 @@ const pageApi = (() => {
     goalActions: (data: object, horizon: string, goal: object) => object[];
     agentlayerBridge: {
       live: () => boolean;
-      send: (item: object, onAnswer: (ok: boolean, line: string) => void) => void;
+      send: (item: object, onAnswer: (ok: boolean, line: string) => void, fallback?: () => void) => void;
+      abandon: () => void;
       pending: () => boolean;
       take: (page: string) => string;
       answer: (answer: { doc: string; n: number; ok: boolean; line: string }) => void;
@@ -216,6 +218,21 @@ describe('the page’s rules', () => {
     setSystemTime();
     expect(bridge.pending()).toBe(false);
     expect(answers).toEqual(['false:Too old to run; click again.', 'true:Opened Ada in Finder.']);
+  });
+
+  test('a helper that goes before taking its clicks leaves them to fall back, and stops counting as here', () => {
+    const bridge = pageApi.agentlayerBridge;
+    const page = 'file:///x/dashboard.sidebar.html';
+    const fell: string[] = [];
+    const answers: string[] = [];
+    JSON.parse(bridge.take(page));
+    expect(bridge.live()).toBe(true);
+    bridge.send({ line: 'messages decide later p-9' }, (ok, line) => answers.push(`${ok}:${line}`), () => fell.push('p-9'));
+    bridge.abandon();
+    expect(fell).toEqual(['p-9']);
+    expect(answers, 'no answer ever comes for it').toEqual([]);
+    expect(bridge.pending()).toBe(false);
+    expect(bridge.live()).toBe(false);
   });
 
   test('answers every call the runner makes, and asks Take a look as the CLI does', () => {

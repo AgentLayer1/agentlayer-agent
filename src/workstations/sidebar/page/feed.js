@@ -4,7 +4,6 @@
 const metaOf = (name) => document.querySelector(`meta[name="agentlayer:${name}"]`)?.content || '';
 const FEED = metaOf('feed') || 'data/';
 const HEARTBEAT = metaOf('heartbeat');
-const ROSTER = metaOf('roster');
 
 // A page opened from disk can't fetch() its data, but it can load a script: each of these files is a script that
 // calls back into window.agentPanel (or, for the heartbeat, sets a global). A host that pushes data itself can call
@@ -17,7 +16,7 @@ const loadScript = (src, onload, onerror) => {
   document.head.append(script);
 };
 
-const watchFeed = (mount, { onEntry, onRoster, onHeartbeat }) => {
+const watchFeed = (mount, { onEntry, onHeartbeat }) => {
   let revision;
   let current;
   const load = (name) => loadScript(FEED + name, null, () => {
@@ -35,22 +34,18 @@ const watchFeed = (mount, { onEntry, onRoster, onHeartbeat }) => {
       current = entry;
       delete mount.dataset.error;
       onEntry(entry, first);
-    },
-    roster: (agents) => onRoster(Array.isArray(agents) ? agents : [])
+    }
   };
-  const poll = () => { if (!document.hidden) { load('rev.js'); } };
-  const beat = () => {
-    if (HEARTBEAT && !document.hidden) { loadScript(HEARTBEAT, () => onHeartbeat(window.agentlayerHeartbeat || null)); }
+  // The heartbeat is read as often as the data, so a stopped one shows, and its buttons copy, within a second.
+  const poll = () => {
+    if (document.hidden) { return; }
+    load('rev.js');
+    if (HEARTBEAT) { loadScript(HEARTBEAT, () => onHeartbeat(window.agentlayerHeartbeat || null)); }
   };
-  const roster = () => { if (ROSTER && !document.hidden) { loadScript(ROSTER); } };
   setInterval(poll, 1000);
-  setInterval(beat, 30_000);
   setInterval(() => {
-    roster();
     if (current && !document.hidden) { onEntry(current, false); }
   }, 60_000);
-  document.addEventListener('visibilitychange', () => { poll(); beat(); });
+  document.addEventListener('visibilitychange', poll);
   poll();
-  beat();
-  roster();
 };

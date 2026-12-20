@@ -49,10 +49,16 @@ const agentlayerBridge = (() => {
   };
   return {
     live: () => Date.now() - state.seenAt < BRIDGE_FRESH_MS,
-    send: (item, onAnswer) => {
+    // `fallback` runs instead when the helper goes before it takes the click.
+    send: (item, onAnswer, fallback) => {
       const n = state.next++;
-      outbox.push({ ...item, n, at: Date.now() });
+      outbox.push({ ...item, n, at: Date.now(), fallback });
       waiting.set(n, onAnswer);
+    },
+    // The helper is gone: it no longer counts as here, and every click it never took falls back.
+    abandon: () => {
+      state.seenAt = 0;
+      outbox.splice(0).forEach((item) => { waiting.delete(item.n); item.fallback?.(); });
     },
     pending: () => outbox.length > 0,
     // The helper's check-in: the oldest fresh click, and only for the page it serves, so a helper whose surface now
@@ -173,7 +179,7 @@ const sidebarActions = (getEntry, runnerLive) => {
     const options = readLocation();
     const route = routeAction(action, entry, options, navigator.platform);
     if (route.bridge && agentlayerBridge.live() && runnerLive()) {
-      agentlayerBridge.send({ line: route.bridge }, progress(route.kind === 'run' ? route.label : 'Folder'));
+      agentlayerBridge.send({ line: route.bridge }, progress(route.kind === 'run' ? route.label : 'Folder'), () => copy(route));
       return;
     }
     if (route.kind === 'run' || route.kind === 'copy') { return copy(route); }

@@ -8,7 +8,7 @@ import { pluginVersion } from '@/shared/naming';
 import { writeFileAtomic } from '@/shared/utils';
 import type { Work } from '@/work/model';
 import { buildSidebarPage } from './build';
-import { joinRoster, rosterUrl } from './roster';
+import { joinRoster } from './roster';
 
 const fromHome = (home: string, path: string): string => relative(home, path).split(sep).join('/');
 
@@ -18,7 +18,6 @@ export const sidebarPageFor = (home: string, page: string = buildSidebarPage()):
   const values: Record<string, string> = {
     feed: `${fromHome(home, FOLDERS.SIDEBAR_FEED)}/`,
     heartbeat: fromHome(home, FILES.HEARTBEAT_VIEW_JS),
-    roster: rosterUrl(),
     version: pluginVersion()
   };
   return page.replace(/<meta name="agentlayer:(\w+)" content="[^"]*">/g, (tag, name: string) =>

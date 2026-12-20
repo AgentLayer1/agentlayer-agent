@@ -287,21 +287,14 @@ window.addEventListener('hashchange', () => render(true));
 watchFeed(desk, {
   onEntry: (next, first) => {
     entry = next;
+    agents = Array.isArray(next.agents) ? next.agents : [];
     render(first);
-  },
-  onRoster: (list) => {
-    const changed = JSON.stringify(list) !== JSON.stringify(agents);
-    agents = list;
-    const other = namedElsewhere();
-    if (other) {
-      location.assign(agentPageHref(other.page, readLocation().view));
-      return;
-    }
-    if (entry && changed) { render(false); }
   },
   onHeartbeat: (view) => {
     const changed = JSON.stringify(view) !== JSON.stringify(heartbeat);
     heartbeat = view;
+    // Clicks still waiting for a runner that just stopped are copied instead, rather than left spinning.
+    if (view && healthOf(view, Date.now()) !== 'live') { agentlayerBridge.abandon(); }
     if (entry && changed) { render(false); }
   }
 });
