@@ -110,7 +110,7 @@ Groups:
   responsibility                    Ongoing jobs the heartbeat runs: list, status, next, run, pause, resume, retire, clear
   prune                             Delete memory/YYYY-MM-DD*.md older than 14 days
   links                             Rewrite bare task IDs + shorthand into [[wikilinks]]
-  dashboard                         Rebuild the Agent OS dashboard at <HOME>/dashboard.html + projects/TASKS.md (open in any browser)
+  dashboard                         Rebuild the Agent OS dashboard at <HOME>/dashboard.html + projects/TASKS.md, and the sidebar page beside it, dashboard.sidebar.html (open either in any browser)
   worktree                          Create a sibling git worktree of <repoPath> and bootstrap it (copy locals → install → build); \`worktree remove\` tears one down safely
   seed                              One-shot agent handoff: scan what this home could seed a teammate with, export a reviewed selection as a zip bundle, import a bundle into a fresh home
   database                          Query/inspect/fork local Postgres via AGENT_DB_<NAME> connections (real terminal — outside the Bash sandbox)

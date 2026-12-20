@@ -9,6 +9,7 @@ import { macAlert, macNotesAdapter } from '@/desktop/notify';
 import type { NoteAdapter } from '@/notes/adapter';
 import type { AlertAdapter } from '@/responsibilities/alerts';
 import { reportAdapter } from '@/reports/notes';
+import { redrawSidebarFeed } from '@/sidebar/feed';
 import type { SessionLauncher } from '@/sessions/launch';
 import { agentDisplayName } from '@/shared/agent-name';
 import { log } from '@/shared/log';
@@ -28,7 +29,7 @@ export const NOTE_ADAPTERS: readonly NoteAdapter[] = [reportAdapter, cmuxNotesAd
  */
 export const ALERT_ADAPTERS: readonly AlertAdapter[] = [cmuxAlert, macAlert];
 
-const SURFACES: readonly ((home: string) => void)[] = [redrawSidebar];
+const SURFACES: readonly ((home: string) => void)[] = [redrawSidebar, redrawSidebarFeed];
 
 /**
  * Redraws every surface that shows the home, after a proposal, a note or the heartbeat changed.

@@ -6,6 +6,8 @@
  */
 import type { RefreshResult } from '@/cmux/lifecycle';
 import { FILES, FOLDERS } from '@/config';
+import { redrawSidebarFeed } from '@/sidebar/feed';
+import { writeSidebarPage } from '@/sidebar/page';
 import { writeFileAtomic } from '@/shared/utils';
 import { writeDashboard, type DashboardCounts } from '@/tasks/dashboard';
 import { buildWork, readTasks } from '@/work/build';
@@ -25,6 +27,8 @@ const writeNow = async (): Promise<Written> => {
   const snapshot = await collectStatus(work);
   const html = renderDashboardHtml(snapshot);
   writeFileAtomic(FILES.DASHBOARD, html);
+  writeSidebarPage(FOLDERS.HOME, work);
+  redrawSidebarFeed(FOLDERS.HOME, work);
   // The cmux pack is optional, so the dashboard loads it only when it reaches for it.
   const { refreshSidebarQuietly } = await import('@/cmux/lifecycle');
   const sidebar = refreshSidebarQuietly(FOLDERS.HOME, work);

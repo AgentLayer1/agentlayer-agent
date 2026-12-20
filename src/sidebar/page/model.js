@@ -1,0 +1,241 @@
+'use strict';
+
+const DAY_MS = 86_400_000;
+
+// Each lane's standing and word, as the plugin's mods/shared/lanes.ts has them (STANDING_OF, LANE_DETAIL).
+const LANE = {
+  'needs-you': { standing: 'needs', word: 'Needs you' },
+  error: { standing: 'needs', word: 'Failed' },
+  invalid: { standing: 'needs', word: 'File won’t load' },
+  waiting: { standing: 'on', word: 'Waiting' },
+  running: { standing: 'on', word: 'Running' },
+  active: { standing: 'on', word: 'On' },
+  pilot: { standing: 'on', word: 'Pilot' },
+  proposed: { standing: 'off', word: 'Available' },
+  paused: { standing: 'off', word: 'Paused' },
+  retired: { standing: 'off', word: 'Retired' }
+};
+const laneOf = (job) => LANE[job.group] || LANE.proposed;
+const LOOK_QUESTION = {
+  'needs-you': ' what does it need from me?',
+  error: ' why did its last run fail?',
+  waiting: ' what is it waiting on, and is it me?'
+};
+const HEALTH = {
+  live: { word: 'Live', c: 'mint' },
+  'no-runner': { word: 'No runner', c: 'orange' },
+  stopped: { word: 'Stopped', c: 'red' },
+  off: { word: 'Off', c: 'grey' }
+};
+// The heartbeat's health as mods/heartbeat/contract.ts healthOf reads it, with its TICK_STALE_MS.
+const TICK_STALE_MS = 7 * 60_000;
+const healthOf = (view, now) => {
+  if (!view?.tickedAt || view.offAt) return 'off';
+  if (!(now - Date.parse(view.tickedAt) <= TICK_STALE_MS)) return 'stopped';
+  return view.runner?.live === true ? 'live' : 'no-runner';
+};
+const SOON_DAYS = 7;
+const HORIZONS = [
+  { horizon: 'day', title: 'Today' },
+  { horizon: 'week', title: 'This week' },
+  { horizon: 'month', title: 'This month' },
+  { horizon: 'year', title: 'This year' }
+];
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ISO_DATE = new Intl.DateTimeFormat('en-CA');
+const isoOf = (ms) => ISO_DATE.format(ms);
+const todayIso = () => isoOf(Date.now());
+const parseIso = (iso) => iso.split('-').map((part) => parseInt(part, 10));
+const pad = (n) => String(n).padStart(2, '0');
+
+const daysUntil = (iso) => {
+  if (!iso) return null;
+  const [y, m, d] = parseIso(iso);
+  const [ty, tm, td] = parseIso(todayIso());
+  const days = Math.round((Date.UTC(y, m - 1, d) - Date.UTC(ty, tm - 1, td)) / DAY_MS);
+  return Number.isNaN(days) ? null : days;
+};
+const shortDate = (iso) => {
+  const [, m, d] = parseIso(iso);
+  return `${d} ${MONTHS[m - 1]}`;
+};
+const dayWord = (iso) => {
+  const days = daysUntil(iso);
+  if (days === 0) return 'Today';
+  if (days === -1) return 'Yesterday';
+  if (days === 1) return 'Tomorrow';
+  const [y, m, d] = parseIso(iso);
+  return `${DAYS[new Date(y, m - 1, d).getDay()]} ${shortDate(iso)}${y === new Date().getFullYear() ? '' : ' ' + y}`;
+};
+const clock = (ms) => {
+  const d = new Date(ms);
+  return `${d.getHours() % 12 || 12}:${pad(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+};
+const when = (iso) => {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return '';
+  return isoOf(ms) === todayIso() ? clock(ms) : dayWord(isoOf(ms));
+};
+const ago = (iso) => {
+  const diff = Date.now() - Date.parse(iso);
+  if (Number.isNaN(diff)) return '';
+  if (diff < 60_000) return 'just now';
+  if (diff < 3_600_000) return `${Math.round(diff / 60_000)}m ago`;
+  if (diff < DAY_MS) return `${Math.round(diff / 3_600_000)}h ago`;
+  return when(iso);
+};
+const until = (iso) => {
+  const diff = Date.parse(iso) - Date.now();
+  if (Number.isNaN(diff)) return '';
+  if (diff <= 0) return 'overdue';
+  if (diff < 3_600_000) return `in ${Math.max(1, Math.round(diff / 60_000))}m`;
+  return when(iso);
+};
+// A due date in the cmux sidebar's words and tone (src/cmux/sidebar/due.ts, src/work/due.ts).
+const dueWord = (due) => {
+  const days = daysUntil(due);
+  if (days === null) return null;
+  const text = days < 0 ? `overdue ${-days}d` : days === 0 ? 'due today' : days === 1 ? 'due tomorrow' : `due in ${days}d`;
+  return { days, text, c: days < 0 ? 'red' : days <= SOON_DAYS ? 'orange' : 'grey' };
+};
+
+const isShown = (laterUntil) => !laterUntil || Date.parse(laterUntil) <= Date.now();
+const titleCase = (slug) => slug.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+const fileHref = (path) => 'file://' + encodeURI(path);
+const targetHref = (target) => (target.kind === 'page' ? target.url : fileHref(target.path));
+const shellQuote = (text) => `'${String(text).replace(/'/g, `'\\''`)}'`;
+const pctDone = ({ active, open, blocked, done }) => {
+  const total = active + open + blocked + done;
+  return total ? Math.round((done / total) * 100) : 0;
+};
+const matcher = (query) => {
+  const needle = query.toLowerCase();
+  return (...texts) => !needle || texts.join(' ').toLowerCase().includes(needle);
+};
+
+// The same CLI lines the cmux console runs and the same prompts its session buttons open (src/cmux/sidebar).
+// Every value from the data is quoted: the operator pastes these into a shell.
+const commandsFor = (entry) => {
+  const session = (slash) => `( cd ${shellQuote(entry.home)} && ${entry.launcher} ${shellQuote(slash)} )`;
+  const about = (job, ask) => session(`/${entry.plugin}:responsibilities About the ${job.name} responsibility:${ask}`);
+  return {
+    decide: (choice, id) => `${entry.cli} messages decide ${choice} ${shellQuote(id)}`,
+    job: (verb, name) => `${entry.cli} responsibility ${verb} ${shellQuote(name)} --exact`,
+    look: (job) => about(job, LOOK_QUESTION[job.group]),
+    turnOn: (job) => about(job, ' turn it on.'),
+    discuss: (ref) => session(`/${entry.plugin}:discuss ${ref}`)
+  };
+};
+const run = (verb, id, label, line, main = false) => ({ verb, id, label, line, main });
+const link = (label, href, main = false) => ({ verb: 'open', id: href, label, href, main });
+
+const messageActions = (data, item) => [
+  run('start', item.id, 'Start', data.commands.decide('start', item.id), true),
+  run('later', item.id, 'Later', data.commands.decide('later', item.id)),
+  run('dismiss', item.id, 'Dismiss', data.commands.decide('dismiss', item.id))
+];
+const jobActions = (data, job) => {
+  const { commands } = data;
+  const look = Boolean(LOOK_QUESTION[job.group]);
+  const canRun = !(job.isHeartbeatJob || job.isPaused || job.group === 'running' || job.group === 'proposed');
+  const pause = job.isPaused ? 'resume' : 'pause';
+  return [
+    look ? run('look', job.name, 'Take a look', commands.look(job), true) : null,
+    job.group === 'proposed' ? run('turn-on', job.name, 'Turn on', commands.turnOn(job), true) : null,
+    canRun ? run('run', job.name, 'Run now', commands.job('run', job.name), !look) : null,
+    job.group === 'proposed'
+      ? null
+      : job.group === 'error'
+        ? run('clear', job.name, 'Clear', commands.job('clear', job.name))
+        : run(pause, job.name, job.isPaused ? 'Resume' : 'Pause', commands.job(pause, job.name), job.isPaused),
+    job.file ? link('Open file', fileHref(job.file)) : null
+  ].filter(Boolean);
+};
+const taskActions = (data, task) => [
+  link('Open task', fileHref(task.path), true),
+  run('discuss', task.id, 'Discuss', data.commands.discuss(`task:${task.id}`))
+];
+const goalActions = (data, horizon, goal) => {
+  const ref = `goal:${horizon}:${goal.number}`;
+  return [run('discuss', ref, 'Discuss', data.commands.discuss(ref), true)];
+};
+const projectActions = (project) => [
+  project.roadmap ? link('Roadmap', project.roadmap, true) : null,
+  project.dashboard ? link('Dashboard', project.dashboard) : null,
+  project.folder ? link('Folder', project.folder) : null
+].filter(Boolean);
+
+// Who made a message: the word it is tagged with and its icon.
+const makerOf = (message) => {
+  if (message.kind === 'note') return { key: 'note', icon: 'note' };
+  const job = message.item.responsibility;
+  if (!job) return { key: 'proposal', icon: 'sparkles' };
+  if (job === 'tasks') return { key: 'tasks', icon: 'checklist' };
+  return { key: job, icon: 'cycle' };
+};
+
+const dataOf = (entry) => {
+  const jobs = entry.responsibilities || [];
+  const messages = [
+    ...(entry.proposals || []).map((item) => ({ kind: 'proposal', item })),
+    ...(entry.notes || []).map((item) => ({ kind: 'note', item }))
+  ]
+    .map((message) => ({ ...message, maker: makerOf(message) }))
+    .sort((a, b) => Date.parse(b.item.at) - Date.parse(a.item.at));
+  const tasksByProject = new Map();
+  entry.tasks.forEach((task) => tasksByProject.set(task.project, [...(tasksByProject.get(task.project) || []), task]));
+  return {
+    entry,
+    commands: commandsFor(entry),
+    messages,
+    tasksByProject,
+    categoryOf: (name) => jobs.find((job) => job.name === name)?.category || ''
+  };
+};
+
+// The heartbeat as its own view file says now, when the page has it; else as the feed last said.
+const homeOf = (data, view) => {
+  const hb = data.entry.heartbeatState;
+  const health = view ? healthOf(view, Date.now()) : hb.health;
+  return {
+    health,
+    look: HEALTH[health] || HEALTH.off,
+    beatAt: view?.runner?.beatAt || hb.beatAt || '',
+    next: ((view || hb).next || [])[0] || null
+  };
+};
+
+const inboxOf = (data) => ({
+  shown: data.messages.filter((m) => isShown(m.item.laterUntil)),
+  later: data.messages.filter((m) => !isShown(m.item.laterUntil))
+});
+
+const jobsOf = (data) => {
+  const list = data.entry.responsibilities || [];
+  const byNext = (a, b) => (Date.parse(a.nextDueAt || '') || Infinity) - (Date.parse(b.nextDueAt || '') || Infinity);
+  const standing = (name) => list.filter((job) => laneOf(job).standing === name);
+  return { needs: standing('needs'), on: standing('on').sort(byNext), off: standing('off') };
+};
+
+const dueCountsOf = (entry) => {
+  const days = entry.tasks.map((task) => daysUntil(task.due)).filter((n) => n !== null);
+  return { overdue: days.filter((n) => n < 0).length, week: days.filter((n) => n >= 0 && n <= SOON_DAYS).length };
+};
+
+const goalsOf = (data) => {
+  const { theme, blocks } = data.entry.goals;
+  const weekday = (new Date().getDay() + 6) % 7;
+  return {
+    theme,
+    horizons: HORIZONS.map((horizon) => {
+      const block = blocks.find((b) => b.horizon === horizon.horizon);
+      const days = block?.date ? daysUntil(block.date) : null;
+      const pastDay = horizon.horizon === 'day' && days !== 0;
+      const goals = pastDay ? [] : block?.goals || [];
+      const staleWeek = horizon.horizon === 'week' && days !== null && days < -weekday;
+      return { ...horizon, goals, note: staleWeek && goals.length ? `Set for the week of ${shortDate(block.date)}` : block?.caption || '' };
+    })
+  };
+};

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="agentlayer:feed" content="data/">
+<meta name="agentlayer:heartbeat" content="">
+<meta name="agentlayer:roster" content="">
+<meta name="agentlayer:version" content="">
+<title>Sidebar</title>
+<link rel="stylesheet" href="sidebar.css">
+</head>
+<body class="center">
+<div class="app">
+  <header id="center-header">
+    <div id="bar"></div>
+    <label id="find" class="search" hidden><input type="search" aria-label="Search everything" placeholder="Search everything" autocomplete="off" spellcheck="false"></label>
+  </header>
+  <main id="desk" tabindex="-1"></main>
+  <footer id="shortcuts"></footer>
+</div>
+<div class="toast" id="toast" role="status"></div>
+<!-- Classic scripts sharing one global scope, in this order: a page opened from disk can't load ES modules. -->
+<script src="icons.js"></script>
+<script src="model.js"></script>
+<script src="view.js"></script>
+<script src="actions.js"></script>
+<script src="items.js"></script>
+<script src="feed.js"></script>
+<script src="desk.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

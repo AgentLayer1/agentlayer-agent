@@ -47,6 +47,8 @@ process.env.GIT_CONFIG_GLOBAL = gitConfig;
 process.env.GIT_CONFIG_NOSYSTEM = '1';
 // No test reaches a remote: git refuses every transport but a local path, so a check that asks GitHub fails at once.
 process.env.GIT_ALLOW_PROTOCOL = 'file';
+// The per-user state folder too, so no dashboard rebuild in a test writes the machine's real sidebar roster.
+process.env.AGENT_STATE_HOME = resolve(machine, 'state');
 
 // An in-memory stand-in for the system secret store, so no suite reads or writes the operator's Keychain or Credential
 // Manager. A suite that wants a store to fail replaces a method and puts it back.

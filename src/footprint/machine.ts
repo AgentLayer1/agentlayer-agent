@@ -78,6 +78,7 @@ const history = (machine: Machine): FootprintItem[] => {
     ];
   });
   const orphans = listDirs(root)
+    .filter((name) => name !== SIDEBAR_STATE)
     .map((name) => join(root, name))
     .filter((folder) => !kept.some((path) => samePath(resolvedPath(path), resolvedPath(folder), dirs.platform)))
     .map((folder): FootprintItem => {
@@ -363,10 +364,28 @@ const folders = (machine: Machine): FootprintItem[] =>
     removal: { kind: 'folder', commands: [deleteCommand(home, machine.dirs.platform)] }
   }));
 
+// The web sidebar's roster shares the plugin's state folder with the histories, so the history scan passes over it.
+const SIDEBAR_STATE = 'sidebar';
+
+const webSidebar = (machine: Machine): FootprintItem[] => {
+  const { dirs, plugin } = machine;
+  const folder = join(dirs.state, plugin, SIDEBAR_STATE);
+  return when(existsSync(folder), {
+    id: 'web-sidebar-roster',
+    group: GROUPS.SHARED,
+    area: 'Sidebar',
+    title: 'The list of agents the sidebar can switch between',
+    why: 'Each agent adds itself when its sidebar page is written, so every agent’s sidebar can go to the others. Each page and its data live in the agent’s own folder.',
+    path: folder,
+    removal: { kind: 'command', commands: [deleteCommand(folder, dirs.platform)] }
+  });
+};
+
 /** Everything outside the host CLIs, each agent's folder last so it is the last of that agent's items. */
 export const machineItems = (machine: Machine): FootprintItem[] => [
   ...history(machine),
   ...sidebar(machine),
+  ...webSidebar(machine),
   ...xcode(machine),
   ...pluginItems(machine),
   ...cmuxSettings(machine),
