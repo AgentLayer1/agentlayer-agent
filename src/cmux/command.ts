@@ -6,7 +6,7 @@ import { readHomeState } from '@/sidebar/entry';
 import { homeEntry } from './entry';
 import { defaultTarget, installSidebar, refreshSidebar, removeSidebar } from './lifecycle';
 
-const USAGE = `Usage: ${CLI_COMMAND} cmux sidebar <install|refresh|remove> | cmux console | cmux act <line> | cmux bridge`;
+const USAGE = `Usage: ${CLI_COMMAND} cmux sidebar <install|refresh|remove> | cmux console | cmux act <line>`;
 const INSTALL = `${CLI_COMMAND} cmux sidebar install`;
 const NOT_INSTALLED = `The AgentLayer sidebar isn’t installed. Add this home from a terminal inside cmux with: ${INSTALL}`;
 
@@ -38,10 +38,6 @@ export const runCmuxCommand = async (command: string | undefined, args: string[]
     // Always 0: the result says how it went, so the runner that asked reads it rather than an error.
     console.log(JSON.stringify(await act(args.join(' '))));
     return 0;
-  }
-  if (command === 'bridge') {
-    const { runBridge } = await import('./bridge');
-    return runBridge();
   }
   const target = defaultTarget();
   if (command !== 'sidebar') {

@@ -224,8 +224,6 @@ Sidebar commands for cmux (this CLI's, not the cmux app's own; run them from a t
   cmux console [--run=<line>]       Where the sidebar's buttons run, so a tap never lands in a chat; it closes itself after three idle seconds
   cmux act <line>                   Run one click from dashboard.sidebar.html in this home and print how it went as JSON: a console line
                                     (a session-opening one opens in the workspace you're in), or open <file-url> for a folder in Finder
-  cmux bridge                       Run the buttons of dashboard.sidebar.html while it's open in a cmux browser (Start, Later, Dismiss, the
-                                    jobs' buttons, Folder in Finder), with the console's rules; runs until stopped, in a Dock terminal say
   cmux settings --file=<ghostty|cmux> [--launcher=<claude|agent>] [--host=<codex,antigravity>] [--json]
                                     Compare a Mac's Ghostty or cmux settings with the recommended ones (read-only;
                                     prints what to paste and the command to run; without --json, exit 3 unless the file is complete);

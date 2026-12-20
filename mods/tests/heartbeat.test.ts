@@ -1312,3 +1312,82 @@ describe('the runner boundary', () => {
     expect(host.ticks).toHaveLength(2);
   });
 });
+
+describe("the runner's bridge to the sidebar page", () => {
+  const MINUTE = 60_000;
+  const start = async ($: Engine, host: FakeHost): Promise<void> => {
+    await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true });
+    await host.clock.advance(0);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+  };
+  const acted = (host: FakeHost) => host.argv.map((argv) => argv.slice(2).join(' ')).filter((args) => args.startsWith('cmux act '));
+
+  test("runs each click on the home's page once, through the CLI, and answers it on the page", async ($, on) => {
+    const host = fakeHost(on, machine());
+    host.page = { clicks: [{ n: 1, line: 'messages decide later p-1' }, { n: 2, open: `file://${HOME}/projects/x` }], answers: [] };
+    await start($, host);
+    await host.clock.advance(5_000);
+    expect(acted(host)).toEqual(['cmux act messages decide later p-1', `cmux act open file://${HOME}/projects/x`]);
+    expect(host.page.answers).toEqual([
+      { n: 1, ok: true, line: 'ran messages decide later p-1' },
+      { n: 2, ok: true, line: `ran open file://${HOME}/projects/x` }
+    ]);
+    await host.clock.advance(MINUTE);
+    expect(acted(host), 'a click is taken once').toHaveLength(2);
+  });
+
+  test('a failed click answers as failed, and the bridge goes on', async ($, on) => {
+    const host = fakeHost(on, machine());
+    host.failing.push('cmux act messages decide start p-1');
+    host.page = { clicks: [{ n: 1, line: 'messages decide start p-1' }], answers: [] };
+    await start($, host);
+    await host.clock.advance(5_000);
+    expect(host.page.answers).toMatchObject([{ n: 1, ok: false }]);
+    host.page.clicks.push({ n: 2, line: 'messages decide later p-2' });
+    await host.clock.advance(30_000);
+    expect(host.page.answers).toMatchObject([{ n: 1, ok: false }, { n: 2, ok: true }]);
+  });
+
+  test('the pulse keeps beating and ticking while the bridge waits for a click', async ($, on) => {
+    const host = fakeHost(on, machine());
+    host.page = { clicks: [], answers: [] };
+    await start($, host);
+    const ticks = host.ticks.length;
+    await host.clock.advance(12 * MINUTE);
+    expect(host.cmuxCalls.filter((args) => args.includes('wait')).length).toBeGreaterThan(10);
+    expect(host.ticks.length).toBeGreaterThan(ticks);
+  });
+
+  test('stops with the runner: nothing reaches cmux after /heartbeat off', async ($, on) => {
+    const host = fakeHost(on, machine());
+    host.page = { clicks: [], answers: [] };
+    await start($, host);
+    await host.clock.advance(MINUTE);
+    await run($, 'heartbeat', 'off');
+    await host.clock.advance(30_000);
+    const calls = host.cmuxCalls.length;
+    host.page.clicks.push({ n: 1, line: 'messages decide later p-1' });
+    await host.clock.advance(5 * MINUTE);
+    expect(host.cmuxCalls).toHaveLength(calls);
+    expect(acted(host)).toEqual([]);
+  });
+
+  test('a runner outside cmux starts no bridge', async ($, on) => {
+    const host = fakeHost(on, machine());
+    host.env = { CMUX_SURFACE_ID: undefined, CMUX_WORKSPACE_ID: undefined };
+    host.page = { clicks: [{ n: 1, line: 'messages decide later p-1' }], answers: [] };
+    await start($, host);
+    await host.clock.advance(5 * MINUTE);
+    expect(host.cmuxCalls).toEqual([]);
+  });
+
+  test('with no page open it only looks for one, every ten seconds', async ($, on) => {
+    const host = fakeHost(on, machine());
+    await start($, host);
+    await host.clock.advance(MINUTE);
+    expect(host.cmuxCalls.every((args) => args[0] === '--json')).toBe(true);
+    expect(host.cmuxCalls.length).toBeGreaterThanOrEqual(5);
+    expect(host.cmuxCalls.length).toBeLessThanOrEqual(7);
+  });
+});

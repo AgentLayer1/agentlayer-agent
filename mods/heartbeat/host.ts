@@ -4,7 +4,7 @@ import { expandHome } from '../manuals/repo';
 import { cliArgv, cliError } from '../shared/cli';
 import { workspaceTitles } from './beat';
 
-const CMUX_BIN = '/Applications/cmux.app/Contents/Resources/bin/cmux';
+export const CMUX_BIN = '/Applications/cmux.app/Contents/Resources/bin/cmux';
 const CMUX_TIMEOUT_MS = 5000;
 // A runner's tick lists the sessions (its own 30-second bound) and reads every task, past the engine's 30-second default.
 const CLI_TIMEOUT_MS = 2 * 60_000;

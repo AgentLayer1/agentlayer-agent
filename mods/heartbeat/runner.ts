@@ -4,6 +4,7 @@ import type { AgentInfo, EngineInterface, On, Timer } from 'claude-code';
 import { DEFAULT_AGENT_NAME } from '../shared/agent';
 import { repeat } from '../shared/repeat';
 import { TURN_REASONS } from '../shared/turns';
+import { startBridge, stopBridge } from './bridge';
 import { foldersNow, runCli, workspacesNow } from './host';
 import {
   DEFAULT_EVERY_MINUTES,
@@ -265,6 +266,7 @@ const welcome = (name: string, every: number, replaced: string, inCmux: boolean,
   ].join('\n\n');
 
 function stopTimers(): void {
+  stopBridge();
   pulseTimer?.cancel();
   pulseTimer = undefined;
   watchdog?.cancel();
@@ -585,6 +587,7 @@ async function restartPulse($: EngineInterface): Promise<void> {
     await pulse($);
   });
   $.clock.after(0, () => void pulse($));
+  void startBridge($);
 }
 
 /** In the runner's tab, a tick at the next moment rather than when the last answer asked: what it reads just changed. */

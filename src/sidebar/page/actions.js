@@ -37,7 +37,7 @@ const hostOf = (name) => ({
   }
 });
 
-// A helper beside the page (`cmux bridge` in a Dock terminal) takes the clicks the page can't act on: it waits on
+// A helper beside the page (in cmux, the home's heartbeat runner) takes the clicks the page can't act on: it waits on
 // pending(), takes the outbox and answers each. While none has attached lately, those clicks are copied instead.
 const BRIDGE_FRESH_MS = 45_000;
 // A click left untaken this long is dropped, so a helper that comes back never runs an old Start.
@@ -148,7 +148,7 @@ const sidebarActions = (getEntry) => {
       hint.textContent = line;
       timer = setTimeout(hide, 3500);
     };
-    timer = setTimeout(() => settle(false, 'No answer from the bridge.'), BRIDGE_EXPIRES_MS + 5000);
+    timer = setTimeout(() => settle(false, 'No answer from the heartbeat.'), BRIDGE_EXPIRES_MS + 5000);
     return settle;
   };
   const copy = async ({ text, label, hint }) => {

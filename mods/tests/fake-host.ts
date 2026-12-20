@@ -66,6 +66,10 @@ export interface FakeMachine {
   failing: string[];
   /** CLI calls that never answer, as when the engine stops a clock mid-tick. */
   hanging: string[];
+  /** The web sidebar page open in cmux, when a test opens one: the clicks waiting in its outbox, and its answers. */
+  page?: { clicks: unknown[]; answers: unknown[] };
+  /** The calls to cmux's tree and browser, kept apart from `argv` so the CLI calls tests read stay as they were. */
+  cmuxCalls: string[][];
   /** Status changes the CLI made (`task close`, `task update --status`), by task id. */
   statuses: Record<string, string>;
   /** The folder the session started in. */
@@ -139,6 +143,7 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   commands: [],
   failing: [],
   hanging: [],
+  cmuxCalls: [],
   statuses: {},
   root: HOME,
   agents: [],
@@ -156,6 +161,44 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
 const ran = (exitCode: number, stdout: string, stderr = ''): { value: ProcessRunResult } => ({
   value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false }
 });
+
+const CMUX = '/Applications/cmux.app/Contents/Resources/bin/cmux';
+/** The address the home's sidebar page is open at, in the Dock, when a test opens it. */
+export const PAGE_URL = `file://${HOME}/dashboard.sidebar.html#host=cmux`;
+
+// cmux's tree and its browser, as far as the runner's bridge reads them: a wait with nothing clicked blocks for its
+// whole timeout, as cmux's does.
+const fakeCmux = async (host: FakeMachine, args: string[], clock: MockClock): Promise<{ value: ProcessRunResult }> => {
+  host.cmuxCalls.push(args);
+  const { page } = host;
+  if (args[0] === '--json') {
+    const surfaces = page ? [{ type: 'browser', ref: 'surface:9', url: PAGE_URL, dock_scope: 'global' }] : [];
+    return ran(0, JSON.stringify({ active: { workspace_id: 'W-1' }, windows: [{ workspaces: [{ panes: [{ surfaces }] }] }] }));
+  }
+  const script = args.at(-1) ?? '';
+  if (!page) {
+    return ran(1, '', 'no such surface');
+  }
+  if (args.includes('wait')) {
+    if (page.clicks.length === 0) {
+      await clock.sleep(Number(args[args.indexOf('--timeout-ms') + 1]));
+      return ran(1, '', 'timed out');
+    }
+    return ran(0, 'OK');
+  }
+  if (script === 'agentlayerBridge.attach()') {
+    return ran(0, 'attached');
+  }
+  if (script === 'agentlayerBridge.take()') {
+    return ran(0, JSON.stringify(page.clicks.splice(0)));
+  }
+  const answer = /^agentlayerBridge\.answer\((.*)\)$/.exec(script);
+  if (answer?.[1]) {
+    page.answers.push(JSON.parse(answer[1]));
+    return ran(0, 'undefined');
+  }
+  return ran(1, '', `unknown script ${script}`);
+};
 
 const stat = (kind: FsStat['kind'], mtimeMs = 0, version = 1): { value: FsStat } => ({
   value: { kind, size: 0, mtimeMs, isLink: false, version }
@@ -231,6 +274,9 @@ const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string)
   if (args.startsWith('notices')) {
     return ran(0, JSON.stringify(host.notices));
   }
+  if (args.startsWith('cmux act ')) {
+    return ran(0, JSON.stringify({ status: 'applied', line: `ran ${args.slice('cmux act '.length)}` }));
+  }
   if (args.startsWith('capture')) {
     return ran(0, JSON.stringify({ ok: true, relPath: 'knowledge/raw/inbox/fixture.md', duplicate: false }));
   }
@@ -280,6 +326,9 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   on('env.get', (_$, e) => ({ value: e.name in host.env ? host.env[e.name] : USER_HOME }));
   on('settings.read', () => ({ value: { permissions: { additionalDirectories: [CODE, '~/granted'] } } }));
   on('process.run', async (_$, e) => {
+    if (e.argv[0] === CMUX && (e.argv[1] === 'browser' || e.argv[1] === '--json')) {
+      return fakeCmux(host, e.argv.slice(1), clock);
+    }
     host.argv.push([...e.argv]);
     host.cwd.push(e.init?.cwd);
     if (e.argv[1]?.endsWith('/brain-audit.ts')) {
