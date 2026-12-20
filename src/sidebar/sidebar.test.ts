@@ -104,10 +104,11 @@ const pageApi = (() => {
     URL, URLSearchParams, Intl, Date, Math, Number, String, Object, Array, Map, Set, JSON, RegExp,
     decodeURIComponent, encodeURIComponent, encodeURI,
     location: { href: 'file:///x/dashboard.sidebar.html' },
-    document: { querySelector: () => null }
+    document: { querySelector: () => null },
+    window: {}
   });
   const source = ['model.js', 'actions.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
-  vm.runInContext(`${source}\n;globalThis.api = { commandsFor, routeAction, readLocation, hostOf, link, healthOf };`, context);
+  vm.runInContext(`${source}\n;globalThis.api = { commandsFor, routeAction, readLocation, hostOf, link, healthOf, agentlayerBridge };`, context);
   return Reflect.get(context, 'api') as {
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
     routeAction: (action: object, entry: object, options: object, platform: string) => { kind: string };
@@ -115,6 +116,14 @@ const pageApi = (() => {
     hostOf: (name: string) => { places: (entry: object) => { label: string; links: unknown[] } };
     link: (label: string, href: string) => object;
     healthOf: (view: object | null, now: number) => string;
+    agentlayerBridge: {
+      live: () => boolean;
+      send: (item: object, onAnswer: (ok: boolean, line: string) => void) => void;
+      attach: () => string;
+      pending: () => boolean;
+      take: () => string;
+      answer: (answer: { n: number; ok: boolean; line: string }) => void;
+    };
   };
 })();
 
@@ -150,6 +159,35 @@ describe('the page’s rules', () => {
     expect(pageApi.hostOf('').places(entry).links).toHaveLength(0);
     expect(pageApi.hostOf('__proto__').places(entry).links).toHaveLength(0);
     expect(pageApi.hostOf('cmux').places(entry).label).toBe('Open in cmux');
+  });
+
+  test('hands a button to the bridge as the console’s own line, and a project’s folder as its address', () => {
+    const run = (verb: string, id: string) => pageApi.routeAction({ verb, id, label: verb, line: 'CLI …' }, entry, {}, 'MacIntel');
+    expect(run('start', 'p-9aky')).toMatchObject({ kind: 'run', bridge: 'messages decide start p-9aky' });
+    expect(run('pause', 'morning-brief')).toMatchObject({ bridge: 'responsibility pause morning-brief' });
+    expect(run('discuss', 'task:x')).toMatchObject({ kind: 'run', bridge: '' });
+    expect(pageApi.routeAction(pageApi.link('x', entry.folder), entry, {}, 'MacIntel')).toMatchObject({ kind: 'copy', folder: entry.folder });
+  });
+
+  test('gives the bridge each click once, answers it, and drops one left too long', () => {
+    const bridge = pageApi.agentlayerBridge;
+    const answers: string[] = [];
+    expect(bridge.live()).toBe(false);
+    bridge.attach();
+    expect(bridge.live()).toBe(true);
+    setSystemTime(new Date('2026-12-20T10:00:00Z'));
+    bridge.send({ line: 'messages decide later p-1' }, (ok, line) => answers.push(`${ok}:${line}`));
+    setSystemTime(new Date('2026-12-20T10:00:40Z'));
+    bridge.send({ open: entry.folder }, (ok, line) => answers.push(`${ok}:${line}`));
+    expect(bridge.pending()).toBe(true);
+    const taken: { n: number; open?: string }[] = JSON.parse(bridge.take());
+    setSystemTime();
+    expect(taken).toEqual([{ n: 2, open: entry.folder }]);
+    expect(answers).toEqual(['false:Too old to run; click again.']);
+    expect(bridge.pending()).toBe(false);
+    bridge.answer({ n: 2, ok: true, line: 'Opened Ada in Finder.' });
+    bridge.answer({ n: 2, ok: true, line: 'twice' });
+    expect(answers).toEqual(['false:Too old to run; click again.', 'true:Opened Ada in Finder.']);
   });
 
   test('reads the address in its long and short forms', () => {

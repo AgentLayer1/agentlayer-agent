@@ -96,14 +96,14 @@ const clockNow = (): string => new Date().toTimeString().slice(0, 5);
 export const shownLine = (result: ActionResult, at: string = clockNow()): string =>
   `${MARK[result.status]} ${at}  ${result.line}`;
 
-// One line run the way the CLI would, its outcome recorded for the sidebar and shown here; a refused line only shown.
-const runLine = async (line: string): Promise<void> => {
+/**
+ * Runs one of the sidebar's lines the way the CLI would and records how it went; a line outside the console's grammar
+ * is refused and recorded nowhere.
+ */
+export const actOnLine = async (line: string): Promise<ActionResult> => {
   const parsed = parseLine(line);
   if (parsed.kind === 'refused') {
-    console.log(
-      shownLine({ status: ACTION_STATUS.failed, line: "Refused: the console runs only the sidebar's buttons." })
-    );
-    return;
+    return { status: ACTION_STATUS.failed, line: "Refused: the console runs only the sidebar's buttons." };
   }
   const [verb, target] = parsed.kind === 'messages' ? [parsed.choice, parsed.id] : [parsed.verb, parsed.name];
   // A throw (a deck that won't parse, a lock held too long) is that tap's failure, never the console's end.
@@ -117,7 +117,11 @@ const runLine = async (line: string): Promise<void> => {
     }));
   recordActivity({ verb, target, ...result });
   redrawHome(FOLDERS.HOME);
-  console.log(shownLine(result));
+  return result;
+};
+
+const runLine = async (line: string): Promise<void> => {
+  console.log(shownLine(await actOnLine(line)));
 };
 
 /**

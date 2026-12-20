@@ -34,14 +34,52 @@ const hostOf = (name) => ({
   places: (entry) => {
     const places = entry.places && Object.hasOwn(entry.places, name) ? entry.places[name] : null;
     return { label: places?.label || '', links: (places?.links || []).map((place) => link(place.label, place.href)) };
-  },
-  // A host that can run commands supplies this; until one does, commands are copied for a terminal.
-  run: null
+  }
 });
+
+// A helper beside the page (`cmux bridge` in a Dock terminal) takes the clicks the page can't act on: it waits on
+// pending(), takes the outbox and answers each. While none has attached lately, those clicks are copied instead.
+const BRIDGE_FRESH_MS = 45_000;
+// A click left untaken this long is dropped, so a helper that comes back never runs an old Start.
+const BRIDGE_EXPIRES_MS = 30_000;
+const agentlayerBridge = (() => {
+  const state = { seenAt: 0, next: 1 };
+  const outbox = [];
+  const waiting = new Map();
+  const answer = ({ n, ok, line }) => {
+    waiting.get(n)?.(ok, line);
+    waiting.delete(n);
+  };
+  return {
+    live: () => Date.now() - state.seenAt < BRIDGE_FRESH_MS,
+    send: (item, onAnswer) => {
+      const n = state.next++;
+      outbox.push({ ...item, n, at: Date.now() });
+      waiting.set(n, onAnswer);
+    },
+    attach: () => { state.seenAt = Date.now(); return 'attached'; },
+    pending: () => outbox.length > 0,
+    take: () => {
+      state.seenAt = Date.now();
+      const taken = outbox.splice(0);
+      const fresh = taken.filter((item) => state.seenAt - item.at < BRIDGE_EXPIRES_MS);
+      taken.filter((item) => !fresh.includes(item)).forEach(({ n }) => answer({ n, ok: false, line: 'Too old to run; click again.' }));
+      return JSON.stringify(fresh.map(({ n, line, open }) => ({ n, line, open })));
+    },
+    answer
+  };
+})();
+window.agentlayerBridge = agentlayerBridge;
+
+// The console's line for a button, which a bridge runs; only the buttons the cmux console runs have one.
+const MESSAGE_CHOICES = ['start', 'later', 'dismiss'];
+const JOB_VERBS = ['run', 'pause', 'resume', 'clear'];
+const bridgeLine = ({ verb, id }) =>
+  MESSAGE_CHOICES.includes(verb) ? `messages decide ${verb} ${id}` : JOB_VERBS.includes(verb) ? `responsibility ${verb} ${id}` : '';
 
 const routeAction = (action, entry, options, platform) => {
   if (action.line) {
-    return { kind: 'run', text: action.line, label: action.label, hint: 'Paste in the terminal to run' };
+    return { kind: 'run', text: action.line, label: action.label, hint: 'Paste in the terminal to run', bridge: bridgeLine(action) };
   }
   const url = URL.parse(action.href);
   if (!url) { return { kind: 'blocked' }; }
@@ -73,7 +111,7 @@ const routeAction = (action, entry, options, platform) => {
     if (options.folder === 'shortcut') {
       return { kind: 'app', href: 'shortcuts://run-shortcut?name=Open%20Folder%20in%20Finder&input=text&text=' + encodeURIComponent(path) };
     }
-    return { kind: 'copy', text: path, label: 'Folder path', hint: 'Finder · ⇧⌘G, paste, then Return' };
+    return { kind: 'copy', text: path, label: 'Folder path', hint: 'Finder · ⇧⌘G, paste, then Return', folder: url.href };
   }
   if (/^win/i.test(platform)) {
     path = path.replace(/^\/(?=[A-Za-z]:)/, '').replaceAll('/', '\\');
@@ -109,9 +147,14 @@ const sidebarActions = (getEntry) => {
     if (!entry) { return; }
     const options = readLocation();
     const route = routeAction(action, entry, options, navigator.platform);
-    const host = hostOf(options.host);
-    if (route.kind === 'run') { return host.run ? host.run(route) : copy(route); }
-    if (route.kind === 'copy') { return copy(route); }
+    const handOver = route.kind === 'run' ? route.bridge && { line: route.bridge } : route.folder && { open: route.folder };
+    if (handOver && agentlayerBridge.live()) {
+      const title = route.kind === 'run' ? route.label : 'Folder';
+      notify(title + '…', 'Sent to the agent');
+      agentlayerBridge.send(handOver, (ok, line) => notify(ok ? title + ' · done' : 'Didn’t work', line));
+      return;
+    }
+    if (route.kind === 'run' || route.kind === 'copy') { return copy(route); }
     if (route.kind === 'browser') { window.open(route.href, '_blank', 'noopener'); return; }
     if (route.kind === 'app') { location.assign(route.href); return; }
     notify('Can’t open this link', 'Unsupported destination');
