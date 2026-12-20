@@ -45,6 +45,8 @@ describe("the grammar of the sidebar's clicks", () => {
       'messages decide start p-a1; rm -rf ~',
       'messages decide later p-a1 --workspace=W-9',
       'messages decide start p-a1 --workspace=$(whoami)',
+      'messages decide start p-a1 --workspace=--focus',
+      'session discuss task:aa-001 --workspace=-x',
       'messages decide maybe p-a1',
       'messages decide start',
       'responsibility retire ai-news',

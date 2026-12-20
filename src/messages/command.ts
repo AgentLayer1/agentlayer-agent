@@ -15,7 +15,7 @@ const USAGE = [
 ].join('\n');
 
 /**
- * Decides one message by id, whichever ledger holds it, and how it went: what the sidebar's console runs. A ledger that
+ * Decides one message by id, whichever ledger holds it, and how it went: what a sidebar click runs. A ledger that
  * won't read fails the decision with its file named, never "nothing waits"; the notes are read only for an id no
  * proposal holds.
  */
@@ -47,7 +47,7 @@ export const runMessagesCommand = (command: string | undefined, args: readonly s
     console.error(USAGE);
     return 1;
   }
-  const code = reportAction(choice, id, decideById(choice, id, flagOf(args, 'workspace')));
+  const code = reportAction(decideById(choice, id, flagOf(args, 'workspace')));
   redrawHome(FOLDERS.HOME);
   return code;
 };

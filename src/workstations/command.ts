@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES, FOLDERS } from '@/config';
-import { ACTION_STATUS, recordActivity, type ActionResult } from '@/shared/activity';
+import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
 import { CLI_COMMAND } from '@/shared/naming';
 import { buildWork } from '@/work/build';
 import type { CommandArgs } from '@/workstations/contract';
@@ -22,7 +22,8 @@ const sidebarData = (): unknown => {
 
 const openFolder = (href: string): ActionResult => {
   const path = folderIn(href, sidebarData());
-  if (!path) {
+  // `open` launches a file in its app, so only a folder that is one now is opened.
+  if (!path || !statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
     return { status: ACTION_STATUS.failed, line: 'Refused: not one of this agent’s folders.' };
   }
   return Bun.spawnSync(['/usr/bin/open', path]).exitCode === 0
@@ -31,28 +32,20 @@ const openFolder = (href: string): ActionResult => {
 };
 
 // What a click runs loads only when one does, so the sidebar's other verbs start without it.
-const planOf = (click: Exclude<ClickLine, { kind: 'refused' | 'open' }>) => {
+const runOf = (click: Exclude<ClickLine, { kind: 'refused' | 'open' }>): (() => Promise<ActionResult>) => {
   switch (click.kind) {
     case 'messages':
-      return {
-        verb: click.choice,
-        target: click.id,
-        run: async () => (await import('@/messages/command')).decideById(click.choice, click.id, click.workspace)
-      };
+      return async () => (await import('@/messages/command')).decideById(click.choice, click.id, click.workspace);
     case 'session':
-      return {
-        verb: click.topic,
-        target: click.ref,
-        run: async () => (await import('@/workstations/sidebar/talk')).startTalk(click.topic, click.ref, click.workspace, LAUNCHERS)
-      };
+      return async () => (await import('@/workstations/sidebar/talk')).startTalk(click.topic, click.ref, click.workspace, LAUNCHERS);
     case 'responsibility':
-      return { verb: click.verb, target: click.name, run: async () => (await import('@/responsibilities/command')).actOnJob(click.verb, click.name) };
+      return async () => (await import('@/responsibilities/command')).actOnJob(click.verb, click.name);
   }
 };
 
 /**
- * Runs one of the sidebar's clicks the way the CLI would; every one but a folder opening is recorded and redraws the
- * feed. A line outside the grammar is refused and recorded nowhere.
+ * Runs one of the sidebar's clicks the way the CLI would; every one but a folder opening redraws the feed. A line
+ * outside the grammar is refused.
  */
 export const runClick = async (click: ClickLine): Promise<ActionResult> => {
   if (click.kind === 'refused') {
@@ -61,12 +54,10 @@ export const runClick = async (click: ClickLine): Promise<ActionResult> => {
   if (click.kind === 'open') {
     return openFolder(click.href);
   }
-  const { verb, target, run } = planOf(click);
-  const result = await run().catch((error: unknown): ActionResult => ({
-      status: ACTION_STATUS.failed,
-      line: `Didn't work: ${error instanceof Error ? error.message : String(error)}`
-    }));
-  recordActivity({ verb, target, ...result });
+  const result = await runOf(click)().catch((error: unknown): ActionResult => ({
+    status: ACTION_STATUS.failed,
+    line: `Didn't work: ${error instanceof Error ? error.message : String(error)}`
+  }));
   redrawHome(FOLDERS.HOME);
   return result;
 };

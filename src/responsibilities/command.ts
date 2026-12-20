@@ -26,7 +26,7 @@ const USAGE = [
   '  clear <name>             Set a failed job back to idle, when its failure needs nothing from you'
 ].join('\n');
 
-/** What the sidebar's console and the CLI may do to one job. */
+/** What the sidebar's buttons and the CLI may do to one job. */
 export const JOB_VERBS = ['run', 'pause', 'resume', 'retire', 'clear'] as const;
 export type JobVerb = (typeof JOB_VERBS)[number];
 
@@ -116,7 +116,7 @@ export const runResponsibilityCommand = async (command: string | undefined, args
     return 0;
   }
   const wanted = nameArg(args);
-  // The sidebar's console names a job exactly: a stale tap must never land on another job its name prefixes.
+  // A sidebar click names a job exactly: a stale tap must never land on another job its name prefixes.
   const card = args.includes('--exact') ? (cards.find(({ name }) => name === wanted) ?? null) : matchCard(cards, wanted);
   if (command === 'status' || isJobVerb(command)) {
     const noMatch = `No single responsibility matches "${wanted}".`;
@@ -131,7 +131,7 @@ export const runResponsibilityCommand = async (command: string | undefined, args
       }
     }
     const result = card ? actOn(card, command, roots) : { status: ACTION_STATUS.failed, line: noMatch };
-    const code = reportAction(command, card?.name ?? wanted, result);
+    const code = reportAction(result);
     redrawHome(FOLDERS.HOME);
     return code;
   }
@@ -139,7 +139,7 @@ export const runResponsibilityCommand = async (command: string | undefined, args
   return 1;
 };
 
-/** One verb on the job named exactly, never by a prefix, and how it went: what the sidebar's console runs. */
+/** One verb on the job named exactly, never by a prefix, and how it went: what a sidebar click runs. */
 export const actOnJob = async (verb: JobVerb, name: string): Promise<ActionResult> => {
   const roots = await cachedRoots();
   const card = gatherCards(roots).find((item) => item.name === name);

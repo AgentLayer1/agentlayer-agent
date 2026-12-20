@@ -7,7 +7,6 @@ import { readInbox } from '@/heartbeat/inbox';
 import { runResponsibilityCommand } from '@/responsibilities/command';
 import { jobOf, readBook, updateBook, withJob } from '@/responsibilities/ledger';
 import type { ResponsibilityState } from '@/responsibilities/rules';
-import { readActivity } from '@/shared/activity';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
 
 const preload = process.env.AGENT_HOME;
@@ -75,7 +74,6 @@ test('Run now says the job waits for a runner while none is live, and starts at 
   const waiting = (await quietly('run', ['ada-reviews'])).lines;
   expect(waiting[0]).toStartWith('Run requested · ');
   expect(waiting[0]).toContain('waiting for a runner');
-  expect(readActivity()[0], 'the request is recorded for the surface that asked').toMatchObject({ verb: 'run', target: 'ada-reviews', status: 'requested' });
   const beatAt = new Date().toISOString();
   mkdirSync(dirname(FILES.RUNNER), { recursive: true });
   writeFileSync(FILES.RUNNER, JSON.stringify({ token: 'tok', session: 's-1', title: 'Ada · main', since: beatAt, beatAt, every: 55 }));

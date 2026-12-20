@@ -6,7 +6,7 @@ import { isRecord } from '@/shared/json-block';
 import { DISCUSS_REF, TALK_TOPICS, type TalkTopic } from './talk';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-const WORKSPACE = /^--workspace=([A-Za-z0-9-]{1,64})$/;
+const WORKSPACE = /^--workspace=([A-Za-z0-9][A-Za-z0-9-]{0,63})$/;
 const FILE_URL = /^file:\/\/\/\S+$/;
 const EXACT = '--exact';
 // What the sidebar's buttons do to a job; retiring one stays with the responsibilities skill.
