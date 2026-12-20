@@ -6,7 +6,7 @@ import { connectors } from '@/helpdesk/registry';
 import { readMergedSettings, readSettingsFile } from '@/home/settings-scope';
 import { antigravityHost } from '@/hosts/adapters/antigravity/host';
 import { agentCommand } from '@/hosts/adapters/claude/launcher';
-import { codexHost } from '@/hosts/adapters/codex';
+import { codexHost } from '@/hosts/adapters/codex/host';
 import {
   dbConnections,
   GITHUB_TOKEN_KEY,

@@ -5,7 +5,7 @@
  * it reports a manifest naming another checkout of this plugin, and an installed copy that would load it twice.
  */
 import { entriesOf, namesCheckout } from '@/hosts/adapters/antigravity/host';
-import { codexDataDir, codexHost } from '@/hosts/adapters/codex';
+import { codexDataDir, codexHost } from '@/hosts/adapters/codex/host';
 import type { HostName } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
 import { listDirs } from '@/shared/text';

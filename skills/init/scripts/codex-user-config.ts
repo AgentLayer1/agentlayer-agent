@@ -22,7 +22,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { codexDataDir } from '../../../src/hosts/adapters/codex';
+import { codexDataDir } from '../../../src/hosts/adapters/codex/host';
 import { isRecord, valueAt } from '../../../src/shared/json-block';
 import { codexRecommendations, PROFILE, ruleJustification, type Recommendation, type Toml } from './codex-recommended';
 

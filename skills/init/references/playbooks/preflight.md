@@ -151,7 +151,7 @@ Default: abort. The preservation guards in Step 7 ([scaffold](scaffold.md)) are 
 
 ## Step 0b — Host version gate
 
-The plugin is built against the Claude Code and Codex versions in each host's adapter (`floor` in `src/hosts/adapters/claude/host.ts`, `src/hosts/adapters/codex.ts`) and bun's in `src/upgrade/hosts.ts`,
+The plugin is built against the Claude Code and Codex versions in each host's adapter (`floor` in `src/hosts/adapters/claude/host.ts`, `src/hosts/adapters/codex/host.ts`) and bun's in `src/upgrade/hosts.ts`,
 with no backwards compatibility. Check before scaffolding anything:
 
 ```bash

@@ -12,7 +12,7 @@ import { FOLDERS, PLUGIN_VERSION, TIMEZONE, isInitialized } from '@/config';
 import { WIRING, WIRING_WRITE, wiringTarget } from '@/hooks/policy';
 import { historyStatus, restorePointer, setupHistory } from '@/home/history';
 import { SERVES_FROM_ROOTS } from '@/home/roots';
-import { codexHost } from '@/hosts/adapters/codex';
+import { codexHost } from '@/hosts/adapters/codex/host';
 import { resolvedPath } from '@/shared/paths';
 import { runGroup } from '@/shared/process-group';
 import { defineTool, type ToolDef } from '@/shared/tool-def';

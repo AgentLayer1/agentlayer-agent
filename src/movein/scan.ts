@@ -1,5 +1,5 @@
 import { FOLDERS } from '@/config';
-import { codexDataDir } from '@/hosts/adapters/codex';
+import { codexDataDir } from '@/hosts/adapters/codex/host';
 import type { HostName } from '@/hosts/contract';
 import { listSessionFiles, type SessionFile, type SessionStores } from '@/hosts/sessions';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';

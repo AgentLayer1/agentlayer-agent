@@ -1,6 +1,6 @@
 import { FOLDERS } from '@/config';
 import { pluginRoots as antigravityPluginRoots } from '@/hosts/adapters/antigravity/host';
-import { codexDataDir } from '@/hosts/adapters/codex';
+import { codexDataDir } from '@/hosts/adapters/codex/host';
 import { callSignal } from '@/shared/call-signal';
 import { isRecord } from '@/shared/json-block';
 import { pluginName } from '@/shared/naming';

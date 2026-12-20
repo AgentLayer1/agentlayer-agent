@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { antigravityHost } from '@/hosts/adapters/antigravity/host';
-import { codexHost } from '@/hosts/adapters/codex';
+import { codexHost } from '@/hosts/adapters/codex/host';
 import { viewOf, type Registration } from '@/hosts/status';
 import type { HostStatus } from '@/upgrade/hosts';
 

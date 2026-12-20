@@ -1,6 +1,6 @@
 import { FOLDERS } from '@/config';
 import { parseGitHubRemote, repoSlugFromPath } from '@/github/reads';
-import { codexDataDir } from '@/hosts/adapters/codex';
+import { codexDataDir } from '@/hosts/adapters/codex/host';
 import { envWithoutSecrets } from '@/shared/env';
 import { pluginRepository, resolveEnv } from '@/shared/naming';
 import { existingTarget, isInside } from '@/shared/paths';

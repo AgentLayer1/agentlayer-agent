@@ -13,7 +13,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { agentHomePath } from '../../../src/shared/env';
-import { codexDataDir } from '../../../src/hosts/adapters/codex';
+import { codexDataDir } from '../../../src/hosts/adapters/codex/host';
 import { PLUGIN_SOURCE_ROOT } from '../../../src/shared/naming';
 
 const args = process.argv.slice(2);

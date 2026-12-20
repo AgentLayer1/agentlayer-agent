@@ -1,4 +1,4 @@
-import { codexDataDir, isSubagentThread } from '@/hosts/adapters/codex';
+import { codexDataDir, isSubagentThread } from '@/hosts/adapters/codex/host';
 import { HOST_NAMES, type HostName } from '@/hosts/contract';
 import { resumeCommand } from '@/hosts/resume';
 import { EXTRACTORS } from '@/hosts/transcripts';

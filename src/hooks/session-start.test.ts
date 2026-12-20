@@ -7,7 +7,7 @@ import { AGENT_SLUG, CONTEXT, FILES, FOLDERS, PLUGIN_VERSION, staticContextFiles
 import { CLI_FILE, HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import { manualOverflow, sessionStart } from '@/hooks/session-start';
 import { antigravityHost } from '@/hosts/adapters/antigravity/host';
-import { codexHost } from '@/hosts/adapters/codex';
+import { codexHost } from '@/hosts/adapters/codex/host';
 import { DIALECT, renderGlossary, SKILL_PREFIX } from '@/hosts/dialect';
 import { recordOutcome } from '@/notices/ledger';
 import { ANSI, stripAnsi } from '@/shared/ansi';
