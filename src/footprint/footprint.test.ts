@@ -384,7 +384,14 @@ describe('footprint', () => {
       shortcuts: { bindings: { newSurface: 'cmd+t', quit: 'cmd+shift+q' } }
     });
     write(join(dirs.user, '.config', 'cmux', 'cmux.json.bak-20261201'), '{}');
+    write(join(dirs.user, '.config', 'cmux', 'dock.json'), { controls: [{ id: 'mine' }, { id: 'agentlayer-sidebar', type: 'browser' }] });
+    write(join(dirs.user, '.config', 'cmux', 'dock.json.bak-20261220-101500'), '{}');
     const items = gather().items;
+    expect(items.find(({ id }) => id === 'cmux-dock-control')).toMatchObject({
+      path: join(dirs.user, '.config', 'cmux', 'dock.json'),
+      removal: { kind: 'edit', lines: ['controls: the entry whose id is "agentlayer-sidebar"'] }
+    });
+    expect(items.find(({ id }) => id === 'cmux-dock-backups')?.removal).toMatchObject({ kind: 'command' });
     const sidebar = items.find(({ id }) => id === 'cmux-sidebar-file');
     expect(sidebar).toMatchObject({ path: join(dirs.user, '.config', 'cmux', 'sidebars', 'agentlayer.js'), removal: { kind: 'command' } });
     expect(items.some(({ id }) => id.startsWith('cmux-sidebar:'))).toBe(false);

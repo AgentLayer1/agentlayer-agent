@@ -6,6 +6,7 @@ import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 // An adapter family is a folder with `adapters/` in it: `contract.ts` says what an adapter is, `registry.ts` lists them,
 // and nothing else reaches an adapter but the registry, the adapters themselves and tests.
 const SRC = resolve(PLUGIN_SOURCE_ROOT, 'src');
+const IMPORT = /(?:from|import)\s*\(?\s*(['"])([^'"]+)\1/g;
 
 const FAMILIES = [...new Bun.Glob('**/adapters/').scanSync({ cwd: SRC, onlyFiles: false })]
   .filter((path) => path.split('/').filter((part) => part === 'adapters').length === 1)
@@ -16,11 +17,12 @@ const SOURCES = [...new Bun.Glob('{src,skills}/**/*.ts').scanSync(PLUGIN_SOURCE_
   .filter((path) => !path.endsWith('.test.ts'))
   .sort();
 
-// Each import of a file, as the source path it reaches: `@/` from src, a relative one from the file's folder.
+// Each module a file imports, re-exports or loads, in either quote, as the source path it reaches: `@/` from src, a
+// relative one from the file's folder.
 const importsOf = (file: string): string[] => {
   const path = resolve(PLUGIN_SOURCE_ROOT, file);
-  return [...readFileSync(path, 'utf-8').matchAll(/from '([^']+)'|import\('([^']+)'\)/g)].flatMap((match) => {
-    const spec = match[1] ?? match[2] ?? '';
+  return [...readFileSync(path, 'utf-8').matchAll(IMPORT)].flatMap((match) => {
+    const spec = match[2] ?? '';
     const target = spec.startsWith('@/') ? join(SRC, spec.slice(2)) : spec.startsWith('.') ? resolve(dirname(path), spec) : '';
     return target ? [relative(SRC, target)] : [];
   });

@@ -223,6 +223,10 @@ const mergedTabBar = (yours: string[], ours: string[]): string[] =>
     return after === 0 ? [...bar, name] : [...bar.slice(0, after), name, ...bar.slice(after)];
   }, yours);
 
+// Commands an earlier template recommended, which count as missing rather than as yours: the native sidebar the
+// Manager button opened is gone.
+const RETIRED_COMMANDS: Readonly<Record<string, readonly string[]>> = { manager: ['cmux right-sidebar set custom agentlayer && exit'] };
+
 const checkCmux = (home: string, applications: string, launcher: Launcher, hosts: readonly HostButton[]): SettingsReport => {
   const path = join(home, '.config', 'cmux', 'cmux.json');
   const shipped = readText(templatePath('cmux'));
@@ -238,7 +242,9 @@ const checkCmux = (home: string, applications: string, launcher: Launcher, hosts
     ...entriesOf(child(template, 'actions')).map(([name, ours]) => ({
       key: `${name} button`,
       ours,
-      yours: child(child(yours, 'actions'), name),
+      yours: [child(child(yours, 'actions'), name)].find(
+        (action) => !RETIRED_COMMANDS[name]?.includes(String(child(action, 'command')))
+      ),
       fragment: { actions: { [name]: ours } }
     })),
     // The tab bar merges as one list: yours, with each of ours it lacks in its place.

@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { deleteCommand, GROUPS, MATCHED_NOTE, readJson, readLines, when, type FootprintItem, type Machine } from '@/footprint/items';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
+import { DOCK_CONTROL_ID } from '../../../../mods/workstations/adapters/cmux/read';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from './settings';
 
 const filesIn = (dir: string): string[] => {
@@ -25,6 +26,42 @@ const nativeSidebar = (machine: Machine): FootprintItem[] => {
     path,
     removal: { kind: 'command', commands: [deleteCommand(path, machine.dirs.platform)] }
   });
+};
+
+// The control `workstations sidebar install` adds so every new cmux window opens the page in its Dock, and the copies
+// it made of the file first.
+const dock = (machine: Machine): FootprintItem[] => {
+  const folder = join(machine.dirs.user, '.config', 'cmux');
+  const path = join(folder, 'dock.json');
+  const controls = valueAt(readJson(path), 'controls');
+  const seeded = Array.isArray(controls) && controls.some((control) => isRecord(control) && control.id === DOCK_CONTROL_ID);
+  const backups = filesIn(folder)
+    .filter((name) => name.startsWith('dock.json.bak-'))
+    .map((name) => join(folder, name));
+  return [
+    ...when(seeded, {
+      id: 'cmux-dock-control',
+      group: GROUPS.SHARED,
+      area: 'cmux',
+      title: 'The sidebar in new windows’ Dock',
+      why: 'Installing the sidebar added a control so every new cmux window opens it in the Dock.',
+      path,
+      removal: {
+        kind: 'edit',
+        lines: [`controls: the entry whose id is "${DOCK_CONTROL_ID}"`],
+        note: 'Delete that entry from the list, then close the sidebar’s tab in any Dock that has it open.'
+      }
+    }),
+    ...when(backups.length > 0, {
+      id: 'cmux-dock-backups',
+      group: GROUPS.SHARED,
+      area: 'cmux',
+      title: 'Backups of your Dock settings',
+      why: 'The copies installing the sidebar made before it changed dock.json.',
+      path: folder,
+      removal: { kind: 'command', commands: backups.map((backup) => deleteCommand(backup, machine.dirs.platform)) }
+    })
+  ];
 };
 
 const cmuxSettings = (machine: Machine): FootprintItem[] => {
@@ -124,9 +161,10 @@ const ghostty = (machine: Machine): FootprintItem[] => {
   });
 };
 
-/** What cmux setup leaves on the machine: the older sidebar file, the pasted cmux and Ghostty settings, their backups. */
+/** What cmux setup leaves on the machine: the older sidebar file, the Dock control, the pasted cmux and Ghostty settings, their backups. */
 export const cmuxFootprint = (machine: Machine): FootprintItem[] => [
   ...nativeSidebar(machine),
+  ...dock(machine),
   ...cmuxSettings(machine),
   ...ghostty(machine)
 ];

@@ -222,8 +222,8 @@ Workstation commands (the sidebar verbs act on the workstation this runs inside,
                                     Put the sidebar page (dashboard.sidebar.html) in the workstation (cmux: this window's Dock,
                                     seeded into new windows' Docks), and add this home to its agent picker
   workstations sidebar refresh      Put this home's latest into its sidebar page's data (every change and dashboard refresh also does this)
-  workstations sidebar act <line>   Run one click from dashboard.sidebar.html in this home and print how it went as JSON: a console line
-                                    (a session-opening one opens in the workspace you're in), or open <file-url> for a folder in Finder
+  workstations sidebar act <line>   Run one click from dashboard.sidebar.html in this home and print how it went as JSON: a line of the click
+                                    grammar (a session-opening one opens in the workspace you're in), or open <file-url> for a folder in Finder
   workstations cmux settings --file=<ghostty|cmux> [--launcher=<claude|agent>] [--host=<codex,antigravity>] [--json]
                                     Compare a Mac's Ghostty or cmux settings with the recommended ones (read-only;
                                     prints what to paste and the command to run; without --json, exit 3 unless the file is complete);

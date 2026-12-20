@@ -81,7 +81,7 @@ page's header tiles open the tab that explains them. Sub-tabs deep-link:
 
 ## Pins
 
-The sidebar's Pinned group lists `reports/pinned.md`, one line per pin:
+The sidebar's Reports lists `reports/pinned.md` first, one line per pin:
 `- 🛡️ [Security plan](plans/security-plan.html)`, the emoji optional (📌
 otherwise) and the link relative to `reports/`. "Pin this report" appends its
 line, creating the file with a `# Pinned` heading; "unpin" deletes the line.

@@ -5,7 +5,7 @@ import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 
 // A core takes its adapters through its tool and command files, never by import: not a family's registry, its command
 // layer or an adapter, nor the report notes the workstations registry lists.
-const ADAPTER = /from '@\/((workstations|hosts|helpdesk|keystore)\/(registry|command|adapters\/)|reports\/notes)/;
+const ADAPTER = /(?:from|import)\s*\(?\s*['"]@\/((workstations|hosts|helpdesk|keystore)\/(registry|command|adapters\/)|reports\/notes)/;
 const WIRING = ['tool.ts', 'command.ts', 'registry.ts'];
 
 test.each(['proposals', 'notes', 'heartbeat', 'messages', 'sessions', 'workstations', 'workstations/sidebar'])(
