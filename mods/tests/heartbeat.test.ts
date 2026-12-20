@@ -1391,3 +1391,47 @@ describe("the runner's bridge to the sidebar page", () => {
     expect(host.cmuxCalls.length).toBeLessThanOrEqual(7);
   });
 });
+
+describe("the runner's beat", () => {
+  const start = async ($: Engine, host: FakeHost): Promise<void> => {
+    await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true });
+    await host.clock.advance(0);
+    await run($, 'heartbeat');
+    await host.clock.settle();
+  };
+  const beatAt = (host: FakeHost): string => JSON.parse(host.files[RUNNER] ?? '{}').beatAt;
+
+  test('lands every minute when the lock stands at another version than its write answered', async ($, on) => {
+    const host = fakeHost(on, machine());
+    host.drifting.push(RUNNER);
+    await start($, host);
+    const beats = await [1, 2, 3, 4, 5].reduce(async (seen, minute) => {
+      const before = await seen;
+      await host.clock.advance(MINUTE);
+      return [...before, beatAt(host) === iso(host.clock.now()) ? `minute ${minute}` : `minute ${minute} missed`];
+    }, Promise.resolve<string[]>([]));
+    expect(beats).toEqual(['minute 1', 'minute 2', 'minute 3', 'minute 4', 'minute 5']);
+  });
+
+  test('/heartbeat off removes the lock when it stands at another version than the last beat answered', async ($, on) => {
+    const host = fakeHost(on, machine());
+    host.drifting.push(RUNNER);
+    await start($, host);
+    await host.clock.advance(MINUTE);
+    await run($, 'heartbeat', 'off');
+    await host.clock.advance(MINUTE);
+    expect(host.files[RUNNER]).toBeUndefined();
+    expect(host.toasts.join(' ')).not.toContain('left in place');
+  });
+
+  test('a lock another tab took still stands this tab down', async ($, on) => {
+    const host = fakeHost(on, machine());
+    host.drifting.push(RUNNER);
+    await start($, host);
+    host.files[RUNNER] = JSON.stringify({ ...JSON.parse(host.files[RUNNER] ?? '{}'), token: 'another-tab' });
+    host.versions[RUNNER] = (host.versions[RUNNER] ?? 1) + 1;
+    await host.clock.advance(MINUTE);
+    expect(JSON.parse(host.files[RUNNER] ?? '{}').token).toBe('another-tab');
+    expect(host.toasts.join(' ')).toContain('This tab is no longer the heartbeat runner');
+  });
+});

@@ -90,6 +90,8 @@ export interface FakeMachine {
   mtimes: Record<string, number>;
   /** Each file's version, as `$.fs.stat` answers it and `ifVersion` compares it; a file not listed stands at 1. */
   versions: Record<string, number>;
+  /** Files whose version moves on past the one a write answered, as the engine's may (it reads the file's times). */
+  drifting: string[];
   /** What `heartbeat tick` answers for what the runner saw, scripted by a test; left unset, no runs and the next tick in 5 minutes. */
   tick?: (seen: SeenSent) => Omit<Answer, 'revision'> & { revision?: number };
   /** What each `heartbeat tick` was handed on stdin. */
@@ -154,6 +156,7 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   shellWrites: {},
   mtimes: {},
   versions: {},
+  drifting: [],
   ticks: [],
   ...overrides
 });
@@ -310,8 +313,10 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
       return { value: { isSet: false, version: current } };
     }
     host.files[path] = e.text;
-    host.versions[path] = Math.max(1, current) + 1;
-    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: host.versions[path] ?? 0 } };
+    const landed = Math.max(1, current) + 1;
+    // A drifting file stands at another version than the write answered, as the engine says one may with no write.
+    host.versions[path] = host.drifting.includes(path) ? landed + 1 : landed;
+    return { value: e.ifVersion === undefined ? undefined : { isSet: true, version: landed } };
   });
   on('fs.remove', (_$, e) => {
     const path = resolved(e.path);

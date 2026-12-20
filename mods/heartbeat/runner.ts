@@ -308,7 +308,11 @@ async function beat($: EngineInterface, root: string, now: number): Promise<bool
     await standDown($, 'This tab is no longer the heartbeat runner: another tab took the lock.');
     return false;
   }
-  held = moved;
+  // A version can move with no write (the engine reads it from the file's times), so a lock still carrying this tab's
+  // token takes the beat at the version it stands at now, rather than losing the minute.
+  const again = { ...moved.lock, beatAt: lock.beatAt, session: lock.session };
+  const retried = await $.fs.write(path, lockText(again), { ifVersion: moved.version }).catch(() => null);
+  held = retried?.isSet ? { version: retried.version, lock: again } : moved;
   return true;
 }
 
@@ -668,8 +672,9 @@ export async function release($: EngineInterface): Promise<string> {
 /** Removes the lock, only while it still stands at the version this tab last wrote; whether it did. */
 export async function removeLock($: EngineInterface): Promise<boolean> {
   const [root, token] = await Promise.all([$.session.root(), heldToken($)]);
-  const found = held ?? (await readLock($, runnerPath(root)));
+  // Read now, not the version the last beat answered: a version can move with no write.
   held = undefined;
+  const found = await readLock($, runnerPath(root));
   if (!found || found.lock?.token !== token) {
     return false;
   }
