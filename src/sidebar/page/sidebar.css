@@ -153,6 +153,18 @@ summary {
 }
 .toast.show { transform: translate(-50%, 0); opacity: 1; }
 .toast small { display: block; color: var(--secondary); font-weight: 450; overflow-wrap: anywhere; }
+.toast.status { min-width: min(240px, calc(100% - 32px)); }
+.toast-title { display: flex; align-items: center; gap: 7px; }
+.toast-mark {
+  display: inline-grid; place-items: center; flex: none; width: 15px; height: 15px; border-radius: 50%;
+  font-size: 10px; font-weight: 700; color: white; transition: background-color .2s;
+}
+.toast-mark.busy { border: 2px solid var(--secondary); border-top-color: transparent; animation: toast-spin .8s linear infinite; }
+.toast-mark.ok { background: var(--green); }
+.toast-mark.failed { background: var(--red); }
+.toast.status small { padding-left: 22px; }
+@keyframes toast-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .toast-mark.busy { animation-duration: 2.4s; } }
 .toast.show:has(textarea) { pointer-events: auto; }
 .toast textarea { display: block; width: 230px; margin: 8px 0; }
 .toast .btn { margin-top: 6px; }

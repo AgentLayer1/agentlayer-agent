@@ -122,11 +122,32 @@ const routeAction = (action, entry, options, platform) => {
 const sidebarActions = (getEntry) => {
   const toast = document.getElementById('toast');
   let timer;
+  const hide = () => toast.classList.remove('show');
   const notify = (title, hint) => {
     clearTimeout(timer);
+    toast.classList.remove('status');
     toast.replaceChildren(title, h('small', null, hint));
     toast.classList.add('show');
-    timer = setTimeout(() => toast.classList.remove('show'), 3500);
+    timer = setTimeout(hide, 3500);
+  };
+  // One toast for a handed-over click: its mark spins until the answer, then the same toast says how it went.
+  const progress = (title) => {
+    clearTimeout(timer);
+    const mark = h('span', { class: 'toast-mark busy', 'aria-hidden': 'true' });
+    const hint = h('small', null, 'Sending to the agent…');
+    toast.replaceChildren(h('span', { class: 'toast-title' }, mark, title), hint);
+    toast.classList.add('show', 'status');
+    const settle = (ok, line) => {
+      // A newer toast took its place: this answer has nowhere to show.
+      if (!mark.isConnected) { return; }
+      clearTimeout(timer);
+      mark.className = 'toast-mark ' + (ok ? 'ok' : 'failed');
+      mark.textContent = ok ? '✓' : '!';
+      hint.textContent = line;
+      timer = setTimeout(hide, 3500);
+    };
+    timer = setTimeout(() => settle(false, 'No answer from the bridge.'), BRIDGE_EXPIRES_MS + 5000);
+    return settle;
   };
   const copy = async ({ text, label, hint }) => {
     try {
@@ -149,9 +170,7 @@ const sidebarActions = (getEntry) => {
     const route = routeAction(action, entry, options, navigator.platform);
     const handOver = route.kind === 'run' ? route.bridge && { line: route.bridge } : route.folder && { open: route.folder };
     if (handOver && agentlayerBridge.live()) {
-      const title = route.kind === 'run' ? route.label : 'Folder';
-      notify(title + '…', 'Sent to the agent');
-      agentlayerBridge.send(handOver, (ok, line) => notify(ok ? title + ' · done' : 'Didn’t work', line));
+      agentlayerBridge.send(handOver, progress(route.kind === 'run' ? route.label : 'Folder'));
       return;
     }
     if (route.kind === 'run' || route.kind === 'copy') { return copy(route); }
