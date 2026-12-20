@@ -218,9 +218,10 @@ Worktree commands:
                                     touching anything. Same sandbox note — use remove_worktree there.
 
 Sidebar commands for cmux (this CLI's, not the cmux app's own; run them from a terminal inside cmux):
-  cmux sidebar install              Add this home to the AgentLayer sidebar (starting it if it's the first), have cmux check it, and show it
-  cmux sidebar refresh              Put this home's latest projects and tasks into the sidebar (every dashboard refresh also does this)
-  cmux sidebar remove               Take this home out of the sidebar; the last home out deletes it
+  cmux sidebar install              Put the sidebar page (dashboard.sidebar.html) in this cmux window's Dock, add this home to its agent
+                                    picker, and seed it into new windows' Docks (~/.config/cmux/dock.json, backed up first)
+  cmux sidebar refresh              Put this home's latest projects and tasks into the older native sidebar, where it's still installed
+  cmux sidebar remove               Take this home out of the older native sidebar; the last home out deletes it
   cmux console [--run=<line>]       Where the sidebar's buttons run, so a tap never lands in a chat; it closes itself after three idle seconds
   cmux act <line>                   Run one click from dashboard.sidebar.html in this home and print how it went as JSON: a console line
                                     (a session-opening one opens in the workspace you're in), or open <file-url> for a folder in Finder

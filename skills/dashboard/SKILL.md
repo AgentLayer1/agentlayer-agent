@@ -22,21 +22,18 @@ with these same two steps.
 
 ## Refresh the sidebar only
 
-"Refresh my sidebar" or "update the sidebar" means the cmux sidebar alone. Skip the steps below and make one call:
+"Refresh my sidebar" or "update the sidebar" means the sidebar alone: `dashboard.sidebar.html`, wherever it's open (cmux's Dock, a browser), and the older native cmux sidebar where a home still has it. Skip the steps below and make one call:
 
 ```
 mcp__plugin_agentlayer_agent__dashboard
 ```
 
-The tool runs outside the shell's sandbox, so it can write the sidebar where the CLI run from Bash can't. The sidebar shows no session radar, so no `checkpoint all` first. Reply with one line from the result's `workstations.cmux`:
+The tool runs outside the shell's sandbox, so it can write where the CLI run from Bash can't. The sidebar shows no session radar, so no `checkpoint all` first. The page's data is rewritten on every call, and an open page shows it within a second, so reply "The sidebar now shows this home's latest." Add one line only when the result's `workstations.cmux` says the older native sidebar needs something:
 
-| `workstations.cmux` | Reply |
+| `workstations.cmux` | Add |
 |---|---|
-| `written` | The sidebar now shows this home's latest projects, tasks, reports and goals. |
-| `unchanged` | The sidebar was already up to date. |
-| `not-installed` | The AgentLayer sidebar isn't installed; the cmux pack in configure-skills sets it up. |
-| `not-joined` | This home isn't in the sidebar yet; add it from a terminal inside cmux with `bun "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" cmux sidebar install`. |
-| `failed` | The refresh failed; the reason is in the plugin log. |
+| `written`, `unchanged`, `not-installed`, `not-joined` | Nothing: the native sidebar is current, or this home doesn't use it. |
+| `failed` | The native sidebar's refresh failed; the reason is in the plugin log. |
 
 ## Run
 
@@ -57,7 +54,7 @@ The tool runs outside the shell's sandbox, so it can write the sidebar where the
 mcp__plugin_agentlayer_agent__dashboard
 ```
 
-Returns `{ path, bytes, workstations, tasks }`; a full refresh mentions `workstations.cmux` only when it isn't `written` or `unchanged`.
+Returns `{ path, bytes, workstations, tasks }`; a full refresh mentions `workstations.cmux` only when it is `failed`.
 
 3. Open it for the user (macOS) — ONLY if this session's Bash tool runs
    commands unsandboxed. If the Bash tool description mentions a command

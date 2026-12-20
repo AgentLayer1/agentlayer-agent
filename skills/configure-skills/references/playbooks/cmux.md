@@ -2,7 +2,7 @@
 
 ## Set up
 
-Gives a cmux user the AgentLayer sidebar: one native panel in cmux's right sidebar for every agent home on the Mac that joins it, under the cmux Manager's header and tallies, with four tabs, each for the agent of the workspace you're in. **Sessions** lists every agent session, sorted by what needs you (cmux Manager), with the agent's proposals and notes in INBOX above them; it is where the sidebar opens, and its search row carries the agent's dashboard, roadmap and Finder buttons. **Projects**: a search over its tasks; a Tasks card with every live task counted, what's overdue or due this week, and the agenda by due date with each task badged with its project; then its projects grouped at work, blocked and quiet, each card with its counts, progress in the project's colour and next task, opening into its roadmap, pins and tasks. A switch beside its search shows the **Goals** instead: the year's theme, then today, this week, this month and this year, each goal with its headline, what counts as done and the block's notes, read from the goal blocks in TASKS.md. **Reports**: a search; its pins, then its newest reports by day, each card badged with its kind. **Recent**: the home's newest changed files by day, with a search. A task or report opens as a full tab, formatted. There are no MCP tools, keys or permissions: the plugin's CLI writes `~/.config/cmux/sidebars/agentlayer.js`, and every dashboard refresh (which every task change triggers) puts this home's latest projects, tasks, pins and reports in it, writing only when something changed. cmux redraws within a second and returns to Sessions. **macOS with cmux 0.65.2 up to 2.0, which dropped custom sidebars; install refuses 2.0 and points at 0.65.2.2.**
+Gives a cmux user the AgentLayer sidebar in cmux's Dock (the right sidebar's panel of terminals and browsers): `dashboard.sidebar.html`, the page every home gets beside its dashboard, shown in a chromeless browser. It holds the agent's inbox (proposals and notes), its jobs, its tasks, projects and goals, its reports and recent files, and updates within a second of a change, with no reload. One page serves every agent on the Mac: its picker moves between agents, and selecting a workspace in an agent's folder brings that agent's page. While the agent's heartbeat runs in a cmux tab, the page's buttons act (Start, Later and Dismiss, a job's Run now, Pause, Resume and Clear, Take a look, Turn on and Discuss, which open a session, and Folder in Finder): the heartbeat runner takes each click, runs it with the console's rules and answers on the page. Without a running heartbeat the buttons copy the command to run. Sessions stay with cmux (its own sidebar or the cmux Manager). There are no MCP tools, keys or permissions. **macOS with cmux 0.65.2 or later.**
 
 **(1) Check cmux:** `test -d /Applications/cmux.app && echo CMUX || echo NO_CMUX`. On `NO_CMUX`, stop: the sidebar needs the cmux app, from https://cmux.com.
 
@@ -21,21 +21,19 @@ In a session started with `agent` (this agent has its own Claude subscription), 
 bun "<plugin root>/src/cli.ts" cmux sidebar install --home="<HOME_DIR>"
 ```
 
-It checks the cmux version, adds this home to the sidebar (starting the file if this is the first home), has cmux validate it under a staging name so a rejected file never replaces the installed one, and selects it in the right sidebar. It ends with "<name> is in the AgentLayer sidebar." "cmux didn't accept the sidebar" almost always means it ran in a terminal outside cmux. Every other agent home on the Mac joins with the same line, run with its own `--home`.
+It checks the cmux version, writes this home's page and adds the home to the agent picker, puts the page in this window's Dock unless an agent's page is docked there already, and adds it to `~/.config/cmux/dock.json` (backed up first) so new windows open it too. It ends with "<name>'s sidebar is in the Dock." "cmux didn't add the sidebar to the Dock" almost always means it ran in a terminal outside cmux. Every other agent home on the Mac joins with the same line, run with its own `--home`. For the buttons to act, the agent's heartbeat runs in a cmux tab (`/heartbeat`).
 
 **(4) Summary:**
 
 ```
 ✅ cmux pack activated.
 
-Sidebar:           ~/.config/cmux/sidebars/agentlayer.js (this home joined)
+Sidebar:           the Dock (dashboard.sidebar.html; new windows via ~/.config/cmux/dock.json)
+Buttons:           act while the heartbeat runs in a cmux tab; otherwise they copy
 Tool permissions:  none
 Keys:              none
-
-Show it:           cmux right-sidebar set custom agentlayer
-Refresh by hand:   bun "<plugin root>/src/cli.ts" cmux sidebar refresh --home="<HOME_DIR>"
 ```
 
 ## Remove
 
-- Hand the operator `bun "<plugin root>/src/cli.ts" cmux sidebar remove --home="<HOME_DIR>"` to run in their own terminal (the sandbox can't write `~/.config/cmux/`). Other homes stay in the sidebar; when this was the last one the file is deleted, and `cmux right-sidebar set files` picks another right sidebar.
+- Close the sidebar's tab in the Dock, and remove the `agentlayer-sidebar` control from `~/.config/cmux/dock.json` so new windows don't open it. A home installed before the Dock sidebar may still be in the older native sidebar: hand the operator `bun "<plugin root>/src/cli.ts" cmux sidebar remove --home="<HOME_DIR>"` to run in their own terminal (the sandbox can't write `~/.config/cmux/`), and `cmux right-sidebar set files` picks another right sidebar once the last home is out.
