@@ -199,7 +199,7 @@ al_prereqs_finish() {
     exit 1
   fi
   al_para "Your $AL_MACHINE is ready for an agent."
-  al_note "To set one up, run the guide again and choose Set up an agent$([[ ${AL_CMUX:-} == yes ]] && printf ', which also checks the Ghostty and cmux settings'). An agent from another plugin moves over with that plugin's own move command instead."
+  al_note "To set one up, run the guide again and choose Set up an agent$([[ ${AL_WORKSTATION:-} == cmux ]] && printf ', which also checks the Ghostty and cmux settings'). An agent from another plugin moves over with that plugin's own move command instead."
   printf '\n'
   exit 0
 }

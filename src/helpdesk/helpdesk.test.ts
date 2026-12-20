@@ -12,12 +12,12 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { tools } from '@/helpdesk/tool';
-import { assertFilters, connectors, noteHtml, resolveConnector } from './connectors';
+import { assertFilters, connectors, noteHtml, resolveConnector } from './registry';
 import { downloadsFolder, safeName, saveToTemp } from './download';
-import { issueFilter, mapAccount, mapIssue, mapMessage, pylon } from './pylon';
+import { issueFilter, mapAccount, mapIssue, mapMessage, pylon } from './adapters/pylon/connector';
 import { queueStats, UNTAGGED } from './stats';
-import { adminLink, mapThread, mapTicket, supportcandy, toIso, type Lookups } from './supportcandy';
-import type { HelpdeskConnector, HelpdeskName, HelpdeskTicket } from './types';
+import { adminLink, mapThread, mapTicket, supportcandy, toIso, type Lookups } from './adapters/supportcandy';
+import type { HelpdeskConnector, HelpdeskName, HelpdeskTicket } from './contract';
 
 const LOOKUPS: Lookups = {
   statuses: new Map([['1', 'Open'], ['4', 'Closed']]),

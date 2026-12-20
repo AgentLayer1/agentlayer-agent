@@ -76,15 +76,15 @@ describe('validate', () => {
     expect(categoryOf(ACTIVE)).toBeUndefined();
   });
 
-  test('an unknown category, engage, context, model or notify adapter is refused by name', () => {
+  test('an unknown category, engage, context or model, or a notify name of the wrong shape, is refused by name', () => {
     expect(
-      errorsOf({ ...ACTIVE, category: 'news', engage: 'loud', context: 'full', model: 'gpt', notify: ['slack'] })
+      errorsOf({ ...ACTIVE, category: 'news', engage: 'loud', context: 'full', model: 'gpt', notify: ['Not one'] })
     ).toEqual([
       'category: one of engineering, planning, briefings, brain',
       'engage: one of silent, on-change, always',
       'context: one of home, lean',
       'model: one of haiku, sonnet, opus',
-      'notify: "slack" isn\'t one of cmux, mac'
+      'notify: "Not one" isn\'t an alert\'s name'
     ]);
   });
 

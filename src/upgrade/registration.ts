@@ -4,8 +4,8 @@
  * the upgrade skill flips itself. On Antigravity, which loads the checkout named in the user's personal plugins.json,
  * it reports a manifest naming another checkout of this plugin, and an installed copy that would load it twice.
  */
-import { entriesOf, namesCheckout } from '@/hosts/antigravity';
-import { codexDataDir, codexHost } from '@/hosts/codex';
+import { entriesOf, namesCheckout } from '@/hosts/adapters/antigravity/host';
+import { codexDataDir, codexHost } from '@/hosts/adapters/codex';
 import type { HostName } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
 import { listDirs } from '@/shared/text';

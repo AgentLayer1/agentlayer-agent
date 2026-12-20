@@ -4,7 +4,7 @@ import type { EngineInterface, On } from 'claude-code';
 import { HEARTBEAT_FEATURE } from '../shared/catalog';
 import { errorText } from '../shared/cli';
 import { MESSAGE_CHOICES, noticeText, notesSent, parseDecision, type Decision } from './beat';
-import { runCli } from './host';
+import { runCli } from '../shared/run-cli';
 import { TAB_EMPTY, bandText, parseAsk, parseView, type HeartbeatAsk, type JobVerb } from './contract';
 import { isHeartbeatType, isResponsibilityType, registerGuard } from './guard';
 import { acquire, dashboardLink, ensurePulse, localZone, release, removeLock, restore, roleOf, registerRunner, tickSoon } from './runner';

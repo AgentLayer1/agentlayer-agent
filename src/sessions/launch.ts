@@ -1,26 +1,18 @@
 import { FOLDERS, homeLauncher } from '@/config';
 import { DAY_MS } from '@/shared/date';
-import { isRecord } from '@/shared/json-block';
 import { shellQuoted } from '@/shared/shell-quote';
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /**
- * Where a session lives, in the terms of the one launcher that can reach it again. The union grows by a member per
- * launcher, so each one's fields stay typed.
+ * Where a session lives, in the terms of the workstation that can reach it again: the workspace a new session opens
+ * in, and the surface (tab or pane) the session itself runs in.
  */
-export type SessionPlace = { adapter: 'cmux'; surfaceId: string; workspaceId: string };
-
-/**
- * A stored place read back, or null when it isn't one a launcher knows.
- */
-export const parsePlace = (data: unknown): SessionPlace | null =>
-  isRecord(data) &&
-  data.adapter === 'cmux' &&
-  typeof data.surfaceId === 'string' &&
-  typeof data.workspaceId === 'string'
-    ? { adapter: 'cmux', surfaceId: data.surfaceId, workspaceId: data.workspaceId }
-    : null;
+export interface SessionPlace {
+  adapter: string;
+  surfaceId: string;
+  workspaceId: string;
+}
 
 export type Launcher = ReturnType<typeof homeLauncher>;
 
@@ -44,7 +36,7 @@ export interface StartInput {
  * Something that can find this session and open another beside it: a workspace app, a terminal multiplexer.
  */
 export interface SessionLauncher {
-  name: SessionPlace['adapter'];
+  name: string;
   /**
    * The current process's place when this launcher can reach it, read from the environment the process inherited.
    */

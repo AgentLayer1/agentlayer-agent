@@ -1,6 +1,6 @@
 import { PLUGIN_SOURCE_ROOT, agentSlug, dataDirOf, pluginName, pluginVersion } from '@/shared/naming';
 import { agentHomePath, env, isAgentHome, secretStatus } from '@/shared/env';
-import type { Location } from '@/shared/keystore/adapter';
+import type { Location } from '@/keystore/registry';
 import { expandTilde } from '@/shared/paths';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';

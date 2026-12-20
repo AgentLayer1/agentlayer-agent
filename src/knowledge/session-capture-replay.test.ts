@@ -283,7 +283,7 @@ describe('a capture replayed after an interrupted write', () => {
 
   test("Claude Code 2.1.331's own record of a heartbeat look is recognised, so a change in its format fails here", async () => {
     // Every field as that version wrote it; only the content is invented.
-    const fixture = readFileSync(resolve(import.meta.dir, '..', 'hosts', 'fixtures', 'claude-code-2.1.331-heartbeat-look.jsonl'), 'utf-8');
+    const fixture = readFileSync(resolve(import.meta.dir, '..', 'hosts', 'adapters', 'claude', 'fixtures', 'claude-code-2.1.331-heartbeat-look.jsonl'), 'utf-8');
     writeFileSync(transcriptPath, fixture.replaceAll('agentlayer', pluginName()), 'utf-8');
     expect(await capture('1a2b3c4d-0000-4000-8000-000000004444')).toMatchObject({ saved: true });
     expect(occurrences('fixture-look:')).toBe(0);

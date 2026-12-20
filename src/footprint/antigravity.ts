@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { readMergedSettings } from '@/home/settings-scope';
 import { sandboxWritesOf, workRootsOf } from '@/home/work-roots';
-import { entriesOf } from '@/hosts/antigravity';
+import { entriesOf } from '@/hosts/adapters/antigravity/host';
 import { stringsOf, valueAt } from '@/shared/json-block';
 import { isInside, resolvedPath } from '@/shared/paths';
 import { commandCliPath } from '@/statusline/setting';

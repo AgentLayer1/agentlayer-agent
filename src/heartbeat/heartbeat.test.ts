@@ -99,7 +99,7 @@ test('the CLI reads the runner lock as its mod does: one with no token is no run
   const path = resolve(dir, 'runner.json');
   const lock = { token: 'tok', session: 's-1', title: 'Ada · s-1', since: NOW.toISOString(), beatAt: NOW.toISOString(), every: 55 };
   try {
-    writeFileSync(path, JSON.stringify({ ...lock, place: { cmux: { surfaceId: 'surface-1' } } }));
+    writeFileSync(path, JSON.stringify({ ...lock, place: { adapter: 'cmux', surfaceId: 'surface-1' } }));
     expect(readRunner(path)).toEqual(lock);
     writeFileSync(path, JSON.stringify({ ...lock, token: '' }));
     expect(readRunner(path)).toBeNull();

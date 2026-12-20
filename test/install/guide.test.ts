@@ -3,7 +3,8 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { CMUX_BEFORE, MIN_CMUX } from '@/cmux/app';
+import { MIN_CMUX } from '@/workstations/adapters/cmux/app';
+import { WORKSTATIONS } from '@/workstations/registry';
 import { NAME_RE } from '@/shared/agent-name';
 import { BANNER_LINES, DEFAULT_AGENT_COLORS, DEFAULT_AGENT_NAME } from '@/shared/persona';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
@@ -326,8 +327,9 @@ describe('cmux', () => {
   test.concurrent('choosing cmux on a Mac without it starts with Ghostty', async () => {
     const { made } = setUpMac();
     ['Ghostty', 'cmux'].forEach((name) => rmSync(join(made.apps, `${name}.app`), { recursive: true }));
-    const run = await guide(made, [], '11');
+    const run = await guide(made, [], '12');
     expect(run.out).toContain('✓ Workspace · cmux');
+    expect(run.out).not.toContain('recommended\n  2');
     expect(run.out).toContain('https://ghostty.org');
     expect(changingCalls(run)).toEqual([]);
   });
@@ -340,12 +342,27 @@ describe('cmux', () => {
     expect(run.out).toContain('Check for Updates');
   });
 
-  test.concurrent('a cmux without custom sidebars points back at the classic release', async () => {
+  test.concurrent('any cmux from the floor up is taken, 2.0 included', async () => {
     const { made } = setUpMac();
     app(made, 'cmux', '2.0.0');
     const run = await guide(made, ['--list']);
-    expect(run.out).toContain("2.0.0 doesn't run custom sidebars");
-    expect(run.out).toContain('releases/tag/v0.65.2.2');
+    expect(run.out).toContain('✓ cmux');
+    expect(run.out).not.toContain('custom sidebars');
+  });
+
+  test.concurrent('with no workstation on the Mac, the default is none, and nothing is recommended', async () => {
+    const { made } = setUpMac();
+    rmSync(join(made.apps, 'cmux.app'), { recursive: true });
+    const run = await guide(made, ['--list']);
+    expect(run.out).toContain('✓ Workspace · none for now');
+    expect(run.out).not.toContain('Ghostty settings');
+  });
+
+  test.concurrent('an unknown workstation is refused by name', async () => {
+    const { made } = setUpMac();
+    const run = await guide(made, ['--list', '--workstation=rex']);
+    expect(run.code).toBe(2);
+    expect(run.out).toContain('--workstation takes one of: cmux, none.');
   });
 
   test.concurrent('cmux in ~/Applications is asked to move, since the sidebar looks in /Applications', async () => {
@@ -355,11 +372,11 @@ describe('cmux', () => {
     expect((await guide(made, ['--list'])).out).toContain('Move cmux.app into');
   });
 
-  test.concurrent('declining cmux makes Obsidian the recommended way to read the brain', async () => {
+  test.concurrent('declining a workstation makes Obsidian the recommended way to read the brain', async () => {
     const { made } = setUpMac();
     rmSync(join(made.apps, 'Obsidian.app'), { recursive: true });
-    const run = await guide(made, ['--list', '--no-cmux']);
-    expect(run.out).toContain('✓ Workspace · no cmux');
+    const run = await guide(made, ['--list', '--workstation=none']);
+    expect(run.out).toContain('✓ Workspace · none for now');
     expect(run.out).toContain('Obsidian');
     expect(run.out).toContain('recommended');
     expect(run.out).not.toContain('Ghostty settings');
@@ -1359,7 +1376,7 @@ describe('the guide’s copies of the plugin’s rules', () => {
     expect(value('AL_MIN_BUN')).toBe(floor('bun'));
     expect(value('AL_MIN_CLAUDE')).toBe(floor('claude'));
     expect(value('AL_MIN_CMUX')).toBe(MIN_CMUX);
-    expect(value('AL_CMUX_BEFORE')).toBe(CMUX_BEFORE);
+    expect(value('AL_WORKSTATIONS').split(' ')).toEqual(WORKSTATIONS.filter((station) => station.start).map((station) => station.name));
     expect(value('AL_NAME_PATTERN')).toBe(NAME_RE.source);
   });
 

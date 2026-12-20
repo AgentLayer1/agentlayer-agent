@@ -114,7 +114,7 @@ Groups:
   worktree                          Create a sibling git worktree of <repoPath> and bootstrap it (copy locals → install → build); \`worktree remove\` tears one down safely
   seed                              One-shot agent handoff: scan what this home could seed a teammate with, export a reviewed selection as a zip bundle, import a bundle into a fresh home
   database                          Query/inspect/fork local Postgres via AGENT_DB_<NAME> connections (real terminal — outside the Bash sandbox)
-  cmux                              The optional cmux pack: the AgentLayer sidebar, one per Mac, that every home on it joins
+  workstations                      Where the operator works (cmux today): the sidebar page in it, and each workstation's own verbs
 
 Task commands:
   task query [--status=X] [--priority=P0-P3] [--project=NAME]
@@ -217,13 +217,14 @@ Worktree commands:
                                     Keeps the branch unless --delete-branch. --dry-run reports the status without
                                     touching anything. Same sandbox note — use remove_worktree there.
 
-Sidebar commands for cmux (this CLI's, not the cmux app's own; run them from a terminal inside cmux):
-  cmux sidebar install              Put the sidebar page (dashboard.sidebar.html) in this cmux window's Dock, add this home to its agent
-                                    picker, and seed it into new windows' Docks (~/.config/cmux/dock.json, backed up first)
-  cmux sidebar refresh              Put this home's latest into its sidebar page's data (every change and dashboard refresh also does this)
-  cmux act <line>                   Run one click from dashboard.sidebar.html in this home and print how it went as JSON: a console line
+Workstation commands (the sidebar verbs act on the workstation this runs inside, or the one --workstation names):
+  workstations sidebar install [--workstation=<name>]
+                                    Put the sidebar page (dashboard.sidebar.html) in the workstation (cmux: this window's Dock,
+                                    seeded into new windows' Docks), and add this home to its agent picker
+  workstations sidebar refresh      Put this home's latest into its sidebar page's data (every change and dashboard refresh also does this)
+  workstations sidebar act <line>   Run one click from dashboard.sidebar.html in this home and print how it went as JSON: a console line
                                     (a session-opening one opens in the workspace you're in), or open <file-url> for a folder in Finder
-  cmux settings --file=<ghostty|cmux> [--launcher=<claude|agent>] [--host=<codex,antigravity>] [--json]
+  workstations cmux settings --file=<ghostty|cmux> [--launcher=<claude|agent>] [--host=<codex,antigravity>] [--json]
                                     Compare a Mac's Ghostty or cmux settings with the recommended ones (read-only;
                                     prints what to paste and the command to run; without --json, exit 3 unless the file is complete);
                                     --host adds the button for each host set up here
@@ -234,7 +235,7 @@ Notes commands:
                                     Hand out the next scouting run's lens (recorded as run), the agent it runs in, and that agent's whole task; names each line of knowledge/public.md it leaves out
   notes public                      What the code keeps of knowledge/public.md, and each line it leaves out; hands out no run
   messages decide <start|later|dismiss> <id> [--workspace=<id>]
-                                    Open a session on a proposal or a note (in that cmux workspace when named; outside cmux, print the command that opens it), put it off until morning, or drop it
+                                    Open a session on a proposal or a note (in that workspace when named; where no workstation can open one, print the command that opens it), put it off until morning, or drop it
 
 Sessions commands:
   sessions roster [--json] [--hours=N] [--all]
@@ -300,14 +301,14 @@ async function run(): Promise<void> {
     process.exit(group ? 0 : 1);
   }
 
-  // Read-only, and runs before a home exists: the setup guide checks a Mac's terminal settings with it. It comes
+  // A workstation's own verbs need no home (the setup guide checks a Mac's terminal settings with cmux's), so they come
   // before the invocation log below, which writes into the home it runs in.
-  if (group === 'cmux' && command === 'settings') {
-    const { runSettingsCommand } = await import('@/cmux/settings');
-    process.exit(runSettingsCommand(flag('file'), bool('json'), flag('launcher'), flag('host')));
+  if (group === 'workstations' && command !== 'sidebar') {
+    const { runStationCommand } = await import('@/workstations/command');
+    process.exit(await runStationCommand(command, { verb: args[0], flag, bool }));
   }
 
-  // Read-only and homeless like cmux settings: the setup guide lists what to remove with it from any folder.
+  // Read-only and homeless like a workstation's own verbs: the setup guide lists what to remove with it from any folder.
   if (group === 'footprint') {
     const [{ runFootprintCommand }, { pluginVersion, CLI_PATH }, { env }, { tildifyHome }] = await Promise.all([
       import('@/footprint/command'),
@@ -359,9 +360,8 @@ async function run(): Promise<void> {
   // MCP-invoked traffic. Lazy-imported because @/shared/log resolves AGENT_HOME
   // and we want loadProjectEnv() to have run first.
   const { log } = await import('@/shared/log');
-  if (group !== 'guard' && group !== 'policy' && group !== 'session-state' && !(group === 'cmux' && command === 'console')) {
-    // guard runs before every shell command, session-state on every turn; logging each run would drown the file. The
-    // console is a screen of its own, where the line would be the first thing a non-technical operator reads.
+  if (group !== 'guard' && group !== 'policy' && group !== 'session-state') {
+    // guard runs before every shell command, session-state on every turn; logging each run would drown the file.
     log.with('cli').info(`${group}${command ? ` ${command}` : ''}${args.length ? ` ${args.join(' ')}` : ''}`);
   }
 
@@ -776,9 +776,9 @@ async function run(): Promise<void> {
     return;
   }
 
-  if (group === 'cmux') {
-    const { runCmuxCommand } = await import('@/cmux/command');
-    process.exit(await runCmuxCommand(command, args));
+  if (group === 'workstations') {
+    const { runSidebarCommand } = await import('@/workstations/command');
+    process.exit(await runSidebarCommand(args, flag('workstation')));
   }
 
   if (group === 'worktree') {
@@ -825,10 +825,17 @@ async function run(): Promise<void> {
     if (!repoPath || !branch) {
       throw new Error(`Usage: ${CLI_COMMAND} worktree <repoPath> --branch=BRANCH [--base=REF] [--slug=SLUG] [--extra=sub1,sub2]`);
     }
-    const { setupWorktree } = await import('@/worktree/setup');
+    const [{ setupWorktree }, { WORKSTATIONS }] = await Promise.all([import('@/worktree/setup'), import('@/workstations/registry')]);
     console.log(
       JSON.stringify(
-        setupWorktree({ repoPath, branch, baseBranch: flag('base'), slug: flag('slug'), extraInstalls: flagArr('extra') }),
+        await setupWorktree({
+          repoPath,
+          branch,
+          baseBranch: flag('base'),
+          slug: flag('slug'),
+          extraInstalls: flagArr('extra'),
+          localDirs: WORKSTATIONS.flatMap((station) => station.localDirs ?? [])
+        }),
         null,
         2
       )

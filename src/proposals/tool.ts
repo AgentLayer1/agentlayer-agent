@@ -1,4 +1,4 @@
-import { announceProposals, redrawHome } from '@/adapters';
+import { announceProposals, redrawHome } from '@/workstations/registry';
 import { FOLDERS } from '@/config';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { defineTool, type ToolDef } from '@/shared/tool-def';

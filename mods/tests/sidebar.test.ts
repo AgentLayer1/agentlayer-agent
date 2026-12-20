@@ -5,7 +5,7 @@ import { HOME, USER_HOME, fakeHost, machine } from './fake-host';
 import type { FakeHost } from './fake-host';
 
 const SIDEBAR = `${USER_HOME}/.config/cmux/dock.json`;
-const REFRESH = ['cmux', 'sidebar', 'refresh', `--home=${HOME}`];
+const REFRESH = ['workstations', 'sidebar', 'refresh', `--home=${HOME}`];
 
 const refreshes = (host: FakeHost) => host.argv.filter((argv) => argv.slice(2).join(' ') === REFRESH.join(' '));
 

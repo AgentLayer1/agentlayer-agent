@@ -322,6 +322,11 @@ al_agents_table() {
 
 # A home with its own Claude subscription starts with the agent launcher, which passes that file to Claude Code;
 # started with claude, it would bill the default login instead.
+# " in a cmux tab" when the agents run in a workstation; nothing when none was picked or the guide doesn't ask.
+al_in_workstation() {
+  [[ -n ${AL_WORKSTATION:-} && $AL_WORKSTATION != none ]] && printf ' in a %s tab' "$AL_WORKSTATION"
+}
+
 start_line() {
   local home=$1 init=$2 only=${3:-} claude cd picked=""
   claude=$(al_tool_path claude)
@@ -353,10 +358,10 @@ finish() {
     exit 0
   }
   if [[ -n $AL_NEW_HOME ]]; then
-    al_para "Ready. Start setup$([[ $AL_CMUX == yes ]] && printf ' in a cmux tab'), which asks a few questions and wakes your agent:"
+    al_para "Ready. Start setup$(al_in_workstation), which asks a few questions and wakes your agent:"
     al_box "$(start_line "$AL_NEW_HOME" init)"
   else
-    al_para "All set. To start an agent$([[ $AL_CMUX == yes ]] && printf ' in a cmux tab'), run its Start command in its folder. For $(basename "${AL_HOMES[0]:-}"):"
+    al_para "All set. To start an agent$(al_in_workstation), run its Start command in its folder. For $(basename "${AL_HOMES[0]:-}"):"
     al_box "$(start_line "${AL_HOMES[0]:-}" "")"
     al_note "A new agent: run the guide again and choose Set up a new agent."
   fi

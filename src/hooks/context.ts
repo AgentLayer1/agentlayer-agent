@@ -49,7 +49,7 @@ import {
   TRAILING_SEPARATOR_RE,
   TURN_MARKER
 } from '@/knowledge/session-format';
-import { withoutBackgroundRuns } from '@/hosts/claude-transcript';
+import { withoutBackgroundRuns } from '@/hosts/adapters/claude/transcript';
 
 const log = baseLog.session.with('context');
 

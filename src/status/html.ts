@@ -4,9 +4,9 @@
  * Kept separate from the renderer so the rendering stays pure and testable without
  * touching the filesystem.
  */
-import { redrawHome } from '@/adapters';
+import { redrawHome } from '@/workstations/registry';
 import { FILES, FOLDERS } from '@/config';
-import { writeSidebarPage } from '@/sidebar/page';
+import { writeSidebarPage } from '@/workstations/sidebar/page';
 import { writeFileAtomic } from '@/shared/utils';
 import { writeDashboard, type DashboardCounts } from '@/tasks/dashboard';
 import { buildWork, readTasks } from '@/work/build';

@@ -10,7 +10,7 @@ source "$AL_DIR/lib.sh"
 AL_OS_NAME=macOS
 AL_MACHINE=Mac
 AL_MIN_MACOS=26
-# The cmux pack looks for cmux in the first of these. Overridable so tests see only their own apps.
+# The workstation packs look for their app in the first of these. Overridable so tests see only their own apps.
 AL_APP_DIRS=${AL_APP_DIRS:-"/Applications:$HOME/Applications"}
 
 mac_app() {
@@ -170,19 +170,37 @@ show_gh() {
   os_package gh
 }
 
-# --- cmux ---
+# --- Workstation ---
 
-decide_cmux() {
-  if [[ -z $AL_CMUX ]]; then
-    if mac_app cmux; then
-      AL_CMUX=yes
+# The one workstation already on this Mac is taken without asking. With none, or several, a pick list asks, recommending
+# nothing: those on this Mac first, so Enter takes what the Mac has, and a Mac with none takes none.
+decide_workstation() {
+  local name installed=() options=() picks=()
+  if [[ -z $AL_WORKSTATION ]]; then
+    for name in $AL_WORKSTATIONS; do
+      if mac_app "$name"; then installed+=("$name"); fi
+    done
+    if [[ ${#installed[@]} -eq 1 ]]; then
+      AL_WORKSTATION=${installed[0]}
     else
-      al_choose "Use cmux as your agent's workspace?"$'\n'"A Mac terminal for running agents side by side, with the AgentLayer sidebar." \
-        "Yes, use cmux"$'\t'"recommended" "No, skip it"
-      if [[ $AL_CHOICE == 1 ]]; then AL_CMUX=yes; else AL_CMUX=no; fi
+      for name in ${installed[@]+"${installed[@]}"}; do
+        options+=("$name"$'\t'"installed")
+        picks+=("$name")
+      done
+      options+=("None for now"$'\t'"add one later")
+      picks+=(none)
+      for name in $AL_WORKSTATIONS; do
+        if ! mac_app "$name"; then
+          options+=("$name")
+          picks+=("$name")
+        fi
+      done
+      al_choose "Which workspace should your agents run in?"$'\n'"A Mac terminal for running agents side by side, with the AgentLayer sidebar." "${options[@]}"
+      AL_WORKSTATION=${picks[AL_CHOICE - 1]}
     fi
   fi
-  if [[ $AL_CMUX == yes ]]; then al_done "Workspace" "cmux"; else al_done "Workspace" "no cmux"; fi
+  [[ " $AL_WORKSTATIONS none " == *" $AL_WORKSTATION "* ]] || al_die "--workstation takes one of: $AL_WORKSTATIONS, none." 2
+  if [[ $AL_WORKSTATION == none ]]; then al_done "Workspace" "none for now"; else al_done "Workspace" "$AL_WORKSTATION"; fi
 }
 
 check_ghostty() { mac_app_check Ghostty; }
@@ -198,10 +216,8 @@ check_cmux() {
   if [[ -d "$primary/cmux.app" ]]; then
     local version
     version=$(mac_app_version "$primary/cmux.app")
-    al_meets_floor "$version" "$AL_MIN_CMUX" || return 1
-    al_version_ge "${version:-0}" "$AL_CMUX_BEFORE" || return 0
-    AL_DETAIL="$version doesn't run custom sidebars"
-    return 1
+    al_meets_floor "$version" "$AL_MIN_CMUX"
+    return
   fi
   if mac_app cmux; then
     AL_DETAIL="in $(al_show_path "$(dirname "$AL_APP_PATH")"), not $primary"
@@ -214,10 +230,6 @@ check_cmux() {
 show_cmux() {
   case "$AL_DETAIL" in
     *" is older than "*) al_para "Open cmux and choose cmux, Check for Updates, in its menu. The AgentLayer sidebar needs $AL_MIN_CMUX or later." ;;
-    *" doesn't run custom sidebars")
-      al_para "cmux $AL_CMUX_BEFORE replaced the custom sidebars the AgentLayer sidebar is built on. Install cmux 0.65.2.2 in its place."
-      al_link https://github.com/manaflow-ai/cmux/releases/tag/v0.65.2.2
-      ;;
     in\ *) al_para "Move cmux.app into $(mac_primary_apps): the AgentLayer sidebar looks for it there." ;;
     *)
       al_para "Download cmux, drag it into Applications, and open it once."
@@ -242,7 +254,7 @@ MAC_SETTINGS_PASTE=""
 # One read of the plugin's checker: the missing count and summary first, then the parts a card shows.
 check_settings() {
   local parsed status
-  parsed=$(AGENT_LOG_FILE=off bun "$AL_ROOT/src/cli.ts" cmux settings --file="$MAC_SETTINGS_FILE" --launcher="$MAC_LAUNCHER" --json </dev/null 2>/dev/null | bun -e '
+  parsed=$(AGENT_LOG_FILE=off bun "$AL_ROOT/src/cli.ts" workstations cmux settings --file="$MAC_SETTINGS_FILE" --launcher="$MAC_LAUNCHER" --json </dev/null 2>/dev/null | bun -e '
     const report = JSON.parse(await Bun.stdin.text());
     process.stdout.write([report.status, report.summary, report.report.join("\n"), report.command, report.paste].join("\x1e"));
   ' 2>/dev/null)
@@ -269,7 +281,7 @@ MAC_LAUNCHER=claude
 
 os_after_agents() {
   local home
-  [[ $AL_CMUX == yes && -n $AL_FIRST_ROOT ]] || return 0
+  [[ $AL_WORKSTATION == cmux && -n $AL_FIRST_ROOT ]] || return 0
   AL_ROOT=$AL_FIRST_ROOT
   # Any home with its own subscription makes agent the button's launcher; it runs plain claude everywhere else.
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
@@ -309,8 +321,8 @@ main() {
   al_step "gh" "$gh_kind" check_gh show_gh
   al_pack_steps
 
-  decide_cmux
-  if [[ $AL_CMUX == yes ]]; then
+  decide_workstation
+  if [[ $AL_WORKSTATION == cmux ]]; then
     al_step "Ghostty" required check_ghostty show_ghostty
     al_step "cmux" required check_cmux show_cmux
   else

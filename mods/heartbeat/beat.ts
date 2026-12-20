@@ -9,7 +9,7 @@ const WORKSPACE_FLAG = '--workspace=';
 export interface Decision {
   choice: MessageChoice;
   id: string;
-  /** The cmux workspace a Start opens its session in, when the sidebar picked one. */
+  /** The workspace a Start opens its session in, when the sidebar picked one. */
   workspace?: string;
 }
 
@@ -23,19 +23,6 @@ export const parseDecision = (args: string): Decision | null => {
   }
   return workspace ? { choice, id, workspace } : { choice, id };
 };
-
-const WORKSPACE_LINE = /^\s*\*?\s*workspace:\S+\s+(.+?)(?:\s+\[selected\])?\s*$/;
-// cmux titles an unnamed workspace by its folder, which names no kind of work.
-const PATH_TITLE = /^(\/|~|…\/)/;
-
-/**
- * The workspace titles in `cmux workspace list`'s output, in its order, those that are only a folder left out.
- */
-export const workspaceTitles = (stdout: string): string[] =>
-  stdout
-    .split('\n')
-    .map((line) => WORKSPACE_LINE.exec(line)?.[1]?.trim() ?? '')
-    .filter((title) => title !== '' && !PATH_TITLE.test(title));
 
 interface SentNote {
   id: string;

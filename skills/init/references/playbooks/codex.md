@@ -23,7 +23,7 @@ bun "$PLUGIN_ROOT/skills/init/scripts/codex-user-config.ts" --home "$HOME_DIR" -
 **A toolbar button, in cmux.** When `CMUX_WORKSPACE_ID` is set (this session runs inside cmux), ask with `AskUserQuestion`: "Add an OpenAI Codex button to the cmux toolbar?" (options: "Yes, show me what to paste" / "No"). On yes, run the read-only check with this host's button:
 
 ```bash
-bun "$PLUGIN_ROOT/src/cli.ts" cmux settings --file=cmux --host=codex
+bun "$PLUGIN_ROOT/src/cli.ts" workstations cmux settings --file=cmux --host=codex
 ```
 
 Exit 0 means the button is already there: say so in one line. Otherwise show its command and the text under **To paste**, in that order, for the operator to merge into `~/.config/cmux/cmux.json` themselves (the sandbox can't write there), then `cmux reload-config` from a cmux tab. The button opens a new tab running `codex`. Never write the file.

@@ -1,7 +1,7 @@
 import type { EngineInterface, On } from 'claude-code';
 
-import { DOCK_CONTROL_ID } from '../heartbeat/page';
 import { cliArgv } from '../shared/cli';
+import { sidebarShown } from '../workstations/registry';
 import { showsInRecent } from './paths';
 
 const HOME_RECHECK_MS = 60_000;
@@ -35,25 +35,21 @@ async function home($: EngineInterface): Promise<string | undefined> {
   return lookup;
 }
 
-// The home a write landed in, when Recent lists the file and `cmux sidebar install` put the sidebar in the Dock config.
+// The home a write landed in, when Recent lists the file and a workstation shows the sidebar page.
 // Sessions start in their home, so a path outside the session's folder, or one Recent leaves out, costs no call at all.
 async function shownHome($: EngineInterface, path: string): Promise<string | undefined> {
   const folder = await $.session.root();
   if (!path.startsWith(`${folder}/`) || !showsInRecent(path.slice(folder.length + 1))) {
     return undefined;
   }
-  const [root, userHome] = await Promise.all([home($), $.env.get('HOME')]);
-  if (root !== folder || userHome === undefined) {
-    return undefined;
-  }
-  const dock = await $.fs.read(`${userHome}/.config/cmux/dock.json`).catch(() => '');
-  return dock.includes(`"${DOCK_CONTROL_ID}"`) ? root : undefined;
+  const root = await home($);
+  return root === folder && (await sidebarShown($)) ? root : undefined;
 }
 
 async function drain($: EngineInterface, root: string): Promise<void> {
   wanted = false;
   await $.process
-    .run(cliArgv($.plugin.root, ['cmux', 'sidebar', 'refresh', `--home=${root}`]), { cwd: root })
+    .run(cliArgv($.plugin.root, ['workstations', 'sidebar', 'refresh', `--home=${root}`]), { cwd: root })
     .catch(() => undefined);
   return wanted ? drain($, root) : undefined;
 }

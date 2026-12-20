@@ -1,6 +1,6 @@
 import { isThrowawaySkill } from '../../mods/shared/background';
 import { PLUGIN_NAME } from '@/config';
-import { backgroundByText, isCaveatOnly, unkeptRun } from '@/hosts/claude-transcript';
+import { backgroundByText, isCaveatOnly, unkeptRun } from '@/hosts/adapters/claude/transcript';
 import type { HostName } from '@/hosts/contract';
 import type { TranscriptTurn } from '@/knowledge/types';
 import { isRecord } from '@/shared/json-block';

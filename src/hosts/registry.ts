@@ -1,6 +1,6 @@
-import { antigravityHost } from '@/hosts/antigravity';
-import { claudeHost } from '@/hosts/claude';
-import { codexHost } from '@/hosts/codex';
+import { antigravityHost } from '@/hosts/adapters/antigravity/host';
+import { claudeHost } from '@/hosts/adapters/claude/host';
+import { codexHost } from '@/hosts/adapters/codex';
 import { isHostName, type HostAdapter, type HostName } from '@/hosts/contract';
 
 const BY_NAME: Record<HostName, HostAdapter> = { claude: claudeHost, codex: codexHost, antigravity: antigravityHost };

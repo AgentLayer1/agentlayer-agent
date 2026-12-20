@@ -1,5 +1,5 @@
 import { parseEnv } from '@/shared/dotenv-line';
-import { ADAPTERS, parseSecretValue, type Location, type SecretRef, type SecretValue } from '@/shared/keystore/adapter';
+import { ADAPTERS, parseSecretValue, type Location, type SecretRef, type SecretValue } from '@/keystore/registry';
 import {
   fingerprintIndex,
   fingerprintsDir,
@@ -7,7 +7,7 @@ import {
   redactLength,
   textForms,
   writeFingerprint
-} from '@/shared/keystore/fingerprints';
+} from '@/keystore/fingerprints';
 import { isRecord } from '@/shared/json-block';
 import { addRedactor, isSensitiveKey } from '@/shared/log';
 import { CLI_COMMAND, RUNTIME_DIR, TEST_HOME_VAR, ownDataDir, resolveEnv } from '@/shared/naming';

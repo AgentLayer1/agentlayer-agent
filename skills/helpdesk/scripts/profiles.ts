@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { STOREFRONTS } from "../../../src/appstore/storefronts";
-import { HELPDESKS, type HelpdeskName } from "../../../src/helpdesk/types";
+import { HELPDESKS, type HelpdeskName } from "../../../src/helpdesk/contract";
 import { isoWeekOf } from "../../../src/tasks/horizon";
 
 /**

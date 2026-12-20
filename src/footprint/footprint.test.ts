@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/cmux/settings';
+import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/workstations/adapters/cmux/settings';
 import { downloadsFolder } from '@/helpdesk/download';
 import { HOME_BINDING_KEY, HOME_GIT_DIR_KEY } from '@/home/git-dir-record';
 import { PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';

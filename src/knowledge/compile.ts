@@ -8,7 +8,7 @@
 import { FILES, FOLDERS, KNOWLEDGE, PLUGIN_NAME } from '@/config';
 import { chunkSessionLog } from '@/knowledge/chunk';
 import { operatorTurns, renderOperatorTurns } from '@/knowledge/operator-turns';
-import { withoutBackgroundRuns } from '@/hosts/claude-transcript';
+import { withoutBackgroundRuns } from '@/hosts/adapters/claude/transcript';
 import { ENTRY_HEADER_RE } from '@/knowledge/session-format';
 import { loadState, saveState } from '@/knowledge/state';
 import { hashBuffer, listInboxFiles, listRawFiles, loadScriptTemplate, renderTemplate } from '@/knowledge/utils';

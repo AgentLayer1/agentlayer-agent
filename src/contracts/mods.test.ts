@@ -17,7 +17,7 @@ import { MESSAGE_CHOICES as MOD_CHOICES } from '../../mods/heartbeat/beat';
 import { parseAnswer, parseEvery, parseView, RUN_KINDS } from '../../mods/heartbeat/contract';
 import { KINDS } from '@/responsibilities/kinds';
 import { MESSAGE_CHOICES } from '@/messages/choices';
-import { readRecentFiles } from '@/sidebar/recent';
+import { readRecentFiles } from '@/workstations/sidebar/recent';
 
 describe('mods', () => {
   test("the task linker's id shape is the plugin's, collision prefixes and four-digit ids included", () => {
@@ -141,7 +141,7 @@ const tickedHome = (): string => {
     since: minutesAgo(5),
     beatAt: minutesAgo(0),
     every: 55,
-    place: { cmux: { surfaceId: 'surface-1', workspaceId: 'workspace-1' } }
+    place: { adapter: 'cmux', surfaceId: 'surface-1', workspaceId: 'workspace-1' }
   })}\n`;
   const files: Record<string, string> = {
     [`${RUNTIME_DIR}/${HOME_MARKER_FILES[0]}`]: JSON.stringify({ plugin: pluginName() }),

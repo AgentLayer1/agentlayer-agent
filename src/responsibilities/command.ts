@@ -1,4 +1,4 @@
-import { redrawHome } from '@/adapters';
+import { redrawHome } from '@/workstations/registry';
 import { FOLDERS } from '@/config';
 import { emitRefusal } from '@/heartbeat/command';
 import { TRIGGER } from '@/heartbeat/decide';

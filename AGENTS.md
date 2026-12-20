@@ -11,9 +11,8 @@ The `agentlayer` plugin: an MCP server, hook handlers, a CLI, skills and mods th
 | `src/tools.ts` | The tool registry: one import per domain's `tool.ts` |
 | `src/config.ts` | Home paths (resolved live, never frozen), plugin identity, timezone |
 | `src/bootstrap.ts`, `src/test.ts` | The server's first import (settings env), and the test preload that pins a throwaway home |
-| `src/<domain>/` | One folder per domain or pack: `api`, `appstore`, `browser`, `cmux`, `database`, `desktop`, `footprint`, `github`, `heartbeat`, `helpdesk`, `home`, `knowledge`, `live`, `media`, `messages`, `notes`, `proposals`, `reports`, `responsibilities`, `seed`, `seo`, `sessions`, `sidebar`, `slack`, `status`, `tasks`, `upgrade`, `work`, `workstations`, `worktree` |
-| `src/sidebar/page/` | The web sidebar's page: classic scripts and one stylesheet, inlined into `<HOME>/dashboard.sidebar.html` on each dashboard rebuild. It opens from disk, so no ES modules and no `fetch()`; its data arrives as scripts it polls |
-| `src/adapters.ts`, `src/workstations/` | The adapter registry and the workstation contract: cmux is one workstation, and a new one is a pack file and a line in `WORKSTATIONS` |
+| `src/<domain>/` | One folder per domain or pack: `api`, `appstore`, `browser`, `database`, `footprint`, `github`, `heartbeat`, `helpdesk`, `home`, `hosts`, `keystore`, `knowledge`, `live`, `media`, `messages`, `notes`, `proposals`, `reports`, `responsibilities`, `seed`, `seo`, `sessions`, `slack`, `status`, `tasks`, `upgrade`, `work`, `workstations`, `worktree` |
+| `src/workstations/sidebar/page/` | The web sidebar's page: classic scripts and one stylesheet, inlined into `<HOME>/dashboard.sidebar.html` on each dashboard rebuild. It opens from disk, so no ES modules and no `fetch()`; its data arrives as scripts it polls |
 | `src/hooks/` | Session start (context, banner), the shell guard, and `handlers.ts`, which speaks each host's hook protocol |
 | `src/notices/`, `src/statusline/`, `src/roadmap/` | Banner and prompt-row notices, the status line, roadmap data |
 | `src/shared/` | Cross-domain code only. A module with one consumer lives with that consumer |
@@ -22,13 +21,27 @@ The `agentlayer` plugin: an MCP server, hook handlers, a CLI, skills and mods th
 | `mods/` | In-process Claude Code mods; tested with `claude plugin test mods`, not `bun test` |
 | `templates/` | Files scaffolded into a new home |
 | `hooks/claude.json`, `.claude-plugin/`, `.codex-plugin/`, `.agents/plugins/` | Host manifests and marketplaces |
-| `.antigravity-plugin/`, `hooks.json`, `mcp_config.json`, `rules/` | The Antigravity plugin: Antigravity loads the checkout in place, from the plugin root. `rules/antigravity.md` is generated (`bun src/hosts/antigravity-rule.ts sync`) |
+| `.antigravity-plugin/`, `hooks.json`, `mcp_config.json`, `rules/` | The Antigravity plugin: Antigravity loads the checkout in place, from the plugin root. `rules/antigravity.md` is generated (`bun src/hosts/adapters/antigravity/rule.ts sync`) |
 
 ## Tools
 
 Each domain exports one `tools: ToolDef[]` from `src/<domain>/tool.ts`, built with `defineTool` from `@/shared/tool-def`. A small domain declares its tools there; a domain whose tools sit beside their logic (`github`, `database`, `browser`, `seo`) keeps those files and its `tool.ts` concatenates their arrays. A new `tool.ts` gets one import line in `src/tools.ts`. `src/contracts/tools.test.ts` fails on a module exporting `tools` that never reaches the registry (a sibling file a domain's `tool.ts` forgot included), a duplicate name, or an `askOnly` tool missing from init's baseline `permissions.ask`.
 
 `src/status/collect.ts` imports the registry lazily, because the registry reaches it back through the status tools. Keep that import inside the function.
+
+## Adapter families
+
+Where the plugin meets something that comes in kinds (the operator's workstation, the agent host, a helpdesk, a secret store), the kinds are adapters behind one contract:
+
+```
+src/<family>/
+  contract.ts      what an adapter is
+  registry.ts      the list, and the only file that imports an adapter
+  command.ts       the family's CLI group, when it has one: `<family> <verb>`, `<family> <adapter> <verb>`
+  adapters/<name>.ts, adapters/<name>/   one adapter; a folder's entry is named for its role (workstation.ts, host.ts, connector.ts)
+```
+
+The families are `workstations` (cmux, the Mac's notifications; the web sidebar lives in it too), `hosts` (claude, codex, antigravity), `helpdesk` (pylon, supportcandy) and `keystore` (system). Which adapter is in use is read from the machine and the session (where it runs, what is installed, what is configured), never assumed by name. `src/contracts/families.test.ts` holds the layout and fails on a new import of an adapter from outside its family; the hosts' older direct imports are listed there and only shrink. The mods mirror the workstations family in `mods/workstations/`. A stored name (`cmux`, `mac`, `system`) never changes.
 
 ## The work model
 
@@ -57,7 +70,7 @@ The gate before any commit is `bun run typecheck && bun test`, chained, never pi
 ## Rules
 
 - **Bun only** for scripts and dependencies. Build paths with `node:path`, never by string.
-- **Secrets go through `@/shared/env`.** Read a secret with `await secret('KEY')`, where you use it: a key whose `.env` line is an `@secret:` reference is read from its store on the first call and shared after, and `env()` throws for it, so a missed `await` fails loudly. A new secret key joins the logger's `SENSITIVE_KEYS` in `src/shared/log.ts`, which `isStorable` reads with `AGENT_DB_*` (a test fails on a `secret()` key outside it). Config that is never a secret reads with `env()`; a test fails on any other `process.env` read. Ask whether a key is set with `isDeclared()`, which never reads a store. Hooks and the dashboard never call `secret()`: a store can answer with a system dialog, which would hold them until the host cancels. Store adapters live in `src/shared/keystore/adapters/`, and only `adapters/system.ts` calls `Bun.secrets` (a test fails anywhere else).
+- **Secrets go through `@/shared/env`.** Read a secret with `await secret('KEY')`, where you use it: a key whose `.env` line is an `@secret:` reference is read from its store on the first call and shared after, and `env()` throws for it, so a missed `await` fails loudly. A new secret key joins the logger's `SENSITIVE_KEYS` in `src/shared/log.ts`, which `isStorable` reads with `AGENT_DB_*` (a test fails on a `secret()` key outside it). Config that is never a secret reads with `env()`; a test fails on any other `process.env` read. Ask whether a key is set with `isDeclared()`, which never reads a store. Hooks and the dashboard never call `secret()`: a store can answer with a system dialog, which would hold them until the host cancels. Store adapters live in `src/keystore/adapters/`, and only `adapters/system.ts` calls `Bun.secrets` (a test fails anywhere else).
 - **Tests never touch a real home.** `src/test.ts` points `AGENT_HOME` at a temp tree; a suite that needs its own sets `AGENT_HOME` and restores the preload's value afterwards. A run that skipped the preload (started outside the checkout, so `bunfig.toml` was never read) throws at its first home read.
 - **A change that can break sessions goes in a sibling worktree; size doesn't decide it.** Homes load the plugin from this checkout live: every hook call runs `src/cli.ts` fresh, and every session start boots `src/server.ts`, which imports each domain's `tool.ts`. A half-done or wrong change to the hooks (`src/hooks/`, the guard), the server's boot path (`server.ts`, `tools.ts`, `bootstrap.ts`, `config.ts`, `src/shared/`), `mods/`, or the manifests (`.claude-plugin/`, `hooks/`, `hooks.json`) can stop sessions starting or block every shell command, the one making the change included, and so can a move or rename that leaves imports broken between steps. That work gets its own worktree (the `setup-worktree` skill) and lands on `main` once its gate passes. Everything else is edited on `main` at any size: skills and their references, templates, docs, tests, the sidebar page, and changes inside one domain's own logic, where a typecheck before the next session start covers the one way it can break the server (a load-time error).
 - **No real names in shipped files**: placeholders (`acme`, `Ada`) in skills, templates, tests and the CHANGELOG. `src/contracts/names.test.ts` also fails on the plugin's former name.

@@ -4,8 +4,9 @@ import type { AgentInfo, EngineInterface, On, Timer } from 'claude-code';
 import { DEFAULT_AGENT_NAME } from '../shared/agent';
 import { repeat } from '../shared/repeat';
 import { TURN_REASONS } from '../shared/turns';
-import { startBridge, stopBridge } from './bridge';
-import { foldersNow, runCli, workspacesNow } from './host';
+import { startBridges, stopBridges, workstationHere, workstationNamed, workspacesNow } from '../workstations/registry';
+import { runCli } from '../shared/run-cli';
+import { foldersNow } from './host';
 import {
   DEFAULT_EVERY_MINUTES,
   GUARD_EMPTY,
@@ -166,8 +167,7 @@ async function agentName($: EngineInterface, root: string): Promise<string> {
 }
 
 async function placeNow($: EngineInterface): Promise<RunnerLock['place']> {
-  const [surfaceId, workspaceId] = await Promise.all([$.env.get('CMUX_SURFACE_ID'), $.env.get('CMUX_WORKSPACE_ID')]);
-  return surfaceId && workspaceId ? { cmux: { surfaceId, workspaceId } } : undefined;
+  return (await workstationHere($))?.place;
 }
 
 async function newLock($: EngineInterface, token: string, every: number, now: number, root: string): Promise<RunnerLock> {
@@ -191,7 +191,8 @@ function refusal(name: string, lock: RunnerLock, now: number, root: string): str
   const dayOf = (at: string | number): string => new Date(at).toLocaleDateString('en-GB', { timeZone, day: 'numeric', month: 'short' });
   // A runner tab lives for days, so one started before today says which day.
   const started = `${dayOf(lock.since) === dayOf(now) ? '' : `${dayOf(lock.since)} `}${clockOf(lock.since, timeZone)}`;
-  const find = lock.place?.cmux ? " In cmux, the sidebar's Runner link, under its jobs, goes to its tab." : '';
+  const findRunner = workstationNamed(lock.place?.adapter)?.findRunner;
+  const find = findRunner ? ` ${findRunner}` : '';
   return [
     `${name}'s runner is another session, *${lock.title}*, started ${started}, last beat ${seconds}s ago.${find}`,
     `To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go ${LIVE_MS / MINUTE_MS} minutes after its last beat.`,
@@ -248,20 +249,20 @@ export async function acquire($: EngineInterface, every: number | undefined): Pr
   }
   await becomeRunner($, written.version, lock);
   const replaced = found?.lock && !ours ? ` It took over from *${found.lock.title}*, whose beat had stopped.` : '';
-  return welcome(name, lock.every, replaced, lock.place?.cmux !== undefined, dashboardLink(root));
+  return welcome(name, lock.every, replaced, workstationNamed(lock.place?.adapter)?.welcome, dashboardLink(root));
 }
 
 // What a tab that just became the runner says: that it's the home now, what to try here, and how to stop; the sidebar
-// only in cmux.
-const welcome = (name: string, every: number, replaced: string, inCmux: boolean, link: string): string =>
+// only in a workstation that has something to say about it.
+const welcome = (name: string, every: number, replaced: string, station: string | undefined, link: string): string =>
   [
     `🏠 **This tab is ${name}'s home now.** It runs ${name}'s heartbeat (checking in every minute, model work at most every ${every}m while you're around) and watches over your other sessions. Come back here any time.${replaced}`,
     'Try: *which session needs me?* · *ask my sessions for a status* · *update my PRs with main* · *what needs me today?*',
-    `${inCmux ? "The sidebar's Runner link, under its jobs, brings you back here, and this tab runs the sidebar's buttons. " : ''}To stop, run /heartbeat off or close this tab. ${link}`
+    `${station ? `${station} ` : ''}To stop, run /heartbeat off or close this tab. ${link}`
   ].join('\n\n');
 
 function stopTimers(): void {
-  stopBridge();
+  stopBridges();
   pulseTimer?.cancel();
   pulseTimer = undefined;
   watchdog?.cancel();
@@ -570,7 +571,7 @@ async function restartPulse($: EngineInterface): Promise<void> {
     await pulse($);
   });
   $.clock.after(0, () => void pulse($));
-  void startBridge($);
+  void startBridges($);
 }
 
 /** In the runner's tab, a tick at the next moment rather than when the last answer asked: what it reads just changed. */

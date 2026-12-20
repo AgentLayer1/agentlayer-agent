@@ -1,9 +1,9 @@
 import { claudeSubscriptionOf, FOLDERS } from '@/config';
-import { AGENT_FUNCTION_TEMPLATE, agentCommand, refreshLauncher } from '@/hosts/claude-launcher';
+import { AGENT_FUNCTION_TEMPLATE, agentCommand, refreshLauncher } from '@/hosts/adapters/claude/launcher';
 import { deleteKey, moveToFile, plainValues, reasonOf, storeKeys, type Moved } from '@/keystore/keys';
 import { CLAUDE_TOKEN, isKeyName, isStorable, secret, secretsEnvFile, secretStatus } from '@/shared/env';
 import { log } from '@/shared/log';
-import { ADAPTERS, isAdapterName, type Location } from '@/shared/keystore/adapter';
+import { ADAPTERS, isAdapterName, type Location } from '@/keystore/registry';
 import { CLI_COMMAND } from '@/shared/naming';
 import { homedir } from 'node:os';
 import { basename } from 'node:path';

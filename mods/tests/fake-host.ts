@@ -2,8 +2,8 @@ import { mock } from 'claude-code/testing';
 import type { Engine, MockClock } from 'claude-code/testing';
 import type { AgentInfo, FsStat, On, ProcessRunResult } from 'claude-code';
 
-import { CMUX_BIN } from '../heartbeat/host';
-import { PAGE_CALLS, pageUrl } from '../heartbeat/page';
+import { CMUX_BIN } from '../workstations/adapters/cmux/cli';
+import { PAGE_CALLS, pageUrl } from '../workstations/page';
 import type { Answer, Notice } from '../types';
 
 /**
@@ -294,8 +294,8 @@ const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string)
   if (args.startsWith('notices')) {
     return ran(0, JSON.stringify(host.notices));
   }
-  if (args.startsWith('cmux act ')) {
-    return ran(0, JSON.stringify({ status: 'applied', line: `ran ${args.slice('cmux act '.length)}` }));
+  if (args.startsWith('workstations sidebar act ')) {
+    return ran(0, JSON.stringify({ status: 'applied', line: `ran ${args.slice('workstations sidebar act '.length)}` }));
   }
   if (args.startsWith('capture')) {
     return ran(0, JSON.stringify({ ok: true, relPath: 'knowledge/raw/inbox/fixture.md', duplicate: false }));

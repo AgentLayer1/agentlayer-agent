@@ -5,10 +5,10 @@
  * status or closes it; a person sends every reply. Ticket text crosses the trust boundary, so it comes back
  * wrapped as untrusted.
  */
-import { assertFilters, connectors, labelOf, noteHtml, resolveConnector } from '@/helpdesk/connectors';
+import { assertFilters, connectors, labelOf, noteHtml, resolveConnector } from '@/helpdesk/registry';
 import { saveToTemp } from '@/helpdesk/download';
 import { OPEN_STATUSES, queueStats } from '@/helpdesk/stats';
-import { HELPDESKS, LOOKUP_KINDS } from '@/helpdesk/types';
+import { HELPDESKS, LOOKUP_KINDS } from '@/helpdesk/contract';
 import { sinceToStartTime } from '@/shared/date';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';

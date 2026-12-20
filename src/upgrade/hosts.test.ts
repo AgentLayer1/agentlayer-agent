@@ -1,4 +1,4 @@
-import { antigravityHost } from '@/hosts/antigravity';
+import { antigravityHost } from '@/hosts/adapters/antigravity/host';
 import { pluginName } from '@/shared/naming';
 import { HOST_FLOORS, checkHosts, hostIssues, parseHostVersion, requiredHosts, type ToolName } from '@/upgrade/hosts';
 import { describe, expect, test } from 'bun:test';

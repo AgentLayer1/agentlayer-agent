@@ -14,7 +14,7 @@
  */
 import { AGENT_SLUG, FILES, FOLDERS, isInitialized, PLUGIN_NAME } from '@/config';
 import { assembleContext } from '@/hooks/context';
-import { refreshLauncher } from '@/hosts/claude-launcher';
+import { refreshLauncher } from '@/hosts/adapters/claude/launcher';
 import type { HostAdapter, SkillCommand } from '@/hosts/contract';
 import { renderGlossary } from '@/hosts/dialect';
 import { DEFAULT_HOST } from '@/hosts/registry';

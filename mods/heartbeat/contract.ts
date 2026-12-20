@@ -3,6 +3,7 @@
 // src/contracts/mods.test.ts holds these parsers to the CLI's own output.
 
 import type { AgentDef, Answer, GuardState, Policy, Run, RunKind, RunnerTab, Shell } from '../types';
+import type { WorkstationPlace } from '../workstations/place';
 
 export const MINUTE_MS = 60_000;
 /** A runner whose beat is older than this is gone: it beats every minute. */
@@ -18,9 +19,6 @@ export const DEFAULT_EVERY_MINUTES = 55;
 
 export const SHELL = { none: 'none', declared: 'declared', engine: 'engine' } as const satisfies Record<string, Shell>;
 
-export interface RunnerPlace {
-  cmux?: { surfaceId: string; workspaceId: string };
-}
 
 /** `live/heartbeat/runner.json`, which only the runner tab's mod writes. */
 export interface RunnerLock {
@@ -30,7 +28,8 @@ export interface RunnerLock {
   since: string;
   beatAt: string;
   every: number;
-  place?: RunnerPlace;
+  /** The runner tab's place in the workstation it runs in, for a link back to it. */
+  place?: WorkstationPlace;
 }
 
 /** The runner tab's session state before anything is written, shared by every file that declares the atom. */
@@ -218,10 +217,10 @@ export const parseAnswer = (stdout: string, dropped: (value: unknown) => void = 
   return { runner: data.runner, runs, nextAt: data.nextAt, revision: revisionOf(data.revision) };
 };
 
-const parsePlace = (value: unknown): RunnerPlace | undefined => {
-  const cmux = fieldsOf(fieldsOf(value).cmux);
-  const [surfaceId, workspaceId] = [textOf(cmux.surfaceId), textOf(cmux.workspaceId)];
-  return surfaceId && workspaceId ? { cmux: { surfaceId, workspaceId } } : undefined;
+const parsePlace = (value: unknown): WorkstationPlace | undefined => {
+  const place = fieldsOf(value);
+  const [adapter, surfaceId, workspaceId] = [textOf(place.adapter), textOf(place.surfaceId), textOf(place.workspaceId)];
+  return adapter && surfaceId && workspaceId ? { adapter, surfaceId, workspaceId } : undefined;
 };
 
 /** The runner lock read from its text, or null when it doesn't read as one. */

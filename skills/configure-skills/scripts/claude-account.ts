@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { claudeSubscriptionOf } from '../../../src/config';
 import { readValue } from '../../../src/keystore/cli';
 import { saveInFile, valueInFile } from '../../../src/keystore/keys';
-import { parseSecretValue } from '../../../src/shared/keystore/adapter';
+import { parseSecretValue } from '../../../src/keystore/registry';
 import { CLI_COMMAND } from '../../../src/shared/naming';
 
 const TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN';

@@ -1,18 +1,14 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { CMUX_APP } from '@/cmux/app';
-import { dockSeeded } from '@/cmux/dock';
-import { readRoster } from '@/sidebar/roster';
 import { listSecretEntries } from '@/config';
-import { connectors } from '@/helpdesk/connectors';
+import { connectors } from '@/helpdesk/registry';
 import { readMergedSettings, readSettingsFile } from '@/home/settings-scope';
-import { antigravityHost } from '@/hosts/antigravity';
-import { agentCommand } from '@/hosts/claude-launcher';
-import { codexHost } from '@/hosts/codex';
+import { antigravityHost } from '@/hosts/adapters/antigravity/host';
+import { agentCommand } from '@/hosts/adapters/claude/launcher';
+import { codexHost } from '@/hosts/adapters/codex';
 import {
   dbConnections,
-  env,
   GITHUB_TOKEN_KEY,
   githubTokenKeys,
   isDeclared,
@@ -22,6 +18,8 @@ import {
 import { isRecord, stringsOf } from '@/shared/json-block';
 import { listMarkdown, readText } from '@/shared/text';
 import { runVersion } from '@/upgrade/hosts';
+import { WORKSTATIONS } from '@/workstations/registry';
+import { readRoster } from '@/workstations/sidebar/roster';
 import type { Probe } from './registry';
 
 // The finances skill's own rules (skills/finances/scripts/calendar.ts parseEntity): an entity is a
@@ -74,12 +72,19 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
       readdirSync(skills, { withFileTypes: true }).some(
         (entry) => !entry.name.startsWith('.') && entry.isSymbolicLink()
       ),
-    cmuxDocked: macos && dockSeeded() && readRoster().some((agent) => agent.home === home),
     finances: financeEntities(home),
     macos,
     command: (name) => Bun.which(name) !== null,
-    cmuxApp: macos && existsSync(CMUX_APP),
-    inCmux: env('CMUX_WORKSPACE_ID') !== undefined,
+    workstations: Object.fromEntries(
+      WORKSTATIONS.map((station) => [
+        station.name,
+        {
+          installed: station.installed(),
+          here: station.locate(process.env) !== null,
+          sidebar: (station.sidebar?.shown() ?? false) && readRoster().some((agent) => agent.home === home)
+        }
+      ])
+    ),
     hosts: {
       codex: { installed: runVersion('codex') !== null, wired: codexHost.usedBy(home) },
       antigravity: { installed: runVersion('antigravity') !== null, wired: antigravityHost.usedBy() }

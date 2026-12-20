@@ -5,7 +5,7 @@ import { isStorable } from '@/shared/env';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 
 // The one module that reaches the OS credential store, and the preload that stands in for it in tests.
-const ALLOWED = new Set(['src/shared/keystore/adapters/system.ts', 'src/test.ts']);
+const ALLOWED = new Set(['src/keystore/adapters/system.ts', 'src/test.ts']);
 
 describe('the system secret store', () => {
   test("is reached only through the system store, which names only this plugin's items", () => {

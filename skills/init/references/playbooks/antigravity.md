@@ -15,7 +15,7 @@ The note holds the `~/.gemini/config/plugins.json` entry naming this checkout, a
 **A toolbar button, in cmux.** When `CMUX_WORKSPACE_ID` is set (this session runs inside cmux), ask with `AskUserQuestion`: "Add an Antigravity button to the cmux toolbar?" (options: "Yes, show me what to paste" / "No"). On yes, run the read-only check with this host's button:
 
 ```bash
-bun "$PLUGIN_ROOT/src/cli.ts" cmux settings --file=cmux --host=antigravity
+bun "$PLUGIN_ROOT/src/cli.ts" workstations cmux settings --file=cmux --host=antigravity
 ```
 
 Exit 0 means the button is already there: say so in one line. Otherwise show its command and the text under **To paste**, in that order, for the operator to merge into `~/.config/cmux/cmux.json` themselves (the sandbox can't write there), then `cmux reload-config` from a cmux tab. The button opens a new tab running `agy`. Never write the file.

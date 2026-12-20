@@ -1,4 +1,4 @@
-// Pure, so the contract test can hold it to what the scanner (src/cmux/recent.ts) finds in a home's default layout,
+// Pure, so the contract test can hold it to what the scanner (src/workstations/sidebar/recent.ts) finds in a home's default layout,
 // which it copies. Folders kept outside the home (AGENT_PROJECTS and the like) wait for the next refresh.
 
 const EXTENSIONS = ['.md', '.html', '.pdf', '.csv', '.txt', '.png', '.jpg'];

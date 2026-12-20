@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { deleteKey, moveToFile, plainValues, saveInFile, setLine, storeKeys, valueInFile } from '@/keystore/keys';
-import { ADAPTERS } from '@/shared/keystore/adapter';
+import { ADAPTERS } from '@/keystore/registry';
 
 // The preload stands in an in-memory store for Bun.secrets, so these never reach the real secret store.
 const store = ADAPTERS.system;

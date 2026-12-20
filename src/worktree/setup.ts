@@ -3,7 +3,7 @@
  * `list_worktrees` / `remove_worktree` MCP tools and the CLI's `worktree` command.
  *
  * `setupWorktree` creates a sibling git worktree, copies the gitignored local files a fresh
- * checkout lacks (`.env*`, `.claude/settings.local.json`, `.cmux`, root `.cursor`/`.cursorignore`),
+ * checkout lacks (`.env*`, `.claude/settings.local.json`, a workstation's own folders, root `.cursor`/`.cursorignore`),
  * installs with the repo's package manager (sandboxed on macOS, see @/worktree/install), and runs the first build
  * script it finds.
  * Read-only against the source checkout — it copies, never deletes or overwrites there.
@@ -34,8 +34,6 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 
 /** Build artifacts and VCS internals — never scanned or copied. */
 const SKIP_DIRS = new Set(['node_modules', '.git', 'dist', 'build', '.next', '.turbo']);
-/** Local config dirs copied whole wherever they appear in the tree (root or per-package). */
-const LOCAL_DIR_NAMES = new Set(['.cmux']);
 /** Local config files/dirs copied when present at the repo root only. */
 const LOCAL_PATHS = ['.cursor', '.cursorignore'];
 /** Build scripts to look for in package.json, in preference order — full `build` first. */
@@ -75,6 +73,8 @@ export interface SetupWorktreeOptions {
   signal?: AbortSignal;
   /** Relative subdirs with their own lockfile to install after the main bootstrap. */
   extraInstalls?: string[];
+  /** Gitignored folder names a workstation keeps in a repo, copied whole wherever they appear (cmux's `.cmux`). */
+  localDirs?: readonly string[];
   /** Run the first build script after the install. Off, the checkout's own scripts run only inside the install's sandbox. */
   build?: boolean;
 }
@@ -157,17 +157,17 @@ const branchNamespace = (cwd: string): string | null => {
 const GIT_TIMEOUT_MS = 120_000;
 
 /**
- * Recursively collect local files/dirs to carry over (config files + LOCAL_DIR_NAMES), as paths
- * relative to `root`. A matched directory is taken whole — we don't descend into it.
+ * Recursively collect local files/dirs to carry over (config files, and the `localDirs` copied whole wherever they
+ * appear in the tree), as paths relative to `root`. A matched directory is taken whole — we don't descend into it.
  */
-const findLocalEntries = (dir: string, root: string): string[] =>
+const findLocalEntries = (dir: string, root: string, localDirs: ReadonlySet<string>): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const fullPath = join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (LOCAL_DIR_NAMES.has(entry.name)) {
+      if (localDirs.has(entry.name)) {
         return [relative(root, fullPath)];
       }
-      return SKIP_DIRS.has(entry.name) ? [] : findLocalEntries(fullPath, root);
+      return SKIP_DIRS.has(entry.name) ? [] : findLocalEntries(fullPath, root, localDirs);
     }
     return isLocalConfigFile(dir, entry.name) ? [relative(root, fullPath)] : [];
   });
@@ -216,6 +216,7 @@ export const setupWorktree = async ({
   baseBranch: baseBranchOverride,
   slug,
   extraInstalls,
+  localDirs = [],
   build = true,
   signal
 }: SetupWorktreeOptions): Promise<SetupWorktreeResult> => {
@@ -337,7 +338,7 @@ export const setupWorktree = async ({
   // A candidate the new checkout tracks (a committed `.env.example`) belongs to the branch.
   const candidates = [
     ...new Set([
-      ...findLocalEntries(mainCheckout, mainCheckout),
+      ...findLocalEntries(mainCheckout, mainCheckout, new Set(localDirs)),
       ...LOCAL_PATHS.filter((path) => existsSync(join(mainCheckout, path)))
     ])
   ];

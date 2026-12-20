@@ -1,4 +1,4 @@
-import { LAUNCHERS, redrawHome } from '@/adapters';
+import { LAUNCHERS, redrawHome } from '@/workstations/registry';
 import { FOLDERS } from '@/config';
 import { noteMessages } from '@/notes/kind';
 import { proposalMessages } from '@/proposals/kind';
@@ -11,7 +11,7 @@ import { decideMessage } from './decide';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} messages <command>`,
-  `  decide <${MESSAGE_CHOICES.join('|')}> <id> [--workspace=<id>]  Open a session on a proposal or a note (in that cmux workspace when named; outside cmux, print the command that opens it), put it off until morning, or drop it`
+  `  decide <${MESSAGE_CHOICES.join('|')}> <id> [--workspace=<id>]  Open a session on a proposal or a note (in that workspace when named; where no workstation can open one, print the command that opens it), put it off until morning, or drop it`
 ].join('\n');
 
 /**

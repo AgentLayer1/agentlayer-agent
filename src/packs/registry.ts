@@ -1,7 +1,7 @@
 import { FILES, FOLDERS, MCP_PREFIX, PLUGIN_NAME } from '@/config';
-import type { AgentCommand } from '@/hosts/claude-launcher';
+import type { AgentCommand } from '@/hosts/adapters/claude/launcher';
 import { CLAUDE_TOKEN } from '@/shared/env';
-import type { Location } from '@/shared/keystore/adapter';
+import type { Location } from '@/keystore/registry';
 import { relative } from 'node:path';
 
 /**
@@ -35,15 +35,16 @@ export interface Probe {
   exists: (path: string) => boolean;
   /** A third-party skill library is linked into `.claude/skills/`. */
   libraries: boolean;
-  cmuxDocked: boolean;
   /** Each finances entity, and whether a company one lists its accounts. */
   finances: readonly { slug: string; company: boolean; accounts: boolean }[];
   macos: boolean;
   /** True when a program answers on PATH. */
   command: (name: string) => boolean;
-  cmuxApp: boolean;
-  /** This session runs in a cmux terminal. */
-  inCmux: boolean;
+  /**
+   * Each workstation by name: whether it is on this machine, whether this session runs inside it, and whether it shows
+   * the sidebar with this home in its picker.
+   */
+  workstations: Readonly<Record<string, { installed: boolean; here: boolean; sidebar: boolean }>>;
   /** Each other host: whether its CLI answers here, and whether the agent is wired into it. */
   hosts: Readonly<Record<'codex' | 'antigravity', { installed: boolean; wired: boolean }>>;
   /** Each key in `.env` with a usable line that may move to a secret store, by name, and where its value lives. */
@@ -332,9 +333,9 @@ export const PACKS = {
     blurb: "the AgentLayer sidebar in cmux's Dock: each agent's inbox, jobs, tasks and pages, its buttons run by the heartbeat",
     walk: 'cmux',
     removable: true,
-    available: (probe) => probe.cmuxApp,
-    recommended: (probe) => probe.inCmux,
-    parts: (probe) => [{ label: 'the sidebar in the Dock, with this home in its picker', ok: probe.cmuxDocked }]
+    available: (probe) => probe.workstations.cmux?.installed ?? false,
+    recommended: (probe) => probe.workstations.cmux?.here ?? false,
+    parts: (probe) => [{ label: 'the sidebar in the Dock, with this home in its picker', ok: probe.workstations.cmux?.sidebar ?? false }]
   },
   finances: {
     label: 'Finances',

@@ -6,10 +6,10 @@ import {
   parseSecretValue,
   secretRef,
   type AdapterName,
-  type KeystoreAdapter,
   type SecretRef
-} from '@/shared/keystore/adapter';
-import { deleteFingerprint, fingerprintsDir, writeFingerprint } from '@/shared/keystore/fingerprints';
+} from '@/keystore/registry';
+import type { KeystoreAdapter } from '@/keystore/contract';
+import { deleteFingerprint, fingerprintsDir, writeFingerprint } from '@/keystore/fingerprints';
 import { readTextIfExists } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
 import { mkdirSync, rmSync } from 'node:fs';

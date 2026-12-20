@@ -4,7 +4,7 @@
  */
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { CODEX_HOOK_COMMAND } from '@/hosts/codex';
+import { CODEX_HOOK_COMMAND } from '@/hosts/adapters/codex';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { PUBLISHED } from '@/upgrade/registration';
 import {

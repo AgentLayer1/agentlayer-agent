@@ -1,0 +1,72 @@
+import { fieldsOf, textOf } from '../../../heartbeat/contract';
+import { isUnder } from '../../../manuals/repo';
+import { pageAddress, pageUrl, SIDEBAR_PAGE } from '../../page';
+
+// Pure readers of what the cmux CLI prints: its tree and its workspace list.
+
+export const DOCK_CONTROL_ID = 'agentlayer-sidebar';
+
+const listOf = (value: unknown, key: string): Record<string, unknown>[] => {
+  const list = fieldsOf(value)[key];
+  return Array.isArray(list) ? list.map(fieldsOf) : [];
+};
+
+export const browsersIn = (tree: unknown): { ref: string; url: string; docked: boolean }[] =>
+  listOf(tree, 'windows')
+    .flatMap((window) => listOf(window, 'workspaces'))
+    .flatMap((workspace) => listOf(workspace, 'panes'))
+    .flatMap((pane) => listOf(pane, 'surfaces'))
+    .flatMap((surface) => {
+      const [ref, url] = [textOf(surface.ref), textOf(surface.url)];
+      return surface.type === 'browser' && ref && url ? [{ ref, url, docked: surface.dock_scope !== undefined }] : [];
+    });
+
+/** The ref of a browser showing `page`, the first one cmux lists; null when none does. */
+export const pageSurface = (tree: unknown, page: string): string | null =>
+  browsersIn(tree).find((browser) => pageAddress(browser.url) === page)?.ref ?? null;
+
+export const dockedSidebars = (tree: unknown): { ref: string; url: string }[] =>
+  browsersIn(tree).filter((browser) => browser.docked && pageAddress(browser.url).endsWith(`/${SIDEBAR_PAGE}`));
+
+const active = (tree: unknown): Record<string, unknown> => fieldsOf(fieldsOf(tree).active);
+
+/** The workspace the operator is in, across every window. */
+export const activeWorkspace = (tree: unknown): string | null => textOf(active(tree).workspace_id) ?? null;
+
+/** The window the operator is in, whose workspaces `cmux workspace list --window` lists. */
+export const activeWindow = (tree: unknown): string | null => textOf(active(tree).window_ref) ?? null;
+
+/**
+ * The docked sidebar page to move to `home`'s, keeping its view and host, when the workspace the operator is in sits in
+ * `home`; null when nothing should move.
+ */
+export const followMove = (tree: unknown, workspaces: unknown, home: string): { ref: string; url: string } | null => {
+  const names = [activeWorkspace(tree), textOf(active(tree).workspace_ref)].flatMap((name) => (name ? [name] : []));
+  const selected = listOf(workspaces, 'workspaces').find((workspace) =>
+    names.some((name) => name === workspace.id || name === workspace.ref)
+  );
+  const folder = textOf(selected?.current_directory);
+  if (folder === undefined || !isUnder(folder, home)) {
+    return null;
+  }
+  const page = pageUrl(home);
+  const other = dockedSidebars(tree).find((browser) => pageAddress(browser.url) !== page);
+  if (!other) {
+    return null;
+  }
+  const kept = (other.url.split('#')[1] ?? '').split('&').filter((part) => part !== '' && !part.startsWith('agent='));
+  return { ref: other.ref, url: `${page}#${kept.join('&') || 'host=cmux'}` };
+};
+
+const WORKSPACE_LINE = /^\s*\*?\s*workspace:\S+\s+(.+?)(?:\s+\[selected\])?\s*$/;
+// cmux titles an unnamed workspace by its folder, which names no kind of work.
+const PATH_TITLE = /^(\/|~|…\/)/;
+
+/**
+ * The workspace titles in `cmux workspace list`'s output, in its order, those that are only a folder left out.
+ */
+export const workspaceTitles = (stdout: string): string[] =>
+  stdout
+    .split('\n')
+    .map((line) => WORKSPACE_LINE.exec(line)?.[1]?.trim() ?? '')
+    .filter((title) => title !== '' && !PATH_TITLE.test(title));

@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { claudeHost } from '@/hosts/claude';
-import { codexHost } from '@/hosts/codex';
+import { claudeHost } from '@/hosts/adapters/claude/host';
+import { codexHost } from '@/hosts/adapters/codex';
 import type { GuardPolicy } from '@/hosts/contract';
 import { homeRelativeLeak, shellGuard } from './guard';
 

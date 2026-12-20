@@ -2,7 +2,8 @@ import { describe, expect, mock, test } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 import type { AgentInfo, On } from 'claude-code';
 
-import { brainRefreshTools, homeLensTools, isInside, leavesMachine, scoutTools, workspaceTitles } from '../heartbeat/beat';
+import { brainRefreshTools, homeLensTools, isInside, leavesMachine, scoutTools } from '../heartbeat/beat';
+import { workspaceTitles } from '../workstations/adapters/cmux/read';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../heartbeat/agents';
 import { clockOf, parseAnswer } from '../heartbeat/contract';
 import { dashboardLink, localZone } from '../heartbeat/runner';
@@ -401,7 +402,7 @@ describe('the runner', () => {
   test("a refusal points at the sidebar only when the runner's tab is in cmux", async ($, on) => {
     const { host } = heartbeatHost(on);
     foreignLock(host, 20_000);
-    host.files[RUNNER] = JSON.stringify({ ...JSON.parse(host.files[RUNNER] ?? '{}'), place: { cmux: { surfaceId: 'S1', workspaceId: 'W1' } } });
+    host.files[RUNNER] = JSON.stringify({ ...JSON.parse(host.files[RUNNER] ?? '{}'), place: { adapter: 'cmux', surfaceId: 'S1', workspaceId: 'W1' } });
     await start($, host);
     expect((await run($, 'heartbeat')).text).toContain("last beat 20s ago. In cmux, the sidebar's Runner link, under its jobs, goes to its tab. To run it here");
   });
@@ -1321,14 +1322,14 @@ describe("the runner's bridge to the sidebar page", () => {
     await run($, 'heartbeat');
     await host.clock.settle();
   };
-  const acted = (host: FakeHost) => host.argv.map((argv) => argv.slice(2).join(' ')).filter((args) => args.startsWith('cmux act '));
+  const acted = (host: FakeHost) => host.argv.map((argv) => argv.slice(2).join(' ')).filter((args) => args.startsWith('workstations sidebar act '));
 
   test("runs each click on the home's page once, through the CLI, and answers it on the page", async ($, on) => {
     const host = fakeHost(on, machine());
     host.page = { clicks: [{ n: 1, line: 'messages decide later p-1' }, { n: 2, line: `open file://${HOME}/projects/x` }], answers: [] };
     await start($, host);
     await host.clock.advance(5_000);
-    expect(acted(host)).toEqual(['cmux act messages decide later p-1', `cmux act open file://${HOME}/projects/x`]);
+    expect(acted(host)).toEqual(['workstations sidebar act messages decide later p-1', `workstations sidebar act open file://${HOME}/projects/x`]);
     expect(host.page.answers).toEqual([
       { n: 1, ok: true, line: 'ran messages decide later p-1' },
       { n: 2, ok: true, line: `ran open file://${HOME}/projects/x` }
@@ -1339,7 +1340,7 @@ describe("the runner's bridge to the sidebar page", () => {
 
   test('a failed click answers as failed, and the bridge goes on', async ($, on) => {
     const host = fakeHost(on, machine());
-    host.failing.push('cmux act messages decide start p-1');
+    host.failing.push('workstations sidebar act messages decide start p-1');
     host.page = { clicks: [{ n: 1, line: 'messages decide start p-1' }], answers: [] };
     await start($, host);
     await host.clock.advance(5_000);

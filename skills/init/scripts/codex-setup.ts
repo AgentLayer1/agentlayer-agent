@@ -45,7 +45,7 @@ import {
   codexAgentsDir,
   codexDataDir,
   ownsCodexAgentFile
-} from '../../../src/hosts/codex';
+} from '../../../src/hosts/adapters/codex';
 import { workRootsOf } from '../../../src/home/work-roots';
 import { CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
 import { valueAt } from '../../../src/shared/json-block';

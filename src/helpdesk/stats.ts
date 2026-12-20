@@ -1,4 +1,4 @@
-import type { HelpdeskName, HelpdeskTicket } from './types';
+import type { HelpdeskName, HelpdeskTicket } from './contract';
 
 export const UNTAGGED = '(untagged)';
 

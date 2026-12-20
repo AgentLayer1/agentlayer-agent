@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { FOLDERS } from '@/config';
-import { AGENT_FUNCTION_TEMPLATE, launcherOf } from '@/hosts/claude-launcher';
+import { AGENT_FUNCTION_TEMPLATE, launcherOf } from '@/hosts/adapters/claude/launcher';
 import { runKeys } from '@/keystore/cli';
 import { secretsReadBlocked } from '@/shared/sandbox-probe';
 

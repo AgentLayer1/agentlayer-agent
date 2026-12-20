@@ -82,7 +82,7 @@ export interface Seen {
    * run as an error.
    */
   readonly ended?: readonly { readonly agentId: string; readonly reason: string; readonly answer: string }[];
-  /** The cmux workspaces open now, which a feeder's and the home lens's briefs list. */
+  /** The workstation's workspaces open now, which a feeder's and the home lens's briefs list. */
   readonly workspaces?: readonly string[];
   /** Every folder the runner's session can see, from every settings source, whose names the web scout may not carry out. */
   readonly folders?: readonly string[];

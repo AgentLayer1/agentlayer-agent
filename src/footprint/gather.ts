@@ -5,8 +5,8 @@
  */
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { readRoster, rosterIn } from '@/sidebar/roster';
-import { codexDataDir } from '@/hosts/codex';
+import { readRoster, rosterIn } from '@/workstations/sidebar/roster';
+import { codexDataDir } from '@/hosts/adapters/codex';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';

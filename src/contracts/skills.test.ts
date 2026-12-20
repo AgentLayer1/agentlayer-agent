@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { RULE_FILE_BYTES } from '@/hosts/antigravity';
+import { RULE_FILE_BYTES } from '@/hosts/adapters/antigravity/host';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { routerPlaybooks } from '@/status/playbooks';
 import { RETIRED_SKILLS, RETIRED_TOOLS } from '@/shared/retired-skills';
