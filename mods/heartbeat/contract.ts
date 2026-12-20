@@ -3,7 +3,7 @@
 // src/contracts/mods.test.ts holds these parsers to the CLI's own output.
 
 import type { AgentDef, Answer, GuardState, Policy, Run, RunKind, RunnerTab, Shell } from '../types';
-import type { WorkstationPlace } from '../workstations/place';
+import type { WorkstationPlace } from '../workstations/contract';
 
 export const MINUTE_MS = 60_000;
 /** A runner whose beat is older than this is gone: it beats every minute. */

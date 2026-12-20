@@ -2,7 +2,9 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { compareSemver } from '@/upgrade/version';
 
-// TODO(windows): cmux is a macOS app, so the pack only looks for it in /Applications.
+/** Stored in session places, the runner lock, alert lists and the sidebar's `?host=`, so it never changes. */
+export const CMUX_NAME = 'cmux';
+// TODO(windows): cmux is a macOS app, so it is only looked for in /Applications.
 export const CMUX_APP = join('/Applications', 'cmux.app');
 export const MIN_CMUX = '0.65.2';
 const CMUX_BIN = join(CMUX_APP, 'Contents', 'Resources', 'bin', 'cmux');

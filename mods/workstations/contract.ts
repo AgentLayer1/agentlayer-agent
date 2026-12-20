@@ -1,3 +1,10 @@
+/** Where a session sits in a workstation; src/sessions/launch.ts names it `SessionPlace`. */
+export interface WorkstationPlace {
+  adapter: string;
+  surfaceId: string;
+  workspaceId: string;
+}
+
 /**
  * What the mods know of a workstation, mirrored from src/workstations/contract.ts, which a mod can't import. Which one a
  * session is in is read from its environment, never assumed.

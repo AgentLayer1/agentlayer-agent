@@ -153,6 +153,9 @@ al_parse_args() {
   if [[ -n $AL_TEAM && ! $AL_TEAM =~ $AL_PLUGIN_PATTERN ]]; then
     al_die "\"$AL_TEAM\" isn't a plugin name: lowercase letters, digits and hyphens." 2
   fi
+  if [[ -n $AL_WORKSTATION && " $AL_WORKSTATIONS none " != *" $AL_WORKSTATION "* ]]; then
+    al_die "--workstation takes one of: ${AL_WORKSTATIONS// /, }, none." 2
+  fi
   if [[ -n $AL_PACKS && ! $AL_PACKS =~ ^(none|(media|search)(,(media|search))*)$ ]]; then
     al_die "\"$AL_PACKS\" isn't a pack list: media, search, media,search or none." 2
   fi

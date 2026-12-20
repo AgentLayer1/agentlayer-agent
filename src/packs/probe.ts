@@ -47,6 +47,7 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
   const skills = join(home, '.claude', 'skills');
   const present = new Set(listSecretEntries().flatMap((entry) => (entry.present ? [entry.name] : [])));
   const macos = process.platform === 'darwin';
+  const joined = readRoster().some((agent) => agent.home === home);
   return {
     allow: new Set(stringsOf(permissions.allow)),
     deny: new Set(stringsOf(permissions.deny)),
@@ -81,7 +82,7 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
         {
           installed: station.installed(),
           here: station.locate(process.env) !== null,
-          sidebar: (station.sidebar?.shown() ?? false) && readRoster().some((agent) => agent.home === home)
+          sidebar: (station.sidebar?.shown() ?? false) && joined
         }
       ])
     ),

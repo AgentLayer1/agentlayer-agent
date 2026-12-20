@@ -2,11 +2,12 @@ import type { SessionPlace } from '@/sessions/launch';
 import type { HomeState } from '@/workstations/sidebar/entry';
 import type { Places } from '@/workstations/contract';
 import type { RunnerLock } from '../../../../mods/heartbeat/contract';
+import { CMUX_NAME } from './app';
 
 /** The runner's tab in cmux, where its notifications land; null when no runner holds the lock from a cmux tab. */
 export const runnerTab = (runner: RunnerLock | null): SessionPlace | null => {
   const place = runner?.place;
-  return place?.adapter === 'cmux' ? place : null;
+  return place?.adapter === CMUX_NAME ? place : null;
 };
 
 // cmux names its tabs and workspaces by UUID; anything else read back from a file never becomes a link.

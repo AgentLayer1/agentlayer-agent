@@ -175,10 +175,10 @@ show_gh() {
 # The one workstation already on this Mac is taken without asking. With none, or several, a pick list asks, recommending
 # nothing: those on this Mac first, so Enter takes what the Mac has, and a Mac with none takes none.
 decide_workstation() {
-  local name installed=() options=() picks=()
+  local name installed=() missing=() options=() picks=()
   if [[ -z $AL_WORKSTATION ]]; then
     for name in $AL_WORKSTATIONS; do
-      if mac_app "$name"; then installed+=("$name"); fi
+      if mac_app "$name"; then installed+=("$name"); else missing+=("$name"); fi
     done
     if [[ ${#installed[@]} -eq 1 ]]; then
       AL_WORKSTATION=${installed[0]}
@@ -189,18 +189,21 @@ decide_workstation() {
       done
       options+=("None for now"$'\t'"add one later")
       picks+=(none)
-      for name in $AL_WORKSTATIONS; do
-        if ! mac_app "$name"; then
-          options+=("$name")
-          picks+=("$name")
-        fi
+      for name in ${missing[@]+"${missing[@]}"}; do
+        options+=("$name")
+        picks+=("$name")
       done
       al_choose "Which workspace should your agents run in?"$'\n'"A Mac terminal for running agents side by side, with the AgentLayer sidebar." "${options[@]}"
       AL_WORKSTATION=${picks[AL_CHOICE - 1]}
     fi
   fi
-  [[ " $AL_WORKSTATIONS none " == *" $AL_WORKSTATION "* ]] || al_die "--workstation takes one of: $AL_WORKSTATIONS, none." 2
   if [[ $AL_WORKSTATION == none ]]; then al_done "Workspace" "none for now"; else al_done "Workspace" "$AL_WORKSTATION"; fi
+}
+
+# What each workstation adds to the guide, found by its name: its own steps, and the checks run once the agents are set.
+workstation_steps_cmux() {
+  al_step "Ghostty" required check_ghostty show_ghostty
+  al_step "cmux" required check_cmux show_cmux
 }
 
 check_ghostty() { mac_app_check Ghostty; }
@@ -280,8 +283,12 @@ show_settings() {
 MAC_LAUNCHER=claude
 
 os_after_agents() {
+  [[ -n $AL_FIRST_ROOT ]] && declare -F "workstation_after_$AL_WORKSTATION" >/dev/null || return 0
+  "workstation_after_$AL_WORKSTATION"
+}
+
+workstation_after_cmux() {
   local home
-  [[ $AL_WORKSTATION == cmux && -n $AL_FIRST_ROOT ]] || return 0
   AL_ROOT=$AL_FIRST_ROOT
   # Any home with its own subscription makes agent the button's launcher; it runs plain claude everywhere else.
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
@@ -322,9 +329,8 @@ main() {
   al_pack_steps
 
   decide_workstation
-  if [[ $AL_WORKSTATION == cmux ]]; then
-    al_step "Ghostty" required check_ghostty show_ghostty
-    al_step "cmux" required check_cmux show_cmux
+  if declare -F "workstation_steps_$AL_WORKSTATION" >/dev/null; then
+    "workstation_steps_$AL_WORKSTATION"
   else
     obsidian_kind=recommended
     al_step "Ghostty" optional check_ghostty show_ghostty

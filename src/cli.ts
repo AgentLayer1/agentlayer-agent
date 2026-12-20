@@ -305,7 +305,7 @@ async function run(): Promise<void> {
   // before the invocation log below, which writes into the home it runs in.
   if (group === 'workstations' && command !== 'sidebar') {
     const { runStationCommand } = await import('@/workstations/command');
-    process.exit(await runStationCommand(command, { verb: args[0], flag, bool }));
+    process.exit(runStationCommand(command, { verb: args[0], flag, bool }));
   }
 
   // Read-only and homeless like a workstation's own verbs: the setup guide lists what to remove with it from any folder.
@@ -825,7 +825,7 @@ async function run(): Promise<void> {
     if (!repoPath || !branch) {
       throw new Error(`Usage: ${CLI_COMMAND} worktree <repoPath> --branch=BRANCH [--base=REF] [--slug=SLUG] [--extra=sub1,sub2]`);
     }
-    const [{ setupWorktree }, { WORKSTATIONS }] = await Promise.all([import('@/worktree/setup'), import('@/workstations/registry')]);
+    const [{ setupWorktree }, { LOCAL_DIRS }] = await Promise.all([import('@/worktree/setup'), import('@/workstations/registry')]);
     console.log(
       JSON.stringify(
         await setupWorktree({
@@ -834,7 +834,7 @@ async function run(): Promise<void> {
           baseBranch: flag('base'),
           slug: flag('slug'),
           extraInstalls: flagArr('extra'),
-          localDirs: WORKSTATIONS.flatMap((station) => station.localDirs ?? [])
+          localDirs: LOCAL_DIRS
         }),
         null,
         2

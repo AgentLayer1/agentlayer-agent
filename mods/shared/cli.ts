@@ -1,5 +1,4 @@
-// Pure helpers only: the engine follows `$` into functions of the calling file, never across
-// an import, so each feature file makes its own `$` calls and shares just these.
+// Pure helpers only; the CLI runner, which takes `$`, is run-cli.ts.
 
 const LOG_LINE = /^\d{4}-\d{2}-\d{2}T/;
 

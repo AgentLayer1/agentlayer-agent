@@ -1,7 +1,6 @@
 import type { EngineInterface } from 'claude-code';
 
-import type { ModWorkstation } from '../../contract';
-import type { WorkstationPlace } from '../../place';
+import type { ModWorkstation, WorkstationPlace } from '../../contract';
 import { cmux } from './cli';
 import { DOCK_CONTROL_ID, workspaceTitles } from './read';
 

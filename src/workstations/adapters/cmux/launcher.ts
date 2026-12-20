@@ -1,6 +1,6 @@
 import { relative } from 'node:path';
 import { promptLaunch, type SessionLauncher, type SessionPlace, type StartInput } from '@/sessions/launch';
-import { callCmux, type CmuxCall } from './app';
+import { callCmux, CMUX_NAME, type CmuxCall } from './app';
 
 /**
  * The `cmux new-surface` call that opens a session as a focused tab in the workspace the sidebar picked, else the
@@ -30,11 +30,11 @@ const surfaceArgs = ({ home, promptFile, launcher }: StartInput, place: SessionP
  * The cmux launcher over a given cmux runner, so a test can watch the calls without cmux.
  */
 export const cmuxLauncherWith = (run: (args: string[]) => CmuxCall): SessionLauncher => ({
-  name: 'cmux',
+  name: CMUX_NAME,
   locate: (env) => {
     const surfaceId = env.CMUX_SURFACE_ID;
     const workspaceId = env.CMUX_WORKSPACE_ID;
-    return surfaceId && workspaceId ? { adapter: 'cmux', surfaceId, workspaceId } : null;
+    return surfaceId && workspaceId ? { adapter: CMUX_NAME, surfaceId, workspaceId } : null;
   },
   start: (input, place) => {
     const args = surfaceArgs(input, place);

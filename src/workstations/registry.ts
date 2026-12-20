@@ -31,6 +31,9 @@ export const LAUNCHERS: readonly SessionLauncher[] = WORKSTATIONS.flatMap(({ nam
   start ? [{ name, locate, start }] : []
 );
 
+/** The gitignored folders of their own that workstations keep in a repo, which a new worktree copies. */
+export const LOCAL_DIRS: readonly string[] = WORKSTATIONS.flatMap((station) => station.localDirs ?? []);
+
 /**
  * Every place a note can reach the operator.
  */

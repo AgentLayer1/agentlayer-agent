@@ -1,3 +1,4 @@
+import type { WorkstationPlace } from '../../mods/workstations/contract';
 import { FOLDERS, homeLauncher } from '@/config';
 import { DAY_MS } from '@/shared/date';
 import { shellQuoted } from '@/shared/shell-quote';
@@ -6,13 +7,9 @@ import { resolve } from 'node:path';
 
 /**
  * Where a session lives, in the terms of the workstation that can reach it again: the workspace a new session opens
- * in, and the surface (tab or pane) the session itself runs in.
+ * in, and the surface (tab or pane) the session itself runs in. The runner lock stores the same shape.
  */
-export interface SessionPlace {
-  adapter: string;
-  surfaceId: string;
-  workspaceId: string;
-}
+export type SessionPlace = WorkstationPlace;
 
 export type Launcher = ReturnType<typeof homeLauncher>;
 

@@ -3,7 +3,7 @@ import { readRunner } from '@/heartbeat/view';
 import type { NoteAdapter } from '@/notes/adapter';
 import type { AlertAdapter } from '@/responsibilities/alerts';
 import type { SessionPlace } from '@/sessions/launch';
-import { callCmux, CMUX_APP, type CmuxCall } from './app';
+import { callCmux, CMUX_APP, CMUX_NAME, type CmuxCall } from './app';
 import { runnerTab } from './places';
 
 type Run = (args: string[]) => CmuxCall;
@@ -25,7 +25,7 @@ export const cmuxNotesAdapterWith = (
   installed: () => boolean,
   heartbeatTab: () => SessionPlace | null
 ): NoteAdapter => ({
-  name: 'cmux',
+  name: CMUX_NAME,
   group: 'notify',
   available: () => heartbeatTab() !== null && installed(),
   deliver: (note, { agentName }) => {
@@ -47,7 +47,7 @@ export const cmuxNotesAdapter = cmuxNotesAdapterWith(
  * A responsibility's alert through cmux, tied to the heartbeat's tab, over a given runner so a test can watch the calls.
  */
 export const cmuxAlertWith = (run: Run, installed: () => boolean, heartbeatTab: () => SessionPlace | null): AlertAdapter => ({
-  name: 'cmux',
+  name: CMUX_NAME,
   available: () => heartbeatTab() !== null && installed(),
   deliver: (title, body) => {
     const tab = heartbeatTab();

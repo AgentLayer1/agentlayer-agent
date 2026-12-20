@@ -4,7 +4,7 @@ import type { AgentInfo, EngineInterface, On, Timer } from 'claude-code';
 import { DEFAULT_AGENT_NAME } from '../shared/agent';
 import { repeat } from '../shared/repeat';
 import { TURN_REASONS } from '../shared/turns';
-import { startBridges, stopBridges, workstationHere, workstationNamed, workspacesNow } from '../workstations/registry';
+import { placeHere, startBridges, stopBridges, workstationNamed, workspacesNow } from '../workstations/registry';
 import { runCli } from '../shared/run-cli';
 import { foldersNow } from './host';
 import {
@@ -166,12 +166,8 @@ async function agentName($: EngineInterface, root: string): Promise<string> {
   return agentNameIn(await $.fs.read(`${root}/IDENTITY.md`).catch(() => ''), DEFAULT_AGENT_NAME);
 }
 
-async function placeNow($: EngineInterface): Promise<RunnerLock['place']> {
-  return (await workstationHere($))?.place;
-}
-
 async function newLock($: EngineInterface, token: string, every: number, now: number, root: string): Promise<RunnerLock> {
-  const [sessionId, name, place] = await Promise.all([$.session.id(), agentName($, root), placeNow($)]);
+  const [sessionId, name, place] = await Promise.all([$.session.id(), agentName($, root), placeHere($)]);
   const at = new Date(now).toISOString();
   return {
     token,

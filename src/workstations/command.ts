@@ -2,8 +2,6 @@ import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FILES, FOLDERS } from '@/config';
-import { decideById } from '@/messages/command';
-import { actOnJob } from '@/responsibilities/command';
 import { ACTION_STATUS, recordActivity, type ActionResult } from '@/shared/activity';
 import { CLI_COMMAND } from '@/shared/naming';
 import { buildWork } from '@/work/build';
@@ -11,7 +9,6 @@ import type { CommandArgs } from '@/workstations/contract';
 import { LAUNCHERS, redrawHome, workstationHere, workstationNamed, WORKSTATIONS } from '@/workstations/registry';
 import { folderIn, parseLine, placed, type ClickLine } from '@/workstations/sidebar/clicks';
 import { writeSidebarPage } from '@/workstations/sidebar/page';
-import { startTalk } from '@/workstations/sidebar/talk';
 
 const USAGE = `Usage: ${CLI_COMMAND} workstations sidebar <install [--workstation=<name>]|refresh|act <line>> | workstations <name> <verb>`;
 
@@ -33,14 +30,23 @@ const openFolder = (href: string): ActionResult => {
     : { status: ACTION_STATUS.failed, line: `Finder didn’t open ${basename(path)}.` };
 };
 
+// What a click runs loads only when one does, so the sidebar's other verbs start without it.
 const planOf = (click: Exclude<ClickLine, { kind: 'refused' | 'open' }>) => {
   switch (click.kind) {
     case 'messages':
-      return { verb: click.choice, target: click.id, run: () => decideById(click.choice, click.id, click.workspace) };
+      return {
+        verb: click.choice,
+        target: click.id,
+        run: async () => (await import('@/messages/command')).decideById(click.choice, click.id, click.workspace)
+      };
     case 'session':
-      return { verb: click.topic, target: click.ref, run: () => startTalk(click.topic, click.ref, click.workspace, LAUNCHERS) };
+      return {
+        verb: click.topic,
+        target: click.ref,
+        run: async () => (await import('@/workstations/sidebar/talk')).startTalk(click.topic, click.ref, click.workspace, LAUNCHERS)
+      };
     case 'responsibility':
-      return { verb: click.verb, target: click.name, run: () => actOnJob(click.verb, click.name) };
+      return { verb: click.verb, target: click.name, run: async () => (await import('@/responsibilities/command')).actOnJob(click.verb, click.name) };
   }
 };
 
@@ -56,9 +62,7 @@ export const runClick = async (click: ClickLine): Promise<ActionResult> => {
     return openFolder(click.href);
   }
   const { verb, target, run } = planOf(click);
-  const result = await Promise.resolve()
-    .then(run)
-    .catch((error: unknown): ActionResult => ({
+  const result = await run().catch((error: unknown): ActionResult => ({
       status: ACTION_STATUS.failed,
       line: `Didn't work: ${error instanceof Error ? error.message : String(error)}`
     }));
@@ -116,7 +120,7 @@ export const runSidebarCommand = async (args: readonly string[], named: string |
 };
 
 /** `workstations <name> <verb>`: one workstation's own verbs, which need no home. Returns the exit code. */
-export const runStationCommand = async (name: string | undefined, args: CommandArgs): Promise<number> => {
+export const runStationCommand = (name: string | undefined, args: CommandArgs): number => {
   const station = name ? workstationNamed(name) : undefined;
   if (!station?.command) {
     console.error(USAGE);

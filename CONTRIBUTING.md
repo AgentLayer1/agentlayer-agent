@@ -103,7 +103,7 @@ The mods in `mods/` run in-process in Claude Code, and `claude plugin test mods`
 - **Context a mod injects stays stable within a session.** Otherwise every request pays full price for the prompt cache.
 - **One hooks module per plugin** (`hooks/claude.json` → `../mods/hooks/register.ts`). Features split by file, not by mod.
 - **One unmatched hook per event per module.** A second hook on the same event needs a matcher, which may be an object pattern with a RegExp on a field.
-- **Write `on(...)` at the call site.** `on` passes only to functions named at a file's top level or imported, never through an object. `$` is followed only into functions declared in the same file, never across an import or through a property or callback. Shared files hold the pure logic, and each feature file makes its own `$` calls.
+- **Write `on(...)` at the call site.** `on` passes only to functions named at a file's top level or imported, never through an object. `$` is followed only into a function declaration it can name, in the same file or imported, never through a property, a callback or a function value. Shared files hold the pure logic, and each feature file makes its own `$` calls.
 - **A state atom written with `update()` is declared in a `const` of the file that writes it.**
 - **Run the CLI from `$.session.root()`, not the session's cwd,** which a shell `cd` moves. Anything that needs Bun or the filesystem logic goes through `src/cli.ts … --json`.
 - **Command names:** a built-in name is refused. So is a name shared with one of the plugin's own skills, and that refusal throws inside `session.start`, which loses every command registered there. `src/contracts/mods.test.ts` fails on a clash.

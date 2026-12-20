@@ -320,13 +320,13 @@ al_agents_table() {
 
 # --- Start ---
 
-# A home with its own Claude subscription starts with the agent launcher, which passes that file to Claude Code;
-# started with claude, it would bill the default login instead.
 # " in a cmux tab" when the agents run in a workstation; nothing when none was picked or the guide doesn't ask.
 al_in_workstation() {
-  [[ -n ${AL_WORKSTATION:-} && $AL_WORKSTATION != none ]] && printf ' in a %s tab' "$AL_WORKSTATION"
+  [[ -n $AL_WORKSTATION && $AL_WORKSTATION != none ]] && printf ' in a %s tab' "$AL_WORKSTATION"
 }
 
+# A home with its own Claude subscription starts with the agent launcher, which passes that file to Claude Code;
+# started with claude, it would bill the default login instead.
 start_line() {
   local home=$1 init=$2 only=${3:-} claude cd picked=""
   claude=$(al_tool_path claude)

@@ -70,7 +70,7 @@ export const parseLine = (line: string): ClickLine => {
   return group === 'responsibility' ? responsibilityLine(verb, rest) : REFUSED;
 };
 
-export const opensSession = (click: ClickLine): click is Extract<ClickLine, { kind: 'messages' | 'session' }> =>
+const opensSession = (click: ClickLine): click is Extract<ClickLine, { kind: 'messages' | 'session' }> =>
   (click.kind === 'messages' && click.choice === 'start') || click.kind === 'session';
 
 /** The path of `href` when it is the home's folder or one of its projects' in the sidebar's data; null otherwise. */

@@ -60,5 +60,5 @@ export interface Workstation {
   /** Gitignored folders of its own a repo keeps, which a new worktree copies. */
   localDirs?: readonly string[];
   /** Its own CLI verbs, which need no home. Returns the exit code. */
-  command?: (args: CommandArgs) => number | Promise<number>;
+  command?: (args: CommandArgs) => number;
 }

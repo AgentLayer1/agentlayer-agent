@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import type { Workstation } from '@/workstations/contract';
-import { CMUX_APP } from './app';
+import { CMUX_APP, CMUX_NAME } from './app';
 import { runCmuxCommand } from './command';
 import { cmuxFootprint } from './footprint';
 import { cmuxLauncher } from './launcher';
@@ -9,8 +9,7 @@ import { cmuxPlaces } from './places';
 import { cmuxSidebar } from './sidebar';
 
 export const cmuxWorkstation: Workstation = {
-  name: 'cmux',
-  // TODO(windows): cmux is a macOS app, so it is only looked for in /Applications.
+  name: CMUX_NAME,
   installed: () => process.platform === 'darwin' && existsSync(CMUX_APP),
   locate: cmuxLauncher.locate,
   start: cmuxLauncher.start,
