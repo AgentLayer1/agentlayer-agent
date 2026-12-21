@@ -147,6 +147,14 @@ describe('the page’s rules', () => {
     expect(pageApi.placesFor(entry, 'cmux').label).toBe('Open in cmux');
   });
 
+  test('hands a file of the home to the bridge as an open line, to open in a tab of the workspace', () => {
+    const file = 'file:///Users/ada/Agents/Ada/projects/x/tasks/x-001.md';
+    expect(pageApi.routeAction(pageApi.link('Open task', file), entry, {}, 'MacIntel')).toMatchObject({
+      kind: 'browser', href: file, label: 'x-001.md', bridge: `open ${file}`
+    });
+    expect(pageApi.routeAction(pageApi.link('Elsewhere', 'file:///Users/ada/Downloads/x.md'), entry, {}, 'MacIntel')).not.toHaveProperty('bridge');
+  });
+
   test('hands a button to the bridge as a line of the click grammar, and a folder as an open line', () => {
     const run = (verb: string, id: string) => pageApi.routeAction({ verb, id, label: verb, line: 'CLI …' }, entry, {}, 'MacIntel');
     expect(run('start', 'p-9aky')).toMatchObject({ kind: 'run', bridge: 'messages decide start p-9aky' });

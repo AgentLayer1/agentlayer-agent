@@ -105,9 +105,11 @@ const routeAction = (action, entry, options, platform) => {
   }
   const home = entry.home.replace(/\/?$/, '/');
   const folder = entry.folder === action.href || entry.projects.some((project) => project.folder === action.href);
+  // A file of the home opens where the workstation's helper puts it (a tab of the workspace, not the sidebar's own
+  // pane); in a plain browser, in a new tab.
   if (!folder) {
     return path.startsWith(home)
-      ? { kind: 'browser', href: url.href }
+      ? { kind: 'browser', href: url.href, label: path.split('/').pop(), bridge: `open ${url.href}` }
       : { kind: 'copy', text: path, label: 'Path', hint: 'Outside the agent’s folder, so it isn’t opened here' };
   }
   if (options.folder === 'vscode') {
@@ -170,6 +172,13 @@ const sidebarActions = (getEntry, runnerLive) => {
       area.select();
     }
   };
+  // What a click does in the page itself: with no helper beside it, or when the helper never answers.
+  const here = (route) => {
+    if (route.kind === 'run' || route.kind === 'copy') { copy(route); }
+    else if (route.kind === 'browser') { window.open(route.href, '_blank', 'noopener'); }
+    else if (route.kind === 'app') { location.assign(route.href); }
+    else { notify('Can’t open this link', 'Unsupported destination'); }
+  };
   // Whether the click was handed to the bridge, as opposed to copied or opened here.
   return (action) => {
     const entry = getEntry();
@@ -177,13 +186,10 @@ const sidebarActions = (getEntry, runnerLive) => {
     const options = readLocation();
     const route = routeAction(action, entry, options, navigator.platform);
     if (route.bridge && agentlayerBridge.live() && runnerLive()) {
-      agentlayerBridge.send({ line: route.bridge }, progress(route.kind === 'run' ? route.label : 'Folder'), () => copy(route));
+      agentlayerBridge.send({ line: route.bridge }, progress(route.kind === 'copy' ? 'Folder' : route.label), () => here(route));
       return true;
     }
-    if (route.kind === 'run' || route.kind === 'copy') { copy(route); }
-    else if (route.kind === 'browser') { window.open(route.href, '_blank', 'noopener'); }
-    else if (route.kind === 'app') { location.assign(route.href); }
-    else { notify('Can’t open this link', 'Unsupported destination'); }
+    here(route);
     return false;
   };
 };

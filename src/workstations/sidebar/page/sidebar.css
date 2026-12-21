@@ -270,6 +270,8 @@ summary::-webkit-details-marker { display: none; }
 .departing .mail-row { margin: 0; }
 .inside p { margin: 0; font-size: 13px; color: var(--secondary); line-height: 1.45; white-space: pre-wrap; }
 .actions { margin-top: 10px; gap: 7px; }
+.actions:has(+ .task-list) { margin-top: 6px; }
+.task-list { margin-top: 10px; }
 .btn { min-height: 26px; overflow-wrap: anywhere; }
 .btn.main { background: linear-gradient(#ffffff19, transparent), #6151c7; }
 .evidence { margin-top: 8px; }

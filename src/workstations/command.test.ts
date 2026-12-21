@@ -1,16 +1,32 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FOLDERS } from '@/config';
 import { runClick } from '@/workstations/command';
+import type { WorkstationSidebar } from '@/workstations/contract';
 
-test("a Folder click opens nothing when the listed project is a file, not a folder, so open never launches it", async () => {
+// A workstation stand-in, so no test reaches the cmux it may be running inside.
+const station = (opened: string[][]): WorkstationSidebar => ({
+  install: () => ({ ok: true, line: '' }),
+  remember: () => 'present',
+  shown: () => true,
+  activeWorkspace: () => 'ws-1',
+  open: (path, workspace) => opened.push([path, workspace ?? '']) > 0
+});
+
+test('a file is never launched: with no workstation it is refused, with one it goes to its own view, in the operator’s workspace', async () => {
   const plain = join(FOLDERS.HOME, 'projects', 'plain');
   mkdirSync(join(FOLDERS.HOME, 'projects'), { recursive: true });
   writeFileSync(plain, '#!/bin/sh\n');
   const href = pathToFileURL(plain).href;
   mkdirSync(FOLDERS.SIDEBAR_FEED, { recursive: true });
   writeFileSync(join(FOLDERS.SIDEBAR_FEED, 'data.json'), JSON.stringify({ folder: pathToFileURL(FOLDERS.HOME).href, projects: [{ folder: href }] }));
-  expect(await runClick({ kind: 'open', href })).toEqual({ status: 'failed', line: 'Refused: not one of this agent’s folders.' });
+  expect((await runClick({ kind: 'open', href }, undefined)).status).toBe('failed');
+  const opened: string[][] = [];
+  expect(await runClick({ kind: 'open', href, workspace: 'ws-1' }, station(opened))).toEqual({ status: 'applied', line: 'Opened plain.' });
+  expect(opened).toEqual([[realpathSync(plain), 'ws-1']]);
+  expect((await runClick({ kind: 'open', href: pathToFileURL(tmpdir()).href }, station(opened))).status, 'a folder outside the home').toBe('failed');
+  expect(opened).toHaveLength(1);
 });

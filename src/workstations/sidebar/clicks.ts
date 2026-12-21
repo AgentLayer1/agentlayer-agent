@@ -1,3 +1,5 @@
+import { realpathSync, statSync } from 'node:fs';
+import { sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MESSAGE_CHOICES, type MessageChoice } from '@/messages/choices';
 import type { JobVerb } from '@/responsibilities/command';
@@ -16,7 +18,7 @@ export type ClickLine =
   | { readonly kind: 'messages'; readonly choice: MessageChoice; readonly id: string; readonly workspace?: string }
   | { readonly kind: 'responsibility'; readonly verb: (typeof JOB_VERBS)[number]; readonly name: string }
   | { readonly kind: 'session'; readonly topic: TalkTopic; readonly ref: string; readonly workspace?: string }
-  | { readonly kind: 'open'; readonly href: string }
+  | { readonly kind: 'open'; readonly href: string; readonly workspace?: string }
   | { readonly kind: 'refused' };
 
 const REFUSED: ClickLine = { kind: 'refused' };
@@ -58,8 +60,8 @@ export const parseLine = (line: string): ClickLine => {
   return group === 'responsibility' ? responsibilityLine(verb, rest) : REFUSED;
 };
 
-const opensSession = (click: ClickLine): click is Extract<ClickLine, { kind: 'messages' | 'session' }> =>
-  (click.kind === 'messages' && click.choice === 'start') || click.kind === 'session';
+const opensInWorkspace = (click: ClickLine): click is Extract<ClickLine, { kind: 'messages' | 'session' | 'open' }> =>
+  (click.kind === 'messages' && click.choice === 'start') || click.kind === 'session' || click.kind === 'open';
 
 /** The path of `href` when it is the home's folder or one of its projects' in the sidebar's data; null otherwise. */
 export const folderIn = (href: string, data: unknown): string | null => {
@@ -68,9 +70,19 @@ export const folderIn = (href: string, data: unknown): string | null => {
   return folders.includes(href) ? fileURLToPath(href) : null;
 };
 
-/** A click that opens a session opens in the workspace the operator is in, asked only then. */
+/** The path of `href` when it names a file inside `home`, links followed, so none leads out of it; null otherwise. */
+export const fileIn = (href: string, home: string): string | null => {
+  try {
+    const path = realpathSync(fileURLToPath(href));
+    return path.startsWith(realpathSync(home) + sep) && statSync(path).isFile() ? path : null;
+  } catch {
+    return null;
+  }
+};
+
+/** A click that opens a session or a file opens in the workspace the operator is in, asked only then. */
 export const placed = (click: ClickLine, workspace: () => string | null): ClickLine => {
-  if (!opensSession(click)) {
+  if (!opensInWorkspace(click)) {
     return click;
   }
   const id = workspace();

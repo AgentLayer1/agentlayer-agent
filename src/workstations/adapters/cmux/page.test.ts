@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { pathToFileURL } from 'node:url';
 import { activeWorkspace, browsersIn, dockTabs, pageSurface, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
 import { pageUrl, parseTake, samePage } from '../../../../mods/workstations/page';
+import { openArgs } from './sidebar';
 
 const ADA = '/Users/ada/Agents/Ada';
 const PAGE = pageUrl(ADA);
@@ -78,4 +79,12 @@ test('one page whichever encoder spelled its address, and never another', () => 
   expect(samePage('file:///Users/ada/My%20Agents/dashboard.sidebar.html?host=cmux', pageUrl('/Users/ada/My Agents'))).toBe(true);
   expect(samePage(pageUrl('/Users/ada/Agents/Nova'), PAGE)).toBe(false);
   expect(samePage('file:///bad%E0%A4%A/dashboard.sidebar.html', 'file:///bad%E0%A4%A/dashboard.sidebar.html'), 'a malformed escape still compares').toBe(true);
+});
+
+test("opens a home's page as a browser tab of the operator's workspace, and any other file with cmux's own viewer", () => {
+  expect(openArgs('/Users/ada/Agents/Ada/roadmap.html', 'ws-1')).toEqual([
+    'new-surface', '--type', 'browser', '--url', pathToFileURL('/Users/ada/Agents/Ada/roadmap.html').href, '--workspace', 'ws-1', '--focus', 'true'
+  ]);
+  expect(openArgs('/Users/ada/Agents/Ada/tasks/x-001.md', 'ws-1')).toEqual(['open', '/Users/ada/Agents/Ada/tasks/x-001.md', '--workspace', 'ws-1', '--focus', 'true']);
+  expect(openArgs('/Users/ada/My Agents/Ada/r.HTM', null)).toEqual(['new-surface', '--type', 'browser', '--url', 'file:///Users/ada/My%20Agents/Ada/r.HTM', '--focus', 'true']);
 });

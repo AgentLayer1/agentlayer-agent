@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { folderIn, parseLine, placed } from './clicks';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { fileIn, folderIn, parseLine, placed } from './clicks';
 import { startTalk } from './talk';
 
 describe("the grammar of the sidebar's clicks", () => {
@@ -62,7 +66,7 @@ describe("the grammar of the sidebar's clicks", () => {
   });
 });
 
-test('a click that opens a session opens in the operator’s workspace, asked only then; other clicks pass as they came', () => {
+test('a click that opens a session or a file opens in the operator’s workspace, asked only then; other clicks pass as they came', () => {
   const asked: string[] = [];
   const here = () => {
     asked.push('asked');
@@ -72,10 +76,11 @@ test('a click that opens a session opens in the operator’s workspace, asked on
   expect(place('messages decide start p-1')).toMatchObject({ workspace: 'ws-1' });
   expect(place('session discuss task:lo-1')).toMatchObject({ workspace: 'ws-1' });
   expect(place('session look ai-news')).toMatchObject({ workspace: 'ws-1' });
-  expect(asked).toHaveLength(3);
+  expect(place('open file:///Users/ada/Agents/Ada/roadmap.html')).toEqual({ kind: 'open', href: 'file:///Users/ada/Agents/Ada/roadmap.html', workspace: 'ws-1' });
+  expect(asked).toHaveLength(4);
   expect(place('messages decide later p-1')).toEqual({ kind: 'messages', choice: 'later', id: 'p-1' });
-  expect(place('open file:///Users/ada/Agents/Ada')).toEqual({ kind: 'open', href: 'file:///Users/ada/Agents/Ada' });
-  expect(asked, 'never asked for a click that needs no workspace').toHaveLength(3);
+  expect(place('responsibility pause sync')).toEqual({ kind: 'responsibility', verb: 'pause', name: 'sync' });
+  expect(asked, 'never asked for a click that needs no workspace').toHaveLength(4);
   expect(place('messages decide start p-1', () => null)).toEqual({ kind: 'messages', choice: 'start', id: 'p-1' });
 });
 
@@ -94,4 +99,26 @@ test('opens only the home’s folder and its projects’', () => {
   expect(folderIn('file:///Users/ada/Agents/Ada', data)).toBe('/Users/ada/Agents/Ada');
   expect(folderIn('file:///Users/ada/Downloads', data)).toBeNull();
   expect(folderIn('file:///Users/ada/Agents/Ada', null)).toBeNull();
+});
+
+test('opens only a file inside the home, a link out of it included', () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'clicks-')));
+  const home = join(root, 'Ada');
+  try {
+    mkdirSync(join(home, 'projects', 'x', 'tasks'), { recursive: true });
+    writeFileSync(join(home, 'projects', 'x', 'tasks', 'x-001 #1.md'), '# Task');
+    writeFileSync(join(root, 'outside.md'), '# Not the home’s');
+    symlinkSync(join(root, 'outside.md'), join(home, 'link.md'));
+    const url = (path: string) => pathToFileURL(path).href;
+    expect(fileIn(url(join(home, 'projects', 'x', 'tasks', 'x-001 #1.md')), home)).toBe(join(home, 'projects', 'x', 'tasks', 'x-001 #1.md'));
+    expect(fileIn(`${url(join(home, 'projects', 'x', 'tasks', 'x-001 #1.md'))}#today`, home), 'an address part is no part of the path').not.toBeNull();
+    expect(fileIn(url(join(root, 'outside.md')), home)).toBeNull();
+    expect(fileIn(url(join(home, 'link.md')), home), 'a link that leads out').toBeNull();
+    expect(fileIn(url(join(home, 'projects')), home), 'a folder is no file').toBeNull();
+    expect(fileIn(url(join(home, 'missing.md')), home)).toBeNull();
+    expect(fileIn(`${url(home)}/../outside.md`, home)).toBeNull();
+    expect(fileIn(url(`${home}-evil/x.md`), home)).toBeNull();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

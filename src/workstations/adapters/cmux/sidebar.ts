@@ -1,7 +1,8 @@
+import { pathToFileURL } from 'node:url';
 import { activeWorkspace } from '../../../../mods/workstations/adapters/cmux/read';
 import { pageUrl } from '../../../../mods/workstations/page';
 import type { WorkstationSidebar } from '@/workstations/contract';
-import { cmuxJson, cmuxTooOld, cmuxVersion, MIN_CMUX } from './app';
+import { callCmux, cmuxJson, cmuxTooOld, cmuxVersion, MIN_CMUX } from './app';
 import { dockHasPage, openInDock, writeDockControl } from './dock';
 
 const OPENED = {
@@ -34,9 +35,19 @@ const install = (home: string, agentName: string): { ok: boolean; line: string }
   return { ok: true, line: `${agentName}’s tab ${OPENED[opened]}` };
 };
 
+/**
+ * A file of the home as a tab of the workspace, never of the Dock the page sits in: markdown in cmux's formatted view.
+ * `cmux open` puts a page in a split of its own, so a page gets a browser tab instead.
+ */
+export const openArgs = (path: string, workspace: string | null): string[] => {
+  const where = [...(workspace ? ['--workspace', workspace] : []), '--focus', 'true'];
+  return /\.html?$/i.test(path) ? ['new-surface', '--type', 'browser', '--url', pathToFileURL(path).href, ...where] : ['open', path, ...where];
+};
+
 export const cmuxSidebar: WorkstationSidebar = {
   install,
   remember: (home, agentName) => writeDockControl({ name: agentName, page: pageUrl(home) }),
   shown: (home) => dockHasPage(pageUrl(home)),
-  activeWorkspace: () => activeWorkspace(cmuxJson(['--json', 'tree', '--all']))
+  activeWorkspace: () => activeWorkspace(cmuxJson(['--json', 'tree', '--all'])),
+  open: (path, workspace) => callCmux(openArgs(path, workspace)).ok
 };

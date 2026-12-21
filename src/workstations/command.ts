@@ -4,9 +4,9 @@ import { FOLDERS } from '@/config';
 import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
 import { CLI_COMMAND } from '@/shared/naming';
 import { buildWork } from '@/work/build';
-import type { CommandArgs } from '@/workstations/contract';
+import type { CommandArgs, WorkstationSidebar } from '@/workstations/contract';
 import { LAUNCHERS, redrawHome, workstationHere, workstationNamed, WORKSTATIONS } from '@/workstations/registry';
-import { folderIn, parseLine, placed, type ClickLine } from '@/workstations/sidebar/clicks';
+import { fileIn, folderIn, parseLine, placed, type ClickLine } from '@/workstations/sidebar/clicks';
 import { writeSidebarPage } from '@/workstations/sidebar/page';
 
 const FEED_FAILED = 'The sidebar’s data couldn’t be written; the reason is in the plugin log.';
@@ -20,15 +20,22 @@ const sidebarData = (): unknown => {
   }
 };
 
-const openFolder = (href: string): ActionResult => {
-  const path = folderIn(href, sidebarData());
-  // `open` launches a file in its app, so only a folder that is one now is opened.
-  if (!path || !statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
-    return { status: ACTION_STATUS.failed, line: 'Refused: not one of this agent’s folders.' };
+// A listed folder opens in Finder. A file in the home opens only in the workstation's own view of it, in the workspace
+// the operator is in: Finder's `open` would launch it, and a script would run.
+const openTarget = ({ href, workspace }: Extract<ClickLine, { kind: 'open' }>, station: WorkstationSidebar | undefined): ActionResult => {
+  const folder = folderIn(href, sidebarData());
+  if (folder && statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
+    return Bun.spawnSync(['/usr/bin/open', folder]).exitCode === 0
+      ? { status: ACTION_STATUS.applied, line: `Opened ${basename(folder)} in Finder.` }
+      : { status: ACTION_STATUS.failed, line: `Finder didn’t open ${basename(folder)}.` };
   }
-  return Bun.spawnSync(['/usr/bin/open', path]).exitCode === 0
-    ? { status: ACTION_STATUS.applied, line: `Opened ${basename(path)} in Finder.` }
-    : { status: ACTION_STATUS.failed, line: `Finder didn’t open ${basename(path)}.` };
+  const file = fileIn(href, FOLDERS.HOME);
+  if (!file || !station) {
+    return { status: ACTION_STATUS.failed, line: 'Refused: not one of this agent’s folders, or a file with no workstation to show it.' };
+  }
+  return station.open(file, workspace ?? null)
+    ? { status: ACTION_STATUS.applied, line: `Opened ${basename(file)}.` }
+    : { status: ACTION_STATUS.failed, line: `${basename(file)} didn’t open.` };
 };
 
 // What a click runs loads only when one does, so the sidebar's other verbs start without it.
@@ -44,15 +51,18 @@ const runOf = (click: Exclude<ClickLine, { kind: 'refused' | 'open' }>): (() => 
 };
 
 /**
- * Runs one of the sidebar's clicks the way the CLI would; every one but a folder opening redraws the feed. A line
+ * Runs one of the sidebar's clicks the way the CLI would; every one but an opening redraws the feed. A line
  * outside the grammar is refused.
  */
-export const runClick = async (click: ClickLine): Promise<ActionResult> => {
+export const runClick = async (
+  click: ClickLine,
+  station: WorkstationSidebar | undefined = workstationHere(process.env)?.sidebar
+): Promise<ActionResult> => {
   if (click.kind === 'refused') {
     return { status: ACTION_STATUS.failed, line: "Refused: only the sidebar's buttons run here." };
   }
   if (click.kind === 'open') {
-    return openFolder(click.href);
+    return openTarget(click, station);
   }
   const result = await runOf(click)().catch((error: unknown): ActionResult => ({
     status: ACTION_STATUS.failed,
@@ -62,7 +72,7 @@ export const runClick = async (click: ClickLine): Promise<ActionResult> => {
   return result;
 };
 
-/** A click line from the sidebar page, a session-opening one placed in the workspace the operator is in now. */
+/** A click line from the sidebar page, one that opens a session or a file placed in the workspace the operator is in now. */
 export const act = (line: string): Promise<ActionResult> =>
   runClick(placed(parseLine(line), () => workstationHere(process.env)?.sidebar?.activeWorkspace() ?? null));
 
