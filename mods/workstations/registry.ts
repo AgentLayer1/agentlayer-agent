@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code';
 
 import { cmuxStartBridge, cmuxStopBridge } from './adapters/cmux/bridge';
-import { CMUX, cmuxLocate, cmuxSidebarShown, cmuxWorkspaces } from './adapters/cmux/workstation';
+import { CMUX, cmuxLocate, cmuxSidebarShown } from './adapters/cmux/workstation';
 import type { ModWorkstation, WorkstationPlace } from './contract';
 
 // Each function names every adapter's own, since the engine follows `$` only into a function it can name. A new
@@ -16,11 +16,6 @@ export const workstationNamed = (name: string | undefined): ModWorkstation | und
 /** Where this session runs, in the workstation it is inside; undefined outside every one. */
 export async function placeHere($: EngineInterface): Promise<WorkstationPlace | undefined> {
   return cmuxLocate($);
-}
-
-/** The titles of the workspaces open now in every workstation. */
-export async function workspacesNow($: EngineInterface): Promise<string[]> {
-  return cmuxWorkspaces($);
 }
 
 /** Whether a workstation shows the home's sidebar page, so its edits are worth a refresh. */

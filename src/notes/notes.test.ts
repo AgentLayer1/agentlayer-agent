@@ -150,15 +150,16 @@ test('a note recorded before notes had a state reads its reaction as the state i
   ]);
 });
 
-test("a note keeps the workspace and folder the agent picked; a note from an older ledger reads both as ''", () => {
-  const [note] = addNotes(EMPTY_NOTES, [input('a', { workspace: 'Code Reviews', folder: '/code/acme' })], NOW, counter()).added;
+test("a note keeps the folder the agent picked; a note from an older ledger reads it as '', and drops a workspace it had", () => {
+  const [note] = addNotes(EMPTY_NOTES, [input('a', { folder: '/code/acme' })], NOW, counter()).added;
   if (!note) {
     throw new Error('expected the note to be added');
   }
-  const { workspace, folder, ...older } = note;
-  expect([workspace, folder]).toEqual(['Code Reviews', '/code/acme']);
-  const [read] = parseNotes({ notes: [older] }).notes;
-  expect([read?.workspace, read?.folder, read?.laterUntil]).toEqual(['', '', '']);
+  const { folder, ...older } = note;
+  expect(folder).toBe('/code/acme');
+  const [read] = parseNotes({ notes: [{ ...older, workspace: 'Code Reviews' }] }).notes;
+  expect([read?.folder, read?.laterUntil]).toEqual(['', '']);
+  expect(read).not.toHaveProperty('workspace');
 });
 
 test("every note starts from a prompt built from what its card showed, under the code's own reach", () => {
@@ -218,7 +219,7 @@ test('of a group, the first available adapter stands in for the rest, unless the
 test('an adapter that fails is skipped and the rest still deliver', async () => {
   const good = fake('report');
   const bad = fake('cmux', true, true);
-  const note: Note = { ...input('a'), id: 'n-0', at: '', state: 'waiting', decidedAt: '', laterUntil: '', folder: '', workspace: '' };
+  const note: Note = { ...input('a'), id: 'n-0', at: '', state: 'waiting', decidedAt: '', laterUntil: '', folder: '' };
   expect(await deliverNote(note, [bad.adapter, good.adapter], CONTEXT)).toEqual(['report']);
   expect(good.got).toEqual(['n-0']);
 });

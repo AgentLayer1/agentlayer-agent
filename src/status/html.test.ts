@@ -544,7 +544,6 @@ describe('renderDashboardHtml', () => {
       due: '',
       prompt: 'Upgrade, then stop.',
       folder: '',
-      workspace: '',
       createdAt: '2026-06-11T08:00:00+08:00',
       state: 'waiting',
       laterUntil: '',
@@ -564,7 +563,6 @@ describe('renderDashboardHtml', () => {
       decidedAt: '',
       laterUntil: '',
       folder: '',
-      workspace: ''
     };
     const todayOf = (proposals: Proposal[], notes: Note[]): string => {
       const html = renderDashboardHtml(

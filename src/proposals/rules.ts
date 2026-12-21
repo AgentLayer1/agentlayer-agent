@@ -40,7 +40,7 @@ export type ProposalInput = Pick<
   Proposal,
   'source' | 'title' | 'trigger' | 'quote' | 'detail' | 'reach' | 'estimate' | 'due' | 'prompt'
 > &
-  Partial<Pick<Proposal, 'folder' | 'workspace' | 'pr'>> & {
+  Partial<Pick<Proposal, 'folder' | 'pr'>> & {
     /** When something last happened on it, an ISO time: later than its dismissal, it brings the card back. Never stored. */
     newsAt?: string;
   };
@@ -108,7 +108,6 @@ const proposalOf = (
 ): Proposal => ({
   ...input,
   folder: input.folder ?? '',
-  workspace: input.workspace ?? '',
   responsibility,
   id: freshId(new Set(proposals.map(({ id }) => id)), makeId),
   createdAt: nowISO(now),
@@ -280,7 +279,7 @@ export const reopen = (ledger: ProposalLedger, id: string): ProposalLedger => ({
 export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
   ledger.proposals
     .filter(isWaiting)
-    .map(({ id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, workspace, responsibility, createdAt }) => ({
+    .map(({ id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt }) => ({
       id,
       responsibility,
       title,
@@ -292,7 +291,6 @@ export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
       due,
       laterUntil,
       folder,
-      workspace,
       at: createdAt
     }));
 

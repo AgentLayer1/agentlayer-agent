@@ -114,7 +114,6 @@ export interface SeenSent {
   agents: string[];
   attached: { runId: string; agentId: string }[];
   ended: { agentId: string; reason: string; answer: string }[];
-  workspaces: string[];
   /** Every folder the runner's session sees: its root and the directories its settings grant. */
   folders: string[];
   /** Set on the runner's last tick before `/heartbeat off` lets the lock go. */

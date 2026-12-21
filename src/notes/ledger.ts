@@ -36,10 +36,9 @@ export interface Note {
    */
   laterUntil: string;
   /**
-   * The folder the next step's work lives in, and the title of the workspace the agent picked for it; '' when none.
+   * The folder the next step's work lives in; '' when none.
    */
   folder: string;
-  workspace: string;
 }
 
 export interface NoteLedger {
@@ -88,8 +87,7 @@ const parseNote = (data: unknown): Note | null => {
     state: stateOf(data),
     decidedAt: text('decidedAt'),
     laterUntil: text('laterUntil'),
-    folder: text('folder'),
-    workspace: text('workspace')
+    folder: text('folder')
   };
 };
 

@@ -37,7 +37,7 @@ const runTick = async (): Promise<number> => {
   const raw = process.stdin.isTTY ? '' : await Bun.stdin.text();
   const seen = parseSeen(raw);
   if (raw.trim() && !seen) {
-    console.error('What the runner saw on stdin is not a Seen: { token, agents, attached?, ended?, workspaces?, folders?, off? }.');
+    console.error('What the runner saw on stdin is not a Seen: { token, agents, attached?, ended?, folders?, off? }.');
     return 1;
   }
   try {

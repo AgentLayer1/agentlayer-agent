@@ -51,7 +51,6 @@ const note = (overrides: Partial<Note>): Note => ({
   decidedAt: '',
   laterUntil: '',
   folder: '',
-  workspace: '',
   ...overrides
 });
 
@@ -137,14 +136,13 @@ test('each brief hands out the lens run least recently, so one that finds nothin
   expect(briefJson(), 'with no public file, only home lenses').toMatchObject({ lens: 'brain', agent: 'home-lens' });
 });
 
-test("a home brief carries the day, the room, what is taken, and the open workspaces, but never the scout's facts", () => {
+test("a home brief carries the day, the room and what is taken, but never the scout's facts", () => {
   writeNotes({ notes: [note({ lens: 'brain', source: 'task:aa-001', title: 'Ada owes a reply' })] });
   const [brain] = HOME_LENSES;
-  const text = homeBrief(brain, readNotesForTest(), NOW, ['Acme work'], '');
+  const text = homeBrief(brain, readNotesForTest(), NOW, '');
   expect(text).toContain('Lens: brain.');
   expect(text).toContain('Today: 2026-11-22');
   expect(text).toContain('- task:aa-001 (Ada owes a reply)');
-  expect(text).toContain('- Acme work');
   expect(text).not.toContain("operator's own rules");
 });
 

@@ -21,7 +21,6 @@ const proposal = (overrides: Partial<Proposal> = {}): Proposal => ({
   due: '',
   prompt: 'Upgrade, then stop.',
   folder: '',
-  workspace: '',
   createdAt: '2026-06-11T08:00:00+08:00',
   state: 'waiting',
   laterUntil: '',
@@ -42,7 +41,6 @@ const note = (overrides: Partial<Note> = {}): Note => ({
   decidedAt: '',
   laterUntil: '',
   folder: '',
-  workspace: '',
   ...overrides
 });
 

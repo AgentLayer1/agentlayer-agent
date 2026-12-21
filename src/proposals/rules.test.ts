@@ -241,10 +241,11 @@ test('a ledger written before folder and workspace existed still reads, with bot
   const old = JSON.parse(JSON.stringify(ledger)) as { proposals: Record<string, unknown>[] };
   old.proposals.forEach((proposal) => {
     delete proposal.folder;
-    delete proposal.workspace;
+    proposal.workspace = 'Code Reviews';
   });
   const [read] = parseLedger(old).proposals;
-  expect([read?.id, read?.folder, read?.workspace]).toEqual(['p-0', '', '']);
+  expect([read?.id, read?.folder]).toEqual(['p-0', '']);
+  expect(read, 'a workspace an older ledger stored is dropped').not.toHaveProperty('workspace');
 });
 
 test('a swap retires first, so a full backlog still takes the new card, and never grows past its cap', () => {

@@ -43,7 +43,6 @@ const proposal = (source: string, state: Proposal['state']): Proposal => ({
   due: '',
   prompt: 'p',
   folder: '',
-  workspace: '',
   createdAt: '2026-11-30T10:00:00+08:00',
   state,
   laterUntil: '',

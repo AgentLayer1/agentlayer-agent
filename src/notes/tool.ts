@@ -36,12 +36,7 @@ const NOTE = z.object({
   next: text(200).min(1).describe('The one next step, small and concrete: "Inspect the install URL in Search Console and request indexing."'),
   folder: text(400)
     .default('')
-    .describe('The folder the next step works in: the repo path for code work; empty when none fits.'),
-  workspace: text(100)
-    .default('')
-    .describe(
-      "The title of the agent's workspace a session on the next step belongs in, from the list the heartbeat was given; empty when none fits."
-    )
+    .describe('The folder the next step works in: the repo path for code work; empty when none fits.')
 });
 
 export const tools: ToolDef[] = [

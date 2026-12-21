@@ -27,7 +27,6 @@ const card = (id: string, fields: Partial<Proposal>): Proposal => ({
   due: '',
   prompt: 'Do it.',
   folder: '',
-  workspace: '',
   createdAt: WRITTEN,
   state: 'waiting',
   laterUntil: '',
@@ -48,7 +47,6 @@ const note = (id: string, fields: Partial<Note>): Note => ({
   decidedAt: '',
   laterUntil: '',
   folder: '',
-  workspace: '',
   ...fields
 });
 

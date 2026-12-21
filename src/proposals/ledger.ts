@@ -49,10 +49,6 @@ export interface Proposal {
    */
   folder: string;
   /**
-   * The title of the workspace the agent picked for it, '' when none; a hint the surface resolves when Start is pressed.
-   */
-  workspace: string;
-  /**
    * The pull request whose merge or close leaves it nothing to do (`owner/repo#79`); absent when none does.
    */
   pr?: string;
@@ -121,7 +117,6 @@ const parseProposal = (data: unknown): Proposal | null => {
     laterUntil: text('laterUntil'),
     decidedAt: text('decidedAt'),
     folder: optional(data.folder),
-    workspace: optional(data.workspace),
     responsibility: optional(data.responsibility),
     state,
     ...(typeof data.pr === 'string' ? { pr: data.pr } : {}),

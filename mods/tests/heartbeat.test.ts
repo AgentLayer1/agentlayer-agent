@@ -3,7 +3,6 @@ import type { Engine } from 'claude-code/testing';
 import type { AgentInfo, On } from 'claude-code';
 
 import { brainRefreshTools, homeLensTools, isInside, leavesMachine, scoutTools } from '../heartbeat/beat';
-import { workspaceTitles } from '../workstations/adapters/cmux/read';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../heartbeat/agents';
 import { clockOf, parseAnswer } from '../heartbeat/contract';
 import { dashboardLink, localZone } from '../heartbeat/runner';
@@ -204,18 +203,6 @@ describe('messages', () => {
     await run($, 'message', 'dismiss p-1');
     await run($, 'message', 'start n-2');
     expect(host.argv.slice(-2).map((argv) => argv.slice(2).join(' '))).toEqual(['messages decide dismiss p-1', 'messages decide start n-2']);
-  });
-
-  test('the workspace titles cmux lists reach the tasks run; a path-only title names no kind of work', () => {
-    const listed = [
-      '  workspace:1  …/Documents/Agents/Nova',
-      '* workspace:2  Agent Nova  [selected]',
-      '  workspace:3  Code Reviews',
-      '  workspace:4  Compliance & KYC',
-      '  workspace:5  iOS/Mac release'
-    ].join('\n');
-    expect(workspaceTitles(listed)).toEqual(['Agent Nova', 'Code Reviews', 'Compliance & KYC', 'iOS/Mac release']);
-    expect(workspaceTitles('{"ok":true}')).toEqual([]);
   });
 
   test('a word typed after a decision is refused, not passed on', async ($, on) => {

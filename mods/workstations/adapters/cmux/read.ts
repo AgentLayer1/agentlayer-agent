@@ -71,16 +71,3 @@ export const sidebarControls = (config: unknown): { id: string; title: string; u
 
 /** The workspace the operator is in, across every window. */
 export const activeWorkspace = (tree: unknown): string | null => textOf(fieldsOf(fieldsOf(tree).active).workspace_id) ?? null;
-
-const WORKSPACE_LINE = /^\s*\*?\s*workspace:\S+\s+(.+?)(?:\s+\[selected\])?\s*$/;
-// cmux titles an unnamed workspace by its folder, which names no kind of work.
-const PATH_TITLE = /^(\/|~|…\/)/;
-
-/**
- * The workspace titles in `cmux workspace list`'s output, in its order, those that are only a folder left out.
- */
-export const workspaceTitles = (stdout: string): string[] =>
-  stdout
-    .split('\n')
-    .map((line) => WORKSPACE_LINE.exec(line)?.[1]?.trim() ?? '')
-    .filter((title) => title !== '' && !PATH_TITLE.test(title));

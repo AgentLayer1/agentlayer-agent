@@ -55,10 +55,9 @@ export const runnerAgentOf = (agreement: Agreement, plugin: string, pluginTools:
   };
 };
 
-/** What a run that may propose is told beside its agreement: the sessions open now and the workspaces they sit in. */
+/** What a run that may propose is told beside its agreement: the sessions open now. */
 export interface ProposalFeed {
   readonly sessions: string;
-  readonly workspaces: readonly string[];
 }
 
 // The card method every responsibility that feeds the proposals deck follows, kept beside the runner.
@@ -119,10 +118,7 @@ export const briefOf = (
           PROPOSALS_METHOD,
           '',
           '### Sessions active in the last six hours',
-          feed?.sessions.trim() || 'None listed.',
-          '',
-          '### Open workspaces',
-          feed?.workspaces.length ? feed.workspaces.map((title) => `- ${title}`).join('\n') : 'None open.'
+          feed?.sessions.trim() || 'None listed.'
         ]
       : []),
     ...(raised?.events.length ? eventSection(raised) : []),

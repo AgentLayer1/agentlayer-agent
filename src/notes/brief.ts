@@ -123,14 +123,13 @@ export const scoutBrief = (facts: PublicFacts, lens: WebLens, ledger: NoteLedger
 };
 
 /**
- * The home lens agent's task: one lens, the day, the room, what was noted lately or dismissed (so not again), the open
- * workspaces to place a note in, and the home's own rules when it has them. It reads the home and reaches no web.
+ * The home lens agent's task: one lens, the day, the room, what was noted lately or dismissed (so not again), and the
+ * home's own rules when it has them. It reads the home and reaches no web.
  */
 export const homeBrief = (
   lens: HomeLens,
   ledger: NoteLedger,
   now: Date,
-  workspaces: readonly string[],
   rulesFile: string
 ): string => {
   const recent = new Set(sentLately(ledger, now).map((note) => note.id));
@@ -142,7 +141,6 @@ export const homeBrief = (
     `Today: ${todayDate(now)}`,
     `Room: at most ${countOf(roomToday(ledger, now), 'note')} today.`,
     ...listed('Noted lately or dismissed, so not again', taken),
-    ...listed('Workspaces open now', workspaces),
     ...(rulesFile
       ? [`The operator's own rules for notes are in ${rulesFile}: read it first; it wins where it disagrees.`]
       : [])

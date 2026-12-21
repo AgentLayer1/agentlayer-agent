@@ -39,11 +39,6 @@ const PROPOSAL = z.object({
   folder: text(400)
     .default('')
     .describe('The folder the work lives in: the repo path for code work, else the home; empty when neither fits.'),
-  workspace: text(100)
-    .default('')
-    .describe(
-      "The title of the agent's workspace the session belongs in, from the list the heartbeat was given; empty when none fits."
-    ),
   pr: z
     .string()
     .trim()

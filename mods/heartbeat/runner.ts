@@ -4,7 +4,7 @@ import type { AgentInfo, EngineInterface, On, Timer } from 'claude-code';
 import { DEFAULT_AGENT_NAME } from '../shared/agent';
 import { repeat } from '../shared/repeat';
 import { TURN_REASONS } from '../shared/turns';
-import { placeHere, startBridges, stopBridges, workstationNamed, workspacesNow } from '../workstations/registry';
+import { placeHere, startBridges, stopBridges, workstationNamed } from '../workstations/registry';
 import { runCli } from '../shared/run-cli';
 import { foldersNow } from './host';
 import {
@@ -376,11 +376,11 @@ const afterTick = (current: RunnerTab, answer: Answer, sent: readonly Ended[]): 
 async function tickNow($: EngineInterface, now: number, off = false): Promise<Answer | null> {
   // The agents before the ends: an agent that ends in between is sent with its end, never as gone without one.
   const listedFor = (await keptNow($)).tab.answer?.runs ?? [];
-  const [agents, workspaces, folders] = await Promise.all([liveAgents($, listedFor), workspacesNow($), foldersNow($)]);
+  const [agents, folders] = await Promise.all([liveAgents($, listedFor), foldersNow($)]);
   const state = (await keptNow($)).tab;
   const before = state.answer?.runs ?? [];
   const attached = before.flatMap((run) => (run.agentId ? [{ runId: run.id, agentId: run.agentId }] : []));
-  const seen = { token: state.token, agents, attached, ended: state.ends, workspaces, folders, ...(off ? { off: true } : {}) };
+  const seen = { token: state.token, agents, attached, ended: state.ends, folders, ...(off ? { off: true } : {}) };
   const dropped = (run: unknown): void => $.ui.log(`heartbeat: the tick's answer held a run that doesn't read, left out: ${JSON.stringify(run)}`, { to: 'debug' });
   const answer = await runCli($, ['heartbeat', 'tick'], JSON.stringify(seen)).then(
     (stdout) => parseAnswer(stdout, dropped),

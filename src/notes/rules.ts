@@ -17,7 +17,7 @@ const KEEP_MS = 60 * DAY_MS;
 const OPEN_MS = 7 * DAY_MS;
 
 export type NoteInput = Pick<Note, 'source' | 'lens' | 'title' | 'body' | 'sources' | 'next'> &
-  Partial<Pick<Note, 'folder' | 'workspace'>>;
+  Partial<Pick<Note, 'folder'>>;
 
 interface Refusal {
   source: string;
@@ -84,7 +84,6 @@ export const addNotes = (
       const note: Note = {
         ...input,
         folder: input.folder ?? '',
-        workspace: input.workspace ?? '',
         id: freshId(new Set(result.ledger.notes.map(({ id }) => id)), makeId),
         at: nowISO(now),
         state: 'waiting',

@@ -16,7 +16,6 @@ const NOTE: Note = {
   decidedAt: '',
   laterUntil: '',
   folder: '',
-  workspace: ''
 };
 
 const CONTEXT: NoteContext = { agentName: 'Oppi' };

@@ -82,8 +82,6 @@ export interface Seen {
    * run as an error.
    */
   readonly ended?: readonly { readonly agentId: string; readonly reason: string; readonly answer: string }[];
-  /** The workstation's workspaces open now, which a feeder's and the home lens's briefs list. */
-  readonly workspaces?: readonly string[];
   /** Every folder the runner's session can see, from every settings source, whose names the web scout may not carry out. */
   readonly folders?: readonly string[];
   /** Set on the runner's last tick before `/heartbeat off` releases it: every run it holds ends, attached or not. */

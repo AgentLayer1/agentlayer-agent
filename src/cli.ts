@@ -231,8 +231,7 @@ Workstation commands (the sidebar verbs act on the workstation this runs inside,
 
 Notes commands:
   notes list [--json]               Today's notes, the room left, and the notes of the last two weeks
-  notes brief [--json] [--workspaces=<json list>]
-                                    Hand out the next scouting run's lens (recorded as run), the agent it runs in, and that agent's whole task; names each line of knowledge/public.md it leaves out
+  notes brief [--json]              Hand out the next scouting run's lens (recorded as run), the agent it runs in, and that agent's whole task; names each line of knowledge/public.md it leaves out
   notes public                      What the code keeps of knowledge/public.md, and each line it leaves out; hands out no run
   messages decide <start|later|dismiss> <id> [--workspace=<id>]
                                     Open a session on a proposal or a note (in that workspace when named; where no workstation can open one, print the command that opens it), put it off until morning, or drop it

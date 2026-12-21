@@ -120,7 +120,6 @@ export const parseSeen = (raw: string): Seen | null => {
       const [agentId, reason, answer] = [text(item, 'agentId'), text(item, 'reason'), text(item, 'answer')];
       return agentId && reason !== null && answer !== null ? { agentId, reason, answer } : null;
     }),
-    workspaces: strings(field('workspaces')),
     folders: strings(field('folders')),
     ...(field('off') === true ? { off: true } : {})
   };
@@ -186,7 +185,6 @@ interface ScoutShape {
 interface BuildContext {
   readonly now: Date;
   readonly sessions: string;
-  readonly workspaces: readonly string[];
   readonly plugin: string;
   readonly pluginTools: ReadonlySet<string>;
   /** The tasks job's own section of its brief. */
@@ -215,7 +213,7 @@ const builtInAgent = (plugin: string, def: AgentDef): Run['agent'] => ({ type: `
 
 const agreementRun = (agreement: Agreement, state: ResponsibilityState, build: BuildContext, raised: RunEvents): RunShape => {
   const agent = runnerAgentOf(agreement, build.plugin, build.pluginTools);
-  const feed = feedsProposals(agreement) ? { sessions: build.sessions, workspaces: [...build.workspaces] } : undefined;
+  const feed = feedsProposals(agreement) ? { sessions: build.sessions } : undefined;
   const brief = briefOf(agreement, state, build.now, feed, raised);
   return {
     agent: {
@@ -242,8 +240,8 @@ const agreementRun = (agreement: Agreement, state: ResponsibilityState, build: B
 };
 
 // Built before the book's lock and its lens recorded after it, so the notes' lease never waits inside the book's.
-const scoutRun = (now: Date, workspaces: readonly string[], folders: readonly string[], plugin: string): ScoutShape | null => {
-  const brief = nextBrief(now, workspaces);
+const scoutRun = (now: Date, folders: readonly string[], plugin: string): ScoutShape | null => {
+  const brief = nextBrief(now);
   if (!brief.prompt) {
     return null;
   }
@@ -564,11 +562,10 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
   const build: BuildContext = {
     now,
     sessions,
-    workspaces: seen?.workspaces ?? [],
     plugin,
     pluginTools: await pluginToolNames(seen !== undefined),
     tasksSection: seen ? tasksSection(now, writtenAt) : '',
-    scout: scouts ? scoutRun(now, seen?.workspaces ?? [], seen?.folders ?? [], plugin) : null
+    scout: scouts ? scoutRun(now, seen?.folders ?? [], plugin) : null
   };
   const fingerprint = seen ? tasksFingerprint(now, sessions, writtenAt) : null;
   const entries = readInbox({ limit: INBOX_BATCH });

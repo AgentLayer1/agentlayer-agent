@@ -17,6 +17,5 @@ Proposals are sessions waiting for the operator's yes: Start opens a fresh sessi
 - **source**: a key that names the thing, so it is never proposed twice: `task:<id>`, `gh:<owner>/<repo>#<n>`, or `<your name>:<key>`.
 - **pr**: `<owner>/<repo>#<n>`, only when that pull request merging or closing leaves the session nothing to do ("Get #79 ready to ship"): the card then clears itself. Leave it out when work remains after the merge.
 - **folder**: where the work happens: the repo's path for code work, else the home.
-- **workspace**: from your brief's open workspaces, the one this session belongs in by the kind of work; empty when none fits or none were given. The titles span every agent: never pick one named for another agent (`Agent <Name>`), and leave it empty rather than guess.
 
 Propose nothing rather than filler: a quiet hour is a good hour.

@@ -213,10 +213,9 @@ export interface ProposalItem {
    */
   due: string;
   /**
-   * The folder the work lives in, and the title of the workspace the agent picked for it; '' when none was named.
+   * The folder the work lives in; '' when none was named.
    */
   folder?: string;
-  workspace?: string;
   /**
    * The responsibility whose run proposed it, its badge; '' or absent when a session did.
    */
