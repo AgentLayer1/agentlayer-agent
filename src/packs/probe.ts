@@ -17,6 +17,7 @@ import {
 import { isRecord, stringsOf } from '@/shared/json-block';
 import { listMarkdown, readText } from '@/shared/text';
 import { runVersion } from '@/upgrade/hosts';
+import { videoParts } from '@/video/registry';
 import { WORKSTATIONS } from '@/workstations/registry';
 import type { Probe } from './registry';
 
@@ -87,6 +88,7 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
       codex: { installed: runVersion('codex') !== null, wired: host('codex').usedBy(home) },
       antigravity: { installed: runVersion('antigravity') !== null, wired: host('antigravity').usedBy(home) }
     },
+    video: videoParts(),
     keys: secretStatus()
       .filter(({ name, problem }) => isStorable(name) && !problem)
       .map(({ name, location }) => ({ name, location })),

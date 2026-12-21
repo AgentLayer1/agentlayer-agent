@@ -47,6 +47,8 @@ export interface Probe {
   workstations: Readonly<Record<string, { installed: boolean; here: boolean; sidebar: boolean }>>;
   /** Each other host: whether its CLI answers here, and whether the agent is wired into it. */
   hosts: Readonly<Record<'codex' | 'antigravity', { installed: boolean; wired: boolean }>>;
+  /** What the video engines need on this machine; an adapter's parts are optional. */
+  video: readonly Part[];
   /** Each key in `.env` with a usable line that may move to a secret store, by name, and where its value lives. */
   keys: readonly { name: string; location: Location }[];
   /** The `agent()` in the operator's shell profiles; undefined where they can't be read (Windows' PowerShell). */
@@ -99,6 +101,7 @@ const SEO = mcp([
 ]);
 const PLAYWRIGHT = mcp(['browser_screenshot', 'browser_pdf', 'browser_markdown', 'browser_record', 'browser_flows', 'web_read']);
 const DATABASE = mcp(['database_list', 'database_query', 'database_schema', 'database_fork']);
+const VIDEO = mcp(['video_engines', 'video_options', 'video_docs', 'video_new', 'video_step']);
 const GITHUB = mcp([
   'github_fast_forward',
   'github_pr_list',
@@ -182,6 +185,15 @@ export const PACKS = {
       { label: 'ffmpeg, for screenshots and audio from links', ok: probe.command('ffmpeg') },
       ...(probe.macos ? [{ label: 'yap, for speech on this Mac (macOS 26+)', ok: probe.command('yap') }] : [])
     ]
+  },
+  video: {
+    label: 'Video',
+    group: PackGroup.Web,
+    blurb: 'explainer videos, product demos, animated slides and short films, made on this computer',
+    walk: 'video',
+    removable: true,
+    parts: (probe) => [{ label: 'video tool permissions', ok: granted(probe, VIDEO) }, ...probe.video],
+    grants: VIDEO
   },
   seo: {
     label: 'SEO',

@@ -20,6 +20,7 @@ const probe = (extra: Partial<Probe> = {}): Probe => ({
   command: () => false,
   workstations: { cmux: { installed: true, here: false, sidebar: false } },
   hosts: { codex: { installed: true, wired: false }, antigravity: { installed: true, wired: false } },
+  video: [],
   keys: [],
   agentCommand: undefined,
   ...extra
@@ -124,6 +125,14 @@ describe('statusOf', () => {
     expect(statusOf('media', probe({ macos: false, command: answers('uvx', 'ffmpeg') })).state).toBe(
       PackState.Ready
     );
+  });
+
+  test("Video is ready with the built-in film alone; an adapter's parts are optional on top", () => {
+    const allow = new Set(PACKS.video.grants);
+    const adapter = { label: 'explainroo: its models', ok: false, optional: true };
+    expect(statusOf('video', probe({ allow, video: [{ label: 'ffmpeg', ok: true }, adapter] })).state).toBe(PackState.Ready);
+    expect(statusOf('video', probe({ allow, video: [{ label: 'ffmpeg', ok: false }, adapter] })).missing).toEqual(['ffmpeg']);
+    expect(PACKS.video.grants).not.toContain(mcp(['video_setup'])[0]);
   });
 
   test('a pack with some of its parts is half-done, naming what is left', () => {
