@@ -4,8 +4,12 @@ import { log } from '@/shared/log';
  * A way to tell the operator something now: a workstation's notification (cmux's tied to the heartbeat's tab, the Mac's). The
  * responsibility core takes a list of these and imports none.
  */
+/** The alerts a job may name: each workstation's alert adapter takes one of these stored names, which never change. */
+export const ALERT_NAMES = ['cmux', 'mac'] as const;
+export type AlertName = (typeof ALERT_NAMES)[number];
+
 export interface AlertAdapter {
-  readonly name: string;
+  readonly name: AlertName;
   readonly available: () => boolean;
   readonly deliver: (title: string, body: string) => void | Promise<void>;
 }
@@ -20,10 +24,6 @@ export const sendAlert = async (
   title: string,
   body: string
 ): Promise<string | null> => {
-  const unknown = wanted.filter((name) => !adapters.some((adapter) => adapter.name === name));
-  if (unknown.length > 0) {
-    log.warn(`[responsibilities] no alert is named ${unknown.join(', ')}; the alerts are ${adapters.map((adapter) => adapter.name).join(', ')}`);
-  }
   const usable = adapters.filter((adapter) => (wanted.length === 0 || wanted.includes(adapter.name)) && adapter.available());
   for (const adapter of usable) {
     try {

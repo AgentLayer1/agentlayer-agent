@@ -1,4 +1,5 @@
 import { splitFrontmatter } from '@/knowledge/utils';
+import { ALERT_NAMES } from '@/responsibilities/alerts';
 import { CHECKS, isCheckName } from '@/responsibilities/checks/registry';
 import { KINDS, kindOf, type JobKind } from '@/responsibilities/kinds';
 import { isRecord } from '@/shared/json-block';
@@ -53,8 +54,6 @@ export const LAYER = { home: 'home', plugin: 'plugin', builtin: 'builtin' } as c
 export type LayerKind = (typeof LAYER)[keyof typeof LAYER];
 
 const MODELS = ['haiku', 'sonnet', 'opus'] as const;
-// A notify name is an alert adapter's; which ones exist is the workstations' to say, checked where a job is written.
-const NOTIFY_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
 export type Scalar = string | number | boolean;
 export type FlatValue = Scalar | readonly Scalar[];
@@ -374,7 +373,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     engage ? '' : `engage: one of ${Object.values(ENGAGE).join(', ')}`,
     context ? '' : `context: one of ${Object.values(RUN_CONTEXT).join(', ')}`,
     !model || oneOf(MODELS, model) ? '' : `model: one of ${MODELS.join(', ')}`,
-    ...notify.filter((adapter) => !NOTIFY_NAME.test(adapter)).map((adapter) => `notify: "${adapter}" isn't an alert's name`),
+    ...notify.filter((adapter) => !oneOf(ALERT_NAMES, adapter)).map((adapter) => `notify: "${adapter}" isn't one of ${ALERT_NAMES.join(', ')}`),
     ...covers.filter((cover) => !isCover(cover)).map((cover) => `covers: "${cover}" isn't one of ${Object.values(COVER).join(', ')}`),
     // A run's answer is its end, so an agent it left running in the background would be cut off unrecorded.
     list(fields, 'tools').includes('Agent') ? "tools: a run never starts agents of its own, so Agent isn't one" : '',

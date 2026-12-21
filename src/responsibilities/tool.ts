@@ -1,4 +1,4 @@
-import { ALERT_ADAPTERS, redrawHome } from '@/workstations/registry';
+import { redrawHome } from '@/workstations/registry';
 import { FOLDERS } from '@/config';
 import { actOnJob } from '@/responsibilities/command';
 import { cachedRoots as defaultRoots } from '@/responsibilities/load';
@@ -46,12 +46,6 @@ export const tools: ToolDef[] = [
       short: z.boolean().default(false).describe('A short job handed off mid-session.')
     },
     handler: async ({ name, set, unset, body, short }) => {
-      // The schema checks a notify name's shape only; which ones exist is the workstations', known here.
-      const known = ALERT_ADAPTERS.map((adapter) => adapter.name);
-      const unknown = [set.notify ?? []].flat().map(String).filter((adapter) => !known.includes(adapter));
-      if (unknown.length > 0) {
-        return { ok: false, errors: unknown.map((adapter) => `notify: "${adapter}" isn't one of ${known.join(', ')}`) };
-      }
       const result = writeHome(await defaultRoots(), name, { set, unset, short, ...(body !== undefined ? { body } : {}) });
       if (result.ok) {
         redrawHome(FOLDERS.HOME);
