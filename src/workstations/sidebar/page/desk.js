@@ -109,6 +109,10 @@ const deskView = (ui, model, state) => {
   const older = model.data.entry.olderReports;
   const places = ui.places;
   return [
+    model.activity && !ui.open('jobs')
+      ? h('button', { class: 'activity', 'aria-label': 'Open responsibilities', onclick: ui.settings },
+        icon('cycle'), h('span', null, model.activity))
+      : '',
     ui.open('jobs') ? deskSection(ui, model, 'jobs', 'Responsibilities', lists.jobs, {
       intro: [
         h('p', { class: 'quiet' }, 'Next · ' + model.schedule),

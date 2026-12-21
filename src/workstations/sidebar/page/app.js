@@ -9,6 +9,8 @@ const state = { work: 'priorities', query: '', open: new Set(['inbox', 'work']),
 let entry;
 let heartbeat = null;
 let model;
+// Each Run now this page handed over, by job, until a tick shows it.
+const requested = {};
 // One reading of the heartbeat for the badge, handing clicks over and copying them: the view when loaded, else the feed.
 const runnerLive = () => Boolean(entry) && homeOf({ entry }, heartbeat).health === 'live';
 // Clicks still waiting for a runner that stopped are copied instead, rather than left spinning.
@@ -170,8 +172,14 @@ const clearSearch = () => {
   state.query = '';
   find.hidden = true;
 };
+const sidebarAct = sidebarActions(() => entry, runnerLive);
 const ui = {
-  act: sidebarActions(() => entry, runnerLive),
+  act: (action) => {
+    const handedOver = action.verb === 'run' && agentlayerBridge.live() && runnerLive();
+    if (handedOver) { requested[action.id] = Date.now(); }
+    sidebarAct(action);
+    if (handedOver) { render(false); }
+  },
   get places() { return placesFor(entry, readLocation().host); },
   open: (id) => disclosures().has(id),
   fold: (id) => {
@@ -254,7 +262,7 @@ const render = (fromAddress) => {
   const { view } = readLocation();
   remember();
   const previous = fromAddress ? null : model;
-  model = ideaModel(entry, heartbeat);
+  model = ideaModel(entry, heartbeat, requested);
   // The agent's name alone, so a workstation's tabs stay narrow enough to show every agent.
   document.title = entry.name;
   const target = fromAddress && VIEWS.find((candidate) => candidate.route === view);

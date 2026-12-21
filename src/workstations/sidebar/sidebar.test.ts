@@ -85,13 +85,15 @@ const pageApi = (() => {
   });
   const source = ['model.js', 'actions.js', 'items.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
   vm.runInContext(
-    `${source}\n;globalThis.api = { fileHref, messageActions, queuedLine, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION };`,
+    `${source}\n;globalThis.api = { fileHref, messageActions, queuedLine, runStateOf, activityLine, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION };`,
     context
   );
   return Reflect.get(context, 'api') as {
     fileHref: (path: string) => string;
     messageActions: (data: object, item: object) => { verb: string }[];
     queuedLine: (heartbeat: object | null, jobs: object[], name: string) => string | null;
+    runStateOf: (heartbeat: object | null, requested: Record<string, number>, name: string, now?: number) => string | null;
+    activityLine: (heartbeat: object | null, jobs: object[]) => string;
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
     routeAction: (action: object, entry: object, options: object, platform: string) => { kind: string };
     readLocation: (url: URL) => Record<string, string>;
@@ -232,6 +234,26 @@ describe('the page’s rules', () => {
     expect(pageApi.queuedLine(view([]), jobs, 'morning-brief')).toBe('Queued · starts on the next tick');
     expect(pageApi.queuedLine(view(['brain']), jobs, 'evening-wrap'), 'not waiting').toBeNull();
     expect(pageApi.queuedLine(null, jobs, 'morning-brief')).toBeNull();
+  });
+
+  test('holds Run now from the press until a tick shows the run, and through its run', () => {
+    const at = Date.parse('2026-12-21T09:40:00Z');
+    const view = (tickedAt: string, waiting: string[] = [], running: string[] = []) => ({ tickedAt, waiting, running: running.map((job) => ({ job })) });
+    const pressed = { 'morning-brief': at };
+    expect(pageApi.runStateOf(view('2026-12-21T09:39:06Z'), pressed, 'morning-brief', at + 1_000)).toBe('requested');
+    expect(pageApi.runStateOf(view('2026-12-21T09:41:06Z', ['morning-brief']), pressed, 'morning-brief', at + 66_000)).toBe('queued');
+    expect(pageApi.runStateOf(view('2026-12-21T09:51:00Z', [], ['morning-brief']), pressed, 'morning-brief', at + 660_000)).toBe('running');
+    expect(pageApi.runStateOf(view('2026-12-21T09:52:00Z'), pressed, 'morning-brief', at + 720_000), 'ran: Run now again').toBeNull();
+    expect(pageApi.runStateOf(view('2026-12-21T09:39:06Z'), pressed, 'morning-brief', at + 200_000), 'no tick for minutes: pressable again').toBeNull();
+    expect(pageApi.runStateOf(view('2026-12-21T09:39:06Z'), pressed, 'evening-wrap', at + 1_000)).toBeNull();
+  });
+
+  test('says in one line what the heartbeat runs and holds, and nothing while it is idle', () => {
+    const jobs = [{ name: 'scout', title: 'Scout for notes' }, { name: 'morning-brief', title: 'Morning brief' }];
+    const view = { waiting: ['morning-brief'], running: [{ job: 'brain' }, { job: 'scout' }] };
+    expect(pageApi.activityLine(view, jobs)).toBe('Brain refresh, Scout for notes running · Morning brief queued');
+    expect(pageApi.activityLine({ waiting: [], running: [] }, jobs)).toBe('');
+    expect(pageApi.activityLine(null, jobs)).toBe('');
   });
 
   test('links a file whose name holds a # or ? to that whole file', () => {

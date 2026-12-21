@@ -29,24 +29,52 @@ const prioritiesOf = (tasks) => {
   return [...leaders, ...important.filter((task) => !leaders.includes(task))];
 };
 
+// The heartbeat's own brain refresh is no responsibility, so it has no title in the data.
+const jobTitle = (jobs, name) => (name === 'brain' ? 'Brain refresh' : jobs.find((job) => job.name === name)?.title || titleCase(name));
+
 // A job the heartbeat holds for another run says which, from the view: the brain refresh holds every other model job, so
 // it is named first; one held by nothing the view lists starts on the next tick.
 const queuedLine = (heartbeat, jobs, name) => {
   if (!heartbeat?.waiting?.includes(name)) { return null; }
   const running = (heartbeat.running || []).map((run) => run.job).filter((job) => job !== name);
-  const ahead = running.includes('brain') ? 'the brain refresh' : jobs.find((job) => job.name === running[0])?.title || running[0];
+  const ahead = running.includes('brain') ? 'the brain refresh' : running[0] && jobTitle(jobs, running[0]);
   return ahead ? 'Queued · after ' + ahead : 'Queued · starts on the next tick';
 };
 
-const ideaModel = (entry, heartbeat) => {
+// How long the page vouches for a Run now it handed over before a tick has shown it: a tick takes it within a minute.
+const REQUEST_SHOWN_MS = 3 * 60_000;
+const RUN_STATES = { running: 'Running', queued: 'Queued', requested: 'Requested' };
+
+// Where a job's Run now stands: running or queued as the heartbeat's view says, or requested from this page and not yet
+// seen by a tick, so a press that looked like nothing happened can't be pressed again.
+const runStateOf = (heartbeat, requested, name, now = Date.now()) => {
+  if ((heartbeat?.running || []).some((run) => run.job === name)) { return 'running'; }
+  if (heartbeat?.waiting?.includes(name)) { return 'queued'; }
+  const at = requested[name];
+  const unseen = at && (!heartbeat || Date.parse(heartbeat.tickedAt) < at) && now - at < REQUEST_SHOWN_MS;
+  return unseen ? 'requested' : null;
+};
+
+// One line of what the heartbeat is doing now, or none while it does nothing.
+const activityLine = (heartbeat, jobs) => {
+  const titles = (names) => names.map((name) => jobTitle(jobs, name)).join(', ');
+  const running = (heartbeat?.running || []).map((run) => run.job);
+  const waiting = heartbeat?.waiting || [];
+  return [running.length && titles(running) + ' running', waiting.length && titles(waiting) + ' queued'].filter(Boolean).join(' · ');
+};
+
+const ideaModel = (entry, heartbeat, requested = {}) => {
   const data = dataOf(entry);
   const jobs = jobsOf(data);
   const inbox = inboxOf(data);
   const proposals = inbox.shown.filter((message) => message.kind === 'proposal');
   const linkedJob = ({ item }) => jobs.needs.find((job) => job.name === item.responsibility);
   const queuedBehind = (job) => queuedLine(heartbeat, data.entry.responsibilities || [], job.name);
+  const runState = (job) => runStateOf(heartbeat, requested, job.name);
+  const runActions = (job) => jobActions(data, job).map((action) =>
+    action.verb === 'run' && runState(job) ? { ...action, label: RUN_STATES[runState(job)], disabled: true } : action);
   const jobItem = (job) => ({
-    key: 'job:' + job.name, type: 'Job', symbol: 'cycle', title: job.title, short: queuedBehind(job) ? 'Queued' : laneOf(job).word,
+    key: 'job:' + job.name, type: 'Job', symbol: 'cycle', title: job.title, short: RUN_STATES[runState(job)] || laneOf(job).word,
     summary: job.line || job.owns, tags: [job.category], standing: laneOf(job).standing,
     related: proposals.filter(({ item }) => item.responsibility === job.name).map(({ item }) => 'msg:' + item.id),
     facts: [
@@ -55,7 +83,7 @@ const ideaModel = (entry, heartbeat) => {
       ['cycle', job.lastRunAt && 'Last ran ' + ago(job.lastRunAt)],
       ['calendar', job.nextDueAt && 'Next run · ' + until(job.nextDueAt)]
     ],
-    actions: jobActions(data, job)
+    actions: runActions(job)
   });
   const messageItem = ({ kind, item, maker }) => ({
     key: 'msg:' + item.id, type: titleCase(kind), symbol: maker.icon, title: item.title,
@@ -124,7 +152,8 @@ const ideaModel = (entry, heartbeat) => {
   const home = homeOf(data, heartbeat);
   const next = home.next && (groups.jobs.find((job) => job.key === 'job:' + home.next.job)?.title || titleCase(home.next.job));
   const schedule = next ? next + ' · ' + until(home.next.at) : 'Nothing scheduled';
-  return { data, groups, lists, byKey, home, schedule, goals, due: dueCountsOf(entry) };
+  const activity = activityLine(heartbeat, entry.responsibilities || []);
+  return { data, groups, lists, byKey, home, schedule, activity, goals, due: dueCountsOf(entry) };
 };
 
 const matchesQuery = (query) => {

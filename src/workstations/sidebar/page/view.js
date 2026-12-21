@@ -32,6 +32,7 @@ const actionButton = (ui, action, props, ...content) =>
   h('button', {
     type: 'button',
     class: 'btn' + (action.main ? ' main' : ''),
+    disabled: action.disabled,
     ...props,
     onclick: (event) => {
       event.stopPropagation();
