@@ -4,7 +4,7 @@ import { isRecord } from '@/shared/json-block';
 import { slugify } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
 import { parseJson } from '../../../../mods/heartbeat/contract';
-import { dockConfigPath, dockOpens, dockTabs, opensPage, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
+import { dockConfigPath, dockOpens, dockTabs, opensPage } from '../../../../mods/workstations/adapters/cmux/read';
 import { samePage } from '../../../../mods/workstations/page';
 import { callCmux, cmuxJson, type CmuxCall } from './app';
 
@@ -15,18 +15,13 @@ interface DockAgent {
 }
 
 const CONTROL_PREFIX = 'agentlayer-';
-// The one control every agent shared before each had its own; it showed the last agent to install.
-const SHARED_CONTROL_ID = 'agentlayer-sidebar';
 
 // Opened from the config with `chrome: false`, a tab has no address bar: cmux's CLI can only open one with it.
 export const dockControl = (id: string, agent: DockAgent) => ({ id, title: agent.name, type: 'browser', url: `${agent.page}#host=cmux`, chrome: false });
 
 type Merged = { kind: 'write'; text: string } | { kind: 'present' } | { kind: 'unreadable' };
 
-/**
- * The Dock config with one control for this agent's page, in the place of any it had (the shared one an earlier
- * install added included); every other control stays as it was.
- */
+/** The Dock config with one control for this agent's page, in the place of any it had; every other control stays. */
 export const withAgentControl = (text: string | null, agent: DockAgent): Merged => {
   try {
     const config: unknown = text === null ? {} : JSON.parse(text);
@@ -35,19 +30,17 @@ export const withAgentControl = (text: string | null, agent: DockAgent): Merged 
       return { kind: 'unreadable' };
     }
     const mine = controls.filter((control) => opensPage(control, agent.page));
-    const [own] = mine;
     // One control of its own stays as the operator left it (a title they changed, its place in the list).
-    if (mine.length === 1 && isRecord(own) && own.id !== SHARED_CONTROL_ID) {
+    if (mine.length === 1) {
       return { kind: 'present' };
     }
     const others = controls.filter((control) => !mine.includes(control));
-    // The shared id stays reserved, so a new control never looks like the one to take over.
-    const taken = new Set([SHARED_CONTROL_ID, ...others.flatMap((control) => (isRecord(control) && typeof control.id === 'string' ? [control.id] : []))]);
+    const taken = new Set(others.flatMap((control) => (isRecord(control) && typeof control.id === 'string' ? [control.id] : [])));
     const base = `${CONTROL_PREFIX}${slugify(agent.name) || 'agent'}`;
     // Two agents of one name each keep a control of their own; one more name than there are taken ids is always free.
     const id = [base, ...[...taken].map((_, index) => `${base}-${index + 2}`)].find((candidate) => !taken.has(candidate)) ?? base;
     // Everything before the first of its controls is another's, so that index is its place among the others too.
-    const at = own === undefined ? others.length : controls.indexOf(own);
+    const at = mine.length === 0 ? others.length : controls.indexOf(mine[0]);
     const next = [...others.slice(0, at), dockControl(id, agent), ...others.slice(at)];
     return { kind: 'write', text: `${JSON.stringify({ ...config, controls: next }, null, 2)}\n` };
   } catch {
@@ -78,13 +71,9 @@ export const writeDockControl = (
   return 'written';
 };
 
-const readDock = (path: string): unknown => (existsSync(path) ? parseJson(readFileSync(path, 'utf8')) : null);
-
 /** Whether the Dock config opens this page in new windows. */
-export const dockHasPage = (page: string, path: string = dockConfigPath(homedir())): boolean => dockOpens(readDock(path), page);
-
-/** Whether the Dock config opens any agent's page, which is the Mac using the sidebar there. */
-export const dockHasSidebar = (path: string = dockConfigPath(homedir())): boolean => sidebarControls(readDock(path)).length > 0;
+export const dockHasPage = (page: string, path: string = dockConfigPath(homedir())): boolean =>
+  dockOpens(existsSync(path) ? parseJson(readFileSync(path, 'utf8')) : null, page);
 
 // Where the config waits while the Dock reloads; a run cut short leaves it here, and the next one puts it back.
 const ASIDE = '.agentlayer-reload';
@@ -93,7 +82,7 @@ const SETTLE_MS = 1_000;
 const TREE = ['--json', 'tree', '--all'];
 
 /** What reopening reaches cmux and waits with; tests swap them. */
-export interface DockReach {
+interface DockReach {
   call: (args: string[]) => CmuxCall;
   wait: (ms: number) => void;
   path: string;
@@ -101,11 +90,14 @@ export interface DockReach {
 
 const reach = (): DockReach => ({ call: callCmux, wait: (ms) => Bun.sleepSync(ms), path: dockConfigPath(homedir()) });
 
-/** Puts back a Dock config a reload cut short left aside, so cmux is never left without one. */
-export const restoreDockConfig = (path: string = dockConfigPath(homedir())): void => {
+/**
+ * Puts back a Dock config a reload cut short left aside, so cmux is never left without one. When a config has
+ * appeared in its place since, the one left aside is kept as a backup rather than lost to the next reload.
+ */
+export const restoreDockConfig = (path: string = dockConfigPath(homedir()), now: Date = new Date()): void => {
   const aside = `${path}${ASIDE}`;
-  if (existsSync(aside) && !existsSync(path)) {
-    renameSync(aside, path);
+  if (existsSync(aside)) {
+    renameSync(aside, existsSync(path) ? `${path}.bak-${stamp(now)}` : path);
   }
 };
 
@@ -123,9 +115,9 @@ export const openInDock = (agent: DockAgent, { call, wait, path }: DockReach = r
   if (tree === null) {
     return 'outside';
   }
-  // The title too, since a tab's url stays empty until its page has loaded.
-  const shown = (now: unknown): boolean => dockTabs(now).some((tab) => samePage(tab.url, agent.page) || tab.title === agent.name);
-  if (shown(tree)) {
+  // A tab's url stays empty until its page has loaded; only then does its title, the agent's name, stand in for it.
+  const shown = dockTabs(tree).some((tab) => (tab.url ? samePage(tab.url, agent.page) : tab.title === agent.name));
+  if (shown) {
     call(['right-sidebar', 'set', 'dock']);
     return 'already';
   }

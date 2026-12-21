@@ -577,7 +577,7 @@ async function restartPulse($: EngineInterface): Promise<void> {
     await pulse($);
   });
   $.clock.after(0, () => void pulse($));
-  void startBridges($);
+  startBridges($);
 }
 
 /** In the runner's tab, a tick at the next moment rather than when the last answer asked: what it reads just changed. */

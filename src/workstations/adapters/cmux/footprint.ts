@@ -1,8 +1,21 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { deleteCommand, GROUPS, MATCHED_NOTE, readJson, readLines, when, type FootprintItem, type Machine } from '@/footprint/items';
+import { fileURLToPath } from 'node:url';
+import {
+  deleteCommand,
+  GROUPS,
+  homeHolding,
+  MATCHED_NOTE,
+  ownedBy,
+  readJson,
+  readLines,
+  when,
+  type FootprintItem,
+  type Machine
+} from '@/footprint/items';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { dockConfigPath, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
+import { pageAddress } from '../../../../mods/workstations/page';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from './settings';
 
 const filesIn = (dir: string): string[] => {
@@ -12,6 +25,15 @@ const filesIn = (dir: string): string[] => {
       .map((entry) => entry.name);
   } catch {
     return [];
+  }
+};
+
+// The file a Dock control's page URL names; '' for one that isn't a file.
+const pagePath = (url: string): string => {
+  try {
+    return fileURLToPath(pageAddress(url));
+  } catch {
+    return '';
   }
 };
 
@@ -40,7 +62,8 @@ const dock = (machine: Machine): FootprintItem[] => {
     ...sidebarControls(readJson(path)).map(
       (control): FootprintItem => ({
         id: `cmux-dock-control:${control.id}`,
-        group: GROUPS.SHARED,
+        // The agent whose page it opens owns it; one whose agent is gone was left behind.
+        ...ownedBy(homeHolding(machine, pagePath(control.url))),
         area: 'cmux',
         title: `${control.title}’s tab in cmux’s Dock`,
         why: 'Installing the sidebar added a control that opens this agent’s page as a Dock tab.',

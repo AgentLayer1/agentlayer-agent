@@ -4,7 +4,7 @@ import type { AlertAdapter } from '@/responsibilities/alerts';
 import type { SessionPlace, StartInput } from '@/sessions/launch';
 import type { HomeState } from '@/workstations/sidebar/entry';
 
-export interface PlaceLink {
+interface PlaceLink {
   label: string;
   href: string;
 }
@@ -22,11 +22,8 @@ export interface Places {
 export interface WorkstationSidebar {
   /** Puts the page of the agent at `home` in the workstation, said in one line; `ok` is false when it couldn't. */
   install: (home: string, agentName: string) => { ok: boolean; line: string };
-  /**
-   * Where new windows already open agents' pages, has them open this agent's too; `unused` where they open none, and a
-   * config it can't read is left as it is.
-   */
-  remember: (home: string, agentName: string) => 'written' | 'present' | 'unreadable' | 'unused';
+  /** Has new windows open the page of the agent at `home`, without opening it now; a config it can't read is left as it is. */
+  remember: (home: string, agentName: string) => 'written' | 'present' | 'unreadable';
   /** Whether the workstation opens the page of the agent at `home` in new windows, which is what being set up means. */
   shown: (home: string) => boolean;
   /** The workspace the operator is in now, where a click that opens a session opens it. */

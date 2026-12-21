@@ -3,25 +3,17 @@
 export const MESSAGE_CHOICES = ['start', 'later', 'dismiss'] as const;
 type MessageChoice = (typeof MESSAGE_CHOICES)[number];
 
-// Named, so a word typed after a decision is never taken for a workspace.
-const WORKSPACE_FLAG = '--workspace=';
-
 export interface Decision {
   choice: MessageChoice;
   id: string;
-  /** The workspace a Start opens its session in, when the sidebar picked one. */
-  workspace?: string;
 }
 
-const DECISION = new RegExp(`^(${MESSAGE_CHOICES.join('|')})\\s+(\\S+)(?:\\s+${WORKSPACE_FLAG}(\\S+))?$`);
+const DECISION = new RegExp(`^(${MESSAGE_CHOICES.join('|')})\\s+(\\S+)$`);
 
 export const parseDecision = (args: string): Decision | null => {
-  const [, word, id, workspace] = DECISION.exec(args.trim()) ?? [];
+  const [, word, id] = DECISION.exec(args.trim()) ?? [];
   const choice = MESSAGE_CHOICES.find((item) => item === word);
-  if (!choice || !id) {
-    return null;
-  }
-  return workspace ? { choice, id, workspace } : { choice, id };
+  return choice && id ? { choice, id } : null;
 };
 
 interface SentNote {

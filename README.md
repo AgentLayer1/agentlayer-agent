@@ -30,12 +30,7 @@ Your agent wakes up as Oppi 🐙. An octopus keeps many arms busy at once with o
 <img src="assets/cmux-workstation.png" alt="cmux with three agents, Oppi, Nova and Scout: their sessions on the left, Oppi working in the middle, and the AgentLayer sidebar on the right on Sessions, the ones that need you on top" width="900" />
 </div>
 
-On a Mac, your agents live in [cmux](https://cmux.com), and the [AgentLayer sidebar](https://agentlayer.one/docs/workstation/cmux#the-agentlayer-sidebar) sits beside your terminals:
-
-- **Manager:** every Claude Code and Codex session, the ones waiting on you on top.
-- **Agents:** a chip per agent, and for the one you pick, its **Projects** (what's due and each project's next task), **Reports** (pinned, then newest by day) and **Goals** (today to this year).
-
-The workspace you're in picks the agent. Tasks, reports, the dashboard and the roadmap open as cmux tabs. Setup offers the sidebar when you run it in cmux.
+On a Mac, your agents live in [cmux](https://cmux.com), and each agent's [sidebar](https://agentlayer.one/docs/workstation/cmux#the-agentlayer-sidebar) is a Dock tab of its own beside your terminals: its inbox, jobs, tasks, projects, goals and reports, with buttons its heartbeat runs. The toolbar's Sessions button opens the cmux Manager, every Claude Code and Codex session with the ones waiting on you on top. The same page opens from disk in any browser. Setup offers the sidebar when you run it in cmux.
 
 ## Install
 

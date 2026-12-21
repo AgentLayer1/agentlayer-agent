@@ -19,7 +19,6 @@ export const DEFAULT_EVERY_MINUTES = 55;
 
 export const SHELL = { none: 'none', declared: 'declared', engine: 'engine' } as const satisfies Record<string, Shell>;
 
-
 /** `live/heartbeat/runner.json`, which only the runner tab's mod writes. */
 export interface RunnerLock {
   token: string;
@@ -217,8 +216,10 @@ export const parseAnswer = (stdout: string, dropped: (value: unknown) => void = 
   return { runner: data.runner, runs, nextAt: data.nextAt, revision: revisionOf(data.revision) };
 };
 
+// A runner that took the lock under 1.5.0 wrote its place as `{ cmux: { surfaceId, workspaceId } }`.
 const parsePlace = (value: unknown): WorkstationPlace | undefined => {
-  const place = fieldsOf(value);
+  const released = fieldsOf(fieldsOf(value).cmux);
+  const place = textOf(released.surfaceId) ? { ...released, adapter: 'cmux' } : fieldsOf(value);
   const [adapter, surfaceId, workspaceId] = [textOf(place.adapter), textOf(place.surfaceId), textOf(place.workspaceId)];
   return adapter && surfaceId && workspaceId ? { adapter, surfaceId, workspaceId } : undefined;
 };

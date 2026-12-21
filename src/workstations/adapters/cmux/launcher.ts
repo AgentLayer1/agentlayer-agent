@@ -3,7 +3,7 @@ import { promptLaunch, type SessionLauncher, type SessionPlace, type StartInput 
 import { callCmux, CMUX_NAME, type CmuxCall } from './app';
 
 /**
- * The `cmux new-surface` call that opens a session as a focused tab in the workspace the sidebar picked, else the
+ * The `cmux new-surface` call that opens a session as a focused tab in the workspace the operator is in, else the
  * workspace of the session that started it.
  * `new-surface` takes no environment, so the shell reads the prompt from its quoted path relative to the home: neither
  * the prompt's text nor the home's path is parsed as shell.

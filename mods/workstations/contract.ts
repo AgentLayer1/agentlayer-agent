@@ -9,10 +9,11 @@ export interface WorkstationPlace {
  * What the mods know of a workstation, mirrored from src/workstations/contract.ts, which a mod can't import. Which one a
  * session is in is read from its environment, never assumed.
  *
- * Its behaviour is functions its adapter folder exports, which `registry.ts` calls by name: `locate($)` (where this
- * session runs in it, or null), `workspaces($)` (the titles of the workspaces open now), and, where it shows the sidebar,
- * `sidebarShown($, home)`, `startBridge($)` and `stopBridge()`. The engine follows `$` only into a function it can name, so
- * they are never reached through this object.
+ * Its behaviour is functions its adapter folder exports, prefixed with its name, which `registry.ts` calls by name:
+ * `<name>Locate($)` (where this session runs in it, or undefined), `<name>Workspaces($)` (the titles of the workspaces
+ * open now), and, where it shows the sidebar, `<name>SidebarShown($, home)`, `<name>StartBridge($)` and
+ * `<name>StopBridge()`. The engine follows `$` only into a function it can name, so they are never reached through
+ * this object.
  */
 export interface ModWorkstation {
   name: string;

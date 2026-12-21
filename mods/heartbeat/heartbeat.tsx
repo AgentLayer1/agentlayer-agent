@@ -12,7 +12,7 @@ import { acquire, dashboardLink, ensurePulse, localZone, release, removeLock, re
 // The engine reads an atom only through a handle declared in the file that reads it; runner.ts names this same atom.
 const tab = atom({ plugin: 'agentlayer', key: 'heartbeat' } as const, TAB_EMPTY);
 
-const USAGE = `Usage: /message <${MESSAGE_CHOICES.join('|')}> <id> [--workspace=<id>]`;
+const USAGE = `Usage: /message <${MESSAGE_CHOICES.join('|')}> <id>`;
 const AGENT_REFUSED =
   "Only the heartbeat starts its agents, on a task its code writes; a prompt a model wrote could carry the home's private facts to the web.";
 const REPORT_KEPT = "A heartbeat agent's work is in Proposals, the notes and the brain; its report stays out of this conversation.";
@@ -24,8 +24,8 @@ async function said($: EngineInterface, args: readonly string[]): Promise<string
 }
 
 // A message is a proposal or a note; the CLI finds which by its id.
-async function decide($: EngineInterface, { choice, id, workspace }: Decision): Promise<string> {
-  return said($, ['messages', 'decide', choice, id, ...(workspace ? [`--workspace=${workspace}`] : [])]);
+async function decide($: EngineInterface, { choice, id }: Decision): Promise<string> {
+  return said($, ['messages', 'decide', choice, id]);
 }
 
 // `/heartbeat now` and `/heartbeat scout` are events in the inbox, so they work from any tab; the runner's own takes

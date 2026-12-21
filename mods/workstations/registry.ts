@@ -1,6 +1,6 @@
 import type { EngineInterface } from 'claude-code';
 
-import { startBridge as startCmuxBridge, stopBridge as stopCmuxBridge } from './adapters/cmux/bridge';
+import { cmuxStartBridge, cmuxStopBridge } from './adapters/cmux/bridge';
 import { CMUX, cmuxLocate, cmuxSidebarShown, cmuxWorkspaces } from './adapters/cmux/workstation';
 import type { ModWorkstation, WorkstationPlace } from './contract';
 
@@ -15,7 +15,7 @@ export const workstationNamed = (name: string | undefined): ModWorkstation | und
 
 /** Where this session runs, in the workstation it is inside; undefined outside every one. */
 export async function placeHere($: EngineInterface): Promise<WorkstationPlace | undefined> {
-  return (await cmuxLocate($)) ?? undefined;
+  return cmuxLocate($);
 }
 
 /** The titles of the workspaces open now in every workstation. */
@@ -29,12 +29,10 @@ export async function sidebarShown($: EngineInterface, home: string): Promise<bo
 }
 
 /** Runs the sidebar page's buttons from this runner tab, in the workstation it is inside; nothing outside every one. */
-export async function startBridges($: EngineInterface): Promise<void> {
-  if (await cmuxLocate($)) {
-    await startCmuxBridge($);
-  }
+export function startBridges($: EngineInterface): void {
+  cmuxStartBridge($);
 }
 
 export const stopBridges = (): void => {
-  stopCmuxBridge();
+  cmuxStopBridge();
 };

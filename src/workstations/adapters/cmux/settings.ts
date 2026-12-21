@@ -224,10 +224,8 @@ const mergedTabBar = (yours: string[], ours: string[]): string[] =>
   }, yours);
 
 // Commands an earlier template recommended, which count as missing rather than as yours: the Manager button opened the
-// native AgentLayer sidebar, which is gone, and then the Dock, which holds a tab per agent of its own.
-const RETIRED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
-  manager: ['cmux right-sidebar set custom agentlayer && exit', 'cmux right-sidebar set dock && exit']
-};
+// native AgentLayer sidebar, which is gone.
+const RETIRED_COMMANDS: Readonly<Record<string, readonly string[]>> = { manager: ['cmux right-sidebar set custom agentlayer && exit'] };
 
 const checkCmux = (home: string, applications: string, launcher: Launcher, hosts: readonly HostButton[]): SettingsReport => {
   const path = join(home, '.config', 'cmux', 'cmux.json');

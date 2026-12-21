@@ -4,12 +4,7 @@ import { startTalk } from './talk';
 
 describe("the grammar of the sidebar's clicks", () => {
   test("runs the sidebar's actions", () => {
-    expect(parseLine('messages decide start p-a1 --workspace=W-9')).toEqual({
-      kind: 'messages',
-      choice: 'start',
-      id: 'p-a1',
-      workspace: 'W-9'
-    });
+    expect(parseLine('messages decide start p-a1')).toEqual({ kind: 'messages', choice: 'start', id: 'p-a1' });
     expect(parseLine('messages decide later n-3')).toEqual({ kind: 'messages', choice: 'later', id: 'n-3' });
     expect(parseLine('messages decide dismiss p-a1')).toEqual({ kind: 'messages', choice: 'dismiss', id: 'p-a1' });
     expect(parseLine('responsibility run ai-news --exact')).toEqual({
@@ -32,7 +27,7 @@ describe("the grammar of the sidebar's clicks", () => {
       verb: 'resume',
       name: 'weekly-goals'
     });
-    expect(parseLine('session look ai-news --workspace=W-9')).toEqual({ kind: 'session', topic: 'look', ref: 'ai-news', workspace: 'W-9' });
+    expect(parseLine('session look ai-news')).toEqual({ kind: 'session', topic: 'look', ref: 'ai-news' });
     expect(parseLine('session turn-on weekly-goals')).toEqual({ kind: 'session', topic: 'turn-on', ref: 'weekly-goals' });
     expect(parseLine('session discuss task:lo-096')).toEqual({ kind: 'session', topic: 'discuss', ref: 'task:lo-096' });
     expect(parseLine('session discuss goal:week:2')).toEqual({ kind: 'session', topic: 'discuss', ref: 'goal:week:2' });
@@ -43,10 +38,8 @@ describe("the grammar of the sidebar's clicks", () => {
     [
       'rm -rf ~',
       'messages decide start p-a1; rm -rf ~',
-      'messages decide later p-a1 --workspace=W-9',
-      'messages decide start p-a1 --workspace=$(whoami)',
-      'messages decide start p-a1 --workspace=--focus',
-      'session discuss task:aa-001 --workspace=-x',
+      'messages decide start p-a1 --workspace=W-9',
+      'session discuss task:aa-001 --workspace=W-9',
       'messages decide maybe p-a1',
       'messages decide start',
       'responsibility retire ai-news',
@@ -82,7 +75,6 @@ test('a click that opens a session opens in the operator’s workspace, asked on
   expect(asked).toHaveLength(3);
   expect(place('messages decide later p-1')).toEqual({ kind: 'messages', choice: 'later', id: 'p-1' });
   expect(place('open file:///Users/ada/Agents/Ada')).toEqual({ kind: 'open', href: 'file:///Users/ada/Agents/Ada' });
-  expect(place('messages decide start p-1 --workspace=ws-9')).toMatchObject({ workspace: 'ws-9' });
   expect(asked, 'never asked for a click that needs no workspace').toHaveLength(3);
   expect(place('messages decide start p-1', () => null)).toEqual({ kind: 'messages', choice: 'start', id: 'p-1' });
 });

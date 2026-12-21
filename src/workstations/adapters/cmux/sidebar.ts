@@ -2,12 +2,12 @@ import { activeWorkspace } from '../../../../mods/workstations/adapters/cmux/rea
 import { pageUrl } from '../../../../mods/workstations/page';
 import type { WorkstationSidebar } from '@/workstations/contract';
 import { cmuxJson, cmuxTooOld, cmuxVersion, MIN_CMUX } from './app';
-import { dockHasPage, dockHasSidebar, openInDock, restoreDockConfig, writeDockControl } from './dock';
+import { dockHasPage, openInDock, restoreDockConfig, writeDockControl } from './dock';
 
 const OPENED = {
   already: 'is in the Dock.',
   reopening:
-    'is coming back in the Dock, with every other agent’s, in a moment: the Dock is rebuilt from its config, so its tabs come back stacked; drag one onto another’s tab bar to make tabs, and if a line is left where they met, run cmux right-sidebar toggle twice.'
+    'is coming back in the Dock, with every other agent’s, in a moment: the Dock is rebuilt from its config, so its tabs come back stacked; drag one onto another’s tab bar to make tabs.'
 } as const;
 
 // Each agent's page is a Dock tab of its own, opened from the Dock config without an address bar; switching agents is
@@ -36,7 +36,7 @@ const install = (home: string, agentName: string): { ok: boolean; line: string }
 
 export const cmuxSidebar: WorkstationSidebar = {
   install,
-  remember: (home, agentName) => (dockHasSidebar() ? writeDockControl({ name: agentName, page: pageUrl(home) }) : 'unused'),
+  remember: (home, agentName) => writeDockControl({ name: agentName, page: pageUrl(home) }),
   shown: (home) => dockHasPage(pageUrl(home)),
   activeWorkspace: () => activeWorkspace(cmuxJson(['--json', 'tree', '--all']))
 };

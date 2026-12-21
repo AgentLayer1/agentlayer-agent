@@ -12,9 +12,9 @@ export const CMUX: ModWorkstation = {
   findRunner: "In cmux, the sidebar's Runner link, under its jobs, goes to its tab."
 };
 
-export async function cmuxLocate($: EngineInterface): Promise<WorkstationPlace | null> {
+export async function cmuxLocate($: EngineInterface): Promise<WorkstationPlace | undefined> {
   const [surfaceId, workspaceId] = await Promise.all([$.env.get('CMUX_SURFACE_ID'), $.env.get('CMUX_WORKSPACE_ID')]);
-  return surfaceId && workspaceId ? { adapter: CMUX.name, surfaceId, workspaceId } : null;
+  return surfaceId && workspaceId ? { adapter: CMUX.name, surfaceId, workspaceId } : undefined;
 }
 
 export async function cmuxWorkspaces($: EngineInterface): Promise<string[]> {

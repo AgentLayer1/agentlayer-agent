@@ -1,27 +1,29 @@
 #!/usr/bin/env bun
 /**
- * Upgrade migration for v1.6.0: in cmux, each agent's sidebar page becomes a Dock tab of its own, and the Manager button
- * opens the cmux Manager.
+ * Upgrade migration for v1.6.0: in cmux, the native AgentLayer sidebar is retired for each agent's web sidebar page, a
+ * Dock tab of its own, and the toolbar's Manager button opens the cmux Manager.
  *
- * 1. While the Dock config opens any agent's sidebar, this home gets its own control there (the shared one an earlier
- *    install added becomes this home's when it showed this home's page; another agent's is left for that agent's
- *    upgrade). The file is backed up first.
- * 2. A Manager button still on a command an earlier template recommended (the native sidebar, then the Dock) is switched to
- *    the template's, which opens the cmux Manager, after a backup of `cmux.json`.
- * 3. When that button opens the cmux Manager and its file is missing, it is downloaded into `~/.config/cmux/sidebars/`,
- *    through a temporary file so a failed download leaves nothing behind; a failure reports the `curl` to run instead.
- * 4. The machine's list of agents the sidebar's picker read is deleted: the picker is gone.
+ * 1. On a Mac that used the sidebar (the native sidebar's file is there, the Manager button still opens it, or the Dock
+ *    config already opens another agent's page, which an earlier home's upgrade wrote), this agent gets its own control
+ *    in `~/.config/cmux/dock.json`, backed up first, and the report gives the line that opens its tab.
+ * 2. A Manager button still opening the native sidebar is switched to the template's, which opens the cmux Manager,
+ *    after a backup of `cmux.json`.
+ * 3. When that button opens the cmux Manager and its file is missing, it is downloaded into `~/.config/cmux/sidebars/`;
+ *    a failure reports the `curl` to run instead.
+ * 4. The native sidebar's file, which nothing updates any more, is deleted.
  *
- * Every step is idempotent and safe to run from each home in turn. Run by the upgrade skill via `run_upgrade`, outside
- * the sandbox, which can't write `~/.config/cmux/`. `AGENT_UPGRADE_OPTIONS` may carry `managerUrl`. Contract: prints a
- * single-line JSON report as its LAST stdout line; exits non-zero on failure.
+ * Each step runs on its own: one that fails is reported and the others still run. Every step is idempotent and safe to
+ * run from each home in turn. Run by the upgrade skill via `run_upgrade`, outside the sandbox, which can't write
+ * `~/.config/cmux/`. `AGENT_UPGRADE_OPTIONS` may carry `managerUrl`. Contract: prints a single-line JSON report as its
+ * LAST stdout line; exits non-zero on failure.
  */
-import { copyFileSync, existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { dockConfigPath, sidebarControls } from '../../../mods/workstations/adapters/cmux/read';
 import { agentDisplayName } from '../../../src/shared/agent-name';
 import { isRecord, valueAt } from '../../../src/shared/json-block';
-import { PLUGIN_SOURCE_ROOT, pluginName } from '../../../src/shared/naming';
+import { PLUGIN_SOURCE_ROOT } from '../../../src/shared/naming';
 import { writeFileAtomic } from '../../../src/shared/utils';
 import { workstationNamed } from '../../../src/workstations/registry';
 
@@ -30,18 +32,24 @@ const HOME = resolve(process.env.AGENT_HOME?.trim() || process.cwd());
 const USER = homedir();
 const CMUX = join(USER, '.config', 'cmux');
 const SETTINGS = join(CMUX, 'cmux.json');
+const NATIVE_SIDEBAR = join(CMUX, 'sidebars', 'agentlayer.js');
 const MANAGER_FILE = join(CMUX, 'sidebars', 'manager.js');
 const MANAGER_URL = 'https://raw.githubusercontent.com/AgentLayer1/cmux-custom-manager/main/dist/manager.js';
-const RETIRED_MANAGER_COMMANDS = ['cmux right-sidebar set custom agentlayer && exit', 'cmux right-sidebar set dock && exit'];
+const RETIRED_MANAGER_COMMAND = 'cmux right-sidebar set custom agentlayer && exit';
 const DOWNLOAD_TIMEOUT_MS = 20_000;
+const FAILED = 'failed';
+
+type Failed = typeof FAILED;
+type Step<T extends string> = T | Failed;
 
 interface Report {
   ok: boolean;
   version: string;
-  dock: 'written' | 'present' | 'unreadable' | 'unused';
-  managerButton: 'switched' | 'kept' | 'none' | 'unreadable';
-  managerSidebar: 'downloaded' | 'present' | 'failed' | 'unused';
-  roster: 'deleted' | 'none';
+  dock: Step<'written' | 'present' | 'unreadable' | 'unused'>;
+  managerButton: Step<'switched' | 'kept' | 'none' | 'unreadable'>;
+  managerSidebar: Step<'downloaded' | 'present' | 'failed' | 'unused'>;
+  nativeSidebar: Step<'deleted' | 'none'>;
+  errors: string[];
   next: string[];
 }
 
@@ -65,7 +73,14 @@ const readJson = (path: string): Record<string, unknown> | null => {
   }
 };
 
-const dock = (): Report['dock'] => workstationNamed('cmux')?.sidebar?.remember(HOME, agentDisplayName()) ?? 'unused';
+const managerCommand = (): unknown => valueAt(readJson(SETTINGS), 'actions', 'manager', 'command');
+
+// Read before any step changes them: each is a sign this Mac used the sidebar.
+const usedSidebar =
+  existsSync(NATIVE_SIDEBAR) || managerCommand() === RETIRED_MANAGER_COMMAND || sidebarControls(readJson(dockConfigPath(USER))).length > 0;
+
+const dock = (): Report['dock'] =>
+  usedSidebar ? (workstationNamed('cmux')?.sidebar?.remember(HOME, agentDisplayName()) ?? 'unused') : 'unused';
 
 const templateManager = (): Record<string, unknown> => {
   const manager = valueAt(readJson(join(PLUGIN_SOURCE_ROOT, 'install', 'templates', 'cmux.json')), 'actions', 'manager');
@@ -83,8 +98,7 @@ const managerButton = (): Report['managerButton'] => {
   if (settings === null) {
     return 'unreadable';
   }
-  const command = valueAt(settings, 'actions', 'manager', 'command');
-  if (typeof command !== 'string' || !RETIRED_MANAGER_COMMANDS.includes(command)) {
+  if (managerCommand() !== RETIRED_MANAGER_COMMAND) {
     return isRecord(valueAt(settings, 'actions', 'manager')) ? 'kept' : 'none';
   }
   copyFileSync(SETTINGS, `${SETTINGS}.bak-${stamp()}`);
@@ -94,7 +108,7 @@ const managerButton = (): Report['managerButton'] => {
 };
 
 const managerSidebar = async (): Promise<Report['managerSidebar']> => {
-  if (valueAt(readJson(SETTINGS), 'actions', 'manager', 'command') !== templateManager().command) {
+  if (managerCommand() !== templateManager().command) {
     return 'unused';
   }
   if (existsSync(MANAGER_FILE)) {
@@ -113,42 +127,47 @@ const managerSidebar = async (): Promise<Report['managerSidebar']> => {
   }
 };
 
-// Where the sidebar's roster lived: the per-user state folder every home shares, on any system a home ran on.
-const roster = (): Report['roster'] => {
-  const state = process.platform === 'win32' ? (process.env.LOCALAPPDATA ?? join(USER, 'AppData', 'Local')) : join(USER, '.local', 'state');
-  const folder = join(state, pluginName(), 'sidebar');
-  const file = join(folder, 'agents.js');
-  if (!existsSync(file)) {
+const nativeSidebar = (): Report['nativeSidebar'] => {
+  if (!existsSync(NATIVE_SIDEBAR)) {
     return 'none';
   }
-  rmSync(file);
-  if (readdirSync(folder).length === 0) {
-    rmdirSync(folder);
-  }
+  rmSync(NATIVE_SIDEBAR);
   return 'deleted';
 };
 
 const main = async (): Promise<void> => {
-  const report: Omit<Report, 'next'> = {
-    ok: true,
+  const errors: string[] = [];
+  const attempt = async <T extends string>(name: string, step: () => T | Promise<T>): Promise<Step<T>> => {
+    try {
+      return await step();
+    } catch (error) {
+      errors.push(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+      return FAILED;
+    }
+  };
+  const report: Omit<Report, 'ok' | 'errors' | 'next'> = {
     version: VERSION,
-    dock: dock(),
-    managerButton: managerButton(),
-    managerSidebar: await managerSidebar(),
-    roster: roster()
+    dock: await attempt('dock', dock),
+    managerButton: await attempt('managerButton', managerButton),
+    managerSidebar: await attempt('managerSidebar', managerSidebar),
+    nativeSidebar: await attempt('nativeSidebar', nativeSidebar)
   };
   const next = [
     ...(report.dock === 'written'
-      ? ['To open this agent’s tab in the Dock, run `workstations sidebar install` in a cmux terminal of this home.']
+      ? [`Open this agent's sidebar as a Dock tab: in a cmux terminal, run bun "${PLUGIN_SOURCE_ROOT}/src/cli.ts" workstations sidebar install --home="${HOME}"`]
       : []),
     ...(report.dock === 'unreadable' ? ['~/.config/cmux/dock.json isn’t a Dock config cmux reads, so it was left as it was.'] : []),
-    ...(report.managerButton === 'switched' ? ['Reload cmux’s settings from a cmux tab: cmux reload-config'] : []),
-    ...(report.managerButton === 'unreadable' ? ['~/.config/cmux/cmux.json isn’t valid JSON, so its Manager button was left as it was.'] : []),
+    ...(report.managerButton === 'switched' ? ['The toolbar’s Sessions button now opens the cmux Manager. Reload cmux’s settings from a cmux tab: cmux reload-config'] : []),
+    ...(report.managerButton === 'unreadable' ? ['~/.config/cmux/cmux.json isn’t valid JSON, so its Sessions button was left as it was.'] : []),
     ...(report.managerSidebar === 'failed'
-      ? [`The cmux Manager didn’t download. Install it in a terminal: mkdir -p ~/.config/cmux/sidebars && curl -fsSL ${MANAGER_URL} -o ~/.config/cmux/sidebars/manager.js`]
-      : [])
+      ? [`The cmux Manager didn’t download. Install it in a terminal: mkdir -p ~/.config/cmux/sidebars && curl -fsSL ${managerUrl()} -o ~/.config/cmux/sidebars/manager.js`]
+      : []),
+    ...(errors.length > 0 ? ['A step failed (see errors); run the upgrade again once it is fixed.'] : [])
   ];
-  console.log(JSON.stringify({ ...report, next }));
+  console.log(JSON.stringify({ ok: errors.length === 0, ...report, errors, next }));
+  if (errors.length > 0) {
+    process.exit(1);
+  }
 };
 
 main().catch((error: unknown) => {

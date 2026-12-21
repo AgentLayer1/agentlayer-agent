@@ -6,8 +6,7 @@ const FEED = metaOf('feed') || 'data/';
 const HEARTBEAT = metaOf('heartbeat');
 
 // A page opened from disk can't fetch() its data, but it can load a script: each of these files is a script that
-// calls back into window.agentPanel (or, for the heartbeat, sets a global). A host that pushes data itself can call
-// the same functions.
+// calls back into window.agentPanel (or, for the heartbeat, sets a global).
 const loadScript = (src, onload, onerror) => {
   const script = document.createElement('script');
   script.src = src + (src.includes('?') ? '&' : '?') + 't=' + Date.now();

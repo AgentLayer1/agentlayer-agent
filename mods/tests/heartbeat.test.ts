@@ -195,18 +195,15 @@ describe('messages', () => {
 
   test('/message without a choice and an id prints usage and decides nothing', async ($, on) => {
     const { host } = heartbeatHost(on);
-    expect((await run($, 'message', 'maybe p-1')).text).toBe('Usage: /message <start|later|dismiss> <id> [--workspace=<id>]');
+    expect((await run($, 'message', 'maybe p-1')).text).toBe('Usage: /message <start|later|dismiss> <id>');
     expect(cliCalls(host)).toEqual([]);
   });
 
   test('every choice on any message goes to the CLI as it is, which finds the message by its id', async ($, on) => {
     const { host } = heartbeatHost(on);
     await run($, 'message', 'dismiss p-1');
-    await run($, 'message', 'start n-2 --workspace=W-4');
-    expect(host.argv.slice(-2).map((argv) => argv.slice(2).join(' '))).toEqual([
-      'messages decide dismiss p-1',
-      'messages decide start n-2 --workspace=W-4'
-    ]);
+    await run($, 'message', 'start n-2');
+    expect(host.argv.slice(-2).map((argv) => argv.slice(2).join(' '))).toEqual(['messages decide dismiss p-1', 'messages decide start n-2']);
   });
 
   test('the workspace titles cmux lists reach the tasks run; a path-only title names no kind of work', () => {
@@ -221,7 +218,7 @@ describe('messages', () => {
     expect(workspaceTitles('{"ok":true}')).toEqual([]);
   });
 
-  test('a word typed after a decision is not taken for a workspace', async ($, on) => {
+  test('a word typed after a decision is refused, not passed on', async ($, on) => {
     const { host } = heartbeatHost(on);
     expect((await run($, 'message', 'start p-1 now')).text).toStartWith('Usage:');
     expect(cliCalls(host)).toEqual([]);

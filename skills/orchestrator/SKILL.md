@@ -42,7 +42,7 @@ context names, or this skill's base directory two levels up.
    - Mark the runner's row (`runner: true`) as the home.
    - Each row says facts, side by side, never a verdict: its live state, how long ago, its `facts`, and the `next` step
      from its last checkpoint, labelled as inferred, and as stale once `checkpoint.promptsSince` is above zero.
-3. "Take me to N": give its `resume` command. In cmux, the session is also a row in the sidebar's Manager. A row with no
+3. "Take me to N": give its `resume` command. In cmux, the session is also a row in the cmux Manager (the Sessions button). A row with no
    transcript (open, nothing said yet) has no resume command; say so.
 
 ## Narrowing

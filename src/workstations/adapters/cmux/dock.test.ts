@@ -24,13 +24,6 @@ test('each agent gets a control of its own, after the controls already there', (
   expect(withAgentControl('{"controls": 3}', ADA)).toEqual({ kind: 'unreadable' });
 });
 
-test("the shared control an earlier install added becomes its agent's own, in its place; another agent's is left for that agent", () => {
-  const shared = (page: string) => ({ id: 'agentlayer-sidebar', title: 'Agents', type: 'browser', url: `${page}#host=cmux`, chrome: false });
-  const git = { id: 'git' };
-  expect(controlsOf(withAgentControl(JSON.stringify({ controls: [shared(ADA.page), git] }), ADA))).toEqual([dockControl('agentlayer-ada', ADA), git]);
-  expect(controlsOf(withAgentControl(JSON.stringify({ controls: [shared(ADA.page), git] }), NOVA))).toEqual([shared(ADA.page), git, dockControl('agentlayer-nova', NOVA)]);
-});
-
 test('keeps an own control the operator retitled, and two agents of one name apart', () => {
   const retitled = { ...dockControl('agentlayer-ada', ADA), title: '🦊 Ada' };
   expect(withAgentControl(JSON.stringify({ controls: [retitled] }), ADA)).toEqual({ kind: 'present' });
@@ -38,10 +31,6 @@ test('keeps an own control the operator retitled, and two agents of one name apa
   expect(controlsOf(withAgentControl(JSON.stringify({ controls: [retitled] }), other))).toEqual([retitled, dockControl('agentlayer-ada-2', other)]);
   const twice = [dockControl('agentlayer-ada', ADA), { ...dockControl('agentlayer-ada-2', ADA) }];
   expect(controlsOf(withAgentControl(JSON.stringify({ controls: twice }), ADA)), 'a page listed twice is listed once').toEqual([dockControl('agentlayer-ada', ADA)]);
-  const sidebar = { name: 'Sidebar', page: 'file:///Users/ada/Agents/Sidebar/dashboard.sidebar.html' };
-  const placed = withAgentControl(null, sidebar);
-  expect(controlsOf(placed), 'the old shared id is never given out').toEqual([dockControl('agentlayer-sidebar-2', sidebar)]);
-  expect(withAgentControl('text' in placed ? placed.text : null, sidebar), 'so its control stays put').toEqual({ kind: 'present' });
 });
 
 test('writes the Dock config, backing up the one there first, and leaves it alone after', () => {
@@ -115,6 +104,9 @@ test("brings this agent's tab back by rebuilding the Dock from its config, and l
     expect(openInDock(ADA, loading.reach), 'known by its name while its page loads').toBe('already');
     expect(loading.calls).toHaveLength(2);
 
+    const namesake = { name: 'Ada', page: 'file:///Users/ada/Work/Ada/dashboard.sidebar.html' };
+    expect(openInDock(namesake, fakeCmux(path, true).reach), "another Ada's loaded tab isn't this one").toBe('reopening');
+
     expect(openInDock(ADA, fakeCmux(path, false, { inside: false }).reach), 'outside cmux').toBe('outside');
     expect(readdirSync(dir)).toEqual(['dock.json']);
   } finally {
@@ -132,6 +124,14 @@ test('a config a run cut short left aside is put back', () => {
     expect(readFileSync(path, 'utf8')).toBe('{"controls":[]}');
     restoreDockConfig(path);
     expect(readdirSync(dir), 'nothing to restore: nothing changes').toEqual(['dock.json']);
+
+    writeFileSync(`${path}.agentlayer-reload`, '{"controls":["mine"]}');
+    restoreDockConfig(path, new Date('2026-12-21T01:02:03Z'));
+    expect(readdirSync(dir).toSorted(), 'a config made since stays; the one left aside is kept as a backup').toEqual([
+      'dock.json',
+      'dock.json.bak-20261221-010203'
+    ]);
+    expect(readFileSync(join(dir, 'dock.json.bak-20261221-010203'), 'utf8')).toBe('{"controls":["mine"]}');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -11,40 +11,44 @@ const listOf = (value: unknown, key: string): Record<string, unknown>[] => {
   return Array.isArray(list) ? list.map(fieldsOf) : [];
 };
 
-/** Every browser in the tree. */
-export const browsersIn = (tree: unknown): { ref: string; url: string }[] =>
-  listOf(tree, 'windows')
+// Every surface in these windows, Dock tabs included.
+const surfacesIn = (windows: Record<string, unknown>[]): Record<string, unknown>[] =>
+  windows
     .flatMap((window) => listOf(window, 'workspaces'))
     .flatMap((workspace) => listOf(workspace, 'panes'))
-    .flatMap((pane) => listOf(pane, 'surfaces'))
-    .flatMap((surface) => {
-      const [ref, url] = [textOf(surface.ref), textOf(surface.url)];
-      return surface.type === 'browser' && ref && url ? [{ ref, url }] : [];
-    });
-
-/** The ref of a browser showing `page`, the first one cmux lists; null when none does. */
-export const pageSurface = (tree: unknown, page: string): string | null =>
-  browsersIn(tree).find((browser) => samePage(browser.url, page))?.ref ?? null;
+    .flatMap((pane) => listOf(pane, 'surfaces'));
 
 // The window the operator is in, or every window when the tree names none.
-const activeWindowTree = (tree: unknown): { windows: Record<string, unknown>[] } => {
+const activeWindows = (tree: unknown): Record<string, unknown>[] => {
   const active = textOf(fieldsOf(fieldsOf(tree).active).window_ref);
-  return { windows: listOf(tree, 'windows').filter((window) => !active || textOf(window.ref) === active) };
+  return listOf(tree, 'windows').filter((window) => !active || textOf(window.ref) === active);
 };
+
+const browsers = (windows: Record<string, unknown>[]): { ref: string; url: string }[] =>
+  surfacesIn(windows).flatMap((surface) => {
+    const [ref, url] = [textOf(surface.ref), textOf(surface.url)];
+    return surface.type === 'browser' && ref && url ? [{ ref, url }] : [];
+  });
+
+/** Every browser in the tree. */
+export const browsersIn = (tree: unknown): { ref: string; url: string }[] => browsers(listOf(tree, 'windows'));
+
+/**
+ * The ref of a browser showing `page`: the one in the window the operator is in before any other, since that is the
+ * page they click on; null when none does.
+ */
+export const pageSurface = (tree: unknown, page: string): string | null =>
+  [...browsers(activeWindows(tree)), ...browsersIn(tree)].find((browser) => samePage(browser.url, page))?.ref ?? null;
 
 /**
  * Every tab in the Dock of the window the operator is in. cmux gives every tab it makes a new ref (the tree carries no
  * id), and a tab's `url` is empty until its page has loaded.
  */
 export const dockTabs = (tree: unknown): { ref: string; title: string; url: string }[] =>
-  listOf(activeWindowTree(tree), 'windows')
-    .flatMap((window) => listOf(window, 'workspaces'))
-    .flatMap((workspace) => listOf(workspace, 'panes'))
-    .flatMap((pane) => listOf(pane, 'surfaces'))
-    .flatMap((surface) => {
-      const ref = textOf(surface.ref);
-      return ref && surface.dock_scope !== undefined ? [{ ref, title: textOf(surface.title) ?? '', url: textOf(surface.url) ?? '' }] : [];
-    });
+  surfacesIn(activeWindows(tree)).flatMap((surface) => {
+    const ref = textOf(surface.ref);
+    return ref && surface.dock_scope !== undefined ? [{ ref, title: textOf(surface.title) ?? '', url: textOf(surface.url) ?? '' }] : [];
+  });
 
 /** Whether a Dock config control is a browser that opens `page`. */
 export const opensPage = (control: unknown, page: string): boolean => {

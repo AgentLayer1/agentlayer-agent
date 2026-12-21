@@ -4,10 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { pluginName } from '../../../src/shared/naming';
 
 const SCRIPT = resolve(import.meta.dir, '1.6.0.ts');
 const TEMPLATE_MANAGER = JSON.parse(readFileSync(resolve(import.meta.dir, '../../../install/templates/cmux.json'), 'utf8')).actions.manager;
+const RETIRED = 'cmux right-sidebar set custom agentlayer && exit';
 
 const roots: string[] = [];
 afterAll(() => roots.forEach((root) => rmSync(root, { recursive: true, force: true })));
@@ -21,15 +21,13 @@ const machine = () => {
   const root = mkdtempSync(join(tmpdir(), 'migrate-160-'));
   roots.push(root);
   const user = join(root, 'user');
+  const cmux = join(user, '.config', 'cmux');
   const agent = (name: string): string => {
     const home = join(root, 'Agents', name);
     write(join(home, 'IDENTITY.md'), `# Identity\n\n- **Name:** ${name}\n`);
     return home;
   };
   const page = (home: string): string => pathToFileURL(join(home, 'dashboard.sidebar.html')).href;
-  const dock = join(user, '.config', 'cmux', 'dock.json');
-  const settings = join(user, '.config', 'cmux', 'cmux.json');
-  const manager = join(user, '.config', 'cmux', 'sidebars', 'manager.js');
   const served = join(root, 'served-manager.js');
   write(served, '/* cmux manager */\n');
   const run = (home: string, managerUrl = pathToFileURL(served).href) => {
@@ -38,77 +36,65 @@ const machine = () => {
       env: { ...env, HOME: user, AGENT_HOME: home, AGENT_UPGRADE_OPTIONS: JSON.stringify({ managerUrl }) },
       encoding: 'utf-8'
     });
-    return JSON.parse(result.stdout.trim().split('\n').at(-1) ?? '{}');
+    return { exit: result.status, ...JSON.parse(result.stdout.trim().split('\n').at(-1) ?? '{}') };
   };
-  return { user, agent, page, dock, settings, manager, run };
+  return {
+    cmux,
+    agent,
+    page,
+    dock: join(cmux, 'dock.json'),
+    settings: join(cmux, 'cmux.json'),
+    native: join(cmux, 'sidebars', 'agentlayer.js'),
+    manager: join(cmux, 'sidebars', 'manager.js'),
+    run
+  };
 };
 
 const controls = (path: string): unknown => JSON.parse(readFileSync(path, 'utf8')).controls;
+const control = (id: string, title: string, url: string) => ({ id, title, type: 'browser', url: `${url}#host=cmux`, chrome: false });
 
 describe('1.6.0 migration', () => {
-  test("the shared Dock control becomes its agent's own; each other agent adds its own when it upgrades", () => {
-    const { agent, page, dock, run, user } = machine();
+  test('a Mac on the native sidebar: each home gets its Dock tab, the Sessions button, the Manager, and the old file goes', () => {
+    const { agent, page, dock, settings, native, manager, run, cmux } = machine();
     const [ada, nova] = [agent('Ada'), agent('Nova')];
-    const git = { id: 'git', command: 'lazygit' };
-    write(dock, { controls: [{ id: 'agentlayer-sidebar', title: 'Agents', type: 'browser', url: `${page(ada)}#host=cmux`, chrome: false }, git] });
+    write(native, '/* agentlayer sidebar */');
+    write(settings, { actions: { claude: { command: 'claude' }, manager: { type: 'command', command: RETIRED, title: 'Manager' } }, ui: { x: 1 } });
 
-    expect(run(nova).dock).toBe('written');
-    const own = (id: string, title: string, home: string) => ({ id, title, type: 'browser', url: `${page(home)}#host=cmux`, chrome: false });
-    expect(controls(dock), "Nova's upgrade leaves Ada's for Ada").toEqual([
-      { id: 'agentlayer-sidebar', title: 'Agents', type: 'browser', url: `${page(ada)}#host=cmux`, chrome: false },
-      git,
-      own('agentlayer-nova', 'Nova', nova)
-    ]);
-    expect(run(ada).dock).toBe('written');
-    expect(controls(dock)).toEqual([own('agentlayer-ada', 'Ada', ada), git, own('agentlayer-nova', 'Nova', nova)]);
-    expect(run(ada).dock, 'a second run changes nothing').toBe('present');
-    expect(readdirSync(join(user, '.config', 'cmux')).filter((name) => name.startsWith('dock.json.bak-')).length).toBeGreaterThan(0);
-  });
-
-  test('a Mac whose Dock opens no sidebar gets no control', () => {
-    const { agent, dock, run } = machine();
-    const ada = agent('Ada');
-    expect(run(ada).dock).toBe('unused');
-    expect(existsSync(dock)).toBe(false);
-    write(dock, { controls: [{ id: 'git', command: 'lazygit' }] });
-    expect(run(ada).dock).toBe('unused');
-    expect(controls(dock)).toEqual([{ id: 'git', command: 'lazygit' }]);
-  });
-
-  test('switches a retired Manager button to the cmux Manager, backed up, and downloads the Manager once', () => {
-    const { agent, settings, manager, run, user } = machine();
-    const ada = agent('Ada');
-    write(settings, { actions: { claude: { command: 'claude' }, manager: { type: 'command', command: 'cmux right-sidebar set dock && exit', title: 'Agents' } }, ui: { x: 1 } });
     const first = run(ada);
-    expect(first).toMatchObject({ ok: true, managerButton: 'switched', managerSidebar: 'downloaded' });
-    expect(first.next).toContain('Reload cmux’s settings from a cmux tab: cmux reload-config');
-    const saved = JSON.parse(readFileSync(settings, 'utf8'));
-    expect(saved).toEqual({ actions: { claude: { command: 'claude' }, manager: TEMPLATE_MANAGER }, ui: { x: 1 } });
+    expect(first).toMatchObject({ ok: true, exit: 0, dock: 'written', managerButton: 'switched', managerSidebar: 'downloaded', nativeSidebar: 'deleted' });
+    expect(first.next.join('\n')).toContain(`workstations sidebar install --home="${ada}"`);
+    expect(first.next.join('\n')).toContain('cmux reload-config');
+    expect(controls(dock)).toEqual([control('agentlayer-ada', 'Ada', page(ada))]);
+    expect(JSON.parse(readFileSync(settings, 'utf8'))).toEqual({ actions: { claude: { command: 'claude' }, manager: TEMPLATE_MANAGER }, ui: { x: 1 } });
     expect(TEMPLATE_MANAGER.command).toBe('cmux right-sidebar set custom manager && exit');
     expect(readFileSync(manager, 'utf8')).toBe('/* cmux manager */\n');
-    expect(readdirSync(join(user, '.config', 'cmux')).some((name) => name.startsWith('cmux.json.bak-'))).toBe(true);
-    expect(run(ada)).toMatchObject({ managerButton: 'kept', managerSidebar: 'present' });
+    expect(existsSync(native)).toBe(false);
+    expect(readdirSync(cmux).some((name) => name.startsWith('cmux.json.bak-'))).toBe(true);
+
+    // The native file is gone by now: the Dock config Ada's upgrade wrote is the sign Nova's home goes by.
+    expect(run(nova)).toMatchObject({ ok: true, dock: 'written', managerButton: 'kept', managerSidebar: 'present', nativeSidebar: 'none' });
+    expect(controls(dock)).toEqual([control('agentlayer-ada', 'Ada', page(ada)), control('agentlayer-nova', 'Nova', page(nova))]);
+
+    const again = run(ada);
+    expect(again, 'a second run changes nothing').toMatchObject({ ok: true, dock: 'present', managerButton: 'kept', managerSidebar: 'present', nativeSidebar: 'none' });
+    expect(again.next).toEqual([]);
   });
 
-  test("the native sidebar's button is retired too; the operator's own command stays theirs, and nothing downloads for it", () => {
-    const { agent, settings, manager, run } = machine();
-    const ada = agent('Ada');
-    write(settings, { actions: { manager: { command: 'cmux right-sidebar set custom agentlayer && exit' } } });
-    expect(run(ada).managerButton).toBe('switched');
+  test('a Mac that never used the sidebar gets no Dock tab, and the operator’s own button stays theirs', () => {
+    const { agent, dock, settings, manager, run } = machine();
     write(settings, { actions: { manager: { command: 'cmux right-sidebar set custom mine && exit' } } });
-    rmSync(manager);
-    expect(run(ada)).toMatchObject({ managerButton: 'kept', managerSidebar: 'unused' });
+    expect(run(agent('Ada'))).toMatchObject({ ok: true, dock: 'unused', managerButton: 'kept', managerSidebar: 'unused', nativeSidebar: 'none' });
+    expect(existsSync(dock)).toBe(false);
     expect(existsSync(manager)).toBe(false);
   });
 
   test('a failed download leaves no file and hands over the curl', () => {
     const { agent, settings, manager, run } = machine();
-    const ada = agent('Ada');
-    write(settings, { actions: { manager: { command: 'cmux right-sidebar set dock && exit' } } });
-    const report = run(ada, pathToFileURL('/nonexistent/manager.js').href);
-    expect(report.managerSidebar).toBe('failed');
+    write(settings, { actions: { manager: { command: RETIRED } } });
+    const report = run(agent('Ada'), pathToFileURL('/nonexistent/manager.js').href);
+    expect(report).toMatchObject({ managerButton: 'switched', managerSidebar: 'failed' });
     expect(existsSync(dirname(manager)), 'nothing left behind, not even the folder').toBe(false);
-    expect(report.next.at(-1)).toContain('curl -fsSL https://raw.githubusercontent.com/AgentLayer1/cmux-custom-manager/main/dist/manager.js');
+    expect(report.next.at(-1)).toContain('curl -fsSL file:///nonexistent/manager.js');
   });
 
   test('a cmux.json that isn’t JSON is left as it is', () => {
@@ -118,13 +104,14 @@ describe('1.6.0 migration', () => {
     expect(readFileSync(settings, 'utf8')).toBe('{ "actions": // mine\n }');
   });
 
-  test("deletes the picker's roster, once", () => {
-    const { agent, user, run } = machine();
-    const roster = join(user, '.local', 'state', pluginName(), 'sidebar', 'agents.js');
-    write(roster, 'agentPanel.roster([]);\n');
-    const ada = agent('Ada');
-    expect(run(ada).roster).toBe('deleted');
-    expect(existsSync(dirname(roster))).toBe(false);
-    expect(run(ada).roster).toBe('none');
+  test('a step that fails is reported, and the others still run', () => {
+    const { agent, dock, settings, native, run } = machine();
+    write(native, '/* agentlayer sidebar */');
+    write(settings, { actions: { manager: { command: RETIRED } } });
+    mkdirSync(dock, { recursive: true });
+    const report = run(agent('Ada'));
+    expect(report).toMatchObject({ ok: false, exit: 1, dock: 'failed', managerButton: 'switched', managerSidebar: 'downloaded', nativeSidebar: 'deleted' });
+    expect(report.errors[0]).toStartWith('dock:');
+    expect(report.next).toContain('The toolbar’s Sessions button now opens the cmux Manager. Reload cmux’s settings from a cmux tab: cmux reload-config');
   });
 });

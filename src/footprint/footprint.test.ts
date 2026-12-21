@@ -395,7 +395,10 @@ describe('footprint', () => {
       'cmux-dock-control:agentlayer-ada',
       'cmux-dock-control:agentlayer-nova'
     ]);
+    expect(items.find(({ id }) => id === 'cmux-dock-control:agentlayer-nova')?.group, 'an agent that is gone left its tab behind').toBe(GROUPS.LEFTOVER);
     expect(items.find(({ id }) => id === 'cmux-dock-control:agentlayer-ada')).toMatchObject({
+      group: GROUPS.AGENT,
+      home: ada,
       title: 'Ada’s tab in cmux’s Dock',
       path: join(dirs.user, '.config', 'cmux', 'dock.json'),
       removal: { kind: 'edit', lines: ['controls: the entry whose id is "agentlayer-ada"'] }

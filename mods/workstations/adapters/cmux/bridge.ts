@@ -6,6 +6,7 @@ import { runCli } from '../../../shared/run-cli';
 import { PAGE_CALLS, pageUrl, parseTake, type PageClick } from '../../page';
 import { cmux } from './cli';
 import { pageSurface } from './read';
+import { cmuxLocate } from './workstation';
 
 // How long one wait for a click lasts; the page counts the runner as gone after 45 seconds without hearing from it.
 const BRIDGE_WAIT_MS = 20_000;
@@ -51,23 +52,27 @@ async function passThenDelayMs($: EngineInterface): Promise<number> {
 
 let generation = 0;
 
-/** Runs the sidebar page's buttons from this runner tab in cmux; `stopBridge` or a later start ends it. */
-export async function startBridge($: EngineInterface): Promise<void> {
-  stopBridge();
+/**
+ * Runs the sidebar page's buttons from this runner tab when it is inside cmux; `cmuxStopBridge` or a later start ends
+ * it. It starts at once, so a stop that lands straight after still ends it, and its first pass finds out whether there
+ * is cmux to bridge.
+ */
+export function cmuxStartBridge($: EngineInterface): void {
+  cmuxStopBridge();
   const mine = generation;
-  const pass = async (): Promise<void> => {
-    if (mine !== generation) {
+  const pass = async (first: boolean): Promise<void> => {
+    if (mine !== generation || (first && (await cmuxLocate($)) === undefined)) {
       return;
     }
     const next = await passThenDelayMs($).catch(() => BRIDGE_LOOK_MS);
     if (mine === generation) {
-      $.clock.after(next, () => void pass());
+      $.clock.after(next, () => void pass(false));
     }
   };
-  $.clock.after(BRIDGE_START_AFTER_MS, () => void pass());
+  $.clock.after(BRIDGE_START_AFTER_MS, () => void pass(true));
 }
 
 /** Ends the bridge; a pass in flight finishes and schedules nothing more. */
-export function stopBridge(): void {
+export function cmuxStopBridge(): void {
   generation += 1;
 }

@@ -2,7 +2,7 @@
 
 ## Set up
 
-Gives a cmux user the AgentLayer sidebar in cmux's Dock (the right sidebar's panel of terminals and browsers): `dashboard.sidebar.html`, the page every home gets beside its dashboard, shown in a chromeless browser. It holds the agent's inbox (proposals and notes), its jobs, its tasks, projects and goals, its reports and recent files, and updates within a second of a change, with no reload. Each agent's page is locked to its own home and is a Dock tab of its own, titled with the agent's name: switching agents is choosing its tab. While the agent's heartbeat runs in a cmux tab, the page's buttons act (Start, Later and Dismiss, a job's Run now, Pause, Resume and Clear, Take a look, Turn on and Discuss, which open a session, and Folder in Finder): the heartbeat runner takes each click, runs it by the sidebar's click grammar and answers on the page. Without a running heartbeat the buttons copy the command to run. Sessions stay with cmux: the recommended Sessions button opens the cmux Manager. There are no MCP tools, keys or permissions. **macOS with cmux 0.65.2 or later.**
+Gives a cmux user the AgentLayer sidebar: `dashboard.sidebar.html`, the page every home gets beside its dashboard (its inbox, jobs, tasks, projects, goals, reports and recent files), as a Dock tab of the agent's own in cmux's right sidebar, titled with its name. Its buttons act while the agent's heartbeat runs in a cmux tab, and copy their command otherwise. There are no MCP tools, keys or permissions. **macOS with cmux 0.65.2 or later.**
 
 **(1) Check cmux:** `test -d /Applications/cmux.app && echo CMUX || echo NO_CMUX`. On `NO_CMUX`, stop: the sidebar needs the cmux app, from https://cmux.com.
 
@@ -27,7 +27,7 @@ mkdir -p ~/.config/cmux/sidebars && curl -fsSL https://raw.githubusercontent.com
 bun "<plugin root>/src/cli.ts" workstations sidebar install --home="<HOME_DIR>"
 ```
 
-It checks the cmux version, writes this home's page, gives the agent its own control in `~/.config/cmux/dock.json` (backed up first), and opens its tab in this window's Dock, titled with its name and without an address bar. Each other agent home on the Mac gets its own tab with the same line, run with its own `--home`. Running it again is always safe, and it is how a closed tab comes back: when the agent's tab isn't in the Dock, it rebuilds the Dock from the config, which brings back every agent's tab, stacked (drag one onto another's tab bar to make tabs; cmux 0.65 can leave a line where the sections met, which `cmux right-sidebar toggle`, run twice, clears). "Run this again from a terminal inside cmux" means it ran outside cmux. For the buttons to act, the agent's heartbeat runs in a cmux tab (`/heartbeat`).
+It checks the cmux version, writes this home's page, gives the agent its own control in `~/.config/cmux/dock.json` (backed up first), and opens its tab in this window's Dock, titled with its name and without an address bar. Each other agent home on the Mac gets its own tab with the same line, run with its own `--home`. Running it again is always safe, and it is how a closed tab comes back: when the agent's tab isn't in the Dock, it rebuilds the Dock from the config, which brings back every agent's tab, stacked (drag one onto another's tab bar to make tabs). "Run this again from a terminal inside cmux" means it ran outside cmux. For the buttons to act, the agent's heartbeat runs in a cmux tab (`/heartbeat`).
 
 **(4) Summary:**
 

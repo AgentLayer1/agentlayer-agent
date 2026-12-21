@@ -175,7 +175,7 @@ The shape is the root's: the sidebar groups the page's tabs under `.nav-group` h
 
 Three words, kept apart: **the heartbeat** is the home's clock, `heartbeat tick`, which decides what runs; **proposals** are sessions it prepares, **notes** are findings it sends, and both are **messages** to the operator, decided the same way (Start, Later, Dismiss) with `messages decide` and `/message`.
 
-Proposals are sessions the agent prepared and waits on a yes for: Start opens a fresh session that runs the proposal's prompt (in cmux, a focused tab in the workspace the sidebar picked, else beside the session that pressed it), Later brings it back at 08:00, Dismiss drops it. The deck is the heartbeat's channel: any responsibility whose tools hold `proposal_add` feeds it under its own name, which is each card's badge, and keeps its own lane current. There is no target size; the waiting cap is per responsibility.
+Proposals are sessions the agent prepared and waits on a yes for: Start opens a fresh session that runs the proposal's prompt (in cmux, a focused tab in the workspace you're in, else beside the session that pressed it), Later brings it back at 08:00, Dismiss drops it. The deck is the heartbeat's channel: any responsibility whose tools hold `proposal_add` feeds it under its own name, which is each card's badge, and keeps its own lane current. There is no target size; the waiting cap is per responsibility.
 
 | Piece | Lives in |
 | --- | --- |

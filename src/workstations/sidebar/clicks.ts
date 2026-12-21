@@ -6,7 +6,6 @@ import { isRecord } from '@/shared/json-block';
 import { DISCUSS_REF, TALK_TOPICS, type TalkTopic } from './talk';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-const WORKSPACE = /^--workspace=([A-Za-z0-9][A-Za-z0-9-]{0,63})$/;
 const FILE_URL = /^file:\/\/\/\S+$/;
 const EXACT = '--exact';
 // What the sidebar's buttons do to a job; retiring one stays with the responsibilities skill.
@@ -22,19 +21,11 @@ export type ClickLine =
 
 const REFUSED: ClickLine = { kind: 'refused' };
 
-// An optional last `--workspace=<id>`: null when there is none, undefined when it isn't one.
-const workspaceArg = (place: string | undefined): string | null | undefined =>
-  place === undefined ? null : (WORKSPACE.exec(place)?.[1] ?? undefined);
-
-// `messages decide <choice> <id> [--workspace=<id>]`, the workspace for Start alone.
+// `messages decide <choice> <id>`.
 const messagesLine = (rest: readonly string[]): ClickLine => {
-  const [word, id, place, ...extra] = rest;
+  const [word, id, ...extra] = rest;
   const choice = MESSAGE_CHOICES.find((known) => known === word);
-  const workspace = workspaceArg(place);
-  if (!choice || !id || !ID.test(id) || extra.length > 0 || workspace === undefined || (workspace !== null && choice !== 'start')) {
-    return REFUSED;
-  }
-  return { kind: 'messages', choice, id, ...(workspace ? { workspace } : {}) };
+  return choice && id && ID.test(id) && extra.length === 0 ? { kind: 'messages', choice, id } : REFUSED;
 };
 
 // `responsibility <run|pause|resume|clear> <name> [--exact]`: the name is always matched exactly.
@@ -45,15 +36,12 @@ const responsibilityLine = (verb: string | undefined, rest: readonly string[]): 
   return job && name && NAME_PATTERN.test(name) && tail ? { kind: 'responsibility', verb: job, name } : REFUSED;
 };
 
-// `session <look|turn-on> <job> [--workspace=<id>]` or `session discuss <task:…|goal:…> [--workspace=<id>]`.
+// `session <look|turn-on> <job>` or `session discuss <task:…|goal:…>`.
 const sessionLine = (word: string | undefined, rest: readonly string[]): ClickLine => {
   const topic = TALK_TOPICS.find((known) => known === word);
-  const [ref, place, ...extra] = rest;
-  const workspace = workspaceArg(place);
+  const [ref, ...extra] = rest;
   const known = topic === 'discuss' ? DISCUSS_REF.test(ref ?? '') : NAME_PATTERN.test(ref ?? '');
-  return topic && ref && known && workspace !== undefined && extra.length === 0
-    ? { kind: 'session', topic, ref, ...(workspace ? { workspace } : {}) }
-    : REFUSED;
+  return topic && ref && known && extra.length === 0 ? { kind: 'session', topic, ref } : REFUSED;
 };
 
 export const parseLine = (line: string): ClickLine => {
@@ -80,9 +68,9 @@ export const folderIn = (href: string, data: unknown): string | null => {
   return folders.includes(href) ? fileURLToPath(href) : null;
 };
 
-/** A click that opens a session opens in the workspace the operator is in, asked only then, unless its line names one. */
+/** A click that opens a session opens in the workspace the operator is in, asked only then. */
 export const placed = (click: ClickLine, workspace: () => string | null): ClickLine => {
-  if (!opensSession(click) || click.workspace) {
+  if (!opensSession(click)) {
     return click;
   }
   const id = workspace();

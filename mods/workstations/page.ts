@@ -2,7 +2,7 @@ import { fieldsOf, parseJson } from '../heartbeat/contract';
 
 export const SIDEBAR_PAGE = 'dashboard.sidebar.html';
 
-/** A home's sidebar page as a file URL, encoded as Node's `pathToFileURL` encodes it, which is how the CLI writes it. */
+/** A home's sidebar page as a file URL, encoded as Node's `pathToFileURL` would, since a mod can't import it. */
 export const pageUrl = (home: string): string =>
   `file://${encodeURI(`${home.replace(/\/$/, '')}/${SIDEBAR_PAGE}`).replaceAll('#', '%23').replaceAll('?', '%3F')}`;
 

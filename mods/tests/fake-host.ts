@@ -70,7 +70,7 @@ export interface FakeMachine {
   hanging: string[];
   /** The web sidebar page open in cmux, when a test opens one: the clicks waiting in its outbox, and its answers. */
   page?: { clicks: unknown[]; answers: unknown[]; refusesWait?: boolean };
-  /** The calls to cmux's tree and browser, kept apart from `argv` so the CLI calls tests read stay as they were. */
+  /** The calls to cmux's tree and browser, kept apart from `argv`, which holds the CLI's. */
   cmuxCalls: string[][];
   /** Status changes the CLI made (`task close`, `task update --status`), by task id. */
   statuses: Record<string, string>;
