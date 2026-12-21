@@ -180,7 +180,8 @@ Baseline `permissions.ask` — **always written** (unioned with whatever the ope
   "mcp__plugin_agentlayer_agent__install_dependencies",
   "mcp__plugin_agentlayer_agent__media_fetch",
   "mcp__plugin_agentlayer_agent__responsibility_commands",
-  "mcp__plugin_agentlayer_agent__seed_import"
+  "mcp__plugin_agentlayer_agent__seed_import",
+  "mcp__plugin_agentlayer_agent__video_setup"
 ]
 ```
 

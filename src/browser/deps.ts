@@ -22,8 +22,7 @@ export async function getChromium(): Promise<BrowserType> {
       `playwright package is not installed. Run \`( cd "${PLUGIN_SOURCE_ROOT}" && bun install )\` from a normal terminal.`
     );
   }
-  const binaryPath = chromium.executablePath();
-  if (!binaryPath || !existsSync(binaryPath)) {
+  if (!hasBinary(chromium)) {
     throw new Error(
       "Chromium binary is missing — the plugin's postinstall didn't complete. " +
         `Run \`( cd "${PLUGIN_SOURCE_ROOT}" && PLAYWRIGHT_BROWSERS_PATH=0 bunx playwright install chromium )\` from a normal terminal (outside Claude Code) so the download bypasses the sandbox.`
@@ -31,6 +30,21 @@ export async function getChromium(): Promise<BrowserType> {
   }
   return chromium;
 }
+
+const hasBinary = (chromium: BrowserType): boolean => {
+  const binaryPath = chromium.executablePath();
+  return Boolean(binaryPath) && existsSync(binaryPath);
+};
+
+/** Whether playwright's Chromium is installed, without launching anything. */
+export const chromiumInstalled = (): boolean => {
+  try {
+    const { chromium } = require('playwright') as typeof import('playwright');
+    return hasBinary(chromium);
+  } catch {
+    return false;
+  }
+};
 
 // On a fresh Linux/WSL2 distro chromium's system libs (libnss3, libgbm1, libasound2) are missing; `playwright install-deps`
 // fixes it but needs sudo, so postinstall can't run it.

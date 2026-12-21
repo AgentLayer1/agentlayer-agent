@@ -62,7 +62,7 @@ const BEFORE_THE_CONTRACT: Readonly<Record<string, readonly string[]>> = {
 };
 
 test('the families are found', () => {
-  expect(FAMILIES).toEqual(['helpdesk', 'hosts', 'keystore', 'workstations']);
+  expect(FAMILIES).toEqual(['helpdesk', 'hosts', 'keystore', 'video', 'workstations']);
 });
 
 test.each(FAMILIES)('%s has a contract and a registry', (family) => {

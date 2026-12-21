@@ -24,6 +24,7 @@ import { tools as slack } from '@/slack/tool';
 import { tools as status } from '@/status/tool';
 import { tools as tasks } from '@/tasks/tool';
 import { tools as upgrade } from '@/upgrade/tool';
+import { tools as video } from '@/video/tool';
 import { tools as worktree } from '@/worktree/tool';
 
 export const TOOLS: readonly ToolDef[] = [
@@ -48,5 +49,6 @@ export const TOOLS: readonly ToolDef[] = [
   ...status,
   ...tasks,
   ...upgrade,
+  ...video,
   ...worktree
 ];

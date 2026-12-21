@@ -69,11 +69,16 @@ async function probeDuration(videoPath: string, signal?: AbortSignal): Promise<n
     timeoutMs: PROBE_TIMEOUT_MS,
     signal
   }).catch(() => undefined);
-  const match = DURATION_RE.exec(out?.stderr ?? '');
-  if (!match) return null;
-  const [, hh, mm, ss] = match;
-  return Number(hh) * 3600 + Number(mm) * 60 + Number(ss);
+  return durationOf(out?.stderr ?? '');
 }
+
+/** The length in seconds in ffmpeg's `-i` banner, or null when it has none. */
+export const durationOf = (stderr: string): number | null => {
+  const match = DURATION_RE.exec(stderr);
+  return match ? Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]) : null;
+};
+
+export const FFMPEG_MISSING = 'ffmpeg not found. Install it with `brew install ffmpeg` (macOS) from a normal terminal, then retry.';
 
 /** Even spread of `n` frames across the whole video; needs duration to space them. */
 async function evenSpread(
@@ -89,7 +94,7 @@ async function evenSpread(
 async function spawnFfmpeg(args: string[], cwd: string, signal?: AbortSignal): Promise<string> {
   const run = await runTool(['ffmpeg', ...args], {
     label: 'ffmpeg',
-    missing: 'ffmpeg not found. Install it with `brew install ffmpeg` (macOS) from a normal terminal, then retry.',
+    missing: FFMPEG_MISSING,
     cwd,
     timeoutMs: FFMPEG_TIMEOUT_MS,
     signal,
