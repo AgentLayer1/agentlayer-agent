@@ -25,7 +25,7 @@ import {
 import { contextManifest, type ManifestEntry } from '@/hooks/context';
 import { importedStack } from '@/shared/weight';
 import { type HistoryState, historyStatus, type LastCommit } from '@/home/history';
-import { claudeHost } from '@/hosts/adapters/claude/host';
+import { host } from '@/hosts/registry';
 import { RESUME_COMMAND, RESUME_LINE } from '@/hosts/resume';
 import { locateSession } from '@/hosts/sessions';
 import { EXTRACTORS } from '@/hosts/transcripts';
@@ -662,7 +662,7 @@ const collectHooks = (): StatusSnapshot['hooks'] => {
 
 const collectMods = (): ModsInfo => ({
   features: MOD_FEATURES,
-  floor: claudeHost.floor.version,
+  floor: host('claude').floor.version,
   lastSeen: readLedger().row ?? null
 });
 

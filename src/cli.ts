@@ -351,7 +351,7 @@ async function run(): Promise<void> {
   // Before the invocation log below: a value pasted on a keys line by mistake would land in it. It logs its own line once
   // its arguments are known to be only a verb, key names and its one flag.
   if (group === 'keys') {
-    const { runKeys } = await import('@/keystore/cli');
+    const { runKeys } = await import('@/keystore/command');
     process.exit(await runKeys(command, args));
   }
 

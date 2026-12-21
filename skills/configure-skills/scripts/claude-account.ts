@@ -8,7 +8,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { claudeSubscriptionOf } from '../../../src/config';
-import { readValue } from '../../../src/keystore/cli';
+import { readValue } from '../../../src/keystore/command';
 import { saveInFile, valueInFile } from '../../../src/keystore/keys';
 import { parseSecretValue } from '../../../src/keystore/registry';
 import { CLI_COMMAND } from '../../../src/shared/naming';

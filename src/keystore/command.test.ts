@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { FOLDERS } from '@/config';
 import { AGENT_FUNCTION_TEMPLATE, launcherOf } from '@/hosts/adapters/claude/launcher';
-import { runKeys } from '@/keystore/cli';
+import { runKeys } from '@/keystore/command';
 import { secretsReadBlocked } from '@/shared/sandbox-probe';
 
 const userWith = (zshrc: string): string => {

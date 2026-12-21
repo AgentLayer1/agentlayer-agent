@@ -12,4 +12,6 @@ export const HOSTS: readonly HostAdapter[] = Object.values(BY_NAME);
  */
 export const DEFAULT_HOST: HostAdapter = claudeHost;
 
+export const host = (name: HostName): HostAdapter => BY_NAME[name];
+
 export const hostNamed = (name: string): HostAdapter | undefined => (isHostName(name) ? BY_NAME[name] : undefined);

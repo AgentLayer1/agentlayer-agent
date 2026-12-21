@@ -12,7 +12,7 @@ import { FOLDERS, PLUGIN_VERSION, TIMEZONE, isInitialized } from '@/config';
 import { WIRING, WIRING_WRITE, wiringTarget } from '@/hooks/policy';
 import { historyStatus, restorePointer, setupHistory } from '@/home/history';
 import { SERVES_FROM_ROOTS } from '@/home/roots';
-import { codexHost } from '@/hosts/adapters/codex/host';
+import { host } from '@/hosts/registry';
 import { resolvedPath } from '@/shared/paths';
 import { runGroup } from '@/shared/process-group';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
@@ -204,12 +204,12 @@ export const tools: ToolDef[] = [
     handler: async ({ action, name, startOver }) => {
       if (action === 'setup') {
         const result = setupHistory(FOLDERS.HOME, { name, startOver });
-        const wired = codexHost.usedBy(FOLDERS.HOME);
+        const wired = host('codex').usedBy(FOLDERS.HOME);
         // Codex derives its writable roots from the grants setup just wrote, so a stale profile can't reach the history folder.
         return { ...result, codexWired: wired, ...(wired && result.settingsChanged ? { codex: await runCodexSetup() } : {}) };
       }
       const restored = restorePointer(FOLDERS.HOME);
-      return { ...historyStatus(FOLDERS.HOME), restored, codexWired: codexHost.usedBy(FOLDERS.HOME) };
+      return { ...historyStatus(FOLDERS.HOME), restored, codexWired: host('codex').usedBy(FOLDERS.HOME) };
     }
   }),
   defineTool({

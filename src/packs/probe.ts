@@ -4,9 +4,8 @@ import { join } from 'node:path';
 import { listSecretEntries } from '@/config';
 import { connectors } from '@/helpdesk/registry';
 import { readMergedSettings, readSettingsFile } from '@/home/settings-scope';
-import { antigravityHost } from '@/hosts/adapters/antigravity/host';
 import { agentCommand } from '@/hosts/adapters/claude/launcher';
-import { codexHost } from '@/hosts/adapters/codex/host';
+import { host } from '@/hosts/registry';
 import {
   dbConnections,
   GITHUB_TOKEN_KEY,
@@ -85,8 +84,8 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
       ])
     ),
     hosts: {
-      codex: { installed: runVersion('codex') !== null, wired: codexHost.usedBy(home) },
-      antigravity: { installed: runVersion('antigravity') !== null, wired: antigravityHost.usedBy() }
+      codex: { installed: runVersion('codex') !== null, wired: host('codex').usedBy(home) },
+      antigravity: { installed: runVersion('antigravity') !== null, wired: host('antigravity').usedBy(home) }
     },
     keys: secretStatus()
       .filter(({ name, problem }) => isStorable(name) && !problem)
