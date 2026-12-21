@@ -52,6 +52,76 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.6.0] - 2026-12-21
+
+Every home gets a web sidebar beside its dashboard, which in cmux is a Dock tab of each agent's own
+whose buttons the heartbeat runs, replacing the native cmux sidebar. The media skill makes videos,
+and the places the plugin meets something that comes in kinds share one adapter layout.
+
+### Added
+- `dashboard.sidebar.html`: one page every home gets beside its dashboard (inbox, jobs, tasks,
+  projects, goals, reports and recent files), written on each dashboard rebuild and opened from disk
+  in any browser. Its data is also written as plain JSON to `.state/cache/sidebar/data.json` for any
+  app that reads a file.
+- In cmux, each agent's sidebar is a chromeless Dock tab titled with its name, from its own control
+  in `~/.config/cmux/dock.json`. `workstations sidebar install` adds the control, backed up first,
+  and brings a closed tab back; the operator's own Dock controls are never touched.
+- The sidebar's buttons run while the agent's heartbeat runs in a cmux tab: the runner is the page's
+  bridge, one click at a time in its own home, and the page copies the command otherwise. A file
+  clicked in the sidebar opens as a tab of the workspace you're in, markdown formatted.
+- Run now reads Requested, then Queued (with what it waits behind) or Running, and stays disabled
+  until the run is done. The heartbeat's cmux tab is titled "Heartbeat #background" while it runs, so
+  the cmux Manager leaves it out of your sessions.
+- Making videos: the media skill takes a kind of video through a short wizard to a brief with a
+  source for every fact, then builds it. Explainers and product demos go to explainroo, fetched by
+  npx at a pinned version when you set it up; every other kind is a built-in film recorded frame by
+  frame and encoded with ffmpeg. Nothing posts, shares, signs in or spends money.
+- A Video pack in configure-skills grants the video tools, checks what each engine needs on the
+  machine, and offers explainroo's one-time download (about 860 MB) through `video_setup`, which asks
+  every time.
+
+### Changed
+- Workstations, hosts, helpdesk and the secret store each sit behind one adapter layout (a contract,
+  a registry and an adapter per kind), and which one is in use is read from the machine, never
+  assumed. The CLI is family first: `workstations sidebar install|refresh|act` and
+  `workstations cmux settings` replace the `cmux` group.
+- The installer takes the one workstation already on the Mac without asking, asks with a pick list
+  when there are none or several, and no longer refuses cmux 2.0. `--workstation=<name|none>`
+  replaces `--cmux` and `--no-cmux`.
+- The cmux toolbar's Sessions button opens the cmux Manager. The cmux settings check counts the
+  button an earlier version recommended as missing and gives the one to paste.
+- A command handed to you for a `!` paste always keeps its `cd` in a `( cd … && … )` subshell, so
+  your session stays where it was. The manual is 28,993 bytes, down from 28,996.
+- Notes and proposals no longer ask the agent to name a cmux workspace; an older ledger's workspace
+  field is dropped on read.
+- "Refresh my sidebar" reports a failed write instead of saying the sidebar is current, and
+  `workstations sidebar refresh` exits 1 with the reason.
+
+### Fixed
+- The heartbeat's beat landed only every other minute when the lock's version drifted, which could
+  count a live runner as gone.
+
+### Removed
+- The native cmux sidebar (`~/.config/cmux/sidebars/agentlayer.js`), its console pane, and the
+  `cmux-custom-manager` dependency. The 1.6.0 migration moves a Mac that used it to the Dock tab.
+
+### Upgrade
+- `deps: required` — `cmux-custom-manager` is removed; run `bun install` in the plugin root.
+- `settings: mandatory` — add `mcp__plugin_agentlayer_agent__video_setup` to `permissions.ask`; the
+  server refuses it in a home whose `permissions.ask` doesn't name it.
+- `template/AGENTS.md: mandatory` — Platform: a command handed over for a `!` paste always keeps its
+  `cd` in a `( … )` subshell.
+- `template/knowledge/concepts/agent-responsibilities.md: optional` — "the cmux sidebar" becomes
+  "the sidebar".
+- `script: required` — run skills/upgrade/scripts/1.6.0.ts. On a Mac that used the native cmux
+  sidebar, it gives this agent its own control in `~/.config/cmux/dock.json` (backed up first),
+  switches a Sessions button that still opens the native sidebar to the cmux Manager and downloads
+  the Manager when it's missing, then deletes the native sidebar's file once the control is in.
+  Elsewhere it changes nothing. Safe to run from each home in turn.
+- `manual: optional` — cmux only: in a cmux terminal, run the lines the migration reports (the
+  `workstations sidebar install` line that opens the agent's Dock tab, and `cmux reload-config` when
+  it switched the Sessions button); new windows open the tab on their own.
+
 ## [1.5.0] - 2026-12-18
 
 Keys can leave plain text for the system's secret store, an agent can bill its own Claude account
