@@ -29,14 +29,13 @@ const prioritiesOf = (tasks) => {
   return [...leaders, ...important.filter((task) => !leaders.includes(task))];
 };
 
-// A job the heartbeat holds for another run says which, from the view: the brain refresh (no responsibility, so no title
-// in the data) holds every other model job, so it is named first; one held by nothing the view lists starts next tick.
-const queuedLine = (heartbeat, jobs, name) => {
-  if (!heartbeat?.waiting?.includes(name)) { return null; }
-  const running = (heartbeat.running || []).map((run) => run.job).filter((job) => job !== name);
+// What a queued job waits behind, from the view: the brain refresh (no responsibility, so no title in the data) holds
+// every other model job, so it is named first; one held by nothing the view lists starts on the next tick.
+const waitsBehind = (heartbeat, jobs, name) => {
+  const running = (heartbeat?.running || []).map((run) => run.job).filter((job) => job !== name);
   const titleOf = (job) => jobs.find((each) => each.name === job)?.title || titleCase(job);
   const ahead = running.includes('brain') ? 'the brain refresh' : running[0] && titleOf(running[0]);
-  return ahead ? 'Queued · after ' + ahead : 'Queued · starts on the next tick';
+  return ahead ? 'After ' + ahead : 'Starts on the next tick';
 };
 
 // How long the page vouches for a Run now it handed over before a tick has shown it: a tick takes it within a minute.
@@ -59,22 +58,22 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
   const inbox = inboxOf(data);
   const proposals = inbox.shown.filter((message) => message.kind === 'proposal');
   const linkedJob = ({ item }) => jobs.needs.find((job) => job.name === item.responsibility);
-  const queuedBehind = (job) => queuedLine(heartbeat, data.entry.responsibilities || [], job.name);
-  const runState = (job) => runStateOf(heartbeat, requested, job.name);
-  const runActions = (job) => jobActions(data, job).map((action) =>
-    action.verb === 'run' && runState(job) ? { ...action, label: RUN_STATES[runState(job)], disabled: true } : action);
-  const jobItem = (job) => ({
-    key: 'job:' + job.name, type: 'Job', symbol: 'cycle', title: job.title, short: RUN_STATES[runState(job)] || laneOf(job).word,
-    summary: job.line || job.owns, tags: [job.category], standing: laneOf(job).standing,
-    related: proposals.filter(({ item }) => item.responsibility === job.name).map(({ item }) => 'msg:' + item.id),
-    facts: [
-      ['hourglass', queuedBehind(job)],
-      ['check', job.line && job.owns], ['clock', job.schedule || job.cadence],
-      ['cycle', job.lastRunAt && 'Last ran ' + ago(job.lastRunAt)],
-      ['calendar', job.nextDueAt && 'Next run · ' + until(job.nextDueAt)]
-    ],
-    actions: runActions(job)
-  });
+  const jobItem = (job) => {
+    const state = runStateOf(heartbeat, requested, job.name);
+    return {
+      key: 'job:' + job.name, type: 'Job', symbol: 'cycle', title: job.title, short: RUN_STATES[state] || laneOf(job).word,
+      summary: job.line || job.owns, tags: [job.category], standing: laneOf(job).standing,
+      related: proposals.filter(({ item }) => item.responsibility === job.name).map(({ item }) => 'msg:' + item.id),
+      facts: [
+        ['hourglass', state === 'queued' && waitsBehind(heartbeat, data.entry.responsibilities || [], job.name)],
+        ['check', job.line && job.owns], ['clock', job.schedule || job.cadence],
+        ['cycle', job.lastRunAt && 'Last ran ' + ago(job.lastRunAt)],
+        ['calendar', job.nextDueAt && 'Next run · ' + until(job.nextDueAt)]
+      ],
+      actions: jobActions(data, job).map((action) =>
+        action.verb === 'run' && state ? { ...action, label: RUN_STATES[state], disabled: true } : action)
+    };
+  };
   const messageItem = ({ kind, item, maker }) => ({
     key: 'msg:' + item.id, type: titleCase(kind), symbol: maker.icon, title: item.title,
     at: item.at, laterUntil: item.laterUntil, estimate: item.estimate,

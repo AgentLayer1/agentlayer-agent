@@ -1,7 +1,7 @@
 import { fieldsOf, textOf } from '../../../heartbeat/contract';
 import { pageAddress, samePage, SIDEBAR_PAGE } from '../../page';
 
-// Pure readers of what the cmux CLI prints (its tree and its workspace list) and of its Dock config.
+// Pure readers of what the cmux CLI prints (its tree) and of its Dock config.
 
 /** Every Dock control the plugin writes has an id starting with this, which is how one is told from the operator's. */
 export const CONTROL_PREFIX = 'agentlayer-';

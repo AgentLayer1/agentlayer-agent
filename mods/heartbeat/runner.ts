@@ -4,7 +4,7 @@ import type { AgentInfo, EngineInterface, On, Timer } from 'claude-code';
 import { DEFAULT_AGENT_NAME } from '../shared/agent';
 import { repeat } from '../shared/repeat';
 import { TURN_REASONS } from '../shared/turns';
-import { clearRunnerTab, nameRunnerTab, placeHere, startBridges, stopBridges, workstationNamed } from '../workstations/registry';
+import { markRunnerTab, placeHere, startBridges, stopBridges, workstationNamed } from '../workstations/registry';
 import { runCli } from '../shared/run-cli';
 import { foldersNow } from './host';
 import {
@@ -209,6 +209,7 @@ async function becomeRunner($: EngineInterface, version: number, lock: RunnerLoc
   nextAt = 0;
   await setRole($, ROLE.runner);
   await restartPulse($);
+  void markRunnerTab($, true);
 }
 
 /**
@@ -244,7 +245,6 @@ export async function acquire($: EngineInterface, every: number | undefined): Pr
     return winner?.lock ? refusal(name, winner.lock, now, root) : "The runner lock couldn't be taken; try /heartbeat again.";
   }
   await becomeRunner($, written.version, lock);
-  void nameRunnerTab($);
   const replaced = found?.lock && !ours ? ` It took over from *${found.lock.title}*, whose beat had stopped.` : '';
   return welcome(name, lock.every, replaced, workstationNamed(lock.place?.adapter)?.welcome, dashboardLink(root));
 }
@@ -258,8 +258,10 @@ const welcome = (name: string, every: number, replaced: string, station: string 
     `${station ? `${station} ` : ''}To stop, run /heartbeat off or close this tab. ${link}`
   ].join('\n\n');
 
-function stopTimers(): void {
+// What a tab that stops being the runner lets go of: its timers, its bridges, and its tab's runner title.
+function stopRunning($: EngineInterface): void {
   stopBridges();
+  void markRunnerTab($, false);
   pulseTimer?.cancel();
   pulseTimer = undefined;
   watchdog?.cancel();
@@ -268,8 +270,7 @@ function stopTimers(): void {
 
 /** Stops the pulse and clears the runner's state; a toast says why when another tab took the lock. */
 async function standDown($: EngineInterface, why: string): Promise<void> {
-  stopTimers();
-  void clearRunnerTab($);
+  stopRunning($);
   held = undefined;
   await setRole($, ROLE.stoodDown);
   void $.ui.toast(why);
@@ -638,8 +639,7 @@ export async function release($: EngineInterface): Promise<string> {
   }
   // No longer the runner before anything awaits, so no render or hook restarts the pulse while the lock is let go; the
   // token still carries the last tick.
-  stopTimers();
-  void clearRunnerTab($);
+  stopRunning($);
   const before = kept;
   if (before) {
     kept = { ...before, tab: { ...before.tab, role: ROLE.none } };

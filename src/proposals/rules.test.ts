@@ -236,7 +236,7 @@ test("a job's run card never takes one of its backlog slots", () => {
   expect(added).toHaveLength(BACKLOG);
 });
 
-test('a ledger written before folder and workspace existed still reads, with both empty', () => {
+test("an older ledger reads folder as '', and drops a workspace it had", () => {
   const { ledger } = addProposals(EMPTY_LEDGER, [input('sync')], NOW, '', counter());
   const old = JSON.parse(JSON.stringify(ledger)) as { proposals: Record<string, unknown>[] };
   old.proposals.forEach((proposal) => {

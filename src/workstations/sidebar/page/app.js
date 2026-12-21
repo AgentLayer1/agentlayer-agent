@@ -175,10 +175,10 @@ const clearSearch = () => {
 const sidebarAct = sidebarActions(() => entry, runnerLive);
 const ui = {
   act: (action) => {
-    const handedOver = action.verb === 'run' && agentlayerBridge.live() && runnerLive();
-    if (handedOver) { requested[action.id] = Date.now(); }
-    sidebarAct(action);
-    if (handedOver) { render(false); }
+    if (sidebarAct(action) && action.verb === 'run') {
+      requested[action.id] = Date.now();
+      render(false);
+    }
   },
   get places() { return placesFor(entry, readLocation().host); },
   open: (id) => disclosures().has(id),

@@ -55,16 +55,11 @@ export const runnerAgentOf = (agreement: Agreement, plugin: string, pluginTools:
   };
 };
 
-/** What a run that may propose is told beside its agreement: the sessions open now. */
-export interface ProposalFeed {
-  readonly sessions: string;
-}
-
 // The card method every responsibility that feeds the proposals deck follows, kept beside the runner.
 const PROPOSALS_METHOD = readFileSync(resolve(import.meta.dir, 'proposals.md'), 'utf-8').trim();
 
 /** Whether a responsibility may feed the proposals deck: its tools include `proposal_add`. */
-export const feedsProposals = (agreement: Agreement): boolean => agreement.tools.some((tool) => /(^|__)proposal_add$/.test(tool));
+const feedsProposals = (agreement: Agreement): boolean => agreement.tools.some((tool) => /(^|__)proposal_add$/.test(tool));
 
 /** The events that raised a run since its job last ran, and how many older ones the pending slot dropped. */
 export interface RunEvents {
@@ -82,13 +77,13 @@ const eventSection = ({ events, dropped }: RunEvents): string[] => [
 
 /**
  * The whole task message one run starts from: the agreement, the instructions, the event that started it, its last
- * runs, and how to end.
+ * runs, and how to end. A run that may propose is also told the sessions open now.
  */
 export const briefOf = (
   agreement: Agreement,
   state: ResponsibilityState,
   now: Date,
-  feed?: ProposalFeed,
+  sessions?: string,
   raised?: RunEvents
 ): string => {
   const list = (items: readonly string[]): string => (items.length ? items.join(', ') : 'none');
@@ -118,7 +113,7 @@ export const briefOf = (
           PROPOSALS_METHOD,
           '',
           '### Sessions active in the last six hours',
-          feed?.sessions.trim() || 'None listed.'
+          sessions?.trim() || 'None listed.'
         ]
       : []),
     ...(raised?.events.length ? eventSection(raised) : []),

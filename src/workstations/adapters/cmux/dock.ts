@@ -49,7 +49,11 @@ export const withAgentControl = (text: string | null, agent: DockAgent): Merged 
 // A backup never replaces an earlier one, however many land in one second.
 const backupPath = (path: string, now: Date): string => {
   const base = `${path}.bak-${now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}`;
-  return [base, ...Array.from({ length: 99 }, (_, index) => `${base}-${index + 2}`)].find((candidate) => !existsSync(candidate)) ?? `${base}-${now.getTime()}`;
+  const free = (n: number): string => {
+    const candidate = n === 1 ? base : `${base}-${n}`;
+    return existsSync(candidate) ? free(n + 1) : candidate;
+  };
+  return free(1);
 };
 
 /**

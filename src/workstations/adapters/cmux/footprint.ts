@@ -28,7 +28,6 @@ const filesIn = (dir: string): string[] => {
   }
 };
 
-// The file a Dock control's page URL names; '' for one that isn't a file.
 // A page sits at its home's top, so its home is that exact folder, never a home that only contains it.
 const pageHome = (machine: Machine, url: string): string | undefined => {
   try {

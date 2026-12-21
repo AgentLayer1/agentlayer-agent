@@ -13,7 +13,7 @@ import { KINDS, kindOf } from '@/responsibilities/kinds';
 import { dayOf, jobOf, readBook, revised, updateBook, withJob, type JobBook } from '@/responsibilities/ledger';
 import { cachedRoots, loadAll } from '@/responsibilities/load';
 import { SHELL, type AgentDef, type Policy, type ResponsibilityState, type Run } from '@/responsibilities/rules';
-import { briefOf, feedsProposals, runnerAgentOf, type RunEvents } from '@/responsibilities/runner';
+import { briefOf, runnerAgentOf, type RunEvents } from '@/responsibilities/runner';
 import { loadedName, type Agreement, type Loaded } from '@/responsibilities/schema';
 import { cardsOf, withoutReplaced } from '@/responsibilities/status';
 import { summaryWrittenAt, tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
@@ -213,8 +213,7 @@ const builtInAgent = (plugin: string, def: AgentDef): Run['agent'] => ({ type: `
 
 const agreementRun = (agreement: Agreement, state: ResponsibilityState, build: BuildContext, raised: RunEvents): RunShape => {
   const agent = runnerAgentOf(agreement, build.plugin, build.pluginTools);
-  const feed = feedsProposals(agreement) ? { sessions: build.sessions } : undefined;
-  const brief = briefOf(agreement, state, build.now, feed, raised);
+  const brief = briefOf(agreement, state, build.now, build.sessions, raised);
   return {
     agent: {
       type: `${build.plugin}:${agent.agentName}`,

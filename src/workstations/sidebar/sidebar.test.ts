@@ -85,13 +85,13 @@ const pageApi = (() => {
   });
   const source = ['model.js', 'actions.js', 'items.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
   vm.runInContext(
-    `${source}\n;globalThis.api = { fileHref, messageActions, queuedLine, runStateOf, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION };`,
+    `${source}\n;globalThis.api = { fileHref, messageActions, waitsBehind, runStateOf, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION };`,
     context
   );
   return Reflect.get(context, 'api') as {
     fileHref: (path: string) => string;
     messageActions: (data: object, item: object) => { verb: string }[];
-    queuedLine: (heartbeat: object | null, jobs: object[], name: string) => string | null;
+    waitsBehind: (heartbeat: object | null, jobs: object[], name: string) => string;
     runStateOf: (heartbeat: object | null, requested: Record<string, number>, name: string, now?: number) => string | null;
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
     routeAction: (action: object, entry: object, options: object, platform: string) => { kind: string };
@@ -228,11 +228,9 @@ describe('the page’s rules', () => {
   test('says what a queued job waits behind', () => {
     const jobs = [{ name: 'scout', title: 'Scout for notes' }, { name: 'evening-wrap', title: 'Evening wrap' }, { name: 'morning-brief', title: 'Morning brief' }];
     const view = (running: string[]) => ({ waiting: ['morning-brief'], running: running.map((job) => ({ job })) });
-    expect(pageApi.queuedLine(view(['scout', 'brain']), jobs, 'morning-brief')).toBe('Queued · after the brain refresh');
-    expect(pageApi.queuedLine(view(['evening-wrap']), jobs, 'morning-brief')).toBe('Queued · after Evening wrap');
-    expect(pageApi.queuedLine(view([]), jobs, 'morning-brief')).toBe('Queued · starts on the next tick');
-    expect(pageApi.queuedLine(view(['brain']), jobs, 'evening-wrap'), 'not waiting').toBeNull();
-    expect(pageApi.queuedLine(null, jobs, 'morning-brief')).toBeNull();
+    expect(pageApi.waitsBehind(view(['scout', 'brain']), jobs, 'morning-brief')).toBe('After the brain refresh');
+    expect(pageApi.waitsBehind(view(['evening-wrap']), jobs, 'morning-brief')).toBe('After Evening wrap');
+    expect(pageApi.waitsBehind(view([]), jobs, 'morning-brief')).toBe('Starts on the next tick');
   });
 
   test('holds Run now from the press until a tick shows the run, and through its run', () => {

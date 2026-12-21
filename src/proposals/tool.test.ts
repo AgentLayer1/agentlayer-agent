@@ -15,7 +15,6 @@ const proposal = (source: string) => ({
   estimate: '5m',
   due: '',
   folder: '',
-  workspace: '',
   prompt: `Work on ${source}, then stop.`
 });
 

@@ -28,9 +28,6 @@ const REFRESH_RETRY_MS = 6 * 60 * MINUTE_MS;
 const GAP_MS = TICK_STALE_MS;
 const SETTLE_MS = 2 * MINUTE_MS;
 const UNATTACHED_MS = 5 * MINUTE_MS;
-// The runner's next pulse: a tick lands a few ms after its pulse, so a floor of a full minute falls just after the next
-// one and costs a minute.
-const NEXT_MIN_MS = MINUTE_MS - 5_000;
 const NEXT_MAX_MS = TICK_MAX_MS;
 export const BRAIN = 'brain';
 const BRAIN_TIMEOUT_MINUTES = 45;
@@ -814,7 +811,8 @@ const nextAtOf = (acc: Acc, ctx: Ctx): string => {
     state.run ? [ms(state.run.deadlineAt), ...(state.run.agentId ? [] : [ms(state.run.startedAt) + UNATTACHED_MS])] : []
   );
   const soonest = Math.min(interval, ms(acc.book.settleUntil) || Infinity, ...schedules, ...runs);
-  return new Date(Math.min(Math.max(soonest, ctx.nowMs + NEXT_MIN_MS), ctx.nowMs + NEXT_MAX_MS)).toISOString();
+  // No floor: the runner checks this only on its minute pulse, so anything due sooner is taken at the next one.
+  return new Date(Math.min(soonest, ctx.nowMs + NEXT_MAX_MS)).toISOString();
 };
 
 /**

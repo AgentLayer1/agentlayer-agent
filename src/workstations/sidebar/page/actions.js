@@ -170,18 +170,20 @@ const sidebarActions = (getEntry, runnerLive) => {
       area.select();
     }
   };
+  // Whether the click was handed to the bridge, as opposed to copied or opened here.
   return (action) => {
     const entry = getEntry();
-    if (!entry) { return; }
+    if (!entry) { return false; }
     const options = readLocation();
     const route = routeAction(action, entry, options, navigator.platform);
     if (route.bridge && agentlayerBridge.live() && runnerLive()) {
       agentlayerBridge.send({ line: route.bridge }, progress(route.kind === 'run' ? route.label : 'Folder'), () => copy(route));
-      return;
+      return true;
     }
-    if (route.kind === 'run' || route.kind === 'copy') { return copy(route); }
-    if (route.kind === 'browser') { window.open(route.href, '_blank', 'noopener'); return; }
-    if (route.kind === 'app') { location.assign(route.href); return; }
-    notify('Can’t open this link', 'Unsupported destination');
+    if (route.kind === 'run' || route.kind === 'copy') { copy(route); }
+    else if (route.kind === 'browser') { window.open(route.href, '_blank', 'noopener'); }
+    else if (route.kind === 'app') { location.assign(route.href); }
+    else { notify('Can’t open this link', 'Unsupported destination'); }
+    return false;
   };
 };

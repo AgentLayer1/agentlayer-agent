@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FOLDERS } from '@/config';
 import { log } from '@/shared/log';
+import { readTextIfExists } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
 import type { Work } from '@/work/model';
 import type { Places } from '@/workstations/contract';
@@ -12,14 +12,6 @@ import { readHomeState, sidebarEntry, type HomeState } from './entry';
 export type PlacesOf = (state: HomeState) => Record<string, Places>;
 
 const PRIVATE = 0o600;
-
-const textIn = (dir: string, file: string): string => {
-  try {
-    return readFileSync(join(dir, file), 'utf8');
-  } catch {
-    return '';
-  }
-};
 
 /** Writes this home's feed when its data changed: data.json, data.js, then rev.js, which names the data the page may load. */
 export const writeSidebarFeed = (
@@ -37,7 +29,7 @@ export const writeSidebarFeed = (
     'rev.js': `agentPanel.rev(${JSON.stringify(rev)});\n`
   };
   // Skipped only when every file is this data's: two redraws in two processes can interleave and leave them mixed.
-  if (Object.entries(files).every(([file, text]) => textIn(dir, file) === text)) {
+  if (Object.entries(files).every(([file, text]) => readTextIfExists(join(dir, file)) === text)) {
     return 'unchanged';
   }
   Object.entries(files).forEach(([file, text]) => writeFileAtomic(join(dir, file), text, PRIVATE));

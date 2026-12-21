@@ -45,12 +45,14 @@ describe('commands and scratch', () => {
 
 describe('a feeder of the proposals deck', () => {
   test('gets the card method and the open sessions in its brief; any other job gets neither', () => {
-    const feed = { sessions: 'a1b2 · 20m · main · the tax reply' };
-    const feeder = briefOf(agreementOf('tasks', { tools: ['proposal_add', 'task_query'] }), EMPTY_STATE, NOW, feed);
+    const sessions = 'a1b2 · 20m · main · the tax reply';
+    const feeder = briefOf(agreementOf('tasks', { tools: ['proposal_add', 'task_query'] }), EMPTY_STATE, NOW, sessions);
     expect(feeder).toContain('## Proposing sessions');
     expect(feeder).toContain('a1b2 · 20m · main · the tax reply');
     expect(feeder).not.toContain('workspace');
-    expect(briefOf(agreementOf('pr-replies', { tools: ['github_sweep'] }), EMPTY_STATE, NOW, feed)).not.toContain('## Proposing sessions');
+    const other = briefOf(agreementOf('pr-replies', { tools: ['github_sweep'] }), EMPTY_STATE, NOW, sessions);
+    expect(other).not.toContain('## Proposing sessions');
+    expect(other).not.toContain('the tax reply');
   });
 });
 

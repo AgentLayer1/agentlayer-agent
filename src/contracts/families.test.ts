@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { ALERT_NAMES } from '@/responsibilities/alerts';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
+import { ALERT_ADAPTERS } from '@/workstations/registry';
 
 // An adapter family is a folder with `adapters/` in it: `contract.ts` says what an adapter is, `registry.ts` lists them,
 // and nothing else reaches an adapter but the registry, the adapters themselves and tests.
@@ -75,4 +77,8 @@ test.each(FAMILIES)("only %s's registry and its adapters import an adapter", (fa
     [...new Set(importsOf(file).filter((target) => target.startsWith(adapters)))].map((target) => `${file} -> ${target}`)
   );
   expect(reaching).toEqual([...(BEFORE_THE_CONTRACT[family] ?? [])]);
+});
+
+test('every alert name a job may use has a workstation that sends it', () => {
+  expect(ALERT_ADAPTERS.map((adapter) => adapter.name).toSorted()).toEqual([...ALERT_NAMES].toSorted());
 });
