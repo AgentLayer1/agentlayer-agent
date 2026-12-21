@@ -6,7 +6,7 @@ import { DAY_MS } from '@/shared/date';
 import { extractTitleTag } from '@/shared/html-to-markdown';
 import { readTextIfExists } from '@/shared/text';
 
-// Keeps the sidebar file every home shares small.
+// Keeps the home's sidebar data small.
 export const RECENT_LIMIT = 40;
 
 const WINDOW_MS = 30 * DAY_MS;
