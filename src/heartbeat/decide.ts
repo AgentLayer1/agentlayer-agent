@@ -28,7 +28,9 @@ const REFRESH_RETRY_MS = 6 * 60 * MINUTE_MS;
 const GAP_MS = TICK_STALE_MS;
 const SETTLE_MS = 2 * MINUTE_MS;
 const UNATTACHED_MS = 5 * MINUTE_MS;
-const NEXT_MIN_MS = MINUTE_MS;
+// The runner's next pulse: a tick lands a few ms after its pulse, so a floor of a full minute falls just after the next
+// one and costs a minute.
+const NEXT_MIN_MS = MINUTE_MS - 5_000;
 const NEXT_MAX_MS = TICK_MAX_MS;
 export const BRAIN = 'brain';
 const BRAIN_TIMEOUT_MINUTES = 45;

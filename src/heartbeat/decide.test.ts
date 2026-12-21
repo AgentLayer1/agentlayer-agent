@@ -619,12 +619,13 @@ describe('events', () => {
     expect(decision.effects).toContainEqual({ kind: 'consume', files: ['/inbox/x-1.json'] });
   });
 
-  test('the next tick is asked for within five minutes, never sooner than one', () => {
+  test('the next tick is asked for within five minutes, and never later than the next pulse when something is due', () => {
     const nextAt = Date.parse(decide(input({ agreements: [] })).answer.nextAt);
     expect(nextAt).toBe(NOW.getTime() + 5 * 60_000);
-    expect(Date.parse(decide(input({ agreements: [JOB], runner: null, seen: undefined })).answer.nextAt)).toBe(
-      NOW.getTime() + 60_000
-    );
+    const soon = Date.parse(decide(input({ agreements: [JOB], runner: null, seen: undefined })).answer.nextAt);
+    // A pulse a minute after this tick's, which can fire a few ms before this tick's minute is up, still ticks.
+    expect(soon).toBeGreaterThan(NOW.getTime());
+    expect(soon).toBeLessThanOrEqual(NOW.getTime() + 60_000 - 1_000);
   });
 });
 
