@@ -110,8 +110,25 @@ describe('1.6.0 migration', () => {
     write(settings, { actions: { manager: { command: RETIRED } } });
     mkdirSync(dock, { recursive: true });
     const report = run(agent('Ada'));
-    expect(report).toMatchObject({ ok: false, exit: 1, dock: 'failed', managerButton: 'switched', managerSidebar: 'downloaded', nativeSidebar: 'deleted' });
+    expect(report).toMatchObject({ ok: false, exit: 1, dock: 'failed', managerButton: 'switched', managerSidebar: 'downloaded', nativeSidebar: 'kept' });
     expect(report.errors[0]).toStartWith('dock:');
     expect(report.next).toContain('The toolbar’s Sessions button now opens the cmux Manager. Reload cmux’s settings from a cmux tab: cmux reload-config');
+  });
+
+  test('a Dock config it can’t read fails the run, and keeps what a run after the fix needs', () => {
+    const { agent, page, dock, settings, native, run } = machine();
+    const [ada, nova] = [agent('Ada'), agent('Nova')];
+    write(native, '/* agentlayer sidebar */');
+    write(settings, { actions: { manager: { command: RETIRED } } });
+    write(dock, '{ "controls": // mine\n }');
+    const failed = run(ada);
+    expect(failed).toMatchObject({ ok: false, exit: 1, dock: 'unreadable', managerButton: 'switched', nativeSidebar: 'kept' });
+    expect(failed.errors[0]).toStartWith('dock:');
+    expect(existsSync(native)).toBe(true);
+
+    write(dock, { controls: [] });
+    expect(run(ada), 'run again once fixed').toMatchObject({ ok: true, dock: 'written', nativeSidebar: 'deleted' });
+    expect(run(nova)).toMatchObject({ ok: true, dock: 'written' });
+    expect(controls(dock)).toEqual([control('agentlayer-ada', 'Ada', page(ada)), control('agentlayer-nova', 'Nova', page(nova))]);
   });
 });

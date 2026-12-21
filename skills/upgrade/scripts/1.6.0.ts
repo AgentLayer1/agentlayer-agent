@@ -10,8 +10,10 @@
  *    after a backup of `cmux.json`.
  * 3. When that button opens the cmux Manager and its file is missing, it is downloaded into `~/.config/cmux/sidebars/`;
  *    a failure reports the `curl` to run instead.
- * 4. The native sidebar's file, which nothing updates any more, is deleted.
+ * 4. The native sidebar's file, which nothing updates any more, is deleted once this agent's control is in the Dock
+ *    config. Until then it is kept: it is what tells a run after a fix that this Mac used the sidebar.
  *
+ * A Dock config that can't be read fails the run, so the upgrade stops and is run again once the file is fixed.
  * Each step runs on its own: one that fails is reported and the others still run. Every step is idempotent and safe to
  * run from each home in turn. Run by the upgrade skill via `run_upgrade`, outside the sandbox, which can't write
  * `~/.config/cmux/`. `AGENT_UPGRADE_OPTIONS` may carry `managerUrl`. Contract: prints a single-line JSON report as its
@@ -48,7 +50,7 @@ interface Report {
   dock: Step<'written' | 'present' | 'unreadable' | 'unused'>;
   managerButton: Step<'switched' | 'kept' | 'none' | 'unreadable'>;
   managerSidebar: Step<'downloaded' | 'present' | 'failed' | 'unused'>;
-  nativeSidebar: Step<'deleted' | 'none'>;
+  nativeSidebar: Step<'deleted' | 'kept' | 'none'>;
   errors: string[];
   next: string[];
 }
@@ -127,9 +129,12 @@ const managerSidebar = async (): Promise<Report['managerSidebar']> => {
   }
 };
 
-const nativeSidebar = (): Report['nativeSidebar'] => {
+const nativeSidebar = (docked: Report['dock']): Report['nativeSidebar'] => {
   if (!existsSync(NATIVE_SIDEBAR)) {
     return 'none';
+  }
+  if (docked !== 'written' && docked !== 'present') {
+    return 'kept';
   }
   rmSync(NATIVE_SIDEBAR);
   return 'deleted';
@@ -145,18 +150,21 @@ const main = async (): Promise<void> => {
       return FAILED;
     }
   };
+  const docked = await attempt('dock', dock);
+  if (docked === 'unreadable') {
+    errors.push('dock: ~/.config/cmux/dock.json isn’t a Dock config cmux reads, so it was left as it was; fix it, then run the upgrade again');
+  }
   const report: Omit<Report, 'ok' | 'errors' | 'next'> = {
     version: VERSION,
-    dock: await attempt('dock', dock),
+    dock: docked,
     managerButton: await attempt('managerButton', managerButton),
     managerSidebar: await attempt('managerSidebar', managerSidebar),
-    nativeSidebar: await attempt('nativeSidebar', nativeSidebar)
+    nativeSidebar: await attempt('nativeSidebar', () => nativeSidebar(docked))
   };
   const next = [
     ...(report.dock === 'written'
       ? [`Open this agent's sidebar as a Dock tab: in a cmux terminal, run bun "${PLUGIN_SOURCE_ROOT}/src/cli.ts" workstations sidebar install --home="${HOME}"`]
       : []),
-    ...(report.dock === 'unreadable' ? ['~/.config/cmux/dock.json isn’t a Dock config cmux reads, so it was left as it was.'] : []),
     ...(report.managerButton === 'switched' ? ['The toolbar’s Sessions button now opens the cmux Manager. Reload cmux’s settings from a cmux tab: cmux reload-config'] : []),
     ...(report.managerButton === 'unreadable' ? ['~/.config/cmux/cmux.json isn’t valid JSON, so its Sessions button was left as it was.'] : []),
     ...(report.managerSidebar === 'failed'
