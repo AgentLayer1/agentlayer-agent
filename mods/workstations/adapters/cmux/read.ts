@@ -26,6 +26,26 @@ export const browsersIn = (tree: unknown): { ref: string; url: string }[] =>
 export const pageSurface = (tree: unknown, page: string): string | null =>
   browsersIn(tree).find((browser) => samePage(browser.url, page))?.ref ?? null;
 
+// The window the operator is in, or every window when the tree names none.
+const activeWindowTree = (tree: unknown): { windows: Record<string, unknown>[] } => {
+  const active = textOf(fieldsOf(fieldsOf(tree).active).window_ref);
+  return { windows: listOf(tree, 'windows').filter((window) => !active || textOf(window.ref) === active) };
+};
+
+/**
+ * Every tab in the Dock of the window the operator is in. cmux gives every tab it makes a new ref (the tree carries no
+ * id), and a tab's `url` is empty until its page has loaded.
+ */
+export const dockTabs = (tree: unknown): { ref: string; title: string; url: string }[] =>
+  listOf(activeWindowTree(tree), 'windows')
+    .flatMap((window) => listOf(window, 'workspaces'))
+    .flatMap((workspace) => listOf(workspace, 'panes'))
+    .flatMap((pane) => listOf(pane, 'surfaces'))
+    .flatMap((surface) => {
+      const ref = textOf(surface.ref);
+      return ref && surface.dock_scope !== undefined ? [{ ref, title: textOf(surface.title) ?? '', url: textOf(surface.url) ?? '' }] : [];
+    });
+
 /** Whether a Dock config control is a browser that opens `page`. */
 export const opensPage = (control: unknown, page: string): boolean => {
   const { type, url } = fieldsOf(control);

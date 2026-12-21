@@ -1,10 +1,12 @@
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, renameSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isRecord } from '@/shared/json-block';
 import { slugify } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
 import { parseJson } from '../../../../mods/heartbeat/contract';
-import { dockConfigPath, dockOpens, opensPage, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
+import { dockConfigPath, dockOpens, dockTabs, opensPage, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
+import { samePage } from '../../../../mods/workstations/page';
+import { callCmux, cmuxJson, type CmuxCall } from './app';
 
 interface DockAgent {
   name: string;
@@ -83,3 +85,63 @@ export const dockHasPage = (page: string, path: string = dockConfigPath(homedir(
 
 /** Whether the Dock config opens any agent's page, which is the Mac using the sidebar there. */
 export const dockHasSidebar = (path: string = dockConfigPath(homedir())): boolean => sidebarControls(readDock(path)).length > 0;
+
+// Where the config waits while the Dock reloads; a run cut short leaves it here, and the next one puts it back.
+const ASIDE = '.agentlayer-reload';
+// How long cmux takes to look at the config after the Dock is shown, which it does off the main thread.
+const SETTLE_MS = 1_000;
+const TREE = ['--json', 'tree', '--all'];
+
+/** What reopening reaches cmux and waits with; tests swap them. */
+export interface DockReach {
+  call: (args: string[]) => CmuxCall;
+  wait: (ms: number) => void;
+  path: string;
+}
+
+const reach = (): DockReach => ({ call: callCmux, wait: (ms) => Bun.sleepSync(ms), path: dockConfigPath(homedir()) });
+
+/** Puts back a Dock config a reload cut short left aside, so cmux is never left without one. */
+export const restoreDockConfig = (path: string = dockConfigPath(homedir())): void => {
+  const aside = `${path}${ASIDE}`;
+  if (existsSync(aside) && !existsSync(path)) {
+    renameSync(aside, path);
+  }
+};
+
+/**
+ * Shows this agent's tab in the Dock of the cmux window this runs in. When the tab isn't there, the window's Dock is
+ * rebuilt from the config, which brings back every agent's tab, stacked. cmux 0.65 has no command that reloads a Dock,
+ * but rebuilds the one it shows when its config has appeared or gone since it last loaded one: so the config steps
+ * aside while the Dock is shown, and comes back while it is shown again. cmux lands the rebuild only once the command
+ * that asked has exited (measured on 0.65.2: no change while it ran, the new tabs right after), so this returns
+ * `reopening` and the next run finds the tab.
+ */
+export const openInDock = (agent: DockAgent, { call, wait, path }: DockReach = reach()): 'already' | 'reopening' | 'outside' => {
+  // Only the whole tree lists the Dock; dockTabs keeps to the window the operator is in.
+  const tree = cmuxJson(TREE, call);
+  if (tree === null) {
+    return 'outside';
+  }
+  // The title too, since a tab's url stays empty until its page has loaded.
+  const shown = (now: unknown): boolean => dockTabs(now).some((tab) => samePage(tab.url, agent.page) || tab.title === agent.name);
+  if (shown(tree)) {
+    call(['right-sidebar', 'set', 'dock']);
+    return 'already';
+  }
+  const showDockAgain = (): void => {
+    call(['right-sidebar', 'set', 'files']);
+    wait(SETTLE_MS);
+    call(['right-sidebar', 'set', 'dock']);
+    wait(SETTLE_MS);
+  };
+  const aside = `${path}${ASIDE}`;
+  renameSync(path, aside);
+  try {
+    showDockAgain();
+  } finally {
+    renameSync(aside, path);
+  }
+  showDockAgain();
+  return 'reopening';
+};

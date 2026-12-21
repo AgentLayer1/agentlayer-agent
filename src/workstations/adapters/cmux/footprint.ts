@@ -42,8 +42,8 @@ const dock = (machine: Machine): FootprintItem[] => {
         id: `cmux-dock-control:${control.id}`,
         group: GROUPS.SHARED,
         area: 'cmux',
-        title: `${control.title}’s sidebar in new windows’ Dock`,
-        why: 'Installing the sidebar added a control so every new cmux window opens this agent’s page as a Dock tab.',
+        title: `${control.title}’s tab in cmux’s Dock`,
+        why: 'Installing the sidebar added a control that opens this agent’s page as a Dock tab.',
         path,
         removal: {
           kind: 'edit',

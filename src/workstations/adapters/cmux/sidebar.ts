@@ -1,11 +1,17 @@
 import { activeWorkspace } from '../../../../mods/workstations/adapters/cmux/read';
 import { pageUrl } from '../../../../mods/workstations/page';
 import type { WorkstationSidebar } from '@/workstations/contract';
-import { callCmux, cmuxJson, cmuxTooOld, cmuxVersion, MIN_CMUX } from './app';
-import { dockHasPage, dockHasSidebar, writeDockControl } from './dock';
+import { cmuxJson, cmuxTooOld, cmuxVersion, MIN_CMUX } from './app';
+import { dockHasPage, dockHasSidebar, openInDock, restoreDockConfig, writeDockControl } from './dock';
+
+const OPENED = {
+  already: 'is in the Dock.',
+  reopening:
+    'is coming back in the Dock, with every other agent’s, in a moment: the Dock is rebuilt from its config, so its tabs come back stacked; drag one onto another’s tab bar to make tabs.'
+} as const;
 
 // Each agent's page is a Dock tab of its own, opened from the Dock config without an address bar; switching agents is
-// choosing its tab. cmux keeps a closed tab closed, and only the Dock's own Reload Dock brings tabs back from the config.
+// choosing its tab. Running this again is always safe, and it is how a closed tab comes back.
 const install = (home: string, agentName: string): { ok: boolean; line: string } => {
   const version = cmuxVersion();
   if (!version || cmuxTooOld(version)) {
@@ -16,14 +22,16 @@ const install = (home: string, agentName: string): { ok: boolean; line: string }
         : 'cmux isn’t installed in /Applications. Get it from https://cmux.com, then run this again.'
     };
   }
-  const written = writeDockControl({ name: agentName, page: pageUrl(home) });
-  if (written === 'unreadable') {
+  restoreDockConfig();
+  const agent = { name: agentName, page: pageUrl(home) };
+  if (writeDockControl(agent) === 'unreadable') {
     return { ok: false, line: '~/.config/cmux/dock.json isn’t a Dock config cmux reads, so it was left as it was. Fix it, then run this again.' };
   }
-  // Shows the Dock when this runs inside cmux; outside it there's nothing to show.
-  callCmux(['right-sidebar', 'set', 'dock']);
-  const said = written === 'written' ? `${agentName}’s tab is in cmux’s Dock config (backed up first).` : `${agentName}’s tab is in cmux’s Dock config already.`;
-  return { ok: true, line: `${said} To open it in a window that’s open now, or bring it back after closing it, choose Reload Dock in the Dock; new windows open it on their own.` };
+  const opened = openInDock(agent);
+  if (opened === 'outside') {
+    return { ok: false, line: `${agentName}’s tab is in cmux’s Dock config. Run this again from a terminal inside cmux to open it.` };
+  }
+  return { ok: true, line: `${agentName}’s tab ${OPENED[opened]}` };
 };
 
 export const cmuxSidebar: WorkstationSidebar = {

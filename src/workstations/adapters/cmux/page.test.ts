@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { pathToFileURL } from 'node:url';
-import { activeWorkspace, browsersIn, pageSurface,sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
+import { activeWorkspace, browsersIn, dockTabs, pageSurface, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
 import { pageUrl, parseTake, samePage } from '../../../../mods/workstations/page';
 
 const ADA = '/Users/ada/Agents/Ada';
@@ -10,6 +10,7 @@ const TREE = {
   active: { workspace_id: '11111111-1111-1111-1111-111111111111', workspace_ref: 'workspace:2', window_ref: 'window:1' },
   windows: [
     {
+      ref: 'window:1',
       workspaces: [
         { panes: [{ surfaces: [surface('terminal', null, 'surface:1'), surface('browser', `${PAGE}x`, 'surface:2')] }] },
         { panes: [{ surfaces: [surface('browser', `${PAGE}?host=cmux#jobs`, 'surface:3', true)] }] }
@@ -30,6 +31,11 @@ test('finds the home’s page in any pane by its address, whatever follows it', 
   expect(pageSurface(TREE, pageUrl('/Users/ada/Agents/Nova'))).toBeNull();
   expect(pageSurface(null, PAGE)).toBeNull();
   expect(browsersIn(TREE).map(({ ref }) => ref)).toEqual(['surface:2', 'surface:3']);
+  const docked = (window: string, ref: string) => ({ ref: window, workspaces: [{ panes: [{ surfaces: [{ ...surface('browser', '', ref, true), title: 'Ada' }] }] }] });
+  expect(dockTabs({ active: { window_ref: 'window:2' }, windows: [docked('window:1', 'surface:5'), docked('window:2', 'surface:6')] }), "this window's Dock only, a tab still loading included").toEqual([
+    { ref: 'surface:6', title: 'Ada', url: '' }
+  ]);
+  expect(dockTabs(TREE).map((tab) => tab.ref), 'the Dock tab, not the pane tabs').toEqual(['surface:3']);
   expect(activeWorkspace(TREE)).toBe('11111111-1111-1111-1111-111111111111');
   expect(activeWorkspace({})).toBeNull();
 });

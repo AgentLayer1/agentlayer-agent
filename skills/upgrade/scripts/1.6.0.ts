@@ -139,7 +139,7 @@ const main = async (): Promise<void> => {
   };
   const next = [
     ...(report.dock === 'written'
-      ? ['New cmux windows open this agent’s tab; in a window that’s open now, choose Reload Dock in the Dock to open every agent’s tab.']
+      ? ['To open this agent’s tab in the Dock, run `workstations sidebar install` in a cmux terminal of this home.']
       : []),
     ...(report.dock === 'unreadable' ? ['~/.config/cmux/dock.json isn’t a Dock config cmux reads, so it was left as it was.'] : []),
     ...(report.managerButton === 'switched' ? ['Reload cmux’s settings from a cmux tab: cmux reload-config'] : []),

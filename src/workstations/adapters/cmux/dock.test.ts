@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { dockControl, dockHasPage, withAgentControl, writeDockControl } from './dock';
+import type { CmuxCall } from './app';
+import { dockControl, dockHasPage, openInDock, restoreDockConfig, withAgentControl, writeDockControl } from './dock';
 
 const ADA = { name: 'Ada', page: 'file:///Users/ada/Agents/Ada/dashboard.sidebar.html' };
 const NOVA = { name: 'Nova', page: 'file:///Users/ada/Agents/Nova/dashboard.sidebar.html' };
@@ -57,6 +58,80 @@ test('writes the Dock config, backing up the one there first, and leaves it alon
     expect(dockHasPage(ADA.page, path)).toBe(true);
     expect(dockHasPage(NOVA.page, path)).toBe(false);
     expect(dockHasPage(ADA.page, join(dir, 'missing.json'))).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// cmux as far as reopening meets it: a Dock rebuilds from the config when shown after the config went away and came back.
+const fakeCmux = (path: string, docked: boolean, { inside = true, loading = false } = {}) => {
+  const state = { docked, sawMissing: false, rebuilt: false };
+  const calls: string[][] = [];
+  // As cmux 0.65.2's tree lists a tab: no id, a ref new for every tab it makes, and no url while its page loads.
+  const tab = (ref: string, url: string, title: string) => ({ type: 'browser', ref, url, title, dock_scope: 'global' });
+  const page = `${ADA.page}#host=cmux`;
+  const nova = () => tab(state.rebuilt ? 'surface:104' : 'surface:101', `${NOVA.page}#host=cmux`, 'Nova');
+  const ada = () => (state.docked ? [tab(state.rebuilt ? 'surface:105' : 'surface:102', loading ? '' : page, 'Ada')] : []);
+  const window = (ref: string, surfaces: unknown[]) => ({ ref, workspaces: [{ panes: [{ surfaces }] }] });
+  // The window the operator is in, and another whose Dock always has the tab, which mustn't count.
+  const tree = () =>
+    JSON.stringify({ active: { window_ref: 'window:1' }, windows: [window('window:1', [nova(), ...ada()]), window('window:2', [tab('surface:109', page, 'Ada')])] });
+  const call = (args: string[]): CmuxCall => {
+    calls.push(args);
+    if (!inside) {
+      return { ok: false, output: 'no socket' };
+    }
+    if (args.join(' ') === '--json tree --all') {
+      return { ok: true, output: tree() };
+    }
+    if (args[0] === '--json') {
+      return { ok: true, output: '{}' };
+    }
+    if (args.join(' ') === 'right-sidebar set dock') {
+      state.sawMissing ||= !existsSync(path);
+      state.rebuilt ||= state.sawMissing && existsSync(path);
+      state.docked ||= state.rebuilt;
+    }
+    return { ok: true, output: '' };
+  };
+  return { calls, reach: { call, wait: () => undefined, path } };
+};
+
+test("brings this agent's tab back by rebuilding the Dock from its config, and leaves a tab that's there alone", () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'dock-open-'));
+  const path = join(dir, 'dock.json');
+  try {
+    writeFileSync(path, JSON.stringify({ controls: [dockControl('agentlayer-ada', ADA)] }));
+    const closed = fakeCmux(path, false);
+    expect(openInDock(ADA, closed.reach)).toBe('reopening');
+    expect(readdirSync(dir), 'the config is back where it was').toEqual(['dock.json']);
+    expect(closed.calls.filter((args) => args[0] === 'right-sidebar').map((args) => args.at(-1))).toEqual(['files', 'dock', 'files', 'dock']);
+    expect(openInDock(ADA, closed.reach), 'the next run finds the rebuilt tab').toBe('already');
+
+    const open = fakeCmux(path, true);
+    expect(openInDock(ADA, open.reach)).toBe('already');
+    expect(open.calls, 'nothing is rebuilt').toEqual([['--json', 'tree', '--all'], ['right-sidebar', 'set', 'dock']]);
+    const loading = fakeCmux(path, true, { loading: true });
+    expect(openInDock(ADA, loading.reach), 'known by its name while its page loads').toBe('already');
+    expect(loading.calls).toHaveLength(2);
+
+    expect(openInDock(ADA, fakeCmux(path, false, { inside: false }).reach), 'outside cmux').toBe('outside');
+    expect(readdirSync(dir)).toEqual(['dock.json']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a config a run cut short left aside is put back', () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'dock-open-'));
+  const path = join(dir, 'dock.json');
+  try {
+    writeFileSync(`${path}.agentlayer-reload`, '{"controls":[]}');
+    restoreDockConfig(path);
+    expect(readdirSync(dir)).toEqual(['dock.json']);
+    expect(readFileSync(path, 'utf8')).toBe('{"controls":[]}');
+    restoreDockConfig(path);
+    expect(readdirSync(dir), 'nothing to restore: nothing changes').toEqual(['dock.json']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

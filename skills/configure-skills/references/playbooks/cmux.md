@@ -27,14 +27,14 @@ mkdir -p ~/.config/cmux/sidebars && curl -fsSL https://raw.githubusercontent.com
 bun "<plugin root>/src/cli.ts" workstations sidebar install --home="<HOME_DIR>"
 ```
 
-It checks the cmux version, writes this home's page, gives the agent its own control in `~/.config/cmux/dock.json` (backed up first), and shows the Dock. Each other agent home on the Mac gets its own control with the same line, run with its own `--home`. New windows open every agent's tab, titled with its name and without an address bar. In a window that's already open, the operator chooses **Reload Dock** in the Dock, which also brings back a tab they closed: cmux has no command for it, and a tab its command line opens always shows an address bar. For the buttons to act, the agent's heartbeat runs in a cmux tab (`/heartbeat`).
+It checks the cmux version, writes this home's page, gives the agent its own control in `~/.config/cmux/dock.json` (backed up first), and opens its tab in this window's Dock, titled with its name and without an address bar. Each other agent home on the Mac gets its own tab with the same line, run with its own `--home`. Running it again is always safe, and it is how a closed tab comes back: when the agent's tab isn't in the Dock, it rebuilds the Dock from the config, which brings back every agent's tab, stacked (drag one onto another's tab bar to make tabs). "Run this again from a terminal inside cmux" means it ran outside cmux. For the buttons to act, the agent's heartbeat runs in a cmux tab (`/heartbeat`).
 
 **(4) Summary:**
 
 ```
 ✅ cmux pack activated.
 
-Sidebar:           a Dock tab for this agent (dashboard.sidebar.html; new windows via ~/.config/cmux/dock.json)
+Sidebar:           a Dock tab for this agent (dashboard.sidebar.html, from ~/.config/cmux/dock.json)
 Buttons:           act while the heartbeat runs in a cmux tab; otherwise they copy
 Tool permissions:  none
 Keys:              none
@@ -42,4 +42,4 @@ Keys:              none
 
 ## Remove
 
-- Close this agent's tab in the Dock, and remove its control (the `agentlayer-<name>` entry whose `url` is this home's page) from `~/.config/cmux/dock.json` so new windows don't open it; other agents' controls stay. A Mac set up before the Dock sidebar may still have the older native sidebar's file, `~/.config/cmux/sidebars/agentlayer.js`, which nothing updates now: the operator deletes it in their own terminal (the sandbox can't write `~/.config/cmux/`).
+- Close this agent's tab in the Dock, and remove its control (the `agentlayer-<name>` entry whose `url` is this home's page) from `~/.config/cmux/dock.json` so a rebuilt Dock doesn't bring it back; other agents' controls stay. A Mac set up before the Dock sidebar may still have the older native sidebar's file, `~/.config/cmux/sidebars/agentlayer.js`, which nothing updates now: the operator deletes it in their own terminal (the sandbox can't write `~/.config/cmux/`).
