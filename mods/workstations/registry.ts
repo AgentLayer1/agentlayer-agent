@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code';
 
 import { cmuxStartBridge, cmuxStopBridge } from './adapters/cmux/bridge';
-import { CMUX, cmuxLocate, cmuxSidebarShown } from './adapters/cmux/workstation';
+import { CMUX, cmuxClearRunnerTab, cmuxLocate, cmuxNameRunnerTab, cmuxSidebarShown } from './adapters/cmux/workstation';
 import type { ModWorkstation, WorkstationPlace } from './contract';
 
 // Each function names every adapter's own, since the engine follows `$` only into a function it can name. A new
@@ -31,3 +31,13 @@ export function startBridges($: EngineInterface): void {
 export const stopBridges = (): void => {
   cmuxStopBridge();
 };
+
+/** Marks the runner's tab as one a session list leaves out, in the workstation it is inside. */
+export async function nameRunnerTab($: EngineInterface): Promise<void> {
+  await cmuxNameRunnerTab($);
+}
+
+/** Gives a tab that stopped being the runner its own title back. */
+export async function clearRunnerTab($: EngineInterface): Promise<void> {
+  await cmuxClearRunnerTab($);
+}

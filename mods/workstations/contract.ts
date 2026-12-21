@@ -10,7 +10,8 @@ export interface WorkstationPlace {
  * session is in is read from its environment, never assumed.
  *
  * Its behaviour is functions its adapter folder exports, prefixed with its name, which `registry.ts` calls by name:
- * `<name>Locate($)` (where this session runs in it, or undefined), and, where it shows the sidebar, `<name>SidebarShown($, home)`, `<name>StartBridge($)` and
+ * `<name>Locate($)` (where this session runs in it, or undefined), `<name>NameRunnerTab($)` and
+ * `<name>ClearRunnerTab($)` (the runner's tab marked for session lists to leave out, and back), and, where it shows the sidebar, `<name>SidebarShown($, home)`, `<name>StartBridge($)` and
  * `<name>StopBridge()`. The engine follows `$` only into a function it can name, so they are never reached through
  * this object.
  */

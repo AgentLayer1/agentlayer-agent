@@ -178,6 +178,9 @@ export const PAGE_DOC = 'doc-1';
 const fakeCmux = async (host: FakeMachine, args: string[], clock: MockClock): Promise<{ value: ProcessRunResult }> => {
   host.cmuxCalls.push(args);
   const { page } = host;
+  if (args[0] === 'tab-action') {
+    return ran(0, 'OK');
+  }
   if (args[0] === '--json') {
     const surfaces = page ? [{ type: 'browser', ref: 'surface:9', url: PAGE_URL }] : [];
     return ran(0, JSON.stringify({ windows: [{ workspaces: [{ panes: [{ surfaces }] }] }] }));
@@ -336,7 +339,7 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   on('env.get', (_$, e) => ({ value: e.name in host.env ? host.env[e.name] : USER_HOME }));
   on('settings.read', () => ({ value: { permissions: { additionalDirectories: [CODE, '~/granted'] } } }));
   on('process.run', async (_$, e) => {
-    if (e.argv[0] === CMUX_BIN && (e.argv[1] === 'browser' || e.argv[1] === '--json')) {
+    if (e.argv[0] === CMUX_BIN && (e.argv[1] === 'browser' || e.argv[1] === '--json' || e.argv[1] === 'tab-action')) {
       return fakeCmux(host, e.argv.slice(1), clock);
     }
     host.argv.push([...e.argv]);

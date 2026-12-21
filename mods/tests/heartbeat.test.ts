@@ -351,6 +351,17 @@ describe('messages', () => {
 });
 
 describe('the runner', () => {
+  test('names its cmux tab for session lists to leave out, and gives it its own title back on /heartbeat off', async ($, on) => {
+    const { host } = await runner($, on);
+    const tabActions = () => host.cmuxCalls.filter((args) => args[0] === 'tab-action');
+    expect(tabActions()).toHaveLength(1);
+    expect(tabActions()[0]).toContain('rename');
+    expect(tabActions()[0]?.at(-1)).toBe('Heartbeat #background');
+    await run($, 'heartbeat', 'off');
+    await host.clock.settle();
+    expect(tabActions().map((args) => args[args.indexOf('--action') + 1])).toEqual(['rename', 'clear-name']);
+  });
+
   test('/heartbeat takes the free lock, spawns the run its first tick hands it, and in the runner prints its status', async ($, on) => {
     const { host, said } = await runner($, on);
     expect(said).toStartWith("🏠 **This tab is Ada's home now.**");
@@ -1381,7 +1392,8 @@ describe("the runner's bridge to the sidebar page", () => {
     const host = fakeHost(on, machine());
     await start($, host);
     await host.clock.advance(MINUTE);
-    const looks = host.cmuxCalls;
+    const looks = host.cmuxCalls.filter((args) => args[0] !== 'tab-action');
+    expect(host.cmuxCalls.filter((args) => args[0] === 'tab-action'), 'beside naming its tab once').toHaveLength(1);
     expect(looks.every((args) => args[0] === '--json' && args[1] === 'tree'), 'every call is a look for the page').toBe(true);
     expect(looks.length).toBeGreaterThanOrEqual(6);
     expect(looks.length).toBeLessThanOrEqual(8);
