@@ -127,6 +127,17 @@ The threat: a context that holds private data, untrusted page text and a way out
 - **Check where a request lands, not what was asked for:** a public page can redirect to localhost.
 - **Still open:** DNS rebinding between `web_read`'s own lookup and the browser's, and the engineer skill's PR and sweep pages, which carry no CSP (they are code-built from structured data).
 
+## Video engines
+
+The media skill's make playbook routes a kind of video to the first ready engine that serves it (`route` in `src/video/registry.ts`), and the built-in film (`src/video/film.ts`) takes every kind no adapter is set up for. An engine runs from the MCP server, outside the shell sandbox, and a third-party one is fetched at run time at a pinned version, never added to `package.json`.
+
+**Adding a video engine** is an adapter, `src/video/adapters/<name>.ts`, exporting a `VideoEngine` (`src/video/contract.ts`), and a line in `ADAPTERS` (`src/video/registry.ts`), whose order is routing's preference.
+
+- `kinds` are what routing sends it; `parts` are what it needs on this machine, read live. The Video pack shows them as optional, so the pack stays ready on the film alone.
+- `steps` are the only ones `video_step` lets through. Its posting, sharing, account and paid commands stay out of `run` entirely, so no tool can reach them.
+- `docs`, when the engine publishes instructions for agents, is how the skill reads them; the playbook never copies them.
+- A new engine gets a playbook in `skills/media/references/playbooks/`, routed from `make.md`, holding only what its own docs don't: the brief, the house rules and the review bar.
+
 ## Hosts
 
 The home is the agent's identity and the host is replaceable. One harness-neutral `AGENTS.md`, plus a thin bridge per host, keeps the same home working on every host. A model is a setting inside a host, so a new model costs a settings file and an eval, and a new host costs an adapter (`src/hosts/`). Native packages go to the frontier labs' own harnesses, since each lab tunes its harness to its own model. Open-weight models run through Claude Code behind `ANTHROPIC_BASE_URL`, which Anthropic calls unsupported: fine for evals, weak as a promise to customers. OpenCode is out, because its in-process plugin API already broke once. Without it every host is a shell-hook host. The long tail of editors loads Agent Plugins, which carries skills and MCP servers only, with no context, capture or guard.
