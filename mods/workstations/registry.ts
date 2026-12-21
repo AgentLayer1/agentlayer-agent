@@ -32,7 +32,7 @@ export const stopBridges = (): void => {
   cmuxStopBridge();
 };
 
-/** Marks the runner's tab as one a session list leaves out while it is the runner, and gives it its title back after. */
-export async function markRunnerTab($: EngineInterface, runner: boolean): Promise<void> {
-  await cmuxMarkRunnerTab($, runner);
+/** Titles the runner's tab with `label`, marked for session lists to leave out, and gives it its title back without one. */
+export async function markRunnerTab($: EngineInterface, label: string | undefined): Promise<void> {
+  await cmuxMarkRunnerTab($, label);
 }

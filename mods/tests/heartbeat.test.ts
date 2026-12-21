@@ -356,7 +356,7 @@ describe('the runner', () => {
     const tabActions = () => host.cmuxCalls.filter((args) => args[0] === 'tab-action');
     expect(tabActions()).toHaveLength(1);
     expect(tabActions()[0]).toContain('rename');
-    expect(tabActions()[0]?.at(-1)).toBe('Heartbeat #background');
+    expect(tabActions()[0]?.at(-1)).toBe('🦊 Ada #background');
     await run($, 'heartbeat', 'off');
     await host.clock.settle();
     expect(tabActions().map((args) => args[args.indexOf('--action') + 1])).toEqual(['rename', 'clear-name']);

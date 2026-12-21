@@ -19,10 +19,10 @@ export async function cmuxLocate($: EngineInterface): Promise<WorkstationPlace |
 
 // A tab title's trailing `#background` is the cmux Manager's sign of a tab that runs on its own: it leaves the session
 // out of its list. Cleared when the tab stops being the runner, so it gets its own title back.
-export async function cmuxMarkRunnerTab($: EngineInterface, runner: boolean): Promise<void> {
+export async function cmuxMarkRunnerTab($: EngineInterface, label: string | undefined): Promise<void> {
   const place = await cmuxLocate($);
   if (place) {
-    const action = runner ? ['rename', '--title', 'Heartbeat #background'] : ['clear-name'];
+    const action = label ? ['rename', '--title', `${label} #background`] : ['clear-name'];
     await cmux($, ['tab-action', '--surface', place.surfaceId, '--workspace', place.workspaceId, '--action', ...action]);
   }
 }

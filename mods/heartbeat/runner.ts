@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code';
 import type { AgentInfo, EngineInterface, On, Timer } from 'claude-code';
 
+import { parseEmoji } from '../commands/today';
 import { DEFAULT_AGENT_NAME } from '../shared/agent';
 import { repeat } from '../shared/repeat';
 import { TURN_REASONS } from '../shared/turns';
@@ -166,6 +167,12 @@ async function agentName($: EngineInterface, root: string): Promise<string> {
   return agentNameIn(await $.fs.read(`${root}/IDENTITY.md`).catch(() => ''), DEFAULT_AGENT_NAME);
 }
 
+// The runner's tab is titled with the agent's emoji and name, as IDENTITY.md gives them.
+async function titleRunnerTab($: EngineInterface, root: string): Promise<void> {
+  const identity = await $.fs.read(`${root}/IDENTITY.md`).catch(() => '');
+  await markRunnerTab($, `${parseEmoji(identity)} ${agentNameIn(identity, DEFAULT_AGENT_NAME)}`);
+}
+
 async function newLock($: EngineInterface, token: string, every: number, now: number, root: string): Promise<RunnerLock> {
   const [sessionId, name, place] = await Promise.all([$.session.id(), agentName($, root), placeHere($)]);
   const at = new Date(now).toISOString();
@@ -204,12 +211,12 @@ async function statusLine($: EngineInterface): Promise<string> {
   return `${bandText(view, (await roleOf($)) === ROLE.stoodDown, now, localZone())} · this tab is the runner, every ${every}m · ${dashboardLink(root)}`;
 }
 
-async function becomeRunner($: EngineInterface, version: number, lock: RunnerLock): Promise<void> {
+async function becomeRunner($: EngineInterface, version: number, lock: RunnerLock, root: string): Promise<void> {
   held = { version, lock };
   nextAt = 0;
   await setRole($, ROLE.runner);
   await restartPulse($);
-  void markRunnerTab($, true);
+  void titleRunnerTab($, root);
 }
 
 /**
@@ -244,7 +251,7 @@ export async function acquire($: EngineInterface, every: number | undefined): Pr
     const winner = await readLock($, path);
     return winner?.lock ? refusal(name, winner.lock, now, root) : "The runner lock couldn't be taken; try /heartbeat again.";
   }
-  await becomeRunner($, written.version, lock);
+  await becomeRunner($, written.version, lock, root);
   const replaced = found?.lock && !ours ? ` It took over from *${found.lock.title}*, whose beat had stopped.` : '';
   return welcome(name, lock.every, replaced, workstationNamed(lock.place?.adapter)?.welcome, dashboardLink(root));
 }
@@ -261,7 +268,7 @@ const welcome = (name: string, every: number, replaced: string, station: string 
 // What a tab that stops being the runner lets go of: its timers, its bridges, and its tab's runner title.
 function stopRunning($: EngineInterface): void {
   stopBridges();
-  void markRunnerTab($, false);
+  void markRunnerTab($, undefined);
   pulseTimer?.cancel();
   pulseTimer = undefined;
   watchdog?.cancel();
