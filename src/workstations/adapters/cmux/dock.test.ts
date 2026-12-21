@@ -2,8 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import type { CmuxCall } from './app';
-import { dockControl, dockHasPage, showInDock, withAgentControl, writeDockControl } from './dock';
+import { dockControl, dockHasPage, withAgentControl, writeDockControl } from './dock';
 
 const ADA = { name: 'Ada', page: 'file:///Users/ada/Agents/Ada/dashboard.sidebar.html' };
 const NOVA = { name: 'Nova', page: 'file:///Users/ada/Agents/Nova/dashboard.sidebar.html' };
@@ -63,23 +62,3 @@ test('writes the Dock config, backing up the one there first, and leaves it alon
   }
 });
 
-test("docks this agent's page in this window unless it is there already, and shows the Dock either way", () => {
-  const tree = (url: string, dock: boolean) =>
-    JSON.stringify({ windows: [{ workspaces: [{ panes: [{ surfaces: [{ type: 'browser', ref: 'surface:1', url, ...(dock ? { dock_scope: 'global' } : {}) }] }] }] }] });
-  const cmux = (listed: string, accepts = true) => {
-    const calls: string[][] = [];
-    const call = (args: string[]): CmuxCall => {
-      calls.push(args);
-      return args[0] === '--json' ? { ok: true, output: listed } : { ok: accepts, output: '' };
-    };
-    return { calls, call };
-  };
-  const mine = cmux(tree(`${ADA.page}#jobs`, true));
-  expect(showInDock(ADA, mine.call)).toBe('already');
-  expect(mine.calls.slice(1)).toEqual([['right-sidebar', 'set', 'dock']]);
-  const another = cmux(tree(`${NOVA.page}#host=cmux`, true));
-  expect(showInDock(ADA, another.call), "another agent's tab is no reason not to add this one").toBe('shown');
-  expect(another.calls[1]).toEqual(['new-surface', '--type', 'browser', '--placement', 'dock', '--url', `${ADA.page}#host=cmux`]);
-  expect(showInDock(ADA, cmux(tree(`${ADA.page}#host=cmux`, false)).call), 'a page in a pane is not in the Dock').toBe('shown');
-  expect(showInDock(ADA, cmux('garbled', false).call)).toBe('failed');
-});

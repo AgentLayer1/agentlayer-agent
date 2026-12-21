@@ -156,7 +156,6 @@ const draw = (previous) => {
   if (before && canAnimate()) { animateUpdate(before, previous); }
 };
 
-const TITLE = 'Notification Center';
 const openFind = () => {
   find.hidden = false;
   input.focus();
@@ -252,7 +251,8 @@ const render = (fromAddress) => {
   remember();
   const previous = fromAddress ? null : model;
   model = ideaModel(entry, heartbeat);
-  document.title = entry.name + ' · ' + TITLE;
+  // The agent's name alone, so a workstation's tabs stay narrow enough to show every agent.
+  document.title = entry.name;
   const target = fromAddress && VIEWS.find((candidate) => candidate.route === view);
   if (target) {
     ui.jump(target.section);

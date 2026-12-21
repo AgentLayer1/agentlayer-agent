@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { pathToFileURL } from 'node:url';
-import { activeWorkspace, browsersIn, pageDocked, pageSurface, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
+import { activeWorkspace, browsersIn, pageSurface,sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
 import { pageUrl, parseTake, samePage } from '../../../../mods/workstations/page';
 
 const ADA = '/Users/ada/Agents/Ada';
@@ -29,11 +29,9 @@ test('finds the home’s page in any pane by its address, whatever follows it', 
   expect(pageSurface(TREE, PAGE)).toBe('surface:3');
   expect(pageSurface(TREE, pageUrl('/Users/ada/Agents/Nova'))).toBeNull();
   expect(pageSurface(null, PAGE)).toBeNull();
-  expect(browsersIn(TREE).map(({ ref, docked }) => `${ref}:${docked}`)).toEqual(['surface:2:false', 'surface:3:true']);
+  expect(browsersIn(TREE).map(({ ref }) => ref)).toEqual(['surface:2', 'surface:3']);
   expect(activeWorkspace(TREE)).toBe('11111111-1111-1111-1111-111111111111');
   expect(activeWorkspace({})).toBeNull();
-  expect(pageDocked(TREE, PAGE), 'docked, whatever follows its address').toBe(true);
-  expect(pageDocked({ windows: [{ workspaces: [{ panes: [{ surfaces: [surface('browser', PAGE, 'surface:2')] }] }] }] }, PAGE), 'in a pane, not the Dock').toBe(false);
 });
 
 test("the Dock config's sidebar controls are each agent's page, never another browser or a terminal", () => {

@@ -4,8 +4,7 @@ import { isRecord } from '@/shared/json-block';
 import { slugify } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
 import { parseJson } from '../../../../mods/heartbeat/contract';
-import { dockConfigPath, dockOpens, opensPage, pageDocked, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
-import { callCmux, cmuxJson, type CmuxCall } from './app';
+import { dockConfigPath, dockOpens, opensPage, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
 
 interface DockAgent {
   name: string;
@@ -17,9 +16,8 @@ const CONTROL_PREFIX = 'agentlayer-';
 // The one control every agent shared before each had its own; it showed the last agent to install.
 const SHARED_CONTROL_ID = 'agentlayer-sidebar';
 
-const tabUrl = (page: string): string => `${page}#host=cmux`;
-
-export const dockControl = (id: string, agent: DockAgent) => ({ id, title: agent.name, type: 'browser', url: tabUrl(agent.page), chrome: false });
+// Opened from the config with `chrome: false`, a tab has no address bar: cmux's CLI can only open one with it.
+export const dockControl = (id: string, agent: DockAgent) => ({ id, title: agent.name, type: 'browser', url: `${agent.page}#host=cmux`, chrome: false });
 
 type Merged = { kind: 'write'; text: string } | { kind: 'present' } | { kind: 'unreadable' };
 
@@ -85,17 +83,3 @@ export const dockHasPage = (page: string, path: string = dockConfigPath(homedir(
 
 /** Whether the Dock config opens any agent's page, which is the Mac using the sidebar there. */
 export const dockHasSidebar = (path: string = dockConfigPath(homedir())): boolean => sidebarControls(readDock(path)).length > 0;
-
-/**
- * Puts the page in the Dock of the cmux window this runs in, unless it is there already, and shows the Dock. Also the
- * way back to a tab that was closed: cmux keeps a closed one closed.
- */
-export const showInDock = (agent: DockAgent, call: (args: string[]) => CmuxCall = callCmux): 'shown' | 'already' | 'failed' => {
-  const already = pageDocked(cmuxJson(['--json', 'tree'], call), agent.page);
-  const shown = already || call(['new-surface', '--type', 'browser', '--placement', 'dock', '--url', tabUrl(agent.page)]).ok;
-  if (!shown) {
-    return 'failed';
-  }
-  call(['right-sidebar', 'set', 'dock']);
-  return already ? 'already' : 'shown';
-};

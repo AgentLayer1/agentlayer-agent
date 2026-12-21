@@ -21,13 +21,13 @@ The Sessions button opens the open-source cmux Manager, one file in cmux's sideb
 mkdir -p ~/.config/cmux/sidebars && curl -fsSL https://raw.githubusercontent.com/AgentLayer1/cmux-custom-manager/main/dist/manager.js -o ~/.config/cmux/sidebars/manager.js
 ```
 
-**(3) Install.** The sandbox can't write `~/.config/cmux/`, and cmux's CLI only answers from a terminal inside cmux, so hand the operator this line to run in a cmux terminal:
+**(3) Install.** The sandbox can't write `~/.config/cmux/`, so hand the operator this line to run in a cmux terminal:
 
 ```
 bun "<plugin root>/src/cli.ts" workstations sidebar install --home="<HOME_DIR>"
 ```
 
-It checks the cmux version, writes this home's page, puts it in this window's Dock unless it is there already, shows the Dock, and gives the agent its own control in `~/.config/cmux/dock.json` (backed up first) so new windows open its tab too. It ends with "<name>'s sidebar is in the Dock." "cmux didn't add the sidebar to the Dock" almost always means it ran in a terminal outside cmux. Each other agent home on the Mac gets its own tab with the same line, run with its own `--home`. cmux keeps a closed Dock tab closed, so the same line also brings a closed one back. For the buttons to act, the agent's heartbeat runs in a cmux tab (`/heartbeat`).
+It checks the cmux version, writes this home's page, gives the agent its own control in `~/.config/cmux/dock.json` (backed up first), and shows the Dock. Each other agent home on the Mac gets its own control with the same line, run with its own `--home`. New windows open every agent's tab, titled with its name and without an address bar. In a window that's already open, the operator chooses **Reload Dock** in the Dock, which also brings back a tab they closed: cmux has no command for it, and a tab its command line opens always shows an address bar. For the buttons to act, the agent's heartbeat runs in a cmux tab (`/heartbeat`).
 
 **(4) Summary:**
 

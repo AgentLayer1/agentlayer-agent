@@ -11,24 +11,20 @@ const listOf = (value: unknown, key: string): Record<string, unknown>[] => {
   return Array.isArray(list) ? list.map(fieldsOf) : [];
 };
 
-/** Every browser in the tree, and whether it sits in a Dock. */
-export const browsersIn = (tree: unknown): { ref: string; url: string; docked: boolean }[] =>
+/** Every browser in the tree. */
+export const browsersIn = (tree: unknown): { ref: string; url: string }[] =>
   listOf(tree, 'windows')
     .flatMap((window) => listOf(window, 'workspaces'))
     .flatMap((workspace) => listOf(workspace, 'panes'))
     .flatMap((pane) => listOf(pane, 'surfaces'))
     .flatMap((surface) => {
       const [ref, url] = [textOf(surface.ref), textOf(surface.url)];
-      return surface.type === 'browser' && ref && url ? [{ ref, url, docked: surface.dock_scope !== undefined }] : [];
+      return surface.type === 'browser' && ref && url ? [{ ref, url }] : [];
     });
 
 /** The ref of a browser showing `page`, the first one cmux lists; null when none does. */
 export const pageSurface = (tree: unknown, page: string): string | null =>
   browsersIn(tree).find((browser) => samePage(browser.url, page))?.ref ?? null;
-
-/** Whether a Dock in the tree shows `page`. */
-export const pageDocked = (tree: unknown, page: string): boolean =>
-  browsersIn(tree).some((browser) => browser.docked && samePage(browser.url, page));
 
 /** Whether a Dock config control is a browser that opens `page`. */
 export const opensPage = (control: unknown, page: string): boolean => {
