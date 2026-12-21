@@ -3,6 +3,9 @@ import { pageAddress, samePage, SIDEBAR_PAGE } from '../../page';
 
 // Pure readers of what the cmux CLI prints (its tree and its workspace list) and of its Dock config.
 
+/** Every Dock control the plugin writes has an id starting with this, which is how one is told from the operator's. */
+export const CONTROL_PREFIX = 'agentlayer-';
+
 /** cmux's personal Dock config, which fills the Dock of every new window; cmux 0.65 reads no per-folder one. */
 export const dockConfigPath = (userHome: string): string => `${userHome}/.config/cmux/dock.json`;
 
@@ -41,19 +44,30 @@ export const pageSurface = (tree: unknown, page: string): string | null =>
   [...browsers(activeWindows(tree)), ...browsersIn(tree)].find((browser) => samePage(browser.url, page))?.ref ?? null;
 
 /**
- * Every tab in the Dock of the window the operator is in. cmux gives every tab it makes a new ref (the tree carries no
- * id), and a tab's `url` is empty until its page has loaded.
+ * Every browser tab in the Dock of the window the operator is in. cmux gives every tab it makes a new ref (the tree
+ * carries no id), and a tab's `url` is empty until its page has loaded.
  */
 export const dockTabs = (tree: unknown): { ref: string; title: string; url: string }[] =>
   surfacesIn(activeWindows(tree)).flatMap((surface) => {
     const ref = textOf(surface.ref);
-    return ref && surface.dock_scope !== undefined ? [{ ref, title: textOf(surface.title) ?? '', url: textOf(surface.url) ?? '' }] : [];
+    return ref && surface.type === 'browser' && surface.dock_scope !== undefined
+      ? [{ ref, title: textOf(surface.title) ?? '', url: textOf(surface.url) ?? '' }]
+      : [];
   });
 
-/** Whether a Dock config control is a browser that opens `page`. */
+// A control the plugin wrote: the operator's own, whatever it opens, is never merged, listed or offered for removal.
+const ownControl = (control: unknown): { id: string; title: string; url: string } | null => {
+  const { type, id, title, url } = fieldsOf(control);
+  const [ownId, address] = [textOf(id), textOf(url)];
+  return type === 'browser' && ownId?.startsWith(CONTROL_PREFIX) && address && pageAddress(address).endsWith(`/${SIDEBAR_PAGE}`)
+    ? { id: ownId, title: textOf(title) ?? ownId, url: address }
+    : null;
+};
+
+/** Whether a Dock config control is one of the plugin's, opening `page`. */
 export const opensPage = (control: unknown, page: string): boolean => {
-  const { type, url } = fieldsOf(control);
-  return type === 'browser' && typeof url === 'string' && samePage(url, page);
+  const own = ownControl(control);
+  return own !== null && samePage(own.url, page);
 };
 
 /** Whether the Dock config opens `page` in new windows. */
@@ -63,10 +77,8 @@ export const dockOpens = (config: unknown, page: string): boolean =>
 /** The Dock config's controls that open an agent's sidebar page, each agent's own. */
 export const sidebarControls = (config: unknown): { id: string; title: string; url: string }[] =>
   listOf(config, 'controls').flatMap((control) => {
-    const [id, url] = [textOf(control.id), textOf(control.url)];
-    return control.type === 'browser' && id && url && pageAddress(url).endsWith(`/${SIDEBAR_PAGE}`)
-      ? [{ id, title: textOf(control.title) ?? id, url }]
-      : [];
+    const own = ownControl(control);
+    return own ? [own] : [];
   });
 
 /** The workspace the operator is in, across every window. */

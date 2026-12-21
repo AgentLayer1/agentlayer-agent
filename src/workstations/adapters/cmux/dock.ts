@@ -4,7 +4,7 @@ import { isRecord } from '@/shared/json-block';
 import { slugify } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
 import { parseJson } from '../../../../mods/heartbeat/contract';
-import { dockConfigPath, dockOpens, dockTabs, opensPage } from '../../../../mods/workstations/adapters/cmux/read';
+import { CONTROL_PREFIX, dockConfigPath, dockOpens, dockTabs, opensPage } from '../../../../mods/workstations/adapters/cmux/read';
 import { samePage } from '../../../../mods/workstations/page';
 import { callCmux, cmuxJson, type CmuxCall } from './app';
 
@@ -13,8 +13,6 @@ interface DockAgent {
   /** `file://` URL of the agent's own sidebar page. */
   page: string;
 }
-
-const CONTROL_PREFIX = 'agentlayer-';
 
 // Opened from the config with `chrome: false`, a tab has no address bar: cmux's CLI can only open one with it.
 export const dockControl = (id: string, agent: DockAgent) => ({ id, title: agent.name, type: 'browser', url: `${agent.page}#host=cmux`, chrome: false });
@@ -48,7 +46,11 @@ export const withAgentControl = (text: string | null, agent: DockAgent): Merged 
   }
 };
 
-const stamp = (now: Date): string => now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+// A backup never replaces an earlier one, however many land in one second.
+const backupPath = (path: string, now: Date): string => {
+  const base = `${path}.bak-${now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}`;
+  return [base, ...Array.from({ length: 99 }, (_, index) => `${base}-${index + 2}`)].find((candidate) => !existsSync(candidate)) ?? `${base}-${now.getTime()}`;
+};
 
 /**
  * Gives this agent its own control in the Dock config new cmux windows start from, backing the file up first as cmux
@@ -59,13 +61,14 @@ export const writeDockControl = (
   path: string = dockConfigPath(homedir()),
   now: Date = new Date()
 ): 'written' | 'present' | 'unreadable' => {
+  restoreDockConfig(path, now);
   const text = existsSync(path) ? readFileSync(path, 'utf8') : null;
   const merged = withAgentControl(text, agent);
   if (merged.kind !== 'write') {
     return merged.kind;
   }
   if (text !== null) {
-    copyFileSync(path, `${path}.bak-${stamp(now)}`);
+    copyFileSync(path, backupPath(path, now));
   }
   writeFileAtomic(path, merged.text);
   return 'written';
@@ -97,7 +100,7 @@ const reach = (): DockReach => ({ call: callCmux, wait: (ms) => Bun.sleepSync(ms
 export const restoreDockConfig = (path: string = dockConfigPath(homedir()), now: Date = new Date()): void => {
   const aside = `${path}${ASIDE}`;
   if (existsSync(aside)) {
-    renameSync(aside, existsSync(path) ? `${path}.bak-${stamp(now)}` : path);
+    renameSync(aside, existsSync(path) ? backupPath(path, now) : path);
   }
 };
 
@@ -132,7 +135,8 @@ export const openInDock = (agent: DockAgent, { call, wait, path }: DockReach = r
   try {
     showDockAgain();
   } finally {
-    renameSync(aside, path);
+    // A config written meanwhile stays, and this one is kept beside it as a backup.
+    restoreDockConfig(path);
   }
   showDockAgain();
   return 'reopening';

@@ -30,7 +30,10 @@ const placesFor = (entry, host) => {
 const BRIDGE_FRESH_MS = 45_000;
 // A click left untaken this long is dropped, so a helper that comes back never runs an old Start.
 const BRIDGE_EXPIRES_MS = 30_000;
-const pagePath = (url) => decodeURI(String(url).split(/[?#]/)[0]);
+const pagePath = (url) => {
+  const address = String(url).split(/[?#]/)[0];
+  try { return decodeURIComponent(address); } catch (error) { return address; }
+};
 const agentlayerBridge = (() => {
   // One id per page load: a surface that reloaded or moved to another page never settles this one's click.
   const doc = Math.random().toString(36).slice(2);

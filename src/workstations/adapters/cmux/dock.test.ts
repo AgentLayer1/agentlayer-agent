@@ -137,3 +137,56 @@ test('a config a run cut short left aside is put back', () => {
   }
 });
 
+test('backups never replace one another, and a write recovers a config left aside first', () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'dock-backup-'));
+  const path = join(dir, 'dock.json');
+  const now = new Date('2026-12-21T01:02:03Z');
+  try {
+    writeFileSync(`${path}.agentlayer-reload`, '{"controls":[{"id":"original"}]}');
+    writeFileSync(path, '{"controls":[]}');
+    expect(writeDockControl(ADA, path, now)).toBe('written');
+    const backups = readdirSync(dir).filter((name) => name.includes('.bak-')).toSorted();
+    expect(backups).toEqual(['dock.json.bak-20261221-010203', 'dock.json.bak-20261221-010203-2']);
+    expect(backups.map((name) => readFileSync(join(dir, name), 'utf8')).toSorted()).toEqual(['{"controls":[]}', '{"controls":[{"id":"original"}]}']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a config written while the Dock reloads stays, and the one set aside is kept as a backup', () => {
+  const dir = mkdtempSync(resolve(tmpdir(), 'dock-meanwhile-'));
+  const path = join(dir, 'dock.json');
+  try {
+    writeFileSync(path, JSON.stringify({ controls: [dockControl('agentlayer-ada', ADA)] }));
+    const cmux = fakeCmux(path, false);
+    const wait = (): void => {
+      if (!existsSync(path)) {
+        writeFileSync(path, '{"controls":["new"]}');
+      }
+    };
+    expect(openInDock(ADA, { ...cmux.reach, wait })).toBe('reopening');
+    expect(readFileSync(path, 'utf8')).toBe('{"controls":["new"]}');
+    const backups = readdirSync(dir).filter((name) => name.includes('.bak-'));
+    expect(backups.map((name) => JSON.parse(readFileSync(join(dir, name), 'utf8')).controls[0].id)).toEqual(['agentlayer-ada']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the operator's own controls are never taken for the agent's, and a terminal is never its tab", () => {
+  const mine = { id: 'mine', title: 'My view', type: 'browser', url: ADA.page };
+  expect(controlsOf(withAgentControl(JSON.stringify({ controls: [mine] }), ADA)), 'kept beside the agent’s own').toEqual([mine, dockControl('agentlayer-ada', ADA)]);
+  const idless = { type: 'browser', url: ADA.page };
+  expect(withAgentControl(JSON.stringify({ controls: [idless] }), ADA).kind).toBe('write');
+  const dir = mkdtempSync(resolve(tmpdir(), 'dock-terminal-'));
+  const path = join(dir, 'dock.json');
+  try {
+    writeFileSync(path, '{"controls":[]}');
+    const terminal = { type: 'terminal', ref: 'surface:7', title: 'Ada', dock_scope: 'global' };
+    const tree = JSON.stringify({ windows: [{ ref: 'window:1', workspaces: [{ panes: [{ surfaces: [terminal] }] }] }] });
+    const call = (args: string[]): CmuxCall => ({ ok: true, output: args.join(' ') === '--json tree --all' ? tree : '' });
+    expect(openInDock(ADA, { call, wait: () => undefined, path })).toBe('reopening');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

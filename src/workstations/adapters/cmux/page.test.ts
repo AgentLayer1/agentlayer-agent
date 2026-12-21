@@ -46,6 +46,8 @@ test("the Dock config's sidebar controls are each agent's page, never another br
       { id: 'agentlayer-ada', title: 'Ada', type: 'browser', url: `${PAGE}#host=cmux` },
       { id: 'agentlayer-sidebar', type: 'browser', url: pageUrl('/Users/ada/Agents/Nova') },
       { id: 'docs', type: 'browser', url: 'https://example.com/dashboard.html' },
+      { id: 'mine', title: 'My view', type: 'browser', url: PAGE },
+      { type: 'browser', url: PAGE },
       { id: 'git', command: 'lazygit' }
     ]
   };
@@ -54,6 +56,13 @@ test("the Dock config's sidebar controls are each agent's page, never another br
     { id: 'agentlayer-sidebar', title: 'agentlayer-sidebar', url: pageUrl('/Users/ada/Agents/Nova') }
   ]);
   expect(sidebarControls(null)).toEqual([]);
+});
+
+test('two folders whose names differ only by an escape are two pages', () => {
+  expect(samePage(pageUrl('/X/A#'), pageUrl('/X/A%23'))).toBe(false);
+  expect(samePage(pageUrl('/X/A?'), pageUrl('/X/A%3F'))).toBe(false);
+  expect(samePage('file:///Users/ada/~/dashboard.sidebar.html', 'file:///Users/ada/%7E/dashboard.sidebar.html')).toBe(true);
+  expect(samePage('file:///A%E0/dashboard.sidebar.html', 'file:///A%E0/dashboard.sidebar.html'), 'a malformed escape still compares').toBe(true);
 });
 
 test("reads a take: the page load's id and its click, or nothing when the page wasn't the one asked for", () => {

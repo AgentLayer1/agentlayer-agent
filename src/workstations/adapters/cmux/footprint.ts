@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
   deleteCommand,
   GROUPS,
-  homeHolding,
+  homeNamed,
   MATCHED_NOTE,
   ownedBy,
   readJson,
@@ -29,11 +29,12 @@ const filesIn = (dir: string): string[] => {
 };
 
 // The file a Dock control's page URL names; '' for one that isn't a file.
-const pagePath = (url: string): string => {
+// A page sits at its home's top, so its home is that exact folder, never a home that only contains it.
+const pageHome = (machine: Machine, url: string): string | undefined => {
   try {
-    return fileURLToPath(pageAddress(url));
+    return homeNamed(machine, dirname(fileURLToPath(pageAddress(url))));
   } catch {
-    return '';
+    return undefined;
   }
 };
 
@@ -63,7 +64,7 @@ const dock = (machine: Machine): FootprintItem[] => {
       (control): FootprintItem => ({
         id: `cmux-dock-control:${control.id}`,
         // The agent whose page it opens owns it; one whose agent is gone was left behind.
-        ...ownedBy(homeHolding(machine, pagePath(control.url))),
+        ...ownedBy(pageHome(machine, control.url)),
         area: 'cmux',
         title: `${control.title}’s tab in cmux’s Dock`,
         why: 'Installing the sidebar added a control that opens this agent’s page as a Dock tab.',

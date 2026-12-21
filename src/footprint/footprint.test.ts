@@ -385,6 +385,7 @@ describe('footprint', () => {
     write(join(dirs.user, '.config', 'cmux', 'dock.json'), {
       controls: [
         { id: 'mine', type: 'browser', url: 'https://example.com' },
+        { id: 'their-page', type: 'browser', url: 'file:///Other/dashboard.sidebar.html' },
         { id: 'agentlayer-ada', title: 'Ada', type: 'browser', url: page(ada) },
         { id: 'agentlayer-nova', title: 'Nova', type: 'browser', url: page(join(dirs.agents, 'Nova')) }
       ]

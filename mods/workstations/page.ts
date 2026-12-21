@@ -24,13 +24,16 @@ export const pageAddress = (url: string): string => url.split(/[?#]/)[0] ?? url;
 
 const decoded = (url: string): string => {
   try {
-    return decodeURI(pageAddress(url));
+    return decodeURIComponent(pageAddress(url));
   } catch {
     return pageAddress(url);
   }
 };
 
-/** Whether two file URLs name one page, whichever encoder spelled them (Node's encodes `~`, a browser may not). */
+/**
+ * Whether two file URLs name one page, whichever encoder spelled them (Node's encodes `~`, a browser may not). Every
+ * escape is decoded, so `A%23` (a folder named `A#`) and `A%2523` (one named `A%23`) stay two pages.
+ */
 export const samePage = (url: string, page: string): boolean => decoded(url) === decoded(page);
 
 /** What a take gave: the page load's id and its oldest fresh click; null when the page isn't the one asked for. */
