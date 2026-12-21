@@ -7,7 +7,7 @@ import { dockHasPage, dockHasSidebar, openInDock, restoreDockConfig, writeDockCo
 const OPENED = {
   already: 'is in the Dock.',
   reopening:
-    'is coming back in the Dock, with every other agent’s, in a moment: the Dock is rebuilt from its config, so its tabs come back stacked; drag one onto another’s tab bar to make tabs.'
+    'is coming back in the Dock, with every other agent’s, in a moment: the Dock is rebuilt from its config, so its tabs come back stacked; drag one onto another’s tab bar to make tabs, and if a line is left where they met, run cmux right-sidebar toggle twice.'
 } as const;
 
 // Each agent's page is a Dock tab of its own, opened from the Dock config without an address bar; switching agents is
