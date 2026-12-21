@@ -83,13 +83,15 @@ const pageApi = (() => {
     document: { querySelector: () => null },
     window: {}
   });
-  const source = ['model.js', 'actions.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
+  const source = ['model.js', 'actions.js', 'items.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
   vm.runInContext(
-    `${source}\n;globalThis.api = { fileHref, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION };`,
+    `${source}\n;globalThis.api = { fileHref, messageActions, queuedLine, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION };`,
     context
   );
   return Reflect.get(context, 'api') as {
     fileHref: (path: string) => string;
+    messageActions: (data: object, item: object) => { verb: string }[];
+    queuedLine: (heartbeat: object | null, jobs: object[], name: string) => string | null;
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
     routeAction: (action: object, entry: object, options: object, platform: string) => { kind: string };
     readLocation: (url: URL) => Record<string, string>;
@@ -212,6 +214,24 @@ describe('the page’s rules', () => {
     expect([PAGE_CALLS.pending, PAGE_CALLS.take('file:///x'), PAGE_CALLS.answer({ doc: 'd', n: 1, ok: true, line: '' })].map((call) => call.split('(')[0]))
       .toEqual(['agentlayerBridge.pending', 'agentlayerBridge.take', 'agentlayerBridge.answer']);
     expect({ ...pageApi.LOOK_QUESTION }).toEqual({ ...LOOK });
+  });
+
+  test('offers Later only on a card that is not already later', () => {
+    const data = { commands: pageApi.commandsFor(entry) };
+    const verbs = (laterUntil?: string) => pageApi.messageActions(data, { id: 'n-1', ...(laterUntil ? { laterUntil } : {}) }).map(({ verb }) => verb);
+    expect(verbs()).toEqual(['start', 'later', 'dismiss']);
+    expect(verbs(new Date(Date.now() + 86_400_000).toISOString())).toEqual(['start', 'dismiss']);
+    expect(verbs(new Date(Date.now() - 60_000).toISOString()), 'back in the inbox').toEqual(['start', 'later', 'dismiss']);
+  });
+
+  test('says what a queued job waits behind', () => {
+    const jobs = [{ name: 'scout', title: 'Scout for notes' }, { name: 'evening-wrap', title: 'Evening wrap' }, { name: 'morning-brief', title: 'Morning brief' }];
+    const view = (running: string[]) => ({ waiting: ['morning-brief'], running: running.map((job) => ({ job })) });
+    expect(pageApi.queuedLine(view(['scout', 'brain']), jobs, 'morning-brief')).toBe('Queued · after the brain refresh');
+    expect(pageApi.queuedLine(view(['evening-wrap']), jobs, 'morning-brief')).toBe('Queued · after Evening wrap');
+    expect(pageApi.queuedLine(view([]), jobs, 'morning-brief')).toBe('Queued · starts on the next tick');
+    expect(pageApi.queuedLine(view(['brain']), jobs, 'evening-wrap'), 'not waiting').toBeNull();
+    expect(pageApi.queuedLine(null, jobs, 'morning-brief')).toBeNull();
   });
 
   test('links a file whose name holds a # or ? to that whole file', () => {

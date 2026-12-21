@@ -29,17 +29,28 @@ const prioritiesOf = (tasks) => {
   return [...leaders, ...important.filter((task) => !leaders.includes(task))];
 };
 
+// A job the heartbeat holds for another run says which, from the view: the brain refresh holds every other model job, so
+// it is named first; one held by nothing the view lists starts on the next tick.
+const queuedLine = (heartbeat, jobs, name) => {
+  if (!heartbeat?.waiting?.includes(name)) { return null; }
+  const running = (heartbeat.running || []).map((run) => run.job).filter((job) => job !== name);
+  const ahead = running.includes('brain') ? 'the brain refresh' : jobs.find((job) => job.name === running[0])?.title || running[0];
+  return ahead ? 'Queued · after ' + ahead : 'Queued · starts on the next tick';
+};
+
 const ideaModel = (entry, heartbeat) => {
   const data = dataOf(entry);
   const jobs = jobsOf(data);
   const inbox = inboxOf(data);
   const proposals = inbox.shown.filter((message) => message.kind === 'proposal');
   const linkedJob = ({ item }) => jobs.needs.find((job) => job.name === item.responsibility);
+  const queuedBehind = (job) => queuedLine(heartbeat, data.entry.responsibilities || [], job.name);
   const jobItem = (job) => ({
-    key: 'job:' + job.name, type: 'Job', symbol: 'cycle', title: job.title, short: laneOf(job).word,
+    key: 'job:' + job.name, type: 'Job', symbol: 'cycle', title: job.title, short: queuedBehind(job) ? 'Queued' : laneOf(job).word,
     summary: job.line || job.owns, tags: [job.category], standing: laneOf(job).standing,
     related: proposals.filter(({ item }) => item.responsibility === job.name).map(({ item }) => 'msg:' + item.id),
     facts: [
+      ['hourglass', queuedBehind(job)],
       ['check', job.line && job.owns], ['clock', job.schedule || job.cadence],
       ['cycle', job.lastRunAt && 'Last ran ' + ago(job.lastRunAt)],
       ['calendar', job.nextDueAt && 'Next run · ' + until(job.nextDueAt)]

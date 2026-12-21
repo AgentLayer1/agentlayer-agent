@@ -134,9 +134,9 @@ const link = (label, href, main = false) => ({ verb: 'open', id: href, label, hr
 
 const messageActions = (data, item) => [
   run('start', item.id, 'Start', data.commands.decide('start', item.id), true),
-  run('later', item.id, 'Later', data.commands.decide('later', item.id)),
+  isShown(item.laterUntil) ? run('later', item.id, 'Later', data.commands.decide('later', item.id)) : null,
   run('dismiss', item.id, 'Dismiss', data.commands.decide('dismiss', item.id))
-];
+].filter(Boolean);
 const jobActions = (data, job) => {
   const { commands } = data;
   const look = Boolean(LOOK_QUESTION[job.group]);
