@@ -9,6 +9,7 @@ import { LAUNCHERS, redrawHome, workstationHere, workstationNamed, WORKSTATIONS 
 import { folderIn, parseLine, placed, type ClickLine } from '@/workstations/sidebar/clicks';
 import { writeSidebarPage } from '@/workstations/sidebar/page';
 
+const FEED_FAILED = 'The sidebar’s data couldn’t be written; the reason is in the plugin log.';
 const USAGE = `Usage: ${CLI_COMMAND} workstations sidebar <install [--workstation=<name>]|refresh|act <line>> | workstations <name> <verb>`;
 
 const sidebarData = (): unknown => {
@@ -82,7 +83,10 @@ const install = (named: string | undefined): number => {
     console.error('The sidebar page couldn’t be written; the reason is in the plugin log.');
     return 1;
   }
-  redrawHome(FOLDERS.HOME, work);
+  if (redrawHome(FOLDERS.HOME, work) === 'failed') {
+    console.error(FEED_FAILED);
+    return 1;
+  }
   const { ok, line } = station.sidebar.install(FOLDERS.HOME, work.agent.name);
   (ok ? console.log : console.error)(line);
   return ok ? 0 : 1;
@@ -103,7 +107,7 @@ export const runSidebarCommand = async (args: readonly string[], named: string |
   }
   if (verb === 'refresh') {
     if (redrawHome(FOLDERS.HOME) === 'failed') {
-      console.error('The sidebar’s data couldn’t be written; the reason is in the plugin log.');
+      console.error(FEED_FAILED);
       return 1;
     }
     return 0;

@@ -103,7 +103,8 @@ const dueWord = (due) => {
 
 const isShown = (laterUntil) => !laterUntil || Date.parse(laterUntil) <= Date.now();
 const titleCase = (slug) => slug.replace(/-/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
-const fileHref = (path) => 'file://' + encodeURI(path);
+// Each segment escaped on its own, so a `#` or `?` in a name stays part of the path.
+const fileHref = (path) => 'file://' + String(path).split('/').map(encodeURIComponent).join('/');
 const targetHref = (target) => (target.kind === 'page' ? target.url : fileHref(target.path));
 const shellQuote = (text) => `'${String(text).replace(/'/g, `'\\''`)}'`;
 const pctDone = ({ active, open, blocked, done }) => {

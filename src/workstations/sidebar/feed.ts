@@ -13,9 +13,9 @@ export type PlacesOf = (state: HomeState) => Record<string, Places>;
 
 const PRIVATE = 0o600;
 
-const revisionIn = (dir: string): string => {
+const textIn = (dir: string, file: string): string => {
   try {
-    return readFileSync(join(dir, 'rev.js'), 'utf8').match(/agentPanel\.rev\("([\da-f]+)"\)/)?.[1] ?? '';
+    return readFileSync(join(dir, file), 'utf8');
   } catch {
     return '';
   }
@@ -31,12 +31,16 @@ export const writeSidebarFeed = (
   const state = readHomeState();
   const json = JSON.stringify({ ...sidebarEntry(home, work, state), places: placesOf(state) });
   const rev = createHash('sha256').update(json).digest('hex').slice(0, 16);
-  if (revisionIn(dir) === rev) {
+  const files = {
+    'data.json': `${json}\n`,
+    'data.js': `agentPanel.apply(${json});\n`,
+    'rev.js': `agentPanel.rev(${JSON.stringify(rev)});\n`
+  };
+  // Skipped only when every file is this data's: two redraws in two processes can interleave and leave them mixed.
+  if (Object.entries(files).every(([file, text]) => textIn(dir, file) === text)) {
     return 'unchanged';
   }
-  writeFileAtomic(join(dir, 'data.json'), `${json}\n`, PRIVATE);
-  writeFileAtomic(join(dir, 'data.js'), `agentPanel.apply(${json});\n`, PRIVATE);
-  writeFileAtomic(join(dir, 'rev.js'), `agentPanel.rev(${JSON.stringify(rev)});\n`, PRIVATE);
+  Object.entries(files).forEach(([file, text]) => writeFileAtomic(join(dir, file), text, PRIVATE));
   return 'written';
 };
 

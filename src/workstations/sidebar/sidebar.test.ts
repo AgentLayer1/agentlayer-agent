@@ -1,5 +1,5 @@
 import { describe, expect, setSystemTime, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -62,6 +62,10 @@ describe('the sidebar feed', () => {
       expect(readFileSync(join(dir, 'rev.js'), 'utf8')).toMatch(/^agentPanel\.rev\("[\da-f]{16}"\);\n$/);
       expect(statSync(join(dir, 'data.js')).mode & 0o777).toBe(0o600);
       expect(writeSidebarFeed(FOLDERS.HOME, work, () => places, dir)).toBe('unchanged');
+      // Two redraws in two processes can leave the revision of one beside the data of the other.
+      writeFileSync(join(dir, 'data.json'), '{}\n');
+      expect(writeSidebarFeed(FOLDERS.HOME, work, () => places, dir), 'a mixed set is written whole').toBe('written');
+      expect(JSON.parse(readFileSync(join(dir, 'data.json'), 'utf8')).places).toEqual(places);
       expect(writeSidebarFeed(FOLDERS.HOME, work, () => ({}), dir)).toBe('written');
     } finally {
       setSystemTime();
@@ -81,10 +85,11 @@ const pageApi = (() => {
   });
   const source = ['model.js', 'actions.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
   vm.runInContext(
-    `${source}\n;globalThis.api = { commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION };`,
+    `${source}\n;globalThis.api = { fileHref, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION };`,
     context
   );
   return Reflect.get(context, 'api') as {
+    fileHref: (path: string) => string;
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
     routeAction: (action: object, entry: object, options: object, platform: string) => { kind: string };
     readLocation: (url: URL) => Record<string, string>;
@@ -207,6 +212,11 @@ describe('the page’s rules', () => {
     expect([PAGE_CALLS.pending, PAGE_CALLS.take('file:///x'), PAGE_CALLS.answer({ doc: 'd', n: 1, ok: true, line: '' })].map((call) => call.split('(')[0]))
       .toEqual(['agentlayerBridge.pending', 'agentlayerBridge.take', 'agentlayerBridge.answer']);
     expect({ ...pageApi.LOOK_QUESTION }).toEqual({ ...LOOK });
+  });
+
+  test('links a file whose name holds a # or ? to that whole file', () => {
+    expect(new URL(pageApi.fileHref('/Users/ada/Agents/C#/log#1.md')).pathname).toBe('/Users/ada/Agents/C%23/log%231.md');
+    expect(decodeURIComponent(new URL(pageApi.fileHref('/Users/ada/q?x 1.md')).pathname)).toBe('/Users/ada/q?x 1.md');
   });
 
   test('reads the address in its long and short forms', () => {

@@ -9,6 +9,10 @@ const state = { work: 'priorities', query: '', open: new Set(['inbox', 'work']),
 let entry;
 let heartbeat = null;
 let model;
+// One reading of the heartbeat for the badge, handing clicks over and copying them: the view when loaded, else the feed.
+const runnerLive = () => Boolean(entry) && homeOf({ entry }, heartbeat).health === 'live';
+// Clicks still waiting for a runner that stopped are copied instead, rather than left spinning.
+const settleIfStopped = () => { if (!runnerLive()) { agentlayerBridge.abandon(); } };
 
 const header = document.getElementById('center-header');
 const updateHeader = () => header.classList.toggle('scrolled', desk.scrollTop > 6);
@@ -167,7 +171,7 @@ const clearSearch = () => {
   find.hidden = true;
 };
 const ui = {
-  act: sidebarActions(() => entry, () => !heartbeat || healthOf(heartbeat, Date.now()) === 'live'),
+  act: sidebarActions(() => entry, runnerLive),
   get places() { return placesFor(entry, readLocation().host); },
   open: (id) => disclosures().has(id),
   fold: (id) => {
@@ -270,13 +274,13 @@ window.addEventListener('hashchange', () => render(true));
 watchFeed(desk, {
   onEntry: (next, first) => {
     entry = next;
+    settleIfStopped();
     render(first);
   },
   onHeartbeat: (view) => {
     const changed = JSON.stringify(view) !== JSON.stringify(heartbeat);
     heartbeat = view;
-    // Clicks still waiting for a runner that just stopped are copied instead, rather than left spinning.
-    if (view && healthOf(view, Date.now()) !== 'live') { agentlayerBridge.abandon(); }
+    settleIfStopped();
     if (entry && changed) { render(false); }
   }
 });
