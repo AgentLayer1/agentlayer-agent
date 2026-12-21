@@ -71,7 +71,8 @@ and the places the plugin meets something that comes in kinds share one adapter 
   clicked in the sidebar opens as a tab of the workspace you're in, markdown formatted.
 - Run now reads Requested, then Queued (with what it waits behind) or Running, and stays disabled
   until the run is done. The heartbeat's cmux tab is titled "Heartbeat #background" while it runs, so
-  the cmux Manager leaves it out of your sessions.
+  the cmux Manager (0.8.1 or later; its install line updates an older one) leaves it out of your
+  sessions.
 - Making videos: the media skill takes a kind of video through a short wizard to a brief with a
   source for every fact, then builds it. Explainers and product demos go to explainroo, fetched by
   npx at a pinned version when you set it up; every other kind is a built-in film recorded frame by
@@ -100,6 +101,9 @@ and the places the plugin meets something that comes in kinds share one adapter 
 ### Fixed
 - The heartbeat's beat landed only every other minute when the lock's version drifted, which could
   count a live runner as gone.
+- A run due within the minute, such as a Run now held by the warm-up after a restart, waited a minute
+  more: the tick asked for the next one a full minute after itself, just after the runner's next
+  pulse.
 
 ### Removed
 - The native cmux sidebar (`~/.config/cmux/sidebars/agentlayer.js`), its console pane, and the
