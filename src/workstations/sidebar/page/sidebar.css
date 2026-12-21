@@ -138,10 +138,6 @@ summary {
 .btn.main { background: linear-gradient(#ffffff17, transparent), var(--select); color: white; }
 .btn:hover { filter: brightness(1.06); }
 .btn:disabled { opacity: .55; cursor: default; filter: none; transform: none; }
-.activity { display: flex; align-items: center; gap: 6px; width: 100%; margin: 0 0 8px; padding: 6px 8px; border-radius: 8px; color: var(--secondary); font-size: 12px; text-align: left; }
-.activity:hover { background: var(--well); }
-.activity svg { flex: none; width: 13px; height: 13px; }
-.activity span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task .d { font-size: 11px; color: var(--tertiary); }
 .task { display: flex; align-items: center; width: 100%; text-align: left; gap: 6px; padding: 5px 4px; border-radius: 6px; font-size: 12px; }
 .task .t { flex: 1; min-width: 0; }

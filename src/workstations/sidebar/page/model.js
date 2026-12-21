@@ -205,8 +205,7 @@ const homeOf = (data, view) => {
     look: HEALTH[health] || HEALTH.off,
     // The page reads the view each tick writes, so the last tick is what it knows; the runner's minute beats stay in
     // its lock, which the page can't load.
-    checkedAt: view?.tickedAt || hb.beatAt || '',
-    next: ((view || hb).next || [])[0] || null
+    checkedAt: view?.tickedAt || hb.beatAt || ''
   };
 };
 

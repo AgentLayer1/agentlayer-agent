@@ -140,8 +140,7 @@ const heartbeatStateOf = (view: HeartbeatView | null, runner: RunnerLock | null,
   // A tab that exited since the last tick let go of its lock at once, and the next tick may be minutes away: with no
   // lock at this write, there is no runner, whatever that tick saw.
   health: healthOf(view && runner === null ? { ...view, runner: null } : view, now),
-  beatAt: runner?.beatAt ?? '',
-  next: (view?.next ?? []).map(({ job, at }) => ({ job, at }))
+  beatAt: runner?.beatAt ?? ''
 });
 
 /** What the sidebar shows of the home at `home`, its feed's data. */

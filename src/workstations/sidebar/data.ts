@@ -240,7 +240,6 @@ export interface HeartbeatState {
    * The runner's last beat, an ISO time; '' with no runner.
    */
   beatAt: string;
-  next: { job: string; at: string }[];
 }
 
 /**
