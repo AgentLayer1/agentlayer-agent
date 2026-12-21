@@ -26,8 +26,11 @@ export interface WorkstationSidebar {
   remember: (home: string, agentName: string) => 'written' | 'present' | 'unreadable';
   /** Whether the workstation opens the page of the agent at `home` in new windows, which is what being set up means. */
   shown: (home: string) => boolean;
-  /** The workspace the operator is in now, where a click that opens a session or a file opens it. */
-  activeWorkspace: () => string | null;
+  /**
+   * The workspace at `home` where its clicks open a session or a file, made and titled `agentName` when none is; null
+   * when the workstation can't say.
+   */
+  workspaceFor: (home: string, agentName: string) => string | null;
   /** Opens one of the home's files in the workstation, in `workspace` when given; whether it did. */
   open: (path: string, workspace: string | null) => boolean;
 }

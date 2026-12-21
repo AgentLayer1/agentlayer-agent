@@ -26,7 +26,7 @@ export const DATA_DIR = '.state';
 const CODE = /```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`/g;
 const IMPORT = /(?:^|\s)@(\S+)/g;
 
-const trimSlash = (path: string): string => (path.length > 1 ? path.replace(/\/+$/, '') : path);
+export const trimSlash = (path: string): string => (path.length > 1 ? path.replace(/\/+$/, '') : path);
 
 export const parentOf = (path: string): string => {
   const trimmed = trimSlash(path);

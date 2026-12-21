@@ -1,8 +1,8 @@
 import { pathToFileURL } from 'node:url';
-import { activeWorkspace } from '../../../../mods/workstations/adapters/cmux/read';
+import { activeWindow, createdWorkspace, homeWorkspace } from '../../../../mods/workstations/adapters/cmux/read';
 import { pageUrl } from '../../../../mods/workstations/page';
 import type { WorkstationSidebar } from '@/workstations/contract';
-import { callCmux, cmuxJson, cmuxTooOld, cmuxVersion, MIN_CMUX } from './app';
+import { callCmux, cmuxJson, cmuxTooOld, cmuxVersion, MIN_CMUX, type CmuxCall } from './app';
 import { dockHasPage, openInDock, writeDockControl } from './dock';
 
 const OPENED = {
@@ -44,10 +44,27 @@ export const openArgs = (path: string, workspace: string | null): string[] => {
   return /\.html?$/i.test(path) ? ['new-surface', '--type', 'browser', '--url', pathToFileURL(path).href, ...where] : ['open', path, ...where];
 };
 
+export const workspaceForWith =
+  (call: (args: string[]) => CmuxCall) =>
+  (home: string, agentName: string): string | null => {
+    const window = activeWindow(cmuxJson(['--json', 'tree', '--all'], call));
+    const inWindow = window ? ['--window', window] : [];
+    const listed = cmuxJson(['--json', 'workspace', 'list', ...inWindow], call);
+    if (listed === null) {
+      return null;
+    }
+    return homeWorkspace(listed, home) ?? createdWorkspace(cmuxJson(['--json', 'workspace', 'create', '--cwd', home, '--name', agentName, ...inWindow], call));
+  };
+
 export const cmuxSidebar: WorkstationSidebar = {
   install,
   remember: (home, agentName) => writeDockControl({ name: agentName, page: pageUrl(home) }),
   shown: (home) => dockHasPage(pageUrl(home)),
-  activeWorkspace: () => activeWorkspace(cmuxJson(['--json', 'tree', '--all'])),
-  open: (path, workspace) => callCmux(openArgs(path, workspace)).ok
+  workspaceFor: workspaceForWith(callCmux),
+  open: (path, workspace) => {
+    if (workspace) {
+      callCmux(['select-workspace', '--workspace', workspace]);
+    }
+    return callCmux(openArgs(path, workspace)).ok;
+  }
 };

@@ -80,7 +80,7 @@ export const fileIn = (href: string, home: string): string | null => {
   }
 };
 
-/** A click that opens a session or a file opens in the workspace the operator is in, asked only then. */
+/** A click that opens a session or a file opens in the home's workspace, asked only then. */
 export const placed = (click: ClickLine, workspace: () => string | null): ClickLine => {
   if (!opensInWorkspace(click)) {
     return click;

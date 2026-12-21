@@ -1,8 +1,16 @@
 import { expect, test } from 'bun:test';
 import { pathToFileURL } from 'node:url';
-import { activeWorkspace, browsersIn, dockTabs, pageSurface, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
+import {
+  activeWindow,
+  browsersIn,
+  dockTabs,
+  homeWorkspace,
+  pageSurface,
+  sidebarControls
+} from '../../../../mods/workstations/adapters/cmux/read';
 import { pageUrl, parseTake, samePage } from '../../../../mods/workstations/page';
-import { openArgs } from './sidebar';
+import type { CmuxCall } from './app';
+import { openArgs, workspaceForWith } from './sidebar';
 
 const ADA = '/Users/ada/Agents/Ada';
 const PAGE = pageUrl(ADA);
@@ -37,8 +45,47 @@ test('finds the home’s page in any pane by its address, whatever follows it', 
     { ref: 'surface:6', title: 'Ada', url: '' }
   ]);
   expect(dockTabs(TREE).map((tab) => tab.ref), 'the Dock tab, not the pane tabs').toEqual(['surface:3']);
-  expect(activeWorkspace(TREE)).toBe('11111111-1111-1111-1111-111111111111');
-  expect(activeWorkspace({})).toBeNull();
+  expect(activeWindow(TREE)).toBe('window:1');
+  expect(activeWindow({})).toBeNull();
+});
+
+const NOVA = '/Users/ada/Agents/Nova';
+const listed = (...workspaces: Record<string, unknown>[]) => ({ workspaces });
+
+test("a click opens in the home's workspace: the selected one when it is the home's, else another of the home's, never another agent's", () => {
+  const novaSelected = { id: 'W-1', selected: true, current_directory: NOVA };
+  const ada = { id: 'W-2', selected: false, current_directory: ADA };
+  expect(homeWorkspace(listed(novaSelected, ada), ADA), "in Nova's workspace, Ada's opens in Ada's").toBe('W-2');
+  expect(homeWorkspace(listed(novaSelected, ada), NOVA)).toBe('W-1');
+  const adaToo = { id: 'W-3', selected: true, current_directory: `${ADA}/` };
+  expect(homeWorkspace(listed(ada, adaToo), ADA), 'the one in view, when it is the home’s').toBe('W-3');
+  const elsewhere = [`${ADA}/projects/site`, `${ADA}-old`, '/Users/ada/Agents'].map((folder, index) => ({ id: `W-${index + 4}`, current_directory: folder }));
+  expect(homeWorkspace(listed(...elsewhere, { id: 'W-9' }), ADA), 'a folder inside the home, beside it, above it, or none is not the home').toBeNull();
+  expect(homeWorkspace(null, ADA)).toBeNull();
+});
+
+test("with none of the home's workspaces in the window in view, one is made for it there, named for the agent", () => {
+  const run = (workspaces: Record<string, unknown>[] | null) => {
+    const calls: string[][] = [];
+    const call = (args: string[]): CmuxCall => {
+      calls.push(args);
+      if (args.includes('list') && workspaces === null) {
+        return { ok: false, output: 'timed out' };
+      }
+      const answer = args.includes('tree') ? TREE : args.includes('list') ? listed(...(workspaces ?? [])) : { workspace_id: 'W-new' };
+      return { ok: true, output: JSON.stringify(answer) };
+    };
+    return { id: workspaceForWith(call)(ADA, 'Ada'), calls };
+  };
+  const unread = run(null);
+  expect(unread.id, 'a list that fails makes no workspace').toBeNull();
+  expect(unread.calls.some((args) => args.includes('create'))).toBe(false);
+  const found = run([{ id: 'W-2', current_directory: ADA }]);
+  expect(found.id).toBe('W-2');
+  expect(found.calls.at(-1)).toEqual(['--json', 'workspace', 'list', '--window', 'window:1']);
+  const made = run([{ id: 'W-1', selected: true, current_directory: NOVA }]);
+  expect(made.id).toBe('W-new');
+  expect(made.calls.at(-1)).toEqual(['--json', 'workspace', 'create', '--cwd', ADA, '--name', 'Ada', '--window', 'window:1']);
 });
 
 test("the Dock config's sidebar controls are each agent's page, never another browser or a terminal", () => {

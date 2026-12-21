@@ -1,7 +1,8 @@
 import { fieldsOf, textOf } from '../../../heartbeat/contract';
+import { trimSlash } from '../../../manuals/repo';
 import { pageAddress, samePage, SIDEBAR_PAGE } from '../../page';
 
-// Pure readers of what the cmux CLI prints (its tree) and of its Dock config.
+// Pure readers of what the cmux CLI prints (its tree and workspace list) and of its Dock config.
 
 /** Every Dock control the plugin writes has an id starting with this, which is how one is told from the operator's. */
 export const CONTROL_PREFIX = 'agentlayer-';
@@ -21,9 +22,11 @@ const surfacesIn = (windows: Record<string, unknown>[]): Record<string, unknown>
     .flatMap((workspace) => listOf(workspace, 'panes'))
     .flatMap((pane) => listOf(pane, 'surfaces'));
 
+export const activeWindow = (tree: unknown): string | null => textOf(fieldsOf(fieldsOf(tree).active).window_ref) ?? null;
+
 // The window the operator is in, or every window when the tree names none.
 const activeWindows = (tree: unknown): Record<string, unknown>[] => {
-  const active = textOf(fieldsOf(fieldsOf(tree).active).window_ref);
+  const active = activeWindow(tree);
   return listOf(tree, 'windows').filter((window) => !active || textOf(window.ref) === active);
 };
 
@@ -81,5 +84,15 @@ export const sidebarControls = (config: unknown): { id: string; title: string; u
     return own ? [own] : [];
   });
 
-/** The workspace the operator is in, across every window. */
-export const activeWorkspace = (tree: unknown): string | null => textOf(fieldsOf(fieldsOf(tree).active).workspace_id) ?? null;
+/** The workspace in `cmux workspace list` whose folder is `home` exactly, the selected one first. */
+export const homeWorkspace = (listed: unknown, home: string): string | null => {
+  const mine = listOf(listed, 'workspaces').filter((workspace) => {
+    const folder = textOf(workspace.current_directory);
+    return folder !== undefined && trimSlash(folder) === trimSlash(home);
+  });
+  const chosen = mine.find((workspace) => workspace.selected === true) ?? mine[0];
+  return textOf(chosen?.id) ?? null;
+};
+
+/** The workspace `cmux --json workspace create` made. */
+export const createdWorkspace = (answer: unknown): string | null => textOf(fieldsOf(answer).workspace_id) ?? null;

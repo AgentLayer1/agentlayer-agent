@@ -12,7 +12,7 @@ const station = (opened: string[][]): WorkstationSidebar => ({
   install: () => ({ ok: true, line: '' }),
   remember: () => 'present',
   shown: () => true,
-  activeWorkspace: () => 'ws-1',
+  workspaceFor: () => 'ws-1',
   open: (path, workspace) => opened.push([path, workspace ?? '']) > 0
 });
 

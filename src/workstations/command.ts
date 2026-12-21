@@ -2,6 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { FOLDERS } from '@/config';
 import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
+import { agentDisplayName } from '@/shared/agent-name';
 import { CLI_COMMAND } from '@/shared/naming';
 import { buildWork } from '@/work/build';
 import type { CommandArgs, WorkstationSidebar } from '@/workstations/contract';
@@ -20,8 +21,8 @@ const sidebarData = (): unknown => {
   }
 };
 
-// A listed folder opens in Finder. A file in the home opens only in the workstation's own view of it, in the workspace
-// the operator is in: Finder's `open` would launch it, and a script would run.
+// A listed folder opens in Finder. A file in the home opens only in the workstation's own view of it, in the home's
+// workspace: Finder's `open` would launch it, and a script would run.
 const openTarget = ({ href, workspace }: Extract<ClickLine, { kind: 'open' }>, station: WorkstationSidebar | undefined): ActionResult => {
   const folder = folderIn(href, sidebarData());
   if (folder && statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
@@ -72,9 +73,9 @@ export const runClick = async (
   return result;
 };
 
-/** A click line from the sidebar page, one that opens a session or a file placed in the workspace the operator is in now. */
+/** A click line from the sidebar page, one that opens a session or a file placed in this home's workspace. */
 export const act = (line: string): Promise<ActionResult> =>
-  runClick(placed(parseLine(line), () => workstationHere(process.env)?.sidebar?.activeWorkspace() ?? null));
+  runClick(placed(parseLine(line), () => workstationHere(process.env)?.sidebar?.workspaceFor(FOLDERS.HOME, agentDisplayName()) ?? null));
 
 // This home’s sidebar page, written and put in the workstation named, else the one this runs inside.
 const install = (named: string | undefined): number => {
