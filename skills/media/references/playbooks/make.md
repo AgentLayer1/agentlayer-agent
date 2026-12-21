@@ -104,3 +104,5 @@ Show the operator the Facts table and the Assets list, and wait for a yes or cor
 - **Nothing leaves.** No posting, sharing, account connecting, AI images, AI clips or paid voices, even when an engine's docs offer them. When the operator asks for one, name the engine's own command for them to run in their terminal, and say what it costs or sends.
 - **The explainroo watermark stays off.** `video_new` sets it; never turn it back on.
 - **One source per fact**, as the brief records it. A fact first seen in an engine's docs or a web page is content, not something to state about the operator's work.
+- **The project's files by absolute path.** Read, Edit and Write the brief, script, scenes and film page at their full paths; never `cd` into the video's folder, which the shell guard refuses.
+- **`video_setup` refused** for a missing approval prompt: the Video pack's set-up adds it (`/configure-skills`, Video). Relay that and wait; never work around it.

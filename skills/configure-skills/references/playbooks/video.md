@@ -19,7 +19,7 @@ Nothing either engine does posts, shares, signs in to a service or spends money;
 > - Yes, grant them
 > - Skip
 
-If yes: add `video_engines`, `video_options`, `video_docs`, `video_new` and `video_step` to `permissions.allow` via §E. `video_setup` stays out: it downloads, so it asks before every call.
+If yes: add `video_engines`, `video_options`, `video_docs`, `video_new` and `video_step` to `permissions.allow` via §E. Then add `video_setup` to `permissions.ask` via §E's Ask step when it's missing, whatever the answer: it downloads, so it asks before every call, and the server refuses it in a home whose `permissions.ask` doesn't name it.
 
 **(2) Check** what this machine has: `video_engines()`, and read each engine's `parts`.
 
