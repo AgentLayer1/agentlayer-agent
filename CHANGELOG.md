@@ -52,6 +52,23 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.6.1] - 2026-12-22
+
+### Changed
+- The heartbeat's cmux tab takes the agent's emoji and name while it runs (`🐙 Ada #background`
+  rather than `Heartbeat #background`), so with several agents each runner tab says whose it is.
+  The trailing `#background` still keeps it out of the cmux Manager's session list.
+
+### Fixed
+- A Start, Discuss or file click in an agent's cmux sidebar opened in whichever workspace was in
+  view, which could be another agent's, since the Dock belongs to the window. It now opens in the
+  workspace at the agent's home: the one in view when it is, else another at the home in the same
+  window, else a new one titled with the agent's name. cmux switches to it, which also lines the
+  Dock tab up with the workspace again.
+
+### Upgrade
+None — code-only, no bun install or HOME changes.
+
 ## [1.6.0] - 2026-12-21
 
 Every home gets a web sidebar beside its dashboard, which in cmux is a Dock tab of each agent's own
