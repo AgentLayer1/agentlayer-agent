@@ -2,7 +2,7 @@
 
 **You own the decision, not the code.** The prototype is a throwaway instrument. The real build follows the [feature](feature.md) playbook.
 
-Use a prototype to settle a fork by observing instead of asking: which layout, which interaction, which approach, or whether a timing or behavior holds.
+Use a prototype to settle a fork by observing instead of asking: which layout, which interaction, which approach, or whether a timing or behavior holds. A screen to show people or build from is the mock skill instead, which keeps the page.
 
 1. Name the decision the prototype exists to make. No decision, no prototype.
 2. Build in an isolated scratch directory (`mktemp -d`), away from production source. For a visual question, use plain HTML, CSS, and JS, or the lightest stack that renders the idea. For a behavioral question, write the smallest script that exercises it. No tests, no abstractions. Speed beats polish here.

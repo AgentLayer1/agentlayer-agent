@@ -441,6 +441,7 @@ Concrete approach: `Read` the existing file (treat as `{}` if absent), build the
       "Skill(agentlayer:knowledge-compile)",
       "Skill(agentlayer:media)",
       "Skill(agentlayer:mermaid)",
+      "Skill(agentlayer:mock)",
       "Skill(agentlayer:move-in)",
       "Skill(agentlayer:orchestrator)",
       "Skill(agentlayer:plan-spec)",

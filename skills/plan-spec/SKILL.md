@@ -2,11 +2,10 @@
 name: plan-spec
 description: >
   Deep-dive specification writer that reads input files, interviews the user with Socratic questioning,
-  and produces a comprehensive spec document. Use this skill whenever the user wants to plan a feature,
-  write a spec, flesh out an idea, turn rough notes into a structured plan, or go from brainstorm to
-  blueprint. Triggers on /plan-spec. Also trigger when users say things like "help me spec this out",
-  "plan this feature", "turn these notes into a spec", "interview me about this project", or
-  "I need to think through this design". Not for changing code in a repo, which is the engineer skill.
+  and produces a comprehensive spec document. Use it to plan a feature, write a spec, flesh out an
+  idea, or turn rough notes into a structured plan. Triggers on "help me spec this out", "plan this
+  feature", "turn these notes into a spec", "interview me about this project", "I need to think
+  through this design", or /plan-spec. Not for changing code in a repo, which is the engineer skill.
 allowed-tools: Read, Glob, Grep, Write, AskUserQuestion, mcp__plugin_agentlayer_agent__report_write
 ---
 

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock: reply to a request</title>
+<style>
+/* The product: replace with its own tokens and component styles. */
+:root { --bg: #fff; --card: #fff; --text: #1f2937; --muted: #6b7280; --line: #d9dde3; --brand: #2563eb; --on-brand: #fff; }
+:root[data-theme="dark"] { --bg: #17191d; --card: #212429; --text: #e8eaed; --muted: #9aa1ab; --line: #363b43; --brand: #7aa7ff; --on-brand: #10131a; }
+#app { max-width: 720px; margin: 0 auto; padding: 32px 20px 80px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+.card h2 { margin: 0 0 6px; font-size: 18px; }
+.card p { margin: 0 0 14px; color: var(--muted); }
+.btn { border: 0; border-radius: 8px; padding: 9px 14px; background: var(--brand); color: var(--on-brand); font-weight: 600; cursor: pointer; }
+
+/* The page and the mock bar: keep as they are. */
+*, ::before, ::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button, input, select, textarea { font: inherit; }
+.mockbar { position: sticky; top: 0; z-index: 1000; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 7px 14px; background: #1e1b4b; color: #e0e7ff; font: 13px/1.4 system-ui, sans-serif; }
+.mockbar label { display: inline-flex; gap: 6px; align-items: center; }
+.mockbar select, .mockbar button { background: #312e81; color: inherit; border: 1px solid #6366f1; border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+.mockbar button[aria-pressed="true"] { background: #7c3aed; }
+.mockbar .mock-end { margin-left: auto; display: flex; gap: 8px; }
+.mock-notes { display: none; max-width: 720px; margin: 0 auto; padding: 0 20px 60px; }
+.mock-notes li { margin-bottom: 8px; }
+.mock-notes .open { color: #b45309; font-weight: 600; }
+:root[data-theme="dark"] .mock-notes .open { color: #fbbf24; }
+.noted .mock-notes { display: block; }
+:where(.noted [data-note]) { position: relative; }
+.noted [data-note] { outline: 2px dashed #7c3aed; outline-offset: 3px; }
+.noted [data-note]::before { content: attr(data-pin); position: absolute; top: -14px; left: -14px; z-index: 5; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #7c3aed; color: #fff; font: 700 12px/22px system-ui, sans-serif; text-align: center; }
+</style>
+</head>
+<body>
+<div class="mockbar" role="toolbar" aria-label="Mock controls">
+  <strong>Mock</strong>
+  <span id="mock-controls" style="display:contents"></span>
+  <span class="mock-end">
+    <button type="button" id="mock-notes">Build notes</button>
+    <button type="button" id="mock-theme">Dark</button>
+    <button type="button" id="mock-reset">Reset</button>
+  </span>
+</div>
+<main id="app"></main>
+<section class="mock-notes" aria-label="Build notes"><h2>Build notes</h2><ol id="mock-list"></ol></section>
+
+<script>
+// Each entry is a dropdown in the mock bar and a key in the link: #state=sent&role=viewer. The first option is the default.
+const CONTROLS = {
+  state: { waiting: 'Waiting on a reply', sent: 'Reply sent', empty: 'No requests' },
+  role: { member: 'Member', viewer: 'Viewer' }
+};
+
+const render = ({ state, role }) => {
+  if (state === 'empty') {
+    return '<div class="card"><h2>No open requests</h2><p>You\'re all caught up.</p></div>';
+  }
+  if (state === 'sent') {
+    return '<div class="card" data-note="Shows once the reply is saved."><h2>Reply sent</h2><p>We\'ll review it within a day.</p></div>';
+  }
+  const action =
+    role === 'viewer'
+      ? '<p data-note="Do viewers see the request at all?" data-undecided>Ask a team member to reply.</p>'
+      : '<button class="btn" data-go="state=sent" data-note="Reuses the product\'s primary button.">Reply</button>';
+  return `<div class="card"><h2>Acme needs one more document</h2><p>Request 1042, opened today.</p>${action}</div>`;
+};
+
+// The mock bar: keep as it is. The link is the only state, so every view can be shared and screenshotted.
+const byId = (id) => document.getElementById(id);
+const link = () => new URLSearchParams(location.hash.slice(1));
+const pick = (name) => {
+  const wanted = link().get(name) ?? '';
+  return Object.hasOwn(CONTROLS[name], wanted) ? wanted : Object.keys(CONTROLS[name])[0];
+};
+const go = (changes) => {
+  const next = link();
+  Object.entries(changes).forEach(([name, value]) => next.set(name, value));
+  location.hash = next.toString();
+};
+const toggle = (name, on, off) => go({ [name]: link().get(name) === on ? off : on });
+
+const draw = () => {
+  const dark = link().get('theme') === 'dark';
+  const noted = link().get('notes') === 'on';
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.body.classList.toggle('noted', noted);
+  byId('mock-theme').setAttribute('aria-pressed', String(dark));
+  byId('mock-notes').setAttribute('aria-pressed', String(noted));
+
+  const view = Object.fromEntries(Object.keys(CONTROLS).map((name) => [name, pick(name)]));
+  Object.entries(view).forEach(([name, value]) => {
+    byId(`mock-control-${name}`).value = value;
+  });
+  byId('app').innerHTML = render(view);
+
+  const notes = [...byId('app').querySelectorAll('[data-note]')];
+  notes.forEach((element, index) => {
+    element.dataset.pin = String(index + 1);
+  });
+  byId('mock-list').replaceChildren(
+    ...notes.map((element) => {
+      const item = document.createElement('li');
+      if ('undecided' in element.dataset) {
+        const label = document.createElement('span');
+        label.className = 'open';
+        label.textContent = 'Undecided: ';
+        item.append(label);
+      }
+      item.append(element.dataset.note);
+      return item;
+    })
+  );
+};
+
+Object.entries(CONTROLS).forEach(([name, options]) => {
+  const label = document.createElement('label');
+  const select = document.createElement('select');
+  select.id = `mock-control-${name}`;
+  select.append(...Object.entries(options).map(([value, text]) => new Option(text, value)));
+  select.addEventListener('change', () => go({ [name]: select.value }));
+  label.append(name[0].toUpperCase() + name.slice(1), select);
+  byId('mock-controls').append(label);
+});
+byId('app').addEventListener('click', (event) => {
+  const target = event.target.closest('[data-go]');
+  if (target) {
+    go(Object.fromEntries(new URLSearchParams(target.dataset.go)));
+  }
+});
+byId('mock-notes').addEventListener('click', () => toggle('notes', 'on', 'off'));
+byId('mock-theme').addEventListener('click', () => toggle('theme', 'dark', 'light'));
+byId('mock-reset').addEventListener('click', () => {
+  location.hash = '';
+});
+addEventListener('hashchange', draw);
+draw();
+</script>
+</body>
+</html>
