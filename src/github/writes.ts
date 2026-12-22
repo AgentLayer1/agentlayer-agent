@@ -187,10 +187,10 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_issue_comment',
     description:
-      'Comment on a GitHub issue (writes to GitHub, visible to everyone with repo access), optionally with screenshots or videos attached.',
+      'Comment on a GitHub issue or a pull request\'s conversation (writes to GitHub, visible to everyone with repo access), optionally with screenshots or videos attached.',
     inputSchema: {
       ...repoField,
-      number: z.number().int().positive().describe('Issue number.'),
+      number: z.number().int().positive().describe('Issue or pull request number.'),
       body: z.string().min(1).describe('Markdown comment.'),
       attachments
     },

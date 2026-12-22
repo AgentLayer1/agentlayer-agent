@@ -78,7 +78,7 @@ The working method for code: a playbook per kind of task, principles the playboo
 | Test whether a skill or prompt change changes behavior | [eval](references/playbooks/eval.md) |
 | Give a repo a scripted way to prove the app works | [verification skill](references/playbooks/verification-skill.md) |
 
-Pull requests share one [foundation](references/pr/foundation.md) (resolve the PR, prior context, understand the change, a local build in a worktree) and never publish to GitHub, with one exception applied once the operator approves: a new title or description for their own PR (`github_pr_update`). Replies and review each end on one closing question: draft the replies or review on GitHub as the operator's pending review (unseen until they submit), commit the fixes (replies), or paste by hand. The same choices are flags (`--draft`, `--commit`, `--describe`), given up front so the closing question has nothing left to ask. Whose PR it is picks the playbook:
+Pull requests share one [foundation](references/pr/foundation.md) (resolve the PR, prior context, understand the change, a local build in a worktree) and never publish to GitHub, with two exceptions, each applied once the operator approves: a new title or description for their own PR (`github_pr_update`), and a reply that has no pending form, posted as a comment on their own PR (`github_issue_comment`). Replies and review each end on one closing question: draft the replies or review on GitHub as the operator's pending review (unseen until they submit), commit the fixes (replies), or paste by hand. The same choices are flags (`--draft`, `--commit`, `--describe`), given up front so the closing question has nothing left to ask. Whose PR it is picks the playbook:
 
 | Task | Playbook |
 |---|---|

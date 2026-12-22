@@ -253,7 +253,11 @@ export const draftReview = async ({ repo, number, summary, comments = [], replie
         .filter((comment) => review.drafted.has(commentKey(comment.path, comment.line, comment.body)))
         .map((comment) => `${comment.path}:${comment.line}: the same comment is already in your pending review`)
     ],
-    note: 'Pending: only you can see it. Open the PR on GitHub, read it through, and submit the review when it says what you mean.'
+    ...(summary === undefined ? {} : { summaryToPaste: summary }),
+    note: [
+      'Pending: only you can see it. Open the PR on GitHub, read it through, and submit the review when it says what you mean.',
+      ...(summary === undefined ? [] : ["GitHub's review box can open without the summary: if it is empty, paste `summaryToPaste` into it before submitting."])
+    ].join(' ')
   };
 };
 
@@ -261,7 +265,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'github_review_draft',
     description:
-      "Draft a review on a pull request as your pending review on GitHub: comments on lines of the diff, replies on existing review threads (thread ids from github_pr_comments), and a summary. A pending review is seen by you alone until you submit it on GitHub; this tool never submits, approves or requests changes. A second call adds to the same pending review, and a summary replaces the pending one's; GitHub edits no pending review begun without a summary, so send the summary with the first call (a late one is listed in `skipped`). A reply on a thread that already holds your pending reply, or a comment already in the draft, is skipped and listed in `skipped`, so drafts never stack.",
+      "Draft a review on a pull request as your pending review on GitHub: comments on lines of the diff, replies on existing review threads (thread ids from github_pr_comments), and a summary. A pending review is seen by you alone until you submit it on GitHub; this tool never submits, approves or requests changes. A second call adds to the same pending review, and a summary replaces the pending one's; GitHub edits no pending review begun without a summary, so send the summary with the first call (a late one is listed in `skipped`). GitHub's review box can open without a saved summary, so the text comes back as `summaryToPaste` to hand the operator; a reply to a review's body is a pull request comment (github_issue_comment), never a summary. A reply on a thread that already holds your pending reply, or a comment already in the draft, is skipped and listed in `skipped`, so drafts never stack.",
     inputSchema: {
       ...repoField,
       number: z.number().int().positive().describe('Pull request number.'),

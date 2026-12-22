@@ -111,6 +111,16 @@ describe('github_review_draft', () => {
     expect(result).toMatchObject({ review: 'R_mine', started: false });
     expect(started()).toBe(false);
     expect(calls().some((call) => call.includes('updatePullRequestReview') && call.includes('body=Two things.'))).toBe(true);
+    expect(result.summaryToPaste).toBe('Two things.');
+  });
+
+  test('a saved summary comes back to paste, since the review box can open without it', async () => {
+    const saved = await draftReview({ repo: 'acme/app', number: 12, summary: 'Two things.' });
+    expect(saved).toMatchObject({ started: true, summaryToPaste: 'Two things.' });
+    expect(saved.note).toContain('summaryToPaste');
+    const repliesOnly = await draftReview({ repo: 'acme/app', number: 12, replies: [reply] });
+    expect(repliesOnly).not.toHaveProperty('summaryToPaste');
+    expect(repliesOnly.note).not.toContain('summaryToPaste');
   });
 
   test('a summary for a pending review begun without one is handed back, and the replies still go in', async () => {
@@ -118,6 +128,7 @@ describe('github_review_draft', () => {
     const result = await draftReview({ repo: 'acme/app', number: 12, summary: 'Two things.', replies: [reply] });
     expect(result).toMatchObject({ review: 'R_mine', replies: 1 });
     expect(result.skipped[0]).toStartWith('summary: GitHub edits no pending review begun without one');
+    expect(result.summaryToPaste).toBe('Two things.');
     expect(calls().some((call) => call.includes('updatePullRequestReview'))).toBe(false);
   });
 
