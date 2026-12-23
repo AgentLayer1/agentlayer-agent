@@ -90,6 +90,9 @@ longer obey a `bunfig.toml` or `.env` file left in the home.
   the plugin's own `bunfig.toml` and load no `.env` file. Your keys in `.state/secrets/.env` load as
   before; one kept in a `.env` in the home's top folder no longer does.
 - explainroo runs without the `.npmrc` or packages of the video's folder, for the same reason.
+- Text Claude Code injects into a conversation (a subagent's report, a skill's instructions, an image note)
+  was saved as if you had typed it, so the compile could record it as your correction. It now has its own
+  `**Host:**` label in the session log. Logs already written keep their labels.
 - The SEO audit's indexing check compared Google's verdict to a label the API never returns, so it
   flagged every page. A domain property (`sc-domain:`) now works in the audit and the WordPress skill.
 - The SEO and WordPress skills described their tools as shell commands from an old CLI; they now name
