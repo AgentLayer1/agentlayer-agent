@@ -23,11 +23,13 @@ If no matching project exists, the audit still runs — output just lands in `<H
 
 ## Step 2 — Data pulls
 
-1. **GSC** — last 28 days. Use today and today-28d as the range. Two queries:
-   - `mcp__plugin_agentlayer_agent__gsc_query` with `{ startDate, endDate, dimensions: ['query', 'page'] }`
+1. **GSC** — the last 28 days that have data. Google's data stops a few days before today, so find the end first:
+   - `mcp__plugin_agentlayer_agent__gsc_query` with `dimensions: ['date']` from 60 days ago to today. The last row is `endDate`, and `startDate` is 27 days before it. Read the daily clicks too: a jump or drop inside the window is invisible in 28-day totals, so compare a full week on each side of it and lead the summary with it.
+   - `mcp__plugin_agentlayer_agent__gsc_query` with `{ startDate, endDate, dimensions: ['query', 'page'], rowLimit: 25000 }`
    - `mcp__plugin_agentlayer_agent__gsc_query` with `{ startDate, endDate, dimensions: ['page'] }`
+   - `mcp__plugin_agentlayer_agent__gsc_query` with `{ startDate, endDate, dimensions: [] }` for the site totals.
    - Focus on the **top 30 pages by impressions**.
-   - Also pull the previous 28 days for week-over-week comparison.
+   - Pull the page and total queries again for the 28 days before `startDate`, for comparison.
 
 2. **WordPress REST** (skip cleanly if non-WP):
    ```bash
@@ -62,7 +64,7 @@ If no matching project exists, the audit still runs — output just lands in `<H
 
 Fire these rules on every top-30 page:
 
-- **Rule 1** — `impressions > 1000` AND `ctr < 1%` AND top query for that page NOT present in `<title>`
+- **Rule 1** — `impressions > 1000` AND `ctr < 1%` AND the page's top query (most clicks) has at least 3 clicks AND `<title>` covers it neither in its words nor in a plain synonym. Google names the query for only some clicks, so below 3 clicks the "top query" is noise: skip the rule for that page, and say in the summary what share of the site's clicks had a named query and how many pages were skipped
 - **Rule 2** — top-10 ranking page where `gsc_inspect`'s `indexStatusResult.verdict` ≠ `PASS` OR slug missing from sitemap (check `$SITE/sitemap_index.xml` or `$SITE/sitemap.xml`)
 - **Rule 3** — meta description missing OR > 160 chars OR duplicate across pages (compare across all top-30)
 - **Rule 4** — `impressions > 1000` AND `modified` date > 180 days ago (skip if `NOT_WORDPRESS`)
