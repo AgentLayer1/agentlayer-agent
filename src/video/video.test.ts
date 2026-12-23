@@ -5,6 +5,7 @@ import { FOLDERS } from '@/config';
 import { VideoKind, VideoStep, type VideoEngine, type VideoSpec } from './contract';
 import { EXPLAINROO_VERSION, explainrooArgv, lookFile, stepArgs, withBriefSettings } from './adapters/explainroo';
 import { durationOf } from '@/media/frames';
+import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { encodeArgv, film, filmClock, filmSkeleton } from './film';
 import { videoDir } from './files';
 import { route, videoParts } from './registry';
@@ -50,8 +51,17 @@ describe('routing', () => {
 });
 
 describe('explainroo', () => {
-  test('every call runs the pinned release and asks for JSON', () => {
-    expect(explainrooArgv(['check', '/v'])).toEqual(['npx', '--yes', `explainroo@${EXPLAINROO_VERSION}`, 'check', '/v', '--json']);
+  test("every call runs the pinned release, never a copy or .npmrc from the video's folder, and asks for JSON", () => {
+    expect(explainrooArgv(['check', '/v'])).toEqual([
+      'npx',
+      '--prefix',
+      PLUGIN_SOURCE_ROOT,
+      '--yes',
+      `explainroo@${EXPLAINROO_VERSION}`,
+      'check',
+      '/v',
+      '--json'
+    ]);
   });
 
   test('each step maps to its command, and a step it lacks is refused', () => {

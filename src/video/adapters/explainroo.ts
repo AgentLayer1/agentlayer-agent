@@ -7,6 +7,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { runProgram } from '@/media/run';
 import { env, envWithoutSecrets } from '@/shared/env';
+import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { VideoKind, VideoStep, type Outcome, type StepInput, type VideoBrand, type VideoEngine, type VideoPart, type VideoSpec } from '../contract';
 import { copyAssets, filesSince } from '../files';
 import { reportOf } from '../run';
@@ -20,7 +21,8 @@ const MISSING = 'npx not found, which runs explainroo. Install Node.js 20.11 or 
 
 const STEPS = [VideoStep.Voice, VideoStep.Words, VideoStep.Check, VideoStep.Sheet, VideoStep.Still, VideoStep.Render, VideoStep.Verify] as const;
 
-const NPX = ['npx', '--yes', `explainroo@${EXPLAINROO_VERSION}`];
+/** npx takes its settings (`.npmrc`) and any installed copy from the prefix, by default the video's folder, which the agent writes. */
+const NPX = ['npx', '--prefix', PLUGIN_SOURCE_ROOT, '--yes', `explainroo@${EXPLAINROO_VERSION}`];
 
 export const explainrooArgv = (args: readonly string[]): string[] => [...NPX, ...args, '--json'];
 
