@@ -22,7 +22,7 @@ import { resolve } from 'node:path';
 const GIT_TIMEOUT_MS = 1000;
 
 /** The current branch, or empty when the directory is not a repository or git does not answer in time. */
-const currentBranch = (dir: string): string => {
+export const currentBranch = (dir: string): string => {
   try {
     const proc = spawnSync('git', ['-c', 'core.useBuiltinFSMonitor=false', 'branch', '--show-current'], {
       cwd: dir,
@@ -37,7 +37,7 @@ const currentBranch = (dir: string): string => {
 };
 
 /** The `**Emoji:**` field of the launch directory's IDENTITY.md, when the session runs from an agent home. */
-const identityEmoji = (dir: string | undefined): string | undefined => {
+export const identityEmoji = (dir: string | undefined): string | undefined => {
   if (!dir) return undefined;
   try {
     return emojiIn(readText(resolve(dir, 'IDENTITY.md'))) || undefined;
@@ -136,7 +136,7 @@ const print = (text: string): Promise<number> => Bun.write(Bun.stdout, text);
 
 /**
  * `--setting` prints the settings entry that runs this very script, for init and upgrade to
- * merge; otherwise the two-line footer.
+ * merge; otherwise the footer: two lines in Claude Code, one in Antigravity.
  */
 export const runStatusLine = async (args: string[], cliPath: string): Promise<void> => {
   if (args.includes('--setting')) {
@@ -160,7 +160,8 @@ export const runStatusLine = async (args: string[], cliPath: string): Promise<vo
       branch: dir ? currentBranch(dir) : '',
       emoji: identityEmoji(projectDir),
       theme: terminalTheme(projectDir),
-      heartbeat: readHeartbeat(projectDir)
+      heartbeat: readHeartbeat(projectDir),
+      oneRow: payload.product === 'antigravity'
     })
   );
 };

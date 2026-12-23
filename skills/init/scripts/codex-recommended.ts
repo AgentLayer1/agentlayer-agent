@@ -3,7 +3,7 @@
  * footprint lists the ones a user file still carries with the recommended value.
  */
 import { resolve } from 'node:path';
-import { isRecord } from '../../../src/shared/json-block';
+import { isRecord, valueAt } from '../../../src/shared/json-block';
 import { CODEX_MODEL, RETIRED_CODEX_MODELS } from './codex-model';
 
 export type Toml = Record<string, unknown>;
@@ -31,6 +31,9 @@ export const PROFILE = {
 /** How each recommended rule in `rules/default.rules` justifies itself, so a rule of ours can be told from the user's own. */
 export const ruleJustification = (prefix: string): string => `${prefix} waits for me`;
 
+/** The status line the Codex plugin ships, by the names its manifest and server use. */
+const STATUS_LINE = { server: 'agentlayer-statusline', tool: 'statusline' } as const;
+
 /** Every key the note recommends for this config, home and model catalog, whether or not it is set already. */
 export const codexRecommendations = (home: string, config: Toml, catalog: unknown[]): Recommendation[] => {
   const models = catalog.filter((item): item is CatalogModel => isRecord(item) && typeof item.slug === 'string');
@@ -43,6 +46,7 @@ export const codexRecommendations = (home: string, config: Toml, catalog: unknow
     models
       .filter((item) => item.visibility === 'list' && typeof item.priority === 'number')
       .sort((left, right) => (left.priority ?? 0) - (right.priority ?? 0))[0];
+  const chosenLine = valueAt(config, 'tui', 'status_line_provider');
   const maxWindow = activeModel?.max_context_window;
   const largerWindow =
     activeModel && typeof maxWindow === 'number' && maxWindow > (activeModel.context_window ?? maxWindow)
@@ -94,6 +98,21 @@ export const codexRecommendations = (home: string, config: Toml, catalog: unknow
       value: 'never',
       why: 'keep the scrollback so earlier output stays selectable'
     },
+    // Another status line the operator chose, Codex's default included, is theirs.
+    ...(chosenLine === undefined || valueAt(chosenLine, 'server') === STATUS_LINE.server
+      ? [
+          {
+            path: ['tui', 'status_line_provider', 'server'],
+            value: STATUS_LINE.server,
+            why: "the agent's status line in every Codex session; init and upgrade set it when they can, since Codex ignores this choice in a home's config"
+          },
+          {
+            path: ['tui', 'status_line_provider', 'tool'],
+            value: STATUS_LINE.tool,
+            why: 'goes with the line above'
+          }
+        ]
+      : []),
     {
       // The key Codex matches is the resolved path, as codex-setup writes it.
       path: ['projects', resolve(home), 'trust_level'],

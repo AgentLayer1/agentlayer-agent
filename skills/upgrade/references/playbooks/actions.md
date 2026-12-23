@@ -150,7 +150,12 @@ the only way to write the workspace's read-only `.codex/` directory. The tool th
 copy of the plugin current: when the registration check finds it stale (an older version, or skill text changed
 since), it runs `codex plugin remove` and `codex plugin add` itself, and `copyRefresh` lists what
 ran. A step that failed stops the rest; put it and every step after it in the Step 6 report as a
-`manual:` note, since a failed add leaves Codex with no copy of the plugin. When the tool is
+`manual:` note, since a failed add leaves Codex with no copy of the plugin. With the copy current, the
+tool turns the agent's status line on in the operator's own Codex config, saved by Codex itself, without
+asking; `statusLine.status` says how it went. On `chosen`, add one line to the Step 6 report: Codex now
+shows the agent's status line in every session on this machine, and `/statusline` changes it. On
+`unavailable`, carry its `detail` as a `manual:` note; on `current` or `kept` (the operator chose another) stay
+silent. When the tool is
 unavailable, the generator runs from the shell, which refreshes nothing, so the preflight's
 `stale-copy` commands go in that `manual:` note instead:
 
@@ -187,7 +192,7 @@ longer lifts it, so a directory the agent writes that is neither the home nor th
 belongs in `settings.local.json`'s `permissions.additionalDirectories` before the next run. Then generate the user-level note and carry its path and every block it holds (the keys,
 among them the context window read from Codex's model catalog cache, and when the user config
 lacks them a profile and a rules file) into the Step 6 report as a `manual:` note; the plugin
-never writes a user-level file, and the home's profile carries the user-level denies until the
+writes nothing else at user level, and the home's profile carries the user-level denies until the
 operator pastes:
 
 ```bash

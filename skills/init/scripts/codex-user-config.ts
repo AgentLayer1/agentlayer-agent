@@ -2,10 +2,10 @@
 /**
  * The recommended user-level Codex settings, as a paste-ready note. Codex ignores telemetry
  * and provider keys in a project config, the analytics, feedback, animation, and update keys
- * are the operator's own rather than any home's, and the plugin never writes a user-global
- * file on either host, so this prints what is missing and, with `--out`, saves a note the
- * operator can open after the session. Print-only: the operator's files are never edited.
- * The home's own footer status line is written by `codex-setup.ts`, not recommended here.
+ * are the operator's own rather than any home's, and the plugin writes no user-global file but
+ * for the status line choice `codex_setup` has Codex save, so this prints what is missing and,
+ * with `--out`, saves a note the operator can open after the session. Print-only itself.
+ * The home's own footer items are written by `codex-setup.ts`, not recommended here.
  * The model is the home's to choose, so it is recommended only to move off a past home default.
  * The context window is recommended from Codex's own model catalog cache: the default window
  * is well under the `max_context_window` the catalog serves, and a larger request is clamped to
@@ -185,8 +185,8 @@ const note = (): string => {
   const lines = [
     `# Codex user settings for ${home}`,
     '',
-    `Generated ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC by the plugin. The plugin never edits`,
-    `\`${configPath}\` or \`${rulesPath}\`; every line below is yours to paste. These keys are user-level only:`,
+    `Generated ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC by the plugin. Beyond the status line, which Codex`,
+    `saves for it, the plugin never edits \`${configPath}\` or \`${rulesPath}\`; every line below is yours to paste. These keys are user-level only:`,
     'Codex ignores telemetry, notification, and provider keys in a project config, so the home cannot carry them,',
     'and the context window is a cost choice for every session on this machine, not for one agent.',
     ''

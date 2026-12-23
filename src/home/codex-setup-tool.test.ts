@@ -78,6 +78,7 @@ describe('codex_setup tool', () => {
         ok: boolean;
         message: string;
         copyRefresh?: { command: string; status: string }[];
+        statusLine?: { status: string };
       };
     };
 
@@ -91,9 +92,12 @@ describe('codex_setup tool', () => {
     test('removes and adds the plugin again, and says so', async () => {
       const result = await setup();
       expect(result.ok).toBe(true);
-      expect(readFileSync(LOG, 'utf-8')).toBe(`plugin remove ${id}\nplugin add ${id}\n`);
+      expect(readFileSync(LOG, 'utf-8')).toBe(`plugin remove ${id}\nplugin add ${id}\napp-server --stdio\n`);
       expect(result.copyRefresh?.map((step) => step.status)).toEqual(['ok', 'ok']);
       expect(result.message).toContain('was refreshed');
+      // The stand-in answers nothing, as a Codex that can't start would.
+      expect(result.statusLine?.status).toBe('unavailable');
+      expect(result.message).toContain('/statusline');
     });
 
     test('a step that fails stops the rest, and the message names every command left to run', async () => {
@@ -105,6 +109,7 @@ describe('codex_setup tool', () => {
         [`codex plugin add ${id}`, 'failed']
       ]);
       expect(result.message).toContain(`run \`codex plugin add ${id}\` yourself`);
+      expect(result.statusLine).toBeUndefined();
     });
 
     test('a step after a failed one is listed as skipped, never run', async () => {

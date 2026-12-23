@@ -132,7 +132,7 @@ export const codexHost = {
     },
     statusline: {
       level: 'partial',
-      note: "Codex's own items (model, folder, branch, approval mode, context), not the agent's two lines: those need Codex's experimental status line provider"
+      note: "needs Codex 0.178 or later, and shows in every Codex session on the machine: Codex ignores the choice in a home's config, so init and upgrade save it in the operator's own, unless they chose another"
     },
     team: { level: 'yes' },
     ...CLAUDE_CODE_ONLY
@@ -175,6 +175,7 @@ export const codexHost = {
         ];
   },
   launchIssue: () => null,
+  chooseStatusLine: () => import('@/hosts/adapters/codex/choose-footer').then(({ chooseFooter }) => chooseFooter()),
   delivery: {
     kind: 'inject',
     files: staticContextFiles,

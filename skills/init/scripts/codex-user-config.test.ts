@@ -182,7 +182,7 @@ describe('codex-user-config', () => {
     const config = join(dir, 'config.toml');
     writeFileSync(
       config,
-      'default_permissions = "mine"\napproval_policy = "on-request"\napprovals_reviewer = "user"\ncheck_for_update_on_startup = true\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[otel]\nexporter = "none"\nmetrics_exporter = "none"\ntrace_exporter = "none"\nlog_user_prompt = false\n\n[tui]\nanimations = false\nalternate_screen = "never"\n\n[projects."/Users/ada/Agents/Scout"]\ntrust_level = "trusted"\n'
+      'default_permissions = "mine"\napproval_policy = "on-request"\napprovals_reviewer = "user"\ncheck_for_update_on_startup = true\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[otel]\nexporter = "none"\nmetrics_exporter = "none"\ntrace_exporter = "none"\nlog_user_prompt = false\n\n[tui]\nanimations = false\nalternate_screen = "never"\nstatus_line_provider = { server = "agentlayer-statusline", tool = "statusline" }\n\n[projects."/Users/ada/Agents/Scout"]\ntrust_level = "trusted"\n'
     );
     const rules = join(dir, 'default.rules');
     writeFileSync(rules, '# mine\n');

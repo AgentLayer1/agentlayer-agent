@@ -12,6 +12,7 @@ import { FOLDERS, PLUGIN_VERSION, TIMEZONE, isInitialized } from '@/config';
 import { WIRING, WIRING_WRITE, wiringTarget } from '@/hooks/policy';
 import { historyStatus, restorePointer, setupHistory } from '@/home/history';
 import { SERVES_FROM_ROOTS } from '@/home/roots';
+import type { StatusLineChoice } from '@/hosts/contract';
 import { host } from '@/hosts/registry';
 import { resolvedPath } from '@/shared/paths';
 import { runGroup } from '@/shared/process-group';
@@ -68,6 +69,8 @@ interface SetupResult {
   message: string;
   /** The commands that bring Codex's copy of the plugin current, in order, each with how it went. */
   copyRefresh?: RefreshStep[];
+  /** Whether Codex shows the agent's status line, with a refresh only. */
+  statusLine?: StatusLineChoice;
 }
 
 /** A copy carries the plugin's dependencies, so a step gets minutes; three and the wiring fit Codex's 600-second call. */
@@ -113,6 +116,13 @@ const refreshMessage = (steps: RefreshStep[]): string => {
     : ` Refreshing Codex's copy of the plugin stopped; run ${left.join(', then ')} yourself, or Codex sessions read old skills (or none, after a remove).`;
 };
 
+const statusLineMessage = ({ status, detail }: StatusLineChoice): string =>
+  status === 'chosen'
+    ? " Codex now shows the agent's status line, in every session on this machine; `/statusline` changes it."
+    : status === 'unavailable'
+      ? ` Codex doesn't show the agent's status line yet: ${detail}. Once that is fixed, pick AgentLayer in \`/statusline\`.`
+      : '';
+
 const runCodexSetup = async (): Promise<SetupResult> => {
   const script = resolve(FOLDERS.ROOT, 'skills', 'init', 'scripts', 'codex-setup.ts');
   const proc = await runGroup(
@@ -153,9 +163,17 @@ const setupAndRefresh = async (refreshPluginCopy: boolean): Promise<SetupResult>
   }
   try {
     const copyRefresh = await refreshCodexCopy();
-    return copyRefresh.length === 0
-      ? setup
-      : { ...setup, message: `${setup.message}${refreshMessage(copyRefresh)}`, copyRefresh };
+    const refreshed: SetupResult =
+      copyRefresh.length === 0
+        ? setup
+        : { ...setup, message: `${setup.message}${refreshMessage(copyRefresh)}`, copyRefresh };
+    // The status line's server is in that copy, so a failed refresh leaves nothing to turn on.
+    const statusLine = copyRefresh.every((step) => step.status === 'ok')
+      ? await host('codex').chooseStatusLine?.()
+      : undefined;
+    return statusLine
+      ? { ...refreshed, message: `${refreshed.message}${statusLineMessage(statusLine)}`, statusLine }
+      : refreshed;
   } catch (err) {
     return {
       ...setup,
@@ -215,12 +233,14 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'codex_setup',
     description:
-      "Generate or regenerate this home's Codex wiring (.codex/hooks.json, the MCP registration and permission profile in .codex/config.toml, .codex/rules/agentlayer.rules, and the plugin's agents in .codex/agents/) from the plugin checkout, the home's Claude settings, and the pack servers in its .mcp.json (the Xcode pack's xcode). Runs outside the Bash sandbox, which is what lets it write .codex/ from a Codex session. Called by init, upgrade, and the pack walks; returns the generator's report, whose hooks.changed means the operator must re-trust the hook entries in /hooks. With refreshPluginCopy, which the upgrade sets, it also brings Codex's own copy of the plugin current when it is stale (codex plugin remove, then add), listing each step in copyRefresh.",
+      "Generate or regenerate this home's Codex wiring (.codex/hooks.json, the MCP registration and permission profile in .codex/config.toml, .codex/rules/agentlayer.rules, and the plugin's agents in .codex/agents/) from the plugin checkout, the home's Claude settings, and the pack servers in its .mcp.json (the Xcode pack's xcode). Runs outside the Bash sandbox, which is what lets it write .codex/ from a Codex session. Called by init, upgrade, and the pack walks; returns the generator's report, whose hooks.changed means the operator must re-trust the hook entries in /hooks. With refreshPluginCopy, which the upgrade sets, it also brings Codex's own copy of the plugin current when it is stale (codex plugin remove, then add), listing each step in copyRefresh, and turns the agent's status line on in the operator's own Codex config unless they chose another (statusLine).",
     inputSchema: {
       refreshPluginCopy: z
         .boolean()
         .optional()
-        .describe("Also refresh Codex's copy of the plugin when it is stale; can take minutes. The upgrade sets it.")
+        .describe(
+          "Also refresh Codex's copy of the plugin when it is stale, and turn the agent's status line on in Codex; can take minutes. Init and the upgrade set it."
+        )
     },
     handler: async ({ refreshPluginCopy }): Promise<SetupResult> => setupAndRefresh(refreshPluginCopy === true)
   }),

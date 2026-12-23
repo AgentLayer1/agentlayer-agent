@@ -217,4 +217,15 @@ export interface HostAdapter {
    * Checked for the session's own host only, unlike `homeIssues`.
    */
   launchIssue: () => LaunchIssue | null;
+  /**
+   * Turns the agent's status line on in the operator's own settings, for a host that takes that choice nowhere else.
+   */
+  chooseStatusLine?: () => Promise<StatusLineChoice>;
+}
+
+/** `kept`: the operator chose another status line, or the host's own, which stays. */
+export interface StatusLineChoice {
+  status: 'chosen' | 'current' | 'kept' | 'unavailable';
+  /** Why it is unavailable. */
+  detail?: string;
 }

@@ -20,6 +20,13 @@
     "google-search-console"
   ],
   "skills": "./skills/",
+  "mcpServers": {
+    "agentlayer-statusline": {
+      "command": "bun",
+      "args": ["./src/hosts/adapters/codex/footer.ts"],
+      "cwd": "."
+    }
+  },
   "interface": {
     "displayName": "AgentLayer",
     "shortDescription": "Change models. Keep the brain.",

@@ -1,5 +1,5 @@
 /**
- * The two-line footer a Claude Code or Antigravity session shows.
+ * The footer a session shows: two lines in Claude Code, the same on one in Codex and Antigravity (`oneRow`).
  *
  * Line one: model with its effort level, folder (a `file://` link), git branch, and a word on the home's heartbeat when
  * it stopped or waits for a runner. Line two: a context bar with the percentage, session cost with the hourly rate,
@@ -58,6 +58,8 @@ export interface StatusLineOptions {
   now?: number;
   /** The home's heartbeat view, as far as its health and what waits for a runner; absent outside a home. */
   heartbeat?: StatusLineHeartbeat | null;
+  /** Everything on one line, where a second row is cut off or crowds the prompt; a cost of zero is left out. */
+  oneRow?: boolean;
 }
 
 export interface StatusLineHeartbeat extends HealthInput {
@@ -193,10 +195,12 @@ export const renderStatusLine = (payload: StatusLinePayload, options: StatusLine
   ];
   const second = [
     ...usage,
-    `${paint(`$${cost.toFixed(2)}`, ANSI.yellow)}${hourly}`,
+    ...(options.oneRow && cost === 0 ? [] : [`${paint(`$${cost.toFixed(2)}`, ANSI.yellow)}${hourly}`]),
     ...(durationMs > 0 ? [paint(`⏱ ${formatDuration(durationMs)}`, ANSI.cyan)] : []),
     ...(limits.length > 0 ? [`⏳ ${limits.join(' · ')}`] : [])
   ];
 
-  return `${first.join(` ${SEP} `)}\n\n${second.join(` ${SEP} `)}`;
+  return options.oneRow
+    ? [...first, ...second].join(` ${SEP} `)
+    : `${first.join(` ${SEP} `)}\n\n${second.join(` ${SEP} `)}`;
 };

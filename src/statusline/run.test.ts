@@ -109,6 +109,20 @@ describe(`${AGENT_SLUG} statusline`, () => {
     expect(recorded()).toEqual([['antigravity', 'c1', 'working']]);
   });
 
+  test('Antigravity gets one row, and no cost while it is zero; Claude Code keeps two', () => {
+    const dir = scratch();
+    const session = {
+      model: { display_name: 'Gemini 4 Argon' },
+      workspace: { current_dir: dir, project_dir: dir },
+      context_window: { used_percentage: 10 }
+    };
+    const antigravity = plain(run(JSON.stringify({ ...session, product: 'antigravity', cost: { total_usd: 0 } }), dir).stdout);
+    expect(antigravity).not.toContain('\n');
+    expect(antigravity).toContain('🤖 Gemini 4 Argon │');
+    expect(antigravity).toEndWith('10%');
+    expect(plain(run(JSON.stringify(session), dir).stdout).split('\n')).toHaveLength(3);
+  });
+
   test("--title prints the conversation's title on one line, and Antigravity before it has one", () => {
     const dir = scratch();
     expect(run(JSON.stringify({ conversation_title: '  Read /etc/hosts\nline count ' }), dir, '--title').stdout).toBe(
