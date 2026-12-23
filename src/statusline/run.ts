@@ -14,7 +14,6 @@ import {
   type StatusLineOptions,
   type StatusLinePayload
 } from '@/statusline/render';
-import { statusLineSetting } from '@/statusline/setting';
 import { terminalTheme } from '@/statusline/theme';
 import { dataDirOf } from '@/shared/naming';
 import { emojiIn } from '@/shared/persona';
@@ -141,23 +140,11 @@ const notePrompt = async (payload: AntigravityStatus & Pick<StatusLinePayload, '
 const windowTitle = (payload: AntigravityStatus): string =>
   payload.conversation_title?.replace(/\s+/g, ' ').trim() || 'Antigravity';
 
-// Seconds between Claude Code's reruns of the status line, beside its own events.
-const REFRESH_SECONDS = 30;
-
 /** Awaited so the caller can exit right after: a pipe write is not guaranteed to have flushed when it returns. */
 const print = (text: string): Promise<number> => Bun.write(Bun.stdout, text);
 
-/**
- * `--setting` prints the settings entry that runs this very script, for init and upgrade to
- * merge; otherwise the footer: two lines in Claude Code, one in Antigravity.
- */
-export const runStatusLine = async (args: string[], cliPath: string): Promise<void> => {
-  if (args.includes('--setting')) {
-    // Claude Code reruns the line only on this session's own events; the heartbeat's state changes in another tab.
-    const statusLine = { ...statusLineSetting(cliPath), refreshInterval: REFRESH_SECONDS };
-    await print(`${JSON.stringify({ statusLine }, null, 2)}\n`);
-    return;
-  }
+/** Prints the footer, two lines in Claude Code and one in Antigravity, or with `--title` Antigravity's window title. */
+export const runStatusLine = async (args: string[]): Promise<void> => {
   const raw = await Bun.stdin.text();
   const payload = parse<StatusLinePayload & AntigravityStatus>(raw);
   if (!payload) return;

@@ -36,7 +36,7 @@ async function loadProjectEnv(): Promise<void> {
 // skips the settings walk and the home gate every other verb needs.
 if (process.argv[2] === 'statusline') {
   const { runStatusLine } = await import('@/statusline/run');
-  await runStatusLine(process.argv.slice(3), import.meta.path);
+  await runStatusLine(process.argv.slice(3));
   process.exit(0);
 }
 
@@ -97,7 +97,7 @@ Groups:
   capture                           Capture text / a file / stdin into raw/inbox/ (or feedback.md) for the next compile
   session-capture                   Ingest a session transcript into raw/sessions/<today>.md (called by Claude Code hooks)
   session-start                     Emit dynamic context (today / last session tail / git activity) for the host's SessionStart hook
-  statusline                        Render Claude Code's footer from the status-line JSON on stdin (--setting: the settings entry; --title: Antigravity's window title)
+  statusline                        Render Claude Code's footer from the status-line JSON on stdin (--title: Antigravity's window title)
   task                              Read + mutate task files under projects/*/tasks/
   compile                           Knowledge-compile state (synthesis runs in Claude Code, not here)
   knowledge                         Wiki maintenance (lint)

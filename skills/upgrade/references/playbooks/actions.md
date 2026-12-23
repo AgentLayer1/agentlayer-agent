@@ -137,6 +137,51 @@ Write back valid JSON. Idempotent:
 re-running adds nothing. Never add a `Skill(agentlayer:<name>)` grant or MCP tool grant whose name is retired (the
 maps in `src/shared/retired-skills.ts`), whatever an older release's action names.
 
+**init baseline (always)** — call `run_upgrade` with `{ baseline: true }`, before the two wirings below: they
+read the settings it completes, so after them a new rule would reach Codex and Antigravity one upgrade
+late. Init writes a home's `.gitignore`, its Claude settings and its status line once, and no template
+merge touches them, so a home that missed an entry would stay behind forever. The `.gitignore` gap
+loses data: without `!.state/knowledge.json` the compile cursor never enters history, and a restored
+home's next compile re-ingests everything. The call never waits on a CHANGELOG block, so a home that
+skipped releases still converges. It runs outside the sandbox, which can't write `.claude/`. Never
+merge any of it by hand.
+
+It adds only what the home's own two settings files lack of the baseline in init's settings playbook,
+which says how an operator lifts an entry. It renames retired grants, deletes keys an earlier release
+wrote, and re-points a status line of the agent's that names another checkout, which a version-pinned
+plugin cache leaves behind on every release. Every other value is kept. Both files are copied to
+`.state/updates/baseline-<stamp>/` before the first write, and a run that finds nothing missing writes
+nothing.
+
+In its `report`:
+
+- **`settings.written`** names the files it changed; `[]` means the home was current. `settings.fill`,
+  `settings.remove`, `settings.retiredGrants` and `settings.statusLine` say what changed, for Step 6.
+- **`settings.newDenies`** are the added denies the operator's user settings don't have, so nothing
+  blocked them here before. Name them in Step 6 with the way out: move one to the home's
+  `permissions.ask` or `allow`, since a deleted one comes back on the next upgrade.
+- **`settings.overrides`** are the single values the home now sets that the operator's user settings set
+  otherwise, `user` and `home` beside each `key`. The home's win in it, so one can loosen a stricter
+  choice of theirs (`sandbox.autoAllowBashIfSandboxed`, `cleanupPeriodDays`). Name every one in Step 6
+  with the way back: put their value in the home's `.claude/settings.local.json`, which is then kept.
+- **`settings.userTrafficKill`** is `true` when `~/.claude/settings.json` sets
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` for every home on the machine, which hides `/design`,
+  artifacts and Remote Control: never write that file; carry a `manual:` note telling the operator to
+  delete the line.
+- **`gitignore`** is what it added or rewrote there.
+- **`identity`**: `current` needs nothing. `mismatch` means `version.json` records another plugin, so this is
+  not this agent's home and nothing was written: stop and tell the operator which plugin it names.
+  `unreadable` means it didn't parse; restore it from the brain repo.
+
+On `ok: false`, show the `stderr` and stop before the wirings. A settings file that doesn't parse is the
+usual cause, and then nothing was written. When the tool isn't available, or refuses because this isn't an
+agent home though its `version.json` is there without a `plugin`, hand the operator the same run for
+their own terminal, both real paths substituted; it records the plugin too:
+
+```bash
+( bun "<plugin root>/skills/init/scripts/home-baseline.ts" --home "<home>" --write )
+```
+
 **codex wiring (always, when applicable)** — this home runs Codex when either holds:
 `$HOME_DIR/.codex/hooks.json` exists, or this session itself runs under Codex (the `<skill>`
 block wrapper; no agent context or tools yet is the symptom of an unwired home), so a home
@@ -163,7 +208,8 @@ bun "$PLUGIN_ROOT/skills/init/scripts/codex-setup.ts" --home "$HOME_DIR" --write
 
 The generator also fills missing home-level `model` and `model_reasoning_effort` keys with
 `gpt-6.3-astra` and `high`, and a missing `project_doc_max_bytes` with `65536`, so a manual past
-Codex's default 32,768-byte read is not cut. Each existing home-level value is preserved (a home still on the
+Codex's default 32,768-byte read is not cut. When Codex's model catalog lists a larger window than the
+home model's default, it fills `model_context_window` and `model_auto_compact_token_limit` too, unless the home sets either. Each existing home-level value is preserved (a home still on the
 old default is moved once by a migration script: `gpt-6.1-sol` by 1.0.3, `gpt-6.2-sol` by 1.4.0). This applies to previously
 wired homes as well as new ones and takes precedence over the user's global Codex defaults;
 report the resulting pair in Step 6. The user-global paste note no longer recommends a reasoning
@@ -173,7 +219,8 @@ the Step 6 `manual:` note with the rest. If Astra is unavailable to the operator
 model and set it in the home config.
 
 The generator also writes the home's permission posture from its Claude settings
-(a `[permissions.agentlayer]` profile that denies the secrets store and `.env` reads, makes
+(a `[permissions.agentlayer]` profile that denies every read those deny, plus any read block the
+operator's user-level Claude settings or Codex profile adds, since Codex applies one profile and never theirs beside it, makes
 `.git` writable, and lists the code path and `additionalDirectories` as workspace roots) and
 `.codex/rules/agentlayer.rules` (one prompt rule per `Bash(…)` entry in `permissions.ask`, and one forbidden rule per
 `Bash(…)` entry in `permissions.deny`), it
@@ -190,8 +237,7 @@ longer lifts it, so a directory the agent writes that is neither the home nor th
 belongs in `settings.local.json`'s `permissions.additionalDirectories` before the next run. Then generate the user-level note and carry its path and every block it holds (the keys,
 among them the context window read from Codex's model catalog cache, and when the user config
 lacks them a profile and a rules file) into the Step 6 report as a `manual:` note; the plugin
-writes nothing else at user level, and the home's profile carries the user-level denies until the
-operator pastes:
+writes nothing else at user level, and no home needs any of it: it is for Codex sessions outside one:
 
 ```bash
 DATA_DIR="$HOME_DIR/.state"

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
@@ -60,11 +60,17 @@ describe('run_upgrade', () => {
     expect(await runMigration(script, '1.2.4')).toMatchObject({ ok: false, found: true, exitCode: 3 });
   });
 
-  test('takes a version or install, never both and never neither', async () => {
-    expect(
-      await tools[0].handler({ version: '1.2.3', install: true })
-    ).toMatchObject({ ok: false });
-    expect(await tools[0].handler({})).toMatchObject({ ok: false });
+  test('takes exactly one of a version, install and baseline', async () => {
+    const mixed = [{}, { version: '1.2.3', install: true }, { version: '1.2.3', baseline: true }, { install: true, baseline: true }];
+    const answers = await Promise.all(mixed.map((args) => tools[0].handler(args)));
+    answers.forEach((answer) => expect(answer).toMatchObject({ ok: false, message: expect.stringContaining('exactly one') }));
+  });
+
+  test("baseline writes what this home's settings lack", async () => {
+    process.env.AGENT_HOME = home;
+    expect(await tools[0].handler({ baseline: true })).toMatchObject({ ok: true, message: 'The baseline completed.' });
+    const { permissions } = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf-8'));
+    expect(permissions.deny).toContain('Read(~/.aws/**)');
   });
 
   test('install needs a pluginRoot it accepts', async () => {

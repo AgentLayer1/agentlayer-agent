@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { agentSlug, pluginName } from '../../../src/shared/naming';
@@ -9,6 +9,8 @@ const PLUGIN_NAME = pluginName();
 const AGENT_SLUG = agentSlug();
 
 const SCRIPT = resolve(import.meta.dir, 'home-baseline.ts');
+const HAIKU = 'ANTHROPIC_DEFAULT_HAIKU_MODEL';
+const TRAFFIC_KILL = 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC';
 const TEMPLATE = readFileSync(resolve(import.meta.dir, '..', '..', '..', 'templates', '.gitignore'), 'utf-8');
 const MISSING_GRANTS = [
   `Skill(${PLUGIN_NAME}:dashboard)`,
@@ -164,25 +166,27 @@ describe('home-baseline gitignore', () => {
 });
 
 describe('home-baseline settings', () => {
-  const fresh = run(scratchHome()).settings;
+  const settingsOf = (files: { settings?: object; local?: object } = {}, extra: string[] = []) =>
+    run(scratchHome(files), extra).settings;
+  const fresh = settingsOf();
+  const freshLists = fresh.fill.permissions;
   const baselineAllowMinus = (drop: string[]): string[] =>
-    fresh.allowMissing.filter((entry: string) => !drop.includes(entry));
+    freshLists.allow.filter((entry: string) => !drop.includes(entry));
 
   test('reports the baseline grants a home is missing, and keeps remove_worktree out', () => {
-    expect(fresh.allowMissing).toEqual(expect.arrayContaining(MISSING_GRANTS));
-    expect(fresh.allowMissing).not.toContain(`mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__remove_worktree`);
-    const home = scratchHome({
+    expect(freshLists.allow).toEqual(expect.arrayContaining(MISSING_GRANTS));
+    expect(freshLists.allow).not.toContain(`mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__remove_worktree`);
+    const { permissions } = settingsOf({
       settings: {
-        permissions: { allow: [...baselineAllowMinus(MISSING_GRANTS), 'Bash(make *)'], ask: fresh.askMissing }
+        permissions: { allow: [...baselineAllowMinus(MISSING_GRANTS), 'Bash(make *)'], ask: freshLists.ask }
       }
-    });
-    const { settings } = run(home);
-    expect(settings.allowMissing.sort()).toEqual([...MISSING_GRANTS].sort());
-    expect(settings.askMissing).toEqual([]);
+    }).fill;
+    expect(permissions.allow.sort()).toEqual([...MISSING_GRANTS].sort());
+    expect(permissions.ask).toBeUndefined();
   });
 
   test('never re-grants an entry the operator moved to ask or deny', () => {
-    const home = scratchHome({
+    const { allow } = settingsOf({
       settings: {
         permissions: {
           allow: baselineAllowMinus(MISSING_GRANTS),
@@ -190,176 +194,285 @@ describe('home-baseline settings', () => {
           deny: [`Skill(${PLUGIN_NAME}:humanizer)`]
         }
       }
-    });
-    const missing = run(home).settings.allowMissing;
-    expect(missing).not.toContain(`Skill(${PLUGIN_NAME}:plan-spec)`);
-    expect(missing).not.toContain(`Skill(${PLUGIN_NAME}:humanizer)`);
-    expect(missing).toContain(`Skill(${PLUGIN_NAME}:attention)`);
-  });
-
-  test('a home with only current grants reports no retired ones', () => {
-    expect(fresh.retiredGrants).toEqual([]);
+    }).fill.permissions;
+    expect(allow).not.toContain(`Skill(${PLUGIN_NAME}:plan-spec)`);
+    expect(allow).not.toContain(`Skill(${PLUGIN_NAME}:humanizer)`);
+    expect(allow).toContain(`Skill(${PLUGIN_NAME}:attention)`);
   });
 
   test('backfills an ask guard even when the entry sits in allow, never when it sits in deny', () => {
-    expect(fresh.askMissing).toContain('Bash(git push)');
-    const home = scratchHome({
+    expect(freshLists.ask).toContain('Bash(git push)');
+    const { ask } = settingsOf({
       settings: { permissions: { allow: ['Bash(git push)'], deny: ['Bash(gh pr merge *)'] } }
-    });
-    const { askMissing } = run(home).settings;
-    expect(askMissing).toContain('Bash(git push)');
-    expect(askMissing).not.toContain('Bash(gh pr merge *)');
+    }).fill.permissions;
+    expect(ask).toContain('Bash(git push)');
+    expect(ask).not.toContain('Bash(gh pr merge *)');
   });
 
-  test('backfills the Python guard into deny unless the operator already decided the entry', () => {
-    expect(fresh.denyMissing).toContain('Bash(pip install*)');
-    const home = scratchHome({
-      settings: { permissions: { allow: ['Bash(pip3 install*)'], deny: ['Bash(rm -rf *)', 'Bash(pip install*)'] } }
-    });
-    const { denyMissing } = run(home).settings;
-    expect(denyMissing).not.toContain('Bash(pip install*)');
-    expect(denyMissing).not.toContain('Bash(pip3 install*)');
-    expect(denyMissing).toContain('Bash(python3 -m pip install*)');
-  });
-
-  test('backfills the core deny list only while the user settings carry no deny list of their own', () => {
-    expect(fresh.denyMissing).toEqual(
-      expect.arrayContaining(['Bash(sudo *)', 'Read(~/.ssh/id_*)', 'Bash(pip install*)'])
+  test('backfills the whole deny list, but for an entry the operator placed in any list', () => {
+    expect(freshLists.deny).toEqual(
+      expect.arrayContaining([
+        'Bash(sudo *)',
+        'Read(~/.aws/**)',
+        'Bash(pip install*)',
+        'Read(//**/.state/secrets/**)',
+        'Edit(/**/bunfig.toml)'
+      ])
     );
-    const curated = run(scratchHome(), ['--claude-dir', claudeDirWith({ permissions: { deny: ['Bash(make *)'] } })]);
-    expect(curated.settings.denyMissing).not.toContain('Bash(sudo *)');
-    expect(curated.settings.denyMissing).toContain('Bash(pip install*)');
+    const { deny } = settingsOf({
+      settings: { permissions: { allow: ['Read(~/.npmrc)'], ask: ['Bash(sudo *)'], deny: ['Read(~/.aws/**)'] } }
+    }).fill.permissions;
+    ['Read(~/.npmrc)', 'Bash(sudo *)', 'Read(~/.aws/**)'].forEach((entry) => expect(deny).not.toContain(entry));
+    expect(deny).toContain('Read(~/.gnupg/**)');
   });
 
-  // A curated global list names the stores its author knew of, which may not include this one.
-  test('keeps the secrets store guarded even under a curated global deny list and sandbox', () => {
-    const global = {
-      permissions: { deny: ['Read(//**/.acme/secrets/**)'] },
-      sandbox: { enabled: true }
-    };
-    const curated = run(scratchHome(), ['--claude-dir', claudeDirWith(global)]).settings;
-    expect(curated.denyMissing).toContain('Read(//**/.state/secrets/**)');
-    expect(curated.sandboxMissing.denyRead).toEqual(['.state/secrets']);
-    const guarded = scratchHome({
-      settings: {
-        permissions: { deny: ['Read(//**/.state/secrets/**)'] },
-        sandbox: { filesystem: { denyRead: ['.state/secrets'] } }
-      }
-    });
-    const settled = run(guarded, ['--claude-dir', claudeDirWith(global)]).settings;
-    expect(settled.denyMissing).not.toContain('Read(//**/.state/secrets/**)');
-    expect(settled.sandboxMissing.denyRead).toEqual([]);
+  test('the user settings never stand in for the home: whatever they hold, the same gap is reported', () => {
+    const everything = { ...fresh.fill, sandbox: { enabled: true }, idleCompaction: true };
+    const covered = settingsOf({}, ['--claude-dir', claudeDirWith(everything)]);
+    expect(covered.fill).toEqual(fresh.fill);
+    expect(covered.newDenies).toEqual([]);
+    const broken = claudeDirWith();
+    writeFileSync(join(broken, 'settings.json'), '{ not json');
+    expect(settingsOf({}, ['--claude-dir', broken]).fill).toEqual(fresh.fill);
   });
 
-  test('reports the sandbox block only when neither the home nor the user settings decide it', () => {
-    if (process.platform === 'win32') {
-      expect(fresh.sandboxBlock).toBeNull();
-      return;
-    }
-    expect(fresh.sandboxBlock).toMatchObject({ enabled: true, allowUnsandboxedCommands: false });
-    expect(fresh.sandboxBlock.filesystem).not.toHaveProperty('allowWrite');
-    const userOn = ['--claude-dir', claudeDirWith({ sandbox: { enabled: true } })];
-    expect(run(scratchHome(), userOn).settings.sandboxBlock).toBeNull();
-    expect(run(scratchHome({ settings: { sandbox: { enabled: false } } })).settings.sandboxBlock).toBeNull();
-    expect(
-      run(scratchHome({ settings: { sandbox: { network: { allowedDomains: ['pypi.org'] } } } })).settings.sandboxBlock
-    ).not.toBeNull();
-  });
+  test.skipIf(process.platform === 'win32')('fills the sandbox by what the home decided about it', () => {
+    const undecided = settingsOf({ settings: { sandbox: { network: { allowedDomains: ['github.com'] } } } });
+    expect(undecided.fill.sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
+    expect(undecided.fill.sandbox.network.allowedDomains).toContain('registry.npmjs.org');
+    expect(undecided.fill.sandbox.network.allowedDomains).not.toContain('github.com');
 
-  test('backfills the uv sandbox grants a home lacks, keeping its own entries', () => {
-    expect(fresh.sandboxMissing).toEqual({
-      allowWrite: ['~/.cache/uv'],
-      denyRead: ['.state/secrets'],
-      allowedDomains: ['pypi.org', 'files.pythonhosted.org']
+    const own = { enabled: true, allowUnsandboxedCommands: true, network: { allowedDomains: ['acme.example'] } };
+    expect(settingsOf({ settings: { sandbox: own } }).fill.sandbox).toEqual({
+      failIfUnavailable: true,
+      autoAllowBashIfSandboxed: true,
+      filesystem: { denyRead: ['.state/secrets'], allowWrite: ['~/.cache/uv'] },
+      credentials: { files: [{ path: '.state/secrets', mode: 'deny' }] },
+      network: { allowedDomains: ['pypi.org', 'files.pythonhosted.org'] }
     });
-    const home = scratchHome({
-      settings: {
-        sandbox: { filesystem: { allowWrite: ['~/.cache/uv'] }, network: { allowedDomains: ['github.com'] } }
-      }
-    });
-    expect(run(home).settings.sandboxMissing).toEqual({
-      allowWrite: [],
-      denyRead: ['.state/secrets'],
-      allowedDomains: ['pypi.org', 'files.pythonhosted.org']
-    });
+    expect(fresh.fill.sandbox.credentials.files).toHaveLength(1);
+
+    const off = settingsOf({ local: { sandbox: { enabled: false } } }).fill.sandbox;
+    expect(Object.keys(off).sort()).toEqual(['credentials', 'filesystem', 'network']);
   });
 
   test('plansDirectory follows the reports root inside the home, and is never set to a folder outside it', () => {
-    expect(fresh.plansDirectory).toBe('./reports/plans');
+    expect(fresh.fill.plansDirectory).toBe('./reports/plans');
     const inside = scratchHome();
-    expect(run(inside, [], join(inside, 'out', 'reports')).settings.plansDirectory).toBe('./out/reports/plans');
-    expect(run(scratchHome(), [], join(tmpdir(), 'elsewhere', 'reports')).settings.plansDirectory).toBeNull();
-    const home = scratchHome({ settings: { plansDirectory: './.claude/plans' } });
-    expect(run(home).settings.plansDirectory).toBeNull();
+    expect(run(inside, [], join(inside, 'out', 'reports')).settings.fill.plansDirectory).toBe('./out/reports/plans');
+    const outside = run(scratchHome(), [], join(tmpdir(), 'elsewhere', 'reports'));
+    expect(outside.settings.fill.plansDirectory).toBeUndefined();
   });
 
-  test('an entry kept in settings.local.json counts as present', () => {
-    const report = run(
-      scratchHome({
-        local: {
-          permissions: { allow: MISSING_GRANTS },
-          sandbox: { enabled: false, filesystem: { allowWrite: ['~/.cache/uv'] } },
-          plansDirectory: './.claude/plans'
-        }
-      })
-    ).settings;
-    MISSING_GRANTS.forEach((grant) => expect(report.allowMissing).not.toContain(grant));
-    expect(report.sandboxBlock).toBeNull();
-    expect(report.sandboxMissing.allowWrite).toEqual([]);
-    expect(report.plansDirectory).toBeNull();
-  });
-
-  test('haikuModel sets a missing or retired Haiku-tier model and keeps an operator choice', () => {
-    const haikuOf = (env?: object) => run(scratchHome({ settings: env ? { env } : {} })).settings.haikuModel;
-    expect(fresh.haikuModel).toBe('claude-sonnet-5-5');
-    expect(haikuOf({ CLAUDE_CODE_NO_FLICKER: '1' })).toBe('claude-sonnet-5-5');
-    expect(haikuOf({ ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-4-6' })).toBe('claude-sonnet-5-5');
-    expect(haikuOf({ ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-5' })).toBeNull();
-    expect(haikuOf({ ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-4-5' })).toBeNull();
-  });
-
-  test('idleCompaction turns idle compaction off unless either home file already sets it', () => {
-    expect(fresh.idleCompaction).toBe(false);
-    expect(run(scratchHome({ settings: { idleCompaction: true } })).settings.idleCompaction).toBeNull();
-    expect(run(scratchHome({ local: { idleCompaction: false } })).settings.idleCompaction).toBeNull();
-    const global = run(scratchHome(), ['--claude-dir', claudeDirWith({ idleCompaction: true })]);
-    expect(global.settings.idleCompaction).toBe(false);
-  });
-
-  test('enableArtifact turns Artifacts off unless either home file already sets it', () => {
-    expect(fresh.enableArtifact).toBe(false);
-    expect(run(scratchHome({ settings: { enableArtifact: true } })).settings.enableArtifact).toBeNull();
-    expect(run(scratchHome({ local: { enableArtifact: false } })).settings.enableArtifact).toBeNull();
-    const global = run(scratchHome(), ['--claude-dir', claudeDirWith({ enableArtifact: true })]);
-    expect(global.settings.enableArtifact).toBe(false);
-  });
-
-  test('privacyEnvMissing lists the opt-outs neither home file sets, whatever their value', () => {
-    const privacy = [
-      'DISABLE_TELEMETRY',
-      'DISABLE_ERROR_REPORTING',
-      'DISABLE_FEEDBACK_COMMAND',
-      'CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY'
-    ];
-    expect(fresh.privacyEnvMissing).toEqual(privacy);
-    const split = scratchHome({
-      settings: { env: { DISABLE_TELEMETRY: '0', DISABLE_ERROR_REPORTING: '1' } },
-      local: { env: { DISABLE_FEEDBACK_COMMAND: '1' } }
+  test("a value either home file sets is the operator's, whatever it is", () => {
+    expect(fresh.fill).toMatchObject({ effortLevel: 'high', cleanupPeriodDays: 99999, enableArtifact: false });
+    expect(fresh.fill).not.toHaveProperty('model');
+    const { fill } = settingsOf({
+      settings: { idleCompaction: true, cleanupPeriodDays: 30, env: { DISABLE_TELEMETRY: '0' } },
+      local: { enableArtifact: true, plansDirectory: './.claude/plans', permissions: { allow: MISSING_GRANTS } }
     });
-    expect(run(split).settings.privacyEnvMissing).toEqual(['CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY']);
-    const global = run(scratchHome(), ['--claude-dir', claudeDirWith({ env: { DISABLE_TELEMETRY: '1' } })]);
-    expect(global.settings.privacyEnvMissing).toContain('DISABLE_TELEMETRY');
+    ['idleCompaction', 'cleanupPeriodDays', 'enableArtifact', 'plansDirectory'].forEach((key) =>
+      expect(fill).not.toHaveProperty(key)
+    );
+    expect(fill.env).not.toHaveProperty('DISABLE_TELEMETRY');
+    expect(fill.env).toHaveProperty('DISABLE_ERROR_REPORTING', '1');
+    MISSING_GRANTS.forEach((grant) => expect(fill.permissions.allow).not.toContain(grant));
   });
 
-  test('trafficKill names each settings file that still sets the retired traffic kill', () => {
-    const kill = { env: { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '0' } };
-    expect(fresh.trafficKill).toEqual({ home: [], user: false });
-    expect(run(scratchHome({ settings: kill, local: kill })).settings.trafficKill).toEqual({
-      home: ['settings.json', 'settings.local.json'],
-      user: false
+  test('gives the current Opus and Fable their whole window, unless the home sized them', () => {
+    const [opus, fable] = Object.keys(fresh.fill.modelSettings);
+    expect(opus).toStartWith('claude-opus-');
+    expect(fable).toStartWith('claude-fable-');
+    expect(Object.values(fresh.fill.modelSettings)).toEqual([
+      { autoCompactWindow: 1_000_000 },
+      { autoCompactWindow: 1_000_000 }
+    ]);
+    const sized = { [opus ?? '']: { autoCompactWindow: 400_000 }, [fable ?? '']: { effortLevel: 'max' } };
+    expect(settingsOf({ local: { modelSettings: sized } }).fill.modelSettings).toEqual({
+      [fable ?? '']: { autoCompactWindow: 1_000_000 }
     });
-    const fromUser = run(scratchHome({ local: kill }), ['--claude-dir', claudeDirWith(kill)]);
-    expect(fromUser.settings.trafficKill).toEqual({ home: ['settings.local.json'], user: true });
+    expect(settingsOf({ settings: { autoCompactWindow: 300_000 } }).fill).not.toHaveProperty('modelSettings');
+  });
+
+  test('sets a missing or retired Haiku-tier model and keeps an operator choice', () => {
+    const haikuOf = (value: string) => settingsOf({ settings: { env: { [HAIKU]: value } } }).fill.env[HAIKU];
+    const current = fresh.fill.env[HAIKU];
+    expect(current).toStartWith('claude-sonnet-');
+    expect(haikuOf('claude-sonnet-4-6')).toBe(current);
+    expect(haikuOf('claude-sonnet-5-5')).toBe(current);
+    expect(haikuOf(current)).toBeUndefined();
+    expect(haikuOf('claude-haiku-5-5')).toBeUndefined();
+    // Left in the local file, the retired value would win over the new one.
+    const local = settingsOf({ local: { env: { [HAIKU]: 'claude-sonnet-5-5' } } });
+    expect(local.fill.env[HAIKU]).toBe(current);
+    expect(local.remove).toEqual([{ file: 'settings.local.json', env: HAIKU }]);
+    const beside = settingsOf({
+      settings: { env: { [HAIKU]: 'claude-haiku-5-5' } },
+      local: { env: { [HAIKU]: 'claude-sonnet-5-5' } }
+    });
+    expect(beside.fill.env).not.toHaveProperty(HAIKU);
+  });
+
+  test('names each settings file that still sets the retired traffic kill', () => {
+    const kill = { env: { [TRAFFIC_KILL]: '0' } };
+    expect(fresh.remove).toEqual([]);
+    expect(fresh.userTrafficKill).toBe(false);
+    expect(settingsOf({ settings: kill, local: kill }).remove).toEqual([
+      { file: 'settings.local.json', env: TRAFFIC_KILL },
+      { file: 'settings.json', env: TRAFFIC_KILL }
+    ]);
+    expect(settingsOf({}, ['--claude-dir', claudeDirWith(kill)]).userTrafficKill).toBe(true);
+  });
+});
+
+describe('home-baseline --write', () => {
+  const text = (home: string, name = 'settings.json'): string => readFileSync(join(home, '.claude', name), 'utf-8');
+  const read = (home: string, name?: string) => JSON.parse(text(home, name));
+  const write = (home: string, user: object = {}) =>
+    run(home, ['--write', '--claude-dir', claudeDirWith(user)]).settings;
+  const backups = (home: string): string[] =>
+    existsSync(join(home, '.state', 'updates')) ? readdirSync(join(home, '.state', 'updates')) : [];
+
+  /** A home as init wrote it for an operator whose user settings already held the denies and the sandbox. */
+  const LEANING = {
+    model: 'fable',
+    permissions: { allow: ['Bash(make *)'], ask: ['Bash(sudo *)'], deny: ['Bash(gh *)'] },
+    env: { [HAIKU]: 'claude-sonnet-5-5', DISABLE_TELEMETRY: '1' },
+    sandbox: { excludedCommands: ['xcodebuild *'], filesystem: { denyRead: ['.state/secrets'] } }
+  };
+  const USER = { permissions: { deny: ['Read(~/.aws/**)'] }, sandbox: { enabled: true } };
+
+  test('writes into the home what it borrowed from the user settings, keeping everything it had', () => {
+    const home = scratchHome({ settings: LEANING });
+    const report = write(home, USER);
+    expect(report.written).toEqual([join('.claude', 'settings.local.json'), join('.claude', 'settings.json')]);
+    const after = read(home);
+    expect(after.model).toBe('fable');
+    expect(after.permissions.allow[0]).toBe('Bash(make *)');
+    expect(after.permissions.deny[0]).toBe('Bash(gh *)');
+    expect(after.permissions.deny).toContain('Read(~/.aws/**)');
+    expect(after.permissions.ask).toContain('Bash(sudo *)');
+    expect(after.permissions.deny).not.toContain('Bash(sudo *)');
+    expect(after.env[HAIKU]).not.toBe('claude-sonnet-5-5');
+    expect(after.sandbox.excludedCommands).toEqual(['xcodebuild *']);
+    expect(after.sandbox.filesystem.denyRead).toEqual(['.state/secrets']);
+    expect(after.sandbox.credentials.files).toEqual([{ path: '.state/secrets', mode: 'deny' }]);
+    if (process.platform !== 'win32') {
+      expect(after.sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false });
+    }
+    expect(report.newDenies).toContain('Read(~/.gnupg/**)');
+    expect(report.newDenies).not.toContain('Read(~/.aws/**)');
+  });
+
+  test('a second run lacks nothing, writes nothing and backs nothing up', () => {
+    const home = scratchHome({ settings: LEANING });
+    write(home, USER);
+    const once = [text(home), text(home, 'settings.local.json')];
+    expect(write(home, USER)).toMatchObject({
+      remove: [],
+      retiredGrants: [],
+      fill: {},
+      statusLine: null,
+      written: [],
+      backup: null
+    });
+    expect([text(home), text(home, 'settings.local.json')]).toEqual(once);
+    expect(backups(home)).toHaveLength(1);
+  });
+
+  test('a dry run writes neither file', () => {
+    const home = scratchHome({ settings: LEANING });
+    expect(run(home).settings).toMatchObject({ written: [], backup: null });
+    expect(read(home)).toEqual(LEANING);
+    expect(existsSync(join(home, '.claude', 'settings.local.json'))).toBe(false);
+  });
+
+  test('backs both files up as they were, and clears what older releases left in the local one', () => {
+    const local = { env: { [TRAFFIC_KILL]: '1', [HAIKU]: 'claude-sonnet-4-6', AGENT_CODE_PATH: '/code' } };
+    const home = scratchHome({ settings: LEANING, local });
+    const { backup } = write(home);
+    expect(JSON.parse(readFileSync(join(backup, 'settings.json'), 'utf-8'))).toEqual(LEANING);
+    expect(JSON.parse(readFileSync(join(backup, 'settings.local.json'), 'utf-8'))).toEqual(local);
+    expect(read(home, 'settings.local.json').env).toEqual({ AGENT_CODE_PATH: '/code' });
+  });
+
+  test('renames a retired grant where it stands, in either file, so its successor counts as decided', () => {
+    const retired = `Skill(${PLUGIN_NAME}:tax)`;
+    const current = `Skill(${PLUGIN_NAME}:finances)`;
+    const lists = { permissions: { allow: [retired, 'Bash(make *)'] } };
+    const [shared, local] = [scratchHome({ settings: lists }), scratchHome({ local: lists })];
+    write(shared);
+    expect(read(shared).permissions.allow.slice(0, 2)).toEqual([current, 'Bash(make *)']);
+    expect(write(local).retiredGrants).toEqual([
+      { file: 'settings.local.json', list: 'allow', entry: retired, replacement: [current] }
+    ]);
+    expect(read(local, 'settings.local.json').permissions.allow).toEqual([current, 'Bash(make *)']);
+    expect(read(local).permissions.allow).not.toContain(current);
+    expect(write(local).written).toEqual([]);
+
+    const gated = scratchHome({ local: { permissions: { ask: [retired] } } });
+    write(gated);
+    expect(read(gated, 'settings.local.json').permissions.ask).toEqual([current]);
+    expect(read(gated).permissions.allow).not.toContain(current);
+  });
+
+  test("names each single value the home now sets otherwise than the operator's user settings", () => {
+    const user = { cleanupPeriodDays: 7, idleCompaction: false, sandbox: { autoAllowBashIfSandboxed: false } };
+    const home = scratchHome();
+    const windows = process.platform === 'win32';
+    expect(write(home, user).overrides).toEqual([
+      { key: 'cleanupPeriodDays', user: 7, home: 99999 },
+      ...(windows ? [] : [{ key: 'sandbox.autoAllowBashIfSandboxed', user: false, home: true }])
+    ]);
+    expect(write(home, user).overrides).toEqual([]);
+  });
+
+  test("adds the agent's status line to the local file, re-points one of its own, and keeps the operator's", () => {
+    const fresh = scratchHome();
+    write(fresh);
+    const { statusLine } = read(fresh, 'settings.local.json');
+    expect(statusLine.command).toEndWith('/src/cli.ts" statusline');
+    expect(read(fresh)).not.toHaveProperty('statusLine');
+
+    const stale = { type: 'command', command: 'bun "/old/plugin/src/cli.ts" statusline', padding: 1 };
+    const moved = scratchHome({ settings: { statusLine: stale } });
+    write(moved);
+    expect(read(moved).statusLine).toEqual({ ...stale, ...statusLine });
+
+    const own = { type: 'command', command: '~/.claude/statusline.sh' };
+    const kept = scratchHome({ local: { statusLine: own } });
+    write(kept);
+    expect(read(kept, 'settings.local.json')).toEqual({ statusLine: own });
+  });
+
+  test("reads the reports folder from the home's settings, where init has just written it", () => {
+    const home = scratchHome();
+    mkdirSync(join(home, '.claude'));
+    const env = { AGENT_REPORTS: join(home, 'out') };
+    writeFileSync(join(home, '.claude', 'settings.local.json'), JSON.stringify({ env }));
+    write(home);
+    expect(read(home).plansDirectory).toBe('./out/plans');
+  });
+
+  test('settings that do not parse stop the run with nothing written', () => {
+    const home = scratchHome({ local: { env: { [TRAFFIC_KILL]: '1' } } });
+    writeFileSync(join(home, '.claude', 'settings.json'), '{ "model": ');
+    const proc = spawnSync(process.execPath, [SCRIPT, '--home', home, '--write'], { encoding: 'utf-8' });
+    expect(proc.status).not.toBe(0);
+    expect(proc.stderr).toContain('settings.json is not valid JSON');
+    expect(text(home)).toBe('{ "model": ');
+    expect(read(home, 'settings.local.json').env).toHaveProperty(TRAFFIC_KILL);
+    expect(existsSync(join(home, '.gitignore'))).toBe(false);
+    expect(backups(home)).toEqual([]);
+  });
+
+  test('nothing is written in a home another plugin recorded', () => {
+    const home = scratchHome({ settings: LEANING, gitignore: '.state/\n' });
+    mkdirSync(join(home, '.state'));
+    writeFileSync(join(home, '.state', 'version.json'), JSON.stringify({ plugin: 'agent-other' }));
+    expect(write(home).written).toEqual([]);
+    expect(read(home)).toEqual(LEANING);
+    expect(gitignoreOf(home)).toBe('.state/\n');
   });
 });
 

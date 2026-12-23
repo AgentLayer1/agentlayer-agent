@@ -13,10 +13,10 @@ One concise summary:
   CHANGELOG or the generated report, never paraphrased: a note the operator cannot act on
   by copy-paste is a note that gets skipped
 - the baseline reconcile, when it changed anything (stay silent when it didn't): the
-  `.gitignore` lines added or rewritten, `plansDirectory`, `idleCompaction` and `enableArtifact` if set, and every `allow` and `ask`
-  entry backfilled, named one by one (an operator who deleted a grant on purpose moves it to
-  `ask` to keep it out), each privacy opt-out added, and the traffic kill removed from which file,
-  with `/design` and Remote Control back from the next session
+  `.gitignore` lines added or rewritten, each value set, every `allow`, `ask` and `deny` entry
+  backfilled, named one by one (a deny or a grant deleted on purpose stays out once it sits in another
+  list, an ask only in `deny`), every `overrides` value with the way back, the sandbox if it was switched on, a status line added or re-pointed (it shows on relaunch), and the traffic kill removed from which file, with
+  `/design` and Remote Control back from the next session
 - **Codex hooks re-trust, whenever the regeneration reported `changed: true`:** "Run
   `/hooks` in your next Codex session from this home and trust every agent entry (the report's `entries`);
   until then Codex starts without the agent's context and captures nothing." Verbatim, every time.

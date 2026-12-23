@@ -13,7 +13,7 @@
  * New migrations are a new script file + one CHANGELOG line — no change here.
  *
  * `install: true` runs `bun install` from the same seat, because a sandboxed shell can't write
- * bun's cache.
+ * bun's cache, and `baseline: true` the reconcile every home gets, because it can't write `.claude/`.
  */
 import { FOLDERS, PLUGIN_NAME } from '@/config';
 import { callSignal } from '@/shared/call-signal';
@@ -101,7 +101,8 @@ function resolveUpgradeScript(version: string): string | null {
 interface RunResult {
   ok: boolean;
   found: boolean;
-  version: string;
+  /** The migration's; the baseline has none. */
+  version?: string;
   exitCode?: number;
   report?: unknown;
   stdout?: string;
@@ -124,20 +125,20 @@ function parseReport(stdout: string): unknown {
   }
 }
 
-/** Run one migration script against the current home, outside the Bash sandbox, and return its report. */
-export const runMigration = async (
-  scriptPath: string,
-  version: string,
-  options?: Record<string, unknown>
+/** Run one of the plugin's scripts against the current home, outside the Bash sandbox, and return its report. */
+const runScript = async (
+  label: string,
+  command: string[],
+  options: Record<string, unknown> = {}
 ): Promise<RunResult> => {
-  const proc = await runGroup([process.execPath, ...bunFlags(), scriptPath], {
+  const proc = await runGroup([process.execPath, ...bunFlags(), ...command], {
     cwd: FOLDERS.HOME,
     env: {
       ...process.env,
       AGENT_HOME: FOLDERS.HOME,
-      AGENT_UPGRADE_OPTIONS: JSON.stringify(options ?? {})
+      AGENT_UPGRADE_OPTIONS: JSON.stringify(options)
     },
-    // No cancel: a migration stopped halfway leaves the home half-migrated.
+    // No cancel: a run stopped halfway leaves the home half-changed.
     timeoutMs: SCRIPT_TIMEOUT_MS
   });
 
@@ -148,23 +149,30 @@ export const runMigration = async (
   return {
     ok,
     found: true,
-    version,
     exitCode,
     report: parseReport(stdout),
     stdout: stdout.slice(-OUTPUT_TAIL),
     stderr,
     message: ok
-      ? `Migration ${version} completed.`
+      ? `${label} completed.`
       : proc.stopped
-        ? `Migration ${version} timed out after ${SCRIPT_TIMEOUT_MS / 1_000} s.`
-        : `Migration ${version} failed (exit ${exitCode}).`
+        ? `${label} timed out after ${SCRIPT_TIMEOUT_MS / 1_000} s.`
+        : `${label} failed (exit ${exitCode}).`
   };
 };
+
+export const runMigration = async (
+  scriptPath: string,
+  version: string,
+  options?: Record<string, unknown>
+): Promise<RunResult> => ({ ...(await runScript(`Migration ${version}`, [scriptPath], options)), version });
+
+const BASELINE_SCRIPT = resolve(FOLDERS.ROOT, 'skills', 'init', 'scripts', 'home-baseline.ts');
 
 export const tools: ToolDef[] = [
   defineTool({
     name: 'run_upgrade',
-    description: `Run the versioned upgrade migration at skills/upgrade/scripts/<version>.ts, outside the Bash sandbox (so it can touch deny-gated paths). Called by /${PLUGIN_NAME}:upgrade for each \`script:\` action in the CHANGELOG. Generic — no per-version logic. Returns the script's JSON report; a missing script means already-applied/pruned (found:false), not an error. With install:true and pluginRoot instead of a version, runs the \`deps:\` action: bun install in that plugin root, also outside the sandbox (up to 10 minutes while Chromium downloads). pluginRoot must be this server's root or a sibling version folder of it in a marketplace cache.`,
+    description: `Run the versioned upgrade migration at skills/upgrade/scripts/<version>.ts, outside the Bash sandbox (so it can touch deny-gated paths). Called by /${PLUGIN_NAME}:upgrade for each \`script:\` action in the CHANGELOG. Generic — no per-version logic. Returns the script's JSON report; a missing script means already-applied/pruned (found:false), not an error. With install:true and pluginRoot instead of a version, runs the \`deps:\` action: bun install in that plugin root, also outside the sandbox (up to 10 minutes while Chromium downloads). pluginRoot must be this server's root or a sibling version folder of it in a marketplace cache. With baseline:true, reconciles this home with the settings every home carries: writes what its .claude/settings.json, status line and .gitignore lack, after a backup, changing nothing the operator set; init and every upgrade call it, and a second call writes nothing.`,
     inputSchema: {
       version: z
         .string()
@@ -174,6 +182,10 @@ export const tools: ToolDef[] = [
         .boolean()
         .optional()
         .describe("true runs bun install in pluginRoot instead of a migration. Never with version."),
+      baseline: z
+        .boolean()
+        .optional()
+        .describe('true reconciles this home with the baseline instead of running a migration. Never with version or install.'),
       pluginRoot: z
         .string()
         .optional()
@@ -187,11 +199,20 @@ export const tools: ToolDef[] = [
           "Choices the operator made for this migration, read by the script from AGENT_UPGRADE_OPTIONS (JSON). Only pass what the upgrade skill's step for that version names."
         )
     },
-    handler: async ({ version, install, pluginRoot, options }): Promise<RunResult | InstallResult> => {
+    handler: async ({ version, install, baseline, pluginRoot, options }): Promise<RunResult | InstallResult> => {
+      const refusal: RunResult = {
+        ok: false,
+        found: false,
+        version,
+        message: 'Pass exactly one of version, install: true with pluginRoot, or baseline: true.'
+      };
+      if ([version !== undefined, install, baseline].filter(Boolean).length > 1) {
+        return refusal;
+      }
+      if (baseline) {
+        return runScript('The baseline', [BASELINE_SCRIPT, '--home', FOLDERS.HOME, '--write']);
+      }
       if (install) {
-        if (version !== undefined) {
-          return { ok: false, found: false, version, message: 'Pass install or version, not both.' };
-        }
         const root = pluginRoot === undefined ? null : installRoot(pluginRoot, FOLDERS.ROOT);
         if (!root) {
           return {
@@ -206,7 +227,7 @@ export const tools: ToolDef[] = [
         return installDeps(root, callSignal());
       }
       if (version === undefined) {
-        return { ok: false, found: false, version: '', message: 'Pass a version, or install: true with pluginRoot.' };
+        return refusal;
       }
       const scriptPath = resolveUpgradeScript(version);
       if (!scriptPath) {

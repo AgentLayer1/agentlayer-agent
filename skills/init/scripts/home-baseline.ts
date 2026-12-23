@@ -1,27 +1,24 @@
 #!/usr/bin/env bun
 /**
- * The part of init's Step 7 baseline that no template merge reaches: the home's `.gitignore`
- * (reconciled against `templates/.gitignore`), the `permissions.allow` / `permissions.ask`
- * entries, the `permissions.deny` list, the sandbox, `plansDirectory`, `idleCompaction`, `enableArtifact`, the
- * Haiku-tier model and the privacy opt-outs, and any retired skill's grant or traffic kill an older
- * release left behind. The home's two settings files are read as the one view Claude Code acts on, so an entry kept in
- * `settings.local.json` counts as present.
- * The core deny list and the sandbox block are gap-filled against the user settings, the same
- * test init applies. It also records this plugin in the data dir's `version.json`, which is how a
- * home tells this agent's data dir from a sibling's. `--write` writes the `.gitignore` and that
- * record (without it, a dry run); settings are only reported, for the caller to merge.
+ * The part of a home that no template merge reaches, reconciled by init and on every upgrade: its `.gitignore`
+ * (against `templates/.gitignore`), its Claude settings (`claude-baseline.ts`: the baseline, the status line, and what
+ * older releases left behind), and the plugin recorded in the data dir's `version.json`, which is how a home tells this
+ * agent's data dir from a sibling's.
+ *
+ * `--write` writes all three, through `run_upgrade`'s `baseline`, since a sandboxed shell can't write `.claude/`; without
+ * it, a dry run. A settings file of the home's that doesn't parse stops the run with nothing written. Idempotent. Prints
+ * a single-line JSON report.
  *
  * Usage: home-baseline.ts --home <dir> [--claude-dir <dir>] [--write]
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join, relative, resolve, sep } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { reconcileHomeGitignore } from '../../../src/home/gitignore';
-import { PLUGIN_SOURCE_ROOT, dataDirOf, pluginName, recordedPlugin, resolveEnv } from '../../../src/shared/naming';
-import { migrateGrant, migrateGrants } from '../../../src/shared/retired-skills';
-import { expandTilde, isInside } from '../../../src/shared/paths';
-import { readMergedSettings } from '../../../src/home/settings-scope';
-import { fencedJsonAfter } from './fenced-json';
+import { readUserSettings } from '../../../src/home/settings-scope';
+import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
+import { PLUGIN_SOURCE_ROOT, dataDirOf, pluginName, recordedPlugin } from '../../../src/shared/naming';
+import { writeFileAtomic } from '../../../src/shared/utils';
+import { applyBaseline, baselineGap, homeFiles, TRAFFIC_KILL } from './claude-baseline';
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -34,171 +31,89 @@ if (!homeFlag) {
   process.exit(2);
 }
 const home = resolve(homeFlag);
-const claudeDir = resolve(flag('claude-dir') ?? process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'));
-const pluginRoot = PLUGIN_SOURCE_ROOT;
+const claudeDir = flag('claude-dir');
 const PLUGIN = pluginName();
 const write = args.includes('--write');
-
-const gitignore = reconcileHomeGitignore(home, join(pluginRoot, 'templates', '.gitignore'), write);
 
 type Identity =
   | { state: 'current' | 'missing' | 'stamped' | 'no-baseline' | 'unreadable' }
   | { state: 'mismatch'; recorded: string };
 
-// A home recorded for another plugin is never rewritten: that would hand its data dir to this agent.
-const stampPlugin = (dataDir: string): Identity => {
-  const file = join(dataDir, 'version.json');
-  if (!existsSync(file)) {
+const versionFile = join(dataDirOf(home), 'version.json');
+
+/** The home's `version.json` as an object; undefined when it isn't one. */
+const versionRecord = (): Record<string, unknown> | undefined => {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(versionFile, 'utf-8'));
+    return isRecord(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const identityOf = (): Identity => {
+  if (!existsSync(versionFile)) {
     return { state: 'no-baseline' };
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(file, 'utf-8'));
-  } catch {
+  if (!versionRecord()) {
     return { state: 'unreadable' };
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-    return { state: 'unreadable' };
-  }
-  const recorded = recordedPlugin(dataDir);
-  if (recorded === PLUGIN) {
-    return { state: 'current' };
-  }
-  if (recorded !== undefined) {
-    return { state: 'mismatch', recorded };
-  }
-  if (!write) {
+  const recorded = recordedPlugin(dataDirOf(home));
+  if (recorded === undefined) {
     return { state: 'missing' };
   }
-  const stamped = Object.fromEntries([
-    ['plugin', PLUGIN],
-    ...Object.entries(parsed).filter(([key]) => key !== 'plugin')
-  ]);
-  writeFileSync(`${file}.tmp`, `${JSON.stringify(stamped, null, 2)}\n`);
-  renameSync(`${file}.tmp`, file);
+  return recorded === PLUGIN ? { state: 'current' } : { state: 'mismatch', recorded };
+};
+
+// Init and upgrade run this in a home they checked, so an unrecorded `.state` is this agent's with its record dropped.
+const stampPlugin = (): Identity => {
+  const { plugin: _dropped, ...rest } = versionRecord() ?? {};
+  writeFileAtomic(versionFile, `${JSON.stringify({ plugin: PLUGIN, ...rest }, null, 2)}\n`);
   return { state: 'stamped' };
 };
-// Only init and upgrade run this, in a home they checked, so an unrecorded `.state` is this agent's
-// with its record dropped (upgrade's baseline rewrite can lose it), and the stamp restores it. A data
-// dir recorded for another plugin is still the one looked at, so it reports as a mismatch.
-const identity = stampPlugin(dataDirOf(home));
 
-const skill = readFileSync(join(pluginRoot, 'skills', 'init', 'references', 'playbooks', 'settings.md'), 'utf-8');
-const jsonBlockAfter = <T>(anchor: string): T => fencedJsonAfter<T>(skill, anchor);
-const baselineAllow = jsonBlockAfter<{ permissions: { allow: string[] } }>(
-  'Concrete approach: `Read` the existing file'
-).permissions.allow;
-const baselineAsk = jsonBlockAfter<string[]>('Baseline `permissions.ask`');
-const baselinePythonDeny = jsonBlockAfter<string[]>('Baseline Python guard `permissions.deny`');
-const baselineCoreDeny = jsonBlockAfter<string[]>('Cross-platform core (always written)');
-const baselineSecrets = jsonBlockAfter<{ deny: string[]; denyRead: string[] }>('Baseline secrets guard');
-const osTailAnchors: Partial<Record<NodeJS.Platform, string>> = {
-  darwin: '`macos`:',
-  linux: '`linux` / `wsl`:',
-  win32: '`windows` (Git Bash'
-};
-const osTailAnchor = osTailAnchors[process.platform];
-const baselineOsDeny = osTailAnchor ? jsonBlockAfter<string[]>(osTailAnchor) : [];
-const baselineSandbox = jsonBlockAfter<Record<string, unknown>>('Baseline `sandbox` block to write');
-const baselineUvSandbox = jsonBlockAfter<{
-  filesystem: { allowWrite: string[] };
-  network: { allowedDomains: string[] };
-}>('Baseline uv sandbox grants');
-const haikuModel = /`env\.ANTHROPIC_DEFAULT_HAIKU_MODEL` = `"([^"]+)"`/.exec(skill)?.[1];
-if (!haikuModel) {
-  throw new Error("init's settings playbook no longer names the ANTHROPIC_DEFAULT_HAIKU_MODEL baseline");
-}
-const idleCompaction = /`idleCompaction` = `(true|false)`/.exec(skill)?.[1];
-if (!idleCompaction) {
-  throw new Error("init's settings playbook no longer names the idleCompaction baseline");
-}
-const enableArtifact = /`enableArtifact` = `(true|false)`/.exec(skill)?.[1];
-if (!enableArtifact) {
-  throw new Error("init's settings playbook no longer names the enableArtifact baseline");
-}
-const retiredHaikuModels = ['claude-sonnet-4-6'];
-const baselinePrivacyEnv = Object.keys(jsonBlockAfter<Record<string, string>>('Baseline privacy `env`'));
-const TRAFFIC_KILL = 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC';
-const LISTS = ['allow', 'ask', 'deny'] as const;
+const identity = identityOf();
+// A home recorded for another plugin is never written: that would hand its data dir to this agent.
+const writes = write && identity.state !== 'mismatch';
 
-interface HomeSettings {
-  env?: Record<string, string>;
-  plansDirectory?: string;
-  idleCompaction?: boolean;
-  enableArtifact?: boolean;
-  permissions?: Partial<Record<'allow' | 'ask' | 'deny', string[]>>;
-  sandbox?: {
-    enabled?: boolean;
-    filesystem?: { allowWrite?: string[]; denyRead?: string[] };
-    network?: { allowedDomains?: string[] };
-  };
+const files = homeFiles(home);
+const gap = baselineGap(home, files);
+// Settings first: they are the write most likely to fail, and a failed run leaves the rest as it was.
+const applied = writes ? applyBaseline(home, files, gap) : { written: [], backup: null };
+
+const userSettings = readUserSettings(claudeDir && join(claudeDir, 'settings.json')).settings;
+const deniesOf = (settings: unknown): string[] => stringsOf(valueAt(settings, 'permissions', 'deny'));
+const userDenies = new Set(deniesOf(userSettings));
+
+interface Override {
+  key: string;
+  user: unknown;
+  home: unknown;
 }
-const readSettings = (path: string): HomeSettings => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf-8')) : {});
-const homeSettings = readMergedSettings(home);
-const settings = homeSettings.merged as HomeSettings;
-const userSettings = readSettings(join(claudeDir, 'settings.json'));
-const userCuratesDeny = (userSettings.permissions?.deny ?? []).length > 0;
-const baselineDeny = [
-  ...(userCuratesDeny ? [] : [...baselineCoreDeny, ...baselineOsDeny]),
-  ...baselinePythonDeny,
-  ...baselineSecrets.deny
-];
-const sandboxDecided = settings.sandbox?.enabled !== undefined || userSettings.sandbox?.enabled === true;
-// A retired skill's grant counts as its successor's, so an old `ask` placement keeps deciding it.
-const listed = (...lists: ('allow' | 'ask' | 'deny')[]) =>
-  new Set(lists.flatMap((list) => migrateGrants(settings.permissions?.[list] ?? [], PLUGIN)));
-const decidedForAllow = listed('allow', 'ask', 'deny');
-const decidedForAsk = listed('ask', 'deny');
-const decidedForDeny = listed('allow', 'ask', 'deny');
-const missingFrom = (present: string[] | undefined, wanted: string[]) =>
-  wanted.filter((entry) => !(present ?? []).includes(entry));
-const currentHaiku = settings.env?.ANTHROPIC_DEFAULT_HAIKU_MODEL;
-const setsTrafficKill = (file: HomeSettings) => file.env?.[TRAFFIC_KILL] !== undefined;
 
-const configuredReports = resolveEnv('AGENT_REPORTS');
-const reportsRoot = configuredReports ? resolve(expandTilde(configuredReports)) : join(home, 'reports');
-// Claude Code ignores a plans folder outside the project, so a relocated reports root outside the home gets none.
-const plansRelative = relative(home, join(reportsRoot, 'plans')).split(sep).join('/');
-const defaultPlans = isInside(reportsRoot, home) ? `./${plansRelative}` : null;
+/** The single values the home now sets that the operator's user settings set otherwise; the home's win in it. */
+const overridesOf = (fill: unknown, user: unknown, path: string[] = []): Override[] =>
+  Object.entries(isRecord(fill) ? fill : {}).flatMap(([key, value]) => {
+    const held = valueAt(user, key);
+    if (isRecord(value)) {
+      return overridesOf(value, held, [...path, key]);
+    }
+    return Array.isArray(value) || held === undefined || held === value
+      ? []
+      : [{ key: [...path, key].join('.'), user: held, home: value }];
+  });
 
-process.stdout.write(
-  JSON.stringify(
-    {
-      gitignore,
-      identity,
-      settings: {
-        allowMissing: baselineAllow.filter((entry) => !decidedForAllow.has(entry)),
-        askMissing: baselineAsk.filter((entry) => !decidedForAsk.has(entry)),
-        denyMissing: baselineDeny.filter((entry) => !decidedForDeny.has(entry)),
-        sandboxBlock: process.platform === 'win32' || sandboxDecided ? null : baselineSandbox,
-        sandboxMissing: {
-          allowWrite: missingFrom(settings.sandbox?.filesystem?.allowWrite, baselineUvSandbox.filesystem.allowWrite),
-          denyRead: missingFrom(settings.sandbox?.filesystem?.denyRead, baselineSecrets.denyRead),
-          allowedDomains: missingFrom(
-            settings.sandbox?.network?.allowedDomains,
-            baselineUvSandbox.network.allowedDomains
-          )
-        },
-        retiredGrants: LISTS.flatMap((list) =>
-          ((homeSettings.shared as HomeSettings).permissions?.[list] ?? []).flatMap((entry) => {
-            const replacement = migrateGrant(entry, PLUGIN);
-            return replacement ? [{ list, entry, replacement }] : [];
-          })
-        ),
-        plansDirectory: settings.plansDirectory === undefined ? defaultPlans : null,
-        idleCompaction: settings.idleCompaction === undefined ? idleCompaction === 'true' : null,
-        enableArtifact: settings.enableArtifact === undefined ? enableArtifact === 'true' : null,
-        haikuModel: !currentHaiku || retiredHaikuModels.includes(currentHaiku) ? haikuModel : null,
-        privacyEnvMissing: baselinePrivacyEnv.filter((key) => settings.env?.[key] === undefined),
-        trafficKill: {
-          home: Object.entries({ 'settings.json': homeSettings.shared, 'settings.local.json': homeSettings.local })
-            .filter(([, file]) => setsTrafficKill(file as HomeSettings))
-            .map(([name]) => name),
-          user: setsTrafficKill(userSettings)
-        }
-      }
-    },
-    null,
-    2
-  ) + '\n'
+console.log(
+  JSON.stringify({
+    gitignore: reconcileHomeGitignore(home, join(PLUGIN_SOURCE_ROOT, 'templates', '.gitignore'), writes),
+    identity: writes && identity.state === 'missing' ? stampPlugin() : identity,
+    settings: {
+      ...gap,
+      ...applied,
+      /** Denies the operator's user settings don't have: the ones that change what this home may do here. */
+      newDenies: deniesOf(gap.fill).filter((entry) => !userDenies.has(entry)),
+      overrides: overridesOf(gap.fill, userSettings),
+      userTrafficKill: valueAt(userSettings, 'env', TRAFFIC_KILL) !== undefined
+    }
+  })
 );
