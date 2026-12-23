@@ -4,6 +4,7 @@
  * returns the process exit code.
  */
 import { FOLDERS, isInitialized } from '@/config';
+import { readUserSettings } from '@/home/settings-scope';
 import { hookStdin } from '@/hooks/stdin';
 import {
   HOST_NAMES,
@@ -157,12 +158,16 @@ export const runPolicy = async (flag: Flag): Promise<number> => {
       }
     }
     const { effectiveSettings, policyDecision } = await import('@/hooks/policy');
+    const { settings: userSettings, problem } = readUserSettings();
+    if (problem) {
+      log.warn(`the operator's own Claude rules are left out: ${problem}`);
+    }
     return emit(
       reply(
         policyDecision(call, {
           home: FOLDERS.HOME,
           cwd,
-          settings: effectiveSettings(FOLDERS.HOME),
+          settings: effectiveSettings(FOLDERS.HOME, userSettings),
           hostFolders: payload.hostFolders ?? [],
           shell: host.guard.powershellOn(process.platform) ? 'powershell' : 'posix'
         })

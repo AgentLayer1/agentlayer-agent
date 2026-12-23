@@ -150,11 +150,12 @@ describe('a wildcard deny over the work', () => {
     expect(deny).not.toContain(`read_file(${join(HOME, 'notes.md')})`);
   });
 
-  test("a home's own wildcard applies in the home only", () => {
-    const claudeHome = { permissions: { deny: ['Read(./private/**)', 'Read(**/*.pem)'] } };
+  test("a home's own bare wildcard covers its code folders too, and a rule of its own folder stays there", () => {
+    const claudeHome = { permissions: { deny: ['Read(./private/**)', 'Read(./*.ts)', 'Read(**/*.pem)'] } };
     const deny = deniesOf({ claudeUser: {}, claudeHome });
     expect(deny).toContain(`read_file(${join(HOME, 'private', 'plan.md')})`);
-    expect(deny).not.toContain(`read_file(${join(CODE, 'acme', 'src', 'id.pem')})`);
+    expect(deny).toContain(`read_file(${join(CODE, 'acme', 'src', 'id.pem')})`);
+    expect(deny).not.toContain(`read_file(${join(CODE, 'acme', 'src', 'app.ts')})`);
   });
 
   test('never widens to a folder the agent writes, however that folder is granted or spelled', () => {
@@ -184,4 +185,24 @@ test("a home's own path deny becomes a path rule, as a user-level one does", () 
   const claudeHome = { permissions: { deny: [`Read(/${VAULT}/**)`, `Read(/${VAULT}/keys.txt)`] } };
   const deny = buildUserConfig(inputs({ claudeUser: {}, claudeHome })).settings.permissions?.deny ?? [];
   expect(deny).toContain(`read_file(${VAULT})`);
+});
+
+test("a home's denies are enough on their own: the same rules come out whether or not the user level repeats them", () => {
+  const permissions = {
+    deny: [
+      `Read(/${VAULT}/**)`,
+      'Read(**/.env)',
+      `Edit(/${SCRATCH}/profile.sh)`,
+      'Edit(//**/.acme/**)',
+      'Edit(/**/x.toml)'
+    ]
+  };
+  const alone = buildUserConfig(inputs({ claudeUser: {}, claudeHome: { permissions } }));
+  expect(buildUserConfig(inputs({ claudeUser: { permissions }, claudeHome: { permissions } })).settings).toEqual(
+    alone.settings
+  );
+  const deny = alone.settings.permissions?.deny ?? [];
+  expect(deny).toContain(`read_file(${VAULT})`);
+  expect(deny).toContain(`write_file(${join(SCRATCH, 'profile.sh')})`);
+  expect(alone.heldByHook).toEqual(['**/.env', '/**/.acme/**', join(HOME, '**', 'x.toml')]);
 });

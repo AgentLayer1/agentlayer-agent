@@ -109,7 +109,7 @@ export const codexHost = {
     guard: { level: 'yes' },
     rules: {
       level: 'partial',
-      note: "the home's allowed network domains need Codex's experimental network proxy; until then the rules file is the only outbound gate"
+      note: "the home's allowed network domains need Codex's experimental network proxy; until then the rules file is the only outbound gate; and it reads telemetry export (`otel`) from the operator's own config alone"
     },
     tools: {
       level: 'partial',

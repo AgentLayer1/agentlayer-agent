@@ -13,8 +13,8 @@
  * new review on every update; and a bundled MCP server can't learn which home it serves
  * (it starts inside that cache, with no workspace variable and no MCP roots). So init
  * and upgrade write these files, pinned to the live checkout. The posture is read from
- * the home's Claude settings so the two hosts never drift: the runtime secrets store is
- * denied, the code path and additional directories
+ * the home's Claude settings so the two hosts never drift: every read those deny is denied
+ * here (the user-level files only add to them), the code path and additional directories
  * become workspace roots with `.git` writable, and every `permissions.ask` shell pattern
  * becomes a rule that prompts, as does every MCP tool it names, through that tool's `approval_mode`. An MCP server a pack registered in the home's `.mcp.json`
  * (the Xcode pack's `xcode`), or one Claude has approved there, is mirrored into its own
@@ -28,15 +28,14 @@
  * argument rather than an env prefix, double-quoted, so the same line parses under sh
  * and under the PowerShell Codex uses on Windows.
  *
- * Usage: codex-setup.ts --home <dir> [--plugin-root <dir>] [--write] [--claude-user-settings <file>] [--codex-user-config <file>]
+ * Usage: codex-setup.ts --home <dir> [--plugin-root <dir>] [--write] [--claude-user-settings <file>] [--codex-user-config <file>] [--models-cache <file>]
  *   Prints the merged hooks document. With --write it writes the files whose content
  *   differs and prints `{ hooks, mcp, rules, agents, entries, profile, notes }`, each file as
  *   `{ path, changed }`, so the caller knows a hook re-trust is due.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { readMergedSettings } from '../../../src/home/settings-scope';
+import { readMergedSettings, readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
 import {
   CODEX_HOOK_COMMAND,
@@ -49,9 +48,10 @@ import {
 } from '../../../src/hosts/adapters/codex/host';
 import { workRootsOf } from '../../../src/home/work-roots';
 import { bunFlags, CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
-import { valueAt } from '../../../src/shared/json-block';
+import { stringsOf, valueAt } from '../../../src/shared/json-block';
 import { readTextIfExists } from '../../../src/shared/text';
 import { CODEX_EFFORT, CODEX_MODEL } from './codex-model';
+import { catalogModels, contextWindowKeys } from './codex-recommended';
 import {
   denyGlobs,
   expandTilde,
@@ -60,7 +60,6 @@ import {
   readHomeServers,
   readHomeSettings,
   readManifest,
-  readUserDenies,
   shellPrefixes
 } from './wiring';
 
@@ -102,8 +101,9 @@ if (!home) {
 }
 const homeDir = resolve(home);
 const pluginRoot = resolve(flag('plugin-root') ?? PLUGIN_SOURCE_ROOT);
-const claudeUserSettingsPath = flag('claude-user-settings') ?? resolve(homedir(), '.claude', 'settings.json');
+const claudeUserSettingsPath = flag('claude-user-settings') ?? userSettingsPath();
 const userConfigPath = flag('codex-user-config') ?? resolve(codexDataDir(), 'config.toml');
+const modelsCachePath = flag('models-cache') ?? resolve(codexDataDir(), 'models_cache.json');
 const hooksPath = resolve(homeDir, '.codex', 'hooks.json');
 const configPath = resolve(homeDir, '.codex', 'config.toml');
 
@@ -219,7 +219,7 @@ const OWNED_KEYS: Record<string, string | number> = {
 };
 interface OwnedTableKeys {
   label: string;
-  keys: Record<string, string[] | boolean | number>;
+  keys: Record<string, string[] | string | boolean | number>;
 }
 /** Keys set inside a named table when absent; an operator's own value is kept. */
 const OWNED_TABLE_KEYS: Record<string, OwnedTableKeys> = {
@@ -227,7 +227,9 @@ const OWNED_TABLE_KEYS: Record<string, OwnedTableKeys> = {
     label: 'the status line',
     keys: {
       status_line: ['model-with-reasoning', 'current-dir', 'git-branch', 'approval-mode', 'context-used'],
-      status_line_use_colors: true
+      status_line_use_colors: true,
+      // Codex's full-screen mode hides the terminal's scrollback, so earlier output can't be selected.
+      alternate_screen: 'never'
     }
   },
   features: { label: 'the skill description setting', keys: { omit_skill_descriptions: false } },
@@ -274,24 +276,61 @@ const tomlScalar = (key: string, value: unknown): string => {
     `${configPath}: ${key} carries a value this script cannot rewrite; move it out of the agent's tables and rerun`
   );
 };
-// What Claude denies for every project at user level, minus what the operator's user-level Codex
-// profile already denies: the rest lands in this home's profile, so a home is covered either way
-// and the user-level file stays the operator's own.
 /** The table at a path in a TOML document, or an empty one when there is none. */
 const tableAt = (document: unknown, ...keys: string[]): Record<string, unknown> => {
   const found = valueAt(document, ...keys);
   return isRecord(found) ? found : {};
 };
-const userTables = existsSync(userConfigPath) ? parseToml(readFileSync(userConfigPath, 'utf-8'), userConfigPath) : {};
-const userFilesystem = tableAt(userTables, 'permissions', String(userTables.default_permissions ?? ''), 'filesystem');
-const userDenied = new Set(
-  [...Object.entries(userFilesystem), ...Object.entries(tableAt(userFilesystem, ':workspace_roots'))]
-    .filter(([, access]) => access === 'deny')
-    .map(([glob]) => expandTilde(glob))
+// Read blocks the operator set for the whole machine only add to the home's own. Codex applies one permission profile,
+// never the operator's beside the home's, so theirs are copied in on every run; a user-level file that doesn't parse
+// adds nothing and is named in the notes.
+const userClaude = readUserSettings(claudeUserSettingsPath);
+const userCodex = ((): { config: TomlDocument; problem?: string } => {
+  try {
+    return { config: parseToml(readTextIfExists(userConfigPath), userConfigPath) };
+  } catch (err) {
+    return { config: {}, problem: err instanceof Error ? err.message : String(err) };
+  }
+})();
+const userFilesystem = tableAt(
+  userCodex.config,
+  'permissions',
+  String(userCodex.config.default_permissions ?? ''),
+  'filesystem'
 );
-const inheritedDenies = denyGlobs(readUserDenies(claudeUserSettingsPath)).filter((glob) => !userDenied.has(glob));
-const absoluteDenies = [...new Set([...readDenies, ...inheritedDenies])].filter((glob) => glob.startsWith('/'));
-const relativeDenies = [...new Set([...readDenies, ...inheritedDenies])].filter((glob) => !glob.startsWith('/'));
+const userProfileDenies = [
+  ...Object.entries(userFilesystem),
+  ...Object.entries(tableAt(userFilesystem, ':workspace_roots'))
+]
+  // A name of Codex's own (`:root`), or the workspace itself, denied for every project would shut the home out of itself.
+  .filter(([glob, access]) => (access === 'deny' || access === 'none') && glob !== '.' && !glob.startsWith(':'))
+  .map(([glob]) => expandTilde(glob));
+const denies = [
+  ...new Set([
+    ...readDenies,
+    ...denyGlobs(stringsOf(valueAt(userClaude.settings, 'permissions', 'deny'))),
+    ...userProfileDenies
+  ])
+];
+const deniesWhere = (matches: (glob: string) => boolean): Record<string, string> =>
+  Object.fromEntries(denies.filter(matches).map((glob) => [glob, 'deny']));
+/** The home's file rules, each path once: a deny replaces the home's own `read`, and nothing replaces its `write`. */
+const fileRules: Record<string, string> = {
+  [resolve(homeDir, RUNTIME_DIR, 'secrets')]: 'deny',
+  // Read outside the sandbox: the tool server's environment, this file's servers, and what a bun command typed in the
+  // home preloads. Codex guards .codex and .agents itself, and a repo's own copies of these stay writable.
+  ...Object.fromEntries(['.claude', '.mcp.json', 'bunfig.toml'].map((name) => [resolve(homeDir, name), 'read'])),
+  ...deniesWhere((glob) => glob.startsWith('/'))
+};
+const workspaceRules: Record<string, string> = {
+  '.git': 'write',
+  [`**/${RUNTIME_DIR}/secrets/**`]: 'deny',
+  '**/*.env': 'deny',
+  '**/.env.*': 'deny',
+  ...deniesWhere((glob) => !glob.startsWith('/') && glob !== '.git')
+};
+const ruleLines = (rules: Record<string, string>): string[] =>
+  Object.entries(rules).map(([glob, access]) => `${tomlString(glob)} = ${tomlString(access)}`);
 const existingConfig = readTextIfExists(configPath);
 const existingTables = parseToml(existingConfig, configPath);
 const legacySandboxKeys = ['sandbox_mode', 'sandbox_workspace_write'].filter((key) => key in existingTables);
@@ -402,16 +441,10 @@ const agentTables = [
   'extends = ":workspace"',
   '',
   `[permissions.${pluginName}.filesystem]`,
-  `${tomlString(resolve(homeDir, RUNTIME_DIR, 'secrets'))} = "deny"`,
-  // Read outside the sandbox: the tool server's environment, this file's servers, and what a bun command typed in the
-  // home preloads. Codex guards .codex and .agents itself, and a repo's own copies of these stay writable.
-  ...['.claude', '.mcp.json', 'bunfig.toml'].map((name) => `${tomlString(resolve(homeDir, name))} = "read"`),
-  ...absoluteDenies.map((glob) => `${tomlString(glob)} = "deny"`),
+  ...ruleLines(fileRules),
   '',
   `[permissions.${pluginName}.filesystem.":workspace_roots"]`,
-  '".git" = "write"',
-  `"**/${RUNTIME_DIR}/secrets/**" = "deny"`,
-  ...[...new Set(['**/*.env', '**/.env.*', ...relativeDenies])].map((glob) => `${tomlString(glob)} = "deny"`),
+  ...ruleLines(workspaceRules),
   '',
   `[permissions.${pluginName}.network]`,
   'enabled = true',
@@ -433,7 +466,14 @@ for (const owned of OWNED_TABLES) {
     );
   }
 }
-const missingKeys = Object.entries(OWNED_KEYS).filter(([key]) => !(key in existingTables));
+/** The home model's whole context window, when Codex's catalog lists one past its default; either key already set keeps both. */
+const homeModel = typeof existingTables.model === 'string' ? existingTables.model : CODEX_MODEL;
+const wholeWindow = contextWindowKeys(homeModel, catalogModels(modelsCachePath));
+const topLevelKeys = {
+  ...OWNED_KEYS,
+  ...(Object.keys(wholeWindow).some((key) => key in existingTables) ? {} : wholeWindow)
+};
+const missingKeys = Object.entries(topLevelKeys).filter(([key]) => !(key in existingTables));
 // Top-level keys must precede the first table, or TOML files them under whatever table came last.
 const topKeys = missingKeys.map(([key, value]) => tomlScalar(key, value)).join('\n');
 // Missing keys go inside an existing `[table]` header, since TOML refuses a second one. A table
@@ -467,7 +507,7 @@ if (valueAt(generatedTables, 'mcp_servers', pluginName, 'env', 'AGENT_HOME') !==
 /** Everything this script does not own, for the equality check. */
 const withoutOwn = (document: TomlDocument): TomlDocument => {
   const rest: TomlDocument = { ...document };
-  for (const key of Object.keys(OWNED_KEYS)) delete rest[key];
+  for (const key of Object.keys(topLevelKeys)) delete rest[key];
   for (const [table, { keys }] of Object.entries(OWNED_TABLE_KEYS)) {
     const inner = { ...((rest[table] as TomlDocument | undefined) ?? {}) };
     for (const key of Object.keys(keys)) delete inner[key];
@@ -489,10 +529,11 @@ const withoutOwn = (document: TomlDocument): TomlDocument => {
 if (JSON.stringify(withoutOwn(existingTables)) !== JSON.stringify(withoutOwn(generatedTables))) {
   throw new Error(`${configPath}: rewriting it would change a setting outside the agent's own tables; nothing written`);
 }
-const userSandboxKeys = ['sandbox_mode', 'sandbox_workspace_write', 'default_permissions'].filter(
-  (key) => key in userTables
-);
+const userSandboxKeys = ['sandbox_mode', 'sandbox_workspace_write'].filter((key) => key in userCodex.config);
 const notes = [
+  ...[userClaude.problem, userCodex.problem].flatMap((problem) =>
+    problem ? [`${problem}; the read blocks it sets for every project were not added to this home's`] : []
+  ),
   ...(userSandboxKeys.length > 0
     ? [
         `${userConfigPath} sets ${userSandboxKeys.join(' and ')}; this home's profile overrides it for sessions started here, and Codex does not combine sandbox_mode with a profile`

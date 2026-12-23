@@ -1,11 +1,11 @@
 /**
  * What a host's per-home wiring reads from a home, shared by each host's setup script: the plugin's manifest, the
- * home's Claude settings (the posture's source of truth), the user-level Claude denies, the stdio MCP servers the home
+ * home's Claude settings (the posture's source of truth), Claude's path denies as globs, the stdio MCP servers the home
  * registers, and the one quoting a hook command line takes.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { PLUGIN_SOURCE_ROOT } from '../../../src/shared/naming';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -84,17 +84,27 @@ export const readHomeSettings = (homeDir: string): HomeSettings => {
   };
 };
 
-/** The `permissions.deny` list of the user-level Claude settings, which apply to every project. */
-export const readUserDenies = (claudeUserSettingsPath: string): string[] =>
-  stringsOf((readJson(claudeUserSettingsPath) as ClaudeSettings).permissions?.deny);
-
-/** Claude `Read(…)` denies as deny globs: `//x` is filesystem-absolute, `~/x` the user's home, anything else a workspace-relative pattern. */
-export const denyGlobs = (patterns: string[]): string[] => [
+/**
+ * Claude path denies as globs, `Read(…)` ones unless `tools` names others: `//x` is filesystem-absolute, `~/x` the
+ * user's home, `/x` the folder of the settings holding the rule when `base` gives it, anything else a workspace-relative
+ * pattern.
+ */
+export const denyGlobs = (
+  patterns: string[],
+  { tools = ['Read'], base }: { tools?: string[]; base?: string } = {}
+): string[] => [
   ...new Set(
-    patterns
-      .map((pattern) => /^Read\((.+)\)$/.exec(pattern)?.[1] ?? '')
-      .filter(Boolean)
-      .map((glob) => (glob.startsWith('//') ? glob.slice(1) : glob.startsWith('~/') ? expandTilde(glob) : glob))
+    patterns.flatMap((pattern) => {
+      const [, tool = '', glob = ''] = /^(\w+)\((.+)\)$/.exec(pattern) ?? [];
+      if (!tools.includes(tool)) {
+        return [];
+      }
+      return glob.startsWith('//')
+        ? glob.slice(1)
+        : base && glob.startsWith('/')
+          ? join(base, glob)
+          : expandTilde(glob);
+    })
   )
 ];
 

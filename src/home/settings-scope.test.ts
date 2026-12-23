@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { asks, mergeSettings, readSettingsFile } from '@/home/settings-scope';
+import { asks, mergeSettings, readMergedSettings, readSettingsFile, readUserSettings } from '@/home/settings-scope';
 
 describe('mergeSettings', () => {
   test('combines lists, lets a local scalar win, and replaces the status line and a marketplace entry whole', () => {
@@ -55,4 +55,21 @@ describe('readSettingsFile', () => {
       }
     }
   );
+});
+
+test("the operator's own settings add nothing when they can't be read, and say why, while a home's still throw", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'user-settings-'));
+  mkdirSync(join(dir, '.claude'));
+  const file = join(dir, '.claude', 'settings.json');
+  expect(readUserSettings(file)).toEqual({ settings: {} });
+  writeFileSync(file, '{ "permissions": ');
+  expect(readUserSettings(file)).toEqual({ settings: {}, problem: expect.stringContaining(file) });
+  expect(() => readMergedSettings(dir)).toThrow(file);
+  ['null', '"Read"', '{ "deny": "Read(~/.aws/**)" }'].forEach((permissions) => {
+    writeFileSync(file, `{ "permissions": ${permissions} }`);
+    expect(readUserSettings(file)).toEqual({ settings: {}, problem: expect.stringContaining('lists of rules') });
+  });
+  writeFileSync(file, '{ "model": "opus" }');
+  expect(readUserSettings(file)).toEqual({ settings: { model: 'opus' } });
+  rmSync(dir, { recursive: true, force: true });
 });

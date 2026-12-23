@@ -6,14 +6,14 @@
  */
 import { gitParts, plainTexts } from '@/hooks/guard';
 import { commandWords, scanShell, type ShellCommand, type ShellDialect } from '@/hooks/shell-scan';
-import { mergeSettings, readMergedSettings, readSettingsFile } from '@/home/settings-scope';
+import { mergeSettings, readMergedSettings } from '@/home/settings-scope';
 import { sandboxWritesOf, workRootsOf } from '@/home/work-roots';
 import type { PolicyDecision, ToolCall } from '@/hosts/contract';
 import { isRecord, stringsOf } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, RUNTIME_DIR } from '@/shared/naming';
 import { fixedPrefix, isInside, nativeForm, pathKey, resolvedPath } from '@/shared/paths';
 import { homedir, tmpdir } from 'node:os';
-import { join, posix, win32 } from 'node:path';
+import { posix, win32 } from 'node:path';
 
 type Json = Record<string, unknown>;
 
@@ -77,9 +77,9 @@ const innerScript = (words: string[]): { script: string; dialect: ShellDialect }
 /** A word naming a path from the user's home (`~/x`, `$HOME/x`, PowerShell's `$env:USERPROFILE\x`) as the path it names. */
 const fromUserHome = (word: string, dialect: ShellDialect): string => word.replace(HOME_WORD[dialect], () => homedir());
 
-/** The user-level Claude settings under the home's two, which is what Claude Code applies in the home. */
-export const effectiveSettings = (home: string): Json =>
-  mergeSettings(readSettingsFile(join(homedir(), '.claude', 'settings.json')), readMergedSettings(home).merged);
+/** The operator's user-level Claude settings under the home's two, which is what Claude Code applies in the home. */
+export const effectiveSettings = (home: string, userSettings: Json): Json =>
+  mergeSettings(userSettings, readMergedSettings(home).merged);
 
 /** One permissions list; a list or a `permissions` that is there but malformed throws, so the check fails closed. */
 const rulesOf = (settings: Json, list: 'allow' | 'ask' | 'deny'): string[] => {

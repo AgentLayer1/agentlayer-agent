@@ -25,7 +25,7 @@ const NO_USER = resolve(scratch(), 'no-user-file');
 const run = (...extra: string[]) => {
   const userFlags = extra.includes('--claude-user-settings')
     ? []
-    : ['--claude-user-settings', NO_USER, '--codex-user-config', NO_USER];
+    : ['--claude-user-settings', NO_USER, '--codex-user-config', NO_USER, '--models-cache', NO_USER];
   const proc = spawnSync(process.execPath, [SCRIPT, ...extra, ...userFlags], { encoding: 'utf-8' });
   return { code: proc.status, json: proc.stdout.trim() ? JSON.parse(proc.stdout) : null, stderr: proc.stderr };
 };
@@ -298,7 +298,8 @@ describe('codex-setup mcp registration', () => {
     expect(config.shell_environment_policy.set).toEqual({ AGENT_HOME: home });
     expect(config.tui).toEqual({
       status_line: ['model-with-reasoning', 'current-dir', 'git-branch', 'approval-mode', 'context-used'],
-      status_line_use_colors: true
+      status_line_use_colors: true,
+      alternate_screen: 'never'
     });
     expect(config.features).toEqual({ omit_skill_descriptions: false });
     expect(config.skills).toEqual({ max_context_tokens: 10_000 });
@@ -370,37 +371,98 @@ describe('codex-setup mcp registration', () => {
     expect(rules).toContain('pattern = ["pip", "install"],\n    decision = "forbidden",');
   });
 
-  test("carries Claude's user-level Read denies into the home's profile, except those the user-level Codex profile already denies", () => {
-    const home = scratch();
+  /** What a home gets for an operator with these user-level files, and the models Codex has in its catalog. */
+  const wiredWith = (user: { codex?: string; claude?: string; models?: object[] }, home = scratch()) => {
     const dir = scratch();
-    const claudeUser = join(dir, 'settings.json');
-    writeFileSync(
-      claudeUser,
-      JSON.stringify({
-        permissions: {
-          deny: ['Read(~/.ssh/id_*)', 'Read(~/.aws/**)', 'Read(**/*.pem)', 'Bash(sudo *)', 'Edit(~/.zshrc)']
-        }
-      })
-    );
-    const codexUser = join(dir, 'config.toml');
-    writeFileSync(codexUser, 'default_permissions = "mine"\n\n[permissions.mine.filesystem]\n"~/.aws/**" = "deny"\n');
+    const [claudeUser, codexUser, models] = ['settings.json', 'config.toml', 'models.json'].map((name) =>
+      join(dir, name)
+    ) as [string, string, string];
+    writeFileSync(claudeUser, user.claude ?? '{}');
+    writeFileSync(codexUser, user.codex ?? '');
+    writeFileSync(models, JSON.stringify({ models: user.models ?? [] }));
     const { json } = run(
-      '--home',
-      home,
-      '--plugin-root',
-      PLUGIN,
-      '--write',
-      '--claude-user-settings',
-      claudeUser,
-      '--codex-user-config',
-      codexUser
+      ...['--home', home, '--plugin-root', PLUGIN, '--write', '--models-cache', models],
+      ...['--claude-user-settings', claudeUser, '--codex-user-config', codexUser]
     );
     const config = Bun.TOML.parse(readFileSync(json.mcp.path, 'utf-8')) as Record<string, any>;
-    expect(config.permissions[PLUGIN_NAME].filesystem[join(homedir(), '.ssh', 'id_*')]).toBe('deny');
-    expect(config.permissions[PLUGIN_NAME].filesystem[join(homedir(), '.aws', '**')]).toBeUndefined();
-    expect(config.permissions[PLUGIN_NAME].filesystem[':workspace_roots']['**/*.pem']).toBe('deny');
+    return { config, profile: config.permissions[PLUGIN_NAME], notes: json.notes };
+  };
+  const homeDenying = (...deny: string[]): string => {
+    const home = scratch();
+    mkdirSync(join(home, '.claude'));
+    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny } }));
+    return home;
+  };
+  const AWS = join(homedir(), '.aws', '**');
+
+  test("holds every read the home denies, whatever the operator's own Codex profile covers", () => {
+    const covering =
+      'default_permissions = "mine"\n\n[permissions.mine]\nextends = ":workspace"\n\n[permissions.mine.filesystem]\n"~/.aws/**" = "deny"\n';
+    const alone = wiredWith({}, homeDenying('Read(~/.aws/**)', 'Read(**/*.pem)')).profile;
+    const covered = wiredWith({ codex: covering }, homeDenying('Read(~/.aws/**)', 'Read(**/*.pem)')).profile;
+    [alone, covered].forEach((profile) => {
+      expect(profile.extends).toBe(':workspace');
+      expect(profile.filesystem[AWS]).toBe('deny');
+      expect(profile.filesystem[':workspace_roots']['**/*.pem']).toBe('deny');
+    });
+  });
+
+  test("adds the read blocks of the operator's Claude settings and Codex profile, and nothing else of theirs", () => {
+    const { config, profile, notes } = wiredWith({
+      claude: JSON.stringify({ permissions: { deny: ['Read(~/.ssh/id_*)', 'Bash(sudo *)', 'Edit(~/.zshrc)'] } }),
+      codex:
+        'default_permissions = "mine"\n\n[permissions.mine.filesystem]\n"~/.aws/**" = "deny"\n"~/shared" = "write"\n\n[permissions.mine.filesystem.":workspace_roots"]\n"private/**" = "none"\n'
+    });
+    expect(profile.filesystem[join(homedir(), '.ssh', 'id_*')]).toBe('deny');
+    expect(profile.filesystem[AWS]).toBe('deny');
+    expect(profile.filesystem[':workspace_roots']['private/**']).toBe('deny');
+    expect(profile.filesystem).not.toHaveProperty(join(homedir(), 'shared'));
     expect(JSON.stringify(config)).not.toContain('sudo');
-    expect(json.notes).toEqual([expect.stringContaining('default_permissions')]);
+    expect(notes).toEqual([]);
+  });
+
+  test("is still written when the operator's profile names paths the home's own rules hold", () => {
+    const home = homeDenying('Read(**/.state/secrets/**)');
+    const [secrets, claude] = [join(home, '.state', 'secrets'), join(home, '.claude')];
+    const { profile } = wiredWith(
+      {
+        codex: `default_permissions = "mine"\n\n[permissions.mine.filesystem]\n"${secrets}" = "deny"\n"${claude}" = "deny"\n":root" = "none"\n\n[permissions.mine.filesystem.":workspace_roots"]\n".git" = "deny"\n"." = "deny"\n"**/.state/secrets/**" = "deny"\n`
+      },
+      home
+    );
+    const { ':workspace_roots': workspace, ...files } = profile.filesystem;
+    expect(files).toMatchObject({ [secrets]: 'deny', [claude]: 'deny' });
+    expect(workspace).toEqual({
+      '.git': 'write',
+      '**/.state/secrets/**': 'deny',
+      '**/*.env': 'deny',
+      '**/.env.*': 'deny'
+    });
+    expect(files).not.toHaveProperty(':root');
+  });
+
+  test('is still written when a user-level file does not parse, which the notes name', () => {
+    const { profile, notes } = wiredWith({ codex: 'model = ', claude: '{ "x": ' }, homeDenying('Read(~/.aws/**)'));
+    expect(profile.filesystem[AWS]).toBe('deny');
+    expect(notes).toEqual([
+      expect.stringMatching(/settings\.json is not valid JSON.*were not added/s),
+      expect.stringMatching(/config\.toml is not valid TOML.*were not added/s)
+    ]);
+  });
+
+  test("gives the home's model its whole window from Codex's catalog, unless the home sized it", () => {
+    const model = (slug: string, max: number) => ({ slug, context_window: 200_000, max_context_window: max });
+    const models = [model('acme-large', 1_000_000), model('acme-flat', 200_000)];
+    const windowOf = (toml: string) => {
+      const home = scratch();
+      seed(home, 'config.toml', toml);
+      const { config } = wiredWith({ models }, home);
+      return [config.model_context_window, config.model_auto_compact_token_limit];
+    };
+    expect(windowOf('model = "acme-large"\n')).toEqual([1_000_000, 900_000]);
+    expect(windowOf('model = "acme-large"\nmodel_context_window = 300000\n')).toEqual([300_000, undefined]);
+    expect(windowOf('model = "acme-flat"\n')).toEqual([undefined, undefined]);
+    expect(windowOf('model = "acme-unlisted"\n')).toEqual([undefined, undefined]);
   });
 
   test("keeps the operator's own policy keys and reports them, keeps their env entries, and refuses legacy sandbox keys", () => {
@@ -461,7 +523,7 @@ describe('codex-setup mcp registration', () => {
     const written = readFileSync(json.mcp.path, 'utf-8');
     expect(written).toContain('model = "gpt-6"\n\n[mcp_servers.other]\ncommand = "other"\n\n[tui]\n');
     expect(written).toContain(
-      `status_line_use_colors = true\n\n[features]\nomit_skill_descriptions = false\n\n[skills]\nmax_context_tokens = 10000\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[mcp_servers.${PLUGIN_NAME}]\n`
+      `status_line_use_colors = true\nalternate_screen = "never"\n\n[features]\nomit_skill_descriptions = false\n\n[skills]\nmax_context_tokens = 10000\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[mcp_servers.${PLUGIN_NAME}]\n`
     );
     expect(written.startsWith(`default_permissions = "${PLUGIN_NAME}"\n`)).toBe(true);
     expect(written).not.toContain(`/old/${PLUGIN_NAME}`);
@@ -499,7 +561,7 @@ describe('codex-setup mcp registration', () => {
     const { json } = run('--home', home, '--plugin-root', PLUGIN, '--write');
     const written = readFileSync(json.mcp.path, 'utf-8');
     expect(written).toContain(
-      '[tui]\nstatus_line_use_colors = true\ntheme = "dark"\nstatus_line = ["model"]\n\n[tui.keymap.chat]\n'
+      '[tui]\nstatus_line_use_colors = true\nalternate_screen = "never"\ntheme = "dark"\nstatus_line = ["model"]\n\n[tui.keymap.chat]\n'
     );
     expect(written.match(/\[tui\]/g)).toHaveLength(1);
     expect(json.notes).toEqual([]);

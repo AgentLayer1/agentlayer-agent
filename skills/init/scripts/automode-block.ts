@@ -10,9 +10,9 @@
  *
  * Usage: automode-block.ts --home <dir> [--check] [--out <file>] [--settings <file>]
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
+import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { pluginName } from '../../../src/shared/naming';
 import { expandTilde } from '../../../src/shared/paths';
 import { fencedJsonAfter } from './fenced-json';
@@ -39,13 +39,11 @@ const canonical = fencedJsonAfter<AutoModeBlock>(
   '### Offer the auto-mode knowledge-base exception'
 );
 
-const settingsPath = flag('settings') ?? resolve(homedir(), '.claude', 'settings.json');
-const settings = existsSync(settingsPath)
-  ? (JSON.parse(readFileSync(settingsPath, 'utf-8')) as {
-      permissions?: { defaultMode?: string };
-      autoMode?: Partial<Record<'allow' | 'soft_deny' | 'environment', string[]>>;
-    })
-  : {};
+const settingsPath = flag('settings') ?? userSettingsPath();
+const settings = readUserSettings(settingsPath).settings as {
+  permissions?: { defaultMode?: string };
+  autoMode?: Partial<Record<'allow' | 'soft_deny' | 'environment', string[]>>;
+};
 const mine = settings.autoMode ?? {};
 
 // A rule is identified by its leading name ("Agent Knowledge Base: …", "Identity File

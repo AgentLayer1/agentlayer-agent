@@ -2,8 +2,9 @@
  * The user-level Codex settings the plugin recommends: the note `codex-user-config.ts` prints from them, and the
  * footprint lists the ones a user file still carries with the recommended value.
  */
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { isRecord } from '../../../src/shared/json-block';
+import { isRecord, valueAt } from '../../../src/shared/json-block';
 import { CODEX_MODEL, RETIRED_CODEX_MODELS } from './codex-model';
 
 export type Toml = Record<string, unknown>;
@@ -31,9 +32,46 @@ export const PROFILE = {
 /** How each recommended rule in `rules/default.rules` justifies itself, so a rule of ours can be told from the user's own. */
 export const ruleJustification = (prefix: string): string => `${prefix} waits for me`;
 
+const asModels = (catalog: unknown): CatalogModel[] =>
+  Array.isArray(catalog)
+    ? catalog.filter((item): item is CatalogModel => isRecord(item) && typeof item.slug === 'string')
+    : [];
+
+/** The models in Codex's own catalog cache; none before Codex first runs, or when the cache doesn't parse. */
+export const catalogModels = (path: string): CatalogModel[] => {
+  try {
+    return asModels(valueAt(JSON.parse(readFileSync(path, 'utf-8')), 'models'));
+  } catch {
+    return [];
+  }
+};
+
+interface LargerWindow {
+  slug: string;
+  base: number;
+  max: number;
+  /** 90% of the window, the headroom Codex itself leaves before compacting. */
+  compactAt: number;
+}
+
+/** The window of a model whose catalog entry goes past the default Codex gives it. */
+const largerWindowOf = (model: CatalogModel | undefined): LargerWindow | undefined => {
+  const max = model?.max_context_window;
+  const base = model?.context_window ?? max;
+  return model && typeof max === 'number' && typeof base === 'number' && max > base
+    ? { slug: model.slug, base, max, compactAt: Math.round(max * 0.9) }
+    : undefined;
+};
+
+/** The two keys that give a model its whole window; none when its default is already that. */
+export const contextWindowKeys = (slug: string, models: CatalogModel[]): Record<string, number> => {
+  const larger = largerWindowOf(models.find((item) => item.slug === slug));
+  return larger ? { model_context_window: larger.max, model_auto_compact_token_limit: larger.compactAt } : {};
+};
+
 /** Every key the note recommends for this config, home and model catalog, whether or not it is set already. */
 export const codexRecommendations = (home: string, config: Toml, catalog: unknown[]): Recommendation[] => {
-  const models = catalog.filter((item): item is CatalogModel => isRecord(item) && typeof item.slug === 'string');
+  const models = asModels(catalog);
   const retiredModel =
     typeof config.model === 'string' && RETIRED_CODEX_MODELS.includes(config.model) ? config.model : undefined;
   const configuredModel = models.find((item) => item.slug === (retiredModel ? CODEX_MODEL : config.model));
@@ -43,11 +81,7 @@ export const codexRecommendations = (home: string, config: Toml, catalog: unknow
     models
       .filter((item) => item.visibility === 'list' && typeof item.priority === 'number')
       .sort((left, right) => (left.priority ?? 0) - (right.priority ?? 0))[0];
-  const maxWindow = activeModel?.max_context_window;
-  const largerWindow =
-    activeModel && typeof maxWindow === 'number' && maxWindow > (activeModel.context_window ?? maxWindow)
-      ? { slug: activeModel.slug, max: maxWindow, base: activeModel.context_window ?? maxWindow }
-      : undefined;
+  const largerWindow = largerWindowOf(activeModel);
   return [
     ...(retiredModel
       ? [
@@ -67,7 +101,7 @@ export const codexRecommendations = (home: string, config: Toml, catalog: unknow
           },
           {
             path: ['model_auto_compact_token_limit'],
-            value: Math.round(largerWindow.max * 0.9),
+            value: largerWindow.compactAt,
             why: '90% of the window, the headroom Codex itself leaves before compacting'
           }
         ]

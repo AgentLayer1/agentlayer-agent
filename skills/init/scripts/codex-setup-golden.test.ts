@@ -14,6 +14,7 @@ const SCRATCH = mkdtempSync(join(tmpdir(), 'codex-setup-golden-'));
 const HOME = join(SCRATCH, 'Scout');
 const USER_CLAUDE = join(SCRATCH, 'user-claude.json');
 const USER_CODEX = join(SCRATCH, 'user-codex.toml');
+const MODELS = join(SCRATCH, 'no-models-cache.json');
 
 afterAll(() => rmSync(SCRATCH, { recursive: true, force: true }));
 
@@ -58,7 +59,18 @@ const normalize = (text: string): string => text.replaceAll(SCRATCH, '<SCRATCH>'
 const run = (...extra: string[]) => {
   const proc = spawnSync(
     process.execPath,
-    [SCRIPT, '--home', HOME, '--claude-user-settings', USER_CLAUDE, '--codex-user-config', USER_CODEX, ...extra],
+    [
+      SCRIPT,
+      '--home',
+      HOME,
+      '--claude-user-settings',
+      USER_CLAUDE,
+      '--codex-user-config',
+      USER_CODEX,
+      '--models-cache',
+      MODELS,
+      ...extra
+    ],
     { encoding: 'utf-8', env: { ...process.env, HOME: join(SCRATCH, 'user') } }
   );
   return { code: proc.status, stdout: normalize(proc.stdout), stderr: normalize(proc.stderr) };
