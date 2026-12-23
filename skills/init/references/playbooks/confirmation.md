@@ -38,7 +38,7 @@ Blank line, then the status block as plain prose (one row per line, two-space gu
 > ⏳ Training      on Free, Pro or Max, turn off **Help improve Claude**: claude.ai → your name → Settings → Privacy
 > ⏳ Custom skills none — author with `/agentlayer:configure-skills`
 
-For `<CODEX_HOOKS_ROW>`: if Step 7c ran → `✅ Codex wiring  .codex/hooks.json (4 entries; trust them via /hooks) + .codex/config.toml (agentlayer MCP server, permission profile, status line, skills budget) + .codex/rules/agentlayer.rules (<n> prompt rules, <m> forbidden rules) · user-level keys: .state/updates/codex-user-config.md`; otherwise omit the row.
+For `<CODEX_HOOKS_ROW>`: if Step 7c ran → `✅ Codex wiring  .codex/hooks.json (5 entries; trust them via /hooks) + .codex/config.toml (agentlayer MCP server, permission profile, status line, skills budget) + .codex/rules/agentlayer.rules (<n> prompt rules, <m> forbidden rules) · user-level keys: .state/updates/codex-user-config.md`; otherwise omit the row.
 
 For `<ANTIGRAVITY_ROW>`: if Step 7d ran → `⏳ Antigravity   paste .state/updates/antigravity-user-config.md (plugins.json + settings.json), then start agy from this home`; otherwise omit the row.
 

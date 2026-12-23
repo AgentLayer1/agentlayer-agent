@@ -88,7 +88,7 @@ longer obey a `bunfig.toml` or `.env` file left in the home.
   `bunfig.toml` or `.env` file it found, so one the agent wrote there could run code outside the
   sandbox. They, the mods' commands, the status line and the home scripts the server starts now name
   the plugin's own `bunfig.toml` and load no `.env` file. Your keys in `.state/secrets/.env` load as
-  before.
+  before; one kept in a `.env` in the home's top folder no longer does.
 - explainroo runs without the `.npmrc` or packages of the video's folder, for the same reason.
 - The SEO audit's indexing check compared Google's verdict to a label the API never returns, so it
   flagged every page. A domain property (`sc-domain:`) now works in the audit and the WordPress skill.
@@ -106,6 +106,8 @@ longer obey a `bunfig.toml` or `.env` file left in the home.
   in every session.
 - `template/SOUL.md: optional` — Core Truths: "Do the thing" asks for a line of progress on a long
   run, and "Many arms, one brain" for parallel work only when it saves real time.
+- `manual: optional` — only if you keep keys in a `.env` in the home's top folder: move them to
+  `.state/secrets/.env`, since the plugin no longer picks that file up.
 - `manual: optional` — Codex only: the upgrade rewrites `.codex/`, so run `/hooks` in your next Codex
   session and trust the changed entries; until then Codex runs none of them. Then restart your open
   Codex sessions. The agent's status line needs Codex 0.178.0 or later.
