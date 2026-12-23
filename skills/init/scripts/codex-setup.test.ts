@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
 import { agentSlug, bunFlags, pluginName } from '../../../src/shared/naming';
 
@@ -439,6 +439,111 @@ describe('codex-setup mcp registration', () => {
       '**/.env.*': 'deny'
     });
     expect(files).not.toHaveProperty(':root');
+  });
+
+  test("leaves out a user-level block on the whole home or on git's own files, and says so", () => {
+    const home = homeDenying('Read(/private/**)');
+    const alias = join(scratch(), 'alias');
+    symlinkSync(home, alias, 'junction');
+    const blocking = (globs: string[]) =>
+      `default_permissions = "mine"\n\n[permissions.mine.filesystem]\n${globs.map((glob) => `"${glob}" = "deny"`).join('\n')}\n`;
+    const shut = [
+      home,
+      `${home}/**`,
+      `${alias}/**`,
+      `${home}/.git/index`,
+      `${dirname(home)}/**`,
+      `${dirname(home)}/*`,
+      `${dirname(home)}/{${basename(home)},other}/**`
+    ];
+    const kept = [dirname(home), `${home}/.claude`, `${home}/?`, `${home}/**/*.key`, `${dirname(home)}/other/**`];
+    const { profile, notes } = wiredWith(
+      {
+        claude: JSON.stringify({ permissions: { deny: ['Read(**)', 'Read(.git/**)', 'Read(**/.git*)', 'Read(**/.env)'] } }),
+        codex: blocking([...shut, ...kept])
+      },
+      home
+    );
+    const { ':workspace_roots': workspace, ...files } = profile.filesystem;
+    shut.forEach((glob) => expect(files).not.toHaveProperty([glob]));
+    [...kept, join(home, 'private', '**')].forEach((glob) => expect(files[glob]).toBe('deny'));
+    expect(workspace).not.toHaveProperty(['**']);
+    expect(workspace).not.toHaveProperty(['.git/**']);
+    expect(workspace).toMatchObject({ '.git': 'write', '**/.env': 'deny' });
+    expect(notes).toHaveLength(shut.length + 3);
+    expect(notes.join('\n')).toContain(`block ${dirname(home)}/**, which this home leaves out`);
+  });
+
+  test("names a user-level block on the whole workspace, or on a name of Codex's own, that it leaves out", () => {
+    const { profile, notes } = wiredWith({
+      codex:
+        'default_permissions = "mine"\n\n[permissions.mine.filesystem]\n":workspace_roots" = "deny"\n":root" = "none"\n'
+    });
+    expect(profile.filesystem).not.toHaveProperty([':root']);
+    expect(profile.filesystem[':workspace_roots']).not.toHaveProperty(['.']);
+    expect(notes).toEqual([expect.stringContaining('block the whole workspace, '), expect.stringContaining('block :root, ')]);
+  });
+
+  test('leaves out a user-level block on a whole folder the agent works in, or on one above it', () => {
+    const [home, code] = [scratch(), join(scratch(), 'acme')];
+    mkdirSync(join(home, '.claude'));
+    const settings = { permissions: { additionalDirectories: [code] } };
+    writeFileSync(join(home, '.claude', 'settings.json'), JSON.stringify(settings));
+    const rules = [`${dirname(code)}/**`, `${code}/**`, `${code}/src/*.key`];
+    const { profile, notes } = wiredWith(
+      { claude: JSON.stringify({ permissions: { deny: rules.map((glob) => `Read(/${glob})`) } }) },
+      home
+    );
+    expect(rules.map((glob) => profile.filesystem[glob])).toEqual([undefined, undefined, 'deny']);
+    expect(notes).toHaveLength(2);
+  });
+
+  test("holds the home's own block on .git, which is that home's choice, and doesn't say it left it out", () => {
+    const { profile, notes } = wiredWith(
+      { claude: JSON.stringify({ permissions: { deny: ['Read(.git)'] } }) },
+      homeDenying('Read(.git)')
+    );
+    expect(profile.filesystem[':workspace_roots']['.git']).toBe('deny');
+    expect(notes).toEqual([]);
+  });
+
+  test('writes a path in the one form Codex accepts, however a rule spells it', () => {
+    const { profile, notes } = wiredWith(
+      { claude: JSON.stringify({ permissions: { deny: ['Read(./secrets/**)', 'Read(../other/**)'] } }) },
+      homeDenying('Read(./.env)', 'Read(.env)', 'Read(../shared/x)', 'Read(~/vault/)')
+    );
+    const { ':workspace_roots': workspace, ...files } = profile.filesystem;
+    expect(Object.keys(workspace).filter((glob) => glob.startsWith('.') && glob !== '.git')).toEqual(['.env']);
+    expect(workspace['secrets/**']).toBe('deny');
+    expect(files[join(homedir(), 'vault')]).toBe('deny');
+    expect(Object.keys(files).filter((glob) => /\/(shared\/x|other\/\*\*)$/.test(glob))).toHaveLength(2);
+    expect(notes).toEqual([]);
+  });
+
+  test("keeps a block on a repo the agent doesn't work in, and one in a table of its own folder", () => {
+    const home = scratch();
+    const elsewhere = [`${dirname(home)}/*/other/.git/config`, '**/????/vault.txt'];
+    const { profile, notes } = wiredWith({
+      claude: JSON.stringify({ permissions: { deny: elsewhere.map((glob) => `Read(${glob.replace(/^\//, '//')})`) } }),
+      codex:
+        'default_permissions = "mine"\n\n[permissions.mine.filesystem]\n"~/dotfiles/.git/keys/**" = "deny"\n\n[permissions.mine.filesystem."~/clients"]\n"." = "deny"\n"**/*.key" = "deny"\n'
+    }, home);
+    expect(profile.filesystem[elsewhere[0] ?? '']).toBe('deny');
+    expect(profile.filesystem[':workspace_roots']['**/????/vault.txt']).toBe('deny');
+    ['dotfiles/.git/keys/**', 'clients', 'clients/**/*.key'].forEach((glob) =>
+      expect(profile.filesystem[join(homedir(), glob)]).toBe('deny')
+    );
+    expect(notes).toEqual([]);
+  });
+
+  test("follows the operator's profile through the ones it extends, the nearer one winning", () => {
+    const { profile } = wiredWith({
+      codex:
+        'default_permissions = "mine"\n\n[permissions.mine]\nextends = "base"\n\n[permissions.mine.filesystem]\n"~/open" = "read"\n\n[permissions.base]\nextends = "mine"\n\n[permissions.base.filesystem]\n"~/private" = "deny"\n' +
+        `"${join(homedir(), 'open')}/" = "deny"\n`
+    });
+    expect(profile.filesystem[join(homedir(), 'private')]).toBe('deny');
+    expect(profile.filesystem).not.toHaveProperty([join(homedir(), 'open')]);
   });
 
   test('is still written when a user-level file does not parse, which the notes name', () => {

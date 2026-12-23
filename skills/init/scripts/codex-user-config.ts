@@ -32,6 +32,7 @@ import {
   type Recommendation,
   type Toml
 } from './codex-recommended';
+import { plainPath } from './wiring';
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -60,9 +61,8 @@ const readToml = (path: string): Toml => {
   }
 };
 const config = readToml(configPath);
-const claudeUser = readUserSettings(flag('claude-settings')).settings as {
-  permissions?: { deny?: unknown; ask?: unknown };
-};
+const { settings: claudeSettings, problem: claudeProblem } = readUserSettings(flag('claude-settings'));
+const claudeUser = claudeSettings as { permissions?: { deny?: unknown; ask?: unknown } };
 const claudeList = (key: 'deny' | 'ask'): string[] => {
   const list = claudeUser.permissions?.[key];
   return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [];
@@ -115,12 +115,21 @@ const block = (): string => {
 const denyGlobs = claudeList('deny')
   .map((pattern) => /^Read\((.+)\)$/.exec(pattern)?.[1] ?? '')
   .filter(Boolean)
-  .map((glob) => (glob.startsWith('//') ? glob.slice(1) : glob));
+  .map((glob) => plainPath(glob.startsWith('//') ? glob.slice(1) : glob));
+/** Relative to wherever a session starts, which Codex has no way to say for every project. */
+const unplaced = denyGlobs.filter((glob) => glob.split('/')[0] === '..');
 const isAbsolute = (glob: string): boolean => glob.startsWith('/') || glob.startsWith('~/');
 const absoluteDenies = [...new Set(denyGlobs.filter(isAbsolute))];
-const relativeDenies = [...new Set(['**/*.env', '**/.env.*', ...denyGlobs.filter((glob) => !isAbsolute(glob))])];
+const relativeDenies = [
+  ...new Set([
+    '**/*.env',
+    '**/.env.*',
+    ...denyGlobs.filter((glob) => !isAbsolute(glob) && !unplaced.includes(glob))
+  ])
+];
+/** None from Claude settings that can't be read: it would look complete and block no credentials. */
 const profileBlock =
-  'default_permissions' in config
+  'default_permissions' in config || claudeProblem
     ? ''
     : [
         `default_permissions = "${PROFILE.name}"`,
@@ -133,7 +142,8 @@ const profileBlock =
         ...absoluteDenies.map((glob) => `${JSON.stringify(glob)} = "deny"`),
         '',
         `[permissions.${PROFILE.name}.filesystem.":workspace_roots"]`,
-        '".git" = "write"',
+        // The operator's own block on `.git` replaces the default: Codex refuses a file that names one path twice.
+        ...(relativeDenies.includes('.git') ? [] : ['".git" = "write"']),
         ...relativeDenies.map((glob) => `${JSON.stringify(glob)} = "deny"`),
         '',
         `[permissions.${PROFILE.name}.network]`,
@@ -163,7 +173,7 @@ const rulesBlock = existsSync(rulesPath) || askPrefixes.length === 0 ? '' : askP
 
 const status = unreadable
   ? 'unreadable'
-  : missing.length === 0 && !profileBlock && !rulesBlock
+  : missing.length === 0 && !profileBlock && !rulesBlock && !claudeProblem
     ? 'current'
     : Object.keys(config).length === 0
       ? 'absent'
@@ -172,6 +182,7 @@ const report = {
   status,
   configPath,
   unreadable: unreadable ?? null,
+  claudeProblem: claudeProblem ?? null,
   missing: missing.map((item) => ({ key: keyLabel(item), value: item.value, why: item.why })),
   block: block(),
   profileBlock,
@@ -212,6 +223,12 @@ const note = (): string => {
       ...missing.map((item) => `| \`${keyLabel(item)}\` | ${item.why} |`)
     );
   }
+  if (claudeProblem) {
+    lines.push(
+      '',
+      `**Left out:** the permission profile and rules file built from your Claude settings. ${claudeProblem}. Fix it, then rerun.`
+    );
+  }
   if (profileBlock) {
     lines.push(
       '',
@@ -224,7 +241,10 @@ const note = (): string => {
       '',
       '```toml',
       profileBlock,
-      '```'
+      '```',
+      ...(unplaced.length > 0
+        ? ['', `Not in it: ${unplaced.map((glob) => `\`${glob}\``).join(', ')}. Codex can't hold a path that starts with \`..\`; give its full path instead.`]
+        : [])
     );
   }
   if (rulesBlock) {

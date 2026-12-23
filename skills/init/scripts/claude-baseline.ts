@@ -3,13 +3,15 @@
  * and the one way to write that. Only the home's own two files decide: the user-level settings add to a home and never
  * stand in for part of it, so a home is as protected on a machine with none.
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve, sep } from 'node:path';
+import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { mergeSettings, readMergedSettings } from '../../../src/home/settings-scope';
+import { backupsOf, newBackup } from '../../../src/home/backups';
+import { mergeSettings, readMergedSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
-import { CLI_FILE, dataDirOf, PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '../../../src/shared/naming';
-import { expandTilde, isInside } from '../../../src/shared/paths';
+import { CLI_FILE, PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '../../../src/shared/naming';
+import { expandTilde, isInside, resolvedPath } from '../../../src/shared/paths';
 import { migrateGrant, migrateGrants } from '../../../src/shared/retired-skills';
 import { writeFileAtomic } from '../../../src/shared/utils';
 import { claudeStatusLine, commandCliPath } from '../../../src/statusline/setting';
@@ -111,8 +113,44 @@ const plansDirectory = (home: string, settings: Json): Json => {
 /** The home's two settings files, by name. */
 type Files = Record<SettingsFile, Json>;
 
-/** A home's settings files as they stand; throws on one that doesn't parse. */
-export const homeFiles = (home: string): Files => {
+/**
+ * Refuses a list or an object the baseline adds to that the file holds as something else, which Claude Code refuses too:
+ * filling it would replace what the operator wrote there.
+ */
+const checkShape = (file: SettingsFile, held: Json, wanted: Json, under: string[] = []): void =>
+  Object.entries(wanted).forEach(([key, value]) => {
+    const current = held[key];
+    const isList = Array.isArray(value);
+    if (current === undefined || (!isList && !isRecord(value))) {
+      return;
+    }
+    if (isList ? !Array.isArray(current) : !isRecord(current)) {
+      const name = [...under, key].join('.');
+      throw new Error(`.claude/${file}: "${name}" must be ${isList ? 'a list' : 'an object'}; fix it and run this again`);
+    }
+    if (isRecord(value) && isRecord(current)) {
+      checkShape(file, current, value, [...under, key]);
+    }
+  });
+
+/**
+ * A home's settings files as they stand; throws on one that doesn't parse. The three files must be three: a link from
+ * the home to the operator's own settings would have the baseline written there, for every project on the machine.
+ */
+export const homeFiles = (home: string, userPath: string = userSettingsPath()): Files => {
+  if (resolvedPath(home) === resolvedPath(homedir())) {
+    throw new Error(`${home} is your user folder, whose .claude settings apply to every project; an agent needs a folder of its own`);
+  }
+  // One path twice is a home that is its own `CLAUDE_CONFIG_DIR`, whose file is nobody else's; a link above its
+  // `.claude` folder is only another way to the same home.
+  const throughLinks = (path: string): string =>
+    join(resolvedPath(dirname(dirname(path))), basename(dirname(path)), basename(path));
+  const paths = [
+    ...new Set([...FILES.map((name) => join(home, '.claude', name)), resolve(userPath)].map(throughLinks))
+  ];
+  if (new Set(paths.map(resolvedPath)).size < paths.length) {
+    throw new Error(`these must be separate files, and a link makes two of them one: ${paths.join(', ')}`);
+  }
   const { shared, local } = readMergedSettings(home);
   return { [SHARED_FILE]: shared, [LOCAL_FILE]: local };
 };
@@ -166,8 +204,16 @@ const statusLineGap = (files: Files): BaselineGap['statusLine'] => {
     : null;
 };
 
+/** What the home lacks of the baseline; throws on a file that holds the wrong kind of value where it would add some. */
 export const baselineGap = (home: string, files: Files): BaselineGap => {
   const baseline = readBaseline();
+  const { allow, ask, deny } = baseline;
+  const shape = {
+    ...baseline.values,
+    permissions: { allow, ask, deny },
+    sandbox: mergeSettings(baseline.sandbox, baseline.sandboxAlways)
+  };
+  FILES.forEach((file) => checkShape(file, files[file], shape));
   const kept = mergeSettings(withoutRetired(files[SHARED_FILE]), withoutRetired(files[LOCAL_FILE]));
   const undecided = (list: List, ...decidedIn: List[]): string[] => {
     const decided = new Set(decidedIn.flatMap((held) => stringsOf(valueAt(kept, 'permissions', held))));
@@ -203,16 +249,24 @@ export const baselineGap = (home: string, files: Files): BaselineGap => {
 interface Applied {
   /** The settings files rewritten, relative to the home; none when it lacked nothing. */
   written: string[];
-  /** Where both files were copied before the first write. */
+  /** The folder holding both files as they were before the first write. */
   backup: string | null;
 }
 
+/** The upgrade's own backup folder when it named one of this home's, wherever links lead, else the folder of them all. */
+const backupParent = (home: string, named: string | undefined): string => {
+  const folder = named && resolve(named);
+  return folder && existsSync(folder) && isInside(resolvedPath(folder), resolvedPath(backupsOf(home)))
+    ? folder
+    : backupsOf(home);
+};
+
 /**
- * Closes a home's gap in its two settings files, keeping every value and entry of the operator's. Both are backed up to
- * `.state/updates/baseline-<stamp>/` first, and a second run writes nothing. It writes `.claude/`, which a sandboxed
- * shell can't.
+ * Closes a home's gap in its two settings files, keeping every value and entry of the operator's. Both are backed up
+ * first, in a folder of their own inside `into` when that is one of the home's backup folders, and a second run writes
+ * nothing. It writes `.claude/`, which a sandboxed shell can't.
  */
-export const applyBaseline = (home: string, files: Files, { fill, statusLine }: BaselineGap): Applied => {
+export const applyBaseline = (home: string, files: Files, { fill, statusLine }: BaselineGap, into?: string): Applied => {
   const after = (file: SettingsFile): Json => ({
     ...mergeSettings(withoutRetired(files[file]), file === SHARED_FILE ? fill : {}),
     ...(statusLine?.file === file ? { statusLine: statusLine.value } : {})
@@ -224,9 +278,7 @@ export const applyBaseline = (home: string, files: Files, { fill, statusLine }: 
     return { written: [], backup: null };
   }
   const pathOf = (name: string): string => join(home, '.claude', name);
-  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
-  const backup = join(dataDirOf(home), 'updates', `baseline-${stamp}`);
-  mkdirSync(backup, { recursive: true });
+  const backup = newBackup(backupParent(home, into), 'baseline');
   FILES.filter((name) => existsSync(pathOf(name))).forEach((name) => copyFileSync(pathOf(name), join(backup, name)));
   changed.forEach(({ name, settings }) => writeFileAtomic(pathOf(name), `${JSON.stringify(settings, null, 2)}\n`));
   return { written: changed.map(({ name }) => join('.claude', name)), backup };

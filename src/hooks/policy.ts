@@ -11,7 +11,7 @@ import { sandboxWritesOf, workRootsOf } from '@/home/work-roots';
 import type { PolicyDecision, ToolCall } from '@/hosts/contract';
 import { isRecord, stringsOf } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, RUNTIME_DIR } from '@/shared/naming';
-import { fixedPrefix, isInside, nativeForm, pathKey, resolvedPath } from '@/shared/paths';
+import { isInside, nativeForm, pathKey, resolvedGlob, resolvedPath } from '@/shared/paths';
 import { homedir, tmpdir } from 'node:os';
 import { posix, win32 } from 'node:path';
 
@@ -178,12 +178,6 @@ const absoluteGlob = (rule: string, scope: Scope): string =>
       : rule.startsWith('**')
         ? rule
         : scope.join(scope.home, rule);
-
-/** A glob with its fixed folders resolved, so a rule written through a symlink matches the resolved path it meets. */
-const resolvedGlob = (glob: string): string => {
-  const fixed = fixedPrefix(glob);
-  return fixed ? resolvedPath(fixed) + glob.slice(fixed.length) : glob;
-};
 
 /**
  * Path rules compiled once per decision: each glob, the folder form of it, and the folder a `/**` glob covers, so a

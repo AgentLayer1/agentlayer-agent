@@ -32,6 +32,19 @@ describe('automode-block', () => {
     ).toBe(true);
   });
 
+  test('--check: settings that do not parse are unreadable, and never get the full block to paste', () => {
+    const dir = scratch();
+    const [settings, out] = [join(dir, 'settings.json'), join(dir, 'note.md')];
+    writeFileSync(settings, '{ "autoMode": ');
+    const { code, json } = run('--home', dir, '--check', '--settings', settings, '--out', out);
+    expect(code).toBe(0);
+    expect(json.status).toBe('unreadable');
+    expect(readFileSync(out, 'utf-8')).toContain(settings);
+    expect(readFileSync(out, 'utf-8')).not.toContain('Full recommended block');
+    const init = run('--home', dir, '--settings', settings);
+    expect(init).toMatchObject({ code: 1, json: null, stderr: expect.stringContaining(settings) });
+  });
+
   test('--check: absent when the operator never adopted the block', () => {
     const dir = scratch();
     writeFileSync(join(dir, 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'auto' } }));

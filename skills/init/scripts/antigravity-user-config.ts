@@ -17,14 +17,14 @@
  */
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { readMergedSettings, readSettingsFile, readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { sandboxWritesOf, workRootsOf } from '../../../src/home/work-roots';
 import { WIRING, WIRING_WRITE } from '../../../src/hooks/policy';
 import { cliSettings, entriesOf, namesCheckout, personalManifest } from '../../../src/hosts/adapters/antigravity/host';
 import { stringsOf, valueAt } from '../../../src/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '../../../src/shared/naming';
-import { claudeForm, fixedPrefix, isInside, nativeForm, resolvedPath } from '../../../src/shared/paths';
+import { claudeForm, fixedPrefix, isInside, nativeForm, pathKey, resolvedGlob, resolvedPath } from '../../../src/shared/paths';
 import { commandCliPath, statusLineSetting, titleSetting, type StatusLineSetting } from '../../../src/statusline/setting';
 import { denyGlobs, shellPrefixes } from './wiring';
 
@@ -44,7 +44,7 @@ export interface UserConfigInputs {
   /** The home's Claude settings, parsed and merged. */
   claudeHome: Json;
   /** Every file under a folder, for the wildcard denies a path rule can only name file by file. */
-  filesUnder: (root: string) => string[];
+  pathsUnder: (root: string) => string[];
   /** The platform the rules are written for; this machine's when absent. */
   platform?: NodeJS.Platform;
 }
@@ -65,10 +65,14 @@ export interface UserConfig {
 const GLOB = /[*?[\]{}]/;
 const EDIT_TOOLS = ['Edit', 'Write'];
 const unique = (items: string[]): string[] => [...new Set(items)];
+const insideOneOf = (path: string, folders: Set<string>): boolean => {
+  const parent = dirname(path);
+  return parent !== path && (folders.has(pathKey(parent)) || insideOneOf(parent, folders));
+};
 /** Each path once, and none inside another: a folder rule already covers what it holds. */
 const outermost = (paths: string[]): string[] => {
-  const once = unique(paths);
-  return once.filter((path) => !once.some((other) => other !== path && isInside(path, other)));
+  const folders = new Set(paths.map((path) => pathKey(path)));
+  return unique(paths).filter((path) => !insideOneOf(path, folders));
 };
 
 /** A Claude deny glob as the path a rule can name: itself, or its fixed folder when that neither holds nor sits in the work. */
@@ -87,29 +91,22 @@ const ruleTarget = (glob: string, work: string[], platform: NodeJS.Platform): st
 };
 
 /**
- * The files a held glob matches today, from one walk of each root: some globs hold anywhere the agent works, others only
- * in the home. An absolute glob matches the file as it stands, a relative one from its root.
+ * The paths a held glob matches. A relative one holds from every folder a session can start in, and a folder that
+ * matches stands for everything in it, as in Claude Code and the policy hook.
  */
-const heldFiles = (
-  globs: { everywhere: string[]; homeOnly: string[] },
-  roots: string[],
-  home: string,
-  filesUnder: (root: string) => string[],
-  windows: boolean
-): string[] => {
-  if (globs.everywhere.length + globs.homeOnly.length === 0) {
-    return [];
-  }
-  const compile = (list: string[]) =>
-    list.map((glob) => ({ absolute: isAbsolute(glob), glob: new Bun.Glob(glob.replace(/^\.\//, '')) }));
-  const [anywhere, own] = [compile(globs.everywhere), compile(globs.homeOnly)];
+const heldPaths = (globs: string[], work: string[], paths: string[], platform: NodeJS.Platform): string[] => {
   // Globs use forward slashes, and an absolute one names a Windows file in Claude's `/c/…` form.
-  const slashed = (path: string): string => (windows ? claudeForm(path) : path);
-  const matches = (patterns: ReturnType<typeof compile>, root: string, file: string): boolean =>
-    patterns.some(({ absolute, glob }) => glob.match(slashed(absolute ? file : relative(root, file))));
-  return roots.flatMap((root) =>
-    filesUnder(root).filter((file) => matches(anywhere, root, file) || (isInside(file, home) && matches(own, home, file)))
-  );
+  const slashed = (path: string): string => (platform === 'win32' ? claudeForm(path) : path);
+  const patterns = globs
+    .flatMap((glob) =>
+      isAbsolute(glob)
+        ? resolvedGlob(nativeForm(glob, platform))
+        : glob.startsWith('**')
+          ? glob
+          : work.map((folder) => join(folder, glob))
+    )
+    .map((glob) => new Bun.Glob(slashed(glob).replace(/(.)\/\*\*$/, '$1')));
+  return paths.filter((path) => patterns.some((pattern) => pattern.match(slashed(path))));
 };
 
 /** A path as an Antigravity rule names it: on Windows it drops the drive and turns backslashes forward, as Antigravity does to every path it checks. */
@@ -130,64 +127,59 @@ const recommend = (inputs: UserConfigInputs): { wanted: RecommendedRules; heldBy
   const work = unique([home, checkout, ...writable].map(resolvedPath));
   const userDenies = stringsOf(valueAt(inputs.claudeUser, 'permissions', 'deny'));
   const homeDenies = stringsOf(valueAt(inputs.claudeHome, 'permissions', 'deny'));
+  const paths = outermost(work).flatMap((root) => [root, ...inputs.pathsUnder(root)]);
   // The home carries every deny it needs, and the user-level ones add to them. Its bare `**` rules cover its code folders
-  // too, as Claude Code reads them; its other relative rules cover the home alone.
-  const homeReads = denyGlobs(homeDenies);
-  const splitByRule = (globs: string[]): { paths: string[]; held: string[] } => {
-    const targets = globs.map((glob) => ({ glob, path: ruleTarget(glob, work, platform) }));
+  // too, as Claude Code reads them; its other relative rules start from the home.
+  const blocked = (tools: string[], userBase?: string): { paths: string[]; held: string[] } => {
+    const own = denyGlobs(homeDenies, { tools, base: home }).map((glob) =>
+      glob.startsWith('**') || isAbsolute(glob) ? glob : join(home, glob)
+    );
+    const targets = unique([...denyGlobs(userDenies, { tools, base: userBase }), ...own]).map((glob) => ({
+      glob,
+      path: ruleTarget(glob, work, platform)
+    }));
+    const held = targets.filter(({ path }) => path === undefined).map(({ glob }) => glob);
     return {
-      paths: targets.flatMap(({ path }) => (path === undefined ? [] : [path])),
-      held: targets.filter(({ path }) => path === undefined).map(({ glob }) => glob)
+      paths: [
+        ...targets.flatMap(({ path }) => (path === undefined ? [] : [path])),
+        ...heldPaths(held, work, paths, platform)
+      ],
+      held
     };
   };
-  const everywhere = splitByRule(
-    unique([...denyGlobs(userDenies), ...homeReads.filter((glob) => glob.startsWith('**'))])
-  );
-  const homeOnly = splitByRule(homeReads.filter((glob) => !glob.startsWith('**')));
-  const edits = splitByRule(
-    unique([
-      ...denyGlobs(userDenies, { tools: EDIT_TOOLS, base: dirname(userSettingsPath()) }),
-      ...denyGlobs(homeDenies, { tools: EDIT_TOOLS, base: home })
-    ])
-  );
+  const reads = blocked(['Read']);
+  const edits = blocked(EDIT_TOOLS, dirname(userSettingsPath()));
   const domains = [
     ...stringsOf(valueAt(inputs.claudeUser, 'sandbox', 'network', 'allowedDomains')),
     ...stringsOf(valueAt(inputs.claudeHome, 'sandbox', 'network', 'allowedDomains'))
   ].map((domain) => domain.replace(/^\*\./, ''));
-  const matched = heldFiles(
-    { everywhere: everywhere.held, homeOnly: homeOnly.held },
-    outermost(work),
-    resolvedPath(home),
-    inputs.filesUnder,
-    windows
-  );
-
   const unread = outermost([
     resolvedPath(join(home, RUNTIME_DIR, 'secrets')),
-    ...everywhere.paths,
-    ...homeOnly.paths,
-    ...matched.map(resolvedPath)
+    ...reads.paths
   ]);
-  // A read deny already denies writing there.
+  const unreadFolders = new Set(unread.map((path) => pathKey(path)));
   // The rules and the wiring stay unwritable to every program the sandbox runs, not just the file tools the hook sees.
+  // A read deny already denies writing there.
   const unwritten = outermost([
     ...WIRING.map((name) => join(home, name)),
     ...edits.paths
-  ]).filter((path) => !unread.some((folder) => isInside(path, folder)));
+  ]).filter((path) => !unreadFolders.has(pathKey(path)) && !insideOneOf(path, unreadFolders));
+  // One rule holding a wildcard character breaks every shell command, so a path that has one (a `[slug]` folder) is
+  // listed for the operator instead.
+  const nameable = (path: string): boolean => !GLOB.test(path);
   const wanted = {
     deny: [
-      ...unread.map((path) => `read_file(${rulePath(path, windows)})`),
-      ...unwritten.map((path) => `write_file(${rulePath(path, windows)})`),
+      ...unread.filter(nameable).map((path) => `read_file(${rulePath(path, windows)})`),
+      ...unwritten.filter(nameable).map((path) => `write_file(${rulePath(path, windows)})`),
       // The home's own command denies stay with its hook: here they would reach every session on the machine.
       ...unique(shellPrefixes(userDenies)).map((prefix) => `command(${prefix})`)
     ],
     allow: [
-      `read_file(${rulePath(checkout, windows)})`,
       // TODO(windows): the sandbox hides the user profile, so bun and git's config may need reading there; unverified.
-      ...(windows ? [dirname(process.execPath), join(homedir(), '.gitconfig')] : []).map(
-        (path) => `read_file(${rulePath(path, windows)})`
-      ),
-      ...outermost(writable).map((path) => `write_file(${rulePath(path, windows)})`),
+      ...[checkout, ...(windows ? [dirname(process.execPath), join(homedir(), '.gitconfig')] : [])]
+        .filter(nameable)
+        .map((path) => `read_file(${rulePath(path, windows)})`),
+      ...outermost(writable).filter(nameable).map((path) => `write_file(${rulePath(path, windows)})`),
       ...unique(domains).map((domain) => `read_url(${domain})`)
     ],
     // Antigravity still asks when the policy hook can't run, or under a preset that runs MCP tools unasked. Its
@@ -196,7 +188,7 @@ const recommend = (inputs: UserConfigInputs): { wanted: RecommendedRules; heldBy
   };
   return {
     wanted,
-    heldByHook: unique([...everywhere.held, ...homeOnly.held, ...edits.held])
+    heldByHook: unique([...reads.held, ...edits.held, ...[...unread, ...unwritten].filter((path) => !nameable(path))])
   };
 };
 
@@ -274,10 +266,13 @@ const note = (config: UserConfig, paths: { manifest: string; settings: string },
       ? []
       : [
           '',
-          'These Claude denies hold a wildcard, which an Antigravity path rule can’t name. The files they match',
-          'today in the home and the folders the agent works in are denied above one by one, so the sandbox blocks',
-          'them for every program. A file created since is guarded only by the agent’s policy hook, inside a home,',
-          'until the upgrade writes this note again; in another project’s own folder, Antigravity can read it:',
+          'An Antigravity path rule can’t name these, since each holds a wildcard character. The files and folders a',
+          'pattern matches today, in the home and where the agent works, are blocked above for every program. Links',
+          'are not followed, and nothing inside a `.git` or `node_modules` folder is looked at. So those, a path listed',
+          'here as it stands, and anything created since are guarded only by',
+          'the agent’s policy hook, inside a home, until the upgrade writes this note again. For a file the home only',
+          'forbids editing, that hook stops the agent’s file tools and not a shell command. In another project’s own',
+          'folder, nothing guards them:',
           '',
           ...config.heldByHook.map((glob) => `- \`${glob}\``)
         ];
@@ -310,19 +305,14 @@ const note = (config: UserConfig, paths: { manifest: string; settings: string },
 
 const SKIPPED = new Set(['node_modules', '.git']);
 
-/** The files under a folder, not following links, past the dependency and git folders, which hold none of the operator's secrets. */
-const filesUnder = (root: string): string[] => {
+/** The files and folders under a folder, no links, and nothing inside a dependency or git folder. */
+const pathsUnder = (root: string): string[] => {
   const walk = (dir: string): string[] => {
     try {
-      return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-        entry.isDirectory()
-          ? SKIPPED.has(entry.name)
-            ? []
-            : walk(join(dir, entry.name))
-          : entry.isFile()
-            ? [join(dir, entry.name)]
-            : []
-      );
+      return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const path = join(dir, entry.name);
+        return entry.isDirectory() ? [path, ...(SKIPPED.has(entry.name) ? [] : walk(path))] : entry.isFile() ? [path] : [];
+      });
     } catch {
       return [];
     }
@@ -359,7 +349,7 @@ if (import.meta.main) {
     claudeUser: claudeUser.settings,
     codeRoots: workRootsOf(home, homeSettings).map(resolvedPath),
     claudeHome: homeSettings,
-    filesUnder
+    pathsUnder
   });
   const out = flag('out');
   if (out) {

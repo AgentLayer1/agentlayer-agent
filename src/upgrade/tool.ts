@@ -196,7 +196,7 @@ export const tools: ToolDef[] = [
         .record(z.string(), z.unknown())
         .optional()
         .describe(
-          "Choices the operator made for this migration, read by the script from AGENT_UPGRADE_OPTIONS (JSON). Only pass what the upgrade skill's step for that version names."
+          "Choices the operator made for this migration, read by the script from AGENT_UPGRADE_OPTIONS (JSON). Only pass what the upgrade skill's step for that version names. With baseline, `backup`: the folder this upgrade's backups went to, so its copies join them."
         )
     },
     handler: async ({ version, install, baseline, pluginRoot, options }): Promise<RunResult | InstallResult> => {
@@ -210,7 +210,14 @@ export const tools: ToolDef[] = [
         return refusal;
       }
       if (baseline) {
-        return runScript('The baseline', [BASELINE_SCRIPT, '--home', FOLDERS.HOME, '--write']);
+        const backup = options?.backup;
+        return runScript('The baseline', [
+          BASELINE_SCRIPT,
+          '--home',
+          FOLDERS.HOME,
+          '--write',
+          ...(typeof backup === 'string' ? ['--backup', backup] : [])
+        ]);
       }
       if (install) {
         const root = pluginRoot === undefined ? null : installRoot(pluginRoot, FOLDERS.ROOT);

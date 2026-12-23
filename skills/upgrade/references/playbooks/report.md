@@ -15,7 +15,7 @@ One concise summary:
 - the baseline reconcile, when it changed anything (stay silent when it didn't): the
   `.gitignore` lines added or rewritten, each value set, every `allow`, `ask` and `deny` entry
   backfilled, named one by one (a deny or a grant deleted on purpose stays out once it sits in another
-  list, an ask only in `deny`), every `overrides` value with the way back, the sandbox if it was switched on, a status line added or re-pointed (it shows on relaunch), and the traffic kill removed from which file, with
+  list, an ask only in `deny`), each `retiredGrants` entry with its file, its list and what replaced it (a renamed deny can block more than the old one), every `overrides` value with the way back, every sandbox host and write folder added, the sandbox if it was switched on, the `userProblem` when there is one, a status line added or re-pointed (it shows on relaunch), and the traffic kill removed from which file, with
   `/design` and Remote Control back from the next session
 - **Codex hooks re-trust, whenever the regeneration reported `changed: true`:** "Run
   `/hooks` in your next Codex session from this home and trust every agent entry (the report's `entries`);

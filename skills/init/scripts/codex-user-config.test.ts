@@ -50,6 +50,28 @@ describe('codex-user-config', () => {
     expect(json.rulesBlock).toBe('');
   });
 
+  test('its profile spells every path the way Codex accepts, and names one it cannot hold', () => {
+    const dir = scratch();
+    const [claude, out] = [join(dir, 'settings.json'), join(dir, 'note.md')];
+    writeFileSync(claude, JSON.stringify({ permissions: { deny: ['Read(./private/x)', 'Read(~/vault/)', 'Read(../y)', 'Read(.git/)'] } }));
+    const { json } = run('--config', join(dir, 'none.toml'), '--claude-settings', claude, '--out', out);
+    const { filesystem } = JSON.parse(JSON.stringify(Bun.TOML.parse(json.profileBlock))).permissions.everyday;
+    expect(filesystem['~/vault']).toBe('deny');
+    expect(filesystem[':workspace_roots']).toMatchObject({ 'private/x': 'deny', '.git': 'deny' });
+    expect(json.profileBlock).not.toContain('../y');
+    expect(readFileSync(out, 'utf-8')).toContain('Not in it: `../y`');
+  });
+
+  test('Claude settings that do not parse are named, and no profile or rules are built from nothing', () => {
+    const dir = scratch();
+    const [claude, out] = [join(dir, 'settings.json'), join(dir, 'note.md')];
+    writeFileSync(claude, '{ "permissions": ');
+    const { code, json } = run('--config', join(dir, 'none.toml'), '--claude-settings', claude, '--out', out);
+    expect(code).toBe(0);
+    expect(json).toMatchObject({ profileBlock: '', rulesBlock: '', claudeProblem: expect.stringContaining(claude) });
+    expect(readFileSync(out, 'utf-8')).toContain('**Left out:**');
+  });
+
   test('only differing keys are listed, existing tables are marked, and model settings stay out of the global recommendations', () => {
     const dir = scratch();
     const config = join(dir, 'config.toml');

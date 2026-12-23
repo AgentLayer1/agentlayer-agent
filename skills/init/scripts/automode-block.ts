@@ -40,7 +40,8 @@ const canonical = fencedJsonAfter<AutoModeBlock>(
 );
 
 const settingsPath = flag('settings') ?? userSettingsPath();
-const settings = readUserSettings(settingsPath).settings as {
+const userFile = readUserSettings(settingsPath);
+const settings = userFile.settings as {
   permissions?: { defaultMode?: string };
   autoMode?: Partial<Record<'allow' | 'soft_deny' | 'environment', string[]>>;
 };
@@ -80,7 +81,13 @@ const listedHomes = (entry: string): string[] =>
     .map((path) => resolve(expandTilde(path)));
 const homePath = resolve(expandTilde(home));
 const homeListed = (mine.environment ?? []).some((entry) => entry.startsWith('Agent homes:') && listedHomes(entry).includes(homePath));
-const status = !adopted ? 'absent' : !homeListed || rules.some((rule) => rule.state !== 'current') ? 'stale' : 'current';
+const status = userFile.problem
+  ? 'unreadable'
+  : !adopted
+    ? 'absent'
+    : !homeListed || rules.some((rule) => rule.state !== 'current')
+      ? 'stale'
+      : 'current';
 const replacements = rules.filter((rule) => rule.state !== 'current');
 
 const report = {
@@ -103,6 +110,8 @@ const note = (): string => {
   ];
   if (status === 'current') {
     lines.push('**Status: current.** Your auto-mode block matches the recommended text. Nothing to do.');
+  } else if (status === 'unreadable') {
+    lines.push(`**Status: unreadable.** ${userFile.problem}. Fix it first, then rerun: whether you have the block can't be told.`);
   } else if (status === 'absent') {
     lines.push(
       '**Status: absent.** You have not adopted the recommended block. Paste the full block at the end of this',
@@ -162,4 +171,10 @@ if (out) {
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, note());
 }
-process.stdout.write(JSON.stringify(args.includes('--check') ? report : canonical, null, 2) + '\n');
+const check = args.includes('--check');
+if (userFile.problem && !check) {
+  // The whole block is only for someone who has none, and that can't be told here.
+  process.stderr.write(`${userFile.problem}\n`);
+  process.exit(1);
+}
+process.stdout.write(JSON.stringify(check ? report : canonical, null, 2) + '\n');

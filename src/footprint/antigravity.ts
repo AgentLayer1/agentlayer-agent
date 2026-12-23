@@ -74,7 +74,7 @@ export const antigravityItems = (machine: Machine): FootprintItem[] => {
         claudeUser,
         codeRoots,
         claudeHome,
-        filesUnder: ruleFiles,
+        pathsUnder: ruleFiles,
         platform: dirs.platform
       })
     };

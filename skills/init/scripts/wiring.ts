@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { PLUGIN_SOURCE_ROOT } from '../../../src/shared/naming';
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -107,6 +107,9 @@ export const denyGlobs = (
     })
   )
 ];
+
+/** A rule's path in one spelling, without `./` or a trailing slash. Codex refuses a whole config over a `./`. */
+export const plainPath = (glob: string): string => posix.normalize(glob).replace(/(.)\/+$/, '$1');
 
 /** Shell patterns as rule prefixes: `Bash(git push *)` → `git push`. MCP tool rules and mid-pattern globs have no prefix form. */
 export const shellPrefixes = (patterns: string[]): string[] => [

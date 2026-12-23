@@ -9,7 +9,7 @@
  * it, a dry run. A settings file of the home's that doesn't parse stops the run with nothing written. Idempotent. Prints
  * a single-line JSON report.
  *
- * Usage: home-baseline.ts --home <dir> [--claude-dir <dir>] [--write]
+ * Usage: home-baseline.ts --home <dir> [--claude-dir <dir>] [--write [--backup <folder of .state/updates/>]]
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -76,12 +76,13 @@ const identity = identityOf();
 // A home recorded for another plugin is never written: that would hand its data dir to this agent.
 const writes = write && identity.state !== 'mismatch';
 
-const files = homeFiles(home);
+const userPath = claudeDir && join(claudeDir, 'settings.json');
+const files = homeFiles(home, userPath);
 const gap = baselineGap(home, files);
 // Settings first: they are the write most likely to fail, and a failed run leaves the rest as it was.
-const applied = writes ? applyBaseline(home, files, gap) : { written: [], backup: null };
+const applied = writes ? applyBaseline(home, files, gap, flag('backup')) : { written: [], backup: null };
 
-const userSettings = readUserSettings(claudeDir && join(claudeDir, 'settings.json')).settings;
+const { settings: userSettings, problem: userProblem } = readUserSettings(userPath);
 const deniesOf = (settings: unknown): string[] => stringsOf(valueAt(settings, 'permissions', 'deny'));
 const userDenies = new Set(deniesOf(userSettings));
 
@@ -113,6 +114,8 @@ console.log(
       /** Denies the operator's user settings don't have: the ones that change what this home may do here. */
       newDenies: deniesOf(gap.fill).filter((entry) => !userDenies.has(entry)),
       overrides: overridesOf(gap.fill, userSettings),
+      /** Why the user settings couldn't be read, when they couldn't: nothing above was compared with them. */
+      userProblem: userProblem ?? null,
       userTrafficKill: valueAt(userSettings, 'env', TRAFFIC_KILL) !== undefined
     }
   })

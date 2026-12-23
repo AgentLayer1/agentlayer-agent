@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pluginName } from '../../../src/shared/naming';
@@ -39,7 +40,7 @@ const inputs = (overrides: Partial<UserConfigInputs> = {}): UserConfigInputs => 
   },
   codeRoots: [CODE, join(CODE, 'acme')],
   claudeHome: { sandbox: { filesystem: { allowWrite: [join(SCRATCH, 'cache')] } } },
-  filesUnder: () => [],
+  pathsUnder: () => [],
   ...overrides
 });
 
@@ -126,6 +127,72 @@ describe('the CLI settings', () => {
   });
 });
 
+test('blocks the files a wildcard deny matches today, in the home and the code, and lists a path no rule can name', () => {
+  const files = [join(HOME, 'projects', 'acme.toml'), join(HOME, 'notes.md'), join(HOME, '[slug]', 'acme.toml')];
+  const code = [join(CODE, 'acme.key'), join(CODE, 'acme.toml')];
+  mkdirSync(join(HOME, '[slug]'), { recursive: true });
+  symlinkSync(join(HOME, '[slug]'), join(HOME, 'linked'), 'junction');
+  const { settings, heldByHook } = buildUserConfig(
+    inputs({
+      claudeUser: {},
+      claudeHome: { permissions: { deny: ['Edit(/**/acme.toml)', 'Edit(/linked)', 'Read(/private/keys)', `Read(/${CODE}/*.key)`] } },
+      pathsUnder: (root) => (root === HOME ? files : root === CODE ? code : [])
+    })
+  );
+  const deny = settings.permissions?.deny ?? [];
+  expect(deny).toContain(`write_file(${files[0]})`);
+  expect(deny).toContain(`read_file(${join(HOME, 'private', 'keys')})`);
+  expect(deny).toContain(`read_file(${code[0]})`);
+  expect(deny).not.toContain(`write_file(${code[1]})`);
+  expect(deny.some((rule) => rule.includes('notes.md') || rule.includes('[slug]'))).toBe(false);
+  expect(heldByHook).toEqual([`${CODE}/*.key`, `${HOME}/**/acme.toml`, join(HOME, '[slug]')]);
+});
+
+test('a folder a wildcard deny matches is one rule for everything in it, however many files it holds', () => {
+  const dist = Array.from({ length: 20_000 }, (_, index) => join(CODE, 'app', 'dist', `chunk-${index}.js`));
+  const config = buildUserConfig(
+    inputs({
+      claudeUser: {},
+      claudeHome: { permissions: { deny: ['Read(**/dist/**)', 'Edit(**/keys)'] } },
+      pathsUnder: (root) => (root === CODE ? [join(CODE, 'app', 'dist'), ...dist, join(CODE, 'keys')] : [])
+    })
+  );
+  const deny = config.settings.permissions?.deny ?? [];
+  expect(deny.filter((rule) => rule.includes(join(CODE, 'app')))).toEqual([`read_file(${join(CODE, 'app', 'dist')})`]);
+  expect(deny).toContain(`write_file(${join(CODE, 'keys')})`);
+});
+
+test('a wildcard deny blocks an empty folder and a folder the agent works in, and never what a link leads to', () => {
+  const home = join(SCRATCH, 'Ada');
+  const [root, empty, outside] = [join(SCRATCH, 'work', 'keys'), join(home, 'nested', 'keys'), join(SCRATCH, 'outside')];
+  [root, empty, outside, join(home, '.claude')].forEach((folder) => mkdirSync(folder, { recursive: true }));
+  symlinkSync(outside, join(home, 'keys'), 'junction');
+  writeFileSync(
+    join(home, '.claude', 'settings.json'),
+    JSON.stringify({ permissions: { deny: ['Read(**/keys/**)'], additionalDirectories: [root] } })
+  );
+  const none = join(SCRATCH, 'none.json');
+  const script = join(import.meta.dir, 'antigravity-user-config.ts');
+  const args = ['--home', home, '--manifest', none, '--settings', none, '--claude-settings', none];
+  const { stdout } = spawnSync(process.execPath, [script, ...args], { encoding: 'utf-8' });
+  const { deny } = JSON.parse(stdout).settings.permissions;
+  expect(deny).toContain(`read_file(${root})`);
+  expect(deny).toContain(`read_file(${empty})`);
+  expect(deny.some((rule: string) => rule.includes(outside) || rule === `read_file(${join(home, 'keys')})`)).toBe(false);
+});
+
+test('a relative user-level deny holds from every folder the agent works in, one inside another included', () => {
+  const files = [join(CODE, '.env'), join(CODE, 'acme', '.env'), join(CODE, 'other', '.env')];
+  const { settings } = buildUserConfig(
+    inputs({
+      claudeUser: { permissions: { deny: ['Read(./.env)'] } },
+      pathsUnder: (root) => (root === CODE ? [...files, join(CODE, 'acme'), join(CODE, 'other')] : [])
+    })
+  );
+  const read = settings.permissions?.deny?.filter((rule) => rule.endsWith('/.env)'));
+  expect(read).toEqual([files[0], files[1]].map((file) => `read_file(${file})`));
+});
+
 test("a wildcard under the user's whole home is never widened to it", () => {
   const broad = inputs({ claudeUser: { permissions: { deny: ['Read(~/*.key)'] } } });
   const { settings, heldByHook } = buildUserConfig(broad);
@@ -140,9 +207,9 @@ describe('a wildcard deny over the work', () => {
     [CODE]: [join(CODE, 'acme', '.env'), join(CODE, 'acme', 'src', 'app.ts'), join(CODE, 'acme', 'src', 'id.pem')],
     [WORK]: [join(WORK, 'site', '.env')]
   };
-  const filesUnder = (root: string): string[] => files[root] ?? [];
+  const pathsUnder = (root: string): string[] => files[root] ?? [];
   const deniesOf = (overrides: Partial<UserConfigInputs>): string[] =>
-    buildUserConfig(inputs({ filesUnder, ...overrides })).settings.permissions?.deny ?? [];
+    buildUserConfig(inputs({ pathsUnder, ...overrides })).settings.permissions?.deny ?? [];
 
   test('is denied file by file for what matches today, in the home and every folder the agent works in', () => {
     const deny = deniesOf({ claudeUser: { permissions: { deny: ['Read(**/.env)'] } } });
@@ -153,7 +220,7 @@ describe('a wildcard deny over the work', () => {
   test("a home's own bare wildcard covers its code folders too, and a rule of its own folder stays there", () => {
     const claudeHome = { permissions: { deny: ['Read(./private/**)', 'Read(./*.ts)', 'Read(**/*.pem)'] } };
     const deny = deniesOf({ claudeUser: {}, claudeHome });
-    expect(deny).toContain(`read_file(${join(HOME, 'private', 'plan.md')})`);
+    expect(deny).toContain(`read_file(${join(HOME, 'private')})`);
     expect(deny).toContain(`read_file(${join(CODE, 'acme', 'src', 'id.pem')})`);
     expect(deny).not.toContain(`read_file(${join(CODE, 'acme', 'src', 'app.ts')})`);
   });

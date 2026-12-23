@@ -77,7 +77,7 @@ extends = ":workspace"
 "**/.state/secrets/**" = "deny"
 "**/*.env" = "deny"
 "**/.env.*" = "deny"
-"./private/notes.md" = "deny"
+"private/notes.md" = "deny"
 "**/.env" = "deny"
 
 [permissions.agentlayer.network]

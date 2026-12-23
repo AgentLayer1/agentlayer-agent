@@ -94,7 +94,10 @@ ls "$PLUGIN_ROOT/CHANGELOG.md" >/dev/null 2>&1 || echo "NO CHANGELOG"
 ```
 
 Confirm `$HOME_DIR` is a real agent home (its `.state/version.json` records this plugin). If not, stop and tell
-the user to run this from their agent home (or set `AGENT_HOME`).
+the user to run this from their agent home (or set `AGENT_HOME`). One case is repaired instead: the file is there
+with no `plugin` key at all, and the operator confirms this is this agent's home. Add `"plugin": "agentlayer"` to it
+with `Edit`, changing nothing else, then have them relaunch and re-run this. A file that names another plugin is
+another agent's home: stop.
 
 **`GIT_CHECKOUT` → bring the plugin code current before reading versions.** Call
 `github_fast_forward` with `repos: ["<PLUGIN_ROOT>"]` — it runs outside the Bash
@@ -141,9 +144,10 @@ with an `### Upgrade` block (format documented at the top of the CHANGELOG).
   user settings for it yet, and the setup line in `hosts status` sends the operator here for the
   note; switching marketplaces or checkouts at the same version leaves the footer pinned to the
   old path, and the SessionStart banner sends the operator here for exactly that), so they must
-  not hide behind the release range. Print the re-trust line, any owed install lines, the
-  Antigravity note's `manual:` line, and a changed status line's relaunch note exactly as Step 6
-  words them (this path never reaches Step 6), then stop.
+  not hide behind the release range. This path never reaches Step 6, so print here, as Step 6 words
+  them: the baseline reconcile with `settings.backup` when the call changed anything, its `manual:`
+  notes (`userProblem`, `userTrafficKill`), the Codex wiring's `notes`, the re-trust line, any owed install lines, and the
+  Antigravity note's `manual:` line. Then stop.
 - **`BASELINE` present and `BASELINE` newer than `INSTALLED`** (downgrade / stale code) →
   refresh the plugin per **Refreshing a cache install** below, then have the user
   restart and re-run this. Stop.

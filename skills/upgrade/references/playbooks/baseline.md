@@ -62,6 +62,8 @@ when it's `false` the status is `stale`, and the note tells the operator to add 
 that entry, keeping the homes already there (a moved home is the usual case).
 
 - `current` — silent.
+- `unreadable`: the operator's settings file doesn't parse, so whether they have the block can't be told. Never
+  print `block`; the baseline call's `userProblem` note already asks them to fix the file.
 - `stale` — a `manual:` note in the Step 6 report: for each `replacements` entry, its list and
   name, its `changes` (the OLD/NEW sentences, so the operator sees what actually moved), and
   the full `text` **verbatim** inside a json fence, plus the note path and the one

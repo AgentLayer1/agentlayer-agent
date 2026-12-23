@@ -34,7 +34,7 @@
  *   `{ path, changed }`, so the caller knows a hook re-trust is due.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { readMergedSettings, readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
 import {
@@ -49,6 +49,7 @@ import {
 import { workRootsOf } from '../../../src/home/work-roots';
 import { bunFlags, CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
 import { stringsOf, valueAt } from '../../../src/shared/json-block';
+import { claudeForm, resolvedGlob, resolvedPath } from '../../../src/shared/paths';
 import { readTextIfExists } from '../../../src/shared/text';
 import { CODEX_EFFORT, CODEX_MODEL } from './codex-model';
 import { catalogModels, contextWindowKeys } from './codex-recommended';
@@ -56,6 +57,7 @@ import {
   denyGlobs,
   expandTilde,
   isRecord,
+  plainPath,
   quote,
   readHomeServers,
   readHomeSettings,
@@ -114,7 +116,6 @@ const rulesPath = resolve(homeDir, '.codex', 'rules', `${pluginName}.rules`);
 const settings = readHomeSettings(homeDir);
 const { settingList, env: settingsEnv } = settings;
 const workspaceRoots = workRootsOf(homeDir, readMergedSettings(homeDir).merged);
-const readDenies = denyGlobs(settingList('deny'));
 const askPrefixes = shellPrefixes(settingList('ask'));
 const denyPrefixes = shellPrefixes(settingList('deny'));
 
@@ -292,42 +293,83 @@ const userCodex = ((): { config: TomlDocument; problem?: string } => {
     return { config: {}, problem: err instanceof Error ? err.message : String(err) };
   }
 })();
-const userFilesystem = tableAt(
-  userCodex.config,
-  'permissions',
-  String(userCodex.config.default_permissions ?? ''),
-  'filesystem'
-);
-const userProfileDenies = [
-  ...Object.entries(userFilesystem),
-  ...Object.entries(tableAt(userFilesystem, ':workspace_roots'))
-]
-  // A name of Codex's own (`:root`), or the workspace itself, denied for every project would shut the home out of itself.
-  .filter(([glob, access]) => (access === 'deny' || access === 'none') && glob !== '.' && !glob.startsWith(':'))
-  .map(([glob]) => expandTilde(glob));
-const denies = [
-  ...new Set([
-    ...readDenies,
-    ...denyGlobs(stringsOf(valueAt(userClaude.settings, 'permissions', 'deny'))),
-    ...userProfileDenies
-  ])
+/** A rule's path in one spelling. One that starts with `..` is relative to where a session starts, which is the home. */
+const spelled = (glob: string): string => {
+  const path = plainPath(expandTilde(glob));
+  return path.split('/')[0] === '..' ? join(homeDir, path) : path;
+};
+/** A profile's file rules as one flat list of paths, those in a folder's own table under that folder. */
+const flatRules = (filesystem: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(filesystem).flatMap(([folder, access]) =>
+      Object.entries(isRecord(access) ? access : { '.': access }).map(([glob, inner]) => [
+        spelled(folder === ':workspace_roots' ? glob : `${folder}/${glob}`),
+        inner
+      ])
+    )
+  );
+/** A profile's file rules over those of the profiles it extends; one of Codex's own has no table here, so adds none. */
+const profileRules = (name: unknown, under: string[] = []): Record<string, unknown> => {
+  if (typeof name !== 'string' || under.includes(name)) {
+    return {};
+  }
+  const profile = tableAt(userCodex.config, 'permissions', name);
+  return { ...profileRules(profile.extends, [...under, name]), ...flatRules(tableAt(profile, 'filesystem')) };
+};
+const homeDenies = denyGlobs(settingList('deny'), { base: homeDir }).map(spelled);
+const userDenies = [
+  ...denyGlobs(stringsOf(valueAt(userClaude.settings, 'permissions', 'deny'))).map(spelled),
+  ...Object.entries(profileRules(userCodex.config.default_permissions))
+    .filter(([, access]) => access === 'deny' || access === 'none')
+    .map(([glob]) => glob)
 ];
+const workFolders = [homeDir, ...workspaceRoots].map((root) => claudeForm(resolvedPath(root)));
+const workAndAbove = workFolders.flatMap((folder) =>
+  folder.split('/').map((_name, index, names) => names.slice(0, index + 1).join('/'))
+);
+const gitFolders = ['.git', ...workFolders.map((folder) => `${folder}/.git`)];
+/** Whether a block reaches git's own files in the home or a folder the agent works in, without which no commit works. */
+const stopsCommits = (glob: string): boolean => {
+  const names = glob.split('/');
+  // A name with no dot in it meets `.git` only by accident of a wildcard (`*`, `????`).
+  return names
+    .flatMap((name, index) => (name.includes('.') ? [new Bun.Glob(names.slice(0, index + 1).join('/'))] : []))
+    .some((folder) => gitFolders.some((path) => folder.match(path)));
+};
+/**
+ * Whether a block set for every project covers the whole home or a whole folder the agent works in. A folder above one
+ * covers it only with a wildcard (`~/Agents/**`): Codex lets a narrower path reopen a plain one.
+ */
+const coversWork = (glob: string): boolean => {
+  const folder = glob.replace(/(?:(?:^|\/)\*{1,2})+$/, '');
+  if (!isAbsolute(glob)) {
+    return folder === '' || folder === '.';
+  }
+  return (folder === glob ? workFolders : workAndAbove).some((name) => name === folder || new Bun.Glob(folder).match(name));
+};
+const stopsAgent = (glob: string): boolean => {
+  const target = isAbsolute(glob) ? claudeForm(resolvedGlob(glob)) : glob;
+  // A name of Codex's own (`:root`, `:tmpdir`) isn't a path the home's rules can hold.
+  return glob.startsWith(':') || coversWork(target) || stopsCommits(target);
+};
+const denies = [...new Set([...homeDenies, ...userDenies.filter((glob) => !stopsAgent(glob))])];
+const leftOut = [...new Set(userDenies)].filter((glob) => !denies.includes(glob));
 const deniesWhere = (matches: (glob: string) => boolean): Record<string, string> =>
   Object.fromEntries(denies.filter(matches).map((glob) => [glob, 'deny']));
-/** The home's file rules, each path once: a deny replaces the home's own `read`, and nothing replaces its `write`. */
+/** The home's file rules, each path once: a deny replaces the `read` or `write` the home would have by default. */
 const fileRules: Record<string, string> = {
   [resolve(homeDir, RUNTIME_DIR, 'secrets')]: 'deny',
   // Read outside the sandbox: the tool server's environment, this file's servers, and what a bun command typed in the
   // home preloads. Codex guards .codex and .agents itself, and a repo's own copies of these stay writable.
   ...Object.fromEntries(['.claude', '.mcp.json', 'bunfig.toml'].map((name) => [resolve(homeDir, name), 'read'])),
-  ...deniesWhere((glob) => glob.startsWith('/'))
+  ...deniesWhere((glob) => isAbsolute(glob))
 };
 const workspaceRules: Record<string, string> = {
   '.git': 'write',
   [`**/${RUNTIME_DIR}/secrets/**`]: 'deny',
   '**/*.env': 'deny',
   '**/.env.*': 'deny',
-  ...deniesWhere((glob) => !glob.startsWith('/') && glob !== '.git')
+  ...deniesWhere((glob) => !isAbsolute(glob))
 };
 const ruleLines = (rules: Record<string, string>): string[] =>
   Object.entries(rules).map(([glob, access]) => `${tomlString(glob)} = ${tomlString(access)}`);
@@ -533,6 +575,9 @@ const userSandboxKeys = ['sandbox_mode', 'sandbox_workspace_write'].filter((key)
 const notes = [
   ...[userClaude.problem, userCodex.problem].flatMap((problem) =>
     problem ? [`${problem}; the read blocks it sets for every project were not added to this home's`] : []
+  ),
+  ...leftOut.map(
+    (glob) => `your user-level settings block ${glob === '.' ? 'the whole workspace' : glob}, which this home leaves out: it covers the whole home, a whole folder the agent works in or git's own files, or is a name only Codex gives meaning to`
   ),
   ...(userSandboxKeys.length > 0
     ? [
