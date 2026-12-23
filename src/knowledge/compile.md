@@ -78,7 +78,7 @@ Per-section budgets:
 
 **IMPORTANT: When updating, READ the current index first, then enforce the budgets above.** If a section is over budget, compress: collapse multi-sentence entries to one line, demote bloated entries to the linked task/daily memory, or drop the lowest-value items. After your edits, the rendered file MUST satisfy: total ≤ 30KB, no entry > 250 chars in Active Threads / Recent Decisions / Pending. If you can't get under budget without losing load-bearing information, that information probably belongs in a permanent article (`concepts/`) — promote it.
 
-**5. Corrections** — what the operator corrected, recorded for the feedback step. These are the turns in this chunk the operator typed; every other `**User:**` turn is a skill body, a command message or a notification:
+**5. Corrections** — what the operator corrected, recorded for the feedback step. These are the turns in this chunk the operator typed; every other `**User:**` turn is a command message or a notification, and a `**Host:**` turn is text the host injected (a skill body, a subagent's report):
 
 {{operatorTurns}}
 

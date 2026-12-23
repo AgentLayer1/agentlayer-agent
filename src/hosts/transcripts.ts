@@ -76,9 +76,13 @@ const claudeExtractor: Extractor = (transcriptPath) => {
     const model = typeof msg.model === 'string' && !msg.model.startsWith('<') ? msg.model : undefined;
     // A lone local-command note is kept as a turn, so the cursor's turn count holds, and marked like a background run.
     const quiet = background || (role === 'user' && isCaveatOnly(text));
-    turns.push(
-      role === 'assistant' && model ? { role, text, model, background: quiet } : { role, text, background: quiet }
-    );
+    turns.push({
+      role,
+      text,
+      background: quiet,
+      ...(role === 'assistant' && model ? { model } : {}),
+      ...(role === 'user' && entry.isMeta === true ? { injected: true } : {})
+    });
   }
   const opensThrowaway = (turn: TranscriptTurn) => unkeptRun(turn.text, PLUGIN_NAME)?.throwaway === true;
   if (stamped) {

@@ -12,8 +12,11 @@ const ENTRY_HEADER_PATTERN = '### (?:Session|Pre-Compact) \\(';
 const SESSION_HEADER_PATTERN = '### Session \\(\\d{2}:\\d{2}\\) ';
 const ESCAPED_SEPARATOR = ENTRY_SEPARATOR.replace(/\n/g, '\\n');
 
-/** The bold role label that opens each turn in an entry: `**User:**` or `**Assistant:**`. */
-export const TURN_MARKER = '\\*\\*(?:User|Assistant):\\*\\*';
+/**
+ * The bold label that opens each turn in an entry: `**User:**`, `**Assistant:**`, or `**Host:**` for text the host
+ * injected as a user turn (a skill body, a subagent's report).
+ */
+export const TURN_MARKER = '\\*\\*(?:User|Assistant|Host):\\*\\*';
 
 /** A turn's text with a role label at the start of any line escaped, so a quoted `**User:**` never reads as a turn. */
 export const escapeTurnMarkers = (text: string): string =>
@@ -135,3 +138,10 @@ export function parseEntryHeaders(content: string): ParsedEntryHeader[] {
 
 export const TURN_SPLIT_RE = new RegExp(`\n\n(?=${TURN_MARKER})`);
 export const USER_LABEL = '**User:**';
+
+/** The text of every `**User:**` turn in a stretch of session log, each up to the next speaker. */
+export const userTurns = (text: string): string[] =>
+  text
+    .split(new RegExp(`^(?=${TURN_MARKER})`, 'm'))
+    .filter((turn) => turn.startsWith(USER_LABEL))
+    .map((turn) => turn.slice(USER_LABEL.length).trim());

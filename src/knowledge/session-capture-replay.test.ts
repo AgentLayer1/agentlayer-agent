@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, resolve } from 'node:path';
+import { operatorTurns } from '@/knowledge/operator-turns';
 import type { CaptureMode } from '@/knowledge/session-capture';
 import { parseEntryHeaders } from '@/knowledge/session-format';
 import type { PendingCapture, SessionIndex } from '@/knowledge/types';
@@ -216,6 +217,28 @@ describe('a capture replayed after an interrupted write', () => {
     expect(occurrences('queued-ask:'), 'a prompt queued as the operator\'s own words').toBe(2);
     expect(occurrences('upgrade-run:'), 'a run started by a button the operator pressed').toBe(1);
     expect(occurrences('human-ask:')).toBe(2);
+  });
+
+  test("text the host injected into a user turn is kept under its own label, never as the operator's words", async () => {
+    const sessionId = '1a2b3c4d-0000-4000-8000-000000004a4a';
+    const records = [
+      { origin: { kind: 'human' }, turnOrigin: 'human', message: { role: 'user', content: 'injected-check: review it.' } },
+      { isMeta: true, message: { role: 'user', content: 'Review target: injected-body' } },
+      { message: { role: 'assistant', content: 'injected-check: reviewing.' } },
+      {
+        isMeta: true,
+        origin: { kind: 'peer' },
+        turnOrigin: 'peer',
+        message: { role: 'user', content: 'Another Claude session sent a message: no, that is wrong' }
+      },
+      { message: { role: 'assistant', content: 'injected-check: noted.' } }
+    ];
+    writeFileSync(transcriptPath, records.map((record) => JSON.stringify(record)).join('\n'), 'utf-8');
+    expect(await capture(sessionId)).toMatchObject({ saved: true, turns: 5 });
+    expect(occurrences('**Host:** Review target: injected-body')).toBe(1);
+    expect(occurrences('**Host:** Another Claude session')).toBe(1);
+    const typed = operatorTurns(readFileSync(dayFile(), 'utf-8')).filter((turn) => turn.sessionId === sessionId);
+    expect(typed.map((turn) => turn.text)).toEqual(['injected-check: review it.']);
   });
 
   describe('the ask skill', () => {

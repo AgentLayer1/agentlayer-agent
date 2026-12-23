@@ -6,6 +6,8 @@ export interface TranscriptTurn {
   model?: string;
   /** Part of a run capture never writes: a heartbeat look or refresh, or a throwaway skill's exchange (ask). */
   background?: boolean;
+  /** A user turn the host wrote, not the operator: a skill body, a subagent's report, an image note. */
+  injected?: boolean;
 }
 
 /**

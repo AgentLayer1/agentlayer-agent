@@ -92,7 +92,7 @@ function homeRelative(cwd: string): string {
 function formatTurnList(turns: TranscriptTurn[]): string {
   return turns
     .map((turn) => {
-      const role = turn.role === 'user' ? 'User' : 'Assistant';
+      const role = turn.injected ? 'Host' : turn.role === 'user' ? 'User' : 'Assistant';
       const kept = escapeTurnMarkers(turn.text.slice(0, KNOWLEDGE.MAX_TURN_CHARS));
       // A turn cut (or pasted) inside a code fence would swallow every block after it.
       const fence = (kept.match(/^\s*```/gm) ?? []).length % 2 === 1 ? '\n```' : '';

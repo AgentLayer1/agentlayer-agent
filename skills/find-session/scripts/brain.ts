@@ -1,13 +1,12 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type HostName, isHostName } from '../../../src/hosts/contract';
-import { ENTRY_SPLIT_RE } from '../../../src/knowledge/session-format';
+import { ENTRY_SPLIT_RE, userTurns } from '../../../src/knowledge/session-format';
 
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.md$/;
 /** An entry's own heading: the first in its piece, since a day's first entry follows the log's title. */
 const HEADING = /^### (Session|Pre-Compact) \(([^)]*)\) \[([0-9a-fA-F-]+)\]/m;
 const TURNS = / · turns (\d+)–(\d+)/;
-const SPEAKER = /^\*\*(User|Assistant):\*\*/m;
 const USER_SNIPPET = 300;
 const COMMAND = /<command-name>([^<]+)<\/command-name>/g;
 /** Text the host injected into a user turn rather than words the operator typed. */
@@ -55,12 +54,6 @@ const hostOf = (heading: string): HostName | null =>
 
 const countOccurrences = (haystack: string, needle: string): number =>
   needle ? haystack.split(needle).length - 1 : 0;
-
-/** The operator's own words in an entry: every `**User:**` turn, up to the next speaker. */
-const userTurns = (body: string): string[] => {
-  const parts = body.split(SPEAKER);
-  return parts.flatMap((part, index) => (parts[index - 1] === 'User' ? [part.trim()] : []));
-};
 
 /** Every entry of one day log, with the line range it occupies. */
 const entriesOf = (dir: string, name: string, date: string): Entry[] => {

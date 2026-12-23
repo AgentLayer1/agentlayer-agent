@@ -9,6 +9,7 @@
  */
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, join, relative, resolve, sep } from 'node:path';
+import { userTurns } from '../../../src/knowledge/session-format';
 import { readTextIfExists } from '../../../src/shared/text';
 
 const args = process.argv.slice(2);
@@ -69,11 +70,6 @@ const settled = (key: string): boolean => {
 const keptQuiet = keptQuietIn(watermark.asked ?? {}, TODAY);
 
 // Operator mentions: whole-word hits inside `**User:**` turns of the dated session day-files.
-const userTurns = (text: string): string =>
-  text
-    .split(/^(?=\*\*(?:User|Assistant):\*\*)/m)
-    .filter((turn) => turn.startsWith('**User:**'))
-    .join('\n');
 const sessionDays = (existsSync(FOLDERS.SESSIONS) ? readdirSync(FOLDERS.SESSIONS) : [])
   .map((name) => name.match(/^(\d{4}-\d{2}-\d{2})\.md$/)?.[1] ?? '')
   .filter((day) => day !== '' && day <= TODAY)
@@ -85,6 +81,7 @@ const wordsByDay = windowDays.map((day) => ({
   day,
   words: new Set(
     userTurns(readTextIfExists(join(FOLDERS.SESSIONS, `${day}.md`)))
+      .join('\n')
       .toLowerCase()
       .match(/[\w-]+/g) ?? []
   )
