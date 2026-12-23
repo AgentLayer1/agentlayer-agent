@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/workstations/adapters/cmux/settings';
 import { downloadsFolder } from '@/helpdesk/download';
 import { HOME_BINDING_KEY, HOME_GIT_DIR_KEY } from '@/home/git-dir-record';
+import { CODEX_FOOTER } from '@/hosts/adapters/codex/footer';
 import { PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import { fencedJsonAfter } from '../../skills/init/scripts/fenced-json';
 import { BANNER_LINES } from '@/shared/persona';
@@ -281,6 +282,16 @@ describe('footprint', () => {
     expect(note?.kind === 'edit' ? note.note : '').toContain('one you had set yourself before is yours, so keep it');
     config('never');
     expect(keys()).toEqual(['[otel] exporter = "none"']);
+  });
+
+  test('Codex’s status line is listed while it is the agent’s, and never once the user picked another', () => {
+    const { dirs, write, gather } = machine();
+    const listed = (server: string): boolean => {
+      write(join(dirs.codex, 'config.toml'), `[tui.status_line_provider]\nserver = "${server}"\ntool = "statusline"\n`);
+      return gather().items.some(({ id }) => id === 'codex-statusline');
+    };
+    expect(listed(CODEX_FOOTER.server)).toBe(true);
+    expect(listed('mine')).toBe(false);
   });
 
   test('a settings file that exists but won’t parse stops the list, rather than reading as nothing there', () => {

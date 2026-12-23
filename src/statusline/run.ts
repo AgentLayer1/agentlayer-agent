@@ -8,7 +8,12 @@
  * `--title` prints the terminal title instead.
  * Never fails the host: a payload it cannot read renders nothing and exits 0.
  */
-import { renderStatusLine, type StatusLineHeartbeat, type StatusLinePayload } from '@/statusline/render';
+import {
+  renderStatusLine,
+  type StatusLineHeartbeat,
+  type StatusLineOptions,
+  type StatusLinePayload
+} from '@/statusline/render';
 import { statusLineSetting } from '@/statusline/setting';
 import { terminalTheme } from '@/statusline/theme';
 import { dataDirOf } from '@/shared/naming';
@@ -22,7 +27,7 @@ import { resolve } from 'node:path';
 const GIT_TIMEOUT_MS = 1000;
 
 /** The current branch, or empty when the directory is not a repository or git does not answer in time. */
-export const currentBranch = (dir: string): string => {
+const currentBranch =(dir: string): string => {
   try {
     const proc = spawnSync('git', ['-c', 'core.useBuiltinFSMonitor=false', 'branch', '--show-current'], {
       cwd: dir,
@@ -37,7 +42,7 @@ export const currentBranch = (dir: string): string => {
 };
 
 /** The `**Emoji:**` field of the launch directory's IDENTITY.md, when the session runs from an agent home. */
-export const identityEmoji = (dir: string | undefined): string | undefined => {
+const identityEmoji =(dir: string | undefined): string | undefined => {
   if (!dir) return undefined;
   try {
     return emojiIn(readText(resolve(dir, 'IDENTITY.md'))) || undefined;
@@ -74,6 +79,14 @@ export const readHeartbeat = (dir: string | undefined): StatusLineHeartbeat | nu
     return null;
   }
 };
+
+/** What the session's folder, and the project it was launched in, add to the line. */
+export const folderOptions = (dir: string | undefined, projectDir = dir): StatusLineOptions => ({
+  branch: dir ? currentBranch(dir) : '',
+  emoji: identityEmoji(projectDir),
+  theme: terminalTheme(projectDir),
+  heartbeat: readHeartbeat(projectDir)
+});
 
 const parse = <T>(raw: string): T | undefined => {
   try {
@@ -156,12 +169,6 @@ export const runStatusLine = async (args: string[], cliPath: string): Promise<vo
   const projectDir = payload.workspace?.project_dir ?? dir;
   await notePrompt(payload, projectDir);
   await print(
-    renderStatusLine(payload, {
-      branch: dir ? currentBranch(dir) : '',
-      emoji: identityEmoji(projectDir),
-      theme: terminalTheme(projectDir),
-      heartbeat: readHeartbeat(projectDir),
-      oneRow: payload.product === 'antigravity'
-    })
+    renderStatusLine(payload, { ...folderOptions(dir, projectDir), oneRow: payload.product === 'antigravity' })
   );
 };

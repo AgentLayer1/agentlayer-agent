@@ -155,7 +155,7 @@ const plugins = (machine: Machine, configPath: string, config: Json): FootprintI
   ];
 };
 
-const keyLine = ({ path, value }: Recommendation): string => {
+const keyLine = ({ path, value }: Pick<Recommendation, 'path' | 'value'>): string => {
   const assignment = `${path[path.length - 1]} = ${typeof value === 'string' ? JSON.stringify(value) : String(value)}`;
   return path.length === 1 ? assignment : `${tableHeader(path.slice(0, -1))} ${assignment}`;
 };
@@ -172,6 +172,7 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
   const profile =
     config.default_permissions === PROFILE.name &&
     valueAt(config, 'permissions', PROFILE.name, 'description') === PROFILE.description;
+  const statusLine = { path: ['tui', 'status_line_provider', 'server'], value: `${machine.plugin}-statusline` };
   const rulesPath = join(machine.dirs.codex, 'rules', 'default.rules');
   const ownRules = readLines(rulesPath).filter((line) => {
     const said = /^\s*justification = "(.+)",?$/.exec(line)?.[1];
@@ -189,6 +190,19 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
         kind: 'edit',
         lines: kept.map(keyLine),
         note: `Delete each of these keys; a key shown after a [table] sits inside that table. ${MATCHED_NOTE}`
+      }
+    }),
+    ...when(valueAt(config, ...statusLine.path) === statusLine.value, {
+      id: 'codex-statusline',
+      group: GROUPS.PASTED,
+      area: AREA,
+      title: 'The agent’s status line',
+      why: 'The setup had Codex show it in every session, and without the plugin Codex says it is unavailable.',
+      path: configPath,
+      removal: {
+        kind: 'edit',
+        lines: [keyLine(statusLine)],
+        note: 'Delete that table, its header and both lines, or in Codex run /statusline and choose the default.'
       }
     }),
     ...when(profile, {

@@ -110,17 +110,20 @@ const refreshCodexCopy = async (): Promise<RefreshStep[]> => {
 };
 
 const refreshMessage = (steps: RefreshStep[]): string => {
+  if (steps.length === 0) {
+    return '';
+  }
   const left = steps.filter((step) => step.status !== 'ok').map((step) => `\`${step.command}\``);
   return left.length === 0
     ? " Codex's copy of the plugin was refreshed."
     : ` Refreshing Codex's copy of the plugin stopped; run ${left.join(', then ')} yourself, or Codex sessions read old skills (or none, after a remove).`;
 };
 
-const statusLineMessage = ({ status, detail }: StatusLineChoice): string =>
-  status === 'chosen'
+const statusLineMessage = (choice: StatusLineChoice | undefined): string =>
+  choice?.status === 'chosen'
     ? " Codex now shows the agent's status line, in every session on this machine; `/statusline` changes it."
-    : status === 'unavailable'
-      ? ` Codex doesn't show the agent's status line yet: ${detail}. Once that is fixed, pick AgentLayer in \`/statusline\`.`
+    : choice?.status === 'unavailable'
+      ? ` Codex doesn't show the agent's status line yet: ${choice.detail}. The next upgrade tries again, or pick AgentLayer in \`/statusline\` once that is fixed.`
       : '';
 
 const runCodexSetup = async (): Promise<SetupResult> => {
@@ -163,17 +166,16 @@ const setupAndRefresh = async (refreshPluginCopy: boolean): Promise<SetupResult>
   }
   try {
     const copyRefresh = await refreshCodexCopy();
-    const refreshed: SetupResult =
-      copyRefresh.length === 0
-        ? setup
-        : { ...setup, message: `${setup.message}${refreshMessage(copyRefresh)}`, copyRefresh };
     // The status line's server is in that copy, so a failed refresh leaves nothing to turn on.
     const statusLine = copyRefresh.every((step) => step.status === 'ok')
       ? await host('codex').chooseStatusLine?.()
       : undefined;
-    return statusLine
-      ? { ...refreshed, message: `${refreshed.message}${statusLineMessage(statusLine)}`, statusLine }
-      : refreshed;
+    return {
+      ...setup,
+      message: `${setup.message}${refreshMessage(copyRefresh)}${statusLineMessage(statusLine)}`,
+      ...(copyRefresh.length > 0 ? { copyRefresh } : {}),
+      statusLine
+    };
   } catch (err) {
     return {
       ...setup,

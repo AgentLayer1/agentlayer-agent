@@ -3,10 +3,10 @@
  * a second while the operator has it chosen in `/statusline`. Each read names the session's folder, so one server serves
  * every home. It speaks the protocol itself because Codex runs it from an installed copy that may have no node_modules.
  */
+import { ANSI } from '@/shared/ansi';
 import { pluginVersion } from '@/shared/naming';
-import { renderStatusLine, type StatusLinePayload } from '@/statusline/render';
-import { currentBranch, identityEmoji, readHeartbeat } from '@/statusline/run';
-import { terminalTheme } from '@/statusline/theme';
+import { renderStatusLine, type StatusLineOptions, type StatusLinePayload } from '@/statusline/render';
+import { folderOptions } from '@/statusline/run';
 import { createInterface } from 'node:readline';
 
 /** The names Codex saves when the line is chosen: the server in the Codex plugin's manifest, and its one tool. */
@@ -41,23 +41,23 @@ interface TextNode {
 
 /** Codex's names for the renderer's colours; it has no dim or bright ones, so dim is a grey. */
 const COLORS: Record<string, string> = {
-  '2': '#808080',
-  '31': 'red',
-  '32': 'green',
-  '33': 'yellow',
-  '34': 'blue',
-  '36': 'cyan',
-  '37': 'white',
-  '94': 'blue',
-  '96': 'cyan'
+  [ANSI.dim]: '#808080',
+  [ANSI.red]: 'red',
+  [ANSI.green]: 'green',
+  [ANSI.yellow]: 'yellow',
+  [ANSI.blue]: 'blue',
+  [ANSI.cyan]: 'cyan',
+  [ANSI.white]: 'white',
+  [ANSI.brightBlue]: 'blue',
+  [ANSI.brightCyan]: 'cyan'
 };
 
 /** A painted line as Codex text. Codex links only to web pages, so a folder's link keeps just its name. */
 export const codexText = (line: string): TextNode => ({
   type: 'text',
   props: { preserveWhitespace: true, maxLines: 1 },
-  children: [...line.replace(/\x1b\]8;;.*?\x1b\\/g, '').matchAll(/\x1b\[([0-9;]+)m([^\x1b]*)|[^\x1b]+/g)]
-    .map(([whole, code, run = whole]) => ({ run, color: COLORS[code ?? ''] }))
+  children: [...line.replace(/\x1b\]8;;.*?\x1b\\/g, '').matchAll(/(\x1b\[[0-9;]+m)?([^\x1b]*)/g)]
+    .map(([, code = '', run = '']) => ({ run, color: COLORS[code] }))
     .filter(({ run }) => run !== '')
     .map(({ run, color }) => (color ? { type: 'text' as const, props: { color }, children: [run] } : run))
 });
@@ -69,37 +69,32 @@ export const payloadOf = ({ account, thread }: CodexSnapshot): StatusLinePayload
     return found ? { used_percentage: found.used_percent, resets_at: found.resets_at ?? undefined } : undefined;
   };
   return {
-    model: { display_name: thread?.model?.display_name },
+    model: thread?.model,
     effort: { level: thread?.model?.reasoning_level },
     cwd: thread?.workspace?.cwd,
-    cost: { total_cost_usd: thread?.usage?.cost?.total_cost_usd },
+    cost: thread?.usage?.cost,
     context_window: { used_percentage: thread?.usage?.context?.used_percentage ?? 0 },
     rate_limits: { five_hour: limit(FIVE_HOURS), seven_day: limit(SEVEN_DAYS) }
   };
 };
 
-/** What the folder says, kept a few seconds: Codex reads every second, and these start processes. */
 const FOLDER_TTL_MS = 5_000;
-const kept = new Map<string, { at: number; value: ReturnType<typeof readFolder> }>();
-const readFolder = (dir: string) => ({
-  branch: currentBranch(dir),
-  emoji: identityEmoji(dir),
-  theme: terminalTheme(dir),
-  heartbeat: readHeartbeat(dir)
-});
-const folderOf = (dir: string): ReturnType<typeof readFolder> => {
-  const hit = kept.get(dir);
-  if (hit && Date.now() - hit.at < FOLDER_TTL_MS) {
-    return hit.value;
+const folders = new Map<string, { readAt: number; options: StatusLineOptions }>();
+
+/** What the folder adds to the line, kept a few seconds: Codex reads every second, and these start processes. */
+const optionsFor = (dir: string): StatusLineOptions => {
+  const kept = folders.get(dir);
+  if (kept && Date.now() - kept.readAt < FOLDER_TTL_MS) {
+    return kept.options;
   }
-  const value = readFolder(dir);
-  kept.set(dir, { at: Date.now(), value });
-  return value;
+  const options = { ...folderOptions(dir), oneRow: true };
+  folders.set(dir, { readAt: Date.now(), options });
+  return options;
 };
 
 const footer = (snapshot: CodexSnapshot): TextNode | null => {
   const dir = snapshot.thread?.workspace?.cwd;
-  return dir ? codexText(renderStatusLine(payloadOf(snapshot), { ...folderOf(dir), oneRow: true })) : null;
+  return dir ? codexText(renderStatusLine(payloadOf(snapshot), optionsFor(dir))) : null;
 };
 
 interface Request {

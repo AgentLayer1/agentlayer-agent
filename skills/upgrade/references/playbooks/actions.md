@@ -144,18 +144,16 @@ first run from Codex is wired then. When it holds, generate or regenerate the ho
 `[mcp_servers.agentlayer]` registration in `$HOME_DIR/.codex/config.toml` so both point at the
 checkout that just loaded (a version-pinned plugin cache moves on every release; under
 Claude Code that is Claude's copy of the plugin, which Codex runs the hooks and the server
-from, its own plugin cache carrying only the skills). Call the `codex_setup` MCP tool with
+from, its own plugin cache carrying only the skills and the status line). Call the `codex_setup` MCP tool with
 `refreshPluginCopy: true`; it runs the generator outside the shell sandbox, which under Codex is
 the only way to write the workspace's read-only `.codex/` directory. The tool then brings Codex's
 copy of the plugin current: when the registration check finds it stale (an older version, or skill text changed
 since), it runs `codex plugin remove` and `codex plugin add` itself, and `copyRefresh` lists what
 ran. A step that failed stops the rest; put it and every step after it in the Step 6 report as a
 `manual:` note, since a failed add leaves Codex with no copy of the plugin. With the copy current, the
-tool turns the agent's status line on in the operator's own Codex config, saved by Codex itself, without
-asking; `statusLine.status` says how it went. On `chosen`, add one line to the Step 6 report: Codex now
-shows the agent's status line in every session on this machine, and `/statusline` changes it. On
-`unavailable`, carry its `detail` as a `manual:` note; on `current` or `kept` (the operator chose another) stay
-silent. When the tool is
+tool turns the agent's status line on in the operator's own Codex config, saved by Codex itself, unless
+they chose another; don't ask first. When its `message` says something about the status line, carry that sentence
+into the Step 6 report. When the tool is
 unavailable, the generator runs from the shell, which refreshes nothing, so the preflight's
 `stale-copy` commands go in that `manual:` note instead:
 

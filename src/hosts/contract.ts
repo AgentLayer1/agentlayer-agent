@@ -223,9 +223,5 @@ export interface HostAdapter {
   chooseStatusLine?: () => Promise<StatusLineChoice>;
 }
 
-/** `kept`: the operator chose another status line, or the host's own, which stays. */
-export interface StatusLineChoice {
-  status: 'chosen' | 'current' | 'kept' | 'unavailable';
-  /** Why it is unavailable. */
-  detail?: string;
-}
+/** `kept`: a choice was already made, the agent's line or another, and stays. */
+export type StatusLineChoice = { status: 'chosen' | 'kept' } | { status: 'unavailable'; detail: string };

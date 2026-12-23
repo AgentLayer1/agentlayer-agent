@@ -21,6 +21,7 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
   const { id, method, params } = JSON.parse(line);
   if (id === undefined) return;
   if (method === 'config/value/write') await Bun.write('${WRITTEN}', JSON.stringify(params));
+  console.log(JSON.stringify({ method: 'a/notification', params: {} }));
   console.log(JSON.stringify({ id, ...(replies[method] ?? { result: {} }) }));
 });
 `
@@ -40,7 +41,7 @@ const choose = async (choice: unknown, { version = '0.179.0', tools = { [CODEX_F
     REPLIES,
     JSON.stringify({
       initialize: { result: { userAgent: `agentlayer/${version} (Mac OS)` } },
-      'config/read': { result: { layers: [{ config: { tui: { status_line_provider: choice } } }, { config: {} }] } },
+      'config/read': { result: { config: { tui: { status_line_provider: choice } } } },
       'mcpServerStatus/list': { result: { data: [{ name: CODEX_FOOTER.server, tools }] } }
     })
   );
@@ -57,7 +58,7 @@ describe("turning the agent's status line on in Codex", () => {
   });
 
   test("leaves a choice alone: its own, another provider's, or Codex's default", async () => {
-    expect(await choose(CODEX_FOOTER)).toEqual({ status: 'current', written: null });
+    expect(await choose(CODEX_FOOTER)).toEqual({ status: 'kept', written: null });
     expect(await choose({ server: 'mine', tool: 'line' })).toEqual({ status: 'kept', written: null });
     expect(await choose('default')).toEqual({ status: 'kept', written: null });
   });

@@ -5,7 +5,6 @@ import { AGENT_SLUG } from '@/config';
 import { claudeHost } from '@/hosts/adapters/claude/host';
 import { CODEX_FOOTER } from '@/hosts/adapters/codex/footer';
 import { CLI_FILE, PLUGIN_SOURCE_ROOT } from '@/shared/naming';
-import { codexRecommendations } from '../../skills/init/scripts/codex-recommended';
 
 const ROOT = PLUGIN_SOURCE_ROOT;
 const read = (rel: string) => JSON.parse(readFileSync(resolve(ROOT, rel), 'utf-8'));
@@ -26,10 +25,6 @@ describe('plugin manifests', () => {
     // Codex refuses every session, in any folder, when a required server can't start.
     expect(codex.mcpServers[CODEX_FOOTER.server].required).toBeUndefined();
     expect(existsSync(resolve(ROOT, codex.mcpServers[CODEX_FOOTER.server].args[0]))).toBe(true);
-    const recommended = codexRecommendations('/Users/ada/Agents/Scout', {}, [])
-      .filter(({ path }) => path[1] === 'status_line_provider')
-      .map(({ path, value }) => [path[2], value]);
-    expect(Object.fromEntries(recommended)).toEqual(CODEX_FOOTER);
     expect(claude.mcpServers[AGENT_SLUG].args).toEqual(['${CLAUDE_PLUGIN_ROOT}/src/server.ts']);
     expect(claude.hooks).toBe('./hooks/claude.json');
     expect(existsSync(resolve(ROOT, '.mcp.json'))).toBe(false);
