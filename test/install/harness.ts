@@ -206,7 +206,7 @@ export const machine = (): Machine => {
     made_,
     'claude',
     `case "$1" in
-  --version) echo "\${STUB_CLAUDE:-2.1.326} (Claude Code)" ;;
+  --version) echo "\${STUB_CLAUDE:-2.1.357} (Claude Code)" ;;
   plugin) [ "$2" = list ] && cat "$STUB_PLUGINS" ;;
 esac
 exit 0`

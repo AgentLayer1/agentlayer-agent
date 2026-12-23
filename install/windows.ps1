@@ -20,7 +20,7 @@ param(
 )
 
 $Script:MinBun = '1.4.4'
-$Script:MinClaude = '2.1.314'
+$Script:MinClaude = '2.1.354'
 $Script:NamePattern = '^[A-Za-z0-9][A-Za-z0-9 -]*$'
 $Script:Plugin = 'agentlayer'
 $Script:DevMarketplace = 'agentlayer-dev'

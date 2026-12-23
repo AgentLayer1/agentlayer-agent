@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The guide's settings and its command line. Loaded by ../lib.sh.
 AL_MIN_BUN=1.4.4
-AL_MIN_CLAUDE=2.1.314
+AL_MIN_CLAUDE=2.1.354
 AL_MIN_CMUX=0.65.2
 # The workstations the guide can set up, by the names the plugin's registry gives them.
 AL_WORKSTATIONS=cmux

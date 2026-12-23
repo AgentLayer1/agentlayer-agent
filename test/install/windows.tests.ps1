@@ -131,7 +131,7 @@ function Assert-NotContains([string]$Text, [string]$Part) { if ($Text.Contains($
 function Assert-Match([string]$Text, [string]$Pattern) { if ($Text -notmatch $Pattern) { throw "expected the output to match: $Pattern`n$Text" } }
 function Assert-Equal($Actual, $Expected) { if ($Actual -ne $Expected) { throw "expected $Expected, got $Actual" } }
 
-$all = @{ git = '2.47.1'; node = '24.11.1'; bun = '1.4.4'; claude = '2.1.326'; pdftoppm = '24.08.0'; jq = '1.7.1'; uv = '0.12.0'; gh = '2.60.0'; code = '1.95.0' }
+$all = @{ git = '2.47.1'; node = '24.11.1'; bun = '1.4.4'; claude = '2.1.357'; pdftoppm = '24.08.0'; jq = '1.7.1'; uv = '0.12.0'; gh = '2.60.0'; code = '1.95.0' }
 
 function New-SetUpMachine {
   $machine = New-Machine
@@ -176,7 +176,7 @@ Test-Case 'a Claude Code below the floor shows both versions and the update comm
   $tools = $all.Clone()
   $tools.claude = '2.1.300'
   $run = Invoke-Scenario $machine $tools '$List = $true'
-  Assert-Contains $run.Out '2.1.300 is older than 2.1.314'
+  Assert-Contains $run.Out '2.1.300 is older than 2.1.354'
   Assert-Contains $run.Out 'claude update'
 }
 
