@@ -32,12 +32,14 @@ Then read `<HOME>/knowledge/memory/index.md` end to end for narrative context. T
 
 Run `mcp__plugin_agentlayer_agent__task_scan` if you want resolver insight (auto-unblock candidates, priority bumps from low-priority blockers under high-priority tasks).
 
-Finally, the north star: `<HOME>/roadmap.html` is the strategic frame the whole portfolio ladders up to. Only its `ROADMAP` data object matters, not the markup or the renderers below it:
+Finally, the north star: `<HOME>/roadmap.html` is the strategic frame the whole portfolio ladders up to. Only its `roadmap-data` JSON block matters, not the markup or the renderers around it:
 
 ```
-Bash: grep -n "const ROADMAP" <HOME>/roadmap.html
-Read <HOME>/roadmap.html with { offset: <that line> }   # to EOF — a truncated object is not a frame
+Bash: grep -nE 'id="roadmap-data"|</script>' <HOME>/roadmap.html
+Read <HOME>/roadmap.html from the roadmap-data line to the first </script> after it   # all of it — a truncated block is not a frame
 ```
+
+A page with no such block predates it: say so in the wrap and offer `/agentlayer:roadmap`.
 
 Lanes, horizons, and milestone statuses tell you which work is *on the path* and which is a detour. Use it as the tie-breaker whenever two tasks look equally urgent: the one serving a lane with a near finish line wins. A project with no milestone on any lane is a signal too — either it's off the path (fine, say so) or the roadmap is stale. No `roadmap.html` at HOME root? Note it once in the wrap and offer `/agentlayer:roadmap` — don't build one mid-flywheel.
 
@@ -59,14 +61,14 @@ Walk the open and active tasks from `task_query` project by project. Only when y
 mcp__plugin_agentlayer_agent__task_get with { id: "<id>" }
 ```
 
-A project keeping its own roadmap has it at `projects/<slug>/roadmap.html` (same convention as the HOME-root north star, one level down). Read its `ROADMAP` object the same way before deciding what to advance — it's the project-level plan the task board implements, and it usually names the next milestone more clearly than any single task does.
+A project keeping its own roadmap has it at `projects/<slug>/roadmap.html` (same convention as the HOME-root north star, one level down). Read its `roadmap-data` block the same way before deciding what to advance — it's the project-level plan the task board implements, and it usually names the next milestone more clearly than any single task does.
 
 First set aside the **stalled** tasks: open or active, with a `due` date (an empty one never counts) before the date of the newest flywheel report's `created`, and `updated` before it too. The last run already saw each one overdue, and nothing has touched it since. Take `due` and `updated` from `task_query` (`status: "open"`, then `"active"`), never from `TASKS.md`, whose date-based sections are only as fresh as its last render. With no earlier flywheel report, nothing is stalled yet.
 
 A stalled task is the operator's decision, not more narration. List it under **Stalled, decide** in the report (id, title, days overdue) instead of repeating it in its project's line. Never thread or update it just to say it hasn't moved: every thread entry and update sets `updated` to today, which hides the stall from the next run.
 
 Decide for each of the rest:
-- **Advance** — make concrete progress (write code, draft a doc, send a message, run a query).
+- **Advance** — make concrete progress (write code, draft a doc or a message, run a query). Sending anything asks first.
 - **Update** — log new info via `mcp__plugin_agentlayer_agent__task_thread`, change status/priority/due if reality shifted.
 - **Close** — if done, `mcp__plugin_agentlayer_agent__task_close`. Don't leave finished work as "active".
 - **Defer** — set status to `blocked` with a real blocker note, or change priority to P3 and move on.
@@ -83,7 +85,7 @@ This runs on every pass, even when nothing else moved. Find candidates with `gre
 
 ### 5. Reconcile the roadmaps you read
 
-A roadmap is only worth reading if it tracks reality. When this session moved something a roadmap claims, flip that item's `status` (`done` / `progress` / `planned`) with a targeted `Edit` on the `ROADMAP` object — nothing else. `done` needs evidence from this session (a closed task, a merged commit, the operator's word); when in doubt, leave it.
+A roadmap is only worth reading if it tracks reality. When this session moved something a roadmap claims, flip that item's `status` (`done` / `progress` / `planned`) with a targeted `Edit` on the `roadmap-data` block — nothing else. `done` needs evidence from this session (a closed task, a merged commit, the operator's word); when in doubt, leave it.
 
 Everything else is out of scope here: structural changes (a new lane or milestone, a moved horizon, re-cut periods) and drift an edit can't absorb (a lane gone quietly stale, a finish line that's no longer plausible) go in the wrap for the operator, with `/agentlayer:roadmap` offered. Never regenerate the file.
 
