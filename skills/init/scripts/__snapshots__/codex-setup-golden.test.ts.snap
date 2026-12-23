@@ -30,7 +30,7 @@ enabled = false
 
 [mcp_servers.agentlayer]
 command = "bun"
-args = ["<ROOT>/src/server.ts"]
+args = ["--config=<ROOT>/bunfig.toml", "--no-env-file", "<ROOT>/src/server.ts"]
 tool_timeout_sec = 600
 startup_timeout_sec = 30
 default_tools_approval_mode = "approve"
@@ -104,7 +104,7 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
         "hooks": [
           {
             "type": "command",
-            "command": "bun \\"<ROOT>/src/cli.ts\\" session-capture --mode=turn-end --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "command": "bun \\"--config=<ROOT>/bunfig.toml\\" --no-env-file \\"<ROOT>/src/cli.ts\\" session-capture --mode=turn-end --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
             "timeout": 30,
             "async": true
           }
@@ -117,7 +117,7 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
         "hooks": [
           {
             "type": "command",
-            "command": "bun \\"<ROOT>/src/cli.ts\\" session-start --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "command": "bun \\"--config=<ROOT>/bunfig.toml\\" --no-env-file \\"<ROOT>/src/cli.ts\\" session-start --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
             "timeout": 15,
             "additionalContextLimit": 32000
           }
@@ -130,7 +130,7 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
         "hooks": [
           {
             "type": "command",
-            "command": "bun \\"<ROOT>/src/cli.ts\\" session-capture --mode=session-end --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "command": "bun \\"--config=<ROOT>/bunfig.toml\\" --no-env-file \\"<ROOT>/src/cli.ts\\" session-capture --mode=session-end --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
             "timeout": 3
           }
         ]
@@ -142,7 +142,7 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
         "hooks": [
           {
             "type": "command",
-            "command": "bun \\"<ROOT>/src/cli.ts\\" session-capture --mode=pre-compact --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "command": "bun \\"--config=<ROOT>/bunfig.toml\\" --no-env-file \\"<ROOT>/src/cli.ts\\" session-capture --mode=pre-compact --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
             "timeout": 30
           }
         ]
@@ -154,7 +154,7 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
         "hooks": [
           {
             "type": "command",
-            "command": "bun \\"<ROOT>/src/cli.ts\\" guard --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "command": "bun \\"--config=<ROOT>/bunfig.toml\\" --no-env-file \\"<ROOT>/src/cli.ts\\" guard --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
             "timeout": 5
           }
         ]
@@ -183,7 +183,7 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
         "hooks": [
           {
             "type": "command",
-            "command": "bun \\"<ROOT>/src/cli.ts\\" session-capture --mode=turn-end --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "command": "bun \\"--config=<ROOT>/bunfig.toml\\" --no-env-file \\"<ROOT>/src/cli.ts\\" session-capture --mode=turn-end --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
             "timeout": 30,
             "async": true
           }
@@ -196,7 +196,7 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
         "hooks": [
           {
             "type": "command",
-            "command": "bun \\"<ROOT>/src/cli.ts\\" session-start --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "command": "bun \\"--config=<ROOT>/bunfig.toml\\" --no-env-file \\"<ROOT>/src/cli.ts\\" session-start --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
             "timeout": 15,
             "additionalContextLimit": 32000
           }
@@ -209,7 +209,7 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
         "hooks": [
           {
             "type": "command",
-            "command": "bun \\"<ROOT>/src/cli.ts\\" session-capture --mode=session-end --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "command": "bun \\"--config=<ROOT>/bunfig.toml\\" --no-env-file \\"<ROOT>/src/cli.ts\\" session-capture --mode=session-end --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
             "timeout": 3
           }
         ]
@@ -221,7 +221,7 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
         "hooks": [
           {
             "type": "command",
-            "command": "bun \\"<ROOT>/src/cli.ts\\" session-capture --mode=pre-compact --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "command": "bun \\"--config=<ROOT>/bunfig.toml\\" --no-env-file \\"<ROOT>/src/cli.ts\\" session-capture --mode=pre-compact --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
             "timeout": 30
           }
         ]
@@ -233,7 +233,7 @@ set = { AGENT_CODE_PATH = "<SCRATCH>/code", AGENT_HOME = "<SCRATCH>/Scout" }
         "hooks": [
           {
             "type": "command",
-            "command": "bun \\"<ROOT>/src/cli.ts\\" guard --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
+            "command": "bun \\"--config=<ROOT>/bunfig.toml\\" --no-env-file \\"<ROOT>/src/cli.ts\\" guard --hook-protocol=codex --home=\\"<SCRATCH>/Scout\\"",
             "timeout": 5
           }
         ]

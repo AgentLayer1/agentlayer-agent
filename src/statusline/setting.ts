@@ -8,6 +8,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { SkillCommand } from '../hosts/contract';
+import { bunFlags } from '../shared/naming';
 import { existingTarget } from '../shared/paths';
 
 export interface StatusLineSetting {
@@ -24,10 +25,11 @@ const quote = (value: string): string => {
 };
 
 /** Forward slashes on every platform: Git Bash on Windows eats the backslashes in a settings command. */
-export const statusLineSetting = (cliPath: string): StatusLineSetting => ({
-  type: 'command',
-  command: `bun ${quote(cliPath.replaceAll('\\', '/'))} statusline`
-});
+export const statusLineSetting = (cliPath: string): StatusLineSetting => {
+  const cli = cliPath.replaceAll('\\', '/');
+  const [config, noEnv] = bunFlags(cli.replace(/\/src\/cli\.ts$/, ''));
+  return { type: 'command', command: `bun ${quote(config)} ${noEnv} ${quote(cli)} statusline` };
+};
 
 /** Antigravity's `title` entry: the same verb, printing the conversation's title for the terminal tab. */
 export const titleSetting = (cliPath: string): StatusLineSetting => {
@@ -35,9 +37,11 @@ export const titleSetting = (cliPath: string): StatusLineSetting => {
   return { ...statusLine, command: `${statusLine.command} --title` };
 };
 
-/** The path a command of ours points at, when it is ours (`bun "<root>/src/cli.ts" statusline`). */
+/** The path a command of ours points at, when it is ours (`bun "<root>/src/cli.ts" statusline`), with bun's flags or, before 1.6.2, none. */
 export const commandCliPath = (command: string): string | undefined =>
-  /^bun "?(.+?[\\/]src[\\/]cli\.ts)"? statusline(?:\s|$)/.exec(command.trim())?.[1];
+  /^bun (?:"?--config=.+?bunfig\.toml"? --no-env-file )?"?(.+?[\\/]src[\\/]cli\.ts)"? statusline(?:\s|$)/.exec(
+    command.trim()
+  )?.[1];
 
 /** Symlink-free, so a checkout reached through a link never reads as a different plugin. */
 const canonical = (path: string): string => existingTarget(resolve(path));

@@ -1,6 +1,7 @@
 import { FOLDERS } from '@/config';
 import { readProposalLedger, updateProposals, type Proposal } from '@/proposals/ledger';
 import { addProposals, LIMITS, type ProposalInput } from '@/proposals/rules';
+import { bunFlags } from '@/shared/naming';
 import { truncate } from '@/status/format';
 import { resolve } from 'node:path';
 import { z } from 'zod';
@@ -102,7 +103,9 @@ export const pickTidy = (proposals: readonly Proposal[], audit: () => unknown): 
  * The home's brain audit, as the self-review skill reads it; null when it can't run.
  */
 const readAudit = (): unknown => {
-  const run = Bun.spawnSync([process.execPath, AUDIT_SCRIPT, '--home', FOLDERS.HOME], { timeout: 30_000 });
+  const run = Bun.spawnSync([process.execPath, ...bunFlags(), AUDIT_SCRIPT, '--home', FOLDERS.HOME], {
+    timeout: 30_000
+  });
   if (run.exitCode !== 0) {
     return null;
   }

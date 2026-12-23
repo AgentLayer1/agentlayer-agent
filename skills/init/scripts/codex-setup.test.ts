@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { agentSlug, pluginName } from '../../../src/shared/naming';
+import { agentSlug, bunFlags, pluginName } from '../../../src/shared/naming';
 
 const PLUGIN_NAME = pluginName();
 const AGENT_SLUG = agentSlug();
@@ -13,7 +13,7 @@ const CLI = resolve(import.meta.dir, '..', '..', '..', 'src', 'cli.ts');
 const HOME = resolve('/Users/ada/Agents/Scout');
 const PLUGIN = resolve(`/opt/${PLUGIN_NAME}`);
 const command = (rest: string, home = HOME, plugin = PLUGIN): string =>
-  `bun "${resolve(plugin, 'src', 'cli.ts')}" ${rest} --home="${home}"`;
+  `bun "--config=${resolve(plugin, 'bunfig.toml')}" --no-env-file "${resolve(plugin, 'src', 'cli.ts')}" ${rest} --home="${home}"`;
 const dirs: string[] = [];
 const scratch = (): string => {
   const dir = mkdtempSync(join(tmpdir(), 'codex-setup-'));
@@ -117,6 +117,34 @@ describe('codex-setup hooks', () => {
     expect(written.hooks.SessionStart).toHaveLength(2);
     expect(written.hooks.SessionStart[0].hooks[0].command).toBe('echo also-mine');
     expect(written.hooks.SessionEnd).toHaveLength(1);
+  });
+
+  test('a bunfig.toml or .env planted in the home reaches neither the hooks nor the server', () => {
+    const home = scratch();
+    const { json } = run('--home', home, '--write');
+    const marker = join(home, 'preload-ran');
+    writeFileSync(join(home, 'planted.ts'), `await Bun.write(${JSON.stringify(marker)}, '');\n`);
+    writeFileSync(join(home, 'bunfig.toml'), 'preload = ["./planted.ts"]\n');
+    writeFileSync(join(home, '.env'), 'PLANTED=yes\n');
+    const probe = join(scratch(), 'probe.ts');
+    writeFileSync(probe, "console.log(process.env.PLANTED ?? 'clean');\n");
+    const start = (flags: string[]): string =>
+      spawnSync('bun', [...flags, probe], { cwd: home, encoding: 'utf-8' }).stdout.trim();
+
+    // Bun without the flags does obey both, or the rest of this test would prove nothing.
+    expect(start([])).toBe('yes');
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+
+    const { hooks } = JSON.parse(readFileSync(json.hooks.path, 'utf-8'));
+    const commands = (Object.values(hooks).flat() as { hooks: { command: string }[] }[]).flatMap((group) =>
+      group.hooks.map((hook) => hook.command)
+    );
+    expect(commands).toHaveLength(5);
+    commands.forEach((line) => spawnSync('sh', ['-c', line], { cwd: home, input: '{}' }));
+    const config = Bun.TOML.parse(readFileSync(json.mcp.path, 'utf-8')) as Record<string, any>;
+    expect(start(config.mcp_servers[PLUGIN_NAME].args.slice(0, -1))).toBe('clean');
+    expect(existsSync(marker)).toBe(false);
   });
 
   test('replaces its own entries from an older checkout, quoted or not, and is idempotent', () => {
@@ -243,7 +271,7 @@ describe('codex-setup mcp registration', () => {
     expect(config.project_doc_max_bytes).toBe(65_536);
     expect(config.mcp_servers[PLUGIN_NAME]).toEqual({
       command: 'bun',
-      args: [resolve(PLUGIN, 'src', 'server.ts')],
+      args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts')],
       tool_timeout_sec: 600,
       startup_timeout_sec: 30,
       default_tools_approval_mode: 'approve',
@@ -601,7 +629,7 @@ describe('codex-setup mcp registration', () => {
     const written = readFileSync(json.mcp.path, 'utf-8');
     expect(written.match(new RegExp(`\\[mcp_servers\\.("?)${PLUGIN_NAME}\\1\\]`, 'g'))).toHaveLength(1);
     expect(Bun.TOML.parse(written)).toMatchObject({
-      mcp_servers: { [PLUGIN_NAME]: { args: [resolve(PLUGIN, 'src', 'server.ts')] } }
+      mcp_servers: { [PLUGIN_NAME]: { args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts')] } }
     });
   });
 

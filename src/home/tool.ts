@@ -14,6 +14,7 @@ import { historyStatus, restorePointer, setupHistory } from '@/home/history';
 import { SERVES_FROM_ROOTS } from '@/home/roots';
 import type { StatusLineChoice } from '@/hosts/contract';
 import { host } from '@/hosts/registry';
+import { bunFlags } from '@/shared/naming';
 import { resolvedPath } from '@/shared/paths';
 import { runGroup } from '@/shared/process-group';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
@@ -129,7 +130,7 @@ const statusLineMessage = (choice: StatusLineChoice | undefined): string =>
 const runCodexSetup = async (): Promise<SetupResult> => {
   const script = resolve(FOLDERS.ROOT, 'skills', 'init', 'scripts', 'codex-setup.ts');
   const proc = await runGroup(
-    [process.execPath, script, '--home', FOLDERS.HOME, '--plugin-root', FOLDERS.ROOT, '--write'],
+    [process.execPath, ...bunFlags(), script, '--home', FOLDERS.HOME, '--plugin-root', FOLDERS.ROOT, '--write'],
     {
       cwd: FOLDERS.HOME,
       // No cancel: the generator writes several files, and stopped halfway it would leave them out of step.

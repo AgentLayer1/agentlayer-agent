@@ -109,7 +109,7 @@ export const codexHost = {
     guard: { level: 'yes' },
     rules: {
       level: 'partial',
-      note: "the home's allowed network domains need Codex's experimental network proxy; until then the rules file is the only outbound gate. Codex's sandbox can't refuse one file either, so a bunfig.toml the agent writes in the home is read when the plugin's hooks next start"
+      note: "the home's allowed network domains need Codex's experimental network proxy; until then the rules file is the only outbound gate"
     },
     tools: {
       level: 'partial',

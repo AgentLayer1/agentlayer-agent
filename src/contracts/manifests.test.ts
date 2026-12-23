@@ -59,6 +59,10 @@ describe('plugin manifests', () => {
     expect(claude.engines).toEqual({ 'claude-code': `>=${floor}` });
   });
 
+  test('the plugin’s bunfig holds test settings only, since every guarded start reads it', () => {
+    expect(Object.keys(Bun.TOML.parse(readFileSync(resolve(ROOT, 'bunfig.toml'), 'utf-8')))).toEqual(['test']);
+  });
+
   test('every hook runs the one CLI file', () => {
     const groups: { hooks: { command: string }[] }[][] = Object.values(read('hooks/claude.json').hooks);
     const commands = groups.flat().flatMap((group) => group.hooks.map((hook) => hook.command));

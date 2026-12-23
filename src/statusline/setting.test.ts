@@ -26,10 +26,10 @@ describe('statusLineSetting', () => {
   test('runs the given script with bun, double-quoted, forward slashes only', () => {
     expect(statusLineSetting(CLI)).toEqual({
       type: 'command',
-      command: 'bun "/opt/plugin/src/cli.ts" statusline'
+      command: 'bun "--config=/opt/plugin/bunfig.toml" --no-env-file "/opt/plugin/src/cli.ts" statusline'
     });
     expect(statusLineSetting('C:\\Users\\ada\\plugin\\src\\cli.ts').command).toBe(
-      'bun "C:/Users/ada/plugin/src/cli.ts" statusline'
+      'bun "--config=C:/Users/ada/plugin/bunfig.toml" --no-env-file "C:/Users/ada/plugin/src/cli.ts" statusline'
     );
   });
 
@@ -39,7 +39,8 @@ describe('statusLineSetting', () => {
 });
 
 describe('commandCliPath', () => {
-  test('reads our own command back, quoted or not, and ignores anything else', () => {
+  test('reads our own command back, with or without the flags, quoted or not, and ignores anything else', () => {
+    expect(commandCliPath(statusLineSetting('/opt/my plugin/src/cli.ts').command)).toBe('/opt/my plugin/src/cli.ts');
     expect(commandCliPath('bun "/opt/plugin/src/cli.ts" statusline')).toBe('/opt/plugin/src/cli.ts');
     expect(commandCliPath('bun /opt/plugin/src/cli.ts statusline --setting')).toBe('/opt/plugin/src/cli.ts');
     expect(commandCliPath('bun "/opt/scout/bin/scout" statusline')).toBeUndefined();

@@ -47,7 +47,7 @@ import {
   ownsCodexAgentFile
 } from '../../../src/hosts/adapters/codex/host';
 import { workRootsOf } from '../../../src/home/work-roots';
-import { CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
+import { bunFlags, CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
 import { valueAt } from '../../../src/shared/json-block';
 import { readTextIfExists } from '../../../src/shared/text';
 import { CODEX_EFFORT, CODEX_MODEL } from './codex-model';
@@ -125,8 +125,9 @@ const {
 } = readHomeServers(homeDir, settings, pluginName);
 
 // ── Hooks ────────────────────────────────────────────────────────────────────
+const [bunConfig, bunNoEnv] = bunFlags(pluginRoot);
 const command = (rest: string): string =>
-  `bun ${quote(resolve(pluginRoot, CLI_FILE))} ${rest} --home=${quote(homeDir)}`;
+  `bun ${quote(bunConfig)} ${bunNoEnv} ${quote(resolve(pluginRoot, CLI_FILE))} ${rest} --home=${quote(homeDir)}`;
 const entry = (commandLine: string, timeout: number, extra: Partial<HookItem> = {}, matcher = ''): HookGroup => ({
   matcher,
   hooks: [{ type: 'command', command: commandLine, timeout, ...extra }]
@@ -376,7 +377,7 @@ const SERVER_DEFAULTS = { tool_timeout_sec: 600, startup_timeout_sec: 30, defaul
 const agentTables = [
   `[mcp_servers.${pluginName}]`,
   'command = "bun"',
-  `args = [${tomlString(resolve(pluginRoot, 'src', 'server.ts'))}]`,
+  `args = [${[bunConfig, bunNoEnv, resolve(pluginRoot, 'src', 'server.ts')].map(tomlString).join(', ')}]`,
   ...Object.entries(SERVER_DEFAULTS)
     .filter(([key]) => valueAt(existingTables, 'mcp_servers', pluginName, key) === undefined)
     .map(([key, value]) => tomlScalar(key, value)),

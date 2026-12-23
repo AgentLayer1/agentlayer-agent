@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import { AGENT_SLUG, liveStateDirOf } from '@/config';
 import { readLive } from '@/live/live';
 import { pluginName } from '@/shared/naming';
+import { statusLineSetting } from '@/statusline/setting';
 
 const CLI = resolve(import.meta.dir, '..', 'cli.ts');
 const dirs: string[] = [];
@@ -133,6 +134,6 @@ describe(`${AGENT_SLUG} statusline`, () => {
 
   test('--setting prints the settings entry that runs this very script', () => {
     const proc = run('', scratch(), '--setting');
-    expect(JSON.parse(proc.stdout)).toEqual({ statusLine: { type: 'command', command: `bun "${CLI}" statusline`, refreshInterval: 30 } });
+    expect(JSON.parse(proc.stdout)).toEqual({ statusLine: { ...statusLineSetting(CLI), refreshInterval: 30 } });
   });
 });

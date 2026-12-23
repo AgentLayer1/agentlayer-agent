@@ -56,6 +56,15 @@ export const CLI_FILE = join('src', 'cli.ts');
 
 export const CLI_PATH = resolve(PLUGIN_SOURCE_ROOT, CLI_FILE);
 
+/**
+ * Bun's flags for a start in a folder the agent can write. Bun obeys a `bunfig.toml` there, preloads included, and loads
+ * its `.env` files, outside the sandbox; these name the plugin's own bunfig, which holds test settings only, and load none.
+ */
+export const bunFlags = (pluginRoot = PLUGIN_SOURCE_ROOT): [config: string, noEnv: string] => [
+  `--config=${join(pluginRoot, 'bunfig.toml')}`,
+  '--no-env-file'
+];
+
 /** The command that runs this plugin's CLI from anywhere: nothing puts it on a PATH. */
 export const CLI_COMMAND = `bun "${CLI_PATH}"`;
 
