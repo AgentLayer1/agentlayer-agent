@@ -6,23 +6,13 @@ Authenticates via the shared Google OAuth client — the same one Search Console
 
 Enable the "PageSpeed Insights API" in the same GCP project where the OAuth client was created. No separate API key is needed.
 
-## Commands
+## Tools
 
-Each command is an MCP tool (`page_speed_psi`, `page_speed_audit`) returning JSON; the examples below show its arguments in CLI form.
+- `page_speed_psi` takes `url` and an optional `strategy`: `mobile` (the default, matching Google's mobile-first ranking) or `desktop`. It returns the high-signal slice only: the performance score plus the six Core Web Vitals / performance metrics.
+- `page_speed_audit` takes `url`, runs both strategies in parallel and returns `{ mobile, desktop }`, each side the same slice. Use it to compare devices.
 
-### `psi <url> [--strategy=mobile|desktop]`
+The slice:
 
-One strategy, returns the high-signal slice only — performance score plus the six Core Web Vitals / performance metrics. Defaults to `mobile` (matches Google's mobile-first ranking).
-
-```bash
-# Mobile run (default)
-mcp__plugin_agentlayer_agent__page_speed_psi https://example.com/topic-keyword-b/
-
-# Desktop
-mcp__plugin_agentlayer_agent__page_speed_psi https://example.com/topic-keyword-b/ --strategy=desktop
-```
-
-Return shape:
 ```json
 {
   "url": "...",
@@ -40,36 +30,10 @@ Return shape:
 }
 ```
 
-### `audit <url>`
-
-Runs mobile + desktop in parallel, returns both in one payload. Use this when you need to compare devices (e.g., diagnosing NN's desktop ranking gap).
-
-```bash
-mcp__plugin_agentlayer_agent__page_speed_audit https://example.com/topic-keyword-b/
-```
-
-Return shape: `{ "mobile": {...}, "desktop": {...} }` — each side is the same slice as `psi`.
-
 ## Common patterns
 
-**Baseline the top priority pages (parallel, bash style)**:
-```bash
-for url in /topic-keyword-b/ /topic-keyword-c/ /topic-keyword-d/; do
-  mcp__plugin_agentlayer_agent__page_speed_audit "https://example.com$url" > "audit-$(basename $url).json" &
-done
-wait
-```
-
-**Mobile-vs-desktop gap (single-liner)**:
-```bash
-mcp__plugin_agentlayer_agent__page_speed_audit https://example.com/topic-keyword-c/ \
-  | jq '{mobile_score: .mobile.performance_score, desktop_score: .desktop.performance_score, gap: (.mobile.performance_score - .desktop.performance_score)}'
-```
-
-**LCP breakdown across multiple pages**:
-```bash
-mcp__plugin_agentlayer_agent__page_speed_psi <url> --strategy=desktop | jq '{url, lcp_ms: .metrics.lcp_ms, cls: .metrics.cls, inp_ms: .metrics.inp_ms}'
-```
+- **Baseline several pages:** one `page_speed_audit` call per page, in parallel.
+- **Device gap:** compare `performance_score` on the two sides of one `page_speed_audit`.
 
 ## Interpreting the numbers
 
@@ -85,9 +49,9 @@ Google uses Core Web Vitals (LCP, CLS, INP) as direct ranking signals. A page wi
 
 ## When to use vs not
 
-- ✅ "Why is this page ranking lower on desktop than mobile?" → `audit` to see the gap.
-- ✅ "Did my perf fix land?" → rerun `psi` after the change, compare to the pre-change baseline.
-- ✅ "Baseline the top 10 pages" → loop `audit` and save to the audits folder.
+- ✅ "Why is this page ranking lower on desktop than mobile?" → `page_speed_audit` to see the gap.
+- ✅ "Did my perf fix land?" → rerun `page_speed_psi` after the change, compare to the pre-change baseline.
+- ✅ "Baseline the top 10 pages" → `page_speed_audit` on each, saved to the audits folder.
 - ❌ "Run a full Lighthouse report with screenshots" — this plugin returns only the numeric slice. For a full audit use a browser tool.
 - ❌ "Monitor performance continuously" — PSI is a point-in-time sample, not a monitor. Pair with CrUX if real-field data is needed.
 

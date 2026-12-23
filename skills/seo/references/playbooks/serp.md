@@ -10,35 +10,20 @@ Each call consumes one search from the SerpAPI plan. Use it when the question ge
 
 Google CAPTCHAs headless browsers on `google.com/search?q=...`. Playwright will reliably fail there. SerpAPI is the correct tool for SERP capture.
 
-## Commands
+## Tool
 
-### `search <query> [flags]`
+`serpapi_search` runs one SERP query, for example `{ query: "reed diffuser", num: 20, gl: "gb", device: "mobile" }`.
 
-Runs one SERP query. Flags are positional-flexible — both `--flag=value` and `--flag value` work. Everything that isn't a recognised flag is joined (space-separated) as the query, so quoting is optional.
-
-| Flag | Default | Purpose |
+| Argument | Default | Purpose |
 |---|---|---|
-| `--engine=<name>` | `google` | Other engines: `google_images`, `google_news`, `google_shopping`, `bing`, etc. |
-| `--gl=<country>` | `us` | Country code for geographic targeting |
-| `--hl=<lang>` | `en` | UI language |
-| `--num=<n>` | 10 | Number of organic results (up to 100) |
-| `--device=<d>` | `desktop` | `desktop` \| `mobile` \| `tablet` — mobile SERPs often differ (different carousels, AI overview presence) |
-| `--location=<city>` | — | Physical location string (e.g. `"Austin, Texas"`) for localised results |
-| `--google-domain=<d>` | `google.com` | TLD variant (`google.co.uk` for the UK, etc.) |
-
-```bash
-# Top 10 organic + SERP features for a query
-mcp__plugin_agentlayer_agent__serpapi_search non toxic air freshener
-
-# Mobile SERP (different AI overview behaviour than desktop)
-mcp__plugin_agentlayer_agent__serpapi_search non toxic air freshener --device=mobile
-
-# 20 results, localised to the UK
-mcp__plugin_agentlayer_agent__serpapi_search reed diffuser --num=20 --gl=gb --hl=en
-
-# People Also Ask mining for a content outline
-mcp__plugin_agentlayer_agent__serpapi_search washing soda uses --num=5 | jq '.related_questions[] | .question'
-```
+| `query` | required | The search, as typed into Google |
+| `engine` | `google` | Other engines: `google_images`, `google_news`, `google_shopping`, `bing`, etc. |
+| `gl` | `us` | Country code for geographic targeting |
+| `hl` | `en` | UI language |
+| `num` | 10 | Number of organic results (up to 100) |
+| `device` | `desktop` | `desktop` \| `mobile` \| `tablet` — mobile SERPs often differ (different carousels, AI overview presence) |
+| `location` | — | Physical location string (e.g. `"Austin, Texas"`) for localised results |
+| `googleDomain` | `google.com` | TLD variant (`google.co.uk` for the UK, etc.) |
 
 ## Return shape (trimmed)
 
@@ -73,41 +58,17 @@ The plugin trims SerpAPI's raw response to the fields that matter for SEO work (
 
 ## Common patterns
 
-**Diagnose why our page's CTR is low** — compare what's ranking above us:
-```bash
-mcp__plugin_agentlayer_agent__serpapi_search non toxic air freshener \
-  | jq '{features: .serp_features, ai: .ai_overview, top5: [.organic_results[:5] | .[] | {pos:.position, link, title}]}'
-```
-
-**Find the commercial vs. informational split** — count product/shopping vs. blog/editorial results:
-```bash
-mcp__plugin_agentlayer_agent__serpapi_search reed diffuser \
-  | jq '.organic_results | map(.displayed_link)'
-```
-
-**Mine People Also Ask for content outlining**:
-```bash
-mcp__plugin_agentlayer_agent__serpapi_search how to make laundry soap \
-  | jq '.related_questions[] | .question'
-```
-
-**Desktop vs. mobile SERP delta** (two calls, ~$0.01 × 2 depending on plan):
-```bash
-mcp__plugin_agentlayer_agent__serpapi_search non toxic air freshener --device=desktop > /tmp/d.json
-mcp__plugin_agentlayer_agent__serpapi_search non toxic air freshener --device=mobile  > /tmp/m.json
-jq -n --slurpfile d /tmp/d.json --slurpfile m /tmp/m.json \
-  '{desktop_features: $d[0].serp_features, mobile_features: $m[0].serp_features,
-    desktop_top5: [$d[0].organic_results[:5] | .[] | .displayed_link],
-    mobile_top5:  [$m[0].organic_results[:5] | .[] | .displayed_link]}'
-```
-
-**AI Overview impact check** — if `ai_overview.present` is `true` and we're not a reference, that's a zero-click risk to prioritise.
+- **Why our page's CTR is low:** read `serp_features`, `ai_overview` and the top five `organic_results` for what ranks above us.
+- **Commercial or informational:** compare shops with editorial sites in `organic_results`.
+- **Content outline:** mine `related_questions` (People Also Ask).
+- **Desktop against mobile:** two calls that differ only in `device`, each billed; compare `serp_features` and the top five.
+- **AI Overview impact:** if `ai_overview.present` is `true` and we're not a reference, that's a zero-click risk to prioritise.
 
 ## When to use vs not
 
-- ✅ "Who's ranking for this query?" → `search`, inspect `organic_results`.
-- ✅ "Is Google showing an AI overview / shopping carousel / PAA?" → `search`, inspect `serp_features`.
-- ✅ "What does the mobile SERP look like vs. desktop?" → two calls with `--device`.
+- ✅ "Who's ranking for this query?" → `organic_results`.
+- ✅ "Is Google showing an AI overview / shopping carousel / PAA?" → `serp_features`.
+- ✅ "What does the mobile SERP look like vs. desktop?" → two calls, one per `device`.
 - ✅ "What do users search for next?" → `related_searches`.
 - ✅ "What questions should a piece of content answer?" → `related_questions` (PAA).
 - ❌ "What's our traffic / CTR / indexing status?" — that's GSC, not SERP.

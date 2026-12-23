@@ -5,9 +5,7 @@ description: Query WordPress content via the public WP REST API — posts, pages
 
 # WordPress REST API
 
-Plain HTTP, no auth, no plugin. Every WordPress site exposes the REST API at `/wp-json/wp/v2/` for published content. This skill documents the endpoints the agent actually uses.
-
-> **Not a dispatch plugin.** Call the WP REST API with `curl` directly. There is no `bun run dispatch wordpress-rest` — that command will fail.
+Plain HTTP, no auth, no plugin. Every WordPress site exposes the REST API at `/wp-json/wp/v2/` for published content; call it with `curl`. This skill documents the endpoints the agent actually uses.
 
 ## Target site
 
@@ -15,6 +13,7 @@ Set `$WP` to the same URL configured under `GSC_SITE_URL` (so `wordpress-rest` a
 
 ```bash
 WP="${GSC_SITE_URL:-https://example.com}"
+case "$WP" in sc-domain:*) WP="https://${WP#sc-domain:}" ;; esac   # a domain property has no URL of its own
 WP="${WP%/}"   # strip trailing slash if present
 ```
 
@@ -57,7 +56,7 @@ curl -s "$WP/wp-json/wp/v2/categories?per_page=100&_fields=id,slug,name,count"
 # Posts in a specific category
 curl -s "$WP/wp-json/wp/v2/posts?categories=<id>&per_page=100&_fields=id,slug,title,modified"
 
-# NN's Shop Cleaning Categories custom taxonomy
+# A custom taxonomy (example: shop_cleaning_category)
 curl -s "$WP/wp-json/wp/v2/shop_cleaning_category?per_page=100&_fields=id,slug,name,count"
 ```
 
@@ -67,10 +66,8 @@ curl -s "$WP/wp-json/wp/v2/shop_cleaning_category?per_page=100&_fields=id,slug,n
 # Posts modified in last 30 days
 curl -s "$WP/wp-json/wp/v2/posts?modified_after=2026-03-20T00:00:00&per_page=100&_fields=id,slug,modified"
 
-# Posts NOT modified in 180+ days (stale content)
-# WP REST doesn't have modified_before, so fetch all then filter client-side
-curl -s "$WP/wp-json/wp/v2/posts?per_page=100&_fields=id,slug,modified" \
-  | jq 'map(select(.modified < "2025-10-19")) | sort_by(.modified)'
+# Posts NOT modified in 180+ days (stale content), oldest first; set the date to 180 days ago
+curl -s "$WP/wp-json/wp/v2/posts?modified_before=2025-10-19T00:00:00&orderby=modified&order=asc&per_page=100&_fields=id,slug,modified"
 
 # Search post body
 curl -s "$WP/wp-json/wp/v2/posts?search=washing+soda&per_page=20&_fields=id,slug,title"
@@ -105,11 +102,10 @@ Core WP REST does NOT expose The SEO Framework's title/meta overrides. The `titl
 
 **Always scrape the rendered page for SEO meta truth**:
 
-```bash
-# Via the browser screenshot tool
-path=$(mcp__plugin_agentlayer_agent__browser_screenshot "https://example.com/topic-keyword-b/" /tmp/fc.png)
+Use the `browser_screenshot` tool on the page's URL, or `curl` for quick tag extraction:
 
-# Or curl for quick tag extraction (static HTML only — WP renders this fine)
+```bash
+# Static HTML only — WP renders this fine
 curl -s https://example.com/topic-keyword-b/ \
   | grep -oE '<title>[^<]+</title>|<meta name="description" content="[^"]+"|<meta property="og:[^"]+" content="[^"]+"'
 ```
@@ -137,7 +133,7 @@ curl -s "$WP/wp-json/wp/v2/posts?per_page=100&_fields=id,slug,featured_media" \
   | jq 'map(select(.featured_media == 0)) | .[] | {id, slug}'
 ```
 
-**Kitchen-room products (for nn-014 progress tracking)**:
+**Custom post type items in one taxonomy term**:
 ```bash
 # First find the Kitchen taxonomy term ID, then filter products
 kitchen_id=$(curl -s "$WP/wp-json/wp/v2/shop_cleaning_category?slug=kitchen&_fields=id" | jq -r '.[0].id')
@@ -155,5 +151,5 @@ curl -s "$WP/wp-json/wp/v2/custom_product?shop_cleaning_category=$kitchen_id&per
 - ✅ Shop progress tracking (product counts, brand pages live)
 - ✅ Content freshness audits (`modified` dates)
 - ❌ Reading SEO title/meta — use Playwright scrape instead
-- ❌ Writing anything — the agent is strictly read-only on NN
+- ❌ Writing anything — this skill is read-only
 - ❌ User/author data — requires auth; not needed for current workflows

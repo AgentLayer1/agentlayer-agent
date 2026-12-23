@@ -14,7 +14,7 @@ If `GSC_SITE_URL` isn't set, stop and tell the user to run `/agentlayer:configur
 
 ## Step 1 — Load context
 
-- Resolve `$SITE` = value of `GSC_SITE_URL` (e.g., `https://example.com/`)
+- Resolve `$SITE` = value of `GSC_SITE_URL` (e.g., `https://example.com/`); a domain property (`sc-domain:example.com`) becomes `https://example.com`
 - Compute `$SITE_SLUG` = domain without protocol, lowercase, `-` for dots (e.g., `example-com`)
 - Look for a matching project: scan `<HOME>/projects/*/README.md` for any that references `$SITE` or contains `$SITE_SLUG` in the directory name. If found, set `$PROJECT_DIR = <HOME>/projects/<matched-slug>/` and read its `README.md` plus any `PRIORITY-PAGES.md` / `priority-pages.md` for context (vision, focus pages).
 - If `$PROJECT_DIR/audits/` exists, read the **three most recent** audit files (excluding any `TEMPLATE.md`) — used for trend comparison vs last audit.
@@ -63,7 +63,7 @@ If no matching project exists, the audit still runs — output just lands in `<H
 Fire these rules on every top-30 page:
 
 - **Rule 1** — `impressions > 1000` AND `ctr < 1%` AND top query for that page NOT present in `<title>`
-- **Rule 2** — top-10 ranking page where `gsc_inspect` verdict ≠ `"URL is on Google"` OR slug missing from sitemap (check `$SITE/sitemap_index.xml` or `$SITE/sitemap.xml`)
+- **Rule 2** — top-10 ranking page where `gsc_inspect`'s `indexStatusResult.verdict` ≠ `PASS` OR slug missing from sitemap (check `$SITE/sitemap_index.xml` or `$SITE/sitemap.xml`)
 - **Rule 3** — meta description missing OR > 160 chars OR duplicate across pages (compare across all top-30)
 - **Rule 4** — `impressions > 1000` AND `modified` date > 180 days ago (skip if `NOT_WORDPRESS`)
 
