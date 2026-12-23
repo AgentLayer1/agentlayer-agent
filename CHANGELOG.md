@@ -52,6 +52,67 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.6.2] - 2026-12-23
+
+A mock skill, the agent's status line in Codex, and a tighter start: the hooks and the tool server no
+longer obey a `bunfig.toml` or `.env` file left in the home.
+
+### Added
+- The mock skill draws a screen as one clickable HTML page, to agree on before it's built. Every
+  state opens from its own link, build notes sit on the pieces they describe, and a new round edits
+  the same file. Mocks live in `reports/mocks/`, a report category of their own.
+- Codex shows the agent's status line (0.178.0 or later). Codex ignores that choice in a home's
+  config, so init and upgrade have Codex save it in your own, which shows the line in every Codex
+  session on the machine. A choice you already made stays, `/statusline` changes it, and `footprint`
+  lists it for removal.
+
+### Changed
+- In a Codex home, `.claude/`, `.mcp.json` and `bunfig.toml` are read-only to the agent, since the
+  tool server and Codex read them outside the sandbox. The agent changes the first two through
+  `wiring_write`, and Codex asks you before every call. A code repo's own copies stay writable.
+- Antigravity's status line is one row, as in Codex, and both leave out a cost of zero.
+- `github_review_draft` returns the summary it saved as `summaryToPaste`, since GitHub's review box
+  can open without it. A reply to a review's main comment, which GitHub can't hold as a draft, is
+  offered as a comment on your own PR and posted only on your yes.
+- The SEO audit ends on the last day Search Console has data for, compares the weeks around a jump
+  or drop that 28-day totals hide, and skips the title check on a page whose top query has fewer than
+  3 clicks.
+- The flywheel asks before it sends anything.
+- The morning brief lists only the signals that clear its gate, usually none to two.
+- The comment pass on a small diff runs in the session, with no subagent.
+- SOUL asks for a line of progress on a long run, and for parallel work only when it saves real time.
+- The manual is 28,988 bytes, down from 28,993, with the mock skill and its folder added.
+
+### Fixed
+- Under Claude Code and Codex, the hooks and the tool server start in the home, where Bun obeyed any
+  `bunfig.toml` or `.env` file it found, so one the agent wrote there could run code outside the
+  sandbox. They, the mods' commands, the status line and the home scripts the server starts now name
+  the plugin's own `bunfig.toml` and load no `.env` file. Your keys in `.state/secrets/.env` load as
+  before.
+- explainroo runs without the `.npmrc` or packages of the video's folder, for the same reason.
+- The SEO audit's indexing check compared Google's verdict to a label the API never returns, so it
+  flagged every page. A domain property (`sc-domain:`) now works in the audit and the WordPress skill.
+- The SEO and WordPress skills described their tools as shell commands from an old CLI; they now name
+  the real arguments and results.
+- The flywheel looked for roadmap data under a name `roadmap.html` no longer uses, so it missed it.
+- The compile skill says what its prompt really holds, and sends lasting facts about you to
+  `knowledge/user/`, with `USER.md` changed only when its headline does.
+
+### Upgrade
+- `settings: mandatory` — add `Skill(agentlayer:mock)` to `permissions.allow`.
+- `template/AGENTS.md: mandatory` — Memory Routing: the reporting skills' row names the mock skill
+  and `reports/mocks/`.
+- `template/CLAUDE.md: mandatory` — Claude Code Context Loading: a rule with no `paths` globs loads
+  in every session.
+- `template/SOUL.md: optional` — Core Truths: "Do the thing" asks for a line of progress on a long
+  run, and "Many arms, one brain" for parallel work only when it saves real time.
+- `manual: optional` — Codex only: the upgrade rewrites `.codex/`, so run `/hooks` in your next Codex
+  session and trust the changed entries; until then Codex runs none of them. Then restart your open
+  Codex sessions. The agent's status line needs Codex 0.178.0 or later.
+- `manual: optional` — Antigravity only: paste the `statusLine` and `title` entries from the note the
+  upgrade writes to `.state/updates/antigravity-user-config.md` into
+  `~/.gemini/antigravity-cli/settings.json`, over the ones there.
+
 ## [1.6.1] - 2026-12-22
 
 ### Changed
