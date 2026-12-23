@@ -5,11 +5,11 @@
  * session, keeps the workspace's `.codex/` read-only. `home_history` writes the home's
  * `settings.local.json` grants itself so the merge is deterministic; the `history` skill owns
  * the conversation. The Codex generator lives at `skills/init/scripts/codex-setup.ts`, and init
- * and upgrade delegate to `codex_setup` for that reason. `wiring_write` is Antigravity's way to
- * write the home's wiring, which its file tools and sandbox refuse.
+ * and upgrade delegate to `codex_setup` for that reason. `wiring_write` is how Antigravity and Codex
+ * write the home's wiring, which their file tools and sandbox refuse.
  */
 import { FOLDERS, PLUGIN_VERSION, TIMEZONE, isInitialized } from '@/config';
-import { WIRING, WIRING_WRITE, wiringTarget } from '@/hooks/policy';
+import { WIRING, WIRING_WRITE, WIRING_WRITE_FLAG, wiringTarget } from '@/hooks/policy';
 import { historyStatus, restorePointer, setupHistory } from '@/home/history';
 import { SERVES_FROM_ROOTS } from '@/home/roots';
 import type { StatusLineChoice } from '@/hosts/contract';
@@ -247,14 +247,14 @@ export const tools: ToolDef[] = [
     },
     handler: async ({ refreshPluginCopy }): Promise<SetupResult> => setupAndRefresh(refreshPluginCopy === true)
   }),
-  // Only Antigravity's server learns its home from roots; Claude Code and Codex write the wiring with their own file
-  // tools, which ask first, so offering it there would only be a way around that prompt.
-  ...(SERVES_FROM_ROOTS
+  // Only where the host asks before every call: Antigravity, whose server alone learns its home from roots, and a Codex
+  // home whose registration carries the prompt. Claude Code's own file tools ask, so there it would be a way around that.
+  ...(SERVES_FROM_ROOTS || process.argv.includes(WIRING_WRITE_FLAG)
     ? [
         defineTool({
           name: WIRING_WRITE,
           description:
-            "Write one file of this home's wiring (anything under .claude/, .codex/ or .agents/, or .mcp.json) with its whole new content. Antigravity's file tools and sandbox refuse those files, so init, upgrade and the pack walks write them through this tool, and Antigravity asks the operator before every call. Read the file first and pass all of it, changed; a .json file must parse. Refuses any other path.",
+            "Write one file of this home's wiring (anything under .claude/, .codex/ or .agents/, or .mcp.json) with its whole new content. The host's file tools and sandbox refuse those files, so init, upgrade and the pack walks write them through this tool, and the host asks the operator before every call. Read the file first and pass all of it, changed; a .json file must parse. Refuses any other path.",
           inputSchema: {
             path: z.string().min(1).describe('The file, relative to the home, e.g. .claude/settings.json'),
             content: z.string().describe("The file's whole new content")

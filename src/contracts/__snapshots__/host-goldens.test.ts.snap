@@ -164,7 +164,7 @@ exports[`session start, per host and home state Codex, initialized home 1`] = `
 - \`/agentlayer:<name> or Skill(agentlayer:<name>)\` → \`$<name>\`, the same skill run the way this host runs one
 - \`WebSearch\` → this host's web search, or the agent's \`web_search\` tool
 - \`WebFetch\` → this host's page fetch, or \`curl\`
-- \`Write (wiring)\` → a write with this host's own file tools
+- \`Write (wiring)\` → the agent's \`wiring_write\` tool, else this host's own file tools
 
 <!-- file: SOUL.md -->
 # Soul
@@ -228,7 +228,7 @@ exports[`session start, per host and home state Codex, pre-init home 1`] = `
 - \`/agentlayer:<name> or Skill(agentlayer:<name>)\` → \`$<name>\`, the same skill run the way this host runs one
 - \`WebSearch\` → this host's web search, or the agent's \`web_search\` tool
 - \`WebFetch\` → this host's page fetch, or \`curl\`
-- \`Write (wiring)\` → a write with this host's own file tools
+- \`Write (wiring)\` → the agent's \`wiring_write\` tool, else this host's own file tools
 
 The agentlayer plugin is loaded, but \`$init\` hasn't been run yet — the Agent home directory and identity files don't exist.
 
@@ -266,7 +266,7 @@ exports[`session start, per host and home state Codex, stranded home 1`] = `
 - \`/agentlayer:<name> or Skill(agentlayer:<name>)\` → \`$<name>\`, the same skill run the way this host runs one
 - \`WebSearch\` → this host's web search, or the agent's \`web_search\` tool
 - \`WebFetch\` → this host's page fetch, or \`curl\`
-- \`Write (wiring)\` → a write with this host's own file tools
+- \`Write (wiring)\` → the agent's \`wiring_write\` tool, else this host's own file tools
 
 The agentlayer plugin is loaded and \`<HOME>\` looks like an agent home (it has a SOUL.md), but no \`.state/version.json\` records \`agentlayer\`, which is how this agent recognises its own home. Until that's resolved the agent's data is unreachable: sessions won't be captured and its tools will refuse to run.
 

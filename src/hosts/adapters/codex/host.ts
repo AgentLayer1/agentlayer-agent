@@ -201,7 +201,7 @@ export const codexHost = {
       skill: '`$<name>`, the same skill run the way this host runs one',
       webSearch: "this host's web search, or the agent's `web_search` tool",
       webFetch: "this host's page fetch, or `curl`",
-      wiringWrite: "a write with this host's own file tools"
+      wiringWrite: "the agent's `wiring_write` tool, else this host's own file tools"
     }
   }
 } satisfies HostAdapter;

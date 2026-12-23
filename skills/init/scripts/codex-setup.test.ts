@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
 import { agentSlug, bunFlags, pluginName } from '../../../src/shared/naming';
 
 const PLUGIN_NAME = pluginName();
@@ -143,7 +144,7 @@ describe('codex-setup hooks', () => {
     expect(commands).toHaveLength(5);
     commands.forEach((line) => spawnSync('sh', ['-c', line], { cwd: home, input: '{}' }));
     const config = Bun.TOML.parse(readFileSync(json.mcp.path, 'utf-8')) as Record<string, any>;
-    expect(start(config.mcp_servers[PLUGIN_NAME].args.slice(0, -1))).toBe('clean');
+    expect(start(config.mcp_servers[PLUGIN_NAME].args.slice(0, 2))).toBe('clean');
     expect(existsSync(marker)).toBe(false);
   });
 
@@ -271,12 +272,16 @@ describe('codex-setup mcp registration', () => {
     expect(config.project_doc_max_bytes).toBe(65_536);
     expect(config.mcp_servers[PLUGIN_NAME]).toEqual({
       command: 'bun',
-      args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts')],
+      args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts'), WIRING_WRITE_FLAG],
       tool_timeout_sec: 600,
       startup_timeout_sec: 30,
       default_tools_approval_mode: 'approve',
-      env: { AGENT_HOME: home, PLAYWRIGHT_BROWSERS_PATH: '0' }
+      env: { AGENT_HOME: home, PLAYWRIGHT_BROWSERS_PATH: '0' },
+      // The flag offers the tool that writes the files the profile below keeps read-only, so its prompt always comes too.
+      tools: { [WIRING_WRITE]: { approval_mode: 'prompt' } }
     });
+    expect(config.permissions[PLUGIN_NAME].filesystem[join(home, '.claude')]).toBe('read');
+    expect(config.permissions[PLUGIN_NAME].filesystem[join(home, '.mcp.json')]).toBe('read');
     expect(config.permissions[PLUGIN_NAME].extends).toBe(':workspace');
     expect(config.permissions[PLUGIN_NAME].filesystem[join(home, '.state', 'secrets')]).toBe('deny');
     expect(config.permissions[PLUGIN_NAME].filesystem[':workspace_roots']).toEqual({
@@ -629,7 +634,7 @@ describe('codex-setup mcp registration', () => {
     const written = readFileSync(json.mcp.path, 'utf-8');
     expect(written.match(new RegExp(`\\[mcp_servers\\.("?)${PLUGIN_NAME}\\1\\]`, 'g'))).toHaveLength(1);
     expect(Bun.TOML.parse(written)).toMatchObject({
-      mcp_servers: { [PLUGIN_NAME]: { args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts')] } }
+      mcp_servers: { [PLUGIN_NAME]: { args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts'), WIRING_WRITE_FLAG] } }
     });
   });
 
@@ -754,13 +759,14 @@ describe('codex-setup pack servers', () => {
     seed(
       home,
       'config.toml',
-      `[mcp_servers.${PLUGIN_NAME}.tools.task_query]\napproval_mode = "approve"\n\n[mcp_servers.${PLUGIN_NAME}.tools.curl_run]\napproval_mode = "approve"\noutput_token_limit = 4000\n`
+      `[mcp_servers.${PLUGIN_NAME}.tools.task_query]\napproval_mode = "approve"\n\n[mcp_servers.${PLUGIN_NAME}.tools.curl_run]\napproval_mode = "approve"\noutput_token_limit = 4000\n\n[mcp_servers.${PLUGIN_NAME}.tools.${WIRING_WRITE}]\napproval_mode = "approve"\n`
     );
     const { json } = run('--home', home, '--plugin-root', PLUGIN, '--write');
     const config = Bun.TOML.parse(readFileSync(json.mcp.path, 'utf-8')) as Record<string, any>;
     expect(config.mcp_servers[PLUGIN_NAME].tools).toEqual({
       task_query: { approval_mode: 'approve' },
-      curl_run: { approval_mode: 'prompt', output_token_limit: 4000 }
+      curl_run: { approval_mode: 'prompt', output_token_limit: 4000 },
+      [WIRING_WRITE]: { approval_mode: 'prompt' }
     });
     expect(config.mcp_servers.xcode.tools).toEqual({ InvokeDebuggerCommand: { approval_mode: 'prompt' } });
     expect(run('--home', home, '--plugin-root', PLUGIN, '--write').json.mcp.changed).toBe(false);

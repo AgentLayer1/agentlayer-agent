@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -11,6 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { WIRING_WRITE_FLAG } from '@/hooks/policy';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
 
 /** Its own throwaway home, pinned before the tool resolves paths, so nothing lands in a real checkout. */
@@ -68,9 +70,18 @@ describe('wiring_write', () => {
     expect(readFileSync(resolve(HOME, '.claude', 'settings.json'), 'utf-8')).toBe('{"permissions":{}}\n');
   });
 
-  test('is not offered by a server that does not learn its home from roots, as under Claude Code and Codex', async () => {
-    const { tools } = await import('@/home/tool');
-    expect(tools.map((tool) => tool.name)).toContain('codex_setup');
-    expect(tools.map((tool) => tool.name)).not.toContain('wiring_write');
+  test('is offered only where the host asks first: Antigravity, and a Codex home whose registration says so', () => {
+    const probe = resolve(OUTSIDE, 'tools.ts');
+    const source = resolve(import.meta.dir, 'tool.ts');
+    writeFileSync(
+      probe,
+      `const { tools } = await import(${JSON.stringify(source)});\nconsole.log(tools.map((tool) => tool.name).join());\n`
+    );
+    const offered = (...args: string[]): string[] =>
+      spawnSync(process.execPath, [probe, ...args], { encoding: 'utf-8' }).stdout.trim().split(',');
+    expect(offered()).toContain('codex_setup');
+    expect(offered()).not.toContain('wiring_write');
+    expect(offered(WIRING_WRITE_FLAG)).toContain('wiring_write');
+    expect(offered('--home-from-roots')).toContain('wiring_write');
   });
 });

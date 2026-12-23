@@ -30,7 +30,7 @@ enabled = false
 
 [mcp_servers.agentlayer]
 command = "bun"
-args = ["--config=<ROOT>/bunfig.toml", "--no-env-file", "<ROOT>/src/server.ts"]
+args = ["--config=<ROOT>/bunfig.toml", "--no-env-file", "<ROOT>/src/server.ts", "--offer-wiring-write"]
 tool_timeout_sec = 600
 startup_timeout_sec = 30
 default_tools_approval_mode = "approve"
@@ -40,6 +40,9 @@ AGENT_HOME = "<SCRATCH>/Scout"
 PLAYWRIGHT_BROWSERS_PATH = "0"
 
 [mcp_servers.agentlayer.tools.curl_run]
+approval_mode = "prompt"
+
+[mcp_servers.agentlayer.tools.wiring_write]
 approval_mode = "prompt"
 
 [mcp_servers.xcode]
@@ -62,6 +65,8 @@ extends = ":workspace"
 
 [permissions.agentlayer.filesystem]
 "<SCRATCH>/Scout/.state/secrets" = "deny"
+"<SCRATCH>/Scout/.claude" = "read"
+"<SCRATCH>/Scout/.mcp.json" = "read"
 "/**/.state/secrets/**" = "deny"
 "<SCRATCH>/user/.ssh/id_*" = "deny"
 

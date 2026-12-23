@@ -37,6 +37,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { homedir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { readMergedSettings } from '../../../src/home/settings-scope';
+import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
 import {
   CODEX_HOOK_COMMAND,
   codexAgentFile,
@@ -307,13 +308,16 @@ const keptEntries = (path: string[], own: string[]): string[] =>
 
 /**
  * A server's per-tool tables: the operator's own kept (Codex writes `approve` there for "Always allow"),
- * and every tool `permissions.ask` names set to prompt, since Claude Code's ask beats its allow too.
+ * and every tool `permissions.ask` or `alwaysAsked` names set to prompt, since Claude Code's ask beats its allow too.
  */
-const toolTables = (server: string, rulePrefix: string): string[] => {
-  const asked = settingList('ask')
-    .filter((rule) => rule.startsWith(rulePrefix))
-    .map((rule) => rule.slice(rulePrefix.length))
-    .filter((tool) => /^[A-Za-z0-9_-]+$/.test(tool));
+const toolTables = (server: string, rulePrefix: string, alwaysAsked: string[] = []): string[] => {
+  const asked = [
+    ...settingList('ask')
+      .filter((rule) => rule.startsWith(rulePrefix))
+      .map((rule) => rule.slice(rulePrefix.length))
+      .filter((tool) => /^[A-Za-z0-9_-]+$/.test(tool)),
+    ...alwaysAsked
+  ];
   const existing = valueAt(existingTables, 'mcp_servers', server, 'tools');
   const own = isRecord(existing) ? existing : {};
   return [...new Set([...Object.keys(own), ...asked])].flatMap((tool) => {
@@ -377,7 +381,7 @@ const SERVER_DEFAULTS = { tool_timeout_sec: 600, startup_timeout_sec: 30, defaul
 const agentTables = [
   `[mcp_servers.${pluginName}]`,
   'command = "bun"',
-  `args = [${[bunConfig, bunNoEnv, resolve(pluginRoot, 'src', 'server.ts')].map(tomlString).join(', ')}]`,
+  `args = [${[bunConfig, bunNoEnv, resolve(pluginRoot, 'src', 'server.ts'), WIRING_WRITE_FLAG].map(tomlString).join(', ')}]`,
   ...Object.entries(SERVER_DEFAULTS)
     .filter(([key]) => valueAt(existingTables, 'mcp_servers', pluginName, key) === undefined)
     .map(([key, value]) => tomlScalar(key, value)),
@@ -388,7 +392,7 @@ const agentTables = [
   'PLAYWRIGHT_BROWSERS_PATH = "0"',
   ...keptEntries(['mcp_servers', pluginName, 'env'], ['AGENT_HOME', 'PLAYWRIGHT_BROWSERS_PATH']),
   '',
-  ...toolTables(pluginName, `mcp__plugin_${pluginName}_${claudeServer}__`),
+  ...toolTables(pluginName, `mcp__plugin_${pluginName}_${claudeServer}__`, [WIRING_WRITE]),
   ...serverTables,
   // The posture: write the home and its repos, commit in them, reach the network, never read the
   // secrets store. An approved escalation does not lift a profile (verified on 0.153), so every
@@ -399,6 +403,9 @@ const agentTables = [
   '',
   `[permissions.${pluginName}.filesystem]`,
   `${tomlString(resolve(homeDir, RUNTIME_DIR, 'secrets'))} = "deny"`,
+  // The tool server takes its environment and this file its servers from these, both outside the sandbox. Codex guards
+  // .codex and .agents itself, and only the home's are named, so a repo's own .claude stays writable.
+  ...['.claude', '.mcp.json'].map((name) => `${tomlString(resolve(homeDir, name))} = "read"`),
   ...absoluteDenies.map((glob) => `${tomlString(glob)} = "deny"`),
   '',
   `[permissions.${pluginName}.filesystem.":workspace_roots"]`,

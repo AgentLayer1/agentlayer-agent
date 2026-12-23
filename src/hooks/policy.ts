@@ -37,6 +37,8 @@ const MCP_FILE = '.mcp.json';
 export const WIRING = ['.agents', '.claude', '.codex', MCP_FILE];
 /** The agent's own tool that writes the wiring: asked about before every call, whatever the home allows; a deny still refuses it. */
 export const WIRING_WRITE = 'wiring_write';
+/** Codex's registration passes this beside its own prompt for that tool, so a home wired before either never offers it unasked. */
+export const WIRING_WRITE_FLAG = '--offer-wiring-write';
 const FROM_CLAUDE = 'Claude Code asks before this';
 const WRAPPERS = new Set(['command', 'env', 'exec', 'nice', 'nohup', 'sudo', 'time', 'timeout', 'xargs']);
 /** A wrapper's own flags, assignments and numbers (`env A=1`, `nice -n 5`, `timeout 10`) come before the command it runs. */
