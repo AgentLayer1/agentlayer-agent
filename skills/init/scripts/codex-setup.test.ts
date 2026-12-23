@@ -280,8 +280,11 @@ describe('codex-setup mcp registration', () => {
       // The flag offers the tool that writes the files the profile below keeps read-only, so its prompt always comes too.
       tools: { [WIRING_WRITE]: { approval_mode: 'prompt' } }
     });
-    expect(config.permissions[PLUGIN_NAME].filesystem[join(home, '.claude')]).toBe('read');
-    expect(config.permissions[PLUGIN_NAME].filesystem[join(home, '.mcp.json')]).toBe('read');
+    expect(config.permissions[PLUGIN_NAME].filesystem).toMatchObject({
+      [join(home, '.claude')]: 'read',
+      [join(home, '.mcp.json')]: 'read',
+      [join(home, 'bunfig.toml')]: 'read'
+    });
     expect(config.permissions[PLUGIN_NAME].extends).toBe(':workspace');
     expect(config.permissions[PLUGIN_NAME].filesystem[join(home, '.state', 'secrets')]).toBe('deny');
     expect(config.permissions[PLUGIN_NAME].filesystem[':workspace_roots']).toEqual({

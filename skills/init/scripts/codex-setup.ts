@@ -403,9 +403,9 @@ const agentTables = [
   '',
   `[permissions.${pluginName}.filesystem]`,
   `${tomlString(resolve(homeDir, RUNTIME_DIR, 'secrets'))} = "deny"`,
-  // The tool server takes its environment and this file its servers from these, both outside the sandbox. Codex guards
-  // .codex and .agents itself, and only the home's are named, so a repo's own .claude stays writable.
-  ...['.claude', '.mcp.json'].map((name) => `${tomlString(resolve(homeDir, name))} = "read"`),
+  // Read outside the sandbox: the tool server's environment, this file's servers, and what a bun command typed in the
+  // home preloads. Codex guards .codex and .agents itself, and a repo's own copies of these stay writable.
+  ...['.claude', '.mcp.json', 'bunfig.toml'].map((name) => `${tomlString(resolve(homeDir, name))} = "read"`),
   ...absoluteDenies.map((glob) => `${tomlString(glob)} = "deny"`),
   '',
   `[permissions.${pluginName}.filesystem.":workspace_roots"]`,

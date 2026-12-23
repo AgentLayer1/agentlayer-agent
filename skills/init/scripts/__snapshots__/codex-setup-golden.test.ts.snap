@@ -67,6 +67,7 @@ extends = ":workspace"
 "<SCRATCH>/Scout/.state/secrets" = "deny"
 "<SCRATCH>/Scout/.claude" = "read"
 "<SCRATCH>/Scout/.mcp.json" = "read"
+"<SCRATCH>/Scout/bunfig.toml" = "read"
 "/**/.state/secrets/**" = "deny"
 "<SCRATCH>/user/.ssh/id_*" = "deny"
 
