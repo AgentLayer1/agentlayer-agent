@@ -1,6 +1,6 @@
 # Morning — the start-of-day brief (`/briefing morning`)
 
-A single phone-screen of orientation: what matters today, what's moved since yesterday, where the world shifted on the topics that touch your work. The previous daemon-era briefing was rich on purpose — match that depth, not a 30-line summary.
+A single phone-screen of orientation: what matters today, what's moved since yesterday, where the world shifted on the topics that touch your work. Give each section its specifics (ids, dates, the reason it matters now) rather than a summary.
 
 Target: ~400–600 words, eight sections, a ranked list of first moves, agent-emoji sign-off.
 
@@ -88,7 +88,7 @@ Substitute `<USER_TZ>` with the operator's **current** IANA timezone — the zon
 🌐 Signals
   • <emoji> [<headline>](<source-url>) (<source/date>) — <"so what" tied to your work>
   • <emoji> ...
-  (3–5 items pulled from the web_search calls. Lead each with a country / company / topic emoji. Headline is a clickable markdown link to the source.)
+  (Only items that clear the Signal gate: usually 0–2, never more than 5. Skip section if none do. Lead each with a country / company / topic emoji. Headline is a clickable markdown link to the source.)
 
 📰 News
   • <emoji> [<headline>](<source-url>) — <one-line why it touches your world>

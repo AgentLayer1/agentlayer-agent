@@ -290,7 +290,7 @@ For the worktree case, call it after Step 1 with:
 The fork name defaults to `<source>_<branch-slug>` (from `cwd`'s git branch) and the override var to
 `DATABASE_URL`. The override is isolated — the base `.env` is never touched. To tear the fork down,
 call again with `drop: true` + the same `cwd`/`repointEnv` (drops the DB and removes the override) —
-do this before `git worktree remove` so the
+do this before `remove_worktree` so the
 fork isn't orphaned. Remote connections are refused; `database_fork` only acts on a local server.
 
 **Resolving the source connection (the generic seam):** the tool needs an `AGENT_DB_<NAME>`

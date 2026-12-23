@@ -2,7 +2,7 @@
 
 Run this before any diff is presented or committed. The manual's Comments rules are the standard: none by default, keep only the why, JSDoc only on consumer-facing APIs, no tombstones. This pass enforces them with fresh eyes, because whoever wrote a comment always thinks it earns its place.
 
-**How.** Spawn one general-purpose subagent with the prompt below and the scope: the files you touched, or the working-tree diff against the base branch. On a host without subagents, run the prompt yourself as a separate pass after the edit, reading only the diff. Then:
+**How.** The scope is the files you touched, or the working-tree diff against the base branch. When the diff adds or changes only a handful of comments, or the host has no subagents, run the prompt below yourself as a separate pass after the edit, reading only the diff. For more, give the prompt and the scope to one general-purpose subagent. Then:
 
 - Apply the accepted deletions. Restore one only when it matches a keep clause exactly.
 - Turn each reshape flag (a surprise in our own code) into the smallest in-scope fix: a rename, an extracted function, or a stronger type. If it's out of scope, report it as open.
