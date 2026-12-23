@@ -34,18 +34,12 @@ A run that never releases it leaves the lock to go stale after an hour without p
 2. Call `mcp__plugin_agentlayer_agent__compile_next`:
    - If `done: true`, you're finished. Stop.
    - Otherwise, item is `{ itemId, kind, fileName, prompt, meta }`. `kind` is `session` | `feedback` | `inbox`.
-3. **Read the `prompt` field carefully.** It contains:
-   - The AGENTS.md operating manual (how to organise the wiki)
-   - The current `USER.md` (who the user is)
-   - The current knowledge/index.md
-   - Every existing wiki article (markdown-fenced for grounding)
-   - The raw source content (session log, feedback log, or spec)
-   - Paths to write to
+3. Read the `prompt` field. It holds the raw source (or the path to read it from), the task and the paths to write to. It does not hold the manual, `USER.md`, the wiki index or any article: the first three are already in your context, and you `Read` each article before updating it.
 4. Perform the work the prompt instructs — using Read to inspect existing articles, Write/Edit to update them. Common outputs:
    - New entries in `<HOME>/knowledge/memory/YYYY-MM-DD.md` (daily memory; 14-day retention)
    - Updates to `<HOME>/knowledge/memory/index.md` (active threads, recent decisions, learnings)
    - New or updated `<HOME>/knowledge/concepts/<slug>.md` (cross-cutting patterns)
-   - Updates to `<HOME>/USER.md` (durable facts about you)
+   - Updates to `<HOME>/knowledge/user/<facet>.md` (durable facts about the operator), and to `<HOME>/USER.md` only when its headline changes
 5. After all edits land, call `mcp__plugin_agentlayer_agent__compile_write` with the `itemId`. State is updated: session items advance chunk counter (or promote on last chunk); feedback marks hash; inbox items archive the source file.
 6. Goto step 2.
 
