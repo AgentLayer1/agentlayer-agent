@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing';
 import type { Engine } from 'claude-code/testing';
 
+import { cliArgv } from '../shared/cli';
 import { BAND_PROPS, HOME, PLUGIN, fakeHost, machine, run } from './fake-host';
 
 describe('commands', () => {
@@ -16,6 +17,14 @@ describe('commands', () => {
     const host = fakeHost(on);
     await run($, 'capture', 'x');
     expect(host.argv.at(-1)?.[1]?.endsWith('/src/cli.ts')).toBe(true);
+    // The flags the hooks carry too, so a bunfig.toml or .env in the session's folder is never read.
+    expect(cliArgv('/plugin', ['ping'])).toEqual([
+      'bun',
+      '--config=/plugin/bunfig.toml',
+      '--no-env-file',
+      '/plugin/src/cli.ts',
+      'ping'
+    ]);
   });
 
   test('/lesson routes to the feedback log', async ($, on) => {

@@ -4,8 +4,14 @@ const LOG_LINE = /^\d{4}-\d{2}-\d{2}T/;
 
 export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-/** The plugin's CLI is `src/cli.ts`, the file its hooks run. */
-export const cliArgv = (pluginRoot: string, args: readonly string[]): string[] => ['bun', `${pluginRoot}/src/cli.ts`, ...args];
+/** The plugin's CLI is `src/cli.ts`, run as its hooks run it: without the bunfig.toml or .env of the folder it starts in. */
+export const cliArgv = (pluginRoot: string, args: readonly string[]): string[] => [
+  'bun',
+  `--config=${pluginRoot}/bunfig.toml`,
+  '--no-env-file',
+  `${pluginRoot}/src/cli.ts`,
+  ...args
+];
 
 /**
  * The CLI's first stderr line that isn't a timestamped log line, else a generic exit message.

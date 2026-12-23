@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { AGENT_SLUG } from '@/config';
 import { claudeHost } from '@/hosts/adapters/claude/host';
 import { CODEX_FOOTER } from '@/hosts/adapters/codex/footer';
-import { CLI_FILE, PLUGIN_SOURCE_ROOT } from '@/shared/naming';
+import { bunFlags, CLI_FILE, PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 
 const ROOT = PLUGIN_SOURCE_ROOT;
 const read = (rel: string) => JSON.parse(readFileSync(resolve(ROOT, rel), 'utf-8'));
@@ -25,7 +25,10 @@ describe('plugin manifests', () => {
     // Codex refuses every session, in any folder, when a required server can't start.
     expect(codex.mcpServers[CODEX_FOOTER.server].required).toBeUndefined();
     expect(existsSync(resolve(ROOT, codex.mcpServers[CODEX_FOOTER.server].args[0]))).toBe(true);
-    expect(claude.mcpServers[AGENT_SLUG].args).toEqual(['${CLAUDE_PLUGIN_ROOT}/src/server.ts']);
+    expect(claude.mcpServers[AGENT_SLUG].args).toEqual([
+      ...bunFlags('${CLAUDE_PLUGIN_ROOT}'),
+      '${CLAUDE_PLUGIN_ROOT}/src/server.ts'
+    ]);
     expect(claude.hooks).toBe('./hooks/claude.json');
     expect(existsSync(resolve(ROOT, '.mcp.json'))).toBe(false);
     expect(existsSync(resolve(ROOT, 'hooks', 'hooks.json'))).toBe(false);
@@ -67,7 +70,10 @@ describe('plugin manifests', () => {
     const groups: { hooks: { command: string }[] }[][] = Object.values(read('hooks/claude.json').hooks);
     const commands = groups.flat().flatMap((group) => group.hooks.map((hook) => hook.command));
     expect(commands.length).toBeGreaterThan(3);
-    commands.forEach((command) => expect(command).toStartWith(`bun "\${CLAUDE_PLUGIN_ROOT}/${CLI_FILE.replaceAll('\\', '/')}" `));
+    const [config, noEnv] = bunFlags('${CLAUDE_PLUGIN_ROOT}');
+    commands.forEach((command) =>
+      expect(command).toStartWith(`bun "${config}" ${noEnv} "\${CLAUDE_PLUGIN_ROOT}/${CLI_FILE.replaceAll('\\', '/')}" `)
+    );
   });
 
   test('the setup guides download from this release tag, so a push to main never reaches new users', () => {

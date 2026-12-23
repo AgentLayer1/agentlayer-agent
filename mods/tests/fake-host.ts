@@ -342,12 +342,14 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
     if (e.argv[0] === CMUX_BIN && (e.argv[1] === 'browser' || e.argv[1] === '--json' || e.argv[1] === 'tab-action')) {
       return fakeCmux(host, e.argv.slice(1), clock);
     }
-    host.argv.push([...e.argv]);
+    // Bun's own flags, which every CLI call carries, stay out, so a test reads the script and its arguments.
+    const argv = e.argv.filter((arg) => !arg.startsWith('--config=') && arg !== '--no-env-file');
+    host.argv.push(argv);
     host.cwd.push(e.init?.cwd);
-    if (e.argv[1]?.endsWith('/brain-audit.ts')) {
+    if (argv[1]?.endsWith('/brain-audit.ts')) {
       return ran(0, JSON.stringify({ counts: { staleTasks: host.brainStale, oldestWaiting: '2026-01-01' } }));
     }
-    const args = e.argv.slice(2).join(' ');
+    const args = argv.slice(2).join(' ');
     // A call hangs by its verb, whatever flags follow it.
     if (host.hanging.some((verb) => args === verb || args.startsWith(`${verb} `))) {
       return new Promise<never>(() => {});

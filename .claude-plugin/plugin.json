@@ -30,6 +30,8 @@
     "agent": {
       "command": "bun",
       "args": [
+        "--config=${CLAUDE_PLUGIN_ROOT}/bunfig.toml",
+        "--no-env-file",
         "${CLAUDE_PLUGIN_ROOT}/src/server.ts"
       ],
       "env": {
