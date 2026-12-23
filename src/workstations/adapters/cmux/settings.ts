@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { SUBSCRIPTION_MARKER } from '@/config';
+import { FOLDERS, isInitialized, SUBSCRIPTION_MARKER } from '@/config';
+import { backupsOf } from '@/home/backups';
 import { mergeSettings } from '@/home/settings-scope';
 import { env } from '@/shared/env';
 import { isRecord } from '@/shared/json-block';
@@ -227,7 +228,13 @@ const mergedTabBar = (yours: string[], ours: string[]): string[] =>
 // native AgentLayer sidebar, which is gone.
 const RETIRED_COMMANDS: Readonly<Record<string, readonly string[]>> = { manager: ['cmux right-sidebar set custom agentlayer && exit'] };
 
-const checkCmux = (home: string, applications: string, launcher: Launcher, hosts: readonly HostButton[]): SettingsReport => {
+const checkCmux = (
+  home: string,
+  applications: string,
+  launcher: Launcher,
+  hosts: readonly HostButton[],
+  backups: string | undefined
+): SettingsReport => {
   const path = join(home, '.config', 'cmux', 'cmux.json');
   const shipped = readText(templatePath('cmux'));
   const template = withHosts(mergeSettings(parseJson(shipped) ?? {}, { actions: { claude: { command: launcher } } }), hosts);
@@ -265,6 +272,9 @@ const checkCmux = (home: string, applications: string, launcher: Launcher, hosts
   ];
   const missing = checks.filter((check) => check.yours === undefined);
   const shown = showPath(home, path);
+  const backUp = backups
+    ? `mkdir -p ${showPath(home, backups)} && cp ${shown} ${showPath(home, backups)}/cmux-$(date +%Y%m%d-%H%M%S).json`
+    : `cp ${shown} ${shown}.bak-$(date +%Y%m%d)`;
   const editor = [applications, join(home, 'Applications')].some((folder) => existsSync(join(folder, 'CotEditor.app')));
   const found: Found =
     text === null
@@ -288,7 +298,7 @@ const checkCmux = (home: string, applications: string, launcher: Launcher, hosts
       `Back the file up, open it in ${editor ? 'CotEditor' : 'a plain-text editor such as CotEditor (TextEdit can break JSON)'}, and merge in the fragment to paste: it holds only what is missing, and its tab bar line is your buttons plus ours.`
     ],
     afterMissing: 'Then reload from a cmux tab with: cmux reload-config',
-    command: `cp ${shown} ${shown}.bak-$(date +%Y%m%d)${editor ? ` && open -a CotEditor ${shown}` : ''}`,
+    command: `${backUp}${editor ? ` && open -a CotEditor ${shown}` : ''}`,
     paste: `${JSON.stringify(
       missing.reduce<Record<string, unknown>>((merged, check) => mergeSettings(merged, check.fragment), {}),
       null,
@@ -298,15 +308,17 @@ const checkCmux = (home: string, applications: string, launcher: Launcher, hosts
 };
 
 /**
- * Read-only: compares a Mac's settings with `install/templates/`, and never writes either file.
+ * Read-only: compares a Mac's settings with `install/templates/`, and never writes either file. The command it hands
+ * over backs cmux's file up into `backups`, or beside the file when no home is known, as in the setup guide.
  */
 export const checkSettings = (
   file: SettingsFile,
   home = homedir(),
   applications = '/Applications',
   launcher: Launcher = 'claude',
-  hosts: readonly HostButton[] = []
-): SettingsReport => (file === 'ghostty' ? checkGhostty(home) : checkCmux(home, applications, launcher, hosts));
+  hosts: readonly HostButton[] = [],
+  backups?: string
+): SettingsReport => (file === 'ghostty' ? checkGhostty(home) : checkCmux(home, applications, launcher, hosts, backups));
 
 const isLauncher = (value: string | undefined): value is Launcher => LAUNCHERS.some((launcher) => launcher === value);
 
@@ -329,7 +341,8 @@ export const runSettingsCommand = (file: string | undefined, json: boolean, laun
     homedir(),
     '/Applications',
     isLauncher(launcher) ? launcher : env(SUBSCRIPTION_MARKER) ? 'agent' : 'claude',
-    hosts.filter(isHostButton)
+    hosts.filter(isHostButton),
+    isInitialized() ? backupsOf(FOLDERS.HOME) : undefined
   );
   if (json) {
     console.log(JSON.stringify(report, null, 2));

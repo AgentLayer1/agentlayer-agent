@@ -5,9 +5,9 @@
  *
  * 1. On a Mac that used the sidebar (the native sidebar's file is there, the Manager button still opens it, or the Dock
  *    config already opens another agent's page, which an earlier home's upgrade wrote), this agent gets its own control
- *    in `~/.config/cmux/dock.json`, backed up first, and the report gives the line that opens its tab.
+ *    in `~/.config/cmux/dock.json`, backed up in the home first, and the report gives the line that opens its tab.
  * 2. A Manager button still opening the native sidebar is switched to the template's, which opens the cmux Manager,
- *    after a backup of `cmux.json`.
+ *    after a backup of `cmux.json` in the home.
  * 3. When that button opens the cmux Manager and its file is missing, it is downloaded into `~/.config/cmux/sidebars/`;
  *    a failure reports the `curl` to run instead.
  * 4. The native sidebar's file, which nothing updates any more, is deleted once this agent's control is in the Dock
@@ -23,6 +23,7 @@ import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { dockConfigPath, sidebarControls } from '../../../mods/workstations/adapters/cmux/read';
+import { backupsOf, newBackup } from '../../../src/home/backups';
 import { agentDisplayName } from '../../../src/shared/agent-name';
 import { isRecord, valueAt } from '../../../src/shared/json-block';
 import { PLUGIN_SOURCE_ROOT } from '../../../src/shared/naming';
@@ -64,8 +65,6 @@ const managerUrl = (): string => {
   }
 };
 
-const stamp = (): string => new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
-
 const readJson = (path: string): Record<string, unknown> | null => {
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
@@ -103,7 +102,7 @@ const managerButton = (): Report['managerButton'] => {
   if (managerCommand() !== RETIRED_MANAGER_COMMAND) {
     return isRecord(valueAt(settings, 'actions', 'manager')) ? 'kept' : 'none';
   }
-  copyFileSync(SETTINGS, `${SETTINGS}.bak-${stamp()}`);
+  copyFileSync(SETTINGS, join(newBackup(backupsOf(HOME), 'cmux'), 'cmux.json'));
   const actions = isRecord(settings.actions) ? settings.actions : {};
   writeFileAtomic(SETTINGS, `${JSON.stringify({ ...settings, actions: { ...actions, manager: templateManager() } }, null, 2)}\n`);
   return 'switched';

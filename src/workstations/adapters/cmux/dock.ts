@@ -1,5 +1,7 @@
-import { copyFileSync, existsSync, readFileSync, renameSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { backupsOf, newBackup } from '@/home/backups';
 import { isRecord } from '@/shared/json-block';
 import { slugify } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
@@ -46,33 +48,28 @@ export const withAgentControl = (text: string | null, agent: DockAgent): Merged 
   }
 };
 
-// A backup never replaces an earlier one, however many land in one second.
-const backupPath = (path: string, now: Date): string => {
-  const base = `${path}.bak-${now.toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-')}`;
-  const free = (n: number): string => {
-    const candidate = n === 1 ? base : `${base}-${n}`;
-    return existsSync(candidate) ? free(n + 1) : candidate;
-  };
-  return free(1);
-};
+/** Copies a Dock config into the home's backups, under its own name. */
+const keepCopy = (from: string, home: string, now?: Date): void =>
+  copyFileSync(from, join(newBackup(backupsOf(home), 'cmux-dock', now), 'dock.json'));
 
 /**
- * Gives this agent its own control in the Dock config new cmux windows start from, backing the file up first as cmux
- * asks; a config that already has it, or that isn't one, is left as it is.
+ * Gives this agent its own control in the Dock config new cmux windows start from, backing the file up in its home first
+ * as cmux asks; a config that already has it, or that isn't one, is left as it is.
  */
 export const writeDockControl = (
   agent: DockAgent,
+  home: string,
   path: string = dockConfigPath(homedir()),
-  now: Date = new Date()
+  now?: Date
 ): 'written' | 'present' | 'unreadable' => {
-  restoreDockConfig(path, now);
+  restoreDockConfig(home, path, now);
   const text = existsSync(path) ? readFileSync(path, 'utf8') : null;
   const merged = withAgentControl(text, agent);
   if (merged.kind !== 'write') {
     return merged.kind;
   }
   if (text !== null) {
-    copyFileSync(path, backupPath(path, now));
+    keepCopy(path, home, now);
   }
   writeFileAtomic(path, merged.text);
   return 'written';
@@ -99,13 +96,19 @@ const reach = (): DockReach => ({ call: callCmux, wait: (ms) => Bun.sleepSync(ms
 
 /**
  * Puts back a Dock config a reload cut short left aside, so cmux is never left without one. When a config has
- * appeared in its place since, the one left aside is kept as a backup rather than lost to the next reload.
+ * appeared in its place since, the one left aside is kept in the home's backups rather than lost to the next reload.
  */
-export const restoreDockConfig = (path: string = dockConfigPath(homedir()), now: Date = new Date()): void => {
+export const restoreDockConfig = (home: string, path: string = dockConfigPath(homedir()), now?: Date): void => {
   const aside = `${path}${ASIDE}`;
-  if (existsSync(aside)) {
-    renameSync(aside, existsSync(path) ? backupPath(path, now) : path);
+  if (!existsSync(aside)) {
+    return;
   }
+  if (!existsSync(path)) {
+    renameSync(aside, path);
+    return;
+  }
+  keepCopy(aside, home, now);
+  rmSync(aside);
 };
 
 /**
@@ -116,7 +119,11 @@ export const restoreDockConfig = (path: string = dockConfigPath(homedir()), now:
  * that asked has exited (measured on 0.65.2: no change while it ran, the new tabs right after), so this returns
  * `reopening` and the next run finds the tab.
  */
-export const openInDock = (agent: DockAgent, { call, wait, path }: DockReach = reach()): 'already' | 'reopening' | 'outside' => {
+export const openInDock = (
+  agent: DockAgent,
+  home: string,
+  { call, wait, path }: DockReach = reach()
+): 'already' | 'reopening' | 'outside' => {
   // Only the whole tree lists the Dock; dockTabs keeps to the window the operator is in.
   const tree = cmuxJson(TREE, call);
   if (tree === null) {
@@ -139,8 +146,8 @@ export const openInDock = (agent: DockAgent, { call, wait, path }: DockReach = r
   try {
     showDockAgain();
   } finally {
-    // A config written meanwhile stays, and this one is kept beside it as a backup.
-    restoreDockConfig(path);
+    // A config written meanwhile stays, and this one is kept in the home's backups.
+    restoreDockConfig(home, path);
   }
   showDockAgain();
   return 'reopening';
