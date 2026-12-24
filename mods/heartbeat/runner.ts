@@ -40,7 +40,7 @@ const guard = atom({ plugin: 'agentlayer', key: 'guard' } as const, GUARD_EMPTY)
 const ROLE = { none: 'none', runner: 'runner', stoodDown: 'stood-down' } as const;
 type Role = (typeof ROLE)[keyof typeof ROLE];
 
-// The pulse restarts once its last beat is this old: one dropped period, and a minute's grace.
+// The pulse restarts once its last beat is this old: one dropped period, and a minute's grace. Past it, the machine slept.
 const STALL_MS = 2 * MINUTE_MS;
 
 interface Kept {
@@ -381,16 +381,17 @@ const afterTick = (current: RunnerTab, answer: Answer, sent: readonly Ended[]): 
 
 /**
  * One `heartbeat tick` with what this tab saw since the last: its agents, the runs they took, ends, and the folders its
- * session sees. Null when the tick failed, or answered for a runner this tab isn't.
+ * session sees; `mark` adds that the machine slept since the last pulse, or that this is the last tick before off. Null
+ * when the tick failed, or answered for a runner this tab isn't.
  */
-async function tickNow($: EngineInterface, now: number, off = false): Promise<Answer | null> {
+async function tickNow($: EngineInterface, now: number, mark: { slept?: true; off?: true } = {}): Promise<Answer | null> {
   // The agents before the ends: an agent that ends in between is sent with its end, never as gone without one.
   const listedFor = (await keptNow($)).tab.answer?.runs ?? [];
   const [agents, folders] = await Promise.all([liveAgents($, listedFor), foldersNow($)]);
   const state = (await keptNow($)).tab;
   const before = state.answer?.runs ?? [];
   const attached = before.flatMap((run) => (run.agentId ? [{ runId: run.id, agentId: run.agentId }] : []));
-  const seen = { token: state.token, agents, attached, ended: state.ends, folders, ...(off ? { off: true } : {}) };
+  const seen = { token: state.token, agents, attached, ended: state.ends, folders, ...mark };
   const dropped = (run: unknown): void => $.ui.log(`heartbeat: the tick's answer held a run that doesn't read, left out: ${JSON.stringify(run)}`, { to: 'debug' });
   const answer = await runCli($, ['heartbeat', 'tick'], JSON.stringify(seen)).then(
     (stdout) => parseAnswer(stdout, dropped),
@@ -525,15 +526,17 @@ async function tickAndReconcile($: EngineInterface): Promise<void> {
   const [root, now, { tab: state }] = await Promise.all([$.session.root(), $.clock.now(), keptNow($)]);
   const asked = tickAsked;
   tickAsked = false;
+  const slept = state.pulsedAt > 0 && now - state.pulsedAt > STALL_MS;
   const news =
     asked ||
+    slept ||
     now >= nextAt ||
     state.ends.length > 0 ||
     unacknowledged(state.answer) ||
     (await inboxWaiting($, root)) ||
     (await waitsAfterOtherTick($, root));
   if (news) {
-    await tickNow($, now);
+    await tickNow($, now, slept ? { slept } : {});
   }
   await reconcile($, state.token);
   await changeTab($, (current) => ({ ...current, pulsedAt: now }));
@@ -620,7 +623,7 @@ async function turnOff($: EngineInterface, root: string): Promise<string> {
   const agents = (state.answer?.runs ?? []).flatMap((run) => (run.agentId ? [run.agentId] : []));
   await changeTab($, (current) => ({ ...current, role: ROLE.none }));
   await changeGuard($, (current) => endedIn(current, agents));
-  const last = await tickNow($, await $.clock.now(), true);
+  const last = await tickNow($, await $.clock.now(), { off: true });
   const removed = await removeLock($);
   await setRole($, ROLE.none);
   const runs = last ? 'its runs were recorded as interrupted' : "its last tick failed, so the next tick records its runs as interrupted";

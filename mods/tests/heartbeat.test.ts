@@ -747,6 +747,26 @@ describe('the runner', () => {
     expect(host.ticks.length, 'the watchdog restarted it').toBeGreaterThan(ticks);
   });
 
+  test('a pulse long after the last one ticks at once and says the machine slept; one on time says nothing', async ($, on) => {
+    const asleep = { on: false };
+    on('clock.after', {}, (_$, e, next) => (asleep.on && e.ms >= MINUTE ? new Promise<never>(() => {}) : next(e)));
+    const { host } = await runner($, on, []);
+    const slept = (): unknown => host.ticks.at(-1)?.slept;
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(MINUTE);
+    expect(slept(), 'the control: a minute on').toBeUndefined();
+    asleep.on = true;
+    await host.clock.advance(MINUTE);
+    const ticks = host.ticks.length;
+    await host.clock.advance(4 * MINUTE);
+    expect(host.ticks.length, 'nothing ran while it slept').toBe(ticks);
+    asleep.on = false;
+    await band($);
+    await host.clock.settle();
+    await host.clock.advance(0);
+    expect([host.ticks.length > ticks, slept()]).toEqual([true, true]);
+  });
+
   test('the runner beats every minute where the engine never fires a one-minute interval', async ($, on) => {
     on('clock.every', { ms: MINUTE }, () => new Promise<never>(() => {}));
     const { host } = await runner($, on, []);

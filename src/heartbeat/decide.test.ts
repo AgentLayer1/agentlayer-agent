@@ -794,6 +794,24 @@ describe('the tick ceiling', () => {
 });
 
 describe('fixes', () => {
+  test('a Mac that keeps waking for seconds starts nothing, however close its ticks; once it stays up, the run starts', () => {
+    const naps = [0, 3, 6, 12].reduce<{ book: JobBook; starts: number }>(
+      (acc, minutes) => {
+        const tick = decide(
+          input({ agreements: [JOB], book: acc.book, seen: { ...SEEN, slept: true }, now: new Date(at(minutes)), lastTickAt: at(minutes - 3) })
+        );
+        return { book: tick.book, starts: acc.starts + tick.starts.length };
+      },
+      { book: bookWith({}, { wokeAt: at(-1) }), starts: 0 }
+    );
+    expect(naps.starts).toBe(0);
+    const up = [13, 14, 15].map((minutes) =>
+      started({ agreements: [JOB], book: naps.book, now: new Date(at(minutes)), lastTickAt: at(minutes - 1) })
+    );
+    expect(up).toEqual([[], ['my-prs'], ['my-prs']]);
+    expect(started({ agreements: [JOB], lastTickAt: at(-3) }), 'the control: the same ticks awake').toEqual(['my-prs']);
+  });
+
   test('a wake while settling is held in the slot, then runs once settling ends', () => {
     const book = bookWith({ tasks: { fingerprint: 'fp-new' } }, { wokeAt: at(-1), settleUntil: at(1) });
     const held = decide(input({ book, agreements: [TASKS], events: [eventOf('w1', 'wake')] }));
@@ -921,10 +939,11 @@ describe('fixes', () => {
     });
   });
 
-  test('a card job posts while settling and while the brain runs: it needs no model', () => {
+  test('a card job waits out settling, whose check a short wake would cut off, but not the brain: it needs no model', () => {
     const yesterday = { 'weekly-goals': { lastRunAt: at(-24 * 60) } };
     const settling = bookWith(yesterday, { wokeAt: at(-1), settleUntil: at(1) });
-    expect(effectsOf({ agreements: [CARD], book: settling }, 'card')).toHaveLength(1);
+    expect(effectsOf({ agreements: [CARD], book: settling }, 'card')).toEqual([]);
+    expect(effectsOf({ agreements: [CARD], book: { ...settling, settleUntil: at(-1) } }, 'card')).toHaveLength(1);
     const brainRunning = bookWith({ ...yesterday, [BRAIN]: { run: runOf(BRAIN) } }, { wokeAt: at(-1) });
     const seen = { ...SEEN, agents: [`agent-${BRAIN}`] };
     expect(effectsOf({ agreements: [CARD], book: brainRunning, seen }, 'card')).toHaveLength(1);
@@ -1100,6 +1119,17 @@ describe('what a waiting slot remembers', () => {
     const decision = decide(input({ agreements: [SCOUT], events: [withData('s-1', 'review.request', 'scout', { ticket: 'private' })] }));
     expect(decision.starts).toEqual([]);
     expect(decision.effects).toContainEqual({ kind: 'log', line: 'nobody wants event s-1 (review.request for scout)' });
+  });
+
+  test('a scout that sent a note changed something, though it went on after its line; one that sent none is quiet', () => {
+    const saying = (answer: string) => {
+      const book = bookWith({ scout: { run: runOf('scout', { kind: 'scout' }) } }, { wokeAt: at(-1) });
+      const seen = { ...SEEN, ended: [{ agentId: 'agent-scout', reason: 'answer', answer }] };
+      const { lastOutcome, lastLine } = jobOf(decide(input({ agreements: [SCOUT], book, seen })).book, 'scout');
+      return [lastOutcome, lastLine];
+    };
+    expect(saying('**Sent 1 note: Demo day opens.**\n\nLeft out:\n- The pricing page, unchanged')).toEqual(['changed', 'Sent 1 note: Demo day opens.']);
+    expect(saying('No note worth sending. Two were sent last week.')).toEqual(['quiet', 'No note worth sending. Two were sent last week.']);
   });
 
   test("a scout that stopped without answering is an error, whatever its last line claims", () => {

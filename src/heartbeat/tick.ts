@@ -122,6 +122,7 @@ export const parseSeen = (raw: string): Seen | null => {
       return agentId && reason !== null && answer !== null ? { agentId, reason, answer } : null;
     }),
     folders: strings(field('folders')),
+    ...(field('slept') === true ? { slept: true } : {}),
     ...(field('off') === true ? { off: true } : {})
   };
 };

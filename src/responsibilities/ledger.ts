@@ -24,7 +24,7 @@ export interface JobBook {
   readonly day: DayCounts;
   readonly jobs: Readonly<Record<string, ResponsibilityState>>;
   readonly events: readonly string[];
-  /** Until when no model work starts and no run is ended as its runner's, after a gap in the ticks; card jobs still post. */
+  /** Until when nothing starts and no run is ended as its runner's, after the machine slept or a gap in the ticks. */
   readonly settleUntil?: string;
   /** When the interval jobs last came due, while the home was in use. */
   readonly wokeAt?: string;

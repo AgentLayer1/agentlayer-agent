@@ -99,6 +99,8 @@ export interface Seen {
   readonly ended?: readonly { readonly agentId: string; readonly reason: string; readonly answer: string }[];
   /** Every folder the runner's session can see, from every settings source, whose names the web scout may not carry out. */
   readonly folders?: readonly string[];
+  /** Set when far more than a minute passed since the runner's last pulse: the machine slept in between. */
+  readonly slept?: boolean;
   /** Set on the runner's last tick before `/heartbeat off` releases it: every run it holds ends, attached or not. */
   readonly off?: boolean;
 }
@@ -198,7 +200,7 @@ interface Ctx {
   readonly byName: ReadonlyMap<string, Agreement>;
   /** The tick is the live runner's own. */
   readonly fromRunner: boolean;
-  /** The last tick was long enough ago that the machine slept or nothing ticked. */
+  /** The machine slept, by the runner's own pulse, or the last tick was so long ago that nothing ticked. */
   readonly gap: boolean;
   /** Another session in the home was active within the interval. */
   readonly around: boolean;
@@ -235,7 +237,7 @@ const ctxOf = (input: DecideInput): Ctx => {
     day: dayIn(input.now, input.timeZone),
     byName: new Map(input.agreements.map((agreement) => [agreement.name, agreement])),
     fromRunner: fromLiveRunner(input.runner, input.seen),
-    gap: input.lastTickAt === null || nowMs - ms(input.lastTickAt) > GAP_MS,
+    gap: input.seen?.slept === true || input.lastTickAt === null || nowMs - ms(input.lastTickAt) > GAP_MS,
     around: input.lastUseAt !== null && nowMs - ms(input.lastUseAt) < input.everyMinutes * MINUTE_MS
   };
 };
@@ -268,13 +270,15 @@ const closingLine = (answer: string): string =>
 const isLive = (acc: Acc, name: string): boolean =>
   jobOf(acc.book, name).run !== undefined || acc.starts.some((start) => start.job === name);
 
-// The scout reports what it sent, not a quiet/changed line; its outcome is read from that line.
+// The scout reports what it sent, not a quiet/changed line. Its outcome is read from that line, wherever it stands, since
+// it may go on to say what it left out.
 const scoutAnswer = (answer: string): string => {
-  if (/^(quiet|changed|waiting|needs-you|error)\s*:/i.test(closingLine(answer))) {
-    return answer;
+  const sent = /^[*_`\s]*(sent [1-9].*)$/im.exec(answer)?.[1];
+  if (sent) {
+    return `changed: ${sent}`;
   }
   const line = closingLine(answer) || 'done';
-  return `${/^sent [1-9]/i.test(line) ? 'changed' : 'quiet'}: ${line}`;
+  return /^(quiet|changed|waiting|needs-you|error)\s*:/i.test(line) ? answer : `quiet: ${line}`;
 };
 
 // A job no file defines (the brain, or one whose file went while it ran) is recorded with the outcome its answer gives.
@@ -676,8 +680,8 @@ const queueHeld = (acc: Acc, job: string): boolean =>
   acc.starts.some((start) => start.job !== job && KINDS[start.kind].queued);
 
 // Admission: one live run per job, agreement jobs one at a time, only the scout beside the brain, the caps, the tasks
-// gate, and model work only in the live runner's own tick. A card job needs no model, so neither settling nor the brain
-// holds it. What can't start yet keeps its one slot; a cap drops it only when nothing is lost by that.
+// gate, and model work only in the live runner's own tick. Nothing starts while settling, a card's check included, since a
+// Mac that wakes for seconds would cut it off; the brain holds model work alone. What can't start yet keeps its one slot; a cap drops it only when nothing is lost by that.
 const admit = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   const { job } = candidate;
   const agreement = ctx.byName.get(job);
@@ -687,8 +691,8 @@ const admit = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   const { runner, seen } = ctx.input;
   const settling = settlingIn(acc.book, ctx);
   const besideBrain = kind.kind === KINDS.scout.kind || kind.kind === KINDS.brain.kind;
-  const waitsForModel = !kind.postsCard && (settling || (isLive(acc, BRAIN) && !besideBrain));
-  if (waitsForModel || isLive(acc, job) || (kind.queued && queueHeld(acc, job))) {
+  const waitsForBrain = !kind.postsCard && isLive(acc, BRAIN) && !besideBrain;
+  if (settling || waitsForBrain || isLive(acc, job) || (kind.queued && queueHeld(acc, job))) {
     return hold(acc, ctx, candidate);
   }
   if (agreement && (kind.queued || kind.postsCard || (readsTasks && !candidate.force))) {
@@ -884,7 +888,7 @@ export const decide = (input: DecideInput): Decision => {
       ...(seen && !ctx.fromRunner
         ? [{ kind: 'log', line: "a tick from a runner that isn't the live one changed none of its runs" } as const]
         : []),
-      ...(ctx.gap ? [{ kind: 'log', line: 'woke after a gap; no model work starts for 2 minutes' } as const] : [])
+      ...(ctx.gap ? [{ kind: 'log', line: 'woke after a gap; nothing starts for 2 minutes' } as const] : [])
     ],
     chain: []
   };
