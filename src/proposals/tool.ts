@@ -126,13 +126,15 @@ export const tools: ToolDef[] = [
       if (added.length || retired.length) {
         redrawHome(FOLDERS.HOME);
       }
-      announceProposals(added.map(({ title }) => title));
+      const showing = showingNow(ledger, now);
+      const shows = new Set(showing.map(({ id }) => id));
+      announceProposals(added.filter(({ id }) => shows.has(id)).map(({ title }) => title));
       return {
         added: added.map(({ id, title }) => ({ id, title })),
         refused: [...refused, ...unusable],
         retired,
         keptShowing: kept,
-        showing: showingNow(ledger, now).map(({ id, title, responsibility: badge }) => ({ id, title, responsibility: badge }))
+        showing: showing.map(({ id, title, responsibility: badge }) => ({ id, title, responsibility: badge }))
       };
     }
   })

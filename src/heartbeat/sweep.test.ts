@@ -3,7 +3,7 @@ import { cardTasks, taskIdOf } from '@/proposals/card-tasks';
 import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
 import { addProposals, type ProposalInput } from '@/proposals/rules';
 import { EMPTY_BOOK } from '@/responsibilities/ledger';
-import { shiftDate, todayDate } from '@/shared/date';
+import { localISO, shiftDate, todayDate } from '@/shared/date';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -60,10 +60,23 @@ test('the sweep reads each card\'s task from its file: due within a week or over
   ]);
 });
 
+test("a task changed on the day its card expired is news, to the day's last second; a day later it isn't", () => {
+  const input = { ...card('task:sw-001'), task: cardTasks(NOW)('task:sw-001') };
+  const [waiting] = addProposals(EMPTY_LEDGER, [input], LONG_AGO).ledger.proposals;
+  const addedAfter = (decidedAt: string): number =>
+    addProposals(
+      { proposals: waiting ? [{ ...waiting, state: 'expired', decidedAt }] : [] },
+      [input],
+      new Date(localISO('2026-01-04', '09:00'))
+    ).added.length;
+  const lastSecond = localISO('2026-01-02', '23:59').replace('23:59:00', '23:59:59');
+  expect([addedAfter(lastSecond), addedAfter(localISO('2026-01-03', '00:01'))]).toEqual([1, 0]);
+});
+
 test('each source reads the task behind it: whether it presses, when it changed, and nothing for a source that names none', () => {
   const taskOf = cardTasks(NOW);
   expect(taskOf('task:sw-002')?.isPressing).toBe(true);
-  expect(taskOf('task:sw-001')).toMatchObject({ isPressing: false, changedAt: expect.stringContaining('2026-01-02T23:59') });
+  expect(taskOf('task:sw-001')).toMatchObject({ isPressing: false, changedAt: expect.stringContaining('2026-01-03T00:00') });
   expect([taskOf('sync'), taskOf('gh:acme/app#7'), taskOf('task:zz-999')]).toEqual([undefined, undefined, undefined]);
   expect([taskIdOf('task:hs2-001'), taskIdOf('tidy:task:sw-005')], 'a prefix a collision numbered is one too').toEqual(['hs2-001', 'sw-005']);
 });

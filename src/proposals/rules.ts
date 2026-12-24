@@ -142,16 +142,10 @@ const proposalOf = (
   decidedAt: ''
 });
 
-// A card that brings a draft takes the place of the one showing on the same task without one, whoever posted it: it
-// is the same work, further along. One the operator put off stays theirs.
-const withoutDraftless = (proposals: readonly Proposal[], { source, draft }: ProposalInput, now: Date): readonly Proposal[] =>
-  draft && source.startsWith('task:')
-    ? proposals.map((proposal) =>
-        proposal.source === source && isWaiting(proposal) && !proposal.draft && isShown(proposal.laterUntil, now.getTime())
-          ? settledAs(proposal, 'retired', now)
-          : proposal
-      )
-    : proposals;
+// The card a new one with a draft takes the place of: the one waiting on the same task without a draft, whoever posted
+// it, since it is the same work, further along.
+const draftlessTwin = (proposals: readonly Proposal[], { source, draft, task }: ProposalInput): Proposal | undefined =>
+  draft && task ? proposals.find((proposal) => proposal.source === source && isWaiting(proposal) && !proposal.draft) : undefined;
 
 /**
  * Adds each input that isn't blocked by its source or by the backlog, in order.
@@ -166,7 +160,10 @@ export const addProposals = (
   const nowMs = now.getTime();
   return inputs.reduce<Added>(
     (result, input) => {
-      const proposals = withoutDraftless(result.ledger.proposals, input, now);
+      const twin = draftlessTwin(result.ledger.proposals, input);
+      const proposals = result.ledger.proposals.map((proposal) =>
+        proposal === twin ? settledAs(proposal, 'retired', now) : proposal
+      );
       const reason =
         blockedBy(proposals, input, nowMs) ||
         (proposals.filter((proposal) => isWaiting(proposal) && !isRunCard(proposal)).filter(ownedBy(responsibility)).length >=
@@ -176,7 +173,8 @@ export const addProposals = (
       if (reason) {
         return { ...result, refused: [...result.refused, { source: input.source, title: input.title, reason }] };
       }
-      const proposal = proposalOf(input, responsibility, proposals, now, makeId);
+      // One the operator put off keeps its time, so the draft is there when the card comes back.
+      const proposal = { ...proposalOf(input, responsibility, proposals, now, makeId), laterUntil: twin?.laterUntil ?? '' };
       return {
         ...result,
         ledger: { ...result.ledger, proposals: [...proposals, proposal] },
@@ -314,7 +312,7 @@ export const sweepDeck = (
   };
   return {
     ...ledger,
-    proposals: ledger.proposals.map((proposal) => {
+    proposals: prune(ledger.proposals, nowMs).map((proposal) => {
       const state = settled(proposal);
       return state === proposal.state ? proposal : settledAs(proposal, state, now);
     })

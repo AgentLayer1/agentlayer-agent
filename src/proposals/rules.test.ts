@@ -327,6 +327,13 @@ test('an expired source rests two weeks, unless what it is about changed since; 
   expect(addProposals(dismissed.ledger, [changed], DAYS(3)).refused.map(({ reason }) => reason)).toEqual(['dismissed by the operator']);
 });
 
+test('the sweep forgets what the deck no longer keeps, on a deck nothing else writes to', () => {
+  const dismissed = decide(withTwo(), 'p-0', 'dismiss', NOW);
+  const ledger = dismissed.outcome === 'decided' ? dismissed.ledger : EMPTY_LEDGER;
+  expect(sweepDeck(ledger, NO_TASK, NONE_KEPT, DAYS(1)).proposals).toHaveLength(2);
+  expect(sweepDeck(ledger, NO_TASK, NONE_KEPT, DAYS(60)).proposals.map(({ id }) => id)).not.toContain('p-0');
+});
+
 test('what expired in the last day is named once, and an expired card survives a reread of the ledger', () => {
   const swept = sweepDeck(withTwo(), NO_TASK, NONE_KEPT, DAYS(7));
   expect(expiredLately(swept, DAYS(7.5))).toEqual(['Do task:aa-001', 'Do sync']);
@@ -334,8 +341,9 @@ test('what expired in the last day is named once, and an expired card survives a
   expect(statesOf(parseLedger(JSON.parse(JSON.stringify(swept))))).toEqual(['expired', 'expired']);
 });
 
-test('a card with a draft takes the place of the one waiting on its source, but never of one put off or one with a draft', () => {
-  const ready = { ...input('task:aa-001', 'Read the reply'), draft: 'reports/drafts/2026-11-20-aa-001-reply.md' };
+test('a card with a draft takes the place of the one waiting on its task, keeping its Later time, but never of one with a draft', () => {
+  const task = { isClosed: false, isPressing: false, changedAt: '' };
+  const ready = { ...input('task:aa-001', 'Read the reply'), task, draft: 'reports/drafts/2026-11-20-aa-001-reply.md' };
   const taken = addProposals(withTwo(), [ready], NOW, 'prep', () => 'p-new');
   expect(taken.added.map(({ title }) => title)).toEqual(['Read the reply']);
   expect(statesOf(taken.ledger)).toEqual(['retired', 'waiting', 'waiting']);
@@ -346,6 +354,10 @@ test('a card with a draft takes the place of the one waiting on its source, but 
   const review = addProposals(EMPTY_LEDGER, [input('review:acme/app#7@abc1234:')], NOW, 'pr-reviews', counter()).ledger;
   const stray = addProposals(review, [{ ...input('review:acme/app#7@abc1234:'), draft: ready.draft }], NOW, 'prep');
   expect(statesOf(stray.ledger), 'a card code keeps is never taken over').toEqual(['waiting']);
-  const refused = addProposals(later, [ready], NOW, 'prep');
-  expect([refused.added, statesOf(refused.ledger)]).toEqual([[], ['waiting', 'waiting']]);
+  const putOff = addProposals(later, [ready], NOW, 'prep');
+  expect(statesOf(putOff.ledger)).toEqual(['retired', 'waiting', 'waiting']);
+  expect(putOff.added[0]?.laterUntil, 'still away until the time the operator chose').toBe(later.proposals[0]?.laterUntil);
+  expect(putOff.added[0]?.laterUntil).not.toBe('');
+  const { task: _none, ...noTask } = ready;
+  expect(addProposals(withTwo(), [noTask], NOW, 'prep').added, 'a source with no task behind it is left alone').toEqual([]);
 });

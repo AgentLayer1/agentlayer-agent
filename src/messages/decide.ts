@@ -81,12 +81,13 @@ export const decideMessage = <Ledger, Item extends Message>(
     return { status: ACTION_STATUS.failed, line: problem };
   }
   const located = choice === 'start' ? locateLauncher(context) : undefined;
-  const { decision, byHand } = kind.update((ledger) => {
+  const { decision, act, byHand } = kind.update((ledger) => {
     const decided = kind.decide(ledger, id, choice, context.now);
-    const isLeft = choice === 'start' && !located && !(decided.outcome === 'decided' && kind.act?.(decided.item));
+    const ownAct = decided.outcome === 'decided' ? kind.act?.(decided.item) : undefined;
+    const isLeft = choice === 'start' && !located && !ownAct;
     return {
       next: decided.outcome === 'decided' && !isLeft ? decided.ledger : ledger,
-      result: { decision: decided, byHand: isLeft }
+      result: { decision: decided, act: ownAct, byHand: isLeft }
     };
   });
   if (decision.outcome === 'unknown') {
@@ -103,7 +104,6 @@ export const decideMessage = <Ledger, Item extends Message>(
     };
   }
   const putBack = (): void => kind.update((ledger) => ({ next: kind.reopen(ledger, id), result: undefined }));
-  const act = kind.act?.(item);
   if (act) {
     try {
       return { status: ACTION_STATUS.applied, line: act() };

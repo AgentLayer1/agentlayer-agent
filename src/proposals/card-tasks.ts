@@ -1,4 +1,4 @@
-import { localISO, todayDate } from '@/shared/date';
+import { localISO, shiftDate, todayDate } from '@/shared/date';
 import { TASK_REF } from '@/tasks/prefix';
 import { readTasks } from '@/work/build';
 import { isClosed, isPressing } from '@/work/views';
@@ -21,7 +21,7 @@ export const cardTasks = (now: Date): ((source: string) => CardTask | undefined)
       ? {
           isClosed: isClosed(task.status),
           isPressing: isPressing(task, today),
-          changedAt: task.updated && localISO(task.updated, '23:59')
+          changedAt: task.updated && localISO(shiftDate(task.updated, 1), '00:00')
         }
       : undefined;
   };
