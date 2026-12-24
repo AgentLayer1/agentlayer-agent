@@ -55,8 +55,8 @@ export interface CardTask {
   readonly isClosed: boolean;
   /** Overdue, or due within a week. */
   readonly isPressing: boolean;
-  /** The end of the day it last changed, an ISO time, since its file keeps only the day; '' when it doesn't say. */
-  readonly changedAt: string;
+  /** The day it last changed, as its file has it; '' when it doesn't say. */
+  readonly updated: string;
 }
 
 const ownedBy = (responsibility: string) => (proposal: Proposal): boolean => proposal.responsibility === responsibility;
@@ -100,7 +100,7 @@ const blockedBy = (proposals: readonly Proposal[], { source, newsAt = '', task }
     (proposal) =>
       proposal.state === 'expired' &&
       !task?.isPressing &&
-      isoMs(proposal.decidedAt) >= isoMs(task?.changedAt ?? '') &&
+      proposal.decidedAt.slice(0, 10) > (task?.updated ?? '') &&
       nowMs - isoMs(proposal.decidedAt) < EXPIRED_QUIET_MS
   );
   if (isExpired) {

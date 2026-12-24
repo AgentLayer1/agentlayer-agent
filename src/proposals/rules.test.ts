@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { TIMEZONE } from '@/config';
-import { nextMorning } from '@/shared/date';
+import { nextMorning, todayDate } from '@/shared/date';
 import { EMPTY_LEDGER, parseLedger, type ProposalLedger } from './ledger';
 import {
   addProposals,
@@ -284,7 +284,7 @@ test('the sweep keeps a card with a date on it, one put off, a run\'s own and th
   if (put.outcome !== 'decided') {
     throw new Error('expected Later to land');
   }
-  const pressing = () => ({ isClosed: false, isPressing: true, changedAt: '' });
+  const pressing = () => ({ isClosed: false, isPressing: true, updated: '' });
   expect(statesOf(sweepDeck(put.ledger, (source) => (source === 'task:aa-001' ? pressing() : undefined), NONE_KEPT, DAYS(8)))).toEqual([
     'waiting',
     'waiting',
@@ -306,24 +306,25 @@ test('a card put off is on show again from when it came back, not from when it w
 });
 
 test('a card whose task closed retires at once, put off or not', () => {
-  const closed = () => ({ isClosed: true, isPressing: false, changedAt: '' });
+  const closed = () => ({ isClosed: true, isPressing: false, updated: '' });
   expect(statesOf(sweepDeck(withTwo(), closed, NONE_KEPT, DAYS(0.1)))).toEqual(['retired', 'retired']);
 });
 
 test('an expired source rests two weeks, unless what it is about changed since; a dismissal still holds', () => {
   const swept = sweepDeck(withTwo(), NO_TASK, NONE_KEPT, DAYS(7));
-  const again = (days: number, changedAt = '', isPressing = false) =>
-    addProposals(swept, [{ ...input('task:aa-001'), task: { isClosed: false, isPressing, changedAt } }], DAYS(days)).refused.map(({ reason }) => reason);
+  const again = (days: number, updated = '', isPressing = false) =>
+    addProposals(swept, [{ ...input('task:aa-001'), task: { isClosed: false, isPressing, updated } }], DAYS(days)).refused.map(({ reason }) => reason);
   expect(again(8)).toEqual(['left unanswered for a week, and unchanged since']);
-  expect(again(8, DAYS(6).toISOString()), 'changed before it expired').toHaveLength(1);
-  expect(again(9, DAYS(8).toISOString())).toEqual([]);
+  expect(again(8, todayDate(DAYS(6))), 'changed the day before it expired').toHaveLength(1);
+  expect(again(8, todayDate(DAYS(7))), 'changed the day it expired').toEqual([]);
+  expect(again(9, todayDate(DAYS(8)))).toEqual([]);
   expect(again(8, '', true), 'its task came to press').toEqual([]);
   expect(again(22)).toEqual([]);
   const dismissed = decide(withTwo(), 'p-0', 'dismiss', NOW);
   if (dismissed.outcome !== 'decided') {
     throw new Error('expected Dismiss to land');
   }
-  const changed = { ...input('task:aa-001'), task: { isClosed: false, isPressing: true, changedAt: DAYS(2).toISOString() } };
+  const changed = { ...input('task:aa-001'), task: { isClosed: false, isPressing: true, updated: todayDate(DAYS(2)) } };
   expect(addProposals(dismissed.ledger, [changed], DAYS(3)).refused.map(({ reason }) => reason)).toEqual(['dismissed by the operator']);
 });
 
@@ -342,7 +343,7 @@ test('what expired in the last day is named once, and an expired card survives a
 });
 
 test('a card with a draft takes the place of the one waiting on its task, keeping its Later time, but never of one with a draft', () => {
-  const task = { isClosed: false, isPressing: false, changedAt: '' };
+  const task = { isClosed: false, isPressing: false, updated: '' };
   const ready = { ...input('task:aa-001', 'Read the reply'), task, draft: 'reports/drafts/2026-11-20-aa-001-reply.md' };
   const taken = addProposals(withTwo(), [ready], NOW, 'prep', () => 'p-new');
   expect(taken.added.map(({ title }) => title)).toEqual(['Read the reply']);

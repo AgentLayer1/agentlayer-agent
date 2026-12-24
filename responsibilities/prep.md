@@ -14,8 +14,8 @@ runs-per-day: 2
 timeout: 15m
 ---
 1. **Find today's picks.** `reports/index.md` links today's morning brief under today's date; read it. Its picks, in order, are your candidates.
-2. **Choose at most two** whose next step is something to write: a reply, a message, a comparison, a checklist, a decision laid out. Leave out:
-   - one an open session is already on, or whose draft already exists in `reports/drafts/` or its project. The exception is a draft there dated today: a run was cut off before its card went out, so check the draft is whole and go straight to step 5 with it;
+2. **Choose at most two** that name an open task and whose next step is something to write: a reply, a message, a comparison, a checklist, a decision laid out. Leave out:
+   - one an open session is already on, or whose draft already exists, in its project or in `reports/drafts/`. The exception is one in `reports/drafts/` dated today: a run was cut off before its card went out, so check that draft is whole and go straight to step 5 with it;
    - code, and anything that needs a site, an inbox or a repository to get right;
    - one that rests on what an outsider wrote: a pull request, an issue, a ticket, or a mail or message pasted into the task, which waits for a session the operator watches;
    - one whose facts the home doesn't hold. A draft with a gap where its main fact goes is no draft.

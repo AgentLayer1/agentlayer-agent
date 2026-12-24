@@ -5,7 +5,7 @@ import { addProposals, type ProposalInput } from '@/proposals/rules';
 import { EMPTY_BOOK } from '@/responsibilities/ledger';
 import { localISO, shiftDate, todayDate } from '@/shared/date';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sweepCards } from './sweep';
 
@@ -73,10 +73,23 @@ test("a task changed on the day its card expired is news, to the day's last seco
   expect([addedAfter(lastSecond), addedAfter(localISO('2026-01-03', '00:01'))]).toEqual([1, 0]);
 });
 
+test("a task whose date doesn't read stops neither the sweep nor the cards beside it", () => {
+  const file = resolve(PROJECT, 'tasks', 'sw-001-x.md');
+  const text = readFileSync(file, 'utf-8');
+  writeFileSync(file, text.replace('updated: 2026-01-02', 'updated: unknown'));
+  try {
+    updateProposals(() => ({ next: addProposals(EMPTY_LEDGER, ['task:sw-001', 'sync'].map(card), LONG_AGO).ledger, result: undefined }));
+    sweepCards([], EMPTY_BOOK, NOW);
+    expect(readProposalLedger().proposals.map(({ state }) => state)).toEqual(['expired', 'expired']);
+  } finally {
+    writeFileSync(file, text);
+  }
+});
+
 test('each source reads the task behind it: whether it presses, when it changed, and nothing for a source that names none', () => {
   const taskOf = cardTasks(NOW);
   expect(taskOf('task:sw-002')?.isPressing).toBe(true);
-  expect(taskOf('task:sw-001')).toMatchObject({ isPressing: false, changedAt: expect.stringContaining('2026-01-03T00:00') });
+  expect(taskOf('task:sw-001')).toMatchObject({ isPressing: false, updated: '2026-01-02' });
   expect([taskOf('sync'), taskOf('gh:acme/app#7'), taskOf('task:zz-999')]).toEqual([undefined, undefined, undefined]);
   expect([taskIdOf('task:hs2-001'), taskIdOf('tidy:task:sw-005')], 'a prefix a collision numbered is one too').toEqual(['hs2-001', 'sw-005']);
 });

@@ -48,8 +48,8 @@ export const postRoutineCard = (agreement: Agreement, now: Date): string => {
 const TRIAL_MS = 14 * DAY_MS;
 
 /**
- * The deck with a card asking how a pilot went, once its trial is two weeks old: its runs on record, and how many of its
- * cards were opened, since a job whose cards nobody opens isn't earning its runs. It is asked while the deck remembers no
+ * The deck with a card asking how a pilot went, once its trial is two weeks old: this trial's runs on record, and how many
+ * of its cards were opened, since a job whose cards nobody opens isn't earning its runs. It is asked while the deck remembers no
  * card about this trial, so one ignored is asked again about a month on. The card is no job's own, so a full lane can't
  * refuse it and the job can't retire it. A pilot with a review date or an end is left to it.
  */
@@ -60,11 +60,15 @@ export const askAboutTrial = (ledger: ProposalLedger, agreement: Agreement, stat
   if (status !== RESPONSIBILITY_STATUS.pilot || review || until || !isOver || ledger.proposals.some((card) => card.source === source)) {
     return ledger;
   }
-  const failed = state.history.filter(({ outcome }) => outcome === OUTCOME.error).length;
-  const cards = ledger.proposals.filter((card) => card.responsibility === name && !isRunCard(card) && card.state !== 'retired');
+  const inTrial = (at: string): boolean => isoMs(at) >= isoMs(state.pilotSince ?? '');
+  const runs = state.history.filter(({ at }) => inTrial(at));
+  const failed = runs.filter(({ outcome }) => outcome === OUTCOME.error).length;
+  const cards = ledger.proposals.filter(
+    (card) => card.responsibility === name && !isRunCard(card) && card.state !== 'retired' && inTrial(card.createdAt)
+  );
   const opened = cards.filter((card) => card.state === 'started').length;
   const record = [
-    `${countOf(state.history.length, 'run')} on record, ${failed} failed`,
+    `${countOf(runs.length, 'run')} on record, ${failed} failed`,
     ...(cards.length ? [`${opened} of ${countOf(cards.length, 'card')} opened`] : [])
   ].join('; ');
   const card: ProposalInput = {

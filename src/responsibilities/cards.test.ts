@@ -90,6 +90,13 @@ describe("a pilot's review card", () => {
     expect(review?.prompt).toContain('About the digest responsibility: its trial is over.');
   });
 
+  test('counts only this trial: runs and cards from before the job went back to pilot are left out', () => {
+    const run = (count: number, outcome: 'quiet' | 'error') => ({ at: day(count).toISOString(), outcome, line: 'x' });
+    const state = { ...trial, pilotSince: day(3).toISOString(), history: [run(5, 'quiet'), run(4, 'quiet'), run(2, 'error'), run(1, 'error')] };
+    const [review] = asked(askAboutTrial(cards(2), digest(), state, day(17)));
+    expect(review?.trigger).toBe('Two weeks on trial: 2 runs on record, 0 failed');
+  });
+
   test('is asked once while the deck remembers it, ignored or answered, and past a full lane', () => {
     const first = askAboutTrial(cards(10), digest(), trial, day(14));
     expect(asked(first)).toHaveLength(1);
