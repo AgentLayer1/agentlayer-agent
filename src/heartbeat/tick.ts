@@ -33,6 +33,7 @@ import {
   BRAIN,
   cardEnded,
   dayIn,
+  causeOf,
   decide,
   releaseClaim,
   type DecideInput,
@@ -311,6 +312,7 @@ const buildRun = (
           job: start.job,
           kind: start.kind,
           trigger: start.trigger,
+          ...causeOf(start),
           startedAt: start.startedAt,
           deadlineAt: start.deadlineAt,
           runner: start.runner,
@@ -641,11 +643,12 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     deps.redraw(FOLDERS.HOME);
   }
   const token = locked.input.runner?.token;
+  const runs = Object.values(locked.book.jobs).flatMap(({ run }) => (run && run.runner === token ? [run] : []));
+  // While settling a run goes back without its prompt, so the runner starts none that still waits for its agent.
+  const isSettling = locked.book.settleUntil !== undefined;
   return {
     runner: locked.runner,
-    runs: locked.runner
-      ? Object.values(locked.book.jobs).flatMap((state) => (state.run && state.run.runner === token ? [state.run] : []))
-      : [],
+    runs: locked.runner ? runs.map(({ prompt, ...run }) => (isSettling || prompt === undefined ? run : { ...run, prompt })) : [],
     nextAt: locked.nextAt,
     revision: locked.book.revision
   };

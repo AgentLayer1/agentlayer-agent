@@ -176,6 +176,9 @@ describe('heartbeat tick, from a plain shell', () => {
     });
     expect(run?.prompt).toContain('Read each review request');
     expect(run?.policy.proposesAs).toBe('ada-reviews');
+    const napped = await tickIn(home, JSON.stringify({ token: 'tok', agents: [], slept: true }));
+    const held = isAnswered(napped.answer) ? napped.answer.runs.find((item) => item.job === 'ada-reviews') : undefined;
+    expect([held?.id, held?.prompt], 'still its run, with nothing to start it on while settling').toEqual([run?.id, undefined]);
     const seen = {
       token: 'tok',
       agents: ['agent-1'],

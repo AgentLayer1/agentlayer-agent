@@ -63,10 +63,20 @@ export interface Policy {
 export const NO_POLICY: Policy = { tools: [], shell: SHELL.none, commands: [], writes: [], answersDialogs: false };
 
 /**
+ * What stays true of a job's next run whatever else raises it, kept beside the trigger, which names only one cause.
+ */
+export interface Cause {
+  /** It makes up for a scheduled run that was lost, so its own loss is reported and not tried again. */
+  readonly lastTry?: true;
+  /** Another job's end started it through `on:`, so its own end starts none. */
+  readonly followUp?: true;
+}
+
+/**
  * One run, live from its start until its end is recorded: what the runner spawns, and the guard holds it to. A card job's
  * run is the tick's own claim on its post, handed to no runner (`runner` is empty).
  */
-export interface Run {
+export interface Run extends Cause {
   readonly id: string;
   readonly job: string;
   /** Its job's kind when it was admitted, so the queue still counts it after the job's file is gone. */
@@ -90,7 +100,7 @@ export const PENDING_EVENTS_KEPT = 20;
  * A trigger that couldn't start yet: one slot per job, so a job catches up in one run, never a backlog. It carries every
  * event since the job last ran, up to `PENDING_EVENTS_KEPT`, the oldest dropped first.
  */
-export interface Pending {
+export interface Pending extends Cause {
   readonly trigger: string;
   /** The operator, a wake, an event or a chain asked, so it passes the tasks gate and the job's own cap when it starts. */
   readonly force?: true;

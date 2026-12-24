@@ -12,6 +12,7 @@ import {
   SKIP,
   TERM,
   termOf,
+  type Cause,
   type Outcome,
   type ResponsibilityState,
   type Run,
@@ -46,9 +47,6 @@ export const TRIGGER = {
   scout: 'scout'
 } as const;
 
-// How a trigger raised by another job's end begins: `job:<name>:<outcome>`.
-const JOB_END = 'job:';
-
 /** Why a run's agent ended: it answered, the heartbeat found the run lost, or the heartbeat was turned off. */
 const END_REASON = { answer: 'answer', lost: 'lost', off: 'off' } as const;
 
@@ -64,11 +62,10 @@ export const LOST = {
 const OFF_LINE = 'error: the heartbeat was turned off';
 
 // The ends that are no fault of the job: the heartbeat turned off, or its runner gone, mid-run. Read from why the run
-// ended, never from its text, so no agent's answer can pass for one. A retry whose runner went was the last try, so it
-// is reported.
+// ended, never from its text, so no agent's answer can pass for one. The last try's lost runner is reported.
 const isInterruption = (run: Run | undefined, reason: string, line: string): boolean =>
   reason === END_REASON.off ||
-  (reason === END_REASON.lost && (line === LOST.redefined || (line === LOST.runner && run?.trigger !== TRIGGER.retry)));
+  (reason === END_REASON.lost && (line === LOST.redefined || (line === LOST.runner && !run?.lastTry)));
 
 // A scheduled agent job whose run the heartbeat lost (the Mac slept through its deadline, its agent or runner went) gets
 // one more try; a retry that is lost is not tried again, and one the engine or the operator stopped isn't either.
@@ -76,6 +73,7 @@ const mayRetry = (agreement: Agreement | undefined, run: Run | undefined, reason
   agreement !== undefined &&
   kindOf(agreement).queued &&
   run?.trigger === TRIGGER.schedule &&
+  !run.lastTry &&
   reason === END_REASON.lost &&
   line !== LOST.redefined;
 
@@ -128,7 +126,7 @@ export interface DecideInput {
 }
 
 /** A run to start: the tick builds its agent, brief and policy. */
-export interface Start {
+export interface Start extends Cause {
   readonly job: string;
   readonly kind: JobKind['kind'];
   readonly trigger: string;
@@ -206,7 +204,7 @@ interface Ctx {
   readonly around: boolean;
 }
 
-interface Candidate {
+interface Candidate extends Cause {
   readonly job: string;
   readonly trigger: string;
   /** Run whatever the gate or the job's own cap says: the operator asked, or the brain just ended. */
@@ -241,6 +239,12 @@ const ctxOf = (input: DecideInput): Ctx => {
     around: input.lastUseAt !== null && nowMs - ms(input.lastUseAt) < input.everyMinutes * MINUTE_MS
   };
 };
+
+/** What is true of any of `sources`, so merging two causes loses neither's. */
+export const causeOf = (...sources: readonly (Cause | undefined)[]): Cause => ({
+  ...(sources.some((source) => source?.lastTry) ? { lastTry: true } : {}),
+  ...(sources.some((source) => source?.followUp) ? { followUp: true } : {})
+});
 
 const kindOfJob = (ctx: Ctx, job: string): JobKind => (job === BRAIN ? KINDS.brain : kindOf(ctx.byName.get(job) ?? {}));
 
@@ -338,8 +342,13 @@ const recordEnded = (
     ...(state.triedAt ? { triedAt: state.triedAt, retried: state.retried ?? false } : {}),
     ...(state.pilotSince ? { pilotSince: state.pilotSince } : {})
   };
+  // A run another job's end started raises none of its own, however it ended, so jobs that listen to each other can't go
+  // round.
+  const chainAfter = (outcome: Outcome): readonly string[] =>
+    held.run?.followUp ? acc.chain : [...acc.chain, `job:${name}:${outcome}`];
   // An interrupted run leaves the job as it was, says so, and runs again on its schedule: no card, alert or report, and
-  // it never counts toward the job's runs today. A run that gets another try ends the same way, its retry in the slot.
+  // it never counts toward the job's runs today. A run that gets another try ends the same way, its retry in the slot
+  // with whatever already waited there.
   const retries = mayRetry(agreement, held.run, reason, answer);
   if (retries || isInterruption(held.run, reason, answer)) {
     const line = readOutcome(endedAnswer(answer, reason)).text;
@@ -349,15 +358,25 @@ const recordEnded = (
       lastRunAt: ctx.at,
       lastOutcome: OUTCOME.interrupted,
       lastLine: `interrupted: ${line}${retries ? '; trying once more' : ''}`,
-      ...(retries ? { pending: state.pending ?? { trigger: TRIGGER.retry, at: ctx.at } } : {}),
+      ...(retries
+        ? {
+            pending: {
+              ...state.pending,
+              ...causeOf(state.pending, held.run),
+              lastTry: true,
+              trigger: strongest(state.pending?.trigger, TRIGGER.retry),
+              at: state.pending?.at ?? ctx.at
+            }
+          }
+        : {}),
       history: [{ runId, at: ctx.at, seconds, outcome: OUTCOME.interrupted, line }, ...state.history].slice(0, HISTORY_KEPT)
     };
-    return { ...acc, book: withJob(acc.book, name, ended), chain: [...acc.chain, `job:${name}:${OUTCOME.interrupted}`] };
+    return { ...acc, book: withJob(acc.book, name, ended), chain: chainAfter(OUTCOME.interrupted) };
   }
   if (!agreement) {
     const ended = { ...builtInEnd(state, answer, reason, { runId, at: ctx.at, seconds }), ...carried };
     const outcome = ended.lastOutcome ?? OUTCOME.error;
-    const next = { ...acc, book: withJob(acc.book, name, ended), chain: [...acc.chain, `job:${name}:${outcome}`] };
+    const next = { ...acc, book: withJob(acc.book, name, ended), chain: chainAfter(outcome) };
     return name === BRAIN ? effect(effect(next, { kind: 'brain-cards' }), { kind: 'dashboard' }) : next;
   }
   const kind = kindOf(agreement);
@@ -383,8 +402,7 @@ const recordEnded = (
     ...acc,
     book: withJob(acc.book, name, ended),
     effects: end.endsJob ? [...acc.effects, { kind: 'status', job: name, status: end.endsJob }] : acc.effects,
-    // A run another job's end started raises none of its own, so jobs that listen to each other can't go round.
-    chain: held.run?.trigger.startsWith(JOB_END) ? acc.chain : [...acc.chain, `job:${name}:${outcome}`]
+    chain: chainAfter(outcome)
   };
   const reported =
     end.report && (!kind.builtIn || alarming)
@@ -410,11 +428,13 @@ const recordEnded = (
 };
 
 // An operator's status change, noticed against the status the last tick saw: back from paused answers the pause's
-// question; back to pilot makes its next run reach the operator again.
+// question; a pilot's start is dated, so its next run reaches the operator and its review counts from then. A pilot from
+// before that date was kept counts from now.
 const noticeStatus = (acc: Acc, ctx: Ctx, agreement: Agreement): Acc => {
   const state = jobOf(acc.book, agreement.name);
   const before = state.seenStatus;
-  if (before === agreement.status) {
+  const isPilot = agreement.status === RESPONSIBILITY_STATUS.pilot;
+  if (before === agreement.status && !(isPilot && !state.pilotSince)) {
     return acc;
   }
   const { needs, lastLine, ...rest } = state;
@@ -422,15 +442,9 @@ const noticeStatus = (acc: Acc, ctx: Ctx, agreement: Agreement): Acc => {
     before === RESPONSIBILITY_STATUS.paused && isRunnable(agreement) && needs !== undefined
       ? { ...rest, state: RUN_STATE.idle, ...(lastLine !== undefined && lastLine !== needs ? { lastLine } : {}) }
       : state;
-  const piloted = agreement.status === RESPONSIBILITY_STATUS.pilot ? { ...resumed, pilotSince: ctx.at } : resumed;
+  const piloted = isPilot ? { ...resumed, pilotSince: ctx.at } : resumed;
   return setJob(acc, agreement.name, () => ({ ...piloted, seenStatus: agreement.status }));
 };
-
-// A pilot's start, which its review counts from; one on trial before that was kept counts from now.
-const dateTrial = (acc: Acc, ctx: Ctx, { name, status }: Agreement): Acc =>
-  status === RESPONSIBILITY_STATUS.pilot && !jobOf(acc.book, name).pilotSince
-    ? setJob(acc, name, (state) => ({ ...state, pilotSince: ctx.at }))
-    : acc;
 
 // Past `until` a job retires; a week past its review it pauses and says so, so nothing runs forever unreviewed.
 const applyTerm = (acc: Acc, ctx: Ctx, agreement: Agreement): Acc => {
@@ -578,6 +592,7 @@ const hold = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc =>
         pending: {
           trigger: strongest(state.pending?.trigger, candidate.trigger),
           ...(candidate.force || state.pending?.force ? { force: true } : {}),
+          ...causeOf(candidate, state.pending),
           at: state.pending?.at ?? ctx.at,
           ...eventsOf(candidate.events?.length ? candidate : (state.pending ?? {}))
         }
@@ -639,6 +654,7 @@ const start = (acc: Acc, ctx: Ctx, candidate: Candidate, token: string): Acc => 
         startedAt: ctx.at,
         deadlineAt: new Date(ctx.nowMs + timeoutOf(ctx, job) * MINUTE_MS).toISOString(),
         runner: token,
+        ...causeOf(candidate),
         ...eventsOf(candidate)
       }
     ],
@@ -664,6 +680,7 @@ const claimCard = (acc: Acc, ctx: Ctx, candidate: Candidate, agreement: Agreemen
     job,
     kind: agreement ? kindOf(agreement).kind : KINDS.card.kind,
     trigger: candidate.trigger,
+    ...causeOf(candidate),
     startedAt: ctx.at,
     deadlineAt: new Date(ctx.nowMs + UNATTACHED_MS).toISOString(),
     runner: '',
@@ -706,8 +723,9 @@ const admit = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc => {
     );
     if (!capped.ok) {
       const why = capWhy(capped.skip);
-      const comesAgain = COMES_AGAIN.has(candidate.trigger) && !candidate.events?.length;
-      return comesAgain ? skip(acc, ctx, job, why) : recordSkip(hold(acc, ctx, candidate), ctx, job, why);
+      // A clock comes round again and the operator can press Run now again; nothing else here would.
+      const isOwed = candidate.lastTry || candidate.followUp || candidate.events?.length;
+      return isOwed ? recordSkip(hold(acc, ctx, candidate), ctx, job, why) : skip(acc, ctx, job, why);
     }
   }
   if (readsTasks && !candidate.force) {
@@ -739,21 +757,9 @@ const eventsFor = (events: readonly InboxEntry[], agreement: Agreement): InboxEn
       (event.job === undefined ? agreement.on.length > 0 && matchesOn(agreement.on, event.kind) : event.job === agreement.name)
   );
 
-// The triggers whose run a cap may drop: a clock comes round again, and the operator can press Run now again.
-const COMES_AGAIN: ReadonlySet<string> = new Set([TRIGGER.schedule, TRIGGER.interval, TRIGGER.run]);
-
-// Which trigger a job keeps when several raised it, the first on a tie: Run now, then another job's end (so a run it
-// started is known as one and raises no end of its own), then any event, then the clocks.
+// Which trigger a job keeps when several raised it: Run now, then any event or chain, then the clocks; the first on a tie.
 const triggerRank = (trigger: string): number =>
-  trigger === TRIGGER.run
-    ? 0
-    : trigger.startsWith(JOB_END)
-      ? 1
-      : trigger === TRIGGER.interval
-        ? 3
-        : trigger === TRIGGER.schedule
-          ? 4
-          : 2;
+  trigger === TRIGGER.run ? 0 : trigger === TRIGGER.interval ? 2 : trigger === TRIGGER.schedule ? 3 : 1;
 
 const strongest = (...triggers: readonly (string | undefined)[]): string =>
   triggers
@@ -775,6 +781,7 @@ const triggeredBy = (state: ResponsibilityState, agreement: Agreement, entries: 
     trigger,
     force: raised !== undefined || pending?.force === true,
     holds: true,
+    ...causeOf(pending),
     ...eventsOf({ events, dropped: (pending?.dropped ?? 0) + all.length - events.length })
   };
 };
@@ -826,6 +833,7 @@ const merge = (one: Candidate, two: Candidate): Candidate => {
     trigger: strongest(one.trigger, two.trigger),
     force: one.force || two.force,
     holds: one.holds || two.holds,
+    ...causeOf(one, two),
     ...eventsOf({ events, dropped: (one.dropped ?? 0) + (two.dropped ?? 0) + all.length - events.length })
   };
 };
@@ -893,7 +901,7 @@ export const decide = (input: DecideInput): Decision => {
     chain: []
   };
   const statuses = input.agreements.reduce(
-    (acc, agreement) => dateTrial(applyTerm(noticeStatus(acc, ctx, agreement), ctx, agreement), ctx, agreement),
+    (acc, agreement) => applyTerm(noticeStatus(acc, ctx, agreement), ctx, agreement),
     begin
   );
   const armed = input.agreements
@@ -920,7 +928,7 @@ export const decide = (input: DecideInput): Decision => {
   // Another job's end, `job:<name>:changed`, starts a job whose `on:` names it.
   const endings = running.flatMap((agreement): Candidate[] => {
     const trigger = awake.chain.find((kind) => matchesOn(agreement.on, kind));
-    return trigger ? [{ job: agreement.name, trigger, force: false, holds: true }] : [];
+    return trigger ? [{ job: agreement.name, trigger, force: false, holds: true, followUp: true }] : [];
   });
   // A schedule's clock raises only a job with no live run: one still running would otherwise queue the slot it runs.
   const triggered = running.flatMap((agreement): Candidate[] => {
