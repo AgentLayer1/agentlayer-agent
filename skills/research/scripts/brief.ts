@@ -16,6 +16,8 @@ const TASK_ID = /\b[a-z]{2}-\d{3}\b/i;
 // A date or a span of years is a fact a search needs; seven digits run together, or split only by separators, read as a phone.
 const DATE = /\b\d{4}-\d{2}-\d{2}\b|\b(?:19|20)\d{2}\s*-\s*(?:19|20)\d{2}\b/g;
 const PHONE = /(?:\+?\d[\s\-.()]*){7,}/;
+// A source's address is already public, and its item ids and paths often run to seven digits or more.
+const SOURCE_URL = /https?:\/\/[^\s"'<>]+/gi;
 
 interface Refusal {
   line: number;
@@ -30,7 +32,7 @@ const reasonFor = (text: string, names: readonly string[]): string | undefined =
   if (carriesEmail(text)) {
     return 'an email address';
   }
-  if (PHONE.test(text.replace(DATE, ''))) {
+  if (PHONE.test(text.replace(SOURCE_URL, 'URL').replace(DATE, ''))) {
     return 'a long number (a phone, an account or registration number)';
   }
   if (TASK_ID.test(text)) {

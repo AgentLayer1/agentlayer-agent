@@ -18,13 +18,14 @@ Avoid the generic AI look: purple-to-blue gradients, everything centred, emoji h
 
 - **One `<h1>`:** the question as a headline.
 - **The answer up top:** about five lines, plain words, cited, with how sure it is (well established, mostly agreed, or contested).
+- **What changed:** on a refresh only, straight after the answer: what changed, what is new, what is no longer confirmed, and a relative link to the report it refreshes, with its date.
 - **What this means for you:** written from the brain in the main session, never by a reader, and never sent anywhere. Leave it out when the question is impersonal.
 - **The body:** sections shaped by the subject, each with an `id` that doesn't start with `s` plus digits (those ids are reserved for sources).
 - **Contested:** where good sources disagree, each side cited and the reason it's still open.
 - **Unconfirmed:** what the run looked for and couldn't establish.
 - **Sources:** `<ol class="sources">`, one `<li id="s1">`, `<li id="s2">`… per source, in the order first cited. Each holds an `<a href="https://…">` with the page title, plus its domain and date. Add `data-date`, `data-tier` (A primary or official, B reputable secondary, C forum, vendor or aggregator) and `data-quote` (the verbatim quote, HTML-escaped), so the kit's hover card can show them. A tier badge in the list helps a reader weigh sources at a glance.
-- **Method:** a small panel or a `<details>` block with the depth, readers, queries run, sources read and kept, the claim-check counts (supported, partly supported, unsupported, dropped) and the date.
-- **The meta block:** `<script type="application/json" id="research-meta">` holding `{"question", "depth", "date", "queries": [...], "subquestions": [...]}`. This is the one script tag you write. It never runs, and "refresh this research" re-runs from it.
+- **Method:** a small panel or a `<details>` block with the depth, readers, queries run, sources read and kept, the claim-check counts (supported, partly supported, unsupported, dropped), the earlier work it started from, anything measured here rather than read on the web, and the date.
+- **The meta block:** `<script type="application/json" id="research-meta">` holding `{"question", "depth", "date", "queries": [...], "subquestions": [...]}`. This is the one script tag you write. It never runs, and a [refresh](refresh.md) starts from it.
 
 ## Citations
 

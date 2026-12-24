@@ -35,6 +35,21 @@ describe('research brief check', () => {
     ]);
   });
 
+  test("a long number passes inside a source's address, where every other rule still holds", () => {
+    const brief = [
+      '1. It shipped in May. https://news.example.com/item?id=46512345 "it shipped in May"',
+      '2. The guide covers it. https://support.example.com/guide/apd12345678/mac "see the guide"',
+      '3. Call 012-345 6789. https://news.example.com/item?id=46512345',
+      '4. Payouts. https://globex.example/item?id=46512345',
+      '5. Contact. https://news.example.com/?to=ada@acme.example'
+    ].join('\n');
+    expect(refusals(brief, names).map(({ line, reason }) => [line, reason])).toEqual([
+      [3, 'a long number (a phone, an account or registration number)'],
+      [4, 'a private name from the home or its code folders'],
+      [5, 'an email address']
+    ]);
+  });
+
   test('a name the operator made public passes', () => {
     expect(refusals('What do reviewers say about Nova Labs?', names)).toEqual([]);
   });
