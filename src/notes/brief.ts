@@ -6,6 +6,7 @@ import { countOf } from '@/shared/utils';
 import type { NoteLedger } from './ledger';
 import { webLensOf, type HomeLens, type WebLens } from './lenses';
 import { roomToday, sentLately } from './rules';
+import { carriesEmail, carriesPhone } from '../../mods/shared/private-names';
 
 const HEADINGS = ['names', 'sites', 'facts', 'topics', 'place'] as const;
 type Heading = (typeof HEADINGS)[number];
@@ -22,10 +23,7 @@ interface PublicRead {
 
 const EMPTY: PublicFacts = { names: [], sites: [], facts: [], topics: [], place: [] };
 
-const EMAIL = /[^\s@]+@[^\s@]+\.[^\s@]+/;
 const LONG_NUMBER = /\d{5,}/;
-// Seven digits apart only by spaces, dashes, dots or brackets read as a phone number.
-const PHONE = /(?:\+?\d[\s\-.()]*){7,}/;
 const MAX_LENGTH = 160;
 // A version in a fact goes stale at the next release; the scout reads the current one from the name's own release page.
 const VERSION = /\bv?\d+\.\d+(\.\d+)*\b/;
@@ -46,14 +44,14 @@ const refusal = (text: string, heading: Heading): string => {
   if (redactSecrets(text) !== text) {
     return 'a secret or key, by the same check that keeps them out of session logs';
   }
-  if (EMAIL.test(text)) {
+  if (carriesEmail(text)) {
     return 'an email address';
   }
   // A public link's numbers (a store listing's id) are part of the address, not a phone or a registration number.
   if (heading === 'sites') {
     return siteRefusal(text);
   }
-  if (LONG_NUMBER.test(text) || PHONE.test(text)) {
+  if (LONG_NUMBER.test(text) || carriesPhone(text)) {
     return 'a long number (a phone, a registration number, a postcode)';
   }
   return heading === 'facts' && VERSION.test(text)

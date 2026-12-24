@@ -27,3 +27,11 @@ const EMAIL = /[^\s@"]+@[^\s@"]+\.[a-z]{2,}/i;
  * email is the one private fact the engine may still put in an agent's context.
  */
 export const carriesEmail = (input: unknown): boolean => EMAIL.test(JSON.stringify(input) ?? '');
+
+const PHONE = /(?:\+?\d[\s\-.()]*){7,}/;
+
+/**
+ * Whether text holds seven digits run together or apart only by separators, which reads as a phone number. Dates and
+ * link ids read the same way, so a caller that allows them takes them out first.
+ */
+export const carriesPhone = (text: string): boolean => PHONE.test(text);
