@@ -74,20 +74,23 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
         action.verb === 'run' && state ? { ...action, label: RUN_STATES[state], disabled: true } : action)
     };
   };
-  const messageItem = ({ kind, item, maker }) => ({
+  const messageItem = ({ kind, item, maker, also = [] }) => ({
     key: 'msg:' + item.id, type: titleCase(kind), symbol: maker.icon, title: item.title,
-    at: item.at, laterUntil: item.laterUntil, estimate: item.estimate,
-    short: item.estimate ? '~' + item.estimate : when(item.at),
+    at: item.at, laterUntil: item.laterUntil, estimate: also.length ? '' : item.estimate, more: also.length,
+    keys: also.map((other) => 'msg:' + other.item.id),
+    short: also.length ? '+' + also.length + ' more' : item.estimate ? '~' + item.estimate : when(item.at),
     summary: kind === 'note' ? item.next || item.body : item.trigger || item.detail,
     related: linkedJob({ item }) ? ['job:' + item.responsibility] : [],
-    tags: [maker.key, item.due, item.responsibility && data.categoryOf(item.responsibility)],
+    tags: [maker.key, item.due, item.responsibility && data.categoryOf(item.responsibility), item.about],
     facts: [
       ['clock', !isShown(item.laterUntil) && 'Back ' + when(item.laterUntil)],
       ['calendar', item.due],
       ['note', item.next && item.body], ['bolt', item.trigger && item.detail],
-      ['quote', item.quote], ['lock', item.reach]
+      ['quote', item.quote], ['lock', item.reach],
+      ...also.map((other) => [other.maker.icon, 'Also: ' + other.item.title + ' · ' + (other.item.trigger || other.item.next)])
     ],
-    sources: item.sources, actions: messageActions(data, item)
+    sources: [item, ...also.map((other) => other.item)].flatMap(({ sources }) => sources || []),
+    actions: messageActions(data, item, also.map((other) => other.item))
   });
   const projectItem = (project) => ({
     key: 'project:' + project.slug, type: 'Project', symbol: 'folder', title: titleCase(project.slug),
@@ -126,7 +129,8 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
     reports: [...(entry.pins || []), ...entry.reports].map(fileItem),
     recent: (entry.recent || []).map(fileItem)
   };
-  const byKey = new Map(Object.values(groups).flat().map((item) => [item.key, item]));
+  // A message that rides on another is found at the item that shows it.
+  const byKey = new Map(Object.values(groups).flat().flatMap((item) => [item.key, ...(item.keys || [])].map((key) => [key, item])));
   const unrelated = (item) => !item.related.length;
   const lists = {
     ...groups,

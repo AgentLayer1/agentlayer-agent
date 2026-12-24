@@ -60,6 +60,10 @@ test('decide finds a message by its id in either ledger, and Dismiss means the s
       'Dismissed: Found x.',
       'Nothing waits with the id x-9.'
     ]);
+    updateProposals(() => ({ next: proposal.ledger, result: undefined }));
+    updateNotes(() => ({ next: note.ledger, result: undefined }));
+    expect(runMessagesCommand('decide', ['later', proposalId, noteId]), 'both an item held, across the two ledgers').toBe(0);
+    expect([readProposalLedger().proposals[0]?.laterUntil, readNotes().notes[0]?.laterUntil].every(Boolean)).toBe(true);
   } finally {
     said.mockRestore();
     rmSync(FILES.PROPOSALS, { force: true });

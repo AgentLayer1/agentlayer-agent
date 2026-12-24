@@ -70,7 +70,7 @@ interface Refusal {
 /**
  * What a surface shows of a proposal: never its prompt.
  */
-export type ProposalCard = Omit<Proposal, 'prompt' | 'state' | 'createdAt' | 'decidedAt' | 'source'> & { at: string };
+export type ProposalCard = Omit<Proposal, 'prompt' | 'state' | 'createdAt' | 'decidedAt' | 'source'> & { at: string; about?: string };
 
 const isWaiting = (proposal: Proposal): boolean => proposal.state === 'waiting';
 
@@ -348,12 +348,14 @@ export const reopen = (ledger: ProposalLedger, id: string): ProposalLedger => ({
 
 /**
  * Every proposal still to decide, oldest first, as a surface draws it; a surface filters out the ones put off with
- * `isShown` against its own clock.
+ * `isShown` against its own clock. `aboutOf` names what each is about, for a surface that shows one item per subject; a
+ * card that closes its task has a button of its own, so it stays apart.
  */
-export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
-  ledger.proposals
-    .filter(isWaiting)
-    .map(({ id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt, closesTask, draft }) => ({
+export const proposalCards = (ledger: ProposalLedger, aboutOf: (proposal: Proposal) => string = () => ''): ProposalCard[] =>
+  ledger.proposals.filter(isWaiting).map((proposal) => {
+    const { id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt, closesTask, draft } = proposal;
+    const about = closesTask ? '' : aboutOf(proposal);
+    return {
       id,
       responsibility,
       title,
@@ -367,9 +369,11 @@ export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
       folder,
       ...(closesTask ? { closesTask } : {}),
       ...(draft ? { draft } : {}),
+      ...(about ? { about } : {}),
       at: createdAt
-    }));
+    };
+  });
 
-export const showingNow = (ledger: ProposalLedger, now: Date): ProposalCard[] =>
-  proposalCards(ledger).filter((card) => isShown(card.laterUntil, now.getTime()));
+export const showingNow = (ledger: ProposalLedger, now: Date, aboutOf?: (proposal: Proposal) => string): ProposalCard[] =>
+  proposalCards(ledger, aboutOf).filter((card) => isShown(card.laterUntil, now.getTime()));
 

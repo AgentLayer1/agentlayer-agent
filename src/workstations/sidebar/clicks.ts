@@ -9,13 +9,15 @@ import { DISCUSS_REF, TALK_TOPICS, type TalkTopic } from './talk';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const FILE_URL = /^file:\/\/\/\S+$/;
+// The most messages one item holds; a click naming more is no button's.
+const IDS_MAX = 20;
 const EXACT = '--exact';
 // What the sidebar's buttons do to a job; retiring one stays with the responsibilities skill.
 const JOB_VERBS = ['run', 'pause', 'resume', 'clear'] as const satisfies readonly JobVerb[];
 
 /** A click's line the sidebar's bridge runs; anything else is refused, so no line ever reaches a shell. */
 export type ClickLine =
-  | { readonly kind: 'messages'; readonly choice: MessageChoice; readonly id: string; readonly workspace?: string }
+  | { readonly kind: 'messages'; readonly choice: MessageChoice; readonly ids: readonly string[]; readonly workspace?: string }
   | { readonly kind: 'responsibility'; readonly verb: (typeof JOB_VERBS)[number]; readonly name: string }
   | { readonly kind: 'session'; readonly topic: TalkTopic; readonly ref: string; readonly workspace?: string }
   | { readonly kind: 'open'; readonly href: string; readonly workspace?: string }
@@ -23,11 +25,12 @@ export type ClickLine =
 
 const REFUSED: ClickLine = { kind: 'refused' };
 
-// `messages decide <choice> <id>`.
+// `messages decide <choice> <id>…`: every message the item showed.
 const messagesLine = (rest: readonly string[]): ClickLine => {
-  const [word, id, ...extra] = rest;
+  const [word, ...ids] = rest;
   const choice = MESSAGE_CHOICES.find((known) => known === word);
-  return choice && id && ID.test(id) && extra.length === 0 ? { kind: 'messages', choice, id } : REFUSED;
+  const known = ids.length > 0 && ids.length <= IDS_MAX && ids.every((id) => ID.test(id));
+  return choice && known ? { kind: 'messages', choice, ids } : REFUSED;
 };
 
 // `responsibility <run|pause|resume|clear> <name> [--exact]`: the name is always matched exactly.

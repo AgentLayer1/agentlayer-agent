@@ -1,3 +1,4 @@
+import { bySubject } from '@/messages/subject';
 import { describe, expect, setSystemTime, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -85,12 +86,14 @@ const pageApi = (() => {
   });
   const source = ['model.js', 'actions.js', 'items.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
   vm.runInContext(
-    `${source}\n;globalThis.api = { fileHref, messageActions, waitsBehind, runStateOf, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION };`,
+    `${source}\n;globalThis.api = { fileHref, messageActions, waitsBehind, runStateOf, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION, dataOf, inboxOf };`,
     context
   );
   return Reflect.get(context, 'api') as {
     fileHref: (path: string) => string;
-    messageActions: (data: object, item: object) => { verb: string }[];
+    messageActions: (data: object, item: object, also?: object[]) => { verb: string; id: string; label: string; line: string }[];
+    dataOf: (entry: object) => object;
+    inboxOf: (data: object) => { shown: { item: { id: string }; also: { item: { id: string } }[] }[]; later: { item: { id: string } }[] };
     waitsBehind: (heartbeat: object | null, jobs: object[], name: string) => string;
     runStateOf: (heartbeat: object | null, requested: Record<string, number>, name: string, now?: number) => string | null;
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
@@ -238,6 +241,27 @@ describe('the page’s rules', () => {
     const main = (closesTask?: true) => pageApi.messageActions(data, { id: 'p-1', closesTask })[0];
     expect(main(true)).toMatchObject({ verb: 'start', label: 'Close task' });
     expect(main()).toMatchObject({ verb: 'start', label: 'Start' });
+  });
+
+  test('folds what is about one thing as the dashboard does, and its buttons name exactly what it shows', () => {
+    const at = (hour: number) => new Date(Date.UTC(2026, 5, 11, hour)).toISOString();
+    const proposals = [
+      { id: 'p-1', about: 'aa-001', at: at(1) }, { id: 'p-3', about: 'aa-001', at: at(3) }, { id: 'p-9', at: at(2) },
+      { id: 'p-away', about: 'aa-001', at: at(4), laterUntil: new Date(Date.now() + 86_400_000).toISOString() }
+    ];
+    const notes = [{ id: 'n-5', about: 'aa-001', at: at(5) }];
+    const data = pageApi.dataOf({ ...entry, proposals, notes, tasks: [] });
+    const { shown, later } = pageApi.inboxOf(data);
+    expect(shown.map(({ item, also }) => [item.id, also.map((other) => other.item.id)])).toEqual([['p-3', ['n-5', 'p-1']], ['p-9', []]]);
+    expect(later.map(({ item }) => item.id)).toEqual(['p-away']);
+    const newestFirst = (items: typeof proposals) => items.toSorted((a, b) => b.at.localeCompare(a.at)).map((item) => ({ ...item, kind: item.id.startsWith('n') ? ('note' as const) : ('proposal' as const) }));
+    const folded = bySubject(newestFirst([...proposals.filter(({ id }) => id !== 'p-away'), ...notes]));
+    expect(folded.map(({ id, also }) => [id, also.map((other) => other.id)])).toEqual(shown.map(({ item, also }) => [item.id, [...also.map((other) => other.item.id)]]));
+    const buttons = pageApi.messageActions({ commands: pageApi.commandsFor(entry) }, proposals[1] ?? {}, [notes[0] ?? {}, proposals[0] ?? {}]);
+    expect(buttons.map(({ verb, label, id }) => [verb, label, id])).toEqual([
+      ['start', 'Start all', 'p-3 n-5 p-1'], ['later', 'Later', 'p-3 n-5 p-1'], ['dismiss', 'Dismiss all', 'p-3 n-5 p-1']
+    ]);
+    expect(buttons[0]?.line).toBe("CLI messages decide start 'p-3' 'n-5' 'p-1'");
   });
 
   test('a card with a draft links the file itself', () => {

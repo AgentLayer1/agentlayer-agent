@@ -8,9 +8,10 @@ import { startTalk } from './talk';
 
 describe("the grammar of the sidebar's clicks", () => {
   test("runs the sidebar's actions", () => {
-    expect(parseLine('messages decide start p-a1')).toEqual({ kind: 'messages', choice: 'start', id: 'p-a1' });
-    expect(parseLine('messages decide later n-3')).toEqual({ kind: 'messages', choice: 'later', id: 'n-3' });
-    expect(parseLine('messages decide dismiss p-a1')).toEqual({ kind: 'messages', choice: 'dismiss', id: 'p-a1' });
+    expect(parseLine('messages decide start p-a1')).toEqual({ kind: 'messages', choice: 'start', ids: ['p-a1'] });
+    expect(parseLine('messages decide start p-a1 n-3'), 'an item that holds several').toEqual({ kind: 'messages', choice: 'start', ids: ['p-a1', 'n-3'] });
+    expect(parseLine('messages decide later n-3')).toEqual({ kind: 'messages', choice: 'later', ids: ['n-3'] });
+    expect(parseLine('messages decide dismiss p-a1')).toEqual({ kind: 'messages', choice: 'dismiss', ids: ['p-a1'] });
     expect(parseLine('responsibility run ai-news --exact')).toEqual({
       kind: 'responsibility',
       verb: 'run',
@@ -43,6 +44,8 @@ describe("the grammar of the sidebar's clicks", () => {
       'rm -rf ~',
       'messages decide start p-a1; rm -rf ~',
       'messages decide start p-a1 --workspace=W-9',
+      'messages decide start p-a1 ../etc',
+      `messages decide start ${Array.from({ length: 21 }, (_, index) => `p-${index}`).join(' ')}`,
       'session discuss task:aa-001 --workspace=W-9',
       'messages decide maybe p-a1',
       'messages decide start',
@@ -78,10 +81,10 @@ test('a click that opens a session or a file opens in the operator’s workspace
   expect(place('session look ai-news')).toMatchObject({ workspace: 'ws-1' });
   expect(place('open file:///Users/ada/Agents/Ada/roadmap.html')).toEqual({ kind: 'open', href: 'file:///Users/ada/Agents/Ada/roadmap.html', workspace: 'ws-1' });
   expect(asked).toHaveLength(4);
-  expect(place('messages decide later p-1')).toEqual({ kind: 'messages', choice: 'later', id: 'p-1' });
+  expect(place('messages decide later p-1')).toEqual({ kind: 'messages', choice: 'later', ids: ['p-1'] });
   expect(place('responsibility pause sync')).toEqual({ kind: 'responsibility', verb: 'pause', name: 'sync' });
   expect(asked, 'never asked for a click that needs no workspace').toHaveLength(4);
-  expect(place('messages decide start p-1', () => null)).toEqual({ kind: 'messages', choice: 'start', id: 'p-1' });
+  expect(place('messages decide start p-1', () => null)).toEqual({ kind: 'messages', choice: 'start', ids: ['p-1'] });
 });
 
 test('opens a session only on a slash command it builds, and hands one with no launcher back to run by hand', () => {

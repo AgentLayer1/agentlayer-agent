@@ -1680,7 +1680,7 @@ export const collectStatus = async (work: Work = buildWork()): Promise<StatusSna
     reportsTotal: allReports.length,
     radarLatest: await collectRadarLatest(allReports, work),
     attention: collectAttentionView('', work),
-    inbox: collectInbox(),
+    inbox: collectInbox(work.tasks),
     changelog: parseChangelog()
   };
   return { ...base, health: computeHealth(base) };

@@ -9,7 +9,7 @@ import { proposalMessages } from '@/proposals/kind';
 import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
 import { addProposals, type ProposalInput } from '@/proposals/rules';
 import { CLI_PATH, PLUGIN_SOURCE_ROOT } from '@/shared/naming';
-import { decideMessage } from './decide';
+import { decideMessage, joinedBy } from './decide';
 
 const NOW = new Date('2026-11-20T10:00:00+08:00');
 
@@ -57,6 +57,42 @@ const context = (adapters: readonly SessionLauncher[]): StartContext => ({
   adapters,
   env: {},
   now: NOW
+});
+
+const seedTwo = (closesTask?: true): readonly [string, string] => {
+  rmSync(FILES.PROPOSALS, { force: true });
+  const second = { ...input, source: 'task:aa-001:send', title: 'Send the numbers', prompt: 'Send the numbers to Ada.', ...(closesTask ? { closesTask } : {}) };
+  const { ledger, added } = addProposals(EMPTY_LEDGER, [input, second], NOW);
+  updateProposals(() => ({ next: ledger, result: undefined }));
+  return [added[0]?.id ?? '', added[1]?.id ?? ''];
+};
+const states = () => readProposalLedger().proposals.map(({ state }) => state);
+
+test('Start on an item that holds two opens one session told of both, and marks both started', () => {
+  const [first, second] = seedTwo();
+  const { adapter, started } = fakeAdapter(true);
+  const result = decideMessage(proposalMessages, first, 'start', context([adapter]), joinedBy(proposalMessages, second, NOW));
+  expect(result).toEqual({ status: 'applied', line: 'Started: Reply to the review and 1 more. Opened a workspace.' });
+  expect([started.length, states()]).toEqual([1, ['started', 'started']]);
+  const told = readFileSync(started[0]?.promptFile ?? '', 'utf-8');
+  expect(told).toContain(`## 1. Reply to the review\n\n${input.prompt}`);
+  expect(told).toEndWith('## 2. Send the numbers\n\nSend the numbers to Ada.');
+});
+
+test('a Start that opens nothing leaves everything it held waiting, by hand or on a failure', () => {
+  [[], [fakeAdapter(true, true).adapter]].forEach((adapters) => {
+    const [first, second] = seedTwo();
+    decideMessage(proposalMessages, first, 'start', context(adapters), joinedBy(proposalMessages, second, NOW));
+    expect(states()).toEqual(['waiting', 'waiting']);
+  });
+});
+
+test('only what still waits and opens a session rides along', () => {
+  const [, closing] = seedTwo(true);
+  expect(joinedBy(proposalMessages, closing, NOW)).toEqual([]);
+  const [, second] = seedTwo();
+  decideMessage(proposalMessages, second, 'dismiss', context([]));
+  expect([second, 'p-none'].flatMap((id) => joinedBy(proposalMessages, id, NOW))).toEqual([]);
 });
 
 test('Start hands the prompt as a file to the launcher that can reach this session, with its place', () => {

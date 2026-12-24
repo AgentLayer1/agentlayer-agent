@@ -151,6 +151,10 @@ export interface NoteItem {
   next: string;
   sources: string[];
   /**
+   * The task or pull request it is about, so what's about the same one shows as one item; absent with neither.
+   */
+  about?: string;
+  /**
    * When it went out, an ISO time with an offset.
    */
   at: string;
@@ -228,6 +232,10 @@ export interface ProposalItem {
    * A finished draft it starts from, HOME-relative; absent when there is none.
    */
   draft?: string;
+  /**
+   * The task or pull request it is about, as a note's.
+   */
+  about?: string;
   /**
    * When a proposal put off with Later shows again, an ISO time with an offset; '' when it shows now.
    */

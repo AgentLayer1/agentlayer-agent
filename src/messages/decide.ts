@@ -59,22 +59,56 @@ export interface MessageLedger<Ledger, Item extends Message> {
   decide: (ledger: Ledger, id: string, choice: MessageChoice, now: Date) => Decision<Ledger, Item>;
   reopen: (ledger: Ledger, id: string) => Ledger;
   prompt: (item: Item) => string;
+  /** The items still waiting, read now. */
+  waiting: () => readonly Item[];
   /** What Start does itself for an item that needs no session, saying how it went; undefined for one that opens a session. */
   act?: (item: Item) => (() => string) | undefined;
 }
+
+/** A message that rides on another's Start: what its session is told, and how to mark it started once that opened. */
+export interface Joined {
+  title: string;
+  prompt: string;
+  start: () => void;
+}
+
+/** The waiting message `id` of this kind, ready to ride on another's Start; none for one that opens no session. */
+export const joinedBy = <Ledger, Item extends Message>(kind: MessageLedger<Ledger, Item>, id: string, now: Date): Joined[] =>
+  kind
+    .waiting()
+    .filter((item) => item.id === id && !kind.act?.(item))
+    .map((item) => ({
+      title: item.title,
+      prompt: kind.prompt(item),
+      start: () =>
+        kind.update((ledger) => {
+          const decided = kind.decide(ledger, id, 'start', now);
+          return { next: decided.outcome === 'decided' ? decided.ledger : ledger, result: undefined };
+        })
+    }));
+
+const together = (first: Pick<Joined, 'title' | 'prompt'>, others: readonly Joined[]): string =>
+  others.length
+    ? [
+        `These ${others.length + 1} inbox items are about the same thing, so take them up in one session. Read them all first. Say in a line how they fit, whether one has overtaken another, and the order you'd work in, then start. Each keeps its own limits, and a line that opens with / names the skill to run for it.`,
+        ...[first, ...others].map(({ title, prompt }, index) => `## ${index + 1}. ${title}\n\n${prompt}`)
+      ].join('\n\n')
+    : first.prompt;
 
 /**
  * Applies the operator's choice on a message and says what happened, or null when this kind holds no such id. Start
  * marks it started under the ledger's lock before opening anything, so a repeat, even a concurrent one, can't open a
  * second session, and puts it back if the session couldn't open. A Start no launcher can open is handed back as the
  * command to run, the message left waiting, since nothing opened. A Start that needs no session is done here, and put
- * back the same way when it fails.
+ * back the same way when it fails. `others` ride on a Start that opens a session: it is told of them all, and they are
+ * marked started once it opened.
  */
 export const decideMessage = <Ledger, Item extends Message>(
   kind: MessageLedger<Ledger, Item>,
   id: string,
   choice: MessageChoice,
-  context: StartContext
+  context: StartContext,
+  others: readonly Joined[] = []
 ): ActionResult | null => {
   const problem = kind.problem();
   if (problem) {
@@ -112,7 +146,7 @@ export const decideMessage = <Ledger, Item extends Message>(
       return { status: ACTION_STATUS.failed, line: `${item.title}: ${error instanceof Error ? error.message : String(error)}` };
     }
   }
-  const opened = startPrompt({ id, prompt: kind.prompt(item) }, context, located);
+  const opened = startPrompt({ id, prompt: together({ title: item.title, prompt: kind.prompt(item) }, others) }, context, located);
   if ('error' in opened) {
     if (!byHand) {
       putBack();
@@ -125,5 +159,7 @@ export const decideMessage = <Ledger, Item extends Message>(
   if ('manual' in opened) {
     return { status: ACTION_STATUS.requested, line: `${item.title} is still waiting. Run this to start it: ${opened.manual}` };
   }
-  return { status: ACTION_STATUS.applied, line: `Started: ${item.title}. ${opened.where}` };
+  others.forEach((other) => other.start());
+  const more = others.length ? ` and ${others.length} more` : '';
+  return { status: ACTION_STATUS.applied, line: `Started: ${item.title}${more}. ${opened.where}` };
 };

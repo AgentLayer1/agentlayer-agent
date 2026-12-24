@@ -122,7 +122,7 @@ const commandsFor = (entry) => {
   const session = (slash) => `( cd ${shellQuote(entry.home)} && ${entry.launcher} ${shellQuote(slash)} )`;
   const about = (job, ask) => session(`/${entry.plugin}:responsibilities About the ${job.name} responsibility:${ask}`);
   return {
-    decide: (choice, id) => `${entry.cli} messages decide ${choice} ${shellQuote(id)}`,
+    decide: (choice, ...ids) => `${entry.cli} messages decide ${choice} ${ids.map(shellQuote).join(' ')}`,
     job: (verb, name) => `${entry.cli} responsibility ${verb} ${shellQuote(name)} --exact`,
     look: (job) => about(job, LOOK_QUESTION[job.group]),
     turnOn: (job) => about(job, ' turn it on.'),
@@ -132,12 +132,18 @@ const commandsFor = (entry) => {
 const run = (verb, id, label, line, main = false) => ({ verb, id, label, line, main });
 const link = (label, href, main = false) => ({ verb: 'open', id: href, label, href, main });
 
-const messageActions = (data, item) => [
-  run('start', item.id, item.closesTask ? 'Close task' : 'Start', data.commands.decide('start', item.id), true),
-  item.draft ? link('Open draft', fileHref(data.entry.home.replace(/\/$/, '') + '/' + item.draft)) : null,
-  isShown(item.laterUntil) ? run('later', item.id, 'Later', data.commands.decide('later', item.id)) : null,
-  run('dismiss', item.id, 'Dismiss', data.commands.decide('dismiss', item.id))
-].filter(Boolean);
+// An item's choices fall on every message it shows, `also` included; its ids travel as one, spaced.
+const messageActions = (data, item, also = []) => {
+  const all = [item, ...also];
+  const ids = all.map(({ id }) => id);
+  const decide = (choice, label, main) => run(choice, ids.join(' '), label, data.commands.decide(choice, ...ids), main);
+  return [
+    decide('start', item.closesTask ? 'Close task' : also.length ? 'Start all' : 'Start', true),
+    ...all.filter(({ draft }) => draft).map(({ draft }) => link('Open draft', fileHref(data.entry.home.replace(/\/$/, '') + '/' + draft))),
+    isShown(item.laterUntil) ? decide('later', 'Later') : null,
+    decide('dismiss', also.length ? 'Dismiss all' : 'Dismiss')
+  ].filter(Boolean);
+};
 const jobActions = (data, job) => {
   const { commands } = data;
   const look = Boolean(LOOK_QUESTION[job.group]);
@@ -210,8 +216,17 @@ const homeOf = (data, view) => {
   };
 };
 
+// One item per task or pull request: its newest proposal leads, else its newest note, and the rest ride on it
+// (src/messages/subject.ts folds the dashboard's the same way).
+const bySubject = (messages) => messages.flatMap((message) => {
+  const { about } = message.item;
+  const same = about ? messages.filter(({ item }) => item.about === about) : [message];
+  const lead = same.find(({ kind }) => kind === 'proposal') || same[0];
+  return message === lead ? [{ ...message, also: same.filter((other) => other !== lead) }] : [];
+});
+
 const inboxOf = (data) => ({
-  shown: data.messages.filter((m) => isShown(m.item.laterUntil)),
+  shown: bySubject(data.messages.filter((m) => isShown(m.item.laterUntil))),
   later: data.messages.filter((m) => !isShown(m.item.laterUntil))
 });
 
