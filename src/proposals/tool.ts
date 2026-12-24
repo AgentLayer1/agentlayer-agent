@@ -4,7 +4,7 @@ import { isShown } from '@/messages/choices';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
-import { cardTasks } from './card-tasks';
+import { cardTasks, taskIdOf } from './card-tasks';
 import { closingTask } from './close-task';
 import { draftIn } from './draft';
 import { updateProposals } from './ledger';
@@ -16,7 +16,14 @@ const RETIRE = z.object({
   id: z.string().trim().min(1).describe('A showing proposal, by its id.'),
   reason: text(160)
     .min(1)
-    .describe('Why it goes: "a session is already on pw-045", "the task closed", "no longer true".')
+    .describe('Why it goes: "a session is already on pw-045", "the task closed", "no longer true".'),
+  covered_by: z
+    .string()
+    .trim()
+    .optional()
+    .describe(
+      "The id of the newer waiting card on the same task that does this one's work or has overtaken it. It lets you retire a card you didn't post, and is refused when the two aren't about one task."
+    )
 });
 
 const PROPOSAL = z.object({
@@ -96,7 +103,7 @@ export const tools: ToolDef[] = [
         .array(RETIRE)
         .max(BACKLOG)
         .default([])
-        .describe('Your own showing proposals to withdraw in the same write, so a swap never flickers; never one put off with Later.')
+        .describe("Showing proposals to withdraw in the same write, so a swap never flickers: your own, or another's that a newer card covers (covered_by); never one put off with Later.")
     },
     handler: async ({ responsibility, proposals, retire }) => {
       if (!proposals.length && !retire.length) {
@@ -121,7 +128,8 @@ export const tools: ToolDef[] = [
         .filter(({ reason }) => reason)
         .map(({ input: { source, title }, reason }) => ({ source, title, reason }));
       const { ledger, added, refused, retired, kept } = updateProposals((current) => {
-        const swapped = swapProposals(current, inputs, retire, now, responsibility);
+        const retiring = retire.map(({ covered_by, ...each }) => ({ ...each, ...(covered_by ? { coveredBy: covered_by } : {}) }));
+        const swapped = swapProposals(current, inputs, retiring, now, responsibility, (source) => (taskOf(source) ? taskIdOf(source) : ''));
         return { next: swapped.added.length || swapped.retired.length ? swapped.ledger : current, result: swapped };
       });
       if (added.length || retired.length) {

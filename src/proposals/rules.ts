@@ -188,7 +188,12 @@ export const addProposals = (
 interface Retiring {
   id: string;
   reason: string;
+  /** The newer card on the same task that does its work, which lets a job retire a card it didn't post. */
+  coveredBy?: string;
 }
+
+/** The task a card is about, '' when it is about none. */
+type TaskIdIn = (source: string) => string;
 
 interface Retired {
   ledger: ProposalLedger;
@@ -196,12 +201,31 @@ interface Retired {
   refused: { id: string; reason: string }[];
 }
 
-// Why a proposal can't be retired, or '' when it can: each responsibility retires only its own cards.
-const keptBy = (proposal: Proposal | undefined, nowMs: number, responsibility: string): string => {
+const isCovered = (proposal: Proposal, cover: Proposal | undefined, taskIdIn: TaskIdIn): boolean =>
+  cover !== undefined &&
+  isWaiting(cover) &&
+  isoMs(cover.createdAt) > isoMs(proposal.createdAt) &&
+  taskIdIn(proposal.source) !== '' &&
+  taskIdIn(proposal.source) === taskIdIn(cover.source);
+
+// Why a proposal can't be retired, or '' when it can: each responsibility retires its own cards, and another's only for a
+// newer card that covers it.
+const keptBy = (
+  proposals: readonly Proposal[],
+  { id, coveredBy }: Retiring,
+  nowMs: number,
+  responsibility: string,
+  taskIdIn: TaskIdIn
+): string => {
+  const proposal = proposals.find((each) => each.id === id);
   if (!proposal) {
     return 'no such proposal';
   }
-  if (proposal.responsibility !== responsibility) {
+  const cover = proposals.find((each) => each.id === coveredBy);
+  if (coveredBy && !isCovered(proposal, cover, taskIdIn)) {
+    return `${coveredBy} is no newer card waiting on the same task`;
+  }
+  if (!coveredBy && proposal.responsibility !== responsibility) {
     return `it belongs to ${proposal.responsibility || 'a session of yours'}`;
   }
   if (!isWaiting(proposal)) {
@@ -214,12 +238,19 @@ const keptBy = (proposal: Proposal | undefined, nowMs: number, responsibility: s
  * Withdraws showing proposals the agent no longer stands behind: already taken up by a session, or no longer
  * true. One put off with Later waits for the operator, and one already decided is theirs, so both are refused.
  */
-export const retireProposals = (ledger: ProposalLedger, retiring: readonly Retiring[], now: Date, responsibility = ''): Retired => {
+export const retireProposals = (
+  ledger: ProposalLedger,
+  retiring: readonly Retiring[],
+  now: Date,
+  responsibility = '',
+  taskIdIn: TaskIdIn = () => ''
+): Retired => {
   const nowMs = now.getTime();
   return retiring.reduce<Retired>(
-    (result, { id, reason }) => {
+    (result, each) => {
+      const { id, reason } = each;
       const found = result.ledger.proposals.find((proposal) => proposal.id === id);
-      const why = keptBy(found, nowMs, responsibility);
+      const why = keptBy(result.ledger.proposals, each, nowMs, responsibility, taskIdIn);
       if (!found || why) {
         return { ...result, refused: [...result.refused, { id, reason: why }] };
       }
@@ -251,9 +282,10 @@ export const swapProposals = (
   retiring: readonly Retiring[],
   now: Date,
   responsibility = '',
+  taskIdIn?: TaskIdIn,
   makeId: () => string = randomId
 ): Swapped => {
-  const withdrawn = retireProposals(ledger, retiring, now, responsibility);
+  const withdrawn = retireProposals(ledger, retiring, now, responsibility, taskIdIn);
   const grown = addProposals(withdrawn.ledger, inputs, now, responsibility, makeId);
   return { ...grown, retired: withdrawn.retired, kept: withdrawn.refused };
 };

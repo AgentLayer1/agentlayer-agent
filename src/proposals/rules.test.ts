@@ -216,6 +216,21 @@ test('retiring refuses what the operator owns: one put off, one decided, one unk
   expect(ledger).toBe(started.ledger);
 });
 
+test("a card another job posted gives way only to a newer one waiting on the same task", () => {
+  const taskIdIn = (source: string) => /aa-00\d/.exec(source)?.[0] ?? '';
+  const post = (ledger: ProposalLedger, source: string, day: number, id: string, by = '') => addProposals(ledger, [input(source)], DAYS(day), by, () => id).ledger;
+  const old = post(EMPTY_LEDGER, 'task:aa-001', 0, 'p-old');
+  const deck = post(post(post(old, 'tasks:aa-001-next', 1, 'p-new', 'tasks'), 'task:aa-002', 1, 'p-other'), 'sync', 1, 'p-sync');
+  const retire = (id: string, coveredBy?: string) => retireProposals(deck, [{ id, reason: 'overtaken', coveredBy }], DAYS(2), 'tasks', taskIdIn);
+  expect(retire('p-old', 'p-new').retired.map(({ id }) => id)).toEqual(['p-old']);
+  expect(retire('p-old').refused).toEqual([{ id: 'p-old', reason: 'it belongs to a session of yours' }]);
+  const refused = [retire('p-new', 'p-old'), retire('p-old', 'p-other'), retire('p-sync', 'p-new'), retire('p-old', 'p-none'), retire('p-old', 'p-old')];
+  expect(refused.map(({ retired }) => retired)).toEqual([[], [], [], [], []]);
+  const put = decide(deck, 'p-old', 'later', DAYS(2));
+  const away = put.outcome === 'decided' ? put.ledger : EMPTY_LEDGER;
+  expect(retireProposals(away, [{ id: 'p-old', reason: 'x', coveredBy: 'p-new' }], DAYS(2), 'tasks', taskIdIn).refused[0]?.reason).toBe('put off by the operator');
+});
+
 test("a lane its owner's code settles takes no backlog slot, replaces a card put off, and leaves the rest of the owner's cards", () => {
   const runs = (proposal: { source: string }): boolean => proposal.source.startsWith('run:');
   const full = addProposals(EMPTY_LEDGER, Array.from({ length: BACKLOG }, (_, index) => input(`task:aa-${index}`)), NOW, 'nova', counter());

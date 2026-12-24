@@ -1,7 +1,12 @@
+import { FILES, FOLDERS } from '@/config';
+import { EMPTY_LEDGER, updateProposals } from '@/proposals/ledger';
+import { addProposals } from '@/proposals/rules';
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { applyRunEnd, EMPTY_STATE } from '@/responsibilities/rules';
 import { validate } from '@/responsibilities/schema';
-import { summaryLine, tasksFingerprint } from '@/responsibilities/tasks';
+import { summaryLine, tasksFingerprint, tasksSection } from '@/responsibilities/tasks';
 
 const NOW = new Date('2026-12-10T05:00:00Z');
 
@@ -16,6 +21,31 @@ describe('the tasks job', () => {
     expect(tasksFingerprint(NOW, `${a}\n${b}`), 'a session opened').not.toBe(onA);
     expect(tasksFingerprint(NOW, `${b}\n${a}`), 'the same sessions in another order').toBe(tasksFingerprint(NOW, `${a}\n${b}`));
     expect(tasksFingerprint(new Date('2026-12-11T05:00:00Z'), a), 'the day turned').not.toBe(onA);
+  });
+
+  test('is told of each task with two cards, whoever posted them, and runs again when such a pair appears', () => {
+    const project = resolve(FOLDERS.PROJECTS, 'shared');
+    const text = (id: string) => `---\nschema: 1\nid: ${id}\ntitle: Late reports\ntype: task\nstatus: open\npriority: P1\nproject: shared\ncreated: 2026-01-01\nupdated: 2026-01-02\n---\n\n## Description\n\nx\n`;
+    const card = (source: string, title: string) => ({ source, title, trigger: 'they wrote', quote: '', detail: 'd', reach: 'r', estimate: '5m', due: '', prompt: 'p' });
+    mkdirSync(resolve(project, 'tasks'), { recursive: true });
+    writeFileSync(resolve(project, 'README.md'), '# Shared\n');
+    ['sh-001', 'sh-002'].forEach((id) => writeFileSync(resolve(project, 'tasks', `${id}-x.md`), text(id)));
+    try {
+      const one = addProposals(EMPTY_LEDGER, [card('task:sh-001', 'File them'), card('task:sh-002', 'Ask Ada')], NOW, '', () => `p-${crypto.randomUUID().slice(0, 4)}`).ledger;
+      updateProposals(() => ({ next: one, result: undefined }));
+      const before = tasksFingerprint(NOW, '');
+      expect(tasksSection(NOW, NOW.toISOString())).not.toContain('more than one card');
+      const two = addProposals(one, [card('task:sh-001:brief', 'Brief Tom')], NOW, 'evening-wrap', () => 'p-new').ledger;
+      updateProposals(() => ({ next: two, result: undefined }));
+      const section = tasksSection(NOW, NOW.toISOString());
+      expect(section).toContain('- sh-001 · Late reports');
+      expect(section).toMatch(/ {2}- p-\w+ · .* · a session · File them: they wrote\n {2}- p-new · .* · evening-wrap · Brief Tom: they wrote/);
+      expect(section).not.toContain('Ask Ada');
+      expect(tasksFingerprint(NOW, ''), 'another job posted it, and it still counts').not.toBe(before);
+    } finally {
+      rmSync(project, { recursive: true, force: true });
+      rmSync(FILES.PROPOSALS, { force: true });
+    }
   });
 
   test('writes a missing summary, rewrites one six hours old, and leaves a fresh one', () => {

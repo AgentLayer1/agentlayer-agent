@@ -28,7 +28,7 @@ interface Answer {
   keptShowing: { id: string; reason: string }[];
 }
 
-const add = (args: { proposals?: (ReturnType<typeof proposal> & { close_task?: boolean; draft?: string })[]; retire?: { id: string; reason: string; for?: string }[] }) => {
+const add = (args: { proposals?: (ReturnType<typeof proposal> & { close_task?: boolean; draft?: string })[]; retire?: { id: string; reason: string; for?: string; covered_by?: string }[] }) => {
   const [tool] = tools;
   if (!tool) {
     throw new Error('proposal_add is missing');
@@ -97,6 +97,16 @@ describe('a card that closes a task', () => {
     expect(text).toContain('status: done');
     expect(text).toContain('What showed it finished: Build 624 is live on the store page');
     expect(press(card?.id ?? '')).toMatchObject({ status: 'unchanged' });
+  });
+
+  test('a card on the task retires for a newer one that covers it, by the ids alone; one on no real task never does', async () => {
+    const post = async (source: string) => (await add({ proposals: [proposal(source)] })).added[0]?.id ?? '';
+    const [old, stray] = [await post('task:ca-001'), await post('tasks:ca-404-old')];
+    await Bun.sleep(1_100);
+    const [next, strayNext] = [await post('tasks:ca-001-next'), await post('tasks:ca-404-next')];
+    const answer = await add({ retire: [{ id: old, reason: 'overtaken', covered_by: next }, { id: stray, reason: 'overtaken', covered_by: strayNext }] });
+    expect(answer.retired.map(({ id }) => id)).toEqual([old]);
+    expect(answer.keptShowing).toEqual([{ id: stray, reason: `${strayNext} is no newer card waiting on the same task` }]);
   });
 
   test('says so when the task closed meanwhile, and comes back when the task is gone', async () => {
