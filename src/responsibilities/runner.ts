@@ -128,6 +128,7 @@ export const briefOf = (
     '- `changed: <what you did, in one line>`',
     '- `waiting: <what outside thing you are blocked on>`: never for a decision the operator must make',
     '- `needs-you: <the one decision or action only the operator can take>`',
+    ...(agreement.until ? ['- `done: <what happened>`: what this job watches for has happened, so it ends here for good'] : []),
     '- `error: <what stopped the work>`'
   ].join('\n');
 };

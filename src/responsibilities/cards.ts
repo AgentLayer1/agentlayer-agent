@@ -1,6 +1,7 @@
 import { FOLDERS } from '@/config';
 import { updateProposals } from '@/proposals/ledger';
-import { settleLane, type ProposalInput } from '@/proposals/rules';
+import { addProposals, isRunCard, settleLane, type ProposalInput } from '@/proposals/rules';
+import { OUTCOME, type ResponsibilityState } from '@/responsibilities/rules';
 import type { Agreement } from '@/responsibilities/schema';
 import { todayDate } from '@/shared/date';
 import { pluginName } from '@/shared/naming';
@@ -41,4 +42,35 @@ export const postRoutineCard = (agreement: Agreement, now: Date): string => {
     return { next, result: isNew };
   });
   return added ? `changed: Proposed "${card.title}"` : 'quiet: already proposed today';
+};
+
+const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+/**
+ * Asks the operator, once, how a pilot went: its runs on record, and how many of its cards they opened, since a job whose
+ * cards nobody opens isn't earning its runs.
+ */
+export const postPilotReview = (agreement: Agreement, state: ResponsibilityState, now: Date): void => {
+  const failed = state.history.filter(({ outcome }) => outcome === OUTCOME.error).length;
+  updateProposals((ledger) => {
+    const cards = ledger.proposals.filter((card) => card.responsibility === agreement.name && !isRunCard(card) && card.state !== 'retired');
+    const opened = cards.filter((card) => card.state === 'started').length;
+    const record = [
+      `${plural(state.history.length, 'run')} on record, ${failed} failed`,
+      ...(cards.length ? [`${opened} of ${plural(cards.length, 'card')} opened`] : [])
+    ].join('; ');
+    const review: ProposalInput = {
+      source: `pilot:${agreement.name}:${todayDate(now)}`,
+      title: `Keep, change or drop: ${agreement.title}`,
+      trigger: `Two weeks on trial: ${record}`,
+      quote: '',
+      detail: `Shows how its runs went, then asks whether to keep it, change it or drop it. It owns: ${agreement.owns}`,
+      reach: 'Changes this job alone, and only after your answer.',
+      estimate: '5m',
+      due: '',
+      folder: FOLDERS.HOME,
+      prompt: `/${pluginName()}:responsibilities About the ${agreement.name} responsibility: its trial is over. Show me how its runs went, then ask me whether to keep it, change it or drop it.`
+    };
+    return { next: addProposals(ledger, [review], now, agreement.name).ledger, result: undefined };
+  });
 };

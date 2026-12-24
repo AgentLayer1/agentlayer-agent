@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { FOLDERS } from '@/config';
-import { readProposalLedger } from '@/proposals/ledger';
-import { postRoutineCard, routineCard } from '@/responsibilities/cards';
+import { addProposals, decide } from '@/proposals/rules';
+import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
+import { postPilotReview, postRoutineCard, routineCard } from '@/responsibilities/cards';
+import { EMPTY_STATE } from '@/responsibilities/rules';
 import { loadAll } from '@/responsibilities/load';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
 
@@ -52,6 +54,28 @@ describe('a card job', () => {
     expect(postRoutineCard(agreement, nextMonday)).toStartWith('changed:');
     const waiting = readProposalLedger().proposals.filter(({ responsibility, state }) => responsibility === 'weekly-goals' && state === 'waiting');
     expect(waiting.map(({ source }) => source)).toEqual(['routine:weekly-goals:2026-12-21']);
+  });
+});
+
+describe("a pilot's review card", () => {
+  test('says how its runs went and how many of its cards were opened, and opens the review of that job', () => {
+    const digest = validate('digest', { title: 'Digest', owns: 'The digest is there', status: 'pilot', schedule: '0 19 * * *', 'done-when': 'x' }, 'Do it.', []);
+    if (digest.kind !== 'valid') {
+      throw new Error(digest.errors.join('; '));
+    }
+    const card = (source: string) => ({ source, title: source, trigger: 't', quote: '', detail: 'd', reach: 'r', estimate: '5m', due: '', prompt: 'p' });
+    const made = addProposals(EMPTY_LEDGER, [card('task:aa-001'), card('task:aa-002')], MONDAY, 'digest', () => `p-${Math.random()}`);
+    const opened = decide(made.ledger, made.added[0]?.id ?? '', 'start', MONDAY);
+    updateProposals(() => ({ next: opened.outcome === 'decided' ? opened.ledger : made.ledger, result: undefined }));
+    const run = (outcome: 'changed' | 'error') => ({ at: MONDAY.toISOString(), outcome, line: 'x' });
+    postPilotReview(digest.agreement, { ...EMPTY_STATE, history: [run('changed'), run('error'), run('changed')] }, MONDAY);
+    const review = readProposalLedger().proposals.find(({ source }) => source === 'pilot:digest:2026-12-14');
+    expect(review).toMatchObject({
+      responsibility: 'digest',
+      title: 'Keep, change or drop: Digest',
+      trigger: 'Two weeks on trial: 3 runs on record, 1 failed; 1 of 2 cards opened'
+    });
+    expect(review?.prompt).toContain('About the digest responsibility: its trial is over.');
   });
 });
 

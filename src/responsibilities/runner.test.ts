@@ -70,6 +70,11 @@ describe('briefOf', () => {
     expect(brief).toContain('`needs-you: <the one decision');
   });
 
+  test('tells only a watch, a job with an end date, that it may end itself', () => {
+    expect(briefOf(agreementOf('refund', { until: '2026-12-20' }), EMPTY_STATE, NOW)).toContain('`done: <what happened>`');
+    expect(briefOf(agreementOf('my-prs'), EMPTY_STATE, NOW)).not.toContain('`done:');
+  });
+
   test('quotes the event that started it after the instructions, fenced as untrusted, a closing tag in it defused', () => {
     const event = {
       kind: 'github.pull_request.review_requested',

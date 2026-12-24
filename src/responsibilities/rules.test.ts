@@ -170,3 +170,40 @@ describe('termOf', () => {
     expect(termOf(agreement, '2026-12-13')).toBe('ended');
   });
 });
+
+describe('a watch', () => {
+  const watch = agreementOf({ until: '2026-12-20', review: '' });
+
+  test('retires itself on done:, and always says so; a job with no end date only reports a change', () => {
+    const quiet = agreementOf({ until: '2026-12-20', review: '', engage: 'silent' });
+    expect(applyRunEnd(EMPTY_STATE, quiet, run('done: the refund landed'))).toMatchObject({
+      endsJob: 'retired',
+      notify: true,
+      report: true,
+      line: 'the refund landed',
+      state: { lastOutcome: 'changed', state: 'idle' }
+    });
+    const ongoing = applyRunEnd(EMPTY_STATE, agreementOf(), run('done: all answered'));
+    expect([ongoing.endsJob, ongoing.state.lastOutcome]).toEqual([undefined, 'changed']);
+  });
+
+  const after = (answers: readonly string[], agreement = watch) =>
+    answers.reduce<{ state: ResponsibilityState; ends: (string | undefined)[] }>(
+      ({ state, ends }, answer) => {
+        const end = applyRunEnd(state, agreement, run(answer));
+        return { state: end.state, ends: [...ends, end.endsJob] };
+      },
+      { state: EMPTY_STATE, ends: [] }
+    );
+
+  test('pauses on its third failure in a row, says why, and gets three more once resumed', () => {
+    const failed = after(Array.from({ length: 6 }, () => 'error: the site is down'));
+    expect(failed.ends).toEqual([undefined, undefined, 'paused', undefined, undefined, 'paused']);
+    expect(failed.state).toMatchObject({ state: 'needs-you', needs: 'paused after 3 failed runs in a row: the site is down' });
+  });
+
+  test('starts counting again after one good run, and a job that is no watch never pauses itself', () => {
+    expect(after(['error: a', 'error: b', 'quiet: nothing yet', 'error: c', 'error: d']).ends.every((end) => end === undefined)).toBe(true);
+    expect(after(['error: a', 'error: b', 'error: c', 'error: d'], agreementOf()).ends.every((end) => end === undefined)).toBe(true);
+  });
+});

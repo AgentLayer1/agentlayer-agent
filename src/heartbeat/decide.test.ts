@@ -547,6 +547,74 @@ describe('a run that died', () => {
   });
 });
 
+describe('a job that ends itself', () => {
+  const watch = agreementOf('refund', { until: '2026-12-20', review: '' });
+  const answering = (answer: string, state: Partial<ResponsibilityState> = {}) =>
+    decide(
+      input({
+        agreements: [watch],
+        book: bookWith({ refund: { run: runOf('refund'), seenStatus: 'active', ...state } }, { wokeAt: at(-1) }),
+        seen: { ...SEEN, ended: [{ agentId: 'agent-refund', reason: 'answer', answer }] }
+      })
+    );
+
+  test('a watch that ends on done: is set retired with one card, and the next tick notices no change', () => {
+    const done = answering('done: the refund landed');
+    expect(done.effects).toContainEqual({ kind: 'status', job: 'refund', status: 'retired' });
+    expect(done.effects.filter((item) => item.kind === 'result')).toHaveLength(1);
+    expect(jobOf(done.book, 'refund').seenStatus).toBe('retired');
+  });
+
+  test('its third failure in a row sets it paused, needing the operator', () => {
+    const failed = { at: at(-60), outcome: 'error' as const, line: 'down' };
+    const third = answering('error: down', { history: [failed, failed] });
+    expect(third.effects).toContainEqual({ kind: 'status', job: 'refund', status: 'paused' });
+    expect(jobOf(third.book, 'refund')).toMatchObject({ state: 'needs-you', seenStatus: 'paused' });
+  });
+});
+
+describe('a pilot', () => {
+  const pilot = agreementOf('digest', { status: 'pilot', review: '', schedule: '0 19 * * *' });
+  const asks = (state: Partial<ResponsibilityState>, agreement = pilot) =>
+    decide(input({ agreements: [agreement], book: bookWith({ digest: { lastRunAt: at(-60), ...state } }, { wokeAt: at(-1) }) }));
+  const asked = (decision: { effects: readonly Effect[] }): number =>
+    decision.effects.filter((item) => item.kind === 'pilot-review').length;
+
+  test('is asked about once, two weeks after it began', () => {
+    const began = decide(input({ agreements: [pilot] }));
+    expect(jobOf(began.book, 'digest').pilotReviewAt).toBe(at(14 * 24 * 60));
+    expect(asked(asks({ seenStatus: 'pilot', pilotReviewAt: at(1) }))).toBe(0);
+    const due = asks({ seenStatus: 'pilot', pilotReviewAt: at(0) });
+    expect(asked(due)).toBe(1);
+    expect(asked(decide(input({ agreements: [pilot], book: due.book }))), 'never twice').toBe(0);
+  });
+
+  test('one already on trial counts from when its schedule was first seen', () => {
+    expect(asked(asks({ seenStatus: 'pilot', armedAt: at(-15 * 24 * 60) }))).toBe(1);
+    expect(asked(asks({ seenStatus: 'pilot', armedAt: at(-10 * 24 * 60) }))).toBe(0);
+  });
+
+  test('keeps its date through a run, drops it when kept, and starts afresh when put back on trial', () => {
+    const ended = decide(
+      input({
+        agreements: [pilot],
+        book: bookWith({ digest: { run: runOf('digest'), seenStatus: 'pilot', pilotReviewAt: at(500) } }, { wokeAt: at(-1) }),
+        seen: { ...SEEN, ended: [{ agentId: 'agent-digest', reason: 'answer', answer: 'quiet: nothing' }] }
+      })
+    );
+    expect(jobOf(ended.book, 'digest').pilotReviewAt).toBe(at(500));
+    const kept = asks({ seenStatus: 'pilot', pilotReviewAt: '' }, agreementOf('digest', { schedule: '0 19 * * *' }));
+    expect(jobOf(kept.book, 'digest').pilotReviewAt).toBeUndefined();
+    const again = decide(input({ agreements: [pilot], book: kept.book }));
+    expect(jobOf(again.book, 'digest').pilotReviewAt).toBe(at(14 * 24 * 60));
+  });
+
+  test('with a review date or an end of its own is left to it', () => {
+    const dated = agreementOf('digest', { status: 'pilot', schedule: '0 19 * * *' });
+    expect(asked(asks({ seenStatus: 'pilot', pilotReviewAt: at(-1) }, dated))).toBe(0);
+  });
+});
+
 describe('settling and waiting', () => {
   test('after a gap nothing starts for two minutes; then it does', () => {
     const woke = decide(input({ agreements: [JOB], lastTickAt: at(-30) }));

@@ -35,6 +35,7 @@ const BRAIN_TIMEOUT_MINUTES = 45;
 const SCOUT_TIMEOUT_MINUTES = 20;
 export const HOME_DAILY_RUNS = 40;
 const DAILY_ALERTS = 10;
+const PILOT_MS = 14 * 24 * 60 * MINUTE_MS;
 
 /** The triggers the heartbeat raises itself, beside an event's own kind. */
 export const TRIGGER = {
@@ -160,6 +161,7 @@ export type Effect =
     }
   | { readonly kind: 'brain-cards' }
   | { readonly kind: 'sweep-cards' }
+  | { readonly kind: 'pilot-review'; readonly job: string }
   | { readonly kind: 'dashboard' }
   | {
       readonly kind: 'status';
@@ -326,7 +328,8 @@ const recordEnded = (
     ...(state.seenStatus ? { seenStatus: state.seenStatus } : {}),
     ...(state.pending ? { pending: state.pending } : {}),
     ...(state.triedAt ? { triedAt: state.triedAt, retried: state.retried ?? false } : {}),
-    ...(state.pilotSince && !agreement ? { pilotSince: state.pilotSince } : {})
+    ...(state.pilotSince && !agreement ? { pilotSince: state.pilotSince } : {}),
+    ...(state.pilotReviewAt === undefined ? {} : { pilotReviewAt: state.pilotReviewAt })
   };
   // An interrupted run leaves the job as it was, says so, and runs again on its schedule: no card, alert or report, and
   // it never counts toward the job's runs today. A run that gets another try ends the same way, its retry in the slot.
@@ -364,6 +367,7 @@ const recordEnded = (
     ...end.state,
     ...carried,
     ...fingerprint,
+    ...(end.endsJob ? { seenStatus: end.endsJob } : {}),
     history: end.state.history.map((record, index) => (index === 0 ? { runId, ...record } : record))
   };
   const outcome = ended.lastOutcome ?? OUTCOME.error;
@@ -372,6 +376,7 @@ const recordEnded = (
   const withEnd: Acc = {
     ...acc,
     book: withJob(acc.book, name, ended),
+    effects: end.endsJob ? [...acc.effects, { kind: 'status', job: name, status: end.endsJob }] : acc.effects,
     chain: [...acc.chain, `job:${name}:${outcome}`]
   };
   const reported =
@@ -405,16 +410,35 @@ const noticeStatus = (acc: Acc, ctx: Ctx, agreement: Agreement): Acc => {
   if (before === agreement.status) {
     return acc;
   }
-  const { needs, lastLine, ...rest } = state;
+  const { needs, lastLine, pilotReviewAt: _reviewAt, ...rest } = state;
   const resumed =
     before === RESPONSIBILITY_STATUS.paused && isRunnable(agreement) && needs !== undefined
       ? { ...rest, state: RUN_STATE.idle, ...(lastLine !== undefined && lastLine !== needs ? { lastLine } : {}) }
-      : state;
+      : { ...rest, ...(needs === undefined ? {} : { needs }), ...(lastLine === undefined ? {} : { lastLine }) };
+  const reviewed =
+    agreement.status === RESPONSIBILITY_STATUS.pilot
+      ? { ...resumed, pilotReviewAt: new Date(ctx.nowMs + PILOT_MS).toISOString() }
+      : resumed;
   const piloted =
     before !== undefined && before !== RESPONSIBILITY_STATUS.pilot && agreement.status === RESPONSIBILITY_STATUS.pilot
-      ? { ...resumed, pilotSince: ctx.at }
-      : resumed;
+      ? { ...reviewed, pilotSince: ctx.at }
+      : reviewed;
   return setJob(acc, agreement.name, () => ({ ...piloted, seenStatus: agreement.status }));
+};
+
+// A pilot with no review date is asked about once, two weeks in, so none stays on trial for good. One that was a pilot
+// before this was kept counts from when its schedule was first seen.
+const reviewPilot = (acc: Acc, ctx: Ctx, agreement: Agreement): Acc => {
+  const { pilotReviewAt, armedAt } = jobOf(acc.book, agreement.name);
+  if (agreement.status !== RESPONSIBILITY_STATUS.pilot || agreement.review || agreement.until || pilotReviewAt === '') {
+    return acc;
+  }
+  const reviewAt = pilotReviewAt ?? new Date((ms(armedAt) || ctx.nowMs) + PILOT_MS).toISOString();
+  const isDue = ms(reviewAt) <= ctx.nowMs;
+  const asked = isDue ? effect(acc, { kind: 'pilot-review', job: agreement.name }) : acc;
+  return pilotReviewAt === reviewAt && !isDue
+    ? acc
+    : setJob(asked, agreement.name, (state) => ({ ...state, pilotReviewAt: isDue ? '' : reviewAt }));
 };
 
 // Past `until` a job retires; a week past its review it pauses and says so, so nothing runs forever unreviewed.
@@ -865,7 +889,7 @@ export const decide = (input: DecideInput): Decision => {
     chain: []
   };
   const statuses = input.agreements.reduce(
-    (acc, agreement) => applyTerm(noticeStatus(acc, ctx, agreement), ctx, agreement),
+    (acc, agreement) => reviewPilot(applyTerm(noticeStatus(acc, ctx, agreement), ctx, agreement), ctx, agreement),
     begin
   );
   const armed = input.agreements

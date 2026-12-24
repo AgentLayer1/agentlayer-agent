@@ -7,7 +7,7 @@ import { notesProblem, readNotes } from '@/notes/ledger';
 import { capToday, notesOn, roomToday } from '@/notes/rules';
 import { writeReport } from '@/reports/reports';
 import { sendAlert, type AlertAdapter } from '@/responsibilities/alerts';
-import { postRoutineCard } from '@/responsibilities/cards';
+import { postPilotReview, postRoutineCard } from '@/responsibilities/cards';
 import { runCheck } from '@/responsibilities/checks/run';
 import { KINDS, kindOf } from '@/responsibilities/kinds';
 import { dayOf, jobOf, readBook, revised, updateBook, withJob, type JobBook } from '@/responsibilities/ledger';
@@ -489,6 +489,16 @@ const applyAfter = async (
     }
   } catch (error) {
     heartbeatLog.warn(`the inbox wasn't swept: ${String(error)}`);
+  }
+  try {
+    effects.forEach((item) => {
+      const pilot = item.kind === 'pilot-review' ? byName.get(item.job) : undefined;
+      if (pilot) {
+        postPilotReview(pilot, jobOf(book, pilot.name), now);
+      }
+    });
+  } catch (error) {
+    heartbeatLog.warn(`a pilot's review card didn't reach the inbox: ${String(error)}`);
   }
   try {
     if (effects.some((item) => item.kind === 'brain-cards')) {
