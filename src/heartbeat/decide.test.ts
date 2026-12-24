@@ -540,8 +540,7 @@ describe('a run that died', () => {
 
   test('a last try that a Run now or another job\'s end also asked for is still the last, and still a follow-up', () => {
     const asked = decide(input({ agreements: [daily], book: dying({ deadlineAt: at(30) }), seen, events: [eventOf('run-1', 'run', 'evening-wrap')] }));
-    const book = { ...asked.book, jobs: { ...asked.book.jobs } };
-    const next = decide(input({ agreements: [daily], book, seen: SEEN, now: new Date(at(1)), lastTickAt: at(0) }));
+    const next = decide(input({ agreements: [daily], book: asked.book, seen: SEEN, now: new Date(at(1)), lastTickAt: at(0) }));
     expect(next.starts.map(({ trigger, lastTry }) => [trigger, lastTry])).toEqual([['run', true]]);
     const lost = decide(input({ agreements: [daily], book: dying({ trigger: 'run', lastTry: true, runner: 'gone', deadlineAt: at(30) }), seen }));
     expect(jobOf(lost.book, 'evening-wrap').lastOutcome).toBe('error');

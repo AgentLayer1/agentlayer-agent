@@ -24,7 +24,7 @@ import {
   parseView,
   type RunnerLock
 } from './contract';
-import type { Answer, Ended, GuardState, Run, RunnerTab } from '../types';
+import type { Answer, GuardState, Run, RunnerTab } from '../types';
 
 /**
  * The runner: the one Claude Code tab per home that holds `live/heartbeat/runner.json`, beats it every minute by compare-and-swap,
@@ -140,7 +140,7 @@ async function ownToken($: EngineInterface): Promise<string> {
 // A tab that stops being the runner keeps nothing of its runs: the next runner's tick ends them.
 async function setRole($: EngineInterface, next: Role): Promise<void> {
   await changeTab($, (current) =>
-    next === ROLE.runner ? { ...current, role: next } : { ...current, role: next, answer: null, pulsedAt: 0, sleptAt: 0, ends: [], handbacks: {} }
+    next === ROLE.runner ? { ...current, role: next } : { ...TAB_EMPTY, token: current.token, role: next }
   );
   if (next !== ROLE.runner) {
     await changeGuard($, (current) => ({ ...current, lineage: {} }));

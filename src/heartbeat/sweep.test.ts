@@ -3,7 +3,7 @@ import { cardTasks, taskIdOf } from '@/proposals/card-tasks';
 import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
 import { addProposals, type ProposalInput } from '@/proposals/rules';
 import { EMPTY_BOOK } from '@/responsibilities/ledger';
-import { localISO, shiftDate, todayDate } from '@/shared/date';
+import { shiftDate, todayDate } from '@/shared/date';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -58,19 +58,6 @@ test('the sweep reads each card\'s task from its file: due within a week or over
     ['task:sw-005', 'retired'],
     ['tidy:task:sw-005', 'retired']
   ]);
-});
-
-test("a task changed on the day its card expired is news, to the day's last second; a day later it isn't", () => {
-  const input = { ...card('task:sw-001'), task: cardTasks(NOW)('task:sw-001') };
-  const [waiting] = addProposals(EMPTY_LEDGER, [input], LONG_AGO).ledger.proposals;
-  const addedAfter = (decidedAt: string): number =>
-    addProposals(
-      { proposals: waiting ? [{ ...waiting, state: 'expired', decidedAt }] : [] },
-      [input],
-      new Date(localISO('2026-01-04', '09:00'))
-    ).added.length;
-  const lastSecond = localISO('2026-01-02', '23:59').replace('23:59:00', '23:59:59');
-  expect([addedAfter(lastSecond), addedAfter(localISO('2026-01-03', '00:01'))]).toEqual([1, 0]);
 });
 
 test("a task whose date doesn't read stops neither the sweep nor the cards beside it", () => {

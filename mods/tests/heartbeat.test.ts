@@ -161,6 +161,13 @@ const band = async ($: Engine) => {
   return { texts, links };
 };
 
+// A machine that sleeps while `on` is set: no timer of a minute or more fires, so no pulse comes.
+const sleeper = (on: On): { on: boolean } => {
+  const asleep = { on: false };
+  on('clock.after', {}, (_$, e, next) => (asleep.on && e.ms >= MINUTE ? new Promise<never>(() => {}) : next(e)));
+  return asleep;
+};
+
 // The session state a /clear empties, held by the test so it can empty it and read it; given a value, what a load of the
 // mod before a reload left there.
 const clearable = (on: On, key: 'heartbeat' | 'guard', value: unknown = undefined) => {
@@ -749,17 +756,17 @@ describe('the runner', () => {
   });
 
   test('a pulse long after the last one ticks at once and says the machine slept; one on time says nothing', async ($, on) => {
-    const asleep = { on: false };
-    on('clock.after', {}, (_$, e, next) => (asleep.on && e.ms >= MINUTE ? new Promise<never>(() => {}) : next(e)));
+    const asleep = sleeper(on);
     const { host } = await runner($, on, []);
     const slept = (): unknown => host.ticks.at(-1)?.slept;
     host.files[INBOX_EVENT] = '{}';
     await host.clock.advance(MINUTE);
     expect(slept(), 'the control: a minute on').toBeUndefined();
+    delete host.files[INBOX_EVENT];
     asleep.on = true;
     await host.clock.advance(MINUTE);
     const ticks = host.ticks.length;
-    await host.clock.advance(4 * MINUTE);
+    await host.clock.advance(3 * MINUTE);
     expect(host.ticks.length, 'nothing ran while it slept').toBe(ticks);
     asleep.on = false;
     await band($);
@@ -782,8 +789,7 @@ describe('the runner', () => {
   test('after a sleep nothing starts from an older answer until a tick that says so lands, a failed one included', async ($, on) => {
     const refusing = { on: true };
     on('agent.spawn', {}, (_$, e, next) => (refusing.on ? { deny: 'try again' } : next(e)));
-    const asleep = { on: false };
-    on('clock.after', {}, (_$, e, next) => (asleep.on && e.ms >= MINUTE ? new Promise<never>(() => {}) : next(e)));
+    const asleep = sleeper(on);
     const { host } = await runner($, on);
     asleep.on = true;
     await host.clock.advance(MINUTE);
@@ -807,8 +813,7 @@ describe('the runner', () => {
   });
 
   test('a sleep during the last look at the lock stops the spawn, and the tab keeps its role', async ($, on) => {
-    const asleep = { on: false };
-    on('clock.after', {}, (_$, e, next) => (asleep.on && e.ms >= MINUTE ? new Promise<never>(() => {}) : next(e)));
+    const asleep = sleeper(on);
     const looking = Promise.withResolvers<void>();
     const woken = Promise.withResolvers<void>();
     const hold = { next: false };

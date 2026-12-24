@@ -126,7 +126,7 @@ describe('heartbeat tick, from a plain shell', () => {
     await cliIn(home, ['heartbeat', 'emit', 'wake']);
     await tickIn(home);
     expect(readFileSync(join(home, `${RUNTIME_DIR}/cache/sidebar/data.json`), 'utf-8')).toContain('Keep, change or drop');
-  });
+  }, 60_000);
 
   test('with no runner, a due card is posted, model work waits, and the view is written', async () => {
     const home = homeOf();

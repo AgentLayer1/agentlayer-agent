@@ -73,7 +73,6 @@ const mayRetry = (agreement: Agreement | undefined, run: Run | undefined, reason
   agreement !== undefined &&
   kindOf(agreement).queued &&
   run?.trigger === TRIGGER.schedule &&
-  !run.lastTry &&
   reason === END_REASON.lost &&
   line !== LOST.redefined;
 
@@ -359,20 +358,10 @@ const recordEnded = (
       lastRunAt: ctx.at,
       lastOutcome: OUTCOME.interrupted,
       lastLine: `interrupted: ${line}${retries ? '; trying once more' : ''}`,
-      ...(retries
-        ? {
-            pending: {
-              ...state.pending,
-              ...causeOf(state.pending, held.run),
-              lastTry: true,
-              trigger: strongest(state.pending?.trigger, TRIGGER.retry),
-              at: state.pending?.at ?? ctx.at
-            }
-          }
-        : {}),
       history: [{ runId, at: ctx.at, seconds, outcome: OUTCOME.interrupted, line }, ...state.history].slice(0, HISTORY_KEPT)
     };
-    return { ...acc, book: withJob(acc.book, name, ended), chain: chainAfter(OUTCOME.interrupted) };
+    const next: Acc = { ...acc, book: withJob(acc.book, name, ended), chain: chainAfter(OUTCOME.interrupted) };
+    return retries ? hold(next, ctx, { job: name, trigger: TRIGGER.retry, force: false, holds: true, lastTry: true }) : next;
   }
   if (!agreement) {
     const ended = { ...builtInEnd(state, answer, reason, { runId, at: ctx.at, seconds }), ...carried };
@@ -435,7 +424,7 @@ const noticeStatus = (acc: Acc, ctx: Ctx, agreement: Agreement): Acc => {
   const state = jobOf(acc.book, agreement.name);
   const before = state.seenStatus;
   const isPilot = agreement.status === RESPONSIBILITY_STATUS.pilot;
-  if (before === agreement.status && !(isPilot && !state.pilotSince)) {
+  if (before === agreement.status && (!isPilot || state.pilotSince)) {
     return acc;
   }
   const { needs, lastLine, ...rest } = state;
@@ -500,7 +489,8 @@ const dueAt = (ctx: Ctx, agreement: Agreement, state: ResponsibilityState): numb
   return due ? due.getTime() : Infinity;
 };
 
-const settlingIn = (book: JobBook, ctx: Ctx): boolean => book.settleUntil !== undefined && ms(book.settleUntil) > ctx.nowMs;
+/** Whether the book a decision made is settling: `decide` drops a `settleUntil` that has passed. */
+export const isSettling = ({ settleUntil }: JobBook): boolean => settleUntil !== undefined;
 
 const lostLine = (ctx: Ctx, settling: boolean, { job, kind, runner, agentId, startedAt, deadlineAt }: Run): string | null => {
   // A run no agent has taken yet never starts on a brief its job no longer gives, as after an update made it code.
@@ -561,7 +551,7 @@ const endOff = (acc: Acc, ctx: Ctx, seen: Seen): Acc =>
 const endLost = (acc: Acc, ctx: Ctx): Acc =>
   Object.entries(acc.book.jobs).reduce((next, [name, state]) => {
     const run = state.run;
-    const line = run ? lostLine(ctx, settlingIn(acc.book, ctx), run) : null;
+    const line = run ? lostLine(ctx, isSettling(acc.book), run) : null;
     return run && line
       ? log(
           recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost),
@@ -699,7 +689,7 @@ const queueHeld = (acc: Acc, job: string): boolean =>
 
 // Admission: one live run per job, agreement jobs one at a time, only the scout beside the brain, the caps, the tasks
 // gate, and model work only in the live runner's own tick. Nothing starts while settling, a card's check included, since a
-// Mac that wakes for seconds would cut it off; the brain holds model work alone. What can't start yet keeps its one slot; a cap drops it only when nothing is lost by that.
+// Mac that wakes for seconds would cut it off; the brain holds model work alone. What can't start yet keeps its one slot.
 const admit = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   const { job } = candidate;
   const agreement = ctx.byName.get(job);
@@ -707,7 +697,7 @@ const admit = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   const readsTasks = kind.kind === KINDS.tasks.kind;
   const state = jobOf(acc.book, job);
   const { runner, seen } = ctx.input;
-  const settling = settlingIn(acc.book, ctx);
+  const settling = isSettling(acc.book);
   const besideBrain = kind.kind === KINDS.scout.kind || kind.kind === KINDS.brain.kind;
   const waitsForBrain = !kind.postsCard && isLive(acc, BRAIN) && !besideBrain;
   if (settling || waitsForBrain || isLive(acc, job) || (kind.queued && queueHeld(acc, job))) {
@@ -922,7 +912,7 @@ export const decide = (input: DecideInput): Decision => {
   const wake = fresh.find(({ event }) => event.job === undefined && event.kind === TRIGGER.wake);
   const scoutAsk = fresh.find(({ event }) => event.job === undefined && event.kind === TRIGGER.scout);
   const intervalDue = !ended.book.wokeAt || ctx.nowMs - ms(ended.book.wokeAt) >= input.everyMinutes * MINUTE_MS;
-  const settling = ended.book.settleUntil !== undefined;
+  const settling = isSettling(ended.book);
   // A wake while settling still comes due: admission holds it in the slot until settling ends.
   const woke = wake !== undefined || (ctx.around && intervalDue && !settling);
   const awake: Acc = woke ? effect({ ...ended, book: { ...ended.book, wokeAt: ctx.at } }, { kind: 'sweep-cards' }) : ended;

@@ -35,6 +35,7 @@ import {
   dayIn,
   causeOf,
   decide,
+  isSettling,
   releaseClaim,
   type DecideInput,
   type Effect,
@@ -563,19 +564,21 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
   const byName = new Map(base.agreements.map((agreement) => [agreement.name, agreement]));
   const first = readBook();
   const before = readView();
-  // Only a tick carrying what a runner saw can start runs, so only it pays for what building one reads: the open sessions,
-  // the tools, the tasks summary and the scout's brief. Whether it is the live runner's is judged under the lock.
+  // Only a tick carrying what a runner saw, of a machine that didn't just sleep, can start runs, so only it pays for what
+  // building one reads: the tools, the tasks summary and the scout's brief. Whether it is the live runner's is judged under
+  // the lock.
+  const mayStart = seen !== undefined && !seen.slept;
   const sessions = seen ? await recentSessions() : '';
   const writtenAt = seen ? summaryWrittenAt() : '';
   const plugin = pluginName();
   const scouts =
-    seen !== undefined && base.notes.on && base.notes.room > 0 && base.agreements.some((agreement) => kindOf(agreement).kind === KINDS.scout.kind);
+    mayStart && base.notes.on && base.notes.room > 0 && base.agreements.some((agreement) => kindOf(agreement).kind === KINDS.scout.kind);
   const build: BuildContext = {
     now,
     sessions,
     plugin,
-    pluginTools: await pluginToolNames(seen !== undefined),
-    tasksSection: seen ? tasksSection(now, writtenAt) : '',
+    pluginTools: await pluginToolNames(mayStart),
+    tasksSection: mayStart ? tasksSection(now, writtenAt) : '',
     scout: scouts ? scoutRun(now, seen?.folders ?? [], plugin) : null
   };
   const fingerprint = seen ? tasksFingerprint(now, sessions, writtenAt) : null;
@@ -645,10 +648,10 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
   const token = locked.input.runner?.token;
   const runs = Object.values(locked.book.jobs).flatMap(({ run }) => (run && run.runner === token ? [run] : []));
   // While settling a run goes back without its prompt, so the runner starts none that still waits for its agent.
-  const isSettling = locked.book.settleUntil !== undefined;
+  const settling = isSettling(locked.book);
   return {
     runner: locked.runner,
-    runs: locked.runner ? runs.map(({ prompt, ...run }) => (isSettling || prompt === undefined ? run : { ...run, prompt })) : [],
+    runs: locked.runner ? runs.map((run) => (settling ? { ...run, prompt: undefined } : run)) : [],
     nextAt: locked.nextAt,
     revision: locked.book.revision
   };
