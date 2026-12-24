@@ -226,6 +226,10 @@ export interface ProposalItem {
    */
   action?: CardAction;
   /**
+   * A finished draft it starts from, HOME-relative; absent when there is none.
+   */
+  draft?: string;
+  /**
    * When a proposal put off with Later shows again, an ISO time with an offset; '' when it shows now.
    */
   laterUntil: string;

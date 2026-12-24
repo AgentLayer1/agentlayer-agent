@@ -60,6 +60,10 @@ export interface Proposal {
    * Set when Start does the thing itself rather than open a session: it closes the task its source names.
    */
   action?: CardAction;
+  /**
+   * A draft the work already has, by its path in the home (`reports/drafts/…`); absent when Start begins from nothing.
+   */
+  draft?: string;
   createdAt: string;
   state: ProposalState;
   /**
@@ -129,6 +133,7 @@ const parseProposal = (data: unknown): Proposal | null => {
     state,
     ...(typeof data.pr === 'string' ? { pr: data.pr } : {}),
     ...(data.action === CARD_ACTION.closeTask ? { action: CARD_ACTION.closeTask } : {}),
+    ...(typeof data.draft === 'string' ? { draft: data.draft } : {}),
     ...(typeof data.retiredBy === 'string' ? { retiredBy: data.retiredBy } : {})
   };
 };

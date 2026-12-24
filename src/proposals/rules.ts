@@ -43,7 +43,7 @@ export type ProposalInput = Pick<
   Proposal,
   'source' | 'title' | 'trigger' | 'quote' | 'detail' | 'reach' | 'estimate' | 'due' | 'prompt'
 > &
-  Partial<Pick<Proposal, 'folder' | 'pr' | 'action'>> & {
+  Partial<Pick<Proposal, 'folder' | 'pr' | 'action' | 'draft'>> & {
     /** When something last happened on it, an ISO time: later than its dismissal, it brings the card back. Never stored. */
     newsAt?: string;
     /** When what it is about last changed, an ISO time: later than its expiry, it brings the card back. Never stored. */
@@ -130,6 +130,17 @@ const proposalOf = (
   decidedAt: ''
 });
 
+// A card that brings a draft takes the place of the one showing on the same source without one, whoever posted it: it
+// is the same work, further along. One the operator put off stays theirs.
+const withoutDraftless = (proposals: readonly Proposal[], { source, draft }: ProposalInput, now: Date): readonly Proposal[] =>
+  draft
+    ? proposals.map((proposal) =>
+        proposal.source === source && isWaiting(proposal) && !proposal.draft && isShown(proposal.laterUntil, now.getTime())
+          ? { ...proposal, state: 'retired', decidedAt: nowISO(now) }
+          : proposal
+      )
+    : proposals;
+
 /**
  * Adds each input that isn't blocked by its source or by the backlog, in order.
  */
@@ -143,7 +154,7 @@ export const addProposals = (
   const nowMs = now.getTime();
   return inputs.reduce<Added>(
     (result, input) => {
-      const { proposals } = result.ledger;
+      const proposals = withoutDraftless(result.ledger.proposals, input, now);
       const reason =
         blockedBy(proposals, input, nowMs) ||
         (proposals.filter((proposal) => isWaiting(proposal) && !isRunCard(proposal)).filter(ownedBy(responsibility)).length >=
@@ -339,7 +350,7 @@ export const reopen = (ledger: ProposalLedger, id: string): ProposalLedger => ({
 export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
   ledger.proposals
     .filter(isWaiting)
-    .map(({ id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt, action }) => ({
+    .map(({ id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt, action, draft }) => ({
       id,
       responsibility,
       title,
@@ -352,6 +363,7 @@ export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
       laterUntil,
       folder,
       ...(action ? { action } : {}),
+      ...(draft ? { draft } : {}),
       at: createdAt
     }));
 

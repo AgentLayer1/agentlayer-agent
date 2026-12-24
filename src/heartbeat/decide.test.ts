@@ -547,6 +547,39 @@ describe('a run that died', () => {
   });
 });
 
+describe("a job that starts on another's end", () => {
+  const prep = agreementOf('prep', { schedule: '', on: ['job:morning-brief:changed'], 'runs-per-day': 2 });
+  const brief = agreementOf('morning-brief', { schedule: '0 7 * * *' });
+  const ending = (answer: string, fields: Partial<DecideInput> = {}, agreements: Agreement[] = [brief, prep]) =>
+    decide(
+      input({
+        agreements,
+        book: bookWith({ 'morning-brief': { run: runOf('morning-brief') } }, { wokeAt: at(-1) }),
+        seen: { ...SEEN, ended: [{ agentId: 'agent-morning-brief', reason: 'answer', answer }] },
+        ...fields
+      })
+    );
+
+  test('starts in the same tick when that job changed something, and not when it was quiet or failed', () => {
+    expect(ending('changed: brief written').starts.map((start) => [start.job, start.trigger])).toEqual([['prep', 'job:morning-brief:changed']]);
+    expect(ending('quiet: already written').starts).toEqual([]);
+    expect(ending('error: no home').starts).toEqual([]);
+  });
+
+  test('waits in its slot when it cannot start yet, and runs once', () => {
+    const held = ending('changed: brief written', { lastTickAt: at(-30) });
+    expect([held.starts, jobOf(held.book, 'prep').pending?.trigger]).toEqual([[], 'job:morning-brief:changed']);
+    const next = decide(input({ agreements: [brief, prep], book: { ...held.book, settleUntil: at(-1) } }));
+    expect(next.starts.map((start) => start.job)).toEqual(['prep']);
+    expect(jobOf(next.book, 'prep').pending).toBeUndefined();
+  });
+
+  test("a job that listens to its own end is never started by it, so it can't loop", () => {
+    const own = agreementOf('morning-brief', { schedule: '0 7 * * *', on: ['job:morning-brief:changed'] });
+    expect(ending('changed: brief written', {}, [own]).starts).toEqual([]);
+  });
+});
+
 describe('a job that ends itself', () => {
   const watch = agreementOf('refund', { until: '2026-12-20', review: '' });
   const answering = (answer: string, state: Partial<ResponsibilityState> = {}) =>

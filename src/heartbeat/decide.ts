@@ -911,12 +911,19 @@ export const decide = (input: DecideInput): Decision => {
   // A wake while settling still comes due: admission holds it in the slot until settling ends.
   const woke = wake !== undefined || (ctx.around && intervalDue && !settling);
   const awake: Acc = woke ? effect({ ...ended, book: { ...ended.book, wokeAt: ctx.at } }, { kind: 'sweep-cards' }) : ended;
+  // Another job's end (`job:<name>:changed`) starts a job whose `on:` names it; a job's own never starts it again.
+  const endingFor = (agreement: Agreement): string | undefined =>
+    awake.chain.find((kind) => !kind.startsWith(`job:${agreement.name}:`) && matchesOn(agreement.on, kind));
   // A schedule's clock raises only a job with no live run: one still running would otherwise queue the slot it runs.
   const triggered = running.flatMap((agreement): Candidate[] => {
     const state = jobOf(awake.book, agreement.name);
     const candidate = triggeredBy(state, agreement, eventsFor(fresh, agreement));
-    if (candidate) {
-      return [candidate];
+    const ending = endingFor(agreement);
+    if (candidate || ending) {
+      return [
+        ...(candidate ? [candidate] : []),
+        ...(ending ? [{ job: agreement.name, trigger: ending, force: false, holds: true }] : [])
+      ];
     }
     const kind = kindOf(agreement);
     return (kind.queued || kind.postsCard) && state.run === undefined && dueAt(ctx, agreement, state) <= ctx.nowMs

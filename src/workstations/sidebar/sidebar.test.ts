@@ -240,6 +240,12 @@ describe('the page’s rules', () => {
     expect(main()).toMatchObject({ verb: 'start', label: 'Start' });
   });
 
+  test('a card with a draft links the file itself', () => {
+    const data = { commands: pageApi.commandsFor(entry), entry: { home: '/home/ada/agent/' } };
+    const links = pageApi.messageActions(data, { id: 'p-1', draft: 'reports/drafts/a reply.md' }).filter(({ verb }) => verb === 'open');
+    expect(links).toMatchObject([{ label: 'Open draft', href: 'file:///home/ada/agent/reports/drafts/a%20reply.md' }]);
+  });
+
   test('says what a queued job waits behind', () => {
     const jobs = [{ name: 'scout', title: 'Scout for notes' }, { name: 'evening-wrap', title: 'Evening wrap' }, { name: 'morning-brief', title: 'Morning brief' }];
     const view = (running: string[]) => ({ waiting: ['morning-brief'], running: running.map((job) => ({ job })) });

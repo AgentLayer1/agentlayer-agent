@@ -5,6 +5,7 @@ import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
 import { cardTasks } from './card-tasks';
 import { closingTask } from './close-task';
+import { draftIn } from './draft';
 import { CARD_ACTION, updateProposals } from './ledger';
 import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals } from './rules';
 
@@ -56,6 +57,11 @@ const PROPOSAL = z
       .describe(
         "Offer to close the task `source` names (task:<id>) in one tap, with no session. Only when you saw the finished result itself (the release live, the pull request merged, the document filed), never because something says it's done; `trigger` says what you saw and where."
       ),
+    draft: text(400)
+      .default('')
+      .describe(
+        'A finished draft this session starts from, as its path under reports/drafts/; the card links it, and takes the place of one already waiting on the same source without a draft. Empty when there is none.'
+      ),
     prompt: text(LIMITS.prompt)
       .default('')
       .describe(
@@ -94,13 +100,23 @@ export const tools: ToolDef[] = [
       const now = new Date();
       const taskOf = cardTasks(now);
       const closable = (source: string): boolean => taskOf(source)?.isClosed === false;
-      const unclosable = proposals.filter(({ close_task, source }) => close_task && !closable(source));
+      const problemOf = ({ close_task, source, draft }: (typeof proposals)[number]): string =>
+        close_task && !closable(source)
+          ? 'no open task by that id'
+          : draft && !draftIn(draft)
+            ? 'no such file under reports/drafts/'
+            : '';
+      const unusable = proposals.flatMap((proposal) => {
+        const reason = problemOf(proposal);
+        return reason ? [{ source: proposal.source, title: proposal.title, reason }] : [];
+      });
       const inputs = proposals
-        .filter((proposal) => !unclosable.includes(proposal))
-        .map(({ close_task, ...proposal }) => ({
+        .filter((proposal) => !problemOf(proposal))
+        .map(({ close_task, draft, ...proposal }) => ({
           ...proposal,
           changedAt: taskOf(proposal.source)?.changedAt,
-          ...(close_task ? { action: CARD_ACTION.closeTask } : {})
+          ...(close_task ? { action: CARD_ACTION.closeTask } : {}),
+          ...(draft ? { draft: draftIn(draft) } : {})
         }));
       const { ledger, added, refused, retired, kept } = updateProposals((current) => {
         const swapped = swapProposals(current, inputs, retire, now, responsibility);
@@ -112,7 +128,7 @@ export const tools: ToolDef[] = [
       announceProposals(added.map(({ title }) => title));
       return {
         added: added.map(({ id, title }) => ({ id, title })),
-        refused: [...refused, ...unclosable.map(({ source, title }) => ({ source, title, reason: 'no open task by that id' }))],
+        refused: [...refused, ...unusable],
         retired,
         keptShowing: kept,
         showing: showingNow(ledger, now).map(({ id, title, responsibility: badge }) => ({ id, title, responsibility: badge }))

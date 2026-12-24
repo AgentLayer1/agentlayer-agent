@@ -17,6 +17,7 @@ Proposals are sessions waiting for the operator's yes: Start opens a fresh sessi
 - **source**: a key that names the thing, so it is never proposed twice: `task:<id>`, `gh:<owner>/<repo>#<n>`, or `<your name>:<key>`.
 - **pr**: `<owner>/<repo>#<n>`, only when that pull request merging or closing leaves the session nothing to do ("Get #79 ready to ship"): the card then clears itself. Leave it out when work remains after the merge.
 - **close_task**: `true` turns the card into one tap that closes the task its `task:<id>` source names, with no session and no prompt. Use it when a task has only its closing left and you saw the finished result yourself: the release is live, the pull request merged, the document is there. Put what you saw and where in `trigger`, since that is all the operator has to judge by. A line saying it's done, or a due date that passed, isn't it.
+- **draft**: the path of a finished draft under `reports/drafts/` that you wrote for this work, when your job writes them.
 - **folder**: where the work happens: the repo's path for code work, else the home.
 
 Propose nothing rather than filler: a quiet hour is a good hour.

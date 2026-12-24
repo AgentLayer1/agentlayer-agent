@@ -331,3 +331,16 @@ test('what expired in the last day is named once, and an expired card survives a
   expect(expiredLately(swept, DAYS(8.1))).toEqual([]);
   expect(statesOf(parseLedger(JSON.parse(JSON.stringify(swept))))).toEqual(['expired', 'expired']);
 });
+
+test('a card with a draft takes the place of the one waiting on its source, but never of one put off or one with a draft', () => {
+  const ready = { ...input('task:aa-001', 'Read the reply'), draft: 'reports/drafts/2026-11-20-aa-001-reply.md' };
+  const taken = addProposals(withTwo(), [ready], NOW, 'prep', () => 'p-new');
+  expect(taken.added.map(({ title }) => title)).toEqual(['Read the reply']);
+  expect(statesOf(taken.ledger)).toEqual(['retired', 'waiting', 'waiting']);
+  expect(proposalCards(taken.ledger).find(({ id }) => id === 'p-new')?.draft).toBe(ready.draft);
+  expect(addProposals(taken.ledger, [ready], NOW, 'prep').refused.map(({ reason }) => reason)).toEqual(['already proposed']);
+  const put = decide(withTwo(), 'p-0', 'later', NOW);
+  const later = put.outcome === 'decided' ? put.ledger : EMPTY_LEDGER;
+  const refused = addProposals(later, [ready], NOW, 'prep');
+  expect([refused.added, statesOf(refused.ledger)]).toEqual([[], ['waiting', 'waiting']]);
+});

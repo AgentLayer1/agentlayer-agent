@@ -36,4 +36,15 @@ describe('shipped responsibilities', () => {
     expect(due?.toISOString()).toBe('2026-12-15T11:00:00.000Z');
     expect(mayRun(wrap, late, 0, 40, '2026-12-15')).toEqual({ ok: true });
   });
+
+  test('the job that drafts can read the home and write drafts, and reach nothing else', () => {
+    const prep = agreementOf('prep');
+    expect([prep.commands, prep.writes, prep.on]).toEqual([[], ['reports/drafts'], ['job:morning-brief:changed']]);
+    expect(prep.tools.filter((tool) => /bash|web|browser|github|slack|helpdesk|task_(close|update|create|thread)/i.test(tool))).toEqual([]);
+  });
+
+  test("each start on another job's end names a job that ships", () => {
+    const named = names.flatMap((name) => agreementOf(name).on).flatMap((kind) => /^job:([a-z0-9-]+):/.exec(kind)?.[1] ?? []);
+    expect(named.filter((name) => !names.includes(name))).toEqual([]);
+  });
 });

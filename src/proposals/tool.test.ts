@@ -28,12 +28,12 @@ interface Answer {
   keptShowing: { id: string; reason: string }[];
 }
 
-const add = (args: { proposals?: (ReturnType<typeof proposal> & { close_task?: boolean })[]; retire?: { id: string; reason: string; for?: string }[] }) => {
+const add = (args: { proposals?: (ReturnType<typeof proposal> & { close_task?: boolean; draft?: string })[]; retire?: { id: string; reason: string; for?: string }[] }) => {
   const [tool] = tools;
   if (!tool) {
     throw new Error('proposal_add is missing');
   }
-  return tool.handler({ responsibility: '', proposals: (args.proposals ?? []).map((card) => ({ close_task: false, ...card })), retire: args.retire ?? [] }) as Promise<Answer>;
+  return tool.handler({ responsibility: '', proposals: (args.proposals ?? []).map((card) => ({ close_task: false, draft: '', ...card })), retire: args.retire ?? [] }) as Promise<Answer>;
 };
 
 test('a retired card goes, and one already proposed is refused, in one call', async () => {
@@ -120,5 +120,32 @@ describe('a card that closes a task', () => {
     expect(takes(closing('task:ca-001'))).toBe(true);
     expect(takes(closing('gh:acme/app#7')), 'not a task').toBe(false);
     expect(takes({ ...proposal('task:ca-001'), prompt: '' }), 'a session with nothing to run').toBe(false);
+  });
+});
+
+describe('a card that brings a draft', () => {
+  const drafts = resolve(FOLDERS.REPORTS, 'drafts');
+  beforeEach(() => {
+    rmSync(FILES.PROPOSALS, { force: true });
+    mkdirSync(drafts, { recursive: true });
+    writeFileSync(resolve(drafts, 'reply.md'), 'Dear Ada,\n');
+    writeFileSync(resolve(FOLDERS.REPORTS, 'other.md'), 'x');
+  });
+  afterAll(() => {
+    rmSync(drafts, { recursive: true, force: true });
+    rmSync(resolve(FOLDERS.REPORTS, 'other.md'), { force: true });
+    rmSync(FILES.PROPOSALS, { force: true });
+  });
+  const drafted = (draft: string) => ({ ...proposal('task:aa-001'), draft });
+
+  test('opens its session on the draft, and only a file under reports/drafts/ will do', async () => {
+    const refused = await add({ proposals: ['reports/other.md', 'reports/drafts/../other.md', 'reports/drafts/none.md', '/etc/hosts', 'reports/drafts'].map(drafted) });
+    expect([refused.added.length, new Set(refused.refused.map(({ reason }) => reason))]).toEqual([0, new Set(['no such file under reports/drafts/'])]);
+    await add({ proposals: [drafted('reports/drafts/reply.md')] });
+    const [card] = readProposalLedger().proposals;
+    expect(card?.draft).toBe('reports/drafts/reply.md');
+    const prompt = card ? proposalMessages.prompt(card) : '';
+    expect(prompt).toContain(`${resolve(FOLDERS.HOME, 'reports/drafts/reply.md')}. Read it first`);
+    expect(prompt).toEndWith('Work on task:aa-001, then stop.');
   });
 });
