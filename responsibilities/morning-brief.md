@@ -10,7 +10,6 @@ done-when: Today's morning brief is written as a report, or the run says why it 
 engage: always
 tools: [Skill, task_query, task_get, task_scan, attention_write, web_search, report_write, github_run_list, WebSearch, Read, Glob, Grep, Bash]
 commands: [date]
-runs-per-day: 1
 timeout: 20m
 ---
 Run the briefing skill's morning brief (`Skill` with `briefing`, then its morning playbook) exactly as an asked-for brief, writing its report. Ask the operator nothing: where the playbook would ask, take its default and say so in the report.

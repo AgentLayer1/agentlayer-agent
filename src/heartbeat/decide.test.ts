@@ -449,10 +449,10 @@ describe('the runner and lost runs', () => {
     expect(jobOf(cut.book, 'my-prs')).toMatchObject({
       state: 'idle',
       lastOutcome: 'interrupted',
-      lastLine: 'interrupted: the runner stopped mid-run'
+      lastLine: 'interrupted: the runner stopped mid-run; trying once more'
     });
     expect(cut.effects.filter((item) => ['result', 'alert', 'report'].includes(item.kind))).toEqual([]);
-    const late = ended(runOf('my-prs', { deadlineAt: at(-1) }), { seen: { ...SEEN, agents: ['agent-my-prs'] } });
+    const late = ended(runOf('my-prs', { deadlineAt: at(-1), trigger: 'retry' }), { seen: { ...SEEN, agents: ['agent-my-prs'] } });
     expect(jobOf(late.book, 'my-prs')).toMatchObject({ state: 'error', lastOutcome: 'error' });
     expect(late.effects.some((item) => item.kind === 'result')).toBe(true);
   });
@@ -497,6 +497,47 @@ describe('the runner and lost runs', () => {
     expect(
       effectsOf({ agreements: [JOB], book, seen: { ...SEEN, agents: ['agent-my-prs'], ended: [end, end] } }, 'report')
     ).toHaveLength(1);
+  });
+});
+
+describe('a run that died', () => {
+  const daily = agreementOf('evening-wrap', { schedule: '0 5 * * *', 'runs-per-day': 1 });
+  const dying = (fields: Partial<Run> = {}): JobBook =>
+    bookWith({ 'evening-wrap': { run: runOf('evening-wrap', { deadlineAt: at(-1), ...fields }) } }, { wokeAt: at(-1) });
+  const seen = { ...SEEN, agents: ['agent-evening-wrap'] };
+
+  test('is tried once more in the same slot, with no card, alert or report, and costs none of the day\'s runs', () => {
+    const first = decide(input({ agreements: [daily], book: dying(), seen }));
+    expect(first.starts.map((start) => [start.job, start.trigger])).toEqual([['evening-wrap', 'retry']]);
+    expect(first.effects.filter((item) => ['result', 'alert', 'report'].includes(item.kind))).toEqual([]);
+    expect(jobOf(first.book, 'evening-wrap')).toMatchObject({
+      runsToday: 0,
+      lastLine: 'interrupted: timed out; trying once more'
+    });
+  });
+
+  test('is never tried a third time: a retry that dies is an error the operator hears about', () => {
+    const second = decide(input({ agreements: [daily], book: dying({ trigger: 'retry' }), seen }));
+    expect(second.starts).toEqual([]);
+    expect(jobOf(second.book, 'evening-wrap')).toMatchObject({ lastOutcome: 'error', lastLine: 'timed out' });
+    expect(jobOf(second.book, 'evening-wrap').pending).toBeUndefined();
+    expect(second.effects.some((item) => item.kind === 'result')).toBe(true);
+  });
+
+  test("isn't tried again when it answered with an error of its own, the heartbeat was turned off, or an event raised it", () => {
+    const answered = { ...SEEN, ended: [{ agentId: 'agent-evening-wrap', reason: 'answer', answer: 'error: no token' }] };
+    const book = dying({ deadlineAt: at(30) });
+    expect(decide(input({ agreements: [daily], book, seen: answered })).starts).toEqual([]);
+    const off = decide(input({ agreements: [daily], book, seen: { ...seen, off: true } }));
+    expect(jobOf(off.book, 'evening-wrap').pending).toBeUndefined();
+    const raised = decide(input({ agreements: [daily], book: dying({ trigger: 'review.request' }), seen }));
+    expect(raised.starts).toEqual([]);
+  });
+
+  test('waits in its slot for the runner to come back', () => {
+    const gone = decide(input({ agreements: [daily], book: dying({ deadlineAt: at(30) }), runner: null, seen: undefined }));
+    expect(jobOf(gone.book, 'evening-wrap').pending).toEqual({ trigger: 'retry', at: at(0) });
+    expect(decide(input({ agreements: [daily], book: gone.book })).starts.map((start) => start.trigger)).toEqual(['retry']);
   });
 });
 
@@ -727,7 +768,7 @@ describe('fixes', () => {
   });
 
   test("an agent that ended without answering ends its run as an error, whatever its last line says", () => {
-    const book = bookWith({ 'my-prs': { run: runOf('my-prs') } }, { wokeAt: at(-1) });
+    const book = bookWith({ 'my-prs': { run: runOf('my-prs', { trigger: 'retry' }) } }, { wokeAt: at(-1) });
     const seen = { ...SEEN, agents: ['agent-my-prs'], ended: [{ agentId: 'agent-my-prs', reason: 'max_turns', answer: 'changed: two replies drafted' }] };
     expect(jobOf(decide(input({ agreements: [JOB], book, seen })).book, 'my-prs').history[0]).toMatchObject({
       outcome: 'error',

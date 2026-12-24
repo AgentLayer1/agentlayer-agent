@@ -7,6 +7,7 @@ import {
   NO_POLICY,
   OUTCOME,
   PENDING_EVENTS_KEPT,
+  readOutcome,
   RUN_STATE,
   SKIP,
   TERM,
@@ -39,6 +40,7 @@ const DAILY_ALERTS = 10;
 export const TRIGGER = {
   schedule: 'schedule',
   interval: 'interval',
+  retry: 'retry',
   run: 'run',
   wake: 'wake',
   scout: 'scout'
@@ -62,6 +64,14 @@ const OFF_LINE = 'error: the heartbeat was turned off';
 // ended, never from its text, so no agent's answer can pass for one.
 const isInterruption = (reason: string, line: string): boolean =>
   reason === END_REASON.off || (reason === END_REASON.lost && (line === LOST.runner || line === LOST.redefined));
+
+// A scheduled agent job whose run died, rather than answered, gets one more try; a retry that dies is not tried again.
+const mayRetry = (agreement: Agreement | undefined, run: Run | undefined, reason: string): boolean =>
+  agreement !== undefined &&
+  kindOf(agreement).queued &&
+  run?.trigger === TRIGGER.schedule &&
+  reason !== END_REASON.answer &&
+  reason !== END_REASON.off;
 
 /** The runner as `live/heartbeat/runner.json` records it: live while its beat is fresh. */
 export interface RunnerSeen {
@@ -303,9 +313,10 @@ const recordEnded = (
   answer: string,
   reason: string
 ): Acc => {
-  const state = withoutRun(jobOf(acc.book, name), runId);
+  const held = jobOf(acc.book, name);
+  const state = withoutRun(held, runId);
   if (state.history.some((record) => record.runId === runId)) {
-    return state === jobOf(acc.book, name) ? acc : { ...acc, book: withJob(acc.book, name, state) };
+    return state === held ? acc : { ...acc, book: withJob(acc.book, name, state) };
   }
   const seconds = Math.max(0, Math.round((ctx.nowMs - ms(startedAt)) / 1000));
   const agreement = ctx.byName.get(name);
@@ -317,15 +328,17 @@ const recordEnded = (
     ...(state.pilotSince && !agreement ? { pilotSince: state.pilotSince } : {})
   };
   // An interrupted run leaves the job as it was, says so, and runs again on its schedule: no card, alert or report, and
-  // it never counts toward the job's runs today.
-  if (isInterruption(reason, answer)) {
-    const line = answer.replace(/^error:\s*/, '');
+  // it never counts toward the job's runs today. A run that gets another try ends the same way, its retry in the slot.
+  const retries = mayRetry(agreement, held.run?.id === runId ? held.run : undefined, reason);
+  if (retries || isInterruption(reason, answer)) {
+    const line = readOutcome(endedAnswer(answer, reason)).text;
     const ended: ResponsibilityState = {
       ...state,
       ...carried,
       lastRunAt: ctx.at,
       lastOutcome: OUTCOME.interrupted,
-      lastLine: `interrupted: ${line}`,
+      lastLine: `interrupted: ${line}${retries ? '; trying once more' : ''}`,
+      ...(retries ? { pending: state.pending ?? { trigger: TRIGGER.retry, at: ctx.at } } : {}),
       history: [{ runId, at: ctx.at, seconds, outcome: OUTCOME.interrupted, line }, ...state.history].slice(0, HISTORY_KEPT)
     };
     return { ...acc, book: withJob(acc.book, name, ended), chain: [...acc.chain, `job:${name}:${OUTCOME.interrupted}`] };
