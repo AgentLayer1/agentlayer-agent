@@ -59,13 +59,16 @@ export interface MessageLedger<Ledger, Item extends Message> {
   decide: (ledger: Ledger, id: string, choice: MessageChoice, now: Date) => Decision<Ledger, Item>;
   reopen: (ledger: Ledger, id: string) => Ledger;
   prompt: (item: Item) => string;
+  /** What Start does itself for an item that needs no session, saying how it went; undefined for one that opens a session. */
+  act?: (item: Item) => (() => string) | undefined;
 }
 
 /**
  * Applies the operator's choice on a message and says what happened, or null when this kind holds no such id. Start
  * marks it started under the ledger's lock before opening anything, so a repeat, even a concurrent one, can't open a
  * second session, and puts it back if the session couldn't open. A Start no launcher can open is handed back as the
- * command to run, the message left waiting, since nothing opened.
+ * command to run, the message left waiting, since nothing opened. A Start that needs no session is done here, and put
+ * back the same way when it fails.
  */
 export const decideMessage = <Ledger, Item extends Message>(
   kind: MessageLedger<Ledger, Item>,
@@ -78,10 +81,13 @@ export const decideMessage = <Ledger, Item extends Message>(
     return { status: ACTION_STATUS.failed, line: problem };
   }
   const located = choice === 'start' ? locateLauncher(context) : undefined;
-  const byHand = choice === 'start' && !located;
-  const decision = kind.update((ledger) => {
+  const { decision, byHand } = kind.update((ledger) => {
     const decided = kind.decide(ledger, id, choice, context.now);
-    return { next: decided.outcome === 'decided' && !byHand ? decided.ledger : ledger, result: decided };
+    const isLeft = choice === 'start' && !located && !(decided.outcome === 'decided' && kind.act?.(decided.item));
+    return {
+      next: decided.outcome === 'decided' && !isLeft ? decided.ledger : ledger,
+      result: { decision: decided, byHand: isLeft }
+    };
   });
   if (decision.outcome === 'unknown') {
     return null;
@@ -96,10 +102,20 @@ export const decideMessage = <Ledger, Item extends Message>(
       line: choice === 'later' ? `Later: ${item.title} comes back in the morning.` : `Dismissed: ${item.title}.`
     };
   }
+  const putBack = (): void => kind.update((ledger) => ({ next: kind.reopen(ledger, id), result: undefined }));
+  const act = kind.act?.(item);
+  if (act) {
+    try {
+      return { status: ACTION_STATUS.applied, line: act() };
+    } catch (error) {
+      putBack();
+      return { status: ACTION_STATUS.failed, line: `${item.title}: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  }
   const opened = startPrompt({ id, prompt: kind.prompt(item) }, context, located);
   if ('error' in opened) {
     if (!byHand) {
-      kind.update((ledger) => ({ next: kind.reopen(ledger, id), result: undefined }));
+      putBack();
     }
     return {
       status: ACTION_STATUS.failed,

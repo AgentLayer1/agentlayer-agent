@@ -2,7 +2,7 @@ import { FOLDERS } from '@/config';
 import { isShown } from '@/messages/choices';
 import { readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
-import { readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
+import { CARD_ACTION, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
 import { showingNow } from '@/proposals/rules';
 import { cliFor } from '@/shared/naming';
 
@@ -21,6 +21,10 @@ export interface InboxCard {
    * A proposal's trigger, a note's next step.
    */
   summary: string;
+  /**
+   * What its first button does: open a session, or close the task.
+   */
+  main: 'Start' | 'Close task';
   at: string;
 }
 
@@ -47,12 +51,13 @@ export const inboxCards = (proposals: ProposalLedger, notes: NoteLedger, now: Da
         title: card.title,
         badge: card.responsibility || 'Proposal',
         summary: card.trigger,
+        main: card.action === CARD_ACTION.closeTask ? 'Close task' : 'Start',
         at: card.at
       })
     ),
     ...openNotes(notes, now)
       .filter((note) => isShown(note.laterUntil, now.getTime()))
-      .map((note): InboxCard => ({ id: note.id, kind: 'note', title: note.title, badge: 'Note', summary: note.next, at: note.at }))
+      .map((note): InboxCard => ({ id: note.id, kind: 'note', title: note.title, badge: 'Note', summary: note.next, main: 'Start', at: note.at }))
   ].toSorted(newestFirst);
 
 export const collectInbox = (now: Date = new Date()): Inbox => ({

@@ -387,7 +387,7 @@ const CATEGORY_DOT: Record<string, string> = {
 const inboxRow = (snap: StatusSnapshot, card: InboxCard): string => {
   const commands = MESSAGE_CHOICES.map(
     (choice) =>
-      `<div><span class="verb">${choice[0].toUpperCase()}${choice.slice(1)}</span><code>${esc(
+      `<div><span class="verb">${choice === 'start' ? card.main : `${choice[0].toUpperCase()}${choice.slice(1)}`}</span><code>${esc(
         `${snap.inbox.cli} messages decide ${choice} ${card.id}`
       )}</code></div>`
   ).join('');
@@ -395,7 +395,7 @@ const inboxRow = (snap: StatusSnapshot, card: InboxCard): string => {
     card.badge
   )}</span>${esc(card.title)}</span><span class="meta"><span>${esc(homeClock(snap, card.at))}</span></span>${
     card.summary ? `<div class="summary">${esc(card.summary)}</div>` : ''
-  }<details class="cmds"><summary>Start · Later · Dismiss</summary>${commands}</details></li>`;
+  }<details class="cmds"><summary>${card.main} · Later · Dismiss</summary>${commands}</details></li>`;
 };
 
 /**

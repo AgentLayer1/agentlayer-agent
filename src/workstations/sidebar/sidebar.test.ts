@@ -233,6 +233,13 @@ describe('the page’s rules', () => {
     expect(verbs(new Date(Date.now() - 60_000).toISOString()), 'back in the inbox').toEqual(['start', 'later', 'dismiss']);
   });
 
+  test("a card that closes a task says so on its button, and still decides by the same click", () => {
+    const data = { commands: pageApi.commandsFor(entry) };
+    const main = (action?: string) => pageApi.messageActions(data, { id: 'p-1', ...(action ? { action } : {}) })[0];
+    expect(main('close-task')).toMatchObject({ verb: 'start', label: 'Close task' });
+    expect(main()).toMatchObject({ verb: 'start', label: 'Start' });
+  });
+
   test('says what a queued job waits behind', () => {
     const jobs = [{ name: 'scout', title: 'Scout for notes' }, { name: 'evening-wrap', title: 'Evening wrap' }, { name: 'morning-brief', title: 'Morning brief' }];
     const view = (running: string[]) => ({ waiting: ['morning-brief'], running: running.map((job) => ({ job })) });

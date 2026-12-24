@@ -55,9 +55,9 @@ describe('inboxCards', () => {
       NOW
     );
     expect(cards).toEqual([
-      { id: 'p-2', kind: 'proposal', title: 'Update the plugin', badge: 'Proposal', summary: 'A new release is out', at: '2026-06-11T09:30:00+08:00' },
-      { id: 'n-1', kind: 'note', title: 'The install line changed', badge: 'Note', summary: 'Update the snippet on the home page', at: '2026-06-11T09:00:00+08:00' },
-      { id: 'p-1', kind: 'proposal', title: 'Update the plugin', badge: 'updates', summary: 'A new release is out', at: '2026-06-11T08:00:00+08:00' }
+      { id: 'p-2', kind: 'proposal', title: 'Update the plugin', badge: 'Proposal', summary: 'A new release is out', main: 'Start', at: '2026-06-11T09:30:00+08:00' },
+      { id: 'n-1', kind: 'note', title: 'The install line changed', badge: 'Note', summary: 'Update the snippet on the home page', main: 'Start', at: '2026-06-11T09:00:00+08:00' },
+      { id: 'p-1', kind: 'proposal', title: 'Update the plugin', badge: 'updates', summary: 'A new release is out', main: 'Start', at: '2026-06-11T08:00:00+08:00' }
     ]);
   });
 

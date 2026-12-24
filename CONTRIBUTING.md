@@ -204,6 +204,7 @@ Proposals are sessions the agent prepared and waits on a yes for: Start opens a 
 | Each session's live state (`.state/live/sessions/`): Claude's `session.state` mod, the other hosts' guard, policy and capture hooks, and the dashboard's Live now | `src/live/`, `mods/live/`, `src/hooks/handlers.ts` |
 | Notes: the ledger (`.state/ledger/notes.json`), the rules (at most 3 a day, or 1 while none of the last ten was started; a source not repeated for two weeks or once dismissed; open for a week; a lens nobody answers waits longer for its turn), `note_add`, the adapters' contract, the lenses and each scouting run's brief (`notes brief`) | `src/notes/` |
 | Deciding any message by its id, whichever ledger holds it | `src/messages/command.ts` |
+| A card whose Start does the thing in code, with no session (`action`, a fixed list, never a command a model wrote): `close-task` closes the task its source names and notes on it what the card said proved it finished | `src/proposals/close-task.ts`, `act` in `src/messages/decide.ts` |
 | The cmux launcher (Start as a focused tab) and the sidebar page's inbox, proposals and notes in one list | `src/workstations/adapters/cmux/launcher.ts`, `src/workstations/sidebar/page/` |
 
 The core never imports an adapter (a test fails if it does); `proposal_add` and the CLI take `LAUNCHERS` from `src/workstations/registry.ts` and call `redrawHome` after a change. With no launcher that can reach the session, Start prints the command to run by hand.

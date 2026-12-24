@@ -1,5 +1,6 @@
 import type { Health } from '../../../mods/heartbeat/contract';
 import type { Group } from '../../../mods/shared/lanes';
+import type { CardAction } from '@/proposals/ledger';
 
 export interface TaskItem {
   id: string;
@@ -220,6 +221,10 @@ export interface ProposalItem {
    * The responsibility whose run proposed it, its badge; '' or absent when a session did.
    */
   responsibility?: string;
+  /**
+   * What its main button does itself, with no session; absent when it starts one.
+   */
+  action?: CardAction;
   /**
    * When a proposal put off with Later shows again, an ISO time with an offset; '' when it shows now.
    */

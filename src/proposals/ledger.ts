@@ -8,6 +8,10 @@ import { readFileSync } from 'node:fs';
 const STATES = ['waiting', 'started', 'dismissed', 'retired', 'expired'] as const;
 type ProposalState = (typeof STATES)[number];
 
+/** What a card's Start does itself, in code and with no session. */
+export const CARD_ACTION = { closeTask: 'close-task' } as const;
+export type CardAction = (typeof CARD_ACTION)[keyof typeof CARD_ACTION];
+
 /**
  * A session the agent prepared and is waiting for a yes on.
  */
@@ -52,6 +56,10 @@ export interface Proposal {
    * The pull request whose merge or close leaves it nothing to do (`owner/repo#79`); absent when none does.
    */
   pr?: string;
+  /**
+   * Set when Start does the thing itself rather than open a session: it closes the task its source names.
+   */
+  action?: CardAction;
   createdAt: string;
   state: ProposalState;
   /**
@@ -120,6 +128,7 @@ const parseProposal = (data: unknown): Proposal | null => {
     responsibility: optional(data.responsibility),
     state,
     ...(typeof data.pr === 'string' ? { pr: data.pr } : {}),
+    ...(data.action === CARD_ACTION.closeTask ? { action: CARD_ACTION.closeTask } : {}),
     ...(typeof data.retiredBy === 'string' ? { retiredBy: data.retiredBy } : {})
   };
 };

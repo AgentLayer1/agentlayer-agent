@@ -4,7 +4,8 @@ import { NAME_PATTERN } from '@/responsibilities/schema';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
 import { cardTasks } from './card-tasks';
-import { updateProposals } from './ledger';
+import { closingTask } from './close-task';
+import { CARD_ACTION, updateProposals } from './ledger';
 import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals } from './rules';
 
 const text = (max: number) => z.string().trim().max(max);
@@ -16,44 +17,56 @@ const RETIRE = z.object({
     .describe('Why it goes: "a session is already on pw-045", "the task closed", "no longer true".')
 });
 
-const PROPOSAL = z.object({
-  source: z
-    .string()
-    .trim()
-    .min(1)
-    .max(LIMITS.source)
-    .regex(SOURCE_PATTERN, 'a key like task:ab-012, gh:owner/repo#79 or sync')
-    .describe(
-      'What it comes from, the key that keeps it from being proposed twice: task:<id>, gh:<owner>/<repo>#<n>, sync, or <name>:<key>.'
-    ),
-  title: text(LIMITS.title)
-    .min(1)
-    .describe('What the session does, as an imperative: "Finish the reply to your accountant".'),
-  trigger: text(LIMITS.trigger)
-    .min(1)
-    .describe('What happened that made you propose it: "Your accountant wrote two hours ago".'),
-  quote: text(LIMITS.quote).default('').describe("The source's own words when they help, else empty."),
-  detail: text(400).min(1).describe('One or two sentences: what the session will do and where it stops.'),
-  reach: text(160).min(1).describe('What it may touch: "Drafts the email and sends nothing."'),
-  estimate: text(16).min(1).describe('How long it should take: 5m, 15m, 1h.'),
-  due: text(24).default('').describe('When it presses, like "due Sat", else empty.'),
-  folder: text(400)
-    .default('')
-    .describe('The folder the work lives in: the repo path for code work, else the home; empty when neither fits.'),
-  pr: z
-    .string()
-    .trim()
-    .regex(/^[\w.-]+\/[\w.-]+#\d+$/, 'a pull request like owner/repo#79')
-    .optional()
-    .describe(
-      'The pull request whose merge or close leaves this session nothing to do, as owner/repo#79; the card then clears itself. Leave it out when work remains after that. A gh: source already says it.'
-    ),
-  prompt: text(LIMITS.prompt)
-    .min(1)
-    .describe(
-      'The whole first message for a fresh session that has none of this context: what to do, the task or issue id, what it may touch (drafts only, never sends), and where to stop.'
-    )
-});
+const PROPOSAL = z
+  .object({
+    source: z
+      .string()
+      .trim()
+      .min(1)
+      .max(LIMITS.source)
+      .regex(SOURCE_PATTERN, 'a key like task:ab-012, gh:owner/repo#79 or sync')
+      .describe(
+        'What it comes from, the key that keeps it from being proposed twice: task:<id>, gh:<owner>/<repo>#<n>, sync, or <name>:<key>.'
+      ),
+    title: text(LIMITS.title)
+      .min(1)
+      .describe('What the session does, as an imperative: "Finish the reply to your accountant".'),
+    trigger: text(LIMITS.trigger)
+      .min(1)
+      .describe('What happened that made you propose it: "Your accountant wrote two hours ago".'),
+    quote: text(LIMITS.quote).default('').describe("The source's own words when they help, else empty."),
+    detail: text(400).min(1).describe('One or two sentences: what the session will do and where it stops.'),
+    reach: text(160).min(1).describe('What it may touch: "Drafts the email and sends nothing."'),
+    estimate: text(16).min(1).describe('How long it should take: 5m, 15m, 1h.'),
+    due: text(24).default('').describe('When it presses, like "due Sat", else empty.'),
+    folder: text(400)
+      .default('')
+      .describe('The folder the work lives in: the repo path for code work, else the home; empty when neither fits.'),
+    pr: z
+      .string()
+      .trim()
+      .regex(/^[\w.-]+\/[\w.-]+#\d+$/, 'a pull request like owner/repo#79')
+      .optional()
+      .describe(
+        'The pull request whose merge or close leaves this session nothing to do, as owner/repo#79; the card then clears itself. Leave it out when work remains after that. A gh: source already says it.'
+      ),
+    close_task: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Offer to close the task `source` names (task:<id>) in one tap, with no session. Only when you saw the finished result itself (the release live, the pull request merged, the document filed), never because something says it's done; `trigger` says what you saw and where."
+      ),
+    prompt: text(LIMITS.prompt)
+      .default('')
+      .describe(
+        'The whole first message for a fresh session that has none of this context: what to do, the task or issue id, what it may touch (drafts only, never sends), and where to stop. Leave it out only with close_task.'
+      )
+  })
+  .refine(({ close_task, prompt }) => close_task || prompt !== '', { path: ['prompt'], message: 'a session needs its prompt' })
+  .refine(({ close_task, source }) => !close_task || closingTask(source) !== '', {
+    path: ['source'],
+    message: 'close_task closes the task its source names: task:<id>'
+  });
 
 export const tools: ToolDef[] = [
   defineTool({
@@ -80,7 +93,15 @@ export const tools: ToolDef[] = [
       }
       const now = new Date();
       const taskOf = cardTasks(now);
-      const inputs = proposals.map((proposal) => ({ ...proposal, changedAt: taskOf(proposal.source)?.changedAt }));
+      const closable = (source: string): boolean => taskOf(source)?.isClosed === false;
+      const unclosable = proposals.filter(({ close_task, source }) => close_task && !closable(source));
+      const inputs = proposals
+        .filter((proposal) => !unclosable.includes(proposal))
+        .map(({ close_task, ...proposal }) => ({
+          ...proposal,
+          changedAt: taskOf(proposal.source)?.changedAt,
+          ...(close_task ? { action: CARD_ACTION.closeTask } : {})
+        }));
       const { ledger, added, refused, retired, kept } = updateProposals((current) => {
         const swapped = swapProposals(current, inputs, retire, now, responsibility);
         return { next: swapped.added.length || swapped.retired.length ? swapped.ledger : current, result: swapped };
@@ -91,7 +112,7 @@ export const tools: ToolDef[] = [
       announceProposals(added.map(({ title }) => title));
       return {
         added: added.map(({ id, title }) => ({ id, title })),
-        refused,
+        refused: [...refused, ...unclosable.map(({ source, title }) => ({ source, title, reason: 'no open task by that id' }))],
         retired,
         keptShowing: kept,
         showing: showingNow(ledger, now).map(({ id, title, responsibility: badge }) => ({ id, title, responsibility: badge }))

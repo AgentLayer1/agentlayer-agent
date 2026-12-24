@@ -43,7 +43,7 @@ export type ProposalInput = Pick<
   Proposal,
   'source' | 'title' | 'trigger' | 'quote' | 'detail' | 'reach' | 'estimate' | 'due' | 'prompt'
 > &
-  Partial<Pick<Proposal, 'folder' | 'pr'>> & {
+  Partial<Pick<Proposal, 'folder' | 'pr' | 'action'>> & {
     /** When something last happened on it, an ISO time: later than its dismissal, it brings the card back. Never stored. */
     newsAt?: string;
     /** When what it is about last changed, an ISO time: later than its expiry, it brings the card back. Never stored. */
@@ -339,7 +339,7 @@ export const reopen = (ledger: ProposalLedger, id: string): ProposalLedger => ({
 export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
   ledger.proposals
     .filter(isWaiting)
-    .map(({ id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt }) => ({
+    .map(({ id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt, action }) => ({
       id,
       responsibility,
       title,
@@ -351,6 +351,7 @@ export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
       due,
       laterUntil,
       folder,
+      ...(action ? { action } : {}),
       at: createdAt
     }));
 

@@ -1,7 +1,10 @@
-import { expect, test } from 'bun:test';
-import { rmSync } from 'node:fs';
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { z } from 'zod';
-import { FILES } from '@/config';
+import { FILES, FOLDERS } from '@/config';
+import { decideMessage } from '@/messages/decide';
+import { proposalMessages } from './kind';
 import { readProposalLedger } from './ledger';
 import { tools } from './tool';
 
@@ -21,15 +24,16 @@ const proposal = (source: string) => ({
 interface Answer {
   added: { id: string }[];
   retired: { id: string }[];
+  refused: { source: string; reason: string }[];
   keptShowing: { id: string; reason: string }[];
 }
 
-const add = (args: { proposals?: ReturnType<typeof proposal>[]; retire?: { id: string; reason: string; for?: string }[] }) => {
+const add = (args: { proposals?: (ReturnType<typeof proposal> & { close_task?: boolean })[]; retire?: { id: string; reason: string; for?: string }[] }) => {
   const [tool] = tools;
   if (!tool) {
     throw new Error('proposal_add is missing');
   }
-  return tool.handler({ proposals: args.proposals ?? [], retire: args.retire ?? [] }) as Promise<Answer>;
+  return tool.handler({ responsibility: '', proposals: (args.proposals ?? []).map((card) => ({ close_task: false, ...card })), retire: args.retire ?? [] }) as Promise<Answer>;
 };
 
 test('a retired card goes, and one already proposed is refused, in one call', async () => {
@@ -60,4 +64,61 @@ test("the responsibility proposing is a responsibility's name or empty, and Late
 
 test('a call with nothing to add or retire is refused', async () => {
   await expect(add({})).rejects.toThrow('Pass proposals to add, retire to withdraw, or both.');
+});
+
+describe('a card that closes a task', () => {
+  const project = resolve(FOLDERS.PROJECTS, 'close-acme');
+  const file = (id: string): string => resolve(project, 'tasks', `${id}-x.md`);
+  const task = (id: string, status: string): void =>
+    writeFileSync(
+      file(id),
+      `---\nschema: 1\nid: ${id}\ntitle: ${id}\ntype: task\nstatus: ${status}\npriority: P2\nproject: close-acme\ncreated: 2026-01-01\nupdated: 2026-01-02\n---\n\n## Description\n\nx\n\n## Checklist\n\n## Thread\n`
+    );
+  beforeEach(() => {
+    rmSync(FILES.PROPOSALS, { force: true });
+    mkdirSync(resolve(project, 'tasks'), { recursive: true });
+    writeFileSync(resolve(project, 'README.md'), '# Close\n');
+    task('ca-001', 'open');
+    task('ca-002', 'done');
+  });
+  afterAll(() => {
+    rmSync(project, { recursive: true, force: true });
+    rmSync(FILES.PROPOSALS, { force: true });
+  });
+
+  const closing = (source: string) => ({ ...proposal(source), prompt: '', close_task: true, trigger: 'Build 624 is live on the store page' });
+  const press = (id: string) =>
+    decideMessage(proposalMessages, id, 'start', { home: FOLDERS.HOME, adapters: [], env: {}, now: new Date() });
+
+  test('closes it in one press with no session, notes what proved it, and does nothing the second time', async () => {
+    const [card] = (await add({ proposals: [closing('task:ca-001')] })).added;
+    expect(press(card?.id ?? '')).toMatchObject({ status: 'applied', line: expect.stringContaining('ca-001 is closed') });
+    const text = readFileSync(file('ca-001'), 'utf-8');
+    expect(text).toContain('status: done');
+    expect(text).toContain('What showed it finished: Build 624 is live on the store page');
+    expect(press(card?.id ?? '')).toMatchObject({ status: 'unchanged' });
+  });
+
+  test('says so when the task closed meanwhile, and comes back when the task is gone', async () => {
+    const [card] = (await add({ proposals: [closing('task:ca-001')] })).added;
+    task('ca-001', 'done');
+    expect(press(card?.id ?? '')).toMatchObject({ status: 'applied', line: 'ca-001 was already closed.' });
+    rmSync(FILES.PROPOSALS, { force: true });
+    task('ca-001', 'open');
+    const [second] = (await add({ proposals: [closing('task:ca-001')] })).added;
+    rmSync(file('ca-001'));
+    expect(press(second?.id ?? '')).toMatchObject({ status: 'failed' });
+    expect(readProposalLedger().proposals[0]?.state).toBe('waiting');
+  });
+
+  test('is refused for a task that is closed or missing, and only a task source may carry it', async () => {
+    const answer = await add({ proposals: [closing('task:ca-002'), closing('task:ca-404')] });
+    expect(answer.added).toEqual([]);
+    expect(answer.refused.map(({ reason }) => reason)).toEqual(['no open task by that id', 'no open task by that id']);
+    const [tool] = tools;
+    const takes = (card: object): boolean => z.object(tool?.inputSchema ?? {}).safeParse({ proposals: [card] }).success;
+    expect(takes(closing('task:ca-001'))).toBe(true);
+    expect(takes(closing('gh:acme/app#7')), 'not a task').toBe(false);
+    expect(takes({ ...proposal('task:ca-001'), prompt: '' }), 'a session with nothing to run').toBe(false);
+  });
 });
