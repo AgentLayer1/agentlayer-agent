@@ -58,6 +58,34 @@ test('a wrap written before 3am is about the day before; a morning brief never i
   ]);
 });
 
+test('a wrap reads the one before it, by the day each is about: one written just after midnight closes the day before', async () => {
+  const reports = resolve(FOLDERS.REPORTS, 'responsibilities');
+  const tasks = resolve(FOLDERS.PROJECTS, 'heard', 'tasks');
+  const wrap = (stamp: string, id: string): void => writeFileSync(resolve(reports, `${stamp}-evening.md`), `Still open: ${id}\n`);
+  const task = (id: string): void =>
+    writeFileSync(
+      resolve(tasks, `${id}-x.md`),
+      `---\nschema: 1\nid: ${id}\ntitle: ${id}\ntype: task\nstatus: open\npriority: P2\nproject: heard\ncreated: 2026-01-01\nupdated: 2026-01-02\n---\n\n## Description\n\nx\n`
+    );
+  mkdirSync(reports, { recursive: true });
+  mkdirSync(tasks, { recursive: true });
+  try {
+    writeFileSync(resolve(FOLDERS.PROJECTS, 'heard', 'README.md'), '# Heard\n');
+    ['hd-001', 'hd-002', 'hd-003'].forEach(task);
+    wrap('2026-12-13-1900', 'hd-001');
+    wrap('2026-12-15-0003', 'hd-002');
+    const heardAt = async (now: Date) => (await briefFacts('evening', now)).heard;
+    expect(await heardAt(new Date(2026, 11, 15, 19, 0))).toEqual(['hd-002']);
+    expect(await heardAt(new Date(2026, 11, 16, 0, 2)), 'two late wraps in a row').toEqual(['hd-002']);
+    wrap('2026-12-15-1900', 'hd-003');
+    expect(await heardAt(new Date(2026, 11, 16, 0, 2)), "that evening's own is not the one before it").toEqual(['hd-002']);
+    expect(await heardAt(new Date(2026, 11, 16, 19, 0))).toEqual(['hd-003']);
+  } finally {
+    rmSync(resolve(FOLDERS.PROJECTS, 'heard'), { recursive: true, force: true });
+    ['2026-12-13-1900', '2026-12-15-0003', '2026-12-15-1900'].forEach((stamp) => rmSync(resolve(reports, `${stamp}-evening.md`), { force: true }));
+  }
+});
+
 describe('the facts of a home', () => {
   const finances = resolve(FOLDERS.PROJECTS, 'finances');
   afterEach(() => {

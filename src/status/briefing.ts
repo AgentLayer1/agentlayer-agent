@@ -47,23 +47,27 @@ export interface BriefFacts {
   readonly expired: readonly string[];
 }
 
-/** The day a brief is about: today, or for a wrap written before 3am, the day before. */
-export const briefDay = (brief: Brief, now: Date): string =>
-  brief === 'evening' && nowTime(now) < DAY_STARTS_AT ? shiftDate(todayDate(now), -1) : todayDate(now);
+// The day a brief written on `date` at `time` (HH:MM) is about: that day, or for a wrap before 3am, the day before.
+const dayAbout = (brief: Brief, date: string, time: string): string =>
+  brief === 'evening' && time < DAY_STARTS_AT ? shiftDate(date, -1) : date;
+
+/** The day a brief written now is about. */
+export const briefDay = (brief: Brief, now: Date): string => dayAbout(brief, todayDate(now), nowTime(now));
 
 interface LastBrief {
+  /** The day it was written, which for a late wrap is the day after the one it is about. */
   readonly date: string;
   readonly text: string;
 }
 
-const lastBrief = (brief: Brief, before: string): LastBrief | null => {
-  const named = new RegExp(`^(\\d{4}-\\d{2}-\\d{2})-\\d{4}-${brief}\\.md$`);
+const lastBrief = (brief: Brief, day: string): LastBrief | null => {
+  const named = new RegExp(`^(\\d{4}-\\d{2}-\\d{2})-(\\d{2})(\\d{2})-${brief}\\.md$`);
   const [newest] = ['briefings', 'responsibilities']
     .map((category) => resolve(FOLDERS.REPORTS, category))
     .flatMap((dir) =>
       listMarkdown(dir).flatMap((name) => {
-        const date = named.exec(name)?.[1] ?? '';
-        return date && date < before ? [{ date, name, path: resolve(dir, name) }] : [];
+        const [, date = '', hour, minute] = named.exec(name) ?? [];
+        return date && dayAbout(brief, date, `${hour}:${minute}`) < day ? [{ date, name, path: resolve(dir, name) }] : [];
       })
     )
     .toSorted((a, b) => b.name.localeCompare(a.name));
@@ -72,8 +76,8 @@ const lastBrief = (brief: Brief, before: string): LastBrief | null => {
 
 /**
  * The open tasks `last` named that the operator needn't hear about again: unchanged since, not due within two days of
- * `day`, and blocking no other open task. A task changed on the brief's own day counts as changed, since its file keeps
- * only the day.
+ * `day`, and blocking no other open task. A task changed on the day `last` was written counts as changed, since its file
+ * keeps only the day.
  */
 export const heardSince = (tasks: readonly WorkTask[], last: LastBrief, day: string): string[] => {
   const open = tasks.filter((task) => !isClosed(task.status));

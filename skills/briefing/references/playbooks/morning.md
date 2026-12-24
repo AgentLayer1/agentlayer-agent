@@ -49,7 +49,7 @@ Every candidate for `🌐 Signals` / `📰 News` must clear **both** gates. If n
 - **Trust today's raw sessions over the memory index when they disagree.** Memory compiles on a delay; raw sessions are ground truth for <24h activity.
 - **Surface artifacts in `📦 Drafted` even when no task closed.** New files in `projects/<slug>/` or `knowledge/raw/inbox/` written today count as progress.
 - **Status verbs in `🏗️ Projects` must reflect what you observed in raw sessions + git + filesystem, not stale memory threads.**
-- **Cheeky one-liner fallback** — if `closed today = 0` AND no raw session today AND no project artifacts modified today AND no commits today, skip the full structure and respond with a single dry/funny line acknowledging the empty day. Don't pad with yesterday's news.
+- **Cheeky one-liner fallback** — if `closed today = 0` AND no raw session today AND no project artifacts modified today AND no commits today AND nothing is due, overdue or worth a pick, skip the full structure and respond with a single dry/funny line acknowledging the empty day. Don't pad with yesterday's news.
 
 ## Header — date (+ Hijri only if relevant)
 
@@ -120,7 +120,7 @@ report_write({
   slug: 'morning',
   title: <e.g. 'Morning brief — Sat May 23'>,
   skill: 'briefing',
-  body: <the full brief, no frontmatter — exactly what was shown in chat>,
+  body: <the full brief, every section, no frontmatter; the whole of it even when your answer is only the card>,
   status: <'clean' on the dry-one-liner day, 'findings' if anything actionable surfaced>
 });
 ```
