@@ -530,6 +530,16 @@ describe('a run that died', () => {
     expect(second.effects.some((item) => item.kind === 'result')).toBe(true);
   });
 
+  test('a retry whose runner went away is reported too; one ended by turning the heartbeat off is not', () => {
+    const orphan = dying({ trigger: 'retry', runner: 'gone', deadlineAt: at(30) });
+    const lost = decide(input({ agreements: [daily], book: orphan, seen }));
+    expect(jobOf(lost.book, 'evening-wrap')).toMatchObject({ lastOutcome: 'error', lastLine: 'the runner stopped mid-run' });
+    expect(jobOf(lost.book, 'evening-wrap').pending).toBeUndefined();
+    expect(lost.effects.some((item) => item.kind === 'result')).toBe(true);
+    const off = decide(input({ agreements: [daily], book: dying({ trigger: 'retry', deadlineAt: at(30) }), seen: { ...seen, off: true } }));
+    expect(jobOf(off.book, 'evening-wrap').lastOutcome).toBe('interrupted');
+  });
+
   const answered = { ...SEEN, ended: [{ agentId: 'agent-evening-wrap', reason: 'answer', answer: 'error: no token' }] };
   const stopped = { ...SEEN, ended: [{ agentId: 'agent-evening-wrap', reason: 'aborted', answer: '' }] };
   const alive = { deadlineAt: at(30) };
@@ -990,6 +1000,58 @@ describe('one decision per job', () => {
     );
     expect(next.starts.map((start) => [start.job, start.events?.[0]?.data?.title])).toEqual([['reviews', 'review-421']]);
   });
+});
+
+describe('what a cap may not lose', () => {
+  const NEXT_DAY = { now: new Date('2026-12-11T05:00:00Z'), lastTickAt: '2026-12-11T04:59:00Z', lastUseAt: '2026-12-11T04:59:00Z' };
+  const homeFull = { day: '2026-12-10', runs: 40, notifications: 0 };
+
+  test("a job waiting on another job's end keeps its place past its daily runs, and starts the next day", () => {
+    const upstream = agreementOf('upstream');
+    const follow = agreementOf('follow', { schedule: '', on: ['job:upstream:changed'], 'runs-per-day': 1 });
+    const book = bookWith(
+      { upstream: { run: runOf('upstream') }, follow: { day: '2026-12-10', runsToday: 1, lastRunAt: at(-60) } },
+      { wokeAt: at(-1) }
+    );
+    const seen = { ...SEEN, ended: [{ agentId: 'agent-upstream', reason: 'answer', answer: 'changed: moved' }] };
+    const today = decide(input({ agreements: [upstream, follow], book, seen }));
+    expect(jobOf(today.book, 'follow').pending?.trigger).toBe('job:upstream:changed');
+    const next = decide(input({ agreements: [upstream, follow], book: today.book, ...NEXT_DAY }));
+    expect(next.starts.map((start) => [start.job, start.trigger])).toContainEqual(['follow', 'job:upstream:changed']);
+  });
+
+  test("a lost run's retry waits out the home's cap; a clock's run and a bare Run now don't", () => {
+    const heldBy = (trigger: string) =>
+      jobOf(
+        decide(
+          input({ agreements: [JOB], book: bookWith({ 'my-prs': { pending: { trigger, at: at(-1) } } }, { wokeAt: at(-1), day: homeFull }) })
+        ).book,
+        'my-prs'
+      ).pending?.trigger;
+    expect(['retry', 'schedule', 'run'].map(heldBy)).toEqual(['retry', undefined, undefined]);
+  });
+
+  test("an event landing with another job's end doesn't hide the end, so the run still raises none of its own", () => {
+    const pair = [
+      agreementOf('one', { schedule: '', on: ['job:two:changed'] }),
+      agreementOf('two', { schedule: '', on: ['job:one:changed', 'review.request'] })
+    ];
+    const book = bookWith({ one: { run: runOf('one') } }, { wokeAt: at(-1) });
+    const seen = { ...SEEN, ended: [{ agentId: 'agent-one', reason: 'answer', answer: 'changed: moved' }] };
+    const decision = decide(input({ agreements: pair, book, seen, events: [eventOf('r1', 'review.request')] }));
+    expect(decision.starts.map((start) => [start.job, start.trigger, start.events?.length])).toEqual([['two', 'job:one:changed', 1]]);
+  });
+});
+
+test('a tasks job paused on its third failure is not started again by a wake in the same tick', () => {
+  const tasks = agreementOf('tasks', { handler: 'tasks', schedule: 'heartbeat', until: '2027-01-10' });
+  const failed = { runId: 'old', at: at(-60), outcome: 'error' as const, line: 'down' };
+  const history = [failed, { ...failed, runId: 'older' }];
+  const book = bookWith({ tasks: { run: runOf('tasks', { kind: 'tasks' }), history } }, { wokeAt: at(-1) });
+  const seen = { ...SEEN, ended: [{ agentId: 'agent-tasks', reason: 'answer', answer: 'error: down' }] };
+  const decision = decide(input({ agreements: [tasks], book, seen, events: [eventOf('w1', 'wake')] }));
+  expect(decision.effects).toContainEqual({ kind: 'status', job: 'tasks', status: 'paused' });
+  expect(decision.starts).toEqual([]);
 });
 
 describe('what a waiting slot remembers', () => {

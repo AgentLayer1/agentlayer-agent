@@ -202,7 +202,7 @@ describe('a watch', () => {
     expect(failed.state).toMatchObject({ state: 'needs-you', needs: 'paused after 3 failed runs in a row: the site is down' });
   });
 
-  test('keeps its count straight past the history it keeps, lost runs between the failures included', () => {
+  test('keeps its count straight past the history it keeps', () => {
     expect(after(Array.from({ length: 30 }, () => 'error: down')).ends.filter((end) => end === 'paused')).toHaveLength(10);
   });
 
