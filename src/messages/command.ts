@@ -2,7 +2,7 @@ import { LAUNCHERS, redrawHome } from '@/workstations/registry';
 import { FOLDERS } from '@/config';
 import { noteMessages } from '@/notes/kind';
 import { proposalMessages } from '@/proposals/kind';
-import type { StartContext } from '@/sessions/launch';
+import type { SessionLauncher, StartContext } from '@/sessions/launch';
 import { ACTION_STATUS, reportAction, type ActionResult } from '@/shared/activity';
 import { CLI_COMMAND } from '@/shared/naming';
 import { flagOf } from '@/shared/utils';
@@ -27,21 +27,26 @@ const decideOne = (choice: MessageChoice, id: string, context: StartContext, oth
   };
 
 /**
- * Decides the messages a surface showed as one item: Start opens one session on the first and takes the rest along;
- * Later and Dismiss fall on each.
+ * Decides the messages a surface showed as one item: Start opens one session on the first still waiting and takes the
+ * rest along; Later and Dismiss fall on each.
  */
-export const decideByIds = (choice: MessageChoice, ids: readonly string[], workspace?: string): ActionResult => {
+export const decideByIds = (
+  choice: MessageChoice,
+  ids: readonly string[],
+  workspace?: string,
+  adapters: readonly SessionLauncher[] = LAUNCHERS
+): ActionResult => {
   const context: StartContext = {
     home: FOLDERS.HOME,
-    adapters: LAUNCHERS,
+    adapters,
     env: process.env,
     now: new Date(),
     ...(workspace ? { workspace } : {})
   };
-  const [first = '', ...rest] = ids;
   if (choice === 'start') {
-    const others = rest.flatMap((id) => [...joinedBy(proposalMessages, id, context.now), ...joinedBy(noteMessages, id, context.now)]);
-    return decideOne(choice, first, context, others);
+    const joined = (id: string): Joined[] => [...joinedBy(proposalMessages, id, context.now), ...joinedBy(noteMessages, id, context.now)];
+    const lead = ids.find((id) => joined(id).length) ?? ids[0] ?? '';
+    return decideOne(choice, lead, context, ids.filter((id) => id !== lead).flatMap(joined));
   }
   const results = ids.map((id) => decideOne(choice, id, context));
   const status = [ACTION_STATUS.failed, ACTION_STATUS.applied].find((each) => results.some((result) => result.status === each));

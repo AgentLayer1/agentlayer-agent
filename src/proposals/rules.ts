@@ -2,6 +2,7 @@ import { DAY_MS, isoMs, nowISO } from '@/shared/date';
 import { freshId, shortId } from '@/shared/utils';
 import type { Proposal, ProposalLedger } from './ledger';
 import { isShown, type Decision, type MessageChoice } from '@/messages/choices';
+import type { SubjectOf } from '@/messages/subject';
 import { decideAmong, reopenAmong } from '@/messages/decide';
 
 const randomId = shortId('p');
@@ -52,12 +53,16 @@ export type ProposalInput = Pick<
 
 /** What the deck's rules ask about the task behind a card. */
 export interface CardTask {
+  readonly id: string;
   readonly isClosed: boolean;
   /** Overdue, or due within a week. */
   readonly isPressing: boolean;
   /** The day it last changed, as its file has it; '' when it doesn't say. */
   readonly updated: string;
 }
+
+/** The task behind a card's source, undefined when it names none. */
+export type TaskOf = (source: string) => CardTask | undefined;
 
 const ownedBy = (responsibility: string) => (proposal: Proposal): boolean => proposal.responsibility === responsibility;
 
@@ -192,21 +197,20 @@ interface Retiring {
   coveredBy?: string;
 }
 
-/** The task a card is about, '' when it is about none. */
-type TaskIdIn = (source: string) => string;
-
 interface Retired {
   ledger: ProposalLedger;
   retired: { id: string; title: string; reason: string }[];
   refused: { id: string; reason: string }[];
 }
 
-const isCovered = (proposal: Proposal, cover: Proposal | undefined, taskIdIn: TaskIdIn): boolean =>
-  cover !== undefined &&
-  isWaiting(cover) &&
-  isoMs(cover.createdAt) > isoMs(proposal.createdAt) &&
-  taskIdIn(proposal.source) !== '' &&
-  taskIdIn(proposal.source) === taskIdIn(cover.source);
+// Whether the card `coveredBy` can stand in for `proposal`: newer, still waiting, and on the same task.
+const isCovered = (proposals: readonly Proposal[], proposal: Proposal, coveredBy: string, taskOf: TaskOf): boolean => {
+  const task = taskOf(proposal.source);
+  return proposals.some(
+    (cover) =>
+      cover.id === coveredBy && isWaiting(cover) && isoMs(cover.createdAt) > isoMs(proposal.createdAt) && task !== undefined && taskOf(cover.source)?.id === task.id
+  );
+};
 
 // Why a proposal can't be retired, or '' when it can: each responsibility retires its own cards, and another's only for a
 // newer card that covers it.
@@ -215,14 +219,13 @@ const keptBy = (
   { id, coveredBy }: Retiring,
   nowMs: number,
   responsibility: string,
-  taskIdIn: TaskIdIn
+  taskOf: TaskOf
 ): string => {
   const proposal = proposals.find((each) => each.id === id);
   if (!proposal) {
     return 'no such proposal';
   }
-  const cover = proposals.find((each) => each.id === coveredBy);
-  if (coveredBy && !isCovered(proposal, cover, taskIdIn)) {
+  if (coveredBy && !isCovered(proposals, proposal, coveredBy, taskOf)) {
     return `${coveredBy} is no newer card waiting on the same task`;
   }
   if (!coveredBy && proposal.responsibility !== responsibility) {
@@ -243,14 +246,14 @@ export const retireProposals = (
   retiring: readonly Retiring[],
   now: Date,
   responsibility = '',
-  taskIdIn: TaskIdIn = () => ''
+  taskOf: TaskOf = () => undefined
 ): Retired => {
   const nowMs = now.getTime();
   return retiring.reduce<Retired>(
     (result, each) => {
       const { id, reason } = each;
       const found = result.ledger.proposals.find((proposal) => proposal.id === id);
-      const why = keptBy(result.ledger.proposals, each, nowMs, responsibility, taskIdIn);
+      const why = keptBy(result.ledger.proposals, each, nowMs, responsibility, taskOf);
       if (!found || why) {
         return { ...result, refused: [...result.refused, { id, reason: why }] };
       }
@@ -282,11 +285,10 @@ export const swapProposals = (
   retiring: readonly Retiring[],
   now: Date,
   responsibility = '',
-  taskIdIn?: TaskIdIn,
-  makeId: () => string = randomId
+  taskOf?: TaskOf
 ): Swapped => {
-  const withdrawn = retireProposals(ledger, retiring, now, responsibility, taskIdIn);
-  const grown = addProposals(withdrawn.ledger, inputs, now, responsibility, makeId);
+  const withdrawn = retireProposals(ledger, retiring, now, responsibility, taskOf);
+  const grown = addProposals(withdrawn.ledger, inputs, now, responsibility);
   return { ...grown, retired: withdrawn.retired, kept: withdrawn.refused };
 };
 
@@ -325,7 +327,7 @@ export const settleLane = (
  */
 export const sweepDeck = (
   ledger: ProposalLedger,
-  taskOf: (source: string) => CardTask | undefined,
+  taskOf: TaskOf,
   keepsOwn: (responsibility: string) => boolean,
   now: Date
 ): ProposalLedger => {
@@ -383,7 +385,7 @@ export const reopen = (ledger: ProposalLedger, id: string): ProposalLedger => ({
  * `isShown` against its own clock. `aboutOf` names what each is about, for a surface that shows one item per subject; a
  * card that closes its task has a button of its own, so it stays apart.
  */
-export const proposalCards = (ledger: ProposalLedger, aboutOf: (proposal: Proposal) => string = () => ''): ProposalCard[] =>
+export const proposalCards = (ledger: ProposalLedger, aboutOf: SubjectOf = () => ''): ProposalCard[] =>
   ledger.proposals.filter(isWaiting).map((proposal) => {
     const { id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt, closesTask, draft } = proposal;
     const about = closesTask ? '' : aboutOf(proposal);
@@ -406,6 +408,6 @@ export const proposalCards = (ledger: ProposalLedger, aboutOf: (proposal: Propos
     };
   });
 
-export const showingNow = (ledger: ProposalLedger, now: Date, aboutOf?: (proposal: Proposal) => string): ProposalCard[] =>
+export const showingNow = (ledger: ProposalLedger, now: Date, aboutOf?: SubjectOf): ProposalCard[] =>
   proposalCards(ledger, aboutOf).filter((card) => isShown(card.laterUntil, now.getTime()));
 

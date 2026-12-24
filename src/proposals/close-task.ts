@@ -1,9 +1,9 @@
 import { AGENT_SLUG } from '@/config';
 import { appendThread, closeTask } from '@/tasks/mutate';
+import { taskIdOf } from '@/messages/subject';
 import { withDashboardBatch } from '@/tasks/dashboard';
 import { findTaskById } from '@/tasks/scan';
 import { isClosed } from '@/work/views';
-import { taskIdOf } from './card-tasks';
 import type { Proposal } from './ledger';
 
 /** The task a close card is about, '' when its source names none. */

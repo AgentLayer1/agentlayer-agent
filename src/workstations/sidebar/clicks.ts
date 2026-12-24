@@ -9,8 +9,6 @@ import { DISCUSS_REF, TALK_TOPICS, type TalkTopic } from './talk';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const FILE_URL = /^file:\/\/\/\S+$/;
-// The most messages one item holds; a click naming more is no button's.
-const IDS_MAX = 20;
 const EXACT = '--exact';
 // What the sidebar's buttons do to a job; retiring one stays with the responsibilities skill.
 const JOB_VERBS = ['run', 'pause', 'resume', 'clear'] as const satisfies readonly JobVerb[];
@@ -29,8 +27,7 @@ const REFUSED: ClickLine = { kind: 'refused' };
 const messagesLine = (rest: readonly string[]): ClickLine => {
   const [word, ...ids] = rest;
   const choice = MESSAGE_CHOICES.find((known) => known === word);
-  const known = ids.length > 0 && ids.length <= IDS_MAX && ids.every((id) => ID.test(id));
-  return choice && known ? { kind: 'messages', choice, ids } : REFUSED;
+  return choice && ids.length > 0 && ids.every((id) => ID.test(id)) ? { kind: 'messages', choice, ids } : REFUSED;
 };
 
 // `responsibility <run|pause|resume|clear> <name> [--exact]`: the name is always matched exactly.

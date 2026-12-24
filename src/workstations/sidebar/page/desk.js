@@ -146,7 +146,7 @@ const notification = (ui, model, item, group, bundled = false) => {
   const preview = [
     icon(item.standing ? 'alert' : item.symbol, 'app-mark'),
     h('span', { class: 'notice-text' },
-      h('span', { class: 'notice-meta' }, h('span', null, [source, item.estimate && '~' + item.estimate, item.more && '+' + item.more + ' more'].filter(Boolean).join(' · ')), h('time', null, stamp)),
+      h('span', { class: 'notice-meta' }, h('span', null, item.size ? source + ' · ' + item.size : source), h('time', null, stamp)),
       h('b', null, item.title),
       item.summary ? h('span', { class: 'excerpt' }, item.summary) : ''
     )

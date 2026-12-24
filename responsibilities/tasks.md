@@ -14,7 +14,7 @@ runs-per-day: 16
 timeout: 15m
 ---
 1. **The summary first.** Your brief's "The tasks summary" section says whether to write, rewrite or leave the summary at the top of `projects/TASKS.md`; when it says to write it, do that first, with Edit, as it says. It is the one edit you make.
-2. **Gather** with `task_query`: overdue and due-this-week P0/P1 tasks first, then the next unchecked step of an active P1 task (`task_get` for its checklist). Source key `task:<id>`, or `task:<id>:<step>` for a second step on a task that has a card.
+2. **Gather** with `task_query`: overdue and due-this-week P0/P1 tasks first, then the next unchecked step of an active P1 task (`task_get` for its checklist). Source key: the task's, as "Proposing sessions" describes.
 3. **Propose** what the operator should take up, following "Proposing sessions" above, under the name `tasks`, and retire your cards whose task closed, moved on, or that an open session now covers.
 4. **Settle the tasks with more than one card**, which your brief lists. Where a newer card does an older one's work, or has overtaken it, retire the older, whoever posted it, with `covered_by` set to the newer card's id. A card you just added can cover one too: retire that in a second call, once you have its id. Two different steps stay: the inbox shows them as one item, and Start takes up both. When unsure, leave both.
 

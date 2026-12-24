@@ -86,7 +86,7 @@ const pageApi = (() => {
   });
   const source = ['model.js', 'actions.js', 'items.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
   vm.runInContext(
-    `${source}\n;globalThis.api = { fileHref, messageActions, waitsBehind, runStateOf, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION, dataOf, inboxOf };`,
+    `${source}\n;globalThis.api = { fileHref, messageActions, waitsBehind, runStateOf, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION, dataOf, inboxOf, ideaModel };`,
     context
   );
   return Reflect.get(context, 'api') as {
@@ -94,6 +94,7 @@ const pageApi = (() => {
     messageActions: (data: object, item: object, also?: object[]) => { verb: string; id: string; label: string; line: string }[];
     dataOf: (entry: object) => object;
     inboxOf: (data: object) => { shown: { item: { id: string }; also: { item: { id: string } }[] }[]; later: { item: { id: string } }[] };
+    ideaModel: (entry: object, heartbeat: object | null) => { groups: Record<string, { key: string; related: string[]; facts: [string, string | undefined][] }[]> };
     waitsBehind: (heartbeat: object | null, jobs: object[], name: string) => string;
     runStateOf: (heartbeat: object | null, requested: Record<string, number>, name: string, now?: number) => string | null;
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
@@ -262,6 +263,21 @@ describe('the page’s rules', () => {
       ['start', 'Start all', 'p-3 n-5 p-1'], ['later', 'Later', 'p-3 n-5 p-1'], ['dismiss', 'Dismiss all', 'p-3 n-5 p-1']
     ]);
     expect(buttons[0]?.line).toBe("CLI messages decide start 'p-3' 'n-5' 'p-1'");
+  });
+
+  test("a failed job takes only its own cards with it, and an item shows every fact of what rides on it", () => {
+    const at = new Date().toISOString();
+    const proposals = [
+      { id: 'p-1', about: 'aa-001', at, title: 'Sort it', responsibility: 'tasks' },
+      { id: 'p-2', about: 'aa-001', at, title: 'Reply', responsibility: 'pr-replies', trigger: 'Ada wrote', due: 'due Sat', reach: 'Drafts only.' },
+      { id: 'p-3', at, title: 'Another', responsibility: 'tasks' }
+    ];
+    const job = { name: 'tasks', title: 'Tasks', group: 'error', owns: 'x', line: 'It failed' };
+    const { groups } = pageApi.ideaModel({ ...entry, proposals, notes: [], responsibilities: [job], tasks: [], projects: [], reports: [], goals: { blocks: [] }, heartbeatState: { health: 'off' } }, null);
+    const [mixed, own] = ['msg:p-1', 'msg:p-3'].map((key) => groups.proposals?.find((item) => item.key === key));
+    expect(groups.needs?.[0]?.related, 'the failed job').toEqual(['msg:p-3']);
+    expect([mixed?.related, own?.related].map((related) => [...(related ?? [])])).toEqual([[], ['job:tasks']]);
+    expect(mixed?.facts.map(([, text]) => text).filter(Boolean)).toEqual(['Also: Reply · Ada wrote', 'due Sat', 'Drafts only.']);
   });
 
   test('a card with a draft links the file itself', () => {

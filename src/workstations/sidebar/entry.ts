@@ -195,16 +195,11 @@ export const sidebarEntry = (
     recent: recentItems(home, work, recent),
     goals: goalsView(work),
     proposals: proposalCards(proposals, aboutOf),
-    notes: openNotes(notes, now).map(({ id, title, body, next, sources, at, laterUntil, source }) => ({
-      id,
-      title,
-      body,
-      next,
-      sources,
-      ...(aboutOf({ source }) ? { about: aboutOf({ source }) } : {}),
-      at,
-      laterUntil
-    })),
+    notes: openNotes(notes, now).map((note) => {
+      const { id, title, body, next, sources, at, laterUntil } = note;
+      const about = aboutOf(note);
+      return { id, title, body, next, sources, ...(about ? { about } : {}), at, laterUntil };
+    }),
     responsibilities: responsibilityItems(home, responsibilities, heartbeat?.every ?? DEFAULT_EVERY_MINUTES),
     folder: fileUrl(home),
     heartbeatState: heartbeatStateOf(view, heartbeat, now),

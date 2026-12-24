@@ -42,6 +42,9 @@ describe('the tasks job', () => {
       expect(section).toMatch(/ {2}- p-\w+ · .* · a session · File them: they wrote\n {2}- p-new · .* · evening-wrap · Brief Tom: they wrote/);
       expect(section).not.toContain('Ask Ada');
       expect(tasksFingerprint(NOW, ''), 'another job posted it, and it still counts').not.toBe(before);
+      const closing = addProposals(one, [{ ...card('task:sh-002', 'Close it'), source: 'task:sh-002:done', closesTask: true }], NOW, 'evening-wrap', () => 'p-close').ledger;
+      updateProposals(() => ({ next: closing, result: undefined }));
+      expect(tasksSection(NOW, NOW.toISOString()), 'a card that closes the task beside one that works on it').toMatch(/- sh-002 · [\s\S]*Ask Ada[\s\S]*p-close/);
     } finally {
       rmSync(project, { recursive: true, force: true });
       rmSync(FILES.PROPOSALS, { force: true });

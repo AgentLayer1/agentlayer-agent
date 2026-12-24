@@ -104,7 +104,7 @@ test("collectInbox reads the home's two ledgers and names this home's CLI", () =
   writeFileSync(FILES.PROPOSALS, JSON.stringify(deck(proposal({ createdAt: new Date().toISOString() }))));
   writeFileSync(FILES.NOTES, JSON.stringify(notes(note({ at: new Date().toISOString() }))));
   try {
-    const inbox = collectInbox();
+    const inbox = collectInbox([]);
     expect(inbox.cards.map(({ id }) => id).toSorted()).toEqual(['n-1', 'p-1']);
     expect(inbox.cli).toStartWith(`AGENT_HOME='${FOLDERS.HOME}' bun "`);
     expect(inbox.cli).toEndWith('cli.ts"');

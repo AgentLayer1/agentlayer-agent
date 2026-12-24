@@ -1,5 +1,6 @@
 import { FILES, FOLDERS } from '@/config';
-import { cardTasks, taskIdOf } from '@/proposals/card-tasks';
+import { taskIdOf } from '@/messages/subject';
+import { cardTasks } from '@/proposals/card-tasks';
 import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
 import { addProposals, type ProposalInput } from '@/proposals/rules';
 import { EMPTY_BOOK } from '@/responsibilities/ledger';

@@ -6,7 +6,7 @@ import { addNotes } from '@/notes/rules';
 import { EMPTY_NOTES, readNotes, updateNotes } from '@/notes/ledger';
 import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
 import { addProposals } from '@/proposals/rules';
-import { runMessagesCommand } from './command';
+import { decideByIds, runMessagesCommand } from './command';
 
 const NOW = new Date('2026-11-22T10:00:00+08:00');
 
@@ -64,6 +64,8 @@ test('decide finds a message by its id in either ledger, and Dismiss means the s
     updateNotes(() => ({ next: note.ledger, result: undefined }));
     expect(runMessagesCommand('decide', ['later', proposalId, noteId]), 'both an item held, across the two ledgers').toBe(0);
     expect([readProposalLedger().proposals[0]?.laterUntil, readNotes().notes[0]?.laterUntil].every(Boolean)).toBe(true);
+    expect(runMessagesCommand('decide', ['dismiss', proposalId])).toBe(0);
+    expect(decideByIds('start', [proposalId, noteId], undefined, []).line, 'the first is gone, so Start is on the other').toStartWith('Found x is still waiting. Run this to start it:');
   } finally {
     said.mockRestore();
     rmSync(FILES.PROPOSALS, { force: true });

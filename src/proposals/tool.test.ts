@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
@@ -102,11 +102,23 @@ describe('a card that closes a task', () => {
   test('a card on the task retires for a newer one that covers it, by the ids alone; one on no real task never does', async () => {
     const post = async (source: string) => (await add({ proposals: [proposal(source)] })).added[0]?.id ?? '';
     const [old, stray] = [await post('task:ca-001'), await post('tasks:ca-404-old')];
-    await Bun.sleep(1_100);
-    const [next, strayNext] = [await post('tasks:ca-001-next'), await post('tasks:ca-404-next')];
-    const answer = await add({ retire: [{ id: old, reason: 'overtaken', covered_by: next }, { id: stray, reason: 'overtaken', covered_by: strayNext }] });
-    expect(answer.retired.map(({ id }) => id)).toEqual([old]);
-    expect(answer.keptShowing).toEqual([{ id: stray, reason: `${strayNext} is no newer card waiting on the same task` }]);
+    setSystemTime(new Date(Date.now() + 2_000));
+    try {
+      const [next, strayNext] = [await post('tasks:ca-001-next'), await post('tasks:ca-404-next')];
+      const answer = await add({ retire: [{ id: old, reason: 'overtaken', covered_by: next }, { id: stray, reason: 'overtaken', covered_by: strayNext }] });
+      expect(answer.retired.map(({ id }) => id)).toEqual([old]);
+      expect(answer.keptShowing).toEqual([{ id: stray, reason: `${strayNext} is no newer card waiting on the same task` }]);
+    } finally {
+      setSystemTime();
+    }
+  });
+
+  test('a session card on a finished task is refused with what to do, never taken and swept away', async () => {
+    const answer = await add({ proposals: [proposal('task:ca-002:follow-up'), proposal('tasks:follow-up')] });
+    expect(answer.refused.map(({ source, reason }) => [source, reason])).toEqual([
+      ['task:ca-002:follow-up', 'ca-002 is closed: follow-up work needs a key of its own, without the id']
+    ]);
+    expect(answer.added).toHaveLength(1);
   });
 
   test('says so when the task closed meanwhile, and comes back when the task is gone', async () => {

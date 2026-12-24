@@ -45,7 +45,6 @@ describe("the grammar of the sidebar's clicks", () => {
       'messages decide start p-a1; rm -rf ~',
       'messages decide start p-a1 --workspace=W-9',
       'messages decide start p-a1 ../etc',
-      `messages decide start ${Array.from({ length: 21 }, (_, index) => `p-${index}`).join(' ')}`,
       'session discuss task:aa-001 --workspace=W-9',
       'messages decide maybe p-a1',
       'messages decide start',

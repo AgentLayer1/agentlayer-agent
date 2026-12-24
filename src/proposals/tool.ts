@@ -4,7 +4,7 @@ import { isShown } from '@/messages/choices';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
-import { cardTasks, taskIdOf } from './card-tasks';
+import { cardTasks } from './card-tasks';
 import { closingTask } from './close-task';
 import { draftIn } from './draft';
 import { updateProposals } from './ledger';
@@ -80,6 +80,9 @@ const problemWith = ({ source, prompt, close_task, draft }: z.infer<typeof PROPO
   if (close_task && !(closingTask(source) && task?.isClosed === false)) {
     return 'close_task needs an open task as its source: task:<id>';
   }
+  if (!close_task && task?.isClosed) {
+    return `${task.id} is closed: follow-up work needs a key of its own, without the id`;
+  }
   if (!close_task && !prompt) {
     return 'a session needs its prompt';
   }
@@ -123,13 +126,13 @@ export const tools: ToolDef[] = [
         };
         return { input, reason: problemWith(proposal, task, file) };
       });
+      const retiring = retire.map(({ covered_by: coveredBy, ...each }) => ({ ...each, coveredBy }));
       const inputs = judged.filter(({ reason }) => !reason).map(({ input }) => input);
       const unusable = judged
         .filter(({ reason }) => reason)
         .map(({ input: { source, title }, reason }) => ({ source, title, reason }));
       const { ledger, added, refused, retired, kept } = updateProposals((current) => {
-        const retiring = retire.map(({ covered_by, ...each }) => ({ ...each, ...(covered_by ? { coveredBy: covered_by } : {}) }));
-        const swapped = swapProposals(current, inputs, retiring, now, responsibility, (source) => (taskOf(source) ? taskIdOf(source) : ''));
+        const swapped = swapProposals(current, inputs, retiring, now, responsibility, taskOf);
         return { next: swapped.added.length || swapped.retired.length ? swapped.ledger : current, result: swapped };
       });
       if (added.length || retired.length) {

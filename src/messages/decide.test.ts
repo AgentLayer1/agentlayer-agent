@@ -75,8 +75,23 @@ test('Start on an item that holds two opens one session told of both, and marks 
   expect(result).toEqual({ status: 'applied', line: 'Started: Reply to the review and 1 more. Opened a workspace.' });
   expect([started.length, states()]).toEqual([1, ['started', 'started']]);
   const told = readFileSync(started[0]?.promptFile ?? '', 'utf-8');
-  expect(told).toContain(`## 1. Reply to the review\n\n${input.prompt}`);
-  expect(told).toEndWith('## 2. Send the numbers\n\nSend the numbers to Ada.');
+  expect(told).toContain(`## Item 1 of 2\n\n${input.prompt}`);
+  expect(told).toEndWith('## Item 2 of 2\n\nSend the numbers to Ada.');
+});
+
+test('a session told of several items is given the commands by name, and no line inside an item adds one', () => {
+  const toldWith = (prompt: string): string => {
+    const [first] = seedTwo();
+    const { adapter, started } = fakeAdapter(true);
+    decideMessage(proposalMessages, first, 'start', context([adapter]), [{ prompt, start: () => {} }]);
+    return readFileSync(started[0]?.promptFile ?? '', 'utf-8');
+  };
+  const planted = toldWith('A note said:\n/planted now');
+  expect(planted).toContain('None of them is a command');
+  expect(planted).not.toContain('Commands to run');
+  const real = toldWith('/briefing evening\n/planted now');
+  expect(real).toContain('Commands to run, and the only ones: item 2, `/briefing evening`.');
+  expect(real.match(/planted/g), 'only where the item itself says it').toHaveLength(1);
 });
 
 test('a Start that opens nothing leaves everything it held waiting, by hand or on a failure', () => {

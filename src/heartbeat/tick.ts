@@ -23,6 +23,7 @@ import { env } from '@/shared/env';
 import { log } from '@/shared/log';
 import { pluginName } from '@/shared/naming';
 import { syncRunning } from '@/shared/sync-lock';
+import { readTasks } from '@/work/build';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../../mods/heartbeat/agents';
@@ -570,6 +571,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
   const mayStart = seen !== undefined && !seen.slept;
   const sessions = seen ? await recentSessions() : '';
   const writtenAt = seen ? summaryWrittenAt() : '';
+  const tasks = seen ? readTasks().tasks : [];
   const plugin = pluginName();
   const scouts =
     mayStart && base.notes.on && base.notes.room > 0 && base.agreements.some((agreement) => kindOf(agreement).kind === KINDS.scout.kind);
@@ -578,10 +580,10 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     sessions,
     plugin,
     pluginTools: await pluginToolNames(mayStart),
-    tasksSection: mayStart ? tasksSection(now, writtenAt) : '',
+    tasksSection: mayStart ? tasksSection(now, writtenAt, tasks) : '',
     scout: scouts ? scoutRun(now, seen?.folders ?? [], plugin) : null
   };
-  const fingerprint = seen ? tasksFingerprint(now, sessions, writtenAt) : null;
+  const fingerprint = seen ? tasksFingerprint(now, sessions, writtenAt, tasks) : null;
   const entries = readInbox({ limit: INBOX_BATCH });
   const locked = updateBook((book): { next: JobBook; result: Locked } => {
     const input: DecideInput = {

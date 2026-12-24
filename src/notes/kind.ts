@@ -7,6 +7,6 @@ export const noteMessages: MessageLedger<NoteLedger, Note> = {
   update: updateNotes,
   decide: decideNote,
   reopen: reopenNote,
-  waiting: () => readNotes().notes.filter(({ state }) => state === 'waiting'),
+  items: () => readNotes().notes,
   prompt: notePrompt
 };

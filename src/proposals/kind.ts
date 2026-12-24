@@ -10,7 +10,7 @@ export const proposalMessages: MessageLedger<ProposalLedger, Proposal> = {
   update: updateProposals,
   decide,
   reopen,
-  waiting: () => readProposalLedger().proposals.filter(({ state }) => state === 'waiting'),
+  items: () => readProposalLedger().proposals,
   prompt: ({ prompt, draft }) =>
     draft ? `A draft is ready at ${resolve(FOLDERS.HOME, draft)}. Read it first and work from it.\n\n${prompt}` : prompt,
   act: (proposal) => (proposal.closesTask ? () => closeFromCard(proposal) : undefined)

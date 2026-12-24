@@ -1,12 +1,11 @@
 import { FOLDERS } from '@/config';
 import { isShown } from '@/messages/choices';
-import { bySubject, subjectsIn } from '@/messages/subject';
+import { bySubject, subjectsIn, type SubjectOf } from '@/messages/subject';
 import { readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
 import { readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
 import { showingNow } from '@/proposals/rules';
 import { cliFor } from '@/shared/naming';
-import { readTasks } from '@/work/build';
 
 /**
  * One message the agent surfaced on its own, as the dashboard's Inbox lists it.
@@ -54,7 +53,7 @@ export const inboxCards = (
   proposals: ProposalLedger,
   notes: NoteLedger,
   now: Date,
-  aboutOf: ReturnType<typeof subjectsIn> = subjectsIn([])
+  aboutOf: SubjectOf = subjectsIn([])
 ): InboxCard[] => {
   const singles = [
     ...showingNow(proposals, now, aboutOf).map(
@@ -80,7 +79,7 @@ export const inboxCards = (
   }));
 };
 
-export const collectInbox = (tasks: readonly { readonly id: string }[] = readTasks().tasks, now: Date = new Date()): Inbox => ({
+export const collectInbox = (tasks: readonly { readonly id: string }[], now: Date = new Date()): Inbox => ({
   cli: cliFor(FOLDERS.HOME),
   cards: inboxCards(readProposalLedger(), readNotes(), now, subjectsIn(tasks))
 });
