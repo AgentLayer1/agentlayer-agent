@@ -6,7 +6,7 @@ Proposals are sessions waiting for the operator's yes: Start opens a fresh sessi
 
 **Leave out what a session already has.** A proposal for work the operator is already doing is noise. Your brief lists the sessions active in the last six hours, one line each (id · age · branch · what it is about · its latest ask). Skip the heartbeat's own sessions: any whose topic or latest ask is `/heartbeat` or `/clear`. Drop a candidate a listed session is working on: the same task id, issue or PR number, branch, or plainly the same piece of work. When unsure, keep it: a duplicate costs the operator one Dismiss.
 
-`proposal_add` refuses a source already waiting, started in the last day or dismissed in the last week; a refusal is expected, not an error. Each card is a session a stranger could run:
+`proposal_add` refuses a source already waiting, started in the last day, dismissed in the last week, or left unanswered for a week with its task unchanged since; a refusal is expected, not an error. An undated card nobody answers leaves the deck on its own after a week, so make each one worth answering. Each card is a session a stranger could run:
 
 - **title**: what the session does, as an imperative, under 60 characters ("Draft the reply to your accountant").
 - **trigger**: what happened, in the operator's terms ("Your accountant wrote two hours ago").

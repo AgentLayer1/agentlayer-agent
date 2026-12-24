@@ -4,8 +4,8 @@ import { updateJson, type JsonUpdate } from '@/shared/update-json';
 import { jsonProblem } from '@/shared/utils';
 import { readFileSync } from 'node:fs';
 
-// Retired: the agent withdrew it, taken up by a session already, or no longer true.
-const STATES = ['waiting', 'started', 'dismissed', 'retired'] as const;
+// Retired: the agent withdrew it, taken up by a session already, or no longer true. Expired: it showed for a week unanswered.
+const STATES = ['waiting', 'started', 'dismissed', 'retired', 'expired'] as const;
 type ProposalState = (typeof STATES)[number];
 
 /**

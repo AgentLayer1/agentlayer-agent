@@ -11,6 +11,7 @@ import { noteMessages } from './kind';
 import { EMPTY_NOTES, parseNotes, readNotes, updateNotes, type Note, type NoteLedger } from './ledger';
 import {
   addNotes,
+  capToday,
   DAILY_CAP,
   decideNote,
   lensRecord,
@@ -176,10 +177,30 @@ test("every note starts from a prompt built from what its card showed, under the
 
 test('a lens record counts the started and dismissed notes per lens', () => {
   const { ledger } = addNotes(EMPTY_NOTES, [input('a'), input('b', { lens: 'signals' })], NOW, counter());
-  expect(lensRecord(decided(ledger, 'n-0', 'start'))).toEqual({
-    'public-drift': { lastAt: nowISO(NOW), notes: 1, started: 1, dismissed: 0 },
-    signals: { lastAt: nowISO(NOW), notes: 1, started: 0, dismissed: 0 }
+  expect(lensRecord(decided(ledger, 'n-0', 'start'), NOW)).toEqual({
+    'public-drift': { lastAt: nowISO(NOW), notes: 1, started: 1, dismissed: 0, ignored: 0 },
+    signals: { lastAt: nowISO(NOW), notes: 1, started: 0, dismissed: 0, ignored: 0 }
   });
+});
+
+test('while none of the last ten notes was started one a day goes out; one Start brings the full day back', () => {
+  const tenDays = Array.from({ length: 10 }, (_, i) => i).reduce<NoteLedger>(
+    (ledger, i) => addNotes(ledger, [input(`s-${i}`)], new Date(NOW.getTime() - (10 - i) * 24 * HOUR), () => `n-${i}`).ledger,
+    EMPTY_NOTES
+  );
+  expect([capToday(tenDays), roomToday(tenDays, NOW)]).toEqual([1, 1]);
+  const sent = addNotes(tenDays, [input('new'), input('second')], NOW, () => 'n-new');
+  expect(sent.added.map(({ source }) => source)).toEqual(['new']);
+  expect(sent.refused.map(({ reason }) => reason)).toEqual(['a note already went out today']);
+  expect(capToday(decided(tenDays, 'n-9', 'start'))).toBe(DAILY_CAP);
+  expect(capToday(decided(tenDays, 'n-9', 'dismiss')), 'a Dismiss is an answer, not a wish for more').toBe(1);
+  expect(capToday({ notes: tenDays.notes.slice(1) }), 'nine say too little').toBe(DAILY_CAP);
+});
+
+test('a note left unanswered past its week counts as ignored', () => {
+  const { ledger } = addNotes(EMPTY_NOTES, [input('a')], NOW, counter());
+  const ignored = (days: number) => lensRecord(ledger, new Date(NOW.getTime() + days * 24 * HOUR))['public-drift']?.ignored;
+  expect([ignored(6), ignored(8)]).toEqual([0, 1]);
 });
 
 const CONTEXT: NoteContext = { agentName: 'Oppi' };

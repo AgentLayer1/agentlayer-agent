@@ -1,7 +1,7 @@
 import { agentDisplayName } from '@/shared/agent-name';
 import { chosenAdapters, deliverNote, type NoteAdapter, type NoteContext } from './adapter';
 import { updateNotes } from './ledger';
-import { addNotes, DAILY_CAP, notesOn, type NoteInput } from './rules';
+import { addNotes, capToday, notesOn, type NoteInput } from './rules';
 
 export const noteContext = (): NoteContext => ({ agentName: agentDisplayName() });
 
@@ -48,7 +48,7 @@ export const sendNotes = async (
       delivered
     })),
     refused,
-    cap: DAILY_CAP,
+    cap: capToday(ledger),
     today: notesOn(ledger, now).length
   };
 };

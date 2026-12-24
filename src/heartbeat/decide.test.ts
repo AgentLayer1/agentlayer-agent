@@ -150,6 +150,12 @@ describe('the interval jobs', () => {
   });
 });
 
+test('the inbox is swept once an interval while the home is in use, never on every tick', () => {
+  expect(effectsOf({ ...interval }, 'sweep-cards')).toHaveLength(1);
+  expect(effectsOf({}, 'sweep-cards'), 'within the interval').toHaveLength(0);
+  expect(effectsOf({ ...interval, lastUseAt: null }, 'sweep-cards'), 'nobody there to see it go').toHaveLength(0);
+});
+
 describe('the chain', () => {
   const refresh = { refreshedAt: at(-500), why: 'never refreshed' };
 
@@ -387,7 +393,7 @@ describe('card jobs', () => {
       needsRunner: () => true,
       day: '2026-12-10',
       refreshedAt: '',
-      notesSent: 0,
+      notesSent: 0, notesCap: 3,
       inbox: { waiting: 0, rejected: 0 },
       reportsRoot: '/reports'
     });
@@ -708,7 +714,7 @@ describe('fixes', () => {
       needsRunner: () => true,
       day: '2026-12-10',
       refreshedAt: '',
-      notesSent: 0,
+      notesSent: 0, notesCap: 3,
       inbox: { waiting: 0, rejected: 0 },
       reportsRoot: '/home/ada/reports'
     });
@@ -754,7 +760,7 @@ describe('fixes', () => {
       [undefined, [['interrupted', 'the heartbeat was turned off']]],
       [undefined, [['interrupted', 'the heartbeat was turned off']]]
     ]);
-    const view = buildView({ tickedAt: at(0), book: off.book, cards: [], runner: null, needsRunner: () => true, day: '2026-12-10', refreshedAt: '', notesSent: 0, inbox: { waiting: 0, rejected: 0 }, reportsRoot: '/reports' });
+    const view = buildView({ tickedAt: at(0), book: off.book, cards: [], runner: null, needsRunner: () => true, day: '2026-12-10', refreshedAt: '', notesSent: 0, notesCap: 3, inbox: { waiting: 0, rejected: 0 }, reportsRoot: '/reports' });
     expect(healthOf(view, new Date(at(1)))).toBe(HEALTH.off);
   });
 
@@ -834,7 +840,7 @@ describe('fixes', () => {
     const off = decide(input({ agreements: [JOB], seen: { ...SEEN, off: true } }));
     const cron = decide(input({ book: off.book, runner: null, seen: undefined, now: new Date(at(2)) }));
     const viewOf = (book: JobBook, tickedAt: string) =>
-      buildView({ tickedAt, book, cards: [], runner: null, needsRunner: () => true, day: '2026-12-10', refreshedAt: '', notesSent: 0, inbox: { waiting: 0, rejected: 0 }, reportsRoot: '/reports' });
+      buildView({ tickedAt, book, cards: [], runner: null, needsRunner: () => true, day: '2026-12-10', refreshedAt: '', notesSent: 0, notesCap: 3, inbox: { waiting: 0, rejected: 0 }, reportsRoot: '/reports' });
     expect(healthOf(viewOf(off.book, at(0)), new Date(at(30))), 'off and nothing ticked').toBe(HEALTH.off);
     expect(healthOf(viewOf(cron.book, at(2)), new Date(at(3))), 'cron ticking').toBe(HEALTH.noRunner);
     expect(healthOf(viewOf(cron.book, at(2)), new Date(at(30))), 'cron stopped').toBe(HEALTH.stopped);

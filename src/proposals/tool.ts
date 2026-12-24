@@ -3,6 +3,7 @@ import { FOLDERS } from '@/config';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
+import { cardTasks } from './card-tasks';
 import { updateProposals } from './ledger';
 import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals } from './rules';
 
@@ -57,7 +58,7 @@ const PROPOSAL = z.object({
 export const tools: ToolDef[] = [
   defineTool({
     name: 'proposal_add',
-    description: `Propose sessions for the operator to start later, and retire your own showing ones that a session already covers or that are no longer true. Each waits in Proposals, badged with the responsibility that proposed it, until they choose Start (a fresh session runs its prompt), Later (back at 08:00) or Dismiss. A source already waiting, started in the last day or dismissed in the last week (the last year for a pull request card, a source holding \`#<n>@\`) is refused, as is anything past ${BACKLOG} of one responsibility's waiting. Returns what was added, what was refused and why, and what's showing.`,
+    description: `Propose sessions for the operator to start later, and retire your own showing ones that a session already covers or that are no longer true. Each waits in Proposals, badged with the responsibility that proposed it, until they choose Start (a fresh session runs its prompt), Later (back at 08:00) or Dismiss. A source already waiting, started in the last day or dismissed in the last week (the last year for a pull request card, a source holding \`#<n>@\`) is refused, as is one left unanswered for a week whose task hasn't changed since, as is anything past ${BACKLOG} of one responsibility's waiting. Returns what was added, what was refused and why, and what's showing.`,
     inputSchema: {
       responsibility: z
         .string()
@@ -78,8 +79,10 @@ export const tools: ToolDef[] = [
         throw new Error('Pass proposals to add, retire to withdraw, or both.');
       }
       const now = new Date();
+      const taskOf = cardTasks(now);
+      const inputs = proposals.map((proposal) => ({ ...proposal, changedAt: taskOf(proposal.source)?.changedAt }));
       const { ledger, added, refused, retired, kept } = updateProposals((current) => {
-        const swapped = swapProposals(current, proposals, retire, now, responsibility);
+        const swapped = swapProposals(current, inputs, retire, now, responsibility);
         return { next: swapped.added.length || swapped.retired.length ? swapped.ledger : current, result: swapped };
       });
       if (added.length || retired.length) {

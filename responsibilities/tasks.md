@@ -6,7 +6,7 @@ status: active
 handler: tasks
 schedule: heartbeat
 schedule-text: Every 55 minutes (the heartbeat's interval) while you're around, when anything it reads has changed
-done-when: Every overdue or due-this-week P0/P1 task, and the next step of every active P1 task, has a proposal or a session already on it, and the tasks summary is current.
+done-when: Every overdue or due-this-week P0/P1 task, and the next step of every active P1 task, has a proposal, one the operator left unanswered, or a session already on it, and the tasks summary is current.
 engage: silent
 tools: [proposal_add, task_query, task_get, Read, Grep, Glob, Edit]
 writes: [projects/TASKS.md]

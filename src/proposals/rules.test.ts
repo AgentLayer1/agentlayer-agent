@@ -6,13 +6,15 @@ import {
   addProposals,
   BACKLOG,
   decide,
+  expiredLately,
   isRunCard,
   proposalCards,
   type ProposalInput,
   retireProposals,
   settleLane,
   showingNow,
-  swapProposals
+  swapProposals,
+  sweepDeck
 } from './rules';
 
 const NOW = new Date('2026-11-20T10:00:00+08:00');
@@ -260,4 +262,72 @@ test('a swap retires first, so a full backlog still takes the new card, and neve
   expect(swapped.added.map(({ source }) => source)).toEqual(['task:bb-1']);
   expect(swapped.retired.map(({ id }) => id)).toEqual(['p-0']);
   expect(swapped.ledger.proposals.filter(({ state }) => state === 'waiting')).toHaveLength(BACKLOG);
+});
+
+const DAYS = (count: number): Date => new Date(NOW.getTime() + count * 24 * 60 * 60 * 1000);
+const NO_TASK = (): undefined => undefined;
+const NONE_KEPT = (): boolean => false;
+const statesOf = (ledger: ProposalLedger): string[] => ledger.proposals.map(({ state }) => state);
+
+test('a card nobody answered expires after a week on show, a session\'s own included', () => {
+  expect(statesOf(sweepDeck(withTwo(), NO_TASK, NONE_KEPT, DAYS(6.9)))).toEqual(['waiting', 'waiting']);
+  const swept = sweepDeck(withTwo(), NO_TASK, NONE_KEPT, DAYS(7));
+  expect(statesOf(swept)).toEqual(['expired', 'expired']);
+  expect(proposalCards(swept)).toEqual([]);
+  expect(decide(swept, 'p-0', 'start', DAYS(7)).outcome, 'a tap on a surface that still shows it').toBe('already');
+});
+
+test('the sweep keeps a card with a date on it, one put off, a run\'s own and those a job\'s code keeps true', () => {
+  const cards = [input('task:aa-001'), { ...input('call:bank'), due: 'due Sat' }, input('sync'), input('run:brief-1')];
+  const ledger = addProposals(EMPTY_LEDGER, cards, NOW, '', counter()).ledger;
+  const put = decide(ledger, 'p-2', 'later', DAYS(6.5));
+  if (put.outcome !== 'decided') {
+    throw new Error('expected Later to land');
+  }
+  const pressing = () => ({ isClosed: false, isPressing: true });
+  expect(statesOf(sweepDeck(put.ledger, (source) => (source === 'task:aa-001' ? pressing() : undefined), NONE_KEPT, DAYS(8)))).toEqual([
+    'waiting',
+    'waiting',
+    'waiting',
+    'waiting'
+  ]);
+  const owned = addProposals(EMPTY_LEDGER, [input('ci:acme')], NOW, 'ci', counter()).ledger;
+  expect(statesOf(sweepDeck(owned, NO_TASK, (job) => job === 'ci', DAYS(30)))).toEqual(['waiting']);
+});
+
+test('a card put off is on show again from when it came back, not from when it was made', () => {
+  const put = decide(withTwo(), 'p-0', 'later', NOW);
+  if (put.outcome !== 'decided') {
+    throw new Error('expected Later to land');
+  }
+  expect(statesOf(sweepDeck(put.ledger, NO_TASK, NONE_KEPT, DAYS(7.01)))).toEqual(['waiting', 'expired']);
+  expect(statesOf(sweepDeck(put.ledger, NO_TASK, NONE_KEPT, DAYS(8)))).toEqual(['expired', 'expired']);
+});
+
+test('a card whose task closed retires at once, put off or not', () => {
+  const closed = () => ({ isClosed: true, isPressing: false });
+  expect(statesOf(sweepDeck(withTwo(), closed, NONE_KEPT, DAYS(0.1)))).toEqual(['retired', 'retired']);
+});
+
+test('an expired source rests two weeks, unless what it is about changed since; a dismissal still holds', () => {
+  const swept = sweepDeck(withTwo(), NO_TASK, NONE_KEPT, DAYS(7));
+  const again = (days: number, changedAt?: string) =>
+    addProposals(swept, [{ ...input('task:aa-001'), changedAt }], DAYS(days)).refused.map(({ reason }) => reason);
+  expect(again(8)).toEqual(['left unanswered for a week, and unchanged since']);
+  expect(again(8, DAYS(6).toISOString()), 'changed before it expired').toHaveLength(1);
+  expect(again(9, DAYS(8).toISOString())).toEqual([]);
+  expect(again(22)).toEqual([]);
+  const dismissed = decide(withTwo(), 'p-0', 'dismiss', NOW);
+  if (dismissed.outcome !== 'decided') {
+    throw new Error('expected Dismiss to land');
+  }
+  const changed = { ...input('task:aa-001'), changedAt: DAYS(2).toISOString() };
+  expect(addProposals(dismissed.ledger, [changed], DAYS(3)).refused.map(({ reason }) => reason)).toEqual(['dismissed by the operator']);
+});
+
+test('what expired in the last day is named once, and an expired card survives a reread of the ledger', () => {
+  const swept = sweepDeck(withTwo(), NO_TASK, NONE_KEPT, DAYS(7));
+  expect(expiredLately(swept, DAYS(7.5))).toEqual(['Do task:aa-001', 'Do sync']);
+  expect(expiredLately(swept, DAYS(8.1))).toEqual([]);
+  expect(statesOf(parseLedger(JSON.parse(JSON.stringify(swept))))).toEqual(['expired', 'expired']);
 });

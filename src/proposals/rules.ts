@@ -35,6 +35,9 @@ const KEEP_DECIDED_MS = 30 * DAY_MS;
 // No rule here reads a retired card. It stays so a tap on one a surface still shows says it retired, and so the tasks job
 // won't propose again what an ended pull request retired; a week lets the task's file catch up.
 const KEEP_RETIRED_MS = 7 * DAY_MS;
+// A card nobody answered leaves the deck after a week on show, as a note does, and its source rests two.
+const SHOWN_MS = 7 * DAY_MS;
+const EXPIRED_QUIET_MS = 14 * DAY_MS;
 
 export type ProposalInput = Pick<
   Proposal,
@@ -43,6 +46,8 @@ export type ProposalInput = Pick<
   Partial<Pick<Proposal, 'folder' | 'pr'>> & {
     /** When something last happened on it, an ISO time: later than its dismissal, it brings the card back. Never stored. */
     newsAt?: string;
+    /** When what it is about last changed, an ISO time: later than its expiry, it brings the card back. Never stored. */
+    changedAt?: string;
   };
 
 const ownedBy = (responsibility: string) => (proposal: Proposal): boolean => proposal.responsibility === responsibility;
@@ -72,13 +77,22 @@ const keptFor = (proposal: Proposal): number => {
 };
 
 // Why a source can't be proposed now, or '' when it can.
-const blockedBy = (proposals: readonly Proposal[], { source, newsAt = '' }: ProposalInput, nowMs: number): string => {
+const blockedBy = (proposals: readonly Proposal[], { source, newsAt = '', changedAt = '' }: ProposalInput, nowMs: number): string => {
   const same = proposals.filter((proposal) => proposal.source === source);
   if (same.some(isWaiting)) {
     return 'already proposed';
   }
   if (same.some((proposal) => proposal.state === 'started' && nowMs - isoMs(proposal.decidedAt) < STARTED_QUIET_MS)) {
     return 'started in the last day';
+  }
+  const isExpired = same.some(
+    (proposal) =>
+      proposal.state === 'expired' &&
+      isoMs(proposal.decidedAt) >= isoMs(changedAt) &&
+      nowMs - isoMs(proposal.decidedAt) < EXPIRED_QUIET_MS
+  );
+  if (isExpired) {
+    return 'left unanswered for a week, and unchanged since';
   }
   const isDismissed = proposals.some(
     (proposal) =>
@@ -100,7 +114,7 @@ interface Added {
 }
 
 const proposalOf = (
-  { newsAt: _newsAt, ...input }: ProposalInput,
+  { newsAt: _newsAt, changedAt: _changedAt, ...input }: ProposalInput,
   responsibility: string,
   proposals: readonly Proposal[],
   now: Date,
@@ -250,6 +264,52 @@ export const settleLane = (
   );
   return { ...ledger, proposals };
 };
+
+/** What the sweep asks about the task behind a card. */
+export interface CardTask {
+  readonly isClosed: boolean;
+  /** Overdue, or due within a week. */
+  readonly isPressing: boolean;
+}
+
+/**
+ * The deck without what no longer belongs on it: a card whose task closed retires, and one shown for a week with no
+ * answer expires. Kept are a run's own card, the cards of a job whose code keeps them true (`keepsOwn`), one put off
+ * until later, and anything with a date on it: a task that presses, or a card that names when it does.
+ */
+export const sweepDeck = (
+  ledger: ProposalLedger,
+  taskOf: (source: string) => CardTask | undefined,
+  keepsOwn: (responsibility: string) => boolean,
+  now: Date
+): ProposalLedger => {
+  const nowMs = now.getTime();
+  const settled = (proposal: Proposal): Proposal['state'] => {
+    if (!isWaiting(proposal) || isRunCard(proposal) || keepsOwn(proposal.responsibility)) {
+      return proposal.state;
+    }
+    const task = taskOf(proposal.source);
+    if (task?.isClosed) {
+      return 'retired';
+    }
+    const shownFor = nowMs - Math.max(isoMs(proposal.createdAt), isoMs(proposal.laterUntil));
+    const isDated = task ? task.isPressing : proposal.due !== '';
+    return shownFor >= SHOWN_MS && !isDated ? 'expired' : proposal.state;
+  };
+  return {
+    ...ledger,
+    proposals: ledger.proposals.map((proposal) => {
+      const state = settled(proposal);
+      return state === proposal.state ? proposal : { ...proposal, state, decidedAt: nowISO(now) };
+    })
+  };
+};
+
+/** The cards that expired in the day before `now`, by title. */
+export const expiredLately = (ledger: ProposalLedger, now: Date): string[] =>
+  ledger.proposals
+    .filter(({ state, decidedAt }) => state === 'expired' && now.getTime() - isoMs(decidedAt) < DAY_MS)
+    .map(({ title }) => title);
 
 /**
  * Records the operator's choice, as `decideAmong` does for every kind of message.

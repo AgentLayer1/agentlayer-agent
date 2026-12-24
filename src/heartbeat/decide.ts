@@ -159,6 +159,7 @@ export type Effect =
       readonly answer: string;
     }
   | { readonly kind: 'brain-cards' }
+  | { readonly kind: 'sweep-cards' }
   | { readonly kind: 'dashboard' }
   | {
       readonly kind: 'status';
@@ -885,7 +886,7 @@ export const decide = (input: DecideInput): Decision => {
   const settling = ended.book.settleUntil !== undefined;
   // A wake while settling still comes due: admission holds it in the slot until settling ends.
   const woke = wake !== undefined || (ctx.around && intervalDue && !settling);
-  const awake: Acc = woke ? { ...ended, book: { ...ended.book, wokeAt: ctx.at } } : ended;
+  const awake: Acc = woke ? effect({ ...ended, book: { ...ended.book, wokeAt: ctx.at } }, { kind: 'sweep-cards' }) : ended;
   // A schedule's clock raises only a job with no live run: one still running would otherwise queue the slot it runs.
   const triggered = running.flatMap((agreement): Candidate[] => {
     const state = jobOf(awake.book, agreement.name);
