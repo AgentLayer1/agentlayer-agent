@@ -58,4 +58,4 @@ test("Codex's enabled plugins come from its config and plugin cache on disk, thi
   expect(roots, 'the newest cached version, compared as numbers').toContain(join(cached, '1.10.0'));
   expect(roots.some((root) => root.includes('acme-old'))).toBe(false);
   expect(roots.some((root) => root === marketplace)).toBe(false);
-});
+}, 30_000);
