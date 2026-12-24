@@ -6,10 +6,14 @@ import type { CardTask } from './rules';
 const PRESSING_DAYS = 7;
 const TASK_SOURCE = /^(?:tidy:)?task:([a-z]+-\d+)$/i;
 
-const taskIdOf = (source: string): string => TASK_SOURCE.exec(source)?.[1]?.toLowerCase() ?? '';
+/** The task a card's source names, '' when it names none. */
+export const taskIdOf = (source: string): string => TASK_SOURCE.exec(source)?.[1]?.toLowerCase() ?? '';
 
 interface TaskFacts extends CardTask {
-  /** When it last changed, for a card that expired before then: now while it presses, else the day its file says. */
+  /**
+   * When it last changed, for a card that expired before then: now while it presses, else the end of the day its file
+   * says, since a file keeps only the day and a change on the day a card expired must count.
+   */
   readonly changedAt: string;
 }
 
@@ -28,7 +32,7 @@ export const cardTasks = (now: Date): ((source: string) => TaskFacts | undefined
     return {
       isClosed: isClosed(task.status),
       isPressing,
-      changedAt: isPressing ? nowISO(now) : task.updated ? localISO(task.updated, '00:00') : ''
+      changedAt: isPressing ? nowISO(now) : task.updated ? localISO(task.updated, '23:59') : ''
     };
   };
 };

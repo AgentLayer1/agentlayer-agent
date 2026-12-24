@@ -7,7 +7,7 @@ import { bunFlags } from '@/shared/naming';
 import { readTasks } from '@/work/build';
 import type { WorkTask } from '@/work/model';
 import { isClosed } from '@/work/views';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 
@@ -71,11 +71,11 @@ const lastBrief = (brief: Brief, before: string): LastBrief | null => {
   const named = new RegExp(`^(\\d{4}-\\d{2}-\\d{2})-\\d{4}-${brief}\\.md$`);
   const [newest] = ['briefings', 'responsibilities']
     .map((category) => resolve(FOLDERS.REPORTS, category))
-    .filter((dir) => existsSync(dir))
+    .filter((dir) => statSync(dir, { throwIfNoEntry: false })?.isDirectory())
     .flatMap((dir) =>
-      readdirSync(dir).flatMap((name) => {
-        const date = named.exec(name)?.[1] ?? '';
-        return date && date < before ? [{ date, name, path: resolve(dir, name) }] : [];
+      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+        const date = named.exec(entry.name)?.[1] ?? '';
+        return entry.isFile() && date && date < before ? [{ date, name: entry.name, path: resolve(dir, entry.name) }] : [];
       })
     )
     .toSorted((a, b) => b.name.localeCompare(a.name));
@@ -95,6 +95,7 @@ export const heardSince = (tasks: readonly WorkTask[], last: LastBrief, day: str
     .filter(
       (task) =>
         named.has(task.id) &&
+        task.updated !== '' &&
         task.updated < last.date &&
         !blocking.has(task.id) &&
         !(task.due !== '' && task.due <= shiftDate(day, DUE_AGAIN_DAYS))
@@ -116,7 +117,7 @@ const taxOf = async (day: string): Promise<Pick<BriefFacts, 'tax' | 'taxProblem'
     });
     const [out, problem, code] = await Promise.all([new Response(run.stdout).text(), new Response(run.stderr).text(), run.exited]);
     if (code !== 0) {
-      throw new Error(problem.trim().split('\n').at(-1) || `the tax script ended with ${code}`);
+      throw new Error(problem.split('\n').find((line) => /error/i.test(line))?.trim() || `the tax script ended with ${code}`);
     }
     return { tax: TAX_POSITIONS.parse(JSON.parse(out)) };
   } catch (error) {

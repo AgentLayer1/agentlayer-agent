@@ -2,6 +2,7 @@ import { KINDS, kindOf, type JobKind } from '@/responsibilities/kinds';
 import { dayOf, EVENTS_KEPT, jobOf, withJob, type JobBook } from '@/responsibilities/ledger';
 import {
   applyRunEnd,
+  EMPTY_STATE,
   HISTORY_KEPT,
   mayRun,
   NO_POLICY,
@@ -36,6 +37,9 @@ const SCOUT_TIMEOUT_MINUTES = 20;
 export const HOME_DAILY_RUNS = 40;
 const DAILY_ALERTS = 10;
 const PILOT_MS = 14 * 24 * 60 * MINUTE_MS;
+const JOB_ENDED = 'job:';
+// A model run caught up later than this close to its next slot waits for that slot instead.
+const NEAR_SLOT_MS = 60 * MINUTE_MS;
 
 /** The triggers the heartbeat raises itself, beside an event's own kind. */
 export const TRIGGER = {
@@ -66,13 +70,14 @@ const OFF_LINE = 'error: the heartbeat was turned off';
 const isInterruption = (reason: string, line: string): boolean =>
   reason === END_REASON.off || (reason === END_REASON.lost && (line === LOST.runner || line === LOST.redefined));
 
-// A scheduled agent job whose run died, rather than answered, gets one more try; a retry that dies is not tried again.
-const mayRetry = (agreement: Agreement | undefined, run: Run | undefined, reason: string): boolean =>
+// A scheduled agent job whose run the heartbeat lost (the Mac slept through its deadline, its agent or runner went) gets
+// one more try; a retry that is lost is not tried again, and one the engine or the operator stopped isn't either.
+const mayRetry = (agreement: Agreement | undefined, run: Run | undefined, reason: string, line: string): boolean =>
   agreement !== undefined &&
   kindOf(agreement).queued &&
   run?.trigger === TRIGGER.schedule &&
-  reason !== END_REASON.answer &&
-  reason !== END_REASON.off;
+  reason === END_REASON.lost &&
+  line !== LOST.redefined;
 
 /** The runner as `live/heartbeat/runner.json` records it: live while its beat is fresh. */
 export interface RunnerSeen {
@@ -328,12 +333,12 @@ const recordEnded = (
     ...(state.seenStatus ? { seenStatus: state.seenStatus } : {}),
     ...(state.pending ? { pending: state.pending } : {}),
     ...(state.triedAt ? { triedAt: state.triedAt, retried: state.retried ?? false } : {}),
-    ...(state.pilotSince && !agreement ? { pilotSince: state.pilotSince } : {}),
-    ...(state.pilotReviewAt === undefined ? {} : { pilotReviewAt: state.pilotReviewAt })
+    ...(state.pilotSince ? { pilotSince: state.pilotSince } : {}),
+    ...(state.pilotAskedAt ? { pilotAskedAt: state.pilotAskedAt } : {})
   };
   // An interrupted run leaves the job as it was, says so, and runs again on its schedule: no card, alert or report, and
   // it never counts toward the job's runs today. A run that gets another try ends the same way, its retry in the slot.
-  const retries = mayRetry(agreement, held.run?.id === runId ? held.run : undefined, reason);
+  const retries = mayRetry(agreement, held.run?.id === runId ? held.run : undefined, reason, answer);
   if (retries || isInterruption(reason, answer)) {
     const line = readOutcome(endedAnswer(answer, reason)).text;
     const ended: ResponsibilityState = {
@@ -367,7 +372,6 @@ const recordEnded = (
     ...end.state,
     ...carried,
     ...fingerprint,
-    ...(end.endsJob ? { seenStatus: end.endsJob } : {}),
     history: end.state.history.map((record, index) => (index === 0 ? { runId, ...record } : record))
   };
   const outcome = ended.lastOutcome ?? OUTCOME.error;
@@ -377,7 +381,8 @@ const recordEnded = (
     ...acc,
     book: withJob(acc.book, name, ended),
     effects: end.endsJob ? [...acc.effects, { kind: 'status', job: name, status: end.endsJob }] : acc.effects,
-    chain: [...acc.chain, `job:${name}:${outcome}`]
+    // A run another job's end started raises none of its own, so jobs that listen to each other can't go round.
+    chain: held.run?.trigger.startsWith(JOB_ENDED) ? acc.chain : [...acc.chain, `job:${name}:${outcome}`]
   };
   const reported =
     end.report && (!kind.builtIn || alarming)
@@ -410,35 +415,27 @@ const noticeStatus = (acc: Acc, ctx: Ctx, agreement: Agreement): Acc => {
   if (before === agreement.status) {
     return acc;
   }
-  const { needs, lastLine, pilotReviewAt: _reviewAt, ...rest } = state;
+  const { needs, lastLine, ...rest } = state;
   const resumed =
     before === RESPONSIBILITY_STATUS.paused && isRunnable(agreement) && needs !== undefined
       ? { ...rest, state: RUN_STATE.idle, ...(lastLine !== undefined && lastLine !== needs ? { lastLine } : {}) }
-      : { ...rest, ...(needs === undefined ? {} : { needs }), ...(lastLine === undefined ? {} : { lastLine }) };
-  const reviewed =
-    agreement.status === RESPONSIBILITY_STATUS.pilot
-      ? { ...resumed, pilotReviewAt: new Date(ctx.nowMs + PILOT_MS).toISOString() }
-      : resumed;
-  const piloted =
-    before !== undefined && before !== RESPONSIBILITY_STATUS.pilot && agreement.status === RESPONSIBILITY_STATUS.pilot
-      ? { ...reviewed, pilotSince: ctx.at }
-      : reviewed;
+      : state;
+  const piloted = agreement.status === RESPONSIBILITY_STATUS.pilot ? { ...resumed, pilotSince: ctx.at } : resumed;
   return setJob(acc, agreement.name, () => ({ ...piloted, seenStatus: agreement.status }));
 };
 
-// A pilot with no review date is asked about once, two weeks in, so none stays on trial for good. One that was a pilot
-// before this was kept counts from when its schedule was first seen.
+// A pilot with no review date is asked about two weeks in, so none stays on trial for good. It is asked for on each tick
+// until its card is posted, which records it. One already on trial before its start was kept counts from now.
 const reviewPilot = (acc: Acc, ctx: Ctx, agreement: Agreement): Acc => {
-  const { pilotReviewAt, armedAt } = jobOf(acc.book, agreement.name);
-  if (agreement.status !== RESPONSIBILITY_STATUS.pilot || agreement.review || agreement.until || pilotReviewAt === '') {
+  if (agreement.status !== RESPONSIBILITY_STATUS.pilot || agreement.review || agreement.until) {
     return acc;
   }
-  const reviewAt = pilotReviewAt ?? new Date((ms(armedAt) || ctx.nowMs) + PILOT_MS).toISOString();
-  const isDue = ms(reviewAt) <= ctx.nowMs;
-  const asked = isDue ? effect(acc, { kind: 'pilot-review', job: agreement.name }) : acc;
-  return pilotReviewAt === reviewAt && !isDue
-    ? acc
-    : setJob(asked, agreement.name, (state) => ({ ...state, pilotReviewAt: isDue ? '' : reviewAt }));
+  const { pilotSince, pilotAskedAt } = jobOf(acc.book, agreement.name);
+  if (!pilotSince) {
+    return setJob(acc, agreement.name, (state) => ({ ...state, pilotSince: ctx.at }));
+  }
+  const isAsked = ms(pilotAskedAt) >= ms(pilotSince);
+  return !isAsked && ctx.nowMs - ms(pilotSince) >= PILOT_MS ? effect(acc, { kind: 'pilot-review', job: agreement.name }) : acc;
 };
 
 // Past `until` a job retires; a week past its review it pauses and says so, so nothing runs forever unreviewed.
@@ -495,6 +492,22 @@ const isScheduled = (agreement: Agreement): boolean => agreement.schedule !== ''
 const dueAt = (ctx: Ctx, agreement: Agreement, state: ResponsibilityState): number => {
   const due = isScheduled(agreement) ? nextDue(agreement.schedule, state, ctx.input.now, ctx.input.timeZone) : null;
   return due ? due.getTime() : Infinity;
+};
+
+// How long until a model job's next slot, when that is near enough for a late run to wait for it; null when it isn't.
+// Slots an hour apart or less are never waited for: the next would always be near, and the job would never run.
+const nearSlotIn = (ctx: Ctx, agreement: Agreement): number | null => {
+  const slotAfter = (time: number): number => dueAt(ctx, agreement, { ...EMPTY_STATE, lastRunAt: new Date(time).toISOString() });
+  const next = slotAfter(ctx.nowMs);
+  const isNear = kindOf(agreement).queued && next - ctx.nowMs < NEAR_SLOT_MS && slotAfter(next) - next > NEAR_SLOT_MS;
+  return isNear ? next - ctx.nowMs : null;
+};
+
+// A brief missed yesterday and caught up at 06:50 would only be written again at 07:00. A run on time is never late by
+// more than the wait to its next slot.
+const waitsForNextSlot = (ctx: Ctx, agreement: Agreement, due: number): boolean => {
+  const wait = nearSlotIn(ctx, agreement);
+  return wait !== null && ctx.nowMs - due > wait;
 };
 
 const settlingIn = (book: JobBook, ctx: Ctx): boolean => book.settleUntil !== undefined && ms(book.settleUntil) > ctx.nowMs;
@@ -903,7 +916,9 @@ export const decide = (input: DecideInput): Decision => {
     );
   const seenEnded = seen && ctx.fromRunner ? endSeen(attach(armed, seen), ctx, seen) : armed;
   const ended = endLost(seen?.off === true && ctx.fromRunner ? endOff(seenEnded, ctx, seen) : seenEnded, ctx);
-  const running = input.agreements.filter((agreement) => inTerm(agreement, ctx.day));
+  // A job this tick just ended or paused is over, whatever its file said when the tick began.
+  const over = new Set(ended.effects.flatMap((item) => (item.kind === 'status' ? [item.job] : [])));
+  const running = input.agreements.filter((agreement) => inTerm(agreement, ctx.day) && !over.has(agreement.name));
   const wake = fresh.find(({ event }) => event.job === undefined && event.kind === TRIGGER.wake);
   const scoutAsk = fresh.find(({ event }) => event.job === undefined && event.kind === TRIGGER.scout);
   const intervalDue = !ended.book.wokeAt || ctx.nowMs - ms(ended.book.wokeAt) >= input.everyMinutes * MINUTE_MS;
@@ -911,12 +926,19 @@ export const decide = (input: DecideInput): Decision => {
   // A wake while settling still comes due: admission holds it in the slot until settling ends.
   const woke = wake !== undefined || (ctx.around && intervalDue && !settling);
   const awake: Acc = woke ? effect({ ...ended, book: { ...ended.book, wokeAt: ctx.at } }, { kind: 'sweep-cards' }) : ended;
+  // A lost run's retry gives way to a slot about to come; one that waits on an event as well keeps its place.
+  const spared = running.reduce((acc, agreement) => {
+    const { pending } = jobOf(acc.book, agreement.name);
+    return pending?.trigger === TRIGGER.retry && !pending.events?.length && nearSlotIn(ctx, agreement) !== null
+      ? setJob(acc, agreement.name, withoutPending)
+      : acc;
+  }, awake);
   // Another job's end (`job:<name>:changed`) starts a job whose `on:` names it; a job's own never starts it again.
   const endingFor = (agreement: Agreement): string | undefined =>
-    awake.chain.find((kind) => !kind.startsWith(`job:${agreement.name}:`) && matchesOn(agreement.on, kind));
+    awake.chain.find((kind) => kind.startsWith(JOB_ENDED) && !kind.startsWith(`${JOB_ENDED}${agreement.name}:`) && matchesOn(agreement.on, kind));
   // A schedule's clock raises only a job with no live run: one still running would otherwise queue the slot it runs.
   const triggered = running.flatMap((agreement): Candidate[] => {
-    const state = jobOf(awake.book, agreement.name);
+    const state = jobOf(spared.book, agreement.name);
     const candidate = triggeredBy(state, agreement, eventsFor(fresh, agreement));
     const ending = endingFor(agreement);
     if (candidate || ending) {
@@ -926,24 +948,25 @@ export const decide = (input: DecideInput): Decision => {
       ];
     }
     const kind = kindOf(agreement);
-    return (kind.queued || kind.postsCard) && state.run === undefined && dueAt(ctx, agreement, state) <= ctx.nowMs
+    const due = dueAt(ctx, agreement, state);
+    return (kind.queued || kind.postsCard) && state.run === undefined && due <= ctx.nowMs && !waitsForNextSlot(ctx, agreement, due)
       ? [{ job: agreement.name, trigger: TRIGGER.schedule, force: false, holds: kind.queued }]
       : [];
   });
-  const interval = intervalCandidates(awake, ctx, woke, wake !== undefined);
-  const brainPending = jobOf(awake.book, BRAIN).pending;
+  const interval = intervalCandidates(spared, ctx, woke, wake !== undefined);
+  const brainPending = jobOf(spared.book, BRAIN).pending;
   const brainFirst = [
     ...interval.filter(({ job }) => job === BRAIN),
-    ...(brainPending && !woke && brainDue(ctx, jobOf(awake.book, BRAIN))
+    ...(brainPending && !woke && brainDue(ctx, jobOf(spared.book, BRAIN))
       ? [{ job: BRAIN, trigger: brainPending.trigger, force: true, holds: true }]
       : [])
   ];
-  const droppedBrain = brainPending && !brainDue(ctx, jobOf(awake.book, BRAIN)) ? setJob(awake, BRAIN, withoutPending) : awake;
+  const droppedBrain = brainPending && !brainDue(ctx, jobOf(spared.book, BRAIN)) ? setJob(spared, BRAIN, withoutPending) : spared;
   const afterBrain = brainFirst.reduce((acc, candidate) => admit(acc, ctx, candidate), droppedBrain);
   const others = [...chained(afterBrain, ctx, scoutAsk !== undefined), ...interval.filter(({ job }) => job !== BRAIN)];
   // Run now first, waiting or not, then the queue in the order its jobs began to wait.
   const order = (candidate: Candidate): number => (candidate.trigger === TRIGGER.run ? 0 : 1);
-  const waitedSince = (candidate: Candidate): string => jobOf(awake.book, candidate.job).pending?.at ?? ctx.at;
+  const waitedSince = (candidate: Candidate): string => jobOf(spared.book, candidate.job).pending?.at ?? ctx.at;
   const afterJobs = byJob([...triggered, ...others])
     .sort(
       (first, second) =>

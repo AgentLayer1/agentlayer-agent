@@ -10,7 +10,7 @@ const randomId = shortId('n');
  * The most notes in one day, in the home's timezone.
  */
 export const DAILY_CAP = 3;
-// While none of the last ten notes was started, one a day is enough; a single Start brings the full day back.
+// With no note started since the tenth newest went out, one a day is enough; a single Start brings the full day back.
 const UNHEARD_NOTES = 10;
 const UNHEARD_CAP = 1;
 
@@ -56,7 +56,9 @@ export const sentLately = (ledger: NoteLedger, now: Date): Note[] =>
 /** The most notes the day takes: fewer while the operator starts none of them. */
 export const capToday = (ledger: NoteLedger): number => {
   const recent = ledger.notes.toSorted((a, b) => isoMs(b.at) - isoMs(a.at)).slice(0, UNHEARD_NOTES);
-  return recent.length === UNHEARD_NOTES && recent.every(({ state }) => state !== 'started') ? UNHEARD_CAP : DAILY_CAP;
+  const since = isoMs(recent.at(-1)?.at ?? '');
+  const isHeard = ledger.notes.some(({ state, decidedAt }) => state === 'started' && isoMs(decidedAt) >= since);
+  return recent.length === UNHEARD_NOTES && !isHeard ? UNHEARD_CAP : DAILY_CAP;
 };
 
 export const roomToday = (ledger: NoteLedger, now: Date): number =>

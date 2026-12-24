@@ -27,8 +27,8 @@ in `briefing_facts`' `heard` is left out of both.
 1. A dated obligation due today or tomorrow, or a task blocked on the operator.
 2. A session waiting on the operator (★): it sits idle until answered.
 3. A pull request, review or reply owed, oldest first.
-4. The rest: today's goals unset (`/goals day`), an empty Today lane (`/attention plan`), a stale call worth
-   making.
+4. In the evening only: tomorrow's goals unset (`/goals day`), an empty Today lane (`/attention plan`), a stale
+   call worth making. The morning says those in its own sections.
 
 Item 1 is the first move: the one concrete, blocked-on-nothing action to start with. Unset goals and an empty
 Today lane rank fourth, so they lead only when nothing above them is waiting.

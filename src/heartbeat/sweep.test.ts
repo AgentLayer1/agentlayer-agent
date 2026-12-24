@@ -62,6 +62,6 @@ test('the sweep reads each card\'s task from its file: due within a week or over
 test('a task that has come to press counts as changed now, so its expired card may return; a source naming no task says nothing', () => {
   const taskOf = cardTasks(NOW);
   expect(Date.parse(taskOf('task:sw-002')?.changedAt ?? '')).toBeGreaterThan(NOW.getTime() - 1000);
-  expect(taskOf('task:sw-001')?.changedAt).toStartWith('2026-01-02T00:00');
+  expect(taskOf('task:sw-001')?.changedAt).toStartWith('2026-01-02T23:59');
   expect([taskOf('sync'), taskOf('gh:acme/app#7'), taskOf('task:zz-999')]).toEqual([undefined, undefined, undefined]);
 });

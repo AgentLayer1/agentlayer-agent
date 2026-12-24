@@ -36,7 +36,7 @@ Three reads of the same state at different depths: the morning brief orients, th
 ## Every time
 
 - **Read-only on the board.** A briefing never creates, moves or closes a task, and never sets goals; it names the next move instead.
-- **Reports keep their names.** Morning saves as `slug: 'morning'` and evening as `slug: 'evening'` in `briefings`, both with `skill: 'briefing'`: sync's catch-up check globs `*-morning.md`.
+- **Reports keep their names.** Morning saves as `slug: 'morning'` and evening as `slug: 'evening'` in `briefings`, both with `skill: 'briefing'`: sync's catch-up check globs `*-morning.md`. A heartbeat run saves the same names in `responsibilities`.
 
 ## Reply
 

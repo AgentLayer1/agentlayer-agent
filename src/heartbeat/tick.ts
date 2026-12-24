@@ -495,6 +495,10 @@ const applyAfter = async (
       const pilot = item.kind === 'pilot-review' ? byName.get(item.job) : undefined;
       if (pilot) {
         postPilotReview(pilot, jobOf(book, pilot.name), now);
+        updateBook((current) => ({
+          next: withJob(current, pilot.name, { ...jobOf(current, pilot.name), pilotAskedAt: now.toISOString() }),
+          result: undefined
+        }));
       }
     });
   } catch (error) {

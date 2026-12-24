@@ -193,6 +193,8 @@ test('while none of the last ten notes was started one a day goes out; one Start
   expect(sent.added.map(({ source }) => source)).toEqual(['new']);
   expect(sent.refused.map(({ reason }) => reason)).toEqual(['a note already went out today']);
   expect(capToday(decided(tenDays, 'n-9', 'start'))).toBe(DAILY_CAP);
+  const eleven = addNotes(tenDays, [input('newest')], NOW, () => 'n-10').ledger;
+  expect(capToday(decided(eleven, 'n-0', 'start')), 'an older note started just now').toBe(DAILY_CAP);
   expect(capToday(decided(tenDays, 'n-9', 'dismiss')), 'a Dismiss is an answer, not a wish for more').toBe(1);
   expect(capToday({ notes: tenDays.notes.slice(1) }), 'nine say too little').toBe(DAILY_CAP);
 });

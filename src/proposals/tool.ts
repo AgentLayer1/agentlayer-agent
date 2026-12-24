@@ -99,25 +99,27 @@ export const tools: ToolDef[] = [
       }
       const now = new Date();
       const taskOf = cardTasks(now);
-      const closable = (source: string): boolean => taskOf(source)?.isClosed === false;
-      const problemOf = ({ close_task, source, draft }: (typeof proposals)[number]): string =>
-        close_task && !closable(source)
-          ? 'no open task by that id'
-          : draft && !draftIn(draft)
-            ? 'no such file under reports/drafts/'
-            : '';
-      const unusable = proposals.flatMap((proposal) => {
-        const reason = problemOf(proposal);
-        return reason ? [{ source: proposal.source, title: proposal.title, reason }] : [];
-      });
-      const inputs = proposals
-        .filter((proposal) => !problemOf(proposal))
-        .map(({ close_task, draft, ...proposal }) => ({
+      const judged = proposals.map(({ close_task, draft, ...proposal }) => {
+        const task = taskOf(proposal.source);
+        const file = draft ? draftIn(draft) : '';
+        const problem =
+          close_task && task?.isClosed !== false
+            ? 'no open task by that id'
+            : draft && !file
+              ? 'no such file under reports/drafts/'
+              : '';
+        const input = {
           ...proposal,
-          changedAt: taskOf(proposal.source)?.changedAt,
+          changedAt: task?.changedAt,
           ...(close_task ? { action: CARD_ACTION.closeTask } : {}),
-          ...(draft ? { draft: draftIn(draft) } : {})
-        }));
+          ...(file ? { draft: file } : {})
+        };
+        return { input, problem };
+      });
+      const inputs = judged.filter(({ problem }) => !problem).map(({ input }) => input);
+      const unusable = judged
+        .filter(({ problem }) => problem)
+        .map(({ input, problem }) => ({ source: input.source, title: input.title, reason: problem }));
       const { ledger, added, refused, retired, kept } = updateProposals((current) => {
         const swapped = swapProposals(current, inputs, retire, now, responsibility);
         return { next: swapped.added.length || swapped.retired.length ? swapped.ledger : current, result: swapped };

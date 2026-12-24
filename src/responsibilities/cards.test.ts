@@ -71,11 +71,16 @@ describe("a pilot's review card", () => {
     postPilotReview(digest.agreement, { ...EMPTY_STATE, history: [run('changed'), run('error'), run('changed')] }, MONDAY);
     const review = readProposalLedger().proposals.find(({ source }) => source === 'pilot:digest:2026-12-14');
     expect(review).toMatchObject({
-      responsibility: 'digest',
+      responsibility: '',
       title: 'Keep, change or drop: Digest',
       trigger: 'Two weeks on trial: 3 runs on record, 1 failed; 1 of 2 cards opened'
     });
     expect(review?.prompt).toContain('About the digest responsibility: its trial is over.');
+    const full = addProposals(EMPTY_LEDGER, Array.from({ length: 10 }, (_, i) => card(`task:aa-${i}00`)), MONDAY, 'digest', () => `p-${Math.random()}`);
+    updateProposals(() => ({ next: full.ledger, result: undefined }));
+    postPilotReview(digest.agreement, EMPTY_STATE, MONDAY);
+    postPilotReview(digest.agreement, EMPTY_STATE, MONDAY);
+    expect(readProposalLedger().proposals.filter(({ source }) => source.startsWith('pilot:')), 'a full lane never refuses it, and it is posted once').toHaveLength(1);
   });
 });
 

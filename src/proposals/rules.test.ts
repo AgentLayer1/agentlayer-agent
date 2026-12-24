@@ -278,7 +278,7 @@ test('a card nobody answered expires after a week on show, a session\'s own incl
 });
 
 test('the sweep keeps a card with a date on it, one put off, a run\'s own and those a job\'s code keeps true', () => {
-  const cards = [input('task:aa-001'), { ...input('call:bank'), due: 'due Sat' }, input('sync'), input('run:brief-1')];
+  const cards = [input('task:aa-001'), { ...input('call:bank'), due: 'due Sat' }, input('sync'), input('run:brief-1'), { ...input('task:aa-009'), due: 'due 13 Jan' }];
   const ledger = addProposals(EMPTY_LEDGER, cards, NOW, '', counter()).ledger;
   const put = decide(ledger, 'p-2', 'later', DAYS(6.5));
   if (put.outcome !== 'decided') {
@@ -286,6 +286,7 @@ test('the sweep keeps a card with a date on it, one put off, a run\'s own and th
   }
   const pressing = () => ({ isClosed: false, isPressing: true });
   expect(statesOf(sweepDeck(put.ledger, (source) => (source === 'task:aa-001' ? pressing() : undefined), NONE_KEPT, DAYS(8)))).toEqual([
+    'waiting',
     'waiting',
     'waiting',
     'waiting',
@@ -341,6 +342,9 @@ test('a card with a draft takes the place of the one waiting on its source, but 
   expect(addProposals(taken.ledger, [ready], NOW, 'prep').refused.map(({ reason }) => reason)).toEqual(['already proposed']);
   const put = decide(withTwo(), 'p-0', 'later', NOW);
   const later = put.outcome === 'decided' ? put.ledger : EMPTY_LEDGER;
+  const review = addProposals(EMPTY_LEDGER, [input('review:acme/app#7@abc1234:')], NOW, 'pr-reviews', counter()).ledger;
+  const stray = addProposals(review, [{ ...input('review:acme/app#7@abc1234:'), draft: ready.draft }], NOW, 'prep');
+  expect(statesOf(stray.ledger), 'a card code keeps is never taken over').toEqual(['waiting']);
   const refused = addProposals(later, [ready], NOW, 'prep');
   expect([refused.added, statesOf(refused.ledger)]).toEqual([[], ['waiting', 'waiting']]);
 });

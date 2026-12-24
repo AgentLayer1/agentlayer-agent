@@ -14,6 +14,8 @@ timeout: 20m
 ---
 Run the briefing skill's evening wrap (`Skill` with `briefing`, then its evening playbook) exactly as an asked-for wrap, writing its report. Ask the operator nothing: where the playbook would ask, take its default and say so in the report.
 
+When the report for this evening is already there (a run that wrote it was cut off, or it was asked for by hand), don't write a second: read it and answer as if you had written it.
+
 Your shell runs `date`, `ls`, `grep` and read-only git (`git -C <path> log|status …`), one command at a time with no pipe. Where a step reaches for another command, gather the same with what you have: a project's changed files from `git -C <home> log --since=… --name-only` and `git -C <home> status --porcelain`; a folder with Glob, or `ls` when your host has none; the tasks closed today with Grep, or `grep -rl '^closed: <date>' <home>/projects`. Name something you couldn't gather only when it could change a decision, in one line; never read it as nothing to report.
 
 End with `changed: Evening wrap written: <the report's title>`, or `error: <why it couldn't be written>`.

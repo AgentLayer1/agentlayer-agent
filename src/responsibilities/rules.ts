@@ -125,10 +125,10 @@ export interface ResponsibilityState {
   readonly history: readonly RunRecord[];
   /** What a skip-when-unchanged job last read; while it holds, no run is spent. */
   readonly fingerprint?: string;
-  /** When it last went back to pilot, so its first run since reaches the operator as a new pilot's would. */
+  /** When its trial began, so its first run since reaches the operator and it is asked about two weeks on. */
   readonly pilotSince?: string;
-  /** When to ask the operator how a pilot went, '' once asked; absent for a job that isn't one. */
-  readonly pilotReviewAt?: string;
+  /** When the card asking how this trial went was posted; one from before `pilotSince` was for an earlier trial. */
+  readonly pilotAskedAt?: string;
 }
 
 export const EMPTY_STATE: ResponsibilityState = { state: RUN_STATE.idle, runsToday: 0, history: [] };
@@ -136,7 +136,8 @@ export const EMPTY_STATE: ResponsibilityState = { state: RUN_STATE.idle, runsTod
 export const HISTORY_KEPT = 20;
 const LINE_PATTERN = /^(quiet|changed|waiting|needs-you|error|done)\s*:\s*(.+)$/i;
 const DONE = 'done';
-// A watch that keeps failing pauses at every third failure in a row, so one resumed gets three more tries.
+// A watch that fails this many times in a row pauses. The run that paused it needs the operator, so the count starts
+// again from it once the job is resumed.
 const WATCH_FAILURES = 3;
 const PAUSE_AFTER_REVIEW_DAYS = 7;
 
@@ -213,7 +214,7 @@ export const applyRunEnd = (
       outcome === OUTCOME.changed &&
       (kindOf(agreement).postsCard || text !== current.lastChangedLine));
   const gaveUp =
-    isWatch && outcome === OUTCOME.error && (failuresInARow(current.history) + 1) % WATCH_FAILURES === 0;
+    isWatch && outcome === OUTCOME.error && failuresInARow(current.history) + 1 >= WATCH_FAILURES;
   const line = gaveUp
     ? `paused after ${WATCH_FAILURES} failed runs in a row: ${text}`
     : stale
@@ -231,7 +232,7 @@ export const applyRunEnd = (
   const runsToday = current.day === run.day ? current.runsToday + 1 : 1;
   const record: RunRecord = {
     at: run.at,
-    outcome: stale ? OUTCOME.needsYou : outcome,
+    outcome: stale || gaveUp ? OUTCOME.needsYou : outcome,
     line,
     ...(run.report ? { report: run.report } : {}),
     ...(run.seconds !== undefined ? { seconds: run.seconds } : {})

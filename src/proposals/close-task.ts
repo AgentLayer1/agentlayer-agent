@@ -3,12 +3,11 @@ import { appendThread, closeTask } from '@/tasks/mutate';
 import { withDashboardBatch } from '@/tasks/dashboard';
 import { findTaskById } from '@/tasks/scan';
 import { isClosed } from '@/work/views';
+import { taskIdOf } from './card-tasks';
 import type { Proposal } from './ledger';
 
-const TASK_SOURCE = /^task:([a-z]+-\d+)$/i;
-
 /** The task a close card is about, '' when its source names none. */
-export const closingTask = (source: string): string => TASK_SOURCE.exec(source)?.[1]?.toLowerCase() ?? '';
+export const closingTask = (source: string): string => (source.startsWith('task:') ? taskIdOf(source) : '');
 
 /**
  * Closes the task a card offered to close, once the operator pressed it, and records on the task what the card said

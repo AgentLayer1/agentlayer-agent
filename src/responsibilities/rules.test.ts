@@ -202,6 +202,10 @@ describe('a watch', () => {
     expect(failed.state).toMatchObject({ state: 'needs-you', needs: 'paused after 3 failed runs in a row: the site is down' });
   });
 
+  test('keeps its count straight past the history it keeps, lost runs between the failures included', () => {
+    expect(after(Array.from({ length: 30 }, () => 'error: down')).ends.filter((end) => end === 'paused')).toHaveLength(10);
+  });
+
   test('starts counting again after one good run, and a job that is no watch never pauses itself', () => {
     expect(after(['error: a', 'error: b', 'quiet: nothing yet', 'error: c', 'error: d']).ends.every((end) => end === undefined)).toBe(true);
     expect(after(['error: a', 'error: b', 'error: c', 'error: d'], agreementOf()).ends.every((end) => end === undefined)).toBe(true);

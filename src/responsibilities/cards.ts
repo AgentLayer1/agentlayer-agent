@@ -1,6 +1,6 @@
 import { FOLDERS } from '@/config';
 import { updateProposals } from '@/proposals/ledger';
-import { addProposals, isRunCard, settleLane, type ProposalInput } from '@/proposals/rules';
+import { isRunCard, settleLane, type ProposalInput } from '@/proposals/rules';
 import { OUTCOME, type ResponsibilityState } from '@/responsibilities/rules';
 import type { Agreement } from '@/responsibilities/schema';
 import { todayDate } from '@/shared/date';
@@ -47,10 +47,11 @@ export const postRoutineCard = (agreement: Agreement, now: Date): string => {
 const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
 
 /**
- * Asks the operator, once, how a pilot went: its runs on record, and how many of its cards they opened, since a job whose
- * cards nobody opens isn't earning its runs.
+ * Asks the operator how a pilot went: its runs on record, and how many of its cards they opened, since a job whose cards
+ * nobody opens isn't earning its runs. The card is no job's own, so a full lane can't refuse it and the job can't retire it.
  */
 export const postPilotReview = (agreement: Agreement, state: ResponsibilityState, now: Date): void => {
+  const lane = `pilot:${agreement.name}:`;
   const failed = state.history.filter(({ outcome }) => outcome === OUTCOME.error).length;
   updateProposals((ledger) => {
     const cards = ledger.proposals.filter((card) => card.responsibility === agreement.name && !isRunCard(card) && card.state !== 'retired');
@@ -60,7 +61,7 @@ export const postPilotReview = (agreement: Agreement, state: ResponsibilityState
       ...(cards.length ? [`${opened} of ${plural(cards.length, 'card')} opened`] : [])
     ].join('; ');
     const review: ProposalInput = {
-      source: `pilot:${agreement.name}:${todayDate(now)}`,
+      source: `${lane}${todayDate(now)}`,
       title: `Keep, change or drop: ${agreement.title}`,
       trigger: `Two weeks on trial: ${record}`,
       quote: '',
@@ -71,6 +72,6 @@ export const postPilotReview = (agreement: Agreement, state: ResponsibilityState
       folder: FOLDERS.HOME,
       prompt: `/${pluginName()}:responsibilities About the ${agreement.name} responsibility: its trial is over. Show me how its runs went, then ask me whether to keep it, change it or drop it.`
     };
-    return { next: addProposals(ledger, [review], now, agreement.name).ledger, result: undefined };
+    return { next: settleLane(ledger, '', ({ source }) => source.startsWith(lane), [review], now), result: undefined };
   });
 };

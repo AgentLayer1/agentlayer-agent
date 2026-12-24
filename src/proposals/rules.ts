@@ -130,10 +130,10 @@ const proposalOf = (
   decidedAt: ''
 });
 
-// A card that brings a draft takes the place of the one showing on the same source without one, whoever posted it: it
+// A card that brings a draft takes the place of the one showing on the same task without one, whoever posted it: it
 // is the same work, further along. One the operator put off stays theirs.
 const withoutDraftless = (proposals: readonly Proposal[], { source, draft }: ProposalInput, now: Date): readonly Proposal[] =>
-  draft
+  draft && source.startsWith('task:')
     ? proposals.map((proposal) =>
         proposal.source === source && isWaiting(proposal) && !proposal.draft && isShown(proposal.laterUntil, now.getTime())
           ? { ...proposal, state: 'retired', decidedAt: nowISO(now) }
@@ -286,7 +286,7 @@ export interface CardTask {
 /**
  * The deck without what no longer belongs on it: a card whose task closed retires, and one shown for a week with no
  * answer expires. Kept are a run's own card, the cards of a job whose code keeps them true (`keepsOwn`), one put off
- * until later, and anything with a date on it: a task that presses, or a card that names when it does.
+ * until later, and anything with a date on it: a card that names when it presses, or whose task does.
  */
 export const sweepDeck = (
   ledger: ProposalLedger,
@@ -304,7 +304,7 @@ export const sweepDeck = (
       return 'retired';
     }
     const shownFor = nowMs - Math.max(isoMs(proposal.createdAt), isoMs(proposal.laterUntil));
-    const isDated = task ? task.isPressing : proposal.due !== '';
+    const isDated = proposal.due !== '' || task?.isPressing === true;
     return shownFor >= SHOWN_MS && !isDated ? 'expired' : proposal.state;
   };
   return {

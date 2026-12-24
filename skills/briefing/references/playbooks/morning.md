@@ -72,7 +72,7 @@ When including it, use `hijri` from `briefing_facts`.
   3. ...
   (One to three, never more: see [Picks](#picks).)
 
-Also due: <anything else due today or overdue that can't wait, ids and dates only, one line; skip when none>
+Also due: <anything else due today or overdue that can't wait, ids and dates only, then the tax owed and set-aside when there is any; one line, skip when none>
 
 📦 Drafted
   • <project-slug> — <what moved yesterday/overnight that isn't a closed task: PRs, inbox captures, knowledge concepts, status flips, decisions>
