@@ -2,7 +2,7 @@
 
 A single phone-screen of orientation: what matters today, what's moved since yesterday, where the world shifted on the topics that touch your work. Give each section its specifics (ids, dates, the reason it matters now) rather than a summary.
 
-Target: ~400–600 words, eight sections, a ranked list of first moves, agent-emoji sign-off.
+Target: 400–600 words in all. It opens with **the card** (the header, one line, the picks, "Also due"), under 150 words and complete on its own, because many mornings it is all the operator reads. Everything after it is reference.
 
 ## Inputs to gather (parallelise where possible)
 
@@ -12,19 +12,29 @@ Target: ~400–600 words, eight sections, a ranked list of first moves, agent-em
 4. **Tasks**:
    - `mcp__plugin_agentlayer_agent__task_query` `{status:"active"}`
    - `{status:"open", priority:"P0"}` and `{status:"open", priority:"P1"}`
-   - `mcp__plugin_agentlayer_agent__task_scan` for overdue / due-soon (`dueSoon`, the next 14 days) / stale / blocked surfacing. A dated deadline in `dueSoon` belongs in `🎯 Today` when it's within a week or needs the operator's input first
+   - `mcp__plugin_agentlayer_agent__task_scan` for overdue / due-soon (`dueSoon`, the next 14 days) / stale / blocked surfacing. A dated deadline in `dueSoon` is a candidate for `🎯 Picks` when it's within a week or needs the operator's input first
    - **Attention lanes**: `mcp__plugin_agentlayer_agent__attention_write` with no arguments. It re-renders the dashboard's Today → Attention view and returns today, carried over, the week and month lanes, the roadmap milestones in flight, and the cached queue of what people are waiting on (`snapshot`).
-5. **Tax owed** — when `<HOME>/projects/finances/entities/` exists, run the finances skill's tax engine (`bun "<plugin root>/skills/finances/scripts/calendar.ts" liability`) and carry one line into `🎯 Today`: the total owed now across entities (only the known ones, with "not priced" named for the rest, never RM 0 for an unknown) and the monthly set-aside. Skip silently when there are no entity profiles.
-6. **Goals** — read `<HOME>/projects/TASKS.md` `## Daily Goals`, `## Monthly Goals` and `## Weekly Goals` blocks. If empty, note the gap. When no Daily Goals heading is dated today, `/goals day` is a fourth-rank item in `👉 First moves` (the goals skill's [day](../../../goals/references/playbooks/day.md) playbook), which ends by pointing at `/attention plan`; the brief never sets them itself.
+5. **What you can't work out** — `mcp__plugin_agentlayer_agent__briefing_facts` `{brief:"morning"}`: the Hijri date, the tasks already `heard` (see [Picks](#picks)), and each entity's tax. With `tax`, "Also due" carries one part: the total owed now across the entities that are `known` ("not priced" named for the rest, never 0 for an unknown) and the monthly set-aside. Skip it silently when `tax` is null.
+6. **Goals** — read `<HOME>/projects/TASKS.md` `## Daily Goals`, `## Monthly Goals` and `## Weekly Goals` blocks. If empty, note the gap. When no Daily Goals heading is dated today, `📈 Goals` says `/goals day` sets them (the goals skill's [day](../../../goals/references/playbooks/day.md) playbook); the brief never sets them itself.
 7. **Signal-topic news** — read `<HOME>/knowledge/user/profile.md` `## Signal Topics` (and `<HOME>/USER.md`). Run **2–4 targeted `mcp__plugin_agentlayer_agent__web_search` calls in parallel** — the plugin's Perplexity-backed tool (the bare name `web_search` below always means this MCP tool; it returns raw dated sources with `recency`/`domains`/`country` filters, no pre-synthesis). One call per topic cluster relevant *today*. Suggested clusters (pick the ones that matter for current Active Threads, skip the rest):
    - Pick clusters from the user's `## Signal Topics` (each topic or related-topic group becomes one query). Typical clusters: a competitive/industry cluster tied to the day job, a local-regulatory cluster (recency `"week"`, set `country` if applicable), an AI/tooling cluster covering the model ecosystem they build on, and a geopolitics cluster for events that touch their values or travel.
    - Use `recency: "day"` for fast-moving clusters, `recency: "week"` for slower regulatory ones.
    - **Capture the source URL for every result you might surface.** `web_search` returns citations/source links — keep the canonical URL alongside each candidate so it can be rendered as a clickable link in the brief. A signal with no source URL doesn't ship (see Signal gate).
    - **Apply the Signal gate below before any item earns a slot.** Most mornings, 0–2 signals clear it; that's correct, not a gap.
    - **Perplexity is optional.** When `web_search` fails because `PERPLEXITY_API_KEY` isn't set (or the tool isn't granted), run the same clusters through the host's built-in web search instead (Claude Code's `WebSearch`, Codex's built-in web search). It has no `recency` or `country` filter, so put the time window and the country in the query words ("this week", the month and year, the country name), and drop any result whose publish date you can't establish inside the window. Don't mention the missing key in the brief.
-8. **Prior briefings (novelty check)** — `Glob` `<HOME>/reports/briefings/*.md` and read the entries from the **last 7 days**. This is what you de-dupe today's signals against. Read it *before* deciding which web_search results to surface.
+8. **Prior briefings (novelty check)** — `Glob` `<HOME>/reports/{briefings,responsibilities}/*-morning.md` (the heartbeat's briefs land in the second) and read the entries from the **last 7 days**. This is what you de-dupe today's signals against. Read it *before* deciding which web_search results to surface.
 9. **Sessions waiting on you** — the newest radar report, per [first moves](../first-moves.md#inputs).
-10. **CI on the main branch** — only when the GitHub pack is set up and `$AGENT_CODE_PATH` names a code repo: `mcp__plugin_agentlayer_agent__github_run_list` with `branch` set to that repo's default branch (`git -C "$AGENT_CODE_PATH" symbolic-ref --short refs/remotes/origin/HEAD`, without the `origin/`) and `limit: 3`. A failed latest run is a `🎯 Today` bullet naming the workflow and the commit; a passing one adds nothing. Skip silently without the pack or the repo. Open pull requests and owed reviews already arrive through attention's queue.
+10. **CI on the main branch** — only when the GitHub pack is set up and `$AGENT_CODE_PATH` names a code repo: `mcp__plugin_agentlayer_agent__github_run_list` with `branch` set to that repo's default branch (`git -C "$AGENT_CODE_PATH" symbolic-ref --short refs/remotes/origin/HEAD`, without the `origin/`) and `limit: 3`. A failed latest run is a candidate for `🎯 Picks`, naming the workflow and the commit; a passing one adds nothing. Skip silently without the pack or the repo. Open pull requests and owed reviews already arrive through attention's queue.
+
+## Picks
+
+One to three, ranked as [first moves](../first-moves.md) says; one is a full brief on a quiet day, and a slot is never filled for the count.
+
+- **A pick is a goal with one next step**, what would move it most if done today. A small dated chore goes in "Also due", unless someone is held up by it.
+- **Leave out what they've heard.** A task in `heard` was in the last brief and nothing about it has changed: it is no pick and no "Also due". It comes back on its own when its file changes, it is due in two days, or it blocks another task. Something with no task that the last brief named gets the same treatment: only a change brings it back, and the pick leads with the change.
+- **Check each pick before naming it.** Reread its task file and the newest session notes that mention it, looking first for what the operator already did. When you can't tell whether it's done, say so in a few words, once.
+- **Say what's ready.** A draft, a card in the inbox (`/message`) or a session to resume, so acting starts from work, not from a blank page. Say only what exists.
+- **Lean one way**, with the reason, and leave the decision to them.
 
 ## Signal gate (novelty + relevance)
 
@@ -47,24 +57,22 @@ Base header is plain Gregorian: `🌅 Morning Brief · <weekday> <Mon DD>`.
 
 **Append the Hijri date only when the operator follows the Islamic (Hijri) calendar: a personal calendar choice, not a faith signal.** Look in `USER.md` (already in context) and `knowledge/user/profile.md` (the Faith field — read it once) for the calendar itself: "Hijri", "Islamic calendar", or Hijri months named as how they keep time. Faith alone (Muslim, halal, prayer times, a Muslim team) doesn't turn it on, and a learned rule against it in memory wins. If the calendar is named, extend the header to `🌅 Morning Brief · <weekday> <Mon DD> · <D> <Hijri month> <YYYY>`. If there's no signal, ship the plain Gregorian header and skip the rest of this section.
 
-When including it, compute the Hijri date with this one-shot TypeScript conversion. Bun's bundled ICU provides the Umm al-Qura calendar (`islamic-umalqura`) directly — no dependency, no Python:
-
-```bash
-bun -e 'const tz="<USER_TZ>";const p=new Intl.DateTimeFormat("en-u-ca-islamic-umalqura",{day:"numeric",month:"long",year:"numeric",timeZone:tz}).formatToParts(new Date());const g=(t)=>p.find((x)=>x.type===t).value;console.log(`${g("day")} ${g("month")} ${g("year")}`)'
-```
-
-Substitute `<USER_TZ>` with the operator's **current** IANA timezone — the zone on the session context's `## Today` line (falls back to the home timezone in `USER.md` when that line is unavailable); drop the `timeZone` field entirely if it's unknown. If the command fails for any reason, fall back to the most recent Hijri reference in `<HOME>/knowledge/memory/index.md` + day offset (lunar months alternate 29/30 days, ±1 day), and if still unknown omit the Hijri half and ship the Gregorian header alone — don't guess.
+When including it, use `hijri` from `briefing_facts`.
 
 ## Compose
 
 ```
 🌅 Morning Brief · <weekday> <Mon DD>[ · <D> <Hijri month> <YYYY> — only if operator follows the Islamic calendar]
+<one plain sentence on the shape of the day: what it turns on, and how full it is>
 
-🎯 Today
-  • <task-id> <P-level> — <crisp "why now"; deadline, dependency unlock, or fresh blocker>
-  • <task-id> ...
-  (3–6 bullets; mix P0/P1 active + the one P0 you should drop everything for. Inline-code task IDs.)
-  (This section is attention's Today lane in order, then carried-over items marked ↻ with the day they slipped from. An empty Today lane gets three proposals, and `/attention plan` is a fourth-rank item in `👉 First moves`.)
+🎯 Picks
+  1. **<what to do, as an act>** (`<task-id>`)   ← start here
+     <why today, in one sentence>. <what is ready for it, or what I'd choose and why>.
+  2. ★ **<the question a session waits on>** → <the pick> · <session title>  ↳ `<resume command>`
+  3. ...
+  (One to three, never more: see [Picks](#picks).)
+
+Also due: <anything else due today or overdue that can't wait, ids and dates only, one line; skip when none>
 
 📦 Drafted
   • <project-slug> — <what moved yesterday/overnight that isn't a closed task: PRs, inbox captures, knowledge concepts, status flips, decisions>
@@ -95,11 +103,6 @@ Substitute `<USER_TZ>` with the operator's **current** IANA timezone — the zon
   • <emoji> ...
   (1–3 items. Geopolitical / macro, plus any region or community the operator's signal topics name. Headline links to the source. Skip section if nothing material.)
 
-👉 First moves
-  1. <the first move — the mechanical, blocked-on-nothing, prevents-the-next-outage action>   ← start here
-  2. <★ a session waiting on you, a task due, a review owed…>
-  (3–5 items ranked across everything, built per [first moves](../first-moves.md).)
-
 <agent emoji — the Emoji line of IDENTITY.md>
 ```
 
@@ -126,12 +129,13 @@ Surface `📄 Saved to <path>` (the absolute `path` the tool returns, not `relPa
 
 ## Anti-patterns
 
-- ❌ Dumping every active task. `🎯 Today` is 3–6 sharpest items, not a backlog.
-- ❌ Turning `👉 First moves` into a second backlog. Three to five actions, ranked; everything else stays in its section.
+- ❌ A fourth pick, or a pick that repeats yesterday's with nothing new to say.
+- ❌ Restating a pick in a later section. Once, in the picks.
+- ❌ A section on how the brief was made. A gap earns a line only when it could change a decision.
 - ❌ Running ONE web_search call to "cover everything" — the result is mush. Run a few **focused** queries, one per cluster you actually care about today.
 - ❌ Restating Active Threads from `memory/index.md` verbatim. Briefing is *delta and direction*, not status quo.
 - ❌ Including signals/news that are interesting but don't change today's plan or touch a TASKS.md item. Run it through the Signal gate; if the "so what" is generic, cut it.
-- ❌ Re-reporting a signal you already delivered this week. Check the last 7 days of `reports/briefings/` first. Same story, no new fact = suppress. Repeating yourself is the fastest way to make the brief ignorable.
+- ❌ Re-reporting a signal you already delivered this week. Check the last 7 days of briefs (input 8) first. Same story, no new fact = suppress. Repeating yourself is the fastest way to make the brief ignorable.
 - ❌ A `🌐 Signals` / `📰 News` item with no clickable source link. Every item links to its source — bare claims fail the Source gate.
 - ❌ Padding `📦 Drafted` with already-in-progress work. Yesterday's deltas only.
 - ❌ Filling sections to look complete on an empty day. Use the cheeky-line fallback instead.

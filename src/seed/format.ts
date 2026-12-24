@@ -165,6 +165,7 @@ const CORE_GRANTS = new Set([
   ...mcp([
     'ping',
     'attention_write',
+    'briefing_facts',
     'capture',
     'codex_setup',
     'compile_next',

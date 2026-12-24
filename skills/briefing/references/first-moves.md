@@ -1,7 +1,8 @@
 # First moves — how a briefing closes
 
-Both briefings end with a short ranked list of what to do first, across everything: tasks, sessions,
-pull requests, goals. The morning shows it as `👉 First moves`, the evening as `🌅 Tomorrow's first moves`.
+Both briefings carry a short ranked list of what to do first, across everything: tasks, sessions,
+pull requests, goals. The morning opens with its top three as `🎯 Picks`, in the shape its playbook gives; the
+evening ends on `🌅 Tomorrow's first moves`, in the shape below.
 It is the part the operator acts on, so it stays short and every item is a concrete action.
 
 ## Inputs
@@ -20,7 +21,8 @@ It is the part the operator acts on, so it stays short and every item is a concr
 
 ## Rank
 
-Three to five items, top first; one is fine on a quiet day.
+Three to five items in the evening, at most three in the morning, top first; one is fine on a quiet day. A task
+in `briefing_facts`' `heard` is left out of both.
 
 1. A dated obligation due today or tomorrow, or a task blocked on the operator.
 2. A session waiting on the operator (★): it sits idle until answered.
@@ -34,7 +36,7 @@ Today lane rank fourth, so they lead only when nothing above them is waiting.
 ## Shape
 
 ```
-👉 First moves
+🌅 Tomorrow's first moves
   1. <the first move>   ← start here
   2. ★ <question> → <the pick> · <session title>  ↳ `<resume command>`
   3. `<task-id>` <title>, <why now: due tomorrow, blocked on you>
@@ -43,6 +45,4 @@ Today lane rank fourth, so they lead only when nothing above them is waiting.
 
 - A ★ item keeps the radar's question and pick, and names its session. Several entries from one session become
   one item with one resume line.
-- An item may point at a `🎯 Today` bullet ("finish `ac-101`, Today's first bullet") but never repeats one word
-  for word.
 - Nothing to rank (no task due, no ★, nothing owed, goals set): one line with the first move alone.

@@ -22,8 +22,8 @@ playbook's first-run offers and its card; carry its QUEUE line into the output's
 `Replies I owe` and `External threads waiting` items and its unmapped channels into the `🔔 Slack` block. A source it can't read stays a note on
 the page, never a failed sync.
 
-Placed before the briefing on purpose: the morning brief reads attention through `attention_write`, so its Today
-section sees the fresh queue, and step 11's dashboard render shows it.
+Placed before the briefing on purpose: the morning brief reads attention through `attention_write`, so its picks
+see the fresh queue, and step 11's dashboard render shows it.
 
 ## 9. Session radar
 
@@ -35,7 +35,7 @@ the radar end to end: scans the sessions, writes each one's checklist, renders t
 cards, and persists the report (`category: 'radar'`). Skip only if it reports zero
 sessions. Don't reimplement its steps inline — the playbook is the single source of truth.
 
-Placed before the briefing on purpose: the briefing's first moves read the newest radar report for the
+Placed before the briefing on purpose: the briefing's picks read the newest radar report for the
 sessions waiting on the operator, so it sees this run's, and the report lands in `reports/index.md`
 before step 11's dashboard render picks it up.
 
@@ -43,7 +43,7 @@ before step 11's dashboard render picks it up.
 
 Resolve which briefing to run: the explicit `morning`/`evening` arg wins; with no arg use the catch-up-aware auto-selection from [`## Arguments`](../../SKILL.md#arguments) (morning if none ran today and it's 3am–9pm, else evening), including its skip of a briefing a heartbeat job on duty writes: when that leaves none, skip this step, and the header says the heartbeat writes it. Then inline the matching protocol:
 
-- `morning` → run the [morning](../../../briefing/references/playbooks/morning.md) playbook **in full** — render every section of its compose template (🌅 header · 🎯 Today · 📦 Drafted · 📈 Goals · 🏗️ Projects · 🕸️ Stale · 🌐 Signals · 📰 News · 👉 First moves · agent-emoji sign-off), 400–600 words. **Step-7 reuse is narrow:** only the task/thread/scan + memory-index context is already in hand — don't re-query *those*. You still owe the briefing's other inputs: Glob + read today's raw sessions, the project-delta `find` + `git log`, the last-7-days briefings novelty check, and **2–4 focused `mcp__plugin_agentlayer_agent__web_search` clusters** (the plugin's Perplexity-backed tool; without `PERPLEXITY_API_KEY`, the briefing's built-in-search fallback) **— including a geopolitics cluster plus any region or community the operator's signal topics name, not just the work-signal one**. Then **call `report_write` per the playbook's `## Persist` section** — compose-without-persist is a bug (not done until `reports/index.md` shows today's entry). Do **not** collapse the eight sections into a prose summary; match the depth of a standalone briefing.
+- `morning` → run the [morning](../../../briefing/references/playbooks/morning.md) playbook **in full** — render every section of its compose template (🌅 header and the day's line · 🎯 Picks · 📦 Drafted · 📈 Goals · 🏗️ Projects · 🕸️ Stale · 🌐 Signals · 📰 News · agent-emoji sign-off), 400–600 words, the part through the picks under 150. **Step-7 reuse is narrow:** only the task/thread/scan + memory-index context is already in hand — don't re-query *those*. You still owe the briefing's other inputs: Glob + read today's raw sessions, the project-delta `find` + `git log`, the last-7-days briefings novelty check, and **2–4 focused `mcp__plugin_agentlayer_agent__web_search` clusters** (the plugin's Perplexity-backed tool; without `PERPLEXITY_API_KEY`, the briefing's built-in-search fallback) **— including a geopolitics cluster plus any region or community the operator's signal topics name, not just the work-signal one**. Then **call `report_write` per the playbook's `## Persist` section** — compose-without-persist is a bug (not done until `reports/index.md` shows today's entry). Do **not** collapse the sections into a prose summary; match the depth of a standalone briefing.
 - `evening` → run the [evening](../../../briefing/references/playbooks/evening.md) playbook **in full** — its complete section template, not a summary. Narrow step-7 reuse (task/memory context already loaded); still pull today's git log + closed-today tasks + raw sessions. Evening intentionally skips 🌐 Signals / 📰 News (scoped to closing the day). Then **call `report_write` per the playbook's `## Persist` section** — not done until persisted.
 
 An operator who wants no briefing at all says so (e.g. "sync only").

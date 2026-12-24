@@ -3,6 +3,7 @@ import { stampRefresh, stampSync } from '@/shared/cadence';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { collectAttentionView, saveAttentionQueue, writeAttentionPage } from '@/status/attention';
 import { AttentionGroupSchema, attentionData } from '@/status/attention-data';
+import { BRIEFS, briefFacts } from '@/status/briefing';
 import { buildWork } from '@/work/build';
 import { rebuildDashboards } from '@/status/html';
 import { z } from 'zod';
@@ -37,6 +38,17 @@ export const tools: ToolDef[] = [
       }
       return rebuildDashboards();
     }
+  }),
+  defineTool({
+    name: 'briefing_facts',
+    description:
+      "What a morning or evening brief can't work out for itself, read-only: the day it is about, that day's Hijri date, " +
+      "each entity's tax position when the home keeps finances, the tasks the last brief of this kind named that haven't " +
+      'changed since and press on nobody (`heard`), and the cards that left the inbox unanswered in the last day.',
+    inputSchema: {
+      brief: z.enum(BRIEFS).describe('Which brief is being written.')
+    },
+    handler: async ({ brief }) => briefFacts(brief, new Date())
   }),
   defineTool({
     name: 'attention_write',

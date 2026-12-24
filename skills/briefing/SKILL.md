@@ -1,13 +1,13 @@
 ---
 name: briefing
 description: >
-  The day's bookends and a quick check. The morning brief: today's priorities, what moved
-  overnight, goals, per-project state, stale work, signal-topic and world news, and first moves.
+  The day's bookends and a quick check. The morning brief: up to three picks for today, then what
+  moved overnight, goals, per-project state, stale work, and signal-topic and world news.
   The evening wrap: what shipped, drafted and stalled today, the goals delta, and tomorrow's first
   moves. The pulse: a 60-second scan for anything overdue, stale or blocked. Triggers on "brief me",
   "morning brief", "daily brief", "wrap up the day", "evening wrap", "what did I ship today", "how did
   today go", "quick pulse", "anything on fire", "status check", or /briefing.
-allowed-tools: mcp__plugin_agentlayer_agent__task_query, mcp__plugin_agentlayer_agent__task_get, mcp__plugin_agentlayer_agent__task_scan, mcp__plugin_agentlayer_agent__attention_write, mcp__plugin_agentlayer_agent__web_search, mcp__plugin_agentlayer_agent__report_write, mcp__plugin_agentlayer_agent__github_run_list, WebSearch, Read, Glob, Bash
+allowed-tools: mcp__plugin_agentlayer_agent__task_query, mcp__plugin_agentlayer_agent__task_get, mcp__plugin_agentlayer_agent__task_scan, mcp__plugin_agentlayer_agent__attention_write, mcp__plugin_agentlayer_agent__briefing_facts, mcp__plugin_agentlayer_agent__web_search, mcp__plugin_agentlayer_agent__report_write, mcp__plugin_agentlayer_agent__github_run_list, WebSearch, Read, Glob, Bash
 ---
 
 # Briefing
@@ -22,7 +22,7 @@ Three reads of the same state at different depths: the morning brief orients, th
 
 ## Start
 
-1. Match the ask to a playbook below and follow it. A bare `/briefing` picks the way sync does: morning when no morning brief ran today (`<HOME>/reports/briefings/<today>-*-morning.md`) and it's between 3am and 9pm (`date +%H`), evening otherwise.
+1. Match the ask to a playbook below and follow it. A bare `/briefing` picks the way sync does: morning when no morning brief ran today (`<HOME>/reports/{briefings,responsibilities}/<today>-*-morning.md`) and it's between 3am and 9pm (`date +%H`), evening otherwise.
 2. Sync runs the morning or evening playbook as one of its own steps; follow it the same way.
 
 ## Playbooks
