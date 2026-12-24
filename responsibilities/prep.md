@@ -2,9 +2,9 @@
 title: Have the drafts ready
 category: planning
 owns: Up to two of the morning's picks have a finished draft waiting, so the operator starts from something to read, not from a blank page.
-status: proposed
+status: pilot
 on: ["job:morning-brief:changed"]
-schedule-text: Each morning, once the brief is written
+schedule-text: After each morning brief, while that job is on
 done-when: Each of the day's picks that needed a draft and could have one has a card linking it, two at most.
 engage: silent
 tools: [proposal_add, task_query, task_get, Read, Glob, Grep, Write]

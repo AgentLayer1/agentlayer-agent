@@ -343,9 +343,10 @@ const recordEnded = (
     ...(state.pilotSince ? { pilotSince: state.pilotSince } : {})
   };
   // A run another job's end started raises none of its own, however it ended, so jobs that listen to each other can't go
-  // round.
+  // round. The end of a home's own copy is the end of the shipped job it replaces too, so what follows that one follows it.
+  const names = [name, ...(agreement?.replaces ? [agreement.replaces] : [])];
   const chainAfter = (outcome: Outcome): readonly string[] =>
-    held.run?.followUp ? acc.chain : [...acc.chain, `job:${name}:${outcome}`];
+    held.run?.followUp ? acc.chain : [...acc.chain, ...names.map((job) => `job:${job}:${outcome}`)];
   // An interrupted run leaves the job as it was, says so, and runs again on its schedule: no card, alert or report, and
   // it never counts toward the job's runs today. A run that gets another try ends the same way, its retry in the slot
   // with whatever already waited there.

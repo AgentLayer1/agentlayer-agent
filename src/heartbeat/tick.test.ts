@@ -120,7 +120,8 @@ describe('heartbeat tick, from a plain shell', () => {
   test("a wake asks about a pilot whose trial is over, and the sidebar shows the card at once", async () => {
     const home = homeOf();
     write(home, 'extensions/responsibilities/ada-reviews.md', JOB.replace('status: active', 'status: pilot').replace('review: 2099-01-10\n', ''));
-    const trial = { state: 'idle', runsToday: 0, history: [], seenStatus: 'pilot', lastRunAt: minutesAgo(1), pilotSince: minutesAgo(15 * 24 * 60) };
+    const history = [{ at: minutesAgo(60), outcome: 'quiet', line: 'nothing owed' }];
+    const trial = { state: 'idle', runsToday: 0, history, seenStatus: 'pilot', lastRunAt: minutesAgo(1), pilotSince: minutesAgo(15 * 24 * 60) };
     write(home, `${RUNTIME_DIR}/ledger/jobs.json`, JSON.stringify({ day: { day: '', runs: 0, notifications: 0 }, jobs: { 'ada-reviews': trial } }));
     await cliIn(home, ['heartbeat', 'emit', 'wake']);
     await tickIn(home);

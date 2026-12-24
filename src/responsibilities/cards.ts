@@ -51,17 +51,19 @@ const TRIAL_MS = 14 * DAY_MS;
  * The deck with a card asking how a pilot went, once its trial is two weeks old: this trial's runs on record, and how many
  * of its cards were opened, since a job whose cards nobody opens isn't earning its runs. It is asked while the deck remembers no
  * card about this trial, so one ignored is asked again about a month on. The card is no job's own, so a full lane can't
- * refuse it and the job can't retire it. A pilot with a review date or an end is left to it.
+ * refuse it and the job can't retire it. A pilot with a review date or an end is left to it, and
+ * one that never ran, such as one waiting on a job that is off, has nothing to ask about.
  */
 export const askAboutTrial = (ledger: ProposalLedger, agreement: Agreement, state: ResponsibilityState, now: Date): ProposalLedger => {
   const { name, title, owns, status, review, until } = agreement;
   const isOver = state.pilotSince !== undefined && now.getTime() - isoMs(state.pilotSince) >= TRIAL_MS;
   const source = `trial:${name}:${(state.pilotSince ?? '').slice(0, 10)}`;
-  if (status !== RESPONSIBILITY_STATUS.pilot || review || until || !isOver || ledger.proposals.some((card) => card.source === source)) {
-    return ledger;
-  }
   const inTrial = (at: string): boolean => isoMs(at) >= isoMs(state.pilotSince ?? '');
   const runs = state.history.filter(({ at }) => inTrial(at));
+  const isAsked = ledger.proposals.some((card) => card.source === source);
+  if (status !== RESPONSIBILITY_STATUS.pilot || review || until || !isOver || !runs.length || isAsked) {
+    return ledger;
+  }
   const failed = runs.filter(({ outcome }) => outcome === OUTCOME.error).length;
   const cards = ledger.proposals.filter(
     (card) => card.responsibility === name && !isRunCard(card) && card.state !== 'retired' && inTrial(card.createdAt)

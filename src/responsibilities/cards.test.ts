@@ -4,7 +4,7 @@ import { FOLDERS } from '@/config';
 import { addProposals, decide } from '@/proposals/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
 import { askAboutTrial, postRoutineCard, routineCard } from '@/responsibilities/cards';
-import { EMPTY_STATE } from '@/responsibilities/rules';
+import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
 import { loadAll } from '@/responsibilities/load';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
 
@@ -67,7 +67,7 @@ describe("a pilot's review card", () => {
     return loaded.agreement;
   };
   const day = (count: number): Date => new Date(MONDAY.getTime() + count * 86_400_000);
-  const trial = { ...EMPTY_STATE, pilotSince: MONDAY.toISOString() };
+  const trial: ResponsibilityState = { ...EMPTY_STATE, pilotSince: MONDAY.toISOString(), history: [{ at: MONDAY.toISOString(), outcome: 'changed', line: 'x' }] };
   const asked = (ledger: ProposalLedger) => ledger.proposals.filter(({ source }) => source.startsWith('trial:'));
   const cards = (count: number): ProposalLedger => {
     let next = 0;
@@ -106,6 +106,11 @@ describe("a pilot's review card", () => {
     expect(asked(askAboutTrial(EMPTY_LEDGER, digest(), trial, day(60))), 'forgotten, so asked again').toHaveLength(1);
   });
 
+  test('never comes for a job that has not run in its trial, as one waiting on a job that is off', () => {
+    expect(asked(askAboutTrial(EMPTY_LEDGER, digest(), { ...trial, history: [] }, day(20)))).toEqual([]);
+    expect(asked(askAboutTrial(EMPTY_LEDGER, digest(), { ...trial, pilotSince: day(1).toISOString() }, day(20)))).toEqual([]);
+  });
+
   test('never comes for a job off trial, or one with a review date or an end of its own', () => {
     const settled = [digest({ status: 'active', review: '2027-02-01' }), digest({ review: '2027-02-01' }), digest({ until: '2027-01-10' })];
     expect(settled.flatMap((agreement) => asked(askAboutTrial(EMPTY_LEDGER, agreement, trial, day(20))))).toEqual([]);
@@ -113,10 +118,10 @@ describe("a pilot's review card", () => {
 });
 
 describe('the shipped responsibilities', () => {
-  test('every one loads valid, and only the heartbeat’s own jobs and the free checks ship switched on', () => {
+  test('every one loads valid, and only the heartbeat’s own jobs, the free checks and the drafts after a morning brief ship switched on', () => {
     const shipped = loadAll({ home: resolve(FOLDERS.HOME, 'no-such-folder'), plugins: [], builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
     expect(shipped.filter((item) => item.kind === 'invalid').map((item) => item.name)).toEqual([]);
     const on = shipped.flatMap((item) => (item.kind === 'valid' && item.agreement.status !== 'proposed' ? [item.agreement.name] : []));
-    expect(on.sort()).toEqual(['scout', 'sync-due', 'tasks', 'updates']);
+    expect(on.sort()).toEqual(['prep', 'scout', 'sync-due', 'tasks', 'updates']);
   });
 });

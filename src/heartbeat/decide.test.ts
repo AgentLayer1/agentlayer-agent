@@ -601,6 +601,20 @@ describe("a job that starts on another's end", () => {
     expect(ending('error: no home').starts).toEqual([]);
   });
 
+  test("follows a home's own copy of that job as it follows the shipped one, once even when it names both", () => {
+    const own = agreementOf('acme-brief', { schedule: '0 7 * * *', replaces: 'morning-brief' });
+    const after = (listener: Agreement) =>
+      decide(
+        input({
+          agreements: [own, listener],
+          book: bookWith({ 'acme-brief': { run: runOf('acme-brief') } }, { wokeAt: at(-1) }),
+          seen: { ...SEEN, ended: [{ agentId: 'agent-acme-brief', reason: 'answer', answer: 'changed: brief written' }] }
+        })
+      ).starts.map((start) => start.job);
+    const both = agreementOf('prep', { schedule: '', on: ['job:morning-brief:changed', 'job:acme-brief:changed'] });
+    expect([after(prep), after(both)]).toEqual([['prep'], ['prep']]);
+  });
+
   test('waits in its slot when it cannot start yet, and runs once', () => {
     const held = ending('changed: brief written', { lastTickAt: at(-30) });
     expect([held.starts, jobOf(held.book, 'prep').pending?.trigger]).toEqual([[], 'job:morning-brief:changed']);
