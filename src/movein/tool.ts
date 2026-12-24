@@ -9,7 +9,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'history_scan',
     description:
-      "List the folders on this machine where Claude Code, Codex or Antigravity ran, for the operator to pick which history the agent brings in (the move-in skill). Reads only the transcripts' names, sizes and opening records, so it takes about a second. Each folder folds in its worktrees and subfolders and carries its hosts, session count, first and last day, raw size, a rough token estimate for importing it, whether it is a git repository and still exists, and the Claude Code memory files kept for it. Also returns the hosts' global memory files about the operator, the folders left out (agent homes of any plugin, homes that were deleted from a folder that still holds homes, temporary folders) with their session counts, the picks saved at setup and not yet imported, and the folders imported before. Read-only.",
+      "List the folders on this machine where Claude Code, Codex, Antigravity or Cursor (Grok Build since November 2026) ran, for the operator to pick which history the agent brings in (the move-in skill). Reads only the transcripts' names, sizes and opening records, so it takes about a second. Each folder folds in its worktrees and subfolders and carries its hosts, session count, first and last day, raw size, a rough token estimate for importing it, whether it is a git repository and still exists, and the Claude Code memory files kept for it. Also returns the hosts' global memory files about the operator, the folders left out (agent homes of any plugin, homes that were deleted from a folder that still holds homes, temporary folders, and Cursor chats that name no folder) with their session counts, any store that is there but couldn't be opened (unread), the picks saved at setup and not yet imported, and the folders imported before. Read-only.",
     inputSchema: {},
     handler: async () => {
       const state = readMoveIn();
@@ -32,7 +32,7 @@ export const tools: ToolDef[] = [
         .describe("Folders to import, exactly as history_scan's folders[].folder gives them."),
       memory: z
         .array(z.string().trim().min(1))
-        .max(10)
+        .max(100)
         .default([])
         .describe("Global memory files to copy, exactly as history_scan's memory[].path gives them."),
       mode: z.enum(IMPORT_MODES).describe('save the picks for later, estimate without writing, or run the import.')

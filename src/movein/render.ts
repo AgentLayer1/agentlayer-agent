@@ -1,4 +1,4 @@
-import type { HostSession } from '@/hosts/sessions';
+import type { HistorySession } from './cursor';
 import { BUDGET, MIDDLE_MS, RECENT_MS } from './tiers';
 
 const OUTCOME_CHARS = 1_500;
@@ -23,13 +23,13 @@ export interface Tiers {
 
 const clip = (value: string, max: number): string => (value.length > max ? `${value.slice(0, max).trimEnd()}…` : value);
 
-const oneLine = (value: string): string => value.replace(/\s+/g, ' ').trim();
+export const oneLine =(value: string): string => value.replace(/\s+/g, ' ').trim();
 
 export const day = (epoch: number): string => new Date(epoch).toISOString().slice(0, 10);
 
 export const bytesOf = (value: string): number => Buffer.byteLength(value, 'utf-8');
 
-export const renderSession = (session: HostSession): RenderedSession => {
+export const renderSession = (session: HistorySession): RenderedSession => {
   const turns = session.turns.filter((turn) => !turn.background && turn.text.trim());
   const firstPrompt = turns.find((turn) => turn.role === 'user')?.text ?? '';
   const title = oneLine(session.title ?? '') || clip(oneLine(firstPrompt), TITLE_CHARS) || 'Untitled session';

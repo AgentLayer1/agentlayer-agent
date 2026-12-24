@@ -1,6 +1,6 @@
 # Local — coding agents' history on this computer
 
-For the folders where Claude Code, Codex or Antigravity ran. `history_scan` lists them without reading them; `history_import` brings the picked ones in, in tiers by age and size. Setup's Step 5e runs steps 1–3 and saves the picks; the first session after setup offers **Absorb your history**, which starts at step 4 with those picks.
+For the folders where Claude Code, Codex, Antigravity or Cursor ran. Cursor became Grok Build on 30 November 2026; `cursor` in the results covers both names. `history_scan` lists them without reading them; `history_import` brings the picked ones in, in tiers by age and size. Setup's Step 5e runs steps 1–3 and saves the picks; the first session after setup offers **Absorb your history**, which starts at step 4 with those picks.
 
 ## 1. Scan
 
@@ -16,11 +16,13 @@ Add `(gone)` to a folder that no longer exists and `(imported <at>)` to one in `
 
 `<n>. <host>'s memory of you · <path>`
 
-Under the list, one line on what was left out, counted by reason from `skipped`: *"Left out: 2 agent homes, 1 former agent home, 14 temporary folders."* Then ask:
+Under the list, one line on what was left out, counted by reason from `skipped`: *"Left out: 2 agent homes, 1 former agent home, 14 temporary folders."* `no folder` counts the Cursor chats that name no folder still on this computer: say how many, and that they stay in Cursor. When `unread` isn't empty, a store is there but couldn't be opened: name it with its reason, and suggest quitting Cursor and scanning again. Then ask:
 
 > Which should I bring in? Reply with numbers (`1, 3, 5`), `all`, or `skip`. Nothing is picked unless you say so. The memory files are worth it: they're what your old agent already learned about you.
 
 Folders full of a client's or employer's work belong in the agent that does that work: say so in one line when a folder's name suggests it, and let the operator decide.
+
+**From Cursor.** When any row's hosts include `cursor`, say two things in one short note. The rules they typed into its settings live in their account, not on this computer: copy them from **Customize → Rules** and paste them here, and capture what they paste with `capture --kind=feedback`. And cloud agents ran on the maker's servers, so those chats aren't in the list.
 
 **The size warning.** Add up the picks' `estimatedTokens`. Over `largeTokens`, say before going on:
 
@@ -44,7 +46,7 @@ For each yes: create the project with the `project` skill's create playbook (`<p
 
 ## 5. Import
 
-`history_import` with `mode: run`. It writes each folder's notes to `knowledge/raw/inbox/history/<folder>/` and returns `summarize`.
+`history_import` with `mode: run`. It writes each folder's notes to `knowledge/raw/inbox/history/<folder>/` and returns `summarize`. When `unread` isn't empty, say which store was missed; the next import looks for its chats again.
 
 ## 6. Summaries
 

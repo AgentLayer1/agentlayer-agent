@@ -33,5 +33,5 @@ export const estimateTokens = (bytes: number): number => Math.ceil((bytes / 4) *
 /**
  * At most what the tiers can take from a folder, so a huge folder's estimate is its import's ceiling, not its size.
  */
-export const roughTextBytes = (rawBytes: number): number =>
-  Math.min(Math.round(rawBytes * TEXT_SHARE), BUDGET.FULL + BUDGET.SUMMARY + BUDGET.MESSAGES);
+export const cappedText = (textBytes: number): number =>
+  Math.min(Math.round(textBytes), BUDGET.FULL + BUDGET.SUMMARY + BUDGET.MESSAGES);

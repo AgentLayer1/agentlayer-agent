@@ -1,13 +1,20 @@
 import { FOLDERS } from '@/config';
-import type { HostName } from '@/hosts/contract';
-import { scanSessions, type HostSession, type SessionStores } from '@/hosts/sessions';
+import { scanSessions, type SessionStores } from '@/hosts/sessions';
 import { redactSecrets } from '@/knowledge/utils';
 import { slugify } from '@/shared/text';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import {
+  cursorSession,
+  cursorStores,
+  type CursorChat,
+  type CursorStores,
+  type HistorySession,
+  type HistorySource
+} from './cursor';
 import { bytesOf, day, renderSession, summaryForm, tierSessions, type RenderedSession } from './render';
-import { excluded, folderKeys, scanHistory, TEMP_ROOTS, type HistoryFolder } from './scan';
+import { excluded, folderKeys, surveyHistory, TEMP_ROOTS, type HistoryFolder, type HistoryScan } from './scan';
 import { readMoveIn, writeMoveIn, type MoveInState, type PendingMove } from './state';
 import { estimateTokens, LARGE_TOKENS } from './tiers';
 
@@ -20,6 +27,7 @@ export interface ImportRequest {
   mode: ImportMode;
   now?: Date;
   stores?: SessionStores;
+  cursor?: CursorStores;
   userHome?: string;
   tempRoots?: readonly string[];
 }
@@ -47,6 +55,10 @@ export interface ImportOutcome {
    */
   summarize: { folder: string; input: string; output: string }[];
   pending: PendingMove | null;
+  /**
+   * Stores that couldn't be opened. Their chats aren't in this import, and the next one looks for them again.
+   */
+  unread: HistoryScan['unread'];
 }
 
 const slugsFor = (folders: readonly string[]): Map<string, string> => {
@@ -70,7 +82,7 @@ const yamlList = (items: readonly string[]): string => `[${items.join(', ')}]`;
 interface NoteMeta {
   title: string;
   folder: string;
-  hosts: readonly HostName[];
+  hosts: readonly HistorySource[];
   sessions: readonly RenderedSession[];
   depth: string;
   imported: string;
@@ -139,21 +151,31 @@ const changedSince = (path: string, state: MoveInState): { path: string; bytes: 
 interface Planned {
   plan: FolderPlan;
   row: HistoryFolder;
-  hosts: HostName[];
+  hosts: HistorySource[];
   tiers: ReturnType<typeof tierSessions>;
   memoryFiles: { path: string; bytes: number; modified: number }[];
-  through: number;
+  /**
+   * The folder's watermarks once this import runs.
+   */
+  watermark: { through: number; cursor?: number };
 }
+
+const newest = (times: readonly number[], since = 0): number =>
+  times.reduce((latest, time) => Math.max(latest, time), since);
 
 const planFolder = (
   row: HistoryFolder,
   slug: string,
-  sessions: readonly HostSession[],
+  sessions: readonly HistorySession[],
+  chats: readonly CursorChat[],
   state: MoveInState,
-  now: number
+  now: number,
+  cursorWhole: boolean
 ): Planned => {
-  const since = state.imported[row.folder]?.through ?? 0;
-  const fresh = sessions.filter((session) => session.lastActive > since);
+  const seen = state.imported[row.folder];
+  const freshSessions = sessions.filter((session) => session.lastActive > (seen?.through ?? 0));
+  const freshChats = chats.filter((chat) => chat.modified > (seen?.cursor ?? 0));
+  const fresh = [...freshSessions, ...freshChats.map(cursorSession).filter((session) => session.turns.length > 0)];
   const tiers = tierSessions(fresh.map(renderSession), now);
   const sum = (items: readonly RenderedSession[], pick: (item: RenderedSession) => string) =>
     items.reduce((total, item) => total + bytesOf(pick(item)), 0);
@@ -173,7 +195,7 @@ const planFolder = (
         summary: tiers.summary.length,
         messages: tiers.messages.length,
         dropped: tiers.dropped.length,
-        alreadyImported: sessions.length - fresh.length
+        alreadyImported: sessions.length - freshSessions.length + chats.length - freshChats.length
       },
       bytes,
       estimatedTokens: estimateTokens(bytes.full + bytes.summary + bytes.messages + bytes.memory)
@@ -182,7 +204,20 @@ const planFolder = (
     hosts: [...new Set(fresh.map((session) => session.host))].sort(),
     tiers,
     memoryFiles,
-    through: Math.max(since, ...sessions.map((session) => session.lastActive))
+    watermark: {
+      through: newest(
+        sessions.map((session) => session.lastActive),
+        seen?.through
+      ),
+      // Past an unopened store, a moved watermark would skip the store's older chats for good.
+      cursor:
+        cursorWhole && chats.length
+          ? newest(
+              chats.map((chat) => chat.modified),
+              seen?.cursor
+            )
+          : seen?.cursor
+    }
   };
 };
 
@@ -265,9 +300,10 @@ export const importHistory = ({
   now = new Date(),
   stores,
   userHome = homedir(),
+  cursor = cursorStores(userHome),
   tempRoots = TEMP_ROOTS
 }: ImportRequest): ImportOutcome => {
-  const scan = scanHistory({ stores, userHome, tempRoots });
+  const { scan, chats } = surveyHistory({ stores, cursor, userHome, tempRoots });
   const rows = new Map(scan.folders.map((row) => [row.folder, row]));
   const globals = new Map(scan.memory.map((source) => [source.path, source]));
   const unknown = [...folders.filter((folder) => !rows.has(folder)), ...memory.filter((path) => !globals.has(path))];
@@ -300,7 +336,8 @@ export const importHistory = ({
       large: tokens > LARGE_TOKENS,
       written: [],
       summarize: [],
-      pending
+      pending,
+      unread: scan.unread
     };
   }
 
@@ -312,7 +349,15 @@ export const importHistory = ({
   );
   const slugs = slugsFor(picked.map((row) => row.folder));
   const plans = picked.map((row) =>
-    planFolder(row, slugs.get(row.folder) ?? 'folder', byFolder.get(row.folder) ?? [], state, now.getTime())
+    planFolder(
+      row,
+      slugs.get(row.folder) ?? 'folder',
+      byFolder.get(row.folder) ?? [],
+      chats.get(row.folder) ?? [],
+      state,
+      now.getTime(),
+      scan.unread.length === 0
+    )
   );
   const memoryBytes = pickedMemory.reduce((sum, file) => sum + file.bytes, 0);
   const estimatedTokens =
@@ -322,7 +367,8 @@ export const importHistory = ({
     folders: plans.map((planned) => planned.plan),
     memory: pickedMemory.map(({ path, bytes }) => ({ path, bytes })),
     estimatedTokens,
-    large: estimatedTokens > LARGE_TOKENS
+    large: estimatedTokens > LARGE_TOKENS,
+    unread: scan.unread
   };
   if (mode === 'estimate') {
     return { ...outcome, written: [], summarize: [], pending: state.pending };
@@ -344,7 +390,7 @@ export const importHistory = ({
     pending: null,
     imported: {
       ...state.imported,
-      ...Object.fromEntries(plans.map((planned) => [planned.row.folder, { through: planned.through, at: today }]))
+      ...Object.fromEntries(plans.map((planned) => [planned.row.folder, { ...planned.watermark, at: today }]))
     },
     memory: {
       ...state.memory,

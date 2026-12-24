@@ -22,6 +22,8 @@
 
 It knows your projects, your people and your rules, and keeps all of it as plain files on your computer, so switching models never means starting over. Runs on [Claude Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://developers.openai.com/codex) or [Antigravity](https://antigravity.google/docs/getting-started), with more frontier and open-weight models coming.
 
+Already have months of chats somewhere else? [Bring your history](https://agentlayer.one/docs/getting-started/bring-your-history) from ChatGPT, Claude or your coding agents, or [move from Cursor](https://agentlayer.one/docs/getting-started/move-from-cursor) (now Grok Build).
+
 ## Meet Oppi
 
 Your agent wakes up as Oppi 🐙. An octopus keeps many arms busy at once with one brain behind them, and that is how it works for you: several jobs in flight, one memory of all of them. Call it whatever you like; Oppi is just who shows up first. See [why an octopus](https://agentlayer.one/docs/run/naming#why-an-octopus).

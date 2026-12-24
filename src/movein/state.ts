@@ -18,9 +18,10 @@ export interface PendingMove {
 export interface MoveInState {
   pending: PendingMove | null;
   /**
-   * Per folder, the last activity (epoch ms) of the newest session imported.
+   * Per folder, the last activity (epoch ms) of the newest session imported. Cursor's is its own, so a folder
+   * imported from the hosts first still brings its older Cursor chats.
    */
-  imported: Record<string, { through: number; at: string }>;
+  imported: Record<string, { through: number; cursor?: number; at: string }>;
   /**
    * Per memory file, its modification time (epoch ms) when it was last copied.
    */

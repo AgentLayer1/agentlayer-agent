@@ -1,6 +1,6 @@
 ---
 name: move-in
-description: Bring what another AI knows about the operator into the brain, from a web app's memory (ChatGPT, Claude, Gemini, Perplexity) through one prompt, or local Claude Code, Codex and Antigravity folders. Triggers on "bring my history", "import my ChatGPT history", /move-in.
+description: Bring what another AI knows about the operator into the brain, from a web AI's memory (ChatGPT, Claude, Gemini, Perplexity) through one prompt, or local Claude Code, Codex, Antigravity and Cursor folders. Triggers on "bring my history", "import my ChatGPT history", "move from Cursor", /move-in.
 ---
 
 # move-in — bring your history
@@ -10,7 +10,7 @@ People stay with one AI because it knows them. This skill moves that knowledge i
 | The ask | Playbook |
 |---|---|
 | A web or desktop AI app: ChatGPT, Claude, Gemini, Perplexity, another | [web](references/playbooks/web.md) |
-| Coding agents on this computer: Claude Code, Codex, Antigravity; "my sessions"; setup's saved picks; the welcome's **Absorb your history** | [local](references/playbooks/local.md) |
+| Coding agents on this computer: Claude Code, Codex, Antigravity, Cursor (now Grok Build); "my sessions"; setup's saved picks; the welcome's **Absorb your history** | [local](references/playbooks/local.md) |
 | Just "bring my history" | Ask once which: an AI app, this computer, or both. Both runs web first: it's quick |
 
 > **Plugin root:** `${CLAUDE_PLUGIN_ROOT}`. Claude Code fills this in; under Codex, use the plugin root the session context names, or this skill's base directory two levels up. Playbooks write `<plugin root>` for it.

@@ -1,23 +1,30 @@
 import { FOLDERS } from '@/config';
 import { codexDataDir } from '@/hosts/adapters/codex/host';
-import type { HostName } from '@/hosts/contract';
 import { listSessionFiles, type SessionFile, type SessionStores } from '@/hosts/sessions';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { estimateTokens, roughTextBytes } from './tiers';
+import {
+  cursorStores,
+  listCursorChats,
+  type CursorChat,
+  type CursorListing,
+  type CursorStores,
+  type HistorySource
+} from './cursor';
+import { cappedText, estimateTokens, TEXT_SHARE } from './tiers';
 
 /**
  * A folder where local agents ran, with its worktrees and subfolders folded in.
  */
 export interface HistoryFolder {
   folder: string;
-  hosts: HostName[];
+  hosts: HistorySource[];
   sessions: number;
   first: string;
   last: string;
   /**
-   * Raw transcript bytes, tool output included.
+   * Raw transcript bytes, tool output included. Cursor's chats share one database, so theirs are a guess at their text.
    */
   bytes: number;
   /**
@@ -37,14 +44,17 @@ export interface HistoryFolder {
  * A memory file a host keeps about the operator across every folder.
  */
 export interface MemorySource {
-  host: HostName;
+  host: HistorySource;
   path: string;
   bytes: number;
 }
 
 export interface SkippedFolder {
+  /**
+   * Empty for the Cursor chats that name no folder.
+   */
   folder: string;
-  reason: 'agent home' | 'former agent home' | 'temporary folder';
+  reason: 'agent home' | 'former agent home' | 'temporary folder' | 'no folder';
   sessions: number;
 }
 
@@ -52,10 +62,15 @@ export interface HistoryScan {
   folders: HistoryFolder[];
   memory: MemorySource[];
   skipped: SkippedFolder[];
+  /**
+   * Stores that are there but couldn't be opened, so no count above includes them.
+   */
+  unread: CursorListing['unread'];
 }
 
 export interface ScanOptions {
   stores?: SessionStores;
+  cursor?: CursorStores;
   /**
    * The operator's home folder: where the hosts' global memory files live, and the line no folder folds above.
    */
@@ -182,7 +197,7 @@ const day = (epoch: number): string => new Date(epoch).toISOString().slice(0, 10
 const markdownIn = (dir: string): string[] => {
   try {
     return readdirSync(dir)
-      .filter((name) => name.endsWith('.md'))
+      .filter((name) => /\.mdc?$/.test(name))
       .map((name) => join(dir, name))
       .sort();
   } catch {
@@ -199,27 +214,37 @@ const sizeOf = (path: string): number | null => {
   }
 };
 
-const globalMemory = (userHome: string): MemorySource[] =>
+const globalMemory = (userHome: string, cursorHome: string): MemorySource[] =>
   (
     [
       ['claude', join(userHome, '.claude', 'CLAUDE.md')],
-      ['codex', join(codexDataDir(), 'AGENTS.md')]
+      ['codex', join(codexDataDir(), 'AGENTS.md')],
+      ...markdownIn(join(cursorHome, 'rules')).map((path) => ['cursor', path] as const)
     ] as const
   ).flatMap(([host, path]) => {
     const bytes = sizeOf(path);
     return bytes ? [{ host, path, bytes }] : [];
   });
 
-const toFolder = (folder: string, files: readonly SessionFile[], memory: string[]): HistoryFolder => {
-  const bytes = files.reduce((sum, file) => sum + file.bytes, 0);
+type HistoryFile = Omit<SessionFile, 'host'> & {
+  host: HistorySource;
+  /**
+   * About how much of it is conversation text, which only its source knows.
+   */
+  textBytes: number;
+  chat?: CursorChat;
+};
+
+const toFolder = (folder: string, files: readonly HistoryFile[], memory: string[]): HistoryFolder => {
+  const sum = (pick: (file: HistoryFile) => number): number => files.reduce((total, file) => total + pick(file), 0);
   return {
     folder,
     hosts: [...new Set(files.map((file) => file.host))].sort(),
     sessions: files.length,
     first: day(Math.min(...files.map((file) => file.created || file.modified))),
     last: day(Math.max(...files.map((file) => file.modified))),
-    bytes,
-    estimatedTokens: estimateTokens(roughTextBytes(bytes)),
+    bytes: sum((file) => file.bytes),
+    estimatedTokens: estimateTokens(cappedText(sum((file) => file.textBytes))),
     git: existsSync(join(folder, '.git')),
     exists: existsSync(folder),
     memory
@@ -227,17 +252,27 @@ const toFolder = (folder: string, files: readonly SessionFile[], memory: string[
 };
 
 /**
- * Every folder where Claude Code, Codex or Antigravity ran on this machine, newest first, from the transcripts' names,
- * sizes and opening records. Agent homes (any plugin's, this one included) and temporary folders are left out and
- * counted.
+ * The scan, with each folder's Cursor chats still unread, so an import takes them from the folder the operator saw them
+ * in and lists Cursor's stores once.
  */
-export const scanHistory = ({
+export const surveyHistory = ({
   stores,
   userHome = homedir(),
+  cursor = cursorStores(userHome),
   agentHome = FOLDERS.HOME,
   tempRoots = TEMP_ROOTS
-}: ScanOptions = {}): HistoryScan => {
-  const files = listSessionFiles(stores);
+}: ScanOptions = {}): { scan: HistoryScan; chats: Map<string, CursorChat[]> } => {
+  const { chats, unread } = listCursorChats(cursor);
+  const homeless = chats.filter((chat) => chat.cwd === null).length;
+  const files: HistoryFile[] = [
+    ...listSessionFiles(stores).map((file) => ({ ...file, textBytes: file.bytes * TEXT_SHARE })),
+    ...chats.flatMap((chat) => {
+      const { file, cwd, textBytes, created, modified } = chat;
+      return cwd === null
+        ? []
+        : [{ host: 'cursor' as const, file, cwd, bytes: textBytes, textBytes, created, modified, chat }];
+    })
+  ];
   const verdicts = new Map(
     [...new Set(files.map((file) => file.cwd))].map((cwd) => [cwd, excluded(cwd, agentHome, tempRoots)] as const)
   );
@@ -269,5 +304,20 @@ export const scanHistory = ({
     const [reason, folder] = key.split('\n') as [SkippedFolder['reason'], string];
     return { folder, reason, sessions: group.length };
   });
-  return { folders, memory: globalMemory(userHome), skipped };
+  return {
+    scan: {
+      folders,
+      memory: globalMemory(userHome, cursor.home),
+      skipped: homeless ? [...skipped, { folder: '', reason: 'no folder', sessions: homeless }] : skipped,
+      unread
+    },
+    chats: new Map([...groups].map(([folder, group]) => [folder, group.flatMap((file) => file.chat ?? [])]))
+  };
 };
+
+/**
+ * Every folder where Claude Code, Codex, Antigravity or Cursor ran on this machine, newest first, from the transcripts'
+ * names, sizes and opening records. Agent homes (any plugin's, this one included), temporary folders and chats with no
+ * folder are left out and counted.
+ */
+export const scanHistory = (options?: ScanOptions): HistoryScan => surveyHistory(options).scan;
