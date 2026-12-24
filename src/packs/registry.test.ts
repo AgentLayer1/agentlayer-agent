@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { readProbe } from './probe';
@@ -14,7 +14,6 @@ const probe = (extra: Partial<Probe> = {}): Probe => ({
   connections: { github: 0, database: 0, helpdesk: 0 },
   mcpServers: [],
   exists: () => false,
-  libraries: false,
   finances: [],
   macos: true,
   command: () => false,
@@ -211,7 +210,7 @@ describe('readProbe', () => {
   const dirs: string[] = [];
   afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
-  test('reads grants from both settings layers, env, .mcp.json, linked libraries and finance profiles', () => {
+  test('reads grants from both settings layers, env, .mcp.json and finance profiles', () => {
     const home = mkdtempSync(join(tmpdir(), 'packs-probe-'));
     dirs.push(home);
     const write = (file: string, body: string): void => {
@@ -230,10 +229,6 @@ describe('readProbe', () => {
       'projects/finances/entities/beta.md',
       '---\nname: Beta\n---\n\n## Accounts\n\n## Obligations\n\n```yaml\n- { id: sst, title: SST }\n```\n'
     );
-    write('library/SKILL.md', '# lib\n');
-    mkdirSync(join(home, '.claude/skills'), { recursive: true });
-    symlinkSync(join(home, 'library'), join(home, '.claude/skills/lib'));
-    mkdirSync(join(home, '.claude/skills/own'));
     write('user/.zshrc', 'agent() {\n  bun "$PWD/.state/secrets/launch.js" # .env.claude.json\n}\n');
     const read = readProbe(home, join(home, 'user'));
     expect([...read.allow].toSorted()).toEqual(['a', 'b']);
@@ -241,7 +236,6 @@ describe('readProbe', () => {
     expect(read.deny.has('Bash(gh *)')).toBe(true);
     expect(read.env.GSC_SITE_URL).toBe('x');
     expect(read.mcpServers).toEqual(['xcode', 'linear']);
-    expect(read.libraries).toBe(true);
     expect(read.finances).toEqual([
       { slug: 'acme', company: true, accounts: true },
       { slug: 'ada', company: false, accounts: false },

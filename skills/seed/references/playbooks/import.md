@@ -74,7 +74,7 @@ Notes to surface when relevant:
 - The display name comes from the imported IDENTITY.md. The plugin namespace
   (`/agentlayer:*` commands, MCP tool names) is unchanged; only a plugin fork renames
   it, and a second home on the same machine doesn't need one.
-- Third-party skills.sh libraries don't travel in bundles; if the source agent used any,
-  install them with `/agentlayer:configure-skills` (its libraries playbook).
+- Skills the source agent had as symlinks don't travel in bundles; install them from their
+  source.
 - Re-importing the same bundle is a no-op: unchanged files are skipped, merges dedupe,
   and the AGENTS.md overlay section is skipped when it is already in the manual.

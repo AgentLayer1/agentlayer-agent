@@ -1,7 +1,7 @@
 ---
 name: configure-skills
-description: Set up, change or remove the agent's optional packs (Browser, Search, Media, Video, SEO, Notes, GitHub, Database, API, Xcode, Codex, Antigravity, Helpdesk, App Store, Slack, cmux, Finances, Third-party libraries, Remote MCP servers, Claude account, Secret store), starting from what this home has. Pack skills ship with the plugin; this wires up their API keys, MCP servers, database connections, coding rules and tool permissions. Runs after /agentlayer:init or any time. Triggers on "set up the SEO pack", "add my SerpAPI key", "move my keys to Keychain", "turn off the database pack", or /configure-skills.
-allowed-tools: Read, Write, Edit, AskUserQuestion, mcp__plugin_agentlayer_agent__codex_setup, mcp__plugin_agentlayer_agent__video_engines, mcp__plugin_agentlayer_agent__video_setup, Bash(mkdir *), Bash(cat *), Bash(cp *), Bash(ls *), Bash(rm *), Bash(rmdir *), Bash(bunx skills *), Bash(test *), Bash(head *), Bash(command -v *), Bash(bun -e *), Bash(sw_vers *), Bash(xcode-select -p), Bash(xcodebuild -version), Bash(xcrun -f *), Bash(xcrun mcp-server status), Bash(bun *src/cli.ts notes public*), Bash(bun *skills/finances/scripts/*), Bash(bun *skills/init/scripts/*-user-config.ts *)
+description: Set up, change or remove the agent's optional packs (Browser, Search, Media, Video, SEO, Notes, GitHub, Database, API, Xcode, Codex, Antigravity, Helpdesk, App Store, Slack, cmux, Finances, Remote MCP servers, Claude account, Secret store), starting from what this home has. Pack skills ship with the plugin; this wires up their API keys, MCP servers, database connections, coding rules and tool permissions. Runs after /agentlayer:init or any time. Triggers on "set up the SEO pack", "add my SerpAPI key", "move my keys to Keychain", "turn off the database pack", or /configure-skills.
+allowed-tools: Read, Write, Edit, AskUserQuestion, mcp__plugin_agentlayer_agent__codex_setup, mcp__plugin_agentlayer_agent__video_engines, mcp__plugin_agentlayer_agent__video_setup, Bash(mkdir *), Bash(cat *), Bash(cp *), Bash(ls *), Bash(rm *), Bash(rmdir *), Bash(test *), Bash(head *), Bash(command -v *), Bash(bun -e *), Bash(sw_vers *), Bash(xcode-select -p), Bash(xcodebuild -version), Bash(xcrun -f *), Bash(xcrun mcp-server status), Bash(bun *src/cli.ts notes public*), Bash(bun *skills/finances/scripts/*), Bash(bun *skills/init/scripts/*-user-config.ts *)
 ---
 
 # Configure Skills
@@ -12,7 +12,7 @@ allowed-tools: Read, Write, Edit, AskUserQuestion, mcp__plugin_agentlayer_agent_
 
 This skill manages the agent's optional packs. It starts from what this home already has (the `packs_status` tool), then installs what's new, finishes or changes what's set up, or takes a pack out. A pack's walk writes its keys' place, registers its MCP server, sets up its connections, seeds its rules and grants its tool permissions; the pack's skills themselves already ship with the plugin.
 
-> **What this skill does NOT do:** copy pack skills around. The `seo` skill, `wordpress-rest` (and the Browser pack's underlying MCP tools) are part of the plugin itself, `<plugin>/skills/*` auto-loads when the plugin is enabled. Configuring a pack means setting up the keys/servers/permissions those skills need to actually work. For authoring brand-new custom skills, use Claude Code's native `skill-creator` plugin (the agent does not duplicate that surface). Third-party skill libraries install via skills.sh (the [libraries](references/playbooks/libraries.md) playbook).
+> **What this skill does NOT do:** copy pack skills around. The `seo` skill, `wordpress-rest` (and the Browser pack's underlying MCP tools) are part of the plugin itself, `<plugin>/skills/*` auto-loads when the plugin is enabled. Configuring a pack means setting up the keys/servers/permissions those skills need to actually work. For authoring brand-new custom skills, use Claude Code's native `skill-creator` plugin (the agent does not duplicate that surface).
 
 ---
 
@@ -24,7 +24,6 @@ HOME_DIR="${AGENT_HOME:-$PWD}"
 # NOT_AN_AGENT_HOME → STOP before any write: no marked .state/ data dir means
 # this isn't this agent's scaffolded home. Tell the operator to set AGENT_HOME
 # or relaunch from the agent home (or run /agentlayer:init first on a fresh machine).
-SKILLS_DIR="$HOME_DIR/.claude/skills"
 PROJECT_SETTINGS="$HOME_DIR/.claude/settings.json"
 SETTINGS_FILE="$HOME_DIR/.claude/settings.local.json"
 SECRETS_ENV="$HOME_DIR/.state/secrets/.env"
@@ -39,7 +38,6 @@ mkdir -p "$HOME_DIR/.claude"
 - `$SECRETS_ENV` → **API keys + DB connection strings** (dotenv `KEY=value` lines), `.state/secrets/.env`. 0600, deny-gated, gitignored; the agent's config loader surfaces these into `process.env` at boot. This is where every credential goes.
 - `$SETTINGS_FILE` → **private** runtime config in an `env` block (`AGENT_CODE_PATH`, `AGENT_GIT_REPOS`, `GSC_SITE_URL`, `MARKDOWN_URL`, tunables). Plant HOME-scoped keys under the shared `AGENT_*` names, the only ones the plugin reads. Gitignored because it's machine-local, **not** because it's a secrets store — credentials never go here. `GSC_SITE_URL` lives here because it's a site URL (not a credential) that Bash-based SEO skills read from the environment.
 - `$MCP_FILE` → `<HOME>/.mcp.json` at the project root (NOT inside `.claude/`). Claude Code reads project MCP servers from this exact location. A file at `.claude/mcp.json` is silently ignored.
-- `$SKILLS_DIR` → where third-party skill libraries land. Pack skills do NOT live here, they live in the plugin source.
 
 The `NOT_AN_AGENT_HOME` probe above is the only setup check — don't add a second one keyed
 on the manual's filename: a missing manual doesn't make a home uninitialized, and telling that
@@ -186,4 +184,3 @@ When a pack/skill is configured, write its tools into `$PROJECT_SETTINGS` → `p
 - **Pack skills are plugin-bundled.** They live in `<plugin>/skills/` and load whenever the plugin is enabled. This skill never copies them — copying would mean stale forks that don't get plugin updates. A playbook's `## Remove` takes out the configuration (keys, MCP, permissions) but cannot remove the skill markdown files themselves — those go with the plugin.
 - **No secret values in chat or output.** The operator adds every key in their editor; if one gets pasted anyway, never echo it back.
 - **Project-scoped keys.** `settings.local.json` is gitignored by Claude Code's defaults. If the user has their `$HOME_DIR` in a git repo, double-check `.gitignore` includes `.claude/settings.local.json`.
-- **Third-party libraries install via skills.sh** into `<HOME>/.claude/skills/` as symlinks into the skills.sh cache. Restart Claude Code (or `/reload-skills`) to load.

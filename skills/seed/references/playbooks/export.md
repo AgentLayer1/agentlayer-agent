@@ -16,8 +16,8 @@ client names, personal context, and operator-specific material must be caught in
 
 Call `seed_scan`. It returns everything the interview needs: agent name (vs template),
 identity divergence, concepts (template-identical ones flagged — the recipient's own init
-seeds those), projects with README/roadmap/helpdesk queue profile, custom skills (symlinked skills.sh installs
-listed separately — they are NOT exportable; the recipient reinstalls from the registry),
+seeds those), projects with README/roadmap/helpdesk queue profile, custom skills (symlinked ones
+listed separately — they are NOT exportable; the recipient installs them from their source),
 custom browser flows, custom scripts, skill extensions, rules, HOME `.mcp.json` servers with the env key names they
 reference, active packs, classified permission entries, and settings.local.json env key
 names.

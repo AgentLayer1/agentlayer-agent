@@ -17,13 +17,15 @@ A row, with `keys` in the order of `dimensions`:
 { "keys": ["<query string>"], "clicks": 12, "impressions": 340, "ctr": 0.035, "position": 8.2 }
 ```
 
+**Impressions before 27 April 2026 are wrong.** A [logging error](https://support.google.com/webmasters/answer/6211453) from 13 May 2025 to 27 April 2026 affected impressions, CTR and average position. Clicks were right, so a comparison that reaches back past that date compares clicks only.
+
 When `gsc_query` fails with a permission error, compare `GSC_SITE_URL` with what `gsc_sites` lists: the string must match exactly (an `sc-domain:` prefix for a domain property, the full URL for a URL-prefix one).
 
 ## Common patterns
 
 - **Totals and period over period:** `gsc_query` with `dimensions: []` returns one row with the site's clicks, impressions, CTR and average position for the window. Call it once per window, with windows of the same length, and compare. Add `page` for one URL's totals. Never add up rows for a total: Google returns only the top rows.
 - **Underperforming pages:** `dimensions: ["page"]`, rows over 100 impressions with a CTR under 2%, most impressions first.
-- **Opportunities:** `dimensions: ["query", "page"]`, rows with a position above 10 and below 20 and over 50 impressions, most impressions first.
+- **Opportunities:** `dimensions: ["query", "page"]`, rows at position 8 to 20 with at least 100 impressions, most impressions first. The whole site's rows can run to megabytes, which the host saves to a file: filter that with `jq`, never read it through.
 - **One page:** `gsc_query` with `page` set for the queries that reach it, then `gsc_inspect` for indexing.
 
 The underperforming and opportunity filters read impressions, but rows arrive by clicks: when `rowCount` equals the limit, raise `rowLimit` before calling the list complete.
@@ -33,7 +35,7 @@ The underperforming and opportunity filters read impressions, but rows arrive by
 - ✅ "What queries drove traffic last week?" → `gsc_query`
 - ✅ "Is this URL indexed?" → `gsc_inspect`
 - ✅ "Why is this page losing rank?" → `gsc_query` with `page` set and `dimensions: ["date"]` for its daily trend, then `gsc_inspect` for technical issues
-- ❌ "What should I write about?" — GSC tells you what you're *already* ranking for. Use web search for broader topic research.
+- ❌ "What should I write about?" — GSC tells you what you're *already* ranking for. For a new page, use the [write](write.md) playbook.
 - ❌ Real-time traffic or analytics (sessions, bounce rate) — that's GA4 territory, not Search Console.
 
 ## Setup note

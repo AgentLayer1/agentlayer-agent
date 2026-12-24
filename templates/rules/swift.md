@@ -93,8 +93,8 @@ for the loop and the repo's own `AGENTS.md` for its per-project shape.
 ## Further reading
 
 Deeper, area-specific guidance lives in separately-authored MIT skills rather than here, so this
-rule stays short enough to be followed. Install the ones a project actually needs via
-`/agentlayer:configure-skills` → third-party libraries:
+rule stays short enough to be followed. Add the ones a project actually needs by following each
+repo's README:
 
 - [Swift Concurrency](https://github.com/twostraws/Swift-Concurrency-Agent-Skill),
   [Swift Testing](https://github.com/twostraws/Swift-Testing-Agent-Skill) and

@@ -33,8 +33,6 @@ export interface Probe {
   mcpServers: readonly string[];
   /** True when a path under the home exists. */
   exists: (path: string) => boolean;
-  /** A third-party skill library is linked into `.claude/skills/`. */
-  libraries: boolean;
   /** Each finances entity, and whether a company one lists its accounts. */
   finances: readonly { slug: string; company: boolean; accounts: boolean }[];
   macos: boolean;
@@ -198,7 +196,7 @@ export const PACKS = {
   seo: {
     label: 'SEO',
     group: PackGroup.Web,
-    blurb: 'site audits, Search Console, PageSpeed, live Google results and domain authority',
+    blurb: 'site audits, page fixes and drafts, Search Console, PageSpeed, live Google results',
     walk: 'seo',
     removable: true,
     parts: (probe) => [
@@ -362,14 +360,6 @@ export const PACKS = {
         .map((entity) => ({ label: `${entity.slug}'s bank accounts`, ok: entity.accounts })),
       { label: 'categorising rules (RULES.md)', ok: probe.exists('projects/finances/RULES.md'), optional: true }
     ]
-  },
-  libraries: {
-    label: 'Third-party libraries',
-    group: PackGroup.Extend,
-    blurb: 'skill libraries others publish (SEO/GEO, marketing playbooks), linked into .claude/skills/',
-    walk: 'libraries',
-    removable: true,
-    parts: (probe) => [{ label: 'a library linked', ok: probe.libraries }]
   },
   mcp: {
     label: 'Remote MCP servers',

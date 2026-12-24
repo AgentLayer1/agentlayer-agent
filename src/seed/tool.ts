@@ -17,7 +17,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'seed_scan',
     description:
-      'Read-only: detect what this home could hand a teammate as a seed bundle — agent name (custom vs template), identity divergence, concepts (template-identical flagged), projects with README/roadmap/helpdesk queue profile, custom skills (symlinked skills.sh installs listed separately, they are not exportable), custom browser flows, custom scripts, rules, HOME .mcp.json servers with the env key NAMES they reference, active packs, classified permission entries (core / pack / skill / custom), and settings.local.json env key names. Feeds the interview of the seed export playbook. Never reads secret values.',
+      'Read-only: detect what this home could hand a teammate as a seed bundle — agent name (custom vs template), identity divergence, concepts (template-identical flagged), projects with README/roadmap/helpdesk queue profile, custom skills (symlinked ones listed separately, they are not exportable), custom browser flows, custom scripts, rules, HOME .mcp.json servers with the env key NAMES they reference, active packs, classified permission entries (core / pack / skill / custom), and settings.local.json env key names. Feeds the interview of the seed export playbook. Never reads secret values.',
     inputSchema: {},
     handler: async () => scanSeed()
   }),

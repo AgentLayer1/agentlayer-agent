@@ -196,7 +196,7 @@ Codex:                     <codex_setup re-run: [mcp_servers.xcode] mirrored fro
 Then relaunch Claude Code and check /mcp — `xcode` should be connected.
 ```
 
-**The Xcode pack ships no skills at all.** It is an integration pack: an MCP registration, a permission posture, a sandbox note the operator applies, two coding rules, and two repo scaffolds. Deep Apple guidance (concurrency, Swift Testing, WidgetKit, App Intents, SwiftData, SwiftUI performance) lives in separately-authored MIT skills that install per repo with the [libraries](libraries.md) playbook, not in this plugin — bundling them would bloat skill routing for every home, and a third-party skill is prompt content that deserves a read-before-install decision each time.
+**The Xcode pack ships no skills at all.** It is an integration pack: an MCP registration, a permission posture, a sandbox note the operator applies, two coding rules, and two repo scaffolds. Deep Apple guidance (concurrency, Swift Testing, WidgetKit, App Intents, SwiftData, SwiftUI performance) lives in separately-authored MIT skills, listed at the end of the Swift rule, that the operator adds per repo, not in this plugin — bundling them would bloat skill routing for every home, and a third-party skill is prompt content that deserves a read-before-install decision each time.
 
 ## Remove
 

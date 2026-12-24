@@ -40,7 +40,7 @@ CADENCE_FILE="$HOME_DIR/.state/cadence.json"
 [ -f "$CADENCE_FILE" ] || printf '{\n  "welcome": "pending"\n}\n' > "$CADENCE_FILE"
 ```
 
-Note: do **not** create `.claude/skills/` here. Third-party skill libraries are installed via `/agentlayer:configure-skills` after the user relaunches.
+Note: do **not** create `.claude/skills/` here. It's only for skills the operator adds.
 
 Copy the agent's avatar into `assets/`, the home's media folder, where `IDENTITY.md` links it.
 

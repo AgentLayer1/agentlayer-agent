@@ -39,7 +39,11 @@ The plugin trims SerpAPI's raw response to the fields that matter for SEO work (
   "total_results": 12300000,
   "time_taken": 0.47,
   "serp_features": ["ai_overview", "shopping", "people_also_ask", "videos"],
-  "ai_overview": { "present": true, "reference_count": 7, "block_count": 4 },
+  "ai_overview": {
+    "present": true,
+    "block_count": 4,
+    "sources": [ { "title": "...", "link": "https://..." } ]
+  },
   "answer_box": null,
   "knowledge_graph": null,
   "organic_results": [
@@ -53,7 +57,7 @@ The plugin trims SerpAPI's raw response to the fields that matter for SEO work (
 ```
 
 - `serp_features` — quick-read tag list of what features are showing on the SERP. Use this first to diagnose intent (a SERP with `shopping` + `ads` = commercial intent; one with `answer_box` + `people_also_ask` = informational).
-- `ai_overview` — presence check. When `present: true`, clicks on organic results typically drop 30–60%, and the AI overview's sources are your real competitors for visibility.
+- `ai_overview` — presence check. When `present: true`, clicks on organic results typically drop 30–60%, and its `sources` are your real competitors for visibility. `sources` is `null` when Google loads the overview separately: who it cites is unknown then, so never read it as "not cited".
 - `organic_results[].source` — publisher hint (not always populated). Cross-reference with the `link` domain for a truer read.
 
 ## Common patterns
@@ -62,7 +66,7 @@ The plugin trims SerpAPI's raw response to the fields that matter for SEO work (
 - **Commercial or informational:** compare shops with editorial sites in `organic_results`.
 - **Content outline:** mine `related_questions` (People Also Ask).
 - **Desktop against mobile:** two calls that differ only in `device`, each billed; compare `serp_features` and the top five.
-- **AI Overview impact:** if `ai_overview.present` is `true` and we're not a reference, that's a zero-click risk to prioritise.
+- **AI Overview impact:** if `ai_overview.sources` lists pages and ours isn't one, that's a zero-click risk to prioritise.
 
 ## When to use vs not
 

@@ -27,14 +27,14 @@ interface SerpRawResponse {
   related_questions?: Array<{ question?: string; snippet?: string; title?: string; link?: string }>;
   related_searches?: Array<{ query?: string }>;
   shopping_results?: Array<{ position?: number; title?: string; link?: string; source?: string; price?: string }>;
-  ai_overview?: { text_blocks?: unknown[]; references?: unknown[] };
+  ai_overview?: { text_blocks?: unknown[]; references?: Array<{ title?: string; link?: string }> };
   inline_videos?: unknown[];
   inline_images?: unknown[];
   top_stories?: unknown[];
   local_results?: unknown;
 }
 
-function trim(raw: SerpRawResponse, query: string) {
+export function trim(raw: SerpRawResponse, query: string) {
   const features: string[] = [];
   if (raw.ai_overview) features.push('ai_overview');
   if (raw.answer_box) features.push('answer_box');
@@ -60,8 +60,13 @@ function trim(raw: SerpRawResponse, query: string) {
     ai_overview: raw.ai_overview
       ? {
           present: true,
-          reference_count: raw.ai_overview.references?.length ?? 0,
-          block_count: raw.ai_overview.text_blocks?.length ?? 0
+          block_count: raw.ai_overview.text_blocks?.length ?? 0,
+          // Google can load the overview separately, and the response then names no references: unknown, not uncited.
+          sources:
+            raw.ai_overview.references?.map((reference) => ({
+              title: reference.title ?? '',
+              link: reference.link ?? ''
+            })) ?? null
         }
       : null,
     answer_box: raw.answer_box

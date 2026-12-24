@@ -43,3 +43,12 @@ Portions of templates/rules/typescript.md adapt the same work.
 
 Portions of skills/adversarial-review/templates/dossier.md, skills/plan-spec/SKILL.md, and
 skills/humanizer/SKILL.md (patterns 25-29) adapt the same work.
+
+The improve, write, review and ai playbooks in skills/seo/references/playbooks/, and Rule 5 of its
+audit playbook, adapt two works, rewritten and shortened:
+
+- marketingskills (https://github.com/coreyhaines31/marketingskills), Copyright (c) 2025 Corey
+  Haines, under the MIT License above.
+- aaron-marketing-skills and its CORE-EEAT benchmark
+  (https://github.com/aaron-he-zhu/aaron-marketing-skills), by aaron-he-zhu, under the Apache
+  License, Version 2.0.

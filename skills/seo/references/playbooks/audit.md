@@ -69,6 +69,10 @@ Fire these rules on every top-30 page:
 - **Rule 3** — meta description missing OR > 160 chars OR duplicate across pages (compare across all top-30)
 - **Rule 4** — `impressions > 1000` AND `modified` date > 180 days ago (skip if `NOT_WORDPRESS`)
 
+Then one rule on the query and page rows, for any page of the site:
+
+- **Rule 5, within reach** — the [console](console.md) playbook's **Opportunities**. Google already finds the page relevant, so this is usually cheaper than ranking for something new. One finding per page, for its query with the most impressions, naming the query
+
 ## Step 4 — Impact ranking
 
 For each finding:
@@ -78,10 +82,11 @@ impact = log10(impressions) × ctr_gap × fix_effort_weight
 
 fix_effort_weight =
   1.0  if Rule 1 or Rule 3 (title/meta — fast wins)
-  0.6  if Rule 2 (content/indexability)
+  0.6  if Rule 2 or Rule 5 (content/indexability)
   0.3  if Rule 4 (structural / requires content refresh)
 
 ctr_gap = max(0, expected_ctr_at_position − actual_ctr)
+  (Rule 5: use the query's own impressions and CTR, and 6%, what position 5 would bring)
   (rough expected: pos 1 → 30%, pos 2 → 15%, pos 3 → 10%, pos 4-5 → 6%, pos 6-10 → 3%, pos 11+ → 1%)
 ```
 
@@ -119,7 +124,7 @@ findings: <N>
 ## Summary
 
 - Top 30 pages by impressions audited
-- <N> findings total (<R1 count> Rule 1 · <R2 count> Rule 2 · <R3 count> Rule 3 · <R4 count> Rule 4)
+- <N> findings total (<R1 count> Rule 1 · <R2 count> Rule 2 · <R3 count> Rule 3 · <R4 count> Rule 4 · <R5 count> Rule 5)
 - Top action: <one sentence — the highest-impact fix>
 
 ## Top findings (ranked by impact)
@@ -147,7 +152,7 @@ findings: <N>
 
 ## Next action
 
-<one sentence — the single most impactful thing to tackle this week>
+<one sentence — the single most impactful thing to tackle this week, and the `/seo improve <url>` that drafts it when the fix is on a page>
 ```
 
 Use `−` (U+2212), not `-` (hyphen), for negative deltas. Right-align numbers in the table is fine in markdown rendering.
@@ -162,7 +167,7 @@ And still write the audit file with `findings: 0` in frontmatter and just the `#
 
 ## Anti-patterns
 
-- ❌ **Don't invoke** `seo-content-writer`, `content-quality-auditor`, or `marketing-skills` in this pass. This audit is diagnostic — it surfaces problems. Those skills are for the follow-up rewrites/scoring once the user picks what to action.
+- ❌ **Don't fix pages in this pass.** The audit surfaces problems. Once the report is written, offer [improve](improve.md) on the top finding a page change would fix.
 - ❌ **Don't publish or edit pages.** Read-only.
 - ❌ **Don't fan out SerpAPI calls** across every top-30 page. Each costs a query. Only on flagged anomalies.
 - ❌ **Don't try to screenshot Google SERPs** with playwright — CAPTCHA blocks it. Use SerpAPI for SERP data.

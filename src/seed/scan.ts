@@ -57,7 +57,7 @@ export interface SeedScanResult {
   projects: ProjectCandidate[];
   rootRoadmap: boolean;
   customSkills: string[];
-  /** Symlinked skill installs (skills.sh) — not exportable; the recipient reinstalls from the registry. */
+  /** Symlinked skills — not exportable; the recipient installs them from their source. */
   thirdPartySkills: string[];
   /** The home's own browser flows (`extensions/flows/<name>`); their `.env` never travels. */
   customFlows: string[];

@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { listSecretEntries } from '@/config';
@@ -43,7 +43,6 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
   const { merged } = readMergedSettings(home);
   const permissions = isRecord(merged.permissions) ? merged.permissions : {};
   const servers = readSettingsFile(join(home, '.mcp.json')).mcpServers;
-  const skills = join(home, '.claude', 'skills');
   const present = new Set(listSecretEntries().flatMap((entry) => (entry.present ? [entry.name] : [])));
   const macos = process.platform === 'darwin';
   return {
@@ -66,11 +65,6 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
     },
     mcpServers: isRecord(servers) ? Object.keys(servers) : [],
     exists: (path) => existsSync(join(home, path)),
-    libraries:
-      existsSync(skills) &&
-      readdirSync(skills, { withFileTypes: true }).some(
-        (entry) => !entry.name.startsWith('.') && entry.isSymbolicLink()
-      ),
     finances: financeEntities(home),
     macos,
     command: (name) => Bun.which(name) !== null,

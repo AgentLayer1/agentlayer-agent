@@ -79,5 +79,5 @@ outcome for the `<HISTORY_ROW>` in Step 9. `AGENT_HISTORY=off` writes nothing.
 - **AGENTS.md and .claude/CLAUDE.md are never customised.** Copy verbatim (placeholders substituted). SOUL.md adjusts tone. USER.md gets the user's headline. IDENTITY.md adjusts role.
 - **Stage before write.** Build all content through Steps 2–6. Only Step 7 writes to disk.
 - **Step 8 delegates, doesn't duplicate.** When the user opts to configure skills inline, *read* `${CLAUDE_PLUGIN_ROOT}/skills/configure-skills/SKILL.md` and follow its pack playbooks. Don't reimplement key-prompts/MCP-writes/permission-grants here — keep configure-skills as the single source of truth so standalone use and inline use behave identically.
-- **No `.claude/skills/` creation in Step 7.** That directory is only needed for third-party skill libraries (configure-skills' libraries playbook). Sandbox often denies it; let configure-skills create it lazily.
+- **No `.claude/skills/` creation in Step 7.** That directory is only for skills the operator adds, and the sandbox often denies it.
 - **URL fetches are best-effort.** Don't loop retries; note failures and move on. Don't ask the user to confirm the synthesised facts — let them edit later.
