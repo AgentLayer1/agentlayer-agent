@@ -70,8 +70,7 @@ export interface ViewInput {
   readonly needsRunner: (job: string) => boolean;
   readonly day: string;
   readonly refreshedAt: string;
-  readonly notesSent: number;
-  readonly notesCap: number;
+  readonly notes: { readonly sent: number; readonly cap: number };
   readonly inbox: { readonly waiting: number; readonly rejected: number };
   /** The folder a run's report path is relative to. */
   readonly reportsRoot: string;
@@ -124,7 +123,7 @@ export const buildView = (input: ViewInput): HeartbeatView => {
     today: {
       runs: book.day.day === input.day ? book.day.runs : 0,
       cap: HOME_DAILY_RUNS,
-      notes: { sent: input.notesSent, cap: input.notesCap },
+      notes: input.notes,
       refreshedAt: input.refreshedAt
     },
     jobs: { 'needs-you': byStanding('needs-you'), on: byStanding('on'), off: byStanding('off') },

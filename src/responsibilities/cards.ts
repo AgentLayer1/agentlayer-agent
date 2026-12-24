@@ -1,10 +1,11 @@
 import { FOLDERS } from '@/config';
-import { updateProposals } from '@/proposals/ledger';
+import { updateProposals, type ProposalLedger } from '@/proposals/ledger';
 import { isRunCard, settleLane, type ProposalInput } from '@/proposals/rules';
 import { OUTCOME, type ResponsibilityState } from '@/responsibilities/rules';
-import type { Agreement } from '@/responsibilities/schema';
-import { todayDate } from '@/shared/date';
+import { RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
+import { DAY_MS, isoMs, todayDate } from '@/shared/date';
 import { pluginName } from '@/shared/naming';
+import { countOf } from '@/shared/utils';
 
 const ROUTINE_SOURCE = 'routine:';
 
@@ -44,34 +45,39 @@ export const postRoutineCard = (agreement: Agreement, now: Date): string => {
   return added ? `changed: Proposed "${card.title}"` : 'quiet: already proposed today';
 };
 
-const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+const TRIAL_MS = 14 * DAY_MS;
 
 /**
- * Asks the operator how a pilot went: its runs on record, and how many of its cards they opened, since a job whose cards
- * nobody opens isn't earning its runs. The card is no job's own, so a full lane can't refuse it and the job can't retire it.
+ * The deck with a card asking how a pilot went, once its trial is two weeks old: its runs on record, and how many of its
+ * cards were opened, since a job whose cards nobody opens isn't earning its runs. It is asked while the deck remembers no
+ * card about this trial, so one ignored is asked again about a month on. The card is no job's own, so a full lane can't
+ * refuse it and the job can't retire it. A pilot with a review date or an end is left to it.
  */
-export const postPilotReview = (agreement: Agreement, state: ResponsibilityState, now: Date): void => {
-  const lane = `pilot:${agreement.name}:`;
+export const askAboutTrial = (ledger: ProposalLedger, agreement: Agreement, state: ResponsibilityState, now: Date): ProposalLedger => {
+  const { name, title, owns, status, review, until } = agreement;
+  const isOver = state.pilotSince !== undefined && now.getTime() - isoMs(state.pilotSince) >= TRIAL_MS;
+  const source = `trial:${name}:${(state.pilotSince ?? '').slice(0, 10)}`;
+  if (status !== RESPONSIBILITY_STATUS.pilot || review || until || !isOver || ledger.proposals.some((card) => card.source === source)) {
+    return ledger;
+  }
   const failed = state.history.filter(({ outcome }) => outcome === OUTCOME.error).length;
-  updateProposals((ledger) => {
-    const cards = ledger.proposals.filter((card) => card.responsibility === agreement.name && !isRunCard(card) && card.state !== 'retired');
-    const opened = cards.filter((card) => card.state === 'started').length;
-    const record = [
-      `${plural(state.history.length, 'run')} on record, ${failed} failed`,
-      ...(cards.length ? [`${opened} of ${plural(cards.length, 'card')} opened`] : [])
-    ].join('; ');
-    const review: ProposalInput = {
-      source: `${lane}${todayDate(now)}`,
-      title: `Keep, change or drop: ${agreement.title}`,
-      trigger: `Two weeks on trial: ${record}`,
-      quote: '',
-      detail: `Shows how its runs went, then asks whether to keep it, change it or drop it. It owns: ${agreement.owns}`,
-      reach: 'Changes this job alone, and only after your answer.',
-      estimate: '5m',
-      due: '',
-      folder: FOLDERS.HOME,
-      prompt: `/${pluginName()}:responsibilities About the ${agreement.name} responsibility: its trial is over. Show me how its runs went, then ask me whether to keep it, change it or drop it.`
-    };
-    return { next: settleLane(ledger, '', ({ source }) => source.startsWith(lane), [review], now), result: undefined };
-  });
+  const cards = ledger.proposals.filter((card) => card.responsibility === name && !isRunCard(card) && card.state !== 'retired');
+  const opened = cards.filter((card) => card.state === 'started').length;
+  const record = [
+    `${countOf(state.history.length, 'run')} on record, ${failed} failed`,
+    ...(cards.length ? [`${opened} of ${countOf(cards.length, 'card')} opened`] : [])
+  ].join('; ');
+  const card: ProposalInput = {
+    source,
+    title: `Keep, change or drop: ${title}`,
+    trigger: `Two weeks on trial: ${record}`,
+    quote: '',
+    detail: `Shows how its runs went, then asks whether to keep it, change it or drop it. It owns: ${owns}`,
+    reach: 'Changes this job alone, and only after your answer.',
+    estimate: '5m',
+    due: '',
+    folder: FOLDERS.HOME,
+    prompt: `/${pluginName()}:responsibilities About the ${name} responsibility: its trial is over. Show me how its runs went, then ask me whether to keep it, change it or drop it.`
+  };
+  return settleLane(ledger, '', (proposal) => proposal.source === source, [card], now);
 };

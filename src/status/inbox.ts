@@ -2,7 +2,7 @@ import { FOLDERS } from '@/config';
 import { isShown } from '@/messages/choices';
 import { readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
-import { CARD_ACTION, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
+import { readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
 import { showingNow } from '@/proposals/rules';
 import { cliFor } from '@/shared/naming';
 
@@ -51,7 +51,7 @@ export const inboxCards = (proposals: ProposalLedger, notes: NoteLedger, now: Da
         title: card.title,
         badge: card.responsibility || 'Proposal',
         summary: card.trigger,
-        main: card.action === CARD_ACTION.closeTask ? 'Close task' : 'Start',
+        main: card.closesTask ? 'Close task' : 'Start',
         at: card.at
       })
     ),

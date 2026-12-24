@@ -8,10 +8,6 @@ import { readFileSync } from 'node:fs';
 const STATES = ['waiting', 'started', 'dismissed', 'retired', 'expired'] as const;
 type ProposalState = (typeof STATES)[number];
 
-/** What a card's Start does itself, in code and with no session. */
-export const CARD_ACTION = { closeTask: 'close-task' } as const;
-export type CardAction = (typeof CARD_ACTION)[keyof typeof CARD_ACTION];
-
 /**
  * A session the agent prepared and is waiting for a yes on.
  */
@@ -57,9 +53,9 @@ export interface Proposal {
    */
   pr?: string;
   /**
-   * Set when Start does the thing itself rather than open a session: it closes the task its source names.
+   * Set when Start opens no session but closes the task its source names.
    */
-  action?: CardAction;
+  closesTask?: true;
   /**
    * A draft the work already has, by its path in the home (`reports/drafts/…`); absent when Start begins from nothing.
    */
@@ -132,7 +128,7 @@ const parseProposal = (data: unknown): Proposal | null => {
     responsibility: optional(data.responsibility),
     state,
     ...(typeof data.pr === 'string' ? { pr: data.pr } : {}),
-    ...(data.action === CARD_ACTION.closeTask ? { action: CARD_ACTION.closeTask } : {}),
+    ...(data.closesTask === true ? { closesTask: true } : {}),
     ...(typeof data.draft === 'string' ? { draft: data.draft } : {}),
     ...(typeof data.retiredBy === 'string' ? { retiredBy: data.retiredBy } : {})
   };

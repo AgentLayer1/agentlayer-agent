@@ -1,6 +1,7 @@
 import { FOLDERS } from '@/config';
+import { isInside } from '@/shared/paths';
 import { realpathSync, statSync } from 'node:fs';
-import { relative, resolve, sep } from 'node:path';
+import { relative, resolve } from 'node:path';
 
 /**
  * A card's draft as its path in the home, when it names a file that exists under `reports/drafts/`, links followed; ''
@@ -10,7 +11,8 @@ export const draftIn = (path: string): string => {
   try {
     const home = realpathSync(FOLDERS.HOME);
     const file = realpathSync(resolve(home, path));
-    return file.startsWith(resolve(realpathSync(FOLDERS.REPORTS), 'drafts') + sep) && statSync(file).isFile() ? relative(home, file) : '';
+    const drafts = resolve(realpathSync(FOLDERS.REPORTS), 'drafts');
+    return isInside(file, drafts) && statSync(file).isFile() ? relative(home, file) : '';
   } catch {
     return '';
   }

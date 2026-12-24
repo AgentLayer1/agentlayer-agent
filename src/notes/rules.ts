@@ -55,8 +55,8 @@ export const sentLately = (ledger: NoteLedger, now: Date): Note[] =>
 
 /** The most notes the day takes: fewer while the operator starts none of them. */
 export const capToday = (ledger: NoteLedger): number => {
-  const recent = ledger.notes.toSorted((a, b) => isoMs(b.at) - isoMs(a.at)).slice(0, UNHEARD_NOTES);
-  const since = isoMs(recent.at(-1)?.at ?? '');
+  const recent = ledger.notes.slice(-UNHEARD_NOTES);
+  const since = isoMs(recent[0]?.at ?? '');
   const isHeard = ledger.notes.some(({ state, decidedAt }) => state === 'started' && isoMs(decidedAt) >= since);
   return recent.length === UNHEARD_NOTES && !isHeard ? UNHEARD_CAP : DAILY_CAP;
 };
@@ -67,8 +67,7 @@ export const roomToday = (ledger: NoteLedger, now: Date): number =>
 // Why a note can't go out now, or '' when it can.
 const blockedBy = (ledger: NoteLedger, input: NoteInput, now: Date): string => {
   if (roomToday(ledger, now) === 0) {
-    const sent = notesOn(ledger, now).length;
-    return sent === 1 ? 'a note already went out today' : `${sent} notes already went out today`;
+    return "today's notes already went out";
   }
   if (sentLately(ledger, now).some((note) => note.source === input.source)) {
     return 'noted in the last two weeks';
@@ -108,16 +107,13 @@ export const addNotes = (
     { ledger: { ...ledger, notes: ledger.notes.filter((note) => now.getTime() - isoMs(note.at) < KEEP_MS) }, added: [], refused: [] }
   );
 
-const isOpen = (note: Note, now: Date): boolean =>
-  note.state === 'waiting' && now.getTime() - Math.max(isoMs(note.at), isoMs(note.laterUntil)) < OPEN_MS;
-
 /**
  * The notes still waiting on the operator, newest first: none acted on, from the last week, those put off with Later
  * included (a surface hides them until their time).
  */
 export const openNotes = (ledger: NoteLedger, now: Date): Note[] =>
   ledger.notes
-    .filter((note) => isOpen(note, now))
+    .filter((note) => note.state === 'waiting' && now.getTime() - Math.max(isoMs(note.at), isoMs(note.laterUntil)) < OPEN_MS)
     .toSorted((a, b) => isoMs(b.at) - isoMs(a.at));
 
 /**
@@ -162,29 +158,21 @@ interface LensStats {
   notes: number;
   started: number;
   dismissed: number;
-  /** Left the list unanswered after a week. */
-  ignored: number;
 }
 
-const NO_STATS: LensStats = { lastAt: '', notes: 0, started: 0, dismissed: 0, ignored: 0 };
+const NO_STATS: LensStats = { lastAt: '', notes: 0, started: 0, dismissed: 0 };
 
 const mostlyDismissed = (stats: LensStats): boolean => stats.dismissed >= 2 && stats.dismissed > stats.started;
 
-// Five notes unanswered and none started make a lens rest two days longer between turns; it is never dropped for silence.
-const UNHEARD_LENS_NOTES = 5;
-const UNHEARD_REST_MS = 2 * DAY_MS;
-const readyAt = (stats: LensStats): number =>
-  isoMs(stats.lastAt) + (stats.started === 0 && stats.ignored >= UNHEARD_LENS_NOTES ? UNHEARD_REST_MS : 0);
-
 /**
  * The lens to run: the one that produced a note least recently, past those whose notes were mostly dismissed (unless
- * all were), one whose notes go unanswered later than its turn, and the one whose notes were started more on a tie.
+ * all were), the one whose notes were started more on a tie.
  */
 export const pickLens = <Key extends string>(record: Record<string, LensStats>, keys: readonly [Key, ...Key[]]): Key => {
   const stats = (key: Key): LensStats => record[key] ?? NO_STATS;
   const kept = keys.filter((key) => !mostlyDismissed(stats(key)));
   const [first] = (kept.length ? kept : keys).toSorted(
-    (a, b) => readyAt(stats(a)) - readyAt(stats(b)) || stats(b).started - stats(a).started
+    (a, b) => isoMs(stats(a).lastAt) - isoMs(stats(b).lastAt) || stats(b).started - stats(a).started
   );
   return first ?? keys[0];
 };
@@ -194,7 +182,7 @@ const later = (a: string, b: string): string => (isoMs(b) > isoMs(a) ? b : a);
 /**
  * Each lens's record: when it last ran or produced a note, and how its notes were received.
  */
-export const lensRecord = (ledger: NoteLedger, now: Date): Record<string, LensStats> =>
+export const lensRecord = (ledger: NoteLedger): Record<string, LensStats> =>
   Object.fromEntries(
     ledger.notes.reduce(
       (record, note) => {
@@ -203,8 +191,7 @@ export const lensRecord = (ledger: NoteLedger, now: Date): Record<string, LensSt
           lastAt: later(current.lastAt, note.at),
           notes: current.notes + 1,
           started: current.started + Number(note.state === 'started'),
-          dismissed: current.dismissed + Number(note.state === 'dismissed'),
-          ignored: current.ignored + Number(note.state === 'waiting' && !isOpen(note, now))
+          dismissed: current.dismissed + Number(note.state === 'dismissed')
         });
       },
       new Map<string, LensStats>(

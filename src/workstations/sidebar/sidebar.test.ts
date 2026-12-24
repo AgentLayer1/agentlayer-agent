@@ -235,8 +235,8 @@ describe('the page’s rules', () => {
 
   test("a card that closes a task says so on its button, and still decides by the same click", () => {
     const data = { commands: pageApi.commandsFor(entry) };
-    const main = (action?: string) => pageApi.messageActions(data, { id: 'p-1', ...(action ? { action } : {}) })[0];
-    expect(main('close-task')).toMatchObject({ verb: 'start', label: 'Close task' });
+    const main = (closesTask?: true) => pageApi.messageActions(data, { id: 'p-1', closesTask })[0];
+    expect(main(true)).toMatchObject({ verb: 'start', label: 'Close task' });
     expect(main()).toMatchObject({ verb: 'start', label: 'Start' });
   });
 

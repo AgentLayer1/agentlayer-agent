@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { FOLDERS } from '@/config';
 import { addProposals, decide } from '@/proposals/rules';
-import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
-import { postPilotReview, postRoutineCard, routineCard } from '@/responsibilities/cards';
+import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
+import { askAboutTrial, postRoutineCard, routineCard } from '@/responsibilities/cards';
 import { EMPTY_STATE } from '@/responsibilities/rules';
 import { loadAll } from '@/responsibilities/load';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
@@ -58,29 +58,50 @@ describe('a card job', () => {
 });
 
 describe("a pilot's review card", () => {
-  test('says how its runs went and how many of its cards were opened, and opens the review of that job', () => {
-    const digest = validate('digest', { title: 'Digest', owns: 'The digest is there', status: 'pilot', schedule: '0 19 * * *', 'done-when': 'x' }, 'Do it.', []);
-    if (digest.kind !== 'valid') {
-      throw new Error(digest.errors.join('; '));
+  const FIELDS: Fields = { title: 'Digest', owns: 'The digest is there', status: 'pilot', schedule: '0 19 * * *', 'done-when': 'x' };
+  const digest = (fields: Fields = {}): Agreement => {
+    const loaded = validate('digest', { ...FIELDS, ...fields }, 'Do it.', []);
+    if (loaded.kind !== 'valid') {
+      throw new Error(loaded.errors.join('; '));
     }
+    return loaded.agreement;
+  };
+  const day = (count: number): Date => new Date(MONDAY.getTime() + count * 86_400_000);
+  const trial = { ...EMPTY_STATE, pilotSince: MONDAY.toISOString() };
+  const asked = (ledger: ProposalLedger) => ledger.proposals.filter(({ source }) => source.startsWith('trial:'));
+  const cards = (count: number): ProposalLedger => {
+    let next = 0;
     const card = (source: string) => ({ source, title: source, trigger: 't', quote: '', detail: 'd', reach: 'r', estimate: '5m', due: '', prompt: 'p' });
-    const made = addProposals(EMPTY_LEDGER, [card('task:aa-001'), card('task:aa-002')], MONDAY, 'digest', () => `p-${Math.random()}`);
-    const opened = decide(made.ledger, made.added[0]?.id ?? '', 'start', MONDAY);
-    updateProposals(() => ({ next: opened.outcome === 'decided' ? opened.ledger : made.ledger, result: undefined }));
+    return addProposals(EMPTY_LEDGER, Array.from({ length: count }, (_, i) => card(`task:aa-${100 + i}`)), MONDAY, 'digest', () => `p-${next++}`).ledger;
+  };
+
+  test('comes two weeks in, says how its runs went and how many of its cards were opened, and opens the review of that job', () => {
     const run = (outcome: 'changed' | 'error') => ({ at: MONDAY.toISOString(), outcome, line: 'x' });
-    postPilotReview(digest.agreement, { ...EMPTY_STATE, history: [run('changed'), run('error'), run('changed')] }, MONDAY);
-    const review = readProposalLedger().proposals.find(({ source }) => source === 'pilot:digest:2026-12-14');
+    const state = { ...trial, history: [run('changed'), run('error'), run('changed')] };
+    const opened = decide(cards(2), 'p-0', 'start', MONDAY);
+    const deck = opened.outcome === 'decided' ? opened.ledger : EMPTY_LEDGER;
+    expect(asked(askAboutTrial(deck, digest(), state, day(13)))).toEqual([]);
+    const [review] = asked(askAboutTrial(deck, digest(), state, day(14)));
     expect(review).toMatchObject({
       responsibility: '',
       title: 'Keep, change or drop: Digest',
       trigger: 'Two weeks on trial: 3 runs on record, 1 failed; 1 of 2 cards opened'
     });
     expect(review?.prompt).toContain('About the digest responsibility: its trial is over.');
-    const full = addProposals(EMPTY_LEDGER, Array.from({ length: 10 }, (_, i) => card(`task:aa-${i}00`)), MONDAY, 'digest', () => `p-${Math.random()}`);
-    updateProposals(() => ({ next: full.ledger, result: undefined }));
-    postPilotReview(digest.agreement, EMPTY_STATE, MONDAY);
-    postPilotReview(digest.agreement, EMPTY_STATE, MONDAY);
-    expect(readProposalLedger().proposals.filter(({ source }) => source.startsWith('pilot:')), 'a full lane never refuses it, and it is posted once').toHaveLength(1);
+  });
+
+  test('is asked once while the deck remembers it, ignored or answered, and past a full lane', () => {
+    const first = askAboutTrial(cards(10), digest(), trial, day(14));
+    expect(asked(first)).toHaveLength(1);
+    expect(askAboutTrial(first, digest(), trial, day(15))).toBe(first);
+    const ignored: ProposalLedger = { proposals: first.proposals.map((card) => ({ ...card, state: 'expired' })) };
+    expect(askAboutTrial(ignored, digest(), trial, day(22))).toBe(ignored);
+    expect(asked(askAboutTrial(EMPTY_LEDGER, digest(), trial, day(60))), 'forgotten, so asked again').toHaveLength(1);
+  });
+
+  test('never comes for a job off trial, or one with a review date or an end of its own', () => {
+    const settled = [digest({ status: 'active', review: '2027-02-01' }), digest({ review: '2027-02-01' }), digest({ until: '2027-01-10' })];
+    expect(settled.flatMap((agreement) => asked(askAboutTrial(EMPTY_LEDGER, agreement, trial, day(20))))).toEqual([]);
   });
 });
 

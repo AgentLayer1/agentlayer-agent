@@ -1,7 +1,7 @@
 ---
 title: Morning brief
 category: briefings
-owns: Each morning the operator finds the day's brief waiting (today's priorities, what moved overnight, the goals, and the first moves) without asking for it.
+owns: Each morning the operator finds the day's brief waiting (up to three picks, what else is due, and a full report behind them) without asking for it.
 status: proposed
 covers: [briefing-morning]
 schedule: "0 7 * * *"
@@ -12,7 +12,7 @@ tools: [Skill, task_query, task_get, task_scan, attention_write, briefing_facts,
 commands: [date, ls, grep]
 timeout: 20m
 ---
-Run the briefing skill's morning brief (`Skill` with `briefing`, then its morning playbook) exactly as an asked-for brief, writing its report. Ask the operator nothing: where the playbook would ask, take its default and say so in the report.
+Run the briefing skill's morning brief (`Skill` with `briefing`, then its morning playbook) exactly as an asked-for brief, writing its report. Ask the operator nothing: where the playbook would ask, take its default.
 
 When the report for this morning is already there (a run that wrote it was cut off, or it was asked for by hand), don't write a second: read it and answer as if you had written it.
 

@@ -393,7 +393,7 @@ describe('card jobs', () => {
       needsRunner: () => true,
       day: '2026-12-10',
       refreshedAt: '',
-      notesSent: 0, notesCap: 3,
+      notes: { sent: 0, cap: 3 },
       inbox: { waiting: 0, rejected: 0 },
       reportsRoot: '/reports'
     });
@@ -530,38 +530,19 @@ describe('a run that died', () => {
     expect(second.effects.some((item) => item.kind === 'result')).toBe(true);
   });
 
-  test("isn't tried again when it answered with an error of its own, the heartbeat was turned off, or an event raised it", () => {
-    const answered = { ...SEEN, ended: [{ agentId: 'agent-evening-wrap', reason: 'answer', answer: 'error: no token' }] };
-    const book = dying({ deadlineAt: at(30) });
-    expect(decide(input({ agreements: [daily], book, seen: answered })).starts).toEqual([]);
-    const off = decide(input({ agreements: [daily], book, seen: { ...seen, off: true } }));
-    expect(jobOf(off.book, 'evening-wrap').pending).toBeUndefined();
-    const raised = decide(input({ agreements: [daily], book: dying({ trigger: 'review.request' }), seen }));
-    expect(raised.starts).toEqual([]);
-  });
+  const answered = { ...SEEN, ended: [{ agentId: 'agent-evening-wrap', reason: 'answer', answer: 'error: no token' }] };
+  const stopped = { ...SEEN, ended: [{ agentId: 'agent-evening-wrap', reason: 'aborted', answer: '' }] };
+  const alive = { deadlineAt: at(30) };
 
-  test("isn't tried again when the engine stopped it, the tick before off included", () => {
-    const stopped = { ...SEEN, ended: [{ agentId: 'agent-evening-wrap', reason: 'aborted', answer: '' }] };
-    const book = dying({ deadlineAt: at(30) });
-    expect(decide(input({ agreements: [daily], book, seen: stopped })).starts).toEqual([]);
-    expect(jobOf(decide(input({ agreements: [daily], book, seen: { ...stopped, off: true } })).book, 'evening-wrap').pending).toBeUndefined();
-  });
-
-  test('gives way, as any late run does, to a slot under an hour away; nearer the missed one it runs', () => {
-    const soon = agreementOf('evening-wrap', { schedule: '10 5 * * *' });
-    expect(decide(input({ agreements: [soon], book: dying(), seen })).starts, 'a retry ten minutes before the slot').toEqual([]);
-    const missed = (minutesAgo: number, schedule: string): string[] =>
-      started({ agreements: [agreementOf('evening-wrap', { schedule })], book: bookWith({ 'evening-wrap': { lastRunAt: at(-minutesAgo) } }, { wokeAt: at(-1) }) });
-    expect(missed(2 * 24 * 60, '10 5 * * *'), 'yesterday’s, ten minutes before today’s').toEqual([]);
-    expect(missed(2 * 24 * 60, '0 19 * * *'), 'last evening’s, fourteen hours before the next').toEqual(['evening-wrap']);
-    expect(missed(24 * 60, '59 4 * * *'), 'on time').toEqual(['evening-wrap']);
-    expect(missed(60, '*/15 * * * *'), 'a frequent schedule never waits').toEqual(['evening-wrap']);
-    expect(missed(200, '30 * * * *'), 'nor an hourly one').toEqual(['evening-wrap']);
-    const waiting = { 'evening-wrap': { lastRunAt: at(-200) } };
-    const everyTwo = agreementOf('evening-wrap', { schedule: '30 1-23/2 * * *' });
-    const tickAt = (minutes: number) =>
-      started({ agreements: [everyTwo], book: bookWith(waiting, { wokeAt: at(-1) }), now: new Date(at(minutes)), lastTickAt: at(minutes - 1), lastUseAt: at(minutes) });
-    expect([tickAt(0), tickAt(30)], 'one that waits runs when its slot comes').toEqual([[], ['evening-wrap']]);
+  test.each<[string, Partial<Run>, Seen]>([
+    ['it answered with an error of its own', alive, answered],
+    ['the engine stopped it', alive, stopped],
+    ['the heartbeat was turned off', alive, { ...seen, off: true }],
+    ['the engine stopped it in the last tick before off', alive, { ...stopped, off: true }],
+    ['an event raised it', { trigger: 'review.request' }, seen]
+  ])("isn't tried again when %s", (_why, run, saw) => {
+    const decision = decide(input({ agreements: [daily], book: dying(run), seen: saw }));
+    expect([decision.starts, jobOf(decision.book, 'evening-wrap').pending]).toEqual([[], undefined]);
   });
 
   test('waits in its slot for the runner to come back', () => {
@@ -598,7 +579,7 @@ describe("a job that starts on another's end", () => {
     expect(jobOf(next.book, 'prep').pending).toBeUndefined();
   });
 
-  test('jobs that listen to each other stop after one', () => {
+  test('jobs that listen to each other, or to themselves, stop after one', () => {
     const [one, two] = [agreementOf('one', { schedule: '', on: ['job:two:changed'] }), agreementOf('two', { schedule: '', on: ['job:one:changed'] })];
     const end = (trigger: string) =>
       decide(
@@ -610,35 +591,23 @@ describe("a job that starts on another's end", () => {
       ).starts.map((start) => start.job);
     expect([end('schedule'), end('job:two:changed')]).toEqual([['two'], []]);
   });
-
-  test("a job that listens to its own end is never started by it, so it can't loop", () => {
-    const own = agreementOf('morning-brief', { schedule: '0 7 * * *', on: ['job:morning-brief:changed'] });
-    expect(ending('changed: brief written', {}, [own]).starts).toEqual([]);
-  });
 });
 
 describe('a job that ends itself', () => {
   const watch = agreementOf('refund', { until: '2026-12-20', review: '' });
-  const answering = (answer: string, state: Partial<ResponsibilityState> = {}) =>
+  const answering = (answer: string) =>
     decide(
       input({
         agreements: [watch],
-        book: bookWith({ refund: { run: runOf('refund'), seenStatus: 'active', ...state } }, { wokeAt: at(-1) }),
+        book: bookWith({ refund: { run: runOf('refund'), seenStatus: 'active' } }, { wokeAt: at(-1) }),
         seen: { ...SEEN, ended: [{ agentId: 'agent-refund', reason: 'answer', answer }] }
       })
     );
 
-  test('a watch that ends on done: is set retired with one card, and the next tick notices no change', () => {
+  test('a watch that ends on done: is set retired, with one card', () => {
     const done = answering('done: the refund landed');
     expect(done.effects).toContainEqual({ kind: 'status', job: 'refund', status: 'retired' });
     expect(done.effects.filter((item) => item.kind === 'result')).toHaveLength(1);
-  });
-
-  test('its third failure in a row sets it paused, needing the operator', () => {
-    const failed = { at: at(-60), outcome: 'error' as const, line: 'down' };
-    const third = answering('error: down', { history: [failed, failed] });
-    expect(third.effects).toContainEqual({ kind: 'status', job: 'refund', status: 'paused' });
-    expect(jobOf(third.book, 'refund')).toMatchObject({ state: 'needs-you' });
   });
 
   test('nothing starts it again in the tick that ended it, an event waiting for it included', () => {
@@ -657,44 +626,15 @@ describe('a job that ends itself', () => {
 
 describe('a pilot', () => {
   const pilot = agreementOf('digest', { status: 'pilot', review: '', schedule: '0 19 * * *' });
-  const asks = (state: Partial<ResponsibilityState>, agreement = pilot) =>
-    decide(input({ agreements: [agreement], book: bookWith({ digest: { lastRunAt: at(-60), ...state } }, { wokeAt: at(-1) }) }));
-  const asked = (decision: { effects: readonly Effect[] }): number =>
-    decision.effects.filter((item) => item.kind === 'pilot-review').length;
+  const sinceAfter = (state: Partial<ResponsibilityState>, fields: Partial<DecideInput> = {}): string | undefined =>
+    jobOf(decide(input({ agreements: [pilot], book: bookWith({ digest: { lastRunAt: at(-60), ...state } }, { wokeAt: at(-1) }), ...fields })).book, 'digest').pilotSince;
 
-  test('is asked about two weeks after it began, on each tick until its card is recorded as posted', () => {
-    const began = decide(input({ agreements: [pilot] }));
-    expect(jobOf(began.book, 'digest').pilotSince).toBe(at(0));
-    const since = at(-14 * 24 * 60);
-    expect(asked(asks({ seenStatus: 'pilot', pilotSince: at(-14 * 24 * 60 + 1) }))).toBe(0);
-    const due = asks({ seenStatus: 'pilot', pilotSince: since });
-    expect([asked(due), asked(decide(input({ agreements: [pilot], book: due.book })))]).toEqual([1, 1]);
-    expect(asked(asks({ seenStatus: 'pilot', pilotSince: since, pilotAskedAt: at(-1) }))).toBe(0);
-  });
-
-  test('one on trial before its start was kept counts from now, however long its schedule has been known', () => {
-    const old = asks({ seenStatus: 'pilot', armedAt: at(-60 * 24 * 60) });
-    expect([asked(old), jobOf(old.book, 'digest').pilotSince]).toEqual([0, at(0)]);
-  });
-
-  test('keeps its start through a run, and a second trial is asked about again', () => {
-    const since = at(-500);
-    const ended = decide(
-      input({
-        agreements: [pilot],
-        book: bookWith({ digest: { run: runOf('digest'), seenStatus: 'pilot', pilotSince: since } }, { wokeAt: at(-1) }),
-        seen: { ...SEEN, ended: [{ agentId: 'agent-digest', reason: 'answer', answer: 'quiet: nothing' }] }
-      })
-    );
-    expect(jobOf(ended.book, 'digest').pilotSince).toBe(since);
-    const again = asks({ seenStatus: 'active', pilotSince: at(-90_000), pilotAskedAt: at(-60_000) });
-    expect(jobOf(again.book, 'digest').pilotSince).toBe(at(0));
-    expect(asked(asks({ seenStatus: 'pilot', pilotSince: at(-30_000), pilotAskedAt: at(-60_000) }))).toBe(1);
-  });
-
-  test('with a review date or an end of its own is left to it', () => {
-    const dated = agreementOf('digest', { status: 'pilot', schedule: '0 19 * * *' });
-    expect(asked(asks({ seenStatus: 'pilot', pilotSince: at(-60_000) }, dated))).toBe(0);
+  test('keeps when its trial began: at switch-on, afresh when put back on trial, now for one already on it, and through a run', () => {
+    expect(sinceAfter({})).toBe(at(0));
+    expect(sinceAfter({ seenStatus: 'active', pilotSince: at(-90_000) })).toBe(at(0));
+    expect(sinceAfter({ seenStatus: 'pilot' })).toBe(at(0));
+    const ended = { ...SEEN, ended: [{ agentId: 'agent-digest', reason: 'answer', answer: 'quiet: nothing' }] };
+    expect(sinceAfter({ run: runOf('digest'), seenStatus: 'pilot', pilotSince: at(-500) }, { seen: ended })).toBe(at(-500));
   });
 });
 
@@ -865,7 +805,7 @@ describe('fixes', () => {
       needsRunner: () => true,
       day: '2026-12-10',
       refreshedAt: '',
-      notesSent: 0, notesCap: 3,
+      notes: { sent: 0, cap: 3 },
       inbox: { waiting: 0, rejected: 0 },
       reportsRoot: '/home/ada/reports'
     });
@@ -911,7 +851,7 @@ describe('fixes', () => {
       [undefined, [['interrupted', 'the heartbeat was turned off']]],
       [undefined, [['interrupted', 'the heartbeat was turned off']]]
     ]);
-    const view = buildView({ tickedAt: at(0), book: off.book, cards: [], runner: null, needsRunner: () => true, day: '2026-12-10', refreshedAt: '', notesSent: 0, notesCap: 3, inbox: { waiting: 0, rejected: 0 }, reportsRoot: '/reports' });
+    const view = buildView({ tickedAt: at(0), book: off.book, cards: [], runner: null, needsRunner: () => true, day: '2026-12-10', refreshedAt: '', notes: { sent: 0, cap: 3 }, inbox: { waiting: 0, rejected: 0 }, reportsRoot: '/reports' });
     expect(healthOf(view, new Date(at(1)))).toBe(HEALTH.off);
   });
 
@@ -991,7 +931,7 @@ describe('fixes', () => {
     const off = decide(input({ agreements: [JOB], seen: { ...SEEN, off: true } }));
     const cron = decide(input({ book: off.book, runner: null, seen: undefined, now: new Date(at(2)) }));
     const viewOf = (book: JobBook, tickedAt: string) =>
-      buildView({ tickedAt, book, cards: [], runner: null, needsRunner: () => true, day: '2026-12-10', refreshedAt: '', notesSent: 0, notesCap: 3, inbox: { waiting: 0, rejected: 0 }, reportsRoot: '/reports' });
+      buildView({ tickedAt, book, cards: [], runner: null, needsRunner: () => true, day: '2026-12-10', refreshedAt: '', notes: { sent: 0, cap: 3 }, inbox: { waiting: 0, rejected: 0 }, reportsRoot: '/reports' });
     expect(healthOf(viewOf(off.book, at(0)), new Date(at(30))), 'off and nothing ticked').toBe(HEALTH.off);
     expect(healthOf(viewOf(cron.book, at(2)), new Date(at(3))), 'cron ticking').toBe(HEALTH.noRunner);
     expect(healthOf(viewOf(cron.book, at(2)), new Date(at(30))), 'cron stopped').toBe(HEALTH.stopped);

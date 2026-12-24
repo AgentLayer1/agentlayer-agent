@@ -127,8 +127,6 @@ export interface ResponsibilityState {
   readonly fingerprint?: string;
   /** When its trial began, so its first run since reaches the operator and it is asked about two weeks on. */
   readonly pilotSince?: string;
-  /** When the card asking how this trial went was posted; one from before `pilotSince` was for an earlier trial. */
-  readonly pilotAskedAt?: string;
 }
 
 export const EMPTY_STATE: ResponsibilityState = { state: RUN_STATE.idle, runsToday: 0, history: [] };
@@ -156,12 +154,10 @@ export const readOutcome = (answer: string): Ending => {
   const last = answer.trim().split('\n').map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
   const match = LINE_PATTERN.exec(last.replace(/^[*_`]+|[*_`]+$/g, ''));
   const word = match?.[1]?.toLowerCase();
-  if (word === DONE && match?.[2]) {
-    return { outcome: OUTCOME.changed, text: match[2].trim(), isDone: true };
-  }
-  const outcome = Object.values(OUTCOME).find((value) => value === word);
+  const isDone = word === DONE;
+  const outcome = isDone ? OUTCOME.changed : Object.values(OUTCOME).find((value) => value === word);
   return outcome && match?.[2]
-    ? { outcome, text: match[2].trim() }
+    ? { outcome, text: match[2].trim(), ...(isDone ? { isDone } : {}) }
     : { outcome: OUTCOME.error, text: last ? `no outcome line; it ended: ${last.slice(0, 200)}` : 'no outcome line; it ended with nothing' };
 };
 
@@ -259,7 +255,7 @@ export const applyRunEnd = (
     line,
     notify: firstPilotRun || alarming || speaks || isOver,
     report: alarming || outcome === OUTCOME.changed,
-    ...(isOver ? { endsJob: RESPONSIBILITY_STATUS.retired } : gaveUp ? { endsJob: RESPONSIBILITY_STATUS.paused } : {})
+    endsJob: isOver ? RESPONSIBILITY_STATUS.retired : gaveUp ? RESPONSIBILITY_STATUS.paused : undefined
   };
 };
 

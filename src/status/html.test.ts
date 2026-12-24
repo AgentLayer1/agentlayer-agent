@@ -44,7 +44,7 @@ const heartbeatView = (overrides: Partial<HeartbeatView> = {}): HeartbeatView =>
     needsRunner: () => false,
     day: '2026-06-11',
     refreshedAt: '',
-    notesSent: 0, notesCap: 3,
+    notes: { sent: 0, cap: 3 },
     inbox: { waiting: 0, rejected: 0 },
     reportsRoot: '/home/ada/reports'
   }),
@@ -1122,7 +1122,7 @@ describe('renderDashboardHtml', () => {
         needsRunner: () => false,
         day: '2026-06-11',
         refreshedAt: '2026-06-11T00:30:00Z',
-        notesSent: 1, notesCap: 3,
+        notes: { sent: 1, cap: 3 },
         inbox: { waiting: 2, rejected: 1 },
         reportsRoot: '/home/ada/reports'
       }),

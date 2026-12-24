@@ -50,7 +50,7 @@ export interface NotesBrief {
 
 const briefFrom = (ledger: NoteLedger, now: Date): NotesBrief => {
   const known = readPublic();
-  const lens = pickLens(lensRecord(ledger, now), known && canScout(known.facts) ? LENS_KEYS : HOME_LENS_KEYS);
+  const lens = pickLens(lensRecord(ledger), known && canScout(known.facts) ? LENS_KEYS : HOME_LENS_KEYS);
   const web = webLensOf(lens);
   const home = homeLensOf(lens);
   const prompt = web && known ? scoutBrief(known.facts, web, ledger, now) : home ? homeBrief(home, ledger, now, rulesFile()) : '';

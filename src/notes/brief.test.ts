@@ -83,14 +83,14 @@ test('the public file keeps only what may leave the machine: no email, long numb
 
 test('the lens is the one quietest longest, past one whose notes were mostly dismissed', () => {
   const record = {
-    brain: { lastAt: '2026-11-20T09:00:00+08:00', notes: 1, started: 1, dismissed: 0, ignored: 0 },
-    waiting: { lastAt: '2026-11-10T09:00:00+08:00', notes: 3, started: 0, dismissed: 3, ignored: 0 },
-    signals: { lastAt: '2026-11-15T09:00:00+08:00', notes: 2, started: 1, dismissed: 1, ignored: 0 }
+    brain: { lastAt: '2026-11-20T09:00:00+08:00', notes: 1, started: 1, dismissed: 0 },
+    waiting: { lastAt: '2026-11-10T09:00:00+08:00', notes: 3, started: 0, dismissed: 3 },
+    signals: { lastAt: '2026-11-15T09:00:00+08:00', notes: 2, started: 1, dismissed: 1 }
   };
   expect(pickLens(record, ['brain', 'waiting', 'signals'])).toBe('signals');
   expect(pickLens(record, ['brain', 'waiting', 'signals', 'opportunities'])).toBe('opportunities');
   expect(pickLens({ waiting: record.waiting }, ['waiting'])).toBe('waiting');
-  const tie = { lastAt: '2026-11-15T09:00:00+08:00', notes: 2, started: 0, dismissed: 0, ignored: 0 };
+  const tie = { lastAt: '2026-11-15T09:00:00+08:00', notes: 2, started: 0, dismissed: 0 };
   expect(pickLens({ brain: tie, signals: { ...tie, started: 2 } }, ['brain', 'signals'])).toBe('signals');
 });
 
@@ -176,13 +176,4 @@ test('with no public file only a home lens runs, and with one a web lens gets it
     agent: 'scout',
     prompt: expect.stringContaining('Acme Widgets')
   });
-});
-
-test('a lens whose notes go unanswered waits two days longer for its turn, and is never dropped', () => {
-  const unheard = { lastAt: '2026-11-14T09:00:00+08:00', notes: 6, started: 0, dismissed: 0, ignored: 5 };
-  const heard = { lastAt: '2026-11-15T09:00:00+08:00', notes: 2, started: 1, dismissed: 0, ignored: 0 };
-  expect(pickLens({ brain: unheard, signals: heard }, ['brain', 'signals'])).toBe('signals');
-  expect(pickLens({ brain: { ...unheard, started: 1 }, signals: heard }, ['brain', 'signals'])).toBe('brain');
-  const later = { ...heard, lastAt: '2026-11-17T09:00:00+08:00' };
-  expect(pickLens({ brain: unheard, signals: later }, ['brain', 'signals'])).toBe('brain');
 });

@@ -1,4 +1,5 @@
 import { shiftDate } from '@/shared/date';
+import { daysUntil, toneOf } from './due';
 import type { Work, WorkGoal, WorkGoalBlock, WorkProject, WorkReport, WorkTask } from './model';
 import { taskOrder } from './order';
 
@@ -33,6 +34,14 @@ export const isOverdue = (task: Dated, today: string): boolean =>
  */
 export const isDueSoon = (task: Dated, today: string): boolean =>
   !isClosed(task.status) && task.due !== '' && task.due >= today && task.due <= shiftDate(today, DUE_SOON_DAYS);
+
+/**
+ * Open work that is overdue or due within the week the due words call soon.
+ */
+export const isPressing = (task: Dated, today: string): boolean => {
+  const days = daysUntil(task.due, today);
+  return !isClosed(task.status) && days !== null && toneOf(days) !== 'later';
+};
 
 /**
  * Open work with no update in STALE_DAYS or more.

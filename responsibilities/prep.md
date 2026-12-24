@@ -17,7 +17,7 @@ timeout: 15m
 2. **Choose at most two** whose next step is something to write: a reply, a message, a comparison, a checklist, a decision laid out. Leave out:
    - one an open session is already on, or whose draft already exists in `reports/drafts/` or its project;
    - code, and anything that needs a site, an inbox or a repository to get right;
-   - one that rests on what an outsider wrote: a pull request, an issue, a ticket, or a mail or message pasted into the task. That work runs with the operator watching.
+   - one that rests on what an outsider wrote: a pull request, an issue, a ticket, or a mail or message pasted into the task, which waits for a session the operator watches;
    - one whose facts the home doesn't hold. A draft with a gap where its main fact goes is no draft.
 3. **Gather from the home alone**: the task with `task_get`, its project's README and files, and what `knowledge/` says about the people and the subject. Check each name, date, figure and promise at the file it comes from, never from the brief.
 4. **Write the whole thing**, in the operator's voice as the manual describes it, to `reports/drafts/<YYYY-MM-DD>-<task id>-<slug>.md`. Open with the draft itself, ready to use as it stands. Under a line, add a few more: what it rests on, by file, and anything the operator must settle first.

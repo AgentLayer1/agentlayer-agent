@@ -133,7 +133,7 @@ const run = (verb, id, label, line, main = false) => ({ verb, id, label, line, m
 const link = (label, href, main = false) => ({ verb: 'open', id: href, label, href, main });
 
 const messageActions = (data, item) => [
-  run('start', item.id, item.action === 'close-task' ? 'Close task' : 'Start', data.commands.decide('start', item.id), true),
+  run('start', item.id, item.closesTask ? 'Close task' : 'Start', data.commands.decide('start', item.id), true),
   item.draft ? link('Open draft', fileHref(data.entry.home.replace(/\/$/, '') + '/' + item.draft)) : null,
   isShown(item.laterUntil) ? run('later', item.id, 'Later', data.commands.decide('later', item.id)) : null,
   run('dismiss', item.id, 'Dismiss', data.commands.decide('dismiss', item.id))

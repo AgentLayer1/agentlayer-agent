@@ -1,4 +1,4 @@
-# First moves — how a briefing closes
+# First moves — what to do first
 
 Both briefings carry a short ranked list of what to do first, across everything: tasks, sessions,
 pull requests, goals. The morning opens with its top three as `🎯 Picks`, in the shape its playbook gives; the

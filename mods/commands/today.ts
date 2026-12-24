@@ -28,7 +28,7 @@ export const parseEmoji = (identity: string): string => /\*\*Emoji:\*\*\s*(\S+)/
 const isoDate = (now: number, timeZone: string): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
 
-const hijriDate = (now: number, timeZone: string): string => {
+export const hijriDate = (now: number, timeZone: string): string => {
   const parts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
     timeZone,
     day: 'numeric',

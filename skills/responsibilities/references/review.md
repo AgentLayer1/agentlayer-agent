@@ -26,7 +26,7 @@ A new command goes through `responsibility_commands` either way.
 
 ## A trial that is over
 
-Two weeks after a job starts as a pilot, a card asks about it once. Opened from it ("its trial is over"), read the job's card and its last reports, then say in a few lines what it did, what failed and why, and how many of its cards the operator opened. Recommend one, and ask (AskUserQuestion):
+Two weeks after a job starts as a pilot, a card asks about it, and again about a month later if it is ignored. Opened from it ("its trial is over"), read the job's card and its last reports, then say in a few lines what it did, what failed and why, and how many of its cards the operator opened. Recommend one, and ask (AskUserQuestion):
 
 - **Keep:** `responsibility_write` with `status: active` and a `review` date a month out.
 - **Change:** as [Change one](#change-one-talk).

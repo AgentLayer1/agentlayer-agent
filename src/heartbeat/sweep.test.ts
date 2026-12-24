@@ -1,7 +1,8 @@
 import { FILES, FOLDERS } from '@/config';
-import { cardTasks } from '@/proposals/card-tasks';
+import { cardTasks, taskIdOf } from '@/proposals/card-tasks';
 import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
 import { addProposals, type ProposalInput } from '@/proposals/rules';
+import { EMPTY_BOOK } from '@/responsibilities/ledger';
 import { shiftDate, todayDate } from '@/shared/date';
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -48,7 +49,7 @@ afterAll(() => {
 test('the sweep reads each card\'s task from its file: due within a week or overdue stays, closed retires, the rest expire', () => {
   const sources = ['task:sw-001', 'task:sw-002', 'task:sw-003', 'task:sw-004', 'task:sw-005', 'tidy:task:sw-005'];
   updateProposals(() => ({ next: addProposals(EMPTY_LEDGER, sources.map(card), LONG_AGO).ledger, result: undefined }));
-  sweepCards(new Map(), NOW);
+  sweepCards([], EMPTY_BOOK, NOW);
   expect(readProposalLedger().proposals.map(({ source, state }) => [source, state])).toEqual([
     ['task:sw-001', 'expired'],
     ['task:sw-002', 'waiting'],
@@ -59,9 +60,10 @@ test('the sweep reads each card\'s task from its file: due within a week or over
   ]);
 });
 
-test('a task that has come to press counts as changed now, so its expired card may return; a source naming no task says nothing', () => {
+test('each source reads the task behind it: whether it presses, when it changed, and nothing for a source that names none', () => {
   const taskOf = cardTasks(NOW);
-  expect(Date.parse(taskOf('task:sw-002')?.changedAt ?? '')).toBeGreaterThan(NOW.getTime() - 1000);
-  expect(taskOf('task:sw-001')?.changedAt).toStartWith('2026-01-02T23:59');
+  expect(taskOf('task:sw-002')?.isPressing).toBe(true);
+  expect(taskOf('task:sw-001')).toMatchObject({ isPressing: false, changedAt: expect.stringContaining('2026-01-02T23:59') });
   expect([taskOf('sync'), taskOf('gh:acme/app#7'), taskOf('task:zz-999')]).toEqual([undefined, undefined, undefined]);
+  expect([taskIdOf('task:hs2-001'), taskIdOf('tidy:task:sw-005')], 'a prefix a collision numbered is one too').toEqual(['hs2-001', 'sw-005']);
 });

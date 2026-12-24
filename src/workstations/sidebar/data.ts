@@ -1,6 +1,5 @@
 import type { Health } from '../../../mods/heartbeat/contract';
 import type { Group } from '../../../mods/shared/lanes';
-import type { CardAction } from '@/proposals/ledger';
 
 export interface TaskItem {
   id: string;
@@ -222,9 +221,9 @@ export interface ProposalItem {
    */
   responsibility?: string;
   /**
-   * What its main button does itself, with no session; absent when it starts one.
+   * Whether its main button closes its task instead of starting a session.
    */
-  action?: CardAction;
+  closesTask?: true;
   /**
    * A finished draft it starts from, HOME-relative; absent when there is none.
    */

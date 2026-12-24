@@ -44,7 +44,7 @@ const counter = () => {
 test(`at most ${DAILY_CAP} notes go out a day in the home's timezone: 23:59 is still that day, 00:01 has room again`, () => {
   const sent = addNotes(EMPTY_NOTES, ['a', 'b', 'c', 'd'].map((source) => input(source)), NOW, counter());
   expect(sent.added.map(({ source }) => source)).toEqual(['a', 'b', 'c']);
-  expect(sent.refused).toEqual([{ source: 'd', title: 'Found d', reason: `${DAILY_CAP} notes already went out today` }]);
+  expect(sent.refused).toEqual([{ source: 'd', title: 'Found d', reason: "today's notes already went out" }]);
   expect(roomToday(sent.ledger, NOW)).toBe(0);
   const today = todayDate(NOW);
   expect(roomToday(sent.ledger, new Date(localISO(today, '23:59')))).toBe(0);
@@ -177,9 +177,9 @@ test("every note starts from a prompt built from what its card showed, under the
 
 test('a lens record counts the started and dismissed notes per lens', () => {
   const { ledger } = addNotes(EMPTY_NOTES, [input('a'), input('b', { lens: 'signals' })], NOW, counter());
-  expect(lensRecord(decided(ledger, 'n-0', 'start'), NOW)).toEqual({
-    'public-drift': { lastAt: nowISO(NOW), notes: 1, started: 1, dismissed: 0, ignored: 0 },
-    signals: { lastAt: nowISO(NOW), notes: 1, started: 0, dismissed: 0, ignored: 0 }
+  expect(lensRecord(decided(ledger, 'n-0', 'start'))).toEqual({
+    'public-drift': { lastAt: nowISO(NOW), notes: 1, started: 1, dismissed: 0 },
+    signals: { lastAt: nowISO(NOW), notes: 1, started: 0, dismissed: 0 }
   });
 });
 
@@ -191,18 +191,12 @@ test('while none of the last ten notes was started one a day goes out; one Start
   expect([capToday(tenDays), roomToday(tenDays, NOW)]).toEqual([1, 1]);
   const sent = addNotes(tenDays, [input('new'), input('second')], NOW, () => 'n-new');
   expect(sent.added.map(({ source }) => source)).toEqual(['new']);
-  expect(sent.refused.map(({ reason }) => reason)).toEqual(['a note already went out today']);
+  expect(sent.refused.map(({ reason }) => reason)).toEqual(["today's notes already went out"]);
   expect(capToday(decided(tenDays, 'n-9', 'start'))).toBe(DAILY_CAP);
   const eleven = addNotes(tenDays, [input('newest')], NOW, () => 'n-10').ledger;
   expect(capToday(decided(eleven, 'n-0', 'start')), 'an older note started just now').toBe(DAILY_CAP);
   expect(capToday(decided(tenDays, 'n-9', 'dismiss')), 'a Dismiss is an answer, not a wish for more').toBe(1);
   expect(capToday({ notes: tenDays.notes.slice(1) }), 'nine say too little').toBe(DAILY_CAP);
-});
-
-test('a note left unanswered past its week counts as ignored', () => {
-  const { ledger } = addNotes(EMPTY_NOTES, [input('a')], NOW, counter());
-  const ignored = (days: number) => lensRecord(ledger, new Date(NOW.getTime() + days * 24 * HOUR))['public-drift']?.ignored;
-  expect([ignored(6), ignored(8)]).toEqual([0, 1]);
 });
 
 const CONTEXT: NoteContext = { agentName: 'Oppi' };

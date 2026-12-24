@@ -4,7 +4,7 @@ Close the day cleanly. Show what landed, name what didn't, flag what'll bite tom
 
 ## Inputs (strict today-only scope)
 
-**The day being wrapped** (`<day>` below, as `YYYY-MM-DD`) is today, or yesterday when it is before 3am (sync's day boundary). The inputs cover it from its 00:00 until now, which before 3am spans two calendar dates: read both dates' session files, use its 00:00 as the `since` and `-newermt` bound, and count tasks closed on either date. The header and the daily goals scored name the day being wrapped.
+**The day being wrapped** (`<day>` below, as `YYYY-MM-DD`) is `day` from `briefing_facts` (input 10): today, or yesterday when it is before 3am (sync's day boundary). The inputs cover it from its 00:00 until now, which before 3am spans two calendar dates: read both dates' session files, use its 00:00 as the `since` and `-newermt` bound, and count tasks closed on either date. The header and the daily goals scored name the day being wrapped.
 
 1. **Today's raw sessions** — `Glob` `<HOME>/knowledge/raw/sessions/<today>*.md`. Read all flavors (both dates' files before 3am). **Do not** read session logs older than the day being wrapped to fill bullets.
 2. **Today's git activity** — `git -C <HOME> log --since='<day> 00:00' --oneline`.
@@ -31,7 +31,7 @@ Base header is plain Gregorian: `🌙 Evening Wrap · <weekday> <Mon DD>`.
 
 **Append the Hijri date only when the operator follows the Islamic (Hijri) calendar: a personal calendar choice, not a faith signal.** Look in `USER.md` (already in context) and `knowledge/user/profile.md` (the Faith field — read it once) for the calendar itself: "Hijri", "Islamic calendar", or Hijri months named as how they keep time. Faith alone (Muslim, halal, prayer times, a Muslim team) doesn't turn it on, and a learned rule against it in memory wins. If the calendar is named, extend the header to `🌙 Evening Wrap · <weekday> <Mon DD>[ · <D> <Hijri month> <YYYY> — only if operator follows the Islamic calendar]`; otherwise ship the plain Gregorian header.
 
-When including it, use `hijri` from `briefing_facts`, which already names the day being wrapped.
+When including it, use `hijri` from `briefing_facts`.
 
 ## Compose
 

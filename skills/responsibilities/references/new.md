@@ -20,7 +20,7 @@ One session, open until the operator approves. Nothing is saved until step 5.
 - **Settings** it reads as plain keys (`repos: [acme/web]`, a project slug), **done-when** (how a run knows it's finished), and a **review date** (a month out is a good default).
 - **Nothing that acts on a repo or posts for the operator** (a commit, a merge, an install, a drafted review or reply): a job that finds such work posts a card (`proposal_add`) whose Start runs it in an attended session, where every step asks. The shipped PR jobs work this way.
 
-For shape, read `<plugin root>/responsibilities/morning-brief.md`: the tools it reads, one command, and instructions that run a skill. A job that proposes cards lists `proposal_add` and keys each card by what it's for; `tasks.md`'s instructions show how (its `handler` is the plugin's own code, which a home's job never names).
+For shape, read `<plugin root>/responsibilities/morning-brief.md`: the tools it reads, a few commands, and instructions that run a skill. A job that proposes cards lists `proposal_add` and keys each card by what it's for; `tasks.md`'s instructions show how (its `handler` is the plugin's own code, which a home's job never names).
 
 ## A watch
 
@@ -30,7 +30,7 @@ A short job waits for one thing to happen. Settle three more points before writi
 - **What counts as news,** and what doesn't ("a date is news; an automatic reply isn't").
 - **What ends it:** the event itself, seen where it happened. Someone saying it will happen isn't it.
 
-A run ends `quiet:` while nothing has changed, `changed:` on news that doesn't settle it, and `done: <what happened>` once it has, which leaves one card and retires the job. The card's line opens by naming the watch ("Your watch on the refund: …"). Three failed runs in a row pause it with a card saying why.
+A run ends `quiet:` while nothing has changed, `changed:` on news that doesn't settle it, and `done: <what happened>` once it has, which leaves one card and retires the job. Three failed runs in a row pause it with a card saying why.
 
 ## 4. Pilot by hand
 

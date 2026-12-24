@@ -1,24 +1,27 @@
-import { FOLDERS, TIMEZONE } from '@/config';
+import { FOLDERS } from '@/config';
 import { readProposalLedger } from '@/proposals/ledger';
 import { expiredLately } from '@/proposals/rules';
-import { shiftDate, todayDate } from '@/shared/date';
+import { nowTime, shiftDate, todayDate } from '@/shared/date';
 import { log } from '@/shared/log';
 import { bunFlags } from '@/shared/naming';
+import { listMarkdown } from '@/shared/text';
+import { TASK_REF } from '@/tasks/prefix';
 import { readTasks } from '@/work/build';
 import type { WorkTask } from '@/work/model';
 import { isClosed } from '@/work/views';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import { hijriDate } from '../../mods/commands/today';
 
 const TAX_BUDGET_MS = 20_000;
 // Before 3am a wrap still closes the day before, sync's own day boundary.
-const DAY_STARTS_AT = 3;
+const DAY_STARTS_AT = '03:00';
 // A task due this soon is named again, heard or not.
 const DUE_AGAIN_DAYS = 2;
 
 export const BRIEFS = ['morning', 'evening'] as const;
-export type Brief = (typeof BRIEFS)[number];
+type Brief = (typeof BRIEFS)[number];
 
 const TAX_POSITIONS = z.array(
   z.object({
@@ -44,23 +47,9 @@ export interface BriefFacts {
   readonly expired: readonly string[];
 }
 
-const hourIn = (now: Date): number =>
-  Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: TIMEZONE }).format(now));
-
 /** The day a brief is about: today, or for a wrap written before 3am, the day before. */
 export const briefDay = (brief: Brief, now: Date): string =>
-  brief === 'evening' && hourIn(now) < DAY_STARTS_AT ? shiftDate(todayDate(now), -1) : todayDate(now);
-
-/** `day` in the Umm al-Qura calendar, as "15 Rajab 1448". */
-export const hijriOf = (day: string): string => {
-  const parts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC'
-  }).formatToParts(new Date(`${day}T12:00:00Z`));
-  return (['day', 'month', 'year'] as const).map((type) => parts.find((part) => part.type === type)?.value ?? '').join(' ');
-};
+  brief === 'evening' && nowTime(now) < DAY_STARTS_AT ? shiftDate(todayDate(now), -1) : todayDate(now);
 
 interface LastBrief {
   readonly date: string;
@@ -71,11 +60,10 @@ const lastBrief = (brief: Brief, before: string): LastBrief | null => {
   const named = new RegExp(`^(\\d{4}-\\d{2}-\\d{2})-\\d{4}-${brief}\\.md$`);
   const [newest] = ['briefings', 'responsibilities']
     .map((category) => resolve(FOLDERS.REPORTS, category))
-    .filter((dir) => statSync(dir, { throwIfNoEntry: false })?.isDirectory())
     .flatMap((dir) =>
-      readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-        const date = named.exec(entry.name)?.[1] ?? '';
-        return entry.isFile() && date && date < before ? [{ date, name: entry.name, path: resolve(dir, entry.name) }] : [];
+      listMarkdown(dir).flatMap((name) => {
+        const date = named.exec(name)?.[1] ?? '';
+        return date && date < before ? [{ date, name, path: resolve(dir, name) }] : [];
       })
     )
     .toSorted((a, b) => b.name.localeCompare(a.name));
@@ -90,7 +78,7 @@ const lastBrief = (brief: Brief, before: string): LastBrief | null => {
 export const heardSince = (tasks: readonly WorkTask[], last: LastBrief, day: string): string[] => {
   const open = tasks.filter((task) => !isClosed(task.status));
   const blocking = new Set(open.flatMap((task) => task.dependsOn));
-  const named = new Set(last.text.match(/\b[a-z]{2,}-\d{3,}\b/g) ?? []);
+  const named = new Set(last.text.match(new RegExp(`\\b${TASK_REF}\\b`, 'g')) ?? []);
   return open
     .filter(
       (task) =>
@@ -133,7 +121,7 @@ export const briefFacts = async (brief: Brief, now: Date): Promise<BriefFacts> =
   const last = lastBrief(brief, day);
   return {
     day,
-    hijri: hijriOf(day),
+    hijri: hijriDate(Date.parse(`${day}T12:00:00Z`), 'UTC'),
     ...(await taxOf(day)),
     heard: last ? heardSince(readTasks().tasks, last, day) : [],
     expired: expiredLately(readProposalLedger(), now)

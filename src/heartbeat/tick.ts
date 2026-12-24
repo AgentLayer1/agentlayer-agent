@@ -7,7 +7,7 @@ import { notesProblem, readNotes } from '@/notes/ledger';
 import { capToday, notesOn, roomToday } from '@/notes/rules';
 import { writeReport } from '@/reports/reports';
 import { sendAlert, type AlertAdapter } from '@/responsibilities/alerts';
-import { postPilotReview, postRoutineCard } from '@/responsibilities/cards';
+import { postRoutineCard } from '@/responsibilities/cards';
 import { runCheck } from '@/responsibilities/checks/run';
 import { KINDS, kindOf } from '@/responsibilities/kinds';
 import { dayOf, jobOf, readBook, revised, updateBook, withJob, type JobBook } from '@/responsibilities/ledger';
@@ -404,13 +404,7 @@ interface Applied {
 
 // What needs no model and no lock: events consumed, statuses, cards, reports and alerts, then one more turn of the book
 // to record the cards' ends, the reports' paths and the alerts sent.
-const applyAfter = async (
-  locked: Locked,
-  posted: readonly Posted[],
-  byName: ReadonlyMap<string, Agreement>,
-  now: Date,
-  deps: TickDeps
-): Promise<Applied> => {
+const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, deps: TickDeps): Promise<Applied> => {
   const { entries, input } = locked;
   const effects = posted.reduce<readonly Effect[]>(
     (acc, card) => (card.answer === null ? acc : cardEnded(input, locked.book, card.job, card.runId, card.answer, acc).effects),
@@ -485,24 +479,10 @@ const applyAfter = async (
   // After the book, so a deck that won't take a card costs that card alone, never the tick's records.
   try {
     if (effects.some((item) => item.kind === 'sweep-cards')) {
-      sweepCards(byName, now);
+      sweepCards(input.agreements, book, now);
     }
   } catch (error) {
     heartbeatLog.warn(`the inbox wasn't swept: ${String(error)}`);
-  }
-  try {
-    effects.forEach((item) => {
-      const pilot = item.kind === 'pilot-review' ? byName.get(item.job) : undefined;
-      if (pilot) {
-        postPilotReview(pilot, jobOf(book, pilot.name), now);
-        updateBook((current) => ({
-          next: withJob(current, pilot.name, { ...jobOf(current, pilot.name), pilotAskedAt: now.toISOString() }),
-          result: undefined
-        }));
-      }
-    });
-  } catch (error) {
-    heartbeatLog.warn(`a pilot's review card didn't reach the inbox: ${String(error)}`);
   }
   try {
     if (effects.some((item) => item.kind === 'brain-cards')) {
@@ -543,6 +523,7 @@ interface TickKnown {
  */
 export const viewNow = async (now: Date, known?: TickKnown): Promise<HeartbeatView> => {
   const saved = known ? null : readView();
+  const notes = readNotes();
   const loaded = known?.loaded ?? loadAll(await cachedRoots());
   const book = readBook();
   const byName = new Map(agreementsIn(loaded).map((agreement) => [agreement.name, agreement]));
@@ -554,8 +535,7 @@ export const viewNow = async (now: Date, known?: TickKnown): Promise<HeartbeatVi
     needsRunner: (job) => !kindOf(byName.get(job) ?? {}).postsCard,
     day: dayIn(now, TIMEZONE),
     refreshedAt: known?.refreshedAt ?? refreshedAtNow(),
-    notesSent: notesProblem() ? 0 : notesOn(readNotes(), now).length,
-    notesCap: capToday(readNotes()),
+    notes: { sent: notesOn(notes, now).length, cap: capToday(notes) },
     inbox: inboxCounts(),
     reportsRoot: FOLDERS.REPORTS
   });
@@ -641,7 +621,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
       heartbeatLog.warn(`the scout's ${lens} lens wasn't recorded as run: ${String(error)}`);
     }
   });
-  const { book, filesChanged } = await applyAfter(locked, await postCards(locked.effects, byName, now), byName, now, deps);
+  const { book, filesChanged } = await applyAfter(locked, await postCards(locked.effects, byName, now), now, deps);
   const tickedAt = now.toISOString();
   const view = await viewNow(now, {
     tickedAt,

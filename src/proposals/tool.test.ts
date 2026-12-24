@@ -111,15 +111,13 @@ describe('a card that closes a task', () => {
     expect(readProposalLedger().proposals[0]?.state).toBe('waiting');
   });
 
-  test('is refused for a task that is closed or missing, and only a task source may carry it', async () => {
-    const answer = await add({ proposals: [closing('task:ca-002'), closing('task:ca-404')] });
-    expect(answer.added).toEqual([]);
-    expect(answer.refused.map(({ reason }) => reason)).toEqual(['no open task by that id', 'no open task by that id']);
-    const [tool] = tools;
-    const takes = (card: object): boolean => z.object(tool?.inputSchema ?? {}).safeParse({ proposals: [card] }).success;
-    expect(takes(closing('task:ca-001'))).toBe(true);
-    expect(takes(closing('gh:acme/app#7')), 'not a task').toBe(false);
-    expect(takes({ ...proposal('task:ca-001'), prompt: '' }), 'a session with nothing to run').toBe(false);
+  test('is refused for a task that is closed or missing, or a source that names none; a good card beside it still goes in', async () => {
+    const answer = await add({
+      proposals: [closing('task:ca-002'), closing('task:ca-404'), closing('gh:acme/app#7'), closing('tidy:task:ca-001'), { ...proposal('sync'), prompt: '' }, closing('task:ca-001')]
+    });
+    expect(answer.added).toHaveLength(1);
+    expect(answer.refused.map(({ source }) => source)).toEqual(['task:ca-002', 'task:ca-404', 'gh:acme/app#7', 'tidy:task:ca-001', 'sync']);
+    expect(answer.refused.at(-1)?.reason).toBe('a session needs its prompt');
   });
 });
 

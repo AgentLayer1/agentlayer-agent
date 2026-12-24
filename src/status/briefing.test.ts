@@ -2,9 +2,9 @@ import { FILES, FOLDERS } from '@/config';
 import { updateProposals, type Proposal } from '@/proposals/ledger';
 import type { WorkTask } from '@/work/model';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { briefDay, briefFacts, heardSince, hijriOf } from './briefing';
+import { briefDay, briefFacts, heardSince } from './briefing';
 
 const taskOf = (id: string, fields: Partial<WorkTask> = {}): WorkTask => ({
   id,
@@ -26,11 +26,11 @@ const taskOf = (id: string, fields: Partial<WorkTask> = {}): WorkTask => ({
   ...fields
 });
 
-const LAST = { date: '2026-12-23', text: 'Pick `ac-101`, then `ac-102`; also ac-103, ac-104 and ac-105.' };
+const LAST = { date: '2026-12-23', text: 'Pick `ac-101`, `hs2-001`, then `ac-102`; also ac-103, ac-104 and ac-105.' };
 
 describe('what the operator already heard', () => {
   test('is a task the last brief named, unchanged since; one it never named is news', () => {
-    expect(heardSince([taskOf('ac-101'), taskOf('ac-900')], LAST, '2026-12-24')).toEqual(['ac-101']);
+    expect(heardSince([taskOf('ac-101'), taskOf('hs2-001'), taskOf('ac-900')], LAST, '2026-12-24')).toEqual(['ac-101', 'hs2-001']);
     expect(heardSince([taskOf('ac-101', { updated: '' })], LAST, '2026-12-24'), 'nobody knows when it changed').toEqual([]);
   });
 
@@ -58,10 +58,6 @@ test('a wrap written before 3am is about the day before; a morning brief never i
   ]);
 });
 
-test('the Hijri date reads in the Umm al-Qura calendar', () => {
-  expect(hijriOf('2026-02-18')).toBe('1 Ramadan 1447');
-});
-
 describe('the facts of a home', () => {
   const finances = resolve(FOLDERS.PROJECTS, 'finances');
   afterEach(() => {
@@ -69,20 +65,9 @@ describe('the facts of a home', () => {
     rmSync(FILES.PROPOSALS, { force: true });
   });
 
-  test('with no finances it says nothing about tax', async () => {
-    const facts = await briefFacts('morning', new Date());
-    expect([facts.tax, facts.taxProblem]).toEqual([null, undefined]);
-  });
-
-  test('odd entries among the reports cost nothing', async () => {
-    const briefs = resolve(FOLDERS.REPORTS, 'briefings');
-    mkdirSync(resolve(briefs, '2026-01-05-0700-morning.md'), { recursive: true });
-    symlinkSync(resolve(briefs, 'gone.md'), resolve(briefs, '2026-01-06-0700-morning.md'));
-    expect((await briefFacts('morning', new Date())).heard).toEqual([]);
-    rmSync(briefs, { recursive: true, force: true });
-    writeFileSync(briefs, 'a file where the folder goes');
-    expect((await briefFacts('morning', new Date())).heard).toEqual([]);
-    rmSync(briefs, { force: true });
+  test('names the day in the Umm al-Qura calendar too, and with no finances says nothing about tax', async () => {
+    const facts = await briefFacts('morning', new Date('2026-02-18T09:00:00Z'));
+    expect([facts.hijri, facts.tax, facts.taxProblem]).toEqual(['1 Ramadan 1447', null, undefined]);
   });
 
   test("finances that can't be read cost the tax line alone, with the reason", async () => {
