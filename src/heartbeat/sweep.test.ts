@@ -60,6 +60,15 @@ test('the sweep reads each card\'s task from its file: due within a week or over
   ]);
 });
 
+test('a card under a key of the job\'s own goes with its task: closed retires it, due soon keeps it', () => {
+  updateProposals(() => ({
+    next: addProposals(EMPTY_LEDGER, ['tasks:sw-005-last-step', 'tasks:sw-002-first-step', 'tasks:sw-001-whenever'].map(card), LONG_AGO).ledger,
+    result: undefined
+  }));
+  sweepCards([], EMPTY_BOOK, NOW);
+  expect(readProposalLedger().proposals.map(({ state }) => state)).toEqual(['retired', 'waiting', 'expired']);
+});
+
 test("a task whose date doesn't read stops neither the sweep nor the cards beside it", () => {
   const file = resolve(PROJECT, 'tasks', 'sw-001-x.md');
   const text = readFileSync(file, 'utf-8');
@@ -79,4 +88,7 @@ test('each source reads the task behind it: whether it presses, when it changed,
   expect(taskOf('task:sw-001')).toMatchObject({ isPressing: false, updated: '2026-01-02' });
   expect([taskOf('sync'), taskOf('gh:acme/app#7'), taskOf('task:zz-999')]).toEqual([undefined, undefined, undefined]);
   expect([taskIdOf('task:hs2-001'), taskIdOf('tidy:task:sw-005')], 'a prefix a collision numbered is one too').toEqual(['hs2-001', 'sw-005']);
+  expect(['task:sw-001:send', 'tasks:sw-001-late-reports', 'TASKS:SW-001'].map(taskIdOf)).toEqual(['sw-001', 'sw-001', 'sw-001']);
+  const none = ['task:backlog', 'review:acme/app#112@abc1234:', 'sync:next:finish-1059', 'tasks:reply-to-ada-012', 'tasks:sw-001x', 'sw-001'];
+  expect(none.map(taskIdOf)).toEqual(none.map(() => ''));
 });

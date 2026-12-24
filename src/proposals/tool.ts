@@ -27,7 +27,7 @@ const PROPOSAL = z.object({
     .max(LIMITS.source)
     .regex(SOURCE_PATTERN, 'a key like task:ab-012, gh:owner/repo#79 or sync')
     .describe(
-      'What it comes from, the key that keeps it from being proposed twice: task:<id>, gh:<owner>/<repo>#<n>, sync, or <name>:<key>.'
+      'What it comes from, the key that keeps it from being proposed twice: task:<id>, task:<id>:<step> for a second step on it, gh:<owner>/<repo>#<n>, sync, or <name>:<key>.'
     ),
   title: text(LIMITS.title)
     .min(1)

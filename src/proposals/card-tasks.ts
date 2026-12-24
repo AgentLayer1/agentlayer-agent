@@ -4,9 +4,11 @@ import { readTasks } from '@/work/build';
 import { isClosed, isPressing } from '@/work/views';
 import type { CardTask } from './rules';
 
-const TASK_SOURCE = new RegExp(`^(?:tidy:)?task:(${TASK_REF})$`, 'i');
+// An id that opens a part of the key, whatever words come before or after it: `task:ab-012`, `task:ab-012:send`,
+// `tasks:ab-012-late-reports`.
+const TASK_SOURCE = new RegExp(`:(${TASK_REF})(?!\\w)`, 'i');
 
-/** The task a card's source names, '' when it names none. */
+/** The task id a card's source holds, '' when it holds none. Whether such a task exists is the reader's to check. */
 export const taskIdOf = (source: string): string => TASK_SOURCE.exec(source)?.[1]?.toLowerCase() ?? '';
 
 /**
