@@ -46,7 +46,7 @@ test('writes the Dock config, backing up the one there first, and leaves it alon
   try {
     writeFileSync(path, JSON.stringify({ controls: [] }));
     expect(dockHasPage(ADA.page, path)).toBe(false);
-    expect(writeDockControl(ADA, join(dir, 'home'), path, new Date('2026-12-20T11:02:03Z'))).toBe('written');
+    expect(writeDockControl(ADA, join(dir, 'home'), path, new Date('2026-12-20T11:02:03'))).toBe('written');
     expect(readdirSync(dir).toSorted(), 'nothing is left beside the config').toEqual(['dock.json', 'home']);
     expect(backupsIn(dir).map(stampOf)).toEqual(['cmux-dock-20261220-110203']);
     expect(backupText(dir, backupsIn(dir)[0])).toBe('{"controls":[]}');
@@ -135,7 +135,7 @@ test('a config a run cut short left aside is put back', () => {
     expect(readdirSync(dir), 'nothing to restore: nothing changes').toEqual(['dock.json']);
 
     writeFileSync(`${path}.agentlayer-reload`, '{"controls":["mine"]}');
-    restoreDockConfig(join(dir, 'home'), path, new Date('2026-12-21T01:02:03Z'));
+    restoreDockConfig(join(dir, 'home'), path, new Date('2026-12-21T01:02:03'));
     expect(readdirSync(dir).toSorted(), 'a config made since stays').toEqual(['dock.json', 'home']);
     expect(readFileSync(path, 'utf8')).toBe('{"controls":[]}');
     expect(backupText(dir, backupsIn(dir)[0]), 'the one left aside is kept as a backup').toBe('{"controls":["mine"]}');
@@ -147,7 +147,7 @@ test('a config a run cut short left aside is put back', () => {
 test('backups never replace one another, and a write recovers a config left aside first', () => {
   const dir = mkdtempSync(resolve(tmpdir(), 'dock-backup-'));
   const path = join(dir, 'dock.json');
-  const now = new Date('2026-12-21T01:02:03Z');
+  const now = new Date('2026-12-21T01:02:03');
   try {
     writeFileSync(`${path}.agentlayer-reload`, '{"controls":[{"id":"original"}]}');
     writeFileSync(path, '{"controls":[]}');

@@ -135,19 +135,19 @@ with an `### Upgrade` block (format documented at the top of the CHANGELOG).
   check — proceed.)
 - **No CHANGELOG / no entries** → the installed plugin predates release tracking.
   Tell the user there's nothing to apply; stop.
-- **`BASELINE` present and `BASELINE == INSTALLED`** → "Already up to date (vX)." Three checks
-  still run before stopping, in this order, all in Step 4: the **init baseline** (a checkout
-  stamped with a version can gain a tool or grant under that same version, and an ask-only tool is
-  refused until its `permissions.ask` rule exists), then the **codex wiring** and **antigravity**,
-  which read the reconciled rules. None is a migration or has a version (an existing, current
-  home run from Codex for the first time has no `.codex/` yet; one taken to Antigravity has no
-  user settings for it yet, and the setup line in `hosts status` sends the operator here for the
-  note; switching marketplaces or checkouts at the same version leaves the footer pinned to the
-  old path, and the SessionStart banner sends the operator here for exactly that), so they must
-  not hide behind the release range. This path never reaches Step 6, so print here, as Step 6 words
-  them: the baseline reconcile with `settings.backup` when the call changed anything, its `manual:`
-  notes (`userProblem`, `userTrafficKill`), the Codex wiring's `notes`, the re-trust line, any owed install lines, and the
-  Antigravity note's `manual:` line. Then stop.
+- **`BASELINE` present and `BASELINE == INSTALLED`** → "Already up to date (vX)." Three checks still
+  run before stopping, in this order, all in Step 4: the **init baseline** (a checkout stamped with
+  a version can gain a tool or grant under that same version, and an ask-only tool is refused until
+  its `permissions.ask` rule exists), then the **codex wiring** and **antigravity**, which read the
+  reconciled rules. None is a migration or has a version (an existing, current home run from Codex
+  for the first time has no `.codex/` yet; one taken to Antigravity has no user settings for it yet,
+  and the setup line in `hosts status` sends the operator here for the note; switching marketplaces
+  or checkouts at the same version leaves the footer pinned to the old path, and the SessionStart
+  banner sends the operator here for exactly that), so they must not hide behind the release range.
+  This path never reaches Step 6, so print here, as Step 6 words them: the baseline reconcile with
+  `settings.backup` and the `restore` lines when a call changed anything, its `manual:` notes
+  (`userProblem`, `userTrafficKill`), the Codex wiring's `notes`, the re-trust line, any owed
+  install lines, and the Antigravity note's `manual:` line. Then stop.
 - **`BASELINE` present and `BASELINE` newer than `INSTALLED`** (downgrade / stale code) →
   refresh the plugin per **Refreshing a cache install** below, then have the user
   restart and re-run this. Stop.

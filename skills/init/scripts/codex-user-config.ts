@@ -20,8 +20,8 @@
  * Usage: codex-user-config.ts --home <dir> [--config <file>] [--claude-settings <file>] [--rules <file>] [--models-cache <file>] [--out <file>]
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { readUserSettings } from '../../../src/home/settings-scope';
+import { dirname, join, resolve } from 'node:path';
+import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { codexDataDir } from '../../../src/hosts/adapters/codex/host';
 import { isRecord, valueAt } from '../../../src/shared/json-block';
 import {
@@ -111,11 +111,15 @@ const block = (): string => {
   return [...(top.length ? [top.join('\n')] : []), ...tables, ...nested].join('\n\n');
 };
 
-/** Claude `Read(…)` denies as Codex globs: `~/x` stays literal (Codex expands it), `//x` is absolute, the rest is workspace-relative. */
+const claudeFolder = dirname(flag('claude-settings') ?? userSettingsPath());
+/**
+ * Claude `Read(…)` denies as Codex globs: `~/x` stays literal (Codex expands it), `//x` is absolute, `/x` starts from the
+ * folder of the settings, and the rest is workspace-relative.
+ */
 const denyGlobs = claudeList('deny')
   .map((pattern) => /^Read\((.+)\)$/.exec(pattern)?.[1] ?? '')
   .filter(Boolean)
-  .map((glob) => plainPath(glob.startsWith('//') ? glob.slice(1) : glob));
+  .map((glob) => plainPath(glob.startsWith('//') ? glob.slice(1) : glob.startsWith('/') ? join(claudeFolder, glob) : glob));
 /** Relative to wherever a session starts, which Codex has no way to say for every project. */
 const unplaced = denyGlobs.filter((glob) => glob.split('/')[0] === '..');
 const isAbsolute = (glob: string): boolean => glob.startsWith('/') || glob.startsWith('~/');

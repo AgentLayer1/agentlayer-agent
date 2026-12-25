@@ -130,7 +130,8 @@ const recommend = (inputs: UserConfigInputs): { wanted: RecommendedRules; heldBy
   const paths = outermost(work).flatMap((root) => [root, ...inputs.pathsUnder(root)]);
   // The home carries every deny it needs, and the user-level ones add to them. Its bare `**` rules cover its code folders
   // too, as Claude Code reads them; its other relative rules start from the home.
-  const blocked = (tools: string[], userBase?: string): { paths: string[]; held: string[] } => {
+  const userBase = dirname(userSettingsPath());
+  const blocked = (tools: string[]): { paths: string[]; held: string[] } => {
     const own = denyGlobs(homeDenies, { tools, base: home }).map((glob) =>
       glob.startsWith('**') || isAbsolute(glob) ? glob : join(home, glob)
     );
@@ -148,7 +149,7 @@ const recommend = (inputs: UserConfigInputs): { wanted: RecommendedRules; heldBy
     };
   };
   const reads = blocked(['Read']);
-  const edits = blocked(EDIT_TOOLS, dirname(userSettingsPath()));
+  const edits = blocked(EDIT_TOOLS);
   const domains = [
     ...stringsOf(valueAt(inputs.claudeUser, 'sandbox', 'network', 'allowedDomains')),
     ...stringsOf(valueAt(inputs.claudeHome, 'sandbox', 'network', 'allowedDomains'))

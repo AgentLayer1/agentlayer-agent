@@ -55,7 +55,11 @@ put(join(HOME, '.codex', 'config.toml'), 'model = "operator-model"\n\n[tui]\nthe
 put(USER_CLAUDE, { permissions: { deny: ['Read(**/.env)', 'Read(~/.ssh/id_*)'] } });
 put(USER_CODEX, 'default_permissions = "mine"\n\n[permissions.mine.filesystem]\n"**/.env" = "none"\n');
 
-const normalize = (text: string): string => text.replaceAll(SCRATCH, '<SCRATCH>').replaceAll(ROOT, '<ROOT>');
+const normalize = (text: string): string =>
+  text
+    .replaceAll(SCRATCH, '<SCRATCH>')
+    .replaceAll(ROOT, '<ROOT>')
+    .replace(/codex-\d{8}-\d{6}-\w{6}/g, 'codex-<STAMP>');
 const run = (...extra: string[]) => {
   const proc = spawnSync(
     process.execPath,

@@ -6,8 +6,8 @@
  * agent's data dir from a sibling's.
  *
  * `--write` writes all three, through `run_upgrade`'s `baseline`, since a sandboxed shell can't write `.claude/`; without
- * it, a dry run. A settings file of the home's that doesn't parse stops the run with nothing written. Idempotent. Prints
- * a single-line JSON report.
+ * it, a dry run. A settings file of the home's that doesn't parse stops the run with only the plugin recorded.
+ * Idempotent. Prints a single-line JSON report.
  *
  * Usage: home-baseline.ts --home <dir> [--claude-dir <dir>] [--write [--backup <folder of .state/updates/>]]
  */
@@ -19,6 +19,12 @@ import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, dataDirOf, pluginName, recordedPlugin } from '../../../src/shared/naming';
 import { writeFileAtomic } from '../../../src/shared/utils';
 import { applyBaseline, baselineGap, homeFiles, TRAFFIC_KILL } from './claude-baseline';
+
+// The operator reads this in their own terminal, so a failure is its one line and not a page of source.
+process.on('uncaughtException', (err) => {
+  process.stderr.write(`${err.message}\n`);
+  process.exit(1);
+});
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -72,15 +78,17 @@ const stampPlugin = (): Identity => {
   return { state: 'stamped' };
 };
 
-const identity = identityOf();
+const found = identityOf();
 // A home recorded for another plugin is never written: that would hand its data dir to this agent.
-const writes = write && identity.state !== 'mismatch';
+const writes = write && found.state !== 'mismatch';
+// First, and whatever the settings hold: without the record every tool refuses this home, the repairing ones included.
+const identity = writes && found.state === 'missing' ? stampPlugin() : found;
 
 const userPath = claudeDir && join(claudeDir, 'settings.json');
 const files = homeFiles(home, userPath);
 const gap = baselineGap(home, files);
-// Settings first: they are the write most likely to fail, and a failed run leaves the rest as it was.
-const applied = writes ? applyBaseline(home, files, gap, flag('backup')) : { written: [], backup: null };
+// Before the `.gitignore`: they are the write most likely to fail, and a failed run leaves that as it was.
+const applied = writes ? applyBaseline(home, files, gap, flag('backup')) : { written: [] };
 
 const { settings: userSettings, problem: userProblem } = readUserSettings(userPath);
 const deniesOf = (settings: unknown): string[] => stringsOf(valueAt(settings, 'permissions', 'deny'));
@@ -104,16 +112,23 @@ const overridesOf = (fill: unknown, user: unknown, path: string[] = []): Overrid
       : [{ key: [...path, key].join('.'), user: held, home: value }];
   });
 
+// One window for every model at user level, against the home's own per model: different keys for the same thing.
+const userWindow = userSettings.autoCompactWindow;
+const windowOverride: Override[] =
+  gap.fill.modelSettings !== undefined && userWindow !== undefined
+    ? [{ key: 'autoCompactWindow', user: userWindow, home: gap.fill.modelSettings }]
+    : [];
+
 console.log(
   JSON.stringify({
     gitignore: reconcileHomeGitignore(home, join(PLUGIN_SOURCE_ROOT, 'templates', '.gitignore'), writes),
-    identity: writes && identity.state === 'missing' ? stampPlugin() : identity,
+    identity,
     settings: {
       ...gap,
       ...applied,
       /** Denies the operator's user settings don't have: the ones that change what this home may do here. */
       newDenies: deniesOf(gap.fill).filter((entry) => !userDenies.has(entry)),
-      overrides: overridesOf(gap.fill, userSettings),
+      overrides: [...overridesOf(gap.fill, userSettings), ...windowOverride],
       /** Why the user settings couldn't be read, when they couldn't: nothing above was compared with them. */
       userProblem: userProblem ?? null,
       userTrafficKill: valueAt(userSettings, 'env', TRAFFIC_KILL) !== undefined

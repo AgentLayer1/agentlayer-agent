@@ -12,6 +12,7 @@ One concise summary:
 - any `manual:` notes still needing the operator's hand — **quoted verbatim** from the
   CHANGELOG or the generated report, never paraphrased: a note the operator cannot act on
   by copy-paste is a note that gets skipped
+- each `restore` line, from the baseline and from the Codex wiring, in a fenced block, word for word
 - the baseline reconcile, when it changed anything (stay silent when it didn't): the
   `.gitignore` lines added or rewritten, each value set, every `allow`, `ask` and `deny` entry
   backfilled, named one by one (a deny or a grant deleted on purpose stays out once it sits in another

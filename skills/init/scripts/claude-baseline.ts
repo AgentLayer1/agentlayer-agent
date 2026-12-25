@@ -3,11 +3,11 @@
  * and the one way to write that. Only the home's own two files decide: the user-level settings add to a home and never
  * stand in for part of it, so a home is as protected on a machine with none.
  */
-import { copyFileSync, existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { backupsOf, newBackup } from '../../../src/home/backups';
+import { backUp, withUndo, type Backup } from '../../../src/home/backups';
 import { mergeSettings, readMergedSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
 import { CLI_FILE, PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '../../../src/shared/naming';
@@ -49,7 +49,8 @@ interface Baseline extends Record<List, string[]> {
   sandboxAlways: Json;
 }
 
-const readBaseline = (): Baseline => {
+/** The settings every home gets, from init's playbook. */
+export const readBaseline = (): Baseline => {
   const playbook = readFileSync(
     join(PLUGIN_SOURCE_ROOT, 'skills', 'init', 'references', 'playbooks', 'settings.md'),
     'utf-8'
@@ -88,15 +89,19 @@ const absentFrom = (present: unknown, wanted: Json): Json =>
   );
 
 /**
- * The sandbox a home should have. One that switched its sandbox off keeps it off, and one that runs its own gets no host
- * back that it left out. Native Windows has no sandbox, and switching one on there would stop Claude Code starting.
+ * The sandbox a home should have. One that set `enabled`, either way, has decided the rest too, and native Windows has no
+ * sandbox. Only macOS gets `failIfUnavailable`: elsewhere the sandbox needs packages and sometimes a system profile, and
+ * without them that switch would stop Claude Code opening in the home, with no agent left to undo it.
  */
 const sandboxWanted = (enabled: unknown, { sandbox, sandboxAlways }: Baseline): Json => {
-  if (process.platform === 'win32' || enabled === false) {
+  if (process.platform === 'win32' || enabled !== undefined) {
     return sandboxAlways;
   }
-  const { network: _network, ...switches } = sandbox;
-  return mergeSettings(enabled === undefined ? sandbox : switches, sandboxAlways);
+  const { failIfUnavailable, ...switches } = sandbox;
+  return mergeSettings(
+    { ...switches, ...(process.platform === 'darwin' ? { failIfUnavailable } : {}) },
+    sandboxAlways
+  );
 };
 
 /** The plan-mode folder beside the home's reports; none when they live outside it, where Claude Code ignores the key. */
@@ -246,25 +251,14 @@ export const baselineGap = (home: string, files: Files): BaselineGap => {
   };
 };
 
-interface Applied {
+interface Applied extends Partial<Backup> {
   /** The settings files rewritten, relative to the home; none when it lacked nothing. */
   written: string[];
-  /** The folder holding both files as they were before the first write. */
-  backup: string | null;
 }
-
-/** The upgrade's own backup folder when it named one of this home's, wherever links lead, else the folder of them all. */
-const backupParent = (home: string, named: string | undefined): string => {
-  const folder = named && resolve(named);
-  return folder && existsSync(folder) && isInside(resolvedPath(folder), resolvedPath(backupsOf(home)))
-    ? folder
-    : backupsOf(home);
-};
 
 /**
  * Closes a home's gap in its two settings files, keeping every value and entry of the operator's. Both are backed up
- * first, in a folder of their own inside `into` when that is one of the home's backup folders, and a second run writes
- * nothing. It writes `.claude/`, which a sandboxed shell can't.
+ * first (see `backUp`), and a second run writes nothing. It writes `.claude/`, which a sandboxed shell can't.
  */
 export const applyBaseline = (home: string, files: Files, { fill, statusLine }: BaselineGap, into?: string): Applied => {
   const after = (file: SettingsFile): Json => ({
@@ -275,11 +269,12 @@ export const applyBaseline = (home: string, files: Files, { fill, statusLine }: 
     ({ name, settings }) => !isDeepStrictEqual(settings, files[name])
   );
   if (changed.length === 0) {
-    return { written: [], backup: null };
+    return { written: [] };
   }
   const pathOf = (name: string): string => join(home, '.claude', name);
-  const backup = newBackup(backupParent(home, into), 'baseline');
-  FILES.filter((name) => existsSync(pathOf(name))).forEach((name) => copyFileSync(pathOf(name), join(backup, name)));
-  changed.forEach(({ name, settings }) => writeFileAtomic(pathOf(name), `${JSON.stringify(settings, null, 2)}\n`));
-  return { written: changed.map(({ name }) => join('.claude', name)), backup };
+  const copies = backUp(home, 'baseline', FILES.map(pathOf), into);
+  withUndo(copies, () =>
+    changed.forEach(({ name, settings }) => writeFileAtomic(pathOf(name), `${JSON.stringify(settings, null, 2)}\n`))
+  );
+  return { written: changed.map(({ name }) => join('.claude', name)), ...copies };
 };

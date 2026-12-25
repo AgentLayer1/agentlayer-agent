@@ -28,12 +28,13 @@
  * argument rather than an env prefix, double-quoted, so the same line parses under sh
  * and under the PowerShell Codex uses on Windows.
  *
- * Usage: codex-setup.ts --home <dir> [--plugin-root <dir>] [--write] [--claude-user-settings <file>] [--codex-user-config <file>] [--models-cache <file>]
+ * Usage: codex-setup.ts --home <dir> [--plugin-root <dir>] [--write [--check] [--backup <dir>]] [--claude-user-settings <file>] [--codex-user-config <file>] [--models-cache <file>]
  *   Prints the merged hooks document. With --write it writes the files whose content
- *   differs and prints `{ hooks, mcp, rules, agents, entries, profile, notes }`, each file as
+ *   differs and prints `{ hooks, mcp, rules, agents, entries, profile, notes, backup, restore }`, the last two when it
+ *   changed one of the first three, each file as
  *   `{ path, changed }`, so the caller knows a hook re-trust is due.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { readMergedSettings, readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
@@ -46,11 +47,15 @@ import {
   codexDataDir,
   ownsCodexAgentFile
 } from '../../../src/hosts/adapters/codex/host';
+import { backUp, withUndo } from '../../../src/home/backups';
 import { workRootsOf } from '../../../src/home/work-roots';
 import { bunFlags, CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
 import { stringsOf, valueAt } from '../../../src/shared/json-block';
-import { claudeForm, resolvedGlob, resolvedPath } from '../../../src/shared/paths';
+import { claudeForm, fixedPrefix, isInside, resolvedPath } from '../../../src/shared/paths';
 import { readTextIfExists } from '../../../src/shared/text';
+import { writeFileAtomic } from '../../../src/shared/utils';
+import { readBaseline } from './claude-baseline';
+import { askCodex } from './codex-check';
 import { CODEX_EFFORT, CODEX_MODEL } from './codex-model';
 import { catalogModels, contextWindowKeys } from './codex-recommended';
 import {
@@ -283,8 +288,8 @@ const tableAt = (document: unknown, ...keys: string[]): Record<string, unknown> 
   return isRecord(found) ? found : {};
 };
 // Read blocks the operator set for the whole machine only add to the home's own. Codex applies one permission profile,
-// never the operator's beside the home's, so theirs are copied in on every run; a user-level file that doesn't parse
-// adds nothing and is named in the notes.
+// never the operator's beside the home's, so those that can't shut the agent out are copied in on every run; a
+// user-level file that doesn't parse adds nothing and is named in the notes.
 const userClaude = readUserSettings(claudeUserSettingsPath);
 const userCodex = ((): { config: TomlDocument; problem?: string } => {
   try {
@@ -318,42 +323,27 @@ const profileRules = (name: unknown, under: string[] = []): Record<string, unkno
 };
 const homeDenies = denyGlobs(settingList('deny'), { base: homeDir }).map(spelled);
 const userDenies = [
-  ...denyGlobs(stringsOf(valueAt(userClaude.settings, 'permissions', 'deny'))).map(spelled),
+  ...denyGlobs(stringsOf(valueAt(userClaude.settings, 'permissions', 'deny')), {
+    base: dirname(claudeUserSettingsPath)
+  }).map(spelled),
   ...Object.entries(profileRules(userCodex.config.default_permissions))
     .filter(([, access]) => access === 'deny' || access === 'none')
     .map(([glob]) => glob)
 ];
-const workFolders = [homeDir, ...workspaceRoots].map((root) => claudeForm(resolvedPath(root)));
-const workAndAbove = workFolders.flatMap((folder) =>
-  folder.split('/').map((_name, index, names) => names.slice(0, index + 1).join('/'))
-);
-const gitFolders = ['.git', ...workFolders.map((folder) => `${folder}/.git`)];
-/** Whether a block reaches git's own files in the home or a folder the agent works in, without which no commit works. */
-const stopsCommits = (glob: string): boolean => {
-  const names = glob.split('/');
-  // A name with no dot in it meets `.git` only by accident of a wildcard (`*`, `????`).
-  return names
-    .flatMap((name, index) => (name.includes('.') ? [new Bun.Glob(names.slice(0, index + 1).join('/'))] : []))
-    .some((folder) => gitFolders.some((path) => folder.match(path)));
-};
+const workFolders = [homeDir, ...workspaceRoots].map(resolvedPath);
 /**
- * Whether a block set for every project covers the whole home or a whole folder the agent works in. A folder above one
- * covers it only with a wildcard (`~/Agents/**`): Codex lets a narrower path reopen a plain one.
+ * Whether a block lies wholly apart from every folder the agent works in, judged by its path up to the first wildcard.
+ * Only such a one is carried over, so no reading Codex gives a path can shut the agent out of its own work.
  */
-const coversWork = (glob: string): boolean => {
-  const folder = glob.replace(/(?:(?:^|\/)\*{1,2})+$/, '');
-  if (!isAbsolute(glob)) {
-    return folder === '' || folder === '.';
-  }
-  return (folder === glob ? workFolders : workAndAbove).some((name) => name === folder || new Bun.Glob(folder).match(name));
+const apart = (glob: string): boolean => {
+  const fixed = resolvedPath(fixedPrefix(glob) || '/');
+  return isAbsolute(glob) && !workFolders.some((folder) => isInside(fixed, folder) || isInside(folder, fixed));
 };
-const stopsAgent = (glob: string): boolean => {
-  const target = isAbsolute(glob) ? claudeForm(resolvedGlob(glob)) : glob;
-  // A name of Codex's own (`:root`, `:tmpdir`) isn't a path the home's rules can hold.
-  return glob.startsWith(':') || coversWork(target) || stopsCommits(target);
-};
-const denies = [...new Set([...homeDenies, ...userDenies.filter((glob) => !stopsAgent(glob))])];
-const leftOut = [...new Set(userDenies)].filter((glob) => !denies.includes(glob));
+// Every home's own rules, which a home not upgraded yet may still hold only at user level.
+const baselineDenies = denyGlobs(readBaseline().deny).map(spelled);
+const denies = [
+  ...new Set([...homeDenies, ...userDenies.filter((glob) => apart(glob) || baselineDenies.includes(glob))])
+];
 const deniesWhere = (matches: (glob: string) => boolean): Record<string, string> =>
   Object.fromEntries(denies.filter(matches).map((glob) => [glob, 'deny']));
 /** The home's file rules, each path once: a deny replaces the `read` or `write` the home would have by default. */
@@ -371,6 +361,17 @@ const workspaceRules: Record<string, string> = {
   '**/.env.*': 'deny',
   ...deniesWhere((glob) => !isAbsolute(glob))
 };
+const held = (glob: string): boolean => fileRules[glob] === 'deny' || workspaceRules[glob] === 'deny';
+const leftOut = [...new Set(userDenies)].filter((glob) => !held(glob) && !held(`**/${glob}`));
+/** Whether a block left out stays within a work folder, or names something in one, so a home could hold it safely. */
+const withinWork = (glob: string): boolean => {
+  const fixed = resolvedPath(fixedPrefix(glob) || '/');
+  return isAbsolute(glob)
+    ? workFolders.every((folder) => !isInside(folder, fixed))
+    : !glob.startsWith(':') && /\w/.test(glob);
+};
+const holdable = leftOut.filter(withinWork);
+const tooWide = leftOut.filter((glob) => !withinWork(glob));
 const ruleLines = (rules: Record<string, string>): string[] =>
   Object.entries(rules).map(([glob, access]) => `${tomlString(glob)} = ${tomlString(access)}`);
 const existingConfig = readTextIfExists(configPath);
@@ -508,13 +509,11 @@ for (const owned of OWNED_TABLES) {
     );
   }
 }
-/** The home model's whole context window, when Codex's catalog lists one past its default; either key already set keeps both. */
 const homeModel = typeof existingTables.model === 'string' ? existingTables.model : CODEX_MODEL;
-const wholeWindow = contextWindowKeys(homeModel, catalogModels(modelsCachePath));
-const topLevelKeys = {
-  ...OWNED_KEYS,
-  ...(Object.keys(wholeWindow).some((key) => key in existingTables) ? {} : wholeWindow)
-};
+const windowKeys = contextWindowKeys(homeModel, catalogModels(modelsCachePath));
+/** The home model's whole context window, when Codex's catalog lists one past its default; either key already set keeps both. */
+const wholeWindow = Object.keys(windowKeys).some((key) => key in existingTables) ? {} : windowKeys;
+const topLevelKeys = { ...OWNED_KEYS, ...wholeWindow };
 const missingKeys = Object.entries(topLevelKeys).filter(([key]) => !(key in existingTables));
 // Top-level keys must precede the first table, or TOML files them under whatever table came last.
 const topKeys = missingKeys.map(([key, value]) => tomlScalar(key, value)).join('\n');
@@ -538,9 +537,12 @@ const operatorConfig = tableFills
   .toSorted((a, b) => b.headerAt - a.headerAt)
   .reduce((lines, { headerAt, missing }) => lines.toSpliced(headerAt + 1, 0, ...missing), otherLines)
   .join('\n');
-const newTables = tableFills
-  .filter(({ missing, headerAt, inline }) => missing.length > 0 && headerAt === -1 && !inline)
-  .map(({ table, missing }) => [`[${table}]`, ...missing].join('\n'));
+const fills = tableFills
+  .filter(({ missing, inline }) => missing.length > 0 && !inline)
+  .map(({ table, missing, headerAt }) => ({ headerAt, text: [`[${table}]`, ...missing].join('\n') }));
+const newTables = fills.filter(({ headerAt }) => headerAt === -1).map(({ text }) => text);
+/** Every line this script adds, without the operator's. */
+const ownText = [topKeys, ...fills.map(({ text }) => text), agentTables].filter(Boolean).join('\n\n');
 const configText = [topKeys, operatorConfig, ...newTables, agentTables].filter(Boolean).join('\n\n');
 const generatedTables = parseToml(configText, 'the generated config');
 if (valueAt(generatedTables, 'mcp_servers', pluginName, 'env', 'AGENT_HOME') !== homeDir) {
@@ -576,9 +578,21 @@ const notes = [
   ...[userClaude.problem, userCodex.problem].flatMap((problem) =>
     problem ? [`${problem}; the read blocks it sets for every project were not added to this home's`] : []
   ),
-  ...leftOut.map(
-    (glob) => `your user-level settings block ${glob === '.' ? 'the whole workspace' : glob}, which this home leaves out: it covers the whole home, a whole folder the agent works in or git's own files, or is a name only Codex gives meaning to`
-  ),
+  ...(holdable.length > 0
+    ? [
+        `your user-level settings also block paths where the agent works, which this home leaves out. To hold them here too, add these to permissions.deny in ${resolve(homeDir, '.claude', 'settings.json')}: ${holdable.map((glob) => `Read(${isAbsolute(glob) ? `/${claudeForm(glob)}` : glob})`).join(', ')}`
+      ]
+    : []),
+  ...(tooWide.length > 0
+    ? [
+        `your user-level settings also block ${tooWide.map((glob) => (glob === '.' ? 'the whole workspace' : glob)).join(', ')}, which this home leaves out: each can take in a whole folder the agent works in, and would shut it out`
+      ]
+    : []),
+  ...(wholeWindow.model_context_window !== undefined
+    ? [
+        `sessions here now use ${homeModel}'s whole context window (${wholeWindow.model_context_window} tokens), which can cost more; for a smaller one, set model_context_window and model_auto_compact_token_limit in ${configPath}`
+      ]
+    : []),
   ...(userSandboxKeys.length > 0
     ? [
         `${userConfigPath} sets ${userSandboxKeys.join(' and ')}; this home's profile overrides it for sessions started here, and Codex does not combine sandbox_mode with a profile`
@@ -663,11 +677,11 @@ const agentFiles = new Map(
 );
 
 // ── write ────────────────────────────────────────────────────────────────────
+const differs = (path: string, text: string): boolean => !existsSync(path) || readFileSync(path, 'utf-8') !== text;
 const writeIfChanged = (path: string, text: string): { path: string; changed: boolean } => {
-  const changed = !existsSync(path) || readFileSync(path, 'utf-8') !== text;
+  const changed = differs(path, text);
   if (changed) {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, text);
+    writeFileAtomic(path, text);
   }
   return { path, changed };
 };
@@ -675,10 +689,25 @@ const writeIfChanged = (path: string, text: string): { path: string; changed: bo
 if (!args.includes('--write')) {
   process.stdout.write(hooksText);
 } else {
+  const verdict = args.includes('--check') && differs(configPath, configText) ? askCodex(ownText, pluginName) : undefined;
+  if (verdict?.kind === 'refused') {
+    throw new Error(`Codex refuses the config made for this home, so nothing was written: ${verdict.said}`);
+  }
+  const checkNotes =
+    verdict?.kind === 'unchecked'
+      ? [
+          `Codex wasn't asked whether it accepts this config: ${verdict.why}. If a Codex session won't start in this home, the restore line puts the old files back`
+        ]
+      : [];
   // The server first: hooks that outlive a failed config write would point at nothing.
-  const mcp = writeIfChanged(configPath, configText);
-  const rules = writeIfChanged(rulesPath, rulesText);
-  const hooks = writeIfChanged(hooksPath, hooksText);
+  const wiring: [string, string][] = [
+    [configPath, configText],
+    [rulesPath, rulesText],
+    [hooksPath, hooksText]
+  ];
+  const changes = wiring.some(([path, text]) => differs(path, text));
+  const copies = changes ? backUp(homeDir, 'codex', wiring.map(([path]) => path), flag('backup')) : undefined;
+  const [mcp, rules, hooks] = withUndo(copies, () => wiring.map(([path, text]) => writeIfChanged(path, text)));
   // A name an operator's own agent already holds stays theirs.
   const taken = [...agentFiles.keys()].filter((path) => existsSync(path) && !ownsCodexAgentFile(path, pluginName));
   const agents = [...agentFiles]
@@ -707,6 +736,6 @@ if (!args.includes('--write')) {
     .flatMap((group) => group.hooks)
     .filter(isAgentEntry).length;
   process.stdout.write(
-    `${JSON.stringify({ hooks, mcp, rules, agents, entries, profile, notes: [...notes, ...agentNotes] })}\n`
+    `${JSON.stringify({ hooks, mcp, rules, agents, entries, profile, notes: [...notes, ...agentNotes, ...checkNotes], ...copies })}\n`
   );
 }

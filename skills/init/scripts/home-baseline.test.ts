@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { agentSlug, pluginName } from '../../../src/shared/naming';
@@ -239,14 +239,14 @@ describe('home-baseline settings', () => {
 
   test.skipIf(process.platform === 'win32')('fills the sandbox by what the home decided about it', () => {
     const undecided = settingsOf({ settings: { sandbox: { network: { allowedDomains: ['github.com'] } } } });
-    expect(undecided.fill.sandbox).toMatchObject({ enabled: true, failIfUnavailable: true });
+    expect(undecided.fill.sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false });
+    // Anywhere else a sandbox that isn't set up would keep Claude Code from opening in the home.
+    expect(undecided.fill.sandbox.failIfUnavailable).toBe(process.platform === 'darwin' ? true : undefined);
     expect(undecided.fill.sandbox.network.allowedDomains).toContain('registry.npmjs.org');
     expect(undecided.fill.sandbox.network.allowedDomains).not.toContain('github.com');
 
-    const own = { enabled: true, allowUnsandboxedCommands: true, network: { allowedDomains: ['acme.example'] } };
+    const own = { enabled: true, network: { allowedDomains: ['acme.example'] } };
     expect(settingsOf({ settings: { sandbox: own } }).fill.sandbox).toEqual({
-      failIfUnavailable: true,
-      autoAllowBashIfSandboxed: true,
       filesystem: { denyRead: ['.state/secrets'], allowWrite: ['~/.cache/uv'] },
       credentials: { files: [{ path: '.state/secrets', mode: 'deny' }] },
       network: { allowedDomains: ['pypi.org', 'files.pythonhosted.org'] }
@@ -374,8 +374,7 @@ describe('home-baseline --write', () => {
       retiredGrants: [],
       fill: {},
       statusLine: null,
-      written: [],
-      backup: null
+      written: []
     });
     expect([text(home), text(home, 'settings.local.json')]).toEqual(once);
     expect(backups(home)).toHaveLength(1);
@@ -383,7 +382,8 @@ describe('home-baseline --write', () => {
 
   test('a dry run writes neither file', () => {
     const home = scratchHome({ settings: LEANING });
-    expect(run(home).settings).toMatchObject({ written: [], backup: null });
+    expect(run(home).settings.written).toEqual([]);
+    expect(run(home).settings).not.toHaveProperty('backup');
     expect(read(home)).toEqual(LEANING);
     expect(existsSync(join(home, '.claude', 'settings.local.json'))).toBe(false);
   });
@@ -444,6 +444,43 @@ describe('home-baseline --write', () => {
     write(gated);
     expect(read(gated, 'settings.local.json').permissions.ask).toEqual([current]);
     expect(read(gated).permissions.allow).not.toContain(current);
+  });
+
+  test('one line puts both files back as they were, the one that was not there included', () => {
+    const home = scratchHome({ settings: LEANING });
+    const { restore } = write(home);
+    expect(existsSync(join(home, '.claude', 'settings.local.json'))).toBe(true);
+    expect(spawnSync('sh', ['-c', restore]).status).toBe(0);
+    expect(read(home)).toEqual(LEANING);
+    expect(existsSync(join(home, '.claude', 'settings.local.json'))).toBe(false);
+  });
+
+  test.skipIf(process.platform === 'win32')('a write that fails partway still says how to put the files back', () => {
+    const home = scratchHome({ settings: LEANING });
+    chmodSync(join(home, '.claude'), 0o555);
+    const proc = spawnSync(process.execPath, [SCRIPT, '--home', home, '--claude-dir', claudeDirWith(), '--write'], {
+      encoding: 'utf-8'
+    });
+    chmodSync(join(home, '.claude'), 0o755);
+    expect(proc.status).toBe(1);
+    expect(proc.stderr).toMatch(/To put them back: \( .*settings\.json/);
+  });
+
+  test("names a user-level window for every model, which the home's own windows outrank", () => {
+    const { overrides } = write(scratchHome(), { autoCompactWindow: 200_000 });
+    expect(overrides).toEqual([{ key: 'autoCompactWindow', user: 200_000, home: expect.any(Object) }]);
+  });
+
+  test("records a dropped plugin even when the settings can't be completed", () => {
+    const home = scratchHome({ settings: { sandbox: false } });
+    mkdirSync(join(home, '.state'));
+    writeFileSync(join(home, '.state', 'version.json'), '{"templateVersion":"1.0.0"}');
+    const proc = spawnSync(process.execPath, [SCRIPT, '--home', home, '--claude-dir', claudeDirWith(), '--write'], {
+      encoding: 'utf-8'
+    });
+    expect(proc.stderr.trim().split('\n'), 'one line, no source').toHaveLength(1);
+    expect(proc.status).toBe(1);
+    expect(JSON.parse(readFileSync(join(home, '.state', 'version.json'), 'utf-8')).plugin).toBe(PLUGIN_NAME);
   });
 
   test("names each single value the home now sets otherwise than the operator's user settings", () => {
