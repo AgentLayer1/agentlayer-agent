@@ -4,6 +4,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { agentSlug, pluginName } from '../../../src/shared/naming';
+import { reconcileHomeGitignore } from '../../../src/home/gitignore';
+import { baselineGap, homeFiles } from './claude-baseline';
 import { fencedJsonAfter } from './fenced-json';
 
 const PLUGIN_NAME = pluginName();
@@ -12,7 +14,8 @@ const AGENT_SLUG = agentSlug();
 const SCRIPT = resolve(import.meta.dir, 'home-baseline.ts');
 const HAIKU = 'ANTHROPIC_DEFAULT_HAIKU_MODEL';
 const TRAFFIC_KILL = 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC';
-const TEMPLATE = readFileSync(resolve(import.meta.dir, '..', '..', '..', 'templates', '.gitignore'), 'utf-8');
+const TEMPLATE_PATH = resolve(import.meta.dir, '..', '..', '..', 'templates', '.gitignore');
+const TEMPLATE = readFileSync(TEMPLATE_PATH, 'utf-8');
 const MISSING_GRANTS = [
   `Skill(${PLUGIN_NAME}:dashboard)`,
   `Skill(${PLUGIN_NAME}:attention)`,
@@ -47,15 +50,29 @@ const claudeDirWith = (settings: object = {}): string => {
   writeFileSync(join(dir, 'settings.json'), JSON.stringify(settings));
   return dir;
 };
-const run = (home: string, extra: string[] = [], reports?: string) => {
+const baseline = (home: string, extra: string[] = [], claudeDir = claudeDirWith(), reports?: string) => {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'AGENT_REPORTS'));
-  const claudeDir = extra.includes('--claude-dir') ? [] : ['--claude-dir', claudeDirWith()];
-  const proc = spawnSync(process.execPath, [SCRIPT, '--home', home, ...claudeDir, ...extra], {
+  return spawnSync(process.execPath, [SCRIPT, '--home', home, ...extra], {
     encoding: 'utf-8',
-    env: reports ? { ...env, AGENT_REPORTS: reports } : env
+    env: { ...env, CLAUDE_CONFIG_DIR: claudeDir, ...(reports ? { AGENT_REPORTS: reports } : {}) }
   });
+};
+/** The script's report, with what the home lacked before it ran. */
+const run = (home: string, extra: string[] = [], claudeDir?: string, reports?: string) => {
+  const saved = process.env.AGENT_REPORTS;
+  delete process.env.AGENT_REPORTS;
+  if (reports) {
+    process.env.AGENT_REPORTS = reports;
+  }
+  const gap: Record<string, any> = baselineGap(home, homeFiles(home));
+  const gitignore = reconcileHomeGitignore(home, TEMPLATE_PATH, false);
+  delete process.env.AGENT_REPORTS;
+  if (saved !== undefined) {
+    process.env.AGENT_REPORTS = saved;
+  }
+  const proc = baseline(home, extra, claudeDir, reports);
   expect(proc.stderr).toBe('');
-  return JSON.parse(proc.stdout);
+  return { ...gap, gitignore, ...JSON.parse(proc.stdout) };
 };
 const gitignoreOf = (home: string): string => readFileSync(join(home, '.gitignore'), 'utf-8');
 const ignored = (home: string, path: string): boolean =>
@@ -167,8 +184,8 @@ describe('home-baseline gitignore', () => {
 });
 
 describe('home-baseline settings', () => {
-  const settingsOf = (files: { settings?: object; local?: object } = {}, extra: string[] = []) =>
-    run(scratchHome(files), extra).settings;
+  const settingsOf = (files: { settings?: object; local?: object } = {}, claudeDir?: string) =>
+    run(scratchHome(files), [], claudeDir);
   const fresh = settingsOf();
   const freshLists = fresh.fill.permissions;
   const baselineAllowMinus = (drop: string[]): string[] =>
@@ -229,12 +246,12 @@ describe('home-baseline settings', () => {
 
   test('the user settings never stand in for the home: whatever they hold, the same gap is reported', () => {
     const everything = { ...fresh.fill, sandbox: { enabled: true }, idleCompaction: true };
-    const covered = settingsOf({}, ['--claude-dir', claudeDirWith(everything)]);
+    const covered = settingsOf({}, claudeDirWith(everything));
     expect(covered.fill).toEqual(fresh.fill);
-    expect(covered.newDenies).toEqual([]);
+    expect(covered.changes.find((line: string) => line.startsWith('Blocks'))).toContain('all in your own settings too');
     const broken = claudeDirWith();
     writeFileSync(join(broken, 'settings.json'), '{ not json');
-    expect(settingsOf({}, ['--claude-dir', broken]).fill).toEqual(fresh.fill);
+    expect(settingsOf({}, broken).fill).toEqual(fresh.fill);
   });
 
   test.skipIf(process.platform === 'win32')('fills the sandbox by what the home decided about it', () => {
@@ -260,9 +277,9 @@ describe('home-baseline settings', () => {
   test('plansDirectory follows the reports root inside the home, and is never set to a folder outside it', () => {
     expect(fresh.fill.plansDirectory).toBe('./reports/plans');
     const inside = scratchHome();
-    expect(run(inside, [], join(inside, 'out', 'reports')).settings.fill.plansDirectory).toBe('./out/reports/plans');
-    const outside = run(scratchHome(), [], join(tmpdir(), 'elsewhere', 'reports'));
-    expect(outside.settings.fill.plansDirectory).toBeUndefined();
+    expect(run(inside, [], undefined, join(inside, 'out', 'reports')).fill.plansDirectory).toBe('./out/reports/plans');
+    const outside = run(scratchHome(), [], undefined, join(tmpdir(), 'elsewhere', 'reports'));
+    expect(outside.fill.plansDirectory).toBeUndefined();
   });
 
   test("a value either home file sets is the operator's, whatever it is", () => {
@@ -317,12 +334,12 @@ describe('home-baseline settings', () => {
   test('names each settings file that still sets the retired traffic kill', () => {
     const kill = { env: { [TRAFFIC_KILL]: '0' } };
     expect(fresh.remove).toEqual([]);
-    expect(fresh.userTrafficKill).toBe(false);
+    expect(fresh.manual).toEqual([]);
     expect(settingsOf({ settings: kill, local: kill }).remove).toEqual([
       { file: 'settings.local.json', env: TRAFFIC_KILL },
       { file: 'settings.json', env: TRAFFIC_KILL }
     ]);
-    expect(settingsOf({}, ['--claude-dir', claudeDirWith(kill)]).userTrafficKill).toBe(true);
+    expect(settingsOf({}, claudeDirWith(kill)).manual).toEqual([expect.stringContaining('Delete that line')]);
   });
 });
 
@@ -330,7 +347,7 @@ describe('home-baseline --write', () => {
   const text = (home: string, name = 'settings.json'): string => readFileSync(join(home, '.claude', name), 'utf-8');
   const read = (home: string, name?: string) => JSON.parse(text(home, name));
   const write = (home: string, user: object = {}) =>
-    run(home, ['--write', '--claude-dir', claudeDirWith(user)]).settings;
+    run(home, ['--write'], claudeDirWith(user));
   const backups = (home: string): string[] =>
     existsSync(join(home, '.state', 'updates')) ? readdirSync(join(home, '.state', 'updates')) : [];
 
@@ -361,8 +378,14 @@ describe('home-baseline --write', () => {
     if (process.platform !== 'win32') {
       expect(after.sandbox).toMatchObject({ enabled: true, allowUnsandboxedCommands: false });
     }
-    expect(report.newDenies).toContain('Read(~/.gnupg/**)');
-    expect(report.newDenies).not.toContain('Read(~/.aws/**)');
+    const blockedFor = (deny: string[]): string =>
+      run(scratchHome(), [], claudeDirWith({ permissions: { deny } })).changes.find((line: string) =>
+        line.startsWith('Blocks')
+      );
+    const [spared, ...theirs]: string[] = run(scratchHome()).fill.permissions.deny;
+    expect(blockedFor(theirs)).toMatch(/^Blocks \d+ commands and paths \(new to you: /);
+    expect(blockedFor(theirs)).toContain(`new to you: ${spared}). To lift one`);
+    expect(blockedFor([])).toMatch(/^Blocks \d+ commands and paths\. To lift one/);
   });
 
   test('a second run lacks nothing, writes nothing and backs nothing up', () => {
@@ -374,6 +397,7 @@ describe('home-baseline --write', () => {
       retiredGrants: [],
       fill: {},
       statusLine: null,
+      changes: [],
       written: []
     });
     expect([text(home), text(home, 'settings.local.json')]).toEqual(once);
@@ -382,8 +406,8 @@ describe('home-baseline --write', () => {
 
   test('a dry run writes neither file', () => {
     const home = scratchHome({ settings: LEANING });
-    expect(run(home).settings.written).toEqual([]);
-    expect(run(home).settings).not.toHaveProperty('backup');
+    expect(run(home).written).toEqual([]);
+    expect(run(home)).not.toHaveProperty('restore');
     expect(read(home)).toEqual(LEANING);
     expect(existsSync(join(home, '.claude', 'settings.local.json'))).toBe(false);
   });
@@ -391,39 +415,12 @@ describe('home-baseline --write', () => {
   test('backs both files up as they were, and clears what older releases left in the local one', () => {
     const local = { env: { [TRAFFIC_KILL]: '1', [HAIKU]: 'claude-sonnet-4-6', AGENT_CODE_PATH: '/code' } };
     const home = scratchHome({ settings: LEANING, local });
-    const { backup } = write(home);
-    expect(JSON.parse(readFileSync(join(backup, 'settings.json'), 'utf-8'))).toEqual(LEANING);
-    expect(JSON.parse(readFileSync(join(backup, 'settings.local.json'), 'utf-8'))).toEqual(local);
+    write(home);
+    const [folder = ''] = backups(home);
+    const copyOf = (name: string) => JSON.parse(readFileSync(join(home, '.state', 'updates', folder, name), 'utf-8'));
+    expect(folder).toStartWith('baseline-');
+    expect([copyOf('settings.json'), copyOf('settings.local.json')]).toEqual([LEANING, local]);
     expect(read(home, 'settings.local.json').env).toEqual({ AGENT_CODE_PATH: '/code' });
-  });
-
-  test("an upgrade's own backup folder holds the copies, and one outside the home's updates is never used", () => {
-    const into = (home: string, folder: string) =>
-      run(home, ['--write', '--claude-dir', claudeDirWith({}), '--backup', folder]).settings.backup;
-    const home = scratchHome({ settings: LEANING, local: { model: 'opus' } });
-    const upgrade = join(home, '.state', 'updates', '1.6.2-to-1.7.0-20261223-120000');
-    mkdirSync(join(upgrade, '.claude'), { recursive: true });
-    writeFileSync(join(upgrade, '.claude', 'settings.json'), '{"before":"the upgrade"}');
-    const backup = into(home, upgrade);
-    expect(backup).toStartWith(join(upgrade, 'baseline-'));
-    expect(backups(home)).toEqual(['1.6.2-to-1.7.0-20261223-120000']);
-    expect(readFileSync(join(upgrade, '.claude', 'settings.json'), 'utf-8')).toBe('{"before":"the upgrade"}');
-    expect(JSON.parse(readFileSync(join(backup, 'settings.json'), 'utf-8'))).toEqual(LEANING);
-    expect(JSON.parse(readFileSync(join(backup, 'settings.local.json'), 'utf-8'))).toEqual({ model: 'opus' });
-
-    const refused = (folder: (home: string) => string): void => {
-      const other = scratchHome({ settings: LEANING });
-      expect(into(other, folder(other))).toStartWith(join(other, '.state', 'updates', 'baseline-'));
-    };
-    refused((other) => join(other, '.claude'));
-    refused((other) => join(other, '.state', 'updates'));
-    refused((other) => join(other, '.state', 'updates', 'missing'));
-    refused((other) => {
-      const link = join(other, '.state', 'updates', 'linked');
-      mkdirSync(join(other, '.state', 'updates'), { recursive: true });
-      symlinkSync(scratchHome(), link, 'junction');
-      return link;
-    });
   });
 
   test('renames a retired grant where it stands, in either file, so its successor counts as decided', () => {
@@ -446,6 +443,35 @@ describe('home-baseline --write', () => {
     expect(read(gated).permissions.allow).not.toContain(current);
   });
 
+  test('says in words what it did, and the same words beforehand in a dry run', () => {
+    const retired = `Skill(${PLUGIN_NAME}:tax)`;
+    const home = scratchHome({
+      settings: { ...LEANING, permissions: { deny: [retired] } },
+      local: { env: { [TRAFFIC_KILL]: '1' } },
+      gitignore: TEMPLATE
+    });
+    const before = run(home).changes;
+    expect(write(home).changes).toEqual(before);
+    const said = before.join('\n');
+    [
+      `Renames ${retired} to Skill(${PLUGIN_NAME}:finances) in permissions.deny of .claude/settings.json.`,
+      `Removes env.${TRAFFIC_KILL} from .claude/settings.local.json`,
+      'Points the status line in .claude/settings.local.json',
+      'effortLevel = "high"'
+    ].forEach((part) => expect(said).toContain(part));
+    if (process.platform !== 'win32') {
+      expect(said).toContain('sandbox.enabled = true');
+      expect(said).toMatch(/Lets sandboxed commands reach .*github\.com/);
+    }
+    expect(said).not.toContain('.gitignore');
+  });
+
+  test('says a value it moves on is set, never that it is gone', () => {
+    const said = run(scratchHome({ settings: LEANING })).changes.join('\n');
+    expect(said).toContain(`env.${HAIKU} = `);
+    expect(said).not.toContain('Removes');
+  });
+
   test('one line puts both files back as they were, the one that was not there included', () => {
     const home = scratchHome({ settings: LEANING });
     const { restore } = write(home);
@@ -458,26 +484,23 @@ describe('home-baseline --write', () => {
   test.skipIf(process.platform === 'win32')('a write that fails partway still says how to put the files back', () => {
     const home = scratchHome({ settings: LEANING });
     chmodSync(join(home, '.claude'), 0o555);
-    const proc = spawnSync(process.execPath, [SCRIPT, '--home', home, '--claude-dir', claudeDirWith(), '--write'], {
-      encoding: 'utf-8'
-    });
+    const proc = baseline(home, ['--write']);
     chmodSync(join(home, '.claude'), 0o755);
     expect(proc.status).toBe(1);
     expect(proc.stderr).toMatch(/To put them back: \( .*settings\.json/);
   });
 
   test("names a user-level window for every model, which the home's own windows outrank", () => {
-    const { overrides } = write(scratchHome(), { autoCompactWindow: 200_000 });
-    expect(overrides).toEqual([{ key: 'autoCompactWindow', user: 200_000, home: expect.any(Object) }]);
+    const over = write(scratchHome(), { autoCompactWindow: 200_000 }).changes.filter((line: string) => line.includes('over your own'));
+    expect(over).toHaveLength(2);
+    expect(over[0]).toMatch(/autoCompactWindow = 1000000 in this home, over your own 200000\. To keep yours/);
   });
 
   test("records a dropped plugin even when the settings can't be completed", () => {
     const home = scratchHome({ settings: { sandbox: false } });
     mkdirSync(join(home, '.state'));
     writeFileSync(join(home, '.state', 'version.json'), '{"templateVersion":"1.0.0"}');
-    const proc = spawnSync(process.execPath, [SCRIPT, '--home', home, '--claude-dir', claudeDirWith(), '--write'], {
-      encoding: 'utf-8'
-    });
+    const proc = baseline(home, ['--write']);
     expect(proc.stderr.trim().split('\n'), 'one line, no source').toHaveLength(1);
     expect(proc.status).toBe(1);
     expect(JSON.parse(readFileSync(join(home, '.state', 'version.json'), 'utf-8')).plugin).toBe(PLUGIN_NAME);
@@ -486,12 +509,14 @@ describe('home-baseline --write', () => {
   test("names each single value the home now sets otherwise than the operator's user settings", () => {
     const user = { cleanupPeriodDays: 7, idleCompaction: false, sandbox: { autoAllowBashIfSandboxed: false } };
     const home = scratchHome();
-    const windows = process.platform === 'win32';
-    expect(write(home, user).overrides).toEqual([
-      { key: 'cleanupPeriodDays', user: 7, home: 99999 },
-      ...(windows ? [] : [{ key: 'sandbox.autoAllowBashIfSandboxed', user: false, home: true }])
+    const over = (): string[] => write(home, user).changes.filter((line: string) => line.includes('over your own'));
+    expect(over()).toEqual([
+      expect.stringContaining('cleanupPeriodDays = 99999 in this home, over your own 7.'),
+      ...(process.platform === 'win32'
+        ? []
+        : [expect.stringContaining('sandbox.autoAllowBashIfSandboxed = true in this home, over your own false.')])
     ]);
-    expect(write(home, user).overrides).toEqual([]);
+    expect(over()).toEqual([]);
   });
 
   test("adds the agent's status line to the local file, re-points one of its own, and keeps the operator's", () => {
@@ -540,9 +565,7 @@ describe('home-baseline --write', () => {
     ['settings.local.json', { env: [] }, 'env']
   ])('a %s holding %j stops the run and is named, never written over', (file, held, key) => {
     const home = scratchHome(file === 'settings.json' ? { settings: held } : { local: held });
-    const proc = spawnSync(process.execPath, [SCRIPT, '--home', home, '--claude-dir', claudeDirWith(), '--write'], {
-      encoding: 'utf-8'
-    });
+    const proc = baseline(home, ['--write']);
     expect(proc.status).not.toBe(0);
     expect(proc.stderr).toContain(`.claude/${file}: "${key}" must be`);
     expect(read(home, file)).toEqual(held);
@@ -550,52 +573,50 @@ describe('home-baseline --write', () => {
     expect(backups(home)).toEqual([]);
   });
 
-  test("a link that makes two of the settings files one stops the run, the operator's own included", () => {
-    const claudeDir = claudeDirWith({ cleanupPeriodDays: 7 });
-    const refused = (link: string, target: (home: string) => string): void => {
-      const home = scratchHome({ settings: LEANING });
-      rmSync(join(home, '.claude', link), { force: true });
-      symlinkSync(target(home), join(home, '.claude', link));
-      const proc = spawnSync(process.execPath, [SCRIPT, '--home', home, '--claude-dir', claudeDir, '--write'], {
-        encoding: 'utf-8'
+  test("the settings every project reads are never written, whichever way a home leads there", () => {
+    const user = scratchHome({ settings: { cleanupPeriodDays: 7 } });
+    const shared = join(user, '.claude', 'settings.json');
+    const refused = (home: string): void => {
+      const proc = spawnSync(process.execPath, [SCRIPT, '--home', home, '--write'], {
+        encoding: 'utf-8',
+        env: { ...process.env, HOME: user, USERPROFILE: user, CLAUDE_CONFIG_DIR: undefined }
       });
-      expect(proc.status).not.toBe(0);
-      expect(proc.stderr).toContain('must be separate files');
+      expect(proc.status).toBe(1);
+      expect(proc.stderr).toContain('needs two settings files of its own');
     };
-    refused('settings.json', () => join(claudeDir, 'settings.json'));
-    refused('settings.local.json', (home) => join(home, '.claude', 'settings.json'));
-    const linkedFolder = scratchHome();
-    symlinkSync(claudeDir, join(linkedFolder, '.claude'), 'junction');
-    const proc = spawnSync(process.execPath, [SCRIPT, '--home', linkedFolder, '--claude-dir', claudeDir, '--write']);
-    expect(proc.status, 'the whole .claude folder linked to the operator’s').not.toBe(0);
-    expect(JSON.parse(readFileSync(join(claudeDir, 'settings.json'), 'utf-8'))).toEqual({ cleanupPeriodDays: 7 });
-  });
-
-  test("the operator's user folder is refused as a home, since its settings are every project's", () => {
-    const user = scratchHome({ settings: LEANING });
-    const proc = spawnSync(process.execPath, [SCRIPT, '--home', user, '--write'], {
-      encoding: 'utf-8',
-      env: { ...process.env, HOME: user, USERPROFILE: user }
-    });
-    expect(proc.status).not.toBe(0);
-    expect(proc.stderr).toContain('an agent needs a folder of its own');
-    expect(read(user)).toEqual(LEANING);
+    const linking = (path: string, target: string, type?: 'junction'): string => {
+      const home = scratchHome();
+      mkdirSync(join(home, path, '..'), { recursive: true });
+      symlinkSync(target, join(home, path), type);
+      return home;
+    };
+    refused(user);
+    refused(linking('.claude/settings.json', shared));
+    refused(linking('.claude', join(user, '.claude'), 'junction'));
+    const configured = claudeDirWith({ cleanupPeriodDays: 7 });
+    const theirs = baseline(linking('.claude/settings.json', join(configured, 'settings.json')), ['--write'], configured);
+    expect(theirs.stderr).toContain('needs two settings files of its own');
+    expect(JSON.parse(readFileSync(join(configured, 'settings.json'), 'utf-8'))).toEqual({ cleanupPeriodDays: 7 });
+    const own = scratchHome({ settings: LEANING });
+    symlinkSync(join(own, '.claude', 'settings.json'), join(own, '.claude', 'settings.local.json'));
+    refused(own);
+    expect(read(user)).toEqual({ cleanupPeriodDays: 7 });
   });
 
   test('a home that is its own CLAUDE_CONFIG_DIR is completed like any other', () => {
     const home = scratchHome({ settings: LEANING });
     const alias = join(scratchHome(), 'alias');
     symlinkSync(home, alias, 'junction');
-    expect(run(alias, ['--write', '--claude-dir', join(home, '.claude')]).settings.written).toHaveLength(2);
-    expect(run(home, ['--write', '--claude-dir', join(home, '.claude')]).settings.written).toEqual([]);
+    expect(run(alias, ['--write'], join(home, '.claude')).written).toHaveLength(2);
+    expect(run(home, ['--write'], join(home, '.claude')).written).toEqual([]);
   });
 
   test("user settings that don't parse are named, and the home is still completed", () => {
     const claudeDir = claudeDirWith();
     writeFileSync(join(claudeDir, 'settings.json'), '{ "model": ');
-    const { settings } = run(scratchHome(), ['--write', '--claude-dir', claudeDir]);
-    expect(settings.userProblem).toContain(join(claudeDir, 'settings.json'));
-    expect(settings.written).toHaveLength(2);
+    const report = run(scratchHome(), ['--write'], claudeDir);
+    expect(report.manual).toEqual([expect.stringContaining(join(claudeDir, 'settings.json'))]);
+    expect(report.written).toHaveLength(2);
   });
 
   test("each platform's own denies are read from its block, whichever one runs the tests", () => {
@@ -604,15 +625,6 @@ describe('home-baseline --write', () => {
     expect(tail('`macos`:')).toContain('Library/Keychains');
     expect(tail('`linux` / `wsl`:')).toContain('keyrings');
     expect(tail('`windows` (Git Bash')).toContain('Credentials');
-  });
-
-  test('nothing is written in a home another plugin recorded', () => {
-    const home = scratchHome({ settings: LEANING, gitignore: '.state/\n' });
-    mkdirSync(join(home, '.state'));
-    writeFileSync(join(home, '.state', 'version.json'), JSON.stringify({ plugin: 'agent-other' }));
-    expect(write(home).written).toEqual([]);
-    expect(read(home)).toEqual(LEANING);
-    expect(gitignoreOf(home)).toBe('.state/\n');
   });
 });
 
@@ -626,46 +638,39 @@ describe('home-baseline identity', () => {
   };
   const BASELINE = { templateVersion: '0.6.4', initializedAt: '2026-01-01', history: [] };
 
-  test('records this plugin first in a baseline that lacks it, keeping every other field', () => {
+  const records = (report: { changes: string[] }): boolean => report.changes.some((line) => line.startsWith('Records'));
+
+  test('records this plugin in a baseline that lacks it, keeping every other field, and says so', () => {
     const { home, file } = withBaseline(JSON.stringify(BASELINE));
-    expect(run(home, ['--write']).identity).toEqual({ state: 'stamped' });
-    expect(JSON.parse(readFileSync(file, 'utf-8'))).toEqual({ plugin: `${PLUGIN_NAME}`, ...BASELINE });
-    expect(Object.keys(JSON.parse(readFileSync(file, 'utf-8')))[0]).toBe('plugin');
-    expect(run(home, ['--write']).identity).toEqual({ state: 'current' });
+    expect(records(run(home))).toBe(true);
+    expect(readFileSync(file, 'utf-8'), 'a dry run writes nothing').toBe(JSON.stringify(BASELINE));
+    expect(records(run(home, ['--write']))).toBe(true);
+    expect(JSON.parse(readFileSync(file, 'utf-8'))).toEqual({ plugin: PLUGIN_NAME, ...BASELINE });
+    expect(records(run(home, ['--write']))).toBe(false);
   });
 
-  test('a dry run reports the missing record and writes nothing', () => {
-    const before = JSON.stringify(BASELINE);
-    const { home, file } = withBaseline(before);
-    expect(run(home).identity).toEqual({ state: 'missing' });
-    expect(readFileSync(file, 'utf-8')).toBe(before);
-  });
-
-  test('never rewrites a baseline recorded for another plugin', () => {
+  test("stops at another agent's home, with nothing written", () => {
     const before = JSON.stringify({ plugin: 'agent-other', ...BASELINE });
     const { home, file } = withBaseline(before);
-    expect(run(home, ['--write']).identity).toEqual({ state: 'mismatch', recorded: 'agent-other' });
+    const proc = baseline(home, ['--write']);
+    expect(proc.status).toBe(1);
+    expect(proc.stderr).toContain('records agent-other');
     expect(readFileSync(file, 'utf-8')).toBe(before);
+    expect(existsSync(join(home, '.claude'))).toBe(false);
   });
 
-  test('stamps an empty plugin record instead of reporting it as another plugin', () => {
-    const { home, file } = withBaseline(JSON.stringify({ ...BASELINE, plugin: '' }));
-    expect(run(home, ['--write']).identity).toEqual({ state: 'stamped' });
-    expect(JSON.parse(readFileSync(file, 'utf-8')).plugin).toBe(`${PLUGIN_NAME}`);
+  test.each(['', 7])('replaces a plugin recorded as %j', (plugin) => {
+    const { home, file } = withBaseline(JSON.stringify({ ...BASELINE, plugin }));
+    run(home, ['--write']);
+    expect(JSON.parse(readFileSync(file, 'utf-8')).plugin).toBe(PLUGIN_NAME);
   });
 
-  test('replaces a non-string plugin value', () => {
-    const { home, file } = withBaseline(JSON.stringify({ ...BASELINE, plugin: 7 }));
-    expect(run(home, ['--write']).identity).toEqual({ state: 'stamped' });
-    expect(JSON.parse(readFileSync(file, 'utf-8')).plugin).toBe(`${PLUGIN_NAME}`);
-  });
-
-  test('leaves an unreadable baseline alone and creates none where there is none', () => {
+  test('leaves an unreadable baseline alone and names it, and creates none where there is none', () => {
     const { home, file } = withBaseline('not json');
-    expect(run(home, ['--write']).identity).toEqual({ state: 'unreadable' });
+    expect(run(home, ['--write']).manual).toEqual([expect.stringContaining("doesn't parse")]);
     expect(readFileSync(file, 'utf-8')).toBe('not json');
     const bare = scratchHome();
-    expect(run(bare, ['--write']).identity).toEqual({ state: 'no-baseline' });
+    expect(run(bare, ['--write']).manual).toEqual([]);
     expect(existsSync(join(bare, '.state', 'version.json'))).toBe(false);
   });
 });

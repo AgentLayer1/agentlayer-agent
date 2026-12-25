@@ -12,12 +12,10 @@ One concise summary:
 - any `manual:` notes still needing the operator's hand — **quoted verbatim** from the
   CHANGELOG or the generated report, never paraphrased: a note the operator cannot act on
   by copy-paste is a note that gets skipped
-- each `restore` line, from the baseline and from the Codex wiring, in a fenced block, word for word
-- the baseline reconcile, when it changed anything (stay silent when it didn't): the
-  `.gitignore` lines added or rewritten, each value set, every `allow`, `ask` and `deny` entry
-  backfilled, named one by one (a deny or a grant deleted on purpose stays out once it sits in another
-  list, an ask only in `deny`), each `retiredGrants` entry with its file, its list and what replaced it (a renamed deny can block more than the old one), every `overrides` value with the way back, every sandbox host and write folder added, the sandbox if it was switched on, the `userProblem` when there is one, a status line added or re-pointed (it shows on relaunch), and the traffic kill removed from which file, with
-  `/design` and Remote Control back from the next session
+- the baseline's `changes` and `manual`, and the Codex wiring's `notes`, each line as printed; stay silent when
+  there are none
+- each `restore` line, from the baseline and from the Codex wiring, in a fenced block, with one sentence: run
+  it in your own terminal if this home won't open, before changing anything else in it
 - **Codex hooks re-trust, whenever the regeneration reported `changed: true`:** "Run
   `/hooks` in your next Codex session from this home and trust every agent entry (the report's `entries`);
   until then Codex starts without the agent's context and captures nothing." Verbatim, every time.

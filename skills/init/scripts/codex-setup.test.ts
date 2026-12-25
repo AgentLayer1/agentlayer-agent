@@ -459,21 +459,12 @@ describe('codex-setup mcp registration', () => {
       '**/.state/secrets/**',
       '.git'
     ]);
-    const [holdable = '', tooWide = ''] = notes;
-    expect(notes).toHaveLength(2);
-    [`${home}/**`, `${alias}/**`, `${dirname(code)}/**`, '**,', '/**/Ada/**', ':root', 'the whole workspace'].forEach((glob) =>
-      expect(tooWide).toContain(glob)
+    expect(notes).toHaveLength(1);
+    [...absolute, '**', 'private/x', '/**/Ada/**', ':root', 'the whole workspace'].forEach((glob) =>
+      expect(notes[0]).toContain(glob)
     );
-    expect(tooWide).toContain('would shut it out');
-    // Each is printed as the rule to paste, and pasted as printed it holds and isn't named again.
-    const offered = holdable.match(/Read\([^)]+\)/g) ?? [];
-    expect(offered).toEqual(['Read(private/x)', `Read(/${home}/.claude)`]);
-    const again = wiredWith(
-      { claude: JSON.stringify({ permissions: { deny: ['Read(./private/x)', `Read(/${home}/.claude)`] } }) },
-      homeDenying(...offered)
-    );
-    expect(again.notes).toEqual([]);
-    expect(again.profile.filesystem[':workspace_roots']['private/x']).toBe('deny');
+    expect(notes[0]).toStartWith('Codex sessions here do not block');
+    expect(notes[0], 'held by the home itself').not.toContain('.git/index');
   });
 
   test("holds the home's own block on .git, which is that home's choice, and doesn't say it left it out", () => {
@@ -499,11 +490,19 @@ describe('codex-setup mcp registration', () => {
     expect(Object.keys(files).filter((glob) => glob.endsWith('/shared/x'))).toHaveLength(1);
   });
 
+  test("never writes the operator's own Codex config, as a home at the user folder would", () => {
+    const home = scratch();
+    const own = seed(home, 'config.toml', 'model = "mine"\n');
+    const { code, stderr } = run('--home', home, '--plugin-root', PLUGIN, '--write', '--codex-user-config', own);
+    expect(code).not.toBe(0);
+    expect(stderr).toContain('is your own Codex config');
+    expect(readFileSync(own, 'utf-8')).toBe('model = "mine"\n');
+  });
+
   test('copies the files it replaces, with one line that puts them back, a file that was not there included', () => {
     const home = scratch();
     seed(home, 'config.toml', 'model = "mine"\n');
     const { json } = run('--home', home, '--plugin-root', PLUGIN, '--write');
-    expect(readFileSync(join(json.backup, 'config.toml'), 'utf-8')).toBe('model = "mine"\n');
     expect(spawnSync('sh', ['-c', json.restore]).status).toBe(0);
     expect(readFileSync(json.mcp.path, 'utf-8')).toBe('model = "mine"\n');
     expect([json.hooks.path, json.rules.path].some(existsSync)).toBe(false);
@@ -514,7 +513,7 @@ describe('codex-setup mcp registration', () => {
     expect([first.mcp.path, first.hooks.path, first.rules.path].some(existsSync)).toBe(false);
   });
 
-  test.skipIf(process.platform === 'win32')('--check writes nothing when Codex refuses the config, and says why', () => {
+  test.skipIf(process.platform === 'win32')('writes nothing when Codex refuses the config, and says why', () => {
     const bin = scratch();
     // Refuses only a folder that holds a config, as Codex does over a path it can't read.
     const stand = (body: string): void => {
@@ -522,7 +521,7 @@ describe('codex-setup mcp registration', () => {
       chmodSync(join(bin, 'codex'), 0o755);
     };
     const checked = (home: string) =>
-      spawnSync(process.execPath, [SCRIPT, '--home', home, '--plugin-root', PLUGIN, '--write', '--check'], {
+      spawnSync(process.execPath, [SCRIPT, '--home', home, '--plugin-root', PLUGIN, '--write'], {
         encoding: 'utf-8',
         env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }
       });

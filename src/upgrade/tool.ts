@@ -146,12 +146,13 @@ const runScript = async (
   const stderr = proc.stderr.slice(-OUTPUT_TAIL);
   const exitCode = proc.exitCode ?? -1;
   const ok = exitCode === 0 && !proc.stopped;
+  const report = parseReport(stdout);
   return {
     ok,
     found: true,
     exitCode,
-    report: parseReport(stdout),
-    stdout: stdout.slice(-OUTPUT_TAIL),
+    // The report is the output; the text is for a script that printed none.
+    ...(report === undefined ? { stdout: stdout.slice(-OUTPUT_TAIL) } : { report }),
     stderr,
     message: ok
       ? `${label} completed.`
@@ -196,7 +197,7 @@ export const tools: ToolDef[] = [
         .record(z.string(), z.unknown())
         .optional()
         .describe(
-          "Choices the operator made for this migration, read by the script from AGENT_UPGRADE_OPTIONS (JSON). Only pass what the upgrade skill's step for that version names. With baseline, `backup`: the folder this upgrade's backups went to, so its copies join them."
+          "Choices the operator made for this migration, read by the script from AGENT_UPGRADE_OPTIONS (JSON). Only pass what the upgrade skill's step for that version names."
         )
     },
     handler: async ({ version, install, baseline, pluginRoot, options }): Promise<RunResult | InstallResult> => {
@@ -210,14 +211,7 @@ export const tools: ToolDef[] = [
         return refusal;
       }
       if (baseline) {
-        const backup = options?.backup;
-        return runScript('The baseline', [
-          BASELINE_SCRIPT,
-          '--home',
-          FOLDERS.HOME,
-          '--write',
-          ...(typeof backup === 'string' ? ['--backup', backup] : [])
-        ]);
+        return runScript('The baseline', [BASELINE_SCRIPT, '--home', FOLDERS.HOME, '--write']);
       }
       if (install) {
         const root = pluginRoot === undefined ? null : installRoot(pluginRoot, FOLDERS.ROOT);

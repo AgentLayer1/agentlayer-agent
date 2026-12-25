@@ -144,10 +144,9 @@ with an `### Upgrade` block (format documented at the top of the CHANGELOG).
   and the setup line in `hosts status` sends the operator here for the note; switching marketplaces
   or checkouts at the same version leaves the footer pinned to the old path, and the SessionStart
   banner sends the operator here for exactly that), so they must not hide behind the release range.
-  This path never reaches Step 6, so print here, as Step 6 words them: the baseline reconcile with
-  `settings.backup` and the `restore` lines when a call changed anything, its `manual:` notes
-  (`userProblem`, `userTrafficKill`), the Codex wiring's `notes`, the re-trust line, any owed
-  install lines, and the Antigravity note's `manual:` line. Then stop.
+  This path never reaches Step 6, so show here what Step 6 would: the baseline's `changes`, `manual` and
+  `restore`, the Codex wiring's `notes` and `restore`, the re-trust line, any owed install lines, and the
+  Antigravity note's `manual:` line. Then stop.
 - **`BASELINE` present and `BASELINE` newer than `INSTALLED`** (downgrade / stale code) →
   refresh the plugin per **Refreshing a cache install** below, then have the user
   restart and re-run this. Stop.

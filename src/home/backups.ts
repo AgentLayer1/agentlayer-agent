@@ -1,7 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import { dataDirOf } from '@/shared/naming';
-import { isInside, resolvedPath } from '@/shared/paths';
 import { shellQuoted } from '@/shared/shell-quote';
 
 /** Where a home keeps every file the plugin copied before changing it, whichever folder the file came from. */
@@ -14,38 +13,29 @@ export const newBackup = (parent: string, name: string, now: Date = new Date()):
   return mkdtempSync(join(parent, `${name}-${stamp}-`));
 };
 
-export interface Backup {
-  backup: string;
-  /** One line for the operator's own terminal that puts every file back, for when no agent can start to do it. */
-  restore: string;
-}
-
-/** Runs a write its copies were just made for; one that fails partway says how to undo it, since no report will. */
-export const withUndo = <T>(copies: Backup | undefined, write: () => T): T => {
-  try {
-    return write();
-  } catch (err) {
-    const why = err instanceof Error ? err.message : String(err);
-    throw new Error(copies ? `${why}\nSome files may have changed. To put them back: ${copies.restore}` : why);
-  }
-};
-
 /**
- * Copies a home's files as they stand into a new folder: inside `into`, an upgrade's own backup folder, when that is one
- * of this home's wherever links lead, else beside the others. A file that isn't there yet is removed by `restore`.
+ * Copies a home's files as they stand into a new folder of its backups. Returns one line for the operator's own terminal
+ * that puts every one back, for when no agent can start to do it; a file that isn't there yet is removed again.
  */
-export const backUp = (home: string, name: string, files: string[], into?: string): Backup => {
-  const all = backupsOf(home);
-  const folder = into && resolve(into);
-  const joins = folder && existsSync(folder) && isInside(resolvedPath(folder), resolvedPath(all));
-  const backup = newBackup(joins ? folder : all, name);
+export const backUp = (home: string, name: string, files: string[]): string => {
+  const folder = newBackup(backupsOf(home), name);
   const steps = files.map((file) => {
     if (!existsSync(file)) {
       return `rm -f ${shellQuoted(file)}`;
     }
-    const copy = join(backup, basename(file));
+    const copy = join(folder, basename(file));
     copyFileSync(file, copy);
     return `cp -f ${shellQuoted(copy)} ${shellQuoted(file)}`;
   });
-  return { backup, restore: `( ${steps.join(' && ')} )` };
+  return `( ${steps.join(' && ')} )`;
+};
+
+/** Runs a write after `backUp`; one that fails partway says how to undo it, since no report will. */
+export const withUndo = <T>(restore: string | undefined, write: () => T): T => {
+  try {
+    return write();
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    throw new Error(restore ? `${why}\nSome files may have changed. To put them back: ${restore}` : why);
+  }
 };

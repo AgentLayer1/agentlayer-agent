@@ -1,24 +1,25 @@
 #!/usr/bin/env bun
 /**
- * The part of a home that no template merge reaches, reconciled by init and on every upgrade: its `.gitignore`
- * (against `templates/.gitignore`), its Claude settings (`claude-baseline.ts`: the baseline, the status line, and what
- * older releases left behind), and the plugin recorded in the data dir's `version.json`, which is how a home tells this
- * agent's data dir from a sibling's.
+ * The part of a home that no template merge reaches, reconciled by init and on every upgrade: its Claude settings
+ * (`claude-baseline.ts`), its `.gitignore`, and the plugin recorded in the data dir's `version.json`, which is how a home
+ * tells this agent's data dir from a sibling's.
  *
- * `--write` writes all three, through `run_upgrade`'s `baseline`, since a sandboxed shell can't write `.claude/`; without
- * it, a dry run. A settings file of the home's that doesn't parse stops the run with only the plugin recorded.
- * Idempotent. Prints a single-line JSON report.
+ * `--write` writes them, through `run_upgrade`'s `baseline`, since a sandboxed shell can't write `.claude/`; without it, a
+ * dry run. Idempotent, and a home settings file that doesn't parse stops it. Prints one line of JSON: `changes`, what it
+ * did or would do, and `manual`, what only the operator can fix, both as lines to show them; `written`; and after a write
+ * `restore`.
  *
- * Usage: home-baseline.ts --home <dir> [--claude-dir <dir>] [--write [--backup <folder of .state/updates/>]]
+ * Usage: home-baseline.ts --home <dir> [--write]
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { reconcileHomeGitignore } from '../../../src/home/gitignore';
-import { readUserSettings } from '../../../src/home/settings-scope';
-import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
+import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
+import { isRecord } from '../../../src/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, dataDirOf, pluginName, recordedPlugin } from '../../../src/shared/naming';
 import { writeFileAtomic } from '../../../src/shared/utils';
-import { applyBaseline, baselineGap, homeFiles, TRAFFIC_KILL } from './claude-baseline';
+import { describeChanges, describeManual } from './baseline-changes';
+import { applyBaseline, baselineGap, homeFiles } from './claude-baseline';
 
 // The operator reads this in their own terminal, so a failure is its one line and not a page of source.
 process.on('uncaughtException', (err) => {
@@ -37,15 +38,13 @@ if (!homeFlag) {
   process.exit(2);
 }
 const home = resolve(homeFlag);
-const claudeDir = flag('claude-dir');
-const PLUGIN = pluginName();
 const write = args.includes('--write');
 
-type Identity =
-  | { state: 'current' | 'missing' | 'stamped' | 'no-baseline' | 'unreadable' }
-  | { state: 'mismatch'; recorded: string };
-
 const versionFile = join(dataDirOf(home), 'version.json');
+const owner = recordedPlugin(dataDirOf(home));
+if (owner !== undefined && owner !== pluginName()) {
+  throw new Error(`${home} is another agent's home: its ${versionFile} records ${owner}. Nothing was written.`);
+}
 
 /** The home's `version.json` as an object; undefined when it isn't one. */
 const versionRecord = (): Record<string, unknown> | undefined => {
@@ -56,82 +55,33 @@ const versionRecord = (): Record<string, unknown> | undefined => {
     return undefined;
   }
 };
-
-const identityOf = (): Identity => {
-  if (!existsSync(versionFile)) {
-    return { state: 'no-baseline' };
-  }
-  if (!versionRecord()) {
-    return { state: 'unreadable' };
-  }
-  const recorded = recordedPlugin(dataDirOf(home));
-  if (recorded === undefined) {
-    return { state: 'missing' };
-  }
-  return recorded === PLUGIN ? { state: 'current' } : { state: 'mismatch', recorded };
-};
-
-// Init and upgrade run this in a home they checked, so an unrecorded `.state` is this agent's with its record dropped.
-const stampPlugin = (): Identity => {
-  const { plugin: _dropped, ...rest } = versionRecord() ?? {};
-  writeFileAtomic(versionFile, `${JSON.stringify({ plugin: PLUGIN, ...rest }, null, 2)}\n`);
-  return { state: 'stamped' };
-};
-
-const found = identityOf();
-// A home recorded for another plugin is never written: that would hand its data dir to this agent.
-const writes = write && found.state !== 'mismatch';
-// First, and whatever the settings hold: without the record every tool refuses this home, the repairing ones included.
-const identity = writes && found.state === 'missing' ? stampPlugin() : found;
-
-const userPath = claudeDir && join(claudeDir, 'settings.json');
-const files = homeFiles(home, userPath);
-const gap = baselineGap(home, files);
-// Before the `.gitignore`: they are the write most likely to fail, and a failed run leaves that as it was.
-const applied = writes ? applyBaseline(home, files, gap, flag('backup')) : { written: [] };
-
-const { settings: userSettings, problem: userProblem } = readUserSettings(userPath);
-const deniesOf = (settings: unknown): string[] => stringsOf(valueAt(settings, 'permissions', 'deny'));
-const userDenies = new Set(deniesOf(userSettings));
-
-interface Override {
-  key: string;
-  user: unknown;
-  home: unknown;
+const record = versionRecord();
+// Init and upgrade run this in a home they checked, so a record with no plugin is this agent's. Written first, whatever
+// the settings hold: without it every tool refuses this home, the repairing ones included.
+const unrecorded = record !== undefined && owner === undefined;
+if (write && unrecorded) {
+  writeFileAtomic(versionFile, `${JSON.stringify({ ...record, plugin: pluginName() }, null, 2)}\n`);
 }
 
-/** The single values the home now sets that the operator's user settings set otherwise; the home's win in it. */
-const overridesOf = (fill: unknown, user: unknown, path: string[] = []): Override[] =>
-  Object.entries(isRecord(fill) ? fill : {}).flatMap(([key, value]) => {
-    const held = valueAt(user, key);
-    if (isRecord(value)) {
-      return overridesOf(value, held, [...path, key]);
-    }
-    return Array.isArray(value) || held === undefined || held === value
-      ? []
-      : [{ key: [...path, key].join('.'), user: held, home: value }];
-  });
+const files = homeFiles(home);
+const gap = baselineGap(home, files);
+// Before the `.gitignore`: they are the write most likely to fail, and a failed run leaves that as it was.
+const applied = write ? applyBaseline(home, files, gap) : { written: [] };
+const gitignore = reconcileHomeGitignore(home, join(PLUGIN_SOURCE_ROOT, 'templates', '.gitignore'), write);
 
-// One window for every model at user level, against the home's own per model: different keys for the same thing.
-const userWindow = userSettings.autoCompactWindow;
-const windowOverride: Override[] =
-  gap.fill.modelSettings !== undefined && userWindow !== undefined
-    ? [{ key: 'autoCompactWindow', user: userWindow, home: gap.fill.modelSettings }]
-    : [];
-
+const { settings: user, problem } = readUserSettings();
 console.log(
   JSON.stringify({
-    gitignore: reconcileHomeGitignore(home, join(PLUGIN_SOURCE_ROOT, 'templates', '.gitignore'), writes),
-    identity,
-    settings: {
-      ...gap,
-      ...applied,
-      /** Denies the operator's user settings don't have: the ones that change what this home may do here. */
-      newDenies: deniesOf(gap.fill).filter((entry) => !userDenies.has(entry)),
-      overrides: [...overridesOf(gap.fill, userSettings), ...windowOverride],
-      /** Why the user settings couldn't be read, when they couldn't: nothing above was compared with them. */
-      userProblem: userProblem ?? null,
-      userTrafficKill: valueAt(userSettings, 'env', TRAFFIC_KILL) !== undefined
-    }
+    changes: [
+      ...(unrecorded ? [`Records ${pluginName()} as this home's plugin in ${versionFile}.`] : []),
+      ...describeChanges(gap, user, gitignore)
+    ],
+    manual: [
+      ...(existsSync(versionFile) && record === undefined
+        ? [`${versionFile} doesn't parse. Restore it from this home's history.`]
+        : []),
+      ...describeManual(userSettingsPath(), user, problem)
+    ],
+    ...applied
   })
 );

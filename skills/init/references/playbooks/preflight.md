@@ -6,7 +6,9 @@ The agent's home is **the current working directory** — whatever directory the
 
 ```bash
 HOME_DIR="${AGENT_HOME:-$PWD}"
-if [ -f "$HOME_DIR/SOUL.md" ]; then
+if [ "$HOME_DIR" -ef "$HOME" ]; then
+  echo "CWD_IS_THE_USER_FOLDER"
+elif [ -f "$HOME_DIR/SOUL.md" ]; then
   echo "ALREADY_INITIALIZED at $HOME_DIR"
 elif git -C "$HOME_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo "CWD_IS_A_REPO at $HOME_DIR"
@@ -25,6 +27,7 @@ any project the plugin is installed into, and init appends to it when it does.)
 
 Act on the probes before anything else:
 
+- **`CWD_IS_THE_USER_FOLDER`** — an agent here would share its settings with every project on the machine, since `~/.claude` would be its own. Say so, print the same `mkdir -p … && cd … && claude` line as below, and **STOP**; there is no "here anyway".
 - **`CWD_IS_A_REPO`** — cwd is inside a git work tree that isn't an agent home: almost certainly a code repo, and scaffolding a brain into a repo pollutes it (SOUL.md, knowledge/, `.state/` all land in the working tree). `AskUserQuestion`:
 
   > **This looks like a code repo, not a home for the agent's brain.** You launched `claude` in `<HOME_DIR>`, which is a git repository without an agent scaffold. Where should the home live?

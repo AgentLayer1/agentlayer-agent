@@ -128,7 +128,7 @@ const statusLineMessage = (choice: StatusLineChoice | undefined): string =>
       ? ` Codex doesn't show the agent's status line yet: ${choice.detail}. The next upgrade tries again, or pick AgentLayer in \`/statusline\` once that is fixed.`
       : '';
 
-const runCodexSetup = async (backup?: string): Promise<SetupResult> => {
+const runCodexSetup = async (): Promise<SetupResult> => {
   const script = resolve(FOLDERS.ROOT, 'skills', 'init', 'scripts', 'codex-setup.ts');
   const proc = await runGroup(
     [
@@ -139,9 +139,7 @@ const runCodexSetup = async (backup?: string): Promise<SetupResult> => {
       FOLDERS.HOME,
       '--plugin-root',
       FOLDERS.ROOT,
-      '--write',
-      '--check',
-      ...(backup === undefined ? [] : ['--backup', backup])
+      '--write'
     ],
     {
       cwd: FOLDERS.HOME,
@@ -167,14 +165,14 @@ const runCodexSetup = async (backup?: string): Promise<SetupResult> => {
       exitCode === 0
         ? `Codex wiring written.${typeof restore === 'string' ? ` Give the operator this line for their own terminal (Git Bash on Windows), which puts the old files back: ${restore}` : ''}`
         : proc.stopped
-          ? `Codex wiring timed out after ${SCRIPT_TIMEOUT_MS / 1_000} s and may be half-written; run codex_setup again, or put the files back from the newest codex-… folder in .state/updates (inside the upgrade's own, during one).`
+          ? `Codex wiring timed out after ${SCRIPT_TIMEOUT_MS / 1_000} s and may be half-written; run codex_setup again, or put the files back from the newest codex-… folder in .state/updates.`
           : `Codex wiring failed (exit ${exitCode}); stderr says why, and how to put the files back if any had changed.`
   };
 };
 
 /** The wiring, then, when asked, Codex's copy of the plugin brought current, which can take minutes. */
-const setupAndRefresh = async (refreshPluginCopy: boolean, backup?: string): Promise<SetupResult> => {
-  const setup = await runCodexSetup(backup);
+const setupAndRefresh = async (refreshPluginCopy: boolean): Promise<SetupResult> => {
+  const setup = await runCodexSetup();
   if (!setup.ok || !refreshPluginCopy) {
     return setup;
   }
@@ -249,21 +247,16 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'codex_setup',
     description:
-      "Generate or regenerate this home's Codex wiring (.codex/hooks.json, the MCP registration and permission profile in .codex/config.toml, .codex/rules/agentlayer.rules, and the plugin's agents in .codex/agents/) from the plugin checkout, the home's Claude settings, and the pack servers in its .mcp.json (the Xcode pack's xcode). Runs outside the Bash sandbox, which is what lets it write .codex/ from a Codex session. Codex itself is asked to accept the new config before anything is written (a note says so when it couldn't be), and the files replaced are copied first (backup, and restore, the line that puts them back). Called by init, upgrade, and the pack walks; returns the generator's report, whose hooks.changed means the operator must re-trust the hook entries in /hooks. With refreshPluginCopy, which the upgrade sets, it also brings Codex's own copy of the plugin current when it is stale (codex plugin remove, then add), listing each step in copyRefresh, and turns the agent's status line on in the operator's own Codex config unless they chose another (statusLine).",
+      "Generate or regenerate this home's Codex wiring (.codex/hooks.json, the MCP registration and permission profile in .codex/config.toml, .codex/rules/agentlayer.rules, and the plugin's agents in .codex/agents/) from the plugin checkout, the home's Claude settings, and the pack servers in its .mcp.json (the Xcode pack's xcode). Runs outside the Bash sandbox, which is what lets it write .codex/ from a Codex session. Codex itself is asked to accept the new config before anything is written (a note says so when it couldn't be), and the files replaced are copied first (restore is the line that puts them back). Called by init, upgrade, and the pack walks; returns the generator's report, whose hooks.changed means the operator must re-trust the hook entries in /hooks. With refreshPluginCopy, which the upgrade sets, it also brings Codex's own copy of the plugin current when it is stale (codex plugin remove, then add), listing each step in copyRefresh, and turns the agent's status line on in the operator's own Codex config unless they chose another (statusLine).",
     inputSchema: {
       refreshPluginCopy: z
         .boolean()
         .optional()
         .describe(
           "Also refresh Codex's copy of the plugin when it is stale, and turn the agent's status line on in Codex; can take minutes. Init and the upgrade set it."
-        ),
-      backup: z
-        .string()
-        .optional()
-        .describe("The folder this upgrade's backups went to, so the copies of the files this replaces join them.")
+        )
     },
-    handler: async ({ refreshPluginCopy, backup }): Promise<SetupResult> =>
-      setupAndRefresh(refreshPluginCopy === true, backup)
+    handler: async ({ refreshPluginCopy }): Promise<SetupResult> => setupAndRefresh(refreshPluginCopy === true)
   }),
   // Only where the host asks before every call: Antigravity, whose server alone learns its home from roots, and a Codex
   // home whose registration carries the prompt. Claude Code's own file tools ask, so there it would be a way around that.

@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const SCRIPT = resolve(import.meta.dir, 'codex-user-config.ts');
@@ -56,7 +56,7 @@ describe('codex-user-config', () => {
     writeFileSync(claude, JSON.stringify({ permissions: { deny: ['Read(./private/x)', 'Read(~/vault/)', 'Read(../y)', 'Read(.git/)'] } }));
     const { json } = run('--config', join(dir, 'none.toml'), '--claude-settings', claude, '--out', out);
     const { filesystem } = JSON.parse(JSON.stringify(Bun.TOML.parse(json.profileBlock))).permissions.everyday;
-    expect(filesystem['~/vault']).toBe('deny');
+    expect(filesystem[join(homedir(), 'vault')]).toBe('deny');
     expect(filesystem[':workspace_roots']).toMatchObject({ 'private/x': 'deny', '.git': 'deny' });
     expect(json.profileBlock).not.toContain('../y');
     expect(readFileSync(out, 'utf-8')).toContain('Not in it: `../y`');
@@ -106,7 +106,7 @@ describe('codex-user-config', () => {
     const config = join(dir, 'config.toml');
     writeFileSync(config, '');
     const first = run('--config', config, '--claude-settings', claude);
-    expect(first.json.profileBlock).toContain('"~/.ssh/id_*" = "deny"');
+    expect(first.json.profileBlock).toContain(`"${join(homedir(), '.ssh', 'id_*')}" = "deny"`);
     expect(first.json.profileBlock).toContain('"**/*.pem" = "deny"');
     expect(first.json.profileBlock).not.toContain('sudo');
     expect(first.json.rulesBlock).toContain('pattern = ["git", "push"],');

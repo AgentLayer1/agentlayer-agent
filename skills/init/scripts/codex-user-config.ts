@@ -20,10 +20,10 @@
  * Usage: codex-user-config.ts --home <dir> [--config <file>] [--claude-settings <file>] [--rules <file>] [--models-cache <file>] [--out <file>]
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { codexDataDir } from '../../../src/hosts/adapters/codex/host';
-import { isRecord, valueAt } from '../../../src/shared/json-block';
+import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
 import {
   catalogModels,
   codexRecommendations,
@@ -32,7 +32,7 @@ import {
   type Recommendation,
   type Toml
 } from './codex-recommended';
-import { plainPath } from './wiring';
+import { denyGlobs, plainPath, shellPrefixes } from './wiring';
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
@@ -62,11 +62,7 @@ const readToml = (path: string): Toml => {
 };
 const config = readToml(configPath);
 const { settings: claudeSettings, problem: claudeProblem } = readUserSettings(flag('claude-settings'));
-const claudeUser = claudeSettings as { permissions?: { deny?: unknown; ask?: unknown } };
-const claudeList = (key: 'deny' | 'ask'): string[] => {
-  const list = claudeUser.permissions?.[key];
-  return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [];
-};
+const claudeList = (key: 'deny' | 'ask'): string[] => stringsOf(valueAt(claudeSettings, 'permissions', key));
 
 const catalog = catalogModels(modelsCachePath);
 const recommendations: Recommendation[] = codexRecommendations(home, config, catalog);
@@ -111,25 +107,12 @@ const block = (): string => {
   return [...(top.length ? [top.join('\n')] : []), ...tables, ...nested].join('\n\n');
 };
 
-const claudeFolder = dirname(flag('claude-settings') ?? userSettingsPath());
-/**
- * Claude `Read(…)` denies as Codex globs: `~/x` stays literal (Codex expands it), `//x` is absolute, `/x` starts from the
- * folder of the settings, and the rest is workspace-relative.
- */
-const denyGlobs = claudeList('deny')
-  .map((pattern) => /^Read\((.+)\)$/.exec(pattern)?.[1] ?? '')
-  .filter(Boolean)
-  .map((glob) => plainPath(glob.startsWith('//') ? glob.slice(1) : glob.startsWith('/') ? join(claudeFolder, glob) : glob));
+const denies = denyGlobs(claudeList('deny'), { base: dirname(flag('claude-settings') ?? userSettingsPath()) }).map(plainPath);
 /** Relative to wherever a session starts, which Codex has no way to say for every project. */
-const unplaced = denyGlobs.filter((glob) => glob.split('/')[0] === '..');
-const isAbsolute = (glob: string): boolean => glob.startsWith('/') || glob.startsWith('~/');
-const absoluteDenies = [...new Set(denyGlobs.filter(isAbsolute))];
+const unplaced = denies.filter((glob) => glob.split('/')[0] === '..');
+const absoluteDenies = [...new Set(denies.filter((glob) => isAbsolute(glob)))];
 const relativeDenies = [
-  ...new Set([
-    '**/*.env',
-    '**/.env.*',
-    ...denyGlobs.filter((glob) => !isAbsolute(glob) && !unplaced.includes(glob))
-  ])
+  ...new Set(['**/*.env', '**/.env.*', ...denies.filter((glob) => !isAbsolute(glob) && !unplaced.includes(glob))])
 ];
 /** None from Claude settings that can't be read: it would look complete and block no credentials. */
 const profileBlock =
@@ -154,14 +137,7 @@ const profileBlock =
         'enabled = true'
       ].join('\n');
 
-const askPrefixes = [
-  ...new Set(
-    claudeList('ask')
-      .map((pattern) => /^Bash\((.+)\)$/.exec(pattern)?.[1] ?? '')
-      .map((body) => body.replace(/\s*:?\*$/, '').trim())
-      .filter((body) => body && !/[*?[\]{}]/.test(body))
-  )
-];
+const askPrefixes = shellPrefixes(claudeList('ask'));
 const rule = (prefix: string): string =>
   [
     'prefix_rule(',

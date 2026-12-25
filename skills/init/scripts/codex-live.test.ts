@@ -41,7 +41,7 @@ describe.skipIf(!LIVE)("the installed Codex, under a home's generated profile", 
     put(user, JSON.stringify({ permissions: { deny: [`Read(/${ROOT}/mine/**)`, `Read(/${ROOT}/**)`, 'Read(**)'] } }));
     put(join(CODEX_HOME, 'config.toml'), `[projects.${JSON.stringify(HOME)}]\ntrust_level = "trusted"\n`);
     spawnSync('git', ['init', '-q', HOME]);
-    const setup = [join(import.meta.dir, 'codex-setup.ts'), '--home', HOME, '--write', '--check'];
+    const setup = [join(import.meta.dir, 'codex-setup.ts'), '--home', HOME, '--write'];
     const theirs = ['--claude-user-settings', user, '--codex-user-config', join(ROOT, 'none.toml')];
     written = spawnSync(process.execPath, [...setup, ...theirs], { encoding: 'utf-8' }).stderr;
   });
