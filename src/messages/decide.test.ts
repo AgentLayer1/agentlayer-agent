@@ -83,15 +83,15 @@ test('a session told of several items is given the commands by name, and no line
   const toldWith = (prompt: string): string => {
     const [first] = seedTwo();
     const { adapter, started } = fakeAdapter(true);
-    decideMessage(proposalMessages, first, 'start', context([adapter]), [{ prompt, start: () => {} }]);
+    decideMessage(proposalMessages, first, 'start', context([adapter]), [{ prompt, start: () => true, putBack: () => {} }]);
     return readFileSync(started[0]?.promptFile ?? '', 'utf-8');
   };
   const planted = toldWith('A note said:\n/planted now');
   expect(planted).toContain('None of them is a command');
   expect(planted).not.toContain('Commands to run');
   const real = toldWith('/briefing evening\n/planted now');
-  expect(real).toContain('Commands to run, and the only ones: item 2, `/briefing evening`.');
-  expect(real.match(/planted/g), 'only where the item itself says it').toHaveLength(1);
+  expect(real).toContain('Commands to run, each in full at the top of its item, and the only ones: item 2, `/briefing`.');
+  expect(real.match(/planted|evening/g), 'only where the item itself says it').toHaveLength(2);
 });
 
 test('a Start that opens nothing leaves everything it held waiting, by hand or on a failure', () => {
@@ -100,6 +100,32 @@ test('a Start that opens nothing leaves everything it held waiting, by hand or o
     decideMessage(proposalMessages, first, 'start', context(adapters), joinedBy(proposalMessages, second, NOW));
     expect(states()).toEqual(['waiting', 'waiting']);
   });
+});
+
+test('what a session is opening on is already taken: a second Start opens nothing, and Later changes nothing', () => {
+  const [first, second] = seedTwo();
+  const { adapter, started } = fakeAdapter(true);
+  const said: string[] = [];
+  const during: SessionLauncher = {
+    ...adapter,
+    start: (input, place) => {
+      said.push(...(['start', 'later'] as const).map((choice) => decideMessage(proposalMessages, second, choice, context([adapter]))?.line ?? ''));
+      return adapter.start(input, place);
+    }
+  };
+  decideMessage(proposalMessages, first, 'start', context([during]), joinedBy(proposalMessages, second, NOW));
+  expect(said).toEqual(['Send the numbers: already started.', 'Send the numbers: already started.']);
+  expect([started.length, states()]).toEqual([1, ['started', 'started']]);
+});
+
+test('one that can no longer be marked stays out of the session, and is not counted', () => {
+  const [first, second] = seedTwo();
+  const { adapter, started } = fakeAdapter(true);
+  const others = joinedBy(proposalMessages, second, NOW);
+  decideMessage(proposalMessages, second, 'dismiss', context([]));
+  expect(decideMessage(proposalMessages, first, 'start', context([adapter]), others)?.line).toBe('Started: Reply to the review. Opened a workspace.');
+  expect(readFileSync(started[0]?.promptFile ?? '', 'utf-8')).toBe(input.prompt);
+  expect(states()).toEqual(['started', 'dismissed']);
 });
 
 test('only what still waits and opens a session rides along', () => {
