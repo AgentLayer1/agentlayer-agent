@@ -85,17 +85,21 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
   const messageItem = ({ kind, item, maker, also = [] }) => {
     const others = also.map((other) => other.item);
     // Beside its source: how many more it holds, else how long it takes.
+    const estimate = ({ estimate }) => ['hourglass', estimate && '~' + estimate];
     const size = others.length ? '+' + others.length + ' more' : item.estimate ? '~' + item.estimate : '';
     return {
       key: 'msg:' + item.id, keys: others.map(({ id }) => 'msg:' + id), type: titleCase(kind), symbol: maker.icon, title: item.title,
       at: item.at, laterUntil: item.laterUntil, size, short: size || when(item.at),
       summary: kind === 'note' ? item.next || item.body : item.trigger || item.detail,
       related: linkedJob({ item, also }) ? ['job:' + item.responsibility] : [],
-      tags: [maker.key, item.due, item.responsibility && data.categoryOf(item.responsibility), item.about],
+      tags: [{ item, maker }, ...also].flatMap((each) =>
+        [each.maker.key, each.item.due, each.item.responsibility && data.categoryOf(each.item.responsibility), each.item.about]),
       facts: [
+        ...(others.length ? [estimate(item)] : []),
         ...factsOf(item),
         ...also.flatMap((other) => [
           [other.maker.icon, 'Also: ' + other.item.title + ' · ' + (other.item.trigger || other.item.next)],
+          estimate(other.item),
           ...factsOf(other.item)
         ])
       ],
