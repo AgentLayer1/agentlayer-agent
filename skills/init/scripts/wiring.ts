@@ -1,15 +1,14 @@
 /**
  * What a host's per-home wiring reads from a home, shared by each host's setup script: the plugin's manifest, the
- * home's Claude settings (the posture's source of truth), the user-level Claude denies, the stdio MCP servers the home
+ * home's Claude settings (the posture's source of truth), Claude's path denies as globs, the stdio MCP servers the home
  * registers, and the one quoting a hook command line takes.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
+import { readMergedSettings } from '../../../src/home/settings-scope';
+import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
 import { PLUGIN_SOURCE_ROOT } from '../../../src/shared/naming';
-
-export const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null;
+import { expandTilde } from '../../../src/shared/paths';
 
 const readJson = (path: string): Record<string, unknown> => {
   if (!existsSync(path)) return {};
@@ -20,8 +19,6 @@ const readJson = (path: string): Record<string, unknown> => {
     throw new Error(`${path} is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
   }
 };
-
-export const expandTilde = (path: string): string => path.replace(/^~(?=$|\/)/, homedir());
 
 export interface PluginManifest {
   /** The host's name for the agent: its tables and entries share one namespace with the operator's own. */
@@ -44,59 +41,57 @@ export const readManifest = (pluginRoot: string): PluginManifest => {
   return { pluginName, claudeServer };
 };
 
-interface ClaudeSettings {
-  env?: Record<string, unknown>;
-  permissions?: { ask?: unknown; deny?: unknown; additionalDirectories?: unknown };
-  enabledMcpjsonServers?: unknown;
-  disabledMcpjsonServers?: unknown;
-  enableAllProjectMcpServers?: unknown;
-}
-
-export const stringsOf = (list: unknown): string[] =>
-  Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string') : [];
-
 export interface HomeSettings {
-  /** The string values of the settings' `env` blocks, the local file's winning. */
+  /** The home's two settings files as Claude Code reads them, one over the other. */
+  merged: Record<string, unknown>;
+  /** The string values of its `env`. */
   env: Record<string, string>;
-  /** An `AGENT_<key>` value from the settings' `env`. */
-  settingValue: (key: string) => string | undefined;
-  settingList: (key: keyof NonNullable<ClaudeSettings['permissions']>) => string[];
+  settingList: (key: 'ask' | 'deny') => string[];
   serverList: (key: 'enabledMcpjsonServers' | 'disabledMcpjsonServers') => string[];
   approvesAll: boolean;
 }
 
-/** The home's `.claude/settings.json` and `settings.local.json`, read together. */
 export const readHomeSettings = (homeDir: string): HomeSettings => {
-  const claudeSettings = ['settings.json', 'settings.local.json'].map(
-    (file) => readJson(resolve(homeDir, '.claude', file)) as ClaudeSettings
-  );
-  const settingsEnv: Record<string, string> = Object.fromEntries(
-    claudeSettings.flatMap((settings) =>
-      Object.entries(settings.env ?? {}).filter((pair): pair is [string, string] => typeof pair[1] === 'string')
-    )
-  );
+  const { merged } = readMergedSettings(homeDir);
   return {
-    env: settingsEnv,
-    settingValue: (key) => settingsEnv[`AGENT_${key}`],
-    settingList: (key) => claudeSettings.flatMap((settings) => stringsOf(settings.permissions?.[key])),
-    serverList: (key) => claudeSettings.flatMap((settings) => stringsOf(settings[key])),
-    approvesAll: claudeSettings.some((settings) => settings.enableAllProjectMcpServers === true)
+    merged,
+    env: Object.fromEntries(
+      Object.entries(isRecord(merged.env) ? merged.env : {}).filter(
+        (pair): pair is [string, string] => typeof pair[1] === 'string'
+      )
+    ),
+    settingList: (key) => stringsOf(valueAt(merged, 'permissions', key)),
+    serverList: (key) => stringsOf(merged[key]),
+    approvesAll: merged.enableAllProjectMcpServers === true
   };
 };
 
-/** The `permissions.deny` list of the user-level Claude settings, which apply to every project. */
-export const readUserDenies = (claudeUserSettingsPath: string): string[] =>
-  stringsOf((readJson(claudeUserSettingsPath) as ClaudeSettings).permissions?.deny);
-
-/** Claude `Read(…)` denies as deny globs: `//x` is filesystem-absolute, `~/x` the user's home, anything else a workspace-relative pattern. */
-export const denyGlobs = (patterns: string[]): string[] => [
+/**
+ * Claude path denies as globs, `Read(…)` ones unless `tools` names others: `//x` is filesystem-absolute, `~/x` the
+ * user's home, `/x` the folder of the settings holding the rule when `base` gives it, anything else a workspace-relative
+ * pattern.
+ */
+export const denyGlobs = (
+  patterns: string[],
+  { tools = ['Read'], base }: { tools?: string[]; base?: string } = {}
+): string[] => [
   ...new Set(
-    patterns
-      .map((pattern) => /^Read\((.+)\)$/.exec(pattern)?.[1] ?? '')
-      .filter(Boolean)
-      .map((glob) => (glob.startsWith('//') ? glob.slice(1) : glob.startsWith('~/') ? expandTilde(glob) : glob))
+    patterns.flatMap((pattern) => {
+      const [, tool = '', glob = ''] = /^(\w+)\((.+)\)$/.exec(pattern) ?? [];
+      if (!tools.includes(tool)) {
+        return [];
+      }
+      return glob.startsWith('//')
+        ? glob.slice(1)
+        : base && glob.startsWith('/')
+          ? join(base, glob)
+          : expandTilde(glob);
+    })
   )
 ];
+
+/** A rule's path in one spelling, without `./` or a trailing slash. Codex refuses a whole config over a `./`. */
+export const plainPath = (glob: string): string => posix.normalize(glob).replace(/(.)\/+$/, '$1');
 
 /** Shell patterns as rule prefixes: `Bash(git push *)` → `git push`. MCP tool rules and mid-pattern globs have no prefix form. */
 export const shellPrefixes = (patterns: string[]): string[] => [

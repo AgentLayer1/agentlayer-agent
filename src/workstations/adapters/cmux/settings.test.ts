@@ -94,6 +94,10 @@ test('a cmux file missing the Manager button gets a fragment to merge, after a b
   expect(report.report.join(' ')).toContain('such as CotEditor');
   mkdirSync(join(apps(), 'CotEditor.app'), { recursive: true });
   expect(checkSettings('cmux', home, apps()).command).toEndWith('&& open -a CotEditor ~/.config/cmux/cmux.json');
+  const updates = join(home, 'Agents', 'My Ada', '.state', 'updates');
+  expect(checkSettings('cmux', home, '/nowhere', 'claude', [], updates).command, 'into the agent’s home once there is one').toStartWith(
+    `mkdir -p '${updates}' && cp ~/.config/cmux/cmux.json '${updates}'/cmux-$(date +`
+  );
   const fragment = JSON.parse(report.paste);
   expect(Object.keys(fragment.actions)).toEqual(['manager']);
   expect(fragment.ui.surfaceTabBar.buttons).toEqual(['claude', 'cmux.newTerminal', 'cmux.splitRight', 'cmux.splitDown', 'manager']);

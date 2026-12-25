@@ -36,7 +36,7 @@ Steps 0 and 1 are below. The rest are playbooks in `references/playbooks/`: read
 | 0b–0c | [preflight](references/playbooks/preflight.md) | Registration preflight, host version gate |
 | 1 | below | The guards and the release window |
 | 2–4 | [actions](references/playbooks/actions.md) | Parse the `### Upgrade` actions, back up, apply each kind |
-| 5 | [baseline](references/playbooks/baseline.md) | Stamp, init baseline, status line, auto-mode block |
+| 5 | [baseline](references/playbooks/baseline.md) | Stamp, auto-mode block |
 | 6–7 | [report](references/playbooks/report.md) | Report, then settle with a sync |
 
 ## Step 0 — Resolve paths + versions
@@ -94,7 +94,10 @@ ls "$PLUGIN_ROOT/CHANGELOG.md" >/dev/null 2>&1 || echo "NO CHANGELOG"
 ```
 
 Confirm `$HOME_DIR` is a real agent home (its `.state/version.json` records this plugin). If not, stop and tell
-the user to run this from their agent home (or set `AGENT_HOME`).
+the user to run this from their agent home (or set `AGENT_HOME`). One case is repaired instead: the file is there
+with no `plugin` key at all, and the operator confirms this is this agent's home. Add `"plugin": "agentlayer"` to it
+with `Edit`, changing nothing else, then have them relaunch and re-run this. A file that names another plugin is
+another agent's home: stop.
 
 **`GIT_CHECKOUT` → bring the plugin code current before reading versions.** Call
 `github_fast_forward` with `repos: ["<PLUGIN_ROOT>"]` — it runs outside the Bash
@@ -132,19 +135,18 @@ with an `### Upgrade` block (format documented at the top of the CHANGELOG).
   check — proceed.)
 - **No CHANGELOG / no entries** → the installed plugin predates release tracking.
   Tell the user there's nothing to apply; stop.
-- **`BASELINE` present and `BASELINE == INSTALLED`** → "Already up to date (vX)." Four checks
-  still run before stopping, in this order: the **Reconcile the init baseline** paragraph in Step
-  5 (a checkout stamped with a version can gain a tool or grant under that same version, and an
-  ask-only tool is refused until its `permissions.ask` rule exists), then the **codex wiring** and
-  **antigravity** paragraphs in Step 4, which read the reconciled rules, and the **Re-point the
-  status line** paragraph in Step 5. None is a migration or has a version (an existing, current
-  home run from Codex for the first time has no `.codex/` yet; one taken to Antigravity has no
-  user settings for it yet, and the setup line in `hosts status` sends the operator here for the
-  note; switching marketplaces or checkouts at the same version leaves the footer pinned to the
-  old path, and the SessionStart banner sends the operator here for exactly that), so they must
-  not hide behind the release range. Print the re-trust line, any owed install lines, the
-  Antigravity note's `manual:` line, and a changed status line's relaunch note exactly as Step 6
-  words them (this path never reaches Step 6), then stop.
+- **`BASELINE` present and `BASELINE == INSTALLED`** → "Already up to date (vX)." Three checks still
+  run before stopping, in this order, all in Step 4: the **init baseline** (a checkout stamped with
+  a version can gain a tool or grant under that same version, and an ask-only tool is refused until
+  its `permissions.ask` rule exists), then the **codex wiring** and **antigravity**, which read the
+  reconciled rules. None is a migration or has a version (an existing, current home run from Codex
+  for the first time has no `.codex/` yet; one taken to Antigravity has no user settings for it yet,
+  and the setup line in `hosts status` sends the operator here for the note; switching marketplaces
+  or checkouts at the same version leaves the footer pinned to the old path, and the SessionStart
+  banner sends the operator here for exactly that), so they must not hide behind the release range.
+  This path never reaches Step 6, so show here what Step 6 would: the baseline's `changes`, `manual` and
+  `restore`, the Codex wiring's `notes` and `restore`, the re-trust line, any owed install lines, and the
+  Antigravity note's `manual:` line. Then stop.
 - **`BASELINE` present and `BASELINE` newer than `INSTALLED`** (downgrade / stale code) →
   refresh the plugin per **Refreshing a cache install** below, then have the user
   restart and re-run this. Stop.
@@ -174,4 +176,4 @@ If the CHANGELOG's newest version is **below** `INSTALLED` (producer bumped
 `plugin.json` but didn't log the release), warn the user and proceed with whatever
 entries exist.
 
-On the same-version path, **Reconcile the init baseline** and **Re-point the status line** are in [baseline](references/playbooks/baseline.md) (Step 5), **codex wiring** and **antigravity** are in [actions](references/playbooks/actions.md) (Step 4), and Step 6's wording is in [report](references/playbooks/report.md). Otherwise read [actions](references/playbooks/actions.md) next.
+On the same-version path, the three checks are in [actions](references/playbooks/actions.md) (Step 4), and Step 6's wording is in [report](references/playbooks/report.md). Otherwise read [actions](references/playbooks/actions.md) next.

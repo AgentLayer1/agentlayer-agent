@@ -16,6 +16,10 @@ export interface StatusLineSetting {
   command: string;
 }
 
+// Seconds between Claude Code's reruns of the line: on its own it reruns only on this session's events, and the
+// heartbeat's state changes in another tab.
+const REFRESH_SECONDS = 30;
+
 /** Double quotes are the one quoting sh and PowerShell agree on; a path either shell would expand inside them is refused. */
 const quote = (value: string): string => {
   if (/["$`]/.test(value)) {
@@ -30,6 +34,12 @@ export const statusLineSetting = (cliPath: string): StatusLineSetting => {
   const [config, noEnv] = bunFlags(cli.replace(/\/src\/cli\.ts$/, ''));
   return { type: 'command', command: `bun ${quote(config)} ${noEnv} ${quote(cli)} statusline` };
 };
+
+/** The entry a home's Claude settings carry. */
+export const claudeStatusLine = (cliPath: string): StatusLineSetting & { refreshInterval: number } => ({
+  ...statusLineSetting(cliPath),
+  refreshInterval: REFRESH_SECONDS
+});
 
 /** Antigravity's `title` entry: the same verb, printing the conversation's title for the terminal tab. */
 export const titleSetting = (cliPath: string): StatusLineSetting => {
@@ -59,11 +69,7 @@ const commandIn = (path: string): unknown => {
  * Why the home's status line will not render from this checkout, or nothing when it is
  * absent, the operator's own, or already current. The local file wins, as it does in Claude Code.
  */
-export const statusLineDrift = (
-  claudeDir: string,
-  cliPath: string,
-  skill: SkillCommand
-): string | undefined => {
+export const statusLineDrift = (claudeDir: string, cliPath: string, skill: SkillCommand): string | undefined => {
   const source = ['settings.local.json', 'settings.json']
     .map((name) => ({
       name,

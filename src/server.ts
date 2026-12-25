@@ -39,6 +39,10 @@ const server = new McpServer({ name: AGENT_SLUG, version: '0.1.0' });
  */
 const HOMELESS_OK = new Set(['ping', 'setup_worktree', 'list_worktrees', 'remove_worktree']);
 
+/** Init installs the plugin's packages before there is a home; every other `run_upgrade` writes into one. */
+const needsHome = (tool: string, args: Record<string, unknown>): boolean =>
+  !HOMELESS_OK.has(tool) && !(tool === 'run_upgrade' && args.install === true);
+
 const ROOTS_WAIT_MS = 5_000;
 
 /** Pins the home the client's roots name, if one does; never throws, and gives up on a client that doesn't answer. */
@@ -97,7 +101,7 @@ for (const tool of TOOLS) {
       toolLog.debug('dispatch', args);
       try {
         await homeFromRootsNow();
-        if (!HOMELESS_OK.has(tool.name) && !isInitialized()) {
+        if (needsHome(tool.name, args) && !isInitialized()) {
           toolLog.warn(`refused — ${FOLDERS.HOME} is not this agent's home`);
           return {
             content: [

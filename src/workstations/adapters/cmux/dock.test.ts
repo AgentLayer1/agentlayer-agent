@@ -7,6 +7,13 @@ import { dockControl, dockHasPage, openInDock, restoreDockConfig, withAgentContr
 
 const ADA = { name: 'Ada', page: 'file:///Users/ada/Agents/Ada/dashboard.sidebar.html' };
 const NOVA = { name: 'Nova', page: 'file:///Users/ada/Agents/Nova/dashboard.sidebar.html' };
+// A test's agent lives in `home` beside the Dock config, and its backups are the only thing written there.
+const backupsIn = (dir: string): string[] => {
+  const updates = join(dir, 'home', '.state', 'updates');
+  return existsSync(updates) ? readdirSync(updates).toSorted() : [];
+};
+const stampOf = (name = ''): string => name.replace(/-[^-]+$/, '');
+const backupText = (dir: string, name = ''): string => readFileSync(join(dir, 'home', '.state', 'updates', name, 'dock.json'), 'utf8');
 const controlsOf = (merged: ReturnType<typeof withAgentControl>): unknown => ('text' in merged ? JSON.parse(merged.text).controls : null);
 
 test('each agent gets a control of its own, after the controls already there', () => {
@@ -39,11 +46,13 @@ test('writes the Dock config, backing up the one there first, and leaves it alon
   try {
     writeFileSync(path, JSON.stringify({ controls: [] }));
     expect(dockHasPage(ADA.page, path)).toBe(false);
-    expect(writeDockControl(ADA, path, new Date('2026-12-20T11:02:03Z'))).toBe('written');
-    expect(readdirSync(dir).toSorted()).toEqual(['dock.json', 'dock.json.bak-20261220-110203']);
+    expect(writeDockControl(ADA, join(dir, 'home'), path, new Date('2026-12-20T11:02:03'))).toBe('written');
+    expect(readdirSync(dir).toSorted(), 'nothing is left beside the config').toEqual(['dock.json', 'home']);
+    expect(backupsIn(dir).map(stampOf)).toEqual(['cmux-dock-20261220-110203']);
+    expect(backupText(dir, backupsIn(dir)[0])).toBe('{"controls":[]}');
     expect(JSON.parse(readFileSync(path, 'utf8')).controls).toEqual([dockControl('agentlayer-ada', ADA)]);
-    expect(writeDockControl(ADA, path)).toBe('present');
-    expect(readdirSync(dir)).toHaveLength(2);
+    expect(writeDockControl(ADA, join(dir, 'home'), path)).toBe('present');
+    expect(backupsIn(dir)).toHaveLength(1);
     expect(dockHasPage(ADA.page, path)).toBe(true);
     expect(dockHasPage(NOVA.page, path)).toBe(false);
     expect(dockHasPage(ADA.page, join(dir, 'missing.json'))).toBe(false);
@@ -92,22 +101,22 @@ test("brings this agent's tab back by rebuilding the Dock from its config, and l
   try {
     writeFileSync(path, JSON.stringify({ controls: [dockControl('agentlayer-ada', ADA)] }));
     const closed = fakeCmux(path, false);
-    expect(openInDock(ADA, closed.reach)).toBe('reopening');
+    expect(openInDock(ADA, join(dir, 'home'), closed.reach)).toBe('reopening');
     expect(readdirSync(dir), 'the config is back where it was').toEqual(['dock.json']);
     expect(closed.calls.filter((args) => args[0] === 'right-sidebar').map((args) => args.at(-1))).toEqual(['files', 'dock', 'files', 'dock']);
-    expect(openInDock(ADA, closed.reach), 'the next run finds the rebuilt tab').toBe('already');
+    expect(openInDock(ADA, join(dir, 'home'), closed.reach), 'the next run finds the rebuilt tab').toBe('already');
 
     const open = fakeCmux(path, true);
-    expect(openInDock(ADA, open.reach)).toBe('already');
+    expect(openInDock(ADA, join(dir, 'home'), open.reach)).toBe('already');
     expect(open.calls, 'nothing is rebuilt').toEqual([['--json', 'tree', '--all'], ['right-sidebar', 'set', 'dock']]);
     const loading = fakeCmux(path, true, { loading: true });
-    expect(openInDock(ADA, loading.reach), 'known by its name while its page loads').toBe('already');
+    expect(openInDock(ADA, join(dir, 'home'), loading.reach), 'known by its name while its page loads').toBe('already');
     expect(loading.calls).toHaveLength(2);
 
     const namesake = { name: 'Ada', page: 'file:///Users/ada/Work/Ada/dashboard.sidebar.html' };
-    expect(openInDock(namesake, fakeCmux(path, true).reach), "another Ada's loaded tab isn't this one").toBe('reopening');
+    expect(openInDock(namesake, join(dir, 'home'), fakeCmux(path, true).reach), "another Ada's loaded tab isn't this one").toBe('reopening');
 
-    expect(openInDock(ADA, fakeCmux(path, false, { inside: false }).reach), 'outside cmux').toBe('outside');
+    expect(openInDock(ADA, join(dir, 'home'), fakeCmux(path, false, { inside: false }).reach), 'outside cmux').toBe('outside');
     expect(readdirSync(dir)).toEqual(['dock.json']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -119,19 +128,17 @@ test('a config a run cut short left aside is put back', () => {
   const path = join(dir, 'dock.json');
   try {
     writeFileSync(`${path}.agentlayer-reload`, '{"controls":[]}');
-    restoreDockConfig(path);
+    restoreDockConfig(join(dir, 'home'), path);
     expect(readdirSync(dir)).toEqual(['dock.json']);
     expect(readFileSync(path, 'utf8')).toBe('{"controls":[]}');
-    restoreDockConfig(path);
+    restoreDockConfig(join(dir, 'home'), path);
     expect(readdirSync(dir), 'nothing to restore: nothing changes').toEqual(['dock.json']);
 
     writeFileSync(`${path}.agentlayer-reload`, '{"controls":["mine"]}');
-    restoreDockConfig(path, new Date('2026-12-21T01:02:03Z'));
-    expect(readdirSync(dir).toSorted(), 'a config made since stays; the one left aside is kept as a backup').toEqual([
-      'dock.json',
-      'dock.json.bak-20261221-010203'
-    ]);
-    expect(readFileSync(join(dir, 'dock.json.bak-20261221-010203'), 'utf8')).toBe('{"controls":["mine"]}');
+    restoreDockConfig(join(dir, 'home'), path, new Date('2026-12-21T01:02:03'));
+    expect(readdirSync(dir).toSorted(), 'a config made since stays').toEqual(['dock.json', 'home']);
+    expect(readFileSync(path, 'utf8')).toBe('{"controls":[]}');
+    expect(backupText(dir, backupsIn(dir)[0]), 'the one left aside is kept as a backup').toBe('{"controls":["mine"]}');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -140,14 +147,14 @@ test('a config a run cut short left aside is put back', () => {
 test('backups never replace one another, and a write recovers a config left aside first', () => {
   const dir = mkdtempSync(resolve(tmpdir(), 'dock-backup-'));
   const path = join(dir, 'dock.json');
-  const now = new Date('2026-12-21T01:02:03Z');
+  const now = new Date('2026-12-21T01:02:03');
   try {
     writeFileSync(`${path}.agentlayer-reload`, '{"controls":[{"id":"original"}]}');
     writeFileSync(path, '{"controls":[]}');
-    expect(writeDockControl(ADA, path, now)).toBe('written');
-    const backups = readdirSync(dir).filter((name) => name.includes('.bak-')).toSorted();
-    expect(backups).toEqual(['dock.json.bak-20261221-010203', 'dock.json.bak-20261221-010203-2']);
-    expect(backups.map((name) => readFileSync(join(dir, name), 'utf8')).toSorted()).toEqual(['{"controls":[]}', '{"controls":[{"id":"original"}]}']);
+    expect(writeDockControl(ADA, join(dir, 'home'), path, now)).toBe('written');
+    const backups = backupsIn(dir);
+    expect(backups.map(stampOf)).toEqual(['cmux-dock-20261221-010203', 'cmux-dock-20261221-010203']);
+    expect(backups.map((name) => backupText(dir, name)).toSorted()).toEqual(['{"controls":[]}', '{"controls":[{"id":"original"}]}']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -164,10 +171,9 @@ test('a config written while the Dock reloads stays, and the one set aside is ke
         writeFileSync(path, '{"controls":["new"]}');
       }
     };
-    expect(openInDock(ADA, { ...cmux.reach, wait })).toBe('reopening');
+    expect(openInDock(ADA, join(dir, 'home'), { ...cmux.reach, wait })).toBe('reopening');
     expect(readFileSync(path, 'utf8')).toBe('{"controls":["new"]}');
-    const backups = readdirSync(dir).filter((name) => name.includes('.bak-'));
-    expect(backups.map((name) => JSON.parse(readFileSync(join(dir, name), 'utf8')).controls[0].id)).toEqual(['agentlayer-ada']);
+    expect(backupsIn(dir).map((name) => JSON.parse(backupText(dir, name)).controls[0].id)).toEqual(['agentlayer-ada']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -185,7 +191,7 @@ test("the operator's own controls are never taken for the agent's, and a termina
     const terminal = { type: 'terminal', ref: 'surface:7', title: 'Ada', dock_scope: 'global' };
     const tree = JSON.stringify({ windows: [{ ref: 'window:1', workspaces: [{ panes: [{ surfaces: [terminal] }] }] }] });
     const call = (args: string[]): CmuxCall => ({ ok: true, output: args.join(' ') === '--json tree --all' ? tree : '' });
-    expect(openInDock(ADA, { call, wait: () => undefined, path })).toBe('reopening');
+    expect(openInDock(ADA, join(dir, 'home'), { call, wait: () => undefined, path })).toBe('reopening');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

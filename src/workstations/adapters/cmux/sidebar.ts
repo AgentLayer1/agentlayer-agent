@@ -25,10 +25,10 @@ const install = (home: string, agentName: string): { ok: boolean; line: string }
     };
   }
   const agent = { name: agentName, page: pageUrl(home) };
-  if (writeDockControl(agent) === 'unreadable') {
+  if (writeDockControl(agent, home) === 'unreadable') {
     return { ok: false, line: '~/.config/cmux/dock.json isn’t a Dock config cmux reads, so it was left as it was. Fix it, then run this again.' };
   }
-  const opened = openInDock(agent);
+  const opened = openInDock(agent, home);
   if (opened === 'outside') {
     return { ok: false, line: `${agentName}’s tab is in cmux’s Dock config. Run this again from a terminal inside cmux to open it.` };
   }
@@ -58,7 +58,7 @@ export const workspaceForWith =
 
 export const cmuxSidebar: WorkstationSidebar = {
   install,
-  remember: (home, agentName) => writeDockControl({ name: agentName, page: pageUrl(home) }),
+  remember: (home, agentName) => writeDockControl({ name: agentName, page: pageUrl(home) }, home),
   shown: (home) => dockHasPage(pageUrl(home)),
   workspaceFor: workspaceForWith(callCmux),
   open: (path, workspace) => {

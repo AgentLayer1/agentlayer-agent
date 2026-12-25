@@ -96,8 +96,8 @@ And to `permissions.ask`, so each one waits for the operator:
 
 **The agent does not write this line.** An agent widening its own sandbox reads as self-modification, and the auto-mode classifier refuses it (observed 2026-09-18, and correctly). So generate the paste-ready block and hand it over, following the `automode-block.ts` precedent — an operator instruction is a generated artifact, never a description:
 
-1. Read `$PROJECT_SETTINGS`, `$SETTINGS_FILE` and the user-global `~/.claude/settings.json`. If none enables the sandbox, say so and stop here: the exclusion is unnecessary, and no file is written.
-2. `excludedCommands` merges across layers, so union the three files' arrays and compute only the *missing* entries. If all four patterns are already present, skip the rest of this step and say so.
+1. Read `$PROJECT_SETTINGS` and `$SETTINGS_FILE`, the home's own two files; what the user-global settings hold never stands in for them. If neither enables the sandbox, say so and stop here: the exclusion is unnecessary, and no file is written.
+2. `excludedCommands` merges across the two, so union their arrays and compute only the *missing* entries. If all four patterns are already present, skip the rest of this step and say so.
 3. Write `<HOME>/.state/updates/xcode-sandbox.md` containing the exact JSON to merge, the file path to merge it into, and one line on what each pattern buys.
 4. Quote that file verbatim in the summary (step 10). Do not paraphrase it.
 

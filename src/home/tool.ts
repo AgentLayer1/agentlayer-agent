@@ -14,6 +14,7 @@ import { historyStatus, restorePointer, setupHistory } from '@/home/history';
 import { SERVES_FROM_ROOTS } from '@/home/roots';
 import type { StatusLineChoice } from '@/hosts/contract';
 import { host } from '@/hosts/registry';
+import { valueAt } from '@/shared/json-block';
 import { bunFlags } from '@/shared/naming';
 import { resolvedPath } from '@/shared/paths';
 import { runGroup } from '@/shared/process-group';
@@ -130,7 +131,16 @@ const statusLineMessage = (choice: StatusLineChoice | undefined): string =>
 const runCodexSetup = async (): Promise<SetupResult> => {
   const script = resolve(FOLDERS.ROOT, 'skills', 'init', 'scripts', 'codex-setup.ts');
   const proc = await runGroup(
-    [process.execPath, ...bunFlags(), script, '--home', FOLDERS.HOME, '--plugin-root', FOLDERS.ROOT, '--write'],
+    [
+      process.execPath,
+      ...bunFlags(),
+      script,
+      '--home',
+      FOLDERS.HOME,
+      '--plugin-root',
+      FOLDERS.ROOT,
+      '--write'
+    ],
     {
       cwd: FOLDERS.HOME,
       // No cancel: the generator writes several files, and stopped halfway it would leave them out of step.
@@ -145,6 +155,7 @@ const runCodexSetup = async (): Promise<SetupResult> => {
   } catch {
     report = undefined;
   }
+  const restore = valueAt(report, 'restore');
   return {
     ok: exitCode === 0,
     exitCode,
@@ -152,10 +163,10 @@ const runCodexSetup = async (): Promise<SetupResult> => {
     stderr: proc.stderr.slice(-2000),
     message:
       exitCode === 0
-        ? 'Codex wiring written.'
+        ? `Codex wiring written.${typeof restore === 'string' ? ` Give the operator this line for their own terminal (Git Bash on Windows), which puts the old files back: ${restore}` : ''}`
         : proc.stopped
-          ? `Codex wiring timed out after ${SCRIPT_TIMEOUT_MS / 1_000} s and may be half-written; run codex_setup again.`
-          : `Codex wiring failed (exit ${exitCode}); nothing was changed.`
+          ? `Codex wiring timed out after ${SCRIPT_TIMEOUT_MS / 1_000} s and may be half-written; run codex_setup again, or put the files back from the newest codex-… folder in .state/updates.`
+          : `Codex wiring failed (exit ${exitCode}); stderr says why, and how to put the files back if any had changed.`
   };
 };
 
@@ -236,7 +247,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'codex_setup',
     description:
-      "Generate or regenerate this home's Codex wiring (.codex/hooks.json, the MCP registration and permission profile in .codex/config.toml, .codex/rules/agentlayer.rules, and the plugin's agents in .codex/agents/) from the plugin checkout, the home's Claude settings, and the pack servers in its .mcp.json (the Xcode pack's xcode). Runs outside the Bash sandbox, which is what lets it write .codex/ from a Codex session. Called by init, upgrade, and the pack walks; returns the generator's report, whose hooks.changed means the operator must re-trust the hook entries in /hooks. With refreshPluginCopy, which the upgrade sets, it also brings Codex's own copy of the plugin current when it is stale (codex plugin remove, then add), listing each step in copyRefresh, and turns the agent's status line on in the operator's own Codex config unless they chose another (statusLine).",
+      "Generate or regenerate this home's Codex wiring (.codex/hooks.json, the MCP registration and permission profile in .codex/config.toml, .codex/rules/agentlayer.rules, and the plugin's agents in .codex/agents/) from the plugin checkout, the home's Claude settings, and the pack servers in its .mcp.json (the Xcode pack's xcode). Runs outside the Bash sandbox, which is what lets it write .codex/ from a Codex session. Codex itself is asked to accept the new config before anything is written (a note says so when it couldn't be), and the files replaced are copied first (restore is the line that puts them back). Called by init, upgrade, and the pack walks; returns the generator's report, whose hooks.changed means the operator must re-trust the hook entries in /hooks. With refreshPluginCopy, which the upgrade sets, it also brings Codex's own copy of the plugin current when it is stale (codex plugin remove, then add), listing each step in copyRefresh, and turns the agent's status line on in the operator's own Codex config unless they chose another (statusLine).",
     inputSchema: {
       refreshPluginCopy: z
         .boolean()

@@ -217,7 +217,7 @@ describe('tools', () => {
   test.concurrent('a Claude Code below the floor shows both versions and the update command', async () => {
     const { made } = setUpMac();
     const run = await guide(made, ['--list'], '', { STUB_CLAUDE: '2.1.300' });
-    expect(run.out).toContain('2.1.300 is older than 2.1.314');
+    expect(run.out).toContain('2.1.300 is older than 2.1.354');
     expect(run.out).toContain('claude update');
   });
 

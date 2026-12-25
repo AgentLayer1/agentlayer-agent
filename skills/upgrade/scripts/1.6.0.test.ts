@@ -69,7 +69,10 @@ describe('1.6.0 migration', () => {
     expect(TEMPLATE_MANAGER.command).toBe('cmux right-sidebar set custom manager && exit');
     expect(readFileSync(manager, 'utf8')).toBe('/* cmux manager */\n');
     expect(existsSync(native)).toBe(false);
-    expect(readdirSync(cmux).some((name) => name.startsWith('cmux.json.bak-'))).toBe(true);
+    expect(readdirSync(cmux).filter((name) => name.includes('.bak')), 'no backup is left beside the settings').toEqual([]);
+    const updates = join(ada, '.state', 'updates');
+    const [backup = ''] = readdirSync(updates);
+    expect(JSON.parse(readFileSync(join(updates, backup, 'cmux.json'), 'utf8')).actions.manager.command).toBe(RETIRED);
 
     // The native file is gone by now: the Dock config Ada's upgrade wrote is the sign Nova's home goes by.
     expect(run(nova)).toMatchObject({ ok: true, dock: 'written', managerButton: 'kept', managerSidebar: 'present', nativeSidebar: 'none' });

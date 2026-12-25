@@ -63,6 +63,12 @@ export const resolvedPath = (path: string): string => {
   }
 };
 
+/** A glob with its fixed folders resolved, so a rule written through a symlink matches the resolved path it meets. */
+export const resolvedGlob = (glob: string): string => {
+  const fixed = fixedPrefix(glob);
+  return fixed ? resolvedPath(fixed) + glob.slice(fixed.length) : glob;
+};
+
 /** Whether `child` is `parent` or somewhere beneath it (lexical; resolve symlinks first when they matter). */
 export const isInside = (child: string, parent: string, platform: NodeJS.Platform = process.platform): boolean => {
   if (platform === 'win32') {

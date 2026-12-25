@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const SCRIPT = resolve(import.meta.dir, 'codex-user-config.ts');
@@ -50,6 +50,28 @@ describe('codex-user-config', () => {
     expect(json.rulesBlock).toBe('');
   });
 
+  test('its profile spells every path the way Codex accepts, and names one it cannot hold', () => {
+    const dir = scratch();
+    const [claude, out] = [join(dir, 'settings.json'), join(dir, 'note.md')];
+    writeFileSync(claude, JSON.stringify({ permissions: { deny: ['Read(./private/x)', 'Read(~/vault/)', 'Read(../y)', 'Read(.git/)'] } }));
+    const { json } = run('--config', join(dir, 'none.toml'), '--claude-settings', claude, '--out', out);
+    const { filesystem } = JSON.parse(JSON.stringify(Bun.TOML.parse(json.profileBlock))).permissions.everyday;
+    expect(filesystem[join(homedir(), 'vault')]).toBe('deny');
+    expect(filesystem[':workspace_roots']).toMatchObject({ 'private/x': 'deny', '.git': 'deny' });
+    expect(json.profileBlock).not.toContain('../y');
+    expect(readFileSync(out, 'utf-8')).toContain('Not in it: `../y`');
+  });
+
+  test('Claude settings that do not parse are named, and no profile or rules are built from nothing', () => {
+    const dir = scratch();
+    const [claude, out] = [join(dir, 'settings.json'), join(dir, 'note.md')];
+    writeFileSync(claude, '{ "permissions": ');
+    const { code, json } = run('--config', join(dir, 'none.toml'), '--claude-settings', claude, '--out', out);
+    expect(code).toBe(0);
+    expect(json).toMatchObject({ profileBlock: '', rulesBlock: '', claudeProblem: expect.stringContaining(claude) });
+    expect(readFileSync(out, 'utf-8')).toContain('**Left out:**');
+  });
+
   test('only differing keys are listed, existing tables are marked, and model settings stay out of the global recommendations', () => {
     const dir = scratch();
     const config = join(dir, 'config.toml');
@@ -84,7 +106,7 @@ describe('codex-user-config', () => {
     const config = join(dir, 'config.toml');
     writeFileSync(config, '');
     const first = run('--config', config, '--claude-settings', claude);
-    expect(first.json.profileBlock).toContain('"~/.ssh/id_*" = "deny"');
+    expect(first.json.profileBlock).toContain(`"${join(homedir(), '.ssh', 'id_*')}" = "deny"`);
     expect(first.json.profileBlock).toContain('"**/*.pem" = "deny"');
     expect(first.json.profileBlock).not.toContain('sudo');
     expect(first.json.rulesBlock).toContain('pattern = ["git", "push"],');

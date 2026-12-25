@@ -28,6 +28,13 @@ template state, not a replay of every intermediate edit):
 - **manual** — collect and surface to the user at the end (these are notes the
   skill cannot automate; never silently skip them).
 
+Every home also gets the settings each one carries, whatever the releases say. See what that would change;
+this writes nothing:
+
+```bash
+bun "$PLUGIN_ROOT/skills/init/scripts/home-baseline.ts" --home "$HOME_DIR"
+```
+
 Build a short plan and show it to the user before touching anything:
 
 ```
@@ -38,13 +45,17 @@ Upgrade vBASELINE → vINSTALLED (N releases)
   script:    run scripts/1.2.0.ts (what it changes)  [auto, required]
   AGENTS.md: 1 new section "Upgrades"                 [auto, mandatory]
   SOUL.md:   1 changed section "Writing Style"        [ask]
+  baseline:                                           [auto]
+    <each line of `changes`, as printed>
 ```
+
+Leave `baseline` out when `changes` is empty.
 
 ## Step 3 — Back up first
 
-Snapshot every HOME file the plan will touch, before any write. `.gitignore`,
-`.claude/settings.json` and `.claude/settings.local.json` are always in it: Step 4's baseline
-reconcile may change them on any run.
+Snapshot every HOME file the plan will touch, before any write, and `.gitignore` always: Step 4's baseline may
+add to it on any run. The baseline and the Codex wiring copy the other files they change themselves, beside this
+folder in `.state/updates/`.
 
 ```bash
 DATA_DIR="$HOME_DIR/.state"
@@ -58,7 +69,7 @@ mkdir -p "$BACKUP"
 A `script:` action's note names the files its migration moves or rewrites — snapshot those
 too, even though migrations keep their own backup.
 
-Tell the user the backup path. If anything looks wrong afterward, they restore from there.
+Tell the user the backup path.
 
 ## Step 4 — Execute (auto for mandatory/additive/deps; ask for optional)
 
@@ -137,61 +148,59 @@ Write back valid JSON. Idempotent:
 re-running adds nothing. Never add a `Skill(agentlayer:<name>)` grant or MCP tool grant whose name is retired (the
 maps in `src/shared/retired-skills.ts`), whatever an older release's action names.
 
-**codex wiring (always, when applicable)** — this home runs Codex when either holds:
-`$HOME_DIR/.codex/hooks.json` exists, or this session itself runs under Codex (the `<skill>`
-block wrapper; no agent context or tools yet is the symptom of an unwired home), so a home
-first run from Codex is wired then. When it holds, generate or regenerate the hooks and the
-`[mcp_servers.agentlayer]` registration in `$HOME_DIR/.codex/config.toml` so both point at the
-checkout that just loaded (a version-pinned plugin cache moves on every release; under
-Claude Code that is Claude's copy of the plugin, which Codex runs the hooks and the server
-from, its own plugin cache carrying only the skills and the status line). Call the `codex_setup` MCP tool with
-`refreshPluginCopy: true`; it runs the generator outside the shell sandbox, which under Codex is
-the only way to write the workspace's read-only `.codex/` directory. The tool then brings Codex's
-copy of the plugin current: when the registration check finds it stale (an older version, or skill text changed
-since), it runs `codex plugin remove` and `codex plugin add` itself, and `copyRefresh` lists what
-ran. A step that failed stops the rest; put it and every step after it in the Step 6 report as a
-`manual:` note, since a failed add leaves Codex with no copy of the plugin. With the copy current, the
-tool turns the agent's status line on in the operator's own Codex config, saved by Codex itself, unless
-they chose another; don't ask first. When its `message` says something about the status line, carry that sentence
-into the Step 6 report. When the tool is
-unavailable, the generator runs from the shell, which refreshes nothing, so the preflight's
-`stale-copy` commands go in that `manual:` note instead:
+**init baseline (always)** — call `run_upgrade` with `{ baseline: true }`, before the two wirings below, which read
+the settings it completes. It adds what the home's own `.gitignore` and two settings files lack of what every home
+carries (the lists are in init's settings playbook) and keeps every value the operator set. A home that skipped
+releases catches up, and a second run changes nothing. Never merge any of it by hand.
+
+Its `report` is written to be shown. Carry these into Step 6 word for word:
+
+- **`changes`**: what it did, a line each, with the way back where there is one.
+- **`manual`**: what only the operator can fix. Never write their own settings file yourself.
+- **`restore`**, in a fenced block: the line that puts the old settings back, for their own terminal (Git Bash on
+  Windows), for when Claude Code won't open here and no agent can help. It also undoes anything changed in
+  those files since, so it is for the first day, not for later.
+
+On `ok: false`, show the `stderr`, which says what to fix, and stop before the wirings. A `message` about which
+arguments to pass, with no `stderr`, means this session's server started before the plugin changed: have them
+relaunch and re-run. When the tool isn't available, hand the operator the same run for their own terminal, both
+real paths substituted:
+
+```bash
+( bun "<plugin root>/skills/init/scripts/home-baseline.ts" --home "<home>" --write )
+```
+
+**codex wiring (always, when applicable)** — this home runs Codex when `$HOME_DIR/.codex/hooks.json` exists, or when
+this session itself runs under Codex (the `<skill>` block wrapper; no agent context or tools yet is the symptom of
+an unwired home). Then call `codex_setup` with `refreshPluginCopy: true`. It regenerates the home's `.codex/` from its
+Claude settings and this checkout, whose path moves with every release of a version-pinned plugin cache, after
+asking Codex to accept the new config. It then brings Codex's own copy of the plugin current and turns the agent's
+status line on, unless the operator chose another; don't ask first.
+
+Carry into Step 6:
+
+- each line of `notes`, and `restore` in a fenced block, word for word;
+- the home's `model` and `model_reasoning_effort`. If the operator can't use that model, help them choose another
+  and set it in the home's config;
+- what `message` says about the status line, and every step of `copyRefresh` that failed or was skipped, as a
+  `manual:` note: a failed add leaves Codex with no copy of the plugin;
+- the re-trust line, whenever `hooks.changed` is `true` (below).
+
+A refusal (`ok: false`) wrote nothing and never fails the upgrade: quote its `stderr` as a `manual:` note and go on. When
+the tool isn't available, run the generator from the shell, or, under Codex, whose shell can't write `.codex/`, hand
+the operator the line for their own terminal, in a `( … )` with both real paths. It refreshes no copy, so the
+preflight's `stale-copy` commands join the `manual:` note:
 
 ```bash
 bun "$PLUGIN_ROOT/skills/init/scripts/codex-setup.ts" --home "$HOME_DIR" --write
 ```
 
-The generator also fills missing home-level `model` and `model_reasoning_effort` keys with
-`gpt-6.3-astra` and `high`, and a missing `project_doc_max_bytes` with `65536`, so a manual past
-Codex's default 32,768-byte read is not cut. Each existing home-level value is preserved (a home still on the
-old default is moved once by a migration script: `gpt-6.1-sol` by 1.0.3, `gpt-6.2-sol` by 1.4.0). This applies to previously
-wired homes as well as new ones and takes precedence over the user's global Codex defaults;
-report the resulting pair in Step 6. The user-global paste note no longer recommends a reasoning
-effort derived from Claude, and recommends a model only to a user config still set to a past
-home default: its block then carries `model = "gpt-6.3-astra"` marked `# replaces`, which goes in
-the Step 6 `manual:` note with the rest. If Astra is unavailable to the operator, help them choose an available
-model and set it in the home config.
+A folder the agent writes that is neither the home nor the code path belongs in `settings.local.json`'s
+`permissions.additionalDirectories`, or Codex can't write there.
 
-The generator also writes the home's permission posture from its Claude settings
-(a `[permissions.agentlayer]` profile that denies the secrets store and `.env` reads, makes
-`.git` writable, and lists the code path and `additionalDirectories` as workspace roots) and
-`.codex/rules/agentlayer.rules` (one prompt rule per `Bash(…)` entry in `permissions.ask`, and one forbidden rule per
-`Bash(…)` entry in `permissions.deny`), it
-mirrors any MCP server a pack registered in `$HOME_DIR/.mcp.json` (the Xcode pack's `xcode`),
-and any server there Claude has approved, into its own `[mcp_servers.<name>]` table, which is
-how a server set up before this home ran Codex reaches it on this run, and it adds a `[tui]` status line (model with reasoning, directory, branch, approval mode, context used)
-and a `[skills]` budget of 10,000 tokens for the per-turn skills catalog (Codex's 2% default trims
-the plugin's descriptions) to a home that has neither; an operator's own values are kept. A home
-that carries the legacy `sandbox_mode` keys makes the generator refuse, naming them: remove
-them, the profile carries the sandbox. A refusal (`ok: false`, its message in `stderr`) never
-fails the upgrade: quote the message as a `manual:` note in Step 6 and continue; nothing was
-written. The profile replaces the sandbox the home ran under, and an escalation prompt no
-longer lifts it, so a directory the agent writes that is neither the home nor the code path
-belongs in `settings.local.json`'s `permissions.additionalDirectories` before the next run. Then generate the user-level note and carry its path and every block it holds (the keys,
-among them the context window read from Codex's model catalog cache, and when the user config
-lacks them a profile and a rules file) into the Step 6 report as a `manual:` note; the plugin
-writes nothing else at user level, and the home's profile carries the user-level denies until the
-operator pastes:
+Then generate the user-level note, and carry its path and every block it holds into Step 6 as a `manual:` note. The
+home needs none of it but the telemetry export switches (`otel`), which Codex ignores in a project config; the rest
+is for Codex sessions outside one:
 
 ```bash
 DATA_DIR="$HOME_DIR/.state"

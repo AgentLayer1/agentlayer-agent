@@ -239,7 +239,7 @@ export const antigravityHost = {
     },
     rules: {
       level: 'partial',
-      note: 'a file only a wildcard deny covers is blocked for every program once the upgrade lists it; one created since, only by the hook'
+      note: "its sandbox and path rules live only in the operator's own settings, so until they paste the note the hook checks each tool call and nothing holds what a command goes on to read; after it, a file only a wildcard deny covers is blocked for every program once the upgrade lists it, and one created since only by the hook, which holds an edit rule for the file tools but not for shell commands"
     },
     tools: {
       level: 'partial',

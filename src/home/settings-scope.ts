@@ -1,10 +1,11 @@
 /**
  * A home's two Claude settings files. `settings.json` is shared: committed, synced and seeded, so it
  * holds the agent's policy and defaults. `settings.local.json` is this machine's. Lists merge across
- * the two and a local scalar wins. A leaf on purpose (node builtins only), so skill scripts can
- * import it.
+ * the two and a local scalar wins. Close to a leaf on purpose, so skill scripts can import it.
  */
+import { resolveEnv } from '@/shared/naming';
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 type Json = Record<string, unknown>;
@@ -38,6 +39,31 @@ export const readSettingsFile = (path: string): Json => {
     throw new Error(`${path} is not a JSON object`);
   }
   return parsed;
+};
+
+/** The operator's own Claude settings, for every project on the machine. */
+export const userSettingsPath = (): string =>
+  join(resolveEnv('CLAUDE_CONFIG_DIR') ?? join(homedir(), '.claude'), 'settings.json');
+
+const holdsRules = (permissions: unknown): boolean =>
+  permissions === undefined ||
+  (isObject(permissions) &&
+    [permissions.allow, permissions.ask, permissions.deny].every((list) => list === undefined || Array.isArray(list)));
+
+/**
+ * The user-level settings, which only ever add to a home's: a file that can't be read, parsed or used adds nothing, and
+ * `problem` says why. A home's own files still throw, since they hold its protection.
+ */
+export const readUserSettings = (path: string = userSettingsPath()): { settings: Json; problem?: string } => {
+  try {
+    const settings = readSettingsFile(path);
+    if (!holdsRules(settings.permissions)) {
+      throw new Error(`${path} holds permissions that aren't lists of rules`);
+    }
+    return { settings };
+  } catch (err) {
+    return { settings: {}, problem: err instanceof Error ? err.message : String(err) };
+  }
 };
 
 /** Both files and the view Claude Code acts on: lists combined, a local scalar or object over the shared one. */
