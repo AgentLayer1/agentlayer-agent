@@ -167,7 +167,7 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
     config,
     Array.isArray(catalog) ? catalog : []
   )
-    .filter(({ path }) => path[0] !== 'projects')
+    .filter(({ path }) => path[0] !== 'projects' && path[1] !== 'status_line_provider')
     .filter((item) => valueAt(config, ...item.path) === item.value);
   const profile =
     config.default_permissions === PROFILE.name &&
@@ -197,7 +197,7 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
       group: GROUPS.PASTED,
       area: AREA,
       title: 'The agent’s status line',
-      why: 'The setup had Codex show it in every session, and without the plugin Codex says it is unavailable.',
+      why: 'The setup recommended it for every Codex session, and without the plugin Codex says it is unavailable.',
       path: configPath,
       removal: {
         kind: 'edit',

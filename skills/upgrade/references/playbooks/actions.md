@@ -174,16 +174,15 @@ real paths substituted:
 this session itself runs under Codex (the `<skill>` block wrapper; no agent context or tools yet is the symptom of
 an unwired home). Then call `codex_setup` with `refreshPluginCopy: true`. It regenerates the home's `.codex/` from its
 Claude settings and this checkout, whose path moves with every release of a version-pinned plugin cache, after
-asking Codex to accept the new config. It then brings Codex's own copy of the plugin current and turns the agent's
-status line on, unless the operator chose another; don't ask first.
+asking Codex to accept the new config. It then brings Codex's own copy of the plugin current; don't ask first.
 
 Carry into Step 6:
 
 - each line of `notes`, and `restore` in a fenced block, word for word;
 - the home's `model` and `model_reasoning_effort`. If the operator can't use that model, help them choose another
   and set it in the home's config;
-- what `message` says about the status line, and every step of `copyRefresh` that failed or was skipped, as a
-  `manual:` note: a failed add leaves Codex with no copy of the plugin;
+- every step of `copyRefresh` that failed or was skipped, as a `manual:` note: a failed add leaves Codex with no
+  copy of the plugin;
 - the re-trust line, whenever `hooks.changed` is `true` (below).
 
 A refusal (`ok: false`) wrote nothing and never fails the upgrade: quote its `stderr` as a `manual:` note and go on. When
@@ -199,8 +198,8 @@ A folder the agent writes that is neither the home nor the code path belongs in 
 `permissions.additionalDirectories`, or Codex can't write there.
 
 Then generate the user-level note, and carry its path and every block it holds into Step 6 as a `manual:` note. The
-home needs none of it but the telemetry export switches (`otel`), which Codex ignores in a project config; the rest
-is for Codex sessions outside one:
+home needs none of it but the telemetry export switches (`otel`) and the agent's status line, which Codex ignores in a
+project config; the rest is for Codex sessions outside one:
 
 ```bash
 DATA_DIR="$HOME_DIR/.state"

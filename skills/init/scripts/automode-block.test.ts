@@ -23,7 +23,7 @@ describe('automode-block', () => {
   test('prints the canonical block with the home path substituted', () => {
     const { code, json } = run('--home', '/Users/ada/Agents/Scout', '--settings', join(scratch(), 'none.json'));
     expect(code).toBe(0);
-    expect(json.permissions.defaultMode).toBe('auto');
+    expect(json).toMatchObject({ bashEditDiffEnabled: true, permissions: { defaultMode: 'auto' } });
     expect(JSON.stringify(json)).not.toContain('<HOME_DIR>');
     expect(json.autoMode.environment.some((e: string) => e.includes('/Users/ada/Agents/Scout'))).toBe(true);
     expect(json.autoMode.allow.some((r: string) => r.includes('AGENTS.md'))).toBe(true);
@@ -151,5 +151,31 @@ describe('automode-block', () => {
     const { json } = run('--home', dir, '--check', '--settings', join(dir, 'settings.json'));
     expect(json.status).toBe('current');
     expect(json.replacements).toEqual([]);
+  });
+
+  test('--check: a switch the operator never set comes as lines to paste, whatever else is current, and one they set does not', () => {
+    const dir = scratch();
+    const [settings, out] = [join(dir, 'settings.json'), join(dir, 'note.md')];
+    const { autoMode } = run('--home', dir, '--settings', join(dir, 'none.json')).json;
+    const check = (switches: object) => {
+      writeFileSync(settings, JSON.stringify({ ...switches, autoMode }));
+      const { json } = run('--home', dir, '--check', '--settings', settings, '--out', out);
+      expect(json.status).toBe('current');
+      return { paste: json.switchesToPaste as string | null, note: readFileSync(out, 'utf-8') };
+    };
+    const none = check({});
+    expect(none.paste).toContain(`\`${settings}\`, right after its first \`{\``);
+    const lines = /```json\n([\s\S]*?)```/.exec(none.paste ?? '')?.[1] ?? '';
+    expect(JSON.parse(readFileSync(settings, 'utf-8').replace('{', `{\n${lines}`))).toMatchObject({
+      bashEditDiffEnabled: true,
+      skipWorkflowUsageWarning: true,
+      autoMode
+    });
+    expect(none.note).toContain(none.paste ?? 'missing');
+    expect(none.note).not.toContain('Nothing to do');
+    expect(check({ bashEditDiffEnabled: false }).paste).not.toContain('bashEditDiffEnabled');
+    const both = check({ bashEditDiffEnabled: false, skipWorkflowUsageWarning: true });
+    expect(both.paste).toBeNull();
+    expect(both.note).toContain('Nothing to do');
   });
 });

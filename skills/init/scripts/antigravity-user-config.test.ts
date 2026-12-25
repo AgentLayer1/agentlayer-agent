@@ -63,6 +63,13 @@ describe('the CLI settings', () => {
     expect(settings.enableTerminalSandbox).toBe(true);
   });
 
+  test('turn the feedback survey off and the detail up, unless the operator chose either', () => {
+    expect(settings).toMatchObject({ showFeedbackSurvey: false, verbosity: 'high' });
+    const chosen = buildUserConfig(inputs({ settings: { showFeedbackSurvey: true, verbosity: 'low' } })).settings;
+    expect(chosen).not.toHaveProperty('showFeedbackSurvey');
+    expect(chosen).not.toHaveProperty('verbosity');
+  });
+
   test("deny the home's secrets and each Claude deny as a resolved path, folder rules covering what they hold", () => {
     expect(deny).toContain(`read_file(${join(HOME, '.state', 'secrets')})`);
     expect(deny).toContain(`read_file(${VAULT})`);
@@ -119,6 +126,8 @@ describe('the CLI settings', () => {
   test("list only what the user's file lacks", () => {
     const current = {
       enableTerminalSandbox: true,
+      showFeedbackSurvey: false,
+      verbosity: 'high',
       permissions: { allow, ask, deny },
       statusLine: statusLineSetting(join(CHECKOUT, 'src', 'cli.ts')),
       title: titleSetting(join(CHECKOUT, 'src', 'cli.ts'))

@@ -5,7 +5,7 @@ The home's settings make the plugin auto-load on later launches, protect the hom
 **You write only what depends on the operator's answers; the plugin writes the rest.** In this order:
 
 1. **The answers**, merged by hand into the two files:
-   - `$HOME_DIR/.claude/settings.json`: `$schema` (`https://json.schemastore.org/claude-code-settings.json`) and `model`, the operator's explicit Step 6c answer (`"opus"` or `"fable"`), which on re-init replaces the prior value. It is their choice, so nothing else ever fills it.
+   - `$HOME_DIR/.claude/settings.json`: `$schema` (`https://json.schemastore.org/claude-code-settings.json`) and `model`, the operator's explicit Step 6c answer (`"opus"` or `"fable"`), which on re-init replaces the prior value. The baseline fills it only in a home that names no model.
    - `$HOME_DIR/.claude/settings.local.json`: the keys listed at the end of this playbook.
 
    Either file may exist already (a re-init, or a home that was a project): `Read` it first (`{}` if absent), union lists, keep every existing value but `model` and `enabledPlugins`, never touch `hooks` (the plugin's come from its own manifest, and a copy here would fire twice), and `Write` the whole JSON back.
@@ -24,9 +24,11 @@ Baseline values, each set when neither home file sets it:
 
 ```json
 {
+  "model": "opus",
   "effortLevel": "high",
+  "verbose": true,
+  "skipWorkflowUsageWarning": true,
   "cleanupPeriodDays": 99999,
-  "bashEditDiffEnabled": true,
   "idleCompaction": false,
   "enableArtifact": false,
   "modelSettings": {
@@ -44,8 +46,9 @@ Baseline values, each set when neither home file sets it:
 }
 ```
 
+- **`verbose`** shows each tool call in full instead of a one-line summary. The home's value outranks the one `/config` saves, which goes to the user settings, so an operator who wants the short view sets it to `false` here.
+- **`skipWorkflowUsageWarning`** skips the notice about how much a workflow run uses. Claude Code doesn't document the key and saves it in the user settings itself, so the block to paste below carries it too.
 - **`cleanupPeriodDays`** keeps session transcripts, which find-session and capture read, instead of deleting them after 30 days.
-- **`bashEditDiffEnabled`** attaches a diff of the files a Bash command changed to its result. Under auto mode Claude Code routes edits through Bash, which hides the diff the Edit tool would have shown.
 - **`idleCompaction`** off: a session you step away from comes back with its full transcript instead of a summary. Auto-compact when the context fills still runs.
 - **`enableArtifact`** off: the Artifact tool publishes pages and plans to claude.ai and has the model write them without `<html>`, `<head>` and `<body>`, so the copy left in the home doesn't open cleanly from disk. A home keeps its work as files. Project settings can only turn Artifacts off, so an operator who wants them back sets it to `true` rather than deleting the key.
 - **`modelSettings`** lets the current Opus and Fable use their whole 1M window; on their own they compact near 400K. The home's value outranks the one `/autocompact` saves, which goes to the user settings, so an operator who wants another size in this home changes it here. A top-level `autoCompactWindow` in the home answers for every model, and none of these is added. Entries are per model version: a release that moves to a newer Opus or Fable adds its id here, and the older ones stay, harmless.
@@ -53,7 +56,7 @@ Baseline values, each set when neither home file sets it:
 - **`ANTHROPIC_DEFAULT_HAIKU_MODEL`** points the Haiku tier, which Claude Code's small background calls use, at Sonnet. A release that moves it adds the old id to `RETIRED_HAIKU`.
 - **The four privacy opt-outs** keep Claude Code's own traffic to Anthropic down to the model calls: usage metrics, crash reports, `/feedback` (which uploads the transcript) and the session survey with its share-your-transcript follow-up. Never write `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`: it also turns off artifacts (so `/design` and Claude Design never appear), Remote Control and auto-updates.
 
-**What a home can't carry.** Claude Code reads `autoMode`, and `permissions.defaultMode` set to `auto`, only from user or managed settings (below). The credential locations its sandbox hides by default (`sandbox.credentials.preset`) and `sandbox.network.strictAllowlist` are user-level too.
+**What a home can't carry.** Claude Code reads `autoMode`, and `permissions.defaultMode` set to `auto`, only from user or managed settings (below). The same goes for `bashEditDiffEnabled: true`, which attaches a diff of the files a Bash command changed: a home can only turn it off, and its variable, `CLAUDE_CODE_BASH_EDIT_DIFF`, is refused there too, so the block below carries it. `theme` is left to the operator: Claude Code asks for it at first run, and a home's value would override that pick and every later `/theme`. The credential locations its sandbox hides by default (`sandbox.credentials.preset`) and `sandbox.network.strictAllowlist` are user-level too.
 
 The bigger privacy setting lives in the operator's Claude account, not a file. On Free, Pro and Max, Anthropic trains on chats and Claude Code sessions unless the operator turns it off, and keeps them up to 5 years instead of 30 days: claude.ai → their name → Settings → Privacy → **Help improve Claude** → off (the same path in the mobile app). Team, Enterprise and API accounts aren't trained on unless the organization opts in. Step 9 reminds them.
 
@@ -206,12 +209,14 @@ The MCP entries above are also marked ask-only in the plugin: the server refuses
 
 Auto mode's classifier ships an allow exception for **`~/.claude/projects/*/memory/`** and one for **`CLAUDE.md`**. This home deliberately uses neither for what matters: memory routes to `knowledge/`, and identity lives in `SOUL.md` / `IDENTITY.md` / `USER.md` / `AGENTS.md` / `.claude/rules/` (the `.claude/CLAUDE.md` bridge is a thin import shim). Meanwhile the classifier's `soft_deny` list carries **Instruction Poisoning** — writing to any file a session reads back as instructions. That describes this agent's core loop, so on the shipped defaults a compile or memory write can read as an attack on the agent rather than as the agent working.
 
-The fix is a small `autoMode` block in the operator's **user-global** settings: a mode line, an environment anchor, two allow exceptions, and two soft-denies (outbound push, identity-file replacement — the latter because an exclusion from an allow blocks nothing on its own; a git-recoverable replacement matches no default block rule). Print the block below in the Step 9 summary as an optional copy-paste, flag the tradeoff in one line, and move on. **Do not write it, do not offer to write it, and do not gate the summary on it** — the operator may be on a plan or platform where the classifier isn't available, in which case it's inert.
+The fix is a small `autoMode` block in the operator's **user-global** settings: the two switches a home can't hold, a mode line, an environment anchor, two allow exceptions, and two soft-denies (outbound push, identity-file replacement — the latter because an exclusion from an allow blocks nothing on its own; a git-recoverable replacement matches no default block rule). Print the block below in the Step 9 summary as an optional copy-paste, flag the tradeoff in one line, and move on. **Do not write it, do not offer to write it, and do not gate the summary on it** — the operator may be on a plan or platform where the classifier isn't available, in which case it's inert.
 
 The `defaultMode` line matters as much as the sentences: the *built-in* auto default is fragile — it needs Pro/Max/Team OAuth, reachable feature flags (which the telemetry opt-out above turns off), and it skips the first session after every update. The explicit setting bypasses all of that. Without it most operators are never in auto mode at all, and the sentences do nothing.
 
 ```json
 {
+  "bashEditDiffEnabled": true,
+  "skipWorkflowUsageWarning": true,
   "permissions": {
     "defaultMode": "auto"
   },
@@ -247,8 +252,11 @@ bun "<plugin root>/skills/init/scripts/automode-block.ts" --home "$HOME_DIR" \
 
 It prints the block with `<HOME_DIR>` substituted and writes a readable note at
 `.state/updates/automode-block.md` so the operator can open it after the session (the upgrade
-skill regenerates and re-checks that note on every run). Paste the printed output into the
-Step 9 summary verbatim. When it exits with an error, the operator's own settings file can't be read: put that
+skill regenerates and re-checks that note on every run). Put the printed output in the
+Step 9 summary verbatim, in a code block, under this line: "**Copy this into `~/.claude/settings.json`**, your own
+Claude Code settings, which I never edit. No such file yet? Create it with exactly this. Already have one? Merge each
+key in; if it already has an `autoMode`, follow the note at `.state/updates/automode-block.md` instead." Use the real
+path when `CLAUDE_CONFIG_DIR` is set. When it exits with an error, the operator's own settings file can't be read: put that
 message in the summary instead, and offer no block.
 
 **Substitute `<HOME_DIR>` with the home's real absolute path when printing.** The two allow sentences anchor on "an agent home named in Environment" — without the `environment` line they dangle, and any directory with a `knowledge/` tree could claim the exception. This playbook stays path-free (it ships to every home), but the printed output goes only to this operator's terminal, so interpolating their path there leaks nothing. An operator running several agent homes extends the `Agent homes:` entry with each home's path and appends one `Additional trusted repo:` line per home into the same `environment` array, rather than pasting the whole block twice; the knowledge-base exception self-scopes to the home the session started in, so listing every home does not let one agent write another agent's brain under the exception.
@@ -349,6 +357,8 @@ Baseline `permissions.allow`:
   "Bash(mkdir -p *)",
   "Bash(readlink *)",
   "Bash(test *)",
+  "WebFetch(domain:docs.anthropic.com)",
+  "WebFetch(domain:docs.claude.com)",
   "mcp__plugin_agentlayer_agent__capture",
   "mcp__plugin_agentlayer_agent__codex_setup",
   "mcp__plugin_agentlayer_agent__compile_next",

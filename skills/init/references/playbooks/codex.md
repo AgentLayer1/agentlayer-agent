@@ -12,11 +12,11 @@ Call `codex_setup` with `refreshPluginCopy: true`. It asks Codex to accept the c
 bun "$PLUGIN_ROOT/skills/init/scripts/codex-setup.ts" --home "$HOME_DIR" --write
 ```
 
-Show the operator each line of `notes`, and `restore`, the line that puts the old files back, when the home had a `.codex/` before. Carry into Step 9 what `message` says about the status line, and the home's `model` and `model_reasoning_effort`; if they can't use that model, help them choose another and set it in the home's config. If they once registered the agent's server globally (`codex mcp add agentlayer …`), remove that copy with `codex mcp remove agentlayer`.
+Show the operator each line of `notes`, and `restore`, the line that puts the old files back, when the home had a `.codex/` before. Carry into Step 9 the home's `model` and `model_reasoning_effort`; if they can't use that model, help them choose another and set it in the home's config. If they once registered the agent's server globally (`codex mcp add agentlayer …`), remove that copy with `codex mcp remove agentlayer`.
 
 On native Windows (`$AGENT_PLATFORM=windows`) it runs the same way, but say once that Codex on Windows is unverified: the agent's skills are bash, while Codex runs its shell through PowerShell there.
 
-Then print the user-level note. The home needs none of it but the telemetry export switches (`otel`), which Codex ignores in a project config: the rest gives Codex sessions outside any home the same posture, window and privacy. The plugin writes no other user-global setting, so generate the paste-ready block and quote it in Step 9 verbatim:
+Then print the user-level note. The home needs none of it but the telemetry export switches (`otel`) and the agent's status line, which Codex ignores in a project config: the rest gives Codex sessions outside any home the same posture, window and privacy. The plugin never writes user-level settings, so generate the paste-ready block and quote it in Step 9 verbatim:
 
 ```bash
 bun "$PLUGIN_ROOT/skills/init/scripts/codex-user-config.ts" --home "$HOME_DIR" --out "$HOME_DIR/.state/updates/codex-user-config.md"

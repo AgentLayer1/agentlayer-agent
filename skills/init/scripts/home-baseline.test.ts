@@ -283,18 +283,27 @@ describe('home-baseline settings', () => {
   });
 
   test("a value either home file sets is the operator's, whatever it is", () => {
-    expect(fresh.fill).toMatchObject({ effortLevel: 'high', cleanupPeriodDays: 99999, enableArtifact: false });
-    expect(fresh.fill).not.toHaveProperty('model');
+    expect(fresh.fill).toMatchObject({ model: 'opus', effortLevel: 'high', verbose: true, enableArtifact: false });
     const { fill } = settingsOf({
-      settings: { idleCompaction: true, cleanupPeriodDays: 30, env: { DISABLE_TELEMETRY: '0' } },
-      local: { enableArtifact: true, plansDirectory: './.claude/plans', permissions: { allow: MISSING_GRANTS } }
+      settings: { model: 'fable', idleCompaction: true, cleanupPeriodDays: 30, env: { DISABLE_TELEMETRY: '0' } },
+      local: {
+        verbose: false,
+        enableArtifact: true,
+        plansDirectory: './.claude/plans',
+        permissions: { allow: MISSING_GRANTS }
+      }
     });
-    ['idleCompaction', 'cleanupPeriodDays', 'enableArtifact', 'plansDirectory'].forEach((key) =>
+    ['model', 'verbose', 'idleCompaction', 'cleanupPeriodDays', 'enableArtifact', 'plansDirectory'].forEach((key) =>
       expect(fill).not.toHaveProperty(key)
     );
     expect(fill.env).not.toHaveProperty('DISABLE_TELEMETRY');
     expect(fill.env).toHaveProperty('DISABLE_ERROR_REPORTING', '1');
     MISSING_GRANTS.forEach((grant) => expect(fill.permissions.allow).not.toContain(grant));
+  });
+
+  test('fills no key Claude Code ignores in a project, nor the theme the operator picked at first run', () => {
+    ['bashEditDiffEnabled', 'autoMode', 'theme'].forEach((key) => expect(fresh.fill).not.toHaveProperty(key));
+    expect(fresh.fill.permissions).not.toHaveProperty('defaultMode');
   });
 
   test('gives the current Opus and Fable their whole window, unless the home sized them', () => {

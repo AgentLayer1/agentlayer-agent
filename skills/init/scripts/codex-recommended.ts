@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isRecord, valueAt } from '../../../src/shared/json-block';
+import { pluginName } from '../../../src/shared/naming';
 import { CODEX_MODEL, RETIRED_CODEX_MODELS } from './codex-model';
 
 export type Toml = Record<string, unknown>;
@@ -82,6 +83,9 @@ export const codexRecommendations = (home: string, config: Toml, catalog: unknow
       .filter((item) => item.visibility === 'list' && typeof item.priority === 'number')
       .sort((left, right) => (left.priority ?? 0) - (right.priority ?? 0))[0];
   const largerWindow = largerWindowOf(activeModel);
+  const statusLineServer = `${pluginName()}-statusline`;
+  const statusLine = valueAt(config, 'tui', 'status_line_provider');
+  const otherStatusLine = statusLine !== undefined && valueAt(statusLine, 'server') !== statusLineServer;
   return [
     ...(retiredModel
       ? [
@@ -128,6 +132,20 @@ export const codexRecommendations = (home: string, config: Toml, catalog: unknow
       value: 'never',
       why: 'keep the scrollback so earlier output stays selectable'
     },
+    ...(otherStatusLine
+      ? []
+      : [
+          {
+            path: ['tui', 'status_line_provider', 'server'],
+            value: statusLineServer,
+            why: "the agent's status line, in every session, on a recent Codex with the plugin installed; `/statusline` changes it"
+          },
+          {
+            path: ['tui', 'status_line_provider', 'tool'],
+            value: 'statusline',
+            why: 'the second half of that choice; Codex needs both'
+          }
+        ]),
     {
       // The key Codex matches is the resolved path, as codex-setup writes it.
       path: ['projects', resolve(home), 'trust_level'],

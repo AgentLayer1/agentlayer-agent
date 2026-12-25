@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { CODEX_FOOTER } from '../../../src/hosts/adapters/codex/footer';
 
 const SCRIPT = resolve(import.meta.dir, 'codex-user-config.ts');
 const dirs: string[] = [];
@@ -48,6 +49,25 @@ describe('codex-user-config', () => {
     expect(json.profileBlock).toContain('default_permissions = "everyday"');
     expect(json.profileBlock).toContain('"**/.env.*" = "deny"');
     expect(json.rulesBlock).toBe('');
+  });
+
+  test("offers the agent's status line until one is chosen, and leaves the config file alone", () => {
+    const dir = scratch();
+    const config = join(dir, 'config.toml');
+    const offered = (text: string): boolean => {
+      writeFileSync(config, text);
+      const { json } = run('--config', config, '--claude-settings', join(dir, 'none.json'), '--out', join(dir, 'note.md'));
+      expect(readFileSync(config, 'utf-8')).toBe(text);
+      const { tui } = Bun.TOML.parse(json.block) as { tui?: { status_line_provider?: unknown } };
+      if (tui?.status_line_provider) {
+        expect(tui.status_line_provider).toEqual(CODEX_FOOTER);
+      }
+      return tui?.status_line_provider !== undefined;
+    };
+    expect(offered('')).toBe(true);
+    expect(offered('[tui]\nstatus_line_provider = "default"\n')).toBe(false);
+    expect(offered('[tui.status_line_provider]\nserver = "mine"\ntool = "line"\n')).toBe(false);
+    expect(offered(`[tui.status_line_provider]\nserver = "${CODEX_FOOTER.server}"\ntool = "${CODEX_FOOTER.tool}"\n`)).toBe(false);
   });
 
   test('its profile spells every path the way Codex accepts, and names one it cannot hold', () => {
@@ -204,7 +224,7 @@ describe('codex-user-config', () => {
     const config = join(dir, 'config.toml');
     writeFileSync(
       config,
-      'default_permissions = "mine"\napproval_policy = "on-request"\napprovals_reviewer = "user"\ncheck_for_update_on_startup = true\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[otel]\nexporter = "none"\nmetrics_exporter = "none"\ntrace_exporter = "none"\nlog_user_prompt = false\n\n[tui]\nanimations = false\nalternate_screen = "never"\n\n[projects."/Users/ada/Agents/Scout"]\ntrust_level = "trusted"\n'
+      'default_permissions = "mine"\napproval_policy = "on-request"\napprovals_reviewer = "user"\ncheck_for_update_on_startup = true\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[otel]\nexporter = "none"\nmetrics_exporter = "none"\ntrace_exporter = "none"\nlog_user_prompt = false\n\n[tui]\nanimations = false\nalternate_screen = "never"\nstatus_line_provider = "default"\n\n[projects."/Users/ada/Agents/Scout"]\ntrust_level = "trusted"\n'
     );
     const rules = join(dir, 'default.rules');
     writeFileSync(rules, '# mine\n');

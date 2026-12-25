@@ -29,6 +29,8 @@ if (!home) {
 }
 
 interface AutoModeBlock {
+  bashEditDiffEnabled: boolean;
+  skipWorkflowUsageWarning: boolean;
   permissions?: { defaultMode?: string };
   autoMode: { environment: string[]; allow: string[]; soft_deny: string[] };
 }
@@ -42,6 +44,8 @@ const canonical = fencedJsonAfter<AutoModeBlock>(
 const settingsPath = flag('settings') ?? userSettingsPath();
 const userFile = readUserSettings(settingsPath);
 const settings = userFile.settings as {
+  bashEditDiffEnabled?: boolean;
+  skipWorkflowUsageWarning?: boolean;
   permissions?: { defaultMode?: string };
   autoMode?: Partial<Record<'allow' | 'soft_deny' | 'environment', string[]>>;
 };
@@ -90,8 +94,23 @@ const status = userFile.problem
       : 'current';
 const replacements = rules.filter((rule) => rule.state !== 'current');
 
+const SWITCHES = ['bashEditDiffEnabled', 'skipWorkflowUsageWarning'] as const;
+const unset = userFile.problem ? [] : SWITCHES.filter((key) => settings[key] === undefined);
+/** The instruction and the lines, ready to show; null when the operator has set every switch, either way. */
+const switchesToPaste =
+  unset.length === 0
+    ? null
+    : [
+        `Copy ${unset.length === 1 ? 'this line' : 'these lines'} into \`${settingsPath}\`, right after its first \`{\`. ${unset.length === 1 ? 'It belongs' : 'They belong'} in your own settings, which the plugin never edits:`,
+        '',
+        '```json',
+        ...unset.map((key) => `  "${key}": ${canonical[key]},`),
+        '```'
+      ].join('\n');
+
 const report = {
   status,
+  switchesToPaste,
   defaultMode: settings.permissions?.defaultMode ?? null,
   homeListed,
   settingsPath,
@@ -109,13 +128,15 @@ const note = (): string => {
     ''
   ];
   if (status === 'current') {
-    lines.push('**Status: current.** Your auto-mode block matches the recommended text. Nothing to do.');
+    lines.push(
+      `**Status: current.** Your auto-mode block matches the recommended text.${switchesToPaste ? '' : ' Nothing to do.'}`
+    );
   } else if (status === 'unreadable') {
     lines.push(`**Status: unreadable.** ${userFile.problem}. Fix it first, then rerun: whether you have the block can't be told.`);
   } else if (status === 'absent') {
     lines.push(
       '**Status: absent.** You have not adopted the recommended block. Paste the full block at the end of this',
-      `note into \`${settingsPath}\` (merge \`permissions.defaultMode\` and \`autoMode\` at the top level).`
+      `note into \`${settingsPath}\` (merge each key at the top level, \`defaultMode\` inside \`permissions\`).`
     );
   } else {
     lines.push(
@@ -149,6 +170,9 @@ const note = (): string => {
         '```'
       );
     }
+  }
+  if (switchesToPaste && status !== 'absent') {
+    lines.push('', '## Switches to add', '', switchesToPaste);
   }
   // The full block is the single-home template. An operator who already has a block has
   // extended its `environment` (more homes, more repos); offering the template whole would

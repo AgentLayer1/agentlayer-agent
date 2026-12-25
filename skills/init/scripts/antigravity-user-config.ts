@@ -54,6 +54,8 @@ export interface UserConfig {
   /** The keys to merge into the CLI settings: only what the user file lacks. */
   settings: {
     enableTerminalSandbox?: true;
+    showFeedbackSurvey?: false;
+    verbosity?: 'high';
     permissions?: { allow?: string[]; ask?: string[]; deny?: string[] };
     statusLine?: StatusLineSetting;
     title?: StatusLineSetting;
@@ -229,6 +231,8 @@ export const buildUserConfig = (inputs: UserConfigInputs): UserConfig => {
         : 'add-entry',
     settings: {
       ...(valueAt(inputs.settings, 'enableTerminalSandbox') === true ? {} : { enableTerminalSandbox: true }),
+      ...(inputs.settings.showFeedbackSurvey === undefined ? { showFeedbackSurvey: false } : {}),
+      ...(inputs.settings.verbosity === undefined ? { verbosity: 'high' } : {}),
       ...(Object.keys(permissions).length > 0 ? { permissions } : {}),
       ...(statusLine ? { statusLine } : {}),
       ...(title ? { title } : {})

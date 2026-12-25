@@ -2,9 +2,9 @@
 /**
  * The recommended user-level Codex settings, as a paste-ready note, for the sessions that start outside
  * any agent home. A home carries its own (`codex-setup.ts`) and needs none of these, but for the telemetry
- * export (`otel`), which Codex ignores in a project config. The plugin writes no user-global file but
- * for the status line choice `codex_setup` has Codex save, so this prints what is missing and,
- * with `--out`, saves a note the operator can open after the session. Print-only itself.
+ * export (`otel`) and the agent's status line, which Codex ignores in a project config. The plugin writes no
+ * user-level settings, so this prints what is missing and, with `--out`, saves a note the operator can open
+ * after the session.
  * The home's own footer items are written by `codex-setup.ts`, not recommended here.
  * The model is the home's to choose, so it is recommended only to move off a past home default.
  * The context window is recommended from Codex's own model catalog cache: the default window
@@ -176,11 +176,11 @@ const note = (): string => {
   const lines = [
     `# Codex user settings for ${home}`,
     '',
-    `Generated ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC by the plugin. Beyond the status line, which Codex`,
-    `saves for it, the plugin never edits \`${configPath}\` or \`${rulesPath}\`; every line below is yours to paste.`,
-    'The agent does not need them: its home carries its own permissions, model and window. They give every other',
-    'Codex session on this machine the same, and the `otel` switches cover the agent too, since Codex ignores',
-    'those in a project config.',
+    `Generated ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC by the plugin, which never edits`,
+    `\`${configPath}\` or \`${rulesPath}\`; every line below is yours to paste.`,
+    'The agent is protected without them: its home carries its own permissions, model and window. They give every',
+    'other Codex session on this machine the same. The `otel` switches and the status line serve the agent too,',
+    'since Codex ignores both in a project config.',
     ''
   ];
   if (status === 'unreadable') {

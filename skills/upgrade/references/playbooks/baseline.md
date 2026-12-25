@@ -61,7 +61,11 @@ operators extend it per home. `homeListed` says whether its `Agent homes:` entry
 when it's `false` the status is `stale`, and the note tells the operator to add this home's path to
 that entry, keeping the homes already there (a moved home is the usual case).
 
-- `current` — silent.
+**`switchesToPaste`, whatever the status:** two settings Claude Code reads only from the operator's own file, which
+they haven't set. When it isn't null, quote it word for word as a `manual:` note, unless you print the whole `block`
+below, which holds them.
+
+- `current` — nothing more to say.
 - `unreadable`: the operator's settings file doesn't parse, so whether they have the block can't be told. Never
   print `block`; a line of the baseline's `manual` already asks them to fix the file.
 - `stale` — a `manual:` note in the Step 6 report: for each `replacements` entry, its list and
@@ -75,8 +79,8 @@ that entry, keeping the homes already there (a moved home is the usual case).
   permission-prompt fatigue. Print `block` in full as a `manual:` note with its one-line
   tradeoff (Instruction Poisoning is a genuine defense and the knowledge-tree exception
   lowers it, bounded by the carve-outs the block spells out) and the file path.
-- `absent` and `defaultMode` set (any value — an explicit Manual is a choice) — stay
-  silent: the operator has decided.
+- `absent` and `defaultMode` set (any value — an explicit Manual is a choice) — leave the
+  block out: the operator has decided.
 
 Same discipline as init in every case: **print only, never write user-global settings,
 never gate the upgrade on it.** That file governs every project on the machine and the

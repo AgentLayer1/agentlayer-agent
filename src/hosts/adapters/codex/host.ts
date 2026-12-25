@@ -14,7 +14,7 @@ import { join, resolve } from 'node:path';
 export const CODEX_HOOK_COMMAND = /src[\\/]cli\.ts["']? (session-(start|capture)|guard) .*--hook-protocol=codex/;
 
 /** The first Codex that draws a plugin's status line without an experimental switch. */
-export const STATUS_LINE_CODEX = '0.178.0';
+const STATUS_LINE_CODEX = '0.178.0';
 
 /** Codex's own data folder, where it keeps its config, sessions and plugin copies: `CODEX_HOME`, else `~/.codex`. */
 export const codexDataDir = (): string => resolveEnv('CODEX_HOME') ?? join(homedir(), '.codex');
@@ -135,7 +135,7 @@ export const codexHost = {
     },
     statusline: {
       level: 'partial',
-      note: `needs Codex ${STATUS_LINE_CODEX} or later, and shows in every Codex session on the machine: Codex ignores the choice in a home's config, so init and upgrade save it in the operator's own, unless they chose another`
+      note: `needs Codex ${STATUS_LINE_CODEX} or later, and shows in every Codex session on the machine: Codex ignores the choice in a home's config, so the operator pastes it into their own from the note init and upgrade write`
     },
     team: { level: 'yes' },
     ...CLAUDE_CODE_ONLY
@@ -178,7 +178,6 @@ export const codexHost = {
         ];
   },
   launchIssue: () => null,
-  chooseStatusLine: () => import('@/hosts/adapters/codex/choose-footer').then(({ chooseFooter }) => chooseFooter()),
   delivery: {
     kind: 'inject',
     files: staticContextFiles,

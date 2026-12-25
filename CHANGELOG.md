@@ -91,27 +91,32 @@ homes that hold every one of their own settings.
   you set in the home stay. The upgrade shows the changes first, names each one that overrides your own
   settings, and ends with one line that puts the old files back.
 - New in that baseline: the 1M context window for Opus 5.6 and Fable 5.2, which the home's setting holds
-  over `/autocompact`; Sonnet 5.6 behind the Haiku tier, in place of 5.5; high effort; and a block on
-  reading `~/.netrc`.
+  over `/autocompact`; Sonnet 5.6 behind the Haiku tier, in place of 5.5; high effort; full tool output
+  (`verbose`); Opus in a home that names no model; and a block on reading `~/.netrc`.
+- The diff of what a Bash command changed moved from the home, where Claude Code ignores it, to the
+  auto-mode block you paste into your own settings. The upgrade shows the lines to copy until you set them.
+- Init and the upgrade no longer edit your own Codex settings: the agent's status line, which Codex reads
+  only from there, joins the note you paste from. One already on stays on.
 - In a Codex home, the permission profile holds every read the home denies, since Codex never combines
   it with yours, and takes over your own blocks that lie outside the agent's folders. The home also sets
   its model's whole context window and keeps the terminal's scrollback. Codex is asked to accept the
   config before it is written.
 - The Antigravity note is built from the home's rules, and lists the files a wildcard rule matches today.
+  It also turns the feedback survey off and sets the detail to high, unless you chose either.
 - The morning brief opens with a card under 150 words: up to three picks and what else is due. An
   unattended brief answers with that card and links the full one. Both briefs leave out a task the last
   one named, until it changes, presses or blocks another.
 - A card nobody answers in a week leaves the inbox, and the evening wrap names it. It can come back when
-  its task changes or presses, or after two weeks. Cards that name a date, whose task is overdue or due
-  within a week, put off with Later, left by a run, or kept true by a check stay. A card goes when its
-  task closes.
+  its task changes or presses, or after two weeks. Cards that stay: one with a date, one whose task is
+  overdue or due within a week, one put off with Later, a run's own, and a check's. A card whose task
+  closed goes too.
 - Notes go out once a day while none of the last ten was started; one Start brings back three.
 - The `tasks` job may retire an older card that a newer one on the same task has overtaken, whoever
   posted it.
 - Nothing starts until the Mac has been awake for two minutes, cards included, so keep a heartbeat's
   cron line at every minute.
-- Every backup goes in the home's `.state/updates/`, the cmux settings' included, where some sat beside
-  your own files.
+- Backups of cmux's settings go in the home's `.state/updates/` with the rest, no longer beside your own
+  files. Only the setup guide, which may run before there is a home, still copies beside them.
 - The finances skill treats changed payment details as a warning to confirm, never an update.
 - Claude Code 2.1.354 is the oldest version supported, which Opus 5.6 and Sonnet 5.6 need.
 - Init stops when it is started in your user folder, whose `.claude` settings apply to every project.
@@ -142,9 +147,9 @@ homes that hold every one of their own settings.
 - `manual: optional` — only if you run a heartbeat: restart the session in its tab, run `/heartbeat`
   there, and reload any open sidebar. If only cron ticks it, keep the line at every minute: ticks more
   than 7 minutes apart now post nothing.
-- `manual: optional` — at the first ticks after that, undated cards older than a week leave the inbox;
-  the next evening wrap names them. Press Later on one to keep it, or give its task a due date within
-  the week. A job already on trial may announce one quiet run.
+- `manual: optional` — at the heartbeat's first check after that, undated cards older than a week leave
+  the inbox; the next evening wrap names them. Later gives one another week, and a due date within the
+  week on its task keeps it. A job already on trial may announce one quiet run.
 - `manual: optional` — only with the morning brief on: `prep` starts writing up to two drafts a morning.
   Pause it to stop them.
 - `manual: optional` — a longer context window can cost more. For a smaller one, set
