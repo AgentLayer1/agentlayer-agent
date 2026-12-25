@@ -76,35 +76,33 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
         action.verb === 'run' && state ? { ...action, label: RUN_STATES[state], disabled: true } : action)
     };
   };
-  const factsOf = (item) => [
-    ['clock', !isShown(item.laterUntil) && 'Back ' + when(item.laterUntil)],
-    ['calendar', item.due],
-    ['note', item.next && item.body], ['bolt', item.trigger && item.detail],
-    ['quote', item.quote], ['lock', item.reach]
-  ];
-  const messageItem = ({ kind, item, maker, also = [] }) => {
-    const others = also.map((other) => other.item);
-    // Beside its source: how many more it holds, else how long it takes.
-    const estimate = ({ estimate }) => ['hourglass', estimate && '~' + estimate];
-    const size = others.length ? '+' + others.length + ' more' : item.estimate ? '~' + item.estimate : '';
+  // One card's own part of an item: its title, why now, its facts and its sources.
+  const partOf = ({ kind, item }) => ({
+    title: item.title, summary: kind === 'note' ? item.next || item.body : item.trigger || item.detail,
+    facts: [
+      ['clock', !isShown(item.laterUntil) && 'Back ' + when(item.laterUntil)],
+      ['calendar', item.due],
+      ['note', item.next && item.body], ['bolt', item.trigger && item.detail],
+      ['quote', item.quote], ['lock', item.reach]
+    ],
+    sources: item.sources || []
+  });
+  // In an item that holds several, each part gives its estimate, since the row says how many it holds instead.
+  const partOfSeveral = (message) => {
+    const part = partOf(message);
+    return { ...part, facts: [['hourglass', message.item.estimate && '~' + message.item.estimate], ...part.facts] };
+  };
+  const messageItem = (message) => {
+    const { kind, item, maker, also = [] } = message;
+    const size = also.length ? '+' + also.length + ' more' : item.estimate ? '~' + item.estimate : '';
     return {
-      key: 'msg:' + item.id, keys: others.map(({ id }) => 'msg:' + id), type: titleCase(kind), symbol: maker.icon, title: item.title,
+      ...(also.length ? partOfSeveral : partOf)(message), riders: also.map(partOfSeveral),
+      key: 'msg:' + item.id, keys: also.map((other) => 'msg:' + other.item.id), type: titleCase(kind), symbol: maker.icon,
       at: item.at, laterUntil: item.laterUntil, size, short: size || when(item.at),
-      summary: kind === 'note' ? item.next || item.body : item.trigger || item.detail,
-      related: linkedJob({ item, also }) ? ['job:' + item.responsibility] : [],
-      tags: [{ item, maker }, ...also].flatMap((each) =>
+      related: linkedJob(message) ? ['job:' + item.responsibility] : [],
+      tags: [message, ...also].flatMap((each) =>
         [each.maker.key, each.item.due, each.item.responsibility && data.categoryOf(each.item.responsibility), each.item.about]),
-      facts: [
-        ...(others.length ? [estimate(item)] : []),
-        ...factsOf(item),
-        ...also.flatMap((other) => [
-          [other.maker.icon, 'Also: ' + other.item.title + ' · ' + (other.item.trigger || other.item.next)],
-          estimate(other.item),
-          ...factsOf(other.item)
-        ])
-      ],
-      sources: [item, ...others].flatMap(({ sources }) => sources || []),
-      actions: messageActions(data, item, others)
+      actions: messageActions(data, item, also.map((other) => other.item))
     };
   };
   const projectItem = (project) => ({
@@ -163,8 +161,8 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
 
 const matchesQuery = (query) => {
   const match = matcher(query.trim());
-  return (item) => match(item.title, item.type, item.project, item.short, item.summary, ...(item.tags || []),
-    ...(item.facts || []).map(([, text]) => text));
+  return (item) => match(item.type, item.project, item.short, ...(item.tags || []),
+    ...[item, ...(item.riders || [])].flatMap(({ title, summary, facts = [] }) => [title, summary, ...facts.map(([, text]) => text)]));
 };
 const searchAreas = ['tasks', 'projects', 'goals', 'proposals', 'notes', 'reports', 'recent', 'jobs', 'later'];
 const searchGroups = (model, query) => {

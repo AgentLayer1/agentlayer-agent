@@ -48,6 +48,8 @@ const deskRow = (ui, model, item, area, preview) => {
     return [
       record.summary && record.standing !== 'needs' ? h('p', null, record.summary) : '',
       evidence(ui, record),
+      record.riders?.map((rider) => h('div', { class: 'related' },
+        h('strong', null, rider.title), rider.summary ? h('p', null, rider.summary) : '', evidence(ui, rider))),
       buttons.length ? actions(ui, buttons) : '',
       record.pins?.map((pin) => pinnedLink(ui, pin))
     ];

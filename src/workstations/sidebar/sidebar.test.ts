@@ -94,7 +94,7 @@ const pageApi = (() => {
     messageActions: (data: object, item: object, also?: object[]) => { verb: string; id: string; label: string; line: string }[];
     dataOf: (entry: object) => object;
     inboxOf: (data: object) => { shown: { item: { id: string }; also: { item: { id: string } }[] }[]; later: { item: { id: string } }[] };
-    ideaModel: (entry: object, heartbeat: object | null) => { groups: Record<string, { key: string; related: string[]; tags: string[]; facts: [string, string | undefined][] }[]> };
+    ideaModel: (entry: object, heartbeat: object | null) => { groups: Record<string, { key: string; related: string[]; tags: string[]; riders: { title: string; summary: string; facts: [string, string | undefined][] }[] }[]> };
     waitsBehind: (heartbeat: object | null, jobs: object[], name: string) => string;
     runStateOf: (heartbeat: object | null, requested: Record<string, number>, name: string, now?: number) => string | null;
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
@@ -265,7 +265,7 @@ describe('the page’s rules', () => {
     expect(buttons[0]?.line).toBe("CLI messages decide start 'p-3' 'n-5' 'p-1'");
   });
 
-  test("a failed job takes only its own cards with it, and an item shows every fact of what rides on it", () => {
+  test("a failed job takes only its own cards with it, and what rides on an item keeps a part of its own", () => {
     const at = new Date().toISOString();
     const proposals = [
       { id: 'p-1', about: 'aa-001', at, title: 'Sort it', responsibility: 'tasks' },
@@ -277,7 +277,8 @@ describe('the page’s rules', () => {
     const [mixed, own] = ['msg:p-1', 'msg:p-3'].map((key) => groups.proposals?.find((item) => item.key === key));
     expect(groups.needs?.[0]?.related, 'the failed job').toEqual(['msg:p-3']);
     expect([mixed?.related, own?.related].map((related) => [...(related ?? [])])).toEqual([[], ['job:tasks']]);
-    expect(mixed?.facts.map(([, text]) => text).filter(Boolean)).toEqual(['Also: Reply · Ada wrote', '~20m', 'due Sat', 'Drafts only.']);
+    const [rider] = mixed?.riders ?? [];
+    expect([rider?.title, rider?.summary, ...(rider?.facts ?? []).map(([, text]) => text)].filter(Boolean)).toEqual(['Reply', 'Ada wrote', '~20m', 'due Sat', 'Drafts only.']);
     expect(mixed?.tags, 'a search for the other job finds it').toContain('pr-replies');
   });
 
