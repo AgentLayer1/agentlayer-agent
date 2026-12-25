@@ -155,6 +155,10 @@ homes that hold every one of their own settings.
   week on its task keeps it. A job already on trial may announce one quiet run.
 - `manual: optional` — only with the morning brief on: `prep` starts writing up to two drafts a morning.
   Pause it to stop them.
+- `manual: optional` — only if a job of your own replaces the morning brief or the evening wrap: it keeps
+  the tools it was written with, so it can't use this release's. Tell your agent "About the `<name>`
+  responsibility: add `briefing_facts` to its tools, allow the `ls` and `grep` commands, and remove
+  `runs-per-day` if it is 1."
 - `manual: optional` — a longer context window can cost more. For a smaller one, set
   `modelSettings.<model>.autoCompactWindow` in the home's `.claude/settings.local.json`; in a Codex
   home, `model_context_window` and `model_auto_compact_token_limit` in `.codex/config.toml`.
