@@ -45,6 +45,7 @@ import {
   codexAgentName,
   codexAgentsDir,
   codexDataDir,
+  codexProxyEnabled,
   ownsCodexAgentFile
 } from '../../../src/hosts/adapters/codex/host';
 import { backUp, withUndo } from '../../../src/home/backups';
@@ -56,7 +57,7 @@ import { readTextIfExists } from '../../../src/shared/text';
 import { writeFileAtomic } from '../../../src/shared/utils';
 import { readBaseline } from './claude-baseline';
 import { askCodex } from './codex-check';
-import { carriedBlocks, profileDenies, spelledIn } from './codex-operator-blocks';
+import { carriedBlocks, commandDomains, profileDenies, spelledIn } from './codex-operator-blocks';
 import { CODEX_EFFORT, CODEX_MODEL } from './codex-model';
 import { catalogModels, contextWindowKeys } from './codex-recommended';
 import {
@@ -208,6 +209,11 @@ const headerPath = (line: string): string[] | undefined => {
   const match = /^\s*\[\[?\s*(.+?)\s*\]\]?\s*(?:#.*)?$/.exec(line);
   return match ? [...match[1].matchAll(/"([^"]*)"|'([^']*)'|([^.\s]+)/g)].map((m) => m[1] ?? m[2] ?? m[3]) : undefined;
 };
+
+const existingConfig = readTextIfExists(configPath);
+const existingTables = parseToml(existingConfig, configPath);
+const usesHomeProfile = (existingTables.default_permissions ?? pluginName) === pluginName;
+
 /** The tables this script owns outright; everything under them is regenerated. */
 const OWNED_TABLES: string[][] = [
   ['mcp_servers', pluginName],
@@ -240,7 +246,11 @@ const OWNED_TABLE_KEYS: Record<string, OwnedTableKeys> = {
       alternate_screen: 'never'
     }
   },
-  features: { label: 'the skill description setting', keys: { omit_skill_descriptions: false } },
+  features: {
+    label: usesHomeProfile ? 'the skill description setting and the site limits' : 'the skill description setting',
+    // Without the proxy Codex ignores the profile's list of sites and lets commands reach any.
+    keys: { omit_skill_descriptions: false, ...(usesHomeProfile ? { network_proxy: true } : {}) }
+  },
   // Codex caps the explicit skills budget at 10,000 tokens and trims descriptions to fit.
   skills: { label: 'the skills context budget', keys: { max_context_tokens: 10_000 } },
   // Codex's docs list the keys a project config can't set (otel, notify, providers); these two aren't
@@ -333,8 +343,6 @@ const workspaceRules: Record<string, string> = {
 };
 const ruleLines = (rules: Record<string, string>): string[] =>
   Object.entries(rules).map(([glob, access]) => `${tomlString(glob)} = ${tomlString(access)}`);
-const existingConfig = readTextIfExists(configPath);
-const existingTables = parseToml(existingConfig, configPath);
 const legacySandboxKeys = ['sandbox_mode', 'sandbox_workspace_write'].filter((key) => key in existingTables);
 if (legacySandboxKeys.length > 0) {
   throw new Error(
@@ -435,7 +443,7 @@ const agentTables = [
   '',
   ...toolTables(pluginName, `mcp__plugin_${pluginName}_${claudeServer}__`, [WIRING_WRITE]),
   ...serverTables,
-  // The posture: write the home and its repos, commit in them, reach the network, never read the
+  // The posture: write the home and its repos, commit in them, reach the sites the home allows, never read the
   // secrets store. An approved escalation does not lift a profile (verified on 0.153), so every
   // writable root and the network have to be granted here or they are unreachable.
   `[permissions.${pluginName}]`,
@@ -450,6 +458,9 @@ const agentTables = [
   '',
   `[permissions.${pluginName}.network]`,
   'enabled = true',
+  '',
+  `[permissions.${pluginName}.network.domains]`,
+  ...ruleLines(commandDomains(settings.merged, userClaude.settings)),
   ...(workspaceRoots.length > 0
     ? ['', `[permissions.${pluginName}.workspace_roots]`, ...workspaceRoots.map((root) => `${tomlString(root)} = true`)]
     : []),
@@ -483,13 +494,12 @@ const topKeys = missingKeys.map(([key, value]) => tomlScalar(key, value)).join('
 const otherLines = otherConfig.split('\n');
 const tableFills = Object.entries(OWNED_TABLE_KEYS).map(([table, { label, keys }]) => {
   const existing = tableAt(existingTables, table);
-  const missing = Object.entries(keys)
-    .filter(([key]) => !(key in existing))
-    .map(([key, value]) => tomlScalar(key, value));
+  const absent = Object.entries(keys).filter(([key]) => !(key in existing));
+  const missing = absent.map(([key, value]) => tomlScalar(key, value));
   const headerAt = otherLines.findIndex((line) => headerPath(line)?.join('.') === table);
   const inline =
     headerAt === -1 && table in existingTables && !otherLines.some((line) => headerPath(line)?.[0] === table);
-  return { table, label, hint: `${table}.${Object.keys(keys)[0]}`, missing, headerAt, inline };
+  return { table, label, hint: absent.map(([key]) => `${table}.${key}`).join(' and '), missing, headerAt, inline };
 });
 const operatorConfig = tableFills
   .filter(({ headerAt }) => headerAt !== -1)
@@ -534,6 +544,11 @@ if (JSON.stringify(withoutOwn(existingTables)) !== JSON.stringify(withoutOwn(gen
 }
 const userSandboxKeys = ['sandbox_mode', 'sandbox_workspace_write'].filter((key) => key in userCodex.config);
 const notes = [
+  ...(usesHomeProfile && !codexProxyEnabled(generatedTables)
+    ? [
+        `commands in Codex here can reach any site, since network_proxy is off in ${configPath} and yours was kept; set it to true under [features] to hold them to the sites this home allows`
+      ]
+    : []),
   ...[userClaude.problem, userCodex.problem].flatMap((problem) =>
     problem ? [`${problem}; the read blocks it sets for every project were not added to this home's`] : []
   ),

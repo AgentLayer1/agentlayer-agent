@@ -36,7 +36,8 @@ describe.skipIf(!LIVE)("the installed Codex, under a home's generated profile", 
     put(join(HOME, 'AGENTS.md'), 'manual');
     [join(HOME, 'private', 'x'), join(VAULT, 'key'), join(ROOT, 'mine', 'key')].forEach((path) => put(path, 'hidden'));
     const deny = ['Read(./private/**)', `Read(/${VAULT}/**)`];
-    put(join(HOME, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny } }));
+    const sandbox = { network: { allowedDomains: ['example.org'] } };
+    put(join(HOME, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny }, sandbox }));
     const user = join(ROOT, 'user.json');
     put(user, JSON.stringify({ permissions: { deny: [`Read(/${ROOT}/mine/**)`, `Read(/${ROOT}/**)`, 'Read(**)'] } }));
     put(join(CODEX_HOME, 'config.toml'), `[projects.${JSON.stringify(HOME)}]\ntrust_level = "trusted"\n`);
@@ -64,6 +65,15 @@ describe.skipIf(!LIVE)("the installed Codex, under a home's generated profile", 
     const commit = 'git add AGENTS.md && git -c user.name=Ada -c user.email=ada@acme.example commit -qm first && echo done';
     expect(profiled('sh', '-c', commit)).toMatchObject({ status: 0, stdout: 'done\n' });
   });
+
+  test('the command proxy accepts a listed HTTPS destination and refuses an unlisted one', () => {
+    const connect = (domain: string) =>
+      profiled('curl', '-q', '-sSI', '--max-time', '10', '-o', '/dev/null', '-w', '%{http_connect}', `https://${domain}/`);
+    const allowed = connect('example.org');
+    expect(allowed.stdout, allowed.stderr).toBe('200');
+    const blocked = connect('example.com');
+    expect(blocked.stdout, blocked.stderr).toBe('403');
+  }, 30_000);
 
   test("the home's blocks and the operator's hold, and its settings can't be written", () => {
     expect(profiled('cat', 'AGENTS.md').status, 'a read that is allowed works, so the rest fail for the right reason').toBe(0);

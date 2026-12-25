@@ -210,6 +210,10 @@ export interface HostAdapter {
    */
   homeIssues: (home: string, skill: SkillCommand) => string[];
   /**
+   * What the home's commands may reach under this host, for a host whose limit can be off; undefined when it can't be told.
+   */
+  networkStatus?: (home: string) => string | undefined;
+  /**
    * Problems in this machine's own setup for the host, whatever session is asking, one line each.
    */
   machineIssues: () => string[];

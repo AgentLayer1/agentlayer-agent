@@ -19,6 +19,7 @@ theme = "dark"
 
 [features]
 omit_skill_descriptions = false
+network_proxy = true
 
 [skills]
 max_context_tokens = 10000
@@ -82,6 +83,9 @@ extends = ":workspace"
 
 [permissions.agentlayer.network]
 enabled = true
+
+[permissions.agentlayer.network.domains]
+"pypi.org" = "allow"
 
 [permissions.agentlayer.workspace_roots]
 "<SCRATCH>/code" = true

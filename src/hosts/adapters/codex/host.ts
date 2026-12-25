@@ -1,7 +1,7 @@
 import { claudeProtocol } from '@/hosts/adapters/claude/protocol';
 import { FOLDERS, staticContextFiles } from '@/config';
 import { CLAUDE_CODE_ONLY, resultReply, type HostAdapter } from '@/hosts/contract';
-import { isRecord } from '@/shared/json-block';
+import { isRecord, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
 import { existingTarget } from '@/shared/paths';
 import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
@@ -19,16 +19,32 @@ const STATUS_LINE_CODEX = '0.178.0';
 /** Codex's own data folder, where it keeps its config, sessions and plugin copies: `CODEX_HOME`, else `~/.codex`. */
 export const codexDataDir = (): string => resolveEnv('CODEX_HOME') ?? join(homedir(), '.codex');
 
-/** The home the agent's MCP server is registered for in this home's Codex config; undefined when it can't be read. */
-const wiredHome = (home: string): string | undefined => {
+const homeConfig = (home: string): unknown => {
   try {
-    const config: unknown = Bun.TOML.parse(readFileSync(resolve(home, '.codex', 'config.toml'), 'utf-8'));
-    const server = isRecord(config) && isRecord(config.mcp_servers) ? config.mcp_servers[pluginName()] : undefined;
-    const value = isRecord(server) && isRecord(server.env) ? server.env.AGENT_HOME : undefined;
-    return typeof value === 'string' ? value : undefined;
+    return Bun.TOML.parse(readFileSync(resolve(home, '.codex', 'config.toml'), 'utf-8'));
   } catch {
     return undefined;
   }
+};
+
+/** Whether a Codex config holds commands to its profile's sites; the switch is a boolean or a table with `enabled`. */
+export const codexProxyEnabled = (config: unknown): boolean => {
+  const proxy = valueAt(config, 'features', 'network_proxy');
+  return proxy === true || valueAt(proxy, 'enabled') === true;
+};
+
+const networkStatus = (home: string): string | undefined => {
+  const config = homeConfig(home);
+  const profile = valueAt(config, 'default_permissions');
+  if (profile !== pluginName()) {
+    return typeof profile === 'string' ? `set by your own profile, ${profile}` : undefined;
+  }
+  if (!codexProxyEnabled(config)) {
+    return 'commands can reach any site: network_proxy is off in .codex/config.toml';
+  }
+  const rules = valueAt(config, 'permissions', profile, 'network', 'domains');
+  const allowed = isRecord(rules) ? Object.values(rules).filter((rule) => rule === 'allow').length : 0;
+  return `commands are held to the sites the home allows (${allowed})`;
 };
 
 /** Far more than a rollout's first record holds (about 30 KB, its instructions included). */
@@ -109,7 +125,7 @@ export const codexHost = {
     guard: { level: 'yes' },
     rules: {
       level: 'partial',
-      note: "the home's allowed network domains need Codex's experimental network proxy; until then the rules file is the only outbound gate; and it reads telemetry export (`otel`) from the operator's own config alone"
+      note: "the home's list of sites holds shell commands only, through a proxy Codex calls experimental, and not its web search; and it reads telemetry export (`otel`) from the operator's own config alone"
     },
     tools: {
       level: 'partial',
@@ -142,6 +158,7 @@ export const codexHost = {
   },
   setup: 'Start codex from this home and run $upgrade, which wires the home',
   machineIssues: () => [],
+  networkStatus,
   ...claudeProtocol,
   // A subagent's hooks carry its own rollout, so the call is the subagent's: no context and no capture of its own.
   readPayload: (raw) => {
@@ -170,8 +187,8 @@ export const codexHost = {
   skill: (name) => `$${name}`,
   usedBy: (home) => existsSync(resolve(home, '.codex', 'hooks.json')),
   homeIssues: (home, skill) => {
-    const wiredFor = wiredHome(home);
-    return wiredFor === undefined || existingTarget(wiredFor) === existingTarget(home)
+    const wiredFor = valueAt(homeConfig(home), 'mcp_servers', pluginName(), 'env', 'AGENT_HOME');
+    return typeof wiredFor !== 'string' || existingTarget(wiredFor) === existingTarget(home)
       ? []
       : [
           `\`.codex/config.toml\` serves the agent from ${wiredFor}, not this home (a copied home keeps the old wiring), so Codex sessions here read and write that home — run \`${skill('upgrade')}\` from Codex in this home to rewire it`

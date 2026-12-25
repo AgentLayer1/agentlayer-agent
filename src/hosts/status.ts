@@ -23,6 +23,7 @@ export interface HostFacts {
   cli: HostStatus;
   wired: boolean;
   issues: string[];
+  network?: string;
 }
 
 export interface HostView extends Omit<HostFacts, 'issues'> {
@@ -31,7 +32,7 @@ export interface HostView extends Omit<HostFacts, 'issues'> {
 }
 
 /** One host's state and what's left to do, from what was read about it. */
-export const viewOf = ({ host, cli, wired, issues }: HostFacts, registration: Registration): HostView => {
+export const viewOf = ({ host, cli, wired, issues, network }: HostFacts, registration: Registration): HostView => {
   const cliTodos: Todo[] =
     cli.state === 'outdated'
       ? [
@@ -58,7 +59,7 @@ export const viewOf = ({ host, cli, wired, issues }: HostFacts, registration: Re
         : wired
           ? 'ready'
           : 'not-set-up';
-  return { host, cli, wired, state, todos: state === 'not-set-up' ? [{ text: host.setup, commands: [] }] : todos };
+  return { host, cli, wired, network, state, todos: state === 'not-set-up' ? [{ text: host.setup, commands: [] }] : todos };
 };
 
 const NO_REGISTRATION: Registration = { findings: [], warnings: [] };
@@ -99,7 +100,8 @@ export const gatherHosts = (home: string | undefined): HostsOverview => {
     }
     const wired = home !== undefined && host.usedBy(home);
     const issues = wired && home ? [...host.homeIssues(home, host.skill), ...host.machineIssues()] : [];
-    return viewOf({ host, cli, wired, issues }, registration);
+    const network = wired && home ? host.networkStatus?.(home) : undefined;
+    return viewOf({ host, cli, wired, issues, network }, registration);
   });
   return { home, hosts, warnings: registration.warnings };
 };

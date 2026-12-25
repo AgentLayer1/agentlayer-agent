@@ -101,6 +101,9 @@ homes that hold every one of their own settings.
   it with yours, and takes over your own blocks that lie outside the agent's folders. The home also sets
   its model's whole context window and keeps the terminal's scrollback. Codex is asked to accept the
   config before it is written.
+- In a Codex home, shell commands reach only the sites the home allows, as under Claude Code, where they
+  could reach any. Codex calls the proxy behind it experimental; its web search and MCP tools don't go
+  through it. `hosts status` says whether the limit is on.
 - The Antigravity note is built from the home's rules, and lists the files a wildcard rule matches today.
   It also turns the feedback survey off and sets the detail to high, unless you chose either.
 - The morning brief opens with a card under 150 words: up to three picks and what else is due. An
@@ -155,6 +158,10 @@ homes that hold every one of their own settings.
 - `manual: optional` — a longer context window can cost more. For a smaller one, set
   `modelSettings.<model>.autoCompactWindow` in the home's `.claude/settings.local.json`; in a Codex
   home, `model_context_window` and `model_auto_compact_token_limit` in `.codex/config.toml`.
+- `manual: optional` — Codex only: a command there that needs a site the home doesn't allow now fails. Add
+  the site to `sandbox.network.allowedDomains` in the home's `.claude/settings.json` and run the upgrade
+  again. To lift the limit, set `network_proxy = false` under `[features]` in the home's
+  `.codex/config.toml`.
 - `manual: optional` — Codex only: when the upgrade says the hooks changed, run `/hooks` in your next
   Codex session and trust them; until then Codex runs none of them. Then restart your open Codex
   sessions.

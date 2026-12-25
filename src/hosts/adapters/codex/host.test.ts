@@ -71,6 +71,24 @@ describe("Codex's glossary", () => {
 describe("Codex's home issues", () => {
   const skill = (name: string): string => `$${name}`;
 
+  test("says whether commands are held to the home's sites, and claims nothing for a profile of the operator's own", () => {
+    const home = homeWiredFor('Proxy');
+    const status = (proxy: string, selected = pluginName()) => {
+      writeFileSync(
+        join(home, '.codex', 'config.toml'),
+        `default_permissions = "${selected}"\n[features]\nnetwork_proxy = ${proxy}\n` +
+          `[permissions.${pluginName()}.network.domains]\n"example.org" = "allow"\n"other.example" = "deny"\n`
+      );
+      return codexHost.networkStatus(home);
+    };
+    expect(status('true')).toContain('held to the sites the home allows (1)');
+    expect(status('{ enabled = true }')).toContain('(1)');
+    expect(status('false')).toContain('any site');
+    expect(status('true', 'custom')).toBe('set by your own profile, custom');
+    writeFileSync(join(home, '.codex', 'config.toml'), 'not = [toml');
+    expect(codexHost.networkStatus(home)).toBeUndefined();
+  });
+
   test('a home whose Codex wiring serves another home is told to rewire it', () => {
     const home = homeWiredFor('Copy', join(SCRATCH, 'Original'));
     expect(codexHost.homeIssues(home, skill)).toEqual([expect.stringContaining(join(SCRATCH, 'Original'))]);

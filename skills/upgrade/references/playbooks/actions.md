@@ -183,6 +183,7 @@ Carry into Step 6:
   and set it in the home's config;
 - every step of `copyRefresh` that failed or was skipped, as a `manual:` note: a failed add leaves Codex with no
   copy of the plugin;
+- a restart of open Codex sessions, whenever `mcp.changed` is `true`;
 - the re-trust line, whenever `hooks.changed` is `true` (below).
 
 A refusal (`ok: false`) wrote nothing and never fails the upgrade: quote its `stderr` as a `manual:` note and go on. When

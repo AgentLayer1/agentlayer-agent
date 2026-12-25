@@ -93,6 +93,7 @@ const section = (view: HostView, home: string | undefined, width: number): strin
     heading,
     ...field('CLI', [version]),
     ...field('Home', [homeLine]),
+    ...(view.network ? field('Network', wrap(view.network, textWidth)) : []),
     ...(gaps.length > 0 ? field('Gaps', gaps) : []),
     ...(todoLines.length > 0 ? field('To do', todoLines) : [])
   ];

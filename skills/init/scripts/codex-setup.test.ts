@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
 import { agentSlug, bunFlags, pluginName } from '../../../src/shared/naming';
+import { commandDomains } from './codex-operator-blocks';
 
 const PLUGIN_NAME = pluginName();
 const AGENT_SLUG = agentSlug();
@@ -37,6 +38,35 @@ const seed = (home: string, file: string, content: unknown): string => {
 };
 afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('the sites commands may reach', () => {
+  const home = {
+    sandbox: { network: { allowedDomains: ['*.acme.example', 'Packages.example'] } },
+    permissions: { allow: ['WebFetch(domain:docs.example)', 'WebFetch', 'Bash(ls)'] }
+  };
+
+  test("are the home's, from either list Claude Code reads", () => {
+    const allowed = { '*.acme.example': 'allow', 'packages.example': 'allow', 'docs.example': 'allow' } as const;
+    expect(commandDomains(home, {})).toEqual(allowed);
+    const user = { sandbox: { network: { allowedDomains: ['mine.example'] } }, permissions: { allow: ['WebFetch(domain:mine.example)'] } };
+    expect(commandDomains(home, user), "the operator's own grants don't reach a home").toEqual(allowed);
+  });
+
+  test("lose every one the home or the operator blocks, in either list", () => {
+    const user = { sandbox: { network: { deniedDomains: ['secret.acme.example'] } }, permissions: { deny: ['WebFetch(domain:packages.example)'] } };
+    expect(commandDomains(home, user)).toEqual({
+      '*.acme.example': 'allow',
+      'packages.example': 'deny',
+      'docs.example': 'allow',
+      'secret.acme.example': 'deny'
+    });
+  });
+
+  test('are none at all when everything is blocked', () => {
+    expect(commandDomains(home, { permissions: { deny: ['WebFetch(domain:*)'] } })).toEqual({});
+    expect(commandDomains(home, { sandbox: { network: { deniedDomains: ['*'] } } })).toEqual({});
+  });
 });
 
 describe('codex-setup hooks', () => {
@@ -294,14 +324,14 @@ describe('codex-setup mcp registration', () => {
       '**/.env.*': 'deny'
     });
     expect(config.permissions[PLUGIN_NAME].workspace_roots).toBeUndefined();
-    expect(config.permissions[PLUGIN_NAME].network).toEqual({ enabled: true });
+    expect(config.permissions[PLUGIN_NAME].network).toEqual({ enabled: true, domains: {} });
     expect(config.shell_environment_policy.set).toEqual({ AGENT_HOME: home });
     expect(config.tui).toEqual({
       status_line: ['model-with-reasoning', 'current-dir', 'git-branch', 'approval-mode', 'context-used'],
       status_line_use_colors: true,
       alternate_screen: 'never'
     });
-    expect(config.features).toEqual({ omit_skill_descriptions: false });
+    expect(config.features).toEqual({ omit_skill_descriptions: false, network_proxy: true });
     expect(config.skills).toEqual({ max_context_tokens: 10_000 });
     expect(json.profile).toEqual({ name: `${PLUGIN_NAME}`, workspaceRoots: [], rules: [], forbidden: [], servers: [] });
     expect(readFileSync(json.rules.path, 'utf-8')).not.toContain('prefix_rule');
@@ -354,7 +384,7 @@ describe('codex-setup mcp registration', () => {
     expect(config.permissions[PLUGIN_NAME].filesystem['/**/.acme/secrets/**']).toBe('deny');
     expect(config.permissions[PLUGIN_NAME].filesystem[join(homedir(), '.ssh', '**')]).toBe('deny');
     expect(config.permissions[PLUGIN_NAME].filesystem[':workspace_roots']['vault/**']).toBe('deny');
-    expect(JSON.stringify(config)).not.toContain('example.com');
+    expect(config.permissions[PLUGIN_NAME].network.domains).toEqual({ 'example.com': 'deny' });
     expect(config.shell_environment_policy.set).toEqual({
       AGENT_CODE_PATH: code,
       AGENT_HOME_TIMEZONE: 'Asia/Kuala_Lumpur',
@@ -387,6 +417,33 @@ describe('codex-setup mcp registration', () => {
     const config = Bun.TOML.parse(readFileSync(json.mcp.path, 'utf-8')) as Record<string, any>;
     return { config, profile: config.permissions[PLUGIN_NAME], notes: json.notes };
   };
+  test("a home wired before gets the site limits from both its files, and loses a site it no longer allows", () => {
+    const home = scratch();
+    const dir = join(home, '.claude');
+    mkdirSync(dir);
+    const shared = join(dir, 'settings.json');
+    const grants = (allowedDomains: string[]) => JSON.stringify({ sandbox: { network: { allowedDomains } } });
+    writeFileSync(shared, grants(['one.example']));
+    writeFileSync(join(dir, 'settings.local.json'), grants(['two.example']));
+    seed(home, 'config.toml', `[features]\nhooks = true\n[permissions.${PLUGIN_NAME}.network]\nenabled = true\n`);
+    const first = wiredWith({}, home);
+    expect(first.config.features).toMatchObject({ hooks: true, network_proxy: true });
+    expect(first.profile.network.domains).toEqual({ 'one.example': 'allow', 'two.example': 'allow' });
+    writeFileSync(shared, grants([]));
+    expect(wiredWith({}, home).profile.network.domains).toEqual({ 'two.example': 'allow' });
+    expect(run('--home', home, '--plugin-root', PLUGIN, '--write').json.mcp.changed).toBe(false);
+  });
+
+  test("keeps the operator's proxy switch and says what that leaves open; a profile of their own gets no proxy", () => {
+    const home = scratch();
+    seed(home, 'config.toml', '[features]\nnetwork_proxy = false\n');
+    const off = wiredWith({}, home);
+    expect(off.config.features.network_proxy).toBe(false);
+    expect(off.notes).toContainEqual(expect.stringContaining('can reach any site'));
+    seed(home, 'config.toml', 'default_permissions = "custom"\n');
+    expect(wiredWith({}, home).config.features.network_proxy).toBeUndefined();
+  });
+
   const homeDenying = (...deny: string[]): string => {
     const home = scratch();
     mkdirSync(join(home, '.claude'));
@@ -643,7 +700,7 @@ describe('codex-setup mcp registration', () => {
     const written = readFileSync(json.mcp.path, 'utf-8');
     expect(written).toContain('model = "gpt-6"\n\n[mcp_servers.other]\ncommand = "other"\n\n[tui]\n');
     expect(written).toContain(
-      `status_line_use_colors = true\nalternate_screen = "never"\n\n[features]\nomit_skill_descriptions = false\n\n[skills]\nmax_context_tokens = 10000\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[mcp_servers.${PLUGIN_NAME}]\n`
+      `status_line_use_colors = true\nalternate_screen = "never"\n\n[features]\nomit_skill_descriptions = false\nnetwork_proxy = true\n\n[skills]\nmax_context_tokens = 10000\n\n[analytics]\nenabled = false\n\n[feedback]\nenabled = false\n\n[mcp_servers.${PLUGIN_NAME}]\n`
     );
     expect(written.startsWith(`default_permissions = "${PLUGIN_NAME}"\n`)).toBe(true);
     expect(written).not.toContain(`/old/${PLUGIN_NAME}`);

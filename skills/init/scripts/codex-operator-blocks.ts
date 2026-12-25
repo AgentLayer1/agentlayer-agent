@@ -1,9 +1,31 @@
 import { isAbsolute, join } from 'node:path';
-import { isRecord, valueAt } from '../../../src/shared/json-block';
+import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
 import { expandTilde, fixedPrefix, isInside, resolvedPath } from '../../../src/shared/paths';
 import { plainPath } from './wiring';
 
 type Table = Record<string, unknown>;
+
+/** Sites named in one sandbox list and one permission list, which Claude Code reads as one for shell commands. */
+const sitesIn = (settings: Table, sandboxList: string, permissionList: string): string[] =>
+  [
+    ...stringsOf(valueAt(settings, 'sandbox', 'network', sandboxList)),
+    ...stringsOf(valueAt(settings, 'permissions', permissionList)).flatMap(
+      (rule) => /^WebFetch\(domain:([^)]+)\)$/.exec(rule)?.[1] ?? []
+    )
+  ].map((site) => site.trim().toLowerCase());
+
+/** The sites a home's shell commands may reach: those the home allows, less any the home or the operator blocks. */
+export const commandDomains = (home: Table, user: Table): Record<string, 'allow' | 'deny'> => {
+  const denied = [home, user].flatMap((settings) => sitesIn(settings, 'deniedDomains', 'deny'));
+  // Codex refuses a config that blocks `*`; one that allows nothing reaches nothing.
+  if (denied.includes('*')) {
+    return {};
+  }
+  return Object.fromEntries([
+    ...sitesIn(home, 'allowedDomains', 'allow').map((site) => [site, 'allow'] as const),
+    ...denied.map((site) => [site, 'deny'] as const)
+  ]);
+};
 
 /** A rule's path in one spelling. One that starts with `..` is relative to where a session starts, which is the home. */
 export const spelledIn =
