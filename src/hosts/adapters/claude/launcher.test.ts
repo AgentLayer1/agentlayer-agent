@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { claudeSubscriptionOf } from '@/config';
+import { claimCodexAccount } from '@/home/codex-account';
 import {
+  AGENT_STARTS,
   agentCommand,
   agentFunctions,
   AGENT_FUNCTION_TEMPLATE,
@@ -108,22 +110,28 @@ describe('agentFunctions', () => {
   test('finds the shipped agent() with its comment line, and counts it current', () => {
     const user = profile(`export PATH=x\n\n${current}alias ll=ls\n`);
     expect(agentFunctions(user).map(({ lines }) => lines.join('\n'))).toEqual([current.trim()]);
-    expect(agentCommand(user)).toEqual({ current: true, older: [], withoutCodex: [] });
+    expect(agentCommand(user)).toEqual({ current: true, older: [] });
+    expect(agentCommand(user, AGENT_STARTS.codex)).toEqual({ current: true, older: [] });
+  });
+
+  test("an agent() from before --codex starts Claude Code on the agent's account, and not Codex", () => {
+    const user = profile('# AgentLayer: --codex\nagent() {\n  bun launch.js # .env.claude.json\n}\n');
+    expect(agentCommand(user).older).toEqual([]);
+    expect(agentCommand(user, AGENT_STARTS.codex)).toEqual({ current: false, older: [join(user, '.zshrc')] });
   });
 
   test('an older agent() holds the store back until a later one in the same file replaces it', () => {
     expect(agentCommand(profile(`${older}\n`))).toEqual({
       current: false,
-      older: [expect.stringContaining('.zshrc')],
-      withoutCodex: [expect.stringContaining('.zshrc')]
+      older: [expect.stringContaining('.zshrc')]
     });
-    expect(agentCommand(profile(`${older}\n${current}`))).toEqual({ current: true, older: [], withoutCodex: [] });
+    expect(agentCommand(profile(`${older}\n${current}`))).toEqual({ current: true, older: [] });
     expect(agentCommand(profile(`${current}${older}\n`)).older).toHaveLength(1);
   });
 
   test("ignores someone else's agent() and a profile without one", () => {
     expect(agentFunctions(profile('agent() {\n  ssh-agent "$@"\n}\n'))).toEqual([]);
-    expect(agentCommand(tempDir('agentlayer-user-'))).toEqual({ current: false, older: [], withoutCodex: [] });
+    expect(agentCommand(tempDir('agentlayer-user-'))).toEqual({ current: false, older: [] });
   });
 });
 
@@ -134,21 +142,31 @@ describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', ()
     chmodSync(join(bin, name), 0o755);
   });
   const shells = ['zsh', 'bash'].filter((name) => Bun.which(name) !== null);
+  const user = realpathSync(tempDir('agentlayer-user '));
   const agent = (shell: string, home: string, ...args: string[]): string =>
-    Bun.spawnSync([shell, '-c', `. "${AGENT_FUNCTION_TEMPLATE}"; agent "$@"; printf '%s' "\${CODEX_HOME-unset}"`, shell, ...args], {
-      cwd: home,
-      env: { PATH: [bin, process.env.PATH].join(delimiter) }
-    }).stdout.toString();
+    Bun.spawnSync(
+      [shell, '-c', `. "${AGENT_FUNCTION_TEMPLATE}"; agent "$@"; printf '%s' "\${CODEX_HOME-unset}"`, shell, ...args],
+      {
+        cwd: home,
+        env: { HOME: user, PATH: [bin, process.env.PATH].join(delimiter) }
+      }
+    ).stdout.toString();
 
-  test.each(shells)('%s: --codex starts Codex on the account in the folder, passes the rest on, and leaves nothing set', (shell) => {
-    const home = Bun.spawnSync(['pwd', '-P'], { cwd: tempDir('agentlayer-home ') }).stdout.toString().trim();
-    expect(agent(shell, home, '--codex', 'resume', 'a b')).toBe('codex|unset|resume|a b|unset');
-    const account = join(home, '.codex', 'account');
-    mkdirSync(account, { recursive: true });
-    expect(agent(shell, home, '--codex', 'resume', 'a b')).toBe(
-      `codex|${account}|-c|cli_auth_credentials_store=auto|resume|a b|unset`
-    );
-    expect(agent(shell, home, '--continue')).toBe('claude|unset|--continue|unset');
-    expect(agent(shell, home)).toBe('claude|unset|unset');
-  });
+  test.each(shells)(
+    "%s: --codex starts Codex on the home's own account, passes the rest on, and leaves nothing set",
+    (shell) => {
+      const [home, other] = ['Nova', 'Nova 2'].map((name) => join(user, shell, name)) as [string, string];
+      [home, other].forEach((folder) => mkdirSync(folder, { recursive: true }));
+      expect(agent(shell, home, '--codex', 'resume', 'a b'), 'no state folder yet').toBe(
+        'codex|unset|resume|a b|unset'
+      );
+      const account = claimCodexAccount(home, user);
+      expect(agent(shell, home, '--codex', 'resume', 'a b')).toBe(
+        `codex|${account}|-c|cli_auth_credentials_store=auto|resume|a b|unset`
+      );
+      expect(agent(shell, other, '--codex'), 'another home, its name the start of this one').toBe('codex|unset|unset');
+      expect(agent(shell, home, '--continue')).toBe('claude|unset|--continue|unset');
+      expect(agent(shell, home)).toBe('claude|unset|unset');
+    }
+  );
 });

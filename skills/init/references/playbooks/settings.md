@@ -120,9 +120,9 @@ Cross-platform core (always written). The `~/.ssh`, `~/.aws`, etc. entries resol
   "Read(//**/.state/secrets/**)",
   "Edit(//**/.state/secrets/**)",
   "Edit(/**/bunfig.toml)",
-  "Edit(/.codex/account/**)",
-  "Read(/.codex/account/auth.json)",
-  "Read(/.codex/account/.credentials.json)"
+  "Read(~/.local/state/agentlayer/*.codex/auth.json)",
+  "Read(~/.local/state/agentlayer/*.codex/.credentials.json)",
+  "Edit(~/.local/state/agentlayer/*.codex/**)"
 ]
 ```
 

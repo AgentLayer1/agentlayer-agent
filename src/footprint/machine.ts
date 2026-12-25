@@ -63,6 +63,7 @@ const history = (machine: Machine): FootprintItem[] => {
     ];
   });
   const orphans = listDirs(root)
+    .filter((name) => name.endsWith('.git'))
     .map((name) => join(root, name))
     .filter((folder) => !kept.some((path) => samePath(resolvedPath(path), resolvedPath(folder), dirs.platform)))
     .map((folder): FootprintItem => {

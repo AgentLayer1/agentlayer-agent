@@ -1,5 +1,6 @@
 import { claudeProtocol } from '@/hosts/adapters/claude/protocol';
-import { codexAccountOf, FOLDERS, hasCodexAccount, staticContextFiles } from '@/config';
+import { FOLDERS, staticContextFiles } from '@/config';
+import { codexAccountOf, isCodexAccount } from '@/home/codex-account';
 import { CLAUDE_CODE_ONLY, resultReply, type HostAdapter } from '@/hosts/contract';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
@@ -24,7 +25,7 @@ const STATUS_LINE_CODEX = '0.178.0';
 export const codexDataDir = (): string => {
   const usual = join(homedir(), '.codex');
   const set = resolveEnv('CODEX_HOME');
-  if (!set || !resolve(set).endsWith(join('.codex', 'account'))) {
+  if (!set || !isCodexAccount(set)) {
     return set ?? usual;
   }
   try {
@@ -33,6 +34,12 @@ export const codexDataDir = (): string => {
     return usual;
   }
 };
+
+/** What is wrong with a session running from the Codex folder `running` in a home whose own account is `account`. */
+export const accountIssue = (home: string, account: string | undefined, running: string): string | null =>
+  account === undefined || samePath(existingTarget(running), existingTarget(account))
+    ? null
+    : `runs on your main Codex account. Unless you are resuming an older session, /quit, then run: cd ${shellQuoted(home)} && agent --codex`;
 
 const homeConfig = (home: string): unknown => {
   try {
@@ -211,16 +218,14 @@ export const codexHost = {
   },
   launchIssue: () => {
     const home = FOLDERS.HOME;
-    const running = resolveEnv('CODEX_HOME') ?? codexDataDir();
-    if (!hasCodexAccount(home) || samePath(existingTarget(running), existingTarget(codexAccountOf(home)))) {
-      return null;
-    }
-    const issue = `runs on your main Codex account. Unless you are resuming an older session, /quit, then run: cd ${shellQuoted(home)} && agent --codex`;
-    return {
-      label: 'Account',
-      banner: issue,
-      section: `## ⚠️ Codex account\n\nThis agent has its own Codex account, but this session ${issue}\n\n**Report this to the operator before anything else.**`
-    };
+    const issue = accountIssue(home, codexAccountOf(home), resolveEnv('CODEX_HOME') ?? codexDataDir());
+    return issue === null
+      ? null
+      : {
+          label: 'Account',
+          banner: issue,
+          section: `## ⚠️ Codex account\n\nThis agent has its own Codex account, but this session ${issue}\n\n**Report this to the operator before anything else.**`
+        };
   },
   delivery: {
     kind: 'inject',

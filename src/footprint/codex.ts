@@ -4,7 +4,7 @@
  */
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { codexAccountOf } from '@/config';
+import { codexAccounts, signOutCommand } from '@/home/codex-account';
 import { CODEX_HOOK_COMMAND } from '@/hosts/adapters/codex/host';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { shellQuoted } from '@/shared/shell-quote';
@@ -237,25 +237,30 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
   ];
 };
 
-/** Each agent's own sign-in, which the system's keychain keeps after the agent's folder is gone. */
+/** Each agent's own Codex account, which stays behind when the agent's folder goes, its sign-in in the system's keychain. */
 const accounts = (machine: Machine): FootprintItem[] =>
-  machine.homes
-    .filter((home) => existsSync(codexAccountOf(home)))
-    .map((home) => ({
-      id: `codex-account:${home}`,
-      ...ownedBy(home),
+  codexAccounts(join(machine.dirs.state, machine.plugin)).map(({ folder, home }) => {
+    const owner = home === undefined ? undefined : homeNamed(machine, home);
+    const deleted = deleteCommand(folder, machine.dirs.platform);
+    return {
+      id: `codex-account:${folder}`,
+      ...ownedBy(owner),
       area: AREA,
-      title: 'Its own Codex sign-in',
-      why: 'The account `agent --codex` starts Codex on. The sign-in is kept in your keychain, so sign out before the folder goes.',
-      path: codexAccountOf(home),
+      title: owner
+        ? 'Its own Codex account'
+        : home
+          ? `The Codex account of ${basename(home)}, an agent that is gone`
+          : 'Codex sessions of an account an agent no longer uses',
+      why: home
+        ? 'What `agent --codex` starts Codex on: a sign-in, kept in your keychain, and the sessions run on it. Sign out before the folder goes.'
+        : 'Kept when the account was taken off its agent, signed out already.',
+      path: folder,
       removal: {
         kind: 'command',
-        commands: [
-          `CODEX_HOME=${shellQuoted(codexAccountOf(home))} codex -c cli_auth_credentials_store=auto logout`,
-          deleteCommand(codexAccountOf(home), machine.dirs.platform)
-        ]
+        commands: home ? [`CODEX_HOME=${shellQuoted(folder)} ${signOutCommand(folder).join(' ')}`, deleted] : [deleted]
       }
-    }));
+    };
+  });
 
 export const codexItems = (machine: Machine): FootprintItem[] => {
   const configPath = join(machine.dirs.codex, 'config.toml');

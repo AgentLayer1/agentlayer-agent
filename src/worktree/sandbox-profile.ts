@@ -200,7 +200,7 @@ const SECRET_PATTERNS = [
   '/secrets(/|$)',
   '/credentials(/|$)',
   '/\\.state/secrets(/|$)',
-  '/\\.codex/(account/)?(auth|\\.credentials)\\.json$',
+  '\\.codex/(auth|\\.credentials)\\.json$',
   '/Library/Application Support/.*/(metamask|electrum|exodus|phantom|solflare)[^/]*(/|$)',
   '/\\.env(\\.[^/]+)?$'
 ];

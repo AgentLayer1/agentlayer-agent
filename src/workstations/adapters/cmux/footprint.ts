@@ -94,13 +94,10 @@ const cmuxSettings = (machine: Machine): FootprintItem[] => {
   const template = readJson(join(dirs.plugin, 'install', 'templates', 'cmux.json'));
   const yours = readJson(path);
   const templateActions = isRecord(template.actions) ? template.actions : {};
-  // The Claude Code button runs the agent launcher on a machine that has one.
+  // Where an agent has its own account, its host's button starts through `agent`.
+  const ownAccount: Readonly<Record<string, string>> = { claude: 'agent', codex: OWN_CODEX_ACTION.command };
   const variants = (name: string, action: unknown): unknown[] =>
-    name === 'claude' && isRecord(action)
-      ? [action, { ...action, command: 'agent' }]
-      : name === 'codex'
-        ? [action, OWN_CODEX_ACTION]
-        : [action];
+    name in ownAccount && isRecord(action) ? [action, { ...action, command: ownAccount[name] }] : [action];
   const actions = Object.entries({ ...templateActions, ...HOST_ACTIONS })
     .filter(([name, action]) =>
       variants(name, action).some((variant) => Bun.deepEquals(valueAt(yours, 'actions', name), variant))

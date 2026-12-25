@@ -332,7 +332,8 @@ const allMatches = [...matches, ...otherHosts.flatMap(otherMatch)].sort(
 const knowledge = process.env.AGENT_KNOWLEDGE?.trim() || (agentHome ? join(agentHome, 'knowledge') : null);
 const since = cutoffMs === null ? null : new Date(cutoffMs).toISOString().slice(0, 10);
 // Found by id on any host, in any folder and at any age, since a note can outlive the search's scope and window.
-const brain = (knowledge ? searchBrain(join(knowledge, 'raw', 'sessions'), loweredTerms, since) : []).map((match) => {
+const brainMatches = knowledge ? searchBrain(join(knowledge, 'raw', 'sessions'), loweredTerms, since) : [];
+const brain = brainMatches.slice(0, MAX_RESULTS).map((match) => {
   const found = locateSession(match.session_id);
   return {
     ...match,
@@ -351,8 +352,8 @@ process.stdout.write(
       matched: allMatches.length,
       truncated: allMatches.length > MAX_RESULTS,
       sessions: allMatches.slice(0, MAX_RESULTS),
-      brain_matched: brain.length,
-      brain: brain.slice(0, MAX_RESULTS)
+      brain_matched: brainMatches.length,
+      brain
     },
     null,
     1

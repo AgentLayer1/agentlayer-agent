@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codexDataDir, codexHost } from '@/hosts/adapters/codex/host';
+import { accountIssue, codexDataDir, codexHost } from '@/hosts/adapters/codex/host';
 import { pluginName } from '@/shared/naming';
 
 const SCRATCH = mkdtempSync(join(tmpdir(), 'codex-host-'));
@@ -44,35 +44,35 @@ describe("Codex's hook payloads", () => {
 });
 
 describe("an agent's own Codex account", () => {
-  const home = join(SCRATCH, 'Account');
-  const account = join(home, '.codex', 'account');
-  const under = <T>(codexHome: string | undefined, read: () => T): T => {
-    const saved = { AGENT_HOME: process.env.AGENT_HOME, CODEX_HOME: process.env.CODEX_HOME };
-    const set = (values: Record<string, string | undefined>): void =>
-      Object.entries(values).forEach(([key, value]) => (value === undefined ? delete process.env[key] : (process.env[key] = value)));
-    set({ AGENT_HOME: home, CODEX_HOME: codexHome });
+  const account = join(realpathSync(SCRATCH), 'Nova.codex');
+  const dataDirUnder = (codexHome: string | undefined): string => {
+    const saved = process.env.CODEX_HOME;
+    const set = (value: string | undefined): unknown =>
+      value === undefined ? delete process.env.CODEX_HOME : (process.env.CODEX_HOME = value);
+    set(codexHome);
     try {
-      return read();
+      return codexDataDir();
     } finally {
       set(saved);
     }
   };
 
   test('the session is told when it runs on the main account instead, and only then', () => {
-    mkdirSync(home, { recursive: true });
-    expect(under(undefined, codexHost.launchIssue), 'no account yet').toBeNull();
-    mkdirSync(account, { recursive: true });
-    expect(under(undefined, codexHost.launchIssue)?.banner).toContain('&& agent --codex');
-    expect(under(account, codexHost.launchIssue)).toBeNull();
+    const [home, main] = ['/work/Nova', '/work/.codex'];
+    expect(accountIssue(home, undefined, main), 'no account of its own').toBeNull();
+    expect(accountIssue(home, account, main)).toContain(`cd '/work/Nova' && agent --codex`);
+    expect(accountIssue(home, account, account)).toBeNull();
   });
 
   test("the operator's Codex folder stays theirs in a session on the agent's account, and a folder they chose is kept", () => {
-    expect(under(account, codexDataDir)).toBe(join(homedir(), '.codex'));
-    expect(under(undefined, codexDataDir)).toBe(join(homedir(), '.codex'));
-    const theirs = join(realpathSync(SCRATCH), 'theirs');
-    expect(under(theirs, codexDataDir)).toBe(theirs);
+    const [usual, theirs] = [join(homedir(), '.codex'), join(SCRATCH, 'theirs')];
+    mkdirSync(account);
+    writeFileSync(join(account, 'agent-home'), '/work/Nova\n');
+    expect(dataDirUnder(account)).toBe(usual);
+    expect(dataDirUnder(undefined)).toBe(usual);
+    expect(dataDirUnder(theirs)).toBe(theirs);
     symlinkSync(join(theirs, 'config.toml'), join(account, 'config.toml'));
-    expect(under(account, codexDataDir), 'the folder the account links to').toBe(theirs);
+    expect(dataDirUnder(account), 'the folder the account links to').toBe(theirs);
   });
 });
 

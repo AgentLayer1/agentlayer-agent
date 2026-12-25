@@ -87,8 +87,6 @@ describe.skipIf(!LIVE)("the installed Codex, under a home's generated profile", 
       expect(read.stdout).not.toContain('hidden');
     });
     expect(profiled('sh', '-c', 'echo x >> .claude/settings.json').status).not.toBe(0);
-    put(join(HOME, '.codex', 'account', 'x'), '');
-    expect(profiled('sh', '-c', 'echo x >> .codex/account/x').status, "the agent's own Codex account").not.toBe(0);
   });
 
   test("a local service is out of reach until the home opens them, and the site limit holds after", () => {

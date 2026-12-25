@@ -5,14 +5,16 @@
  * Run in the operator's own terminal, since the agent can reach neither: `bun claude-account.ts --home=<agent home>`.
  * `codex-account.ts` shares the shell profile half.
  */
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { claudeSubscriptionOf } from '../../../src/config';
+import { backupsOf, newBackup } from '../../../src/home/backups';
 import { readValue } from '../../../src/keystore/command';
 import { saveInFile, valueInFile } from '../../../src/keystore/keys';
 import { parseSecretValue } from '../../../src/keystore/registry';
 import { CLI_COMMAND } from '../../../src/shared/naming';
+import { flagOf } from '../../../src/shared/utils';
 
 const TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN';
 const TEMPLATE = resolve(import.meta.dir, '..', '..', '..', 'templates', 'shell', 'agent.sh');
@@ -68,16 +70,15 @@ export const withoutAgentFunctions = (text: string): string => {
   return [...scan.out, ...(scan.block ?? [])].join('\n');
 };
 
-/** Backs the profile up into `<home>/.state/updates/agent-command-<stamp>/`, then rewrites it. Returns the backup. */
-export const installAgentFunction = (profile: string, home: string, stamp: string): string | undefined => {
+/** Backs the profile up into the home's own backups, then rewrites it. Returns the copy. */
+export const installAgentFunction = (profile: string, home: string): string | undefined => {
   const template = readFileSync(TEMPLATE, 'utf-8');
   if (!existsSync(profile)) {
     writeFileSync(profile, template.trimStart());
     return undefined;
   }
   const text = readFileSync(profile, 'utf-8');
-  const backup = join(home, '.state', 'updates', `agent-command-${stamp}`, basename(profile));
-  mkdirSync(dirname(backup), { recursive: true });
+  const backup = join(newBackup(backupsOf(home), 'agent-command'), basename(profile));
   copyFileSync(profile, backup);
   // Written in place, so a profile that is a link into a dotfiles repo stays a link.
   writeFileSync(profile, `${withoutAgentFunctions(text).replace(/\n*$/, '\n')}${template}`);
@@ -87,7 +88,7 @@ export const installAgentFunction = (profile: string, home: string, stamp: strin
 /** Puts the current `agent` function in the profile a new terminal reads, and says where. */
 export const setUpAgentCommand = (home: string): string => {
   const profile = profileFor(homedir(), process.env.SHELL, process.platform);
-  const backup = installAgentFunction(profile, home, new Date().toISOString().replace(/\D/g, '').slice(0, 14));
+  const backup = installAgentFunction(profile, home);
   return `The agent command is in ${profile}${backup ? ` (the file as it was is in ${backup})` : ''}.`;
 };
 
@@ -97,7 +98,7 @@ const fail = (message: string): never => {
 };
 
 if (import.meta.main) {
-  const given = process.argv.find((arg) => arg.startsWith('--home='))?.slice('--home='.length);
+  const given = flagOf(process.argv, 'home');
   const home = given ? resolve(given) : '';
   if (!home || !existsSync(join(home, '.state'))) {
     fail('Usage: bun claude-account.ts --home=<agent home>');

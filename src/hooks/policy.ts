@@ -158,18 +158,13 @@ const inWiring = (target: string, scope: Scope): boolean =>
 /**
  * A path read against the home and resolved, when it lands in the home's wiring and in the home itself (a wiring
  * folder linked elsewhere counts as wiring when refusing a write, never when making one); null for anything else.
- * `.mcp.json` is a file, so only the file itself qualifies, never a path under it, and an agent's own Codex account is
- * the operator's to set up.
+ * `.mcp.json` is a file, so only the file itself qualifies, never a path under it.
  */
 export const wiringTarget = (path: string, home: string): string | null => {
   const scope = scopeOf({ home, cwd: home, settings: {} });
   const target = scope.target(path);
   const mcp = scope.canonical(scope.join(scope.home, MCP_FILE));
-  const account = scope.canonical(scope.join(scope.home, '.codex', 'account'));
-  return inWiring(target, scope) &&
-    scope.within(target, scope.home) &&
-    !scope.within(target, account) &&
-    (target === mcp || !scope.within(target, mcp))
+  return inWiring(target, scope) && scope.within(target, scope.home) && (target === mcp || !scope.within(target, mcp))
     ? target
     : null;
 };

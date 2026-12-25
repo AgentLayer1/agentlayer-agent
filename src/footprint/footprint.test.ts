@@ -338,6 +338,33 @@ describe('footprint', () => {
     });
   });
 
+  test("an agent's own Codex account signs out before its folder goes, and one whose agent is gone is left behind, never taken for a history", () => {
+    const { dirs, write, agent, gather } = machine();
+    const ada = agent('Ada');
+    const account = (name: string, home: string): string => {
+      const folder = join(dirs.state, PLUGIN, `${name}.codex`);
+      write(join(folder, 'agent-home'), `${home}\n`);
+      return folder;
+    };
+    const elsewhere = join(dirs.user, 'Elsewhere', 'Nova');
+    write(join(elsewhere, '.state', 'version.json'), { plugin: PLUGIN });
+    const [own, orphan] = [account('Ada', ada), account('Scout', join(dirs.agents, 'Scout'))];
+    const [far, released] = [account('Nova', elsewhere), account('Old', '')];
+    const items = gather().items;
+    const commands = (folder: string): string[] => {
+      const item = items.find(({ id }) => id === `codex-account:${folder}`);
+      return item?.removal.kind === 'command' ? item.removal.commands : [];
+    };
+    expect(items.find(({ id }) => id === `codex-account:${own}`)?.home).toBe(ada);
+    expect(items.find(({ id }) => id === `codex-account:${orphan}`)?.group).toBe(GROUPS.LEFTOVER);
+    expect(items.find(({ id }) => id === `codex-account:${far}`)?.home, 'an agent nothing else names').toBe(elsewhere);
+    [own, orphan].forEach((folder) =>
+      expect(commands(folder)).toEqual([expect.stringContaining('logout'), expect.stringContaining(folder)])
+    );
+    expect(commands(released)).toEqual([expect.stringContaining(released)]);
+    expect(items.filter(({ id }) => id.startsWith('history:'))).toEqual([]);
+  });
+
   test('history kept outside the agent: the folder and its pointer, an orphan, then the folder holding them', () => {
     const { root, dirs, write, agent, ids, gather } = machine();
     const ada = agent('Ada');

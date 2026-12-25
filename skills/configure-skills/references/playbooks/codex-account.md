@@ -1,24 +1,22 @@
 # Codex account: run this agent on its own ChatGPT account
 
-Codex has one sign-in per computer, so every agent uses it. An agent can have its own: a Codex folder inside its home,
-`.codex/account/`, with its own sign-in and sessions. The operator starts it with `agent --codex`. Their own Codex
-settings, profiles, hooks, rules, agents, skills and plugins stay in effect there, linked rather than copied, and the
-home's own `.codex/config.toml` still wins over them.
+Codex has one sign-in per computer, so every agent uses it. An agent can have its own: a Codex folder with its own
+sign-in and sessions, in `~/.local/state/agentlayer/`, outside the home so a synced one never copies it. The operator
+starts it with `agent --codex`. Their own Codex settings, profiles, hooks, rules, agents, skills and plugins stay in
+effect there, linked rather than copied, and the home's own `.codex/config.toml` still wins over them.
 
 It is typed in the home's top folder. Anywhere else, or in a home without an account of its own, it starts plain
-`codex` on the main account.
-Whatever follows it goes to Codex (`agent --codex login`, `agent --codex resume <id>`).
+`codex` on the main account. Whatever follows it goes to Codex (`agent --codex login`, `agent --codex resume <id>`).
 
 ## Rules
 
 - **The operator runs each command in their own terminal**, not this chat: signing in opens a browser, and your shell
-  can't write their shell profile or the account folder. Hand over every line ready to paste, with this home's
+  can write neither their shell profile nor the account folder. Hand over every line ready to paste, with this home's
   absolute path and the plugin root filled in.
 - **Never open the account folder's `auth.json`.** Codex keeps the sign-in in the system's keychain and falls back to
   that file where there is none; the home's settings block it.
 - **Any ChatGPT plan works.** The same account may be used for several agents; two accounts need two sign-ins.
 - **macOS and Linux only** for now. On Windows, say so and stop.
-- **Never a home that syncs** (iCloud, Dropbox): Codex keeps open databases in the folder. The script refuses one.
 
 ## Set up
 
@@ -26,8 +24,8 @@ Whatever follows it goes to Codex (`agent --codex login`, `agent --codex resume 
 2. **Make the folder and set up `agent`:** hand over one line:
    `bun "<plugin root>/skills/configure-skills/scripts/codex-account.ts" --home="<home>"`. It brings the home's settings
    and Codex wiring up to date, as an upgrade does, and prints what changed and the lines that put the files back. Then
-   it makes and links the folder, checks that Codex loads the operator's settings from it, and puts the current `agent`
-   function in the profile their shell reads, with a copy of the profile in this home's
+   it makes and links the account folder, checks that Codex loads the operator's settings from it, and puts the current
+   `agent` function in the profile their shell reads, with a copy of the profile in this home's
    `.state/updates/agent-command-<time>/`. When Codex can't load the settings, it names the file: a path that isn't
    complete in the operator's own Codex settings, for them to spell out.
 3. **Sign in:** in a new terminal, `cd "<home>" && agent --codex login`. The browser signs in whichever ChatGPT account
@@ -40,13 +38,14 @@ Whatever follows it goes to Codex (`agent --codex login`, `agent --codex resume 
    to `agent --codex`; it starts plain `codex` for every other agent.
 
 Typing `codex` instead still uses the main account, and the agent's first message warns about it. Sessions from before
-the switch stay with the main account: they resume with `codex resume <id>`. A home moved to another folder or
-computer signs in again, after the script has run there once more.
+the switch stay with the main account: they resume with `codex resume <id>`.
+
+The account belongs to the home's place on this computer. A home that moves, or that syncs to a second computer, has
+none there until steps 2 and 3 run again, and `agent --codex` uses the main account until then.
 
 ## Remove
 
-Hand over one line, so nothing moves unless the sign-out worked:
-`( cd "<home>" && CODEX_HOME="$PWD/.codex/account" codex -c cli_auth_credentials_store=auto logout && mv .codex/account ".state/updates/codex-account-$(date +%Y%m%d%H%M%S)" )`.
-From the next start, `agent --codex` here runs plain `codex` on the main account. The moved folder still holds the
-agent's Codex sessions, which leave the session list with it; the operator deletes it once they aren't wanted. The
-`agent()` function stays, since other agents may use it.
+Hand over `bun "<plugin root>/skills/configure-skills/scripts/codex-account.ts" --home="<home>" --remove`. It signs the
+agent out, and from the next start `agent --codex` here runs plain `codex` on the main account. The agent's own Codex
+sessions leave the session list but stay in the folder it names: setting the account up again brings them back, and the
+operator can delete the folder instead. The `agent()` function stays, since other agents may use it.

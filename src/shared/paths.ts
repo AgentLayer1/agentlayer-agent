@@ -53,6 +53,9 @@ export const existingTarget = (path: string): string => {
   }
 };
 
+/** A path in full, with its symlinks resolved when it exists: how a folder is recorded and compared. */
+export const canonicalPath = (path: string): string => existingTarget(resolve(path));
+
 /** A path with its symlinks resolved through the longest part of it that exists and can be read. */
 export const resolvedPath = (path: string): string => {
   try {

@@ -11,7 +11,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { existingTarget } from '@/shared/paths';
+import { canonicalPath } from '@/shared/paths';
 
 export const HOME_GIT_DIR_KEY = 'AGENT_HOME_GIT_DIR';
 export const HOME_BINDING_KEY = 'agent.home';
@@ -29,8 +29,6 @@ export const recordedGitDir = (home: string): string | null => {
     return null;
   }
 };
-
-export const canonicalPath = (path: string): string => existingTarget(resolve(path));
 
 /** The home a history folder was set up for, or null when it isn't a history this feature made. */
 export const boundHome = (gitDir: string): string | null => {

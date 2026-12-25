@@ -34,7 +34,7 @@
  *   one of the first three, each file as
  *   `{ path, changed }`, so the caller knows a hook re-trust is due.
  */
-import { existsSync, lstatSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
@@ -48,8 +48,8 @@ import {
   codexProxyEnabled,
   ownsCodexAgentFile
 } from '../../../src/hosts/adapters/codex/host';
-import { codexAccountOf } from '../../../src/config';
 import { backUp, withUndo } from '../../../src/home/backups';
+import { codexAccountOf } from '../../../src/home/codex-account';
 import { workRootsOf } from '../../../src/home/work-roots';
 import { bunFlags, CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
 import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
@@ -650,26 +650,26 @@ const agentFiles = new Map(
 
 // ── account ──────────────────────────────────────────────────────────────────
 /** What of the operator's Codex folder is a setting of theirs, `<profile>.config.toml` included; the rest is Codex's own data. */
-const OPERATOR_SETTINGS = /^(agents|hooks\.json|plugins|prompts|rules|skills|themes|AGENTS(\.override)?\.md|(.+\.)?config\.toml)$/;
+const OPERATOR_SETTINGS =
+  /^(agents|hooks\.json|plugins|prompts|rules|skills|themes|AGENTS(\.override)?\.md|(.+\.)?config\.toml)$/;
 
 /**
  * Links the operator's own Codex settings into the agent's account folder, when it has one, so they stay in effect and
- * a setting they add later arrives on the next run. A link that leads nowhere (a home copied from another computer) is
- * made again; anything else that already stands there is left alone.
+ * a setting they add later arrives on the next run. A link that leads nowhere, since their folder moved, is made again;
+ * anything else that already stands there is left alone.
  */
 const linkAccount = (): void => {
   const account = codexAccountOf(homeDir);
   const from = dirname(userConfigPath);
-  if (!existsSync(account) || !existsSync(from)) {
+  if (!account || !existsSync(from)) {
     return;
   }
-  const stands = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false }) !== undefined;
   readdirSync(account)
     .map((name) => resolve(account, name))
-    .filter((path) => !existsSync(path) && stands(path))
+    .filter((path) => !existsSync(path))
     .forEach((path) => rmSync(path));
   readdirSync(from)
-    .filter((name) => OPERATOR_SETTINGS.test(name) && !stands(resolve(account, name)))
+    .filter((name) => OPERATOR_SETTINGS.test(name) && !existsSync(resolve(account, name)))
     .forEach((name) => symlinkSync(resolve(from, name), resolve(account, name)));
 };
 

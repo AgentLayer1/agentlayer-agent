@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { FOLDERS, hasCodexAccount, isInitialized, SUBSCRIPTION_MARKER } from '@/config';
+import { FOLDERS, isInitialized, SUBSCRIPTION_MARKER } from '@/config';
 import { backupsOf } from '@/home/backups';
+import { codexAccountOf } from '@/home/codex-account';
 import { mergeSettings } from '@/home/settings-scope';
 import { env } from '@/shared/env';
-import { isRecord } from '@/shared/json-block';
+import { isRecord, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { readText } from '@/shared/text';
 
@@ -248,7 +249,7 @@ const checkCmux = (
   const text = existsSync(path) ? readText(path) : null;
   const yours = text === null ? {} : parseJson(text);
   // The file is the machine's, so a button another agent's account needs stays right in a home without one.
-  const ownCodexButton = ownCodex || child(child(child(yours, 'actions'), 'codex'), 'command') === OWN_CODEX_ACTION.command;
+  const ownCodexButton = ownCodex || valueAt(yours, 'actions', 'codex', 'command') === OWN_CODEX_ACTION.command;
   const template = withHosts(
     mergeSettings(parseJson(shipped) ?? {}, { actions: { claude: { command: launcher } } }),
     hosts,
@@ -359,7 +360,7 @@ export const runSettingsCommand = (file: string | undefined, json: boolean, laun
     isLauncher(launcher) ? launcher : env(SUBSCRIPTION_MARKER) ? 'agent' : 'claude',
     hosts.filter(isHostButton),
     isInitialized() ? backupsOf(FOLDERS.HOME) : undefined,
-    isInitialized() && hasCodexAccount(FOLDERS.HOME)
+    isInitialized() && codexAccountOf(FOLDERS.HOME) !== undefined
   );
   if (json) {
     console.log(JSON.stringify(report, null, 2));

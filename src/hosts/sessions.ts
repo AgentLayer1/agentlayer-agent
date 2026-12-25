@@ -1,4 +1,5 @@
-import { codexAccountOf, FOLDERS } from '@/config';
+import { FOLDERS } from '@/config';
+import { codexAccountOf } from '@/home/codex-account';
 import { codexDataDir, isSubagentThread } from '@/hosts/adapters/codex/host';
 import { HOST_NAMES, type HostName } from '@/hosts/contract';
 import { resumeCommand } from '@/hosts/resume';
@@ -610,11 +611,13 @@ export const locateSession = (
   const [codex] = codexStores(stores).flatMap(({ store, own }) =>
     codexFiles(store).flatMap((file) => {
       const codexId = codexIdOf(file);
-      return codexId?.startsWith(id) ? [{ id: codexId, file, own }] : [];
+      return codexId?.startsWith(id)
+        ? [{ host: 'codex' as const, id: codexId, file, resume: resumeCommand('codex', codexId, own) }]
+        : [];
     })
   );
   if (codex !== undefined) {
-    return { host: 'codex', id: codex.id, file: codex.file, resume: resumeCommand('codex', codex.id, codex.own) };
+    return codex;
   }
   const antigravity = entries(join(stores.antigravity, 'brain')).find(
     (folder) => folder.startsWith(id) && existsSync(antigravityTranscript(stores.antigravity, folder))

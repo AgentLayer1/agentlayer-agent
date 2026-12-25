@@ -131,9 +131,16 @@ describe('readSessions', () => {
     const file = join(day, 'rollout-2026-06-10T10-00-00-cccc9999.jsonl');
     writeFileSync(file, readFileSync(join(stores.codex, own ?? ''), 'utf-8').replaceAll('dddd4444', 'cccc9999'));
     const both = { ...stores, codexAccount };
-    const resumes = readSessions({ since: SINCE, scopes: [PROJECT], hosts: ['codex'], stores: both }).map(({ resume }) => resume);
+    const resumes = readSessions({ since: SINCE, scopes: [PROJECT], hosts: ['codex'], stores: both }).map(
+      ({ resume }) => resume
+    );
     expect(resumes.toSorted()).toEqual(['agent --codex resume cccc9999', 'codex resume dddd4444']);
-    expect(locateSession('cccc', both)).toEqual({ host: 'codex', id: 'cccc9999', file, resume: 'agent --codex resume cccc9999' });
+    expect(locateSession('cccc', both)).toEqual({
+      host: 'codex',
+      id: 'cccc9999',
+      file,
+      resume: 'agent --codex resume cccc9999'
+    });
     expect(locateSession('dddd', both)?.resume).toBe('codex resume dddd4444');
   });
 
