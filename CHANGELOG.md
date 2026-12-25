@@ -52,6 +52,114 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.7.0] - 2026-12-25
+
+Moving in from Cursor, a heartbeat that says less and finishes more, SEO drafts in the `seo` skill, and
+homes that hold every one of their own settings.
+
+### Added
+- Move-in reads Cursor's chats (Grok Build since 30 November 2026): the editor's database, the text
+  copies of its agent chats, and Grok Build's own app and CLI stores, with rule files in
+  `~/.cursor/rules` on offer beside the memory files. Copies of one chat are joined. Chats that name no
+  folder, and stores that couldn't be opened, are reported. Cloud agents' chats and rules typed into
+  Cursor's settings aren't on the computer, and move-in says so.
+- The seo skill drafts the fixes: `improve <url>`, `write <topic>`, `review <draft or url>` and
+  `ai <site>`, on every host and without keys. It never publishes. The audit flags pages ranking 8 to
+  20, and `serpapi_search` names the pages an AI overview cites, or null when the response leaves them
+  out.
+- The inbox shows everything about the same task or pull request as one item. Start opens one session
+  on all of it, Later and Dismiss fall on each, and `messages decide` takes several ids.
+- `prep`, a job that ships on as a pilot: after each morning brief it writes drafts for up to two of the
+  picks to `reports/drafts/`, each on a card that opens it. It has no shell, web or outside tools. It
+  also follows a home's own copy of the brief, and never runs in a home with no morning brief on.
+- A card whose task is finished can carry Close task, which closes it in one press, with no session, and
+  notes on the task what showed it was done.
+- `briefing_facts`, a read-only tool, gives a brief the Hijri date, each entity's tax, the tasks the last
+  brief named that haven't changed, and the cards that left the inbox unanswered.
+- A job can start when another ends (`on: [job:<name>:changed]`), a watch can end itself (`done:`), and
+  three failed runs in a row pause a watch. A pilot with no review date gets a card two weeks in, asking
+  whether to keep it.
+- Research starts from the home's reports, brain, tasks and past sessions, and offers to use, refresh or
+  redo a report that already answers the question. A refresh re-checks the old claims and opens with
+  what changed.
+- `run_upgrade` takes `baseline: true`, which writes whatever a home's own settings, status line and
+  `.gitignore` lack. Init and every upgrade call it.
+
+### Changed
+- A home holds its whole settings baseline itself (blocked commands and files, the sandbox, models,
+  privacy switches), where parts were left out when your own `~/.claude/settings.json` had them. Values
+  you set in the home stay. The upgrade shows the changes first, names each one that overrides your own
+  settings, and ends with one line that puts the old files back.
+- New in that baseline: the 1M context window for Opus 5.6 and Fable 5.2, which the home's setting holds
+  over `/autocompact`; Sonnet 5.6 behind the Haiku tier, in place of 5.5; high effort; and a block on
+  reading `~/.netrc`.
+- In a Codex home, the permission profile holds every read the home denies, since Codex never combines
+  it with yours, and takes over your own blocks that lie outside the agent's folders. The home also sets
+  its model's whole context window and keeps the terminal's scrollback. Codex is asked to accept the
+  config before it is written.
+- The Antigravity note is built from the home's rules, and lists the files a wildcard rule matches today.
+- The morning brief opens with a card under 150 words: up to three picks and what else is due. An
+  unattended brief answers with that card and links the full one. Both briefs leave out a task the last
+  one named, until it changes, presses or blocks another.
+- A card nobody answers in a week leaves the inbox, and the evening wrap names it. It can come back when
+  its task changes or presses, or after two weeks. Cards that name a date, whose task is overdue or due
+  within a week, put off with Later, left by a run, or kept true by a check stay. A card goes when its
+  task closes.
+- Notes go out once a day while none of the last ten was started; one Start brings back three.
+- The `tasks` job may retire an older card that a newer one on the same task has overtaken, whoever
+  posted it.
+- Nothing starts until the Mac has been awake for two minutes, cards included, so keep a heartbeat's
+  cron line at every minute.
+- Every backup goes in the home's `.state/updates/`, the cmux settings' included, where some sat beside
+  your own files.
+- The finances skill treats changed payment details as a warning to confirm, never an update.
+- Claude Code 2.1.354 is the oldest version supported, which Opus 5.6 and Sonnet 5.6 need.
+- Init stops when it is started in your user folder, whose `.claude` settings apply to every project.
+
+### Fixed
+- The evening wrap ran just after midnight: a late run spent the next day's only one. It runs in the
+  evening again.
+- A scheduled run lost while the Mac slept was gone for the day. It gets one more try, and a lost retry
+  is reported.
+- A scout that kept writing after "Sent 1 note" was recorded as having found nothing.
+- Codex refused a home's whole config over a path written `./x`, or one blocked twice.
+- An unreadable user-level Claude settings file refused every call in an Antigravity home. It now adds
+  nothing and is named.
+- Research's privacy check read long numbers inside a source's address as phone numbers, so claims went
+  unchecked.
+- A task whose project prefix holds a number (`hs2-001`) is recognised behind its card.
+
+### Removed
+- The third-party libraries pack. Libraries already installed keep working.
+- `statusline --setting`, which nothing uses now that the baseline writes the entry.
+
+### Upgrade
+- `settings: mandatory` — add `mcp__plugin_agentlayer_agent__briefing_facts` to `permissions.allow`.
+- `template/rules/swift.md: optional` — the further-reading note no longer points at the third-party
+  libraries pack, which is gone.
+- `manual: optional` — Claude Code older than 2.1.354 stops the upgrade: run `claude update`, relaunch,
+  and run it again.
+- `manual: optional` — only if you run a heartbeat: restart the session in its tab, run `/heartbeat`
+  there, and reload any open sidebar. If only cron ticks it, keep the line at every minute: ticks more
+  than 7 minutes apart now post nothing.
+- `manual: optional` — at the first ticks after that, undated cards older than a week leave the inbox;
+  the next evening wrap names them. Press Later on one to keep it, or give its task a due date within
+  the week. A job already on trial may announce one quiet run.
+- `manual: optional` — only with the morning brief on: `prep` starts writing up to two drafts a morning.
+  Pause it to stop them.
+- `manual: optional` — a longer context window can cost more. For a smaller one, set
+  `modelSettings.<model>.autoCompactWindow` in the home's `.claude/settings.local.json`; in a Codex
+  home, `model_context_window` and `model_auto_compact_token_limit` in `.codex/config.toml`.
+- `manual: optional` — Codex only: when the upgrade says the hooks changed, run `/hooks` in your next
+  Codex session and trust them; until then Codex runs none of them. Then restart your open Codex
+  sessions.
+- `manual: optional` — Antigravity only: paste what the note at
+  `.state/updates/antigravity-user-config.md` still lists into the two user-level files it names.
+- `manual: optional` — only if you installed `aaron-he-zhu/seo-geo-claude-skills` or
+  `coreyhaines31/marketingskills` through configure-skills: they keep working, but their SEO skills
+  overlap with `/seo`. Remove the ones you don't use with `bunx skills remove <name>`, run from the
+  home's folder.
+
 ## [1.6.2] - 2026-12-23
 
 A mock skill, the agent's status line in Codex, and a tighter start: the hooks and the tool server no
