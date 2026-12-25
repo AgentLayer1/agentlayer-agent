@@ -17,6 +17,7 @@ import { readRunner, readView, type HeartbeatView } from '@/heartbeat/view';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
+import { subjectsIn } from '@/messages/subject';
 import { proposalCards } from '@/proposals/rules';
 import { reportKind } from '@/reports/kinds';
 import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
@@ -165,6 +166,7 @@ export const sidebarEntry = (
         path: join(home, path)
       })
     );
+  const aboutOf = subjectsIn(work.tasks);
   const card = (project: WorkProject): ProjectCard => {
     const { active, open, blocked, done } = projectLoad(work, project);
     return {
@@ -192,16 +194,12 @@ export const sidebarEntry = (
     olderReports: Math.max(0, openable.length - REPORT_LIMIT),
     recent: recentItems(home, work, recent),
     goals: goalsView(work),
-    proposals: proposalCards(proposals),
-    notes: openNotes(notes, now).map(({ id, title, body, next, sources, at, laterUntil }) => ({
-      id,
-      title,
-      body,
-      next,
-      sources,
-      at,
-      laterUntil
-    })),
+    proposals: proposalCards(proposals, aboutOf),
+    notes: openNotes(notes, now).map((note) => {
+      const { id, title, body, next, sources, at, laterUntil } = note;
+      const about = aboutOf(note);
+      return { id, title, body, next, sources, ...(about ? { about } : {}), at, laterUntil };
+    }),
     responsibilities: responsibilityItems(home, responsibilities, heartbeat?.every ?? DEFAULT_EVERY_MINUTES),
     folder: fileUrl(home),
     heartbeatState: heartbeatStateOf(view, heartbeat, now),

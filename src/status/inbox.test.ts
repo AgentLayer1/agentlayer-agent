@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
 import type { Note, NoteLedger } from '@/notes/ledger';
 import type { Proposal, ProposalLedger } from '@/proposals/ledger';
+import { subjectsIn } from '@/messages/subject';
 import { collectInbox, inboxCards } from './inbox';
 
 const NOW = new Date('2026-06-11T10:00:00+08:00');
@@ -55,9 +56,9 @@ describe('inboxCards', () => {
       NOW
     );
     expect(cards).toEqual([
-      { id: 'p-2', kind: 'proposal', title: 'Update the plugin', badge: 'Proposal', summary: 'A new release is out', at: '2026-06-11T09:30:00+08:00' },
-      { id: 'n-1', kind: 'note', title: 'The install line changed', badge: 'Note', summary: 'Update the snippet on the home page', at: '2026-06-11T09:00:00+08:00' },
-      { id: 'p-1', kind: 'proposal', title: 'Update the plugin', badge: 'updates', summary: 'A new release is out', at: '2026-06-11T08:00:00+08:00' }
+      { id: 'p-2', kind: 'proposal', title: 'Update the plugin', badge: 'Proposal', summary: 'A new release is out', main: 'Start', at: '2026-06-11T09:30:00+08:00', also: [] },
+      { id: 'n-1', kind: 'note', title: 'The install line changed', badge: 'Note', summary: 'Update the snippet on the home page', main: 'Start', at: '2026-06-11T09:00:00+08:00', also: [] },
+      { id: 'p-1', kind: 'proposal', title: 'Update the plugin', badge: 'updates', summary: 'A new release is out', main: 'Start', at: '2026-06-11T08:00:00+08:00', also: [] }
     ]);
   });
 
@@ -74,6 +75,24 @@ describe('inboxCards', () => {
     expect(cards.map(({ id }) => id)).toEqual(['p-back']);
   });
 
+  test('shows what is about one task as one item; a card put off, or one that closes the task, stays out of it', () => {
+    const cards = inboxCards(
+      deck(
+        proposal({ id: 'p-old', title: 'Check the keys' }),
+        proposal({ id: 'p-new', source: 'tasks:aa-001-exposed', title: 'Check what leaked', createdAt: '2026-06-11T09:30:00+08:00' }),
+        proposal({ id: 'p-away', source: 'task:aa-001:send', laterUntil: '2026-06-12T08:00:00+08:00' }),
+        proposal({ id: 'p-close', source: 'task:aa-001:close', closesTask: true })
+      ),
+      notes(note({ source: 'task:aa-001' })),
+      NOW,
+      subjectsIn([{ id: 'aa-001' }])
+    );
+    expect(cards.map(({ id, main, also }) => [id, main, also.map((other) => other.id)])).toEqual([
+      ['p-new', 'Start all', ['n-1', 'p-old']],
+      ['p-close', 'Close task', []]
+    ]);
+  });
+
   test('is empty when nothing waits', () => {
     expect(inboxCards(deck(), notes(), NOW)).toEqual([]);
   });
@@ -85,7 +104,7 @@ test("collectInbox reads the home's two ledgers and names this home's CLI", () =
   writeFileSync(FILES.PROPOSALS, JSON.stringify(deck(proposal({ createdAt: new Date().toISOString() }))));
   writeFileSync(FILES.NOTES, JSON.stringify(notes(note({ at: new Date().toISOString() }))));
   try {
-    const inbox = collectInbox();
+    const inbox = collectInbox([]);
     expect(inbox.cards.map(({ id }) => id).toSorted()).toEqual(['n-1', 'p-1']);
     expect(inbox.cli).toStartWith(`AGENT_HOME='${FOLDERS.HOME}' bun "`);
     expect(inbox.cli).toEndWith('cli.ts"');

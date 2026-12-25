@@ -57,13 +57,15 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
   const jobs = jobsOf(data);
   const inbox = inboxOf(data);
   const proposals = inbox.shown.filter((message) => message.kind === 'proposal');
-  const linkedJob = ({ item }) => jobs.needs.find((job) => job.name === item.responsibility);
+  // An item goes with a job only when all it holds is that job's, so a failed job never takes another's card with it.
+  const isAllOf = ({ item, also = [] }, name) => [item, ...also.map((other) => other.item)].every((each) => each.responsibility === name);
+  const linkedJob = (message) => jobs.needs.find((job) => isAllOf(message, job.name));
   const jobItem = (job) => {
     const state = runStateOf(heartbeat, requested, job.name);
     return {
       key: 'job:' + job.name, type: 'Job', symbol: 'cycle', title: job.title, short: RUN_STATES[state] || laneOf(job).word,
       summary: job.line || job.owns, tags: [job.category], standing: laneOf(job).standing,
-      related: proposals.filter(({ item }) => item.responsibility === job.name).map(({ item }) => 'msg:' + item.id),
+      related: proposals.filter((message) => isAllOf(message, job.name)).map(({ item }) => 'msg:' + item.id),
       facts: [
         ['hourglass', state === 'queued' && waitsBehind(heartbeat, data.entry.responsibilities || [], job.name)],
         ['check', job.line && job.owns], ['clock', job.schedule || job.cadence],
@@ -74,21 +76,37 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
         action.verb === 'run' && state ? { ...action, label: RUN_STATES[state], disabled: true } : action)
     };
   };
-  const messageItem = ({ kind, item, maker }) => ({
-    key: 'msg:' + item.id, type: titleCase(kind), symbol: maker.icon, title: item.title,
-    at: item.at, laterUntil: item.laterUntil, estimate: item.estimate,
-    short: item.estimate ? '~' + item.estimate : when(item.at),
-    summary: kind === 'note' ? item.next || item.body : item.trigger || item.detail,
-    related: linkedJob({ item }) ? ['job:' + item.responsibility] : [],
-    tags: [maker.key, item.due, item.responsibility && data.categoryOf(item.responsibility)],
-    facts: [
-      ['clock', !isShown(item.laterUntil) && 'Back ' + when(item.laterUntil)],
-      ['calendar', item.due],
-      ['note', item.next && item.body], ['bolt', item.trigger && item.detail],
-      ['quote', item.quote], ['lock', item.reach]
-    ],
-    sources: item.sources, actions: messageActions(data, item)
-  });
+  const factsOf = (item) => [
+    ['clock', !isShown(item.laterUntil) && 'Back ' + when(item.laterUntil)],
+    ['calendar', item.due],
+    ['note', item.next && item.body], ['bolt', item.trigger && item.detail],
+    ['quote', item.quote], ['lock', item.reach]
+  ];
+  const messageItem = ({ kind, item, maker, also = [] }) => {
+    const others = also.map((other) => other.item);
+    // Beside its source: how many more it holds, else how long it takes.
+    const estimate = ({ estimate }) => ['hourglass', estimate && '~' + estimate];
+    const size = others.length ? '+' + others.length + ' more' : item.estimate ? '~' + item.estimate : '';
+    return {
+      key: 'msg:' + item.id, keys: others.map(({ id }) => 'msg:' + id), type: titleCase(kind), symbol: maker.icon, title: item.title,
+      at: item.at, laterUntil: item.laterUntil, size, short: size || when(item.at),
+      summary: kind === 'note' ? item.next || item.body : item.trigger || item.detail,
+      related: linkedJob({ item, also }) ? ['job:' + item.responsibility] : [],
+      tags: [{ item, maker }, ...also].flatMap((each) =>
+        [each.maker.key, each.item.due, each.item.responsibility && data.categoryOf(each.item.responsibility), each.item.about]),
+      facts: [
+        ...(others.length ? [estimate(item)] : []),
+        ...factsOf(item),
+        ...also.flatMap((other) => [
+          [other.maker.icon, 'Also: ' + other.item.title + ' · ' + (other.item.trigger || other.item.next)],
+          estimate(other.item),
+          ...factsOf(other.item)
+        ])
+      ],
+      sources: [item, ...others].flatMap(({ sources }) => sources || []),
+      actions: messageActions(data, item, others)
+    };
+  };
   const projectItem = (project) => ({
     key: 'project:' + project.slug, type: 'Project', symbol: 'folder', title: titleCase(project.slug),
     project: project.slug, short: pctDone(project) + '% done',
@@ -126,7 +144,8 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
     reports: [...(entry.pins || []), ...entry.reports].map(fileItem),
     recent: (entry.recent || []).map(fileItem)
   };
-  const byKey = new Map(Object.values(groups).flat().map((item) => [item.key, item]));
+  // A message that rides on another is found at the item that shows it.
+  const byKey = new Map(Object.values(groups).flat().flatMap((item) => [item.key, ...(item.keys || [])].map((key) => [key, item])));
   const unrelated = (item) => !item.related.length;
   const lists = {
     ...groups,

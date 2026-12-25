@@ -201,6 +201,8 @@ export interface RunnerTab {
   answer: Answer | null;
   /** When the last pulse ran, epoch ms, so the band redraws each minute. */
   pulsedAt: number;
+  /** When a pulse found the machine had slept, until a tick that said so succeeds; 0 with none. Nothing is spawned while it is set. */
+  sleptAt: number;
   ends: Ended[];
   /** The report each run's agent handed back, by its agent, until its end is recorded. */
   handbacks: Record<string, string>;

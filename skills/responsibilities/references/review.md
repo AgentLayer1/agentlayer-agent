@@ -11,6 +11,7 @@ Flag, each with its evidence from the card:
 - **Never ran, or quiet for weeks:** a job that fires with nothing to do is noise; one that never started has a cause in its last line.
 - **Review due or past its end:** the card says so.
 - **Stuck waiting:** `waiting` on the same thing past its stale-after.
+- **Stopped itself:** a watch paused after three failed runs in a row; its line says what failed.
 
 For each flagged job ask what to do (AskUserQuestion): keep, change, pause, or retire.
 
@@ -22,6 +23,14 @@ When the operator opens with "About the `<name>` responsibility:" or picks chang
 - **A job a plugin ships** (its card's files include one outside this home's `extensions/responsibilities/`): when it runs, its status and settings change here with `responsibility_write`, and its commands with `responsibility_commands`. What it does (its instructions, what it owns, done-when, tools) stays the plugin's, and the write refuses it. Offer the copy instead: a job under a new name with the plugin's agreement and body as the start, the change made and `replaces: <the plugin's job>` (the copy takes that job's `covers`, so sync leaves their work to the heartbeat, and surfaces stop offering the original), piloted as in [new](new.md), and the plugin's one paused.
 
 A new command goes through `responsibility_commands` either way.
+
+## A trial that is over
+
+Two weeks after a job starts as a pilot, a card asks about it, and again about a month later if it is ignored. A pilot with a `review` date or an `until` gets none: that date raises it instead. Opened from it ("its trial is over"), read the job's card and its last reports, then say in a few lines what it did, what failed and why, and how many of its cards the operator opened. Recommend one, and ask (AskUserQuestion):
+
+- **Keep:** `responsibility_write` with `status: active` and a `review` date a month out.
+- **Change:** as [Change one](#change-one-talk).
+- **Drop:** `status: retired`, or `paused` for a job the plugin ships.
 
 ## Retire
 

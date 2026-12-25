@@ -2,7 +2,7 @@
 
 ## Set up
 
-Turns on the heartbeat's scouting: beside each brain refresh it sends at most three short notes a day, each a finding it checked with one next step. A home lens (the brain against itself, what waits on the operator) reads the home and reaches no web. A web lens runs in a separate scout that sees only `knowledge/public.md`: the operator's list of what may go into a web search. Scouting stays off until the operator approves that list, so this walk writes it first and turns scouting on last. No keys, no permissions.
+Turns on the heartbeat's scouting: beside each brain refresh it sends at most three short notes a day (one while none of the last ten was started), each a finding it checked with one next step. A home lens (the brain against itself, what waits on the operator) reads the home and reaches no web. A web lens runs in a separate scout that sees only `knowledge/public.md`: the operator's list of what may go into a web search. Scouting stays off until the operator approves that list, so this walk writes it first and turns scouting on last. No keys, no permissions.
 
 **(1) Read what's there.** If `<HOME>/knowledge/public.md` exists, show it as it is and ask whether to keep it or redraft it; keeping it goes to (4).
 
@@ -35,7 +35,7 @@ It prints how many bullets the code keeps under each heading, then a "Left out" 
 
 Public brief:  knowledge/public.md (N names, N sites, N facts, N topics)
 Scouting:      AGENT_NOTES_SCOUT=true in .claude/settings.local.json
-Runs:          beside each brain refresh, while the heartbeat has a runner (/heartbeat); at most 3 notes a day
+Runs:          beside each brain refresh, while the heartbeat has a runner (/heartbeat); at most 3 notes a day, 1 while none gets started
 Try it now:    /heartbeat scout, in any Claude Code tab
 ```
 

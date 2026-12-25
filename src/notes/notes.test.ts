@@ -11,6 +11,7 @@ import { noteMessages } from './kind';
 import { EMPTY_NOTES, parseNotes, readNotes, updateNotes, type Note, type NoteLedger } from './ledger';
 import {
   addNotes,
+  capToday,
   DAILY_CAP,
   decideNote,
   lensRecord,
@@ -43,7 +44,7 @@ const counter = () => {
 test(`at most ${DAILY_CAP} notes go out a day in the home's timezone: 23:59 is still that day, 00:01 has room again`, () => {
   const sent = addNotes(EMPTY_NOTES, ['a', 'b', 'c', 'd'].map((source) => input(source)), NOW, counter());
   expect(sent.added.map(({ source }) => source)).toEqual(['a', 'b', 'c']);
-  expect(sent.refused).toEqual([{ source: 'd', title: 'Found d', reason: `${DAILY_CAP} notes already went out today` }]);
+  expect(sent.refused).toEqual([{ source: 'd', title: 'Found d', reason: "today's notes already went out" }]);
   expect(roomToday(sent.ledger, NOW)).toBe(0);
   const today = todayDate(NOW);
   expect(roomToday(sent.ledger, new Date(localISO(today, '23:59')))).toBe(0);
@@ -180,6 +181,22 @@ test('a lens record counts the started and dismissed notes per lens', () => {
     'public-drift': { lastAt: nowISO(NOW), notes: 1, started: 1, dismissed: 0 },
     signals: { lastAt: nowISO(NOW), notes: 1, started: 0, dismissed: 0 }
   });
+});
+
+test('while none of the last ten notes was started one a day goes out; one Start brings the full day back', () => {
+  const tenDays = Array.from({ length: 10 }, (_, i) => i).reduce<NoteLedger>(
+    (ledger, i) => addNotes(ledger, [input(`s-${i}`)], new Date(NOW.getTime() - (10 - i) * 24 * HOUR), () => `n-${i}`).ledger,
+    EMPTY_NOTES
+  );
+  expect([capToday(tenDays), roomToday(tenDays, NOW)]).toEqual([1, 1]);
+  const sent = addNotes(tenDays, [input('new'), input('second')], NOW, () => 'n-new');
+  expect(sent.added.map(({ source }) => source)).toEqual(['new']);
+  expect(sent.refused.map(({ reason }) => reason)).toEqual(["today's notes already went out"]);
+  expect(capToday(decided(tenDays, 'n-9', 'start'))).toBe(DAILY_CAP);
+  const eleven = addNotes(tenDays, [input('newest')], NOW, () => 'n-10').ledger;
+  expect(capToday(decided(eleven, 'n-0', 'start')), 'an older note started just now').toBe(DAILY_CAP);
+  expect(capToday(decided(tenDays, 'n-9', 'dismiss')), 'a Dismiss is an answer, not a wish for more').toBe(1);
+  expect(capToday({ notes: tenDays.notes.slice(1) }), 'nine say too little').toBe(DAILY_CAP);
 });
 
 const CONTEXT: NoteContext = { agentName: 'Oppi' };

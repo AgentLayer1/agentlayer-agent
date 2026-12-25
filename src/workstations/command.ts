@@ -43,7 +43,7 @@ const openTarget = ({ href, workspace }: Extract<ClickLine, { kind: 'open' }>, s
 const runOf = (click: Exclude<ClickLine, { kind: 'refused' | 'open' }>): (() => Promise<ActionResult>) => {
   switch (click.kind) {
     case 'messages':
-      return async () => (await import('@/messages/command')).decideById(click.choice, click.id, click.workspace);
+      return async () => (await import('@/messages/command')).decideByIds(click.choice, click.ids, click.workspace);
     case 'session':
       return async () => (await import('@/workstations/sidebar/talk')).startTalk(click.topic, click.ref, click.workspace, LAUNCHERS);
     case 'responsibility':

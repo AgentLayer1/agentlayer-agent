@@ -18,7 +18,7 @@ Optional first arg selects a briefing to chain after sync completes, or `brain` 
 
 - `morning` — run the briefing skill's [morning](../briefing/references/playbooks/morning.md) playbook at step 10.
 - `evening` — run the briefing skill's [evening](../briefing/references/playbooks/evening.md) playbook at step 10.
-- _(none)_ — pick automatically, catch-up-aware: a forgotten morning brief still runs in the afternoon instead of silently becoming an evening one. Check whether a morning brief already ran today (day starts at 3am): glob `<HOME>/reports/briefings/<today>-*-morning.md`, or read today's section of `reports/index.md` if the SessionStart hook already injected it. Then:
+- _(none)_ — pick automatically, catch-up-aware: a forgotten morning brief still runs in the afternoon instead of silently becoming an evening one. Check whether a morning brief already ran today (day starts at 3am): glob `<HOME>/reports/{briefings,responsibilities}/<today>-*-morning.md`, or read today's section of `reports/index.md` if the SessionStart hook already injected it. Then:
   - **No morning brief today and it's 3am–9pm** → **morning** (catch-up — even at 5pm).
   - **Morning already ran, or it's 9pm–3am** → **evening** (past 9pm the day is closing; a morning brief would be theater).
   - (`date +%H` if today's time isn't already in context.) State which briefing was auto-selected — and why, if it's a catch-up morning — in the output header.

@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { resolve } from 'node:path';
 import { FOLDERS } from '@/config';
-import { readProposalLedger } from '@/proposals/ledger';
-import { postRoutineCard, routineCard } from '@/responsibilities/cards';
+import { addProposals, decide } from '@/proposals/rules';
+import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
+import { askAboutTrial, postRoutineCard, routineCard } from '@/responsibilities/cards';
+import { EMPTY_STATE, type ResponsibilityState } from '@/responsibilities/rules';
 import { loadAll } from '@/responsibilities/load';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
 
@@ -55,11 +57,71 @@ describe('a card job', () => {
   });
 });
 
+describe("a pilot's review card", () => {
+  const FIELDS: Fields = { title: 'Digest', owns: 'The digest is there', status: 'pilot', schedule: '0 19 * * *', 'done-when': 'x' };
+  const digest = (fields: Fields = {}): Agreement => {
+    const loaded = validate('digest', { ...FIELDS, ...fields }, 'Do it.', []);
+    if (loaded.kind !== 'valid') {
+      throw new Error(loaded.errors.join('; '));
+    }
+    return loaded.agreement;
+  };
+  const day = (count: number): Date => new Date(MONDAY.getTime() + count * 86_400_000);
+  const trial: ResponsibilityState = { ...EMPTY_STATE, pilotSince: MONDAY.toISOString(), history: [{ at: MONDAY.toISOString(), outcome: 'changed', line: 'x' }] };
+  const asked = (ledger: ProposalLedger) => ledger.proposals.filter(({ source }) => source.startsWith('trial:'));
+  const cards = (count: number): ProposalLedger => {
+    let next = 0;
+    const card = (source: string) => ({ source, title: source, trigger: 't', quote: '', detail: 'd', reach: 'r', estimate: '5m', due: '', prompt: 'p' });
+    return addProposals(EMPTY_LEDGER, Array.from({ length: count }, (_, i) => card(`task:aa-${100 + i}`)), MONDAY, 'digest', () => `p-${next++}`).ledger;
+  };
+
+  test('comes two weeks in, says how its runs went and how many of its cards were opened, and opens the review of that job', () => {
+    const run = (outcome: 'changed' | 'error') => ({ at: MONDAY.toISOString(), outcome, line: 'x' });
+    const state = { ...trial, history: [run('changed'), run('error'), run('changed')] };
+    const opened = decide(cards(2), 'p-0', 'start', MONDAY);
+    const deck = opened.outcome === 'decided' ? opened.ledger : EMPTY_LEDGER;
+    expect(asked(askAboutTrial(deck, digest(), state, day(13)))).toEqual([]);
+    const [review] = asked(askAboutTrial(deck, digest(), state, day(14)));
+    expect(review).toMatchObject({
+      responsibility: '',
+      title: 'Keep, change or drop: Digest',
+      trigger: 'Two weeks on trial: 3 runs on record, 1 failed; 1 of 2 cards opened'
+    });
+    expect(review?.prompt).toContain('About the digest responsibility: its trial is over.');
+  });
+
+  test('counts only this trial: runs and cards from before the job went back to pilot are left out', () => {
+    const run = (count: number, outcome: 'quiet' | 'error') => ({ at: day(count).toISOString(), outcome, line: 'x' });
+    const state = { ...trial, pilotSince: day(3).toISOString(), history: [run(5, 'quiet'), run(4, 'quiet'), run(2, 'error'), run(1, 'error')] };
+    const [review] = asked(askAboutTrial(cards(2), digest(), state, day(17)));
+    expect(review?.trigger).toBe('Two weeks on trial: 2 runs on record, 0 failed');
+  });
+
+  test('is asked once while the deck remembers it, ignored or answered, and past a full lane', () => {
+    const first = askAboutTrial(cards(10), digest(), trial, day(14));
+    expect(asked(first)).toHaveLength(1);
+    expect(askAboutTrial(first, digest(), trial, day(15))).toBe(first);
+    const ignored: ProposalLedger = { proposals: first.proposals.map((card) => ({ ...card, state: 'expired' })) };
+    expect(askAboutTrial(ignored, digest(), trial, day(22))).toBe(ignored);
+    expect(asked(askAboutTrial(EMPTY_LEDGER, digest(), trial, day(60))), 'forgotten, so asked again').toHaveLength(1);
+  });
+
+  test('never comes for a job that has not run in its trial, as one waiting on a job that is off', () => {
+    expect(asked(askAboutTrial(EMPTY_LEDGER, digest(), { ...trial, history: [] }, day(20)))).toEqual([]);
+    expect(asked(askAboutTrial(EMPTY_LEDGER, digest(), { ...trial, pilotSince: day(1).toISOString() }, day(20)))).toEqual([]);
+  });
+
+  test('never comes for a job off trial, or one with a review date or an end of its own', () => {
+    const settled = [digest({ status: 'active', review: '2027-02-01' }), digest({ review: '2027-02-01' }), digest({ until: '2027-01-10' })];
+    expect(settled.flatMap((agreement) => asked(askAboutTrial(EMPTY_LEDGER, agreement, trial, day(20))))).toEqual([]);
+  });
+});
+
 describe('the shipped responsibilities', () => {
-  test('every one loads valid, and only the heartbeat’s own jobs and the free checks ship switched on', () => {
+  test('every one loads valid, and only the heartbeat’s own jobs, the free checks and the drafts after a morning brief ship switched on', () => {
     const shipped = loadAll({ home: resolve(FOLDERS.HOME, 'no-such-folder'), plugins: [], builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
     expect(shipped.filter((item) => item.kind === 'invalid').map((item) => item.name)).toEqual([]);
     const on = shipped.flatMap((item) => (item.kind === 'valid' && item.agreement.status !== 'proposed' ? [item.agreement.name] : []));
-    expect(on.sort()).toEqual(['scout', 'sync-due', 'tasks', 'updates']);
+    expect(on.sort()).toEqual(['prep', 'scout', 'sync-due', 'tasks', 'updates']);
   });
 });

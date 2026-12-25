@@ -24,7 +24,7 @@ export interface JobBook {
   readonly day: DayCounts;
   readonly jobs: Readonly<Record<string, ResponsibilityState>>;
   readonly events: readonly string[];
-  /** Until when no model work starts and no run is ended as its runner's, after a gap in the ticks; card jobs still post. */
+  /** Until when nothing starts and no run is ended as its runner's, after the machine slept or a gap in the ticks. */
   readonly settleUntil?: string;
   /** When the interval jobs last came due, while the home was in use. */
   readonly wokeAt?: string;
@@ -72,8 +72,11 @@ const isPolicy = (value: unknown): value is Policy =>
 const isAgentDef = (value: unknown): boolean =>
   isRecord(value) && [value.name, value.description, value.prompt].every(isString) && isStrings(value.tools);
 
+const isTrueOrUnset = (value: unknown): boolean => value === undefined || value === true;
+
 const isRun = (value: unknown): value is Run =>
   isRecord(value) &&
+  [value.lastTry, value.followUp].every(isTrueOrUnset) &&
   [value.id, value.job, value.trigger, value.runner].every(isString) &&
   [value.startedAt, value.deadlineAt].every(isTime) &&
   Object.values(KINDS).some((row) => row.kind === value.kind) &&
@@ -87,7 +90,7 @@ const isRun = (value: unknown): value is Run =>
 const isPending = (value: unknown): value is Pending =>
   isRecord(value) &&
   isString(value.trigger) &&
-  (value.force === undefined || value.force === true) &&
+  [value.force, value.lastTry, value.followUp].every(isTrueOrUnset) &&
   isTime(value.at) &&
   (value.events === undefined || (Array.isArray(value.events) && value.events.every(isTriggerEvent))) &&
   (value.dropped === undefined || (Number.isInteger(value.dropped) && Number(value.dropped) >= 0));

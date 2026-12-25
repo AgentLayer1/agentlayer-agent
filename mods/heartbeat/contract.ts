@@ -32,7 +32,7 @@ export interface RunnerLock {
 }
 
 /** The runner tab's session state before anything is written, shared by every file that declares the atom. */
-export const TAB_EMPTY: RunnerTab = { token: '', role: 'none', answer: null, pulsedAt: 0, ends: [], handbacks: {} };
+export const TAB_EMPTY: RunnerTab = { token: '', role: 'none', answer: null, pulsedAt: 0, sleptAt: 0, ends: [], handbacks: {} };
 
 /** The guard's session state before anything is written, shared by every file that declares the atom. */
 export const GUARD_EMPTY: GuardState = { lineage: {}, ended: [] };

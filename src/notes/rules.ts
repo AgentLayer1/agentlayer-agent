@@ -10,6 +10,9 @@ const randomId = shortId('n');
  * The most notes in one day, in the home's timezone.
  */
 export const DAILY_CAP = 3;
+// With no note started since the tenth newest went out, one a day is enough; a single Start brings the full day back.
+const UNHEARD_NOTES = 10;
+const UNHEARD_CAP = 1;
 
 const REPEAT_MS = 14 * DAY_MS;
 const KEEP_MS = 60 * DAY_MS;
@@ -50,12 +53,21 @@ export const notesOn = (ledger: NoteLedger, now: Date): Note[] => {
 export const sentLately = (ledger: NoteLedger, now: Date): Note[] =>
   ledger.notes.filter((note) => now.getTime() - isoMs(note.at) < REPEAT_MS);
 
-export const roomToday = (ledger: NoteLedger, now: Date): number => Math.max(0, DAILY_CAP - notesOn(ledger, now).length);
+/** The most notes the day takes: fewer while the operator starts none of them. */
+export const capToday = (ledger: NoteLedger): number => {
+  const recent = ledger.notes.slice(-UNHEARD_NOTES);
+  const since = isoMs(recent[0]?.at ?? '');
+  const isHeard = ledger.notes.some(({ state, decidedAt }) => state === 'started' && isoMs(decidedAt) >= since);
+  return recent.length === UNHEARD_NOTES && !isHeard ? UNHEARD_CAP : DAILY_CAP;
+};
+
+export const roomToday = (ledger: NoteLedger, now: Date): number =>
+  Math.max(0, capToday(ledger) - notesOn(ledger, now).length);
 
 // Why a note can't go out now, or '' when it can.
 const blockedBy = (ledger: NoteLedger, input: NoteInput, now: Date): string => {
   if (roomToday(ledger, now) === 0) {
-    return `${DAILY_CAP} notes already went out today`;
+    return "today's notes already went out";
   }
   if (sentLately(ledger, now).some((note) => note.source === input.source)) {
     return 'noted in the last two weeks';

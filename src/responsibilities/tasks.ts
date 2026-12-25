@@ -1,8 +1,10 @@
 import { FOLDERS } from '@/config';
-import { readProposalLedger } from '@/proposals/ledger';
-import { showingNow } from '@/proposals/rules';
+import { isShown } from '@/messages/choices';
+import { subjectsIn } from '@/messages/subject';
+import { readProposalLedger, type Proposal } from '@/proposals/ledger';
 import { isoMs, todayDate } from '@/shared/date';
-import { buildWork } from '@/work/build';
+import { readTasks } from '@/work/build';
+import type { WorkTask } from '@/work/model';
 import { parseTasksSummary } from '@/work/summary';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
@@ -27,14 +29,33 @@ export const summaryLine = (writtenAt: string, now: Date): string => {
     : `The tasks summary was written ${writtenAt}: leave it.`;
 };
 
+const showingCards = (now: Date): Proposal[] =>
+  readProposalLedger().proposals.filter(({ state, laterUntil }) => state === 'waiting' && isShown(laterUntil, now.getTime()));
+
+/** The tasks with more than one of `cards`, each with its own, oldest first; one that closes its task counts too. */
+const sharedTasks = (tasks: readonly WorkTask[], cards: readonly Proposal[]): { task: WorkTask; cards: Proposal[] }[] => {
+  const aboutOf = subjectsIn(tasks);
+  const abouts = cards.map((card) => ({ card, about: aboutOf(card) }));
+  return tasks
+    .map((task) => ({ task, cards: abouts.flatMap(({ card, about }) => (about === task.id.toLowerCase() ? [card] : [])) }))
+    .filter((shared) => shared.cards.length > 1);
+};
+
 /**
  * What the tasks responsibility reads, as one digest: the day, every task's state, the sessions open, its own cards
- * showing, and whether the summary is stale. While it holds, a run would propose the same, so none is spent.
+ * showing, every card on a task that has several, and whether the summary is stale. While it holds, a run would propose
+ * the same, so none is spent.
  */
-export const tasksFingerprint = (now: Date, sessions: string, writtenAt: string = summaryWrittenAt()): string => {
+export const tasksFingerprint = (
+  now: Date,
+  sessions: string,
+  writtenAt: string = summaryWrittenAt(),
+  tasks: readonly WorkTask[] = readTasks().tasks
+): string => {
+  const cards = showingCards(now);
   const inputs = {
     day: todayDate(now),
-    tasks: buildWork().tasks.map((task) => `${task.id}:${task.status}:${task.priority}:${task.due}:${task.updated}`),
+    tasks: tasks.map((task) => `${task.id}:${task.status}:${task.priority}:${task.due}:${task.updated}`),
     // A session by its id, branch and topic: what it is working on, never its age or latest words, which change each read.
     sessions: sessions
       .split('\n')
@@ -42,9 +63,8 @@ export const tasksFingerprint = (now: Date, sessions: string, writtenAt: string 
       .filter(([id]) => Boolean(id?.trim()))
       .map(([id, , , branch, topic]) => [id, branch, topic].join(' · '))
       .sort(),
-    cards: showingNow(readProposalLedger(), now)
-      .filter((card) => card.responsibility === 'tasks')
-      .map(({ id }) => id),
+    cards: cards.filter((card) => card.responsibility === 'tasks').map(({ id }) => id),
+    shared: sharedTasks(tasks, cards).map((shared) => shared.cards.map(({ id }) => id)),
     summaryStale: !writtenAt || now.getTime() - isoMs(writtenAt) >= SUMMARY_STALE_MS
   };
   return createHash('sha256').update(JSON.stringify(inputs)).digest('hex').slice(0, 16);
@@ -66,6 +86,25 @@ const endedSection = (): string[] => {
     : [];
 };
 
+const sharedSection = (now: Date, tasks: readonly WorkTask[]): string[] => {
+  const shared = sharedTasks(tasks, showingCards(now));
+  return shared.length
+    ? [
+        '',
+        '### Tasks with more than one card',
+        '',
+        ...shared.flatMap(({ task, cards }) => [
+          `- ${task.id} · ${task.title}`,
+          ...cards.map(({ id, createdAt, responsibility, title, trigger }) => `  - ${id} · ${createdAt.slice(0, 16)} · ${responsibility || 'a session'} · ${title}: ${trigger}`)
+        ])
+      ]
+    : [];
+};
+
 /** The tasks responsibility's own sections of its brief. */
-export const tasksSection = (now: Date, writtenAt: string = summaryWrittenAt()): string =>
-  ['### The tasks summary', '', summaryLine(writtenAt, now), ...endedSection()].join('\n');
+export const tasksSection = (
+  now: Date,
+  writtenAt: string = summaryWrittenAt(),
+  tasks: readonly WorkTask[] = readTasks().tasks
+): string =>
+  ['### The tasks summary', '', summaryLine(writtenAt, now), ...sharedSection(now, tasks), ...endedSection()].join('\n');

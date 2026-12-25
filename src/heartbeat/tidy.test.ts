@@ -75,6 +75,13 @@ test('one tidy card at a time, and a retired one can come back', () => {
   );
 });
 
+test('a dormant task with a card waiting, whoever posted it, gets no second one', () => {
+  const dormant = { ...audit, quality: { closedRefs: [], duplicates: [], heartbeatNoise: [] } };
+  expect(pickTidy([], () => dormant)?.source).toBe('tidy:task:ac-001');
+  expect(pickTidy([proposal('task:ac-001:send', 'waiting')], () => dormant)).toBeNull();
+  expect(pickTidy([proposal('task:ac-001:send', 'dismissed')], () => dormant)?.source).toBe('tidy:task:ac-001');
+});
+
 test("a long task title is cut to the proposals tool's trigger limit", () => {
   const long = { ...audit.tasks.stale[1], title: 'x'.repeat(300) };
   const clean = { ...audit, tasks: { stale: [long] }, quality: { closedRefs: [], duplicates: [], heartbeatNoise: [] } };

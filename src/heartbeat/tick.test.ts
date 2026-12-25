@@ -117,6 +117,17 @@ const isAnswered = (value: unknown): value is Answered =>
   typeof value === 'object' && value !== null && 'runs' in value && Array.isArray(value.runs);
 
 describe('heartbeat tick, from a plain shell', () => {
+  test("a wake asks about a pilot whose trial is over, and the sidebar shows the card at once", async () => {
+    const home = homeOf();
+    write(home, 'extensions/responsibilities/ada-reviews.md', JOB.replace('status: active', 'status: pilot').replace('review: 2099-01-10\n', ''));
+    const history = [{ at: minutesAgo(60), outcome: 'quiet', line: 'nothing owed' }];
+    const trial = { state: 'idle', runsToday: 0, history, seenStatus: 'pilot', lastRunAt: minutesAgo(1), pilotSince: minutesAgo(15 * 24 * 60) };
+    write(home, `${RUNTIME_DIR}/ledger/jobs.json`, JSON.stringify({ day: { day: '', runs: 0, notifications: 0 }, jobs: { 'ada-reviews': trial } }));
+    await cliIn(home, ['heartbeat', 'emit', 'wake']);
+    await tickIn(home);
+    expect(readFileSync(join(home, `${RUNTIME_DIR}/cache/sidebar/data.json`), 'utf-8')).toContain('Keep, change or drop');
+  }, 60_000);
+
   test('with no runner, a due card is posted, model work waits, and the view is written', async () => {
     const home = homeOf();
     const { code, answer, stderr } = await tickIn(home);
@@ -166,6 +177,9 @@ describe('heartbeat tick, from a plain shell', () => {
     });
     expect(run?.prompt).toContain('Read each review request');
     expect(run?.policy.proposesAs).toBe('ada-reviews');
+    const napped = await tickIn(home, JSON.stringify({ token: 'tok', agents: [], slept: true }));
+    const held = isAnswered(napped.answer) ? napped.answer.runs.find((item) => item.job === 'ada-reviews') : undefined;
+    expect([held?.id, held?.prompt], 'still its run, with nothing to start it on while settling').toEqual([run?.id, undefined]);
     const seen = {
       token: 'tok',
       agents: ['agent-1'],
@@ -576,6 +590,7 @@ describe('what a runner sends', () => {
   test('a list of live agents holding anything but ids is refused whole, as a missing one is', async () => {
     const { parseSeen } = await import('./tick');
     expect(parseSeen(JSON.stringify({ token: 'tok', agents: ['a'] }))?.agents).toEqual(['a']);
+    expect([true, 'yes', undefined].map((slept) => parseSeen(JSON.stringify({ token: 'tok', agents: [], slept }))?.slept)).toEqual([true, undefined, undefined]);
     expect(parseSeen(JSON.stringify({ token: 'tok', agents: [{ id: 'a' }] }))).toBeNull();
     expect(parseSeen(JSON.stringify({ token: 'tok', agents: ['a', ''] }))).toBeNull();
     expect(parseSeen(JSON.stringify({ token: 'tok' }))).toBeNull();

@@ -4,7 +4,7 @@ import { readMergedSettings } from '@/home/settings-scope';
 import { readLive } from '@/live/live';
 import { nextBrief, recordLens } from '@/notes/command';
 import { notesProblem, readNotes } from '@/notes/ledger';
-import { notesOn, roomToday } from '@/notes/rules';
+import { capToday, notesOn, roomToday } from '@/notes/rules';
 import { writeReport } from '@/reports/reports';
 import { sendAlert, type AlertAdapter } from '@/responsibilities/alerts';
 import { postRoutineCard } from '@/responsibilities/cards';
@@ -23,6 +23,7 @@ import { env } from '@/shared/env';
 import { log } from '@/shared/log';
 import { pluginName } from '@/shared/naming';
 import { syncRunning } from '@/shared/sync-lock';
+import { readTasks } from '@/work/build';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../../mods/heartbeat/agents';
@@ -33,7 +34,9 @@ import {
   BRAIN,
   cardEnded,
   dayIn,
+  causeOf,
   decide,
+  isSettling,
   releaseClaim,
   type DecideInput,
   type Effect,
@@ -43,6 +46,7 @@ import {
 import { consumeEvents, inboxCounts, readInbox, type InboxEntry } from './inbox';
 import { refreshedAtNow, refreshNow } from './refresh';
 import { addResultCards } from './results';
+import { sweepCards } from './sweep';
 import { addBrainCards } from './tidy';
 import { buildView, readRunner, readView, runnerLive, viewRunner, writeView, type HeartbeatView } from './view';
 
@@ -121,6 +125,7 @@ export const parseSeen = (raw: string): Seen | null => {
       return agentId && reason !== null && answer !== null ? { agentId, reason, answer } : null;
     }),
     folders: strings(field('folders')),
+    ...(field('slept') === true ? { slept: true } : {}),
     ...(field('off') === true ? { off: true } : {})
   };
 };
@@ -309,6 +314,7 @@ const buildRun = (
           job: start.job,
           kind: start.kind,
           trigger: start.trigger,
+          ...causeOf(start),
           startedAt: start.startedAt,
           deadlineAt: start.deadlineAt,
           runner: start.runner,
@@ -477,6 +483,13 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
       : locked.book;
   // After the book, so a deck that won't take a card costs that card alone, never the tick's records.
   try {
+    if (effects.some((item) => item.kind === 'sweep-cards')) {
+      sweepCards(input.agreements, book, now);
+    }
+  } catch (error) {
+    heartbeatLog.warn(`the inbox wasn't swept: ${String(error)}`);
+  }
+  try {
     if (effects.some((item) => item.kind === 'brain-cards')) {
       addBrainCards(now);
     }
@@ -515,6 +528,7 @@ interface TickKnown {
  */
 export const viewNow = async (now: Date, known?: TickKnown): Promise<HeartbeatView> => {
   const saved = known ? null : readView();
+  const notes = readNotes();
   const loaded = known?.loaded ?? loadAll(await cachedRoots());
   const book = readBook();
   const byName = new Map(agreementsIn(loaded).map((agreement) => [agreement.name, agreement]));
@@ -526,7 +540,7 @@ export const viewNow = async (now: Date, known?: TickKnown): Promise<HeartbeatVi
     needsRunner: (job) => !kindOf(byName.get(job) ?? {}).postsCard,
     day: dayIn(now, TIMEZONE),
     refreshedAt: known?.refreshedAt ?? refreshedAtNow(),
-    notesSent: notesProblem() ? 0 : notesOn(readNotes(), now).length,
+    notes: { sent: notesOn(notes, now).length, cap: capToday(notes) },
     inbox: inboxCounts(),
     reportsRoot: FOLDERS.REPORTS
   });
@@ -551,22 +565,25 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
   const byName = new Map(base.agreements.map((agreement) => [agreement.name, agreement]));
   const first = readBook();
   const before = readView();
-  // Only a tick carrying what a runner saw can start runs, so only it pays for what building one reads: the open sessions,
-  // the tools, the tasks summary and the scout's brief. Whether it is the live runner's is judged under the lock.
+  // Only a tick carrying what a runner saw, of a machine that didn't just sleep, can start runs, so only it pays for what
+  // building one reads: the tools, the tasks summary and the scout's brief. Whether it is the live runner's is judged under
+  // the lock.
+  const mayStart = seen !== undefined && !seen.slept;
   const sessions = seen ? await recentSessions() : '';
   const writtenAt = seen ? summaryWrittenAt() : '';
+  const tasks = seen ? readTasks().tasks : [];
   const plugin = pluginName();
   const scouts =
-    seen !== undefined && base.notes.on && base.notes.room > 0 && base.agreements.some((agreement) => kindOf(agreement).kind === KINDS.scout.kind);
+    mayStart && base.notes.on && base.notes.room > 0 && base.agreements.some((agreement) => kindOf(agreement).kind === KINDS.scout.kind);
   const build: BuildContext = {
     now,
     sessions,
     plugin,
-    pluginTools: await pluginToolNames(seen !== undefined),
-    tasksSection: seen ? tasksSection(now, writtenAt) : '',
+    pluginTools: await pluginToolNames(mayStart),
+    tasksSection: mayStart ? tasksSection(now, writtenAt, tasks) : '',
     scout: scouts ? scoutRun(now, seen?.folders ?? [], plugin) : null
   };
-  const fingerprint = seen ? tasksFingerprint(now, sessions, writtenAt) : null;
+  const fingerprint = seen ? tasksFingerprint(now, sessions, writtenAt, tasks) : null;
   const entries = readInbox({ limit: INBOX_BATCH });
   const locked = updateBook((book): { next: JobBook; result: Locked } => {
     const input: DecideInput = {
@@ -631,11 +648,12 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     deps.redraw(FOLDERS.HOME);
   }
   const token = locked.input.runner?.token;
+  const runs = Object.values(locked.book.jobs).flatMap(({ run }) => (run && run.runner === token ? [run] : []));
+  // While settling a run goes back without its prompt, so the runner starts none that still waits for its agent.
+  const settling = isSettling(locked.book);
   return {
     runner: locked.runner,
-    runs: locked.runner
-      ? Object.values(locked.book.jobs).flatMap((state) => (state.run && state.run.runner === token ? [state.run] : []))
-      : [],
+    runs: locked.runner ? runs.map((run) => (settling ? { ...run, prompt: undefined } : run)) : [],
     nextAt: locked.nextAt,
     revision: locked.book.revision
   };

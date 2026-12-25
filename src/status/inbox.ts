@@ -1,5 +1,6 @@
 import { FOLDERS } from '@/config';
 import { isShown } from '@/messages/choices';
+import { bySubject, subjectsIn, type SubjectOf } from '@/messages/subject';
 import { readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
 import { readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
@@ -21,8 +22,18 @@ export interface InboxCard {
    * A proposal's trigger, a note's next step.
    */
   summary: string;
+  /**
+   * What its first button does: open a session, on all it holds when there are others, or close the task.
+   */
+  main: 'Start' | 'Start all' | 'Close task';
   at: string;
+  /**
+   * The others about the same task or pull request, which its choices fall on too.
+   */
+  also: { id: string; title: string }[];
 }
+
+type Single = Omit<InboxCard, 'also'> & { about: string };
 
 export interface Inbox {
   /**
@@ -32,30 +43,43 @@ export interface Inbox {
   cards: InboxCard[];
 }
 
-const newestFirst = (a: InboxCard, b: InboxCard): number => Date.parse(b.at) - Date.parse(a.at);
+const newestFirst = (a: Single, b: Single): number => Date.parse(b.at) - Date.parse(a.at);
 
 /**
  * What the sidebar's inbox shows for one home: proposals and notes, newest first, those put off with Later hidden
- * until their time.
+ * until their time, and those about the same thing as one.
  */
-export const inboxCards = (proposals: ProposalLedger, notes: NoteLedger, now: Date): InboxCard[] =>
-  [
-    ...showingNow(proposals, now).map(
-      (card): InboxCard => ({
+export const inboxCards = (
+  proposals: ProposalLedger,
+  notes: NoteLedger,
+  now: Date,
+  aboutOf: SubjectOf = subjectsIn([])
+): InboxCard[] => {
+  const singles = [
+    ...showingNow(proposals, now, aboutOf).map(
+      (card): Single => ({
         id: card.id,
         kind: 'proposal',
         title: card.title,
         badge: card.responsibility || 'Proposal',
         summary: card.trigger,
-        at: card.at
+        main: card.closesTask ? 'Close task' : 'Start',
+        at: card.at,
+        about: card.about ?? ''
       })
     ),
     ...openNotes(notes, now)
       .filter((note) => isShown(note.laterUntil, now.getTime()))
-      .map((note): InboxCard => ({ id: note.id, kind: 'note', title: note.title, badge: 'Note', summary: note.next, at: note.at }))
+      .map((note): Single => ({ id: note.id, kind: 'note', title: note.title, badge: 'Note', summary: note.next, main: 'Start', at: note.at, about: aboutOf(note) }))
   ].toSorted(newestFirst);
+  return bySubject(singles).map(({ about: _about, also, ...card }) => ({
+    ...card,
+    main: also.length ? 'Start all' : card.main,
+    also: also.map(({ id, title }) => ({ id, title }))
+  }));
+};
 
-export const collectInbox = (now: Date = new Date()): Inbox => ({
+export const collectInbox = (tasks: readonly { readonly id: string }[], now: Date = new Date()): Inbox => ({
   cli: cliFor(FOLDERS.HOME),
-  cards: inboxCards(readProposalLedger(), readNotes(), now)
+  cards: inboxCards(readProposalLedger(), readNotes(), now, subjectsIn(tasks))
 });

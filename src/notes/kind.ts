@@ -1,5 +1,5 @@
 import type { MessageLedger } from '@/messages/decide';
-import { notesProblem, updateNotes, type Note, type NoteLedger } from './ledger';
+import { notesProblem, readNotes, updateNotes, type Note, type NoteLedger } from './ledger';
 import { decideNote, notePrompt, reopenNote } from './rules';
 
 export const noteMessages: MessageLedger<NoteLedger, Note> = {
@@ -7,5 +7,6 @@ export const noteMessages: MessageLedger<NoteLedger, Note> = {
   update: updateNotes,
   decide: decideNote,
   reopen: reopenNote,
+  items: () => readNotes().notes,
   prompt: notePrompt
 };

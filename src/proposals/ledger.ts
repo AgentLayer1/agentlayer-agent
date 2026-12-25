@@ -4,8 +4,8 @@ import { updateJson, type JsonUpdate } from '@/shared/update-json';
 import { jsonProblem } from '@/shared/utils';
 import { readFileSync } from 'node:fs';
 
-// Retired: the agent withdrew it, taken up by a session already, or no longer true.
-const STATES = ['waiting', 'started', 'dismissed', 'retired'] as const;
+// Retired: the agent withdrew it, taken up by a session already, or no longer true. Expired: it showed for a week unanswered.
+const STATES = ['waiting', 'started', 'dismissed', 'retired', 'expired'] as const;
 type ProposalState = (typeof STATES)[number];
 
 /**
@@ -52,6 +52,14 @@ export interface Proposal {
    * The pull request whose merge or close leaves it nothing to do (`owner/repo#79`); absent when none does.
    */
   pr?: string;
+  /**
+   * Set when Start opens no session but closes the task its source names.
+   */
+  closesTask?: true;
+  /**
+   * A draft the work already has, by its path in the home (`reports/drafts/…`); absent when Start begins from nothing.
+   */
+  draft?: string;
   createdAt: string;
   state: ProposalState;
   /**
@@ -120,6 +128,8 @@ const parseProposal = (data: unknown): Proposal | null => {
     responsibility: optional(data.responsibility),
     state,
     ...(typeof data.pr === 'string' ? { pr: data.pr } : {}),
+    ...(data.closesTask === true ? { closesTask: true } : {}),
+    ...(typeof data.draft === 'string' ? { draft: data.draft } : {}),
     ...(typeof data.retiredBy === 'string' ? { retiredBy: data.retiredBy } : {})
   };
 };

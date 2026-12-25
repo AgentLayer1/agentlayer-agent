@@ -6,7 +6,7 @@ import type { Effect } from './decide';
 
 type Result = Extract<Effect, { kind: 'result' }>;
 
-const DETAIL_CHARS = 800;
+const DETAIL_CHARS = 1200;
 
 // The answer is cut, never the whole prompt, so its untrusted wrap always closes.
 const promptOf = (result: Result, report: string | undefined): string => {

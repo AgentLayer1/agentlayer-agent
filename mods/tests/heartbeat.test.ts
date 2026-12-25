@@ -161,6 +161,13 @@ const band = async ($: Engine) => {
   return { texts, links };
 };
 
+// A machine that sleeps while `on` is set: no timer of a minute or more fires, so no pulse comes.
+const sleeper = (on: On): { on: boolean } => {
+  const asleep = { on: false };
+  on('clock.after', {}, (_$, e, next) => (asleep.on && e.ms >= MINUTE ? new Promise<never>(() => {}) : next(e)));
+  return asleep;
+};
+
 // The session state a /clear empties, held by the test so it can empty it and read it; given a value, what a load of the
 // mod before a reload left there.
 const clearable = (on: On, key: 'heartbeat' | 'guard', value: unknown = undefined) => {
@@ -600,6 +607,7 @@ describe('the runner', () => {
       role: 'runner',
       answer: { runner: true, runs: [{ ...runFor(), agentId: RUN_AGENT }, replies], nextAt: iso(NOW + 30 * MINUTE) },
       pulsedAt: NOW,
+      sleptAt: 0,
       ends,
       handbacks: {}
     });
@@ -747,6 +755,26 @@ describe('the runner', () => {
     expect(host.ticks.length, 'the watchdog restarted it').toBeGreaterThan(ticks);
   });
 
+  test('a pulse long after the last one ticks at once and says the machine slept; one on time says nothing', async ($, on) => {
+    const asleep = sleeper(on);
+    const { host } = await runner($, on, []);
+    const slept = (): unknown => host.ticks.at(-1)?.slept;
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(MINUTE);
+    expect(slept(), 'the control: a minute on').toBeUndefined();
+    delete host.files[INBOX_EVENT];
+    asleep.on = true;
+    await host.clock.advance(MINUTE);
+    const ticks = host.ticks.length;
+    await host.clock.advance(3 * MINUTE);
+    expect(host.ticks.length, 'nothing ran while it slept').toBe(ticks);
+    asleep.on = false;
+    await band($);
+    await host.clock.settle();
+    await host.clock.advance(0);
+    expect([host.ticks.length > ticks, slept()]).toEqual([true, true]);
+  });
+
   test('the runner beats every minute where the engine never fires a one-minute interval', async ($, on) => {
     on('clock.every', { ms: MINUTE }, () => new Promise<never>(() => {}));
     const { host } = await runner($, on, []);
@@ -756,6 +784,92 @@ describe('the runner', () => {
     const second = beatAt();
     await host.clock.advance(MINUTE);
     expect([second - first, beatAt() - second]).toEqual([MINUTE, MINUTE]);
+  });
+
+  test('after a sleep nothing starts from an older answer until a tick that says so lands, a failed one included', async ($, on) => {
+    const refusing = { on: true };
+    on('agent.spawn', {}, (_$, e, next) => (refusing.on ? { deny: 'try again' } : next(e)));
+    const asleep = sleeper(on);
+    const { host } = await runner($, on);
+    asleep.on = true;
+    await host.clock.advance(MINUTE);
+    await host.clock.advance(4 * MINUTE);
+    expect(host.spawned, 'handed out, but never started').toEqual([]);
+    asleep.on = false;
+    refusing.on = false;
+    const answer = host.tick;
+    host.tick = () => {
+      throw new Error('the tick failed');
+    };
+    await band($);
+    await host.clock.settle();
+    expect([host.spawned.length, host.ticks.at(-1)?.slept], 'the first tick after it failed').toEqual([0, true]);
+    host.tick = answer;
+    await host.clock.advance(MINUTE);
+    expect([host.spawned.length, host.ticks.at(-1)?.slept], 'the next one lands, and still says so').toEqual([1, true]);
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.at(-1)?.slept, 'said once it landed, not again').toBeUndefined();
+  });
+
+  test('a sleep during the last look at the lock stops the spawn, and the tab keeps its role', async ($, on) => {
+    const asleep = sleeper(on);
+    const looking = Promise.withResolvers<void>();
+    const woken = Promise.withResolvers<void>();
+    const hold = { next: false };
+    on('fs.stat', {}, async (_$, e, next) => {
+      if (hold.next) {
+        hold.next = false;
+        looking.resolve();
+        await woken.promise;
+      }
+      return next(e);
+    });
+    on('agent.register', {}, async (_$, e, next) => {
+      const registered = await next(e);
+      asleep.on = true;
+      hold.next = true;
+      return registered;
+    });
+    const { host } = await runner($, on, []);
+    const book = cli(host, [runFor()]);
+    const answered = host.tick;
+    // As the CLI does while settling: the run goes back without its prompt.
+    host.tick = (seen) => {
+      const answer = answered(seen);
+      return seen.slept ? { ...answer, runs: book.runs.map((item) => ({ ...item, prompt: undefined })) } : answer;
+    };
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(MINUTE);
+    await looking.promise;
+    await host.clock.advance(4 * MINUTE);
+    asleep.on = false;
+    await band($);
+    await host.clock.settle();
+    woken.resolve();
+    await host.clock.settle();
+    await host.clock.advance(0);
+    expect(host.spawned, 'nothing from the answer it had before the sleep').toEqual([]);
+    expect(host.ticks.at(-1)?.slept, 'the next tick says it slept').toBe(true);
+    expect(host.toasts, 'and the tab is still the runner').toEqual([]);
+  });
+
+  test('a tick that takes three minutes is not sleep: the tick after it says nothing of the kind', async ($, on) => {
+    const { host } = await runner($, on, []);
+    const slow = Promise.withResolvers<void>();
+    host.beforeTick = async () => {
+      host.beforeTick = undefined;
+      await slow.promise;
+    };
+    host.files[INBOX_EVENT] = '{}';
+    await host.clock.advance(MINUTE);
+    const ticks = host.ticks.length;
+    await host.clock.advance(3 * MINUTE);
+    slow.resolve();
+    await host.clock.settle();
+    await host.clock.advance(MINUTE);
+    expect(host.ticks.length, 'it ticked again').toBeGreaterThan(ticks + 1);
+    expect(host.ticks.filter((tick) => tick.slept)).toEqual([]);
   });
 
   test('a slow tick never holds back the beat', async ($, on) => {
@@ -1070,6 +1184,7 @@ describe('the guard', () => {
       role: 'runner',
       answer: { runner: true, runs: [runFor()], nextAt: iso(NOW + 30 * MINUTE) },
       pulsedAt: NOW,
+      sleptAt: 0,
       ends: [],
       handbacks: {}
     });

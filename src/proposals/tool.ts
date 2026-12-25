@@ -1,10 +1,14 @@
 import { announceProposals, redrawHome } from '@/workstations/registry';
 import { FOLDERS } from '@/config';
+import { isShown } from '@/messages/choices';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
+import { cardTasks } from './card-tasks';
+import { closingTask } from './close-task';
+import { draftIn } from './draft';
 import { updateProposals } from './ledger';
-import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals } from './rules';
+import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals, type CardTask, type ProposalInput } from './rules';
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -12,7 +16,14 @@ const RETIRE = z.object({
   id: z.string().trim().min(1).describe('A showing proposal, by its id.'),
   reason: text(160)
     .min(1)
-    .describe('Why it goes: "a session is already on pw-045", "the task closed", "no longer true".')
+    .describe('Why it goes: "a session is already on pw-045", "the task closed", "no longer true".'),
+  covered_by: z
+    .string()
+    .trim()
+    .optional()
+    .describe(
+      "The id of the newer waiting card on the same task that does this one's work or has overtaken it. It lets you retire a card you didn't post, and is refused when the two aren't about one task."
+    )
 });
 
 const PROPOSAL = z.object({
@@ -23,7 +34,7 @@ const PROPOSAL = z.object({
     .max(LIMITS.source)
     .regex(SOURCE_PATTERN, 'a key like task:ab-012, gh:owner/repo#79 or sync')
     .describe(
-      'What it comes from, the key that keeps it from being proposed twice: task:<id>, gh:<owner>/<repo>#<n>, sync, or <name>:<key>.'
+      'What it comes from, the key that keeps it from being proposed twice: task:<id>, task:<id>:<step> for a second step on it, gh:<owner>/<repo>#<n>, sync, or <name>:<key>.'
     ),
   title: text(LIMITS.title)
     .min(1)
@@ -47,17 +58,41 @@ const PROPOSAL = z.object({
     .describe(
       'The pull request whose merge or close leaves this session nothing to do, as owner/repo#79; the card then clears itself. Leave it out when work remains after that. A gh: source already says it.'
     ),
-  prompt: text(LIMITS.prompt)
-    .min(1)
+  close_task: z
+    .boolean()
+    .default(false)
     .describe(
-      'The whole first message for a fresh session that has none of this context: what to do, the task or issue id, what it may touch (drafts only, never sends), and where to stop.'
+      "Offer to close the task `source` names (task:<id>) in one tap, with no session. Only when you saw the finished result itself (the release live, the pull request merged, the document filed), never because something says it's done; `trigger` says what you saw and where."
+    ),
+  draft: text(400)
+    .default('')
+    .describe(
+      'A finished draft this session starts from, as its path under reports/drafts/; the card links it, and takes the place of one already waiting on the same source without a draft. Empty when there is none.'
+    ),
+  prompt: text(LIMITS.prompt)
+    .default('')
+    .describe(
+      'The whole first message for a fresh session that has none of this context: what to do, the task or issue id, what it may touch (drafts only, never sends), and where to stop. Leave it out only with close_task.'
     )
 });
+
+const problemWith = ({ source, prompt, close_task, draft }: z.infer<typeof PROPOSAL>, task: CardTask | undefined, file: string): string => {
+  if (close_task && !(closingTask(source) && task?.isClosed === false)) {
+    return 'close_task needs an open task as its source: task:<id>';
+  }
+  if (!close_task && task?.isClosed) {
+    return `${task.id} is closed: follow-up work needs a key of its own, without the id`;
+  }
+  if (!close_task && !prompt) {
+    return 'a session needs its prompt';
+  }
+  return draft && !file ? 'no such file under reports/drafts/' : '';
+};
 
 export const tools: ToolDef[] = [
   defineTool({
     name: 'proposal_add',
-    description: `Propose sessions for the operator to start later, and retire your own showing ones that a session already covers or that are no longer true. Each waits in Proposals, badged with the responsibility that proposed it, until they choose Start (a fresh session runs its prompt), Later (back at 08:00) or Dismiss. A source already waiting, started in the last day or dismissed in the last week (the last year for a pull request card, a source holding \`#<n>@\`) is refused, as is anything past ${BACKLOG} of one responsibility's waiting. Returns what was added, what was refused and why, and what's showing.`,
+    description: `Propose sessions for the operator to start later, and retire your own showing ones that a session already covers or that are no longer true. Each waits in Proposals, badged with the responsibility that proposed it, until they choose Start (a fresh session runs its prompt), Later (back at 08:00) or Dismiss. A source already waiting, started in the last day or dismissed in the last week (the last year for a pull request card, a source holding \`#<n>@\`) is refused, as is one left unanswered for a week whose task hasn't changed since, as is anything past ${BACKLOG} of one responsibility's waiting. Returns what was added, what was refused and why, and what's showing.`,
     inputSchema: {
       responsibility: z
         .string()
@@ -71,24 +106,42 @@ export const tools: ToolDef[] = [
         .array(RETIRE)
         .max(BACKLOG)
         .default([])
-        .describe('Your own showing proposals to withdraw in the same write, so a swap never flickers; never one put off with Later.')
+        .describe("Showing proposals to withdraw in the same write, so a swap never flickers: your own, or another's that a newer card covers (covered_by); never one put off with Later.")
     },
     handler: async ({ responsibility, proposals, retire }) => {
       if (!proposals.length && !retire.length) {
         throw new Error('Pass proposals to add, retire to withdraw, or both.');
       }
       const now = new Date();
+      const taskOf = cardTasks(now);
+      const judged = proposals.map((proposal) => {
+        const { close_task, draft, ...card } = proposal;
+        const task = taskOf(card.source);
+        const file = draft && draftIn(draft);
+        const input: ProposalInput = {
+          ...card,
+          task,
+          ...(close_task ? { closesTask: true } : {}),
+          ...(file ? { draft: file } : {})
+        };
+        return { input, reason: problemWith(proposal, task, file) };
+      });
+      const retiring = retire.map(({ covered_by: coveredBy, ...each }) => ({ ...each, coveredBy }));
+      const inputs = judged.filter(({ reason }) => !reason).map(({ input }) => input);
+      const unusable = judged
+        .filter(({ reason }) => reason)
+        .map(({ input: { source, title }, reason }) => ({ source, title, reason }));
       const { ledger, added, refused, retired, kept } = updateProposals((current) => {
-        const swapped = swapProposals(current, proposals, retire, now, responsibility);
+        const swapped = swapProposals(current, inputs, retiring, now, responsibility, taskOf);
         return { next: swapped.added.length || swapped.retired.length ? swapped.ledger : current, result: swapped };
       });
       if (added.length || retired.length) {
         redrawHome(FOLDERS.HOME);
       }
-      announceProposals(added.map(({ title }) => title));
+      announceProposals(added.filter(({ laterUntil }) => isShown(laterUntil, now.getTime())).map(({ title }) => title));
       return {
         added: added.map(({ id, title }) => ({ id, title })),
-        refused,
+        refused: [...refused, ...unusable],
         retired,
         keptShowing: kept,
         showing: showingNow(ledger, now).map(({ id, title, responsibility: badge }) => ({ id, title, responsibility: badge }))

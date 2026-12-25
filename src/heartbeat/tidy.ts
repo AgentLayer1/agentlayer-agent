@@ -1,4 +1,5 @@
 import { FOLDERS } from '@/config';
+import { taskIdOf } from '@/messages/subject';
 import { readProposalLedger, updateProposals, type Proposal } from '@/proposals/ledger';
 import { addProposals, LIMITS, type ProposalInput } from '@/proposals/rules';
 import { bunFlags } from '@/shared/naming';
@@ -83,8 +84,8 @@ const tidyWaits = (proposals: readonly Proposal[]): boolean => tidyCards(proposa
 
 /**
  * The one tidy card to offer, or null: none while one waits, and never an item the operator already started or
- * dismissed while the proposals ledger remembers it. A retired card can come back. The audit only runs when a card could
- * be offered.
+ * dismissed while the proposals ledger remembers it, nor a task that has a card waiting. A retired card can come back.
+ * The audit only runs when a card could be offered.
  */
 export const pickTidy = (proposals: readonly Proposal[], audit: () => unknown): ProposalInput | null => {
   const tidy = tidyCards(proposals);
@@ -96,7 +97,8 @@ export const pickTidy = (proposals: readonly Proposal[], audit: () => unknown): 
     return null;
   }
   const decided = new Set(tidy.filter((proposal) => proposal.state !== 'retired').map((proposal) => proposal.source));
-  return cardsOf(parsed.data).find((candidate) => !decided.has(candidate.source)) ?? null;
+  const inInbox = new Set(proposals.filter(({ state }) => state === 'waiting').map(({ source }) => taskIdOf(source)).filter(Boolean));
+  return cardsOf(parsed.data).find(({ source }) => !decided.has(source) && !inInbox.has(taskIdOf(source))) ?? null;
 };
 
 /**

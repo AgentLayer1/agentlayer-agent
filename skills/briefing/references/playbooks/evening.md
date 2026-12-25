@@ -4,7 +4,7 @@ Close the day cleanly. Show what landed, name what didn't, flag what'll bite tom
 
 ## Inputs (strict today-only scope)
 
-**The day being wrapped** (`<day>` below, as `YYYY-MM-DD`) is today, or yesterday when it is before 3am (sync's day boundary). The inputs cover it from its 00:00 until now, which before 3am spans two calendar dates: read both dates' session files, use its 00:00 as the `since` and `-newermt` bound, and count tasks closed on either date. The header and the daily goals scored name the day being wrapped.
+**The day being wrapped** (`<day>` below, as `YYYY-MM-DD`) is `day` from `briefing_facts` (input 10): today, or yesterday when it is before 3am (sync's day boundary). The inputs cover it from its 00:00 until now, which before 3am spans two calendar dates: read both dates' session files, use its 00:00 as the `since` and `-newermt` bound, and count tasks closed on either date. The header and the daily goals scored name the day being wrapped.
 
 1. **Today's raw sessions** — `Glob` `<HOME>/knowledge/raw/sessions/<today>*.md`. Read all flavors (both dates' files before 3am). **Do not** read session logs older than the day being wrapped to fill bullets.
 2. **Today's git activity** — `git -C <HOME> log --since='<day> 00:00' --oneline`.
@@ -15,6 +15,7 @@ Close the day cleanly. Show what landed, name what didn't, flag what'll bite tom
 7. **Goals** — read `<HOME>/projects/TASKS.md` `## Daily Goals`, `## Monthly Goals` and `## Weekly Goals` to compute end-of-day delta. Score today's daily goals as the goals skill's [day](../../../goals/references/playbooks/day.md#score-the-day-the-evening-brief-or-how-did-today-go) playbook says.
 8. **Owed to people** — `mcp__plugin_agentlayer_agent__attention_write` with no arguments; its `snapshot` is the queue of pull requests, reviews and replies waiting on the operator.
 9. **Sessions waiting on you** — the newest radar report, per [first moves](../first-moves.md#inputs).
+10. **What you can't work out** — `mcp__plugin_agentlayer_agent__briefing_facts` `{brief:"evening"}`: the Hijri date, the tasks already `heard` (named last evening and unchanged since: leave them out of `🚧 Still in motion` and tomorrow's first moves), and the inbox cards that `expired` in the last day.
 
 ## Hard guardrails
 
@@ -30,13 +31,7 @@ Base header is plain Gregorian: `🌙 Evening Wrap · <weekday> <Mon DD>`.
 
 **Append the Hijri date only when the operator follows the Islamic (Hijri) calendar: a personal calendar choice, not a faith signal.** Look in `USER.md` (already in context) and `knowledge/user/profile.md` (the Faith field — read it once) for the calendar itself: "Hijri", "Islamic calendar", or Hijri months named as how they keep time. Faith alone (Muslim, halal, prayer times, a Muslim team) doesn't turn it on, and a learned rule against it in memory wins. If the calendar is named, extend the header to `🌙 Evening Wrap · <weekday> <Mon DD>[ · <D> <Hijri month> <YYYY> — only if operator follows the Islamic calendar]`; otherwise ship the plain Gregorian header.
 
-When including it, compute the Hijri date with this one-shot TypeScript conversion (Bun's bundled ICU provides the Umm al-Qura calendar — no dependency, no Python):
-
-```bash
-bun -e 'const tz="<USER_TZ>";const p=new Intl.DateTimeFormat("en-u-ca-islamic-umalqura",{day:"numeric",month:"long",year:"numeric",timeZone:tz}).formatToParts(new Date());const g=(t)=>p.find((x)=>x.type===t).value;console.log(`${g("day")} ${g("month")} ${g("year")}`)'
-```
-
-Substitute `<USER_TZ>` with the operator's **current** IANA timezone — the zone on the session context's `## Today` line (falls back to the home timezone in `USER.md` when that line is unavailable); drop the `timeZone` field if unknown. Before 3am the header names yesterday, so pass `new Date(Date.now() - 864e5)` in place of `new Date()`. On failure, fall back to the most recent Hijri reference in `<HOME>/knowledge/memory/index.md` + day offset (±1 day), else omit the Hijri half — don't guess.
+When including it, use `hijri` from `briefing_facts`.
 
 ## Compose
 
@@ -60,6 +55,7 @@ Substitute `<USER_TZ>` with the operator's **current** IANA timezone — the zon
 
 ⚠️ Stalled / overdue
   • <bundle stale + overdue + blocked items into 1–3 callouts; name the actual unblock>
+  • <only when cards expired in the last day: "<n> cards left the inbox unanswered: <titles>">
   (Skip if clean.)
 
 📈 Goals delta

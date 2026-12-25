@@ -6,7 +6,7 @@ import { FILES, FOLDERS } from '@/config';
 import { existsSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { HOME_LENS_KEYS, LENS_KEYS, homeLensOf, webLensOf } from './lenses';
-import { DAILY_CAP, lensRecord, notesOn, pickLens, roomToday, sentLately } from './rules';
+import { capToday, lensRecord, notesOn, pickLens, roomToday, sentLately } from './rules';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} notes <command>`,
@@ -27,11 +27,11 @@ const list = (args: readonly string[]): number => {
   const room = roomToday(ledger, now);
   if (args.includes('--json')) {
     const recent = sentLately(ledger, now).map(({ id, at, source, lens, title, state }) => ({ id, at, source, lens, title, state }));
-    console.log(JSON.stringify({ cap: DAILY_CAP, room, today: today.length, recent }));
+    console.log(JSON.stringify({ cap: capToday(ledger), room, today: today.length, recent }));
     return 0;
   }
   const lines = today.map(({ id, title, state }) => `${id}  ${title}${state === 'waiting' ? '' : ` (${state})`}`);
-  console.log([`${today.length} of ${DAILY_CAP} notes today · room for ${room}`, ...lines].join('\n'));
+  console.log([`${today.length} of ${capToday(ledger)} notes today · room for ${room}`, ...lines].join('\n'));
   return 0;
 };
 

@@ -15,7 +15,7 @@ const JOB_VERBS = ['run', 'pause', 'resume', 'clear'] as const satisfies readonl
 
 /** A click's line the sidebar's bridge runs; anything else is refused, so no line ever reaches a shell. */
 export type ClickLine =
-  | { readonly kind: 'messages'; readonly choice: MessageChoice; readonly id: string; readonly workspace?: string }
+  | { readonly kind: 'messages'; readonly choice: MessageChoice; readonly ids: readonly string[]; readonly workspace?: string }
   | { readonly kind: 'responsibility'; readonly verb: (typeof JOB_VERBS)[number]; readonly name: string }
   | { readonly kind: 'session'; readonly topic: TalkTopic; readonly ref: string; readonly workspace?: string }
   | { readonly kind: 'open'; readonly href: string; readonly workspace?: string }
@@ -23,11 +23,11 @@ export type ClickLine =
 
 const REFUSED: ClickLine = { kind: 'refused' };
 
-// `messages decide <choice> <id>`.
+// `messages decide <choice> <id>…`: every message the item showed.
 const messagesLine = (rest: readonly string[]): ClickLine => {
-  const [word, id, ...extra] = rest;
+  const [word, ...ids] = rest;
   const choice = MESSAGE_CHOICES.find((known) => known === word);
-  return choice && id && ID.test(id) && extra.length === 0 ? { kind: 'messages', choice, id } : REFUSED;
+  return choice && ids.length > 0 && ids.every((id) => ID.test(id)) ? { kind: 'messages', choice, ids } : REFUSED;
 };
 
 // `responsibility <run|pause|resume|clear> <name> [--exact]`: the name is always matched exactly.

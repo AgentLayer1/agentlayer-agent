@@ -2,6 +2,7 @@ import { DAY_MS, isoMs, nowISO } from '@/shared/date';
 import { freshId, shortId } from '@/shared/utils';
 import type { Proposal, ProposalLedger } from './ledger';
 import { isShown, type Decision, type MessageChoice } from '@/messages/choices';
+import type { SubjectOf } from '@/messages/subject';
 import { decideAmong, reopenAmong } from '@/messages/decide';
 
 const randomId = shortId('p');
@@ -35,15 +36,33 @@ const KEEP_DECIDED_MS = 30 * DAY_MS;
 // No rule here reads a retired card. It stays so a tap on one a surface still shows says it retired, and so the tasks job
 // won't propose again what an ended pull request retired; a week lets the task's file catch up.
 const KEEP_RETIRED_MS = 7 * DAY_MS;
+// A card nobody answered leaves the deck after a week on show, as a note does, and its source rests two.
+const SHOWN_MS = 7 * DAY_MS;
+const EXPIRED_QUIET_MS = 14 * DAY_MS;
 
 export type ProposalInput = Pick<
   Proposal,
   'source' | 'title' | 'trigger' | 'quote' | 'detail' | 'reach' | 'estimate' | 'due' | 'prompt'
 > &
-  Partial<Pick<Proposal, 'folder' | 'pr'>> & {
+  Partial<Pick<Proposal, 'folder' | 'pr' | 'closesTask' | 'draft'>> & {
     /** When something last happened on it, an ISO time: later than its dismissal, it brings the card back. Never stored. */
     newsAt?: string;
+    /** The task behind it, when its source names one: what may bring an expired card back. Never stored. */
+    task?: CardTask;
   };
+
+/** What the deck's rules ask about the task behind a card. */
+export interface CardTask {
+  readonly id: string;
+  readonly isClosed: boolean;
+  /** Overdue, or due within a week. */
+  readonly isPressing: boolean;
+  /** The day it last changed, as its file has it; '' when it doesn't say. */
+  readonly updated: string;
+}
+
+/** The task behind a card's source, undefined when it names none. */
+export type TaskOf = (source: string) => CardTask | undefined;
 
 const ownedBy = (responsibility: string) => (proposal: Proposal): boolean => proposal.responsibility === responsibility;
 
@@ -56,9 +75,11 @@ interface Refusal {
 /**
  * What a surface shows of a proposal: never its prompt.
  */
-export type ProposalCard = Omit<Proposal, 'prompt' | 'state' | 'createdAt' | 'decidedAt' | 'source'> & { at: string };
+export type ProposalCard = Omit<Proposal, 'prompt' | 'state' | 'createdAt' | 'decidedAt' | 'source'> & { at: string; about?: string };
 
 const isWaiting = (proposal: Proposal): boolean => proposal.state === 'waiting';
+
+const settledAs = (proposal: Proposal, state: Proposal['state'], now: Date): Proposal => ({ ...proposal, state, decidedAt: nowISO(now) });
 
 /** A run's card is keyed by its run: a job keeps one, a newer run's replacing it, and it never counts toward the backlog. */
 export const RUN_SOURCE = 'run:';
@@ -72,13 +93,23 @@ const keptFor = (proposal: Proposal): number => {
 };
 
 // Why a source can't be proposed now, or '' when it can.
-const blockedBy = (proposals: readonly Proposal[], { source, newsAt = '' }: ProposalInput, nowMs: number): string => {
+const blockedBy = (proposals: readonly Proposal[], { source, newsAt = '', task }: ProposalInput, nowMs: number): string => {
   const same = proposals.filter((proposal) => proposal.source === source);
   if (same.some(isWaiting)) {
     return 'already proposed';
   }
   if (same.some((proposal) => proposal.state === 'started' && nowMs - isoMs(proposal.decidedAt) < STARTED_QUIET_MS)) {
     return 'started in the last day';
+  }
+  const isExpired = same.some(
+    (proposal) =>
+      proposal.state === 'expired' &&
+      !task?.isPressing &&
+      proposal.decidedAt.slice(0, 10) > (task?.updated ?? '') &&
+      nowMs - isoMs(proposal.decidedAt) < EXPIRED_QUIET_MS
+  );
+  if (isExpired) {
+    return 'left unanswered for a week, and unchanged since';
   }
   const isDismissed = proposals.some(
     (proposal) =>
@@ -100,7 +131,7 @@ interface Added {
 }
 
 const proposalOf = (
-  { newsAt: _newsAt, ...input }: ProposalInput,
+  { newsAt: _newsAt, task: _task, ...input }: ProposalInput,
   responsibility: string,
   proposals: readonly Proposal[],
   now: Date,
@@ -116,6 +147,11 @@ const proposalOf = (
   decidedAt: ''
 });
 
+// The card a new one with a draft takes the place of: the one waiting on the same task without a draft, whoever posted
+// it, since it is the same work, further along.
+const draftlessTwin = (proposals: readonly Proposal[], { source, draft, task }: ProposalInput): Proposal | undefined =>
+  draft && task ? proposals.find((proposal) => proposal.source === source && isWaiting(proposal) && !proposal.draft) : undefined;
+
 /**
  * Adds each input that isn't blocked by its source or by the backlog, in order.
  */
@@ -129,7 +165,10 @@ export const addProposals = (
   const nowMs = now.getTime();
   return inputs.reduce<Added>(
     (result, input) => {
-      const { proposals } = result.ledger;
+      const twin = draftlessTwin(result.ledger.proposals, input);
+      const proposals = result.ledger.proposals.map((proposal) =>
+        proposal === twin ? settledAs(proposal, 'retired', now) : proposal
+      );
       const reason =
         blockedBy(proposals, input, nowMs) ||
         (proposals.filter((proposal) => isWaiting(proposal) && !isRunCard(proposal)).filter(ownedBy(responsibility)).length >=
@@ -139,7 +178,8 @@ export const addProposals = (
       if (reason) {
         return { ...result, refused: [...result.refused, { source: input.source, title: input.title, reason }] };
       }
-      const proposal = proposalOf(input, responsibility, proposals, now, makeId);
+      // One the operator put off keeps its time, so the draft is there when the card comes back.
+      const proposal = { ...proposalOf(input, responsibility, proposals, now, makeId), laterUntil: twin?.laterUntil ?? '' };
       return {
         ...result,
         ledger: { ...result.ledger, proposals: [...proposals, proposal] },
@@ -153,6 +193,8 @@ export const addProposals = (
 interface Retiring {
   id: string;
   reason: string;
+  /** The newer card on the same task that does its work, which lets a job retire a card it didn't post. */
+  coveredBy?: string;
 }
 
 interface Retired {
@@ -161,12 +203,32 @@ interface Retired {
   refused: { id: string; reason: string }[];
 }
 
-// Why a proposal can't be retired, or '' when it can: each responsibility retires only its own cards.
-const keptBy = (proposal: Proposal | undefined, nowMs: number, responsibility: string): string => {
+// Whether the card `coveredBy` can stand in for `proposal`: newer, still waiting, and on the same task.
+const isCovered = (proposals: readonly Proposal[], proposal: Proposal, coveredBy: string, taskOf: TaskOf): boolean => {
+  const task = taskOf(proposal.source);
+  return proposals.some(
+    (cover) =>
+      cover.id === coveredBy && isWaiting(cover) && isoMs(cover.createdAt) > isoMs(proposal.createdAt) && task !== undefined && taskOf(cover.source)?.id === task.id
+  );
+};
+
+// Why a proposal can't be retired, or '' when it can: each responsibility retires its own cards, and another's only for a
+// newer card that covers it.
+const keptBy = (
+  proposals: readonly Proposal[],
+  { id, coveredBy }: Retiring,
+  nowMs: number,
+  responsibility: string,
+  taskOf: TaskOf
+): string => {
+  const proposal = proposals.find((each) => each.id === id);
   if (!proposal) {
     return 'no such proposal';
   }
-  if (proposal.responsibility !== responsibility) {
+  if (coveredBy && !isCovered(proposals, proposal, coveredBy, taskOf)) {
+    return `${coveredBy} is no newer card waiting on the same task`;
+  }
+  if (!coveredBy && proposal.responsibility !== responsibility) {
     return `it belongs to ${proposal.responsibility || 'a session of yours'}`;
   }
   if (!isWaiting(proposal)) {
@@ -179,16 +241,23 @@ const keptBy = (proposal: Proposal | undefined, nowMs: number, responsibility: s
  * Withdraws showing proposals the agent no longer stands behind: already taken up by a session, or no longer
  * true. One put off with Later waits for the operator, and one already decided is theirs, so both are refused.
  */
-export const retireProposals = (ledger: ProposalLedger, retiring: readonly Retiring[], now: Date, responsibility = ''): Retired => {
+export const retireProposals = (
+  ledger: ProposalLedger,
+  retiring: readonly Retiring[],
+  now: Date,
+  responsibility = '',
+  taskOf: TaskOf = () => undefined
+): Retired => {
   const nowMs = now.getTime();
   return retiring.reduce<Retired>(
-    (result, { id, reason }) => {
+    (result, each) => {
+      const { id, reason } = each;
       const found = result.ledger.proposals.find((proposal) => proposal.id === id);
-      const why = keptBy(found, nowMs, responsibility);
+      const why = keptBy(result.ledger.proposals, each, nowMs, responsibility, taskOf);
       if (!found || why) {
         return { ...result, refused: [...result.refused, { id, reason: why }] };
       }
-      const retired: Proposal = { ...found, state: 'retired', decidedAt: nowISO(now) };
+      const retired: Proposal = settledAs(found, 'retired', now);
       return {
         ledger: {
           ...result.ledger,
@@ -216,10 +285,10 @@ export const swapProposals = (
   retiring: readonly Retiring[],
   now: Date,
   responsibility = '',
-  makeId: () => string = randomId
+  taskOf?: TaskOf
 ): Swapped => {
-  const withdrawn = retireProposals(ledger, retiring, now, responsibility);
-  const grown = addProposals(withdrawn.ledger, inputs, now, responsibility, makeId);
+  const withdrawn = retireProposals(ledger, retiring, now, responsibility, taskOf);
+  const grown = addProposals(withdrawn.ledger, inputs, now, responsibility);
   return { ...grown, retired: withdrawn.retired, kept: withdrawn.refused };
 };
 
@@ -240,7 +309,7 @@ export const settleLane = (
   const holding = new Set(cards.map(({ source }) => source));
   const settled = prune(ledger.proposals, nowMs).map((proposal): Proposal =>
     proposal.responsibility === owner && isWaiting(proposal) && inLane(proposal) && !holding.has(proposal.source)
-      ? { ...proposal, state: 'retired', decidedAt: nowISO(now) }
+      ? settledAs(proposal, 'retired', now)
       : proposal
   );
   const proposals = cards.reduce<Proposal[]>(
@@ -250,6 +319,45 @@ export const settleLane = (
   );
   return { ...ledger, proposals };
 };
+
+/**
+ * The deck without what no longer belongs on it: a card whose task closed retires, and one shown for a week with no
+ * answer expires. Kept are a run's own card, the cards of a job whose code keeps them true (`keepsOwn`), one put off
+ * until later, and anything with a date on it: a card that names when it presses, or whose task does.
+ */
+export const sweepDeck = (
+  ledger: ProposalLedger,
+  taskOf: TaskOf,
+  keepsOwn: (responsibility: string) => boolean,
+  now: Date
+): ProposalLedger => {
+  const nowMs = now.getTime();
+  const settled = (proposal: Proposal): Proposal['state'] => {
+    if (!isWaiting(proposal) || isRunCard(proposal) || keepsOwn(proposal.responsibility)) {
+      return proposal.state;
+    }
+    const task = taskOf(proposal.source);
+    if (task?.isClosed) {
+      return 'retired';
+    }
+    const shownFor = nowMs - Math.max(isoMs(proposal.createdAt), isoMs(proposal.laterUntil));
+    const isDated = proposal.due !== '' || task?.isPressing === true;
+    return shownFor >= SHOWN_MS && !isDated ? 'expired' : proposal.state;
+  };
+  return {
+    ...ledger,
+    proposals: prune(ledger.proposals, nowMs).map((proposal) => {
+      const state = settled(proposal);
+      return state === proposal.state ? proposal : settledAs(proposal, state, now);
+    })
+  };
+};
+
+/** The cards that expired in the day before `now`, by title. */
+export const expiredLately = (ledger: ProposalLedger, now: Date): string[] =>
+  ledger.proposals
+    .filter(({ state, decidedAt }) => state === 'expired' && now.getTime() - isoMs(decidedAt) < DAY_MS)
+    .map(({ title }) => title);
 
 /**
  * Records the operator's choice, as `decideAmong` does for every kind of message.
@@ -274,12 +382,14 @@ export const reopen = (ledger: ProposalLedger, id: string): ProposalLedger => ({
 
 /**
  * Every proposal still to decide, oldest first, as a surface draws it; a surface filters out the ones put off with
- * `isShown` against its own clock.
+ * `isShown` against its own clock. `aboutOf` names what each is about, for a surface that shows one item per subject; a
+ * card that closes its task has a button of its own, so it stays apart.
  */
-export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
-  ledger.proposals
-    .filter(isWaiting)
-    .map(({ id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt }) => ({
+export const proposalCards = (ledger: ProposalLedger, aboutOf: SubjectOf = () => ''): ProposalCard[] =>
+  ledger.proposals.filter(isWaiting).map((proposal) => {
+    const { id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt, closesTask, draft } = proposal;
+    const about = closesTask ? '' : aboutOf(proposal);
+    return {
       id,
       responsibility,
       title,
@@ -291,9 +401,13 @@ export const proposalCards = (ledger: ProposalLedger): ProposalCard[] =>
       due,
       laterUntil,
       folder,
+      ...(closesTask ? { closesTask } : {}),
+      ...(draft ? { draft } : {}),
+      ...(about ? { about } : {}),
       at: createdAt
-    }));
+    };
+  });
 
-export const showingNow = (ledger: ProposalLedger, now: Date): ProposalCard[] =>
-  proposalCards(ledger).filter((card) => isShown(card.laterUntil, now.getTime()));
+export const showingNow = (ledger: ProposalLedger, now: Date, aboutOf?: SubjectOf): ProposalCard[] =>
+  proposalCards(ledger, aboutOf).filter((card) => isShown(card.laterUntil, now.getTime()));
 

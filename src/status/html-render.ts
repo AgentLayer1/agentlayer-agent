@@ -387,15 +387,15 @@ const CATEGORY_DOT: Record<string, string> = {
 const inboxRow = (snap: StatusSnapshot, card: InboxCard): string => {
   const commands = MESSAGE_CHOICES.map(
     (choice) =>
-      `<div><span class="verb">${choice[0].toUpperCase()}${choice.slice(1)}</span><code>${esc(
-        `${snap.inbox.cli} messages decide ${choice} ${card.id}`
+      `<div><span class="verb">${choice === 'start' ? card.main : `${choice[0].toUpperCase()}${choice.slice(1)}`}</span><code>${esc(
+        `${snap.inbox.cli} messages decide ${choice} ${[card, ...card.also].map(({ id }) => id).join(' ')}`
       )}</code></div>`
   ).join('');
   return `<li class="row" data-row data-cat="*"><span class="mark">${card.kind === 'proposal' ? '✦' : '✎'}</span><span class="title"><span class="chip">${esc(
     card.badge
   )}</span>${esc(card.title)}</span><span class="meta"><span>${esc(homeClock(snap, card.at))}</span></span>${
     card.summary ? `<div class="summary">${esc(card.summary)}</div>` : ''
-  }<details class="cmds"><summary>Start · Later · Dismiss</summary>${commands}</details></li>`;
+  }${card.also.map(({ title }) => `<div class="summary">Also: ${esc(title)}</div>`).join('')}<details class="cmds"><summary>${card.main} · Later · Dismiss</summary>${commands}</details></li>`;
 };
 
 /**

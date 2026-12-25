@@ -63,10 +63,20 @@ export interface Policy {
 export const NO_POLICY: Policy = { tools: [], shell: SHELL.none, commands: [], writes: [], answersDialogs: false };
 
 /**
+ * What stays true of a job's next run whatever else raises it, kept beside the trigger, which names only one cause.
+ */
+export interface Cause {
+  /** It makes up for a scheduled run that was lost, so its own loss is reported and not tried again. */
+  readonly lastTry?: true;
+  /** Another job's end started it through `on:`, so its own end starts none. */
+  readonly followUp?: true;
+}
+
+/**
  * One run, live from its start until its end is recorded: what the runner spawns, and the guard holds it to. A card job's
  * run is the tick's own claim on its post, handed to no runner (`runner` is empty).
  */
-export interface Run {
+export interface Run extends Cause {
   readonly id: string;
   readonly job: string;
   /** Its job's kind when it was admitted, so the queue still counts it after the job's file is gone. */
@@ -90,7 +100,7 @@ export const PENDING_EVENTS_KEPT = 20;
  * A trigger that couldn't start yet: one slot per job, so a job catches up in one run, never a backlog. It carries every
  * event since the job last ran, up to `PENDING_EVENTS_KEPT`, the oldest dropped first.
  */
-export interface Pending {
+export interface Pending extends Cause {
   readonly trigger: string;
   /** The operator, a wake, an event or a chain asked, so it passes the tasks gate and the job's own cap when it starts. */
   readonly force?: true;
@@ -125,24 +135,39 @@ export interface ResponsibilityState {
   readonly history: readonly RunRecord[];
   /** What a skip-when-unchanged job last read; while it holds, no run is spent. */
   readonly fingerprint?: string;
-  /** When it last went back to pilot, so its first run since reaches the operator as a new pilot's would. */
+  /** When its trial began, so its first run since reaches the operator and it is asked about two weeks on. */
   readonly pilotSince?: string;
 }
 
 export const EMPTY_STATE: ResponsibilityState = { state: RUN_STATE.idle, runsToday: 0, history: [] };
 
 export const HISTORY_KEPT = 20;
-const LINE_PATTERN = /^(quiet|changed|waiting|needs-you|error)\s*:\s*(.+)$/i;
+const LINE_PATTERN = /^(quiet|changed|waiting|needs-you|error|done)\s*:\s*(.+)$/i;
+const DONE = 'done';
+// A watch that fails this many times in a row pauses. The run that paused it needs the operator, so the count starts
+// again from it once the job is resumed.
+const WATCH_FAILURES = 3;
 const PAUSE_AFTER_REVIEW_DAYS = 7;
 
-/** A run's closing line read as its outcome; anything else, or nothing, is an error carrying what came back. */
-export const readOutcome = (answer: string): { readonly outcome: Outcome; readonly text: string } => {
+interface Ending {
+  readonly outcome: Outcome;
+  readonly text: string;
+  /** It ended on `done:`, saying what its job was for has happened. */
+  readonly isDone?: true;
+}
+
+/**
+ * A run's closing line read as its outcome, `done:` as a change that may end its job; anything else, or nothing, is an
+ * error carrying what came back.
+ */
+export const readOutcome = (answer: string): Ending => {
   const last = answer.trim().split('\n').map((line) => line.trim()).filter(Boolean).at(-1) ?? '';
   const match = LINE_PATTERN.exec(last.replace(/^[*_`]+|[*_`]+$/g, ''));
   const word = match?.[1]?.toLowerCase();
-  const outcome = Object.values(OUTCOME).find((value) => value === word);
+  const isDone = word === DONE;
+  const outcome = isDone ? OUTCOME.changed : Object.values(OUTCOME).find((value) => value === word);
   return outcome && match?.[2]
-    ? { outcome, text: match[2].trim() }
+    ? { outcome, text: match[2].trim(), ...(isDone ? { isDone } : {}) }
     : { outcome: OUTCOME.error, text: last ? `no outcome line; it ended: ${last.slice(0, 200)}` : 'no outcome line; it ended with nothing' };
 };
 
@@ -152,21 +177,31 @@ export interface RunEnd {
   readonly notify: boolean;
   /** Whether the run gets a report file and an index line; quiet runs and ongoing waits live in the state only. */
   readonly report: boolean;
-  /** The line the operator sees: the outcome's own words, or the stale-wait line. */
+  /** The line the operator sees: the outcome's own words, the stale-wait line, or why a watch stopped. */
   readonly line: string;
+  /** Set when this run ends its job: a watch whose goal is met retires, and one that keeps failing pauses. */
+  readonly endsJob?: typeof RESPONSIBILITY_STATUS.retired | typeof RESPONSIBILITY_STATUS.paused;
 }
+
+const failuresInARow = (history: readonly RunRecord[]): number => {
+  const answered = history.filter(({ outcome }) => outcome !== OUTCOME.interrupted);
+  const good = answered.findIndex(({ outcome }) => outcome !== OUTCOME.error);
+  return good === -1 ? answered.length : good;
+};
 
 /**
  * A run's end applied to its responsibility's state. Waiting becomes needs-you once it has lasted `stale-after`, from the
  * first run that waited on the same thing. A pilot's first run always reaches the operator, and so does every run of a
- * job that engages always.
+ * job that engages always, and the one that ends a watch (a job with an end date). Any other job only reports `done:`
+ * as a change, so it can't switch itself off.
  */
 export const applyRunEnd = (
   current: ResponsibilityState,
   agreement: Agreement,
   run: { readonly answer: string; readonly at: string; readonly day: string; readonly seconds?: number; readonly report?: string }
 ): RunEnd => {
-  const { outcome, text } = readOutcome(run.answer);
+  const { outcome, text, isDone } = readOutcome(run.answer);
+  const isWatch = agreement.until !== undefined;
   const sameWait = outcome === OUTCOME.waiting && current.waitingOn === text && current.waitingSince;
   const waitingSince = outcome === OUTCOME.waiting ? (sameWait ? current.waitingSince : run.at) : undefined;
   const stale =
@@ -184,8 +219,14 @@ export const applyRunEnd = (
     (agreement.engage === ENGAGE.onChange &&
       outcome === OUTCOME.changed &&
       (kindOf(agreement).postsCard || text !== current.lastChangedLine));
-  const line = stale ? `still waiting on ${text} since ${(waitingSince ?? '').slice(0, 10)}` : text;
-  const state: RunState = stale
+  const gaveUp =
+    isWatch && outcome === OUTCOME.error && failuresInARow(current.history) + 1 >= WATCH_FAILURES;
+  const line = gaveUp
+    ? `paused after ${WATCH_FAILURES} failed runs in a row: ${text}`
+    : stale
+      ? `still waiting on ${text} since ${(waitingSince ?? '').slice(0, 10)}`
+      : text;
+  const state: RunState = stale || gaveUp
     ? RUN_STATE.needsYou
     : outcome === OUTCOME.waiting
       ? RUN_STATE.waiting
@@ -197,7 +238,7 @@ export const applyRunEnd = (
   const runsToday = current.day === run.day ? current.runsToday + 1 : 1;
   const record: RunRecord = {
     at: run.at,
-    outcome: stale ? OUTCOME.needsYou : outcome,
+    outcome: stale || gaveUp ? OUTCOME.needsYou : outcome,
     line,
     ...(run.report ? { report: run.report } : {}),
     ...(run.seconds !== undefined ? { seconds: run.seconds } : {})
@@ -218,11 +259,13 @@ export const applyRunEnd = (
     history: [record, ...current.history].slice(0, HISTORY_KEPT)
   };
   const alarming = outcome === OUTCOME.needsYou || outcome === OUTCOME.error || stale;
+  const isOver = isWatch && isDone === true;
   return {
     state: next,
     line,
-    notify: firstPilotRun || alarming || speaks,
-    report: alarming || outcome === OUTCOME.changed
+    notify: firstPilotRun || alarming || speaks || isOver,
+    report: alarming || outcome === OUTCOME.changed,
+    endsJob: isOver ? RESPONSIBILITY_STATUS.retired : gaveUp ? RESPONSIBILITY_STATUS.paused : undefined
   };
 };
 
