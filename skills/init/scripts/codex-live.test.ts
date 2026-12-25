@@ -32,19 +32,23 @@ const inCodex = (cwd: string, ...args: string[]) =>
 
 describe.skipIf(!LIVE)("the installed Codex, under a home's generated profile", () => {
   let written = '';
+  const user = join(ROOT, 'user.json');
+  /** Writes the home's settings and its Codex wiring from them; gives back what the setup complained of. */
+  const wire = (network: object = {}): string => {
+    const deny = ['Read(./private/**)', `Read(/${VAULT}/**)`];
+    const sandbox = { network: { allowedDomains: ['example.org'], ...network } };
+    put(join(HOME, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny }, sandbox }));
+    const setup = [join(import.meta.dir, 'codex-setup.ts'), '--home', HOME, '--write'];
+    const theirs = ['--claude-user-settings', user, '--codex-user-config', join(ROOT, 'none.toml')];
+    return spawnSync(process.execPath, [...setup, ...theirs], { encoding: 'utf-8' }).stderr;
+  };
   beforeAll(() => {
     put(join(HOME, 'AGENTS.md'), 'manual');
     [join(HOME, 'private', 'x'), join(VAULT, 'key'), join(ROOT, 'mine', 'key')].forEach((path) => put(path, 'hidden'));
-    const deny = ['Read(./private/**)', `Read(/${VAULT}/**)`];
-    const sandbox = { network: { allowedDomains: ['example.org'] } };
-    put(join(HOME, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny }, sandbox }));
-    const user = join(ROOT, 'user.json');
     put(user, JSON.stringify({ permissions: { deny: [`Read(/${ROOT}/mine/**)`, `Read(/${ROOT}/**)`, 'Read(**)'] } }));
     put(join(CODEX_HOME, 'config.toml'), `[projects.${JSON.stringify(HOME)}]\ntrust_level = "trusted"\n`);
     spawnSync('git', ['init', '-q', HOME]);
-    const setup = [join(import.meta.dir, 'codex-setup.ts'), '--home', HOME, '--write'];
-    const theirs = ['--claude-user-settings', user, '--codex-user-config', join(ROOT, 'none.toml')];
-    written = spawnSync(process.execPath, [...setup, ...theirs], { encoding: 'utf-8' }).stderr;
+    written = wire();
   });
   const profiled = (...command: string[]) => inCodex(HOME, '-P', pluginName(), '--', ...command);
 
@@ -84,4 +88,18 @@ describe.skipIf(!LIVE)("the installed Codex, under a home's generated profile", 
     });
     expect(profiled('sh', '-c', 'echo x >> .claude/settings.json').status).not.toBe(0);
   });
+
+  test("a local service is out of reach until the home opens them, and the site limit holds after", () => {
+    const service = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data: () => undefined } });
+    const connect = () => profiled('nc', '-z', '-w', '3', '127.0.0.1', String(service.port));
+    try {
+      expect(connect().status).not.toBe(0);
+      expect(wire({ allowLocalBinding: true })).toBe('');
+      const opened = connect();
+      expect(opened.status, opened.stderr).toBe(0);
+      expect(profiled('curl', '-q', '-sSI', '--max-time', '10', 'https://example.com/').status).not.toBe(0);
+    } finally {
+      service.stop(true);
+    }
+  }, 30_000);
 });

@@ -434,6 +434,17 @@ describe('codex-setup mcp registration', () => {
     expect(run('--home', home, '--plugin-root', PLUGIN, '--write').json.mcp.changed).toBe(false);
   });
 
+  test("local services are open to commands only where the home opens them, whatever the operator's own settings say", () => {
+    const home = scratch();
+    mkdirSync(join(home, '.claude'));
+    const local = (allowLocalBinding: boolean) => JSON.stringify({ sandbox: { network: { allowLocalBinding } } });
+    expect(wiredWith({ claude: local(true) }, home).profile.network).not.toHaveProperty('allow_local_binding');
+    writeFileSync(join(home, '.claude', 'settings.local.json'), local(true));
+    expect(wiredWith({}, home).profile.network.allow_local_binding).toBe(true);
+    writeFileSync(join(home, '.claude', 'settings.local.json'), local(false));
+    expect(wiredWith({}, home).profile.network).not.toHaveProperty('allow_local_binding');
+  });
+
   test("keeps the operator's proxy switch and says what that leaves open; a profile of their own gets no proxy", () => {
     const home = scratch();
     seed(home, 'config.toml', '[features]\nnetwork_proxy = false\n');

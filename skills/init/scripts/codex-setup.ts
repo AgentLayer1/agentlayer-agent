@@ -458,6 +458,8 @@ const agentTables = [
   '',
   `[permissions.${pluginName}.network]`,
   'enabled = true',
+  // The proxy blocks this machine's own services, a test database or a dev server, unless told otherwise.
+  ...(valueAt(settings.merged, 'sandbox', 'network', 'allowLocalBinding') === true ? ['allow_local_binding = true'] : []),
   '',
   `[permissions.${pluginName}.network.domains]`,
   ...ruleLines(commandDomains(settings.merged, userClaude.settings)),

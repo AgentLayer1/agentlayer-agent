@@ -160,7 +160,8 @@ homes that hold every one of their own settings.
   home, `model_context_window` and `model_auto_compact_token_limit` in `.codex/config.toml`.
 - `manual: optional` — Codex only: a command there that needs a site the home doesn't allow now fails. Add
   the site to `sandbox.network.allowedDomains` in the home's `.claude/settings.json` and run the upgrade
-  again. To lift the limit, set `network_proxy = false` under `[features]` in the home's
+  again. One that needs a service on this machine, such as a test database, wants `allowLocalBinding: true`
+  beside that list. To lift the limit, set `network_proxy = false` under `[features]` in the home's
   `.codex/config.toml`.
 - `manual: optional` — Codex only: when the upgrade says the hooks changed, run `/hooks` in your next
   Codex session and trust them; until then Codex runs none of them. Then restart your open Codex
