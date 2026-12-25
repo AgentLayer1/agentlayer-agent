@@ -2,10 +2,10 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { pluginName } from '../../../src/shared/naming';
 import { statusLineSetting, titleSetting } from '../../../src/statusline/setting';
-import { buildUserConfig, rulePath, type UserConfigInputs } from './antigravity-user-config';
+import { buildUserConfig, pathsUnder, rulePath, type UserConfigInputs } from './antigravity-user-config';
 
 const SCRATCH = realpathSync(mkdtempSync(join(tmpdir(), 'antigravity-user-config-')));
 afterAll(() => rmSync(SCRATCH, { recursive: true, force: true }));
@@ -255,6 +255,21 @@ test('on Windows a rule names its path as Antigravity checks it: no drive letter
   expect(rulePath('C:\\Users\\ada\\Nova\\.state\\secrets', true)).toBe('/Users/ada/Nova/.state/secrets');
   expect(rulePath('d:/acme/.env', true)).toBe('/acme/.env');
   expect(rulePath('/Users/ada/Nova/.env', false)).toBe('/Users/ada/Nova/.env');
+});
+
+test("the scan sees the operator's own key files, never a package's or a cache's", () => {
+  const root = join(SCRATCH, 'scan');
+  const [own, installed, cached] = [
+    ['app', 'server.pem'],
+    ['app', '.venv', 'lib', 'site-packages', 'certifi', 'cacert.pem'],
+    ['.cache', 'uv', 'archive', 'certifi', 'cacert.pem']
+  ].map((parts) => join(root, ...parts));
+  [own, installed, cached].forEach((path) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, '');
+  });
+  expect(pathsUnder(root).filter((path) => path.endsWith('.pem'))).toEqual([own]);
+  expect(pathsUnder(join(root, '.cache', 'uv'))).toEqual([]);
 });
 
 test("a home's own path deny becomes a path rule, as a user-level one does", () => {

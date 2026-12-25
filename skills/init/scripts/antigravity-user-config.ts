@@ -17,7 +17,7 @@
  */
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { readMergedSettings, readSettingsFile, readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { sandboxWritesOf, workRootsOf } from '../../../src/home/work-roots';
 import { WIRING, WIRING_WRITE } from '../../../src/hooks/policy';
@@ -273,7 +273,7 @@ const note = (config: UserConfig, paths: { manifest: string; settings: string },
           '',
           'An Antigravity path rule can’t name these, since each holds a wildcard character. The files and folders a',
           'pattern matches today, in the home and where the agent works, are blocked above for every program. Links',
-          'are not followed, and nothing inside a `.git` or `node_modules` folder is looked at. So those, a path listed',
+          'are not followed, and nothing inside a `.git` folder, a cache or installed packages is looked at. So those, a path listed',
           'here as it stands, and anything created since are guarded only by',
           'the agent’s policy hook, inside a home, until the upgrade writes this note again. For a file the home only',
           'forbids editing, that hook stops the agent’s file tools and not a shell command. In another project’s own',
@@ -308,10 +308,11 @@ const note = (config: UserConfig, paths: { manifest: string; settings: string },
   ].join('\n');
 };
 
-const SKIPPED = new Set(['node_modules', '.git']);
+/** Holds nothing of the operator's: a package's own `cacert.pem` is public, and blocking it breaks HTTPS for Python. */
+const SKIPPED = new Set(['node_modules', 'site-packages', '.cache', '.git']);
 
-/** The files and folders under a folder, no links, and nothing inside a dependency or git folder. */
-const pathsUnder = (root: string): string[] => {
+/** The files and folders under a folder, no links, and nothing inside a dependency, cache or git folder. */
+export const pathsUnder = (root: string): string[] => {
   const walk = (dir: string): string[] => {
     try {
       return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -322,7 +323,7 @@ const pathsUnder = (root: string): string[] => {
       return [];
     }
   };
-  return walk(root);
+  return root.split(sep).some((part) => SKIPPED.has(part)) ? [] : walk(root);
 };
 
 if (import.meta.main) {
