@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codexHost } from '@/hosts/adapters/codex/host';
+import { codexDataDir, codexHost } from '@/hosts/adapters/codex/host';
 import { pluginName } from '@/shared/naming';
 
 const SCRATCH = mkdtempSync(join(tmpdir(), 'codex-host-'));
@@ -40,6 +40,39 @@ describe("Codex's hook payloads", () => {
     expect(originOf(rollout('cli', 'cli'))).toBe('user');
     expect(originOf(rollout('vscode', 'vscode'))).toBe('user');
     expect(originOf(join(SCRATCH, 'missing.jsonl'))).toBe('user');
+  });
+});
+
+describe("an agent's own Codex account", () => {
+  const home = join(SCRATCH, 'Account');
+  const account = join(home, '.codex', 'account');
+  const under = <T>(codexHome: string | undefined, read: () => T): T => {
+    const saved = { AGENT_HOME: process.env.AGENT_HOME, CODEX_HOME: process.env.CODEX_HOME };
+    const set = (values: Record<string, string | undefined>): void =>
+      Object.entries(values).forEach(([key, value]) => (value === undefined ? delete process.env[key] : (process.env[key] = value)));
+    set({ AGENT_HOME: home, CODEX_HOME: codexHome });
+    try {
+      return read();
+    } finally {
+      set(saved);
+    }
+  };
+
+  test('the session is told when it runs on the main account instead, and only then', () => {
+    mkdirSync(home, { recursive: true });
+    expect(under(undefined, codexHost.launchIssue), 'no account yet').toBeNull();
+    mkdirSync(account, { recursive: true });
+    expect(under(undefined, codexHost.launchIssue)?.banner).toContain('&& agent --codex');
+    expect(under(account, codexHost.launchIssue)).toBeNull();
+  });
+
+  test("the operator's Codex folder stays theirs in a session on the agent's account, and a folder they chose is kept", () => {
+    expect(under(account, codexDataDir)).toBe(join(homedir(), '.codex'));
+    expect(under(undefined, codexDataDir)).toBe(join(homedir(), '.codex'));
+    const theirs = join(realpathSync(SCRATCH), 'theirs');
+    expect(under(theirs, codexDataDir)).toBe(theirs);
+    symlinkSync(join(theirs, 'config.toml'), join(account, 'config.toml'));
+    expect(under(account, codexDataDir), 'the folder the account links to').toBe(theirs);
   });
 });
 

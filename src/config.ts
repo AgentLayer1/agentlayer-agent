@@ -57,6 +57,14 @@ export const claudeSubscriptionOf = (home: string): string => resolve(dataDirOf(
 export const homeLauncher = (home: string): 'agent' | 'claude' =>
   existsSync(claudeSubscriptionOf(home)) ? 'agent' : 'claude';
 
+/**
+ * An agent's own Codex folder, which `agent --codex` starts Codex on: its sign-in and sessions, with the operator's
+ * settings linked in. The shell command works the path out itself (`templates/shell/agent.sh`).
+ */
+export const codexAccountOf = (home: string): string => resolve(home, '.codex', 'account');
+
+export const hasCodexAccount = (home: string): boolean => existsSync(codexAccountOf(home));
+
 // Env values + secret loading live in `@/shared/env` (a config-free module — see
 // its header for why it's kept apart).
 // Importing it self-loads `<data-dir>/secrets/.env`; `env()` below reads through it.

@@ -337,7 +337,7 @@ const brain = (knowledge ? searchBrain(join(knowledge, 'raw', 'sessions'), lower
   return {
     ...match,
     transcript: found?.file ?? null,
-    resume: found ? resumeCommand(found.host, found.id) : null
+    resume: found?.resume ?? null
   };
 });
 

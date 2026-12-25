@@ -68,28 +68,49 @@ describe('statusOf', () => {
       const { state, missing } = statusOf('claudeAccount', probe({ command: (name) => name === 'claude', ...extra }));
       return { state, missing };
     };
-    expect(status({ agentCommand: { current: true, older: [] } })).toEqual({ state: PackState.New, missing: [] });
+    expect(status({ agentCommand: { current: true, older: [], withoutCodex: [] } })).toEqual({ state: PackState.New, missing: [] });
     // A settings file holding no usable token (blank, `{}`, broken JSON) lists no key, so the row stays new.
     expect(
-      status({ exists: (path) => path.endsWith('.env.claude.json'), agentCommand: { current: true, older: [] } })
+      status({ exists: (path) => path.endsWith('.env.claude.json'), agentCommand: { current: true, older: [], withoutCodex: [] } })
     ).toEqual({
       state: PackState.New,
       missing: []
     });
-    expect(status({ ...token, agentCommand: { current: true, older: [] } })).toEqual({
+    expect(status({ ...token, agentCommand: { current: true, older: [], withoutCodex: [] } })).toEqual({
       state: PackState.Ready,
       missing: []
     });
-    expect(status({ ...token, agentCommand: { current: true, older: ['/Users/ada/.zprofile'] } })).toEqual({
+    expect(status({ ...token, agentCommand: { current: true, older: ['/Users/ada/.zprofile'], withoutCodex: [] } })).toEqual({
       state: PackState.Partial,
       missing: ['the agent command in your shell profile (an older one is in /Users/ada/.zprofile)']
     });
-    expect(status({ ...token, agentCommand: { current: false, older: [] } }).missing).toEqual([
+    expect(status({ ...token, agentCommand: { current: false, older: [], withoutCodex: [] } }).missing).toEqual([
       'the agent command in your shell profile'
     ]);
     // Where the profile can't be read, the token alone decides.
     expect(status(token).state).toBe(PackState.Ready);
     expect(statusOf('claudeAccount', probe()).available).toBe(false);
+  });
+
+  test('Codex account is offered in a home wired for Codex, and waits on an agent command that takes --codex', () => {
+    const wired = { codex: { installed: true, wired: true }, antigravity: { installed: false, wired: false } };
+    const status = (withoutCodex: string[], ready: boolean) =>
+      statusOf(
+        'codexAccount',
+        probe({
+          hosts: wired,
+          agentCommand: { current: true, older: [], withoutCodex },
+          exists: (path) => ready && path === '.codex/account'
+        })
+      );
+    expect(statusOf('codexAccount', probe({ agentCommand: { current: true, older: [], withoutCodex: [] } })).available).toBe(false);
+    expect(statusOf('codexAccount', probe({ hosts: wired })).available, 'Windows').toBe(false);
+    expect(status([], false)).toMatchObject({ available: true, state: PackState.New });
+    expect(status(['/Users/ada/.bashrc'], true)).toMatchObject({
+      state: PackState.Partial,
+      missing: ['the agent command in your shell profile, with --codex (an older one is in /Users/ada/.bashrc)']
+    });
+    expect(status([], true).state).toBe(PackState.Ready);
   });
 
   test('a pack with every required part is ready, its optional parts still off listed apart', () => {
@@ -232,7 +253,7 @@ describe('readProbe', () => {
     write('user/.zshrc', 'agent() {\n  bun "$PWD/.state/secrets/launch.js" # .env.claude.json\n}\n');
     const read = readProbe(home, join(home, 'user'));
     expect([...read.allow].toSorted()).toEqual(['a', 'b']);
-    expect(read.agentCommand).toEqual(process.platform === 'win32' ? undefined : { current: true, older: [] });
+    expect(read.agentCommand).toEqual(process.platform === 'win32' ? undefined : { current: true, older: [], withoutCodex: [expect.stringContaining('.zshrc')] });
     expect(read.deny.has('Bash(gh *)')).toBe(true);
     expect(read.env.GSC_SITE_URL).toBe('x');
     expect(read.mcpServers).toEqual(['xcode', 'linear']);

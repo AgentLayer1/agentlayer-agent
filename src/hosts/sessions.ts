@@ -1,3 +1,4 @@
+import { codexAccountOf, FOLDERS } from '@/config';
 import { codexDataDir, isSubagentThread } from '@/hosts/adapters/codex/host';
 import { HOST_NAMES, type HostName } from '@/hosts/contract';
 import { resumeCommand } from '@/hosts/resume';
@@ -46,12 +47,17 @@ export interface HostSession {
 export interface SessionStores {
   claude: string;
   codex: string;
+  /**
+   * The home's own Codex account, whose sessions sit apart from the operator's.
+   */
+  codexAccount?: string;
   antigravity: string;
 }
 
 const defaultStores = (): SessionStores => ({
   claude: join(homedir(), '.claude', 'projects'),
   codex: codexDataDir(),
+  codexAccount: codexAccountOf(FOLDERS.HOME),
   antigravity: join(homedir(), '.gemini', 'antigravity-cli')
 });
 
@@ -281,6 +287,17 @@ const codexFiles = (store: string): string[] => {
 const codexIdOf = (path: string): string | undefined =>
   /^rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-(.+)\.jsonl$/.exec(basename(path))?.[1];
 
+/** Each Codex folder with sessions to read, and whether it is the agent's own account. */
+const codexStores = ({ codex, codexAccount }: SessionStores): { store: string; own: boolean }[] => [
+  { store: codex, own: false },
+  ...(codexAccount === undefined ? [] : [{ store: codexAccount, own: true }])
+];
+
+interface CodexStore {
+  titles: Map<string, string>;
+  own: boolean;
+}
+
 /**
  * Codex's thread names by session id, the last one written winning, as `codex resume`'s picker shows them.
  */
@@ -293,7 +310,7 @@ const codexTitles = (store: string): Map<string, string> =>
     )
   );
 
-const readCodex = (path: string, titles: Map<string, string>, scopes: readonly string[] | null): Read => {
+const readCodex = (path: string, { titles, own }: CodexStore, scopes: readonly string[] | null): Read => {
   const unread = (reason: string): UnreadSession => ({ host: 'codex', file: path, reason });
   const records = readLines(path).filter(isRecord);
   const meta = records.find((record) => record.type === 'session_meta')?.payload;
@@ -330,16 +347,17 @@ const readCodex = (path: string, titles: Map<string, string>, scopes: readonly s
     lastTimestamp,
     lastActive: epoch(lastTimestamp, mtimeOf(path)),
     turns,
-    resume: resumeCommand('codex', id)
+    resume: resumeCommand('codex', id, own)
   };
 };
 
-const codexSessions = (store: string, { since, scopes }: ReadOptions): Read[] => {
-  const titles = codexTitles(store);
-  return codexFiles(store)
-    .filter((path) => mtimeOf(path) >= since)
-    .map((path) => readCodex(path, titles, scopes));
-};
+const codexSessions = (stores: SessionStores, { since, scopes }: ReadOptions): Read[] =>
+  codexStores(stores).flatMap(({ store, own }) => {
+    const titles = codexTitles(store);
+    return codexFiles(store)
+      .filter((path) => mtimeOf(path) >= since)
+      .map((path) => readCodex(path, { titles, own }, scopes));
+  });
 
 // ── Antigravity ──────────────────────────────────────────────────────
 
@@ -532,7 +550,7 @@ const antigravityListing = (store: string): SessionFile[] => {
  */
 export const listSessionFiles = (stores: SessionStores = defaultStores()): SessionFile[] => [
   ...claudeListing(stores.claude),
-  ...codexListing(stores.codex),
+  ...codexStores(stores).flatMap(({ store }) => codexListing(store)),
   ...antigravityListing(stores.antigravity)
 ];
 
@@ -546,7 +564,7 @@ export const scanSessions = (options: ReadOptions): { sessions: HostSession[]; u
   const stores = options.stores ?? defaultStores();
   const readers: Record<HostName, () => Read[]> = {
     claude: () => claudeSessions(stores.claude, options),
-    codex: () => codexSessions(stores.codex, options),
+    codex: () => codexSessions(stores, options),
     antigravity: () => antigravitySessions(stores.antigravity, options)
   };
   const reads = (options.hosts ?? HOST_NAMES).flatMap((host) => readers[host]());
@@ -579,24 +597,34 @@ export const readSessions = (options: ReadOptions): HostSession[] => {
 export const locateSession = (
   id: string,
   stores: SessionStores = defaultStores()
-): { host: HostName; id: string; file: string } | null => {
+): { host: HostName; id: string; file: string; resume: string } | null => {
   // The id becomes part of a path, so only an id's own characters are accepted.
   if (!/^[A-Za-z0-9-]+$/.test(id)) {
     return null;
   }
   const claude = claudeFiles(stores.claude).find((path) => basename(path).startsWith(id));
   if (claude !== undefined) {
-    return { host: 'claude', id: basename(claude).replace(/\.jsonl$/, ''), file: claude };
+    const claudeId = basename(claude).replace(/\.jsonl$/, '');
+    return { host: 'claude', id: claudeId, file: claude, resume: resumeCommand('claude', claudeId) };
   }
-  const codex = codexFiles(stores.codex).find((path) => codexIdOf(path)?.startsWith(id));
-  const codexId = codex === undefined ? undefined : codexIdOf(codex);
-  if (codex !== undefined && codexId !== undefined) {
-    return { host: 'codex', id: codexId, file: codex };
+  const [codex] = codexStores(stores).flatMap(({ store, own }) =>
+    codexFiles(store).flatMap((file) => {
+      const codexId = codexIdOf(file);
+      return codexId?.startsWith(id) ? [{ id: codexId, file, own }] : [];
+    })
+  );
+  if (codex !== undefined) {
+    return { host: 'codex', id: codex.id, file: codex.file, resume: resumeCommand('codex', codex.id, codex.own) };
   }
   const antigravity = entries(join(stores.antigravity, 'brain')).find(
     (folder) => folder.startsWith(id) && existsSync(antigravityTranscript(stores.antigravity, folder))
   );
   return antigravity === undefined
     ? null
-    : { host: 'antigravity', id: antigravity, file: antigravityTranscript(stores.antigravity, antigravity) };
+    : {
+        host: 'antigravity',
+        id: antigravity,
+        file: antigravityTranscript(stores.antigravity, antigravity),
+        resume: resumeCommand('antigravity', antigravity)
+      };
 };

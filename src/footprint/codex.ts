@@ -4,8 +4,10 @@
  */
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { codexAccountOf } from '@/config';
 import { CODEX_HOOK_COMMAND } from '@/hosts/adapters/codex/host';
 import { isRecord, valueAt } from '@/shared/json-block';
+import { shellQuoted } from '@/shared/shell-quote';
 import { PUBLISHED } from '@/upgrade/registration';
 import {
   codexRecommendations,
@@ -15,6 +17,7 @@ import {
 } from '../../skills/init/scripts/codex-recommended';
 import {
   cachedCopies,
+  deleteCommand,
   GROUPS,
   holdsPlugin,
   homeNamed,
@@ -234,10 +237,31 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
   ];
 };
 
+/** Each agent's own sign-in, which the system's keychain keeps after the agent's folder is gone. */
+const accounts = (machine: Machine): FootprintItem[] =>
+  machine.homes
+    .filter((home) => existsSync(codexAccountOf(home)))
+    .map((home) => ({
+      id: `codex-account:${home}`,
+      ...ownedBy(home),
+      area: AREA,
+      title: 'Its own Codex sign-in',
+      why: 'The account `agent --codex` starts Codex on. The sign-in is kept in your keychain, so sign out before the folder goes.',
+      path: codexAccountOf(home),
+      removal: {
+        kind: 'command',
+        commands: [
+          `CODEX_HOME=${shellQuoted(codexAccountOf(home))} codex -c cli_auth_credentials_store=auto logout`,
+          deleteCommand(codexAccountOf(home), machine.dirs.platform)
+        ]
+      }
+    }));
+
 export const codexItems = (machine: Machine): FootprintItem[] => {
   const configPath = join(machine.dirs.codex, 'config.toml');
   const config = readToml(configPath);
   return [
+    ...accounts(machine),
     ...trust(machine, configPath, config),
     ...plugins(machine, configPath, config),
     ...settings(machine, configPath, config)

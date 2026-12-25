@@ -3,7 +3,7 @@
 Claude Code signs in with the `/login` account by default, one per computer, so every agent bills it. A token from
 `claude setup-token` belongs to the account that approved it in the browser. Saved in an agent's
 `.state/secrets/.env.claude.json` and started with `agent` instead of `claude`, that agent bills its own account.
-Claude Code only; Codex signs in its own way.
+Claude Code only; for Codex it's the [Codex account](codex-account.md) playbook.
 
 `agent` is a shell function the operator adds once per computer (`<plugin root>/templates/shell/agent.sh`, or
 `agent.ps1` on Windows). It runs the home's launcher, `.state/secrets/launch.js`, which the plugin rewrites at every

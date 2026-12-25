@@ -1,6 +1,6 @@
 ---
 name: configure-skills
-description: Set up, change or remove the agent's optional packs (Browser, Search, Media, Video, SEO, Notes, GitHub, Database, API, Xcode, Codex, Antigravity, Helpdesk, App Store, Slack, cmux, Finances, Remote MCP servers, Claude account, Secret store), starting from what this home has. Pack skills ship with the plugin; this wires up their API keys, MCP servers, database connections, coding rules and tool permissions. Runs after /agentlayer:init or any time. Triggers on "set up the SEO pack", "add my SerpAPI key", "move my keys to Keychain", "turn off the database pack", or /configure-skills.
+description: Set up, change or remove the agent's optional packs (Browser, Search, Media, Video, SEO, Notes, GitHub, Database, API, Xcode, Codex, Antigravity, Helpdesk, App Store, Slack, cmux, Finances, Remote MCP servers, Claude account, Codex account, Secret store), starting from what this home has. Pack skills ship with the plugin; this wires up their API keys, MCP servers, database connections, coding rules and tool permissions. Runs after /agentlayer:init or any time. Triggers on "set up the SEO pack", "add my SerpAPI key", "move my keys to Keychain", "turn off the database pack", or /configure-skills.
 allowed-tools: Read, Write, Edit, AskUserQuestion, mcp__plugin_agentlayer_agent__codex_setup, mcp__plugin_agentlayer_agent__video_engines, mcp__plugin_agentlayer_agent__video_setup, Bash(mkdir *), Bash(cat *), Bash(cp *), Bash(ls *), Bash(rm *), Bash(rmdir *), Bash(test *), Bash(head *), Bash(command -v *), Bash(bun -e *), Bash(sw_vers *), Bash(xcode-select -p), Bash(xcodebuild -version), Bash(xcrun -f *), Bash(xcrun mcp-server status), Bash(bun *src/cli.ts notes public*), Bash(bun *skills/finances/scripts/*), Bash(bun *skills/init/scripts/*-user-config.ts *)
 ---
 
@@ -52,7 +52,7 @@ Call `packs_status` and keep the rows with `available: true` (a pack this machin
 
 > ✅ 5 set up · ◐ 1 half-done · ○ 8 you can add
 
-When the operator asks about the keys themselves rather than a pack (add a key outside the file, move their keys to Keychain or the OS store, where their keys live, remove a key), follow the [secret store](references/playbooks/secret-store.md) playbook instead of the table. Putting this agent on its own Claude account, or off it, is the [Claude account](references/playbooks/claude-account.md) playbook.
+When the operator asks about the keys themselves rather than a pack (add a key outside the file, move their keys to Keychain or the OS store, where their keys live, remove a key), follow the [secret store](references/playbooks/secret-store.md) playbook instead of the table. Putting this agent on its own Claude account, or off it, is the [Claude account](references/playbooks/claude-account.md) playbook, and on its own ChatGPT account in Codex the [Codex account](references/playbooks/codex-account.md) one.
 
 When the operator already named a pack or a branch ("set up the SEO pack", "add my SerpAPI key", "turn off the database pack"), go straight to that pack's playbook (Step 2 says where it is) and its `## Set up` or `## Remove`. Otherwise `AskUserQuestion` (single-select), leaving out a branch with no rows:
 

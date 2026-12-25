@@ -55,6 +55,7 @@ describe('wiring_write', () => {
     expect(() => writeWiring(resolve(OUTSIDE, '.claude', 'x.md'), 'x')).toThrow("isn't part of the home's wiring");
     expect(existsSync(resolve(HOME, 'SOUL.md'))).toBe(false);
     expect(() => writeWiring('.mcp.json/servers.json', '{}')).toThrow("isn't part of the home's wiring");
+    expect(() => writeWiring('.codex/account/auth.json', '{}')).toThrow("isn't part of the home's wiring");
     expect(writeWiring(resolve(HOME, '.claude', 'abs.md'), 'x').path).toBe('.claude/abs.md');
   });
 

@@ -6,9 +6,10 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /**
- * The `agent` shell command (`templates/shell/agent.sh`) starts Claude Code with what a home's launcher prints. The
- * launcher sits beside the subscription file in `.state/secrets/`, the one folder the agent can neither read nor
- * write, because the operator's shell runs it outside the sandbox: a launcher the agent could edit would be a way out.
+ * The `agent` shell command (`templates/shell/agent.sh`) starts Claude Code with what a home's launcher prints; its
+ * `--codex` needs none. The launcher sits beside the subscription file in `.state/secrets/`, the one folder the agent
+ * can neither read nor write, because the operator's shell runs it outside the sandbox: a launcher the agent could edit
+ * would be a way out.
  */
 export const launcherOf = (home: string): string => join(dirname(claudeSubscriptionOf(home)), 'launch.js');
 
@@ -67,6 +68,8 @@ export interface AgentCommand {
   current: boolean;
   /** The profiles still ending on an older `agent()`. */
   older: string[];
+  /** The profiles whose `agent()` doesn't take `--codex`. */
+  withoutCodex: string[];
 }
 
 /** Whether a shell profile defines the current `agent()`, judged by each file's last one, the one a shell keeps. */
@@ -74,6 +77,7 @@ export const agentCommand = (userDir: string): AgentCommand => {
   const last = [...new Map(agentFunctions(userDir).map((found) => [found.path, found])).values()];
   return {
     current: last.some((found) => found.current),
-    older: last.filter((found) => !found.current).map((found) => found.path)
+    older: last.filter((found) => !found.current).map((found) => found.path),
+    withoutCodex: last.filter((found) => !found.lines.some((line) => line.includes('--codex'))).map((found) => found.path)
   };
 };

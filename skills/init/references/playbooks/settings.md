@@ -119,7 +119,10 @@ Cross-platform core (always written). The `~/.ssh`, `~/.aws`, etc. entries resol
   "Bash(uv pip install*--system*)",
   "Read(//**/.state/secrets/**)",
   "Edit(//**/.state/secrets/**)",
-  "Edit(/**/bunfig.toml)"
+  "Edit(/**/bunfig.toml)",
+  "Edit(/.codex/account/**)",
+  "Read(/.codex/account/auth.json)",
+  "Read(/.codex/account/.credentials.json)"
 ]
 ```
 

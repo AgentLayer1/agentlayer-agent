@@ -100,7 +100,7 @@ const shellFunction = (machine: Machine): FootprintItem[] => {
     group: GROUPS.PASTED,
     area: 'Shell',
     title: 'The agent launcher, agent()',
-    why: 'Starts Claude Code with the agent’s own Claude sign-in when its folder has one, and plain claude anywhere else. The cmux Claude Code button can run it too.',
+    why: 'Starts Claude Code, or Codex with --codex, on the agent’s own account when its folder has one, and on yours anywhere else. The cmux buttons can run it too.',
     path,
     removal: {
       kind: 'edit',

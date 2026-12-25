@@ -397,6 +397,30 @@ export const PACKS = {
       ];
     }
   },
+  codexAccount: {
+    label: 'Codex account',
+    group: PackGroup.Extend,
+    blurb: 'run this agent on its own ChatGPT account in Codex instead of your main one',
+    walk: 'codex-account',
+    removable: true,
+    // Its folder is made of links, and `agent --codex` is a shell function: neither is set up on Windows yet.
+    available: (probe) => probe.agentCommand !== undefined && probe.hosts.codex.installed && probe.hosts.codex.wired,
+    parts: (probe) => {
+      const account = probe.exists('.codex/account');
+      const { current = false, withoutCodex = [] } = probe.agentCommand ?? {};
+      return [
+        { label: "this agent's own Codex folder (.codex/account/)", ok: account },
+        ...(account
+          ? [
+              {
+                label: `the agent command in your shell profile, with --codex${withoutCodex.length > 0 ? ` (an older one is in ${withoutCodex.join(', ')})` : ''}`,
+                ok: current && withoutCodex.length === 0
+              }
+            ]
+          : [])
+      ];
+    }
+  },
   secretStore: {
     label: 'Secret store',
     group: PackGroup.Extend,

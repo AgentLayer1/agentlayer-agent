@@ -3,6 +3,7 @@
  * Puts an agent on its own Claude account, for the Claude account walk: asks for the token without showing it, saves it
  * in the home's `.env.claude.json`, and puts the current `agent` function in the shell profile a new terminal reads.
  * Run in the operator's own terminal, since the agent can reach neither: `bun claude-account.ts --home=<agent home>`.
+ * `codex-account.ts` shares the shell profile half.
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -83,6 +84,13 @@ export const installAgentFunction = (profile: string, home: string, stamp: strin
   return backup;
 };
 
+/** Puts the current `agent` function in the profile a new terminal reads, and says where. */
+export const setUpAgentCommand = (home: string): string => {
+  const profile = profileFor(homedir(), process.env.SHELL, process.platform);
+  const backup = installAgentFunction(profile, home, new Date().toISOString().replace(/\D/g, '').slice(0, 14));
+  return `The agent command is in ${profile}${backup ? ` (the file as it was is in ${backup})` : ''}.`;
+};
+
 const fail = (message: string): never => {
   console.error(message);
   process.exit(1);
@@ -120,9 +128,5 @@ if (import.meta.main) {
     );
     process.exit(0);
   }
-  const profile = profileFor(homedir(), process.env.SHELL, process.platform);
-  const backup = installAgentFunction(profile, home, new Date().toISOString().replace(/\D/g, '').slice(0, 14));
-  console.log(
-    `The agent command is in ${profile}${backup ? ` (the file as it was is in ${backup})` : ''}.\nOpen a new terminal, then: cd "${home}" && agent`
-  );
+  console.log(`${setUpAgentCommand(home)}\nOpen a new terminal, then: cd "${home}" && agent`);
 }

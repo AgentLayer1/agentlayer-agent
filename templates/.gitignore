@@ -10,6 +10,9 @@ certificates/
 # local overrides (and any temp or backup copy of them)
 .claude/settings.local.json*
 
+# an agent's own Codex account: its sign-in, sessions and databases
+.codex/account/
+
 # runtime state (tokens, logs, caches, live sessions) — but TRACK what must survive a
 # clone or restore: the compile cursor (the only record of what's been ingested; if
 # rolled back, the next blind compile re-ingests everything and corrupts memory), the

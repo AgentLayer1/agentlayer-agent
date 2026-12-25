@@ -193,13 +193,14 @@ const SECRET_FILES = [
   '.netrc',
   join('.gem', 'credentials')
 ];
-/** Anywhere on disk: keys and certificates, secrets and credentials folders, wallets, and .env files. */
+/** Anywhere on disk: keys and certificates, secrets and credentials folders, wallets, Codex sign-ins, and .env files. */
 const SECRET_PATTERNS = [
   '\\.pem$',
   '\\.key$',
   '/secrets(/|$)',
   '/credentials(/|$)',
   '/\\.state/secrets(/|$)',
+  '/\\.codex/(account/)?(auth|\\.credentials)\\.json$',
   '/Library/Application Support/.*/(metamask|electrum|exodus|phantom|solflare)[^/]*(/|$)',
   '/\\.env(\\.[^/]+)?$'
 ];
