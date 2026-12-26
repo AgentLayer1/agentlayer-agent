@@ -271,6 +271,7 @@ describe('messages', () => {
     expect(refresh).toContain('Bash');
     expect(refresh).toContain(tool('compile_write'));
     expect(refresh.filter((name) => /AskUserQuestion|proposal_add|note_add|Web/.test(name))).toEqual([]);
+    expect(refresh, "it edits the home, so it isn't given strangers' event titles").not.toContain(tool('calendar'));
     expect(isInside(`${HOME}/knowledge/memory/index.md`, HOME)).toBe(true);
     expect(isInside(`${HOME}/../elsewhere/index.md`, HOME), 'climbing out with ..').toBe(false);
     expect(isInside(`${HOME}-copy/index.md`, HOME), 'a sibling sharing its prefix').toBe(false);

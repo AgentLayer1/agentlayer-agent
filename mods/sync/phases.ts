@@ -42,7 +42,7 @@ export const PHASES: readonly Phase[] = [
     reports: [{ category: 'briefings', skill: 'flywheel' }]
   }),
   phase('attention', {
-    tools: ['task_scan', 'helpdesk_connections', 'helpdesk_stats', 'appstore_reviews', 'github_sweep'],
+    tools: ['task_scan', 'calendar', 'helpdesk_connections', 'helpdesk_stats', 'appstore_reviews', 'github_sweep'],
     scripts: ['cadence.ts', 'review-reads.ts', 'brain-audit.ts', 'build.ts', 'rules.ts']
   }),
   phase('briefing', {

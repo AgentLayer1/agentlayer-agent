@@ -25,6 +25,8 @@ One block, tight. Skip empty sections — don't pad.
       - <priority bumps if any>
   - ↗ Handed off: <id> ← <owner/repo>#<n> closed (<completed | not planned>) · <can't read owner/repo>   (omit when no handed-off issue closed or failed)
 
+📅 Week — <event> overlaps <event>, <day and time> · <task-id> is due <day>, which is already full   (omit when there is neither)
+
 🧹 Brain — <n> stale tasks (<n> dormant) · <n> dormant projects · <n> memory lines · <n> stale articles · <n> broken pins (<their titles>) · <n> stale surfaces · oldest waiting since <date>   (omit when every count is 0)
 
 💻 Code (omit entirely when no repos are configured)
