@@ -1,8 +1,9 @@
 import { FILES, FOLDERS, TIMEZONE } from '@/config';
 import { DAY_MS, localISO, nowISO, shiftDate, todayDate } from '@/shared/date';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
 import { readCalendar } from './read';
 import { tools } from './tool';
 import { briefCalendar, calendarText, sessionCalendar } from './view';
@@ -78,6 +79,16 @@ describe('reading the file', () => {
     symlinkSync(another, FILES.CALENDAR);
     expect(readCalendar().state, 'a link to somebody else’s').toBe('unreadable');
     [FILES.CALENDAR, another].forEach((path) => rmSync(path));
+
+    const cache = dirname(FILES.CALENDAR);
+    const outside = mkdtempSync(join(tmpdir(), 'another-home-'));
+    writeFileSync(join(outside, basename(FILES.CALENDAR)), JSON.stringify(fileOf()));
+    renameSync(cache, `${cache}-kept`);
+    symlinkSync(outside, cache, 'junction');
+    expect(readCalendar().state, 'its folder is a link to another home’s').toBe('unreadable');
+    rmSync(cache);
+    renameSync(`${cache}-kept`, cache);
+    rmSync(outside, { recursive: true });
 
     const [event] = fileOf().events;
     const full = JSON.stringify(fileOf({ events: Array.from({ length: 2_000 }, () => ({ ...event, title: 'x' })) }));

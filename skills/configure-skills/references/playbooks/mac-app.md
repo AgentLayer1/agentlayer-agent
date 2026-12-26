@@ -17,7 +17,7 @@ Wait for them to say it's done, then check that `ls -d /Applications/Oppi.app ~/
 
 1. **Agents** → **Add an Agent…** → `<HOME_DIR>`.
 2. **Workstation** → Rex, cmux, or None to copy the command.
-3. **Heartbeat** → on, for the agent's jobs to run while the app is open. Then **General** → **Open at login**, so they still run after a restart.
+3. **Heartbeat** → **Run with** first: **Claude**, or **Checks only** on a Mac without Claude Code. Then switch it on, for the agent's jobs to run while the app is open. Then **General** → **Open at login**, so they still run after a restart.
 4. macOS asks about notifications once a heartbeat is on. **Notifications** turns them off, or on again.
 5. Only if they want the agent to know their week: **Calendar** → **Allow**, then tick the calendars this agent may see. It gets titles, times and calendar names, never places, notes or guests; they go to its AI provider, and can stay in its reports and session notes.
 

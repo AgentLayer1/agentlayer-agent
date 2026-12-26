@@ -3,7 +3,7 @@
  * cmux's settings, a shell function, helpdesk downloads, Xcode's folder grant, the Mac app, the plugin's own folders,
  * and each agent's folder itself.
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { downloadsFolder } from '@/helpdesk/download';
@@ -175,9 +175,12 @@ const macApp = ({ dirs, homes }: Machine): FootprintItem[] => {
     return [];
   }
   // Only the app takes these away, so with it gone each would stay, and be read, until its last day.
-  const calendars = homes.map((home) => join(dataDirOf(home), 'cache', 'calendar.json')).filter((path) => existsSync(path));
+  const calendars = homes
+    .map((home) => join(dataDirOf(home), 'cache', 'calendar.json'))
+    .filter((path) => lstatSync(path, { throwIfNoEntry: false })?.isFile());
+  const isInstalled = macApps(dirs.user).some((path) => existsSync(path));
   return [
-    ...homes.map(
+    ...(isInstalled ? homes : []).map(
       (home): FootprintItem => ({
         id: `mac-app:${home}`,
         group: GROUPS.AGENT,

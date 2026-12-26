@@ -431,6 +431,9 @@ describe('footprint', () => {
     const [ada, nova] = [agent('Ada'), agent('Nova')];
     const calendar = join(ada, '.state', 'cache', 'calendar.json');
     write(calendar, '{}');
+    mkdirSync(join(nova, '.state', 'cache', 'calendar.json'), { recursive: true });
+    const app = join(dirs.user, 'Applications', 'Oppi.app');
+    write(join(app, 'Contents', 'Info.plist'), '');
     expect(found()).toEqual([]);
     const library = join(dirs.user, 'Library');
     const preferences = join(library, 'Preferences', 'one.agentlayer.oppi.plist');
@@ -438,7 +441,7 @@ describe('footprint', () => {
     const paths = [
       calendar,
       '/Applications/Oppi.app',
-      join(dirs.user, 'Applications', 'Oppi.app'),
+      app,
       join(library, 'Application Support', 'Oppi'),
       preferences
     ];
