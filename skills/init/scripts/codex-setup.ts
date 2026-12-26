@@ -30,11 +30,11 @@
  *
  * Usage: codex-setup.ts --home <dir> [--plugin-root <dir>] [--write] [--claude-user-settings <file>] [--codex-user-config <file>] [--models-cache <file>]
  *   Prints the merged hooks document. With --write it writes the files whose content
- *   differs and prints `{ hooks, mcp, rules, agents, entries, profile, notes, restore }`, the last when it changed
- *   one of the first three, each file as
- *   `{ path, changed }`, so the caller knows a hook re-trust is due.
+ *   differs and prints `{ hooks, mcp, rules, agents, entries, profile, profileInForce, operatorDir, notes, restore }`:
+ *   each file as `{ path, changed }`, so the caller knows a hook re-trust is due; `profileInForce` false when the
+ *   home's config picks another profile; `restore` when one of the first three changed.
  */
-import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
@@ -49,7 +49,7 @@ import {
   ownsCodexAgentFile
 } from '../../../src/hosts/adapters/codex/host';
 import { backUp, withUndo } from '../../../src/home/backups';
-import { codexAccountOf } from '../../../src/home/codex-account';
+import { codexAccountOf, linkOperatorSettings } from '../../../src/home/codex-account';
 import { workRootsOf } from '../../../src/home/work-roots';
 import { bunFlags, CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
 import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
@@ -648,31 +648,6 @@ const agentFiles = new Map(
     })
 );
 
-// ── account ──────────────────────────────────────────────────────────────────
-/** What of the operator's Codex folder is a setting of theirs, `<profile>.config.toml` included; the rest is Codex's own data. */
-const OPERATOR_SETTINGS =
-  /^(agents|hooks\.json|plugins|prompts|rules|skills|themes|AGENTS(\.override)?\.md|(.+\.)?config\.toml)$/;
-
-/**
- * Links the operator's own Codex settings into the agent's account folder, when it has one, so they stay in effect and
- * a setting they add later arrives on the next run. A link that leads nowhere, since their folder moved, is made again;
- * anything else that already stands there is left alone.
- */
-const linkAccount = (): void => {
-  const account = codexAccountOf(homeDir);
-  const from = dirname(userConfigPath);
-  if (!account || !existsSync(from)) {
-    return;
-  }
-  readdirSync(account)
-    .map((name) => resolve(account, name))
-    .filter((path) => !existsSync(path))
-    .forEach((path) => rmSync(path));
-  readdirSync(from)
-    .filter((name) => OPERATOR_SETTINGS.test(name) && !existsSync(resolve(account, name)))
-    .forEach((name) => symlinkSync(resolve(from, name), resolve(account, name)));
-};
-
 // ── write ────────────────────────────────────────────────────────────────────
 const differs = (path: string, text: string): boolean => !existsSync(path) || readFileSync(path, 'utf-8') !== text;
 const writeIfChanged = (path: string, text: string): { path: string; changed: boolean } => {
@@ -721,7 +696,8 @@ if (!args.includes('--write')) {
     (path) =>
       `${path} is an agent of your own, so the plugin's agent of that name was not written; rename yours to let it`
   );
-  linkAccount();
+  const account = codexAccountOf(homeDir);
+  const accountNotes = account ? linkOperatorSettings(account, dirname(userConfigPath)) : [];
   const profile = {
     name: pluginName,
     workspaceRoots,
@@ -733,7 +709,17 @@ if (!args.includes('--write')) {
     .flat()
     .flatMap((group) => group.hooks)
     .filter(isAgentEntry).length;
-  process.stdout.write(
-    `${JSON.stringify({ hooks, mcp, rules, agents, entries, profile, notes: [...notes, ...agentNotes, ...checkNotes], restore })}\n`
-  );
+  const report = {
+    hooks,
+    mcp,
+    rules,
+    agents,
+    entries,
+    profile,
+    profileInForce: usesHomeProfile,
+    operatorDir: dirname(userConfigPath),
+    notes: [...notes, ...agentNotes, ...accountNotes, ...checkNotes],
+    restore
+  };
+  process.stdout.write(`${JSON.stringify(report)}\n`);
 }

@@ -4,7 +4,7 @@ agent() {
   if [ "${1:-}" = "--codex" ]; then
     shift
     local record=""
-    record=$(find "$HOME/.local/state/agentlayer" -maxdepth 2 -path "*.codex/agent-home" -exec grep -lxF -- "$(pwd -P)" {} \; 2>/dev/null)
+    record=$(find -H "$HOME/.local/state/agentlayer" -maxdepth 2 -path "*.codex/agent-home" -exec grep -lxF -- "$(pwd -P)" {} \; 2>/dev/null || true)
     if [ -n "$record" ]; then
       CODEX_HOME="${record%/agent-home}" codex -c cli_auth_credentials_store=auto "$@"
     else

@@ -99,7 +99,11 @@ describe('statusOf', () => {
     const status = (older: string[], codexAccount: boolean) =>
       statusOf('codexAccount', probe({ hosts: wired, codexCommand: { current: true, older }, codexAccount }));
     expect(statusOf('codexAccount', probe({ codexCommand: { current: true, older: [] } })).available).toBe(false);
-    expect(statusOf('codexAccount', probe({ hosts: wired })).available, 'Windows').toBe(false);
+    // Where the profile can't be read, the folder alone decides.
+    expect(statusOf('codexAccount', probe({ hosts: wired, codexAccount: true }))).toMatchObject({
+      available: true,
+      state: PackState.Ready
+    });
     expect(status([], false)).toMatchObject({ available: true, state: PackState.New });
     expect(status(['/Users/ada/.bashrc'], true)).toMatchObject({
       state: PackState.Partial,

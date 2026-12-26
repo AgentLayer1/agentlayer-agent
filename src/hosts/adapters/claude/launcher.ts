@@ -73,6 +73,8 @@ export const AGENT_STARTS = { claude: 'launch.js', codex: '"--codex"' } as const
 /** Whether a shell profile defines an `agent()` that `starts` the host, judged by each file's last one, the one a shell keeps. */
 export const agentCommand = (userDir: string, starts: string = AGENT_STARTS.claude): AgentCommand => {
   const last = [...new Map(agentFunctions(userDir).map((found) => [found.path, found])).values()];
-  const older = last.filter(({ lines }) => !lines.some((line) => line.includes(starts))).map(({ path }) => path);
+  const older = last
+    .filter(({ lines }) => !lines.some((line) => !line.trim().startsWith('#') && line.includes(starts)))
+    .map(({ path }) => path);
   return { current: older.length < last.length, older };
 };

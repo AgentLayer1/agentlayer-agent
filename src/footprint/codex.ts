@@ -4,10 +4,9 @@
  */
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { codexAccounts, signOutCommand } from '@/home/codex-account';
+import { codexAccounts, signOutCommands } from '@/home/codex-account';
 import { CODEX_HOOK_COMMAND } from '@/hosts/adapters/codex/host';
 import { isRecord, valueAt } from '@/shared/json-block';
-import { shellQuoted } from '@/shared/shell-quote';
 import { PUBLISHED } from '@/upgrade/registration';
 import {
   codexRecommendations,
@@ -24,6 +23,7 @@ import {
   manifestIn,
   MATCHED_NOTE,
   ownedBy,
+  quoted,
   readJson,
   readLines,
   readToml,
@@ -237,28 +237,37 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
   ];
 };
 
+/** Signs an account out, then deletes its folder only once that worked, for the shell the guide runs on. */
+const signOutAndDelete = (folder: string, platform: NodeJS.Platform): string => {
+  const place = quoted(folder, platform);
+  const deleted = deleteCommand(folder, platform);
+  const commands = signOutCommands(folder).map((command) => command.join(' '));
+  return platform === 'win32'
+    ? `$env:CODEX_HOME = ${place}; ${commands.join(' || ')} && ${deleted}; Remove-Item Env:CODEX_HOME`
+    : `${commands.map((command) => `CODEX_HOME=${place} ${command}`).join(' || ')} && ${deleted}`;
+};
+
 /** Each agent's own Codex account, which stays behind when the agent's folder goes, its sign-in in the system's keychain. */
 const accounts = (machine: Machine): FootprintItem[] =>
-  codexAccounts(join(machine.dirs.state, machine.plugin)).map(({ folder, home }) => {
-    const owner = home === undefined ? undefined : homeNamed(machine, home);
-    const deleted = deleteCommand(folder, machine.dirs.platform);
+  codexAccounts(join(machine.dirs.state, machine.plugin)).map(({ folder, home, inUse }) => {
+    const owner = homeNamed(machine, home);
+    const agent = owner ? 'this agent' : `${basename(home)}, an agent that is gone`;
     return {
       id: `codex-account:${folder}`,
       ...ownedBy(owner),
       area: AREA,
-      title: owner
-        ? 'Its own Codex account'
-        : home
-          ? `The Codex account of ${basename(home)}, an agent that is gone`
-          : 'Codex sessions of an account an agent no longer uses',
-      why: home
-        ? 'What `agent --codex` starts Codex on: a sign-in, kept in your keychain, and the sessions run on it. Sign out before the folder goes.'
-        : 'Kept when the account was taken off its agent, signed out already.',
+      title: inUse ? `The Codex account of ${agent}` : `Codex sessions from an account taken off ${agent}`,
+      why: inUse
+        ? 'What `agent --codex` starts Codex on: a sign-in, kept in your keychain, and the sessions run on it.'
+        : 'The account is signed out already, and its sessions were kept.',
       path: folder,
-      removal: {
-        kind: 'command',
-        commands: home ? [`CODEX_HOME=${shellQuoted(folder)} ${signOutCommand(folder).join(' ')}`, deleted] : [deleted]
-      }
+      removal: inUse
+        ? {
+            kind: 'command',
+            commands: [signOutAndDelete(folder, machine.dirs.platform)],
+            note: 'The folder goes only once the sign-out worked. When it fails, unlock your keychain and run it again.'
+          }
+        : { kind: 'command', commands: [deleteCommand(folder, machine.dirs.platform)] }
     };
   });
 

@@ -16,7 +16,7 @@ import {
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { dockConfigPath, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
 import { pageAddress } from '../../../../mods/workstations/page';
-import { GHOSTTY_MARKER, HOST_ACTIONS, OWN_CODEX_ACTION } from './settings';
+import { GHOSTTY_MARKER, HOST_ACTIONS, OWN_ACCOUNT_COMMANDS } from './settings';
 
 const filesIn = (dir: string): string[] => {
   try {
@@ -94,8 +94,7 @@ const cmuxSettings = (machine: Machine): FootprintItem[] => {
   const template = readJson(join(dirs.plugin, 'install', 'templates', 'cmux.json'));
   const yours = readJson(path);
   const templateActions = isRecord(template.actions) ? template.actions : {};
-  // Where an agent has its own account, its host's button starts through `agent`.
-  const ownAccount: Readonly<Record<string, string>> = { claude: 'agent', codex: OWN_CODEX_ACTION.command };
+  const ownAccount: Readonly<Record<string, string>> = OWN_ACCOUNT_COMMANDS;
   const variants = (name: string, action: unknown): unknown[] =>
     name in ownAccount && isRecord(action) ? [action, { ...action, command: ownAccount[name] }] : [action];
   const actions = Object.entries({ ...templateActions, ...HOST_ACTIONS })

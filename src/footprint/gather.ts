@@ -54,7 +54,7 @@ const candidates = (dirs: FootprintDirs, plugin: string, asked: string | undefin
     ...listDirs(dirs.agents).map((name) => join(dirs.agents, name)),
     ...installs,
     ...codexFolders,
-    ...codexAccounts(join(dirs.state, plugin)).flatMap((account) => account.home ?? []),
+    ...codexAccounts(join(dirs.state, plugin)).map((account) => account.home),
     ...stringsOf(valueAt(settings, 'autoMode', 'environment')).flatMap((entry) => listedHomes(entry, dirs.user)),
     ...(typeof pinned === 'string' ? [pinned] : []),
     ...(asked ? [asked] : [])

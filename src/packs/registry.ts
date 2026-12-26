@@ -405,8 +405,7 @@ export const PACKS = {
     blurb: 'run this agent on its own ChatGPT account in Codex instead of your main one',
     walk: 'codex-account',
     removable: true,
-    // Its folder is made of links, and `agent --codex` is a shell function: neither is set up on Windows yet.
-    available: (probe) => probe.codexCommand !== undefined && probe.hosts.codex.installed && probe.hosts.codex.wired,
+    available: (probe) => probe.hosts.codex.installed && probe.hosts.codex.wired,
     parts: ({ codexAccount, codexCommand }) => [
       { label: "this agent's own Codex folder", ok: codexAccount },
       ...(codexAccount && codexCommand

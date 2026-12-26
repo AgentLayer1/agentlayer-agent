@@ -85,8 +85,11 @@ export const installAgentFunction = (profile: string, home: string): string | un
   return backup;
 };
 
-/** Puts the current `agent` function in the profile a new terminal reads, and says where. */
+/** Puts the current `agent` function in the profile a new terminal reads, and says where; on Windows, how to paste it. */
 export const setUpAgentCommand = (home: string): string => {
+  if (process.platform === 'win32') {
+    return `Now paste ${join(dirname(TEMPLATE), 'agent.ps1')} at the end of your PowerShell profile, in place of an older function agent.`;
+  }
   const profile = profileFor(homedir(), process.env.SHELL, process.platform);
   const backup = installAgentFunction(profile, home);
   return `The agent command is in ${profile}${backup ? ` (the file as it was is in ${backup})` : ''}.`;
@@ -122,12 +125,6 @@ if (import.meta.main) {
       saveInFile(file, TOKEN, token);
     }
     console.log(token ? `Saved the token for ${basename(home)}.` : 'Kept the saved token.');
-  }
-  if (process.platform === 'win32') {
-    console.log(
-      `Now paste ${join(dirname(TEMPLATE), 'agent.ps1')} at the end of your PowerShell profile, then open a new window.`
-    );
-    process.exit(0);
   }
   console.log(`${setUpAgentCommand(home)}\nOpen a new terminal, then: cd "${home}" && agent`);
 }

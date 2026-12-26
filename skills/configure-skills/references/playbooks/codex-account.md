@@ -1,9 +1,10 @@
 # Codex account: run this agent on its own ChatGPT account
 
 Codex has one sign-in per computer, so every agent uses it. An agent can have its own: a Codex folder with its own
-sign-in and sessions, in `~/.local/state/agentlayer/`, outside the home so a synced one never copies it. The operator
-starts it with `agent --codex`. Their own Codex settings, profiles, hooks, rules, agents, skills and plugins stay in
-effect there, linked rather than copied, and the home's own `.codex/config.toml` still wins over them.
+sign-in and sessions, in `~/.local/state/agentlayer/` (`%LOCALAPPDATA%\agentlayer\` on Windows), outside the home so a
+synced one never copies it. The operator starts it with `agent --codex`. Their own Codex settings, profiles, hooks,
+rules, agents, skills and plugins stay in effect there, linked rather than copied, and the home's own
+`.codex/config.toml` still wins over them.
 
 It is typed in the home's top folder. Anywhere else, or in a home without an account of its own, it starts plain
 `codex` on the main account. Whatever follows it goes to Codex (`agent --codex login`, `agent --codex resume <id>`).
@@ -16,7 +17,8 @@ It is typed in the home's top folder. Anywhere else, or in a home without an acc
 - **Never open the account folder's `auth.json`.** Codex keeps the sign-in in the system's keychain and falls back to
   that file where there is none; the home's settings block it.
 - **Any ChatGPT plan works.** The same account may be used for several agents; two accounts need two sign-ins.
-- **macOS and Linux only** for now. On Windows, say so and stop.
+- **On Windows,** say before the first step that the walk has been checked in PowerShell but never yet on a Windows
+  computer, so each step's result counts.
 
 ## Set up
 
@@ -24,21 +26,31 @@ It is typed in the home's top folder. Anywhere else, or in a home without an acc
 2. **Make the folder and set up `agent`:** hand over one line:
    `bun "<plugin root>/skills/configure-skills/scripts/codex-account.ts" --home="<home>"`. It brings the home's settings
    and Codex wiring up to date, as an upgrade does, and prints what changed and the lines that put the files back. Then
-   it makes and links the account folder, checks that Codex loads the operator's settings from it, and puts the current
-   `agent` function in the profile their shell reads, with a copy of the profile in this home's
-   `.state/updates/agent-command-<time>/`. When Codex can't load the settings, it names the file: a path that isn't
-   complete in the operator's own Codex settings, for them to spell out.
+   it makes and links the account folder, checks that Codex loads the operator's settings from it, and only then puts the
+   account in use, so a run that stops leaves the agent on the account it had. Last, it puts the current `agent` function
+   in the profile their shell reads, with a copy of the profile in this home's `.state/updates/agent-command-<time>/`.
+   It stops with the reason, and what to do, when:
+   - Codex can't load the settings: a path in the operator's own Codex settings isn't complete, for them to spell out.
+   - The home's `.codex/config.toml` picks a permission profile of the operator's own, since the rules that keep the
+     sign-in from the agent are in the agent's profile.
+
+   **On Windows** it says to paste the function by hand: hand over
+   `if (!(Test-Path $PROFILE.CurrentUserAllHosts)) { New-Item -ItemType File -Force $PROFILE.CurrentUserAllHosts | Out-Null }; code $PROFILE.CurrentUserAllHosts`,
+   then the operator pastes `<plugin root>/templates/shell/agent.ps1` at the end, deleting an older `function agent {`
+   first. When it says Windows didn't let the settings be linked, they turn on Developer Mode
+   (`start ms-settings:developers`) and run the line again.
 3. **Sign in:** in a new terminal, `cd "<home>" && agent --codex login`. The browser signs in whichever ChatGPT account
    it is on, so switch there first if it isn't this agent's.
 4. **Start it:** `agent --codex`. Codex may ask once more to trust hooks of the operator's own, seen from the new folder.
-   `/status` names the account.
+   Before any work, `/status` names the account: check that it's this agent's.
 5. **In cmux**, a Codex button that runs `codex` still uses the main account. Run
    `bun "<plugin root>/src/cli.ts" workstations cmux settings --file=cmux --host=codex` and show what it prints. When it
    says the codex button is set differently, the operator changes `actions.codex.command` in `~/.config/cmux/cmux.json`
-   to `agent --codex`; it starts plain `codex` for every other agent.
+   to `agent --codex`; it starts plain `codex` for an agent without an account of its own.
 
-Typing `codex` instead still uses the main account, and the agent's first message warns about it. Sessions from before
-the switch stay with the main account: they resume with `codex resume <id>`.
+Typing `codex` instead still uses the main account. The agent's first message warns about it once its hooks are trusted
+(`/hooks`); until then nothing does, and `/status` is how to tell. Sessions from before the switch stay with the main
+account: they resume with `codex resume <id>`.
 
 The account belongs to the home's place on this computer. A home that moves, or that syncs to a second computer, has
 none there until steps 2 and 3 run again, and `agent --codex` uses the main account until then.

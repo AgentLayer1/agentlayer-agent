@@ -14,53 +14,59 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { localStateRoot } from '../../../src/home/local-state';
 import { pluginName } from '../../../src/shared/naming';
 import { codexAccountOf } from '../../../src/home/codex-account';
-import { checkSettingsLoad, makeAccount, removeAccount } from './codex-account';
+import { makeAccount, removeAccount } from './codex-account';
 
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'codex-account-')));
-const { PATH } = process.env;
+const { PATH, CODEX_HOME } = process.env;
 afterAll(() => {
   process.env.PATH = PATH;
+  process.env.CODEX_HOME = CODEX_HOME;
   rmSync(ROOT, { recursive: true, force: true });
 });
 
-const setUp = (name: string) => {
-  const [home, theirs] = [join(ROOT, name, 'Nova'), join(ROOT, name, 'codex')];
-  [join(home, '.state'), join(theirs, 'rules')].forEach((dir) => mkdirSync(dir, { recursive: true }));
-  writeFileSync(join(home, '.state', 'version.json'), JSON.stringify({ plugin: pluginName() }));
-  const config = join(theirs, 'config.toml');
-  writeFileSync(config, '# mine\n');
-  const none = ['--claude-user-settings', join(ROOT, 'none.json'), '--models-cache', join(ROOT, 'none-models.json')];
-  // The account goes under the user's folder, which must never be the real one.
-  const user = join(ROOT, name);
-  const make = (): string => makeAccount(home, user, ['--codex-user-config', config, ...none]).said.join('\n');
-  return { home, user, theirs, config, account: join(localStateRoot(user), 'Nova.codex'), make };
-};
-
 /** Runs `use` with a codex that runs `script`. */
-const withCodex = (script: string, use: () => void): void => {
+const withCodex = <T>(script: string, use: () => T): T => {
   const bin = mkdtempSync(join(ROOT, 'bin-'));
   writeFileSync(join(bin, 'codex'), `#!/bin/sh\n${script}\n`);
   chmodSync(join(bin, 'codex'), 0o755);
   process.env.PATH = [bin, PATH].join(delimiter);
   try {
-    use();
+    return use();
   } finally {
     process.env.PATH = PATH;
   }
 };
 
+const setUp = (name: string) => {
+  // The account goes under the user's folder, which must never be the real one.
+  const user = join(ROOT, name);
+  const [home, theirs] = [join(user, 'Nova'), join(user, 'codex')];
+  [join(home, '.state'), join(theirs, 'rules')].forEach((dir) => mkdirSync(dir, { recursive: true }));
+  writeFileSync(join(home, '.state', 'version.json'), JSON.stringify({ plugin: pluginName() }));
+  const config = join(theirs, 'config.toml');
+  writeFileSync(config, '# mine\n');
+  const make = (codex = 'exit 0'): string => {
+    const said: string[] = [];
+    process.env.CODEX_HOME = theirs;
+    withCodex(codex, () => makeAccount(home, { userHome: user, say: (line) => said.push(line) }));
+    return said.join('\n');
+  };
+  return { home, user, theirs, config, account: join(localStateRoot(user), 'Nova.codex'), make };
+};
+
 describe.skipIf(process.platform === 'win32')('makeAccount', () => {
   test("links the operator's settings and none of Codex's own data, after the rules that keep the sign-in from the agent", () => {
-    const { home, theirs, config, account, make } = setUp('links');
+    const { home, user, theirs, config, account, make } = setUp('links');
     ['AGENTS.override.md', 'work.config.toml', 'auth.json', 'config.toml.bak'].forEach((name) =>
       writeFileSync(join(theirs, name), '')
     );
     ['agents', 'sessions'].forEach((name) => mkdirSync(join(theirs, name)));
     const said = make();
+    expect(codexAccountOf(home, user)).toBe(account);
     const links = ['AGENTS.override.md', 'agents', 'config.toml', 'rules', 'work.config.toml'];
     links.forEach((name) => expect(readlinkSync(join(account, name))).toBe(join(theirs, name)));
     ['auth.json', 'config.toml.bak', 'sessions'].forEach((name) =>
@@ -81,24 +87,37 @@ describe.skipIf(process.platform === 'win32')('makeAccount', () => {
     mkdirSync(join(account, 'skills'));
     mkdirSync(join(theirs, 'skills'));
     writeFileSync(join(theirs, 'hooks.json'), '{}');
-    expect(make()).not.toContain('/hooks');
+    const said = make();
+    expect(said).not.toContain('/hooks');
+    expect(said).toContain(join(account, 'skills'));
     expect(readlinkSync(join(account, 'config.toml'))).toBe(config);
     expect(readlinkSync(join(account, 'hooks.json'))).toBe(join(theirs, 'hooks.json'));
     expect(lstatSync(join(account, 'skills')).isSymbolicLink()).toBe(false);
   });
 
-  test("stops when the home's rules can't be written, with no account folder, and when Codex can't load the settings", () => {
-    const broken = setUp('broken');
-    mkdirSync(join(broken.home, '.claude'));
-    writeFileSync(join(broken.home, '.claude', 'settings.json'), '{ not json');
-    expect(broken.make).toThrow('settings.json');
-    expect(existsSync(broken.account)).toBe(false);
+  test.each([
+    ['its Claude settings', '.claude/settings.json', '{ not json', 'settings.json'],
+    ['its Codex settings', '.codex/config.toml', 'invalid = [', 'config.toml'],
+    ['a permission profile of its own', '.codex/config.toml', 'default_permissions = "mine"', 'default_permissions']
+  ])(
+    'stops with no account when the rules that keep the sign-in from the agent are held up by %s',
+    (name, file, text, why) => {
+      const { home, account, make } = setUp(name);
+      mkdirSync(dirname(join(home, file)));
+      writeFileSync(join(home, file), text);
+      expect(make).toThrow(why);
+      expect(existsSync(account)).toBe(false);
+    }
+  );
 
-    const { account, make } = setUp('refused');
+  test("an account comes into use only once Codex loads the operator's settings from it, and one in use stays so", () => {
+    const { home, user, account, make } = setUp('refused');
+    const refuses = 'echo "failed to read $CODEX_HOME/prof.md" >&2; exit 1';
+    expect(() => make(refuses)).toThrow(`failed to read ${account}/prof.md`);
+    expect(codexAccountOf(home, user)).toBeUndefined();
     make();
-    withCodex('echo "failed to read $CODEX_HOME/prof.md" >&2; exit 1', () =>
-      expect(() => checkSettingsLoad(account)).toThrow(`failed to read ${account}/prof.md`)
-    );
+    expect(() => make(refuses)).toThrow('prof.md');
+    expect(codexAccountOf(home, user)).toBe(account);
   });
 
   test('taking the account off signs out first, keeps the sessions, and changes nothing when Codex refuses', () => {
@@ -107,10 +126,20 @@ describe.skipIf(process.platform === 'win32')('makeAccount', () => {
     make();
     withCodex('echo locked >&2; exit 1', () => expect(() => removeAccount(home, user)).toThrow('locked'));
     expect(codexAccountOf(home, user)).toBe(account);
-    const said = join(ROOT, 'said');
+    const said = join(user, 'said');
     withCodex(`echo "$CODEX_HOME $*" > "${said}"`, () => expect(removeAccount(home, user)).toContain(account));
     expect(readFileSync(said, 'utf-8')).toBe(`${account} -c cli_auth_credentials_store=auto logout\n`);
     expect(codexAccountOf(home, user)).toBeUndefined();
     expect(existsSync(join(account, 'config.toml'))).toBe(true);
+  });
+
+  test('a sign-in kept in a file is signed out where there is no keychain to ask', () => {
+    const { home, user, account, make } = setUp('no keychain');
+    make();
+    writeFileSync(join(account, 'auth.json'), '{}');
+    withCodex('case "$*" in *=auto*) echo "no keychain" >&2; exit 1;; esac; rm "$CODEX_HOME/auth.json"', () =>
+      expect(removeAccount(home, user)).toContain('Signed out')
+    );
+    expect(existsSync(join(account, 'auth.json'))).toBe(false);
   });
 });

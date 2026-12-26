@@ -37,8 +37,8 @@ export const HOST_ACTIONS = {
     icon: { type: 'symbol', name: 'a.circle.fill' }
   }
 } as const;
-/** The Codex button where an agent has its own account; in a folder without one it starts plain codex. */
-export const OWN_CODEX_ACTION = { ...HOST_ACTIONS.codex, command: 'agent --codex' };
+/** What a host's button runs where an agent has its own account there; in a folder without one it starts the plain host. */
+export const OWN_ACCOUNT_COMMANDS = { claude: 'agent', codex: 'agent --codex' } as const;
 type HostButton = keyof typeof HOST_ACTIONS;
 const HOST_BUTTONS = Object.keys(HOST_ACTIONS).filter((name): name is HostButton => name in HOST_ACTIONS);
 
@@ -205,7 +205,10 @@ const withHosts = (
   ownCodex: boolean
 ): Record<string, unknown> => {
   const added = HOST_BUTTONS.filter((name) => hosts.includes(name));
-  const actions = added.map((name) => [name, name === 'codex' && ownCodex ? OWN_CODEX_ACTION : HOST_ACTIONS[name]]);
+  const actions = added.map((name) => [
+    name,
+    name === 'codex' && ownCodex ? { ...HOST_ACTIONS.codex, command: OWN_ACCOUNT_COMMANDS.codex } : HOST_ACTIONS[name]
+  ]);
   const buttons = tabBarOf(template);
   const at = buttons.indexOf('claude') + 1;
   const ui = recordOf(template.ui);
@@ -249,7 +252,7 @@ const checkCmux = (
   const text = existsSync(path) ? readText(path) : null;
   const yours = text === null ? {} : parseJson(text);
   // The file is the machine's, so a button another agent's account needs stays right in a home without one.
-  const ownCodexButton = ownCodex || valueAt(yours, 'actions', 'codex', 'command') === OWN_CODEX_ACTION.command;
+  const ownCodexButton = ownCodex || valueAt(yours, 'actions', 'codex', 'command') === OWN_ACCOUNT_COMMANDS.codex;
   const template = withHosts(
     mergeSettings(parseJson(shipped) ?? {}, { actions: { claude: { command: launcher } } }),
     hosts,
