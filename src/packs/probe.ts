@@ -16,6 +16,7 @@ import {
   secretStatus
 } from '@/shared/env';
 import { isRecord, stringsOf } from '@/shared/json-block';
+import { MAC_APP } from '@/shared/mac-app';
 import { listMarkdown, readText } from '@/shared/text';
 import { runVersion } from '@/upgrade/hosts';
 import { videoParts } from '@/video/registry';
@@ -67,6 +68,7 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
     exists: (path) => existsSync(join(home, path)),
     finances: financeEntities(home),
     macos,
+    macApp: macos && existsSync(MAC_APP),
     command: (name) => Bun.which(name) !== null,
     hosts: {
       codex: { installed: runVersion('codex') !== null, wired: host('codex').usedBy(home) },

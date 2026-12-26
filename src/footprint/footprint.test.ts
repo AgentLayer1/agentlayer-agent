@@ -419,6 +419,21 @@ describe('footprint', () => {
     expect(files?.removal).toEqual({ kind: 'command', commands: [`rm -rf '${join(folder, 'dock.json.bak-1')}'`] });
   });
 
+  test('the Mac app is listed once it has been used, with everything it keeps', () => {
+    const { dirs, write, gather } = machine();
+    const found = () => gather().items.filter(({ id }) => id === 'mac-app');
+    expect(found()).toEqual([]);
+    const library = join(dirs.user, 'Library');
+    const preferences = join(library, 'Preferences', 'one.agentlayer.oppi.plist');
+    write(preferences, '');
+    expect(found()).toMatchObject([
+      {
+        group: GROUPS.SHARED,
+        removal: { commands: [`rm -rf '/Applications/Oppi.app'`, `rm -rf '${join(library, 'Application Support', 'Oppi')}'`, `rm -rf '${preferences}'`] }
+      }
+    ]);
+  });
+
   test('the shell function and helpdesk downloads, each listed only when there', () => {
     const { dirs, write, gather } = machine();
     const zshrc = join(dirs.user, '.zshrc');

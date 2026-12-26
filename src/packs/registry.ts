@@ -36,6 +36,8 @@ export interface Probe {
   /** Each finances entity, and whether a company one lists its accounts. */
   finances: readonly { slug: string; company: boolean; accounts: boolean }[];
   macos: boolean;
+  /** Whether Oppi for Mac is in Applications. */
+  macApp: boolean;
   /** True when a program answers on PATH. */
   command: (name: string) => boolean;
   /** Each other host: whether its CLI answers here, and whether the agent is wired into it. */
@@ -354,6 +356,15 @@ export const PACKS = {
         .map((entity) => ({ label: `${entity.slug}'s bank accounts`, ok: entity.accounts })),
       { label: 'categorising rules (RULES.md)', ok: probe.exists('projects/finances/RULES.md'), optional: true }
     ]
+  },
+  macApp: {
+    label: 'Oppi for Mac',
+    group: PackGroup.Workspace,
+    blurb: 'your agents in the menu bar: inbox, jobs and tasks, the heartbeat out of sight, and notifications',
+    walk: 'mac-app',
+    removable: false,
+    available: (probe) => probe.macos,
+    parts: (probe) => [{ label: 'Oppi in Applications', ok: probe.macApp }]
   },
   mcp: {
     label: 'Remote MCP servers',

@@ -16,6 +16,7 @@ const probe = (extra: Partial<Probe> = {}): Probe => ({
   exists: () => false,
   finances: [],
   macos: true,
+  macApp: false,
   command: () => false,
   hosts: { codex: { installed: true, wired: false }, antigravity: { installed: true, wired: false } },
   codexAccount: false,
@@ -179,8 +180,10 @@ describe('statusOf', () => {
     });
   });
 
-  test('Xcode is offered only on a Mac', () => {
+  test('Xcode and Oppi for Mac are offered only on a Mac', () => {
     expect(statusOf('xcode', probe({ macos: false })).available).toBe(false);
+    expect(statusOf('macApp', probe({ macos: false })).available).toBe(false);
+    expect(statusOf('macApp', probe({ macApp: true }))).toMatchObject({ available: true, state: PackState.Ready });
   });
 
   test('Codex and Antigravity are offered only where their CLI answers, and set up once the agent is wired in', () => {

@@ -1,7 +1,7 @@
 /**
  * What AgentLayer leaves on the machine outside the host CLIs: the history folders, what an older version put in
- * cmux's settings, a shell function, helpdesk downloads, Xcode's folder grant, the plugin's own folders, and each
- * agent's folder itself.
+ * cmux's settings, a shell function, helpdesk downloads, Xcode's folder grant, the Mac app, the plugin's own folders,
+ * and each agent's folder itself.
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -11,6 +11,7 @@ import { boundHome, linkTarget, ownsHome, recordedGitDir } from '@/home/git-dir-
 import { entriesOf } from '@/hosts/adapters/antigravity/host';
 import { agentFunctions } from '@/hosts/adapters/claude/launcher';
 import { isRecord } from '@/shared/json-block';
+import { MAC_APP } from '@/shared/mac-app';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
 import { listDirs } from '@/shared/text';
 import { countOf } from '@/shared/utils';
@@ -160,6 +161,24 @@ const cmux = (machine: Machine): FootprintItem[] => {
   ];
 };
 
+const macApp = ({ dirs }: Machine): FootprintItem[] => {
+  const library = join(dirs.user, 'Library');
+  const preferences = join(library, 'Preferences', 'one.agentlayer.oppi.plist');
+  return when(existsSync(preferences), {
+    id: 'mac-app',
+    group: GROUPS.SHARED,
+    area: 'Mac app',
+    title: 'Oppi for Mac',
+    why: 'The optional menu bar app that shows your agents and runs their heartbeats.',
+    path: preferences,
+    removal: {
+      kind: 'command',
+      commands: [MAC_APP, join(library, 'Application Support', 'Oppi'), preferences].map((path) => deleteCommand(path, dirs.platform)),
+      note: 'First turn off Open at login in its Settings, under General, then quit it, which ends the heartbeats it runs.'
+    }
+  });
+};
+
 const helpdesk = (machine: Machine): FootprintItem[] => {
   const { temp, platform } = machine.dirs;
   const folder = downloadsFolder(temp, machine.plugin);
@@ -268,6 +287,7 @@ const folders = (machine: Machine): FootprintItem[] =>
 export const machineItems = (machine: Machine): FootprintItem[] => [
   ...history(machine),
   ...xcode(machine),
+  ...macApp(machine),
   ...pluginItems(machine),
   ...cmux(machine),
   ...shellFunction(machine),
