@@ -253,8 +253,17 @@ describe('the page’s rules', () => {
   test('judges the heartbeat as the plugin does', () => {
     const now = Date.parse('2026-12-20T10:00:00Z');
     const view = (minutesAgo: number, live: boolean) => ({ tickedAt: new Date(now - minutesAgo * 60_000).toISOString(), runner: { live } });
-    const cases = [null, view(1, true), view(1, false), view(6.9, true), view(7.1, true), { ...view(1, true), offAt: new Date(now).toISOString() }];
+    const cases = [
+      null,
+      view(1, true),
+      view(1, false),
+      view(6.9, true),
+      view(7.1, true),
+      { ...view(1, true), offAt: new Date(now).toISOString() },
+      { ...view(1, false), checks: true },
+      { ...view(1, true), checks: true }
+    ];
     cases.forEach((input) => expect(pageApi.healthOf(input, now)).toBe(healthOf(input, now)));
-    expect(cases.map((input) => pageApi.healthOf(input, now))).toEqual(['off', 'live', 'no-runner', 'live', 'stopped', 'off']);
+    expect(cases.map((input) => pageApi.healthOf(input, now))).toEqual(['off', 'live', 'no-runner', 'live', 'stopped', 'off', 'checks', 'live']);
   });
 });

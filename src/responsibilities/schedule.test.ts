@@ -39,6 +39,14 @@ describe('when a cron job comes due', () => {
     expect(iso(nextDue('0 9 * * *', { lastRunAt: wake.toISOString() }, wake, KL))).toBe('2026-12-11T01:00:00.000Z');
   });
 
+  test('a turn passed over counts as one, whichever of it and the last run came later', () => {
+    const passedAt = '2026-12-10T01:00:00Z';
+    const now = new Date('2026-12-10T05:00:00Z');
+    expect(iso(nextDue('0 9 * * *', { passedAt }, now, KL))).toBe('2026-12-11T01:00:00.000Z');
+    expect(iso(nextDue('0 9 * * *', { passedAt, lastRunAt: '2026-12-07T01:00:00Z' }, now, KL))).toBe('2026-12-11T01:00:00.000Z');
+    expect(iso(nextDue('every 2h', { passedAt, lastRunAt: '2026-12-10T04:00:00Z' }, now, KL))).toBe('2026-12-10T06:00:00.000Z');
+  });
+
   test('not due before its time', () => {
     expect(due('0 9 * * *', { lastRunAt: '2026-12-10T01:00:00Z' }, new Date('2026-12-10T05:00:00Z'))).toBe(false);
   });

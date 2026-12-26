@@ -272,6 +272,8 @@ The core never imports an adapter (a test fails if it does); the CLI takes `LAUN
 
 **Cron** keeps the heartbeat ticking with no Claude open, beside a runner tab or alone: `* * * * * AGENT_HOME=<home> <bun> <plugin>/src/cli.ts heartbeat tick`, every path absolute. Extra ticks change nothing. Keep it at every minute: ticks more than 7 minutes apart each read as waking from sleep, and nothing, cards included, starts for two minutes after that, so a cron that sparse posts nothing.
 
+**Checks only** is a caller that will never run a model, such as the Mac app with no Claude: it adds `--checks` to each tick. With no live runner, `decide` then passes model work over (`passedAt`, which its schedule counts from) instead of keeping it in its slot, so a runner that comes later starts nothing old. The view carries `checks`, which every surface reads through `healthOf`; it changes words only, never what runs. The caller says it is stopping with `heartbeat off`.
+
 **Adding a proposal source** is adding a responsibility: a file in a plugin's or the home's `extensions/responsibilities/` whose tools include `proposal_add`. Its brief then carries the card method and the open sessions, and its cards carry its name. A team plugin's file only proposes until the home switches it on.
 
 ## PR conventions

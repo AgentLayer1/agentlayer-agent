@@ -1188,6 +1188,52 @@ describe('what a waiting slot remembers', () => {
   });
 });
 
+describe('a heartbeat that runs only checks', () => {
+  const BRIEF = agreementOf('brief', { schedule: '0 5 * * *', on: ['sync.completed'] });
+  const checks = { checks: true, runner: null, seen: undefined };
+  const yesterday = { lastRunAt: at(-24 * 60) };
+
+  test('posts its cards, passes over work that needs a model, and keeps none of it waiting', () => {
+    const decision = decide(
+      input({
+        ...checks,
+        agreements: [CARD, BRIEF, TASKS, SCOUT],
+        events: [eventOf('e-1', 'sync.completed')],
+        refresh: { refreshedAt: '', why: 'never refreshed' },
+        book: bookWith({
+          'weekly-goals': { lastRunAt: at(-48 * 60) },
+          brief: { ...yesterday, pending: { trigger: 'schedule', at: at(-30) } },
+          [BRAIN]: { pending: { trigger: 'interval', at: at(-30) } }
+        })
+      })
+    );
+    expect(decision.effects.flatMap((item) => (item.kind === 'card' ? [item.job] : []))).toEqual(['weekly-goals']);
+    expect(decision.starts).toEqual([]);
+    expect(Object.values(decision.book.jobs).filter(({ pending }) => pending)).toEqual([]);
+    expect(jobOf(decision.book, 'brief').passedAt).toBe(at(0));
+  });
+
+  test('a runner that takes over starts nothing that came due before it, and the job at its next turn', () => {
+    const passed = decide(input({ ...checks, agreements: [BRIEF], book: bookWith({ brief: yesterday }, { wokeAt: at(-1) }) })).book;
+    expect(started({ agreements: [BRIEF], book: passed, lastTickAt: at(1), now: new Date(at(2)) })).toEqual([]);
+    const tomorrow = 24 * 60;
+    expect(started({ agreements: [BRIEF], book: passed, lastTickAt: at(tomorrow - 1), now: new Date(at(tomorrow)) })).toEqual(['brief']);
+  });
+
+  test('beside a live runner it passes nothing over, since that one will take the work', () => {
+    const decision = decide(input({ checks: true, seen: undefined, agreements: [BRIEF], book: bookWith({ brief: yesterday }) }));
+    expect(jobOf(decision.book, 'brief')).toMatchObject({ pending: { trigger: 'schedule' } });
+  });
+
+  test("a run its Claude session left behind ends, and isn't tried again", () => {
+    const book = bookWith({ brief: { run: runOf('brief') } }, { wokeAt: at(-1) });
+    const decision = decide(input({ ...checks, runner: { ...RUNNER, live: false }, agreements: [BRIEF], book }));
+    expect(jobOf(decision.book, 'brief')).toMatchObject({ lastOutcome: 'interrupted' });
+    expect(jobOf(decision.book, 'brief').run).toBeUndefined();
+    expect(jobOf(decision.book, 'brief').pending).toBeUndefined();
+  });
+});
+
 describe('a job whose file is gone', () => {
   test('keeps nothing once no run of it is live, so a new job of its name starts fresh; a live run and the brain stay', () => {
     const record = { runId: 'old-1', at: at(-60), outcome: 'quiet' as const, line: 'nothing new' };

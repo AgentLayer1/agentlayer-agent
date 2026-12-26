@@ -60,6 +60,7 @@ interface BandView {
   /** The job book's revision when the view was made; 0 in a view from before revisions. */
   revision: number;
   offAt?: string;
+  checks?: boolean;
   runner: { beatAt: string; live: boolean } | null;
   running: Running[];
   /** The jobs whose model work waits in its slot. */
@@ -68,7 +69,7 @@ interface BandView {
   needsYou: number;
 }
 
-export const HEALTH = { live: 'live', stopped: 'stopped', off: 'off', noRunner: 'no-runner' } as const;
+export const HEALTH = { live: 'live', stopped: 'stopped', off: 'off', noRunner: 'no-runner', checks: 'checks' } as const;
 export type Health = (typeof HEALTH)[keyof typeof HEALTH];
 
 /** As much of the view as its health reads. */
@@ -76,14 +77,17 @@ export interface HealthInput {
   readonly tickedAt: string;
   /** The runner as the tick that wrote the view found it: `live` while its beat was within `LIVE_MS` of that tick. */
   readonly runner: { readonly live: boolean } | null;
-  /** Set only while the last tick was the runner's own before it was turned off on purpose. */
+  /** Set from a deliberate off until the next tick. */
   readonly offAt?: string;
+  /** The last tick came from something that runs only checks, on purpose, so having no runner is no fault. */
+  readonly checks?: boolean;
 }
 
 /**
- * The heartbeat's health, the one rule every reader uses: off with no view (or one no tick wrote), or while the last tick
- * was the runner's before a deliberate off; stopped once its last tick is `TICK_STALE_MS` old; no runner while the last
- * tick found no live runner; live otherwise. It reaches nothing outside its body, so the dashboard's page ships its source.
+ * The heartbeat's health, the one rule every reader uses: off with no view (or one no tick wrote), or since a deliberate
+ * off; stopped once its last tick is `TICK_STALE_MS` old; live while the last tick found a live runner; with none, checks
+ * when that is on purpose and no runner when it isn't. It reaches nothing outside its body, so the dashboard's page ships
+ * its source.
  */
 export const healthOf = (view: HealthInput | null, now: Date | number): Health => {
   // TICK_STALE_MS, written here so the function stands alone; a test holds them equal.
@@ -94,7 +98,10 @@ export const healthOf = (view: HealthInput | null, now: Date | number): Health =
   if (!(Number(now) - Date.parse(view.tickedAt) <= tickStaleMs)) {
     return 'stopped';
   }
-  return view.runner?.live === true ? 'live' : 'no-runner';
+  if (view.runner?.live === true) {
+    return 'live';
+  }
+  return view.checks === true ? 'checks' : 'no-runner';
 };
 
 /**
@@ -254,6 +261,7 @@ export const parseView = (text: string): BandView | null => {
     tickedAt: data.tickedAt,
     revision: revisionOf(data.revision),
     ...(offAt ? { offAt } : {}),
+    ...(data.checks === true ? { checks: true } : {}),
     runner: beatAt ? { beatAt, live: runner.live === true } : null,
     running,
     waiting: textsOf(data.waiting) ?? [],
@@ -338,6 +346,9 @@ export const bandText = (view: BandView | null, stoodDown: boolean, now: number,
   }
   if (health === HEALTH.stopped) {
     return `💔 Heartbeat · stopped at ${clockOf(view.tickedAt, timeZone)}`;
+  }
+  if (health === HEALTH.checks) {
+    return '💓 Heartbeat · checks only, with no AI';
   }
   if (health === HEALTH.noRunner) {
     return `⏸ Heartbeat · ticking, but no runner has beat${view.runner ? ` since ${clockOf(view.runner.beatAt, timeZone)}` : ''}`;

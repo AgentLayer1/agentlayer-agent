@@ -1,5 +1,5 @@
 import { afterAll, expect, spyOn, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
@@ -80,6 +80,15 @@ test('Run now says the job waits for a runner while none is live, and starts at 
   const live = (await quietly('run', ['ada-reviews'])).lines;
   expect(live[0]).toStartWith('Run requested · ');
   expect(live[0]).not.toContain('waiting for a runner');
+});
+
+test('Run now on work that needs a model says so while the heartbeat runs only checks, and queues nothing', async () => {
+  homeWith({ upgraded: true, tickedAt: new Date() });
+  const view: unknown = JSON.parse(readFileSync(FILES.HEARTBEAT_VIEW, 'utf-8'));
+  writeFileSync(FILES.HEARTBEAT_VIEW, JSON.stringify(Object.assign({}, view, { checks: true })));
+  const { lines } = await quietly('run', ['ada-reviews']);
+  expect(lines[0]).toContain('needs Claude');
+  expect(readInbox({ limit: 10 })).toEqual([]);
 });
 
 test('Run now refuses with no heartbeat ticking, as heartbeat emit does, and queues nothing', async () => {

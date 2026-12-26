@@ -154,7 +154,7 @@ export const lastUseOf = (now: Date, runnerSession: string | undefined): string 
     .sort((first, second) => Date.parse(first) - Date.parse(second))
     .at(-1) ?? null;
 
-type Base = Omit<DecideInput, 'book' | 'events' | 'runner' | 'tasksFingerprint'> & {
+type Base = Omit<DecideInput, 'book' | 'events' | 'runner' | 'checks' | 'tasksFingerprint'> & {
   readonly loaded: readonly Loaded[];
 };
 
@@ -523,6 +523,7 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
 interface TickKnown {
   readonly tickedAt: string;
   readonly runner: HeartbeatView['runner'];
+  readonly checks: boolean;
   readonly loaded: readonly Loaded[];
   readonly refreshedAt: string;
 }
@@ -542,6 +543,7 @@ export const viewNow = async (now: Date, known?: TickKnown): Promise<HeartbeatVi
     book,
     cards: withoutReplaced(cardsOf(loaded, now, book)),
     runner: known ? known.runner : (saved?.runner ?? null),
+    checks: known ? known.checks : saved?.checks === true,
     needsRunner: (job) => !kindOf(byName.get(job) ?? {}).postsCard,
     day: dayIn(now, TIMEZONE),
     refreshedAt: known?.refreshedAt ?? refreshedAtNow(),
@@ -557,12 +559,28 @@ const runnerSeen = (now: Date): DecideInput['runner'] => {
 };
 
 /**
+ * Marks the heartbeat off on purpose, for a caller that ticks with no runner and is about to stop; the next tick clears it.
+ */
+export const turnOff = async (redraw: TickDeps['redraw'], now: Date = new Date()): Promise<void> => {
+  if (!existsSync(FILES.LAYOUT)) {
+    throw new Error(oldLayout());
+  }
+  if (runnerLive(readRunner(), now)) {
+    throw new Error('A runner tab holds the heartbeat; turn it off there, with /heartbeat off.');
+  }
+  updateBook((book) => ({ next: { ...book, offAt: now.toISOString() }, result: undefined }));
+  writeView(await viewNow(now));
+  redraw(FOLDERS.HOME);
+};
+
+/**
  * One heartbeat: read the inbox, decide, start what the live runner may run, apply what needs no model, and write the
  * book and the view. Safe to call any number of times, from cron or from the runner's tab; the book's lock serialises it.
- * Everything slow happens outside that lock: the inbox read, everything a run is built from, and the effects. Inside it,
- * besides the book, only the runner lock is read, so the decision judges the runner as it stands under the book's lock.
+ * `checks` says the caller runs only checks on purpose. Everything slow happens outside that lock: the inbox read,
+ * everything a run is built from, and the effects. Inside it, besides the book, only the runner lock is read, so the
+ * decision judges the runner as it stands under the book's lock.
  */
-export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = new Date()): Promise<Answer> => {
+export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = new Date(), checks = false): Promise<Answer> => {
   if (!existsSync(FILES.LAYOUT)) {
     throw new Error(oldLayout());
   }
@@ -594,6 +612,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     const input: DecideInput = {
       ...base,
       runner: runnerSeen(now),
+      checks,
       book,
       events: entries,
       tasksFingerprint: fingerprint
@@ -639,6 +658,7 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
   const view = await viewNow(now, {
     tickedAt,
     runner: viewRunner(readRunner(), tickedAt),
+    checks,
     loaded: filesChanged ? loadAll(await cachedRoots()) : base.loaded,
     refreshedAt: base.refresh.refreshedAt
   });

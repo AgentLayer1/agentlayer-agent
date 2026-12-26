@@ -123,6 +123,8 @@ export interface ResponsibilityState {
   readonly retried?: boolean;
   /** When a never-run cron schedule started counting, set the first time the heartbeat sees it runnable. */
   readonly armedAt?: string;
+  /** When its turn last came and went with nothing here to run it, so its schedule counts from then. */
+  readonly passedAt?: string;
   readonly lastRunAt?: string;
   readonly lastOutcome?: Outcome;
   readonly lastLine?: string;

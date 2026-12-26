@@ -13,7 +13,7 @@ import type {
   TaskItem
 } from './data';
 import { FOLDERS, homeLauncher } from '@/config';
-import { readRunner, readView, type HeartbeatView } from '@/heartbeat/view';
+import { NEEDS_CLAUDE, readRunner, readView, type HeartbeatView } from '@/heartbeat/view';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
@@ -28,8 +28,8 @@ import { cliFor, pluginName } from '@/shared/naming';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
 import { byLastUpdate, goalsView, lastUpdate, live, projectLoad } from '@/work/views';
-import { DEFAULT_EVERY_MINUTES, healthOf, type RunnerLock } from '../../../mods/heartbeat/contract';
-import { GROUP } from '../../../mods/shared/lanes';
+import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf, type RunnerLock } from '../../../mods/heartbeat/contract';
+import { GROUP, STANDING_OF } from '../../../mods/shared/lanes';
 
 // Enough for a few weeks of reports while keeping the feed small; the dashboard lists them all.
 export const REPORT_LIMIT = 40;
@@ -96,18 +96,25 @@ const cadenceOf = (card: ResponsibilityCard, every: number): string | undefined 
 };
 
 // Every job but the retired, which stay on the dashboard.
-const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[], every: number): ResponsibilityItem[] =>
+const responsibilityItems = (
+  home: string,
+  cards: readonly ResponsibilityCard[],
+  every: number,
+  checksOnly: boolean
+): ResponsibilityItem[] =>
   cards
     .filter((card) => card.group !== GROUP.retired)
     .map((card) => {
-      const cadence = cadenceOf(card, every);
+      const needsClaude = checksOnly && !kindOf(card).postsCard && STANDING_OF[card.group] === 'on';
+      const cadence = needsClaude ? undefined : cadenceOf(card, every);
       return {
         name: card.name,
         title: card.title,
         ...(card.category ? { category: card.category } : {}),
         group: card.group,
-        line: card.line,
-        ...(card.nextDueAt ? { nextDueAt: card.nextDueAt } : {}),
+        line: needsClaude ? NEEDS_CLAUDE : card.line,
+        ...(needsClaude ? { needsClaude } : {}),
+        ...(card.nextDueAt && !needsClaude ? { nextDueAt: card.nextDueAt } : {}),
         ...(card.lastRunAt ? { lastRunAt: card.lastRunAt } : {}),
         owns: card.owns ?? '',
         schedule: card.scheduleText || card.schedule || '',
@@ -182,6 +189,7 @@ export const sidebarEntry = (
       folder: fileUrl(join(home, relative(FOLDERS.HOME, FOLDERS.PROJECTS), project.slug))
     };
   };
+  const heartbeatState = heartbeatStateOf(view, heartbeat, now);
   return {
     name: work.agent.name,
     emoji: work.agent.emoji,
@@ -200,9 +208,14 @@ export const sidebarEntry = (
       const about = aboutOf(note);
       return { id, title, body, next, sources, ...(about ? { about } : {}), at, laterUntil };
     }),
-    responsibilities: responsibilityItems(home, responsibilities, heartbeat?.every ?? DEFAULT_EVERY_MINUTES),
+    responsibilities: responsibilityItems(
+      home,
+      responsibilities,
+      heartbeat?.every ?? DEFAULT_EVERY_MINUTES,
+      heartbeatState.health === HEALTH.checks
+    ),
     folder: fileUrl(home),
-    heartbeatState: heartbeatStateOf(view, heartbeat, now),
+    heartbeatState,
     cli: cliFor(home),
     launcher: homeLauncher(home),
     home,

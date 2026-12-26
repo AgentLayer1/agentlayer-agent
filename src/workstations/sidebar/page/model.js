@@ -15,7 +15,7 @@ const LANE = {
   paused: { standing: 'off', word: 'Paused' },
   retired: { standing: 'off', word: 'Retired' }
 };
-const laneOf = (job) => LANE[job.group] || LANE.proposed;
+const laneOf = (job) => job.needsClaude ? { standing: 'on', word: 'Needs Claude' } : LANE[job.group] || LANE.proposed;
 const LOOK_QUESTION = {
   'needs-you': ' what does it need from me?',
   error: ' why did its last run fail?',
@@ -23,6 +23,7 @@ const LOOK_QUESTION = {
 };
 const HEALTH = {
   live: { word: 'Live', c: 'mint' },
+  checks: { word: 'Checks only', c: 'mint' },
   'no-runner': { word: 'No runner', c: 'orange' },
   stopped: { word: 'Stopped', c: 'red' },
   off: { word: 'Off', c: 'grey' }
@@ -32,7 +33,8 @@ const TICK_STALE_MS = 7 * 60_000;
 const healthOf = (view, now) => {
   if (!view?.tickedAt || view.offAt) return 'off';
   if (!(now - Date.parse(view.tickedAt) <= TICK_STALE_MS)) return 'stopped';
-  return view.runner?.live === true ? 'live' : 'no-runner';
+  if (view.runner?.live === true) return 'live';
+  return view.checks === true ? 'checks' : 'no-runner';
 };
 const SOON_DAYS = 7;
 const HORIZONS = [
@@ -147,7 +149,7 @@ const messageActions = (data, item, also = []) => {
 const jobActions = (data, job) => {
   const { commands } = data;
   const look = Boolean(LOOK_QUESTION[job.group]);
-  const canRun = !(job.isHeartbeatJob || job.isPaused || job.group === 'running' || job.group === 'proposed');
+  const canRun = !(job.isHeartbeatJob || job.needsClaude || job.isPaused || job.group === 'running' || job.group === 'proposed');
   const pause = job.isPaused ? 'resume' : 'pause';
   return [
     look ? run('look', job.name, 'Take a look', commands.look(job), true) : null,

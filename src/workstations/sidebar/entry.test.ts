@@ -63,6 +63,19 @@ test('a runner whose tab let go of its lock since the last tick reads as no runn
   expect(homeEntry(NOVA_HOME, NOVA, { ...NOVA_STATE, heartbeat: null }).heartbeatState.health).toBe('no-runner');
 });
 
+test('while the heartbeat runs only checks, a job whose work needs a model says so and has no next run', () => {
+  const view = NOVA_STATE.view ? { ...NOVA_STATE.view, checks: true as const } : null;
+  const entry = homeEntry(NOVA_HOME, NOVA, { ...NOVA_STATE, heartbeat: null, view });
+  expect(entry.heartbeatState.health).toBe('checks');
+  const asleep = entry.responsibilities.filter(({ needsClaude }) => needsClaude);
+  expect(asleep.length).toBeGreaterThan(0);
+  asleep.forEach((job) => {
+    expect(job.line).toBe('needs Claude');
+    expect(job.nextDueAt).toBeUndefined();
+  });
+  expect(homeEntry(NOVA_HOME, NOVA, NOVA_STATE).responsibilities.some(({ needsClaude }) => needsClaude)).toBe(false);
+});
+
 test('a home with no projects or roadmap', () => {
   expect(homeEntry(SCOUT_HOME, SCOUT, SCOUT_STATE)).toMatchObject({ name: 'Scout', roadmap: null, projects: [] });
 });

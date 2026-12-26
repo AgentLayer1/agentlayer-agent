@@ -5,27 +5,40 @@ import { Cron } from 'croner';
 // `paused` keeps croner from arming a timer: the kernel's own clock decides when to run, croner only does the maths.
 const cronOf = (schedule: string, timeZone: string): Cron => new Cron(schedule.trim(), { timezone: timeZone, paused: true });
 
-/** The moments a schedule counts from: its last run, and when it was first armed (a cron job that has never run). */
+/**
+ * The moments a schedule counts from: its last run or the last turn it was passed over, and when it was first armed (a
+ * cron job that has never run).
+ */
 export interface ScheduleAnchor {
   readonly lastRunAt?: string;
+  readonly passedAt?: string;
   readonly armedAt?: string;
 }
+
+const later = (first: string | undefined, second: string | undefined): string | undefined =>
+  first && second ? (Date.parse(first) > Date.parse(second) ? first : second) : (first ?? second);
 
 /**
  * When a responsibility is next due. Counted from its last run, so a time the Mac slept through is already due on
  * wake, and running then moves it to the next one after now: one catch-up, never a backlog. One that has never run is
  * due at once for `every <duration>`, and at its first scheduled time after it was armed for a cron schedule.
  */
-export const nextDue = (schedule: string, { lastRunAt, armedAt }: ScheduleAnchor, now: Date, timeZone: string = TIMEZONE): Date | null => {
+export const nextDue = (
+  schedule: string,
+  { lastRunAt, passedAt, armedAt }: ScheduleAnchor,
+  now: Date,
+  timeZone: string = TIMEZONE
+): Date | null => {
   // The heartbeat runs these on its wake; the due clock never does.
   if (schedule.trim() === ON_HEARTBEAT) {
     return null;
   }
+  const last = later(lastRunAt, passedAt);
   const interval = everyMinutes(schedule);
   if (interval !== null) {
-    return lastRunAt ? new Date(Date.parse(lastRunAt) + interval * 60_000) : now;
+    return last ? new Date(Date.parse(last) + interval * 60_000) : now;
   }
-  const from = lastRunAt ?? armedAt;
+  const from = last ?? armedAt;
   try {
     return cronOf(schedule, timeZone).nextRun(from ? new Date(from) : now);
   } catch {

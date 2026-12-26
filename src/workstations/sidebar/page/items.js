@@ -68,7 +68,7 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
       related: proposals.filter((message) => isAllOf(message, job.name)).map(({ item }) => 'msg:' + item.id),
       facts: [
         ['hourglass', state === 'queued' && waitsBehind(heartbeat, data.entry.responsibilities || [], job.name)],
-        ['check', job.line && job.owns], ['clock', job.schedule || job.cadence],
+        ['check', job.line && job.owns], ['clock', !job.needsClaude && (job.schedule || job.cadence)],
         ['cycle', job.lastRunAt && 'Last ran ' + ago(job.lastRunAt)],
         ['calendar', job.nextDueAt && 'Next run · ' + until(job.nextDueAt)]
       ],

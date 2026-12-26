@@ -1246,6 +1246,7 @@ describe('renderDashboardHtml', () => {
       heartbeatView({ tickedAt: '2026-12-11T11:52:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:51:00Z', live: true } }),
       heartbeatView({ tickedAt: '2026-12-11T11:00:05Z', offAt: '2026-12-11T11:00:00Z' }),
       heartbeatView({ tickedAt: '2026-12-11T11:59:00Z' }),
+      heartbeatView({ tickedAt: '2026-12-11T11:59:00Z', checks: true }),
       heartbeatView({ tickedAt: '2026-12-11T11:59:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:50:00Z', live: false } }),
       heartbeatView({ tickedAt: '2026-12-11T11:59:00Z', runner: { title: 'r', session: 's', beatAt: '2026-12-11T11:58:30Z', live: true } })
     ];

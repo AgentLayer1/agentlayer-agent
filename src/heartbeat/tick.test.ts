@@ -335,6 +335,33 @@ describe('heartbeat tick, from a plain shell', () => {
     ]);
   }, 60_000);
 
+  test('ticking for checks alone, a due card posts and the view says which jobs need Claude; off says so until the next tick', async () => {
+    const home = homeOf();
+    const health = async () => {
+      const { stdout } = await cliIn(home, ['heartbeat', 'status', '--json']);
+      return healthOf(JSON.parse(stdout), new Date());
+    };
+    const { code, stderr } = await cliIn(home, ['heartbeat', 'tick', '--checks']);
+    expect(code, stderr).toBe(0);
+    expect(await health()).toBe(HEALTH.checks);
+    const view = readView(join(home, `${RUNTIME_DIR}/cache/heartbeat.json`));
+    const jobs = view?.jobs.on ?? [];
+    expect(jobs.find(({ name }) => name === 'ada-reviews')).toMatchObject({ line: 'needs Claude' });
+    expect(view?.next.map(({ job }) => job)).not.toContain('ada-reviews');
+    expect(view?.waiting).toEqual([]);
+    expect(readFileSync(join(home, `${RUNTIME_DIR}/ledger/proposals.json`), 'utf-8')).toContain('weekly-goals');
+
+    expect((await cliIn(home, ['heartbeat', 'off'])).code).toBe(0);
+    expect(await health()).toBe(HEALTH.off);
+    expect((await cliIn(home, ['heartbeat', 'tick', '--checks'])).code).toBe(0);
+    expect(await health()).toBe(HEALTH.checks);
+
+    write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(minutesAgo(0)));
+    const held = await cliIn(home, ['heartbeat', 'off']);
+    expect(held.code).toBe(1);
+    expect(held.stderr).toContain('A runner tab holds the heartbeat');
+  }, 60_000);
+
   test("reads the tasks summary and the scout's notes and public brief before the book's lock, never inside it", async () => {
     const home = homeOf();
     write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(minutesAgo(0)));
@@ -569,6 +596,12 @@ describe('healthOf', () => {
     expect(healthOf(viewAt('2026-12-11T11:59:00Z', null), now)).toBe(HEALTH.noRunner);
     expect(healthOf(viewAt('2026-12-11T11:59:00Z', false), now)).toBe(HEALTH.noRunner);
     expect(healthOf(viewAt('2026-12-11T11:59:00Z', true), now)).toBe(HEALTH.live);
+  });
+
+  test('with no runner on purpose it reads checks, still stops, and gives way to a live runner', () => {
+    expect(healthOf({ ...viewAt('2026-12-11T11:59:00Z', null), checks: true }, now)).toBe(HEALTH.checks);
+    expect(healthOf({ ...viewAt('2026-12-11T11:52:00Z', null), checks: true }, now)).toBe(HEALTH.stopped);
+    expect(healthOf({ ...viewAt('2026-12-11T11:59:00Z', true), checks: true }, now)).toBe(HEALTH.live);
   });
 
   test("its own threshold is TICK_STALE_MS for the last tick", () => {

@@ -5,13 +5,14 @@ import { nowISO } from '@/shared/date';
 import { CLI_COMMAND } from '@/shared/naming';
 import { existsSync } from 'node:fs';
 import { checkEvent, emitEvent, newEventId, type EventValue } from './inbox';
-import { oldLayout, parseSeen, tick, viewNow } from './tick';
+import { oldLayout, parseSeen, tick, turnOff, viewNow } from './tick';
 import { HEALTH, healthOf } from '../../mods/heartbeat/contract';
 import { readView, type HeartbeatView } from './view';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} heartbeat <command>`,
-  `  tick                                       One heartbeat: decide, start what may start, write the book and the view; a runner pipes what it saw on stdin`,
+  `  tick [--checks]                            One heartbeat: decide, start what may start, write the book and the view; a runner pipes what it saw on stdin, and --checks says no model will ever run here`,
+  `  off                                        Say the ticks stop on purpose, for whatever ticked with no runner`,
   `  status [--json]                            The heartbeat's view, built now: its health, the runner, what runs and waits, what comes next`,
   `  emit <kind> [--job=<name>] [--data key=value ...]   Put an event in the heartbeat's inbox`
 ].join('\n');
@@ -34,20 +35,27 @@ const status = async (args: readonly string[]): Promise<number> => {
   return 0;
 };
 
-const runTick = async (): Promise<number> => {
+const orSay = async (work: () => Promise<void>): Promise<number> => {
+  try {
+    await work();
+    return 0;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+};
+
+const runTick = async (args: readonly string[]): Promise<number> => {
   const raw = process.stdin.isTTY ? '' : await Bun.stdin.text();
   const seen = parseSeen(raw);
   if (raw.trim() && !seen) {
     console.error('What the runner saw on stdin is not a Seen: { token, agents, attached?, ended?, folders?, off? }.');
     return 1;
   }
-  try {
-    console.log(JSON.stringify(await tick(seen ?? undefined, { alerts: ALERT_ADAPTERS, redraw: redrawHome })));
-    return 0;
-  } catch (error) {
-    console.error(error instanceof Error ? error.message : String(error));
-    return 1;
-  }
+  const deps = { alerts: ALERT_ADAPTERS, redraw: redrawHome };
+  return orSay(async () => {
+    console.log(JSON.stringify(await tick(seen ?? undefined, deps, new Date(), args.includes('--checks'))));
+  });
 };
 
 // Each says why an event can't go in now, or null; the first that answers refuses it.
@@ -152,7 +160,10 @@ export const runHeartbeatCommand = (command: string | undefined, args: readonly 
     return status(args);
   }
   if (command === 'tick') {
-    return runTick();
+    return runTick(args);
+  }
+  if (command === 'off') {
+    return orSay(() => turnOff(redrawHome));
   }
   if (command === 'emit') {
     return emit(args);

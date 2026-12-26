@@ -92,6 +92,9 @@ export const heartbeatPage = (
     if (health === 'live') {
       return { icon: '💓', label: 'live', tone: 'good', line: `Live · last tick ${last}` };
     }
+    if (health === 'checks') {
+      return { icon: '💓', label: 'checks only', tone: 'good', line: `Checks only, with no AI · last tick ${last}` };
+    }
     if (health === 'no-runner') {
       return {
         icon: '⏸',
@@ -128,15 +131,15 @@ export const heartbeatPage = (
     const look = healthLook(health, view, now);
     const runner = view.runner
       ? row(`beat ${esc(clock(view.runner.beatAt, now))}`, `Runner tab <span class="tid">${esc(view.runner.title)}</span>`)
-      : row('runner', 'No runner tab holds the heartbeat');
-    const restart =
-      health === 'live'
-        ? ''
-        : hint(
-            health === 'no-runner'
-              ? 'Work that needs a model waits until a runner comes back: run /heartbeat in a Claude Code tab.'
-              : 'Start it with /heartbeat in a Claude Code tab, or add the cron line.'
-          );
+      : row('runner', health === 'checks' ? 'None needed for checks' : 'No runner tab holds the heartbeat');
+    const hints: Readonly<Record<Health, string>> = {
+      live: '',
+      checks: 'Work that needs a model is off: switch the heartbeat to Claude in the Mac app, or run /heartbeat in a Claude Code tab.',
+      'no-runner': 'Work that needs a model waits until a runner comes back: run /heartbeat in a Claude Code tab.',
+      stopped: 'Start it with /heartbeat in a Claude Code tab, or add the cron line.',
+      off: 'Start it with /heartbeat in a Claude Code tab, or add the cron line.'
+    };
+    const restart = hints[health] ? hint(hints[health]) : '';
     const running = view.running.map((run) =>
       row(
         `since ${esc(clock(run.startedAt, now))}`,

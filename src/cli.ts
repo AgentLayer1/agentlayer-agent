@@ -248,7 +248,8 @@ Responsibility commands:
   responsibility reload             Read the plugins' responsibilities again now, not in 15 minutes
 
 Heartbeat commands:
-  heartbeat tick                    One heartbeat: decide, start what may start, write the book and the view (cron or the runner tab; the runner pipes what it saw on stdin)
+  heartbeat tick [--checks]         One heartbeat: decide, start what may start, write the book and the view (cron, the Mac app or the runner tab; the runner pipes what it saw on stdin). --checks says no model will ever run here, so work that needs one is passed over
+  heartbeat off                     Say the ticks stop on purpose, for whatever ticked with no runner
   heartbeat status [--json]         The heartbeat's view, built now: its health, the runner, what runs and waits, what comes next, today's counts
   heartbeat emit <kind> [--job=<name>] [--data key=value ...]
                                     Put an event in the heartbeat's inbox (.state/inbox/): a job whose on: matches the kind, or the one --job names, runs

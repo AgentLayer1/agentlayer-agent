@@ -13,6 +13,9 @@ import { HOME_DAILY_RUNS } from './decide';
 const NEXT_SHOWN = 5;
 const RECENT_SHOWN = 30;
 
+/** Where a job stands whose work needs a model, while the heartbeat runs only checks. */
+export const NEEDS_CLAUDE = 'needs Claude';
+
 export interface ViewCard {
   readonly name: string;
   readonly title: string;
@@ -30,8 +33,10 @@ export interface HeartbeatView {
   readonly tickedAt: string;
   /** The job book's revision when the view was made; a runner ticks when it is newer than its last answer's. */
   readonly revision: number;
-  /** When the runner was turned off on purpose; any later tick clears it. */
+  /** When the heartbeat was turned off on purpose; any later tick clears it. */
   readonly offAt?: string;
+  /** Set when the last tick came from something that runs only checks, and never a model. */
+  readonly checks?: true;
   /** The runner lock as this tick found it: `live` while its beat was within `LIVE_MS` of `tickedAt`. */
   readonly runner: { readonly title: string; readonly session: string; readonly beatAt: string; readonly live: boolean } | null;
   readonly running: readonly {
@@ -67,6 +72,8 @@ export interface ViewInput {
   readonly cards: readonly ResponsibilityCard[];
   /** The runner as the last tick judged it (`viewRunner`): a view built between ticks keeps that tick's. */
   readonly runner: HeartbeatView['runner'];
+  /** Whether that tick runs only checks. */
+  readonly checks?: boolean;
   readonly needsRunner: (job: string) => boolean;
   readonly day: string;
   readonly refreshedAt: string;
@@ -78,8 +85,16 @@ export interface ViewInput {
 
 /** The view of a book and its cards, small enough for a status line to read every few seconds. */
 export const buildView = (input: ViewInput): HeartbeatView => {
-  const { book, cards, runner } = input;
+  const { book, runner } = input;
   const jobs = Object.entries(book.jobs);
+  const checksOnly = input.checks === true && runner?.live !== true && !book.offAt;
+  const cards = input.cards.map((card): ResponsibilityCard => {
+    if (!checksOnly || !input.needsRunner(card.name) || STANDING_OF[card.group] !== 'on') {
+      return card;
+    }
+    const { nextDueAt: _nextDueAt, ...rest } = card;
+    return { ...rest, line: NEEDS_CLAUDE };
+  });
   const slim = (card: ResponsibilityCard): ViewCard => ({
     name: card.name,
     title: card.title,
@@ -109,6 +124,7 @@ export const buildView = (input: ViewInput): HeartbeatView => {
     tickedAt: input.tickedAt,
     revision: book.revision,
     ...(book.offAt ? { offAt: book.offAt } : {}),
+    ...(input.checks ? { checks: true } : {}),
     runner,
     running: jobs.flatMap(([job, state]) =>
       state.run && !KINDS[state.run.kind].postsCard

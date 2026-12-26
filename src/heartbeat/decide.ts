@@ -111,6 +111,8 @@ export interface DecideInput {
   readonly events: readonly InboxEntry[];
   readonly runner: RunnerSeen | null;
   readonly seen?: Seen;
+  /** The tick comes from something that will never run a model, so work that needs one is passed over, not kept. */
+  readonly checks?: boolean;
   /** The newest activity of any session but the runner's, from every host; null with none. */
   readonly lastUseAt: string | null;
   /** Why the brain should refresh now, '' when it shouldn't, and when it last did. */
@@ -197,6 +199,8 @@ interface Ctx {
   readonly byName: ReadonlyMap<string, Agreement>;
   /** The tick is the live runner's own. */
   readonly fromRunner: boolean;
+  /** Only checks run here: the tick asked for that, and no live runner is there to take model work. */
+  readonly checksOnly: boolean;
   /** The machine slept, by the runner's own pulse, or the last tick was so long ago that nothing ticked. */
   readonly gap: boolean;
   /** Another session in the home was active within the interval. */
@@ -234,6 +238,7 @@ const ctxOf = (input: DecideInput): Ctx => {
     day: dayIn(input.now, input.timeZone),
     byName: new Map(input.agreements.map((agreement) => [agreement.name, agreement])),
     fromRunner: fromLiveRunner(input.runner, input.seen),
+    checksOnly: input.checks === true && input.runner?.live !== true,
     gap: input.seen?.slept === true || input.lastTickAt === null || nowMs - ms(input.lastTickAt) > GAP_MS,
     around: input.lastUseAt !== null && nowMs - ms(input.lastUseAt) < input.everyMinutes * MINUTE_MS
   };
@@ -688,13 +693,21 @@ const queueHeld = (acc: Acc, job: string): boolean =>
   Object.entries(acc.book.jobs).some(([name, state]) => name !== job && state.run !== undefined && KINDS[state.run.kind].queued) ||
   acc.starts.some((start) => start.job !== job && KINDS[start.kind].queued);
 
+// A turn let go for good: nothing here will ever run it, and a runner that comes later starts from its next one.
+const passOver = (acc: Acc, ctx: Ctx, name: string): Acc =>
+  log(setJob(acc, name, (state) => ({ ...withoutPending(state), passedAt: ctx.at })), `${name}: passed over, only checks run here`);
+
 // Admission: one live run per job, agreement jobs one at a time, only the scout beside the brain, the caps, the tasks
 // gate, and model work only in the live runner's own tick. Nothing starts while settling, a card's check included, since a
-// Mac that wakes for seconds would cut it off; the brain holds model work alone. What can't start yet keeps its one slot.
+// Mac that wakes for seconds would cut it off; the brain holds model work alone. What can't start yet keeps its one slot,
+// unless only checks run here.
 const admit = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   const { job } = candidate;
   const agreement = ctx.byName.get(job);
   const kind = kindOfJob(ctx, job);
+  if (ctx.checksOnly && !kind.postsCard) {
+    return passOver(acc, ctx, job);
+  }
   const readsTasks = kind.kind === KINDS.tasks.kind;
   const state = jobOf(acc.book, job);
   const { runner, seen } = ctx.input;

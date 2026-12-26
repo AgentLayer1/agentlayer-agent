@@ -187,6 +187,8 @@ export interface ResponsibilityItem {
   /** The home's own file for it, a path; absent for a job only a plugin ships, which the home never edits in place. */
   file?: string;
   isPaused: boolean;
+  /** Its work needs a model and the heartbeat runs only checks, so it never comes due and has no Run now. */
+  needsClaude?: true;
 }
 
 /**
