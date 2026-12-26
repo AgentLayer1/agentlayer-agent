@@ -60,11 +60,15 @@ export const cmuxSidebar: WorkstationSidebar = {
   install,
   remember: (home, agentName) => writeDockControl({ name: agentName, page: pageUrl(home) }, home),
   shown: (home) => dockHasPage(pageUrl(home)),
-  workspaceFor: workspaceForWith(callCmux),
-  open: (path, workspace) => {
-    if (workspace) {
-      callCmux(['select-workspace', '--workspace', workspace]);
-    }
-    return callCmux(openArgs(path, workspace)).ok;
+  workspaceFor: workspaceForWith(callCmux)
+};
+
+export const cmuxOpenFile = (_home: string, path: string, workspace: string | null): void => {
+  if (workspace) {
+    callCmux(['select-workspace', '--workspace', workspace]);
+  }
+  const { ok, output } = callCmux(openArgs(path, workspace));
+  if (!ok) {
+    throw new Error(output || 'cmux didn’t open it.');
   }
 };

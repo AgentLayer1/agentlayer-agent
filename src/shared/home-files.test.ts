@@ -127,7 +127,7 @@ describe('a link in the home never carries a write out of it', () => {
     const old = outsideFile('old/letter.txt');
     fs.utimesSync(old, 1, 1);
     link(dirname(old), FOLDERS.PROMPTS);
-    const started = startPrompt({ id: 'p-1', prompt: 'hello' }, { home: HOME, adapters: [], env: {}, now: new Date() }, undefined);
+    const started = startPrompt({ id: 'p-1', prompt: 'hello', title: 'Hello' }, { home: HOME, adapters: [], env: {}, now: new Date() }, undefined);
     expect(started).toHaveProperty('error');
     expect(fs.readdirSync(dirname(old))).toEqual(['letter.txt']);
   });

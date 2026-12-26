@@ -127,6 +127,9 @@ const routeAction = (action, entry, options, platform) => {
   return { kind: 'copy', text: path, label: 'Folder path', hint: 'Paste into your file manager’s address bar' };
 };
 
+// The Mac app showing this page: it takes a click's line and answers how it went, with no runner needed.
+const macApp = window.webkit?.messageHandlers?.oppi;
+
 // `runnerLive` says whether the heartbeat view shows a live runner: a click hands over only then, since a runner that
 // just stopped still looks attached for a while.
 const sidebarActions = (getEntry, runnerLive) => {
@@ -147,8 +150,11 @@ const sidebarActions = (getEntry, runnerLive) => {
     toast.replaceChildren(h('span', { class: 'toast-title' }, mark, title), hint);
     toast.classList.add('show', 'status');
     const settle = (ok, line) => {
-      // A newer toast took its place: this answer has nowhere to show.
-      if (!mark.isConnected) { return; }
+      // A newer toast took its place: only a failure is worth taking it back for.
+      if (!mark.isConnected) {
+        if (!ok) { notify(title, line); }
+        return;
+      }
       clearTimeout(timer);
       mark.className = 'toast-mark ' + (ok ? 'ok' : 'failed');
       mark.textContent = ok ? '✓' : '!';
@@ -179,17 +185,31 @@ const sidebarActions = (getEntry, runnerLive) => {
     else if (route.kind === 'app') { location.assign(route.href); }
     else { notify('Can’t open this link', 'Unsupported destination'); }
   };
-  // Whether the click was handed to the bridge, as opposed to copied or opened here.
-  return (action) => {
+  // The lines the app hasn't answered yet, so a second press never runs one twice.
+  const inFlight = new Set();
+  // `onDone` runs once a click that was handed over did what it says.
+  return (action, onDone) => {
     const entry = getEntry();
-    if (!entry) { return false; }
+    if (!entry) { return; }
     const options = readLocation();
     const route = routeAction(action, entry, options, navigator.platform);
-    if (route.bridge && agentlayerBridge.live() && runnerLive()) {
-      agentlayerBridge.send({ line: route.bridge }, progress(route.kind === 'copy' ? 'Folder' : route.label), () => here(route));
-      return true;
+    if (route.bridge && (macApp || (agentlayerBridge.live() && runnerLive()))) {
+      if (inFlight.has(route.bridge)) { return; }
+      const settle = progress(route.kind === 'copy' ? 'Folder' : route.label);
+      const answered = (ok, line) => {
+        settle(ok, line);
+        if (ok) { onDone?.(); }
+      };
+      if (macApp) {
+        inFlight.add(route.bridge);
+        macApp.postMessage(route.bridge)
+          .then(({ status, line }) => answered(status !== 'failed', line), (error) => answered(false, String(error?.message || error)))
+          .finally(() => inFlight.delete(route.bridge));
+      } else {
+        agentlayerBridge.send({ line: route.bridge }, answered, () => here(route));
+      }
+      return;
     }
     here(route);
-    return false;
   };
 };

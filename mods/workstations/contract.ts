@@ -12,7 +12,7 @@ export interface WorkstationPlace {
  * Its behaviour is functions its adapter folder exports, prefixed with its name, which `registry.ts` calls by name:
  * `<name>Locate($)` (where this session runs in it, or undefined), `<name>MarkRunnerTab($, label)` (the runner's tab
  * titled with the agent's label and marked for session lists to leave out, or its title back without one), and, where it shows the sidebar,
- * `<name>SidebarShown($, home)`, `<name>StartBridge($)` and `<name>StopBridge()`. The engine follows `$` only into a
+ * `<name>StartBridge($)` and `<name>StopBridge()`. The engine follows `$` only into a
  * function it can name, so they are never reached through this object.
  */
 export interface ModWorkstation {

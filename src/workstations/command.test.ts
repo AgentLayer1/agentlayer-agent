@@ -4,16 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FOLDERS } from '@/config';
-import { runClick } from '@/workstations/command';
-import type { WorkstationSidebar } from '@/workstations/contract';
+import { runClick, runSidebarCommand } from '@/workstations/command';
 
 // A workstation stand-in, so no test reaches the cmux it may be running inside.
-const station = (opened: string[][]): WorkstationSidebar => ({
-  install: () => ({ ok: true, line: '' }),
-  remember: () => 'present',
-  shown: () => true,
-  workspaceFor: () => 'ws-1',
-  open: (path, workspace) => opened.push([path, workspace ?? '']) > 0
+const station = (opened: string[][]) => ({
+  openFile: (_home: string, path: string, workspace: string | null) => void opened.push([path, workspace ?? ''])
 });
 
 test('a file is never launched: with no workstation it is refused, with one it goes to its own view, in the operator’s workspace', async () => {
@@ -44,5 +39,17 @@ test('a listed folder is revealed, never opened: an app bundle is a folder too, 
     expect(spawn.mock.calls.map(([command]) => command)).toEqual([['/usr/bin/open', '-R', bundle]]);
   } finally {
     spawn.mockRestore();
+  }
+});
+
+test('`sidebar page` prints the plugin’s own page, whatever the copy in the home says', async () => {
+  writeFileSync(join(FOLDERS.HOME, 'dashboard.sidebar.html'), 'edited by an agent');
+  const write = spyOn(Bun, 'write').mockResolvedValue(0);
+  try {
+    expect(await runSidebarCommand(['page'], undefined)).toBe(0);
+    const printed = write.mock.calls.find(([to]) => Object.is(to, Bun.stdout))?.[1];
+    expect(String(printed)).toStartWith('<!doctype html>');
+  } finally {
+    write.mockRestore();
   }
 });

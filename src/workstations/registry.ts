@@ -6,17 +6,18 @@ import { agentDisplayName } from '@/shared/agent-name';
 import { log } from '@/shared/log';
 import { buildWork } from '@/work/build';
 import type { Work } from '@/work/model';
+import { appWorkstation } from '@/workstations/adapters/app/workstation';
 import { cmuxWorkstation } from '@/workstations/adapters/cmux/workstation';
 import { macosWorkstation } from '@/workstations/adapters/macos/workstation';
 import type { Workstation } from '@/workstations/contract';
 import { redrawSidebarFeed, type PlacesOf } from '@/workstations/sidebar/feed';
 
 /**
- * Every workstation the plugin works with. The order only breaks ties between ones that can each reach the operator,
- * the Mac's own notifications last; which one is in use is read from where a session runs. A new one is an adapter
- * folder and a line here.
+ * Every workstation the plugin works with. The order only breaks ties between ones that can each reach the operator:
+ * the Mac app first, since it opens what the operator chose in it, and the Mac's own notifications last. Which one is in
+ * use is read from where a session runs. A new one is an adapter folder and a line here.
  */
-export const WORKSTATIONS: readonly Workstation[] = [cmuxWorkstation, macosWorkstation];
+export const WORKSTATIONS: readonly Workstation[] = [appWorkstation, cmuxWorkstation, macosWorkstation];
 
 export const workstationNamed = (name: string): Workstation | undefined => WORKSTATIONS.find((station) => station.name === name);
 

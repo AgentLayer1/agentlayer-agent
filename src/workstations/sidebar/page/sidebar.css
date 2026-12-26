@@ -32,7 +32,9 @@
   --panel: #f8f9fb;
   --layer: #fff;
   --selection: #fff;
-  --bar-height: 48px;
+  /* The Mac app draws its agent tabs over the top of the page, and says here how much room they need. */
+  --app-header: 0px;
+  --bar-height: calc(48px + var(--app-header));
   --dock-height: 54px;
   --gutter: 11px;
 }
@@ -104,12 +106,8 @@ a { color: inherit; text-decoration: none; }
 .beat svg { width: 44px; height: 18px; fill: currentColor; overflow: visible; }
 .beat path { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .beat .base { opacity: .6; }
-.beat .trace { stroke-dasharray: 32 100; animation: sweep 3.6s linear infinite; filter: drop-shadow(0 0 2px currentColor); }
+.beat .trace { stroke-dasharray: 32 100; stroke-dashoffset: -100; filter: drop-shadow(0 0 2px currentColor); }
 .beat.still svg { display: none; }
-@keyframes sweep {
-  from { stroke-dashoffset: 32; }
-  46%, to { stroke-dashoffset: -100; }
-}
 .btn { background: var(--raised); box-shadow: var(--lift); }
 .search {
   flex: 1; min-width: 0; height: 28px; gap: 6px; padding: 0 9px; border-radius: 10px;
@@ -316,9 +314,9 @@ summary::-webkit-details-marker { display: none; }
 
 body, .app { background: var(--canvas); }
 .app { position: relative; isolation: isolate; box-shadow: none; }
-.app:has(#find:not([hidden])) { --bar-height: 92px; }
+.app:has(#find:not([hidden])) { --bar-height: calc(92px + var(--app-header)); }
 #center-header {
-  position: absolute; inset: 0 0 auto; z-index: 3; height: var(--bar-height);
+  position: absolute; inset: 0 0 auto; z-index: 3; height: var(--bar-height); padding-top: var(--app-header);
   transition: background-color .18s, box-shadow .18s, backdrop-filter .18s;
 }
 #center-header.scrolled {

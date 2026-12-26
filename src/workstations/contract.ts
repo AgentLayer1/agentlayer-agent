@@ -31,8 +31,6 @@ export interface WorkstationSidebar {
    * when the workstation can't say.
    */
   workspaceFor: (home: string, agentName: string) => string | null;
-  /** Opens one of the home's files in the workstation, in `workspace` when given; whether it did. */
-  open: (path: string, workspace: string | null) => boolean;
 }
 
 /** What a workstation's own CLI verbs (`workstations <name> <verb>`) read from the command line. */
@@ -55,6 +53,8 @@ export interface Workstation {
   locate: (env: Readonly<Record<string, string | undefined>>) => SessionPlace | null;
   /** Opens a session running the prompt beside `place`, one `locate` returned, and says where it opened. */
   start?: (input: StartInput, place: SessionPlace) => string;
+  /** Shows one of the home's files, in `workspace` when given; throws with why when it couldn't. */
+  openFile?: (home: string, path: string, workspace: string | null) => void;
   alert?: AlertAdapter;
   notes?: NoteAdapter;
   /** Tells the operator new proposals are waiting. */

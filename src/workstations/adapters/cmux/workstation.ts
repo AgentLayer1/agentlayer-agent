@@ -6,13 +6,14 @@ import { cmuxFootprint } from './footprint';
 import { cmuxLauncher } from './launcher';
 import { cmuxAlert, cmuxNotesAdapter, cmuxProposalsAnnouncer } from './notes';
 import { cmuxPlaces } from './places';
-import { cmuxSidebar } from './sidebar';
+import { cmuxOpenFile, cmuxSidebar } from './sidebar';
 
 export const cmuxWorkstation: Workstation = {
   name: CMUX_NAME,
   installed: () => process.platform === 'darwin' && existsSync(CMUX_APP),
   locate: cmuxLauncher.locate,
   start: cmuxLauncher.start,
+  openFile: cmuxOpenFile,
   alert: cmuxAlert,
   notes: cmuxNotesAdapter,
   announce: cmuxProposalsAnnouncer,

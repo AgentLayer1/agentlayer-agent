@@ -1376,7 +1376,8 @@ describe('the guide’s copies of the plugin’s rules', () => {
     expect(value('AL_MIN_BUN')).toBe(floor('bun'));
     expect(value('AL_MIN_CLAUDE')).toBe(floor('claude'));
     expect(value('AL_MIN_CMUX')).toBe(MIN_CMUX);
-    expect(value('AL_WORKSTATIONS').split(' ')).toEqual(WORKSTATIONS.filter((station) => station.start).map((station) => station.name));
+    // The guide sets up the ones the plugin puts its sidebar in; the Mac app comes with its own.
+    expect(value('AL_WORKSTATIONS').split(' ')).toEqual(WORKSTATIONS.filter((station) => station.start && station.sidebar).map((station) => station.name));
     expect(value('AL_NAME_PATTERN')).toBe(NAME_RE.source);
   });
 
