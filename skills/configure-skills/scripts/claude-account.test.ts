@@ -47,11 +47,11 @@ describe('installAgentFunction', () => {
     return { home, file };
   };
 
-  test('swaps the old function for the current one, and keeps the old file in the home, not beside the profile', () => {
+  test('swaps the old function for the current one, and keeps the old file with the home’s secrets, which the agent can’t read', () => {
     const before = `export PATH=x\n\n${pasted}\n\nalias ll=ls\n`;
     const { home, file } = setUp(before);
     const backup = installAgentFunction(file, home);
-    expect(backup).toStartWith(join(home, '.state', 'updates', 'agent-command-'));
+    expect(backup).toStartWith(join(home, '.state', 'secrets', 'agent-command-'));
     expect(readFileSync(backup ?? '', 'utf-8')).toBe(before);
     expect(readFileSync(file, 'utf-8')).toBe(`export PATH=x\n\nalias ll=ls\n${TEMPLATE}`);
   });

@@ -9,7 +9,7 @@ import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { claudeSubscriptionOf } from '../../../src/config';
-import { backupsOf, newBackup } from '../../../src/home/backups';
+import { newBackup } from '../../../src/home/backups';
 import { readValue } from '../../../src/keystore/command';
 import { saveInFile, valueInFile } from '../../../src/keystore/keys';
 import { parseSecretValue } from '../../../src/keystore/registry';
@@ -70,7 +70,7 @@ export const withoutAgentFunctions = (text: string): string => {
   return [...scan.out, ...(scan.block ?? [])].join('\n');
 };
 
-/** Backs the profile up into the home's own backups, then rewrites it. Returns the copy. */
+/** Copies the profile, which can hold keys of the operator's, where the agent can't read it, then rewrites it. Returns the copy. */
 export const installAgentFunction = (profile: string, home: string): string | undefined => {
   const template = readFileSync(TEMPLATE, 'utf-8');
   if (!existsSync(profile)) {
@@ -78,7 +78,7 @@ export const installAgentFunction = (profile: string, home: string): string | un
     return undefined;
   }
   const text = readFileSync(profile, 'utf-8');
-  const backup = join(newBackup(backupsOf(home), 'agent-command'), basename(profile));
+  const backup = join(newBackup(dirname(claudeSubscriptionOf(home)), 'agent-command'), basename(profile));
   copyFileSync(profile, backup);
   // Written in place, so a profile that is a link into a dotfiles repo stays a link.
   writeFileSync(profile, `${withoutAgentFunctions(text).replace(/\n*$/, '\n')}${template}`);
