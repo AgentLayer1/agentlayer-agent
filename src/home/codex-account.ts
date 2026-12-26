@@ -1,20 +1,27 @@
 /**
  * An agent's own Codex account: a Codex folder with its sign-in and sessions, and links to the operator's settings. It
- * sits in the local state directory, since Codex keeps open databases in it that a synced home would copy. One record in
- * the folder names the home it belongs to, for good, and the record's own name says whether the account is in use. The
+ * sits outside the home, since Codex keeps open databases in it that a synced one would copy. One record in the folder names the home it belongs to, for good, and the record's own name says whether the account is in use. The
  * `agent` shell command finds the folder by it too, so no path comes from a file the agent can write.
  */
-import { localStateRoot, pathName } from '@/home/local-state';
+import { pathName } from '@/home/local-state';
+import { pluginName } from '@/shared/naming';
 import { canonicalPath, samePath } from '@/shared/paths';
 import { listDirs, readTextIfExists } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
 import { existsSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const SUFFIX = '.codex';
 const IN_USE = 'agent-home';
 const NOT_IN_USE = 'agent-home.off';
+
+/** Where the accounts sit, at one place under the user's folder on every system, so one set of rules blocks their sign-ins. */
+export const codexAccountsRoot = (userHome: string): string => join(userHome, '.local', 'state', pluginName());
+
+/** The files Codex keeps a sign-in in where it can't use the keychain, as the home's rules spell them. */
+export const signInFiles = (userHome: string): string[] =>
+  ['auth.json', '.credentials.json'].map((name) => join(codexAccountsRoot(userHome), `*${SUFFIX}`, name));
 
 export interface CodexAccount {
   folder: string;
@@ -37,15 +44,15 @@ const accountIn = (folder: string): CodexAccount | undefined => {
 
 export const isCodexAccount = (folder: string): boolean => accountIn(folder) !== undefined;
 
-/** Every agent's account in the plugin's local state folder. */
-export const codexAccounts = (stateRoot: string): CodexAccount[] =>
-  listDirs(stateRoot)
+/** Every agent's account on this computer. */
+export const codexAccounts = (userHome: string): CodexAccount[] =>
+  listDirs(codexAccountsRoot(userHome))
     .filter((name) => name.endsWith(SUFFIX))
-    .flatMap((name) => accountIn(join(stateRoot, name)) ?? []);
+    .flatMap((name) => accountIn(join(codexAccountsRoot(userHome), name)) ?? []);
 
 const accountsOf = (home: string, userHome: string): CodexAccount[] => {
   const place = canonicalPath(home);
-  return codexAccounts(localStateRoot(userHome)).filter((account) => samePath(account.home, place));
+  return codexAccounts(userHome).filter((account) => samePath(account.home, place));
 };
 
 /** The folder of the account the home runs Codex on; undefined when that is the operator's. */
@@ -58,7 +65,7 @@ export const codexAccountFor = (home: string, userHome: string = homedir()): str
   if (had) {
     return had.folder;
   }
-  const stem = join(localStateRoot(userHome), pathName(home, userHome));
+  const stem = join(codexAccountsRoot(userHome), pathName(home, userHome));
   mkdirSync(dirname(stem), { recursive: true });
   // Making the folder is what claims its name, so two homes that read the same never get one folder.
   const make = (attempt: number): string => {
@@ -129,22 +136,23 @@ export const linkOperatorSettings = (folder: string, operatorDir: string): strin
   if (!existsSync(operatorDir) || canonicalPath(operatorDir) === canonicalPath(folder)) {
     return [];
   }
-  readdirSync(folder)
-    .filter((name) => OPERATOR_SETTINGS.test(name))
-    .map((name) => join(folder, name))
-    .filter((path) => {
-      const target = linkedTo(path);
-      return target !== undefined && (!samePath(target, join(operatorDir, basename(path))) || !existsSync(path));
-    })
-    .forEach((path) => rmSync(path));
+  // Read before anything changes, so a folder that can't be read leaves the links as they were.
   const theirs = readdirSync(operatorDir).filter(
     (name) => OPERATOR_SETTINGS.test(name) && existsSync(join(operatorDir, name))
   );
-  theirs
-    .filter((name) => !existsSync(join(folder, name)))
-    .forEach((name) => link(join(operatorDir, name), join(folder, name)));
-  return theirs
-    .map((name) => join(folder, name))
-    .filter((path) => linkedTo(path) === undefined)
-    .map((path) => `${path} was made there, so yours isn't used by this agent: move it away and run this again`);
+  readdirSync(folder)
+    .filter((name) => OPERATOR_SETTINGS.test(name) && !theirs.includes(name) && linkedTo(join(folder, name)))
+    .forEach((name) => rmSync(join(folder, name)));
+  return theirs.flatMap((name) => {
+    const [target, path] = [join(operatorDir, name), join(folder, name)];
+    const now = linkedTo(path);
+    if (now === undefined && existsSync(path)) {
+      return [`${path} was made there, so yours isn't used by this agent: move it away and run this again`];
+    }
+    if (now === undefined || !samePath(now, target)) {
+      rmSync(path, { force: true });
+      link(target, path);
+    }
+    return [];
+  });
 };

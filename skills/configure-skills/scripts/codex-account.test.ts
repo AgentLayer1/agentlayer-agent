@@ -15,10 +15,9 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
-import { localStateRoot } from '../../../src/home/local-state';
 import { pluginName } from '../../../src/shared/naming';
-import { codexAccountOf } from '../../../src/home/codex-account';
-import { makeAccount, removeAccount } from './codex-account';
+import { activateCodexAccount, codexAccountOf, codexAccountsRoot } from '../../../src/home/codex-account';
+import { prepareAccount, removeAccount } from './codex-account';
 
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'codex-account-')));
 const { PATH, CODEX_HOME } = process.env;
@@ -49,16 +48,22 @@ const setUp = (name: string) => {
   writeFileSync(join(home, '.state', 'version.json'), JSON.stringify({ plugin: pluginName() }));
   const config = join(theirs, 'config.toml');
   writeFileSync(config, '# mine\n');
-  const make = (codex = 'exit 0'): string => {
+  const prepare = (codex = 'exit 0'): string => {
     const said: string[] = [];
     process.env.CODEX_HOME = theirs;
-    withCodex(codex, () => makeAccount(home, { userHome: user, say: (line) => said.push(line) }));
+    withCodex(codex, () => prepareAccount(home, { userHome: user, say: (line) => said.push(line) }));
     return said.join('\n');
   };
-  return { home, user, theirs, config, account: join(localStateRoot(user), 'Nova.codex'), make };
+  const account = join(codexAccountsRoot(user), 'Nova.codex');
+  const make = (codex?: string): string => {
+    const said = prepare(codex);
+    activateCodexAccount(account);
+    return said;
+  };
+  return { home, user, theirs, config, account, prepare, make };
 };
 
-describe.skipIf(process.platform === 'win32')('makeAccount', () => {
+describe.skipIf(process.platform === 'win32')('prepareAccount', () => {
   test("links the operator's settings and none of Codex's own data, after the rules that keep the sign-in from the agent", () => {
     const { home, user, theirs, config, account, make } = setUp('links');
     ['AGENTS.override.md', 'work.config.toml', 'auth.json', 'config.toml.bak'].forEach((name) =>
@@ -89,7 +94,7 @@ describe.skipIf(process.platform === 'win32')('makeAccount', () => {
     writeFileSync(join(theirs, 'hooks.json'), '{}');
     const said = make();
     expect(said).not.toContain('/hooks');
-    expect(said).toContain(join(account, 'skills'));
+    expect(said.split(join(account, 'skills')), 'said once').toHaveLength(2);
     expect(readlinkSync(join(account, 'config.toml'))).toBe(config);
     expect(readlinkSync(join(account, 'hooks.json'))).toBe(join(theirs, 'hooks.json'));
     expect(lstatSync(join(account, 'skills')).isSymbolicLink()).toBe(false);
@@ -98,7 +103,13 @@ describe.skipIf(process.platform === 'win32')('makeAccount', () => {
   test.each([
     ['its Claude settings', '.claude/settings.json', '{ not json', 'settings.json'],
     ['its Codex settings', '.codex/config.toml', 'invalid = [', 'config.toml'],
-    ['a permission profile of its own', '.codex/config.toml', 'default_permissions = "mine"', 'default_permissions']
+    ['a permission profile of its own', '.codex/config.toml', 'default_permissions = "mine"', 'default_permissions'],
+    [
+      'a rule moved to ask',
+      '.claude/settings.json',
+      '{ "permissions": { "ask": ["Read(~/.local/state/agentlayer/*.codex/auth.json)"] } }',
+      'move them to deny'
+    ]
   ])(
     'stops with no account when the rules that keep the sign-in from the agent are held up by %s',
     (name, file, text, why) => {
@@ -110,13 +121,14 @@ describe.skipIf(process.platform === 'win32')('makeAccount', () => {
     }
   );
 
-  test("an account comes into use only once Codex loads the operator's settings from it, and one in use stays so", () => {
-    const { home, user, account, make } = setUp('refused');
+  test("a prepared account isn't in use yet, and one in use stays so when Codex can't load the settings from it", () => {
+    const { home, user, account, prepare, make } = setUp('refused');
     const refuses = 'echo "failed to read $CODEX_HOME/prof.md" >&2; exit 1';
-    expect(() => make(refuses)).toThrow(`failed to read ${account}/prof.md`);
+    expect(() => prepare(refuses)).toThrow(`failed to read ${account}/prof.md`);
+    prepare();
     expect(codexAccountOf(home, user)).toBeUndefined();
     make();
-    expect(() => make(refuses)).toThrow('prof.md');
+    expect(() => prepare(refuses)).toThrow('prof.md');
     expect(codexAccountOf(home, user)).toBe(account);
   });
 

@@ -20,11 +20,11 @@ import {
   codexAccountFor,
   codexAccountOf,
   codexAccounts,
+  codexAccountsRoot,
   linkOperatorSettings,
   releaseCodexAccount,
   signOutCommands
 } from '@/home/codex-account';
-import { localStateRoot } from '@/home/local-state';
 
 const ROOT = realpathSync(mkdtempSync(join(tmpdir(), 'codex-account-of-')));
 afterAll(() => rmSync(ROOT, { recursive: true, force: true }));
@@ -42,10 +42,9 @@ const setUp = (name: string) => {
     mkdirSync(home, { recursive: true });
     return home;
   };
-  return { user, homeAt, folder: (stem: string) => join(localStateRoot(user), `${stem}.codex`) };
+  return { user, homeAt, folder: (stem: string) => join(codexAccountsRoot(user), `${stem}.codex`) };
 };
 
-// On Windows the state folder is the machine's own, whatever the user folder.
 describe.skipIf(process.platform === 'win32')('codexAccountFor', () => {
   test('makes a folder named after the home, private to the operator, which only that home finds', () => {
     const { user, homeAt, folder } = setUp('new');
@@ -65,7 +64,7 @@ describe.skipIf(process.platform === 'win32')('codexAccountFor', () => {
     expect(claimCodexAccount(second, user)).toBe(folder('Agents---2'));
     expect(codexAccountOf(first, user)).toBe(folder('Agents--'));
     expect(
-      codexAccounts(localStateRoot(user))
+      codexAccounts(user)
         .map(({ home }) => home)
         .toSorted()
     ).toEqual([first, second].toSorted());
@@ -90,7 +89,7 @@ describe.skipIf(process.platform === 'win32')('codexAccountFor', () => {
     mkdirSync(join(claimCodexAccount(slashed, user), 'sessions'));
     releaseCodexAccount(folder('Team-Nova'));
     expect(codexAccountOf(slashed, user)).toBeUndefined();
-    expect(codexAccounts(localStateRoot(user))).toEqual([{ folder: folder('Team-Nova'), home: slashed, inUse: false }]);
+    expect(codexAccounts(user)).toEqual([{ folder: folder('Team-Nova'), home: slashed, inUse: false }]);
     expect(claimCodexAccount(dashed, user)).toBe(folder('Team-Nova-2'));
     expect(claimCodexAccount(slashed, user)).toBe(folder('Team-Nova'));
     expect(statSync(join(folder('Team-Nova'), 'sessions')).isDirectory()).toBe(true);
@@ -113,7 +112,7 @@ describe.skipIf(process.platform === 'win32')('codexAccountFor', () => {
     mkdirSync(join(folder('Broken'), 'agent-home'), { recursive: true });
     mkdirSync(folder('Unknown'));
     expect(codexAccountOf(spaced, user)).toBe(folder('Nova-'));
-    expect(codexAccounts(localStateRoot(user)).map((account) => account.folder)).toEqual([folder('Nova-')]);
+    expect(codexAccounts(user).map((account) => account.folder)).toEqual([folder('Nova-')]);
   });
 
   test('signs out of the keychain first, and of a file only when there is one', () => {
@@ -146,6 +145,16 @@ describe.skipIf(process.platform === 'win32')('linkOperatorSettings', () => {
     expect(linkOperatorSettings(account, second)).toEqual([]);
     expect(readdirSync(account).toSorted()).toEqual(['archive', 'config.toml']);
     expect(readlinkSync(join(account, 'config.toml'))).toBe(join(second, 'config.toml'));
+  });
+
+  test('leaves the links as they were when the other folder is missing or not a folder', () => {
+    const { account, first } = folders('unreadable');
+    linkOperatorSettings(account, first);
+    const file = join(ROOT, 'unreadable', 'file');
+    writeFileSync(file, '');
+    expect(() => linkOperatorSettings(account, file)).toThrow();
+    expect(linkOperatorSettings(account, join(ROOT, 'unreadable', 'missing'))).toEqual([]);
+    expect(readlinkSync(join(account, 'config.toml'))).toBe(join(first, 'config.toml'));
   });
 
   test('names a file made in the account, which stays, and never touches a folder linked to itself', () => {

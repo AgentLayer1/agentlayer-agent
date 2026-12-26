@@ -1,6 +1,5 @@
 /**
- * What the plugin keeps for a home outside it, in the per-user local state directory, which no sync service touches: a
- * synced home's history, and an agent's own Codex account.
+ * What the plugin keeps for a home outside it, in the per-user local state directory, which no sync service touches.
  */
 import { pluginName, resolveEnv } from '@/shared/naming';
 import { canonicalPath, isInside } from '@/shared/paths';

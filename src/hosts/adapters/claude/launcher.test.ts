@@ -124,7 +124,9 @@ describe('agentFunctions', () => {
   });
 
   test("an agent() from before --codex starts Claude Code on the agent's account, and not Codex", () => {
-    const user = profile('# AgentLayer: --codex\nagent() {\n  bun launch.js # .env.claude.json\n}\n');
+    const user = profile(
+      '# AgentLayer: --codex\nagent() {\n  bun launch.js # .env.claude.json, missing "--codex"\n}\n'
+    );
     expect(agentCommand(user).older).toEqual([]);
     expect(agentCommand(user, AGENT_STARTS.codex)).toEqual({ current: false, older: [join(user, '.zshrc')] });
     const older = profile('# AgentLayer: before launch.js or "--codex"\nagent() {\n  claude # .env.claude.json\n}\n');
@@ -220,8 +222,7 @@ describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', ()
         cwd: home,
         env: {
           HOME: user,
-          PATH: [bin, process.env.PATH].join(delimiter),
-          LOCALAPPDATA: join(user, '.local', 'state')
+          PATH: [bin, process.env.PATH].join(delimiter)
         }
       });
       expect(ran.stdout.toString().split('\n').filter(Boolean)).toEqual([

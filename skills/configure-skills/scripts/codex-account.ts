@@ -9,12 +9,12 @@ import { spawnSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+  activateCodexAccount,
   codexAccountFor,
   codexAccountOf,
   linkOperatorSettings,
   releaseCodexAccount,
-  signOutCommands,
-  activateCodexAccount
+  signOutCommands
 } from '../../../src/home/codex-account';
 import { isAgentHome } from '../../../src/shared/env';
 import { stringsOf, valueAt } from '../../../src/shared/json-block';
@@ -24,7 +24,7 @@ import { setUpAgentCommand } from './claude-account';
 
 const INIT_SCRIPTS = resolve(import.meta.dir, '..', '..', 'init', 'scripts');
 
-interface MakeOptions {
+interface PrepareOptions {
   userHome?: string;
   say?: (line: string) => void;
 }
@@ -52,11 +52,14 @@ const checkSettingsLoad = (account: string): void => {
 };
 
 /**
- * Gives the home its account, saying what it changes as it goes, and returns the folder. The account comes into use last,
- * so one that fails on the way leaves the agent on the account it had. The home's own rules come first, since they keep
+ * Gets the home's account ready, saying what it changes as it goes, and returns the folder. It isn't in use yet, so a
+ * set-up that fails on the way leaves the agent on the account it had. The home's own rules come first, since they keep
  * the sign-in from the agent.
  */
-export const makeAccount = (home: string, { userHome = homedir(), say = console.log }: MakeOptions = {}): string => {
+export const prepareAccount = (
+  home: string,
+  { userHome = homedir(), say = console.log }: PrepareOptions = {}
+): string => {
   const initScript = (name: string): unknown => {
     const report: unknown = JSON.parse(
       run(
@@ -74,9 +77,9 @@ export const makeAccount = (home: string, { userHome = homedir(), say = console.
   };
   initScript('home-baseline.ts');
   const wiring = initScript('codex-setup.ts');
-  if (valueAt(wiring, 'profileInForce') !== true) {
+  if (valueAt(wiring, 'signInBlocked') !== true) {
     throw new Error(
-      `This home's Codex uses a permission profile of your own, so the rules that keep the sign-in from the agent aren't in force. Remove default_permissions from ${join(home, '.codex', 'config.toml')}, then run this again.`
+      `The rules that keep the sign-in from the agent aren't in force in Codex here. Either ${join(home, '.codex', 'config.toml')} picks a permission profile of your own (remove default_permissions), or this home's Claude settings hold the Read(~/.local/state/agentlayer/…) rules under allow or ask (move them to deny). Then run this again.`
     );
   }
   if (valueAt(wiring, 'hooks', 'changed') === true) {
@@ -85,9 +88,10 @@ export const makeAccount = (home: string, { userHome = homedir(), say = console.
     );
   }
   const account = codexAccountFor(home, userHome);
-  linkOperatorSettings(account, String(valueAt(wiring, 'operatorDir'))).forEach((line) => say(line));
+  if (valueAt(wiring, 'account') !== account) {
+    linkOperatorSettings(account, String(valueAt(wiring, 'operatorDir'))).forEach((line) => say(line));
+  }
   checkSettingsLoad(account);
-  activateCodexAccount(account);
   return account;
 };
 
@@ -114,9 +118,11 @@ export const removeAccount = (home: string, userHome: string = homedir()): strin
 };
 
 const setUp = (home: string): void => {
-  const account = makeAccount(home);
+  const account = prepareAccount(home);
+  const command = setUpAgentCommand(home);
+  activateCodexAccount(account);
   console.log(
-    `Its Codex folder is ${account}.\n${setUpAgentCommand(home)}\nOpen a new terminal, then sign the agent in: cd "${home}" && agent --codex login\nAfter that, start it with: agent --codex`
+    `Its Codex folder is ${account}.\n${command}\nOpen a new terminal, then sign the agent in: cd "${home}" && agent --codex login\nAfter that, start it with: agent --codex`
   );
 };
 

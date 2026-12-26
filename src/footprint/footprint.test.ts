@@ -369,7 +369,7 @@ describe('footprint', () => {
     expect(items.filter(({ id }) => id.includes('unknown.codex'))).toEqual([]);
     const onWindows = gatherFootprint({ dirs: { ...dirs, platform: 'win32' } }).items;
     expect(commands(own, onWindows)).toEqual([
-      `$env:CODEX_HOME = '${own}'; ${logout('auto')} && Remove-Item -Recurse -Force -LiteralPath '${own}'; Remove-Item Env:CODEX_HOME`
+      `& { $before = $env:CODEX_HOME; try { $env:CODEX_HOME = '${own}'; ${logout('auto')} && Remove-Item -Recurse -Force -LiteralPath '${own}' } finally { $env:CODEX_HOME = $before } }`
     ]);
     expect(items.filter(({ id }) => id.startsWith('history:'))).toEqual([]);
   });

@@ -30,11 +30,13 @@
  *
  * Usage: codex-setup.ts --home <dir> [--plugin-root <dir>] [--write] [--claude-user-settings <file>] [--codex-user-config <file>] [--models-cache <file>]
  *   Prints the merged hooks document. With --write it writes the files whose content
- *   differs and prints `{ hooks, mcp, rules, agents, entries, profile, profileInForce, operatorDir, notes, restore }`:
- *   each file as `{ path, changed }`, so the caller knows a hook re-trust is due; `profileInForce` false when the
- *   home's config picks another profile; `restore` when one of the first three changed.
+ *   differs and prints `{ hooks, mcp, rules, agents, entries, profile, signInBlocked, operatorDir, account, notes, restore }`:
+ *   each file as `{ path, changed }`, so the caller knows a hook re-trust is due; `signInBlocked` whether the rules in
+ *   force keep an account's sign-in from the agent; `account` the one in use, its links brought up to date; `restore`
+ *   when one of the first three changed.
  */
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
@@ -49,7 +51,7 @@ import {
   ownsCodexAgentFile
 } from '../../../src/hosts/adapters/codex/host';
 import { backUp, withUndo } from '../../../src/home/backups';
-import { codexAccountOf, linkOperatorSettings } from '../../../src/home/codex-account';
+import { codexAccountOf, linkOperatorSettings, signInFiles } from '../../../src/home/codex-account';
 import { workRootsOf } from '../../../src/home/work-roots';
 import { bunFlags, CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
 import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
@@ -716,8 +718,9 @@ if (!args.includes('--write')) {
     agents,
     entries,
     profile,
-    profileInForce: usesHomeProfile,
+    signInBlocked: usesHomeProfile && signInFiles(homedir()).every((file) => denies.includes(spelled(file))),
     operatorDir: dirname(userConfigPath),
+    account,
     notes: [...notes, ...agentNotes, ...accountNotes, ...checkNotes],
     restore
   };

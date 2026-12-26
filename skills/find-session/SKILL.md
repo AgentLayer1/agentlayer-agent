@@ -116,6 +116,8 @@ in a terminal; from any other host, it continues through its notes instead.
 - **Its session file is found** (`resume` is set): hand back `resume`, as below. When the session
   started in another folder (its first `cwds` entry), prefix `cd <that folder> && `: a Claude Code
   session resumes only from its own folder, and an old home reopens on whatever plugin it had.
+  An `agent --codex resume` line is the exception: prefix `cd <this home> && ` whatever folder the
+  session worked in, since `agent` finds the account by the folder it is typed in.
   When it ran in another host than the one you run in, say so, and offer loading its notes
   here too (next bullet).
 - **No session file** (`resume` is null: its host pruned it, or it ran on another machine), or the

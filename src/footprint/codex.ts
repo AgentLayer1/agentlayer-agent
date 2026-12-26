@@ -243,23 +243,23 @@ const signOutAndDelete = (folder: string, platform: NodeJS.Platform): string => 
   const deleted = deleteCommand(folder, platform);
   const commands = signOutCommands(folder).map((command) => command.join(' '));
   return platform === 'win32'
-    ? `$env:CODEX_HOME = ${place}; ${commands.join(' || ')} && ${deleted}; Remove-Item Env:CODEX_HOME`
+    ? `& { $before = $env:CODEX_HOME; try { $env:CODEX_HOME = ${place}; ${commands.join(' || ')} && ${deleted} } finally { $env:CODEX_HOME = $before } }`
     : `${commands.map((command) => `CODEX_HOME=${place} ${command}`).join(' || ')} && ${deleted}`;
 };
 
 /** Each agent's own Codex account, which stays behind when the agent's folder goes, its sign-in in the system's keychain. */
 const accounts = (machine: Machine): FootprintItem[] =>
-  codexAccounts(join(machine.dirs.state, machine.plugin)).map(({ folder, home, inUse }) => {
+  codexAccounts(machine.dirs.user).map(({ folder, home, inUse }) => {
     const owner = homeNamed(machine, home);
     const agent = owner ? 'this agent' : `${basename(home)}, an agent that is gone`;
     return {
       id: `codex-account:${folder}`,
       ...ownedBy(owner),
       area: AREA,
-      title: inUse ? `The Codex account of ${agent}` : `Codex sessions from an account taken off ${agent}`,
+      title: inUse ? `The Codex account of ${agent}` : `A Codex account not in use, of ${agent}`,
       why: inUse
         ? 'What `agent --codex` starts Codex on: a sign-in, kept in your keychain, and the sessions run on it.'
-        : 'The account is signed out already, and its sessions were kept.',
+        : 'It was signed out and taken off the agent, its sessions kept, or its set-up never finished.',
       path: folder,
       removal: inUse
         ? {

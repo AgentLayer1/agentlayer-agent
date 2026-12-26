@@ -68,7 +68,7 @@ export interface AgentCommand {
 }
 
 /** What an `agent()` holds once it can start each host on an agent's own account. */
-export const AGENT_STARTS = { claude: 'launch.js', codex: '"--codex"' } as const;
+export const AGENT_STARTS = { claude: 'launch.js', codex: '= "--codex" ]' } as const;
 
 /** Whether a shell profile defines an `agent()` that `starts` the host, judged by each file's last one, the one a shell keeps. */
 export const agentCommand = (userDir: string, starts: string = AGENT_STARTS.claude): AgentCommand => {

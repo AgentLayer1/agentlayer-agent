@@ -1,10 +1,9 @@
 # Codex account: run this agent on its own ChatGPT account
 
 Codex has one sign-in per computer, so every agent uses it. An agent can have its own: a Codex folder with its own
-sign-in and sessions, in `~/.local/state/agentlayer/` (`%LOCALAPPDATA%\agentlayer\` on Windows), outside the home so a
-synced one never copies it. The operator starts it with `agent --codex`. Their own Codex settings, profiles, hooks,
-rules, agents, skills and plugins stay in effect there, linked rather than copied, and the home's own
-`.codex/config.toml` still wins over them.
+sign-in and sessions, in `~/.local/state/agentlayer/`, outside the home so a synced one never copies it. The operator
+starts it with `agent --codex`. Their own Codex settings, profiles, hooks, rules, agents, skills and plugins stay in
+effect there, linked rather than copied, and the home's own `.codex/config.toml` still wins over them.
 
 It is typed in the home's top folder. Anywhere else, or in a home without an account of its own, it starts plain
 `codex` on the main account. Whatever follows it goes to Codex (`agent --codex login`, `agent --codex resume <id>`).
@@ -14,11 +13,12 @@ It is typed in the home's top folder. Anywhere else, or in a home without an acc
 - **The operator runs each command in their own terminal**, not this chat: signing in opens a browser, and your shell
   can write neither their shell profile nor the account folder. Hand over every line ready to paste, with this home's
   absolute path and the plugin root filled in.
-- **Never open the account folder's `auth.json`.** Codex keeps the sign-in in the system's keychain and falls back to
-  that file where there is none; the home's settings block it.
+- **Never open the account folder's `auth.json`,** through any tool or command. Codex keeps the sign-in in the system's
+  keychain and falls back to that file where there is none. The home's settings block the file. On native Windows Claude
+  Code has no sandbox, so there they stop its file tools and not a shell command: say so before the first step there.
 - **Any ChatGPT plan works.** The same account may be used for several agents; two accounts need two sign-ins.
-- **On Windows,** say before the first step that the walk has been checked in PowerShell but never yet on a Windows
-  computer, so each step's result counts.
+- **On Windows,** say too that the walk has been checked in PowerShell but never yet on a Windows computer, so each
+  step's result counts.
 
 ## Set up
 
@@ -26,13 +26,14 @@ It is typed in the home's top folder. Anywhere else, or in a home without an acc
 2. **Make the folder and set up `agent`:** hand over one line:
    `bun "<plugin root>/skills/configure-skills/scripts/codex-account.ts" --home="<home>"`. It brings the home's settings
    and Codex wiring up to date, as an upgrade does, and prints what changed and the lines that put the files back. Then
-   it makes and links the account folder, checks that Codex loads the operator's settings from it, and only then puts the
-   account in use, so a run that stops leaves the agent on the account it had. Last, it puts the current `agent` function
-   in the profile their shell reads, with a copy of the profile in this home's `.state/updates/agent-command-<time>/`.
+   it makes and links the account folder, checks that Codex loads the operator's settings from it, and puts the current
+   `agent` function in the profile their shell reads, with a copy of the profile in this home's
+   `.state/updates/agent-command-<time>/`. The account comes into use last, so a run that stops leaves the agent on the
+   account it had.
    It stops with the reason, and what to do, when:
    - Codex can't load the settings: a path in the operator's own Codex settings isn't complete, for them to spell out.
-   - The home's `.codex/config.toml` picks a permission profile of the operator's own, since the rules that keep the
-     sign-in from the agent are in the agent's profile.
+   - The rules that keep the sign-in from the agent aren't in force in Codex: the home's `.codex/config.toml` picks a
+     permission profile of the operator's own, or they moved those rules out of `permissions.deny`.
 
    **On Windows** it says to paste the function by hand: hand over
    `if (!(Test-Path $PROFILE.CurrentUserAllHosts)) { New-Item -ItemType File -Force $PROFILE.CurrentUserAllHosts | Out-Null }; code $PROFILE.CurrentUserAllHosts`,

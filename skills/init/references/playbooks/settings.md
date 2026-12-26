@@ -161,10 +161,7 @@ OS-specific tails:
   "Read(~/AppData/Roaming/**/electrum*/**)",
   "Read(~/AppData/Roaming/Exodus/**)",
   "Read(~/AppData/Roaming/**/exodus*/**)",
-  "Read(~/AppData/Local/**/metamask*/**)",
-  "Read(~/AppData/Local/agentlayer/*.codex/auth.json)",
-  "Read(~/AppData/Local/agentlayer/*.codex/.credentials.json)",
-  "Edit(~/AppData/Local/agentlayer/*.codex/**)"
+  "Read(~/AppData/Local/**/metamask*/**)"
 ]
 ```
 

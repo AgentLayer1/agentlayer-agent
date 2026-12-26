@@ -3,7 +3,7 @@
 function agent {
   if ($args[0] -eq "--codex") {
     $rest = @($args | Select-Object -Skip 1)
-    $record = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'agentlayer/*.codex/agent-home') -ErrorAction SilentlyContinue |
+    $record = Get-ChildItem -Path (Join-Path $HOME '.local/state/agentlayer/*.codex/agent-home') -ErrorAction SilentlyContinue |
       Where-Object { (Get-Content -LiteralPath $_.FullName -Encoding utf8 -TotalCount 1) -eq $PWD.ProviderPath } |
       Select-Object -First 1
     if (-not $record) { codex @rest; return }
