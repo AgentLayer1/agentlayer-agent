@@ -254,7 +254,10 @@ export const runSessionCapture = async (flag: Flag): Promise<number> => {
     throw new Error(`Unknown --format: ${format} (supported: ${HOST_NAMES.join(', ')})`);
   }
   const { captureSession, drainOpenConversations } = await import('@/knowledge/session-capture');
-  const result = await captureSession({ ...session, mode, format });
+  const result = await captureSession({ ...session, mode, format }).catch((err: unknown) => {
+    log.error('conversation not saved', err);
+    throw err;
+  });
   if (mode === 'session-end') {
     await drainOpenConversations().catch((err: unknown) => log.error('open conversations not drained', err));
   }

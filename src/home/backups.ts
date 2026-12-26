@@ -1,5 +1,6 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { copyFileSync, mkdirSync, mkdtempSync } from '@/shared/home-files';
 import { dataDirOf } from '@/shared/naming';
 import { shellQuoted } from '@/shared/shell-quote';
 

@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { callSignal } from '@/shared/call-signal';
 import { log as baseLog } from '@/shared/log';
+import { readable } from '@/shared/readable';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
 import { z } from 'zod';
@@ -111,6 +112,7 @@ export const tools: ToolDef[] = [
       if (missing.length > 0) {
         throw new Error(`These assets aren't files on this computer: ${missing.join(', ')}`);
       }
+      spec.assets.forEach(readable);
       const outcome = await engineById(id).create(path, spec, callSignal());
       log.info(`${id} project at ${path}`);
       return { dir: path, engine: id, ...outcome };

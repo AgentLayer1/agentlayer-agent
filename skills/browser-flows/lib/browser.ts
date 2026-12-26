@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { BROWSER } from '../../../src/config';
 import { withBrowserLaunch } from '../../../src/browser/deps';
+import { mkdirSync } from '../../../src/shared/home-files';
 
 /**
  * Portable browser harness for the browser-flows skill — no flow-specific coupling. Drives a
@@ -31,7 +31,7 @@ export interface Session {
 }
 
 if (!process.env.AGENT_HOME) {
-  throw new Error('AGENT_HOME is not set — run this through the agent (the browser_flows tool sets it).');
+  throw new Error('AGENT_HOME is not set — run this through the agent (its flow tools set it).');
 }
 const PROFILE_ROOT = BROWSER.STATE_DIR;
 const CAPTURES_ROOT = join(BROWSER.CAPTURES_DIR, 'browser');
@@ -39,9 +39,7 @@ const CAPTURES_ROOT = join(BROWSER.CAPTURES_DIR, 'browser');
 export const log = (message: string): void => console.log(`▸ ${message}`);
 
 const ensureDir = (path: string): string => {
-  if (!existsSync(path)) {
-    mkdirSync(path, { recursive: true });
-  }
+  mkdirSync(path, { recursive: true });
   return path;
 };
 

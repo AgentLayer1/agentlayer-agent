@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { AGENT_SLUG, CONTEXT, FILES, FOLDERS, PLUGIN_VERSION, staticContextFiles } from '@/config';
@@ -191,6 +191,38 @@ describe('sessionStart', () => {
     expect(first.additionalContext).toContain('<!-- file: USER.md -->');
     expect(first.additionalContext).toContain('<!-- session context (dynamic lane) -->');
     expect(first.additionalContext).not.toContain('AGENTS.md —'); // the manual is Codex-native, never re-sent
+  });
+
+  test('codex protocol: a file the home denies reading is left out, even where the stack links to it', async () => {
+    const result = await withHome(
+      (home) => {
+        markedHome(home, {
+          'AGENTS.md': '# AGENTS.md\n',
+          'SOUL.md': '# Soul\n',
+          '.claude/settings.json': JSON.stringify({ permissions: { deny: ['Read(**/*.pem)'] } }),
+          'server.pem': 'the key'
+        });
+        symlinkSync('server.pem', resolve(home, 'USER.md'));
+      },
+      () => sessionStart({ host: codexHost })
+    );
+    expect(result.additionalContext).not.toContain('the key');
+    expect(result.additionalContext).toContain('USER.md unreadable');
+  });
+
+  test('a folder of the home that leads out of it is said every session, since nothing is saved there', async () => {
+    const outside = mkdtempSync(resolve(tmpdir(), 'session-start-outside-'));
+    const result = await withHome(
+      (home) => {
+        markedHome(home, { 'AGENTS.md': '# AGENTS.md\n' });
+        symlinkSync(outside, resolve(home, 'reports'));
+      },
+      () => sessionStart()
+    );
+    rmSync(outside, { recursive: true, force: true });
+    expect(result.hasIssues).toBe(true);
+    expect(result.additionalContext).toContain('A folder of this home leads out of it');
+    expect(result.additionalContext).toContain('reports');
   });
 
   test('antigravity protocol: only the part of the manual past its own 24 KB read is sent', async () => {

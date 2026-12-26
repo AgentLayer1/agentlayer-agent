@@ -1,6 +1,7 @@
 import { FOLDERS } from '@/config';
+import { mkdirSync, renameSync, writeFileSync } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /**

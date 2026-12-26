@@ -10,9 +10,10 @@
  *
  * Usage: automode-block.ts --home <dir> [--check] [--out <file>] [--settings <file>]
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
+import { mkdirSync, writeFileSync } from '../../../src/shared/home-files';
 import { pluginName } from '../../../src/shared/naming';
 import { expandTilde } from '../../../src/shared/paths';
 import { fencedJsonAfter } from './fenced-json';

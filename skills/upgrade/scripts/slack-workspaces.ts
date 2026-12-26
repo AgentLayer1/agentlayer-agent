@@ -9,6 +9,7 @@
  * midway redoes the same work. No network, and an error stays in the report instead of failing the upgrade.
  */
 import { FOLDERS } from '../../../src/config';
+import { rmSync } from '../../../src/shared/home-files';
 import { teamOf, withTeam } from '../../../src/slack/channel-map';
 import { defaultClientId, slackSecretsDir } from '../../../src/slack/config';
 import { authCommand } from '../../../src/slack/oauth';
@@ -17,7 +18,7 @@ import { isRecord } from '../../../src/shared/json-block';
 import { readTextIfExists } from '../../../src/shared/text';
 import { readJsonData } from '../../../src/shared/update-json';
 import { writeFileAtomic } from '../../../src/shared/utils';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export interface SlackMigration {

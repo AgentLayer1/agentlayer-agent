@@ -17,8 +17,10 @@
 import { BROWSER } from '@/config';
 import { insideCaptures, label, resolveMediaPath, stampedPath } from '@/media/files';
 import { runTool } from '@/media/run';
+import { mkdirSync, rmSync } from '@/shared/home-files';
 import { runGroup } from '@/shared/process-group';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { readable } from '@/shared/readable';
+import { existsSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const DURATION_RE = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/;
@@ -189,7 +191,7 @@ async function samplePasses(
 
 /** Extract analysable still frames from a local video. Throws on missing ffmpeg or file. */
 export async function extractFrames(options: ExtractFramesOptions): Promise<FrameExtraction> {
-  const videoPath = resolveMediaPath(options.video);
+  const videoPath = readable(resolveMediaPath(options.video));
   if (!existsSync(videoPath)) {
     throw new Error(`Video not found: ${videoPath}`);
   }

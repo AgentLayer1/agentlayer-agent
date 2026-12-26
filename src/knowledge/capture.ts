@@ -25,11 +25,13 @@ import {
 import { hashBuffer, redactSecrets, splitFrontmatter } from '@/knowledge/utils';
 import { isYouTubeLink } from '@/media/youtube';
 import { nowISO, nowTimeCompact, todayDate } from '@/shared/date';
+import { appendFile, copyFile, mkdir, rename, writeFile } from '@/shared/home-files';
 import { htmlToMarkdown, renderExtracted } from '@/shared/html-to-markdown';
+import { readable } from '@/shared/readable';
 import { serialQueue } from '@/shared/serial';
 import { slugify } from '@/shared/text';
 import { existsSync, statSync } from 'node:fs';
-import { appendFile, copyFile, mkdir, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { fetchSignal } from '@/shared/call-signal';
 import { yamlScalar } from '@/shared/yaml';
@@ -106,7 +108,7 @@ async function resolveContent(opts: CaptureOpts): Promise<{ content: string; sou
     return fetchUrl(opts.url);
   }
   if (opts.file) {
-    const abs = resolve(opts.file);
+    const abs = readable(resolve(opts.file));
     if (!existsSync(abs)) throw new Error(`File not found: ${opts.file}`);
     const stat = statSync(abs);
     if (stat.size > KNOWLEDGE.MAX_TEXT_FILE_BYTES) {
@@ -272,7 +274,7 @@ async function captureToFinance(opts: CaptureOpts): Promise<CaptureResult> {
   if (!opts.file) {
     throw new Error('kind "finance" takes a file: the statement or export to import');
   }
-  const source = resolve(opts.file);
+  const source = readable(resolve(opts.file));
   if (!existsSync(source)) {
     throw new Error(`File not found: ${opts.file}`);
   }

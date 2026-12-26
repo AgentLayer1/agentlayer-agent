@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import type { DownloadedFile } from './contract';
 import { fetchSignal } from '@/shared/call-signal';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { pluginName } from '@/shared/naming';
 import { listDirs } from '@/shared/text';
 

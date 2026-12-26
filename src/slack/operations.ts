@@ -7,7 +7,7 @@
  * the two surfaces can never drift — and the MCP tools run inside the unsandboxed server process, so they read the
  * deny-gated sign-ins that a sandboxed shell running the CLI's `slack` commands cannot.
  */
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from '@/shared/home-files';
 import { join } from 'node:path';
 import * as slack from './client';
 import { formatMessage, renderJson, renderMessagesMarkdown, type Format, type MessageContext } from './format';

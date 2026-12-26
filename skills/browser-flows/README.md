@@ -4,7 +4,7 @@ Drive a real website in a **visible browser** to run repeatable, end-to-end flow
 
 ## What it is
 
-A Claude Code skill that exposes one MCP tool, **`browser_flows`**, which runs a *flow* — a small TypeScript program that drives Playwright. Flows live one-folder-each under `flows/`. The skill is manual-invoke only (`/agentlayer:browser-flows`); the agent calls the tool with a flow name + params.
+A Claude Code skill that exposes two MCP tools, **`browser_flows`** and **`browser_home_flow`** (for a flow kept in your agent's own folder, which always asks first). Each runs a *flow* — a small TypeScript program that drives Playwright. Flows live one-folder-each under `flows/`. The skill is manual-invoke only (`/agentlayer:browser-flows`); the agent calls the tool with a flow name + params.
 
 The reference flow is **`hacker-news`** — scrape the HN front page into a digest. Copy it to build your own.
 
@@ -62,7 +62,7 @@ Copy **`flows/hacker-news/`** as the reference — it shows the full shape (entr
 
 ### HOME-local, team plugin and built-in flows
 
-Flows resolve from three roots, HOME first, then a team's plugin, then built-in; an earlier one shadows a later flow of the same name:
+`browser_flows` runs a team plugin's flows, then the built-in ones; a flow in the home's own folder runs through `browser_home_flow`, which asks every time, since the agent can write there:
 
 - **Built-in** — `flows/<name>/` in this repo, shipped with the plugin (generic, no client specifics). Imports the harness relatively: `import { runFlow } from '../../lib/flow'`.
 - **HOME-local** — `<HOME>/extensions/flows/<name>/`, private to the operator and never shipped with the plugin (a reviewed seed bundle may carry one, never its `.env`). The place for flows that drive a **specific or client app**. Imports the harness as a bare specifier: `import { runFlow } from 'lib/flow'` (the dispatcher adds `skills/browser-flows` to `NODE_PATH`).

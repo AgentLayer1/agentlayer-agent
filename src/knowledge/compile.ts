@@ -15,11 +15,13 @@ import { hashBuffer, listInboxFiles, listRawFiles, loadScriptTemplate, renderTem
 import type { CompileState, IngestedEntry, PartialEntry } from '@/knowledge/types';
 import { agentDisplayName, agentFormerNames } from '@/shared/agent-name';
 import { nowISO } from '@/shared/date';
+import { mkdir, mkdirSync, rename, renameSync, rm, rmSync, writable } from '@/shared/home-files';
+import { readable } from '@/shared/readable';
 import { touchSyncLock } from '@/shared/sync-lock';
 import { readTextAsync } from '@/shared/text';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
 
 /**
@@ -132,9 +134,12 @@ const unusedDir = (base: string, attempt = 1): string => {
 };
 
 const expandInboxZip = (zip: string): void => {
-  const dest = unusedDir(resolve(dirname(zip), basename(zip, extname(zip))));
+  const dest = writable(unusedDir(resolve(dirname(zip), basename(zip, extname(zip)))));
+  const archived = resolve(FOLDERS.INBOX_ARCHIVE, inboxRelative(zip));
+  mkdirSync(dirname(archived), { recursive: true });
   try {
     execFileSync('unzip', ['-q', zip, '-d', dest, '-x', '__MACOSX/*'], { stdio: 'ignore' });
+    renameSync(zip, archived);
   } catch (cause) {
     rmSync(dest, { recursive: true, force: true });
     throw new Error(
@@ -142,9 +147,6 @@ const expandInboxZip = (zip: string): void => {
       { cause }
     );
   }
-  const archived = resolve(FOLDERS.INBOX_ARCHIVE, inboxRelative(zip));
-  mkdirSync(dirname(archived), { recursive: true });
-  renameSync(zip, archived);
 };
 
 const expandInboxZips = (): void =>
@@ -182,7 +184,7 @@ function buildSessionPrompt(fileName: string, chunkContent: string): string {
 }
 
 async function buildFeedbackPrompt(): Promise<string> {
-  const feedback = await readTextAsync(FILES.FEEDBACK);
+  const feedback = await readTextAsync(readable(FILES.FEEDBACK));
   return renderTemplate(FEEDBACK_TEMPLATE, {
     ...agentVars(),
     memoryIndexPath: FILES.MEMORY,
@@ -200,7 +202,7 @@ const inlineText = async (inboxPath: string): Promise<string | null> => {
   ) {
     return null;
   }
-  const buf = await readFile(inboxPath);
+  const buf = await readFile(readable(inboxPath));
   return buf.includes(0) ? null : buf.toString('utf-8');
 };
 
@@ -236,7 +238,7 @@ export async function pickNext(): Promise<CompileWorkItem | null> {
   if (sessionsPending.length > 0) {
     const logPath = sessionsPending[0];
     const fileName = basename(logPath);
-    const buf = await readFile(logPath);
+    const buf = await readFile(readable(logPath));
 
     // Resolve the slice [sliceStart, sliceEnd). A pinned partial wins — so an
     // append mid-compile can't shift chunk boundaries — unless its region no

@@ -1,6 +1,7 @@
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { FOLDERS } from '@/config';
+import { rmSync } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
 import { writeJsonAtomic } from '@/shared/utils';
 

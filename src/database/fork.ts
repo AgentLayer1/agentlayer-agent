@@ -19,8 +19,9 @@
  * file.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { rmSync, writeFileSync } from '@/shared/home-files';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { dbConnections, secret } from '@/shared/env';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
@@ -162,7 +163,7 @@ const clearEnvOverride = (dir: string, envVar: string): string | null => {
   }
   const next = removeEnvLine(readFileSync(path, 'utf8'), envVar);
   if (next === null) {
-    unlinkSync(path);
+    rmSync(path);
   } else {
     writeFileSync(path, next);
   }

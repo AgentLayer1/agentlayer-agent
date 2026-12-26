@@ -2,13 +2,14 @@
  * Films `film.html` frame by frame at exact clock times, so a long film never drifts the way a live screen recording does.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Page } from 'playwright';
-import { acquireContext, chromiumInstalled, getChromium } from '@/browser/deps';
+import { acquireContext, chromiumInstalled, getChromium, holdFilesToReadRules } from '@/browser/deps';
 import { durationOf, FFMPEG_MISSING } from '@/media/frames';
 import { runProgram } from '@/media/run';
+import { mkdirSync, rmSync, writable, writeFileSync } from '@/shared/home-files';
 import { escapeHtml } from '@/shared/html';
 import { FRAMES, VideoKind, VideoStep, type Outcome, type StepInput, type VideoBrand, type VideoEngine, type VideoSpec } from './contract';
 import { copyAssets, filesSince } from './files';
@@ -111,6 +112,7 @@ const withFilm = async <T>(dir: string, use: (page: Page, seconds: number) => Pr
   const { width, height, seconds } = filmClock(readFileSync(join(dir, FILM_FILE), 'utf-8'));
   const { context, close } = await acquireContext(await getChromium(), { viewport: { width, height }, deviceScaleFactor: 1 });
   try {
+    await holdFilesToReadRules(context);
     const page = await context.newPage();
     await page.goto(pathToFileURL(join(dir, FILM_FILE)).href, { waitUntil: 'load' });
     await page.evaluate('document.fonts.ready');
@@ -146,7 +148,7 @@ const frames = async (dir: string, times: readonly string[]): Promise<Outcome> =
 const render = async (dir: string, draft: boolean, signal?: AbortSignal): Promise<Outcome> => {
   const framesDir = join(dir, 'build', 'frames');
   const fps = draft ? DRAFT_FPS : FPS;
-  const out = join(dir, 'out', draft ? 'draft.mp4' : 'video.mp4');
+  const out = writable(join(dir, 'out', draft ? 'draft.mp4' : 'video.mp4'));
   rmSync(framesDir, { recursive: true, force: true });
   mkdirSync(framesDir, { recursive: true });
   mkdirSync(join(dir, 'out'), { recursive: true });

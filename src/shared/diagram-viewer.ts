@@ -7,8 +7,9 @@
  *   bun src/shared/diagram-viewer.ts sync   rewrite the block in every template that draws diagrams
  */
 
+import { writeFileSync } from '@/shared/home-files';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const START = '<!-- diagram-viewer:start -->';

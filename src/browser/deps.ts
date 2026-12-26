@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import type { BrowserContext, BrowserContextOptions, BrowserType } from 'playwright';
 import { log } from '@/shared/log';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
+import { readable } from '@/shared/readable';
+import { fileURLToPath } from 'node:url';
 
 export interface AcquiredContext {
   context: BrowserContext;
@@ -90,6 +92,24 @@ export async function withBrowserLaunch<T>(launchFn: (timeout: number) => Promis
     throw err;
   }
 }
+
+const isReadable = (url: string): boolean => {
+  try {
+    return Boolean(readable(fileURLToPath(url)));
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Holds every file a page on disk loads to the home's Read rules, not only the page asked for. For those pages alone:
+ * with any route in place Playwright answers a web page's CORS preflights itself, which would hide a real failure.
+ */
+export const holdFilesToReadRules = (context: BrowserContext): Promise<unknown> =>
+  context.route(
+    (url) => url.protocol === 'file:',
+    (route) => (isReadable(route.request().url()) ? route.continue() : route.abort())
+  );
 
 export const acquireContext = async (
   chromium: BrowserType,

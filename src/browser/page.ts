@@ -1,17 +1,18 @@
 import { BROWSER } from '@/config';
 import { stampedPath } from '@/media/files';
-import { acquireContext, getChromium } from '@/browser/deps';
+import { acquireContext, getChromium, holdFilesToReadRules } from '@/browser/deps';
 import { fetchSignal } from '@/shared/call-signal';
+import { mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFile, writeFileSync } from '@/shared/home-files';
 import { htmlToMarkdown, renderExtracted } from '@/shared/html-to-markdown';
 import { log } from '@/shared/log';
 import { pdfText } from '@/shared/pdf-text';
+import { readable } from '@/shared/readable';
 import { clip } from '@/shared/text';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
 import { marked } from 'marked';
 import { lookup } from 'node:dns/promises';
-import { mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -192,9 +193,9 @@ interface NormalizedInput {
 function normalizeInput(input: string): NormalizedInput {
   if (WEB_URL.test(input)) return { url: input, isFile: false, filePath: null };
   if (input.startsWith('file://')) {
-    return { url: input, isFile: true, filePath: fileURLToPath(input) };
+    return { url: input, isFile: true, filePath: readable(fileURLToPath(input)) };
   }
-  const filePath = isAbsolute(input) ? input : resolve(process.cwd(), input);
+  const filePath = readable(isAbsolute(input) ? input : resolve(process.cwd(), input));
   return { url: pathToFileURL(filePath).href, isFile: true, filePath };
 }
 
@@ -273,6 +274,9 @@ async function renderMarkdownFile(filePath: string): Promise<RenderedMarkdown> {
 const MARKDOWN_EXT = /\.(md|markdown|mdown|mkdn)$/i;
 
 async function loadInto(page: Page, target: NormalizedInput): Promise<void> {
+  if (target.isFile) {
+    await holdFilesToReadRules(page.context());
+  }
   if (target.isFile && target.filePath && MARKDOWN_EXT.test(target.filePath)) {
     const { html, hasMermaid } = await renderMarkdownFile(target.filePath);
     await page.setContent(html, { waitUntil: 'load' });
@@ -452,7 +456,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'browser_record',
     description:
-      'Drive a headless browser through steps (navigate, scroll, wait, click, hover, type, press, screenshot) and return a video, plus a PNG per screenshot step. Use it to click through a page and look at the result. A fresh browser with no logins: a flow that needs your session is browser_flows. Requires the Browser pack installed.',
+      'Drive a headless browser through steps (navigate, scroll, wait, click, hover, type, press, screenshot) and return a video, plus a PNG per screenshot step. Use it to click through a page and look at the result. A fresh browser with no logins: a flow that needs your session is browser_flows, or browser_home_flow for one the home keeps. Requires the Browser pack installed.',
     inputSchema: {
       input: z.string().describe('Starting URL, file:// URL, or absolute/relative path'),
       steps: z.array(StepSchema),

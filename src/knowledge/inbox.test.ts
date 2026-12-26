@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { AGENT_SLUG } from '@/config';
@@ -85,6 +85,24 @@ describe('inbox zips and binary files', () => {
 
     await markComplete(item?.itemId ?? '');
     expect(existsSync(join(INBOX, 'bundle'))).toBe(false);
+  });
+
+  test.skipIf(!Bun.which('zip'))('a zip that can’t be archived is not unpacked either', async () => {
+    const staging = mkdtempSync(resolve(tmpdir(), `${AGENT_SLUG}-zip-`));
+    writeFileSync(join(staging, 'two.md'), '# Two\n');
+    execFileSync('zip', ['-q', join(INBOX, 'held.zip'), 'two.md'], { cwd: staging });
+    mkdirSync(ARCHIVE, { recursive: true });
+    renameSync(ARCHIVE, `${ARCHIVE}-kept`);
+    symlinkSync(staging, ARCHIVE);
+    try {
+      await expect(pickNext()).rejects.toThrow('leads to');
+      expect(readdirSync(INBOX).filter((name) => name.startsWith('held'))).toEqual(['held.zip']);
+    } finally {
+      rmSync(ARCHIVE);
+      renameSync(`${ARCHIVE}-kept`, ARCHIVE);
+      rmSync(join(INBOX, 'held.zip'));
+      rmSync(staging, { recursive: true, force: true });
+    }
   });
 
   test('a file that is not a zip fails loudly and stays put', async () => {

@@ -1,8 +1,9 @@
 import { FOLDERS } from '@/config';
 import { scanSessions, type SessionStores } from '@/hosts/sessions';
 import { redactSecrets } from '@/knowledge/utils';
+import { mkdirSync, writeFileSync } from '@/shared/home-files';
 import { slugify } from '@/shared/text';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import {

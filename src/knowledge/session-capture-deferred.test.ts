@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
@@ -153,4 +153,27 @@ describe('deferred capture', () => {
     },
     15_000
   );
+
+  test('a queued capture whose save is refused stays queued, and one that can never succeed is dropped', async () => {
+    const kept = resolve(HOME, 'sessions-kept');
+    const outside = mkdtempSync(resolve(tmpdir(), 'capture-outside-'));
+    const queued = { transcriptPath: transcript('sixth', 2), cwd: HOME, sessionId: 'sixth-session', mode: 'session-end' };
+    writeFileSync(PENDING, ['not json', JSON.stringify({ ...queued, sessionId: 'folder-session', transcriptPath: HOME }), JSON.stringify(queued)].map((line) => `${line}\n`).join(''), 'utf-8');
+    renameSync(SESSIONS, kept);
+    symlinkSync(outside, SESSIONS);
+    try {
+      await drainDeferredCaptures();
+      expect(readdirSync(outside)).toEqual([]);
+      const [left = ''] = readdirSync(CAPTURE).filter((name) => name.startsWith('capture-pending'));
+      expect(readFileSync(resolve(CAPTURE, left), 'utf-8')).toBe(`${JSON.stringify(queued)}\n`);
+    } finally {
+      rmSync(SESSIONS);
+      renameSync(kept, SESSIONS);
+      rmSync(outside, { recursive: true, force: true });
+    }
+    expect(dayFile()).not.toContain('[sixth-session]');
+    await drainDeferredCaptures();
+    expect(dayFile()).toContain('[sixth-session]');
+    expect(readdirSync(CAPTURE).filter((name) => name.startsWith('capture-pending'))).toEqual([]);
+  });
 });

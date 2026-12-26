@@ -26,12 +26,13 @@ import {
 } from '@/home/git-dir-record';
 import { reconcileHomeGitignore } from '@/home/gitignore';
 import { localStateRoot, pathName } from '@/home/local-state';
+import { mkdirSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { log as baseLog } from '@/shared/log';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { canonicalPath } from '@/shared/paths';
 import { writeFileAtomic } from '@/shared/utils';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 

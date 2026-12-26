@@ -16,12 +16,12 @@
  */
 import { FILES, FOLDERS, PLUGIN_NAME } from '@/config';
 import { nowISO, nowTimeCompact, todayDate } from '@/shared/date';
+import { mkdir } from '@/shared/home-files';
 import { readTextAsync } from '@/shared/text';
 import { yamlScalar } from '@/shared/yaml';
 import { serialQueue } from '@/shared/serial';
 import { writeFileAtomic } from '@/shared/utils';
 import { existsSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
 import { relative, resolve } from 'node:path';
 
 export type ReportStatus = 'clean' | 'findings' | 'critical' | 'draft';

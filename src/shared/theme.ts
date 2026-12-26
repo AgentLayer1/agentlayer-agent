@@ -5,8 +5,9 @@
  *   bun src/shared/theme.ts sync   rewrite the block in every themed template
  */
 
+import { writeFileSync } from '@/shared/home-files';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const START = '<!-- theme:start -->';

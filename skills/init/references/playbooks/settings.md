@@ -180,6 +180,7 @@ Baseline `permissions.ask`:
   "Bash(gh pr create *)",
   "Bash(gh pr merge *)",
   "Bash(gh release create *)",
+  "mcp__plugin_agentlayer_agent__browser_home_flow",
   "mcp__plugin_agentlayer_agent__curl_run",
   "mcp__plugin_agentlayer_agent__github_pr_create",
   "mcp__plugin_agentlayer_agent__github_pr_update_branch",
@@ -198,6 +199,7 @@ The list is deliberately short. Every entry is an action that publishes somethin
 `curl_run` is the one sanctioned execution path in the `api-collections` skill and is deliberately never granted into `permissions.allow` by any pack walk, precisely so it always prompts. The `ask` entry is what keeps that promise once auto mode is deciding — without it, the classifier can approve an outbound request on its own.
 
 `github_pr_create` and `github_pr_update_branch` follow the same rule: no pack walk grants them, so opening a pull request or merging its base into the operator's own branch always waits for the operator. It also takes over from `Bash(gh pr create *)`, which never fires in a home with the GitHub pack, since the pack denies `gh` in the shell; the Bash entry stays for homes without the pack.
+`browser_home_flow` publishes nothing; it runs a script from the home's `extensions/flows/`, which the agent can write, outside the sandbox, so the operator approves each run. Flows that come with a plugin run through `browser_flows` and never ask.
 `media_fetch` publishes nothing; it sends a downloader to a link the model chose, outside the sandbox, so the operator sees each link before it goes, though only YouTube's extractors run.
 `install_dependencies` publishes nothing either; it runs a checkout's install scripts, which may be a teammate's, with the network on, so the operator sees each install a session starts, though a sandbox keeps them to the checkout on macOS. `setup_worktree`'s bootstrap installs a new worktree the same sandboxed way without a prompt.
 `responsibility_commands` publishes nothing either; it sets the shell commands one responsibility runs on its own, so the operator approves each list as it's given.

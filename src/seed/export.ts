@@ -10,6 +10,8 @@
 import { FILES, FOLDERS, KNOWLEDGE } from '@/config';
 import { agentNameIn, NAME_RE, renameAgent, withoutFormerNames } from '@/shared/agent-name';
 import { env } from '@/shared/env';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from '@/shared/home-files';
+import { readable } from '@/shared/readable';
 import { readText, slugify } from '@/shared/text';
 import {
   CREDENTIAL_KEY_RE,
@@ -23,17 +25,7 @@ import {
 } from '@/seed/format';
 import { withoutPins } from '@/status/surfaces';
 import { execFileSync } from 'node:child_process';
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync
-} from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 
@@ -148,6 +140,7 @@ export const exportSeed = (options: SeedExportOptions): SeedExportResult => {
     const files: SeedFileEntry[] = [];
     const renamed: string[] = [];
     for (const path of paths) {
+      readable(resolve(home, path));
       const destination = join(staging, 'files', path);
       mkdirSync(dirname(destination), { recursive: true });
       if (IDENTITY_FILES.has(path)) {

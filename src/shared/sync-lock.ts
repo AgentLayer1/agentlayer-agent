@@ -1,8 +1,9 @@
 import { FILES } from '@/config';
 import { nowISO } from '@/shared/date';
+import { mkdirSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, utimesSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 /**

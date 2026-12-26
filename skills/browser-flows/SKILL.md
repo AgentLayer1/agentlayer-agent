@@ -24,7 +24,7 @@ Drive real browser flows as the operator, for automation and exploratory work. E
 
 ## Running a flow
 
-Call the **`browser_flows`** MCP tool. It runs inside the MCP server process, so the headed browser launches *outside* the Bash sandbox (a `bun run` from a Bash call is blocked by the macOS seatbelt; the MCP server is not). Map the instruction to a flow + params:
+Call the **`browser_flows`** MCP tool for a flow that comes with a plugin, or **`browser_home_flow`** for one in the home's own `extensions/flows/`, which asks the operator every time: say what the flow does before calling it. Both run inside the MCP server process, so the headed browser launches *outside* the Bash sandbox (a `bun run` from a Bash call is blocked by the macOS seatbelt; the MCP server is not). Map the instruction to a flow + params:
 
 ```
 browser_flows  flow=hacker-news  params={ count: 10 }
@@ -57,8 +57,8 @@ A flow resolves each field `params.x ?? process.env.SECRET ?? config.x ?? defaul
 
 **`.env`** is the thin secret overlay for the day a value must NOT be readable or committed (a real card against staging, a live password). The dispatcher loads it and injects it into **that flow's child alone** (scoped — one flow's secrets never reach another); the flow reads it from `process.env`. Values never pass through a param, never enter the conversation, and are unreadable by the agent's own Read/Bash. The run result lists the loaded key **names** only.
 
-- `.env` is always in **HOME**, never the plugin repo — beside a HOME flow's `index.ts`, or a same-named folder holding just `.env` for a built-in flow. The loader **refuses** anything under `.state/secrets/`, so a flow can't reach the agent's own operational keys (genuinely-shared secrets go in `.state/secrets/.env`, inherited by all flows and overridden by a flow's own `.env`).
-- Ship a committed `.env.example` (the one `.env*` git tracks) listing the secret keys a flow expects; the real `.env` stays local.
+- `.env` is always in **HOME**, never the plugin repo — beside a HOME flow's `index.ts`, or a same-named folder holding just `.env` for a built-in flow. The loader **refuses** anything under `.state/secrets/`, so a flow can't reach the agent's own operational keys (genuinely-shared secrets go in `.state/secrets/.env`, inherited by all flows and overridden by a flow's own `.env`). A plugin's flow gets only the keys its own `.env.example` names; the result lists any other as ignored.
+- Ship a committed `.env.example` (the one `.env*` git tracks) beside `index.ts`, listing the secret keys the flow expects; the real `.env` stays local. A team or built-in flow without one gets no secrets, since the agent can write the home's `.env`.
 - A flow author's one rule: read secrets from `process.env`, and **never `log()` a secret value** — flow stdout is captured into the result.
 
 ## Layout — portable core vs per-agent
@@ -76,11 +76,11 @@ The dispatcher lists any `flows/<dir>/index.ts`. Compose a flow from small block
 
 ## Where flows live — HOME-local, team plugin, built-in
 
-Flows resolve from three roots, in this order; an earlier one **shadows** a later flow of the same name:
+The agent can write the home's flows, and a flow runs outside the sandbox, so those have a tool of their own that asks. `browser_flows` looks in a team plugin first, then the built-in ones, and refuses a name the home also has:
 
 | Root | Path | For |
 |---|---|---|
-| HOME-local | `<HOME>/extensions/flows/<name>/` | private, per-operator flows — anything that drives a **specific or client app**; never shipped (a seed bundle may carry one, never its `.env`) |
+| HOME-local, `browser_home_flow` | `<HOME>/extensions/flows/<name>/` | private, per-operator flows — anything that drives a **specific or client app**; never shipped (a seed bundle may carry one, never its `.env`) |
 | Team plugin | `<plugin>/extensions/flows/<name>/` of each other plugin enabled for this home | a team's shared flows, which update with its plugin; found through Claude Code's, Codex's and Antigravity's plugin lists on each call |
 | Built-in | `skills/browser-flows/flows/<name>/` (this repo) | shipped, generic flows (e.g. `hacker-news`) |
 

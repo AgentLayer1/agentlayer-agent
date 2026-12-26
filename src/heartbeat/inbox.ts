@@ -1,8 +1,9 @@
 import { FOLDERS } from '@/config';
 import { KIND_PATTERN, NAME_PATTERN } from '@/responsibilities/schema';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const EVENT_MAX_BYTES = 64 * 1024;

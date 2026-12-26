@@ -2,9 +2,10 @@
  * The home's `.gitignore`, reconciled against the plugin template: every template rule the home
  * lacks is appended under `# agentlayer`, and the operator's own lines are never removed or
  * reordered. Shared by init, upgrade (via `skills/init/scripts/home-baseline.ts`) and home history.
- * A leaf on purpose (node builtins only), so skill scripts can import it.
+ * Close to a leaf on purpose (never the config or the secrets), so skill scripts can import it.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from '@/shared/home-files';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pluginName } from '../shared/naming';
 

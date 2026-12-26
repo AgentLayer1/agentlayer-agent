@@ -10,7 +10,8 @@
  * Run by the upgrade skill via `run_upgrade`. Idempotent: a home without `scripts/browser/` is left as it is.
  * Contract: prints a single-line JSON report as its LAST stdout line; exits non-zero on failure.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, renameSync, rmSync } from '../../../src/shared/home-files';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 
 const VERSION = '1.3.0';
