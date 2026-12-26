@@ -16,7 +16,7 @@ import {
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { dockConfigPath, sidebarControls } from '../../../../mods/workstations/adapters/cmux/read';
 import { pageAddress } from '../../../../mods/workstations/page';
-import { GHOSTTY_MARKER, HOST_ACTIONS } from './settings';
+import { GHOSTTY_MARKER, HOST_ACTIONS, OWN_ACCOUNT_COMMANDS } from './settings';
 
 const filesIn = (dir: string): string[] => {
   try {
@@ -94,9 +94,9 @@ const cmuxSettings = (machine: Machine): FootprintItem[] => {
   const template = readJson(join(dirs.plugin, 'install', 'templates', 'cmux.json'));
   const yours = readJson(path);
   const templateActions = isRecord(template.actions) ? template.actions : {};
-  // The Claude Code button runs the agent launcher on a machine that has one.
+  const ownAccount: Readonly<Record<string, string>> = OWN_ACCOUNT_COMMANDS;
   const variants = (name: string, action: unknown): unknown[] =>
-    name === 'claude' && isRecord(action) ? [action, { ...action, command: 'agent' }] : [action];
+    name in ownAccount && isRecord(action) ? [action, { ...action, command: ownAccount[name] }] : [action];
   const actions = Object.entries({ ...templateActions, ...HOST_ACTIONS })
     .filter(([name, action]) =>
       variants(name, action).some((variant) => Bun.deepEquals(valueAt(yours, 'actions', name), variant))

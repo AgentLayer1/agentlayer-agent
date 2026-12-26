@@ -4,6 +4,7 @@
  */
 import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { codexAccounts, signOutCommands } from '@/home/codex-account';
 import { CODEX_HOOK_COMMAND } from '@/hosts/adapters/codex/host';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { PUBLISHED } from '@/upgrade/registration';
@@ -15,12 +16,14 @@ import {
 } from '../../skills/init/scripts/codex-recommended';
 import {
   cachedCopies,
+  deleteCommand,
   GROUPS,
   holdsPlugin,
   homeNamed,
   manifestIn,
   MATCHED_NOTE,
   ownedBy,
+  quoted,
   readJson,
   readLines,
   readToml,
@@ -234,10 +237,45 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
   ];
 };
 
+/** Signs an account out, then deletes its folder only once that worked, for the shell the guide runs on. */
+const signOutAndDelete = (folder: string, platform: NodeJS.Platform): string => {
+  const place = quoted(folder, platform);
+  const deleted = deleteCommand(folder, platform);
+  const commands = signOutCommands(folder).map((command) => command.join(' '));
+  return platform === 'win32'
+    ? `& { $before = $env:CODEX_HOME; try { $env:CODEX_HOME = ${place}; ${commands.join(' || ')} && ${deleted} } finally { $env:CODEX_HOME = $before } }`
+    : `${commands.map((command) => `CODEX_HOME=${place} ${command}`).join(' || ')} && ${deleted}`;
+};
+
+/** Each agent's own Codex account, which stays behind when the agent's folder goes, its sign-in in the system's keychain. */
+const accounts = (machine: Machine): FootprintItem[] =>
+  codexAccounts(machine.dirs.user).map(({ folder, home, inUse }) => {
+    const owner = homeNamed(machine, home);
+    const agent = owner ? 'this agent' : `${basename(home)}, an agent that is gone`;
+    return {
+      id: `codex-account:${folder}`,
+      ...ownedBy(owner),
+      area: AREA,
+      title: inUse ? `The Codex account of ${agent}` : `A Codex account not in use, of ${agent}`,
+      why: inUse
+        ? 'What `agent --codex` starts Codex on: a sign-in, kept in your keychain, and the sessions run on it.'
+        : 'It was signed out and taken off the agent, its sessions kept, or its set-up never finished.',
+      path: folder,
+      removal: inUse
+        ? {
+            kind: 'command',
+            commands: [signOutAndDelete(folder, machine.dirs.platform)],
+            note: 'The folder goes only once the sign-out worked. When it fails, unlock your keychain and run it again.'
+          }
+        : { kind: 'command', commands: [deleteCommand(folder, machine.dirs.platform)] }
+    };
+  });
+
 export const codexItems = (machine: Machine): FootprintItem[] => {
   const configPath = join(machine.dirs.codex, 'config.toml');
   const config = readToml(configPath);
   return [
+    ...accounts(machine),
     ...trust(machine, configPath, config),
     ...plugins(machine, configPath, config),
     ...settings(machine, configPath, config)

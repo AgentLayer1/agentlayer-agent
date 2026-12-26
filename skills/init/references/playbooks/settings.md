@@ -119,7 +119,10 @@ Cross-platform core (always written). The `~/.ssh`, `~/.aws`, etc. entries resol
   "Bash(uv pip install*--system*)",
   "Read(//**/.state/secrets/**)",
   "Edit(//**/.state/secrets/**)",
-  "Edit(/**/bunfig.toml)"
+  "Edit(/**/bunfig.toml)",
+  "Read(~/.local/state/agentlayer/*.codex/auth.json)",
+  "Read(~/.local/state/agentlayer/*.codex/.credentials.json)",
+  "Edit(~/.local/state/agentlayer/*.codex/**)"
 ]
 ```
 
@@ -316,7 +319,7 @@ Sandbox part every home needs, whatever it decided about the block above:
 }
 ```
 
-- **`denyRead`** is the second layer protecting secrets: it blocks `cat`/`grep` of `.state/secrets/` through Bash, which a `Read(...)` deny doesn't cover. It names the directory (no glob), so the OS denies it and everything under it; a `**/.state/secrets/**` glob would miss, because gitignore-style `**` won't descend into the `.state` dot-dir. `credentials.files` applies the same block on Claude Code 2.1.187 and later, and is the home for env-var unsetting. Native Windows has no sandbox, so there the Read-tool deny is the only layer: flag that secrets aren't OS-protected on it.
+- **`denyRead`** is the second layer protecting secrets, beside the `Read(...)` deny: it blocks `cat`/`grep` of `.state/secrets/` through Bash whatever that rule's glob matches. It names the directory (no glob), so the OS denies it and everything under it; a `**/.state/secrets/**` glob would miss, because gitignore-style `**` won't descend into the `.state` dot-dir. `credentials.files` applies the same block on Claude Code 2.1.187 and later, and is the home for env-var unsetting. Native Windows has no sandbox, so there the Read-tool deny is the only layer: flag that secrets aren't OS-protected on it.
 - **The `uv` grants** let `uv run` reach its cache and PyPI. Without them it fails with `Failed to initialize cache at ~/.cache/uv`, and its package downloads stop at a network prompt.
 
 **Reaching the code tree when it lives outside the home.** Under the convention the home is a standalone vault and repos live in a separate tree, so a session launched in the home reaches code across a directory boundary. Two grants make that work, and both are needed — they cover different tools:

@@ -6,9 +6,10 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 /**
- * The `agent` shell command (`templates/shell/agent.sh`) starts Claude Code with what a home's launcher prints. The
- * launcher sits beside the subscription file in `.state/secrets/`, the one folder the agent can neither read nor
- * write, because the operator's shell runs it outside the sandbox: a launcher the agent could edit would be a way out.
+ * The `agent` shell command (`templates/shell/agent.sh`) starts Claude Code with what a home's launcher prints; its
+ * `--codex` needs none. The launcher sits beside the subscription file in `.state/secrets/`, the one folder the agent
+ * can neither read nor write, because the operator's shell runs it outside the sandbox: a launcher the agent could edit
+ * would be a way out.
  */
 export const launcherOf = (home: string): string => join(dirname(claudeSubscriptionOf(home)), 'launch.js');
 
@@ -35,8 +36,6 @@ interface AgentFunction {
   path: string;
   /** The function's lines, with the comment line above it when it's ours. */
   lines: string[];
-  /** Runs the home's launcher; an older body passes `.env.claude.json` as it is, so it can't start a stored token. */
-  current: boolean;
 }
 
 const COMMENT = '# AgentLayer:';
@@ -56,8 +55,7 @@ export const agentFunctions = (userDir: string): AgentFunction[] =>
       return [
         {
           path,
-          lines: commented ? [lines[start - 1] ?? '', ...body] : body,
-          current: body.some((each) => each.includes('launch.js'))
+          lines: commented ? [lines[start - 1] ?? '', ...body] : body
         }
       ];
     });
@@ -69,11 +67,14 @@ export interface AgentCommand {
   older: string[];
 }
 
-/** Whether a shell profile defines the current `agent()`, judged by each file's last one, the one a shell keeps. */
-export const agentCommand = (userDir: string): AgentCommand => {
+/** What an `agent()` holds once it can start each host on an agent's own account. */
+export const AGENT_STARTS = { claude: 'launch.js', codex: '= "--codex" ]' } as const;
+
+/** Whether a shell profile defines an `agent()` that `starts` the host, judged by each file's last one, the one a shell keeps. */
+export const agentCommand = (userDir: string, starts: string = AGENT_STARTS.claude): AgentCommand => {
   const last = [...new Map(agentFunctions(userDir).map((found) => [found.path, found])).values()];
-  return {
-    current: last.some((found) => found.current),
-    older: last.filter((found) => !found.current).map((found) => found.path)
-  };
+  const older = last
+    .filter(({ lines }) => !lines.some((line) => !line.trim().startsWith('#') && line.includes(starts)))
+    .map(({ path }) => path);
+  return { current: older.length < last.length, older };
 };

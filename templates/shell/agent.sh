@@ -1,6 +1,17 @@
 
-# AgentLayer: start Claude with scoped billing
+# AgentLayer: start Claude, or Codex with --codex, on this agent's own account
 agent() {
+  if [ "${1:-}" = "--codex" ]; then
+    shift
+    local record=""
+    record=$(find -H "$HOME/.local/state/agentlayer" -maxdepth 2 -path "*.codex/agent-home" -exec grep -lxF -- "$(pwd -P)" {} \; 2>/dev/null || true)
+    if [ -n "$record" ]; then
+      CODEX_HOME="${record%/agent-home}" codex -c cli_auth_credentials_store=auto "$@"
+    else
+      codex "$@"
+    fi
+    return
+  fi
   local launch="$PWD/.state/secrets/launch.js" legacy="$PWD/.state/secrets/.env.claude.json" settings=""
   if [ -f "$launch" ]; then
     settings=$(bun --config=/dev/null "$launch") || return 1

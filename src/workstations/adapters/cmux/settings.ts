@@ -3,9 +3,10 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { FOLDERS, isInitialized, SUBSCRIPTION_MARKER } from '@/config';
 import { backupsOf } from '@/home/backups';
+import { codexAccountOf } from '@/home/codex-account';
 import { mergeSettings } from '@/home/settings-scope';
 import { env } from '@/shared/env';
-import { isRecord } from '@/shared/json-block';
+import { isRecord, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { readText } from '@/shared/text';
 
@@ -36,6 +37,8 @@ export const HOST_ACTIONS = {
     icon: { type: 'symbol', name: 'a.circle.fill' }
   }
 } as const;
+/** What a host's button runs where an agent has its own account there; in a folder without one it starts the plain host. */
+export const OWN_ACCOUNT_COMMANDS = { claude: 'agent', codex: 'agent --codex' } as const;
 type HostButton = keyof typeof HOST_ACTIONS;
 const HOST_BUTTONS = Object.keys(HOST_ACTIONS).filter((name): name is HostButton => name in HOST_ACTIONS);
 
@@ -196,8 +199,16 @@ const recordOf = (value: unknown): Record<string, unknown> => (isRecord(value) ?
 const tabBarOf = (settings: unknown): string[] => namesOf(child(child(child(settings, 'ui'), 'surfaceTabBar'), 'buttons'));
 
 /** The template with each host's button added to the actions and placed right after the agent buttons before it. */
-const withHosts = (template: Record<string, unknown>, hosts: readonly HostButton[]): Record<string, unknown> => {
+const withHosts = (
+  template: Record<string, unknown>,
+  hosts: readonly HostButton[],
+  ownCodex: boolean
+): Record<string, unknown> => {
   const added = HOST_BUTTONS.filter((name) => hosts.includes(name));
+  const actions = added.map((name) => [
+    name,
+    name === 'codex' && ownCodex ? { ...HOST_ACTIONS.codex, command: OWN_ACCOUNT_COMMANDS.codex } : HOST_ACTIONS[name]
+  ]);
   const buttons = tabBarOf(template);
   const at = buttons.indexOf('claude') + 1;
   const ui = recordOf(template.ui);
@@ -205,7 +216,7 @@ const withHosts = (template: Record<string, unknown>, hosts: readonly HostButton
     ? template
     : {
         ...template,
-        actions: { ...recordOf(template.actions), ...Object.fromEntries(added.map((name) => [name, HOST_ACTIONS[name]])) },
+        actions: { ...recordOf(template.actions), ...Object.fromEntries(actions) },
         ui: {
           ...ui,
           surfaceTabBar: { ...recordOf(ui.surfaceTabBar), buttons: [...buttons.slice(0, at), ...added, ...buttons.slice(at)] }
@@ -233,14 +244,21 @@ const checkCmux = (
   applications: string,
   launcher: Launcher,
   hosts: readonly HostButton[],
-  backups: string | undefined
+  backups: string | undefined,
+  ownCodex: boolean
 ): SettingsReport => {
   const path = join(home, '.config', 'cmux', 'cmux.json');
   const shipped = readText(templatePath('cmux'));
-  const template = withHosts(mergeSettings(parseJson(shipped) ?? {}, { actions: { claude: { command: launcher } } }), hosts);
-  const templateText = launcher === 'claude' && hosts.length === 0 ? shipped : `${JSON.stringify(template, null, 2)}\n`;
   const text = existsSync(path) ? readText(path) : null;
   const yours = text === null ? {} : parseJson(text);
+  // The file is the machine's, so a button another agent's account needs stays right in a home without one.
+  const ownCodexButton = ownCodex || valueAt(yours, 'actions', 'codex', 'command') === OWN_ACCOUNT_COMMANDS.codex;
+  const template = withHosts(
+    mergeSettings(parseJson(shipped) ?? {}, { actions: { claude: { command: launcher } } }),
+    hosts,
+    ownCodexButton
+  );
+  const templateText = launcher === 'claude' && hosts.length === 0 ? shipped : `${JSON.stringify(template, null, 2)}\n`;
   const yourButtons = tabBarOf(yours);
   const tabBar = mergedTabBar(yourButtons, tabBarOf(template));
   const computerUse = child(child(template, 'computerUse'), 'enabled');
@@ -317,8 +335,10 @@ export const checkSettings = (
   applications = '/Applications',
   launcher: Launcher = 'claude',
   hosts: readonly HostButton[] = [],
-  backups?: string
-): SettingsReport => (file === 'ghostty' ? checkGhostty(home) : checkCmux(home, applications, launcher, hosts, backups));
+  backups?: string,
+  ownCodex = false
+): SettingsReport =>
+  file === 'ghostty' ? checkGhostty(home) : checkCmux(home, applications, launcher, hosts, backups, ownCodex);
 
 const isLauncher = (value: string | undefined): value is Launcher => LAUNCHERS.some((launcher) => launcher === value);
 
@@ -342,7 +362,8 @@ export const runSettingsCommand = (file: string | undefined, json: boolean, laun
     '/Applications',
     isLauncher(launcher) ? launcher : env(SUBSCRIPTION_MARKER) ? 'agent' : 'claude',
     hosts.filter(isHostButton),
-    isInitialized() ? backupsOf(FOLDERS.HOME) : undefined
+    isInitialized() ? backupsOf(FOLDERS.HOME) : undefined,
+    isInitialized() && codexAccountOf(FOLDERS.HOME) !== undefined
   );
   if (json) {
     console.log(JSON.stringify(report, null, 2));

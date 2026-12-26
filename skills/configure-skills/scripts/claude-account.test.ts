@@ -50,23 +50,25 @@ describe('installAgentFunction', () => {
   test('swaps the old function for the current one, and keeps the old file in the home, not beside the profile', () => {
     const before = `export PATH=x\n\n${pasted}\n\nalias ll=ls\n`;
     const { home, file } = setUp(before);
-    const backup = installAgentFunction(file, home, '20261218000000');
-    expect(backup).toBe(join(home, '.state', 'updates', 'agent-command-20261218000000', '.zshrc'));
+    const backup = installAgentFunction(file, home);
+    expect(backup).toStartWith(join(home, '.state', 'updates', 'agent-command-'));
     expect(readFileSync(backup ?? '', 'utf-8')).toBe(before);
     expect(readFileSync(file, 'utf-8')).toBe(`export PATH=x\n\nalias ll=ls\n${TEMPLATE}`);
   });
 
-  test('a second run leaves the profile exactly as the first did', () => {
-    const { home, file } = setUp(`export PATH=x\n\n${pasted}\n`);
-    installAgentFunction(file, home, 'first');
+  test('a second run leaves the profile exactly as the first did, and the first copy too', () => {
+    const before = `export PATH=x\n\n${pasted}\n`;
+    const { home, file } = setUp(before);
+    const backup = installAgentFunction(file, home);
     const once = readFileSync(file, 'utf-8');
-    installAgentFunction(file, home, 'second');
+    installAgentFunction(file, home);
     expect(readFileSync(file, 'utf-8')).toBe(once);
+    expect(readFileSync(backup ?? '', 'utf-8')).toBe(before);
   });
 
   test('starts a profile that does not exist yet', () => {
     const { home, file } = setUp();
-    expect(installAgentFunction(file, home, 'new')).toBeUndefined();
+    expect(installAgentFunction(file, home)).toBeUndefined();
     expect(readFileSync(file, 'utf-8')).toBe(TEMPLATE.trimStart());
   });
 });

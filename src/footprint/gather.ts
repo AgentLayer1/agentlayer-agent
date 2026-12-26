@@ -5,6 +5,7 @@
  */
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { codexAccounts } from '@/home/codex-account';
 import { codexDataDir } from '@/hosts/adapters/codex/host';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
@@ -53,6 +54,7 @@ const candidates = (dirs: FootprintDirs, plugin: string, asked: string | undefin
     ...listDirs(dirs.agents).map((name) => join(dirs.agents, name)),
     ...installs,
     ...codexFolders,
+    ...codexAccounts(dirs.user).map((account) => account.home),
     ...stringsOf(valueAt(settings, 'autoMode', 'environment')).flatMap((entry) => listedHomes(entry, dirs.user)),
     ...(typeof pinned === 'string' ? [pinned] : []),
     ...(asked ? [asked] : [])

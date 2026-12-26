@@ -1,12 +1,14 @@
 import { claudeProtocol } from '@/hosts/adapters/claude/protocol';
 import { FOLDERS, staticContextFiles } from '@/config';
+import { codexAccountOf, isCodexAccount } from '@/home/codex-account';
 import { CLAUDE_CODE_ONLY, resultReply, type HostAdapter } from '@/hosts/contract';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
-import { existingTarget } from '@/shared/paths';
-import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
+import { existingTarget, samePath } from '@/shared/paths';
+import { shellQuoted } from '@/shared/shell-quote';
+import { closeSync, existsSync, openSync, readFileSync, readlinkSync, readSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 
 /**
  * A Codex hook command of the agent's, whichever checkout (quoted or not) it points at.
@@ -16,8 +18,28 @@ export const CODEX_HOOK_COMMAND = /src[\\/]cli\.ts["']? (session-(start|capture)
 /** The first Codex that draws a plugin's status line without an experimental switch. */
 const STATUS_LINE_CODEX = '0.178.0';
 
-/** Codex's own data folder, where it keeps its config, sessions and plugin copies: `CODEX_HOME`, else `~/.codex`. */
-export const codexDataDir = (): string => resolveEnv('CODEX_HOME') ?? join(homedir(), '.codex');
+/**
+ * The operator's Codex folder, with their config, sessions and plugin copies: `CODEX_HOME`, else `~/.codex`. A session on
+ * an agent's own account has `CODEX_HOME` on that account's folder, so there it is the folder the account links to.
+ */
+export const codexDataDir = (): string => {
+  const usual = join(homedir(), '.codex');
+  const set = resolveEnv('CODEX_HOME');
+  if (!set || !isCodexAccount(set)) {
+    return set ?? usual;
+  }
+  try {
+    return dirname(readlinkSync(join(set, 'config.toml')));
+  } catch {
+    return usual;
+  }
+};
+
+/** What is wrong with a session running from the Codex folder `running` in a home whose own account is `account`. */
+export const accountIssue = (home: string, account: string | undefined, running: string): string | null =>
+  account === undefined || samePath(existingTarget(running), existingTarget(account))
+    ? null
+    : `runs on your main Codex account. Unless you are resuming an older session, /quit, then run: cd ${shellQuoted(home)} && agent --codex`;
 
 const homeConfig = (home: string): unknown => {
   try {
@@ -194,7 +216,17 @@ export const codexHost = {
           `\`.codex/config.toml\` serves the agent from ${wiredFor}, not this home (a copied home keeps the old wiring), so Codex sessions here read and write that home — run \`${skill('upgrade')}\` from Codex in this home to rewire it`
         ];
   },
-  launchIssue: () => null,
+  launchIssue: () => {
+    const home = FOLDERS.HOME;
+    const issue = accountIssue(home, codexAccountOf(home), resolveEnv('CODEX_HOME') ?? codexDataDir());
+    return issue === null
+      ? null
+      : {
+          label: 'Account',
+          banner: issue,
+          section: `## ⚠️ Codex account\n\nThis agent has its own Codex account, but this session ${issue}\n\n**Report this to the operator before anything else.**`
+        };
+  },
   delivery: {
     kind: 'inject',
     files: staticContextFiles,

@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { inScope, locateSession, readSessions, scanSessions, type SessionStores } from '@/hosts/sessions';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -121,6 +121,27 @@ describe('readSessions', () => {
       ['claude', 'aaaa1111', 'claude --resume aaaa1111'],
       ['antigravity', 'ffff6666', 'agy --resume ffff6666']
     ]);
+  });
+
+  test("sessions on the agent's own Codex account are read beside the operator's, and resume on that account", () => {
+    const codexAccount = join(root, 'account');
+    const day = join(codexAccount, 'sessions', '2026', '06', '10');
+    mkdirSync(day, { recursive: true });
+    const [own] = new Bun.Glob('sessions/**/*dddd4444.jsonl').scanSync(stores.codex);
+    const file = join(day, 'rollout-2026-06-10T10-00-00-cccc9999.jsonl');
+    writeFileSync(file, readFileSync(join(stores.codex, own ?? ''), 'utf-8').replaceAll('dddd4444', 'cccc9999'));
+    const both = { ...stores, codexAccount };
+    const resumes = readSessions({ since: SINCE, scopes: [PROJECT], hosts: ['codex'], stores: both }).map(
+      ({ resume }) => resume
+    );
+    expect(resumes.toSorted()).toEqual(['agent --codex resume cccc9999', 'codex resume dddd4444']);
+    expect(locateSession('cccc', both)).toEqual({
+      host: 'codex',
+      id: 'cccc9999',
+      file,
+      resume: 'agent --codex resume cccc9999'
+    });
+    expect(locateSession('dddd', both)?.resume).toBe('codex resume dddd4444');
   });
 
   test('each host fills in its folder, branch, title and turns from its own store', () => {

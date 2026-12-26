@@ -206,3 +206,16 @@ test('without a host, no host button is recommended, and a fresh file gets each 
   expect(fresh.ui.surfaceTabBar.buttons.slice(0, 2)).toEqual(['claude', 'antigravity']);
   expect(fresh.actions.antigravity.icon.name).toBe('a.circle.fill');
 });
+
+test("the Codex button runs agent --codex once this agent has its own account, and an older one is named as different", () => {
+  const fresh = checkSettings('cmux', home, apps(), 'claude', ['codex'], undefined, true);
+  expect(JSON.parse(fresh.paste).actions.codex.command).toBe('agent --codex');
+  const plain = JSON.parse(checkSettings('cmux', home, apps(), 'claude', ['codex']).paste);
+  expect(plain.actions.codex.command).toBe('codex');
+  write(CMUX, JSON.stringify(plain));
+  expect(checkSettings('cmux', home, apps(), 'claude', ['codex'], undefined, true).different).toEqual([
+    { key: 'codex button', yours: 'codex', ours: 'agent --codex' }
+  ]);
+  write(CMUX, fresh.paste);
+  expect(checkSettings('cmux', home, apps(), 'claude', ['codex']).different, 'right for another agent, so right here').toEqual([]);
+});

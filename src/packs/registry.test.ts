@@ -19,9 +19,11 @@ const probe = (extra: Partial<Probe> = {}): Probe => ({
   command: () => false,
   workstations: { cmux: { installed: true, here: false, sidebar: false } },
   hosts: { codex: { installed: true, wired: false }, antigravity: { installed: true, wired: false } },
+  codexAccount: false,
   video: [],
   keys: [],
   agentCommand: undefined,
+  codexCommand: undefined,
   ...extra
 });
 
@@ -90,6 +92,24 @@ describe('statusOf', () => {
     // Where the profile can't be read, the token alone decides.
     expect(status(token).state).toBe(PackState.Ready);
     expect(statusOf('claudeAccount', probe()).available).toBe(false);
+  });
+
+  test('Codex account is offered in a home wired for Codex, and waits on an agent command that takes --codex', () => {
+    const wired = { codex: { installed: true, wired: true }, antigravity: { installed: false, wired: false } };
+    const status = (older: string[], codexAccount: boolean) =>
+      statusOf('codexAccount', probe({ hosts: wired, codexCommand: { current: true, older }, codexAccount }));
+    expect(statusOf('codexAccount', probe({ codexCommand: { current: true, older: [] } })).available).toBe(false);
+    // Where the profile can't be read, the folder alone decides.
+    expect(statusOf('codexAccount', probe({ hosts: wired, codexAccount: true }))).toMatchObject({
+      available: true,
+      state: PackState.Ready
+    });
+    expect(status([], false)).toMatchObject({ available: true, state: PackState.New });
+    expect(status(['/Users/ada/.bashrc'], true)).toMatchObject({
+      state: PackState.Partial,
+      missing: ['the agent command in your shell profile, with --codex (an older one is in /Users/ada/.bashrc)']
+    });
+    expect(status([], true).state).toBe(PackState.Ready);
   });
 
   test('a pack with every required part is ready, its optional parts still off listed apart', () => {
@@ -233,6 +253,9 @@ describe('readProbe', () => {
     const read = readProbe(home, join(home, 'user'));
     expect([...read.allow].toSorted()).toEqual(['a', 'b']);
     expect(read.agentCommand).toEqual(process.platform === 'win32' ? undefined : { current: true, older: [] });
+    expect(read.codexCommand).toEqual(
+      process.platform === 'win32' ? undefined : { current: false, older: [join(home, 'user', '.zshrc')] }
+    );
     expect(read.deny.has('Bash(gh *)')).toBe(true);
     expect(read.env.GSC_SITE_URL).toBe('x');
     expect(read.mcpServers).toEqual(['xcode', 'linear']);

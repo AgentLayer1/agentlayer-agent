@@ -11,11 +11,10 @@
  * Runs git via execFileSync (argv arrays, no shell). Through the MCP server this executes outside
  * the Bash sandbox, which refuses to create `.git` at the working-directory root.
  */
-import { FOLDERS, PLUGIN_NAME } from '@/config';
+import { FOLDERS } from '@/config';
 import { type SyncedBy, syncedBy } from '@/home/cloud-sync';
 import {
   boundHome,
-  canonicalPath,
   historyInside,
   HOME_BINDING_KEY,
   HOME_GIT_DIR_KEY,
@@ -26,14 +25,15 @@ import {
   stampClaims
 } from '@/home/git-dir-record';
 import { reconcileHomeGitignore } from '@/home/gitignore';
+import { localStateRoot, pathName } from '@/home/local-state';
 import { log as baseLog } from '@/shared/log';
-import { RUNTIME_DIR, resolveEnv } from '@/shared/naming';
-import { isInside } from '@/shared/paths';
+import { RUNTIME_DIR } from '@/shared/naming';
+import { canonicalPath } from '@/shared/paths';
 import { writeFileAtomic } from '@/shared/utils';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 
 const log = baseLog.with('history');
 
@@ -311,35 +311,9 @@ const freePath = (candidate: string, home: string): string => {
   return spell(1);
 };
 
-/**
- * Where a synced home keeps its history: a folder named after this plugin in the per-user local
- * state directory, which no sync service touches (`%LOCALAPPDATA%` on Windows, the XDG
- * `~/.local/state` elsewhere).
- */
-const historyFolderFor = (home: string, historyEnv: HistoryEnv): string => {
-  const stateRoot =
-    process.platform === 'win32'
-      ? (resolveEnv('LOCALAPPDATA') ?? join(historyEnv.userHome, 'AppData', 'Local'))
-      : join(historyEnv.userHome, '.local', 'state');
-  return freePath(join(stateRoot, PLUGIN_NAME, `${pathName(home, historyEnv.userHome)}.git`), home);
-};
-
-/**
- * The home's location as a folder name, so several homes never share one: its path under the user's
- * home (or its absolute path elsewhere) with separators as dashes, e.g. `Documents-Agents-Oppi`.
- */
-const pathName = (home: string, userHome: string): string => {
-  const real = canonicalPath(home);
-  const base = canonicalPath(userHome);
-  return (
-    (isInside(real, base) ? relative(base, real) : real)
-      .split(sep)
-      .map((segment) => segment.replace(/:$/, ''))
-      .filter(Boolean)
-      .join('-')
-      .replace(/[^A-Za-z0-9._-]+/g, '-') || 'home'
-  );
-};
+/** Where a synced home keeps its history. */
+const historyFolderFor = (home: string, historyEnv: HistoryEnv): string =>
+  freePath(join(localStateRoot(historyEnv.userHome), `${pathName(home, historyEnv.userHome)}.git`), home);
 
 const lastCommitOf = (home: string): LastCommit | null => {
   const line = tryGit(home, ['log', '-1', '--format=%h%x00%s%x00%cI']);

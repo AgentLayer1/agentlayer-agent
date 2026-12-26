@@ -45,12 +45,16 @@ export interface Probe {
   workstations: Readonly<Record<string, { installed: boolean; here: boolean; sidebar: boolean }>>;
   /** Each other host: whether its CLI answers here, and whether the agent is wired into it. */
   hosts: Readonly<Record<'codex' | 'antigravity', { installed: boolean; wired: boolean }>>;
+  /** Whether the agent has a Codex account of its own. */
+  codexAccount: boolean;
   /** What the video engines need on this machine; an adapter's parts are optional. */
   video: readonly Part[];
   /** Each key in `.env` with a usable line that may move to a secret store, by name, and where its value lives. */
   keys: readonly { name: string; location: Location }[];
   /** The `agent()` in the operator's shell profiles; undefined where they can't be read (Windows' PowerShell). */
   agentCommand: AgentCommand | undefined;
+  /** The same for `agent --codex`. */
+  codexCommand: AgentCommand | undefined;
 }
 
 /** One thing a set-up pack has; an optional part never holds a pack back from set up. */
@@ -86,6 +90,11 @@ export const mcp = (names: string[]): string[] => names.map((name) => `${MCP_PRE
 const granted = (probe: Probe, grants: string[]): boolean => grants.every((grant) => probe.allow.has(grant));
 const anyGranted = (probe: Probe, grants: string[]): boolean => grants.some((grant) => probe.allow.has(grant));
 const hasEnv = (probe: Probe, key: string): boolean => (probe.env[key] ?? '').trim() !== '';
+
+const agentCommandPart = (what: string, { current, older }: AgentCommand): Part => ({
+  label: `${what}${older.length > 0 ? ` (an older one is in ${older.join(', ')})` : ''}`,
+  ok: current && older.length === 0
+});
 
 const SEO = mcp([
   'serpapi_search',
@@ -386,16 +395,23 @@ export const PACKS = {
       const command = token ? probe.agentCommand : undefined;
       return [
         { label: "this agent's own Claude token (.state/secrets/.env.claude.json)", ok: token },
-        ...(command
-          ? [
-              {
-                label: `the agent command in your shell profile${command.older.length > 0 ? ` (an older one is in ${command.older.join(', ')})` : ''}`,
-                ok: command.current && command.older.length === 0
-              }
-            ]
-          : [])
+        ...(command ? [agentCommandPart('the agent command in your shell profile', command)] : [])
       ];
     }
+  },
+  codexAccount: {
+    label: 'Codex account',
+    group: PackGroup.Extend,
+    blurb: 'run this agent on its own ChatGPT account in Codex instead of your main one',
+    walk: 'codex-account',
+    removable: true,
+    available: (probe) => probe.hosts.codex.installed && probe.hosts.codex.wired,
+    parts: ({ codexAccount, codexCommand }) => [
+      { label: "this agent's own Codex folder", ok: codexAccount },
+      ...(codexAccount && codexCommand
+        ? [agentCommandPart('the agent command in your shell profile, with --codex', codexCommand)]
+        : [])
+    ]
   },
   secretStore: {
     label: 'Secret store',

@@ -3,8 +3,9 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { listSecretEntries } from '@/config';
 import { connectors } from '@/helpdesk/registry';
+import { codexAccountOf } from '@/home/codex-account';
 import { readMergedSettings, readSettingsFile } from '@/home/settings-scope';
-import { agentCommand } from '@/hosts/adapters/claude/launcher';
+import { AGENT_STARTS, agentCommand } from '@/hosts/adapters/claude/launcher';
 import { host } from '@/hosts/registry';
 import {
   dbConnections,
@@ -82,10 +83,12 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
       codex: { installed: runVersion('codex') !== null, wired: host('codex').usedBy(home) },
       antigravity: { installed: runVersion('antigravity') !== null, wired: host('antigravity').usedBy(home) }
     },
+    codexAccount: codexAccountOf(home, userDir) !== undefined,
     video: videoParts(),
     keys: secretStatus()
       .filter(({ name, problem }) => isStorable(name) && !problem)
       .map(({ name, location }) => ({ name, location })),
-    agentCommand: process.platform === 'win32' ? undefined : agentCommand(userDir)
+    agentCommand: process.platform === 'win32' ? undefined : agentCommand(userDir),
+    codexCommand: process.platform === 'win32' ? undefined : agentCommand(userDir, AGENT_STARTS.codex)
   };
 };

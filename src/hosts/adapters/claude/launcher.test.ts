@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { claudeSubscriptionOf } from '@/config';
 import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { claudeSubscriptionOf } from '@/config';
+import { activateCodexAccount, codexAccountFor } from '@/home/codex-account';
+import {
+  AGENT_STARTS,
   agentCommand,
   agentFunctions,
   AGENT_FUNCTION_TEMPLATE,
@@ -109,10 +120,24 @@ describe('agentFunctions', () => {
     const user = profile(`export PATH=x\n\n${current}alias ll=ls\n`);
     expect(agentFunctions(user).map(({ lines }) => lines.join('\n'))).toEqual([current.trim()]);
     expect(agentCommand(user)).toEqual({ current: true, older: [] });
+    expect(agentCommand(user, AGENT_STARTS.codex)).toEqual({ current: true, older: [] });
+  });
+
+  test("an agent() from before --codex starts Claude Code on the agent's account, and not Codex", () => {
+    const user = profile(
+      '# AgentLayer: --codex\nagent() {\n  bun launch.js # .env.claude.json, missing "--codex"\n}\n'
+    );
+    expect(agentCommand(user).older).toEqual([]);
+    expect(agentCommand(user, AGENT_STARTS.codex)).toEqual({ current: false, older: [join(user, '.zshrc')] });
+    const older = profile('# AgentLayer: before launch.js or "--codex"\nagent() {\n  claude # .env.claude.json\n}\n');
+    expect(agentCommand(older).older, 'a comment starts nothing').toHaveLength(1);
   });
 
   test('an older agent() holds the store back until a later one in the same file replaces it', () => {
-    expect(agentCommand(profile(`${older}\n`))).toEqual({ current: false, older: [expect.stringContaining('.zshrc')] });
+    expect(agentCommand(profile(`${older}\n`))).toEqual({
+      current: false,
+      older: [expect.stringContaining('.zshrc')]
+    });
     expect(agentCommand(profile(`${older}\n${current}`))).toEqual({ current: true, older: [] });
     expect(agentCommand(profile(`${current}${older}\n`)).older).toHaveLength(1);
   });
@@ -121,4 +146,93 @@ describe('agentFunctions', () => {
     expect(agentFunctions(profile('agent() {\n  ssh-agent "$@"\n}\n'))).toEqual([]);
     expect(agentCommand(tempDir('agentlayer-user-'))).toEqual({ current: false, older: [] });
   });
+});
+
+describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', () => {
+  const bin = tempDir('agentlayer-bin-');
+  ['claude', 'codex'].forEach((name) => {
+    writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s|' ${name} "\${CODEX_HOME-unset}" "$@"\n`);
+    chmodSync(join(bin, name), 0o755);
+  });
+  const shells = ['zsh', 'bash'].filter((name) => Bun.which(name) !== null);
+  const user = realpathSync(tempDir('agentlayer-user '));
+  const agent = (shell: string, home: string, ...args: string[]): string =>
+    Bun.spawnSync(
+      [shell, '-c', `. "${AGENT_FUNCTION_TEMPLATE}"; agent "$@"; printf '%s' "\${CODEX_HOME-unset}"`, shell, ...args],
+      {
+        cwd: home,
+        env: { HOME: user, PATH: [bin, process.env.PATH].join(delimiter) }
+      }
+    ).stdout.toString();
+
+  test.each(shells)(
+    "%s: --codex starts Codex on the home's own account, passes the rest on, and leaves nothing set",
+    (shell) => {
+      const [home, other] = ['Nova', 'Nova 2'].map((name) => join(user, shell, name)) as [string, string];
+      [home, other].forEach((folder) => mkdirSync(folder, { recursive: true }));
+      expect(agent(shell, home, '--codex', 'resume', 'a b'), 'no state folder yet').toBe(
+        'codex|unset|resume|a b|unset'
+      );
+      const account = codexAccountFor(home, user);
+      expect(agent(shell, home, '--codex'), 'its set-up not finished').toBe('codex|unset|unset');
+      activateCodexAccount(account);
+      expect(agent(shell, home, '--codex', 'resume', 'a b')).toBe(
+        `codex|${account}|-c|cli_auth_credentials_store=auto|resume|a b|unset`
+      );
+      expect(agent(shell, other, '--codex'), 'another home, its name the start of this one').toBe('codex|unset|unset');
+      expect(agent(shell, home, '--continue')).toBe('claude|unset|--continue|unset');
+      expect(agent(shell, home)).toBe('claude|unset|unset');
+    }
+  );
+
+  test.each(shells)('%s: --codex finds the account through a linked state folder, and starts under set -e', (shell) => {
+    const [person, home, elsewhere] = ['person', 'Nova', 'elsewhere'].map((name) =>
+      join(user, 'linked', shell, name)
+    ) as [string, string, string];
+    [join(person, '.local', 'state'), home, elsewhere].forEach((folder) => mkdirSync(folder, { recursive: true }));
+    const start = (): string =>
+      Bun.spawnSync([shell, '-ec', `. "${AGENT_FUNCTION_TEMPLATE}"; agent --codex`], {
+        cwd: home,
+        env: { HOME: person, PATH: [bin, process.env.PATH].join(delimiter) }
+      }).stdout.toString();
+    expect(start(), 'no state folder yet').toBe('codex|unset|');
+    symlinkSync(elsewhere, join(person, '.local', 'state', 'agentlayer'));
+    const account = codexAccountFor(home, person);
+    activateCodexAccount(account);
+    expect(start()).toBe(`codex|${account}|-c|cli_auth_credentials_store=auto|`);
+  });
+
+  test.skipIf(Bun.which('pwsh') === null)(
+    "PowerShell: the same, and the operator's own CODEX_HOME comes back",
+    () => {
+      const [home, other] = ["Nova's", "Nova's 2"].map((name) => join(user, 'pwsh', name)) as [string, string];
+      [home, other].forEach((folder) => mkdirSync(folder, { recursive: true }));
+      const account = codexAccountFor(home, user);
+      activateCodexAccount(account);
+      const own = `codex|${account}|-c|cli_auth_credentials_store=auto|`;
+      const calls = [
+        `. '${join(dirname(AGENT_FUNCTION_TEMPLATE), 'agent.ps1')}'`,
+        `agent --codex resume 'a b'; "after:$env:CODEX_HOME"`,
+        `$env:CODEX_HOME = '/theirs'; agent --codex; "after:$env:CODEX_HOME"; $env:CODEX_HOME = $null`,
+        'agent --continue; ""',
+        'agent; ""',
+        `Set-Location -LiteralPath '${other.replaceAll("'", "''")}'; agent --codex; ""`
+      ];
+      const ran = Bun.spawnSync(['pwsh', '-NoProfile', '-Command', calls.join('; ')], {
+        cwd: home,
+        env: {
+          HOME: user,
+          PATH: [bin, process.env.PATH].join(delimiter)
+        }
+      });
+      expect(ran.stdout.toString().split('\n').filter(Boolean)).toEqual([
+        `${own}resume|a b|after:`,
+        `${own}after:/theirs`,
+        'claude|unset|--continue|',
+        'claude|unset|',
+        'codex|unset|'
+      ]);
+    },
+    30_000
+  );
 });

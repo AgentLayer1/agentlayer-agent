@@ -178,6 +178,7 @@ describe('resume lines', () => {
     const lines = [
       ['claude --resume abc-123', 'abc-123'],
       ['codex resume 01a2-b3c4', '01a2-b3c4'],
+      ['agent --codex resume 01a2-b3c4', '01a2-b3c4'],
       ['agy --resume ffff-6666', 'ffff-6666']
     ];
     lines.forEach(([command, id]) => {

@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { codexHost } from '@/hosts/adapters/codex/host';
+import { accountIssue, codexDataDir, codexHost } from '@/hosts/adapters/codex/host';
 import { pluginName } from '@/shared/naming';
 
 const SCRATCH = mkdtempSync(join(tmpdir(), 'codex-host-'));
@@ -40,6 +40,39 @@ describe("Codex's hook payloads", () => {
     expect(originOf(rollout('cli', 'cli'))).toBe('user');
     expect(originOf(rollout('vscode', 'vscode'))).toBe('user');
     expect(originOf(join(SCRATCH, 'missing.jsonl'))).toBe('user');
+  });
+});
+
+describe("an agent's own Codex account", () => {
+  const account = join(realpathSync(SCRATCH), 'Nova.codex');
+  const dataDirUnder = (codexHome: string | undefined): string => {
+    const saved = process.env.CODEX_HOME;
+    const set = (value: string | undefined): unknown =>
+      value === undefined ? delete process.env.CODEX_HOME : (process.env.CODEX_HOME = value);
+    set(codexHome);
+    try {
+      return codexDataDir();
+    } finally {
+      set(saved);
+    }
+  };
+
+  test('the session is told when it runs on the main account instead, and only then', () => {
+    const [home, main] = ['/work/Nova', '/work/.codex'];
+    expect(accountIssue(home, undefined, main), 'no account of its own').toBeNull();
+    expect(accountIssue(home, account, main)).toContain(`cd '/work/Nova' && agent --codex`);
+    expect(accountIssue(home, account, account)).toBeNull();
+  });
+
+  test("the operator's Codex folder stays theirs in a session on the agent's account, and a folder they chose is kept", () => {
+    const [usual, theirs] = [join(homedir(), '.codex'), join(SCRATCH, 'theirs')];
+    mkdirSync(account);
+    writeFileSync(join(account, 'agent-home'), '/work/Nova\n');
+    expect(dataDirUnder(account)).toBe(usual);
+    expect(dataDirUnder(undefined)).toBe(usual);
+    expect(dataDirUnder(theirs)).toBe(theirs);
+    symlinkSync(join(theirs, 'config.toml'), join(account, 'config.toml'));
+    expect(dataDirUnder(account), 'the folder the account links to').toBe(theirs);
   });
 });
 

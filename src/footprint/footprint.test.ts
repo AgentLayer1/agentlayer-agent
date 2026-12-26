@@ -338,6 +338,42 @@ describe('footprint', () => {
     });
   });
 
+  test("an agent's own Codex account signs out before its folder goes, and one whose agent is gone is left behind, never taken for a history", () => {
+    const { dirs, write, agent, gather } = machine();
+    const ada = agent('Ada');
+    const account = (name: string, home: string, record = 'agent-home'): string => {
+      const folder = join(dirs.state, PLUGIN, `${name}.codex`);
+      write(join(folder, record), `${home}\n`);
+      return folder;
+    };
+    const elsewhere = join(dirs.user, 'Elsewhere', 'Nova');
+    write(join(elsewhere, '.state', 'version.json'), { plugin: PLUGIN });
+    const [own, orphan] = [account('Ada', ada), account('Scout', join(dirs.agents, 'Scout'))];
+    const [far, released] = [account('Nova', elsewhere), account('Old', ada, 'agent-home.off')];
+    write(join(orphan, 'auth.json'), '{}');
+    write(join(dirs.state, PLUGIN, 'unknown.codex', 'notes.txt'), 'not ours');
+    const items = gather().items;
+    const commands = (folder: string, list = items): string[] => {
+      const item = list.find(({ id }) => id === `codex-account:${folder}`);
+      return item?.removal.kind === 'command' ? item.removal.commands : [];
+    };
+    expect(items.find(({ id }) => id === `codex-account:${own}`)?.home).toBe(ada);
+    expect(items.find(({ id }) => id === `codex-account:${orphan}`)?.group).toBe(GROUPS.LEFTOVER);
+    expect(items.find(({ id }) => id === `codex-account:${far}`)?.home, 'an agent nothing else names').toBe(elsewhere);
+    const logout = (store: string): string => `codex -c cli_auth_credentials_store=${store} logout`;
+    expect(commands(own)).toEqual([`CODEX_HOME='${own}' ${logout('auto')} && rm -rf '${own}'`]);
+    expect(commands(orphan), 'a sign-in in a file').toEqual([
+      `CODEX_HOME='${orphan}' ${logout('auto')} || CODEX_HOME='${orphan}' ${logout('file')} && rm -rf '${orphan}'`
+    ]);
+    expect(commands(released)).toEqual([`rm -rf '${released}'`]);
+    expect(items.filter(({ id }) => id.includes('unknown.codex'))).toEqual([]);
+    const onWindows = gatherFootprint({ dirs: { ...dirs, platform: 'win32' } }).items;
+    expect(commands(own, onWindows)).toEqual([
+      `& { $before = $env:CODEX_HOME; try { $env:CODEX_HOME = '${own}'; ${logout('auto')} && Remove-Item -Recurse -Force -LiteralPath '${own}' } finally { $env:CODEX_HOME = $before } }`
+    ]);
+    expect(items.filter(({ id }) => id.startsWith('history:'))).toEqual([]);
+  });
+
   test('history kept outside the agent: the folder and its pointer, an orphan, then the folder holding them', () => {
     const { root, dirs, write, agent, ids, gather } = machine();
     const ada = agent('Ada');

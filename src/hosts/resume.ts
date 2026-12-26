@@ -9,9 +9,13 @@ const RESUME_PREFIX: Record<HostName, string> = {
   antigravity: 'agy --resume'
 };
 
-export const resumeCommand = (host: HostName, id: string): string => `${RESUME_PREFIX[host]} ${id}`;
+/** Codex keeps a session in the folder of the account it ran on, so only that account resumes it. */
+const OWN_CODEX_RESUME = 'agent --codex resume';
 
-const PREFIXES = Object.values(RESUME_PREFIX).join('|');
+export const resumeCommand = (host: HostName, id: string, ownCodexAccount = false): string =>
+  `${ownCodexAccount ? OWN_CODEX_RESUME : RESUME_PREFIX[host]} ${id}`;
+
+const PREFIXES = [OWN_CODEX_RESUME, ...Object.values(RESUME_PREFIX)].join('|');
 
 /**
  * Any host's resume command for a session id; group 1 is the id.
