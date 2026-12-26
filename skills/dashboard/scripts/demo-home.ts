@@ -5,16 +5,23 @@
  * temp and machine path rewritten. Dates are relative to now, so the demo always reads as current.
  *
  * Usage: demo-home.ts --out <dashboard.html> [--avatar <ace-avatar.jpg>] [--keep]
+ *        demo-home.ts --agents <new folder>   that home three times over, as Oppi, Nova and Scout, for the Mac app's
+ *                                             screenshots
  */
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
+  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
+  statSync,
+  utimesSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,11 +37,16 @@ if (process.platform === 'win32') {
   process.exit(2);
 }
 const outArg = flag('--out');
-if (!outArg) {
-  console.error('usage: demo-home.ts --out <dashboard.html> [--avatar <jpg>] [--keep]');
+const agentsArg = flag('--agents');
+if (!outArg === !agentsArg) {
+  console.error('usage: demo-home.ts --out <dashboard.html> [--avatar <jpg>] [--keep] | --agents <new folder>');
   process.exit(2);
 }
-const OUT = resolve(outArg);
+if (agentsArg && existsSync(agentsArg)) {
+  console.error(`${agentsArg} already exists: name a new folder.`);
+  process.exit(2);
+}
+const OUT = resolve(outArg ?? '');
 const AVATAR = flag('--avatar');
 const REPO = PLUGIN_SOURCE_ROOT;
 const TZ = 'America/New_York';
@@ -1037,6 +1049,115 @@ writeAt(
   '.claude/settings.json',
   `${JSON.stringify({ env: { AGENT_HOME: '~/agent-acme', DISABLE_TELEMETRY: '1' }, enabledPlugins: { 'skill-creator@claude-plugins-official': true, 'typescript-lsp@claude-plugins-official': true } }, null, 2)}\n`
 );
+
+if (agentsArg) {
+  // An inbox and a heartbeat that has just ticked, which a published page would show going stale.
+  const waiting = (minutes: number, proposal: Record<string, string>) => ({
+    quote: '',
+    due: '',
+    folder: '~/acme/platform',
+    prompt: proposal.title,
+    createdAt: isoOf(minutesAgo(minutes)),
+    state: 'waiting',
+    laterUntil: '',
+    decidedAt: '',
+    ...proposal
+  });
+  const ledgers = {
+    proposals: [
+      waiting(190, {
+        id: 'p-billing-signoff',
+        source: 'task:pf-101',
+        responsibility: 'tasks',
+        title: 'Get the billing cutover signed off',
+        trigger: 'The reconciliation report is drafted and nobody has read it',
+        detail: 'Walks you through the three open mismatches, then drafts the go/no-go note for finance.',
+        reach: 'Reads the report. Drafts only, sends nothing.',
+        estimate: '15m',
+        due: 'due today'
+      }),
+      waiting(64, {
+        id: 'p-review-218',
+        source: 'gh:acme/platform#218',
+        responsibility: 'pr-reviews',
+        title: 'Review Jordan’s retry fix for webhooks',
+        trigger: 'Jordan asked for your review an hour ago',
+        quote: 'Small one, but it touches the billing path so I’d like your eyes on it.',
+        detail: 'Reviews the change against the code and drafts the comments.',
+        reach: 'Reads the pull request. Posts nothing.',
+        estimate: '10m'
+      }),
+      waiting(22, {
+        id: 'p-board-numbers',
+        source: 'task:gr-032',
+        responsibility: 'prep',
+        title: 'Send the board its activation numbers',
+        trigger: 'The board pack goes out tomorrow',
+        detail: 'The draft is ready, with this week’s funnel beside last month’s.',
+        reach: 'Opens the draft. You send it.',
+        estimate: '5m',
+        due: 'due tomorrow'
+      })
+    ],
+    notes: [
+      {
+        id: 'n-load-test-window',
+        at: isoOf(minutesAgo(41)),
+        source: 'task:pf-104',
+        lens: 'waiting',
+        title: 'The load test and the cutover share a window',
+        body: 'Both are booked on staging for Thursday afternoon. Moving the load test to the morning keeps them apart.',
+        sources: ['projects/platform/tasks/pf-104-v2-load-test.md'],
+        next: 'Move the load test to Thursday morning.',
+        state: 'waiting',
+        decidedAt: '',
+        laterUntil: '',
+        folder: ''
+      }
+    ]
+  };
+  const beatAt = now.toISOString();
+  const runner = { title: 'heartbeat', session: 'demo', beatAt };
+  const heartbeat = {
+    v: 1,
+    tickedAt: beatAt,
+    revision: 1,
+    runner: { ...runner, live: true },
+    running: [],
+    waiting: [],
+    next: [],
+    today: { runs: 6, cap: 24, notes: { sent: 1, cap: 3 }, refreshedAt: minutesAgo(48).toISOString() },
+    jobs: { 'needs-you': [], on: [], off: [] },
+    recent: [],
+    inbox: { waiting: 0, rejected: 0 }
+  };
+  const AGENTS = [
+    { name: 'Oppi', emoji: '🐙', proposals: ledgers.proposals, notes: ledgers.notes },
+    { name: 'Nova', emoji: '🦉', proposals: ledgers.proposals.slice(0, 1), notes: ledgers.notes },
+    { name: 'Scout', emoji: '🧭', proposals: [], notes: [] }
+  ];
+  AGENTS.forEach(({ name, emoji, proposals, notes }) => {
+    const home = join(resolve(agentsArg), name);
+    cpSync(HOME_DIR, home, { recursive: true });
+    ['IDENTITY.md', 'AGENTS.md', 'SOUL.md', 'USER.md'].forEach((file) => {
+      const text = readFileSync(join(home, file), 'utf-8');
+      writeAt(home, file, text.replace(/\bAce\b/g, name).replace('**Emoji:** 🤖', `**Emoji:** ${emoji}`));
+      utimesSync(join(home, file), minutesAgo(40 * 24 * 60), minutesAgo(40 * 24 * 60));
+    });
+    // Recent goes by when a file changed, and these were all written just now.
+    ['projects', 'reports', 'knowledge']
+      .flatMap((folder) => readdirSync(join(home, folder), { recursive: true, encoding: 'utf-8' }).map((path) => join(home, folder, path)))
+      .filter((path) => statSync(path).isFile())
+      .forEach((path, index) => utimesSync(path, minutesAgo(18 + index * 97), minutesAgo(18 + index * 97)));
+    writeAt(home, '.state/ledger/proposals.json', JSON.stringify({ proposals }));
+    writeAt(home, '.state/ledger/notes.json', JSON.stringify({ notes }));
+    writeAt(home, '.state/live/heartbeat/runner.json', JSON.stringify({ ...runner, token: 'demo', since: beatAt, every: 55 }));
+    writeAt(home, '.state/cache/heartbeat.json', JSON.stringify(heartbeat));
+  });
+  rmSync(ROOT, { recursive: true });
+  console.log(JSON.stringify({ agents: AGENTS.map(({ name }) => join(resolve(agentsArg), name)) }));
+  process.exit(0);
+}
 
 // A host shim so the version check passes, and a git history so the brain shows commits.
 const shimDir = join(ROOT, 'bin');
