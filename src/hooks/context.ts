@@ -22,6 +22,7 @@ import {
   TIMEZONE,
   TIMEZONE_ISSUE
 } from '@/config';
+import { sessionCalendar } from '@/calendar/view';
 import { followMove, historyStatus, restorePointer } from '@/home/history';
 import type { HostAdapter, SkillCommand } from '@/hosts/contract';
 import { DEFAULT_HOST, HOSTS } from '@/hosts/registry';
@@ -472,9 +473,10 @@ interface GatheredContext {
 }
 
 /**
- * Gather the dynamic SessionStart context once: today's date, last-session
- * tail, today's reports, pinned reports, recent git activity across the tracked
- * repos, and a warning for each home check that fails.
+ * Gather the dynamic SessionStart context once: today's date, the next seven
+ * days of any calendar the operator shares, last-session tail, today's reports,
+ * pinned reports, recent git activity across the tracked repos, and a warning
+ * for each home check that fails.
  * Shared by `assembleContext` (which renders the hook payload) and
  * `contextManifest` (which exposes the structured manifest for the status
  * screen) so the two never drift.
@@ -485,6 +487,7 @@ async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAUL
   const reports = await todaysReports(CONTEXT.REPORTS_BYTES);
   const pinned = pinnedReports(CONTEXT.MAX_PINS);
   const extensions = skillExtensions();
+  const calendar = sessionCalendar(new Date());
 
   const dateStr = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -523,6 +526,16 @@ async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAUL
     reports.entry,
     pinned.entry,
     ...(extensions ? [extensions.entry] : []),
+    ...(calendar
+      ? [
+          {
+            label: 'calendar',
+            status: calendar.content ? ('loaded' as const) : ('unavailable' as const),
+            bytes: calendar.content?.length ?? 0,
+            note: calendar.note
+          }
+        ]
+      : []),
     ...(knowledgeGit ? [homeHistoryLane(knowledgeGit, restoredHistory, skill)] : []),
     ...extraGit
   ];
@@ -630,8 +643,10 @@ async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAUL
     ]);
   }
 
-  // Extensions change how skills behave, so they sit ahead of the long lanes too and the size cap never cuts them.
-  return { dateStr, entries, parts: [today, ...warnings, ...(extensions ? [extensions.content] : []), ...parts] };
+  // Extensions change how skills behave, so they sit ahead of the long lanes too and the size cap never cuts them. The
+  // calendar follows: it has a cap of its own, and a cut would take its wrapper's closing tag.
+  const kept = [extensions?.content, calendar?.content].filter((part) => typeof part === 'string');
+  return { dateStr, entries, parts: [today, ...warnings, ...kept, ...parts] };
 }
 
 /** Join the parts under the hook's size cap; a cut inside a code fence closes the fence so what follows isn't swallowed. */

@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
-import { AGENT_SLUG, CONTEXT, FILES, FOLDERS, PLUGIN_VERSION, staticContextFiles } from '@/config';
+import { AGENT_SLUG, CONTEXT, FILES, FOLDERS, PLUGIN_VERSION, staticContextFiles, TIMEZONE } from '@/config';
 import { CLI_FILE, HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import { manualOverflow, sessionStart } from '@/hooks/session-start';
 import { antigravityHost } from '@/hosts/adapters/antigravity/host';
@@ -216,6 +216,44 @@ describe('sessionStart', () => {
       () => sessionStart({ host: codexHost })
     );
     expect(result.additionalContext).toContain('I am Nova.');
+  });
+
+  test('a busy calendar stays under its own cap, right after the date, and a broken one never stops the session', async () => {
+    const today = todayDate();
+    const events = Array.from({ length: 60 }, (_unused, index) => ({
+      title: `Meeting ${index} ${'about the plan '.repeat(5)}`,
+      start: localISO(shiftDate(today, index % 7), '10:00'),
+      end: localISO(shiftDate(today, index % 7), '10:30'),
+      calendar: 'Work'
+    }));
+    const file = { v: 1, updatedAt: new Date().toISOString(), from: today, to: shiftDate(today, 30), timeZone: TIMEZONE, pendingInvitations: 3, events };
+    const session = async (calendar?: string): Promise<{ context: string; error?: string }> => {
+      const result = await withHome(
+        (home) =>
+          markedHome(home, {
+            'AGENTS.md': '# AGENTS.md\n',
+            'extensions/skills/briefing.md': 'x',
+            'reports/pinned.md': '# Pinned\n\n- [Plan](plans/plan.md)\n',
+            'reports/plans/plan.md': 'x',
+            ...(calendar === undefined ? {} : { '.state/cache/calendar.json': calendar })
+          }),
+        () => sessionStart()
+      );
+      return { context: result.additionalContext ?? '', error: result.error };
+    };
+    const [without, busy, broken] = [await session(), await session(JSON.stringify(file)), await session('{"v":1,')];
+
+    const sections = busy.context.split('\n\n---\n\n');
+    const section = sections.find((part) => part.startsWith('## Calendar')) ?? '';
+    expect(section.length).toBeGreaterThan(1_000);
+    expect(section.length).toBeLessThanOrEqual(1_500);
+    expect(section).toMatch(/…and \d+ more/);
+    expect(section).toContain('</untrusted-source>');
+    expect(sections.filter((part) => part !== section).join('\n\n---\n\n')).toBe(without.context);
+    expect(sections.findIndex((part) => part === section)).toBeLessThan(sections.findIndex((part) => part.startsWith('## Pinned')));
+
+    expect(broken.error).toBeUndefined();
+    expect(broken.context).toBe(without.context);
   });
 
   test('a folder of the home that leads out of it is said every session, since nothing is saved there', async () => {

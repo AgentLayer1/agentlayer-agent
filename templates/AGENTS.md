@@ -24,7 +24,7 @@ The identity stack (SOUL, IDENTITY, USER), the compiled wiki index, active memor
 
 **Dynamic (injected per-session by the plugin's `SessionStart` hook, ≤10KB):**
 
-1. Today's date in your timezone
+1. Today's date in your timezone, and the next seven days of any calendar you share in Oppi for Mac
 2. Last session tail (most recent block of the latest session log)
 3. Today's reports and the reports pinned in `reports/pinned.md`
 4. Recent git activity across the knowledge directory and any configured code repos (`AGENT_GIT_REPOS`)
