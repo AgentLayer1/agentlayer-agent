@@ -423,8 +423,11 @@ describe('card jobs', () => {
     const event = { ...eventOf('e-1', 'run'), event: { ...eventOf('e-1', 'run').event, job: 'weekly-goals' } };
     const claimed = decide(input({ agreements: [CARD], book: justRan, events: [event] }));
     expect(jobOf(claimed.book, 'weekly-goals').run?.trigger).toBe('run');
-    const again = decide(input({ agreements: [CARD], book: claimed.book, now: new Date(at(6)), lastTickAt: at(5) }));
+    const next = { book: claimed.book, now: new Date(at(6)), lastTickAt: at(5) };
+    const again = decide(input({ agreements: [CARD], ...next }));
     expect(again.effects.filter((item) => item.kind === 'card')).toHaveLength(1);
+    const paused = decide(input({ agreements: [{ ...CARD, status: 'paused' }], ...next }));
+    expect(jobOf(paused.book, 'weekly-goals').pending, 'paused since, so nothing waits for the day it is resumed').toBeUndefined();
   });
 });
 

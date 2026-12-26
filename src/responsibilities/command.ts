@@ -156,7 +156,7 @@ const actOn = (card: ResponsibilityCard, command: JobVerb, roots: Awaited<Return
     return { status: ACTION_STATUS.applied, line: `Cleared · ${card.title}` };
   }
   const { runNow, postsCard } = kindOf(card);
-  if (command === 'run' && !postsCard && isChecksOnly(new Date())) {
+  if (command === 'run' && !postsCard && isChecksOnly()) {
     return {
       status: ACTION_STATUS.unchanged,
       line: `${card.title} needs Claude, and this heartbeat runs only checks. Switch it to Claude in the Mac app’s settings, or ask your agent for it in a session.`

@@ -66,10 +66,14 @@ describe('coveredOnDuty', () => {
     expect([...coveredOnDuty(cards)]).toContain('goals-week');
     expect([...coveredOnDuty(gatherCards(roots, new Date(), EMPTY_BOOK, false))]).toContain('briefing-morning');
 
-    const failed = { ...EMPTY_BOOK, jobs: { 'morning-brief': { ...EMPTY_STATE, state: 'error' as const, lastLine: 'it broke' } } };
-    const broken = gatherCards(roots, new Date(), failed, true);
-    expect([...coveredOnDuty(broken)], 'one that failed won’t be written here either').not.toContain('briefing-morning');
-    expect(broken.find((card) => card.name === 'morning-brief')).toMatchObject({ group: 'error', line: 'it broke', needsClaude: true });
+    for (const state of ['error', 'waiting'] as const) {
+      const book = { ...EMPTY_BOOK, jobs: { 'morning-brief': { ...EMPTY_STATE, state, lastLine: 'it broke', waitingOn: 'Acme’s reply' } } };
+      const briefWith = (checksOnly: boolean) => gatherCards(roots, new Date(), book, checksOnly).find((card) => card.name === 'morning-brief');
+      const line = briefWith(false)?.line ?? '';
+      expect(line).toContain(state === 'error' ? 'it broke' : 'Acme’s reply');
+      expect(briefWith(true), 'it still says why').toMatchObject({ group: state, line, needsClaude: true });
+      expect([...coveredOnDuty(gatherCards(roots, new Date(), book, true))], 'and won’t be written here either').not.toContain('briefing-morning');
+    }
   });
 });
 

@@ -921,10 +921,14 @@ export const decide = (input: DecideInput): Decision => {
         jobOf(acc.book, agreement.name).lastRunAt || jobOf(acc.book, agreement.name).armedAt
           ? acc
           : setJob(acc, agreement.name, (state) => ({ ...state, armedAt: ctx.at })),
-      dropStalePending(statuses, ctx)
+      statuses
     );
   const seenEnded = seen && ctx.fromRunner ? endSeen(attach(armed, seen), ctx, seen) : armed;
-  const ended = endLost(seen?.off === true && ctx.fromRunner ? endOff(seenEnded, ctx, seen) : seenEnded, ctx);
+  // A run that ends here can leave its work waiting again, so what is off is dropped after.
+  const ended = dropStalePending(
+    endLost(seen?.off === true && ctx.fromRunner ? endOff(seenEnded, ctx, seen) : seenEnded, ctx),
+    ctx
+  );
   // A job this tick just ended or paused is over, whatever its file said when the tick began.
   const over = new Set(ended.effects.flatMap((item) => (item.kind === 'status' ? [item.job] : [])));
   const running = input.agreements.filter((agreement) => inTerm(agreement, ctx.day) && !over.has(agreement.name));

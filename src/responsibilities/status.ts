@@ -39,7 +39,7 @@ export const gatherCards = (
   roots: Roots,
   now: Date = new Date(),
   book: JobBook = readBook(),
-  checksOnly: boolean = isChecksOnly(now)
+  checksOnly: boolean = isChecksOnly()
 ): ResponsibilityCard[] => cardsOf(loadAll(roots), now, book, checksOnly);
 
 /** The cards of responsibilities already loaded, for a caller that read them for something else too. */
@@ -64,12 +64,14 @@ const withoutModel = (card: ResponsibilityCard): ResponsibilityCard => {
     return card;
   }
   const { nextDueAt: _nextDueAt, ...rest } = card;
-  // One that waits on the operator or failed keeps its own words, which still need them.
-  return { ...rest, needsClaude: true, ...(STANDING_OF[card.group] === 'on' ? { line: 'needs Claude' } : {}) };
+  // One that failed or waits on something keeps its own words, which still say why.
+  return { ...rest, needsClaude: true, ...(isIdle(card) ? { line: 'needs Claude' } : {}) };
 };
+
+const isIdle = (card: ResponsibilityCard): boolean => card.group === GROUP.active || card.group === GROUP.pilot;
 
 // The scout runs only while the home has notes on; with them off its card says so, not that it hasn't run yet.
 const scoutAsItIs = (card: ResponsibilityCard): ResponsibilityCard =>
-  kindOf(card).kind === KINDS.scout.kind && env('AGENT_NOTES_SCOUT') !== 'true' && (card.group === GROUP.active || card.group === GROUP.pilot)
+  kindOf(card).kind === KINDS.scout.kind && env('AGENT_NOTES_SCOUT') !== 'true' && isIdle(card)
     ? { ...card, line: 'waits for notes: /agentlayer:configure-skills → Notes turns them on' }
     : card;

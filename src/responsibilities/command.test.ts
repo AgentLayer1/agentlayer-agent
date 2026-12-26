@@ -83,11 +83,13 @@ test('Run now says the job waits for a runner while none is live, and starts at 
 });
 
 test('Run now on work that needs a model says so while the heartbeat runs only checks, and queues nothing', async () => {
-  homeWith({ upgraded: true, tickedAt: new Date() });
-  const view: unknown = JSON.parse(readFileSync(FILES.HEARTBEAT_VIEW, 'utf-8'));
-  writeFileSync(FILES.HEARTBEAT_VIEW, JSON.stringify(Object.assign({}, view, { checks: true })));
-  const { lines } = await quietly('run', ['ada-reviews']);
-  expect(lines[0]).toContain('needs Claude');
+  for (const minutesAgo of [0, 8, 600]) {
+    homeWith({ upgraded: true, tickedAt: new Date(Date.now() - minutesAgo * 60_000) });
+    const view: unknown = JSON.parse(readFileSync(FILES.HEARTBEAT_VIEW, 'utf-8'));
+    writeFileSync(FILES.HEARTBEAT_VIEW, JSON.stringify(Object.assign({}, view, { checks: true })));
+    const { lines } = await quietly('run', ['ada-reviews']);
+    expect(lines[0], `the last tick ${minutesAgo} minutes ago`).toContain('needs Claude');
+  }
   expect(readInbox({ limit: 10 })).toEqual([]);
 });
 

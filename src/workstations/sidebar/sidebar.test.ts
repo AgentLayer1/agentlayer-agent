@@ -81,7 +81,7 @@ const pageApi = (() => {
   });
   const source = ['model.js', 'actions.js', 'items.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
   vm.runInContext(
-    `${source}\n;globalThis.api = { fileHref, messageActions, waitsBehind, runStateOf, commandsFor, routeAction, readLocation, link, healthOf, taskActions, goalActions, LOOK_QUESTION, dataOf, inboxOf, ideaModel };`,
+    `${source}\n;globalThis.api = { fileHref, messageActions, waitsBehind, runStateOf, commandsFor, routeAction, readLocation, link, healthOf, taskActions, goalActions, jobActions, laneOf, LOOK_QUESTION, dataOf, inboxOf, ideaModel };`,
     context
   );
   return Reflect.get(context, 'api') as {
@@ -100,6 +100,8 @@ const pageApi = (() => {
     healthOf: (view: object | null, now: number) => string;
     taskActions: (data: object, task: object) => object[];
     goalActions: (data: object, horizon: string, goal: object) => object[];
+    jobActions: (data: object, job: object) => { label: string; main: boolean }[];
+    laneOf: (job: object) => { word: string };
   };
 })();
 
@@ -157,6 +159,15 @@ describe('the page’s rules', () => {
 
   test('asks Take a look as the CLI does', () => {
     expect({ ...pageApi.LOOK_QUESTION }).toEqual({ ...LOOK });
+  });
+
+  test('a job whose file won’t load offers only the file, and one that needs Claude still says what holds it up', () => {
+    const data = { commands: pageApi.commandsFor(entry) };
+    const labels = (job: object) => pageApi.jobActions(data, { name: 'acme', file: '/x/acme.md', ...job }).map(({ label, main }) => (main ? `${label}!` : label));
+    expect(labels({ group: 'invalid' })).toEqual(['Open file!']);
+    expect(labels({ group: 'active' })).toEqual(['Run now!', 'Pause', 'Open file']);
+    const words = ['active', 'pilot', 'waiting', 'error'].map((group) => pageApi.laneOf({ group, needsClaude: true }).word);
+    expect(words).toEqual(['Needs Claude', 'Needs Claude', 'Waiting', 'Failed']);
   });
 
   test('offers Later only on a card that is not already later', () => {

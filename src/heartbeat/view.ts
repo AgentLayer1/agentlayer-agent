@@ -4,7 +4,7 @@ import { type JobBook } from '@/responsibilities/ledger';
 import { type ResponsibilityCard } from '@/responsibilities/view';
 import { isRecord } from '@/shared/json-block';
 import { writeFileAtomic } from '@/shared/utils';
-import { HEALTH, healthOf, isLive, parseLock, type RunnerLock } from '../../mods/heartbeat/contract';
+import { isLive, parseLock, type RunnerLock } from '../../mods/heartbeat/contract';
 import { STANDING_OF, STANDINGS, type Group, type Standing } from '../../mods/shared/lanes';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -172,8 +172,18 @@ export const readView = (path: string = FILES.HEARTBEAT_VIEW): HeartbeatView | n
   }
 };
 
-/** Whether what ticks this home runs only checks, so no work that needs a model will happen. */
-export const isChecksOnly = (now: Date): boolean => healthOf(readView(), now) === HEALTH.checks;
+interface Engine {
+  readonly checks?: boolean;
+  readonly runner: HeartbeatView['runner'];
+  readonly offAt?: string;
+}
+
+/**
+ * Whether what ticks this home runs only checks, so no work that needs a model will happen. However long ago the last
+ * tick was: a Mac that slept wakes to the same heartbeat.
+ */
+export const isChecksOnly = (view: Engine | null = readView()): boolean =>
+  view?.checks === true && view.runner?.live !== true && !view.offAt;
 
 /** Writes the view as JSON, and as a script `dashboard.html` loads from disk. */
 export const writeView = (view: HeartbeatView): void => {

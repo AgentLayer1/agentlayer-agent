@@ -51,7 +51,7 @@ import { refreshedAtNow, refreshNow } from './refresh';
 import { addResultCards } from './results';
 import { sweepCards } from './sweep';
 import { addBrainCards } from './tidy';
-import { buildView, readRunner, readView, runnerLive, viewRunner, writeView, type HeartbeatView } from './view';
+import { buildView, isChecksOnly, readRunner, readView, runnerLive, viewRunner, writeView, type HeartbeatView } from './view';
 
 const INBOX_BATCH = 100;
 const heartbeatLog = log.with('heartbeat');
@@ -543,7 +543,7 @@ export const viewNow = async (now: Date, known?: TickKnown): Promise<HeartbeatVi
   return buildView({
     tickedAt: known?.tickedAt ?? saved?.tickedAt ?? '',
     book,
-    cards: withoutReplaced(cardsOf(loaded, now, book, checks && runner?.live !== true && !book.offAt)),
+    cards: withoutReplaced(cardsOf(loaded, now, book, isChecksOnly({ checks, runner, offAt: book.offAt }))),
     runner,
     checks,
     needsRunner: (job) => !kindOf(byName.get(job) ?? {}).postsCard,
