@@ -58,7 +58,7 @@ interface Cell {
 }
 
 /** How an item comes off, in a few words for the table, coloured by what the reader does. */
-const howItGoes = ({ removal }: FootprintItem): Cell => {
+const howItGoes = ({ area, removal }: FootprintItem): Cell => {
   switch (removal.kind) {
     case 'command':
       return {
@@ -68,7 +68,7 @@ const howItGoes = ({ removal }: FootprintItem): Cell => {
     case 'edit':
       return { text: `edit ${countOf(removal.lines.length, 'line')}`, color: ANSI.yellow };
     case 'manual':
-      return { text: 'check in Xcode', color: ANSI.cyan };
+      return { text: `check in ${area}`, color: ANSI.cyan };
     case 'folder':
       return { text: 'yours to keep', color: BRAND };
   }

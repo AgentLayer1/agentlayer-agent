@@ -411,26 +411,44 @@ describe('footprint', () => {
     expect(found()).toEqual([]);
     const ada = agent('Ada #1 100%');
     const tab = (id: string, home: string) => ({ id, url: `${pathToFileURL(join(home, 'dashboard.sidebar.html')).href}#host=cmux` });
-    write(dock, { controls: [tab('agentlayer-ada', ada), { id: 'odd', url: 'file:///100%/dashboard.sidebar.html' }] });
+    const copy = join(folder, 'dock.json.bak-20261220-101500');
+    write(dock, {
+      controls: [tab('agentlayer-ada', ada), tab('the-operators-own', ada), { id: 'odd', url: 'file:///100%/dashboard.sidebar.html' }]
+    });
     write(join(folder, 'cmux.json.bak-1'), 'the operator’s own copy');
-    write(join(folder, 'dock.json.bak-1'), '{}');
-    const [own, files] = found();
+    write(join(folder, 'dock.json.bak-mine'), 'the operator’s own copy');
+    mkdirSync(join(folder, 'dock.json.bak-20261220-101501'));
+    write(copy, '{}');
+    const [own, files, ...rest] = found();
     expect(own).toMatchObject({ group: GROUPS.AGENT, home: ada, path: dock, removal: { lines: ['controls: the entry whose id is "agentlayer-ada"'] } });
-    expect(files?.removal).toEqual({ kind: 'command', commands: [`rm -rf '${join(folder, 'dock.json.bak-1')}'`] });
+    expect(files?.removal).toEqual({ kind: 'command', commands: [`rm -rf '${copy}'`] });
+    expect(rest).toEqual([]);
   });
 
-  test('the Mac app is listed once it has been used, with everything it keeps', () => {
-    const { dirs, write, gather } = machine();
-    const found = () => gather().items.filter(({ id }) => id === 'mac-app');
+  test('the Mac app is listed once it has been used, with everything it keeps, and as each agent’s own step', () => {
+    const { dirs, write, gather, agent } = machine();
+    const found = () => gather().items.filter(({ area }) => area === 'Oppi for Mac');
+    const [ada, nova] = [agent('Ada'), agent('Nova')];
+    const calendar = join(ada, '.state', 'cache', 'calendar.json');
+    write(calendar, '{}');
     expect(found()).toEqual([]);
     const library = join(dirs.user, 'Library');
     const preferences = join(library, 'Preferences', 'one.agentlayer.oppi.plist');
     write(preferences, '');
+    const paths = [
+      calendar,
+      '/Applications/Oppi.app',
+      join(dirs.user, 'Applications', 'Oppi.app'),
+      join(library, 'Application Support', 'Oppi'),
+      preferences
+    ];
     expect(found()).toMatchObject([
-      {
-        group: GROUPS.SHARED,
-        removal: { commands: [`rm -rf '/Applications/Oppi.app'`, `rm -rf '${join(library, 'Application Support', 'Oppi')}'`, `rm -rf '${preferences}'`] }
-      }
+      { group: GROUPS.AGENT, home: ada, removal: { kind: 'manual' } },
+      { group: GROUPS.AGENT, home: nova, removal: { kind: 'manual' } },
+      { group: GROUPS.SHARED, removal: { commands: paths.map((path) => `rm -rf '${path}'`) } }
+    ]);
+    expect(gather({ home: ada }).items.filter(({ area }) => area === 'Oppi for Mac'),'one agent goes, the app stays').toMatchObject([
+      { id: `mac-app:${ada}` }
     ]);
   });
 

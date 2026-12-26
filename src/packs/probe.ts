@@ -16,7 +16,7 @@ import {
   secretStatus
 } from '@/shared/env';
 import { isRecord, stringsOf } from '@/shared/json-block';
-import { MAC_APP } from '@/shared/mac-app';
+import { macApps } from '@/shared/mac-app';
 import { listMarkdown, readText } from '@/shared/text';
 import { runVersion } from '@/upgrade/hosts';
 import { videoParts } from '@/video/registry';
@@ -68,8 +68,7 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
     exists: (path) => existsSync(join(home, path)),
     finances: financeEntities(home),
     macos,
-    // The operator's own Applications folder counts too, as the installer has it.
-    macApp: macos && [MAC_APP, join(userDir, MAC_APP)].some((path) => existsSync(path)),
+    macApp: macos && macApps(userDir).some((path) => existsSync(path)),
     command: (name) => Bun.which(name) !== null,
     hosts: {
       codex: { installed: runVersion('codex') !== null, wired: host('codex').usedBy(home) },

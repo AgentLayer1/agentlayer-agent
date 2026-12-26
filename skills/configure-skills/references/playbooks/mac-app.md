@@ -11,7 +11,7 @@ A menu bar app that shows every agent on this Mac: its inbox, jobs, tasks and re
 1. **Oppi for Mac**, from https://agentlayer.one/oppi#mac-app: open the disk image, drag Oppi onto Applications, then open it from there.
 2. **A terminal for the sessions it opens**, when neither `/Applications/Rex.app` nor `/Applications/cmux.app` is there. Recommend **Rex** (https://superlogical.com/rex/download): free, sessions keep running when its window closes, and each tab says whether its agent is working, waiting or done. **cmux** (https://cmux.com) is the open-source choice. Any other terminal works too, by pasting.
 
-Wait for them to say it's done, then check with `ls -d /Applications/Oppi.app`.
+Wait for them to say it's done, then check that `ls -d /Applications/Oppi.app ~/Applications/Oppi.app` lists one of them.
 
 **(3) The first minute in the app.** Settings opens by itself. Give them these, with this home's path filled in:
 

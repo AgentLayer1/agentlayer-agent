@@ -11,7 +11,8 @@ import { boundHome, linkTarget, ownsHome, recordedGitDir } from '@/home/git-dir-
 import { entriesOf } from '@/hosts/adapters/antigravity/host';
 import { agentFunctions } from '@/hosts/adapters/claude/launcher';
 import { isRecord } from '@/shared/json-block';
-import { MAC_APP } from '@/shared/mac-app';
+import { macApps } from '@/shared/mac-app';
+import { dataDirOf } from '@/shared/naming';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
 import { listDirs } from '@/shared/text';
 import { countOf } from '@/shared/utils';
@@ -124,6 +125,9 @@ const sidebarHome = (url: unknown): string | undefined => {
   }
 };
 
+// The name an earlier version gave its copies; any other is the operator's own.
+const DOCK_COPY = /^dock\.json\.bak-\d{8}-\d{6}(-\d+)?$/;
+
 // Before the Mac app, each agent's sidebar was a tab in cmux's Dock, and before that a file of cmux's own.
 const cmux = (machine: Machine): FootprintItem[] => {
   const folder = join(machine.dirs.user, '.config', 'cmux');
@@ -131,12 +135,15 @@ const cmux = (machine: Machine): FootprintItem[] => {
   const { controls } = readJson(path);
   const tabs = (Array.isArray(controls) ? controls : []).filter(isRecord).flatMap((control) => {
     const home = sidebarHome(control.url);
-    return home === undefined ? [] : [{ id: String(control.id), home }];
+    // One without our id is a tab the operator made for the same page.
+    return home !== undefined && String(control.id).startsWith('agentlayer-') ? [{ id: String(control.id), home }] : [];
   });
-  const files = [
-    ...[join('sidebars', 'agentlayer.js')].filter((name) => existsSync(join(folder, name))),
-    ...(existsSync(folder) ? readdirSync(folder) : []).filter((name) => name.startsWith('dock.json.bak-'))
-  ].map((name) => join(folder, name));
+  const copies = (existsSync(folder) ? readdirSync(folder, { withFileTypes: true }) : [])
+    .filter((entry) => entry.isFile() && DOCK_COPY.test(entry.name))
+    .map((entry) => entry.name);
+  const files = [...[join('sidebars', 'agentlayer.js')].filter((name) => existsSync(join(folder, name))), ...copies].map((name) =>
+    join(folder, name)
+  );
   return [
     ...tabs.map(
       ({ id, home }): FootprintItem => ({
@@ -161,22 +168,47 @@ const cmux = (machine: Machine): FootprintItem[] => {
   ];
 };
 
-const macApp = ({ dirs }: Machine): FootprintItem[] => {
+const macApp = ({ dirs, homes }: Machine): FootprintItem[] => {
   const library = join(dirs.user, 'Library');
   const preferences = join(library, 'Preferences', 'one.agentlayer.oppi.plist');
-  return when(existsSync(preferences), {
-    id: 'mac-app',
-    group: GROUPS.SHARED,
-    area: 'Mac app',
-    title: 'Oppi for Mac',
-    why: 'The optional menu bar app that shows your agents and runs their heartbeats.',
-    path: preferences,
-    removal: {
-      kind: 'command',
-      commands: [MAC_APP, join(library, 'Application Support', 'Oppi'), preferences].map((path) => deleteCommand(path, dirs.platform)),
-      note: 'First turn off Open at login in its Settings, under General, then quit it, which ends the heartbeats it runs.'
+  if (!existsSync(preferences)) {
+    return [];
+  }
+  // Only the app takes these away, so with it gone each would stay, and be read, until its last day.
+  const calendars = homes.map((home) => join(dataDirOf(home), 'cache', 'calendar.json')).filter((path) => existsSync(path));
+  return [
+    ...homes.map(
+      (home): FootprintItem => ({
+        id: `mac-app:${home}`,
+        group: GROUPS.AGENT,
+        home,
+        area: 'Oppi for Mac',
+        title: 'Its place in the menu bar app',
+        why: 'The app runs this agent’s heartbeat and keeps the calendars you share with it in its folder.',
+        path: preferences,
+        removal: {
+          kind: 'manual',
+          commands: ['open -a Oppi'],
+          note: 'If the app’s Settings, under Agents, list this agent, remove it there. That ends its heartbeat and takes its calendar file away. The app keeps that list, so this can’t be checked from here.'
+        }
+      })
+    ),
+    {
+      id: 'mac-app',
+      group: GROUPS.SHARED,
+      area: 'Oppi for Mac',
+      title: 'The app, its settings and its files',
+      why: 'The optional menu bar app that shows your agents and runs their heartbeats.',
+      path: preferences,
+      removal: {
+        kind: 'command',
+        commands: [...calendars, ...macApps(dirs.user), join(library, 'Application Support', 'Oppi'), preferences].map((path) =>
+          deleteCommand(path, dirs.platform)
+        ),
+        note: 'First turn off Open at login in its Settings, under General, then quit it, which ends the heartbeats it runs.'
+      }
     }
-  });
+  ];
 };
 
 const helpdesk = (machine: Machine): FootprintItem[] => {
