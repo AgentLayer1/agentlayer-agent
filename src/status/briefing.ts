@@ -1,3 +1,4 @@
+import { briefCalendar } from '@/calendar/view';
 import { FOLDERS } from '@/config';
 import { readProposalLedger } from '@/proposals/ledger';
 import { expiredLately } from '@/proposals/rules';
@@ -38,6 +39,8 @@ export interface BriefFacts {
   readonly day: string;
   /** That day in the Umm al-Qura calendar, for an operator who keeps it. */
   readonly hijri: string;
+  /** What the operator has on: that day for a morning brief, the day after it for a wrap. Null when it isn't known. */
+  readonly calendar: string | null;
   /** Each entity's tax position; null when the home has none, or it couldn't be read (`taxProblem`). */
   readonly tax: readonly TaxPosition[] | null;
   readonly taxProblem?: string;
@@ -119,13 +122,14 @@ const taxOf = async (day: string): Promise<Pick<BriefFacts, 'tax' | 'taxProblem'
   }
 };
 
-/** What a brief can't work out for itself: the dates, the tax owed, what the operator already heard, what expired. */
+/** What a brief can't work out for itself: the dates, what's on, the tax owed, what the operator already heard, what expired. */
 export const briefFacts = async (brief: Brief, now: Date): Promise<BriefFacts> => {
   const day = briefDay(brief, now);
   const last = lastBrief(brief, day);
   return {
     day,
     hijri: hijriDate(Date.parse(`${day}T12:00:00Z`), 'UTC'),
+    calendar: briefCalendar(brief === 'evening' ? shiftDate(day, 1) : day, now),
     ...(await taxOf(day)),
     heard: last ? heardSince(readTasks().tasks, last, day) : [],
     expired: expiredLately(readProposalLedger(), now)

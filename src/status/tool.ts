@@ -43,7 +43,7 @@ export const tools: ToolDef[] = [
     name: 'briefing_facts',
     description:
       "What a morning or evening brief can't work out for itself, read-only: the day it is about, that day's Hijri date, " +
-      "each entity's tax position when the home keeps finances, the tasks the last brief of this kind named that haven't " +
+      "what the operator has on (`calendar`: that day for a morning, the day after for an evening, null when it isn't known), each entity's tax position when the home keeps finances, the tasks the last brief of this kind named that haven't " +
       'changed since and press on nobody (`heard`), and the cards that left the inbox unanswered in the last day.',
     inputSchema: {
       brief: z.enum(BRIEFS).describe('Which brief is being written.')

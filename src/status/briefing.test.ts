@@ -1,9 +1,9 @@
-import { FILES, FOLDERS } from '@/config';
+import { FILES, FOLDERS, TIMEZONE } from '@/config';
 import { updateProposals, type Proposal } from '@/proposals/ledger';
 import type { WorkTask } from '@/work/model';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { briefDay, briefFacts, heardSince } from './briefing';
 
 const taskOf = (id: string, fields: Partial<WorkTask> = {}): WorkTask => ({
@@ -96,6 +96,35 @@ describe('the facts of a home', () => {
   test('names the day in the Umm al-Qura calendar too, and with no finances says nothing about tax', async () => {
     const facts = await briefFacts('morning', new Date('2026-02-18T09:00:00Z'));
     expect([facts.hijri, facts.tax, facts.taxProblem]).toEqual(['1 Ramadan 1447', null, undefined]);
+  });
+
+  test('carry the day itself for a morning, the coming one for a wrap even past midnight, and null with no calendar', async () => {
+    const event = (title: string, day: string) => ({ title, day, calendar: 'Family' });
+    const calendarFor = async (brief: 'morning' | 'evening', now: Date): Promise<string | null> => (await briefFacts(brief, now)).calendar;
+    const [morning, evening, late] = [new Date(2026, 11, 24, 7, 0), new Date(2026, 11, 24, 21, 0), new Date(2026, 11, 25, 1, 0)];
+    expect(await calendarFor('morning', morning)).toBeNull();
+    mkdirSync(dirname(FILES.CALENDAR), { recursive: true });
+    writeFileSync(
+      FILES.CALENDAR,
+      JSON.stringify({
+        v: 1,
+        updatedAt: morning.toISOString(),
+        from: '2026-12-24',
+        to: '2027-01-23',
+        timeZone: TIMEZONE,
+        pendingInvitations: 0,
+        events: [event('Thursday thing', '2026-12-24'), event('Friday thing', '2026-12-25'), event('Saturday thing', '2026-12-26')]
+      })
+    );
+    try {
+      const named = async (brief: 'morning' | 'evening', now: Date) => (await calendarFor(brief, now))?.match(/\w+ thing/g);
+      expect(await named('morning', morning)).toEqual(['Thursday thing']);
+      expect(await named('evening', evening)).toEqual(['Friday thing']);
+      expect(await named('evening', late), 'still the coming morning').toEqual(['Friday thing']);
+      expect(await calendarFor('morning', new Date(2027, 2, 1, 7, 0)), 'a day the file never reached').toBeNull();
+    } finally {
+      rmSync(FILES.CALENDAR);
+    }
   });
 
   test("finances that can't be read cost the tax line alone, with the reason", async () => {
