@@ -62,7 +62,7 @@ export const codexAccountOf = (home: string, userHome: string = homedir()): stri
 
 /** The home's account folder, made when it has none, and not in use until `activateCodexAccount`. */
 export const codexAccountFor = (home: string, userHome: string = homedir()): string => {
-  const [had] = accountsOf(home, userHome).toSorted((a, b) => Number(b.inUse) - Number(a.inUse));
+  const [had] = accountsOf(home, userHome);
   if (had) {
     return had.folder;
   }

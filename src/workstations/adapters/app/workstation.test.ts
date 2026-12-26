@@ -59,6 +59,7 @@ test('a Start the app couldn’t open says why and leaves every item it took wai
 
 test('outside the app it reaches nothing, so the command to run is handed back', () => {
   expect(appWorkstation.isHere({})).toBe(false);
+  expect(appWorkstation.isHere({ AGENTLAYER_APP: join(dir, 'Gone.app') }), 'the app was moved or deleted since').toBe(false);
   updateProposals(() => ({ next: EMPTY_LEDGER, result: undefined }));
   expect(start(propose('Reply to the review')).status).toBe('requested');
   expect(states()).toEqual(['waiting']);

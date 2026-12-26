@@ -24,7 +24,7 @@ import { delimiter, resolve } from 'node:path';
 import { HOME_MARKER_FILES, RUNTIME_DIR, TEST_HOME_VAR, pluginName } from './shared/naming';
 
 Object.keys(process.env)
-  .filter((key) => key.startsWith('AGENT_') || key.startsWith('GIT_'))
+  .filter((key) => ['AGENT_', 'AGENTLAYER_', 'GIT_'].some((prefix) => key.startsWith(prefix)))
   .forEach((key) => delete process.env[key]);
 
 // `mkdtemp`, never a fixed name: $TMPDIR is per-uid, so a stable path would be shared with any

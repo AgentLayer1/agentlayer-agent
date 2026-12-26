@@ -1,5 +1,6 @@
 import { env } from '@/shared/env';
 import type { Workstation } from '@/workstations/contract';
+import { existsSync } from 'node:fs';
 
 /** The Mac app's executable, which the app names on every command and session it starts. */
 const APP_VAR = 'AGENTLAYER_APP';
@@ -26,8 +27,8 @@ const ask = (args: string[], input = ''): string => {
 
 /** The Mac app, which opens a session in whichever workstation the operator chose in it, and a file in its default app. */
 export const appWorkstation: Workstation = {
-  name: 'app',
-  isHere: (from) => Boolean(from[APP_VAR]),
+  // A session keeps the variable after the app is moved or deleted, and then its lines are the operator's to run.
+  isHere: (from) => existsSync(from[APP_VAR] ?? ''),
   // The prompt goes in as text: its file is in the home, where it could change before a shell reads it.
   start: ({ home, prompt, launcher, title }) =>
     ask(['open-session', '--home', home, '--launcher', launcher, '--title', title], prompt),

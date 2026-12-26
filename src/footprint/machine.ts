@@ -1,9 +1,9 @@
 /**
- * What AgentLayer leaves on the machine outside the host CLIs: the history folders, tabs an older version put in cmux's Dock, a shell
- * function, helpdesk downloads, Xcode's folder grant, the plugin's own folders, and each agent's
- * folder itself.
+ * What AgentLayer leaves on the machine outside the host CLIs: the history folders, what an older version put in
+ * cmux's settings, a shell function, helpdesk downloads, Xcode's folder grant, the plugin's own folders, and each
+ * agent's folder itself.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { downloadsFolder } from '@/helpdesk/download';
 import { boundHome, linkTarget, ownsHome, recordedGitDir } from '@/home/git-dir-record';
@@ -11,15 +11,18 @@ import { entriesOf } from '@/hosts/adapters/antigravity/host';
 import { agentFunctions } from '@/hosts/adapters/claude/launcher';
 import { isRecord } from '@/shared/json-block';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
-import { listDirs, readTextIfExists } from '@/shared/text';
+import { listDirs } from '@/shared/text';
 import { countOf } from '@/shared/utils';
 import { claudeMarketplaces } from './claude';
 import {
   deleteCommand,
   deleteEmptyCommand,
   GROUPS,
+  homeNamed,
   isPluginCopy,
+  ownedBy,
   readJson,
+  readLines,
   readToml,
   when,
   type FootprintItem,
@@ -110,19 +113,40 @@ const shellFunction = (machine: Machine): FootprintItem[] => {
   }));
 };
 
-// Before the Mac app, each agent's sidebar was a tab in cmux's Dock.
-const cmuxDock = ({ dirs }: Machine): FootprintItem[] => {
-  const path = join(dirs.user, '.config', 'cmux', 'dock.json');
-  const lines = (readTextIfExists(path) ?? '').split('\n').filter((line) => line.includes('/dashboard.sidebar.html'));
-  return when(lines.length > 0, {
-    id: 'cmux-dock',
-    group: GROUPS.LEFTOVER,
-    area: 'cmux',
-    title: 'AgentLayer’s tabs in cmux’s Dock',
-    why: 'An older version put each agent’s sidebar there. Nothing runs the buttons in these tabs any more; the Mac app shows the sidebar now.',
-    path,
-    removal: { kind: 'edit', lines, note: 'Delete each control that holds one of these lines, from its opening brace to its closing one, then reload cmux’s settings.' }
+// Before the Mac app, each agent's sidebar was a tab in cmux's Dock, and before that a file of cmux's own.
+const cmux = (machine: Machine): FootprintItem[] => {
+  const folder = join(machine.dirs.user, '.config', 'cmux');
+  const path = join(folder, 'dock.json');
+  const tabs = readLines(path).flatMap((line) => {
+    const page = /file:\/\/([^"]+)\/dashboard\.sidebar\.html/.exec(line)?.[1];
+    return page === undefined ? [] : [{ line, home: decodeURI(page) }];
   });
+  const files = [
+    ...[join('sidebars', 'agentlayer.js')].filter((name) => existsSync(join(folder, name))),
+    ...(existsSync(folder) ? readdirSync(folder) : []).filter((name) => /^(dock|cmux)\.json\.bak-/.test(name))
+  ].map((name) => join(folder, name));
+  return [
+    ...tabs.map(
+      ({ line, home }): FootprintItem => ({
+        id: `cmux-dock:${home}`,
+        ...ownedBy(homeNamed(machine, home)),
+        area: 'cmux',
+        title: `${basename(home)}’s tab in cmux’s Dock`,
+        why: 'An earlier version put the agent’s sidebar there. Nothing runs its buttons any more; the Mac app shows the sidebar now.',
+        path,
+        removal: { kind: 'edit', lines: [line], note: 'Delete the control that holds this line, from its opening brace to its closing one, then close the tab.' }
+      })
+    ),
+    ...when(files.length > 0, {
+      id: 'cmux-files',
+      group: GROUPS.SHARED,
+      area: 'cmux',
+      title: 'Files from the older cmux sidebar',
+      why: 'The sidebar file an earlier version kept in cmux’s folder, and the copies it made of your settings first.',
+      path: folder,
+      removal: { kind: 'command', commands: files.map((file) => deleteCommand(file, machine.dirs.platform)) }
+    })
+  ];
 };
 
 const helpdesk = (machine: Machine): FootprintItem[] => {
@@ -234,7 +258,7 @@ export const machineItems = (machine: Machine): FootprintItem[] => [
   ...history(machine),
   ...xcode(machine),
   ...pluginItems(machine),
-  ...cmuxDock(machine),
+  ...cmux(machine),
   ...shellFunction(machine),
   ...helpdesk(machine),
   ...folders(machine)

@@ -28,6 +28,13 @@ Already have months of chats somewhere else? [Bring your history](https://agentl
 
 Your agent wakes up as Oppi 🐙. An octopus keeps many arms busy at once with one brain behind them, and that is how it works for you: several jobs in flight, one memory of all of them. Call it whatever you like; Oppi is just who shows up first. See [why an octopus](https://agentlayer.one/docs/run/naming#why-an-octopus).
 
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/mac-app.webp" />
+  <img src="assets/mac-app-light.webp" alt="Oppi for Mac with three agents, Oppi, Nova and Scout: an agent's jobs, its tasks and inbox, and its reports" width="900" />
+</picture>
+</div>
+
 On a Mac, the optional [Oppi menu bar app](https://agentlayer.one/docs/workstation/mac-app) keeps your agents one click away: each agent's inbox, jobs, tasks, projects, goals and reports in one panel, with its heartbeat running in the background. Press Start on something and the session opens in the terminal you picked. It's a companion, so everything works without it: the same page opens from disk in any browser.
 
 ## Install

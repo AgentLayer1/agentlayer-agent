@@ -1,6 +1,5 @@
-import { announceProposals, redrawHome } from '@/workstations/registry';
+import { redrawHome } from '@/workstations/registry';
 import { FOLDERS } from '@/config';
-import { isShown } from '@/messages/choices';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
@@ -138,7 +137,6 @@ export const tools: ToolDef[] = [
       if (added.length || retired.length) {
         redrawHome(FOLDERS.HOME);
       }
-      announceProposals(added.filter(({ laterUntil }) => isShown(laterUntil, now.getTime())).map(({ title }) => title));
       return {
         added: added.map(({ id, title }) => ({ id, title })),
         refused: [...refused, ...unusable],

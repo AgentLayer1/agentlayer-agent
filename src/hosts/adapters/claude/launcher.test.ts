@@ -203,6 +203,21 @@ describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', ()
     expect(start()).toBe(`codex|${account}|-c|cli_auth_credentials_store=auto|`);
   });
 
+  // A Mac's disk takes a folder's name in any case, and bash keeps the one that was typed.
+  test.skipIf(process.platform !== 'darwin')('--codex finds the account from a folder typed in another case', () => {
+    const home = join(user, 'case', 'Nova');
+    mkdirSync(home, { recursive: true });
+    const account = codexAccountFor(home, user);
+    activateCodexAccount(account);
+    const started = shells.map((shell) =>
+      Bun.spawnSync([shell, '-c', `. "${AGENT_FUNCTION_TEMPLATE}"; cd "${home.toLowerCase()}" && agent --codex`], {
+        cwd: user,
+        env: { HOME: user, PATH: [bin, process.env.PATH].join(delimiter) }
+      }).stdout.toString()
+    );
+    expect(started).toEqual(shells.map(() => `codex|${account}|-c|cli_auth_credentials_store=auto|`));
+  });
+
   test.skipIf(Bun.which('pwsh') === null)(
     "PowerShell: the same, and the operator's own CODEX_HOME comes back",
     () => {

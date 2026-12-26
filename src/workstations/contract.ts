@@ -7,8 +7,6 @@ import type { StartInput } from '@/sessions/launch';
  * reaches workstations only through `src/workstations/registry.ts`.
  */
 export interface Workstation {
-  /** Never changes: it is how a test and a log line name it. */
-  name: string;
   /** Whether this process runs under it, read from the environment it inherited. */
   isHere: (env: Readonly<Record<string, string | undefined>>) => boolean;
   /** Opens a session running the prompt, and says where it opened; throws with why when it couldn't. */
@@ -17,6 +15,4 @@ export interface Workstation {
   openFile?: (home: string, path: string) => void;
   alert?: AlertAdapter;
   notes?: NoteAdapter;
-  /** Tells the operator new proposals are waiting. */
-  announce?: (titles: readonly string[], agentName: string) => void;
 }

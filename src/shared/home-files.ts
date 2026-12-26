@@ -123,11 +123,11 @@ const assertLands = (path: string, at: string): void => {
   const folders = [root.real, ...[...brainFolders(), ...grantedFolders()].map(landing)].filter((folder) => isInside(at, folder));
   if (folders.length === 0) {
     throw new LinkRefused(
-      `${refusal} If you did, move what it points at into the home, or add its folder to the home's sandbox.filesystem.allowWrite.`
+      `${refusal} If you did, move the real folder into the home, or list it under sandbox.filesystem.allowWrite in the home's .claude/settings.json.`
     );
   }
   if (folders.every((folder) => isProtectedIn(folder, at))) {
-    throw new LinkRefused(`${refusal} A link may not lead into a hidden folder or a plugin's.`);
+    throw new LinkRefused(`${refusal} If you did, move the real folder into the home: a link may not lead into a hidden folder or a plugin's.`);
   }
 };
 

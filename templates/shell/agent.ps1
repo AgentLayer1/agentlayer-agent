@@ -7,7 +7,11 @@ function agent {
     $record = Get-ChildItem -Path (Join-Path $HOME '.local/state/agentlayer/*.codex/agent-home') -ErrorAction SilentlyContinue |
       Where-Object { (Get-Content -LiteralPath $_.FullName -Encoding utf8 -TotalCount 1) -eq $PWD.ProviderPath } |
       Select-Object -First 1
-    if (-not $record) { codex @rest; return }
+    if (-not $record) {
+      [Console]::Error.WriteLine('agent: no Codex account of its own for this folder, so this is your main one')
+      codex @rest
+      return
+    }
     $before = $env:CODEX_HOME
     try {
       $env:CODEX_HOME = $record.DirectoryName

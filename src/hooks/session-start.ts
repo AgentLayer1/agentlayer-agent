@@ -24,10 +24,11 @@ import { BANNER_LINES } from '@/shared/persona';
 import { stripAnsi } from '@/shared/ansi';
 import { log as baseLog } from '@/shared/log';
 import { RUNTIME_DIR } from '@/shared/naming';
+import { resolvedPath } from '@/shared/paths';
 import { toLf } from '@/shared/text';
 import { readable } from '@/shared/readable';
 import { existsSync, readFileSync } from 'node:fs';
-import { relative, sep } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 const log = baseLog.session.with('start');
 
@@ -152,7 +153,10 @@ export async function sessionStart({
     const block = (path: string, render: (name: string, raw: string) => string): string => {
       const name = relative(FOLDERS.HOME, path).split(sep).join('/');
       try {
-        return render(name, readFileSync(readable(path), 'utf-8'));
+        // A file in its own place holds what it always did; only a link could lead to one the home's rules hold back,
+        // and those rules can't be read while its settings are broken.
+        const isLinked = resolvedPath(path) !== join(resolvedPath(FOLDERS.HOME), relative(FOLDERS.HOME, path));
+        return render(name, readFileSync(isLinked ? readable(path) : path, 'utf-8'));
       } catch (err) {
         log.error(`hook failed (${host.name}): ${name} unreadable`, err);
         return `<!-- ${AGENT_SLUG}: ${name} unreadable: ${err instanceof Error ? err.message : String(err)} -->`;

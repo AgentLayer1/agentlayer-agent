@@ -29,10 +29,6 @@ mac_app_version() {
   plutil -extract CFBundleShortVersionString raw -o - "$1/Contents/Info.plist" 2>/dev/null
 }
 
-mac_primary_apps() {
-  printf '%s' "${AL_APP_DIRS%%:*}"
-}
-
 mac_app_check() {
   if mac_app "$1"; then
     AL_DETAIL=$(mac_app_version "$AL_APP_PATH")

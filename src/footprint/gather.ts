@@ -4,8 +4,9 @@
  * this list runs from. Reads only.
  */
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { codexAccounts } from '@/home/codex-account';
+import { localStateRoot } from '@/home/local-state';
 import { codexDataDir } from '@/hosts/adapters/codex/host';
 import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
@@ -25,10 +26,7 @@ const defaultDirs = (): FootprintDirs => {
     codex: codexDataDir(),
     gemini: join(user, '.gemini'),
     temp: tmpdir(),
-    state:
-      process.platform === 'win32'
-        ? (resolveEnv('LOCALAPPDATA') ?? join(user, 'AppData', 'Local'))
-        : join(user, '.local', 'state'),
+    state: dirname(localStateRoot(user)),
     agents: join(user, 'Documents', 'Agents'),
     plugin: PLUGIN_SOURCE_ROOT,
     platform: process.platform

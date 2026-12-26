@@ -2,8 +2,6 @@ import type { NoteAdapter } from '@/notes/adapter';
 import type { AlertAdapter } from '@/responsibilities/alerts';
 import { reportAdapter } from '@/reports/notes';
 import type { SessionLauncher } from '@/sessions/launch';
-import { agentDisplayName } from '@/shared/agent-name';
-import { log } from '@/shared/log';
 import { buildWork } from '@/work/build';
 import type { Work } from '@/work/model';
 import { appWorkstation } from '@/workstations/adapters/app/workstation';
@@ -33,13 +31,3 @@ export const ALERT_ADAPTERS: readonly AlertAdapter[] = WORKSTATIONS.flatMap((sta
  */
 export const redrawHome = (home: string, work: Work = buildWork()): 'written' | 'unchanged' | 'failed' =>
   redrawSidebarFeed(home, work);
-
-/** Tells the operator new proposals are waiting, wherever a workstation reaches them; one that fails is logged. */
-export const announceProposals = (titles: readonly string[]): void =>
-  WORKSTATIONS.forEach((station) => {
-    try {
-      station.announce?.(titles, agentDisplayName());
-    } catch (error) {
-      log.with('proposals').warn(`The new proposals weren't announced: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  });

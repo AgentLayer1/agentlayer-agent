@@ -315,7 +315,7 @@ and the places the plugin meets something that comes in kinds share one adapter 
 
 ### Removed
 - The native cmux sidebar (`~/.config/cmux/sidebars/agentlayer.js`), its console pane, and the
-  `cmux-custom-manager` dependency. The 1.6.0 migration moves a Mac that used it to the Dock tab.
+  `cmux-custom-manager` dependency.
 
 ### Upgrade
 - `deps: required` — `cmux-custom-manager` is removed; run `bun install` in the plugin root.
@@ -397,8 +397,6 @@ with one setup line, and a PR card is sized to what's new on the pull request.
 - `manual: optional` — an agent on its own Claude token keeps working with the `agent()` you have.
   To keep the token in the secret store, run configure-skills → Claude account: it puts the current
   `agent()` in your shell profile and hands you the `keys move` line for the token.
-- `manual: optional` — if cmux updated itself to 2.0, the sidebar stops installing: put cmux
-  0.65.2.2 back from its releases page.
 
 ## [1.4.2] - 2026-12-15
 
@@ -1169,9 +1167,6 @@ Antigravity stops asking about the agent's own tools, and cmux gets a button for
   searches in its schema folder count as the host's own; a write there still asks.
 - The upgrade's required-hosts test holds on a machine whose Antigravity manifest names the checkout.
 
-### Upgrade
-- `manual: optional` — cmux with Codex or Antigravity set up: run the cmux pack's walk in
-  configure-skills to get the new toolbar buttons, then paste what it shows.
 
 ## [1.2.0] - 2026-11-25
 
@@ -1790,7 +1785,6 @@ that the dashboard and TASKS.md now read too.
 
 ### Upgrade
 - `deps: required` — new dependency `cmux-custom-manager` (the sidebar's library); run `bun install` in the plugin root.
-- `manual: optional` — on macOS with cmux 0.65.2 or later, run `/agentlayer:configure-skills` and pick cmux to put this home in the AgentLayer sidebar.
 
 ## [1.0.1] - 2026-11-16
 

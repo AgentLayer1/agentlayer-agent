@@ -5,8 +5,8 @@ sign-in and sessions, in `~/.local/state/agentlayer/`, outside the home so a syn
 starts it with `agent --codex`. Their own Codex settings, profiles, hooks, rules, agents, skills and plugins stay in
 effect there, linked rather than copied, and the home's own `.codex/config.toml` still wins over them.
 
-It is typed in the home's top folder. Anywhere else, or in a home without an account of its own, it starts plain
-`codex` on the main account. Whatever follows it goes to Codex (`agent --codex login`, `agent --codex resume <id>`).
+It is typed in the home's top folder. Anywhere else, or in a home without an account of its own, it says so and starts
+plain `codex` on the main account. Whatever follows it goes to Codex (`agent --codex login`, `agent --codex resume <id>`).
 
 ## Rules
 
@@ -17,7 +17,7 @@ It is typed in the home's top folder. Anywhere else, or in a home without an acc
   keychain and falls back to that file where there is none. The home's settings block the file. On native Windows Claude
   Code has no sandbox, so there they stop its file tools and not a shell command: say so before the first step there.
 - **Any ChatGPT plan works.** The same account may be used for several agents; two accounts need two sign-ins.
-- **On Windows,** say too that the walk has been checked in PowerShell but never yet on a Windows computer, so each
+- **On Windows,** the lines need PowerShell 7 (`pwsh`). Say too that the walk has been checked in PowerShell but never yet on a Windows computer, so each
   step's result counts.
 
 ## Set up
@@ -30,10 +30,7 @@ It is typed in the home's top folder. Anywhere else, or in a home without an acc
    `agent` function in the profile their shell reads, with a copy of the profile in this home's
    `.state/updates/agent-command-<time>/`. The account comes into use last, so a run that stops leaves the agent on the
    account it had.
-   It stops with the reason, and what to do, when:
-   - Codex can't load the settings: a path in the operator's own Codex settings isn't complete, for them to spell out.
-   - The rules that keep the sign-in from the agent aren't in force in Codex: the home's `.codex/config.toml` picks a
-     permission profile of the operator's own, or they moved those rules out of `permissions.deny`.
+   When it stops, it says why and what to do: relay that.
 
    **On Windows** it says to paste the function by hand: hand over
    `if (!(Test-Path $PROFILE.CurrentUserAllHosts)) { New-Item -ItemType File -Force $PROFILE.CurrentUserAllHosts | Out-Null }; code $PROFILE.CurrentUserAllHosts`,

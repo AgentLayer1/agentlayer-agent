@@ -11,3 +11,5 @@ bun "$PLUGIN_ROOT/skills/init/scripts/antigravity-user-config.ts" --home "$HOME_
 ```
 
 The note holds the `~/.gemini/config/plugins.json` entry naming this checkout, and the keys for `~/.gemini/antigravity-cli/settings.json`: the terminal sandbox on, this home's Claude denies (and any the user level adds) as path rules, write access to the code folders, the allowed domains, the ask before `wiring_write`, and the agent's status line (added when there is none, kept when the operator has their own). Quote it in Step 9 verbatim, with three facts the operator needs: the plugin loads in every folder, and outside an agent home it only tells the model that its skills and tools don't apply there (init aside); anything that asks in Claude Code asks through Antigravity's own approval prompt; and a wildcard deny such as `**/.env` is refused by the agent inside an agent home only.
+
+With the `agent` shell command set up, `agent --agy` starts Antigravity too, on the operator's own sign-in. An older `agent` function, with no `--agy` in it, starts Claude instead: replace it with the current one from `$PLUGIN_ROOT/templates/shell/`.

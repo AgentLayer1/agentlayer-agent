@@ -97,7 +97,8 @@ export const prepareAccount = (
 
 const signOut = (account: string, [command = [], ...others]: string[][] = signOutCommands(account)): void => {
   try {
-    run(command, { CODEX_HOME: account }, (why) => `Codex didn't sign out, so nothing changed: ${why}`);
+    run(command, { CODEX_HOME: account }, (why) =>
+      `Codex didn't sign out, so nothing changed: ${why}\nIf this agent was never signed in, there is nothing to sign out: delete ${account} and it is back on your main account.`);
   } catch (err) {
     if (others.length === 0) {
       throw err;

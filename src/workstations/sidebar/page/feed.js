@@ -57,7 +57,7 @@ const watchFeed = (mount, { onEntry, onHeartbeat, waiting }) => {
       onEntry(entry, first);
     }
   };
-  // The heartbeat is read as often as the data, so a stopped one shows, and its buttons copy, within a second.
+  // The heartbeat is read as often as the data, so a stopped one shows within a second.
   const poll = () => {
     if (document.hidden) { return; }
     load('rev.js');

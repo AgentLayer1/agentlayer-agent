@@ -104,6 +104,14 @@ describe('validate', () => {
     expect(runsOf({ ...ACTIVE, handler: 'check', schedule: 'every 3h', 'runs-per-day': 2 })).toBe(2);
   });
 
+  test('a tool that asks each time is refused, by its short name or its whole one', () => {
+    const tools = ['Read', 'curl_run', 'mcp__plugin_agentlayer_agent__browser_home_flow'];
+    expect(errorsOf({ ...ACTIVE, tools })).toEqual([
+      'tools: curl_run asks you each time it runs, and nobody is there to answer a run',
+      'tools: mcp__plugin_agentlayer_agent__browser_home_flow asks you each time it runs, and nobody is there to answer a run'
+    ]);
+  });
+
   test('a run never starts agents of its own, so Agent is refused in its tools', () => {
     expect(errorsOf({ ...ACTIVE, tools: ['Read', 'Agent'] })).toEqual(["tools: a run never starts agents of its own, so Agent isn't one"]);
     expect(errorsOf({ ...ACTIVE, tools: ['Read', 'Skill'] })).toEqual([]);

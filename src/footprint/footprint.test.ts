@@ -12,6 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { downloadsFolder } from '@/helpdesk/download';
 import { HOME_BINDING_KEY, HOME_GIT_DIR_KEY } from '@/home/git-dir-record';
 import { CODEX_FOOTER } from '@/hosts/adapters/codex/footer';
@@ -401,15 +402,20 @@ describe('footprint', () => {
     });
   });
 
-  test('tabs an older version put in cmux’s Dock are listed with the lines to delete, and nothing without them', () => {
-    const { dirs, write, gather } = machine();
-    const dock = join(dirs.user, '.config', 'cmux', 'dock.json');
+  test('what an older version put in cmux is listed: each agent’s Dock tab as that agent’s own, and the files it made', () => {
+    const { dirs, write, gather, agent } = machine();
+    const folder = join(dirs.user, '.config', 'cmux');
+    const dock = join(folder, 'dock.json');
     write(dock, { controls: [{ id: 'mine', type: 'browser', url: 'https://example.com' }] });
-    const found = () => gather().items.find(({ id }) => id === 'cmux-dock');
-    expect(found()).toBeUndefined();
-    const line = '      "url": "file:///Users/ada/Agents/Ada/dashboard.sidebar.html#host=cmux"';
-    write(dock, `{\n  "controls": [\n    {\n      "id": "agentlayer-ada",\n${line}\n    }\n  ]\n}\n`);
-    expect(found()).toMatchObject({ group: GROUPS.LEFTOVER, path: dock, removal: { kind: 'edit', lines: [line] } });
+    const found = () => gather().items.filter(({ area }) => area === 'cmux');
+    expect(found()).toEqual([]);
+    const ada = agent('Ada Two');
+    const lineOf = (home: string) => `      "url": "${pathToFileURL(join(home, 'dashboard.sidebar.html')).href}#host=cmux"`;
+    write(dock, `${lineOf(ada)}\n`);
+    write(join(folder, 'dock.json.bak-1'), '{}');
+    const [own, files] = found();
+    expect(own).toMatchObject({ group: GROUPS.AGENT, home: ada, path: dock, removal: { lines: [lineOf(ada)] } });
+    expect(files?.removal).toEqual({ kind: 'command', commands: [`rm -rf '${join(folder, 'dock.json.bak-1')}'`] });
   });
 
   test('the shell function and helpdesk downloads, each listed only when there', () => {

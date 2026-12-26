@@ -22,7 +22,7 @@ const DENIED = join(OUTSIDE, 'server.pem');
 const ALLOWED = join(OUTSIDE, 'notes.txt');
 const SETTINGS = join(FOLDERS.HOME, '.claude', 'settings.json');
 const LINK = join(FOLDERS.HOME, 'readable-link.md');
-const REFUSED = 'deny reading';
+const REFUSED = 'block the agent from reading';
 // The operator's own settings add to the home's, so a rule of theirs would decide a case here.
 const USER_CONFIG = process.env.CLAUDE_CONFIG_DIR;
 

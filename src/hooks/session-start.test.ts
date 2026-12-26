@@ -210,6 +210,14 @@ describe('sessionStart', () => {
     expect(result.additionalContext).toContain('USER.md unreadable');
   });
 
+  test('codex protocol: settings that don’t parse never cost the agent its identity', async () => {
+    const result = await withHome(
+      (home) => markedHome(home, { 'AGENTS.md': '# AGENTS.md\n', 'SOUL.md': 'I am Nova.\n', '.claude/settings.json': '{ "permissions": {}, }' }),
+      () => sessionStart({ host: codexHost })
+    );
+    expect(result.additionalContext).toContain('I am Nova.');
+  });
+
   test('a folder of the home that leads out of it is said every session, since nothing is saved there', async () => {
     const outside = mkdtempSync(resolve(tmpdir(), 'session-start-outside-'));
     const result = await withHome(

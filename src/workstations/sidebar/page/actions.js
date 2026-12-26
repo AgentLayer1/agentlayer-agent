@@ -103,7 +103,7 @@ const sidebarActions = (getEntry) => {
       hint.textContent = line;
       timer = setTimeout(hide, 3500);
     };
-    timer = setTimeout(() => settle(false, 'No answer. Try again.'), ANSWER_MS);
+    timer = setTimeout(() => settle(false, 'No answer yet.'), ANSWER_MS);
     return settle;
   };
   const copy = async ({ text, label, hint }) => {

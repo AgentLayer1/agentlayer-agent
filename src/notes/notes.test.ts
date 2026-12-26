@@ -222,14 +222,7 @@ test('every available adapter delivers, unless AGENT_NOTES_DELIVER names a subse
   expect(names({})).toEqual(['report', 'banner', 'slack']);
   expect(names({ AGENT_NOTES_DELIVER: 'slack' })).toEqual(['report', 'slack']);
   expect(names({ AGENT_NOTES_DELIVER: 'mac' }), 'a named adapter still has to be available').toEqual(['report']);
-});
-
-test('of a group, the first available adapter stands in for the rest, unless the setting leaves it out', () => {
-  const notifiers = (first: boolean) => [fake('banner', first, false, { group: 'notify' }).adapter, fake('mac', true, false, { group: 'notify' }).adapter];
-  const names = (first: boolean, env: Record<string, string> = {}) => chosenAdapters(notifiers(first), env).map(({ name }) => name);
-  expect(names(true)).toEqual(['banner']);
-  expect(names(false), 'the first out of reach').toEqual(['mac']);
-  expect(names(true, { AGENT_NOTES_DELIVER: 'mac' })).toEqual(['mac']);
+  expect(chosenAdapters([fake('macos').adapter, fake('slack').adapter], { AGENT_NOTES_DELIVER: 'cmux' }).map(({ name }) => name), 'the Mac’s took over from cmux’s').toEqual(['macos']);
 });
 
 test('an adapter that fails is skipped and the rest still deliver', async () => {

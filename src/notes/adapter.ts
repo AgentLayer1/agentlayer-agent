@@ -19,10 +19,6 @@ export interface NoteAdapter {
    */
   always?: boolean;
   /**
-   * Adapters in one group stand in for each other: only the first available one, in list order, is used.
-   */
-  group?: string;
-  /**
    * Whether this adapter can reach the operator from here (an app is installed, the session it notifies is open).
    */
   available: () => boolean;
@@ -32,9 +28,12 @@ export interface NoteAdapter {
   deliver?: (note: Note, context: NoteContext) => void | Promise<void>;
 }
 
+/** An adapter a home's setting may still name, and the one that took its place. */
+const RETIRED: Readonly<Record<string, string>> = { cmux: 'macos' };
+
 /**
  * The adapters to use: every available one, or only those `AGENT_NOTES_DELIVER` names (comma-separated) and the
- * always-on ones, and of each group the first.
+ * always-on ones.
  */
 export const chosenAdapters = (
   adapters: readonly NoteAdapter[],
@@ -43,12 +42,10 @@ export const chosenAdapters = (
   const named = (env.AGENT_NOTES_DELIVER ?? '')
     .split(',')
     .map((name) => name.trim())
-    .filter(Boolean);
-  const usable = adapters.filter(
+    .filter(Boolean)
+    .map((name) => RETIRED[name] ?? name);
+  return adapters.filter(
     (adapter) => (adapter.always || named.length === 0 || named.includes(adapter.name)) && adapter.available()
-  );
-  return usable.filter(
-    (adapter, index) => !adapter.group || usable.findIndex(({ group }) => group === adapter.group) === index
   );
 };
 
