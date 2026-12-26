@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { FOLDERS } from '@/config';
 import { EMPTY_BOOK } from '@/responsibilities/ledger';
+import { EMPTY_STATE } from '@/responsibilities/rules';
 import { coveredOnDuty, gatherCards, withoutReplaced } from '@/responsibilities/status';
 
 const base = mkdtempSync(join(tmpdir(), 'responsibility-status-'));
@@ -64,6 +65,11 @@ describe('coveredOnDuty', () => {
     expect([...coveredOnDuty(cards)]).not.toContain('briefing-morning');
     expect([...coveredOnDuty(cards)]).toContain('goals-week');
     expect([...coveredOnDuty(gatherCards(roots, new Date(), EMPTY_BOOK, false))]).toContain('briefing-morning');
+
+    const failed = { ...EMPTY_BOOK, jobs: { 'morning-brief': { ...EMPTY_STATE, state: 'error' as const, lastLine: 'it broke' } } };
+    const broken = gatherCards(roots, new Date(), failed, true);
+    expect([...coveredOnDuty(broken)], 'one that failed won’t be written here either').not.toContain('briefing-morning');
+    expect(broken.find((card) => card.name === 'morning-brief')).toMatchObject({ group: 'error', line: 'it broke', needsClaude: true });
   });
 });
 

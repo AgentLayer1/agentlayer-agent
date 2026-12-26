@@ -109,14 +109,18 @@ export const layerFiles = (roots: Roots, name: string): { files: LayerFile[]; wa
   return { files, warnings: shadowed };
 };
 
-/** Whether the operator's settings ask before each call of a tool, by its short name or its whole one. */
-const asksEachTime = (tool: string): boolean => {
+// The names a tool goes by in the operator's settings: a host's own (`Read`) and another server's have only the one written.
+const namesOf = (tool: string): string[] =>
+  /^(?!mcp__)[a-z]/.test(tool) ? [tool, agentTool(pluginName(), tool)] : [tool];
+
+/** The tools the operator's settings ask about before each call. */
+const askedEachTime = (tools: readonly string[]): string[] => {
   try {
     const settings = effectiveSettings(FOLDERS.HOME, readUserSettings().settings);
-    return [tool, agentTool(pluginName(), tool)].some((name) => asksFor(settings, name));
+    return tools.filter((tool) => namesOf(tool).some((name) => asksFor(settings, name)));
   } catch {
     // Settings that don't parse ask about nothing in the host either, and the banner says they're broken.
-    return false;
+    return [];
   }
 };
 
@@ -187,7 +191,7 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   if (parseErrors.length > 0 || clashes.length > 0) {
     return { kind: 'invalid', name, errors: [...parseErrors, ...clashes], warnings, layers };
   }
-  const asked = tools.filter(asksEachTime).map((tool) => `tools: ${tool} asks you each time, and nobody is there to answer a run; take it out of the job's tools`);
+  const asked = askedEachTime(tools).map((tool) => `tools: ${tool} asks you each time, and nobody is there to answer a run; take it out of the job's tools`);
   return asked.length > 0 ? { kind: 'invalid', name, errors: asked, warnings, layers } : validate(name, fields, body, layers, warnings);
 };
 

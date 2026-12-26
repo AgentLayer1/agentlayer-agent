@@ -59,13 +59,13 @@ export const cardsOf = (all: readonly Loaded[], now: Date, book: JobBook, checks
   );
 };
 
-// One that waits on the operator or failed keeps its own words, which still need them.
 const withoutModel = (card: ResponsibilityCard): ResponsibilityCard => {
-  if (kindOf(card).postsCard || STANDING_OF[card.group] !== 'on') {
+  if (kindOf(card).postsCard || !isOnDuty(card)) {
     return card;
   }
   const { nextDueAt: _nextDueAt, ...rest } = card;
-  return { ...rest, line: 'needs Claude', needsClaude: true };
+  // One that waits on the operator or failed keeps its own words, which still need them.
+  return { ...rest, needsClaude: true, ...(STANDING_OF[card.group] === 'on' ? { line: 'needs Claude' } : {}) };
 };
 
 // The scout runs only while the home has notes on; with them off its card says so, not that it hasn't run yet.

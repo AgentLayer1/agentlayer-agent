@@ -8,7 +8,6 @@ handler: card
 schedule: "0 8 1 * *"
 schedule-text: The 1st of each month at 8
 done-when: This month's card is on the deck.
-engage: silent
 card: Set this month's goals
 prompt: Run /<plugin>:goals month, then stop and show me the month.
 estimate: 15m

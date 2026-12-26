@@ -1004,10 +1004,15 @@ export const decide = (input: DecideInput): Decision => {
   };
 };
 
-/** The book with a card's claim let go, after its post failed or was cut off, so a tick claims and posts it again. */
+/**
+ * The book with a card's claim let go, after its post failed or was cut off, and what it was for back in the job's slot, so
+ * a tick claims and posts it again even when its schedule wouldn't: a Run now, or an event already taken in.
+ */
 export const releaseClaim = (book: JobBook, job: string, runId: string): JobBook => {
-  const state = jobOf(book, job);
-  return state.run?.id === runId ? withJob(book, job, withoutRun(state, runId)) : book;
+  const { run, ...state } = jobOf(book, job);
+  return run?.id === runId
+    ? withJob(book, job, { ...state, pending: state.pending ?? { trigger: run.trigger, at: run.startedAt, force: true } })
+    : book;
 };
 
 /**

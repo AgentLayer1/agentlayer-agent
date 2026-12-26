@@ -143,6 +143,8 @@ describe('a tool the operator is asked about each time', () => {
       expect(errorsWith(['mcp__acme_*'], mail)).toEqual(refused(mail));
       expect(errorsWith(['mcp__plugin_agentlayer_agent__curl_run'], 'curl_run')).toEqual(refused('curl_run'));
       expect(errorsWith(['mcp__acme', 'Bash(git push *)', 'Read(./x)'], mail)).toEqual([]);
+      expect(errorsWith(['mcp__plugin_agentlayer_agent'], mail), 'neither Read nor another server’s tool is this plugin’s').toEqual([]);
+      expect(errorsWith(['mcp__plugin_agentlayer_agent'], 'curl_run')).toEqual(refused('curl_run'));
     } finally {
       rmSync(settings, { force: true });
     }

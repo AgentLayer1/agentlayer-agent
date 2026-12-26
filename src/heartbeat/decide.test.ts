@@ -417,6 +417,15 @@ describe('card jobs', () => {
     expect(jobOf(released, 'weekly-goals').run).toBeUndefined();
     expect(decide(input({ agreements: [CARD], book: released })).effects.filter((item) => item.kind === 'card')).toHaveLength(1);
   });
+
+  test('a Run now cut off before its card went out is tried again, though its schedule isn’t due and its event is gone', () => {
+    const justRan = bookWith({ 'weekly-goals': { lastRunAt: at(-60) } }, { wokeAt: at(-1) });
+    const event = { ...eventOf('e-1', 'run'), event: { ...eventOf('e-1', 'run').event, job: 'weekly-goals' } };
+    const claimed = decide(input({ agreements: [CARD], book: justRan, events: [event] }));
+    expect(jobOf(claimed.book, 'weekly-goals').run?.trigger).toBe('run');
+    const again = decide(input({ agreements: [CARD], book: claimed.book, now: new Date(at(6)), lastTickAt: at(5) }));
+    expect(again.effects.filter((item) => item.kind === 'card')).toHaveLength(1);
+  });
 });
 
 describe('the runner and lost runs', () => {

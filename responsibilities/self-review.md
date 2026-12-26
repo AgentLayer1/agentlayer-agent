@@ -8,7 +8,6 @@ handler: card
 schedule: "0 8 15 * *"
 schedule-text: The 15th of each month at 8
 done-when: This month's card is on the deck.
-engage: silent
 card: Run the monthly self-review
 prompt: Run /<plugin>:self-review, then stop and show me what needs me.
 estimate: 30m

@@ -15,7 +15,10 @@ const LANE = {
   paused: { standing: 'off', word: 'Paused' },
   retired: { standing: 'off', word: 'Retired' }
 };
-const laneOf = (job) => job.needsClaude ? { standing: 'on', word: 'Needs Claude' } : LANE[job.group] || LANE.proposed;
+const laneOf = (job) => {
+  const lane = LANE[job.group] || LANE.proposed;
+  return job.needsClaude && lane.standing === 'on' ? { ...lane, word: 'Needs Claude' } : lane;
+};
 const LOOK_QUESTION = {
   'needs-you': ' what does it need from me?',
   error: ' why did its last run fail?',
