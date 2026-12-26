@@ -364,6 +364,7 @@ Baseline `permissions.allow`:
   "Bash(test *)",
   "WebFetch(domain:docs.anthropic.com)",
   "WebFetch(domain:docs.claude.com)",
+  "mcp__plugin_agentlayer_agent__calendar",
   "mcp__plugin_agentlayer_agent__capture",
   "mcp__plugin_agentlayer_agent__codex_setup",
   "mcp__plugin_agentlayer_agent__compile_next",

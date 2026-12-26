@@ -362,6 +362,10 @@ export const FILES = {
   get HEARTBEAT_VIEW_JS() {
     return resolve(cacheRoot(), 'heartbeat.js');
   },
+  /** The operator's calendar, as far as they share it with this agent. Oppi for Mac writes it (calendar/read.ts). */
+  get CALENDAR() {
+    return resolve(cacheRoot(), 'calendar.json');
+  },
   /** Held while a sync or a brain refresh runs, so only one runs at a time (shared/sync-lock.ts). */
   get SYNC_LOCK() {
     return resolve(liveRoot(), 'sync.lock');

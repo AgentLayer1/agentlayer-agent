@@ -166,6 +166,7 @@ const CORE_GRANTS = new Set([
     'ping',
     'attention_write',
     'briefing_facts',
+    'calendar',
     'capture',
     'codex_setup',
     'compile_next',

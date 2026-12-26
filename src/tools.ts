@@ -5,6 +5,7 @@
 import { tools as api } from '@/api/tool';
 import { tools as appstore } from '@/appstore/tool';
 import { tools as browser } from '@/browser/tool';
+import { tools as calendar } from '@/calendar/tool';
 import { tools as database } from '@/database/tool';
 import { tools as github } from '@/github/tool';
 import { tools as helpdesk } from '@/helpdesk/tool';
@@ -31,6 +32,7 @@ export const TOOLS: readonly ToolDef[] = [
   ...api,
   ...appstore,
   ...browser,
+  ...calendar,
   ...database,
   ...github,
   ...helpdesk,

@@ -11,7 +11,7 @@ The `agentlayer` plugin: an MCP server, hook handlers, a CLI, skills and mods th
 | `src/tools.ts` | The tool registry: one import per domain's `tool.ts` |
 | `src/config.ts` | Home paths (resolved live, never frozen), plugin identity, timezone |
 | `src/bootstrap.ts`, `src/test.ts` | The server's first import (settings env), and the test preload that pins a throwaway home |
-| `src/<domain>/` | One folder per domain or pack: `api`, `appstore`, `browser`, `database`, `footprint`, `github`, `heartbeat`, `helpdesk`, `home`, `hosts`, `keystore`, `knowledge`, `live`, `media`, `messages`, `notes`, `proposals`, `reports`, `responsibilities`, `seed`, `seo`, `sessions`, `slack`, `status`, `tasks`, `upgrade`, `video`, `work`, `workstations`, `worktree` |
+| `src/<domain>/` | One folder per domain or pack: `api`, `appstore`, `browser`, `calendar`, `database`, `footprint`, `github`, `heartbeat`, `helpdesk`, `home`, `hosts`, `keystore`, `knowledge`, `live`, `media`, `messages`, `notes`, `proposals`, `reports`, `responsibilities`, `seed`, `seo`, `sessions`, `slack`, `status`, `tasks`, `upgrade`, `video`, `work`, `workstations`, `worktree` |
 | `src/workstations/sidebar/page/` | The web sidebar's page: classic scripts and one stylesheet, inlined into `<HOME>/dashboard.sidebar.html` on each dashboard rebuild, and shown by the Mac app straight from the plugin. It opens from disk, so no ES modules and no `fetch()`; its data arrives as scripts it polls |
 | `src/hooks/` | Session start (context, banner), the shell guard, and `handlers.ts`, which speaks each host's hook protocol |
 | `src/notices/`, `src/statusline/`, `src/roadmap/` | Banner and prompt-row notices, the status line, roadmap data |
