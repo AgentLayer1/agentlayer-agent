@@ -150,7 +150,7 @@ describe('agentFunctions', () => {
 
 describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', () => {
   const bin = tempDir('agentlayer-bin-');
-  ['claude', 'codex'].forEach((name) => {
+  ['claude', 'codex', 'agy'].forEach((name) => {
     writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s|' ${name} "\${CODEX_HOME-unset}" "$@"\n`);
     chmodSync(join(bin, name), 0o755);
   });
@@ -182,6 +182,7 @@ describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', ()
       expect(agent(shell, other, '--codex'), 'another home, its name the start of this one').toBe('codex|unset|unset');
       expect(agent(shell, home, '--continue')).toBe('claude|unset|--continue|unset');
       expect(agent(shell, home)).toBe('claude|unset|unset');
+      expect(agent(shell, home, '--agy', '--resume', 'a b')).toBe('agy|unset|--resume|a b|unset');
     }
   );
 
@@ -216,6 +217,7 @@ describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', ()
         `$env:CODEX_HOME = '/theirs'; agent --codex; "after:$env:CODEX_HOME"; $env:CODEX_HOME = $null`,
         'agent --continue; ""',
         'agent; ""',
+        `agent --agy --resume 'a b'; ""`,
         `Set-Location -LiteralPath '${other.replaceAll("'", "''")}'; agent --codex; ""`
       ];
       const ran = Bun.spawnSync(['pwsh', '-NoProfile', '-Command', calls.join('; ')], {
@@ -230,6 +232,7 @@ describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', ()
         `${own}after:/theirs`,
         'claude|unset|--continue|',
         'claude|unset|',
+        'agy|unset|--resume|a b|',
         'codex|unset|'
       ]);
     },

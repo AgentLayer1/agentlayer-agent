@@ -1,6 +1,11 @@
 
-# AgentLayer: start Claude, or Codex with --codex, on this agent's own account
+# AgentLayer: start Claude, or Codex with --codex, on this agent's own account, or Antigravity with --agy
 agent() {
+  if [ "${1:-}" = "--agy" ]; then
+    shift
+    agy "$@"
+    return
+  fi
   if [ "${1:-}" = "--codex" ]; then
     shift
     local record=""

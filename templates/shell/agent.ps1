@@ -1,8 +1,9 @@
 
-# AgentLayer: start Claude, or Codex with --codex, on this agent's own account
+# AgentLayer: start Claude, or Codex with --codex, on this agent's own account, or Antigravity with --agy
 function agent {
+  $rest = @($args | Select-Object -Skip 1)
+  if ($args[0] -eq "--agy") { agy @rest; return }
   if ($args[0] -eq "--codex") {
-    $rest = @($args | Select-Object -Skip 1)
     $record = Get-ChildItem -Path (Join-Path $HOME '.local/state/agentlayer/*.codex/agent-home') -ErrorAction SilentlyContinue |
       Where-Object { (Get-Content -LiteralPath $_.FullName -Encoding utf8 -TotalCount 1) -eq $PWD.ProviderPath } |
       Select-Object -First 1
