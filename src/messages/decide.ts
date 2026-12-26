@@ -1,4 +1,4 @@
-import { locateLauncher, startPrompt, type StartContext } from '@/sessions/launch';
+import { launcherFor, startPrompt, type StartContext } from '@/sessions/launch';
 import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
 import { nextMorning, nowISO } from '@/shared/date';
 import type { JsonUpdate } from '@/shared/update-json';
@@ -131,11 +131,11 @@ export const decideMessage = <Ledger, Item extends Message>(
   if (problem) {
     return { status: ACTION_STATUS.failed, line: problem };
   }
-  const located = choice === 'start' ? locateLauncher(context) : undefined;
+  const launcher = choice === 'start' ? launcherFor(context) : undefined;
   const { decision, act, byHand } = kind.update((ledger) => {
     const decided = kind.decide(ledger, id, choice, context.now);
     const ownAct = decided.outcome === 'decided' ? kind.act?.(decided.item) : undefined;
-    const isLeft = choice === 'start' && !located && !ownAct;
+    const isLeft = choice === 'start' && !launcher && !ownAct;
     return {
       next: decided.outcome === 'decided' && !isLeft ? decided.ledger : ledger,
       result: { decision: decided, act: ownAct, byHand: isLeft }
@@ -163,7 +163,7 @@ export const decideMessage = <Ledger, Item extends Message>(
     }
   }
   const riders = byHand ? others : others.filter((other) => other.start());
-  const opened = startPrompt({ id, title: item.title, prompt: together([kind.prompt(item), ...riders.map(({ prompt }) => prompt)]) }, context, located);
+  const opened = startPrompt({ id, title: item.title, prompt: together([kind.prompt(item), ...riders.map(({ prompt }) => prompt)]) }, context, launcher);
   if ('error' in opened) {
     if (!byHand) {
       putBackIn(kind, id);

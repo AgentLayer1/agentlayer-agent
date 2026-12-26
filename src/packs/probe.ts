@@ -19,7 +19,6 @@ import { isRecord, stringsOf } from '@/shared/json-block';
 import { listMarkdown, readText } from '@/shared/text';
 import { runVersion } from '@/upgrade/hosts';
 import { videoParts } from '@/video/registry';
-import { WORKSTATIONS } from '@/workstations/registry';
 import type { Probe } from './registry';
 
 // The finances skill's own rules (skills/finances/scripts/calendar.ts parseEntity): an entity is a
@@ -69,16 +68,6 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
     finances: financeEntities(home),
     macos,
     command: (name) => Bun.which(name) !== null,
-    workstations: Object.fromEntries(
-      WORKSTATIONS.map((station) => [
-        station.name,
-        {
-          installed: station.installed(),
-          here: station.locate(process.env) !== null,
-          sidebar: station.sidebar?.shown(home) ?? false
-        }
-      ])
-    ),
     hosts: {
       codex: { installed: runVersion('codex') !== null, wired: host('codex').usedBy(home) },
       antigravity: { installed: runVersion('antigravity') !== null, wired: host('antigravity').usedBy(home) }

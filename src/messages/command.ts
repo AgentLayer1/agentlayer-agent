@@ -5,13 +5,12 @@ import { proposalMessages } from '@/proposals/kind';
 import type { SessionLauncher, StartContext } from '@/sessions/launch';
 import { ACTION_STATUS, reportAction, type ActionResult } from '@/shared/activity';
 import { CLI_COMMAND } from '@/shared/naming';
-import { flagOf } from '@/shared/utils';
 import { MESSAGE_CHOICES, type MessageChoice } from './choices';
 import { decideMessage, joinedBy, type Joined } from './decide';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} messages <command>`,
-  `  decide <${MESSAGE_CHOICES.join('|')}> <id>… [--workspace=<id>]  Open a session on a proposal or a note, or one on several together (in that workspace when named; where no workstation can open one, print the command that opens it), put it off until morning, or drop it`
+  `  decide <${MESSAGE_CHOICES.join('|')}> <id>…  Open a session on a proposal or a note, or one on several together (outside the Mac app, print the command that opens it), put it off until morning, or drop it`
 ].join('\n');
 
 /**
@@ -33,15 +32,13 @@ const decideOne = (choice: MessageChoice, id: string, context: StartContext, oth
 export const decideByIds = (
   choice: MessageChoice,
   ids: readonly string[],
-  workspace?: string,
   adapters: readonly SessionLauncher[] = LAUNCHERS
 ): ActionResult => {
   const context: StartContext = {
     home: FOLDERS.HOME,
     adapters,
     env: process.env,
-    now: new Date(),
-    ...(workspace ? { workspace } : {})
+    now: new Date()
   };
   if (choice === 'start') {
     const joined = (id: string): Joined[] => [...joinedBy(proposalMessages, id, context.now), ...joinedBy(noteMessages, id, context.now)];
@@ -64,7 +61,7 @@ export const runMessagesCommand = (command: string | undefined, args: readonly s
     console.error(USAGE);
     return 1;
   }
-  const code = reportAction(decideByIds(choice, ids, flagOf(args, 'workspace')));
+  const code = reportAction(decideByIds(choice, ids));
   redrawHome(FOLDERS.HOME);
   return code;
 };

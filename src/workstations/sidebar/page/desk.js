@@ -109,12 +109,8 @@ const deskView = (ui, model, state) => {
   }
   const { lists } = model;
   const older = model.data.entry.olderReports;
-  const places = ui.places;
   return [
-    ui.open('jobs') ? deskSection(ui, model, 'jobs', 'Responsibilities', lists.jobs, {
-      intro: places.links.length ? h('div', { class: 'project-links surface-links' }, places.label,
-        places.links.map((action) => h('button', { onclick: () => ui.act(action) }, action.label))) : ''
-    }) : '',
+    ui.open('jobs') ? deskSection(ui, model, 'jobs', 'Responsibilities', lists.jobs) : '',
     ...centerSections(ui, model, state),
     deskSection(ui, model, 'recent', [icon('clock'), 'Recent'], lists.recent, { limit: 5 }),
     deskSection(ui, model, 'reports', [icon('newspaper'), 'Reports'], lists.reports, { limit: 5 }),

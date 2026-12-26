@@ -114,7 +114,7 @@ Groups:
   worktree                          Create a sibling git worktree of <repoPath> and bootstrap it (copy locals → install → build); \`worktree remove\` tears one down safely
   seed                              One-shot agent handoff: scan what this home could seed a teammate with, export a reviewed selection as a zip bundle, import a bundle into a fresh home
   database                          Query/inspect/fork local Postgres via AGENT_DB_<NAME> connections (real terminal — outside the Bash sandbox)
-  workstations                      Where the operator works (cmux today): the sidebar page in it, and each workstation's own verbs
+  workstations                      What an app that shows this home's sidebar asks for: its page, its data, a click
 
 Task commands:
   task query [--status=X] [--priority=P0-P3] [--project=NAME]
@@ -217,18 +217,10 @@ Worktree commands:
                                     Keeps the branch unless --delete-branch. --dry-run reports the status without
                                     touching anything. Same sandbox note — use remove_worktree there.
 
-Workstation commands (the sidebar verbs act on the workstation this runs inside, or the one --workstation names):
-  workstations sidebar install [--workstation=<name>]
-                                    Put this agent's sidebar page (dashboard.sidebar.html) in the workstation (cmux: its own Dock
-                                    tab); how a closed tab comes back, rebuilding the window's Dock from its config
-  workstations sidebar refresh      Put this home's latest into its sidebar page's data (every change and dashboard refresh also does this)
-  workstations sidebar page         Bring that data up to date and print the page itself, for an app that shows it with the data handed in
-  workstations sidebar act <line>   Run one click from dashboard.sidebar.html in this home and print how it went as JSON: a line of the click
-                                    grammar (a session-opening one opens in this home's workspace), or open <file-url> for a folder in Finder
-  workstations cmux settings --file=<ghostty|cmux> [--launcher=<claude|agent>] [--host=<codex,antigravity>] [--json]
-                                    Compare a Mac's Ghostty or cmux settings with the recommended ones (read-only;
-                                    prints what to paste and the command to run; without --json, exit 3 unless the file is complete);
-                                    --host adds the button for each host set up here
+Workstation commands (for an app that shows this home's sidebar, as the Mac app does):
+  workstations sidebar refresh      Put this home's latest into the sidebar's data (every change and dashboard refresh also does this)
+  workstations sidebar page         Do that, and print the page itself, which the app hands the data to
+  workstations sidebar act <line>   Run one click and print how it went as JSON: a line of the click grammar, or open <file-url>
 
 Notes commands:
   notes list [--json]               Today's notes, the room left, and the notes of the last two weeks
@@ -301,14 +293,7 @@ async function run(): Promise<void> {
     process.exit(group ? 0 : 1);
   }
 
-  // A workstation's own verbs need no home (the setup guide checks a Mac's terminal settings with cmux's), so they come
-  // before the invocation log below, which writes into the home it runs in.
-  if (group === 'workstations' && command !== 'sidebar') {
-    const { runStationCommand } = await import('@/workstations/command');
-    process.exit(runStationCommand(command, { verb: args[0], flag, bool }));
-  }
-
-  // Read-only and homeless like a workstation's own verbs: the setup guide lists what to remove with it from any folder.
+  // Read-only, and needs no home: the setup guide lists what to remove with it from any folder.
   if (group === 'footprint') {
     const [{ runFootprintCommand }, { pluginVersion, CLI_PATH }, { env }, { tildifyHome }] = await Promise.all([
       import('@/footprint/command'),
@@ -781,7 +766,7 @@ async function run(): Promise<void> {
 
   if (group === 'workstations') {
     const { runSidebarCommand } = await import('@/workstations/command');
-    process.exit(await runSidebarCommand(args, flag('workstation')));
+    process.exit(await runSidebarCommand(args));
   }
 
   if (group === 'worktree') {
@@ -828,7 +813,7 @@ async function run(): Promise<void> {
     if (!repoPath || !branch) {
       throw new Error(`Usage: ${CLI_COMMAND} worktree <repoPath> --branch=BRANCH [--base=REF] [--slug=SLUG] [--extra=sub1,sub2]`);
     }
-    const [{ setupWorktree }, { LOCAL_DIRS }] = await Promise.all([import('@/worktree/setup'), import('@/workstations/registry')]);
+    const { setupWorktree } = await import('@/worktree/setup');
     console.log(
       JSON.stringify(
         await setupWorktree({
@@ -836,8 +821,7 @@ async function run(): Promise<void> {
           branch,
           baseBranch: flag('base'),
           slug: flag('slug'),
-          extraInstalls: flagArr('extra'),
-          localDirs: LOCAL_DIRS
+          extraInstalls: flagArr('extra')
         }),
         null,
         2

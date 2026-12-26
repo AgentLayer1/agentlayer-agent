@@ -13,12 +13,12 @@ const EXACT = '--exact';
 // What the sidebar's buttons do to a job; retiring one stays with the responsibilities skill.
 const JOB_VERBS = ['run', 'pause', 'resume', 'clear'] as const satisfies readonly JobVerb[];
 
-/** A click's line the sidebar's bridge runs; anything else is refused, so no line ever reaches a shell. */
+/** A click's line as the sidebar's page sends it; anything else is refused, so no line ever reaches a shell. */
 export type ClickLine =
-  | { readonly kind: 'messages'; readonly choice: MessageChoice; readonly ids: readonly string[]; readonly workspace?: string }
+  | { readonly kind: 'messages'; readonly choice: MessageChoice; readonly ids: readonly string[] }
   | { readonly kind: 'responsibility'; readonly verb: (typeof JOB_VERBS)[number]; readonly name: string }
-  | { readonly kind: 'session'; readonly topic: TalkTopic; readonly ref: string; readonly workspace?: string }
-  | { readonly kind: 'open'; readonly href: string; readonly workspace?: string }
+  | { readonly kind: 'session'; readonly topic: TalkTopic; readonly ref: string }
+  | { readonly kind: 'open'; readonly href: string }
   | { readonly kind: 'refused' };
 
 const REFUSED: ClickLine = { kind: 'refused' };
@@ -60,9 +60,6 @@ export const parseLine = (line: string): ClickLine => {
   return group === 'responsibility' ? responsibilityLine(verb, rest) : REFUSED;
 };
 
-const opensInWorkspace = (click: ClickLine): click is Extract<ClickLine, { kind: 'messages' | 'session' | 'open' }> =>
-  (click.kind === 'messages' && click.choice === 'start') || click.kind === 'session' || click.kind === 'open';
-
 /** The path of `href` when it is the home's folder or one of its projects' in the sidebar's data; null otherwise. */
 export const folderIn = (href: string, data: unknown): string | null => {
   const projects = isRecord(data) && Array.isArray(data.projects) ? data.projects.filter(isRecord) : [];
@@ -78,13 +75,4 @@ export const fileIn = (href: string, home: string): string | null => {
   } catch {
     return null;
   }
-};
-
-/** A click that opens a session or a file opens in the home's workspace, asked only then. */
-export const placed = (click: ClickLine, workspace: () => string | null): ClickLine => {
-  if (!opensInWorkspace(click)) {
-    return click;
-  }
-  const id = workspace();
-  return id ? { ...click, workspace: id } : click;
 };

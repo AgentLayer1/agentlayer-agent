@@ -136,7 +136,7 @@ const notePrompt = async (payload: AntigravityStatus & Pick<StatusLinePayload, '
   }
 };
 
-/** Antigravity's terminal title: the conversation's, so the tab (and the cmux card it names) reads like a Claude one. */
+/** Antigravity's terminal title: the conversation's, so the tab reads like a Claude one. */
 const windowTitle = (payload: AntigravityStatus): string =>
   payload.conversation_title?.replace(/\s+/g, ' ').trim() || 'Antigravity';
 

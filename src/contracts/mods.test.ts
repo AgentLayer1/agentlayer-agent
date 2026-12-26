@@ -140,8 +140,7 @@ const tickedHome = (): string => {
     title: 'Ada · s-1',
     since: minutesAgo(5),
     beatAt: minutesAgo(0),
-    every: 55,
-    place: { adapter: 'cmux', surfaceId: 'surface-1', workspaceId: 'workspace-1' }
+    every: 55
   })}\n`;
   const files: Record<string, string> = {
     [`${RUNTIME_DIR}/${HOME_MARKER_FILES[0]}`]: JSON.stringify({ plugin: pluginName() }),

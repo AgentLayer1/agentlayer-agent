@@ -1,5 +1,5 @@
 import { splitFrontmatter } from '@/knowledge/utils';
-import { ALERT_NAMES } from '@/responsibilities/alerts';
+import { ALERT_NAMES, RETIRED_ALERTS } from '@/responsibilities/alerts';
 import { CHECKS, isCheckName } from '@/responsibilities/checks/registry';
 import { KINDS, kindOf, type JobKind } from '@/responsibilities/kinds';
 import { isRecord } from '@/shared/json-block';
@@ -326,7 +326,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const on = list(fields, 'on');
   const until = text(fields, 'until');
   const review = text(fields, 'review');
-  const notify = list(fields, 'notify');
+  const notify = [...new Set(list(fields, 'notify').map((name) => RETIRED_ALERTS[name] ?? name))];
   const staleAfter = durationMinutes(text(fields, 'stale-after') || DEFAULTS.staleAfter);
   const timeout = durationMinutes(text(fields, 'timeout') || DEFAULTS.timeout);
   const runsPerDay = wholeNumber(fields, 'runs-per-day');

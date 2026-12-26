@@ -28,11 +28,7 @@ Already have months of chats somewhere else? [Bring your history](https://agentl
 
 Your agent wakes up as Oppi 🐙. An octopus keeps many arms busy at once with one brain behind them, and that is how it works for you: several jobs in flight, one memory of all of them. Call it whatever you like; Oppi is just who shows up first. See [why an octopus](https://agentlayer.one/docs/run/naming#why-an-octopus).
 
-<div align="center">
-<img src="assets/cmux-workstation.png" alt="cmux with three agents, Oppi, Nova and Scout: their sessions on the left, Oppi working in the middle, and the AgentLayer sidebar on the right on Sessions, the ones that need you on top" width="900" />
-</div>
-
-On a Mac, your agents live in [cmux](https://cmux.com), and each agent's [sidebar](https://agentlayer.one/docs/workstation/cmux#the-agentlayer-sidebar) is a Dock tab of its own beside your terminals: its inbox, jobs, tasks, projects, goals and reports, with buttons its heartbeat runs. The toolbar's Sessions button opens the cmux Manager, every Claude Code and Codex session with the ones waiting on you on top. The same page opens from disk in any browser. Setup offers the sidebar when you run it in cmux.
+On a Mac, the optional [Oppi menu bar app](https://agentlayer.one/docs/workstation/mac-app) keeps your agents one click away: each agent's inbox, jobs, tasks, projects, goals and reports in one panel, with its heartbeat running in the background. Press Start on something and the session opens in the terminal you picked. It's a companion, so everything works without it: the same page opens from disk in any browser.
 
 ## Install
 
@@ -50,7 +46,7 @@ curl -fsSL https://agentlayer.one/install.sh | bash
 irm https://agentlayer.one/install.ps1 | iex
 ```
 
-It walks through git, Bun and Claude Code, cmux on a Mac, your agent's folder (`~/Documents/Agents/Oppi` by default) and the plugin, then hands you the line that starts setup. You can [read the guide first](install/). Flags and details: [Quickstart](https://agentlayer.one/docs/getting-started/quickstart).
+It walks through git, Bun and Claude Code, your agent's folder (`~/Documents/Agents/Oppi` by default) and the plugin, then hands you the line that starts setup. You can [read the guide first](install/). Flags and details: [Quickstart](https://agentlayer.one/docs/getting-started/quickstart).
 
 **Rather do it yourself, or starting with Codex?** [Install by hand](https://agentlayer.one/docs/getting-started/install) has every step, one at a time.
 
@@ -63,7 +59,7 @@ Anyone who would use an agent that remembers, not only engineers. Pick the path 
 | You | Start with |
 |---|---|
 | **Lead a team** | [Daily rhythm](https://agentlayer.one/docs/use/daily-rhythm) for briefings and goals, then [Seed bundles](https://agentlayer.one/docs/run/seed-bundles) to hand the agent to your team |
-| **Write code** | [The engineer skill](https://agentlayer.one/docs/engineering/engineer), then [Pull requests](https://agentlayer.one/docs/engineering/pull-requests), [Worktrees](https://agentlayer.one/docs/engineering/worktrees) and [cmux](https://agentlayer.one/docs/workstation/cmux) to watch every session at once |
+| **Write code** | [The engineer skill](https://agentlayer.one/docs/engineering/engineer), then [Pull requests](https://agentlayer.one/docs/engineering/pull-requests), [Worktrees](https://agentlayer.one/docs/engineering/worktrees) and [the Mac app](https://agentlayer.one/docs/workstation/mac-app) to see what needs you |
 | **Run support** | [Helpdesk](https://agentlayer.one/docs/packs/helpdesk) for the ticket queue, then [Slack](https://agentlayer.one/docs/packs/slack) and [Attention](https://agentlayer.one/docs/use/attention) to see who is waiting on you |
 | **Want a personal assistant** | [Your first ten minutes](https://agentlayer.one/docs/getting-started/first-ten-minutes), then [Daily rhythm](https://agentlayer.one/docs/use/daily-rhythm) and [Capture](https://agentlayer.one/docs/use/capture) |
 
@@ -123,7 +119,7 @@ Every session is saved when you exit. Saved sessions are compiled into notes the
 - **35+ [skills](https://agentlayer.one/docs/reference/skills)** with 100+ playbooks: briefings, goals, attention and standup, engineering and PR review, sync, finances and tax, helpdesk, trips, SEO, and more.
 - **80+ [MCP tools](https://agentlayer.one/docs/reference/mcp-tools)** for tasks, knowledge, reports, history, worktrees, GitHub, databases, a bundled browser and search.
 - **Four [hooks](https://agentlayer.one/docs/reference/hooks)** that load the brain at session start and capture the session at the end.
-- **Opt-in [packs](https://agentlayer.one/docs/packs):** Browser, Search, Media, Video, SEO, Notes, GitHub, Database, API, Xcode, Codex, Antigravity, Helpdesk, App Store, Slack, cmux, Finances, Remote MCP servers, Claude account, Codex account and Secret store.
+- **Opt-in [packs](https://agentlayer.one/docs/packs):** Browser, Search, Media, Video, SEO, Notes, GitHub, Database, API, Xcode, Codex, Antigravity, Helpdesk, App Store, Slack, Finances, Remote MCP servers, Claude account, Codex account and Secret store.
 - **A [dashboard](https://agentlayer.one/docs/dashboard)**, one static HTML page of your agent's day, work and brain, regenerated on every sync.
 
 ## Documentation
@@ -134,7 +130,7 @@ Everything lives at **[agentlayer.one/docs](https://agentlayer.one/docs)**, also
 |---|---|
 | [Start here](https://agentlayer.one/docs/getting-started/quickstart) | Quickstart · Your first ten minutes · How it works · What setup asks · Install by hand |
 | [Use it](https://agentlayer.one/docs/use/daily-rhythm) | Daily rhythm · Attention · Tasks · Capture · Sync |
-| [Workstation](https://agentlayer.one/docs/workstation) | The rig · Terminal · cmux · Editor and tools |
+| [Workstation](https://agentlayer.one/docs/workstation) | The rig · Terminal · Oppi for Mac · Editor and tools |
 | [Engineering](https://agentlayer.one/docs/engineering) | The engineer skill · Pull requests · Second-model review · Worktrees · Releases |
 | [Connect it](https://agentlayer.one/docs/packs) | GitHub · Database · Browser · SEO · Slack · Helpdesk · App Store · Xcode · API |
 | [Run it](https://agentlayer.one/docs/run/updating) | Updating · Hosts · Configuration · Adding another agent · History · Privacy |

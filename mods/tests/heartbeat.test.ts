@@ -8,7 +8,7 @@ import { clockOf, parseAnswer } from '../heartbeat/contract';
 import { dashboardLink, localZone } from '../heartbeat/runner';
 import type { Answer, Policy, Run } from '../types';
 import { carriesEmail, carriesPrivateName, privateNames } from '../shared/private-names';
-import { AGENT, BAND_PROPS, CODE, HOME, NOW, PAGE_DOC, PLUGIN, USER_HOME, fakeHost, machine, run } from './fake-host';
+import { AGENT, BAND_PROPS, CODE, HOME, NOW, PLUGIN, USER_HOME, fakeHost, machine, run } from './fake-host';
 import type { FakeHost, SeenSent } from './fake-host';
 
 const MINUTE = 60_000;
@@ -358,22 +358,10 @@ describe('messages', () => {
 });
 
 describe('the runner', () => {
-  test('names its cmux tab for session lists to leave out, and gives it its own title back on /heartbeat off', async ($, on) => {
-    const { host } = await runner($, on);
-    const tabActions = () => host.cmuxCalls.filter((args) => args[0] === 'tab-action');
-    expect(tabActions()).toHaveLength(1);
-    expect(tabActions()[0]).toContain('rename');
-    expect(tabActions()[0]?.at(-1)).toBe('🦊 Ada #background');
-    await run($, 'heartbeat', 'off');
-    await host.clock.settle();
-    expect(tabActions().map((args) => args[args.indexOf('--action') + 1])).toEqual(['rename', 'clear-name']);
-  });
-
   test('/heartbeat takes the free lock, spawns the run its first tick hands it, and in the runner prints its status', async ($, on) => {
     const { host, said } = await runner($, on);
     expect(said).toStartWith("🏠 **This tab is Ada's home now.**");
     expect(said, 'the welcome says what to try here').toContain('Try: *which session needs me?*');
-    expect(said, 'a tab in cmux hears how the sidebar finds it').toContain("sidebar's Runner link");
     expect(said).toContain(DASHBOARD);
     expect(lockIn(host)).toMatchObject({ token: TOKEN, session: 'session-1', title: 'Ada · session-', every: 55 });
     expect(host.ticks[0]).toMatchObject({ token: TOKEN, ended: [], attached: [] });
@@ -395,27 +383,9 @@ describe('the runner', () => {
     expect(text.replace(/started [^,]+, /, 'started …, ')).toBe(
       `Ada's runner is another session, *Ada · session-*, started …, last beat 20s ago. To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go 3 minutes after its last beat. ${DASHBOARD}`
     );
-    expect(text, 'a runner outside cmux has no sidebar to point at').not.toContain('cmux');
     expect(lockIn(host).token, 'the holder keeps it').toBe('session-7@other');
     expect((await run($, 'heartbeat', 'off')).text).toStartWith("This tab isn't the runner; Ada's runner is another session, *Ada · session-*");
     expect(host.ticks).toEqual([]);
-  });
-
-  test("a refusal points at the sidebar only when the runner's tab is in cmux", async ($, on) => {
-    const { host } = heartbeatHost(on);
-    foreignLock(host, 20_000);
-    host.files[RUNNER] = JSON.stringify({ ...JSON.parse(host.files[RUNNER] ?? '{}'), place: { adapter: 'cmux', surfaceId: 'S1', workspaceId: 'W1' } });
-    await start($, host);
-    expect((await run($, 'heartbeat')).text).toContain("last beat 20s ago. In cmux, the sidebar's Runner link, under its jobs, goes to its tab. To run it here");
-  });
-
-  test('a runner tab outside cmux hears nothing of the sidebar in its welcome', async ($, on) => {
-    const { host } = heartbeatHost(on);
-    host.env = { CMUX_SURFACE_ID: undefined, CMUX_WORKSPACE_ID: undefined };
-    await start($, host);
-    const said = (await run($, 'heartbeat')).text;
-    expect(said).toStartWith("🏠 **This tab is Ada's home now.**");
-    expect(said).not.toContain('sidebar');
   });
 
   test('a runner started on an earlier day says which day', async ($, on) => {
@@ -1421,97 +1391,6 @@ describe('the runner boundary', () => {
     await start($, host);
     expect(host.argv.map((args) => args.slice(2).join(' '))).toContain('responsibility pause rev');
     expect(host.ticks).toHaveLength(2);
-  });
-});
-
-describe("the runner's bridge to the sidebar page", () => {
-  const MINUTE = 60_000;
-  const start = async ($: Engine, host: FakeHost): Promise<void> => {
-    await $.session.start({ cwd: HOME, surface: 'terminal', isInteractive: true });
-    await host.clock.advance(0);
-    await run($, 'heartbeat');
-    await host.clock.settle();
-  };
-  const acted = (host: FakeHost) => host.argv.map((argv) => argv.slice(2).join(' ')).filter((args) => args.startsWith('workstations sidebar act '));
-
-  test("runs each click on the home's page once, through the CLI, and answers it on the page", async ($, on) => {
-    const host = fakeHost(on, machine());
-    host.page = { clicks: [{ n: 1, line: 'messages decide later p-1' }, { n: 2, line: `open file://${HOME}/projects/x` }], answers: [] };
-    await start($, host);
-    await host.clock.advance(5_000);
-    expect(acted(host)).toEqual(['workstations sidebar act messages decide later p-1', `workstations sidebar act open file://${HOME}/projects/x`]);
-    expect(host.page.answers).toEqual([
-      { doc: PAGE_DOC, n: 1, ok: true, line: 'ran messages decide later p-1' },
-      { doc: PAGE_DOC, n: 2, ok: true, line: `ran open file://${HOME}/projects/x` }
-    ]);
-    await host.clock.advance(MINUTE);
-    expect(acted(host), 'a click is taken once').toHaveLength(2);
-  });
-
-  test('a failed click answers as failed, and the bridge goes on', async ($, on) => {
-    const host = fakeHost(on, machine());
-    host.failing.push('workstations sidebar act messages decide start p-1');
-    host.page = { clicks: [{ n: 1, line: 'messages decide start p-1' }], answers: [] };
-    await start($, host);
-    await host.clock.advance(5_000);
-    expect(host.page.answers).toMatchObject([{ n: 1, ok: false }]);
-    host.page.clicks.push({ n: 2, line: 'messages decide later p-2' });
-    await host.clock.advance(30_000);
-    expect(host.page.answers).toMatchObject([{ n: 1, ok: false }, { n: 2, ok: true }]);
-  });
-
-  test('the pulse keeps beating and ticking while the bridge waits for a click', async ($, on) => {
-    const host = fakeHost(on, machine());
-    host.page = { clicks: [], answers: [] };
-    await start($, host);
-    const ticks = host.ticks.length;
-    await host.clock.advance(12 * MINUTE);
-    expect(host.cmuxCalls.filter((args) => args.includes('wait')).length).toBeGreaterThan(10);
-    expect(host.ticks.length).toBeGreaterThan(ticks);
-  });
-
-  test('a cmux that refuses the wait at once is asked again in ten seconds, never in a loop', async ($, on) => {
-    const host = fakeHost(on, machine());
-    host.page = { clicks: [], answers: [], refusesWait: true };
-    await start($, host);
-    await host.clock.advance(MINUTE);
-    const waits = host.cmuxCalls.filter((args) => args.includes('wait')).length;
-    expect(waits).toBeGreaterThanOrEqual(5);
-    expect(waits).toBeLessThanOrEqual(7);
-  });
-
-  test('stops with the runner: nothing reaches cmux after /heartbeat off', async ($, on) => {
-    const host = fakeHost(on, machine());
-    host.page = { clicks: [], answers: [] };
-    await start($, host);
-    await host.clock.advance(MINUTE);
-    await run($, 'heartbeat', 'off');
-    await host.clock.advance(30_000);
-    const calls = host.cmuxCalls.length;
-    host.page.clicks.push({ n: 1, line: 'messages decide later p-1' });
-    await host.clock.advance(5 * MINUTE);
-    expect(host.cmuxCalls).toHaveLength(calls);
-    expect(acted(host)).toEqual([]);
-  });
-
-  test('a runner outside cmux starts no bridge', async ($, on) => {
-    const host = fakeHost(on, machine());
-    host.env = { CMUX_SURFACE_ID: undefined, CMUX_WORKSPACE_ID: undefined };
-    host.page = { clicks: [{ n: 1, line: 'messages decide later p-1' }], answers: [] };
-    await start($, host);
-    await host.clock.advance(5 * MINUTE);
-    expect(host.cmuxCalls).toEqual([]);
-  });
-
-  test('with no page open it only looks for one, every ten seconds', async ($, on) => {
-    const host = fakeHost(on, machine());
-    await start($, host);
-    await host.clock.advance(MINUTE);
-    const looks = host.cmuxCalls.filter((args) => args[0] !== 'tab-action');
-    expect(host.cmuxCalls.filter((args) => args[0] === 'tab-action'), 'beside naming its tab once').toHaveLength(1);
-    expect(looks.every((args) => args[0] === '--json' && args[1] === 'tree'), 'every call is a look for the page').toBe(true);
-    expect(looks.length).toBeGreaterThanOrEqual(6);
-    expect(looks.length).toBeLessThanOrEqual(8);
   });
 });
 

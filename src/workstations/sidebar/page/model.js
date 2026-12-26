@@ -116,7 +116,7 @@ const matcher = (query) => {
   return (...texts) => !needle || texts.join(' ').toLowerCase().includes(needle);
 };
 
-// The CLI lines and session prompts a button copies when no bridge runs it.
+// The CLI lines and session prompts a button copies outside the app.
 // Every value from the data is quoted: the operator pastes these into a shell.
 const commandsFor = (entry) => {
   const session = (slash) => `( cd ${shellQuote(entry.home)} && ${entry.launcher} ${shellQuote(slash)} )`;
@@ -161,7 +161,7 @@ const jobActions = (data, job) => {
     job.file ? link('Open file', fileHref(job.file)) : null
   ].filter(Boolean);
 };
-// A Discuss button's id is the ref it discusses, as the bridge reads it.
+// A Discuss button's id is the ref it discusses, as the click grammar reads it.
 const taskActions = (data, task) => [
   link('Open task', fileHref(task.path), true),
   run('discuss', `task:${task.id}`, 'Discuss', data.commands.discuss(`task:${task.id}`))

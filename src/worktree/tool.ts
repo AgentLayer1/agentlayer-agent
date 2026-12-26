@@ -11,7 +11,6 @@ import { callSignal } from '@/shared/call-signal';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { installDependencies } from '@/worktree/install';
 import { listWorktrees, removeWorktree, setupWorktree } from '@/worktree/setup';
-import { LOCAL_DIRS } from '@/workstations/registry';
 import { z } from 'zod';
 
 export const tools: ToolDef[] = [
@@ -59,7 +58,7 @@ export const tools: ToolDef[] = [
           "Run the repo's first build script after the install (default true). It runs outside any sandbox, so a teammate's pull request is set up without it."
         )
     },
-    handler: async (args) => setupWorktree({ ...args, localDirs: LOCAL_DIRS, signal: callSignal() })
+    handler: async (args) => setupWorktree({ ...args, signal: callSignal() })
   }),
   defineTool({
     name: 'install_dependencies',

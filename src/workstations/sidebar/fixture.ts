@@ -229,8 +229,7 @@ const NOVA_HEARTBEAT: RunnerLock = {
   title: 'nova-heartbeat',
   since: '2026-11-09T08:00:00Z',
   beatAt: '2026-11-09T09:59:00Z',
-  every: 55,
-  place: { adapter: 'cmux', surfaceId: 'w-nova-s2-surface', workspaceId: 'w-nova' }
+  every: 55
 };
 
 /** The view of a tick a moment before the fixture is read, with `runner` live, so a heartbeat draws live at any clock. */

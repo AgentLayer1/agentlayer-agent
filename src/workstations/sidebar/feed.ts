@@ -5,11 +5,7 @@ import { log } from '@/shared/log';
 import { readTextIfExists } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
 import type { Work } from '@/work/model';
-import type { Places } from '@/workstations/contract';
-import { readHomeState, sidebarEntry, type HomeState } from './entry';
-
-/** Each workstation's places for the home, by its name, so the page shown in one links to that one's. */
-export type PlacesOf = (state: HomeState) => Record<string, Places>;
+import { readHomeState, sidebarEntry } from './entry';
 
 const PRIVATE = 0o600;
 
@@ -17,11 +13,9 @@ const PRIVATE = 0o600;
 export const writeSidebarFeed = (
   home: string,
   work: Work,
-  placesOf: PlacesOf,
   dir: string = FOLDERS.SIDEBAR_FEED
 ): 'written' | 'unchanged' => {
-  const state = readHomeState();
-  const json = JSON.stringify({ ...sidebarEntry(home, work, state), places: placesOf(state) });
+  const json = JSON.stringify(sidebarEntry(home, work, readHomeState()));
   const rev = createHash('sha256').update(json).digest('hex').slice(0, 16);
   const files = {
     'data.json': `${json}\n`,
@@ -37,9 +31,9 @@ export const writeSidebarFeed = (
 };
 
 /** Refreshes the feed after the home changed. Never fails the change that asked for it. */
-export const redrawSidebarFeed = (home: string, work: Work, placesOf: PlacesOf): 'written' | 'unchanged' | 'failed' => {
+export const redrawSidebarFeed = (home: string, work: Work): 'written' | 'unchanged' | 'failed' => {
   try {
-    return writeSidebarFeed(home, work, placesOf);
+    return writeSidebarFeed(home, work);
   } catch (error) {
     log.with('sidebar').warn(`sidebar feed skipped: ${error instanceof Error ? error.message : String(error)}`);
     return 'failed';

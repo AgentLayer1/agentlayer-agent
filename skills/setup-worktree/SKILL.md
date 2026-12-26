@@ -94,7 +94,7 @@ This is a plain JSON edit, not the MCP tool's job: do it with `Read` + `Edit`.
 ## Step 3 — confirm and hand off
 
 Report the `worktreePath`, `branch`, and the `baseBranch` it branched from, surface any failed
-`steps`, then point the next agent (or a cmux workspace) at it. When the branch lands, tear it down
+`steps`, then point the next agent at it. When the branch lands, tear it down
 with the drop flow below.
 
 ## Auditing worktrees — which are merged, stale, or deletable

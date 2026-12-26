@@ -3,7 +3,6 @@
 // src/contracts/mods.test.ts holds these parsers to the CLI's own output.
 
 import type { AgentDef, Answer, GuardState, Policy, Run, RunKind, RunnerTab, Shell } from '../types';
-import type { WorkstationPlace } from '../workstations/contract';
 
 export const MINUTE_MS = 60_000;
 /** A runner whose beat is older than this is gone: it beats every minute. */
@@ -27,8 +26,6 @@ export interface RunnerLock {
   since: string;
   beatAt: string;
   every: number;
-  /** The runner tab's place in the workstation it runs in, for a link back to it. */
-  place?: WorkstationPlace;
 }
 
 /** The runner tab's session state before anything is written, shared by every file that declares the atom. */
@@ -216,14 +213,6 @@ export const parseAnswer = (stdout: string, dropped: (value: unknown) => void = 
   return { runner: data.runner, runs, nextAt: data.nextAt, revision: revisionOf(data.revision) };
 };
 
-// A runner that took the lock under 1.5.0 wrote its place as `{ cmux: { surfaceId, workspaceId } }`.
-const parsePlace = (value: unknown): WorkstationPlace | undefined => {
-  const released = fieldsOf(fieldsOf(value).cmux);
-  const place = textOf(released.surfaceId) ? { ...released, adapter: 'cmux' } : fieldsOf(value);
-  const [adapter, surfaceId, workspaceId] = [textOf(place.adapter), textOf(place.surfaceId), textOf(place.workspaceId)];
-  return adapter && surfaceId && workspaceId ? { adapter, surfaceId, workspaceId } : undefined;
-};
-
 /** The runner lock read from its text, or null when it doesn't read as one. */
 export const parseLock = (text: string): RunnerLock | null => {
   const data = parseJson(text);
@@ -231,9 +220,8 @@ export const parseLock = (text: string): RunnerLock | null => {
     return null;
   }
   const [token, session, title, since, beatAt] = [data.token, data.session, data.title, data.since, data.beatAt].map(textOf);
-  const place = parsePlace(data.place);
   return token && session !== undefined && title !== undefined && since && beatAt && typeof data.every === 'number'
-    ? { token, session, title, since, beatAt, every: data.every, ...(place ? { place } : {}) }
+    ? { token, session, title, since, beatAt, every: data.every }
     : null;
 };
 

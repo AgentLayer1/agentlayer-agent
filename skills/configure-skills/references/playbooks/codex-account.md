@@ -44,10 +44,8 @@ It is typed in the home's top folder. Anywhere else, or in a home without an acc
    it is on, so switch there first if it isn't this agent's.
 4. **Start it:** `agent --codex`. Codex may ask once more to trust hooks of the operator's own, seen from the new folder.
    Before any work, `/status` names the account: check that it's this agent's.
-5. **In cmux**, a Codex button that runs `codex` still uses the main account. Run
-   `bun "<plugin root>/src/cli.ts" workstations cmux settings --file=cmux --host=codex` and show what it prints. When it
-   says the codex button is set differently, the operator changes `actions.codex.command` in `~/.config/cmux/cmux.json`
-   to `agent --codex`; it starts plain `codex` for an agent without an account of its own.
+5. **A terminal button or shortcut** that runs `codex` still uses the main account: change it to `agent --codex`, which
+   starts plain `codex` for an agent without an account of its own.
 
 Typing `codex` instead still uses the main account. The agent's first message warns about it once its hooks are trusted
 (`/hooks`); until then nothing does, and `/status` is how to tell. Sessions from before the switch stay with the main

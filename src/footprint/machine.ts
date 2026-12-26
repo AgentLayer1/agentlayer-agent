@@ -1,5 +1,5 @@
 /**
- * What AgentLayer leaves on the machine outside the host CLIs: the history folders, what each workstation keeps, a shell
+ * What AgentLayer leaves on the machine outside the host CLIs: the history folders, tabs an older version put in cmux's Dock, a shell
  * function, helpdesk downloads, Xcode's folder grant, the plugin's own folders, and each agent's
  * folder itself.
  */
@@ -11,9 +11,8 @@ import { entriesOf } from '@/hosts/adapters/antigravity/host';
 import { agentFunctions } from '@/hosts/adapters/claude/launcher';
 import { isRecord } from '@/shared/json-block';
 import { isInside, resolvedPath, samePath } from '@/shared/paths';
-import { listDirs } from '@/shared/text';
+import { listDirs, readTextIfExists } from '@/shared/text';
 import { countOf } from '@/shared/utils';
-import { WORKSTATIONS } from '@/workstations/registry';
 import { claudeMarketplaces } from './claude';
 import {
   deleteCommand,
@@ -101,7 +100,7 @@ const shellFunction = (machine: Machine): FootprintItem[] => {
     group: GROUPS.PASTED,
     area: 'Shell',
     title: 'The agent launcher, agent()',
-    why: 'Starts Claude Code, or Codex with --codex, on the agent’s own account when its folder has one, and on yours anywhere else. With --agy it starts Antigravity, on yours. The cmux buttons can run it too.',
+    why: 'Starts Claude Code, or Codex with --codex, on the agent’s own account when its folder has one, and on yours anywhere else. With --agy it starts Antigravity, on yours.',
     path,
     removal: {
       kind: 'edit',
@@ -109,6 +108,21 @@ const shellFunction = (machine: Machine): FootprintItem[] => {
       note: 'Delete the function, from its first line to its closing brace, then open a new terminal. Until then, an agent with its own sign-in still starts through it.'
     }
   }));
+};
+
+// Before the Mac app, each agent's sidebar was a tab in cmux's Dock.
+const cmuxDock = ({ dirs }: Machine): FootprintItem[] => {
+  const path = join(dirs.user, '.config', 'cmux', 'dock.json');
+  const lines = (readTextIfExists(path) ?? '').split('\n').filter((line) => line.includes('/dashboard.sidebar.html'));
+  return when(lines.length > 0, {
+    id: 'cmux-dock',
+    group: GROUPS.LEFTOVER,
+    area: 'cmux',
+    title: 'AgentLayer’s tabs in cmux’s Dock',
+    why: 'An older version put each agent’s sidebar there. Nothing runs the buttons in these tabs any more; the Mac app shows the sidebar now.',
+    path,
+    removal: { kind: 'edit', lines, note: 'Delete each control that holds one of these lines, from its opening brace to its closing one, then reload cmux’s settings.' }
+  });
 };
 
 const helpdesk = (machine: Machine): FootprintItem[] => {
@@ -220,7 +234,7 @@ export const machineItems = (machine: Machine): FootprintItem[] => [
   ...history(machine),
   ...xcode(machine),
   ...pluginItems(machine),
-  ...WORKSTATIONS.flatMap((station) => station.footprint?.(machine) ?? []),
+  ...cmuxDock(machine),
   ...shellFunction(machine),
   ...helpdesk(machine),
   ...folders(machine)

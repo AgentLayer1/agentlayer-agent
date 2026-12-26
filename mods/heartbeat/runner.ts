@@ -1,11 +1,9 @@
 import { atom, read, update } from 'claude-code';
 import type { AgentInfo, EngineInterface, On, Timer } from 'claude-code';
 
-import { parseEmoji } from '../commands/today';
 import { DEFAULT_AGENT_NAME } from '../shared/agent';
 import { repeat } from '../shared/repeat';
 import { TURN_REASONS } from '../shared/turns';
-import { markRunnerTab, placeHere, startBridges, stopBridges, workstationNamed } from '../workstations/registry';
 import { runCli } from '../shared/run-cli';
 import { foldersNow } from './host';
 import {
@@ -167,14 +165,8 @@ async function agentName($: EngineInterface, root: string): Promise<string> {
   return agentNameIn(await $.fs.read(`${root}/IDENTITY.md`).catch(() => ''), DEFAULT_AGENT_NAME);
 }
 
-// The runner's tab is titled with the agent's emoji and name, as IDENTITY.md gives them.
-async function titleRunnerTab($: EngineInterface, root: string): Promise<void> {
-  const identity = await $.fs.read(`${root}/IDENTITY.md`).catch(() => '');
-  await markRunnerTab($, `${parseEmoji(identity)} ${agentNameIn(identity, DEFAULT_AGENT_NAME)}`);
-}
-
 async function newLock($: EngineInterface, token: string, every: number, now: number, root: string): Promise<RunnerLock> {
-  const [sessionId, name, place] = await Promise.all([$.session.id(), agentName($, root), placeHere($)]);
+  const [sessionId, name] = await Promise.all([$.session.id(), agentName($, root)]);
   const at = new Date(now).toISOString();
   return {
     token,
@@ -182,8 +174,7 @@ async function newLock($: EngineInterface, token: string, every: number, now: nu
     title: `${name} · ${sessionId.slice(0, 8)}`,
     since: at,
     beatAt: at,
-    every,
-    ...(place ? { place } : {})
+    every
   };
 }
 
@@ -194,10 +185,8 @@ function refusal(name: string, lock: RunnerLock, now: number, root: string): str
   const dayOf = (at: string | number): string => new Date(at).toLocaleDateString('en-GB', { timeZone, day: 'numeric', month: 'short' });
   // A runner tab lives for days, so one started before today says which day.
   const started = `${dayOf(lock.since) === dayOf(now) ? '' : `${dayOf(lock.since)} `}${clockOf(lock.since, timeZone)}`;
-  const findRunner = workstationNamed(lock.place?.adapter)?.findRunner;
-  const find = findRunner ? ` ${findRunner}` : '';
   return [
-    `${name}'s runner is another session, *${lock.title}*, started ${started}, last beat ${seconds}s ago.${find}`,
+    `${name}'s runner is another session, *${lock.title}*, started ${started}, last beat ${seconds}s ago.`,
     `To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go ${LIVE_MS / MINUTE_MS} minutes after its last beat.`,
     dashboardLink(root)
   ].join(' ');
@@ -211,12 +200,11 @@ async function statusLine($: EngineInterface): Promise<string> {
   return `${bandText(view, (await roleOf($)) === ROLE.stoodDown, now, localZone())} · this tab is the runner, every ${every}m · ${dashboardLink(root)}`;
 }
 
-async function becomeRunner($: EngineInterface, version: number, lock: RunnerLock, root: string): Promise<void> {
+async function becomeRunner($: EngineInterface, version: number, lock: RunnerLock): Promise<void> {
   held = { version, lock };
   nextAt = 0;
   await setRole($, ROLE.runner);
   await restartPulse($);
-  void titleRunnerTab($, root);
 }
 
 /**
@@ -251,24 +239,21 @@ export async function acquire($: EngineInterface, every: number | undefined): Pr
     const winner = await readLock($, path);
     return winner?.lock ? refusal(name, winner.lock, now, root) : "The runner lock couldn't be taken; try /heartbeat again.";
   }
-  await becomeRunner($, written.version, lock, root);
+  await becomeRunner($, written.version, lock);
   const replaced = found?.lock && !ours ? ` It took over from *${found.lock.title}*, whose beat had stopped.` : '';
-  return welcome(name, lock.every, replaced, workstationNamed(lock.place?.adapter)?.welcome, dashboardLink(root));
+  return welcome(name, lock.every, replaced, dashboardLink(root));
 }
 
-// What a tab that just became the runner says: that it's the home now, what to try here, and how to stop; the sidebar
-// only in a workstation that has something to say about it.
-const welcome = (name: string, every: number, replaced: string, station: string | undefined, link: string): string =>
+// What a tab that just became the runner says: that it's the home now, what to try here, and how to stop.
+const welcome = (name: string, every: number, replaced: string, link: string): string =>
   [
     `🏠 **This tab is ${name}'s home now.** It runs ${name}'s heartbeat (checking in every minute, model work at most every ${every}m while you're around) and watches over your other sessions. Come back here any time.${replaced}`,
     'Try: *which session needs me?* · *ask my sessions for a status* · *update my PRs with main* · *what needs me today?*',
-    `${station ? `${station} ` : ''}To stop, run /heartbeat off or close this tab. ${link}`
+    `To stop, run /heartbeat off or close this tab. ${link}`
   ].join('\n\n');
 
-// What a tab that stops being the runner lets go of: its timers, its bridges, and its tab's runner title.
-function stopRunning($: EngineInterface): void {
-  stopBridges();
-  void markRunnerTab($, undefined);
+// What a tab that stops being the runner lets go of.
+function stopTimers(): void {
   pulseTimer?.cancel();
   pulseTimer = undefined;
   watchdog?.cancel();
@@ -277,7 +262,7 @@ function stopRunning($: EngineInterface): void {
 
 /** Stops the pulse and clears the runner's state; a toast says why when another tab took the lock. */
 async function standDown($: EngineInterface, why: string): Promise<void> {
-  stopRunning($);
+  stopTimers();
   held = undefined;
   await setRole($, ROLE.stoodDown);
   void $.ui.toast(why);
@@ -597,7 +582,6 @@ async function restartPulse($: EngineInterface): Promise<void> {
     await pulse($);
   });
   $.clock.after(0, () => void pulse($));
-  startBridges($);
 }
 
 /** In the runner's tab, a tick at the next moment rather than when the last answer asked: what it reads just changed. */
@@ -656,7 +640,7 @@ export async function release($: EngineInterface): Promise<string> {
   }
   // No longer the runner before anything awaits, so no render or hook restarts the pulse while the lock is let go; the
   // token still carries the last tick.
-  stopRunning($);
+  stopTimers();
   const before = kept;
   if (before) {
     kept = { ...before, tab: { ...before.tab, role: ROLE.none } };

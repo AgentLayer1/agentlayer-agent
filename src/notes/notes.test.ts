@@ -92,13 +92,12 @@ test('a note waits until it is started or dismissed; Later only puts it off unti
 const launcher = (fails: boolean) => {
   const opened: string[] = [];
   const adapter: SessionLauncher = {
-    name: 'cmux',
-    locate: () => ({ adapter: 'cmux', surfaceId: 's', workspaceId: 'w' }),
+    isHere: () => true,
     start: (input) => {
       if (fails) {
-        throw new Error('cmux is not running');
+        throw new Error('the app is not running');
       }
-      opened.push(input.promptFile);
+      opened.push(input.prompt);
       return 'Opened it in a new tab.';
     }
   };
@@ -117,7 +116,7 @@ test('Start records the note before opening a session, so a repeat opens nothing
     const broken = launcher(true);
     expect(decideMessage(noteMessages, 'n-1', 'start', context(broken.adapter))).toEqual({
       status: 'failed',
-      line: "Couldn't start Found b: cmux is not running Start is available again."
+      line: "Couldn't start Found b: the app is not running Start is available again."
     });
     expect(readNotes().notes[1]?.state, 'put back, so it can be started again').toBe('waiting');
   } finally {
@@ -218,24 +217,24 @@ const fake = (name: string, available = true, fails = false, fields: Partial<Not
 };
 
 test('every available adapter delivers, unless AGENT_NOTES_DELIVER names a subset; an always-on one runs regardless', () => {
-  const adapters = [fake('report', true, false, { always: true }).adapter, fake('cmux').adapter, fake('mac', false).adapter, fake('slack').adapter];
+  const adapters = [fake('report', true, false, { always: true }).adapter, fake('banner').adapter, fake('mac', false).adapter, fake('slack').adapter];
   const names = (env: Record<string, string>) => chosenAdapters(adapters, env).map(({ name }) => name);
-  expect(names({})).toEqual(['report', 'cmux', 'slack']);
+  expect(names({})).toEqual(['report', 'banner', 'slack']);
   expect(names({ AGENT_NOTES_DELIVER: 'slack' })).toEqual(['report', 'slack']);
   expect(names({ AGENT_NOTES_DELIVER: 'mac' }), 'a named adapter still has to be available').toEqual(['report']);
 });
 
 test('of a group, the first available adapter stands in for the rest, unless the setting leaves it out', () => {
-  const notifiers = (first: boolean) => [fake('cmux', first, false, { group: 'notify' }).adapter, fake('mac', true, false, { group: 'notify' }).adapter];
+  const notifiers = (first: boolean) => [fake('banner', first, false, { group: 'notify' }).adapter, fake('mac', true, false, { group: 'notify' }).adapter];
   const names = (first: boolean, env: Record<string, string> = {}) => chosenAdapters(notifiers(first), env).map(({ name }) => name);
-  expect(names(true)).toEqual(['cmux']);
-  expect(names(false), 'cmux out of reach').toEqual(['mac']);
+  expect(names(true)).toEqual(['banner']);
+  expect(names(false), 'the first out of reach').toEqual(['mac']);
   expect(names(true, { AGENT_NOTES_DELIVER: 'mac' })).toEqual(['mac']);
 });
 
 test('an adapter that fails is skipped and the rest still deliver', async () => {
   const good = fake('report');
-  const bad = fake('cmux', true, true);
+  const bad = fake('banner', true, true);
   const note: Note = { ...input('a'), id: 'n-0', at: '', state: 'waiting', decidedAt: '', laterUntil: '', folder: '' };
   expect(await deliverNote(note, [bad.adapter, good.adapter], CONTEXT)).toEqual(['report']);
   expect(good.got).toEqual(['n-0']);

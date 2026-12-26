@@ -1,12 +1,14 @@
 import { log } from '@/shared/log';
 
 /** The alerts a job may name: each workstation's alert adapter takes one of these stored names, which never change. */
-export const ALERT_NAMES = ['cmux', 'mac'] as const;
+export const ALERT_NAMES = ['mac'] as const;
+/** A stored name whose adapter is gone, and the one that stands in for it. */
+export const RETIRED_ALERTS: Readonly<Record<string, AlertName>> = { cmux: 'mac' };
 type AlertName = (typeof ALERT_NAMES)[number];
 
 /**
- * A way to tell the operator something now: a workstation's notification (cmux's tied to the heartbeat's tab, the Mac's). The
- * responsibility core takes a list of these and imports none.
+ * A way to tell the operator something now: a workstation's notification. The responsibility
+ * core takes a list of these and imports none.
  */
 export interface AlertAdapter {
   readonly name: AlertName;

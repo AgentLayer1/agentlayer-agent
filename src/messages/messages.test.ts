@@ -65,7 +65,7 @@ test('decide finds a message by its id in either ledger, and Dismiss means the s
     expect(runMessagesCommand('decide', ['later', proposalId, noteId]), 'both an item held, across the two ledgers').toBe(0);
     expect([readProposalLedger().proposals[0]?.laterUntil, readNotes().notes[0]?.laterUntil].every(Boolean)).toBe(true);
     expect(runMessagesCommand('decide', ['dismiss', proposalId])).toBe(0);
-    expect(decideByIds('start', [proposalId, noteId], undefined, []).line, 'the first is gone, so Start is on the other').toStartWith('Found x is still waiting. Run this to start it:');
+    expect(decideByIds('start', [proposalId, noteId], []).line, 'the first is gone, so Start is on the other').toStartWith('Found x is still waiting. Run this to start it:');
   } finally {
     said.mockRestore();
     rmSync(FILES.PROPOSALS, { force: true });

@@ -1,7 +1,7 @@
 import { FOLDERS } from '@/config';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards } from '@/responsibilities/status';
-import { locateLauncher, startPrompt, type SessionLauncher, type StartContext } from '@/sessions/launch';
+import { launcherFor, startPrompt, type SessionLauncher, type StartContext } from '@/sessions/launch';
 import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
 import { pluginName } from '@/shared/naming';
 
@@ -30,13 +30,12 @@ const promptFor = (topic: TalkTopic, ref: string): string | null => {
 };
 
 /**
- * Opens a session to talk `ref` through, in `workspace` when given, as the sidebar's session buttons do; with
- * no launcher that reaches this place, the line to run by hand.
+ * Opens a session to talk `ref` through, as the sidebar's session buttons do; with no launcher to reach from here, the
+ * line to run by hand.
  */
 export const startTalk = (
   topic: TalkTopic,
   ref: string,
-  workspace: string | undefined,
   launchers: readonly SessionLauncher[]
 ): ActionResult => {
   const prompt = promptFor(topic, ref);
@@ -47,10 +46,9 @@ export const startTalk = (
     home: FOLDERS.HOME,
     adapters: launchers,
     env: process.env,
-    now: new Date(),
-    ...(workspace ? { workspace } : {})
+    now: new Date()
   };
-  const opened = startPrompt({ id: `talk-${topic}-${ref.replace(/[^\w.-]/g, '-')}`, title: ref, prompt }, context, locateLauncher(context));
+  const opened = startPrompt({ id: `talk-${topic}-${ref.replace(/[^\w.-]/g, '-')}`, title: ref, prompt }, context, launcherFor(context));
   if ('error' in opened) {
     return { status: ACTION_STATUS.failed, line: `Couldn't open the session: ${opened.error}` };
   }

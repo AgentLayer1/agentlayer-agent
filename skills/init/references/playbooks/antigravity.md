@@ -11,11 +11,3 @@ bun "$PLUGIN_ROOT/skills/init/scripts/antigravity-user-config.ts" --home "$HOME_
 ```
 
 The note holds the `~/.gemini/config/plugins.json` entry naming this checkout, and the keys for `~/.gemini/antigravity-cli/settings.json`: the terminal sandbox on, this home's Claude denies (and any the user level adds) as path rules, write access to the code folders, the allowed domains, the ask before `wiring_write`, and the agent's status line (added when there is none, kept when the operator has their own). Quote it in Step 9 verbatim, with three facts the operator needs: the plugin loads in every folder, and outside an agent home it only tells the model that its skills and tools don't apply there (init aside); anything that asks in Claude Code asks through Antigravity's own approval prompt; and a wildcard deny such as `**/.env` is refused by the agent inside an agent home only.
-
-**A toolbar button, in cmux.** When `CMUX_WORKSPACE_ID` is set (this session runs inside cmux), ask with `AskUserQuestion`: "Add an Antigravity button to the cmux toolbar?" (options: "Yes, show me what to paste" / "No"). On yes, run the read-only check with this host's button:
-
-```bash
-bun "$PLUGIN_ROOT/src/cli.ts" workstations cmux settings --file=cmux --host=antigravity
-```
-
-Exit 0 means the button is already there: say so in one line. Otherwise show its command and the text under **To paste**, in that order, for the operator to merge into `~/.config/cmux/cmux.json` themselves (the sandbox can't write there), then `cmux reload-config` from a cmux tab. The button opens a new tab running `agy`. Never write the file.

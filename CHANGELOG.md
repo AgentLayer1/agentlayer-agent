@@ -325,14 +325,6 @@ and the places the plugin meets something that comes in kinds share one adapter 
   `cd` in a `( … )` subshell.
 - `template/knowledge/concepts/agent-responsibilities.md: optional` — "the cmux sidebar" becomes
   "the sidebar".
-- `script: required` — run skills/upgrade/scripts/1.6.0.ts. On a Mac that used the native cmux
-  sidebar, it gives this agent its own control in `~/.config/cmux/dock.json` (backed up first),
-  switches a Sessions button that still opens the native sidebar to the cmux Manager and downloads
-  the Manager when it's missing, then deletes the native sidebar's file once the control is in.
-  Elsewhere it changes nothing. Safe to run from each home in turn.
-- `manual: optional` — cmux only: in a cmux terminal, run the lines the migration reports (the
-  `workstations sidebar install` line that opens the agent's Dock tab, and `cmux reload-config` when
-  it switched the Sessions button); new windows open the tab on their own.
 
 ## [1.5.0] - 2026-12-18
 

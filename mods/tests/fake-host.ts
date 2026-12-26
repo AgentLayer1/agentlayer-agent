@@ -2,8 +2,6 @@ import { mock } from 'claude-code/testing';
 import type { Engine, MockClock } from 'claude-code/testing';
 import type { AgentInfo, FsStat, On, ProcessRunResult } from 'claude-code';
 
-import { CMUX_BIN } from '../workstations/adapters/cmux/cli';
-import { PAGE_CALLS, pageUrl } from '../workstations/page';
 import type { Answer, Notice } from '../types';
 
 /**
@@ -68,10 +66,6 @@ export interface FakeMachine {
   failing: string[];
   /** CLI calls that never answer, as when the engine stops a clock mid-tick. */
   hanging: string[];
-  /** The web sidebar page open in cmux, when a test opens one: the clicks waiting in its outbox, and its answers. */
-  page?: { clicks: unknown[]; answers: unknown[]; refusesWait?: boolean };
-  /** The calls to cmux's tree and browser, kept apart from `argv`, which holds the CLI's. */
-  cmuxCalls: string[][];
   /** Status changes the CLI made (`task close`, `task update --status`), by task id. */
   statuses: Record<string, string>;
   /** The folder the session started in. */
@@ -146,7 +140,6 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
   commands: [],
   failing: [],
   hanging: [],
-  cmuxCalls: [],
   statuses: {},
   root: HOME,
   agents: [],
@@ -165,51 +158,6 @@ export const machine = (overrides: Partial<FakeMachine> = {}): FakeMachine => ({
 const ran = (exitCode: number, stdout: string, stderr = ''): { value: ProcessRunResult } => ({
   value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false }
 });
-
-/** The address the home's sidebar page is open at, in the Dock, when a test opens it. */
-export const PAGE_URL = `${pageUrl(HOME)}#host=cmux`;
-const ANSWER = `${PAGE_CALLS.answer({ doc: '', n: 0, ok: true, line: '' }).split('(')[0]}(`;
-const TAKE = `${PAGE_CALLS.take('').split('(')[0]}(`;
-// The fake page's load id, which its answers must carry.
-export const PAGE_DOC = 'doc-1';
-
-// cmux's tree and its browser, as far as the runner's bridge reads them: a wait with nothing clicked blocks for its
-// whole timeout, as cmux's does.
-const fakeCmux = async (host: FakeMachine, args: string[], clock: MockClock): Promise<{ value: ProcessRunResult }> => {
-  host.cmuxCalls.push(args);
-  const { page } = host;
-  if (args[0] === 'tab-action') {
-    return ran(0, 'OK');
-  }
-  if (args[0] === '--json') {
-    const surfaces = page ? [{ type: 'browser', ref: 'surface:9', url: PAGE_URL }] : [];
-    return ran(0, JSON.stringify({ windows: [{ workspaces: [{ panes: [{ surfaces }] }] }] }));
-  }
-  const script = args.at(-1) ?? '';
-  if (!page) {
-    return ran(1, '', 'no such surface');
-  }
-  if (args.includes('wait')) {
-    if (page.refusesWait) {
-      return ran(1, '', 'unknown option --function');
-    }
-    if (page.clicks.length === 0) {
-      await clock.sleep(Number(args[args.indexOf('--timeout-ms') + 1]));
-      return ran(1, '', 'timed out');
-    }
-    return ran(0, 'OK');
-  }
-  if (script.startsWith(TAKE)) {
-    const asked = JSON.parse(script.slice(TAKE.length, -1));
-    const mine = asked === PAGE_URL.split(/[?#]/)[0];
-    return ran(0, JSON.stringify(mine ? { doc: PAGE_DOC, click: page.clicks.shift() ?? null } : { doc: null }));
-  }
-  if (script.startsWith(ANSWER) && script.endsWith(')')) {
-    page.answers.push(JSON.parse(script.slice(ANSWER.length, -1)));
-    return ran(0, 'undefined');
-  }
-  return ran(1, '', `unknown script ${script}`);
-};
 
 const stat = (kind: FsStat['kind'], mtimeMs = 0, version = 1): { value: FsStat } => ({
   value: { kind, size: 0, mtimeMs, isLink: false, version }
@@ -339,9 +287,6 @@ export const fakeHost = (on: On, host: FakeMachine = machine()): FakeHost => {
   on('env.get', (_$, e) => ({ value: e.name in host.env ? host.env[e.name] : USER_HOME }));
   on('settings.read', () => ({ value: { permissions: { additionalDirectories: [CODE, '~/granted'] } } }));
   on('process.run', async (_$, e) => {
-    if (e.argv[0] === CMUX_BIN && (e.argv[1] === 'browser' || e.argv[1] === '--json' || e.argv[1] === 'tab-action')) {
-      return fakeCmux(host, e.argv.slice(1), clock);
-    }
     // Bun's own flags, which every CLI call carries, stay out, so a test reads the script and its arguments.
     const argv = e.argv.filter((arg) => !arg.startsWith('--config=') && arg !== '--no-env-file');
     host.argv.push(argv);

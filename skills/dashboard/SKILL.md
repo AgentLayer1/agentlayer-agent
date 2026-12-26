@@ -22,7 +22,7 @@ with these same two steps.
 
 ## Refresh the sidebar only
 
-"Refresh my sidebar" or "update the sidebar" means the sidebar alone: `dashboard.sidebar.html`, wherever it's open (cmux's Dock, a browser). Skip the steps below and make one call:
+"Refresh my sidebar" or "update the sidebar" means the sidebar alone: `dashboard.sidebar.html`, wherever it's open (the Mac app, a browser). Skip the steps below and make one call:
 
 ```
 mcp__plugin_agentlayer_agent__dashboard

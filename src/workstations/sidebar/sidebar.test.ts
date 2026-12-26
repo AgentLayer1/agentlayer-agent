@@ -8,7 +8,6 @@ import vm from 'node:vm';
 import { parseLine } from '@/workstations/sidebar/clicks';
 import { LOOK } from '@/workstations/sidebar/talk';
 import { healthOf } from '../../../mods/heartbeat/contract';
-import { PAGE_CALLS } from '../../../mods/workstations/page';
 import { FILES, FOLDERS } from '@/config';
 import { buildWork } from '@/work/build';
 import { buildSidebarPage } from './build';
@@ -50,24 +49,20 @@ describe('the sidebar feed', () => {
     const work = buildWork();
     // A job that has never run is due "now", so the data holds only while the clock does.
     setSystemTime(new Date('2026-12-20T10:00:00Z'));
-    const places = { rex: { label: 'Open in Rex', links: [{ label: 'Runner', href: 'rex://session/1' }] } };
     try {
-      expect(writeSidebarFeed(FOLDERS.HOME, work, () => places, dir)).toBe('written');
+      expect(writeSidebarFeed(FOLDERS.HOME, work, dir)).toBe('written');
       const data = readFileSync(join(dir, 'data.js'), 'utf8');
       expect(data.startsWith('agentPanel.apply({')).toBe(true);
       const plain = readFileSync(join(dir, 'data.json'), 'utf8');
-      expect(JSON.parse(plain).places).toEqual(places);
       expect(JSON.parse(plain), 'the page is locked to its home: no other agents in its data').not.toHaveProperty('agents');
       expect(data).toBe(`agentPanel.apply(${plain.trimEnd()});\n`);
       expect(statSync(join(dir, 'data.json')).mode & 0o777).toBe(0o600);
       expect(readFileSync(join(dir, 'rev.js'), 'utf8')).toMatch(/^agentPanel\.rev\("[\da-f]{16}"\);\n$/);
       expect(statSync(join(dir, 'data.js')).mode & 0o777).toBe(0o600);
-      expect(writeSidebarFeed(FOLDERS.HOME, work, () => places, dir)).toBe('unchanged');
+      expect(writeSidebarFeed(FOLDERS.HOME, work, dir)).toBe('unchanged');
       // Two redraws in two processes can leave the revision of one beside the data of the other.
       writeFileSync(join(dir, 'data.json'), '{}\n');
-      expect(writeSidebarFeed(FOLDERS.HOME, work, () => places, dir), 'a mixed set is written whole').toBe('written');
-      expect(JSON.parse(readFileSync(join(dir, 'data.json'), 'utf8')).places).toEqual(places);
-      expect(writeSidebarFeed(FOLDERS.HOME, work, () => ({}), dir)).toBe('written');
+      expect(writeSidebarFeed(FOLDERS.HOME, work, dir), 'a mixed set is written whole').toBe('written');
     } finally {
       setSystemTime();
       rmSync(dir, { recursive: true, force: true });
@@ -86,7 +81,7 @@ const pageApi = (() => {
   });
   const source = ['model.js', 'actions.js', 'items.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
   vm.runInContext(
-    `${source}\n;globalThis.api = { fileHref, messageActions, waitsBehind, runStateOf, commandsFor, routeAction, readLocation, placesFor, link, healthOf, agentlayerBridge, taskActions, goalActions, LOOK_QUESTION, dataOf, inboxOf, ideaModel };`,
+    `${source}\n;globalThis.api = { fileHref, messageActions, waitsBehind, runStateOf, commandsFor, routeAction, readLocation, link, healthOf, taskActions, goalActions, LOOK_QUESTION, dataOf, inboxOf, ideaModel };`,
     context
   );
   return Reflect.get(context, 'api') as {
@@ -100,31 +95,20 @@ const pageApi = (() => {
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
     routeAction: (action: object, entry: object, options: object, platform: string) => { kind: string };
     readLocation: (url: URL) => Record<string, string>;
-    placesFor: (entry: object, host: string) => { label: string; links: unknown[] };
     LOOK_QUESTION: Record<string, string>;
     link: (label: string, href: string) => object;
     healthOf: (view: object | null, now: number) => string;
     taskActions: (data: object, task: object) => object[];
     goalActions: (data: object, horizon: string, goal: object) => object[];
-    agentlayerBridge: {
-      live: () => boolean;
-      send: (item: object, onAnswer: (ok: boolean, line: string) => void, fallback?: () => void) => void;
-      abandon: () => void;
-      pending: () => boolean;
-      take: (page: string) => string;
-      answer: (answer: { doc: string; n: number; ok: boolean; line: string }) => void;
-    };
   };
 })();
 
 describe('the page’s rules', () => {
-  const cmuxLink = (workspace: number) => `cmux://workspace/${workspace}/surface/2`;
   const entry = {
     home: '/Users/ada/Agents/Ada', cli: 'CLI', launcher: 'agent', plugin: 'agentlayer', folder: 'file:///Users/ada/Agents/Ada',
-    projects: [{ folder: 'file:///Users/ada/Agents/Ada/projects/x' }],
-    places: { cmux: { label: 'Open in cmux', links: [{ label: 'Runner', href: cmuxLink(1) }] } }
+    projects: [{ folder: 'file:///Users/ada/Agents/Ada/projects/x' }]
   };
-  const route = (href: string, host = '') => pageApi.routeAction(pageApi.link('x', href), entry, { host }, 'MacIntel').kind;
+  const route = (href: string) => pageApi.routeAction(pageApi.link('x', href), entry, {}, 'MacIntel').kind;
 
   test('quotes every value from the data in a command the operator pastes', () => {
     const commands = pageApi.commandsFor(entry);
@@ -142,90 +126,36 @@ describe('the page’s rules', () => {
     expect(route('file:///Users/ada/Downloads/x.html')).toBe('copy');
     expect(route('file:///Users/ada/Agents/Ada2/x.html')).toBe('copy');
     expect(route(entry.folder)).toBe('copy');
-    expect(route(cmuxLink(1), 'cmux')).toBe('app');
-    expect(route(cmuxLink(1))).toBe('blocked');
-    expect(route(cmuxLink(9), 'cmux')).toBe('blocked');
-    expect(route(cmuxLink(1), 'rex')).toBe('blocked');
-    expect(pageApi.placesFor(entry, '').links).toHaveLength(0);
-    expect(pageApi.placesFor(entry, '__proto__').links).toHaveLength(0);
-    expect(pageApi.placesFor(entry, 'cmux').label).toBe('Open in cmux');
+    expect(route('cmux://workspace/1')).toBe('blocked');
   });
 
-  test('hands a file of the home to the bridge as an open line, to open in a tab of the workspace', () => {
+  test('hands a file of the home to the app as an open line', () => {
     const file = 'file:///Users/ada/Agents/Ada/projects/x/tasks/x-001.md';
     expect(pageApi.routeAction(pageApi.link('Open task', file), entry, {}, 'MacIntel')).toMatchObject({
-      kind: 'browser', href: file, label: 'x-001.md', bridge: `open ${file}`
+      kind: 'browser', href: file, label: 'x-001.md', click: `open ${file}`
     });
-    expect(pageApi.routeAction(pageApi.link('Elsewhere', 'file:///Users/ada/Downloads/x.md'), entry, {}, 'MacIntel')).not.toHaveProperty('bridge');
+    expect(pageApi.routeAction(pageApi.link('Elsewhere', 'file:///Users/ada/Downloads/x.md'), entry, {}, 'MacIntel')).not.toHaveProperty('click');
   });
 
-  test('hands a button to the bridge as a line of the click grammar, and a folder as an open line', () => {
+  test('hands a button to the app as a line of the click grammar, and a folder as an open line', () => {
     const run = (verb: string, id: string) => pageApi.routeAction({ verb, id, label: verb, line: 'CLI …' }, entry, {}, 'MacIntel');
-    expect(run('start', 'p-9aky')).toMatchObject({ kind: 'run', bridge: 'messages decide start p-9aky' });
-    expect(run('pause', 'morning-brief')).toMatchObject({ bridge: 'responsibility pause morning-brief' });
-    expect(run('discuss', 'task:x')).toMatchObject({ kind: 'run', bridge: 'session discuss task:x' });
-    expect(run('turn-on', 'weekly-goals')).toMatchObject({ bridge: 'session turn-on weekly-goals' });
-    expect(run('open', 'x')).toMatchObject({ bridge: '' });
+    expect(run('start', 'p-9aky')).toMatchObject({ kind: 'run', click: 'messages decide start p-9aky' });
+    expect(run('pause', 'morning-brief')).toMatchObject({ click: 'responsibility pause morning-brief' });
+    expect(run('discuss', 'task:x')).toMatchObject({ kind: 'run', click: 'session discuss task:x' });
+    expect(run('turn-on', 'weekly-goals')).toMatchObject({ click: 'session turn-on weekly-goals' });
+    expect(run('open', 'x')).toMatchObject({ click: '' });
     // The cards' own buttons, as the page builds them, hand over lines the click grammar takes.
     const data = { commands: pageApi.commandsFor(entry) };
-    const bridgeOf = (action: object | undefined) => pageApi.routeAction(action ?? {}, entry, {}, 'MacIntel');
-    expect(bridgeOf(pageApi.taskActions(data, { id: 'fp-020', path: '/x.md' })[1])).toMatchObject({ bridge: 'session discuss task:fp-020' });
-    expect(bridgeOf(pageApi.goalActions(data, 'week', { number: 2 })[0])).toMatchObject({ bridge: 'session discuss goal:week:2' });
+    const clickOf = (action: object | undefined) => pageApi.routeAction(action ?? {}, entry, {}, 'MacIntel');
+    expect(clickOf(pageApi.taskActions(data, { id: 'fp-020', path: '/x.md' })[1])).toMatchObject({ click: 'session discuss task:fp-020' });
+    expect(clickOf(pageApi.goalActions(data, 'week', { number: 2 })[0])).toMatchObject({ click: 'session discuss goal:week:2' });
     expect(parseLine('session discuss task:fp-020')).toMatchObject({ kind: 'session' });
     const folder = pageApi.routeAction(pageApi.link('x', entry.folder), entry, {}, 'MacIntel');
-    expect(folder).toMatchObject({ kind: 'copy', bridge: `open ${entry.folder}` });
+    expect(folder).toMatchObject({ kind: 'copy', click: `open ${entry.folder}` });
     expect(parseLine(`open ${entry.folder}`)).toEqual({ kind: 'open', href: entry.folder });
   });
 
-  test('hands the runner one click per take, only for its own page, and drops one left too long', () => {
-    const bridge = pageApi.agentlayerBridge;
-    const page = 'file:///x/dashboard.sidebar.html';
-    const answers: string[] = [];
-    const take = (asked: string): { doc: string | null; click?: { n: number; line: string } | null } => JSON.parse(bridge.take(asked));
-    expect(bridge.live()).toBe(false);
-    expect(take('file:///y/dashboard.sidebar.html'), "another agent's page takes nothing").toEqual({ doc: null });
-    expect(bridge.live(), 'and checks no runner in').toBe(false);
-    setSystemTime(new Date('2026-12-20T10:00:00Z'));
-    bridge.send({ line: 'messages decide later p-1' }, (ok, line) => answers.push(`${ok}:${line}`));
-    setSystemTime(new Date('2026-12-20T10:00:40Z'));
-    bridge.send({ line: `open ${entry.folder}` }, (ok, line) => answers.push(`${ok}:${line}`));
-    bridge.send({ line: 'messages decide later p-3' }, (ok, line) => answers.push(`${ok}:${line}`));
-    expect(bridge.pending()).toBe(true);
-    const first = take(page);
-    expect(bridge.live()).toBe(true);
-    expect(first.click).toEqual({ n: 2, line: `open ${entry.folder}` });
-    expect(answers).toEqual(['false:Too old to run; click again.']);
-    expect(bridge.pending(), 'the next click waits for its own take').toBe(true);
-    const doc = first.doc ?? '';
-    bridge.answer({ doc: 'another-load', n: 2, ok: true, line: 'meant for another page' });
-    bridge.answer({ doc, n: 2, ok: true, line: 'Opened Ada in Finder.' });
-    bridge.answer({ doc, n: 2, ok: true, line: 'twice' });
-    expect(take(page).click).toEqual({ n: 3, line: 'messages decide later p-3' });
-    setSystemTime();
-    expect(bridge.pending()).toBe(false);
-    expect(answers).toEqual(['false:Too old to run; click again.', 'true:Opened Ada in Finder.']);
-  });
-
-  test('a helper that goes before taking its clicks leaves them to fall back, and stops counting as here', () => {
-    const bridge = pageApi.agentlayerBridge;
-    const page = 'file:///x/dashboard.sidebar.html';
-    const fell: string[] = [];
-    const answers: string[] = [];
-    JSON.parse(bridge.take(page));
-    expect(bridge.live()).toBe(true);
-    bridge.send({ line: 'messages decide later p-9' }, (ok, line) => answers.push(`${ok}:${line}`), () => fell.push('p-9'));
-    bridge.abandon();
-    expect(fell).toEqual(['p-9']);
-    expect(answers, 'no answer ever comes for it').toEqual([]);
-    expect(bridge.pending()).toBe(false);
-    expect(bridge.live()).toBe(false);
-  });
-
-  test('answers every call the runner makes, and asks Take a look as the CLI does', () => {
-    const bridge = pageApi.agentlayerBridge;
-    ['pending', 'take', 'answer'].forEach((name) => expect(typeof Reflect.get(bridge, name), name).toBe('function'));
-    expect([PAGE_CALLS.pending, PAGE_CALLS.take('file:///x'), PAGE_CALLS.answer({ doc: 'd', n: 1, ok: true, line: '' })].map((call) => call.split('(')[0]))
-      .toEqual(['agentlayerBridge.pending', 'agentlayerBridge.take', 'agentlayerBridge.answer']);
+  test('asks Take a look as the CLI does', () => {
     expect({ ...pageApi.LOOK_QUESTION }).toEqual({ ...LOOK });
   });
 
@@ -315,9 +245,9 @@ describe('the page’s rules', () => {
 
   test('reads the address in its long and short forms', () => {
     const read = (href: string) => ({ ...pageApi.readLocation(new URL(href)) });
-    expect(read('file:///x/s.html#jobs')).toEqual({ view: 'jobs', host: '', folder: '' });
-    expect(read('file:///x/s.html#view=jobs&host=cmux')).toEqual({ view: 'jobs', host: 'cmux', folder: '' });
-    expect(read('file:///x/s.html?host=rex&folder=vscode#work:goals')).toEqual({ view: 'work:goals', host: 'rex', folder: 'vscode' });
+    expect(read('file:///x/s.html#jobs')).toEqual({ view: 'jobs', folder: '' });
+    expect(read('file:///x/s.html#view=jobs&folder=vscode')).toEqual({ view: 'jobs', folder: 'vscode' });
+    expect(read('file:///x/s.html?folder=vscode#work:goals')).toEqual({ view: 'work:goals', folder: 'vscode' });
   });
 
   test('judges the heartbeat as the plugin does', () => {

@@ -84,7 +84,7 @@ describe('validate', () => {
       'engage: one of silent, on-change, always',
       'context: one of home, lean',
       'model: one of haiku, sonnet, opus',
-      'notify: "cmxu" isn\'t one of cmux, mac'
+      'notify: "cmxu" isn\'t one of mac'
     ]);
   });
 

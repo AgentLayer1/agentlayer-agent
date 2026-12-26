@@ -2,9 +2,6 @@
 # The guide's settings and its command line. Loaded by ../lib.sh.
 AL_MIN_BUN=1.4.4
 AL_MIN_CLAUDE=2.1.354
-AL_MIN_CMUX=0.65.2
-# The workstations the guide can set up, by the names the plugin's registry gives them.
-AL_WORKSTATIONS=cmux
 AL_NAME_PATTERN='^[A-Za-z0-9][A-Za-z0-9 -]*$'
 AL_PLUGIN=agentlayer
 AL_DEV_MARKETPLACE=agentlayer-dev
@@ -28,8 +25,6 @@ AL_KEY=""
 AL_NAME=""
 AL_NEW_AGENT=""
 AL_HOME=""
-# The workstation the agents run in, or "none"; asked once when empty.
-AL_WORKSTATION=""
 # The packs whose tools this machine gets ready, comma-separated, or "none"; asked once when empty. Read from the
 # environment too, so tests that aren't about packs skip the questions.
 AL_PACKS=${AL_PACKS:-}
@@ -61,8 +56,6 @@ or a command for you to read, copy and run. It installs and changes nothing itse
   --team <plugin>     with --marketplace <owner/repo>: install your team's plugin, which brings agentlayer with it
   --dev [<folder>]    get the plugin from a local clone or fork (to develop it): of agentlayer, or of a plugin
                       built on it
-  --workstation <name>
-                      the workspace your agents run in: $AL_WORKSTATIONS, or none (macOS)
   --packs <list>      get these packs' tools ready without asking: media, search, both (media,search), or none
   --check             print what's done and what's left, then stop
   --uninstall         list everything AgentLayer put on this machine, then walk through removing it
@@ -120,12 +113,6 @@ al_parse_args() {
         AL_PATH_CHOICE=dev
         AL_CLONE=${1#--dev=}
         ;;
-      --workstation)
-        [[ $# -ge 2 ]] || al_die "--workstation needs a value: $AL_WORKSTATIONS or none." 2
-        AL_WORKSTATION=$2
-        shift
-        ;;
-      --workstation=*) AL_WORKSTATION=${1#--workstation=} ;;
       --packs)
         [[ $# -ge 2 ]] || al_die "--packs needs a value: media, search, media,search or none." 2
         AL_PACKS=$2
@@ -152,9 +139,6 @@ al_parse_args() {
   fi
   if [[ -n $AL_TEAM && ! $AL_TEAM =~ $AL_PLUGIN_PATTERN ]]; then
     al_die "\"$AL_TEAM\" isn't a plugin name: lowercase letters, digits and hyphens." 2
-  fi
-  if [[ -n $AL_WORKSTATION && " $AL_WORKSTATIONS none " != *" $AL_WORKSTATION "* ]]; then
-    al_die "--workstation takes one of: ${AL_WORKSTATIONS// /, }, none." 2
   fi
   if [[ -n $AL_PACKS && ! $AL_PACKS =~ ^(none|(media|search)(,(media|search))*)$ ]]; then
     al_die "\"$AL_PACKS\" isn't a pack list: media, search, media,search or none." 2

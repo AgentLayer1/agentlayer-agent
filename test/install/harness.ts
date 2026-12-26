@@ -32,7 +32,6 @@ interface Machine {
   tmp: string;
   log: string;
   plugins: string;
-  settings: string;
 }
 
 // macOS checks every new executable on its first launch (about 0.3s each), so each distinct stub is written once
@@ -156,7 +155,6 @@ export const everything = (machine: Machine): void => {
   stub(machine, 'pdftoppm', 'echo "pdftoppm version 26.09.0" >&2\nexit 0');
   stub(machine, 'xcode-select', '[ "$1" = -p ] && echo /Library/Developer/CommandLineTools\nexit 0');
   ['CotEditor', 'MarkEdit', 'Ghostty', 'Obsidian', 'Visual Studio Code'].forEach((name) => app(machine, name, '1.0'));
-  app(machine, 'cmux', '0.65.2');
   defaultApps(machine, EDITOR_DEFAULTS);
 };
 
@@ -164,8 +162,8 @@ export const everything = (machine: Machine): void => {
 export const fnm = (machine: Machine): void =>
   stub(machine, 'fnm', '[ "$1" = exec ] && [ -n "$STUB_FNM_NODE" ] && echo "v$STUB_FNM_NODE" && exit 0\nexit 1');
 
-// bun -e parses JSON for the guide, so it runs the real bun. The plugin's CLI answers settings checks from a file, and
-// lists the footprint with the real CLI, which reads only the pretend machine (its HOME) and writes nothing.
+// bun -e parses JSON for the guide, so it runs the real bun. The plugin's CLI lists
+// the footprint with the real CLI, which reads only the pretend machine (its HOME) and writes nothing.
 export const bun = (machine: Machine, dir = machine.bin): void =>
   stub(
     machine,
@@ -174,8 +172,7 @@ export const bun = (machine: Machine, dir = machine.bin): void =>
   --version) echo "\${STUB_BUN:-1.4.4}" ;;
   -e) shift; exec "$REAL_BUN" -e "$@" ;;
   */src/cli.ts)
-    if [ "$2" = footprint ]; then shift; BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 exec "$REAL_BUN" "$REAL_CLI" "$@"; fi
-    cat "$STUB_SETTINGS" ;;
+    if [ "$2" = footprint ]; then shift; BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 exec "$REAL_BUN" "$REAL_CLI" "$@"; fi ;;
 esac
 exit 0`,
     dir
@@ -193,13 +190,11 @@ export const machine = (): Machine => {
     toolDirs: join(base, 'tool-dirs'),
     tmp: join(base, 'tmp'),
     log: join(base, 'calls.log'),
-    plugins: join(base, 'plugins.json'),
-    settings: join(base, 'settings.json')
+    plugins: join(base, 'plugins.json')
   };
   [made_.home, made_.bin, made_.apps, made_.tmp].forEach((dir) => mkdirSync(dir, { recursive: true }));
   writeFileSync(made_.log, '');
   writeFileSync(made_.plugins, '[]');
-  writeFileSync(made_.settings, JSON.stringify({ status: 'ok', summary: 'all set', missing: [], report: [], command: '', paste: '' }));
   stub(made_, 'sw_vers', 'echo "${STUB_MACOS:-27.2}"');
   stub(made_, 'xcode-select', 'exit 2');
   stub(
@@ -256,7 +251,6 @@ const environment = (machine: Machine, extra: Record<string, string>): Record<st
   AL_APP_DIRS: `${machine.apps}:${machine.userApps}`,
   STUB_LOG: machine.log,
   STUB_PLUGINS: machine.plugins,
-  STUB_SETTINGS: machine.settings,
   REAL_BUN: process.execPath,
   REAL_CLI: join(ROOT, 'src', 'cli.ts'),
   ...extra
@@ -330,7 +324,6 @@ const READ_ONLY = [
   /^claude plugin list --json$/,
   /^bun -e /,
   /^fnm exec --using=default node --version$/,
-  /^bun \S+\/src\/cli\.ts workstations cmux settings --file=(ghostty|cmux) --launcher=(claude|agent) --json$/,
   /^bun \S+\/src\/cli\.ts footprint( --(steps|no-banner|home=\S+|id=.+))*$/,
   /^shell -l$/,
   /^pbcopy $/,

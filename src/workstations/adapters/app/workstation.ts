@@ -1,7 +1,6 @@
 import { env } from '@/shared/env';
 import type { Workstation } from '@/workstations/contract';
 
-const APP_NAME = 'app';
 /** The Mac app's executable, which the app names on every command and session it starts. */
 const APP_VAR = 'AGENTLAYER_APP';
 // Longer than the app gives itself for one of these, so its own answer comes first, and shorter than it waits for the
@@ -27,9 +26,8 @@ const ask = (args: string[], input = ''): string => {
 
 /** The Mac app, which opens a session in whichever workstation the operator chose in it, and a file in its default app. */
 export const appWorkstation: Workstation = {
-  name: APP_NAME,
-  installed: () => Boolean(env(APP_VAR)),
-  locate: (from) => (from[APP_VAR] ? { adapter: APP_NAME } : null),
+  name: 'app',
+  isHere: (from) => Boolean(from[APP_VAR]),
   // The prompt goes in as text: its file is in the home, where it could change before a shell reads it.
   start: ({ home, prompt, launcher, title }) =>
     ask(['open-session', '--home', home, '--launcher', launcher, '--title', title], prompt),

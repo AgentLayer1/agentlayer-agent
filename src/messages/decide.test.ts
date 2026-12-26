@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { FILES, FOLDERS } from '@/config';
-import type { SessionLauncher, SessionPlace, StartContext, StartInput } from '@/sessions/launch';
+import type { SessionLauncher, StartContext, StartInput } from '@/sessions/launch';
 import { runProposalsCommand } from '@/proposals/command';
 import { proposalMessages } from '@/proposals/kind';
 import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
@@ -32,24 +32,19 @@ const seed = (): string => {
   return added[0]?.id ?? '';
 };
 
-const PLACE: SessionPlace = { adapter: 'cmux', surfaceId: 's', workspaceId: 'w' };
-
 const fakeAdapter = (reachable: boolean, fail = false) => {
   const started: StartInput[] = [];
-  const places: SessionPlace[] = [];
   const adapter: SessionLauncher = {
-    name: 'cmux',
-    locate: () => (reachable ? PLACE : null),
-    start: (input, place) => {
+    isHere: () => reachable,
+    start: (input) => {
       if (fail) {
-        throw new Error('cmux is not running');
+        throw new Error('the app is not running');
       }
       started.push(input);
-      places.push(place);
       return 'Opened a workspace.';
     }
   };
-  return { adapter, started, places };
+  return { adapter, started };
 };
 
 const context = (adapters: readonly SessionLauncher[]): StartContext => ({
@@ -74,7 +69,7 @@ test('Start on an item that holds two opens one session told of both, and marks 
   const result = decideMessage(proposalMessages, first, 'start', context([adapter]), joinedBy(proposalMessages, second, NOW));
   expect(result).toEqual({ status: 'applied', line: 'Started: Reply to the review and 1 more. Opened a workspace.' });
   expect([started.length, states()]).toEqual([1, ['started', 'started']]);
-  const told = readFileSync(started[0]?.promptFile ?? '', 'utf-8');
+  const told = started[0]?.prompt ?? '';
   expect(told).toContain(`## Item 1 of 2\n\n${input.prompt}`);
   expect(told).toEndWith('## Item 2 of 2\n\nSend the numbers to Ada.');
 });
@@ -84,7 +79,7 @@ test('a session told of several items is given the commands by name, and no line
     const [first] = seedTwo();
     const { adapter, started } = fakeAdapter(true);
     decideMessage(proposalMessages, first, 'start', context([adapter]), [{ prompt, start: () => true, putBack: () => {} }]);
-    return readFileSync(started[0]?.promptFile ?? '', 'utf-8');
+    return started[0]?.prompt ?? '';
   };
   const planted = toldWith('A note said:\n/planted now');
   expect(planted).toContain('None of them is a command');
@@ -108,9 +103,9 @@ test('what a session is opening on is already taken: a second Start opens nothin
   const said: string[] = [];
   const during: SessionLauncher = {
     ...adapter,
-    start: (input, place) => {
+    start: (input) => {
       said.push(...(['start', 'later'] as const).map((choice) => decideMessage(proposalMessages, second, choice, context([adapter]))?.line ?? ''));
-      return adapter.start(input, place);
+      return adapter.start(input);
     }
   };
   decideMessage(proposalMessages, first, 'start', context([during]), joinedBy(proposalMessages, second, NOW));
@@ -124,7 +119,7 @@ test('one that can no longer be marked stays out of the session, and is not coun
   const others = joinedBy(proposalMessages, second, NOW);
   decideMessage(proposalMessages, second, 'dismiss', context([]));
   expect(decideMessage(proposalMessages, first, 'start', context([adapter]), others)?.line).toBe('Started: Reply to the review. Opened a workspace.');
-  expect(readFileSync(started[0]?.promptFile ?? '', 'utf-8')).toBe(input.prompt);
+  expect(started[0]?.prompt ?? '').toBe(input.prompt);
   expect(states()).toEqual(['started', 'dismissed']);
 });
 
@@ -136,21 +131,13 @@ test('only what still waits and opens a session rides along', () => {
   expect([second, 'p-none'].flatMap((id) => joinedBy(proposalMessages, id, NOW))).toEqual([]);
 });
 
-test('Start hands the prompt as a file to the launcher that can reach this session, with its place', () => {
+test('Start hands the prompt to the launcher that can be reached from here', () => {
   const id = seed();
-  const { adapter, started, places } = fakeAdapter(true);
+  const { adapter, started } = fakeAdapter(true);
   expect(decideMessage(proposalMessages, id, 'start', context([adapter]))).toEqual({ status: 'applied', line: 'Started: Reply to the review. Opened a workspace.' });
   expect(started).toHaveLength(1);
-  expect(places).toEqual([PLACE]);
-  expect(readFileSync(started[0]?.promptFile ?? '', 'utf-8')).toBe(input.prompt);
+  expect(started[0]?.prompt ?? '').toBe(input.prompt);
   expect(readProposalLedger().proposals[0]?.state).toBe('started');
-});
-
-test('a Start the surface placed opens in the workspace it picked, beside nothing else', () => {
-  const id = seed();
-  const { adapter, places } = fakeAdapter(true);
-  decideMessage(proposalMessages, id, 'start', { ...context([adapter]), workspace: 'workspace-9' });
-  expect(places).toEqual([{ ...PLACE, workspaceId: 'workspace-9' }]);
 });
 
 test('a second Start opens nothing', () => {
@@ -161,7 +148,7 @@ test('a second Start opens nothing', () => {
   expect(started).toHaveLength(1);
 });
 
-// Two presses of `messages decide` at once, from two processes outside cmux, as two taps on one card would be.
+// Two presses of `messages decide` at once, from two processes outside the app, as two taps on one card would be.
 const pressTwice = async (choice: string, id: string, holdLock: boolean): Promise<{ codes: number[]; said: string[] }> => {
   const user = mkdtempSync(join(tmpdir(), 'decide-user-'));
   const lock = `${FILES.PROPOSALS}.lock`;
@@ -199,7 +186,7 @@ test('two Dismisses on one card pressed at once, from two processes, decide it o
   expect(readProposalLedger().proposals[0]?.state).toBe('dismissed');
 }, 30_000);
 
-test('a Start from the CLI outside cmux hands back the command and leaves the card waiting, however often it is pressed', async () => {
+test('a Start from the CLI outside the app hands back the command and leaves the card waiting, however often it is pressed', async () => {
   const id = seed();
   const { codes, said } = await pressTwice('start', id, false);
   expect(codes).toEqual([0, 0]);
@@ -225,7 +212,7 @@ test('a Start whose session cannot open puts the proposal back', () => {
   const { adapter } = fakeAdapter(true, true);
   expect(decideMessage(proposalMessages, id, 'start', context([adapter]))).toEqual({
     status: 'failed',
-    line: "Couldn't start Reply to the review: cmux is not running Start is available again."
+    line: "Couldn't start Reply to the review: the app is not running Start is available again."
   });
   expect(readProposalLedger().proposals[0]?.state).toBe('waiting');
 });
@@ -260,9 +247,7 @@ test("a prompt file that can't be written leaves the proposal waiting, with the 
   mkdirSync(dirname(FOLDERS.PROMPTS), { recursive: true });
   writeFileSync(FOLDERS.PROMPTS, 'a file where the folder goes');
   try {
-    const { adapter, started } = fakeAdapter(true);
-    expect(decideMessage(proposalMessages, id, 'start', context([adapter]))?.line).toStartWith("Couldn't start Reply to the review:");
-    expect(started).toHaveLength(0);
+    expect(decideMessage(proposalMessages, id, 'start', context([]))?.line).toStartWith("Couldn't start Reply to the review:");
     expect(readProposalLedger().proposals[0]?.state).toBe('waiting');
   } finally {
     rmSync(FOLDERS.PROMPTS, { force: true });

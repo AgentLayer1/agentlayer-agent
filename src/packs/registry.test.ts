@@ -17,7 +17,6 @@ const probe = (extra: Partial<Probe> = {}): Probe => ({
   finances: [],
   macos: true,
   command: () => false,
-  workstations: { cmux: { installed: true, here: false, sidebar: false } },
   hosts: { codex: { installed: true, wired: false }, antigravity: { installed: true, wired: false } },
   codexAccount: false,
   video: [],
@@ -180,13 +179,8 @@ describe('statusOf', () => {
     });
   });
 
-  test('Xcode is offered only on a Mac, and a workstation only where it is installed, set up once it shows the sidebar', () => {
-    const cmux = (installed: boolean, sidebar = false): Probe['workstations'] => ({ cmux: { installed, here: false, sidebar } });
+  test('Xcode is offered only on a Mac', () => {
     expect(statusOf('xcode', probe({ macos: false })).available).toBe(false);
-    expect(statusOf('cmux', probe({ workstations: cmux(false) })).available).toBe(false);
-    expect(statusOf('cmux', probe({ workstations: {} })).available).toBe(false);
-    expect(statusOf('cmux', probe()).available).toBe(true);
-    expect(statusOf('cmux', probe({ workstations: cmux(true, true) })).state).toBe(PackState.Ready);
   });
 
   test('Codex and Antigravity are offered only where their CLI answers, and set up once the agent is wired in', () => {
@@ -200,11 +194,10 @@ describe('statusOf', () => {
     expect(statusOf('antigravity', probe({ hosts: hosts(true, true) })).state).toBe(PackState.Ready);
   });
 
-  test('Browser is always recommended, GitHub once a code path is set, a workstation inside it, and nothing else', () => {
+  test('Browser is always recommended, GitHub once a code path is set, and nothing else', () => {
     const recommended = (extra: Partial<Probe>) => packIds().filter((id) => statusOf(id, probe(extra)).recommended);
     expect(recommended({})).toEqual(['browser']);
-    const inside = { cmux: { installed: true, here: true, sidebar: false } };
-    expect(recommended({ env: { AGENT_CODE_PATH: '/code' }, workstations: inside })).toEqual(['browser', 'github', 'cmux']);
+    expect(recommended({ env: { AGENT_CODE_PATH: '/code' } })).toEqual(['browser', 'github']);
     expect(recommended({ allow: new Set(PACKS.browser.grants) })).toEqual([]);
   });
 

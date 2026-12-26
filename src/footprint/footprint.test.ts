@@ -12,7 +12,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { GHOSTTY_MARKER, HOST_ACTIONS } from '@/workstations/adapters/cmux/settings';
 import { downloadsFolder } from '@/helpdesk/download';
 import { HOME_BINDING_KEY, HOME_GIT_DIR_KEY } from '@/home/git-dir-record';
 import { CODEX_FOOTER } from '@/hosts/adapters/codex/footer';
@@ -59,12 +58,8 @@ const machine = () => {
     writeFileSync(path, typeof value === 'string' ? value : JSON.stringify(value));
   };
   write(join(dirs.plugin, '.claude-plugin', 'plugin.json'), { name: PLUGIN, version: '9.9.9' });
-  [PLAYBOOK, join('install', 'templates', 'cmux.json'), join('install', 'templates', 'ghostty.config')].forEach(
-    (file) => {
-      mkdirSync(dirname(join(dirs.plugin, file)), { recursive: true });
-      copyFileSync(join(PLUGIN_SOURCE_ROOT, file), join(dirs.plugin, file));
-    }
-  );
+  mkdirSync(dirname(join(dirs.plugin, PLAYBOOK)), { recursive: true });
+  copyFileSync(join(PLUGIN_SOURCE_ROOT, PLAYBOOK), join(dirs.plugin, PLAYBOOK));
   mkdirSync(dirs.temp, { recursive: true });
   const agent = (name: string): string => {
     const home = join(dirs.agents, name);
@@ -90,12 +85,8 @@ describe('footprint', () => {
     const { dirs, write, agent } = machine();
     const ada = agent('Ada');
     const running = join(dirs.claude, 'plugins', 'cache', 'acme', PLUGIN, '9.9.9');
-    [PLAYBOOK, join('install', 'templates', 'cmux.json'), join('install', 'templates', 'ghostty.config')].forEach(
-      (file) => {
-        mkdirSync(dirname(join(running, file)), { recursive: true });
-        copyFileSync(join(dirs.plugin, file), join(running, file));
-      }
-    );
+    mkdirSync(dirname(join(running, PLAYBOOK)), { recursive: true });
+    copyFileSync(join(dirs.plugin, PLAYBOOK), join(running, PLAYBOOK));
     write(join(dirs.claude, 'plugins', 'known_marketplaces.json'), {
       agentlayer: { source: { source: 'github', repo: 'acme/agentlayer-marketplace' } }
     });
@@ -410,85 +401,24 @@ describe('footprint', () => {
     });
   });
 
-  test('cmux: the older native sidebar file, the pasted buttons and shortcuts that match, and the backups', () => {
-    const { dirs, write, agent, gather } = machine();
-    const ada = agent('Ada');
-    write(
-      join(dirs.user, '.config', 'cmux', 'sidebars', 'agentlayer.js'),
-      `/* agentlayer sidebar · bundle 9.9.9 */\nconst DATA = ${JSON.stringify({ homes: { [ada]: { name: 'Ada' } } })};\n`
-    );
-    const template = JSON.parse(readFileSync(join(dirs.plugin, 'install', 'templates', 'cmux.json'), 'utf-8'));
-    write(join(dirs.user, '.config', 'cmux', 'cmux.json'), {
-      actions: {
-        manager: template.actions.manager,
-        codex: HOST_ACTIONS.codex,
-        claude: { ...template.actions.claude, title: 'Mine' }
-      },
-      ui: { surfaceTabBar: { buttons: ['claude', 'manager', 'codex'] } },
-      shortcuts: { bindings: { newSurface: 'cmd+t', quit: 'cmd+shift+q' } }
-    });
-    write(join(dirs.user, '.config', 'cmux', 'cmux.json.bak-20261201'), '{}');
-    const page = (home: string) => `file://${home}/dashboard.sidebar.html#host=cmux`;
-    write(join(dirs.user, '.config', 'cmux', 'dock.json'), {
-      controls: [
-        { id: 'mine', type: 'browser', url: 'https://example.com' },
-        { id: 'their-page', type: 'browser', url: 'file:///Other/dashboard.sidebar.html' },
-        { id: 'agentlayer-ada', title: 'Ada', type: 'browser', url: page(ada) },
-        { id: 'agentlayer-nova', title: 'Nova', type: 'browser', url: page(join(dirs.agents, 'Nova')) }
-      ]
-    });
-    write(join(dirs.user, '.config', 'cmux', 'dock.json.bak-20261220-101500'), '{}');
-    const items = gather().items;
-    expect(items.filter(({ id }) => id.startsWith('cmux-dock-control:')).map(({ id }) => id), 'one per agent, never theirs').toEqual([
-      'cmux-dock-control:agentlayer-ada',
-      'cmux-dock-control:agentlayer-nova'
-    ]);
-    expect(items.find(({ id }) => id === 'cmux-dock-control:agentlayer-nova')?.group, 'an agent that is gone left its tab behind').toBe(GROUPS.LEFTOVER);
-    expect(items.find(({ id }) => id === 'cmux-dock-control:agentlayer-ada')).toMatchObject({
-      group: GROUPS.AGENT,
-      home: ada,
-      title: 'Ada’s tab in cmux’s Dock',
-      path: join(dirs.user, '.config', 'cmux', 'dock.json'),
-      removal: { kind: 'edit', lines: ['controls: the entry whose id is "agentlayer-ada"'] }
-    });
-    expect(items.find(({ id }) => id === 'cmux-dock-backups')?.removal).toMatchObject({ kind: 'command' });
-    const sidebar = items.find(({ id }) => id === 'cmux-sidebar-file');
-    expect(sidebar).toMatchObject({ path: join(dirs.user, '.config', 'cmux', 'sidebars', 'agentlayer.js'), removal: { kind: 'command' } });
-    expect(items.some(({ id }) => id.startsWith('cmux-sidebar:'))).toBe(false);
-    expect(items.find(({ id }) => id === 'cmux-settings')?.removal).toMatchObject({
-      lines: [
-        'actions.manager',
-        'actions.codex',
-        'ui.surfaceTabBar.buttons: "manager"',
-        'ui.surfaceTabBar.buttons: "codex"',
-        'shortcuts.bindings.newSurface: "cmd+t"'
-      ]
-    });
-    expect(items.find(({ id }) => id === 'cmux-backups')?.removal).toMatchObject({ kind: 'command' });
+  test('tabs an older version put in cmux’s Dock are listed with the lines to delete, and nothing without them', () => {
+    const { dirs, write, gather } = machine();
+    const dock = join(dirs.user, '.config', 'cmux', 'dock.json');
+    write(dock, { controls: [{ id: 'mine', type: 'browser', url: 'https://example.com' }] });
+    const found = () => gather().items.find(({ id }) => id === 'cmux-dock');
+    expect(found()).toBeUndefined();
+    const line = '      "url": "file:///Users/ada/Agents/Ada/dashboard.sidebar.html#host=cmux"';
+    write(dock, `{\n  "controls": [\n    {\n      "id": "agentlayer-ada",\n${line}\n    }\n  ]\n}\n`);
+    expect(found()).toMatchObject({ group: GROUPS.LEFTOVER, path: dock, removal: { kind: 'edit', lines: [line] } });
   });
 
-  test('Ghostty, the shell function and helpdesk downloads, each listed only when there', () => {
+  test('the shell function and helpdesk downloads, each listed only when there', () => {
     const { dirs, write, gather } = machine();
-    const ghostty = join(dirs.user, '.config', 'ghostty', 'config');
     const zshrc = join(dirs.user, '.zshrc');
     const download = join(downloadsFolder(dirs.temp, PLUGIN), 'download-abc');
     mkdirSync(join(dirs.temp, 'helpdesk-personal'));
-    write(ghostty, 'font-size = 13\n');
     write(zshrc, 'export PATH=x\nagent() {\n  claude "$@"\n}\n');
     expect(gather().items.map(({ group }) => group)).toEqual([GROUPS.PLUGIN]);
-    write(
-      ghostty,
-      [
-        'font-size = 13',
-        '',
-        GHOSTTY_MARKER,
-        'font-size = 14',
-        'window-theme = auto',
-        'font-family = Mine',
-        '',
-        'theme = mine'
-      ].join('\n')
-    );
     write(
       zshrc,
       [
@@ -503,16 +433,8 @@ describe('footprint', () => {
     mkdirSync(download, { recursive: true });
     const items = gather().items;
     const found = (id: string): FootprintItem | undefined => items.find((item) => item.id === id);
-    expect(found(`ghostty:${ghostty}`)?.removal).toMatchObject({
-      lines: [GHOSTTY_MARKER, 'font-size = 14', 'window-theme = auto']
-    });
     expect(found(`shell-function:${zshrc}`)?.removal).toMatchObject({
       lines: ['agent() {', '  local s=$PWD/.state/secrets/.env.claude.json', '  claude "$@"', '}']
-    });
-    // A file saved on Windows, with CRLF endings, holds the same lines.
-    write(ghostty, readFileSync(ghostty, 'utf-8').replaceAll('\n', '\r\n'));
-    expect(gather().items.find((item) => item.id === `ghostty:${ghostty}`)?.removal).toMatchObject({
-      lines: [GHOSTTY_MARKER, 'font-size = 14', 'window-theme = auto']
     });
     // The helpdesk's own folder, by its literal path: a helpdesk- folder of someone else's isn't counted.
     expect(found('helpdesk-files')).toMatchObject({

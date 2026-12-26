@@ -3,8 +3,6 @@ import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MIN_CMUX } from '@/workstations/adapters/cmux/app';
-import { WORKSTATIONS } from '@/workstations/registry';
 import { NAME_RE } from '@/shared/agent-name';
 import { BANNER_LINES, DEFAULT_AGENT_COLORS, DEFAULT_AGENT_NAME } from '@/shared/persona';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
@@ -14,7 +12,6 @@ import {
   LINUX_GUIDE,
   ROOT,
   agentHome,
-  app,
   EDITOR_DEFAULTS,
   bun,
   changingCalls,
@@ -78,7 +75,6 @@ describe('a set-up Mac', () => {
     expect(run.out).toContain('Your agents');
     expect(run.out).toMatch(/│ Agent +│ Folder +│ Plugin +│ Billing +│ Start +│/);
     expect(run.out).toMatch(/│ Oppi +│ ~\/Documents\/Agents\/Oppi +│ installed \(dev\) +│ login +│ claude +│/);
-    expect(run.out.indexOf('✓ cmux settings')).toBeLessThan(run.out.indexOf('Your agents'));
     expect(run.out).toContain('All set.');
     expect(run.out).toContain('cd ~/Documents/Agents/Oppi && claude');
     expect(changingCalls(run)).toEqual([]);
@@ -323,78 +319,6 @@ describe('Node.js', () => {
   });
 });
 
-describe('cmux', () => {
-  test.concurrent('choosing cmux on a Mac without it starts with Ghostty', async () => {
-    const { made } = setUpMac();
-    ['Ghostty', 'cmux'].forEach((name) => rmSync(join(made.apps, `${name}.app`), { recursive: true }));
-    const run = await guide(made, [], '12');
-    expect(run.out).toContain('✓ Workspace · cmux');
-    expect(run.out).not.toContain('recommended\n  2');
-    expect(run.out).toContain('https://ghostty.org');
-    expect(changingCalls(run)).toEqual([]);
-  });
-
-  test.concurrent('an old cmux points at its own update', async () => {
-    const { made } = setUpMac();
-    app(made, 'cmux', '0.60.0');
-    const run = await guide(made, ['--list']);
-    expect(run.out).toContain('0.60.0 is older than 0.65.2');
-    expect(run.out).toContain('Check for Updates');
-  });
-
-  test.concurrent('any cmux from the floor up is taken, 2.0 included', async () => {
-    const { made } = setUpMac();
-    app(made, 'cmux', '2.0.0');
-    const run = await guide(made, ['--list']);
-    expect(run.out).toContain('✓ cmux');
-    expect(run.out).not.toContain('custom sidebars');
-  });
-
-  test.concurrent('with no workstation on the Mac, the default is none, and nothing is recommended', async () => {
-    const { made } = setUpMac();
-    rmSync(join(made.apps, 'cmux.app'), { recursive: true });
-    const run = await guide(made, ['--list']);
-    expect(run.out).toContain('✓ Workspace · none for now');
-    expect(run.out).not.toContain('Ghostty settings');
-  });
-
-  test.concurrent('an unknown workstation is refused by name', async () => {
-    const { made } = setUpMac();
-    const run = await guide(made, ['--list', '--workstation=rex']);
-    expect(run.code).toBe(2);
-    expect(run.out).toContain('--workstation takes one of: cmux, none.');
-  });
-
-  test.concurrent('cmux in ~/Applications is asked to move, since the sidebar looks in /Applications', async () => {
-    const { made } = setUpMac();
-    rmSync(join(made.apps, 'cmux.app'), { recursive: true });
-    app(made, 'cmux', '0.65.2', made.userApps);
-    expect((await guide(made, ['--list'])).out).toContain('Move cmux.app into');
-  });
-
-  test.concurrent('declining a workstation makes Obsidian the recommended way to read the brain', async () => {
-    const { made } = setUpMac();
-    rmSync(join(made.apps, 'Obsidian.app'), { recursive: true });
-    const run = await guide(made, ['--list', '--workstation=none']);
-    expect(run.out).toContain('✓ Workspace · none for now');
-    expect(run.out).toContain('Obsidian');
-    expect(run.out).toContain('recommended');
-    expect(run.out).not.toContain('Ghostty settings');
-  });
-
-  test.concurrent('missing settings are shown with what to paste and the command, never applied', async () => {
-    const { made } = setUpMac();
-    writeFileSync(
-      made.settings,
-      JSON.stringify({ status: 'missing', summary: '3 of 5 set', missing: ['scrollback-limit'], report: ['Missing: scrollback-limit.'], command: 'pbpaste >> ~/.config/ghostty/config', paste: 'scrollback-limit = 25000000\n' })
-    );
-    const run = await guide(made, ['--list']);
-    expect(run.out).toContain('Missing: scrollback-limit.');
-    expect(run.out).toContain('pbpaste >> ~/.config/ghostty/config');
-    expect(changingCalls(run)).toEqual([]);
-  });
-});
-
 describe('what the guide reads back', () => {
   test.concurrent('a write by any program, not only a stub, is caught', async () => {
     const { made } = setUpMac();
@@ -445,14 +369,6 @@ describe('what the guide reads back', () => {
     expect(run.out).toContain('plugin install agentlayer@agentlayer-dev -s local');
   });
 
-  test.concurrent('a settings file that can’t be read is explained, with no empty box to copy', async () => {
-    const { made } = setUpMac();
-    writeFileSync(made.settings, JSON.stringify({ status: 'broken', summary: "the file can't be read", missing: [], report: ["cmux.json isn't valid JSON."], command: '', paste: '' }));
-    const run = await guide(made, ['--list']);
-    expect(run.out).toContain("isn't valid JSON");
-    expect(run.out).not.toContain('c copies what to paste');
-  });
-
   test.concurrent('a folder with a quote in its name is shown so a pasted command keeps it literal', async () => {
     const made = machine();
     everything(made);
@@ -463,19 +379,6 @@ describe('what the guide reads back', () => {
 });
 
 describe('round 2 fixes', () => {
-  test.concurrent('a step the user moved to another unfinished state is redrawn with its new command', async () => {
-    const { made } = setUpMac();
-    const create = { status: 'create', summary: 'none yet', missing: ['font-size'], report: ['No settings file yet.'], command: 'mkdir -p ~/.config/ghostty && pbpaste > ~/.config/ghostty/config', paste: 'font-size = 14' };
-    const missing = { ...create, status: 'missing', report: ['Missing: scrollback-limit.'], command: 'pbpaste >> ~/.config/ghostty/config' };
-    writeFileSync(made.settings, JSON.stringify(create));
-    const next = join(made.base, 'next.json');
-    writeFileSync(next, JSON.stringify(missing));
-    const run = await guide(made, [], '1t', { STUB_SHELL_DOES: `cp "${next}" "${made.settings}"` });
-    const afterRecheck = run.out.slice(run.out.indexOf('Not yet'));
-    expect(afterRecheck).toContain('pbpaste >> ~/.config/ghostty/config');
-    expect(afterRecheck).not.toContain('pbpaste > ~/.config/ghostty/config');
-  });
-
   test.concurrent('a copy every folder shares is switched off for this folder, not uninstalled', async () => {
     const made = machine();
     everything(made);
@@ -526,14 +429,6 @@ describe('round 2 fixes', () => {
     expect(changingCalls(run)).toEqual([]);
   });
 
-  test.skipIf(secretsReadBlocked())('a home with its own subscription makes agent the recommended button launcher', async () => {
-    const { made, oppi } = setUpMac();
-    mkdirSync(join(oppi, '.state', 'secrets'), { recursive: true });
-    writeFileSync(join(oppi, '.state', 'secrets', '.env.claude.json'), '{}');
-    const run = await guide(made, []);
-    expect(run.calls.filter((call) => call.includes('cmux settings')).every((call) => call.includes('--launcher=agent'))).toBe(true);
-  });
-
   test.skipIf(secretsReadBlocked())('an agent with its own Claude account gets the agent command until the profile has it', async () => {
     const { made, clone, oppi } = setUpMac();
     mkdirSync(join(clone, 'templates', 'shell'), { recursive: true });
@@ -550,14 +445,6 @@ describe('round 2 fixes', () => {
     const added = await guide(made, []);
     expect(added.out).toContain('✓ The agent command');
     expect(changingCalls(added)).toEqual([]);
-  });
-
-  test.concurrent('without one, the button stays on claude', async () => {
-    const { made } = setUpMac();
-    const run = await guide(made, []);
-    const settings = run.calls.filter((call) => call.includes('cmux settings'));
-    expect(settings).toHaveLength(2);
-    expect(settings.every((call) => call.includes('--launcher=claude'))).toBe(true);
   });
 
   test.concurrent('a ~ pin at this agent’s own folder is accepted', async () => {
@@ -1115,7 +1002,6 @@ describe('preparing a Mac', () => {
     expect(run.out).toContain('Your Mac is ready for an agent.');
     expect(run.out).not.toContain('What should your agent be called?');
     expect(run.out).not.toContain('Plugin for');
-    expect(run.out).not.toContain('Ghostty settings ');
     expect(run.out).not.toContain('○');
     expect(changingCalls(run)).toEqual([]);
   });
@@ -1192,7 +1078,6 @@ describe('Linux', () => {
     expect(run.code).toBe(0);
     expect(run.out).toContain('Linux setup guide');
     expect(run.out).toContain('✓ Browser libraries');
-    expect(run.out).not.toContain('cmux');
     expect(changingCalls(run)).toEqual([]);
   });
 
@@ -1375,9 +1260,6 @@ describe('the guide’s copies of the plugin’s rules', () => {
   test.concurrent('the floors and the name rule match their sources', async () => {
     expect(value('AL_MIN_BUN')).toBe(floor('bun'));
     expect(value('AL_MIN_CLAUDE')).toBe(floor('claude'));
-    expect(value('AL_MIN_CMUX')).toBe(MIN_CMUX);
-    // The guide sets up the ones the plugin puts its sidebar in; the Mac app comes with its own.
-    expect(value('AL_WORKSTATIONS').split(' ')).toEqual(WORKSTATIONS.filter((station) => station.start && station.sidebar).map((station) => station.name));
     expect(value('AL_NAME_PATTERN')).toBe(NAME_RE.source);
   });
 

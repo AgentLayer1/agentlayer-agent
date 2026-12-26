@@ -300,8 +300,6 @@ summary::-webkit-details-marker { display: none; }
 #shortcuts .ic { width: 18px; height: 18px; }
 #shortcuts > *:hover { background: var(--well); color: var(--accent); }
 .toast { bottom: 76px; }
-.surface-links { color: var(--secondary); margin: 0 8px 8px; }
-.surface-links button { color: var(--accent); }
 @media (max-width: 390px) {
   #desk { padding-inline: 9px; }
   .choices button { font-size: 11px; padding-inline: 6px; }

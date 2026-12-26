@@ -29,7 +29,7 @@ const propose = (title: string): string => {
   return added[0]?.id ?? '';
 };
 const states = (): string[] => readProposalLedger().proposals.map(({ state }) => state);
-const start = (...ids: string[]) => decideByIds('start', ids, undefined, [{ name: 'app', locate: appWorkstation.locate, start: appWorkstation.start ?? (() => '') }]);
+const start = (...ids: string[]) => decideByIds('start', ids, [{ isHere: appWorkstation.isHere, start: appWorkstation.start ?? (() => '') }]);
 
 afterEach(() => {
   delete process.env.AGENTLAYER_APP;
@@ -58,8 +58,7 @@ test('a Start the app couldn’t open says why and leaves every item it took wai
 });
 
 test('outside the app it reaches nothing, so the command to run is handed back', () => {
-  expect(appWorkstation.locate({})).toBeNull();
-  expect(appWorkstation.installed()).toBe(false);
+  expect(appWorkstation.isHere({})).toBe(false);
   updateProposals(() => ({ next: EMPTY_LEDGER, result: undefined }));
   expect(start(propose('Reply to the review')).status).toBe('requested');
   expect(states()).toEqual(['waiting']);
@@ -67,8 +66,8 @@ test('outside the app it reaches nothing, so the command to run is handed back',
 
 test('a file is shown by the app, and one it won’t show says why', () => {
   standIn('exit 0');
-  appWorkstation.openFile?.('/home/ada', '/home/ada/plan.md', null);
+  appWorkstation.openFile?.('/home/ada', '/home/ada/plan.md');
   expect(readFileSync(heard, 'utf8').trimEnd().split('\n')).toEqual(['open-file', '--home', '/home/ada', '--path', '/home/ada/plan.md']);
   standIn('echo "run.sh isn’t a document Oppi opens." >&2; exit 1');
-  expect(() => appWorkstation.openFile?.('/home/ada', '/home/ada/run.sh', null)).toThrow('run.sh isn’t a document Oppi opens.');
+  expect(() => appWorkstation.openFile?.('/home/ada', '/home/ada/run.sh')).toThrow('run.sh isn’t a document Oppi opens.');
 });

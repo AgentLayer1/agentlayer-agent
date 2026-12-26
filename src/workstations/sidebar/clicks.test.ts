@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { fileIn, folderIn, parseLine, placed } from './clicks';
+import { fileIn, folderIn, parseLine } from './clicks';
 import { startTalk } from './talk';
 
 describe("the grammar of the sidebar's clicks", () => {
@@ -68,29 +68,10 @@ describe("the grammar of the sidebar's clicks", () => {
   });
 });
 
-test('a click that opens a session or a file opens in the operator’s workspace, asked only then; other clicks pass as they came', () => {
-  const asked: string[] = [];
-  const here = () => {
-    asked.push('asked');
-    return 'ws-1';
-  };
-  const place = (line: string, workspace: () => string | null = here) => placed(parseLine(line), workspace);
-  expect(place('messages decide start p-1')).toMatchObject({ workspace: 'ws-1' });
-  expect(place('session discuss task:lo-1')).toMatchObject({ workspace: 'ws-1' });
-  expect(place('session look ai-news')).toMatchObject({ workspace: 'ws-1' });
-  expect(place('open file:///Users/ada/Agents/Ada/roadmap.html')).toEqual({ kind: 'open', href: 'file:///Users/ada/Agents/Ada/roadmap.html', workspace: 'ws-1' });
-  expect(asked).toHaveLength(4);
-  expect(place('messages decide later p-1')).toEqual({ kind: 'messages', choice: 'later', ids: ['p-1'] });
-  expect(place('responsibility pause sync')).toEqual({ kind: 'responsibility', verb: 'pause', name: 'sync' });
-  expect(asked, 'never asked for a click that needs no workspace').toHaveLength(4);
-  expect(place('messages decide start p-1', () => null)).toEqual({ kind: 'messages', choice: 'start', ids: ['p-1'] });
-});
-
 test('opens a session only on a slash command it builds, and hands one with no launcher back to run by hand', () => {
-  expect(startTalk('look', 'no-such-job', undefined, [])).toEqual({ status: 'failed', line: 'Nothing to talk through for no-such-job.' });
-  expect(startTalk('discuss', 'not-a-ref', undefined, []).status).toBe('failed');
-  // No launchers, so the test never opens a tab in the cmux it may be running inside.
-  const discuss = startTalk('discuss', 'task:lo-1', undefined, []);
+  expect(startTalk('look', 'no-such-job', [])).toEqual({ status: 'failed', line: 'Nothing to talk through for no-such-job.' });
+  expect(startTalk('discuss', 'not-a-ref', []).status).toBe('failed');
+  const discuss = startTalk('discuss', 'task:lo-1', []);
   expect(discuss.status).toBe('requested');
   expect(discuss.line).toContain('talk-discuss-task-lo-1.prompt');
 });

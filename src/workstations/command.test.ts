@@ -6,12 +6,9 @@ import { pathToFileURL } from 'node:url';
 import { FOLDERS } from '@/config';
 import { runClick, runSidebarCommand } from '@/workstations/command';
 
-// A workstation stand-in, so no test reaches the cmux it may be running inside.
-const station = (opened: string[][]) => ({
-  openFile: (_home: string, path: string, workspace: string | null) => void opened.push([path, workspace ?? ''])
-});
+const station = (opened: string[]) => ({ openFile: (_home: string, path: string) => void opened.push(path) });
 
-test('a file is never launched: with no workstation it is refused, with one it goes to its own view, in the operator’s workspace', async () => {
+test('a file is never launched: with no workstation it is refused, with one it goes to that', async () => {
   const plain = join(FOLDERS.HOME, 'projects', 'plain');
   mkdirSync(join(FOLDERS.HOME, 'projects'), { recursive: true });
   writeFileSync(plain, '#!/bin/sh\n');
@@ -19,9 +16,9 @@ test('a file is never launched: with no workstation it is refused, with one it g
   mkdirSync(FOLDERS.SIDEBAR_FEED, { recursive: true });
   writeFileSync(join(FOLDERS.SIDEBAR_FEED, 'data.json'), JSON.stringify({ folder: pathToFileURL(FOLDERS.HOME).href, projects: [{ folder: href }] }));
   expect((await runClick({ kind: 'open', href }, undefined)).status).toBe('failed');
-  const opened: string[][] = [];
-  expect(await runClick({ kind: 'open', href, workspace: 'ws-1' }, station(opened))).toEqual({ status: 'applied', line: 'Opened plain.' });
-  expect(opened).toEqual([[realpathSync(plain), 'ws-1']]);
+  const opened: string[] = [];
+  expect(await runClick({ kind: 'open', href }, station(opened))).toEqual({ status: 'applied', line: 'Opened plain.' });
+  expect(opened).toEqual([realpathSync(plain)]);
   expect((await runClick({ kind: 'open', href: pathToFileURL(tmpdir()).href }, station(opened))).status, 'a folder outside the home').toBe('failed');
   expect(opened).toHaveLength(1);
 });
@@ -46,7 +43,7 @@ test('`sidebar page` prints the plugin’s own page, whatever the copy in the ho
   writeFileSync(join(FOLDERS.HOME, 'dashboard.sidebar.html'), 'edited by an agent');
   const write = spyOn(Bun, 'write').mockResolvedValue(0);
   try {
-    expect(await runSidebarCommand(['page'], undefined)).toBe(0);
+    expect(await runSidebarCommand(['page'])).toBe(0);
     const printed = write.mock.calls.find(([to]) => Object.is(to, Bun.stdout))?.[1];
     expect(String(printed)).toStartWith('<!doctype html>');
   } finally {
