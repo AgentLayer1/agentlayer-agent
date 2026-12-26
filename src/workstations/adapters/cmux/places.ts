@@ -1,11 +1,11 @@
-import type { SessionPlace } from '@/sessions/launch';
 import type { HomeState } from '@/workstations/sidebar/entry';
 import type { Places } from '@/workstations/contract';
 import type { RunnerLock } from '../../../../mods/heartbeat/contract';
+import type { WorkstationPlace } from '../../../../mods/workstations/contract';
 import { CMUX_NAME } from './app';
 
 /** The runner's tab in cmux, where its notifications land; null when no runner holds the lock from a cmux tab. */
-export const runnerTab = (runner: RunnerLock | null): SessionPlace | null => {
+export const runnerTab = (runner: RunnerLock | null): WorkstationPlace | null => {
   const place = runner?.place;
   return place?.adapter === CMUX_NAME ? place : null;
 };

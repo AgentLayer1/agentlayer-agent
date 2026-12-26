@@ -1,7 +1,6 @@
 import type { EngineInterface, On } from 'claude-code';
 
 import { cliArgv } from '../shared/cli';
-import { sidebarShown } from '../workstations/registry';
 import { showsInRecent } from './paths';
 
 const HOME_RECHECK_MS = 60_000;
@@ -35,15 +34,16 @@ async function home($: EngineInterface): Promise<string | undefined> {
   return lookup;
 }
 
-// The home a write landed in, when Recent lists the file and a workstation shows the sidebar page.
+// The home a write landed in, when Recent lists the file. Whether anything shows the sidebar isn't asked: the Mac app
+// does, and leaves nothing here to find.
 // Sessions start in their home, so a path outside the session's folder, or one Recent leaves out, costs no call at all.
-async function shownHome($: EngineInterface, path: string): Promise<string | undefined> {
+async function editedHome($: EngineInterface, path: string): Promise<string | undefined> {
   const folder = await $.session.root();
   if (!path.startsWith(`${folder}/`) || !showsInRecent(path.slice(folder.length + 1))) {
     return undefined;
   }
   const root = await home($);
-  return root === folder && (await sidebarShown($, root)) ? root : undefined;
+  return root === folder ? root : undefined;
 }
 
 async function drain($: EngineInterface, root: string): Promise<void> {
@@ -68,7 +68,7 @@ export const registerSidebar = (on: On): void => {
   on('tool.call', { tool: ['Write', 'Edit'] }, async ($, e, next) => {
     const result = await next(e);
     if (result.deny === undefined && result.isError !== true) {
-      shownHome($, e.file_path)
+      editedHome($, e.file_path)
         .then((root) => {
           if (root !== undefined) {
             refresh($, root);

@@ -8,9 +8,9 @@ import { resolve } from 'node:path';
 
 /**
  * Where a session lives, in the terms of the workstation that can reach it again: the workspace a new session opens
- * in, and the surface (tab or pane) the session itself runs in. The runner lock stores the same shape.
+ * in, and the surface (tab or pane) the session itself runs in, each absent where the workstation finds its own.
  */
-export type SessionPlace = WorkstationPlace;
+export type SessionPlace = Pick<WorkstationPlace, 'adapter'> & Partial<WorkstationPlace>;
 
 export type Launcher = ReturnType<typeof homeLauncher>;
 
@@ -27,7 +27,11 @@ export interface StartInput {
    * Absolute path of the file holding the prompt the new session runs.
    */
   promptFile: string;
+  /** The prompt itself, for a workstation that takes it without reading the home. */
+  prompt: string;
   launcher: Launcher;
+  /** What the session is about, for a workstation that names its tabs. */
+  title: string;
 }
 
 /**
@@ -99,7 +103,7 @@ export const locateLauncher = (context: StartContext): Located | undefined => {
  * none, the one-line command that starts it by hand.
  */
 export const startPrompt = (
-  item: { id: string; prompt: string },
+  item: { id: string; prompt: string; title: string },
   context: StartContext,
   located: Located | undefined
 ): { where: string } | { manual: string } | { error: string } => {
@@ -107,7 +111,9 @@ export const startPrompt = (
     const input: StartInput = {
       home: context.home,
       promptFile: writePromptFile(item, context.now),
-      launcher: homeLauncher(context.home)
+      prompt: item.prompt,
+      launcher: homeLauncher(context.home),
+      title: item.title
     };
     return located ? { where: located.adapter.start(input, located.place) } : { manual: manualStart(input) };
   } catch (error) {

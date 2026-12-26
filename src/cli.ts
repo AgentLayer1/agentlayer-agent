@@ -222,6 +222,7 @@ Workstation commands (the sidebar verbs act on the workstation this runs inside,
                                     Put this agent's sidebar page (dashboard.sidebar.html) in the workstation (cmux: its own Dock
                                     tab); how a closed tab comes back, rebuilding the window's Dock from its config
   workstations sidebar refresh      Put this home's latest into its sidebar page's data (every change and dashboard refresh also does this)
+  workstations sidebar page         Bring that data up to date and print the page itself, for an app that shows it with the data handed in
   workstations sidebar act <line>   Run one click from dashboard.sidebar.html in this home and print how it went as JSON: a line of the click
                                     grammar (a session-opening one opens in this home's workspace), or open <file-url> for a folder in Finder
   workstations cmux settings --file=<ghostty|cmux> [--launcher=<claude|agent>] [--host=<codex,antigravity>] [--json]
@@ -364,7 +365,7 @@ async function run(): Promise<void> {
     log.with('cli').info(`${group}${command ? ` ${command}` : ''}${args.length ? ` ${args.join(' ')}` : ''}`);
   }
 
-  const { FOLDERS, TIMEZONE, isInitialized } = await import('@/config');
+  const { FOLDERS, TIMEZONE, homeLauncher, isInitialized } = await import('@/config');
 
   if (group === 'ping') {
     console.log(
@@ -373,6 +374,9 @@ async function run(): Promise<void> {
           // Whether the resolved path is this agent's home, which is what decides
           // if any other command will run — not merely whether a brain exists there.
           ok: isInitialized(),
+          // What the Mac app checks before it relies on this CLI. It goes up when an older app would break.
+          protocol: 1,
+          launcher: homeLauncher(FOLDERS.HOME),
           timezone: TIMEZONE,
           home: FOLDERS.HOME,
           data: FOLDERS.DATA,

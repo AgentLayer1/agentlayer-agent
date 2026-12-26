@@ -1,0 +1,74 @@
+import { afterEach, expect, test } from 'bun:test';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { FILES, FOLDERS } from '@/config';
+import { decideByIds } from '@/messages/command';
+import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
+import { addProposals } from '@/proposals/rules';
+import { appWorkstation } from './workstation';
+
+const dir = mkdtempSync(join(tmpdir(), 'app-workstation-'));
+const heard = join(dir, 'heard');
+
+// A stand-in for the app's executable: it writes down what it was asked and answers as told.
+const standIn = (body: string): void => {
+  const program = join(dir, 'Oppi');
+  writeFileSync(program, `#!/bin/sh\n{ for word in "$@"; do printf '%s\\n' "$word"; done; cat; } > '${heard}'\n${body}\n`);
+  chmodSync(program, 0o755);
+  process.env.AGENTLAYER_APP = program;
+};
+
+const propose = (title: string): string => {
+  const { ledger, added } = addProposals(
+    readProposalLedger(),
+    [{ source: `task:${title}`, title, trigger: '', quote: '', detail: '', reach: '', estimate: '5m', due: '', prompt: 'Draft it, and send nothing.' }],
+    new Date()
+  );
+  updateProposals(() => ({ next: ledger, result: undefined }));
+  return added[0]?.id ?? '';
+};
+const states = (): string[] => readProposalLedger().proposals.map(({ state }) => state);
+const start = (...ids: string[]) => decideByIds('start', ids, undefined, [{ name: 'app', locate: appWorkstation.locate, start: appWorkstation.start ?? (() => '') }]);
+
+afterEach(() => {
+  delete process.env.AGENTLAYER_APP;
+  rmSync(FILES.PROPOSALS, { force: true });
+});
+
+test('a Start is handed to the app with the home, the prompt’s text and a title, and stays started once it opened', () => {
+  standIn('echo "Opened in cmux."');
+  updateProposals(() => ({ next: EMPTY_LEDGER, result: undefined }));
+  const id = propose('Reply to the review');
+  expect(start(id)).toEqual({ status: 'applied', line: 'Started: Reply to the review. Opened in cmux.' });
+  expect(states()).toEqual(['started']);
+  expect(readFileSync(heard, 'utf8').trimEnd().split('\n')).toEqual([
+    'open-session', '--home', FOLDERS.HOME, '--launcher', 'claude', '--title', 'Reply to the review', 'Draft it, and send nothing.'
+  ]);
+});
+
+test('a Start the app couldn’t open says why and leaves every item it took waiting', () => {
+  standIn('echo "cmux only takes commands from programs it started." >&2; exit 1');
+  updateProposals(() => ({ next: EMPTY_LEDGER, result: undefined }));
+  const ids = [propose('Reply to the review'), propose('Fix the build')];
+  const said = start(...ids);
+  expect(said.status).toBe('failed');
+  expect(said.line).toContain('cmux only takes commands from programs it started.');
+  expect(states()).toEqual(['waiting', 'waiting']);
+});
+
+test('outside the app it reaches nothing, so the command to run is handed back', () => {
+  expect(appWorkstation.locate({})).toBeNull();
+  expect(appWorkstation.installed()).toBe(false);
+  updateProposals(() => ({ next: EMPTY_LEDGER, result: undefined }));
+  expect(start(propose('Reply to the review')).status).toBe('requested');
+  expect(states()).toEqual(['waiting']);
+});
+
+test('a file is shown by the app, and one it won’t show says why', () => {
+  standIn('exit 0');
+  appWorkstation.openFile?.('/home/ada', '/home/ada/plan.md', null);
+  expect(readFileSync(heard, 'utf8').trimEnd().split('\n')).toEqual(['open-file', '--home', '/home/ada', '--path', '/home/ada/plan.md']);
+  standIn('echo "run.sh isn’t a document Oppi opens." >&2; exit 1');
+  expect(() => appWorkstation.openFile?.('/home/ada', '/home/ada/run.sh', null)).toThrow('run.sh isn’t a document Oppi opens.');
+});

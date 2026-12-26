@@ -15,7 +15,29 @@ const loadScript = (src, onload, onerror) => {
   document.head.append(script);
 };
 
-const watchFeed = (mount, { onEntry, onHeartbeat }) => {
+const watchFeed = (mount, { onEntry, onHeartbeat, waiting }) => {
+  // The Mac app hands the data in as values and gets back how many items wait, so no file of the home runs as code in it.
+  // A page out of view only counts, and draws once it is seen: changing one WebKit has never shown leaves a screen timer
+  // running for as long as it stays hidden, and the app keeps one page per agent open for days.
+  if (macApp) {
+    let latest;
+    let drawn = false;
+    const draw = () => {
+      if (document.hidden || !latest) { return; }
+      onHeartbeat(latest.heartbeat);
+      onEntry(latest.entry, !drawn);
+      drawn = true;
+    };
+    window.agentPanel = {
+      show: (entry, heartbeat) => {
+        latest = { entry, heartbeat };
+        draw();
+        return waiting(entry, heartbeat);
+      }
+    };
+    document.addEventListener('visibilitychange', draw);
+    return;
+  }
   let revision;
   let current;
   const load = (name) => loadScript(FEED + name, null, () => {

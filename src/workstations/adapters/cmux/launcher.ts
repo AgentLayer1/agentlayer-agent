@@ -1,5 +1,5 @@
 import { relative } from 'node:path';
-import { promptLaunch, type SessionLauncher, type SessionPlace, type StartInput } from '@/sessions/launch';
+import { promptLaunch, type SessionLauncher, type StartInput } from '@/sessions/launch';
 import { callCmux, CMUX_NAME, type CmuxCall } from './app';
 
 /**
@@ -8,7 +8,7 @@ import { callCmux, CMUX_NAME, type CmuxCall } from './app';
  * `new-surface` takes no environment, so the shell reads the prompt from its quoted path relative to the home: neither
  * the prompt's text nor the home's path is parsed as shell.
  */
-const surfaceArgs = ({ home, promptFile, launcher }: StartInput, place: SessionPlace): string[] => {
+const surfaceArgs = ({ home, promptFile, launcher }: StartInput, workspaceId: string): string[] => {
   const promptPath = relative(home, promptFile);
   if (promptPath.startsWith('..')) {
     throw new Error(`The prompt file isn’t a plain path inside the home: ${promptFile}`);
@@ -16,7 +16,7 @@ const surfaceArgs = ({ home, promptFile, launcher }: StartInput, place: SessionP
   return [
     'new-surface',
     '--workspace',
-    place.workspaceId,
+    workspaceId,
     '--working-directory',
     home,
     '--focus',
@@ -37,9 +37,13 @@ export const cmuxLauncherWith = (run: (args: string[]) => CmuxCall): SessionLaun
     return surfaceId && workspaceId ? { adapter: CMUX_NAME, surfaceId, workspaceId } : null;
   },
   start: (input, place) => {
-    const args = surfaceArgs(input, place);
+    const { workspaceId } = place;
+    if (!workspaceId) {
+      throw new Error('cmux has no workspace to open it in.');
+    }
+    const args = surfaceArgs(input, workspaceId);
     // Selecting first brings the new tab into view; a failed select still opens it.
-    run(['select-workspace', '--workspace', place.workspaceId]);
+    run(['select-workspace', '--workspace', workspaceId]);
     const result = run(args);
     if (!result.ok) {
       throw new Error(result.output || 'cmux didn’t open a tab.');

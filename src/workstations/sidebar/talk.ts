@@ -50,7 +50,7 @@ export const startTalk = (
     now: new Date(),
     ...(workspace ? { workspace } : {})
   };
-  const opened = startPrompt({ id: `talk-${topic}-${ref.replace(/[^\w.-]/g, '-')}`, prompt }, context, locateLauncher(context));
+  const opened = startPrompt({ id: `talk-${topic}-${ref.replace(/[^\w.-]/g, '-')}`, title: ref, prompt }, context, locateLauncher(context));
   if ('error' in opened) {
     return { status: ACTION_STATUS.failed, line: `Couldn't open the session: ${opened.error}` };
   }

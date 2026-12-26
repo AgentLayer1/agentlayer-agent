@@ -46,7 +46,9 @@ const PLACE: SessionPlace = { adapter: 'cmux', surfaceId: 'surface-1', workspace
 const startInput = (promptFile: string = PROMPT_FILE): StartInput => ({
   home: HOME,
   promptFile,
-  launcher: 'agent'
+  prompt: 'Draft it',
+  launcher: 'agent',
+  title: 'Reply to the review'
 });
 
 test('Start selects the workspace and opens a focused tab whose command names neither the home nor the prompt', () => {

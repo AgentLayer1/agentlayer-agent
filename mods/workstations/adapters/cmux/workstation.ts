@@ -1,10 +1,7 @@
 import type { EngineInterface } from 'claude-code';
 
 import type { ModWorkstation, WorkstationPlace } from '../../contract';
-import { parseJson } from '../../../heartbeat/contract';
-import { pageUrl } from '../../page';
 import { cmux } from './cli';
-import { dockConfigPath, dockOpens } from './read';
 
 export const CMUX: ModWorkstation = {
   name: 'cmux',
@@ -25,11 +22,4 @@ export async function cmuxMarkRunnerTab($: EngineInterface, label: string | unde
     const action = label ? ['rename', '--title', `${label} #background`] : ['clear-name'];
     await cmux($, ['tab-action', '--surface', place.surfaceId, '--workspace', place.workspaceId, '--action', ...action]);
   }
-}
-
-// `workstations sidebar install` puts the home's own control in the Dock config, so new windows open its page.
-export async function cmuxSidebarShown($: EngineInterface, home: string): Promise<boolean> {
-  const userHome = await $.env.get('HOME');
-  const dock = userHome === undefined ? '' : await $.fs.read(dockConfigPath(userHome)).catch(() => '');
-  return dockOpens(parseJson(dock), pageUrl(home));
 }

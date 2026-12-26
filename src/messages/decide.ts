@@ -163,7 +163,7 @@ export const decideMessage = <Ledger, Item extends Message>(
     }
   }
   const riders = byHand ? others : others.filter((other) => other.start());
-  const opened = startPrompt({ id, prompt: together([kind.prompt(item), ...riders.map(({ prompt }) => prompt)]) }, context, located);
+  const opened = startPrompt({ id, title: item.title, prompt: together([kind.prompt(item), ...riders.map(({ prompt }) => prompt)]) }, context, located);
   if ('error' in opened) {
     if (!byHand) {
       putBackIn(kind, id);

@@ -9,7 +9,7 @@ const state = { work: 'priorities', query: '', open: new Set(['inbox', 'work']),
 let entry;
 let heartbeat = null;
 let model;
-// Each Run now this page handed over, by job, until a tick shows it.
+// Each Run now the heartbeat took, by job, until a tick shows it.
 const requested = {};
 // One reading of the heartbeat for the badge, handing clicks over and copying them: the view when loaded, else the feed.
 const runnerLive = () => Boolean(entry) && homeOf({ entry }, heartbeat).health === 'live';
@@ -32,6 +32,19 @@ const remember = () => {
 const picks = () => [...desk.querySelectorAll('[data-pick]')];
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 const canAnimate = () => !document.hidden && !reducedMotion?.matches && typeof desk.animate === 'function';
+
+// The heartbeat's line sweeps twice for a beat, and when the page comes into view, then rests. A page out of view keeps
+// no animation at all: it can stay open for days, and WebKit runs a screen timer for each one even while it is hidden.
+const pulse = () => {
+  const trace = bar.querySelector('.beat:not(.still) .trace');
+  if (!trace || !canAnimate() || trace.getAnimations().length) { return; }
+  trace.animate([{ strokeDashoffset: 32 }, { strokeDashoffset: -100, offset: .46 }, { strokeDashoffset: -100 }],
+    { duration: 3600, iterations: 2 });
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { document.getAnimations?.().forEach((animation) => animation.cancel()); }
+  else { pulse(); }
+});
 
 desk.addEventListener('click', (event) => {
   const summary = event.target.closest('.mail-row > summary');
@@ -175,10 +188,12 @@ const clearSearch = () => {
 const sidebarAct = sidebarActions(() => entry, runnerLive);
 const ui = {
   act: (action) => {
-    if (sidebarAct(action) && action.verb === 'run') {
-      requested[action.id] = Date.now();
-      render(false);
-    }
+    sidebarAct(action, () => {
+      if (action.verb === 'run') {
+        requested[action.id] = Date.now();
+        render(false);
+      }
+    });
   },
   get places() { return placesFor(entry, readLocation().host); },
   open: (id) => disclosures().has(id),
@@ -284,11 +299,16 @@ watchFeed(desk, {
     entry = next;
     settleIfStopped();
     render(first);
+    if (first) { pulse(); }
   },
   onHeartbeat: (view) => {
     const changed = JSON.stringify(view) !== JSON.stringify(heartbeat);
     heartbeat = view;
     settleIfStopped();
-    if (entry && changed) { render(false); }
-  }
+    if (entry && changed) {
+      render(false);
+      pulse();
+    }
+  },
+  waiting: (data, view) => ideaModel(data, view, requested).lists.all.length
 });
