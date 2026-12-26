@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { MCP_PREFIX } from '@/config';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import type { ToolDef } from '@/shared/tool-def';
-import { ASKS_EACH_TIME } from '@/responsibilities/schema';
 import { TOOLS } from '@/tools';
 
 const SRC = join(PLUGIN_SOURCE_ROOT, 'src');
@@ -40,7 +39,6 @@ describe('the tool registry', () => {
     const askOnly = TOOLS.filter((tool) => tool.askOnly).map((tool) => tool.name);
     expect(askOnly.length).toBeGreaterThan(0);
     expect(askOnly.toSorted()).toEqual(asked.toSorted());
-    expect(ASKS_EACH_TIME.toSorted(), 'and no unattended run may use one').toEqual(askOnly.toSorted());
   });
 
   test("every skill the model may invoke has its grant in init's baseline, so it never prompts", () => {

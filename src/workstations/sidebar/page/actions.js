@@ -10,14 +10,13 @@ const VIEWS = [
 ];
 const OPEN_FIRST = 'inbox:open';
 
-// One read of the page's address. The hash wins over the query, so a host can pass options either way:
-// `#view=jobs&folder=vscode`, or the short form `#jobs`.
+// The view the page's address asks for: `#view=jobs`, or the short form `#jobs`; the hash wins over the query.
 const readLocation = (url = new URL(location.href)) => {
   const hash = new URLSearchParams(url.hash.slice(1).replace('?', '&'));
   const get = (name) => hash.get(name) || url.searchParams.get(name) || '';
   const token = hash.keys().next().value || '';
   const isView = token === OPEN_FIRST || VIEWS.some((view) => view.route === token);
-  return { view: get('view') || (isView ? token : ''), folder: get('folder') };
+  return { view: get('view') || (isView ? token : '') };
 };
 
 // A button's line in the click grammar (src/workstations/sidebar/clicks.ts); the plugin builds a session's prompt itself
@@ -29,7 +28,7 @@ const CLICK_GROUPS = [
 ];
 const clickLine = ({ verb, id }) => CLICK_GROUPS.find((group) => group.verbs.includes(verb))?.line(verb, id) || '';
 
-const routeAction = (action, entry, options, platform) => {
+const routeAction = (action, entry, platform) => {
   if (action.line) {
     return { kind: 'run', text: action.line, label: action.label, hint: 'Paste in the terminal to run', click: clickLine(action) };
   }
@@ -54,13 +53,7 @@ const routeAction = (action, entry, options, platform) => {
       ? { kind: 'browser', href: url.href, label: path.split('/').pop(), click: `open ${url.href}` }
       : { kind: 'copy', text: path, label: 'Path', hint: 'Outside the agent’s folder, so it isn’t opened here' };
   }
-  if (options.folder === 'vscode') {
-    return { kind: 'app', href: 'vscode://file' + url.pathname.replace(/\/?$/, '/') };
-  }
   if (/mac/i.test(platform)) {
-    if (options.folder === 'shortcut') {
-      return { kind: 'app', href: 'shortcuts://run-shortcut?name=Open%20Folder%20in%20Finder&input=text&text=' + encodeURIComponent(path) };
-    }
     return { kind: 'copy', text: path, label: 'Folder path', hint: 'Finder · ⇧⌘G, paste, then Return', click: `open ${url.href}` };
   }
   if (/^win/i.test(platform)) {
@@ -124,7 +117,6 @@ const sidebarActions = (getEntry) => {
   const here = (route) => {
     if (route.kind === 'run' || route.kind === 'copy') { copy(route); }
     else if (route.kind === 'browser') { window.open(route.href, '_blank', 'noopener'); }
-    else if (route.kind === 'app') { location.assign(route.href); }
     else { notify('Can’t open this link', 'Unsupported destination'); }
   };
   // The lines the app hasn't answered yet, so a second press never runs one twice.
@@ -133,8 +125,7 @@ const sidebarActions = (getEntry) => {
   return (action, onDone) => {
     const entry = getEntry();
     if (!entry) { return; }
-    const options = readLocation();
-    const route = routeAction(action, entry, options, navigator.platform);
+    const route = routeAction(action, entry, navigator.platform);
     if (!macApp || !route.click) {
       here(route);
       return;

@@ -1,4 +1,4 @@
-import { redrawHome } from '@/workstations/registry';
+import { redrawHome } from '@/workstations/sidebar/feed';
 import { FOLDERS } from '@/config';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { defineTool, type ToolDef } from '@/shared/tool-def';

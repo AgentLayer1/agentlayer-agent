@@ -4,6 +4,7 @@ import { FOLDERS } from '@/config';
 import { log } from '@/shared/log';
 import { readTextIfExists } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
+import { buildWork } from '@/work/build';
 import type { Work } from '@/work/model';
 import { readHomeState, sidebarEntry } from './entry';
 
@@ -30,8 +31,11 @@ export const writeSidebarFeed = (
   return 'written';
 };
 
-/** Refreshes the feed after the home changed. Never fails the change that asked for it. */
-export const redrawSidebarFeed = (home: string, work: Work): 'written' | 'unchanged' | 'failed' => {
+/**
+ * Refreshes the feed after the home changed, never failing the change that asked for it: from the model a rebuild hands
+ * in, else from a fresh scan, since a summary or task changed since the last rebuild would otherwise be undone.
+ */
+export const redrawHome = (home: string, work: Work = buildWork()): 'written' | 'unchanged' | 'failed' => {
   try {
     return writeSidebarFeed(home, work);
   } catch (error) {

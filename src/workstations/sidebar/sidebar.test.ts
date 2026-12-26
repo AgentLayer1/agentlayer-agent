@@ -93,7 +93,7 @@ const pageApi = (() => {
     waitsBehind: (heartbeat: object | null, jobs: object[], name: string) => string;
     runStateOf: (heartbeat: object | null, requested: Record<string, number>, name: string, now?: number) => string | null;
     commandsFor: (entry: object) => { decide: (choice: string, id: string) => string; job: (verb: string, name: string) => string };
-    routeAction: (action: object, entry: object, options: object, platform: string) => { kind: string };
+    routeAction: (action: object, entry: object, platform: string) => { kind: string };
     readLocation: (url: URL) => Record<string, string>;
     LOOK_QUESTION: Record<string, string>;
     link: (label: string, href: string) => object;
@@ -108,7 +108,7 @@ describe('the page’s rules', () => {
     home: '/Users/ada/Agents/Ada', cli: 'CLI', launcher: 'agent', plugin: 'agentlayer', folder: 'file:///Users/ada/Agents/Ada',
     projects: [{ folder: 'file:///Users/ada/Agents/Ada/projects/x' }]
   };
-  const route = (href: string) => pageApi.routeAction(pageApi.link('x', href), entry, {}, 'MacIntel').kind;
+  const route = (href: string) => pageApi.routeAction(pageApi.link('x', href), entry, 'MacIntel').kind;
 
   test('quotes every value from the data in a command the operator pastes', () => {
     const commands = pageApi.commandsFor(entry);
@@ -118,7 +118,7 @@ describe('the page’s rules', () => {
   });
 
   test('routes a click by where it leads, and opens nothing it can’t vouch for', () => {
-    expect(pageApi.routeAction({ line: 'ls', label: 'L' }, entry, {}, 'MacIntel').kind).toBe('run');
+    expect(pageApi.routeAction({ line: 'ls', label: 'L' }, entry, 'MacIntel').kind).toBe('run');
     expect(route('javascript:alert(1)')).toBe('blocked');
     expect(route('data:text/html,hi')).toBe('blocked');
     expect(route('https://example.com')).toBe('browser');
@@ -131,14 +131,14 @@ describe('the page’s rules', () => {
 
   test('hands a file of the home to the app as an open line', () => {
     const file = 'file:///Users/ada/Agents/Ada/projects/x/tasks/x-001.md';
-    expect(pageApi.routeAction(pageApi.link('Open task', file), entry, {}, 'MacIntel')).toMatchObject({
+    expect(pageApi.routeAction(pageApi.link('Open task', file), entry, 'MacIntel')).toMatchObject({
       kind: 'browser', href: file, label: 'x-001.md', click: `open ${file}`
     });
-    expect(pageApi.routeAction(pageApi.link('Elsewhere', 'file:///Users/ada/Downloads/x.md'), entry, {}, 'MacIntel')).not.toHaveProperty('click');
+    expect(pageApi.routeAction(pageApi.link('Elsewhere', 'file:///Users/ada/Downloads/x.md'), entry, 'MacIntel')).not.toHaveProperty('click');
   });
 
   test('hands a button to the app as a line of the click grammar, and a folder as an open line', () => {
-    const run = (verb: string, id: string) => pageApi.routeAction({ verb, id, label: verb, line: 'CLI …' }, entry, {}, 'MacIntel');
+    const run = (verb: string, id: string) => pageApi.routeAction({ verb, id, label: verb, line: 'CLI …' }, entry, 'MacIntel');
     expect(run('start', 'p-9aky')).toMatchObject({ kind: 'run', click: 'messages decide start p-9aky' });
     expect(run('pause', 'morning-brief')).toMatchObject({ click: 'responsibility pause morning-brief' });
     expect(run('discuss', 'task:x')).toMatchObject({ kind: 'run', click: 'session discuss task:x' });
@@ -146,11 +146,11 @@ describe('the page’s rules', () => {
     expect(run('open', 'x')).toMatchObject({ click: '' });
     // The cards' own buttons, as the page builds them, hand over lines the click grammar takes.
     const data = { commands: pageApi.commandsFor(entry) };
-    const clickOf = (action: object | undefined) => pageApi.routeAction(action ?? {}, entry, {}, 'MacIntel');
+    const clickOf = (action: object | undefined) => pageApi.routeAction(action ?? {}, entry, 'MacIntel');
     expect(clickOf(pageApi.taskActions(data, { id: 'fp-020', path: '/x.md' })[1])).toMatchObject({ click: 'session discuss task:fp-020' });
     expect(clickOf(pageApi.goalActions(data, 'week', { number: 2 })[0])).toMatchObject({ click: 'session discuss goal:week:2' });
     expect(parseLine('session discuss task:fp-020')).toMatchObject({ kind: 'session' });
-    const folder = pageApi.routeAction(pageApi.link('x', entry.folder), entry, {}, 'MacIntel');
+    const folder = pageApi.routeAction(pageApi.link('x', entry.folder), entry, 'MacIntel');
     expect(folder).toMatchObject({ kind: 'copy', click: `open ${entry.folder}` });
     expect(parseLine(`open ${entry.folder}`)).toEqual({ kind: 'open', href: entry.folder });
   });
@@ -245,9 +245,9 @@ describe('the page’s rules', () => {
 
   test('reads the address in its long and short forms', () => {
     const read = (href: string) => ({ ...pageApi.readLocation(new URL(href)) });
-    expect(read('file:///x/s.html#jobs')).toEqual({ view: 'jobs', folder: '' });
-    expect(read('file:///x/s.html#view=jobs&folder=vscode')).toEqual({ view: 'jobs', folder: 'vscode' });
-    expect(read('file:///x/s.html?folder=vscode#work:goals')).toEqual({ view: 'work:goals', folder: 'vscode' });
+    expect(read('file:///x/s.html#jobs')).toEqual({ view: 'jobs' });
+    expect(read('file:///x/s.html#view=jobs')).toEqual({ view: 'jobs' });
+    expect(read('file:///x/s.html?view=jobs#work:goals')).toEqual({ view: 'jobs' });
   });
 
   test('judges the heartbeat as the plugin does', () => {

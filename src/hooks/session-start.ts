@@ -24,7 +24,7 @@ import { BANNER_LINES } from '@/shared/persona';
 import { stripAnsi } from '@/shared/ansi';
 import { log as baseLog } from '@/shared/log';
 import { RUNTIME_DIR } from '@/shared/naming';
-import { resolvedPath } from '@/shared/paths';
+import { isInside, resolvedPath } from '@/shared/paths';
 import { toLf } from '@/shared/text';
 import { readable } from '@/shared/readable';
 import { existsSync, readFileSync } from 'node:fs';
@@ -155,7 +155,8 @@ export async function sessionStart({
       try {
         // A file in its own place holds what it always did; only a link could lead to one the home's rules hold back,
         // and those rules can't be read while its settings are broken.
-        const isLinked = resolvedPath(path) !== join(resolvedPath(FOLDERS.HOME), relative(FOLDERS.HOME, path));
+        const base = [FOLDERS.KNOWLEDGE, FOLDERS.HOME].find((folder) => isInside(path, folder)) ?? path;
+        const isLinked = resolvedPath(path) !== join(resolvedPath(base), relative(base, path));
         return render(name, readFileSync(isLinked ? readable(path) : path, 'utf-8'));
       } catch (err) {
         log.error(`hook failed (${host.name}): ${name} unreadable`, err);

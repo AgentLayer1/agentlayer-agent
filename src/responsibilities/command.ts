@@ -1,4 +1,4 @@
-import { redrawHome } from '@/workstations/registry';
+import { redrawHome } from '@/workstations/sidebar/feed';
 import { FOLDERS } from '@/config';
 import { emitRefusal } from '@/heartbeat/command';
 import { TRIGGER } from '@/heartbeat/decide';
@@ -64,7 +64,7 @@ export const cardText = (card: ResponsibilityCard): string =>
     card.replaces ? `replaces: ${card.replaces}` : '',
     card.covers.length ? `covers: ${card.covers.join(', ')}` : '',
     card.schedule ? `schedule: ${card.scheduleText || card.schedule}${card.nextDueAt ? ` · next ${homeTime(card.nextDueAt)}` : ''}` : '',
-    card.engage ? `speaks: ${card.engage}${card.notify.length ? ` via ${card.notify.join(', ')}` : ''}` : '',
+    card.engage ? `speaks: ${card.engage}` : '',
     card.context ? `runs: ${card.context} context${card.model ? ` on ${card.model}` : ''} · ${card.runsToday}/${card.runsPerDay ?? '?'} today` : '',
     card.tools.length ? `tools: ${card.tools.join(', ')}` : '',
     card.commands.length ? `commands: ${card.commands.join(', ')}` : '',

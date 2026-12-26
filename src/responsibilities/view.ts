@@ -22,7 +22,6 @@ export interface ResponsibilityCard {
   readonly schedule?: string;
   readonly scheduleText?: string;
   readonly engage?: Agreement['engage'];
-  readonly notify: readonly string[];
   readonly context?: Agreement['context'];
   readonly model?: string;
   readonly tools: readonly string[];
@@ -103,7 +102,6 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
       dot: DOT.invalid,
       line: loaded.errors[0] ?? 'invalid',
       reviewDue: false,
-      notify: [],
       tools: [],
       commands: [],
       covers: [],
@@ -134,7 +132,6 @@ export const cardOf = (loaded: Loaded, state: ResponsibilityState, day: string, 
     schedule: agreement.schedule,
     scheduleText: agreement.scheduleText,
     engage: agreement.engage,
-    notify: agreement.notify,
     context: agreement.context,
     ...(agreement.model ? { model: agreement.model } : {}),
     tools: agreement.tools,

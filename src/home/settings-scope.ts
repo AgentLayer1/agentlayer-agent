@@ -77,6 +77,12 @@ export const readMergedSettings = (home: string): { shared: Json; local: Json; m
 export const asks = (settings: Json, rule: string): boolean =>
   isObject(settings.permissions) && Array.isArray(settings.permissions.ask) && settings.permissions.ask.includes(rule);
 
+/** Whether the operator is asked before every call of `tool`: named whole, by its MCP server, or by a pattern. */
+export const asksFor = (settings: Json, tool: string): boolean =>
+  (isObject(settings.permissions) && Array.isArray(settings.permissions.ask) ? settings.permissions.ask : [])
+    .filter((rule): rule is string => typeof rule === 'string')
+    .some((rule) => rule === tool || (rule.endsWith('*') ? tool.startsWith(rule.slice(0, -1)) : tool.startsWith(`${rule}__`)));
+
 /** Keys Claude Code replaces whole rather than merging: the status line, and one marketplace's entry. */
 const replacedWhole = (key: string, parent: string | undefined): boolean =>
   key === 'statusLine' || parent === 'extraKnownMarketplaces';

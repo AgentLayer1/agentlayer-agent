@@ -1,4 +1,6 @@
 import { FILES, FOLDERS } from '@/config';
+import { asksFor, readUserSettings } from '@/home/settings-scope';
+import { effectiveSettings } from '@/hooks/policy';
 import { otherPluginRoots } from '@/hosts/plugin-roots';
 import { kindOf } from '@/responsibilities/kinds';
 import {
@@ -13,10 +15,12 @@ import {
   type Loaded
 } from '@/responsibilities/schema';
 import { isRecord } from '@/shared/json-block';
+import { pluginName } from '@/shared/naming';
 import { writeJsonAtomic } from '@/shared/utils';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
+import { agentTool } from '../../mods/heartbeat/beat';
 
 /** Where responsibilities are read from, highest first: the home, then other enabled plugins in host order, then this plugin. */
 export interface Roots {
@@ -105,6 +109,17 @@ export const layerFiles = (roots: Roots, name: string): { files: LayerFile[]; wa
   return { files, warnings: shadowed };
 };
 
+/** Whether the operator's settings ask before each call of a tool, by its short name or its whole one. */
+const asksEachTime = (tool: string): boolean => {
+  try {
+    const settings = effectiveSettings(FOLDERS.HOME, readUserSettings().settings);
+    return [tool, agentTool(pluginName(), tool)].some((name) => asksFor(settings, name));
+  } catch {
+    // Settings that don't parse ask about nothing in the host either, and the banner says they're broken.
+    return false;
+  }
+};
+
 /**
  * Merges one responsibility's layers: each frontmatter key from the highest layer that sets it, the body from the highest
  * layer that has one.
@@ -172,7 +187,8 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   if (parseErrors.length > 0 || clashes.length > 0) {
     return { kind: 'invalid', name, errors: [...parseErrors, ...clashes], warnings, layers };
   }
-  return validate(name, fields, body, layers, warnings);
+  const asked = tools.filter(asksEachTime).map((tool) => `tools: ${tool} asks you each time, and nobody is there to answer a run; take it out of the job's tools`);
+  return asked.length > 0 ? { kind: 'invalid', name, errors: asked, warnings, layers } : validate(name, fields, body, layers, warnings);
 };
 
 /** One responsibility by name, merged across its layers; null when no layer has it. */

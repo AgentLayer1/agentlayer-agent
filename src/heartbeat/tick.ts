@@ -447,7 +447,7 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
     async (sent, item) =>
       item.kind === 'alert'
         ? (await sent) +
-          ((await sendAlert(deps.alerts, item.notify, `${agentDisplayName()} · ${item.title}`, item.body).catch(
+          ((await sendAlert(deps.alerts, `${agentDisplayName()} · ${item.title}`, item.body).catch(
             () => null
           ))
             ? 1

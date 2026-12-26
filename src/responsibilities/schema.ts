@@ -1,5 +1,4 @@
 import { splitFrontmatter } from '@/knowledge/utils';
-import { ALERT_NAMES, RETIRED_ALERTS } from '@/responsibilities/alerts';
 import { CHECKS, isCheckName } from '@/responsibilities/checks/registry';
 import { KINDS, kindOf, type JobKind } from '@/responsibilities/kinds';
 import { isRecord } from '@/shared/json-block';
@@ -55,19 +54,6 @@ export type LayerKind = (typeof LAYER)[keyof typeof LAYER];
 
 const MODELS = ['haiku', 'sonnet', 'opus'] as const;
 
-/** The tools that ask the operator each time (`askOnly`), by name: the registry they sit in imports this module. */
-export const ASKS_EACH_TIME: readonly string[] = [
-  'browser_home_flow',
-  'curl_run',
-  'github_pr_create',
-  'github_pr_update_branch',
-  'install_dependencies',
-  'media_fetch',
-  'responsibility_commands',
-  'seed_import',
-  'video_setup'
-];
-
 export type Scalar = string | number | boolean;
 export type FlatValue = Scalar | readonly Scalar[];
 export type Fields = Readonly<Record<string, FlatValue>>;
@@ -96,7 +82,6 @@ export interface Agreement {
   readonly until?: string;
   readonly review?: string;
   readonly engage: Engage;
-  readonly notify: readonly string[];
   readonly tools: readonly string[];
   readonly commands: readonly string[];
   readonly doneWhen: string;
@@ -142,6 +127,7 @@ const AGREEMENT_KEYS = [
   'until',
   'review',
   'engage',
+  // It once chose between kinds of notification. Still known here, so an old file's doesn't turn into a setting.
   'notify',
   'tools',
   'commands',
@@ -339,7 +325,6 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const on = list(fields, 'on');
   const until = text(fields, 'until');
   const review = text(fields, 'review');
-  const notify = [...new Set(list(fields, 'notify').map((name) => RETIRED_ALERTS[name] ?? name))];
   const staleAfter = durationMinutes(text(fields, 'stale-after') || DEFAULTS.staleAfter);
   const timeout = durationMinutes(text(fields, 'timeout') || DEFAULTS.timeout);
   const runsPerDay = wholeNumber(fields, 'runs-per-day');
@@ -386,13 +371,9 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     engage ? '' : `engage: one of ${Object.values(ENGAGE).join(', ')}`,
     context ? '' : `context: one of ${Object.values(RUN_CONTEXT).join(', ')}`,
     !model || oneOf(MODELS, model) ? '' : `model: one of ${MODELS.join(', ')}`,
-    ...notify.filter((adapter) => !oneOf(ALERT_NAMES, adapter)).map((adapter) => `notify: "${adapter}" isn't one of ${ALERT_NAMES.join(', ')}`),
     ...covers.filter((cover) => !isCover(cover)).map((cover) => `covers: "${cover}" isn't one of ${Object.values(COVER).join(', ')}`),
     // A run's answer is its end, so an agent it left running in the background would be cut off unrecorded.
     list(fields, 'tools').includes('Agent') ? "tools: a run never starts agents of its own, so Agent isn't one" : '',
-    ...list(fields, 'tools')
-      .filter((tool) => ASKS_EACH_TIME.some((name) => tool === name || tool.endsWith(`__${name}`)))
-      .map((tool) => `tools: ${tool} asks you each time it runs, and nobody is there to answer a run`),
     replaces && (!NAME_PATTERN.test(replaces) || replaces === name) ? 'replaces: the name of the shipped job this one stands in for' : '',
     staleAfter === null ? 'stale-after: a duration like 3d, 12h or 90m' : '',
     timeout === null ? 'timeout: a duration like 15m or 1h' : '',
@@ -422,7 +403,6 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       ...(until ? { until } : {}),
       ...(review ? { review } : {}),
       engage,
-      notify,
       tools: list(fields, 'tools'),
       commands: list(fields, 'commands'),
       doneWhen: text(fields, 'done-when'),

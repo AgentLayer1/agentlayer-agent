@@ -4,7 +4,7 @@
  * Kept separate from the renderer so the rendering stays pure and testable without
  * touching the filesystem.
  */
-import { redrawHome } from '@/workstations/registry';
+import { redrawHome } from '@/workstations/sidebar/feed';
 import { FILES, FOLDERS } from '@/config';
 import { writeSidebarPage } from '@/workstations/sidebar/page';
 import { writeFileAtomic } from '@/shared/utils';

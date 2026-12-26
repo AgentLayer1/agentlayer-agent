@@ -42,12 +42,4 @@ describe('responsibility_write', () => {
     expect(quiet).toMatchObject({ ok: true, created: true });
     expect(quiet).not.toHaveProperty('warnings');
   });
-
-  test('takes a notify name only when a workstation provides that alert, or stands in for one that did', async () => {
-    expect(await write({ name: 'my-alerts', set: { title: 'Mine', owns: 'Something', notify: ['cmux', 'mac'] } })).toMatchObject({ ok: true });
-    expect(await write({ name: 'my-alerts', set: { notify: ['mac', 'pager'] } })).toEqual({
-      ok: false,
-      errors: ['notify: "pager" isn\'t one of mac']
-    });
-  });
 });

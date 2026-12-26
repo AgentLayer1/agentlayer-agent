@@ -8,6 +8,7 @@ import {
   OUTCOME,
   PENDING_EVENTS_KEPT,
   readOutcome,
+  type Ending,
   RUN_STATE,
   SKIP,
   TERM,
@@ -151,7 +152,6 @@ export type Effect =
   | {
       readonly kind: 'alert';
       readonly job: string;
-      readonly notify: readonly string[];
       readonly title: string;
       readonly body: string;
     }
@@ -284,25 +284,22 @@ const scoutAnswer = (answer: string): string => {
   return /^(quiet|changed|waiting|needs-you|error)\s*:/i.test(line) ? answer : `quiet: ${line}`;
 };
 
-// A job no file defines (the brain, or one whose file went while it ran) is recorded with the outcome its answer gives.
-const builtInEnd = (
-  state: ResponsibilityState,
-  answer: string,
-  reason: string,
-  record: Omit<RunRecord, 'outcome' | 'line'>
-): ResponsibilityState => {
-  const line = closingLine(answer) || 'done';
-  const failed = reason !== END_REASON.answer || /^error\s*:/i.test(line);
-  const outcome: Outcome = failed ? OUTCOME.error : /^quiet\s*:/i.test(line) ? OUTCOME.quiet : OUTCOME.changed;
-  return {
-    ...state,
-    state: failed ? RUN_STATE.error : RUN_STATE.idle,
-    lastRunAt: record.at,
-    lastOutcome: outcome,
-    lastLine: line,
-    history: [{ ...record, outcome, line }, ...state.history].slice(0, 20)
-  };
+// The brain's own end, which gives no outcome word when all went well.
+const brainOutcome = (answer: string, reason: string): Ending => {
+  const text = closingLine(answer) || 'done';
+  const failed = reason !== END_REASON.answer || /^error\s*:/i.test(text);
+  return { text, outcome: failed ? OUTCOME.error : /^quiet\s*:/i.test(text) ? OUTCOME.quiet : OUTCOME.changed };
 };
+
+// A run with no agreement to judge it by: the brain's, or one whose job file went or broke while it ran.
+const endWithoutAgreement = (state: ResponsibilityState, { outcome, text }: Ending, record: Omit<RunRecord, 'outcome' | 'line'>): ResponsibilityState => ({
+  ...state,
+  state: outcome === OUTCOME.error ? RUN_STATE.error : outcome === OUTCOME.needsYou ? RUN_STATE.needsYou : RUN_STATE.idle,
+  lastRunAt: record.at,
+  lastOutcome: outcome,
+  lastLine: text,
+  history: [{ ...record, outcome, line: text }, ...state.history].slice(0, HISTORY_KEPT)
+});
 
 // Only an agent that answered speaks for its run; any other end is an error, in its own words when it gave an error line.
 const endedAnswer = (answer: string, reason: string): string =>
@@ -364,10 +361,14 @@ const recordEnded = (
     return retries ? hold(next, ctx, { job: name, trigger: TRIGGER.retry, force: false, holds: true, lastTry: true }) : next;
   }
   if (!agreement) {
-    const ended = { ...builtInEnd(state, answer, reason, { runId, at: ctx.at, seconds }), ...carried };
-    const outcome = ended.lastOutcome ?? OUTCOME.error;
-    const next = { ...acc, book: withJob(acc.book, name, ended), chain: chainAfter(outcome) };
-    return name === BRAIN ? effect(effect(next, { kind: 'brain-cards' }), { kind: 'dashboard' }) : next;
+    const said = endedAnswer(answer, reason);
+    const ending = name === BRAIN ? brainOutcome(answer, reason) : readOutcome(said);
+    const ended = { ...endWithoutAgreement(state, ending, { runId, at: ctx.at, seconds }), ...carried };
+    const next = { ...acc, book: withJob(acc.book, name, ended), chain: chainAfter(ending.outcome) };
+    if (name === BRAIN) {
+      return effect(effect(next, { kind: 'brain-cards' }), { kind: 'dashboard' });
+    }
+    return ended.state === RUN_STATE.idle ? next : effect(next, { kind: 'result', job: name, runId, title: name, line: ending.text, answer: said });
   }
   const kind = kindOf(agreement);
   const said =
@@ -407,7 +408,7 @@ const recordEnded = (
       : withEnd;
   const alerted =
     end.notify && dayOf(acc.book, ctx.day).notifications + alertsSoFar < DAILY_ALERTS
-      ? effect(reported, { kind: 'alert', job: name, notify: agreement.notify, title: agreement.title, body: end.line })
+      ? effect(reported, { kind: 'alert', job: name, title: agreement.title, body: end.line })
       : reported;
   // A run that speaks leaves a card in the inbox, uncapped, unless its job's whole work is posting a card.
   const resulted =

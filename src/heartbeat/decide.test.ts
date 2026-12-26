@@ -946,7 +946,7 @@ describe('fixes', () => {
 
   test("a card's alert counts the alerts this tick already sent toward the day's", () => {
     const book = bookWith({}, { wokeAt: at(-1), day: { day: '2026-12-10', runs: 0, notifications: 9 } });
-    const sent: Effect = { kind: 'alert', job: 'my-prs', notify: [], title: 'my-prs', body: 'stuck' };
+    const sent: Effect = { kind: 'alert', job: 'my-prs', title: 'my-prs', body: 'stuck' };
     const alerts = (effects: readonly Effect[]): number =>
       cardEnded(input({ agreements: [CARD] }), book, 'weekly-goals', 'weekly-goals-1', 'error: deck broken', effects)
         .effects.filter((item) => item.kind === 'alert').length;
@@ -1206,6 +1206,17 @@ describe('a job whose file is gone', () => {
     const ended = { ...SEEN, ended: [{ agentId: 'agent-going', reason: 'answer', answer: 'quiet: done' }] };
     const after = decide(input({ agreements: [OTHER], book: decision.book, defined: ['reviews'], seen: ended }));
     expect(Object.keys(after.book.jobs).sort(), 'once its run is recorded').toEqual([BRAIN, 'reviews'].sort());
+  });
+
+  test('a run whose file broke or went under it still tells you what it needs, and stays quiet when it needs nothing', () => {
+    const end = (answer: string) => {
+      const seen = { ...SEEN, ended: [{ agentId: 'agent-going', reason: 'answer', answer }] };
+      return decide(input({ book: bookWith({ going: { run: runOf('going') } }), defined: ['going'], seen }));
+    };
+    const asked = end('needs-you: renew the API key');
+    expect(jobOf(asked.book, 'going')).toMatchObject({ state: 'needs-you', lastLine: 'renew the API key' });
+    expect(asked.effects.filter(({ kind }) => kind === 'result')).toMatchObject([{ job: 'going', line: 'renew the API key' }]);
+    expect(end('quiet: nothing new').effects.filter(({ kind }) => kind === 'result')).toEqual([]);
   });
 
   test("a file that doesn't read still defines its job, so a typo never wipes its history", () => {

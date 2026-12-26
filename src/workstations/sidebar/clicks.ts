@@ -9,7 +9,6 @@ import { DISCUSS_REF, TALK_TOPICS, type TalkTopic } from './talk';
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const FILE_URL = /^file:\/\/\/\S+$/;
-const EXACT = '--exact';
 // What the sidebar's buttons do to a job; retiring one stays with the responsibilities skill.
 const JOB_VERBS = ['run', 'pause', 'resume', 'clear'] as const satisfies readonly JobVerb[];
 
@@ -30,12 +29,11 @@ const messagesLine = (rest: readonly string[]): ClickLine => {
   return choice && ids.length > 0 && ids.every((id) => ID.test(id)) ? { kind: 'messages', choice, ids } : REFUSED;
 };
 
-// `responsibility <run|pause|resume|clear> <name> [--exact]`: the name is always matched exactly.
+// `responsibility <run|pause|resume|clear> <name>`: the name is always matched exactly.
 const responsibilityLine = (verb: string | undefined, rest: readonly string[]): ClickLine => {
   const job = JOB_VERBS.find((known) => known === verb);
   const [name, ...extra] = rest;
-  const tail = extra.every((arg) => arg === EXACT) && extra.length <= 1;
-  return job && name && NAME_PATTERN.test(name) && tail ? { kind: 'responsibility', verb: job, name } : REFUSED;
+  return job && name && NAME_PATTERN.test(name) && extra.length === 0 ? { kind: 'responsibility', verb: job, name } : REFUSED;
 };
 
 // `session <look|turn-on> <job>` or `session discuss <task:…|goal:…>`.

@@ -13,7 +13,7 @@ export const readable = (path: string): string => {
   const settings = effectiveSettings(home, readUserSettings().settings);
   const denied = policyDecision({ kind: 'read', path: full }, { home, cwd: home, settings })?.decision === 'deny';
   if (denied || isInside(resolvedPath(full), resolvedPath(FOLDERS.SECRETS))) {
-    throw new Error(`This home's settings block the agent from reading ${path}, so it wasn't read (permissions.deny in .claude/settings.json). To have it read, copy it somewhere else in the home.`);
+    throw new Error(`This home's settings block the agent from reading ${path}, so it wasn't read. Only the operator can change that.`);
   }
   return path;
 };

@@ -49,7 +49,7 @@ const LEVEL_ORDER: Record<Level, number> = {
 
 // ── Config ────────────────────────────────────────────────────────────
 
-let minLevel: Level = ((resolveEnv('AGENT_LOG_LEVEL') ?? process.env.LOG_LEVEL) as Level) ?? 'info';
+const minLevel: Level = ((resolveEnv('AGENT_LOG_LEVEL') ?? process.env.LOG_LEVEL) as Level) ?? 'info';
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 
 /**
@@ -218,11 +218,6 @@ export interface Logger {
    * `log.knowledge.with('compile').with('chunk')` → `[📚 knowledge] [compile] [chunk] …`.
    */
   with(prefix: string | (() => string)): Logger;
-}
-
-/** Raise or lower the runtime threshold. Per-process; no cross-process effect. */
-export function setMinLevel(level: Level): void {
-  minLevel = level;
 }
 
 function subLogger(scope: string, transform: (msg: string) => string): Logger {

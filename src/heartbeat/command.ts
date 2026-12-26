@@ -1,4 +1,5 @@
-import { ALERT_ADAPTERS, redrawHome } from '@/workstations/registry';
+import { ALERT_ADAPTERS } from '@/workstations/registry';
+import { redrawHome } from '@/workstations/sidebar/feed';
 import { FILES } from '@/config';
 import { nowISO } from '@/shared/date';
 import { CLI_COMMAND } from '@/shared/naming';

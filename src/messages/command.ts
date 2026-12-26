@@ -1,4 +1,5 @@
-import { LAUNCHERS, redrawHome } from '@/workstations/registry';
+import { LAUNCHERS } from '@/workstations/registry';
+import { redrawHome } from '@/workstations/sidebar/feed';
 import { FOLDERS } from '@/config';
 import { noteMessages } from '@/notes/kind';
 import { proposalMessages } from '@/proposals/kind';

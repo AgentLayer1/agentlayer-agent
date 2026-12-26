@@ -4,7 +4,8 @@
  * agent's folder itself.
  */
 import { existsSync, readdirSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { downloadsFolder } from '@/helpdesk/download';
 import { boundHome, linkTarget, ownsHome, recordedGitDir } from '@/home/git-dir-record';
 import { entriesOf } from '@/hosts/adapters/antigravity/host';
@@ -22,7 +23,6 @@ import {
   isPluginCopy,
   ownedBy,
   readJson,
-  readLines,
   readToml,
   when,
   type FootprintItem,
@@ -113,28 +113,39 @@ const shellFunction = (machine: Machine): FootprintItem[] => {
   }));
 };
 
+// The home a sidebar page's address names; undefined for any other page.
+const sidebarHome = (url: unknown): string | undefined => {
+  try {
+    const page = fileURLToPath(String(url).replace(/[?#].*$/, ''));
+    return basename(page) === 'dashboard.sidebar.html' ? dirname(page) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 // Before the Mac app, each agent's sidebar was a tab in cmux's Dock, and before that a file of cmux's own.
 const cmux = (machine: Machine): FootprintItem[] => {
   const folder = join(machine.dirs.user, '.config', 'cmux');
   const path = join(folder, 'dock.json');
-  const tabs = readLines(path).flatMap((line) => {
-    const page = /file:\/\/([^"]+)\/dashboard\.sidebar\.html/.exec(line)?.[1];
-    return page === undefined ? [] : [{ line, home: decodeURI(page) }];
+  const { controls } = readJson(path);
+  const tabs = (Array.isArray(controls) ? controls : []).filter(isRecord).flatMap((control) => {
+    const home = sidebarHome(control.url);
+    return home === undefined ? [] : [{ id: String(control.id), home }];
   });
   const files = [
     ...[join('sidebars', 'agentlayer.js')].filter((name) => existsSync(join(folder, name))),
-    ...(existsSync(folder) ? readdirSync(folder) : []).filter((name) => /^(dock|cmux)\.json\.bak-/.test(name))
+    ...(existsSync(folder) ? readdirSync(folder) : []).filter((name) => name.startsWith('dock.json.bak-'))
   ].map((name) => join(folder, name));
   return [
     ...tabs.map(
-      ({ line, home }): FootprintItem => ({
+      ({ id, home }): FootprintItem => ({
         id: `cmux-dock:${home}`,
         ...ownedBy(homeNamed(machine, home)),
         area: 'cmux',
         title: `${basename(home)}’s tab in cmux’s Dock`,
         why: 'An earlier version put the agent’s sidebar there. Nothing runs its buttons any more; the Mac app shows the sidebar now.',
         path,
-        removal: { kind: 'edit', lines: [line], note: 'Delete the control that holds this line, from its opening brace to its closing one, then close the tab.' }
+        removal: { kind: 'edit', lines: [`controls: the entry whose id is "${id}"`], note: 'Delete that entry from the list, then close the tab.' }
       })
     ),
     ...when(files.length > 0, {
@@ -142,7 +153,7 @@ const cmux = (machine: Machine): FootprintItem[] => {
       group: GROUPS.SHARED,
       area: 'cmux',
       title: 'Files from the older cmux sidebar',
-      why: 'The sidebar file an earlier version kept in cmux’s folder, and the copies it made of your settings first.',
+      why: 'The sidebar file an earlier version kept in cmux’s folder, and the copies it made of your Dock settings before it changed them.',
       path: folder,
       removal: { kind: 'command', commands: files.map((file) => deleteCommand(file, machine.dirs.platform)) }
     })

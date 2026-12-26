@@ -149,7 +149,7 @@ const DONE = 'done';
 const WATCH_FAILURES = 3;
 const PAUSE_AFTER_REVIEW_DAYS = 7;
 
-interface Ending {
+export interface Ending {
   readonly outcome: Outcome;
   readonly text: string;
   /** It ended on `done:`, saying what its job was for has happened. */

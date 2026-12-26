@@ -89,16 +89,16 @@ const homeFileOf = (home: string, card: ResponsibilityCard): { file?: string } =
   return file ? { file } : {};
 };
 
-// The sidebar lists every job but the retired and the broken, which stay on the dashboard.
 // A heartbeat job with no clock of its own runs on the runner's interval, or beside the brain refresh.
 const cadenceOf = (card: ResponsibilityCard, every: number): string | undefined => {
   const { runNow } = kindOf(card);
   return runNow === RUN_NOW.onWake ? `every ${every}m` : runNow === RUN_NOW.withBrain ? 'with each refresh' : undefined;
 };
 
+// Every job but the retired, which stay on the dashboard.
 const responsibilityItems = (home: string, cards: readonly ResponsibilityCard[], every: number): ResponsibilityItem[] =>
   cards
-    .filter((card) => card.group !== GROUP.retired && card.group !== GROUP.invalid)
+    .filter((card) => card.group !== GROUP.retired)
     .map((card) => {
       const cadence = cadenceOf(card, every);
       return {

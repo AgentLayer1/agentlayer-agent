@@ -124,6 +124,31 @@ describe('who may switch one on', () => {
   });
 });
 
+describe('a tool the operator is asked about each time', () => {
+  test('keeps a job from loading, named whole, by its server or by a pattern, and by its short name', () => {
+    const roots = rootsFor('asks');
+    const settings = join(FOLDERS.HOME, '.claude', 'settings.json');
+    const errorsWith = (ask: string[], tools: string): string[] => {
+      mkdirSync(join(FOLDERS.HOME, '.claude'), { recursive: true });
+      writeFileSync(settings, JSON.stringify({ permissions: { ask } }));
+      file(roots.home, 'job', `${SHIPPED}\ntools: [Read, ${tools}]`, 'Do it.');
+      const loaded = loadOne(roots, 'job');
+      return loaded?.kind === 'invalid' ? [...loaded.errors] : [];
+    };
+    try {
+      const mail = 'mcp__acme_mail__send';
+      const refused = (tool: string) => [`tools: ${tool} asks you each time, and nobody is there to answer a run; take it out of the job's tools`];
+      expect(errorsWith([mail], mail)).toEqual(refused(mail));
+      expect(errorsWith(['mcp__acme_mail'], mail)).toEqual(refused(mail));
+      expect(errorsWith(['mcp__acme_*'], mail)).toEqual(refused(mail));
+      expect(errorsWith(['mcp__plugin_agentlayer_agent__curl_run'], 'curl_run')).toEqual(refused('curl_run'));
+      expect(errorsWith(['mcp__acme', 'Bash(git push *)', 'Read(./x)'], mail)).toEqual([]);
+    } finally {
+      rmSync(settings, { force: true });
+    }
+  });
+});
+
 describe('handlers', () => {
   test("only this plugin's own file names a handler; a team's or the home's is dropped with a warning", () => {
     const roots = rootsFor('handlers');

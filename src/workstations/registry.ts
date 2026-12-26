@@ -2,12 +2,9 @@ import type { NoteAdapter } from '@/notes/adapter';
 import type { AlertAdapter } from '@/responsibilities/alerts';
 import { reportAdapter } from '@/reports/notes';
 import type { SessionLauncher } from '@/sessions/launch';
-import { buildWork } from '@/work/build';
-import type { Work } from '@/work/model';
 import { appWorkstation } from '@/workstations/adapters/app/workstation';
 import { macosWorkstation } from '@/workstations/adapters/macos/workstation';
 import type { Workstation } from '@/workstations/contract';
-import { redrawSidebarFeed } from '@/workstations/sidebar/feed';
 
 /** Every workstation the plugin works with. A new one is an adapter folder and a line here. */
 export const WORKSTATIONS: readonly Workstation[] = [appWorkstation, macosWorkstation];
@@ -24,10 +21,3 @@ export const NOTE_ADAPTERS: readonly NoteAdapter[] = [reportAdapter, ...WORKSTAT
 
 /** Every way a responsibility can tell the operator something now, first available first. */
 export const ALERT_ADAPTERS: readonly AlertAdapter[] = WORKSTATIONS.flatMap((station) => station.alert ?? []);
-
-/**
- * Redraws the sidebar's data: from the model a rebuild hands in, else from a fresh scan, since a summary or task changed
- * since the last rebuild would otherwise be undone.
- */
-export const redrawHome = (home: string, work: Work = buildWork()): 'written' | 'unchanged' | 'failed' =>
-  redrawSidebarFeed(home, work);

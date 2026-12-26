@@ -409,12 +409,13 @@ describe('footprint', () => {
     write(dock, { controls: [{ id: 'mine', type: 'browser', url: 'https://example.com' }] });
     const found = () => gather().items.filter(({ area }) => area === 'cmux');
     expect(found()).toEqual([]);
-    const ada = agent('Ada Two');
-    const lineOf = (home: string) => `      "url": "${pathToFileURL(join(home, 'dashboard.sidebar.html')).href}#host=cmux"`;
-    write(dock, `${lineOf(ada)}\n`);
+    const ada = agent('Ada #1 100%');
+    const tab = (id: string, home: string) => ({ id, url: `${pathToFileURL(join(home, 'dashboard.sidebar.html')).href}#host=cmux` });
+    write(dock, { controls: [tab('agentlayer-ada', ada), { id: 'odd', url: 'file:///100%/dashboard.sidebar.html' }] });
+    write(join(folder, 'cmux.json.bak-1'), 'the operator’s own copy');
     write(join(folder, 'dock.json.bak-1'), '{}');
     const [own, files] = found();
-    expect(own).toMatchObject({ group: GROUPS.AGENT, home: ada, path: dock, removal: { lines: [lineOf(ada)] } });
+    expect(own).toMatchObject({ group: GROUPS.AGENT, home: ada, path: dock, removal: { lines: ['controls: the entry whose id is "agentlayer-ada"'] } });
     expect(files?.removal).toEqual({ kind: 'command', commands: [`rm -rf '${join(folder, 'dock.json.bak-1')}'`] });
   });
 

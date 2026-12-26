@@ -12,7 +12,7 @@ describe("the grammar of the sidebar's clicks", () => {
     expect(parseLine('messages decide start p-a1 n-3'), 'an item that holds several').toEqual({ kind: 'messages', choice: 'start', ids: ['p-a1', 'n-3'] });
     expect(parseLine('messages decide later n-3')).toEqual({ kind: 'messages', choice: 'later', ids: ['n-3'] });
     expect(parseLine('messages decide dismiss p-a1')).toEqual({ kind: 'messages', choice: 'dismiss', ids: ['p-a1'] });
-    expect(parseLine('responsibility run ai-news --exact')).toEqual({
+    expect(parseLine('responsibility run ai-news')).toEqual({
       kind: 'responsibility',
       verb: 'run',
       name: 'ai-news'
@@ -22,7 +22,7 @@ describe("the grammar of the sidebar's clicks", () => {
       verb: 'pause',
       name: 'sync-due'
     });
-    expect(parseLine('responsibility clear ai-news --exact')).toEqual({
+    expect(parseLine('responsibility clear ai-news')).toEqual({
       kind: 'responsibility',
       verb: 'clear',
       name: 'ai-news'
@@ -51,7 +51,7 @@ describe("the grammar of the sidebar's clicks", () => {
       'responsibility retire ai-news',
       'responsibility run ../etc',
       'responsibility run AI-News',
-      'responsibility run ai-news --exact --exact',
+      'responsibility run ai-news --exact',
       'heartbeat tick',
       'session look ../etc',
       'session discuss ai-news',

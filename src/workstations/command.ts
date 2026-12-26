@@ -4,7 +4,8 @@ import { FOLDERS } from '@/config';
 import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
 import { CLI_COMMAND } from '@/shared/naming';
 import type { Workstation } from '@/workstations/contract';
-import { LAUNCHERS, redrawHome, workstationHere } from '@/workstations/registry';
+import { LAUNCHERS, workstationHere } from '@/workstations/registry';
+import { redrawHome } from '@/workstations/sidebar/feed';
 import { fileIn, folderIn, parseLine, type ClickLine } from '@/workstations/sidebar/clicks';
 import { sidebarPageFor } from '@/workstations/sidebar/page';
 

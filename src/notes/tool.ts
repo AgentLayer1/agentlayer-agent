@@ -1,4 +1,5 @@
-import { NOTE_ADAPTERS, redrawHome } from '@/workstations/registry';
+import { NOTE_ADAPTERS } from '@/workstations/registry';
+import { redrawHome } from '@/workstations/sidebar/feed';
 import { FOLDERS } from '@/config';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';

@@ -1232,7 +1232,7 @@ const armDetail = (snap: StatusSnapshot, card: ResponsibilityCard): string => {
   const settings = Object.entries(card.settings).map(([key, value]) => item(key, esc(Array.isArray(value) ? value.join(', ') : String(value))));
   const meta = [
     item('schedule', esc(card.scheduleText || card.schedule || '')),
-    item('speaks', card.engage ? esc(`${card.engage}${card.notify.length ? ` via ${card.notify.join(', ')}` : ''}`) : ''),
+    item('speaks', esc(card.engage ?? '')),
     item('runs', card.context ? esc(`${card.context} context${card.model ? ` on ${card.model}` : ''}${card.runsPerDay ? ` · up to ${card.runsPerDay} a day` : ''}`) : ''),
     item('review', card.review ? esc(`${card.review}${card.reviewDue ? ' (due)' : ''}`) : ''),
     item('ends', esc(card.until ?? '')),
