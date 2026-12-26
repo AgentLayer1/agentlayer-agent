@@ -101,8 +101,11 @@ const isReadable = (url: string): boolean => {
   }
 };
 
-// A page on disk can embed another file, so each one it loads is held to the home's Read rules, not only the page asked for.
-const holdFilesToReadRules = (context: BrowserContext): Promise<unknown> =>
+/**
+ * Holds every file a page on disk loads to the home's Read rules, not only the page asked for. For those pages alone:
+ * with any route in place Playwright answers a web page's CORS preflights itself, which would hide a real failure.
+ */
+export const holdFilesToReadRules = (context: BrowserContext): Promise<unknown> =>
   context.route(
     (url) => url.protocol === 'file:',
     (route) => (isReadable(route.request().url()) ? route.continue() : route.abort())
@@ -115,7 +118,6 @@ export const acquireContext = async (
   const browser = await withBrowserLaunch((timeout) => chromium.launch({ headless: true, timeout }));
   try {
     const context = await browser.newContext(options);
-    await holdFilesToReadRules(context);
     return { context, close: () => browser.close() };
   } catch (error) {
     await browser.close().catch(() => {});

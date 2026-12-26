@@ -4,7 +4,7 @@
 
 The Browser pack is Playwright and browser-flows: grant `browser_{screenshot,pdf,markdown,record}`, `browser_flows` and `web_read` (no key; Chromium runs locally). Nothing is pre-granted by `/init`. Better web search through Perplexity is its own pack, Search ([search](search.md)).
 
-**Playwright + browser-flows** — the `browser_{screenshot,pdf,markdown,record}` capture tools and `browser_flows` (runs pluggable browser flows in a visible browser; same bundled Chromium, no API key).
+**Playwright + browser-flows** — the `browser_{screenshot,pdf,markdown,record}` capture tools and `browser_flows` (runs a plugin's browser flows in a visible browser; same bundled Chromium, no API key). The home's own flows run through `browser_home_flow`, which stays in `permissions.ask` and is never granted.
 
 `AskUserQuestion`:
 

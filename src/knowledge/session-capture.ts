@@ -25,7 +25,7 @@ import {
 } from '@/knowledge/session-index';
 import { redactSecrets } from '@/knowledge/utils';
 import { nowTime, todayDate } from '@/shared/date';
-import { appendFile, link, mkdir, rename, rm, truncate, writeFile } from '@/shared/home-files';
+import { appendFile, link, LinkRefused, mkdir, rename, rm, truncate, writeFile } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
 import { log as baseLog } from '@/shared/log';
 import { writeJsonAtomic } from '@/shared/utils';
@@ -241,26 +241,42 @@ const claimPendingQueue = async (): Promise<void> => {
 const claimedQueues = async (): Promise<string[]> =>
   (await readdir(FOLDERS.CAPTURE).catch((): string[] => [])).filter(isClaimedFile).sort();
 
+const queuedCapture = (line: string): CaptureSessionOpts | undefined => {
+  try {
+    return JSON.parse(line) as CaptureSessionOpts;
+  } catch {
+    log.warn("dropped a queued capture that doesn't parse");
+    return undefined;
+  }
+};
+
 async function drainPending(): Promise<void> {
   await claimPendingQueue();
   for (const name of await claimedQueues()) {
     const claimedPath = resolve(FOLDERS.CAPTURE, name);
     const lines = (await readFile(claimedPath, 'utf-8')).split('\n').filter((line) => line.trim());
+    const unsaved: string[] = [];
     for (const line of lines) {
       // A live drain keeps its lock fresh, so only a dead one is judged stale and has its claimed queue replayed.
       await utimes(lockDirPath(), new Date(), new Date()).catch(() => {});
+      const queued = queuedCapture(line);
+      if (!queued || !existsSync(queued.transcriptPath)) continue;
       try {
-        const queued = JSON.parse(line) as CaptureSessionOpts;
-        if (!existsSync(queued.transcriptPath)) continue;
         const result = await captureUnderLock({ ...queued, route: 'queue' });
         log.info(
           `drained (${queued.mode}) [${queued.sessionId}] — ${result.saved ? `saved ${result.turns} turns` : result.reason}`
         );
       } catch (err) {
-        log.warn(`dropped a queued capture that could not run: ${err instanceof Error ? err.message : String(err)}`);
+        // The operator can clear a refused link; nothing else that fails here would go differently next time.
+        const kept = err instanceof LinkRefused;
+        if (kept) {
+          unsaved.push(line);
+        }
+        log.warn(`${kept ? 'kept' : 'dropped'} a queued capture that could not run: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
-    await rm(claimedPath, { force: true });
+    // The cursor skips what a capture already saved, so one kept here is safe to run again.
+    await (unsaved.length > 0 ? writeFile(claimedPath, `${unsaved.join('\n')}\n`) : rm(claimedPath, { force: true }));
   }
 }
 

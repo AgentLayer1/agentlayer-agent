@@ -106,7 +106,7 @@ const PROJECT_FILE_RE = /^projects\/[^/]+\/(README\.md|roadmap\.html|helpdesk\.m
 export const isEnvFile = (path: string): boolean =>
   /(^|\/)\.env[^/]*$/i.test(path) && !/(^|\/)\.env\.example$/i.test(path);
 
-/** The plugin's own flows; the browser_flows tool runs a home flow of the same name in their place. */
+/** The plugin's own flows; browser_flows refuses one the home has a flow of the same name for. */
 const builtinFlows = (): string[] => {
   const dir = resolve(FOLDERS.ROOT, 'skills', 'browser-flows', 'flows');
   return existsSync(dir)

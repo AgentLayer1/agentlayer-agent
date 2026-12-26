@@ -3,33 +3,48 @@
  * sandbox keeps it from writing outside its home but not from making a link there, and this plugin's tools and hooks run
  * outside that sandbox, so a write that followed such a link would do what the sandbox refused.
  *
- * Code under `src/`, and the skill scripts run outside the sandbox, take these from here and never from `node:fs`
- * (home-files.test.ts). A path outside the home passes through. Close to a leaf, so the log and the settings can use it.
+ * Everything the server, hooks and CLI run (`src/`, init's and upgrade's scripts, the browser flows) takes these from here
+ * and never from `node:fs` (home-files.test.ts). A path outside the home passes through. Close to a leaf, so the log and the settings can use it.
  */
 import { readMergedSettings } from '@/home/settings-scope';
-import { isRecord, stringsOf } from '@/shared/json-block';
-import { PLUGIN_SOURCE_ROOT, ownDataDir, resolveEnv } from '@/shared/naming';
+import { grantedFoldersOf } from '@/home/work-roots';
+import { isRecord } from '@/shared/json-block';
+import { ownDataDir, resolveEnv } from '@/shared/naming';
 import { expandTilde, isInside } from '@/shared/paths';
 import * as fs from 'node:fs';
 import * as promises from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, join, parse, relative, resolve, sep } from 'node:path';
 
 const MAX_LINKS = 40;
 
-/** Where a write to `path` lands: every link followed, the last one too, and one whose target doesn't exist yet. */
-const landing = (path: string, links = MAX_LINKS): string => {
-  const parent = dirname(path);
-  if (parent === path) {
-    return path;
-  }
-  const at = join(landing(parent, links), basename(path));
-  if (!fs.lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) {
+const SEPARATOR = process.platform === 'win32' ? /[\\/]/ : /\//;
+
+// One step at a time, as the system resolves a path: a `..` leaves the folder a link led to, not the one it was
+// written in, so a path is never tidied as text first.
+const walk = (at: string, steps: readonly string[], links: number): string => {
+  const [step, ...rest] = steps;
+  if (step === undefined) {
     return at;
   }
-  if (links === 0) {
-    throw new Error(`${path} goes through too many links.`);
+  if (step === '' || step === '.' || step === '..') {
+    return walk(step === '..' ? dirname(at) : at, rest, links);
   }
-  return landing(resolve(dirname(at), fs.readlinkSync(at)), links - 1);
+  const next = join(at, step);
+  if (!fs.lstatSync(next, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    return walk(next, rest, links);
+  }
+  if (links === 0) {
+    throw new Error(`${next} goes through too many links.`);
+  }
+  const target = fs.readlinkSync(next);
+  const { root } = parse(target);
+  return walk(root || at, [...target.slice(root.length).split(SEPARATOR), ...rest], links - 1);
+};
+
+/** Where a write to `path` lands: every link followed, the last one too, and one whose target doesn't exist yet. */
+const landing = (path: string): string => {
+  const { root } = parse(path);
+  return walk(root || process.cwd(), path.slice(root.length).split(SEPARATOR), MAX_LINKS);
 };
 
 /** Where deleting or replacing `path` happens: the folder's links followed, the entry itself left as it is. */
@@ -40,42 +55,44 @@ const homeAbove = (path: string): string | undefined => {
   return ownDataDir(path) ? path : parent === path ? undefined : homeAbove(parent);
 };
 
-// The home as this process knows it and the brain's folders kept elsewhere, each also by its real path, then whichever
-// home holds the path.
-const rootOf = (path: string): string | undefined => {
-  const named = ['AGENT_KNOWLEDGE', 'AGENT_PROJECTS', 'AGENT_REPORTS', 'AGENT_HOME']
-    .flatMap((key) => resolveEnv(key) ?? [])
-    .map((folder) => resolve(expandTilde(folder)))
-    .flatMap((folder) => [folder, landing(folder)]);
-  return named.find((folder) => isInside(path, folder)) ?? homeAbove(path);
-};
+interface Root {
+  /** As the path asked for spells it. */
+  spelled: string;
+  real: string;
+}
 
-// The folders the operator let the agent write beside its home.
-const grantedBy = (home: string): string[] => {
-  try {
-    const { permissions, sandbox } = readMergedSettings(home).merged;
-    const filesystem = isRecord(sandbox) ? sandbox.filesystem : undefined;
-    return [
-      ...stringsOf(isRecord(permissions) ? permissions.additionalDirectories : undefined),
-      ...stringsOf(isRecord(filesystem) ? filesystem.allowWrite : undefined)
-    ]
-      .map(expandTilde)
-      .filter((folder) => isAbsolute(folder) && !/[*?[\]{}]/.test(folder))
-      .map((folder) => landing(folder));
-  } catch {
-    return [];
-  }
+/** The home as this process knows it, and the folders of its brain kept elsewhere. */
+const brainFolders = (): string[] =>
+  ['AGENT_KNOWLEDGE', 'AGENT_PROJECTS', 'AGENT_REPORTS', 'AGENT_HOME']
+    .flatMap((key) => resolveEnv(key) ?? [])
+    .map((folder) => resolve(expandTilde(folder)));
+
+// By either spelling, then whichever home holds the path.
+const rootOf = (path: string): Root | undefined => {
+  const named = brainFolders();
+  const spelled = named.find((folder) => isInside(path, folder));
+  const real = spelled === undefined ? named.map((folder) => landing(folder)).find((folder) => isInside(path, folder)) : undefined;
+  const root = spelled ?? real ?? homeAbove(path);
+  return root === undefined ? undefined : { spelled: root, real: real ?? landing(root) };
 };
 
 // Operators keep these in a dotfiles repo, and the sandbox keeps the agent from making them links.
 const SETTINGS: readonly string[] = [join('.claude', 'settings.json'), join('.claude', 'settings.local.json')];
 
-// A hidden file or folder (`.git`, `.claude`, `.state/secrets`) is where the sandbox protects parts of a folder the
-// agent can otherwise write.
-const isHiddenIn = (folder: string, path: string): boolean =>
-  relative(folder, path)
-    .split(sep)
-    .some((part) => part.startsWith('.'));
+const PLUGIN_FOLDERS = ['.claude-plugin', '.codex-plugin', '.antigravity-plugin'];
+
+// What the sandbox protects inside a folder the agent can otherwise write: hidden files and folders (`.git`, `.claude`,
+// `.state/secrets`), and any plugin's, whose code runs outside the sandbox.
+const isProtectedIn = (folder: string, path: string): boolean => {
+  const parts = relative(folder, path).split(sep);
+  return (
+    parts.some((part) => part.startsWith('.')) ||
+    parts.some((_, index) => PLUGIN_FOLDERS.some((name) => fs.existsSync(join(folder, ...parts.slice(0, index), name))))
+  );
+};
+
+/** A link in the home led somewhere this plugin may not write, so nothing was changed. */
+export class LinkRefused extends Error {}
 
 const assertLands = (path: string, at: string): void => {
   if (at === path) {
@@ -85,33 +102,34 @@ const assertLands = (path: string, at: string): void => {
   if (root === undefined) {
     return;
   }
-  const real = landing(root);
-  const asked = relative(root, path);
-  if (relative(real, at) === asked || SETTINGS.includes(asked)) {
+  const asked = relative(root.spelled, path);
+  if (relative(root.real, at) === asked || SETTINGS.includes(asked)) {
     return;
   }
-  const home = resolveEnv('AGENT_HOME') ?? root;
-  const folder = [real, ...grantedBy(home)].find((each) => isInside(at, each));
-  if (folder === undefined || isHiddenIn(folder, at) || isInside(at, landing(PLUGIN_SOURCE_ROOT))) {
-    throw new Error(
-      `${path} is a link, or sits in one, that leads to ${at}, so nothing was changed. If you didn't make that link, ` +
-        "remove it. If you did, move what it points at into the home, or add its folder to the home's " +
-        'sandbox.filesystem.allowWrite.'
+  const refusal = `${path} is a link, or sits in one, that leads to ${at}, so nothing was changed. If you didn't make that link, remove it.`;
+  const home = resolveEnv('AGENT_HOME') ?? root.real;
+  const folder = [root.real, ...[...brainFolders(), ...grantedFoldersOf(home, readMergedSettings(home).merged)].map(landing)].find(
+    (each) => isInside(at, each)
+  );
+  if (folder === undefined) {
+    throw new LinkRefused(
+      `${refusal} If you did, move what it points at into the home, or add its folder to the home's sandbox.filesystem.allowWrite.`
     );
+  }
+  if (isProtectedIn(folder, at)) {
+    throw new LinkRefused(`${refusal} A link may not lead into a hidden folder or a plugin's.`);
   }
 };
 
 /** Throws when writing `path` would follow a link out of the home, or into a protected part of it; else returns it. */
 export const writable = (path: string): string => {
-  const full = resolve(path);
-  assertLands(full, landing(full));
+  assertLands(resolve(path), landing(path));
   return path;
 };
 
 /** As `writable`, for deleting or replacing `path`, which leaves a link's target alone. */
 const replaceable = (path: string): string => {
-  const full = resolve(path);
-  assertLands(full, entryLanding(full));
+  assertLands(resolve(path), entryLanding(path));
   return path;
 };
 

@@ -135,8 +135,11 @@ const unusedDir = (base: string, attempt = 1): string => {
 
 const expandInboxZip = (zip: string): void => {
   const dest = writable(unusedDir(resolve(dirname(zip), basename(zip, extname(zip)))));
+  const archived = resolve(FOLDERS.INBOX_ARCHIVE, inboxRelative(zip));
+  mkdirSync(dirname(archived), { recursive: true });
   try {
     execFileSync('unzip', ['-q', zip, '-d', dest, '-x', '__MACOSX/*'], { stdio: 'ignore' });
+    renameSync(zip, archived);
   } catch (cause) {
     rmSync(dest, { recursive: true, force: true });
     throw new Error(
@@ -144,9 +147,6 @@ const expandInboxZip = (zip: string): void => {
       { cause }
     );
   }
-  const archived = resolve(FOLDERS.INBOX_ARCHIVE, inboxRelative(zip));
-  mkdirSync(dirname(archived), { recursive: true });
-  renameSync(zip, archived);
 };
 
 const expandInboxZips = (): void =>
@@ -202,7 +202,7 @@ const inlineText = async (inboxPath: string): Promise<string | null> => {
   ) {
     return null;
   }
-  const buf = await readFile(inboxPath);
+  const buf = await readFile(readable(inboxPath));
   return buf.includes(0) ? null : buf.toString('utf-8');
 };
 
@@ -238,7 +238,7 @@ export async function pickNext(): Promise<CompileWorkItem | null> {
   if (sessionsPending.length > 0) {
     const logPath = sessionsPending[0];
     const fileName = basename(logPath);
-    const buf = await readFile(logPath);
+    const buf = await readFile(readable(logPath));
 
     // Resolve the slice [sliceStart, sliceEnd). A pinned partial wins — so an
     // append mid-compile can't shift chunk boundaries — unless its region no

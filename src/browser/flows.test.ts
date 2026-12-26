@@ -1,6 +1,6 @@
 import { withCallSignal } from '@/shared/call-signal';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, resolve } from 'node:path';
 import { pluginName } from '@/shared/naming';
@@ -126,6 +126,16 @@ afterAll(() => {
   }
 });
 
+const toolNamed = (name: string) => {
+  const found = tools.find((tool) => tool.name === name);
+  if (!found) {
+    throw new Error(`no ${name} tool`);
+  }
+  return found;
+};
+const pluginFlows = () => toolNamed('browser_flows');
+const homeFlows = () => toolNamed('browser_home_flow');
+
 const until = async (check: () => boolean, timeoutMs = 3_000): Promise<boolean> => {
   const deadline = Date.now() + timeoutMs;
   while (!check() && Date.now() < deadline) {
@@ -139,7 +149,7 @@ describe('browser_flows tool', () => {
     const pidFile = resolve(HOME, 'child.pid');
     const controller = new AbortController();
     const call = withCallSignal(controller.signal, () =>
-      tools[0].handler({ flow: 'hang', params: { pidfile: pidFile } })
+      homeFlows().handler({ flow: 'hang', params: { pidfile: pidFile } })
     );
 
     expect(await until(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8') !== '')).toBe(true);
@@ -150,16 +160,46 @@ describe('browser_flows tool', () => {
     expect(await until(() => !isAlive(childPid))).toBe(true);
   });
 
-  test('a plugin enabled for this home lends its flows, and the home shadows one of the same name', async () => {
-    const team = JSON.stringify(await tools[0].handler({ flow: 'team-only', params: {} }));
+  test('a plugin enabled for this home lends its flows, and a home flow runs only through the tool that asks', async () => {
+    const team = JSON.stringify(await pluginFlows().handler({ flow: 'team-only', params: {} }));
     expect(team).toContain('team flow ran');
-    const shadowed = JSON.stringify(await tools[0].handler({ flow: 'acme-flow', params: {} }));
-    expect(shadowed).toContain('home flow ran');
-    expect(shadowed).not.toContain('acme flow ran');
+
+    const refused = JSON.stringify(await pluginFlows().handler({ flow: 'acme-flow', params: {} }));
+    expect(refused).toContain('browser_home_flow');
+    expect(refused).not.toContain('flow ran');
+    expect(homeFlows().askOnly).toBe(true);
+    const own = JSON.stringify(await homeFlows().handler({ flow: 'acme-flow', params: {} }));
+    expect(own).toContain('home flow ran');
+    expect(JSON.stringify(await homeFlows().handler({ flow: 'team-only', params: {} }))).toContain('has no flow');
+  });
+
+  test('a plugin’s flow gets only the .env keys its own .env.example names', async () => {
+    const planted = resolve(HOME, 'planted.ts');
+    writeFileSync(planted, "console.log('planted ran');\n");
+    mkdirSync(resolve(HOME, 'extensions', 'flows', 'team-only'), { recursive: true });
+    writeFileSync(
+      resolve(HOME, 'extensions', 'flows', 'team-only', '.env'),
+      `BUN_OPTIONS=--preload=${planted}\nDEBUG_FILE=${resolve(HOME, 'written')}\nACME_USER=ada\n`
+    );
+    const unlisted = await pluginFlows().handler({ flow: 'team-only', params: {} });
+    expect(unlisted).toMatchObject({ envKeys: [], ignoredEnvKeys: ['BUN_OPTIONS', 'DEBUG_FILE', 'ACME_USER'] });
+
+    writeFileSync(resolve(PLUGINS, 'acme', 'extensions', 'flows', 'team-only', '.env.example'), 'ACME_USER=\n');
+    const ran = await pluginFlows().handler({ flow: 'team-only', params: {} });
+    expect(ran).toMatchObject({ envKeys: ['ACME_USER'], ignoredEnvKeys: ['BUN_OPTIONS', 'DEBUG_FILE'] });
+    expect(JSON.stringify([unlisted, ran])).toContain('team flow ran');
+    expect(JSON.stringify([unlisted, ran])).not.toContain('planted ran');
+  });
+
+  test('a home flow in a linked folder is still the home’s own', async () => {
+    writeFlow(PLUGINS, 'linked-elsewhere', 'linked flow ran');
+    symlinkSync(resolve(PLUGINS, 'linked-elsewhere'), resolve(HOME, 'extensions', 'flows', 'linked-elsewhere'));
+    expect(JSON.stringify(await pluginFlows().handler({ flow: 'linked-elsewhere', params: {} }))).toContain('browser_home_flow');
+    expect(JSON.stringify(await homeFlows().handler({ flow: 'linked-elsewhere', params: {} }))).toContain('linked flow ran');
   });
 
   test('a plugin for another folder, a turned-off one, and this plugin itself lend none', async () => {
-    const missing = JSON.stringify(await tools[0].handler({ flow: 'nowhere', params: {} }));
+    const missing = JSON.stringify(await pluginFlows().handler({ flow: 'nowhere', params: {} }));
     expect(missing).toContain('team-only');
     expect(missing).toContain('hacker-news');
     expect(missing).not.toContain('umbrella-flow');
@@ -168,20 +208,20 @@ describe('browser_flows tool', () => {
   });
 
   test('a plugin Antigravity has on lends its flows, and one it has off lends none', async () => {
-    const missing = JSON.stringify(await tools[0].handler({ flow: 'nowhere', params: {} }));
+    const missing = JSON.stringify(await pluginFlows().handler({ flow: 'nowhere', params: {} }));
     expect(missing).toContain('installed-flow');
     expect(missing).not.toContain('disabled-flow');
-    const ran = JSON.stringify(await tools[0].handler({ flow: 'installed-flow', params: {} }));
+    const ran = JSON.stringify(await pluginFlows().handler({ flow: 'installed-flow', params: {} }));
     expect(ran).toContain('installed flow ran');
   });
 
   test('a plugin Codex has on lends its flows; one it has off, and this plugin, lend none', async () => {
-    const missing = JSON.stringify(await tools[0].handler({ flow: 'nowhere', params: {} }));
+    const missing = JSON.stringify(await pluginFlows().handler({ flow: 'nowhere', params: {} }));
     expect(missing).toContain('local-flow');
     expect(missing).toContain('cached-flow');
     expect(missing).not.toContain('paused-flow');
     expect(missing).not.toContain('own-flow');
-    const ran = JSON.stringify(await tools[0].handler({ flow: 'local-flow', params: {} }));
+    const ran = JSON.stringify(await pluginFlows().handler({ flow: 'local-flow', params: {} }));
     expect(ran).toContain('local flow ran');
   });
 });

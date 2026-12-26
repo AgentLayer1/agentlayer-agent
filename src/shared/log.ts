@@ -10,9 +10,8 @@
  * No setStderrOnly() toggle. There is no path that writes to stdout — so the
  * logger is hook-safe by construction. Override the file path via
  * `AGENT_LOG_FILE`; disable file output
- * entirely with `=off`. Its only import is `shared/naming.ts`, which is
- * side-effect-free — never `@/config` or `@/shared/env`, whose import loads the
- * home's secrets. Naming lookups are wrapped: a broken manifest degrades to the
+ * entirely with `=off`. It imports only modules that load no config and no secrets,
+ * never `@/config` or `@/shared/env`, whose import loads the home's. Naming lookups are wrapped: a broken manifest degrades to the
  * shared names, because logging must never be the thing that crashes a caller.
  * The env gate writes the resolved home back to `AGENT_HOME`, which covers the
  * default path below.
@@ -171,6 +170,9 @@ function serializeMeta(meta: unknown): string {
 
 // ── Emit ──────────────────────────────────────────────────────────────
 
+// The files a write failed on, each said once on stderr, so a log that stopped growing isn't mistaken for a quiet one.
+const unwritable = new Set<string>();
+
 // Resolved per write, never cached: the home a process resolves can change under it (a test, a CLI pin).
 function writeToFile(line: string): void {
   const logFile = resolveLogFile();
@@ -180,8 +182,12 @@ function writeToFile(line: string): void {
     if (dir && !existsSync(dir)) mkdirSync(dir, { recursive: true });
     rotateIfNeeded(logFile);
     appendFileSync(logFile, line + '\n');
-  } catch {
-    // best-effort file write — never crash the caller
+  } catch (error) {
+    // Best effort: never crash the caller.
+    if (!unwritable.has(logFile)) {
+      unwritable.add(logFile);
+      process.stderr.write(`${new Date().toISOString()} WARN  [log] nothing is kept: ${scrub(error instanceof Error ? error.message : String(error))}\n`);
+    }
   }
 }
 

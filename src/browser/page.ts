@@ -1,6 +1,6 @@
 import { BROWSER } from '@/config';
 import { stampedPath } from '@/media/files';
-import { acquireContext, getChromium } from '@/browser/deps';
+import { acquireContext, getChromium, holdFilesToReadRules } from '@/browser/deps';
 import { fetchSignal } from '@/shared/call-signal';
 import { mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFile, writeFileSync } from '@/shared/home-files';
 import { htmlToMarkdown, renderExtracted } from '@/shared/html-to-markdown';
@@ -274,6 +274,9 @@ async function renderMarkdownFile(filePath: string): Promise<RenderedMarkdown> {
 const MARKDOWN_EXT = /\.(md|markdown|mdown|mkdn)$/i;
 
 async function loadInto(page: Page, target: NormalizedInput): Promise<void> {
+  if (target.isFile) {
+    await holdFilesToReadRules(page.context());
+  }
   if (target.isFile && target.filePath && MARKDOWN_EXT.test(target.filePath)) {
     const { html, hasMermaid } = await renderMarkdownFile(target.filePath);
     await page.setContent(html, { waitUntil: 'load' });
@@ -453,7 +456,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'browser_record',
     description:
-      'Drive a headless browser through steps (navigate, scroll, wait, click, hover, type, press, screenshot) and return a video, plus a PNG per screenshot step. Use it to click through a page and look at the result. A fresh browser with no logins: a flow that needs your session is browser_flows. Requires the Browser pack installed.',
+      'Drive a headless browser through steps (navigate, scroll, wait, click, hover, type, press, screenshot) and return a video, plus a PNG per screenshot step. Use it to click through a page and look at the result. A fresh browser with no logins: a flow that needs your session is browser_flows, or browser_home_flow for one the home keeps. Requires the Browser pack installed.',
     inputSchema: {
       input: z.string().describe('Starting URL, file:// URL, or absolute/relative path'),
       steps: z.array(StepSchema),

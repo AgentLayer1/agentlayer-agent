@@ -1,6 +1,7 @@
 import { FILES, FOLDERS } from '@/config';
 import { capture } from '@/knowledge/capture';
 import { startPrompt } from '@/sessions/launch';
+import * as homeFiles from '@/shared/home-files';
 import { appendFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { writeFileAtomic } from '@/shared/utils';
@@ -8,6 +9,7 @@ import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import ts from 'typescript';
 
 const HOME = FOLDERS.HOME;
 const OUTSIDE = fs.mkdtempSync(join(tmpdir(), 'home-files-'));
@@ -60,6 +62,48 @@ describe('a link in the home never carries a write out of it', () => {
     expect(fs.existsSync(file)).toBe(false);
   });
 
+  test('every write and delete the module offers is refused through a linked folder', async () => {
+    const own = join(SCRATCH, 'own');
+    // Each as `node:fs` is called, with `at` inside the linked folder.
+    const calls: Record<string, readonly ((at: string) => unknown)[]> = {
+      writable: [(at) => homeFiles.writable(at)],
+      writeFileSync: [(at) => homeFiles.writeFileSync(at, 'agent')],
+      appendFileSync: [(at) => homeFiles.appendFileSync(at, 'agent')],
+      copyFileSync: [(at) => homeFiles.copyFileSync(own, at)],
+      cpSync: [(at) => homeFiles.cpSync(own, at)],
+      mkdirSync: [(at) => homeFiles.mkdirSync(`${at}-new`)],
+      mkdtempSync: [(at) => homeFiles.mkdtempSync(at)],
+      symlinkSync: [(at) => homeFiles.symlinkSync(own, `${at}-new`)],
+      renameSync: [(at) => homeFiles.renameSync(own, at), (at) => homeFiles.renameSync(at, own)],
+      rmSync: [(at) => homeFiles.rmSync(at, { recursive: true, force: true })],
+      rmdirSync: [(at) => homeFiles.rmdirSync(dirname(at))],
+      unlinkSync: [(at) => homeFiles.unlinkSync(at)],
+      writeFile: [(at) => homeFiles.writeFile(at, 'agent')],
+      appendFile: [(at) => homeFiles.appendFile(at, 'agent')],
+      copyFile: [(at) => homeFiles.copyFile(own, at)],
+      truncate: [(at) => homeFiles.truncate(at)],
+      link: [(at) => homeFiles.link(own, `${at}-new`)],
+      mkdir: [(at) => homeFiles.mkdir(`${at}-new`)],
+      rename: [(at) => homeFiles.rename(own, at), (at) => homeFiles.rename(at, own)],
+      rm: [(at) => homeFiles.rm(at, { recursive: true, force: true })],
+      unlink: [(at) => homeFiles.unlink(at)]
+    };
+    expect(Object.keys(calls).toSorted()).toEqual(Object.keys(homeFiles).filter((name) => name !== 'LinkRefused').toSorted());
+
+    const file = outsideFile('table/inner/one');
+    const folder = link(join(OUTSIDE, 'table'), join(SCRATCH, 'table'));
+    fs.writeFileSync(own, 'agent');
+    for (const [name, attempts] of Object.entries(calls)) {
+      for (const attempt of attempts) {
+        const outcome = await Promise.try(() => attempt(join(folder, 'inner', 'one'))).then(() => 'went through', (error: unknown) => error);
+        expect(outcome, name).toBeInstanceOf(homeFiles.LinkRefused);
+      }
+    }
+    expect(fs.readdirSync(dirname(file))).toEqual(['one']);
+    expect(read(file)).toBe(LEFT_ALONE);
+    expect(read(own)).toBe('agent');
+  });
+
   test('nothing in a linked folder is made, replaced or deleted', () => {
     const file = outsideFile('photos/one.jpg');
     const folder = link(dirname(file), join(SCRATCH, 'photos'));
@@ -86,6 +130,30 @@ describe('a link in the home never carries a write out of it', () => {
     const started = startPrompt({ id: 'p-1', prompt: 'hello' }, { home: HOME, adapters: [], env: {}, now: new Date() }, undefined);
     expect(started).toHaveProperty('error');
     expect(fs.readdirSync(dirname(old))).toEqual(['letter.txt']);
+  });
+
+  test.each([
+    ['a link’s target', (inner: string, name: string) => link(`${inner}/../${name}`, join(SCRATCH, 'note.md'))],
+    ['the path itself', (inner: string, name: string) => `${join(SCRATCH, inner)}/../${name}`]
+  ])('a “..” in %s leaves the folder a link led to, as the system reads it', (_where, pathTo) => {
+    const file = outsideFile('deep/mine');
+    fs.mkdirSync(join(dirname(file), 'inner'), { recursive: true });
+    link(join(dirname(file), 'inner'), join(SCRATCH, 'inner'));
+    expect(() => writeFileSync(pathTo('inner', 'mine'), 'agent')).toThrow('leads to');
+    expect(read(file)).toBe(LEFT_ALONE);
+  });
+
+  test('where a path leads is where the system says it does', () => {
+    const real = join(SCRATCH, 'real');
+    fs.mkdirSync(join(real, 'a', 'b'), { recursive: true });
+    fs.writeFileSync(join(real, 'file'), 'before');
+    link('real/a/b', join(SCRATCH, 'short'));
+    link('../../file', join(real, 'a', 'b', 'up'));
+    ['short/up', 'short/../../file', './short/./up'].forEach((path) => {
+      writeFileSync(`${SCRATCH}/${path}`, path);
+      expect(read(join(real, 'file'))).toBe(path);
+    });
+    expect(() => writeFileSync(link('loop', join(SCRATCH, 'loop')), 'agent')).toThrow('too many links');
   });
 
   test('a link can’t reach a hidden part of the home either', () => {
@@ -125,11 +193,67 @@ describe('what still works', () => {
     expect(read(hook)).toBe(LEFT_ALONE);
   });
 
+  test('a folder granted by its place beside the home', () => {
+    const notes = dirname(outsideFile('notes/plan.md'));
+    fs.mkdirSync(dirname(SETTINGS), { recursive: true });
+    fs.writeFileSync(SETTINGS, JSON.stringify({ permissions: { additionalDirectories: [relative(HOME, fs.realpathSync(notes))] } }));
+    writeFileSync(link(join(notes, 'plan.md'), join(SCRATCH, 'plan.md')), 'agent');
+    expect(read(join(notes, 'plan.md'))).toBe('agent');
+  });
+
+  test('links between the home and a brain folder kept elsewhere, and no further', () => {
+    const vault = join(OUTSIDE, 'vault');
+    fs.mkdirSync(join(vault, 'notes'), { recursive: true });
+    process.env.AGENT_KNOWLEDGE = vault;
+    try {
+      writeFileSync(join(link(vault, join(SCRATCH, 'brain')), 'notes', 'a.md'), 'to the vault');
+      expect(read(join(vault, 'notes', 'a.md'))).toBe('to the vault');
+      writeFileSync(join(link(SCRATCH, join(vault, 'home')), 'b.md'), 'back home');
+      expect(read(join(SCRATCH, 'b.md'))).toBe('back home');
+      const file = outsideFile('profile');
+      expect(() => writeFileSync(link(file, join(vault, 'c.md')), 'agent')).toThrow('leads to');
+      expect(read(file)).toBe(LEFT_ALONE);
+    } finally {
+      delete process.env.AGENT_KNOWLEDGE;
+    }
+  });
+
+  test('a grant in the machine’s own settings', () => {
+    const local = join(HOME, '.claude', 'settings.local.json');
+    const notes = dirname(outsideFile('local/plan.md'));
+    grant([]);
+    fs.writeFileSync(local, JSON.stringify({ sandbox: { filesystem: { allowWrite: [notes] } } }));
+    try {
+      writeFileSync(link(join(notes, 'plan.md'), join(SCRATCH, 'plan.md')), 'agent');
+      expect(read(join(notes, 'plan.md'))).toBe('agent');
+    } finally {
+      fs.rmSync(local);
+    }
+  });
+
+  test.each(['.claude-plugin', '.codex-plugin', '.antigravity-plugin'])('a plugin’s folder (%s) is never reached, even inside a granted one', (manifest) => {
+    const source = outsideFile(`work/${manifest.slice(1)}/src/tool.ts`);
+    fs.mkdirSync(join(OUTSIDE, 'work', manifest.slice(1), manifest), { recursive: true });
+    grant([join(OUTSIDE, 'work')]);
+    expect(() => appendFileSync(link(source, join(SCRATCH, 'tool.md')), 'agent')).toThrow("a plugin's");
+    expect(read(source)).toBe(LEFT_ALONE);
+  });
+
+  test('settings that don’t parse are named, not mistaken for a missing grant', () => {
+    fs.mkdirSync(dirname(SETTINGS), { recursive: true });
+    fs.writeFileSync(SETTINGS, '{');
+    expect(() => writeFileSync(link(outsideFile('any'), join(SCRATCH, 'any.md')), 'agent')).toThrow('not valid JSON');
+  });
+
   test('settings kept in a dotfiles repo, and any path outside the home', () => {
     const dotfiles = outsideFile('dotfiles/settings.json');
     writeFileAtomic(link(dotfiles, SETTINGS), '{}');
     expect(read(dotfiles)).toBe('{}');
     expect(fs.lstatSync(SETTINGS).isSymbolicLink()).toBe(true);
+
+    const skill = outsideFile('dotfiles/SKILL.md');
+    expect(() => writeFileAtomic(link(skill, join(HOME, '.claude', 'rules', 'linked.md')), 'agent')).toThrow('leads to');
+    fs.rmSync(join(HOME, '.claude', 'rules'), { recursive: true });
 
     writeFileSync(link(outsideFile('config'), join(OUTSIDE, 'config-link')), 'plugin');
     expect(read(join(OUTSIDE, 'config'))).toBe('plugin');
@@ -138,20 +262,50 @@ describe('what still works', () => {
 
 test('nothing that runs outside the sandbox takes a write or a delete from node:fs', () => {
   const WRITES =
-    /^(?:(?:write|append|copy|truncate|link|symlink|rename|rm|rmdir|unlink|mkdir|mkdtemp|cp)(?:File)?(?:Sync)?|createWriteStream)$/;
-  const FS_IMPORT = /^import (?!type)(\{[^}]*\}|[^{};]+) from '(?:node:)?fs(?:\/promises)?'/gm;
-  const files = ['src', 'skills/init/scripts', 'skills/upgrade/scripts'].flatMap((folder) =>
+    /^(?:(?:write|append|copy|truncate|link|symlink|rename|rm|rmdir|unlink|mkdir|mkdtemp|cp)(?:File)?(?:Sync)?|createWriteStream|promises)$/;
+  // The names a source takes from node:fs that write or delete; the whole module, or a load at run time, counts as both.
+  const taken = (source: string): string[] =>
+    ts.createSourceFile('a.ts', source, ts.ScriptTarget.Latest).statements.flatMap((statement) => {
+      const isTaken = ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement);
+      if (!isTaken || !statement.moduleSpecifier || !ts.isStringLiteral(statement.moduleSpecifier)) {
+        const text = source.slice(statement.pos, statement.end);
+        return /(?:require|import)\(\s*['"`](?:node:)?fs(?:\/promises)?['"`]|\bBun\.write\((?!Bun\.stdout\b)/.test(text) ? ['*'] : [];
+      }
+      if (!/^(?:node:)?fs(?:\/promises)?$/.test(statement.moduleSpecifier.text)) {
+        return [];
+      }
+      if (ts.isExportDeclaration(statement)) {
+        return ['*'];
+      }
+      const clause = statement.importClause;
+      if (clause === undefined || clause.isTypeOnly) {
+        return [];
+      }
+      const bindings = clause.namedBindings;
+      return clause.name || bindings === undefined || ts.isNamespaceImport(bindings)
+        ? ['*']
+        : bindings.elements
+            .filter((element) => !element.isTypeOnly)
+            .map((element) => (element.propertyName ?? element.name).text)
+            .filter((name) => WRITES.test(name));
+    });
+  expect(taken('import {\n  readFileSync,\n  rmSync as remove\n} from "fs"')).toEqual(['rmSync']);
+  expect(taken("import { promises } from 'node:fs';")).toEqual(['promises']);
+  [
+    "import * as fs from 'node:fs';",
+    "const fs = await import('node:fs/promises');",
+    "export { writeFileSync } from 'node:fs';",
+    "await Bun.write(path, 'text');"
+  ].forEach((source) => expect(taken(source), source).toEqual(['*']));
+  expect(taken("import { existsSync, type Stats } from 'node:fs';\nimport type { RmOptions } from 'node:fs';\nBun.write(Bun.stdout, 'text');")).toEqual([]);
+
+  const files = ['src', 'skills/init/scripts', 'skills/upgrade/scripts', 'skills/browser-flows'].flatMap((folder) =>
     [...new Bun.Glob('**/*.ts').scanSync(join(PLUGIN_SOURCE_ROOT, folder))].map((file) => join(PLUGIN_SOURCE_ROOT, folder, file))
   );
   const exempt = ['src/test.ts', 'src/shared/home-files.ts'];
   const offenders = files
     .map((file) => relative(PLUGIN_SOURCE_ROOT, file).replaceAll('\\', '/'))
-    .filter((file) => !file.endsWith('.test.ts') && !exempt.includes(file))
-    .filter((file) =>
-      [...read(join(PLUGIN_SOURCE_ROOT, file)).matchAll(FS_IMPORT)].some(
-        ([, names = '']) => !names.startsWith('{') || names.split(/[{},\s]+/).some((name) => WRITES.test(name))
-      )
-    );
+    .filter((file) => !file.endsWith('.test.ts') && !exempt.includes(file) && taken(read(join(PLUGIN_SOURCE_ROOT, file))).length > 0);
   expect(files.length).toBeGreaterThan(300);
   expect(offenders, `Take writes and deletes from @/shared/home-files in: ${offenders.join(', ')}`).toEqual([]);
 });

@@ -21,7 +21,7 @@ Call `seed_import` with `dryRun: true` and present the plan grouped:
 - **Files to write** — by category (identity / knowledge / projects / skills / skill extensions /
   rules / browser flows / scripts / surfaces). Show each skill extension, each browser flow's `index.ts`
   and each other script under `scripts/` in full: an extension changes how a plugin skill behaves here,
-  and the rest is code the operator will run (`browser_flows` runs a flow outside the sandbox).
+  and the rest is code the operator will run (`browser_home_flow` runs a flow outside the sandbox).
 - **AGENTS.md overlay section** — appended to this home's scaffolded manual (never a
   replacement); re-importing the same bundle is skipped when the section is already there
 - **Conflicts** — existing files that differ from the bundle. For a fresh-after-init home

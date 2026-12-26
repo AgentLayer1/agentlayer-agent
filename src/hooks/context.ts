@@ -25,6 +25,7 @@ import {
 import { followMove, historyStatus, restorePointer } from '@/home/history';
 import type { HostAdapter, SkillCommand } from '@/hosts/contract';
 import { DEFAULT_HOST, HOSTS } from '@/hosts/registry';
+import { LinkRefused, writable } from '@/shared/home-files';
 import { checkHosts, hostIssues, requiredHosts } from '@/upgrade/hosts';
 import type { Notice, NoticeFact, NoticeLevel } from '@/notices/notices';
 import { collectNotices } from '@/notices/notices';
@@ -448,6 +449,20 @@ function healHistoryLink(): boolean {
   }
 }
 
+// Why each folder that a link takes somewhere the plugin may not write is refused.
+const linkedOut = (folders: readonly string[]): string[] => [
+  ...new Set(
+    folders.flatMap((folder) => {
+      try {
+        writable(folder);
+        return [];
+      } catch (error) {
+        return error instanceof LinkRefused ? [error.message] : [];
+      }
+    })
+  )
+];
+
 interface GatheredContext {
   dateStr: string;
   entries: ManifestEntry[];
@@ -578,6 +593,17 @@ async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAUL
       '',
       '**Report this to the operator.** The upgrade re-points the entry from the plugin that is',
       'actually loaded; a by-hand edit of `settings.json` is what the sandbox exists to prevent.'
+    ]);
+  }
+
+  const refused = linkedOut([FOLDERS.KNOWLEDGE, FOLDERS.PROJECTS, FOLDERS.REPORTS, FOLDERS.SESSIONS, FOLDERS.DATA]);
+  if (refused.length > 0) {
+    warn('linked folders', 'nothing is saved there', [
+      '## ⚠️ A folder of this home leads out of it',
+      '',
+      ...refused.map((line) => `- ${line}`),
+      '',
+      '**Report this to the operator.** Until it is settled, nothing the agent learns in this session is saved there.'
     ]);
   }
 

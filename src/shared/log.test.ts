@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
@@ -90,6 +90,32 @@ describe('file logging', () => {
       }
     );
   });
+});
+
+test('a log file that can’t be written is said once on stderr, and never stops the caller', async () => {
+  const outside = mkdtempSync(resolve(tmpdir(), 'log-outside-'));
+  await withHome(
+    (home) => {
+      mkdirSync(resolve(home, RUNTIME_DIR), { recursive: true });
+      writeFileSync(resolve(home, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringify({ plugin: pluginName() })}\n`);
+      symlinkSync(outside, resolve(home, RUNTIME_DIR, 'logs'));
+    },
+    async () => {
+      const { log } = await import(`@/shared/log?unwritable=${Date.now()}`);
+      const stderr = spyOn(process.stderr, 'write').mockReturnValue(true);
+      try {
+        log.info('first');
+        log.info('second');
+        const said = stderr.mock.calls.map(([text]) => String(text));
+        expect(said.filter((text) => text.includes('nothing is kept'))).toHaveLength(1);
+        expect(said.filter((text) => /first|second/.test(text))).toHaveLength(2);
+      } finally {
+        stderr.mockRestore();
+      }
+    }
+  );
+  expect(existsSync(resolve(outside, 'app.log'))).toBe(false);
+  rmSync(outside, { recursive: true, force: true });
 });
 
 describe('redaction', () => {
