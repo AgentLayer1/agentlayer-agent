@@ -21,14 +21,15 @@ const sidebarData = (): unknown => {
   }
 };
 
-// A listed folder opens in Finder. A file in the home opens only in the workstation's own view of it, in the home's
-// workspace: Finder's `open` would launch it, and a script would run.
+// A listed folder is revealed in Finder, never opened: an app bundle is a folder too, and `open` would launch it outside
+// the sandbox. A file in the home opens only in the workstation's own view of it, in the home's workspace: `open` would
+// launch it, and a script would run.
 const openTarget = ({ href, workspace }: Extract<ClickLine, { kind: 'open' }>, station: WorkstationSidebar | undefined): ActionResult => {
   const folder = folderIn(href, sidebarData());
   if (folder && statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
-    return Bun.spawnSync(['/usr/bin/open', folder]).exitCode === 0
-      ? { status: ACTION_STATUS.applied, line: `Opened ${basename(folder)} in Finder.` }
-      : { status: ACTION_STATUS.failed, line: `Finder didn’t open ${basename(folder)}.` };
+    return Bun.spawnSync(['/usr/bin/open', '-R', folder]).exitCode === 0
+      ? { status: ACTION_STATUS.applied, line: `Showed ${basename(folder)} in Finder.` }
+      : { status: ACTION_STATUS.failed, line: `Finder didn’t show ${basename(folder)}.` };
   }
   const file = fileIn(href, FOLDERS.HOME);
   if (!file || !station) {

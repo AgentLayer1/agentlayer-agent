@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,4 +29,20 @@ test('a file is never launched: with no workstation it is refused, with one it g
   expect(opened).toEqual([[realpathSync(plain), 'ws-1']]);
   expect((await runClick({ kind: 'open', href: pathToFileURL(tmpdir()).href }, station(opened))).status, 'a folder outside the home').toBe('failed');
   expect(opened).toHaveLength(1);
+});
+
+test('a listed folder is revealed, never opened: an app bundle is a folder too, and `open` would launch it', async () => {
+  const bundle = join(FOLDERS.HOME, 'projects', 'Notes.app');
+  mkdirSync(bundle, { recursive: true });
+  const href = pathToFileURL(bundle).href;
+  mkdirSync(FOLDERS.SIDEBAR_FEED, { recursive: true });
+  writeFileSync(join(FOLDERS.SIDEBAR_FEED, 'data.json'), JSON.stringify({ projects: [{ folder: href }] }));
+  const succeeded = Bun.spawnSync(['/usr/bin/true']);
+  const spawn = spyOn(Bun, 'spawnSync').mockReturnValue(succeeded);
+  try {
+    expect(await runClick({ kind: 'open', href }, undefined)).toEqual({ status: 'applied', line: 'Showed Notes.app in Finder.' });
+    expect(spawn.mock.calls.map(([command]) => command)).toEqual([['/usr/bin/open', '-R', bundle]]);
+  } finally {
+    spawn.mockRestore();
+  }
 });
