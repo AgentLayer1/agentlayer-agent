@@ -21,7 +21,7 @@ describe('report_write extra frontmatter', () => {
     expect(accepts({ round_2: 1, 'related-ids': [] })).toBe(true);
   });
 
-  test('rejects nested objects and lists of objects, which Obsidian shows as raw JSON', () => {
+  test('rejects nested objects and lists of objects', () => {
     expect(accepts({ repos: [{ name: 'acme', head: 'abc123' }] })).toBe(false);
     expect(accepts({ owner: { name: 'Ada' } })).toBe(false);
   });

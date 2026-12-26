@@ -154,10 +154,6 @@ function Invoke-Guide {
     }
   }
   $programs = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs'
-  $null = Invoke-Step 'Obsidian' 'recommended' { Test-App (Join-Path $programs 'Obsidian' 'Obsidian.exe') } {
-    Write-Para "Obsidian reads the agent's brain: open its folder as a vault to follow the links and see the graph."
-    Write-Link 'https://obsidian.md'
-  }
   $null = Invoke-Step 'Tabby' $(if ($dev) { 'recommended' } else { 'optional' }) { Test-App (Join-Path $programs 'Tabby' 'Tabby.exe') } {
     Write-Para 'A terminal with a tab or split per agent session, with Git Bash as its shell.'
     Write-Link 'https://tabby.sh'

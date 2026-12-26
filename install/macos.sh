@@ -168,14 +168,50 @@ show_gh() {
 
 # --- Apps ---
 
-check_ghostty() { mac_app_check Ghostty; }
+MAC_WORKSTATION=Rex
 
-show_ghostty() {
-  al_para "A fast terminal to run your agents in. Download it from its site."
-  al_link https://ghostty.org
+check_workstation() {
+  local name
+  for name in Rex cmux; do
+    mac_app_check "$name" && AL_DETAIL="$name $AL_DETAIL" && return 0
+  done
+  AL_DETAIL="no Rex or cmux yet"
+  return 1
 }
 
-check_obsidian() { mac_app_check Obsidian; }
+show_workstation() {
+  if [[ $MAC_WORKSTATION == cmux ]]; then
+    al_para "cmux is an open-source terminal with a workspace for each agent and a mark on the one waiting for you. Download it from its site."
+    al_link https://cmux.com
+  else
+    al_para "Rex is a free terminal from the makers of Ghostty. Your agents keep running when you close its window, and each tab says whether its agent is working, waiting for you or done. Download it from its site."
+    al_link https://superlogical.com/rex/download
+  fi
+}
+
+workstation_step() {
+  if ! check_workstation; then
+    al_choose "Where will your agents' sessions run?"$'\n'"Any terminal works. One made for many sessions shows which agent is waiting for you." \
+      "Rex (recommended)"$'\t'"sessions keep running when you close the window" \
+      "cmux"$'\t'"open source, a workspace for each agent" \
+      "The terminal I have"
+    case $AL_CHOICE in
+      2) MAC_WORKSTATION=cmux ;;
+      3)
+        al_done "Workstation" "your own terminal"
+        return 0
+        ;;
+    esac
+  fi
+  al_step "Workstation" recommended check_workstation show_workstation
+}
+
+check_oppi() { mac_app_check Oppi; }
+
+show_oppi() {
+  al_para "Oppi for Mac keeps your agents in the menu bar: what each one needs from you, with its jobs running in the background. Download it from its page and drag it into Applications. Once your agent is set up, add its folder in the app's Settings."
+  al_link https://agentlayer.one/oppi#mac-app
+}
 
 check_vscode() { mac_app_check "Visual Studio Code"; }
 
@@ -209,8 +245,8 @@ main() {
   al_step "gh" "$gh_kind" check_gh show_gh
   al_pack_steps
 
-  al_step "Ghostty" optional check_ghostty show_ghostty
-  al_step "Obsidian" recommended check_obsidian show_obsidian
+  workstation_step
+  al_step "Oppi for Mac" recommended check_oppi show_oppi
   [[ $AL_PATH_CHOICE == dev ]] && al_step "VS Code" recommended check_vscode show_vscode
   { mac_app CotEditor || mac_app MarkEdit; } && al_step "Default apps" recommended check_defaults show_defaults
 

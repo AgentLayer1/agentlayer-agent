@@ -294,15 +294,14 @@ export const parseTaskFile = (filePath: string): TaskFile | null => {
 
 // ── Serialization ─────────────────────────────────────────────────────
 
-// An empty scalar stays bare (`due:`), the way Obsidian's Properties panel writes an empty field.
+// An empty scalar stays bare (`due:`), the way editors write an empty field.
 export const serializeValue = (val: string | string[] | number): string => {
   if (Array.isArray(val)) return `[${val.map(yamlScalar).join(', ')}]`;
   if (typeof val === 'number') return String(val);
   return val === '' ? '' : yamlScalar(val);
 };
 
-/** Emit a "key: value" line. Empty values get "key:" (no trailing space) to match
- *  how Obsidian's Properties panel writes empty fields. */
+/** Emit a "key: value" line. Empty values get "key:" (no trailing space). */
 const emitField = (key: string, val: string | string[] | number): string => {
   const serialized = serializeValue(val);
   return serialized === '' ? `${key}:` : `${key}: ${serialized}`;

@@ -17,7 +17,7 @@ The 2-letter task prefix is **not an input** — it's derived from the slug (see
 ## Why this design
 - `<HOME>/projects/<slug>/` is the single source of truth. The `## Projects` table in `knowledge/index.md` is kept by hand, so step 4 adds the row.
 - The 2-letter prefix is **derived from the filesystem**, not registered anywhere. `getProjectPrefix()` in `src/tasks/scan.ts` prefers the most-used prefix among existing task filenames, and falls back to deriving from the slug for an empty project. The old hardcoded `TASKS.PREFIX_MAP` in `config.ts` is gone. Nothing to edit — the prefix exists the moment the folder does.
-- Tasks folder exists from day one so `mcp__plugin_agentlayer_agent__task_scan` and the Obsidian dashboard don't special-case empty projects, and so prefix derivation has a directory to look at.
+- Tasks folder exists from day one so `mcp__plugin_agentlayer_agent__task_scan` and the dashboard don't special-case empty projects, and so prefix derivation has a directory to look at.
 
 ## Protocol
 

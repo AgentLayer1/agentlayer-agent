@@ -64,7 +64,7 @@ const left = [
   join('.state', 'cache', 'lint.md'),
   join('.state', 'logs', 'app.md'),
   join('.claude', 'rules', 'xcode.md'),
-  join('projects', '.obsidian', 'notes.md'),
+  join('projects', '.hidden', 'notes.md'),
   join('projects', 'TASKS.md'),
   join('projects', 'acme-app', 'node_modules', 'pkg', 'README.md'),
   join('projects', 'acme-app', 'data.json'),

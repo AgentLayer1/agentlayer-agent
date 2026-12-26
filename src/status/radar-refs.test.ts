@@ -77,8 +77,8 @@ describe('extractSessionRefs', () => {
 
 describe('openerAnchor', () => {
   test('builds an anchor through the opener template, escaping href & label', () => {
-    expect(openerAnchor('ab-001', '/a b/c.md', 'obsidian://open?path={path}&paneType=tab')).toBe(
-      '<a href="obsidian://open?path=%2Fa%20b%2Fc.md&amp;paneType=tab">ab-001</a>'
+    expect(openerAnchor('ab-001', '/a b/c.md', 'markedit://open?path={path}&view=tab')).toBe(
+      '<a href="markedit://open?path=%2Fa%20b%2Fc.md&amp;view=tab">ab-001</a>'
     );
     expect(openerAnchor('plan <v2>', '/x.md', 'x://{path}')).toContain('>plan &lt;v2&gt;</a>');
   });
@@ -89,7 +89,7 @@ describe('openerAnchor', () => {
 });
 
 describe('composeMetaRows', () => {
-  const url = 'obsidian://open?path={path}&paneType=tab';
+  const url = 'markedit://open?path={path}&view=tab';
   const planTitles = new Map<string, string>([['reports/plans/foo-bar.md', 'My Plan Title']]);
 
   test('emits one row per task and per plan as HTML divs', () => {
@@ -100,10 +100,10 @@ describe('composeMetaRows', () => {
       url,
       '/home'
     );
-    expect(rows).toContain('<div class="rmeta-row"><span class="rmeta-tag">🔗</span> <a href="obsidian://open?path=');
+    expect(rows).toContain('<div class="rmeta-row"><span class="rmeta-tag">🔗</span> <a href="markedit://open?path=');
     expect(rows).toContain('>ab-001</a> First example task');
     expect(rows).toContain('>cd-002</a> Second example task');
-    expect(rows).toContain('<span class="rmeta-tag">📋</span> <a href="obsidian://open?path=');
+    expect(rows).toContain('<span class="rmeta-tag">📋</span> <a href="markedit://open?path=');
     expect(rows).toContain('>My Plan Title</a>');
     expect(rows).toContain(encodeURIComponent('/home/reports/plans/foo-bar.md'));
     // One row per item: 2 tasks + 1 plan = 3 rows, none comma/·-joined.

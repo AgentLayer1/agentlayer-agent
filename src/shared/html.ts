@@ -18,10 +18,10 @@ const ENTITIES: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&quot;': '
 export const unescapeHtml = (text: string): string =>
   text.replace(/&(lt|gt|quot|#39|amp);/g, (entity) => ENTITIES[entity] ?? entity);
 
-/** Link attributes for a file: the opener app's `{path}` template when one is set (for an HTML page, only Obsidian's),
- *  else the `file://` link itself in a new tab. */
+/** Link attributes for a file: the opener app's `{path}` template when one is set, else, and for
+ *  every HTML page, the `file://` link itself in a new tab. */
 export const openerAttrs = (markdownUrl: string, absPath: string): string =>
-  markdownUrl && (markdownUrl.startsWith('obsidian://') || extname(absPath) !== '.html')
+  markdownUrl && extname(absPath) !== '.html'
     ? `href="${escapeHtml(markdownUrl.replace('{path}', encodeURIComponent(absPath)))}"`
     : `href="${escapeHtml(pathToFileURL(absPath).href)}" target="_blank"`;
 

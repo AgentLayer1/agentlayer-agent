@@ -52,7 +52,6 @@ describe('attention_write', () => {
     expect(second.snapshot?.fetchedAt).toBe(first.snapshot?.fetchedAt);
     const dashboard = readFileSync(FILES.DASHBOARD, 'utf-8');
     expect(dashboard).toContain(`href="${pathToFileURL(page).href}" target="_blank">Attention</a>`);
-    expect(dashboard).not.toContain('data-href="projects/ops/attention.html"');
 
     const home = await call({});
     expect(home.path).toBe(FILES.DASHBOARD);

@@ -297,7 +297,7 @@ const dateField = (data: Record<string, unknown>, field: string): string | null 
 
 /**
  * Parses one entity profile: flat facts in the frontmatter, obligations in the fenced yaml block
- * under `## Obligations` (a list of objects in frontmatter shows as raw JSON in Obsidian). Throws
+ * under `## Obligations`, since frontmatter stays flat. Throws
  * with the file and obligation named, so a typo stops the run instead of dropping a deadline.
  */
 export const parseEntity = (slug: string, raw: string): Entity => {

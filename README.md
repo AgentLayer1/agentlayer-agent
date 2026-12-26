@@ -35,7 +35,7 @@ Your agent wakes up as Oppi 🐙. An octopus keeps many arms busy at once with o
 </picture>
 </div>
 
-On a Mac, the optional [Oppi menu bar app](https://agentlayer.one/docs/workstation/mac-app) keeps your agents one click away: each agent's inbox, jobs, tasks, projects, goals and reports in one panel, with its heartbeat running in the background. Press Start on something and the session opens in the terminal you picked. It's a companion, so everything works without it: the same page opens from disk in any browser.
+On a Mac, the optional [Oppi menu bar app](https://agentlayer.one/docs/workstation/mac-app) keeps your agents one click away: each agent's inbox, jobs, tasks, projects, goals and reports in one panel, with its heartbeat running in the background. Press Start on something and the session opens in the terminal you picked: we recommend [Rex](https://superlogical.com/rex), and [cmux](https://cmux.com) works too. [Download the app](https://agentlayer.one/oppi#mac-app). It's a companion, so everything works without it: the same page opens from disk in any browser.
 
 ## Install
 

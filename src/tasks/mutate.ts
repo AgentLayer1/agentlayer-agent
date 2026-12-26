@@ -232,7 +232,7 @@ export const appendThread = (id: string, author: string, message: string, type: 
   if (!task) throw new Error(`Task not found: ${id}`);
 
   // Auto-link bare task IDs in the message body so cross-task references render
-  // as clickable wikilinks in Obsidian. The CLI keeps bare IDs as canonical
+  // as wikilinks. The CLI keeps bare IDs as canonical
   // input; rewriting happens at write-time only.
   const linkedMessage = rewriteLinks(message, buildTaskMap());
   appendThreadToDisk(task.filePath, type, author, linkedMessage);
@@ -356,7 +356,7 @@ export const applyResolution = (
       tasks: result.manualClosed,
       stage: 'manualClosed',
       update: () => ({ closed: todayDate() }),
-      message: () => 'Auto: Closed date set. Status was changed manually in Obsidian.'
+      message: () => 'Auto: Closed date set. Status was changed by hand in the file.'
     });
 
     const clearedBlockerIds = applyBucket({

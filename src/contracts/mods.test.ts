@@ -75,7 +75,7 @@ describe('mods', () => {
       'projects/acme/tasks/archive/ac-000.md',
       'projects/acme/data.json',
       'projects/acme/node_modules/pkg/README.md',
-      'projects/.obsidian/x.md',
+      'projects/.hidden/x.md',
       'reports/index.md',
       'reports/pinned.md',
       'reports/plans/spec.md',

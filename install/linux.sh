@@ -68,12 +68,6 @@ show_gh() {
 
 # --- Apps ---
 
-check_obsidian() {
-  command -v obsidian >/dev/null 2>&1 && AL_DETAIL=installed && return 0
-  AL_DETAIL="not found"
-  return 1
-}
-
 check_vscode() { al_tool_check code; }
 
 # --- The browser's system libraries ---
@@ -133,7 +127,6 @@ main() {
   al_step "uv" "$(al_has_pack media && printf required || printf recommended)" check_uv show_uv
   al_step "gh" "$gh_kind" check_gh show_gh
   al_pack_steps
-  al_step "Obsidian" recommended check_obsidian show_obsidian
   [[ $AL_PATH_CHOICE == dev ]] && al_step "VS Code" recommended check_vscode show_vscode
 
   [[ $AL_GOAL == prereqs ]] && al_prereqs_finish

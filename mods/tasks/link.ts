@@ -1,5 +1,5 @@
 // Ported from src/tasks/link.ts `rewriteLinks` (a mod can't import Node code): the same
-// protected spans, but it writes markdown links for a terminal instead of wikilinks for Obsidian.
+// protected spans, but it writes markdown links for a terminal instead of the brain's wikilinks.
 
 // The id shape mirrors TASK_REF in src/tasks/prefix.ts; src/contracts/mods.test.ts holds them together.
 export const MAY_HOLD_ID = /[a-z]{2}\d*-\d/;

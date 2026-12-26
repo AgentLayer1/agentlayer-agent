@@ -127,7 +127,6 @@ and the attention pages follow.
   tab and its first sidebar row steps back here.
 - Other file links open the file itself in a new tab by default (a note shows as raw text in a browser).
   To route them through an app, set the `MARKDOWN_URL` env var in `.claude/settings.local.json`
-  (`{path}` placeholder): `markedit://open?path={path}`, or
-  `obsidian://open?path={path}&paneType=tab` (a new Obsidian tab, the dashboard stays put).
+  (`{path}` placeholder): `markedit://open?path={path}`. HTML pages always open in the browser.
 - Every `/agentlayer:sync` also refreshes the dashboard; `bun "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" dashboard`
   does the same from a terminal.

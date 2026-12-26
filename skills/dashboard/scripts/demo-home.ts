@@ -1197,7 +1197,7 @@ const rewrites = [...new Set([FAKE_HOME, realpathSync(FAKE_HOME)])]
   .flatMap((path) => pathForms(path, PUBLIC_HOME))
   .concat(pathForms(REPO, PUBLIC_PLUGIN));
 const DEMO_ALERT =
-  "<script>document.addEventListener('click',function(ev){var a=ev.target&&ev.target.closest?ev.target.closest('a'):null;if(!a)return;var h=a.getAttribute('href')||'';if(h.indexOf('file:')===0||h.indexOf('obsidian:')===0){ev.preventDefault();alert('This is a demo dashboard for a fictitious company (Acme).\\n\\nIn a real deployment this link opens the underlying markdown file in your editor or Obsidian: every task, briefing, and brain article is a plain file on your own infrastructure.');}},true);</script>";
+  "<script>document.addEventListener('click',function(ev){var a=ev.target&&ev.target.closest?ev.target.closest('a'):null;if(!a)return;var h=a.getAttribute('href')||'';if(h.indexOf('file:')===0){ev.preventDefault();alert('This is a demo dashboard for a fictitious company (Acme).\\n\\nIn a real deployment this link opens the underlying markdown file in your editor: every task, briefing, and brain article is a plain file on your own infrastructure.');}},true);</script>";
 const html = rewrites
   .reduce((text, [from, to]) => text.replaceAll(from, to), readFileSync(join(HOME_DIR, 'dashboard.html'), 'utf-8'))
   .replace(/data-stale-hours="\d+"/, 'data-stale-hours="876000"')

@@ -56,13 +56,13 @@ export const resolveTasks = (tasks: TaskFile[], archived: TaskFile[] = []): Scan
   for (const task of tasks) {
     const fm = task.frontmatter;
 
-    // Pending ID assignment (Obsidian-created with id: auto)
+    // Pending ID assignment (a file made by hand with id: auto)
     if (fm.id === 'auto' || fm.id === '') {
       result.pendingIds.push(task);
       continue;
     }
 
-    // Manual close: done/cancelled in Obsidian without closed date set
+    // Manual close: done/cancelled in the file without closed date set
     if ((fm.status === 'done' || fm.status === 'cancelled') && !fm.closed) {
       result.manualClosed.push(task);
     }

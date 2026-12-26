@@ -7,11 +7,11 @@ updated: {{INIT_DATE}}
 
 # Markdown-Native Task Management
 
-A file-per-task architecture using YAML frontmatter and markdown bodies as a queryable task database, with Obsidian (or any markdown editor) as the UI layer, git as the audit trail, and a TypeScript module as the enforcement layer. This is the pattern your agent uses for every task across every project.
+A file-per-task architecture using YAML frontmatter and markdown bodies as a queryable task database, with the agent's dashboard and any markdown editor as the UI layer, git as the audit trail, and a TypeScript module as the enforcement layer. This is the pattern your agent uses for every task across every project.
 
 ## Core Pattern
 
-Each task is an individual markdown file: machine-readable frontmatter (status, priority, assignee, dependencies) + human-readable body (description, checklist, conversation thread). Files live inside project folders (`projects/<name>/tasks/<id>-<slug>.md`), browsable in Obsidian and queryable by code.
+Each task is an individual markdown file: machine-readable frontmatter (status, priority, assignee, dependencies) + human-readable body (description, checklist, conversation thread). Files live inside project folders (`projects/<name>/tasks/<id>-<slug>.md`), browsable in any editor and queryable by code.
 
 ```
 projects/
@@ -58,13 +58,13 @@ After every write, the module re-reads the file and asserts each requested field
 
 ### Append-only threads with callout types
 
-Task conversations use Obsidian callouts (`[!quote]`, `[!info]`, `[!warning]`) as a structured, append-only log. Three rules:
+Task conversations use callouts (`[!quote]`, `[!info]`, `[!warning]`) as a structured, append-only log. Three rules:
 
 1. **Never edit or delete previous entries** — the thread is a historical record.
 2. **Callout type signals source:** `[!quote]` = human, `[!info]` = agent, `[!warning]` = automated system action.
 3. **Parseable by regex** — no custom parser needed.
 
-This renders natively in Obsidian as color-coded collapsible boxes. No plugins required.
+It stays readable as plain text, in any editor.
 
 ### Auto-increment IDs over timestamps
 
@@ -105,20 +105,15 @@ Invalid transitions are enforced by the module — you can't go from `blocked` t
 
 **Auto-transitions are invariants, not procedures.** A subtle hazard: writing auto-block logic against the "typical" path (open → active → blocked) misses tasks where the blocking condition is already true at creation. The rule "unresolved deps → blocked" is a state invariant checked against every non-terminal status, not a procedural step attached to one transition.
 
-## Obsidian as UI
+## Where you see them
 
-Open the home directory as an Obsidian vault — no agent internals visible. Task rendering uses only core features:
-
-- **Properties panel:** visual YAML frontmatter editor with date pickers and tag chips.
-- **Checkbox toggling:** click to check/uncheck in the Checklist section.
-- **Callout rendering:** thread entries display as styled, colored boxes.
-- **Bases** (core plugin): interactive dashboard with inline editing, filtering, grouping.
-
-No community plugins required.
+- **The sidebar page**, in Oppi for Mac or a browser: what matters now across every project, with what is overdue first.
+- **The dashboard:** every task by project, searchable, each a click from its file.
+- **Any markdown editor:** the file itself, to change a date or tick a box.
 
 ## Human Edit Safety
 
-The agent never overwrites human edits to Description or Checklist sections. It only *appends* to Thread, never edits existing entries. When a user modifies frontmatter or checks items in Obsidian, the task module respects the change on next scan. Two writers, non-overlapping domains.
+The agent never overwrites human edits to Description or Checklist sections. It only *appends* to Thread, never edits existing entries. When a user modifies frontmatter or checks items in an editor, the task module respects the change on next scan. Two writers, non-overlapping domains.
 
 ## See Also
 

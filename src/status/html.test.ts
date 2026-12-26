@@ -30,7 +30,7 @@ const emptyAttention = buildAttentionView({
   operator: 'Alex',
   today: '2026-06-15',
   generatedAt: '09:00',
-  markdownUrl: 'obsidian://open?path={path}',
+  markdownUrl: 'markedit://open?path={path}',
   projectHues: {},
   timeZone: 'UTC'
 });
@@ -84,7 +84,7 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
     releasesBehind: 0,
     history: { state: 'off', gitDir: null, lastCommit: null }
   },
-  markdownUrl: 'obsidian://open?path={path}',
+  markdownUrl: 'markedit://open?path={path}',
   projectHues: {},
   surfaces: [],
   pinned: [],
@@ -442,7 +442,7 @@ describe('renderDashboardHtml', () => {
               timeAgo: '10m ago',
               summary: 'The anchor session for the radar feature.',
               resume: 'claude --resume 46417511-9cd9-4170-83a6-fa05f62e7e72',
-              meta: '<div class="rmeta-row"><span class="rmeta-tag">🔗</span> <a href="obsidian://x">lo-001</a> A task</div>'
+              meta: '<div class="rmeta-row"><span class="rmeta-tag">🔗</span> <a href="markedit://x">lo-001</a> A task</div>'
             }
           ]
         }
@@ -501,7 +501,7 @@ describe('renderDashboardHtml', () => {
       operator: 'Alex',
       today: '2026-06-15',
       generatedAt: '09:00',
-      markdownUrl: 'obsidian://open?path={path}',
+      markdownUrl: 'markedit://open?path={path}',
       projectHues: {},
       timeZone: 'UTC'
     });
@@ -634,7 +634,7 @@ describe('renderDashboardHtml', () => {
     expect(html).toContain('Projects cross-pollinate into deeper skills');
     expect(html).toContain('One approval is not blanket commit license.');
     expect(html).toContain('ab-014 supplier contract awaiting legal review.');
-    expect(html).toContain(`obsidian://open?path=${encodeURIComponent('/tmp/home/knowledge/memory/2026-06-10.md')}`);
+    expect(html).toContain(`markedit://open?path=${encodeURIComponent('/tmp/home/knowledge/memory/2026-06-10.md')}`);
   });
 
   test('brain context tab renders path-scoped rules with glob and level chips', () => {
@@ -643,7 +643,7 @@ describe('renderDashboardHtml', () => {
     expect(html).toContain('<code>**/*.tsx</code>');
     // rule level chip + the clickable project-relative link
     expect(html).toContain('chip lvl');
-    expect(html).toContain(`obsidian://open?path=${encodeURIComponent('/tmp/home/.claude/rules/typescript.md')}`);
+    expect(html).toContain(`markedit://open?path=${encodeURIComponent('/tmp/home/.claude/rules/typescript.md')}`);
   });
 
   test('system page lists secret keys by name with a presence status, never values', () => {
@@ -663,7 +663,7 @@ describe('renderDashboardHtml', () => {
     expect(html).toContain('Software engineer and founder with 20+ years of experience.');
     expect(html).toContain('Full name: Alex Chen');
     expect(html).toContain('bio, identity, family');
-    expect(html).toContain(`obsidian://open?path=${encodeURIComponent('/tmp/home/knowledge/user/profile.md')}`);
+    expect(html).toContain(`markedit://open?path=${encodeURIComponent('/tmp/home/knowledge/user/profile.md')}`);
   });
 
   test('operator card stacks home and current timezone when traveling, plain when not', () => {
@@ -785,16 +785,16 @@ describe('renderDashboardHtml', () => {
     expect(html).toContain('The agent home directory');
   });
 
-  test('markdown files open through Obsidian URIs', () => {
+  test('markdown files open through the opener app', () => {
     const html = renderDashboardHtml(makeSnapshot());
     expect(html).toContain(
-      `obsidian://open?path=${encodeURIComponent('/tmp/home/projects/life-os/tasks/lo-001-a-perfectly-normal-task.md')}`
+      `markedit://open?path=${encodeURIComponent('/tmp/home/projects/life-os/tasks/lo-001-a-perfectly-normal-task.md')}`
     );
     expect(html).toContain(
-      `obsidian://open?path=${encodeURIComponent('/tmp/home/reports/briefings/2026-06-11-0904-morning.md')}`
+      `markedit://open?path=${encodeURIComponent('/tmp/home/reports/briefings/2026-06-11-0904-morning.md')}`
     );
     expect(html).toContain(
-      `obsidian://open?path=${encodeURIComponent('/tmp/home/knowledge/concepts/flywheel-model.md')}`
+      `markedit://open?path=${encodeURIComponent('/tmp/home/knowledge/concepts/flywheel-model.md')}`
     );
   });
 
@@ -817,7 +817,7 @@ describe('renderDashboardHtml', () => {
       })
     );
     expect(html).toContain(
-      `<a href="obsidian://open?path=${encodeURIComponent('/tmp/home/projects/life-os/roadmap.html')}">Roadmap</a>`
+      `<a href="file:///tmp/home/projects/life-os/roadmap.html" target="_blank">Roadmap</a>`
     );
     expect(html).toMatch(
       /<summary>[\s\S]*?<span class="proj-link">🗺️ <a [^>]+>Roadmap<\/a><\/span>[\s\S]*?<\/summary>/
@@ -835,7 +835,7 @@ describe('renderDashboardHtml', () => {
       })
     );
     expect(html).toContain(
-      `<a href="obsidian://open?path=${encodeURIComponent('/tmp/home/projects/life-os/attention.html')}">Attention</a>`
+      `<a href="file:///tmp/home/projects/life-os/attention.html" target="_blank">Attention</a>`
     );
   });
 
@@ -847,7 +847,7 @@ describe('renderDashboardHtml', () => {
     );
     expect(html).toMatch(/<summary>[\s\S]*?📌 1<\/span>[\s\S]*?<\/summary>/);
     expect(html).toContain(
-      `<div class="proj-tasks"><h3 class="group">📌 Pinned · 1</h3><div class="row" data-row data-cat="pinned"><span style="flex:none">📐</span><span class="grow"><a href="obsidian://open?path=${encodeURIComponent('/tmp/home/reports/plans/migration.md')}">Migration plan</a></span></div><h3 class="group">▶ Active`
+      `<div class="proj-tasks"><h3 class="group">📌 Pinned · 1</h3><div class="row" data-row data-cat="pinned"><span style="flex:none">📐</span><span class="grow"><a href="markedit://open?path=${encodeURIComponent('/tmp/home/reports/plans/migration.md')}">Migration plan</a></span></div><h3 class="group">▶ Active`
     );
   });
 
@@ -1169,7 +1169,7 @@ describe('renderDashboardHtml', () => {
     const runs = page.slice(page.indexOf('data-subpanel="runs"'));
     expect(runs).toContain('<span class="tid nowrap">pr-replies</span><span class="chip status findings">waiting</span>');
     expect(runs, "a run's report is a link").toContain(
-      `<a href="${escapeHtml(`obsidian://open?path=${encodeURIComponent('/home/ada/reports/responsibilities/pr-replies.md')}`)}">report</a>`
+      `<a href="${escapeHtml(`markedit://open?path=${encodeURIComponent('/home/ada/reports/responsibilities/pr-replies.md')}`)}">report</a>`
     );
     expect(page, 'it says once how to act, in /heartbeat').toContain('In a Claude Code tab here, /heartbeat starts the heartbeat, /heartbeat list shows every job');
     const empty = heartbeatsOf(renderDashboardHtml(makeSnapshot()));
@@ -1230,8 +1230,6 @@ describe('renderDashboardHtml', () => {
     const runs = rendererFor('markedit://open?path={path}').parts(heartbeatView({ recent }), Date.parse('2026-12-11T12:00:00Z'), {}).runs;
     expect(runs).toContain('href="file:///home/ada/reports/responsibilities/a%20%231.html" target="_blank"');
     expect(runs).toContain(`href="markedit://open?path=${encodeURIComponent('/home/ada/reports/responsibilities/b.md')}"`);
-    const obsidian = rendererFor('obsidian://open?path={path}').parts(heartbeatView({ recent }), Date.parse('2026-12-11T12:00:00Z'), {}).runs;
-    expect(obsidian).toContain(`href="obsidian://open?path=${encodeURIComponent('/home/ada/reports/responsibilities/a #1.html')}"`);
     const constructor = { name: 'constructor', title: 'Built-in name', group: 'active', dot: '●', line: 'quiet' } as const;
     const jobs = rendererFor('').parts(heartbeatView({ jobs: { 'needs-you': [], on: [constructor], off: [] } }), Date.parse('2026-12-11T12:00:00Z'), {}).jobs;
     expect(jobs).toContain('<div class="resp-title">Built-in name</div>');
@@ -1326,7 +1324,7 @@ describe('escapeHtml', () => {
 });
 
 describe('surfaces', () => {
-  test('project surfaces render as location.assign rows under a Surfaces group, a section of the app with no ↗', () => {
+  test('project surfaces open in this tab under a Surfaces group, a section of the app with no ↗', () => {
     const html = renderDashboardHtml(
       makeSnapshot({
         surfaces: [
@@ -1335,8 +1333,8 @@ describe('surfaces', () => {
       })
     );
     expect(html).toContain('<div class="nav-group">Surfaces</div>');
-    expect(html).toContain('<div class="nav-item" data-href="projects/financial-pack/dashboard.html">');
-    expect(html).toContain('Financial Pack</div>');
+    expect(html).toContain('<a class="nav-item" href="projects/financial-pack/dashboard.html">');
+    expect(html).toContain('Financial Pack</a>');
     expect(html).not.toContain('Financial Pack<span class="out">↗</span>');
   });
 
@@ -1345,12 +1343,12 @@ describe('surfaces', () => {
       makeSnapshot({ surfaces: [{ title: 'Roadmap', href: '/home/ada/roadmap.html', icon: '🗺️', appTab: true }] })
     );
     expect(html).toContain(
-      `<a class="nav-item" href="obsidian://open?path=${encodeURIComponent('/home/ada/roadmap.html')}">`
+      '<a class="nav-item" href="file:///home/ada/roadmap.html" target="_blank">'
     );
     expect(html).toContain('Roadmap<span class="out">↗</span>');
   });
 
-  test('outside Obsidian, HTML pages open as files in a new tab, a project page in this one, and notes keep the opener app', () => {
+  test('HTML pages open as files in a new tab, a project page in this one, and notes keep the opener app', () => {
     const html = renderDashboardHtml(
       makeSnapshot({
         markdownUrl: 'markedit://open?path={path}',
@@ -1370,7 +1368,6 @@ describe('surfaces', () => {
     expect(html).toContain(
       `<a class="nav-item" href="markedit://open?path=${encodeURIComponent('/tmp/home/reports/plans/playbook.md')}">`
     );
-    expect(html).not.toContain('data-href="');
   });
 
   test('with no opener app, every file link opens the file itself in a new tab, and a project page in this one', () => {
@@ -1395,10 +1392,9 @@ describe('surfaces', () => {
     expect(html).toContain('<a href="file:///tmp/home/projects/life-os/roadmap.html" target="_blank">Roadmap</a>');
     expect(html).toContain('href="file:///tmp/home/knowledge/memory/2026-06-10.md" target="_blank"');
     expect(html).not.toContain('://open?path=');
-    expect(html).not.toContain('data-href="');
   });
 
-  test('outside Obsidian, a project card opens its own roadmap as a page in a new tab', () => {
+  test('a project card opens its own roadmap as a page in a new tab', () => {
     const base = makeSnapshot();
     const html = renderDashboardHtml(
       makeSnapshot({
@@ -1412,7 +1408,7 @@ describe('surfaces', () => {
     expect(html).toContain('<a href="file:///tmp/home/projects/life-os/roadmap.html" target="_blank">Roadmap</a>');
   });
 
-  test("outside Obsidian, a project card opens its dashboard in this tab, so the page's wordmark steps back", () => {
+  test("a project card opens its dashboard in this tab, so the page's wordmark steps back", () => {
     const base = makeSnapshot();
     const html = renderDashboardHtml(
       makeSnapshot({
@@ -1424,20 +1420,6 @@ describe('surfaces', () => {
       })
     );
     expect(html).toContain('📊 <a href="projects/life-os/dashboard.html">Dashboard</a>');
-  });
-
-  test('in Obsidian, a project card opens its dashboard in this frame, as its sidebar link does', () => {
-    const base = makeSnapshot();
-    const html = renderDashboardHtml(
-      makeSnapshot({
-        markdownUrl: 'obsidian://open?path={path}&paneType=tab',
-        tasks: {
-          ...base.tasks,
-          byProject: [{ ...base.tasks.byProject[0], dashboard: 'projects/life-os/dashboard.html' }]
-        }
-      })
-    );
-    expect(html).toContain('📊 <span data-href="projects/life-os/dashboard.html">Dashboard</span>');
   });
 
   test('no discovered surfaces renders no Surfaces group', () => {
@@ -1455,7 +1437,7 @@ describe('surfaces', () => {
     expect(html.indexOf('<div class="nav-group">Pinned</div>')).toBeGreaterThan(
       html.indexOf('<div class="nav-group">Surfaces</div>')
     );
-    expect(html).toContain(`href="obsidian://open?path=${encodeURIComponent('/home/ada/reports/security/plan.html')}"`);
+    expect(html).toContain('href="file:///home/ada/reports/security/plan.html" target="_blank"');
   });
 
   test("the Brain page's SessionStart list leads with the date and shows each entry's note", () => {
@@ -1506,6 +1488,6 @@ describe('surfaces', () => {
       makeSnapshot({ surfaces: [{ title: '<b>x</b>', href: 'a"b.html', icon: '📊', appTab: false }] })
     );
     expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
-    expect(html).toContain('data-href="a&quot;b.html"');
+    expect(html).toContain('href="a&quot;b.html"');
   });
 });

@@ -161,7 +161,7 @@ Show `📄 Saved to <path>` with the absolute `path` it returns. Single-channel 
 
 ## Output format
 
-Channel names go in backticks with **no leading `#`**: Obsidian reads `#name` as a tag. With one workspace signed in, leave out its heading.
+Channel names go in backticks with **no leading `#`**: markdown readers take `#name` for a tag. With one workspace signed in, leave out its heading.
 
 ```
 <agent emoji> Slack — <window>

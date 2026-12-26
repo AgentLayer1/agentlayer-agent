@@ -9,6 +9,7 @@ import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { secretsReadBlocked } from '@/shared/sandbox-probe';
 import { HOST_FLOORS } from '@/upgrade/hosts';
 import {
+  app,
   LINUX_GUIDE,
   ROOT,
   agentHome,
@@ -248,6 +249,18 @@ describe('tools', () => {
     const run = await guide(made, ['--check']);
     expect(run.code).toBe(0);
     expect(run.out).toContain('○ MarkEdit');
+  });
+
+  test.concurrent('without Rex or cmux it asks which, Rex first, and either one passes', async () => {
+    const { made } = setUpMac();
+    rmSync(join(made.apps, 'Rex.app'), { recursive: true });
+    expect((await guide(made, ['--list'])).out).toContain('https://superlogical.com/rex/download');
+    const asked = await guide(made, [], '12s');
+    expect(asked.out).toContain('Rex (recommended)');
+    expect(asked.out).toContain('https://cmux.com');
+    expect((await guide(made, [], '13')).out).toContain('✓ Workstation · your own terminal');
+    app(made, 'cmux', '2.0');
+    expect((await guide(made, ['--check'])).out).toContain('✓ Workstation · cmux 2.0');
   });
 
   test.concurrent('editors that are not yet the default for their files are listed with Finder’s Change All', async () => {
@@ -998,7 +1011,7 @@ describe('preparing a Mac', () => {
     const run = await guide(preparedMac(), ['--prereqs', '--marketplace']);
     expect(run.code).toBe(0);
     expect(run.out).not.toContain('What would you like to do?');
-    expect(run.out).toContain('✓ Obsidian');
+    expect(run.out).toContain('✓ Oppi for Mac');
     expect(run.out).toContain('Your Mac is ready for an agent.');
     expect(run.out).not.toContain('What should your agent be called?');
     expect(run.out).not.toContain('Plugin for');
@@ -1032,7 +1045,6 @@ describe('preparing a Mac', () => {
   test.concurrent('on Linux too', async () => {
     const made = preparedMac();
     stub(made, 'uname', '[ "$1" = -sr ] && echo "Linux 6.8.0" || echo Linux');
-    stub(made, 'obsidian', 'exit 0');
     const run = await guide(made, ['--prereqs', '--marketplace'], '', {}, LINUX_GUIDE);
     expect(run.code).toBe(0);
     expect(run.out).toContain('Your machine is ready for an agent.');
@@ -1061,7 +1073,6 @@ const setUpLinux = () => {
   everything(made);
   stub(made, 'uname', '[ "$1" = -sr ] && echo "Linux 6.8.0" || echo Linux');
   stub(made, 'apt-get', 'exit 0');
-  stub(made, 'obsidian', 'exit 0');
   const cache = pluginFolder(made, 'cache', { packages: true });
   const oppi = agentHome(made, 'Oppi');
   plugins(made, [{ home: oppi, root: cache }]);

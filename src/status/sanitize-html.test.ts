@@ -13,10 +13,10 @@ describe('sanitizeHtml', () => {
     expect(out).toContain('href="https://example.com"');
   });
 
-  test('drops an obsidian:// href by default', async () => {
-    const out = await sanitizeHtml('<a href="obsidian://open?path=%2Fx.md">task</a>');
+  test('drops an app link by default', async () => {
+    const out = await sanitizeHtml('<a href="markedit://open?path=%2Fx.md">task</a>');
     expect(out).toContain('task');
-    expect(out).not.toContain('obsidian://');
+    expect(out).not.toContain('markedit://');
   });
 
   test('drops a javascript: href', async () => {

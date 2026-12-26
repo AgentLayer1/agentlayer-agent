@@ -1,6 +1,6 @@
 # PR report
 
-Every [pr review](../playbooks/pr-review.md) and [pr replies](../playbooks/pr-replies.md) run ends in one page the operator reads and pastes from: the change explained, every comment or reply as a card with a **Copy** button, and the evidence behind it. Beside it sits a short markdown card that `report_write` indexes, which the dashboard, Obsidian, re-runs, and the other skills read.
+Every [pr review](../playbooks/pr-review.md) and [pr replies](../playbooks/pr-replies.md) run ends in one page the operator reads and pastes from: the change explained, every comment or reply as a card with a **Copy** button, and the evidence behind it. Beside it sits a short markdown card that `report_write` indexes, which the dashboard, re-runs, and the other skills read.
 
 The model writes one data file. A script validates it and renders both: the page from [the template](../../templates/pr-report.html), the card from the same data. Neither is edited by hand; a change is a change to the data and a re-render.
 

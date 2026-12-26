@@ -2,35 +2,21 @@
 
 ## Set up
 
-A menu bar app that shows every agent on this Mac: its inbox, jobs, tasks and reports. It runs their heartbeats out of sight, sends their notifications, and opens sessions in cmux or Rex, or copies the command for any other terminal. It's optional and open source, one app serves all the agents, and it writes nothing in the home. There is no download yet, so the operator's own Mac builds it.
+A menu bar app that shows every agent on this Mac: its inbox, jobs, tasks and reports. It runs their heartbeats out of sight, sends their notifications, and opens sessions in Rex or cmux, or copies the command for any other terminal. It's optional and open source, one app serves all the agents, and it writes nothing in the home.
 
-**(1) Check** what the build needs:
+**(1) Check** the Mac: `sw_vers -productVersion` must say macOS 26 or later. On an older one, say so and stop. A missing app holds nothing else back: the same page opens in any browser from `dashboard.sidebar.html`, and `/heartbeat` runs in a Claude Code tab.
 
-```bash
-sw_vers -productVersion
-xcodebuild -version
-```
+**(2) Send them to the downloads.** Both are the operator's to install:
 
-It takes macOS 26 or later and Xcode 27.3 or later, the full app from the App Store (the Command Line Tools can't build it). When either is missing, say which and what it takes, add that the pack is there to come back to, and stop. A missing app holds nothing else back: the same page opens in any browser from `dashboard.sidebar.html`, and `/heartbeat` runs in a Claude Code tab.
+1. **Oppi for Mac**, from https://agentlayer.one/oppi#mac-app: open the disk image, drag Oppi onto Applications, then open it from there.
+2. **A terminal for the sessions it opens**, when neither `/Applications/Rex.app` nor `/Applications/cmux.app` is there. Recommend **Rex** (https://superlogical.com/rex/download): free, sessions keep running when its window closes, and each tab says whether its agent is working, waiting or done. **cmux** (https://cmux.com) is the open-source choice. Any other terminal works too, by pasting.
 
-**(2) Hand over the install line.** The shell sandbox can't build an app, so the operator pastes it in their own terminal:
-
-```
-( git clone https://github.com/AgentLayer1/oppi-mac.git ~/Developer/oppi-mac && ~/Developer/oppi-mac/Scripts/install.sh )
-```
-
-It builds the app, puts it in Applications and opens it. When `~/Developer/oppi-mac` is already there, the line that updates it is:
-
-```
-( git -C ~/Developer/oppi-mac pull --ff-only && ~/Developer/oppi-mac/Scripts/install.sh )
-```
-
-Wait for them to say it finished, then check with `ls -d /Applications/Oppi.app`. When the build failed, read what they paste and say what it means; never build it another way.
+Wait for them to say it's done, then check with `ls -d /Applications/Oppi.app`.
 
 **(3) The first minute in the app.** Settings opens by itself. Give them these, with this home's path filled in:
 
 1. **Agents** → **Add an Agent…** → `<HOME_DIR>`.
-2. **Workstation** → cmux, Rex, or None to copy the command.
+2. **Workstation** → Rex, cmux, or None to copy the command.
 3. **Heartbeat** → on, for the agent's jobs to run while the app is open. Then **General** → **Open at login**, so they still run after a restart.
 4. macOS asks about notifications once a heartbeat is on. **Notifications** turns them off, or on again.
 

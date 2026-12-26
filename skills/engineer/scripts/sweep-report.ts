@@ -271,7 +271,7 @@ export const countsOf = (
   };
 };
 
-// `%%` opens an Obsidian comment, which would hide the rest of the card.
+// `%%` opens a comment in some markdown readers, which would hide the rest of the card.
 const escapeMd = (value: string): string => value.replace(/([[\]<>`\\])/g, '\\$1').replace(/%%/g, '%\\%');
 
 const md = (value: unknown): string => escapeMd(text(value).replace(/\s*\n\s*/g, ' '));

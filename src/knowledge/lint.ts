@@ -257,7 +257,7 @@ async function checkInvalidFrontmatter(articles: Map<string, string>): Promise<L
         issues.push({
           check: 'Invalid frontmatter',
           severity: 'error',
-          message: `${relPath} frontmatter \`${key}:\` holds nested data — Obsidian shows it as raw JSON. Keep frontmatter to scalars and flat lists; move structured data to a fenced yaml block in the body.`,
+          message: `${relPath} frontmatter \`${key}:\` holds nested data. Keep frontmatter to scalars and flat lists; move structured data to a fenced yaml block in the body.`,
           file: relPath
         });
       }

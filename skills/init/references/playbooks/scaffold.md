@@ -175,7 +175,7 @@ context every session from then on.
 
 If `COLLISION="yes"`, note this for the Step 9 status block so the user knows the manual was appended below their existing `AGENTS.md`. Their instructions and the agent's coexist in one file that every harness reads, and the `.claude/CLAUDE.md` bridge still pulls in the identity stack for Claude Code.
 
-Then write the two settings files: follow [settings](settings.md), and come back here for `USER.md`. Its one `run_upgrade` call with `{ baseline: true }` also writes the `.gitignore`, so the home dir is safe to track in git out of the box (`.claude/settings.local.json` holds local config, `.state/*` ignores the secrets dir + runtime tokens + logs + caches while **tracking the `knowledge.json` compile cursor, the `version.json` template baseline, the `cadence.json` and `review.json` watermarks, and the `ledger/` (without its `*.lock` files)**, `reports/captures/` keeps binary captures out of history, `.obsidian/workspace.json` churns on every Obsidian pane move). The first two must be gitignored or the user will leak secrets (`.state/secrets/` lives under `.state/*`) / churn on every agent run; the rest keep the working tree clean.
+Then write the two settings files: follow [settings](settings.md), and come back here for `USER.md`. Its one `run_upgrade` call with `{ baseline: true }` also writes the `.gitignore`, so the home dir is safe to track in git out of the box (`.claude/settings.local.json` holds local config, `.state/*` ignores the secrets dir + runtime tokens + logs + caches while **tracking the `knowledge.json` compile cursor, the `version.json` template baseline, the `cadence.json` and `review.json` watermarks, and the `ledger/` (without its `*.lock` files)**, `reports/captures/` keeps binary captures out of history). The first two must be gitignored or the user will leak secrets (`.state/secrets/` lives under `.state/*`) / churn on every agent run; the rest keep the working tree clean.
 
 Records inside `.state/` must survive a clone or restore, so we un-ignore them while keeping the rest (tokens, logs, caches, live state) ignored. The two that matter most: the compile cursor (`.state/knowledge.json`) is the *only* record of what's been ingested — rolled back (iCloud, restore, fresh clone), the next blind compile re-ingests everything and corrupts memory; the template baseline (`.state/version.json`) records which plugin version this home's scaffolded files are reconciled to — lost, upgrade-tracking resets to onboarding and the "you're behind" signal breaks.
 
@@ -332,7 +332,7 @@ Long-form, evolving knowledge about the operator. Five facets, each updated as c
 Cross-cutting patterns spanning ≥2 projects. Synthesized insights, not project summaries. The ones seeded below describe the system itself and how to hand it work; new concepts land here as `concepts/<slug>.md` after `/agentlayer:knowledge-compile` runs.
 
 - [[concepts/karpathy-wiki]] — LLM-maintained knowledge base architecture (the pattern behind this whole system)
-- [[concepts/markdown-native-task-management]] — File-per-task with YAML frontmatter, Obsidian UI, programmatic enforcement
+- [[concepts/markdown-native-task-management]] — File-per-task with YAML frontmatter, any editor as the UI, programmatic enforcement
 - [[concepts/self-evolution-loop]] — Feedback-driven prompt improvement: capture → compile → learnings → optional approved diffs
 - [[concepts/audit-premise-decay]] — Inherited audits, thresholds, and metrics drift; verify the premise (not just the recommendations) before executing
 - [[concepts/agent-responsibilities]] — Hand the agent ongoing outcomes, not one-off prompts: one written agreement per responsibility (ROCKETS)
@@ -359,7 +359,7 @@ Cross-project task dashboard: [projects/TASKS.md](../projects/TASKS.md).
 - `raw/archive/inbox/` — compiled inbox items land here post-archive
 ```
 
-Substitute `<NAME>` with the operator's name from Step 4 and `<YYYY-MM-DD>` with today's date. The Reports link points at a path that doesn't exist until `report_write` runs once — Obsidian renders the unresolved link gracefully, and the file materialises on first use.
+Substitute `<NAME>` with the operator's name from Step 4 and `<YYYY-MM-DD>` with today's date. The Reports link points at a path that doesn't exist until `report_write` runs once; the file materialises on first use.
 
 **Write Step 5d's staged files.** Each project's `README.md` and `tasks/`, `concepts/company-profile.md` and `concepts/roadmap-draft.md`, skipping any path that already exists. Add each concept's bullet under `## Concepts` in `knowledge/index.md` when it isn't there yet, including in an index this step left alone: one appended line is not a rewrite. The `## Projects` table needs no edit; the first compile regenerates it from `projects/`.
 

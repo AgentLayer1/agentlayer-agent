@@ -149,11 +149,6 @@ show_jq() {
   os_package jq
 }
 
-show_obsidian() {
-  al_para "Obsidian reads the agent's brain: open its folder as a vault to follow the links and see the graph."
-  al_link https://obsidian.md
-}
-
 show_vscode() {
   al_para "An editor for the plugin's code while you develop it."
   al_link https://code.visualstudio.com

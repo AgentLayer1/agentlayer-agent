@@ -7,7 +7,7 @@
  * Capabilities, Profile (the operator), Persona (the agent), System.
  *
  * File links are plain `file://` links in a new tab by default; the MARKDOWN_URL env var points them at an app
- * instead (obsidian://, markedit://). Projects carry a stable hash-derived color across every badge.
+ * instead (markedit://). Projects carry a stable hash-derived color across every badge.
  *
  * Pure presentation: collect.ts owns every disk read, dashboard.html owns all
  * CSS/JS, html.ts owns the write. Every snapshot-derived string passes through
@@ -80,8 +80,6 @@ export const PAGES = [
 const esc = escapeHtml;
 
 // ── small primitives ──────────────────────────────────────────────────
-
-const opensInObsidian = (snap: StatusSnapshot): boolean => snap.markdownUrl.startsWith('obsidian://');
 
 /** Link a file (absolute path) through openerAttrs.
  *  `cls: 'plink'` keeps the surrounding text color, underlining on hover. */
@@ -657,14 +655,13 @@ const projectCard = (load: ProjectLoad, snap: StatusSnapshot): string => {
   ]
     .filter(Boolean)
     .join('<span class="dim"> · </span>');
-  // On the card's first line so they show without expanding, and through the opener app like every
-  // other link: a relative in-frame href is swallowed by Obsidian's HTML viewer. The project's
-  // dashboard is a section of this app, so it opens in this frame, as its sidebar link does.
+  // On the card's first line so they show without expanding. The project's dashboard is a section
+  // of this app, so it opens in this frame, as its sidebar link does.
   const pageLink = (path: string, icon: string, link: string): string =>
     path ? `<span class="proj-link">${icon} ${link}</span>` : '';
   const pageLinks =
     pageLink(load.roadmap, '🗺️', mdLink(snap, load.roadmap, 'Roadmap')) +
-    pageLink(load.dashboard, '📊', projectPageLink(snap, load.dashboard, 'Dashboard')) +
+    pageLink(load.dashboard, '📊', projectPageLink(load.dashboard, 'Dashboard')) +
     pageLink(load.attention, '🎯', mdLink(snap, load.attention, 'Attention'));
   const pinCount = load.pins.length
     ? `<span class="proj-link dim" title="Pinned in the README">📌 ${load.pins.length}</span>`
@@ -2172,20 +2169,12 @@ const sidebarNav = (snap: StatusSnapshot): string =>
 
 /** A sidebar group of links (convention-discovered surfaces, pinned reports) under a divider.
  *  appTab entries (the roadmap, pins) leave the page, marked ↗: through the markdownUrl app
- *  template, a new Obsidian tab, or as a file in a new tab. A project page opens in this frame
+ *  template, or as a file in a new tab. A project page opens in this frame
  *  (projectPageLink). Empty renders nothing. */
 /** A project page (HOME-relative `href`), a section of this app in the house style, opened in this
- *  frame so its wordmark steps back here: a plain relative link, or in Obsidian a data-href element
- *  navigated by `location.assign`, empirically the ONLY same-frame mechanism Obsidian's HTML viewer
- *  permits (nav-test 2026-07-26: relative `<a href>` swallowed, window.open blocked, and
- *  window.top.location silently no-ops — so no fallback chains, a silent no-op first hop
- *  short-circuits the working call). */
-const projectPageLink = (snap: StatusSnapshot, href: string, inner: string, cls = '', tag = 'span'): string => {
-  const attrs = cls ? ` class="${cls}"` : '';
-  return opensInObsidian(snap)
-    ? `<${tag}${attrs} data-href="${esc(href)}">${inner}</${tag}>`
-    : `<a${attrs} href="${esc(href)}">${inner}</a>`;
-};
+ *  frame so its wordmark steps back here. */
+const projectPageLink = (href: string, inner: string, cls = ''): string =>
+  `<a${cls ? ` class="${cls}"` : ''} href="${esc(href)}">${inner}</a>`;
 
 const sidebarLinks = (snap: StatusSnapshot, label: string, links: SurfaceLink[]): string => {
   if (links.length === 0) {
@@ -2196,7 +2185,7 @@ const sidebarLinks = (snap: StatusSnapshot, label: string, links: SurfaceLink[])
       const inner = `<span class="ico">${esc(surface.icon)}</span>${esc(surface.title)}`;
       return surface.appTab
         ? `<a class="nav-item" ${openerAttrs(snap.markdownUrl, surface.href)}>${inner}<span class="out">↗</span></a>`
-        : projectPageLink(snap, surface.href, inner, 'nav-item', 'div');
+        : projectPageLink(surface.href, inner, 'nav-item');
     })
     .join('\n');
   return `\n<div class="nav-group">${label}</div>\n${items}`;

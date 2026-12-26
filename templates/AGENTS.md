@@ -80,16 +80,16 @@ Tasks live at `{{PROJECTS_REL}}/<slug>/tasks/<id>-<slug>.md`. Each task is markd
 
 **Priority:** `P0` (drop everything) | `P1` (this week) | `P2` (this sprint) | `P3` (backlog).
 
-**Threads:** Append-only `## Thread` section using Obsidian callouts (`[!quote]` for your messages, `[!info]` for {{AGENT_NAME}}'s responses, `[!warning]` for automated actions).
+**Threads:** Append-only `## Thread` section using callouts (`[!quote]` for your messages, `[!info]` for {{AGENT_NAME}}'s responses, `[!warning]` for automated actions).
 
 Drive tasks via the `task_*` MCP tools (the plugin's `agent` server) inside a session, or the plugin's CLI outside one (`src/cli.ts task ...` in the plugin's folder, run with `bun`).
 
 ## Conventions
 
 - **File naming:** `lowercase-with-hyphens.md`
-- **Internal links:** `[[concepts/<slug>]]` or `[[user/<facet>]]` (Obsidian wikilinks, no .md extension)
+- **Internal links:** `[[concepts/<slug>]]` or `[[user/<facet>]]` (wikilinks, no .md extension)
 - **Frontmatter:** `title`, `sources`, `created`, `updated` on permanent articles (`user/`, `concepts/`)
-- **Frontmatter values are flat:** text, numbers, dates, booleans, or lists of those, the property types Obsidian shows. A list of objects or a nested map renders as raw JSON there, so structured data goes in a fenced `yaml` block in the body. This holds for every file written into the home: tasks, reports, profiles, articles.
+- **Frontmatter values are flat:** text, numbers, dates, booleans, or lists of those. Structured data (a list of objects, a nested map) goes in a fenced `yaml` block in the body. This holds for every file written into the home: tasks, reports, profiles, articles.
 - **Dates:** ISO 8601 (YYYY-MM-DD)
 - **Style:** factual encyclopedia entries (user, concepts) or conversational summaries (memory)
 
@@ -101,7 +101,7 @@ This home runs on **{{PLATFORM}}**. Match it whenever you run shell commands, wr
 
 **Shell commands you run or hand over.** A command the operator pastes is one line: no brace blocks, heredocs, or line continuations. A command you run or hand over (a `!` paste) leaves the session where it found it: name the repo with `git -C <abs>` and absolute paths, or keep the `cd` in a subshell `( cd <abs> && … )`. A handed one is always that subshell, holds no `<placeholder>` (zsh reads `<` as a redirect), and names a binary by full path when zsh has a builtin of that name (`/usr/bin/log`). Print `HEAD` before claiming what a checkout contains. A build or test gate is `&&`-joined to whatever depends on it (never `;`, never piped through `head`, `tail` or `grep`, which swallow the exit code; a subshell check is `( … ) && next`), a pass needs a positive count of what it proves (tests run, rows checked), and read the tool's own verdict line before claiming a pass. Commit messages go through a `mktemp` file and `git commit -F`, never an inline heredoc.
 
-**Keep the live home out of harm's way.** Tests and throwaway scripts that write or delete files run against a temp home (point the home variable at a `mktemp -d` fixture), and never `rm` a path that could match a real artifact. Sessions launch from the agent home; a failure caused by a subdirectory working directory gets surfaced, not coded around. To show a file, give each its whole path on its own line, relative inside the home so it won't wrap: they Cmd-click (Ctrl-click off macOS) it to open in their default app, so never add an `! open` command, an app's link scheme (`obsidian://`) or `open -a <app>` unless they named the app. When a launch you run yourself fails, show the path instead of retrying through other launchers.
+**Keep the live home out of harm's way.** Tests and throwaway scripts that write or delete files run against a temp home (point the home variable at a `mktemp -d` fixture), and never `rm` a path that could match a real artifact. Sessions launch from the agent home; a failure caused by a subdirectory working directory gets surfaced, not coded around. To show a file, give each its whole path on its own line, relative inside the home so it won't wrap: they Cmd-click (Ctrl-click off macOS) it to open in their default app, so never add an `! open` command, an app's link scheme or `open -a <app>` unless they named the app. When a launch you run yourself fails, show the path instead of retrying through other launchers.
 
 **Scratch files get a `mktemp` name, never a hand-picked one:** `M=$(mktemp "${TMPDIR:-/tmp}/<prefix>-XXXXXX")` (or `mktemp -d`), held in a variable inside the command that uses it, since every session on the machine shares that directory. The `guard` hook refuses a hand-picked name there, a glob, and a session-moving `cd`, so a block from it is this rule, not the sandbox. When a file contradicts what you just wrote there, suspect a shared-path clobber before the tool, and re-read from the source.
 

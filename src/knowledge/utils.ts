@@ -108,10 +108,9 @@ export async function loadTaskTargets(): Promise<Set<string>> {
  *  - a HOME-root doc (`USER`, `SOUL`, `IDENTITY`, `CLAUDE`; leading slash + `.md` tolerated)
  *  - a task file under `projects/<proj>/tasks/` or its `archive/` by full slug or bare ID (`en-027`)
  *
- * The wiki spans more than `knowledge/` — Obsidian's vault root is HOME, so links
+ * The wiki spans more than `knowledge/` : links are read from HOME, so they
  * legitimately cross into HOME-root docs and the task tree. Resolving only within
- * `knowledge/` produced false "broken link" errors that fought with Obsidian's
- * `alwaysUpdateLinks` normalisation.
+ * `knowledge/` produced false "broken link" errors.
  *
  * `taskTargets` is loaded once per lint run and passed in to avoid re-scanning the
  * project tree per link; standalone callers can omit it for a fresh one-off scan.
@@ -224,7 +223,7 @@ export const listInboxFiles = (): string[] => {
  *    assignments. Limits length to avoid eating prose.
  *
  * 3. **Base64 blob redaction** — pasted PNG/JPEG/PDF payloads make session logs
- *    unreadable and choke Obsidian's indexer. Catches `data:<mime>;base64,XXXX`
+ *    unreadable and choke whatever indexes them. Catches `data:<mime>;base64,XXXX`
  *    data URIs and standalone runs of ≥200 base64-alphabet characters. The
  *    200-char floor is well above hex hashes (64), JWTs (caught whole by
  *    Pass 2), and URL-safe IDs, so prose and

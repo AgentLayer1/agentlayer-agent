@@ -27,8 +27,7 @@ import { relative, resolve } from 'node:path';
 export type ReportStatus = 'clean' | 'findings' | 'critical' | 'draft';
 
 /**
- * A frontmatter value Obsidian's Properties can show: a scalar or a flat list of scalars. Structured
- * data belongs in the body, since a nested value renders as raw JSON there.
+ * A frontmatter value: a scalar or a flat list of scalars. Structured data belongs in the body.
  */
 export type FrontmatterScalar = string | number | boolean | null;
 export type FrontmatterValue = FrontmatterScalar | Array<Exclude<FrontmatterScalar, null>>;

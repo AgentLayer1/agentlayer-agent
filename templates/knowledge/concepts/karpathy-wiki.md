@@ -34,7 +34,7 @@ Three operations: **capture** (hooks extract session turns), **compile** (raw �
 
 ## Why It Works
 
-- No database, no embeddings — just markdown files browsable in any editor (Obsidian, VS Code, vim)
+- No database, no embeddings — just markdown files browsable in any editor
 - At wiki scale (~50–200 articles), LLM judgment over a structured index outperforms vector search
 - Every session compounds — the compiler reads existing articles and folds new information in
 - Portable: any LLM with file access + a `CLAUDE.md`/`AGENTS.md` operating manual can run this pattern

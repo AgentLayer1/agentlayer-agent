@@ -281,8 +281,7 @@ interface Banner {
 }
 
 /**
- * Arriving from the dashboard leaves it one step back in history, the only upward move Obsidian's
- * viewer allows (an up-tree assign blanks it); a page opened on its own has no history and assigns.
+ * Arriving from the dashboard leaves it one step back in history; a page opened on its own has no history and assigns.
  * So a project page's tab switches replace history, never push it, or back lands on the last tab.
  */
 const homeLink = (mark: string, href: string): string =>

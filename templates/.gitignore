@@ -36,10 +36,6 @@ projects/finances/dashboard.html
 # playwright capture artifacts (screenshots, pdfs, recordings — binary, regenerable)
 reports/captures/
 
-# obsidian (per-device pane layout + cache churn on every save — vault config stays tracked)
-.obsidian/workspace.json
-.obsidian/cache/
-
 # os
 .DS_Store
 **/.DS_Store

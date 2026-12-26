@@ -66,9 +66,9 @@ export const heartbeatPage = (
     );
   };
   const tickedMs = (view: HeartbeatView): number => Date.parse(view.tickedAt) || 0;
-  // openerAttrs' rule: the opener app unless it's an HTML page and the app isn't Obsidian, else the file in a new tab.
+  // openerAttrs' rule: the opener app unless it's an HTML page, else the file in a new tab.
   const reportLink = (path: string): string =>
-    config.markdownUrl && (config.markdownUrl.startsWith('obsidian://') || !path.endsWith('.html'))
+    config.markdownUrl && !path.endsWith('.html')
       ? `<a href="${esc(config.markdownUrl.replace('{path}', encodeURIComponent(path)))}">report</a>`
       : `<a href="${esc(`file://${path.split('/').map(encodeURIComponent).join('/')}`)}" target="_blank">report</a>`;
 

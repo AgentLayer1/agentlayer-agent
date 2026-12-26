@@ -25,7 +25,7 @@
    });
    ```
 
-   Every `extra` value is a string, number, boolean, or a flat list of those: frontmatter renders as a property in Obsidian, and a nested value shows as raw JSON (the tool rejects it). Structured detail belongs in the body.
+   Every `extra` value is a string, number, boolean, or a flat list of those: the tool rejects a nested value. Structured detail belongs in the body.
 
    Existing dossier: `Edit` in place. Never a second file for the same target.
 5. **Hand back.** The banner, the dossier path, the claims count, and the handoff in one fenced block per reviewer slot so `/copy` lifts it:

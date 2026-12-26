@@ -70,7 +70,7 @@ describe('template-drift', () => {
     const home = tree({
       'SOUL.md': '# Soul\n',
       'USER.md': '# About Ada\n\n- **Name:** Ada\n- Always link the task id after its name.\n',
-      'knowledge/user/preferences.md': '# Preferences\n\n- Obsidian as the dashboard.\n- Never hand-edit a lockfile.\n'
+      'knowledge/user/preferences.md': '# Preferences\n\n- Rex as the terminal.\n- Never hand-edit a lockfile.\n'
     });
     expect(run(home, plugin).ruleLike).toEqual([
       { file: 'USER.md', line: '- Always link the task id after its name.' },

@@ -53,7 +53,7 @@ const inputs = (tasks: WorkTask[], overrides: Partial<AttentionInputs> = {}): At
   operator: 'Alex Chen',
   today: TODAY,
   generatedAt: '09:12',
-  markdownUrl: 'obsidian://open?path={path}',
+  markdownUrl: 'markedit://open?path={path}',
   projectHues: {},
   timeZone: 'UTC',
   ...overrides
@@ -156,7 +156,7 @@ describe('renderAttentionHtml', () => {
     const pins = [{ title: 'Migration plan', icon: '📐', path: 'reports/plans/migration.md' }];
     const project = renderAttentionHtml(buildAttentionView(inputs([], { pins, project: 'acme' })));
     expect(project).toContain(
-      `<span class="mark">📐</span><span class="title"><a href="obsidian://open?path=${encodeURIComponent('/home/alex/reports/plans/migration.md')}">Migration plan</a></span>`
+      `<span class="mark">📐</span><span class="title"><a href="markedit://open?path=${encodeURIComponent('/home/alex/reports/plans/migration.md')}">Migration plan</a></span>`
     );
     expect(readAttentionData(project)?.pins).toEqual(pins);
     expect(renderAttentionHtml(buildAttentionView(inputs([], { project: 'acme' })))).not.toContain(
@@ -176,7 +176,7 @@ describe('renderAttentionHtml', () => {
     expect(html).toContain('<em>Monday</em>, 28 September');
     expect(html).toContain('<span class="mark">1</span><span class="title">Task ac-001</span>');
     expect(html).toContain(
-      `href="obsidian://open?path=${encodeURIComponent('/home/alex/projects/acme/tasks/ac-001.md')}"`
+      `href="markedit://open?path=${encodeURIComponent('/home/alex/projects/acme/tasks/ac-001.md')}"`
     );
   });
 

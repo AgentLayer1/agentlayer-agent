@@ -139,7 +139,7 @@ function New-SetUpMachine {
   $oppi = New-Home $machine 'Oppi'
   Set-Plugins $machine @(@{ Home = $oppi; Root = $cache; Source = 'agentlayer' })
   $programs = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Programs'
-  foreach ($app in @('Obsidian/Obsidian.exe', 'Tabby/Tabby.exe')) {
+  foreach ($app in @('Tabby/Tabby.exe')) {
     $path = Join-Path $programs $app
     New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
     if (-not (Test-Path $path)) { '' | Set-Content $path }
