@@ -2,10 +2,10 @@ import { FILES, FOLDERS } from '@/config';
 import { capture } from '@/knowledge/capture';
 import { startPrompt } from '@/sessions/launch';
 import * as homeFiles from '@/shared/home-files';
-import { appendFileSync, mkdirSync, renameSync, rmSync, writeFileSync } from '@/shared/home-files';
+import { appendFileSync, renameSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { writeFileAtomic } from '@/shared/utils';
-import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -16,6 +16,9 @@ const OUTSIDE = fs.mkdtempSync(join(tmpdir(), 'home-files-'));
 const SETTINGS = join(HOME, '.claude', 'settings.json');
 const SCRATCH = join(HOME, 'link-tests');
 const LEFT_ALONE = 'the operator’s own';
+// The operator's own settings, pinned to a folder of the test's.
+const USER_SETTINGS = fs.mkdtempSync(join(tmpdir(), 'home-files-user-'));
+const configDir = process.env.CLAUDE_CONFIG_DIR;
 
 const link = (target: string, at: string): string => {
   fs.mkdirSync(dirname(at), { recursive: true });
@@ -35,13 +38,21 @@ const grant = (folders: readonly string[]): void => {
   fs.writeFileSync(SETTINGS, JSON.stringify({ sandbox: { filesystem: { allowWrite: folders } } }));
 };
 
+beforeAll(() => {
+  process.env.CLAUDE_CONFIG_DIR = USER_SETTINGS;
+});
 beforeEach(() => {
   fs.rmSync(SETTINGS, { force: true });
   fs.rmSync(SCRATCH, { recursive: true, force: true });
   fs.mkdirSync(SCRATCH, { recursive: true });
 });
 afterAll(() => {
-  [OUTSIDE, SCRATCH, FILES.FEEDBACK, FOLDERS.PROMPTS].forEach((path) => fs.rmSync(path, { recursive: true, force: true }));
+  if (configDir === undefined) {
+    delete process.env.CLAUDE_CONFIG_DIR;
+  } else {
+    process.env.CLAUDE_CONFIG_DIR = configDir;
+  }
+  [OUTSIDE, USER_SETTINGS, SCRATCH, FILES.FEEDBACK, FOLDERS.PROMPTS].forEach((path) => fs.rmSync(path, { recursive: true, force: true }));
   fs.rmSync(SETTINGS, { force: true });
 });
 
@@ -77,7 +88,6 @@ describe('a link in the home never carries a write out of it', () => {
       renameSync: [(at) => homeFiles.renameSync(own, at), (at) => homeFiles.renameSync(at, own)],
       rmSync: [(at) => homeFiles.rmSync(at, { recursive: true, force: true })],
       rmdirSync: [(at) => homeFiles.rmdirSync(dirname(at))],
-      unlinkSync: [(at) => homeFiles.unlinkSync(at)],
       writeFile: [(at) => homeFiles.writeFile(at, 'agent')],
       appendFile: [(at) => homeFiles.appendFile(at, 'agent')],
       copyFile: [(at) => homeFiles.copyFile(own, at)],
@@ -85,8 +95,7 @@ describe('a link in the home never carries a write out of it', () => {
       link: [(at) => homeFiles.link(own, `${at}-new`)],
       mkdir: [(at) => homeFiles.mkdir(`${at}-new`)],
       rename: [(at) => homeFiles.rename(own, at), (at) => homeFiles.rename(at, own)],
-      rm: [(at) => homeFiles.rm(at, { recursive: true, force: true })],
-      unlink: [(at) => homeFiles.unlink(at)]
+      rm: [(at) => homeFiles.rm(at, { recursive: true, force: true })]
     };
     expect(Object.keys(calls).toSorted()).toEqual(Object.keys(homeFiles).filter((name) => name !== 'LinkRefused').toSorted());
 
@@ -104,18 +113,76 @@ describe('a link in the home never carries a write out of it', () => {
     expect(read(own)).toBe('agent');
   });
 
-  test('nothing in a linked folder is made, replaced or deleted', () => {
-    const file = outsideFile('photos/one.jpg');
-    const folder = link(dirname(file), join(SCRATCH, 'photos'));
-    fs.writeFileSync(join(SCRATCH, 'own.jpg'), 'agent');
-    [
-      () => mkdirSync(join(folder, 'new')),
-      () => writeFileSync(join(folder, 'two.jpg'), 'agent'),
-      () => renameSync(join(SCRATCH, 'own.jpg'), join(folder, 'one.jpg')),
-      () => rmSync(join(folder, 'one.jpg'), { force: true })
-    ].forEach((change) => expect(change).toThrow('leads to'));
-    expect(fs.readdirSync(dirname(file))).toEqual(['one.jpg']);
+  test('a slash after a link still means the link, never the folder it leads to', () => {
+    const file = outsideFile('album/one.jpg');
+    const at = link(dirname(file), join(SCRATCH, 'album'));
+    renameSync(`${at}/`, join(SCRATCH, 'moved'));
+    expect(fs.lstatSync(join(SCRATCH, 'moved')).isSymbolicLink()).toBe(true);
+    rmSync(`${join(SCRATCH, 'moved')}/`, { recursive: true, force: true });
+    expect(fs.existsSync(join(SCRATCH, 'moved'))).toBe(false);
     expect(read(file)).toBe(LEFT_ALONE);
+  });
+
+  test('a folder the operator granted is held to it too, and one granted by name may be hidden', () => {
+    const granted = join(OUTSIDE, 'granted');
+    const file = outsideFile('beside');
+    const hidden = outsideFile('granted/.hidden/one');
+    const repo = join(granted, 'repo');
+    fs.mkdirSync(repo, { recursive: true });
+    grant([granted]);
+    writeFileSync(join(repo, 'own'), 'agent');
+    expect(() => writeFileSync(link(file, join(repo, '.env.local')), 'agent')).toThrow('leads to');
+    expect(() => writeFileSync(link(join(OUTSIDE, 'none'), join(repo, 'new')), 'agent')).toThrow('leads to');
+    expect(() => writeFileSync(link(hidden, join(repo, 'one')), 'agent')).toThrow('hidden folder');
+    expect([file, hidden].map(read)).toEqual([LEFT_ALONE, LEFT_ALONE]);
+    [[granted, dirname(hidden)], [dirname(hidden), granted]].forEach((folders) => {
+      grant(folders);
+      writeFileSync(join(repo, 'one'), LEFT_ALONE);
+    });
+  });
+
+  test('a folder granted in the operator’s own settings counts as granted', () => {
+    const shared = join(OUTSIDE, 'shared');
+    fs.mkdirSync(shared, { recursive: true });
+    const at = link(shared, join(SCRATCH, 'shared'));
+    expect(() => writeFileSync(join(at, 'one'), 'agent')).toThrow('leads to');
+    fs.writeFileSync(join(USER_SETTINGS, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: [shared] } }));
+    try {
+      writeFileSync(join(at, 'one'), 'agent');
+      expect(read(join(shared, 'one'))).toBe('agent');
+    } finally {
+      fs.rmSync(join(USER_SETTINGS, 'settings.json'));
+    }
+  });
+
+  test('secrets the operator keeps elsewhere still save, but never through a `.state` made a link', () => {
+    const vault = join(OUTSIDE, 'vault');
+    fs.mkdirSync(join(vault, 'secrets'), { recursive: true });
+    const home = join(OUTSIDE, 'home');
+    link(join(vault, 'secrets'), join(home, '.state', 'secrets'));
+    process.env.AGENT_HOME = home;
+    try {
+      writeFileSync(join(home, '.state', 'secrets', 'one'), 'token');
+      expect(read(join(vault, 'secrets', 'one'))).toBe('token');
+      link(vault, join(home, '.state'));
+      expect(() => writeFileSync(join(home, '.state', 'secrets', 'two'), 'token')).toThrow('leads to');
+    } finally {
+      process.env.AGENT_HOME = HOME;
+    }
+  });
+
+  test('settings can be made in a folder linked from a dotfiles repo', () => {
+    const dotfiles = join(OUTSIDE, 'dotfiles');
+    fs.mkdirSync(dotfiles, { recursive: true });
+    const folder = dirname(SETTINGS);
+    fs.rmSync(folder, { recursive: true, force: true });
+    link(dotfiles, folder);
+    try {
+      writeFileAtomic(join(folder, 'settings.local.json'), '{}');
+      expect(read(join(dotfiles, 'settings.local.json'))).toBe('{}');
+    } finally {
+      fs.rmSync(folder);
+    }
   });
 
   test('saving a rule and starting a session leave what their linked paths lead to', async () => {

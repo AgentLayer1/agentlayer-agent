@@ -3,7 +3,7 @@
  */
 
 import { FOLDERS, KNOWLEDGE, TIMEZONE } from '@/config';
-import { unlink, writeFile } from '@/shared/home-files';
+import { rm, writeFile } from '@/shared/home-files';
 import { log as baseLog } from '@/shared/log';
 import { readTextAsync } from '@/shared/text';
 import { existsSync } from 'fs';
@@ -31,7 +31,7 @@ export async function pruneMemory(): Promise<void> {
   });
 
   for (const f of toDelete) {
-    await unlink(resolve(FOLDERS.MEMORY, f));
+    await rm(resolve(FOLDERS.MEMORY, f));
   }
 
   // After the deletes, so links to the days this run removed are repointed too.

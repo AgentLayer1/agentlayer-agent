@@ -25,6 +25,7 @@ import { stripAnsi } from '@/shared/ansi';
 import { log as baseLog } from '@/shared/log';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { toLf } from '@/shared/text';
+import { readable } from '@/shared/readable';
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 
@@ -151,7 +152,7 @@ export async function sessionStart({
     const block = (path: string, render: (name: string, raw: string) => string): string => {
       const name = relative(FOLDERS.HOME, path).split(sep).join('/');
       try {
-        return render(name, readFileSync(path, 'utf-8'));
+        return render(name, readFileSync(readable(path), 'utf-8'));
       } catch (err) {
         log.error(`hook failed (${host.name}): ${name} unreadable`, err);
         return `<!-- ${AGENT_SLUG}: ${name} unreadable: ${err instanceof Error ? err.message : String(err)} -->`;

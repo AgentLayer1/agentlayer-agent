@@ -1,7 +1,7 @@
 import { FOLDERS } from '@/config';
 import { mkdirSync, renameSync, rmSync, writable, writeFileSync } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
-import { existingTarget } from '@/shared/paths';
+import { resolvedPath } from '@/shared/paths';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, statSync } from 'fs';
 import { dirname, relative } from 'path';
@@ -36,7 +36,7 @@ export function repoRelative(absolutePath: string): string {
 export function writeFileAtomic(path: string, content: string | Uint8Array, mode?: number): void {
   // A symlinked file (settings kept in a dotfiles repo) is written through, never replaced by a copy, once `writable`
   // allows where it leads.
-  const target = existingTarget(writable(path));
+  const target = resolvedPath(writable(path));
   mkdirSync(dirname(target), { recursive: true });
   const tmp = `${target}.${process.pid}.${randomUUID()}.tmp`;
   // A rewrite keeps the file's permissions (a settings file the operator made 0600 stays 0600).

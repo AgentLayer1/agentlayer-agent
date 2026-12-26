@@ -3,7 +3,6 @@ import { basename, join, resolve } from 'node:path';
 import { FOLDERS } from '@/config';
 import { copyFileSync, mkdirSync } from '@/shared/home-files';
 import { isInside } from '@/shared/paths';
-import { readable } from '@/shared/readable';
 
 /** A video's folder, resolved against the home; refused outside it. */
 export const videoDir = (dir: string): string => {
@@ -33,7 +32,7 @@ export const copyAssets = (dir: string, assets: readonly string[]): string[] => 
   mkdirSync(target, { recursive: true });
   return assets.map((asset) => {
     const copy = join(target, basename(asset));
-    copyFileSync(readable(asset), copy);
+    copyFileSync(asset, copy);
     return copy;
   });
 };

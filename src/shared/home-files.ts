@@ -1,15 +1,17 @@
 /**
- * The file writes and deletes of `node:fs`, refusing one a link inside the home would send somewhere else. An agent's
- * sandbox keeps it from writing outside its home but not from making a link there, and this plugin's tools and hooks run
- * outside that sandbox, so a write that followed such a link would do what the sandbox refused.
+ * The file writes and deletes of `node:fs`, refusing one a link inside the home, or a folder the operator granted beside
+ * it, would send somewhere else. An agent's sandbox keeps it from writing outside those but not from making a link there,
+ * and this plugin's tools and hooks run outside that sandbox, so a write that followed such a link would do what the
+ * sandbox refused.
  *
  * Everything the server, hooks and CLI run (`src/`, init's and upgrade's scripts, the browser flows) takes these from here
- * and never from `node:fs` (home-files.test.ts). A path outside the home passes through. Close to a leaf, so the log and the settings can use it.
+ * and never from `node:fs` (home-files.test.ts). A path outside all of them passes through.
+ * Close to a leaf, so the log and the settings can use it.
  */
-import { readMergedSettings } from '@/home/settings-scope';
+import { mergeSettings, readMergedSettings, readUserSettings } from '@/home/settings-scope';
 import { grantedFoldersOf } from '@/home/work-roots';
 import { isRecord } from '@/shared/json-block';
-import { ownDataDir, resolveEnv } from '@/shared/naming';
+import { ownDataDir, resolveEnv, RUNTIME_DIR } from '@/shared/naming';
 import { expandTilde, isInside } from '@/shared/paths';
 import * as fs from 'node:fs';
 import * as promises from 'node:fs/promises';
@@ -67,17 +69,28 @@ const brainFolders = (): string[] =>
     .flatMap((key) => resolveEnv(key) ?? [])
     .map((folder) => resolve(expandTilde(folder)));
 
-// By either spelling, then whichever home holds the path.
+/** The folders beside the home that the operator's settings let the agent write, their user-level ones included. */
+const grantedFolders = (): string[] => {
+  const home = resolveEnv('AGENT_HOME');
+  return home ? grantedFoldersOf(home, mergeSettings(readUserSettings().settings, readMergedSettings(home).merged)) : [];
+};
+
+// By either spelling, then whichever home holds the path, then a granted folder.
 const rootOf = (path: string): Root | undefined => {
   const named = brainFolders();
   const spelled = named.find((folder) => isInside(path, folder));
   const real = spelled === undefined ? named.map((folder) => landing(folder)).find((folder) => isInside(path, folder)) : undefined;
-  const root = spelled ?? real ?? homeAbove(path);
+  const root = spelled ?? real ?? homeAbove(path) ?? grantedFolders().find((folder) => isInside(path, folder));
   return root === undefined ? undefined : { spelled: root, real: real ?? landing(root) };
 };
 
-// Operators keep these in a dotfiles repo, and the sandbox keeps the agent from making them links.
 const SETTINGS: readonly string[] = [join('.claude', 'settings.json'), join('.claude', 'settings.local.json')];
+const SECRETS = join(RUNTIME_DIR, 'secrets');
+
+// Operators keep their settings in a dotfiles repo, or the secrets out of a synced home, and the sandbox keeps the agent
+// from making either a link. It can still make the secrets' own parent one.
+const isLinkedByOperator = ({ spelled, real }: Root, asked: string): boolean =>
+  SETTINGS.includes(asked) || (isInside(asked, SECRETS) && landing(join(spelled, RUNTIME_DIR)) === join(real, RUNTIME_DIR));
 
 const PLUGIN_FOLDERS = ['.claude-plugin', '.codex-plugin', '.antigravity-plugin'];
 
@@ -103,20 +116,17 @@ const assertLands = (path: string, at: string): void => {
     return;
   }
   const asked = relative(root.spelled, path);
-  if (relative(root.real, at) === asked || SETTINGS.includes(asked)) {
+  if (relative(root.real, at) === asked || isLinkedByOperator(root, asked)) {
     return;
   }
   const refusal = `${path} is a link, or sits in one, that leads to ${at}, so nothing was changed. If you didn't make that link, remove it.`;
-  const home = resolveEnv('AGENT_HOME') ?? root.real;
-  const folder = [root.real, ...[...brainFolders(), ...grantedFoldersOf(home, readMergedSettings(home).merged)].map(landing)].find(
-    (each) => isInside(at, each)
-  );
-  if (folder === undefined) {
+  const folders = [root.real, ...[...brainFolders(), ...grantedFolders()].map(landing)].filter((folder) => isInside(at, folder));
+  if (folders.length === 0) {
     throw new LinkRefused(
       `${refusal} If you did, move what it points at into the home, or add its folder to the home's sandbox.filesystem.allowWrite.`
     );
   }
-  if (isProtectedIn(folder, at)) {
+  if (folders.every((folder) => isProtectedIn(folder, at))) {
     throw new LinkRefused(`${refusal} A link may not lead into a hidden folder or a plugin's.`);
   }
 };
@@ -127,10 +137,13 @@ export const writable = (path: string): string => {
   return path;
 };
 
-/** As `writable`, for deleting or replacing `path`, which leaves a link's target alone. */
+/**
+ * As `writable`, for deleting or replacing `path`, which leaves a link's target alone: without a slash at its end, which
+ * would have the system follow the link.
+ */
 const replaceable = (path: string): string => {
   assertLands(resolve(path), entryLanding(path));
-  return path;
+  return path.replace(/(?<=[^\\/])[\\/]+$/, '');
 };
 
 type Content = string | NodeJS.ArrayBufferView;
@@ -164,8 +177,6 @@ export const rmSync = (path: string, options?: fs.RmOptions): void => fs.rmSync(
 
 export const rmdirSync = (path: string): void => fs.rmdirSync(replaceable(path));
 
-export const unlinkSync = (path: string): void => fs.unlinkSync(replaceable(path));
-
 export const writeFile = async (path: string, content: Content, options?: fs.WriteFileOptions): Promise<void> =>
   promises.writeFile(checked(path, options), content, options);
 
@@ -185,5 +196,3 @@ export const rename = async (from: string, to: string): Promise<void> =>
   promises.rename(replaceable(from), replaceable(to));
 
 export const rm = async (path: string, options?: fs.RmOptions): Promise<void> => promises.rm(replaceable(path), options);
-
-export const unlink = async (path: string): Promise<void> => promises.unlink(replaceable(path));

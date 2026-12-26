@@ -6,7 +6,6 @@ import { pickNext } from '@/knowledge/compile';
 import { tools as mediaTools } from '@/media/tool';
 import { exportSeed } from '@/seed/export';
 import { readable } from '@/shared/readable';
-import { copyAssets } from '@/video/files';
 import { tools as videoTools } from '@/video/tool';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -99,11 +98,7 @@ describe('a tool that hands a file back', () => {
     }
   });
 
-  test('a video project and a page capture refuse it', async () => {
-    const project = join(OUTSIDE, 'film');
-    expect(() => copyAssets(project, [DENIED])).toThrow(REFUSED);
-    expect(readdirSync(join(project, 'assets'))).toEqual([]);
-
+  test('a page capture refuses it', async () => {
     const markdown = browserTools.find(({ name }) => name === 'browser_markdown');
     for (const input of [DENIED, pathToFileURL(DENIED).href]) {
       await expect(markdown?.handler({ input })).rejects.toThrow(REFUSED);

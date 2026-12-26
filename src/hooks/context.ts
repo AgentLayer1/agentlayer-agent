@@ -25,7 +25,7 @@ import {
 import { followMove, historyStatus, restorePointer } from '@/home/history';
 import type { HostAdapter, SkillCommand } from '@/hosts/contract';
 import { DEFAULT_HOST, HOSTS } from '@/hosts/registry';
-import { LinkRefused, writable } from '@/shared/home-files';
+import { writable } from '@/shared/home-files';
 import { checkHosts, hostIssues, requiredHosts } from '@/upgrade/hosts';
 import type { Notice, NoticeFact, NoticeLevel } from '@/notices/notices';
 import { collectNotices } from '@/notices/notices';
@@ -38,6 +38,7 @@ import { isInside } from '@/shared/paths';
 import { listMarkdown, MARKDOWN_RE, readText, readTextAsync } from '@/shared/text';
 import { countOf } from '@/shared/utils';
 import { importedStack, injectedStack, isOverBudget, type Stack } from '@/shared/weight';
+import { readable } from '@/shared/readable';
 import { livePins } from '@/status/surfaces';
 import { statusLineDrift } from '@/statusline/setting';
 import { getUpgradeStatus, readMigratedFrom } from '@/upgrade/version';
@@ -142,7 +143,7 @@ async function lastSessionTail(maxBytes: number): Promise<TailResult> {
     const filename = `${dateStr}.md`;
     const logPath = resolve(FOLDERS.SESSIONS, filename);
     try {
-      const content = withoutBackgroundRuns(await readFile(logPath, 'utf-8'), PLUGIN_NAME);
+      const content = withoutBackgroundRuns(await readFile(readable(logPath), 'utf-8'), PLUGIN_NAME);
       const start = findLastSessionBlockStart(content);
       if (start === -1) continue;
       const block = content.slice(start).replace(TRAILING_SEPARATOR_RE, '');
@@ -457,7 +458,7 @@ const linkedOut = (folders: readonly string[]): string[] => [
         writable(folder);
         return [];
       } catch (error) {
-        return error instanceof LinkRefused ? [error.message] : [];
+        return [error instanceof Error ? error.message : String(error)];
       }
     })
   )
