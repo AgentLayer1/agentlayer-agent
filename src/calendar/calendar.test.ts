@@ -62,6 +62,28 @@ describe('reading the file', () => {
     }
   });
 
+  test('nothing left in its place can hold a session up: a pipe, a folder, or a file as large as one gets', () => {
+    if (process.platform !== 'win32') {
+      mkdirSync(dirname(FILES.CALENDAR), { recursive: true });
+      expect(Bun.spawnSync(['mkfifo', FILES.CALENDAR]).exitCode).toBe(0);
+      expect(readCalendar().state).toBe('unreadable');
+      rmSync(FILES.CALENDAR);
+    }
+    mkdirSync(FILES.CALENDAR, { recursive: true });
+    expect(readCalendar().state).toBe('unreadable');
+    rmSync(FILES.CALENDAR, { recursive: true });
+
+    const [event] = fileOf().events;
+    const full = JSON.stringify(fileOf({ events: Array.from({ length: 2_000 }, () => ({ ...event, title: 'x' })) }));
+    expect(full.length).toBeGreaterThan(200_000);
+    write(full);
+    const started = performance.now();
+    expect(sessionCalendar(NOW)?.content?.length).toBeLessThanOrEqual(1_500);
+    expect(performance.now() - started).toBeLessThan(3_000);
+    write(fileOf({ events: Array.from({ length: 5_000 }, () => event) }));
+    expect(readCalendar().state).toBe('unreadable');
+  });
+
   test("the home's deny rules are asked first", () => {
     write(fileOf());
     const settings = resolve(FOLDERS.HOME, '.claude', 'settings.json');
@@ -132,6 +154,9 @@ describe('what the agent is told', () => {
   test('one too old to cover today says nothing rather than that the week is free', async () => {
     write(fileOf({ updatedAt: nowISO(new Date(NOW.getTime() - 40 * DAY_MS)), from: day(-40), to: day(-10) }));
     expect(sessionCalendar(NOW)).toEqual({ content: null, note: 'out of date' });
+    write(fileOf({ from: day(3), updatedAt: nowISO(new Date(NOW.getTime() + 3 * DAY_MS)), events: [] }));
+    expect(sessionCalendar(NOW)?.content, 'nor one that starts later').toBeNull();
+    write(fileOf({ updatedAt: nowISO(new Date(NOW.getTime() - 40 * DAY_MS)), from: day(-40), to: day(-10) }));
     expect(briefCalendar(TODAY, NOW)).toBeNull();
     expect(await ask()).toContain('nothing is known about the days asked for');
   });

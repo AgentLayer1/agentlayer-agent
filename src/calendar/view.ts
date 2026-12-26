@@ -1,5 +1,5 @@
 import { TIMEZONE } from '@/config';
-import { DAY_MS, nowTime, shiftDate, todayDate } from '@/shared/date';
+import { DAY_MS, shiftDate, todayDate } from '@/shared/date';
 import { log } from '@/shared/log';
 import { untrusted } from '@/shared/untrusted';
 import { countOf } from '@/shared/utils';
@@ -9,18 +9,21 @@ const LABEL = "the operator's calendar";
 const SESSION_DAYS = 7;
 const SESSION_CHARS = 1_500;
 
-const dayLabel = (day: string): string =>
-  new Date(`${day}T12:00:00Z`)
-    .toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
-    .replace(',', '');
+const dayFormat = (timeZone: string): Intl.DateTimeFormat =>
+  new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone });
+const PLAIN_DAY = dayFormat('UTC');
+const LOCAL_DAY = dayFormat(TIMEZONE);
+const LOCAL_TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: TIMEZONE });
 
-const momentLabel = (ms: number): string => `${dayLabel(todayDate(new Date(ms)))} ${nowTime(new Date(ms))}`;
+const dayLabel = (day: string): string => PLAIN_DAY.format(Date.parse(`${day}T12:00:00Z`)).replace(',', '');
+
+const momentLabel = (ms: number): string => `${LOCAL_DAY.format(ms).replace(',', '')} ${LOCAL_TIME.format(ms)}`;
 
 const whenLabel = ({ first, last, time }: CalendarEvent): string => {
   if (!time) {
     return `${first === last ? dayLabel(first) : `${dayLabel(first)} – ${dayLabel(last)}`}, all day`;
   }
-  return `${momentLabel(time.start)} – ${first === last ? nowTime(new Date(time.end)) : momentLabel(time.end)}`;
+  return `${momentLabel(time.start)} – ${first === last ? LOCAL_TIME.format(time.end) : momentLabel(time.end)}`;
 };
 
 const lineOf = (event: CalendarEvent): string =>
@@ -95,7 +98,7 @@ export const sessionCalendar = (now: Date): SessionCalendar | null => {
     const today = todayDate(now);
     const week = shiftDate(today, SESSION_DAYS - 1);
     const to = week < calendar.to ? week : calendar.to;
-    if (to < today) {
+    if (to < today || calendar.from > today) {
       return { content: null, note: 'out of date' };
     }
     const heading = `## Calendar\n\nWhat the operator has on, today through ${dayLabel(to)} (${TIMEZONE}). The \`calendar\` tool has the days after.\n\n`;

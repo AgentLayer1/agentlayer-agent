@@ -6,8 +6,8 @@ import { existsSync, statSync } from 'node:fs';
 import { z } from 'zod';
 
 const VERSION = 1;
-// Thirty busy days come to a few dozen kilobytes.
-const MAX_BYTES = 2 * 1024 * 1024;
+// Thirty busy days come to a few dozen kilobytes. Each session start reads this, so its size is what bounds the wait.
+const MAX_BYTES = 256 * 1024;
 const MAX_NAME = 120;
 
 // The app cleans these too, but the agent can write this file, so nothing in it is taken as the app's word.
@@ -55,6 +55,9 @@ export type CalendarRead =
   | { readonly state: 'unreadable'; readonly problem: string }
   | { readonly state: 'ready'; readonly calendar: Calendar };
 
+// One formatter for every event: `todayDate` makes a new one each time, which a full calendar would feel.
+const DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: TIMEZONE });
+
 const eventOf = (event: z.infer<typeof FILE>['events'][number]): CalendarEvent => {
   const { title, calendar } = event;
   if ('day' in event) {
@@ -62,8 +65,13 @@ const eventOf = (event: z.infer<typeof FILE>['events'][number]): CalendarEvent =
   }
   const { start, end } = event;
   // One that ends at midnight doesn't touch the next day.
-  const last = todayDate(new Date(Math.max(start, end - 1)));
-  return { title, calendar, first: todayDate(new Date(start)), last, time: { start, end } };
+  return {
+    title,
+    calendar,
+    first: DAY.format(start),
+    last: DAY.format(Math.max(start, end - 1)),
+    time: { start, end }
+  };
 };
 
 const inOrder = (a: CalendarEvent, b: CalendarEvent): number =>
@@ -91,17 +99,19 @@ export const readCalendar = (): CalendarRead => {
       return { state: 'none' };
     }
     const path = readable(FILES.CALENDAR);
-    if (statSync(path).size > MAX_BYTES) {
-      return { state: 'unreadable', problem: 'the file is far too large to be a calendar' };
+    const file = statSync(path);
+    // Reading a pipe or a device left in its place would never end.
+    if (!file.isFile() || file.size > MAX_BYTES) {
+      return { state: 'unreadable', problem: 'it is no calendar file, or far too large to be one' };
     }
     const raw: unknown = JSON.parse(readText(path));
     const version = z.object({ v: z.number() }).safeParse(raw).data?.v;
     if (version !== undefined && version > VERSION) {
       return { state: 'newer' };
     }
-    const file = FILE.safeParse(raw);
-    return version === VERSION && file.success
-      ? { state: 'ready', calendar: calendarOf(file.data) }
+    const parsed = FILE.safeParse(raw);
+    return version === VERSION && parsed.success
+      ? { state: 'ready', calendar: calendarOf(parsed.data) }
       : { state: 'unreadable', problem: "the file isn't in a shape the plugin knows" };
   } catch (error) {
     // A parser's own message can quote the file.
@@ -110,10 +120,6 @@ export const readCalendar = (): CalendarRead => {
   }
 };
 
-/** Why there is nothing to show, for the log. */
-export const problemOf = (read: Exclude<CalendarRead, { readonly state: 'ready' }>): string =>
-  read.state === 'unreadable'
-    ? read.problem
-    : read.state === 'newer'
-      ? 'a newer Oppi wrote the file'
-      : 'nothing is shared';
+/** Why a file that is there says nothing, for the log. */
+export const problemOf = (read: Extract<CalendarRead, { readonly state: 'newer' | 'unreadable' }>): string =>
+  read.state === 'newer' ? 'a newer Oppi wrote the file' : read.problem;
