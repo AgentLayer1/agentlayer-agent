@@ -4,7 +4,7 @@ import { type JobBook } from '@/responsibilities/ledger';
 import { type ResponsibilityCard } from '@/responsibilities/view';
 import { isRecord } from '@/shared/json-block';
 import { writeFileAtomic } from '@/shared/utils';
-import { isLive, parseLock, type RunnerLock } from '../../mods/heartbeat/contract';
+import { HEALTH, healthOf, isLive, parseLock, type RunnerLock } from '../../mods/heartbeat/contract';
 import { STANDING_OF, STANDINGS, type Group, type Standing } from '../../mods/shared/lanes';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -12,9 +12,6 @@ import { HOME_DAILY_RUNS } from './decide';
 
 const NEXT_SHOWN = 5;
 const RECENT_SHOWN = 30;
-
-/** Where a job stands whose work needs a model, while the heartbeat runs only checks. */
-export const NEEDS_CLAUDE = 'needs Claude';
 
 export interface ViewCard {
   readonly name: string;
@@ -85,16 +82,8 @@ export interface ViewInput {
 
 /** The view of a book and its cards, small enough for a status line to read every few seconds. */
 export const buildView = (input: ViewInput): HeartbeatView => {
-  const { book, runner } = input;
+  const { book, cards, runner } = input;
   const jobs = Object.entries(book.jobs);
-  const checksOnly = input.checks === true && runner?.live !== true && !book.offAt;
-  const cards = input.cards.map((card): ResponsibilityCard => {
-    if (!checksOnly || !input.needsRunner(card.name) || STANDING_OF[card.group] !== 'on') {
-      return card;
-    }
-    const { nextDueAt: _nextDueAt, ...rest } = card;
-    return { ...rest, line: NEEDS_CLAUDE };
-  });
   const slim = (card: ResponsibilityCard): ViewCard => ({
     name: card.name,
     title: card.title,
@@ -182,6 +171,9 @@ export const readView = (path: string = FILES.HEARTBEAT_VIEW): HeartbeatView | n
     return null;
   }
 };
+
+/** Whether what ticks this home runs only checks, so no work that needs a model will happen. */
+export const isChecksOnly = (now: Date): boolean => healthOf(readView(), now) === HEALTH.checks;
 
 /** Writes the view as JSON, and as a script `dashboard.html` loads from disk. */
 export const writeView = (view: HeartbeatView): void => {

@@ -538,12 +538,14 @@ export const viewNow = async (now: Date, known?: TickKnown): Promise<HeartbeatVi
   const loaded = known?.loaded ?? loadAll(await cachedRoots());
   const book = readBook();
   const byName = new Map(agreementsIn(loaded).map((agreement) => [agreement.name, agreement]));
+  const runner = known ? known.runner : (saved?.runner ?? null);
+  const checks = known ? known.checks : saved?.checks === true;
   return buildView({
     tickedAt: known?.tickedAt ?? saved?.tickedAt ?? '',
     book,
-    cards: withoutReplaced(cardsOf(loaded, now, book)),
-    runner: known ? known.runner : (saved?.runner ?? null),
-    checks: known ? known.checks : saved?.checks === true,
+    cards: withoutReplaced(cardsOf(loaded, now, book, checks && runner?.live !== true && !book.offAt)),
+    runner,
+    checks,
     needsRunner: (job) => !kindOf(byName.get(job) ?? {}).postsCard,
     day: dayIn(now, TIMEZONE),
     refreshedAt: known?.refreshedAt ?? refreshedAtNow(),

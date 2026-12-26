@@ -56,7 +56,7 @@ export const LOST = {
   agent: 'error: its agent is gone; the run was lost',
   unattached: 'error: no agent took the run within 5 minutes',
   timedOut: 'error: timed out',
-  card: 'error: its card was never posted',
+  card: 'the tick that claimed it was cut off; due again',
   redefined: 'error: its job changed before the run started'
 } as const;
 
@@ -351,7 +351,7 @@ const recordEnded = (
   // An interrupted run leaves the job as it was, says so, and runs again on its schedule: no card, alert or report, and
   // it never counts toward the job's runs today. A run that gets another try ends the same way, its retry in the slot
   // with whatever already waited there.
-  const retries = mayRetry(agreement, held.run, reason, answer);
+  const retries = !ctx.checksOnly && mayRetry(agreement, held.run, reason, answer);
   if (retries || isInterruption(held.run, reason, answer)) {
     const line = readOutcome(endedAnswer(answer, reason)).text;
     const ended: ResponsibilityState = {
@@ -558,12 +558,16 @@ const endLost = (acc: Acc, ctx: Ctx): Acc =>
   Object.entries(acc.book.jobs).reduce((next, [name, state]) => {
     const run = state.run;
     const line = run ? lostLine(ctx, isSettling(acc.book), run) : null;
-    return run && line
-      ? log(
-          recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost),
-          `${name}: ${line}`
-        )
-      : next;
+    if (!run || !line) {
+      return next;
+    }
+    // A tick can be stopped with its card already out, so the claim just goes and the job is due again: a card that is
+    // there is never posted twice.
+    const ended =
+      line === LOST.card
+        ? { ...next, book: releaseClaim(next.book, name, run.id) }
+        : recordEnded(next, ctx, name, run.id, run.startedAt, line, END_REASON.lost);
+    return log(ended, `${name}: ${line}`);
   }, acc);
 
 // The brain's last try came after its last refresh, so it never finished, and it is still inside the retry window.
@@ -705,13 +709,14 @@ const admit = (acc: Acc, ctx: Ctx, candidate: Candidate): Acc => {
   const { job } = candidate;
   const agreement = ctx.byName.get(job);
   const kind = kindOfJob(ctx, job);
-  if (ctx.checksOnly && !kind.postsCard) {
+  const settling = isSettling(acc.book);
+  // Just after a sleep a runner may be there and not have beaten yet, so nothing is let go for good until that settles.
+  if (ctx.checksOnly && !kind.postsCard && !settling) {
     return passOver(acc, ctx, job);
   }
   const readsTasks = kind.kind === KINDS.tasks.kind;
   const state = jobOf(acc.book, job);
   const { runner, seen } = ctx.input;
-  const settling = isSettling(acc.book);
   const besideBrain = kind.kind === KINDS.scout.kind || kind.kind === KINDS.brain.kind;
   const waitsForBrain = !kind.postsCard && isLive(acc, BRAIN) && !besideBrain;
   if (settling || waitsForBrain || isLive(acc, job) || (kind.queued && queueHeld(acc, job))) {
@@ -999,7 +1004,7 @@ export const decide = (input: DecideInput): Decision => {
   };
 };
 
-/** The book with a card's claim let go, after its post failed, so the next tick claims and posts it again. */
+/** The book with a card's claim let go, after its post failed or was cut off, so a tick claims and posts it again. */
 export const releaseClaim = (book: JobBook, job: string, runId: string): JobBook => {
   const state = jobOf(book, job);
   return state.run?.id === runId ? withJob(book, job, withoutRun(state, runId)) : book;

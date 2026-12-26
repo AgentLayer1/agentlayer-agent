@@ -49,6 +49,22 @@ describe('coveredOnDuty', () => {
     expect(copy?.settings, 'replaces is the agreement’s, never a setting handed to the run').not.toHaveProperty('replaces');
     expect([...coveredOnDuty(cards)].toSorted()).toEqual(['briefing-evening', 'briefing-morning']);
   });
+
+  test('leaves to sync the work that needs a model where only checks run, and says so on its card', () => {
+    const home = join(base, 'checks-only');
+    mkdirSync(home, { recursive: true });
+    ['morning-brief', 'weekly-goals'].forEach((name) => writeFileSync(join(home, `${name}.md`), '---\nstatus: pilot\n---\n'));
+    const roots = { home, plugins: [], builtin: resolve(FOLDERS.ROOT, 'responsibilities') };
+    const cards = gatherCards(roots, new Date(), EMPTY_BOOK, true);
+    const cardFor = (name: string) => cards.find((card) => card.name === name);
+    expect(cardFor('morning-brief')).toMatchObject({ line: 'needs Claude', needsClaude: true });
+    expect(cardFor('morning-brief')?.nextDueAt).toBeUndefined();
+    expect(cardFor('weekly-goals')?.needsClaude).toBeUndefined();
+    expect(cardFor('weekly-goals')?.nextDueAt).toBeDefined();
+    expect([...coveredOnDuty(cards)]).not.toContain('briefing-morning');
+    expect([...coveredOnDuty(cards)]).toContain('goals-week');
+    expect([...coveredOnDuty(gatherCards(roots, new Date(), EMPTY_BOOK, false))]).toContain('briefing-morning');
+  });
 });
 
 describe('withoutReplaced', () => {

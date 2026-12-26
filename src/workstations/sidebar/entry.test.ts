@@ -63,16 +63,13 @@ test('a runner whose tab let go of its lock since the last tick reads as no runn
   expect(homeEntry(NOVA_HOME, NOVA, { ...NOVA_STATE, heartbeat: null }).heartbeatState.health).toBe('no-runner');
 });
 
-test('while the heartbeat runs only checks, a job whose work needs a model says so and has no next run', () => {
+test('while the heartbeat runs only checks, a job whose card says it needs Claude carries that to the page, with no cadence', () => {
   const view = NOVA_STATE.view ? { ...NOVA_STATE.view, checks: true as const } : null;
-  const entry = homeEntry(NOVA_HOME, NOVA, { ...NOVA_STATE, heartbeat: null, view });
+  const responsibilities = (NOVA_STATE.responsibilities ?? []).map((card) => ({ ...card, needsClaude: true as const }));
+  const entry = homeEntry(NOVA_HOME, NOVA, { ...NOVA_STATE, heartbeat: null, view, responsibilities });
   expect(entry.heartbeatState.health).toBe('checks');
-  const asleep = entry.responsibilities.filter(({ needsClaude }) => needsClaude);
-  expect(asleep.length).toBeGreaterThan(0);
-  asleep.forEach((job) => {
-    expect(job.line).toBe('needs Claude');
-    expect(job.nextDueAt).toBeUndefined();
-  });
+  expect(entry.responsibilities.length).toBeGreaterThan(0);
+  expect(entry.responsibilities.every(({ needsClaude, cadence }) => needsClaude === true && cadence === undefined)).toBe(true);
   expect(homeEntry(NOVA_HOME, NOVA, NOVA_STATE).responsibilities.some(({ needsClaude }) => needsClaude)).toBe(false);
 });
 

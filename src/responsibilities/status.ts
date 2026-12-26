@@ -1,3 +1,4 @@
+import { isChecksOnly } from '@/heartbeat/view';
 import { jobOf, readBook, type JobBook } from '@/responsibilities/ledger';
 import { KINDS, kindOf } from '@/responsibilities/kinds';
 import { loadAll, type Roots } from '@/responsibilities/load';
@@ -12,12 +13,15 @@ const isOnDuty = (card: ResponsibilityCard): boolean => STANDING_OF[card.group] 
 
 /**
  * What the heartbeat has taken over from sync: each check a job on duty (or stuck on the operator) covers, itself or
- * through the shipped job it replaces. Sync leaves these to the heartbeat rather than asking a second time.
+ * through the shipped job it replaces. Sync leaves these to the heartbeat rather than asking a second time, but not work
+ * that needs a model where only checks run, which nobody would do.
  */
 export const coveredOnDuty = (cards: readonly ResponsibilityCard[]): ReadonlySet<string> => {
   const byName = new Map(cards.map((card) => [card.name, card]));
   return new Set(
-    cards.filter(isOnDuty).flatMap((card) => [...card.covers, ...(card.replaces ? (byName.get(card.replaces)?.covers ?? []) : [])])
+    cards
+      .filter((card) => isOnDuty(card) && !card.needsClaude)
+      .flatMap((card) => [...card.covers, ...(card.replaces ? (byName.get(card.replaces)?.covers ?? []) : [])])
   );
 };
 
@@ -31,11 +35,15 @@ export const withoutReplaced = (cards: readonly ResponsibilityCard[]): Responsib
 };
 
 /** Every responsibility's card, merged across its layers and joined with its state: the one read every surface uses. */
-export const gatherCards = (roots: Roots, now: Date = new Date(), book: JobBook = readBook()): ResponsibilityCard[] =>
-  cardsOf(loadAll(roots), now, book);
+export const gatherCards = (
+  roots: Roots,
+  now: Date = new Date(),
+  book: JobBook = readBook(),
+  checksOnly: boolean = isChecksOnly(now)
+): ResponsibilityCard[] => cardsOf(loadAll(roots), now, book, checksOnly);
 
 /** The cards of responsibilities already loaded, for a caller that read them for something else too. */
-export const cardsOf = (all: readonly Loaded[], now: Date, book: JobBook): ResponsibilityCard[] => {
+export const cardsOf = (all: readonly Loaded[], now: Date, book: JobBook, checksOnly: boolean): ResponsibilityCard[] => {
   const day = todayDate(now);
   return sortCards(
     all.map((loaded) => {
@@ -45,9 +53,19 @@ export const cardsOf = (all: readonly Loaded[], now: Date, book: JobBook): Respo
         loaded.kind === 'valid' && loaded.agreement.schedule
           ? nextDue(loaded.agreement.schedule, state, now)?.toISOString()
           : undefined;
-      return scoutAsItIs(cardOf(loaded, state, day, due));
+      const card = scoutAsItIs(cardOf(loaded, state, day, due));
+      return checksOnly ? withoutModel(card) : card;
     })
   );
+};
+
+// One that waits on the operator or failed keeps its own words, which still need them.
+const withoutModel = (card: ResponsibilityCard): ResponsibilityCard => {
+  if (kindOf(card).postsCard || STANDING_OF[card.group] !== 'on') {
+    return card;
+  }
+  const { nextDueAt: _nextDueAt, ...rest } = card;
+  return { ...rest, line: 'needs Claude', needsClaude: true };
 };
 
 // The scout runs only while the home has notes on; with them off its card says so, not that it hasn't run yet.

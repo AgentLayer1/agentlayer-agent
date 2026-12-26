@@ -4,7 +4,7 @@ import { emitRefusal } from '@/heartbeat/command';
 import { TRIGGER } from '@/heartbeat/decide';
 import { emitEvent, newEventId } from '@/heartbeat/inbox';
 import { retireResultCard } from '@/heartbeat/results';
-import { readRunner, readView, runnerLive } from '@/heartbeat/view';
+import { isChecksOnly, readRunner, runnerLive } from '@/heartbeat/view';
 import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
 import { clearError } from '@/responsibilities/ledger';
 import { cachedRoots } from '@/responsibilities/load';
@@ -15,7 +15,6 @@ import { STATUS_FOR_VERB, setStatus } from '@/responsibilities/write';
 import { ACTION_STATUS, reportAction, type ActionResult } from '@/shared/activity';
 import { nowISO } from '@/shared/date';
 import { CLI_COMMAND } from '@/shared/naming';
-import { HEALTH, healthOf } from '../../mods/heartbeat/contract';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} responsibility <command>`,
@@ -157,7 +156,7 @@ const actOn = (card: ResponsibilityCard, command: JobVerb, roots: Awaited<Return
     return { status: ACTION_STATUS.applied, line: `Cleared · ${card.title}` };
   }
   const { runNow, postsCard } = kindOf(card);
-  if (command === 'run' && !postsCard && healthOf(readView(), new Date()) === HEALTH.checks) {
+  if (command === 'run' && !postsCard && isChecksOnly(new Date())) {
     return {
       status: ACTION_STATUS.unchanged,
       line: `${card.title} needs Claude, and this heartbeat runs only checks. Switch it to Claude in the Mac app’s settings, or ask your agent for it in a session.`

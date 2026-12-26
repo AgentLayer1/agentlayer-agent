@@ -400,15 +400,19 @@ describe('card jobs', () => {
     expect(view.running).toEqual([]);
   });
 
-  test("a claim whose post never ended is ended by the clock; one whose post failed is let go for the next tick", () => {
+  test('a claim whose tick was cut off goes by the clock and is claimed afresh, with no failure recorded; one whose post failed is let go for the next tick', () => {
     const yesterday = bookWith({ 'weekly-goals': { lastRunAt: at(-24 * 60) } }, { wokeAt: at(-1) });
     const claimed = decide(input({ agreements: [CARD], book: yesterday }));
     const runId = jobOf(claimed.book, 'weekly-goals').run?.id ?? '';
     const later = (minutes: number): DecideInput =>
       input({ agreements: [CARD], book: claimed.book, now: new Date(NOW.getTime() + minutes * 60_000), lastTickAt: at(minutes - 1) });
     expect(jobOf(decide(later(4)).book, 'weekly-goals').run?.id, 'still posting').toBe(runId);
-    const lost = jobOf(decide(later(6)).book, 'weekly-goals');
-    expect([lost.run, lost.history[0]?.line]).toEqual([undefined, 'its card was never posted']);
+    const cutOff = decide(later(6));
+    const again = jobOf(cutOff.book, 'weekly-goals');
+    expect(again.run?.startedAt).toBe(at(6));
+    expect([again.history, again.lastOutcome]).toEqual([[], undefined]);
+    expect(cutOff.effects.filter((item) => item.kind === 'card')).toHaveLength(1);
+    expect(cutOff.effects.filter((item) => item.kind === 'alert')).toEqual([]);
     const released = releaseClaim(claimed.book, 'weekly-goals', runId);
     expect(jobOf(released, 'weekly-goals').run).toBeUndefined();
     expect(decide(input({ agreements: [CARD], book: released })).effects.filter((item) => item.kind === 'card')).toHaveLength(1);
@@ -1229,8 +1233,20 @@ describe('a heartbeat that runs only checks', () => {
     const book = bookWith({ brief: { run: runOf('brief') } }, { wokeAt: at(-1) });
     const decision = decide(input({ ...checks, runner: { ...RUNNER, live: false }, agreements: [BRIEF], book }));
     expect(jobOf(decision.book, 'brief')).toMatchObject({ lastOutcome: 'interrupted' });
+    expect(jobOf(decision.book, 'brief').lastLine).not.toContain('trying once more');
     expect(jobOf(decision.book, 'brief').run).toBeUndefined();
     expect(jobOf(decision.book, 'brief').pending).toBeUndefined();
+  });
+
+  test('just after the Mac wakes it lets nothing go, since a runner may not have beaten yet; that runner then takes the work', () => {
+    const asleep = { ...checks, runner: { ...RUNNER, live: false }, agreements: [BRIEF], lastTickAt: at(-600) };
+    const woken = decide(input({ ...asleep, book: bookWith({ brief: yesterday }) })).book;
+    expect(jobOf(woken, 'brief')).toMatchObject({ pending: { trigger: 'schedule' } });
+    expect(jobOf(woken, 'brief').passedAt).toBeUndefined();
+    expect(started({ agreements: [BRIEF], book: woken, lastTickAt: at(2), now: new Date(at(3)) })).toEqual(['brief']);
+    const nobody = decide(input({ ...asleep, book: woken, lastTickAt: at(2), now: new Date(at(3)) })).book;
+    expect(jobOf(nobody, 'brief').pending).toBeUndefined();
+    expect(jobOf(nobody, 'brief').passedAt).toBe(at(3));
   });
 });
 
