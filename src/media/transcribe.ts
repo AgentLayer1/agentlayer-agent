@@ -8,6 +8,7 @@ import { BROWSER } from '@/config';
 import { yap } from '@/media/engines/yap';
 import { label, resolveMediaPath, stampedPath } from '@/media/files';
 import { mkdirSync, writeFileSync } from '@/shared/home-files';
+import { readable } from '@/shared/readable';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -81,7 +82,7 @@ export const writeTranscript = (
 
 /** Transcribe a local audio or video file into `<captures>/<stamp>-<name>/transcript.{json,md}`. */
 export const transcribe = async (options: TranscribeOptions): Promise<TranscriptResult> => {
-  const file = resolveMediaPath(options.file);
+  const file = readable(resolveMediaPath(options.file));
   if (!existsSync(file)) {
     throw new Error(`Media not found: ${file}`);
   }

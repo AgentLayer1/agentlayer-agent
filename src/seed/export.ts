@@ -11,6 +11,7 @@ import { FILES, FOLDERS, KNOWLEDGE } from '@/config';
 import { agentNameIn, NAME_RE, renameAgent, withoutFormerNames } from '@/shared/agent-name';
 import { env } from '@/shared/env';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from '@/shared/home-files';
+import { readable } from '@/shared/readable';
 import { readText, slugify } from '@/shared/text';
 import {
   CREDENTIAL_KEY_RE,
@@ -139,6 +140,7 @@ export const exportSeed = (options: SeedExportOptions): SeedExportResult => {
     const files: SeedFileEntry[] = [];
     const renamed: string[] = [];
     for (const path of paths) {
+      readable(resolve(home, path));
       const destination = join(staging, 'files', path);
       mkdirSync(dirname(destination), { recursive: true });
       if (IDENTITY_FILES.has(path)) {

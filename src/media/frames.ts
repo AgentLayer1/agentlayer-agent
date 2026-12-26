@@ -19,6 +19,7 @@ import { insideCaptures, label, resolveMediaPath, stampedPath } from '@/media/fi
 import { runTool } from '@/media/run';
 import { mkdirSync, rmSync } from '@/shared/home-files';
 import { runGroup } from '@/shared/process-group';
+import { readable } from '@/shared/readable';
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
@@ -190,7 +191,7 @@ async function samplePasses(
 
 /** Extract analysable still frames from a local video. Throws on missing ffmpeg or file. */
 export async function extractFrames(options: ExtractFramesOptions): Promise<FrameExtraction> {
-  const videoPath = resolveMediaPath(options.video);
+  const videoPath = readable(resolveMediaPath(options.video));
   if (!existsSync(videoPath)) {
     throw new Error(`Video not found: ${videoPath}`);
   }

@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFile, writeFileSync } f
 import { htmlToMarkdown, renderExtracted } from '@/shared/html-to-markdown';
 import { log } from '@/shared/log';
 import { pdfText } from '@/shared/pdf-text';
+import { readable } from '@/shared/readable';
 import { clip } from '@/shared/text';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { untrusted } from '@/shared/untrusted';
@@ -192,9 +193,9 @@ interface NormalizedInput {
 function normalizeInput(input: string): NormalizedInput {
   if (WEB_URL.test(input)) return { url: input, isFile: false, filePath: null };
   if (input.startsWith('file://')) {
-    return { url: input, isFile: true, filePath: fileURLToPath(input) };
+    return { url: input, isFile: true, filePath: readable(fileURLToPath(input)) };
   }
-  const filePath = isAbsolute(input) ? input : resolve(process.cwd(), input);
+  const filePath = readable(isAbsolute(input) ? input : resolve(process.cwd(), input));
   return { url: pathToFileURL(filePath).href, isFile: true, filePath };
 }
 

@@ -2,6 +2,8 @@ import { existsSync } from 'node:fs';
 import type { BrowserContext, BrowserContextOptions, BrowserType } from 'playwright';
 import { log } from '@/shared/log';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
+import { readable } from '@/shared/readable';
+import { fileURLToPath } from 'node:url';
 
 export interface AcquiredContext {
   context: BrowserContext;
@@ -91,6 +93,21 @@ export async function withBrowserLaunch<T>(launchFn: (timeout: number) => Promis
   }
 }
 
+const isReadable = (url: string): boolean => {
+  try {
+    return Boolean(readable(fileURLToPath(url)));
+  } catch {
+    return false;
+  }
+};
+
+// A page on disk can embed another file, so each one it loads is held to the home's Read rules, not only the page asked for.
+const holdFilesToReadRules = (context: BrowserContext): Promise<unknown> =>
+  context.route(
+    (url) => url.protocol === 'file:',
+    (route) => (isReadable(route.request().url()) ? route.continue() : route.abort())
+  );
+
 export const acquireContext = async (
   chromium: BrowserType,
   options?: BrowserContextOptions
@@ -98,6 +115,7 @@ export const acquireContext = async (
   const browser = await withBrowserLaunch((timeout) => chromium.launch({ headless: true, timeout }));
   try {
     const context = await browser.newContext(options);
+    await holdFilesToReadRules(context);
     return { context, close: () => browser.close() };
   } catch (error) {
     await browser.close().catch(() => {});

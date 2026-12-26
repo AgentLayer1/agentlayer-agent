@@ -16,6 +16,7 @@ import type { CompileState, IngestedEntry, PartialEntry } from '@/knowledge/type
 import { agentDisplayName, agentFormerNames } from '@/shared/agent-name';
 import { nowISO } from '@/shared/date';
 import { mkdir, mkdirSync, rename, renameSync, rm, rmSync, writable } from '@/shared/home-files';
+import { readable } from '@/shared/readable';
 import { touchSyncLock } from '@/shared/sync-lock';
 import { readTextAsync } from '@/shared/text';
 import { execFileSync } from 'node:child_process';
@@ -183,7 +184,7 @@ function buildSessionPrompt(fileName: string, chunkContent: string): string {
 }
 
 async function buildFeedbackPrompt(): Promise<string> {
-  const feedback = await readTextAsync(FILES.FEEDBACK);
+  const feedback = await readTextAsync(readable(FILES.FEEDBACK));
   return renderTemplate(FEEDBACK_TEMPLATE, {
     ...agentVars(),
     memoryIndexPath: FILES.MEMORY,
