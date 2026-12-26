@@ -68,7 +68,8 @@ export const readProbe = (home: string, userDir = homedir()): Probe => {
     exists: (path) => existsSync(join(home, path)),
     finances: financeEntities(home),
     macos,
-    macApp: macos && existsSync(MAC_APP),
+    // The operator's own Applications folder counts too, as the installer has it.
+    macApp: macos && [MAC_APP, join(userDir, MAC_APP)].some((path) => existsSync(path)),
     command: (name) => Bun.which(name) !== null,
     hosts: {
       codex: { installed: runVersion('codex') !== null, wired: host('codex').usedBy(home) },

@@ -5,17 +5,19 @@ import { existsSync } from 'node:fs';
 
 /** The Mac app's executable, which the app names on every command and session it starts. */
 const APP_VAR = 'AGENTLAYER_APP';
-// Longer than the app gives itself for one of these, so its own answer comes first, and shorter than it waits for the
+// Longer than the app gives itself to open a session, so its own answer comes first, and shorter than it waits for the
 // command that asked.
 const ANSWER_MS = 20_000;
+// A tick can have several to show, and has the Mac's plain kind to fall back on.
+const NOTIFY_MS = 5_000;
 
 /** Runs the app's executable and waits: what it said when it did what was asked, else throws with why. */
-const ask = (args: string[], input = ''): string => {
+const ask = (args: string[], input = '', timeout = ANSWER_MS): string => {
   const { exitCode, stdout, stderr } = Bun.spawnSync([env(APP_VAR) ?? '', ...args], {
     stdin: Buffer.from(input),
     stdout: 'pipe',
     stderr: 'pipe',
-    timeout: ANSWER_MS
+    timeout
   });
   if (exitCode === null) {
     throw new Error('The app didn’t answer in time. Check whether it opened before trying again.');
@@ -40,6 +42,6 @@ export const appWorkstation: Workstation = {
     name: 'app',
     available: () => isAppHere(env(APP_VAR)),
     // Refused until the operator allowed the app notifications, which leaves this one to the Mac's plain kind.
-    deliver: (title, body) => void ask(['notify', '--home', FOLDERS.HOME, '--title', title], body)
+    deliver: (title, body) => void ask(['notify', '--home', FOLDERS.HOME, '--title', title], body, NOTIFY_MS)
   }
 };

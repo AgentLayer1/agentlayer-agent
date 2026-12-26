@@ -1,9 +1,9 @@
 /**
  * Normalize cross-references in the wiki TO wikilinks
  * (`[[path/to/article(#anchor)?(|alias)?]]`). The Karpathy convention is that
- * wikilinks are the canonical form for in-wiki links — they survive
- * moves better than relative paths, and read as intent-not-resolution. Project READMEs live outside the wiki and keep
- * standard markdown links.
+ * wikilinks are the canonical form for in-wiki links — they survive moves
+ * better than relative paths, and read as intent-not-resolution. Project
+ * READMEs live outside the wiki and keep standard markdown links.
  *
  * Coverage:
  *   - Markdown links `[Display](path.md(#anchor)?)` pointing at any file

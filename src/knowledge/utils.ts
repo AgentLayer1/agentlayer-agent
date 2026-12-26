@@ -108,7 +108,7 @@ export async function loadTaskTargets(): Promise<Set<string>> {
  *  - a HOME-root doc (`USER`, `SOUL`, `IDENTITY`, `CLAUDE`; leading slash + `.md` tolerated)
  *  - a task file under `projects/<proj>/tasks/` or its `archive/` by full slug or bare ID (`en-027`)
  *
- * The wiki spans more than `knowledge/` : links are read from HOME, so they
+ * The wiki spans more than `knowledge/`: links are read from HOME, so they
  * legitimately cross into HOME-root docs and the task tree. Resolving only within
  * `knowledge/` produced false "broken link" errors.
  *
