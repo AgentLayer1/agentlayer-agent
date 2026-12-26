@@ -155,7 +155,7 @@ export async function sessionStart({
       try {
         // A file in its own place holds what it always did; only a link could lead to one the home's rules hold back,
         // and those rules can't be read while its settings are broken.
-        const base = [FOLDERS.KNOWLEDGE, FOLDERS.HOME].find((folder) => isInside(path, folder)) ?? path;
+        const base = [FOLDERS.HOME, FOLDERS.KNOWLEDGE].find((folder) => isInside(path, folder)) ?? path;
         const isLinked = resolvedPath(path) !== join(resolvedPath(base), relative(base, path));
         return render(name, readFileSync(isLinked ? readable(path) : path, 'utf-8'));
       } catch (err) {

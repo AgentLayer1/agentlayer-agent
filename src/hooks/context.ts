@@ -643,10 +643,10 @@ async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAUL
     ]);
   }
 
-  // Extensions change how skills behave, so they sit ahead of the long lanes too and the size cap never cuts them. The
-  // calendar follows: it has a cap of its own, and a cut would take its wrapper's closing tag.
-  const kept = [extensions?.content, calendar?.content].filter((part) => typeof part === 'string');
-  return { dateStr, entries, parts: [today, ...warnings, ...kept, ...parts] };
+  // The calendar comes first, with a cap of its own: a cut there would take its wrapper's closing tag. Extensions change how
+  // skills behave, so they sit ahead of the long lanes too and the size cap never cuts them.
+  const kept = [calendar?.content, ...warnings, extensions?.content].filter((part) => typeof part === 'string');
+  return { dateStr, entries, parts: [today, ...kept, ...parts] };
 }
 
 /** Join the parts under the hook's size cap; a cut inside a code fence closes the fence so what follows isn't swallowed. */

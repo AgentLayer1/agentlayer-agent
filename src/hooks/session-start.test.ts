@@ -210,6 +210,26 @@ describe('sessionStart', () => {
     expect(result.additionalContext).toContain('USER.md unreadable');
   });
 
+  test('codex protocol: a knowledge folder that is itself a link is held to the same rules', async () => {
+    const outside = mkdtempSync(resolve(tmpdir(), 'session-start-denied-'));
+    writeFileSync(resolve(outside, 'index.md'), 'the private index');
+    const contextWith = async (deny: string[]): Promise<string> => {
+      const result = await withHome(
+        (home) => {
+          markedHome(home, { 'SOUL.md': '# Soul\n', '.claude/settings.json': JSON.stringify({ permissions: { deny } }) });
+          symlinkSync(outside, resolve(home, 'knowledge'));
+        },
+        () => sessionStart({ host: codexHost })
+      );
+      return result.additionalContext ?? '';
+    };
+    const [denied, allowed] = [await contextWith([`Read(/${realpathSync(outside)}/**)`]), await contextWith([])];
+    rmSync(outside, { recursive: true, force: true });
+    expect(denied).not.toContain('the private index');
+    expect(denied).toContain('knowledge/index.md unreadable');
+    expect(allowed, 'a folder nothing denies still loads').toContain('the private index');
+  });
+
   test('codex protocol: settings that don’t parse never cost the agent its identity', async () => {
     const result = await withHome(
       (home) => markedHome(home, { 'AGENTS.md': '# AGENTS.md\n', 'SOUL.md': 'I am Nova.\n', '.claude/settings.json': '{ "permissions": {}, }' }),
@@ -250,7 +270,7 @@ describe('sessionStart', () => {
     expect(section).toMatch(/…and \d+ more/);
     expect(section).toContain('</untrusted-source>');
     expect(sections.filter((part) => part !== section).join('\n\n---\n\n')).toBe(without.context);
-    expect(sections.findIndex((part) => part === section)).toBeLessThan(sections.findIndex((part) => part.startsWith('## Pinned')));
+    expect(sections.indexOf(section), 'ahead of everything with no cap of its own, so the cut never opens its wrapper').toBe(1);
 
     expect(broken.error).toBeUndefined();
     expect(broken.context).toBe(without.context);

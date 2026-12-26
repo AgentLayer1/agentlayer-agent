@@ -1,7 +1,7 @@
 import { FILES, FOLDERS, TIMEZONE } from '@/config';
 import { DAY_MS, localISO, nowISO, shiftDate, todayDate } from '@/shared/date';
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { readCalendar } from './read';
 import { tools } from './tool';
@@ -72,6 +72,12 @@ describe('reading the file', () => {
     mkdirSync(FILES.CALENDAR, { recursive: true });
     expect(readCalendar().state).toBe('unreadable');
     rmSync(FILES.CALENDAR, { recursive: true });
+
+    const another = resolve(dirname(FILES.CALENDAR), 'another-agents.json');
+    writeFileSync(another, JSON.stringify(fileOf()));
+    symlinkSync(another, FILES.CALENDAR);
+    expect(readCalendar().state, 'a link to somebody else’s').toBe('unreadable');
+    [FILES.CALENDAR, another].forEach((path) => rmSync(path));
 
     const [event] = fileOf().events;
     const full = JSON.stringify(fileOf({ events: Array.from({ length: 2_000 }, () => ({ ...event, title: 'x' })) }));

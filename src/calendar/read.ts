@@ -2,7 +2,7 @@ import { FILES, TIMEZONE } from '@/config';
 import { shiftDate, todayDate } from '@/shared/date';
 import { readable } from '@/shared/readable';
 import { readText } from '@/shared/text';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, lstatSync } from 'node:fs';
 import { z } from 'zod';
 
 const VERSION = 1;
@@ -81,6 +81,7 @@ const calendarOf = ({ updatedAt, from, to, timeZone, pendingInvitations, events 
   const written = todayDate(new Date(updatedAt));
   return {
     updatedAt,
+    // Written from another zone, its first day here can miss some early hours. They had passed before it was written.
     from: written < from ? written : from,
     // Its last day ends at another hour here, so that day is only partly covered.
     to: timeZone === TIMEZONE ? to : shiftDate(to, -1),
@@ -99,8 +100,8 @@ export const readCalendar = (): CalendarRead => {
       return { state: 'none' };
     }
     const path = readable(FILES.CALENDAR);
-    const file = statSync(path);
-    // Reading a pipe or a device left in its place would never end.
+    const file = lstatSync(path);
+    // The app never leaves a link here, so one leads to somebody else's file, and reading a pipe would never end.
     if (!file.isFile() || file.size > MAX_BYTES) {
       return { state: 'unreadable', problem: 'it is no calendar file, or far too large to be one' };
     }
