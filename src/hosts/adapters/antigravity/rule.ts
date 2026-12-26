@@ -5,8 +5,8 @@
  */
 import { antigravityHost } from '@/hosts/adapters/antigravity/host';
 import { renderGlossary } from '@/hosts/dialect';
+import { writeFileSync } from '@/shared/home-files';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
-import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const RULE_FILE = join(PLUGIN_SOURCE_ROOT, 'rules', 'antigravity.md');

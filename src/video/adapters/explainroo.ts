@@ -2,11 +2,12 @@
  * explainroo (MIT, github.com/vincentsch/explainroo), run through npx at a pinned version, never installed as a dependency.
  */
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { runProgram } from '@/media/run';
 import { env, envWithoutSecrets } from '@/shared/env';
+import { writeFileSync } from '@/shared/home-files';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { VideoKind, VideoStep, type Outcome, type StepInput, type VideoBrand, type VideoEngine, type VideoPart, type VideoSpec } from '../contract';
 import { copyAssets, filesSince } from '../files';

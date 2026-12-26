@@ -2,13 +2,14 @@
  * Films `film.html` frame by frame at exact clock times, so a long film never drifts the way a live screen recording does.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Page } from 'playwright';
 import { acquireContext, chromiumInstalled, getChromium } from '@/browser/deps';
 import { durationOf, FFMPEG_MISSING } from '@/media/frames';
 import { runProgram } from '@/media/run';
+import { mkdirSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { escapeHtml } from '@/shared/html';
 import { FRAMES, VideoKind, VideoStep, type Outcome, type StepInput, type VideoBrand, type VideoEngine, type VideoSpec } from './contract';
 import { copyAssets, filesSince } from './files';

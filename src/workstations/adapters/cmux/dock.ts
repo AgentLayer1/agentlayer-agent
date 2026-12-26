@@ -1,7 +1,8 @@
-import { copyFileSync, existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { backupsOf, newBackup } from '@/home/backups';
+import { copyFileSync, renameSync, rmSync } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
 import { slugify } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';

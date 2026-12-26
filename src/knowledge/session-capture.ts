@@ -25,24 +25,13 @@ import {
 } from '@/knowledge/session-index';
 import { redactSecrets } from '@/knowledge/utils';
 import { nowTime, todayDate } from '@/shared/date';
+import { appendFile, link, mkdir, rename, rm, truncate, writeFile } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
 import { log as baseLog } from '@/shared/log';
 import { writeJsonAtomic } from '@/shared/utils';
 import type { CaptureEvent, SessionIndex, TranscriptTurn } from '@/knowledge/types';
 import { existsSync } from 'node:fs';
-import {
-  appendFile,
-  link,
-  mkdir,
-  readdir,
-  readFile,
-  rename,
-  rm,
-  stat,
-  truncate,
-  utimes,
-  writeFile
-} from 'node:fs/promises';
+import { readdir, readFile, stat, utimes } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { relative, resolve } from 'node:path';
 

@@ -19,12 +19,13 @@
  * `~/.config/cmux/`. `AGENT_UPGRADE_OPTIONS` may carry `managerUrl`. Contract: prints a single-line JSON report as its
  * LAST stdout line; exits non-zero on failure.
  */
-import { copyFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { dockConfigPath, sidebarControls } from '../../../mods/workstations/adapters/cmux/read';
 import { backupsOf, newBackup } from '../../../src/home/backups';
 import { agentDisplayName } from '../../../src/shared/agent-name';
+import { copyFileSync, rmSync } from '../../../src/shared/home-files';
 import { isRecord, valueAt } from '../../../src/shared/json-block';
 import { PLUGIN_SOURCE_ROOT } from '../../../src/shared/naming';
 import { writeFileAtomic } from '../../../src/shared/utils';

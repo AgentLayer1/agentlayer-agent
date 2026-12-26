@@ -3,10 +3,11 @@
  */
 
 import { FOLDERS, KNOWLEDGE, TIMEZONE } from '@/config';
+import { unlink, writeFile } from '@/shared/home-files';
 import { log as baseLog } from '@/shared/log';
 import { readTextAsync } from '@/shared/text';
 import { existsSync } from 'fs';
-import { readdir, unlink, writeFile } from 'fs/promises';
+import { readdir } from 'fs/promises';
 import { resolve } from 'path';
 
 const log = baseLog.knowledge.with('prune');

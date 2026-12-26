@@ -19,8 +19,9 @@
  * file.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
+import { unlinkSync, writeFileSync } from '@/shared/home-files';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { dbConnections, secret } from '@/shared/env';
 import { defineTool, type ToolDef } from '@/shared/tool-def';

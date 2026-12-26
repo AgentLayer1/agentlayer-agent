@@ -1,4 +1,5 @@
 import { envWithoutSecrets } from '@/shared/env';
+import { writable } from '@/shared/home-files';
 import { log } from '@/shared/log';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
@@ -37,7 +38,7 @@ export const runGroup = async (
   }
 
   const started = performance.now();
-  const logFd = logFile ? openSync(logFile, 'a') : undefined;
+  const logFd = logFile ? openSync(writable(logFile), 'a') : undefined;
   const child = spawn(command, args, {
     cwd,
     env: env ?? envWithoutSecrets(),

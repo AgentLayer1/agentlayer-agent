@@ -2,10 +2,11 @@
  * The Slack sign-ins: one `<team_id>.json` per workspace in the deny-gated `secrets/slack/`, so one workspace's refresh
  * never rewrites another's, and signing out of one is deleting its file.
  */
+import { mkdirSync } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
 import { readJsonData, withLease } from '@/shared/update-json';
 import { writeJsonAtomic } from '@/shared/utils';
-import { chmodSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync } from 'node:fs';
 import { slackRecordFile, slackSecretsDir } from './config';
 import type { SlackRecord } from './types';
 

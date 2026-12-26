@@ -17,10 +17,11 @@
  * Run by the upgrade skill via `run_upgrade`. Idempotent: a home without `projects/tax/` is left as it is.
  * Contract: prints a single-line JSON report as its LAST stdout line; exits non-zero on failure.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { reconcileHomeGitignore } from '../../../src/home/gitignore';
 import { stripFrontmatter } from '../../../src/knowledge/utils';
+import { mkdirSync, renameSync, rmSync, writeFileSync } from '../../../src/shared/home-files';
 import { getNextId, getProjectPrefix } from '../../../src/tasks/scan';
 
 const VERSION = '1.2.0';

@@ -10,11 +10,12 @@
  *   3. Run mcp__plugin_agentlayer_agent__google_auth — opens browser for consent, mints + persists tokens
  */
 import { FOLDERS, MCP_PREFIX } from '@/config';
+import { mkdirSync } from '@/shared/home-files';
 import { log } from '@/shared/log';
 import { writeJsonAtomic } from '@/shared/utils';
 import { google, type Auth } from 'googleapis';
 import { spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';

@@ -24,9 +24,10 @@
  * Run by the upgrade skill via `run_upgrade`. Idempotent.
  * Contract: prints a single-line JSON report as its LAST stdout line; exits non-zero on failure.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { isBackgroundReport } from '../../../src/knowledge/background-noise';
+import { writeFileSync } from '../../../src/shared/home-files';
 import { RUNTIME_DIR } from '../../../src/shared/naming';
 
 const VERSION = '1.1.0';

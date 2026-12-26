@@ -15,11 +15,12 @@ import { hashBuffer, listInboxFiles, listRawFiles, loadScriptTemplate, renderTem
 import type { CompileState, IngestedEntry, PartialEntry } from '@/knowledge/types';
 import { agentDisplayName, agentFormerNames } from '@/shared/agent-name';
 import { nowISO } from '@/shared/date';
+import { mkdir, mkdirSync, rename, renameSync, rm, rmSync, writable } from '@/shared/home-files';
 import { touchSyncLock } from '@/shared/sync-lock';
 import { readTextAsync } from '@/shared/text';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
-import { mkdir, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { readFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, posix, relative, resolve, sep } from 'node:path';
 
 /**
@@ -132,7 +133,7 @@ const unusedDir = (base: string, attempt = 1): string => {
 };
 
 const expandInboxZip = (zip: string): void => {
-  const dest = unusedDir(resolve(dirname(zip), basename(zip, extname(zip))));
+  const dest = writable(unusedDir(resolve(dirname(zip), basename(zip, extname(zip)))));
   try {
     execFileSync('unzip', ['-q', zip, '-d', dest, '-x', '__MACOSX/*'], { stdio: 'ignore' });
   } catch (cause) {

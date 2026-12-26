@@ -5,13 +5,14 @@
  * macOS nothing confines it, and the result says so.
  */
 import { agentHomePath, envWithoutSecrets, isAgentHome } from '@/shared/env';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { isInside, resolvedPath } from '@/shared/paths';
 import { readTextIfExists } from '@/shared/text';
 import { detectPackageManager, LOCKFILES, readPkg } from '@/worktree/package-manager';
 import { INSTALL_TIMEOUT_MS, PM_SHELL, runCapture, tail } from '@/worktree/run-capture';
 import { installProfile } from '@/worktree/sandbox-profile';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 

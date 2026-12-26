@@ -10,9 +10,10 @@
  *
  * Usage: move-check.ts --home <dir> [--restore <path:line>]...
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
+import { writeFileSync } from '../../../src/shared/home-files';
 import { RUNTIME_DIR } from '../../../src/shared/naming';
 
 interface Rename {

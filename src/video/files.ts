@@ -1,6 +1,7 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { FOLDERS } from '@/config';
+import { copyFileSync, mkdirSync } from '@/shared/home-files';
 import { isInside } from '@/shared/paths';
 
 /** A video's folder, resolved against the home; refused outside it. */

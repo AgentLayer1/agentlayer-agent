@@ -1,7 +1,8 @@
+import { mkdirSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
 import { invalidJson, writeJsonAtomic } from '@/shared/utils';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 // A lease names its holder's pid and is never taken while that process lives. A reused pid could keep a dead holder's

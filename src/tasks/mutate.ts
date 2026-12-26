@@ -1,4 +1,5 @@
 import { AGENT_SLUG, FOLDERS, TIMEZONE } from '@/config';
+import { renameSync } from '@/shared/home-files';
 import { createLogger } from '@/shared/log';
 import {
   PostWriteDriftError,
@@ -12,7 +13,7 @@ import {
 import { todayDate } from '@/shared/date';
 import { readText, slugify } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
-import { existsSync, renameSync } from 'fs';
+import { existsSync } from 'fs';
 import { dirname, join } from 'path';
 import { withDashboardBatch, writeDashboardSafe } from './dashboard';
 import { normalizeHorizon } from './horizon';

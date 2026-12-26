@@ -14,11 +14,11 @@
  */
 
 import { FILES, FOLDERS } from '@/config';
+import { mkdir, writeFile } from '@/shared/home-files';
 import { createLogger } from '@/shared/log';
 import { nowISO } from '@/shared/date';
 import { readTextAsync } from '@/shared/text';
 import { repoRelative } from '@/shared/utils';
-import { mkdir, writeFile } from 'fs/promises';
 import { basename, dirname, relative, resolve } from 'path';
 import { loadLinkTargets, rewriteAllWikilinks, type WikilinkMap } from './links';
 import { loadState, saveState } from './state';

@@ -10,6 +10,7 @@
 import { FILES, FOLDERS, KNOWLEDGE } from '@/config';
 import { agentNameIn, NAME_RE, renameAgent, withoutFormerNames } from '@/shared/agent-name';
 import { env } from '@/shared/env';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { readText, slugify } from '@/shared/text';
 import {
   CREDENTIAL_KEY_RE,
@@ -23,17 +24,7 @@ import {
 } from '@/seed/format';
 import { withoutPins } from '@/status/surfaces';
 import { execFileSync } from 'node:child_process';
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync
-} from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve } from 'node:path';
 

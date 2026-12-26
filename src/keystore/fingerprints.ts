@@ -1,5 +1,6 @@
+import { mkdirSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { readTextIfExists } from '@/shared/text';
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 /**

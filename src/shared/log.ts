@@ -32,8 +32,9 @@
  *   - any env value listed in SENSITIVE_KEYS is replaced with [REDACTED]
  *   - any literal Slack token pattern (xox[a-z]-…), Bearer token / JWT pattern is masked
  */
+import { appendFileSync, mkdirSync, renameSync } from '@/shared/home-files';
 import { ownDataDir, resolveEnv } from '@/shared/naming';
-import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 // ── Types ─────────────────────────────────────────────────────────────

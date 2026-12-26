@@ -4,7 +4,8 @@
  * reordered. Shared by init, upgrade (via `skills/init/scripts/home-baseline.ts`) and home history.
  * A leaf on purpose (node builtins only), so skill scripts can import it.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from '@/shared/home-files';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pluginName } from '../shared/naming';
 

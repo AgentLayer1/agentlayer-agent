@@ -4,11 +4,12 @@
  * `agent` shell command finds the folder by it too, so no path comes from a file the agent can write.
  */
 import { pathName } from '@/home/local-state';
+import { mkdirSync, renameSync, rmSync, symlinkSync } from '@/shared/home-files';
 import { pluginName } from '@/shared/naming';
 import { canonicalPath, samePath } from '@/shared/paths';
 import { listDirs, readTextIfExists } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
-import { existsSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import { existsSync, readdirSync, readlinkSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 

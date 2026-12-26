@@ -35,7 +35,7 @@
  *   force keep an account's sign-in from the agent; `account` the one in use, its links brought up to date; `restore`
  *   when one of the first three changed.
  */
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
@@ -53,6 +53,7 @@ import {
 import { backUp, withUndo } from '../../../src/home/backups';
 import { codexAccountOf, linkOperatorSettings, signInFiles } from '../../../src/home/codex-account';
 import { workRootsOf } from '../../../src/home/work-roots';
+import { rmSync } from '../../../src/shared/home-files';
 import { bunFlags, CLI_FILE, PLUGIN_SOURCE_ROOT, RUNTIME_DIR } from '../../../src/shared/naming';
 import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
 import { resolvedPath } from '../../../src/shared/paths';

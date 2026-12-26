@@ -9,6 +9,7 @@
 import { FOLDERS } from '@/config';
 import { agentDisplayName } from '@/shared/agent-name';
 import { shiftDate, todayDate } from '@/shared/date';
+import { writeFileSync } from '@/shared/home-files';
 import { readText } from '@/shared/text';
 import { truncate } from '@/status/format';
 import { readTasks } from '@/work/build';
@@ -17,7 +18,6 @@ import { SUMMARY_MARKER_END, SUMMARY_MARKER_START } from '@/work/summary';
 import type { Work, WorkTask } from '@/work/model';
 import { taskOrder } from '@/work/order';
 import { closedSince, isTopPriority, overdue, stale, withStatus } from '@/work/views';
-import { writeFileSync } from 'fs';
 import { basename, join } from 'path';
 import { issueLabel } from './issue';
 

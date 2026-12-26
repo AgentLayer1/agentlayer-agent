@@ -19,8 +19,9 @@ import {
   type TranscriptSegment
 } from '@/media/transcribe';
 import { isYouTubeLink } from '@/media/youtube';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { untrusted } from '@/shared/untrusted';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 

@@ -19,10 +19,11 @@
  *
  * Usage: codex-user-config.ts --home <dir> [--config <file>] [--claude-settings <file>] [--rules <file>] [--models-cache <file>] [--out <file>]
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { codexDataDir } from '../../../src/hosts/adapters/codex/host';
+import { mkdirSync, writeFileSync } from '../../../src/shared/home-files';
 import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
 import {
   catalogModels,

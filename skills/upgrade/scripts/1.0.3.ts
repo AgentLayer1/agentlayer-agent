@@ -10,7 +10,8 @@
  * only way to write `.codex/`). Idempotent.
  * Contract: prints a single-line JSON report as its LAST stdout line; exits non-zero on failure.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from '../../../src/shared/home-files';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const VERSION = '1.0.3';

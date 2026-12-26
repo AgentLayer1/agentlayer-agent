@@ -1,8 +1,9 @@
 import type { WorkstationPlace } from '../../mods/workstations/contract';
 import { FOLDERS, homeLauncher } from '@/config';
 import { DAY_MS } from '@/shared/date';
+import { mkdirSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { shellQuoted } from '@/shared/shell-quote';
-import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 /**

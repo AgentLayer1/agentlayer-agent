@@ -25,11 +25,12 @@
  * `.mcp.json`) that the seatbelt denies under the Bash tool. Invoked via the CLI from a
  * sandboxed Bash, those same writes are still blocked — the CLI is the terminal/automation path.
  */
+import { cpSync, mkdirSync, rmSync } from '@/shared/home-files';
 import { installDependencies } from '@/worktree/install';
 import { detectPackageManager, readPkg } from '@/worktree/package-manager';
 import { INSTALL_TIMEOUT_MS, PM_SHELL, runCapture, tail } from '@/worktree/run-capture';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
 /** Build artifacts and VCS internals — never scanned or copied. */

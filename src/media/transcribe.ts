@@ -7,7 +7,8 @@
 import { BROWSER } from '@/config';
 import { yap } from '@/media/engines/yap';
 import { label, resolveMediaPath, stampedPath } from '@/media/files';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from '@/shared/home-files';
+import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 export interface TranscriptSegment {

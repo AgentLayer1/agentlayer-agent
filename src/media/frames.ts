@@ -17,8 +17,9 @@
 import { BROWSER } from '@/config';
 import { insideCaptures, label, resolveMediaPath, stampedPath } from '@/media/files';
 import { runTool } from '@/media/run';
+import { mkdirSync, rmSync } from '@/shared/home-files';
 import { runGroup } from '@/shared/process-group';
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 const DURATION_RE = /Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)/;

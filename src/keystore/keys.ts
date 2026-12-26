@@ -1,5 +1,6 @@
 import { SUBSCRIPTION_MARKER } from '@/config';
 import { parseEnvLine, parseEnvLines } from '@/shared/dotenv-line';
+import { mkdirSync, rmSync } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
 import {
   ADAPTERS,
@@ -12,7 +13,6 @@ import type { KeystoreAdapter } from '@/keystore/contract';
 import { deleteFingerprint, fingerprintsDir, writeFingerprint } from '@/keystore/fingerprints';
 import { readTextIfExists } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
-import { mkdirSync, rmSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 
 /**

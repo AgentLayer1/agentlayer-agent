@@ -20,8 +20,8 @@
  */
 
 import { FILES, FOLDERS } from '@/config';
+import { writeFile } from '@/shared/home-files';
 import { readTextAsync } from '@/shared/text';
-import { writeFile } from 'fs/promises';
 import { basename, dirname, relative, resolve, sep } from 'path';
 import { listWikiArticles, splitFrontmatter } from './utils';
 
