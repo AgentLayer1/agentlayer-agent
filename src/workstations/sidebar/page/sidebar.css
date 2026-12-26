@@ -1,5 +1,5 @@
 :root {
-  --canvas: #eeeff2;
+  --canvas: #ebecf0;
   --glass: #ffffffa6;
   --raised: #ffffffed;
   --shine: #ffffffd9;
@@ -29,9 +29,15 @@
   --rim: #27165015;
   --wash: #dedafa8c;
   --card: #ffffffed;
-  --panel: #f8f9fb;
+  --panel: #fff;
   --layer: #fff;
+  /* What sits inside a card: a step darker than it in light, a step lighter in dark. */
+  --nested: #f1f2f5;
+  /* The switch's track. Dark needs none, since the selected choice is lighter than the card there. */
+  --track: #7676801f;
+  --track-gap: 2px;
   --selection: #fff;
+  --selection-lift: 0 1px 3px #0000001f, 0 0 0 .5px #0000000f;
   /* The Mac app draws its agent tabs over the top of the page, and says here how much room they need. */
   --app-header: 0px;
   --bar-height: calc(48px + var(--app-header));
@@ -70,7 +76,11 @@
     --card: #2d2e36;
     --panel: #232329;
     --layer: #2d2d34;
+    --nested: #2d2d34;
+    --track: transparent;
+    --track-gap: 0px;
     --selection: #3b3b43;
+    --selection-lift: 0 .5px 1px #0001;
   }
 }
 :root { color-scheme: light dark; }
@@ -112,7 +122,6 @@ a { color: inherit; text-decoration: none; }
 .search {
   flex: 1; min-width: 0; height: 28px; gap: 6px; padding: 0 9px; border-radius: 10px;
   background: var(--well); color: var(--tertiary); box-shadow: inset 0 .5px 1px #0001, 0 .5px var(--shine);
-  transition: box-shadow .16s, background .16s;
 }
 .search:focus-within { background: var(--glass); box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--blue) 58%, transparent); }
 .search input { flex: 1; min-width: 0; color: var(--ink); outline: none; }
@@ -217,7 +226,6 @@ body { background: var(--canvas); }
 .choices { padding: 2px; background: var(--well); border-radius: 10px; box-shadow: inset 0 .5px var(--rim); }
 .choices button {
   font-size: 11.5px; font-weight: 540; padding: 4px 9px; border-radius: 8px; color: var(--secondary);
-  transition: background .14s, color .14s;
 }
 .choices button:hover { color: var(--ink); }
 .choices [aria-pressed=true] { background: var(--raised); box-shadow: var(--lift); color: var(--ink); }
@@ -315,7 +323,6 @@ body, .app { background: var(--canvas); }
 .app:has(#find:not([hidden])) { --bar-height: calc(92px + var(--app-header)); }
 #center-header {
   position: absolute; inset: 0 0 auto; z-index: 3; height: var(--bar-height); padding-top: var(--app-header);
-  transition: background-color .18s, box-shadow .18s, backdrop-filter .18s;
 }
 #center-header.scrolled {
   background-color: color-mix(in srgb, var(--canvas) 56%, transparent);
@@ -350,19 +357,19 @@ body, .app { background: var(--canvas); }
 .widget-title small { font-size: 11px; font-weight: 520; letter-spacing: normal; color: var(--secondary); }
 .day-tile {
   display: grid; place-content: center; width: 34px; height: 34px; border-radius: 8px;
-  background: var(--layer); text-align: center; font-size: 16px; line-height: 17px; font-weight: 610;
+  background: var(--nested); text-align: center; font-size: 16px; line-height: 17px; font-weight: 610;
 }
 .day-tile small { color: var(--red); font-size: 8.5px; line-height: 10px; font-weight: 700; text-transform: uppercase; }
-#work .choices { width: 100%; gap: 2px; background: transparent; box-shadow: none; padding: 0; }
+#work .choices { width: 100%; gap: 2px; background: var(--track); box-shadow: none; padding: var(--track-gap); border-radius: calc(6px + var(--track-gap)); }
 #work .choices button { flex: 1; font-size: 11.5px; font-weight: 610; border-radius: 6px; color: var(--tertiary); }
 #work .choices button:where(:hover) { background: var(--hover); color: var(--ink); }
-#work .choices [aria-pressed=true] { background: var(--selection); color: var(--ink); box-shadow: 0 .5px 1px #0001; }
+#work .choices [aria-pressed=true] { background: var(--selection); color: var(--ink); box-shadow: var(--selection-lift); }
 #work .entries { margin-top: 4px; }
 #work .mail-row > summary { padding: 7px 2px; gap: 7px; min-height: 30px; }
 #work .subject b { font-weight: 600; line-height: 16px; }
 #work .subject small, #work .stamp { font-size: 11px; line-height: 14px; font-weight: 520; }
 #work .mail-row > summary:focus-visible .kind { color: white; }
-#work .mail-row[open] { background: var(--layer); box-shadow: none; }
+#work .mail-row[open] { background: var(--nested); box-shadow: none; }
 #work .kind { width: 15px; height: 16px; }
 .subject small:has(.task-meta) { display: flex; flex-wrap: wrap; gap: 2px 8px; }
 .task-meta { margin-left: auto; }
@@ -400,7 +407,8 @@ h1 .ic { color: var(--purple); }
   border-radius: 0 0 9px 9px;
 }
 .stacked::before { bottom: 0; inset-inline: 14px; opacity: .65; }
-.notices > .mail-row { margin: 0; scroll-margin-top: 12px; transition: background .2s; }
+/* Colors never fade: a page open while the Mac turns light or dark could keep the old ones. */
+.notices > .mail-row { margin: 0; scroll-margin-top: 12px; }
 .notices > .mail-row + .mail-row::before { display: none; }
 .notices > .mail-row[open] { background: var(--layer); box-shadow: none; }
 :is(#inbox .notices, .departing.notices) .mail-row > summary { gap: 8px; padding: 9px 10px; }
