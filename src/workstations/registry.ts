@@ -1,4 +1,5 @@
 import type { NoteAdapter } from '@/notes/adapter';
+import { noticeAdapter } from '@/notes/notice';
 import type { AlertAdapter } from '@/responsibilities/alerts';
 import { reportAdapter } from '@/reports/notes';
 import type { SessionLauncher } from '@/sessions/launch';
@@ -16,8 +17,8 @@ export const workstationHere = (env: Readonly<Record<string, string | undefined>
 /** Every way to open a session; with none that can be reached from here, a Start prints what to run by hand. */
 export const LAUNCHERS: readonly SessionLauncher[] = WORKSTATIONS.flatMap(({ isHere, start }) => (start ? [{ isHere, start }] : []));
 
-/** Every place a note can reach the operator. */
-export const NOTE_ADAPTERS: readonly NoteAdapter[] = [reportAdapter, ...WORKSTATIONS.flatMap((station) => station.notes ?? [])];
-
-/** Every way a responsibility can tell the operator something now, first available first. */
+/** Every way to show the operator a notification, first choice first: the Mac app's own, then the Mac's plain one. */
 export const ALERT_ADAPTERS: readonly AlertAdapter[] = WORKSTATIONS.flatMap((station) => station.alert ?? []);
+
+/** Every place a note can reach the operator. */
+export const NOTE_ADAPTERS: readonly NoteAdapter[] = [reportAdapter, noticeAdapter(ALERT_ADAPTERS)];

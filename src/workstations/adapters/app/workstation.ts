@@ -1,3 +1,4 @@
+import { FOLDERS } from '@/config';
 import { env } from '@/shared/env';
 import type { Workstation } from '@/workstations/contract';
 import { existsSync } from 'node:fs';
@@ -25,12 +26,20 @@ const ask = (args: string[], input = ''): string => {
   return stdout.toString().trim();
 };
 
+// A session keeps the variable after the app is moved or deleted, and then its lines are the operator's to run.
+const isAppHere = (path: string | undefined): boolean => existsSync(path ?? '');
+
 /** The Mac app, which opens a session in whichever workstation the operator chose in it, and a file in its default app. */
 export const appWorkstation: Workstation = {
-  // A session keeps the variable after the app is moved or deleted, and then its lines are the operator's to run.
-  isHere: (from) => existsSync(from[APP_VAR] ?? ''),
+  isHere: (from) => isAppHere(from[APP_VAR]),
   // The prompt goes in as text: its file is in the home, where it could change before a shell reads it.
   start: ({ home, prompt, launcher, title }) =>
     ask(['open-session', '--home', home, '--launcher', launcher, '--title', title], prompt),
-  openFile: (home, path) => void ask(['open-file', '--home', home, '--path', path])
+  openFile: (home, path) => void ask(['open-file', '--home', home, '--path', path]),
+  alert: {
+    name: 'app',
+    available: () => isAppHere(env(APP_VAR)),
+    // Refused until the operator allowed the app notifications, which leaves this one to the Mac's plain kind.
+    deliver: (title, body) => void ask(['notify', '--home', FOLDERS.HOME, '--title', title], body)
+  }
 };

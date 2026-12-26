@@ -6,6 +6,7 @@ import { FILES, FOLDERS } from '@/config';
 import { decideByIds } from '@/messages/command';
 import { EMPTY_LEDGER, readProposalLedger, updateProposals } from '@/proposals/ledger';
 import { addProposals } from '@/proposals/rules';
+import { sendAlert } from '@/responsibilities/alerts';
 import { appWorkstation } from './workstation';
 
 const dir = mkdtempSync(join(tmpdir(), 'app-workstation-'));
@@ -63,6 +64,21 @@ test('outside the app it reaches nothing, so the command to run is handed back',
   updateProposals(() => ({ next: EMPTY_LEDGER, result: undefined }));
   expect(start(propose('Reply to the review')).status).toBe('requested');
   expect(states()).toEqual(['waiting']);
+});
+
+test('a notification is the app’s to show, and one it was never allowed to goes out as the Mac’s plain kind', async () => {
+  const plain: string[] = [];
+  const mac = { name: 'mac', available: () => true, deliver: (title: string) => void plain.push(title) };
+  const alerts = appWorkstation.alert ? [appWorkstation.alert, mac] : [];
+  expect(await sendAlert(alerts, 'Oppi · Note', 'no app here')).toBe('mac');
+  standIn('exit 0');
+  expect(await sendAlert(alerts, 'Oppi · 2 proposals', 'Reply to Ada; Fix the build')).toBe('app');
+  expect(readFileSync(heard, 'utf8').trimEnd().split('\n')).toEqual([
+    'notify', '--home', FOLDERS.HOME, '--title', 'Oppi · 2 proposals', 'Reply to Ada; Fix the build'
+  ]);
+  standIn('echo "not allowed yet" >&2; exit 1');
+  expect(await sendAlert(alerts, 'Oppi · Morning brief', 'ready')).toBe('mac');
+  expect(plain).toEqual(['Oppi · Note', 'Oppi · Morning brief']);
 });
 
 test('a file is shown by the app, and one it won’t show says why', () => {

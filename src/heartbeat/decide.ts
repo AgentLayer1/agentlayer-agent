@@ -36,7 +36,7 @@ export const BRAIN = 'brain';
 const BRAIN_TIMEOUT_MINUTES = 45;
 const SCOUT_TIMEOUT_MINUTES = 20;
 export const HOME_DAILY_RUNS = 40;
-const DAILY_ALERTS = 10;
+export const DAILY_ALERTS = 10;
 
 /** The triggers the heartbeat raises itself, beside an event's own kind. */
 export const TRIGGER = {

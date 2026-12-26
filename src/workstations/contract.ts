@@ -1,4 +1,3 @@
-import type { NoteAdapter } from '@/notes/adapter';
 import type { AlertAdapter } from '@/responsibilities/alerts';
 import type { StartInput } from '@/sessions/launch';
 
@@ -13,6 +12,6 @@ export interface Workstation {
   start?: (input: StartInput) => string;
   /** Shows one of the home's files; throws with why when it couldn't. */
   openFile?: (home: string, path: string) => void;
+  /** Shows a notification; notes go out through it too. */
   alert?: AlertAdapter;
-  notes?: NoteAdapter;
 }

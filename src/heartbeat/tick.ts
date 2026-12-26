@@ -5,6 +5,7 @@ import { readLive } from '@/live/live';
 import { nextBrief, recordLens } from '@/notes/command';
 import { notesProblem, readNotes } from '@/notes/ledger';
 import { capToday, notesOn, roomToday } from '@/notes/rules';
+import { readProposalLedger } from '@/proposals/ledger';
 import { writeReport } from '@/reports/reports';
 import { sendAlert, type AlertAdapter } from '@/responsibilities/alerts';
 import { postRoutineCard } from '@/responsibilities/cards';
@@ -30,9 +31,11 @@ import { brainRefreshAgent, homeLensAgent, scoutAgent } from '../../mods/heartbe
 import { ENGINE_TOOLS } from '../../mods/heartbeat/beat';
 import { DEFAULT_EVERY_MINUTES, healthOf, parsePromptedAt } from '../../mods/heartbeat/contract';
 import { privateNames } from '../../mods/shared/private-names';
+import { cardNotices } from './card-notices';
 import {
   BRAIN,
   cardEnded,
+  DAILY_ALERTS,
   dayIn,
   causeOf,
   decide,
@@ -443,18 +446,20 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
         : []
     )
   );
-  const alerts = await effects.reduce<Promise<number>>(
-    async (sent, item) =>
-      item.kind === 'alert'
-        ? (await sent) +
-          ((await sendAlert(deps.alerts, `${agentDisplayName()} · ${item.title}`, item.body).catch(
-            () => null
-          ))
-            ? 1
-            : 0)
-        : sent,
-    Promise.resolve(0)
-  );
+  const spoken = effects.flatMap((item) => (item.kind === 'alert' ? [item] : []));
+  const room = Math.max(0, DAILY_ALERTS - dayOf(locked.book, dayIn(now, TIMEZONE)).notifications - spoken.length);
+  const cards = cardNotices({
+    before: input.book,
+    after: locked.book,
+    alerted: new Set(spoken.map(({ job }) => job)),
+    proposals: readProposalLedger().proposals,
+    nowMs: now.getTime()
+  });
+  const alerts = await [...spoken, ...cards.slice(0, room)].reduce<Promise<number>>(async (sent, { title, body }) => {
+    const before = await sent;
+    const took = await sendAlert(deps.alerts, `${agentDisplayName()} · ${title}`, body).catch(() => null);
+    return took === null ? before : before + 1;
+  }, Promise.resolve(0));
   const written = reports.flatMap((item) => (item ? [item] : []));
   const book =
     written.length || alerts || posted.length
