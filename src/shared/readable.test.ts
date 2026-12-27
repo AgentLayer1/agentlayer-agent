@@ -53,6 +53,18 @@ test('a denied file is refused by its path and through a link, and any other fil
   expect(readable(ALLOWED)).toBe(ALLOWED);
 });
 
+test('the path to open is the one that was checked, not one a link turns into another', () => {
+  const inner = join(OUTSIDE, 'private', 'inner');
+  mkdirSync(inner, { recursive: true });
+  const link = join(FOLDERS.HOME, 'readable-folder-link');
+  symlinkSync(inner, link, 'junction');
+  try {
+    expect(readable(`${link}/../notes.txt`)).toBe(join(FOLDERS.HOME, 'notes.txt'));
+  } finally {
+    rmSync(link);
+  }
+});
+
 describe('a tool that hands a file back', () => {
   test.each([['inbox'], ['feedback'], ['finance']] as const)('capture refuses it for %s', async (kind) => {
     await expect(capture({ kind, file: DENIED })).rejects.toThrow(REFUSED);
@@ -104,6 +116,12 @@ describe('a tool that hands a file back', () => {
       await expect(markdown?.handler({ input })).rejects.toThrow(REFUSED);
     }
   });
+
+  test.skipIf(!chromiumInstalled())('a recording refuses to step to it', async () => {
+    const record = browserTools.find(({ name }) => name === 'browser_record');
+    const steps = [{ kind: 'navigate', url: pathToFileURL(DENIED).href }];
+    await expect(record?.handler({ input: ALLOWED, steps })).rejects.toThrow(REFUSED);
+  }, 60_000);
 
   test('a video project with one refused asset leaves nothing, so a corrected one starts clean', async () => {
     const create = videoTools.find(({ name }) => name === 'video_new');

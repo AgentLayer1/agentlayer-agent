@@ -141,6 +141,26 @@ describe('a link in the home never carries a write out of it', () => {
     });
   });
 
+  test('a folder named inside another one counts only while it is still in it', () => {
+    const outer = join(OUTSIDE, 'outer');
+    const inner = join(outer, 'inner');
+    const file = outsideFile('elsewhere/kept');
+    fs.mkdirSync(inner, { recursive: true });
+    grant([outer, inner]);
+    writeFileSync(join(inner, 'own'), 'agent');
+    link(dirname(file), inner);
+    expect(() => writeFileSync(join(inner, 'kept'), 'agent')).toThrow('leads to');
+
+    process.env.AGENT_KNOWLEDGE = join(SCRATCH, 'knowledge');
+    try {
+      link(dirname(file), process.env.AGENT_KNOWLEDGE);
+      expect(() => writeFileSync(join(SCRATCH, 'knowledge', 'kept'), 'agent')).toThrow('leads to');
+    } finally {
+      delete process.env.AGENT_KNOWLEDGE;
+    }
+    expect(read(file)).toBe(LEFT_ALONE);
+  });
+
   test('a folder granted in the operator’s own settings counts as granted', () => {
     const shared = join(OUTSIDE, 'shared');
     fs.mkdirSync(shared, { recursive: true });

@@ -313,7 +313,7 @@ async function waitForDiagrams(page: Page): Promise<void> {
 async function runStep(page: Page, step: Step): Promise<string | undefined> {
   switch (step.kind) {
     case 'navigate':
-      await page.goto(step.url, { waitUntil: 'load' });
+      await loadInto(page, normalizeInput(step.url));
       return;
     case 'scroll':
       // eslint-disable-next-line @typescript-eslint/no-explicit-any

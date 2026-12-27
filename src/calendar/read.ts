@@ -1,9 +1,9 @@
 import { FILES, FOLDERS, TIMEZONE } from '@/config';
 import { shiftDate, todayDate } from '@/shared/date';
-import { isInside, resolvedPath } from '@/shared/paths';
+import { isOwnFile } from '@/shared/paths';
 import { readable } from '@/shared/readable';
 import { readText } from '@/shared/text';
-import { existsSync, lstatSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { z } from 'zod';
 
 const VERSION = 1;
@@ -101,10 +101,9 @@ export const readCalendar = (): CalendarRead => {
       return { state: 'none' };
     }
     const path = readable(FILES.CALENDAR);
-    const file = lstatSync(path);
     // The app never leaves a link here nor writes through one out of the home, so either leads to somebody else's file.
     // Reading a pipe would never end.
-    if (!file.isFile() || file.size > MAX_BYTES || !isInside(resolvedPath(path), resolvedPath(FOLDERS.HOME))) {
+    if (!isOwnFile(path, FOLDERS.HOME) || statSync(path).size > MAX_BYTES) {
       return { state: 'unreadable', problem: 'it is no calendar file, or far too large to be one' };
     }
     const raw: unknown = JSON.parse(readText(path));

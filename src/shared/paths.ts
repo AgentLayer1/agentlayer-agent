@@ -6,7 +6,7 @@
  * imports config). Three copies of the same three lines used to live in those files, and they
  * had already drifted — two handled `~/foo` but not a bare `~`.
  */
-import { realpathSync } from 'node:fs';
+import { lstatSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -71,6 +71,10 @@ export const resolvedGlob = (glob: string): string => {
   const fixed = fixedPrefix(glob);
   return fixed ? resolvedPath(fixed) + glob.slice(fixed.length) : glob;
 };
+
+/** Whether `path` is a file that really sits in `folder`: no link itself, nor reached through one that leads out. */
+export const isOwnFile = (path: string, folder: string): boolean =>
+  lstatSync(path, { throwIfNoEntry: false })?.isFile() === true && isInside(resolvedPath(path), resolvedPath(folder));
 
 /** Whether `child` is `parent` or somewhere beneath it (lexical; resolve symlinks first when they matter). */
 export const isInside = (child: string, parent: string, platform: NodeJS.Platform = process.platform): boolean => {

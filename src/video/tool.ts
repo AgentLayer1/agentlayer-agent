@@ -112,8 +112,8 @@ export const tools: ToolDef[] = [
       if (missing.length > 0) {
         throw new Error(`These assets aren't files on this computer: ${missing.join(', ')}`);
       }
-      spec.assets.forEach(readable);
-      const outcome = await engineById(id).create(path, spec, callSignal());
+      const assets = spec.assets.map((asset) => readable(asset));
+      const outcome = await engineById(id).create(path, { ...spec, assets }, callSignal());
       log.info(`${id} project at ${path}`);
       return { dir: path, engine: id, ...outcome };
     }

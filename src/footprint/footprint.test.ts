@@ -7,7 +7,9 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -434,25 +436,33 @@ describe('footprint', () => {
     mkdirSync(join(nova, '.state', 'cache', 'calendar.json'), { recursive: true });
     const app = join(dirs.user, 'Applications', 'Oppi.app');
     write(join(app, 'Contents', 'Info.plist'), '');
-    expect(found()).toEqual([]);
+    const shared = { group: GROUPS.AGENT, home: ada, path: calendar, removal: { commands: [`rm -rf '${calendar}'`] } };
+    expect(found(), 'a calendar left behind, though nothing else of the app is').toMatchObject([shared]);
     const library = join(dirs.user, 'Library');
     const preferences = join(library, 'Preferences', 'one.agentlayer.oppi.plist');
     write(preferences, '');
     const paths = [
-      calendar,
       '/Applications/Oppi.app',
       app,
       join(library, 'Application Support', 'Oppi'),
+      join(library, 'Caches', 'one.agentlayer.oppi'),
       preferences
     ];
     expect(found()).toMatchObject([
       { group: GROUPS.AGENT, home: ada, removal: { kind: 'manual' } },
+      shared,
       { group: GROUPS.AGENT, home: nova, removal: { kind: 'manual' } },
       { group: GROUPS.SHARED, removal: { commands: paths.map((path) => `rm -rf '${path}'`) } }
     ]);
-    expect(gather({ home: ada }).items.filter(({ area }) => area === 'Oppi for Mac'),'one agent goes, the app stays').toMatchObject([
-      { id: `mac-app:${ada}` }
+    expect(gather({ home: ada }).items.filter(({ area }) => area === 'Oppi for Mac'), 'one agent goes, the app stays').toMatchObject([
+      { id: `mac-app:${ada}` },
+      { id: `calendar:${ada}` }
     ]);
+
+    const cache = join(ada, '.state', 'cache');
+    renameSync(cache, join(dirs.user, 'somewhere-else'));
+    symlinkSync(join(dirs.user, 'somewhere-else'), cache, 'junction');
+    expect(found().map(({ id }) => id), 'one reached through a link out of the home isn’t ours to list').not.toContain(`calendar:${ada}`);
   });
 
   test('the shell function and helpdesk downloads, each listed only when there', () => {

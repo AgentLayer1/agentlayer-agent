@@ -26,9 +26,9 @@ import { log as baseLog } from '@/shared/log';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { isInside, resolvedPath } from '@/shared/paths';
 import { toLf } from '@/shared/text';
-import { readable } from '@/shared/readable';
+import { readable, ReadRefused } from '@/shared/readable';
 import { existsSync, readFileSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { relative, sep } from 'node:path';
 
 const log = baseLog.session.with('start');
 
@@ -150,14 +150,21 @@ export async function sessionStart({
     if (!inject) {
       return { systemMessage: '\n' + banner, additionalContext: lane.context, hasIssues: lane.hasIssues };
     }
+    // Settings that don't parse never cost the agent its identity, so then the home's own files are read without them.
+    const checked = (path: string): string => {
+      try {
+        return readable(path);
+      } catch (err) {
+        if (err instanceof ReadRefused || !isInside(resolvedPath(path), resolvedPath(FOLDERS.HOME))) {
+          throw err;
+        }
+        return path;
+      }
+    };
     const block = (path: string, render: (name: string, raw: string) => string): string => {
       const name = relative(FOLDERS.HOME, path).split(sep).join('/');
       try {
-        // A file in its own place holds what it always did; only a link could lead to one the home's rules hold back,
-        // and those rules can't be read while its settings are broken.
-        const base = [FOLDERS.HOME, FOLDERS.KNOWLEDGE].find((folder) => isInside(path, folder)) ?? path;
-        const isLinked = resolvedPath(path) !== join(resolvedPath(base), relative(base, path));
-        return render(name, readFileSync(isLinked ? readable(path) : path, 'utf-8'));
+        return render(name, readFileSync(checked(path), 'utf-8'));
       } catch (err) {
         log.error(`hook failed (${host.name}): ${name} unreadable`, err);
         return `<!-- ${AGENT_SLUG}: ${name} unreadable: ${err instanceof Error ? err.message : String(err)} -->`;

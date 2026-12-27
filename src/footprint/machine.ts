@@ -3,7 +3,7 @@
  * cmux's settings, a shell function, helpdesk downloads, Xcode's folder grant, the Mac app, the plugin's own folders,
  * and each agent's folder itself.
  */
-import { existsSync, lstatSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { downloadsFolder } from '@/helpdesk/download';
@@ -13,7 +13,7 @@ import { agentFunctions } from '@/hosts/adapters/claude/launcher';
 import { isRecord } from '@/shared/json-block';
 import { macApps } from '@/shared/mac-app';
 import { dataDirOf } from '@/shared/naming';
-import { isInside, resolvedPath, samePath } from '@/shared/paths';
+import { isInside, isOwnFile, resolvedPath, samePath } from '@/shared/paths';
 import { listDirs } from '@/shared/text';
 import { countOf } from '@/shared/utils';
 import { claudeMarketplaces } from './claude';
@@ -110,7 +110,7 @@ const shellFunction = (machine: Machine): FootprintItem[] => {
     removal: {
       kind: 'edit',
       lines: found.flatMap((each) => each.lines),
-      note: 'Delete the function, from its first line to its closing brace, then open a new terminal. Until then, an agent with its own sign-in still starts through it.'
+      note: 'Delete the function, from its first line to its closing brace, then open a new terminal. Until then, an agent with its own sign-in still starts through it. A button or shortcut of yours that runs agent stops working with it.'
     }
   }));
 };
@@ -171,13 +171,25 @@ const cmux = (machine: Machine): FootprintItem[] => {
 const macApp = ({ dirs, homes }: Machine): FootprintItem[] => {
   const library = join(dirs.user, 'Library');
   const preferences = join(library, 'Preferences', 'one.agentlayer.oppi.plist');
-  if (!existsSync(preferences)) {
-    return [];
-  }
-  // Only the app takes these away, so with it gone each would stay, and be read, until its last day.
+  // Listed whether or not the app is still here: only the app takes one away, and the agent reads it until its last day.
   const calendars = homes
-    .map((home) => join(dataDirOf(home), 'cache', 'calendar.json'))
-    .filter((path) => lstatSync(path, { throwIfNoEntry: false })?.isFile());
+    .map((home) => ({ home, path: join(dataDirOf(home), 'cache', 'calendar.json') }))
+    .filter(({ home, path }) => isOwnFile(path, home))
+    .map(
+      ({ home, path }): FootprintItem => ({
+        id: `calendar:${home}`,
+        group: GROUPS.AGENT,
+        home,
+        area: 'Oppi for Mac',
+        title: 'The calendar you shared with it',
+        why: 'The events of the calendars you ticked for this agent, which the app keeps in its folder.',
+        path,
+        removal: { kind: 'command', commands: [deleteCommand(path, dirs.platform)] }
+      })
+    );
+  if (!existsSync(preferences)) {
+    return calendars;
+  }
   const isInstalled = macApps(dirs.user).some((path) => existsSync(path));
   return [
     ...(isInstalled ? homes : []).map(
@@ -196,6 +208,7 @@ const macApp = ({ dirs, homes }: Machine): FootprintItem[] => {
         }
       })
     ),
+    ...calendars,
     {
       id: 'mac-app',
       group: GROUPS.SHARED,
@@ -205,9 +218,12 @@ const macApp = ({ dirs, homes }: Machine): FootprintItem[] => {
       path: preferences,
       removal: {
         kind: 'command',
-        commands: [...calendars, ...macApps(dirs.user), join(library, 'Application Support', 'Oppi'), preferences].map((path) =>
-          deleteCommand(path, dirs.platform)
-        ),
+        commands: [
+          ...macApps(dirs.user),
+          join(library, 'Application Support', 'Oppi'),
+          join(library, 'Caches', 'one.agentlayer.oppi'),
+          preferences
+        ].map((path) => deleteCommand(path, dirs.platform)),
         note: 'First turn off Open at login in its Settings, under General, then quit it, which ends the heartbeats it runs.'
       }
     }

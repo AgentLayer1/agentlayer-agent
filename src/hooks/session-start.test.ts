@@ -223,11 +223,33 @@ describe('sessionStart', () => {
       );
       return result.additionalContext ?? '';
     };
-    const [denied, allowed] = [await contextWith([`Read(/${realpathSync(outside)}/**)`]), await contextWith([])];
-    rmSync(outside, { recursive: true, force: true });
-    expect(denied).not.toContain('the private index');
-    expect(denied).toContain('knowledge/index.md unreadable');
+    const rule = `Read(/${realpathSync(outside)}/**)`;
+    const [denied, allowed] = [await contextWith([rule]), await contextWith([])];
+    // Named by its own variable, through a link of the operator's.
+    const link = `${outside}-link`;
+    symlinkSync(outside, link);
+    process.env.AGENT_KNOWLEDGE = link;
+    const named = await contextWith([rule]).finally(() => delete process.env.AGENT_KNOWLEDGE);
+    [link, outside].forEach((path) => rmSync(path, { recursive: true, force: true }));
+    for (const context of [denied, named]) {
+      expect(context).not.toContain('the private index');
+      expect(context).toContain('index.md unreadable');
+    }
     expect(allowed, 'a folder nothing denies still loads').toContain('the private index');
+  });
+
+  test('codex protocol: an ordinary file the home denies is left out too', async () => {
+    const result = await withHome(
+      (home) =>
+        markedHome(home, {
+          'SOUL.md': 'I am Nova.\n',
+          'USER.md': 'about Ada\n',
+          '.claude/settings.json': JSON.stringify({ permissions: { deny: ['Read(./USER.md)'] } })
+        }),
+      () => sessionStart({ host: codexHost })
+    );
+    expect(result.additionalContext).toContain('I am Nova.');
+    expect(result.additionalContext).not.toContain('about Ada');
   });
 
   test('codex protocol: settings that don’t parse never cost the agent its identity', async () => {
