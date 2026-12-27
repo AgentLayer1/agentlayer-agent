@@ -136,9 +136,10 @@ the calendar you share with it, and run Codex on an account of its own.
 - `manual: optional` — only on a Mac with macOS 26 or later: to get Oppi for Mac, say "install the Mac
   app". To hand it a heartbeat that runs in a tab, turn the heartbeat on in the app, then type
   `/heartbeat off` in the tab. Close the tab once the app says it's running.
-- `manual: optional` — only if you start agents with `agent`: the copy in your shell profile is an older
-  one, which hands `--codex` and `--agy` to Claude Code, and that stops with "unknown option". Replace it
-  with the plugin's `templates/shell/agent.sh` (`agent.ps1` on Windows) and open a new terminal.
+- `manual: optional` — only if your shell profile has an older `agent` command, which hands `--codex` and
+  `--agy` to Claude Code, and that stops with "unknown option". The upgrade checks, and gives you one line
+  that replaces it and keeps a copy of the file in the home's `.state/secrets/`. On Windows, replace it by
+  hand with the plugin's `templates/shell/agent.ps1`. Then open a new terminal.
 - `manual: optional` — only if you used the sidebar in cmux: its buttons now only copy commands. Close
   each agent's Dock tab and delete its entry from `~/.config/cmux/dock.json`. Buttons and terminal
   settings you pasted into cmux or Ghostty keep working.

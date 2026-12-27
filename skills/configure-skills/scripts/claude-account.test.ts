@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { installAgentFunction, profileFor, withoutAgentFunctions } from './claude-account';
+import { agentCommandState, installAgentFunction, profileFor, withoutAgentFunctions } from './claude-account';
 
 const TEMPLATE = readFileSync(resolve(import.meta.dir, '..', '..', '..', 'templates', 'shell', 'agent.sh'), 'utf-8');
 
@@ -71,6 +71,43 @@ describe('installAgentFunction', () => {
     expect(installAgentFunction(file, home)).toBeUndefined();
     expect(readFileSync(file, 'utf-8')).toBe(TEMPLATE.trimStart());
   });
+});
+
+test('agentCommandState knows the current command from an older one, wherever a shell loads it from', () => {
+  const stateOf = (files: Record<string, string>): string => {
+    const user = mkdtempSync(resolve(tmpdir(), 'agentlayer-agent-command-'));
+    Object.entries(files).forEach(([name, text]) => writeFileSync(join(user, name), text));
+    return agentCommandState(join(user, '.zshrc'));
+  };
+  const uncommented = TEMPLATE.replace(/^#.*\n/m, '');
+  expect(stateOf({})).toBe('none');
+  expect(stateOf({ '.zshrc': 'agent() {\n  ssh-agent "$@"\n}\n' })).toBe('none');
+  expect(stateOf({ '.zshrc': `export PATH=x\n${pasted}\n` })).toBe('older');
+  expect(stateOf({ '.zprofile': `${pasted}\n` })).toBe('older');
+  expect(stateOf({ '.zshrc': `export PATH=x\n${TEMPLATE}alias ll=ls\n` })).toBe('current');
+  expect(stateOf({ '.zshrc': uncommented }), 'its comment is no part of it').toBe('current');
+  expect(stateOf({ '.zshrc': TEMPLATE, '.zprofile': pasted }), 'zsh reads .zshrc last').toBe('current');
+  expect(stateOf({ '.zshrc': `${TEMPLATE}\n${pasted}\n` }), 'a shell keeps the last one').toBe('older');
+});
+
+test.skipIf(process.platform === 'win32')('agent-command brings an older command up to date once', () => {
+  const user = mkdtempSync(resolve(tmpdir(), 'agentlayer-agent-command-'));
+  const home = join(user, 'My Agents', 'Acme');
+  mkdirSync(join(home, '.state'), { recursive: true });
+  writeFileSync(join(user, '.zshrc'), `export PATH=x\n${pasted}\n`);
+  const run = (command: string[]): string =>
+    Bun.spawnSync(command, { env: { ...process.env, HOME: user, SHELL: '/bin/zsh' } }).stdout.toString();
+  const check = () => JSON.parse(run(['bun', join(import.meta.dir, 'agent-command.ts'), '--home', home, '--check']));
+
+  const before = check();
+  expect(before.state).toBe('older');
+  expect(readdirSync(join(home, '.state')), 'a check writes nothing').toEqual([]);
+  run(['sh', '-c', before.command]);
+  expect(readFileSync(join(user, '.zshrc'), 'utf-8')).toBe(`export PATH=x\n${TEMPLATE}`);
+  expect(check()).toEqual({ state: 'current', profile: join(user, '.zshrc') });
+  expect(run(['sh', '-c', before.command])).toContain('already the current one');
+  expect(readdirSync(join(home, '.state', 'secrets')), 'one copy, in the home').toHaveLength(1);
+  expect(readdirSync(user).filter((name) => name.includes('zshrc'))).toEqual(['.zshrc']);
 });
 
 test('profileFor picks the profile a new terminal reads', () => {

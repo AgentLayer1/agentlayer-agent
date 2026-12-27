@@ -394,29 +394,26 @@ agent_rc() {
   esac
 }
 
-# An agent with its own Claude account starts through agent(), which runs the home's launcher. An older agent() passes
-# the token file as it is, so it can't start a token kept in the system's secret store.
+# An agent with its own Claude account starts through agent(). One from before 1.8.0 can't start Codex or Antigravity.
 check_agent_command() {
-  grep -q 'launch\.js' "$(agent_rc)" 2>/dev/null
+  grep -q -e '"--agy"' "$(agent_rc)" 2>/dev/null
 }
 
 show_agent_command() {
-  local rc
-  rc=$(agent_rc)
-  al_para "An agent with its own Claude account starts with agent, a command your terminal loads from $(al_show_path "$rc"). Run this to add it, then open a new terminal:"
-  if grep -q '\.env\.claude\.json' "$rc" 2>/dev/null; then
-    al_para "Delete the older agent() in that file first, from agent() { to its closing brace."
-  fi
+  al_para "An agent with its own Claude account starts with agent, a command your terminal loads from $(al_show_path "$(agent_rc)"). Run this to add it, or to replace an older one, then open a new terminal:"
   printf '\n'
-  al_box "cat $(al_show_path "$AL_FIRST_ROOT/templates/shell/agent.sh") >> $(al_show_path "$rc")"
+  al_box "bun $(al_show_path "$AL_FIRST_ROOT/$AGENT_COMMAND_SCRIPT") --home $(al_show_path "$AL_COMMAND_HOME")"
 }
 
-# Shown once any agent has its own Claude account, and only by a plugin that ships the launcher.
+AGENT_COMMAND_SCRIPT="skills/configure-skills/scripts/agent-command.ts"
+
+# Shown once any agent has its own Claude account, and only by a plugin that ships the script.
 agent_command_step() {
   local home
-  grep -q 'launch\.js' "$AL_FIRST_ROOT/templates/shell/agent.sh" 2>/dev/null || return 0
+  [[ -f $AL_FIRST_ROOT/$AGENT_COMMAND_SCRIPT ]] || return 0
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
     if [[ -f $home/.state/secrets/.env.claude.json ]]; then
+      AL_COMMAND_HOME=$home
       al_step "The agent command" recommended check_agent_command show_agent_command
       return 0
     fi

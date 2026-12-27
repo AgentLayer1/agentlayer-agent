@@ -232,6 +232,21 @@ Its report says `manifest` (`current`, `missing` or `add-entry`) and the `settin
 file lacks. Unless the manifest is `current` and no settings key is missing, add one `manual:` line
 to the Step 6 report naming the note; otherwise stay silent. Never edit either user-level file.
 
+**agent command (always, except on Windows)** — `agent` is a function in the operator's own shell profile, one for
+every home on the computer, so a release that changes it reaches nobody until the profile does. See what it holds;
+this writes nothing:
+
+```bash
+bun "$PLUGIN_ROOT/skills/configure-skills/scripts/agent-command.ts" --home="$HOME_DIR" --check
+```
+
+- `older` → carry its `command` into Step 6, as printed. It swaps the function, leaves the rest of the profile as it
+  is, and keeps a copy of the file in this home's `.state/secrets/`. Never write a command of your own for this, and
+  never leave a copy in the operator's home folder.
+- `current` or `none` → say nothing, and leave out any `manual:` note about the `agent` command.
+
+On Windows the release's `manual:` note stands: the operator pastes `agent.ps1` by hand.
+
 **file (additive)** — copy the template to its HOME destination **only if absent**:
 
 ```bash

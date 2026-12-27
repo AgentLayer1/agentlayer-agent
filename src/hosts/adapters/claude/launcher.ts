@@ -1,6 +1,7 @@
 import { claudeSubscriptionOf } from '@/config';
 import { mkdirSync } from '@/shared/home-files';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
+import { SHELL_PROFILES } from '@/shared/shell-profiles';
 import { readTextIfExists } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
 import { readFileSync } from 'node:fs';
@@ -31,8 +32,6 @@ export const refreshLauncher = (home: string): boolean => {
   return true;
 };
 
-const RC_FILES = ['.zshrc', '.zprofile', '.bashrc', '.bash_profile', '.profile'];
-
 interface AgentFunction {
   path: string;
   /** The function's lines, with the comment line above it when it's ours. */
@@ -43,7 +42,7 @@ const COMMENT = '# AgentLayer:';
 
 /** Every `agent()` in the shell profiles that starts Claude Code with an agent's own account, in file order. */
 export const agentFunctions = (userDir: string): AgentFunction[] =>
-  RC_FILES.map((name) => join(userDir, name)).flatMap((path) => {
+  SHELL_PROFILES.map((name) => join(userDir, name)).flatMap((path) => {
     const lines = readTextIfExists(path).split('\n');
     return lines.flatMap((line, start): AgentFunction[] => {
       const end =

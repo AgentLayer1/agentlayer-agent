@@ -2,7 +2,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { NAME_RE } from '@/shared/agent-name';
 import { BANNER_LINES, DEFAULT_AGENT_COLORS, DEFAULT_AGENT_NAME } from '@/shared/persona';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
@@ -444,17 +444,17 @@ describe('round 2 fixes', () => {
 
   test.skipIf(secretsReadBlocked())('an agent with its own Claude account gets the agent command until the profile has it', async () => {
     const { made, clone, oppi } = setUpMac();
-    mkdirSync(join(clone, 'templates', 'shell'), { recursive: true });
-    copyFileSync(join(PLUGIN_SOURCE_ROOT, 'templates', 'shell', 'agent.sh'), join(clone, 'templates', 'shell', 'agent.sh'));
+    const script = join('skills', 'configure-skills', 'scripts', 'agent-command.ts');
+    mkdirSync(join(clone, dirname(script)), { recursive: true });
+    copyFileSync(join(PLUGIN_SOURCE_ROOT, script), join(clone, script));
     const before = await guide(made, []);
     expect(before.out).not.toContain('The agent command');
     mkdirSync(join(oppi, '.state', 'secrets'), { recursive: true });
     writeFileSync(join(oppi, '.state', 'secrets', '.env.claude.json'), '{}');
-    writeFileSync(join(made.home, '.bashrc'), 'agent() {\n  local s=$PWD/.state/secrets/.env.claude.json\n}\n');
+    writeFileSync(join(made.home, '.bashrc'), 'agent() {\n  claude --settings "$(bun .state/secrets/launch.js)" "$@"\n}\n');
     const older = await guide(made, []);
-    expect(older.out).toContain('Delete the older agent()');
-    expect(older.out).toMatch(/cat \S+\/templates\/shell\/agent\.sh >> ~\/\.bashrc/);
-    copyFileSync(join(clone, 'templates', 'shell', 'agent.sh'), join(made.home, '.bashrc'));
+    expect(older.out).toMatch(/bun \S+\/agent-command\.ts --home ~\/Documents\/Agents\/Oppi/);
+    copyFileSync(join(PLUGIN_SOURCE_ROOT, 'templates', 'shell', 'agent.sh'), join(made.home, '.bashrc'));
     const added = await guide(made, []);
     expect(added.out).toContain('✓ The agent command');
     expect(changingCalls(added)).toEqual([]);

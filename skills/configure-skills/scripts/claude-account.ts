@@ -3,7 +3,7 @@
  * Puts an agent on its own Claude account, for the Claude account walk: asks for the token without showing it, saves it
  * in the home's `.env.claude.json`, and puts the current `agent` function in the shell profile a new terminal reads.
  * Run in the operator's own terminal, since the agent can reach neither: `bun claude-account.ts --home=<agent home>`.
- * `codex-account.ts` shares the shell profile half.
+ * `codex-account.ts` and `agent-command.ts` share the shell profile half.
  */
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -14,6 +14,8 @@ import { readValue } from '../../../src/keystore/command';
 import { saveInFile, valueInFile } from '../../../src/keystore/keys';
 import { parseSecretValue } from '../../../src/keystore/registry';
 import { CLI_COMMAND } from '../../../src/shared/naming';
+import { SHELL_PROFILES } from '../../../src/shared/shell-profiles';
+import { readTextIfExists } from '../../../src/shared/text';
 import { flagOf } from '../../../src/shared/utils';
 
 const TOKEN = 'CLAUDE_CODE_OAUTH_TOKEN';
@@ -70,6 +72,23 @@ export const withoutAgentFunctions = (text: string): string => {
   return [...scan.out, ...(scan.block ?? [])].join('\n');
 };
 
+export const AgentCommandState = { Current: 'current', Older: 'older', None: 'none' } as const;
+export type AgentCommandState = (typeof AgentCommandState)[keyof typeof AgentCommandState];
+
+const startsClaude = (text: string): boolean => withoutAgentFunctions(text) !== text;
+
+/** Whether a new terminal's `agent` is this plugin's own; an older one counts in any profile beside `profile`. */
+export const agentCommandState = (profile: string): AgentCommandState => {
+  const template = readFileSync(TEMPLATE, 'utf-8');
+  const text = readTextIfExists(profile);
+  const others = text.replace(template.slice(template.indexOf('agent() {')).trim(), '');
+  if (others !== text && !startsClaude(others)) {
+    return AgentCommandState.Current;
+  }
+  const profiles = SHELL_PROFILES.map((name) => readTextIfExists(join(dirname(profile), name)));
+  return [text, ...profiles].some(startsClaude) ? AgentCommandState.Older : AgentCommandState.None;
+};
+
 /** Copies the profile, which can hold keys of the operator's, where the agent can't read it, then rewrites it. Returns the copy. */
 export const installAgentFunction = (profile: string, home: string): string | undefined => {
   const template = readFileSync(TEMPLATE, 'utf-8');
@@ -85,12 +104,18 @@ export const installAgentFunction = (profile: string, home: string): string | un
   return backup;
 };
 
+/** The profile a new terminal of this operator's reads. */
+export const profileNow = (): string => profileFor(homedir(), process.env.SHELL, process.platform);
+
 /** Puts the current `agent` function in the profile a new terminal reads, and says where; on Windows, how to paste it. */
 export const setUpAgentCommand = (home: string): string => {
   if (process.platform === 'win32') {
     return `Now paste ${join(dirname(TEMPLATE), 'agent.ps1')} at the end of your PowerShell profile, in place of an older function agent.`;
   }
-  const profile = profileFor(homedir(), process.env.SHELL, process.platform);
+  const profile = profileNow();
+  if (agentCommandState(profile) === AgentCommandState.Current) {
+    return `The agent command in ${profile} is already the current one.`;
+  }
   const backup = installAgentFunction(profile, home);
   return `The agent command is in ${profile}${backup ? ` (the file as it was is in ${backup})` : ''}.`;
 };
