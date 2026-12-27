@@ -147,7 +147,10 @@ export const writeHome = (roots: Roots, name: string, change: Change, now: Date 
     return { ok: false, errors: after.errors };
   }
   const problems = [
-    moveProblem(statusOf(before), after.agreement.status, change.short === true || kindOf(after.agreement).postsCard),
+    // Switching off is how one that doesn't load is put right, so it needs no status to move from.
+    before?.kind === 'invalid' && !isRunnable(after.agreement)
+      ? null
+      : moveProblem(statusOf(before), after.agreement.status, change.short === true || kindOf(after.agreement).postsCard),
     // A job with an end is a short one on every write that leaves it running or gives it commands, not only the one that
     // made it; pausing or retiring one is always allowed.
     change.short ||

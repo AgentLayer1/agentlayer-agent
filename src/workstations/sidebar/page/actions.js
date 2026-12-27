@@ -121,8 +121,8 @@ const sidebarActions = (getEntry) => {
   };
   // The lines the app hasn't answered yet, so a second press never runs one twice.
   const inFlight = new Set();
-  // `onDone` runs once a click that was handed over did what it says.
-  return (action, onDone) => {
+  // `onRequested` runs once the plugin took a click on for later, not when it said there was nothing to do.
+  return (action, onRequested) => {
     const entry = getEntry();
     if (!entry) { return; }
     const route = routeAction(action, entry, navigator.platform);
@@ -133,12 +133,12 @@ const sidebarActions = (getEntry) => {
     if (inFlight.has(route.click)) { return; }
     inFlight.add(route.click);
     const settle = progress(route.kind === 'copy' ? 'Folder' : route.label);
-    const answered = (ok, line) => {
+    const answered = (status, line) => {
       inFlight.delete(route.click);
-      settle(ok, line);
-      if (ok) { onDone?.(); }
+      settle(status !== 'failed', line);
+      if (status === 'requested') { onRequested?.(); }
     };
     macApp.postMessage(route.click)
-      .then(({ status, line }) => answered(status !== 'failed', line), (error) => answered(false, String(error?.message || error)));
+      .then(({ status, line }) => answered(status, line), (error) => answered('failed', String(error?.message || error)));
   };
 };

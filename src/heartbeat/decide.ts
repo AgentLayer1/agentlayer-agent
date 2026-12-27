@@ -1015,7 +1015,7 @@ export const decide = (input: DecideInput): Decision => {
 export const releaseClaim = (book: JobBook, job: string, runId: string): JobBook => {
   const { run, ...state } = jobOf(book, job);
   return run?.id === runId
-    ? withJob(book, job, { ...state, pending: state.pending ?? { trigger: run.trigger, at: run.startedAt, force: true } })
+    ? withJob(book, job, { ...state, pending: state.pending ?? { trigger: run.trigger, at: run.startedAt, force: true, ...causeOf(run) } })
     : book;
 };
 

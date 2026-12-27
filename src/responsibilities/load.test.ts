@@ -131,13 +131,13 @@ describe('a tool the operator is asked about each time', () => {
     const errorsWith = (ask: string[], tools: string): string[] => {
       mkdirSync(join(FOLDERS.HOME, '.claude'), { recursive: true });
       writeFileSync(settings, JSON.stringify({ permissions: { ask } }));
-      file(roots.home, 'job', `${SHIPPED}\ntools: [Read, ${tools}]`, 'Do it.');
+      file(roots.home, 'job', `${SHIPPED.replace('proposed', 'pilot')}\ntools: [Read, ${tools}]`, 'Do it.');
       const loaded = loadOne(roots, 'job');
       return loaded?.kind === 'invalid' ? [...loaded.errors] : [];
     };
     try {
       const mail = 'mcp__acme_mail__send';
-      const refused = (tool: string) => [`tools: ${tool} asks you each time, and nobody is there to answer a run; take it out of the job's tools`];
+      const refused = (tool: string) => [`tools: ${tool} asks you each time, and nobody is there to answer a run; pause the job, or take the tool out of its tools`];
       expect(errorsWith([mail], mail)).toEqual(refused(mail));
       expect(errorsWith(['mcp__acme_mail'], mail)).toEqual(refused(mail));
       expect(errorsWith(['mcp__acme_*'], mail)).toEqual(refused(mail));
@@ -145,6 +145,16 @@ describe('a tool the operator is asked about each time', () => {
       expect(errorsWith(['mcp__acme', 'Bash(git push *)', 'Read(./x)'], mail)).toEqual([]);
       expect(errorsWith(['mcp__plugin_agentlayer_agent'], mail), 'neither Read nor another server’s tool is this plugin’s').toEqual([]);
       expect(errorsWith(['mcp__plugin_agentlayer_agent'], 'curl_run')).toEqual(refused('curl_run'));
+
+      // A home that asks before WebSearch: a shipped job left off isn't broken, and one that is on can be paused.
+      writeFileSync(settings, JSON.stringify({ permissions: { ask: ['WebSearch'] } }));
+      file(roots.builtin, 'news', `${SHIPPED}\ntools: [WebSearch]`, 'Read the news.');
+      expect(loadOne(roots, 'news')).toMatchObject({ kind: 'valid', agreement: { status: 'proposed' } });
+      file(roots.home, 'news', 'status: pilot');
+      expect(loadOne(roots, 'news')?.kind).toBe('invalid');
+      expect(writeHome(roots, 'news', { set: { status: 'paused' } }).ok).toBe(true);
+      expect(loadOne(roots, 'news')).toMatchObject({ kind: 'valid', agreement: { status: 'paused' } });
+      expect(writeHome(roots, 'news', { set: { status: 'pilot' } }).ok).toBe(false);
     } finally {
       rmSync(settings, { force: true });
     }

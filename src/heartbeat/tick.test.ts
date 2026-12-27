@@ -362,6 +362,17 @@ describe('heartbeat tick, from a plain shell', () => {
     expect(held.stderr).toContain('A runner tab holds the heartbeat');
   }, 60_000);
 
+  test('just after a wake, checks alone hold model work in case a runner returns, and no screen says it will start', async () => {
+    const home = homeOf();
+    const view = join(home, `${RUNTIME_DIR}/cache/heartbeat.json`);
+    writeFileSync(view, JSON.stringify(Object.assign({}, json(home, `${RUNTIME_DIR}/cache/heartbeat.json`), { tickedAt: minutesAgo(600) })));
+    const ran = { state: 'idle', runsToday: 0, history: [], lastRunAt: minutesAgo(600), seenStatus: 'active' };
+    write(home, `${RUNTIME_DIR}/ledger/jobs.json`, JSON.stringify({ day: { day: '', runs: 0, notifications: 0 }, jobs: { 'ada-reviews': ran } }));
+    expect((await cliIn(home, ['heartbeat', 'tick', '--checks'])).code).toBe(0);
+    expect(json(home, `${RUNTIME_DIR}/live/heartbeat/runs.json`)).toMatchObject({ jobs: { 'ada-reviews': { pending: { trigger: 'schedule' } } } });
+    expect(readView(view)?.waiting).toEqual([]);
+  }, 60_000);
+
   test("reads the tasks summary and the scout's notes and public brief before the book's lock, never inside it", async () => {
     const home = homeOf();
     write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(minutesAgo(0)));

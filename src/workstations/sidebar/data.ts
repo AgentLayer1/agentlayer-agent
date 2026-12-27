@@ -323,7 +323,7 @@ export interface HomeEntry {
   folder: string;
   heartbeatState: HeartbeatState;
   /**
-   * What a button copies for a terminal, before its verb, when no bridge runs it: the CLI, pointed at this home.
+   * What a button copies for a terminal, before its verb, outside the app: the CLI, pointed at this home.
    */
   cli: string;
   /**

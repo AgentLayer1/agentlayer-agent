@@ -120,7 +120,10 @@ export const buildView = (input: ViewInput): HeartbeatView => {
         ? [{ job, trigger: state.run.trigger, startedAt: state.run.startedAt, deadlineAt: state.run.deadlineAt }]
         : []
     ),
-    waiting: jobs.filter(([job, state]) => state.pending !== undefined && input.needsRunner(job)).map(([job]) => job),
+    // Just after a wake, checks alone still hold model work in case a runner returns, which is no promise to run it.
+    waiting: isChecksOnly({ checks: input.checks, runner, offAt: book.offAt })
+      ? []
+      : jobs.filter(([job, state]) => state.pending !== undefined && input.needsRunner(job)).map(([job]) => job),
     next: cards
       .flatMap((card) => (card.nextDueAt ? [{ job: card.name, at: card.nextDueAt }] : []))
       .sort((first, second) => first.at.localeCompare(second.at))

@@ -8,6 +8,7 @@ import vm from 'node:vm';
 import { parseLine } from '@/workstations/sidebar/clicks';
 import { LOOK } from '@/workstations/sidebar/talk';
 import { healthOf } from '../../../mods/heartbeat/contract';
+import { LANE_DETAIL, STANDING_OF } from '../../../mods/shared/lanes';
 import { FILES, FOLDERS } from '@/config';
 import { buildWork } from '@/work/build';
 import { buildSidebarPage } from './build';
@@ -81,7 +82,7 @@ const pageApi = (() => {
   });
   const source = ['model.js', 'actions.js', 'items.js'].map((file) => readFileSync(join(PAGE, file), 'utf8')).join('\n');
   vm.runInContext(
-    `${source}\n;globalThis.api = { fileHref, messageActions, waitsBehind, runStateOf, commandsFor, routeAction, readLocation, link, healthOf, taskActions, goalActions, jobActions, laneOf, LOOK_QUESTION, dataOf, inboxOf, ideaModel };`,
+    `${source}\n;globalThis.api = { fileHref, messageActions, waitsBehind, runStateOf, commandsFor, routeAction, readLocation, link, healthOf, taskActions, goalActions, jobActions, laneOf, LANE, LOOK_QUESTION, dataOf, inboxOf, ideaModel };`,
     context
   );
   return Reflect.get(context, 'api') as {
@@ -102,6 +103,7 @@ const pageApi = (() => {
     goalActions: (data: object, horizon: string, goal: object) => object[];
     jobActions: (data: object, job: object) => { label: string; main: boolean }[];
     laneOf: (job: object) => { word: string };
+    LANE: Record<string, { standing: string; word: string }>;
   };
 })();
 
@@ -159,6 +161,13 @@ describe('the page’s rules', () => {
 
   test('asks Take a look as the CLI does', () => {
     expect({ ...pageApi.LOOK_QUESTION }).toEqual({ ...LOOK });
+  });
+
+  test('stands each lane where the plugin does, in its words', () => {
+    const lanes = Object.entries(pageApi.LANE);
+    expect(Object.fromEntries(lanes.map(([group, { standing }]) => [group, standing === 'needs' ? 'needs-you' : standing]))).toEqual({ ...STANDING_OF });
+    const details = Object.entries(LANE_DETAIL).filter(([, detail]) => detail);
+    expect(details.map(([group]) => [group, pageApi.LANE[group]?.word.toLowerCase()])).toEqual(details);
   });
 
   test('a job whose file won’t load offers only the file, and one that needs Claude still says what holds it up', () => {

@@ -35,9 +35,9 @@ export const writeSidebarFeed = (
  * Refreshes the feed after the home changed, never failing the change that asked for it: from the model a rebuild hands
  * in, else from a fresh scan, since a summary or task changed since the last rebuild would otherwise be undone.
  */
-export const redrawHome = (home: string, work: Work = buildWork()): 'written' | 'unchanged' | 'failed' => {
+export const redrawHome = (home: string, work?: Work): 'written' | 'unchanged' | 'failed' => {
   try {
-    return writeSidebarFeed(home, work);
+    return writeSidebarFeed(home, work ?? buildWork());
   } catch (error) {
     log.with('sidebar').warn(`sidebar feed skipped: ${error instanceof Error ? error.message : String(error)}`);
     return 'failed';

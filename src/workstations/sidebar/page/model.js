@@ -154,7 +154,7 @@ const jobActions = (data, job) => {
   // Until its file loads there is no job to run or pause.
   if (job.group === 'invalid') return job.file ? [link('Open file', fileHref(job.file), true)] : [];
   const look = Boolean(LOOK_QUESTION[job.group]);
-  const canRun =!(job.isHeartbeatJob || job.needsClaude || job.isPaused || job.group === 'running' || job.group === 'proposed');
+  const canRun = !(job.isHeartbeatJob || job.needsClaude || job.isPaused || job.group === 'running' || job.group === 'proposed');
   const pause = job.isPaused ? 'resume' : 'pause';
   return [
     look ? run('look', job.name, 'Take a look', commands.look(job), true) : null,

@@ -4,6 +4,7 @@ import { effectiveSettings } from '@/hooks/policy';
 import { otherPluginRoots } from '@/hosts/plugin-roots';
 import { kindOf } from '@/responsibilities/kinds';
 import {
+  isRunnable,
   LAYER,
   list,
   RESPONSIBILITY_STATUS,
@@ -191,7 +192,10 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   if (parseErrors.length > 0 || clashes.length > 0) {
     return { kind: 'invalid', name, errors: [...parseErrors, ...clashes], warnings, layers };
   }
-  const asked = askedEachTime(tools).map((tool) => `tools: ${tool} asks you each time, and nobody is there to answer a run; take it out of the job's tools`);
+  // Only while it is on: a run's own prompts are answered for it, and one that is off can still be paused or retired.
+  const asked = (isRunnable({ status: String(fields.status) }) ? askedEachTime(tools) : []).map(
+    (tool) => `tools: ${tool} asks you each time, and nobody is there to answer a run; pause the job, or take the tool out of its tools`
+  );
   return asked.length > 0 ? { kind: 'invalid', name, errors: asked, warnings, layers } : validate(name, fields, body, layers, warnings);
 };
 
