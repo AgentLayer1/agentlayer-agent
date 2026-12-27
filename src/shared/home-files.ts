@@ -65,22 +65,38 @@ interface Root {
 
 // The agent can put a link in place of a folder that sits in another it may write, so such a folder counts only while it
 // still lands in that one.
-const inPlace = (folders: readonly string[], among: readonly string[] = folders): string[] =>
+const inPlace = (folders: readonly string[], among: readonly string[]): string[] =>
   folders.filter((folder) => among.every((outer) => !isInside(folder, outer) || isInside(landing(folder), landing(outer))));
 
+const namedInEnv = (): string[] =>
+  ['AGENT_KNOWLEDGE', 'AGENT_PROJECTS', 'AGENT_REPORTS', 'AGENT_HOME']
+    .flatMap((key) => resolveEnv(key) ?? [])
+    .map((folder) => resolve(expandTilde(folder)));
+
+const grantedInSettings = (): string[] => {
+  const home = resolveEnv('AGENT_HOME');
+  return home ? grantedFoldersOf(home, mergeSettings(readUserSettings().settings, readMergedSettings(home).merged)) : [];
+};
+
+// Settings that don't parse grant nothing, and never stop a home from saving to itself.
+const grantedIfReadable = (): string[] => {
+  try {
+    return grantedInSettings();
+  } catch {
+    return [];
+  }
+};
+
 /** The home as this process knows it, and the folders of its brain kept elsewhere. */
-const brainFolders = (): string[] =>
-  inPlace(
-    ['AGENT_KNOWLEDGE', 'AGENT_PROJECTS', 'AGENT_REPORTS', 'AGENT_HOME']
-      .flatMap((key) => resolveEnv(key) ?? [])
-      .map((folder) => resolve(expandTilde(folder)))
-  );
+const brainFolders = (): string[] => {
+  const named = namedInEnv();
+  return inPlace(named, [...named, ...grantedIfReadable()]);
+};
 
 /** The folders beside the home that the operator's settings let the agent write, their user-level ones included. */
 const grantedFolders = (): string[] => {
-  const home = resolveEnv('AGENT_HOME');
-  const granted = home ? grantedFoldersOf(home, mergeSettings(readUserSettings().settings, readMergedSettings(home).merged)) : [];
-  return inPlace(granted, [...granted, ...brainFolders()]);
+  const granted = grantedInSettings();
+  return inPlace(granted, [...granted, ...namedInEnv()]);
 };
 
 // By either spelling, then whichever home holds the path, then a granted folder.

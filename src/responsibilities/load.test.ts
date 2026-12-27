@@ -150,8 +150,10 @@ describe('a tool the operator is asked about each time', () => {
       writeFileSync(settings, JSON.stringify({ permissions: { ask: ['WebSearch'] } }));
       file(roots.builtin, 'news', `${SHIPPED}\ntools: [WebSearch]`, 'Read the news.');
       expect(loadOne(roots, 'news')).toMatchObject({ kind: 'valid', agreement: { status: 'proposed' } });
-      file(roots.home, 'news', 'status: pilot');
-      expect(loadOne(roots, 'news')?.kind).toBe('invalid');
+      for (const status of ['pilot', '"pilot "']) {
+        file(roots.home, 'news', `status: ${status}`);
+        expect(loadOne(roots, 'news')?.kind, status).toBe('invalid');
+      }
       expect(writeHome(roots, 'news', { set: { status: 'paused' } }).ok).toBe(true);
       expect(loadOne(roots, 'news')).toMatchObject({ kind: 'valid', agreement: { status: 'paused' } });
       expect(writeHome(roots, 'news', { set: { status: 'pilot' } }).ok).toBe(false);

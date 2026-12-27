@@ -187,12 +187,16 @@ const macApp = ({ dirs, homes }: Machine): FootprintItem[] => {
         removal: { kind: 'command', commands: [deleteCommand(path, dirs.platform)] }
       })
     );
-  if (!existsSync(preferences)) {
+  const kept = [join(library, 'Application Support', 'Oppi'), join(library, 'Caches', 'one.agentlayer.oppi'), preferences].filter((path) =>
+    existsSync(path)
+  );
+  const [first] = kept;
+  if (first === undefined) {
     return calendars;
   }
-  const isInstalled = macApps(dirs.user).some((path) => existsSync(path));
+  const apps = macApps(dirs.user).filter((path) => existsSync(path));
   return [
-    ...(isInstalled ? homes : []).map(
+    ...(apps.length > 0 ? homes : []).map(
       (home): FootprintItem => ({
         id: `mac-app:${home}`,
         group: GROUPS.AGENT,
@@ -200,7 +204,7 @@ const macApp = ({ dirs, homes }: Machine): FootprintItem[] => {
         area: 'Oppi for Mac',
         title: 'Its place in the menu bar app',
         why: 'The app runs this agent’s heartbeat and keeps the calendars you share with it in its folder.',
-        path: preferences,
+        path: first,
         removal: {
           kind: 'manual',
           commands: ['open -a Oppi'],
@@ -215,16 +219,11 @@ const macApp = ({ dirs, homes }: Machine): FootprintItem[] => {
       area: 'Oppi for Mac',
       title: 'The app, its settings and its files',
       why: 'The optional menu bar app that shows your agents and runs their heartbeats.',
-      path: preferences,
+      path: first,
       removal: {
         kind: 'command',
-        commands: [
-          ...macApps(dirs.user),
-          join(library, 'Application Support', 'Oppi'),
-          join(library, 'Caches', 'one.agentlayer.oppi'),
-          preferences
-        ].map((path) => deleteCommand(path, dirs.platform)),
-        note: 'First turn off Open at login in its Settings, under General, then quit it, which ends the heartbeats it runs.'
+        commands: [...apps, ...kept].map((path) => deleteCommand(path, dirs.platform)),
+        note: 'If the app is still here, first turn off Open at login in its Settings, under General, then quit it, which ends the heartbeats it runs.'
       }
     }
   ];

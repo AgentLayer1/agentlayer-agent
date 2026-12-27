@@ -108,11 +108,11 @@ export const tools: ToolDef[] = [
       if (existsSync(path) && readdirSync(path).length > 0) {
         throw new Error(`${path} already has files; a new video takes a new folder.`);
       }
-      const missing = spec.assets.filter((asset) => !existsSync(asset) || !statSync(asset).isFile());
+      const assets = spec.assets.map((asset) => readable(asset));
+      const missing = assets.filter((asset) => !existsSync(asset) || !statSync(asset).isFile());
       if (missing.length > 0) {
         throw new Error(`These assets aren't files on this computer: ${missing.join(', ')}`);
       }
-      const assets = spec.assets.map((asset) => readable(asset));
       const outcome = await engineById(id).create(path, { ...spec, assets }, callSignal());
       log.info(`${id} project at ${path}`);
       return { dir: path, engine: id, ...outcome };

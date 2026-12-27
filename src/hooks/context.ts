@@ -39,7 +39,7 @@ import { isInside } from '@/shared/paths';
 import { listMarkdown, MARKDOWN_RE, readText, readTextAsync } from '@/shared/text';
 import { countOf } from '@/shared/utils';
 import { importedStack, injectedStack, isOverBudget, type Stack } from '@/shared/weight';
-import { readable } from '@/shared/readable';
+import { isReadable, readable } from '@/shared/readable';
 import { livePins } from '@/status/surfaces';
 import { statusLineDrift } from '@/statusline/setting';
 import { getUpgradeStatus, readMigratedFrom } from '@/upgrade/version';
@@ -186,7 +186,7 @@ export async function todaysReports(maxBytes: number): Promise<ReportsResult> {
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: TIMEZONE });
   let raw: string;
   try {
-    raw = await readTextAsync(FILES.REPORTS_INDEX);
+    raw = await readTextAsync(readable(FILES.REPORTS_INDEX));
   } catch (err) {
     // The first report writes the index, so a home without one has simply written none yet.
     const unwritten = err instanceof Error && 'code' in err && err.code === 'ENOENT';
@@ -252,7 +252,7 @@ export async function todaysReports(maxBytes: number): Promise<ReportsResult> {
 /** The reports the operator pinned to the dashboard, as HOME-relative paths. A pin whose file is
  *  gone is left out; the brain audit flags it. No pins is a choice, so it reads `off`. */
 export function pinnedReports(maxPins: number): ReportsResult {
-  const pins = livePins();
+  const pins = isReadable(FILES.REPORTS_PINNED) ? livePins() : [];
   if (pins.length === 0) {
     return { content: null, entry: { label: 'pinned reports', status: 'off', bytes: 0, note: 'none pinned' } };
   }

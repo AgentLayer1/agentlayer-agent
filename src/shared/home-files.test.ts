@@ -151,12 +151,15 @@ describe('a link in the home never carries a write out of it', () => {
     link(dirname(file), inner);
     expect(() => writeFileSync(join(inner, 'kept'), 'agent')).toThrow('leads to');
 
-    process.env.AGENT_KNOWLEDGE = join(SCRATCH, 'knowledge');
-    try {
-      link(dirname(file), process.env.AGENT_KNOWLEDGE);
-      expect(() => writeFileSync(join(SCRATCH, 'knowledge', 'kept'), 'agent')).toThrow('leads to');
-    } finally {
-      delete process.env.AGENT_KNOWLEDGE;
+    // The same for one named by a variable, inside the home or inside a granted folder.
+    for (const named of [join(SCRATCH, 'knowledge'), join(outer, 'reports')]) {
+      process.env.AGENT_REPORTS = named;
+      try {
+        link(dirname(file), named);
+        expect(() => writeFileSync(join(named, 'kept'), 'agent')).toThrow('leads to');
+      } finally {
+        delete process.env.AGENT_REPORTS;
+      }
     }
     expect(read(file)).toBe(LEFT_ALONE);
   });

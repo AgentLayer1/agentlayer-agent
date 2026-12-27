@@ -192,11 +192,12 @@ export const merge = (name: string, files: readonly LayerFile[], shadowed: reado
   if (parseErrors.length > 0 || clashes.length > 0) {
     return { kind: 'invalid', name, errors: [...parseErrors, ...clashes], warnings, layers };
   }
+  const loaded = validate(name, fields, body, layers, warnings);
   // Only while it is on: a run's own prompts are answered for it, and one that is off can still be paused or retired.
-  const asked = (isRunnable({ status: String(fields.status) }) ? askedEachTime(tools) : []).map(
+  const asked = (loaded.kind === 'valid' && isRunnable(loaded.agreement) ? askedEachTime(loaded.agreement.tools) : []).map(
     (tool) => `tools: ${tool} asks you each time, and nobody is there to answer a run; pause the job, or take the tool out of its tools`
   );
-  return asked.length > 0 ? { kind: 'invalid', name, errors: asked, warnings, layers } : validate(name, fields, body, layers, warnings);
+  return asked.length > 0 ? { kind: 'invalid', name, errors: asked, warnings, layers } : loaded;
 };
 
 /** One responsibility by name, merged across its layers; null when no layer has it. */

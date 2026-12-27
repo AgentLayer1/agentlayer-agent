@@ -58,6 +58,24 @@ describe('pinned reports in the session context', () => {
   });
 });
 
+test('neither the reports nor the pins of a home that denies reading them reach a session', async () => {
+  const settings = join(FOLDERS.HOME, '.claude', 'settings.json');
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: TIMEZONE });
+  mkdirSync(FOLDERS.REPORTS, { recursive: true });
+  mkdirSync(join(FOLDERS.HOME, '.claude'), { recursive: true });
+  writeFileSync(FILES.REPORTS_INDEX, `# Reports\n\n## ${today}\n\n- [Plan](plan.md)\n`);
+  writeFileSync(FILES.REPORTS_PINNED, '# Pinned\n\n- [Plan](plan.md)\n');
+  writeFileSync(join(FOLDERS.REPORTS, 'plan.md'), 'x');
+  const shown = async () => [(await todaysReports(100)).content !== null, pinnedReports(10).content !== null];
+  try {
+    expect(await shown()).toEqual([true, true]);
+    writeFileSync(settings, JSON.stringify({ permissions: { deny: ['Read(./reports/**)'] } }));
+    expect(await shown()).toEqual([false, false]);
+  } finally {
+    [settings, FILES.REPORTS_INDEX, FILES.REPORTS_PINNED, join(FOLDERS.REPORTS, 'plan.md')].forEach((path) => rmSync(path, { force: true }));
+  }
+});
+
 describe('skill extensions in the session context', () => {
   test('lists each extension by skill name and home-relative path, and adds nothing with none', () => {
     expect(skillExtensions()).toBeNull();

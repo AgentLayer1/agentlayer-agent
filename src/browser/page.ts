@@ -144,6 +144,9 @@ const readMarkdown = async (target: NormalizedInput, waitUntil: WaitUntil = 'net
   }
   const { context, close } = await acquireContext(await getChromium());
   try {
+    if (target.isFile) {
+      await holdFilesToReadRules(context);
+    }
     if (publicOnly) {
       // Every request the page makes, its own scripts' included, stays on the public web.
       await context.route('**/*', async (route) => {

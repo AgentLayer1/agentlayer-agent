@@ -88,8 +88,8 @@ the calendar you share with it, and run Codex on an account of its own.
 - A flow in the home's own `extensions/flows/` runs through a new tool, `browser_home_flow`, which asks
   every time. Flows that come with a plugin still run through `browser_flows`, and get only the keys
   their own `.env.example` names.
-- A job can't run with a tool the home asks you about each time, since nobody is there to answer. One
-  that is on and lists such a tool doesn't load, and says which.
+- A job that is on can't list a tool the home asks you about each time, since nobody is there to answer.
+  One that does doesn't load, and says which.
 - The setup guide on a Mac asks where your sessions run, recommending Rex and then cmux, and points to
   Oppi for Mac.
 - The sidebar page has a light mode that reads. Opened in a browser, its buttons copy the command.
@@ -102,8 +102,8 @@ the calendar you share with it, and run Codex on an account of its own.
 - The manual is 28,956 bytes, down from 28,988.
 
 ### Fixed
-- A conversation that couldn't be saved is now logged. One held back by a link stays in the queue until
-  you clear the link.
+- A conversation that couldn't be saved is now logged. One already waiting in the queue stays there while
+  a link keeps it from being saved.
 - The dashboard's changelog shows each change and upgrade step whole, not only its first line.
 - A run whose job file broke while it ran still tells you what it needs, and a job whose file won't load
   shows in the sidebar.

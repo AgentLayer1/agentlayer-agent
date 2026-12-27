@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -439,15 +440,14 @@ describe('footprint', () => {
     const shared = { group: GROUPS.AGENT, home: ada, path: calendar, removal: { commands: [`rm -rf '${calendar}'`] } };
     expect(found(), 'a calendar left behind, though nothing else of the app is').toMatchObject([shared]);
     const library = join(dirs.user, 'Library');
+    const support = join(library, 'Application Support', 'Oppi');
+    write(join(support, 'Prompts', 'one.prompt'), '');
+    expect(found().map(({ id }) => id), 'its files show without its preferences').toContain('mac-app');
+    const cache = join(library, 'Caches', 'one.agentlayer.oppi');
+    mkdirSync(cache, { recursive: true });
     const preferences = join(library, 'Preferences', 'one.agentlayer.oppi.plist');
     write(preferences, '');
-    const paths = [
-      '/Applications/Oppi.app',
-      app,
-      join(library, 'Application Support', 'Oppi'),
-      join(library, 'Caches', 'one.agentlayer.oppi'),
-      preferences
-    ];
+    const paths = [...['/Applications/Oppi.app'].filter((path) => existsSync(path)), app, support, cache, preferences];
     expect(found()).toMatchObject([
       { group: GROUPS.AGENT, home: ada, removal: { kind: 'manual' } },
       shared,
@@ -459,9 +459,9 @@ describe('footprint', () => {
       { id: `calendar:${ada}` }
     ]);
 
-    const cache = join(ada, '.state', 'cache');
-    renameSync(cache, join(dirs.user, 'somewhere-else'));
-    symlinkSync(join(dirs.user, 'somewhere-else'), cache, 'junction');
+    const elsewhere = join(dirs.user, 'somewhere-else');
+    renameSync(dirname(calendar), elsewhere);
+    symlinkSync(elsewhere, dirname(calendar), 'junction');
     expect(found().map(({ id }) => id), 'one reached through a link out of the home isn’t ours to list').not.toContain(`calendar:${ada}`);
   });
 

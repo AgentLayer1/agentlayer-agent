@@ -23,3 +23,12 @@ export const readable = (path: string): string => {
   }
   return full;
 };
+
+/** Whether `readable` lets `path` through, for something to leave out without a word when it doesn't. */
+export const isReadable = (path: string): boolean => {
+  try {
+    return Boolean(readable(path));
+  } catch {
+    return false;
+  }
+};
