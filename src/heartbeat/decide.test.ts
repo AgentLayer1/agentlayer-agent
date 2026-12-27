@@ -719,6 +719,22 @@ describe('settling and waiting', () => {
     ]);
   });
 
+  test('a missed time too late to run is let go, whether it came due now or was waiting; Run now still runs', () => {
+    const brief = (hours: number): Agreement => agreementOf('brief', { schedule: '0 1 * * *', 'catch-up': `${hours}h` });
+    const lastRunAt = at(-3 * 24 * 60);
+    const missed = bookWith({ brief: { lastRunAt } }, { wokeAt: at(-1) });
+    expect(started({ agreements: [brief(5)], book: missed }), '4 hours late').toEqual(['brief']);
+    expect(started({ agreements: [brief(3)], book: missed })).toEqual([]);
+
+    const waiting = (pending: ResponsibilityState['pending']): JobBook =>
+      bookWith({ brief: { lastRunAt, pending } }, { wokeAt: at(-1) });
+    const scheduled = { trigger: 'schedule', at: at(-200) };
+    expect(started({ agreements: [brief(5)], book: waiting(scheduled) })).toEqual(['brief']);
+    const dropped = decide(input({ agreements: [brief(3)], book: waiting(scheduled) }));
+    expect([dropped.starts, jobOf(dropped.book, 'brief').pending]).toEqual([[], undefined]);
+    expect(started({ agreements: [brief(3)], book: waiting({ trigger: 'run', force: true, at: at(-200) }) })).toEqual(['brief']);
+  });
+
   test('the pending slot keeps one catch-up, the first, never a backlog', () => {
     const held = bookWith(
       { 'my-prs': { pending: { trigger: 'run', at: at(-30) } }, reviews: { run: runOf('reviews') } },

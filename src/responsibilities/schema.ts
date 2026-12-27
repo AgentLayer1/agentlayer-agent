@@ -77,6 +77,8 @@ export interface Agreement {
   readonly status: ResponsibilityStatus;
   readonly schedule: string;
   readonly scheduleText: string;
+  /** How late a missed cron time may still run; without it, however late. */
+  readonly catchUpMinutes?: number;
   /** The inbox event kinds that start it, each exact or a `prefix.*`. */
   readonly on: readonly string[];
   readonly until?: string;
@@ -123,6 +125,7 @@ const AGREEMENT_KEYS = [
   'status',
   'schedule',
   'schedule-text',
+  'catch-up',
   'on',
   'until',
   'review',
@@ -327,6 +330,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
   const review = text(fields, 'review');
   const staleAfter = durationMinutes(text(fields, 'stale-after') || DEFAULTS.staleAfter);
   const timeout = durationMinutes(text(fields, 'timeout') || DEFAULTS.timeout);
+  const catchUp = text(fields, 'catch-up') ? durationMinutes(text(fields, 'catch-up')) : undefined;
   const runsPerDay = wholeNumber(fields, 'runs-per-day');
   const maxItems = wholeNumber(fields, 'max-items-per-run');
   const status = oneOf(Object.values(RESPONSIBILITY_STATUS), statusText) ? statusText : null;
@@ -376,6 +380,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
     list(fields, 'tools').includes('Agent') ? "tools: a run never starts agents of its own, so Agent isn't one" : '',
     replaces && (!NAME_PATTERN.test(replaces) || replaces === name) ? 'replaces: the name of the shipped job this one stands in for' : '',
     staleAfter === null ? 'stale-after: a duration like 3d, 12h or 90m' : '',
+    catchUp === null ? 'catch-up: a duration like 10h or 90m' : '',
     timeout === null ? 'timeout: a duration like 15m or 1h' : '',
     timeout !== null && (timeout < 1 || timeout > MAX_TIMEOUT_MINUTES) ? `timeout: between 1 and ${MAX_TIMEOUT_MINUTES} minutes` : '',
     runsPerDay.error ?? '',
@@ -399,6 +404,7 @@ export const validate = (name: string, fields: Fields, body: string, layers: rea
       status,
       schedule,
       scheduleText: text(fields, 'schedule-text'),
+      ...(catchUp ? { catchUpMinutes: catchUp } : {}),
       on,
       ...(until ? { until } : {}),
       ...(review ? { review } : {}),

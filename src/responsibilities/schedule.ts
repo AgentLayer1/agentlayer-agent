@@ -7,12 +7,13 @@ const cronOf = (schedule: string, timeZone: string): Cron => new Cron(schedule.t
 
 /**
  * The moments a schedule counts from: its last run or the last turn it was passed over, and when it was first armed (a
- * cron job that has never run).
+ * cron job that has never run). `catchUpMinutes` is how late a cron time may still run; without it, however late.
  */
 export interface ScheduleAnchor {
   readonly lastRunAt?: string;
   readonly passedAt?: string;
   readonly armedAt?: string;
+  readonly catchUpMinutes?: number;
 }
 
 const later = (first: string | undefined, second: string | undefined): string | undefined =>
@@ -25,7 +26,7 @@ const later = (first: string | undefined, second: string | undefined): string | 
  */
 export const nextDue = (
   schedule: string,
-  { lastRunAt, passedAt, armedAt }: ScheduleAnchor,
+  { lastRunAt, passedAt, armedAt, catchUpMinutes }: ScheduleAnchor,
   now: Date,
   timeZone: string = TIMEZONE
 ): Date | null => {
@@ -39,9 +40,19 @@ export const nextDue = (
     return last ? new Date(Date.parse(last) + interval * 60_000) : now;
   }
   const from = last ?? armedAt;
+  const oldest = catchUpMinutes === undefined ? undefined : new Date(now.getTime() - catchUpMinutes * 60_000).toISOString();
   try {
-    return cronOf(schedule, timeZone).nextRun(from ? new Date(from) : now);
+    return cronOf(schedule, timeZone).nextRun(from ? new Date(later(from, oldest) ?? from) : now);
   } catch {
     return null;
   }
+};
+
+/** Whether every time a schedule has had is now too late to run, by its `catchUpMinutes`. */
+export const isTooLate = (schedule: string, catchUpMinutes: number | undefined, now: Date, timeZone: string = TIMEZONE): boolean => {
+  if (catchUpMinutes === undefined) {
+    return false;
+  }
+  const latest = nextDue(schedule, { armedAt: new Date(0).toISOString(), catchUpMinutes }, now, timeZone);
+  return latest !== null && latest > now;
 };

@@ -51,7 +51,7 @@ export const cardsOf = (all: readonly Loaded[], now: Date, book: JobBook, checks
       const state = jobOf(book, name);
       const due =
         loaded.kind === 'valid' && loaded.agreement.schedule
-          ? nextDue(loaded.agreement.schedule, state, now)?.toISOString()
+          ? nextDue(loaded.agreement.schedule, { ...state, catchUpMinutes: loaded.agreement.catchUpMinutes }, now)?.toISOString()
           : undefined;
       const card = scoutAsItIs(cardOf(loaded, state, day, due));
       return checksOnly ? withoutModel(card) : card;

@@ -20,7 +20,7 @@ import {
   type RunRecord,
   type Skip
 } from '@/responsibilities/rules';
-import { nextDue } from '@/responsibilities/schedule';
+import { isTooLate, nextDue } from '@/responsibilities/schedule';
 import { isRunnable, matchesOn, ON_HEARTBEAT, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
 import { TICK_MAX_MS, TICK_STALE_MS } from '../../mods/heartbeat/contract';
 import { triggerOf, type HeartbeatEvent, type InboxEntry, type TriggerEvent } from './inbox';
@@ -473,12 +473,23 @@ const RUNS_IN_TERM: ReadonlySet<string> = new Set([TERM.running, TERM.reviewDue]
 const inTerm = (agreement: Agreement, day: string): boolean =>
   isRunnable(agreement) && RUNS_IN_TERM.has(termOf(agreement, day));
 
+// A time its schedule missed that waited until it was too late to run.
+const waitedTooLong = (ctx: Ctx, { schedule, catchUpMinutes }: Agreement, { pending }: ResponsibilityState): boolean =>
+  pending?.trigger === TRIGGER.schedule &&
+  pending.force !== true &&
+  !pending.events?.length &&
+  isTooLate(schedule, catchUpMinutes, ctx.input.now, ctx.input.timeZone);
+
 // A job that no longer runs (paused, retired, out of term, or its file gone) drops what waited for it.
 const dropStalePending = (acc: Acc, ctx: Ctx): Acc =>
   Object.entries(acc.book.jobs)
     .filter(([name, state]) => {
       const agreement = ctx.byName.get(name);
-      return name !== BRAIN && state.pending !== undefined && !(agreement && inTerm(agreement, ctx.day));
+      return (
+        name !== BRAIN &&
+        state.pending !== undefined &&
+        !(agreement && inTerm(agreement, ctx.day) && !waitedTooLong(ctx, agreement, state))
+      );
     })
     .reduce((next, [name]) => setJob(next, name, withoutPending), acc);
 
@@ -491,7 +502,8 @@ const withoutGone = (jobs: JobBook['jobs'], defined: readonly string[]): JobBook
 const isScheduled = (agreement: Agreement): boolean => agreement.schedule !== '' && agreement.schedule !== ON_HEARTBEAT;
 
 const dueAt = (ctx: Ctx, agreement: Agreement, state: ResponsibilityState): number => {
-  const due = isScheduled(agreement) ? nextDue(agreement.schedule, state, ctx.input.now, ctx.input.timeZone) : null;
+  const { schedule, catchUpMinutes } = agreement;
+  const due = isScheduled(agreement) ? nextDue(schedule, { ...state, catchUpMinutes }, ctx.input.now, ctx.input.timeZone) : null;
   return due ? due.getTime() : Infinity;
 };
 

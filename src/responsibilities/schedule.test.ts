@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { nextDue } from '@/responsibilities/schedule';
+import { isTooLate, nextDue } from '@/responsibilities/schedule';
 
 const KL = 'Asia/Kuala_Lumpur';
 const NY = 'America/New_York';
@@ -45,6 +45,23 @@ describe('when a cron job comes due', () => {
     expect(iso(nextDue('0 9 * * *', { passedAt }, now, KL))).toBe('2026-12-11T01:00:00.000Z');
     expect(iso(nextDue('0 9 * * *', { passedAt, lastRunAt: '2026-12-07T01:00:00Z' }, now, KL))).toBe('2026-12-11T01:00:00.000Z');
     expect(iso(nextDue('every 2h', { passedAt, lastRunAt: '2026-12-10T04:00:00Z' }, now, KL))).toBe('2026-12-10T06:00:00.000Z');
+  });
+
+  test('a missed time runs only within its catch-up, counted from the time itself', () => {
+    const lastRunAt = '2026-12-07T01:00:00Z';
+    const anchor = { lastRunAt, catchUpMinutes: 11 * 60 };
+    const lastMinute = new Date('2026-12-10T11:59:00Z');
+    const tooLate = new Date('2026-12-10T12:01:00Z');
+    expect(iso(nextDue('0 9 * * *', anchor, lastMinute, KL)), "today's time, not the first one missed").toBe('2026-12-10T01:00:00.000Z');
+    expect(iso(nextDue('0 9 * * *', anchor, tooLate, KL))).toBe('2026-12-11T01:00:00.000Z');
+    expect(due('0 9 * * *', { lastRunAt }, tooLate), 'without one, however late').toBe(true);
+    expect([lastMinute, tooLate].map((now) => isTooLate('0 9 * * *', 11 * 60, now, KL))).toEqual([false, true]);
+    expect(isTooLate('0 9 * * *', undefined, tooLate, KL)).toBe(false);
+  });
+
+  test('one just armed has missed nothing, whatever its catch-up', () => {
+    const now = new Date('2026-12-10T05:00:00Z');
+    expect(due('0 9 * * *', { armedAt: now.toISOString(), catchUpMinutes: 11 * 60 }, now)).toBe(false);
   });
 
   test('not due before its time', () => {

@@ -6,6 +6,7 @@ status: proposed
 covers: [briefing-morning]
 schedule: "0 7 * * *"
 schedule-text: Every morning at 7
+catch-up: 11h
 done-when: Today's morning brief is written as a report, or the run says why it couldn't be.
 engage: always
 tools: [Skill, task_query, task_get, task_scan, attention_write, briefing_facts, web_search, report_write, github_run_list, WebSearch, Read, Glob, Grep, Bash]
@@ -20,4 +21,4 @@ Your shell runs `date`, `ls`, `grep` and read-only git (`git -C <path> log|statu
 
 **Your answer is the card the operator reads first**, so give only the playbook's card: the header, the line under it, the picks and "Also due", under 150 words, then `Full brief: <the report's absolute path>`. The rest stays in the report, and how you ran stays out of both.
 
-End with `changed: Morning brief written: <the report's title>`, or `error: <why it couldn't be written>`.
+End with `changed: <the first pick>`, or `error: <why it couldn't be written>`. That line is the whole notification: the pick in plain words, under 80 characters, with no task id, link, file path or markdown. With no pick, `changed: Nothing pressing today`.

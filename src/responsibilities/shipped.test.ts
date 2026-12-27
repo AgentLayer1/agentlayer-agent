@@ -37,6 +37,16 @@ describe('shipped responsibilities', () => {
     expect(mayRun(wrap, late, 0, 40, '2026-12-15')).toEqual({ ok: true });
   });
 
+  test('a missed morning brief is let go by evening, and a missed wrap by 3am, when it would close the wrong day', () => {
+    const runsAt = (name: string, now: string): boolean => {
+      const { schedule, catchUpMinutes } = agreementOf(name);
+      const anchor = { lastRunAt: '2026-12-10T00:00:00Z', catchUpMinutes };
+      return (nextDue(schedule, anchor, new Date(now), TZ)?.getTime() ?? Infinity) <= Date.parse(now);
+    };
+    expect(['2026-12-15T17:00:00+08:00', '2026-12-15T23:30:00+08:00'].map((now) => runsAt('morning-brief', now))).toEqual([true, false]);
+    expect(['2026-12-16T02:30:00+08:00', '2026-12-16T07:30:00+08:00'].map((now) => runsAt('evening-wrap', now))).toEqual([true, false]);
+  });
+
   test('the job that drafts can read the home and write drafts, and reach nothing else', () => {
     const prep = agreementOf('prep');
     expect([prep.commands, prep.writes, prep.on]).toEqual([[], ['reports/drafts'], ['job:morning-brief:changed']]);
