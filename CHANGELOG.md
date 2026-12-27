@@ -98,7 +98,8 @@ the calendar you share with it, and run Codex on an account of its own.
 - Setting up an account for an agent keeps its copy of your shell profile with the home's secrets, in
   `.state/secrets/`.
 - The uninstall list has steps for Oppi for Mac: each agent's place in it, the calendar shared with that
-  agent, and the app itself.
+  agent, and the app itself. It also has each agent's own Codex account, signed out before its folder goes.
+- Finding a past session answers sooner when a word matches many notes.
 - The manual is 28,956 bytes, down from 28,988.
 
 ### Fixed
@@ -136,8 +137,8 @@ the calendar you share with it, and run Codex on an account of its own.
   app". To hand it a heartbeat that runs in a tab, turn the heartbeat on in the app, then type
   `/heartbeat off` in the tab. Close the tab once the app says it's running.
 - `manual: optional` — only if you start agents with `agent`: the copy in your shell profile is an older
-  one, and starts Claude even with `--codex` or `--agy`. Replace it with the plugin's
-  `templates/shell/agent.sh` (`agent.ps1` on Windows) and open a new terminal.
+  one, which hands `--codex` and `--agy` to Claude Code, and that stops with "unknown option". Replace it
+  with the plugin's `templates/shell/agent.sh` (`agent.ps1` on Windows) and open a new terminal.
 - `manual: optional` — only if you used the sidebar in cmux: its buttons now only copy commands. Close
   each agent's Dock tab and delete its entry from `~/.config/cmux/dock.json`. Buttons and terminal
   settings you pasted into cmux or Ghostty keep working.
