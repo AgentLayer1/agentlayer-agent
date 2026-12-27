@@ -94,6 +94,9 @@ severity, let the maintainer confirm/override:
 - new or changed `templates/knowledge/concepts/<x>.md` → `` `template/knowledge/concepts/<x>.md: optional` ``:
   upgrade copies it into a home that lacks it and offers its additions to a home article of
   the same name, which the compile may have rewritten.
+- `templates/shell/agent.sh` or `agent.ps1` → one `` `manual: optional` `` note, since the function sits in the
+  user's own shell profile. The upgrade hands over the line that replaces it on macOS and Linux; the note
+  says how on Windows: paste `agent.ps1` over the old `function agent`, then open a new terminal.
 - `templates/repo/*.md` are repo scaffolds, never copied into a HOME: `none`.
 
 **Settings** — do new MCP tools or skills need `permissions.allow` entries?

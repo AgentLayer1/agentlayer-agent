@@ -11,7 +11,7 @@ agent() {
     local record=""
     record=$(find -H "$HOME/.local/state/agentlayer" -maxdepth 2 -path "*.codex/agent-home" -exec grep -lxF -- "$(env pwd -P)" {} \; 2>/dev/null || true)
     if [ -n "$record" ]; then
-      CODEX_HOME="${record%/agent-home}" codex -c cli_auth_credentials_store=auto "$@"
+      CODEX_HOME="${record%/agent-home}" codex --no-daemon -c cli_auth_credentials_store=auto "$@"
     else
       echo "agent: no Codex account of its own for this folder, so this is your main one" >&2
       codex "$@"

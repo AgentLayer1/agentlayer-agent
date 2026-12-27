@@ -394,25 +394,32 @@ agent_rc() {
   esac
 }
 
-# An agent with its own Claude account starts through agent(). One from before 1.8.0 can't start Codex or Antigravity.
+agent_function() {
+  sed -n '/^agent() {$/,/^}$/p' "$1" 2>/dev/null
+}
+
+# The profile's last agent(), the one a shell keeps, has to be the plugin's own, word for word.
 check_agent_command() {
-  grep -q -e '"--agy"' "$(agent_rc)" 2>/dev/null
+  local shipped
+  shipped=$(agent_function "$AL_FIRST_ROOT/templates/shell/agent.sh") || return 1
+  [[ -n $shipped && $(agent_function "$(agent_rc)") == *"$shipped" ]]
 }
 
 show_agent_command() {
-  al_para "An agent with its own Claude account starts with agent, a command your terminal loads from $(al_show_path "$(agent_rc)"). Run this to add it, or to replace an older one, then open a new terminal:"
+  al_para "Your terminal loads the agent command from $(al_show_path "$(agent_rc)"). Run this to add it or replace an older copy, then open a new terminal."
   printf '\n'
   al_box "bun $(al_show_path "$AL_FIRST_ROOT/$AGENT_COMMAND_SCRIPT") --home $(al_show_path "$AL_COMMAND_HOME")"
 }
 
 AGENT_COMMAND_SCRIPT="skills/configure-skills/scripts/agent-command.ts"
 
-# Shown once any agent has its own Claude account, and only by a plugin that ships the script.
+# Shown once an agent has its own Claude account, or the profile holds an agent() that starts Codex.
 agent_command_step() {
-  local home
+  local home installed
   [[ -f $AL_FIRST_ROOT/$AGENT_COMMAND_SCRIPT ]] || return 0
+  installed=$(agent_function "$(agent_rc)") || installed=""
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
-    if [[ -f $home/.state/secrets/.env.claude.json ]]; then
+    if [[ -f $home/.state/secrets/.env.claude.json || $installed == *'"--codex"'* ]]; then
       AL_COMMAND_HOME=$home
       al_step "The agent command" recommended check_agent_command show_agent_command
       return 0

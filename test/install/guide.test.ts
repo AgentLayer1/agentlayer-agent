@@ -442,11 +442,33 @@ describe('round 2 fixes', () => {
     expect(changingCalls(run)).toEqual([]);
   });
 
+  const withLauncher = () => {
+    const setup = setUpMac();
+    const template = join('templates', 'shell', 'agent.sh');
+    [join('skills', 'configure-skills', 'scripts', 'agent-command.ts'), template].forEach((file) => {
+      mkdirSync(join(setup.clone, dirname(file)), { recursive: true });
+      copyFileSync(join(PLUGIN_SOURCE_ROOT, file), join(setup.clone, file));
+    });
+    return { ...setup, launcher: join(setup.clone, template) };
+  };
+
+  test('an existing Codex launcher gets the update command even without a Claude subscription', async () => {
+    const { made, launcher } = withLauncher();
+    const current = readFileSync(launcher, 'utf-8');
+    const profile = join(made.home, '.bashrc');
+    const unrelated = 'agent() {\n  ssh-agent "$@"\n}\n';
+    writeFileSync(profile, unrelated + current.replace('codex --no-daemon ', 'codex '));
+    const older = await guide(made, []);
+    expect(older.out).toMatch(/bun \S+\/agent-command\.ts --home ~\/Documents\/Agents\/Oppi/);
+    expect(changingCalls(older)).toEqual([]);
+    writeFileSync(profile, unrelated + current);
+    const updated = await guide(made, []);
+    expect(updated.out).toContain('✓ The agent command');
+    expect(changingCalls(updated)).toEqual([]);
+  });
+
   test.skipIf(secretsReadBlocked())('an agent with its own Claude account gets the agent command until the profile has it', async () => {
-    const { made, clone, oppi } = setUpMac();
-    const script = join('skills', 'configure-skills', 'scripts', 'agent-command.ts');
-    mkdirSync(join(clone, dirname(script)), { recursive: true });
-    copyFileSync(join(PLUGIN_SOURCE_ROOT, script), join(clone, script));
+    const { made, oppi, launcher } = withLauncher();
     const before = await guide(made, []);
     expect(before.out).not.toContain('The agent command');
     mkdirSync(join(oppi, '.state', 'secrets'), { recursive: true });
@@ -454,7 +476,7 @@ describe('round 2 fixes', () => {
     writeFileSync(join(made.home, '.bashrc'), 'agent() {\n  claude --settings "$(bun .state/secrets/launch.js)" "$@"\n}\n');
     const older = await guide(made, []);
     expect(older.out).toMatch(/bun \S+\/agent-command\.ts --home ~\/Documents\/Agents\/Oppi/);
-    copyFileSync(join(PLUGIN_SOURCE_ROOT, 'templates', 'shell', 'agent.sh'), join(made.home, '.bashrc'));
+    copyFileSync(launcher, join(made.home, '.bashrc'));
     const added = await guide(made, []);
     expect(added.out).toContain('✓ The agent command');
     expect(changingCalls(added)).toEqual([]);

@@ -135,18 +135,18 @@ with an `### Upgrade` block (format documented at the top of the CHANGELOG).
   check — proceed.)
 - **No CHANGELOG / no entries** → the installed plugin predates release tracking.
   Tell the user there's nothing to apply; stop.
-- **`BASELINE` present and `BASELINE == INSTALLED`** → "Already up to date (vX)." Three checks still
+- **`BASELINE` present and `BASELINE == INSTALLED`** → "Already up to date (vX)." Four checks still
   run before stopping, in this order, all in Step 4: the **init baseline** (a checkout stamped with
   a version can gain a tool or grant under that same version, and an ask-only tool is refused until
   its `permissions.ask` rule exists), then the **codex wiring** and **antigravity**, which read the
-  reconciled rules. None is a migration or has a version (an existing, current home run from Codex
-  for the first time has no `.codex/` yet; one taken to Antigravity has no user settings for it yet,
+  reconciled rules, then the **agent command**, which sits in the shell profile and not in the home.
+  None is a migration or has a version (an existing, current home run from Codex for the first time has no `.codex/` yet; one taken to Antigravity has no user settings for it yet,
   and the setup line in `hosts status` sends the operator here for the note; switching marketplaces
   or checkouts at the same version leaves the footer pinned to the old path, and the SessionStart
   banner sends the operator here for exactly that), so they must not hide behind the release range.
   This path never reaches Step 6, so show here what Step 6 would: the baseline's `changes`, `manual` and
-  `restore`, the Codex wiring's `notes` and `restore`, the re-trust line, any owed install lines, and the
-  Antigravity note's `manual:` line. Then stop.
+  `restore`, the Codex wiring's `notes` and `restore`, the re-trust line, any owed install lines, the
+  Antigravity note's `manual:` line, and the agent command's line when it's an older one. Then stop.
 - **`BASELINE` present and `BASELINE` newer than `INSTALLED`** (downgrade / stale code) →
   refresh the plugin per **Refreshing a cache install** below, then have the user
   restart and re-run this. Stop.
@@ -176,4 +176,4 @@ If the CHANGELOG's newest version is **below** `INSTALLED` (producer bumped
 `plugin.json` but didn't log the release), warn the user and proceed with whatever
 entries exist.
 
-On the same-version path, the three checks are in [actions](references/playbooks/actions.md) (Step 4), and Step 6's wording is in [report](references/playbooks/report.md). Otherwise read [actions](references/playbooks/actions.md) next.
+On the same-version path, the four checks are in [actions](references/playbooks/actions.md) (Step 4), and Step 6's wording is in [report](references/playbooks/report.md). Otherwise read [actions](references/playbooks/actions.md) next.

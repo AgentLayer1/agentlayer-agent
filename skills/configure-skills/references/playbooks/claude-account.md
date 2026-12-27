@@ -36,8 +36,8 @@ the sandbox.
    already saved, and with none saved it stops there. A token already in the secret store stays there. It saves the
    token in `.state/secrets/.env.claude.json`, readable only by the operator. On macOS and Linux
    it then puts the current `agent` function in the profile the shell reads (`~/.zshrc` for zsh, `~/.bash_profile` for
-   bash on macOS, `~/.bashrc` on Linux): the profile is copied into this home's `.state/secrets/agent-command-<time>/`
-   first, which you can't read, every `agent` function that runs `claude` comes out (any shape, with the comment just above it), and any
+   bash on macOS, `~/.bashrc` on Linux): the profile is copied into this home's `.state/updates/agent-command-<time>/`
+   first, every `agent` function that runs `claude` comes out (any shape, with the comment just above it), and any
    other `agent` function stays.
 
    On Windows the script saves the token and says to paste the function by hand: hand over

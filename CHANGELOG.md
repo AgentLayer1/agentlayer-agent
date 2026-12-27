@@ -138,7 +138,7 @@ the calendar you share with it, and run Codex on an account of its own.
   `/heartbeat off` in the tab. Close the tab once the app says it's running.
 - `manual: optional` — only if your shell profile has an older `agent` command, which hands `--codex` and
   `--agy` to Claude Code, and that stops with "unknown option". The upgrade checks, and gives you one line
-  that replaces it and keeps a copy of the file in the home's `.state/secrets/`. On Windows, replace it by
+  that replaces it and keeps a copy of the file with the home's backups. On Windows, replace it by
   hand with the plugin's `templates/shell/agent.ps1`. Then open a new terminal.
 - `manual: optional` — only if you used the sidebar in cmux: its buttons now only copy commands. Close
   each agent's Dock tab and delete its entry from `~/.config/cmux/dock.json`. Buttons and terminal
@@ -148,9 +148,6 @@ the calendar you share with it, and run Codex on an account of its own.
 - `manual: optional` — only if a job of your own runs a flow from the home's `extensions/flows/`: it no
   longer can, since that flow now asks you each time. Run it from a session, or move the flow to a team
   plugin.
-- `manual: optional` — only if the home has `.state/updates/agent-command-…` folders: they hold older
-  copies of your shell profile, from setting up an account for the agent. Delete them, or move them into
-  `.state/secrets/`, where new ones go.
 - `manual: optional` — only for a team plugin whose flow reads keys from the home's
   `extensions/flows/<flow>/.env`: name each key in the flow's own `.env.example`.
 - `manual: optional` — only if a folder or file of the home is a link that leads out of it: nothing is

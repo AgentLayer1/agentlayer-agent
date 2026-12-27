@@ -177,7 +177,7 @@ describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', ()
       expect(agent(shell, home, '--codex'), 'its set-up not finished').toBe('codex|unset|unset');
       activateCodexAccount(account);
       expect(agent(shell, home, '--codex', 'resume', 'a b')).toBe(
-        `codex|${account}|-c|cli_auth_credentials_store=auto|resume|a b|unset`
+        `codex|${account}|--no-daemon|-c|cli_auth_credentials_store=auto|resume|a b|unset`
       );
       expect(agent(shell, other, '--codex'), 'another home, its name the start of this one').toBe('codex|unset|unset');
       expect(agent(shell, home, '--continue')).toBe('claude|unset|--continue|unset');
@@ -200,7 +200,7 @@ describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', ()
     symlinkSync(elsewhere, join(person, '.local', 'state', 'agentlayer'));
     const account = codexAccountFor(home, person);
     activateCodexAccount(account);
-    expect(start()).toBe(`codex|${account}|-c|cli_auth_credentials_store=auto|`);
+    expect(start()).toBe(`codex|${account}|--no-daemon|-c|cli_auth_credentials_store=auto|`);
   });
 
   // A Mac's disk takes a folder's name in any case, and bash keeps the one that was typed.
@@ -215,7 +215,7 @@ describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', ()
         env: { HOME: user, PATH: [bin, process.env.PATH].join(delimiter) }
       }).stdout.toString()
     );
-    expect(started).toEqual(shells.map(() => `codex|${account}|-c|cli_auth_credentials_store=auto|`));
+    expect(started).toEqual(shells.map(() => `codex|${account}|--no-daemon|-c|cli_auth_credentials_store=auto|`));
   });
 
   test.skipIf(Bun.which('pwsh') === null)(
@@ -225,7 +225,7 @@ describe.skipIf(process.platform === 'win32')('agent, as each shell runs it', ()
       [home, other].forEach((folder) => mkdirSync(folder, { recursive: true }));
       const account = codexAccountFor(home, user);
       activateCodexAccount(account);
-      const own = `codex|${account}|-c|cli_auth_credentials_store=auto|`;
+      const own = `codex|${account}|--no-daemon|-c|cli_auth_credentials_store=auto|`;
       const calls = [
         `. '${join(dirname(AGENT_FUNCTION_TEMPLATE), 'agent.ps1')}'`,
         `agent --codex resume 'a b'; "after:$env:CODEX_HOME"`,

@@ -8,6 +8,9 @@ effect there, linked rather than copied, and the home's own `.codex/config.toml`
 It is typed in the home's top folder. Anywhere else, or in a home without an account of its own, it says so and starts
 plain `codex` on the main account. Whatever follows it goes to Codex (`agent --codex login`, `agent --codex resume <id>`).
 
+On the agent's account Codex runs without its shared background server: `agent` passes `--no-daemon`, and Codex refuses
+the flag typed a second time. So Codex stops when its terminal closes, unless the terminal keeps sessions running.
+
 ## Rules
 
 - **The operator runs each command in their own terminal**, not this chat: signing in opens a browser, and your shell
@@ -28,7 +31,7 @@ plain `codex` on the main account. Whatever follows it goes to Codex (`agent --c
    and Codex wiring up to date, as an upgrade does, and prints what changed and the lines that put the files back. Then
    it makes and links the account folder, checks that Codex loads the operator's settings from it, and puts the current
    `agent` function in the profile their shell reads, with a copy of the profile in this home's
-   `.state/secrets/agent-command-<time>/`, which you can't read. The account comes into use last, so a run that stops leaves the agent on the
+   `.state/updates/agent-command-<time>/`. The account comes into use last, so a run that stops leaves the agent on the
    account it had.
    When it stops, it says why and what to do: relay that.
 

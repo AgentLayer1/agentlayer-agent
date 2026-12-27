@@ -241,7 +241,7 @@ bun "$PLUGIN_ROOT/skills/configure-skills/scripts/agent-command.ts" --home="$HOM
 ```
 
 - `older` → carry its `command` into Step 6, as printed. It swaps the function, leaves the rest of the profile as it
-  is, and keeps a copy of the file in this home's `.state/secrets/`. Never write a command of your own for this, and
+  is, and keeps a copy of the file in this home's `.state/updates/`. Never write a command of your own for this, and
   never leave a copy in the operator's home folder.
 - `current` or `none` → say nothing, and leave out any `manual:` note about the `agent` command.
 

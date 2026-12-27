@@ -47,11 +47,11 @@ describe('installAgentFunction', () => {
     return { home, file };
   };
 
-  test('swaps the old function for the current one, and keeps the old file with the home’s secrets, which the agent can’t read', () => {
+  test('swaps the old function for the current one, and keeps the old file in the home, not beside the profile', () => {
     const before = `export PATH=x\n\n${pasted}\n\nalias ll=ls\n`;
     const { home, file } = setUp(before);
     const backup = installAgentFunction(file, home);
-    expect(backup).toStartWith(join(home, '.state', 'secrets', 'agent-command-'));
+    expect(backup).toStartWith(join(home, '.state', 'updates', 'agent-command-'));
     expect(readFileSync(backup ?? '', 'utf-8')).toBe(before);
     expect(readFileSync(file, 'utf-8')).toBe(`export PATH=x\n\nalias ll=ls\n${TEMPLATE}`);
   });
@@ -94,7 +94,8 @@ test.skipIf(process.platform === 'win32')('agent-command brings an older command
   const user = mkdtempSync(resolve(tmpdir(), 'agentlayer-agent-command-'));
   const home = join(user, 'My Agents', 'Acme');
   mkdirSync(join(home, '.state'), { recursive: true });
-  writeFileSync(join(user, '.zshrc'), `export PATH=x\n${pasted}\n`);
+  const previous = TEMPLATE.replace('codex --no-daemon ', 'codex ');
+  writeFileSync(join(user, '.zshrc'), `export PATH=x\n${previous}`);
   const run = (command: string[]): string =>
     Bun.spawnSync(command, { env: { ...process.env, HOME: user, SHELL: '/bin/zsh' } }).stdout.toString();
   const check = () => JSON.parse(run(['bun', join(import.meta.dir, 'agent-command.ts'), '--home', home, '--check']));
@@ -106,7 +107,7 @@ test.skipIf(process.platform === 'win32')('agent-command brings an older command
   expect(readFileSync(join(user, '.zshrc'), 'utf-8')).toBe(`export PATH=x\n${TEMPLATE}`);
   expect(check()).toEqual({ state: 'current', profile: join(user, '.zshrc') });
   expect(run(['sh', '-c', before.command])).toContain('already the current one');
-  expect(readdirSync(join(home, '.state', 'secrets')), 'one copy, in the home').toHaveLength(1);
+  expect(readdirSync(join(home, '.state', 'updates')), 'one copy, in the home').toHaveLength(1);
   expect(readdirSync(user).filter((name) => name.includes('zshrc'))).toEqual(['.zshrc']);
 });
 

@@ -15,7 +15,7 @@ function agent {
     $before = $env:CODEX_HOME
     try {
       $env:CODEX_HOME = $record.DirectoryName
-      codex -c cli_auth_credentials_store=auto @rest
+      codex --no-daemon -c cli_auth_credentials_store=auto @rest
     } finally { $env:CODEX_HOME = $before }
     return
   }

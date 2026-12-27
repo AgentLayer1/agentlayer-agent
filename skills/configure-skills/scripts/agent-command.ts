@@ -1,9 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Brings the `agent` command in the operator's shell profile up to the plugin's own: `bun agent-command.ts
- * --home=<agent home>`, run in the operator's own terminal, since the agent can write neither the profile nor the copy
- * kept of it. With `--check`, which the upgrade runs, it writes nothing and says what the profile holds, with the line
- * to hand over when that is an older one.
+ * --home=<agent home>`, run in the operator's own terminal, since the agent can't write the profile. With `--check`,
+ * which the upgrade runs, it writes nothing and says what the profile holds, with the line to hand over when that is an
+ * older one.
  */
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
