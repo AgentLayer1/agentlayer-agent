@@ -9,7 +9,7 @@ A menu bar app that shows every agent on this Mac: its inbox, jobs, tasks and re
 **(2) Send them to the downloads.** Both are the operator's to install:
 
 1. **Oppi for Mac**, from https://agentlayer.one/oppi#mac-app: open the disk image, drag Oppi onto Applications, then open it from there.
-2. **A terminal for the sessions it opens**, when neither `/Applications/Rex.app` nor `/Applications/cmux.app` is there. Recommend **Rex** (https://superlogical.com/rex/download): free, sessions keep running when its window closes, and each tab says whether its agent is working, waiting or done. **cmux** (https://cmux.com) is the open-source choice. Any other terminal works too, by pasting.
+2. **A terminal for the sessions it opens**, when neither Rex nor cmux is in `/Applications` or `~/Applications`. Recommend **Rex** (https://superlogical.com/rex/download): free, sessions keep running when its window closes, and each tab says whether its agent is working, waiting or done. **cmux** (https://cmux.com) is the open-source choice. Any other terminal works too, by pasting.
 
 Wait for them to say it's done, then check that `ls -d /Applications/Oppi.app ~/Applications/Oppi.app` lists one of them.
 
@@ -17,7 +17,7 @@ Wait for them to say it's done, then check that `ls -d /Applications/Oppi.app ~/
 
 1. **Agents** → **Add an Agent…** → `<HOME_DIR>`.
 2. **Workstation** → Rex, cmux, or None to copy the command.
-3. **Heartbeat** → **Run with** first: **Claude**, or **Checks only** on a Mac without Claude Code. Then switch it on, for the agent's jobs to run while the app is open. Then **General** → **Open at login**, so they still run after a restart.
+3. **Heartbeat** → **Run with** first: **Claude**, or **Checks only** on a Mac without Claude Code. Then switch it on, for the agent's jobs to run while the app is open. With **Checks only**, take out a cron line that ticks this agent, or end it with `--checks`. Then **General** → **Open at login**, so they still run after a restart.
 4. macOS asks about notifications once a heartbeat is on. **Notifications** turns them off, or on again.
 5. Only if they want the agent to know their week: **Calendar** → **Allow**, then tick the calendars this agent may see. It gets titles, times and calendar names, never places, notes or guests; they go to its AI provider, and can stay in its reports and session notes.
 

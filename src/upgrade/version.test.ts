@@ -6,10 +6,12 @@ const CHANGELOG = `# Changelog
 ## [1.2.0] - 2026-12-01
 
 ### Changed
-- Reports move.
+- Reports move, each to the folder
+  its kind has.
 
 ### Upgrade
-- \`script: required\` — run the reports move.
+- \`script: required\` — run the reports move, from
+  \`.state/updates/\`.
 - \`template/AGENTS.md: optional\` — new Workflow line.
 
 ## [1.1.0] - 2026-11-20
@@ -28,8 +30,9 @@ describe('parseChangelogText', () => {
     const entries = parseChangelogText(CHANGELOG);
     expect(entries.map((entry) => entry.version)).toEqual(['1.2.0', '1.1.0', '1.0.0']);
     expect(entries[0]?.date).toBe('2026-12-01');
+    expect(entries[0]?.sections[0]?.items).toEqual(['Reports move, each to the folder its kind has.']);
     expect(entries[0]?.upgrade).toEqual([
-      { kind: 'script', severity: 'required', note: 'run the reports move.' },
+      { kind: 'script', severity: 'required', note: 'run the reports move, from `.state/updates/`.' },
       { kind: 'template/AGENTS.md', severity: 'optional', note: 'new Workflow line.' }
     ]);
     expect(entries[1]?.upgrade).toEqual([]);

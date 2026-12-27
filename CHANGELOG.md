@@ -80,14 +80,16 @@ the calendar you share with it, and run Codex on an account of its own.
 ### Changed
 - The plugin's own writes and deletes follow a link in the home only to the home itself or a folder you
   opened to the agent, and never into a hidden folder or a plugin's. Your linked Claude settings files
-  and secrets folder still work. A session start names any folder of the home it can't save to.
+  and secrets folder still work. A session start names a main folder of the home it can't save to, and a
+  write that meets a link deeper down says so itself.
 - Tools that hand a file back (capture, the page tools, transcripts, video, seed bundles) follow the
-  home's own `Read` rules in `permissions.deny`.
+  home's own `Read` rules in `permissions.deny`. On Codex and Antigravity, so do the files a session
+  starts with.
 - A flow in the home's own `extensions/flows/` runs through a new tool, `browser_home_flow`, which asks
   every time. Flows that come with a plugin still run through `browser_flows`, and get only the keys
   their own `.env.example` names.
-- A job can't use a tool the home asks you about each time, since nobody is there to answer. One that
-  lists such a tool doesn't load, and says which to take out.
+- A job can't run with a tool the home asks you about each time, since nobody is there to answer. One
+  that is on and lists such a tool doesn't load, and says which.
 - The setup guide on a Mac asks where your sessions run, recommending Rex and then cmux, and points to
   Oppi for Mac.
 - The sidebar page has a light mode that reads. Opened in a browser, its buttons copy the command.
@@ -95,11 +97,14 @@ the calendar you share with it, and run Codex on an account of its own.
 - `MARKDOWN_URL` still opens notes in the app you name; HTML pages open in the browser, whatever it says.
 - Setting up an account for an agent keeps its copy of your shell profile with the home's secrets, in
   `.state/secrets/`.
-- The uninstall list has steps for Oppi for Mac: one for each agent, and one for the app itself.
+- The uninstall list has steps for Oppi for Mac: each agent's place in it, the calendar shared with that
+  agent, and the app itself.
 - The manual is 28,956 bytes, down from 28,988.
 
 ### Fixed
-- A conversation that couldn't be saved is now logged, and one waiting to be saved stays in the queue.
+- A conversation that couldn't be saved is now logged. One held back by a link stays in the queue until
+  you clear the link.
+- The dashboard's changelog shows each change and upgrade step whole, not only its first line.
 - A run whose job file broke while it ran still tells you what it needs, and a job whose file won't load
   shows in the sidebar.
 - A Run now cut off before its card was posted is tried again.
@@ -107,6 +112,8 @@ the calendar you share with it, and run Codex on an account of its own.
 ### Removed
 - The sidebar in cmux's Dock, `workstations sidebar install`, `workstations cmux settings`, the cmux pack
   and the setup guide's `--workstation`.
+- Opening a session in a cmux tab from `/message` or the CLI, and cmux's own notifications. Oppi for Mac
+  does both. Without it, Start prints the command to run, and the Mac shows the notification.
 - Obsidian, from the setup guide, the templates and the dashboard.
 - A job's `notify` key: every alert goes through Oppi for Mac, or the Mac's own notifications. An old
   file that has one still loads.
@@ -123,23 +130,30 @@ the calendar you share with it, and run Codex on an account of its own.
 - `template/knowledge/concepts/karpathy-wiki.md: optional` — no longer names Obsidian among the editors.
 - `template/knowledge/concepts/markdown-native-task-management.md: optional` — "Obsidian as UI" becomes
   "Where you see them": the sidebar page, the dashboard, any markdown editor.
-- `manual: optional` — only if you run a heartbeat: restart the session in its tab and run `/heartbeat`
-  there.
+- `manual: optional` — only if you run a heartbeat in a tab and keep it there: restart the session in
+  that tab and run `/heartbeat`.
 - `manual: optional` — only on a Mac with macOS 26 or later: to get Oppi for Mac, say "install the Mac
-  app". With its heartbeat on for this agent, close the tab that ran `/heartbeat`.
+  app". To hand it a heartbeat that runs in a tab, turn the heartbeat on in the app, then type
+  `/heartbeat off` in the tab. Close the tab once the app says it's running.
+- `manual: optional` — only if you start agents with `agent`: the copy in your shell profile is an older
+  one, and starts Claude even with `--codex` or `--agy`. Replace it with the plugin's
+  `templates/shell/agent.sh` (`agent.ps1` on Windows) and open a new terminal.
 - `manual: optional` — only if you used the sidebar in cmux: its buttons now only copy commands. Close
   each agent's Dock tab and delete its entry from `~/.config/cmux/dock.json`. Buttons and terminal
   settings you pasted into cmux or Ghostty keep working.
-- `manual: optional` — only if a job of your own shows "File won't load": take the tool it names out of
-  the job's `tools`.
-- `manual: optional` — only if this agent has an account of its own: older copies of your shell profile sit
-  in the home's `.state/updates/agent-command-…` folders. Delete them, or move them into
+- `manual: optional` — only if a job shows "File won't load" over a tool your settings ask about: pause
+  the job, take the tool out of its `tools` when the job is your own, or stop asking about the tool.
+- `manual: optional` — only if a job of your own runs a flow from the home's `extensions/flows/`: it no
+  longer can, since that flow now asks you each time. Run it from a session, or move the flow to a team
+  plugin.
+- `manual: optional` — only if the home has `.state/updates/agent-command-…` folders: they hold older
+  copies of your shell profile, from setting up an account for the agent. Delete them, or move them into
   `.state/secrets/`, where new ones go.
 - `manual: optional` — only for a team plugin whose flow reads keys from the home's
   `extensions/flows/<flow>/.env`: name each key in the flow's own `.env.example`.
 - `manual: optional` — only if a folder or file of the home is a link that leads out of it: nothing is
-  saved through it now, and the next session start names a folder this affects. Move the real one into
-  the home, or list its folder under `sandbox.filesystem.allowWrite` in the home's
+  saved through it now, unless you've already opened its folder to the agent. The next session start
+  names a main folder this affects. Move the real one into the home, or list its folder under `sandbox.filesystem.allowWrite` in the home's
   `.claude/settings.json`.
 - `manual: optional` — Codex only: when the upgrade says the hooks changed, run `/hooks` in your next
   Codex session and trust them; until then Codex runs none of them. Then restart your open Codex
@@ -1262,6 +1276,8 @@ Antigravity stops asking about the agent's own tools, and cmux gets a button for
   searches in its schema folder count as the host's own; a write there still asks.
 - The upgrade's required-hosts test holds on a machine whose Antigravity manifest names the checkout.
 
+### Upgrade
+None — code-only, no bun install or HOME changes.
 
 ## [1.2.0] - 2026-11-25
 

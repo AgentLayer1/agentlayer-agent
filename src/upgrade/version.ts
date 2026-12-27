@@ -146,7 +146,8 @@ export const parseChangelog = (): ChangelogEntry[] => {
 
 /** CHANGELOG text into structured entries, newest first. */
 export const parseChangelogText = (raw: string): ChangelogEntry[] => {
-  const lines = raw.split(/\r?\n/);
+  // A long bullet wraps onto indented lines, which are still that bullet.
+  const lines = raw.replace(/\r?\n[ \t]+(?=\S)/g, ' ').split(/\r?\n/);
   const entries: ChangelogEntry[] = [];
   let current: ChangelogEntry | null = null;
   let sub: ChangelogSection | null = null;
