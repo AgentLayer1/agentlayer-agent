@@ -44,7 +44,7 @@ const isOldMarker = (path: string): boolean => {
   );
 };
 
-const RETIRED: readonly { path: string; isOurs: (path: string) => boolean }[] = [
+export const RETIRED: readonly { path: string; isOurs: (path: string) => boolean }[] = [
   { path: join(RUNTIME_DIR, 'proposals.json'), isOurs: isOldMarker },
   { path: join(RUNTIME_DIR, 'notes.json'), isOurs: isOldMarker },
   { path: join(RUNTIME_DIR, 'notices.json'), isOurs: isOldMarker },

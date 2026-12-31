@@ -1,11 +1,12 @@
+import { BROWSER, FILES, FOLDERS } from '@/config';
 import { newBackup } from '@/home/backups';
-import { BACKUPS_KEPT, clearLeftovers, findLeftovers } from '@/home/leftovers';
+import { BACKUPS_KEPT, clearLeftovers, findLeftovers, RETIRED } from '@/home/leftovers';
 import { DAY_MS } from '@/shared/date';
 import { pluginName } from '@/shared/naming';
 import { afterAll, describe, expect, test } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 
 const MARKER = 'moved to .state/ledger/notes.json by the 1.4.0 upgrade; restart this session\n';
 
@@ -32,6 +33,17 @@ const homeWith = (files: Record<string, string>, ageDays = 30): string => {
 
 const NOTHING = { retired: [], backups: [] };
 const NOTHING_CLEARED = { ...NOTHING, failed: [] };
+
+test('no path the plugin uses is on the list of what an upgrade deletes', () => {
+  const inUse = [FILES, FOLDERS, BROWSER]
+    .flatMap((paths): unknown[] => Object.values(paths))
+    .filter((path) => typeof path === 'string')
+    .map((path) => relative(FOLDERS.HOME, path))
+    .filter((path) => path.startsWith(`.state${sep}`));
+  expect(inUse).toContain(join('.state', 'ledger', 'proposals.json'));
+  const deleted = inUse.filter((path) => RETIRED.some((retired) => path === retired.path || path.startsWith(retired.path + sep)));
+  expect(deleted, 'take it off RETIRED, or use another path').toEqual([]);
+});
 
 describe('retired files', () => {
   test('all go, the live ones beside them stay, and a second run finds nothing', () => {

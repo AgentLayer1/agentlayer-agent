@@ -51,15 +51,18 @@ Upgrade vBASELINE → vINSTALLED (N releases)
   SOUL.md:   1 changed section "Writing Style"        [ask]
   baseline:                                           [auto]
     <each line of `changes`, as printed>
-  deletes for good:                                   [auto]
+  deletes for good:                                   [ask]
     <each path of `retired` and `backups`>
 ```
 
 Leave `baseline` out when `changes` is empty, and `deletes for good` when both lists are.
 
-**Clear them now**, before Step 3 makes this run's own backup, so what goes is what the plan named: `run_upgrade` with
-`{ leftovers: "clear" }`, skipped when the lists were empty or the operator objects. Report what it returns in Step 6,
-each path of `failed` with its `problem`; a failure here stops nothing. Never delete anything in `.state/` yourself.
+**Ask before deleting**, when either list has a path, since nothing brings one back: "Delete these N leftovers for
+good?" (`AskUserQuestion` under Claude Code; plain text under Codex), and wait for the answer. On a yes, clear them now,
+before Step 3 makes this run's own backup, so what goes is what they saw: `run_upgrade` with `{ leftovers: "clear" }`.
+Anything else, or a wish to keep one of them, leaves them all, and the upgrade goes on. Report what it returns in
+Step 6, each path of `failed` with its `problem`; a failure here stops nothing. Never delete anything in `.state/`
+yourself.
 
 ## Step 3 — Back up first
 
