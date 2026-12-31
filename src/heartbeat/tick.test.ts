@@ -532,6 +532,36 @@ describe('heartbeat tick, in process', () => {
     expect(scout?.policy.privateNames).toContain('initechbilling');
   }, 60_000);
 
+  test("with the day's notifications used up, a new card is quiet and a job that needs you still says so, uncounted", async () => {
+    const home = homeOf();
+    const book = `${RUNTIME_DIR}/ledger/jobs.json`;
+    write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(new Date().toISOString()));
+    const heard: string[] = [];
+    const deps = {
+      alerts: [{ name: 'test', available: () => true, deliver: (title: string, body: string) => void heard.push(`${title}: ${body}`) }],
+      redraw: () => undefined
+    };
+    const notifications = await inHome(home, async () => {
+      const [{ tick }, { readBook, updateBook, dayOf }, { todayDate }] = await Promise.all([
+        import('./tick'),
+        import('@/responsibilities/ledger'),
+        import('@/shared/date')
+      ]);
+      const day = todayDate();
+      updateBook((current) => ({ next: { ...current, day: { day, runs: 0, notifications: 10 } }, result: undefined }));
+      const { runs } = await tick({ token: 'tok', agents: [] }, deps);
+      expect(readFileSync(join(home, `${RUNTIME_DIR}/ledger/proposals.json`), 'utf-8')).toContain("Set this week's goals");
+      expect(heard).toEqual([]);
+      const runId = runs.find((run) => run.job === 'ada-reviews')?.id ?? '';
+      const ended = [{ agentId: 'agent-1', reason: 'answer', answer: 'needs-you: which branch?' }];
+      await tick({ token: 'tok', agents: ['agent-1'], attached: [{ runId, agentId: 'agent-1' }], ended }, deps);
+      return dayOf(readBook(), day).notifications;
+    });
+    expect(json(home, book)).toMatchObject({ jobs: { 'ada-reviews': { state: 'needs-you' } } });
+    expect(heard).toEqual([expect.stringContaining('which branch?')]);
+    expect(notifications).toBe(10);
+  }, 60_000);
+
   test("an idle runner's heartbeat reads live all the way to its next tick five minutes on", async () => {
     const home = mkdtempSync(join(base, 'idle-'));
     write(home, `${RUNTIME_DIR}/${HOME_MARKER_FILES[0]}`, JSON.stringify({ plugin: pluginName() }));

@@ -978,12 +978,31 @@ describe('fixes', () => {
 
   test("a card's alert counts the alerts this tick already sent toward the day's", () => {
     const book = bookWith({}, { wokeAt: at(-1), day: { day: '2026-12-10', runs: 0, notifications: 9 } });
-    const sent: Effect = { kind: 'alert', job: 'my-prs', title: 'my-prs', body: 'stuck' };
-    const alerts = (effects: readonly Effect[]): number =>
-      cardEnded(input({ agreements: [CARD] }), book, 'weekly-goals', 'weekly-goals-1', 'error: deck broken', effects)
+    const sent = (isCapped: boolean): Effect => ({ kind: 'alert', job: 'my-prs', title: 'my-prs', body: 'stuck', isCapped });
+    const speaks = (effects: readonly Effect[]): boolean =>
+      cardEnded(input({ agreements: [CARD] }), book, 'weekly-goals', 'weekly-goals-1', 'changed: Proposed "Set the goals"', effects)
+        .effects.some((item) => item.kind === 'alert' && item.job === 'weekly-goals');
+    expect(speaks([])).toBe(true);
+    expect(speaks([sent(true)]), 'the tenth went out already').toBe(false);
+    expect(speaks([sent(false)]), 'one the cap never held takes no place').toBe(true);
+  });
+
+  test("the day's cap holds back new cards alone: never a briefing, a question or a job that starts failing", () => {
+    const day = { day: '2026-12-10', runs: 0, notifications: 10 };
+    const brief = agreementOf('brief', { engage: 'always' });
+    const ended = (answer: string): Effect[] => {
+      const book = bookWith({ brief: { run: runOf('brief') } }, { wokeAt: at(-1), day });
+      const seen = { ...SEEN, agents: ['agent-brief'], ended: [{ agentId: 'agent-brief', reason: 'answer', answer }] };
+      return effectsOf({ agreements: [brief], book, seen }, 'alert');
+    };
+    expect(['changed: Send the reply', 'needs-you: which account?', 'error: no answer'].map((answer) => ended(answer).length)).toEqual([1, 1, 1]);
+
+    const card = (state: ResponsibilityState['state'], answer: string): number =>
+      cardEnded(input({ agreements: [CARD] }), bookWith({ 'weekly-goals': { state } }, { day }), 'weekly-goals', 'weekly-goals-1', answer)
         .effects.filter((item) => item.kind === 'alert').length;
-    expect(alerts([])).toBe(1);
-    expect(alerts([sent]), 'the tenth went out already').toBe(1);
+    expect(card('idle', 'changed: Proposed "Set the goals"')).toBe(0);
+    expect(card('idle', 'error: deck broken'), 'it starts failing').toBe(1);
+    expect(card('error', 'error: deck broken'), 'it fails again').toBe(0);
   });
 
   test('an event with data joins a held Run now, which keeps its place and when it first waited', () => {

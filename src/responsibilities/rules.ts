@@ -175,7 +175,7 @@ export const readOutcome = (answer: string): Ending => {
 
 export interface RunEnd {
   readonly state: ResponsibilityState;
-  /** Whether the operator hears about this run: a card in the inbox, and a notification under the day's cap. */
+  /** Whether the operator hears about this run: a card in the inbox, and a notification. */
   readonly notify: boolean;
   /** Whether the run gets a report file and an index line; quiet runs and ongoing waits live in the state only. */
   readonly report: boolean;

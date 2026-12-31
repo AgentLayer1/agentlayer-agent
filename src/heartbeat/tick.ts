@@ -447,7 +447,7 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
     )
   );
   const spoken = effects.flatMap((item) => (item.kind === 'alert' ? [item] : []));
-  const room = Math.max(0, DAILY_ALERTS - dayOf(locked.book, dayIn(now, TIMEZONE)).notifications - spoken.length);
+  const room = Math.max(0, DAILY_ALERTS - dayOf(locked.book, dayIn(now, TIMEZONE)).notifications - spoken.filter(({ isCapped }) => isCapped).length);
   const cards = cardNotices({
     before: input.book,
     after: locked.book,
@@ -455,10 +455,11 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
     proposals: readProposalLedger().proposals,
     nowMs: now.getTime()
   });
-  const alerts = await [...spoken, ...cards.slice(0, room)].reduce<Promise<number>>(async (sent, { title, body }) => {
+  const outgoing = [...spoken, ...cards.slice(0, room).map((card) => ({ ...card, isCapped: true }))];
+  const alerts = await outgoing.reduce<Promise<number>>(async (sent, { title, body, isCapped }) => {
     const before = await sent;
     const took = await sendAlert(deps.alerts, `${agentDisplayName()} · ${title}`, body).catch(() => null);
-    return took === null ? before : before + 1;
+    return took === null || !isCapped ? before : before + 1;
   }, Promise.resolve(0));
   const written = reports.flatMap((item) => (item ? [item] : []));
   const book =
