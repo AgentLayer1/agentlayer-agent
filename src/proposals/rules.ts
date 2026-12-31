@@ -2,7 +2,7 @@ import { DAY_MS, isoMs, nowISO } from '@/shared/date';
 import { freshId, shortId } from '@/shared/utils';
 import type { Proposal, ProposalLedger } from './ledger';
 import { isShown, type Decision, type MessageChoice } from '@/messages/choices';
-import type { SubjectOf } from '@/messages/subject';
+import { subjectsIn, type SubjectOf } from '@/messages/subject';
 import { decideAmong, reopenAmong } from '@/messages/decide';
 
 const randomId = shortId('p');
@@ -292,10 +292,23 @@ export const swapProposals = (
   return { ...grown, retired: withdrawn.retired, kept: withdrawn.refused };
 };
 
+// The pull request a card is about, '' for any other card.
+const prOf = subjectsIn([]);
+
+/**
+ * The waiting card of `owner`'s that `card` only brings up to a new push: on the same pull request, with no news since.
+ */
+export const pushedCard = ({ proposals }: ProposalLedger, owner: string, card: ProposalInput): Proposal | undefined =>
+  proposals.filter(ownedBy(owner)).find(
+    (last) =>
+      isWaiting(last) && prOf(last) !== '' && prOf(last) === prOf(card) && isoMs(last.createdAt) >= isoMs(card.newsAt ?? '')
+  );
+
 /**
  * Settles the cards an owner's code keeps in one lane, as one change: its waiting cards there that `cards` no longer
  * holds retire, put off or not, since the code says what's true now, and the new ones join outside the owner's backlog,
- * each source once (one already waiting, or started or dismissed too lately, is left as it is).
+ * each source once (one already waiting, or started or dismissed too lately, is left as it is). One put off until later
+ * stays so through a push.
  */
 export const settleLane = (
   ledger: ProposalLedger,
@@ -314,7 +327,12 @@ export const settleLane = (
   );
   const proposals = cards.reduce<Proposal[]>(
     (current, card) =>
-      blockedBy(current, card, nowMs) ? current : [...current, proposalOf(card, owner, current, now, makeId)],
+      blockedBy(current, card, nowMs)
+        ? current
+        : [
+            ...current,
+            { ...proposalOf(card, owner, current, now, makeId), laterUntil: pushedCard(ledger, owner, card)?.laterUntil ?? '' }
+          ],
     settled
   );
   return { ...ledger, proposals };

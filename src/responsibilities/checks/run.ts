@@ -1,18 +1,15 @@
 import type { EndedPr } from '@/github/ended';
-import { isShown } from '@/messages/choices';
-import { subjectsIn } from '@/messages/subject';
-import { updateProposals, type Proposal } from '@/proposals/ledger';
-import { settleLane, type ProposalInput } from '@/proposals/rules';
+import { updateProposals } from '@/proposals/ledger';
+import { pushedCard, settleLane, type ProposalInput } from '@/proposals/rules';
 import type { Agreement } from '@/responsibilities/schema';
-import { isoMs } from '@/shared/date';
 import { countOf } from '@/shared/utils';
 import { clearEnded } from './ended';
 import { CHECKS, isCheckName } from './registry';
 
 /**
  * What a check found: a note saying it, the cards to post, and whether it looked at all. Its run's closing line is
- * `changed:` when a card joins the deck, else `quiet:`, as when a push alone swaps the card a pull request has on show; one
- * that looked retires its cards no longer posted, and one that couldn't look keeps every card.
+ * `changed:` when a card joins the deck, else `quiet:`, as when a push alone swaps a pull request's waiting card; one that
+ * looked retires its cards no longer posted, and one that couldn't look keeps every card.
  */
 export interface CheckResult {
   readonly note: string;
@@ -55,9 +52,6 @@ const withinBudget = async (check: Promise<CheckResult>): Promise<CheckResult> =
   }
 };
 
-// The pull request a card is about, '' for any other card.
-const prOf = subjectsIn([]);
-
 /**
  * Runs a check job's code, the one its name names (or `check`, for a test), and settles its cards in one change to the
  * deck. Never throws: a check that fails, or whose cards can't be saved, ends its run on an error line, which reaches the
@@ -73,15 +67,8 @@ export const runCheck = async (agreement: Agreement, now: Date, check?: Check): 
     const news = updateProposals((ledger) => {
       const next = settleLane(ledger, name, ({ source }) => settles(found, source), found.post, now);
       const before = new Set(ledger.proposals.map(({ id }) => id));
-      const newsAt = new Map(found.post.map((card) => [card.source, isoMs(card.newsAt ?? '')]));
-      const onShow = ledger.proposals.filter(
-        ({ responsibility, state, laterUntil }) =>
-          responsibility === name && state === 'waiting' && isShown(laterUntil, now.getTime())
-      );
-      const isPush = (card: Proposal): boolean =>
-        prOf(card) !== '' &&
-        onShow.some((last) => prOf(last) === prOf(card) && isoMs(last.createdAt) >= (newsAt.get(card.source) ?? 0));
-      return { next, result: next.proposals.filter((card) => !before.has(card.id) && !isPush(card)) };
+      const pushes = new Set(found.post.filter((card) => pushedCard(ledger, name, card)).map(({ source }) => source));
+      return { next, result: next.proposals.filter(({ id, source }) => !before.has(id) && !pushes.has(source)) };
     });
     if (found.ended?.length) {
       clearEnded(found.ended, now);

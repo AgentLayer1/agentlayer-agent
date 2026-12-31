@@ -68,7 +68,7 @@ describe('a check job', () => {
     expect(waiting(), 'a sync since retires the card').toEqual([]);
   });
 
-  describe('on a pull request whose card is on show', () => {
+  describe('on a pull request with a card waiting', () => {
     const card = (number: number, commit: string, newsAt?: string): ProposalInput => ({
       source: `review:acme/web#${number}@${commit}:`,
       title: `Review #${number}`,
@@ -91,12 +91,22 @@ describe('a check job', () => {
       expect(await look(card(12, 'bbbbbbb', minutesOn(5)))).toBe('changed: Review #12; looked');
     });
 
-    test('once dismissed or put off, a push is news', async () => {
+    test('once dismissed, a push is news', async () => {
       await look(card(12, 'aaaaaaa'));
       choose('dismiss');
       expect(await look(card(12, 'bbbbbbb'))).toBe('changed: Review #12; looked');
+    });
+
+    test('one put off keeps its time through a push, until there is news', async () => {
+      const later = (): string | undefined => readProposalLedger().proposals.find(({ state }) => state === 'waiting')?.laterUntil;
+      await look(card(12, 'aaaaaaa'));
       choose('later');
-      expect(await look(card(12, 'ccccccc'))).toBe('changed: Review #12; looked');
+      const until = later();
+      expect(await look(card(12, 'bbbbbbb'))).toBe('quiet: looked');
+      expect(waiting()).toEqual(['review:acme/web#12@bbbbbbb:']);
+      expect([until === '', later()]).toEqual([false, until]);
+      expect(await look(card(12, 'ccccccc', minutesOn(5)))).toBe('changed: Review #12; looked');
+      expect(later()).toBe('');
     });
   });
 
