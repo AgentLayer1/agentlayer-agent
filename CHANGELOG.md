@@ -52,6 +52,48 @@ and prompts per optional one. The new template files are the source of truth for
 
 <!-- Add new releases below this line, newest first. -->
 
+## [1.8.1] - 2026-12-31
+
+Notifications that say more and get through when they matter, no brief that comes too late to use, and
+upgrades that offer to clear what earlier releases left behind.
+
+### Added
+- An upgrade lists what earlier releases left in the home's `.state/`: files nothing reads any more, and
+  backups of the home's own files past the newest ten. It deletes them only on your yes.
+- A job can say how late a missed time may still run, with `catch-up` (like `10h`). The morning brief is let
+  go 11 hours after its time and the evening wrap after 8, so a heartbeat turned on late at night no longer
+  writes that morning's brief.
+
+### Changed
+- The morning brief's notification is your first pick, and the evening wrap's is tomorrow's first move.
+- The ten notifications a day now limit only new cards and proposals. A briefing, a question or a failure
+  always gets through and takes no place among them. A job that keeps failing gets through once a day, and
+  its later failures count toward the ten.
+- `agent --codex` starts Codex on the agent's own account without its shared background server, by passing
+  `--no-daemon`, so Codex no longer warns about it at every start. Codex stops when its terminal closes,
+  unless the terminal keeps sessions running.
+- The setup guide and the upgrade notice any older copy of the `agent` command in your shell profile, and
+  give the line that replaces it. An upgrade with nothing new to apply checks too.
+- Setting up an account for an agent keeps its copy of your shell profile with the home's other backups, in
+  `.state/updates/`. An upgrade never offers to delete those copies.
+
+### Fixed
+- A push to a pull request no longer announces its card again. A comment or a new request for a review since
+  still does.
+- A pull request's card put off with Later stays put off through a push.
+- A job whose shell command is refused for a backslash, `$` or backtick inside double quotes is told to use
+  single quotes, in the refusal and in its brief. What is refused hasn't changed.
+
+### Upgrade
+- `manual: optional` — only if you run a heartbeat: it keeps the version it started with. In Oppi for Mac,
+  press Restart under Settings → Heartbeat; in a tab, restart the session there and run `/heartbeat`.
+- `manual: optional` — only if your shell profile has an `agent` command from before this release. The
+  upgrade checks, and gives you one line that replaces it. On Windows, paste the plugin's
+  `templates/shell/agent.ps1` over the old `function agent` by hand. Then open a new terminal.
+- `manual: optional` — only if a job of your own replaces the morning brief or the evening wrap: it takes
+  neither the time limit nor the new notification. Tell your agent "About the `<name>` responsibility: set
+  `catch-up` to `11h` (`8h` for the wrap), and end its instructions as the plugin's own job does."
+
 ## [1.8.0] - 2026-12-27
 
 Oppi for Mac, a menu bar app for all your agents, takes over from the sidebar in cmux. An agent can know
