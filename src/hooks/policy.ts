@@ -4,9 +4,10 @@
  * and every tool of the agent's own server, or another MCP tool the home grants, approved. Read from the home's effective settings on each call, so nothing
  * derived from them can go stale.
  */
+import { MCP_PREFIX } from '@/config';
 import { gitParts, plainTexts } from '@/hooks/guard';
 import { commandWords, scanShell, type ShellCommand, type ShellDialect } from '@/hooks/shell-scan';
-import { mergeSettings, readMergedSettings } from '@/home/settings-scope';
+import { coversTool, mergeSettings, readMergedSettings } from '@/home/settings-scope';
 import { sandboxWritesOf, workRootsOf } from '@/home/work-roots';
 import type { PolicyDecision, ToolCall } from '@/hosts/contract';
 import { isRecord, stringsOf } from '@/shared/json-block';
@@ -206,10 +207,17 @@ const mcpRule = (rule: string): { server: string; tool: string } | null => {
   return other?.[1] ? { server: other[1], tool: other[2] ?? '*' } : null;
 };
 
-const matchesMcp = (rules: string[], server: string, tool: string): boolean =>
+/** Whether an allow rule grants this tool: named whole, or by its whole server. A narrower pattern grants nothing here. */
+const grantsMcp = (rules: string[], server: string, tool: string): boolean =>
   rules
     .map(mcpRule)
     .some((rule) => rule !== null && rule.server === server && (rule.tool === '*' || rule.tool === tool));
+
+/** Whether an ask or a deny rule covers this tool, the agent's own under either name a rule can give its server. */
+const holdsMcp = (rules: string[], server: string, tool: string): boolean =>
+  [`mcp__${server}__${tool}`, ...(server === pluginName() ? [`${MCP_PREFIX}${tool}`] : [])].some((name) =>
+    rules.some((rule) => coversTool(rule, name))
+  );
 
 const commandText = (words: string[]): string[] => {
   const [first = '', ...rest] = words;
@@ -358,7 +366,7 @@ const pathDecision = (
 };
 
 const mcpDecision = (server: string, tool: string, context: PolicyContext): PolicyDecision => {
-  if (matchesMcp(rulesOf(context.settings, 'deny'), server, tool)) {
+  if (holdsMcp(rulesOf(context.settings, 'deny'), server, tool)) {
     return { decision: 'deny', reason: `${server}/${tool} is denied in this home.` };
   }
   if (server === pluginName() && tool === WIRING_WRITE) {
@@ -367,11 +375,11 @@ const mcpDecision = (server: string, tool: string, context: PolicyContext): Poli
       reason: "This changes the home's rules or wiring: check the file's path and its new content before allowing it."
     };
   }
-  if (matchesMcp(rulesOf(context.settings, 'ask'), server, tool)) {
+  if (holdsMcp(rulesOf(context.settings, 'ask'), server, tool)) {
     return { decision: 'force_ask', reason: `${FROM_CLAUDE}: ${server}/${tool}.` };
   }
   // The agent's own tools run unless asked or denied, as Codex runs them; another server's need an allow rule.
-  return server === pluginName() || matchesMcp(rulesOf(context.settings, 'allow'), server, tool)
+  return server === pluginName() || grantsMcp(rulesOf(context.settings, 'allow'), server, tool)
     ? { decision: 'auto_approve' }
     : null;
 };

@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PLUGIN_NAME } from '@/config';
+import { asksFor } from '@/home/settings-scope';
 import { policyDecision, type PolicyContext } from '@/hooks/policy';
 import type { PolicyDecision, ToolCall } from '@/hosts/contract';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
@@ -179,6 +180,33 @@ describe('MCP', () => {
 
   test('another server’s tool needs an allow rule, else it is the host’s', () => {
     expect(verdict(mcp('acme', 'lookup'))).toBe('host decides');
+  });
+
+  test('an ask or a deny holds a tool however it names it, and jobs read the same rule the same way', () => {
+    const own = `mcp__plugin_${PLUGIN_NAME}_agent__`;
+    const covering = [
+      `${own}compile_write`,
+      `${own}compile_*`,
+      `${own}*`,
+      own.slice(0, -2),
+      'mcp__*',
+      'mcp__*__compile_write',
+      '*'
+    ];
+    const passing = [`${own}task_*`, `${own}compile`, 'mcp__acme__*', 'Bash(*)', 'compile_write'];
+    const held = (rule: string) => {
+      const under = (list: 'ask' | 'deny') =>
+        verdict(mcp(PLUGIN_NAME, 'compile_write'), { settings: { permissions: { [list]: [rule] } } });
+      return [under('ask'), under('deny'), asksFor({ permissions: { ask: [rule] } }, `${own}compile_write`)];
+    };
+    covering.forEach((rule) => expect(held(rule), rule).toEqual(['force_ask', 'deny', true]));
+    passing.forEach((rule) => expect(held(rule), rule).toEqual(['auto_approve', 'auto_approve', false]));
+  });
+
+  test('a patterned allow still grants nothing it did not before', () => {
+    const allow = (rule: string) => verdict(mcp('acme', 'read_file'), { settings: { permissions: { allow: [rule] } } });
+    expect(['mcp__acme__read_file', 'mcp__acme__*', 'mcp__acme'].map(allow)).toEqual(Array(3).fill('auto_approve'));
+    expect(['mcp__acme__read_*', 'mcp__*', '*'].map(allow)).toEqual(Array(3).fill('host decides'));
   });
 
   test('a per-tool ask beats a server-wide allow', () => {

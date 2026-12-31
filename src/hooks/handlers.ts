@@ -4,7 +4,6 @@
  * returns the process exit code.
  */
 import { FOLDERS, isInitialized } from '@/config';
-import { readUserSettings } from '@/home/settings-scope';
 import { hookStdin } from '@/hooks/stdin';
 import {
   HOST_NAMES,
@@ -133,8 +132,7 @@ export const runGuard = async (flag: Flag): Promise<number> => {
 };
 
 /**
- * A host's policy hook on every tool call: the shell guard, then the home's rules. Its own failure refuses the call
- * with its reason, since a policy that can't be read can't let anything through.
+ * A host's policy hook on every tool call: what the home decides about it, in the host's own reply.
  */
 export const runPolicy = async (flag: Flag): Promise<number> => {
   const host = hostOf(flag);
@@ -147,41 +145,9 @@ export const runPolicy = async (flag: Flag): Promise<number> => {
     return 0;
   }
   await noteLive(host.name, payload, LIVE_STATE.working);
-  try {
-    const { call } = payload;
-    const cwd = payload.cwd ?? FOLDERS.HOME;
-    if (call.kind === 'shell') {
-      const { shellGuard } = await import('@/hooks/guard');
-      const refusal = shellGuard(call.command, cwd, FOLDERS.HOME, host.guard, { launch: host.launchDir() });
-      if (refusal) {
-        return emit(reply({ decision: 'deny', reason: refusal }));
-      }
-    }
-    const { effectiveSettings, policyDecision } = await import('@/hooks/policy');
-    const { settings: userSettings, problem } = readUserSettings();
-    if (problem) {
-      log.warn(`the operator's own Claude rules are left out: ${problem}`);
-    }
-    return emit(
-      reply(
-        policyDecision(call, {
-          home: FOLDERS.HOME,
-          cwd,
-          settings: effectiveSettings(FOLDERS.HOME, userSettings),
-          hostFolders: payload.hostFolders ?? [],
-          shell: host.guard.powershellOn(process.platform) ? 'powershell' : 'posix'
-        })
-      )
-    );
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    return emit(
-      reply({
-        decision: 'deny',
-        reason: `The agent's policy check failed, so every call is refused until it is fixed: ${reason}`
-      })
-    );
-  }
+  const { decideForHome } = await import('@/hooks/home-rules');
+  const { call, cwd, hostFolders } = payload;
+  return emit(reply(decideForHome(host, { call, cwd, hostFolders })));
 };
 
 export const runSessionStart = async (flag: Flag): Promise<number> => {

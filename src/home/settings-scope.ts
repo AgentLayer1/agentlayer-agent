@@ -77,11 +77,18 @@ export const readMergedSettings = (home: string): { shared: Json; local: Json; m
 export const asks = (settings: Json, rule: string): boolean =>
   isObject(settings.permissions) && Array.isArray(settings.permissions.ask) && settings.permissions.ask.includes(rule);
 
-/** Whether the operator is asked before every call of `tool`: named whole, by its MCP server, or by a pattern. */
+/**
+ * Whether an ask or a deny rule covers a tool by its full name, as Claude Code reads one: the tool itself, its whole MCP
+ * server, or a pattern with `*` anywhere in it. Never for an allow rule, which grants only what it names.
+ */
+export const coversTool = (rule: string, tool: string): boolean =>
+  rule === tool || tool.startsWith(`${rule}__`) || (rule.includes('*') && !rule.includes('(') && new Bun.Glob(rule).match(tool));
+
+/** Whether the operator is asked before every call of `tool`. */
 export const asksFor = (settings: Json, tool: string): boolean =>
   (isObject(settings.permissions) && Array.isArray(settings.permissions.ask) ? settings.permissions.ask : [])
     .filter((rule): rule is string => typeof rule === 'string')
-    .some((rule) => rule === tool || (rule.endsWith('*') ? tool.startsWith(rule.slice(0, -1)) : tool.startsWith(`${rule}__`)));
+    .some((rule) => coversTool(rule, tool));
 
 /** Keys Claude Code replaces whole rather than merging: the status line, and one marketplace's entry. */
 const replacedWhole = (key: string, parent: string | undefined): boolean =>
