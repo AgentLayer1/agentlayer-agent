@@ -35,6 +35,10 @@ this writes nothing:
 bun "$PLUGIN_ROOT/skills/init/scripts/home-baseline.ts" --home "$HOME_DIR"
 ```
 
+And see what earlier releases left behind, with `run_upgrade` and `{ leftovers: "list" }`, which changes nothing:
+`retired` are files in `.state/` nothing reads any more, `backups` the home's own backups past the newest ten. With no
+tool to call, leave them for the next upgrade.
+
 Build a short plan and show it to the user before touching anything:
 
 ```
@@ -47,9 +51,15 @@ Upgrade vBASELINE → vINSTALLED (N releases)
   SOUL.md:   1 changed section "Writing Style"        [ask]
   baseline:                                           [auto]
     <each line of `changes`, as printed>
+  deletes for good:                                   [auto]
+    <each path of `retired` and `backups`>
 ```
 
-Leave `baseline` out when `changes` is empty.
+Leave `baseline` out when `changes` is empty, and `deletes for good` when both lists are.
+
+**Clear them now**, before Step 3 makes this run's own backup, so what goes is what the plan named: `run_upgrade` with
+`{ leftovers: "clear" }`, skipped when the lists were empty or the operator objects. Report what it returns in Step 6,
+each path of `failed` with its `problem`; a failure here stops nothing. Never delete anything in `.state/` yourself.
 
 ## Step 3 — Back up first
 
@@ -120,19 +130,6 @@ Sessions open during the upgrade still run old code, which can write the old dec
 queue after the move. Once it's done, tell the operator to restart their open sessions, and run the
 upgrade again if its report lists a conflict naming a root deck (`.state/proposals.json`,
 `notes.json`, `notices.json`) or `.state/capture-pending…jsonl`.
-
-Then ask once whether to prune old upgrade backups, keeping the newest 10 folders in
-`.state/updates/`. This run makes a backup of its own first, which takes one of the 10, so count
-from the tenth folder. Count what it would free, so the question carries the numbers:
-
-```bash
-( cd "$DATA_DIR/updates" 2>/dev/null && ls -1dt -- */ | tail -n +10 | tr '\n' '\0' | xargs -0 du -sk 2>/dev/null | awk '{ kb += $1; n += 1 } END { printf "%d folders, %.0f MB\n", n, kb / 1024 }' )
-```
-
-Show it as "Prune N old upgrade backups (M MB), keeping the newest 10?". With nothing past the newest
-10, skip the question. Pass the answers together as
-`options: { pruneBackups: true|false }`. Loose files in `updates/` and
-this run's own backups are never pruned.
 
 **settings (mandatory)** — merge the named entries into `$HOME_DIR/.claude/settings.json`, except
 an entry naming a path on this machine (an absolute folder, as an older release's code-root action

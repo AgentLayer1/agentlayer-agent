@@ -8,7 +8,7 @@
  * session still on old code fails loudly at its next write (a rename onto a folder fails) instead of starting a second
  * deck; one that wrote a new deck in between is left and reported for a re-run. The old per-job files fold into the job book
  * (`ledger/jobs.json`) and pending Run now requests become inbox events. A job an old tab may still be running refuses the
- * upgrade, changing nothing; `AGENT_UPGRADE_OPTIONS` may carry `pruneBackups: true`. Before any of that, a Codex home
+ * upgrade, changing nothing. Before any of that, a Codex home
  * still on the old default model (`gpt-6.2-sol`) moves to `gpt-6.3-astra`; any other model is the operator's and stays.
  * Last, the Slack sign-in and channel map become the first of many workspaces' (`slack-workspaces.ts`).
  *
@@ -45,7 +45,6 @@ const INBOX = join(STATE, 'inbox');
 const LOST_LINE = `error: lost before the ${VERSION} upgrade`;
 const SYNC_LIVE_MS = 60 * 60_000;
 const PROMPT_KEEP_MS = 24 * 60 * 60_000;
-const BACKUPS_KEPT = 10;
 const CAPTURE_LOCK_STALE_MS = 10_000;
 const CAPTURE_LOCK_WAIT_MS = 5_000;
 const CODEX_CONFIG = join(HOME, '.codex', 'config.toml');
@@ -54,21 +53,11 @@ const CODEX_MODEL = 'gpt-6.3-astra';
 // Top-level keys precede every table, so when the home's model is Sol 6.2 this first match is it.
 const RETIRED_MODEL_LINE = /^(\s*model\s*=\s*)(["'])gpt-6\.2-sol\2/m;
 
-interface Options {
-  pruneBackups: boolean;
-}
-
 interface Report {
   merged: string[];
   moved: string[];
   deleted: string[];
-  pruned: string[];
   conflicts: string[];
-}
-
-interface Run {
-  options: Options;
-  backup: string;
 }
 
 interface CodexModel {
@@ -76,11 +65,11 @@ interface CodexModel {
   model?: unknown;
 }
 
-type Step = (run: Run) => Partial<Report>;
+type Step = () => Partial<Report>;
 
 type Json = Record<string, unknown>;
 
-const EMPTY: Report = { merged: [], moved: [], deleted: [], pruned: [], conflicts: [] };
+const EMPTY: Report = { merged: [], moved: [], deleted: [], conflicts: [] };
 
 const rel = (path: string): string => relative(HOME, path);
 
@@ -88,15 +77,6 @@ const isRecord = (value: unknown): value is Json => typeof value === 'object' &&
 
 const sleep = (ms: number): void => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-};
-
-const optionsOf = (): Options => {
-  try {
-    const parsed: unknown = JSON.parse(process.env.AGENT_UPGRADE_OPTIONS || '{}');
-    return { pruneBackups: isRecord(parsed) && parsed.pruneBackups === true };
-  } catch {
-    return { pruneBackups: false };
-  }
 };
 
 const ageMs = (path: string): number | null => {
@@ -445,18 +425,6 @@ const deleteJunk: Step = () => {
   return { deleted: junk.map(rel) };
 };
 
-const pruneBackups: Step = ({ options, backup }) => {
-  if (!options.pruneBackups) {
-    return {};
-  }
-  const folders = entriesOf(UPDATES)
-    .filter((path) => statSync(path).isDirectory())
-    .sort((first, second) => statSync(second).mtimeMs - statSync(first).mtimeMs);
-  const pruned = folders.slice(BACKUPS_KEPT).filter((path) => path !== backup);
-  pruned.forEach((path) => rmSync(path, { recursive: true, force: true }));
-  return { pruned: pruned.map(rel) };
-};
-
 const readJson = (path: string): unknown => {
   try {
     return JSON.parse(readFileSync(path, 'utf-8'));
@@ -628,8 +596,7 @@ const STEPS: readonly Step[] = [
   movePrompts,
   deleteJunk,
   foldJobs,
-  requestsToEvents,
-  pruneBackups
+  requestsToEvents
 ];
 
 const combine = (parts: readonly Partial<Report>[]): Report =>
@@ -638,7 +605,6 @@ const combine = (parts: readonly Partial<Report>[]): Report =>
       merged: [...report.merged, ...(part.merged ?? [])],
       moved: [...report.moved, ...(part.moved ?? [])],
       deleted: [...report.deleted, ...(part.deleted ?? [])],
-      pruned: [...report.pruned, ...(part.pruned ?? [])],
       conflicts: [...report.conflicts, ...(part.conflicts ?? [])]
     }),
     EMPTY
@@ -682,7 +648,6 @@ const migrate = (): Report & { backup: string; codexModel: CodexModel } => {
   if (refused) {
     throw new Error(refused);
   }
-  const options = optionsOf();
   const running = stillRunning();
   if (running.names.length > 0) {
     throw new Error(
@@ -690,10 +655,10 @@ const migrate = (): Report & { backup: string; codexModel: CodexModel } => {
     );
   }
   const codexModel = switchCodexModel();
-  const run: Run = { options, backup: backUp() };
-  const report = STEPS.reduce<Report>((done, step) => combine([done, step(run)]), EMPTY);
+  const backup = backUp();
+  const report = STEPS.reduce<Report>((done, step) => combine([done, step()]), EMPTY);
   writeLayout();
-  return { ...report, codexModel, backup: run.backup ? rel(run.backup) : '' };
+  return { ...report, codexModel, backup: backup ? rel(backup) : '' };
 };
 
 try {

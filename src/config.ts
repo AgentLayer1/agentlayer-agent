@@ -353,7 +353,6 @@ export const FILES = {
   get RUNNER_PROMPT() {
     return resolve(liveRoot(), 'heartbeat', 'prompt.json');
   },
-  /** The last few actions taken on cards and jobs, and how each went, for the surface that asked (shared/activity.ts). */
   /** The heartbeat's view, written by every tick (heartbeat/view.ts). */
   get HEARTBEAT_VIEW() {
     return resolve(cacheRoot(), 'heartbeat.json');

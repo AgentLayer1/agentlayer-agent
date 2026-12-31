@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
@@ -26,7 +26,7 @@ describe('run_upgrade', () => {
     expect(await runUpgrade('0.3.0')).toMatchObject({ ok: true, found: false });
   });
 
-  test("runs a migration against this home, hands it the operator's choices, and returns its report", async () => {
+  test('runs a migration against this home and returns its report', async () => {
     mkdirSync(join(home, RUNTIME_DIR), { recursive: true });
     writeFileSync(join(home, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringify({ plugin: pluginName() })}\n`);
     const script = join(home, 'migration.ts');
@@ -37,18 +37,17 @@ describe('run_upgrade', () => {
         'console.log(JSON.stringify({',
         '  ok: true,',
         '  home: process.env.AGENT_HOME,',
-        '  cwd: process.cwd(),',
-        "  options: JSON.parse(process.env.AGENT_UPGRADE_OPTIONS ?? '{}')",
+        '  cwd: process.cwd()',
         '}));'
       ].join('\n')
     );
     process.env.AGENT_HOME = home;
-    const result = await runMigration(script, '1.2.3', { keepBackups: true });
+    const result = await runMigration(script, '1.2.3');
     expect(result).toMatchObject({
       ok: true,
       found: true,
       version: '1.2.3',
-      report: { ok: true, home, options: { keepBackups: true } }
+      report: { ok: true, home }
     });
     expect(realpathSync((result.report as { cwd: string }).cwd)).toBe(realpathSync(home));
   });
@@ -60,8 +59,14 @@ describe('run_upgrade', () => {
     expect(await runMigration(script, '1.2.4')).toMatchObject({ ok: false, found: true, exitCode: 3 });
   });
 
-  test('takes exactly one of a version, install and baseline', async () => {
-    const mixed = [{}, { version: '1.2.3', install: true }, { version: '1.2.3', baseline: true }, { install: true, baseline: true }];
+  test('takes exactly one of a version, install, baseline and leftovers', async () => {
+    const mixed = [
+      {},
+      { version: '1.2.3', install: true },
+      { version: '1.2.3', baseline: true },
+      { install: true, baseline: true },
+      { baseline: true, leftovers: 'clear' }
+    ];
     const answers = await Promise.all(mixed.map((args) => tools[0].handler(args)));
     answers.forEach((answer) => expect(answer).toMatchObject({ ok: false, message: expect.stringContaining('exactly one') }));
   });
@@ -71,6 +76,18 @@ describe('run_upgrade', () => {
     expect(await tools[0].handler({ baseline: true })).toMatchObject({ ok: true, message: 'The baseline completed.' });
     const { permissions } = JSON.parse(readFileSync(join(home, '.claude', 'settings.json'), 'utf-8'));
     expect(permissions.deny).toContain('Read(~/.aws/**)');
+  });
+
+  test('only leftovers: clear deletes what earlier releases left, and it is what the list named', async () => {
+    process.env.AGENT_HOME = home;
+    const leftover = join(home, RUNTIME_DIR, 'work.json');
+    writeFileSync(leftover, '{}');
+    await tools[0].handler({ baseline: true });
+    const found = { ok: true, retired: [join(RUNTIME_DIR, 'work.json')], backups: [] };
+    expect(await tools[0].handler({ leftovers: 'list' })).toEqual(found);
+    expect(existsSync(leftover)).toBe(true);
+    expect(await tools[0].handler({ leftovers: 'clear' })).toEqual({ ...found, failed: [] });
+    expect(existsSync(leftover)).toBe(false);
   });
 
   test('install needs a pluginRoot it accepts', async () => {

@@ -19,8 +19,6 @@ const jobState = (fields: Record<string, unknown> = {}) => ({ state: 'idle', run
 
 const REQUEST = '.state/responsibilities/requests/pr-replies.run.20261211040000000.json';
 
-const backupFolders = Array.from({ length: 12 }, (_, i) => `.state/updates/1.3.${i}-to-1.3.${i + 1}-2026120${i % 10}-0900${String(i).padStart(2, '0')}/AGENTS.md`);
-
 const OLD_HOME: Record<string, string> = {
   '.state/version.json': JSON.stringify({ plugin: pluginName(), templateVersion: '1.3.1' }),
   '.state/proposals.json': JSON.stringify({ proposals: [proposal('p-1', 'Reply to Ada')] }),
@@ -46,8 +44,7 @@ const OLD_HOME: Record<string, string> = {
   '.state/review.json.bak-20261101': '{}',
   '.state/.DS_Store': '',
   '.state/cadence.json': '{"sync":"2026-12-01"}',
-  '.state/updates/notes.md': 'loose\n',
-  ...Object.fromEntries(backupFolders.map((path) => [path, 'backup\n']))
+  '.state/updates/notes.md': 'loose\n'
 };
 
 const makeHome = (files: Record<string, string>): string => {
@@ -60,10 +57,6 @@ const makeHome = (files: Record<string, string>): string => {
   mkdirSync(join(home, '.state', 'config'), { recursive: true });
   const old = new Date(Date.now() - 2 * DAY_MS);
   utimesSync(join(home, '.state', 'proposals', 'p-0.prompt'), old, old);
-  backupFolders.forEach((path, i) => {
-    const at = new Date(Date.now() - (30 - i) * DAY_MS);
-    utimesSync(join(home, dirname(path)), at, at);
-  });
   return home;
 };
 
@@ -73,15 +66,14 @@ interface Report {
   merged: string[];
   moved: string[];
   deleted: string[];
-  pruned: string[];
   conflicts: string[];
   codexModel: { action: string; model?: unknown };
 }
 
-const run = (home: string, options: Record<string, unknown> = {}): { code: number | null; report: Report } => {
+const run = (home: string): { code: number | null; report: Report } => {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('AGENT_')));
   const result = spawnSync(process.execPath, [SCRIPT], {
-    env: { ...env, AGENT_HOME: home, AGENT_UPGRADE_OPTIONS: JSON.stringify(options) },
+    env: { ...env, AGENT_HOME: home },
     encoding: 'utf-8'
   });
   return { code: result.status, report: JSON.parse(result.stdout.trim().split('\n').at(-1) ?? '{}') };
@@ -144,8 +136,7 @@ describe('1.4.0 migration', () => {
     expect(json(home, `.state/inbox/${event}`)).toMatchObject({ v: 1, kind: 'run', source: 'upgrade', job: 'pr-replies', at: '2026-12-11T04:00:00.000Z' });
     expect(read(home, '.state/review.json')).toBe('{}');
     expect(read(home, '.state/cadence.json')).toBe('{"sync":"2026-12-01"}');
-    expect(report.pruned).toEqual([]);
-    expect(updates(home)).toHaveLength(12 + 2);
+    expect(updates(home)).toHaveLength(2);
     const backup = updates(home).find((name) => name.startsWith('1.3.1-to-1.4.0-'));
     expect(backup).toBeDefined();
     expect(read(home, `.state/updates/${backup}/.state/proposals.json`)).toBe(OLD_HOME['.state/proposals.json']);
@@ -161,7 +152,7 @@ describe('1.4.0 migration', () => {
     const inbox = readdirSync(join(home, '.state', 'inbox'));
     const { code, report } = run(home);
     expect(code).toBe(0);
-    expect(report).toMatchObject({ ok: true, merged: [], moved: [], deleted: [], pruned: [], conflicts: [] });
+    expect(report).toMatchObject({ ok: true, merged: [], moved: [], deleted: [], conflicts: [] });
     expect(updates(home)).toEqual(before);
     expect(read(home, '.state/live/heartbeat/runner.json')).toBe(lock);
     expect(read(home, '.state/ledger/jobs.json')).toBe(book);
@@ -202,9 +193,7 @@ describe('1.4.0 migration', () => {
     expect(read(refused, '.state/proposals.json')).toBe(OLD_HOME['.state/proposals.json']);
     expect(read(refused, '.state/responsibilities/pr-replies.json')).toBe(files['.state/responsibilities/pr-replies.json']);
     expect(has(refused, '.state/ledger')).toBe(false);
-    expect(updates(refused)).toHaveLength(13);
-
-    expect(run(refused, { cutOffRunning: true }).code, 'no option overrides it').not.toBe(0);
+    expect(updates(refused)).toEqual(['notes.md']);
 
     const lost = makeHome({ ...files, '.state/responsibilities/pr-replies.json': running(new Date(Date.now() - 66 * 60_000)) });
     expect(run(lost).code).toBe(0);
@@ -289,7 +278,7 @@ describe('1.4.0 migration', () => {
     expect(read(home, '.state/proposals.json')).toBe(OLD_HOME['.state/proposals.json']);
     expect(has(home, '.state/ledger')).toBe(false);
     expect(has(home, '.state/lint.md')).toBe(true);
-    expect(updates(home)).toHaveLength(13);
+    expect(updates(home)).toEqual(['notes.md']);
   });
 
   test('a sync lock untouched for an hour is gone, so the upgrade runs', () => {
@@ -418,20 +407,6 @@ describe('1.4.0 migration', () => {
     expect([code, report.conflicts]).toEqual([0, []]);
     expect(has(home, '.state/responsibilities/constructor.json')).toBe(false);
     expect(json(home, '.state/ledger/jobs.json')).toMatchObject({ jobs: { constructor: { history } } });
-  });
-
-  test('pruneBackups keeps the newest 10 backup folders and every loose file; without it nothing is pruned', () => {
-    const home = makeHome(OLD_HOME);
-    const { report } = run(home, { pruneBackups: true });
-    const own = updates(home).find((name) => name.startsWith('1.3.1-to-1.4.0-'));
-    expect(own).toBeDefined();
-    expect(report.pruned).toHaveLength(3);
-    const kept = updates(home).filter((name) => name !== 'notes.md');
-    expect(kept).toHaveLength(10);
-    expect(kept).toContain(own ?? '');
-    expect(kept).not.toContain(dirname(backupFolders[0] ?? '').split('/').at(-1));
-    expect(read(home, '.state/updates/notes.md')).toBe('loose\n');
-    expect(run(makeHome(OLD_HOME)).report.pruned).toEqual([]);
   });
 
   test("the 1.3 heartbeat binding is deleted and reported, so a tab still bound to it stands down", () => {

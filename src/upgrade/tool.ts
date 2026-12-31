@@ -14,8 +14,10 @@
  *
  * `install: true` runs `bun install` from the same seat, because a sandboxed shell can't write
  * bun's cache, and `baseline: true` the reconcile every home gets, because it can't write `.claude/`.
+ * `leftovers` lists or clears what earlier releases left; only the upgrade asks for it.
  */
 import { FOLDERS, PLUGIN_NAME } from '@/config';
+import { clearLeftovers, findLeftovers, type Clearing, type Leftovers } from '@/home/leftovers';
 import { callSignal } from '@/shared/call-signal';
 import { bunFlags } from '@/shared/naming';
 import { runGroup } from '@/shared/process-group';
@@ -110,6 +112,8 @@ interface RunResult {
   message: string;
 }
 
+type LeftoversResult = { ok: boolean } & (Leftovers | Clearing);
+
 /** Parse the migration's JSON report — the last non-empty stdout line. */
 function parseReport(stdout: string): unknown {
   const lines = stdout
@@ -126,18 +130,10 @@ function parseReport(stdout: string): unknown {
 }
 
 /** Run one of the plugin's scripts against the current home, outside the Bash sandbox, and return its report. */
-const runScript = async (
-  label: string,
-  command: string[],
-  options: Record<string, unknown> = {}
-): Promise<RunResult> => {
+const runScript = async (label: string, command: string[]): Promise<RunResult> => {
   const proc = await runGroup([process.execPath, ...bunFlags(), ...command], {
     cwd: FOLDERS.HOME,
-    env: {
-      ...process.env,
-      AGENT_HOME: FOLDERS.HOME,
-      AGENT_UPGRADE_OPTIONS: JSON.stringify(options)
-    },
+    env: { ...process.env, AGENT_HOME: FOLDERS.HOME },
     // No cancel: a run stopped halfway leaves the home half-changed.
     timeoutMs: SCRIPT_TIMEOUT_MS
   });
@@ -162,18 +158,17 @@ const runScript = async (
   };
 };
 
-export const runMigration = async (
-  scriptPath: string,
-  version: string,
-  options?: Record<string, unknown>
-): Promise<RunResult> => ({ ...(await runScript(`Migration ${version}`, [scriptPath], options)), version });
+export const runMigration = async (scriptPath: string, version: string): Promise<RunResult> => ({
+  ...(await runScript(`Migration ${version}`, [scriptPath])),
+  version
+});
 
 const BASELINE_SCRIPT = resolve(FOLDERS.ROOT, 'skills', 'init', 'scripts', 'home-baseline.ts');
 
 export const tools: ToolDef[] = [
   defineTool({
     name: 'run_upgrade',
-    description: `Run the versioned upgrade migration at skills/upgrade/scripts/<version>.ts, outside the Bash sandbox (so it can touch deny-gated paths). Called by /${PLUGIN_NAME}:upgrade for each \`script:\` action in the CHANGELOG. Generic — no per-version logic. Returns the script's JSON report; a missing script means already-applied/pruned (found:false), not an error. With install:true and pluginRoot instead of a version, runs the \`deps:\` action: bun install in that plugin root, also outside the sandbox (up to 10 minutes while Chromium downloads). pluginRoot must be this server's root or a sibling version folder of it in a marketplace cache. With baseline:true, reconciles this home with the settings every home carries: writes what its .claude/settings.json, status line and .gitignore lack, after a backup, changing nothing the operator set; init and every upgrade call it, and a second call writes nothing.`,
+    description: `Run the versioned upgrade migration at skills/upgrade/scripts/<version>.ts, outside the Bash sandbox (so it can touch deny-gated paths). Called by /${PLUGIN_NAME}:upgrade for each \`script:\` action in the CHANGELOG. Generic — no per-version logic. Returns the script's JSON report; a missing script means already-applied/pruned (found:false), not an error. With install:true and pluginRoot instead of a version, runs the \`deps:\` action: bun install in that plugin root, also outside the sandbox (up to 10 minutes while Chromium downloads). pluginRoot must be this server's root or a sibling version folder of it in a marketplace cache. With baseline:true, reconciles this home with the settings every home carries: writes what its .claude/settings.json, status line and .gitignore lack, after a backup, changing nothing the operator set; init and every upgrade call it, and a second call writes nothing. With leftovers:'list', names the files earlier releases left in .state/ that nothing reads and this home's backups past the newest ten, changing nothing; with leftovers:'clear', deletes them for good and names what went. Only the upgrade clears, once the operator has seen the list.`,
     inputSchema: {
       version: z
         .string()
@@ -187,28 +182,33 @@ export const tools: ToolDef[] = [
         .boolean()
         .optional()
         .describe('true reconciles this home with the baseline instead of running a migration. Never with version or install.'),
+      leftovers: z
+        .enum(['list', 'clear'])
+        .optional()
+        .describe("'list' names what earlier releases left in this home; 'clear' deletes it. Never with version, install or baseline."),
       pluginRoot: z
         .string()
         .optional()
         .describe(
           'Required with install: the plugin root the upgrade skill loaded from ($PLUGIN_ROOT), which after a marketplace update can be a newer version folder than the one this server runs from.'
-        ),
-      options: z
-        .record(z.string(), z.unknown())
-        .optional()
-        .describe(
-          "Choices the operator made for this migration, read by the script from AGENT_UPGRADE_OPTIONS (JSON). Only pass what the upgrade skill's step for that version names."
         )
     },
-    handler: async ({ version, install, baseline, pluginRoot, options }): Promise<RunResult | InstallResult> => {
+    handler: async ({ version, install, baseline, leftovers, pluginRoot }): Promise<RunResult | InstallResult | LeftoversResult> => {
       const refusal: RunResult = {
         ok: false,
         found: false,
         version,
-        message: 'Pass exactly one of version, install: true with pluginRoot, or baseline: true.'
+        message: "Pass exactly one of version, install: true with pluginRoot, baseline: true, or leftovers: 'list' | 'clear'."
       };
-      if ([version !== undefined, install, baseline].filter(Boolean).length > 1) {
+      if ([version !== undefined, install, baseline, leftovers].filter(Boolean).length > 1) {
         return refusal;
+      }
+      if (leftovers === 'list') {
+        return { ok: true, ...findLeftovers(FOLDERS.HOME) };
+      }
+      if (leftovers === 'clear') {
+        const cleared = clearLeftovers(FOLDERS.HOME);
+        return { ok: cleared.failed.length === 0, ...cleared };
       }
       if (baseline) {
         return runScript('The baseline', [BASELINE_SCRIPT, '--home', FOLDERS.HOME, '--write']);
@@ -248,7 +248,7 @@ export const tools: ToolDef[] = [
         };
       }
 
-      return runMigration(scriptPath, version, options);
+      return runMigration(scriptPath, version);
     }
   })
 ];

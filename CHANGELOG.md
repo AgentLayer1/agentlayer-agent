@@ -810,8 +810,8 @@ Claude Code tab as the runner for model work and an inbox the outside world can 
 
 ### Upgrade
 - `script: required` — run skills/upgrade/scripts/1.4.0.ts: sorts `.state/` into its drawers,
-  merges the decks and notices into `ledger/`, folds each job's file into the job book, turns
-  waiting Run now requests into inbox events, and prunes old upgrade backups when you say so. A
+  merges the decks and notices into `ledger/`, folds each job's file into the job book, and turns
+  waiting Run now requests into inbox events. A
   job a 1.3 tab may still be running makes it wait, naming the time. First, a Codex home whose
   `.codex/config.toml` sets `model = "gpt-6.2-sol"` moves to `gpt-6.3-astra`; any other model,
   and a home with no Codex config, is left as it is. Last, a Slack sign-in moves to its
