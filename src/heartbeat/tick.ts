@@ -35,7 +35,6 @@ import { cardNotices } from './card-notices';
 import {
   BRAIN,
   cardEnded,
-  DAILY_ALERTS,
   dayIn,
   causeOf,
   decide,
@@ -54,6 +53,8 @@ import { addBrainCards } from './tidy';
 import { buildView, isChecksOnly, readRunner, readView, runnerLive, viewRunner, writeView, type HeartbeatView } from './view';
 
 const INBOX_BATCH = 100;
+// How many of the notifications the cap counts a home sends a day (`isCapped` in decide.ts).
+const DAILY_ALERTS = 10;
 const heartbeatLog = log.with('heartbeat');
 
 /** How a tick reaches the operator's surfaces: its alerts, and the redraw after the book changed. */
@@ -447,7 +448,6 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
     )
   );
   const spoken = effects.flatMap((item) => (item.kind === 'alert' ? [item] : []));
-  const room = Math.max(0, DAILY_ALERTS - dayOf(locked.book, dayIn(now, TIMEZONE)).notifications - spoken.filter(({ isCapped }) => isCapped).length);
   const cards = cardNotices({
     before: input.book,
     after: locked.book,
@@ -455,11 +455,15 @@ const applyAfter = async (locked: Locked, posted: readonly Posted[], now: Date, 
     proposals: readProposalLedger().proposals,
     nowMs: now.getTime()
   });
-  const outgoing = [...spoken, ...cards.slice(0, room).map((card) => ({ ...card, isCapped: true }))];
+  const { notifications } = dayOf(locked.book, dayIn(now, TIMEZONE));
+  const outgoing = [...spoken, ...cards.map((card) => ({ ...card, isCapped: true }))];
   const alerts = await outgoing.reduce<Promise<number>>(async (sent, { title, body, isCapped }) => {
     const before = await sent;
+    if (isCapped && notifications + before >= DAILY_ALERTS) {
+      return before;
+    }
     const took = await sendAlert(deps.alerts, `${agentDisplayName()} · ${title}`, body).catch(() => null);
-    return took === null || !isCapped ? before : before + 1;
+    return took !== null && isCapped ? before + 1 : before;
   }, Promise.resolve(0));
   const written = reports.flatMap((item) => (item ? [item] : []));
   const book =

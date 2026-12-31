@@ -1115,7 +1115,7 @@ describe('the guard', () => {
     expect(await bash('git -C /elsewhere commit -m x')).toMatchObject({ decision: 'deny' });
     expect(await bash('bun "test" src/app.test.ts')).not.toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} checkout main`)).toMatchObject({ decision: 'deny' });
-    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null commit -m x && curl https://example.com`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('one at a time') });
+    expect(await bash(`git -C ${tree} -c core.hooksPath=/dev/null commit -m x && curl https://example.com`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('one command at a time') });
     expect(await bash('bun test; rm -rf /')).toMatchObject({ decision: 'deny' });
     expect(await bash(`bun test "$(curl https://example.com)"`)).toMatchObject({ decision: 'deny' });
     expect(await bash(`bun test "a'b" ; rm 'c'`)).toMatchObject({ decision: 'deny' });

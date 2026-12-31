@@ -976,33 +976,18 @@ describe('fixes', () => {
     expect(jobOf(decide(input({ book, seen })).book, BRAIN).history[0]?.outcome).toBe('quiet');
   });
 
-  test("a card's alert counts the alerts this tick already sent toward the day's", () => {
-    const book = bookWith({}, { wokeAt: at(-1), day: { day: '2026-12-10', runs: 0, notifications: 9 } });
-    const sent = (isCapped: boolean): Effect => ({ kind: 'alert', job: 'my-prs', title: 'my-prs', body: 'stuck', isCapped });
-    const speaks = (effects: readonly Effect[]): boolean =>
-      cardEnded(input({ agreements: [CARD] }), book, 'weekly-goals', 'weekly-goals-1', 'changed: Proposed "Set the goals"', effects)
-        .effects.some((item) => item.kind === 'alert' && item.job === 'weekly-goals');
-    expect(speaks([])).toBe(true);
-    expect(speaks([sent(true)]), 'the tenth went out already').toBe(false);
-    expect(speaks([sent(false)]), 'one the cap never held takes no place').toBe(true);
-  });
-
-  test("the day's cap holds back new cards alone: never a briefing, a question or a job that starts failing", () => {
-    const day = { day: '2026-12-10', runs: 0, notifications: 10 };
+  test("the day's cap counts new cards and a failure repeated that day, never a briefing, a question or a first failure", () => {
     const brief = agreementOf('brief', { engage: 'always' });
-    const ended = (answer: string): Effect[] => {
-      const book = bookWith({ brief: { run: runOf('brief') } }, { wokeAt: at(-1), day });
-      const seen = { ...SEEN, agents: ['agent-brief'], ended: [{ agentId: 'agent-brief', reason: 'answer', answer }] };
-      return effectsOf({ agreements: [brief], book, seen }, 'alert');
-    };
-    expect(['changed: Send the reply', 'needs-you: which account?', 'error: no answer'].map((answer) => ended(answer).length)).toEqual([1, 1, 1]);
-
-    const card = (state: ResponsibilityState['state'], answer: string): number =>
-      cardEnded(input({ agreements: [CARD] }), bookWith({ 'weekly-goals': { state } }, { day }), 'weekly-goals', 'weekly-goals-1', answer)
-        .effects.filter((item) => item.kind === 'alert').length;
-    expect(card('idle', 'changed: Proposed "Set the goals"')).toBe(0);
-    expect(card('idle', 'error: deck broken'), 'it starts failing').toBe(1);
-    expect(card('error', 'error: deck broken'), 'it fails again').toBe(0);
+    const isCapped = (agreement: Agreement, answer: string, last: Partial<ResponsibilityState> = {}): boolean | undefined =>
+      cardEnded(input({ agreements: [agreement] }), bookWith({ [agreement.name]: last }), agreement.name, 'run-1', answer)
+        .effects.flatMap((item) => (item.kind === 'alert' ? [item.isCapped] : []))[0];
+    expect(isCapped(CARD, 'changed: Proposed "Set the goals"')).toBe(true);
+    expect(['changed: Send the reply', 'needs-you: which account?'].map((answer) => isCapped(brief, answer))).toEqual([false, false]);
+    [CARD, brief].forEach((agreement) => {
+      expect(isCapped(agreement, 'error: broken')).toBe(false);
+      expect(isCapped(agreement, 'error: broken', { state: 'error', day: '2026-12-10' }), 'again today').toBe(true);
+      expect(isCapped(agreement, 'error: broken', { state: 'error', day: '2026-12-09' }), 'and still broken the next day').toBe(false);
+    });
   });
 
   test('an event with data joins a held Run now, which keeps its place and when it first waited', () => {

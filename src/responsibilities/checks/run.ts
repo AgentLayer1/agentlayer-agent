@@ -1,16 +1,18 @@
 import type { EndedPr } from '@/github/ended';
+import { isShown } from '@/messages/choices';
 import { subjectsIn } from '@/messages/subject';
-import { updateProposals } from '@/proposals/ledger';
+import { updateProposals, type Proposal } from '@/proposals/ledger';
 import { settleLane, type ProposalInput } from '@/proposals/rules';
 import type { Agreement } from '@/responsibilities/schema';
+import { isoMs } from '@/shared/date';
 import { countOf } from '@/shared/utils';
 import { clearEnded } from './ended';
-import { CHECKS, isCheckName, type CheckName } from './registry';
+import { CHECKS, isCheckName } from './registry';
 
 /**
  * What a check found: a note saying it, the cards to post, and whether it looked at all. Its run's closing line is
- * `changed:` when a card joins the deck, but for a pull request that already had one waiting, else `quiet:`; one that looked
- * retires its cards no longer posted, and one that couldn't look keeps every card.
+ * `changed:` when a card joins the deck, else `quiet:`, as when a push alone swaps the card a pull request has on show; one
+ * that looked retires its cards no longer posted, and one that couldn't look keeps every card.
  */
 export interface CheckResult {
   readonly note: string;
@@ -53,32 +55,33 @@ const withinBudget = async (check: Promise<CheckResult>): Promise<CheckResult> =
   }
 };
 
-// The pull request a card is about, '' for any other card: a push re-keys the card, never what it is about.
+// The pull request a card is about, '' for any other card.
 const prOf = subjectsIn([]);
 
 /**
- * Runs a check job's code, the one its name names, and settles its cards in one change to the deck. Never throws: a
- * check that fails, or whose cards can't be saved, ends its run on an error line, which reaches the operator and waits
- * for the job's next run rather than retrying every tick.
+ * Runs a check job's code, the one its name names (or `check`, for a test), and settles its cards in one change to the
+ * deck. Never throws: a check that fails, or whose cards can't be saved, ends its run on an error line, which reaches the
+ * operator and waits for the job's next run rather than retrying every tick.
  */
-export const runCheck = async (
-  agreement: Agreement,
-  now: Date,
-  checks: Readonly<Record<CheckName, Check>> = CHECKS
-): Promise<string> => {
+export const runCheck = async (agreement: Agreement, now: Date, check?: Check): Promise<string> => {
   const { name } = agreement;
   if (!isCheckName(name)) {
     return `error: the plugin ships no check named ${name}`;
   }
   try {
-    const found = await withinBudget(checks[name]());
+    const found = await withinBudget((check ?? CHECKS[name])());
     const news = updateProposals((ledger) => {
       const next = settleLane(ledger, name, ({ source }) => settles(found, source), found.post, now);
       const before = new Set(ledger.proposals.map(({ id }) => id));
-      const wasWaiting = (pr: string): boolean =>
-        pr !== '' &&
-        ledger.proposals.some((card) => card.responsibility === name && card.state === 'waiting' && prOf(card) === pr);
-      return { next, result: next.proposals.filter((card) => !before.has(card.id) && !wasWaiting(prOf(card))) };
+      const newsAt = new Map(found.post.map((card) => [card.source, isoMs(card.newsAt ?? '')]));
+      const onShow = ledger.proposals.filter(
+        ({ responsibility, state, laterUntil }) =>
+          responsibility === name && state === 'waiting' && isShown(laterUntil, now.getTime())
+      );
+      const isPush = (card: Proposal): boolean =>
+        prOf(card) !== '' &&
+        onShow.some((last) => prOf(last) === prOf(card) && isoMs(last.createdAt) >= (newsAt.get(card.source) ?? 0));
+      return { next, result: next.proposals.filter((card) => !before.has(card.id) && !isPush(card)) };
     });
     if (found.ended?.length) {
       clearEnded(found.ended, now);

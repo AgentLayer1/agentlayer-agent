@@ -532,9 +532,8 @@ describe('heartbeat tick, in process', () => {
     expect(scout?.policy.privateNames).toContain('initechbilling');
   }, 60_000);
 
-  test("with the day's notifications used up, a new card is quiet and a job that needs you still says so, uncounted", async () => {
+  test("two new cards on the day's last notification send one, and a job that needs you still says so, uncounted", async () => {
     const home = homeOf();
-    const book = `${RUNTIME_DIR}/ledger/jobs.json`;
     write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(new Date().toISOString()));
     const heard: string[] = [];
     const deps = {
@@ -548,17 +547,17 @@ describe('heartbeat tick, in process', () => {
         import('@/shared/date')
       ]);
       const day = todayDate();
-      updateBook((current) => ({ next: { ...current, day: { day, runs: 0, notifications: 10 } }, result: undefined }));
+      updateBook((current) => ({ next: { ...current, day: { day, runs: 0, notifications: 9 } }, result: undefined }));
       const { runs } = await tick({ token: 'tok', agents: [] }, deps);
-      expect(readFileSync(join(home, `${RUNTIME_DIR}/ledger/proposals.json`), 'utf-8')).toContain("Set this week's goals");
-      expect(heard).toEqual([]);
+      const deck = readFileSync(join(home, `${RUNTIME_DIR}/ledger/proposals.json`), 'utf-8');
+      expect(["Set this week's goals", 'Run a full sync'].every((title) => deck.includes(title)), 'both cards joined').toBe(true);
+      expect(heard).toHaveLength(1);
       const runId = runs.find((run) => run.job === 'ada-reviews')?.id ?? '';
       const ended = [{ agentId: 'agent-1', reason: 'answer', answer: 'needs-you: which branch?' }];
       await tick({ token: 'tok', agents: ['agent-1'], attached: [{ runId, agentId: 'agent-1' }], ended }, deps);
       return dayOf(readBook(), day).notifications;
     });
-    expect(json(home, book)).toMatchObject({ jobs: { 'ada-reviews': { state: 'needs-you' } } });
-    expect(heard).toEqual([expect.stringContaining('which branch?')]);
+    expect(heard.slice(1)).toEqual([expect.stringContaining('which branch?')]);
     expect(notifications).toBe(10);
   }, 60_000);
 

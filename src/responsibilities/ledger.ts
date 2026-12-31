@@ -11,7 +11,7 @@ import { writeJsonAtomic } from '@/shared/utils';
 export interface DayCounts {
   readonly day: string;
   readonly runs: number;
-  /** Those of new cards, which the day's cap holds. */
+  /** Only those the day's cap counts. */
   readonly notifications: number;
 }
 

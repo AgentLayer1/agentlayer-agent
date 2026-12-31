@@ -5,6 +5,7 @@ import { validate, type Agreement, type Fields } from '@/responsibilities/schema
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SHELL_RULE } from '../../mods/heartbeat/beat';
 
 const base = mkdtempSync(join(tmpdir(), 'responsibility-runner-'));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
@@ -36,6 +37,12 @@ describe('runnerAgentOf', () => {
 });
 
 describe('commands and scratch', () => {
+  test('a job with a shell is told how the guard lets it run a command, and one without is not', () => {
+    const brief = (tools: string[]): string => briefOf(agreementOf('my-prs', { tools, commands: ['ls'] }), EMPTY_STATE, NOW);
+    expect(brief(['Bash'])).toContain(SHELL_RULE);
+    expect(brief(['Read'])).not.toContain(SHELL_RULE);
+  });
+
   test('each run gets its own scratch folder to write in', () => {
     const agent = runnerAgentOf(agreementOf('pr-replies', { tools: ['Read'] }), 'acme', PLUGIN_TOOLS);
     expect(agent.writeRoots).toContain(scratchOf('pr-replies'));

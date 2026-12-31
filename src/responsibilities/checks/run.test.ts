@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { FILES } from '@/config';
+import type { MessageChoice } from '@/messages/choices';
 import { readProposalLedger } from '@/proposals/ledger';
 import { decide, type ProposalInput } from '@/proposals/rules';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
-import { CHECKS } from './registry';
 import { runCheck } from './run';
 
 const CHECK_JOB: Fields = {
@@ -32,6 +32,16 @@ const waiting = (): string[] =>
   readProposalLedger()
     .proposals.filter((card) => card.responsibility === 'sync-due' && card.state === 'waiting')
     .map((card) => card.source);
+// The operator's answer to the one card waiting.
+const choose = (choice: MessageChoice): void => {
+  const ledger = readProposalLedger();
+  const card = ledger.proposals.find(({ state }) => state === 'waiting');
+  const decision = decide(ledger, card?.id ?? '', choice, NOW);
+  if (decision.outcome !== 'decided') {
+    throw new Error('the fixture decision should apply');
+  }
+  writeFileSync(FILES.PROPOSALS, JSON.stringify(decision.ledger));
+};
 
 afterEach(() => {
   rmSync(FILES.CADENCE, { force: true });
@@ -58,36 +68,43 @@ describe('a check job', () => {
     expect(waiting(), 'a sync since retires the card').toEqual([]);
   });
 
-  test('a push to a pull request already waiting swaps its card quietly; a new one, or one dismissed since, is news', async () => {
-    const card = (number: number, commit: string): ProposalInput => ({
+  describe('on a pull request whose card is on show', () => {
+    const card = (number: number, commit: string, newsAt?: string): ProposalInput => ({
       source: `review:acme/web#${number}@${commit}:`,
       title: `Review #${number}`,
-      trigger: '', quote: '', detail: '', reach: '', estimate: '', due: '', prompt: 'Review it.', folder: ''
+      trigger: '', quote: '', detail: '', reach: '', estimate: '', due: '', prompt: 'Review it.', folder: '',
+      ...(newsAt ? { newsAt } : {})
     });
     const look = (...post: ProposalInput[]): Promise<string> =>
-      runCheck(agreementOf(CHECK_JOB), NOW, { ...CHECKS, 'sync-due': async () => ({ note: 'looked', post, looked: true }) });
-    expect(await look(card(12, 'aaaaaaa'))).toBe('changed: Review #12; looked');
-    expect(await look(card(12, 'bbbbbbb'))).toBe('quiet: looked');
-    expect(waiting(), 'the card is for the new push').toEqual(['review:acme/web#12@bbbbbbb:']);
-    expect(await look(card(12, 'ccccccc'), card(1, 'ddddddd')), 'only the new one is named').toBe('changed: Review #1; looked');
+      runCheck(agreementOf(CHECK_JOB), NOW, async () => ({ note: 'looked', post, looked: true }));
+    const minutesOn = (minutes: number): string => new Date(NOW.getTime() + minutes * 60_000).toISOString();
 
-    const ledger = readProposalLedger();
-    const waitingId = ledger.proposals.find(({ source }) => source.includes('@ccccccc'))?.id ?? '';
-    const dismissed = decide(ledger, waitingId, 'dismiss', NOW);
-    writeFileSync(FILES.PROPOSALS, JSON.stringify(dismissed.outcome === 'decided' ? dismissed.ledger : null));
-    expect(await look(card(12, 'eeeeeee'), card(1, 'ddddddd'))).toBe('changed: Review #12; looked');
+    test('a push swaps the card quietly, and only another pull request is named', async () => {
+      expect(await look(card(12, 'aaaaaaa', minutesOn(-5)))).toBe('changed: Review #12; looked');
+      expect(await look(card(12, 'bbbbbbb', minutesOn(-5)))).toBe('quiet: looked');
+      expect(waiting(), 'the card is for the new push').toEqual(['review:acme/web#12@bbbbbbb:']);
+      expect(await look(card(12, 'ccccccc'), card(1, 'ddddddd'))).toBe('changed: Review #1; looked');
+    });
+
+    test('a comment or a request since that card is news', async () => {
+      await look(card(12, 'aaaaaaa'));
+      expect(await look(card(12, 'bbbbbbb', minutesOn(5)))).toBe('changed: Review #12; looked');
+    });
+
+    test('once dismissed or put off, a push is news', async () => {
+      await look(card(12, 'aaaaaaa'));
+      choose('dismiss');
+      expect(await look(card(12, 'bbbbbbb'))).toBe('changed: Review #12; looked');
+      choose('later');
+      expect(await look(card(12, 'ccccccc'))).toBe('changed: Review #12; looked');
+    });
   });
 
   test('a card put off with Later still retires once its finding clears, so it never returns after the sync it asked for', async () => {
     const job = agreementOf(CHECK_JOB);
     cadence({ sync: daysAgo(4) });
     await runCheck(job, NOW);
-    const [card] = readProposalLedger().proposals;
-    const putOff = card ? decide(readProposalLedger(), card.id, 'later', NOW) : null;
-    if (putOff?.outcome !== 'decided') {
-      throw new Error('the fixture decision should apply');
-    }
-    writeFileSync(FILES.PROPOSALS, JSON.stringify(putOff.ledger));
+    choose('later');
     cadence({ sync: daysAgo(0) });
     await runCheck(job, NOW);
     expect(readProposalLedger().proposals.map(({ state }) => state)).toEqual(['retired']);

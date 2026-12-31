@@ -2,7 +2,7 @@ import type { AgentInfo, EngineInterface, On } from 'claude-code';
 
 import { carriesEmail, carriesPrivateName } from '../shared/private-names';
 import { HEARTBEAT_AGENTS, SCOUT } from './agents';
-import { ENGINE_TOOLS, agentTool, isInside, leavesMachine } from './beat';
+import { ENGINE_TOOLS, SHELL_RULE, agentTool, isInside, leavesMachine } from './beat';
 import { SHELL } from './contract';
 import type { GuardState, Run, RunKind } from '../types';
 import { guardState, lockIsOurs, placeAgent, placedRuns, rememberEnded, rememberLineage, roleOf } from './runner';
@@ -21,8 +21,7 @@ const ENDED_RUN = 'This responsibility run has ended.';
 const LOCK_LOST = "This tab no longer holds the heartbeat's runner lock, so the runs it started stop here.";
 const TIMED_OUT = 'This responsibility run is past its deadline, so it has timed out.';
 const WRITE_OUTSIDE = 'A responsibility writes only to its reports and scratch folders, never into a .git folder.';
-const COMMAND_REFUSED =
-  'A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus git that reads; it never changes a repository. Put a pattern in single quotes: \\, $ or ` inside double quotes is refused.';
+const COMMAND_REFUSED = `A responsibility runs only the shell commands its agreement names, plus git that reads (git -C <repo> <verb>); it never changes a repository. It runs ${SHELL_RULE}.`;
 const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
 const NOT_OWN_NAME = 'A responsibility proposes under its own name.';
 const HOST_TOOL_WRITES = "A responsibility's host tools only read; its writes go through Write and Edit, inside its own folders.";

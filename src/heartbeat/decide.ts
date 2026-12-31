@@ -36,8 +36,6 @@ export const BRAIN = 'brain';
 const BRAIN_TIMEOUT_MINUTES = 45;
 const SCOUT_TIMEOUT_MINUTES = 20;
 export const HOME_DAILY_RUNS = 40;
-/** How many notifications of new cards a home sends a day; a briefing, a failure or a question is never held back. */
-export const DAILY_ALERTS = 10;
 
 /** The triggers the heartbeat raises itself, beside an event's own kind. */
 export const TRIGGER = {
@@ -157,7 +155,7 @@ export type Effect =
       readonly job: string;
       readonly title: string;
       readonly body: string;
-      /** Whether it counts toward `DAILY_ALERTS`, and so could have been held back by it. */
+      /** Whether the day's cap on notifications counts it and may hold it back. */
       readonly isCapped: boolean;
     }
   | {
@@ -396,9 +394,9 @@ const recordEnded = (
   };
   const outcome = ended.lastOutcome ?? OUTCOME.error;
   const alarming = ended.state === RUN_STATE.needsYou || ended.state === RUN_STATE.error;
-  // A check runs as often as every 15 minutes, so only the first of its failures in a row skips the cap.
-  const isCapped = kind.postsCard && !(alarming && ended.state !== state.state);
-  const cappedSoFar = acc.effects.filter((item) => item.kind === 'alert' && item.isCapped).length;
+  // A job can run every 15 minutes, so one that is broken gets through the cap once a day, not each time.
+  const failsAgain = [state, ended].every((each) => each.state === RUN_STATE.error && each.day === ctx.day);
+  const isCapped = failsAgain || (kind.postsCard && !alarming);
   const withEnd: Acc = {
     ...acc,
     book: withJob(acc.book, name, ended),
@@ -416,10 +414,9 @@ const recordEnded = (
           status: alarming ? 'critical' : 'findings'
         })
       : withEnd;
-  const alerted =
-    end.notify && (!isCapped || dayOf(acc.book, ctx.day).notifications + cappedSoFar < DAILY_ALERTS)
-      ? effect(reported, { kind: 'alert', job: name, title: agreement.title, body: end.line, isCapped })
-      : reported;
+  const alerted = end.notify
+    ? effect(reported, { kind: 'alert', job: name, title: agreement.title, body: end.line, isCapped })
+    : reported;
   // A run that speaks leaves a card in the inbox, uncapped, unless its job's whole work is posting a card.
   const resulted =
     end.notify && !kind.postsCard
