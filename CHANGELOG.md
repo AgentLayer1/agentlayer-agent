@@ -38,9 +38,9 @@ already-applied). Use it for heavy data moves; use `manual` for steps a human mu
 by hand.
 
 A `skill: required` line names a plugin skill the upgrade runs once the home is migrated and
-before its closing sync, for work that needs the operator in the room, such as a self-review
+before its report, for work that needs the operator in the room, such as a self-review
 that clears what the release stops writing. When the upgrade must end with a restart, it names
-the skill to run right after the restart, before the sync.
+the skill to run right after the restart, before a sync.
 
 A code-only release writes a single line: `None — code-only, no bun install or HOME changes.`
 
@@ -76,6 +76,8 @@ upgrades that offer to clear what earlier releases left behind.
   give the line that replaces it. An upgrade with nothing new to apply checks too.
 - Setting up an account for an agent keeps its copy of your shell profile with the home's other backups, in
   `.state/updates/`. An upgrade never offers to delete those copies.
+- An upgrade ends on its own summary, with the steps left for you, and no longer runs a sync, whose output
+  could hide it. Run `/agentlayer:sync` when it suits you; the banner and the heartbeat still remind you.
 
 ### Fixed
 - A push to a pull request no longer announces its card again. A comment or a new request for a review since
@@ -83,8 +85,6 @@ upgrades that offer to clear what earlier releases left behind.
 - A pull request's card put off with Later stays put off through a push.
 - A job whose shell command is refused for a backslash, `$` or backtick inside double quotes is told to use
   single quotes, in the refusal and in its brief. What is refused hasn't changed.
-- An upgrade shows its own summary, with the steps left for you, before the closing sync starts. It could be
-  skipped.
 
 ### Upgrade
 - `manual: optional` — only if you run a heartbeat: it keeps the version it started with. In Oppi for Mac,

@@ -87,4 +87,4 @@ never gate the upgrade on it.** That file governs every project on the machine a
 block is the classifier's own rule set; an agent rewriting it from inside a session is
 the edit the classifier exists to catch.
 
-Next: Steps 6–7 in [report](report.md).
+Next: Step 6 in [report](report.md).

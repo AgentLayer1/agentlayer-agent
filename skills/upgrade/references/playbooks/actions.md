@@ -22,8 +22,8 @@ template state, not a replay of every intermediate edit):
 - **script** — keep **one per version** (these are version-pinned, not coalesced):
   each `script: <severity>` runs the migration at `skills/upgrade/scripts/<version>.ts`.
   Run them in ascending version order in Step 4.
-- **skill** — dedupe by skill name, in release order. Each runs in Step 7, before the
-  closing sync: the skill named first in the note (`self-review`, …), with the note as its
+- **skill** — dedupe by skill name, in release order. Each runs in Step 6, before the
+  report: the skill named first in the note (`self-review`, …), with the note as its
   reason.
 - **manual** — collect and surface to the user at the end (these are notes the
   skill cannot automate; never silently skip them).
@@ -120,7 +120,7 @@ fix and re-run. Migrations are idempotent, so a re-run after a partial failure i
 safe. An entry of the report that carries an `ask` is something the migration left for
 the operator to decide (a section they edited, a home with no recorded base): put each
 one to them with the file and heading it names, and apply their answer by hand. (If `deps` ran or MCP-server code changed this session, the running server
-still holds old code — see Step 7's restart ordering; `run_upgrade` is part
+still holds old code — see Step 6's restart question; `run_upgrade` is part
 of the server, so a deps/code change means restart **before** the script can run.)
 
 **1.4.0's questions** — a job a 1.3 tab may still be running makes `run_upgrade { version: "1.4.0" }`

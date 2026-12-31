@@ -129,7 +129,7 @@ const syncNotice: NoticeSource = async () => {
   };
 };
 
-// The order is the priority. Upgrade leads because it ends in a sync, or asks for one after a restart.
+// The order is the priority. Upgrade leads, so the sync after it runs on the upgraded home.
 const SOURCES: readonly NoticeSource[] = [upgradeNotice, syncNotice];
 
 /**

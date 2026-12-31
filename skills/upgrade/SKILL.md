@@ -1,7 +1,7 @@
 ---
 name: upgrade
 description: Apply pending HOME migrations after a plugin code update, which never touches a home's scaffolded files (AGENTS.md, SOUL.md, settings, rules) or runs bun install. Reads the CHANGELOG's Upgrade blocks since the home's baseline, backs up, installs when needed, applies what's needed to work, and asks before touching anything you may have personalized. Use when the SessionStart banner / dashboard shows "upgrade available" or "enable update tracking", or the user says "upgrade the agent", "apply the update", "I just ran /plugin update".
-allowed-tools: Bash, Read, Write, Edit, Skill(agentlayer:sync), mcp__plugin_agentlayer_agent__ping, mcp__plugin_agentlayer_agent__run_upgrade, mcp__plugin_agentlayer_agent__codex_setup, mcp__plugin_agentlayer_agent__github_fast_forward
+allowed-tools: Bash, Read, Write, Edit, mcp__plugin_agentlayer_agent__ping, mcp__plugin_agentlayer_agent__run_upgrade, mcp__plugin_agentlayer_agent__codex_setup, mcp__plugin_agentlayer_agent__github_fast_forward
 ---
 
 # Upgrade — apply pending HOME migrations
@@ -37,7 +37,7 @@ Steps 0 and 1 are below. The rest are playbooks in `references/playbooks/`: read
 | 1 | below | The guards and the release window |
 | 2–4 | [actions](references/playbooks/actions.md) | Parse the `### Upgrade` actions, back up, apply each kind |
 | 5 | [baseline](references/playbooks/baseline.md) | Stamp, auto-mode block |
-| 6–7 | [report](references/playbooks/report.md) | Report, then settle with a sync |
+| 6 | [report](references/playbooks/report.md) | Run the skills a release names, then report and end |
 
 ## Step 0 — Resolve paths + versions
 
