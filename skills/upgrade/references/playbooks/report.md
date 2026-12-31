@@ -2,7 +2,8 @@
 
 ## Step 6 — Report
 
-One concise summary:
+**Send this now, as a message of its own, before Step 7 makes any call.** The sync ends on its own output, so a
+report kept for after it never reaches the operator. One concise summary:
 
 - version moved `vBASELINE → vINSTALLED`
 - applied: deps / settings / files / mandatory merges (list them)
@@ -31,7 +32,7 @@ it off; skip it when only the plugin (not Claude Code) moved.
 The upgrade may have changed settings, rules, or pulled new skills/tools; a sync
 recompiles knowledge, refreshes the dashboard (clearing the "upgrade available"
 badge now that the baseline is stamped), and regenerates the briefing against the
-new state. So the last step is a full sync.
+new state. So the last step, once the report is sent, is a full sync.
 
 **Ordering matters when deps or MCP-server code changed:** the running MCP server
 still holds the OLD code until Claude Code reloads, so a sync now would run against

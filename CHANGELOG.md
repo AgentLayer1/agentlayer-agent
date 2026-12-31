@@ -83,6 +83,8 @@ upgrades that offer to clear what earlier releases left behind.
 - A pull request's card put off with Later stays put off through a push.
 - A job whose shell command is refused for a backslash, `$` or backtick inside double quotes is told to use
   single quotes, in the refusal and in its brief. What is refused hasn't changed.
+- An upgrade shows its own summary, with the steps left for you, before the closing sync starts. It could be
+  skipped.
 
 ### Upgrade
 - `manual: optional` — only if you run a heartbeat: it keeps the version it started with. In Oppi for Mac,
