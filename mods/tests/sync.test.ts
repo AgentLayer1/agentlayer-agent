@@ -132,7 +132,7 @@ describe('sync tracking', () => {
     expect(loaded.text, 'a refresh writes no output block, so it gets no stats instruction').toBe('SYNC PROTOCOL\n\nARGUMENTS: brain');
     const band = await bandText($, 'terminal');
     expect(band).toContain('brain refresh');
-    expect(band.match(/[●◉○]/g)?.length, "its nine phases, not the full sync's").toBe(9);
+    expect(band.match(/[●◉○]/g)?.length, "its seven phases, not the full sync's").toBe(7);
     await host.clock.advance(60_000);
     await $.turn.complete({ answer: '', durationMs: 60_000, isAborted: false, turnId: 't1', reason: 'answer' });
     expect(await bandText($, 'terminal')).not.toContain('brain refresh');

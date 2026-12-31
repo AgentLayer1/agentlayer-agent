@@ -272,7 +272,7 @@ const scoutRun = (now: Date, folders: readonly string[], plugin: string): ScoutS
  */
 export const refreshTask = (): string =>
   [
-    `Run the heartbeat's brain refresh. Read ${resolve(FOLDERS.ROOT, 'skills', 'sync', 'SKILL.md')}, then do what its "Brain refresh (\`brain\`)" section says and nothing else, reading each protocol step it names in the file it names.`,
+    `Run the heartbeat's brain refresh. Read ${resolve(FOLDERS.ROOT, 'skills', 'sync', 'SKILL.md')}, then do what its "Brain refresh (\`brain\`)" section says and nothing else, reading each step it names in the file it names.`,
     `Wherever the skill names CLAUDE_PLUGIN_ROOT, it is ${FOLDERS.ROOT}. The home is ${FOLDERS.HOME}.`,
     'You run unattended: nobody can answer a question. End with the section\'s one line, and nothing after it.'
   ].join('\n\n');
@@ -282,7 +282,7 @@ const brainRun = (build: BuildContext): RunShape => {
   return {
     agent: builtInAgent(build.plugin, agent),
     prompt: refreshTask(),
-    policy: builtInPolicy(agent.tools, { shell: SHELL.engine, writes: [FOLDERS.HOME] })
+    policy: builtInPolicy(agent.tools, { writes: [FOLDERS.HOME] })
   };
 };
 

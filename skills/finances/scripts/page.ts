@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FOLDERS } from '../../../src/config';
 import { renderTemplate } from '../../../src/knowledge/utils';
 import { agentColors, agentDisplayName, agentEmoji } from '../../../src/shared/agent-name';
 import { todayDate } from '../../../src/shared/date';
+import { writeFileSync } from '../../../src/shared/home-files';
 import { HOUSE_CSS, sideBanner } from '../../../src/shared/house';
 import { escapeHtml } from '../../../src/shared/html';
 import { jsonBlock } from '../../../src/shared/json-block';

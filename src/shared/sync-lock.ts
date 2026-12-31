@@ -99,6 +99,12 @@ export const takeSyncLock = (kind: SyncKind, options: { takeOver?: boolean } = {
     : { taken: false, holder: holderOf(readLock() ?? { lock: null, touchedMs: Date.now() }) };
 };
 
+/** The token of the brain refresh running now, or null when none is: no lock, a stale one, or another kind of run's. */
+export const heldRefresh = (now: number = Date.now()): string | null => {
+  const held = readLock();
+  return held?.lock?.kind === SyncKind.Refresh && !isStale(held.touchedMs, now) ? held.lock.token : null;
+};
+
 /**
  * End the run holding `token`. A lock someone else has taken since is left alone; returns whether this run's was freed.
  */

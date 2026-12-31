@@ -16,7 +16,7 @@ export const TICK_STALE_MS = TICK_MAX_MS + 2 * MINUTE_MS;
  */
 export const DEFAULT_EVERY_MINUTES = 55;
 
-export const SHELL = { none: 'none', declared: 'declared', engine: 'engine' } as const satisfies Record<string, Shell>;
+export const SHELL = { none: 'none', declared: 'declared' } as const satisfies Record<string, Shell>;
 
 /** `live/heartbeat/runner.json`, which only the runner tab's mod writes. */
 export interface RunnerLock {

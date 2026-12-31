@@ -8,6 +8,7 @@ import { tools as browser } from '@/browser/tool';
 import { tools as calendar } from '@/calendar/tool';
 import { tools as database } from '@/database/tool';
 import { tools as github } from '@/github/tool';
+import { tools as heartbeat } from '@/heartbeat/tool';
 import { tools as helpdesk } from '@/helpdesk/tool';
 import { tools as home } from '@/home/tool';
 import { tools as knowledge } from '@/knowledge/tool';
@@ -35,6 +36,7 @@ export const TOOLS: readonly ToolDef[] = [
   ...calendar,
   ...database,
   ...github,
+  ...heartbeat,
   ...helpdesk,
   ...home,
   ...knowledge,

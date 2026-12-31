@@ -1,5 +1,5 @@
 import { FILES } from '@/config';
-import { stampRefresh, stampSync } from '@/shared/cadence';
+import { stampSync } from '@/shared/cadence';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { collectAttentionView, saveAttentionQueue, writeAttentionPage } from '@/status/attention';
 import { AttentionGroupSchema, attentionData } from '@/status/attention-data';
@@ -20,21 +20,14 @@ export const tools: ToolDef[] = [
       sync: z
         .boolean()
         .optional()
-        .describe('Only the sync skill sets this: record the run as the last sync before rendering.'),
-      refresh: z
-        .boolean()
-        .optional()
-        .describe('Only sync brain sets this: record the run as the last brain refresh, never as a sync.')
+        .describe('Only the sync skill sets this: record the run as the last sync before rendering.')
     },
-    handler: async ({ sync, refresh }) => {
+    handler: async ({ sync }) => {
       if (sync) {
         stampSync();
         // A job answers a full sync with `on: [sync.completed]`; a heartbeat that isn't ticking takes none.
         const { raiseEvent } = await import('@/heartbeat/command');
         raiseEvent('sync.completed', 'sync');
-      }
-      if (refresh) {
-        stampRefresh();
       }
       return rebuildDashboards();
     }

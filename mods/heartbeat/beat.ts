@@ -72,6 +72,7 @@ export const homeLensTools = (plugin: string): string[] => [
 
 /**
  * The tools the brain refresh may run: the sync skill's brain-refresh steps, which write the home's brain and commit it.
+ * It reads what sessions and strangers said with nobody watching, so it has no shell and nothing that reaches a code folder.
  */
 export const brainRefreshTools = (plugin: string): string[] => [
   'Read',
@@ -79,16 +80,14 @@ export const brainRefreshTools = (plugin: string): string[] => [
   'Edit',
   'Glob',
   'Grep',
-  'Bash',
   ...agentTools(plugin, [
-    'github_fast_forward',
+    'brain_refresh_start',
     'compile_status',
     'compile_next',
     'compile_write',
     'knowledge_lint',
     'memory_prune',
     'links_rewrite',
-    'dashboard',
     'report_write',
     'capture',
     'task_query',
@@ -97,7 +96,8 @@ export const brainRefreshTools = (plugin: string): string[] => [
     'task_update',
     'task_thread',
     'task_close',
-    'task_create'
+    'task_create',
+    'brain_refresh_finish'
   ])
 ];
 

@@ -31,7 +31,7 @@ const phase = (id: string, parts: Partial<Omit<Phase, 'id'>>): Phase => ({
  * Sync's steps in order, keyed by the tools and scripts each one calls.
  */
 export const PHASES: readonly Phase[] = [
-  phase('snapshot', { scripts: ['snapshot-brain.ts'] }),
+  phase('snapshot', { tools: ['brain_refresh_start'], scripts: ['snapshot-brain.ts'] }),
   phase('code', { tools: ['github_fast_forward'] }),
   phase('compile', { tools: ['compile_status', 'compile_next', 'compile_write'] }),
   phase('lint', { tools: ['knowledge_lint'] }),
@@ -52,7 +52,7 @@ export const PHASES: readonly Phase[] = [
   }),
   phase('radar', { skills: ['attention'], reports: [{ category: 'radar' }] }),
   phase('dashboard', { tools: ['dashboard'], scripts: ['page.ts'] }),
-  phase('history', { scripts: ['commit-brain.ts'] }),
+  phase('history', { tools: ['brain_refresh_finish'], scripts: ['commit-brain.ts'] }),
   phase('next', {
     tools: ['AskUserQuestion', 'proposal_add'],
     scripts: ['review-defer.ts'],
@@ -63,7 +63,7 @@ export const PHASES: readonly Phase[] = [
 /**
  * The phases a brain refresh (`sync brain`) runs; the rest are a full sync's alone.
  */
-export const BRAIN_PHASES: readonly string[] = ['snapshot', 'code', 'compile', 'lint', 'prune', 'links', 'flywheel', 'dashboard', 'history'];
+export const BRAIN_PHASES: readonly string[] = ['snapshot', 'compile', 'lint', 'prune', 'links', 'flywheel', 'history'];
 
 /**
  * A call's bare tool name: the part after `__` for this plugin's MCP tools, the name itself otherwise.

@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { FOLDERS } from '../../../src/config';
 import { todayDate } from '../../../src/shared/date';
+import { mkdirSync, writeFileSync } from '../../../src/shared/home-files';
 import { isRecord } from '../../../src/shared/json-block';
 import { trailingMonths } from './books';
 import { argValue, loadEntities, refuse } from './calendar';

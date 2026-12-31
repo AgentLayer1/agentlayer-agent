@@ -42,7 +42,7 @@ export interface AgentDef {
   readonly omitClaudeMd?: boolean;
 }
 
-export const SHELL = { none: 'none', declared: 'declared', engine: 'engine' } as const;
+export const SHELL = { none: 'none', declared: 'declared' } as const;
 export type Shell = (typeof SHELL)[keyof typeof SHELL];
 
 /**

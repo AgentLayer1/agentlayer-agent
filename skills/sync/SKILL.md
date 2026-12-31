@@ -28,18 +28,16 @@ The briefing reads the post-sync state, so it's strictly better than running the
 
 ### Brain refresh (`brain`)
 
-The heartbeat runs this unattended, so nobody is there to answer: **never call `AskUserQuestion`**, and never offer, nudge or interview. What needs the operator (goals, self-review, cadences, briefings, the closing interview) stays in a full sync they run; the refresh only keeps the brain current, which also makes that sync quicker. Run these steps of the protocol, in order, and nothing else:
+The heartbeat runs this unattended, so nobody is there to answer: **never call `AskUserQuestion`**, and never offer, nudge or interview. What needs the operator (goals, self-review, cadences, briefings, the closing interview) stays in a full sync they run; the refresh only keeps the brain current, which also makes that sync quicker. It has no shell and never touches a code folder, on any host: two tools do what a sync does with scripts, and the code checkouts wait for a sync. Run these steps, in order, and nothing else:
 
-1. **Before step 0**: the opening snapshot, run with `--refresh`. When it returns `SYNC_RUNNING`, a sync or another refresh already runs: stop there and end with `🧠 Brain refresh skipped: a <holder.kind> has been running since <holder.startedAt as HH:MM>.` Never `--take-over`.
-2. **Step 0**: refresh the code checkouts.
-3. **Steps 1–4**: compile, lint, prune, links.
-4. **Step 5**: the flywheel pass, with sync's overrides. Its stalled tasks are listed, never asked about: the heartbeat's `tasks` responsibility, which runs after the refresh, turns them into proposals.
-5. **Step 11**: one `dashboard` call with `{ refresh: true }` (not `sync: true`), which refreshes the dashboards and the sidebar page and records the run as a brain refresh, so the full-sync nudge keeps nudging.
-6. **Step 12**: commit the brain history, releasing the lock.
+1. **Open**: `mcp__plugin_agentlayer_agent__brain_refresh_start`, which takes the lock and saves the home. When it returns `SYNC_RUNNING`, a sync or another refresh already runs: stop there and end with `🧠 Brain refresh skipped: a <holder.kind> has been running since <holder.startedAt as HH:MM>.`
+2. **Steps 1–4**: compile, lint, prune, links.
+3. **Step 5**: the flywheel pass, with sync's overrides and three more. The daily summaries to catch up on are the `summaries` the open returned, plus each day this run compiled. Find the roadmap's data block with Grep. Skip its archive sweep, which the close does. And advance a task only by what its record needs (a thread entry, a changed status or date, a close), never by writing code or a draft. Its stalled tasks are listed, never asked about: the heartbeat's `tasks` responsibility, which runs after the refresh, turns them into proposals.
+4. **Close**: `mcp__plugin_agentlayer_agent__brain_refresh_finish`, always, even after a step failed. It files closed tasks away, rebuilds the pages, records the run as a brain refresh (so the full-sync nudge keeps nudging), commits the brain's history and frees the lock.
 
-Each step's text is in the playbook the [Protocol](#protocol) table names: before step 0 and steps 0–4 in [preflight-and-compile](references/playbooks/preflight-and-compile.md), step 5 in [flywheel-and-attention](references/playbooks/flywheel-and-attention.md), step 11 in [briefing-and-dashboards](references/playbooks/briefing-and-dashboards.md), step 12 in [history-and-closing](references/playbooks/history-and-closing.md).
+Steps 1–4 are in [preflight-and-compile](references/playbooks/preflight-and-compile.md) and step 5 in [flywheel-and-attention](references/playbooks/flywheel-and-attention.md).
 
-Skip steps 6–10 and 13, and write no output block. End with one line, which the heartbeat records as the run's line on the dashboard's Heartbeats page, so nothing goes on a line after it: `🧠 Brain refreshed: compiled <n>, lint fixed <n>, flywheel closed <n>, stalled <n>.`, with the stalled tasks appended to that same line as `<id> (<n>d)`, comma-separated, when there are any. A step that fails is one clause on that line (`compile failed: <reason>`), never a stop.
+Skip every other step, and write no output block. End with one line, which the heartbeat records as the run's line on the dashboard's Heartbeats page, so nothing goes on a line after it: `🧠 Brain refreshed: compiled <n>, lint fixed <n>, flywheel closed <n>, stalled <n>.`, with the stalled tasks appended to that same line as `<id> (<n>d)`, comma-separated, when there are any. A step that fails is one clause on that line (`compile failed: <reason>`), never a stop, and so is any part the close returns as `failed`.
 
 ## Why this shape
 

@@ -2,7 +2,6 @@ import { carriesEmail, carriesPrivateName } from '../shared/private-names';
 import type { Run, RunKind } from '../types';
 import { SCOUT } from './agents';
 import { ENGINE_TOOLS, SHELL_RULE, agentTool, isInside, leavesMachine } from './beat';
-import { SHELL } from './contract';
 
 /**
  * What a run may do, whichever engine carries it out: pure, so the Claude guard and any other runner hold a run to the
@@ -18,7 +17,6 @@ const OWN_TOOLS_ONLY = 'A heartbeat agent runs its own tools only.';
 const NO_EMAIL = "The scout's searches and fetches never carry an email address.";
 const NO_PRIVATE_NAME = "The scout's searches and fetches never carry a name from the operator's private folders.";
 const HOME_ONLY = "The brain refresh writes inside the home only, never into a .git folder or the home's own state.";
-const NO_SHELL = 'A heartbeat agent without a shell runs no shell command.';
 
 export type Verdict = { decision: 'allow' | 'deny'; reason?: string };
 /** `engine` passes the call on: the rules here have nothing against it, and the engine's own check still decides. */
@@ -168,9 +166,9 @@ const judgeAgreement = async (run: Run, { tool, input, isReadOnly }: Call, { plu
 
 /**
  * The heartbeat's own runs (the brain refresh, the scouts): each agent its own tools; the scout's calls that leave the
- * machine never carry an email or a private name; writes land inside the home, and a shell keeps the engine's own check.
+ * machine never carry an email or a private name, and writes land inside the home. None has a shell.
  */
-const judgeBuiltIn = async (run: Run, { tool, input }: Call, { plugin, look }: Surroundings): Promise<Ruling> => {
+const judgeBuiltIn = async (run: Run, { tool, input }: Call, { plugin, look }: Surroundings): Promise<Verdict> => {
   const { policy } = run;
   if (![...policy.tools, ...ENGINE_TOOLS].includes(tool)) {
     return deny(OWN_TOOLS_ONLY);
@@ -186,9 +184,6 @@ const judgeBuiltIn = async (run: Run, { tool, input }: Call, { plugin, look }: S
   }
   if (tool === 'Edit' || tool === 'Write') {
     return (await mayWrite(look, pathOf(input), policy.writes, [DOT_GIT, DOT_STATE])) ? allow : deny(HOME_ONLY);
-  }
-  if (tool === 'Bash') {
-    return policy.shell === SHELL.engine ? 'engine' : deny(NO_SHELL);
   }
   return allow;
 };

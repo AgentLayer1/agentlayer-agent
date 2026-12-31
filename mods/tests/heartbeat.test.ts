@@ -266,9 +266,9 @@ describe('messages', () => {
     expect(host.spawned.map((item) => item.description)).toEqual([agentOf(scoutRun)]);
   });
 
-  test('the refresh writes the brain and has a shell, and never asks; a path climbing out of the home is outside it', () => {
+  test('the refresh writes the brain with no shell and no way into a code folder, and never asks; a path climbing out of the home is outside it', () => {
     const refresh = brainRefreshTools(PLUGIN);
-    expect(refresh).toContain('Bash');
+    expect(refresh.filter((name) => /Bash|github_|dashboard/.test(name))).toEqual([]);
     expect(refresh).toContain(tool('compile_write'));
     expect(refresh.filter((name) => /AskUserQuestion|proposal_add|note_add|Web/.test(name))).toEqual([]);
     expect(refresh, "it edits the home, so it isn't given strangers' event titles").not.toContain(tool('calendar'));
@@ -333,7 +333,7 @@ describe('messages', () => {
     expect(leavesMachine(PLUGIN, 'SubagentHandback'), "the engine's tools stay on the machine").toBe(false);
     expect(scoutAgent(PLUGIN).prompt, 'a tool the model can call by the name given').toContain(`\`${NOTE_ADD}\``);
     expect(homeLensAgent(PLUGIN).prompt).toContain(`\`${NOTE_ADD}\``);
-    expect(brainRefreshAgent(PLUGIN).prompt).toContain('never `cd`');
+    expect(brainRefreshAgent(PLUGIN).prompt, 'its two ends, by the names it can call').toContain(`\`${tool('brain_refresh_finish')}\``);
     const home = homeLensTools(PLUGIN);
     expect(home).toContain(NOTE_ADD);
     expect(home).toContain('Read');
@@ -1070,7 +1070,7 @@ describe('the runner', () => {
 describe('the guard', () => {
   test("an agreement's run is held to its agreement by its kind, whatever its policy's shell says", async ($, on) => {
     on('tool.check', () => ({ decision: 'ask' as const }));
-    await runner($, on, [runFor({ policy: agreementPolicy({ shell: 'engine' }) })]);
+    await runner($, on, [runFor({ policy: agreementPolicy({ shell: 'none' }) })]);
     expect(await check($, 'Bash', { command: 'git push origin main' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('never changes a repository') });
     expect(await check($, 'Bash', { command: 'bun test' })).toMatchObject({ decision: 'ask' });
   });
@@ -1278,7 +1278,7 @@ describe('the guard', () => {
     });
   });
 
-  test("a scout run's outbound calls carry no email or private name; the brain refresh writes inside the home and keeps the engine's shell check", async ($, on) => {
+  test("a scout run's outbound calls carry no email or private name; the brain refresh writes inside the home and has no shell", async ($, on) => {
     const scouting: Pick<Run, 'kind' | 'agent' | 'prompt'> = { kind: 'scout', agent: { type: `${PLUGIN}:scout`, register: scoutAgent(PLUGIN) }, prompt: 'Lens: signals.' };
     const scoutRun = runFor({ ...scouting, id: 'scout-1', job: 'scout', policy: builtInPolicy({ tools: scoutTools(PLUGIN), privateNames: ['globex'] }) });
     // A scout run whose policy lost its private names is still a scout: its outbound calls never carry an email.
@@ -1289,7 +1289,7 @@ describe('the guard', () => {
       kind: 'brain',
       agent: { type: `${PLUGIN}:brain-refresh`, register: brainRefreshAgent(PLUGIN) },
       prompt: 'Refresh the brain.',
-      policy: builtInPolicy({ tools: brainRefreshTools(PLUGIN), shell: 'engine', writes: [HOME] })
+      policy: builtInPolicy({ tools: brainRefreshTools(PLUGIN), writes: [HOME] })
     });
     on('tool.check', () => ({ decision: 'ask' as const }));
     // Beneath every plugin, the dialog a person answers: no decision of its own.
@@ -1307,9 +1307,13 @@ describe('the guard', () => {
     expect(await check($, 'Read', { file_path: `${HOME}/USER.md` }, scout)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('own tools') });
     expect(await check($, 'Write', { file_path: `${HOME}/knowledge/index.md` }, brain)).toMatchObject({ decision: 'allow' });
     expect(await check($, 'Write', { file_path: '/elsewhere/x.md' }, brain)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('inside the home') });
-    expect(await check($, 'Bash', { command: 'git -C /elsewhere push' }, brain), "the engine's own check decides").toMatchObject({ decision: 'ask' });
+    expect(await check($, 'Write', { file_path: `${HOME}/.git/hooks/post-commit` }, brain)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('.git') });
+    expect(await check($, 'Edit', { file_path: `${HOME}/.state/ledger/proposals.json` }, brain)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('own state') });
+    expect(await check($, 'Bash', { command: 'ls' }, brain)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('own tools') });
+    expect(await check($, tool('github_fast_forward'), {}, brain), 'no way into a code folder').toMatchObject({ decision: 'deny' });
+    expect(await check($, tool('brain_refresh_finish'), {}, brain)).toMatchObject({ decision: 'allow' });
     // Its dialogs are the operator's, as they always were.
-    expect((await $.classic.PermissionRequest({ agent_id: brain, tool_name: 'Bash', tool_input: { command: 'ls' } }))?.decision).toBeUndefined();
+    expect((await $.classic.PermissionRequest({ agent_id: brain, tool_name: 'Read', tool_input: { file_path: `${HOME}/USER.md` } }))?.decision).toBeUndefined();
   });
 });
 
