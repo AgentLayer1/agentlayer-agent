@@ -2,8 +2,9 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { rmSync, writeFileSync } from 'node:fs';
 import { FILES } from '@/config';
 import { readProposalLedger } from '@/proposals/ledger';
-import { decide } from '@/proposals/rules';
+import { decide, type ProposalInput } from '@/proposals/rules';
 import { validate, type Agreement, type Fields } from '@/responsibilities/schema';
+import { CHECKS } from './registry';
 import { runCheck } from './run';
 
 const CHECK_JOB: Fields = {
@@ -55,6 +56,26 @@ describe('a check job', () => {
     cadence({ sync: daysAgo(0) });
     expect(await runCheck(job, NOW)).toBe('quiet: the last full sync was 0 days ago');
     expect(waiting(), 'a sync since retires the card').toEqual([]);
+  });
+
+  test('a push to a pull request already waiting swaps its card quietly; a new one, or one dismissed since, is news', async () => {
+    const card = (number: number, commit: string): ProposalInput => ({
+      source: `review:acme/web#${number}@${commit}:`,
+      title: `Review #${number}`,
+      trigger: '', quote: '', detail: '', reach: '', estimate: '', due: '', prompt: 'Review it.', folder: ''
+    });
+    const look = (...post: ProposalInput[]): Promise<string> =>
+      runCheck(agreementOf(CHECK_JOB), NOW, { ...CHECKS, 'sync-due': async () => ({ note: 'looked', post, looked: true }) });
+    expect(await look(card(12, 'aaaaaaa'))).toBe('changed: Review #12; looked');
+    expect(await look(card(12, 'bbbbbbb'))).toBe('quiet: looked');
+    expect(waiting(), 'the card is for the new push').toEqual(['review:acme/web#12@bbbbbbb:']);
+    expect(await look(card(12, 'ccccccc'), card(1, 'ddddddd')), 'only the new one is named').toBe('changed: Review #1; looked');
+
+    const ledger = readProposalLedger();
+    const waitingId = ledger.proposals.find(({ source }) => source.includes('@ccccccc'))?.id ?? '';
+    const dismissed = decide(ledger, waitingId, 'dismiss', NOW);
+    writeFileSync(FILES.PROPOSALS, JSON.stringify(dismissed.outcome === 'decided' ? dismissed.ledger : null));
+    expect(await look(card(12, 'eeeeeee'), card(1, 'ddddddd'))).toBe('changed: Review #12; looked');
   });
 
   test('a card put off with Later still retires once its finding clears, so it never returns after the sync it asked for', async () => {

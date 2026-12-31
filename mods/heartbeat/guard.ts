@@ -22,7 +22,7 @@ const LOCK_LOST = "This tab no longer holds the heartbeat's runner lock, so the 
 const TIMED_OUT = 'This responsibility run is past its deadline, so it has timed out.';
 const WRITE_OUTSIDE = 'A responsibility writes only to its reports and scratch folders, never into a .git folder.';
 const COMMAND_REFUSED =
-  'A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus git that reads; it never changes a repository.';
+  'A responsibility runs only the shell commands its agreement names, one at a time (no ; && | or redirects), plus git that reads; it never changes a repository. Put a pattern in single quotes: \\, $ or ` inside double quotes is refused.';
 const STARTED_ONLY_BY_HEARTBEAT = 'Only the heartbeat starts a responsibility, on the task its code writes.';
 const NOT_OWN_NAME = 'A responsibility proposes under its own name.';
 const HOST_TOOL_WRITES = "A responsibility's host tools only read; its writes go through Write and Edit, inside its own folders.";

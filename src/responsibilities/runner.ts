@@ -100,7 +100,7 @@ export const briefOf = (
     `- Owns: ${agreement.owns}`,
     `- Done when: ${agreement.doneWhen}`,
     `- Tools: ${list(agreement.tools)}`,
-    `- Shell commands, by prefix: ${list(agreement.commands)}`,
+    `- Shell commands, by prefix: ${list(agreement.commands)}. Put a pattern in single quotes: \\, $ or \` inside double quotes is refused.`,
     `- Write only under reports/responsibilities/, ${agreement.writes.length ? `${agreement.writes.join(', ')}, ` : ''}and in your scratch folder ${scratchOf(agreement.name)}, which stands in for any \`mktemp -d\` a playbook asks for. Every checkout is the operator's: read it, never write it.`,
     ...(agreement.maxItemsPerRun ? [`- At most ${agreement.maxItemsPerRun} items this run; leave the rest for the next one.`] : []),
     ...(settings.length ? ['', '## Settings', ...settings] : []),

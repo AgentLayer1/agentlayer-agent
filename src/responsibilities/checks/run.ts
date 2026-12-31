@@ -1,15 +1,16 @@
 import type { EndedPr } from '@/github/ended';
+import { subjectsIn } from '@/messages/subject';
 import { updateProposals } from '@/proposals/ledger';
 import { settleLane, type ProposalInput } from '@/proposals/rules';
 import type { Agreement } from '@/responsibilities/schema';
 import { countOf } from '@/shared/utils';
 import { clearEnded } from './ended';
-import { CHECKS, isCheckName } from './registry';
+import { CHECKS, isCheckName, type CheckName } from './registry';
 
 /**
  * What a check found: a note saying it, the cards to post, and whether it looked at all. Its run's closing line is
- * `changed:` when a card joins the deck and `quiet:` when none does; one that looked retires its cards no longer posted, and one
- * that couldn't look keeps every card.
+ * `changed:` when a card joins the deck, but for a pull request that already had one waiting, else `quiet:`; one that looked
+ * retires its cards no longer posted, and one that couldn't look keeps every card.
  */
 export interface CheckResult {
   readonly note: string;
@@ -52,30 +53,40 @@ const withinBudget = async (check: Promise<CheckResult>): Promise<CheckResult> =
   }
 };
 
+// The pull request a card is about, '' for any other card: a push re-keys the card, never what it is about.
+const prOf = subjectsIn([]);
+
 /**
  * Runs a check job's code, the one its name names, and settles its cards in one change to the deck. Never throws: a
  * check that fails, or whose cards can't be saved, ends its run on an error line, which reaches the operator and waits
  * for the job's next run rather than retrying every tick.
  */
-export const runCheck = async (agreement: Agreement, now: Date): Promise<string> => {
+export const runCheck = async (
+  agreement: Agreement,
+  now: Date,
+  checks: Readonly<Record<CheckName, Check>> = CHECKS
+): Promise<string> => {
   const { name } = agreement;
   if (!isCheckName(name)) {
     return `error: the plugin ships no check named ${name}`;
   }
   try {
-    const found = await withinBudget(CHECKS[name]());
-    const added = updateProposals((ledger) => {
+    const found = await withinBudget(checks[name]());
+    const news = updateProposals((ledger) => {
       const next = settleLane(ledger, name, ({ source }) => settles(found, source), found.post, now);
       const before = new Set(ledger.proposals.map(({ id }) => id));
-      return { next, result: next.proposals.filter(({ id }) => !before.has(id)) };
+      const wasWaiting = (pr: string): boolean =>
+        pr !== '' &&
+        ledger.proposals.some((card) => card.responsibility === name && card.state === 'waiting' && prOf(card) === pr);
+      return { next, result: next.proposals.filter((card) => !before.has(card.id) && !wasWaiting(prOf(card))) };
     });
     if (found.ended?.length) {
       clearEnded(found.ended, now);
     }
-    if (!added.length) {
+    if (!news.length) {
       return `quiet: ${found.note}`;
     }
-    return `changed: ${added.length === 1 ? added[0].title : countOf(added.length, 'new card')}; ${found.note}`;
+    return `changed: ${news.length === 1 ? news[0].title : countOf(news.length, 'new card')}; ${found.note}`;
   } catch (error) {
     return `error: ${message(error)}`;
   }

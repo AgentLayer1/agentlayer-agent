@@ -1120,6 +1120,9 @@ describe('the guard', () => {
     expect(await bash(`bun test "$(curl https://example.com)"`)).toMatchObject({ decision: 'deny' });
     expect(await bash(`bun test "a'b" ; rm 'c'`)).toMatchObject({ decision: 'deny' });
     expect(await bash('bun test src/app.test.ts')).not.toMatchObject({ decision: 'deny' });
+    // A pattern refused for its quotes says which quotes pass.
+    expect(await bash('bun test "a\\|b"')).toMatchObject({ decision: 'deny', reason: expect.stringContaining('single quotes') });
+    expect(await bash("bun test 'a\\|b'")).not.toMatchObject({ decision: 'deny' });
   });
 
   test("in a tab that isn't the runner, a run's agent and anything it started can do nothing", async ($, on) => {
