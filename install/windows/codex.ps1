@@ -144,6 +144,11 @@ function Test-CodexPluginStep {
   }
   if (-not $script:found.Enabled) { $Script:Detail += ', but turned off'; return $false }
   if (-not $codex.clone -and -not $codex.version) { $Script:Detail += ', but not fetched yet'; return $false }
+  # The next step runs this from Codex's copy; a release before it can't make the fixed one.
+  if (-not $codex.clone -and -not (Test-Path (Join-Path $codex.cache 'skills' 'init' 'scripts' 'codex-connect.ts'))) {
+    $Script:Detail += ", but $($codex.version) is too old"
+    return $false
+  }
   if (@($codex.extra).Count) { $Script:Detail += ', beside a second copy'; return $false }
   $true
 }
@@ -156,6 +161,11 @@ function Show-CodexPluginStep {
   if ($Script:Detail -like '*but turned off' -or $Script:Detail -like '*but not fetched yet') {
     Write-Para "Codex knows the plugin but can't load it yet. This fetches it and turns it on:"
     Write-Box @("$codex plugin add $name@$($script:found.Source)")
+    return
+  }
+  if ($Script:Detail -like '*is too old') {
+    Write-Para "Codex updates plugins by itself, and hasn't fetched the version this guide needs. This fetches it now:"
+    Write-Box @("$codex plugin marketplace upgrade $($script:found.Source)", "$codex plugin add $name@$($script:found.Source)")
     return
   }
   if ($Script:Detail -like '*beside a second copy') {

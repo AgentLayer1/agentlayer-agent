@@ -190,6 +190,11 @@ check_codex_plugin() {
     AL_DETAIL="$AL_DETAIL, but not fetched yet"
     return 1
   fi
+  # The next step runs this from Codex's copy; a release before it can't make the fixed one.
+  if [[ -z $AL_CODEX_CLONE && ! -f $AL_CODEX_CACHE/skills/init/scripts/codex-connect.ts ]]; then
+    AL_DETAIL="$AL_DETAIL, but $AL_CODEX_VERSION is too old"
+    return 1
+  fi
   if [[ -n $AL_CODEX_EXTRA ]]; then
     AL_DETAIL="$AL_DETAIL, beside a second copy"
     return 1
@@ -209,6 +214,11 @@ show_codex_plugin() {
   if [[ $AL_DETAIL == *"but turned off" || $AL_DETAIL == *"but not fetched yet" ]]; then
     al_para "Codex knows the plugin but can't load it yet. This fetches it and turns it on:"
     al_box "$codex plugin add $AL_PLUGIN@$AL_CODEX_MARKET"
+    return
+  fi
+  if [[ $AL_DETAIL == *"is too old" ]]; then
+    al_para "Codex updates plugins by itself, and hasn't fetched the version this guide needs. This fetches it now:"
+    al_box "$codex plugin marketplace upgrade $AL_CODEX_MARKET" "$codex plugin add $AL_PLUGIN@$AL_CODEX_MARKET"
     return
   fi
   if [[ -n $AL_CODEX_MARKET ]]; then

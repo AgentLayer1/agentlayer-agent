@@ -54,11 +54,11 @@ test('what the files already hold stays, and an edited bridge or rule is never r
     join(home, '.claude', 'settings.local.json'),
     '{"env":{"MINE":"1"},"permissions":{"additionalDirectories":["/kept"]},"sandbox":{"enabled":true}}'
   );
-  put(join(home, '.claude', 'CLAUDE.md'), 'mine');
+  put(join(home, '.claude', 'CLAUDE.md'), '@../AGENTS.md\nmine');
   const repo = folder('code', 'acme', 'app');
   const root = join(user, 'code', 'acme');
   expect(save({ codePath: repo, writableFolder: root }).written).not.toContain('.claude/CLAUDE.md');
-  expect(read('CLAUDE.md')).toBe('mine');
+  expect(read('CLAUDE.md')).toBe('@../AGENTS.md\nmine');
   expect(json('settings.json')).toMatchObject({ model: 'fable', permissions: { deny: ['Read(./x)'] } });
   expect(json('settings.local.json')).toMatchObject({
     env: { MINE: '1', AGENT_CODE_PATH: repo },
@@ -99,6 +99,26 @@ test('the repositories beside the one named are listed, never their worktrees', 
   save({ codePath: repo, writableFolder: dirname(repo) });
   const names = (json('settings.local.json').env as Record<string, string>).AGENT_GIT_REPOS;
   expect(names).toBe([repo, join(user, 'code', 'acme', 'site')].join(','));
+});
+
+test('a repository the operator listed from elsewhere stays listed', () => {
+  const app = folder('dev', 'app');
+  const other = folder('client', 'site');
+  [app, other].forEach((path) => mkdirSync(join(path, '.git')));
+  put(join(home, '.claude', 'settings.local.json'), JSON.stringify({ env: { AGENT_CODE_PATH: app, AGENT_GIT_REPOS: `${app},${other}` } }));
+  const lib = folder('dev', 'lib');
+  mkdirSync(join(lib, '.git'));
+  save({ codePath: app, writableFolder: dirname(app) });
+  expect(json('settings.local.json')).toMatchObject({ env: { AGENT_GIT_REPOS: [app, lib, other].join(',') } });
+});
+
+test('a project’s own CLAUDE.md gets the bridge below its text, once', () => {
+  put(join(home, '.claude', 'CLAUDE.md'), 'Use tabs.\n');
+  save();
+  const joined = read('CLAUDE.md');
+  expect(joined).toStartWith('Use tabs.\n\n@../AGENTS.md\n');
+  expect(save().written).not.toContain('.claude/CLAUDE.md');
+  expect(read('CLAUDE.md')).toBe(joined);
 });
 
 test('the repository alone unless they said more', () => {

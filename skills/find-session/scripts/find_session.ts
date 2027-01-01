@@ -330,10 +330,9 @@ const allMatches = [...matches, ...otherHosts.flatMap(otherMatch)].sort(
     second.total_hits - first.total_hits || (second.last_timestamp ?? '').localeCompare(first.last_timestamp ?? '')
 );
 
-const knowledge = process.env.AGENT_KNOWLEDGE?.trim() || (agentHome ? join(agentHome, 'knowledge') : null);
 const since = cutoffMs === null ? null : todayDate(new Date(cutoffMs));
 // Found by id on any host, in any folder and at any age, since a note can outlive the search's scope and window.
-const brainMatches = knowledge ? searchBrain(join(knowledge, 'raw', 'sessions'), loweredTerms, since) : [];
+const brainMatches = agentHome ? searchBrain(join(agentHome, 'knowledge', 'raw', 'sessions'), loweredTerms, since) : [];
 const brain = brainMatches.slice(0, MAX_RESULTS).map((match) => {
   const found = locateSession(match.session_id);
   return {

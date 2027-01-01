@@ -1,7 +1,7 @@
 import { FILES } from '@/config';
 import { isTriggerEvent } from '@/heartbeat/inbox';
 import { KINDS } from '@/responsibilities/kinds';
-import { EMPTY_STATE, RUN_STATE, SHELL, type Pending, type Policy, type ResponsibilityState, type Run } from '@/responsibilities/rules';
+import { EMPTY_STATE, RUN_STATE, type Pending, type Policy, type ResponsibilityState, type Run } from '@/responsibilities/rules';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { isRecord } from '@/shared/json-block';
 import { log } from '@/shared/log';
@@ -65,7 +65,6 @@ const isBoolean = (value: unknown): value is boolean => typeof value === 'boolea
 const isPolicy = (value: unknown): value is Policy =>
   isRecord(value) &&
   [value.tools, value.commands, value.writes].every(isStrings) &&
-  Object.values(SHELL).some((shell) => shell === value.shell) &&
   isBoolean(value.answersDialogs) &&
   (value.privateNames === undefined || isStrings(value.privateNames)) &&
   (value.proposesAs === undefined || isString(value.proposesAs));

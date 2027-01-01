@@ -1,5 +1,4 @@
-// Pure, so the contract test can hold it to what the scanner (src/workstations/sidebar/recent.ts) finds in a home's default layout,
-// which it copies. Folders kept outside the home (AGENT_PROJECTS and the like) wait for the next refresh.
+// Pure, so the contract test can hold it to what the scanner (src/workstations/sidebar/recent.ts) finds in a home, which it copies.
 
 const EXTENSIONS = ['.md', '.html', '.pdf', '.csv', '.txt', '.png', '.jpg'];
 const ROOT_FILES = ['USER.md', 'SOUL.md', 'IDENTITY.md', 'AGENTS.md', 'roadmap.html'];

@@ -6,7 +6,7 @@ import { CLI_COMMAND, RUNTIME_DIR, pluginName } from '@/shared/naming';
 
 // Stage the environment for the whole CLI run: hydrate every .claude/settings*.json
 // `env` block on the ancestor path (nearest wins) so per-project paths
-// (AGENT_HOME, AGENT_KNOWLEDGE, ...) apply without shell-rc duplication, then
+// (AGENT_TIMEZONE, AGENT_GIT_REPOS, ...) apply without shell-rc duplication, then
 // anchor AGENT_HOME through the shared resolver. Order matches Claude Code:
 // settings.local.json (machine-specific) overrides settings.json (committed);
 // existing shell env always wins. Every server import below is dynamic, which
@@ -271,8 +271,6 @@ Database commands:
 
 Environment:
   AGENT_HOME=<path>                 Override agent home (default: cwd)
-  AGENT_PROJECTS=<path>             Override projects/ location (default: <HOME>/projects)
-  AGENT_KNOWLEDGE=<path>            Override knowledge/ location (default: <HOME>/knowledge)
   AGENT_TIMEZONE=<tz>               Override timezone (default: system tz)
 
 Examples:
@@ -372,9 +370,7 @@ async function run(): Promise<void> {
           engines: HOSTS.flatMap((host) => (host.engine && host.usedBy(FOLDERS.HOME) ? [host.name] : [])),
           timezone: TIMEZONE,
           home: FOLDERS.HOME,
-          data: FOLDERS.DATA,
-          knowledge: FOLDERS.KNOWLEDGE,
-          projects: FOLDERS.PROJECTS
+          data: FOLDERS.DATA
         },
         null,
         2

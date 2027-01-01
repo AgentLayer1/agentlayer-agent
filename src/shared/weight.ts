@@ -66,19 +66,26 @@ const textOrNone = (path: string): string => {
   }
 };
 
-/** The home's `.claude/rules/`, subfolders included, each with the globs it is scoped to, if any. */
+/**
+ * The home's `.claude/rules/`, subfolders included, each with the globs it is scoped to, if any. One that can't be listed
+ * comes back as itself, for whoever delivers it to say so, as for a rule that can't be read.
+ */
 export const homeRules = (): { readonly path: string; readonly scope?: readonly string[] }[] => {
   const dir = join(FOLDERS.HOME, '.claude', 'rules');
   if (!existsSync(dir)) {
     return [];
   }
-  return readdirSync(dir, { recursive: true, encoding: 'utf-8' })
-    .filter((name) => name.endsWith('.md'))
-    .toSorted()
-    .map((name) => ({ path: join(dir, name), scope: scopeOf(textOrNone(join(dir, name))) }));
+  try {
+    return readdirSync(dir, { recursive: true, encoding: 'utf-8' })
+      .filter((name) => name.endsWith('.md'))
+      .toSorted()
+      .map((name) => ({ path: join(dir, name), scope: scopeOf(textOrNone(join(dir, name))) }));
+  } catch {
+    return [{ path: dir }];
+  }
 };
 
-export const unscopedRules = (): string[] =>
+const unscopedRules = (): string[] =>
   homeRules()
     .filter(({ scope }) => scope === undefined)
     .map(({ path }) => path);

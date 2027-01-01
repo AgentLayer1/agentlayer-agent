@@ -50,27 +50,16 @@ const claudeDirWith = (settings: object = {}): string => {
   writeFileSync(join(dir, 'settings.json'), JSON.stringify(settings));
   return dir;
 };
-const baseline = (home: string, extra: string[] = [], claudeDir = claudeDirWith(), reports?: string) => {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== 'AGENT_REPORTS'));
-  return spawnSync(process.execPath, [SCRIPT, '--home', home, ...extra], {
+const baseline = (home: string, extra: string[] = [], claudeDir = claudeDirWith()) =>
+  spawnSync(process.execPath, [SCRIPT, '--home', home, ...extra], {
     encoding: 'utf-8',
-    env: { ...env, CLAUDE_CONFIG_DIR: claudeDir, ...(reports ? { AGENT_REPORTS: reports } : {}) }
+    env: { ...process.env, CLAUDE_CONFIG_DIR: claudeDir }
   });
-};
 /** The script's report, with what the home lacked before it ran. */
-const run = (home: string, extra: string[] = [], claudeDir?: string, reports?: string) => {
-  const saved = process.env.AGENT_REPORTS;
-  delete process.env.AGENT_REPORTS;
-  if (reports) {
-    process.env.AGENT_REPORTS = reports;
-  }
-  const gap: Record<string, any> = baselineGap(home, homeFiles(home));
+const run = (home: string, extra: string[] = [], claudeDir?: string) => {
+  const gap: Record<string, any> = baselineGap(homeFiles(home));
   const gitignore = reconcileHomeGitignore(home, TEMPLATE_PATH, false);
-  delete process.env.AGENT_REPORTS;
-  if (saved !== undefined) {
-    process.env.AGENT_REPORTS = saved;
-  }
-  const proc = baseline(home, extra, claudeDir, reports);
+  const proc = baseline(home, extra, claudeDir);
   expect(proc.stderr).toBe('');
   return { ...gap, gitignore, ...JSON.parse(proc.stdout) };
 };
@@ -274,16 +263,14 @@ describe('home-baseline settings', () => {
     expect(Object.keys(off).sort()).toEqual(['credentials', 'filesystem', 'network']);
   });
 
-  test('plansDirectory follows the reports root inside the home, and is never set to a folder outside it', () => {
-    expect(fresh.fill.plansDirectory).toBe('./reports/plans');
-    const inside = scratchHome();
-    expect(run(inside, [], undefined, join(inside, 'out', 'reports')).fill.plansDirectory).toBe('./out/reports/plans');
-    const outside = run(scratchHome(), [], undefined, join(tmpdir(), 'elsewhere', 'reports'));
-    expect(outside.fill.plansDirectory).toBeUndefined();
-  });
-
   test("a value either home file sets is the operator's, whatever it is", () => {
-    expect(fresh.fill).toMatchObject({ model: 'opus', effortLevel: 'high', verbose: true, enableArtifact: false });
+    expect(fresh.fill).toMatchObject({
+      model: 'opus',
+      effortLevel: 'high',
+      verbose: true,
+      enableArtifact: false,
+      plansDirectory: './reports/plans'
+    });
     const { fill } = settingsOf({
       settings: { model: 'fable', idleCompaction: true, cleanupPeriodDays: 30, env: { DISABLE_TELEMETRY: '0' } },
       local: {
@@ -544,15 +531,6 @@ describe('home-baseline --write', () => {
     const kept = scratchHome({ local: { statusLine: own } });
     write(kept);
     expect(read(kept, 'settings.local.json')).toEqual({ statusLine: own });
-  });
-
-  test("reads the reports folder from the home's settings, where init has just written it", () => {
-    const home = scratchHome();
-    mkdirSync(join(home, '.claude'));
-    const env = { AGENT_REPORTS: join(home, 'out') };
-    writeFileSync(join(home, '.claude', 'settings.local.json'), JSON.stringify({ env }));
-    write(home);
-    expect(read(home).plansDirectory).toBe('./out/plans');
   });
 
   test('settings that do not parse stop the run with nothing written', () => {

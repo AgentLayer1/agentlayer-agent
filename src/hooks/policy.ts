@@ -247,6 +247,15 @@ const normalized = (commands: ShellCommand[]): string[] =>
     return [(sub === undefined ? words : ['git', sub, ...args]).join(' ')];
   });
 
+/** Each command as it was typed, for a rule that names a wrapper, such as `sudo *`. */
+const asTyped = (commands: ShellCommand[]): string[] =>
+  commands.flatMap((command) => {
+    const words = plainTexts(command);
+    const [first = '', ...rest] = words;
+    const inner = innerScript(commandText(words));
+    return [[commandName(first), ...rest].join(' '), ...(inner ? asTyped(scanShell(inner.script, inner.dialect)) : [])];
+  });
+
 /** `Bash(x:*)` is a prefix; any other body is a glob whose `*` spans spaces. PowerShell ignores case. */
 const matchesCommand = (body: string, command: string, ignoreCase: boolean): boolean => {
   const [rule, text] = ignoreCase ? [body.toLowerCase(), command.toLowerCase()] : [body, command];
@@ -278,7 +287,7 @@ const shellDecision = (command: string, bypass: boolean, context: PolicyContext,
   const commands = scanShell(command, scope.dialect);
   const texts = normalized(commands);
   // A rule written across a pipe (`curl *|sh*`) reads the whole line; the rest read each command.
-  const matched = [command.trim(), ...texts];
+  const matched = [command.trim(), ...texts, ...asTyped(commands)];
   const powershell = scope.dialect === 'powershell';
   const shellRules = (list: 'ask' | 'deny'): string[] => {
     const rules = rulesOf(context.settings, list);

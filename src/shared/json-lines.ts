@@ -22,7 +22,7 @@ export interface Peer {
   /** The helper's result; rejects on its error, on no answer in time, and when it has gone. */
   readonly ask: (method: string, params?: object, timeoutMs?: number) => Promise<unknown>;
   readonly tell: (method: string, params?: object) => void;
-  readonly exited: Promise<void>;
+  readonly exited: Promise<string>;
   /** Ends its input, then the process itself if it stays. */
   readonly close: () => Promise<void>;
 }
@@ -67,12 +67,12 @@ export const openPeer = ({ command, cwd, env, answer, hear }: PeerOptions): Peer
   let asked = 0;
   let hasExited = false;
 
-  const gone = new Promise<void>((resolve) => {
+  const gone = new Promise<string>((resolve) => {
     const end = (why: string): void => {
       hasExited = true;
       waiting.forEach(({ fail }) => fail(new Error(why)));
       waiting.clear();
-      resolve();
+      resolve(why);
     };
     child.once('error', (error) => end(`${program} couldn't start: ${error.message}`));
     child.once('exit', () => {

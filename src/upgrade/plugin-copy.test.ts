@@ -187,7 +187,11 @@ test('the newest version Codex fetched becomes the copy, and never under the ses
   const fetch = (from = own) => copyFetched(from, { codexDir: codexDir(), userHome: root, install });
   registered(['acme', 'git']);
   expect(await fetch(), 'nothing fetched').toBeNull();
+  put(join(own, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'agentlayer', version: '1.10.0' }));
   cached('1.9.0');
+  const behind = await fetch();
+  expect(behind, 'Codex hasn’t fetched what is upgrading').toMatchObject({ ok: false, changed: false });
+  expect(behind?.message).toContain('codex plugin add agentlayer@acme');
   cached('1.10.0');
   expect(await fetch()).toMatchObject({ ok: true, changed: true, version: '1.10.0' });
   cached('1.11.0');

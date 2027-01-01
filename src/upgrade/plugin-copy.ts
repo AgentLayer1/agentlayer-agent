@@ -286,7 +286,8 @@ export const refreshPluginCopy = async (request: CopyRequest): Promise<CopyResul
 
 /**
  * Brings the copy to the newest version Codex has fetched, making the first one where there is none. Null when Codex
- * has fetched none, and from the copy itself: only the upgrade replaces the code its own session runs.
+ * has fetched none, and from the copy itself: only the upgrade replaces the code its own session runs. Codex may not have
+ * fetched the version that is upgrading yet, and a copy of an older one would leave the home's Codex side behind it.
  */
 export const copyFetched = async (
   own: string,
@@ -294,7 +295,17 @@ export const copyFetched = async (
 ): Promise<CopyResult | null> => {
   const from = sourceIn(codexDir);
   const newest = from.kind === 'marketplace' ? newestCached(codexDir, from.name) : undefined;
-  return newest && existingTarget(own) !== existingTarget(pluginCopyOf(userHome))
-    ? refreshPluginCopy({ source: newest.dir, codexDir, userHome, ...rest })
-    : null;
+  const dir = pluginCopyOf(userHome);
+  if (from.kind !== 'marketplace' || !newest || existingTarget(own) === existingTarget(dir)) {
+    return null;
+  }
+  return compareSemver(newest.version, versionOf(own)) < 0
+    ? {
+        ok: false,
+        changed: false,
+        dir,
+        version: versionOf(dir),
+        message: `Codex has fetched only ${newest.version}, and this is ${versionOf(own)}. Run \`codex plugin marketplace upgrade ${from.name} && codex plugin add ${pluginName()}@${from.name}\` in a terminal, then the upgrade again.`
+      }
+    : refreshPluginCopy({ source: newest.dir, codexDir, userHome, ...rest });
 };

@@ -71,7 +71,7 @@ if (write && unrecorded) {
 }
 
 const files = homeFiles(home);
-const gap = baselineGap(home, files);
+const gap = baselineGap(files);
 // Before the `.gitignore`: they are the write most likely to fail, and a failed run leaves that as it was.
 const applied = write ? applyBaseline(home, files, gap) : { written: [] };
 const gitignore = reconcileHomeGitignore(home, join(PLUGIN_SOURCE_ROOT, 'templates', '.gitignore'), write);

@@ -102,13 +102,7 @@ describe('mods', () => {
         mkdirSync(dirname(join(home, path)), { recursive: true });
         writeFileSync(join(home, path), '');
       });
-      const folders = {
-        home,
-        projects: join(home, 'projects'),
-        reports: join(home, 'reports'),
-        knowledge: join(home, 'knowledge')
-      };
-      const found = readRecentFiles(folders)
+      const found = readRecentFiles(home)
         .map((item) => item.path)
         .toSorted();
       expect(found.length).toBeGreaterThan(8);

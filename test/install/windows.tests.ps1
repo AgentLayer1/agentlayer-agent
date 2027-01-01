@@ -496,9 +496,14 @@ $onlyCodex.Remove('claude')
 $onlyCodex.codex = '0.180.0'
 
 # What Codex's own config says, as the guide reads it: $Version installed from a marketplace, or from $Clone; or nothing.
-function Get-CodexParams($Machine, [string]$Version = '', [string]$Clone = '', [string]$Market = 'agentlayer') {
+function Get-CodexParams($Machine, [string]$Version = '', [string]$Clone = '', [string]$Market = 'agentlayer', [switch]$TooOld) {
   $copy = Join-Path $Machine.Base 'state' 'plugin'
   $cache = Join-Path $Machine.Base 'codex-cache' $Version
+  if ($Version -and -not $TooOld) {
+    $scripts = Join-Path $cache 'skills' 'init' 'scripts'
+    New-Item -ItemType Directory -Force -Path $scripts | Out-Null
+    '' | Set-Content (Join-Path $scripts 'codex-connect.ts')
+  }
   $found = if ($Version) {
     "[pscustomobject]@{ markets = @(); market = '$Market'; enabled = `$true; source = 'https://github.com/AgentLayer1/agentlayer-agent-marketplace.git'; version = '$Version'; clone = '$Clone'; cache = '$cache'; extra = @() }"
   } else { '$null' }
@@ -517,6 +522,15 @@ function Connect-ToCodex([string]$Folder, [string]$Root) {
   '{}' | Set-Content (Join-Path $Folder '.claude' 'settings.json')
   @{ command = "bun `"$(Join-Path $Root 'src' 'cli.ts')`" guard" } | ConvertTo-Json | Set-Content (Join-Path $Folder '.codex' 'hooks.json')
   "[mcp_servers.agentlayer]`nargs = ['$(Join-Path $Root 'src' 'server.ts')']" | Set-Content (Join-Path $Folder '.codex' 'config.toml')
+}
+
+Test-Case 'a version of the plugin too old to connect an agent is brought up to date first' {
+  $machine = New-Machine
+  $null = New-AdaFolder $machine
+  $run = Invoke-Scenario $machine $onlyCodex "`$Name = 'Ada'; `$Marketplace = `$true; `$List = `$true; $(Get-CodexParams $machine '1.8.1' -TooOld)"
+  Assert-Contains $run.Out 'but 1.8.1 is too old'
+  Assert-Contains $run.Out 'codex plugin marketplace upgrade agentlayer'
+  Assert-NotContains $run.Out 'codex-connect.ts'
 }
 
 Test-Case 'with only Codex installed, the guide asks for no Claude Code and adds the plugin to Codex' {

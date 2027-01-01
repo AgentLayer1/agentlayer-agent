@@ -1,4 +1,4 @@
-import { extname, join, relative, sep } from 'node:path';
+import { extname, join, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { readRecentFiles, stemOf, type RecentFile } from './recent';
 import type {
@@ -12,7 +12,6 @@ import type {
   ResponsibilityItem,
   TaskItem
 } from './data';
-import { FOLDERS } from '@/config';
 import { chosenHost } from '@/hosts/chosen';
 import { readRunner, readView, type HeartbeatView } from '@/heartbeat/view';
 import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
@@ -184,8 +183,7 @@ export const sidebarEntry = (
       roadmap: pageUrl(home, project.roadmap),
       dashboard: pageUrl(home, project.dashboard),
       pins: project.pins.map((pin) => pinItem(home, pin)),
-      // The projects folder can live outside the home, so it is placed as the work model places a project's pages.
-      folder: fileUrl(join(home, relative(FOLDERS.HOME, FOLDERS.PROJECTS), project.slug))
+      folder: fileUrl(join(home, 'projects', project.slug))
     };
   };
   const host = chosenHost(home);

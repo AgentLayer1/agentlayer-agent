@@ -16,8 +16,6 @@ The home's settings make the plugin auto-load on later launches, protect the hom
 
 **Two files, split by owner.** `settings.json` travels with the home (history commits it, a synced folder copies it, a seed carries its grants), so it holds the agent's policy and defaults: entries correct unchanged for a teammate on the same OS with another username and plugin install. `settings.local.json` is this machine's: the status line command (it names this checkout), the plugin's enable entry (it names the marketplace this machine installed from), grants for folders outside the home, and personal overrides. Claude Code reads the two as one (lists combine, a local value wins), so nothing is lost by the split, and whatever the operator adds to either file keeps working.
 
-**`plansDirectory` puts plan-mode artefacts beside the agent's own plans.** Claude Code writes them to this folder (`./.claude/plans` by default), and `self-review` writes code-change plans under `<REPORTS_ROOT>/plans/`, so the script points both at one place: `./reports/plans`, or the `plans` folder of a reports root elsewhere inside the home. It sets nothing for a root outside the home, where Claude Code ignores the key. (`self-review`'s age-sweep filters to its own plans by frontmatter `skill: self-review`, so raw plan-mode dumps sharing the folder are ignored.)
-
 **The home carries its whole baseline itself.** Everything below is written into the home's own files, whatever `~/.claude/settings.json` says: that file is never read to decide it, and a key it already sets is written here too. A home is then as protected on a machine whose user settings are empty, later change, or belong to someone else, and a seed or a synced copy arrives complete. Claude Code still reads the user settings under the home's, so what the operator set there keeps adding to the home (lists combine), and nothing depends on it.
 
 **An existing home value is the operator's and is kept,** in either home file. A deny they want off moves to `ask` or `allow`, a grant to `ask` or `deny`, and an ask to `deny` alone: it is the one gate auto mode can't approve past, so it outlives a move to `allow`. A value changes in place (`"sandbox": { "enabled": false }`, a smaller `autoCompactWindow`): a deleted one comes back, since every upgrade makes the same call. The script (`skills/init/scripts/claude-baseline.ts`) reads every block below from this file, so this is where the baseline changes. Two values are the plugin's to replace: a Haiku-tier model an earlier release wrote (`RETIRED_HAIKU` in `claude-baseline.ts`), and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, which is deleted.
@@ -33,6 +31,7 @@ Baseline values, each set when neither home file sets it:
   "cleanupPeriodDays": 99999,
   "idleCompaction": false,
   "enableArtifact": false,
+  "plansDirectory": "./reports/plans",
   "modelSettings": {
     "claude-opus-5-6": { "autoCompactWindow": 1000000 },
     "claude-fable-5-2": { "autoCompactWindow": 1000000 }
@@ -53,6 +52,7 @@ Baseline values, each set when neither home file sets it:
 - **`cleanupPeriodDays`** keeps session transcripts, which find-session and capture read, instead of deleting them after 30 days.
 - **`idleCompaction`** off: a session you step away from comes back with its full transcript instead of a summary. Auto-compact when the context fills still runs.
 - **`enableArtifact`** off: the Artifact tool publishes pages and plans to claude.ai and has the model write them without `<html>`, `<head>` and `<body>`, so the copy left in the home doesn't open cleanly from disk. A home keeps its work as files. Project settings can only turn Artifacts off, so an operator who wants them back sets it to `true` rather than deleting the key.
+- **`plansDirectory`** puts plan-mode plans (`./.claude/plans` by default) beside the code-change plans `self-review` writes. Its age-sweep takes only its own, by frontmatter `skill: self-review`, so raw plan-mode dumps sharing the folder are left alone.
 - **`modelSettings`** lets the current Opus and Fable use their whole 1M window; on their own they compact near 400K. The home's value outranks the one `/autocompact` saves, which goes to the user settings, so an operator who wants another size in this home changes it here. A top-level `autoCompactWindow` in the home answers for every model, and none of these is added. Entries are per model version: a release that moves to a newer Opus or Fable adds its id here, and the older ones stay, harmless.
 - **`CLAUDE_CODE_NO_FLICKER`** draws full screen, so long sessions don't flicker.
 - **`ANTHROPIC_DEFAULT_HAIKU_MODEL`** points the Haiku tier, which Claude Code's small background calls use, at Sonnet. A release that moves it adds the old id to `RETIRED_HAIKU`.
@@ -482,14 +482,13 @@ API keys land in `.state/secrets/.env` and external MCP server config in `<HOME>
 
 - **`enabledPlugins`**, under Claude Code only (`AGENT_HARNESS=claude`): `"agentlayer@<MARKETPLACE>": true`, set even if the key already exists with a different value (the operator just ran init, so they want it enabled). It is also what marks the home as using Claude Code, so an init run under Codex or Antigravity leaves it out and the home isn't held to Claude Code's version. `<MARKETPLACE>` is the name the plugin was installed under: for a marketplace install `<plugin root>` is a version-pinned cache path `…/plugins/cache/<MARKETPLACE>/agentlayer/<version>` (`agentlayer` from the public marketplace); for a clone (Option B/C) it is the `name` in `<plugin root>/.claude-plugin/marketplace.json`, `agentlayer-dev`. A key naming a marketplace that is not registered enables nothing. Other plugin entries pass through untouched.
 - **The code-root pair** from **Reaching the code tree** above, when `CODE_ROOT` is set: `permissions.additionalDirectories` and `sandbox.filesystem.allowWrite`, both `["<CODE_ROOT>"]`.
-- **The custom-folder grants** from Step 5c, when a path is outside the home.
-- **`env`**: `AGENT_HOME_TIMEZONE` from Step 4 (always written — the SessionStart hook compares it against the live machine timezone and flags the operator as traveling when they differ) the **optional** primary-codebase pair from Step 4b, written only when a path was actually captured, and each of `AGENT_KNOWLEDGE`, `AGENT_PROJECTS` and `AGENT_REPORTS` that Step 5c placed elsewhere: every tool and hook finds those folders from here, and the baseline call places `plansDirectory` by the last.
+- **`env`**: `AGENT_HOME_TIMEZONE` from Step 4 (always written — the SessionStart hook compares it against the live machine timezone and flags the operator as traveling when they differ), and the **optional** primary-codebase pair from Step 4b, written only when a path was actually captured.
 
 **Secrets live in `.state/secrets/.env`, not here.** Credential pack keys (`PERPLEXITY_API_KEY`, `SERPAPI_KEY`, `OPENPAGERANK_API_KEY`, every `AGENT_DB_*`) go in the deny-gated `.state/secrets/.env` — `/agentlayer:configure-skills` ensures that file exists and tells the user which `KEY=value` lines to add (the file is deny-gated, so Claude can't write its contents; the user edits it). The agent's config loader surfaces it into `process.env` at boot; the settings `env` block is no longer a secrets store. `GSC_SITE_URL` is the one pack key that **stays** in `settings.local.json` `env` — it's not a credential and two skills (`wordpress-rest`, and the `seo` skill's audit) read it straight from the Bash environment, which only the settings `env` block reaches. Google OAuth client JSON + tokens live in `.state/secrets/google/`. This keeps `settings.local.json` non-secret and an accurate audit trail of what the operator opted into.
 
 Env spelling: keys are written under their shared, agent-neutral `AGENT_*` names, the only names the plugin reads. The file's location already scopes them to this agent, and the HOME stays portable. A value in machine-wide `~/.claude/settings.json` reaches every agent home on the box, so per-home config always belongs in the home's own settings.
 
-The rule: **init owns env keys that are universal to every operator; configure-skills owns pack-gated env keys.** The agent's universal-infra keys are `AGENT_HOME_TIMEZONE`, the optional codebase pair, and a folder key (`AGENT_KNOWLEDGE`, `AGENT_PROJECTS`, `AGENT_REPORTS`) for each folder Step 5c placed elsewhere, so:
+The rule: **init owns env keys that are universal to every operator; configure-skills owns pack-gated env keys.** The agent's universal-infra keys are `AGENT_HOME_TIMEZONE` and the optional codebase pair, so:
 
 - **Step 4b captured a real path:** write `AGENT_CODE_PATH` and derive `AGENT_GIT_REPOS` by enumerating the main-checkout git repos beside it — one level under the code root, `.git` **directory** only so sibling worktrees (whose `.git` is a pointer file) don't flood the list (it surfaces those repos' recent git activity in the SessionStart `## Recent Git Activity` block, and the attention skill's checkpoint all radar scopes by the code root too — operators can append more later, `,/path/to/other/repo`, without touching plugin code).
 
@@ -527,9 +526,9 @@ The rule: **init owns env keys that are universal to every operator; configure-s
   }
   ```
 
-- **Step 4b returned `skip`:** the `env` block holds `AGENT_HOME_TIMEZONE` and Step 5c's folder keys, if any, and there is no code-root pair — no orphan empty keys. A code path is genuinely optional for a personal agent; the operator can add it later by editing this file.
+- **Step 4b returned `skip`:** the `env` block holds only `AGENT_HOME_TIMEZONE` and there is no code-root pair — no orphan empty keys. A code path is genuinely optional for a personal agent; the operator can add it later by editing this file.
 
-- **If the file already exists:** never overwrite existing `env` values. Merge in `AGENT_HOME_TIMEZONE` and each of Step 5c's folder keys that is absent, and the codebase pair only if (a) Step 4b captured a real path AND (b) `env.AGENT_CODE_PATH` / `env.AGENT_GIT_REPOS` are currently absent or the empty string. Leave all other keys untouched. configure-skills walks merge in pack-gated keys via §D when activated.
+- **If the file already exists:** never overwrite existing `env` values. Merge in `AGENT_HOME_TIMEZONE` if absent, and the codebase pair only if (a) Step 4b captured a real path AND (b) `env.AGENT_CODE_PATH` / `env.AGENT_GIT_REPOS` are currently absent or the empty string. Leave all other keys untouched. configure-skills walks merge in pack-gated keys via §D when activated.
 
 We intentionally do **not** prompt for any secret values in chat (see the rule below); the codebase path is not a secret — it's captured in Step 4b's plain-chat prompt.
 

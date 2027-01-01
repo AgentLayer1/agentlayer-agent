@@ -36,7 +36,6 @@ import { readCadence } from '@/shared/cadence';
 import { shiftDate, todayDate } from '@/shared/date';
 import { log as baseLog } from '@/shared/log';
 import { CLI_PATH } from '@/shared/naming';
-import { isInside } from '@/shared/paths';
 import { listMarkdown, MARKDOWN_RE, readText, readTextAsync } from '@/shared/text';
 import { countOf } from '@/shared/utils';
 import { importedStack, injectedStack, isOverBudget, type Stack } from '@/shared/weight';
@@ -376,8 +375,7 @@ function renderBanner(
   });
   const head = [
     `  ${agentEmoji() || '🤖'} Agent:     ${paint(agentDisplayName(), ANSI.bold, rgbEscape(agentColors().primary))} · v${PLUGIN_VERSION}`,
-    `  🧠 Knowledge: ${FOLDERS.KNOWLEDGE}`,
-    `  📁 Projects:  ${FOLDERS.PROJECTS}`,
+    `  🏠 Home:      ${FOLDERS.HOME}`,
     `  📚 Context:   ${alwaysLoaded === null ? '' : `${formatKB(alwaysLoaded)} of home files and `}${formatKB(contextBytes)} added today:`
   ];
   head.splice(1, 0, ...notices.map((notice) => noticeLine(notice, skill)));
@@ -403,13 +401,10 @@ export interface AssembledContext {
 }
 
 /**
- * The knowledge lane says why history is missing instead of a bare ⚠, when the knowledge folder
- * lives in the home. A home with a remote, or one inside a larger project, keeps the plain log.
+ * The history lane says why history is missing instead of a bare ⚠. A home with a remote, or one inside a larger
+ * project, keeps the plain log.
  */
 function homeHistoryLane(plain: ManifestEntry, restored: boolean, skill: SkillCommand): ManifestEntry {
-  if (!isInside(FOLDERS.KNOWLEDGE, FOLDERS.HOME)) {
-    return plain;
-  }
   const history = historyStatus(FOLDERS.HOME);
   const turnOn = `run ${skill('history')}`;
   switch (history.state) {
@@ -496,15 +491,8 @@ async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAUL
     timeZone: TIMEZONE
   });
 
-  // Inside the home, the knowledge log is the home's own history, so it reads as that.
-  const homeHistory = isInside(FOLDERS.KNOWLEDGE, FOLDERS.HOME);
   const repos: { label: string; lane: string; unit: string; path: string }[] = [
-    {
-      label: homeHistory ? 'history' : 'knowledge',
-      lane: homeHistory ? 'history' : 'git: knowledge',
-      unit: homeHistory ? 'snapshot' : 'commit',
-      path: FOLDERS.KNOWLEDGE
-    },
+    { label: 'history', lane: 'history', unit: 'snapshot', path: FOLDERS.HOME },
     ...extraGitRepos().map((path) => ({ label: basename(path), lane: `git: ${basename(path)}`, unit: 'commit', path }))
   ];
   const gitLogs = repos.map((repo) => ({
@@ -512,7 +500,7 @@ async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAUL
     output: recentGitLog(repo.path)
   }));
 
-  const [knowledgeGit, ...extraGit] = gitLogs.map(
+  const [historyGit, ...extraGit] = gitLogs.map(
     (log): ManifestEntry => ({
       label: log.lane,
       status: log.output ? 'loaded' : 'unavailable',
@@ -535,7 +523,7 @@ async function gatherContext(restoredHistory = false, host: HostAdapter = DEFAUL
           }
         ]
       : []),
-    ...(knowledgeGit ? [homeHistoryLane(knowledgeGit, restoredHistory, skill)] : []),
+    ...(historyGit ? [homeHistoryLane(historyGit, restoredHistory, skill)] : []),
     ...extraGit
   ];
 

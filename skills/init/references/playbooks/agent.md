@@ -26,7 +26,6 @@ Then below the banner, plain prose (no leading whitespace, no numbered lists —
 > ❓ Your basics: name, home timezone
 > ❓ Optional: paste any URLs about you (blog, LinkedIn, GitHub, etc.)
 > ❓ Optional: paste a path or URL for your avatar (gets linked into knowledge/user/profile.md)
-> ❓ Optional: should knowledge/ and projects/ live somewhere outside the home directory?
 > ❓ Communication style and values
 > ❓ Signal topics to track in your briefings (<AGENT_NAME> proposes a starter set)
 > ❓ Keep a history of <AGENT_NAME>'s memory, so changes can be undone (recommended)

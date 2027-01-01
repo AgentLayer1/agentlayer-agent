@@ -36,7 +36,7 @@ Each phase is a playbook in `references/playbooks/`. Read one when the run reach
 |---|---|---|
 | 0–0b | [preflight](references/playbooks/preflight.md) | Where the home is, the OS and host, prerequisites, the re-run guard, host versions |
 | 1–3 | [agent](references/playbooks/agent.md) | Banner, the agent's name, a seed bundle, its character (SOUL) and role (IDENTITY) |
-| 4–6d | [you](references/playbooks/you.md) | Your name and timezone, codebase, URLs, avatar, storage, your world, style, signal topics, model, history |
+| 4–6d | [you](references/playbooks/you.md) | Your name and timezone, codebase, URLs, avatar, your world, style, signal topics, model, history |
 | 7 | [scaffold](references/playbooks/scaffold.md) | Every file in the home; it hands over to [settings](references/playbooks/settings.md) for the two settings files midway |
 | 7c | [codex](references/playbooks/codex.md) | Codex wiring, when Codex runs here |
 | 7d | [antigravity](references/playbooks/antigravity.md) | Antigravity, when `agy` is installed |

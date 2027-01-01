@@ -1111,6 +1111,9 @@ describe('the guard', () => {
     expect(await bash(`git -C "${tree} add" push`)).toMatchObject({ decision: 'deny' });
     expect(await bash("git -C /code/acme' status' push")).toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} show --output=/tmp/x HEAD`)).toMatchObject({ decision: 'deny' });
+    // The shell makes two words of a brace, the second a write.
+    expect(await bash(`git -C ${tree} log {--output=/tmp/x,-1}`)).toMatchObject({ decision: 'deny' });
+    expect(await bash(`git -C ${tree} log -1 'HEAD@{1}'`)).not.toMatchObject({ decision: 'deny' });
     expect(await bash(`git -C ${tree} push origin jane/fix`)).toMatchObject({ decision: 'deny' });
     expect(await bash('git -C /elsewhere commit -m x')).toMatchObject({ decision: 'deny' });
     expect(await bash('bun "test" src/app.test.ts')).not.toMatchObject({ decision: 'deny' });
@@ -1231,6 +1234,8 @@ describe('the guard', () => {
     expect(await write(`${reports}/.git/hooks/pre-commit`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('.git') });
     expect(await write(`${reports}/notes`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('.git') });
     expect(await check($, 'Bash', { command: `git -C /elsewhere log -1 --output=${reports}/x` })).toMatchObject({ decision: 'deny' });
+    // A repository it wrote itself can carry a config that runs a program.
+    expect(await check($, 'Bash', { command: `git -C ${reports}/made diff a b` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('can write') });
     expect(await check($, 'NotebookEdit', { notebook_path: '/elsewhere/n.ipynb' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only read') });
   });
 

@@ -2,9 +2,9 @@
 @../SOUL.md
 @../IDENTITY.md
 @../USER.md
-@{{KNOWLEDGE_IMPORT}}/index.md
-@{{KNOWLEDGE_IMPORT}}/memory/index.md
-@{{PROJECTS_IMPORT}}/TASKS.md
+@../knowledge/index.md
+@../knowledge/memory/index.md
+@../projects/TASKS.md
 
 # CLAUDE.md — Claude Code bridge for {{AGENT_NAME}}
 

@@ -209,9 +209,18 @@ export const codexPlugins = (machine: Machine, copies: CodexCopy[]): void => {
   writeFileSync(join(dir, 'config.toml'), `${tables.join('\n\n')}\n`);
   copies.forEach(({ market, version }) => {
     if (version) {
-      mkdirSync(join(dir, 'plugins', 'cache', market, 'agentlayer', version), { recursive: true });
+      codexFetched(machine, version, market);
     }
   });
+};
+
+/** What Codex has of a version, as far as the guide reads it; one from before 1.8.2 has no connect script. */
+export const codexFetched = (machine: Machine, version: string, market = 'agentlayer', connects = true): void => {
+  const scripts = join(machine.home, '.codex', 'plugins', 'cache', market, 'agentlayer', version, 'skills', 'init', 'scripts');
+  mkdirSync(scripts, { recursive: true });
+  if (connects) {
+    writeFileSync(join(scripts, 'codex-connect.ts'), '');
+  }
 };
 
 /** The fixed copy plugin-copy.ts makes. */

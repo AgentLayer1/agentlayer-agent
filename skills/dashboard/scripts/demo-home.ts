@@ -117,15 +117,13 @@ write(
   'AGENTS.md',
   renderTemplate('AGENTS.md', {
     AGENT_NAME: 'Ace',
-    KNOWLEDGE_REL: 'knowledge',
-    PROJECTS_REL: 'projects',
     PLATFORM: 'macOS',
     SHELL: 'zsh, Homebrew at `/opt/homebrew`'
   })
 );
 write(
   '.claude/CLAUDE.md',
-  renderTemplate('CLAUDE.md', { AGENT_NAME: 'Ace', KNOWLEDGE_IMPORT: '../knowledge', PROJECTS_IMPORT: '../projects' })
+  renderTemplate('CLAUDE.md', { AGENT_NAME: 'Ace' })
 );
 write(
   'IDENTITY.md',

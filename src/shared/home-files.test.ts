@@ -152,15 +152,15 @@ describe('a link in the home never carries a write out of it', () => {
     link(dirname(file), inner);
     expect(() => writeFileSync(join(inner, 'kept'), 'agent')).toThrow('leads to');
 
-    // The same for one named by a variable, inside the home or inside a granted folder.
-    for (const named of [join(SCRATCH, 'knowledge'), join(outer, 'reports')]) {
-      process.env.AGENT_REPORTS = named;
-      try {
-        link(dirname(file), named);
-        expect(() => writeFileSync(join(named, 'kept'), 'agent')).toThrow('leads to');
-      } finally {
-        delete process.env.AGENT_REPORTS;
-      }
+    // The same for the home itself, in a folder the agent may write.
+    const swapped = link(dirname(file), join(outer, 'Nova'));
+    fs.writeFileSync(join(USER_SETTINGS, 'settings.json'), JSON.stringify({ permissions: { additionalDirectories: [outer] } }));
+    process.env.AGENT_HOME = swapped;
+    try {
+      expect(() => writeFileSync(join(swapped, 'kept'), 'agent')).toThrow('leads to');
+    } finally {
+      process.env.AGENT_HOME = HOME;
+      fs.rmSync(join(USER_SETTINGS, 'settings.json'));
     }
     expect(read(file)).toBe(LEFT_ALONE);
   });
@@ -290,23 +290,6 @@ describe('what still works', () => {
     fs.writeFileSync(SETTINGS, JSON.stringify({ permissions: { additionalDirectories: [relative(HOME, fs.realpathSync(notes))] } }));
     writeFileSync(link(join(notes, 'plan.md'), join(SCRATCH, 'plan.md')), 'agent');
     expect(read(join(notes, 'plan.md'))).toBe('agent');
-  });
-
-  test('links between the home and a brain folder kept elsewhere, and no further', () => {
-    const vault = join(OUTSIDE, 'vault');
-    fs.mkdirSync(join(vault, 'notes'), { recursive: true });
-    process.env.AGENT_KNOWLEDGE = vault;
-    try {
-      writeFileSync(join(link(vault, join(SCRATCH, 'brain')), 'notes', 'a.md'), 'to the vault');
-      expect(read(join(vault, 'notes', 'a.md'))).toBe('to the vault');
-      writeFileSync(join(link(SCRATCH, join(vault, 'home')), 'b.md'), 'back home');
-      expect(read(join(SCRATCH, 'b.md'))).toBe('back home');
-      const file = outsideFile('profile');
-      expect(() => writeFileSync(link(file, join(vault, 'c.md')), 'agent')).toThrow('leads to');
-      expect(read(file)).toBe(LEFT_ALONE);
-    } finally {
-      delete process.env.AGENT_KNOWLEDGE;
-    }
   });
 
   test('a grant in the machine’s own settings', () => {
