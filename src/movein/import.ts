@@ -2,8 +2,9 @@ import { FOLDERS } from '@/config';
 import { scanSessions, type SessionStores } from '@/hosts/sessions';
 import { redactSecrets } from '@/knowledge/utils';
 import { mkdirSync, writeFileSync } from '@/shared/home-files';
+import { unusedPath } from '@/shared/paths';
 import { slugify } from '@/shared/text';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import {
@@ -71,11 +72,6 @@ const slugsFor = (folders: readonly string[]): Map<string, string> => {
       return [folder, clash ? slugify(`${basename(dirname(folder))}-${basename(folder)}`) : slug];
     })
   );
-};
-
-const unusedPath = (path: string, attempt = 1): string => {
-  const candidate = attempt === 1 ? path : path.replace(/\.md$/, `-${attempt}.md`);
-  return existsSync(candidate) ? unusedPath(path, attempt + 1) : candidate;
 };
 
 const yamlList = (items: readonly string[]): string => `[${items.join(', ')}]`;
@@ -171,10 +167,13 @@ const planFolder = (
   chats: readonly CursorChat[],
   state: MoveInState,
   now: number,
-  cursorWhole: boolean
+  cursorWhole: boolean,
+  looked: ReadonlySet<string> | null
 ): Planned => {
   const seen = state.imported[row.folder];
-  const freshSessions = sessions.filter((session) => session.lastActive > (seen?.through ?? 0));
+  const freshSessions = sessions.filter(
+    (session) => session.lastActive > (seen?.through ?? 0) || (looked !== null && !looked.has(session.id))
+  );
   const freshChats = chats.filter((chat) => chat.modified > (seen?.cursor ?? 0));
   const fresh = [...freshSessions, ...freshChats.map(cursorSession).filter((session) => session.turns.length > 0)];
   const tiers = tierSessions(fresh.map(renderSession), now);
@@ -304,7 +303,7 @@ export const importHistory = ({
   cursor = cursorStores(userHome),
   tempRoots = TEMP_ROOTS
 }: ImportRequest): ImportOutcome => {
-  const { scan, chats } = surveyHistory({ stores, cursor, userHome, tempRoots });
+  const { scan, chats, cwds } = surveyHistory({ stores, cursor, userHome, tempRoots });
   const rows = new Map(scan.folders.map((row) => [row.folder, row]));
   const globals = new Map(scan.memory.map((source) => [source.path, source]));
   const unknown = [...folders.filter((folder) => !rows.has(folder)), ...memory.filter((path) => !globals.has(path))];
@@ -342,12 +341,21 @@ export const importHistory = ({
     };
   }
 
-  const { sessions } = scanSessions({ since: 0, scopes: picked.map((row) => row.folder), stores });
+  // A worktree can sit anywhere, so the repository's own folder alone would leave its sessions out.
+  const scopes = picked.flatMap((row) => [row.folder, ...(cwds.get(row.folder) ?? [])]);
+  const { sessions } = scanSessions({ since: 0, scopes, stores });
   const keys = folderKeys([...new Set(sessions.flatMap((session) => (session.cwd ? [session.cwd] : [])))], userHome);
   const byFolder = Map.groupBy(
     sessions.filter((session) => session.cwd !== null && excluded(session.cwd, FOLDERS.HOME, tempRoots) === null),
     (session) => (session.cwd ? (keys.get(session.cwd) ?? session.cwd) : '')
   );
+  // What an import from before outside worktrees were read had looked at, found the way it did: by the folder alone.
+  const lookedAt = (folder: string): ReadonlySet<string> | null => {
+    const seen = state.imported[folder];
+    return seen && !seen.worktrees
+      ? new Set(scanSessions({ since: 0, scopes: [folder], stores }).sessions.map((session) => session.id))
+      : null;
+  };
   const slugs = slugsFor(picked.map((row) => row.folder));
   const plans = picked.map((row) =>
     planFolder(
@@ -357,7 +365,8 @@ export const importHistory = ({
       chats.get(row.folder) ?? [],
       state,
       now.getTime(),
-      scan.unread.length === 0
+      scan.unread.length === 0,
+      lookedAt(row.folder)
     )
   );
   const memoryBytes = pickedMemory.reduce((sum, file) => sum + file.bytes, 0);
@@ -391,7 +400,7 @@ export const importHistory = ({
     pending: null,
     imported: {
       ...state.imported,
-      ...Object.fromEntries(plans.map((planned) => [planned.row.folder, { ...planned.watermark, at: today }]))
+      ...Object.fromEntries(plans.map((planned) => [planned.row.folder, { ...planned.watermark, worktrees: true, at: today }]))
     },
     memory: {
       ...state.memory,

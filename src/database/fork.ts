@@ -155,13 +155,17 @@ const writeEnvOverride = (
   return { path, written: true, existing };
 };
 
-/** Remove the override line from `<dir>/.env.local`, deleting the file if nothing else remains. */
-const clearEnvOverride = (dir: string, envVar: string): string | null => {
+/**
+ * Remove the override line from `<dir>/.env.local`, deleting the file if nothing else remains. Only the value this tool
+ * wrote: any other is the developer's own, and stays.
+ */
+export const clearEnvOverride = (dir: string, envVar: string, value: string): string | null => {
   const path = join(dir, OVERRIDE_FILE);
-  if (!existsSync(path)) {
+  const current = existsSync(path) ? readFileSync(path, 'utf8') : '';
+  if (readEnvLine(current, envVar) !== value) {
     return null;
   }
-  const next = removeEnvLine(readFileSync(path, 'utf8'), envVar);
+  const next = removeEnvLine(current, envVar);
   if (next === null) {
     rmSync(path);
   } else {
@@ -265,6 +269,8 @@ export const tools: ToolDef[] = [
         throw new Error('repointEnv requires `cwd` to be an absolute path to an existing directory.');
       }
 
+      const forkUrl = resolveConnectionString(sourceUrl, forkDb);
+
       // DDL can't run in a transaction, so use a dedicated autocommit client on
       // the maintenance DB rather than the read-only pools.
       const client = new pg.Client({ connectionString: resolveConnectionString(sourceUrl, 'postgres') });
@@ -273,7 +279,7 @@ export const tools: ToolDef[] = [
         if (drop) {
           await terminateSessions(client, forkDb);
           await client.query(`DROP DATABASE IF EXISTS ${quoteIdent(forkDb)}`);
-          const overrideCleared = repointEnv && cwd ? clearEnvOverride(cwd, envVar) : undefined;
+          const overrideCleared = repointEnv && cwd ? clearEnvOverride(cwd, envVar, forkUrl) : undefined;
           return { dropped: forkDb, connection: resolved.name, overrideCleared: overrideCleared ?? undefined };
         }
 
@@ -304,7 +310,6 @@ export const tools: ToolDef[] = [
           throw error;
         }
 
-        const forkUrl = resolveConnectionString(sourceUrl, forkDb);
         const env = repointEnv && cwd ? writeEnvOverride(cwd, envVar, forkUrl, force === true) : undefined;
         return {
           fork: forkDb,

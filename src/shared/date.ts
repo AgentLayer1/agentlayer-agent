@@ -59,19 +59,15 @@ export const daysBetween = (fromIso: string, toIso: string): number => {
   const from = Date.parse(`${fromIso}T00:00:00Z`);
   const to = Date.parse(`${toIso}T00:00:00Z`);
   if (Number.isNaN(from) || Number.isNaN(to)) return 0;
-  return Math.round((to - from) / 86_400_000);
+  return Math.round((to - from) / DAY_MS);
 };
 
 /** The date `days` after `iso` (before it when negative); both YYYY-MM-DD. */
 export const shiftDate = (iso: string, days: number): string =>
-  new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+  new Date(Date.parse(`${iso}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
 /** YYYY-MM-DD `n` days ago in local time. */
-export function daysAgoDate(n: number): string {
-  return new Date(Date.now() - n * 24 * 60 * 60 * 1000).toLocaleDateString('sv-SE', {
-    timeZone: TIMEZONE
-  });
-}
+export const daysAgoDate = (days: number): string => shiftDate(todayDate(), -days);
 
 /** HH:MM in local time (24-hour, colon-separated). */
 export function nowTime(date: Date = new Date()): string {

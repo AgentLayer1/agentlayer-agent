@@ -478,9 +478,7 @@ write(
           {
             hash: `h${index}`,
             compiled_at: isoOf(minutesAgo(30 + index * 1440)),
-            cost_usd: 0.38 + index / 10,
-            bytes: 2400,
-            prefix_hash: `p${index}`
+            cost_usd: 0.38 + index / 10
           }
         ])
       ),
@@ -720,14 +718,14 @@ write(
 
 ## Monthly Goals
 
-v2 launched with zero Sev-1s in week one
-Usage-based billing cutover, reconciliation-gated
-Weekly active workspaces 1,840 to 2,100
+1. v2 launched with zero Sev-1s in week one
+2. Usage-based billing cutover, reconciliation-gated
+3. Weekly active workspaces 1,840 to 2,100
 
 ## Yearly Goals
 
-**Q3** — v2 launch, billing migration, and clean SOC 2 Type II fieldwork
-**Q4** — 2,500 weekly active workspaces; two senior platform engineers hired
+- **Q3** — v2 launch, billing migration, and clean SOC 2 Type II fieldwork
+- **Q4** — 2,500 weekly active workspaces; two senior platform engineers hired
 <!-- GOALS:END -->
 `
 );

@@ -433,7 +433,11 @@ export const classify = (input: {
     since: input.since,
     prs,
     issues,
-    truncated: [...(input.truncated ?? []), ...input.prs.flatMap(truncation)],
+    truncated: [
+      ...(input.truncated ?? []),
+      ...input.prs.flatMap(truncation),
+      ...input.issues.filter((issue) => issue.comments.pageInfo?.hasPreviousPage).map((issue) => `#${issue.number} comments`)
+    ],
     checksNote: ''
   };
 };

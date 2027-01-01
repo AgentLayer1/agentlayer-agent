@@ -1,6 +1,7 @@
 import type { AgendaItem, TodayView } from '../types';
 
-const OPEN_STATUSES = ['open', 'active'];
+import { LIVE_STATUSES } from '../tasks/statuses';
+
 const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
@@ -59,7 +60,7 @@ const toItem = (task: TaskFrontmatter, date: string): AgendaItem => ({
 
 export const buildToday = ({ emoji, timezone, tasks, syncedAt, now }: TodayInputs): TodayView => {
   const date = isoDate(now, timezone);
-  const open = tasks.filter((task) => OPEN_STATUSES.includes(task.status) && task.due);
+  const open = tasks.filter((task) => LIVE_STATUSES.includes(task.status) && task.due);
   const syncedMs = syncedAt === undefined ? Number.NaN : Date.parse(syncedAt);
   return {
     emoji,

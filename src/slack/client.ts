@@ -65,9 +65,20 @@ interface RepliesResponse extends ApiResponse {
   messages: SlackMessage[];
 }
 
-export const thread = async (team: string, channelId: string, threadTs: string): Promise<SlackMessage[]> =>
-  (await call<RepliesResponse>(team, 'conversations.replies', { channel: channelId, ts: threadTs, limit: 200 }))
-    .messages;
+/** The whole thread, oldest first: Slack pages from the start, so its newest replies are on the last page. */
+export const thread = async (team: string, channelId: string, threadTs: string): Promise<SlackMessage[]> => {
+  const page = async (cursor: string): Promise<SlackMessage[]> => {
+    const data = await call<RepliesResponse>(team, 'conversations.replies', {
+      channel: channelId,
+      ts: threadTs,
+      limit: 200,
+      ...(cursor ? { cursor } : {})
+    });
+    const next = data.response_metadata?.next_cursor ?? '';
+    return next ? [...data.messages, ...(await page(next))] : data.messages;
+  };
+  return page('');
+};
 
 interface UsersInfoResponse extends ApiResponse {
   user: SlackUser;
@@ -85,16 +96,24 @@ interface SearchMessagesResponse extends ApiResponse {
   messages: { matches: SearchMatch[]; total: number };
 }
 
+/**
+ * The newest matches in channels, and whether Slack holds more than it sent. Its search also returns direct messages,
+ * which the pack never reads, so they're left out.
+ */
 export const searchMessages = async (
   team: string,
   query: string,
   count = 50
-): Promise<SearchMessagesResponse['messages']> =>
-  (
-    await call<SearchMessagesResponse>(team, 'search.messages', {
-      query,
-      count,
-      sort: 'timestamp',
-      sort_dir: 'desc'
-    })
-  ).messages;
+): Promise<SearchMessagesResponse['messages'] & { more: boolean }> => {
+  const { messages } = await call<SearchMessagesResponse>(team, 'search.messages', {
+    query,
+    count,
+    sort: 'timestamp',
+    sort_dir: 'desc'
+  });
+  return {
+    total: messages.total,
+    matches: messages.matches.filter(({ channel }) => !channel?.is_im && !channel?.is_mpim),
+    more: messages.total > messages.matches.length
+  };
+};

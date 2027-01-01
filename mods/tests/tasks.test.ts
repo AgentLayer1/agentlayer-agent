@@ -3,7 +3,7 @@ import type { Engine, EngineCall } from 'claude-code/testing';
 import type { On } from 'claude-code';
 
 import { linkTaskIds } from '../tasks/link';
-import { buildCard, clip, normalizeId, parseTaskArgs, progressBar } from '../tasks/task';
+import { buildCard, clip, fileHref, normalizeId, parseTaskArgs, progressBar } from '../tasks/task';
 import { BAND_PROPS, PLUGIN, fakeHost, machine, run } from './fake-host';
 
 const HREF = 'file:///fixture/home/projects/acme/tasks/ac-001-fixture%20task.md';
@@ -13,6 +13,11 @@ describe('task helpers', () => {
     expect(normalizeId('zx-82')).toBe('zx-082');
     expect(normalizeId(' ZX-042 ')).toBe('zx-042');
     expect(normalizeId('qa-1234')).toBe('qa-1234');
+    expect(normalizeId('HS2-1')).toBe('hs2-001');
+  });
+
+  test('task links keep URL delimiters in the file name', () => {
+    expect(fileHref('/Agent #1/tasks/hs2-001?.md')).toBe('file:///Agent%20%231/tasks/hs2-001%3F.md');
   });
 
   test('arguments read as an id and an optional verb, archive meaning cancel', () => {

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code';
 import type { EngineInterface, On, Timer } from 'claude-code';
 
-import { cliArgv, cliError } from '../shared/cli';
+import { runCli } from '../shared/run-cli';
 import { repeat } from '../shared/repeat';
 import { TURN_REASONS } from '../shared/turns';
 import { SYNC_HISTORY_KEY, formatDuration, parseHistory, typicalMs } from '../sync/stats';
@@ -47,17 +47,6 @@ const parseNotices = (text: string): Notice[] | null => {
   const data: unknown = JSON.parse(text);
   return Array.isArray(data) && data.every(isNotice) ? data : null;
 };
-
-// The session root, not its cwd: a shell `cd` in a turn moves the cwd out of the home.
-async function runCli($: EngineInterface, args: readonly string[]): Promise<string> {
-  const { exitCode, stdout, stderr } = await $.process.run(cliArgv($.plugin.root, args), {
-    cwd: await $.session.root()
-  });
-  if (exitCode !== 0) {
-    throw cliError(stderr, args, exitCode);
-  }
-  return stdout;
-}
 
 /**
  * Stores the list a `notices` call prints, the sync notice carrying this machine's typical run time.

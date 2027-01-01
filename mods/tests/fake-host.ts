@@ -51,6 +51,7 @@ export interface FakeMachine {
   env: Record<string, string | undefined>;
   store: Map<string, unknown>;
   argv: string[][];
+  captureInput?: string;
   cwd: (string | undefined)[];
   toolText: Record<string, string>;
   fsCalls: string[];
@@ -234,6 +235,7 @@ const cliAnswer = (host: FakeMachine, now: number, args: string, stdin?: string)
     return ran(0, JSON.stringify(host.notices));
   }
   if (args.startsWith('capture')) {
+    host.captureInput = stdin;
     return ran(0, JSON.stringify({ ok: true, relPath: 'knowledge/raw/inbox/fixture.md', duplicate: false }));
   }
   return ran(0, JSON.stringify({ ok: true }));

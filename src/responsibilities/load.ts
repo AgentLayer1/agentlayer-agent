@@ -32,12 +32,6 @@ export interface Roots {
 
 const FILE_EXTENSION = '.md';
 
-export const defaultRoots = async (): Promise<Roots> => ({
-  home: FOLDERS.HOME_RESPONSIBILITIES,
-  plugins: (await otherPluginRoots()).map((root) => resolve(root, 'extensions', 'responsibilities')),
-  builtin: resolve(FOLDERS.ROOT, 'responsibilities')
-});
-
 /**
  * What a home's file records when it switches on, or sets the commands of, a job a team plugin's file defines: that definition's
  * fingerprint, so an update to it, or another team's file taking its place, waits for the home's yes again. A plugin
@@ -50,10 +44,6 @@ export const teamApproval = (files: readonly LayerFile[]): string | undefined =>
 
 const ROOTS_MAX_AGE_MS = 15 * 60_000;
 
-/**
- * The roots, with the other plugins' folders kept for 15 minutes: listing plugins asks every host's CLI, too slow for a
- * pane that redraws or a heartbeat that ticks. `refresh` lists them again (`responsibility reload`).
- */
 // The other plugins' folders as last listed, and when; null when never listed.
 const readRootsCache = (): { at: number; plugins: string[] } | null => {
   try {
@@ -68,14 +58,18 @@ const readRootsCache = (): { at: number; plugins: string[] } | null => {
 
 const rootsWith = (plugins: string[]): Roots => ({ home: FOLDERS.HOME_RESPONSIBILITIES, plugins, builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
 
+/**
+ * The roots, with the other plugins' folders kept for 15 minutes: listing plugins asks every host's CLI, too slow for a
+ * pane that redraws or a heartbeat that ticks. `refresh` lists them again (`responsibility reload`).
+ */
 export const cachedRoots = async (refresh = false, now: number = Date.now()): Promise<Roots> => {
   const cached = readRootsCache();
   if (!refresh && cached && now - cached.at < ROOTS_MAX_AGE_MS) {
     return rootsWith(cached.plugins);
   }
-  const roots = await defaultRoots();
-  writeJsonAtomic(FILES.RESPONSIBILITY_ROOTS, { at: now, plugins: roots.plugins });
-  return roots;
+  const plugins = (await otherPluginRoots()).map((root) => resolve(root, 'extensions', 'responsibilities'));
+  writeJsonAtomic(FILES.RESPONSIBILITY_ROOTS, { at: now, plugins });
+  return rootsWith(plugins);
 };
 
 /**

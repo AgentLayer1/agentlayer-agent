@@ -384,11 +384,11 @@ export const isKeyName = (key: string): boolean => /^[A-Z][A-Z0-9_]*$/.test(key)
 export const isStorable = (key: string): boolean =>
   isKeyName(key) && ((key.startsWith(DB_ENV_PREFIX) && key.length > DB_ENV_PREFIX.length) || isSensitiveKey(key));
 
-/** The env key a free-form connection name resolves to: `AGENT_DB_<NAME>`. */
-export const dbEnvKeyFor = (name: string): string => `${DB_ENV_PREFIX}${name.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`;
-
-/** The env key a named connection of `prefix` lives under: `<PREFIX>_<NAME>`, normalised like `AGENT_DB_<NAME>`. */
+/** The env key a named connection of `prefix` lives under: `<PREFIX>_<NAME>`, capitals, digits and underscores only. */
 export const suffixedKey = (prefix: string, name: string): string => `${prefix}_${name.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`;
+
+/** The env key a free-form connection name resolves to: `AGENT_DB_<NAME>`. */
+export const dbEnvKeyFor = (name: string): string => suffixedKey('AGENT_DB', name);
 
 /** Every named connection of `prefix` that holds a value (`<PREFIX>_<NAME>`), name lowercased, sorted. */
 export const namedKeys = (prefix: string): DbConnection[] => {
@@ -411,8 +411,7 @@ const GITHUB_OWNER_PREFIX = `${GITHUB_TOKEN_KEY}_`;
 export const isGitHubTokenKey = (key: string): boolean => key === GITHUB_TOKEN_KEY || key.startsWith(GITHUB_OWNER_PREFIX);
 
 /** The env key an owner's token lives under: `GITHUB_TOKEN_<OWNER>`. Logins are letters, digits and single hyphens, so owners never collide. */
-export const githubTokenKeyFor = (owner: string): string =>
-  `${GITHUB_OWNER_PREFIX}${owner.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`;
+export const githubTokenKeyFor = (owner: string): string => suffixedKey(GITHUB_TOKEN_KEY, owner);
 
 /** Names of the per-owner GitHub token keys that hold a value, sorted. */
 export const githubTokenKeys = (): string[] => {

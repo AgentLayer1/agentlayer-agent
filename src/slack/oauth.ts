@@ -13,6 +13,7 @@ import { agentDisplayName } from '@/shared/agent-name';
 import { fetchSignal } from '@/shared/call-signal';
 import { log as baseLog } from '@/shared/log';
 import { CLI_COMMAND, pluginName } from '@/shared/naming';
+import { openUrl } from '@/shared/open-url';
 import { request, type AuthTestResponse } from './api';
 import {
   defaultClientId,
@@ -23,7 +24,6 @@ import {
 } from './config';
 import { readRecord, saveRecord } from './store';
 import type { SlackOAuthResponse, SlackRecord } from './types';
-import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -41,15 +41,6 @@ function generatePkce(): { verifier: string; challenge: string } {
   const verifier = b64url(randomBytes(64));
   const challenge = b64url(createHash('sha256').update(verifier).digest());
   return { verifier, challenge };
-}
-
-function openInBrowser(url: string): void {
-  const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start' : 'xdg-open';
-  try {
-    spawn(opener, [url], { detached: true, stdio: 'ignore' }).unref();
-  } catch {
-    // operator can paste from terminal
-  }
 }
 
 /**
@@ -190,7 +181,7 @@ export async function runAuthFlow(
 
   log.info('opening browser for Slack OAuth');
   log.info(`if it doesn't open, visit: ${authUrl.toString()}`);
-  openInBrowser(authUrl.toString());
+  openUrl(authUrl.toString());
 
   const code = await new Promise<string>((resolveFn, reject) => {
     const timeout = setTimeout(

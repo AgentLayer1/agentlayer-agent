@@ -12,6 +12,7 @@ import {
   type CursorStores,
   type HistorySource
 } from './cursor';
+import { day } from './render';
 import { cappedText, estimateTokens, TEXT_SHARE } from './tiers';
 
 /**
@@ -192,8 +193,6 @@ export const excluded = (
   return former === null ? null : { reason: 'former agent home', folder: former };
 };
 
-const day = (epoch: number): string => new Date(epoch).toISOString().slice(0, 10);
-
 const markdownIn = (dir: string): string[] => {
   try {
     return readdirSync(dir)
@@ -252,8 +251,8 @@ const toFolder = (folder: string, files: readonly HistoryFile[], memory: string[
 };
 
 /**
- * The scan, with each folder's Cursor chats still unread, so an import takes them from the folder the operator saw them
- * in and lists Cursor's stores once.
+ * The scan, with each folder's Cursor chats still unread and the directories its sessions ran in, so an import takes them
+ * from the folder the operator saw them in and lists Cursor's stores once.
  */
 export const surveyHistory = ({
   stores,
@@ -261,7 +260,7 @@ export const surveyHistory = ({
   cursor = cursorStores(userHome),
   agentHome = FOLDERS.HOME,
   tempRoots = TEMP_ROOTS
-}: ScanOptions = {}): { scan: HistoryScan; chats: Map<string, CursorChat[]> } => {
+}: ScanOptions = {}): { scan: HistoryScan; chats: Map<string, CursorChat[]>; cwds: Map<string, string[]> } => {
   const { chats, unread } = listCursorChats(cursor);
   const homeless = chats.filter((chat) => chat.cwd === null).length;
   const files: HistoryFile[] = [
@@ -311,7 +310,8 @@ export const surveyHistory = ({
       skipped: homeless ? [...skipped, { folder: '', reason: 'no folder', sessions: homeless }] : skipped,
       unread
     },
-    chats: new Map([...groups].map(([folder, group]) => [folder, group.flatMap((file) => file.chat ?? [])]))
+    chats: new Map([...groups].map(([folder, group]) => [folder, group.flatMap((file) => file.chat ?? [])])),
+    cwds: new Map([...groups].map(([folder, group]) => [folder, [...new Set(group.map((file) => file.cwd))]]))
   };
 };
 

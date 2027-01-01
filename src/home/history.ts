@@ -26,13 +26,15 @@ import {
 } from '@/home/git-dir-record';
 import { reconcileHomeGitignore } from '@/home/gitignore';
 import { localStateRoot, pathName } from '@/home/local-state';
+import { readSettingsFile } from '@/home/settings-scope';
 import { mkdirSync, rmSync, writeFileSync } from '@/shared/home-files';
+import { isRecord, stringsOf } from '@/shared/json-block';
 import { log as baseLog } from '@/shared/log';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { canonicalPath } from '@/shared/paths';
 import { writeFileAtomic } from '@/shared/utils';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 
@@ -137,33 +139,15 @@ const gitInstallHint = (): string | null => {
 
 type Json = Record<string, unknown>;
 
-const isObject = (value: unknown): value is Json =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const readSettings = (home: string): Json => {
-  const path = localSettingsPath(home);
-  if (!existsSync(path)) {
-    return {};
-  }
-  const parsed: unknown = JSON.parse(readFileSync(path, 'utf-8'));
-  if (!isObject(parsed)) {
-    throw new Error(`${path} is not a JSON object`);
-  }
-  return parsed;
-};
-
 const child = (parent: Json, key: string): Json => {
   const existing = parent[key];
-  if (isObject(existing)) {
+  if (isRecord(existing)) {
     return existing;
   }
   const created: Json = {};
   parent[key] = created;
   return created;
 };
-
-const stringList = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
 
 /** The grant pair init writes for the code root: Read/Edit/Write tools, then sandboxed Bash. */
 const GRANT_PATHS: readonly (readonly string[])[] = [
@@ -173,13 +157,13 @@ const GRANT_PATHS: readonly (readonly string[])[] = [
 
 /** Record the split location with its grants, keeping the operator's entries. Returns whether the file changed. */
 const recordLocation = (home: string, gitDir: string): boolean => {
-  const settings = readSettings(home);
+  const settings = readSettingsFile(localSettingsPath(home));
   const before = JSON.stringify(settings);
   child(settings, 'env')[HOME_GIT_DIR_KEY] = gitDir;
   GRANT_PATHS.forEach((path) => {
     const owner = path.slice(0, -1).reduce<Json>((node, key) => child(node, key), settings);
     const key = path[path.length - 1] ?? '';
-    owner[key] = [...new Set([...stringList(owner[key]), gitDir])];
+    owner[key] = [...new Set([...stringsOf(owner[key]), gitDir])];
   });
   if (JSON.stringify(settings) === before) {
     return false;
@@ -261,9 +245,9 @@ const pinWorkingCopy = (home: string): void => {
 
 /** Drop the recorded location, keeping every other setting. */
 const forgetRecord = (home: string): void => {
-  const settings = readSettings(home);
+  const settings = readSettingsFile(localSettingsPath(home));
   const env = settings.env;
-  if (isObject(env) && HOME_GIT_DIR_KEY in env) {
+  if (isRecord(env) && HOME_GIT_DIR_KEY in env) {
     delete env[HOME_GIT_DIR_KEY];
     writeFileAtomic(localSettingsPath(home), JSON.stringify(settings, null, 2) + '\n');
   }

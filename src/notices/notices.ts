@@ -148,16 +148,16 @@ export const applyLedger = (notice: Notice, ledger: NoticeLedger, today: string)
 };
 
 /**
- * Every notice that applies now, in priority order; every surface leads with the first. A source
- * that throws is left out rather than costing the others.
- */
-/**
  * True when the prompt row fetched notices on this plugin version within the last week: the
  * evidence the terminal banner needs before it leaves nudges and alerts to the row.
  */
 export const rowDraws = (ledger: NoticeLedger = readLedger()): boolean =>
   ledger.row?.version === PLUGIN_VERSION && daysBetween(ledger.row.date, todayDate()) <= ROW_PROOF_DAYS;
 
+/**
+ * Every notice that applies now, in priority order; every surface leads with the first. A source
+ * that throws is left out rather than costing the others.
+ */
 export const collectNotices = async (sources: readonly NoticeSource[] = SOURCES): Promise<Notice[]> => {
   const ledger = readLedger();
   const today = todayDate();

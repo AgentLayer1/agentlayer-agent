@@ -191,7 +191,7 @@ const actOn = (card: ResponsibilityCard, command: JobVerb, roots: Awaited<Return
     };
   }
   // A job paused before its first review date goes back to pilot: active needs a date to look at it again.
-  const target = command === 'resume' && !card.review && !kindOf(card).builtIn ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
+  const target = command === 'resume' && !card.review && !card.until && !kindOf(card).builtIn ? RESPONSIBILITY_STATUS.pilot : STATUS_FOR_VERB[command];
   const result = setStatus(roots, card.name, target);
   return result.ok
     ? { status: ACTION_STATUS.applied, line: `${target === RESPONSIBILITY_STATUS.paused ? 'Paused' : `Now ${target}`} · ${card.title}` }

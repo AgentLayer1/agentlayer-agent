@@ -22,12 +22,13 @@ const DEFAULT_SECONDS = 30;
 const MINUTE = 60_000;
 const ffmpeg = (cwd: string, timeoutMs: number, signal?: AbortSignal) => ({ label: 'ffmpeg', missing: FFMPEG_MISSING, cwd, timeoutMs, signal });
 
-const DEFAULT_BRAND: VideoBrand = { dark: true, background: '#0b0b0f', ink: '#f5f5f7', muted: '#86868b', surface: '#1d1d1f', accent: '#2997ff' };
+const DARK_BRAND: VideoBrand = { dark: true, background: '#0b0b0f', ink: '#f5f5f7', muted: '#86868b', surface: '#1d1d1f', accent: '#2997ff' };
+const LIGHT_BRAND: VideoBrand = { dark: false, background: '#ffffff', ink: '#1d1d1f', muted: '#6e6e73', surface: '#f5f5f7', accent: '#0071e3' };
 
 /** The starting page: the frame, the brand as CSS variables, the clock, and one title slide to replace. */
 export const filmSkeleton = (spec: VideoSpec): string => {
   const { width, height } = FRAMES[spec.size];
-  const brand = { ...DEFAULT_BRAND, ...spec.brand };
+  const brand = { ...(spec.brand?.dark === false ? LIGHT_BRAND : DARK_BRAND), ...spec.brand };
   return `<!doctype html>
 <!--
   The film's clock: the renderer reads film:size and film:duration, then for every frame calls

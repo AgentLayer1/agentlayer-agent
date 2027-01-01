@@ -1,5 +1,5 @@
 import { FILES } from '@/config';
-import { isRecord } from '@/shared/json-block';
+import { isRecord, stringsOf } from '@/shared/json-block';
 import { updateJson, type JsonUpdate } from '@/shared/update-json';
 import { jsonProblem } from '@/shared/utils';
 import { readFileSync } from 'node:fs';
@@ -64,9 +64,6 @@ const stateOf = (data: Record<string, unknown>): NoteState => {
   return data.reaction === 'started' || data.reaction === 'dismissed' ? data.reaction : 'waiting';
 };
 
-const strings = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-
 // A hand-edited entry missing a field is dropped, never half-read.
 const parseNote = (data: unknown): Note | null => {
   if (!isRecord(data) || !TEXT_FIELDS.every((field) => typeof data[field] === 'string')) {
@@ -82,7 +79,7 @@ const parseNote = (data: unknown): Note | null => {
     lens: required('lens'),
     title: required('title'),
     body: required('body'),
-    sources: strings(data.sources),
+    sources: stringsOf(data.sources),
     next: required('next'),
     state: stateOf(data),
     decidedAt: text('decidedAt'),

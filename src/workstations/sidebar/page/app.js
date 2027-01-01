@@ -238,7 +238,6 @@ input.addEventListener('input', () => {
 document.addEventListener('keydown', (event) => {
   if (!model || event.target.matches('textarea')) { return; }
   const { key, target } = event;
-  if (target.matches('select') && key !== '/' && !event.metaKey && !event.ctrlKey) { return; }
   if (key === 'Escape') {
     if (!find.hidden) {
       remember();

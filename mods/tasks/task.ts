@@ -50,7 +50,7 @@ type TaskArgs =
  * Lowercases an id and pads its number to three digits, so `ZX-42` reads as `zx-042`.
  */
 export const normalizeId = (raw: string): string => {
-  const match = /^([a-z]+)-(\d+)$/i.exec(raw.trim());
+  const match = /^([a-z]+\d*)-(\d+)$/i.exec(raw.trim());
   return match ? `${match[1]?.toLowerCase()}-${match[2]?.padStart(3, '0')}` : raw.trim().toLowerCase();
 };
 
@@ -126,7 +126,7 @@ const dayIn = (now: number, timeZone: string | undefined): number =>
     new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
   );
 
-export const fileHref = (path: string): string => `file://${encodeURI(path)}`;
+export const fileHref = (path: string): string => `file://${path.split('/').map(encodeURIComponent).join('/')}`;
 
 /**
  * Days late are counted from midnight in `timeZone`, the CLI's own (`/today` counts the same way); absent, the machine's.

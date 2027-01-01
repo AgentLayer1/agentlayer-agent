@@ -549,7 +549,9 @@ kbd {
     const q = (box.querySelector('input.filter')?.value || '').trim().toLowerCase();
     const cat = box.querySelector('.catchip.active')?.dataset.catfilter || 'all';
     box.querySelectorAll('[data-row]').forEach((row) => {
-      const okText = !q || row.textContent.toLowerCase().includes(q);
+      // A project found by its own name keeps every task under it.
+      const card = row.parentElement.closest('[data-row]')?.querySelector('summary');
+      const okText = !q || [row, card].some((el) => el?.textContent.toLowerCase().includes(q));
       // `*` marks a row that belongs to every category (a roadmap milestone, a queue item).
       const okCat = cat === 'all' || row.dataset.cat === cat || row.dataset.cat === '*';
       row.style.display = okText && okCat ? '' : 'none';

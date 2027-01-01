@@ -7,9 +7,10 @@ import { BAND_PROPS, HOME, PLUGIN, fakeHost, machine, run } from './fake-host';
 describe('commands', () => {
   test('/capture runs the plugin CLI from the session root', async ($, on) => {
     const host = fakeHost(on);
-    const { text } = await run($, 'capture', 'try mods for the band');
+    const { text } = await run($, 'capture', '--title=literal');
     expect(text).toBe('Saved to knowledge/raw/inbox/fixture.md');
-    expect(host.argv.at(-1)?.slice(2)).toEqual(['capture', 'try mods for the band', '--kind=inbox']);
+    expect(host.argv.at(-1)?.slice(2)).toEqual(['capture', '--stdin', '--kind=inbox']);
+    expect(host.captureInput).toBe('--title=literal');
     expect(host.cwd.at(-1)).toBe(HOME);
   });
 
@@ -30,7 +31,8 @@ describe('commands', () => {
   test('/lesson routes to the feedback log', async ($, on) => {
     const host = fakeHost(on);
     await run($, 'lesson', 'never amend');
-    expect(host.argv.at(-1)?.slice(2)).toEqual(['capture', 'never amend', '--kind=feedback']);
+    expect(host.argv.at(-1)?.slice(2)).toEqual(['capture', '--stdin', '--kind=feedback']);
+    expect(host.captureInput).toBe('never amend');
   });
 
   test('/capture without text prints usage and runs nothing', async ($, on) => {

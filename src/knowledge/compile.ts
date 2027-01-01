@@ -16,6 +16,7 @@ import type { CompileState, IngestedEntry, PartialEntry } from '@/knowledge/type
 import { agentDisplayName, agentFormerNames } from '@/shared/agent-name';
 import { nowISO } from '@/shared/date';
 import { mkdir, mkdirSync, rename, renameSync, rm, rmSync, writable } from '@/shared/home-files';
+import { unusedPath } from '@/shared/paths';
 import { readable } from '@/shared/readable';
 import { touchSyncLock } from '@/shared/sync-lock';
 import { readTextAsync } from '@/shared/text';
@@ -86,22 +87,26 @@ export interface CompileStatus {
 
 // ── Pending discovery ────────────────────────────────────────────────
 
+/**
+ * Whether a session file holds something to compile.
+ */
+export const isPending = async (logPath: string, state: CompileState): Promise<boolean> => {
+  const fileName = basename(logPath);
+  // A pinned partial is always pending — resume it before anything else.
+  if (state.partial[fileName]) {
+    return true;
+  }
+  const buf = await readFile(logPath);
+  const start = compiledOffset(buf, state.ingested[fileName]);
+  // Pending only if the uncompiled tail actually holds an entry — guards
+  // against re-picking a file whose only growth was trailing whitespace.
+  return start < buf.length && ENTRY_HEADER_RE.test(buf.subarray(start).toString('utf-8'));
+};
+
 async function pendingSessions(state: CompileState): Promise<string[]> {
   const all = await listRawFiles();
-  const results = await Promise.all(
-    all.map(async (logPath) => {
-      const fileName = basename(logPath);
-      // A pinned partial is always pending — resume it before anything else.
-      if (state.partial[fileName]) return logPath;
-      const buf = await readFile(logPath);
-      const start = compiledOffset(buf, state.ingested[fileName]);
-      if (start >= buf.length) return null;
-      // Pending only if the uncompiled tail actually holds an entry — guards
-      // against re-picking a file whose only growth was trailing whitespace.
-      return ENTRY_HEADER_RE.test(buf.subarray(start).toString('utf-8')) ? logPath : null;
-    })
-  );
-  return results.filter((p): p is string => p !== null);
+  const pending = await Promise.all(all.map((logPath) => isPending(logPath, state)));
+  return all.filter((_, index) => pending[index]);
 }
 
 async function feedbackChanged(state: CompileState): Promise<{ changed: boolean; hash: string | null }> {
@@ -114,7 +119,11 @@ async function feedbackChanged(state: CompileState): Promise<{ changed: boolean;
 
 const inboxRelative = (abs: string): string => relative(FOLDERS.INBOX_RAW, abs);
 
-const archivedRelPath = (inboxRel: string): string => posix.join('raw/archive/inbox', ...inboxRel.split(sep));
+/** Where an inbox file is archived. A file dropped again under an old name never replaces the one articles already cite. */
+const archivePath = (inboxRel: string): string => unusedPath(resolve(FOLDERS.INBOX_ARCHIVE, inboxRel));
+
+const archivedRelPath = (archive: string): string =>
+  posix.join('raw/archive/inbox', ...relative(FOLDERS.INBOX_ARCHIVE, archive).split(sep));
 
 async function pruneEmptyInboxDirs(dir: string): Promise<void> {
   if (dir === FOLDERS.INBOX_RAW || inboxRelative(dir).startsWith('..')) {
@@ -128,14 +137,9 @@ async function pruneEmptyInboxDirs(dir: string): Promise<void> {
   await pruneEmptyInboxDirs(dirname(dir));
 }
 
-const unusedDir = (base: string, attempt = 1): string => {
-  const candidate = attempt === 1 ? base : `${base}-${attempt}`;
-  return existsSync(candidate) ? unusedDir(base, attempt + 1) : candidate;
-};
-
 const expandInboxZip = (zip: string): void => {
-  const dest = writable(unusedDir(resolve(dirname(zip), basename(zip, extname(zip)))));
-  const archived = resolve(FOLDERS.INBOX_ARCHIVE, inboxRelative(zip));
+  const dest = writable(unusedPath(resolve(dirname(zip), basename(zip, extname(zip)))));
+  const archived = archivePath(inboxRelative(zip));
   mkdirSync(dirname(archived), { recursive: true });
   try {
     execFileSync('unzip', ['-q', zip, '-d', dest, '-x', '__MACOSX/*'], { stdio: 'ignore' });
@@ -209,14 +213,14 @@ const inlineText = async (inboxPath: string): Promise<string | null> => {
 const readByPathNote = (inboxPath: string): string =>
   `_This file is not inlined here: it is binary, or longer than the compile prompt can carry. Before writing anything, read it from \`${inboxPath}\` with your file-reading tool, in parts (PDFs at most 20 pages at a time) until you have covered all of it. If your host can't read PDFs, run \`pdftotext -layout "${inboxPath}" -\` instead. If you can't read the format at all, write no articles and say which format it was._`;
 
-async function buildInboxPrompt(inboxPath: string): Promise<string> {
+async function buildInboxPrompt(inboxPath: string, archive: string): Promise<string> {
   const fileName = inboxRelative(inboxPath);
   const inboxContent = (await inlineText(inboxPath)) ?? readByPathNote(inboxPath);
   return renderTemplate(INBOX_TEMPLATE, {
     ...agentVars(),
     fileName,
     inboxContent,
-    archivedRelPath: archivedRelPath(fileName),
+    archivedRelPath: archivedRelPath(archive),
     knowledgeDir: FOLDERS.KNOWLEDGE
   });
 }
@@ -304,15 +308,17 @@ export async function pickNext(): Promise<CompileWorkItem | null> {
   if (inboxItems.length > 0) {
     const inboxPath = inboxItems[0];
     const fileName = inboxRelative(inboxPath);
-    const prompt = await buildInboxPrompt(inboxPath);
+    const archive = archivePath(fileName);
+    const prompt = await buildInboxPrompt(inboxPath, archive);
     state.in_flight = `inbox/${fileName}`;
+    state.inbox_picked = { file: fileName, archive: relative(FOLDERS.INBOX_ARCHIVE, archive) };
     await saveState(state);
     return {
       itemId: `inbox:${fileName}`,
       kind: 'inbox',
       fileName,
       prompt,
-      meta: { sourcePath: inboxPath, archivedTo: resolve(FOLDERS.INBOX_ARCHIVE, fileName) }
+      meta: { sourcePath: inboxPath, archivedTo: archive }
     };
   }
 
@@ -361,7 +367,7 @@ const HANDLERS: Array<[string, CompleteHandler]> = [
   ],
   [
     'inbox:',
-    async (itemId) => {
+    async (itemId, state) => {
       const fileName = itemId.slice('inbox:'.length);
       const src = resolve(FOLDERS.INBOX_RAW, fileName);
       const rel = inboxRelative(src);
@@ -369,11 +375,19 @@ const HANDLERS: Array<[string, CompleteHandler]> = [
         throw new Error(`Inbox item is outside the inbox: ${fileName}`);
       }
       if (existsSync(src)) {
-        const dest = resolve(FOLDERS.INBOX_ARCHIVE, fileName);
+        // Where the articles already cite it, so a name taken since then can't be swapped for a free one.
+        const picked = state.inbox_picked?.file === fileName ? state.inbox_picked.archive : undefined;
+        const dest = picked === undefined ? archivePath(fileName) : resolve(FOLDERS.INBOX_ARCHIVE, picked);
+        if (existsSync(dest)) {
+          throw new Error(
+            `${archivedRelPath(dest)} was taken while ${fileName} was being compiled, so it stays in the inbox. Compile it again, and correct what the articles just written cite.`
+          );
+        }
         await mkdir(dirname(dest), { recursive: true });
         await rename(src, dest);
         await pruneEmptyInboxDirs(dirname(src));
       }
+      delete state.inbox_picked;
       return true;
     }
   ]

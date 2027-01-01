@@ -4,7 +4,7 @@ import type { EngineInterface, On } from 'claude-code';
 import { HEARTBEAT_FEATURE } from '../shared/catalog';
 import { errorText } from '../shared/cli';
 import { MESSAGE_CHOICES, noticeText, notesSent, parseDecision, type Decision } from './beat';
-import { runCli } from '../shared/run-cli';
+import { HEARTBEAT_TIMEOUT_MS, runCli } from '../shared/run-cli';
 import { TAB_EMPTY, bandText, parseAsk, parseView, type HeartbeatAsk, type JobVerb } from './contract';
 import { isHeartbeatType, isResponsibilityType, registerGuard } from './guard';
 import { acquire, dashboardLink, ensurePulse, localZone, release, removeLock, restore, roleOf, registerRunner, tickSoon } from './runner';
@@ -20,7 +20,7 @@ const listHint = (plugin: string): string =>
   `/heartbeat run, pause or resume <job> acts on one; /${plugin}:responsibilities turns one on, or takes a new one on.`;
 
 async function said($: EngineInterface, args: readonly string[]): Promise<string> {
-  return runCli($, args).then((stdout) => stdout.trim(), errorText);
+  return runCli($, args, { timeoutMs: HEARTBEAT_TIMEOUT_MS }).then((stdout) => stdout.trim(), errorText);
 }
 
 // A message is a proposal or a note; the CLI finds which by its id.

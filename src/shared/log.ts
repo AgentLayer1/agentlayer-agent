@@ -34,7 +34,7 @@
 import { appendFileSync, mkdirSync, renameSync } from '@/shared/home-files';
 import { ownDataDir, resolveEnv } from '@/shared/naming';
 import { existsSync, statSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 
 // ── Types ─────────────────────────────────────────────────────────────
 
@@ -178,8 +178,8 @@ function writeToFile(line: string): void {
   const logFile = resolveLogFile();
   if (logFile === null) return;
   try {
-    const dir = logFile.slice(0, logFile.lastIndexOf('/'));
-    if (dir && !existsSync(dir)) mkdirSync(dir, { recursive: true });
+    const dir = dirname(logFile);
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     rotateIfNeeded(logFile);
     appendFileSync(logFile, line + '\n');
   } catch (error) {

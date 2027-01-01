@@ -88,7 +88,7 @@ describe('skills', () => {
     }
   );
 
-  test("only the first-run wizard, the release cut, the brain-wide rename, the heartbeat's wake and scouting, the sidebar's Discuss and the throwaway ask are slash-only", () => {
+  test('only the skills reserved for explicit commands are slash-only', () => {
     const slashOnly = skillDirs.filter((skill) => {
       const frontmatter = readFrontmatter(skill);
       return (

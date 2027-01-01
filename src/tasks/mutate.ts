@@ -1,5 +1,4 @@
 import { AGENT_SLUG, FOLDERS, TIMEZONE } from '@/config';
-import { renameSync } from '@/shared/home-files';
 import { createLogger } from '@/shared/log';
 import {
   PostWriteDriftError,
@@ -13,13 +12,11 @@ import {
 import { todayDate } from '@/shared/date';
 import { readText, slugify } from '@/shared/text';
 import { writeFileAtomic } from '@/shared/utils';
-import { existsSync } from 'fs';
-import { dirname, join } from 'path';
-import { withDashboardBatch, writeDashboardSafe } from './dashboard';
+import { join } from 'path';
+import { writeDashboardSafe } from './dashboard';
 import { normalizeHorizon } from './horizon';
 import { issueLabel } from './issue';
 import { buildTaskMap, rewriteLinks } from './link';
-import type { ScanResult } from './resolve';
 import { findTaskById, getNextId, isProject } from './scan';
 import {
   defaultFrontmatter,
@@ -238,136 +235,3 @@ export const appendThread = (id: string, author: string, message: string, type: 
   appendThreadToDisk(task.filePath, type, author, linkedMessage);
   writeDashboardSafe();
 };
-
-// ── Assign Pending IDs ────────────────────────────────────────────────
-// Rename the file, then surgical frontmatter update. Body preserved byte-for-byte
-// (including any unknown keys or content outside our known section headers).
-
-export const assignPendingIds = (tasks: TaskFile[]): string[] => {
-  const assigned: string[] = [];
-
-  for (const task of tasks) {
-    if (task.frontmatter.id !== 'auto' && task.frontmatter.id !== '') continue;
-
-    const project = task.frontmatter.project;
-    if (!project || !existsSync(join(FOLDERS.PROJECTS, project))) {
-      log.warn(`Cannot assign ID: unknown project in ${task.filePath}`);
-      continue;
-    }
-
-    const newId = getNextId(project);
-    const slug = slugify(task.frontmatter.title);
-    const newFileName = `${newId}-${slug}.md`;
-    const newPath = join(dirname(task.filePath), newFileName);
-
-    try {
-      if (task.filePath !== newPath) {
-        renameSync(task.filePath, newPath);
-      }
-      updateTaskOnDisk(newPath, (fm) => {
-        fm.id = newId;
-      });
-    } catch (err) {
-      log.error(`Failed to assign ID for ${task.filePath}`, err);
-      continue;
-    }
-
-    assigned.push(newId);
-    log.info(`Assigned ID ${newId} to task: ${task.frontmatter.title}`);
-  }
-
-  if (assigned.length > 0) writeDashboardSafe();
-  return assigned;
-};
-
-// ── Apply Resolution Results ──────────────────────────────────────────
-// Each bucket in the ScanResult represents one auto-action the scanner detected.
-// For each, mutate the task and append an audit-trail thread entry in one step.
-
-interface ApplyRule {
-  tasks: TaskFile[];
-  /** Stage name — used for logging and in the returned map. */
-  stage: 'unblocked' | 'blocked' | 'closed' | 'manualClosed' | 'clearedBlocker';
-  /** Frontmatter change to apply (or null if the mutation is closeTask). */
-  update: ((task: TaskFile) => Partial<TaskFrontmatter>) | 'close';
-  /** Thread message template — receives the task so it can interpolate context. */
-  message: (task: TaskFile) => string;
-}
-
-const applyBucket = (rule: ApplyRule): string[] => {
-  const ids: string[] = [];
-  for (const task of rule.tasks) {
-    try {
-      if (rule.update === 'close') {
-        closeTask(task.frontmatter.id);
-      } else {
-        updateTask(task.frontmatter.id, rule.update(task));
-      }
-      appendThread(task.frontmatter.id, AGENT_SLUG, rule.message(task), 'warning');
-      ids.push(task.frontmatter.id);
-    } catch (err) {
-      log.error(`Failed to apply ${rule.stage} to ${task.frontmatter.id}`, err);
-    }
-  }
-  return ids;
-};
-
-export const applyResolution = (
-  result: ScanResult
-): {
-  unblockedIds: string[];
-  blockedIds: string[];
-  closedIds: string[];
-  manualClosedIds: string[];
-  clearedBlockerIds: string[];
-  assignedIds: string[];
-} =>
-  // Defer dashboard rebuilds — each bucket mutation otherwise triggers a full
-  // task-tree rescan + TASKS.md write. With N tasks across 5 buckets that's
-  // 5N+ rebuilds; batching collapses to one.
-  withDashboardBatch(() => {
-    const unblockedIds = applyBucket({
-      tasks: result.unblocked,
-      stage: 'unblocked',
-      update: () => ({ status: 'active' }),
-      message: () => 'Auto: All dependencies resolved. Status -> active.'
-    });
-
-    const blockedIds = applyBucket({
-      tasks: result.autoBlocked,
-      stage: 'blocked',
-      update: () => ({ status: 'blocked' }),
-      message: (t) => {
-        const reason = t.frontmatter.blocked_by
-          ? `External blocker: ${t.frontmatter.blocked_by}`
-          : `Unresolved dependencies: ${t.frontmatter.depends_on.join(', ')}`;
-        return `Auto: ${reason}. Status -> blocked.`;
-      }
-    });
-
-    const closedIds = applyBucket({
-      tasks: result.autoClosed,
-      stage: 'closed',
-      update: 'close',
-      message: () => 'Auto: All checklist items complete. Closing.'
-    });
-
-    const manualClosedIds = applyBucket({
-      tasks: result.manualClosed,
-      stage: 'manualClosed',
-      update: () => ({ closed: todayDate() }),
-      message: () => 'Auto: Closed date set. Status was changed by hand in the file.'
-    });
-
-    const clearedBlockerIds = applyBucket({
-      tasks: result.clearedBlockers,
-      stage: 'clearedBlocker',
-      update: () => ({ blocked_by: '' }),
-      message: (t) =>
-        `Auto: Status manually set to ${t.frontmatter.status} but blocked_by was still set ("${t.frontmatter.blocked_by}"). Clearing blocked_by.`
-    });
-
-    const assignedIds = assignPendingIds(result.pendingIds);
-
-    return { unblockedIds, blockedIds, closedIds, manualClosedIds, clearedBlockerIds, assignedIds };
-  });

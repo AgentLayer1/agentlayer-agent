@@ -40,6 +40,17 @@ describe('lint broken links', () => {
 });
 
 describe('lint backlinks', () => {
+  test("a title that reads as a replacement pattern doesn't rewrite the article it's linked from", async () => {
+    const concepts = join(FOLDERS.KNOWLEDGE, 'concepts');
+    mkdirSync(concepts, { recursive: true });
+    writeFileSync(join(concepts, 'acme-goal.md'), '---\ntitle: Reaching $10K MRR\n---\n\nSee [[concepts/acme-plan]].\n');
+    writeFileSync(join(concepts, 'acme-plan.md'), '---\ntitle: Acme plan\n---\n\nBody.\n\n## See Also\n\n- [[concepts/acme-other]]\n');
+    await run({ fixMode: true });
+    expect(readFileSync(join(concepts, 'acme-plan.md'), 'utf-8')).toContain(
+      'Body.\n\n## See Also\n- [[concepts/acme-goal]]\n\n- [[concepts/acme-other]]\n'
+    );
+  });
+
   test('a CRLF article with a See Also section gets the backlink under it, once', async () => {
     const concepts = join(FOLDERS.KNOWLEDGE, 'concepts');
     mkdirSync(concepts, { recursive: true });

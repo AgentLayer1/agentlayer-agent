@@ -101,6 +101,8 @@ describe('parseMoney', () => {
     expect(parseMoney('(12.00)')).toBe(-12);
     expect(parseMoney('12.00-')).toBe(-12);
     expect(parseMoney('RM 5.00 DR')).toBe(-5);
+    expect(parseMoney('5.00DR')).toBe(-5);
+    expect(parseMoney('5.00 IDR')).toBe(5);
     expect(parseMoney('5.00 CR')).toBe(5);
     expect(parseMoney('-7')).toBe(-7);
     expect(parseMoney('MYR -12.34')).toBe(-12.34);
@@ -125,6 +127,7 @@ describe('parseDate', () => {
   test('refuses a date that does not exist or does not match', () => {
     expect(() => parseDate('31/02/2026', 'DD/MM/YYYY')).toThrow('not a real date');
     expect(() => parseDate('2026/10/05', 'DD/MM/YYYY')).toThrow('does not match');
+    expect(() => parseDate('01/01/2027', 'DD/MM/YY')).toThrow('does not match');
   });
 });
 
@@ -376,7 +379,7 @@ describe('importStatement', () => {
       opening: 100,
       closing: 90
     });
-    expect(proven).toMatchObject({ check: Check.Checked, alreadyImported: false, added: 1, replaced: first.filed });
+    expect(proven).toMatchObject({ check: Check.Checked, alreadyImported: false, added: 1, replaced: [first.filed] });
     const statements = readFileSync(join(dir, 'data/statements.csv'), 'utf8').trim().split('\n');
     expect(statements).toHaveLength(2);
     expect(statements[1]).toContain('acme-main,2026-10-01,2026-10-31,100,90,MYR,,,checked,');
@@ -388,6 +391,140 @@ describe('importStatement', () => {
     expect(
       importStatement({ dir, file: csv('2026-10-05,SHOP A,-10,\n', 'export-again'), account: 'acme-main', ...period })
     ).toMatchObject({ alreadyImported: true, added: 0 });
+  });
+
+  test('a proven statement replaces an export whose period was taken from its lines', () => {
+    const dir = home();
+    const csv = (body: string, name: string) =>
+      write(dir, `data/inbox/${name}.csv`, `date,description,amount,balance\n${body}`);
+    const first = importStatement({
+      dir,
+      file: csv('2026-10-05,SHOP A,-10,\n2026-10-20,PAY,50,\n', 'export'),
+      account: 'acme-main'
+    });
+    expect(first).toMatchObject({ from: '2026-10-05', to: '2026-10-20', check: Check.Unchecked });
+    const proven = importStatement({
+      dir,
+      file: csv('2026-10-05,SHOP A KUALA LUMPUR,-10,90\n2026-10-20,SALARY PAY,50,140\n', 'statement'),
+      account: 'acme-main',
+      from: '2026-10-01',
+      to: '2026-10-31'
+    });
+    expect(proven).toMatchObject({ check: Check.Checked, added: 2, replaced: [first.filed] });
+    const transactions = readFileSync(join(dir, 'data/transactions/acme/2026.csv'), 'utf8').trim().split('\n');
+    expect(transactions.slice(1).map((row) => row.split(',')[6])).toEqual(['SHOP A KUALA LUMPUR', 'SALARY PAY']);
+  });
+
+  describe('a proven statement over exports without balances', () => {
+    const load = (dir: string, name: string, body: string, period: { from?: string; to?: string } = {}) =>
+      importStatement({
+        dir,
+        file: write(dir, `data/inbox/${name}.csv`, `date,description,amount,balance\n${body}`),
+        account: 'acme-main',
+        ...period
+      });
+    const stored = (dir: string, year: string): string[] =>
+      readFileSync(join(dir, `data/transactions/acme/${year}.csv`), 'utf8')
+        .trim()
+        .split('\n')
+        .slice(1)
+        .map((row) => row.split(',')[6] ?? '');
+
+    test('keeps an export with a line outside its period, whatever order the export was in', () => {
+      const dir = home();
+      const early = load(dir, 'export', '2026-10-05,SHOP A,-10,\n2026-09-28,RENT,-100,\n2026-10-20,PAY,50,\n');
+      expect(early).toMatchObject({ from: '2026-09-28', to: '2026-10-20' });
+      const proven = load(dir, 'statement', '2026-10-05,SHOP A,-10,90\n2026-10-20,PAY,50,140\n', {
+        from: '2026-10-01',
+        to: '2026-10-31'
+      });
+      expect(proven).toMatchObject({ check: Check.Checked, replaced: [] });
+      expect(stored(dir, '2026')).toContain('RENT');
+    });
+
+    test('replaces every export inside its period', () => {
+      const dir = home();
+      const first = load(dir, 'first', '2026-10-05,SHOP A,-10,\n');
+      const second = load(dir, 'second', '2026-10-20,PAY,50,\n');
+      const proven = load(dir, 'statement', '2026-10-05,SHOP A KUALA LUMPUR,-10,90\n2026-10-20,SALARY PAY,50,140\n', {
+        from: '2026-10-01',
+        to: '2026-10-31'
+      });
+      expect(proven.replaced).toEqual([first.filed ?? '', second.filed ?? '']);
+      expect(stored(dir, '2026')).toEqual(['SHOP A KUALA LUMPUR', 'SALARY PAY']);
+      expect(readFileSync(join(dir, 'data/statements.csv'), 'utf8').trim().split('\n')).toHaveLength(2);
+    });
+
+    test('replaces one of its own period that holds an earlier purchase the statement lists too', () => {
+      const dir = home();
+      const period = { from: '2026-10-01', to: '2026-10-31' };
+      const first = load(dir, 'export', '2026-09-30,SHOP A,-10,\n2026-10-20,CAFE,-5,\n', period);
+      const proven = load(dir, 'statement', '2026-09-30,SHOP A KUALA LUMPUR,-10,90\n2026-10-20,CAFE KLCC,-5,85\n', period);
+      expect(proven.replaced).toEqual([first.filed ?? '']);
+      expect(stored(dir, '2026')).toEqual(['SHOP A KUALA LUMPUR', 'CAFE KLCC']);
+    });
+
+    test('every month it covers stays in for the books, under its own name, across New Year too', () => {
+      const dir = home();
+      const exports = [
+        load(dir, 'november', '2026-11-10,SHOP A,-10,\n'),
+        load(dir, 'december', '2026-12-28,SHOP B,-10,\n'),
+        load(dir, 'january', '2027-01-05,PAY,50,\n')
+      ];
+      const proven = load(
+        dir,
+        'statement',
+        '2026-11-10,SHOP A KLCC,-10,90\n2026-12-28,SHOP B KLCC,-10,80\n2027-01-05,SALARY,50,130\n',
+        { from: '2026-11-01', to: '2027-01-31' }
+      );
+      expect(proven.replaced).toEqual(exports.map(({ filed }) => filed ?? ''));
+      const rows = ['2026', '2027'].flatMap((year) =>
+        readFileSync(join(dir, `data/ledger/acme/${year}.csv`), 'utf8').trim().split('\n').slice(1)
+      );
+      expect(rows.map((row) => row.slice(0, 7))).toEqual(['2026-11', '2026-12', '2027-01']);
+      expect(rows.every((row) => row.includes(`,${proven.filed},`))).toBe(true);
+    });
+  });
+
+  test("a bank's export under our own staged header still goes through its map, and staged lines never do", () => {
+    const dir = home();
+    write(
+      dir,
+      'importers/acme-card.md',
+      '# Acme card\n\n## Columns\n\n```yaml\ndate: date\ndate_format: DD/MM/YYYY\ndescription: description\namount: amount\ninvert: true\n```\n'
+    );
+    const header = 'date,description,amount,balance\n';
+    const bank = importStatement({
+      dir,
+      file: write(dir, 'data/inbox/card.csv', `${header}02/10/2026,SHOP,20.00,\n`),
+      account: 'acme-card'
+    });
+    expect(bank).toMatchObject({ from: '2026-10-02', added: 1 });
+    const staged = importStatement({
+      dir,
+      file: write(dir, 'data/inbox/.staged/card.csv', `${header}2026-11-02,CAFE,-5.00,\n`),
+      account: 'acme-card'
+    });
+    expect(staged).toMatchObject({ from: '2026-11-02', added: 1 });
+    const amounts = readFileSync(join(dir, 'data/transactions/acme/2026.csv'), 'utf8').trim().split('\n').slice(1);
+    expect(amounts.map((row) => row.split(',')[3])).toEqual(['-20', '-5']);
+  });
+
+  test("a bank's own Date,Description,Amount export goes through its column map", () => {
+    const dir = home();
+    write(
+      dir,
+      'importers/acme-card.md',
+      '# Acme card\n\n## Columns\n\n```yaml\ndate: Date\ndate_format: DD/MM/YYYY\ndescription: Description\namount: Amount\nbalance: Balance\ninvert: true\n```\n'
+    );
+    const report = importStatement({
+      dir,
+      file: write(dir, 'data/inbox/card.csv', 'Date,Description,Amount,Balance\n02/10/2026,SHOP,20.00,120.00\n05/10/2026,CAFE,5.00,125.00\n'),
+      account: 'acme-card'
+    });
+    expect(report).toMatchObject({ check: Check.Checked, closing: -125 });
+    const transactions = readFileSync(join(dir, 'data/transactions/acme/2026.csv'), 'utf8').trim().split('\n');
+    expect(transactions.slice(1).map((row) => row.split(',')[3])).toEqual(['-20', '-5']);
   });
 
   test('a statement that does not add up is refused and nothing is written', () => {

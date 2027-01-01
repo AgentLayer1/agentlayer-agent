@@ -15,9 +15,7 @@
   --green: #24804b;
   --grey: #747a84;
   --purple: #8853c5;
-  --pink: #c43672;
   --teal: #067688;
-  --yellow: #987314;
   --orange: #ab5907;
   --red: #c53335;
   --select: #096bdc;
@@ -62,9 +60,7 @@
     --green: #60d587;
     --grey: #a0a5ae;
     --purple: #c09aff;
-    --pink: #ff85b6;
     --teal: #60d6df;
-    --yellow: #e8c66c;
     --orange: #ffb263;
     --red: #ff8079;
     --select: #165fbd;
@@ -97,7 +93,7 @@ body {
 }
 button, input { appearance: none; color: inherit; font: inherit; border: 0; background: none; margin: 0; padding: 0; }
 button, summary { user-select: none; }
-button:enabled, select:enabled, label:has(select:enabled), summary, a[href] { cursor: pointer; }
+button:enabled, summary, a[href] { cursor: pointer; }
 .search { cursor: text; }
 a { color: inherit; text-decoration: none; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
@@ -281,8 +277,6 @@ summary::-webkit-details-marker { display: none; }
 .btn { min-height: 26px; overflow-wrap: anywhere; }
 .btn.main { background: linear-gradient(#ffffff19, transparent), #6151c7; }
 .evidence { margin-top: 8px; }
-.evidence summary { font-size: 12px; color: var(--accent); font-weight: 540; width: fit-content; padding-right: 6px; }
-.evidence .trail { color: inherit; }
 .evidence .fact { line-height: 1.45; white-space: pre-wrap; }
 .related { margin-top: 10px; border-top: .5px solid var(--rim); padding-top: 10px; }
 .related strong { display: block; margin-bottom: 4px; font-weight: 600; font-size: 12px; }

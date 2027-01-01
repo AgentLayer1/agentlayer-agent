@@ -1,6 +1,6 @@
 import type { TriggerEvent } from '@/heartbeat/inbox';
 import { kindOf, type JobKind } from '@/responsibilities/kinds';
-import { DAY_MS, isoMs } from '@/shared/date';
+import { DAY_MS, isoMs, todayDate } from '@/shared/date';
 import { ENGAGE, RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
 
 export const OUTCOME = {
@@ -225,8 +225,8 @@ export const applyRunEnd = (
     isWatch && outcome === OUTCOME.error && failuresInARow(current.history) + 1 >= WATCH_FAILURES;
   const line = gaveUp
     ? `paused after ${WATCH_FAILURES} failed runs in a row: ${text}`
-    : stale
-      ? `still waiting on ${text} since ${(waitingSince ?? '').slice(0, 10)}`
+    : stale && waitingSince
+      ? `still waiting on ${text} since ${todayDate(new Date(waitingSince))}`
       : text;
   const state: RunState = stale || gaveUp
     ? RUN_STATE.needsYou

@@ -6,9 +6,16 @@
  * imports config). Three copies of the same three lines used to live in those files, and they
  * had already drifted — two handled `~/foo` but not a bare `~`.
  */
-import { lstatSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+
+/** `path` when nothing is there, else the first free `name-2.ext`, `name-3.ext`, … beside it. */
+export const unusedPath = (path: string, attempt = 1): string => {
+  const extension = extname(path);
+  const candidate = attempt === 1 ? path : join(dirname(path), `${basename(path, extension)}-${attempt}${extension}`);
+  return existsSync(candidate) ? unusedPath(path, attempt + 1) : candidate;
+};
 
 /** Git Bash and Cygwin spell C:\Users as /c/Users or /cygdrive/c/Users; Windows path APIs need the drive form. */
 export const driveForm = (path: string): string => path.replace(/^\/(?:cygdrive\/)?([a-z])(?:\/|$)/i, '$1:/');

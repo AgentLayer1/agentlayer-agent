@@ -15,17 +15,17 @@ export const TASK_REF = '[a-z]{2}\\d*-\\d{3,}';
 /**
  * Derive a project prefix from its slug — the fallback for a project with no
  * task files yet to infer from.
- *   - 2+ hyphen-separated parts: first letter of the first two (`agent-layer` → `al`)
+ *   - 2+ words: first letter of the first two (`agent-layer` → `al`, `3d_tools` → `dt`)
  *   - single word: first two letters (`homestead` → `ho`)
+ * Always two letters, which is what a task file's name and an id in prose are found by.
  */
 export const derivePrefix = (slug: string): string => {
-  const parts = slug.toLowerCase().split('-').filter(Boolean);
-  if (parts.length >= 2)
-    return parts
-      .slice(0, 2)
-      .map((part) => part[0])
-      .join('');
-  return slug.slice(0, 2).toLowerCase();
+  const words = slug
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter(Boolean);
+  const [first = '', second] = words;
+  return `${second === undefined ? first : `${first[0]}${second[0]}`}tk`.slice(0, 2);
 };
 
 /**

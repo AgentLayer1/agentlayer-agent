@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 // Config-free by design (see header): prefix assignment is pure string work.
-import { assignPrefixes, derivePrefix } from './prefix';
+import { assignPrefixes, derivePrefix, TASK_FILE, TASK_REF } from './prefix';
 
 const entry = (project: string, inferred: string | null = null) => ({ project, inferred });
 
@@ -14,6 +14,15 @@ describe('derivePrefix', () => {
     expect(derivePrefix('agent-layer')).toBe('al');
     expect(derivePrefix('field-notes')).toBe('fn');
     expect(derivePrefix('weekly-planning-routine')).toBe('wp');
+  });
+
+  test('any legal slug gets a prefix its task files and its ids in prose can be found by', () => {
+    const slugs = { '3d-printer': 'dp', '3d_tools': 'dt', '2026-trip': 'tr', h2o: 'ho', x: 'xt', '2026': 'tk' };
+    for (const [slug, prefix] of Object.entries(slugs)) {
+      expect(derivePrefix(slug), slug).toBe(prefix);
+      expect(`${prefix}-001-first.md`).toMatch(TASK_FILE);
+      expect(`${prefix}-001`).toMatch(new RegExp(`^${TASK_REF}$`));
+    }
   });
 });
 

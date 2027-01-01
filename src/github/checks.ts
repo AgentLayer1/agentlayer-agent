@@ -19,8 +19,10 @@ export const CheckRowSchema = z.object({
 export type CheckRow = z.infer<typeof CheckRowSchema>;
 
 export const ActionsRunsSchema = z.object({
-  workflow_runs: z.array(z.object({ id: z.number(), name: z.string().nullish(), event: z.string() }))
+  workflow_runs: z.array(z.object({ id: z.number(), workflow_id: z.number(), name: z.string().nullish(), event: z.string() }))
 });
+
+type ActionsRun = z.infer<typeof ActionsRunsSchema>['workflow_runs'][number];
 
 export const ActionsJobsSchema = z.object({
   jobs: z.array(
@@ -34,6 +36,8 @@ export const ActionsJobsSchema = z.object({
     })
   )
 });
+
+type ActionsJobs = z.infer<typeof ActionsJobsSchema>['jobs'];
 
 export const CommitStatusSchema = z.object({
   statuses: z.array(
@@ -80,10 +84,7 @@ export const bucketOf = (state: string): 'pass' | 'fail' | 'pending' | 'skipping
 /**
  * One Actions run's jobs as check rows: each job is the check run Actions posted for it.
  */
-export const jobChecks = (
-  run: z.infer<typeof ActionsRunsSchema>['workflow_runs'][number],
-  jobs: z.infer<typeof ActionsJobsSchema>['jobs']
-): CheckRow[] =>
+export const jobChecks = (run: ActionsRun, jobs: ActionsJobs): CheckRow[] =>
   jobs.map((job) => {
     const state = (job.conclusion ?? job.status).toUpperCase();
     return {
@@ -97,6 +98,23 @@ export const jobChecks = (
       completedAt: job.completed_at ?? '',
       description: ''
     };
+  });
+
+/**
+ * The checks of a commit's Actions runs, which GitHub lists newest first. A job gives way only to one of the same name
+ * in a later run of its workflow for the same event: a later run that hasn't started its jobs, or skipped them, says
+ * nothing about a failure before it.
+ */
+export const latestChecks = (runs: readonly { run: ActionsRun; jobs: ActionsJobs }[]): CheckRow[] =>
+  runs.flatMap(({ run, jobs }, index) => {
+    const later = runs
+      .slice(0, index)
+      .filter((other) => other.run.workflow_id === run.workflow_id && other.run.event === run.event)
+      .flatMap((other) => other.jobs.map((job) => job.name));
+    return jobChecks(
+      run,
+      jobs.filter((job) => !later.includes(job.name))
+    );
   });
 
 /**

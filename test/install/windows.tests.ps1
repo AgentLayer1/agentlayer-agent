@@ -206,6 +206,17 @@ Test-Case '-Dev -Clone passed as parameters keeps the clone folder' {
   Assert-Contains $run.Out "claude plugin marketplace add '$clone'"
 }
 
+Test-Case '-Packs keeps the requested tools and rejects unknown names' {
+  $machine = New-SetUpMachine
+  $run = Invoke-Scenario $machine $all -GuideArgs "-Prereqs -List -Marketplace -Packs 'media,search'"
+  Assert-Contains $run.Out 'ffmpeg'
+  Assert-Contains $run.Out 'Perplexity account'
+  Assert-NotContains $run.Out 'Analyze YouTube links'
+  $invalid = Invoke-Scenario $machine $all -GuideArgs '-Prereqs -List -Marketplace -Packs bad'
+  Assert-Equal $invalid.Code 2
+  Assert-Contains $invalid.Out "isn't a pack list"
+}
+
 Test-Case 'a ready new folder ends with setup''s command, with the name passed on' {
   $machine = New-SetUpMachine
   $ada = Join-Path $machine.Agents 'Ada'
