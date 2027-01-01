@@ -35,24 +35,14 @@ const joined = (pending: ShellJoiner | undefined, separator: ';' | '|' | '&' | '
   return pending === '&' && separator === '&' ? '&&' : separator;
 };
 
-const HEREDOC = /(?<!<)<<-?\s*(["']?)([\w.-]+)\1/;
+const HEREDOC = /^<<-?[ \t]*(["']?)([\w.-]+)\1/;
 const REDIRECT = /^(?:&>>?|>\||[<>]+&?(?:\d+-?|-)?)/;
 
-const withoutHeredocBodies = (script: string): string => {
-  const lines = script.split('\n');
-  const kept: string[] = [];
-  let delimiter: string | undefined;
-  for (const line of lines) {
-    if (delimiter !== undefined) {
-      if (line.trim() === delimiter) {
-        delimiter = undefined;
-      }
-      continue;
-    }
-    kept.push(line);
-    delimiter = HEREDOC.exec(line)?.[2];
-  }
-  return kept.join('\n');
+/** Where the line after the heredoc body at `from` starts; `from` when no line closes it, as in `$((1 << bits))`. */
+const afterHeredoc = (source: string, from: number, delimiter: string): number => {
+  const lines = source.slice(from).split('\n');
+  const end = lines.findIndex((line) => line.trim() === delimiter);
+  return end < 0 ? from : Math.min(source.length, from + lines.slice(0, end + 1).join('\n').length + 1);
 };
 
 /**
@@ -60,11 +50,11 @@ const withoutHeredocBodies = (script: string): string => {
  * hold, a subshell or command substitution is its own command one level deeper, and heredoc
  * bodies and comments are dropped. Commands come out in the order they end.
  */
-export function scanShell(script: string, dialect: ShellDialect = 'posix'): ShellCommand[] {
+export function scanShell(source: string, dialect: ShellDialect = 'posix'): ShellCommand[] {
   const escape = dialect === 'powershell' ? '`' : '\\';
-  const source = withoutHeredocBodies(script);
   const commands: ShellCommand[] = [];
   let lastShell = 0;
+  let heredocs: string[] = [];
 
   const scan = (
     start: number,
@@ -149,13 +139,22 @@ export function scanShell(script: string, dialect: ShellDialect = 'posix'): Shel
           inWord = false;
         }
         endWord();
-        const operator = REDIRECT.exec(source.slice(i))?.[0] ?? ch;
+        const rest = source.slice(i);
+        const operator = REDIRECT.exec(rest)?.[0] ?? ch;
         words.push({ text: fd + operator, globbed: false, expands: false, operator: true });
+        const delimiter = HEREDOC.exec(rest)?.[2];
+        if (delimiter !== undefined) {
+          heredocs.push(delimiter);
+        }
         i += operator.length;
       } else if (ch === '\n' || ch === ';' || ch === '|' || ch === '&') {
         endCommand();
         pending = { separator: joined(pending?.separator, ch), shell: shells.at(-1) ?? 0 };
         i += 1;
+        if (ch === '\n') {
+          i = heredocs.reduce((from, delimiter) => afterHeredoc(source, from, delimiter), i);
+          heredocs = [];
+        }
       } else if (ch === ' ' || ch === '\t') {
         endWord();
         i += 1;

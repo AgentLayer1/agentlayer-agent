@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
+  clearEnvOverride,
   configuredDatabases,
   connectionHost,
   deriveForkName,
@@ -125,6 +129,23 @@ describe('removeEnvLine', () => {
 
   test('removes a CRLF line whole and leaves the file its own line endings', () => {
     expect(removeEnvLine('DATABASE_URL="x"\r\nFOO=bar\r\n', 'DATABASE_URL')).toBe('FOO=bar\r\n');
+  });
+});
+
+describe('clearEnvOverride', () => {
+  test("removes the line that points at the fork, and leaves one of the developer's own", () => {
+    const dir = mkdtempSync(join(tmpdir(), 'fork-env-'));
+    const path = join(dir, '.env.local');
+    try {
+      writeFileSync(path, 'DATABASE_URL="postgres://ada@localhost/mine"\n');
+      expect(clearEnvOverride(dir, 'DATABASE_URL', 'app_fork')).toBeNull();
+      expect(readFileSync(path, 'utf8')).toContain('/mine');
+      writeFileSync(path, 'DATABASE_URL="postgres://ada@localhost/app_fork"\n');
+      expect(clearEnvOverride(dir, 'DATABASE_URL', 'app_fork')).toBe(path);
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

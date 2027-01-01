@@ -83,6 +83,18 @@ describe('scanShell', () => {
       { depth: 0, words: ['echo', 'done'] }
     ]);
     expect(texts('grep x <<< "cd /y"')).toEqual([{ depth: 0, words: ['grep', 'x', '<<<', 'cd /y'] }]);
+    expect(texts('cat <<A <<B\ncd /a\nA\ncd /b\nB\nls').at(-1)?.words).toEqual(['ls']);
+    expect(texts('cat <<A <<B\ncd /a\nA\ncd /b\nB\nls')).toHaveLength(2);
+  });
+
+  test('keeps the commands after a << that opens no heredoc', () => {
+    const last = (script: string) => texts(script).at(-1)?.words;
+    expect(last('grep "<<EOF" notes.md\ngit stash')).toEqual(['git', 'stash']);
+    expect(last("grep '<<EOF' notes.md\ngit stash\nEOF")).toEqual(['EOF']);
+    expect(texts("grep '<<EOF' notes.md\ngit stash\nEOF")).toHaveLength(3);
+    expect(last('echo $((1<<20))\ngit stash')).toEqual(['git', 'stash']);
+    expect(last('echo $((1 << bits))\ngit stash')).toEqual(['git', 'stash']);
+    expect(last('ls # <<EOF\ngit stash')).toEqual(['git', 'stash']);
   });
 
   test('records the separator before each command, and the shell it was written in', () => {

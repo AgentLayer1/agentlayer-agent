@@ -155,13 +155,19 @@ const writeEnvOverride = (
   return { path, written: true, existing };
 };
 
-/** Remove the override line from `<dir>/.env.local`, deleting the file if nothing else remains. */
-const clearEnvOverride = (dir: string, envVar: string): string | null => {
+const databaseIn = (url: string | null): string => decodeDbName((URL.parse(url ?? '')?.pathname ?? '').replace(/^\//, ''));
+
+/**
+ * Remove the override line from `<dir>/.env.local`, deleting the file if nothing else remains. A value that points at
+ * another database is the developer's own, and stays.
+ */
+export const clearEnvOverride = (dir: string, envVar: string, database: string): string | null => {
   const path = join(dir, OVERRIDE_FILE);
-  if (!existsSync(path)) {
+  const current = existsSync(path) ? readFileSync(path, 'utf8') : '';
+  if (databaseIn(readEnvLine(current, envVar)) !== database) {
     return null;
   }
-  const next = removeEnvLine(readFileSync(path, 'utf8'), envVar);
+  const next = removeEnvLine(current, envVar);
   if (next === null) {
     rmSync(path);
   } else {
@@ -273,7 +279,7 @@ export const tools: ToolDef[] = [
         if (drop) {
           await terminateSessions(client, forkDb);
           await client.query(`DROP DATABASE IF EXISTS ${quoteIdent(forkDb)}`);
-          const overrideCleared = repointEnv && cwd ? clearEnvOverride(cwd, envVar) : undefined;
+          const overrideCleared = repointEnv && cwd ? clearEnvOverride(cwd, envVar, forkDb) : undefined;
           return { dropped: forkDb, connection: resolved.name, overrideCleared: overrideCleared ?? undefined };
         }
 

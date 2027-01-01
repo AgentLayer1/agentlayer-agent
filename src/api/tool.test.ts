@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { argsProblem, interpolateArgs, scrub, tools } from './tool';
+import { argsProblem, basicAuth, interpolateArgs, scrub, tools } from './tool';
 
 describe('interpolateArgs', () => {
   test('substitutes placeholders from the env map', () => {
@@ -44,6 +44,12 @@ describe('scrub', () => {
 
   test('short values (<4 chars) are not scrubbed to avoid mangling output', () => {
     expect(scrub('status 200 ok', { PORT: '200' })).toBe('status 200 ok');
+  });
+
+  test('a -u pair is scrubbed in the base64 form curl sends it in', () => {
+    const auth = basicAuth(['-v', '-u', 'ada:hunter2hunter2', 'https://api.example.com']);
+    expect(scrub(`> Authorization: Basic ${btoa('ada:hunter2hunter2')}`, auth)).toBe('> Authorization: Basic {{BASIC_AUTH}}');
+    expect(basicAuth(['https://api.example.com'])).toEqual({});
   });
 });
 

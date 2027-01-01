@@ -256,7 +256,9 @@ export const tools: ToolDef[] = [
         connection,
         timeout_ms ?? 30000,
         async (client) => {
-          const result = await client.query({ text: sql, values: params });
+          // The extended protocol takes one statement, so a leading `COMMIT;` can't end the read-only transaction.
+          const query: pg.QueryConfig & { queryMode: 'extended' } = { text: sql, values: params, queryMode: 'extended' };
+          const result = await client.query(query);
           return {
             connection,
             database,
