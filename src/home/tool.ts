@@ -14,6 +14,7 @@ import { historyStatus, restorePointer, setupHistory } from '@/home/history';
 import { SERVES_FROM_ROOTS } from '@/home/roots';
 import { saveSetupAnswers, type SavedAnswers } from '@/home/setup-answers';
 import { host } from '@/hosts/registry';
+import { envWithoutSecrets } from '@/shared/env';
 import { valueAt } from '@/shared/json-block';
 import { bunFlags } from '@/shared/naming';
 import { resolvedPath } from '@/shared/paths';
@@ -83,14 +84,16 @@ const REFRESH_STEP_TIMEOUT_MS = 150_000;
 const refreshCodexCopy = async (): Promise<RefreshStep[]> => {
   const steps = checkRegistration({ home: FOLDERS.HOME, pluginRoot: FOLDERS.ROOT })
     .findings.filter((finding) => finding.host === 'codex' && finding.kind === 'stale-copy')
-    .flatMap((finding) => finding.steps ?? []);
-  return steps.reduce<Promise<RefreshStep[]>>(async (done, step) => {
+    .flatMap(({ steps: each = [], codexDir }) => each.map((step) => ({ step, codexDir })));
+  return steps.reduce<Promise<RefreshStep[]>>(async (done, { step, codexDir }) => {
     const ran = await done;
     const command = step.join(' ');
     if (ran.some((each) => each.status !== 'ok')) {
       return [...ran, { command, status: 'skipped', output: '' }];
     }
-    return runGroup(step, { cwd: FOLDERS.HOME, timeoutMs: REFRESH_STEP_TIMEOUT_MS }).then(
+    // An agent's own account holds links to the operator's Codex settings, which Codex would write over from there.
+    const env = { ...envWithoutSecrets(), ...(codexDir ? { CODEX_HOME: codexDir } : {}) };
+    return runGroup(step, { cwd: FOLDERS.HOME, timeoutMs: REFRESH_STEP_TIMEOUT_MS, env }).then(
       (proc): RefreshStep[] => [
         ...ran,
         {

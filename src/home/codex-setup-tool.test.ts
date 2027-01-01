@@ -1,5 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, resolve } from 'node:path';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
@@ -52,7 +61,7 @@ describe('codex_setup tool', () => {
       // A stand-in codex that logs each call and fails an add while a FAIL file sits beside it.
       writeFileSync(
         resolve(BIN, 'codex'),
-        `#!/bin/sh\necho "$*" >> '${LOG}'\n[ "$2" = add ] && [ -f '${CODEX}/FAIL' ] && { echo 'add failed' >&2; exit 1; }\nexit 0\n`
+        `#!/bin/sh\necho "$*" >> '${LOG}'\necho "$CODEX_HOME" >> '${LOG}.folders'\n[ "$2" = add ] && [ -f '${CODEX}/FAIL' ] && { echo 'add failed' >&2; exit 1; }\nexit 0\n`
       );
       chmodSync(resolve(BIN, 'codex'), 0o755);
       writeFileSync(resolve(CODEX, 'config.toml'), `[plugins."${id}"]\nenabled = true\n`);
@@ -94,6 +103,21 @@ describe('codex_setup tool', () => {
       expect(readFileSync(LOG, 'utf-8')).toBe(`plugin remove ${id}\nplugin add ${id}\n`);
       expect(result.copyRefresh?.map((step) => step.status)).toEqual(['ok', 'ok']);
       expect(result.message).toContain('was refreshed');
+    });
+
+    test("from an agent's own account it works on the operator's folder, which the account only links to", async () => {
+      const account = resolve(CODEX, 'Documents-Agents-Nova.codex');
+      mkdirSync(account);
+      writeFileSync(resolve(account, 'agent-home'), HOME);
+      symlinkSync(resolve(CODEX, 'config.toml'), resolve(account, 'config.toml'));
+      rmSync(`${LOG}.folders`, { force: true });
+      process.env.CODEX_HOME = account;
+      try {
+        expect((await setup()).copyRefresh?.map((step) => step.status)).toEqual(['ok', 'ok']);
+      } finally {
+        process.env.CODEX_HOME = CODEX;
+      }
+      expect(readFileSync(`${LOG}.folders`, 'utf-8')).toBe(`${CODEX}\n${CODEX}\n`);
     });
 
     test('a step that fails stops the rest, and the message names every command left to run', async () => {

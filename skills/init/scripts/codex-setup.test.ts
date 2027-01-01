@@ -326,6 +326,7 @@ describe('codex-setup mcp registration', () => {
       tool_timeout_sec: 600,
       startup_timeout_sec: 30,
       default_tools_approval_mode: 'approve',
+      env_vars: ['CODEX_HOME'],
       env: { AGENT_HOME: home, PLAYWRIGHT_BROWSERS_PATH: '0' },
       // The flag offers the tool that writes the files the profile below keeps read-only, so its prompt always comes too.
       tools: { [WIRING_WRITE]: { approval_mode: 'prompt' }, [SETUP_ANSWERS]: { approval_mode: 'prompt' } }
@@ -854,17 +855,18 @@ describe('codex-setup mcp registration', () => {
     seed(
       home,
       'config.toml',
-      `[mcp_servers.${PLUGIN_NAME}]\ncommand = "bun"\nstartup_timeout_sec = 60\n\n[mcp_servers.${PLUGIN_NAME}.env]\nAGENT_HOME = "/x"\nSERPAPI_KEY = "k"\n`
+      `[mcp_servers.${PLUGIN_NAME}]\ncommand = "bun"\nstartup_timeout_sec = 60\nenv_vars = ["MINE"]\n\n[mcp_servers.${PLUGIN_NAME}.env]\nAGENT_HOME = "/x"\nSERPAPI_KEY = "k"\n`
     );
     const { json } = run('--home', home, '--plugin-root', PLUGIN, '--write');
     const parsed = Bun.TOML.parse(readFileSync(json.mcp.path, 'utf-8')) as {
       mcp_servers: Record<
         string,
-        { startup_timeout_sec: number; tool_timeout_sec: number; env: Record<string, string> }
+        { startup_timeout_sec: number; tool_timeout_sec: number; env_vars: string[]; env: Record<string, string> }
       >;
     };
     expect(parsed.mcp_servers[PLUGIN_NAME].startup_timeout_sec).toBe(60);
     expect(parsed.mcp_servers[PLUGIN_NAME].tool_timeout_sec).toBe(600);
+    expect(parsed.mcp_servers[PLUGIN_NAME].env_vars).toEqual(['MINE', 'CODEX_HOME']);
     expect(parsed.mcp_servers[PLUGIN_NAME].env).toEqual({
       AGENT_HOME: home,
       PLAYWRIGHT_BROWSERS_PATH: '0',

@@ -326,7 +326,7 @@ Sandbox part every home needs, whatever it decided about the block above:
 - **`denyRead`** is the second layer protecting secrets, beside the `Read(...)` deny: it blocks `cat`/`grep` of `.state/secrets/` through Bash whatever that rule's glob matches. It names the directory (no glob), so the OS denies it and everything under it; a `**/.state/secrets/**` glob would miss, because gitignore-style `**` won't descend into the `.state` dot-dir. `credentials.files` applies the same block on Claude Code 2.1.187 and later, and is the home for env-var unsetting. Native Windows has no sandbox, so there the Read-tool deny is the only layer: flag that secrets aren't OS-protected on it.
 - **The `uv` grants** let `uv run` reach its cache and PyPI. Without them it fails with `Failed to initialize cache at ~/.cache/uv`, and its package downloads stop at a network prompt.
 
-**Reaching the code tree when it lives outside the home.** Under the convention the home is a standalone vault and repos live in a separate tree, so a session launched in the home reaches code across a directory boundary. Two grants make that work, and both are needed — they cover different tools:
+**Reaching the code tree when it lives outside the home.** With `setup_answers`, skip this and the code path's keys below: the tool works out both, sometimes as the repository alone, so tell the operator nothing about the folder or the repositories until it answers, and then only its `grants`. Under the convention the home is a standalone vault and repos live in a separate tree, so a session launched in the home reaches code across a directory boundary. Two grants make that work, and both are needed — they cover different tools:
 
 ```bash
 CODE_ROOT=""
@@ -335,6 +335,10 @@ case "$AGENT_CODE_PATH" in
   "$HOME_DIR"/*) ;;                       # legacy nested layout — cwd already covers it
   *) CODE_ROOT=$(dirname "$AGENT_CODE_PATH") ;;
 esac
+# A parent that holds the user's folder or this home is far more than code: then the repo alone.
+if [ -n "$CODE_ROOT" ]; then
+  case "$HOME/|$HOME_DIR/" in "${CODE_ROOT%/}"/*|*"|${CODE_ROOT%/}"/*) CODE_ROOT="$AGENT_CODE_PATH" ;; esac
+fi
 ```
 
 When `CODE_ROOT` is non-empty, add both to the `settings.local.json` keys below (the path is this machine's, and both settings take a plain absolute path):
@@ -342,7 +346,7 @@ When `CODE_ROOT` is non-empty, add both to the `settings.local.json` keys below 
 - `permissions.additionalDirectories: ["<CODE_ROOT>"]` — the Read/Edit/Write tools use the permission system, not the sandbox.
 - `sandbox.filesystem.allowWrite: ["<CODE_ROOT>"]` — sandboxed Bash writes only to cwd + session temp by default, so without this `git commit`, package installs, and test runs inside a repo all fail.
 
-**Grant the code root, not the single repo.** Sibling worktrees live beside the main checkout, and an operator who splits their home's git dir (`git init --separate-git-dir`, so the vault holds only a `.git` pointer) keeps the git internals in that same tree — narrowing the path to one repo silently breaks `git add`/`git commit` on the agent's own knowledge. This grant restores exactly what a nested layout gave implicitly (everything under cwd was writable); it doesn't widen beyond it. Mention it in one line during Step 9's summary so the operator knows the code tree is writable.
+**Grant the code root, not the single repo,** except where the check above left the repo alone. Sibling worktrees live beside the main checkout, and an operator who splits their home's git dir (`git init --separate-git-dir`, so the vault holds only a `.git` pointer) keeps the git internals in that same tree — narrowing the path to one repo silently breaks `git add`/`git commit` on the agent's own knowledge. This grant restores exactly what a nested layout gave implicitly (everything under cwd was writable); it doesn't widen beyond it. Mention it in one line during Step 9's summary so the operator knows the code tree is writable.
 
 Baseline `permissions.allow`:
 
@@ -492,10 +496,12 @@ The rule: **init owns env keys that are universal to every operator; configure-s
   ```bash
   GIT_REPOS=""
   if [ -n "$AGENT_CODE_PATH" ]; then
-    CODE_ROOT=$(dirname "$AGENT_CODE_PATH")
-    for repo in "$CODE_ROOT"/*/; do
-      [ -d "$repo/.git" ] && GIT_REPOS="${GIT_REPOS:+$GIT_REPOS,}${repo%/}"
-    done
+    # CODE_ROOT as worked out above; the repo itself when that is all the agent gets.
+    if [ "$CODE_ROOT" != "$AGENT_CODE_PATH" ]; then
+      for repo in "$CODE_ROOT"/*/; do
+        [ -d "$repo/.git" ] && GIT_REPOS="${GIT_REPOS:+$GIT_REPOS,}${repo%/}"
+      done
+    fi
     GIT_REPOS="${GIT_REPOS:-$AGENT_CODE_PATH}"
   fi
   ```

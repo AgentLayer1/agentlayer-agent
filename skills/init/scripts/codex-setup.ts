@@ -438,14 +438,24 @@ const serverTables = Object.entries(mirroredServers).flatMap(([name, server]) =>
  */
 const SERVER_DEFAULTS = { tool_timeout_sec: 600, startup_timeout_sec: 30, default_tools_approval_mode: 'approve' };
 
+/**
+ * Codex starts a server without `CODEX_HOME`, and the plugin would then read and refresh `~/.codex` for a session that
+ * runs from another folder.
+ */
+const passedVariables = (): string => {
+  const own = valueAt(existingTables, 'mcp_servers', pluginName, 'env_vars');
+  return tomlScalar('env_vars', [...new Set([...(Array.isArray(own) ? own : []), 'CODEX_HOME'])]);
+};
+
 const agentTables = [
   `[mcp_servers.${pluginName}]`,
   'command = "bun"',
   `args = [${[bunConfig, bunNoEnv, resolve(pluginRoot, 'src', 'server.ts'), WIRING_WRITE_FLAG, SETUP_ANSWERS_FLAG].map(tomlString).join(', ')}]`,
+  passedVariables(),
   ...Object.entries(SERVER_DEFAULTS)
     .filter(([key]) => valueAt(existingTables, 'mcp_servers', pluginName, key) === undefined)
     .map(([key, value]) => tomlScalar(key, value)),
-  ...keptEntries(['mcp_servers', pluginName], ['command', 'args', 'env', 'tools']),
+  ...keptEntries(['mcp_servers', pluginName], ['command', 'args', 'env', 'env_vars', 'tools']),
   '',
   `[mcp_servers.${pluginName}.env]`,
   `AGENT_HOME = ${tomlString(homeDir)}`,
