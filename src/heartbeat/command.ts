@@ -1,6 +1,6 @@
 import { ALERT_ADAPTERS } from '@/workstations/registry';
 import { redrawHome } from '@/workstations/sidebar/feed';
-import { FILES } from '@/config';
+import { FILES, FOLDERS } from '@/config';
 import { nowISO } from '@/shared/date';
 import { CLI_COMMAND } from '@/shared/naming';
 import { flagOf } from '@/shared/utils';
@@ -166,6 +166,8 @@ const run = async (args: readonly string[]): Promise<number> => {
     ? oldLayout()
     : !host
       ? `--engine takes ${HOSTS.flatMap((each) => (each.engine ? [each.name] : [])).join(' or ')}.`
+      : !host.usedBy(FOLDERS.HOME)
+        ? `This agent isn't set up for ${host.title} yet. ${host.setup}.`
       : typeof minutes === 'string'
         ? minutes
         : RUNNER_ID.test(id)

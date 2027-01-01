@@ -20,7 +20,7 @@ export const coveredOnDuty = (cards: readonly ResponsibilityCard[]): ReadonlySet
   const byName = new Map(cards.map((card) => [card.name, card]));
   return new Set(
     cards
-      .filter((card) => isOnDuty(card) && !card.needsClaude)
+      .filter((card) => isOnDuty(card) && !card.needsAi)
       .flatMap((card) => [...card.covers, ...(card.replaces ? (byName.get(card.replaces)?.covers ?? []) : [])])
   );
 };
@@ -65,7 +65,7 @@ const withoutModel = (card: ResponsibilityCard): ResponsibilityCard => {
   }
   const { nextDueAt: _nextDueAt, ...rest } = card;
   // One that failed or waits on something keeps its own words, which still say why.
-  return { ...rest, needsClaude: true, ...(isIdle(card) ? { line: 'needs Claude' } : {}) };
+  return { ...rest, needsAi: true, ...(isIdle(card) ? { line: 'needs AI' } : {}) };
 };
 
 const isIdle = (card: ResponsibilityCard): boolean => card.group === GROUP.active || card.group === GROUP.pilot;

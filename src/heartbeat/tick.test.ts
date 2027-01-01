@@ -346,7 +346,7 @@ describe('heartbeat tick, from a plain shell', () => {
     expect(await health()).toBe(HEALTH.checks);
     const view = readView(join(home, `${RUNTIME_DIR}/cache/heartbeat.json`));
     const jobs = view?.jobs.on ?? [];
-    expect(jobs.find(({ name }) => name === 'ada-reviews')).toMatchObject({ line: 'needs Claude' });
+    expect(jobs.find(({ name }) => name === 'ada-reviews')).toMatchObject({ line: 'needs AI' });
     expect(view?.next.map(({ job }) => job)).not.toContain('ada-reviews');
     expect(view?.waiting).toEqual([]);
     expect(readFileSync(join(home, `${RUNTIME_DIR}/ledger/proposals.json`), 'utf-8')).toContain('weekly-goals');
@@ -359,7 +359,7 @@ describe('heartbeat tick, from a plain shell', () => {
     write(home, `${RUNTIME_DIR}/live/heartbeat/runner.json`, runnerLock(minutesAgo(0)));
     const held = await cliIn(home, ['heartbeat', 'off']);
     expect(held.code).toBe(1);
-    expect(held.stderr).toContain('A runner tab holds the heartbeat');
+    expect(held.stderr).toContain('holds the heartbeat; turn it off there');
   }, 60_000);
 
   test('just after a wake, checks alone hold model work in case a runner returns, and no screen says it will start', async () => {

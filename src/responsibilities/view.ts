@@ -15,7 +15,7 @@ export interface ResponsibilityCard {
   readonly line: string;
   readonly nextDueAt?: string;
   /** Its work needs a model and the heartbeat runs only checks, so it never comes due here. */
-  readonly needsClaude?: true;
+  readonly needsAi?: true;
   readonly lastRunAt?: string;
   readonly reviewDue: boolean;
   readonly status?: Agreement['status'];

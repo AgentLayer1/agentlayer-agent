@@ -36,6 +36,18 @@ describe('the CLI', () => {
     expect(ping.timezone).toBe('Pacific/Auckland');
   });
 
+  test('ping names Codex as an engine only in a home set up for it, and its runner starts in no other', () => {
+    const home = fixtureHome({});
+    const engines = (): unknown => JSON.parse(cli(['ping'], { cwd: home })).engines;
+    expect(engines()).toEqual([]);
+    mkdirSync(join(home, RUNTIME_DIR, 'ledger'), { recursive: true });
+    writeFileSync(join(home, RUNTIME_DIR, 'ledger', 'layout.json'), '{"layout":2}');
+    expect(() => cli(['heartbeat', 'run', '--engine=codex'], { cwd: home })).toThrow("isn't set up for Codex");
+    mkdirSync(join(home, '.codex'), { recursive: true });
+    writeFileSync(join(home, '.codex', 'hooks.json'), '{}');
+    expect(engines()).toEqual(['codex']);
+  });
+
   test('a mistyped AGENT_TIMEZONE falls back to a real zone instead of breaking every date', () => {
     const home = fixtureHome({ AGENT_TIMEZONE: 'Asia/KualaLumpur' });
     const ping = JSON.parse(cli(['ping'], { cwd: home })) as { timezone: string };

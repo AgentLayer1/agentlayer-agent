@@ -574,7 +574,7 @@ export const turnOff = async (redraw: TickDeps['redraw'], now: Date = new Date()
     throw new Error(oldLayout());
   }
   if (runnerLive(readRunner(), now)) {
-    throw new Error('A runner tab holds the heartbeat; turn it off there, with /heartbeat off.');
+    throw new Error(`${readRunner()?.title ?? 'A runner'} holds the heartbeat; turn it off there.`);
   }
   updateBook((book) => ({ next: { ...book, offAt: now.toISOString() }, result: undefined }));
   writeView(await viewNow(now));

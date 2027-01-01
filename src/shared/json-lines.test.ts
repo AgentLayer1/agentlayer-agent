@@ -1,6 +1,8 @@
 import { openPeer, type Peer } from '@/shared/json-lines';
 import { describe, expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // A helper that echoes, asks a question of its own, prints a stray line, refuses, stays silent, or quits.
 const HELPER = `
@@ -81,3 +83,42 @@ describe('openPeer', () => {
     await peer.exited;
   });
 });
+
+test.skipIf(process.platform === 'win32')(
+  'a Ctrl-C in the terminal reaches whoever started the helper, never the helper',
+  async () => {
+    const code = `
+    import { openPeer } from '${import.meta.dir}/json-lines.ts';
+    const peer = openPeer({
+      command: [process.execPath, '-e', ${JSON.stringify(HELPER)}],
+      cwd: '/',
+      env: { PATH: process.env.PATH },
+      answer: async () => null
+    });
+    await peer.ask('echo', {});
+    process.on('SIGINT', async () => {
+      await new Promise((done) => setTimeout(done, 100));
+      console.log(await peer.ask('echo', { still: 'here' }).then(JSON.stringify, String));
+      await peer.close();
+      process.exit(0);
+    });
+    console.log('ready');
+    setInterval(() => undefined, 1_000);
+  `;
+    const parent = spawn(process.execPath, ['-e', code], {
+      cwd: join(import.meta.dir, '../..'),
+      detached: true,
+      stdio: ['ignore', 'pipe', 'inherit']
+    });
+    const said: string[] = [];
+    const ended = new Promise((done) => parent.once('close', done));
+    parent.stdout.on('data', (data: Buffer) => {
+      said.push(data.toString().trim());
+      if (said.length === 1 && parent.pid) {
+        process.kill(-parent.pid, 'SIGINT');
+      }
+    });
+    await ended;
+    expect(said).toEqual(['ready', '{"still":"here"}']);
+  }
+);

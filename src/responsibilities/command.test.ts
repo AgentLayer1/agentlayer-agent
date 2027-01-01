@@ -88,7 +88,7 @@ test('Run now on work that needs a model says so while the heartbeat runs only c
     const view: unknown = JSON.parse(readFileSync(FILES.HEARTBEAT_VIEW, 'utf-8'));
     writeFileSync(FILES.HEARTBEAT_VIEW, JSON.stringify(Object.assign({}, view, { checks: true })));
     const { lines } = await quietly('run', ['ada-reviews']);
-    expect(lines[0], `the last tick ${minutesAgo} minutes ago`).toContain('needs Claude');
+    expect(lines[0], `the last tick ${minutesAgo} minutes ago`).toContain('needs AI');
   }
   expect(readInbox({ limit: 10 })).toEqual([]);
 });

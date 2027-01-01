@@ -189,7 +189,7 @@ export interface ResponsibilityItem {
   file?: string;
   isPaused: boolean;
   /** Its work needs a model and the heartbeat runs only checks, so it never comes due and has no Run now. */
-  needsClaude?: true;
+  needsAi?: true;
 }
 
 /**

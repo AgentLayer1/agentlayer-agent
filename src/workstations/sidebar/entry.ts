@@ -105,14 +105,14 @@ const responsibilityItems = (
   cards
     .filter((card) => card.group !== GROUP.retired)
     .map((card) => {
-      const cadence = card.needsClaude ? undefined : cadenceOf(card, every);
+      const cadence = card.needsAi ? undefined : cadenceOf(card, every);
       return {
         name: card.name,
         title: card.title,
         ...(card.category ? { category: card.category } : {}),
         group: card.group,
         line: card.line,
-        ...(card.needsClaude ? { needsClaude: card.needsClaude } : {}),
+        ...(card.needsAi ? { needsAi: card.needsAi } : {}),
         ...(card.nextDueAt ? { nextDueAt: card.nextDueAt } : {}),
         ...(card.lastRunAt ? { lastRunAt: card.lastRunAt } : {}),
         owns: card.owns ?? '',

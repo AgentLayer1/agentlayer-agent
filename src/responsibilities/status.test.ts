@@ -58,9 +58,9 @@ describe('coveredOnDuty', () => {
     const roots = { home, plugins: [], builtin: resolve(FOLDERS.ROOT, 'responsibilities') };
     const cards = gatherCards(roots, new Date(), EMPTY_BOOK, true);
     const cardFor = (name: string) => cards.find((card) => card.name === name);
-    expect(cardFor('morning-brief')).toMatchObject({ line: 'needs Claude', needsClaude: true });
+    expect(cardFor('morning-brief')).toMatchObject({ line: 'needs AI', needsAi: true });
     expect(cardFor('morning-brief')?.nextDueAt).toBeUndefined();
-    expect(cardFor('weekly-goals')?.needsClaude).toBeUndefined();
+    expect(cardFor('weekly-goals')?.needsAi).toBeUndefined();
     expect(cardFor('weekly-goals')?.nextDueAt).toBeDefined();
     expect([...coveredOnDuty(cards)]).not.toContain('briefing-morning');
     expect([...coveredOnDuty(cards)]).toContain('goals-week');
@@ -71,7 +71,7 @@ describe('coveredOnDuty', () => {
       const briefWith = (checksOnly: boolean) => gatherCards(roots, new Date(), book, checksOnly).find((card) => card.name === 'morning-brief');
       const line = briefWith(false)?.line ?? '';
       expect(line).toContain(state === 'error' ? 'it broke' : 'Acme’s reply');
-      expect(briefWith(true), 'it still says why').toMatchObject({ group: state, line, needsClaude: true });
+      expect(briefWith(true), 'it still says why').toMatchObject({ group: state, line, needsAi: true });
       expect([...coveredOnDuty(gatherCards(roots, new Date(), book, true))], 'and won’t be written here either').not.toContain('briefing-morning');
     }
   });

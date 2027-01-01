@@ -44,7 +44,14 @@ const parsed = (line: string): Record<string, unknown> | null => {
  * stdio MCP server do. Lines that aren't messages are ignored.
  */
 export const openPeer = ({ command: [program, ...args], cwd, env, answer, hear }: PeerOptions): Peer => {
-  const child = spawn(program, args, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] });
+  // In a group of its own, so a Ctrl-C in the terminal reaches only the one that started it, which then ends this one in
+  // order. It still goes when that one dies: its input closes.
+  const child = spawn(program, args, {
+    cwd,
+    env,
+    stdio: ['pipe', 'pipe', 'ignore'],
+    detached: process.platform !== 'win32'
+  });
   const waiting = new Map<number, Waiting>();
   let asked = 0;
   let hasExited = false;

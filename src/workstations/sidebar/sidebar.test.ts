@@ -180,13 +180,13 @@ describe('the page’s rules', () => {
     expect(details.map(([group]) => [group, pageApi.LANE[group]?.word.toLowerCase()])).toEqual(details);
   });
 
-  test('a job whose file won’t load offers only the file, and one that needs Claude still says what holds it up', () => {
+  test('a job whose file won’t load offers only the file, and one that needs AI still says what holds it up', () => {
     const data = { commands: pageApi.commandsFor(entry) };
     const labels = (job: object) => pageApi.jobActions(data, { name: 'acme', file: '/x/acme.md', ...job }).map(({ label, main }) => (main ? `${label}!` : label));
     expect(labels({ group: 'invalid' })).toEqual(['Open file!']);
     expect(labels({ group: 'active' })).toEqual(['Run now!', 'Pause', 'Open file']);
-    const words = ['active', 'pilot', 'waiting', 'error'].map((group) => pageApi.laneOf({ group, needsClaude: true }).word);
-    expect(words).toEqual(['Needs Claude', 'Needs Claude', 'Waiting', 'Failed']);
+    const words = ['active', 'pilot', 'waiting', 'error'].map((group) => pageApi.laneOf({ group, needsAi: true }).word);
+    expect(words).toEqual(['Needs AI', 'Needs AI', 'Waiting', 'Failed']);
   });
 
   test('offers Later only on a card that is not already later', () => {

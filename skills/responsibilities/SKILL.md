@@ -27,5 +27,5 @@ A responsibility is an outcome the agent owns over time ("every PR review commen
 - **Look for overlap first.** `responsibility_status` lists every job and what it owns; change one that covers the ask instead of adding a second.
 - **Commands only through `responsibility_commands`,** after saying what each one lets the job do alone. It asks the operator; never work around a no.
 - **Nothing runs unattended untried.** A new job is saved as `pilot` only after a hand-run and an empty case in this session; its first unattended run reaches the operator whatever it found.
-- **A card with `needsClaude` won't run**: this heartbeat runs only checks. Say so before promising a run, a next time or a brief, and offer to do the work here, or to switch the heartbeat to Claude in Oppi for Mac's settings.
+- **A card with `needsAi` won't run**: this heartbeat runs only checks. Say so before promising a run, a next time or a brief, and offer to do the work here, or to switch the heartbeat to Claude or Codex in Oppi for Mac's settings.
 - **Say it in the operator's words**: what it owns and when they'll hear from it, never the file's keys.

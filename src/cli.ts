@@ -357,6 +357,7 @@ async function run(): Promise<void> {
   const { FOLDERS, TIMEZONE, homeLauncher, isInitialized } = await import('@/config');
 
   if (group === 'ping') {
+    const { HOSTS } = await import('@/hosts/registry');
     console.log(
       JSON.stringify(
         {
@@ -366,6 +367,8 @@ async function run(): Promise<void> {
           // What the Mac app checks before it relies on this CLI. It goes up when an older app would break.
           protocol: 1,
           launcher: homeLauncher(FOLDERS.HOME),
+          // What `heartbeat run --engine=` takes in this home, beside Claude Code, which keeps its own.
+          engines: HOSTS.flatMap((host) => (host.engine && host.usedBy(FOLDERS.HOME) ? [host.name] : [])),
           timezone: TIMEZONE,
           home: FOLDERS.HOME,
           data: FOLDERS.DATA,
