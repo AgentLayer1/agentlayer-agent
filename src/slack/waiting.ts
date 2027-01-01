@@ -282,7 +282,7 @@ const waitingIn = async (
     missing,
     unreadable: [...unreadable],
     unmapped: map ? unmappedChannels(membership, listedIn(map)) : null,
-    more: found.total > found.matches.length || histories.some(({ messages }) => messages.length >= HISTORY_LIMIT)
+    more: found.more || histories.some(({ messages }) => messages.length >= HISTORY_LIMIT)
   };
 };
 

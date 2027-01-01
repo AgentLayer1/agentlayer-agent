@@ -38,5 +38,7 @@ test('a long thread is read to its newest reply', async () => {
 test('a search leaves direct messages out', async () => {
   const match = (name: string, flags: object) => ({ ts: '1', text: name, channel: { id: name, name, ...flags } });
   answer(() => ({ messages: { total: 3, matches: [match('general', {}), match('grace', { is_im: true }), match('group', { is_mpim: true })] } }));
-  expect((await searchMessages('T0ACME', 'launch')).matches.map(({ text }) => text)).toEqual(['general']);
+  const found = await searchMessages('T0ACME', 'launch');
+  expect(found.matches.map(({ text }) => text)).toEqual(['general']);
+  expect(found.more, 'all three came, so leaving two out is no sign of more').toBe(false);
 });

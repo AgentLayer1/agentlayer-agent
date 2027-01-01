@@ -19,8 +19,17 @@ export const CheckRowSchema = z.object({
 export type CheckRow = z.infer<typeof CheckRowSchema>;
 
 export const ActionsRunsSchema = z.object({
-  workflow_runs: z.array(z.object({ id: z.number(), name: z.string().nullish(), event: z.string() }))
+  workflow_runs: z.array(z.object({ id: z.number(), workflow_id: z.number(), name: z.string().nullish(), event: z.string() }))
 });
+
+type ActionsRun = z.infer<typeof ActionsRunsSchema>['workflow_runs'][number];
+
+/**
+ * Each workflow's latest run for its event, from a commit's runs as GitHub lists them, newest first: a later run of a
+ * workflow on the same commit replaces the earlier one, whole.
+ */
+export const latestRuns = (runs: readonly ActionsRun[]): ActionsRun[] =>
+  runs.filter((run, index) => runs.findIndex((other) => other.workflow_id === run.workflow_id && other.event === run.event) === index);
 
 export const ActionsJobsSchema = z.object({
   jobs: z.array(

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { bucketOf, jobChecks, refusesCheckRuns, reportsNoChecks, statusChecks } from '@/github/checks';
+import { bucketOf, jobChecks, latestRuns, refusesCheckRuns, reportsNoChecks, statusChecks } from '@/github/checks';
 
 describe('checks without check runs', () => {
   test('a refused check run is told apart from any other refusal', () => {
@@ -30,11 +30,11 @@ describe('checks without check runs', () => {
 
   test("each Actions job is a row under its run's workflow, and a running one reads pending", () => {
     const rows = [
-      ...jobChecks({ id: 1, name: 'CI', event: 'pull_request' }, [
+      ...jobChecks({ id: 1, workflow_id: 10, name: 'CI', event: 'pull_request' }, [
         { name: 'test', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/acme/app/actions/runs/1/job/9', started_at: 'a', completed_at: 'b' },
         { name: 'build', status: 'in_progress', conclusion: null }
       ]),
-      ...jobChecks({ id: 2, name: 'Lint', event: 'push' }, [{ name: 'eslint', status: 'completed', conclusion: 'success' }])
+      ...jobChecks({ id: 2, workflow_id: 20, name: 'Lint', event: 'push' }, [{ name: 'eslint', status: 'completed', conclusion: 'success' }])
     ];
     expect(rows.map(({ name, workflow, event, bucket }) => [name, workflow, event, bucket])).toEqual([
       ['test', 'CI', 'pull_request', 'fail'],
@@ -42,6 +42,16 @@ describe('checks without check runs', () => {
       ['eslint', 'Lint', 'push', 'pass']
     ]);
     expect(rows[0]?.link).toBe('https://github.com/acme/app/actions/runs/1/job/9');
+  });
+
+  test('a later run replaces its own workflow only, never another one that shares its name, nor its run for another event', () => {
+    const runs = [
+      { id: 5, workflow_id: 10, name: 'CI', event: 'pull_request' },
+      { id: 4, workflow_id: 20, name: 'CI', event: 'pull_request' },
+      { id: 3, workflow_id: 10, name: 'CI', event: 'push' },
+      { id: 2, workflow_id: 10, name: 'CI', event: 'pull_request' }
+    ];
+    expect(latestRuns(runs).map(({ id }) => id)).toEqual([5, 4, 3]);
   });
 
   test('a commit status keeps its description and has no workflow; a pending one has no end', () => {

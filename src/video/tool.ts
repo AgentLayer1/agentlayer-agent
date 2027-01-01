@@ -114,7 +114,8 @@ export const tools: ToolDef[] = [
       if (missing.length > 0) {
         throw new Error(`These assets aren't files on this computer: ${missing.join(', ')}`);
       }
-      if (new Set(assets.map((asset) => basename(asset))).size < assets.length) {
+      // Without case, since a Mac's or Windows' disk takes `Logo.png` and `logo.png` for one file.
+      if (new Set(assets.map((asset) => basename(asset).toLowerCase())).size < assets.length) {
         throw new Error('Two of these assets share a file name, and the project keeps them all in one folder: rename one.');
       }
       const outcome = await engineById(id).create(path, { ...spec, assets }, callSignal());

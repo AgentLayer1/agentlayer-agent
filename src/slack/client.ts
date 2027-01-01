@@ -96,17 +96,24 @@ interface SearchMessagesResponse extends ApiResponse {
   messages: { matches: SearchMatch[]; total: number };
 }
 
-/** The newest matches in channels. Slack's search also returns direct messages, which the pack never reads, so they're left out. */
+/**
+ * The newest matches in channels, and whether Slack holds more than it sent. Its search also returns direct messages,
+ * which the pack never reads, so they're left out.
+ */
 export const searchMessages = async (
   team: string,
   query: string,
   count = 50
-): Promise<SearchMessagesResponse['messages']> => {
+): Promise<SearchMessagesResponse['messages'] & { more: boolean }> => {
   const { messages } = await call<SearchMessagesResponse>(team, 'search.messages', {
     query,
     count,
     sort: 'timestamp',
     sort_dir: 'desc'
   });
-  return { ...messages, matches: messages.matches.filter(({ channel }) => !channel?.is_im && !channel?.is_mpim) };
+  return {
+    total: messages.total,
+    matches: messages.matches.filter(({ channel }) => !channel?.is_im && !channel?.is_mpim),
+    more: messages.total > messages.matches.length
+  };
 };

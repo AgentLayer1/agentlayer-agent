@@ -29,6 +29,7 @@ import {
   CheckRowSchema,
   CommitStatusSchema,
   jobChecks,
+  latestRuns,
   refusesCheckRuns,
   reportsNoChecks,
   statusChecks
@@ -665,17 +666,14 @@ const checksWithoutCheckRuns = async (target: string, number: number): Promise<P
   );
   const [jobs, statuses] = await Promise.all([
     Promise.all(
-      runs.workflow_runs.map((run) =>
+      latestRuns(runs.workflow_runs).map((run) =>
         ghApi(target, `repos/${target}/actions/runs/${run.id}/jobs?per_page=100`, ActionsJobsSchema).then(({ jobs: list }) => jobChecks(run, list))
       )
     ),
     statusesRead
   ]);
-  const keyOf = (row: CheckRow): string => JSON.stringify([row.workflow, row.event, row.name]);
-  // Runs come newest first. A later run of a job on the same commit replaces the earlier one, as in `gh pr checks`.
-  const newest = jobs.flat().filter((row, index, rows) => rows.findIndex((other) => keyOf(other) === keyOf(row)) === index);
   return {
-    checks: [...newest, ...statusChecks(statuses ?? [])],
+    checks: [...jobs.flat(), ...statusChecks(statuses ?? [])],
     note: statuses ? WITHOUT_CHECK_RUNS : `${WITHOUT_CHECK_RUNS} Commit statuses weren't read: the token needs Commit statuses: Read-only.`
   };
 };
