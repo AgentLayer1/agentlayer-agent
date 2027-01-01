@@ -3,8 +3,10 @@
  * `approvals_reviewer` is `auto_review`, and keeps rules that always reach a person for managed configs, so a home can't
  * hold one. A question a server asks, without opting in to review, still goes to the person.
  */
-import { asksFor } from '@/home/settings-scope';
-import { ASK_OPERATOR_FLAG, SETUP_ANSWERS, WIRING_WRITE } from '@/hooks/policy';
+import { FOLDERS } from '@/config';
+import { WIRING_WRITE, wiringTarget } from '@/hooks/policy';
+import { isRecord } from '@/shared/json-block';
+import { readTextIfExists } from '@/shared/text';
 
 interface Question {
   message: string;
@@ -21,18 +23,55 @@ const shown = (value: unknown): string => {
   return text.length > SHOWN ? `${text.slice(0, SHOWN)}… (${text.length - SHOWN} more characters)` : text;
 };
 
-const questionFor = (tool: string, args: Record<string, unknown>): string =>
-  [
-    `Let the agent run ${tool}?`,
-    ...Object.entries(args)
-      .filter(([, value]) => value !== undefined)
-      .map(([key, value]) => `${key}: ${shown(value)}`)
-  ].join('\n');
+/**
+ * Each value a JSON file holds, on a line with where it sits. Two shapes never read the same: a list's entries end their
+ * place with `[]`, and a key that holds more than a name is quoted.
+ */
+const entriesOf = (value: unknown, place: string[] = []): string[] => {
+  if (isRecord(value) && Object.keys(value).length > 0) {
+    return Object.entries(value).flatMap(([key, inner]) =>
+      entriesOf(inner, [...place, /^[\w$-]+$/.test(key) ? key : JSON.stringify(key)])
+    );
+  }
+  const at = place.join('.');
+  return Array.isArray(value) && value.length > 0
+    ? value.map((entry) => `${at}[]: ${JSON.stringify(entry)}`)
+    : [`${at}: ${JSON.stringify(value)}`];
+};
 
-/** Whether this server asks before `tool`: one the home asks about, or one that writes the home's wiring. */
-export const needsOperator = (settings: Record<string, unknown>, tool: string, rule: string): boolean =>
-  process.argv.includes(ASK_OPERATOR_FLAG) &&
-  (tool === WIRING_WRITE || tool === SETUP_ANSWERS || asksFor(settings, rule));
+const parsed = (text: string | null): unknown => {
+  try {
+    return JSON.parse(text ?? '');
+  } catch {
+    return undefined;
+  }
+};
+
+/** What a write would do to the home's wiring, never cut short: a JSON file's entries that go and come, or the whole file. */
+const wiringChange = (path: string, content: string): string[] => {
+  const target = wiringTarget(path, FOLDERS.HOME);
+  const [before, after] = [parsed(target && readTextIfExists(target)), parsed(content)];
+  if (before === undefined || after === undefined) {
+    return [`content: ${content}`];
+  }
+  const [old, next] = [entriesOf(before), entriesOf(after)];
+  const changes = [
+    ...old.filter((entry) => !next.includes(entry)).map((entry) => `- ${entry}`),
+    ...next.filter((entry) => !old.includes(entry)).map((entry) => `+ ${entry}`)
+  ];
+  return changes.length > 0 ? changes : ['It holds the same entries as now.'];
+};
+
+const questionFor = (tool: string, args: Record<string, unknown>): string => {
+  const { path, content } = args;
+  const details =
+    tool === WIRING_WRITE && typeof path === 'string' && typeof content === 'string'
+      ? [`path: ${path}`, ...wiringChange(path, content)]
+      : Object.entries(args)
+          .filter(([, value]) => value !== undefined)
+          .map(([key, value]) => `${key}: ${shown(value)}`);
+  return [`Let the agent run ${tool}?`, ...details].join('\n');
+};
 
 /** Throws unless the operator says yes. */
 export const askOperator = async (

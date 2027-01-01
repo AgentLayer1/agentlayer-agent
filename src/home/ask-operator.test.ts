@@ -10,15 +10,13 @@ afterAll(() => rmSync(HOME, { recursive: true, force: true }));
 mkdirSync(join(HOME, RUNTIME_DIR), { recursive: true });
 mkdirSync(join(HOME, '.claude'));
 writeFileSync(join(HOME, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringify({ plugin: pluginName() })}\n`);
-writeFileSync(
-  join(HOME, '.claude', 'settings.json'),
-  JSON.stringify({
-    permissions: {
-      ask: ['mcp__plugin_agentlayer_agent__task_*'],
-      deny: ['mcp__plugin_agentlayer_agent__task_scan', 'mcp__plugin_agentlayer_agent__compile_*']
-    }
-  })
-);
+const SETTINGS = join(HOME, '.claude', 'settings.json');
+const PERMISSIONS = {
+  ask: ['mcp__plugin_agentlayer_agent__task_*'],
+  deny: ['mcp__plugin_agentlayer_agent__task_scan', 'mcp__plugin_agentlayer_agent__compile_*']
+};
+const reset = (): void => writeFileSync(SETTINGS, JSON.stringify({ permissions: PERMISSIONS }));
+reset();
 
 interface Message {
   id?: number | string;
@@ -87,6 +85,56 @@ test('a write to the wiring waits for the operator, who sees what it would write
   const accepted = await call('wiring_write', write('yes.md'), { action: 'accept' });
   expect(accepted.isError).toBe(false);
   expect(landed('yes.md')).toBe(true);
+}, 30_000);
+
+test('a change to the settings is asked about by what it takes out and puts in, however long the file', async () => {
+  const [denied, pattern] = PERMISSIONS.deny;
+  const padding = Array.from({ length: 200 }, (_, index) => `Bash(acme ${index})`);
+  writeFileSync(SETTINGS, JSON.stringify({ permissions: { ...PERMISSIONS, allow: padding } }));
+  const content = JSON.stringify({ permissions: { ...PERMISSIONS, allow: [...padding, denied], deny: [pattern] } }, null, 2);
+  const { questions } = await call('wiring_write', { path: '.claude/settings.json', content }, { action: 'decline' });
+  reset();
+  expect(questions).toEqual([
+    [
+      'Let the agent run wiring_write?',
+      'path: .claude/settings.json',
+      `- permissions.deny[]: "${denied}"`,
+      `+ permissions.allow[]: "${denied}"`
+    ].join('\n')
+  ]);
+}, 30_000);
+
+test('a rule switched off by its shape alone is shown', async () => {
+  const [denied, pattern] = PERMISSIONS.deny;
+  const shapes = [
+    { permissions: { ...PERMISSIONS, deny: [[denied, pattern]] } },
+    { permissions: { ask: PERMISSIONS.ask }, 'permissions.deny': PERMISSIONS.deny }
+  ];
+  for (const shape of shapes) {
+    const args = { path: '.claude/settings.json', content: JSON.stringify(shape) };
+    expect((await call('wiring_write', args, { action: 'decline' })).questions[0]).toContain(`- permissions.deny[]: "${denied}"`);
+  }
+  writeFileSync(SETTINGS, JSON.stringify({ permissions: { deny: [denied] } }));
+  const args = { path: '.claude/settings.json', content: JSON.stringify({ permissions: { deny: denied } }) };
+  const { questions } = await call('wiring_write', args, { action: 'decline' });
+  reset();
+  expect(questions[0]).toContain(`- permissions.deny[]: "${denied}"\n+ permissions.deny: "${denied}"`);
+}, 30_000);
+
+test('a wiring file that is not settings is shown whole', async () => {
+  const content = `${'# Acme\n'.repeat(200)}the last line`;
+  const { questions } = await call('wiring_write', { path: '.claude/rules/long.md', content }, { action: 'decline' });
+  expect(questions[0]).toEndWith('the last line');
+}, 30_000);
+
+test("settings that don't parse stop every tool but the one that says so and the one that repairs them", async () => {
+  writeFileSync(SETTINGS, '{ "permissions": {}, }');
+  expect((await call('ping', {})).isError).toBe(false);
+  expect(await call('task_query', {}, { action: 'accept' })).toMatchObject({ questions: [], isError: true });
+  const repair = { path: '.claude/settings.json', content: JSON.stringify({ permissions: PERMISSIONS }) };
+  const repaired = await call('wiring_write', repair, { action: 'accept' });
+  expect(repaired).toMatchObject({ questions: [expect.stringContaining('task_scan')], isError: false });
+  expect((await call('task_scan', {}, { action: 'accept' })).text).toContain('denied in this home');
 }, 30_000);
 
 test("a client that can't ask runs nothing", async () => {

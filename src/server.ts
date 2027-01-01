@@ -10,10 +10,10 @@
  */
 import '@/bootstrap';
 import { AGENT_SLUG, FILES, FOLDERS, isInitialized, MCP_PREFIX, PLUGIN_NAME } from '@/config';
-import { askOperator, needsOperator } from '@/home/ask-operator';
+import { askOperator } from '@/home/ask-operator';
 import { SERVES_FROM_ROOTS, useHomeInRoots } from '@/home/roots';
 import { asks, effectiveSettings, readMergedSettings } from '@/home/settings-scope';
-import { policyDecision } from '@/hooks/policy';
+import { ASK_OPERATOR_FLAG, policyDecision, WIRING_WRITE } from '@/hooks/policy';
 import { withCallSignal } from '@/shared/call-signal';
 import { log } from '@/shared/log';
 import { RUNTIME_DIR } from '@/shared/naming';
@@ -44,6 +44,19 @@ const HOMELESS_OK = new Set(['ping', 'setup_worktree', 'list_worktrees', 'remove
 /** Init installs the plugin's packages before there is a home; every other `run_upgrade` writes into one. */
 const needsHome = (tool: string, args: Record<string, unknown>): boolean =>
   !HOMELESS_OK.has(tool) && !(tool === 'run_upgrade' && args.install === true);
+
+/** Settings that don't parse stop every tool but these: one says what's wrong, the other, which always asks, repairs them. */
+const RUNS_UNSETTLED = new Set(['ping', WIRING_WRITE]);
+const settingsFor = (tool: string): Record<string, unknown> => {
+  try {
+    return effectiveSettings(FOLDERS.HOME);
+  } catch (err) {
+    if (RUNS_UNSETTLED.has(tool)) {
+      return {};
+    }
+    throw err;
+  }
+};
 
 const ROOTS_WAIT_MS = 5_000;
 
@@ -129,10 +142,10 @@ for (const tool of TOOLS) {
             isError: true
           };
         }
-        // Claude Code and Antigravity hold a deny before the call gets here; Codex has no rule for one.
+        // Claude Code and Antigravity hold the home's rules before the call gets here; Codex has none for a tool.
         const held = policyDecision(
           { kind: 'mcp', server: PLUGIN_NAME, tool: tool.name },
-          { home: FOLDERS.HOME, cwd: FOLDERS.HOME, settings: effectiveSettings(FOLDERS.HOME) }
+          { home: FOLDERS.HOME, cwd: FOLDERS.HOME, settings: settingsFor(tool.name) }
         );
         if (held?.decision === 'deny') {
           throw new Error(`${held.reason} Only the operator can change that.`);
@@ -143,7 +156,7 @@ for (const tool of TOOLS) {
             `${tool.name} runs only behind an approval prompt, and this home's settings don't have one. Run /${PLUGIN_NAME}:upgrade (it adds "${rule}" to permissions.ask in .claude/settings.json), then try again.`
           );
         }
-        if (needsOperator(readMergedSettings(FOLDERS.HOME).merged, tool.name, rule)) {
+        if (held?.decision === 'force_ask' && process.argv.includes(ASK_OPERATOR_FLAG)) {
           await askOperator(tool.name, args, ctx.mcpReq.signal, ctx.mcpReq.elicitInput);
         }
         const result = await withCallSignal(ctx.mcpReq.signal, () => tool.handler(args));
