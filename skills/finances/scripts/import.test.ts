@@ -455,17 +455,34 @@ describe('importStatement', () => {
       expect(readFileSync(join(dir, 'data/statements.csv'), 'utf8').trim().split('\n')).toHaveLength(2);
     });
 
-    test("takes the export's row out of last year's ledger when it runs across New Year", () => {
+    test('replaces one of its own period that holds an earlier purchase the statement lists too', () => {
       const dir = home();
-      const late = load(dir, 'export', '2026-12-28,SHOP A,-10,\n');
-      const ledger = join(dir, 'data/ledger/acme/2026.csv');
-      expect(readFileSync(ledger, 'utf8')).toContain(late.filed ?? '');
-      const proven = load(dir, 'statement', '2026-12-28,SHOP A KUALA LUMPUR,-10,90\n2027-01-05,PAY,50,140\n', {
-        from: '2026-12-15',
-        to: '2027-01-14'
-      });
-      expect(proven.replaced).toEqual([late.filed ?? '']);
-      expect(readFileSync(ledger, 'utf8')).not.toContain(late.filed ?? '');
+      const period = { from: '2026-10-01', to: '2026-10-31' };
+      const first = load(dir, 'export', '2026-09-30,SHOP A,-10,\n2026-10-20,CAFE,-5,\n', period);
+      const proven = load(dir, 'statement', '2026-09-30,SHOP A KUALA LUMPUR,-10,90\n2026-10-20,CAFE KLCC,-5,85\n', period);
+      expect(proven.replaced).toEqual([first.filed ?? '']);
+      expect(stored(dir, '2026')).toEqual(['SHOP A KUALA LUMPUR', 'CAFE KLCC']);
+    });
+
+    test('every month it covers stays in for the books, under its own name, across New Year too', () => {
+      const dir = home();
+      const exports = [
+        load(dir, 'november', '2026-11-10,SHOP A,-10,\n'),
+        load(dir, 'december', '2026-12-28,SHOP B,-10,\n'),
+        load(dir, 'january', '2027-01-05,PAY,50,\n')
+      ];
+      const proven = load(
+        dir,
+        'statement',
+        '2026-11-10,SHOP A KLCC,-10,90\n2026-12-28,SHOP B KLCC,-10,80\n2027-01-05,SALARY,50,130\n',
+        { from: '2026-11-01', to: '2027-01-31' }
+      );
+      expect(proven.replaced).toEqual(exports.map(({ filed }) => filed ?? ''));
+      const rows = ['2026', '2027'].flatMap((year) =>
+        readFileSync(join(dir, `data/ledger/acme/${year}.csv`), 'utf8').trim().split('\n').slice(1)
+      );
+      expect(rows.map((row) => row.slice(0, 7))).toEqual(['2026-11', '2026-12', '2027-01']);
+      expect(rows.every((row) => row.includes(`,${proven.filed},`))).toBe(true);
     });
   });
 

@@ -474,10 +474,13 @@ const planImport = (options: ImportOptions): Planned => {
   const stored = csvFiles(DATA.transactions(dir, entity.slug)).flatMap(readRows);
   const isWithin = (date: string | undefined): boolean => date !== undefined && date >= from && date <= to;
   // The stored lines decide as well as the recorded period, which an unsorted export once got from its first and last rows.
+  // One dated before the period is still covered when this statement lists it too, as a card's often does.
+  const isCovered = (row: Record<string, string>): boolean =>
+    isWithin(row.date) || lines.some((line) => line.date === row.date && line.amount === Number(row.amount));
   const replaced = statements
     .filter((row) => row.account === account.id && proves(row) && isWithin(row.period_start) && isWithin(row.period_end))
     .map((row) => row.file ?? '')
-    .filter((file) => file !== '' && stored.every((line) => line.source !== file || isWithin(line.date)));
+    .filter((file) => file !== '' && stored.every((row) => row.source !== file || isCovered(row)));
   const known = new Set(stored.filter((row) => !replaced.includes(row.source ?? '')).map((row) => row.id));
   const ids = lineIds(account.id, lines);
   const fresh = alreadyImported
@@ -563,15 +566,20 @@ const planImport = (options: ImportOptions): Planned => {
   };
 };
 
-/** Rewrites a CSV without the rows earlier imports of `files` wrote to it. */
-const dropRows = (path: string, header: string, column: string, files: readonly string[]): void => {
+/** Rewrites a CSV with what `change` gives for each row that matches: the row to keep in its place, or none. */
+const changeRows = (
+  path: string,
+  header: string,
+  matches: (row: Record<string, string>) => boolean,
+  change: (row: Record<string, string>) => Record<string, string>[] = () => []
+): void => {
   const rows = readRows(path);
-  const kept = rows.filter((row) => !files.includes(row[column] ?? ''));
-  if (kept.length < rows.length) {
+  if (rows.some(matches)) {
     const columns = header.split(',');
+    const next = rows.flatMap((row) => (matches(row) ? change(row) : [row]));
     writeFileSync(
       path,
-      [header, ...kept.map((row) => csvLine(columns.map((key) => row[key] ?? null)))].join('\n') + '\n'
+      [header, ...next.map((row) => csvLine(columns.map((key) => row[key] ?? null)))].join('\n') + '\n'
     );
   }
 };
@@ -588,10 +596,18 @@ const writeImport = (dir: string, plan: Planned): void => {
     }
   }
   if (replaced.length > 0) {
-    csvFiles(DATA.transactions(dir, entity)).forEach((path) => dropRows(path, TRANSACTIONS_HEADER, 'source', replaced));
-    dropRows(DATA.statements(dir), STATEMENTS_HEADER, 'file', replaced);
-    // Every year's ledger: a statement across New Year is filed under January, and the export it replaces under December.
-    csvFiles(dirname(DATA.ledger(dir, entity, ''))).forEach((path) => dropRows(path, LEDGER_HEADER, 'file', replaced));
+    const isReplaced = (row: Record<string, string>): boolean => replaced.includes(row.file ?? '');
+    csvFiles(DATA.transactions(dir, entity)).forEach((path) =>
+      changeRows(path, TRANSACTIONS_HEADER, (row) => replaced.includes(row.source ?? ''))
+    );
+    changeRows(DATA.statements(dir), STATEMENTS_HEADER, isReplaced);
+    // The books read a month's statement as in from its ledger row, and this statement adds one only for its last month.
+    // So an earlier month keeps its row, in whichever year's ledger, and names this statement.
+    csvFiles(dirname(DATA.ledger(dir, entity, ''))).forEach((path) =>
+      changeRows(path, LEDGER_HEADER, isReplaced, (row) =>
+        monthOf(row.date ?? '') === monthOf(plan.report.to) ? [] : [{ ...row, file: plan.report.filed ?? '' }]
+      )
+    );
   }
   Map.groupBy(plan.rows, (row) => row.year).forEach((rows, year) =>
     appendRows(
