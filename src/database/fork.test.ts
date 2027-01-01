@@ -133,15 +133,16 @@ describe('removeEnvLine', () => {
 });
 
 describe('clearEnvOverride', () => {
-  test("removes the line that points at the fork, and leaves one of the developer's own", () => {
+  test("removes the line it wrote, and leaves the developer's own, one naming a like-named database elsewhere included", () => {
     const dir = mkdtempSync(join(tmpdir(), 'fork-env-'));
     const path = join(dir, '.env.local');
+    const fork = 'postgres://ada@localhost:5432/app_fork';
     try {
-      writeFileSync(path, 'DATABASE_URL="postgres://ada@localhost/mine"\n');
-      expect(clearEnvOverride(dir, 'DATABASE_URL', 'app_fork')).toBeNull();
-      expect(readFileSync(path, 'utf8')).toContain('/mine');
-      writeFileSync(path, 'DATABASE_URL="postgres://ada@localhost/app_fork"\n');
-      expect(clearEnvOverride(dir, 'DATABASE_URL', 'app_fork')).toBe(path);
+      writeFileSync(path, 'DATABASE_URL="postgres://ada@localhost:5433/app_fork"\n');
+      expect(clearEnvOverride(dir, 'DATABASE_URL', fork)).toBeNull();
+      expect(readFileSync(path, 'utf8')).toContain(':5433/app_fork');
+      writeFileSync(path, upsertEnvLine('', 'DATABASE_URL', fork));
+      expect(clearEnvOverride(dir, 'DATABASE_URL', fork)).toBe(path);
       expect(existsSync(path)).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });

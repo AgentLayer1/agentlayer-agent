@@ -94,6 +94,10 @@ describe('scanShell', () => {
     expect(texts("grep '<<EOF' notes.md\ngit stash\nEOF")).toHaveLength(3);
     expect(last('echo $((1<<20))\ngit stash')).toEqual(['git', 'stash']);
     expect(last('echo $((1 << bits))\ngit stash')).toEqual(['git', 'stash']);
+    for (const shift of ['echo $((1 << true))', 'echo $(( (1 << true) + 1 ))', '((x = 1 << true))']) {
+      expect(texts(`${shift}\ngit stash\ntrue\nls`).map(({ words }) => words.join(' ')), shift).toContain('git stash');
+    }
+    expect(texts('echo $(($(cat <<X\ngit stash\nX\n) + 1))\nls').map(({ words }) => words.join(' '))).not.toContain('git stash');
     expect(last('ls # <<EOF\ngit stash')).toEqual(['git', 'stash']);
   });
 

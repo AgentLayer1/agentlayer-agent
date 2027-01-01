@@ -48,7 +48,8 @@ describe('scrub', () => {
 
   test('a -u pair is scrubbed in the base64 form curl sends it in', () => {
     const auth = basicAuth(['-v', '-u', 'ada:hunter2hunter2', 'https://api.example.com']);
-    expect(scrub(`> Authorization: Basic ${btoa('ada:hunter2hunter2')}`, auth)).toBe('> Authorization: Basic {{BASIC_AUTH}}');
+    expect(scrub(`> Authorization: Basic ${btoa('ada:hunter2hunter2')}`, auth)).toBe('> Authorization: Basic {{basic auth}}');
+    expect(scrub('ada:hunter2hunter2', { BASIC_AUTH: 'ada:hunter2hunter2', ...auth })).toBe('{{BASIC_AUTH}}');
     expect(basicAuth(['https://api.example.com'])).toEqual({});
   });
 });

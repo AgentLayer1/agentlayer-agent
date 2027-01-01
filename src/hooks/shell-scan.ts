@@ -38,7 +38,7 @@ const joined = (pending: ShellJoiner | undefined, separator: ';' | '|' | '&' | '
 const HEREDOC = /^<<-?[ \t]*(["']?)([\w.-]+)\1/;
 const REDIRECT = /^(?:&>>?|>\||[<>]+&?(?:\d+-?|-)?)/;
 
-/** Where the line after the heredoc body at `from` starts; `from` when no line closes it, as in `$((1 << bits))`. */
+/** Where the line after the heredoc body at `from` starts; `from` when no line closes it, so nothing is hidden. */
 const afterHeredoc = (source: string, from: number, delimiter: string): number => {
   const lines = source.slice(from).split('\n');
   const end = lines.findIndex((line) => line.trim() === delimiter);
@@ -60,7 +60,8 @@ export function scanShell(source: string, dialect: ShellDialect = 'posix'): Shel
     start: number,
     shells: number[],
     closer: string | undefined,
-    before?: ShellCommand['joiner']
+    before?: ShellCommand['joiner'],
+    isArithmetic = false
   ): number => {
     let words: ShellWord[] = [];
     let pending = before;
@@ -127,7 +128,8 @@ export function scanShell(source: string, dialect: ShellDialect = 'posix'): Shel
         i = stop + 1;
       } else if (ch === '(' && !inWord) {
         endCommand();
-        i = scan(i + 1, [...shells, ++lastShell], ')', pending);
+        // `((…))`, and the inner parenthesis of `$((…))`, hold arithmetic, where `<<` shifts bits.
+        i = scan(i + 1, [...shells, ++lastShell], ')', pending, isArithmetic || next === '(' || source.startsWith('$(', i - 2));
         pending = undefined;
       } else if (ch === '#' && !inWord) {
         const end = source.indexOf('\n', i);
@@ -143,7 +145,7 @@ export function scanShell(source: string, dialect: ShellDialect = 'posix'): Shel
         const operator = REDIRECT.exec(rest)?.[0] ?? ch;
         words.push({ text: fd + operator, globbed: false, expands: false, operator: true });
         const delimiter = HEREDOC.exec(rest)?.[2];
-        if (delimiter !== undefined) {
+        if (delimiter !== undefined && !isArithmetic) {
           heredocs.push(delimiter);
         }
         i += operator.length;

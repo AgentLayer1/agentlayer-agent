@@ -154,10 +154,13 @@ export function scrub(text: string, env: Record<string, string>): string {
   return entries.reduce((acc, [key, value]) => acc.replaceAll(value, `{{${key}}}`), text);
 }
 
-/** The `-u` pair as curl sends it, base64, which `-v` prints and no raw value matches. */
+/**
+ * The `-u` pair as curl sends it, base64, which `-v` prints and no raw value matches. Its label holds a space, which no
+ * key in the collection's .env can, so it never takes the place of one.
+ */
 export const basicAuth = (argv: readonly string[]): Record<string, string> => {
   const at = argv.findLastIndex((arg) => arg === '-u' || arg === '--user');
-  return at < 0 ? {} : { BASIC_AUTH: Buffer.from(argv[at + 1] ?? '').toString('base64') };
+  return at < 0 ? {} : { 'basic auth': Buffer.from(argv[at + 1] ?? '').toString('base64') };
 };
 
 const tail = (text: string, limit: number): string =>
