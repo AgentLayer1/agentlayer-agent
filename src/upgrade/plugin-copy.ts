@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { installDeps } from './deps';
+import { installDeps, type InstallResult } from './deps';
 
 const MANIFEST = join('.claude-plugin', 'plugin.json');
 const NOT_COPIED = ['.git', 'node_modules'];
@@ -70,7 +70,7 @@ export interface CopyRequest {
   /** The operator's Codex folder. */
   readonly codexDir: string;
   readonly userHome?: string;
-  readonly install?: (dir: string) => Promise<{ readonly ok: boolean; readonly message: string }>;
+  readonly install?: (dir: string) => Promise<Pick<InstallResult, 'ok' | 'message' | 'stderr'>>;
 }
 
 export interface CopyResult {
@@ -99,6 +99,13 @@ const problemWith = (source: string, userHome: string, codexDir: string): string
     ? null
     : `${source} has no manifest of this plugin.`;
 };
+
+// The first line that says what went wrong: the ones after it say only that the install stopped.
+const reasonIn = (stderr: string): string =>
+  stderr
+    .split('\n')
+    .map((line) => line.trim())
+    .find((line) => /error|denied|not found|failed/i.test(line)) ?? '';
 
 const clearAbandoned = (root: string): void =>
   readdirSync(root)
@@ -139,7 +146,9 @@ export const refreshPluginCopy = async ({
     });
     const installed = await install(made);
     if (!installed.ok) {
-      throw new Error(`its packages didn't install: ${installed.message}`);
+      throw new Error(
+        `its packages didn't install. ${[installed.message, reasonIn(installed.stderr)].filter(Boolean).join(' ')}`
+      );
     }
     withLease(recordOf(userHome), (held) => {
       held();

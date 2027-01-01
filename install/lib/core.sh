@@ -2,6 +2,7 @@
 # The guide's settings and its command line. Loaded by ../lib.sh.
 AL_MIN_BUN=1.4.4
 AL_MIN_CLAUDE=2.1.354
+AL_MIN_CODEX=0.175.0
 AL_NAME_PATTERN='^[A-Za-z0-9][A-Za-z0-9 -]*$'
 AL_PLUGIN=agentlayer
 AL_DEV_MARKETPLACE=agentlayer-dev
@@ -51,6 +52,7 @@ or a command for you to read, copy and run. It installs and changes nothing itse
   --prereqs           only the apps and tools, to get a machine ready before any agent is set up
   --name <name>       set up a new agent called <name> (its folder: ~/Documents/Agents/<name>)
   --home <folder>     set up a new agent in this folder
+  --host <app>        what runs the new agent: claude (Claude Code) or codex
   --marketplace [<owner/repo>]
                       get the plugin from a marketplace (to use the agent): AgentLayer's, or one you name
   --team <plugin>     with --marketplace <owner/repo>: install your team's plugin, which brings agentlayer with it
@@ -85,6 +87,12 @@ al_parse_args() {
         shift
         ;;
       --home=*) AL_HOME=${1#--home=} ;;
+      --host)
+        [[ $# -ge 2 ]] || al_die "--host needs a value: claude or codex." 2
+        AL_HOST=$2
+        shift
+        ;;
+      --host=*) AL_HOST=${1#--host=} ;;
       --marketplace)
         AL_PATH_CHOICE=marketplace AL_SOURCE_GIVEN=1
         if [[ $# -ge 2 && $2 != --* ]]; then
@@ -133,6 +141,12 @@ al_parse_args() {
   done
   if [[ -n $AL_NAME && ! $AL_NAME =~ $AL_NAME_PATTERN ]]; then
     al_die "\"$AL_NAME\" won't work as a name. Use letters, digits, spaces and hyphens, starting with a letter or digit." 2
+  fi
+  if [[ -n ${AL_HOST:-} && ! $AL_HOST =~ ^(claude|codex)$ ]]; then
+    al_die "\"$AL_HOST\" isn't an app the guide sets up: claude or codex." 2
+  fi
+  if [[ -n $AL_TEAM && ${AL_HOST:-} == codex ]]; then
+    al_die "A team's plugin runs in Claude Code for now: leave out --host codex." 2
   fi
   if [[ -n $AL_MARKETPLACE && ! $AL_MARKETPLACE =~ $AL_REPO_PATTERN ]]; then
     al_die "\"$AL_MARKETPLACE\" isn't a marketplace: give its GitHub repository as owner/repo, or an https URL." 2

@@ -189,8 +189,8 @@ describe('a bare Mac', () => {
   });
 
   test.concurrent('the guide waits on a required step and quits cleanly, having changed nothing', async () => {
-    // 1 picks "set up an agent", then "use the agent"; s skips CotEditor, MarkEdit and Homebrew; the keys run out at the Command Line Tools.
-    const run = await guide(bareMac(), [], '11sss');
+    // 1 picks "set up an agent", "use the agent", then Claude Code; s skips CotEditor, MarkEdit and Homebrew; the keys run out at the Command Line Tools.
+    const run = await guide(bareMac(), [], '111sss');
     expect(run.code).toBe(0);
     expect(run.out).toContain('Command Line Tools');
     expect(run.out).toContain('xcode-select --install');
@@ -199,7 +199,7 @@ describe('a bare Mac', () => {
   });
 
   test.concurrent('a required step can’t be skipped', async () => {
-    const run = await guide(bareMac(), [], '11ssss');
+    const run = await guide(bareMac(), [], '111ssss');
     expect(run.out).toContain('This one is required');
   });
 
@@ -1293,6 +1293,7 @@ describe('the guide’s copies of the plugin’s rules', () => {
   test.concurrent('the floors and the name rule match their sources', async () => {
     expect(value('AL_MIN_BUN')).toBe(floor('bun'));
     expect(value('AL_MIN_CLAUDE')).toBe(floor('claude'));
+    expect(value('AL_MIN_CODEX')).toBe(floor('codex'));
     expect(value('AL_NAME_PATTERN')).toBe(NAME_RE.source);
   });
 

@@ -304,10 +304,16 @@ al_agents_table() {
       [[ $AL_PLUGIN_DEV == true ]] && plugin="$plugin (dev)"
       behind=$(al_home_version "$home")
       if [[ -n $version && -n $behind ]] && ! al_version_ge "$behind" "$version"; then
-        notes+=("$name's home is set up for $behind and its plugin is $version: start $name and run /$AL_PLUGIN:upgrade.")
+        notes+=("$name's home is set up for $behind and its plugin is $version: start $name and run $(al_skill "$(al_host_of "$home")" upgrade).")
       fi
     fi
-    if [[ -f $home/.state/secrets/.env.claude.json ]]; then billing="token"; else billing="login"; fi
+    if [[ $(al_host_of "$home") == codex ]]; then
+      if al_codex_account "$home"; then billing="own account"; else billing="login"; fi
+    elif [[ -f $home/.state/secrets/.env.claude.json ]]; then
+      billing="token"
+    else
+      billing="login"
+    fi
     rows+=("$name"$'\t'"$(al_show_path "$home")"$'\t'"$team$plugin"$'\t'"$billing"$'\t'"$(start_line "$home" "" launcher)")
   done
   printf '\n  %sYour agents%s\n\n' "$C_BOLD" "$C_RESET"
@@ -323,7 +329,12 @@ al_agents_table() {
 # A home with its own Claude subscription starts with the agent launcher, which passes that file to Claude Code;
 # started with claude, it would bill the default login instead.
 start_line() {
-  local home=$1 init=$2 only=${3:-} claude cd picked=""
+  local home=$1 init=$2 only=${3:-} claude cd picked="" host
+  if [[ $home == "$AL_NEW_HOME" && -n $AL_NEW_HOME ]]; then host=$AL_HOST; else host=$(al_host_of "$home"); fi
+  if [[ $host == codex ]]; then
+    codex_start_line "$@"
+    return
+  fi
   claude=$(al_tool_path claude)
   # Setup walks the packs the guide got ready first; with none picked it offers them all as usual.
   [[ -n $AL_PACKS && $AL_PACKS != none ]] && picked=" packs=$AL_PACKS"
@@ -336,6 +347,27 @@ start_line() {
     printf 'cd %s && %s "/%s:init name=%s%s"' "$(al_show_path "$home")" "$claude" "$AL_PLUGIN" "$AL_NAME" "$picked"
   else
     printf 'cd %s && %s "/%s:init%s"' "$(al_show_path "$home")" "$claude" "$AL_PLUGIN" "$picked"
+  fi
+}
+
+# A skill by the name its app starts it with.
+al_skill() {
+  if [[ $1 == codex ]]; then printf '$%s:%s' "$AL_PLUGIN" "$2"; else printf '/%s:%s' "$AL_PLUGIN" "$2"; fi
+}
+
+# In single quotes, since double ones would have the shell read the skill's $ as a variable.
+codex_start_line() {
+  local home=$1 init=$2 only=${3:-} codex cd="" words=""
+  codex=$(al_tool_path codex)
+  [[ -n $only ]] || cd="cd $(al_show_path "$home") && "
+  if [[ -n $init ]]; then
+    words="$(al_skill codex init)${AL_NAME:+ name=$AL_NAME}"
+    [[ -z $AL_PACKS || $AL_PACKS == none ]] || words="$words packs=$AL_PACKS"
+    printf "%s%s '%s'" "$cd" "$codex" "$words"
+  elif al_codex_account "$home"; then
+    printf '%sagent --codex' "$cd"
+  else
+    printf '%s%s' "$cd" "$codex"
   fi
 }
 
@@ -355,6 +387,7 @@ finish() {
   if [[ -n $AL_NEW_HOME ]]; then
     al_para "Ready. Start setup, which asks a few questions and wakes your agent:"
     al_box "$(start_line "$AL_NEW_HOME" init)"
+    [[ $AL_HOST != codex ]] || al_note "Codex first asks whether you trust this folder, then lists the agent's hooks, which load its memory and save each session. Check that they all run src/cli.ts from the plugin above, and trust them. Setup starts after that."
   else
     al_para "All set. To start an agent, run its Start command in its folder. For $(basename "${AL_HOMES[0]:-}"):"
     al_box "$(start_line "${AL_HOMES[0]:-}" "")"
@@ -365,7 +398,12 @@ finish() {
 
 # Homes on one plugin folder share its packages, so each folder is checked once.
 plugin_steps_for() {
-  local plugin
+  local plugin host=$AL_HOST
+  [[ $1 == "$AL_NEW_HOME" ]] || host=$(al_host_of "$1")
+  if [[ $host == codex ]]; then
+    codex_steps_for "$1"
+    return 0
+  fi
   AL_TARGET=$1
   al_step "Plugin for $(basename "$1")" required check_plugin show_plugin || return 0
   AL_ROOT=${AL_BASE_ROOT:-$AL_PLUGIN_ROOT}

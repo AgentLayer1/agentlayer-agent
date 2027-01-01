@@ -234,6 +234,9 @@ al_resolve_source() {
   if [[ $AL_PATH_CHOICE != dev ]]; then
     if [[ -n $AL_PATH_FROM_HOME || -n $AL_SOURCE_GIVEN ]]; then
       AL_PICKED=$(al_record "${AL_TEAM:-$AL_PLUGIN}" "" "${AL_MARKETPLACE:-$AL_MARKETPLACE_REPO}")
+    elif [[ $AL_HOST == codex ]]; then
+      # Codex keeps one marketplace for every folder, so there are no agents' own to choose among.
+      AL_PICKED=$(al_record "$AL_PLUGIN" "" "$AL_MARKETPLACE_REPO")
     else
       al_pick_market
     fi
@@ -255,6 +258,10 @@ al_resolve_source() {
     fi
     if [[ -z $base ]]; then
       al_fail_line "$(al_show_path "$AL_CLONE") holds ${plugin:-a plugin} that isn't built on $AL_PLUGIN: its dev marketplace doesn't list $AL_PLUGIN as a dependency."
+      exit 1
+    fi
+    if [[ $plugin != "$AL_PLUGIN" && $AL_HOST == codex ]]; then
+      al_fail_line "$plugin is a team's plugin, which runs in Claude Code for now. Run the guide again and choose it."
       exit 1
     fi
     if [[ $plugin != "$AL_PLUGIN" && $base == "$AL_DEV_MARKETPLACE" ]]; then

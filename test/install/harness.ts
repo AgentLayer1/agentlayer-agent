@@ -35,14 +35,14 @@ interface Machine {
 }
 
 // macOS checks every new executable on its first launch (about 0.3s each), so each distinct stub is written once
-// and hard-linked into the machines that use it.
+// and hard-linked into the machines that use it. Every suite shares the folder, so one that cleaned up is made again.
 const stubs = mkdtempSync(join(tmpdir(), 'guide-stubs-'));
-const made: string[] = [stubs];
+const made: string[] = [];
 
 export const cleanUp = (): void => {
   running.forEach(stop);
   running.clear();
-  made.splice(0).forEach((dir) => rmSync(dir, { recursive: true, force: true }));
+  [stubs, ...made.splice(0)].forEach((dir) => rmSync(dir, { recursive: true, force: true }));
 };
 
 export const stub = (machine: Machine, name: string, body: string, dir = machine.bin): void => {
@@ -50,6 +50,7 @@ export const stub = (machine: Machine, name: string, body: string, dir = machine
   const script = `#!/bin/bash\nall="$*"\nprintf '%s %s\\n' "${name}" "\${all//$'\\n'/ }" >> "$STUB_LOG"\n${body}\n`;
   const cached = join(stubs, createHash('sha256').update(script).digest('hex'));
   if (!existsSync(cached)) {
+    mkdirSync(stubs, { recursive: true });
     writeFileSync(cached, script);
     chmodSync(cached, 0o755);
   }
@@ -177,6 +178,56 @@ esac
 exit 0`,
     dir
   );
+
+export const withCodex = (machine: Machine): void =>
+  stub(machine, 'codex', '[ "$1" = --version ] && echo "codex-cli ${STUB_CODEX:-0.180.0}"\nexit 0');
+
+export const withoutClaude = (machine: Machine): void => rmSync(join(machine.bin, 'claude'));
+
+interface CodexCopy {
+  market: string;
+  source: string;
+  local?: boolean;
+  enabled?: boolean;
+  /** The version in Codex's own folder; none for one it has yet to fetch. */
+  version?: string;
+}
+
+/** What `codex plugin marketplace add` and `codex plugin add` leave in the operator's Codex folder. */
+export const codexPlugins = (machine: Machine, copies: CodexCopy[]): void => {
+  const dir = join(machine.home, '.codex');
+  mkdirSync(dir, { recursive: true });
+  const tables = copies.map(({ market, source, local = false, enabled = true }) =>
+    [
+      `[marketplaces.${market}]`,
+      `source_type = "${local ? 'local' : 'git'}"`,
+      `source = "${source}"`,
+      `[plugins."agentlayer@${market}"]`,
+      `enabled = ${enabled}`
+    ].join('\n')
+  );
+  writeFileSync(join(dir, 'config.toml'), `${tables.join('\n\n')}\n`);
+  copies.forEach(({ market, version }) => {
+    if (version) {
+      mkdirSync(join(dir, 'plugins', 'cache', market, 'agentlayer', version), { recursive: true });
+    }
+  });
+};
+
+/** The fixed copy plugin-copy.ts makes. */
+export const codexCopy = (machine: Machine, version: string, packages = true): string => {
+  const root = pluginFolder(machine, join('home', '.local', 'state', 'agentlayer', 'plugin'), { clone: true, packages });
+  writeFileSync(join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'agentlayer', version }, null, 2));
+  return root;
+};
+
+/** What the connection step writes into an agent's folder, as far as the guide reads it. */
+export const wired = (folder: string, root: string): void => {
+  ['.claude', '.codex', join('.state', 'updates')].forEach((name) => mkdirSync(join(folder, name), { recursive: true }));
+  writeFileSync(join(folder, '.gitignore'), '.state/*\n');
+  writeFileSync(join(folder, '.claude', 'settings.json'), '{}');
+  writeFileSync(join(folder, '.codex', 'hooks.json'), JSON.stringify({ command: `bun "${root}/src/cli.ts" guard` }));
+};
 
 export const machine = (): Machine => {
   const base = mkdtempSync(join(tmpdir(), 'guide-'));

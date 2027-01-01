@@ -29,6 +29,10 @@ al_footprint_cli() {
       return 0
     fi
   done
+  if [[ -f $AL_CODEX_COPY/src/cli.ts ]]; then
+    printf '%s' "$AL_CODEX_COPY/src/cli.ts"
+    return 0
+  fi
   if [[ -f $AL_DEFAULT_CLONE/src/cli.ts ]]; then
     printf '%s' "$AL_DEFAULT_CLONE/src/cli.ts"
     return 0

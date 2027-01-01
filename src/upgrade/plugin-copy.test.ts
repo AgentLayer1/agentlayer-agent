@@ -35,7 +35,7 @@ const cached = (version: string, marketplace = 'acme'): string => {
 };
 const install = async (dir: string) => {
   put(join(dir, 'node_modules', 'ours.js'), '');
-  return { ok: true, message: '' };
+  return { ok: true, message: '', stderr: '' };
 };
 const refresh = (source: string, more: Partial<Parameters<typeof refreshPluginCopy>[0]> = {}) =>
   refreshPluginCopy({ source, userHome: root, codexDir: codexDir(), install, ...more });
@@ -64,8 +64,18 @@ test('an update replaces it whole and leaves nothing beside it', async () => {
 
 test('a failed install leaves the old copy working', async () => {
   await refresh(cached('1.0.0'));
-  const failed = await refresh(cached('1.1.0'), { install: async () => ({ ok: false, message: 'no network' }) });
-  expect(failed).toMatchObject({ ok: false, version: '1.0.0', message: expect.stringContaining('no network') });
+  const failed = await refresh(cached('1.1.0'), {
+    install: async () => ({
+      ok: false,
+      message: 'bun install failed (exit 1).',
+      stderr: 'bun install v1\n\nError: Download failed: no network\nerror: postinstall script exited with 1'
+    })
+  });
+  expect(failed).toMatchObject({
+    ok: false,
+    version: '1.0.0',
+    message: expect.stringContaining('failed (exit 1). Error: Download failed: no network')
+  });
   expect(code()).toBe('// 1.0.0');
   expect(beside()).toEqual(['plugin', 'plugin.json']);
 });

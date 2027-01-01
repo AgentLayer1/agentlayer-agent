@@ -116,12 +116,13 @@ main() {
 
   decide_path
   [[ $AL_PATH_CHOICE == dev ]] && gh_kind=recommended
+  decide_host
   decide_packs
 
   al_step "git" required check_git show_git
   al_step "Node.js" required check_node show_node
   al_step "Bun" required check_bun show_bun
-  al_step "Claude Code" required check_claude show_claude
+  al_host_steps
   al_step "poppler" recommended check_poppler show_poppler
   al_step "jq" recommended check_jq show_jq
   al_step "uv" "$(al_has_pack media && printf required || printf recommended)" check_uv show_uv

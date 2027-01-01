@@ -76,7 +76,7 @@ al_folder_problem() {
   fi
 }
 
-# A pinned AGENT_HOME makes Claude Code use that home wherever it starts, so a pin at any other folder than
+# A pinned AGENT_HOME makes the agent's app use that home wherever it starts, so a pin at any other folder than
 # this agent's sends it to the wrong brain. A pin at this agent's own folder is fine.
 al_pin_problem() {
   local pin=${AGENT_HOME:-} settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" where="in your shell"
@@ -87,12 +87,12 @@ al_pin_problem() {
   [[ -n $pin ]] || return 0
   pin=${pin/#\~/$HOME}
   [[ -d $1 && "$(cd "$pin" 2>/dev/null && pwd -P)" == "$(cd "$1" && pwd -P)" ]] && return 0
-  printf 'AGENT_HOME is set to %s %s, so Claude Code would use that home instead of %s. Remove the pin, then run the guide again.' "$pin" "$where" "$1"
+  printf 'AGENT_HOME is set to %s %s, so your agent would use that home instead of %s. Remove the pin, then run the guide again.' "$pin" "$where" "$1"
 }
 
-# A folder holding only .claude, from a run that stopped after the plugin step, counts as empty.
+# A folder holding only what the guide's own steps put there, from a run that stopped after them, counts as empty.
 al_folder_has_files() {
-  [[ -d $1 ]] && [[ -n "$(ls -A "$1" | grep -vxF .claude || true)" ]]
+  [[ -d $1 ]] && [[ -n "$(ls -A "$1" | grep -vxF -e .claude -e .codex -e .state -e .gitignore || true)" ]]
 }
 
 # Fields are split on the unit separator, not a tab: read collapses empty tab-separated fields.
@@ -144,11 +144,17 @@ al_plugin_listing() {
 
 # al_plugin_for_home <home> [plugin] [marketplace]: sets AL_PLUGIN_SOURCE (its marketplace), AL_PLUGIN_ROOT,
 # AL_PLUGIN_ENABLED, AL_PLUGIN_SCOPE, AL_PLUGIN_DEV and AL_PLUGIN_RUNS_ON for a plugin (agentlayer unless named, from
-# that marketplace when one is named) in a home; a user-wide copy is the fallback.
+# that marketplace when one is named) in a home; a user-wide copy is the fallback, then Codex's for one that runs there.
 al_plugin_for_home() {
+  al_claude_plugin_for_home "$@" && return 0
+  [[ ${2:-$AL_PLUGIN} == "$AL_PLUGIN" ]] && al_codex_wired "$1" && al_codex_as_plugin
+}
+
+al_claude_plugin_for_home() {
   local here folder plugin market root enabled scope dev runs_on found="" fallback="" want=${2:-$AL_PLUGIN} from=${3:-}
   AL_PLUGIN_SOURCE="" AL_PLUGIN_ROOT="" AL_PLUGIN_ENABLED="" AL_PLUGIN_SCOPE="" AL_PLUGIN_DEV="" AL_PLUGIN_RUNS_ON=""
   here=$(cd "$1" 2>/dev/null && pwd -P) || return 1
+  command -v claude >/dev/null 2>&1 || return 1
   al_plugin_listing "$here"
   while IFS=$AL_SEP read -r folder plugin market root enabled scope dev runs_on; do
     if [[ $plugin == "$want" && (-z $from || $market == "$from") ]]; then
