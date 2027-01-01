@@ -8,6 +8,7 @@ import { runGroup } from '@/shared/process-group';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
+import { copiedFrom, pluginCopyOf, refreshPluginCopy, type CopyResult } from './plugin-copy';
 import { compareSemver } from './version';
 
 /** How the running plugin got onto this machine, which decides how it is brought up to date. */
@@ -24,6 +25,8 @@ export interface InstallFacts {
   /** The upstream repo the plugin's manifest names, `owner/repo`. */
   readonly upstream: string;
   readonly hasGit: boolean;
+  /** The fixed copy a Codex marketplace install runs from (plugin-copy.ts), and where it came from. */
+  readonly copy?: { readonly dir: string; readonly marketplace: string };
   /** The checkout's `origin` as `owner/repo`, or null with none or one off GitHub. */
   readonly origin: string | null;
 }
@@ -45,6 +48,9 @@ export const installOf = (facts: InstallFacts): Install => {
   const codex = cachedUnder(join(facts.codexDir, 'plugins', 'cache'), facts.root);
   if (codex) {
     return { kind: 'codex', marketplace: codex };
+  }
+  if (facts.copy?.marketplace && facts.root === facts.copy.dir) {
+    return { kind: 'codex', marketplace: facts.copy.marketplace };
   }
   return facts.hasGit
     ? {
@@ -70,11 +76,16 @@ export const installNow = async (upstream: string): Promise<Install> => {
     root: existingTarget(root),
     claudeDir: existingTarget(resolveEnv('CLAUDE_CONFIG_DIR') ?? join(homedir(), '.claude')),
     codexDir: existingTarget(codexDataDir()),
+    copy: { dir: existingTarget(pluginCopyOf()), marketplace: copiedFrom() },
     upstream,
     hasGit,
     origin: hasGit ? await repoSlugFromPath(root) : null
   });
 };
+
+/** Brings the fixed copy to the version in `source`, a folder of the operator's Codex. */
+export const refreshCopyFrom = (source: string): Promise<CopyResult> =>
+  refreshPluginCopy({ source, codexDir: codexDataDir() });
 
 const RELEASE_TAG = /^[0-9a-f]+\trefs\/tags\/v(\d+\.\d+\.\d+)$/;
 

@@ -99,6 +99,19 @@ with no `plugin` key at all, and the operator confirms this is this agent's home
 with `Edit`, changing nothing else, then have them relaunch and re-run this. A file that names another plugin is
 another agent's home: stop.
 
+**Under Codex, a marketplace install → refresh the plugin copy first.** Codex updates a marketplace plugin by itself and
+deletes the folder the last version was in, so every home runs from one fixed copy instead,
+`~/.local/state/agentlayer/plugin/`, which only this step changes. When this skill's own `<path>` sits under
+`<Codex folder>/plugins/cache/<marketplace>/agentlayer/<version>/`, call `run_upgrade` with
+`{ copy: true, pluginRoot: "<that version folder>" }`. It copies that version with its packages (several minutes while
+Chromium downloads) and leaves the old copy working when anything fails.
+
+- `changed: true`: the code on disk is new and this session's tools are not. Have the operator quit, start Codex again from
+  the home and run this again. **Stop.**
+- `changed: false`, `ok: true`: already that version. `PLUGIN_ROOT` is the result's `dir`; carry on.
+- `ok: false`: show `message`. When it names the operator's own clone, `PLUGIN_ROOT` is the one the session context names;
+  carry on. Otherwise stop.
+
 **`GIT_CHECKOUT` → bring the plugin code current before reading versions.** Call
 `github_fast_forward` with `repos: ["<PLUGIN_ROOT>"]` — it runs outside the Bash
 sandbox (where SSH remotes have no agent access), fetches over HTTPS with the

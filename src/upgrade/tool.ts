@@ -25,10 +25,12 @@ import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { existsSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { z } from 'zod';
+import { installDeps, type InstallResult } from './deps';
+import { refreshCopyFrom } from './install';
+import type { CopyResult } from './plugin-copy';
 
 const SEMVER_RE = /^\d+\.\d+\.\d+$/;
 const SCRIPT_TIMEOUT_MS = 120_000;
-const INSTALL_TIMEOUT_MS = 600_000;
 const OUTPUT_TAIL = 2000;
 
 const realpathOrNull = (path: string): string | null => {
@@ -54,39 +56,6 @@ export const installRoot = (requested: string, serverRoot: string): string | nul
     SEMVER_RE.test(basename(own)) &&
     existsSync(join(target, 'package.json'));
   return siblingVersion ? target : null;
-};
-
-interface InstallResult {
-  ok: boolean;
-  dir: string;
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-  message: string;
-}
-
-/**
- * Uses the bun running this server. Async, so the server keeps answering while the
- * postinstall downloads Chromium.
- */
-export const installDeps = async (dir: string, signal?: AbortSignal): Promise<InstallResult> => {
-  const result = await runGroup([process.execPath, 'install'], { cwd: dir, timeoutMs: INSTALL_TIMEOUT_MS, signal });
-  const ok = result.exitCode === 0 && !result.stopped;
-  return {
-    ok,
-    dir,
-    exitCode: result.exitCode ?? -1,
-    stdout: result.stdout.slice(-OUTPUT_TAIL),
-    stderr: result.stderr.slice(-OUTPUT_TAIL),
-    message:
-      result.stopped === 'timeout'
-        ? `bun install timed out after ${INSTALL_TIMEOUT_MS / 60_000} minutes.`
-        : result.stopped === 'cancel'
-          ? 'bun install was cancelled.'
-          : ok
-            ? 'bun install completed.'
-            : `bun install failed (exit ${result.exitCode}).`
-  };
 };
 
 /**
@@ -168,7 +137,7 @@ const BASELINE_SCRIPT = resolve(FOLDERS.ROOT, 'skills', 'init', 'scripts', 'home
 export const tools: ToolDef[] = [
   defineTool({
     name: 'run_upgrade',
-    description: `Run the versioned upgrade migration at skills/upgrade/scripts/<version>.ts, outside the Bash sandbox (so it can touch deny-gated paths). Called by /${PLUGIN_NAME}:upgrade for each \`script:\` action in the CHANGELOG. Generic — no per-version logic. Returns the script's JSON report; a missing script means already-applied/pruned (found:false), not an error. With install:true and pluginRoot instead of a version, runs the \`deps:\` action: bun install in that plugin root, also outside the sandbox (up to 10 minutes while Chromium downloads). pluginRoot must be this server's root or a sibling version folder of it in a marketplace cache. With baseline:true, reconciles this home with the settings every home carries: writes what its .claude/settings.json, status line and .gitignore lack, after a backup, changing nothing the operator set; init and every upgrade call it, and a second call writes nothing. With leftovers:'list', names the files earlier releases left in .state/ that nothing reads and this home's backups past the newest ten, changing nothing; with leftovers:'clear', deletes them for good and names what went. Only the upgrade clears, once the operator has said yes to the list.`,
+    description: `Run the versioned upgrade migration at skills/upgrade/scripts/<version>.ts, outside the Bash sandbox (so it can touch deny-gated paths). Called by /${PLUGIN_NAME}:upgrade for each \`script:\` action in the CHANGELOG. Generic — no per-version logic. Returns the script's JSON report; a missing script means already-applied/pruned (found:false), not an error. With install:true and pluginRoot instead of a version, runs the \`deps:\` action: bun install in that plugin root, also outside the sandbox (up to 10 minutes while Chromium downloads). pluginRoot must be this server's root or a sibling version folder of it in a marketplace cache. With copy:true and pluginRoot, on a Codex marketplace install, brings the plugin copy every home runs to the version in Codex's folder (pluginRoot, the one this skill was loaded from) with its packages, leaving the old copy in place when anything fails. With baseline:true, reconciles this home with the settings every home carries: writes what its .claude/settings.json, status line and .gitignore lack, after a backup, changing nothing the operator set; init and every upgrade call it, and a second call writes nothing. With leftovers:'list', names the files earlier releases left in .state/ that nothing reads and this home's backups past the newest ten, changing nothing; with leftovers:'clear', deletes them for good and names what went. Only the upgrade clears, once the operator has said yes to the list.`,
     inputSchema: {
       version: z
         .string()
@@ -178,6 +147,10 @@ export const tools: ToolDef[] = [
         .boolean()
         .optional()
         .describe("true runs bun install in pluginRoot instead of a migration. Never with version."),
+      copy: z
+        .boolean()
+        .optional()
+        .describe("true refreshes the fixed plugin copy from pluginRoot, Codex's own folder for the plugin. Never with the others."),
       baseline: z
         .boolean()
         .optional()
@@ -190,17 +163,24 @@ export const tools: ToolDef[] = [
         .string()
         .optional()
         .describe(
-          'Required with install: the plugin root the upgrade skill loaded from ($PLUGIN_ROOT), which after a marketplace update can be a newer version folder than the one this server runs from.'
+          'Required with install and copy: the plugin root the upgrade skill loaded from ($PLUGIN_ROOT), which after a marketplace update can be a newer version folder than the one this server runs from.'
         )
     },
-    handler: async ({ version, install, baseline, leftovers, pluginRoot }): Promise<RunResult | InstallResult | LeftoversResult> => {
+    handler: async ({
+      version,
+      install,
+      copy,
+      baseline,
+      leftovers,
+      pluginRoot
+    }): Promise<RunResult | InstallResult | CopyResult | LeftoversResult> => {
       const refusal: RunResult = {
         ok: false,
         found: false,
         version,
-        message: "Pass exactly one of version, install: true with pluginRoot, baseline: true, or leftovers: 'list' | 'clear'."
+        message: "Pass exactly one of version, install: true or copy: true with pluginRoot, baseline: true, or leftovers: 'list' | 'clear'."
       };
-      if ([version !== undefined, install, baseline, leftovers].filter(Boolean).length > 1) {
+      if ([version !== undefined, install, copy, baseline, leftovers].filter(Boolean).length > 1) {
         return refusal;
       }
       if (leftovers === 'list') {
@@ -209,6 +189,9 @@ export const tools: ToolDef[] = [
       if (leftovers === 'clear') {
         const cleared = clearLeftovers(FOLDERS.HOME);
         return { ok: cleared.failed.length === 0, ...cleared };
+      }
+      if (copy) {
+        return pluginRoot ? refreshCopyFrom(pluginRoot) : refusal;
       }
       if (baseline) {
         return runScript('The baseline', [BASELINE_SCRIPT, '--home', FOLDERS.HOME, '--write']);

@@ -60,6 +60,7 @@ import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
 import { resolvedPath } from '../../../src/shared/paths';
 import { readTextIfExists } from '../../../src/shared/text';
 import { writeFileAtomic } from '../../../src/shared/utils';
+import { codexMarketplaceOf } from '../../../src/upgrade/plugin-copy';
 import { readBaseline } from './claude-baseline';
 import { askCodex } from './codex-check';
 import { carriedBlocks, commandDomains, profileDenies, spelledIn } from './codex-operator-blocks';
@@ -112,6 +113,11 @@ if (!home) {
 }
 const homeDir = resolve(home);
 const pluginRoot = resolve(flag('plugin-root') ?? PLUGIN_SOURCE_ROOT);
+if (codexMarketplaceOf(pluginRoot, codexDataDir())) {
+  throw new Error(
+    `${pluginRoot} is Codex's own copy, which it deletes at the next update: run skills/init/scripts/plugin-copy.ts there, then this from the copy it makes`
+  );
+}
 const claudeUserSettingsPath = flag('claude-user-settings') ?? userSettingsPath();
 const userConfigPath = flag('codex-user-config') ?? resolve(codexDataDir(), 'config.toml');
 const modelsCachePath = flag('models-cache') ?? resolve(codexDataDir(), 'models_cache.json');

@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
-import { installDeps, installRoot, runMigration, tools } from '@/upgrade/tool';
+import { installDeps } from '@/upgrade/deps';
+import { installRoot, runMigration, tools } from '@/upgrade/tool';
 
 const runUpgrade = (version: string) =>
   tools[0].handler({ version }) as Promise<Record<string, unknown>>;
