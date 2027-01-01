@@ -6,6 +6,8 @@ import type { Check } from './run';
  */
 export const CHECKS = {
   ci: () => import('./pr-cards').then(({ checkCi }) => checkCi()),
+  delegation: () => import('./delegation').then(({ checkDelegation }) => checkDelegation()),
+  'loose-ends': () => import('./loose-ends').then(({ checkLooseEnds }) => checkLooseEnds()),
   'pr-replies': () => import('./pr-cards').then(({ checkPrReplies }) => checkPrReplies()),
   'pr-reviews': () => import('./pr-cards').then(({ checkPrReviews }) => checkPrReviews()),
   'sync-due': () => import('./sync-due').then(({ checkSyncDue }) => checkSyncDue()),

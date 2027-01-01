@@ -272,7 +272,7 @@ export const antigravityHost = {
     },
     inbox: {
       level: 'partial',
-      note: "Start on an inbox card opens a Claude Code or Codex session; the dashboard's Today tab lists each card's commands"
+      note: "Start on an inbox card opens a Claude Code or Codex session; the dashboard's Today tab lists each card's commands. A question a session here left behind never becomes a card"
     }
   },
   setup: `Add { "path": "${PLUGIN_SOURCE_ROOT}" } to the entries in ~/.gemini/config/plugins.json, start Antigravity in this home, run the upgrade skill, and paste the settings from the note it writes (.state/updates/antigravity-user-config.md)`,

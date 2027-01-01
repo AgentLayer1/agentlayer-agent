@@ -7,6 +7,7 @@ const collections = {
   notes: ['Notes', 'note'],
   later: ['Later', 'clock'],
   jobs: ['Responsibilities', 'cycle'],
+  threads: ['Underway', 'active'],
   tasks: ['Tasks', 'checklist'],
   projects: ['Projects', 'folder'],
   goals: ['Goals', 'target'],
@@ -140,6 +141,11 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
     summary: [titleCase(task.project), task.id, task.priority, task.status].join(' · '),
     actions: taskActions(data, task)
   });
+  // Its next step is what a glance is for, so the row says that; where it stands waits inside.
+  const threadItem = (thread) => ({
+    key: 'thread:' + thread.title, type: 'Thread', symbol: 'active', title: thread.title, short: '', line: thread.next || thread.state,
+    summary: thread.next ? thread.state : '', tags: thread.tasks, actions: threadActions(data, thread)
+  });
   const fileItem = (item) => ({
     key: 'file:' + targetHref(item.target), type: titleCase(item.kind || 'Pinned'), symbol: item.kind ? 'doc' : 'pin',
     title: item.title, project: item.project, short: item.date ? dayWord(item.date) + ' · ' + item.time : 'Pinned',
@@ -154,6 +160,7 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
     later: inbox.later.map(messageItem),
     projects: entry.projects.map(projectItem),
     tasks: entry.tasks.map(taskItem),
+    threads: (entry.threads || []).map(threadItem),
     goals: goals.horizons.flatMap(({ horizon, goals, title, note }) => goals.map((goal) => ({
       key: 'goal:' + horizon + ':' + goal.number, type: 'Goal', symbol: 'target', title: goal.title,
       short: goal.label || title, horizon, project: goal.project, summary: goal.check,
@@ -193,7 +200,7 @@ const matchesQuery = (query) => {
   return (item) => match(item.type, item.project, item.short, ...(item.tags || []),
     ...[item, ...(item.riders || [])].flatMap(({ title, summary, facts = [] }) => [title, summary, ...facts.map(([, text]) => text)]));
 };
-const searchAreas = ['tasks', 'projects', 'goals', 'proposals', 'notes', 'reports', 'recent', 'jobs', 'later'];
+const searchAreas = ['threads', 'tasks', 'projects', 'goals', 'proposals', 'notes', 'reports', 'recent', 'jobs', 'later'];
 const searchGroups = (model, query) => {
   const matches = matchesQuery(query);
   const seen = new Set();

@@ -2,6 +2,7 @@ import type { EngineInterface, On, SessionState } from 'claude-code';
 
 import { cliArgv } from '../shared/cli';
 import { repeat } from '../shared/repeat';
+import { listen } from './answers';
 
 // A long turn changes no state; saying so every few minutes keeps it from reading as stopped (the list's ten minutes).
 const BEAT_MS = 5 * 60_000;
@@ -45,9 +46,17 @@ const publish = ($: EngineInterface, state: string): void => {
 
 /** Each change in what this session is doing goes to the home's live list, for the dashboard's Live now. */
 export const registerLive = (on: On): void => {
+  // One opened again rests before its first turn, and no change of state says so.
+  on('session.start', { isInteractive: true }, async ($, e, next) => {
+    const result = await next(e);
+    listen($, await isInHome($));
+    return result;
+  });
+
   on('session.state', async ($, e, next) => {
     const state = stateOf(e);
     beating?.cancel();
+    listen($, state === 'idle' && (await isInHome($)));
     beating = state === 'working' ? repeat($, BEAT_MS, () => publish($, 'working')) : undefined;
     publish($, state);
     return next(e);

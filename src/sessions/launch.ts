@@ -1,4 +1,4 @@
-import { FOLDERS } from '@/config';
+import { FOLDERS, homeLauncher } from '@/config';
 import { chosenHost } from '@/hosts/chosen';
 import type { StartCommand } from '@/hosts/contract';
 import { DAY_MS } from '@/shared/date';
@@ -16,6 +16,8 @@ export interface StartInput {
   launcher: StartCommand;
   /** What the session is about, for a workstation that names its tabs. */
   title: string;
+  /** The Claude Code session to open again on the prompt, in place of a new one. */
+  resume?: string;
 }
 
 /** Something that can open a session. */
@@ -94,6 +96,25 @@ export const startPrompt = (
     const isCardText = !isOurs && session.takesAnyText;
     const said = isCardText ? `"$(cat ${shellQuoted(writePromptFile(id, prompt, now))})"` : shellQuoted(message);
     return { manual: `cd ${shellQuoted(home)} && ${command} -- ${said}` };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+};
+
+/**
+ * Opens a closed Claude Code session again through `launcher`, `prompt` its next message, saying where; with none, the
+ * line that does it by hand. `id` is checked by the caller, since it goes on a command line.
+ */
+export const resumePrompt = (
+  { id, title, prompt }: Omit<Opening, 'isOurs'>,
+  { home, now }: StartContext,
+  launcher: SessionLauncher | undefined
+): { where: string } | { manual: string } | { error: string } => {
+  try {
+    const command = homeLauncher(home);
+    return launcher
+      ? { where: launcher.start({ home, prompt, launcher: command, title, resume: id }) }
+      : { manual: `cd ${shellQuoted(home)} && ${command} --resume ${id} -- "$(cat ${shellQuoted(writePromptFile(id, prompt, now))})"` };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }

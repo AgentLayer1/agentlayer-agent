@@ -25,6 +25,7 @@ import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards, withoutReplaced } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
+import { activeThreads, type ActiveThread } from '@/knowledge/threads';
 import { cliFor } from '@/shared/naming';
 import type { Work, WorkProject, WorkReport } from '@/work/model';
 import { taskOrderById } from '@/work/order';
@@ -73,6 +74,7 @@ export interface HomeState {
   view: HeartbeatView | null;
   recent: RecentFile[];
   responsibilities: ResponsibilityCard[];
+  threads: ActiveThread[];
 }
 
 export const readHomeState = (): HomeState => ({
@@ -81,7 +83,8 @@ export const readHomeState = (): HomeState => ({
   heartbeat: readRunner(),
   view: readView(),
   recent: readRecentFiles(),
-  responsibilities: withoutReplaced(gatherCards(cachedRootsSync()))
+  responsibilities: withoutReplaced(gatherCards(cachedRootsSync())),
+  threads: activeThreads()
 });
 
 // The home's own file for a job, which the card opens; a plugin's file is the plugin's, never edited from here.
@@ -154,7 +157,7 @@ const heartbeatStateOf = (view: HeartbeatView | null, runner: RunnerLock | null,
 export const sidebarEntry = (
   home: string,
   work: Work,
-  { proposals = EMPTY_LEDGER, notes = EMPTY_NOTES, heartbeat = null, view = null, recent = [], responsibilities = [] }: Partial<HomeState> = {},
+  { proposals = EMPTY_LEDGER, notes = EMPTY_NOTES, heartbeat = null, view = null, recent = [], responsibilities = [], threads = [] }: Partial<HomeState> = {},
   now: Date = new Date()
 ): HomeEntry => {
   // An index line without a link names a report nothing can open.
@@ -200,6 +203,7 @@ export const sidebarEntry = (
     olderReports: Math.max(0, openable.length - REPORT_LIMIT),
     recent: recentItems(home, work, recent),
     goals: goalsView(work),
+    threads,
     proposals: proposalCards(proposals, aboutOf).map((card) => {
       const text = card.draft ? draftText(card.draft) : '';
       return text ? { ...card, draftText: text } : card;

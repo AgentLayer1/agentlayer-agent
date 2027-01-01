@@ -1,5 +1,6 @@
 import { decideMessage } from '@/messages/decide';
 import { taskIdOf } from '@/messages/subject';
+import { deliver } from '@/sessions/deliver';
 import type { StartContext } from '@/sessions/launch';
 import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
 import { appendThread, closeTask } from '@/tasks/mutate';
@@ -57,6 +58,17 @@ export const answerCard = (id: string, reply: Reply, context: StartContext): Act
   const { item, before, option } = result;
   if (option?.does === DOES.session) {
     return decideMessage(proposalMessages, id, 'start', context) ?? failed(`Nothing waits with the id ${id}.`);
+  }
+  const { session, answer = '' } = item;
+  if (session && (!option || option.does === DOES.reply)) {
+    const sent = deliver({ id: session, title: item.title }, `On your question "${item.title}": ${answer}`, context);
+    if ('where' in sent) {
+      return { status: ACTION_STATUS.applied, line: `Answered: ${answer}. ${sent.where}` };
+    }
+    updateProposals((ledger) => ({ next: unanswer(ledger, before), result: undefined }));
+    return 'manual' in sent
+      ? { status: ACTION_STATUS.requested, line: `The card is still waiting. Run this to answer it: ${sent.manual}` }
+      : failed(`Your answer wasn't sent: ${sent.error}. The card is back.`);
   }
   try {
     const kept = keepOnTask(item, option?.does === DOES.close);

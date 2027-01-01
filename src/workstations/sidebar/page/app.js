@@ -5,7 +5,8 @@ const bar = document.getElementById('bar');
 const shortcuts = document.getElementById('shortcuts');
 const find = document.getElementById('find');
 const input = find.querySelector('input');
-const state = { work: 'priorities', inbox: 'stacks', query: '', open: new Set(['inbox', 'work']), searchOpen: new Set() };
+// The work card opens on what is underway, when the brain has any.
+const state = { work: '', inbox: 'stacks', query: '', open: new Set(['inbox', 'work']), searchOpen: new Set() };
 let entry;
 let heartbeat = null;
 let model;

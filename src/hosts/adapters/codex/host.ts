@@ -191,7 +191,10 @@ export const codexHost = {
       level: 'partial',
       note: 'the heartbeat runs on Codex from the Mac app or `heartbeat run --engine=codex`, on a ChatGPT plan; it needs a search key for web news and the web scout, and can’t run a job that uses another MCP server'
     },
-    inbox: { level: 'yes' }
+    inbox: {
+      level: 'partial',
+      note: 'a question a session left behind becomes a card only for Claude Code sessions, which can be handed the answer'
+    }
   },
   setup: `Start codex from this home and run ${codexSkill('upgrade')}, which wires the home`,
   machineIssues: () => [],

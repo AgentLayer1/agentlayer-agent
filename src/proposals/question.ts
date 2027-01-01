@@ -3,10 +3,14 @@ import { isRecord } from '@/shared/json-block';
 
 /**
  * What choosing an option does. Code carries out each one, so a label can never do more than its row here: `note` keeps
- * the answer, `close` also closes the card's task, `again` asks once more on a day, `session` opens the card's session.
+ * the answer, `close` also closes the card's task, `again` asks once more on a day, `session` opens the card's session,
+ * `reply` hands it to the session that asked. Only code makes a card with a `reply`.
  */
-export const DOES = { note: 'note', close: 'close', again: 'again', session: 'session' } as const;
+export const DOES = { note: 'note', close: 'close', again: 'again', session: 'session', reply: 'reply' } as const;
 export type Does = (typeof DOES)[keyof typeof DOES];
+
+/** What a card posted through `proposal_add` may offer. */
+export const OFFERED = [DOES.note, DOES.close, DOES.again, DOES.session] as const;
 
 export interface AnswerOption {
   readonly label: string;
@@ -48,7 +52,8 @@ export const doesText = ({ does, on = '' }: AnswerOption, hasTask: boolean): str
     note: kept,
     close: 'Notes it and closes the task',
     again: `${kept}, asks again ${dayText(on)}`,
-    session: 'Opens a session'
+    session: 'Opens a session',
+    reply: 'Tells the session that asked'
   }[does];
 };
 

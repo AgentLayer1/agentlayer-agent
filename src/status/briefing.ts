@@ -1,7 +1,7 @@
 import { briefCalendar } from '@/calendar/view';
 import { FOLDERS } from '@/config';
 import { readProposalLedger } from '@/proposals/ledger';
-import { expiredLately } from '@/proposals/rules';
+import { draftedLately, expiredLately } from '@/proposals/rules';
 import { nowTime, shiftDate, todayDate } from '@/shared/date';
 import { log } from '@/shared/log';
 import { bunFlags } from '@/shared/naming';
@@ -48,6 +48,8 @@ export interface BriefFacts {
   readonly heard: readonly string[];
   /** Cards that left the inbox unanswered in the last day. */
   readonly expired: readonly string[];
+  /** What the agent's own jobs drafted or looked up in the last day without being asked. */
+  readonly doneAlone: readonly string[];
 }
 
 // The day a brief written on `date` at `time` (HH:MM) is about: that day, or for a wrap before 3am, the day before.
@@ -132,6 +134,7 @@ export const briefFacts = async (brief: Brief, now: Date): Promise<BriefFacts> =
     calendar: briefCalendar(brief === 'evening' ? shiftDate(day, 1) : day, now),
     ...(await taxOf(day)),
     heard: last ? heardSince(readTasks().tasks, last, day) : [],
-    expired: expiredLately(readProposalLedger(), now)
+    expired: expiredLately(readProposalLedger(), now),
+    doneAlone: draftedLately(readProposalLedger(), now)
   };
 };

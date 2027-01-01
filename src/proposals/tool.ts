@@ -9,7 +9,7 @@ import { cardTasks } from './card-tasks';
 import { closingTask } from './close-task';
 import { draftIn } from './draft';
 import { updateProposals } from './ledger';
-import { DOES, LABEL_MAX, OPTIONS_MAX, questionProblem } from './question';
+import { LABEL_MAX, OFFERED, OPTIONS_MAX, questionProblem } from './question';
 import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals, type CardTask, type ProposalInput } from './rules';
 
 const text = (max: number) => z.string().trim().max(max);
@@ -78,7 +78,7 @@ const PROPOSAL = z.object({
           z.object({
             label: text(LABEL_MAX).min(1).describe('The answer in the operator\'s words: "Yes, it\'s lodged", "I sent it", "No, I\'ll send this".'),
             does: z
-              .enum(DOES)
+              .enum(OFFERED)
               .describe(
                 'What choosing it does, which the card shows: note (keep the answer, on the task when `source` names one), close (keep it and close that task), again (keep it and ask once more on `on`), session (open a session on `prompt`, told the answer).'
               ),

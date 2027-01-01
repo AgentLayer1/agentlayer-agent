@@ -45,7 +45,7 @@ export type ProposalInput = Pick<
   Proposal,
   'source' | 'title' | 'trigger' | 'quote' | 'detail' | 'reach' | 'estimate' | 'due' | 'prompt'
 > &
-  Partial<Pick<Proposal, 'folder' | 'pr' | 'closesTask' | 'draft' | 'options' | 'pick'>> & {
+  Partial<Pick<Proposal, 'folder' | 'pr' | 'closesTask' | 'draft' | 'options' | 'pick' | 'session'>> & {
     /** When something last happened on it, an ISO time: later than its dismissal, it brings the card back. Never stored. */
     newsAt?: string;
     /** The task behind it, when its source names one: what may bring an expired card back. Never stored. */
@@ -82,7 +82,7 @@ export interface ShownOption {
 /**
  * What a surface shows of a proposal: never its prompt.
  */
-export type ProposalCard = Omit<Proposal, 'prompt' | 'state' | 'createdAt' | 'decidedAt' | 'source' | 'options' | 'answer' | 'picked'> & {
+export type ProposalCard = Omit<Proposal, 'prompt' | 'state' | 'createdAt' | 'decidedAt' | 'source' | 'options' | 'answer' | 'picked' | 'session'> & {
   at: string;
   about?: string;
   options?: ShownOption[];
@@ -109,9 +109,12 @@ const blockedBy = (proposals: readonly Proposal[], { source, newsAt = '', task }
   if (same.some(isWaiting)) {
     return 'already proposed';
   }
-  const taken = same.find(({ state, decidedAt }) => (state === 'started' || state === 'answered') && nowMs - isoMs(decidedAt) < STARTED_QUIET_MS);
+  // What a session asked stays asked there, so its card rests as a dismissed one does once answered.
+  const taken = same.find(
+    ({ state, decidedAt, session }) => (state === 'started' || state === 'answered') && nowMs - isoMs(decidedAt) < (session ? 7 * DAY_MS : STARTED_QUIET_MS)
+  );
   if (taken) {
-    return `${taken.state} in the last day`;
+    return `${taken.state} in the last ${taken.session ? 'week' : 'day'}`;
   }
   const isExpired = same.some(
     (proposal) =>
@@ -387,6 +390,12 @@ export const sweepDeck = (
 export const expiredLately = (ledger: ProposalLedger, now: Date): string[] =>
   ledger.proposals
     .filter(({ state, decidedAt }) => state === 'expired' && now.getTime() - isoMs(decidedAt) < DAY_MS)
+    .map(({ title }) => title);
+
+/** What the agent's jobs wrote on their own in the day before `now`, by title: each waits as a card with its draft. */
+export const draftedLately = (ledger: ProposalLedger, now: Date): string[] =>
+  ledger.proposals
+    .filter(({ draft, responsibility, createdAt }) => draft && responsibility && now.getTime() - isoMs(createdAt) < DAY_MS)
     .map(({ title }) => title);
 
 /**

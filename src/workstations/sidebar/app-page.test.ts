@@ -151,6 +151,18 @@ describe('a card that asks', () => {
   });
 });
 
+test('the work card opens on what is underway, saying what comes next, and on the tasks when the brain has none', () => {
+  const page = inApp({ status: 'applied', line: '' });
+  const pressed = () => page.document.querySelector('#work .choices [aria-pressed="true"]')?.textContent;
+  page.show(entry({ threads: [{ title: '🚀 Checkout', state: 'Merged.', next: 'Ada reviews.', tasks: [] }] }));
+  expect(pressed()).toBe('Underway');
+  expect(page.document.querySelector('#work .mail-row summary')?.textContent).toBe('🚀 CheckoutAda reviews.');
+  const without = inApp({ status: 'applied', line: '' });
+  without.show(entry({ threads: [] }));
+  expect(without.document.querySelector('#work .choices [aria-pressed="true"]')?.textContent).toBe('Tasks');
+  expect([...without.document.querySelectorAll('#work .choices button')].map((button) => button.textContent)).toEqual(['Tasks', 'Projects', 'Goals']);
+});
+
 test('by type, an open stack starts all the cards of one job together, and leaves out what only asks or closes', async () => {
   const page = inApp({ status: 'applied', line: '' });
   const [base] = entry().proposals;

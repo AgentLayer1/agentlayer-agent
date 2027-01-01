@@ -38,7 +38,7 @@ const deskRow = (ui, model, item, area, preview) => {
       h('small', { class: 'stamp' }, short));
   }
   const taskMeta = type === 'Task' ? h('span', { class: 'task-meta' }, short) : '';
-  const badgeText = urgent ? item.summary : project && type !== 'Project' && titleCase(project);
+  const badgeText = item.line ? item.line : urgent ? item.summary : project && type !== 'Project' && titleCase(project);
   const linked = urgent && area === 'all' ? item.related.map((id) => model.byKey.get(id)) : [];
   const context = type === 'Project' || type === 'Task' ? model.groups.goals.filter((goal) => goal.project === project) : [];
   const tasks = type === 'Project' ? model.data.tasksByProject.get(project) || [] : [];
@@ -60,7 +60,7 @@ const deskRow = (ui, model, item, area, preview) => {
     h('summary', { data: { pick: name } }, preview || [
       icon(urgent ? 'alert' : item.symbol, 'kind'),
       h('span', { class: 'subject' }, h('b', null, title),
-        badgeText || taskMeta ? h('small', null, badgeText, taskMeta && ' ', taskMeta) : ''),
+        badgeText || taskMeta ? h('small', item.line ? { class: 'line' } : null, badgeText, taskMeta && ' ', taskMeta) : ''),
       taskMeta ? '' : h('small', { class: 'stamp' }, short), trail()]),
     h('div', { class: 'inside' },
       detail(item),
@@ -125,15 +125,16 @@ const taskWidget = (ui, model, state) => {
   const today = new Date();
   const { overdue, week } = model.due;
   const dates = [overdue && overdue + ' overdue', week && week + ' due soon'].filter(Boolean);
-  const group = state.work;
+  const threads = model.lists.threads.length;
+  const group = state.work || (threads ? 'threads' : 'priorities');
   const selected = model.lists[group];
-  const filters = { priorities: 'Tasks', projects: 'Projects', goals: 'Goals' };
+  const filters = { ...(threads ? { threads: 'Underway' } : {}), priorities: 'Tasks', projects: 'Projects', goals: 'Goals' };
   const title = h('span', { class: 'widget-title' },
     h('span', { class: 'day-tile' }, h('small', null, DAYS[today.getDay()]), today.getDate()),
     h('span', null, h('b', null, 'Across projects'),
       h('small', null, dates.join(' · ') || 'Nothing due soon')));
   return deskSection(ui, model, 'work', title, selected, {
-    group, filters, label: 'Across projects', limit: group === 'priorities' ? 3 : 5,
+    group, filters, label: 'Across projects', limit: group === 'priorities' || group === 'threads' ? 3 : 5,
     intro: group === 'goals' && model.goals.theme ? h('p', { class: 'theme-line' }, model.goals.theme.text) : '',
     note: group === 'priorities' ? 'No priority tasks.' : 'Nothing here yet.'
   });

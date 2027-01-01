@@ -192,6 +192,9 @@ const taskActions = (data, task) => [
   link('Open task', fileHref(task.path), true),
   run('discuss', `task:${task.id}`, 'Discuss', data.commands.discuss(`task:${task.id}`))
 ];
+// A thread is talked through by its first task that is still open; one with none has nothing to open.
+const threadActions = (data, { tasks }) =>
+  data.entry.tasks.filter(({ id }) => tasks.includes(id)).slice(0, 1).flatMap((task) => taskActions(data, task));
 const goalActions = (data, horizon, goal) => {
   const ref = `goal:${horizon}:${goal.number}`;
   return [run('discuss', ref, 'Discuss', data.commands.discuss(ref), true)];

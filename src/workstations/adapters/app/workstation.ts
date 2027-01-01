@@ -45,8 +45,14 @@ const isAppHere = (path: string | undefined): boolean => existsSync(path ?? '');
 export const appWorkstation: Workstation = {
   isHere: (from) => isAppHere(from[APP_VAR]),
   // The prompt goes in as text: its file is in the home, where it could change before a shell reads it.
-  start: ({ home, prompt, launcher, title }) =>
-    hintingAtUpdate(() => ask(['open-session', '--home', home, '--launcher', launcher, '--title', title], prompt)),
+  start: ({ home, prompt, launcher, title, resume }) =>
+    hintingAtUpdate(() =>
+      ask(
+        // A word of its own, so an app from before it says it doesn't know it, and never opens a new session on the answer.
+        [resume ? 'resume-session' : 'open-session', '--home', home, '--launcher', launcher, '--title', title, ...(resume ? ['--session', resume] : [])],
+        prompt
+      )
+    ),
   openFile: (home, path) => void ask(['open-file', '--home', home, '--path', path]),
   alert: {
     name: 'app',

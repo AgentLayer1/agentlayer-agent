@@ -122,6 +122,6 @@ describe('the shipped responsibilities', () => {
     const shipped = loadAll({ home: resolve(FOLDERS.HOME, 'no-such-folder'), plugins: [], builtin: resolve(FOLDERS.ROOT, 'responsibilities') });
     expect(shipped.filter((item) => item.kind === 'invalid').map((item) => item.name)).toEqual([]);
     const on = shipped.flatMap((item) => (item.kind === 'valid' && item.agreement.status !== 'proposed' ? [item.agreement.name] : []));
-    expect(on.sort()).toEqual(['prep', 'scout', 'sync-due', 'tasks', 'updates']);
+    expect(on.sort()).toEqual(['delegation', 'prep', 'scout', 'sync-due', 'tasks', 'updates']);
   });
 });
