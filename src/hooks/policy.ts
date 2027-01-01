@@ -225,15 +225,18 @@ const holdsMcp = (rules: string[], server: string, tool: string): boolean =>
     rules.some((rule) => coversTool(rule, name))
   );
 
-const commandText = (words: string[]): string[] => {
+/** A command as typed, then as each wrapper in front of it runs it, the command itself last. */
+const layersOf = (words: string[]): string[][] => {
   const [first = '', ...rest] = words;
   const name = commandName(first);
-  if (WRAPPERS.has(name.toLowerCase())) {
-    const start = rest.findIndex((word) => !WRAPPER_ARGUMENT.test(word));
-    return start < 0 ? [] : commandText(rest.slice(start));
+  if (!WRAPPERS.has(name.toLowerCase())) {
+    return [[name, ...rest]];
   }
-  return [name, ...rest];
+  const start = rest.findIndex((word) => !WRAPPER_ARGUMENT.test(word));
+  return [[name, ...rest], ...(start < 0 ? [[]] : layersOf(rest.slice(start)))];
 };
+
+const commandText = (words: string[]): string[] => layersOf(words).at(-1) ?? [];
 
 /** Each command as Claude's rules read it: the command word's base name, wrappers dropped, git's options skipped. */
 const normalized = (commands: ShellCommand[]): string[] =>
@@ -247,13 +250,12 @@ const normalized = (commands: ShellCommand[]): string[] =>
     return [(sub === undefined ? words : ['git', sub, ...args]).join(' ')];
   });
 
-/** Each command as it was typed, for a rule that names a wrapper, such as `sudo *`. */
+/** Each command with its wrappers, for a rule that names one, such as `sudo *`. */
 const asTyped = (commands: ShellCommand[]): string[] =>
   commands.flatMap((command) => {
-    const words = plainTexts(command);
-    const [first = '', ...rest] = words;
-    const inner = innerScript(commandText(words));
-    return [[commandName(first), ...rest].join(' '), ...(inner ? asTyped(scanShell(inner.script, inner.dialect)) : [])];
+    const layers = layersOf(plainTexts(command));
+    const inner = innerScript(layers.at(-1) ?? []);
+    return [...layers.map((words) => words.join(' ')), ...(inner ? asTyped(scanShell(inner.script, inner.dialect)) : [])];
   });
 
 /** `Bash(x:*)` is a prefix; any other body is a glob whose `*` spans spaces. PowerShell ignores case. */

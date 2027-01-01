@@ -84,7 +84,7 @@ describe('shell', () => {
 
   test('a deny holds through sudo, xargs, command, exec, time, and a shell flag cluster', () => {
     expect(verdict(shell('sudo gh pr list'))).toBe('deny');
-    for (const line of ['echo hi && sudo ls', 'ls | sudo tee /etc/x', "bash -c 'true; sudo ls'"]) {
+    for (const line of ['echo hi && sudo ls', 'ls | sudo tee /etc/x', "bash -c 'true; sudo ls'", 'nohup sudo ls', 'ls | xargs sudo rm', 'timeout 5 env A=1 sudo ls']) {
       expect(verdict(shell(line)), line).toBe('deny');
     }
     expect(verdict(shell('echo 1 | xargs gh pr view'))).toBe('deny');

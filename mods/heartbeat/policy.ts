@@ -125,8 +125,11 @@ const mayWrite = async (look: Surroundings['look'], path: string, roots: readonl
   );
 };
 
-/** Whether a repository is one a run could have made, or can't be told from one. */
+/** Whether a repository is one a run could have made, or can't be told from one: the shell may read a pattern as any path. */
 const isOwnRepo = async (look: Surroundings['look'], repo: string, roots: readonly string[]): Promise<boolean> => {
+  if (/[*?[]/.test(repo)) {
+    return true;
+  }
   const [target, ...real] = await Promise.all([placed(look, repo), ...roots.map((root) => placed(look, root))]);
   return target === undefined || real.some((root) => root !== undefined && (target === root || isInside(target, root)));
 };

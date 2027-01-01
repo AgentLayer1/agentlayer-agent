@@ -1235,7 +1235,9 @@ describe('the guard', () => {
     expect(await write(`${reports}/notes`)).toMatchObject({ decision: 'deny', reason: expect.stringContaining('.git') });
     expect(await check($, 'Bash', { command: `git -C /elsewhere log -1 --output=${reports}/x` })).toMatchObject({ decision: 'deny' });
     // A repository it wrote itself can carry a config that runs a program.
-    expect(await check($, 'Bash', { command: `git -C ${reports}/made diff a b` })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('can write') });
+    for (const made of [`${reports}/made`, `${HOME}/report[s]/responsibilities/made`, `${HOME}/r*/responsibilities/made`, `${HOME}/report?/responsibilities/made`]) {
+      expect(await check($, 'Bash', { command: `git -C ${made} diff a b` }), made).toMatchObject({ decision: 'deny', reason: expect.stringContaining('can write') });
+    }
     expect(await check($, 'NotebookEdit', { notebook_path: '/elsewhere/n.ipynb' })).toMatchObject({ decision: 'deny', reason: expect.stringContaining('only read') });
   });
 
