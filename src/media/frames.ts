@@ -115,7 +115,7 @@ async function runFfmpeg(
 ): Promise<ExtractedFrame[]> {
   const vf = `${filter},scale='min(${width},iw)':-2,showinfo`;
   const stderr = await spawnFfmpeg(
-    ['-hide_banner', '-i', videoPath, '-vf', vf, '-vsync', 'vfr', resolve(outDir, 'frame_%04d.png')],
+    ['-hide_banner', '-i', videoPath, '-vf', vf, '-fps_mode', 'vfr', resolve(outDir, 'frame_%04d.png')],
     outDir,
     signal
   );
