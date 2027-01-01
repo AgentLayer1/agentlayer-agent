@@ -5,6 +5,7 @@ import { noteMessages } from '@/notes/kind';
 import { answerCard } from '@/proposals/answer';
 import { proposalMessages } from '@/proposals/kind';
 import type { Reply } from '@/proposals/question';
+import { askedLast, type AskedLast } from '@/sessions/deliver';
 import type { SessionLauncher, StartContext } from '@/sessions/launch';
 import { ACTION_STATUS, reportAction, type ActionResult } from '@/shared/activity';
 import { CLI_COMMAND } from '@/shared/naming';
@@ -55,8 +56,8 @@ export const decideByIds = (
 };
 
 /** Answers the question a card asks: what a sidebar's answer runs. */
-export const answerById = (id: string, reply: Reply, adapters: readonly SessionLauncher[] = LAUNCHERS): ActionResult =>
-  answerCard(id, reply, { home: FOLDERS.HOME, adapters, env: process.env, now: new Date() });
+export const answerById = (id: string, reply: Reply, adapters: readonly SessionLauncher[] = LAUNCHERS, asked: AskedLast = askedLast): ActionResult =>
+  answerCard(id, reply, { home: FOLDERS.HOME, adapters, env: process.env, now: new Date(), asked });
 
 const replyIn = (args: readonly string[], number: string | undefined): Reply | null => {
   const text = args.find((arg) => arg.startsWith('--text='))?.slice('--text='.length);

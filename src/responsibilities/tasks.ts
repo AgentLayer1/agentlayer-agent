@@ -65,7 +65,7 @@ export const tasksFingerprint = (
       .map(([id, , , branch, topic]) => [id, branch, topic].join(' · '))
       .sort(),
     cards: cards.filter((card) => card.responsibility === 'tasks').map(({ id }) => id),
-    answers: answeredLately(readProposalLedger(), now).map(({ id }) => id),
+    answers: answeredLately(readProposalLedger(), now).map(({ id, answer }) => `${id}:${answer.at}`),
     shared: sharedTasks(tasks, cards).map((shared) => shared.cards.map(({ id }) => id)),
     summaryStale: !writtenAt || now.getTime() - isoMs(writtenAt) >= SUMMARY_STALE_MS
   };

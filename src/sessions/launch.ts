@@ -103,18 +103,19 @@ export const startPrompt = (
 
 /**
  * Opens a closed Claude Code session again through `launcher`, `prompt` its next message, saying where; with none, the
- * line that does it by hand. `id` is checked by the caller, since it goes on a command line.
+ * line that does it by hand, the message in it whole: a file would let a later answer, or an agent, change what this one
+ * says. `id` is checked by the caller, since it goes on a command line.
  */
 export const resumePrompt = (
   { id, title, prompt }: Omit<Opening, 'isOurs'>,
-  { home, now }: StartContext,
+  { home }: StartContext,
   launcher: SessionLauncher | undefined
 ): { where: string } | { manual: string } | { error: string } => {
   try {
     const command = homeLauncher(home);
     return launcher
       ? { where: launcher.start({ home, prompt, launcher: command, title, resume: id }) }
-      : { manual: `cd ${shellQuoted(home)} && ${command} --resume ${id} -- "$(cat ${shellQuoted(writePromptFile(id, prompt, now))})"` };
+      : { manual: `cd ${shellQuoted(home)} && ${command} --resume ${id} -- ${shellQuoted(prompt)}` };
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }

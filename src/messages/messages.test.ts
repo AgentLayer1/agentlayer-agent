@@ -127,6 +127,8 @@ test('cards about different things start as one queue in one session, a few at a
     expect(queue).toContain('at most 3 at a time');
     expect(['gh:acme/app#1', 'gh:acme/app#2', 'task:aa-001'].every((source) => queue.includes(`Prompt of ${source}`))).toBe(true);
     expect(readProposalLedger().proposals.map(({ state }) => state)).toEqual(['started', 'started', 'started']);
+    expect(queue).not.toContain('about the same thing as');
+    expect(start(['gh:acme/app#1', 'task:aa-001', 'task:aa-001:send']), 'two steps on one task go one after the other').toContain('## Item 3 of 3, about the same thing as item 2');
     expect(start(['task:aa-001', 'task:aa-001:send'])).toContain('are about the same thing');
   } finally {
     rmSync(FILES.PROPOSALS, { force: true });

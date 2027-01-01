@@ -30,9 +30,11 @@ describe('a question a session left', () => {
   test('is its last sentence, with what led to it', () => {
     expect(questionLeft(session(1, 'All green.\n\nThe branch is pushed. Want me to **delete** the worktree?', 4))).toEqual({
       question: 'Want me to delete the worktree?',
-      context: 'The branch is pushed.'
+      context: 'The branch is pushed.',
+      turn: 1,
+      hasChoices: false
     });
-    expect(questionLeft(session(1, 'Found two.\n\nShould I fix both?', 4))).toEqual({ question: 'Should I fix both?', context: 'Found two.' });
+    expect(questionLeft(session(1, 'Found two.\n\nShould I fix both?', 4))).toMatchObject({ question: 'Should I fix both?', context: 'Found two.' });
   });
 
   test('is none when it closed on a statement, or the operator spoke last', () => {
@@ -41,23 +43,44 @@ describe('a question a session left', () => {
     expect(questionLeft({ turns: [{ role: 'assistant', text: 'Go on?' }, { role: 'assistant', text: 'quiet', background: true }] })?.question, 'a background run is no answer').toBe('Go on?');
   });
 
+  test('is one in any language, and one its choices are listed under', () => {
+    expect(questionLeft(session(1, 'تم. هل أدفع الفرع؟', 4))?.question).toBe('هل أدفع الفرع؟');
+    expect(questionLeft(session(1, 'Two ways.\n\nWhich do you want?\n\n1. Rebase it\n   on main\n2. Merge it', 4))).toMatchObject({ question: 'Which do you want?', hasChoices: true });
+  });
+
+  test.each([
+    ['a list', 'Open points:\n\n- Is the key rotated?\n- Who owns the deploy?'],
+    ['a list right under its line', 'Open points:\n- Who owns the deploy?'],
+    ['a quote', 'The reviewer wrote:\n\n> Should this be cached?'],
+    ['a table', '| a | b? |'],
+    ['code', 'The flag is `isReady?`'],
+    ['an address', 'See https://example.com/?']
+  ])('is none that only stands in %s', (_what, text) => {
+    expect(questionLeft(session(1, text, 4))).toBeNull();
+  });
+
+  test('offers a yes only to what a yes answers, recommends nothing, and is another card when asked again', () => {
+    const cardOf = (text: string, before: HostSession['turns'] = []) => looseEnds([session(1, '', 4, { turns: [...before, { role: 'assistant', text }] })], null, NOW)[0];
+    const does = (text: string) => cardOf(text)?.question?.options.map((option) => option.does);
+    expect([does('Want me to push it?'), does('Which database?'), does('Should I push it or wait?'), does('Shall I?\n\n- now\n- later')]).toEqual([['reply', 'note'], ['note'], ['note'], ['note']]);
+    expect(cardOf('Proceed?')?.question?.pick).toBeUndefined();
+    expect(cardOf('Proceed?', [{ role: 'assistant', text: 'Proceed?' }, { role: 'user', text: 'yes' }])?.source).not.toBe(cardOf('Proceed?')?.source);
+  });
+
   test('becomes a card once the session is left, for three days, never for the heartbeat’s own', () => {
     const cards = looseEnds([session(1, 'One?', 1), session(2, 'Two?', 30), session(3, 'Three?', 4), session(4, 'Four?', 80), session(5, 'Five?', 5)], `${ID}5`, NOW);
-    expect(cards.map(({ title, session: id }) => [title, id])).toEqual([['Three?', `${ID}3`], ['Two?', `${ID}2`]]);
-    expect(cards[0]?.options?.map(({ does }) => does)).toEqual(['reply', 'note']);
+    expect(cards.map(({ title, question }) => [title, question?.asker?.session])).toEqual([['Three?', `${ID}3`], ['Two?', `${ID}2`]]);
   });
 });
 
 describe('a habit in the answers', () => {
+  const at = (hoursAgo: number): string => new Date(NOW.getTime() - hoursAgo * 3_600_000).toISOString();
   const answered = (number: number, more: Partial<Proposal> = {}): Proposal =>
     proposal(`p-${number}`, `Did ${number} come?`, {
       state: 'answered',
       responsibility: 'tasks',
-      options: [{ label: 'Yes', does: 'close' }, { label: 'No', does: 'note' }],
-      pick: 1,
-      picked: 1,
-      answer: 'Yes',
-      decidedAt: new Date(NOW.getTime() - number * 3_600_000).toISOString(),
+      question: { options: [{ label: 'Yes', does: 'close' }, { label: 'No', does: 'note' }], pick: 1 },
+      answer: { words: 'Yes', pick: 1, at: at(number) },
       ...more
     });
   const five = [1, 2, 3, 4, 5].map((number) => answered(number));
@@ -66,22 +89,29 @@ describe('a habit in the answers', () => {
     const [card, ...others] = habits({ proposals: five });
     expect(others).toEqual([]);
     expect(card?.source).toBe('delegation:tasks:close');
-    expect(card?.options?.map(({ does }) => does)).toEqual(['session', 'note']);
+    expect(card?.question?.options.map(({ does }) => does)).toEqual(['session', 'note']);
     expect(card?.prompt).toContain('write it only after a yes');
-    expect(card?.prompt).toContain('- Did 1 come? → Yes');
+    expect(card?.prompt).toContain('- "Did 1 come?" → chose "Yes"');
   });
 
   test('breaks on another answer or the operator’s own words, and never mixes jobs', () => {
     expect(habits({ proposals: five.slice(1) })).toEqual([]);
-    expect(habits({ proposals: [...five.slice(1), answered(1, { picked: 2, answer: 'No' })] })).toEqual([]);
-    expect(habits({ proposals: [...five.slice(1), answered(1, { picked: undefined, answer: 'half' })] })).toEqual([]);
+    expect(habits({ proposals: [...five.slice(1), answered(1, { answer: { words: 'No', pick: 2, at: at(1) } })] })).toEqual([]);
+    expect(habits({ proposals: [...five.slice(1), answered(1, { answer: { words: 'half', at: at(1) } })] })).toEqual([]);
     expect(habits({ proposals: [...five.slice(1), answered(1, { responsibility: 'brain' })] })).toEqual([]);
   });
 
+  test('counts an answer whatever its card did next: a session it opened, a day it asks again', () => {
+    const opens = (number: number) => answered(number, { state: 'started', question: { options: [{ label: 'Open', does: 'session' }, { label: 'No', does: 'note' }], pick: 1 } });
+    expect(habits({ proposals: [1, 2, 3, 4, 5].map(opens) }).map(({ source }) => source)).toEqual(['delegation:tasks:session']);
+    expect(habits({ proposals: five.map((card) => ({ ...card, state: 'waiting' as const })) })).toHaveLength(1);
+  });
+
   test('once decided on, waits for five new answers', () => {
-    const decided = (hoursAgo: number) => proposal('p-rule', 'Should tasks stop asking?', { source: 'delegation:tasks:close', state: 'answered', decidedAt: new Date(NOW.getTime() - hoursAgo * 3_600_000).toISOString() });
+    const decided = (hoursAgo: number, state: Proposal['state'] = 'answered') => proposal('p-rule', 'Should tasks stop asking?', { source: 'delegation:tasks:close', state, decidedAt: at(hoursAgo) });
     expect(habits({ proposals: [...five, decided(0)] })).toEqual([]);
     expect(habits({ proposals: [...five, decided(3.5)] })).toEqual([]);
+    expect(habits({ proposals: [...five, decided(0, 'expired')] }), 'left to lapse').toEqual([]);
     expect(habits({ proposals: [...five, decided(6)] })).toHaveLength(1);
   });
 });

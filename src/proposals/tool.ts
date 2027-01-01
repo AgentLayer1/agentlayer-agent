@@ -2,6 +2,7 @@ import { redrawHome } from '@/workstations/sidebar/feed';
 import { FOLDERS } from '@/config';
 import { PERSON_ONLY_SKILLS } from '@/hosts/dialect';
 import { NAME_PATTERN } from '@/responsibilities/schema';
+import { taskIdOf } from '@/messages/subject';
 import { pluginName } from '@/shared/naming';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { z } from 'zod';
@@ -9,7 +10,7 @@ import { cardTasks } from './card-tasks';
 import { closingTask } from './close-task';
 import { draftIn } from './draft';
 import { updateProposals } from './ledger';
-import { LABEL_MAX, OFFERED, OPTIONS_MAX, questionProblem } from './question';
+import { AGAIN_DAYS_MAX, LABEL_MAX, OFFERED, OPTIONS_MAX, questionProblem, type AnswerOption } from './question';
 import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals, type CardTask, type ProposalInput } from './rules';
 
 const text = (max: number) => z.string().trim().max(max);
@@ -80,9 +81,9 @@ const PROPOSAL = z.object({
             does: z
               .enum(OFFERED)
               .describe(
-                'What choosing it does, which the card shows: note (keep the answer, on the task when `source` names one), close (keep it and close that task), again (keep it and ask once more on `on`), session (open a session on `prompt`, told the answer).'
+                'What choosing it does, which the card shows: note (keep the answer, on the task when `source` names one), close (keep it and close that task), again (keep it and ask once more in `in_days`), session (open a session on `prompt`, told the answer).'
               ),
-            on: text(10).optional().describe('For again: the day to ask once more, YYYY-MM-DD.')
+            in_days: z.number().int().min(1).max(AGAIN_DAYS_MAX).optional().describe('For again: in how many days to ask once more.')
           })
         )
         .min(2)
@@ -103,15 +104,13 @@ const PROPOSAL = z.object({
 // A card's prompt is never shown, so Start must not be a way to run one of these under another title.
 const PERSON_ONLY = new RegExp(`^[/$](?:${pluginName()}:)?(?:${PERSON_ONLY_SKILLS.join('|')})(?![\\w-])`);
 
-// A question hidden in a card's prompt is one the operator never sees until they start it.
-const HIDDEN_QUESTION = /\bask me (?:first|whether|if|which|what|one|two|three)\b/i;
+const optionsOf = ({ options }: NonNullable<z.infer<typeof PROPOSAL>['question']>): AnswerOption[] =>
+  options.map(({ label, does, in_days: inDays }) => ({ label, does, ...(inDays ? { inDays } : {}) }));
 
 const problemWith = (
   { source, title, prompt, close_task, draft, question }: z.infer<typeof PROPOSAL>,
   task: CardTask | undefined,
-  file: string,
-  isRun: boolean,
-  now: Date
+  file: string
 ): string => {
   if (close_task && question) {
     return 'close_task is one tap with nothing to ask: give the question a close option instead';
@@ -132,12 +131,18 @@ const problemWith = (
     return 'no such file under reports/drafts/';
   }
   if (!question) {
-    return isRun && HIDDEN_QUESTION.test(prompt) ? 'its session would begin by asking the operator something: ask that on the card, with `question`' : '';
+    return '';
   }
-  return questionProblem(
-    { title, ...question, hasPrompt: prompt !== '', hasOpenTask: closingTask(source) !== '' && task?.isClosed === false },
-    now
-  );
+  if (taskIdOf(source) && !task) {
+    return `there is no task ${taskIdOf(source)} to note the answer on`;
+  }
+  return questionProblem({
+    title,
+    options: optionsOf(question),
+    pick: question.pick,
+    hasPrompt: prompt !== '',
+    hasOpenTask: closingTask(source) !== '' && task?.isClosed === false
+  });
 };
 
 export const tools: ToolDef[] = [
@@ -174,9 +179,9 @@ export const tools: ToolDef[] = [
           task,
           ...(close_task ? { closesTask: true } : {}),
           ...(file ? { draft: file } : {}),
-          ...(question ?? {})
+          ...(question ? { question: { options: optionsOf(question), pick: question.pick } } : {})
         };
-        return { input, reason: problemWith(proposal, task, file, responsibility !== '', now) };
+        return { input, reason: problemWith(proposal, task, file) };
       });
       const retiring = retire.map(({ covered_by: coveredBy, ...each }) => ({ ...each, coveredBy }));
       const inputs = judged.filter(({ reason }) => !reason).map(({ input }) => input);

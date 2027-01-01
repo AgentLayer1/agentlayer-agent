@@ -3,7 +3,7 @@ import { isRecord } from '@/shared/json-block';
 import { updateJson, type JsonUpdate } from '@/shared/update-json';
 import { jsonProblem } from '@/shared/utils';
 import { readFileSync } from 'node:fs';
-import { parseOptions, type AnswerOption } from './question';
+import { parseAnswer, parseQuestion, type GivenAnswer, type Question } from './question';
 
 // Answered: its question was. Retired: the agent withdrew it, taken up by a session already, or no longer true. Expired:
 // it showed for a week unanswered.
@@ -63,25 +63,13 @@ export interface Proposal {
    */
   draft?: string;
   /**
-   * The answers it offers, when its title is a question; absent on a card that only offers a session.
+   * What it asks, when its title is a question; absent on a card that only offers a session.
    */
-  options?: AnswerOption[];
+  question?: Question;
   /**
-   * The option its maker would choose, from 1.
+   * What the operator last answered, whatever became of the card since; absent until they do.
    */
-  pick?: number;
-  /**
-   * What the operator last answered, an option's label or their own words; absent until they do.
-   */
-  answer?: string;
-  /**
-   * The option they chose, from 1; absent when they used their own words.
-   */
-  picked?: number;
-  /**
-   * The Claude Code session its question was left in, which a reply and the operator's own words go to.
-   */
-  session?: string;
+  answer?: GivenAnswer;
   createdAt: string;
   state: ProposalState;
   /**
@@ -132,7 +120,8 @@ const parseProposal = (data: unknown): Proposal | null => {
     return null;
   }
   const text = (field: (typeof TEXT_FIELDS)[number]): string => String(data[field]);
-  const options = parseOptions(data.options);
+  const question = parseQuestion(data.question);
+  const answer = question && parseAnswer(data.answer);
   return {
     id: text('id'),
     source: text('source'),
@@ -153,11 +142,8 @@ const parseProposal = (data: unknown): Proposal | null => {
     ...(typeof data.pr === 'string' ? { pr: data.pr } : {}),
     ...(data.closesTask === true ? { closesTask: true } : {}),
     ...(typeof data.draft === 'string' ? { draft: data.draft } : {}),
-    ...(options.length ? { options } : {}),
-    ...(options.length && typeof data.pick === 'number' ? { pick: data.pick } : {}),
-    ...(typeof data.answer === 'string' ? { answer: data.answer } : {}),
-    ...(typeof data.picked === 'number' ? { picked: data.picked } : {}),
-    ...(typeof data.session === 'string' ? { session: data.session } : {}),
+    ...(question ? { question } : {}),
+    ...(answer ? { answer } : {}),
     ...(typeof data.retiredBy === 'string' ? { retiredBy: data.retiredBy } : {})
   };
 };

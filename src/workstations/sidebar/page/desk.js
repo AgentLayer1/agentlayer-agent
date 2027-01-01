@@ -29,7 +29,9 @@ const pinnedLink = (ui, { title, href }, pick) =>
   actionButton(ui, link(title, href), { class: 'pin-link', data: pick ? { pick } : null },
     icon('pin'), h('span', null, title));
 
-const deskRow = (ui, model, item, area, preview) => {
+const deskRow = (page, model, item, area, preview) => {
+  // On the page of every agent, whatever this row's buttons do, they do in the home the item came from.
+  const ui = item.home ? { ...page, act: (action) => page.act({ ...action, home: item.home }) } : page;
   const { key, title, short, type, project, standing } = item;
   const urgent = standing === 'needs';
   const name = area + '/' + key;
@@ -43,7 +45,7 @@ const deskRow = (ui, model, item, area, preview) => {
       h('small', { class: 'stamp' }, short));
   }
   const taskMeta = type === 'Task' ? h('span', { class: 'task-meta' }, short) : '';
-  const badgeText = item.line || (urgent ? item.summary : project && type !== 'Project' && titleCase(project));
+  const badgeText = [item.agent, item.line || (urgent ? item.summary : project && type !== 'Project' && titleCase(project))].filter(Boolean).join(' · ');
   const linked = urgent && area === 'all' ? item.related.map((id) => model.byKey.get(id)) : [];
   const context = type === 'Project' || type === 'Task' ? model.groups.goals.filter((goal) => goal.project === project) : [];
   const tasks = type === 'Project' ? model.data.tasksByProject.get(project) || [] : [];

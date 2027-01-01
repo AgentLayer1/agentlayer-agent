@@ -160,12 +160,12 @@ const questionOf = (data, { id, options, pick }) => options && {
   })),
   own: (words) => run('answer', `${id} text:${encodeURIComponent(words)}`, 'Your answer', data.commands.answer(id, words))
 };
-// Every card of one job in a stack, taken up together in one session: two or more that each only start one.
+// Every card of one job in a stack, taken up together in one session: two items or more, each holding only that job's.
 const queuesOf = (data, items) => [...new Set(items.map(({ job }) => job))].flatMap((job) => {
   const cards = items.filter((item) => item.job === job && item.canStart);
   const ids = cards.flatMap(({ ids }) => ids);
   return job && cards.length > 1
-    ? [run('start', ids.join(' '), `Start all ${cards.length} · ${data.titleOf(job)}`, data.commands.decide('start', ...ids), true)]
+    ? [run('start', ids.join(' '), `Start all ${ids.length} · ${data.titleOf(job)}`, data.commands.decide('start', ...ids), true)]
     : [];
 });
 const jobActions = (data, job) => {

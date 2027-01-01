@@ -10,8 +10,8 @@ Proposals are sessions waiting for the operator's yes: Start opens a fresh sessi
 
 **If its session would begin by asking them something, ask it on the card.** "Did Ada confirm the delivery?" takes five seconds in the inbox and is never answered when it hides inside a session. Pass `question` with two or three answers and the one you would choose: the card then needs no session, and what they say reaches you under "The operator's answers". Most are one of these:
 
-- *Did it go out, did they reply?* "Yes, done" (`close` when that finishes the task, else `note`), "I sent it" (`again`, a few days on), "No, I'll send this" (`note`, with the `draft` it means).
-- *Close, park or keep this?* `close`, `again` on the day it's worth another look, `note`.
+- *Did it go out, did they reply?* "Yes, done" (`close` when that finishes the task, else `note`), "I sent it" (`again`, with `in_days` for how long a reply usually takes), "No, I'll send this" (`note`, with the `draft` it means).
+- *Close, park or keep this?* `close`, `again` in as many days as it takes to be worth another look, `note`.
 - *This way or that?* One option each, `note`, and the first line of `detail` says what the choice changes.
 
 Ask one thing per card, and only what you can't find out yourself.

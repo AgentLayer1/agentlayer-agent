@@ -10,7 +10,7 @@ import { basename, normalize } from 'node:path';
 // own agreement and commands live: any of them would let it change what it's allowed.
 const guardedWrite = (path: string): boolean => {
   const [head = ''] = normalize(path).split('/');
-  return head.startsWith('.') || head === 'extensions';
+  return head.startsWith('.') || head.toLowerCase() === 'extensions';
 };
 
 export const RESPONSIBILITY_STATUS = {

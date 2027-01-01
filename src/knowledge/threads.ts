@@ -14,7 +14,8 @@ export interface ActiveThread {
   readonly tasks: readonly string[];
 }
 
-const BULLET = /^[-*] \*\*(.+?)\*\*\s*[—–-]\s*(.+)$/;
+// A name, the tasks it links when they stand outside it, a dash, and where it stands.
+const BULLET = /^[-*] \*\*(.+?)\*\*((?:[\s,·(]*\[\[[^\]]+\]\]\)?)*)\s*[—–-]\s*(.+)$/;
 const TASK_IDS = new RegExp(`\\b${TASK_REF}\\b`, 'g');
 // The ids a title carries in brackets, and the article a line ends by pointing at, are for the brain, not for a glance.
 const TITLE_IDS = new RegExp(`\\s*\\((?:${TASK_REF})(?:,\\s*${TASK_REF})*\\)`, 'g');
@@ -29,7 +30,7 @@ const sentence = (text: string): string => {
 export const parseThreads = (index: string): ActiveThread[] => {
   const [, section = ''] = /^## Active Threads[^\n]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(index) ?? [];
   return section.split('\n').flatMap((line) => {
-    const [, title = '', text = ''] = BULLET.exec(line.trim()) ?? [];
+    const [, title = '', links = '', text = ''] = BULLET.exec(line.trim()) ?? [];
     if (!title) {
       return [];
     }
@@ -39,7 +40,7 @@ export const parseThreads = (index: string): ActiveThread[] => {
         title: stripMarkdown(title.replace(TITLE_IDS, '')).trim(),
         state: sentence(state),
         next: sentence(rest.join('Next: ')),
-        tasks: title.match(TASK_IDS) ?? []
+        tasks: [...new Set(`${title} ${links}`.match(TASK_IDS))]
       }
     ];
   });

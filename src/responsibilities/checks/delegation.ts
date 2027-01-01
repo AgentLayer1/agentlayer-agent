@@ -1,7 +1,7 @@
 import { FILES, FOLDERS } from '@/config';
-import { readProposalLedger, type Proposal, type ProposalLedger } from '@/proposals/ledger';
+import { readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
 import { DOES } from '@/proposals/question';
-import type { ProposalInput } from '@/proposals/rules';
+import { answeredCards, exchange, type ProposalInput } from '@/proposals/rules';
 import { isoMs } from '@/shared/date';
 import { SHIPPED_RULES } from '@/responsibilities/delegation';
 import { oneLine } from '@/sessions/info';
@@ -12,13 +12,20 @@ import type { CheckResult } from './run';
 const IN_A_ROW = 5;
 const PREFIX = 'delegation:';
 
-const WHAT: Readonly<Record<string, string>> = { [DOES.note]: 'noting it', [DOES.close]: 'closing the task' };
+const WHAT: Readonly<Record<string, string>> = {
+  [DOES.note]: 'noting it',
+  [DOES.close]: 'closing the task',
+  [DOES.again]: 'asking again later',
+  [DOES.session]: 'opening a session'
+};
 
-const habitOf = ({ responsibility, options = [], pick = 0 }: Proposal): string => `${responsibility}:${options[pick - 1]?.does ?? ''}`;
+type Answered = ReturnType<typeof answeredCards>[number];
 
-const cardFor = (habit: string, cards: readonly Proposal[]): ProposalInput => {
+const habitOf = ({ responsibility, question: { options, pick = 0 } }: Answered): string => `${responsibility}:${options[pick - 1]?.does ?? ''}`;
+
+const cardFor = (habit: string, cards: readonly Answered[]): ProposalInput => {
   const [job = '', does = ''] = habit.split(':');
-  const list = cards.map(({ title, answer = '' }) => `- ${title} → ${answer}`).join('\n');
+  const list = cards.map(({ title, answer }) => `- ${exchange(title, answer)}`).join('\n');
   return {
     source: `${PREFIX}${habit}`,
     title: `Should ${job} stop asking you about this?`,
@@ -35,11 +42,13 @@ const cardFor = (habit: string, cards: readonly Proposal[]): ProposalInput => {
       `Work out what these have in common, and propose one narrow line for the "On its own" list in ${FILES.DELEGATION}${existsSync(FILES.DELEGATION) ? '' : ` (it doesn't exist yet: start it as a copy of ${SHIPPED_RULES})`}.`,
       'Never one that lets anything reach another person, money, production or an authority, and say so if these can\'t be covered without that. Say what the line would have decided for each of them, and one case it must not cover. Show the exact change, ask, and write it only after a yes. Change no other file, and say what, if anything, the job\'s own tools still keep it from doing.'
     ].join('\n\n'),
-    options: [
-      { label: 'Yes, show me the rule', does: DOES.session },
-      { label: 'No, keep asking', does: DOES.note }
-    ],
-    pick: 1
+    question: {
+      options: [
+        { label: 'Yes, show me the rule', does: DOES.session },
+        { label: 'No, keep asking', does: DOES.note }
+      ],
+      pick: 1
+    }
   };
 };
 
@@ -47,15 +56,13 @@ const cardFor = (habit: string, cards: readonly Proposal[]): ProposalInput => {
  * The habits in the operator's answers: for each job and what its advice would do, the last five answers, when all five
  * took the advice. One already asked about waits for five new ones. A question a session left is not a job's to decide.
  */
-export const habits = ({ proposals }: ProposalLedger): ProposalInput[] => {
-  const answered = proposals
-    .filter(({ state, options, responsibility, source, session }) => state === 'answered' && options && responsibility && !session && !source.startsWith(PREFIX))
-    .toSorted((first, second) => isoMs(second.decidedAt) - isoMs(first.decidedAt));
+export const habits = (ledger: ProposalLedger): ProposalInput[] => {
+  const answered = answeredCards(ledger).filter(({ responsibility, source }) => responsibility && !source.startsWith(PREFIX));
   return [...new Set(answered.map(habitOf))].flatMap((habit) => {
-    const decided = proposals.filter(({ source, state }) => source === `${PREFIX}${habit}` && ['answered', 'started', 'dismissed'].includes(state));
+    const decided = ledger.proposals.filter(({ source, state }) => source === `${PREFIX}${habit}` && ['answered', 'started', 'dismissed', 'expired'].includes(state));
     const asked = Math.max(0, ...decided.map(({ decidedAt }) => isoMs(decidedAt)));
-    const run = answered.filter((card) => habitOf(card) === habit && isoMs(card.decidedAt) > asked).slice(0, IN_A_ROW);
-    return run.length === IN_A_ROW && run.every(({ picked, pick }) => picked === pick) ? [cardFor(habit, run)] : [];
+    const run = answered.filter((card) => habitOf(card) === habit && isoMs(card.answer.at) > asked).slice(0, IN_A_ROW);
+    return run.length === IN_A_ROW && run.every(({ question, answer }) => answer.pick === question.pick) ? [cardFor(habit, run)] : [];
   });
 };
 

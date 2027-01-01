@@ -212,6 +212,51 @@ describe('every agent’s inbox in one page', () => {
       { line: 'messages answer p-q 1', home: 'H1' }
     ]);
   });
+
+  test('copies a draft and opens a source, as an agent’s own page does', async () => {
+    const page = inApp({ status: 'applied', line: '' });
+    const opened: unknown[] = [];
+    page.window.open = (href: unknown) => (opened.push(href), null);
+    const [ada, nova] = agents();
+    const [card] = ada?.entry.proposals ?? [];
+    const note = { id: 'n-1', title: 'n-1', body: '', next: '', at, laterUntil: '', sources: ['https://example.com/a'] };
+    page.showAll([{ ...ada, entry: { ...ada?.entry, proposals: [{ ...card, draft: 'reports/drafts/x.md', draftText: 'Dear Ada' }], notes: [note] } }, { ...nova, entry: { ...nova?.entry, proposals: [] } }]);
+    page.document.querySelector<HTMLElement>('.draft button')?.click();
+    page.document.querySelector<HTMLElement>('button.source')?.click();
+    await Bun.sleep(5);
+    expect(page.document.querySelector<HTMLTextAreaElement>('#toast textarea')?.value).toBe('Dear Ada');
+    expect(opened).toEqual(['https://example.com/a']);
+  });
+
+  test('names each agent in a search’s results', () => {
+    const page = inApp({ status: 'applied', line: '' });
+    page.showAll(agents());
+    const input = page.document.querySelector<HTMLInputElement>('#find input, input[type="search"]');
+    if (input) {
+      input.value = 'p-1';
+    }
+    input?.dispatchEvent(new page.window.Event('input', { bubbles: true }));
+    const found = [...page.document.querySelectorAll('.results .mail-row summary')].map((row) => row.textContent ?? '');
+    expect(found.map((text) => ['Ada', 'Nova'].filter((name) => text.includes(name)))).toEqual([['Ada'], ['Nova']]);
+  });
+});
+
+test('with two questions under a failed job, a number answers the one being answered, and none from the row', async () => {
+  const page = inApp({ status: 'applied', line: '' });
+  const [base] = entry().proposals;
+  const ask = (id: string) => ({ ...base, id, title: `${id}?`, responsibility: 'ai-news', options: [{ label: 'Yes', does: 'x' }, { label: 'No', does: 'x' }], pick: 1 });
+  page.show(entry({ proposals: [ask('p-a'), ask('p-b')], responsibilities: [{ ...job, group: 'error', line: 'It broke.' }] }));
+  const pressOne = (pick: (row: HTMLElement) => Element | null | undefined) => {
+    const row = page.document.querySelector<HTMLDetailsElement>('#bundle-needs .mail-row');
+    if (row) {
+      row.open = true;
+      pick(row)?.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: '1', bubbles: true }));
+    }
+  };
+  pressOne((row) => row.querySelector('summary'));
+  pressOne((row) => [...row.querySelectorAll('.related')].find((part) => part.textContent?.includes('p-b?'))?.querySelector('.answer'));
+  await Bun.sleep(0);
+  expect(page.lines).toEqual(['messages answer p-b 1']);
 });
 
 test('by type, an open stack starts all the cards of one job together, and leaves out what only asks or closes', async () => {
@@ -222,6 +267,14 @@ test('by type, an open stack starts all the cards of one job together, and leave
   page.document.querySelector<HTMLElement>('[aria-label="By type"]')?.click();
   page.document.querySelector<HTMLElement>('[aria-label="Show 3 Brain"]')?.click();
   expect([...page.document.querySelectorAll('.queue button')].map((button) => button.textContent)).toEqual(['Start all 2 · AI news']);
+  const shared = (id: string, more: object = {}) => card(id, { about: 'aa-001', ...more });
+  const queued = (proposals: object[]) => {
+    page.show(entry({ proposals, responsibilities: [{ ...job, category: 'brain' }] }));
+    return [...page.document.querySelectorAll('.queue button')].map((button) => button.textContent);
+  };
+  expect(queued([card('p-1'), card('p-2'), shared('p-5'), shared('p-6')]), 'every card it starts counts').toEqual(['Start all 4 · AI news']);
+  expect(queued([card('p-1'), card('p-2'), shared('p-5'), shared('p-6', { responsibility: 'other' })]), 'an item another job has a part in starts on its own').toEqual(['Start all 2 · AI news']);
+  page.show(entry({ proposals: [card('p-1'), card('p-2')], responsibilities: [{ ...job, category: 'brain' }] }));
   await page.press('Start all 2 · AI news');
   expect(page.lines).toEqual(['messages decide start p-1 p-2']);
 });

@@ -1,10 +1,10 @@
-import { DAY_MS, isoMs, localISO, nowISO } from '@/shared/date';
+import { DAY_MS, isoMs, localISO, nowISO, shiftDate, todayDate } from '@/shared/date';
 import { freshId, shortId } from '@/shared/utils';
 import type { Proposal, ProposalLedger } from './ledger';
 import { isShown, type Decision, type MessageChoice } from '@/messages/choices';
 import { subjectsIn, taskIdOf, type SubjectOf } from '@/messages/subject';
 import { decideAmong, reopenAmong } from '@/messages/decide';
-import { ANSWER_MAX, DOES, doesText, type AnswerOption, type Reply } from './question';
+import { ANSWER_MAX, DOES, doesText, plainWords, type AnswerOption, type GivenAnswer, type Question, type Reply } from './question';
 
 const randomId = shortId('p');
 
@@ -45,7 +45,7 @@ export type ProposalInput = Pick<
   Proposal,
   'source' | 'title' | 'trigger' | 'quote' | 'detail' | 'reach' | 'estimate' | 'due' | 'prompt'
 > &
-  Partial<Pick<Proposal, 'folder' | 'pr' | 'closesTask' | 'draft' | 'options' | 'pick' | 'session'>> & {
+  Partial<Pick<Proposal, 'folder' | 'pr' | 'closesTask' | 'draft' | 'question'>> & {
     /** When something last happened on it, an ISO time: later than its dismissal, it brings the card back. Never stored. */
     newsAt?: string;
     /** The task behind it, when its source names one: what may bring an expired card back. Never stored. */
@@ -82,10 +82,11 @@ export interface ShownOption {
 /**
  * What a surface shows of a proposal: never its prompt.
  */
-export type ProposalCard = Omit<Proposal, 'prompt' | 'state' | 'createdAt' | 'decidedAt' | 'source' | 'options' | 'answer' | 'picked' | 'session'> & {
+export type ProposalCard = Omit<Proposal, 'prompt' | 'state' | 'createdAt' | 'decidedAt' | 'source' | 'question' | 'answer'> & {
   at: string;
   about?: string;
   options?: ShownOption[];
+  pick?: number;
 };
 
 const isWaiting = (proposal: Proposal): boolean => proposal.state === 'waiting';
@@ -111,10 +112,10 @@ const blockedBy = (proposals: readonly Proposal[], { source, newsAt = '', task }
   }
   // What a session asked stays asked there, so its card rests as a dismissed one does once answered.
   const taken = same.find(
-    ({ state, decidedAt, session }) => (state === 'started' || state === 'answered') && nowMs - isoMs(decidedAt) < (session ? 7 * DAY_MS : STARTED_QUIET_MS)
+    ({ state, decidedAt, question }) => (state === 'started' || state === 'answered') && nowMs - isoMs(decidedAt) < (question?.asker ? 7 * DAY_MS : STARTED_QUIET_MS)
   );
   if (taken) {
-    return `${taken.state} in the last ${taken.session ? 'week' : 'day'}`;
+    return `${taken.state} in the last ${taken.question?.asker ? 'week' : 'day'}`;
   }
   const isExpired = same.some(
     (proposal) =>
@@ -425,60 +426,81 @@ type Answered =
   | { outcome: 'already'; item: Proposal }
   | { outcome: 'refused'; reason: string };
 
+// The morning an answer that asks again puts its card off to.
+const againOn = ({ inDays = 1 }: AnswerOption, at: Date): string => localISO(shiftDate(todayDate(at), inDays), '08:00');
+
+// Whether this very answer is what puts the card off now, so the press was made twice. Another answer may still replace it.
+const isRepeat = ({ answer, laterUntil }: Proposal, pick: number, option: AnswerOption, now: Date): boolean =>
+  option.does === DOES.again && answer?.pick === pick && !isShown(laterUntil, now.getTime()) && laterUntil === againOn(option, new Date(answer.at));
+
 /**
- * Records the operator's answer to a waiting card's question. One that asks again on a day stays waiting, put off until
- * 08:00 then, and one that opens a session stays waiting for its Start; any other settles the card.
+ * Records the operator's answer to a waiting card's question. One that asks again stays waiting, put off until 08:00 on
+ * its day, and one that opens a session stays waiting for its Start; any other settles the card.
  */
 export const answerAmong = (ledger: ProposalLedger, id: string, reply: Reply, now: Date): Answered => {
   const before = ledger.proposals.find((proposal) => proposal.id === id);
   if (!before) {
     return { outcome: 'unknown' };
   }
-  if (!isWaiting(before)) {
-    return { outcome: 'already', item: before };
-  }
-  if (!before.options) {
+  if (isWaiting(before) && !before.question) {
     return { outcome: 'refused', reason: `${before.title}: this card asks nothing.` };
   }
-  const option = 'pick' in reply ? before.options[reply.pick - 1] : undefined;
-  const words = 'text' in reply ? reply.text.trim().slice(0, ANSWER_MAX) : option?.label;
+  const option = 'pick' in reply ? before.question?.options[reply.pick - 1] : undefined;
+  if (!isWaiting(before) || (option && 'pick' in reply && isRepeat(before, reply.pick, option, now))) {
+    return { outcome: 'already', item: before };
+  }
+  const words = 'text' in reply ? plainWords(reply.text).slice(0, ANSWER_MAX) : option?.label;
   if (!words) {
     return { outcome: 'refused', reason: 'pick' in reply ? `${before.title} has no answer ${reply.pick}.` : 'Write an answer first.' };
   }
-  const { picked: _picked, ...rest } = before;
-  const answered: Proposal = { ...rest, answer: words, ...('pick' in reply ? { picked: reply.pick } : {}) };
+  const answered: Proposal = { ...before, answer: { words, at: nowISO(now), ...('pick' in reply ? { pick: reply.pick } : {}) } };
   const item: Proposal =
-    option?.does === DOES.again && option.on
-      ? { ...answered, laterUntil: localISO(option.on, '08:00') }
+    option?.does === DOES.again
+      ? { ...answered, laterUntil: againOn(option, now) }
       : option?.does === DOES.session
         ? answered
         : { ...answered, state: 'answered', laterUntil: '', decidedAt: nowISO(now) };
-  const next = { ...ledger, proposals: ledger.proposals.map((proposal) => (proposal.id === id ? item : proposal)) };
-  return { outcome: 'answered', ledger: next, item, before, ...(option ? { option } : {}) };
+  return { outcome: 'answered', ledger: withCard(ledger, item), item, before, ...(option ? { option } : {}) };
 };
 
-/** Puts a card back as it was before an answer that couldn't be kept. */
-export const unanswer = (ledger: ProposalLedger, before: Proposal): ProposalLedger => ({
+/** The ledger with `card` in the place of the one that has its id. */
+export const withCard = (ledger: ProposalLedger, card: Proposal): ProposalLedger => ({
   ...ledger,
-  proposals: ledger.proposals.map((proposal) => (proposal.id === before.id ? before : proposal))
+  proposals: ledger.proposals.map((proposal) => (proposal.id === card.id ? card : proposal))
 });
 
 // How long an answer is news to the jobs that post cards.
 const ANSWER_NEWS_MS = 3 * DAY_MS;
 
-/**
- * The cards answered lately, newest first: what the jobs that post cards read before they ask anything else. An answer to
- * a session went there, and is no job's to act on.
- */
-export const answeredLately = ({ proposals }: ProposalLedger, now: Date): Proposal[] =>
-  proposals
-    .filter(({ state, decidedAt, session }) => state === 'answered' && !session && now.getTime() - isoMs(decidedAt) < ANSWER_NEWS_MS)
-    .toSorted((first, second) => isoMs(second.decidedAt) - isoMs(first.decidedAt));
+interface AnsweredCard extends Proposal {
+  question: Question;
+  answer: GivenAnswer;
+}
 
-/** Those answers as a job's brief lists them: when, whose question it was, what it asked and what it was about. */
+/**
+ * The cards whose question the operator answered, whatever became of them since, newest answer first. An answer to a
+ * session went there, and is no job's to act on.
+ */
+export const answeredCards = ({ proposals }: ProposalLedger): AnsweredCard[] =>
+  proposals
+    .flatMap((proposal) => {
+      const { question, answer } = proposal;
+      return question && answer && !question.asker ? [{ ...proposal, question, answer }] : [];
+    })
+    .toSorted((first, second) => isoMs(second.answer.at) - isoMs(first.answer.at));
+
+/** Those answered lately: what the jobs that post cards read before they ask anything else. */
+export const answeredLately = (ledger: ProposalLedger, now: Date): AnsweredCard[] =>
+  answeredCards(ledger).filter(({ answer }) => now.getTime() - isoMs(answer.at) < ANSWER_NEWS_MS);
+
+/** A card's question and what came back, each in quotes, so nothing a job wrote in one can pass for the other, or for a line. */
+export const exchange = (title: string, { words, pick }: GivenAnswer): string =>
+  `${JSON.stringify(title)} → ${pick ? 'chose' : 'wrote'} ${JSON.stringify(words)}`;
+
+/** Those answers as a job's brief lists them: when, whose question it was, what was said, and what it was about. */
 export const answerLines = (ledger: ProposalLedger, now: Date): string[] =>
   answeredLately(ledger, now).map(
-    ({ decidedAt, responsibility, title, answer = '', source }) => `- ${decidedAt.slice(0, 16)} · ${responsibility || 'a session'} · ${title} → ${answer} (${source})`
+    ({ answer, responsibility, title, source }) => `- ${answer.at.slice(0, 16)} · ${responsibility || 'a session'} asked ${exchange(title, answer)} (${source})`
   );
 
 /**
@@ -488,7 +510,7 @@ export const answerLines = (ledger: ProposalLedger, now: Date): string[] =>
  */
 export const proposalCards = (ledger: ProposalLedger, aboutOf: SubjectOf = () => ''): ProposalCard[] =>
   ledger.proposals.filter(isWaiting).map((proposal) => {
-    const { id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt, closesTask, draft, options, pick } = proposal;
+    const { id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt, closesTask, draft, question } = proposal;
     const about = closesTask ? '' : aboutOf(proposal);
     return {
       id,
@@ -504,7 +526,12 @@ export const proposalCards = (ledger: ProposalLedger, aboutOf: SubjectOf = () =>
       folder,
       ...(closesTask ? { closesTask } : {}),
       ...(draft ? { draft } : {}),
-      ...(options ? { options: options.map((option) => ({ label: option.label, does: doesText(option, taskIdOf(proposal.source) !== '') })), pick } : {}),
+      ...(question
+        ? {
+            options: question.options.map((option) => ({ label: option.label, does: doesText(option, taskIdOf(proposal.source) !== '') })),
+            ...(question.pick ? { pick: question.pick } : {})
+          }
+        : {}),
       ...(about ? { about } : {}),
       at: createdAt
     };

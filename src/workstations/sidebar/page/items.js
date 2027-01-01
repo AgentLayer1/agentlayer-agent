@@ -139,7 +139,7 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
       job: item.responsibility || '',
       stack: kind === 'note' ? 'notes' : item.responsibility ? data.categoryOf(item.responsibility) || item.responsibility : 'sessions',
       dueOn: entry.tasks.find(({ id }) => item.about && id.toLowerCase() === item.about)?.due || '', question: questionOf(data, item), draftText: item.draftText,
-      ids: [item, ...also.map((other) => other.item)].map(({ id }) => id), canStart: kind === 'proposal' && !item.options && !item.closesTask,
+      ids: [item, ...also.map((other) => other.item)].map(({ id }) => id), canStart: kind === 'proposal' && !item.options && !item.closesTask && isAllOf(message, item.responsibility),
       at: item.at, laterUntil: item.laterUntil, size, short: size || when(item.at),
       related: linkedJob(message) ? ['job:' + item.responsibility] : [],
       tags: [message, ...also].flatMap((each) =>
@@ -200,23 +200,19 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
 
 const MESSAGE_AREAS = ['needs', 'proposals', 'notes', 'later'];
 
-// Every agent's inbox as one. Each item keeps the agent it came from, and so does everything it can do, so a press goes
-// back to that home and no other. An agent's work, reports and jobs stay on its own page.
+// Every agent's inbox as one. Each item keeps the agent it came from, and its row sends every press there (`deskRow`), so
+// none goes to another home. An agent's work, reports and jobs stay on its own page.
 const everyoneModel = (agents) => {
   const all = agents.map(({ home, entry, heartbeat }) => {
     const model = ideaModel(entry, heartbeat);
     const agent = entry.emoji + ' ' + entry.name;
-    const here = (action) => ({ ...action, home });
     const keyed = (key) => home + '/' + key;
     const own = (item) => ({
       ...item, home, agent, key: keyed(item.key), keys: (item.keys || []).map(keyed), related: item.related.map(keyed),
-      tags: [...item.tags, entry.name], actions: item.actions.map(here),
-      question: item.question && {
-        id: keyed(item.question.id), options: item.question.options.map(here), own: (words) => here(item.question.own(words))
-      }
+      tags: [...item.tags, entry.name], question: item.question && { ...item.question, id: keyed(item.question.id) }
     });
     const queues = (items) => model.queues(items.filter((item) => item.home === home))
-      .map((action) => here({ ...action, label: action.label + ' · ' + agent }));
+      .map((action) => ({ ...action, home, label: action.label + ' · ' + agent }));
     return { model, own, queues };
   });
   const gather = (pick) => all.flatMap(({ model, own }) => pick(model).map(own));

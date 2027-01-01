@@ -248,7 +248,9 @@ document.addEventListener('keydown', (event) => {
   const { key, target } = event;
   // A number in an open question answers it; typed into the operator's own answer, it is only text.
   if (target.matches('.words') && key !== 'Escape') { return; }
-  const choice = /^[1-9]$/.test(key) && target.closest('.mail-row[open]')?.querySelector(`[data-answer="${key}"]`);
+  const asked = (target.closest('.related') || target.closest('.mail-row[open]'))?.querySelectorAll('.answers') || [];
+  // With several questions in one row, the number is for the one being answered, and for none until one is.
+  const choice = /^[1-9]$/.test(key) && asked.length === 1 && asked[0].querySelector(`[data-answer="${key}"]`);
   if (choice && !event.metaKey && !event.ctrlKey && !event.altKey) {
     choice.click();
     event.preventDefault();

@@ -17,7 +17,7 @@ const HOST_TOOL_WRITES = "A responsibility's host tools only read; its writes go
 const OWN_TOOLS_ONLY = 'A heartbeat agent runs its own tools only.';
 const NO_EMAIL = "The scout's searches and fetches never carry an email address.";
 const NO_PRIVATE_NAME = "The scout's searches and fetches never carry a name from the operator's private folders.";
-const HOME_ONLY = "The brain refresh writes inside the home only, never into a .git folder or the home's own state.";
+const HOME_ONLY = "The brain refresh writes inside the home only, never into a .git folder, the home's own state or its extensions, which say what runs may do.";
 
 export type Verdict = { decision: 'allow' } | { decision: 'deny'; reason: string };
 /** `engine` passes the call on: the rules here have nothing against it, and the engine's own check still decides. */
@@ -64,6 +64,8 @@ const wordsOf = (command: string): string[] =>
 const DOT_GIT = /(^|\/)\.git(\/|$)/i;
 // The plugin's records of a home (what runs, what was approved, which host opens), which its own tools write.
 const DOT_STATE = /(^|\/)\.state(\/|$)/i;
+// The agreements and the operator's rules for what the agent does alone: a run that wrote one would widen the next.
+const EXTENSIONS = /(^|\/)extensions(\/|$)/i;
 // Tools that steer the run rather than act; anything else of the host's must say it only reads.
 const FLOW_TOOLS: readonly string[] = ['Agent', 'Skill', 'TodoWrite'];
 // How many folders deep a path is followed up before it counts as unplaceable.
@@ -205,7 +207,7 @@ const judgeBuiltIn = async (run: Run, { tool, input }: Call, { plugin, look }: S
     return deny(NO_PRIVATE_NAME);
   }
   if (tool === 'Edit' || tool === 'Write') {
-    return (await mayWrite(look, pathOf(input), policy.writes, [DOT_GIT, DOT_STATE])) ? allow : deny(HOME_ONLY);
+    return (await mayWrite(look, pathOf(input), policy.writes, [DOT_GIT, DOT_STATE, EXTENSIONS])) ? allow : deny(HOME_ONLY);
   }
   return allow;
 };

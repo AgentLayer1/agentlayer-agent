@@ -3,6 +3,7 @@ import type { EngineInterface, On, SessionState } from 'claude-code';
 import { cliArgv } from '../shared/cli';
 import { repeat } from '../shared/repeat';
 import { listen } from './answers';
+import { isInHome } from './in-home';
 
 // A long turn changes no state; saying so every few minutes keeps it from reading as stopped (the list's ten minutes).
 const BEAT_MS = 5 * 60_000;
@@ -19,15 +20,7 @@ const stateOf = ({ status, waitingFor }: SessionState): string =>
         ? 'needs-permission'
         : 'waiting-input';
 
-// A session anywhere else on the machine reports nothing; the look is in-process, so it costs no process.
-async function isInHome($: EngineInterface): Promise<boolean> {
-  const root = await $.session.root();
-  return $.fs.stat(`${root}/.state/version.json`).then(
-    () => true,
-    () => false
-  );
-}
-
+// A session anywhere else on the machine reports nothing.
 async function report($: EngineInterface, state: string): Promise<void> {
   if (!(await isInHome($))) {
     return;

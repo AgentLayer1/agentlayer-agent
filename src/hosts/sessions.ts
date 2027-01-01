@@ -251,6 +251,9 @@ const readClaude = (path: string): Read => {
  */
 const encodeCwd = (path: string): string => path.replace(/[^A-Za-z0-9-]/g, '-');
 
+/** Whether a Claude Code transcript is of a session started in `folder` itself, never one in a folder under or beside it. */
+export const isLaunchedIn = (file: string, folder: string): boolean => basename(dirname(file)) === encodeCwd(folder);
+
 const claudeFolderInScope = (folder: string, scopes: readonly string[] | null): boolean =>
   scopes === null || scopes.map(encodeCwd).some((encoded) => folder === encoded || folder.startsWith(`${encoded}-`));
 

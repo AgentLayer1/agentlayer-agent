@@ -3,7 +3,7 @@ import { sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MESSAGE_CHOICES, type MessageChoice } from '@/messages/choices';
 import type { JobVerb } from '@/responsibilities/command';
-import { ANSWER_MAX, type Reply } from '@/proposals/question';
+import { ANSWER_MAX, plainWords, type Reply } from '@/proposals/question';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { isRecord } from '@/shared/json-block';
 import { DISCUSS_REF, TALK_TOPICS, type TalkTopic } from './talk';
@@ -36,8 +36,7 @@ const WORDS = /^text:([\w.!~*'()%-]+)$/;
 
 const wordsIn = (word: string): string => {
   try {
-    // Control characters have no place in an answer, and one could read as more than text where it is later shown.
-    return decodeURIComponent(WORDS.exec(word)?.[1] ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim();
+    return plainWords(decodeURIComponent(WORDS.exec(word)?.[1] ?? ''));
   } catch {
     return '';
   }
