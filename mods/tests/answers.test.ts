@@ -53,6 +53,22 @@ describe('an answer given in the inbox', () => {
     expect(said).toEqual([]);
   });
 
+  test('is asked about once while it rests, and a no is asked again at the next rest', async ($, on) => {
+    const { host, said } = setUp(on);
+    const marker = `${HOME}/.state/version.json`;
+    const kept = host.files[marker] ?? '';
+    delete host.files[marker];
+    await $.session.state({ status: 'idle' });
+    await host.clock.advance(4_000);
+    host.files[marker] = kept;
+    host.files[fileFor(host.sessionId)] = JSON.stringify({ press: 'p1', text: 'yes' });
+    await host.clock.advance(10_000);
+    expect(said).toEqual([]);
+    await $.session.state({ status: 'idle' });
+    await host.clock.advance(4_000);
+    expect(said).toEqual(['yes']);
+  });
+
   test('is never read outside a home, nor on Windows, where a shell could have left it', async ($, on) => {
     const { host, said } = setUp(on);
     host.files[fileFor(host.sessionId)] = JSON.stringify({ press: 'p1', text: 'push it' });

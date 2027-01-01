@@ -26,7 +26,8 @@ async function take($: EngineInterface): Promise<void> {
   const folder = `${root}/.state/secrets/answers`;
   const file = `${folder}/${id}.json`;
   const found = await $.fs.stat(file).catch(() => undefined);
-  if (!found) {
+  // With no version there is no telling who removed it, so it is left for the sender to take back.
+  if (found?.version === undefined) {
     return;
   }
   const { press, text } = messageIn(await $.fs.read(file).catch(() => ''));
@@ -46,6 +47,8 @@ async function isProtected($: EngineInterface): Promise<boolean> {
 }
 
 let looking: { cancel: () => void } | undefined;
+// A yes holds for as long as the session runs; a no is asked again at its next rest, by when the folder may be a home.
+let isOpen = false;
 
 /**
  * Listens, while this session rests, for the operator's answer to a question it left (src/sessions/deliver.ts), and says
@@ -56,7 +59,8 @@ export function listen($: EngineInterface, isResting: boolean): void {
   looking?.cancel();
   looking = isResting
     ? repeat($, LOOK_MS, async () => {
-        if (await isProtected($)) {
+        isOpen ||= await isProtected($);
+        if (isOpen) {
           await take($);
         } else {
           looking?.cancel();
