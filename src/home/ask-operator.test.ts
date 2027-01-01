@@ -12,7 +12,12 @@ mkdirSync(join(HOME, '.claude'));
 writeFileSync(join(HOME, RUNTIME_DIR, HOME_MARKER_FILES[0]), `${JSON.stringify({ plugin: pluginName() })}\n`);
 writeFileSync(
   join(HOME, '.claude', 'settings.json'),
-  JSON.stringify({ permissions: { ask: ['mcp__plugin_agentlayer_agent__task_*'] } })
+  JSON.stringify({
+    permissions: {
+      ask: ['mcp__plugin_agentlayer_agent__task_*'],
+      deny: ['mcp__plugin_agentlayer_agent__task_scan', 'mcp__plugin_agentlayer_agent__compile_*']
+    }
+  })
 );
 
 interface Message {
@@ -87,6 +92,14 @@ test('a write to the wiring waits for the operator, who sees what it would write
 test("a client that can't ask runs nothing", async () => {
   expect(await call('wiring_write', write('mute.md'))).toMatchObject({ questions: [], isError: true });
   expect(landed('mute.md')).toBe(false);
+}, 30_000);
+
+test('a tool the home denies never runs, by name or by pattern, and the operator isn’t asked', async () => {
+  for (const name of ['task_scan', 'compile_status']) {
+    const { questions, text, isError } = await call(name, {}, { action: 'accept' });
+    expect({ questions, isError }, name).toEqual({ questions: [], isError: true });
+    expect(text, name).toContain('denied in this home');
+  }
 }, 30_000);
 
 test('asks about what the home asks about, patterns included, and about nothing else', async () => {

@@ -158,7 +158,7 @@ export const codexHost = {
     },
     tools: {
       level: 'partial',
-      note: "the agent's own tools run unless the home asks about or denies them: Codex can't allow a skill's tools only while it runs, as Claude Code does"
+      note: "the agent's own tools run unless the home asks about or denies them: Codex can't allow a skill's tools only while it runs, as Claude Code does; and it has no rule for a deny on another MCP server's tool, which setup names"
     },
     skills: {
       level: 'partial',

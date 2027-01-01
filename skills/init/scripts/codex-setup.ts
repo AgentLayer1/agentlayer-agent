@@ -594,6 +594,10 @@ const withoutOwn = (document: TomlDocument): TomlDocument => {
 if (JSON.stringify(withoutOwn(existingTables)) !== JSON.stringify(withoutOwn(generatedTables))) {
   throw new Error(`${configPath}: rewriting it would change a setting outside the agent's own tables; nothing written`);
 }
+// The agent's own server refuses what the home denies.
+const unheldDenies = settingList('deny').filter((rule) =>
+  Object.keys(mirroredServers).some((name) => rule === `mcp__${name}` || rule.startsWith(`mcp__${name}__`))
+);
 const userSandboxKeys = ['sandbox_mode', 'sandbox_workspace_write'].filter((key) => key in userCodex.config);
 const notes = [
   ...(usesHomeProfile && !codexProxyEnabled(generatedTables)
@@ -607,6 +611,11 @@ const notes = [
   ...(leftOut.length > 0
     ? [
         `Codex sessions here do not block these paths of your user-level settings: ${leftOut.map((glob) => (glob === '.' ? 'the whole workspace' : glob)).join(', ')}. Each reaches a folder the agent works in, and could shut it out`
+      ]
+    : []),
+  ...(unheldDenies.length > 0
+    ? [
+        `Codex has no rule that holds these denies of this home on its other MCP servers: ${unheldDenies.join(', ')}. To keep such a tool off, name it in that server's disabled_tools in ${configPath}`
       ]
     : []),
   ...(dropsOldReviewer

@@ -1116,7 +1116,8 @@ describe('codex-setup pack servers', () => {
       join(home, '.claude', 'settings.json'),
       JSON.stringify({
         permissions: {
-          ask: [`mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__curl_run`, 'mcp__xcode__InvokeDebuggerCommand', 'mcp__xcode__*']
+          ask: [`mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__curl_run`, 'mcp__xcode__InvokeDebuggerCommand', 'mcp__xcode__*'],
+          deny: [`mcp__plugin_${PLUGIN_NAME}_${AGENT_SLUG}__home_history`, 'mcp__xcode__RunProject', 'mcp__elsewhere__x']
         }
       })
     );
@@ -1133,6 +1134,7 @@ describe('codex-setup pack servers', () => {
       [WIRING_WRITE]: { approval_mode: 'approve' },
       [SETUP_ANSWERS]: { approval_mode: 'approve' }
     });
+    expect(json.notes).toContainEqual(expect.stringContaining('on its other MCP servers: mcp__xcode__RunProject.'));
     expect(config.mcp_servers.xcode.tools).toEqual({ InvokeDebuggerCommand: { approval_mode: 'prompt' } });
     expect(run('--home', home, '--plugin-root', PLUGIN, '--write').json.mcp.changed).toBe(false);
   });

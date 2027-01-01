@@ -12,7 +12,8 @@ import '@/bootstrap';
 import { AGENT_SLUG, FILES, FOLDERS, isInitialized, MCP_PREFIX, PLUGIN_NAME } from '@/config';
 import { askOperator, needsOperator } from '@/home/ask-operator';
 import { SERVES_FROM_ROOTS, useHomeInRoots } from '@/home/roots';
-import { asks, readMergedSettings } from '@/home/settings-scope';
+import { asks, effectiveSettings, readMergedSettings } from '@/home/settings-scope';
+import { policyDecision } from '@/hooks/policy';
 import { withCallSignal } from '@/shared/call-signal';
 import { log } from '@/shared/log';
 import { RUNTIME_DIR } from '@/shared/naming';
@@ -127,6 +128,14 @@ for (const tool of TOOLS) {
             ],
             isError: true
           };
+        }
+        // Claude Code and Antigravity hold a deny before the call gets here; Codex has no rule for one.
+        const held = policyDecision(
+          { kind: 'mcp', server: PLUGIN_NAME, tool: tool.name },
+          { home: FOLDERS.HOME, cwd: FOLDERS.HOME, settings: effectiveSettings(FOLDERS.HOME) }
+        );
+        if (held?.decision === 'deny') {
+          throw new Error(`${held.reason} Only the operator can change that.`);
         }
         const rule = `${MCP_PREFIX}${tool.name}`;
         if (tool.askOnly && !asks(readMergedSettings(FOLDERS.HOME).merged, rule)) {
