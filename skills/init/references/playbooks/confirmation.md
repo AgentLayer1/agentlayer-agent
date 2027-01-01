@@ -59,7 +59,7 @@ For the operating-manual row:
 - Collision detected (pre-existing project AGENTS.md): `<MANUAL_PATH>` = `AGENTS.md (appended)` — also append a callout line:
   > ℹ️ Existing `AGENTS.md` detected at home — the agent's operating manual was appended below your content, and `.claude/CLAUDE.md` bridges it for Claude Code. Review the combined file once; your prior text is untouched.
 
-**Carried from earlier steps.** Below the status block, quote what earlier steps sent here, each only when its step ran: the auto-mode block, verbatim, and the one line saying the code tree is writable (Step 7's [settings](settings.md)); the Codex user-level note, verbatim, and the model pair (Step 7c); the Antigravity note, verbatim, with its three facts (Step 7d); and the custom-folder paths from Step 5c. A seed bundle from Step 1c is applied after this confirmation.
+**Carried from earlier steps.** Below the status block, quote what earlier steps sent here, each only when its step ran: the auto-mode block, verbatim, and the one line saying the code tree is writable (Step 7's [settings](settings.md)); the one optional line about Codex's status line and the model pair (Step 7c); the Antigravity note, verbatim, with its three facts (Step 7d); and the custom-folder paths from Step 5c. A seed bundle from Step 1c is applied after this confirmation.
 
 Blank line, then the **Next** heading (same style as Ready), then the relaunch prose. **Important: the user must exit and relaunch** so the new `.claude/settings.json` and `.claude/settings.local.json` are picked up by Claude Code:
 
@@ -68,7 +68,7 @@ Blank line, then the **Next** heading (same style as Ready), then the relaunch p
 > **Fill any secret/env values.** Two files, by sensitivity:
 > - **Secrets → `<HOME_DIR>/.state/secrets/.env`** (0600, deny-gated, gitignored; the agent loads it into the environment at boot). If you ticked SEO / Search / Database at Step 8, the walk created this file — add the lines you need (it's deny-gated, so you fill it yourself):
 >   - `PERPLEXITY_API_KEY` — Search pack: search works without it through the built-in web search; the key adds dated results with snippets and recency and country filters (sign up at https://perplexity.ai/settings/api)
->   - `SERPAPI_KEY` — SEO pack (https://serpapi.com); also searches the web when there is no Perplexity key
+>   - `SERPAPI_KEY` — SEO pack (https://serpapi.com); also searches the web for a heartbeat on Codex when there is no Perplexity key
 >   - `OPENPAGERANK_API_KEY` — SEO pack (https://openpagerank.com)
 >   - `AGENT_DB_<NAME>` — Database pack: one Postgres connection string per line
 >   - `GITHUB_TOKEN_<OWNER>` — GitHub pack: one fine-grained, read-only PAT per repo owner (PRs·Issues·Metadata·Actions·Contents — NOT Workflows; there is no Checks permission for PATs), named for the owner (`my-org` → `GITHUB_TOKEN_MY_ORG`); `GITHUB_TOKEN` covers any owner without its own. Needs the `gh` CLI on PATH (`brew install gh`).

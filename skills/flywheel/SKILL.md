@@ -77,11 +77,11 @@ Decide for each of the rest:
 
 Sweep every `status: done` or `status: cancelled` task file still living in `<HOME>/projects/<slug>/tasks/` into the project's `tasks/archive/` subdir. This keeps the active dir scannable and matches what the dashboard already does (it skips `tasks/archive/`).
 
-```
-Bash: mkdir -p <HOME>/projects/<slug>/tasks/archive && mv <HOME>/projects/<slug>/tasks/<id>-*.md <HOME>/projects/<slug>/tasks/archive/
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/src/cli.ts" task archive
 ```
 
-This runs on every pass, even when nothing else moved. Find candidates with `grep -l '^status: \(done\|cancelled\)' <HOME>/projects/*/tasks/*.md`. Don't touch files already under `archive/`. After moving, run the `dashboard` tool so `TASKS.md` and the Agent OS dashboard re-render without the archived rows.
+This runs on every pass, even when nothing else moved. It prints `archived`, the ids it moved, and `left`, any whose file name is already taken in the archive: name those in the wrap, for the operator to look at. After it, run the `dashboard` tool so `TASKS.md` and the Agent OS dashboard re-render without the archived rows.
 
 ### 5. Reconcile the roadmaps you read
 

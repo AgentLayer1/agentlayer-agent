@@ -78,10 +78,8 @@ function Get-PluginListing([string]$Folder) {
 # The copy of a plugin (agentlayer unless named, from that marketplace when one is named) a folder uses: its own entry, a
 # user-wide one, or Codex's for an agent that runs there.
 function Get-PluginFor([string]$Folder, [string]$Plugin = $Script:Plugin, [string]$Market = '') {
-  $claude = Get-ClaudePluginFor $Folder $Plugin $Market
-  if ($claude) { return $claude }
-  if ($Plugin -eq $Script:Plugin -and (Test-CodexWired $Folder)) { return Get-CodexCopyFor }
-  $null
+  if ($Plugin -eq $Script:Plugin -and (Test-CodexWired $Folder) -and (Get-HostOf $Folder) -eq 'codex') { return Get-CodexCopyFor }
+  Get-ClaudePluginFor $Folder $Plugin $Market
 }
 
 function Get-ClaudePluginFor([string]$Folder, [string]$Plugin = $Script:Plugin, [string]$Market = '') {

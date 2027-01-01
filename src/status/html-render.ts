@@ -1438,7 +1438,7 @@ const modTiles = (snap: StatusSnapshot): string => {
       ];
       return `<div class="tile" data-row><div class="tname"><span class="good">${esc(feature.title)}</span></div><div class="tdesc">${esc(
         feature.summary
-      )}</div><div class="tdesc dim">${esc(feature.where)}</div><div class="tdesc dim">On Codex: ${esc(feature.onCodex)}</div>${chips.length ? `<div class="tplays">${chips.join('')}</div>` : ''}</div>`;
+      )}</div><div class="tdesc dim">${esc(feature.where)}</div>${snap.runtime.runsCodex ? `<div class="tdesc dim">On Codex: ${esc(feature.onCodex)}</div>` : ''}${chips.length ? `<div class="tplays">${chips.join('')}</div>` : ''}</div>`;
     })
     .join('');
   return `${hint(
@@ -2005,9 +2005,9 @@ const renderChangelog = (snap: StatusSnapshot): string => {
   }
   const banner =
     upgradeState === 'pending'
-      ? `<div class="cl-banner pending">⬆ ${releasesBehind} release${releasesBehind === 1 ? '' : 's'} of HOME changes pending — home baseline v${esc(baselineVersion ?? '?')}, plugin v${esc(upgradeTarget)}. Run <code>/${esc(snap.runtime.pluginName)}:upgrade</code>.</div>`
+      ? `<div class="cl-banner pending">⬆ ${releasesBehind} release${releasesBehind === 1 ? '' : 's'} of HOME changes pending — home baseline v${esc(baselineVersion ?? '?')}, plugin v${esc(upgradeTarget)}. Run <code>${esc(snap.runtime.upgradeCommand)}</code>.</div>`
       : upgradeState === 'onboard'
-        ? `<div class="cl-banner pending">⬆ This home predates update tracking. Run <code>/${esc(snap.runtime.pluginName)}:upgrade</code> to record your baseline.</div>`
+        ? `<div class="cl-banner pending">⬆ This home predates update tracking. Run <code>${esc(snap.runtime.upgradeCommand)}</code> to record your baseline.</div>`
         : `<div class="cl-banner ok">✓ Up to date — home baseline matches installed v${esc(version)}.</div>`;
 
   const entries = snap.changelog
@@ -2219,9 +2219,8 @@ const healthBadge = (snap: StatusSnapshot): string => {
  *  version.ts. Hidden when current; amber when HOME migrations are pending or an
  *  established home hasn't started tracking. Click expands the how-to + command. */
 const upgradeBadge = (snap: StatusSnapshot): string => {
-  const { upgradeState, releasesBehind, baselineVersion, upgradeTarget, pluginName } = snap.runtime;
+  const { upgradeState, releasesBehind, baselineVersion, upgradeTarget, upgradeCommand: cmd } = snap.runtime;
   if (upgradeState === 'current') return '';
-  const cmd = `/${pluginName}:upgrade`;
   const wrap = (title: string, msg: string, mini: string): string =>
     `<details class="stale-wrap" title="${esc(title)}"><summary class="badge upgrade"><span class="pulse"></span><span class="sb-badge-msg">${esc(msg)}</span></summary><div class="stale-mini upg-mini">${mini}</div></details>`;
   if (upgradeState === 'pending') {

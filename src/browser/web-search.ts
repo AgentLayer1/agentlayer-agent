@@ -14,6 +14,12 @@ const ENDPOINT = 'https://api.perplexity.ai/search';
 /** The keys it searches with, the first one set winning. */
 export const SEARCH_KEYS = ['PERPLEXITY_API_KEY', 'SERPAPI_KEY'] as const;
 
+/**
+ * Passed to the server beside a job that has no search of its own. Elsewhere a SerpAPI key, bought for search results in
+ * SEO work, is never spent on a search the host does itself.
+ */
+export const NO_HOST_SEARCH_FLAG = '--no-host-search';
+
 interface PerplexityRawResponse {
   id?: string;
   server_time?: string | null;
@@ -76,7 +82,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'web_search',
     description:
-      'Search the web via Perplexity, or Google when the home has only a SerpAPI key. Returns a ranked list of {title, url, snippet, date} — no AI synthesis. Best for news, fact-finding, source discovery. Supports recency + domain filters.',
+      'Search the web via Perplexity, or, in a run whose host has no search of its own, Google when the home has only a SerpAPI key. Returns a ranked list of {title, url, snippet, date} — no AI synthesis. Best for news, fact-finding, source discovery. Supports recency + domain filters.',
     inputSchema: {
       query: z.string(),
       max_results: z.number().int().min(1).max(20).optional().describe('1–20, default 10'),
@@ -88,12 +94,12 @@ export const tools: ToolDef[] = [
     handler: async ({ query, max_results, recency, domains, country, max_tokens_per_page }) => {
       const key = await secret('PERPLEXITY_API_KEY');
       if (!key) {
-        const serpKey = await secret('SERPAPI_KEY');
+        const serpKey = process.argv.includes(NO_HOST_SEARCH_FLAG) ? await secret('SERPAPI_KEY') : undefined;
         if (serpKey) {
           return searchGoogle(serpKey, { query, max_results, recency, domains, country });
         }
         throw new Error(
-          "PERPLEXITY_API_KEY env var not set, nor SERPAPI_KEY. Both are optional: use the host's built-in web search instead, and go without when it has none."
+          "PERPLEXITY_API_KEY env var not set. It is optional: use the host's built-in web search instead, and go without when it has none."
         );
       }
 

@@ -305,6 +305,8 @@ al_agents_table() {
       behind=$(al_home_version "$home")
       if [[ -n $version && -n $behind ]] && ! al_version_ge "$behind" "$version"; then
         notes+=("$name's home is set up for $behind and its plugin is $version: start $name and run $(al_skill "$(al_host_of "$home")" upgrade).")
+      elif [[ $AL_PLUGIN_ROOT == "$AL_CODEX_COPY" && -n $version ]] && ! al_version_ge "$version" "${AL_CODEX_VERSION:-0}"; then
+        notes+=("Codex has $AL_CODEX_VERSION and $name runs $version: start $name and run $(al_skill codex upgrade).")
       fi
     fi
     if [[ $(al_host_of "$home") == codex ]]; then

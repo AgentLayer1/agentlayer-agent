@@ -1,6 +1,6 @@
 import { saveSetupAnswers } from '@/home/setup-answers';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -16,6 +16,10 @@ afterEach(() => rmSync(user, { recursive: true, force: true }));
 const folder = (...parts: string[]): string => {
   const path = join(user, ...parts);
   mkdirSync(path, { recursive: true });
+  return path;
+};
+const linked = (to: string, path: string): string => {
+  symlinkSync(to, path);
   return path;
 };
 const put = (path: string, text: string): void => {
@@ -79,7 +83,7 @@ test('another answer takes back what the one before it granted', () => {
   expect(granted()).toEqual([dirname(first)]);
   save({ codePath: first });
   expect(granted(), 'the same repository, and no more').toEqual([first]);
-  save({ codePath: second });
+  expect(save({ codePath: second }).removed, 'said, since it may have been their own').toEqual([first]);
   expect(granted(), 'another repository').toEqual([second]);
   save();
   expect(granted(), 'no answer about code').toEqual([second]);
@@ -120,7 +124,11 @@ test('refuses what it can’t use before writing anything', () => {
     [{ codePath: folder('app'), writableFolder: user }, 'give the repository alone'],
     [{ codePath: folder('Documents', 'app'), writableFolder: join(user, 'Documents') }, 'give the repository alone'],
     [{ codePath: folder('code', 'acme', 'app'), writableFolder: join(user, 'code') }, 'nor the folder it sits in'],
-    [{ writableFolder: folder('code') }, 'needs the repository']
+    [{ writableFolder: folder('code') }, 'needs the repository'],
+    [{ codePath: linked(folder('keys'), join(home, 'code')) }, 'leads to'],
+    [{ codePath: folder('.ssh') }, 'not code'],
+    [{ codePath: folder('Library', 'LaunchAgents') }, 'not code'],
+    [{ codePath: folder('First, Inc') }, 'has a comma']
   ];
   refused.forEach(([answers, why]) => expect(() => save(answers), why).toThrow(why));
   expect(existsSync(join(home, '.claude'))).toBe(false);

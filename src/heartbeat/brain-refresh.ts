@@ -5,7 +5,7 @@ import { DAY_MS } from '@/shared/date';
 import { envWithoutSecrets } from '@/shared/env';
 import { bunFlags } from '@/shared/naming';
 import { runGroup } from '@/shared/process-group';
-import { heldRefresh } from '@/shared/sync-lock';
+import { heldRefresh, releaseSyncLock } from '@/shared/sync-lock';
 import { readTextIfExists } from '@/shared/text';
 import { archiveClosed } from '@/tasks/archive';
 import { existsSync, readdirSync, statSync } from 'node:fs';
@@ -97,15 +97,16 @@ export const finishBrainRefresh = async (rebuild: () => Promise<object>): Promis
         return rebuild();
       }
     ],
-    ['history', async () => JSON.parse(await runScript('sync', 'commit-brain.ts', `--release=${token}`))]
+    ['history', async () => JSON.parse(await runScript('sync', 'commit-brain.ts'))]
   ];
-  return steps.reduce<Promise<Record<string, unknown>>>(
-    async (done, [name, run]) => ({
-      ...(await done),
+  const done = steps.reduce<Promise<Record<string, unknown>>>(
+    async (before, [name, run]) => ({
+      ...(await before),
       [name]: await run().catch((error: unknown) => ({
         failed: error instanceof Error ? error.message : String(error)
       }))
     }),
     Promise.resolve({})
   );
+  return done.finally(() => releaseSyncLock(token));
 };

@@ -52,15 +52,15 @@ export const RULES_INJECTED = {
   note: "the home's `.claude/rules/` for every file are sent at session start; one for some files is named there for the agent to open, not loaded when such a file is"
 } as const satisfies Support;
 
-/** What only Claude Code can do, for every other host's capability table. */
-export const CLAUDE_CODE_ONLY = {
+/** What a host with no heartbeat, no mods and no sessions of its own to open says of them in its capability table. */
+export const RUN_ELSEWHERE = {
   mods: {
     level: 'no',
     note: 'instant commands, the heartbeat, bands and notices are mods, which only Claude Code runs'
   },
   responsibilities: {
     level: 'partial',
-    note: 'listed, written and paused here, and card and check jobs run from cron, but model work needs a Claude Code tab running /heartbeat'
+    note: 'listed, written and paused here, and card and check jobs run from cron, but model work needs a heartbeat running in Claude Code or Codex'
   },
   inbox: {
     level: 'partial',

@@ -10,6 +10,7 @@
  * Paths in: always via FOLDERS/FILES (@/config). Paths out: callers render
  * through repoRelative()/tildify so absolute machine paths never leak.
  */
+import { chosenHost } from '@/hosts/chosen';
 import {
   CONTEXT,
   FILES,
@@ -25,7 +26,7 @@ import {
 import { contextManifest, type ManifestEntry } from '@/hooks/context';
 import { importedStack } from '@/shared/weight';
 import { type HistoryState, historyStatus, type LastCommit } from '@/home/history';
-import { host } from '@/hosts/registry';
+import { host, HOSTS } from '@/hosts/registry';
 import { RESUME_COMMAND, RESUME_LINE } from '@/hosts/resume';
 import { locateSession } from '@/hosts/sessions';
 import { EXTRACTORS } from '@/hosts/transcripts';
@@ -374,6 +375,10 @@ export interface StatusSnapshot {
   runtime: {
     version: string;
     pluginName: string;
+    /** The upgrade as the host this home's sessions open in starts it. */
+    upgradeCommand: string;
+    /** Whether the home is wired for Codex too. */
+    runsCodex: boolean;
     home: string;
     pluginRoot: string;
     timezone: string;
@@ -1392,6 +1397,8 @@ const collectRuntime = (): StatusSnapshot['runtime'] => {
   return {
     version: PLUGIN_VERSION,
     pluginName: PLUGIN_NAME,
+    upgradeCommand: chosenHost(FOLDERS.HOME).skill('upgrade'),
+    runsCodex: HOSTS.some((host) => host.name === 'codex' && host.usedBy(FOLDERS.HOME)),
     home: FOLDERS.HOME,
     pluginRoot: FOLDERS.ROOT,
     timezone: TIMEZONE,

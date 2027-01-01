@@ -1,3 +1,4 @@
+import { NO_HOST_SEARCH_FLAG } from '@/browser/web-search';
 import { FOLDERS, MCP_PREFIX, staticContextFiles } from '@/config';
 import { decideForHome } from '@/hooks/home-rules';
 import type {
@@ -13,6 +14,7 @@ import { valueAt } from '@/shared/json-block';
 import { openPeer, type Peer } from '@/shared/json-lines';
 import { log as baseLog } from '@/shared/log';
 import { bunFlags, PLUGIN_SOURCE_ROOT, pluginName, pluginVersion } from '@/shared/naming';
+import { isReadableUnasked } from '@/shared/readable';
 import { readTextIfExists } from '@/shared/text';
 import { lstatSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -37,7 +39,8 @@ const PROTOCOL = '2025-06-18';
 const OWN_SERVER: readonly [string, ...string[]] = [
   process.execPath,
   ...bunFlags(),
-  resolve(PLUGIN_SOURCE_ROOT, 'src', 'server.ts')
+  resolve(PLUGIN_SOURCE_ROOT, 'src', 'server.ts'),
+  NO_HOST_SEARCH_FLAG
 ];
 
 export interface JobDeps {
@@ -134,9 +137,13 @@ const GLOSSARY = [
   '- `WebSearch` is your `web_search`, when you have one.'
 ].join('\n');
 
-/** The home's manual and identity, as a session there would load them; none for a job that must not know them. */
+/**
+ * The home's manual and identity, as a session there would load them, less any file its settings block or ask about; none
+ * for a job that must not know them.
+ */
 const homeText = (): string =>
   [resolve(FOLDERS.HOME, 'AGENTS.md'), ...staticContextFiles()]
+    .filter(isReadableUnasked)
     .map((path) => ({ path, text: readTextIfExists(path).trim() }))
     .filter(({ text }) => text)
     .map(({ path, text }) => `<!-- ${path} -->\n${text}`)

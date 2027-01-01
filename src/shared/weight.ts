@@ -57,6 +57,15 @@ const scopeOf = (text: string): string[] | undefined => {
 
 export const isScoped = (text: string): boolean => scopeOf(text) !== undefined;
 
+// One that can't be read never costs a session the others; whoever delivers it says so.
+const textOrNone = (path: string): string => {
+  try {
+    return readText(path);
+  } catch {
+    return '';
+  }
+};
+
 /** The home's `.claude/rules/`, subfolders included, each with the globs it is scoped to, if any. */
 export const homeRules = (): { readonly path: string; readonly scope?: readonly string[] }[] => {
   const dir = join(FOLDERS.HOME, '.claude', 'rules');
@@ -66,7 +75,7 @@ export const homeRules = (): { readonly path: string; readonly scope?: readonly 
   return readdirSync(dir, { recursive: true, encoding: 'utf-8' })
     .filter((name) => name.endsWith('.md'))
     .toSorted()
-    .map((name) => ({ path: join(dir, name), scope: scopeOf(readText(join(dir, name))) }));
+    .map((name) => ({ path: join(dir, name), scope: scopeOf(textOrNone(join(dir, name))) }));
 };
 
 export const unscopedRules = (): string[] =>

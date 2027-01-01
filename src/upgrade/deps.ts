@@ -1,4 +1,6 @@
 import { runGroup } from '@/shared/process-group';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 const INSTALL_TIMEOUT_MS = 600_000;
 const OUTPUT_TAIL = 2000;
@@ -11,6 +13,18 @@ export interface InstallResult {
   stderr: string;
   message: string;
 }
+
+/**
+ * Whether a plugin folder has its packages, Chromium, and the headless shell, which downloads after it: what the setup
+ * guides call ready (`al_packages_ready` in install/lib/homes.sh, `Test-Packages` in install/windows/homes.ps1).
+ */
+export const packagesReady = (root: string): boolean => {
+  const browsers = join(root, 'node_modules', 'playwright-core', '.local-browsers');
+  const names = existsSync(browsers) ? readdirSync(browsers) : [];
+  return ['chromium-', 'chromium_headless_shell-'].every((prefix) =>
+    names.some((name) => name.startsWith(prefix) && existsSync(join(browsers, name, 'INSTALLATION_COMPLETE')))
+  );
+};
 
 /**
  * Uses the bun running this process. Async, so a server keeps answering while the

@@ -23,6 +23,9 @@ const SLEPT_MS = 2 * MINUTE_MS;
 // One that hangs would leave the lock beating over a heartbeat that does nothing.
 const TICK_TIMEOUT_MS = 2 * MINUTE_MS;
 
+// The Mac app gives a runner ten seconds to let its lock go: the tick under way gets half, and the last one the rest.
+const LEAVING_MS = 4_000;
+
 type Ends = NonNullable<Seen['ended']>;
 
 export interface RunnerDeps {
@@ -32,18 +35,19 @@ export interface RunnerDeps {
   readonly every: number;
   readonly now?: () => number;
   /** One `heartbeat tick`; null when it failed. */
-  readonly tick?: (seen: Seen) => Promise<Answer | null>;
+  readonly tick?: (seen: Seen, stop: AbortSignal) => Promise<Answer | null>;
   readonly start?: (run: Run, holds: () => boolean) => EngineRun;
 }
 
 /** `heartbeat tick` in a process of its own, as Claude's runner asks it, so the rules are one and always the newest. */
-const tickOnce = async (seen: Seen): Promise<Answer | null> => {
+const tickOnce = async (seen: Seen, signal: AbortSignal): Promise<Answer | null> => {
   const child = Bun.spawn([process.execPath, ...bunFlags(), CLI_PATH, 'heartbeat', 'tick'], {
     cwd: FOLDERS.HOME,
     env: { ...process.env, AGENT_HOME: FOLDERS.HOME },
     stdin: Buffer.from(JSON.stringify(seen)),
     stdout: 'pipe',
     stderr: 'pipe',
+    signal,
     timeout: TICK_TIMEOUT_MS,
     killSignal: 'SIGKILL'
   });
@@ -130,6 +134,7 @@ export const openRunner = ({
   let hasSlept = false;
   let isLeaving = false;
   let ticking: Promise<unknown> | undefined;
+  let stopTick = new AbortController();
   let heard = Promise.withResolvers<void>();
 
   const begin = (run: Run): void => {
@@ -165,7 +170,7 @@ export const openRunner = ({
       ...(slept ? { slept: true } : {}),
       ...(hasWeb() ? {} : { noWeb: true }),
       ...(isOff ? { off: true } : {})
-    }).catch((error: unknown) => {
+    }, stopTick.signal).catch((error: unknown) => {
       log.warn(`the tick failed: ${messageOf(error)}`);
       return null;
     });
@@ -234,11 +239,15 @@ export const openRunner = ({
 
   const leave = async (isOff: boolean): Promise<void> => {
     isLeaving = true;
-    await ticking?.catch(() => undefined);
-    await stopJobs([...jobs.keys()], 'off');
+    const within = <T>(work: Promise<T>): Promise<T> => {
+      const late = setTimeout(() => stopTick.abort(), LEAVING_MS);
+      return work.finally(() => clearTimeout(late));
+    };
     try {
+      await Promise.all([within(ticking?.catch(() => undefined) ?? Promise.resolve()), stopJobs([...jobs.keys()], 'off')]);
       if (isOff && readRunner()?.token === token) {
-        await ask(true);
+        stopTick = new AbortController();
+        await within(ask(true));
       }
     } finally {
       dropLock(token);

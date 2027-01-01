@@ -1,6 +1,6 @@
 /**
- * The user-level Codex settings the plugin recommends: the note `codex-user-config.ts` prints from them, and the
- * footprint lists the ones a user file still carries with the recommended value.
+ * The user-level Codex settings earlier releases gave the operator to paste: the footprint lists the ones their config
+ * still carries with that value. An agent's home holds every setting it needs, so nothing recommends them any more.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

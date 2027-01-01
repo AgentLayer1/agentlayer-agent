@@ -1,8 +1,11 @@
 # The Windows guide's stand-in tests. They need PowerShell 7, so they run in a container:
-#   docker run --rm -v "<repo>:/src:ro" mcr.microsoft.com/powershell pwsh -NoProfile -File /src/test/install/windows.tests.ps1
+#   docker run --rm -v "<repo>:/src:ro" mcr.microsoft.com/dotnet/sdk:10.0 pwsh -NoProfile -File /src/test/install/windows.tests.ps1
 # Each scenario runs the guide in a child pwsh that dot-sources it and replaces the tools it calls with
 # functions that log every call, so nothing real is reached and every call can be checked.
 $ErrorActionPreference = 'Stop'
+# Linux names no Documents folder until there is one; Windows always has it.
+if (-not [Environment]::GetFolderPath('MyDocuments')) { New-Item -ItemType Directory -Force (Join-Path $HOME 'Documents') | Out-Null }
+$pwsh = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
 $guide = Join-Path $PSScriptRoot '..' '..' 'install' 'windows.ps1'
 $failures = [System.Collections.Generic.List[string]]::new()
 $passed = 0
@@ -87,8 +90,9 @@ Invoke-Guide
 "@
   if (-not (Test-Path $Machine.Plugins)) { '[]' | Set-Content $Machine.Plugins }
   $path = $env:PATH
-  $env:PATH = '/usr/bin:/bin'
-  try { $output = $Keys | pwsh -NoProfile -Command $script 2>&1 | Out-String } finally { $env:PATH = $path }
+  # Only the stand-ins are there to find, whatever this machine has.
+  $env:PATH = (New-Item -ItemType Directory -Force (Join-Path $Machine.Base 'no-tools')).FullName
+  try { $output = $Keys | & $pwsh -NoProfile -Command $script 2>&1 | Out-String } finally { $env:PATH = $path }
   [pscustomobject]@{ Code = $LASTEXITCODE; Out = $output; Calls = @(if (Test-Path $Machine.Log) { Get-Content $Machine.Log }) }
 }
 
@@ -132,7 +136,7 @@ function Assert-NotContains([string]$Text, [string]$Part) { if ($Text.Contains($
 function Assert-Match([string]$Text, [string]$Pattern) { if ($Text -notmatch $Pattern) { throw "expected the output to match: $Pattern`n$Text" } }
 function Assert-Equal($Actual, $Expected) { if ($Actual -ne $Expected) { throw "expected $Expected, got $Actual" } }
 
-$all = @{ git = '2.47.1'; node = '24.11.1'; bun = '1.4.4'; claude = '2.1.357'; pdftoppm = '24.08.0'; jq = '1.7.1'; uv = '0.12.0'; gh = '2.60.0'; code = '1.95.0' }
+$all = @{ git = '2.47.1'; node = '24.11.1'; bun = '1.4.4'; claude = '2.1.357'; pdftoppm = '24.08.0'; jq = '1.7.1'; uv = '0.12.0'; gh = '2.60.0'; ffmpeg = '7.1'; code = '1.95.0' }
 
 function New-SetUpMachine {
   $machine = New-Machine
@@ -226,7 +230,7 @@ Test-Case 'a ready new folder ends with setup''s command, with the name passed o
   Set-Plugins $machine @(@{ Home = $ada; Root = $cache; Source = 'agentlayer' })
   $run = Invoke-Scenario $machine $all "`$Name = 'Ada'; `$Marketplace = `$true"
   Assert-Equal $run.Code 0
-  Assert-Contains $run.Out "claude '/agentlayer:init name=Ada'"
+  Assert-Contains $run.Out "claude '/agentlayer:init name=Ada packs=media'"
 }
 
 Test-Case 'a home another plugin made is pointed at its move' {
@@ -297,7 +301,7 @@ Test-Case 'a team plugin from its marketplace, nothing installed yet: one line, 
   $null = New-AdaFolder $machine
   $run = Invoke-Scenario $machine $all "`$Name = 'Ada'; `$Team = 'acme'; `$Repo = 'acme/acme-agent-marketplace'; `$List = `$true"
   Assert-Contains $run.Out 'claude plugin install acme --marketplace acme/acme-agent-marketplace -s local'
-  Assert-Contains $run.Out 'with agentlayer, which it runs on'
+  Assert-Match $run.Out 'with agentlayer, which it\s+runs on'
   Assert-NotContains $run.Out 'Which marketplace'
   Assert-Equal (Get-ChangingCalls $run).Count 0
 }
@@ -460,7 +464,7 @@ Test-Case 'with an agent here, the menu names it and Enter checks it' {
 
 Test-Case '2 beside an agent asks for a new name and guides its folder' {
   $machine = New-SetUpMachine
-  $run = Invoke-Scenario $machine $all '' "2`n`nAda"
+  $run = Invoke-Scenario $machine $all '' "2`n`n`n`nAda"
   Assert-Contains $run.Out 'How will you use AgentLayer?'
   Assert-Contains $run.Out 'What should your new agent be called?'
   Assert-NotContains $run.Out '[Oppi]'
@@ -471,7 +475,7 @@ Test-Case '2 beside an agent asks for a new name and guides its folder' {
 
 Test-Case 'a name an agent already has is refused for a new one' {
   $machine = New-SetUpMachine
-  $run = Invoke-Scenario $machine $all '' "2`n`nOppi"
+  $run = Invoke-Scenario $machine $all '' "2`n`n`n`nOppi"
   Assert-Contains $run.Out 'Oppi is already an agent: pick another name.'
   Assert-Contains $run.Out 'Stopped here.'
   Assert-Equal $run.Code 0
@@ -505,6 +509,7 @@ function Connect-ToCodex([string]$Folder, [string]$Root) {
   foreach ($part in '.claude', '.codex') { New-Item -ItemType Directory -Force -Path (Join-Path $Folder $part) | Out-Null }
   '{}' | Set-Content (Join-Path $Folder '.claude' 'settings.json')
   @{ command = "bun `"$(Join-Path $Root 'src' 'cli.ts')`" guard" } | ConvertTo-Json | Set-Content (Join-Path $Folder '.codex' 'hooks.json')
+  "[mcp_servers.agentlayer]`nargs = ['$(Join-Path $Root 'src' 'server.ts')']" | Set-Content (Join-Path $Folder '.codex' 'config.toml')
 }
 
 Test-Case 'with only Codex installed, the guide asks for no Claude Code and adds the plugin to Codex' {
@@ -560,7 +565,7 @@ Test-Case 'a copy from another marketplace is changed over, and one ahead of Cod
   $machine = New-Machine
   $null = New-AdaFolder $machine
   $null = New-PluginFolder $machine 'state/plugin' -Packages -Version '1.10.0'
-  $record = Join-Path $machine.Base 'state' 'plugin.json'
+  $record = Join-Path $machine.Base 'state' 'plugin' '.codex-marketplace.json'
   $params = "`$Name = 'Ada'; `$Marketplace = `$true; `$List = `$true; $(Get-CodexParams $machine '1.9.0')"
   '{"marketplace":"acme"}' | Set-Content $record
   $other = Invoke-Scenario $machine $onlyCodex $params
@@ -602,6 +607,8 @@ Test-Case 'an agent here that runs in Codex is checked there, and the table star
   Assert-Match $run.Out '\| Oppi +\| \S+ +\| 1\.9\.0 +\| login +\| codex +\|'
   Assert-Contains $run.Out 'run $agentlayer:upgrade'
   Assert-NotContains $run.Out 'Claude Code'
+  '' | Set-Content (Join-Path $oppi '.codex' 'config.toml')
+  Assert-Contains (Invoke-Scenario $machine $onlyCodex "`$Check = `$true; $(Get-CodexParams $machine '1.9.0')").Out 'only partly connected'
 }
 
 Test-Case 'what Bun reads from Codex''s config comes back whole' {

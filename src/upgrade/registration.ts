@@ -7,7 +7,7 @@
 import { entriesOf, namesCheckout } from '@/hosts/adapters/antigravity/host';
 import { codexDataDir, codexHost } from '@/hosts/adapters/codex/host';
 import type { HostName } from '@/hosts/contract';
-import { isRecord } from '@/shared/json-block';
+import { isRecord, valueAt } from '@/shared/json-block';
 import { resolveEnv } from '@/shared/naming';
 import { listDirs } from '@/shared/text';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -233,17 +233,18 @@ export const checkRegistration = ({
   // Codex reads the skills from a copy it makes at install, one folder per version, and does not refresh it when the
   // plugin updates, so a checkout changed since, at the same version, is stale too.
   findings.push(
-    ...codexIds.flatMap((id): RegistrationFinding[] => {
+    ...codexIds.filter((id) => valueAt(config, 'plugins', id, 'enabled') !== false).flatMap((id): RegistrationFinding[] => {
       const marketplace = id.slice(plugin.length + 1);
       const copies = resolve(codexDir, 'plugins', 'cache', marketplace, plugin);
       const cached = listDirs(copies);
-      const changed = cached.includes(version)
+      const fromGit = config.marketplaces?.[marketplace]?.source_type === 'git';
+      // A release is the same wherever it was fetched, so only a clone's skills can have changed at one version.
+      const changed = !fromGit && cached.includes(version)
         ? differingText(resolve(copies, version, 'skills'), resolve(pluginRoot, 'skills'))
         : 0;
       if (cached.length === 0 || (cached.includes(version) && changed === 0)) {
         return [];
       }
-      const fromGit = config.marketplaces?.[marketplace]?.source_type === 'git';
       // Codex updates these by itself, so a newer one is ahead of this plugin and waits for its upgrade.
       if (fromGit && cached.some((name) => compareSemver(name, version) > 0)) {
         return [];

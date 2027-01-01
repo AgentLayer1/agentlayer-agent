@@ -114,13 +114,13 @@ Chromium downloads) and leaves the old copy working when anything fails.
 - `ok: false`: show `message`. When it names the operator's own clone, `PLUGIN_ROOT` is the one the session context names;
   carry on. Otherwise stop.
 
-When `run_upgrade` isn't among your tools, or takes no `copy`, this home still runs a release from before the copy. Hand the
-operator this line for their own terminal, every path real: `<version folder>` is the one above, and `<COPY>` is
-`.local/state/agentlayer/plugin` in their user folder. Then they quit, start Codex here again, trust the hooks when it asks,
-and run this again. **Stop.**
+**Under Codex, when `run_upgrade` isn't among your tools, or takes no `copy`,** the home isn't connected, or was by a release
+from before that copy. Hand the operator this line for their own terminal, both paths real (`<PLUGIN_ROOT>` is the folder this
+skill was loaded from). Then they quit, start Codex here again, trust the folder and the hooks when it asks, and run this
+again. **Stop.**
 
 ```bash
-( bun "<version folder>/skills/init/scripts/plugin-copy.ts" && bun "<COPY>/skills/init/scripts/home-baseline.ts" --home "<home>" --write && bun "<COPY>/skills/init/scripts/codex-setup.ts" --home "<home>" --write )
+( bun "<PLUGIN_ROOT>/skills/init/scripts/codex-connect.ts" --home "<HOME_DIR>" )
 ```
 
 **`GIT_CHECKOUT` → bring the plugin code current before reading versions.** Call

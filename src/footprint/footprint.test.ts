@@ -109,12 +109,11 @@ describe('footprint', () => {
     const ada = agent('Ada');
     const root = join(dirs.state, PLUGIN);
     write(join(root, 'plugin', '.claude-plugin', 'plugin.json'), { name: PLUGIN, version: '9.9.9' });
-    write(join(root, 'plugin.json'), { marketplace: 'acme', version: '9.9.9' });
     mkdirSync(dirname(join(root, 'plugin', PLAYBOOK)), { recursive: true });
     copyFileSync(join(dirs.plugin, PLAYBOOK), join(root, 'plugin', PLAYBOOK));
     const mine = (query: { home?: string } = {}, plugin = dirs.plugin) =>
       gatherFootprint({ dirs: { ...dirs, plugin }, ...query }).items.filter(({ path }) => path.startsWith(root));
-    const gone = [`rm -rf '${join(root, 'plugin')}'`, `rm -rf '${join(root, 'plugin.json')}'`];
+    const gone = [`rm -rf '${join(root, 'plugin')}'`];
     expect(mine()).toMatchObject([
       { id: 'codex-plugin-copy', group: GROUPS.SHARED, removal: { commands: [...gone, `rmdir '${root}'`] } }
     ]);

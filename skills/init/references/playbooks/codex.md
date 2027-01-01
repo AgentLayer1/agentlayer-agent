@@ -24,10 +24,6 @@ Under Codex, once `.codex/` is written, record that this agent's sessions open t
 
 Show the operator each line of `notes`, and `restore`, the line that puts the old files back, when the home had a `.codex/` before. Carry into Step 9 the home's `model` and `model_reasoning_effort`; if they can't use that model, help them choose another and set it in the home's config. If they once registered the agent's server globally (`codex mcp add agentlayer …`), remove that copy with `codex mcp remove agentlayer`.
 
-Then print the user-level note. The home needs none of it but the telemetry export switches (`otel`) and the agent's status line, which Codex ignores in a project config: the rest gives Codex sessions outside any home the same posture, window and privacy. The plugin never writes user-level settings, so generate the paste-ready block and quote it in Step 9 verbatim:
-
-```bash
-bun "$PLUGIN_ROOT/skills/init/scripts/codex-user-config.ts" --home "$HOME_DIR" --out "$HOME_DIR/.state/updates/codex-user-config.md"
-```
+The home carries every setting it needs. The one thing Codex takes only from the operator's own config is the agent's status line, so name it once in Step 9, as optional: "For your agent's status line, type `/statusline` in Codex and pick AgentLayer." Codex saves that choice itself.
 
 **Trust is the operator's step.** Codex reads a project's `.codex/config.toml` only for a trusted folder (it asks on first launch), and trusts hooks per command by content hash: an untrusted hook does not run at all (silently, under `codex exec`). Note for Step 9: the operator must trust the folder, then run `/hooks` in their next Codex session from this home and trust every entry, or Codex sessions start without the agent's context and are never captured.

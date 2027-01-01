@@ -69,10 +69,12 @@ const configInForce = async (peer: Peer, home: string): Promise<unknown> => {
   }
   const config = valueAt(read, 'config');
   const proxy = valueAt(config, 'features', 'network_proxy');
-  if (
-    !isRecord(valueAt(config, 'permissions', pluginName())) ||
-    !(proxy === true || valueAt(proxy, 'enabled') === true)
-  ) {
+  if (!(proxy === true || valueAt(proxy, 'enabled') === true)) {
+    throw new Error(
+      `a heartbeat on Codex runs only while this home's site limit is on; set network_proxy = true under [features] in ${resolve(home, '.codex', 'config.toml')}`
+    );
+  }
+  if (!isRecord(valueAt(config, 'permissions', pluginName()))) {
     throw new Error(`this home's limits aren't in its Codex config; run the upgrade from Codex to write them`);
   }
   return config;
@@ -200,6 +202,9 @@ export const codexEngine = (
       hear
     });
 
+    const terminate = (processId: string): void =>
+      void peer.ask('command/exec/terminate', { processId }).catch(() => undefined);
+
     const run: EngineSandbox['run'] = async (argv, timeoutMs) => {
       const processId = randomUUID();
       commands.add(processId);
@@ -218,6 +223,9 @@ export const codexEngine = (
           timeoutMs + ANSWER_GRACE_MS
         );
         return { code: Number(valueAt(done, 'exitCode')), out: text(done, 'stdout'), err: text(done, 'stderr') };
+      } catch (error) {
+        terminate(processId);
+        throw error;
       } finally {
         commands.delete(processId);
       }
@@ -228,7 +236,7 @@ export const codexEngine = (
         return;
       }
       isOver = true;
-      commands.forEach((processId) => void peer.ask('command/exec/terminate', { processId }).catch(() => undefined));
+      commands.forEach(terminate);
       finish(peer.close().then(() => how));
     };
 

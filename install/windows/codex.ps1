@@ -14,9 +14,11 @@ function Format-Skill([string]$App, [string]$Skill) { "$(if ($App -eq 'codex') {
 
 function Test-CodexWired([string]$Folder) { Test-Path (Join-Path $Folder '.codex' 'hooks.json') }
 
-# What runs an agent that's here already: Claude Code when it loads the plugin there, else Codex once it's wired for it.
+# What runs an agent that's here already: the app saved for its sessions, else Claude Code when it loads the plugin
+# there, else Codex once it's wired for it.
 function Get-HostOf([string]$Folder) {
-  if (Get-ClaudePluginFor $Folder) { 'claude' }
+  if ((Test-CodexWired $Folder) -and (Get-JsonField (Join-Path $Folder '.state' 'ledger' 'host.json') 'sessions') -eq 'codex') { 'codex' }
+  elseif (Get-ClaudePluginFor $Folder) { 'claude' }
   elseif (Test-CodexWired $Folder) { 'codex' }
   elseif ($Script:App) { $Script:App }
   else { 'claude' }
@@ -193,7 +195,7 @@ function Show-CodexPluginStep {
 
 # The marketplace the copy came from, when it isn't the one Codex has the plugin from now.
 function Get-CopyElsewhere {
-  $from = Get-JsonField "$($Script:CodexCopy).json" 'marketplace'
+  $from = Get-JsonField (Join-Path $Script:CodexCopy '.codex-marketplace.json') 'marketplace'
   if ($from -and $from -ne $script:found.Codex.market) { $from }
 }
 
@@ -203,7 +205,9 @@ function Test-CodexCopyStep {
   $from = Get-CopyElsewhere
   if ($from) { $Script:Detail = "from the $from marketplace, and Codex has the plugin from $($script:found.Codex.market)"; return $false }
   $have = Get-JsonField (Join-Path $Script:CodexCopy '.claude-plugin' 'plugin.json') 'version'
-  if (-not $have -or (Test-Behind $have $want)) { $Script:Detail = "still $(if ($have) { $have } else { 'unreadable' }), and Codex has $want"; return $false }
+  # A new agent's first session reads Codex's newest skills, so its copy is that version; one already here moves to it
+  # with its own upgrade.
+  if (-not $have -or ($Script:NewAgent -and (Test-Behind $have $want))) { $Script:Detail = "still $(if ($have) { $have } else { 'unreadable' }), and Codex has $want"; return $false }
   if (-not (Test-Packages $Script:CodexCopy)) { $Script:Detail = "$have, but its packages aren't installed"; return $false }
   $Script:Detail = $have
   $true
@@ -219,7 +223,10 @@ function Test-CodexWiringStep([string]$Target, [string]$Root) {
   # Read as JSON, since a Windows path is escaped in the file.
   $hooks = [string](Get-Content (Join-Path $Target '.codex' 'hooks.json') -Raw)
   $cli = Join-Path $Root 'src' 'cli.ts'
-  if (-not ($hooks.Contains($cli) -or $hooks.Contains($cli.Replace('\', '\\')))) { $Script:Detail = 'connected to another copy of the plugin'; return $false }
+  $config = [string](Get-Content (Join-Path $Target '.codex' 'config.toml') -Raw -ErrorAction SilentlyContinue)
+  $server = Join-Path $Root 'src' 'server.ts'
+  $names = { param($Text, $File) $Text.Contains($File) -or $Text.Contains($File.Replace('\', '\\')) }
+  if (-not (& $names $hooks $cli) -or -not (& $names $config $server)) { $Script:Detail = 'only partly connected, or to another copy of the plugin'; return $false }
   $true
 }
 

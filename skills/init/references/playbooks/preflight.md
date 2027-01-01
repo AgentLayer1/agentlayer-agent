@@ -121,19 +121,13 @@ Act on the result **before** anything else:
   >
   > Install them, then re-run `/agentlayer:init` — it's idempotent and picks up where you left off.
 
-- **Under Codex with no `ping` tool** — this folder was never connected, which the setup guide does before the first session, and nothing below works until it is. Hand the operator one line for their own terminal, every path real: `<PLUGIN_ROOT>` is this plugin's folder, `<HOME_DIR>` this one. When `<PLUGIN_ROOT>` is in Codex's own `plugins/cache/`, which Codex deletes at each update, the line first makes the copy agents run from, `<COPY>`, which is `.local/state/agentlayer/plugin` in the operator's user folder:
+- **Under Codex with no `ping` tool** — this folder was never connected, which the setup guide does before the first session, and nothing below works until it is. Hand the operator this line for their own terminal, both paths real: `<PLUGIN_ROOT>` is this plugin's folder, `<HOME_DIR>` this one.
 
   ```bash
-  ( bun "<PLUGIN_ROOT>/skills/init/scripts/plugin-copy.ts" && bun "<COPY>/skills/init/scripts/home-baseline.ts" --home "<HOME_DIR>" --write && bun "<COPY>/skills/init/scripts/codex-setup.ts" --home "<HOME_DIR>" --write )
+  ( bun "<PLUGIN_ROOT>/skills/init/scripts/codex-connect.ts" --home "<HOME_DIR>" )
   ```
 
-  When it is a clone anywhere else:
-
-  ```bash
-  ( cd "<PLUGIN_ROOT>" && bun install && bun skills/init/scripts/home-baseline.ts --home "<HOME_DIR>" --write && bun skills/init/scripts/codex-setup.ts --home "<HOME_DIR>" --write )
-  ```
-
-  Say that it downloads about 300 MB the first time, writes this agent's settings into this folder, and is safe to run twice. Then they quit, start Codex here again, trust the folder and the agent's hooks when it asks, and run `$agentlayer:init`. **STOP.**
+  Say that it readies the plugin (about 300 MB the first time), writes this agent's settings into this folder, and is safe to run twice. Then they quit, start Codex here again, trust the folder and the agent's hooks when it asks, and run `$agentlayer:init`. **STOP.**
 
 - **`DEPS_MISSING`** (and `bun` not in `MISSING`) — the plugin's packages were never installed, which is the normal state after `/plugin install` from a marketplace. Say *"Installing the plugin's packages (~150 MB, most of it the browser the web tools use); this can take a few minutes."*, then call `run_upgrade` with `{ install: true, pluginRoot: "<PLUGIN_ROOT>" }`, the real path substituted. It runs `bun install` from the plugin's server, outside the sandbox, which can't write to the plugin folder. On `ok: true`, continue: the relaunch at the end of init loads the installed packages, and the browser tools work from then on. On `ok: false`, or when `run_upgrade` isn't available (the server didn't connect), show its `message` and `stderr` if any, substitute the real plugin root below, and **STOP**:
 

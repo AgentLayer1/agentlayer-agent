@@ -7,7 +7,7 @@ import { stringsOf, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
 import { pdfText } from '@/shared/pdf-text';
 import { unixProgram } from '@/shared/programs';
-import { isReadable, readable } from '@/shared/readable';
+import { isReadableUnasked, readable } from '@/shared/readable';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
@@ -155,7 +155,7 @@ const globTool: HandTool = {
       .toSorted((one, other) => other.at - one.at)
       .slice(0, MAX_FOUND)
       .map(({ path }) => path)
-      .filter(isReadable);
+      .filter(isReadableUnasked);
     const more = found.length > MAX_FOUND ? [`[${MAX_FOUND} of ${found.length} or more; narrow the pattern.]`] : [];
     return say([...newest, ...more].join('\n') || 'No files found.');
   }
@@ -179,7 +179,7 @@ const GREP_INPUT = z.object({
 const foundBy = (out: string, mode: (typeof GREP_MODES)[number]): string[] => {
   const readableFiles = new Map<string, boolean>();
   const isShown = (path: string): boolean => {
-    const known = readableFiles.get(path) ?? isReadable(path);
+    const known = readableFiles.get(path) ?? isReadableUnasked(path);
     readableFiles.set(path, known);
     return known;
   };
@@ -320,19 +320,22 @@ const skillTool: HandTool = {
   asks: () => ({ kind: 'other' }),
   run: async (input) => {
     const { skill, args = '' } = SKILL_INPUT.parse(input);
-    const name = skill.replace(/^\//, '').replace(new RegExp(`^${pluginName()}:`), '');
+    const asked = skill.replace(/^\//, '');
+    const name = asked.replace(new RegExp(`^${pluginName()}:`), '');
     const permissions = valueAt(effectiveSettings(FOLDERS.HOME, readUserSettings().settings), 'permissions');
     const held = ['deny', 'ask'].flatMap((list) => stringsOf(valueAt(permissions, list)));
     if (held.some((rule) => namesSkill(rule, name))) {
       throw new Error(onlyTheOperator(name));
     }
-    const folder = [join(FOLDERS.HOME, '.claude', 'skills', name), join(PLUGIN_SOURCE_ROOT, 'skills', name)].find(
-      (path) => /^[\w-]+$/.test(name) && existsSync(join(path, 'SKILL.md'))
-    );
-    if (!folder) {
+    // Named with the plugin in front, it is the plugin's own, whatever the home calls one of its skills.
+    const folder = [
+      ...(asked === name ? [join(FOLDERS.HOME, '.claude', 'skills', name)] : []),
+      join(PLUGIN_SOURCE_ROOT, 'skills', name)
+    ].find((path) => /^[\w-]+$/.test(name) && existsSync(join(path, 'SKILL.md')));
+    if (!folder || !isReadableUnasked(join(folder, 'SKILL.md'))) {
       throw new Error(`There is no skill named ${skill}.`);
     }
-    const text = readFileSync(readable(join(folder, 'SKILL.md')), 'utf-8').replaceAll(
+    const text = readFileSync(join(folder, 'SKILL.md'), 'utf-8').replaceAll(
       '${CLAUDE_PLUGIN_ROOT}',
       PLUGIN_SOURCE_ROOT
     );

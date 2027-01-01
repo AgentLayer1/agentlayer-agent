@@ -146,8 +146,11 @@ al_plugin_listing() {
 # AL_PLUGIN_ENABLED, AL_PLUGIN_SCOPE, AL_PLUGIN_DEV and AL_PLUGIN_RUNS_ON for a plugin (agentlayer unless named, from
 # that marketplace when one is named) in a home; a user-wide copy is the fallback, then Codex's for one that runs there.
 al_plugin_for_home() {
-  al_claude_plugin_for_home "$@" && return 0
-  [[ ${2:-$AL_PLUGIN} == "$AL_PLUGIN" ]] && al_codex_wired "$1" && al_codex_as_plugin
+  if [[ ${2:-$AL_PLUGIN} == "$AL_PLUGIN" && $(al_host_of "$1") == codex ]] && al_codex_wired "$1"; then
+    al_codex_as_plugin
+  else
+    al_claude_plugin_for_home "$@"
+  fi
 }
 
 al_claude_plugin_for_home() {

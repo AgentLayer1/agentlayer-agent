@@ -5,7 +5,7 @@
  */
 import { FOLDERS } from '@/config';
 import { readSettingsFile } from '@/home/settings-scope';
-import { isRecord, stringsOf } from '@/shared/json-block';
+import { isRecord, stringsOf, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { isInside, resolvedPath } from '@/shared/paths';
 import { writeFileAtomic, writeJsonAtomic } from '@/shared/utils';
@@ -31,6 +31,8 @@ export interface SavedAnswers {
   readonly written: readonly string[];
   /** The folder outside the home the agent may now write, when there is one. */
   readonly grants?: string;
+  /** Folders it could write until now, which the answer before this one may have granted. */
+  readonly removed?: readonly string[];
 }
 
 const isTimezone = (zone: string): boolean => {
@@ -49,9 +51,23 @@ const holdsMore = (folder: string, home: string, userHome: string): boolean =>
 
 /** The folder the agent gets for code; undefined when the code is in its home, which it writes already. */
 const grantOf = ({ codePath, writableFolder }: SetupAnswers, home: string): string | undefined =>
-  codePath === undefined || isInside(resolvedPath(codePath), resolvedPath(home))
-    ? undefined
-    : resolvedPath(writableFolder ?? codePath);
+  codePath === undefined || isInside(codePath, resolvedPath(home)) ? undefined : (writableFolder ?? codePath);
+
+/**
+ * Why a folder can't be granted as it was written, or null. The operator approves what they are shown, so a link, which
+ * leads elsewhere, is refused, and so are the folders where programs keep sign-ins and what starts by itself.
+ */
+const unshowable = (path: string, userHome: string): string | null => {
+  const real = resolvedPath(path);
+  if (real !== path) {
+    return `${path} leads to ${real}: name that folder itself`;
+  }
+  if (path.includes(',')) {
+    return `${path} has a comma in its name, which the list of repositories can't hold`;
+  }
+  const isPrivate = path.split(/[\\/]/).some((part) => part.startsWith('.')) || isInside(path, join(userHome, 'Library'));
+  return isPrivate ? `${path} is where programs keep their own settings, not code` : null;
+};
 
 const problemWith = (
   { agentName, homeTimezone, codePath, writableFolder }: SetupAnswers,
@@ -70,14 +86,20 @@ const problemWith = (
   if (!isAbsolute(codePath) || !isFolder(codePath)) {
     return `${codePath} isn't a folder on this computer`;
   }
-  const repo = resolvedPath(codePath);
+  const hidden = [codePath, ...(writableFolder ? [writableFolder] : [])]
+    .map((path) => unshowable(path, resolvedPath(userHome)))
+    .find((why) => why !== null);
+  if (hidden) {
+    return hidden;
+  }
+  const repo = codePath;
   if (holdsMore(repo, home, userHome)) {
     return `${codePath} holds more than code: name the repository itself`;
   }
   if (writableFolder === undefined) {
     return null;
   }
-  const folder = resolvedPath(writableFolder);
+  const folder = writableFolder;
   if (![repo, dirname(repo)].includes(folder)) {
     return `${writableFolder} is neither ${codePath} nor the folder it sits in`;
   }
@@ -91,7 +113,7 @@ const reposIn = (root: string, codePath: string): string[] => {
   const found = readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => join(root, entry.name))
-    .filter((path) => isFolder(join(path, '.git')))
+    .filter((path) => isFolder(join(path, '.git')) && !path.includes(','))
     .toSorted();
   return found.length ? found : [codePath];
 };
@@ -132,6 +154,12 @@ export const saveSetupAnswers = (
   const env = isRecord(local.env) ? local.env : {};
   const before = typeof env.AGENT_CODE_PATH === 'string' ? env.AGENT_CODE_PATH : '';
   const earlier = before ? [before, resolvedPath(before)].flatMap((path) => [path, dirname(path)]) : [];
+  const listed = [
+    ...stringsOf(valueAt(local, 'permissions', 'additionalDirectories')),
+    ...stringsOf(valueAt(sandbox, 'filesystem', 'allowWrite'))
+  ];
+  const removed =
+    codePath === undefined ? [] : [...new Set(listed)].filter((path) => earlier.includes(path) && path !== root);
 
   writeJsonAtomic(sharedPath, { $schema: SCHEMA, ...shared });
   writeJsonAtomic(localPath, {
@@ -143,7 +171,7 @@ export const saveSetupAnswers = (
         ? {}
         : {
             AGENT_CODE_PATH: codePath,
-            AGENT_GIT_REPOS: (root && root !== resolvedPath(codePath) ? reposIn(root, codePath) : [codePath]).join(',')
+            AGENT_GIT_REPOS: (root && root !== codePath ? reposIn(root, codePath) : [codePath]).join(',')
           })
     },
     ...(codePath === undefined || (root === undefined && earlier.length === 0)
@@ -168,6 +196,7 @@ export const saveSetupAnswers = (
 
   return {
     written: [sharedPath, localPath, ...missing.map(({ path }) => path)].map((path) => relative(home, path)),
-    ...(root === undefined ? {} : { grants: root })
+    ...(root === undefined ? {} : { grants: root }),
+    ...(removed.length > 0 ? { removed } : {})
   };
 };

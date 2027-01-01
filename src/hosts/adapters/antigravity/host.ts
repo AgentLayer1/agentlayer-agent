@@ -1,5 +1,5 @@
 import { staticContextFiles } from '@/config';
-import { CLAUDE_CODE_ONLY, type HookPayload, type HostAdapter, resultReply, RULES_INJECTED, type ToolCall } from '@/hosts/contract';
+import { RUN_ELSEWHERE, type HookPayload, type HostAdapter, resultReply, RULES_INJECTED, type ToolCall } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
 import { nativeForm, resolvedPath, samePath } from '@/shared/paths';
@@ -262,7 +262,7 @@ export const antigravityHost = {
     },
     statusline: { level: 'yes' },
     team: { level: 'yes' },
-    ...CLAUDE_CODE_ONLY
+    ...RUN_ELSEWHERE
   },
   setup: `Add { "path": "${PLUGIN_SOURCE_ROOT}" } to the entries in ~/.gemini/config/plugins.json, start Antigravity in this home, run the upgrade skill, and paste the settings from the note it writes (.state/updates/antigravity-user-config.md)`,
   readPayload,

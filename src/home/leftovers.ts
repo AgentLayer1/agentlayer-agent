@@ -50,7 +50,12 @@ export const RETIRED: readonly { path: string; isOurs: (path: string) => boolean
   { path: join(RUNTIME_DIR, 'notices.json'), isOurs: isOldMarker },
   { path: join(RUNTIME_DIR, 'work.json'), isOurs: isFile },
   { path: join(RUNTIME_DIR, 'cache', 'activity.json'), isOurs: isFile },
-  { path: join(RUNTIME_DIR, 'live', 'cmux'), isOurs: (path) => holdsOnly(path, 'console.json') }
+  { path: join(RUNTIME_DIR, 'live', 'cmux'), isOurs: (path) => holdsOnly(path, 'console.json') },
+  // Settings to paste into the operator's own Codex config, which an agent never needed.
+  {
+    path: join(RUNTIME_DIR, 'updates', 'codex-user-config.md'),
+    isOurs: (path) => isFile(path) && readFileSync(path, 'utf-8').startsWith('# Codex user settings for ')
+  }
 ];
 
 // Only the kinds that copy the home's own files. `agent-command-…` and `cmux-…` hold the operator's, from outside it,

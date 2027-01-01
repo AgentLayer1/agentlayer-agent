@@ -183,6 +183,7 @@ Carry into Step 6:
   and set it in the home's config;
 - every step of `copyRefresh` that failed or was skipped, as a `manual:` note: a failed add leaves Codex with no
   copy of the plugin;
+- `failedCopy`, its `message` word for word, as a `manual:` note: agents still run the copy from before;
 - a restart of open Codex sessions, whenever `mcp.changed` is `true`;
 - the re-trust line, whenever `hooks.changed` is `true` (below).
 
@@ -198,15 +199,6 @@ bun "$PLUGIN_ROOT/skills/init/scripts/codex-setup.ts" --home "$HOME_DIR" --write
 A folder the agent writes that is neither the home nor the code path belongs in `settings.local.json`'s
 `permissions.additionalDirectories`, or Codex can't write there.
 
-Then generate the user-level note, and carry its path and every block it holds into Step 6 as a `manual:` note. The
-home needs none of it but the telemetry export switches (`otel`) and the agent's status line, which Codex ignores in a
-project config; the rest is for Codex sessions outside one:
-
-```bash
-DATA_DIR="$HOME_DIR/.state"
-bun "$PLUGIN_ROOT/skills/init/scripts/codex-user-config.ts" --home "$HOME_DIR" --out "$DATA_DIR/updates/codex-user-config.md"
-```
-
 `hooks.changed: true` means the hook commands are new or moved and Codex does not trust them
 yet: carry the re-trust line into the Step 6 report, and for a first wiring add the two
 install lines the operator still owes if the plugin is not installed in Codex yet (Step 0b's check reports it as `not-installed`)
@@ -221,6 +213,7 @@ checkout) and the CLI settings (new denies, a new code folder). When `agy --vers
 regenerate the paste-ready note:
 
 ```bash
+DATA_DIR="$HOME_DIR/.state"
 bun "$PLUGIN_ROOT/skills/init/scripts/antigravity-user-config.ts" --home "$HOME_DIR" --out "$DATA_DIR/updates/antigravity-user-config.md"
 ```
 

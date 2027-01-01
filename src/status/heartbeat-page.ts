@@ -136,7 +136,7 @@ export const heartbeatPage = (
       : row('runner', health === 'checks' ? 'None needed for checks' : 'No runner tab holds the heartbeat');
     const hints: Readonly<Record<Health, string>> = {
       live: '',
-      checks: 'Work that needs a model is off. To turn it on, switch the heartbeat to Claude or Codex in the Mac app.',
+      checks: `Work that needs a model is off. To turn it on, switch the heartbeat to Claude or Codex in the Mac app, or ${esc(config.start)}.`,
       'no-runner': `Work that needs a model waits until a runner comes back: ${esc(config.start)}.`,
       stopped: `To start it, ${esc(config.start)}, or add the cron line.`,
       off: `To start it, ${esc(config.start)}, or add the cron line.`

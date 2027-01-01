@@ -23,6 +23,7 @@ import { runGroup } from '@/shared/process-group';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { writeFileAtomic } from '@/shared/utils';
 import { codexWiringRoot, refreshCopy } from '@/upgrade/install';
+import type { CopyResult } from '@/upgrade/plugin-copy';
 import { checkRegistration } from '@/upgrade/registration';
 import { existsSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
@@ -74,6 +75,7 @@ interface SetupResult {
   message: string;
   /** The commands that bring Codex's copy of the plugin current, in order, each with how it went. */
   copyRefresh?: RefreshStep[];
+  failedCopy?: CopyResult;
 }
 
 /** A copy carries the plugin's dependencies, so a step gets minutes; three and the wiring fit Codex's 600-second call. */
@@ -84,7 +86,7 @@ const REFRESH_STEP_TIMEOUT_MS = 150_000;
  * the registration check names: removed and added again. A step that fails stops the rest, and the result names it.
  */
 const refreshCodexCopy = async (): Promise<RefreshStep[]> => {
-  const steps = checkRegistration({ home: FOLDERS.HOME, pluginRoot: FOLDERS.ROOT, isCodexNext: true })
+  const steps = checkRegistration({ home: FOLDERS.HOME, pluginRoot: codexWiringRoot(), isCodexNext: true })
     .findings.filter((finding) => finding.host === 'codex' && finding.kind === 'stale-copy')
     .flatMap(({ steps: each = [], codexDir }) => each.map((step) => ({ step, codexDir })));
   return steps.reduce<Promise<RefreshStep[]>>(async (done, { step, codexDir }) => {
@@ -170,6 +172,8 @@ const runCodexSetup = async (): Promise<SetupResult> => {
 
 interface CopiesRefreshed {
   readonly copyRefresh?: RefreshStep[];
+  /** The one copy agents run from, when it couldn't be brought current. */
+  readonly failedCopy?: CopyResult;
   readonly message: string;
 }
 
@@ -179,7 +183,8 @@ const refreshCopies = async (): Promise<CopiesRefreshed> => {
     const fixed = await refreshCopy();
     return {
       message: `${refreshMessage(copyRefresh)}${fixed && (fixed.changed || !fixed.ok) ? ` The plugin copy every agent runs: ${fixed.message}` : ''}`,
-      ...(copyRefresh.length > 0 ? { copyRefresh } : {})
+      ...(copyRefresh.length > 0 ? { copyRefresh } : {}),
+      ...(fixed && !fixed.ok ? { failedCopy: fixed } : {})
     };
   } catch (err) {
     return {
@@ -190,7 +195,11 @@ const refreshCopies = async (): Promise<CopiesRefreshed> => {
 
 /** The wiring, after the copies of the plugin it may name are brought current when asked, which can take minutes. */
 const setupAndRefresh = async (refreshPluginCopy: boolean): Promise<SetupResult> => {
-  const { message, ...refreshed } = refreshPluginCopy ? await refreshCopies() : { message: '' };
+  const { message, ...refreshed }: CopiesRefreshed = refreshPluginCopy ? await refreshCopies() : { message: '' };
+  // With no copy to fall back on, the wiring would name a folder the next update deletes.
+  if (refreshed.failedCopy?.version === '') {
+    return { ok: false, exitCode: -1, ...refreshed, message: `Nothing was written.${message}` };
+  }
   const setup = await runCodexSetup();
   return { ...setup, ...refreshed, message: `${setup.message}${message}` };
 };
@@ -279,7 +288,7 @@ export const tools: ToolDef[] = [
         defineTool({
           name: SETUP_ANSWERS,
           description:
-            "Saves the first setup's answers in this home's settings, in one call: the timezone, the code folder and its grant, plus .claude/CLAUDE.md and the language rules where there are none. Keeps everything else those files hold. Only init calls it, once the operator has answered; the host shows them these values and asks. Returns { written, grants }, the folder outside the home the agent may now write.",
+            "Saves the first setup's answers in this home's settings, in one call: the timezone, the code folder and its grant, plus .claude/CLAUDE.md and the language rules where there are none. Keeps everything else those files hold. Only init calls it, once the operator has answered; the host shows them these values and asks. With no code folder given, the one saved before stays as it was. Returns { written, grants, removed }: the folder outside the home the agent may now write, and any it could write until now.",
           inputSchema: {
             agent_name: z.string().min(1).describe("The agent's name, from Step 1b"),
             home_timezone: z.string().min(1).describe('An IANA zone, e.g. Asia/Kuala_Lumpur'),

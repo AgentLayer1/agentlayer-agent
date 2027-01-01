@@ -252,4 +252,21 @@ describe('the runner', () => {
     expect(seen.at(-1)).toMatchObject({ off: true, agents: [], ended: [{ agentId: 'tidy-1', reason: 'off' }] });
     expect(existsSync(FILES.RUNNER)).toBe(false);
   });
+
+  test('a tick that hangs holds up turning it off for seconds, not minutes', async () => {
+    const isOff: boolean[] = [];
+    const hangs: RunnerDeps['tick'] = ({ off }, stop) => {
+      isOff.push(off === true);
+      const { promise, resolve } = Promise.withResolvers<null>();
+      stop.addEventListener('abort', () => resolve(null));
+      return promise;
+    };
+    const live = opened(open([], { tick: hangs }).runner);
+    void live.pulse();
+    const began = performance.now();
+    await live.leave(true);
+    expect(performance.now() - began, 'inside what the Mac app waits').toBeLessThan(9_500);
+    expect(isOff).toEqual([false, true]);
+    expect(existsSync(FILES.RUNNER)).toBe(false);
+  }, 12_000);
 });

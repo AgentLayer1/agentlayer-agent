@@ -54,8 +54,8 @@ const tableOf = (config: Record<string, unknown>, key: string): Record<string, u
   return isRecord(table) ? table : {};
 };
 
-// A local marketplace names each plugin's folder in its manifest, relative to the marketplace.
-const localPluginPath = (marketplace: string, name: string): string | null => {
+/** A plugin's folder in a local marketplace, which names it in its manifest, relative to itself. */
+export const localPluginPath = (marketplace: string, name: string): string | null => {
   try {
     const manifest: unknown = JSON.parse(
       readFileSync(resolve(marketplace, '.agents', 'plugins', 'marketplace.json'), 'utf-8')

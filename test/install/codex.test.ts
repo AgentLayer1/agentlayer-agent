@@ -231,6 +231,34 @@ describe('with both apps here', () => {
 });
 
 describe('agents already here', () => {
+  test.concurrent('one whose sessions open in Codex is Codex’s, though Claude Code has the plugin for every folder', async () => {
+    const made = machine();
+    everything(made);
+    withCodex(made);
+    const ada = agentHome(made, 'Ada');
+    plugins(made, [{ home: '*', root: pluginFolder(made, 'cache', { packages: true }), scope: 'user' }]);
+    codexPlugins(made, [MARKET]);
+    wired(ada, codexCopy(made, '1.9.0'));
+    expect((await guide(made, ['--check'])).out, 'nothing saved').toMatch(/Ada +│ .*│ claude/);
+    mkdirSync(join(ada, '.state', 'ledger'));
+    writeFileSync(join(ada, '.state', 'ledger', 'host.json'), '{ "sessions": "codex" }');
+    const run = await guide(made, ['--check']);
+    expect(run.out).toMatch(/Ada +│ [^│]+│ 1\.9\.0 +│ login +│ codex/);
+    expect(run.out, 'its own upgrade brings the newer version').toContain('Codex has 2.0.0 and Ada runs 1.9.0');
+    expect(run.code).toBe(0);
+  });
+
+  test.concurrent('one with its hooks and no tools isn’t connected', async () => {
+    const made = codexMac();
+    const ada = agentHome(made, 'Ada');
+    codexPlugins(made, [MARKET]);
+    wired(ada, codexCopy(made, '2.0.0'));
+    writeFileSync(join(ada, '.codex', 'config.toml'), '');
+    const run = await guide(made, ['--check']);
+    expect(run.out).toContain('only partly connected');
+    expect(run.code).toBe(1);
+  });
+
   test.concurrent(
     'one that runs in Codex is checked there, and starts on its own account when it has one',
     async () => {
@@ -271,7 +299,7 @@ describe('agents already here', () => {
     codexPlugins(made, [MARKET]);
     codexCopy(made, '2.0.0');
     const run = await guide(made, ['--list']);
-    expect(run.out).toContain('connected to another copy of the plugin');
+    expect(run.out).toContain('only partly connected, or to another copy of the plugin');
     expect(run.out).toContain('codex-setup.ts --home ~/Documents/Agents/Ada --write');
   });
 });

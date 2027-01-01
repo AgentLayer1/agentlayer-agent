@@ -218,7 +218,7 @@ export const codexPlugins = (machine: Machine, copies: CodexCopy[]): void => {
 export const codexCopy = (machine: Machine, version: string, packages = true, market = 'agentlayer'): string => {
   const root = pluginFolder(machine, join('home', '.local', 'state', 'agentlayer', 'plugin'), { clone: true, packages });
   writeFileSync(join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'agentlayer', version }, null, 2));
-  writeFileSync(`${root}.json`, JSON.stringify({ marketplace: market }, null, 2));
+  writeFileSync(join(root, '.codex-marketplace.json'), JSON.stringify({ marketplace: market }, null, 2));
   return root;
 };
 
@@ -228,6 +228,10 @@ export const wired = (folder: string, root: string): void => {
   writeFileSync(join(folder, '.gitignore'), '.state/*\n');
   writeFileSync(join(folder, '.claude', 'settings.json'), '{}');
   writeFileSync(join(folder, '.codex', 'hooks.json'), JSON.stringify({ command: `bun "${root}/src/cli.ts" guard` }));
+  writeFileSync(
+    join(folder, '.codex', 'config.toml'),
+    `[mcp_servers.agentlayer]\ncommand = "bun"\nargs = ["${root}/src/server.ts"]\n`
+  );
 };
 
 export const machine = (): Machine => {

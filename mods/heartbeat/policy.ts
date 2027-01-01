@@ -60,9 +60,9 @@ const WRITING_OPTION = /^--(output|no-index|ext-diff|textconv)\b/;
 const wordsOf = (command: string): string[] =>
   (command.match(/(?:[^\s'"]+|'[^']*'|"[^"]*")+/g) ?? []).map((word) => word.replace(/'([^']*)'|"([^"]*)"/g, '$1$2'));
 // A run never writes git's own files: a hook, a config or a gitdir pointer would run or redirect what git does next.
-const DOT_GIT = /(^|\/)\.git(\/|$)/;
+const DOT_GIT = /(^|\/)\.git(\/|$)/i;
 // The plugin's records of a home (what runs, what was approved, which host opens), which its own tools write.
-const DOT_STATE = /(^|\/)\.state(\/|$)/;
+const DOT_STATE = /(^|\/)\.state(\/|$)/i;
 // Tools that steer the run rather than act; anything else of the host's must say it only reads.
 const FLOW_TOOLS: readonly string[] = ['Agent', 'Skill', 'TodoWrite'];
 // How many folders deep a path is followed up before it counts as unplaceable.
@@ -86,25 +86,31 @@ const chains = (command: string): boolean =>
     return char === "'" ? 'single' : char === '"' ? 'double' : CONTROL.test(char) ? 'chain' : 'none';
   }, 'none') !== 'none';
 
+/** A Windows path with the slashes every check here reads; any other as it is. */
+const slashed = (path: string): string => (/^[A-Za-z]:[\\/]/.test(path) ? path.replaceAll('\\', '/') : path);
+
 /**
  * Where a path really lands, through any symbolic link on the way, or undefined when it can't be placed: the path
  * itself when it exists, else the deepest folder above it that does, resolved, plus the names below it. A link that
  * leads nowhere, or a `..` below what exists, can't be placed.
  */
-const placed = async (look: Surroundings['look'], path: string, depth = 0): Promise<string | undefined> => {
-  if (!path.startsWith('/') || depth > MAX_DEPTH) {
+const placed = async (look: Surroundings['look'], spelled: string, depth = 0): Promise<string | undefined> => {
+  const path = slashed(spelled);
+  if (!/^(?:[A-Za-z]:)?\//.test(path) || depth > MAX_DEPTH) {
     return undefined;
   }
   const own = await look(path);
   if (own !== undefined) {
-    return own.realPath;
+    return own.realPath === undefined ? undefined : slashed(own.realPath);
   }
   const cut = path.lastIndexOf('/');
   const name = path.slice(cut + 1);
   if (name === '' || name === '.' || name === '..') {
     return undefined;
   }
-  const folder = await placed(look, path.slice(0, cut) || '/', depth + 1);
+  const above = path.slice(0, cut);
+  // A drive alone (`C:`) is the folder a program last used there, never its top.
+  const folder = await placed(look, above === '' || above.endsWith(':') ? `${above}/` : above, depth + 1);
   return folder === undefined ? undefined : `${folder.replace(/\/$/, '')}/${name}`;
 };
 
@@ -113,7 +119,7 @@ const mayWrite = async (look: Surroundings['look'], path: string, roots: readonl
   const [target, ...real] = await Promise.all([placed(look, path), ...roots.map((root) => placed(look, root))]);
   return (
     target !== undefined &&
-    ![path, target].some((spelled) => never.some((pattern) => pattern.test(spelled))) &&
+    ![slashed(path), target].some((spelled) => never.some((pattern) => pattern.test(spelled))) &&
     real.some((root) => root !== undefined && (target === root || isInside(target, root)))
   );
 };

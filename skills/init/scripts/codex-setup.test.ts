@@ -127,14 +127,13 @@ describe('codex-setup hooks', () => {
     expect(json.hooks.SessionEnd[0].hooks[0].command).toContain(`"${CLI}"`);
   });
 
-  test('names the fixed copy instead once Codex fetches the plugin from where the copy came', () => {
+  test('names the fixed copy instead once there is one', () => {
     const user = scratch();
     const copy = join(user, '.local', 'state', PLUGIN_NAME, 'plugin');
     const codex = join(user, '.codex');
     mkdirSync(join(copy, '.claude-plugin'), { recursive: true });
     mkdirSync(codex);
     cpSync(resolve(import.meta.dir, '..', '..', '..', '.claude-plugin', 'plugin.json'), join(copy, '.claude-plugin', 'plugin.json'));
-    writeFileSync(`${copy}.json`, '{"marketplace":"acme"}');
     const cliOf = (type: string): string => {
       writeFileSync(
         join(codex, 'config.toml'),

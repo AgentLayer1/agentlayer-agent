@@ -245,6 +245,7 @@ function Invoke-Guide {
   }
 
   if ($newHome) {
+    $Script:NewAgent = $true
     Write-Host ''
     Write-Host "  $($Script:Bold)New agent: $(Split-Path $newHome -Leaf)$($Script:Reset)"
     Write-Host ''

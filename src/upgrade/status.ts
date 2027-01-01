@@ -32,9 +32,11 @@ export const getUpgradeStatus = (): UpgradeStatus => {
   if (baseline === null) {
     return { state: isInitialized() ? 'onboard' : 'current', baseline: null, target, releasesBehind: 0 };
   }
-  if (compareSemver(baseline, target) >= 0) {
+  if (!fetched && compareSemver(baseline, target) >= 0) {
     return { state: 'current', baseline, target, releasesBehind: 0 };
   }
   const releases = fetched ? parseChangelogText(readTextIfExists(join(fetched.dir, 'CHANGELOG.md'))) : parseChangelog();
-  return { state: 'pending', baseline, target, releasesBehind: releasesBetween(releases, baseline, target) };
+  // Where the home moved on without this computer's copy, what waits is counted from the copy.
+  const from = compareSemver(baseline, PLUGIN_VERSION) > 0 && fetched ? PLUGIN_VERSION : baseline;
+  return { state: 'pending', baseline, target, releasesBehind: releasesBetween(releases, from, target) };
 };

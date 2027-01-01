@@ -125,6 +125,7 @@ Task commands:
   task close <id>
   task thread <id> --message=... [--type=quote|info|warning]
   task scan                         Resolve dependencies, surface overdue/stale/auto-* changes
+  task archive                      Move every done or cancelled task into its project's tasks/archive/
 
 Capture commands:
   capture "the thought"             Write inline text to raw/inbox/<ts>-<slug>.md (next compile distils it)
@@ -448,6 +449,11 @@ async function run(): Promise<void> {
 
   if (group === 'task') {
     switch (command) {
+      case 'archive': {
+        const { archiveClosed } = await import('@/tasks/archive');
+        console.log(JSON.stringify(archiveClosed(), null, 2));
+        return;
+      }
       case 'query': {
         const { queryTasks } = await import('@/tasks/scan');
         const filters: Record<string, string> = {};

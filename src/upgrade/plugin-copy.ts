@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { installDeps, type InstallResult } from './deps';
+import { installDeps, packagesReady, type InstallResult } from './deps';
 import { compareSemver } from './version';
 
 const MANIFEST = join('.claude-plugin', 'plugin.json');
@@ -27,7 +27,8 @@ const ABANDONED_MS = 60 * 60_000;
 /** Where it sits: beside the agents' own Codex accounts, outside every home, where an agent's shell can't write. */
 export const pluginCopyOf = (userHome: string = homedir()): string => join(codexAccountsRoot(userHome), 'plugin');
 
-const recordOf = (userHome: string): string => `${pluginCopyOf(userHome)}.json`;
+/** Inside the copy, so the code and where it came from are always replaced together. */
+const originOf = (copy: string): string => join(copy, '.codex-marketplace.json');
 
 const readJson = (path: string): unknown => {
   try {
@@ -42,8 +43,9 @@ const textIn = (path: string, key: string): string => {
   return typeof value === 'string' ? value : '';
 };
 
-/** The marketplace the copy is refreshed from, as its first copy recorded it; '' when there is no copy. */
-export const copiedFrom = (userHome: string = homedir()): string => textIn(recordOf(userHome), 'marketplace');
+/** The marketplace the copy came from; '' when there is no copy. */
+export const copiedFrom = (userHome: string = homedir()): string =>
+  textIn(originOf(pluginCopyOf(userHome)), 'marketplace');
 
 const cacheIn = (codexDir: string): string => join(codexDir, 'plugins', 'cache');
 
@@ -100,24 +102,34 @@ const localSource = (config: unknown, marketplace: string): string | undefined =
   return valueAt(source, 'source_type') === 'local' && typeof path === 'string' ? path : undefined;
 };
 
-/** The marketplace the operator's Codex fetches this plugin from; undefined when it has none, or runs a clone. */
-const fetchedFrom = (codexDir: string): string | undefined => {
+/** What the operator's Codex has this plugin from, as far as its config says. */
+type PluginSource =
+  | { readonly kind: 'marketplace'; readonly name: string }
+  | { readonly kind: 'clone' }
+  /** It has none turned on, or its config can't be read. */
+  | { readonly kind: 'unknown' };
+
+const sourceIn = (codexDir: string): PluginSource => {
   const config = codexConfig(codexDir);
   const plugins = valueAt(config, 'plugins');
   const self = `${pluginName()}@`;
-  const marketplaces = Object.entries(isRecord(plugins) ? plugins : {})
+  const names = Object.entries(isRecord(plugins) ? plugins : {})
     .filter(([id, entry]) => id.startsWith(self) && valueAt(entry, 'enabled') !== false)
     .map(([id]) => id.slice(self.length));
-  return marketplaces.some((name) => localSource(config, name)) ? undefined : marketplaces[0];
+  if (names.some((name) => localSource(config, name))) {
+    return { kind: 'clone' };
+  }
+  const [name] = names;
+  return name ? { kind: 'marketplace', name } : { kind: 'unknown' };
 };
 
 /**
- * The folder a home's Codex wiring names when it is written from `own`: the fixed copy, once there is one and Codex
- * fetches the plugin from where it came, since `own` may be a folder Claude Code or Codex replaces; else `own`.
+ * The folder a home's Codex wiring names when it is written from `own`: the fixed copy, once there is one, since `own` may
+ * be a folder Claude Code or Codex replaces; `own` where Codex runs a clone.
  */
 export const wiringRoot = (own: string, codexDir: string, userHome: string = homedir()): string => {
-  const [copy, from] = [pluginCopyOf(userHome), copiedFrom(userHome)];
-  return from && from === fetchedFrom(codexDir) && versionOf(copy) ? copy : own;
+  const copy = pluginCopyOf(userHome);
+  return versionOf(copy) && sourceIn(codexDir).kind !== 'clone' ? copy : own;
 };
 
 export interface CopyRequest {
@@ -165,9 +177,13 @@ const reasonIn = (stderr: string): string =>
     .map((line) => line.trim())
     .find((line) => /error|denied|not found|failed/i.test(line)) ?? '';
 
-const quietly = (task: () => void): void => {
+const failureOf = ({ message, stderr }: Pick<InstallResult, 'message' | 'stderr'>): string =>
+  [message, reasonIn(stderr)].filter(Boolean).join(' ');
+
+/** Removes what a refresh left beside the copy; what can't be removed now, the next one clears. */
+const tidy = (path: string): void => {
   try {
-    task();
+    rmSync(path, { recursive: true, force: true });
   } catch {
     return;
   }
@@ -187,32 +203,30 @@ const clearAbandoned = (root: string): void =>
 export const refreshPluginCopy = async (request: CopyRequest): Promise<CopyResult> => {
   const { source, userHome = homedir(), codexDir, install = installDeps } = request;
   const dir = pluginCopyOf(userHome);
-  const problem = problemWith(request, userHome);
-  const current = versionOf(dir);
-  if (problem) {
-    return { ok: false, changed: false, dir, version: current, message: problem };
-  }
-  const version = versionOf(source);
+  const [version, before] = [versionOf(source), versionOf(dir)];
   const marketplace = codexMarketplaceOf(source, cacheIn(codexDir));
-  const isFromElsewhere = (): boolean => ![marketplace, ''].includes(copiedFrom(userHome));
-  const isThere = (): boolean =>
-    existsSync(join(dir, 'node_modules')) && !isFromElsewhere() && compareSemver(versionOf(dir), version) >= 0;
-  const record = (): void => writeJsonAtomic(recordOf(userHome), { marketplace });
-  const already = (): CopyResult => ({
-    ok: true,
+  const unchanged = (ok: boolean, message: string): CopyResult => ({
+    ok,
     changed: false,
     dir,
     version: versionOf(dir),
-    message: `The copy is already ${versionOf(dir)}.`
+    message
   });
+  const isThere = (): boolean =>
+    copiedFrom(userHome) === marketplace && compareSemver(versionOf(dir), version) >= 0;
+
+  const problem = problemWith(request, userHome);
+  if (problem) {
+    return unchanged(false, problem);
+  }
+  if (isThere()) {
+    const repair = packagesReady(dir) ? undefined : await install(dir);
+    return !repair || packagesReady(dir)
+      ? unchanged(true, `The copy is already ${before}${repair ? ', and has its packages again' : ''}.`)
+      : unchanged(false, `The copy is ${before}, but its packages didn't install. ${failureOf(repair)}`);
+  }
   const root = codexAccountsRoot(userHome);
   mkdirSync(root, { recursive: true });
-  if (isThere()) {
-    if (!copiedFrom(userHome)) {
-      record();
-    }
-    return already();
-  }
   clearAbandoned(root);
   const id = randomUUID().slice(0, 8);
   const [made, old] = [join(root, `plugin.new-${id}`), join(root, `plugin.old-${id}`)];
@@ -221,14 +235,18 @@ export const refreshPluginCopy = async (request: CopyRequest): Promise<CopyResul
       recursive: true,
       filter: (path) => !NOT_COPIED.includes(relative(source, path).split(sep)[0] ?? '')
     });
+    writeJsonAtomic(originOf(made), { marketplace });
     const installed = await install(made);
     if (!installed.ok) {
-      throw new Error(
-        `its packages didn't install. ${[installed.message, reasonIn(installed.stderr)].filter(Boolean).join(' ')}`
-      );
+      throw new Error(`its packages didn't install. ${failureOf(installed)}`);
     }
-    const isOvertaken = withLease(recordOf(userHome), (held) => {
+    const isOvertaken = withLease(dir, (held) => {
       held();
+      // The install took minutes: another may have brought a newer version since, or the operator another marketplace.
+      const overruled = problemWith(request, userHome);
+      if (overruled) {
+        throw new Error(overruled);
+      }
       if (isThere()) {
         return true;
       }
@@ -244,27 +262,21 @@ export const refreshPluginCopy = async (request: CopyRequest): Promise<CopyResul
         }
         throw error;
       }
-      // The new copy is in place: what fails from here is put right by the next run.
-      quietly(record);
       return false;
     });
-    quietly(() => rmSync(isOvertaken ? made : old, { recursive: true, force: true }));
-    if (isOvertaken) {
-      return already();
-    }
-    return {
-      ok: true,
-      changed: true,
-      dir,
-      version,
-      message: `The copy is now ${version}${current ? `, from ${current}` : ''}.`
-    };
+    tidy(isOvertaken ? made : old);
+    return isOvertaken
+      ? unchanged(true, `The copy is already ${versionOf(dir)}.`)
+      : { ok: true, changed: true, dir, version, message: `The copy is now ${version}${before ? `, from ${before}` : ''}.` };
   } catch (error) {
-    rmSync(made, { recursive: true, force: true });
+    tidy(made);
     const why = error instanceof Error ? error.message : String(error);
     // Windows moves no folder a program still has open.
     const isOpen = process.platform === 'win32' && /\b(EPERM|EBUSY|EACCES)\b/.test(why);
-    return { ok: false, changed: false, dir, version: current, message: `The copy was left as it was: ${why}${isOpen ? ' Something still runs from it: close your agents and their heartbeats, then run this from a terminal.' : ''}` };
+    return unchanged(
+      false,
+      `The copy was left as it was: ${why}${isOpen ? ' Something still runs from it: close your agents and their heartbeats, then run this from a terminal.' : ''}`
+    );
   }
 };
 
@@ -276,8 +288,8 @@ export const copyFetched = async (
   own: string,
   { codexDir, userHome = homedir(), ...rest }: Omit<CopyRequest, 'source'>
 ): Promise<CopyResult | null> => {
-  const marketplace = fetchedFrom(codexDir);
-  const newest = marketplace ? newestCached(cacheIn(codexDir), marketplace) : undefined;
+  const from = sourceIn(codexDir);
+  const newest = from.kind === 'marketplace' ? newestCached(cacheIn(codexDir), from.name) : undefined;
   return newest && existingTarget(own) !== existingTarget(pluginCopyOf(userHome))
     ? refreshPluginCopy({ source: newest.dir, codexDir, userHome, ...rest })
     : null;

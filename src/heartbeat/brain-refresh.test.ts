@@ -68,6 +68,13 @@ describe('the brain refresh', () => {
     expect(readCadence().sync).toBeUndefined();
   });
 
+  test('a history step that fails is named, and the lock is free all the same', async () => {
+    await startBrainRefresh();
+    rmSync(join(home, '.state', 'version.json'));
+    expect(valueAt(await finishBrainRefresh(rebuild), 'history', 'failed')).toContain('commit-brain.ts');
+    expect(existsSync(FILES.SYNC_LOCK)).toBe(false);
+  });
+
   test("never runs the repository's own hooks", async () => {
     const ran = join(home, 'hook-ran');
     ['pre-commit', 'post-commit'].forEach((hook) =>

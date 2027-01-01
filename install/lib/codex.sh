@@ -15,9 +15,12 @@ al_host_label() {
 
 al_codex_wired() { [[ -f $1/.codex/hooks.json ]]; }
 
-# What runs an agent that's here already: Claude Code when it loads the plugin there, else Codex once it's wired for it.
+# What runs an agent that's here already: the app saved for its sessions, else Claude Code when it loads the plugin
+# there, else Codex once it's wired for it.
 al_host_of() {
-  if al_claude_plugin_for_home "$1"; then
+  if al_codex_wired "$1" && grep -q '"sessions"[[:space:]]*:[[:space:]]*"codex"' "$1/.state/ledger/host.json" 2>/dev/null; then
+    printf 'codex'
+  elif al_claude_plugin_for_home "$1"; then
     printf 'claude'
   elif al_codex_wired "$1"; then
     printf 'codex'
@@ -238,7 +241,7 @@ al_codex_market_named() {
 # The marketplace the copy came from, when it isn't the one Codex has the plugin from now.
 al_codex_copy_elsewhere() {
   local from
-  from=$(sed -n 's/.*"marketplace"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$AL_CODEX_COPY.json" 2>/dev/null | head -n 1)
+  from=$(sed -n 's/.*"marketplace"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$AL_CODEX_COPY/.codex-marketplace.json" 2>/dev/null | head -n 1)
   [[ -n $from && $from != "$AL_CODEX_MARKET" ]] && printf '%s' "$from"
 }
 
@@ -253,7 +256,9 @@ check_codex_copy() {
     return 1
   fi
   version=$(al_plugin_version "$AL_CODEX_COPY")
-  if ! al_version_ge "${version:-0}" "$AL_CODEX_VERSION"; then
+  # A new agent's first session reads Codex's newest skills, so its copy is that version; one already here moves to it
+  # with its own upgrade.
+  if [[ -z $version ]] || { al_adding_agent && ! al_version_ge "$version" "$AL_CODEX_VERSION"; }; then
     AL_DETAIL="still ${version:-unreadable}, and Codex has $AL_CODEX_VERSION"
     return 1
   fi
@@ -274,8 +279,9 @@ check_codex_wiring() {
     AL_DETAIL="not connected yet"
     return 1
   fi
-  if ! grep -qF -- "$AL_ROOT/src/cli.ts" "$AL_TARGET/.codex/hooks.json"; then
-    AL_DETAIL="connected to another copy of the plugin"
+  if ! grep -qF -- "$AL_ROOT/src/cli.ts" "$AL_TARGET/.codex/hooks.json" ||
+    ! grep -qF -- "$AL_ROOT/src/server.ts" "$AL_TARGET/.codex/config.toml" 2>/dev/null; then
+    AL_DETAIL="only partly connected, or to another copy of the plugin"
     return 1
   fi
 }

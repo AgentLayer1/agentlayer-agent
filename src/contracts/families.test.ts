@@ -35,7 +35,6 @@ const BEFORE_THE_CONTRACT: Readonly<Record<string, readonly string[]>> = {
   hosts: [
     'skills/init/scripts/antigravity-user-config.ts -> hosts/adapters/antigravity/host',
     'skills/init/scripts/codex-setup.ts -> hosts/adapters/codex/host',
-    'skills/init/scripts/codex-user-config.ts -> hosts/adapters/codex/host',
     'skills/self-review/scripts/plugin-source.ts -> hosts/adapters/codex/host',
     'src/footprint/antigravity.ts -> hosts/adapters/antigravity/host',
     'src/footprint/codex.ts -> hosts/adapters/codex/host',

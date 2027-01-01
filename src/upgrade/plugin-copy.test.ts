@@ -43,6 +43,9 @@ const cached = (version: string, marketplace = 'acme'): string => {
 };
 const install = async (dir: string) => {
   put(join(dir, 'node_modules', 'ours.js'), '');
+  ['chromium-1', 'chromium_headless_shell-1'].forEach((name) =>
+    put(join(dir, 'node_modules', 'playwright-core', '.local-browsers', name, 'INSTALLATION_COMPLETE'), '')
+  );
   return { ok: true, message: '', stderr: '' };
 };
 const refresh = (source: string, more: Partial<Parameters<typeof refreshPluginCopy>[0]> = {}) =>
@@ -54,7 +57,7 @@ test('copies the version Codex chose with packages of its own, and a second run 
   const source = cached('1.0.0');
   expect(await refresh(source)).toMatchObject({ ok: true, changed: true, version: '1.0.0' });
   expect(code()).toBe('// 1.0.0');
-  expect(readdirSync(join(pluginCopyOf(root), 'node_modules'))).toEqual(['ours.js']);
+  expect(readdirSync(join(pluginCopyOf(root), 'node_modules')).toSorted()).toEqual(['ours.js', 'playwright-core']);
   expect(copiedFrom(root)).toBe('acme');
   expect(await refresh(source)).toMatchObject({ ok: true, changed: false });
   rmSync(source, { recursive: true });
@@ -67,7 +70,7 @@ test('an update replaces it whole and leaves nothing beside it', async () => {
   expect(await refresh(cached('1.1.0'))).toMatchObject({ ok: true, changed: true, version: '1.1.0' });
   expect(code()).toBe('// 1.1.0');
   expect(existsSync(join(pluginCopyOf(root), 'src', 'gone.ts'))).toBe(false);
-  expect(beside()).toEqual(['plugin', 'plugin.json']);
+  expect(beside()).toEqual(['plugin']);
 });
 
 test('a failed install leaves the old copy working', async () => {
@@ -85,7 +88,7 @@ test('a failed install leaves the old copy working', async () => {
     message: expect.stringContaining('failed (exit 1). Error: Download failed: no network')
   });
   expect(code()).toBe('// 1.0.0');
-  expect(beside()).toEqual(['plugin', 'plugin.json']);
+  expect(beside()).toEqual(['plugin']);
 });
 
 test('copies from nowhere else: another marketplace, a clone, another plugin, or a folder outside Codex', async () => {
@@ -115,7 +118,7 @@ test('never goes back a version, whoever finishes last', async () => {
   expect(late).toMatchObject({ ok: true, changed: false, version: '1.10.0' });
   expect(await refresh(older)).toMatchObject({ ok: true, changed: false, version: '1.10.0' });
   expect(code()).toBe('// 1.10.0');
-  expect(beside()).toEqual(['plugin', 'plugin.json']);
+  expect(beside()).toEqual(['plugin']);
 });
 
 test('follows the operator to another marketplace only when told to, whatever version it has', async () => {
@@ -126,12 +129,28 @@ test('follows the operator to another marketplace only when told to, whatever ve
   expect([code(), copiedFrom(root)]).toEqual(['// 1.0.0', 'other']);
 });
 
-test('a copy that lost its record gets it back', async () => {
-  const source = cached('1.0.0');
-  await refresh(source);
-  rmSync(`${pluginCopyOf(root)}.json`);
-  expect(await refresh(source)).toMatchObject({ ok: true, changed: false });
-  expect(copiedFrom(root)).toBe('acme');
+test('a slow refresh never undoes a switch made while it ran', async () => {
+  await refresh(cached('1.0.0'));
+  const late = await refresh(cached('1.1.0'), {
+    install: async (dir) => {
+      await refresh(cached('1.0.0', 'other'), { isSwitch: true });
+      return install(dir);
+    }
+  });
+  expect(late).toMatchObject({ ok: false, changed: false });
+  expect(late.message).toContain('comes from other');
+  expect([code(), copiedFrom(root)]).toEqual(['// 1.0.0', 'other']);
+});
+
+test('packages that went missing come back where the copy is, whatever version Codex has', async () => {
+  await refresh(cached('1.1.0'));
+  const marker = join(pluginCopyOf(root), 'node_modules', 'playwright-core', '.local-browsers', 'chromium-1');
+  rmSync(marker, { recursive: true });
+  const broken = await refresh(cached('1.0.0'), { install: async () => ({ ok: false, message: 'No network.', stderr: '' }) });
+  expect(broken).toMatchObject({ ok: false, version: '1.1.0', message: expect.stringContaining('No network.') });
+  expect(await refresh(cached('1.0.0'))).toMatchObject({ ok: true, changed: false, version: '1.1.0' });
+  expect(existsSync(marker)).toBe(true);
+  expect(code()).toBe('// 1.1.0');
 });
 
 const registered = (...marketplaces: [name: string, type: 'git' | 'local'][]): void =>
@@ -145,7 +164,7 @@ const registered = (...marketplaces: [name: string, type: 'git' | 'local'][]): v
       .join('\n')
   );
 
-test('the wiring names the copy only while Codex fetches the plugin from where the copy came', async () => {
+test('the wiring names the copy from the day there is one, unless Codex runs a clone', async () => {
   const [own, copy] = [join(root, 'claude', '1.0.0'), pluginCopyOf(root)];
   const named = () => wiringRoot(own, codexDir(), root);
   registered(['acme', 'git']);
@@ -153,11 +172,11 @@ test('the wiring names the copy only while Codex fetches the plugin from where t
   await refresh(cached('1.0.0'));
   expect(named()).toBe(copy);
   registered(['other', 'git']);
-  expect(named(), 'another marketplace').toBe(own);
+  expect(named(), 'another marketplace, until the operator moves the copy').toBe(copy);
   registered(['acme', 'git'], ['dev', 'local']);
   expect(named(), 'a clone beside it').toBe(own);
   put(join(codexDir(), 'config.toml'), '');
-  expect(named(), 'not in Codex').toBe(own);
+  expect(named(), 'Codex can’t say').toBe(copy);
 });
 
 test('the newest version Codex fetched becomes the copy, and never under the session that runs it', async () => {
@@ -183,7 +202,7 @@ test('clears what a run that was cut off left, and not one that may still be goi
   put(join(fresh ?? '', 'x'), '');
   utimesSync(stale ?? '', new Date(0), new Date(0));
   await refresh(cached('1.0.0'));
-  expect(beside()).toEqual(['plugin', 'plugin.json', 'plugin.new-fresh']);
+  expect(beside()).toEqual(['plugin', 'plugin.new-fresh']);
 });
 
 test('a home running from the copy is brought up to date as Codex’s marketplace is', () => {
