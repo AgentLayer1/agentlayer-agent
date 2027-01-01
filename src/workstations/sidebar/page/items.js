@@ -10,7 +10,23 @@ const collections = {
   projects: ['Projects', 'folder'],
   goals: ['Goals', 'target'],
   reports: ['Reports', 'newspaper'],
-  recent: ['Recent files', 'doc']
+  recent: ['Recent files', 'doc'],
+  engineering: ['Engineering', 'branch'],
+  planning: ['Planning', 'checklist'],
+  briefings: ['Briefings', 'newspaper'],
+  brain: ['Brain', 'sparkles'],
+  sessions: ['From sessions', 'bolt']
+};
+// A job with no category has a stack of its own, under its name.
+const stackLook = (id) => collections[id] || [titleCase(id), 'cycle'];
+
+// The inbox by type: in each stack the same job's cards sit together, newest first. The stacks (notes last) and the jobs
+// in them go by name, never by what is newest, so nothing changes place while the operator works through one.
+const typeStacks = (cards) => {
+  const byJob = [...cards].sort((left, right) => left.job.localeCompare(right.job));
+  return [...new Set(byJob.map(({ stack }) => stack))]
+    .sort((left, right) => (left === 'notes') - (right === 'notes') || left.localeCompare(right))
+    .map((id) => ({ id, items: byJob.filter(({ stack }) => stack === id) }));
 };
 
 const priorityRank = (task) => {
@@ -98,6 +114,8 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
     return {
       ...(also.length ? partOfSeveral : partOf)(message), riders: also.map(partOfSeveral),
       key: 'msg:' + item.id, keys: also.map((other) => 'msg:' + other.item.id), type: titleCase(kind), symbol: maker.icon,
+      job: item.responsibility || '',
+      stack: kind === 'note' ? 'notes' : item.responsibility ? data.categoryOf(item.responsibility) || item.responsibility : 'sessions',
       at: item.at, laterUntil: item.laterUntil, size, short: size || when(item.at),
       related: linkedJob(message) ? ['job:' + item.responsibility] : [],
       tags: [message, ...also].flatMap((each) =>
@@ -145,15 +163,19 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
   // A message that rides on another is found at the item that shows it.
   const byKey = new Map(Object.values(groups).flat().flatMap((item) => [item.key, ...(item.keys || [])].map((key) => [key, item])));
   const unrelated = (item) => !item.related.length;
+  const cards = inbox.shown.map(({ item }) => byKey.get('msg:' + item.id)).filter(unrelated);
+  const needs = { id: 'needs', items: groups.needs };
+  const filled = (stack) => stack.items.length;
   const lists = {
     ...groups,
-    all: [...groups.needs, ...inbox.shown.map(({ item }) => byKey.get('msg:' + item.id)).filter(unrelated)],
+    all: [...groups.needs, ...cards],
     priorities: prioritiesOf(groups.tasks),
     stacks: [
-      { id: 'needs', items: groups.needs },
+      needs,
       { id: 'proposals', items: groups.proposals.filter(unrelated) },
       { id: 'notes', items: groups.notes }
-    ].filter((stack) => stack.items.length)
+    ].filter(filled),
+    types: [needs, ...typeStacks(cards)].filter(filled)
   };
   const home = homeOf(data, heartbeat);
   return { data, groups, lists, byKey, home, goals, due: dueCountsOf(entry) };

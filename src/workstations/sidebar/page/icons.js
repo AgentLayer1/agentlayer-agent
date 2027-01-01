@@ -25,6 +25,9 @@ const ICONS = {
   doc: '<svg viewBox="0 0 16 16"><path d="M9 1.5H4.5A1.5 1.5 0 0 0 3 3v10a1.5 1.5 0 0 0 1.5 1.5h7A1.5 1.5 0 0 0 13 13V5.5zM9 1.5V5a.5.5 0 0 0 .5.5H13M5.5 8.5h5M5.5 11H9"/></svg>',
   pin: '<svg viewBox="0 0 16 16"><path d="M10 2.5 13.5 6l-2.5 1-2 2 .5 3-1 1-2.5-2.5L3 13.5M6 7.5l2.5 2.5M6 7.5l2-2 1-2.5"/></svg>',
   target: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="2.5"/></svg>',
+  list: '<svg viewBox="0 0 16 16"><path d="M2.5 4h11M2.5 8h11M2.5 12h11"/></svg>',
+  layers: '<svg viewBox="0 0 16 16"><path d="M8 2.2 14 5.3 8 8.4 2 5.3zM2.6 8.1 8 10.9l5.4-2.8M2.6 10.8 8 13.6l5.4-2.8"/></svg>',
+  branch: '<svg viewBox="0 0 16 16"><circle cx="4.5" cy="3.8" r="1.6"/><circle cx="4.5" cy="12.2" r="1.6"/><circle cx="11.5" cy="5.3" r="1.6"/><path d="M4.5 5.4v5.2M11.5 6.9c0 2.4-3.2 2.2-5.6 4"/></svg>',
   task: '<svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10" rx="3"/></svg>',
   active: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5"/><path d="M8 3a5 5 0 0 1 0 10z" fill="currentColor"/></svg>',
   settings: '<svg viewBox="0 0 16 16"><path d="M2 4.5h2M7 4.5h7M2 11.5h7M12 11.5h2"/><circle cx="5.5" cy="4.5" r="1.65"/><circle cx="10.5" cy="11.5" r="1.65"/></svg>'

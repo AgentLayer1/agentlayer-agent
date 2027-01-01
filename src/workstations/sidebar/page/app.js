@@ -5,7 +5,7 @@ const bar = document.getElementById('bar');
 const shortcuts = document.getElementById('shortcuts');
 const find = document.getElementById('find');
 const input = find.querySelector('input');
-const state = { work: 'priorities', query: '', open: new Set(['inbox', 'work']), searchOpen: new Set() };
+const state = { work: 'priorities', inbox: 'stacks', query: '', open: new Set(['inbox', 'work']), searchOpen: new Set() };
 let entry;
 let heartbeat = null;
 let model;
@@ -56,7 +56,7 @@ desk.addEventListener('click', (event) => {
 
 const layout = () => {
   const rows = new Map();
-  desk.querySelectorAll('.block, .bundle, #inbox > h1, [data-pick], .reveal').forEach((part) => {
+  desk.querySelectorAll('.block, .bundle, #inbox h1, [data-pick], .reveal').forEach((part) => {
     const el = part.closest('.mail-row') || part;
     const section = el.parentElement.closest('section');
     const key = part.dataset.pick || part.dataset.control || part.id || 'inbox-title';

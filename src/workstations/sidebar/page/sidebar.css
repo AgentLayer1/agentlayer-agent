@@ -354,10 +354,12 @@ body, .app { background: var(--canvas); }
   background: var(--nested); text-align: center; font-size: 16px; line-height: 17px; font-weight: 610;
 }
 .day-tile small { color: var(--red); font-size: 8.5px; line-height: 10px; font-weight: 700; text-transform: uppercase; }
-#work .choices { width: 100%; gap: 2px; background: var(--track); box-shadow: none; padding: var(--track-gap); border-radius: calc(6px + var(--track-gap)); }
-#work .choices button { flex: 1; font-size: 11.5px; font-weight: 610; border-radius: 6px; color: var(--tertiary); }
-#work .choices button:where(:hover) { background: var(--hover); color: var(--ink); }
-#work .choices [aria-pressed=true] { background: var(--selection); color: var(--ink); box-shadow: var(--selection-lift); }
+#desk .choices { gap: 2px; background: var(--track); box-shadow: none; padding: var(--track-gap); border-radius: calc(6px + var(--track-gap)); }
+#desk .choices button { font-size: 11.5px; font-weight: 610; border-radius: 6px; color: var(--tertiary); }
+#desk .choices button:where(:hover) { background: var(--hover); color: var(--ink); }
+#desk .choices [aria-pressed=true] { background: var(--selection); color: var(--ink); box-shadow: var(--selection-lift); }
+#work .choices { width: 100%; }
+#work .choices button { flex: 1; }
 #work .entries { margin-top: 4px; }
 #work .mail-row > summary { padding: 7px 2px; gap: 7px; min-height: 30px; }
 #work .subject b { font-weight: 600; line-height: 16px; }
@@ -383,6 +385,9 @@ body, .app { background: var(--canvas); }
 .pin-link { margin-top: 6px; }
 #reports .pin-link { margin: 0 0 3px; padding: 10px 7px; }
 #inbox { margin-top: 12px; }
+#inbox .title { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2px; }
+#inbox .choices button { display: grid; place-items: center; width: 28px; height: 20px; padding: 0; }
+#inbox .choices .ic { width: 14px; height: 14px; }
 h1, #recent .fold, #reports .fold, .results .fold {
   display: flex; align-items: center; gap: 6px; min-height: 26px; margin: 0; padding: 0 8px;
   color: var(--tertiary); font-size: 10.5px; font-weight: 720; text-transform: uppercase; letter-spacing: .015em;

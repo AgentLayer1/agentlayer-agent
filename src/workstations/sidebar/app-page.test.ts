@@ -54,6 +54,38 @@ test('draws what it is handed, answers with the Inbox total, and loads no file o
   expect(page.document.querySelectorAll('script[src]')).toHaveLength(0);
 });
 
+test('by type, the inbox stacks cards under their job’s category, and the choice outlives new data', () => {
+  const page = inApp({ status: 'applied', line: '' });
+  const [base] = entry().proposals;
+  const card = (id: string, responsibility: string, minutesAgo: number) =>
+    ({ ...base, id, title: id, responsibility, at: new Date(Date.now() - minutesAgo * 60_000).toISOString() });
+  const jobs = [['pr-reviews', 'engineering'], ['worktrees', 'engineering'], ['tasks', 'planning'], ['stuck', 'planning', 'error'], ['own-job', '']]
+    .map(([name, category, group = 'active']) => ({ ...job, name, title: name, category, group }));
+  const proposals = [
+    card('review-1', 'pr-reviews', 1), card('tidy', 'worktrees', 2), card('review-2', 'pr-reviews', 3), card('reply', 'tasks', 4),
+    card('merge', 'brain', 5), card('left-over', '', 6), card('mine', 'own-job', 7), card('of-the-failed-job', 'stuck', 8)
+  ];
+  const notes = [{ id: 'n-1', title: 'a note', body: '', next: '', sources: [], at, laterUntil: '' }];
+  const shown = () => [...page.document.querySelectorAll('#inbox .bundle')].map((stack) =>
+    [stack.getAttribute('aria-label'), ...[...stack.querySelectorAll('.notice-text b')].map((title) => title.textContent)]);
+  const click = (label: string) => page.document.querySelector<HTMLElement>(`[aria-label="${label}"]`)?.click();
+
+  const total = page.show(entry({ proposals, notes, responsibilities: jobs }));
+  expect(shown()).toEqual([['Needs you', 'stuck'], ['Proposals', 'review-1'], ['Notes', 'a note']]);
+  click('By type');
+  click('Show 3 Engineering');
+  const byType = [
+    ['Needs you', 'stuck'], ['Brain', 'merge'], ['Engineering', 'review-1', 'review-2', 'tidy'], ['Own job', 'mine'],
+    ['Planning', 'reply'], ['From sessions', 'left-over'], ['Notes', 'a note']
+  ];
+  expect(shown()).toEqual(byType);
+  expect(byType.flatMap(([, ...titles]) => titles), 'every card in one stack').toHaveLength(total);
+  page.show(entry({ proposals: proposals.filter(({ id }) => id !== 'review-1'), notes, responsibilities: jobs }));
+  expect(shown()[2]).toEqual(['Engineering', 'review-2', 'tidy']);
+  click('Latest');
+  expect(shown().map(([label]) => label)).toEqual(['Needs you', 'Proposals', 'Notes']);
+});
+
 test('out of view it only counts, and draws nothing', () => {
   const page = inApp({ status: 'applied', line: '' }, false);
   const before = page.document.body.innerHTML;

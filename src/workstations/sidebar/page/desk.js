@@ -137,12 +137,13 @@ const taskWidget = (ui, model, state) => {
   });
 };
 
-const notification = (ui, model, item, group, bundled = false) => {
+// `front` is what the top card of a closed stack says for the whole of it.
+const notification = (ui, model, item, group, front) => {
   const deferred = group === 'later';
-  const source = bundled ? collections[group][0] : item.standing ? 'Needs you' : titleCase(item.tags[0]);
+  const source = front ? front.label : item.standing ? 'Needs you' : titleCase(item.tags[0]);
   const stamp = item.standing ? item.short : deferred ? 'Back ' + when(item.laterUntil) : when(item.at);
   const preview = [
-    icon(item.standing ? 'alert' : item.symbol, 'app-mark'),
+    icon(item.standing ? 'alert' : front?.symbol || item.symbol, 'app-mark'),
     h('span', { class: 'notice-text' },
       h('span', { class: 'notice-meta' }, h('span', null, item.size ? source + ' · ' + item.size : source), h('time', null, stamp)),
       h('b', null, item.title),
@@ -152,13 +153,14 @@ const notification = (ui, model, item, group, bundled = false) => {
   return deskRow(ui, model, item, deferred ? 'later' : 'all', preview);
 };
 
-const notificationStack = (ui, model, group, items) => {
-  const [label, symbol] = collections[group];
+const notificationStack = (ui, model, group, items, byType = false) => {
+  const [label, symbol] = stackLook(group);
   const later = group === 'later';
   const bundle = 'stack/' + group;
   const expanded = ui.open(bundle);
   const visible = expanded ? items : later ? [] : items.filter((item, index) => index === 0 || ui.open('all/' + item.key));
   const heading = later || expanded || visible.length > 1;
+  const front = !heading && (byType || items.length > 1) ? { label, symbol: byType && symbol } : null;
   return h('section', { id: 'bundle-' + group, class: 'bundle', 'aria-label': label },
     items.length > 1 || later ? h('button', {
       class: heading ? 'bundle-heading' : 'bundle-count',
@@ -168,15 +170,23 @@ const notificationStack = (ui, model, group, items) => {
       onclick: () => ui.fold(bundle)
     }, heading ? [icon(symbol), label] : '', h('span', null, expanded ? 'Show less' : items.length), trail()) : '',
     visible.length ? h('div', { class: 'notices' + (visible.length < items.length ? ' stacked' : '') },
-      visible.map((item) => notification(ui, model, item, group, items.length > 1 && !heading))) : ''
+      visible.map((item) => notification(ui, model, item, group, front))) : ''
   );
 };
+
+const inboxViews = { stacks: ['Latest', 'list'], types: ['By type', 'layers'] };
 
 const centerSections = (ui, model, state) => [
   taskWidget(ui, model, state),
   h('section', { id: 'inbox' },
-    h('h1', null, icon('tray'), 'Inbox', h('span', { class: 'total' }, model.lists.all.length)),
-    model.lists.all.length ? model.lists.stacks.map(({ id, items }) => notificationStack(ui, model, id, items))
+    h('div', { class: 'title' },
+      h('h1', null, icon('tray'), 'Inbox', h('span', { class: 'total' }, model.lists.all.length)),
+      model.lists.all.length ? h('div', { class: 'choices', role: 'group', 'aria-label': 'Inbox view' },
+        Object.entries(inboxViews).map(([key, [label, symbol]]) => h('button', {
+          title: label, 'aria-label': label, data: { control: 'inbox/' + key }, 'aria-pressed': String(state.inbox === key),
+          onclick: () => ui.choose('inbox', key)
+        }, icon(symbol)))) : ''),
+    model.lists.all.length ? model.lists[state.inbox].map(({ id, items }) => notificationStack(ui, model, id, items, state.inbox === 'types'))
       : empty('All caught up', ''),
     model.lists.later.length ? notificationStack(ui, model, 'later', model.lists.later) : ''
   )
