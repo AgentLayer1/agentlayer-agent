@@ -78,7 +78,7 @@ function Complete-Guide([string]$NewHome = '', [string[]]$Homes = @()) {
   $claude = Format-Tool 'claude'
   if ($NewHome) {
     # Setup walks the packs the guide got ready first; with none picked it offers them all as usual.
-    $picked = if ($Script:Packs -and $Script:Packs -ne 'none') { " packs=$($Script:Packs)" } else { '' }
+    $picked = if ($Script:SelectedPacks -and $Script:SelectedPacks -ne 'none') { " packs=$($Script:SelectedPacks)" } else { '' }
     $init = if ($Name) { "/$($Script:Plugin):init name=$Name$picked" } else { "/$($Script:Plugin):init$picked" }
     Write-Para 'Ready. Start setup, which asks a few questions and wakes your agent:'
     Write-Box @("Set-Location $(Format-Path $NewHome); $claude '$init'")

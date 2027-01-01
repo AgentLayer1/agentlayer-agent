@@ -83,10 +83,10 @@ function Invoke-Guide {
 
   # Only the packs that need something on this PC or an account are asked about; setup offers the rest. They
   # belong to setting an agent up, or preparing a PC for one: checking agents already here never asks.
-  $Script:Packs = $Packs
+  $Script:SelectedPacks = $Packs
   $adding = $Name -or $HomeFolder -or $Script:NewAgent -or $homes.Count -eq 0
-  $asked = -not $Script:Packs -and $Script:Mode -ne 'check' -and ($adding -or $Script:Goal -eq 'prereqs')
-  if (-not $Script:Packs -and -not $asked) { $Script:Packs = 'none' }
+  $asked = -not $Script:SelectedPacks -and $Script:Mode -ne 'check' -and ($adding -or $Script:Goal -eq 'prereqs')
+  if (-not $Script:SelectedPacks -and -not $asked) { $Script:SelectedPacks = 'none' }
   if ($asked) {
     $picked = @()
     $media = Read-Choice "Analyze YouTube links and video? (the Media pack)`nTranscripts of YouTube links from their captions, and screenshots from video. Transcribing a recording needs a Mac for now." @(
@@ -95,11 +95,11 @@ function Invoke-Guide {
     $search = Read-Choice "Better web search with Perplexity? (the Search pack)`nDated results with snippets, and recency, site and country filters. It needs a Perplexity account with API credits." @(
       "Not now`tsearch uses your host's built-in web search", "Yes, set it up`tan account and an API key")
     if ($search -eq 2) { $picked += 'search' }
-    $Script:Packs = if ($picked.Count) { $picked -join ',' } else { 'none' }
+    $Script:SelectedPacks = if ($picked.Count) { $picked -join ',' } else { 'none' }
   }
-  if ($asked -or $Packs) { Write-Done 'Packs' $($Script:Packs -replace ',', ', ') }
-  $mediaPack = ",$($Script:Packs)," -like '*,media,*'
-  $searchPack = ",$($Script:Packs)," -like '*,search,*'
+  if ($asked -or $Packs) { Write-Done 'Packs' $($Script:SelectedPacks -replace ',', ', ') }
+  $mediaPack = ",$($Script:SelectedPacks)," -like '*,media,*'
+  $searchPack = ",$($Script:SelectedPacks)," -like '*,search,*'
 
   $null = Invoke-Step 'Git for Windows' 'required' { Test-Tool 'git' } {
     Write-Para 'git versions what the agent knows, and Git Bash comes with it. Install it from its site, or run this:'

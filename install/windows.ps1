@@ -36,8 +36,6 @@ $Script:Mode = 'guide'
 # agent (set one up) or prereqs (only the apps and tools); empty until a parameter or the welcome menu picks.
 $Script:Goal = ''
 $Script:Pending = 0
-# The packs whose tools this PC gets ready, comma-separated, or none; settled once from -Packs or the questions.
-$Script:Packs = ''
 $Script:PathChoice = ''
 $Script:CloneFolder = ''
 $Script:Listing = $null
