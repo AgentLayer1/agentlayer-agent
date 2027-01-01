@@ -39,27 +39,25 @@ const commonPrefix = (dir: string): string | null => {
 };
 
 /**
- * The prefix a project's existing task files use, the archived ones when none are open, or null when it has no tasks
- * yet. Honors legacy conventions where the derived rule would disagree (e.g. a project directory named `homestead` may
- * have always used `hd`, not `ho`).
+ * Build the prefix → project map by walking the filesystem. A project keeps the prefix its task files use, whatever its
+ * name would derive (a directory named `homestead` may have always used `hd`, not `ho`), and the archived files' when
+ * none are in place. Pure assignment logic (precedence, collision suffixing) lives in `assignPrefixes`.
  */
-const inferPrefixFromTasks = (project: string): string | null => {
-  const dir = join(FOLDERS.PROJECTS, project, 'tasks');
-  return commonPrefix(dir) ?? commonPrefix(join(dir, 'archive'));
-};
-
-/**
- * Build the prefix → project map by walking the filesystem. Pure assignment
- * logic (precedence, collision suffixing) lives in `assignPrefixes`.
- */
-export const buildPrefixMap = (projects: readonly string[] = discoverProjects()): Map<string, string> =>
-  assignPrefixes(
-    projects.map((project) => ({ project, inferred: inferPrefixFromTasks(project) })),
+export const buildPrefixMap = (projects: readonly string[] = discoverProjects()): Map<string, string> => {
+  const found = projects.map((project) => {
+    const dir = join(FOLDERS.PROJECTS, project, 'tasks');
+    return { project, live: commonPrefix(dir), archived: commonPrefix(join(dir, 'archive')) };
+  });
+  // Tasks in place claim their prefix first: an id must never resolve away from one to a project that only archived its own.
+  const { true: working = [], false: resting = [] } = Object.groupBy(found, ({ live }) => `${live !== null}`);
+  return assignPrefixes(
+    [...working, ...resting].map(({ project, live, archived }) => ({ project, inferred: live ?? archived })),
     (prefix, project) =>
       log.warn(
         `Two projects resolve to task prefix "${prefix}" from existing task files; "${project}" was suffixed. Rename its task files to resolve the conflict.`
       )
   );
+};
 
 /** Resolve a project's effective task-id prefix — the collision-resolved value
  *  from `buildPrefixMap`, so IDs minted by `getNextId` match what `findTaskById`

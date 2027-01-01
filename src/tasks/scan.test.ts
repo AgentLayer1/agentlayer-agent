@@ -30,6 +30,13 @@ test("a project's first task, before it has a tasks folder, never takes another 
   expect(getNextId('agent-layer')).toBe('al-002');
 });
 
+test('tasks in place keep their prefix over a project that only archived its own', () => {
+  write('alpha/tasks/archive/zz-001-one.md');
+  write('zulu-zone/tasks/zz-007-one.md');
+  expect(getNextId('zulu-zone')).toBe('zz-008');
+  expect(getNextId('alpha')).toBe('zz2-001');
+});
+
 test('a project whose tasks are all archived keeps its prefix and its count', () => {
   write('homestead/tasks/archive/hd-007-fence.md');
   write('agent-layer/tasks/archive/al-001-original.md');
