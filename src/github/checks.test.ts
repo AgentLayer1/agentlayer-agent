@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { bucketOf, jobChecks, latestRuns, refusesCheckRuns, reportsNoChecks, statusChecks } from '@/github/checks';
+import { bucketOf, jobChecks, latestChecks, refusesCheckRuns, reportsNoChecks, statusChecks } from '@/github/checks';
 
 describe('checks without check runs', () => {
   test('a refused check run is told apart from any other refusal', () => {
@@ -44,14 +44,22 @@ describe('checks without check runs', () => {
     expect(rows[0]?.link).toBe('https://github.com/acme/app/actions/runs/1/job/9');
   });
 
-  test('a later run replaces its own workflow only, never another one that shares its name, nor its run for another event', () => {
-    const runs = [
-      { id: 5, workflow_id: 10, name: 'CI', event: 'pull_request' },
-      { id: 4, workflow_id: 20, name: 'CI', event: 'pull_request' },
-      { id: 3, workflow_id: 10, name: 'CI', event: 'push' },
-      { id: 2, workflow_id: 10, name: 'CI', event: 'pull_request' }
+  test('a job gives way only to its own later run, by workflow, event and name', () => {
+    const run = (workflow_id: number, event: string, jobs: [string, string][]) => ({
+      run: { id: 1, workflow_id, name: 'CI', event },
+      jobs: jobs.map(([name, conclusion]) => ({ name, status: 'completed', conclusion }))
+    });
+    const shown = (...runs: ReturnType<typeof run>[]) => latestChecks(runs).map(({ name, bucket }) => `${name} ${bucket}`);
+    const failed = run(10, 'pull_request', [['test', 'failure']]);
+    expect(shown(run(10, 'pull_request', [['test', 'success']]), failed)).toEqual(['test pass']);
+    expect(shown(run(20, 'pull_request', [['test', 'success']]), failed)).toEqual(['test pass', 'test fail']);
+    expect(shown(run(10, 'push', [['test', 'success']]), failed)).toEqual(['test pass', 'test fail']);
+    expect(shown(run(10, 'pull_request', []), failed), 'a run with no jobs yet hides nothing').toEqual(['test fail']);
+    const twice: [string, string][] = [
+      ['test', 'success'],
+      ['test', 'failure']
     ];
-    expect(latestRuns(runs).map(({ id }) => id)).toEqual([5, 4, 3]);
+    expect(shown(run(10, 'pull_request', twice)), 'two jobs of one run may share a name').toEqual(['test pass', 'test fail']);
   });
 
   test('a commit status keeps its description and has no workflow; a pending one has no end', () => {
