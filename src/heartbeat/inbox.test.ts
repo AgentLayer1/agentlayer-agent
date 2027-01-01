@@ -213,7 +213,7 @@ describe('heartbeat emit', () => {
   test('refuses with no heartbeat ticking: none ever, or its last tick over seven minutes ago', () => {
     try {
       homeOf(true);
-      const refusal = 'No heartbeat is running; start one with /heartbeat, or add the cron line.';
+      const refusal = 'No heartbeat is running: run /heartbeat in a Claude Code tab, or add the cron line.';
       expect(said('error', ['wake']).lines).toEqual([refusal]);
       beating(new Date(Date.now() - 8 * 60_000));
       expect(said('error', ['wake']).lines).toEqual([refusal]);

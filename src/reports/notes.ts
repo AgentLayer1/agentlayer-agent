@@ -1,3 +1,5 @@
+import { FOLDERS } from '@/config';
+import { chosenHost } from '@/hosts/chosen';
 import type { NoteAdapter } from '@/notes/adapter';
 import { slugify } from '@/shared/text';
 import { writeReport } from './reports';
@@ -11,7 +13,7 @@ export const reportAdapter: NoteAdapter = {
   available: () => true,
   deliver: async (note) => {
     const sources = note.sources.map((url) => `- ${url}`).join('\n');
-    const start = `\n\nStart it from the sidebar's inbox, or with \`/message start ${note.id}\` in any Claude Code tab.`;
+    const start = `\n\nStart it from the sidebar's inbox${chosenHost(FOLDERS.HOME).engine ? '' : `, or with \`/message start ${note.id}\` in a session`}.`;
     await writeReport({
       category: 'notes',
       slug: slugify(note.title) || 'note',

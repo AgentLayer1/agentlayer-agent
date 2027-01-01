@@ -35,8 +35,8 @@ It prints how many bullets the code keeps under each heading, then a "Left out" 
 
 Public brief:  knowledge/public.md (N names, N sites, N facts, N topics)
 Scouting:      AGENT_NOTES_SCOUT=true in .claude/settings.local.json
-Runs:          beside each brain refresh, while the heartbeat has a runner (/heartbeat); at most 3 notes a day, 1 while none gets started
-Try it now:    /heartbeat scout, in any Claude Code tab
+Runs:          beside each brain refresh, while the heartbeat has a runner; at most 3 notes a day, 1 while none gets started
+Try it now:    /heartbeat scout in any Claude Code tab; under another host, the plugin CLI's `heartbeat emit scout`
 ```
 
 ## Remove

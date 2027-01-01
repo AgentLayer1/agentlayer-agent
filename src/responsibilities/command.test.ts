@@ -95,7 +95,7 @@ test('Run now on work that needs a model says so while the heartbeat runs only c
 
 test('Run now refuses with no heartbeat ticking, as heartbeat emit does, and queues nothing', async () => {
   homeWith({ upgraded: true });
-  const refusal = 'No heartbeat is running; start one with /heartbeat, or add the cron line.';
+  const refusal = 'No heartbeat is running: run /heartbeat in a Claude Code tab, or add the cron line.';
   expect(await quietly('run', ['ada-reviews'], 'error')).toEqual({ code: 1, lines: [refusal] });
   homeWith({ upgraded: true, tickedAt: new Date(Date.now() - 8 * 60_000) });
   expect(await quietly('run', ['ada-reviews'], 'error')).toEqual({ code: 1, lines: [refusal] });

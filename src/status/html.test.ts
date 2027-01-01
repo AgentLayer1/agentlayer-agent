@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { runInNewContext } from 'node:vm';
 import { HEALTH, healthOf } from '../../mods/heartbeat/contract';
 import { buildView, viewRunner, type HeartbeatView } from '@/heartbeat/view';
+import { heartbeatWords } from '@/heartbeat/words';
 import { EMPTY_BOOK } from '@/responsibilities/ledger';
 import { EMPTY_STATE } from '@/responsibilities/rules';
 import { validate, type Fields } from '@/responsibilities/schema';
@@ -101,7 +102,7 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
     soulSections: [{ title: 'Vibe', lines: ['Concise by default. Walls of text are a crime.'] }]
   },
   responsibilities: [],
-  heartbeat: { view: heartbeatView(), script: '.state/cache/heartbeat.js' },
+  heartbeat: { view: heartbeatView(), script: '.state/cache/heartbeat.js', words: heartbeatWords('/home/ada') },
   live: [],
   operator: {
     name: 'Alex',
@@ -247,6 +248,7 @@ const makeSnapshot = (overrides: Partial<StatusSnapshot> = {}): StatusSnapshot =
         title: 'Stamp commands',
         summary: 'Stamps a note without a model turn.',
         where: 'slash commands',
+        onCodex: 'Ask the agent to stamp it.',
         commands: [{ name: 'stamp', description: 'Stamp a note', argumentHint: '<note>' }],
         tools: ['stamp_stats']
       }
@@ -756,6 +758,7 @@ describe('renderDashboardHtml', () => {
     expect(html).toContain('Stamp commands');
     expect(html).toContain('/stamp &lt;note&gt;');
     expect(html).toContain('stamp_stats');
+    expect(html).toContain('On Codex: Ask the agent to stamp it.');
     expect(html).toContain('Claude Code 9.9.9 or newer');
     expect(html).toContain('Loaded on this machine, last on 2026-06-10 (v0.1.4).');
   });
@@ -1139,7 +1142,7 @@ describe('renderDashboardHtml', () => {
         }
       ]
     };
-    return makeSnapshot({ responsibilities: cards, heartbeat: { view, script: '.state/cache/heartbeat.js' } });
+    return makeSnapshot({ responsibilities: cards, heartbeat: { view, script: '.state/cache/heartbeat.js', words: heartbeatWords('/home/ada') } });
   };
   const heartbeatsOf = (html: string): string => html.slice(html.indexOf('data-page="heartbeats"'), html.indexOf('data-page="reports"'));
 

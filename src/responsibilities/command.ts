@@ -5,6 +5,7 @@ import { TRIGGER } from '@/heartbeat/decide';
 import { emitEvent, newEventId } from '@/heartbeat/inbox';
 import { retireResultCard } from '@/heartbeat/results';
 import { isChecksOnly, readRunner, runnerLive } from '@/heartbeat/view';
+import { heartbeatWords } from '@/heartbeat/words';
 import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
 import { clearError } from '@/responsibilities/ledger';
 import { cachedRoots } from '@/responsibilities/load';
@@ -169,8 +170,8 @@ const actOn = (card: ResponsibilityCard, command: JobVerb, roots: Awaited<Return
         runNow === RUN_NOW.ownClock
           ? `${card.name} posts its card on its own clock (${card.scheduleText || card.schedule}); start the session it opens from the deck any time.`
           : runNow === RUN_NOW.withBrain
-            ? `${card.name} runs beside each brain refresh; /heartbeat scout runs it at once, from any Claude Code tab.`
-            : `${card.name} runs at the heartbeat's interval while you're around; /heartbeat now runs it at once.`
+            ? `${card.name} runs beside each brain refresh; ${heartbeatWords().scout}.`
+            : `${card.name} runs at the heartbeat's interval while you're around; ${heartbeatWords().now}.`
     };
   }
   // The heartbeat drops an event for a job that's off, so a Run now there would vanish unrun.
@@ -187,7 +188,7 @@ const actOn = (card: ResponsibilityCard, command: JobVerb, roots: Awaited<Return
       status: ACTION_STATUS.requested,
       line: postsCard || runnerLive(readRunner(), new Date())
         ? `Run requested · ${card.title}`
-        : `Run requested · ${card.title} · waiting for a runner: run /heartbeat in a Claude Code tab`
+        : `Run requested · ${card.title} · waiting for a runner: ${heartbeatWords().start}`
     };
   }
   // A job paused before its first review date goes back to pilot: active needs a date to look at it again.

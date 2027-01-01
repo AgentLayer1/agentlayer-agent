@@ -14,7 +14,7 @@ const stepsFor = (install: Install, latest: string): string => {
     return [
       `This plugin is installed from the ${install.marketplace} marketplace in Claude Code, whose auto-update is off unless someone turned it on.`,
       `1. Run \`claude plugin marketplace update ${install.marketplace}\`, then \`claude plugin update ${pluginName()}@${install.marketplace}\`. If the CLI has no plugin commands, tell me to run \`/plugin marketplace update ${install.marketplace}\` and \`/plugin update ${pluginName()}@${install.marketplace}\` instead.`,
-      `2. Tell me to restart Claude Code and run ${UPGRADE} in this home.`,
+      `2. Tell me to quit, start a new session from this home and run ${UPGRADE}.`,
       `3. Offer to turn on auto-update for ${install.marketplace} in /plugin → Marketplaces, so the next release arrives on its own.`
     ].join('\n');
   }
@@ -32,11 +32,11 @@ const stepsFor = (install: Install, latest: string): string => {
       `2. If \`git merge-base --is-ancestor v${latest} HEAD\` succeeds, another home on this checkout already merged it: skip to step 5.`,
       `3. Make a sibling worktree of the checkout's branch with /${pluginName()}:setup-worktree, and there merge \`v${latest}\` as a merge commit (never a rebase or a reset), resolving any conflict with me. Run the repo's gate there (\`bun run typecheck && bun test\`) and show me its pass and fail counts.`,
       `4. With the gate passing, fast-forward the checkout's branch to the worktree's (\`git merge --ff-only\`), then remove the worktree. Pushing to the fork is mine to do.`,
-      `5. Tell me to restart Claude Code and run ${UPGRADE} in this home.`
+      `5. Tell me to quit, start a new session from this home and run ${UPGRADE}.`
     ].join('\n');
   }
   if (install.kind === 'checkout') {
-    return `This plugin runs from a clone of ${install.upstream} at ${install.root}. Run ${UPGRADE}: it fast-forwards a clean main to the release, then migrates this home; restart Claude Code when it says to.`;
+    return `This plugin runs from a clone of ${install.upstream} at ${install.root}. Run ${UPGRADE}: it fast-forwards a clean main to the release, then migrates this home; restart the session when it says to.`;
   }
   return `Find how this plugin is installed here (its folder is ${FOLDERS.ROOT}), bring it to v${latest}, then run ${UPGRADE}.`;
 };

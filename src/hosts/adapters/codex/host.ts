@@ -3,7 +3,7 @@ import { claudeProtocol } from '@/hosts/adapters/claude/protocol';
 import { codexEngine } from '@/hosts/adapters/codex/engine';
 import { FOLDERS, staticContextFiles } from '@/config';
 import { codexAccountOf, isCodexAccount } from '@/home/codex-account';
-import { CLAUDE_CODE_ONLY, resultReply, RULES_INJECTED, type HostAdapter } from '@/hosts/contract';
+import { resultReply, RULES_INJECTED, type HostAdapter } from '@/hosts/contract';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
 import { existingTarget, samePath } from '@/shared/paths';
@@ -183,7 +183,10 @@ export const codexHost = {
       note: `needs Codex ${STATUS_LINE_CODEX} or later, and shows in every Codex session on the machine: Codex ignores the choice in a home's config, so the operator pastes it into their own from the note init and upgrade write`
     },
     team: { level: 'yes' },
-    ...CLAUDE_CODE_ONLY,
+    mods: {
+      level: 'no',
+      note: "Codex plugins can't add commands, rows or buttons; the dashboard's Mods tab says what stands in for each"
+    },
     responsibilities: {
       level: 'partial',
       note: 'the heartbeat runs on Codex from the Mac app or `heartbeat run --engine=codex`, on a ChatGPT plan; it needs a search key for web news and the web scout, and can’t run a job that uses another MCP server'

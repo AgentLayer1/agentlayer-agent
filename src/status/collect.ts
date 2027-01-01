@@ -56,6 +56,7 @@ import { gatherCards, withoutReplaced } from '@/responsibilities/status';
 import type { ResponsibilityCard } from '@/responsibilities/view';
 import { viewNow } from '@/heartbeat/tick';
 import type { HeartbeatView } from '@/heartbeat/view';
+import { heartbeatWords, type HeartbeatWords } from '@/heartbeat/words';
 import { buildWork } from '@/work/build';
 import type { Work, WorkReport, WorkTask } from '@/work/model';
 import { taskOrder } from '@/work/order';
@@ -398,7 +399,7 @@ export interface StatusSnapshot {
   /** Every responsibility as the one view model draws it, in lane order. */
   responsibilities: ResponsibilityCard[];
   /** The heartbeat's view as of this build, and where the page loads the one each tick writes, relative to the home. */
-  heartbeat: { view: HeartbeatView; script: string };
+  heartbeat: { view: HeartbeatView; script: string; words: HeartbeatWords };
   /** The sessions in this home open now, as their own hooks last said. */
   live: LiveSession[];
   operator: OperatorInfo;
@@ -1634,7 +1635,8 @@ const MAX_REPORTS = 60;
 // Built now, so the page is current with no heartbeat running; it keeps the last tick's time, which says how fresh it is.
 const collectHeartbeat = async (): Promise<StatusSnapshot['heartbeat']> => ({
   view: await viewNow(new Date()),
-  script: relative(FOLDERS.HOME, FILES.HEARTBEAT_VIEW_JS).split(sep).join('/')
+  script: relative(FOLDERS.HOME, FILES.HEARTBEAT_VIEW_JS).split(sep).join('/'),
+  words: heartbeatWords()
 });
 
 /**

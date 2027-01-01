@@ -13,6 +13,8 @@ export interface HeartbeatPageConfig {
   readonly outcomeTone: Readonly<Record<string, string>>;
   readonly timeZone: string;
   readonly agent: string;
+  /** How to start the heartbeat in this home's host. */
+  readonly start: string;
   /** The app a report opens in (`{path}` stands for it), or '' to open it as a file. */
   readonly markdownUrl: string;
 }
@@ -134,10 +136,10 @@ export const heartbeatPage = (
       : row('runner', health === 'checks' ? 'None needed for checks' : 'No runner tab holds the heartbeat');
     const hints: Readonly<Record<Health, string>> = {
       live: '',
-      checks: 'Work that needs a model is off: switch the heartbeat to Claude or Codex in the Mac app, or run /heartbeat in a Claude Code tab.',
-      'no-runner': 'Work that needs a model waits until a runner comes back: run /heartbeat in a Claude Code tab.',
-      stopped: 'Start it with /heartbeat in a Claude Code tab, or add the cron line.',
-      off: 'Start it with /heartbeat in a Claude Code tab, or add the cron line.'
+      checks: 'Work that needs a model is off. To turn it on, switch the heartbeat to Claude or Codex in the Mac app.',
+      'no-runner': `Work that needs a model waits until a runner comes back: ${esc(config.start)}.`,
+      stopped: `To start it, ${esc(config.start)}, or add the cron line.`,
+      off: `To start it, ${esc(config.start)}, or add the cron line.`
     };
     const restart = hints[health] ? hint(hints[health]) : '';
     const running = view.running.map((run) =>

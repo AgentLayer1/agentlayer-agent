@@ -11,6 +11,7 @@ import { checkEvent, emitEvent, newEventId, type EventValue } from './inbox';
 import { oldLayout, parseSeen, tick, turnOff, viewNow } from './tick';
 import { DEFAULT_EVERY_MINUTES, HEALTH, healthOf, parseEvery } from '../../mods/heartbeat/contract';
 import { readView, type HeartbeatView } from './view';
+import { heartbeatWords } from './words';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} heartbeat <command>`,
@@ -67,7 +68,7 @@ const EMIT_GATES: readonly (() => string | null)[] = [
   () => (existsSync(FILES.LAYOUT) ? null : oldLayout()),
   () => {
     const health = healthOf(readView(), new Date());
-    return health === HEALTH.off || health === HEALTH.stopped ? 'No heartbeat is running; start one with /heartbeat, or add the cron line.' : null;
+    return health === HEALTH.off || health === HEALTH.stopped ? `No heartbeat is running: ${heartbeatWords().start}, or add the cron line.` : null;
   }
 ];
 

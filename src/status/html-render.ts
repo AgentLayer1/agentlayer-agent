@@ -1259,6 +1259,7 @@ const heartbeatConfig = (snap: StatusSnapshot): HeartbeatPageConfig => ({
   outcomeTone: OUTCOME_TONE,
   timeZone: snap.runtime.timezone,
   agent: snap.persona.name,
+  start: snap.heartbeat.words.start,
   markdownUrl: snap.markdownUrl
 });
 
@@ -1273,9 +1274,7 @@ const pageHeartbeats = (snap: StatusSnapshot): string => {
   const tabs = subTabs(
     HEARTBEAT_PANELS.map((id) => ({ id, label: `${id.charAt(0).toUpperCase()}${id.slice(1)}`, body: parts[id] }))
   );
-  const act = hint(
-    `In a Claude Code tab here, /heartbeat starts the heartbeat, /heartbeat list shows every job, and /heartbeat run, pause or resume followed by a job's name acts on one.`
-  );
+  const act = hint(esc(snap.heartbeat.words.act));
   const script = [
     jsonBlock('heartbeat-data', snap.heartbeat.view, 'HEARTBEAT'),
     jsonBlock('heartbeat-details', details, 'HEARTBEAT_DETAILS'),
@@ -1437,11 +1436,11 @@ const modTiles = (snap: StatusSnapshot): string => {
       ];
       return `<div class="tile" data-row><div class="tname"><span class="good">${esc(feature.title)}</span></div><div class="tdesc">${esc(
         feature.summary
-      )}</div><div class="tdesc dim">${esc(feature.where)}</div>${chips.length ? `<div class="tplays">${chips.join('')}</div>` : ''}</div>`;
+      )}</div><div class="tdesc dim">${esc(feature.where)}</div><div class="tdesc dim">On Codex: ${esc(feature.onCodex)}</div>${chips.length ? `<div class="tplays">${chips.join('')}</div>` : ''}</div>`;
     })
     .join('');
   return `${hint(
-    `In-process hooks for interactive Claude Code ${mods.floor} or newer. Codex and claude -p run without them: the CLI covers the commands and the session banner carries the notices. ${modsEvidence(
+    `In-process hooks for interactive Claude Code ${mods.floor} or newer. Other hosts run without them, and each says below what Codex has instead. ${modsEvidence(
       mods,
       snap.runtime.version
     )}`
