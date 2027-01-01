@@ -199,14 +199,14 @@ function Show-CodexPluginStep {
 # The marketplace the copy came from, when it isn't the one Codex has the plugin from now.
 function Get-CopyElsewhere {
   $from = Get-JsonField (Join-Path $Script:CodexCopy '.codex-marketplace.json') 'marketplace'
-  if ($from -ne $script:found.Codex.market) { if ($from) { $from } else { 'an unknown' } }
+  if ($from -ne $script:found.Codex.market) { if ($from) { "the $from marketplace" } else { 'an unknown marketplace' } }
 }
 
 function Test-CodexCopyStep {
   $want = $script:found.Codex.version
   if (-not (Test-Path $Script:CodexCopy)) { $Script:Detail = 'not made yet'; return $false }
   $from = Get-CopyElsewhere
-  if ($from) { $Script:Detail = "from the $from marketplace, and Codex has the plugin from $($script:found.Codex.market)"; return $false }
+  if ($from) { $Script:Detail = "from $from, and Codex has the plugin from $($script:found.Codex.market)"; return $false }
   $have = Get-JsonField (Join-Path $Script:CodexCopy '.claude-plugin' 'plugin.json') 'version'
   # A new agent's first session reads Codex's newest skills, so its copy is that version; one already here moves to it
   # with its own upgrade.

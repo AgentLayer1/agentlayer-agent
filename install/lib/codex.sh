@@ -259,7 +259,7 @@ al_codex_market_named() {
 al_codex_copy_elsewhere() {
   local from
   from=$(sed -n 's/.*"marketplace"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$AL_CODEX_COPY/.codex-marketplace.json" 2>/dev/null | head -n 1)
-  [[ $from != "$AL_CODEX_MARKET" ]] && printf '%s' "${from:-an unknown}"
+  [[ $from != "$AL_CODEX_MARKET" ]] && printf '%s' "${from:+the }${from:-an unknown} marketplace"
 }
 
 check_codex_copy() {
@@ -269,7 +269,7 @@ check_codex_copy() {
     return 1
   fi
   if from=$(al_codex_copy_elsewhere); then
-    AL_DETAIL="from the $from marketplace, and Codex has the plugin from $AL_CODEX_MARKET"
+    AL_DETAIL="from $from, and Codex has the plugin from $AL_CODEX_MARKET"
     return 1
   fi
   version=$(al_plugin_version "$AL_CODEX_COPY")

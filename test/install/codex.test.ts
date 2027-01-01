@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   agentHome,
@@ -182,6 +182,8 @@ describe('a copy Codex has moved past', () => {
     const other = (await guide(made, ['--list', '--name', 'Ada', '--marketplace'])).out;
     expect(other).toContain('from the acme marketplace, and Codex has the plugin from agentlayer');
     expect(other).toContain('/skills/init/scripts/codex-connect.ts --switch');
+    rmSync(join(made.home, '.local', 'state', 'agentlayer', 'plugin', '.codex-marketplace.json'));
+    expect((await guide(made, ['--list', '--name', 'Ada', '--marketplace'])).out).toContain('from an unknown marketplace');
     codexCopy(made, '2.1.0');
     expect((await guide(made, ['--list', '--name', 'Ada', '--marketplace'])).out).toContain('fixed copy · 2.1.0');
   });

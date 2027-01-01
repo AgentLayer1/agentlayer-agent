@@ -505,6 +505,13 @@ function Get-CodexParams($Machine, [string]$Version = '', [string]$Clone = '', [
   "`$Script:CodexCopy = '$copy'; function Get-CodexPlugin { $found }"
 }
 
+# The fixed copy codex-connect.ts makes, which says where it came from.
+function New-CodexCopy($Machine, [string]$Version, [string]$Market = 'agentlayer') {
+  $copy = New-PluginFolder $Machine 'state/plugin' -Packages -Version $Version
+  @{ marketplace = $Market } | ConvertTo-Json | Set-Content (Join-Path $copy '.codex-marketplace.json')
+  $copy
+}
+
 function Connect-ToCodex([string]$Folder, [string]$Root) {
   foreach ($part in '.claude', '.codex') { New-Item -ItemType Directory -Force -Path (Join-Path $Folder $part) | Out-Null }
   '{}' | Set-Content (Join-Path $Folder '.claude' 'settings.json')
@@ -549,7 +556,7 @@ Test-Case 'a marketplace install makes the fixed copy, then connects the folder 
   $first = Invoke-Scenario $machine $onlyCodex $params
   Assert-Contains $first.Out 'not made yet'
   Assert-Match $first.Out 'bun \S+codex-cache\S+codex-connect\.ts'
-  $copy = New-PluginFolder $machine 'state/plugin' -Packages -Version '1.9.0'
+  $copy = New-CodexCopy $machine '1.9.0'
   $second = Invoke-Scenario $machine $onlyCodex $params
   Assert-Contains $second.Out 'not connected yet'
   Assert-Contains $second.Out "codex-connect.ts --home $ada"
@@ -563,14 +570,14 @@ Test-Case 'a marketplace install makes the fixed copy, then connects the folder 
 Test-Case 'a copy from another marketplace is changed over, and one ahead of Codex is left' {
   $machine = New-Machine
   $null = New-AdaFolder $machine
-  $null = New-PluginFolder $machine 'state/plugin' -Packages -Version '1.10.0'
-  $record = Join-Path $machine.Base 'state' 'plugin' '.codex-marketplace.json'
+  $copy = New-CodexCopy $machine '1.10.0' 'acme'
   $params = "`$Name = 'Ada'; `$Marketplace = `$true; `$List = `$true; $(Get-CodexParams $machine '1.9.0')"
-  '{"marketplace":"acme"}' | Set-Content $record
   $other = Invoke-Scenario $machine $onlyCodex $params
   Assert-Contains $other.Out 'from the acme marketplace, and Codex has the plugin from agentlayer'
   Assert-Match $other.Out 'codex-connect\.ts --switch'
-  '{"marketplace":"agentlayer"}' | Set-Content $record
+  Remove-Item (Join-Path $copy '.codex-marketplace.json')
+  Assert-Contains (Invoke-Scenario $machine $onlyCodex $params).Out 'from an unknown marketplace'
+  $null = New-CodexCopy $machine '1.10.0'
   $ahead = Invoke-Scenario $machine $onlyCodex $params
   Assert-NotContains $ahead.Out 'not made yet'
   Assert-NotContains $ahead.Out 'and Codex has'
@@ -599,7 +606,7 @@ Test-Case 'a clone is checked for its packages, with no copy made of it' {
 Test-Case 'an agent here that runs in Codex is checked there, and the table starts it with codex' {
   $machine = New-Machine
   $oppi = New-Home $machine 'Oppi'
-  $copy = New-PluginFolder $machine 'state/plugin' -Packages -Version '1.9.0'
+  $copy = New-CodexCopy $machine '1.9.0'
   Connect-ToCodex $oppi $copy
   @{ plugin = 'agentlayer'; templateVersion = '1.8.1' } | ConvertTo-Json | Set-Content (Join-Path $oppi '.state' 'version.json')
   $run = Invoke-Scenario $machine $onlyCodex "`$Check = `$true; $(Get-CodexParams $machine '1.9.0')"
