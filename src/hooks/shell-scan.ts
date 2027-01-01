@@ -145,7 +145,9 @@ export function scanShell(source: string, dialect: ShellDialect = 'posix'): Shel
         const operator = REDIRECT.exec(rest)?.[0] ?? ch;
         words.push({ text: fd + operator, globbed: false, expands: false, operator: true });
         const delimiter = HEREDOC.exec(rest)?.[2];
-        if (delimiter !== undefined && !isArithmetic) {
+        // `$((cat <<X) | wc -l)` opens like arithmetic and isn't: a heredoc's line ends before the `))`.
+        const isShift = isArithmetic && /^.*\)\)/.test(rest);
+        if (delimiter !== undefined && !isShift) {
           heredocs.push(delimiter);
         }
         i += operator.length;

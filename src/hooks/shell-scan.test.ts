@@ -97,6 +97,7 @@ describe('scanShell', () => {
     for (const shift of ['echo $((1 << true))', 'echo $(( (1 << true) + 1 ))', '((x = 1 << true))']) {
       expect(texts(`${shift}\ngit stash\ntrue\nls`).map(({ words }) => words.join(' ')), shift).toContain('git stash');
     }
+    expect(last("echo $((cat <<X\ndon't\nX\n) | wc -l)\ngit stash")).toEqual(['git', 'stash']);
     expect(texts('echo $(($(cat <<X\ngit stash\nX\n) + 1))\nls').map(({ words }) => words.join(' '))).not.toContain('git stash');
     expect(last('ls # <<EOF\ngit stash')).toEqual(['git', 'stash']);
   });
