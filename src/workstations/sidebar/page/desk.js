@@ -1,10 +1,15 @@
 'use strict';
 
 const deskBar = (ui, model) => {
+  const search = h('button', { class: 'tool', 'aria-label': 'Search', onclick: ui.search }, icon('search'));
+  if (model.isEveryone) {
+    return [h('div', { class: 'identity' }, h('button', { onclick: () => ui.jump('inbox') },
+      h('span', { class: 'emoji' }, '📥'), h('strong', null, 'Everyone’s inbox'))), search];
+  }
   const [emoji, name, beat] = identityView(model);
   return [
     h('div', { class: 'identity' }, h('button', { 'aria-label': 'Go to inbox', onclick: () => ui.jump('inbox') }, emoji, name), beat),
-    h('button', { class: 'tool', 'aria-label': 'Search', onclick: ui.search }, icon('search')),
+    search,
     h('button', { class: 'tool', 'aria-label': 'Responsibilities',
       'aria-expanded': String(ui.open('jobs')), onclick: ui.settings }, icon('settings'))
   ];
@@ -109,6 +114,7 @@ const deskView = (ui, model, state) => {
       });
     });
   }
+  if (model.isEveryone) { return centerSections(ui, model, state); }
   const { lists } = model;
   const older = model.data.entry.olderReports;
   return [
@@ -143,7 +149,8 @@ const taskWidget = (ui, model, state) => {
 // `front` is what the top card of a closed stack says for the whole of it.
 const notification = (ui, model, item, group, front) => {
   const deferred = group === 'later';
-  const source = front ? front.label : item.standing ? 'Needs you' : titleCase(item.tags[0]);
+  const from = front ? front.label : item.standing ? 'Needs you' : titleCase(item.tags[0]);
+  const source = item.agent ? item.agent + ' · ' + from : from;
   const stamp = item.standing ? item.short : deferred ? 'Back ' + when(item.laterUntil) : when(item.at);
   const preview = [
     icon(item.standing ? 'alert' : front?.symbol || item.symbol, 'app-mark'),
@@ -172,7 +179,7 @@ const notificationStack = (ui, model, group, items, byType = false) => {
       'aria-label': (expanded ? 'Collapse ' : 'Show ') + items.length + ' ' + label,
       onclick: () => ui.fold(bundle)
     }, heading ? [icon(symbol), label] : '', h('span', null, expanded ? 'Show less' : items.length), trail()) : '',
-    byType && expanded ? h('div', { class: 'actions queue' }, queuesOf(model.data, items).map((action) => actionButton(ui, action))) : '',
+    byType && expanded ? h('div', { class: 'actions queue' }, model.queues(items).map((action) => actionButton(ui, action))) : '',
     visible.length ? h('div', { class: 'notices' + (visible.length < items.length ? ' stacked' : '') },
       visible.map((item) => notification(ui, model, item, group, front))) : ''
   );
@@ -181,7 +188,7 @@ const notificationStack = (ui, model, group, items, byType = false) => {
 const inboxViews = { stacks: ['Latest', 'list'], types: ['By type', 'layers'] };
 
 const centerSections = (ui, model, state) => [
-  taskWidget(ui, model, state),
+  model.isEveryone ? '' : taskWidget(ui, model, state),
   h('section', { id: 'inbox' },
     h('div', { class: 'title' },
       h('h1', null, icon('tray'), 'Inbox', h('span', { class: 'total' }, model.lists.all.length)),

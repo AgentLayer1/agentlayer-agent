@@ -12,18 +12,19 @@ interface Answer {
 
 // The page as the Mac app shows it: the plugin's own file, a handler for clicks, and the data handed in as values.
 const inApp = (answer: Answer | Promise<Answer>, isSeen = true) => {
-  const lines: string[] = [];
+  const lines: (string | { line: string; home: string })[] = [];
   const dom = new JSDOM(sidebarPageFor(FOLDERS.HOME), {
     url: 'file:///Users/ada/Agents/Ada/dashboard.sidebar.html',
     runScripts: 'dangerously',
     pretendToBeVisual: isSeen,
     beforeParse: (window) => {
       Object.assign(window, {
-        webkit: { messageHandlers: { oppi: { postMessage: async (line: string) => (lines.push(line), answer) } } }
+        webkit: { messageHandlers: { oppi: { postMessage: async (line: string | { line: string; home: string }) => (lines.push(line), answer) } } }
       });
     }
   });
   const show = (entry: object, heartbeat: object | null = null): number => dom.window.agentPanel.show(entry, heartbeat);
+  const showAll = (agents: object[]): number => dom.window.agentPanel.showAll(agents);
   const come = (isHidden: boolean): void => {
     Object.defineProperty(dom.window.document, 'hidden', { value: isHidden, configurable: true });
     dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'));
@@ -33,7 +34,7 @@ const inApp = (answer: Answer | Promise<Answer>, isSeen = true) => {
     buttons.find((button) => button.textContent === label)?.click();
     await Bun.sleep(0);
   };
-  return { lines, show, press, come, window: dom.window, document: dom.window.document };
+  return { lines, show, showAll, press, come, window: dom.window, document: dom.window.document };
 };
 
 const at = new Date().toISOString();
@@ -161,6 +162,46 @@ test('the work card opens on what is underway, saying what comes next, and on th
   without.show(entry({ threads: [] }));
   expect(without.document.querySelector('#work .choices [aria-pressed="true"]')?.textContent).toBe('Tasks');
   expect([...without.document.querySelectorAll('#work .choices button')].map((button) => button.textContent)).toEqual(['Tasks', 'Projects', 'Goals']);
+});
+
+describe('every agent’s inbox in one page', () => {
+  const agents = () => {
+    const [base] = entry().proposals;
+    const card = (id: string, minutesAgo: number, more: object = {}) =>
+      ({ ...base, id, title: id, at: new Date(Date.now() - minutesAgo * 60_000).toISOString(), ...more });
+    const ask = { options: [{ label: 'Yes', does: 'x' }, { label: 'No', does: 'x' }], pick: 1 };
+    return [
+      { home: 'H1', entry: { ...entry(), name: 'Ada', emoji: '🦊', proposals: [card('p-1', 5), card('p-q', 9, ask)] }, heartbeat: null },
+      { home: 'H2', entry: { ...entry(), home: '/Users/ada/Agents/Nova', name: 'Nova', emoji: '🦉', proposals: [card('p-1', 1), card('p-2', 7)] }, heartbeat: null }
+    ];
+  };
+  const open = (page: ReturnType<typeof inApp>, label: string) => page.document.querySelector<HTMLElement>(`[aria-label="${label}"]`)?.click();
+
+  test('puts the same kinds together, newest first, each under its agent’s name, and only the inbox', () => {
+    const page = inApp({ status: 'applied', line: '' });
+    expect(page.showAll(agents())).toBe(4);
+    open(page, 'Show 3 Proposals');
+    const rows = [...page.document.querySelectorAll('#bundle-proposals .notice-text')].map((row) => [row.querySelector('.notice-meta span')?.textContent, row.querySelector('b')?.textContent]);
+    expect(rows).toEqual([['🦉 Nova · Proposal', 'p-1'], ['🦊 Ada · Proposal', 'p-1'], ['🦉 Nova · Proposal', 'p-2']]);
+    expect(page.document.querySelector('#inbox .bundle')?.id).toBe('bundle-questions');
+    expect([page.document.querySelector('#work'), page.document.querySelector('#recent')]).toEqual([null, null]);
+  });
+
+  test('a press says whose it is, even for two cards of one id', async () => {
+    const page = inApp({ status: 'applied', line: '' });
+    page.showAll(agents());
+    open(page, 'Show 3 Proposals');
+    const starts = [...page.document.querySelectorAll<HTMLElement>('#bundle-proposals .actions .main')];
+    starts[0]?.click();
+    starts[1]?.click();
+    page.document.querySelector<HTMLElement>('#bundle-questions .answer')?.click();
+    await Bun.sleep(0);
+    expect(page.lines).toEqual([
+      { line: 'messages decide start p-1', home: 'H2' },
+      { line: 'messages decide start p-1', home: 'H1' },
+      { line: 'messages answer p-q 1', home: 'H1' }
+    ]);
+  });
 });
 
 test('by type, an open stack starts all the cards of one job together, and leaves out what only asks or closes', async () => {

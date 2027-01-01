@@ -138,12 +138,13 @@ const draw = (previous) => {
   const beat = bar.querySelector('.beat');
   if (beat) { beat.title = header[0].querySelector('.beat').title; }
   if (!sameChildren(bar, header)) { bar.replaceChildren(...header); }
-  const prior = previous?.data.entry;
-  if (!prior || prior.folder !== entry.folder || prior.dashboard !== entry.dashboard || prior.roadmap !== entry.roadmap) {
+  const prior = previous?.source;
+  shortcuts.hidden = Boolean(model.isEveryone);
+  if (!model.isEveryone && (!prior || prior.folder !== entry.folder || prior.dashboard !== entry.dashboard || prior.roadmap !== entry.roadmap)) {
     shortcuts.replaceChildren(...deskShortcuts(ui, model.data));
   }
   const children = deskView(ui, model, state).filter(Boolean);
-  if (prior && sameChildren(desk, children) && (prior === entry || JSON.stringify(prior) === JSON.stringify(entry))) { return; }
+  if (prior && sameChildren(desk, children) && (prior === model.source || JSON.stringify(prior) === JSON.stringify(model.source))) { return; }
 
   clearDepartures();
   const focus = document.activeElement;
@@ -184,7 +185,9 @@ const clearSearch = () => {
   state.query = '';
   find.hidden = true;
 };
-const sidebarAct = sidebarActions(() => entry);
+// On the page of every agent, each one's entry by its home; on an agent's own, empty.
+let everyone = [];
+const sidebarAct = sidebarActions((home) => (home ? everyone.find((agent) => agent.home === home)?.entry : entry));
 const ui = {
   // What the operator has typed as an answer so far, by card, so new data redraws the field with it.
   words: {},
@@ -272,7 +275,7 @@ document.addEventListener('keydown', (event) => {
     const first = picks()[0];
     first?.focus();
     first?.click();
-  } else if (target !== input && VIEWS.some((view) => view.key === key)) {
+  } else if (target !== input && !model.isEveryone && VIEWS.some((view) => view.key === key)) {
     ui.jump(VIEWS.find((view) => view.key === key).section);
   } else { return; }
   event.preventDefault();
@@ -306,6 +309,14 @@ watchFeed(desk, {
     entry = next;
     render(first);
     if (first) { pulse(); }
+  },
+  onEveryone: (agents, first) => {
+    everyone = agents;
+    if (!agents.length) { return; }
+    remember();
+    const previous = first ? null : model;
+    model = everyoneModel(agents);
+    draw(previous);
   },
   onHeartbeat: (view) => {
     const changed = JSON.stringify(view) !== JSON.stringify(heartbeat);

@@ -31,6 +31,8 @@ const typeStacks = (cards) => {
     .map((id) => ({ id, items: byJob.filter(({ stack }) => stack === id) }));
 };
 
+const soonestFirst = (left, right) => (left.dueOn || '9999').localeCompare(right.dueOn || '9999');
+
 const priorityRank = (task) => {
   if (task.priority === 'P0') { return 0; }
   if (task.due && daysUntil(task.due) <= SOON_DAYS) { return 1; }
@@ -118,7 +120,7 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
       key: 'msg:' + item.id, keys: also.map((other) => 'msg:' + other.item.id), type: titleCase(kind), symbol: maker.icon,
       job: item.responsibility || '',
       stack: kind === 'note' ? 'notes' : item.responsibility ? data.categoryOf(item.responsibility) || item.responsibility : 'sessions',
-      about: item.about, question: questionOf(data, item), draftText: item.draftText,
+      dueOn: entry.tasks.find(({ id }) => item.about && id.toLowerCase() === item.about)?.due || '', question: questionOf(data, item), draftText: item.draftText,
       ids: [item, ...also.map((other) => other.item)].map(({ id }) => id), canStart: kind === 'proposal' && !item.options && !item.closesTask,
       at: item.at, laterUntil: item.laterUntil, size, short: size || when(item.at),
       related: linkedJob(message) ? ['job:' + item.responsibility] : [],
@@ -175,8 +177,7 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
   const unrelated = (item) => !item.related.length;
   const cards = inbox.shown.map(({ item }) => byKey.get('msg:' + item.id)).filter(unrelated);
   // The question whose task presses soonest comes first; those with no date keep the newest first.
-  const dueOf = ({ about }) => entry.tasks.find(({ id }) => about && id.toLowerCase() === about)?.due || '9999';
-  const questions = cards.filter(({ question }) => question).sort((left, right) => dueOf(left).localeCompare(dueOf(right)));
+  const questions = cards.filter(({ question }) => question).sort(soonestFirst);
   const needs = { id: 'needs', items: groups.needs };
   const filled = (stack) => stack.items.length;
   const lists = {
@@ -192,7 +193,47 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
     types: [needs, ...typeStacks(cards)].filter(filled)
   };
   const home = homeOf(data, heartbeat);
-  return { data, groups, lists, byKey, home, goals, due: dueCountsOf(entry) };
+  return { source: entry, data, groups, lists, byKey, home, goals, due: dueCountsOf(entry), queues: (items) => queuesOf(data, items) };
+};
+
+// Every agent's inbox as one. Each item keeps the agent it came from, and so does everything it can do, so a press goes
+// back to that home and no other. An agent's work, reports and jobs stay on its own page.
+const everyoneModel = (agents) => {
+  const at = (home) => (action) => ({ ...action, home });
+  const all = agents.map(({ home, entry, heartbeat }) => {
+    const model = ideaModel(entry, heartbeat);
+    const agent = entry.emoji + ' ' + entry.name;
+    const own = (item) => ({
+      ...item, home, agent, key: home + '/' + item.key, keys: (item.keys || []).map((key) => home + '/' + key), related: [],
+      tags: [...item.tags, entry.name], actions: item.actions.map(at(home)),
+      question: item.question && {
+        id: home + '/' + item.question.id, options: item.question.options.map(at(home)), own: (words) => at(home)(item.question.own(words))
+      }
+    });
+    return { home, agent, model, own };
+  });
+  const gather = (pick) => all.flatMap(({ model, own }) => pick(model).map(own));
+  const newest = (left, right) => (Date.parse(right.at || '') || Infinity) - (Date.parse(left.at || '') || Infinity) || 0;
+  // The stacks each agent has, in the order one agent shows them, each holding everyone's.
+  const merged = (view, order) => order(all.flatMap(({ model }) => model.lists[view].map(({ id }) => id)).filter((id, index, ids) => ids.indexOf(id) === index))
+    .map((id) => {
+      const items = gather((model) => model.lists[view].find((stack) => stack.id === id)?.items || []);
+      return { id, items: view === 'types' || id === 'needs' ? items : items.sort(newest).sort(id === 'questions' ? soonestFirst : () => 0) };
+    });
+  const latest = ['needs', 'questions', 'proposals', 'notes'];
+  const groups = Object.fromEntries(searchAreas.map((area) => [area, ['proposals', 'notes', 'later'].includes(area) ? gather((model) => model.groups[area]) : []]));
+  return {
+    source: agents, isEveryone: true, groups, data: { entry: agents[0].entry, tasksByProject: new Map() },
+    byKey: new Map(Object.values(groups).flat().flatMap((item) => [item.key, ...item.keys].map((key) => [key, item]))),
+    lists: {
+      all: gather((model) => model.lists.all),
+      later: groups.later,
+      stacks: merged('stacks', (ids) => latest.filter((id) => ids.includes(id))),
+      types: merged('types', (ids) => ids.sort((left, right) => (right === 'needs') - (left === 'needs') || (left === 'notes') - (right === 'notes') || left.localeCompare(right)))
+    },
+    queues: (items) => all.flatMap(({ home, agent, model }) =>
+      model.queues(items.filter((item) => item.home === home)).map((action) => at(home)({ ...action, label: action.label + ' · ' + agent })))
+  };
 };
 
 const matchesQuery = (query) => {

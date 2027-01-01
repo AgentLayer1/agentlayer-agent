@@ -134,22 +134,25 @@ const sidebarActions = (getEntry) => {
   const inFlight = new Set();
   // `onRequested` runs once the plugin took a click on for later, not when it said there was nothing to do.
   return (action, onRequested) => {
-    const entry = getEntry();
+    const entry = getEntry(action.home);
     if (!entry) { return; }
     const route = routeAction(action, entry, navigator.platform);
     if (!macApp || !route.click) {
       here(route);
       return;
     }
-    if (inFlight.has(route.click)) { return; }
-    inFlight.add(route.click);
+    // On the page of every agent a click also says whose it is; the app runs it in that home.
+    const message = action.home ? { line: route.click, home: action.home } : route.click;
+    const sent = JSON.stringify(message);
+    if (inFlight.has(sent)) { return; }
+    inFlight.add(sent);
     const settle = progress(route.kind === 'copy' ? 'Folder' : route.label);
     const answered = (status, line) => {
-      inFlight.delete(route.click);
+      inFlight.delete(sent);
       settle(status !== 'failed', line);
       if (status === 'requested') { onRequested?.(); }
     };
-    macApp.postMessage(route.click)
+    macApp.postMessage(message)
       .then(({ status, line }) => answered(status, line), (error) => answered('failed', String(error?.message || error)));
   };
 };
