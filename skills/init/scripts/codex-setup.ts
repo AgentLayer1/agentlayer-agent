@@ -40,7 +40,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
-import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
+import { SETUP_ANSWERS, SETUP_ANSWERS_FLAG, WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
 import {
   CODEX_HOOK_COMMAND,
   codexAgentFile,
@@ -441,7 +441,7 @@ const SERVER_DEFAULTS = { tool_timeout_sec: 600, startup_timeout_sec: 30, defaul
 const agentTables = [
   `[mcp_servers.${pluginName}]`,
   'command = "bun"',
-  `args = [${[bunConfig, bunNoEnv, resolve(pluginRoot, 'src', 'server.ts'), WIRING_WRITE_FLAG].map(tomlString).join(', ')}]`,
+  `args = [${[bunConfig, bunNoEnv, resolve(pluginRoot, 'src', 'server.ts'), WIRING_WRITE_FLAG, SETUP_ANSWERS_FLAG].map(tomlString).join(', ')}]`,
   ...Object.entries(SERVER_DEFAULTS)
     .filter(([key]) => valueAt(existingTables, 'mcp_servers', pluginName, key) === undefined)
     .map(([key, value]) => tomlScalar(key, value)),
@@ -452,7 +452,7 @@ const agentTables = [
   'PLAYWRIGHT_BROWSERS_PATH = "0"',
   ...keptEntries(['mcp_servers', pluginName, 'env'], ['AGENT_HOME', 'PLAYWRIGHT_BROWSERS_PATH']),
   '',
-  ...toolTables(pluginName, `mcp__plugin_${pluginName}_${claudeServer}__`, [WIRING_WRITE]),
+  ...toolTables(pluginName, `mcp__plugin_${pluginName}_${claudeServer}__`, [WIRING_WRITE, SETUP_ANSWERS]),
   ...serverTables,
   // The posture: write the home and its repos, commit in them, reach the sites the home allows, never read the
   // secrets store. An approved escalation does not lift a profile (verified on 0.153), so every

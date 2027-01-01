@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
-import { WIRING_WRITE_FLAG } from '@/hooks/policy';
+import { SETUP_ANSWERS_FLAG, WIRING_WRITE_FLAG } from '@/hooks/policy';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
 
 /** Its own throwaway home, pinned before the tool resolves paths, so nothing lands in a real checkout. */
@@ -83,5 +83,8 @@ describe('wiring_write', () => {
     expect(offered()).not.toContain('wiring_write');
     expect(offered(WIRING_WRITE_FLAG)).toContain('wiring_write');
     expect(offered('--home-from-roots')).toContain('wiring_write');
+    // A home wired before the setup tool has no prompt for it, so the wiring tool's flag never brings it along.
+    expect(offered(WIRING_WRITE_FLAG)).not.toContain('setup_answers');
+    expect(offered(SETUP_ANSWERS_FLAG)).toContain('setup_answers');
   });
 });

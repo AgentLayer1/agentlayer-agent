@@ -4,7 +4,9 @@ The home's settings make the plugin auto-load on later launches, protect the hom
 
 **You write only what depends on the operator's answers; the plugin writes the rest.** In this order:
 
-1. **The answers**, merged by hand into the two files:
+1. **The answers.** When you have the `setup_answers` tool (under Codex, whose shell and file tools can't write `.claude/`), call it once with the agent's name, the timezone from Step 4, the path from Step 4b when one was captured, and the model only when Step 6c asked for it. The host shows the operator those values and asks once. It writes both files' keys, the code-root pair, `AGENT_GIT_REPOS`, `.claude/CLAUDE.md` and the language rules, keeps whatever was there, and returns `written` and `grants`, the folder outside the home the agent may now write: say that folder in one line. A no writes nothing: ask what to change, and call it again. Then go to 2.
+
+   Without that tool, merge them by hand into the two files:
    - `$HOME_DIR/.claude/settings.json`: `$schema` (`https://json.schemastore.org/claude-code-settings.json`) and `model`, the operator's explicit Step 6c answer (`"opus"` or `"fable"`), which on re-init replaces the prior value. The baseline fills it only in a home that names no model.
    - `$HOME_DIR/.claude/settings.local.json`: the keys listed at the end of this playbook.
 

@@ -88,6 +88,16 @@ Blank line, then the **Next** heading (same style as Ready), then the relaunch p
 >
 > **Do not set this if you have, or might later have, more than one agent home on this machine** (a work agent and a personal one, or another agent plugin's home). It's machine-wide and it wins outright over launch-directory resolution, so it captures *every* session for one home and makes the others unreachable. With multiple homes, isolation comes from where you launch, and the pin actively breaks it. Same rule for any other `AGENT_*` var in user-level settings: one value, every home. Per-home config belongs in `<HOME>/.claude/settings.local.json` under the neutral `AGENT_*` names. (Whatever you choose is visible on the dashboard's System → Environment page, with a tooltip explaining it.)
 >
+> **Under Codex** (`AGENT_HARNESS=codex`), leave out the three paragraphs above about `claude`, billing and the pin, and everything below up to the welcome, and print this instead. Leave the rows `Plugin reg`, `Status line` and `Training` out of the status block too: they are Claude Code's.
+>
+> > **Start a fresh session.** `/quit`, then:
+> >
+> > ```bash
+> > cd <HOME_DIR> && codex
+> > ```
+> >
+> > Always start <AGENT_NAME> from that folder. You already trusted it and its hooks. If Codex lists hooks to review again, check that each runs `src/cli.ts` from `<plugin root>`, and trust them: until then <AGENT_NAME> starts without its memory and saves nothing. Skills start with `$agentlayer:`, as in `$agentlayer:briefing`.
+>
 > **Then relaunch.** The plugin registration in `.claude/settings.local.json` only takes effect on a fresh session. Exit now (`/exit` or Ctrl+D) and relaunch:
 >
 > ```bash

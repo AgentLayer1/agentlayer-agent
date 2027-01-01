@@ -120,7 +120,9 @@ Stage `Avatar: knowledge/user/assets/avatar.<ext>` into the eventual `knowledge/
 
 ---
 
-## Step 5c — Optional: external storage for knowledge/ and projects/
+## Step 5c — Where the brain's folders live
+
+A first setup keeps `knowledge/`, `projects/` and `reports/` inside the home, and asks nothing: leave all three unset and go to Step 5d. Only when the operator brings up another place for them, and only under Claude Code, follow the rest of this step. Under another host, say they can be moved once the agent is running, and carry on with them inside.
 
 `AskUserQuestion`:
 
@@ -239,6 +241,8 @@ Parse the next message: if `looks good` → keep the proposal; if edits/addition
 ## Step 6c — Model
 
 For Codex, the shipped default is **Astra High** (`gpt-6.3-astra`, reasoning effort `high`). Step 7c writes this pair into the home's `.codex/config.toml`, filling each missing key and preserving existing home-level choices. Tell the operator that these home settings take precedence over their global Codex model and effort; they can change either locally. Model and effort are not part of the user-global paste note, except that a user config still set to a past home default (`gpt-6.2-sol`, `gpt-6.1-sol`, `gpt-6-astra`) is shown the line that replaces it.
+
+**Under Codex, stop here:** say which model and effort the home starts with, that they can change either in `.codex/config.toml`, and leave `AGENT_MODEL` unset. The question below is about Claude Code's model, which an operator with only Codex never uses; an upgrade run from Claude Code fills it later.
 
 The agent's project settings pin which Claude model powers this home. `AskUserQuestion`:
 

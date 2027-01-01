@@ -176,6 +176,9 @@ describe('MCP', () => {
       'force_ask'
     );
     expect(verdict(mcp(PLUGIN_NAME, 'wiring_write'), { settings: { permissions: { deny: [rule] } } })).toBe('deny');
+    expect(verdict(mcp(PLUGIN_NAME, 'setup_answers'), { settings: { permissions: { allow: ['mcp__plugin_agentlayer_agent'] } } })).toBe(
+      'force_ask'
+    );
   });
 
   test('another server’s tool needs an allow rule, else it is the host’s', () => {

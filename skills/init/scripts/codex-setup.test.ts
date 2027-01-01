@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
+import { SETUP_ANSWERS, SETUP_ANSWERS_FLAG, WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
 import { agentSlug, bunFlags, pluginName } from '../../../src/shared/naming';
 import { commandDomains } from './codex-operator-blocks';
 
@@ -322,13 +322,13 @@ describe('codex-setup mcp registration', () => {
     expect(config.project_doc_max_bytes).toBe(65_536);
     expect(config.mcp_servers[PLUGIN_NAME]).toEqual({
       command: 'bun',
-      args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts'), WIRING_WRITE_FLAG],
+      args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts'), WIRING_WRITE_FLAG, SETUP_ANSWERS_FLAG],
       tool_timeout_sec: 600,
       startup_timeout_sec: 30,
       default_tools_approval_mode: 'approve',
       env: { AGENT_HOME: home, PLAYWRIGHT_BROWSERS_PATH: '0' },
       // The flag offers the tool that writes the files the profile below keeps read-only, so its prompt always comes too.
-      tools: { [WIRING_WRITE]: { approval_mode: 'prompt' } }
+      tools: { [WIRING_WRITE]: { approval_mode: 'prompt' }, [SETUP_ANSWERS]: { approval_mode: 'prompt' } }
     });
     expect(config.permissions[PLUGIN_NAME].filesystem).toMatchObject({
       [join(home, '.claude')]: 'read',
@@ -907,7 +907,7 @@ describe('codex-setup mcp registration', () => {
     const written = readFileSync(json.mcp.path, 'utf-8');
     expect(written.match(new RegExp(`\\[mcp_servers\\.("?)${PLUGIN_NAME}\\1\\]`, 'g'))).toHaveLength(1);
     expect(Bun.TOML.parse(written)).toMatchObject({
-      mcp_servers: { [PLUGIN_NAME]: { args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts'), WIRING_WRITE_FLAG] } }
+      mcp_servers: { [PLUGIN_NAME]: { args: [...bunFlags(PLUGIN), resolve(PLUGIN, 'src', 'server.ts'), WIRING_WRITE_FLAG, SETUP_ANSWERS_FLAG] } }
     });
   });
 
@@ -1039,7 +1039,8 @@ describe('codex-setup pack servers', () => {
     expect(config.mcp_servers[PLUGIN_NAME].tools).toEqual({
       task_query: { approval_mode: 'approve' },
       curl_run: { approval_mode: 'prompt', output_token_limit: 4000 },
-      [WIRING_WRITE]: { approval_mode: 'prompt' }
+      [WIRING_WRITE]: { approval_mode: 'prompt' },
+      [SETUP_ANSWERS]: { approval_mode: 'prompt' }
     });
     expect(config.mcp_servers.xcode.tools).toEqual({ InvokeDebuggerCommand: { approval_mode: 'prompt' } });
     expect(run('--home', home, '--plugin-root', PLUGIN, '--write').json.mcp.changed).toBe(false);

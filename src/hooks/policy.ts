@@ -40,6 +40,14 @@ export const WIRING = ['.agents', '.claude', '.codex', MCP_FILE];
 export const WIRING_WRITE = 'wiring_write';
 /** Codex's registration passes this beside its own prompt for that tool, so a home wired before either never offers it unasked. */
 export const WIRING_WRITE_FLAG = '--offer-wiring-write';
+
+/** Saves the first setup's answers in the wiring (home/setup-answers.ts), asked about once, by what was answered. */
+export const SETUP_ANSWERS = 'setup_answers';
+/**
+ * Its own flag, never the wiring tool's: a home wired before this tool has no prompt for it in its Codex config, and there
+ * it would run unasked.
+ */
+export const SETUP_ANSWERS_FLAG = '--offer-setup-answers';
 const FROM_CLAUDE = 'Claude Code asks before this';
 const WRAPPERS = new Set(['command', 'env', 'exec', 'nice', 'nohup', 'sudo', 'time', 'timeout', 'xargs']);
 /** A wrapper's own flags, assignments and numbers (`env A=1`, `nice -n 5`, `timeout 10`) come before the command it runs. */
@@ -373,6 +381,12 @@ const mcpDecision = (server: string, tool: string, context: PolicyContext): Poli
     return {
       decision: 'force_ask',
       reason: "This changes the home's rules or wiring: check the file's path and its new content before allowing it."
+    };
+  }
+  if (server === pluginName() && tool === SETUP_ANSWERS) {
+    return {
+      decision: 'force_ask',
+      reason: "This saves these answers in the agent's settings, and lets it write the folder your code is in."
     };
   }
   if (holdsMcp(rulesOf(context.settings, 'ask'), server, tool)) {

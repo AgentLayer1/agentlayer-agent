@@ -8,6 +8,8 @@ Codex has no `@-import`, and a plugin can't bundle hooks or an MCP server that k
 
 Shell commands there reach only the sites the home allows, as under Claude Code: `sandbox.network.allowedDomains` and the `WebFetch(domain:…)` allows of the home's settings, less what the home or the operator blocks. Codex enforces it through a proxy it calls experimental, and its web search and MCP tools don't go through it. To add a site, add it to the home's Claude settings and call `codex_setup` again. Services on this machine (a test database, a dev server) are out of reach too, unless the home sets `sandbox.network.allowLocalBinding`; Codex then opens the local network as well.
 
+The setup guide connects the folder before the first Codex session, so the agent's tools are there from the first message, and this step then only brings the wiring up to date with the answers: the code folder Step 7 granted. Run it either way.
+
 Call `codex_setup` with `refreshPluginCopy: true`. It asks Codex to accept the config before writing it. When the tool isn't available, as in a first init from Codex, whose server this step registers, run the generator from the shell. Codex's shell can't write `.codex/`: there, hand the operator the same line for their own terminal, in a `( … )` with both real paths.
 
 ```bash

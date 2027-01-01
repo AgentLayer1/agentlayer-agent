@@ -76,6 +76,8 @@ Write the three identity files (filenames unique to an agent home, so they won't
 
 Write the operating manual and the Claude Code bridge. The manual is `AGENTS.md` at the home root: harness-neutral, read natively by every AGENTS.md-aware CLI. Claude Code does not read `AGENTS.md`, so `.claude/CLAUDE.md` bridges it — `@-imports` for the manual, the identity stack and the indexes, plus the few rules that apply only under Claude Code. **Collision-aware**: if `$HOME_DIR/AGENTS.md` already exists and is a project's own file (plugin installed into a repo that has one), append the manual below it rather than overwriting; a pre-existing `.claude/CLAUDE.md` likewise gets the bridge appended. A pre-existing root `CLAUDE.md` is **not** a collision — it stays the project's own file, and Claude Code loads it alongside the bridge. (An `AGENTS.md` that is already this agent's manual — a re-run the operator approved in Step 0 — is overwritten, not appended to.)
 
+Under Codex, leave out the three `.claude/` parts of this block (its `mkdir`, `render_bridge`, and the last `if`), which its shell can't write: `setup_answers` writes the bridge in the settings step.
+
 ```bash
 mkdir -p "$HOME_DIR/.claude"
 if grep -q '^## Memory Routing' "$HOME_DIR/AGENTS.md" 2>/dev/null; then
@@ -450,7 +452,7 @@ done
 
 Idempotent by file: any existing concept file is preserved (the `[ -f ]` check passes for empty files too — operators who want a seed permanently gone can `: > path/to/concept.md` to leave a 0-byte placeholder, rather than `rm`-ing it and getting it re-seeded on re-init).
 
-**Seed coding rules — preservation-aware.** The plugin bundles path-scoped coding rules under `templates/rules/*.md` (`typescript.md`, `swift.md`). Claude Code auto-loads any `.claude/rules/*.md` whose `paths:` frontmatter matches the file being edited, so seeding them gives the home sane language defaults from day one. The operator can edit or delete any of them.
+**Seed coding rules — preservation-aware.** The plugin bundles path-scoped coding rules under `templates/rules/*.md` (`typescript.md`, `swift.md`). Claude Code auto-loads any `.claude/rules/*.md` whose `paths:` frontmatter matches the file being edited, so seeding them gives the home sane language defaults from day one. The operator can edit or delete any of them. Under Codex `setup_answers` has already written them, so skip this block.
 
 ```bash
 mkdir -p "$HOME_DIR/.claude/rules"

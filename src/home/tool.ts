@@ -9,9 +9,10 @@
  * write the home's wiring, which their file tools and sandbox refuse.
  */
 import { FOLDERS, PLUGIN_VERSION, TIMEZONE, isInitialized } from '@/config';
-import { WIRING, WIRING_WRITE, WIRING_WRITE_FLAG, wiringTarget } from '@/hooks/policy';
+import { SETUP_ANSWERS, SETUP_ANSWERS_FLAG, WIRING, WIRING_WRITE, WIRING_WRITE_FLAG, wiringTarget } from '@/hooks/policy';
 import { historyStatus, restorePointer, setupHistory } from '@/home/history';
 import { SERVES_FROM_ROOTS } from '@/home/roots';
+import { saveSetupAnswers, type SavedAnswers } from '@/home/setup-answers';
 import { host } from '@/hosts/registry';
 import { valueAt } from '@/shared/json-block';
 import { bunFlags } from '@/shared/naming';
@@ -256,6 +257,24 @@ export const tools: ToolDef[] = [
             content: z.string().describe("The file's whole new content")
           },
           handler: async ({ path, content }): Promise<WiringWrite> => writeWiring(path, content)
+        })
+      ]
+    : []),
+  // Codex alone: Antigravity writes each file through the tool above, and Claude Code's own file tools ask.
+  ...(process.argv.includes(SETUP_ANSWERS_FLAG)
+    ? [
+        defineTool({
+          name: SETUP_ANSWERS,
+          description:
+            "Saves the first setup's answers in this home's settings, in one call: the timezone, the code folder and its grant, and the model, plus .claude/CLAUDE.md and the language rules where there are none. Keeps everything else those files hold. Only init calls it, once the operator has answered; the host shows them these values and asks. Returns { written, grants }, the folder outside the home the agent may now write.",
+          inputSchema: {
+            agent_name: z.string().min(1).describe("The agent's name, from Step 1b"),
+            home_timezone: z.string().min(1).describe('An IANA zone, e.g. Asia/Kuala_Lumpur'),
+            code_path: z.string().optional().describe('The absolute path of their main code repository; leave out when they gave none'),
+            model: z.string().optional().describe('The Claude model, only when Step 6c asked for it: opus, fable, or what they typed')
+          },
+          handler: async ({ agent_name, home_timezone, code_path, model }): Promise<SavedAnswers> =>
+            saveSetupAnswers({ agentName: agent_name, homeTimezone: home_timezone, codePath: code_path, model })
         })
       ]
     : [])
