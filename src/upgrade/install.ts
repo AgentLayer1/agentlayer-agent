@@ -8,7 +8,7 @@ import { runGroup } from '@/shared/process-group';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { copiedFrom, pluginCopyOf, refreshPluginCopy, type CopyResult } from './plugin-copy';
+import { copiedFrom, copyFetched, pluginCopyOf, refreshPluginCopy, wiringRoot, type CopyResult } from './plugin-copy';
 import { compareSemver } from './version';
 
 /** How the running plugin got onto this machine, which decides how it is brought up to date. */
@@ -86,6 +86,12 @@ export const installNow = async (upstream: string): Promise<Install> => {
 /** Brings the fixed copy to the version in `source`, a folder of the operator's Codex. */
 export const refreshCopyFrom = (source: string): Promise<CopyResult> =>
   refreshPluginCopy({ source, codexDir: codexDataDir() });
+
+/** Brings it to the newest version their Codex has fetched, when Codex fetches the plugin at all. */
+export const refreshCopy = (): Promise<CopyResult | null> => copyFetched(FOLDERS.ROOT, { codexDir: codexDataDir() });
+
+/** The plugin folder this home's Codex wiring names. */
+export const codexWiringRoot = (): string => wiringRoot(FOLDERS.ROOT, codexDataDir());
 
 const RELEASE_TAG = /^[0-9a-f]+\trefs\/tags\/v(\d+\.\d+\.\d+)$/;
 

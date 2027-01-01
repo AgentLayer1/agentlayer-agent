@@ -37,7 +37,7 @@ function Test-PluginStep([string]$Target) {
   $script:baseWantMarket = ''
   $script:plan = Get-Plan $Target
   $plan = $script:plan
-  $script:found = Get-PluginFor $Target $plan.Plugin
+  $script:found = Get-ClaudePluginFor $Target $plan.Plugin
   if (-not $script:found) {
     $Script:Detail = 'not installed for this folder'
     if ($plan.Plugin -ne $Script:Plugin) { $null = Find-BaseCopies $Target $plan.Base $plan.BaseClone }

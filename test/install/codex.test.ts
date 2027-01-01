@@ -126,6 +126,19 @@ describe('a copy that isn’t the one picked', () => {
     expect(out).toContain('codex plugin remove agentlayer@acme');
   });
 
+  test.concurrent('under the same name is taken out with its marketplace, which Codex won’t replace', async () => {
+    const taken = [{ market: 'agentlayer', source: 'https://github.com/acme/plugins.git' }];
+    const out = await listed(taken, ['--marketplace']);
+    const lines = ['remove agentlayer@agentlayer', 'marketplace remove agentlayer', 'marketplace add AgentLayer1/'].map(
+      (line) => out.indexOf(`codex plugin ${line}`)
+    );
+    expect(lines).toEqual(lines.toSorted((one, other) => one - other));
+    expect(lines).not.toContain(-1);
+    expect(await listed([{ market: 'acme', source: 'https://github.com/acme/plugins.git' }], ['--marketplace'])).not.toContain(
+      'marketplace remove'
+    );
+  });
+
   test.concurrent('beside the right one is taken out, and the right one stays', async () => {
     const out = await listed(
       [MARKET, { market: 'acme', source: 'https://github.com/acme/plugins.git' }],
@@ -161,6 +174,18 @@ describe('a copy that isn’t the one picked', () => {
 });
 
 describe('a copy Codex has moved past', () => {
+  test.concurrent('from another marketplace is changed over, and one ahead of Codex is left', async () => {
+    const made = codexMac();
+    folderOf(made);
+    codexPlugins(made, [MARKET]);
+    codexCopy(made, '2.0.0', true, 'acme');
+    const other = (await guide(made, ['--list', '--name', 'Ada', '--marketplace'])).out;
+    expect(other).toContain('from the acme marketplace, and Codex has the plugin from agentlayer');
+    expect(other).toContain('/skills/init/scripts/plugin-copy.ts --switch');
+    codexCopy(made, '2.1.0');
+    expect((await guide(made, ['--list', '--name', 'Ada', '--marketplace'])).out).not.toContain('plugin-copy.ts');
+  });
+
   test.concurrent('says both versions, and one cut off before its packages isn’t ready', async () => {
     const made = codexMac();
     folderOf(made);
@@ -257,6 +282,8 @@ describe('what the guide refuses for Codex', () => {
     const team = await guide(codexMac(), ['--host', 'codex', '--team', 'acme', '--marketplace', 'acme/plugins']);
     expect(team.code).toBe(2);
     expect(team.out).toContain('Claude Code for now');
+    const settled = await guide(codexMac(), ['--list', '--name', 'Ada', '--team', 'acme', '--marketplace', 'acme/plugins']);
+    expect(settled.out).toContain('✓ Runs in · Claude Code');
     const made = codexMac();
     folderOf(made);
     const old = await guide(made, ['--list', '--name', 'Ada', '--marketplace'], '', { STUB_CODEX: '0.150.0' });

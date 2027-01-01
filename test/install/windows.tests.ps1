@@ -86,8 +86,9 @@ $Params
 Invoke-Guide
 "@
   if (-not (Test-Path $Machine.Plugins)) { '[]' | Set-Content $Machine.Plugins }
+  $path = $env:PATH
   $env:PATH = '/usr/bin:/bin'
-  $output = $Keys | pwsh -NoProfile -Command $script 2>&1 | Out-String
+  try { $output = $Keys | pwsh -NoProfile -Command $script 2>&1 | Out-String } finally { $env:PATH = $path }
   [pscustomobject]@{ Code = $LASTEXITCODE; Out = $output; Calls = @(if (Test-Path $Machine.Log) { Get-Content $Machine.Log }) }
 }
 
@@ -532,6 +533,8 @@ Test-Case 'with both apps, the guide asks which runs the agent, and -App answers
   Assert-Equal $wrong.Code 2
   $team = Invoke-Scenario $machine $both '' '' $true '-App codex -Team acme -Repo acme/market'
   Assert-Equal $team.Code 2
+  $settled = Invoke-Scenario $machine $both "`$Name = 'Ada'; `$List = `$true" '' $true '-Team acme -Repo acme/market'
+  Assert-Contains $settled.Out 'Runs in · Claude Code'
 }
 
 Test-Case 'a marketplace install makes the fixed copy, then connects the folder to it' {
@@ -551,6 +554,32 @@ Test-Case 'a marketplace install makes the fixed copy, then connects the folder 
   Assert-Equal $ready.Code 0
   Assert-Contains $ready.Out "codex '`$agentlayer:init name=Ada'"
   Assert-Contains $ready.Out 'trust them'
+}
+
+Test-Case 'a copy from another marketplace is changed over, and one ahead of Codex is left' {
+  $machine = New-Machine
+  $null = New-AdaFolder $machine
+  $null = New-PluginFolder $machine 'state/plugin' -Packages -Version '1.10.0'
+  $record = Join-Path $machine.Base 'state' 'plugin.json'
+  $params = "`$Name = 'Ada'; `$Marketplace = `$true; `$List = `$true; $(Get-CodexParams $machine '1.9.0')"
+  '{"marketplace":"acme"}' | Set-Content $record
+  $other = Invoke-Scenario $machine $onlyCodex $params
+  Assert-Contains $other.Out 'from the acme marketplace, and Codex has the plugin from agentlayer'
+  Assert-Match $other.Out 'plugin-copy\.ts --switch'
+  '{"marketplace":"agentlayer"}' | Set-Content $record
+  $ahead = Invoke-Scenario $machine $onlyCodex $params
+  Assert-NotContains $ahead.Out 'plugin-copy.ts'
+  Assert-Contains $ahead.Out 'not connected yet'
+}
+
+Test-Case 'a folder in Windows'' long form, or through a link, is the same folder' {
+  $machine = New-Machine
+  . $guide
+  $folder = New-Item -ItemType Directory -Force -Path (Join-Path $machine.Base 'clone')
+  $link = New-Item -ItemType SymbolicLink -Path (Join-Path $machine.Base 'link') -Target $folder.FullName
+  Assert-Equal (Test-SameFolder $link.FullName $folder.FullName) $true
+  Assert-Equal (Get-RealPath '\\?\C:\code\plugin') 'C:\code\plugin'
+  Assert-Equal (Get-RealPath '\\?\UNC\nas\code') '\\nas\code'
 }
 
 Test-Case 'a clone is checked for its packages, with no copy made of it' {

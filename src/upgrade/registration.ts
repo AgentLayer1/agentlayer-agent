@@ -13,6 +13,7 @@ import { listDirs } from '@/shared/text';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
+import { compareSemver } from './version';
 
 /** Where consumers install from, and the marketplace repos that name replaced. */
 export const PUBLISHED = {
@@ -53,6 +54,8 @@ export interface RegistrationDirs {
   claudeDir?: string;
   codexDir?: string;
   geminiDir?: string;
+  /** The home is about to be wired for Codex, so what its Codex has counts already. */
+  isCodexNext?: boolean;
 }
 
 interface ClaudeMarketplace {
@@ -82,7 +85,8 @@ export const checkRegistration = ({
   pluginRoot,
   claudeDir = resolveEnv('CLAUDE_CONFIG_DIR') ?? resolve(homedir(), '.claude'),
   codexDir = codexDataDir(),
-  geminiDir = resolve(homedir(), '.gemini')
+  geminiDir = resolve(homedir(), '.gemini'),
+  isCodexNext = false
 }: RegistrationDirs): RegistrationReport => {
   const warnings: string[] = [];
   /** A host registry or home file; one that does not parse is reported, not fatal. */
@@ -214,7 +218,7 @@ export const checkRegistration = ({
       });
     }
   }
-  const codexWired = codexHost.usedBy(home);
+  const codexWired = isCodexNext || codexHost.usedBy(home);
   const codexIds = codexWired ? Object.keys(config.plugins ?? {}).filter((id) => id.startsWith(`${plugin}@`)) : [];
   if (codexWired && codexIds.length === 0) {
     const [source, catalog] =
@@ -240,6 +244,10 @@ export const checkRegistration = ({
         return [];
       }
       const fromGit = config.marketplaces?.[marketplace]?.source_type === 'git';
+      // Codex updates these by itself, so a newer one is ahead of this plugin and waits for its upgrade.
+      if (fromGit && cached.some((name) => compareSemver(name, version) > 0)) {
+        return [];
+      }
       const steps: [string, ...string[]][] = [
         ...(fromGit ? [['codex', 'plugin', 'marketplace', 'upgrade', marketplace] satisfies [string, ...string[]]] : []),
         ['codex', 'plugin', 'remove', id],

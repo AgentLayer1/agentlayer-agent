@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { SETUP_ANSWERS, SETUP_ANSWERS_FLAG, WIRING_WRITE, WIRING_WRITE_FLAG } from '../../../src/hooks/policy';
@@ -125,6 +125,29 @@ describe('codex-setup hooks', () => {
   test('defaults the plugin root to the checkout this script lives in', () => {
     const { json } = run('--home', HOME);
     expect(json.hooks.SessionEnd[0].hooks[0].command).toContain(`"${CLI}"`);
+  });
+
+  test('names the fixed copy instead once Codex fetches the plugin from where the copy came', () => {
+    const user = scratch();
+    const copy = join(user, '.local', 'state', PLUGIN_NAME, 'plugin');
+    const codex = join(user, '.codex');
+    mkdirSync(join(copy, '.claude-plugin'), { recursive: true });
+    mkdirSync(codex);
+    cpSync(resolve(import.meta.dir, '..', '..', '..', '.claude-plugin', 'plugin.json'), join(copy, '.claude-plugin', 'plugin.json'));
+    writeFileSync(`${copy}.json`, '{"marketplace":"acme"}');
+    const cliOf = (type: string): string => {
+      writeFileSync(
+        join(codex, 'config.toml'),
+        `[marketplaces.acme]\nsource_type = "${type}"\nsource = "/code/acme"\n\n[plugins."${PLUGIN_NAME}@acme"]\nenabled = true\n`
+      );
+      const proc = spawnSync(process.execPath, [SCRIPT, '--home', HOME, '--claude-user-settings', NO_USER], {
+        encoding: 'utf-8',
+        env: { ...process.env, HOME: user, USERPROFILE: user, CODEX_HOME: codex }
+      });
+      return JSON.parse(proc.stdout).hooks.SessionEnd[0].hooks[0].command;
+    };
+    expect(cliOf('git')).toContain(`"${join(copy, 'src', 'cli.ts')}"`);
+    expect(cliOf('local'), 'a clone').toContain(`"${CLI}"`);
   });
 
   test('double-quotes paths with spaces and apostrophes, the one quoting sh and PowerShell share', () => {

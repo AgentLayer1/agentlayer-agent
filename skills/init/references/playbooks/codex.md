@@ -10,7 +10,7 @@ Shell commands there reach only the sites the home allows, as under Claude Code:
 
 The setup guide connects the folder before the first Codex session, so the agent's tools are there from the first message, and this step then only brings the wiring up to date with the answers: the code folder Step 7 granted. Run it either way.
 
-Call `codex_setup` with `refreshPluginCopy: true`. It asks Codex to accept the config before writing it. When the tool isn't available, as in a first init from Codex, whose server this step registers, run the generator from the shell. Codex's shell can't write `.codex/`: there, hand the operator the same line for their own terminal, in a `( … )` with both real paths.
+Call `codex_setup` with `refreshPluginCopy: true`. It asks Codex to accept the config before writing it. When the tool isn't available under Claude Code or Antigravity, run the generator from the shell. Under Codex a missing tool means the folder was never connected: go back to the line in [preflight](preflight.md).
 
 ```bash
 bun "$PLUGIN_ROOT/skills/init/scripts/codex-setup.ts" --home "$HOME_DIR" --write

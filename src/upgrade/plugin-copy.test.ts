@@ -13,7 +13,15 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { installOf } from './install';
-import { codexMarketplaceOf, copiedFrom, fetchedSince, pluginCopyOf, refreshPluginCopy } from './plugin-copy';
+import {
+  codexMarketplaceOf,
+  copiedFrom,
+  copyFetched,
+  fetchedSince,
+  pluginCopyOf,
+  refreshPluginCopy,
+  wiringRoot
+} from './plugin-copy';
 
 let root = '';
 beforeEach(() => {
@@ -88,9 +96,83 @@ test('copies from nowhere else: another marketplace, a clone, another plugin, or
   put(join(root, 'elsewhere', '.claude-plugin', 'plugin.json'), '{"name":"agentlayer","version":"9.0.0"}');
   expect((await refresh(join(root, 'elsewhere'))).ok).toBe(false);
   expect(
-    codexMarketplaceOf(join(codexDir(), 'plugins', 'cache', 'acme', 'another', '1.0.0'), codexDir())
+    codexMarketplaceOf(
+      join(codexDir(), 'plugins', 'cache', 'acme', 'another', '1.0.0'),
+      join(codexDir(), 'plugins', 'cache')
+    )
   ).toBeUndefined();
   expect(code()).toBe('// 1.0.0');
+});
+
+test('never goes back a version, whoever finishes last', async () => {
+  const [older, newer] = [cached('1.9.0'), cached('1.10.0')];
+  const late = await refresh(older, {
+    install: async (dir) => {
+      await refresh(newer);
+      return install(dir);
+    }
+  });
+  expect(late).toMatchObject({ ok: true, changed: false, version: '1.10.0' });
+  expect(await refresh(older)).toMatchObject({ ok: true, changed: false, version: '1.10.0' });
+  expect(code()).toBe('// 1.10.0');
+  expect(beside()).toEqual(['plugin', 'plugin.json']);
+});
+
+test('follows the operator to another marketplace only when told to, whatever version it has', async () => {
+  await refresh(cached('2.0.0'));
+  const other = cached('1.0.0', 'other');
+  expect((await refresh(other)).ok).toBe(false);
+  expect(await refresh(other, { isSwitch: true })).toMatchObject({ ok: true, changed: true, version: '1.0.0' });
+  expect([code(), copiedFrom(root)]).toEqual(['// 1.0.0', 'other']);
+});
+
+test('a copy that lost its record gets it back', async () => {
+  const source = cached('1.0.0');
+  await refresh(source);
+  rmSync(`${pluginCopyOf(root)}.json`);
+  expect(await refresh(source)).toMatchObject({ ok: true, changed: false });
+  expect(copiedFrom(root)).toBe('acme');
+});
+
+const registered = (...marketplaces: [name: string, type: 'git' | 'local'][]): void =>
+  put(
+    join(codexDir(), 'config.toml'),
+    marketplaces
+      .map(
+        ([name, type]) =>
+          `[marketplaces.${name}]\nsource_type = "${type}"\nsource = "/from/${name}"\n\n[plugins."agentlayer@${name}"]\nenabled = true\n`
+      )
+      .join('\n')
+  );
+
+test('the wiring names the copy only while Codex fetches the plugin from where the copy came', async () => {
+  const [own, copy] = [join(root, 'claude', '1.0.0'), pluginCopyOf(root)];
+  const named = () => wiringRoot(own, codexDir(), root);
+  registered(['acme', 'git']);
+  expect(named(), 'no copy yet').toBe(own);
+  await refresh(cached('1.0.0'));
+  expect(named()).toBe(copy);
+  registered(['other', 'git']);
+  expect(named(), 'another marketplace').toBe(own);
+  registered(['acme', 'git'], ['dev', 'local']);
+  expect(named(), 'a clone beside it').toBe(own);
+  put(join(codexDir(), 'config.toml'), '');
+  expect(named(), 'not in Codex').toBe(own);
+});
+
+test('the newest version Codex fetched becomes the copy, and never under the session that runs it', async () => {
+  const own = join(root, 'claude', '1.0.0');
+  const fetch = (from = own) => copyFetched(from, { codexDir: codexDir(), userHome: root, install });
+  registered(['acme', 'git']);
+  expect(await fetch(), 'nothing fetched').toBeNull();
+  cached('1.9.0');
+  cached('1.10.0');
+  expect(await fetch()).toMatchObject({ ok: true, changed: true, version: '1.10.0' });
+  cached('1.11.0');
+  expect(await fetch(pluginCopyOf(root))).toBeNull();
+  expect(code()).toBe('// 1.10.0');
+  registered(['dev', 'local']);
+  expect(await fetch(), 'a clone').toBeNull();
 });
 
 test('clears what a run that was cut off left, and not one that may still be going', async () => {

@@ -106,11 +106,22 @@ deletes the folder the last version was in, so every home runs from one fixed co
 `{ copy: true, pluginRoot: "<that version folder>" }`. It copies that version with its packages (several minutes while
 Chromium downloads) and leaves the old copy working when anything fails.
 
-- `changed: true`: the code on disk is new and this session's tools are not. Have the operator quit, start Codex again from
-  the home and run this again. **Stop.**
-- `changed: false`, `ok: true`: already that version. `PLUGIN_ROOT` is the result's `dir`; carry on.
+- `ok: true`, and `changed` is true or `ping`'s `version` isn't the result's `version`: this session's tools are not that
+  code yet, and this home may still name the folder they came from. Call `codex_setup`, which points it at the copy; when
+  that is refused, show its `stderr`. Have the operator quit, start Codex again from the home (and trust the hooks, when it
+  asks) and run this again. **Stop.**
+- `ok: true` otherwise: already that version. `PLUGIN_ROOT` is the result's `dir`; carry on.
 - `ok: false`: show `message`. When it names the operator's own clone, `PLUGIN_ROOT` is the one the session context names;
   carry on. Otherwise stop.
+
+When `run_upgrade` isn't among your tools, or takes no `copy`, this home still runs a release from before the copy. Hand the
+operator this line for their own terminal, every path real: `<version folder>` is the one above, and `<COPY>` is
+`.local/state/agentlayer/plugin` in their user folder. Then they quit, start Codex here again, trust the hooks when it asks,
+and run this again. **Stop.**
+
+```bash
+( bun "<version folder>/skills/init/scripts/plugin-copy.ts" && bun "<COPY>/skills/init/scripts/home-baseline.ts" --home "<home>" --write && bun "<COPY>/skills/init/scripts/codex-setup.ts" --home "<home>" --write )
+```
 
 **`GIT_CHECKOUT` → bring the plugin code current before reading versions.** Call
 `github_fast_forward` with `repos: ["<PLUGIN_ROOT>"]` — it runs outside the Bash

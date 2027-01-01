@@ -17,9 +17,13 @@ function Read-Json([string]$File) {
   try { Get-Content $File -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
 }
 
+# The folder a path leads to, links followed. Codex saves a folder in Windows' long form, `\\?\C:\…`.
 function Get-RealPath([string]$Folder) {
-  $found = Resolve-Path $Folder -ErrorAction SilentlyContinue
-  if ($found) { $found.Path } else { $Folder }
+  $plain = $Folder -replace '^\\\\\?\\(UNC\\)?', $(if ($Folder -like '\\[?]\UNC\*') { '\\' } else { '' })
+  $found = Get-Item -LiteralPath $plain -Force -ErrorAction SilentlyContinue
+  if (-not $found) { return $plain }
+  $target = $found.ResolveLinkTarget($true)
+  $(if ($target) { $target.FullName } else { $found.FullName }).TrimEnd('\', '/')
 }
 
 function Test-SameFolder([string]$First, [string]$Second) {
@@ -166,7 +170,7 @@ function Read-Market([string[]]$Homes) {
   Add-Offer $offers "$($Script:Plugin)@$($Script:MarketplaceName)" "$($Script:Plugin)@$($Script:MarketplaceName)" "$($Script:Plugin)`tthe AgentLayer marketplace" ''
   foreach ($folder in $Homes) {
     $top = Get-TopPlugin $folder
-    $copy = Get-PluginFor $folder $top
+    $copy = Get-ClaudePluginFor $folder $top
     if ($copy -and $copy.Enabled -and -not $copy.Dev) {
       Add-Offer $offers "$top@$($copy.Source)" "$top@$($copy.Source)" "$top`tthe $($copy.Source) marketplace" (Split-Path $folder -Leaf)
     }

@@ -20,10 +20,10 @@ const RULES = ['typescript', 'swift'];
 export interface SetupAnswers {
   readonly agentName: string;
   readonly homeTimezone: string;
-  /** The Claude model they picked or typed; absent when Claude Code isn't used here. */
-  readonly model?: string;
   /** Their main code repository. */
   readonly codePath?: string;
+  /** What the agent may write of it: the repository alone, or the folder it sits in. */
+  readonly writableFolder?: string;
 }
 
 export interface SavedAnswers {
@@ -43,22 +43,18 @@ const isTimezone = (zone: string): boolean => {
 
 const isFolder = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 
-/**
- * The folder the agent gets for code: the one the repository sits in, so its worktrees and sibling repositories are in
- * reach, or the repository alone when that would hand over the operator's whole user folder, or more.
- */
-export const codeRootOf = (codePath: string, home: string, userHome: string): string | undefined => {
-  const [repo, agent, user] = [codePath, home, userHome].map(resolvedPath) as [string, string, string];
-  if (repo === agent || isInside(repo, agent)) {
-    return undefined;
-  }
-  const parent = dirname(repo);
-  const holdsUser = parent === user || isInside(user, parent);
-  return holdsUser || isInside(agent, parent) ? repo : parent;
-};
+/** Whether a folder is the operator's own or the agent's, or holds one of them. */
+const holdsMore = (folder: string, home: string, userHome: string): boolean =>
+  [home, userHome].map(resolvedPath).some((kept) => folder === kept || isInside(kept, folder));
+
+/** The folder the agent gets for code; undefined when the code is in its home, which it writes already. */
+const grantOf = ({ codePath, writableFolder }: SetupAnswers, home: string): string | undefined =>
+  codePath === undefined || isInside(resolvedPath(codePath), resolvedPath(home))
+    ? undefined
+    : resolvedPath(writableFolder ?? codePath);
 
 const problemWith = (
-  { agentName, homeTimezone, model, codePath }: SetupAnswers,
+  { agentName, homeTimezone, codePath, writableFolder }: SetupAnswers,
   home: string,
   userHome: string
 ): string | null => {
@@ -68,18 +64,25 @@ const problemWith = (
   if (!isTimezone(homeTimezone)) {
     return `${homeTimezone} isn't a timezone, such as Asia/Kuala_Lumpur`;
   }
-  if (model !== undefined && !/^[\w.:[\]-]+$/.test(model)) {
-    return `"${model}" isn't a model's name`;
-  }
   if (codePath === undefined) {
-    return null;
+    return writableFolder === undefined ? null : `${writableFolder} needs the repository it is for`;
   }
   if (!isAbsolute(codePath) || !isFolder(codePath)) {
     return `${codePath} isn't a folder on this computer`;
   }
-  const [repo, user] = [resolvedPath(codePath), resolvedPath(userHome)];
-  return repo === user || isInside(user, repo) || isInside(resolvedPath(home), repo)
-    ? `${codePath} holds more than code: name the repository itself`
+  const repo = resolvedPath(codePath);
+  if (holdsMore(repo, home, userHome)) {
+    return `${codePath} holds more than code: name the repository itself`;
+  }
+  if (writableFolder === undefined) {
+    return null;
+  }
+  const folder = resolvedPath(writableFolder);
+  if (![repo, dirname(repo)].includes(folder)) {
+    return `${writableFolder} is neither ${codePath} nor the folder it sits in`;
+  }
+  return holdsMore(folder, home, userHome)
+    ? `${writableFolder} holds more than code: give the repository alone`
     : null;
 };
 
@@ -93,9 +96,17 @@ const reposIn = (root: string, codePath: string): string[] => {
   return found.length ? found : [codePath];
 };
 
-const withListed = (holder: unknown, key: string, entry: string): Record<string, unknown> => {
+/** `holder` with the code grant in one of its lists set to `grant`, in place of the ones an earlier answer gave. */
+const withGrant = (
+  holder: unknown,
+  key: string,
+  grant: string | undefined,
+  earlier: readonly string[]
+): Record<string, unknown> => {
   const record = isRecord(holder) ? holder : {};
-  return { ...record, [key]: [...new Set([...stringsOf(record[key]), entry])] };
+  const kept = stringsOf(record[key]).filter((path) => !earlier.includes(path) && path !== grant);
+  const list = [...kept, ...(grant ? [grant] : [])];
+  return list.length > 0 || key in record ? { ...record, [key]: list } : record;
 };
 
 /**
@@ -115,15 +126,18 @@ export const saveSetupAnswers = (
   const [sharedPath, localPath] = [join(claude, 'settings.json'), join(claude, 'settings.local.json')];
   // Both are read before either is written: one that doesn't parse stops the whole call.
   const [shared, local] = [readSettingsFile(sharedPath), readSettingsFile(localPath)];
-  const { agentName, homeTimezone, model, codePath } = answers;
-  const root = codePath === undefined ? undefined : codeRootOf(codePath, home, userHome);
+  const { agentName, homeTimezone, codePath } = answers;
+  const root = grantOf(answers, home);
   const sandbox = isRecord(local.sandbox) ? local.sandbox : {};
+  const env = isRecord(local.env) ? local.env : {};
+  const before = typeof env.AGENT_CODE_PATH === 'string' ? env.AGENT_CODE_PATH : '';
+  const earlier = before ? [before, resolvedPath(before)].flatMap((path) => [path, dirname(path)]) : [];
 
-  writeJsonAtomic(sharedPath, { $schema: SCHEMA, ...shared, ...(model ? { model } : {}) });
+  writeJsonAtomic(sharedPath, { $schema: SCHEMA, ...shared });
   writeJsonAtomic(localPath, {
     ...local,
     env: {
-      ...(isRecord(local.env) ? local.env : {}),
+      ...env,
       AGENT_HOME_TIMEZONE: homeTimezone,
       ...(codePath === undefined
         ? {}
@@ -132,11 +146,11 @@ export const saveSetupAnswers = (
             AGENT_GIT_REPOS: (root && root !== resolvedPath(codePath) ? reposIn(root, codePath) : [codePath]).join(',')
           })
     },
-    ...(root === undefined
+    ...(codePath === undefined || (root === undefined && earlier.length === 0)
       ? {}
       : {
-          permissions: withListed(local.permissions, 'additionalDirectories', root),
-          sandbox: { ...sandbox, filesystem: withListed(sandbox.filesystem, 'allowWrite', root) }
+          permissions: withGrant(local.permissions, 'additionalDirectories', root, earlier),
+          sandbox: { ...sandbox, filesystem: withGrant(sandbox.filesystem, 'allowWrite', root, earlier) }
         })
   });
 

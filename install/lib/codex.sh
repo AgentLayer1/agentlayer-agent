@@ -77,10 +77,11 @@ show_codex() {
 # The operator's own Codex config says which copy is installed, never a file in an agent's folder. Sets AL_CODEX_MARKET,
 # AL_CODEX_REPO (where that marketplace comes from), AL_CODEX_CLONE (its plugin folder, when it's a folder on this
 # machine), AL_CODEX_CACHE (Codex's own copy), AL_CODEX_VERSION, AL_CODEX_ENABLED, and AL_CODEX_EXTRA, other copies
-# turned on, comma-separated. False when Codex has none.
+# turned on, comma-separated. AL_CODEX_MARKETS lists every marketplace Codex knows, a name and its source a line. False
+# when Codex has no copy.
 al_codex_plugin() {
-  local fields
-  fields=$(AL_DIR="${CODEX_HOME:-$HOME/.codex}" AL_BASE="$AL_PLUGIN" bun -e '
+  local found
+  found=$(AL_DIR="${CODEX_HOME:-$HOME/.codex}" AL_BASE="$AL_PLUGIN" bun -e '
     const { readFileSync, readdirSync } = require("node:fs");
     const { join, resolve } = require("node:path");
     const { AL_DIR: dir, AL_BASE: base } = process.env;
@@ -89,8 +90,9 @@ al_codex_plugin() {
       .filter(([id]) => id.startsWith(`${base}@`))
       .map(([id, entry]) => ({ market: id.slice(base.length + 1), enabled: entry?.enabled !== false }))
       .sort((one, other) => Number(other.enabled) - Number(one.enabled));
+    const markets = Object.entries(config.marketplaces ?? {}).map(([name, from]) => [name, from.source ?? ""].join("\x1f"));
     const [copy] = copies;
-    if (!copy) process.exit(1);
+    if (!copy) { console.log(["", ...markets].join("\n")); process.exit(0); }
     const from = config.marketplaces?.[copy.market] ?? {};
     const json = (path) => { try { return JSON.parse(readFileSync(path, "utf8")); } catch { return undefined; } };
     const entry = from.source_type === "local"
@@ -102,9 +104,12 @@ al_codex_plugin() {
       .sort((one, other) => one.localeCompare(other, "en", { numeric: true }));
     const version = versions.at(-1) ?? "";
     const extra = copies.slice(1).filter((item) => item.enabled).map((item) => item.market).join(",");
-    console.log([copy.market, from.source ?? "", clone, version && join(cache, version), version, copy.enabled, extra].join("\x1f"));
-  ' 2>/dev/null </dev/null) || fields=""
-  IFS=$AL_SEP read -r AL_CODEX_MARKET AL_CODEX_REPO AL_CODEX_CLONE AL_CODEX_CACHE AL_CODEX_VERSION AL_CODEX_ENABLED AL_CODEX_EXTRA <<<"$fields"
+    const fields = [copy.market, from.source ?? "", clone, version && join(cache, version), version, copy.enabled, extra];
+    console.log([fields.join("\x1f"), ...markets].join("\n"));
+  ' 2>/dev/null </dev/null) || found=""
+  AL_CODEX_MARKETS=""
+  [[ $found != *$'\n'* ]] || AL_CODEX_MARKETS=${found#*$'\n'}
+  IFS=$AL_SEP read -r AL_CODEX_MARKET AL_CODEX_REPO AL_CODEX_CLONE AL_CODEX_CACHE AL_CODEX_VERSION AL_CODEX_ENABLED AL_CODEX_EXTRA <<<"${found%%$'\n'*}"
   [[ -n $AL_CODEX_MARKET ]]
 }
 
@@ -193,8 +198,10 @@ show_codex_plugin() {
     al_para "This adds the plugin to Codex. Codex installs a plugin for every folder, but it only acts as an agent in a folder that is one."
   fi
   if [[ -n $clone ]]; then
+    al_codex_free_name "${source:-$AL_DEV_MARKETPLACE}" "$clone"
     lines+=("$codex plugin marketplace add $(al_show_path "$clone")" "$codex plugin add $AL_PLUGIN@${source:-$AL_DEV_MARKETPLACE}")
   elif [[ $repo == "$AL_MARKETPLACE_REPO" || -z $repo ]]; then
+    al_codex_free_name "$AL_MARKETPLACE_NAME" "$AL_MARKETPLACE_REPO"
     lines+=("$codex plugin marketplace add $AL_MARKETPLACE_REPO" "$codex plugin add $AL_PLUGIN@$AL_MARKETPLACE_NAME")
   else
     al_codex_market_named "$repo"
@@ -202,10 +209,21 @@ show_codex_plugin() {
       lines+=("$codex plugin add $AL_PLUGIN@$AL_CODEX_NAMED")
     else
       al_note "Run this, then press Enter: the next line needs the name Codex gives that marketplace."
+      [[ -z $AL_CODEX_MARKETS ]] || al_note "If Codex says the name is taken, take the old one out first: $codex plugin marketplace remove and that name."
       lines+=("$codex plugin marketplace add $(al_show_path "$repo")")
     fi
   fi
   al_box "${lines[@]}"
+}
+
+# Codex adds no marketplace under a name it has from somewhere else, so that one is taken out first. Adds to the
+# caller's lines.
+al_codex_free_name() {
+  local name source
+  while IFS=$AL_SEP read -r name source; do
+    [[ $name != "$1" ]] || al_same_repo "$source" "$2" || al_same_folder "$source" "$2" ||
+      lines+=("$codex plugin marketplace remove $name")
+  done <<<"$AL_CODEX_MARKETS"
 }
 
 # AL_CODEX_NAMED: what Codex calls the marketplace at a repository, once it has been added.
@@ -214,20 +232,28 @@ al_codex_market_named() {
   AL_CODEX_NAMED=""
   while IFS=$AL_SEP read -r name source; do
     [[ -n $name ]] && al_same_repo "$source" "$1" && AL_CODEX_NAMED=$name
-  done <<<"$(AL_DIR="${CODEX_HOME:-$HOME/.codex}" bun -e '
-    const config = Bun.TOML.parse(require("node:fs").readFileSync(require("node:path").join(process.env.AL_DIR, "config.toml"), "utf8"));
-    Object.entries(config.marketplaces ?? {}).forEach(([name, from]) => console.log([name, from.source ?? ""].join("\x1f")));
-  ' 2>/dev/null </dev/null)"
+  done <<<"$AL_CODEX_MARKETS"
+}
+
+# The marketplace the copy came from, when it isn't the one Codex has the plugin from now.
+al_codex_copy_elsewhere() {
+  local from
+  from=$(sed -n 's/.*"marketplace"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$AL_CODEX_COPY.json" 2>/dev/null | head -n 1)
+  [[ -n $from && $from != "$AL_CODEX_MARKET" ]] && printf '%s' "$from"
 }
 
 check_codex_copy() {
-  local version
+  local version from
   if [[ ! -d $AL_CODEX_COPY ]]; then
     AL_DETAIL="not made yet"
     return 1
   fi
+  if from=$(al_codex_copy_elsewhere); then
+    AL_DETAIL="from the $from marketplace, and Codex has the plugin from $AL_CODEX_MARKET"
+    return 1
+  fi
   version=$(al_plugin_version "$AL_CODEX_COPY")
-  if [[ $version != "$AL_CODEX_VERSION" ]]; then
+  if ! al_version_ge "${version:-0}" "$AL_CODEX_VERSION"; then
     AL_DETAIL="still ${version:-unreadable}, and Codex has $AL_CODEX_VERSION"
     return 1
   fi
@@ -240,7 +266,7 @@ check_codex_copy() {
 
 show_codex_copy() {
   al_para "Codex updates plugins by itself and deletes the old folder, even while an agent is using it. So your agents run from a copy that stays put, which only an upgrade changes. This makes it, with its packages and the browser the web tools use: about 300 MB the first time."
-  al_box "$(al_tool_path bun) $(al_show_path "$AL_CODEX_CACHE/skills/init/scripts/plugin-copy.ts")"
+  al_box "$(al_tool_path bun) $(al_show_path "$AL_CODEX_CACHE/skills/init/scripts/plugin-copy.ts")$(al_codex_copy_elsewhere >/dev/null && printf ' --switch')"
 }
 
 check_codex_wiring() {

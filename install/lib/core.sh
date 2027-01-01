@@ -148,6 +148,8 @@ al_parse_args() {
   if [[ -n $AL_TEAM && ${AL_HOST:-} == codex ]]; then
     al_die "A team's plugin runs in Claude Code for now: leave out --host codex." 2
   fi
+  # A team's plugin settles the app, so nothing asks.
+  [[ -z $AL_TEAM ]] || AL_HOST=claude
   if [[ -n $AL_MARKETPLACE && ! $AL_MARKETPLACE =~ $AL_REPO_PATTERN ]]; then
     al_die "\"$AL_MARKETPLACE\" isn't a marketplace: give its GitHub repository as owner/repo, or an https URL." 2
   fi

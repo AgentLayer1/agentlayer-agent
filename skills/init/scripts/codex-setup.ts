@@ -7,8 +7,8 @@
  * against home trees written relative to a drifted cwd), the agent's MCP server plus its
  * permission posture in `<home>/.codex/config.toml`, the command rules in
  * `<home>/.codex/rules/<plugin>.rules`, and the plugin's agents as custom agents in
- * `<home>/.codex/agents/<plugin>-<name>.toml`, every command pointing at this plugin
- * checkout and this home. Codex has no `@-import`. A plugin can bundle hooks, but they
+ * `<home>/.codex/agents/<plugin>-<name>.toml`, every command pointing at the folder
+ * `wiringRoot` picks (this checkout, or the fixed copy) and this home. Codex has no `@-import`. A plugin can bundle hooks, but they
  * would run from Codex's cached copy of the plugin, which lags the checkout, and need a
  * new review on every update; and a bundled MCP server can't learn which home it serves
  * (it starts inside that cache, with no workspace variable and no MCP roots). So init
@@ -60,7 +60,7 @@ import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
 import { resolvedPath } from '../../../src/shared/paths';
 import { readTextIfExists } from '../../../src/shared/text';
 import { writeFileAtomic } from '../../../src/shared/utils';
-import { codexMarketplaceOf } from '../../../src/upgrade/plugin-copy';
+import { codexMarketplaceOf, wiringRoot } from '../../../src/upgrade/plugin-copy';
 import { readBaseline } from './claude-baseline';
 import { askCodex } from './codex-check';
 import { carriedBlocks, commandDomains, profileDenies, spelledIn } from './codex-operator-blocks';
@@ -101,6 +101,12 @@ interface HooksDocument {
 }
 type TomlDocument = Record<string, unknown>;
 
+// The operator reads this in their own terminal, so a failure is its one line and not a page of source.
+process.on('uncaughtException', (err) => {
+  process.stderr.write(`${err.message}\n`);
+  process.exit(1);
+});
+
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {
   const at = args.indexOf(`--${name}`);
@@ -112,12 +118,14 @@ if (!home) {
   process.exit(2);
 }
 const homeDir = resolve(home);
-const pluginRoot = resolve(flag('plugin-root') ?? PLUGIN_SOURCE_ROOT);
-if (codexMarketplaceOf(pluginRoot, codexDataDir())) {
+const named = flag('plugin-root');
+const ownRoot = resolve(named ?? PLUGIN_SOURCE_ROOT);
+if (codexMarketplaceOf(ownRoot, resolve(codexDataDir(), 'plugins', 'cache'))) {
   throw new Error(
-    `${pluginRoot} is Codex's own copy, which it deletes at the next update: run skills/init/scripts/plugin-copy.ts there, then this from the copy it makes`
+    `${ownRoot} is Codex's own copy, which it deletes at the next update: run skills/init/scripts/plugin-copy.ts there, then this from the copy it makes`
   );
 }
+const pluginRoot = named ? ownRoot : wiringRoot(ownRoot, codexDataDir());
 const claudeUserSettingsPath = flag('claude-user-settings') ?? userSettingsPath();
 const userConfigPath = flag('codex-user-config') ?? resolve(codexDataDir(), 'config.toml');
 const modelsCachePath = flag('models-cache') ?? resolve(codexDataDir(), 'models_cache.json');

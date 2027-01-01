@@ -77,9 +77,7 @@ export interface GuardPolicy {
 }
 
 /** Every command that starts a session: the whole of what the Mac app agrees to run. */
-export const START_COMMANDS = ['claude', 'agent', 'codex', 'agent --codex'] as const;
-
-export type StartCommand = (typeof START_COMMANDS)[number];
+export type StartCommand = 'claude' | 'agent' | 'codex' | 'agent --codex';
 
 export interface SessionStart {
   /** What a terminal in the home runs, before the first message. */

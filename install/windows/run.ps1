@@ -28,6 +28,8 @@ function Invoke-Guide {
     Write-Host "  A team's plugin runs in Claude Code for now: leave out -App codex." -ForegroundColor Red
     exit 2
   }
+  # A team's plugin settles the app, so nothing asks.
+  if ($Team) { $Script:App = 'claude' }
   if ($Team -and -not $Dev -and -not $Repo) {
     Write-Host "  A team's plugin comes from the team's marketplace: add -Repo <owner/repo>, or -Dev with its clone." -ForegroundColor Red
     exit 2

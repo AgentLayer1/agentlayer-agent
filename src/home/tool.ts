@@ -22,6 +22,7 @@ import { startable } from '@/shared/programs';
 import { runGroup } from '@/shared/process-group';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { writeFileAtomic } from '@/shared/utils';
+import { codexWiringRoot, refreshCopy } from '@/upgrade/install';
 import { checkRegistration } from '@/upgrade/registration';
 import { existsSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
@@ -83,7 +84,7 @@ const REFRESH_STEP_TIMEOUT_MS = 150_000;
  * the registration check names: removed and added again. A step that fails stops the rest, and the result names it.
  */
 const refreshCodexCopy = async (): Promise<RefreshStep[]> => {
-  const steps = checkRegistration({ home: FOLDERS.HOME, pluginRoot: FOLDERS.ROOT })
+  const steps = checkRegistration({ home: FOLDERS.HOME, pluginRoot: FOLDERS.ROOT, isCodexNext: true })
     .findings.filter((finding) => finding.host === 'codex' && finding.kind === 'stale-copy')
     .flatMap(({ steps: each = [], codexDir }) => each.map((step) => ({ step, codexDir })));
   return steps.reduce<Promise<RefreshStep[]>>(async (done, { step, codexDir }) => {
@@ -124,7 +125,9 @@ const refreshMessage = (steps: RefreshStep[]): string => {
 };
 
 const runCodexSetup = async (): Promise<SetupResult> => {
-  const script = resolve(FOLDERS.ROOT, 'skills', 'init', 'scripts', 'codex-setup.ts');
+  // The script of the version the wiring will name, which writes what that version reads.
+  const root = codexWiringRoot();
+  const script = resolve(root, 'skills', 'init', 'scripts', 'codex-setup.ts');
   const proc = await runGroup(
     [
       process.execPath,
@@ -133,7 +136,7 @@ const runCodexSetup = async (): Promise<SetupResult> => {
       '--home',
       FOLDERS.HOME,
       '--plugin-root',
-      FOLDERS.ROOT,
+      root,
       '--write'
     ],
     {
@@ -165,25 +168,31 @@ const runCodexSetup = async (): Promise<SetupResult> => {
   };
 };
 
-/** The wiring, then, when asked, Codex's copy of the plugin brought current, which can take minutes. */
-const setupAndRefresh = async (refreshPluginCopy: boolean): Promise<SetupResult> => {
-  const setup = await runCodexSetup();
-  if (!setup.ok || !refreshPluginCopy) {
-    return setup;
-  }
+interface CopiesRefreshed {
+  readonly copyRefresh?: RefreshStep[];
+  readonly message: string;
+}
+
+const refreshCopies = async (): Promise<CopiesRefreshed> => {
   try {
     const copyRefresh = await refreshCodexCopy();
+    const fixed = await refreshCopy();
     return {
-      ...setup,
-      message: `${setup.message}${refreshMessage(copyRefresh)}`,
+      message: `${refreshMessage(copyRefresh)}${fixed && (fixed.changed || !fixed.ok) ? ` The plugin copy every agent runs: ${fixed.message}` : ''}`,
       ...(copyRefresh.length > 0 ? { copyRefresh } : {})
     };
   } catch (err) {
     return {
-      ...setup,
-      message: `${setup.message} Codex's copy of the plugin was not checked: ${err instanceof Error ? err.message : String(err)}.`
+      message: ` Codex's copy of the plugin was not checked: ${err instanceof Error ? err.message : String(err)}.`
     };
   }
+};
+
+/** The wiring, after the copies of the plugin it may name are brought current when asked, which can take minutes. */
+const setupAndRefresh = async (refreshPluginCopy: boolean): Promise<SetupResult> => {
+  const { message, ...refreshed } = refreshPluginCopy ? await refreshCopies() : { message: '' };
+  const setup = await runCodexSetup();
+  return { ...setup, ...refreshed, message: `${setup.message}${message}` };
 };
 
 export const tools: ToolDef[] = [
@@ -237,7 +246,7 @@ export const tools: ToolDef[] = [
   defineTool({
     name: 'codex_setup',
     description:
-      "Generate or regenerate this home's Codex wiring (.codex/hooks.json, the MCP registration and permission profile in .codex/config.toml, .codex/rules/agentlayer.rules, and the plugin's agents in .codex/agents/) from the plugin checkout, the home's Claude settings, and the pack servers in its .mcp.json (the Xcode pack's xcode). Runs outside the Bash sandbox, which is what lets it write .codex/ from a Codex session. Codex itself is asked to accept the new config before anything is written (a note says so when it couldn't be), and the files replaced are copied first (restore is the line that puts them back). Called by init, upgrade, and the pack walks; returns the generator's report, whose hooks.changed means the operator must re-trust the hook entries in /hooks. With refreshPluginCopy, which the upgrade sets, it also brings Codex's own copy of the plugin current when it is stale (codex plugin remove, then add), listing each step in copyRefresh.",
+      "Generate or regenerate this home's Codex wiring (.codex/hooks.json, the MCP registration and permission profile in .codex/config.toml, .codex/rules/agentlayer.rules, and the plugin's agents in .codex/agents/) from the plugin checkout, the home's Claude settings, and the pack servers in its .mcp.json (the Xcode pack's xcode). Runs outside the Bash sandbox, which is what lets it write .codex/ from a Codex session. Codex itself is asked to accept the new config before anything is written (a note says so when it couldn't be), and the files replaced are copied first (restore is the line that puts them back). Called by init, upgrade, and the pack walks; returns the generator's report, whose hooks.changed means the operator must re-trust the hook entries in /hooks. With refreshPluginCopy, which the upgrade sets, it first brings Codex's own copy of the plugin current when it is stale (codex plugin remove, then add), listing each step in copyRefresh, and the one copy agents run from where Codex has the plugin from a marketplace, which the wiring then names.",
     inputSchema: {
       refreshPluginCopy: z
         .boolean()
@@ -270,15 +279,25 @@ export const tools: ToolDef[] = [
         defineTool({
           name: SETUP_ANSWERS,
           description:
-            "Saves the first setup's answers in this home's settings, in one call: the timezone, the code folder and its grant, and the model, plus .claude/CLAUDE.md and the language rules where there are none. Keeps everything else those files hold. Only init calls it, once the operator has answered; the host shows them these values and asks. Returns { written, grants }, the folder outside the home the agent may now write.",
+            "Saves the first setup's answers in this home's settings, in one call: the timezone, the code folder and its grant, plus .claude/CLAUDE.md and the language rules where there are none. Keeps everything else those files hold. Only init calls it, once the operator has answered; the host shows them these values and asks. Returns { written, grants }, the folder outside the home the agent may now write.",
           inputSchema: {
             agent_name: z.string().min(1).describe("The agent's name, from Step 1b"),
             home_timezone: z.string().min(1).describe('An IANA zone, e.g. Asia/Kuala_Lumpur'),
             code_path: z.string().optional().describe('The absolute path of their main code repository; leave out when they gave none'),
-            model: z.string().optional().describe('The Claude model, only when Step 6c asked for it: opus, fable, or what they typed')
+            writable_folder: z
+              .string()
+              .optional()
+              .describe(
+                'The folder the agent may write for code: code_path, or the folder it sits in, for the repositories and worktrees beside it. Left out, code_path alone'
+              )
           },
-          handler: async ({ agent_name, home_timezone, code_path, model }): Promise<SavedAnswers> =>
-            saveSetupAnswers({ agentName: agent_name, homeTimezone: home_timezone, codePath: code_path, model })
+          handler: async ({ agent_name, home_timezone, code_path, writable_folder }): Promise<SavedAnswers> =>
+            saveSetupAnswers({
+              agentName: agent_name,
+              homeTimezone: home_timezone,
+              codePath: code_path,
+              writableFolder: writable_folder
+            })
         })
       ]
     : [])

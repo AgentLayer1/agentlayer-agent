@@ -172,9 +172,9 @@ real paths substituted:
 
 **codex wiring (always, when applicable)** — this home runs Codex when `$HOME_DIR/.codex/hooks.json` exists, or when
 this session itself runs under Codex (the `<skill>` block wrapper; no agent context or tools yet is the symptom of
-an unwired home). Then call `codex_setup` with `refreshPluginCopy: true`. It regenerates the home's `.codex/` from its
-Claude settings and this checkout, whose path moves with every release of a version-pinned plugin cache, after
-asking Codex to accept the new config. It then brings Codex's own copy of the plugin current; don't ask first.
+an unwired home). Then call `codex_setup` with `refreshPluginCopy: true`. It brings Codex's own copy of the plugin current,
+and the one copy agents run from where Codex has the plugin from a marketplace. Then it regenerates the home's `.codex/`
+from its Claude settings and that copy, or this checkout, after asking Codex to accept the new config. Don't ask first.
 
 Carry into Step 6:
 

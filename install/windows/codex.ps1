@@ -88,7 +88,7 @@ const versions = (() => { try { return readdirSync(cache); } catch { return []; 
 const version = versions.at(-1) ?? '';
 console.log(JSON.stringify({
   markets, market: copy.market, enabled: copy.enabled, source: from.source ?? '', version,
-  clone: isLocal ? resolve(from.source, entry?.source?.path ?? '.') : '',
+  clone: isLocal ? resolve(from.source.replace(/^\\\\\?\\/, ''), entry?.source?.path ?? '.') : '',
   cache: version ? join(cache, version) : '',
   extra: copies.slice(1).filter((item) => item.enabled).map((item) => item.market)
 }));
@@ -164,28 +164,46 @@ function Show-CodexPluginStep {
   } else {
     Write-Para 'This adds the plugin to Codex. Codex installs a plugin for every folder, but it only acts as an agent in a folder that is one.'
   }
+  $known = @((Get-CodexPlugin).markets | Where-Object { $_ })
+  # Codex adds no marketplace under a name it has from somewhere else, so that one is taken out first.
+  $freed = {
+    param($Name, $From)
+    $taken = $known | Where-Object { $_.name -eq $Name -and -not (Test-SameRepo $_.source $From) -and -not (Test-SameFolder $_.source $From) }
+    if ($taken) { "$codex plugin marketplace remove $Name" }
+  }
   if ($plan.Clone) {
+    $lines += @(& $freed $(if ($plan.Source) { $plan.Source } else { $Script:DevMarketplace }) $plan.Clone)
     $lines += "$codex plugin marketplace add $(Format-Path $plan.Clone)"
     $lines += "$codex plugin add $name@$(if ($plan.Source) { $plan.Source } else { $Script:DevMarketplace })"
   } elseif (-not $plan.Repo -or $plan.Repo -eq $Script:MarketplaceRepo) {
+    $lines += @(& $freed $Script:MarketplaceName $Script:MarketplaceRepo)
     $lines += "$codex plugin marketplace add $($Script:MarketplaceRepo)"
     $lines += "$codex plugin add $name@$($Script:MarketplaceName)"
   } else {
-    $named = @((Get-CodexPlugin).markets | Where-Object { $_ -and (Test-SameRepo $_.source $plan.Repo) }) | Select-Object -First 1
+    $named = $known | Where-Object { Test-SameRepo $_.source $plan.Repo } | Select-Object -First 1
     if ($named) { $lines += "$codex plugin add $name@$($named.name)" }
     else {
       Write-Para 'Run this, then press Enter: the next line needs the name Codex gives that marketplace.'
+      if ($known) { Write-Para "If Codex says the name is taken, take the old one out first: $codex plugin marketplace remove and that name." }
       $lines += "$codex plugin marketplace add $(Format-Path $plan.Repo)"
     }
   }
   Write-Box $lines
 }
 
+# The marketplace the copy came from, when it isn't the one Codex has the plugin from now.
+function Get-CopyElsewhere {
+  $from = Get-JsonField "$($Script:CodexCopy).json" 'marketplace'
+  if ($from -and $from -ne $script:found.Codex.market) { $from }
+}
+
 function Test-CodexCopyStep {
   $want = $script:found.Codex.version
   if (-not (Test-Path $Script:CodexCopy)) { $Script:Detail = 'not made yet'; return $false }
+  $from = Get-CopyElsewhere
+  if ($from) { $Script:Detail = "from the $from marketplace, and Codex has the plugin from $($script:found.Codex.market)"; return $false }
   $have = Get-JsonField (Join-Path $Script:CodexCopy '.claude-plugin' 'plugin.json') 'version'
-  if ($have -ne $want) { $Script:Detail = "still $(if ($have) { $have } else { 'unreadable' }), and Codex has $want"; return $false }
+  if (-not $have -or (Test-Behind $have $want)) { $Script:Detail = "still $(if ($have) { $have } else { 'unreadable' }), and Codex has $want"; return $false }
   if (-not (Test-Packages $Script:CodexCopy)) { $Script:Detail = "$have, but its packages aren't installed"; return $false }
   $Script:Detail = $have
   $true
@@ -193,7 +211,7 @@ function Test-CodexCopyStep {
 
 function Show-CodexCopyStep {
   Write-Para 'Codex updates plugins by itself and deletes the old folder, even while an agent is using it. So your agents run from a copy that stays put, which only an upgrade changes. This makes it, with its packages and the browser the web tools use: about 300 MB the first time.'
-  Write-Box @("$(Format-Tool 'bun') $(Format-Path (Join-Path $script:found.Codex.cache 'skills' 'init' 'scripts' 'plugin-copy.ts'))")
+  Write-Box @("$(Format-Tool 'bun') $(Format-Path (Join-Path $script:found.Codex.cache 'skills' 'init' 'scripts' 'plugin-copy.ts'))$(if (Get-CopyElsewhere) { ' --switch' })")
 }
 
 function Test-CodexWiringStep([string]$Target, [string]$Root) {

@@ -54,7 +54,10 @@ a required host is below its floor. bun is always required; Claude Code for a ho
 the plugin for it; Codex for a home wired for it (`.codex/hooks.json`) or a Codex session (`--codex`); Antigravity (`agy`) when the user's
 `~/.gemini/config/plugins.json` loads this checkout; an absent host stops nothing.
 `ok: true` → continue, and keep each required host that is `absent` for the report: this home was set up for it,
-and it isn't on this computer any more. Otherwise print each `outdated` required host on its own line
+and it isn't on this computer any more. When that is Claude Code, this session runs under Codex, and
+`bun "$PLUGIN_ROOT/src/cli.ts" hosts use` says sessions open in Claude Code, ask once: "Start and Discuss open your agent in
+Claude Code, which isn't on this computer. Open it in Codex from now on?" A yes runs, from the home,
+`bun "$PLUGIN_ROOT/src/cli.ts" hosts use codex`. Otherwise print each `outdated` required host on its own line
 with its `update` command, tell the operator to update and relaunch, then re-run this, and
 **stop**: nothing below this line runs on an outdated host.
 

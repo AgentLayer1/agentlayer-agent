@@ -80,7 +80,7 @@ al_pick_market() {
   al_offer "$key" "$key" "$AL_PLUGIN"$'\t'"the AgentLayer marketplace" ""
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
     al_top_plugin "$home"
-    if al_plugin_for_home "$home" "$AL_TOP" && [[ $AL_PLUGIN_ENABLED == true && $AL_PLUGIN_DEV != true ]]; then
+    if al_claude_plugin_for_home "$home" "$AL_TOP" && [[ $AL_PLUGIN_ENABLED == true && $AL_PLUGIN_DEV != true ]]; then
       key="$AL_TOP@$AL_PLUGIN_SOURCE"
       al_offer "$key" "$key" "$AL_TOP"$'\t'"the $AL_PLUGIN_SOURCE marketplace" "$(basename "$home")"
     fi

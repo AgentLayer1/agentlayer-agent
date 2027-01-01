@@ -1,4 +1,4 @@
-import { codeRootOf, saveSetupAnswers } from '@/home/setup-answers';
+import { saveSetupAnswers } from '@/home/setup-answers';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,7 +28,7 @@ const save = (more: object = {}) =>
   saveSetupAnswers({ agentName: 'Nova', homeTimezone: 'Asia/Kuala_Lumpur', ...more }, home, user);
 
 test('a new home gets its settings, the bridge with every placeholder filled, and the language rules', () => {
-  const { written, grants } = save({ model: 'opus' });
+  const { written, grants } = save();
   expect(written).toEqual([
     '.claude/settings.json',
     '.claude/settings.local.json',
@@ -37,7 +37,7 @@ test('a new home gets its settings, the bridge with every placeholder filled, an
     '.claude/rules/swift.md'
   ]);
   expect(grants).toBeUndefined();
-  expect(json('settings.json')).toMatchObject({ model: 'opus' });
+  expect(json('settings.json')).toEqual({ $schema: expect.any(String) });
   expect(json('settings.local.json')).toEqual({ env: { AGENT_HOME_TIMEZONE: 'Asia/Kuala_Lumpur' } });
   expect(read('CLAUDE.md')).toContain('@../knowledge/memory/index.md');
   expect(read('CLAUDE.md')).toContain('bridge for Nova');
@@ -52,17 +52,39 @@ test('what the files already hold stays, and an edited bridge or rule is never r
   );
   put(join(home, '.claude', 'CLAUDE.md'), 'mine');
   const repo = folder('code', 'acme', 'app');
-  expect(save({ codePath: repo }).written).not.toContain('.claude/CLAUDE.md');
+  const root = join(user, 'code', 'acme');
+  expect(save({ codePath: repo, writableFolder: root }).written).not.toContain('.claude/CLAUDE.md');
   expect(read('CLAUDE.md')).toBe('mine');
   expect(json('settings.json')).toMatchObject({ model: 'fable', permissions: { deny: ['Read(./x)'] } });
-  const root = join(user, 'code', 'acme');
   expect(json('settings.local.json')).toMatchObject({
     env: { MINE: '1', AGENT_CODE_PATH: repo },
     permissions: { additionalDirectories: ['/kept', root] },
     sandbox: { enabled: true, filesystem: { allowWrite: [root] } }
   });
-  save({ codePath: repo });
+  save({ codePath: repo, writableFolder: root });
   expect(json('settings.local.json')).toMatchObject({ permissions: { additionalDirectories: ['/kept', root] } });
+});
+
+test('another answer takes back what the one before it granted', () => {
+  const [first, second] = [folder('code', 'acme', 'app'), folder('work', 'site')];
+  const granted = () => {
+    const { permissions, sandbox } = json('settings.local.json') as {
+      permissions: { additionalDirectories: string[] };
+      sandbox: { filesystem: { allowWrite: string[] } };
+    };
+    expect(sandbox.filesystem.allowWrite).toEqual(permissions.additionalDirectories);
+    return permissions.additionalDirectories;
+  };
+  save({ codePath: first, writableFolder: dirname(first) });
+  expect(granted()).toEqual([dirname(first)]);
+  save({ codePath: first });
+  expect(granted(), 'the same repository, and no more').toEqual([first]);
+  save({ codePath: second });
+  expect(granted(), 'another repository').toEqual([second]);
+  save();
+  expect(granted(), 'no answer about code').toEqual([second]);
+  save({ codePath: folder('Documents', 'Agents', 'Nova', 'code') });
+  expect(granted(), 'code inside the home').toEqual([]);
 });
 
 test('the repositories beside the one named are listed, never their worktrees', () => {
@@ -70,35 +92,35 @@ test('the repositories beside the one named are listed, never their worktrees', 
   folder('code', 'acme', 'app', '.git');
   folder('code', 'acme', 'site', '.git');
   put(join(user, 'code', 'acme', 'app-fix', '.git'), 'gitdir: elsewhere');
-  save({ codePath: repo });
+  save({ codePath: repo, writableFolder: dirname(repo) });
   const names = (json('settings.local.json').env as Record<string, string>).AGENT_GIT_REPOS;
   expect(names).toBe([repo, join(user, 'code', 'acme', 'site')].join(','));
 });
 
-test('a repository straight in the user’s folder never hands over the whole of it', () => {
-  const repo = folder('app');
-  folder('other', '.git');
+test('the repository alone unless they said more', () => {
+  const repo = folder('code', 'app');
+  folder('code', 'other', '.git');
   expect(save({ codePath: repo }).grants).toBe(repo);
   expect(json('settings.local.json')).toMatchObject({
     env: { AGENT_GIT_REPOS: repo },
     sandbox: { filesystem: { allowWrite: [repo] } }
   });
-  expect(codeRootOf(folder('Documents', 'app'), home, user), 'nor a folder that holds the agent').toBe(
-    join(user, 'Documents', 'app')
-  );
-  expect(codeRootOf(folder('Documents', 'Agents', 'Nova', 'code'), home, user), 'inside the home').toBeUndefined();
+  expect(save({ codePath: folder('Documents', 'Agents', 'Nova', 'code') }).grants, 'inside the home').toBeUndefined();
 });
 
 test('refuses what it can’t use before writing anything', () => {
   const refused: [object, string][] = [
     [{ homeTimezone: 'Kuala Lumpur' }, "isn't a timezone"],
     [{ agentName: '{{AGENT_NAME}}' }, "won't work"],
-    [{ model: 'opus; rm' }, "isn't a model's name"],
     [{ codePath: join(user, 'missing') }, "isn't a folder"],
     [{ codePath: 'relative' }, "isn't a folder"],
     [{ codePath: user }, 'holds more than code'],
     [{ codePath: dirname(user) }, 'holds more than code'],
-    [{ codePath: dirname(home) }, 'holds more than code']
+    [{ codePath: dirname(home) }, 'holds more than code'],
+    [{ codePath: folder('app'), writableFolder: user }, 'give the repository alone'],
+    [{ codePath: folder('Documents', 'app'), writableFolder: join(user, 'Documents') }, 'give the repository alone'],
+    [{ codePath: folder('code', 'acme', 'app'), writableFolder: join(user, 'code') }, 'nor the folder it sits in'],
+    [{ writableFolder: folder('code') }, 'needs the repository']
   ];
   refused.forEach(([answers, why]) => expect(() => save(answers), why).toThrow(why));
   expect(existsSync(join(home, '.claude'))).toBe(false);

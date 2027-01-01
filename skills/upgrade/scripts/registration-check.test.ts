@@ -246,6 +246,17 @@ describe('registration-check', () => {
     expect(run().ok).toBe(true);
   });
 
+  test('a newer version Codex fetched by itself waits for the upgrade, and is not taken back', () => {
+    const { root, write, run } = machine();
+    write('home/.codex/hooks.json', { hooks: {} });
+    write(
+      'codex/config.toml',
+      '[marketplaces.acme]\nsource_type = "git"\nsource = "acme/scout"\n\n[plugins."agent-scout@acme"]\nenabled = true\n'
+    );
+    mkdirSync(join(root, 'codex', 'plugins', 'cache', 'acme', 'agent-scout', '0.10.0'), { recursive: true });
+    expect(run().ok).toBe(true);
+  });
+
   test("Codex's copy at this version whose skill text has changed since is stale too; a script alone is not", () => {
     const { write, run } = machine();
     const copy = 'codex/plugins/cache/agentdev-scout/agent-scout/0.4.1/skills';

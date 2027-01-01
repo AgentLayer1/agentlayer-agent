@@ -215,9 +215,10 @@ export const codexPlugins = (machine: Machine, copies: CodexCopy[]): void => {
 };
 
 /** The fixed copy plugin-copy.ts makes. */
-export const codexCopy = (machine: Machine, version: string, packages = true): string => {
+export const codexCopy = (machine: Machine, version: string, packages = true, market = 'agentlayer'): string => {
   const root = pluginFolder(machine, join('home', '.local', 'state', 'agentlayer', 'plugin'), { clone: true, packages });
   writeFileSync(join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'agentlayer', version }, null, 2));
+  writeFileSync(`${root}.json`, JSON.stringify({ marketplace: market }, null, 2));
   return root;
 };
 

@@ -114,7 +114,7 @@ check_plugin() {
   AL_PLAN_OK="" AL_BASE_ROOT="" AL_BASE_EXTRA=() AL_BASE_WANT_MARKET=""
   al_plan_for "$AL_TARGET"
   IFS=$AL_SEP read -r plugin source repo clone base base_clone strict <<<"$AL_PLAN"
-  if ! al_plugin_for_home "$AL_TARGET" "$plugin"; then
+  if ! al_claude_plugin_for_home "$AL_TARGET" "$plugin"; then
     AL_DETAIL="not installed for this folder"
     [[ $plugin == "$AL_PLUGIN" ]] || al_base_copies "$base" "$base_clone" || true
     return 1
