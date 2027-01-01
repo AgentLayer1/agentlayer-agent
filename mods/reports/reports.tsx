@@ -4,7 +4,7 @@ import type { EngineInterface, On } from 'claude-code';
 import type { ReportRow, SessionReport } from '../types';
 
 import { REPORTS_FEATURE } from '../shared/catalog';
-import { cliArgv } from '../shared/cli';
+import { sessionHome } from '../shared/home';
 import { bareToolName } from '../sync/phases';
 
 const reportsBand = atom({ plugin: 'agentlayer', key: 'reportsBand' } as const, null);
@@ -16,11 +16,9 @@ const USAGE = 'Usage: /reports, or /reports attach <path> [<path> …] (quote a 
 const WORD = /(?:"[^"]*"|'[^']*'|\\.|[^\s"'\\])+/g;
 const QUOTED = /"([^"]*)"|'([^']*)'|\\(.)/g;
 const INDEXES = ['reports/index.md', 'reports/pinned.md'];
-const HOME_RECHECK_MS = 60_000;
 
 // Subagents can finish report_write together; one store write at a time keeps both rows.
 let writes: Promise<void> = Promise.resolve();
-let homeCache: { home: Promise<string | undefined>; at: number } | undefined;
 
 const isSessionReport = (item: unknown): item is SessionReport =>
   typeof item === 'object' &&
@@ -61,33 +59,8 @@ const namesDeliverableFolder = (text: string): boolean =>
 
 const mayBeReport = (path: string): boolean => isDocument(path) && namesDeliverableFolder(path);
 
-// A miss is asked again after a minute, so a folder set up as a home mid-session is picked up.
-async function home($: EngineInterface): Promise<string | undefined> {
-  const now = await $.clock.now();
-  if (homeCache !== undefined && ((await homeCache.home) !== undefined || now - homeCache.at < HOME_RECHECK_MS)) {
-    return homeCache.home;
-  }
-  const lookup = $.process
-    .run(cliArgv($.plugin.root, ['ping']), { cwd: await $.session.root() })
-    .then(({ exitCode, stdout }) => {
-      const parsed: unknown = exitCode === 0 ? JSON.parse(stdout) : undefined;
-      // Outside a home the CLI still names a folder, but says it isn't one.
-      return typeof parsed === 'object' &&
-        parsed !== null &&
-        'ok' in parsed &&
-        parsed.ok === true &&
-        'home' in parsed &&
-        typeof parsed.home === 'string'
-        ? parsed.home
-        : undefined;
-    })
-    .catch(() => undefined);
-  homeCache = { home: lookup, at: now };
-  return lookup;
-}
-
 async function isDeliverable($: EngineInterface, path: string): Promise<boolean> {
-  const root = await home($);
+  const root = await sessionHome($);
   if (root === undefined || !path.startsWith(`${root}/`)) {
     return false;
   }
@@ -227,7 +200,7 @@ export const registerReports = (on: On): void => {
     if (result.deny === undefined) {
       const key = await sessionKey($);
       queue(async () => {
-        const [root, userHome] = await Promise.all([home($), $.env.get('HOME')]);
+        const [root, userHome] = await Promise.all([sessionHome($), $.env.get('HOME')]);
         const named = [...new Set(shellWords(e.command).flatMap((word) => pathIn(word, userHome) ?? []))].filter(
           (path) => root !== undefined && path.startsWith(`${root}/`) && isDocument(path)
         );

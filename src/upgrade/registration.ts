@@ -8,6 +8,7 @@ import { entriesOf, namesCheckout } from '@/hosts/adapters/antigravity/host';
 import { codexDataDir, codexHost } from '@/hosts/adapters/codex/host';
 import type { HostName } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
+import { resolveEnv } from '@/shared/naming';
 import { listDirs } from '@/shared/text';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -77,7 +78,7 @@ const differingText = (copy: string, source: string): number =>
 export const checkRegistration = ({
   home,
   pluginRoot,
-  claudeDir = resolve(homedir(), '.claude'),
+  claudeDir = resolveEnv('CLAUDE_CONFIG_DIR') ?? resolve(homedir(), '.claude'),
   codexDir = codexDataDir(),
   geminiDir = resolve(homedir(), '.gemini')
 }: RegistrationDirs): RegistrationReport => {

@@ -8,7 +8,6 @@ export const ANSI = {
   green: `${ESC}32m`,
   yellow: `${ESC}33m`,
   blue: `${ESC}34m`,
-  magenta: `${ESC}35m`,
   cyan: `${ESC}36m`,
   white: `${ESC}37m`,
   defaultForeground: `${ESC}39m`,
