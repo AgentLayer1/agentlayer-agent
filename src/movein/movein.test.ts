@@ -214,6 +214,13 @@ describe('history import', () => {
     expect(outcome.folders[0]?.sessions.full).toBe(0);
     expect(outcome.written).toEqual([]);
   });
+
+  test('a worktree kept away from its repository brings its sessions too', () => {
+    const away = join(user, 'worktrees', 'x1');
+    write(join(away, '.git'), `gitdir: ${join(paths.acme, '.git', 'worktrees', 'x1')}\n`);
+    claudeSession(away, 'w1', new Date(NOW.getTime() - DAY), 'fix it in the worktree', 'Fixed there.');
+    expect(run('estimate', [paths.acme]).folders[0]?.sessions).toMatchObject({ full: 1, alreadyImported: 4 });
+  });
 });
 
 describe('tiers', () => {

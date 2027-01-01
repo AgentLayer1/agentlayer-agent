@@ -2,8 +2,9 @@ import { FOLDERS } from '@/config';
 import { scanSessions, type SessionStores } from '@/hosts/sessions';
 import { redactSecrets } from '@/knowledge/utils';
 import { mkdirSync, writeFileSync } from '@/shared/home-files';
+import { unusedPath } from '@/shared/paths';
 import { slugify } from '@/shared/text';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import {
@@ -71,11 +72,6 @@ const slugsFor = (folders: readonly string[]): Map<string, string> => {
       return [folder, clash ? slugify(`${basename(dirname(folder))}-${basename(folder)}`) : slug];
     })
   );
-};
-
-const unusedPath = (path: string, attempt = 1): string => {
-  const candidate = attempt === 1 ? path : path.replace(/\.md$/, `-${attempt}.md`);
-  return existsSync(candidate) ? unusedPath(path, attempt + 1) : candidate;
 };
 
 const yamlList = (items: readonly string[]): string => `[${items.join(', ')}]`;
@@ -304,7 +300,7 @@ export const importHistory = ({
   cursor = cursorStores(userHome),
   tempRoots = TEMP_ROOTS
 }: ImportRequest): ImportOutcome => {
-  const { scan, chats } = surveyHistory({ stores, cursor, userHome, tempRoots });
+  const { scan, chats, cwds } = surveyHistory({ stores, cursor, userHome, tempRoots });
   const rows = new Map(scan.folders.map((row) => [row.folder, row]));
   const globals = new Map(scan.memory.map((source) => [source.path, source]));
   const unknown = [...folders.filter((folder) => !rows.has(folder)), ...memory.filter((path) => !globals.has(path))];
@@ -342,7 +338,9 @@ export const importHistory = ({
     };
   }
 
-  const { sessions } = scanSessions({ since: 0, scopes: picked.map((row) => row.folder), stores });
+  // A worktree can sit anywhere, so the repository's own folder alone would leave its sessions out.
+  const scopes = picked.flatMap((row) => [row.folder, ...(cwds.get(row.folder) ?? [])]);
+  const { sessions } = scanSessions({ since: 0, scopes, stores });
   const keys = folderKeys([...new Set(sessions.flatMap((session) => (session.cwd ? [session.cwd] : [])))], userHome);
   const byFolder = Map.groupBy(
     sessions.filter((session) => session.cwd !== null && excluded(session.cwd, FOLDERS.HOME, tempRoots) === null),

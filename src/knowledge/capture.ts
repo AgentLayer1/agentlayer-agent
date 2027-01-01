@@ -27,6 +27,7 @@ import { isYouTubeLink } from '@/media/youtube';
 import { nowISO, nowTimeCompact, todayDate } from '@/shared/date';
 import { appendFile, copyFile, mkdir, rename, writeFile } from '@/shared/home-files';
 import { htmlToMarkdown, renderExtracted } from '@/shared/html-to-markdown';
+import { unusedPath } from '@/shared/paths';
 import { readable } from '@/shared/readable';
 import { serialQueue } from '@/shared/serial';
 import { slugify } from '@/shared/text';
@@ -185,7 +186,7 @@ async function captureToInbox(opts: CaptureOpts, content: string, sourceHint: st
   await mkdir(FOLDERS.INBOX_RAW, { recursive: true });
   const ts = `${todayDate()}-${nowTimeCompact()}`;
   const slug = deriveSlug(redacted, opts.title);
-  const finalPath = resolve(FOLDERS.INBOX_RAW, `${ts}-${slug}.md`);
+  const finalPath = unusedPath(resolve(FOLDERS.INBOX_RAW, `${ts}-${slug}.md`));
   const body = buildFrontmatter(opts, sourceHint) + contentBody;
   const tmpPath = `${finalPath}.tmp`;
   await writeFile(tmpPath, body, 'utf-8');
@@ -261,9 +262,9 @@ async function captureToFeedback(opts: CaptureOpts, content: string): Promise<Ca
   };
 }
 
-// Parallel tool calls reach the server together, so feedback is written one entry at a time: a second copy of a
-// keyed statement must find the first before it looks for a duplicate.
-const nextFeedbackWrite = serialQueue();
+// Parallel tool calls reach the server together, so entries are written one at a time: a second copy must find the first
+// when it looks for a duplicate, and a second note the name the first one took.
+const nextWrite = serialQueue();
 
 /**
  * A statement or export copied into the finances inbox as it is: no text decoding and no redaction, which would
@@ -308,6 +309,5 @@ export async function capture(opts: CaptureOpts): Promise<CaptureResult> {
   const kind: CaptureKind = opts.kind ?? 'inbox';
   if (kind === 'finance') return captureToFinance(opts);
   const { content, sourceHint } = await resolveContent(opts);
-  if (kind === 'feedback') return nextFeedbackWrite(() => captureToFeedback(opts, content));
-  return captureToInbox(opts, content, sourceHint);
+  return nextWrite(() => (kind === 'feedback' ? captureToFeedback(opts, content) : captureToInbox(opts, content, sourceHint)));
 }

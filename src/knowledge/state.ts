@@ -19,16 +19,17 @@ import { readFile } from 'fs/promises';
 
 const log = createLogger('knowledge.state');
 
-const EMPTY_STATE: CompileState = {
+// Made fresh each time: callers record into it, so a shared one would carry an earlier run's entries.
+const emptyState = (): CompileState => ({
   ingested: {},
   in_flight: null,
   partial: {},
   query_count: 0,
   last_lint: null
-};
+});
 
 export async function loadState(): Promise<CompileState> {
-  if (!existsSync(FILES.KNOWLEDGE_STATE)) return { ...EMPTY_STATE };
+  if (!existsSync(FILES.KNOWLEDGE_STATE)) return emptyState();
   try {
     const parsed = JSON.parse(await readFile(FILES.KNOWLEDGE_STATE, 'utf-8'));
     return {
@@ -43,7 +44,7 @@ export async function loadState(): Promise<CompileState> {
     // Corrupt state would silently lose compile-tracking — surface it loud
     // so the operator notices rather than rebuilding work from scratch.
     log.warn('knowledge.json exists but failed to parse — resetting to empty state', err);
-    return { ...EMPTY_STATE };
+    return emptyState();
   }
 }
 

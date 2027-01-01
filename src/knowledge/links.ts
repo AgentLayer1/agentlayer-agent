@@ -18,21 +18,14 @@
  * state converges on wikilinks.
  */
 
-import { FILES, FOLDERS } from '@/config';
+import { FILES } from '@/config';
 import { writeFile } from '@/shared/home-files';
 import { readTextAsync } from '@/shared/text';
-import { basename, dirname, relative, resolve, sep } from 'path';
-import { listWikiArticles, splitFrontmatter } from './utils';
+import { basename, dirname, resolve } from 'path';
+import { listWikiArticles, splitFrontmatter, wikiPath } from './utils';
 
-export interface LinkInfo {
-  /** Display text for the link. Frontmatter `title:` > first H1 > slug. */
-  displayName: string;
-  /** Absolute path to the target file. */
-  absolutePath: string;
-}
-
-/** Map keyed by wiki-relative path without `.md` (e.g. `concepts/flywheel-model`). */
-export type WikilinkMap = Map<string, LinkInfo>;
+/** Each article's title by its wiki-relative path without `.md` (e.g. `concepts/flywheel-model`). */
+export type WikilinkMap = Map<string, string>;
 
 /**
  * Match a markdown link. Captures:
@@ -61,7 +54,7 @@ function urlToWikiKey(url: string, fromDir: string): { key: string; anchor: stri
   if (/^[a-z]+:\/\//i.test(pathPart)) return null; // external URL
   if (!pathPart.endsWith('.md')) return null; // not a markdown file
   const abs = resolve(fromDir, pathPart);
-  const rel = relative(FOLDERS.KNOWLEDGE, abs).split(sep).join('/');
+  const rel = wikiPath(abs);
   if (rel.startsWith('..') || rel.startsWith('/')) return null; // outside wiki
   return { key: rel.replace(/\.md$/, ''), anchor };
 }
@@ -84,11 +77,11 @@ export function rewriteWikilinks(content: string, fromFile: string, links: Wikil
     chunk.replace(MARKDOWN_LINK_RE, (match, text: string, url: string) => {
       const resolved = urlToWikiKey(url, fromDir);
       if (!resolved) return match;
-      const info = links.get(resolved.key);
-      if (!info) return match;
+      const title = links.get(resolved.key);
+      if (title === undefined) return match;
       const target = resolved.anchor ? `${resolved.key}#${resolved.anchor}` : resolved.key;
       const display = text.trim();
-      return !display || display === info.displayName ? `[[${target}]]` : `[[${target}|${display}]]`;
+      return !display || display === title ? `[[${target}]]` : `[[${target}|${display}]]`;
     });
 
   PROTECTED_RE.lastIndex = 0;
@@ -105,7 +98,8 @@ export function rewriteWikilinks(content: string, fromFile: string, links: Wikil
   return frontmatter + out;
 }
 
-async function readLinkInfo(filePath: string, fallback: string): Promise<LinkInfo | null> {
+/** Frontmatter `title:`, else the first H1, else `fallback`. */
+async function readTitle(filePath: string, fallback: string): Promise<string | null> {
   let content: string;
   try {
     content = await readTextAsync(filePath);
@@ -118,26 +112,23 @@ async function readLinkInfo(filePath: string, fallback: string): Promise<LinkInf
     .match(/^title:[ \t]*(.+)$/m)?.[1]
     .trim()
     .replace(/^["']|["']$/g, '');
-  if (titleFromFm) return { displayName: titleFromFm, absolutePath: filePath };
+  if (titleFromFm) return titleFromFm;
 
   const body = fmMatch ? content.slice(fmMatch[0].length) : content;
-  const h1 = body.match(/^#\s+(.+)$/m)?.[1].trim();
-  return { displayName: h1 ?? fallback, absolutePath: filePath };
+  return body.match(/^#\s+(.+)$/m)?.[1].trim() ?? fallback;
 }
 
 /**
- * Build the wiki-relative-path → LinkInfo lookup table for every wiki article
+ * Build the wiki-relative-path → title lookup table for every wiki article
  * (including transient `memory/YYYY-MM-DD.md` files so daily-memory references
  * resolve correctly).
  */
-export async function loadLinkTargets(): Promise<WikilinkMap> {
+async function loadLinkTargets(): Promise<WikilinkMap> {
   const map: WikilinkMap = new Map();
   const articlePaths = await listWikiArticles();
   for (const articlePath of articlePaths) {
-    const rel = relative(FOLDERS.KNOWLEDGE, articlePath).replace(/\.md$/, '').split(sep).join('/');
-    const fallback = basename(articlePath, '.md');
-    const info = await readLinkInfo(articlePath, fallback);
-    if (info) map.set(rel, info);
+    const title = await readTitle(articlePath, basename(articlePath, '.md'));
+    if (title !== null) map.set(wikiPath(articlePath).replace(/\.md$/, ''), title);
   }
   return map;
 }

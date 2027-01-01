@@ -1,3 +1,4 @@
+import { todayDate } from '@/shared/date';
 import type { HistorySession } from './cursor';
 import { BUDGET, MIDDLE_MS, RECENT_MS } from './tiers';
 
@@ -25,7 +26,7 @@ const clip = (value: string, max: number): string => (value.length > max ? `${va
 
 export const oneLine =(value: string): string => value.replace(/\s+/g, ' ').trim();
 
-export const day = (epoch: number): string => new Date(epoch).toISOString().slice(0, 10);
+export const day = (epoch: number): string => todayDate(new Date(epoch));
 
 export const bytesOf = (value: string): number => Buffer.byteLength(value, 'utf-8');
 

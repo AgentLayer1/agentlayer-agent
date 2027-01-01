@@ -16,6 +16,7 @@ import type { CompileState, IngestedEntry, PartialEntry } from '@/knowledge/type
 import { agentDisplayName, agentFormerNames } from '@/shared/agent-name';
 import { nowISO } from '@/shared/date';
 import { mkdir, mkdirSync, rename, renameSync, rm, rmSync, writable } from '@/shared/home-files';
+import { unusedPath } from '@/shared/paths';
 import { readable } from '@/shared/readable';
 import { touchSyncLock } from '@/shared/sync-lock';
 import { readTextAsync } from '@/shared/text';
@@ -114,7 +115,11 @@ async function feedbackChanged(state: CompileState): Promise<{ changed: boolean;
 
 const inboxRelative = (abs: string): string => relative(FOLDERS.INBOX_RAW, abs);
 
-const archivedRelPath = (inboxRel: string): string => posix.join('raw/archive/inbox', ...inboxRel.split(sep));
+/** Where an inbox file is archived. A file dropped again under an old name never replaces the one articles already cite. */
+const archivePath = (inboxRel: string): string => unusedPath(resolve(FOLDERS.INBOX_ARCHIVE, inboxRel));
+
+const archivedRelPath = (inboxRel: string): string =>
+  posix.join('raw/archive/inbox', ...relative(FOLDERS.INBOX_ARCHIVE, archivePath(inboxRel)).split(sep));
 
 async function pruneEmptyInboxDirs(dir: string): Promise<void> {
   if (dir === FOLDERS.INBOX_RAW || inboxRelative(dir).startsWith('..')) {
@@ -128,14 +133,9 @@ async function pruneEmptyInboxDirs(dir: string): Promise<void> {
   await pruneEmptyInboxDirs(dirname(dir));
 }
 
-const unusedDir = (base: string, attempt = 1): string => {
-  const candidate = attempt === 1 ? base : `${base}-${attempt}`;
-  return existsSync(candidate) ? unusedDir(base, attempt + 1) : candidate;
-};
-
 const expandInboxZip = (zip: string): void => {
-  const dest = writable(unusedDir(resolve(dirname(zip), basename(zip, extname(zip)))));
-  const archived = resolve(FOLDERS.INBOX_ARCHIVE, inboxRelative(zip));
+  const dest = writable(unusedPath(resolve(dirname(zip), basename(zip, extname(zip)))));
+  const archived = archivePath(inboxRelative(zip));
   mkdirSync(dirname(archived), { recursive: true });
   try {
     execFileSync('unzip', ['-q', zip, '-d', dest, '-x', '__MACOSX/*'], { stdio: 'ignore' });
@@ -312,7 +312,7 @@ export async function pickNext(): Promise<CompileWorkItem | null> {
       kind: 'inbox',
       fileName,
       prompt,
-      meta: { sourcePath: inboxPath, archivedTo: resolve(FOLDERS.INBOX_ARCHIVE, fileName) }
+      meta: { sourcePath: inboxPath, archivedTo: archivePath(fileName) }
     };
   }
 
@@ -369,7 +369,7 @@ const HANDLERS: Array<[string, CompleteHandler]> = [
         throw new Error(`Inbox item is outside the inbox: ${fileName}`);
       }
       if (existsSync(src)) {
-        const dest = resolve(FOLDERS.INBOX_ARCHIVE, fileName);
+        const dest = archivePath(fileName);
         await mkdir(dirname(dest), { recursive: true });
         await rename(src, dest);
         await pruneEmptyInboxDirs(dirname(src));

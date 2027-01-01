@@ -9,6 +9,7 @@
  */
 import { FILES, FOLDERS, KNOWLEDGE } from '@/config';
 import { agentNameIn, NAME_RE, renameAgent, withoutFormerNames } from '@/shared/agent-name';
+import { todayDate } from '@/shared/date';
 import { env } from '@/shared/env';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { readable } from '@/shared/readable';
@@ -184,7 +185,7 @@ export const exportSeed = (options: SeedExportOptions): SeedExportResult => {
         join(
           FOLDERS.REPORTS,
           'seeds',
-          `${new Date().toISOString().slice(0, 10)}-${slugify(options.agentName) || 'agent'}-seed.zip`
+          `${todayDate()}-${slugify(options.agentName) || 'agent'}-seed.zip`
         )
     );
     mkdirSync(dirname(bundlePath), { recursive: true });

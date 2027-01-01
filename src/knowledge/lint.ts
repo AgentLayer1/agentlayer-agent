@@ -19,8 +19,8 @@ import { createLogger } from '@/shared/log';
 import { nowISO } from '@/shared/date';
 import { readTextAsync } from '@/shared/text';
 import { repoRelative } from '@/shared/utils';
-import { basename, dirname, relative, resolve } from 'path';
-import { loadLinkTargets, rewriteAllWikilinks, type WikilinkMap } from './links';
+import { basename, dirname, posix, resolve } from 'path';
+import { rewriteAllWikilinks } from './links';
 import { loadState, saveState } from './state';
 import {
   extractWikilinks,
@@ -28,8 +28,9 @@ import {
   loadTaskTargets,
   readAllWikiContent,
   readWikiIndex,
-  stripFrontmatter as stripFrontmatterShared,
-  wikiArticleExists
+  stripFrontmatter,
+  wikiArticleExists,
+  wikiPath
 } from './utils';
 
 const log = createLogger('knowledge.lint');
@@ -77,11 +78,11 @@ interface LintIssue {
   autoFixed?: boolean;
 }
 
-export interface LintOptions {
+interface LintOptions {
   fixMode?: boolean;
 }
 
-export interface LintSummary {
+interface LintSummary {
   status: 'success' | 'error';
   duration: number;
   message: string;
@@ -144,7 +145,7 @@ async function checkOrphanSources(): Promise<LintIssue[]> {
     }));
 }
 
-async function checkMissingBacklinks(articles: Map<string, string>, root = FOLDERS.KNOWLEDGE): Promise<LintIssue[]> {
+async function checkMissingBacklinks(articles: Map<string, string>): Promise<LintIssue[]> {
   const issues: LintIssue[] = [];
 
   for (const [relPath, content] of articles) {
@@ -162,7 +163,7 @@ async function checkMissingBacklinks(articles: Map<string, string>, root = FOLDE
       const targetContent = articles.get(targetPath);
       if (!targetContent) continue;
 
-      if (!targetLinksBack(targetContent, targetPath, selfLink, root)) {
+      if (!targetLinksBack(targetContent, targetPath, selfLink)) {
         issues.push({
           check: 'Missing backlinks',
           severity: 'suggestion',
@@ -427,39 +428,28 @@ function extractTopLevelBullets(section: string): string[] {
   return bullets;
 }
 
-export const stripFrontmatter = stripFrontmatterShared;
+const isTransientMemory = (relPath: string): boolean => /^memory\/\d{4}-\d{2}-\d{2}/.test(relPath);
 
-export const isTransientMemory = (relPath: string): boolean => /^memory\/\d{4}-\d{2}-\d{2}/.test(relPath);
-
-export function targetLinksBack(
-  targetContent: string,
-  targetRelPath: string,
-  sourceLink: string,
-  root: string = FOLDERS.KNOWLEDGE
-): boolean {
+function targetLinksBack(targetContent: string, targetRelPath: string, sourceLink: string): boolean {
   if (extractWikilinks(stripFrontmatter(targetContent)).includes(sourceLink)) return true;
-  const targetDir = dirname(resolve(root, targetRelPath));
-  const sourceAbs = resolve(root, sourceLink + '.md');
-  const relP = relative(targetDir, sourceAbs);
+  const relP = posix.relative(posix.dirname(targetRelPath), `${sourceLink}.md`);
   const escaped = relP.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`\\]\\(${escaped}(?:#[^)]*)?\\)`).test(targetContent);
 }
 
 // ── Auto-fix ──────────────────────────────────────────────────────────
 
-export async function fixWikilinks(articles?: Map<string, string>): Promise<LintIssue[]> {
+async function fixWikilinks(articles: Map<string, string>): Promise<LintIssue[]> {
   fixLog.info('Rewriting wikilinks');
   const changed = await rewriteAllWikilinks();
 
   const issues = await Promise.all(
     changed.map(async (absPath) => {
-      const relPath = relative(FOLDERS.KNOWLEDGE, absPath);
-      if (articles) {
-        try {
-          articles.set(relPath, await readTextAsync(absPath));
-        } catch {
-          // best-effort sync — file might have been removed mid-flight
-        }
+      const relPath = wikiPath(absPath);
+      try {
+        articles.set(relPath, await readTextAsync(absPath));
+      } catch {
+        // best-effort sync — file might have been removed mid-flight
       }
       return {
         check: 'Broken links',
@@ -475,19 +465,8 @@ export async function fixWikilinks(articles?: Map<string, string>): Promise<Lint
   return issues;
 }
 
-export interface FixBacklinksOpts {
-  root?: string;
-  linkMap?: WikilinkMap;
-}
-
-export async function fixMissingBacklinks(
-  articles: Map<string, string>,
-  opts: FixBacklinksOpts = {}
-): Promise<LintIssue[]> {
+async function fixMissingBacklinks(articles: Map<string, string>): Promise<LintIssue[]> {
   fixLog.info('Scanning for missing backlinks');
-
-  const root = opts.root ?? FOLDERS.KNOWLEDGE;
-  const linkMap = opts.linkMap ?? (await loadLinkTargets());
 
   // target -> sources that should link back
   const needed = new Map<string, Set<string>>();
@@ -504,7 +483,7 @@ export async function fixMissingBacklinks(
       if (isTransientMemory(targetPath)) continue;
       const targetContent = articles.get(targetPath);
       if (!targetContent || targetPath.endsWith('index.md')) continue;
-      if (targetLinksBack(targetContent, targetPath, selfLink, root)) continue;
+      if (targetLinksBack(targetContent, targetPath, selfLink)) continue;
 
       const set = needed.get(targetPath) ?? new Set<string>();
       set.add(selfLink);
@@ -516,25 +495,15 @@ export async function fixMissingBacklinks(
   for (const [targetPath, sources] of needed) {
     const original = articles.get(targetPath);
     if (!original) continue;
-    const targetAbs = resolve(root, targetPath);
-    const targetDir = dirname(targetAbs);
-
     const linkLines = [...sources]
       .sort()
-      .map((source) => {
-        const info = linkMap.get(source);
-        if (!info) return `- [[${source}]]`;
-        const relP = relative(targetDir, info.absolutePath);
-        return `- [${info.displayName}](${relP})`;
-      })
+      .map((source) => `- [[${source}]]`)
       .join('\n');
-
-    const hasSeeAlso = /^## See Also/m.test(original);
-    const updated = hasSeeAlso
-      ? original.replace(/^(## See Also\n)/m, `$1${linkLines}\n`)
+    const updated = /^## See Also\n/m.test(original)
+      ? original.replace(/^## See Also\n/m, (heading) => `${heading}${linkLines}\n`)
       : original.trimEnd() + `\n\n## See Also\n\n${linkLines}\n`;
 
-    await writeFile(targetAbs, updated, 'utf-8');
+    await writeFile(resolve(FOLDERS.KNOWLEDGE, targetPath), updated, 'utf-8');
     articles.set(targetPath, updated);
     fixLog.info(`Added ${sources.size} backlink(s) to ${targetPath}`);
 
@@ -702,11 +671,4 @@ function generateReport(issues: LintIssue[], fixed: LintIssue[] = []): string {
   }
 
   return lines.join('\n');
-}
-
-// CLI entrypoint
-if (import.meta.main) {
-  const opts: LintOptions = { fixMode: process.argv.includes('--fix') };
-  const result = await run(opts);
-  if (result.status === 'error') process.exit(1);
 }
