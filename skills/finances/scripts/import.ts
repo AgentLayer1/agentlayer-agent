@@ -367,10 +367,9 @@ export const locate = (entities: Entity[], id: string): Located => {
 };
 
 const importerFor = (dir: string, account: EntityAccount, file: string, rows: string[][]): Importer => {
-  if (
-    extname(file).toLowerCase() === '.csv' &&
-    rows[0]?.map(normalizeHeader).join(',').startsWith('date,description,amount')
-  ) {
+  // Staged lines carry this header exactly. A bank's own "Date,Description,Amount" still goes through its column map,
+  // which knows its signs and its date format.
+  if (extname(file).toLowerCase() === '.csv' && rows[0]?.join(',').startsWith('date,description,amount')) {
     return CANONICAL;
   }
   const id = account.importer ?? account.institution;
@@ -411,7 +410,7 @@ export interface ImportReport {
   repeated: number;
   filed: string | null;
   ledger: 'added' | 'present';
-  /** The unproven import of the same period this one replaced, by its filed path. */
+  /** The unproven import of the same period, or of days inside it, that this one replaced, by its filed path. */
   replaced: string | null;
   alreadyImported: boolean;
   dryRun: boolean;
@@ -456,10 +455,18 @@ const planImport = (options: ImportOptions): Planned => {
   const samePeriod = statements.find(
     (row) => row.account === account.id && row.period_start === from && row.period_end === to
   );
+  // An export's period defaults to its first and last lines, so it can sit inside the statement's and still be its month.
+  const covered =
+    samePeriod ??
+    statements.find(
+      (row) =>
+        row.account === account.id &&
+        row.check !== Check.Checked &&
+        (row.period_start ?? '') >= from &&
+        (row.period_end ?? '') <= to
+    );
   const replaced =
-    samePeriod !== undefined && samePeriod.check !== Check.Checked && proof.check === Check.Checked
-      ? (samePeriod.file ?? null)
-      : null;
+    covered !== undefined && covered.check !== Check.Checked && proof.check === Check.Checked ? (covered.file ?? null) : null;
   const alreadyImported =
     statements.some((row) => row.sha === sha && row.account === account.id) ||
     (samePeriod !== undefined && replaced === null);

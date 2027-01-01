@@ -393,6 +393,45 @@ describe('importStatement', () => {
     ).toMatchObject({ alreadyImported: true, added: 0 });
   });
 
+  test('a proven statement replaces an export whose period was taken from its lines', () => {
+    const dir = home();
+    const csv = (body: string, name: string) =>
+      write(dir, `data/inbox/${name}.csv`, `date,description,amount,balance\n${body}`);
+    const first = importStatement({
+      dir,
+      file: csv('2026-10-05,SHOP A,-10,\n2026-10-20,PAY,50,\n', 'export'),
+      account: 'acme-main'
+    });
+    expect(first).toMatchObject({ from: '2026-10-05', to: '2026-10-20', check: Check.Unchecked });
+    const proven = importStatement({
+      dir,
+      file: csv('2026-10-05,SHOP A KUALA LUMPUR,-10,90\n2026-10-20,SALARY PAY,50,140\n', 'statement'),
+      account: 'acme-main',
+      from: '2026-10-01',
+      to: '2026-10-31'
+    });
+    expect(proven).toMatchObject({ check: Check.Checked, added: 2, replaced: first.filed });
+    const transactions = readFileSync(join(dir, 'data/transactions/acme/2026.csv'), 'utf8').trim().split('\n');
+    expect(transactions.slice(1).map((row) => row.split(',')[6])).toEqual(['SHOP A KUALA LUMPUR', 'SALARY PAY']);
+  });
+
+  test("a bank's own Date,Description,Amount export goes through its column map", () => {
+    const dir = home();
+    write(
+      dir,
+      'importers/acme-card.md',
+      '# Acme card\n\n## Columns\n\n```yaml\ndate: Date\ndate_format: DD/MM/YYYY\ndescription: Description\namount: Amount\nbalance: Balance\ninvert: true\n```\n'
+    );
+    const report = importStatement({
+      dir,
+      file: write(dir, 'data/inbox/card.csv', 'Date,Description,Amount,Balance\n02/10/2026,SHOP,20.00,120.00\n05/10/2026,CAFE,5.00,125.00\n'),
+      account: 'acme-card'
+    });
+    expect(report).toMatchObject({ check: Check.Checked, closing: -125 });
+    const transactions = readFileSync(join(dir, 'data/transactions/acme/2026.csv'), 'utf8').trim().split('\n');
+    expect(transactions.slice(1).map((row) => row.split(',')[3])).toEqual(['-20', '-5']);
+  });
+
   test('a statement that does not add up is refused and nothing is written', () => {
     const dir = home();
     const file = write(dir, 'data/inbox/broken.csv', OCTOBER.replace('"6,150.00"', '"6,151.00"'));
