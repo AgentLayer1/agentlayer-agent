@@ -53,9 +53,11 @@ curl -fsSL https://agentlayer.one/install.sh | bash
 irm https://agentlayer.one/install.ps1 | iex
 ```
 
-It walks through git, Bun and Claude Code, your agent's folder (`~/Documents/Agents/Oppi` by default) and the plugin, then hands you the line that starts setup. You can [read the guide first](install/). Flags and details: [Quickstart](https://agentlayer.one/docs/getting-started/quickstart).
+It walks through git, Bun, Claude Code or Codex, your agent's folder (`~/Documents/Agents/Oppi` by default) and the plugin, then hands you the line that starts setup. You can [read the guide first](install/). Flags and details: [Quickstart](https://agentlayer.one/docs/getting-started/quickstart).
 
-**Rather do it yourself, or starting with Codex?** [Install by hand](https://agentlayer.one/docs/getting-started/install) has every step, one at a time.
+**Starting with Codex?** On a Mac or Linux the guide asks which you use, and needs only one of them. On Windows it still needs Claude Code.
+
+**Rather do it yourself?** [Install by hand](https://agentlayer.one/docs/getting-started/install) has every step, one at a time.
 
 **Leaving?** Run the same line and choose the last option, *See what AgentLayer changed, and remove it*. It lists everything AgentLayer put on your machine, then walks through removing it, one command at a time, for you to run. → [What AgentLayer changes on your machine](https://agentlayer.one/docs/run/uninstall)
 
@@ -146,7 +148,7 @@ Everything lives at **[agentlayer.one/docs](https://agentlayer.one/docs)**, also
 
 ## Updating
 
-Pull the new plugin version on your host (`/plugin update agentlayer@agentlayer` in Claude Code; nothing in Antigravity, which loads it in place), then run the `upgrade` skill. The plugin update refreshes code; `upgrade` brings your folder in line, backing up first, and refreshes Codex's own copy of the plugin when the home uses Codex. On a version from before 1.0, your home moves to a new folder instead. → [Updating](https://agentlayer.one/docs/run/updating)
+Pull the new plugin version on your host (`/plugin update agentlayer@agentlayer` in Claude Code; nothing in Codex, which updates it by itself, or in Antigravity, which loads it in place), then run the `upgrade` skill. The plugin update refreshes code; `upgrade` brings your folder in line, backing up first, and refreshes Codex's own copy of the plugin when the home uses Codex. On a version from before 1.0, your home moves to a new folder instead. → [Updating](https://agentlayer.one/docs/run/updating)
 
 ## Contributing
 
