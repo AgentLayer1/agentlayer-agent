@@ -3,6 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { FOLDERS } from '@/config';
+import { getStatus } from '@/knowledge/compile';
+import { hashBuffer } from '@/knowledge/utils';
 import { NOVA } from '@/workstations/sidebar/fixture';
 import { HOME_MARKER_FILES, RUNTIME_DIR, pluginName } from '@/shared/naming';
 import type { WorkTask } from '@/work/model';
@@ -74,7 +76,7 @@ test('the dashboard lists tasks by priority, then due date, then the most recent
   expect(ids(snapshot.tasks.overdueList)).toEqual(['ac-006', 'ac-005']);
 });
 
-test('a session day waits for its compile when it is new, and again once it has grown', async () => {
+test('a session day waits for its compile when it holds a session the compiler has not read', async () => {
   const home = mkdtempSync(resolve(tmpdir(), 'collect-compile-'));
   const write = (rel: string, content: string): void => {
     mkdirSync(resolve(home, rel, '..'), { recursive: true });
@@ -82,15 +84,23 @@ test('a session day waits for its compile when it is new, and again once it has 
   };
   write(`${RUNTIME_DIR}/${HOME_MARKER_FILES[0]}`, JSON.stringify({ plugin: pluginName() }));
   write(`${RUNTIME_DIR}/cache/roots.json`, JSON.stringify({ at: Date.now(), plugins: [] }));
-  write('knowledge/raw/sessions/2026-12-01.md', 'done');
-  write('knowledge/raw/sessions/2026-12-02.md', 'done, then more');
-  write('knowledge/raw/sessions/2026-12-03.md', 'new');
-  const ingested = { '2026-12-01.md': { bytes: 4 }, '2026-12-02.md': { bytes: 4 }, feedback: {} };
+  const session = '### Session (09:00) [s1]\n\n**User:** hi\n';
+  const compiled = { bytes: session.length, prefix_hash: hashBuffer(session) };
+  const days = {
+    '2026-12-01.md': session,
+    '2026-12-02.md': `${session}\n### Session (10:00) [s2]\n`,
+    '2026-12-03.md': session,
+    '2026-12-04.md': `${session}\n\n`,
+    '2026-12-05.md': '# 2026-12-05\n'
+  };
+  Object.entries(days).forEach(([name, body]) => write(`knowledge/raw/sessions/${name}`, body));
+  const ingested = { '2026-12-01.md': compiled, '2026-12-02.md': compiled, '2026-12-04.md': compiled, feedback: {} };
   write(`${RUNTIME_DIR}/knowledge.json`, JSON.stringify({ ingested }));
   const priorHome = process.env.AGENT_HOME;
   process.env.AGENT_HOME = home;
   try {
-    expect((await collectStatus(NOVA)).compile).toMatchObject({ sessionFiles: 3, ingested: 1, pending: 2 });
+    expect((await collectStatus(NOVA)).compile).toMatchObject({ sessionFiles: 5, ingested: 3, pending: 2 });
+    expect((await getStatus()).pending.sessions).toBe(2);
   } finally {
     process.env.AGENT_HOME = priorHome;
     rmSync(home, { recursive: true, force: true });

@@ -47,3 +47,32 @@ test('a file dropped again under an old name is archived beside the first, where
   expect(readFileSync(join(archive, 'statement.txt'), 'utf-8')).toBe('January');
   expect(readFileSync(join(archive, 'statement-2.txt'), 'utf-8')).toBe('February');
 });
+
+test('a file whose archive name is taken while it compiles waits in the inbox, never archived where no article cites it', async () => {
+  writeFileSync(join(inbox, 'receipt.txt'), 'mine');
+  const item = await pickNext();
+  expect(item?.prompt).toContain('raw/archive/inbox/receipt.txt');
+  writeFileSync(join(archive, 'receipt.txt'), "another session's");
+  await expect(markComplete(item?.itemId ?? '')).rejects.toThrow('receipt.txt was taken');
+  expect(readdirSync(inbox)).toEqual(['receipt.txt']);
+  const again = await pickNext();
+  expect(again?.prompt).toContain('raw/archive/inbox/receipt-2.txt');
+  await markComplete(again?.itemId ?? '');
+  expect(readFileSync(join(archive, 'receipt-2.txt'), 'utf-8')).toBe('mine');
+});
+
+test('sessions capturing under one title at once each keep a file', async () => {
+  const script = `import { capture } from ${JSON.stringify(join(import.meta.dir, 'capture.ts'))};
+    await Bun.sleep(Number(process.argv[2]) - Date.now());
+    await capture({ text: process.argv[3], title: 'Standup' });`;
+  const path = join(home, 'capture-once.ts');
+  writeFileSync(path, script);
+  const at = String(Date.now() + 2_000);
+  const notes = ['Ada', 'Grace', 'Lin', 'Sam', 'Noor', 'Kai'];
+  const sessions = notes.map((text) =>
+    Bun.spawn([process.execPath, path, at, text], { cwd: join(import.meta.dir, '..', '..'), env: { ...process.env, AGENT_HOME: home } })
+  );
+  expect(await Promise.all(sessions.map(({ exited }) => exited))).toEqual(notes.map(() => 0));
+  const bodies = readdirSync(inbox).map((name) => readFileSync(join(inbox, name), 'utf-8').trim().split('\n').at(-1) ?? '');
+  expect(bodies.toSorted()).toEqual(notes.toSorted());
+}, 20_000);

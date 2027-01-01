@@ -1,5 +1,5 @@
 import { FOLDERS } from '@/config';
-import { scanSessions, type SessionStores } from '@/hosts/sessions';
+import { inScope, scanSessions, type SessionStores } from '@/hosts/sessions';
 import { redactSecrets } from '@/knowledge/utils';
 import { mkdirSync, writeFileSync } from '@/shared/home-files';
 import { unusedPath } from '@/shared/paths';
@@ -170,7 +170,9 @@ const planFolder = (
   cursorWhole: boolean
 ): Planned => {
   const seen = state.imported[row.folder];
-  const freshSessions = sessions.filter((session) => session.lastActive > (seen?.through ?? 0));
+  const freshSessions = sessions.filter(
+    (session) => session.lastActive > (seen?.through ?? 0) || (!seen?.worktrees && !inScope(session.cwd, [row.folder]))
+  );
   const freshChats = chats.filter((chat) => chat.modified > (seen?.cursor ?? 0));
   const fresh = [...freshSessions, ...freshChats.map(cursorSession).filter((session) => session.turns.length > 0)];
   const tiers = tierSessions(fresh.map(renderSession), now);
@@ -389,7 +391,7 @@ export const importHistory = ({
     pending: null,
     imported: {
       ...state.imported,
-      ...Object.fromEntries(plans.map((planned) => [planned.row.folder, { ...planned.watermark, at: today }]))
+      ...Object.fromEntries(plans.map((planned) => [planned.row.folder, { ...planned.watermark, worktrees: true, at: today }]))
     },
     memory: {
       ...state.memory,

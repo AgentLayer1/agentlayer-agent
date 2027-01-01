@@ -6,8 +6,8 @@
  * - `in_flight`: filename if a compile run crashed mid-file, so the next run can re-attempt
  * - `query_count`: rolling counter (for debugging / cost visibility)
  * - `last_lint`: ISO timestamp of the last lint run
- * - `partial`: how far a multi-chunk slice got, and `feedback_picked`: the feedback hash handed out
- *   (both described on `CompileState` in `knowledge/types.ts`)
+ * - `partial`: how far a multi-chunk slice got, `feedback_picked`: the feedback hash handed out, and
+ *   `inbox_picked`: the inbox file handed out (all described on `CompileState` in `knowledge/types.ts`)
  */
 
 import { FILES } from '@/config';
@@ -38,7 +38,8 @@ export async function loadState(): Promise<CompileState> {
       partial: parsed.partial ?? {},
       query_count: parsed.query_count ?? 0,
       last_lint: parsed.last_lint ?? null,
-      ...(typeof parsed.feedback_picked === 'string' && { feedback_picked: parsed.feedback_picked })
+      ...(typeof parsed.feedback_picked === 'string' && { feedback_picked: parsed.feedback_picked }),
+      ...(typeof parsed.inbox_picked?.archive === 'string' && { inbox_picked: parsed.inbox_picked })
     };
   } catch (err) {
     // Corrupt state would silently lose compile-tracking — surface it loud

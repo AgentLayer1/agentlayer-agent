@@ -29,6 +29,8 @@ import { host } from '@/hosts/registry';
 import { RESUME_COMMAND, RESUME_LINE } from '@/hosts/resume';
 import { locateSession } from '@/hosts/sessions';
 import { EXTRACTORS } from '@/hosts/transcripts';
+import { isPending } from '@/knowledge/compile';
+import { loadState } from '@/knowledge/state';
 import { listInboxFiles } from '@/knowledge/utils';
 import { readLedger } from '@/notices/ledger';
 import { type ChangelogEntry, getUpgradeStatus, parseChangelog, type UpgradeState } from '@/upgrade/version';
@@ -752,17 +754,9 @@ const collectKnowledge = (today: string): StatusSnapshot['knowledge'] => {
   };
 };
 
-interface IngestEntry {
-  compiled_at?: string;
-  cost_usd?: number;
-  /** How much of the file was compiled; none in a record from before compiles were incremental. */
-  bytes?: number;
-}
-
-const collectCompile = (): StatusSnapshot['compile'] => {
-  const state = readJson<{ ingested?: Record<string, IngestEntry> }>(FILES.KNOWLEDGE_STATE);
-  const ingestedMap = state?.ingested ?? {};
-  const entries = Object.values(ingestedMap);
+const collectCompile = async (): Promise<StatusSnapshot['compile']> => {
+  const state = await loadState();
+  const entries = Object.values(state.ingested);
   const lastCompiled =
     entries
       .map((entry) => entry.compiled_at)
@@ -771,15 +765,21 @@ const collectCompile = (): StatusSnapshot['compile'] => {
       .at(-1) ?? null;
   const totalCostUsd = entries.reduce((sum, entry) => sum + (entry.cost_usd ?? 0), 0);
   const days = listMarkdown(FOLDERS.SESSIONS, (name) => !/^\d{4}-\d{2}-\d{2}\.md$/.test(name));
-  // The map also holds the feedback log, and a day that grew after its compile is waiting again.
-  const ingested = days.filter((name) => {
-    const entry = ingestedMap[name];
-    return entry && (entry.bytes === undefined || entry.bytes === safeBytes(resolve(FOLDERS.SESSIONS, name)));
-  }).length;
+  const waiting = await Promise.all(
+    days.map((name) => {
+      const path = resolve(FOLDERS.SESSIONS, name);
+      const entry = state.ingested[name];
+      // The compiler reads and hashes a file to decide. A rebuild is too frequent for that on every day, so one still at
+      // its compiled size is taken as done.
+      const isUntouched = entry && !state.partial[name] && (entry.bytes === undefined || entry.bytes === safeBytes(path));
+      return !isUntouched && isPending(path, state);
+    })
+  );
+  const pending = waiting.filter(Boolean).length;
   return {
-    ingested,
+    ingested: days.length - pending,
     sessionFiles: days.length,
-    pending: days.length - ingested,
+    pending,
     lastCompiled,
     totalCostUsd
   };
@@ -1670,7 +1670,7 @@ export const collectStatus = async (work: Work = buildWork()): Promise<StatusSna
     hooks: collectHooks(),
     mods: collectMods(),
     knowledge,
-    compile: collectCompile(),
+    compile: await collectCompile(),
     tasks: collectTasks(work, runtime.isoDate),
     context: await collectContext(),
     settings: collectSettings(),

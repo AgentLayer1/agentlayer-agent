@@ -4,7 +4,7 @@ import type { SessionStores } from '@/hosts/sessions';
 import { importHistory } from '@/movein/import';
 import { tierSessions, type RenderedSession } from '@/movein/render';
 import { scanHistory } from '@/movein/scan';
-import { readMoveIn, stateFile } from '@/movein/state';
+import { readMoveIn, stateFile, writeMoveIn } from '@/movein/state';
 import { BUDGET } from '@/movein/tiers';
 import {
   existsSync,
@@ -220,6 +220,14 @@ describe('history import', () => {
     write(join(away, '.git'), `gitdir: ${join(paths.acme, '.git', 'worktrees', 'x1')}\n`);
     claudeSession(away, 'w1', new Date(NOW.getTime() - DAY), 'fix it in the worktree', 'Fixed there.');
     expect(run('estimate', [paths.acme]).folders[0]?.sessions).toMatchObject({ full: 1, alreadyImported: 4 });
+  });
+
+  test('an import from before those worktrees were read still gets their older sessions, once', () => {
+    const state = readMoveIn();
+    const { worktrees: _, ...before } = state.imported[paths.acme] ?? { through: 0, at: '' };
+    writeMoveIn({ ...state, imported: { ...state.imported, [paths.acme]: { ...before, through: NOW.getTime() } } });
+    expect(run('run', [paths.acme]).folders[0]?.sessions).toMatchObject({ full: 1, alreadyImported: 4 });
+    expect(run('run', [paths.acme]).folders[0]?.sessions).toMatchObject({ full: 0, alreadyImported: 5 });
   });
 });
 
