@@ -48,7 +48,7 @@ The compiler distinguishes signal from noise. Each Learning includes a **Why:** 
 
 ## Optional: Prompt Evolution
 
-A periodic review (monthly or as-needed) reads compiled feedback themes against current personality and operational files (`SOUL.md`, `AGENTS.md`, skills). The agent proposes specific, minimal diffs — shown as before/after — for user approval. On approval, changes are committed with a `self-evolve:` prefix for traceability.
+A periodic review (monthly or as-needed) reads compiled feedback themes against current personality and operational files (`SOUL.md`, `AGENTS.md`, skills). The agent proposes specific, minimal diffs — shown as before/after — for user approval. On approval, the change is applied in the session, and the next sync saves it with the rest of the home.
 
 ## Guardrails
 

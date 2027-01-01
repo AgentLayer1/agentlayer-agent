@@ -74,7 +74,7 @@ Write the three identity files (filenames unique to an agent home, so they won't
 - `$HOME_DIR/IDENTITY.md` ← staged content from Step 3
 - `$HOME_DIR/USER.md` ← rendered from Steps 4 + 4b + 6 (template below)
 
-Write the operating manual and the Claude Code bridge. The manual is `AGENTS.md` at the home root: harness-neutral, read natively by every AGENTS.md-aware CLI. Claude Code does not read `AGENTS.md`, so `.claude/CLAUDE.md` bridges it — `@-imports` for the manual, the identity stack and the indexes, plus the few rules that apply only under Claude Code. **Collision-aware**: if `$HOME_DIR/AGENTS.md` already exists and is a project's own file (plugin installed into a repo that has one), append the manual below it rather than overwriting; a pre-existing `.claude/CLAUDE.md` likewise gets the bridge appended. A pre-existing root `CLAUDE.md` is **not** a collision — it stays the project's own file, and Claude Code loads it alongside the bridge. (An `AGENTS.md` that is already this agent's manual — a re-run the operator approved in Step 0 — is overwritten, not appended to.)
+Write the operating manual and the Claude Code bridge. The manual is `AGENTS.md` at the home root: harness-neutral, read natively by every AGENTS.md-aware CLI. Claude Code does not read `AGENTS.md`, so `.claude/CLAUDE.md` bridges it — `@-imports` for the manual, the identity stack and the indexes, plus the few rules that apply only under Claude Code. **Collision-aware**: if `$HOME_DIR/AGENTS.md` already exists and is a project's own file (plugin installed into a repo that has one), append the manual below it rather than overwriting; a pre-existing `.claude/CLAUDE.md` likewise gets the bridge appended. A pre-existing root `CLAUDE.md` is **not** a collision — it stays the project's own file, and Claude Code loads it alongside the bridge. (An `AGENTS.md` that is already this agent's manual — a re-run the operator approved in Step 0 — is overwritten, not appended to; a project's text above it stays.)
 
 ```bash
 mkdir -p "$HOME_DIR/.claude"
@@ -138,7 +138,9 @@ if [ "$COLLISION" = "yes" ]; then
   printf '\n\n' >> "$HOME_DIR/AGENTS.md"
   render_manual >> "$HOME_DIR/AGENTS.md"
 else
-  render_manual > "$HOME_DIR/AGENTS.md"
+  # Whatever sits above the manual's own title is a project's text, kept by the init that joined them.
+  MANUAL="$(sed '/^# AGENTS\.md — .*Operating Manual/,$d' "$HOME_DIR/AGENTS.md" 2>/dev/null; render_manual)"
+  printf '%s\n' "$MANUAL" > "$HOME_DIR/AGENTS.md"
 fi
 # Substring greps on purpose: a CRLF home would defeat whole-line (-x) matching.
 if grep -qF '@../AGENTS.md' "$HOME_DIR/.claude/CLAUDE.md" 2>/dev/null; then

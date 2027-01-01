@@ -56,7 +56,7 @@ Parse the user's next message:
 Stage the resolved absolute path for two writes in Step 7:
 
 1. USER.md → "Where Things Live → Primary codebase" entry.
-2. `.claude/settings.local.json` → `env.AGENT_CODE_PATH`, with `env.AGENT_GIT_REPOS` derived to the same path so the codebase's recent git activity shows up in session context from day one.
+2. `.claude/settings.local.json` → `env.AGENT_CODE_PATH`, with `env.AGENT_GIT_REPOS` derived from it (that repo and the ones beside it) so the codebase's recent git activity shows up in session context from day one.
 
 ---
 
@@ -134,7 +134,7 @@ Stage `Avatar: knowledge/user/assets/avatar.<ext>` into the eventual `knowledge/
 
 Fill `<CLOUD_EXAMPLE>` from `$AGENT_PLATFORM`: iCloud Drive on `macos`, OneDrive (`~/OneDrive`) on `windows`, OneDrive (via `/mnt/c/Users/<you>/OneDrive`) on `wsl`, Dropbox or Nextcloud on `linux`. Don't suggest iCloud on a Windows/WSL/Linux home.
 
-If the user picks "Specify", ask for three paths (plain chat or follow-up `AskUserQuestion` rounds): `AGENT_KNOWLEDGE`, `AGENT_PROJECTS`, and `AGENT_REPORTS`. Tilde-expand. Validate the paths look reasonable. Stage all three env-var values for the eventual `.zshrc` reminder in Step 9.
+If the user picks "Specify", ask for three paths (plain chat or follow-up `AskUserQuestion` rounds): `AGENT_KNOWLEDGE`, `AGENT_PROJECTS`, and `AGENT_REPORTS`. Tilde-expand. Validate the paths look reasonable. Stage them for the `env` block of `.claude/settings.local.json` in Step 7.
 
 `AGENT_REPORTS` is where the reporting skills (briefings, radar, roadmap, plans, reviews, helpdesk pulses) write their outputs. Default `$HOME_DIR/reports`. Linked from `knowledge/index.md` via `reports/index.md` as a 3rd-degree context network.
 

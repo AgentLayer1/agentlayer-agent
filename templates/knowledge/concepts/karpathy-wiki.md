@@ -27,7 +27,7 @@ Raw inputs (conversations, notes, documents) are "source code." An LLM "compiler
   - `index.md` — master catalog; every permanent article gets listed here with a one-line description
 - **Automation** (plugin: `agentlayer/`)
   - `SessionEnd` hook captures the session transcript to `raw/sessions/`
-  - `/agentlayer:knowledge-compile` synthesizes raw → wiki via the Agent SDK
+  - `/agentlayer:knowledge-compile` synthesizes raw → wiki in your own session
   - `knowledge_lint` MCP tool runs structural health checks
 
 Three operations: **capture** (hooks extract session turns), **compile** (raw → wiki), **lint** (health checks + repair).
