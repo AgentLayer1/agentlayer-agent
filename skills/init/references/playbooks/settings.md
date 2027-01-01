@@ -483,7 +483,7 @@ API keys land in `.state/secrets/.env` and external MCP server config in `<HOME>
 
 Env spelling: keys are written under their shared, agent-neutral `AGENT_*` names, the only names the plugin reads. The file's location already scopes them to this agent, and the HOME stays portable. A value in machine-wide `~/.claude/settings.json` reaches every agent home on the box, so per-home config always belongs in the home's own settings.
 
-The rule: **init owns env keys that are universal to every operator; configure-skills owns pack-gated env keys.** The agent's universal-infra keys are `AGENT_HOME_TIMEZONE` and the optional codebase pair, so:
+The rule: **init owns env keys that are universal to every operator; configure-skills owns pack-gated env keys.** The agent's universal-infra keys are `AGENT_HOME_TIMEZONE`, the optional codebase pair, and a folder key (`AGENT_KNOWLEDGE`, `AGENT_PROJECTS`, `AGENT_REPORTS`) for each folder Step 5c placed elsewhere, so:
 
 - **Step 4b captured a real path:** write `AGENT_CODE_PATH` and derive `AGENT_GIT_REPOS` by enumerating the main-checkout git repos beside it — one level under the code root, `.git` **directory** only so sibling worktrees (whose `.git` is a pointer file) don't flood the list (it surfaces those repos' recent git activity in the SessionStart `## Recent Git Activity` block, and the attention skill's checkpoint all radar scopes by the code root too — operators can append more later, `,/path/to/other/repo`, without touching plugin code).
 
@@ -519,9 +519,9 @@ The rule: **init owns env keys that are universal to every operator; configure-s
   }
   ```
 
-- **Step 4b returned `skip`:** the `env` block holds only `AGENT_HOME_TIMEZONE` and there is no code-root pair — no orphan empty keys. A code path is genuinely optional for a personal agent; the operator can add it later by editing this file.
+- **Step 4b returned `skip`:** the `env` block holds `AGENT_HOME_TIMEZONE` and Step 5c's folder keys, if any, and there is no code-root pair — no orphan empty keys. A code path is genuinely optional for a personal agent; the operator can add it later by editing this file.
 
-- **If the file already exists:** never overwrite existing `env` values. Merge in `AGENT_HOME_TIMEZONE` if absent, and the codebase pair only if (a) Step 4b captured a real path AND (b) `env.AGENT_CODE_PATH` / `env.AGENT_GIT_REPOS` are currently absent or the empty string. Leave all other keys untouched. configure-skills walks merge in pack-gated keys via §D when activated.
+- **If the file already exists:** never overwrite existing `env` values. Merge in `AGENT_HOME_TIMEZONE` and each of Step 5c's folder keys that is absent, and the codebase pair only if (a) Step 4b captured a real path AND (b) `env.AGENT_CODE_PATH` / `env.AGENT_GIT_REPOS` are currently absent or the empty string. Leave all other keys untouched. configure-skills walks merge in pack-gated keys via §D when activated.
 
 We intentionally do **not** prompt for any secret values in chat (see the rule below); the codebase path is not a secret — it's captured in Step 4b's plain-chat prompt.
 

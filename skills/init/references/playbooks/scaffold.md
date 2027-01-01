@@ -137,10 +137,18 @@ render_bridge() {
 if [ "$COLLISION" = "yes" ]; then
   printf '\n\n' >> "$HOME_DIR/AGENTS.md"
   render_manual >> "$HOME_DIR/AGENTS.md"
+elif [ -f "$HOME_DIR/AGENTS.md" ]; then
+  # A re-run. This sentence sits two lines under the manual's title in every version, and a project's own title can read
+  # like ours, so it marks where the manual starts. What's above is the project's text, kept by the init that joined them.
+  INTRO="$(grep -n "^This is .*'s operating manual, loaded from the agent home" "$HOME_DIR/AGENTS.md" | sed -n '1s/:.*//p')"
+  if [ "${INTRO:-0}" -ge 3 ]; then
+    MANUAL="$(sed "$((INTRO - 2)),\$d" "$HOME_DIR/AGENTS.md"; render_manual)"
+    printf '%s\n' "$MANUAL" > "$HOME_DIR/AGENTS.md"
+  else
+    echo "AGENTS.md left as it is: can't tell where its manual starts. The upgrade skill reconciles it."
+  fi
 else
-  # Whatever sits above the manual's own title is a project's text, kept by the init that joined them.
-  MANUAL="$(sed '/^# AGENTS\.md — .*Operating Manual/,$d' "$HOME_DIR/AGENTS.md" 2>/dev/null; render_manual)"
-  printf '%s\n' "$MANUAL" > "$HOME_DIR/AGENTS.md"
+  render_manual > "$HOME_DIR/AGENTS.md"
 fi
 # Substring greps on purpose: a CRLF home would defeat whole-line (-x) matching.
 if grep -qF '@../AGENTS.md' "$HOME_DIR/.claude/CLAUDE.md" 2>/dev/null; then
