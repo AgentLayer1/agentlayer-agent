@@ -2,7 +2,8 @@
  * Memory pruning — deletes daily memory files older than KNOWLEDGE.MEMORY_PRUNE_DAYS.
  */
 
-import { FOLDERS, KNOWLEDGE, TIMEZONE } from '@/config';
+import { FOLDERS, KNOWLEDGE } from '@/config';
+import { daysAgoDate } from '@/shared/date';
 import { rm, writeFile } from '@/shared/home-files';
 import { log as baseLog } from '@/shared/log';
 import { readTextAsync } from '@/shared/text';
@@ -13,22 +14,16 @@ import { resolve } from 'path';
 const log = baseLog.knowledge.with('prune');
 
 export async function pruneMemory(): Promise<void> {
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - KNOWLEDGE.MEMORY_PRUNE_DAYS);
-  const cutoffStr = cutoff.toLocaleDateString('sv-SE', { timeZone: TIMEZONE });
-
-  let entries: string[];
-  try {
-    entries = await readdir(FOLDERS.MEMORY);
-  } catch {
+  const cutoffStr = daysAgoDate(KNOWLEDGE.MEMORY_PRUNE_DAYS);
+  const entries = await readdir(FOLDERS.MEMORY, { withFileTypes: true }).catch(() => null);
+  if (!entries) {
     return;
   }
-
-  const toDelete = entries.filter((f) => {
-    if (f === 'index.md') return false;
-    const dateMatch = f.match(/^(\d{4}-\d{2}-\d{2})/);
-    return dateMatch && dateMatch[1] < cutoffStr;
-  });
+  const toDelete = entries
+    .filter(
+      (entry) => entry.isFile() && /^\d{4}-\d{2}-\d{2}.*\.md$/.test(entry.name) && entry.name.slice(0, 10) < cutoffStr
+    )
+    .map((entry) => entry.name);
 
   for (const f of toDelete) {
     await rm(resolve(FOLDERS.MEMORY, f));
@@ -45,7 +40,7 @@ export async function pruneMemory(): Promise<void> {
     return;
   }
 
-  const prunedDates = toDelete.map((f) => f.match(/^(\d{4}-\d{2}-\d{2})/)?.[1]).filter((d): d is string => Boolean(d));
+  const prunedDates = toDelete.map((name) => name.slice(0, 10));
   const scrubbed = await scrubManifestEntries(prunedDates);
 
   const scrubMsg = scrubbed > 0 ? `; scrubbed ${scrubbed} dangling [[memory/…]] bullet(s) from index.md` : '';
