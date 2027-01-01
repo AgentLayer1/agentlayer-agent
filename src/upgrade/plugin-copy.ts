@@ -305,7 +305,7 @@ export const copyFetched = async (
         changed: false,
         dir,
         version: versionOf(dir),
-        message: `Codex has fetched only ${newest.version}, and this is ${versionOf(own)}. Run \`codex plugin marketplace upgrade ${from.name} && codex plugin add ${pluginName()}@${from.name}\` in a terminal, then the upgrade again.`
+        message: `Codex has fetched only ${newest.version}, and this is ${versionOf(own)}. Run \`codex plugin marketplace upgrade ${from.name} && codex plugin add ${pluginName()}@${from.name}\` in a terminal, then try again.`
       }
     : refreshPluginCopy({ source: newest.dir, codexDir, userHome, ...rest });
 };

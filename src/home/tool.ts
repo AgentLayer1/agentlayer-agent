@@ -296,7 +296,7 @@ export const tools: ToolDef[] = [
         defineTool({
           name: SETUP_ANSWERS,
           description:
-            "Saves the first setup's answers in this home's settings, in one call: the timezone, the code folder and its grant, plus .claude/CLAUDE.md and the language rules where there are none. Keeps everything else those files hold. Only init calls it, once the operator has answered; the host shows them these values and asks. With no code folder given, the one saved before stays as it was. Returns { written, grants, removed }: the folder outside the home the agent may now write, and any it could write until now.",
+            "Saves the first setup's answers in this home's settings, in one call: the timezone, the code folder and its grant, plus the language rules where there are none and .claude/CLAUDE.md, where one of the operator's own gets the agent's lines below its text. Keeps everything else those files hold. Only init calls it, once the operator has answered; the host shows them these values and asks. With no code folder given, the one saved before stays as it was. Returns { written, grants, removed }: the folder outside the home the agent may now write, and any it could write until now.",
           inputSchema: {
             agent_name: z.string().min(1).describe("The agent's name, from Step 1b"),
             home_timezone: z.string().min(1).describe('An IANA zone, e.g. Asia/Kuala_Lumpur'),

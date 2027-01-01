@@ -153,14 +153,15 @@ export const saveSetupAnswers = (
   const env = isRecord(local.env) ? local.env : {};
   const before = typeof env.AGENT_CODE_PATH === 'string' ? env.AGENT_CODE_PATH : '';
   const earlier = before ? [before, resolvedPath(before)].flatMap((path) => [path, dirname(path)]) : [];
-  // The ones beside an earlier code path came from that answer; any other is the operator's.
-  const ownRepos = (typeof env.AGENT_GIT_REPOS === 'string' ? env.AGENT_GIT_REPOS.split(',') : [])
-    .map((path) => path.trim())
-    .filter((path) => path && !earlier.includes(path) && !earlier.includes(dirname(path)));
   const listed = [
     ...stringsOf(valueAt(local, 'permissions', 'additionalDirectories')),
     ...stringsOf(valueAt(sandbox, 'filesystem', 'allowWrite'))
   ];
+  // An earlier answer that gave a whole folder brought in the ones in it; any other is the operator's.
+  const answered = earlier.filter((path) => listed.includes(path));
+  const ownRepos = (typeof env.AGENT_GIT_REPOS === 'string' ? env.AGENT_GIT_REPOS.split(',') : [])
+    .map((path) => path.trim())
+    .filter((path) => path && !earlier.includes(path) && !answered.includes(dirname(path)));
   const removed =
     codePath === undefined ? [] : [...new Set(listed)].filter((path) => earlier.includes(path) && path !== root);
 

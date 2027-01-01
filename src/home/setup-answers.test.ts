@@ -112,6 +112,18 @@ test('a repository the operator listed from elsewhere stays listed', () => {
   expect(json('settings.local.json')).toMatchObject({ env: { AGENT_GIT_REPOS: [app, lib, other].join(',') } });
 });
 
+test('a repository the operator listed beside the one named stays, unless the answer before brought it in', () => {
+  const [app, lib] = [folder('dev', 'app'), folder('dev', 'lib')];
+  [app, lib].forEach((path) => mkdirSync(join(path, '.git')));
+  const repos = () => (json('settings.local.json').env as Record<string, string>).AGENT_GIT_REPOS;
+  put(join(home, '.claude', 'settings.local.json'), JSON.stringify({ env: { AGENT_CODE_PATH: app, AGENT_GIT_REPOS: `${app},${lib}` } }));
+  save({ codePath: app });
+  expect(repos()).toBe(`${app},${lib}`);
+  save({ codePath: app, writableFolder: dirname(app) });
+  save({ codePath: app });
+  expect(repos(), 'the folder they sit in was the answer before').toBe(app);
+});
+
 test('a project’s own CLAUDE.md gets the bridge below its text, once', () => {
   put(join(home, '.claude', 'CLAUDE.md'), 'Use tabs.\n');
   save();
