@@ -1,6 +1,5 @@
 import { FOLDERS } from '@/config';
-import { workRootsOf } from '@/home/work-roots';
-import { readMergedSettings } from '@/home/settings-scope';
+import type { Seen } from '@/heartbeat/decide';
 import { readRunner, readView } from '@/heartbeat/view';
 import type { EngineRun, HostAdapter } from '@/hosts/contract';
 import { pageReaderInstalled } from '@/browser/deps';
@@ -12,7 +11,7 @@ import { bunFlags, CLI_PATH, PLUGIN_SOURCE_ROOT } from '@/shared/naming';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MINUTE_MS, clockOf, parseAnswer, parseJson } from '../../../mods/heartbeat/contract';
-import type { Answer, Ended, Run } from '../../../mods/types';
+import type { Answer, Run } from '../../../mods/types';
 import { startJob } from './job';
 import { beatLock, dropLock, holdsLock, takeLock } from './lock';
 
@@ -21,16 +20,10 @@ const log = baseLog.with('heartbeat');
 // A pulse this late means the machine slept: one missed period, and a minute's grace.
 const SLEPT_MS = 2 * MINUTE_MS;
 
-export interface Seen {
-  readonly token: string;
-  readonly agents: readonly string[];
-  readonly attached: readonly { readonly runId: string; readonly agentId: string }[];
-  readonly ended: readonly Ended[];
-  readonly folders: readonly string[];
-  readonly slept?: true;
-  readonly noWeb?: true;
-  readonly off?: true;
-}
+// One that hangs would leave the lock beating over a heartbeat that does nothing.
+const TICK_TIMEOUT_MS = 2 * MINUTE_MS;
+
+type Ends = NonNullable<Seen['ended']>;
 
 export interface RunnerDeps {
   readonly host: HostAdapter;
@@ -50,7 +43,9 @@ const tickOnce = async (seen: Seen): Promise<Answer | null> => {
     env: { ...process.env, AGENT_HOME: FOLDERS.HOME },
     stdin: Buffer.from(JSON.stringify(seen)),
     stdout: 'pipe',
-    stderr: 'pipe'
+    stderr: 'pipe',
+    timeout: TICK_TIMEOUT_MS,
+    killSignal: 'SIGKILL'
   });
   const [out, errors, code] = await Promise.all([
     new Response(child.stdout).text(),
@@ -59,7 +54,7 @@ const tickOnce = async (seen: Seen): Promise<Answer | null> => {
   ]);
   const answer = code === 0 ? parseAnswer(out) : null;
   if (!answer) {
-    log.warn(`the tick failed: ${errors.trim().split('\n').at(-1) ?? `exit ${code}`}`);
+    log.warn(`the tick failed: ${errors.trim().split('\n').at(-1) || `exit ${code}`}`);
   }
   return answer;
 };
@@ -84,16 +79,11 @@ const versionOnDisk = (): unknown => {
   }
 };
 
-const foldersHere = (): string[] => [
-  FOLDERS.HOME,
-  ...workRootsOf(FOLDERS.HOME, readMergedSettings(FOLDERS.HOME).merged)
-];
-
 // Codex's own search isn't there for a job like this, so it searches with the plugin's, which needs a key.
 const hasWeb = (): boolean => SEARCH_KEYS.some(isDeclared) && pageReaderInstalled();
 
-export const STAY = { on: 'on', lost: 'lost', updated: 'updated' } as const;
-export type Stay = (typeof STAY)[keyof typeof STAY];
+const STAY = { on: 'on', lost: 'lost', updated: 'updated' } as const;
+type Stay = (typeof STAY)[keyof typeof STAY];
 
 export interface Runner {
   /**
@@ -132,7 +122,7 @@ export const openRunner = ({
   const jobs = new Map<string, EngineRun>();
   const version = versionOnDisk();
   const holds = (): boolean => holdsLock(token, now);
-  let ends: readonly Ended[] = [];
+  let ends: Ends = [];
   let attached: readonly string[] = [];
   let nextAt = 0;
   let pulsedAt = 0;
@@ -172,7 +162,6 @@ export const openRunner = ({
       agents: told,
       attached: known.map((run) => ({ runId: run, agentId: run })),
       ended: sent,
-      folders: foldersHere(),
       ...(slept ? { slept: true } : {}),
       ...(hasWeb() ? {} : { noWeb: true }),
       ...(isOff ? { off: true } : {})
@@ -247,13 +236,13 @@ export const openRunner = ({
     isLeaving = true;
     await ticking?.catch(() => undefined);
     await stopJobs([...jobs.keys()], 'off');
-    if (readRunner()?.token !== token) {
-      return;
+    try {
+      if (isOff && readRunner()?.token === token) {
+        await ask(true);
+      }
+    } finally {
+      dropLock(token);
     }
-    if (isOff) {
-      await ask(true);
-    }
-    dropLock(token);
   };
 
   return { pulse, leave, nextEnd: () => heard.promise };
@@ -282,7 +271,10 @@ export const runHere = async (deps: RunnerDeps): Promise<number> => {
     while (true) {
       // Set before the pulse, so the next beat comes on time however long its tick takes.
       const [due, ended] = [Bun.sleep(MINUTE_MS), runner.nextEnd()];
-      const stay = await Promise.race([runner.pulse(), due, stopped]);
+      const pulsed = runner.pulse().catch((error: unknown) => {
+        log.warn(`a beat failed, and the next one tries again: ${messageOf(error)}`);
+      });
+      const stay = await Promise.race([pulsed, due, stopped]);
       if (stay && stay !== STAY.on) {
         return stay;
       }
@@ -291,15 +283,12 @@ export const runHere = async (deps: RunnerDeps): Promise<number> => {
       }
     }
   };
-  const why = await live().catch((error: unknown) => {
-    log.error(`the runner stopped: ${messageOf(error)}`);
-    return 'failed' as const;
-  });
+  const why = await live();
   await runner.leave(why === 'stop');
   if (why === 'stop') {
     console.log('The heartbeat is off.');
     return 0;
   }
-  console.error(why === 'failed' ? 'The runner stopped on an error; see the log.' : LEFT[why]);
+  console.error(LEFT[why]);
   return why === 'updated' ? 0 : 1;
 };

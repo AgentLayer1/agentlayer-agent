@@ -1,4 +1,5 @@
 import { FILES, FOLDERS } from '@/config';
+import type { Seen } from '@/heartbeat/decide';
 import { codexHost } from '@/hosts/adapters/codex/host';
 import type { EngineEnd, EngineRun } from '@/hosts/contract';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -7,7 +8,7 @@ import { dirname, join } from 'node:path';
 import type { RunnerLock } from '../../../mods/heartbeat/contract';
 import type { Answer, Run } from '../../../mods/types';
 import { dropLock, holdsLock } from './lock';
-import { openRunner, type Runner, type RunnerDeps, type Seen } from './run';
+import { openRunner, type Runner, type RunnerDeps } from './run';
 
 const MINUTE = 60_000;
 const START = Date.parse('2027-01-04T09:00:00Z');
@@ -154,7 +155,7 @@ describe('the runner', () => {
     await Bun.sleep(0);
     await after(live);
     await after(live);
-    expect(seen.map(({ ended }) => ended.length)).toEqual([0, 1, 1]);
+    expect(seen.map(({ ended }) => ended?.length)).toEqual([0, 1, 1]);
   });
 
   test('stops a job the tick no longer holds, and starts none that is another runner’s', async () => {
@@ -224,6 +225,22 @@ describe('the runner', () => {
     writeFileSync(join(FOLDERS.INBOX, 'e.json'), '{}');
     await after(live);
     expect(seen).toHaveLength(2);
+  });
+
+  test('a tick that breaks is tried again, and never keeps the lock from being let go', async () => {
+    let asked = 0;
+    const { runner } = open([], {
+      tick: () => {
+        asked += 1;
+        throw new Error('settings.json is not valid JSON');
+      }
+    });
+    const live = opened(runner);
+    await live.pulse().catch(() => undefined);
+    await after(live).catch(() => undefined);
+    expect(asked).toBe(2);
+    await live.leave(true).catch(() => undefined);
+    expect(existsSync(FILES.RUNNER)).toBe(false);
   });
 
   test('turned off, it ends its jobs, tells the last tick, then lets the lock go', async () => {

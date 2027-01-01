@@ -51,7 +51,8 @@ export interface JobDeps {
 
 type Answer = Awaited<ReturnType<Parameters<NonNullable<HostAdapter['engine']>['start']>[1]['answer']>>;
 
-const refuse = (why: string): Answer => ({ content: [{ type: 'text', text: `Refused: ${why}` }], ok: false });
+const REFUSED = 'Refused: ';
+const refuse = (why: string): Answer => ({ content: [{ type: 'text', text: `${REFUSED}${why}` }], ok: false });
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const look: Surroundings['look'] = async (path) => {
@@ -192,6 +193,7 @@ export const startJob = (run: Run, { host, holds, now, server: command = OWN_SER
     if (home?.decision === 'force_ask' && !isAgreed) {
       return refuse(NEEDS_A_PERSON);
     }
+    // The home's rules answer for every tool of the plugin's; should one ever go unanswered, it stays shut.
     if (isOwn && home === null) {
       return refuse(NO_RULE);
     }
@@ -214,11 +216,12 @@ export const startJob = (run: Run, { host, holds, now, server: command = OWN_SER
     }
   };
 
-  // The tool and, for one that failed, why: never what it was given or gave back, which can be anything in the home.
+  // The tool and, for one refused, why: never what it was given or gave back, which can be anything in the home.
   const answer: typeof decide = async (name, input, sandbox) => {
     const said = await decide(name, input, sandbox);
     const [first] = said.content;
-    const why = said.ok || first?.type !== 'text' ? '' : ` · ${first.text.split('\n')[0]?.slice(0, 160) ?? ''}`;
+    const isRefusal = first?.type === 'text' && first.text.startsWith(REFUSED);
+    const why = said.ok ? '' : ` · ${isRefusal ? first.text : 'failed'}`;
     log.info(`${run.job} called ${name}${why}`);
     return said;
   };

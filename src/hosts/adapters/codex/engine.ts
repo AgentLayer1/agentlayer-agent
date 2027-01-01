@@ -78,6 +78,7 @@ const configInForce = async (peer: Peer, home: string): Promise<unknown> => {
   return config;
 };
 
+const CHECK_TIMEOUT_MS = 60_000;
 const SETUP = resolve(PLUGIN_SOURCE_ROOT, 'skills', 'init', 'scripts', 'codex-setup.ts');
 
 /** Whether the limits in the home's Codex config are the ones its rules ask for now; throws when that can't be told. */
@@ -86,7 +87,9 @@ const limitsAreCurrent = async (home: string): Promise<boolean> => {
     cwd: home,
     env: envFor(home),
     stdout: 'pipe',
-    stderr: 'pipe'
+    stderr: 'pipe',
+    timeout: CHECK_TIMEOUT_MS,
+    killSignal: 'SIGKILL'
   });
   const [out, errors, code] = await Promise.all([
     new Response(check.stdout).text(),

@@ -1,4 +1,5 @@
 import { openPeer, type Peer } from '@/shared/json-lines';
+import { isAlive } from '@/shared/process-group';
 import { describe, expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
@@ -122,3 +123,27 @@ test.skipIf(process.platform === 'win32')(
     expect(said).toEqual(['ready', '{"still":"here"}']);
   }
 );
+
+test.skipIf(process.platform === 'win32')('a helper that is closed takes what it started with it', async () => {
+  // A wrapper, as npm installs Codex: the program inside outlives its input closing.
+  const inner = "console.log(JSON.stringify({ method: 'pid', params: process.pid })); setInterval(() => undefined, 1_000)";
+  const wrapper = `
+    import { spawn } from 'node:child_process';
+    spawn(process.execPath, ['-e', ${JSON.stringify(inner)}], { stdio: ['ignore', 'inherit', 'ignore'] });
+    process.stdin.resume();
+    process.stdin.on('end', () => process.exit(0));
+  `;
+  const { promise: started, resolve: heard } = Promise.withResolvers<number>();
+  const peer = openPeer({
+    command: [process.execPath, '-e', wrapper],
+    cwd: tmpdir(),
+    env: { PATH: process.env.PATH },
+    answer: async () => null,
+    hear: (_method, params) => heard(Number(params))
+  });
+  const pid = await started;
+  expect(isAlive(pid)).toBe(true);
+  await peer.close();
+  await Bun.sleep(100);
+  expect(isAlive(pid)).toBe(false);
+});

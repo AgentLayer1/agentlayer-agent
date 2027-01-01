@@ -11,7 +11,7 @@ import { fetchSignal } from '@/shared/call-signal';
 
 const ENDPOINT = 'https://serpapi.com/search.json';
 
-export interface SerpRawResponse {
+interface SerpRawResponse {
   search_parameters?: { engine?: string; google_domain?: string; gl?: string; hl?: string; device?: string };
   search_information?: { total_results?: number; time_taken_displayed?: number };
   organic_results?: Array<{

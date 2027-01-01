@@ -1,6 +1,6 @@
 import { FILES, FOLDERS, TIMEZONE } from '@/config';
 import { workRootsOf } from '@/home/work-roots';
-import { readMergedSettings } from '@/home/settings-scope';
+import { mergeSettings, readMergedSettings, readUserSettings } from '@/home/settings-scope';
 import { readLive } from '@/live/live';
 import { nextBrief, recordLens } from '@/notes/command';
 import { notesProblem, readNotes } from '@/notes/ledger';
@@ -215,7 +215,14 @@ const builtInPolicy = (tools: readonly string[], overrides: Partial<Policy> = {}
 // The folders the engine shows every agent in its context, whose names the web scout may not carry out: the home's,
 // those its settings grant, and those the runner's session sees from every settings source.
 const workingFolders = (seen: readonly string[]): string[] => [
-  ...new Set([FOLDERS.HOME, ...workRootsOf(FOLDERS.HOME, readMergedSettings(FOLDERS.HOME).merged), ...seen])
+  ...new Set([
+    FOLDERS.HOME,
+    ...workRootsOf(
+      FOLDERS.HOME,
+      mergeSettings(readUserSettings().settings, readMergedSettings(FOLDERS.HOME).merged)
+    ),
+    ...seen
+  ])
 ];
 
 // A heartbeat agent as a run carries it: its type, and its whole definition for the runner to register.

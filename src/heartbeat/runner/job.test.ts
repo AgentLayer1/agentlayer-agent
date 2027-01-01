@@ -164,6 +164,50 @@ describe('a job on another engine', () => {
     expect(said.slice(4).map(({ text }) => text)).toEqual(['No matches.', 'No matches.']);
   });
 
+  test('holds to the operator’s own settings too: a file they block never shows in a search, nor a skill they hold back', async () => {
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    const theirs = join(ROOT, 'their-claude');
+    mkdirSync(theirs, { recursive: true });
+    writeFileSync(
+      join(theirs, 'settings.json'),
+      JSON.stringify({ permissions: { deny: ['Read(**/vault/**)', 'Skill(tidy-up)'] } })
+    );
+    process.env.CLAUDE_CONFIG_DIR = theirs;
+    const vault = note('vault/x.md');
+    const skills = join(FOLDERS.HOME, '.claude', 'skills');
+    mkdirSync(dirname(vault), { recursive: true });
+    writeFileSync(vault, 'first token');
+    Object.entries({ 'tidy-up': '', mine: 'disable-model-invocation: true\n', anyone: '' }).forEach(([name, flag]) => {
+      mkdirSync(join(skills, name), { recursive: true });
+      writeFileSync(join(skills, name, 'SKILL.md'), `---\nname: ${name}\n${flag}---\nDo ${name}.\n`);
+    });
+    try {
+      const path = join(FOLDERS.HOME, 'notes');
+      const { said } = await play(runOf(['Grep', 'Skill']), [
+        ['Grep', { pattern: 'first', path }],
+        ['Grep', { pattern: 'first', path, output_mode: 'content' }],
+        ['Grep', { pattern: 'first', path, output_mode: 'count' }],
+        ['Grep', { pattern: 'first', path: note('open.md'), output_mode: 'content' }],
+        ['Skill', { skill: 'tidy-up' }],
+        ['Skill', { skill: 'mine' }],
+        ['Skill', { skill: 'anyone' }]
+      ]);
+      const open = note('open.md');
+      const heard = said.map(({ text }) => text);
+      expect(heard.slice(0, 4)).toEqual([open, `${open}:1:first`, `${open}:1`, `${open}:1:first`]);
+      expect(heard[4]).toContain('Only the operator starts tidy-up');
+      expect(heard[5]).toContain('Only the operator starts mine');
+      expect(heard[6]).toContain('Do anyone.');
+    } finally {
+      if (before === undefined) {
+        delete process.env.CLAUDE_CONFIG_DIR;
+      } else {
+        process.env.CLAUDE_CONFIG_DIR = before;
+      }
+      [skills, dirname(vault)].forEach((folder) => rmSync(folder, { recursive: true, force: true }));
+    }
+  });
+
   test('searches no folder outside the home and its code', async () => {
     const { said } = await play(runOf(['Glob', 'Grep']), [
       ['Glob', { pattern: '/etc/*' }],

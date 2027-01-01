@@ -1,6 +1,6 @@
 import { FOLDERS } from '@/config';
-import { readMergedSettings } from '@/home/settings-scope';
-import { PERSON_ONLY_SKILLS } from '@/hosts/dialect';
+import { readUserSettings } from '@/home/settings-scope';
+import { effectiveSettings } from '@/hooks/policy';
 import type { EngineContent, EngineSandbox, ToolCall } from '@/hosts/contract';
 import { mkdirSync, writeFileSync } from '@/shared/home-files';
 import { stringsOf, valueAt } from '@/shared/json-block';
@@ -175,20 +175,41 @@ const GREP_INPUT = z.object({
   head_limit: z.number().int().min(1).optional().describe(`How many lines to return; ${GREP_LINES} when left out.`)
 });
 
+/** What grep printed with `--null`, a file's name ended by a zero byte, as its usual lines: none of a file the home blocks. */
+const foundBy = (out: string, mode: (typeof GREP_MODES)[number]): string[] => {
+  const readableFiles = new Map<string, boolean>();
+  const isShown = (path: string): boolean => {
+    const known = readableFiles.get(path) ?? isReadable(path);
+    readableFiles.set(path, known);
+    return known;
+  };
+  if (mode === 'files_with_matches') {
+    return out.split('\0').filter((path) => path && isShown(path));
+  }
+  return out.split('\n').flatMap((line) => {
+    // A Mac's grep still ends the name with a colon when it counts.
+    const zero = line.indexOf('\0');
+    const at = zero === -1 && mode === 'count' ? line.lastIndexOf(':') : zero;
+    return at > 0 && isShown(line.slice(0, at)) ? [`${line.slice(0, at)}:${line.slice(at + 1)}`] : [];
+  });
+};
+
 const grepTool: HandTool = {
   description:
     'Searches the text of files. Leaves out .git, node_modules, and any file this home blocks. Returns the files that match, their matching lines, or a count for each.',
   inputSchema: GREP_INPUT,
   isReadOnly: true,
   asks: (input) => ({ kind: 'read', path: inHome(field(input, 'path')) }),
-  // The sandbox itself keeps a blocked file shut, so a search above one reads the rest and never its text.
+  // The sandbox keeps most blocked files shut. A block of the operator's own that reaches into the agent's folders can't be
+  // in its profile, so what grep found is checked file by file too.
   run: async (input, { sandbox, leftMs }) => {
     const asked = GREP_INPUT.parse(input);
     const { pattern, path = '', glob, output_mode: mode = 'files_with_matches', head_limit = GREP_LINES } = asked;
     const { code, out, err } = await sandbox.run(
       [
         unixProgram('grep'),
-        '-rEIs',
+        '-rEIsH',
+        '--null',
         ...SKIPPED.map((name) => `--exclude-dir=${name}`),
         ...(glob ? [`--include=${glob.split('/').at(-1) ?? glob}`] : []),
         ...(asked['-i'] ? ['-i'] : []),
@@ -204,7 +225,7 @@ const grepTool: HandTool = {
     if (code > 1 && !out.trim() && err.trim()) {
       throw new Error(err.trim());
     }
-    const lines = out.split('\n').filter((line) => line && !(mode === 'count' && line.endsWith(':0')));
+    const lines = foundBy(out, mode).filter((line) => !(mode === 'count' && line.endsWith(':0')));
     const more = lines.length > head_limit ? [`[${head_limit} of ${lines.length} lines.]`] : [];
     return say([...lines.slice(0, head_limit), ...more].join('\n').slice(0, MAX_CHARS) || 'No matches.');
   }
@@ -288,6 +309,10 @@ const namesSkill = (rule: string, name: string): boolean => {
   return [name, `${pluginName()}:${name}`].some((spelled) => pattern.match(spelled));
 };
 
+// The flag Claude Code keeps a model from starting a skill by, on the plugin's own and the home's alike.
+const PERSON_ONLY = /^disable-model-invocation:\s*true\s*$/m;
+const onlyTheOperator = (name: string): string => `Only the operator starts ${name}.`;
+
 const skillTool: HandTool = {
   description: "Returns a skill's instructions, for you to follow with the tools you have.",
   inputSchema: SKILL_INPUT,
@@ -296,10 +321,10 @@ const skillTool: HandTool = {
   run: async (input) => {
     const { skill, args = '' } = SKILL_INPUT.parse(input);
     const name = skill.replace(/^\//, '').replace(new RegExp(`^${pluginName()}:`), '');
-    const permissions = valueAt(readMergedSettings(FOLDERS.HOME).merged, 'permissions');
+    const permissions = valueAt(effectiveSettings(FOLDERS.HOME, readUserSettings().settings), 'permissions');
     const held = ['deny', 'ask'].flatMap((list) => stringsOf(valueAt(permissions, list)));
-    if (PERSON_ONLY_SKILLS.some((each) => each === name) || held.some((rule) => namesSkill(rule, name))) {
-      throw new Error(`Only the operator starts ${name}.`);
+    if (held.some((rule) => namesSkill(rule, name))) {
+      throw new Error(onlyTheOperator(name));
     }
     const folder = [join(FOLDERS.HOME, '.claude', 'skills', name), join(PLUGIN_SOURCE_ROOT, 'skills', name)].find(
       (path) => /^[\w-]+$/.test(name) && existsSync(join(path, 'SKILL.md'))
@@ -311,6 +336,9 @@ const skillTool: HandTool = {
       '${CLAUDE_PLUGIN_ROOT}',
       PLUGIN_SOURCE_ROOT
     );
+    if (PERSON_ONLY.test(/^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? '')) {
+      throw new Error(onlyTheOperator(name));
+    }
     return say(
       [`Base directory for this skill: ${folder}`, text, ...(args ? [`ARGUMENTS: ${args}`] : [])].join('\n\n')
     );

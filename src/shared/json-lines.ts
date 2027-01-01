@@ -1,4 +1,5 @@
 import { isRecord, valueAt } from '@/shared/json-block';
+import { signalGroup, stopTree } from '@/shared/process-group';
 import { startable } from '@/shared/programs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -54,6 +55,14 @@ export const openPeer = ({ command, cwd, env, answer, hear }: PeerOptions): Peer
     stdio: ['pipe', 'pipe', 'ignore'],
     detached: process.platform !== 'win32'
   });
+  // An npm-installed Codex is a wrapper around the real program, which must not outlive it.
+  const stopAll = (): void => {
+    if (process.platform === 'win32') {
+      stopTree(child);
+    } else if (child.pid !== undefined) {
+      signalGroup(child.pid, 'SIGKILL');
+    }
+  };
   const waiting = new Map<number, Waiting>();
   let asked = 0;
   let hasExited = false;
@@ -66,7 +75,12 @@ export const openPeer = ({ command, cwd, env, answer, hear }: PeerOptions): Peer
       resolve();
     };
     child.once('error', (error) => end(`${program} couldn't start: ${error.message}`));
-    child.once('exit', () => end(`${program} has exited`));
+    child.once('exit', () => {
+      if (process.platform !== 'win32') {
+        stopAll();
+      }
+      end(`${program} has exited`);
+    });
   });
   // A write to a helper that just went away; its exit says so to whoever is waiting.
   child.stdin.on('error', () => undefined);
@@ -139,7 +153,7 @@ export const openPeer = ({ command, cwd, env, answer, hear }: PeerOptions): Peer
         return;
       }
       child.stdin.end();
-      const timer = setTimeout(() => child.kill('SIGKILL'), CLOSE_MS);
+      const timer = setTimeout(stopAll, CLOSE_MS);
       await gone;
       clearTimeout(timer);
     }

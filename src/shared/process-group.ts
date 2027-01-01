@@ -113,7 +113,7 @@ export const stopGroup = (pgid: number, graceMs = 10_000): void => {
  * a `.cmd` shim's shell); if taskkill can't, the child alone, and the log says so.
  */
 // TODO(windows): unverified on a real box, and children still outlive a server that exits.
-const stopTree = (child: ChildProcess): void => {
+export const stopTree = (child: ChildProcess): void => {
   if (child.pid === undefined) {
     return;
   }
@@ -146,7 +146,7 @@ export const isAlive = (pid: number): boolean => {
 
 export const groupAlive = (pgid: number): boolean => isAlive(-pgid);
 
-const signalGroup = (pgid: number, signal: NodeJS.Signals): void => {
+export const signalGroup = (pgid: number, signal: NodeJS.Signals): void => {
   try {
     process.kill(-pgid, signal);
   } catch {
