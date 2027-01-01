@@ -19,6 +19,8 @@ function Find-FootprintCli([string[]]$Homes) {
     $copy = Get-PluginFor $folder
     if ($copy -and (Test-Path (Join-Path $copy.Root 'src' 'cli.ts'))) { return (Join-Path $copy.Root 'src' 'cli.ts') }
   }
+  $fixed = Join-Path $Script:CodexCopy 'src' 'cli.ts'
+  if (Test-Path $fixed) { return $fixed }
   $usual = Join-Path $Script:DefaultClone 'src' 'cli.ts'
   if (Test-Path $usual) { return $usual }
   $copy = Get-PluginListing (Resolve-Path $HOME).Path |

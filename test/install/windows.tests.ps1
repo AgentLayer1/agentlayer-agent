@@ -473,6 +473,113 @@ Test-Case 'q in the menu quits before any step' {
   Assert-NotContains $run.Out 'This system'
 }
 
+# --- An agent that runs in Codex ---
+
+$onlyCodex = $all.Clone()
+$onlyCodex.Remove('claude')
+$onlyCodex.codex = '0.180.0'
+
+# What Codex's own config says, as the guide reads it: $Version installed from a marketplace, or from $Clone; or nothing.
+function Get-CodexParams($Machine, [string]$Version = '', [string]$Clone = '', [string]$Market = 'agentlayer') {
+  $copy = Join-Path $Machine.Base 'state' 'plugin'
+  $cache = Join-Path $Machine.Base 'codex-cache' $Version
+  $found = if ($Version) {
+    "[pscustomobject]@{ markets = @(); market = '$Market'; enabled = `$true; source = 'https://github.com/AgentLayer1/agentlayer-agent-marketplace.git'; version = '$Version'; clone = '$Clone'; cache = '$cache'; extra = @() }"
+  } else { '$null' }
+  "`$Script:CodexCopy = '$copy'; function Get-CodexPlugin { $found }"
+}
+
+function Connect-ToCodex([string]$Folder, [string]$Root) {
+  foreach ($part in '.claude', '.codex') { New-Item -ItemType Directory -Force -Path (Join-Path $Folder $part) | Out-Null }
+  '{}' | Set-Content (Join-Path $Folder '.claude' 'settings.json')
+  @{ command = "bun `"$(Join-Path $Root 'src' 'cli.ts')`" guard" } | ConvertTo-Json | Set-Content (Join-Path $Folder '.codex' 'hooks.json')
+}
+
+Test-Case 'with only Codex installed, the guide asks for no Claude Code and adds the plugin to Codex' {
+  $machine = New-Machine
+  $null = New-AdaFolder $machine
+  $run = Invoke-Scenario $machine $onlyCodex "`$Name = 'Ada'; `$Marketplace = `$true; `$List = `$true; $(Get-CodexParams $machine)"
+  Assert-Equal $run.Code 1
+  Assert-Contains $run.Out 'Runs in · Codex'
+  Assert-NotContains $run.Out 'Claude Code is where the agent runs'
+  Assert-Contains $run.Out 'codex plugin marketplace add AgentLayer1/agentlayer-agent-marketplace'
+  Assert-Contains $run.Out 'codex plugin add agentlayer@agentlayer'
+  Assert-Equal (Get-ChangingCalls $run).Count 0
+}
+
+Test-Case 'with both apps, the guide asks which runs the agent, and -App answers it' {
+  $machine = New-Machine
+  $both = $onlyCodex.Clone()
+  $both.claude = '2.1.357'
+  $null = New-AdaFolder $machine
+  $asked = Invoke-Scenario $machine $both "`$Name = 'Ada'; `$Marketplace = `$true; $(Get-CodexParams $machine)" 'q'
+  Assert-Contains $asked.Out 'Which app will run your agent?'
+  $told = Invoke-Scenario $machine $both "`$Name = 'Ada'; `$Marketplace = `$true; `$List = `$true; $(Get-CodexParams $machine)" '' $true '-App codex'
+  Assert-NotContains $told.Out 'Which app will run your agent?'
+  Assert-Contains $told.Out 'Runs in · Codex'
+  $wrong = Invoke-Scenario $machine $both '' '' $true '-App gemini'
+  Assert-Equal $wrong.Code 2
+  $team = Invoke-Scenario $machine $both '' '' $true '-App codex -Team acme -Repo acme/market'
+  Assert-Equal $team.Code 2
+}
+
+Test-Case 'a marketplace install makes the fixed copy, then connects the folder to it' {
+  $machine = New-Machine
+  $ada = New-AdaFolder $machine
+  $params = "`$Name = 'Ada'; `$Marketplace = `$true; `$List = `$true; $(Get-CodexParams $machine '1.9.0')"
+  $first = Invoke-Scenario $machine $onlyCodex $params
+  Assert-Contains $first.Out 'not made yet'
+  Assert-Match $first.Out 'bun \S+codex-cache\S+plugin-copy\.ts'
+  $copy = New-PluginFolder $machine 'state/plugin' -Packages -Version '1.9.0'
+  $second = Invoke-Scenario $machine $onlyCodex $params
+  Assert-Contains $second.Out 'not connected yet'
+  Assert-Contains $second.Out "home-baseline.ts --home $ada --write && bun"
+  Assert-Contains $second.Out "codex-setup.ts --home $ada --write"
+  Connect-ToCodex $ada $copy
+  $ready = Invoke-Scenario $machine $onlyCodex "`$Name = 'Ada'; `$Marketplace = `$true; `$Packs = 'none'; $(Get-CodexParams $machine '1.9.0')"
+  Assert-Equal $ready.Code 0
+  Assert-Contains $ready.Out "codex '`$agentlayer:init name=Ada'"
+  Assert-Contains $ready.Out 'trust them'
+}
+
+Test-Case 'a clone is checked for its packages, with no copy made of it' {
+  $machine = New-Machine
+  $null = New-AdaFolder $machine
+  $clone = New-PluginFolder $machine 'clone' -Clone
+  $run = Invoke-Scenario $machine $onlyCodex "`$Name = 'Ada'; `$Dev = `$true; `$Clone = '$clone'; `$List = `$true; $(Get-CodexParams $machine '1.9.0' $clone 'agentlayer-dev')"
+  Assert-Contains $run.Out 'bun install'
+  Assert-NotContains $run.Out 'plugin-copy.ts'
+}
+
+Test-Case 'an agent here that runs in Codex is checked there, and the table starts it with codex' {
+  $machine = New-Machine
+  $oppi = New-Home $machine 'Oppi'
+  $copy = New-PluginFolder $machine 'state/plugin' -Packages -Version '1.9.0'
+  Connect-ToCodex $oppi $copy
+  @{ plugin = 'agentlayer'; templateVersion = '1.8.1' } | ConvertTo-Json | Set-Content (Join-Path $oppi '.state' 'version.json')
+  $run = Invoke-Scenario $machine $onlyCodex "`$Check = `$true; $(Get-CodexParams $machine '1.9.0')"
+  Assert-Equal $run.Code 0
+  Assert-Match $run.Out '\| Oppi +\| \S+ +\| 1\.9\.0 +\| login +\| codex +\|'
+  Assert-Contains $run.Out 'run $agentlayer:upgrade'
+  Assert-NotContains $run.Out 'Claude Code'
+}
+
+Test-Case 'what Bun reads from Codex''s config comes back whole' {
+  $machine = New-Machine
+  $codex = Join-Path $machine.Base '.codex'
+  New-Item -ItemType Directory -Force -Path (Join-Path $codex 'plugins' 'cache' 'agentlayer' 'agentlayer' '1.9.0') | Out-Null
+  "[marketplaces.agentlayer]`nsource_type = `"git`"`nsource = `"https://github.com/AgentLayer1/agentlayer-agent-marketplace.git`"`n`n[plugins.`"agentlayer@agentlayer`"]`nenabled = true" | Set-Content (Join-Path $codex 'config.toml')
+  # Without Bun (the plain PowerShell image has none), only that the script has no double quote is checked.
+  . $guide
+  Assert-NotContains ((Get-Command Get-CodexPlugin).Definition -replace '(?s)^.*?@''(.*?)''@.*$', '$1') '"'
+  if (Get-Command 'bun' -CommandType Application -ErrorAction SilentlyContinue) {
+    $env:CODEX_HOME = $codex
+    try { $found = Get-CodexPlugin } finally { $env:CODEX_HOME = $null }
+    Assert-Equal $found.version '1.9.0'
+    Assert-Equal $found.market 'agentlayer'
+  }
+}
+
 # A footprint for the scenario's agents: the list as text, every item, and the first agent's own.
 function Set-Footprint($Machine, [string[]]$Homes, [object[]]$Items, [object[]]$Own) {
   "  What AgentLayer put on this machine  · 9.9.9`n  $(Split-Path $Homes[0] -Leaf)’s own" | Set-Content (Join-Path $Machine.Base 'footprint.txt')

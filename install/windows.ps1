@@ -3,9 +3,11 @@
 # Dot-sourcing it loads the functions without running the guide, which is how its tests drive it.
 # -Repo names a marketplace other than AgentLayer's (and implies -Marketplace); -Team the plugin to install from it.
 # -Uninstall lists everything AgentLayer put on this PC, then walks through removing it (with -List, only the list).
+# -App claude or codex names what runs a new agent without asking.
 # -Packs media, search, media,search or none gets those packs' tools ready without asking.
 param(
   [string]$Name = '',
+  [string]$App = '',
   [string]$Packs = '',
   [string]$HomeFolder = '',
   [switch]$Marketplace,
@@ -21,6 +23,7 @@ param(
 
 $Script:MinBun = '1.4.4'
 $Script:MinClaude = '2.1.354'
+$Script:MinCodex = '0.175.0'
 $Script:NamePattern = '^[A-Za-z0-9][A-Za-z0-9 -]*$'
 $Script:Plugin = 'agentlayer'
 $Script:DevMarketplace = 'agentlayer-dev'
@@ -52,7 +55,7 @@ $Script:ShowAgents = @()
 
 # The parts live in windows/, loaded in this order; install.ps1 downloads the same list. Where they are and how this
 # file was started are read first, so nothing a part sets while it loads can change either.
-$Script:GuideModules = @('look', 'tools', 'keys', 'steps', 'homes', 'plugin', 'run', 'agents', 'remove')
+$Script:GuideModules = @('look', 'tools', 'keys', 'steps', 'homes', 'codex', 'plugin', 'run', 'agents', 'remove')
 $guideParts = Join-Path $PSScriptRoot 'windows'
 $dotSourced = $MyInvocation.InvocationName -eq '.'
 foreach ($module in $Script:GuideModules) { . (Join-Path $guideParts "$module.ps1") }

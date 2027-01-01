@@ -18,6 +18,7 @@ import { envWithoutSecrets } from '@/shared/env';
 import { valueAt } from '@/shared/json-block';
 import { bunFlags } from '@/shared/naming';
 import { resolvedPath } from '@/shared/paths';
+import { startable } from '@/shared/programs';
 import { runGroup } from '@/shared/process-group';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { writeFileAtomic } from '@/shared/utils';
@@ -93,7 +94,7 @@ const refreshCodexCopy = async (): Promise<RefreshStep[]> => {
     }
     // An agent's own account holds links to the operator's Codex settings, which Codex would write over from there.
     const env = { ...envWithoutSecrets(), ...(codexDir ? { CODEX_HOME: codexDir } : {}) };
-    return runGroup(step, { cwd: FOLDERS.HOME, timeoutMs: REFRESH_STEP_TIMEOUT_MS, env }).then(
+    return runGroup(startable(step), { cwd: FOLDERS.HOME, timeoutMs: REFRESH_STEP_TIMEOUT_MS, env }).then(
       (proc): RefreshStep[] => [
         ...ran,
         {

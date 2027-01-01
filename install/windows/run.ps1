@@ -20,6 +20,14 @@ function Invoke-Guide {
     Write-Host "  `"$Packs`" isn't a pack list: media, search, media,search or none." -ForegroundColor Red
     exit 2
   }
+  if ($App -and $App -notin 'claude', 'codex') {
+    Write-Host "  `"$App`" isn't an app the guide sets up: claude or codex." -ForegroundColor Red
+    exit 2
+  }
+  if ($Team -and $App -eq 'codex') {
+    Write-Host "  A team's plugin runs in Claude Code for now: leave out -App codex." -ForegroundColor Red
+    exit 2
+  }
   if ($Team -and -not $Dev -and -not $Repo) {
     Write-Host "  A team's plugin comes from the team's marketplace: add -Repo <owner/repo>, or -Dev with its clone." -ForegroundColor Red
     exit 2
@@ -85,6 +93,7 @@ function Invoke-Guide {
   # belong to setting an agent up, or preparing a PC for one: checking agents already here never asks.
   $Script:Packs = $Packs
   $adding = $Name -or $HomeFolder -or $Script:NewAgent -or $homes.Count -eq 0
+  Read-HostChoice $homes ($adding -or $Script:Goal -eq 'prereqs')
   $asked = -not $Script:Packs -and $Script:Mode -ne 'check' -and ($adding -or $Script:Goal -eq 'prereqs')
   if (-not $Script:Packs -and -not $asked) { $Script:Packs = 'none' }
   if ($asked) {
@@ -120,10 +129,7 @@ function Invoke-Guide {
     if ($Script:Detail -like '* is older than *') { Write-Para "The plugin needs Bun $($Script:MinBun) or later."; Write-Box @("$(Format-Tool 'bun') upgrade") }
     else { Write-Para "Bun runs the agent's tools. Copy the Windows install line on its home page and run it."; Write-Link 'https://bun.sh' }
   }
-  $null = Invoke-Step 'Claude Code' 'required' { Test-Tool 'claude' $Script:MinClaude } {
-    if ($Script:Detail -like '* is older than *') { Write-Para "The plugin needs Claude Code $($Script:MinClaude) or later."; Write-Box @("$(Format-Tool 'claude') update") }
-    else { Write-Para 'Claude Code is where the agent runs. Follow the Windows install on its setup page.'; Write-Link 'https://code.claude.com/docs/en/setup' }
-  }
+  Invoke-HostSteps
   $null = Invoke-Step 'poppler' 'recommended' { Test-Tool 'pdftoppm' } {
     Write-Para 'poppler lets the agent read PDFs.'
     Write-Box @('winget install --id oschwartz10612.Poppler -e')
@@ -186,6 +192,10 @@ function Invoke-Guide {
         Write-Host "  $($Script:CloneFolder) holds $($clone.Plugin), which isn't built on $($Script:Plugin): its dev marketplace doesn't list $($Script:Plugin) as a dependency." -ForegroundColor Red
         exit 1
       }
+      if ($clone.Plugin -ne $Script:Plugin -and $Script:App -eq 'codex') {
+        Write-Host "  $($clone.Plugin) is a team's plugin, which runs in Claude Code for now. Run the guide again and choose it." -ForegroundColor Red
+        exit 1
+      }
       if ($clone.Plugin -ne $Script:Plugin -and $clone.Base -eq $Script:DevMarketplace) {
         $baseClone = Read-CloneFolder $homes $Script:Plugin $clone.Plugin
         Invoke-CloneStep "Your $($Script:Plugin) clone" $baseClone $Script:Plugin
@@ -193,7 +203,8 @@ function Invoke-Guide {
     }
     $Script:Chosen = New-Plan $clone.Plugin $clone.Source '' $Script:CloneFolder $clone.Base $baseClone $strict
   } else {
-    $source = if ($Script:PathFromHome -or $sourceGiven) {
+    # Codex keeps one marketplace for every folder, so there are no agents' own to choose among.
+    $source = if ($Script:PathFromHome -or $sourceGiven -or $Script:App -eq 'codex') {
       [pscustomobject]@{ Plugin = $(if ($Team) { $Team } else { $Script:Plugin }); Source = ''; Repo = $(if ($Repo) { $Repo } else { $Script:MarketplaceRepo }) }
     } else { Read-Market $homes }
     $Script:Chosen = New-Plan $source.Plugin $source.Source $source.Repo '' $source.Source '' $strict
@@ -222,8 +233,8 @@ function Invoke-Guide {
     else {
       $problem = Get-FolderProblem $newHome
       if ($problem) { Write-Host "  $problem" -ForegroundColor Red; exit 1 }
-      # A folder holding only .claude, from a run that stopped after the plugin step, counts as empty.
-      $files = @(Get-ChildItem -Force $newHome -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne '.claude' })
+      # A folder holding only what the guide's own steps put there, from a run that stopped after them, counts as empty.
+      $files = @(Get-ChildItem -Force $newHome -ErrorAction SilentlyContinue | Where-Object { $_.Name -notin '.claude', '.codex', '.state', '.gitignore' })
       if ($files.Count -and (Read-Choice "$newHome already holds files. Set the agent up there anyway?" @("No`tpick another folder", 'Yes, set it up there')) -ne 2) {
         Write-Para 'Pick another folder with -Name or -HomeFolder, then run the guide again.'
         exit 0
@@ -254,6 +265,10 @@ function Invoke-Guide {
   }
   $roots = @()
   foreach ($target in $targets) {
+    if ($(if ($newHome) { $Script:App } else { Get-HostOf $target }) -eq 'codex') {
+      $roots = @(Invoke-CodexSteps $target $roots)
+      continue
+    }
     $plugged = Invoke-Step "Plugin for $(Split-Path $target -Leaf)" 'required' { Test-PluginStep $target } { Show-PluginStep $target }
     if ($plugged) {
       $root = if ($script:baseRoot) { $script:baseRoot } else { $script:found.Root }

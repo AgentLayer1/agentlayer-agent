@@ -95,7 +95,7 @@ export const releaseCodexAccount = (folder: string): void => renameSync(join(fol
  * What signs an account out, each tried until one works. The first clears the keychain and the file. Where there is no
  * keychain it fails and leaves the file, which the second clears.
  */
-export const signOutCommands = (folder: string): string[][] =>
+export const signOutCommands = (folder: string): [string, ...string[]][] =>
   ['auto', ...(existsSync(join(folder, 'auth.json')) ? ['file'] : [])].map((store) => [
     'codex',
     '-c',

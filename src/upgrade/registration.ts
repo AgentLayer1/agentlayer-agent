@@ -26,7 +26,7 @@ export interface RegistrationFinding {
   detail: string;
   commands: string[];
   /** The commands as argument lists, for a finding the plugin fixes by running them. */
-  steps?: string[][];
+  steps?: [string, ...string[]][];
   /** The Codex folder the finding was read in, and so the one its steps belong to. */
   codexDir?: string;
 }
@@ -239,8 +239,8 @@ export const checkRegistration = ({
         return [];
       }
       const fromGit = config.marketplaces?.[marketplace]?.source_type === 'git';
-      const steps = [
-        ...(fromGit ? [['codex', 'plugin', 'marketplace', 'upgrade', marketplace]] : []),
+      const steps: [string, ...string[]][] = [
+        ...(fromGit ? [['codex', 'plugin', 'marketplace', 'upgrade', marketplace] satisfies [string, ...string[]]] : []),
         ['codex', 'plugin', 'remove', id],
         ['codex', 'plugin', 'add', id]
       ];

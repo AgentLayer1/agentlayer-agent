@@ -199,6 +199,8 @@ export const refreshPluginCopy = async ({
   } catch (error) {
     rmSync(made, { recursive: true, force: true });
     const why = error instanceof Error ? error.message : String(error);
-    return { ok: false, changed: false, dir, version: current, message: `The copy was left as it was: ${why}` };
+    // Windows moves no folder a program still has open.
+    const isOpen = process.platform === 'win32' && /\b(EPERM|EBUSY|EACCES)\b/.test(why);
+    return { ok: false, changed: false, dir, version: current, message: `The copy was left as it was: ${why}${isOpen ? ' Something still runs from it: close your agents and their heartbeats, then run this from a terminal.' : ''}` };
   }
 };

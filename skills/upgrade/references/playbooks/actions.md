@@ -207,10 +207,6 @@ DATA_DIR="$HOME_DIR/.state"
 bun "$PLUGIN_ROOT/skills/init/scripts/codex-user-config.ts" --home "$HOME_DIR" --out "$DATA_DIR/updates/codex-user-config.md"
 ```
 
-On native Windows (Git Bash, where `uname -s` starts with `MINGW` or `MSYS`) the step runs
-the same way; add one line to the report that Codex on Windows is unverified (the wiring is
-shaped to parse under the PowerShell Codex uses there, but the agent's skills are bash).
-
 `hooks.changed: true` means the hook commands are new or moved and Codex does not trust them
 yet: carry the re-trust line into the Step 6 report, and for a first wiring add the two
 install lines the operator still owes if the plugin is not installed in Codex yet (Step 0b's check reports it as `not-installed`)

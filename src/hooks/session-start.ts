@@ -25,6 +25,7 @@ import { stripAnsi } from '@/shared/ansi';
 import { log as baseLog } from '@/shared/log';
 import { RUNTIME_DIR } from '@/shared/naming';
 import { isInside, resolvedPath } from '@/shared/paths';
+import { bashNote } from '@/shared/programs';
 import { toLf } from '@/shared/text';
 import { readable, ReadRefused } from '@/shared/readable';
 import { homeRules, unscopedRules } from '@/shared/weight';
@@ -107,7 +108,13 @@ export async function sessionStart({
   color = false
 }: { host?: HostAdapter; promptRow?: boolean; color?: boolean } = {}): Promise<SessionStartResult> {
   const inject = host.delivery.kind === 'inject' ? host.delivery : undefined;
-  const glossary = inject?.glossaryIn === 'context' ? [renderGlossary(host.name, inject.glossary)] : [];
+  const glossary =
+    inject?.glossaryIn === 'context'
+      ? [
+          renderGlossary(host.name, inject.glossary),
+          ...(host.guard.powershellOn(process.platform) ? [bashNote()] : [])
+        ]
+      : [];
   try {
     if (!isInitialized()) {
       // A SOUL.md with no data dir isn't a fresh directory — it's a scaffolded

@@ -1,4 +1,5 @@
 import { isRecord, valueAt } from '@/shared/json-block';
+import { startable } from '@/shared/programs';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
@@ -43,7 +44,8 @@ const parsed = (line: string): Record<string, unknown> | null => {
  * Starts a helper that speaks JSON-RPC over its stdin and stdout, one message a line, as Codex's app server and every
  * stdio MCP server do. Lines that aren't messages are ignored.
  */
-export const openPeer = ({ command: [program, ...args], cwd, env, answer, hear }: PeerOptions): Peer => {
+export const openPeer = ({ command, cwd, env, answer, hear }: PeerOptions): Peer => {
+  const [program, ...args] = startable(command);
   // In a group of its own, so a Ctrl-C in the terminal reaches only the one that started it, which then ends this one in
   // order. It still goes when that one dies: its input closes.
   const child = spawn(program, args, {

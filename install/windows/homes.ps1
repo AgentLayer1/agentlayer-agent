@@ -71,9 +71,16 @@ function Get-PluginListing([string]$Folder) {
   $Script:Listing
 }
 
-# The copy of a plugin (agentlayer unless named, from that marketplace when one is named) a folder uses: its own
-# entry, or a user-wide one.
+# The copy of a plugin (agentlayer unless named, from that marketplace when one is named) a folder uses: its own entry, a
+# user-wide one, or Codex's for an agent that runs there.
 function Get-PluginFor([string]$Folder, [string]$Plugin = $Script:Plugin, [string]$Market = '') {
+  $claude = Get-ClaudePluginFor $Folder $Plugin $Market
+  if ($claude) { return $claude }
+  if ($Plugin -eq $Script:Plugin -and (Test-CodexWired $Folder)) { return Get-CodexCopyFor }
+  $null
+}
+
+function Get-ClaudePluginFor([string]$Folder, [string]$Plugin = $Script:Plugin, [string]$Market = '') {
   if (-not (Test-Path $Folder)) { return $null }
   $here = (Resolve-Path $Folder).Path
   $copies = @(Get-PluginListing $here | Where-Object { $_.Plugin -eq $Plugin -and (-not $Market -or $_.Source -eq $Market) })
@@ -246,7 +253,7 @@ function Get-FolderProblem([string]$Target) {
   return ''
 }
 
-# A pinned AGENT_HOME makes Claude Code use that home wherever it starts; a pin at this agent's own folder is fine.
+# A pinned AGENT_HOME makes the agent's app use that home wherever it starts; a pin at this agent's own folder is fine.
 function Get-PinProblem([string]$Target) {
   $pin = $env:AGENT_HOME
   $where = 'in your shell'
@@ -258,7 +265,7 @@ function Get-PinProblem([string]$Target) {
   if (-not $pin) { return '' }
   $pin = $pin -replace '^~', $HOME
   if ((Test-Path $Target) -and (Test-Path $pin) -and (Resolve-Path $pin).Path -eq (Resolve-Path $Target).Path) { return '' }
-  "AGENT_HOME is set to $pin $where, so Claude Code would use that home instead of $Target. Remove the pin, then run the guide again."
+  "AGENT_HOME is set to $pin $where, so your agent would use that home instead of $Target. Remove the pin, then run the guide again."
 }
 
 # A tool as a shown command names it: bare when the window the guide started in finds it, else by its full path

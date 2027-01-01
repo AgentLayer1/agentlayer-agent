@@ -5,6 +5,7 @@ function Get-JsonField([string]$File, [string]$Field) {
 }
 
 function Get-Launcher([string]$Folder) {
+  if ((Get-HostOf $Folder) -eq 'codex') { return Get-CodexLauncher $Folder }
   # A home with its own Claude subscription starts with the agent launcher, which passes that file to Claude Code.
   if (Test-Path (Join-Path $Folder '.state' 'secrets' '.env.claude.json')) { 'agent' } else { Format-Tool 'claude' }
 }
@@ -51,12 +52,14 @@ function Write-AgentsTable([string[]]$Homes) {
         $version = Get-JsonField (Join-Path $found.Root '.claude-plugin' 'plugin.json') 'version'
         $behind = Get-JsonField (Join-Path $folder '.state' 'version.json') 'templateVersion'
         if ($version -and $behind -and (Test-Behind $behind $version)) {
-          $notes += "$name's home is set up for $behind and its plugin is $($version): start $name and run /$($Script:Plugin):upgrade."
+          $notes += "$name's home is set up for $behind and its plugin is $($version): start $name and run $(Format-Skill (Get-HostOf $folder) 'upgrade')."
         }
         $label = if ($version) { $version } else { 'installed' }
         if ($found.Dev) { "$label (dev)" } else { $label }
       }
-    $billing = if (Test-Path (Join-Path $folder '.state' 'secrets' '.env.claude.json')) { 'token' } else { 'login' }
+    $billing = if ((Get-HostOf $folder) -eq 'codex') { if (Test-CodexAccount $folder) { 'own account' } else { 'login' } }
+      elseif (Test-Path (Join-Path $folder '.state' 'secrets' '.env.claude.json')) { 'token' }
+      else { 'login' }
     $rows += , @($name, $folder, "$teamLabel$plugin", $billing, (Get-Launcher $folder))
   }
   Write-Host ''
@@ -75,13 +78,17 @@ function Complete-Guide([string]$NewHome = '', [string[]]$Homes = @()) {
     exit 1
   }
   if ($Script:Mode -eq 'check') { Write-Para "Everything's set up."; Write-Host ''; exit 0 }
-  $claude = Format-Tool 'claude'
   if ($NewHome) {
+    $onCodex = $Script:App -eq 'codex'
     # Setup walks the packs the guide got ready first; with none picked it offers them all as usual.
     $picked = if ($Script:Packs -and $Script:Packs -ne 'none') { " packs=$($Script:Packs)" } else { '' }
-    $init = if ($Name) { "/$($Script:Plugin):init name=$Name$picked" } else { "/$($Script:Plugin):init$picked" }
+    $init = "$(Format-Skill $Script:App 'init')$(if ($Name) { " name=$Name" })$picked"
     Write-Para 'Ready. Start setup, which asks a few questions and wakes your agent:'
-    Write-Box @("Set-Location $(Format-Path $NewHome); $claude '$init'")
+    # In single quotes, since PowerShell reads the $ of a Codex skill in double ones.
+    Write-Box @("Set-Location $(Format-Path $NewHome); $(Format-Tool $(if ($onCodex) { 'codex' } else { 'claude' })) '$init'")
+    if ($onCodex) {
+      Write-Para "Codex first asks whether you trust this folder, then lists the agent's hooks, which load its memory and save each session. Check that they all run src/cli.ts from the plugin above, and trust them. Setup starts after that."
+    }
   } else {
     Write-Para "All set. To start an agent, run its Start command in its folder. For $(Split-Path $Homes[0] -Leaf):"
     Write-Box @("Set-Location $(Format-Path $Homes[0]); $(Get-Launcher $Homes[0])")

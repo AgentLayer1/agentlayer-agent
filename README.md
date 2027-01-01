@@ -55,7 +55,7 @@ irm https://agentlayer.one/install.ps1 | iex
 
 It walks through git, Bun, Claude Code or Codex, your agent's folder (`~/Documents/Agents/Oppi` by default) and the plugin, then hands you the line that starts setup. You can [read the guide first](install/). Flags and details: [Quickstart](https://agentlayer.one/docs/getting-started/quickstart).
 
-**Starting with Codex?** On a Mac or Linux the guide asks which you use, and needs only one of them. On Windows it still needs Claude Code.
+**Starting with Codex?** The guide asks which you use, and needs only one of them.
 
 **Rather do it yourself?** [Install by hand](https://agentlayer.one/docs/getting-started/install) has every step, one at a time.
 

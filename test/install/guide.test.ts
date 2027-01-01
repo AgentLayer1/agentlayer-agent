@@ -1302,6 +1302,7 @@ describe('the guide’s copies of the plugin’s rules', () => {
     const script = (name: string): string => windows.match(new RegExp(`^\\$Script:${name} = '(.*)'$`, 'm'))?.[1] ?? '';
     expect(script('MinBun')).toBe(floor('bun'));
     expect(script('MinClaude')).toBe(floor('claude'));
+    expect(script('MinCodex')).toBe(floor('codex'));
     expect(script('NamePattern')).toBe(NAME_RE.source);
     expect(script('MarketplaceRepo')).toBe(value('AL_MARKETPLACE_REPO'));
     expect(script('MarketplaceName')).toBe(value('AL_MARKETPLACE_NAME'));

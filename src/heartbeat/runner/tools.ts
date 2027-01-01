@@ -6,9 +6,10 @@ import { mkdirSync, writeFileSync } from '@/shared/home-files';
 import { stringsOf, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
 import { pdfText } from '@/shared/pdf-text';
+import { unixProgram } from '@/shared/programs';
 import { isReadable, readable } from '@/shared/readable';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { dirname, extname, isAbsolute, join, resolve } from 'node:path';
+import { dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { z } from 'zod';
 
 /** What a tool may use while it runs. */
@@ -121,7 +122,7 @@ const globOf = (input: unknown): { folder: string; pattern: string } => {
   if (!isAbsolute(pattern)) {
     return { folder, pattern };
   }
-  const parts = pattern.split('/');
+  const parts = pattern.split(sep).join('/').split('/');
   const first = parts.findIndex((part) => /[*?[\]{}]/.test(part));
   const cut = first === -1 ? parts.length - 1 : first;
   return { folder: parts.slice(0, cut).join('/') || '/', pattern: parts.slice(cut).join('/') };
@@ -142,7 +143,7 @@ const globTool: HandTool = {
     }
     const found: string[] = [];
     for await (const name of new Bun.Glob(pattern).scan({ cwd: folder, dot: true, onlyFiles: true })) {
-      if (!name.split('/').some((part) => SKIPPED.includes(part))) {
+      if (!name.split(sep).some((part) => SKIPPED.includes(part))) {
         found.push(join(folder, name));
       }
       if (found.length >= MAX_SCANNED) {
@@ -186,7 +187,7 @@ const grepTool: HandTool = {
     const { pattern, path = '', glob, output_mode: mode = 'files_with_matches', head_limit = GREP_LINES } = asked;
     const { code, out, err } = await sandbox.run(
       [
-        'grep',
+        unixProgram('grep'),
         '-rEIs',
         ...SKIPPED.map((name) => `--exclude-dir=${name}`),
         ...(glob ? [`--include=${glob.split('/').at(-1) ?? glob}`] : []),
@@ -265,7 +266,7 @@ const bashTool: HandTool = {
   asks: (input) => ({ kind: 'shell', command: field(input, 'command') }),
   run: async (input, { sandbox, leftMs }) => {
     const { command } = BASH_INPUT.parse(input);
-    const { code, out, err } = await sandbox.run(['/bin/sh', '-c', command], Math.min(BASH_MS, leftMs));
+    const { code, out, err } = await sandbox.run([unixProgram('sh'), '-c', command], Math.min(BASH_MS, leftMs));
     const text = [out.trimEnd(), err.trimEnd(), ...(code === 0 ? [] : [`[exit ${code}]`])].filter(Boolean).join('\n');
     const isCut = text.length > MAX_CHARS;
     return say(`${text.slice(0, MAX_CHARS)}${isCut ? `\n[Cut at ${MAX_CHARS} characters.]` : ''}` || '[no output]');

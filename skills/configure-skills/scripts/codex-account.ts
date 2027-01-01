@@ -19,6 +19,7 @@ import {
 import { isAgentHome } from '../../../src/shared/env';
 import { stringsOf, valueAt } from '../../../src/shared/json-block';
 import { bunFlags } from '../../../src/shared/naming';
+import { startable } from '../../../src/shared/programs';
 import { flagOf } from '../../../src/shared/utils';
 import { setUpAgentCommand } from './claude-account';
 
@@ -30,11 +31,13 @@ interface PrepareOptions {
 }
 
 /** Runs a command and gives back what it prints; throws what `failed` makes of its complaint. */
-const run = (command: string[], env: Record<string, string>, failed: (why: string) => string): string => {
-  const [name = '', ...args] = command;
-  // On Windows npm installs codex as a .cmd file, which only a shell starts; its arguments here need no quotes.
-  const shell = process.platform === 'win32' && name === 'codex';
-  const ran = spawnSync(name, args, { env: { ...process.env, ...env }, encoding: 'utf-8', shell });
+const run = (
+  command: readonly [string, ...string[]],
+  env: Record<string, string>,
+  failed: (why: string) => string
+): string => {
+  const [name, ...args] = startable(command);
+  const ran = spawnSync(name, args, { env: { ...process.env, ...env }, encoding: 'utf-8' });
   if (ran.status !== 0) {
     throw new Error(failed((ran.error?.message ?? ran.stderr).trim()));
   }
@@ -95,7 +98,10 @@ export const prepareAccount = (
   return account;
 };
 
-const signOut = (account: string, [command = [], ...others]: string[][] = signOutCommands(account)): void => {
+const signOut = (account: string, [command, ...others] = signOutCommands(account)): void => {
+  if (!command) {
+    return;
+  }
   try {
     run(command, { CODEX_HOME: account }, (why) =>
       `Codex didn't sign out, so nothing changed: ${why}\nIf this agent was never signed in, there is nothing to sign out: delete ${account} and it is back on your main account.`);
