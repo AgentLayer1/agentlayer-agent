@@ -50,7 +50,7 @@ export const ENGINE_TOOLS = ['ToolSearch', 'SubagentHandback'];
 
 /** The shell the guard lets a job run, as its brief and the guard's refusal both put it. */
 export const SHELL_RULE =
-  'one command at a time (no ; && | or redirects), with patterns in single quotes: \\, $ or ` inside double quotes is refused';
+  'one command at a time (no ; && | redirects or unquoted braces), with patterns in single quotes: \\, $ or ` inside double quotes is refused';
 
 /**
  * A tool of the plugin's MCP server by the name the engine gives it.

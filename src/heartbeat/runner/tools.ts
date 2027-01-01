@@ -49,6 +49,9 @@ const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_LINES = 2_000;
 const MAX_CHARS = 100_000;
 
+const upToLimit = (text: string): string =>
+  text.length > MAX_CHARS ? `${text.slice(0, MAX_CHARS)}\n[Cut at ${MAX_CHARS} characters.]` : text;
+
 const READ_INPUT = z.object({
   file_path: z.string().describe('The absolute path of the file.'),
   offset: z.number().int().min(1).optional().describe('The first line to read; 1 when left out.'),
@@ -232,7 +235,7 @@ const grepTool: HandTool = {
     }
     const lines = foundBy(out, mode);
     const more = lines.length > head_limit ? [`[${head_limit} of ${lines.length} lines.]`] : [];
-    return say([...lines.slice(0, head_limit), ...more].join('\n').slice(0, MAX_CHARS) || 'No matches.');
+    return say(upToLimit([...lines.slice(0, head_limit), ...more].join('\n')) || 'No matches.');
   }
 };
 
@@ -294,8 +297,7 @@ const bashTool: HandTool = {
     const { command } = BASH_INPUT.parse(input);
     const { code, out, err } = await sandbox.run([unixProgram('sh'), '-c', command], Math.min(BASH_MS, leftMs));
     const text = [out.trimEnd(), err.trimEnd(), ...(code === 0 ? [] : [`[exit ${code}]`])].filter(Boolean).join('\n');
-    const isCut = text.length > MAX_CHARS;
-    return say(`${text.slice(0, MAX_CHARS)}${isCut ? `\n[Cut at ${MAX_CHARS} characters.]` : ''}` || '[no output]');
+    return say(upToLimit(text) || '[no output]');
   }
 };
 

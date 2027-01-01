@@ -11,6 +11,7 @@ import { ENGINE_TOOLS, SHELL_RULE, agentTool, isInside, leavesMachine } from './
 const NOT_OWN_TOOL = 'A responsibility runs only the tools its agreement allows.';
 const WRITE_OUTSIDE = 'A responsibility writes only to its reports and scratch folders, never into a .git folder.';
 const COMMAND_REFUSED = `A responsibility runs only the shell commands its agreement names, plus git that reads (git -C <repo> <verb>); it never changes a repository. It runs ${SHELL_RULE}.`;
+const REPO_OF_ITS_OWN = "A responsibility reads git only in a repository named by its full path, and never in a folder it can write, whose config could run a program.";
 const NOT_OWN_NAME = 'A responsibility proposes under its own name.';
 const HOST_TOOL_WRITES = "A responsibility's host tools only read; its writes go through Write and Edit, inside its own folders.";
 const OWN_TOOLS_ONLY = 'A heartbeat agent runs its own tools only.';
@@ -67,9 +68,9 @@ const DOT_STATE = /(^|\/)\.state(\/|$)/i;
 const FLOW_TOOLS: readonly string[] = ['Agent', 'Skill', 'TodoWrite'];
 // How many folders deep a path is followed up before it counts as unplaceable.
 const MAX_DEPTH = 64;
-// A command is judged by its first words, so anything that could start a second one is refused outright:
-// a control character outside quotes, an expansion inside double quotes, or a quote left open.
-const CONTROL = /[;&|<>`$()\n\\]/;
+// A command is judged on its words as written, so anything that could start a second one, or turn one word into others, is
+// refused outright: a control character or a brace outside quotes, an expansion inside double quotes, or a quote left open.
+const CONTROL = /[;&|<>`$(){}\n\\]/;
 const EXPANDS = /[`$\\]/;
 
 const chains = (command: string): boolean =>
@@ -124,6 +125,12 @@ const mayWrite = async (look: Surroundings['look'], path: string, roots: readonl
   );
 };
 
+/** Whether a repository is one a run could have made, or can't be told from one. */
+const isOwnRepo = async (look: Surroundings['look'], repo: string, roots: readonly string[]): Promise<boolean> => {
+  const [target, ...real] = await Promise.all([placed(look, repo), ...roots.map((root) => placed(look, root))]);
+  return target === undefined || real.some((root) => root !== undefined && (target === root || isInside(target, root)));
+};
+
 const mayRun = (command: string, declared: readonly string[]): boolean => {
   if (chains(command)) {
     return false;
@@ -159,7 +166,13 @@ const judgeAgreement = async (run: Run, { tool, input, isReadOnly }: Call, { plu
     return (await mayWrite(look, pathOf(input), policy.writes, [DOT_GIT])) ? allow : deny(WRITE_OUTSIDE);
   }
   if (tool === 'Bash') {
-    return mayRun(commandOf(input), policy.commands) ? 'engine' : deny(COMMAND_REFUSED);
+    const command = commandOf(input);
+    if (!mayRun(command, policy.commands)) {
+      return deny(COMMAND_REFUSED);
+    }
+    const [program, , repo = ''] = wordsOf(command);
+    const isWriter = policy.tools.includes('Write') || policy.tools.includes('Edit');
+    return program === 'git' && isWriter && (await isOwnRepo(look, repo, policy.writes)) ? deny(REPO_OF_ITS_OWN) : 'engine';
   }
   // A card's badge says which responsibility stands behind it, so a run proposes and retires under its own name only.
   const name = policy.proposesAs ?? run.job;

@@ -258,7 +258,7 @@ export const codexEngine = (
     };
 
     begin().catch((error: unknown) => end({ reason: 'failed', answer: `error: ${messageOf(error)}` }));
-    void peer.exited.then(() => end({ reason: 'failed', answer: 'error: Codex closed before the job ended' }));
+    void peer.exited.then((why) => end({ reason: 'failed', answer: `error: Codex closed before the job ended: ${why}` }));
     return {
       ended,
       stop: (reason) => {
