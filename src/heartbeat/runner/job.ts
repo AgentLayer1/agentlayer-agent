@@ -172,7 +172,7 @@ export const startJob = (run: Run, { host, holds, now, server: command = OWN_SER
 
   const isLate = (): boolean => !(now() <= Date.parse(run.deadlineAt));
 
-  const answer = async (name: string, input: unknown, sandbox: EngineSandbox): Promise<Answer> => {
+  const decide = async (name: string, input: unknown, sandbox: EngineSandbox): Promise<Answer> => {
     const tool = run.policy.tools.find((item) => (ownName(item) ?? item) === name);
     if (!tool) {
       return refuse(NOT_THIS_JOBS);
@@ -212,6 +212,15 @@ export const startJob = (run: Run, { host, holds, now, server: command = OWN_SER
     } catch (error) {
       return { content: [{ type: 'text', text: `Error: ${messageOf(error)}` }], ok: false };
     }
+  };
+
+  // The tool and, for one that failed, why: never what it was given or gave back, which can be anything in the home.
+  const answer: typeof decide = async (name, input, sandbox) => {
+    const said = await decide(name, input, sandbox);
+    const [first] = said.content;
+    const why = said.ok || first?.type !== 'text' ? '' : ` · ${first.text.split('\n')[0]?.slice(0, 160) ?? ''}`;
+    log.info(`${run.job} called ${name}${why}`);
+    return said;
   };
 
   const carryOut = async (): Promise<EngineEnd> => {
