@@ -34,6 +34,7 @@ const settings = {
       'Read(~/.acme-policy-test-key)',
       'Edit(./reports/locked.md)',
       'Bash(gh *)',
+      'Bash(sudo *)',
       'Bash(uv pip install*--system*)',
       'Bash(curl *|sh*)',
       'mcp__plugin_agentlayer_agent__seed_import'
@@ -83,6 +84,9 @@ describe('shell', () => {
 
   test('a deny holds through sudo, xargs, command, exec, time, and a shell flag cluster', () => {
     expect(verdict(shell('sudo gh pr list'))).toBe('deny');
+    for (const line of ['echo hi && sudo ls', 'ls | sudo tee /etc/x', "bash -c 'true; sudo ls'"]) {
+      expect(verdict(shell(line)), line).toBe('deny');
+    }
     expect(verdict(shell('echo 1 | xargs gh pr view'))).toBe('deny');
     expect(verdict(shell('command gh pr list'))).toBe('deny');
     expect(verdict(shell("bash -lc 'gh pr list'"))).toBe('deny');
