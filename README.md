@@ -55,7 +55,7 @@ irm https://agentlayer.one/install.ps1 | iex
 
 It walks through git, Bun and Claude Code, your agent's folder (`~/Documents/Agents/Oppi` by default) and the plugin, then hands you the line that starts setup. You can [read the guide first](install/). Flags and details: [Quickstart](https://agentlayer.one/docs/getting-started/quickstart).
 
-**Rather do it yourself, or starting with Codex?** [Install by hand](https://agentlayer.one/docs/getting-started/install) has every step, one at a time.
+**Rather do it yourself?** [Install by hand](https://agentlayer.one/docs/getting-started/install) has every step, one at a time. To work in Codex, set up first, then [add Codex](https://agentlayer.one/docs/run/codex).
 
 **Leaving?** Run the same line and choose the last option, *See what AgentLayer changed, and remove it*. It lists everything AgentLayer put on your machine, then walks through removing it, one command at a time, for you to run. → [What AgentLayer changes on your machine](https://agentlayer.one/docs/run/uninstall)
 
