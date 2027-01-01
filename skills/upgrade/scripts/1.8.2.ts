@@ -17,12 +17,12 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync, utimesSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { backUp, backupsOf, newBackup } from '../../../src/home/backups';
 import { readSettingsFile } from '../../../src/home/settings-scope';
 import { copyFileSync, mkdirSync, renameSync, rmSync } from '../../../src/shared/home-files';
-import { isRecord, stringsOf } from '../../../src/shared/json-block';
+import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
 import { claudeForm, expandTilde, isInside, resolvedPath } from '../../../src/shared/paths';
 import { writeFileAtomic, writeJsonAtomic } from '../../../src/shared/utils';
 
@@ -46,9 +46,9 @@ interface Move {
 
 interface Report {
   copied: Record<string, number>;
-  /** Where the home's own files are kept that the folder's took the place of. */
+  /** Where the home's own files are kept that the folder's took the place of, in this run or one that stopped. */
   kept: string[];
-  /** Links in a folder, which would lead nowhere from the home, so they weren't copied. */
+  /** Links in a folder, which weren't copied. */
   links: string[];
   /** Git repositories in a folder, whose history stays there. */
   repositories: string[];
@@ -107,6 +107,7 @@ interface Found {
 
 const NONE: Found = { files: [], folders: [], links: [], repositories: [] };
 
+/** `others` are resolved paths, since two settings can spell one place differently. */
 const foundIn = (folder: string, others: readonly string[]): Found =>
   readdirSync(folder, { withFileTypes: true })
     .map((entry): Found => {
@@ -115,7 +116,7 @@ const foundIn = (folder: string, others: readonly string[]): Found =>
         return { ...NONE, repositories: [folder] };
       }
       // Another of the agent's folders kept inside this one is copied to its own place.
-      if (entry.name === '.DS_Store' || others.includes(path)) {
+      if (entry.name === '.DS_Store' || (entry.isDirectory() && others.includes(resolvedPath(path)))) {
         return NONE;
       }
       if (entry.isDirectory()) {
@@ -136,10 +137,23 @@ const foundIn = (folder: string, others: readonly string[]): Found =>
 
 const sameFile = (a: string, b: string): boolean => statSync(a).size === statSync(b).size && readFileSync(a).equals(readFileSync(b));
 
+const KEPT = `${VERSION}-kept`;
+const PARTIAL = `.${VERSION}-partial`;
+
+/** Read from disk, so what a run that stopped set aside is never forgotten. */
+const keptFiles = (): string[] => {
+  const updates = backupsOf(HOME);
+  const folders = existsSync(updates) ? readdirSync(updates).filter((name) => name.startsWith(`${KEPT}-`)) : [];
+  return folders
+    .flatMap((name) => foundIn(join(updates, name), []).files)
+    .filter((path) => basename(path) !== PARTIAL)
+    .map((path) => relative(HOME, path));
+};
+
 const copyTo = (file: string, target: string): void => {
   mkdirSync(dirname(target), { recursive: true });
   // Under another name first, so a run that stops halfway leaves no half-written file to take for the home's own.
-  const partial = join(dirname(target), `.${VERSION}-partial`);
+  const partial = join(dirname(target), PARTIAL);
   rmSync(partial, { force: true });
   copyFileSync(file, partial);
   const { atime, mtime } = statSync(file);
@@ -147,23 +161,21 @@ const copyTo = (file: string, target: string): void => {
   renameSync(partial, target);
 };
 
-const copyFolder = (move: Move, moves: readonly Move[], aside: () => string): Pick<Report, 'kept' | 'links' | 'repositories'> & { copied: number } => {
+const copyFolder = (move: Move, moves: readonly Move[], aside: () => string): Pick<Report, 'links' | 'repositories'> & { copied: number } => {
   const { name, from, to } = move;
-  const { files, folders, ...rest } = foundIn(from, moves.filter((other) => other !== move).map((other) => other.from));
+  const { files, folders, ...rest } = foundIn(from, moves.filter((other) => other !== move).map((other) => resolvedPath(other.from)));
   // An empty one counts too: a project is a folder with a `tasks/` in it.
   [from, ...folders].forEach((folder) => mkdirSync(join(to, relative(from, folder)), { recursive: true }));
   const pending = files
     .map((file) => ({ file, target: join(to, relative(from, file)) }))
     .filter(({ file, target }) => !existsSync(target) || !sameFile(file, target));
-  const kept = pending.flatMap(({ file, target }) => {
-    const copy = existsSync(target) ? join(aside(), name, relative(to, target)) : undefined;
-    if (copy) {
-      copyTo(target, copy);
+  pending.forEach(({ file, target }) => {
+    if (existsSync(target)) {
+      copyTo(target, join(aside(), name, relative(to, target)));
     }
     copyTo(file, target);
-    return copy ? [relative(HOME, copy)] : [];
   });
-  return { copied: pending.length, kept, ...rest };
+  return { copied: pending.length, ...rest };
 };
 
 /** `holder` with one of its lists short of `dropped`; as it is when it holds no such list. */
@@ -177,12 +189,15 @@ const withoutFolders = (settings: Record<string, unknown>, moves: readonly Move[
   const folders = moves.map(({ from }) => from);
   const rules = folders.flatMap((folder) => ['Read', 'Edit'].map((tool) => `${tool}(/${claudeForm(folder)}/**)`));
   const { env, permissions, sandbox, plansDirectory } = settings;
+  // A folder that is also where the code is keeps the grant it has for that.
+  const granted = stringsOf(valueAt(permissions, 'additionalDirectories')).map(resolvedPath);
+  const ungranted = folders.filter((folder) => !granted.includes(resolvedPath(folder)));
   const isMoved = typeof plansDirectory === 'string' && folders.some((folder) => resolve(HOME, plansDirectory) === join(folder, 'plans'));
   return {
     ...settings,
     ...(isRecord(env) ? { env: Object.fromEntries(Object.entries(env).filter(([key]) => !(key in FOLDERS))) } : {}),
     ...(permissions === undefined ? {} : { permissions: without(permissions, 'allow', rules) }),
-    ...(isRecord(sandbox) ? { sandbox: { ...sandbox, filesystem: without(sandbox.filesystem, 'allowWrite', folders) } } : {}),
+    ...(isRecord(sandbox) ? { sandbox: { ...sandbox, filesystem: without(sandbox.filesystem, 'allowWrite', ungranted) } } : {}),
     ...(isMoved ? { plansDirectory: './reports/plans' } : {})
   };
 };
@@ -220,7 +235,7 @@ const nextSteps = ({ kept, links, repositories, left, setElsewhere, notImported 
   ...(kept.length > 0
     ? [`Sessions since the plugin's update wrote ${kept.join(', ')}. Read each, and bring back what only it has, such as feedback or that day's session log.`]
     : []),
-  ...(links.length > 0 ? [`These links weren't copied, since they would lead nowhere from the home: ${links.join(', ')}.`] : []),
+  ...(links.length > 0 ? [`These links weren't copied: ${links.join(', ')}.`] : []),
   ...(setElsewhere.length > 0
     ? [`The operator takes ${setElsewhere.join(', ')} out of wherever they set it, such as their shell profile. Nothing reads it any more.`]
     : []),
@@ -257,7 +272,7 @@ const migrate = (): Report => {
   const changing = [...SETTINGS, BRIDGE, MANUAL].filter(existsSync);
   const restore = backUp(HOME, VERSION, changing);
   let folder: string | undefined;
-  const aside = (): string => (folder ??= newBackup(backupsOf(HOME), `${VERSION}-kept`));
+  const aside = (): string => (folder ??= newBackup(backupsOf(HOME), KEPT));
   const results = moves.map((move) => ({ move, ...copyFolder(move, moves, aside) }));
   repoint(MANUAL, '', moves);
   repoint(BRIDGE, '../', moves);
@@ -276,7 +291,7 @@ const migrate = (): Report => {
   });
   return reportOf({
     copied: Object.fromEntries(results.map(({ move, copied }) => [move.name, copied])),
-    kept: results.flatMap(({ kept }) => kept),
+    kept: keptFiles(),
     links: results.flatMap(({ links }) => links),
     repositories: results.flatMap(({ repositories }) => repositories),
     left,
@@ -287,6 +302,7 @@ const migrate = (): Report => {
 try {
   console.log(JSON.stringify({ ok: true, version: VERSION, ...migrate() }));
 } catch (error) {
-  console.log(JSON.stringify({ ok: false, version: VERSION, error: error instanceof Error ? error.message : String(error) }));
+  const reason = error instanceof Error ? error.message : String(error);
+  console.log(JSON.stringify({ ok: false, version: VERSION, error: reason, kept: keptFiles() }));
   process.exit(1);
 }

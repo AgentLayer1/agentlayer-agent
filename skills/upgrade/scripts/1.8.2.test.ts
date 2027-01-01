@@ -118,6 +118,28 @@ test('after the operator puts the old settings back, the next upgrade copies wha
   expect(read(home, 'knowledge/index.md')).toBe('two');
 });
 
+test('what a run that stopped had set aside is named by the one that finishes', () => {
+  const [vault, work] = [folderWith({ 'index.md': 'old' }), folderWith({ 'acme/README.md': '# Acme\n' })];
+  const home = homeWith({ [LOCAL]: JSON.stringify({ env: { AGENT_KNOWLEDGE: vault, AGENT_PROJECTS: work } }), 'projects/acme': 'a file' });
+  expect(run(home).code).toBe(1);
+  writeFileSync(join(home, 'knowledge/index.md'), 'written between the runs');
+  const stopped = run(home);
+  expect(stopped.code).toBe(1);
+  expect(stopped.report.kept.map((path: string) => read(home, path))).toEqual(['written between the runs']);
+  rmSync(join(home, 'projects/acme'));
+  const { report } = run(home);
+  expect(report).toMatchObject({ ok: true, kept: stopped.report.kept });
+  expect(report.next[0]).toContain(report.kept[0]);
+});
+
+test('a folder that is also where the code is keeps its write grant', () => {
+  const code = folderWith({ 'acme/README.md': '# Acme\n' });
+  const grants = { permissions: { additionalDirectories: [code] }, sandbox: { filesystem: { allowWrite: [code] } } };
+  const home = homeWith({ [LOCAL]: JSON.stringify({ env: { AGENT_PROJECTS: code }, ...grants }) });
+  expect(run(home).report.ok).toBe(true);
+  expect(JSON.parse(read(home, LOCAL))).toEqual({ env: {}, ...grants });
+});
+
 test('a blank value on this machine means the home’s own folder', () => {
   const shared = folderWith({ 'acme/README.md': 'theirs' });
   const home = homeWith({
@@ -141,6 +163,15 @@ test('one folder inside another goes to its own place, once', () => {
   expect(read(home, 'projects/acme/README.md')).toBe('# Acme\n');
   expect(existsSync(join(home, 'knowledge/projects'))).toBe(false);
   expect(read(home, '.claude/CLAUDE.md')).toBe('@../knowledge/memory/index.md\n@../projects/TASKS.md\n');
+});
+
+test('one folder inside another is told apart when a link spells it', () => {
+  const vault = folderWith({ 'index.md': 'i', 'projects/acme/README.md': '# Acme\n' });
+  const link = join(folderWith({}), 'vault');
+  symlinkSync(vault, link);
+  const home = homeWith({ [LOCAL]: JSON.stringify({ env: { AGENT_KNOWLEDGE: vault, AGENT_PROJECTS: join(link, 'projects') } }) });
+  expect(run(home).report).toMatchObject({ ok: true, copied: { knowledge: 1, projects: 1 } });
+  expect(existsSync(join(home, 'knowledge/projects'))).toBe(false);
 });
 
 test('a folder under another name in the home moves to its own', () => {
