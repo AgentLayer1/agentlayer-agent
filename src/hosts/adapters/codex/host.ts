@@ -3,7 +3,7 @@ import { claudeProtocol } from '@/hosts/adapters/claude/protocol';
 import { codexEngine } from '@/hosts/adapters/codex/engine';
 import { FOLDERS, staticContextFiles } from '@/config';
 import { codexAccountOf, isCodexAccount } from '@/home/codex-account';
-import { CLAUDE_CODE_ONLY, resultReply, type HostAdapter } from '@/hosts/contract';
+import { CLAUDE_CODE_ONLY, resultReply, RULES_INJECTED, type HostAdapter } from '@/hosts/contract';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '@/shared/naming';
 import { existingTarget, samePath } from '@/shared/paths';
@@ -148,7 +148,7 @@ export const codexHost = {
   column: 'Codex',
   capabilities: {
     manual: { level: 'yes' },
-    context: { level: 'yes' },
+    context: RULES_INJECTED,
     banner: { level: 'yes' },
     capture: { level: 'yes' },
     guard: { level: 'yes' },

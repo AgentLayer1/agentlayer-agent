@@ -1,5 +1,5 @@
 import { staticContextFiles } from '@/config';
-import { CLAUDE_CODE_ONLY, resultReply, type HookPayload, type HostAdapter, type ToolCall } from '@/hosts/contract';
+import { CLAUDE_CODE_ONLY, type HookPayload, type HostAdapter, resultReply, RULES_INJECTED, type ToolCall } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
 import { nativeForm, resolvedPath, samePath } from '@/shared/paths';
@@ -224,7 +224,7 @@ export const antigravityHost = {
       level: 'partial',
       note: 'Antigravity reads the first 24 KB itself; the session-start hook sends the rest'
     },
-    context: { level: 'yes' },
+    context: RULES_INJECTED,
     banner: {
       level: 'partial',
       note: "the first reply relays it word for word, after your first message: no hook runs before it, and Antigravity's user_markdown no longer crashes its hook runner but still draws nothing (1.5.30)"

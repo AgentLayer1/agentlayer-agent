@@ -27,6 +27,7 @@ import { RUNTIME_DIR } from '@/shared/naming';
 import { isInside, resolvedPath } from '@/shared/paths';
 import { toLf } from '@/shared/text';
 import { readable, ReadRefused } from '@/shared/readable';
+import { homeRules, unscopedRules } from '@/shared/weight';
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 
@@ -182,16 +183,23 @@ export async function sessionStart({
           });
     const files = [
       manualRest,
-      ...inject
-        .files()
+      ...[...inject.files(), ...unscopedRules()]
         .filter((path) => existsSync(path))
         .map((path) => block(path, (name, raw) => `<!-- file: ${name} -->\n${toLf(raw).trimEnd()}`))
     ].filter(Boolean);
+    const scoped = homeRules().flatMap(({ path, scope }) =>
+      scope ? [`- ${relative(FOLDERS.HOME, path).split(sep).join('/')}: ${scope.join(', ')}`] : []
+    );
     const additionalContext =
       [
         `<!-- ${AGENT_SLUG} static context · harness: ${host.name} · hooks and MCP server run from: ${FOLDERS.ROOT} · a write refused outside the home and its listed roots is policy, not a prompt: the operator lists the directory in .claude/settings.local.json permissions.additionalDirectories and runs ${host.skill('upgrade')} · delivered by the plugin's SessionStart hook because this host has no @-import -->`,
         ...glossary,
         ...files,
+        ...(scoped.length > 0
+          ? [
+              `<!-- rules for some files: ${host.title} doesn't load these by itself, so before working on a file one of them matches, read that rule from the home and follow it -->\n${scoped.join('\n')}`
+            ]
+          : []),
         ...(lane.context.trim() ? [`<!-- session context (dynamic lane) -->\n${lane.context.trimEnd()}`] : [])
       ].join('\n\n') + '\n';
     return { systemMessage: banner, additionalContext, hasIssues: lane.hasIssues };

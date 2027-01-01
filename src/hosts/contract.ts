@@ -46,6 +46,12 @@ export const resultReply = (result: CaptureSessionResult): HookReply => ({
   code: 0
 });
 
+/** A host that loads no rule of the home's by itself gets them from the session-start hook. */
+export const RULES_INJECTED = {
+  level: 'partial',
+  note: "the home's `.claude/rules/` for every file are sent at session start; one for some files is named there for the agent to open, not loaded when such a file is"
+} as const satisfies Support;
+
 /** What only Claude Code can do, for every other host's capability table. */
 export const CLAUDE_CODE_ONLY = {
   mods: {

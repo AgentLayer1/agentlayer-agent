@@ -1,4 +1,5 @@
 import { CONTEXT, FILES, FOLDERS, staticContextFiles } from '@/config';
+import { isRecord } from '@/shared/json-block';
 import { readText } from '@/shared/text';
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -39,32 +40,39 @@ const importsOf = (path: string): string[] => {
 };
 
 /**
- * A rule is scoped when its leading YAML frontmatter has a top-level `paths` key; frontmatter that does not parse
- * scopes nothing, so the file counts as always loaded.
+ * The globs a rule is scoped to, from a top-level `paths` in its leading YAML frontmatter; undefined for a rule that is
+ * always loaded, as one whose frontmatter does not parse is.
  */
-export const isScoped = (text: string): boolean => {
+const scopeOf = (text: string): string[] | undefined => {
   if (!text.startsWith('---\n')) {
-    return false;
+    return undefined;
   }
-  const frontmatter = text.slice(4).split('\n---')[0];
   try {
-    const parsed: unknown = Bun.YAML.parse(frontmatter);
-    return typeof parsed === 'object' && parsed !== null && 'paths' in parsed;
+    const parsed: unknown = Bun.YAML.parse(text.slice(4).split('\n---')[0]);
+    return isRecord(parsed) && 'paths' in parsed ? [parsed.paths].flat().map(String) : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 };
 
-const unscopedRules = (): string[] => {
+export const isScoped = (text: string): boolean => scopeOf(text) !== undefined;
+
+/** The home's `.claude/rules/`, subfolders included, each with the globs it is scoped to, if any. */
+export const homeRules = (): { readonly path: string; readonly scope?: readonly string[] }[] => {
   const dir = join(FOLDERS.HOME, '.claude', 'rules');
   if (!existsSync(dir)) {
     return [];
   }
   return readdirSync(dir, { recursive: true, encoding: 'utf-8' })
     .filter((name) => name.endsWith('.md'))
-    .map((name) => join(dir, name))
-    .filter((path) => !isScoped(readText(path)));
+    .toSorted()
+    .map((name) => ({ path: join(dir, name), scope: scopeOf(readText(join(dir, name))) }));
 };
+
+export const unscopedRules = (): string[] =>
+  homeRules()
+    .filter(({ scope }) => scope === undefined)
+    .map(({ path }) => path);
 
 const stack = (roots: string[], followImports: boolean): Stack => {
   const seen = new Map<string, number>();
@@ -101,6 +109,7 @@ export const isOverBudget = ({ total }: Stack): boolean => total > CONTEXT.ALWAY
 export const importedStack = (): Stack => stack([FILES.CLAUDE, ...unscopedRules()], true);
 
 /**
- * What a host without `@`-imports gets every session: the manual it reads natively and the files the hook injects.
+ * What a host without `@`-imports gets every session: the manual it reads natively, and the files and always-on
+ * rules the hook injects.
  */
-export const injectedStack = (): Stack => stack([FILES.AGENTS, ...staticContextFiles()], false);
+export const injectedStack = (): Stack => stack([FILES.AGENTS, ...staticContextFiles(), ...unscopedRules()], false);

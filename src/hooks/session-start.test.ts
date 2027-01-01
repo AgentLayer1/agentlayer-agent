@@ -8,6 +8,7 @@ import { CLI_FILE, HOME_MARKER_FILES, PLUGIN_SOURCE_ROOT, RUNTIME_DIR, pluginNam
 import { manualOverflow, sessionStart } from '@/hooks/session-start';
 import { antigravityHost } from '@/hosts/adapters/antigravity/host';
 import { codexHost } from '@/hosts/adapters/codex/host';
+import type { HostAdapter } from '@/hosts/contract';
 import { DIALECT, renderGlossary, SKILL_PREFIX } from '@/hosts/dialect';
 import { recordOutcome } from '@/notices/ledger';
 import { ANSI, stripAnsi } from '@/shared/ansi';
@@ -191,6 +192,25 @@ describe('sessionStart', () => {
     expect(first.additionalContext).toContain('<!-- file: USER.md -->');
     expect(first.additionalContext).toContain('<!-- session context (dynamic lane) -->');
     expect(first.additionalContext).not.toContain('AGENTS.md —'); // the manual is Codex-native, never re-sent
+  });
+
+  test('a host without imports gets the rules for every file, and the name of each rule for some', async () => {
+    const start = (host?: HostAdapter) =>
+      withHome(
+        (home) =>
+          markedHome(home, {
+            'AGENTS.md': '# AGENTS.md\n',
+            '.claude/rules/always.md': 'Build through the server.\n',
+            '.claude/rules/team/swift.md': '---\npaths:\n  - "**/*.swift"\n  - "**/*.h"\n---\n\nUse value types.\n'
+          }),
+        () => sessionStart(host ? { host } : undefined)
+      ).then(({ additionalContext }) => additionalContext);
+    for (const context of [await start(codexHost), await start(antigravityHost)]) {
+      expect(context).toContain('<!-- file: .claude/rules/always.md -->\nBuild through the server.');
+      expect(context).toContain('- .claude/rules/team/swift.md: **/*.swift, **/*.h');
+      expect(context).not.toContain('Use value types.');
+    }
+    expect(await start(), 'Claude Code loads them itself').not.toContain('.claude/rules/');
   });
 
   test('codex protocol: a file the home denies reading is left out, even where the stack links to it', async () => {
