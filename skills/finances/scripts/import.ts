@@ -75,9 +75,9 @@ export const parseMoney = (text: string): number | null => {
   if (trimmed === '' || trimmed === '-') {
     return null;
   }
-  const debit = /\bDR$/i.test(trimmed);
+  const debit = /(?:\d|\b)DR$/i.test(trimmed);
   const negative = debit || /^\(.*\)$/.test(trimmed) || /^[^0-9]*-/.test(trimmed) || /-$/.test(trimmed);
-  const digits = trimmed.replace(/\b(DR|CR)$/i, '').replace(/[^0-9.]/g, '');
+  const digits = trimmed.replace(/[^0-9.]/g, '');
   const value = Number(digits);
   if (digits === '' || !Number.isFinite(value)) {
     throw new Error(`"${text}" is not an amount`);
@@ -121,7 +121,7 @@ export const parseDate = (text: string, format: string): string => {
     return fromSerial(Number(trimmed));
   }
   const { tokens, pattern } = datePattern(format);
-  const match = new RegExp(`^${pattern}`).exec(trimmed);
+  const match = new RegExp(`^${pattern}(?!\\d)`).exec(trimmed);
   if (match === null) {
     throw new Error(`"${text}" does not match the date format ${format}`);
   }

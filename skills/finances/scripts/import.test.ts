@@ -101,6 +101,8 @@ describe('parseMoney', () => {
     expect(parseMoney('(12.00)')).toBe(-12);
     expect(parseMoney('12.00-')).toBe(-12);
     expect(parseMoney('RM 5.00 DR')).toBe(-5);
+    expect(parseMoney('5.00DR')).toBe(-5);
+    expect(parseMoney('5.00 IDR')).toBe(5);
     expect(parseMoney('5.00 CR')).toBe(5);
     expect(parseMoney('-7')).toBe(-7);
     expect(parseMoney('MYR -12.34')).toBe(-12.34);
@@ -125,6 +127,7 @@ describe('parseDate', () => {
   test('refuses a date that does not exist or does not match', () => {
     expect(() => parseDate('31/02/2026', 'DD/MM/YYYY')).toThrow('not a real date');
     expect(() => parseDate('2026/10/05', 'DD/MM/YYYY')).toThrow('does not match');
+    expect(() => parseDate('01/01/2027', 'DD/MM/YY')).toThrow('does not match');
   });
 });
 
