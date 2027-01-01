@@ -1,5 +1,5 @@
 import { FOLDERS } from '@/config';
-import { inScope, scanSessions, type SessionStores } from '@/hosts/sessions';
+import { scanSessions, type SessionStores } from '@/hosts/sessions';
 import { redactSecrets } from '@/knowledge/utils';
 import { mkdirSync, writeFileSync } from '@/shared/home-files';
 import { unusedPath } from '@/shared/paths';
@@ -167,11 +167,12 @@ const planFolder = (
   chats: readonly CursorChat[],
   state: MoveInState,
   now: number,
-  cursorWhole: boolean
+  cursorWhole: boolean,
+  looked: ReadonlySet<string> | null
 ): Planned => {
   const seen = state.imported[row.folder];
   const freshSessions = sessions.filter(
-    (session) => session.lastActive > (seen?.through ?? 0) || (!seen?.worktrees && !inScope(session.cwd, [row.folder]))
+    (session) => session.lastActive > (seen?.through ?? 0) || (looked !== null && !looked.has(session.id))
   );
   const freshChats = chats.filter((chat) => chat.modified > (seen?.cursor ?? 0));
   const fresh = [...freshSessions, ...freshChats.map(cursorSession).filter((session) => session.turns.length > 0)];
@@ -348,6 +349,13 @@ export const importHistory = ({
     sessions.filter((session) => session.cwd !== null && excluded(session.cwd, FOLDERS.HOME, tempRoots) === null),
     (session) => (session.cwd ? (keys.get(session.cwd) ?? session.cwd) : '')
   );
+  // What an import from before outside worktrees were read had looked at, found the way it did: by the folder alone.
+  const lookedAt = (folder: string): ReadonlySet<string> | null => {
+    const seen = state.imported[folder];
+    return seen && !seen.worktrees
+      ? new Set(scanSessions({ since: 0, scopes: [folder], stores }).sessions.map((session) => session.id))
+      : null;
+  };
   const slugs = slugsFor(picked.map((row) => row.folder));
   const plans = picked.map((row) =>
     planFolder(
@@ -357,7 +365,8 @@ export const importHistory = ({
       chats.get(row.folder) ?? [],
       state,
       now.getTime(),
-      scan.unread.length === 0
+      scan.unread.length === 0,
+      lookedAt(row.folder)
     )
   );
   const memoryBytes = pickedMemory.reduce((sum, file) => sum + file.bytes, 0);

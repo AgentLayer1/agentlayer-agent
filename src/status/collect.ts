@@ -772,7 +772,8 @@ const collectCompile = async (): Promise<StatusSnapshot['compile']> => {
       // The compiler reads and hashes a file to decide. A rebuild is too frequent for that on every day, so one still at
       // its compiled size is taken as done.
       const isUntouched = entry && !state.partial[name] && (entry.bytes === undefined || entry.bytes === safeBytes(path));
-      return !isUntouched && isPending(path, state);
+      // A day that can't be read now, such as one still in the cloud, is waiting too.
+      return !isUntouched && isPending(path, state).catch(() => true);
     })
   );
   const pending = waiting.filter(Boolean).length;

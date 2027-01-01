@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { FOLDERS } from '@/config';
@@ -101,6 +101,8 @@ test('a session day waits for its compile when it holds a session the compiler h
   try {
     expect((await collectStatus(NOVA)).compile).toMatchObject({ sessionFiles: 5, ingested: 3, pending: 2 });
     expect((await getStatus()).pending.sessions).toBe(2);
+    symlinkSync(resolve(home, 'gone'), resolve(home, 'knowledge/raw/sessions/2026-12-06.md'));
+    expect((await collectStatus(NOVA)).compile, 'one that can’t be read').toMatchObject({ sessionFiles: 6, pending: 3 });
   } finally {
     process.env.AGENT_HOME = priorHome;
     rmSync(home, { recursive: true, force: true });
