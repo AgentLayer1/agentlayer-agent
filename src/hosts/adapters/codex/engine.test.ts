@@ -65,6 +65,7 @@ describe('codexEngine', () => {
       config: { tool_output_token_limit: 200_000 },
       dynamicTools: [{ name: 'task_query' }]
     });
+    expect(valueAt(asked('thread/start'), 'baseInstructions')).toContain('starts with "Refused:" is final');
     // The thread is told nothing of the job; only a turn on a thread that proved isolated is.
     expect(JSON.stringify(asked('thread/start'))).not.toContain('Do it.');
     expect(asked('turn/start')).toMatchObject({ input: [{ text: 'Do it.' }], effort: 'low' });

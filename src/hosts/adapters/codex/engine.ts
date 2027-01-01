@@ -22,7 +22,7 @@ const ANSWER_GRACE_MS = 15_000;
 const NEVER_PASSED = ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL'];
 const EFFORT: Readonly<Record<string, string>> = { haiku: 'low', sonnet: 'medium' };
 const INSTRUCTIONS =
-  'You carry out one job with the tools you are given, then stop. Nobody is watching and nobody can answer a question. A refused call is final: never try it another way.';
+  'You carry out one job with the tools you are given, then stop. Nobody is watching and nobody can answer a question. An answer that starts with "Refused:" is final: never try it another way. Any other error is about what you sent: correct that and call again, twice at most.';
 
 const text = (value: unknown, ...keys: string[]): string => {
   const found = valueAt(value, ...keys);
