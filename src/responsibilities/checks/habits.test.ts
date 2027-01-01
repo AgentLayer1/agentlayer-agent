@@ -3,7 +3,8 @@ import type { Proposal } from '@/proposals/ledger';
 import { describe, expect, test } from 'bun:test';
 import { proposal } from '../../workstations/sidebar/fixture';
 import { habits } from './delegation';
-import { looseEnds, questionLeft } from './loose-ends';
+import { questionLeft } from '@/sessions/question-left';
+import { looseEnds } from './loose-ends';
 
 const NOW = new Date('2026-12-10T12:00:00Z');
 const ID = '0a1b2c3d-0000-4000-8000-00000000000';

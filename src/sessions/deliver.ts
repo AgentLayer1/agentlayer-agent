@@ -1,17 +1,24 @@
 import { FOLDERS } from '@/config';
+import { locateSession } from '@/hosts/sessions';
+import { EXTRACTORS } from '@/hosts/transcripts';
+import { LIVE_STATE, readLive } from '@/live/live';
 import { launcherFor, resumePrompt, type StartContext } from '@/sessions/launch';
 import { mkdirSync, rmSync, writeFileSync } from '@/shared/home-files';
-import { LIVE_STATE, readLive } from '@/live/live';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { questionLeft } from './question-left';
 
-// An open session looks every few seconds while it rests (mods/live/answers.ts), and the app gives a click half a minute.
+// An open session looks every three seconds while it rests (mods/live/answers.ts), and the app gives a click thirty.
 const PICKED_UP_MS = 8_000;
 const LOOK_MS = 200;
 
-export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const answerFile = (id: string): string => resolve(FOLDERS.ANSWERS, `${id}.json`);
+/** The question a Claude Code session ends on now, read from its transcript; undefined when it ends on none. */
+export const askedLast = (id: string): string | undefined => {
+  const found = locateSession(id);
+  return found?.host === 'claude' ? questionLeft({ turns: EXTRACTORS.claude(found.file) })?.question : undefined;
+};
 
 const wasTaken = (file: string, waitMs: number): boolean => {
   const until = Date.now() + waitMs;
@@ -24,27 +31,29 @@ const wasTaken = (file: string, waitMs: number): boolean => {
   return true;
 };
 
+export type Delivery = { where: string } | { manual: string } | { error: string } | { movedOn: true };
+
 /**
- * Hands `text` to a Claude Code session as the operator's own message, and says where it went. An open one takes it from
- * a file only the plugin and the operator can write (the home's secrets folder, which every agent's shell and tools are
- * kept out of), since a message in the operator's name can approve things. A closed one is opened again on it. One that
- * looks open and doesn't take it is left alone: opening it twice would put two programs on one conversation.
+ * Hands the operator's `answer` to the Claude Code session that asked `question`, as their own message. It goes only
+ * while that question is still the session's last word, read from its transcript now: a card can be hours old, and an
+ * agent can write one. An open session takes it from the home's secrets folder, which no agent's shell or tool can
+ * write; a closed one is opened again on it. One that looks open and doesn't take it is left alone, since opening it
+ * too would put two programs on one conversation.
  */
 export const deliver = (
-  session: { id: string; title: string },
-  text: string,
+  { id, question, answer }: { id: string; question: string; answer: string },
   context: StartContext,
-  waitMs: number = PICKED_UP_MS
-): { where: string } | { manual: string } | { error: string } => {
-  const { id, title } = session;
-  if (!SESSION_ID.test(id)) {
-    return { error: 'the card names no session' };
+  { waitMs = PICKED_UP_MS, asked = askedLast }: { waitMs?: number; asked?: typeof askedLast } = {}
+): Delivery => {
+  if (!SESSION_ID.test(id) || asked(id) !== question) {
+    return { movedOn: true };
   }
   const live = readLive(context.now).find(({ host, sessionId }) => host === 'claude' && sessionId === id);
   if (live && live.state !== LIVE_STATE.idle) {
     return { error: 'that session is busy or already asking you something, so answer it there' };
   }
-  const file = answerFile(id);
+  const text = `On your question "${question}": ${answer}`;
+  const file = resolve(FOLDERS.ANSWERS, `${id}.json`);
   mkdirSync(FOLDERS.ANSWERS, { recursive: true });
   writeFileSync(file, JSON.stringify({ text }), { mode: 0o600 });
   if (wasTaken(file, waitMs)) {
@@ -53,5 +62,5 @@ export const deliver = (
   rmSync(file, { force: true });
   return live
     ? { error: "that session looks open but didn't take it: answer it there, or close it and try again" }
-    : resumePrompt({ id, title, prompt: text }, context, launcherFor(context));
+    : resumePrompt({ id, title: question, prompt: text }, context, launcherFor(context));
 };

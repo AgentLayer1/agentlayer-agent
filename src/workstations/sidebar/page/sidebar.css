@@ -477,7 +477,7 @@ h1 .ic { color: var(--purple); }
 .answer:hover { filter: brightness(1.06); }
 .answer kbd {
   flex: none; min-width: 17px; padding: 0 4px; border-radius: 5px; background: var(--well); color: var(--secondary);
-  font: 600 11px/17px inherit; font-family: inherit; text-align: center;
+  font-family: inherit; font-size: 11px; font-weight: 600; line-height: 17px; text-align: center;
 }
 .answer b { display: block; font-size: 12.5px; line-height: 17px; font-weight: 590; }
 .answer small { display: block; font-size: 11.5px; line-height: 15px; color: var(--secondary); }
@@ -496,4 +496,4 @@ h1 .ic { color: var(--purple); }
 .draft .btn { margin-top: 8px; }
 .queue { margin: 0 0 6px; }
 /* What comes next on a piece of work, two lines at most; the rest is inside. */
-.line { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 450; }
+.subject small.line { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-weight: 450; }

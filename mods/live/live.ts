@@ -49,14 +49,14 @@ export const registerLive = (on: On): void => {
   // One opened again rests before its first turn, and no change of state says so.
   on('session.start', { isInteractive: true }, async ($, e, next) => {
     const result = await next(e);
-    listen($, await isInHome($));
+    listen($, true);
     return result;
   });
 
   on('session.state', async ($, e, next) => {
     const state = stateOf(e);
     beating?.cancel();
-    listen($, state === 'idle' && (await isInHome($)));
+    listen($, state === 'idle');
     beating = state === 'working' ? repeat($, BEAT_MS, () => publish($, 'working')) : undefined;
     publish($, state);
     return next(e);

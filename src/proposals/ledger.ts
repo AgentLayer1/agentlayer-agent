@@ -2,7 +2,6 @@ import { FILES } from '@/config';
 import { isRecord } from '@/shared/json-block';
 import { updateJson, type JsonUpdate } from '@/shared/update-json';
 import { jsonProblem } from '@/shared/utils';
-import { SESSION_ID } from '@/sessions/deliver';
 import { readFileSync } from 'node:fs';
 import { parseOptions, type AnswerOption } from './question';
 
@@ -158,7 +157,7 @@ const parseProposal = (data: unknown): Proposal | null => {
     ...(options.length && typeof data.pick === 'number' ? { pick: data.pick } : {}),
     ...(typeof data.answer === 'string' ? { answer: data.answer } : {}),
     ...(typeof data.picked === 'number' ? { picked: data.picked } : {}),
-    ...(typeof data.session === 'string' && SESSION_ID.test(data.session) ? { session: data.session } : {}),
+    ...(typeof data.session === 'string' ? { session: data.session } : {}),
     ...(typeof data.retiredBy === 'string' ? { retiredBy: data.retiredBy } : {})
   };
 };

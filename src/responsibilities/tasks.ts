@@ -44,8 +44,8 @@ const sharedTasks = (tasks: readonly WorkTask[], cards: readonly Proposal[]): { 
 
 /**
  * What the tasks responsibility reads, as one digest: the day, every task's state, the sessions open, its own cards
- * showing, every card on a task that has several, what the operator answered lately, and whether the summary is stale. While it holds, a run would propose
- * the same, so none is spent.
+ * showing, every card on a task that has several, what the operator answered lately, and whether the summary is stale.
+ * While it holds, a run would propose the same, so none is spent.
  */
 export const tasksFingerprint = (
   now: Date,

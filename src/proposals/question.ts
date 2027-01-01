@@ -22,17 +22,16 @@ export interface AnswerOption {
 /** What the operator answered: an option by its number from 1, or words of their own. */
 export type Reply = { readonly pick: number } | { readonly text: string };
 
-/** The longest answer of their own a card takes. */
 export const ANSWER_MAX = 1000;
 export const OPTIONS_MAX = 3;
 export const LABEL_MAX = 60;
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const isDay = (text: unknown): text is string => typeof text === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text));
 
 const parseOption = (data: unknown): AnswerOption[] => {
   const does = isRecord(data) ? Object.values(DOES).find((known) => known === data.does) : undefined;
   return isRecord(data) && does && typeof data.label === 'string'
-    ? [{ label: data.label, does, ...(typeof data.on === 'string' && DAY.test(data.on) ? { on: data.on } : {}) }]
+    ? [{ label: data.label, does, ...(isDay(data.on) ? { on: data.on } : {}) }]
     : [];
 };
 
@@ -68,7 +67,7 @@ export const questionProblem = (
   if (pick < 1 || pick > options.length) {
     return 'pick is the number of the option you would choose';
   }
-  if (options.some(({ does, on }) => does === DOES.again && !(on && DAY.test(on) && on > todayDate(now)))) {
+  if (options.some(({ does, on }) => does === DOES.again && !(isDay(on) && on > todayDate(now)))) {
     return 'an option that asks again needs `on`, a day after today';
   }
   if (options.some(({ does }) => does === DOES.close) && !hasOpenTask) {

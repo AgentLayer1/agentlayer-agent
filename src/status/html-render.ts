@@ -386,7 +386,7 @@ const CATEGORY_DOT: Record<string, string> = {
 
 const inboxRow = (snap: StatusSnapshot, card: InboxCard): string => {
   const answers = (card.options ?? [])
-    .map(({ label }, index) => `<div><span class="verb">${esc(label)}</span><code>${esc(`${snap.inbox.cli} messages answer ${card.id} ${index + 1}`)}</code></div>`)
+    .map(({ label, does }, index) => `<div><span class="verb">${esc(label)} · ${esc(does)}</span><code>${esc(`${snap.inbox.cli} messages answer ${card.id} ${index + 1}`)}</code></div>`)
     .join('');
   const commands = MESSAGE_CHOICES.map(
     (choice) =>

@@ -103,8 +103,7 @@ const PROPOSAL = z.object({
 // A card's prompt is never shown, so Start must not be a way to run one of these under another title.
 const PERSON_ONLY = new RegExp(`^[/$](?:${pluginName()}:)?(?:${PERSON_ONLY_SKILLS.join('|')})(?![\\w-])`);
 
-// A run's card whose session would begin by asking: in the operator's own records, none that hid its question was ever
-// started, so it goes back to be asked on the card.
+// A question hidden in a card's prompt is one the operator never sees until they start it.
 const HIDDEN_QUESTION = /\bask me (?:first|whether|if|which|what|one|two|three)\b/i;
 
 const problemWith = (

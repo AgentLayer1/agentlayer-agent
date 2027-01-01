@@ -187,6 +187,16 @@ describe('every agent’s inbox in one page', () => {
     expect([page.document.querySelector('#work'), page.document.querySelector('#recent')]).toEqual([null, null]);
   });
 
+  test('a failed job keeps its own card with it, as on its agent’s page', () => {
+    const page = inApp({ status: 'applied', line: '' });
+    const [ada, nova] = agents();
+    const [card] = ada?.entry.proposals ?? [];
+    const failed = { ...ada, entry: { ...ada?.entry, proposals: [{ ...card, responsibility: 'ai-news' }], responsibilities: [{ ...job, group: 'error', line: 'It broke.' }] } };
+    page.showAll([failed, { ...nova, entry: { ...nova?.entry, proposals: [] } }]);
+    const row = page.document.querySelector<HTMLDetailsElement>('#bundle-needs .mail-row');
+    expect(row?.querySelector('.related')?.textContent).toContain('p-1');
+  });
+
   test('a press says whose it is, even for two cards of one id', async () => {
     const page = inApp({ status: 'applied', line: '' });
     page.showAll(agents());

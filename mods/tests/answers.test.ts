@@ -27,6 +27,16 @@ describe('an answer given in the inbox', () => {
     expect(host.files[fileFor('another')]).toBeDefined();
   });
 
+  test('stays where it is when the session won’t take it, so the sender says so', async ($, on) => {
+    const host = fakeHost(on, machine());
+    on('session.state', (_$, e) => ({ status: e.status }));
+    on('prompt.submit', () => ({ drop: 'interrupted' }));
+    await $.session.state({ status: 'idle' });
+    host.files[fileFor(host.sessionId)] = JSON.stringify({ text: 'yes' });
+    await host.clock.advance(4_000);
+    expect(host.files[fileFor(host.sessionId)]).toBeDefined();
+  });
+
   test('waits while the session works or stands at a dialog', async ($, on) => {
     const { host, said } = setUp(on);
     host.files[fileFor(host.sessionId)] = JSON.stringify({ text: 'yes' });

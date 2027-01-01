@@ -247,7 +247,8 @@ const homeOf = (data, view) => {
   };
 };
 
-// One item per task or pull request: a card that asks something leads, else its newest proposal, else its newest note, and the rest ride on it
+// One item per task or pull request: a card that asks leads, else its newest proposal, else its newest note, and the
+// rest ride on it
 // (src/messages/subject.ts folds the dashboard's the same way).
 const bySubject = (messages) => messages.flatMap((message) => {
   const { about } = message.item;

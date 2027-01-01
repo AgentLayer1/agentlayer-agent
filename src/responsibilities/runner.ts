@@ -78,8 +78,8 @@ const eventSection = ({ events, dropped }: RunEvents): string[] => [
 
 /**
  * The whole task message one run starts from: the agreement, the instructions, the event that started it, its last
- * runs, and how to end. A run that may propose is also told what it may decide, what the operator answered lately, and the sessions
- * open now.
+ * runs, and how to end. A run that may propose is also told what it may decide, what the operator answered lately, and
+ * the sessions open now.
  */
 export const briefOf = (
   agreement: Agreement,

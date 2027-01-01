@@ -466,10 +466,13 @@ export const unanswer = (ledger: ProposalLedger, before: Proposal): ProposalLedg
 // How long an answer is news to the jobs that post cards.
 const ANSWER_NEWS_MS = 3 * DAY_MS;
 
-/** The cards answered lately, newest first: what the jobs that post cards read before they ask anything else. */
+/**
+ * The cards answered lately, newest first: what the jobs that post cards read before they ask anything else. An answer to
+ * a session went there, and is no job's to act on.
+ */
 export const answeredLately = ({ proposals }: ProposalLedger, now: Date): Proposal[] =>
   proposals
-    .filter(({ state, decidedAt }) => state === 'answered' && now.getTime() - isoMs(decidedAt) < ANSWER_NEWS_MS)
+    .filter(({ state, decidedAt, session }) => state === 'answered' && !session && now.getTime() - isoMs(decidedAt) < ANSWER_NEWS_MS)
     .toSorted((first, second) => isoMs(second.decidedAt) - isoMs(first.decidedAt));
 
 /** Those answers as a job's brief lists them: when, whose question it was, what it asked and what it was about. */

@@ -1,6 +1,7 @@
 import type { StartCommand } from '@/hosts/contract';
 import type { Health } from '../../../mods/heartbeat/contract';
 import type { Group } from '../../../mods/shared/lanes';
+import type { ActiveThread } from '@/knowledge/threads';
 
 export interface TaskItem {
   id: string;
@@ -143,14 +144,6 @@ export interface GoalsItem {
    */
   theme: { label: string; text: string } | null;
   blocks: GoalBlockItem[];
-}
-
-/** A piece of work in progress, in a line: where it stands and what comes next. */
-export interface ThreadItem {
-  title: string;
-  state: string;
-  next: string;
-  tasks: readonly string[];
 }
 
 export interface NoteItem {
@@ -325,7 +318,7 @@ export interface HomeEntry {
   /**
    * The work in progress, as the brain's Active Threads has it.
    */
-  threads: readonly ThreadItem[];
+  threads: readonly ActiveThread[];
   /**
    * Every proposal still to decide, oldest first, those put off included; the sidebar hides those against its clock.
    */

@@ -43,7 +43,7 @@ const deskRow = (ui, model, item, area, preview) => {
       h('small', { class: 'stamp' }, short));
   }
   const taskMeta = type === 'Task' ? h('span', { class: 'task-meta' }, short) : '';
-  const badgeText = item.line ? item.line : urgent ? item.summary : project && type !== 'Project' && titleCase(project);
+  const badgeText = item.line || (urgent ? item.summary : project && type !== 'Project' && titleCase(project));
   const linked = urgent && area === 'all' ? item.related.map((id) => model.byKey.get(id)) : [];
   const context = type === 'Project' || type === 'Task' ? model.groups.goals.filter((goal) => goal.project === project) : [];
   const tasks = type === 'Project' ? model.data.tasksByProject.get(project) || [] : [];

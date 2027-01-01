@@ -61,9 +61,12 @@ export const answerCard = (id: string, reply: Reply, context: StartContext): Act
   }
   const { session, answer = '' } = item;
   if (session && (!option || option.does === DOES.reply)) {
-    const sent = deliver({ id: session, title: item.title }, `On your question "${item.title}": ${answer}`, context);
+    const sent = deliver({ id: session, question: item.title, answer }, context);
     if ('where' in sent) {
       return { status: ACTION_STATUS.applied, line: `Answered: ${answer}. ${sent.where}` };
+    }
+    if ('movedOn' in sent) {
+      return { status: ACTION_STATUS.unchanged, line: "That session has moved on since it asked, so nothing was sent." };
     }
     updateProposals((ledger) => ({ next: unanswer(ledger, before), result: undefined }));
     return 'manual' in sent

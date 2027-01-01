@@ -19,7 +19,6 @@ export const draftIn = (path: string): string => {
   }
 };
 
-// A card shows a message or a page; anything longer is for its own window.
 const SHOWN_MAX = 4000;
 
 /**
