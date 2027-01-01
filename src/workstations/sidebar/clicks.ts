@@ -3,6 +3,7 @@ import { sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MESSAGE_CHOICES, type MessageChoice } from '@/messages/choices';
 import type { JobVerb } from '@/responsibilities/command';
+import { ANSWER_MAX, type Reply } from '@/proposals/question';
 import { NAME_PATTERN } from '@/responsibilities/schema';
 import { isRecord } from '@/shared/json-block';
 import { DISCUSS_REF, TALK_TOPICS, type TalkTopic } from './talk';
@@ -15,6 +16,7 @@ const JOB_VERBS = ['run', 'pause', 'resume', 'clear'] as const satisfies readonl
 /** A click's line as the sidebar's page sends it; anything else is refused, so no line ever reaches a shell. */
 export type ClickLine =
   | { readonly kind: 'messages'; readonly choice: MessageChoice; readonly ids: readonly string[] }
+  | { readonly kind: 'answer'; readonly id: string; readonly reply: Reply }
   | { readonly kind: 'responsibility'; readonly verb: (typeof JOB_VERBS)[number]; readonly name: string }
   | { readonly kind: 'session'; readonly topic: TalkTopic; readonly ref: string }
   | { readonly kind: 'open'; readonly href: string }
@@ -27,6 +29,31 @@ const messagesLine = (rest: readonly string[]): ClickLine => {
   const [word, ...ids] = rest;
   const choice = MESSAGE_CHOICES.find((known) => known === word);
   return choice && ids.length > 0 && ids.every((id) => ID.test(id)) ? { kind: 'messages', choice, ids } : REFUSED;
+};
+
+// The operator's own words, percent-encoded into the one word of the line they may take.
+const WORDS = /^text:([\w.!~*'()%-]+)$/;
+
+const wordsIn = (word: string): string => {
+  try {
+    // Control characters have no place in an answer, and one could read as more than text where it is later shown.
+    return decodeURIComponent(WORDS.exec(word)?.[1] ?? '').replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ').trim();
+  } catch {
+    return '';
+  }
+};
+
+// `messages answer <id> <1-9>` or `messages answer <id> text:<encoded words>`.
+const answerLine = ([id, word = '', ...extra]: readonly string[]): ClickLine => {
+  if (!id || !ID.test(id) || extra.length > 0) {
+    return REFUSED;
+  }
+  const text = wordsIn(word);
+  return /^[1-9]$/.test(word)
+    ? { kind: 'answer', id, reply: { pick: Number(word) } }
+    : text && text.length <= ANSWER_MAX
+      ? { kind: 'answer', id, reply: { text } }
+      : REFUSED;
 };
 
 // `responsibility <run|pause|resume|clear> <name>`: the name is always matched exactly.
@@ -48,6 +75,9 @@ export const parseLine = (line: string): ClickLine => {
   const [group, verb, ...rest] = line.trim().split(/\s+/);
   if (group === 'messages' && verb === 'decide') {
     return messagesLine(rest);
+  }
+  if (group === 'messages' && verb === 'answer') {
+    return answerLine(rest);
   }
   if (group === 'session') {
     return sessionLine(verb, rest);

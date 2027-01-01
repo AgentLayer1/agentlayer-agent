@@ -127,6 +127,7 @@ const commandsFor = (entry) => {
   const session = (words) => `( cd ${shellQuote(entry.home)} && ${entry.launcher} ${shellQuote(entry.skill + words)} )`;
   const about = (job, ask) => session(`responsibilities About the ${job.name} responsibility:${ask}`);
   return {
+    answer: (id, reply) => `${entry.cli} messages answer ${shellQuote(id)} ${typeof reply === 'number' ? reply : shellQuote('--text=' + reply)}`,
     decide: (choice, ...ids) => `${entry.cli} messages decide ${choice} ${ids.map(shellQuote).join(' ')}`,
     job: (verb, name) => `${entry.cli} responsibility ${verb} ${shellQuote(name)} --exact`,
     look: (job) => about(job, LOOK_QUESTION[job.group]),
@@ -143,12 +144,30 @@ const messageActions = (data, item, also = []) => {
   const ids = all.map(({ id }) => id);
   const decide = (choice, label, main) => run(choice, ids.join(' '), label, data.commands.decide(choice, ...ids), main);
   return [
-    decide('start', item.closesTask ? 'Close task' : also.length ? 'Start all' : 'Start', true),
+    // A question is answered by its own options; what rides with it starts from its own card, once it is settled.
+    item.options ? null : decide('start', item.closesTask ? 'Close task' : also.length ? 'Start all' : 'Start', true),
     ...all.filter(({ draft }) => draft).map(({ draft }) => link('Open draft', fileHref(data.entry.home.replace(/\/$/, '') + '/' + draft))),
     isShown(item.laterUntil) ? decide('later', 'Later') : null,
     decide('dismiss', also.length ? 'Dismiss all' : 'Dismiss')
   ].filter(Boolean);
 };
+// What a card asks: each answer it offers with what the plugin does for it, the one its maker would choose marked, and
+// room for the operator's own words.
+const questionOf = (data, { id, options, pick }) => options && {
+  id,
+  options: options.map(({ label, does }, index) => ({
+    does, ...run('answer', `${id} ${index + 1}`, label, data.commands.answer(id, index + 1), index + 1 === pick)
+  })),
+  own: (words) => run('answer', `${id} text:${encodeURIComponent(words)}`, 'Your answer', data.commands.answer(id, words))
+};
+// Every card of one job in a stack, taken up together in one session: two or more that each only start one.
+const queuesOf = (data, items) => [...new Set(items.map(({ job }) => job))].flatMap((job) => {
+  const cards = items.filter((item) => item.job === job && item.canStart);
+  const ids = cards.flatMap(({ ids }) => ids);
+  return job && cards.length > 1
+    ? [run('start', ids.join(' '), `Start all ${cards.length} · ${data.titleOf(job)}`, data.commands.decide('start', ...ids), true)]
+    : [];
+});
 const jobActions = (data, job) => {
   const { commands } = data;
   // Until its file loads there is no job to run or pause.
@@ -186,6 +205,7 @@ const projectActions = (project) => [
 const makerOf = (message) => {
   if (message.kind === 'note') return { key: 'note', icon: 'note' };
   const job = message.item.responsibility;
+  if (message.item.options) return { key: job || 'question', icon: 'ask' };
   if (!job) return { key: 'proposal', icon: 'sparkles' };
   if (job === 'tasks') return { key: 'tasks', icon: 'checklist' };
   return { key: job, icon: 'cycle' };
@@ -206,6 +226,7 @@ const dataOf = (entry) => {
     commands: commandsFor(entry),
     messages,
     tasksByProject,
+    titleOf: (name) => jobs.find((job) => job.name === name)?.title || titleCase(name),
     categoryOf: (name) => jobs.find((job) => job.name === name)?.category || ''
   };
 };
@@ -223,12 +244,12 @@ const homeOf = (data, view) => {
   };
 };
 
-// One item per task or pull request: its newest proposal leads, else its newest note, and the rest ride on it
+// One item per task or pull request: a card that asks something leads, else its newest proposal, else its newest note, and the rest ride on it
 // (src/messages/subject.ts folds the dashboard's the same way).
 const bySubject = (messages) => messages.flatMap((message) => {
   const { about } = message.item;
   const same = about ? messages.filter(({ item }) => item.about === about) : [message];
-  const lead = same.find(({ kind }) => kind === 'proposal') || same[0];
+  const lead = same.find(({ item }) => item.options) || same.find(({ kind }) => kind === 'proposal') || same[0];
   return message === lead ? [{ ...message, also: same.filter((other) => other !== lead) }] : [];
 });
 

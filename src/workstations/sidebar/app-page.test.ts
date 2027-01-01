@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { JSDOM } from 'jsdom';
 import { FOLDERS } from '@/config';
 import { buildWork } from '@/work/build';
@@ -33,7 +33,7 @@ const inApp = (answer: Answer | Promise<Answer>, isSeen = true) => {
     buttons.find((button) => button.textContent === label)?.click();
     await Bun.sleep(0);
   };
-  return { lines, show, press, come, document: dom.window.document };
+  return { lines, show, press, come, window: dom.window, document: dom.window.document };
 };
 
 const at = new Date().toISOString();
@@ -84,6 +84,83 @@ test('by type, the inbox stacks cards under their job’s category, and the choi
   expect(shown()[2]).toEqual(['Engineering', 'review-2', 'tidy']);
   click('Latest');
   expect(shown().map(([label]) => label)).toEqual(['Needs you', 'Proposals', 'Notes']);
+});
+
+describe('a card that asks', () => {
+  const asks = (more: object = {}) => ({
+    ...entry().proposals[0],
+    id: 'p-q',
+    title: 'Did Ada confirm?',
+    responsibility: 'ai-news',
+    options: [{ label: 'Yes', does: 'Notes it on the task' }, { label: 'I sent it', does: 'Asks again Mon 4 Jan' }],
+    pick: 2,
+    ...more
+  });
+  const open = (page: ReturnType<typeof inApp>): HTMLElement | null => {
+    const row = page.document.querySelector<HTMLDetailsElement>('#bundle-questions .mail-row');
+    if (row) {
+      row.open = true;
+    }
+    return row;
+  };
+
+  test('leads the inbox, offers its answers in order with what each does, and has no Start', () => {
+    const page = inApp({ status: 'applied', line: '' });
+    page.show(entry({ proposals: [...entry().proposals, asks()] }));
+    expect([...page.document.querySelectorAll('#inbox .bundle')].map((stack) => stack.id)).toEqual(['bundle-questions', 'bundle-proposals']);
+    const row = open(page);
+    expect([...(row?.querySelectorAll('.answer') ?? [])].map((button) => button.textContent)).toEqual(['1YesNotes it on the task', '2I sent itAsks again Mon 4 Jan']);
+    expect(row?.querySelector('.answer.main')?.textContent).toContain('I sent it');
+    expect([...(row?.querySelectorAll('.actions button') ?? [])].map((button) => button.textContent)).toEqual(['Later', 'Dismiss']);
+  });
+
+  test('a press, or its number, sends the answer once', async () => {
+    const page = inApp({ status: 'applied', line: 'Answered.' });
+    page.show(entry({ proposals: [asks()] }));
+    const row = open(page);
+    row?.querySelector<HTMLElement>('.answer')?.click();
+    await Bun.sleep(0);
+    row?.querySelector('summary')?.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: '2', bubbles: true }));
+    await Bun.sleep(0);
+    expect(page.lines).toEqual(['messages answer p-q 1', 'messages answer p-q 2']);
+  });
+
+  test("the operator's own words outlive new data, take numbers as text, and go out encoded", async () => {
+    const page = inApp({ status: 'applied', line: 'Answered.' });
+    page.show(entry({ proposals: [asks()] }));
+    const field = open(page)?.querySelector<HTMLInputElement>('.words');
+    field?.focus();
+    if (field) {
+      field.value = 'half; 2 left';
+    }
+    field?.dispatchEvent(new page.window.Event('input', { bubbles: true }));
+    field?.dispatchEvent(new page.window.KeyboardEvent('keydown', { key: '1', bubbles: true }));
+    expect(page.lines).toEqual([]);
+    page.show(entry({ proposals: [asks({ detail: 'New detail.' })] }));
+    const after = page.document.querySelector<HTMLInputElement>('.words');
+    expect([after?.value, page.document.activeElement === after]).toEqual(['half; 2 left', true]);
+    after?.closest('form')?.dispatchEvent(new page.window.Event('submit', { bubbles: true, cancelable: true }));
+    await Bun.sleep(0);
+    expect(page.lines).toEqual(['messages answer p-q text:half%3B%202%20left']);
+  });
+
+  test('a draft shows in the card, ready to copy', () => {
+    const page = inApp({ status: 'applied', line: '' });
+    page.show(entry({ proposals: [asks({ draft: 'reports/drafts/x.md', draftText: 'Hi Ada,\n\nDid it come?' })] }));
+    expect(open(page)?.querySelector('.draft')?.textContent).toBe('Hi Ada,\n\nDid it come?Copy');
+  });
+});
+
+test('by type, an open stack starts all the cards of one job together, and leaves out what only asks or closes', async () => {
+  const page = inApp({ status: 'applied', line: '' });
+  const [base] = entry().proposals;
+  const card = (id: string, more: object = {}) => ({ ...base, id, title: id, responsibility: 'ai-news', ...more });
+  page.show(entry({ proposals: [card('p-1'), card('p-2'), card('p-3', { closesTask: true }), card('p-4', { responsibility: 'other' })], responsibilities: [{ ...job, category: 'brain' }] }));
+  page.document.querySelector<HTMLElement>('[aria-label="By type"]')?.click();
+  page.document.querySelector<HTMLElement>('[aria-label="Show 3 Brain"]')?.click();
+  expect([...page.document.querySelectorAll('.queue button')].map((button) => button.textContent)).toEqual(['Start all 2 · AI news']);
+  await page.press('Start all 2 · AI news');
+  expect(page.lines).toEqual(['messages decide start p-1 p-2']);
 });
 
 test('out of view it only counts, and draws nothing', () => {

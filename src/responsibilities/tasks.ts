@@ -2,6 +2,7 @@ import { FOLDERS } from '@/config';
 import { isShown } from '@/messages/choices';
 import { subjectsIn } from '@/messages/subject';
 import { readProposalLedger, type Proposal } from '@/proposals/ledger';
+import { answeredLately } from '@/proposals/rules';
 import { isoMs, todayDate } from '@/shared/date';
 import { readTasks } from '@/work/build';
 import type { WorkTask } from '@/work/model';
@@ -43,7 +44,7 @@ const sharedTasks = (tasks: readonly WorkTask[], cards: readonly Proposal[]): { 
 
 /**
  * What the tasks responsibility reads, as one digest: the day, every task's state, the sessions open, its own cards
- * showing, every card on a task that has several, and whether the summary is stale. While it holds, a run would propose
+ * showing, every card on a task that has several, what the operator answered lately, and whether the summary is stale. While it holds, a run would propose
  * the same, so none is spent.
  */
 export const tasksFingerprint = (
@@ -64,6 +65,7 @@ export const tasksFingerprint = (
       .map(([id, , , branch, topic]) => [id, branch, topic].join(' · '))
       .sort(),
     cards: cards.filter((card) => card.responsibility === 'tasks').map(({ id }) => id),
+    answers: answeredLately(readProposalLedger(), now).map(({ id }) => id),
     shared: sharedTasks(tasks, cards).map((shared) => shared.cards.map(({ id }) => id)),
     summaryStale: !writtenAt || now.getTime() - isoMs(writtenAt) >= SUMMARY_STALE_MS
   };

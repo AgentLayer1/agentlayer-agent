@@ -18,6 +18,7 @@ import { EMPTY_NOTES, readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
 import { EMPTY_LEDGER, readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
 import { subjectsIn } from '@/messages/subject';
+import { draftText } from '@/proposals/draft';
 import { proposalCards } from '@/proposals/rules';
 import { reportKind } from '@/reports/kinds';
 import { kindOf, RUN_NOW } from '@/responsibilities/kinds';
@@ -199,7 +200,10 @@ export const sidebarEntry = (
     olderReports: Math.max(0, openable.length - REPORT_LIMIT),
     recent: recentItems(home, work, recent),
     goals: goalsView(work),
-    proposals: proposalCards(proposals, aboutOf),
+    proposals: proposalCards(proposals, aboutOf).map((card) => {
+      const text = card.draft ? draftText(card.draft) : '';
+      return text ? { ...card, draftText: text } : card;
+    }),
     notes: openNotes(notes, now).map((note) => {
       const { id, title, body, next, sources, at, laterUntil } = note;
       const about = aboutOf(note);

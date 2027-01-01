@@ -48,6 +48,8 @@ const deskRow = (ui, model, item, area, preview) => {
     return [
       record.summary && record.standing !== 'needs' ? h('p', null, record.summary) : '',
       evidence(ui, record),
+      record.draftText ? draftView(ui, record.draftText) : '',
+      record.question ? questionView(ui, record.question) : '',
       record.riders?.map((rider) => h('div', { class: 'related' },
         h('strong', null, rider.title), rider.summary ? h('p', null, rider.summary) : '', evidence(ui, rider))),
       buttons.length ? actions(ui, buttons) : '',
@@ -169,6 +171,7 @@ const notificationStack = (ui, model, group, items, byType = false) => {
       'aria-label': (expanded ? 'Collapse ' : 'Show ') + items.length + ' ' + label,
       onclick: () => ui.fold(bundle)
     }, heading ? [icon(symbol), label] : '', h('span', null, expanded ? 'Show less' : items.length), trail()) : '',
+    byType && expanded ? h('div', { class: 'actions queue' }, queuesOf(model.data, items).map((action) => actionButton(ui, action))) : '',
     visible.length ? h('div', { class: 'notices' + (visible.length < items.length ? ' stacked' : '') },
       visible.map((item) => notification(ui, model, item, group, front))) : ''
   );

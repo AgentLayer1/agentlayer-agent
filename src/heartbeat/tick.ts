@@ -6,6 +6,7 @@ import { nextBrief, recordLens } from '@/notes/command';
 import { notesProblem, readNotes } from '@/notes/ledger';
 import { capToday, notesOn, roomToday } from '@/notes/rules';
 import { readProposalLedger } from '@/proposals/ledger';
+import { answerLines } from '@/proposals/rules';
 import { writeReport } from '@/reports/reports';
 import { sendAlert, type AlertAdapter } from '@/responsibilities/alerts';
 import { postRoutineCard } from '@/responsibilities/cards';
@@ -227,7 +228,7 @@ const builtInAgent = (plugin: string, def: AgentDef): Run['agent'] => ({ type: `
 
 const agreementRun = (agreement: Agreement, state: ResponsibilityState, build: BuildContext, raised: RunEvents): RunShape => {
   const agent = runnerAgentOf(agreement, build.plugin, build.pluginTools);
-  const brief = briefOf(agreement, state, build.now, build.sessions, raised);
+  const brief = briefOf(agreement, state, build.now, build.sessions, raised, answerLines(readProposalLedger(), build.now));
   return {
     agent: {
       type: `${build.plugin}:${agent.agentName}`,

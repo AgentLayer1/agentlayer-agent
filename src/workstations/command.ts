@@ -48,6 +48,8 @@ const runOf = (click: Exclude<ClickLine, { kind: 'refused' | 'open' }>): (() => 
   switch (click.kind) {
     case 'messages':
       return async () => (await import('@/messages/command')).decideByIds(click.choice, click.ids);
+    case 'answer':
+      return async () => (await import('@/messages/command')).answerById(click.id, click.reply);
     case 'session':
       return async () => (await import('@/workstations/sidebar/talk')).startTalk(click.topic, click.ref, LAUNCHERS);
     case 'responsibility':

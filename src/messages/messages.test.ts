@@ -19,7 +19,7 @@ test('decide finds a message by its id in either ledger, and Dismiss means the s
       EMPTY_LEDGER,
       [
         {
-          source: 'task:aa-1',
+          source: 'task:aa-001',
           title: 'Reply',
           trigger: 't',
           quote: '',
@@ -90,7 +90,7 @@ test("a notes ledger that won't parse fails only a note's decision, never a prop
   rmSync(FILES.PROPOSALS, { force: true });
   const proposal = addProposals(
     EMPTY_LEDGER,
-    [{ source: 'task:aa-1', title: 'Reply', trigger: 't', quote: '', detail: 'd', reach: 'r', estimate: '', due: '', prompt: 'p' }],
+    [{ source: 'task:aa-001', title: 'Reply', trigger: 't', quote: '', detail: 'd', reach: 'r', estimate: '', due: '', prompt: 'p' }],
     NOW
   );
   updateProposals(() => ({ next: proposal.ledger, result: undefined }));
@@ -108,5 +108,27 @@ test("a notes ledger that won't parse fails only a note's decision, never a prop
     failed.mockRestore();
     rmSync(FILES.PROPOSALS, { force: true });
     rmSync(FILES.NOTES, { force: true });
+  }
+});
+
+test('cards about different things start as one queue in one session, a few at a time; cards about one thing as one piece of work', () => {
+  const prompts: string[] = [];
+  const launcher = { isHere: () => true, start: ({ title, prompt }: { title: string; prompt: string }) => (prompts.push(`${title}\n${prompt}`), 'Opened.') };
+  const card = (source: string) => ({ source, title: `Do ${source}`, trigger: 't', quote: '', detail: 'd', reach: 'r', estimate: '', due: '', prompt: `Prompt of ${source}` });
+  const start = (sources: string[]): string => {
+    const { ledger, added } = addProposals(EMPTY_LEDGER, sources.map(card), NOW);
+    updateProposals(() => ({ next: ledger, result: undefined }));
+    decideByIds('start', added.map(({ id }) => id), [launcher]);
+    return prompts.at(-1) ?? '';
+  };
+  try {
+    const queue = start(['gh:acme/app#1', 'gh:acme/app#2', 'task:aa-001']);
+    expect(queue).toStartWith('3 from the inbox\nThese 3 inbox items are a queue');
+    expect(queue).toContain('at most 3 at a time');
+    expect(['gh:acme/app#1', 'gh:acme/app#2', 'task:aa-001'].every((source) => queue.includes(`Prompt of ${source}`))).toBe(true);
+    expect(readProposalLedger().proposals.map(({ state }) => state)).toEqual(['started', 'started', 'started']);
+    expect(start(['task:aa-001', 'task:aa-001:send'])).toContain('are about the same thing');
+  } finally {
+    rmSync(FILES.PROPOSALS, { force: true });
   }
 });

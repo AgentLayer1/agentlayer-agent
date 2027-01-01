@@ -4,7 +4,7 @@ import { bySubject, subjectsIn, type SubjectOf } from '@/messages/subject';
 import { readNotes, type NoteLedger } from '@/notes/ledger';
 import { openNotes } from '@/notes/rules';
 import { readProposalLedger, type ProposalLedger } from '@/proposals/ledger';
-import { showingNow } from '@/proposals/rules';
+import { showingNow, type ShownOption } from '@/proposals/rules';
 import { cliFor } from '@/shared/naming';
 
 /**
@@ -26,6 +26,10 @@ export interface InboxCard {
    * What its first button does: open a session, on all it holds when there are others, or close the task.
    */
   main: 'Start' | 'Start all' | 'Close task';
+  /**
+   * The answers it offers when its title is a question, each with what it does.
+   */
+  options?: readonly ShownOption[];
   at: string;
   /**
    * The others about the same task or pull request, which its choices fall on too.
@@ -64,6 +68,7 @@ export const inboxCards = (
         badge: card.responsibility || 'Proposal',
         summary: card.trigger,
         main: card.closesTask ? 'Close task' : 'Start',
+        ...(card.options ? { options: card.options } : {}),
         at: card.at,
         about: card.about ?? ''
       })

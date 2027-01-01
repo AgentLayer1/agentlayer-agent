@@ -12,6 +12,12 @@ describe("the grammar of the sidebar's clicks", () => {
     expect(parseLine('messages decide start p-a1 n-3'), 'an item that holds several').toEqual({ kind: 'messages', choice: 'start', ids: ['p-a1', 'n-3'] });
     expect(parseLine('messages decide later n-3')).toEqual({ kind: 'messages', choice: 'later', ids: ['n-3'] });
     expect(parseLine('messages decide dismiss p-a1')).toEqual({ kind: 'messages', choice: 'dismiss', ids: ['p-a1'] });
+    expect(parseLine('messages answer p-a1 2')).toEqual({ kind: 'answer', id: 'p-a1', reply: { pick: 2 } });
+    expect(parseLine(`messages answer p-a1 text:${encodeURIComponent("Half of it; I'll $(ask) on Monday\n✓")}`), 'words stay words').toEqual({
+      kind: 'answer',
+      id: 'p-a1',
+      reply: { text: "Half of it; I'll $(ask) on Monday\n✓" }
+    });
     expect(parseLine('responsibility run ai-news')).toEqual({
       kind: 'responsibility',
       verb: 'run',
@@ -48,6 +54,16 @@ describe("the grammar of the sidebar's clicks", () => {
       'session discuss task:aa-001 --workspace=W-9',
       'messages decide maybe p-a1',
       'messages decide start',
+      'messages answer p-a1',
+      'messages answer p-a1 0',
+      'messages answer p-a1 12',
+      'messages answer p-a1 1 2',
+      'messages answer ../etc 1',
+      'messages answer p-a1 text:',
+      'messages answer p-a1 text:%20',
+      'messages answer p-a1 text:%E0%A4%A',
+      'messages answer p-a1 text:a;b',
+      `messages answer p-a1 text:${'a'.repeat(1001)}`,
       'responsibility retire ai-news',
       'responsibility run ../etc',
       'responsibility run AI-News',

@@ -2,6 +2,7 @@
 
 const ICONS = {
   alert: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.25"/><path d="M8 4.4v4.2M8 11.3v.1" stroke-width="1.8"/></svg>',
+  ask: '<svg viewBox="0 0 16 16"><path d="M5.6 6.1a2.4 2.4 0 1 1 3.5 2.2c-.8.4-1.1.8-1.1 1.6M8 12.4v.1" stroke-width="1.7"/></svg>',
   search: '<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/></svg>',
   chevron: '<svg viewBox="0 0 16 16"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>',
   grid: '<svg viewBox="0 0 16 16"><rect x="2.5" y="2.5" width="4.3" height="4.3" rx="1"/><rect x="9.2" y="2.5" width="4.3" height="4.3" rx="1"/><rect x="2.5" y="9.2" width="4.3" height="4.3" rx="1"/><rect x="9.2" y="9.2" width="4.3" height="4.3" rx="1"/></svg>',

@@ -44,6 +44,21 @@ const sourceButton = (ui, source) => /^https?:\/\//.test(source)
   : source;
 const actions = (ui, list) => h('div', { class: 'actions' }, list.map((action) => actionButton(ui, action)));
 
+// The answers a card offers, its maker's own pick first in weight but never in place, then a line for the operator's own.
+const questionView = (ui, { id, options, own }) => h('div', { class: 'answers', role: 'group', 'aria-label': 'Answers' },
+  options.map((option, index) => actionButton(ui, option, { class: 'answer' + (option.main ? ' main' : ''), data: { answer: index + 1 } },
+    h('kbd', null, index + 1), h('span', null, h('b', null, option.label), h('small', null, option.does)))),
+  h('form', { class: 'own-answer', onsubmit: (event) => {
+    event.preventDefault();
+    const words = ui.words[id]?.trim();
+    if (words) { ui.act(own(words)); }
+  } },
+    h('input', { class: 'words', type: 'text', maxlength: 1000, placeholder: 'Something else…', 'aria-label': 'Your own answer',
+      data: { control: 'words/' + id }, value: ui.words[id] || '', oninput: (event) => { ui.words[id] = event.target.value; } }),
+    h('button', { class: 'btn', type: 'submit' }, 'Send')));
+const draftView = (ui, text) => h('div', { class: 'draft' }, h('div', { class: 'draft-text' }, text),
+  actionButton(ui, { copy: text, label: 'Draft' }, null, 'Copy'));
+
 const beatLine = () => {
   const wrap = document.createElement('span');
   wrap.innerHTML = '<svg viewBox="0 0 48 18" aria-hidden="true"><path class="base" d="M1 10H11L14 7L17 10H20L23 2L26 16L29 8L31 10H47"/><path class="trace" pathLength="100" d="M1 10H11L14 7L17 10H20L23 2L26 16L29 8L31 10H47"/><circle cx="46" cy="10" r="2"/></svg>';

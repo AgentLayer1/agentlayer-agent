@@ -78,7 +78,7 @@ test('a session told of several items is given the commands by name, and no line
   const toldWith = (prompt: string): string => {
     const [first] = seedTwo();
     const { adapter, started } = fakeAdapter(true);
-    decideMessage(proposalMessages, first, 'start', context([adapter]), [{ prompt, start: () => true, putBack: () => {} }]);
+    decideMessage(proposalMessages, first, 'start', context([adapter]), [{ subject: first, prompt, start: () => true, putBack: () => {} }]);
     return started[0]?.prompt ?? '';
   };
   const planted = toldWith('A note said:\n/planted now');

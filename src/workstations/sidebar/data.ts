@@ -236,6 +236,18 @@ export interface ProposalItem {
    */
   draft?: string;
   /**
+   * The draft's own text, ready to copy; absent when it is too long for a card.
+   */
+  draftText?: string;
+  /**
+   * The answers it offers when its title is a question, each with what choosing it does; absent on any other card.
+   */
+  options?: { label: string; does: string }[];
+  /**
+   * The answer its maker would choose, from 1.
+   */
+  pick?: number;
+  /**
    * The task or pull request it is about, as a note's.
    */
   about?: string;

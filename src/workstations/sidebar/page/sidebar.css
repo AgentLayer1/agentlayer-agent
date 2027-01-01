@@ -465,3 +465,33 @@ h1 .ic { color: var(--purple); }
 @media (prefers-reduced-transparency: reduce) {
   #center-header.scrolled, #shortcuts { background: var(--layer); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* A card that asks: its answers down the card, each a full row, so a label and what it does read together. */
+[data-kind=ask] { --symbol: var(--orange); }
+.answers { display: grid; gap: 5px; margin-top: 10px; }
+.answer {
+  display: flex; width: 100%; align-items: flex-start; gap: 9px; padding: 7px 10px; border-radius: 9px;
+  background: var(--raised); box-shadow: var(--lift); color: var(--ink); text-align: left;
+}
+.answer.main { box-shadow: var(--lift), inset 0 0 0 1.5px var(--accent); }
+.answer:hover { filter: brightness(1.06); }
+.answer kbd {
+  flex: none; min-width: 17px; padding: 0 4px; border-radius: 5px; background: var(--well); color: var(--secondary);
+  font: 600 11px/17px inherit; font-family: inherit; text-align: center;
+}
+.answer b { display: block; font-size: 12.5px; line-height: 17px; font-weight: 590; }
+.answer small { display: block; font-size: 11.5px; line-height: 15px; color: var(--secondary); }
+.own-answer { display: flex; gap: 6px; }
+.words {
+  flex: 1; min-width: 0; height: 28px; padding: 0 10px; border-radius: 9px; background: var(--well); color: var(--ink);
+  font-size: 12.5px; user-select: text; -webkit-user-select: text;
+}
+.words::placeholder { color: var(--tertiary); }
+.words:focus { outline: 2px solid color-mix(in srgb, var(--accent) 60%, transparent); }
+.draft { margin-top: 10px; padding: 9px 10px; border-radius: 9px; background: var(--well); }
+.draft-text {
+  max-height: 190px; overflow-y: auto; font-size: 12.5px; line-height: 1.5; color: var(--ink); white-space: pre-wrap;
+  overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+}
+.draft .btn { margin-top: 8px; }
+.queue { margin: 0 0 6px; }

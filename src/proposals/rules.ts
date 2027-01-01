@@ -1,9 +1,10 @@
-import { DAY_MS, isoMs, nowISO } from '@/shared/date';
+import { DAY_MS, isoMs, localISO, nowISO } from '@/shared/date';
 import { freshId, shortId } from '@/shared/utils';
 import type { Proposal, ProposalLedger } from './ledger';
 import { isShown, type Decision, type MessageChoice } from '@/messages/choices';
-import { subjectsIn, type SubjectOf } from '@/messages/subject';
+import { subjectsIn, taskIdOf, type SubjectOf } from '@/messages/subject';
 import { decideAmong, reopenAmong } from '@/messages/decide';
+import { ANSWER_MAX, DOES, doesText, type AnswerOption, type Reply } from './question';
 
 const randomId = shortId('p');
 
@@ -23,7 +24,7 @@ export const LIMITS = { source: 120, title: 100, trigger: 160, quote: 200, promp
  */
 export const SOURCE_PATTERN = /^[a-z0-9][a-z0-9:._/#@-]*$/i;
 
-// A source started within a day isn't proposed again.
+// A source started or answered within a day isn't proposed again.
 const STARTED_QUIET_MS = DAY_MS;
 // Nor is one dismissed within a week. A dismissal at a moment on a pull request (`review:…#79@<commit>:…`) is for good and
 // for every card of that lane at that commit, or on that pull request when no commit is named, until there's news. A year
@@ -44,7 +45,7 @@ export type ProposalInput = Pick<
   Proposal,
   'source' | 'title' | 'trigger' | 'quote' | 'detail' | 'reach' | 'estimate' | 'due' | 'prompt'
 > &
-  Partial<Pick<Proposal, 'folder' | 'pr' | 'closesTask' | 'draft'>> & {
+  Partial<Pick<Proposal, 'folder' | 'pr' | 'closesTask' | 'draft' | 'options' | 'pick'>> & {
     /** When something last happened on it, an ISO time: later than its dismissal, it brings the card back. Never stored. */
     newsAt?: string;
     /** The task behind it, when its source names one: what may bring an expired card back. Never stored. */
@@ -72,10 +73,20 @@ interface Refusal {
   reason: string;
 }
 
+/** An answer a card offers, as a surface shows it: its maker's label, and what it does in the code's words. */
+export interface ShownOption {
+  label: string;
+  does: string;
+}
+
 /**
  * What a surface shows of a proposal: never its prompt.
  */
-export type ProposalCard = Omit<Proposal, 'prompt' | 'state' | 'createdAt' | 'decidedAt' | 'source'> & { at: string; about?: string };
+export type ProposalCard = Omit<Proposal, 'prompt' | 'state' | 'createdAt' | 'decidedAt' | 'source' | 'options' | 'answer' | 'picked'> & {
+  at: string;
+  about?: string;
+  options?: ShownOption[];
+};
 
 const isWaiting = (proposal: Proposal): boolean => proposal.state === 'waiting';
 
@@ -98,8 +109,9 @@ const blockedBy = (proposals: readonly Proposal[], { source, newsAt = '', task }
   if (same.some(isWaiting)) {
     return 'already proposed';
   }
-  if (same.some((proposal) => proposal.state === 'started' && nowMs - isoMs(proposal.decidedAt) < STARTED_QUIET_MS)) {
-    return 'started in the last day';
+  const taken = same.find(({ state, decidedAt }) => (state === 'started' || state === 'answered') && nowMs - isoMs(decidedAt) < STARTED_QUIET_MS);
+  if (taken) {
+    return `${taken.state} in the last day`;
   }
   const isExpired = same.some(
     (proposal) =>
@@ -398,6 +410,65 @@ export const reopen = (ledger: ProposalLedger, id: string): ProposalLedger => ({
   proposals: reopenAmong(ledger.proposals, id)
 });
 
+type Answered =
+  | { outcome: 'answered'; ledger: ProposalLedger; item: Proposal; before: Proposal; option?: AnswerOption }
+  | { outcome: 'unknown' }
+  | { outcome: 'already'; item: Proposal }
+  | { outcome: 'refused'; reason: string };
+
+/**
+ * Records the operator's answer to a waiting card's question. One that asks again on a day stays waiting, put off until
+ * 08:00 then, and one that opens a session stays waiting for its Start; any other settles the card.
+ */
+export const answerAmong = (ledger: ProposalLedger, id: string, reply: Reply, now: Date): Answered => {
+  const before = ledger.proposals.find((proposal) => proposal.id === id);
+  if (!before) {
+    return { outcome: 'unknown' };
+  }
+  if (!isWaiting(before)) {
+    return { outcome: 'already', item: before };
+  }
+  if (!before.options) {
+    return { outcome: 'refused', reason: `${before.title}: this card asks nothing.` };
+  }
+  const option = 'pick' in reply ? before.options[reply.pick - 1] : undefined;
+  const words = 'text' in reply ? reply.text.trim().slice(0, ANSWER_MAX) : option?.label;
+  if (!words) {
+    return { outcome: 'refused', reason: 'pick' in reply ? `${before.title} has no answer ${reply.pick}.` : 'Write an answer first.' };
+  }
+  const { picked: _picked, ...rest } = before;
+  const answered: Proposal = { ...rest, answer: words, ...('pick' in reply ? { picked: reply.pick } : {}) };
+  const item: Proposal =
+    option?.does === DOES.again && option.on
+      ? { ...answered, laterUntil: localISO(option.on, '08:00') }
+      : option?.does === DOES.session
+        ? answered
+        : { ...answered, state: 'answered', laterUntil: '', decidedAt: nowISO(now) };
+  const next = { ...ledger, proposals: ledger.proposals.map((proposal) => (proposal.id === id ? item : proposal)) };
+  return { outcome: 'answered', ledger: next, item, before, ...(option ? { option } : {}) };
+};
+
+/** Puts a card back as it was before an answer that couldn't be kept. */
+export const unanswer = (ledger: ProposalLedger, before: Proposal): ProposalLedger => ({
+  ...ledger,
+  proposals: ledger.proposals.map((proposal) => (proposal.id === before.id ? before : proposal))
+});
+
+// How long an answer is news to the jobs that post cards.
+const ANSWER_NEWS_MS = 3 * DAY_MS;
+
+/** The cards answered lately, newest first: what the jobs that post cards read before they ask anything else. */
+export const answeredLately = ({ proposals }: ProposalLedger, now: Date): Proposal[] =>
+  proposals
+    .filter(({ state, decidedAt }) => state === 'answered' && now.getTime() - isoMs(decidedAt) < ANSWER_NEWS_MS)
+    .toSorted((first, second) => isoMs(second.decidedAt) - isoMs(first.decidedAt));
+
+/** Those answers as a job's brief lists them: when, whose question it was, what it asked and what it was about. */
+export const answerLines = (ledger: ProposalLedger, now: Date): string[] =>
+  answeredLately(ledger, now).map(
+    ({ decidedAt, responsibility, title, answer = '', source }) => `- ${decidedAt.slice(0, 16)} · ${responsibility || 'a session'} · ${title} → ${answer} (${source})`
+  );
+
 /**
  * Every proposal still to decide, oldest first, as a surface draws it; a surface filters out the ones put off with
  * `isShown` against its own clock. `aboutOf` names what each is about, for a surface that shows one item per subject; a
@@ -405,7 +476,7 @@ export const reopen = (ledger: ProposalLedger, id: string): ProposalLedger => ({
  */
 export const proposalCards = (ledger: ProposalLedger, aboutOf: SubjectOf = () => ''): ProposalCard[] =>
   ledger.proposals.filter(isWaiting).map((proposal) => {
-    const { id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt, closesTask, draft } = proposal;
+    const { id, title, trigger, quote, detail, reach, estimate, due, laterUntil, folder, responsibility, createdAt, closesTask, draft, options, pick } = proposal;
     const about = closesTask ? '' : aboutOf(proposal);
     return {
       id,
@@ -421,6 +492,7 @@ export const proposalCards = (ledger: ProposalLedger, aboutOf: SubjectOf = () =>
       folder,
       ...(closesTask ? { closesTask } : {}),
       ...(draft ? { draft } : {}),
+      ...(options ? { options: options.map((option) => ({ label: option.label, does: doesText(option, taskIdOf(proposal.source) !== '') })), pick } : {}),
       ...(about ? { about } : {}),
       at: createdAt
     };

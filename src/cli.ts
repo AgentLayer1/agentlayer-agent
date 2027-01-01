@@ -230,6 +230,8 @@ Notes commands:
   notes public                      What the code keeps of knowledge/public.md, and each line it leaves out; hands out no run
   messages decide <start|later|dismiss> <id>…
                                     Open a session on a proposal or a note (where no app can open one, print the command that opens it), put it off until morning, or drop it
+  messages answer <id> <number | --text=…>
+                                    Answer the question a card asks, with one of its options or in your own words
 
 Sessions commands:
   sessions roster [--json] [--hours=N] [--all]

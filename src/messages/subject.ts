@@ -25,11 +25,12 @@ export const subjectsIn = (tasks: readonly { readonly id: string }[]): SubjectOf
 };
 
 /**
- * One item per subject, in the order given: its first proposal leads, else its first note, and the rest ride on it.
+ * One item per subject, in the order given: a card that asks something leads, else its first proposal, else its first
+ * note, and the rest ride on it.
  */
-export const bySubject = <Item extends { kind: 'proposal' | 'note'; about?: string }>(items: readonly Item[]): (Item & { also: Item[] })[] =>
+export const bySubject = <Item extends { kind: 'proposal' | 'note'; about?: string; options?: readonly unknown[] }>(items: readonly Item[]): (Item & { also: Item[] })[] =>
   items.flatMap((item) => {
     const same = item.about ? items.filter(({ about }) => about === item.about) : [item];
-    const lead = same.find(({ kind }) => kind === 'proposal') ?? same[0];
+    const lead = same.find(({ options }) => options) ?? same.find(({ kind }) => kind === 'proposal') ?? same[0];
     return item === lead ? [{ ...item, also: same.filter((other) => other !== item) }] : [];
   });

@@ -6,9 +6,17 @@ Proposals are sessions waiting for the operator's yes: Start opens a fresh sessi
 
 **Leave out what a session already has.** A proposal for work the operator is already doing is noise. Your brief lists the sessions active in the last six hours, one line each (id · host · age · branch · what it is about · its latest ask). Skip the heartbeat's own sessions: any whose topic or latest ask is `/heartbeat` or `/clear`. Drop a candidate a listed session is working on: the same task id, issue or PR number, branch, or plainly the same piece of work. When unsure, keep it: a duplicate costs the operator one Dismiss.
 
-`proposal_add` refuses a source already waiting, started in the last day, dismissed in the last week, or left unanswered for a week with its task unchanged since; a refusal is expected, not an error. An undated card nobody answers leaves the deck on its own after a week, so make each one worth answering. Each card is a session a stranger could run:
+`proposal_add` refuses a source already waiting, started in the last day, dismissed in the last week, or left unanswered for a week with its task unchanged since; a refusal is expected, not an error. An undated card nobody answers leaves the deck on its own after a week, so make each one worth answering. **If its session would begin by asking them something, ask it on the card.** "Did Ada confirm the delivery?" takes five seconds in the inbox and is never answered when it hides inside a session. Pass `question` with two or three answers and the one you would choose: the card then needs no session, and what they say reaches you under "The operator's answers". Most are one of these:
 
-- **title**: what the session does, as an imperative, under 60 characters ("Draft the reply to your accountant").
+- *Did it go out, did they reply?* "Yes, done" (`close` when that finishes the task, else `note`), "I sent it" (`again`, a few days on), "No, I'll send this" (`note`, with the `draft` it means).
+- *Close, park or keep this?* `close`, `again` on the day it's worth another look, `note`.
+- *This way or that?* One option each, `note`, and the first line of `detail` says what the choice changes.
+
+Ask one thing per card, and only what you can't find out yourself.
+
+Each card is a session a stranger could run, or a question they can answer without opening anything:
+
+- **title**: what the session does, as an imperative, under 60 characters ("Draft the reply to your accountant"), or the question itself.
 - **trigger**: what happened, in the operator's terms ("Your accountant wrote two hours ago").
 - **detail**: one or two sentences: what the session will do and where it stops.
 - **estimate**: how long the session should take: `5m`, `15m`, `1h`.

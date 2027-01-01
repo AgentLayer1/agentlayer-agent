@@ -146,6 +146,7 @@ const draw = (previous) => {
 
   clearDepartures();
   const focus = document.activeElement;
+  const caret = focus.matches('.words') ? focus.selectionStart : null;
   const focusedRow = focus.closest('.mail-row');
   const pick = focus.dataset.pick || focusedRow?.dataset.save;
   const before = previous ? layout() : null;
@@ -168,6 +169,7 @@ const draw = (previous) => {
     replacement = [...desk.querySelectorAll('[data-control]')].find((button) => button.dataset.control === focus.dataset.control);
   }
   replacement?.focus({ preventScroll: true });
+  if (caret !== null && replacement?.matches('.words')) { replacement.setSelectionRange(caret, caret); }
   if (before && canAnimate()) { animateUpdate(before, previous); }
 };
 
@@ -183,6 +185,8 @@ const clearSearch = () => {
 };
 const sidebarAct = sidebarActions(() => entry);
 const ui = {
+  // What the operator has typed as an answer so far, by card, so new data redraws the field with it.
+  words: {},
   act: (action) => {
     sidebarAct(action, () => {
       if (action.verb === 'run') {
@@ -238,6 +242,14 @@ input.addEventListener('input', () => {
 document.addEventListener('keydown', (event) => {
   if (!model || event.target.matches('textarea')) { return; }
   const { key, target } = event;
+  // A number in an open question answers it; typed into the operator's own answer, it is only text.
+  if (target.matches('.words') && key !== 'Escape') { return; }
+  const choice = /^[1-9]$/.test(key) && target.closest('.mail-row[open]')?.querySelector(`[data-answer="${key}"]`);
+  if (choice && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    choice.click();
+    event.preventDefault();
+    return;
+  }
   if (key === 'Escape') {
     if (!find.hidden) {
       remember();

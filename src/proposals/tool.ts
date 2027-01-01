@@ -9,6 +9,7 @@ import { cardTasks } from './card-tasks';
 import { closingTask } from './close-task';
 import { draftIn } from './draft';
 import { updateProposals } from './ledger';
+import { DOES, LABEL_MAX, OPTIONS_MAX, questionProblem } from './question';
 import { BACKLOG, LIMITS, showingNow, SOURCE_PATTERN, swapProposals, type CardTask, type ProposalInput } from './rules';
 
 const text = (max: number) => z.string().trim().max(max);
@@ -70,36 +71,80 @@ const PROPOSAL = z.object({
     .describe(
       'A finished draft this session starts from, as its path under reports/drafts/; the card links it, and takes the place of one already waiting on the same source without a draft. Empty when there is none.'
     ),
+  question: z
+    .object({
+      options: z
+        .array(
+          z.object({
+            label: text(LABEL_MAX).min(1).describe('The answer in the operator\'s words: "Yes, it\'s lodged", "I sent it", "No, I\'ll send this".'),
+            does: z
+              .enum(DOES)
+              .describe(
+                'What choosing it does, which the card shows: note (keep the answer, on the task when `source` names one), close (keep it and close that task), again (keep it and ask once more on `on`), session (open a session on `prompt`, told the answer).'
+              ),
+            on: text(10).optional().describe('For again: the day to ask once more, YYYY-MM-DD.')
+          })
+        )
+        .min(2)
+        .max(OPTIONS_MAX),
+      pick: z.number().int().describe('The option you would choose, by its number from 1.')
+    })
+    .optional()
+    .describe(
+      'Makes the card a question, answered in the inbox with no session: `title` is the question, `detail` what they need to decide. Use it whenever the session would begin by asking them something. They can always answer in their own words instead, so never add an option for that.'
+    ),
   prompt: text(LIMITS.prompt)
     .default('')
     .describe(
-      'The whole first message for a fresh session that has none of this context: what to do, the task or issue id, what it may touch (drafts only, never sends), and where to stop. Leave it out only with close_task.'
+      'The whole first message for a fresh session that has none of this context: what to do, the task or issue id, what it may touch (drafts only, never sends), and where to stop. Leave it out only with close_task, or on a question none of whose options opens a session.'
     )
 });
 
 // A card's prompt is never shown, so Start must not be a way to run one of these under another title.
 const PERSON_ONLY = new RegExp(`^[/$](?:${pluginName()}:)?(?:${PERSON_ONLY_SKILLS.join('|')})(?![\\w-])`);
 
-const problemWith = ({ source, prompt, close_task, draft }: z.infer<typeof PROPOSAL>, task: CardTask | undefined, file: string): string => {
+// A run's card whose session would begin by asking: in the operator's own records, none that hid its question was ever
+// started, so it goes back to be asked on the card.
+const HIDDEN_QUESTION = /\bask me (?:first|whether|if|which|what|one|two|three)\b/i;
+
+const problemWith = (
+  { source, title, prompt, close_task, draft, question }: z.infer<typeof PROPOSAL>,
+  task: CardTask | undefined,
+  file: string,
+  isRun: boolean,
+  now: Date
+): string => {
+  if (close_task && question) {
+    return 'close_task is one tap with nothing to ask: give the question a close option instead';
+  }
   if (close_task && !(closingTask(source) && task?.isClosed === false)) {
     return 'close_task needs an open task as its source: task:<id>';
   }
   if (!close_task && task?.isClosed) {
     return `${task.id} is closed: follow-up work needs a key of its own, without the id`;
   }
-  if (!close_task && !prompt) {
+  if (!close_task && !question && !prompt) {
     return 'a session needs its prompt';
   }
   if (PERSON_ONLY.test(prompt)) {
     return 'its prompt opens on a skill only the operator may start; say what to do in words instead';
   }
-  return draft && !file ? 'no such file under reports/drafts/' : '';
+  if (draft && !file) {
+    return 'no such file under reports/drafts/';
+  }
+  if (!question) {
+    return isRun && HIDDEN_QUESTION.test(prompt) ? 'its session would begin by asking the operator something: ask that on the card, with `question`' : '';
+  }
+  return questionProblem(
+    { title, ...question, hasPrompt: prompt !== '', hasOpenTask: closingTask(source) !== '' && task?.isClosed === false },
+    now
+  );
 };
 
 export const tools: ToolDef[] = [
   defineTool({
     name: 'proposal_add',
-    description: `Propose sessions for the operator to start later, and retire your own showing ones that a session already covers or that are no longer true. Each waits in Proposals, badged with the responsibility that proposed it, until they choose Start (a fresh session runs its prompt), Later (back at 08:00) or Dismiss. A source already waiting, started in the last day or dismissed in the last week (the last year for a pull request card, a source holding \`#<n>@\`) is refused, as is one left unanswered for a week whose task hasn't changed since, as is anything past ${BACKLOG} of one responsibility's waiting. Returns what was added, what was refused and why, and what's showing.`,
+    description: `Propose sessions for the operator to start later, and retire your own showing ones that a session already covers or that are no longer true. Each waits in Proposals, badged with the responsibility that proposed it, until they choose Start (a fresh session runs its prompt), Later (back at 08:00) or Dismiss. One with a \`question\` is answered on the card instead. A source already waiting, started or answered in the last day or dismissed in the last week (the last year for a pull request card, a source holding \`#<n>@\`) is refused, as is one left unanswered for a week whose task hasn't changed since, as is anything past ${BACKLOG} of one responsibility's waiting. Returns what was added, what was refused and why, and what's showing.`,
     inputSchema: {
       responsibility: z
         .string()
@@ -122,16 +167,17 @@ export const tools: ToolDef[] = [
       const now = new Date();
       const taskOf = cardTasks(now);
       const judged = proposals.map((proposal) => {
-        const { close_task, draft, ...card } = proposal;
+        const { close_task, draft, question, ...card } = proposal;
         const task = taskOf(card.source);
         const file = draft && draftIn(draft);
         const input: ProposalInput = {
           ...card,
           task,
           ...(close_task ? { closesTask: true } : {}),
-          ...(file ? { draft: file } : {})
+          ...(file ? { draft: file } : {}),
+          ...(question ?? {})
         };
-        return { input, reason: problemWith(proposal, task, file) };
+        return { input, reason: problemWith(proposal, task, file, responsibility !== '', now) };
       });
       const retiring = retire.map(({ covered_by: coveredBy, ...each }) => ({ ...each, coveredBy }));
       const inputs = judged.filter(({ reason }) => !reason).map(({ input }) => input);

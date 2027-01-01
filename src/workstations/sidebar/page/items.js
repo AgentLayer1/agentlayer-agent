@@ -2,6 +2,7 @@
 
 const collections = {
   needs: ['Needs you', 'alert'],
+  questions: ['Questions', 'ask'],
   proposals: ['Proposals', 'sparkles'],
   notes: ['Notes', 'note'],
   later: ['Later', 'clock'],
@@ -116,6 +117,8 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
       key: 'msg:' + item.id, keys: also.map((other) => 'msg:' + other.item.id), type: titleCase(kind), symbol: maker.icon,
       job: item.responsibility || '',
       stack: kind === 'note' ? 'notes' : item.responsibility ? data.categoryOf(item.responsibility) || item.responsibility : 'sessions',
+      about: item.about, question: questionOf(data, item), draftText: item.draftText,
+      ids: [item, ...also.map((other) => other.item)].map(({ id }) => id), canStart: kind === 'proposal' && !item.options && !item.closesTask,
       at: item.at, laterUntil: item.laterUntil, size, short: size || when(item.at),
       related: linkedJob(message) ? ['job:' + item.responsibility] : [],
       tags: [message, ...also].flatMap((each) =>
@@ -164,6 +167,9 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
   const byKey = new Map(Object.values(groups).flat().flatMap((item) => [item.key, ...(item.keys || [])].map((key) => [key, item])));
   const unrelated = (item) => !item.related.length;
   const cards = inbox.shown.map(({ item }) => byKey.get('msg:' + item.id)).filter(unrelated);
+  // The question whose task presses soonest comes first; those with no date keep the newest first.
+  const dueOf = ({ about }) => entry.tasks.find(({ id }) => about && id.toLowerCase() === about)?.due || '9999';
+  const questions = cards.filter(({ question }) => question).sort((left, right) => dueOf(left).localeCompare(dueOf(right)));
   const needs = { id: 'needs', items: groups.needs };
   const filled = (stack) => stack.items.length;
   const lists = {
@@ -172,7 +178,8 @@ const ideaModel = (entry, heartbeat, requested = {}) => {
     priorities: prioritiesOf(groups.tasks),
     stacks: [
       needs,
-      { id: 'proposals', items: groups.proposals.filter(unrelated) },
+      { id: 'questions', items: questions },
+      { id: 'proposals', items: groups.proposals.filter((item) => unrelated(item) && !item.question) },
       { id: 'notes', items: groups.notes }
     ].filter(filled),
     types: [needs, ...typeStacks(cards)].filter(filled)

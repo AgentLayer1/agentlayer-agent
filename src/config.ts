@@ -297,6 +297,10 @@ export const FILES = {
   get DASHBOARD() {
     return resolve(homeRoot(), 'dashboard.html');
   },
+  /** What the agent may do without the operator, in the home's own words; a plugin default stands in without it. */
+  get DELEGATION() {
+    return resolve(homeRoot(), 'extensions', 'delegation.md');
+  },
   /** The web sidebar, written beside the dashboard on every rebuild (sidebar/page.ts). */
   get SIDEBAR_PAGE() {
     return resolve(homeRoot(), 'dashboard.sidebar.html');

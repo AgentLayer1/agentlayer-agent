@@ -2,7 +2,9 @@ import { LAUNCHERS } from '@/workstations/registry';
 import { redrawHome } from '@/workstations/sidebar/feed';
 import { FOLDERS } from '@/config';
 import { noteMessages } from '@/notes/kind';
+import { answerCard } from '@/proposals/answer';
 import { proposalMessages } from '@/proposals/kind';
+import type { Reply } from '@/proposals/question';
 import type { SessionLauncher, StartContext } from '@/sessions/launch';
 import { ACTION_STATUS, reportAction, type ActionResult } from '@/shared/activity';
 import { CLI_COMMAND } from '@/shared/naming';
@@ -11,7 +13,8 @@ import { decideMessage, joinedBy, type Joined } from './decide';
 
 const USAGE = [
   `Usage: ${CLI_COMMAND} messages <command>`,
-  `  decide <${MESSAGE_CHOICES.join('|')}> <id>…  Open a session on a proposal or a note, or one on several together (outside the Mac app, print the command that opens it), put it off until morning, or drop it`
+  `  decide <${MESSAGE_CHOICES.join('|')}> <id>…  Open a session on a proposal or a note, or one on several together (outside the Mac app, print the command that opens it), put it off until morning, or drop it`,
+  '  answer <id> <number | --text=…>  Answer the question a card asks, with one of its options or in your own words'
 ].join('\n');
 
 /**
@@ -51,12 +54,27 @@ export const decideByIds = (
   return { status: status ?? ACTION_STATUS.unchanged, line: results.map(({ line }) => line).join(' ') };
 };
 
+/** Answers the question a card asks: what a sidebar's answer runs. */
+export const answerById = (id: string, reply: Reply, adapters: readonly SessionLauncher[] = LAUNCHERS): ActionResult =>
+  answerCard(id, reply, { home: FOLDERS.HOME, adapters, env: process.env, now: new Date() });
+
+const replyIn = (args: readonly string[], number: string | undefined): Reply | null => {
+  const text = args.find((arg) => arg.startsWith('--text='))?.slice('--text='.length);
+  return text !== undefined ? { text } : number && /^[1-9]$/.test(number) ? { pick: Number(number) } : null;
+};
+
 /**
  * `messages …`: what the agent surfaced on its own, proposals and notes alike, decided by id whichever ledger holds it.
  * Returns the process exit code.
  */
 export const runMessagesCommand = (command: string | undefined, args: readonly string[]): number => {
   const [word, ...ids] = args.filter((arg) => !arg.startsWith('--'));
+  const reply = command === 'answer' && word ? replyIn(args, ids[0]) : null;
+  if (word && reply) {
+    const answered = reportAction(answerById(word, reply));
+    redrawHome(FOLDERS.HOME);
+    return answered;
+  }
   const choice = MESSAGE_CHOICES.find((known) => known === word);
   if (command !== 'decide' || !choice || !ids.length) {
     console.error(USAGE);

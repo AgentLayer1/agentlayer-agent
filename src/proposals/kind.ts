@@ -11,7 +11,14 @@ export const proposalMessages: MessageLedger<ProposalLedger, Proposal> = {
   decide,
   reopen,
   items: () => readProposalLedger().proposals,
-  prompt: ({ prompt, draft }) =>
-    draft ? `A draft is ready at ${resolve(FOLDERS.HOME, draft)}. Read it first and work from it.\n\n${prompt}` : prompt,
+  prompt: ({ title, detail, prompt, draft, options, answer }) =>
+    [
+      draft && `A draft is ready at ${resolve(FOLDERS.HOME, draft)}. Read it first and work from it.`,
+      // A card that asks may have no session of its own; started anyway, its question is what there is to talk through.
+      options && (answer ? `The operator answered this card. ${title} ${answer}` : `This card asks: ${title}`),
+      prompt || `${detail}\n\nTalk it through with the operator, then stop.`
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
   act: (proposal) => (proposal.closesTask ? () => closeFromCard(proposal) : undefined)
 };

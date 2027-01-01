@@ -23,12 +23,14 @@ const readLocation = (url = new URL(location.href)) => {
 // from its topic.
 const CLICK_GROUPS = [
   { verbs: ['start', 'later', 'dismiss'], line: (verb, id) => `messages decide ${verb} ${id}` },
+  { verbs: ['answer'], line: (verb, id) => `messages answer ${id}` },
   { verbs: ['run', 'pause', 'resume', 'clear'], line: (verb, id) => `responsibility ${verb} ${id}` },
   { verbs: ['look', 'turn-on', 'discuss'], line: (verb, id) => `session ${verb} ${id}` }
 ];
 const clickLine = ({ verb, id }) => CLICK_GROUPS.find((group) => group.verbs.includes(verb))?.line(verb, id) || '';
 
 const routeAction = (action, entry, platform) => {
+  if (action.copy) { return { kind: 'copy', text: action.copy, label: action.label, hint: 'Paste it where you send it' }; }
   if (action.line) {
     return { kind: 'run', text: action.line, label: action.label, hint: 'Paste in the terminal to run', click: clickLine(action) };
   }
@@ -107,6 +109,15 @@ const sidebarActions = (getEntry) => {
       clearTimeout(timer);
       const area = h('textarea', { readonly: true, 'aria-label': 'Copy manually' });
       area.value = text;
+      // The app's page has no clipboard of its own to write, but a press may still copy what is selected.
+      document.body.append(area);
+      area.select();
+      const isCopied = document.execCommand?.('copy');
+      area.remove();
+      if (isCopied) {
+        notify(label + ' copied', hint);
+        return;
+      }
       toast.replaceChildren('Copy manually', area, h('small', null, hint),
         h('button', { class: 'btn', onclick: () => toast.classList.remove('show') }, 'Done'));
       toast.classList.add('show');

@@ -1,5 +1,6 @@
 import { FOLDERS, TIMEZONE } from '@/config';
 import type { TriggerEvent } from '@/heartbeat/inbox';
+import { delegationRules } from '@/responsibilities/delegation';
 import { type ResponsibilityState } from '@/responsibilities/rules';
 import { RESPONSIBILITY_STATUS, type Agreement } from '@/responsibilities/schema';
 import { nowISO } from '@/shared/date';
@@ -77,14 +78,16 @@ const eventSection = ({ events, dropped }: RunEvents): string[] => [
 
 /**
  * The whole task message one run starts from: the agreement, the instructions, the event that started it, its last
- * runs, and how to end. A run that may propose is also told the sessions open now.
+ * runs, and how to end. A run that may propose is also told what it may decide, what the operator answered lately, and the sessions
+ * open now.
  */
 export const briefOf = (
   agreement: Agreement,
   state: ResponsibilityState,
   now: Date,
   sessions?: string,
-  raised?: RunEvents
+  raised?: RunEvents,
+  answers: readonly string[] = []
 ): string => {
   const list = (items: readonly string[]): string => (items.length ? items.join(', ') : 'none');
   const settings = Object.entries(agreement.settings).map(
@@ -113,6 +116,13 @@ export const briefOf = (
       ? [
           '',
           PROPOSALS_METHOD,
+          '',
+          '## What you may do without the operator',
+          delegationRules(),
+          '',
+          "### The operator's answers in the last three days",
+          'Act on each one your job covers, and never ask it again. What they said is theirs; the question above it was a job’s.',
+          ...(answers.length ? answers : ['None.']),
           '',
           '### Sessions active in the last six hours',
           sessions?.trim() || 'None listed.'

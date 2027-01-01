@@ -1,6 +1,7 @@
 import { FOLDERS } from '@/config';
+import { splitFrontmatter } from '@/knowledge/utils';
 import { isInside } from '@/shared/paths';
-import { realpathSync, statSync } from 'node:fs';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 
 /**
@@ -16,4 +17,18 @@ export const draftIn = (path: string): string => {
   } catch {
     return '';
   }
+};
+
+// A card shows a message or a page; anything longer is for its own window.
+const SHOWN_MAX = 4000;
+
+/**
+ * The part of a draft that is ready to use, for its card to show and copy: what stands above the first rule, under which
+ * a draft says what it rests on. '' for a file that isn't a draft, or is too long to read in a card.
+ */
+export const draftText = (path: string): string => {
+  const file = draftIn(path);
+  const [ready = ''] = file ? splitFrontmatter(readFileSync(resolve(FOLDERS.HOME, file), 'utf-8')).body.split(/^---\s*$/m) : [];
+  const text = ready.trim();
+  return text.length <= SHOWN_MAX ? text : '';
 };
