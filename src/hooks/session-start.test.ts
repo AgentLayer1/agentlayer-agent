@@ -230,6 +230,17 @@ describe('sessionStart', () => {
     expect(result.additionalContext).toContain('USER.md unreadable');
   });
 
+  test('codex protocol: a rules folder that can’t be listed costs the agent nothing else', async () => {
+    const result = await withHome(
+      (home) => {
+        markedHome(home, { 'SOUL.md': 'I am Nova.\n', '.claude/rules/typescript.md': 'x' });
+        symlinkSync('loop', resolve(home, '.claude', 'rules', 'loop'));
+      },
+      () => sessionStart({ host: codexHost })
+    );
+    expect(result.additionalContext).toContain('I am Nova.');
+  });
+
   test('codex protocol: a knowledge folder that is itself a link is held to the same rules', async () => {
     const outside = mkdtempSync(resolve(tmpdir(), 'session-start-denied-'));
     writeFileSync(resolve(outside, 'index.md'), 'the private index');
@@ -245,16 +256,9 @@ describe('sessionStart', () => {
     };
     const rule = `Read(/${realpathSync(outside)}/**)`;
     const [denied, allowed] = [await contextWith([rule]), await contextWith([])];
-    // Named by its own variable, through a link of the operator's.
-    const link = `${outside}-link`;
-    symlinkSync(outside, link);
-    process.env.AGENT_KNOWLEDGE = link;
-    const named = await contextWith([rule]).finally(() => delete process.env.AGENT_KNOWLEDGE);
-    [link, outside].forEach((path) => rmSync(path, { recursive: true, force: true }));
-    for (const context of [denied, named]) {
-      expect(context).not.toContain('the private index');
-      expect(context).toContain('index.md unreadable');
-    }
+    rmSync(outside, { recursive: true, force: true });
+    expect(denied).not.toContain('the private index');
+    expect(denied).toContain('index.md unreadable');
     expect(allowed, 'a folder nothing denies still loads').toContain('the private index');
   });
 
@@ -422,8 +426,6 @@ describe('sessionStart', () => {
       .map((line) =>
         line
           .slice(1)
-          .replace('{{KNOWLEDGE_IMPORT}}', FOLDERS.KNOWLEDGE)
-          .replace('{{PROJECTS_IMPORT}}', FOLDERS.PROJECTS)
           .replace(/^\.\.\//, `${FOLDERS.HOME}/`)
       )
       .map((path) => resolve(path));

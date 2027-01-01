@@ -37,6 +37,7 @@ if (!Bun.which('claude')) {
 const TOKENS: Readonly<Record<string, string>> = {
   AGENT_NAME: DEFAULT_AGENT_NAME,
   AGENT_EMOJI: DEFAULT_AGENT_EMOJI,
+  // In the templates up to 1.8.1, which a replay can still compare against.
   KNOWLEDGE_REL: 'knowledge',
   PROJECTS_REL: 'projects',
   PLATFORM: 'macOS'

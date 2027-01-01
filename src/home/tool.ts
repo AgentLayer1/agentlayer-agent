@@ -233,8 +233,6 @@ export const tools: ToolDef[] = [
       timezone: TIMEZONE,
       paths: {
         home: FOLDERS.HOME,
-        knowledge: FOLDERS.KNOWLEDGE,
-        projects: FOLDERS.PROJECTS,
         data: FOLDERS.DATA
       }
     })

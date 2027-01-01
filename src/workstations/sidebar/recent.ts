@@ -22,7 +22,7 @@ const DAILY_MEMORY = /^\d{4}-\d{2}-\d{2}\.md$/;
  */
 export interface RecentFile {
   /**
-   * HOME-relative (`../` for a folder kept outside the home); the page when a note and its page share a name.
+   * HOME-relative; the page when a note and its page share a name.
    */
   path: string;
   /**
@@ -40,23 +40,6 @@ export interface RecentFile {
   time: string;
   title: string;
 }
-
-/**
- * Where the home keeps each part of itself; projects, reports and knowledge can each live outside it.
- */
-export interface HomeFolders {
-  home: string;
-  projects: string;
-  reports: string;
-  knowledge: string;
-}
-
-const homeFolders = (): HomeFolders => ({
-  home: FOLDERS.HOME,
-  projects: FOLDERS.PROJECTS,
-  reports: FOLDERS.REPORTS,
-  knowledge: FOLDERS.KNOWLEDGE
-});
 
 interface Place {
   kind: string;
@@ -88,24 +71,24 @@ const projectPlace = (parts: readonly string[]): Place => {
 
 // The operator's documents only. The plugin's state, raw inputs and the pages it regenerates on every change
 // (dashboard.html, projects/TASKS.md, reports/index.md) sit outside every zone.
-const zonesOf = ({ home, projects, reports, knowledge }: HomeFolders): Zone[] => [
+const zonesOf = (home: string): Zone[] => [
   {
     folder: home,
     keeps: ([name = '']) => IDENTITY_FILES.has(name) || name === 'roadmap.html',
     place: ([name]) => ({ kind: name === 'roadmap.html' ? 'roadmap' : 'identity', project: '' })
   },
-  { folder: projects, enters: everything, keeps: (parts) => parts.length > 1, place: projectPlace },
+  { folder: join(home, 'projects'), enters: everything, keeps: (parts) => parts.length > 1, place: projectPlace },
   {
-    folder: reports,
+    folder: join(home, 'reports'),
     // Screenshot captures, not reports.
     enters: ([category]) => category !== 'captures',
     keeps: (parts) => parts.length > 1,
     place: ([category = '']) => ({ kind: category, project: '' })
   },
-  { folder: join(knowledge, 'user'), keeps: everything, place: kindOnly('knowledge') },
-  { folder: join(knowledge, 'concepts'), keeps: everything, place: kindOnly('knowledge') },
+  { folder: join(home, 'knowledge', 'user'), keeps: everything, place: kindOnly('knowledge') },
+  { folder: join(home, 'knowledge', 'concepts'), keeps: everything, place: kindOnly('knowledge') },
   {
-    folder: join(knowledge, 'memory'),
+    folder: join(home, 'knowledge', 'memory'),
     keeps: ([name = '']) => name === 'index.md' || DAILY_MEMORY.test(name),
     place: kindOnly('memory')
   },
@@ -177,13 +160,11 @@ const titleOf = (home: string, path: string): string => {
 };
 
 /**
- * The newest files the operator would want back, newest first: at most RECENT_LIMIT changed in the last 30 days,
- * looked for wherever the home keeps its projects, reports and knowledge.
+ * The newest files the operator would want back, newest first: at most RECENT_LIMIT changed in the last 30 days.
  */
-export const readRecentFiles = (folders: HomeFolders = homeFolders(), now: number = Date.now()): RecentFile[] => {
+export const readRecentFiles = (home: string = FOLDERS.HOME, now: number = Date.now()): RecentFile[] => {
   const format = new Intl.DateTimeFormat('sv-SE', { timeZone: TIMEZONE, dateStyle: 'short', timeStyle: 'short' });
-  const { home } = folders;
-  return pairNotes(zonesOf(folders).flatMap((zone) => walk(home, zone)))
+  return pairNotes(zonesOf(home).flatMap((zone) => walk(home, zone)))
     .filter((file) => now - file.mtimeMs <= WINDOW_MS)
     .toSorted((a, b) => b.mtimeMs - a.mtimeMs || a.path.localeCompare(b.path))
     .slice(0, RECENT_LIMIT)

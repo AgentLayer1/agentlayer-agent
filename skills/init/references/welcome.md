@@ -30,8 +30,8 @@ When `<HOME>/.state/version.json` has `migratedFrom`, this home came from the pr
 
 ## 1. Read the home (no writes)
 
-- **Inbox:** how many files sit in `knowledge/raw/inbox/` (documents from init's Step 5d that no compile has absorbed yet).
-- **Roadmap draft:** whether `knowledge/concepts/roadmap-draft.md` exists (the goals from Step 5d).
+- **Inbox:** how many files sit in `knowledge/raw/inbox/` (documents from init's Step 5c that no compile has absorbed yet).
+- **Roadmap draft:** whether `knowledge/concepts/roadmap-draft.md` exists (the goals from Step 5c).
 - **Roadmap:** whether `roadmap.html` exists at the home root (a seed bundle can bring one).
 - **Packs:** `packs_status`. Every available row `new` means no pack was set up at init.
 - **History picks:** `history_scan`'s `pending`: folders and memory files picked at init's Step 7e and not yet brought in.

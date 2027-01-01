@@ -332,13 +332,10 @@ Merge algorithm (per file):
 2. Split each into a preamble (text before the first `##`) + sections keyed by their
    `##` heading text.
 3. Resolve any `{{TOKENS}}` in T the same way the existing H resolved them (e.g.
-   `{{KNOWLEDGE_REL}}`, `{{PROJECTS_REL}}`, `{{PLATFORM}}`, `{{SHELL}}` — read the
-   values straight from H's corresponding lines — the token is the value only, so on
-   `- **Shell:** zsh, Homebrew at `/opt/homebrew`.` the value ends before the period). In
-   `.claude/CLAUDE.md`,
-   `{{KNOWLEDGE_IMPORT}}` / `{{PROJECTS_IMPORT}}` are the roots as the bridge imports them
-   (`../knowledge`, or an absolute path) — read them from H's own `@` lines. If a token
-   can't be resolved with confidence, leave that line as-is in H and flag it for the user.
+   `{{PLATFORM}}`, `{{SHELL}}` — read the values straight from H's corresponding lines —
+   the token is the value only, so on `- **Shell:** zsh, Homebrew at `/opt/homebrew`.`
+   the value ends before the period). If a token can't be resolved with confidence, leave
+   that line as-is in H and flag it for the user.
 
    **`{{AGENT_NAME}}` resolves from the home's `IDENTITY.md`, not from the plugin.**
    Read the `- **Name:**` field of `$HOME_DIR/IDENTITY.md` and substitute it into T

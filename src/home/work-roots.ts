@@ -18,7 +18,7 @@ const additionalDirectoriesOf = (settings: RootSettings): string[] =>
 
 /**
  * The folders an agent works in outside its home, in the order its Claude settings name them: the code path, the git
- * repos, `additionalDirectories`, and the brain's folders when they live elsewhere.
+ * repos and `additionalDirectories`.
  */
 export const workRootsOf = (home: string, settings: RootSettings): string[] =>
   [
@@ -26,8 +26,7 @@ export const workRootsOf = (home: string, settings: RootSettings): string[] =>
       [
         stringOf(settings.env, 'AGENT_CODE_PATH'),
         ...stringOf(settings.env, 'AGENT_GIT_REPOS').split(','),
-        ...additionalDirectoriesOf(settings),
-        ...['KNOWLEDGE', 'PROJECTS', 'REPORTS'].map((key) => stringOf(settings.env, `AGENT_${key}`))
+        ...additionalDirectoriesOf(settings)
       ]
         .map((path) => path.trim())
         .filter(Boolean)

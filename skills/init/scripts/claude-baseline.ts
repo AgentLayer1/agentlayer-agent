@@ -5,13 +5,13 @@
  */
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, relative, resolve, sep } from 'node:path';
+import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { backUp, withUndo } from '../../../src/home/backups';
 import { mergeSettings, readMergedSettings, userSettingsPath } from '../../../src/home/settings-scope';
 import { isRecord, stringsOf, valueAt } from '../../../src/shared/json-block';
-import { CLI_FILE, PLUGIN_SOURCE_ROOT, pluginName, resolveEnv } from '../../../src/shared/naming';
-import { expandTilde, isInside, resolvedPath } from '../../../src/shared/paths';
+import { CLI_FILE, PLUGIN_SOURCE_ROOT, pluginName } from '../../../src/shared/naming';
+import { isInside, resolvedPath } from '../../../src/shared/paths';
 import { migrateGrant, migrateGrants } from '../../../src/shared/retired-skills';
 import { writeFileAtomic } from '../../../src/shared/utils';
 import { claudeStatusLine, commandCliPath } from '../../../src/statusline/setting';
@@ -102,17 +102,6 @@ const sandboxWanted = (enabled: unknown, { sandbox, sandboxAlways }: Baseline): 
     { ...switches, ...(process.platform === 'darwin' ? { failIfUnavailable } : {}) },
     sandboxAlways
   );
-};
-
-/** The plan-mode folder beside the home's reports; none when they live outside it, where Claude Code ignores the key. */
-const plansDirectory = (home: string, settings: Json): Json => {
-  // Init writes the folder into the settings after the tool server read its environment.
-  const written = valueAt(settings, 'env', 'AGENT_REPORTS');
-  const configured = typeof written === 'string' && written ? written : resolveEnv('AGENT_REPORTS');
-  const reports = configured ? resolve(expandTilde(configured)) : join(home, 'reports');
-  return isInside(reports, home)
-    ? { plansDirectory: `./${relative(home, join(reports, 'plans')).split(sep).join('/')}` }
-    : {};
 };
 
 /** The home's two settings files, by name. */
@@ -209,7 +198,7 @@ const statusLineGap = (files: Files): BaselineGap['statusLine'] => {
 };
 
 /** What the home lacks of the baseline; throws on a file that holds the wrong kind of value where it would add some. */
-export const baselineGap = (home: string, files: Files): BaselineGap => {
+export const baselineGap = (files: Files): BaselineGap => {
   const baseline = readBaseline();
   const { allow, ask, deny } = baseline;
   const shape = {
@@ -237,7 +226,6 @@ export const baselineGap = (home: string, files: Files): BaselineGap => {
       ...values,
       // A window for every model is the operator's answer for each of them.
       ...(kept.autoCompactWindow === undefined ? { modelSettings } : {}),
-      ...plansDirectory(home, kept),
       permissions: {
         allow: undecided('allow', ...LISTS),
         // An ask outlives a move to `allow`: it is the one gate auto mode can't approve past.

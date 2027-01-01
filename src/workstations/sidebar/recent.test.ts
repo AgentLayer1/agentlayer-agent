@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { sidebarEntry as homeEntry } from './entry';
 import { NOVA, NOVA_HOME } from './fixture';
-import { readRecentFiles, RECENT_LIMIT, type HomeFolders } from './recent';
+import { readRecentFiles, RECENT_LIMIT } from './recent';
 
 const NOW = Date.UTC(2026, 10, 9, 2, 0);
 const MINUTE = 60_000;
@@ -19,14 +19,6 @@ const tempDir = (): string => {
   return dir;
 };
 
-// A home with its projects, reports and knowledge where init puts them.
-const layout = (home: string): HomeFolders => ({
-  home,
-  projects: join(home, 'projects'),
-  reports: join(home, 'reports'),
-  knowledge: join(home, 'knowledge')
-});
-
 // Each file is written `ago` milliseconds before NOW, at a path below `root`.
 const writeFiles = (root: string, files: Record<string, { ago: number; text?: string }>): void =>
   Object.entries(files).forEach(([path, { ago, text = '' }]) => {
@@ -37,10 +29,10 @@ const writeFiles = (root: string, files: Record<string, { ago: number; text?: st
     utimesSync(absolute, at, at);
   });
 
-const homeWith = (files: Record<string, { ago: number; text?: string }>): HomeFolders => {
+const homeWith = (files: Record<string, { ago: number; text?: string }>): string => {
   const home = tempDir();
   writeFiles(home, files);
-  return layout(home);
+  return home;
 };
 
 const kept = [
@@ -139,7 +131,7 @@ test('only the last 30 days count, and at most RECENT_LIMIT files', () => {
 });
 
 test('a missing home reads as nothing changed', () => {
-  expect(readRecentFiles(layout(join(tmpdir(), 'no-such-home-for-recent')), NOW)).toEqual([]);
+  expect(readRecentFiles(join(tmpdir(), 'no-such-home-for-recent'), NOW)).toEqual([]);
 });
 
 test('each file carries its kind and project from where it sits', () => {
@@ -166,27 +158,6 @@ test('each file carries its kind and project from where it sits', () => {
     'extension:',
     'roadmap:',
     'identity:'
-  ]);
-});
-
-test('projects, reports and knowledge kept outside the home are found where they live, and open from the home', () => {
-  const home = tempDir();
-  const elsewhere = tempDir();
-  writeFiles(home, { 'USER.md': { ago: 3 * MINUTE }, [join('projects', 'acme-app', 'README.md')]: { ago: 0 } });
-  writeFiles(elsewhere, {
-    [join('work', 'acme-app', 'tasks', 'ac-101.md')]: { ago: MINUTE },
-    [join('notes', 'user', 'profile.md')]: { ago: 2 * MINUTE },
-    [join('out', 'plans', 'spec.md')]: { ago: 4 * MINUTE }
-  });
-  const found = readRecentFiles(
-    { home, projects: join(elsewhere, 'work'), reports: join(elsewhere, 'out'), knowledge: join(elsewhere, 'notes') },
-    NOW
-  );
-  expect(found.map(({ path, kind }) => [join(home, path), kind])).toEqual([
-    [join(elsewhere, 'work', 'acme-app', 'tasks', 'ac-101.md'), 'task'],
-    [join(elsewhere, 'notes', 'user', 'profile.md'), 'knowledge'],
-    [join(home, 'USER.md'), 'identity'],
-    [join(elsewhere, 'out', 'plans', 'spec.md'), 'plans']
   ]);
 });
 

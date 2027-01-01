@@ -22,8 +22,6 @@ export const ensureSecretsFile = (): void => {
   }
 };
 
-const fromEnv = (key: string, fallback: string) => expandTilde(env(key) || fallback);
-
 // Path roots resolve LIVE on every access, never frozen at import — matching what
 // `@/shared/env` already does for the secrets file. Freezing them made every path in the
 // server depend on which module happened to import config FIRST: anything that set
@@ -36,7 +34,7 @@ const fromEnv = (key: string, fallback: string) => expandTilde(env(key) || fallb
 // anchoring data-dir state and session captures to the repo. It caches its walk into
 // `AGENT_HOME`, so repeat calls are an env read plus a `resolve`.
 const homeRoot = (): string => agentHomePath();
-const knowledgeRoot = (): string => fromEnv('AGENT_KNOWLEDGE', resolve(homeRoot(), 'knowledge'));
+const knowledgeRoot = (): string => resolve(homeRoot(), 'knowledge');
 const dataRoot = (): string => dataDirOf(homeRoot());
 const ledgerRoot = (): string => resolve(dataRoot(), 'ledger');
 const cacheRoot = (): string => resolve(dataRoot(), 'cache');
@@ -231,10 +229,10 @@ export const FOLDERS = {
     return resolve(knowledgeRoot(), 'raw', 'archive', 'inbox');
   },
   get PROJECTS() {
-    return fromEnv('AGENT_PROJECTS', resolve(homeRoot(), 'projects'));
+    return resolve(homeRoot(), 'projects');
   },
   get REPORTS() {
-    return fromEnv('AGENT_REPORTS', resolve(homeRoot(), 'reports'));
+    return resolve(homeRoot(), 'reports');
   },
   get ASSETS() {
     return resolve(homeRoot(), 'assets');

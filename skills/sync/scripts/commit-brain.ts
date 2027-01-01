@@ -1,11 +1,10 @@
 #!/usr/bin/env bun
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { join } from "node:path";
 import { HOME_BINDING_KEY, recordedGitDir, stampClaims } from "../../../src/home/git-dir-record";
-import { agentHomePath, env, isAgentHome } from "../../../src/shared/env";
+import { agentHomePath, isAgentHome } from "../../../src/shared/env";
 import { RUNTIME_DIR } from "../../../src/shared/naming";
-import { expandTilde } from "../../../src/shared/paths";
 import { releaseSyncLock } from "../../../src/shared/sync-lock";
 import { flagOf } from "../../../src/shared/utils";
 
@@ -67,53 +66,32 @@ const git = (home: string, ...args: string[]): string =>
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
-/** A relocatable root's HOME-relative path, or null when it's unset-and-defaulted or points outside the repo. */
-const relocatedInside = (home: string, key: string): string | null | undefined => {
-  const configured = env(key);
-  if (!configured) {
-    return undefined;
-  }
-  const rel = relative(home, expandTilde(configured));
-  return rel && !rel.startsWith("..") && !isAbsolute(rel) ? rel : null;
-};
-
-/**
- * The commit groups for a HOME, honouring the relocatable roots (`AGENT_KNOWLEDGE`
- * / `AGENT_PROJECTS` / `AGENT_REPORTS`). A root relocated outside the repo never
- * shows up in `git status`, so its group simply stays empty.
- */
-export const brainGroups = (home: string): Group[] => {
-  const root = (key: string, fallback: string): string[] => {
-    const relocated = relocatedInside(home, key);
-    return relocated === undefined ? [fallback] : relocated === null ? [] : [relocated];
-  };
-  return [
-    {
-      name: "knowledge",
-      message: "Sync: update knowledge",
-      dirs: root("AGENT_KNOWLEDGE", "knowledge"),
-      files: ["USER.md", "SOUL.md", "IDENTITY.md", "AGENTS.md", ".claude/CLAUDE.md", "CLAUDE.md"],
-    },
-    {
-      name: "projects",
-      message: "Sync: update projects",
-      dirs: root("AGENT_PROJECTS", "projects"),
-      files: [],
-    },
-    {
-      name: "reports",
-      message: "Sync: save reports",
-      dirs: root("AGENT_REPORTS", "reports"),
-      files: [],
-    },
-    {
-      name: "state",
-      message: "Sync: update state",
-      dirs: [RUNTIME_DIR, ".claude", ".codex", "archive", "assets", "extensions", "scripts"],
-      files: ["dashboard.html", "dashboard.sidebar.html", "roadmap.html", ".mcp.json"],
-    },
-  ];
-};
+const GROUPS: readonly Group[] = [
+  {
+    name: "knowledge",
+    message: "Sync: update knowledge",
+    dirs: ["knowledge"],
+    files: ["USER.md", "SOUL.md", "IDENTITY.md", "AGENTS.md", ".claude/CLAUDE.md", "CLAUDE.md"],
+  },
+  {
+    name: "projects",
+    message: "Sync: update projects",
+    dirs: ["projects"],
+    files: [],
+  },
+  {
+    name: "reports",
+    message: "Sync: save reports",
+    dirs: ["reports"],
+    files: [],
+  },
+  {
+    name: "state",
+    message: "Sync: update state",
+    dirs: [RUNTIME_DIR, ".claude", ".codex", "archive", "assets", "extensions", "scripts"],
+    files: ["dashboard.html", "dashboard.sidebar.html", "roadmap.html", ".mcp.json"],
+  },
+];
 
 /** Parse `git status --porcelain=v1 -z` output. Rename/copy entries carry the original path as a second NUL token. */
 export const parseStatusZ = (raw: string): Change[] => {
@@ -137,14 +115,13 @@ const inGroup = (group: Group, path: string): boolean =>
  * fall through to `state` (history should never silently drop a tracked edit);
  * untracked files that match no group are left out and reported.
  */
-export const groupChanges = (
-  groups: Group[],
-  changes: Change[],
+const groupChanges = (
+  changes: readonly Change[],
 ): { buckets: Map<string, Change[]>; leftUncommitted: string[] } => {
-  const buckets = new Map<string, Change[]>(groups.map((group) => [group.name, []]));
+  const buckets = new Map<string, Change[]>(GROUPS.map((group) => [group.name, []]));
   const leftUncommitted: string[] = [];
   for (const change of changes) {
-    const matched = groups.find((group) => inGroup(group, change.path));
+    const matched = GROUPS.find((group) => inGroup(group, change.path));
     if (matched) {
       buckets.get(matched.name)?.push(change);
     } else if (change.code === "??") {
@@ -248,11 +225,10 @@ export const commitBrain = (home: string, options: { start?: boolean } = {}): Br
     return result(BrainCommitStatus.Clean);
   }
 
-  const groups = brainGroups(home);
-  const { buckets, leftUncommitted } = groupChanges(groups, changes);
+  const { buckets, leftUncommitted } = groupChanges(changes);
   const batches = options.start
-    ? [{ message: START_MESSAGE, bucket: groups.flatMap((group) => buckets.get(group.name) ?? []) }]
-    : groups.map((group) => ({ message: group.message, bucket: buckets.get(group.name) ?? [] }));
+    ? [{ message: START_MESSAGE, bucket: GROUPS.flatMap((group) => buckets.get(group.name) ?? []) }]
+    : GROUPS.map((group) => ({ message: group.message, bucket: buckets.get(group.name) ?? [] }));
   const commits: BrainCommit[] = [];
   try {
     for (const { message, bucket } of batches) {

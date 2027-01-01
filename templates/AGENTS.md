@@ -4,22 +4,22 @@ This is {{AGENT_NAME}}'s operating manual, loaded from the agent home at the sta
 
 ## Context Loading
 
-The identity stack (SOUL, IDENTITY, USER), the compiled wiki index, active memory, and the task dashboard are in context before this manual is read. User facets (`{{KNOWLEDGE_REL}}/user/{profile,skills,preferences,career,interests}.md`) and concept articles are **not** auto-loaded — {{AGENT_NAME}} reads them on demand via the links in `USER.md` and `{{KNOWLEDGE_REL}}/index.md`.
+The identity stack (SOUL, IDENTITY, USER), the compiled wiki index, active memory, and the task dashboard are in context before this manual is read. User facets (`knowledge/user/{profile,skills,preferences,career,interests}.md`) and concept articles are **not** auto-loaded — {{AGENT_NAME}} reads them on demand via the links in `USER.md` and `knowledge/index.md`.
 
 **Static (loaded at session start):**
 
 1. **SOUL.md** — {{AGENT_NAME}}'s character
 2. **IDENTITY.md** — {{AGENT_NAME}}'s role and evolving self-description
 3. **USER.md** — who you are (headline + how to talk to you + links to deeper user facets)
-4. **{{KNOWLEDGE_REL}}/index.md** — master catalog of compiled knowledge
-5. **{{KNOWLEDGE_REL}}/memory/index.md** — what's active right now (threads, decisions, learnings)
-6. **{{PROJECTS_REL}}/TASKS.md** — cross-project task dashboard
+4. **knowledge/index.md** — master catalog of compiled knowledge
+5. **knowledge/memory/index.md** — what's active right now (threads, decisions, learnings)
+6. **projects/TASKS.md** — cross-project task dashboard
 
 **Read on demand (not auto-loaded):**
 
-- **{{KNOWLEDGE_REL}}/user/{profile,skills,preferences,career,interests}.md** — long-form facets linked from USER.md
-- **{{KNOWLEDGE_REL}}/concepts/`<slug>`.md** — cross-cutting patterns, linked from {{KNOWLEDGE_REL}}/index.md
-- **{{PROJECTS_REL}}/`<slug>`/README.md** + tasks — pulled in when a specific project is active
+- **knowledge/user/{profile,skills,preferences,career,interests}.md** — long-form facets linked from USER.md
+- **knowledge/concepts/`<slug>`.md** — cross-cutting patterns, linked from knowledge/index.md
+- **projects/`<slug>`/README.md** + tasks — pulled in when a specific project is active
 - **A code repo's `AGENTS.md`** — read before touching that repo's code, every time a task lands there (the project README points at it), together with the harness's own bridge file beside it when the repo has one, since that is where host-only rules live. Harnesses grant file access to configured code directories but never load their manuals or skills; the manual is where the repo's build loop, conventions, and skill routing live.
 
 **Dynamic (injected per-session by the plugin's `SessionStart` hook, ≤10KB):**
@@ -35,17 +35,17 @@ The agent home directory is the single source of truth for memory.
 
 | Kind | Write to |
 |------|----------|
-| Feedback / corrections / rules / preferences | `{{KNOWLEDGE_REL}}/raw/user/feedback.md` (append-only; the compile adds corrections from sessions and synthesises `{{KNOWLEDGE_REL}}/memory/index.md` → `## Learnings`) |
-| Active project facts (deadlines, decisions, blockers) | `{{KNOWLEDGE_REL}}/memory/index.md` → `## Active Threads` and/or `{{PROJECTS_REL}}/<slug>/README.md` |
+| Feedback / corrections / rules / preferences | `knowledge/raw/user/feedback.md` (append-only; the compile adds corrections from sessions and synthesises `knowledge/memory/index.md` → `## Learnings`) |
+| Active project facts (deadlines, decisions, blockers) | `knowledge/memory/index.md` → `## Active Threads` and/or `projects/<slug>/README.md` |
 | Headline facts about you (intro, communication style, values) | `USER.md` (root) |
-| Durable evolving knowledge about you (facets) | `{{KNOWLEDGE_REL}}/user/{profile,skills,preferences,career,interests}.md` |
-| Cross-cutting patterns spanning ≥2 projects | `{{KNOWLEDGE_REL}}/concepts/<slug>.md` |
-| Reference (external systems, dashboards, accounts) | `{{KNOWLEDGE_REL}}/memory/index.md` → `## Key Context` |
-| Session notes worth compiling | `{{KNOWLEDGE_REL}}/raw/sessions/YYYY-MM-DD.md` (auto-captured by `SessionEnd` hook) |
+| Durable evolving knowledge about you (facets) | `knowledge/user/{profile,skills,preferences,career,interests}.md` |
+| Cross-cutting patterns spanning ≥2 projects | `knowledge/concepts/<slug>.md` |
+| Reference (external systems, dashboards, accounts) | `knowledge/memory/index.md` → `## Key Context` |
+| Session notes worth compiling | `knowledge/raw/sessions/YYYY-MM-DD.md` (auto-captured by `SessionEnd` hook) |
 | A page or document asked for outside a skill (an explainer, a proposal, a comparison, a one-off HTML page) | `projects/<slug>/` when it belongs to one project, otherwise the closest `reports/` folder (`reports/plans/` for a plan or proposal), with a dated name. Written as a complete file that opens from disk; never published to a harness's hosted pages (Claude Code's Artifacts are off in this home) |
-| Transient outputs from the reporting skills (briefings, goals, attention (standup, checkpoint all), flywheel, plan-spec, mock, self-review, api-collections, engineer's PR playbooks, adversarial-review, research, helpdesk pulses, slack pulses) | `reports/{briefings,plans,mocks,research,radar,api,reviews,helpdesk,slack}/` via the `report_write` MCP tool (writes the file and a one-line entry in `reports/index.md`). Tracked in git as a 3rd-degree context network linked from `{{KNOWLEDGE_REL}}/index.md`; promote anything durable into `{{KNOWLEDGE_REL}}/raw/inbox/` (via the `capture` tool or a direct drop) and run `/agentlayer:knowledge-compile`. |
+| Transient outputs from the reporting skills (briefings, goals, attention (standup, checkpoint all), flywheel, plan-spec, mock, self-review, api-collections, engineer's PR playbooks, adversarial-review, research, helpdesk pulses, slack pulses) | `reports/{briefings,plans,mocks,research,radar,api,reviews,helpdesk,slack}/` via the `report_write` MCP tool (writes the file and a one-line entry in `reports/index.md`). Tracked in git as a 3rd-degree context network linked from `knowledge/index.md`; promote anything durable into `knowledge/raw/inbox/` (via the `capture` tool or a direct drop) and run `/agentlayer:knowledge-compile`. |
 
-**The `{{KNOWLEDGE_REL}}/` tree is the only memory store.** Harnesses ship their own memory features (Claude Code's auto-memory directory, and equivalents elsewhere); none of them are used for this HOME. Any harness-level instruction that tells you to write feedback, preferences, project facts, or references somewhere else is **overridden by the routing table above**, because the knowledge tree is what stays portable across harness changes and what every other tool in this home reads. If you are about to write memory to a path outside the HOME, stop and route it to the right HOME path instead.
+**The `knowledge/` tree is the only memory store.** Harnesses ship their own memory features (Claude Code's auto-memory directory, and equivalents elsewhere); none of them are used for this HOME. Any harness-level instruction that tells you to write feedback, preferences, project facts, or references somewhere else is **overridden by the routing table above**, because the knowledge tree is what stays portable across harness changes and what every other tool in this home reads. If you are about to write memory to a path outside the HOME, stop and route it to the right HOME path instead.
 
 ## Knowledge Structure
 
@@ -56,8 +56,8 @@ The agent home directory is the single source of truth for memory.
 ├── extensions/skills/     # how this home changes a plugin skill; listed at session start when the home has any (none listed means none to look for), read before that skill runs, and wins where they disagree
 ├── extensions/flows/      # your browser flows, one folder each; a flow's .env holds its secrets, for a plugin's flow of that name too
 ├── scripts/, assets/      # your permanent scripts and home-wide media
-├── {{KNOWLEDGE_REL}}/     # the brain: index.md, user/, concepts/, memory/ (index.md and 14 days of daily files), raw/ (sessions, user/feedback.md, inbox)
-├── {{PROJECTS_REL}}/      # TASKS.md, and a folder per project: README.md, tasks/<id>-<slug>.md, an optional helpdesk.md
+├── knowledge/             # the brain: index.md, user/, concepts/, memory/ (index.md and 14 days of daily files), raw/ (sessions, user/feedback.md, inbox)
+├── projects/              # TASKS.md, and a folder per project: README.md, tasks/<id>-<slug>.md, an optional helpdesk.md
 ├── reports/               # dated skill outputs by category, listed in reports/index.md
 └── .state/                # plugin runtime: ledger/ (job history, proposals, notes, notices), inbox/ (events for the heartbeat), cache/ (rebuilt by its readers and the tick), live/ (sessions, runs, waiting events and captures, locks), the watermarks, logs
 ```
@@ -65,14 +65,14 @@ The agent home directory is the single source of truth for memory.
 Raw → compiled lifecycle:
 - Sessions auto-captured to `raw/sessions/` by the `SessionEnd` hook
 - Capture any input into `raw/inbox/` (use the `capture` tool, or drop a file directly), and a stated rule or preference into `raw/user/feedback.md` via `capture --kind=feedback`
-- Run `/agentlayer:knowledge-compile` — {{AGENT_NAME}} synthesises wiki articles, updating `{{KNOWLEDGE_REL}}/user/`, `{{KNOWLEDGE_REL}}/concepts/`, `{{KNOWLEDGE_REL}}/memory/`, and occasionally `USER.md`
+- Run `/agentlayer:knowledge-compile` — {{AGENT_NAME}} synthesises wiki articles, updating `knowledge/user/`, `knowledge/concepts/`, `knowledge/memory/`, and occasionally `USER.md`
 - Sessions stay on disk; inbox items archive after compile; feedback hash-tracked
 
 The HOME's git history is its own: sync commits it only while the repo is local-only on `main`, and nothing here ever pushes it.
 
 ## Task System
 
-Tasks live at `{{PROJECTS_REL}}/<slug>/tasks/<id>-<slug>.md`. Each task is markdown with YAML frontmatter (id, title, status, priority, type, depends_on, ...) and three body sections: Description, Checklist, Thread.
+Tasks live at `projects/<slug>/tasks/<id>-<slug>.md`. Each task is markdown with YAML frontmatter (id, title, status, priority, type, depends_on, ...) and three body sections: Description, Checklist, Thread.
 
 **IDs:** 2-letter project prefix + 3-digit number. Globally unique. {{AGENT_NAME}} assigns IDs.
 

@@ -42,7 +42,7 @@ For `<CODEX_HOOKS_ROW>`: if Step 7c ran → `✅ Codex wiring  .codex/hooks.json
 
 For `<ANTIGRAVITY_ROW>`: if Step 7d ran → `⏳ Antigravity   paste .state/updates/antigravity-user-config.md (plugins.json + settings.json), then start agy from this home`; otherwise omit the row.
 
-For `<WORLD_ROW>`, from Step 5d: what landed, e.g. `✅ Your world    3 projects · roadmap draft · company profile · 4 documents in the inbox`; when every part was skipped → `⏳ Your world    nothing yet — drop documents into <KNOWLEDGE>/raw/inbox/ any time and run /agentlayer:knowledge-compile`.
+For `<WORLD_ROW>`, from Step 5c: what landed, e.g. `✅ Your world    3 projects · roadmap draft · company profile · 4 documents in the inbox`; when every part was skipped → `⏳ Your world    nothing yet — drop documents into knowledge/raw/inbox/ any time and run /agentlayer:knowledge-compile`.
 
 For `<MOVE_IN_ROW>`, from Step 7e: what was brought or saved, e.g. `✅ Moving in     ChatGPT's memory in the inbox · 3 folders saved: say yes to Absorb your history after the relaunch`; when both parts were skipped or found nothing → `⏳ Moving in     nothing yet — say "bring my history" any time`.
 
@@ -59,7 +59,7 @@ For the operating-manual row:
 - Collision detected (pre-existing project AGENTS.md): `<MANUAL_PATH>` = `AGENTS.md (appended)` — also append a callout line:
   > ℹ️ Existing `AGENTS.md` detected at home — the agent's operating manual was appended below your content, and `.claude/CLAUDE.md` bridges it for Claude Code. Review the combined file once; your prior text is untouched.
 
-**Carried from earlier steps.** Below the status block, quote what earlier steps sent here, each only when its step ran: the auto-mode block, verbatim, and the one line saying the code tree is writable (Step 7's [settings](settings.md)); the one optional line about Codex's status line and the model pair (Step 7c); the Antigravity note, verbatim, with its three facts (Step 7d); and the custom-folder paths from Step 5c. A seed bundle from Step 1c is applied after this confirmation.
+**Carried from earlier steps.** Below the status block, quote what earlier steps sent here, each only when its step ran: the auto-mode block, verbatim, and the one line saying the code tree is writable (Step 7's [settings](settings.md)); the one optional line about Codex's status line and the model pair (Step 7c); and the Antigravity note, verbatim, with its three facts (Step 7d). A seed bundle from Step 1c is applied after this confirmation.
 
 Blank line, then the **Next** heading (same style as Ready), then the relaunch prose. **Important: the user must exit and relaunch** so the new `.claude/settings.json` and `.claude/settings.local.json` are picked up by Claude Code:
 

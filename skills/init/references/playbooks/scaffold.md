@@ -5,14 +5,8 @@
 Create the directory tree:
 
 ```bash
-# Resolve knowledge + projects + reports paths from Step 5c. Default = under $HOME_DIR.
-KNOWLEDGE_ROOT="${AGENT_KNOWLEDGE:-$HOME_DIR/knowledge}"
-PROJECTS_ROOT="${AGENT_PROJECTS:-$HOME_DIR/projects}"
-REPORTS_ROOT="${AGENT_REPORTS:-$HOME_DIR/reports}"
-
-mkdir -p "$HOME_DIR"/.state/{ledger,logs} "$HOME_DIR"/{assets,scripts}
-mkdir -p "$KNOWLEDGE_ROOT"/{user/assets,concepts,memory,raw/{sessions,user,inbox,archive/inbox}}
-mkdir -p "$PROJECTS_ROOT" "$REPORTS_ROOT"
+mkdir -p "$HOME_DIR"/.state/{ledger,logs} "$HOME_DIR"/{assets,scripts,projects,reports}
+mkdir -p "$HOME_DIR"/knowledge/{user/assets,concepts,memory,raw/{sessions,user,inbox,archive/inbox}}
 ```
 
 **Record the template baseline.** Write `$HOME_DIR/.state/version.json` stamping the plugin version this home was scaffolded from, and the plugin that owns it: `.state` is a name every agent shares, so the runtime only treats it as this agent's home once `plugin` names this plugin. This is the anchor the SessionStart banner + dashboard use to detect pending HOME migrations, and the "from" point `/agentlayer:upgrade` reconciles from. A fresh home equals the installed version, so it starts `current` (never falsely flagged). **Skip the write if the file already exists** (a re-init must not reset an upgrade-tracked baseline).
@@ -63,7 +57,7 @@ already dropped the two image lines from `IDENTITY.md`.
 If a user avatar was staged in Step 5b (`<user-avatar>` path resolved to a local file), also:
 
 ```bash
-cp "<user-avatar>" "$KNOWLEDGE_ROOT/user/assets/avatar.<ext>"
+cp "<user-avatar>" "$HOME_DIR/knowledge/user/assets/avatar.<ext>"
 ```
 
 (extension preserved from the source). The staged `knowledge/user/profile.md` should then reference that path in its frontmatter or top-of-body.
@@ -88,29 +82,6 @@ else
   COLLISION="no"
 fi
 
-# Substitute placeholders: the manual's paths reflect the chosen KNOWLEDGE_ROOT /
-# PROJECTS_ROOT (may differ from the defaults if the user picked "Specify" in Step 5c;
-# relative when under HOME_DIR, absolute otherwise), and {{PLATFORM}} records the OS
-# detected in Step 0. The bridge sits one level down in .claude/, so it imports a
-# relative root with a leading ../ and an absolute root as-is.
-relpath() {
-  case "$1" in
-    "$HOME_DIR") echo "." ;;
-    "$HOME_DIR"/*) echo "${1#$HOME_DIR/}" ;;
-    *) echo "$1" ;;
-  esac
-}
-importpath() {
-  case "$1" in
-    /*|[A-Za-z]:*) echo "$1" ;;
-    .) echo ".." ;;
-    *) echo "../$1" ;;
-  esac
-}
-KNOWLEDGE_REL="$(relpath "$KNOWLEDGE_ROOT")"
-PROJECTS_REL="$(relpath "$PROJECTS_ROOT")"
-KNOWLEDGE_IMPORT="$(importpath "$KNOWLEDGE_REL")"
-PROJECTS_IMPORT="$(importpath "$PROJECTS_REL")"
 AGENT_NAME="<the name staged in Step 1b — literal, e.g. Oppi>"
 # {{SHELL}} fills the Toolchain "Shell:" line per OS. On Windows, Claude Code's Bash tool runs under
 # Git Bash (POSIX), not PowerShell, so the agent's commands assume bash everywhere.
@@ -122,19 +93,13 @@ case "$AGENT_PLATFORM" in
 esac
 render_manual() {
   sed \
-    -e "s|{{KNOWLEDGE_REL}}|${KNOWLEDGE_REL}|g" \
-    -e "s|{{PROJECTS_REL}}|${PROJECTS_REL}|g" \
     -e "s|{{PLATFORM}}|${PLATFORM_LABEL}|g" \
     -e "s|{{SHELL}}|${SHELL_NOTE}|g" \
     -e "s|{{AGENT_NAME}}|${AGENT_NAME}|g" \
     "<plugin root>/templates/AGENTS.md"
 }
 render_bridge() {
-  sed \
-    -e "s|{{KNOWLEDGE_IMPORT}}|${KNOWLEDGE_IMPORT}|g" \
-    -e "s|{{PROJECTS_IMPORT}}|${PROJECTS_IMPORT}|g" \
-    -e "s|{{AGENT_NAME}}|${AGENT_NAME}|g" \
-    "<plugin root>/templates/CLAUDE.md"
+  sed "s|{{AGENT_NAME}}|${AGENT_NAME}|g" "<plugin root>/templates/CLAUDE.md"
 }
 if [ "$COLLISION" = "yes" ]; then
   printf '\n\n' >> "$HOME_DIR/AGENTS.md"
@@ -162,9 +127,6 @@ else
   render_bridge > "$HOME_DIR/.claude/CLAUDE.md"
 fi
 ```
-
-- `$HOME_DIR/AGENTS.md` ← `templates/AGENTS.md`, placeholder-substituted so every path in the manual points at the active `KNOWLEDGE_ROOT` / `PROJECTS_ROOT`
-- `$HOME_DIR/.claude/CLAUDE.md` ← `templates/CLAUDE.md`, placeholder-substituted so its `@-imports` resolve from inside `.claude/`
 
 **Gate: no placeholder may survive into the home.** `AGENTS.md` and `.claude/CLAUDE.md` are
 substituted by the `sed` above, but `SOUL.md`, `IDENTITY.md` and `USER.md` are staged by you
@@ -239,7 +201,7 @@ These files hold my evolving long-form knowledge. {{AGENT_NAME}} reads them on d
 If Step 4b returned `skip`, omit the `## Where Things Live` section entirely — it's a personal agent and many operators have no primary codebase, so an empty placeholder is just noise. The operator can add it later by setting `env.AGENT_CODE_PATH` and re-running compile.
 
 `{{AVATAR_LINE}}` rendering:
-- If Step 5b staged a user avatar at `<KNOWLEDGE_ROOT>/user/assets/avatar.<ext>` → render `![Avatar](knowledge/user/assets/avatar.<ext>)` (path relative to `<HOME_DIR>`, where USER.md lives).
+- If Step 5b staged a user avatar at `knowledge/user/assets/avatar.<ext>` → render `![Avatar](knowledge/user/assets/avatar.<ext>)`.
 - If Step 5b was skipped → omit the line entirely (no empty placeholder).
 
 **Write the five `knowledge/user/<facet>.md` files — preservation-aware.** For each of `profile.md`, `skills.md`, `preferences.md`, `career.md`, `interests.md`:
@@ -373,7 +335,7 @@ Cross-project task dashboard: [projects/TASKS.md](../projects/TASKS.md).
 
 Substitute `<NAME>` with the operator's name from Step 4 and `<YYYY-MM-DD>` with today's date. The Reports link points at a path that doesn't exist until `report_write` runs once; the file materialises on first use.
 
-**Write Step 5d's staged files.** Each project's `README.md` and `tasks/`, `concepts/company-profile.md` and `concepts/roadmap-draft.md`, skipping any path that already exists. Add each concept's bullet under `## Concepts` in `knowledge/index.md` when it isn't there yet, including in an index this step left alone: one appended line is not a rewrite. The `## Projects` table needs no edit; the first compile regenerates it from `projects/`.
+**Write Step 5c's staged files.** Each project's `README.md` and `tasks/`, `concepts/company-profile.md` and `concepts/roadmap-draft.md`, skipping any path that already exists. Add each concept's bullet under `## Concepts` in `knowledge/index.md` when it isn't there yet, including in an index this step left alone: one appended line is not a rewrite. The `## Projects` table needs no edit; the first compile regenerates it from `projects/`.
 
 **Write `knowledge/memory/index.md` — strict preservation.** This is the highest-stakes file in the tree — months of `/agentlayer:knowledge-compile` output (Active Threads, Recent Decisions, Learnings) live here.
 
@@ -452,7 +414,7 @@ After scaffolding, call `mcp__plugin_agentlayer_agent__dashboard` once so the fi
 TODAY="$(date +%Y-%m-%d)"
 for src in "<plugin root>"/templates/knowledge/concepts/*.md; do
   [ -f "$src" ] || continue
-  dest="$KNOWLEDGE_ROOT/concepts/$(basename "$src")"
+  dest="$HOME_DIR/knowledge/concepts/$(basename "$src")"
   if [ -f "$dest" ]; then
     continue   # operator already has it — never overwrite
   fi

@@ -79,12 +79,12 @@ Otherwise, parse URLs (split on whitespace + newlines, filter to anything that l
 **Authwalled domains — never fetch.** `linkedin.com`, `x.com`/`twitter.com`, `facebook.com`, `instagram.com` serve a login wall or bot-block to anonymous requests, so a fetch is a guaranteed error — don't attempt it. If any pasted URL matches, ask for an export instead (plain chat, one message covering all matches):
 
 > **LinkedIn/X block automated reads** — but your own export is richer data anyway.
-> - LinkedIn: open your profile → **More → Save to PDF**. You'll drop it into your documents folder in a moment (Step 5d), where <AGENT_NAME> reads it.
+> - LinkedIn: open your profile → **More → Save to PDF**. You'll drop it into your documents folder in a moment (Step 5c), where <AGENT_NAME> reads it.
 > - Other authwalled sites: paste the relevant text directly.
 >
 > Reply with the text, or `skip` to drop those URLs.
 
-Take any pasted text and synthesise it through the same facet routing below, citing the original profile URL as the source. The LinkedIn PDF is read at Step 5d, which asks for it whether or not a LinkedIn URL was pasted here. On `skip`, note it in the log and continue.
+Take any pasted text and synthesise it through the same facet routing below, citing the original profile URL as the source. The LinkedIn PDF is read at Step 5c, which asks for it whether or not a LinkedIn URL was pasted here. On `skip`, note it in the log and continue.
 
 For every remaining URL, `WebFetch` and synthesise into staged content:
 
@@ -120,40 +120,7 @@ Stage `Avatar: knowledge/user/assets/avatar.<ext>` into the eventual `knowledge/
 
 ---
 
-## Step 5c — Where the brain's folders live
-
-A first setup keeps `knowledge/`, `projects/` and `reports/` inside the home, and asks nothing: leave all three unset and go to Step 5d. Only when the operator brings up another place for them, and only under Claude Code, follow the rest of this step. Under another host, say they can be moved once the agent is running, and carry on with them inside.
-
-`AskUserQuestion`:
-
-> **Where should `knowledge/`, `projects/`, and `reports/` live?** Default keeps them inside your agent home. Override if you want to:
-> - sync via a cloud-synced folder (`<CLOUD_EXAMPLE>` — a path outside the home)
-> - keep them in a separate git repo
-> - share `projects/` across multiple agent homes
->
-> - Default: inside `<HOME>` (recommended)
-> - Specify custom paths
-
-Fill `<CLOUD_EXAMPLE>` from `$AGENT_PLATFORM`: iCloud Drive on `macos`, OneDrive (`~/OneDrive`) on `windows`, OneDrive (via `/mnt/c/Users/<you>/OneDrive`) on `wsl`, Dropbox or Nextcloud on `linux`. Don't suggest iCloud on a Windows/WSL/Linux home.
-
-If the user picks "Specify", ask for three paths (plain chat or follow-up `AskUserQuestion` rounds): `AGENT_KNOWLEDGE`, `AGENT_PROJECTS`, and `AGENT_REPORTS`. Tilde-expand. Validate the paths look reasonable. Stage them for the `env` block of `.claude/settings.local.json` in Step 7.
-
-`AGENT_REPORTS` is where the reporting skills (briefings, radar, roadmap, plans, reviews, helpdesk pulses) write their outputs. Default `$HOME_DIR/reports`. Linked from `knowledge/index.md` via `reports/index.md` as a 3rd-degree context network.
-
-**If any of the three paths is OUTSIDE the agent home directory**, Step 7's `.claude/settings.local.json` write carries its grants. They name folders on this machine, so they never go in the shared `settings.json`. For each outside path, add `Read` and `Edit` rules to `permissions.allow` so the file tools reach it without prompting, and the folder itself to `sandbox.filesystem.allowWrite` so sandboxed Bash can write there:
-
-```json
-"permissions": { "allow": ["Read(<RULE_PATH>/**)", "Edit(<RULE_PATH>/**)"] },
-"sandbox": { "filesystem": { "allowWrite": ["<PATH>"] } }
-```
-
-The two settings read a path differently (verified against the docs and a live probe on Claude Code 2.1.284): a permission rule reads a single leading slash as project-relative, so `<RULE_PATH>` is the absolute path with a second slash in front (`/Users/ada/notes` → `//Users/ada/notes`; a native Windows `C:\Users\ada\notes` → `//c/Users/ada/notes`), while `allowWrite` takes the plain absolute `<PATH>`. `Write(…)` path rules are never consulted, so none is written.
-
-If all three paths are inside `<HOME>`, no extra grants needed (the home dir's `.` is already on the writable list).
-
----
-
-## Step 5d — Your world: projects, goals, company, documents
+## Step 5c — Your world: projects, goals, company, documents
 
 The wizard on the AgentLayer site asks these; init asks them too, so a home started without a seed bundle doesn't wake up knowing only a name and a timezone. Every part is optional. When Step 1c staged a seed bundle, skip parts 1–3 (the bundle carries its company profile, roadmap and projects) and ask part 4 only.
 
@@ -166,15 +133,15 @@ Ask in plain chat (not `AskUserQuestion`, the answers are freeform), one message
 
 Parse the reply leniently and stage, without writing yet (Step 7 writes them after the scaffold, never over an existing file at the same path):
 
-- **Projects** → one `<PROJECTS>/<slug>/README.md` and `tasks/` each, using the README template in `<plugin root>/skills/project/references/playbooks/create.md` step 3 (read it; don't restate it here). Naming them here is the operator's go, so skip that skill's confirmation. Derive each slug and prefix the way it says, and fill Current Focus from anything the operator said about the project.
-- **Goals** → `<KNOWLEDGE>/concepts/roadmap-draft.md`, a `| When | Milestone |` table, noting that `/agentlayer:roadmap` renders it into `roadmap.html`.
-- **Company** → `<KNOWLEDGE>/concepts/company-profile.md`: company, website, what it does, the operator's role. `WebFetch` the website (public pages only, the Step 5 rules) and add what it says about the company, citing the URL.
+- **Projects** → one `<HOME>/projects/<slug>/README.md` and `tasks/` each, using the README template in `<plugin root>/skills/project/references/playbooks/create.md` step 3 (read it; don't restate it here). Naming them here is the operator's go, so skip that skill's confirmation. Derive each slug and prefix the way it says, and fill Current Focus from anything the operator said about the project.
+- **Goals** → `<HOME>/knowledge/concepts/roadmap-draft.md`, a `| When | Milestone |` table, noting that `/agentlayer:roadmap` renders it into `roadmap.html`.
+- **Company** → `<HOME>/knowledge/concepts/company-profile.md`: company, website, what it does, the operator's role. `WebFetch` the website (public pages only, the Step 5 rules) and add what it says about the company, citing the URL.
 
 Both concept files get the permanent-article frontmatter (`title`, `sources`, `created`, `updated`) and a line each under `## Concepts` in `knowledge/index.md`.
 
-Then the documents. `mkdir -p "<KNOWLEDGE>/raw/inbox"` and ask (plain chat):
+Then the documents. `mkdir -p "<HOME>/knowledge/raw/inbox"` and ask (plain chat):
 
-> 4. **Anything a new hire would read?** Drop files into `<KNOWLEDGE>/raw/inbox/` (in Finder: **Go → Go to Folder**, paste the path):
+> 4. **Anything a new hire would read?** Drop files into `<HOME>/knowledge/raw/inbox/` (in Finder: **Go → Go to Folder**, paste the path):
 >    - **Your LinkedIn profile:** on linkedin.com open your profile → **More → Save to PDF**. LinkedIn blocks automated reads, so this PDF is how <AGENT_NAME> gets your career history.
 >    - Your résumé or bio, a company profile or pitch deck, one-pagers, an org chart, a glossary.
 >    - PDF, Markdown or plain text; export Word, Pages and Google Docs files as PDF first.

@@ -68,15 +68,13 @@ interface Root {
 const inPlace = (folders: readonly string[], among: readonly string[]): string[] =>
   folders.filter((folder) => among.every((outer) => !isInside(folder, outer) || isInside(landing(folder), landing(outer))));
 
-const namedInEnv = (): string[] =>
-  ['AGENT_KNOWLEDGE', 'AGENT_PROJECTS', 'AGENT_REPORTS', 'AGENT_HOME']
-    .flatMap((key) => resolveEnv(key) ?? [])
-    .map((folder) => resolve(expandTilde(folder)));
-
-const grantedInSettings = (): string[] => {
+/** The home this process was given: one folder, or none. */
+const givenHome = (): string[] => {
   const home = resolveEnv('AGENT_HOME');
-  return home ? grantedFoldersOf(home, effectiveSettings(home)) : [];
+  return home ? [resolve(expandTilde(home))] : [];
 };
+
+const grantedInSettings = (): string[] => givenHome().flatMap((home) => grantedFoldersOf(home, effectiveSettings(home)));
 
 // Settings that don't parse grant nothing, and never stop a home from saving to itself.
 const grantedIfReadable = (): string[] => {
@@ -87,25 +85,21 @@ const grantedIfReadable = (): string[] => {
   }
 };
 
-/** The home as this process knows it, and the folders of its brain kept elsewhere. */
-const brainFolders = (): string[] => {
-  const named = namedInEnv();
-  return inPlace(named, [...named, ...grantedIfReadable()]);
-};
+/** The home, unless a link took its place in a folder the agent may write. */
+const ownHome = (): string[] => inPlace(givenHome(), grantedIfReadable());
 
 /** The folders beside the home that the operator's settings let the agent write, their user-level ones included. */
 const grantedFolders = (): string[] => {
   const granted = grantedInSettings();
-  return inPlace(granted, [...granted, ...namedInEnv()]);
+  return inPlace(granted, [...granted, ...givenHome()]);
 };
 
-// By either spelling, then whichever home holds the path, then a granted folder.
+// The home by either spelling, then whichever other home holds the path, then a granted folder.
 const rootOf = (path: string): Root | undefined => {
-  const named = brainFolders();
-  const spelled = named.find((folder) => isInside(path, folder));
-  const real = spelled === undefined ? named.map((folder) => landing(folder)).find((folder) => isInside(path, folder)) : undefined;
-  const root = spelled ?? real ?? homeAbove(path) ?? grantedFolders().find((folder) => isInside(path, folder));
-  return root === undefined ? undefined : { spelled: root, real: real ?? landing(root) };
+  const holds = (folder: string): boolean => isInside(path, folder);
+  const own = ownHome();
+  const root = [...own, ...own.map(landing)].find(holds) ?? homeAbove(path) ?? grantedFolders().find(holds);
+  return root === undefined ? undefined : { spelled: root, real: landing(root) };
 };
 
 const SETTINGS: readonly string[] = [join('.claude', 'settings.json'), join('.claude', 'settings.local.json')];
@@ -144,7 +138,7 @@ const assertLands = (path: string, at: string): void => {
     return;
   }
   const refusal = `${path} is a link, or sits in one, that leads to ${at}, so nothing was changed. If you didn't make that link, remove it.`;
-  const folders = [root.real, ...[...brainFolders(), ...grantedFolders()].map(landing)].filter((folder) => isInside(at, folder));
+  const folders = [root.real, ...[...ownHome(), ...grantedFolders()].map(landing)].filter((folder) => isInside(at, folder));
   if (folders.length === 0) {
     throw new LinkRefused(
       `${refusal} If you did, move the real folder into the home, or list it under sandbox.filesystem.allowWrite in the home's .claude/settings.json.`
