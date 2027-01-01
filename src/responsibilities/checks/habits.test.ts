@@ -45,6 +45,7 @@ describe('a question a session left', () => {
 
   test('is one in any language, and one its choices are listed under', () => {
     expect(questionLeft(session(1, 'تم. هل أدفع الفرع؟', 4))?.question).toBe('هل أدفع الفرع؟');
+    expect(questionLeft(session(1, 'プッシュしました。削除しますか？', 4))?.question).toBe('削除しますか？');
     expect(questionLeft(session(1, 'Two ways.\n\nWhich do you want?\n\n1. Rebase it\n   on main\n2. Merge it', 4))).toMatchObject({ question: 'Which do you want?', hasChoices: true });
   });
 

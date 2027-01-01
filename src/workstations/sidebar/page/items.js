@@ -219,7 +219,8 @@ const everyoneModel = (agents) => {
   const groups = Object.fromEntries(MESSAGE_AREAS.map((area) => [area, gather((model) => model.groups[area])]));
   const cards = gather((model) => model.cards).sort((left, right) => Date.parse(right.at) - Date.parse(left.at));
   return {
-    source: agents, isEveryone: true, groups, data: { entry: agents[0].entry }, byKey: byKeyOf(groups),
+    // Not the heartbeats: a tick alone changes nothing this page shows, and drawing again would lose a selection.
+    source: agents.map(({ entry }) => entry), isEveryone: true, groups, byKey: byKeyOf(groups),
     lists: { ...stacksOf(groups.needs, cards), later: groups.later }, queues: (items) => all.flatMap(({ queues }) => queues(items))
   };
 };

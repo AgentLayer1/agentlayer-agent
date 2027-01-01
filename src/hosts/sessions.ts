@@ -7,6 +7,7 @@ import { EXTRACTORS } from '@/hosts/transcripts';
 import type { TranscriptTurn } from '@/knowledge/types';
 import { isRecord } from '@/shared/json-block';
 import { log as baseLog } from '@/shared/log';
+import { isInside } from '@/shared/paths';
 import { Database } from 'bun:sqlite';
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -251,9 +252,6 @@ const readClaude = (path: string): Read => {
  */
 const encodeCwd = (path: string): string => path.replace(/[^A-Za-z0-9-]/g, '-');
 
-/** Whether a Claude Code transcript is of a session started in `folder` itself, never one in a folder under or beside it. */
-export const isLaunchedIn = (file: string, folder: string): boolean => basename(dirname(file)) === encodeCwd(folder);
-
 const claudeFolderInScope = (folder: string, scopes: readonly string[] | null): boolean =>
   scopes === null || scopes.map(encodeCwd).some((encoded) => folder === encoded || folder.startsWith(`${encoded}-`));
 
@@ -269,6 +267,25 @@ const claudeSessions = (store: string, { since, scopes }: ReadOptions): Read[] =
     .filter((path) => claudeFolderInScope(basename(dirname(path)), scopes))
     .filter((path) => mtimeOf(path) >= since)
     .map(readClaude);
+
+/**
+ * The Claude Code sessions that are `home`'s own, all since a time or one by its id: started in the home itself and still
+ * inside it. A folder beside it can be another agent's, and a session started anywhere else opens again only from there.
+ */
+export const claudeSessionsOf = (
+  home: string,
+  { since = 0, id }: { since?: number; id?: string },
+  store: string = defaultStores().claude
+): HostSession[] => {
+  const folder = join(store, encodeCwd(home));
+  return entries(folder)
+    .filter((name) => (id === undefined ? name.endsWith('.jsonl') && !name.startsWith('agent-') : name === `${id}.jsonl`))
+    .map((name) => join(folder, name))
+    .filter((path) => mtimeOf(path) >= since)
+    .map(readClaude)
+    .filter(isSession)
+    .filter(({ cwd, lastActive }) => cwd !== null && isInside(cwd, home) && lastActive >= since);
+};
 
 // ── Codex ────────────────────────────────────────────────────────────
 

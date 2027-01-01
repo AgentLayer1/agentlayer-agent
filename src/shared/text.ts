@@ -46,6 +46,15 @@ export const stripMarkdown = (text: string): string =>
     .replace(/(?<![\p{L}\p{N}_])_([^_]+)_(?![\p{L}\p{N}_])/gu, '$1')
     .replace(/`([^`]+)`/g, '$1');
 
+/** Non-empty lines under a `## Heading` (prefix match, or a pattern over the whole line), until the next `##`, comments left out. */
+export const linesUnder = (text: string, heading: string | RegExp): string[] => {
+  const lines = text.split('\n');
+  const start = lines.findIndex((line) => (typeof heading === 'string' ? line.trim().startsWith(`## ${heading}`) : heading.test(line.trim())));
+  const rest = start === -1 ? [] : lines.slice(start + 1);
+  const end = rest.findIndex((line) => /^## /.test(line));
+  return (end === -1 ? rest : rest.slice(0, end)).map((line) => line.trim()).filter((line) => line && !line.startsWith('<!--'));
+};
+
 /** First plain paragraph of a markdown file (frontmatter + headings skipped). */
 export const firstParagraph = (file: string): string => {
   try {

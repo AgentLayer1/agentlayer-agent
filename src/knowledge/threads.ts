@@ -1,7 +1,6 @@
 import { FILES } from '@/config';
-import { stripMarkdown } from '@/shared/text';
+import { linesUnder, readTextIfExists, stripMarkdown } from '@/shared/text';
 import { TASK_REF } from '@/tasks/prefix';
-import { existsSync, readFileSync } from 'node:fs';
 
 /** One piece of work in progress, as the brain's `## Active Threads` says it: each refresh rewrites these. */
 export interface ActiveThread {
@@ -27,10 +26,9 @@ const sentence = (text: string): string => {
 };
 
 /** The threads in a memory index's text, in its order. A line of another shape is left out. */
-export const parseThreads = (index: string): ActiveThread[] => {
-  const [, section = ''] = /^## Active Threads[^\n]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(index) ?? [];
-  return section.split('\n').flatMap((line) => {
-    const [, title = '', links = '', text = ''] = BULLET.exec(line.trim()) ?? [];
+export const parseThreads = (index: string): ActiveThread[] =>
+  linesUnder(index, 'Active Threads').flatMap((line) => {
+    const [, title = '', links = '', text = ''] = BULLET.exec(line) ?? [];
     if (!title) {
       return [];
     }
@@ -44,6 +42,5 @@ export const parseThreads = (index: string): ActiveThread[] => {
       }
     ];
   });
-};
 
-export const activeThreads = (): ActiveThread[] => (existsSync(FILES.MEMORY) ? parseThreads(readFileSync(FILES.MEMORY, 'utf-8')) : []);
+export const activeThreads = (): ActiveThread[] => parseThreads(readTextIfExists(FILES.MEMORY));

@@ -2,7 +2,7 @@ import { isRecord } from '@/shared/json-block';
 
 /**
  * What choosing an option does. Code carries out each one, so a label can never do more than its row here: `note` keeps
- * the answer, `close` also closes the card's task, `again` asks once more on a day, `session` opens the card's session,
+ * the answer, `close` also closes the card's task, `again` asks once more some days on, `session` opens the card's session,
  * `reply` hands it to the session that asked. Only code makes a card with a `reply`.
  */
 export const DOES = { note: 'note', close: 'close', again: 'again', session: 'session', reply: 'reply' } as const;
@@ -104,10 +104,14 @@ export const doesText = ({ does, inDays = 1 }: AnswerOption, hasTask: boolean): 
 };
 
 /** What is wrong with a card's question, or '' when it can be asked. */
-export const questionProblem = (
-  { title, options, pick, hasPrompt, hasOpenTask }: { title: string; options: readonly AnswerOption[]; pick: number; hasPrompt: boolean; hasOpenTask: boolean }
-): string => {
-  if (!title.trim().endsWith('?')) {
+export const questionProblem = ({ title, options, pick, hasPrompt, hasOpenTask }: {
+  title: string;
+  options: readonly AnswerOption[];
+  pick: number;
+  hasPrompt: boolean;
+  hasOpenTask: boolean;
+}): string => {
+  if (!/[?؟？]$/.test(title.trim())) {
     return 'a card with options asks one question, so its title ends with a question mark';
   }
   if (pick < 1 || pick > options.length) {

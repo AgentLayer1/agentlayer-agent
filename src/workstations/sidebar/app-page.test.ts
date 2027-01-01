@@ -228,6 +228,16 @@ describe('every agent’s inbox in one page', () => {
     expect(opened).toEqual(['https://example.com/a']);
   });
 
+  test('draws nothing again when only a heartbeat ticked', () => {
+    const page = inApp({ status: 'applied', line: '' });
+    const all = agents();
+    const ticked = (at: string) => all.map((agent) => ({ ...agent, heartbeat: { tickedAt: at } }));
+    page.showAll(ticked('2026-12-10T12:00:00Z'));
+    const row = page.document.querySelector('#inbox .mail-row');
+    page.showAll(ticked('2026-12-10T12:01:00Z'));
+    expect(page.document.querySelector('#inbox .mail-row') === row).toBe(true);
+  });
+
   test('names each agent in a search’s results', () => {
     const page = inApp({ status: 'applied', line: '' });
     page.showAll(agents());

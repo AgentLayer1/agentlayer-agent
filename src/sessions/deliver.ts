@@ -1,11 +1,11 @@
 import { FOLDERS } from '@/config';
-import { isLaunchedIn, locateSession } from '@/hosts/sessions';
-import { EXTRACTORS } from '@/hosts/transcripts';
+import { claudeSessionsOf } from '@/hosts/sessions';
 import { LIVE_STATE, readLive } from '@/live/live';
 import type { Asker } from '@/proposals/question';
 import { launcherFor, resumePrompt, type StartContext } from '@/sessions/launch';
-import { mkdirSync, rmSync, writeFileSync } from '@/shared/home-files';
+import { rmSync } from '@/shared/home-files';
 import { isRecord } from '@/shared/json-block';
+import { writeJsonAtomic } from '@/shared/utils';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -21,10 +21,10 @@ const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 /** The question a session ends on now: null when it ends on none, undefined when this home has no such session. */
 export type AskedLast = (id: string) => QuestionLeft | null | undefined;
 
-/** Read from the Claude Code session's own transcript. */
+/** Read from the session's transcript just as the check that made its card reads it, so the two always agree. */
 export const askedLast: AskedLast = (id) => {
-  const found = locateSession(id);
-  return found?.host === 'claude' && isLaunchedIn(found.file, FOLDERS.HOME) ? questionLeft({ turns: EXTRACTORS.claude(found.file) }) : undefined;
+  const [session] = claudeSessionsOf(FOLDERS.HOME, { id });
+  return session && questionLeft(session);
 };
 
 /** What answering needs beside what a Start does. */
@@ -90,8 +90,7 @@ export const deliver = (
   const press = randomUUID();
   const file = resolve(FOLDERS.ANSWERS, `${id}.json`);
   const receipt = resolve(FOLDERS.ANSWERS, `${id}.said.json`);
-  mkdirSync(FOLDERS.ANSWERS, { recursive: true });
-  writeFileSync(file, JSON.stringify({ press, text }), { mode: 0o600 });
+  writeJsonAtomic(file, { press, text }, 0o600);
   const early = receiptWithin(receipt, press, pickUpMs);
   const isBack = early === undefined && isTakenBack(file);
   const taken = isBack ? undefined : (early ?? receiptWithin(receipt, press, saidMs));

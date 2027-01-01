@@ -2,6 +2,7 @@ import { decideMessage } from '@/messages/decide';
 import { taskIdOf } from '@/messages/subject';
 import { deliver, type AnswerContext } from '@/sessions/deliver';
 import { ACTION_STATUS, type ActionResult } from '@/shared/activity';
+import { messageOf } from '@/shared/utils';
 import { appendThread, closeTask } from '@/tasks/mutate';
 import { withDashboardBatch } from '@/tasks/dashboard';
 import { findTaskById } from '@/tasks/scan';
@@ -33,12 +34,10 @@ const keepOnTask = ({ source, title }: Proposal, answer: string, closes: boolean
 };
 
 // Start on an answer: both are saved in one write, so a session that can't open leaves the card as it was.
-const startingOn = (item: Proposal, before: Proposal): typeof proposalMessages => ({
+const startingOn = (answer: Proposal['answer'], before: Proposal): typeof proposalMessages => ({
   ...proposalMessages,
-  decide: (ledger, id, choice, now) => {
-    const waiting = ledger.proposals.some((proposal) => proposal.id === id && proposal.state === 'waiting');
-    return decide(waiting ? withCard(ledger, item) : ledger, id, choice, now);
-  },
+  decide: (ledger, id, choice, now) =>
+    decide({ ...ledger, proposals: ledger.proposals.map((card) => (card.id === id ? { ...card, answer } : card)) }, id, choice, now),
   reopen: (ledger) => withCard(ledger, before)
 });
 
@@ -82,7 +81,7 @@ export const answerCard = (id: string, reply: Reply, context: AnswerContext): Ac
   }
   const { item, before, option } = result;
   if (option?.does === DOES.session) {
-    return decideMessage(startingOn(item, before), id, 'start', context) ?? failed(`Nothing waits with the id ${id}.`);
+    return decideMessage(startingOn(item.answer, before), id, 'start', context) ?? failed(`Nothing waits with the id ${id}.`);
   }
   const putBack = (): void => updateProposals((ledger) => ({ next: withCard(ledger, before), result: undefined }));
   const words = item.answer?.words ?? '';
@@ -100,6 +99,6 @@ export const answerCard = (id: string, reply: Reply, context: AnswerContext): Ac
     return { status: ACTION_STATUS.applied, line: `Answered: ${words}.${kept}${again}` };
   } catch (error) {
     putBack();
-    return failed(`Your answer didn't go through: ${error instanceof Error ? error.message : String(error)}. The card is back.`);
+    return failed(`Your answer didn't go through: ${messageOf(error)}. The card is back.`);
   }
 };

@@ -1,7 +1,7 @@
 import { FOLDERS } from '@/config';
 import { isShown } from '@/messages/choices';
 import { subjectsIn } from '@/messages/subject';
-import { readProposalLedger, type Proposal } from '@/proposals/ledger';
+import { readProposalLedger, type Proposal, type ProposalLedger } from '@/proposals/ledger';
 import { answeredLately } from '@/proposals/rules';
 import { isoMs, todayDate } from '@/shared/date';
 import { readTasks } from '@/work/build';
@@ -30,8 +30,8 @@ export const summaryLine = (writtenAt: string, now: Date): string => {
     : `The tasks summary was written ${writtenAt}: leave it.`;
 };
 
-const showingCards = (now: Date): Proposal[] =>
-  readProposalLedger().proposals.filter(({ state, laterUntil }) => state === 'waiting' && isShown(laterUntil, now.getTime()));
+const showingCards = ({ proposals }: ProposalLedger, now: Date): Proposal[] =>
+  proposals.filter(({ state, laterUntil }) => state === 'waiting' && isShown(laterUntil, now.getTime()));
 
 /** The tasks with more than one of `cards`, each with its own, oldest first; one that closes its task counts too. */
 const sharedTasks = (tasks: readonly WorkTask[], cards: readonly Proposal[]): { task: WorkTask; cards: Proposal[] }[] => {
@@ -53,7 +53,8 @@ export const tasksFingerprint = (
   writtenAt: string = summaryWrittenAt(),
   tasks: readonly WorkTask[] = readTasks().tasks
 ): string => {
-  const cards = showingCards(now);
+  const ledger = readProposalLedger();
+  const cards = showingCards(ledger, now);
   const inputs = {
     day: todayDate(now),
     tasks: tasks.map((task) => `${task.id}:${task.status}:${task.priority}:${task.due}:${task.updated}`),
@@ -65,7 +66,7 @@ export const tasksFingerprint = (
       .map(([id, , , branch, topic]) => [id, branch, topic].join(' · '))
       .sort(),
     cards: cards.filter((card) => card.responsibility === 'tasks').map(({ id }) => id),
-    answers: answeredLately(readProposalLedger(), now).map(({ id, answer }) => `${id}:${answer.at}`),
+    answers: answeredLately(ledger, now).map(({ id, answer }) => `${id}:${answer.at}`),
     shared: sharedTasks(tasks, cards).map((shared) => shared.cards.map(({ id }) => id)),
     summaryStale: !writtenAt || now.getTime() - isoMs(writtenAt) >= SUMMARY_STALE_MS
   };
@@ -89,7 +90,7 @@ const endedSection = (): string[] => {
 };
 
 const sharedSection = (now: Date, tasks: readonly WorkTask[]): string[] => {
-  const shared = sharedTasks(tasks, showingCards(now));
+  const shared = sharedTasks(tasks, showingCards(readProposalLedger(), now));
   return shared.length
     ? [
         '',

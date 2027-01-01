@@ -9,6 +9,7 @@ import { askedLast, type AskedLast } from '@/sessions/deliver';
 import type { SessionLauncher, StartContext } from '@/sessions/launch';
 import { ACTION_STATUS, reportAction, type ActionResult } from '@/shared/activity';
 import { CLI_COMMAND } from '@/shared/naming';
+import { flagOf } from '@/shared/utils';
 import { MESSAGE_CHOICES, type MessageChoice } from './choices';
 import { decideMessage, joinedBy, type Joined } from './decide';
 
@@ -60,7 +61,7 @@ export const answerById = (id: string, reply: Reply, adapters: readonly SessionL
   answerCard(id, reply, { home: FOLDERS.HOME, adapters, env: process.env, now: new Date(), asked });
 
 const replyIn = (args: readonly string[], number: string | undefined): Reply | null => {
-  const text = args.find((arg) => arg.startsWith('--text='))?.slice('--text='.length);
+  const text = flagOf(args, 'text');
   return text !== undefined ? { text } : number && /^[1-9]$/.test(number) ? { pick: Number(number) } : null;
 };
 

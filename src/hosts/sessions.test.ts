@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { inScope, locateSession, readSessions, scanSessions, type SessionStores } from '@/hosts/sessions';
+import { claudeSessionsOf, inScope, locateSession, readSessions, scanSessions, type SessionStores } from '@/hosts/sessions';
+import { questionLeft } from '@/sessions/question-left';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +19,25 @@ const write = (path: string, body: string): void => {
 
 let root = '';
 let stores: SessionStores;
+
+test("a home's own sessions are those started in it, and a closed one still ends on its question", () => {
+  const store = join(root, 'own');
+  const asks = (cwd: string) => [
+    { type: 'user', cwd, timestamp: '2026-06-10T09:00:00Z', message: { role: 'user', content: 'tidy up' } },
+    { type: 'assistant', cwd, timestamp: '2026-06-10T09:01:00Z', message: { role: 'assistant', content: [{ type: 'text', text: 'Done. Push it?' }] } },
+    { type: 'user', cwd, timestamp: '2026-06-10T09:02:00Z', message: { role: 'user', content: '<command-name>/exit</command-name>' } },
+    { type: 'user', cwd, timestamp: '2026-06-10T09:02:00Z', message: { role: 'user', content: '<local-command-stdout>Bye!</local-command-stdout>' } }
+  ];
+  write(join(store, '-work-acme', 'aaaa1111.jsonl'), jsonl(asks(PROJECT)));
+  write(join(store, '-work-acme', 'cccc3333.jsonl'), jsonl(asks('/work.acme')));
+  write(join(store, '-work-acme-labs', 'bbbb2222.jsonl'), jsonl(asks('/work/acme-labs')));
+  write(join(store, '-work-acme-src', 'dddd4444.jsonl'), jsonl(asks('/work/acme/src')));
+  const own = claudeSessionsOf(PROJECT, { since: SINCE }, store);
+  expect(own.map(({ id }) => id)).toEqual(['aaaa1111']);
+  const [byId] = claudeSessionsOf(PROJECT, { id: 'aaaa1111' }, store);
+  expect([own[0] && questionLeft(own[0]), byId && questionLeft(byId)]).toEqual(Array(2).fill({ question: 'Push it?', context: 'Done.', turn: 1, hasChoices: false }));
+  expect(claudeSessionsOf(PROJECT, { id: 'bbbb2222' }, store)).toEqual([]);
+});
 
 beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'host-sessions-'));

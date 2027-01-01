@@ -11,6 +11,7 @@ import { writeReport } from '@/reports/reports';
 import { sendAlert, type AlertAdapter } from '@/responsibilities/alerts';
 import { postRoutineCard } from '@/responsibilities/cards';
 import { runCheck } from '@/responsibilities/checks/run';
+import { delegationRules } from '@/responsibilities/delegation';
 import { KINDS, kindOf } from '@/responsibilities/kinds';
 import { dayOf, jobOf, readBook, revised, updateBook, withJob, type JobBook } from '@/responsibilities/ledger';
 import { cachedRoots, loadAll } from '@/responsibilities/load';
@@ -200,6 +201,9 @@ interface BuildContext {
   readonly pluginTools: ReadonlySet<string>;
   /** The tasks job's own section of its brief. */
   readonly tasksSection: string;
+  /** What the operator answered lately, and what the agent may do without them, for the jobs that post cards. */
+  readonly answers: readonly string[];
+  readonly rules: string;
   /** The scout's run, its lens picked and its brief built; null when no scout could start. */
   readonly scout: ScoutShape | null;
 }
@@ -228,7 +232,7 @@ const builtInAgent = (plugin: string, def: AgentDef): Run['agent'] => ({ type: `
 
 const agreementRun = (agreement: Agreement, state: ResponsibilityState, build: BuildContext, raised: RunEvents): RunShape => {
   const agent = runnerAgentOf(agreement, build.plugin, build.pluginTools);
-  const brief = briefOf(agreement, state, build.now, build.sessions, raised, answerLines(readProposalLedger(), build.now));
+  const brief = briefOf(agreement, state, build.now, build.sessions, raised, build.answers, build.rules);
   return {
     agent: {
       type: `${build.plugin}:${agent.agentName}`,
@@ -618,6 +622,8 @@ export const tick = async (seen: Seen | undefined, deps: TickDeps, now: Date = n
     plugin,
     pluginTools: await pluginToolNames(mayStart),
     tasksSection: mayStart ? tasksSection(now, writtenAt, tasks) : '',
+    answers: mayStart ? answerLines(readProposalLedger(), now) : [],
+    rules: mayStart ? delegationRules() : '',
     scout: scouts ? scoutRun(now, seen, plugin) : null
   };
   const fingerprint = seen ? tasksFingerprint(now, sessions, writtenAt, tasks) : null;

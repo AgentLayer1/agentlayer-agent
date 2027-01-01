@@ -53,7 +53,7 @@ import {
   type RadarTaskRef
 } from './radar-refs';
 import { sanitizeHtml } from '@/status/sanitize-html';
-import { firstParagraph, listDirs, listMarkdown, MARKDOWN_RE, readText, stripMarkdown } from '@/shared/text';
+import { firstParagraph, linesUnder, listDirs, listMarkdown, MARKDOWN_RE, readText, stripMarkdown } from '@/shared/text';
 import { readLive, type LiveSession } from '@/live/live';
 import { cachedRootsSync } from '@/responsibilities/load';
 import { gatherCards, withoutReplaced } from '@/responsibilities/status';
@@ -691,22 +691,10 @@ const treeBytes = (dir: string): number => {
   }
 };
 
-/** Non-empty lines under a `## Heading` (prefix match, or a pattern over the whole line), until the next `##`. */
+/** A file's `linesUnder` a heading; none when it can't be read. */
 const sectionLines = (file: string, heading: string | RegExp): string[] => {
   try {
-    const lines = readText(file).split('\n');
-    const isHeading = (line: string): boolean =>
-      typeof heading === 'string' ? line.trim().startsWith(`## ${heading}`) : heading.test(line.trim());
-    const start = lines.findIndex(isHeading);
-    if (start === -1) return [];
-    const collected: string[] = [];
-    for (let i = start + 1; i < lines.length; i++) {
-      const line = lines[i] ?? '';
-      if (/^## /.test(line)) break;
-      const trimmed = line.trim();
-      if (trimmed && !trimmed.startsWith('<!--')) collected.push(trimmed);
-    }
-    return collected;
+    return linesUnder(readText(file), heading);
   } catch {
     return [];
   }

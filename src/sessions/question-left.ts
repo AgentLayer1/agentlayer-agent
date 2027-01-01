@@ -1,11 +1,11 @@
 import type { HostSession } from '@/hosts/sessions';
 import { stripMarkdown } from '@/shared/text';
+import { oneLine } from './info';
 
 const QUESTION_MAX = 160;
 const CONTEXT_MAX = 400;
 
 const plain = (text = ''): string => stripMarkdown(text).replace(/\s+/g, ' ').trim();
-const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
 // A list's line, or the indented rest of one.
 const LISTED = /^\s*(?:[-*+]|\d+[.)])\s|^\s{2,}\S/;
@@ -38,12 +38,12 @@ export const questionLeft = ({ turns }: Pick<HostSession, 'turns'>): QuestionLef
   if (!ASKS.test(closing) || IN_ADDRESS.test(closing) || NOT_SAID.test(closing)) {
     return null;
   }
-  const sentences = plain(closing).split(/(?<=[.!?:؟？。])\s+/);
+  const sentences = plain(closing).split(/(?<=[.!?:؟])\s+|(?<=[。！？])(?!$)/);
   const before = sentences.slice(0, -1).join(' ') || plain(paragraphs.at(-2));
   const choices = plain(lines.slice(end).join('\n'));
   return {
-    question: cut(sentences.at(-1) ?? '', QUESTION_MAX),
-    context: cut([before, choices].filter(Boolean).join(' '), CONTEXT_MAX),
+    question: oneLine(sentences.at(-1), QUESTION_MAX),
+    context: oneLine([before, choices].filter(Boolean).join(' '), CONTEXT_MAX),
     turn: said.filter(({ role }) => role === 'assistant').length,
     hasChoices: choices !== ''
   };

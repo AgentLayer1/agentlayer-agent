@@ -4,6 +4,7 @@ import type { StartCommand } from '@/hosts/contract';
 import { DAY_MS } from '@/shared/date';
 import { mkdirSync, rmSync, writeFileSync } from '@/shared/home-files';
 import { shellQuoted } from '@/shared/shell-quote';
+import { messageOf } from '@/shared/utils';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -117,6 +118,6 @@ export const resumePrompt = (
       ? { where: launcher.start({ home, prompt, launcher: command, title, resume: id }) }
       : { manual: `cd ${shellQuoted(home)} && ${command} --resume ${id} -- ${shellQuoted(prompt)}` };
   } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    return { error: messageOf(error) };
   }
 };
