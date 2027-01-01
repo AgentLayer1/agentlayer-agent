@@ -33,7 +33,8 @@ import { listInboxFiles } from '@/knowledge/utils';
 import { readLedger } from '@/notices/ledger';
 import { type ChangelogEntry, getUpgradeStatus, parseChangelog, type UpgradeState } from '@/upgrade/version';
 import { readCadence } from '@/shared/cadence';
-import { nowISO, nowTime, shiftDate, todayDate } from '@/shared/date';
+import { localISO, nowISO, nowTime, shiftDate, todayDate } from '@/shared/date';
+import { expandTilde } from '@/shared/paths';
 import { agentColors, agentDisplayName, agentEmoji } from '@/shared/agent-name';
 import type { AgentColors } from '@/shared/persona';
 import { CLI_PATH } from '@/shared/naming';
@@ -754,6 +755,8 @@ const collectKnowledge = (today: string): StatusSnapshot['knowledge'] => {
 interface IngestEntry {
   compiled_at?: string;
   cost_usd?: number;
+  /** How much of the file was compiled; none in a record from before compiles were incremental. */
+  bytes?: number;
 }
 
 const collectCompile = (): StatusSnapshot['compile'] => {
@@ -767,12 +770,16 @@ const collectCompile = (): StatusSnapshot['compile'] => {
       .sort()
       .at(-1) ?? null;
   const totalCostUsd = entries.reduce((sum, entry) => sum + (entry.cost_usd ?? 0), 0);
-  const sessionFiles = countDir(FOLDERS.SESSIONS, (name) => MARKDOWN_RE.test(name));
-  const ingested = Object.keys(ingestedMap).length;
+  const days = listMarkdown(FOLDERS.SESSIONS, (name) => !/^\d{4}-\d{2}-\d{2}\.md$/.test(name));
+  // The map also holds the feedback log, and a day that grew after its compile is waiting again.
+  const ingested = days.filter((name) => {
+    const entry = ingestedMap[name];
+    return entry && (entry.bytes === undefined || entry.bytes === safeBytes(resolve(FOLDERS.SESSIONS, name)));
+  }).length;
   return {
     ingested,
-    sessionFiles,
-    pending: Math.max(0, sessionFiles - ingested),
+    sessionFiles: days.length,
+    pending: days.length - ingested,
     lastCompiled,
     totalCostUsd
   };
@@ -821,7 +828,7 @@ const collectContext = async (): Promise<StatusSnapshot['context']> => {
           .map((line) => line.match(/^@(\S+)/)?.[1])
           .filter((value): value is string => Boolean(value))
           .map((label) => {
-            const target = resolve(dirname(source), label);
+            const target = resolve(dirname(source), expandTilde(label));
             const rel = relative(FOLDERS.HOME, target);
             return rel.startsWith('..') || isAbsolute(rel) ? target : rel.split(sep).join('/');
           })
@@ -1020,12 +1027,12 @@ const collectLogs = (): StatusSnapshot['logs'] => {
   let tail = '';
   try {
     bytes = statSync(path).size;
-    const today = new Date().toISOString().slice(0, 10);
+    const dayStart = Date.parse(localISO(todayDate(), '00:00'));
     const content = readFileSync(path, 'utf-8');
     for (const line of content.split('\n')) {
       const level = line.match(LEVEL_RE)?.[1];
       if (!level) continue;
-      const isToday = line.startsWith(today);
+      const isToday = Date.parse(line.slice(0, line.indexOf(' '))) >= dayStart;
       if (level === 'WARN') {
         totalWarnings += 1;
         if (isToday) warnings += 1;

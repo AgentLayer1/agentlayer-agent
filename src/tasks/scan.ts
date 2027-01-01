@@ -26,14 +26,8 @@ export const discoverProjects = (): string[] => {
     .sort();
 };
 
-/**
- * Look at existing task filenames (`<prefix>-<NNN>-<slug>.md`) and return
- * the most-used prefix, or null when the project has no tasks yet. Honors
- * legacy conventions where the derived rule would disagree (e.g. a project
- * directory named `homestead` may have always used `hd`, not `ho`).
- */
-const inferPrefixFromTasks = (project: string): string | null => {
-  const dir = join(FOLDERS.PROJECTS, project, 'tasks');
+/** The most-used prefix among the task files directly in `dir`, or null when it has none. */
+const commonPrefix = (dir: string): string | null => {
   if (!existsSync(dir)) return null;
   const counts = new Map<string, number>();
   for (const f of readdirSync(dir).filter(isTaskFile)) {
@@ -45,12 +39,22 @@ const inferPrefixFromTasks = (project: string): string | null => {
 };
 
 /**
+ * The prefix a project's existing task files use, the archived ones when none are open, or null when it has no tasks
+ * yet. Honors legacy conventions where the derived rule would disagree (e.g. a project directory named `homestead` may
+ * have always used `hd`, not `ho`).
+ */
+const inferPrefixFromTasks = (project: string): string | null => {
+  const dir = join(FOLDERS.PROJECTS, project, 'tasks');
+  return commonPrefix(dir) ?? commonPrefix(join(dir, 'archive'));
+};
+
+/**
  * Build the prefix → project map by walking the filesystem. Pure assignment
  * logic (precedence, collision suffixing) lives in `assignPrefixes`.
  */
-export const buildPrefixMap = (): Map<string, string> =>
+export const buildPrefixMap = (projects: readonly string[] = discoverProjects()): Map<string, string> =>
   assignPrefixes(
-    discoverProjects().map((project) => ({ project, inferred: inferPrefixFromTasks(project) })),
+    projects.map((project) => ({ project, inferred: inferPrefixFromTasks(project) })),
     (prefix, project) =>
       log.warn(
         `Two projects resolve to task prefix "${prefix}" from existing task files; "${project}" was suffixed. Rename its task files to resolve the conflict.`
@@ -59,10 +63,10 @@ export const buildPrefixMap = (): Map<string, string> =>
 
 /** Resolve a project's effective task-id prefix — the collision-resolved value
  *  from `buildPrefixMap`, so IDs minted by `getNextId` match what `findTaskById`
- *  later resolves. Falls back to raw derivation for a project not yet on disk. */
+ *  later resolves. A project with no `tasks/` folder yet is counted in, as its first task will make it. */
 export const getProjectPrefix = (project: string): string => {
-  for (const [prefix, slug] of buildPrefixMap()) if (slug === project) return prefix;
-  return inferPrefixFromTasks(project) ?? derivePrefix(project);
+  const projects = [...new Set([...discoverProjects(), project])].sort();
+  return [...buildPrefixMap(projects)].find(([, slug]) => slug === project)?.[0] ?? derivePrefix(project);
 };
 
 // ── Task scanning ────────────────────────────────────────────────────

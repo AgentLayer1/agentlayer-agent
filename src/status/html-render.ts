@@ -22,6 +22,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
+import { resolve } from 'node:path';
 import type { ManifestEntry } from '@/hooks/context';
 import type { HistoryState } from '@/home/history';
 import { MESSAGE_CHOICES } from '@/messages/choices';
@@ -29,6 +30,7 @@ import { HOUSE_CSS, sideBanner } from '@/shared/house';
 import { escapeHtml, openerAttrs, projectHue } from '@/shared/html';
 import { jsonBlock, serializeJson } from '@/shared/json-block';
 import { RUNTIME_DIR } from '@/shared/naming';
+import { expandTilde } from '@/shared/paths';
 import { DEFAULT_AGENT_EMOJI } from '@/shared/persona';
 import { THEME_BLOCK } from '@/shared/theme';
 import { issueLabel } from '@/tasks/issue';
@@ -86,9 +88,9 @@ const esc = escapeHtml;
 const mdLinkAbs = (snap: StatusSnapshot, absPath: string, text: string, cls = ''): string =>
   `<a${cls ? ` class="${cls}"` : ''} ${openerAttrs(snap.markdownUrl, absPath)}>${esc(text)}</a>`;
 
-/** Same, for a path relative to <HOME> (`~/...` resolves to the OS home). */
+/** Same, for a path relative to <HOME>, an absolute one, or `~/...` under the OS home. */
 const mdLink = (snap: StatusSnapshot, rel: string, text: string, cls = ''): string =>
-  mdLinkAbs(snap, rel.startsWith('~/') ? rel.replace('~', homedir()) : `${snap.runtime.home}/${rel}`, text, cls);
+  mdLinkAbs(snap, resolve(snap.runtime.home, expandTilde(rel)), text, cls);
 
 /** Filesystem location link: `file://` href, inherits the surrounding color,
  *  underlines only on hover (Safari opens directories straight in Finder).
@@ -1085,7 +1087,7 @@ const pageBrain = (snap: StatusSnapshot): string => {
   ].join('');
 
   const { lint } = snap;
-  const severityCls = (severity: string) => (severity === 'ERROR' ? 'bad' : severity === 'WARNING' ? 'warn' : 'dim');
+  const severityCls = (severity: string) => (severity === 'ERROR' ? 'bad' : severity === 'WARN' ? 'warn' : 'dim');
   const lintBody = lint.present
     ? [
         section(
@@ -2083,7 +2085,9 @@ const pageStatus = (snap: StatusSnapshot): string => {
       'Task files whose frontmatter won’t parse. They are missing from every list on this dashboard and from TASKS.md — fix the frontmatter (it must open with `---` on line 1) and they reappear.'
     ) +
     (tasks.malformed.length
-      ? tasks.malformed.map((path) => clearRow(path)).join('')
+      ? tasks.malformed
+          .map((path) => `<div class="row"><span class="bad" style="flex:none">✗</span><span class="grow">${esc(path)}</span></div>`)
+          .join('')
       : clearRow('Every task file parses.'));
 
   const overdueBody =
@@ -2205,7 +2209,8 @@ const healthBadge = (snap: StatusSnapshot): string => {
     health.overdue && `${health.overdue}\u00a0overdue`,
     health.pendingCompiles && `${health.pendingCompiles}\u00a0pending`,
     health.logErrors && `${health.logErrors}\u00a0errors`,
-    health.missingImports && `${health.missingImports}\u00a0missing`
+    health.missingImports && `${health.missingImports}\u00a0missing`,
+    health.malformedTasks && `${health.malformedTasks}\u00a0unreadable`
   ].filter(Boolean);
   return `<span class="badge warn" data-nav="status" title="click for signal details"><span class="pulse"></span>${esc(issues.join('\u00a0· '))}</span>`;
 };

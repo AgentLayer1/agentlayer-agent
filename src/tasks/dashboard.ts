@@ -237,8 +237,8 @@ const rebuildHtmlSafe = (): void => {
  * coalesced) so both views stay in lockstep.
  *
  * When called from inside `withDashboardBatch(...)`, defers the actual write
- * until the outer scope exits — so a multi-mutation flow like `applyResolution`
- * does one rebuild instead of one per mutation (5-10x reduction).
+ * until the outer scope exits — so a flow that changes several tasks does one
+ * rebuild instead of one per change.
  */
 let batchDepth = 0;
 let pendingWrite = false;

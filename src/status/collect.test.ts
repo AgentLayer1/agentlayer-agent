@@ -74,6 +74,29 @@ test('the dashboard lists tasks by priority, then due date, then the most recent
   expect(ids(snapshot.tasks.overdueList)).toEqual(['ac-006', 'ac-005']);
 });
 
+test('a session day waits for its compile when it is new, and again once it has grown', async () => {
+  const home = mkdtempSync(resolve(tmpdir(), 'collect-compile-'));
+  const write = (rel: string, content: string): void => {
+    mkdirSync(resolve(home, rel, '..'), { recursive: true });
+    writeFileSync(resolve(home, rel), content);
+  };
+  write(`${RUNTIME_DIR}/${HOME_MARKER_FILES[0]}`, JSON.stringify({ plugin: pluginName() }));
+  write(`${RUNTIME_DIR}/cache/roots.json`, JSON.stringify({ at: Date.now(), plugins: [] }));
+  write('knowledge/raw/sessions/2026-12-01.md', 'done');
+  write('knowledge/raw/sessions/2026-12-02.md', 'done, then more');
+  write('knowledge/raw/sessions/2026-12-03.md', 'new');
+  const ingested = { '2026-12-01.md': { bytes: 4 }, '2026-12-02.md': { bytes: 4 }, feedback: {} };
+  write(`${RUNTIME_DIR}/knowledge.json`, JSON.stringify({ ingested }));
+  const priorHome = process.env.AGENT_HOME;
+  process.env.AGENT_HOME = home;
+  try {
+    expect((await collectStatus(NOVA)).compile).toMatchObject({ sessionFiles: 3, ingested: 1, pending: 2 });
+  } finally {
+    process.env.AGENT_HOME = priorHome;
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 30_000);
+
 test("a job's run reports reach the dashboard by their path in the reports folder", async () => {
   const home = mkdtempSync(resolve(tmpdir(), 'collect-reports-'));
   const write = (rel: string, content: string): void => {

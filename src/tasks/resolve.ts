@@ -1,6 +1,6 @@
 import type { TaskFile } from '@/tasks/types';
 import { todayDate } from '@/shared/date';
-import { isDueSoon, isOverdue, isStale } from '@/work/views';
+import { isClosed, isDueSoon, isOverdue, isStale } from '@/work/views';
 import { isValidTransition } from './schema';
 
 export interface ScanResult {
@@ -26,9 +26,8 @@ const allChecked = (task: TaskFile): boolean =>
   task.checklist.length > 0 && task.checklist.every((item) => item.checked);
 
 /**
- * Resolve dependencies and compute auto-status changes.
- * Returns a ScanResult describing what changed — does NOT write files.
- * The caller (mutate.ts operations or CLI) is responsible for persisting.
+ * Resolve dependencies and work out which tasks' status no longer fits.
+ * Returns a ScanResult describing them — does NOT write files.
  *
  * `archived` carries closed tasks (from tasks/archive/) for dependency status
  * only — a `done` dep gets archived, so without it a dependent reads its dep as
@@ -112,10 +111,10 @@ export const resolveTasks = (tasks: TaskFile[], archived: TaskFile[] = []): Scan
     }
 
     // Priority bump suggestions: if a high-priority task depends on a lower-priority one
-    if (fm.priority <= 'P1' && fm.depends_on.length > 0) {
+    if (fm.priority <= 'P1' && !isClosed(fm.status)) {
       for (const depId of fm.depends_on) {
         const depTask = tasks.find((t) => t.frontmatter.id === depId);
-        if (depTask && depTask.frontmatter.priority > fm.priority) {
+        if (depTask && !isClosed(depTask.frontmatter.status) && depTask.frontmatter.priority > fm.priority) {
           result.priorityBumps.push({ blocker: depTask, blocked: task });
         }
       }

@@ -17,15 +17,20 @@ export const TASK_REF = '[a-z]{2}\\d*-\\d{3,}';
  * task files yet to infer from.
  *   - 2+ hyphen-separated parts: first letter of the first two (`agent-layer` → `al`)
  *   - single word: first two letters (`homestead` → `ho`)
+ * Digits that open a part are passed over (`3d-printer` → `dp`), since a task file's name starts with a letter.
  */
 export const derivePrefix = (slug: string): string => {
-  const parts = slug.toLowerCase().split('-').filter(Boolean);
+  const parts = slug
+    .toLowerCase()
+    .split('-')
+    .map((part) => part.replace(/^[^a-z]+/, ''))
+    .filter(Boolean);
   if (parts.length >= 2)
     return parts
       .slice(0, 2)
       .map((part) => part[0])
       .join('');
-  return slug.slice(0, 2).toLowerCase();
+  return (parts[0] ?? 'tk').slice(0, 2);
 };
 
 /**

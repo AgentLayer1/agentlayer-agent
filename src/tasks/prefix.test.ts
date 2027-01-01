@@ -15,6 +15,12 @@ describe('derivePrefix', () => {
     expect(derivePrefix('field-notes')).toBe('fn');
     expect(derivePrefix('weekly-planning-routine')).toBe('wp');
   });
+
+  test('a slug that opens with digits still gets a prefix its task files can be found by', () => {
+    expect(derivePrefix('3d-printer')).toBe('dp');
+    expect(derivePrefix('2026-trip')).toBe('tr');
+    expect(derivePrefix('2026')).toBe('tk');
+  });
 });
 
 describe('assignPrefixes', () => {
