@@ -7,9 +7,10 @@ import { COVER } from "../../../src/responsibilities/schema";
 import { coveredOnDuty, gatherCards } from "../../../src/responsibilities/status";
 import { todayDate } from "../../../src/shared/date";
 import { agentHomePath, isAgentHome } from "../../../src/shared/env";
-import { routinesDue } from "../../helpdesk/scripts/profiles";
-import { financesDue } from "../../finances/scripts/layout";
 import { importedStack, injectedStack, isOverBudget } from "../../../src/shared/weight";
+import { isoWeekOf, parsePeriod } from "../../../src/tasks/horizon";
+import { financesDue } from "../../finances/scripts/layout";
+import { routinesDue } from "../../helpdesk/scripts/profiles";
 import { keptQuietIn, loadedDocs, qualityOf, taskIds } from "../../self-review/scripts/quality";
 import { type BrainQuality, type ReviewWatermark, selfReviewDue } from "./self-review-due";
 
@@ -38,22 +39,9 @@ const readJson = <T>(path: string): T | null => {
 const cadence = readJson<Record<string, string>>(FILES.CADENCE) ?? {};
 const selfReview = readJson<ReviewWatermark>(FILES.REVIEW) ?? {};
 
-const now = new Date();
-const parseDate = (value: string | undefined): Date | null =>
-  value ? new Date(`${value}T00:00:00`) : null;
-
-const calendarMonth = (date: Date): string => `${date.getFullYear()}-${date.getMonth() + 1}`;
-
-const isoWeek = (date: Date): string => {
-  const utc = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const weekday = utc.getUTCDay() || 7;
-  utc.setUTCDate(utc.getUTCDate() + 4 - weekday);
-  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
-  const week = Math.ceil(((utc.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7);
-  return `${utc.getUTCFullYear()}-W${week}`;
-};
-
-const quarter = (date: Date): string => `${date.getFullYear()}-Q${Math.floor(date.getMonth() / 3) + 1}`;
+const today = todayDate();
+const calendarMonth = (date: string): string => date.slice(0, 7);
+const quarter = (date: string): string => `${date.slice(0, 4)}-Q${Math.ceil(Number(date.slice(5, 7)) / 3)}`;
 
 interface Due {
   invoke: string;
@@ -63,23 +51,23 @@ interface Due {
   covered?: true;
 }
 
-const bucketChanged = (last: Date | null, bucket: (date: Date) => string): boolean =>
-  last === null || bucket(last) !== bucket(now);
-
 const due: Due[] = [];
 
 const covered = coveredOnDuty(gatherCards(await cachedRoots()));
 const coverOf = (key: string): { covered?: true } => (covered.has(key) ? { covered: true } : {});
 
 const goals = [
-  { key: COVER.goalsWeek, invoke: "goals week interview", label: "Weekly goals", bucket: isoWeek },
+  { key: COVER.goalsWeek, invoke: "goals week interview", label: "Weekly goals", bucket: isoWeekOf },
   { key: COVER.goalsMonth, invoke: "goals month", label: "Monthly goals", bucket: calendarMonth },
   { key: "goals-year", invoke: "goals year", label: "Yearly goals (quarter)", bucket: quarter },
 ] as const;
 
 due.push(
   ...goals
-    .filter((goal) => bucketChanged(parseDate(cadence[goal.key]), goal.bucket))
+    .filter(({ key, bucket }) => {
+      const last = cadence[key];
+      return typeof last !== "string" || parsePeriod(last)?.kind !== "day" || bucket(last) !== bucket(today);
+    })
     .map((goal) => ({ invoke: goal.invoke, label: goal.label, lastRun: cadence[goal.key] ?? null, ...coverOf(goal.key) })),
 );
 
@@ -101,18 +89,18 @@ const oldestSessionDay =
     .sort()[0] ?? null;
 // The loaded files only, not the brain audit's 90 days of sessions; leads the operator kept are left out.
 const brainQuality = ((): BrainQuality => {
-  const found = qualityOf(loadedDocs(), taskIds(), keptQuietIn(selfReview.asked ?? {}, todayDate()));
+  const found = qualityOf(loadedDocs(), taskIds(), keptQuietIn(selfReview.asked ?? {}, today));
   return {
     findings: Object.values(found).reduce((sum, rows) => sum + rows.length, 0),
     overBudget: isOverBudget(importedStack()) || isOverBudget(injectedStack())
   };
 })();
-const review = selfReviewDue(selfReview, todayDate(), feedbackChangedOn, oldestSessionDay, brainQuality);
+const review = selfReviewDue(selfReview, today, feedbackChangedOn, oldestSessionDay, brainQuality);
 if (review) due.push({ ...review, ...coverOf(COVER.selfReview) });
 
-due.push(...financesDue(join(FOLDERS.PROJECTS, "finances"), todayDate()));
+due.push(...financesDue(join(FOLDERS.PROJECTS, "finances"), today));
 
 // Each routine a queue profile schedules; its newest report is the watermark.
-due.push(...routinesDue(FOLDERS.PROJECTS, join(FOLDERS.REPORTS, "helpdesk"), todayDate()));
+due.push(...routinesDue(FOLDERS.PROJECTS, join(FOLDERS.REPORTS, "helpdesk"), today));
 
 console.log(JSON.stringify(due));

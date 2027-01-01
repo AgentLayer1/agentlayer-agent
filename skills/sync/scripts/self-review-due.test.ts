@@ -59,6 +59,27 @@ describe('selfReviewDue', () => {
   });
 });
 
+test("goals roll into January in the agent's zone while the ISO week still belongs to December", () => {
+  const root = mkdtempSync(join(tmpdir(), 'goals-cadence-'));
+  dirs.push(root);
+  const state = join(root, RUNTIME_DIR);
+  mkdirSync(state);
+  writeFileSync(join(state, 'version.json'), JSON.stringify({ plugin: pluginName() }));
+  const day = '2026-12-31';
+  writeFileSync(join(state, 'cadence.json'), JSON.stringify({ 'goals-week': day, 'goals-month': day, 'goals-year': day }));
+  const script = `import { setSystemTime } from 'bun:test';
+    setSystemTime(new Date('2026-12-31T16:00:00Z'));
+    await import('./cadence.ts');`;
+  const result = spawnSync(process.execPath, ['-e', script], {
+    cwd: import.meta.dir,
+    env: { ...process.env, TZ: 'UTC', AGENT_TIMEZONE: 'Asia/Kuala_Lumpur', AGENT_HOME: root },
+    encoding: 'utf8'
+  });
+  expect(result.status, result.stderr).toBe(0);
+  const due: { invoke: string }[] = JSON.parse(result.stdout);
+  expect(due.map((item) => item.invoke).filter((name) => name.startsWith('goals '))).toEqual(['goals month', 'goals year']);
+});
+
 describe('review-defer', () => {
   const run = (choice: string, seed = JSON.stringify({ lastRun: '2026-09-23', skips: 1 })) => {
     const root = mkdtempSync(join(tmpdir(), 'review-defer-'));

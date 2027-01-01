@@ -33,7 +33,7 @@ import { listInboxFiles } from '@/knowledge/utils';
 import { readLedger } from '@/notices/ledger';
 import { type ChangelogEntry, getUpgradeStatus, parseChangelog, type UpgradeState } from '@/upgrade/version';
 import { readCadence } from '@/shared/cadence';
-import { nowISO, nowTime, todayDate } from '@/shared/date';
+import { nowISO, nowTime, shiftDate, todayDate } from '@/shared/date';
 import { agentColors, agentDisplayName, agentEmoji } from '@/shared/agent-name';
 import type { AgentColors } from '@/shared/persona';
 import { CLI_PATH } from '@/shared/naming';
@@ -710,21 +710,14 @@ const bulletsUnder = (file: string, heading: string): string[] =>
 const countBulletsUnder = (file: string, heading: string): number => bulletsUnder(file, heading).length;
 
 /** Byte size of each of the last 7 days' session transcripts (oldest first). */
-const collectSessionsWeek = (): SessionDay[] => {
-  const now = new Date();
-  return Array.from({ length: 7 }, (_unused, offset) => {
-    const day = new Date(now);
-    day.setDate(day.getDate() - (6 - offset));
-    const iso = day.toLocaleDateString('sv-SE', { timeZone: TIMEZONE });
-    const label = day.toLocaleDateString('en-US', {
-      timeZone: TIMEZONE,
-      weekday: 'short'
-    });
+const collectSessionsWeek = (today: string): SessionDay[] =>
+  Array.from({ length: 7 }, (_unused, offset) => {
+    const iso = shiftDate(today, offset - 6);
+    const label = new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' });
     return { label, bytes: safeBytes(resolve(FOLDERS.SESSIONS, `${iso}.md`)) };
   });
-};
 
-const collectKnowledge = (): StatusSnapshot['knowledge'] => {
+const collectKnowledge = (today: string): StatusSnapshot['knowledge'] => {
   const conceptNames = listMarkdown(FOLDERS.CONCEPTS, (name) => name === 'index.md').map((name) =>
     name.replace(MARKDOWN_RE, '')
   );
@@ -747,7 +740,7 @@ const collectKnowledge = (): StatusSnapshot['knowledge'] => {
     learnings: countBulletsUnder(FILES.MEMORY, 'Learnings'),
     inboxItems: listInboxFiles().length,
     feedbackBytes: safeBytes(FILES.FEEDBACK),
-    sessionsWeek: collectSessionsWeek(),
+    sessionsWeek: collectSessionsWeek(today),
     // Curated wiki only — concepts + facets + memory + index. Excludes
     // raw/sessions transcripts, which dwarf the wiki and aren't "knowledge".
     totalBytes:
@@ -785,8 +778,7 @@ const collectCompile = (): StatusSnapshot['compile'] => {
   };
 };
 
-const collectTasks = (work: Work): StatusSnapshot['tasks'] => {
-  const today = todayDate();
+const collectTasks = (work: Work, today: string): StatusSnapshot['tasks'] => {
   const active = withStatus(work, 'active').toSorted(taskOrder);
   const late = overdue(work, today).toSorted(taskOrder);
   const idle = stale(work, today).toSorted(taskOrder);
@@ -1236,11 +1228,10 @@ const collectBlockTimes = (days: string[]): Map<string, string> => {
   return times;
 };
 
-const collectSessions = (): SessionRef[] => {
+const collectSessions = (today: string): SessionRef[] => {
   const parsed = readJson<{ sessions?: Record<string, SessionIndexRecord> }>(FILES.SESSION_INDEX);
-  const dayInTz = (msAgo: number) => new Date(Date.now() - msAgo).toLocaleDateString('sv-SE', { timeZone: TIMEZONE });
-  const cutoff = dayInTz(SESSION_WINDOW_DAYS * 86_400_000);
-  const blockTimes = collectBlockTimes([dayInTz(86_400_000), dayInTz(0)]);
+  const cutoff = shiftDate(today, -SESSION_WINDOW_DAYS);
+  const blockTimes = collectBlockTimes([shiftDate(today, -1), today]);
   return Object.entries(parsed?.sessions ?? {})
     .map(([id, record]) => {
       const raw = (record.briefing ?? '').trim();
@@ -1398,7 +1389,7 @@ const collectRuntime = (): StatusSnapshot['runtime'] => {
       day: '2-digit',
       month: 'short'
     }),
-    isoDate: now.toLocaleDateString('sv-SE', { timeZone: TIMEZONE }),
+    isoDate: todayDate(now),
     time: nowTime(now),
     generatedAt: nowISO(now),
     lastSync: readCadence().sync ?? '',
@@ -1639,9 +1630,10 @@ const collectHeartbeat = async (): Promise<StatusSnapshot['heartbeat']> => ({
  */
 export const collectStatus = async (work: Work = buildWork()): Promise<StatusSnapshot> => {
   const allReports = work.reports.map(toReportRef);
-  const knowledge = collectKnowledge();
+  const runtime = collectRuntime();
+  const knowledge = collectKnowledge(runtime.isoDate);
   const base = {
-    runtime: collectRuntime(),
+    runtime,
     persona: collectPersona(),
     // A run's report is stored relative to the reports folder; the page links it by its absolute path.
     responsibilities: withoutReplaced(gatherCards(cachedRootsSync())).map((card) => ({
@@ -1664,7 +1656,7 @@ export const collectStatus = async (work: Work = buildWork()): Promise<StatusSna
     memoryLearnings: collectMemoryLearnings(),
     memoryPending: collectMemoryPending(),
     memoryDailyFiles: collectMemoryDailyFiles(),
-    sessions: collectSessions(),
+    sessions: collectSessions(runtime.isoDate),
     news: collectNews(),
     lint: collectLint(),
     cli: collectCli(),
@@ -1672,7 +1664,7 @@ export const collectStatus = async (work: Work = buildWork()): Promise<StatusSna
     mods: collectMods(),
     knowledge,
     compile: collectCompile(),
-    tasks: collectTasks(work),
+    tasks: collectTasks(work, runtime.isoDate),
     context: await collectContext(),
     settings: collectSettings(),
     logs: collectLogs(),

@@ -1,4 +1,4 @@
-import { todayDate } from '@/shared/date';
+import { DAY_MS, shiftDate, todayDate } from '@/shared/date';
 
 /**
  * A task's `horizon` is the period it is planned for, stored as the period itself
@@ -11,8 +11,6 @@ export const HORIZON_BUCKETS = ['carried', 'today', 'week', 'month', 'later'] as
 export type HorizonBucket = (typeof HORIZON_BUCKETS)[number];
 
 export type Period = { kind: 'day' | 'week' | 'month'; start: string; end: string } | { kind: 'later' };
-
-const DAY_MS = 86_400_000;
 
 const toUtc = (date: string): number => {
   const [year, month, day] = date.split('-').map(Number);
@@ -38,8 +36,6 @@ const isoWeekStart = (isoYear: number, week: number): string => {
   return fromUtc(jan4 - mondayIndex(jan4) * DAY_MS + (week - 1) * 7 * DAY_MS);
 };
 
-const addDays = (date: string, days: number): string => fromUtc(toUtc(date) + days * DAY_MS);
-
 const monthEnd = (month: string): string => {
   const [year, monthNumber] = month.split('-').map(Number);
   return fromUtc(Date.UTC(year, monthNumber, 0));
@@ -55,7 +51,7 @@ export const parsePeriod = (value: string): Period | null => {
   const week = value.match(/^(\d{4})-W(\d{2})$/);
   if (week) {
     const start = isoWeekStart(Number(week[1]), Number(week[2]));
-    return isoWeekOf(start) === value ? { kind: 'week', start, end: addDays(start, 6) } : null;
+    return isoWeekOf(start) === value ? { kind: 'week', start, end: shiftDate(start, 6) } : null;
   }
   const month = value.match(/^(\d{4})-(\d{2})$/);
   if (month && Number(month[2]) >= 1 && Number(month[2]) <= 12) {
@@ -72,7 +68,7 @@ export const normalizeHorizon = (input: string, today: string = todayDate()): st
   const resolved: Record<HorizonShorthand, string> = {
     today,
     week: isoWeekOf(today),
-    'next-week': isoWeekOf(addDays(today, 7)),
+    'next-week': isoWeekOf(shiftDate(today, 7)),
     month: today.slice(0, 7),
     later: 'later'
   };
@@ -91,8 +87,8 @@ export const horizonWithin = (value: string, span: 'week' | 'month', today: stri
   if (!period || period.kind === 'later' || (span === 'week' && period.kind === 'month')) {
     return false;
   }
-  const start = span === 'week' ? addDays(today, -mondayIndex(toUtc(today))) : `${today.slice(0, 7)}-01`;
-  const end = span === 'week' ? addDays(start, 6) : monthEnd(today.slice(0, 7));
+  const start = span === 'week' ? shiftDate(today, -mondayIndex(toUtc(today))) : `${today.slice(0, 7)}-01`;
+  const end = span === 'week' ? shiftDate(start, 6) : monthEnd(today.slice(0, 7));
   return period.start >= start && period.start <= end;
 };
 
@@ -114,7 +110,7 @@ export const horizonBucket = (value: string, today: string = todayDate()): Horiz
   if (period.kind !== 'day') {
     return 'later';
   }
-  if (period.start <= addDays(today, 6 - mondayIndex(toUtc(today)))) {
+  if (period.start <= shiftDate(today, 6 - mondayIndex(toUtc(today)))) {
     return 'week';
   }
   return period.start <= monthEnd(today.slice(0, 7)) ? 'month' : 'later';
