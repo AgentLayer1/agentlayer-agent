@@ -15,7 +15,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { reconcileHomeGitignore } from '../../../src/home/gitignore';
 import { readUserSettings, userSettingsPath } from '../../../src/home/settings-scope';
-import { codexPluginCache } from '../../../src/hosts/plugin-roots';
+import { operatorCodexDir } from '../../../src/hosts/plugin-roots';
 import { isRecord } from '../../../src/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, dataDirOf, pluginName, recordedPlugin } from '../../../src/shared/naming';
 import { writeFileAtomic } from '../../../src/shared/utils';
@@ -40,9 +40,9 @@ if (!homeFlag) {
   process.exit(2);
 }
 const home = resolve(homeFlag);
-if (codexMarketplaceOf(PLUGIN_SOURCE_ROOT, codexPluginCache())) {
+if (codexMarketplaceOf(PLUGIN_SOURCE_ROOT, operatorCodexDir())) {
   throw new Error(
-    `${PLUGIN_SOURCE_ROOT} is Codex's own copy, which it deletes at the next update: run skills/init/scripts/plugin-copy.ts there, then this from the copy it makes. Nothing was written.`
+    `${PLUGIN_SOURCE_ROOT} is Codex's own copy, which it deletes at the next update: run skills/init/scripts/codex-connect.ts there, which does this from a folder that stays. Nothing was written.`
   );
 }
 const write = args.includes('--write');

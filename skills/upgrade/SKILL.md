@@ -110,7 +110,8 @@ Chromium downloads) and leaves the old copy working when anything fails.
   code yet, and this home may still name the folder they came from. Call `codex_setup`, which points it at the copy; when
   that is refused, show its `stderr`. Have the operator quit, start Codex again from the home (and trust the hooks, when it
   asks) and run this again. **Stop.**
-- `ok: true` otherwise: already that version. `PLUGIN_ROOT` is the result's `dir`; carry on.
+- `ok: true` otherwise: already that version. `PLUGIN_ROOT` is the result's `dir`, `INSTALLED` its `version`, and
+  `AVAILABLE` empty; carry on.
 - `ok: false`: show `message`. When it names the operator's own clone, `PLUGIN_ROOT` is the one the session context names;
   carry on. Otherwise stop.
 
@@ -181,7 +182,10 @@ with an `### Upgrade` block (format documented at the top of the CHANGELOG).
   **Refreshing a cache install** below, then have the user restart and re-run this.
   Stop — unless they'd rather land the older baseline now and upgrade again after.
 
-  **Refreshing a cache install** (Claude Code's; Codex's was brought current in Step 0): try it for the user first — probe whether the CLI
+  **Refreshing a cache install.** Under Codex, Step 0 already brought the copy to the newest version Codex has fetched, so
+  have the user fetch a newer one in their own terminal:
+  `codex plugin marketplace upgrade <marketplace> && codex plugin add agentlayer@<marketplace>`.
+  Under Claude Code, try it for the user first — probe whether the CLI
   exposes plugin management (`claude plugin --help`); if it does, run
   `claude plugin marketplace update <marketplace>` then
   `claude plugin update agentlayer@<marketplace>`. If the subcommand doesn't exist,

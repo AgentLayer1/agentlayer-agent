@@ -187,7 +187,7 @@ function refusal(name: string, lock: RunnerLock, now: number, root: string): str
   const started = `${dayOf(lock.since) === dayOf(now) ? '' : `${dayOf(lock.since)} `}${clockOf(lock.since, timeZone)}`;
   return [
     `${name}'s runner is another session, *${lock.title}*, started ${started}, last beat ${seconds}s ago.`,
-    `To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go ${LIVE_MS / MINUTE_MS} minutes after its last beat.`,
+    `To run it here, turn it off there, then type /heartbeat here; a closed session lets go ${LIVE_MS / MINUTE_MS} minutes after its last beat.`,
     dashboardLink(root)
   ].join(' ');
 }

@@ -83,7 +83,7 @@ export interface RunnerSeen {
   readonly beatAt: string;
 }
 
-/** What the runner's tab saw since its last tick: its agents, the runs it attached, and the ones that ended. */
+/** What the runner saw since its last tick: its agents, the runs it attached, and the ones that ended. */
 export interface Seen {
   readonly token: string;
   /** Every agent of its own still live; required, since a run whose agent isn't listed ends as lost. */
@@ -100,7 +100,7 @@ export interface Seen {
   readonly slept?: boolean;
   /** Set when what runs the jobs can't search the web or open a page, so the scout looks at the home instead. */
   readonly noWeb?: boolean;
-  /** Set on the runner's last tick before `/heartbeat off` releases it: every run it holds ends, attached or not. */
+  /** Set on the runner's last tick before it lets the heartbeat go: every run it holds ends, attached or not. */
   readonly off?: boolean;
 }
 

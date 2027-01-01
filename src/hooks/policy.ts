@@ -1,13 +1,13 @@
 /**
  * The home's Claude rules applied by a host whose own permission rules can't hold them (path rules there take no
  * globs): every deny refused, every call that asks in Claude Code put to the operator through the host's own prompt,
- * and every tool of the agent's own server, or another MCP tool the home grants, approved. Read from the home's effective settings on each call, so nothing
- * derived from them can go stale.
+ * and every tool of the agent's own server, or another MCP tool the home grants, approved. Read from the home's
+ * effective settings on each call, so nothing derived from them can go stale.
  */
 import { MCP_PREFIX } from '@/config';
 import { gitParts, plainTexts } from '@/hooks/guard';
 import { commandWords, scanShell, type ShellCommand, type ShellDialect } from '@/hooks/shell-scan';
-import { coversTool, mergeSettings, readMergedSettings } from '@/home/settings-scope';
+import { coversTool } from '@/home/settings-scope';
 import { sandboxWritesOf, workRootsOf } from '@/home/work-roots';
 import type { PolicyDecision, ToolCall } from '@/hosts/contract';
 import { isRecord, stringsOf } from '@/shared/json-block';
@@ -85,10 +85,6 @@ const innerScript = (words: string[]): { script: string; dialect: ShellDialect }
 
 /** A word naming a path from the user's home (`~/x`, `$HOME/x`, PowerShell's `$env:USERPROFILE\x`) as the path it names. */
 const fromUserHome = (word: string, dialect: ShellDialect): string => word.replace(HOME_WORD[dialect], () => homedir());
-
-/** The operator's user-level Claude settings under the home's two, which is what Claude Code applies in the home. */
-export const effectiveSettings = (home: string, userSettings: Json): Json =>
-  mergeSettings(userSettings, readMergedSettings(home).merged);
 
 /** One permissions list; a list or a `permissions` that is there but malformed throws, so the check fails closed. */
 const rulesOf = (settings: Json, list: 'allow' | 'ask' | 'deny'): string[] => {

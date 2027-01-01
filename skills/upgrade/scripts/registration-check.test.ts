@@ -237,32 +237,32 @@ describe('registration-check', () => {
         commands: ['codex plugin remove agent-scout@agentdev-scout', 'codex plugin add agent-scout@agentdev-scout']
       })
     ]);
-    write(
-      'codex/config.toml',
-      '[marketplaces.agentdev-scout]\nsource_type = "git"\nsource = "acme/scout"\n\n[plugins."agent-scout@agentdev-scout"]\nenabled = true\n'
-    );
-    expect(run().findings[0].commands[0]).toBe('codex plugin marketplace upgrade agentdev-scout');
     mkdirSync(join(root, 'codex', 'plugins', 'cache', 'agentdev-scout', 'agent-scout', '0.4.1'));
     expect(run().ok).toBe(true);
   });
 
-  test('a newer version Codex fetched by itself waits for the upgrade, and is not taken back', () => {
+  test('what Codex fetched from a marketplace is its own to update, older or newer', () => {
     const { root, write, run } = machine();
     write('home/.codex/hooks.json', { hooks: {} });
     write(
       'codex/config.toml',
       '[marketplaces.acme]\nsource_type = "git"\nsource = "acme/scout"\n\n[plugins."agent-scout@acme"]\nenabled = true\n'
     );
-    mkdirSync(join(root, 'codex', 'plugins', 'cache', 'acme', 'agent-scout', '0.10.0'), { recursive: true });
-    expect(run().ok).toBe(true);
+    const fetched = join(root, 'codex', 'plugins', 'cache', 'acme', 'agent-scout');
+    ['0.3.0', '0.10.0'].forEach((version) => {
+      mkdirSync(join(fetched, version), { recursive: true });
+      expect(run().ok, version).toBe(true);
+    });
   });
 
-  test('a copy the operator turned off is never removed and added again, which would turn it on', () => {
+  test('one the operator turned off is said, and never removed and added again by itself', () => {
     const { root, write, run } = machine();
     write('home/.codex/hooks.json', { hooks: {} });
     write('codex/config.toml', '[plugins."agent-scout@acme"]\nenabled = false\n');
     mkdirSync(join(root, 'codex', 'plugins', 'cache', 'acme', 'agent-scout', '0.1.0'), { recursive: true });
-    expect(run().ok).toBe(true);
+    expect(run().findings).toEqual([
+      { host: 'codex', kind: 'turned-off', detail: expect.any(String), commands: ['codex plugin add agent-scout@acme'] }
+    ]);
   });
 
   test("Codex's copy at this version whose skill text has changed since is stale too; a script alone is not", () => {

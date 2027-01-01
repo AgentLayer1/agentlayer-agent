@@ -70,12 +70,12 @@ export const localPluginPath = (marketplace: string, name: string): string | nul
   }
 };
 
-/** Where the operator's Codex keeps the plugins it fetched, `<marketplace>/<plugin>/<version>`. */
-export const codexPluginCache = (): string => resolve(codexDataDir(), 'plugins', 'cache');
+/** The operator's own Codex folder, which an agent's account only links to, for code outside this family. */
+export const operatorCodexDir = (): string => codexDataDir();
 
 // Codex's own copy of a plugin from any other marketplace: the newest version it cached.
 const cachedPluginPath = (marketplace: string, name: string): string | null => {
-  const folder = resolve(codexPluginCache(), marketplace, name);
+  const folder = resolve(codexDataDir(), 'plugins', 'cache', marketplace, name);
   const versions = existsSync(folder)
     ? readdirSync(folder).toSorted((first, second) => first.localeCompare(second, 'en', { numeric: true }))
     : [];

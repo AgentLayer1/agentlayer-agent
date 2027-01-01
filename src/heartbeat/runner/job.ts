@@ -4,11 +4,11 @@ import { decideForHome } from '@/hooks/home-rules';
 import type {
   EngineContent,
   EngineEnd,
+  EngineJob,
   EngineRun,
   EngineSandbox,
   EngineTool,
-  HostAdapter,
-  ToolCall
+  HostAdapter
 } from '@/hosts/contract';
 import { valueAt } from '@/shared/json-block';
 import { openPeer, type Peer } from '@/shared/json-lines';
@@ -16,13 +16,14 @@ import { log as baseLog } from '@/shared/log';
 import { bunFlags, PLUGIN_SOURCE_ROOT, pluginName, pluginVersion } from '@/shared/naming';
 import { isReadableUnasked } from '@/shared/readable';
 import { readTextIfExists } from '@/shared/text';
+import { messageOf } from '@/shared/utils';
 import { lstatSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
 import { ENGINE_TOOLS } from '../../../mods/heartbeat/beat';
 import { judge, type Surroundings } from '../../../mods/heartbeat/policy';
 import type { Run } from '../../../mods/types';
-import { HAND_TOOLS } from './tools';
+import { HAND_TOOLS, type HandTool } from './tools';
 
 const log = baseLog.with('heartbeat');
 
@@ -31,7 +32,6 @@ const TIMED_OUT = 'This run is past its deadline, so it has timed out.';
 const NOT_THIS_JOBS = "That tool isn't one of this job's.";
 const NEEDS_A_PERSON =
   'This home asks the operator about this, and nobody is here to answer; name what you needed in your report.';
-const NO_RULE = "Nothing in this home's settings allows this.";
 
 const PROTOCOL = '2025-06-18';
 
@@ -52,11 +52,18 @@ export interface JobDeps {
   readonly server?: readonly [string, ...string[]];
 }
 
-type Answer = Awaited<ReturnType<Parameters<NonNullable<HostAdapter['engine']>['start']>[1]['answer']>>;
+type Answer = Awaited<ReturnType<EngineJob['answer']>>;
 
-const REFUSED = 'Refused: ';
-const refuse = (why: string): Answer => ({ content: [{ type: 'text', text: `${REFUSED}${why}` }], ok: false });
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+/** What a call came to: its answer, and why when the runner refused it. */
+interface Decided {
+  readonly answer: Answer;
+  readonly refusedFor?: string;
+}
+
+const refuse = (why: string): Decided => ({
+  answer: { content: [{ type: 'text', text: `Refused: ${why}` }], ok: false },
+  refusedFor: why
+});
 
 const look: Surroundings['look'] = async (path) => {
   try {
@@ -103,30 +110,45 @@ const greet = async (server: Peer): Promise<void> => {
 const schemaOf = (value: unknown): Record<string, unknown> =>
   z.record(z.string(), z.unknown()).catch({ type: 'object' }).parse(value);
 
+/** A tool as the job is offered it. */
+interface Offered {
+  readonly engine: EngineTool;
+  /** Its name in the job's rules. */
+  readonly tool: string;
+  /** How the runner carries it out; absent for the plugin's own, which its server does. */
+  readonly hand?: HandTool;
+}
+
 /** The job's tools by the plain names an engine accepts, or the first one that can't run here. */
-const toolsFor = (run: Run, listed: readonly unknown[]): { tools: EngineTool[] } | { missing: string } => {
+const offeredTo = (run: Run, listed: readonly unknown[]): { offered: Offered[] } | { missing: string } => {
   const wanted = run.policy.tools.filter((tool) => !ENGINE_TOOLS.includes(tool));
   const canSearch = wanted.includes(`${MCP_PREFIX}web_search`);
   const found = wanted
     .filter((tool) => tool !== 'WebSearch' || !canSearch)
-    .map((tool): EngineTool | string => {
+    .map((tool): Offered | string => {
       const own = ownName(tool);
       const ours = own === undefined ? undefined : listed.find((item) => valueAt(item, 'name') === own);
       if (own !== undefined && ours !== undefined) {
-        return {
-          name: own,
-          description: String(valueAt(ours, 'description') ?? ''),
-          inputSchema: schemaOf(valueAt(ours, 'inputSchema')),
-          isPlugins: true
-        };
+        const description = String(valueAt(ours, 'description') ?? '');
+        const inputSchema = schemaOf(valueAt(ours, 'inputSchema'));
+        return { engine: { name: own, description, inputSchema, isPlugins: true }, tool };
       }
       const hand = HAND_TOOLS[tool];
       return hand
-        ? { name: tool, description: hand.description, inputSchema: z.toJSONSchema(hand.inputSchema), isPlugins: false }
+        ? {
+            engine: {
+              name: tool,
+              description: hand.description,
+              inputSchema: z.toJSONSchema(hand.inputSchema),
+              isPlugins: false
+            },
+            tool,
+            hand
+          }
         : tool;
     });
   const missing = found.find((tool) => typeof tool === 'string');
-  return missing === undefined ? { tools: found.filter((tool) => typeof tool !== 'string') } : { missing };
+  return missing === undefined ? { offered: found.filter((tool) => typeof tool !== 'string') } : { missing };
 };
 
 const GLOSSARY = [
@@ -164,45 +186,33 @@ const contentOf = (result: unknown): EngineContent[] => {
   });
 };
 
-const callOf = (tool: string, input: unknown): ToolCall => {
-  const own = ownName(tool);
-  return own === undefined
-    ? (HAND_TOOLS[tool]?.asks(input) ?? { kind: 'other' })
-    : { kind: 'mcp', server: pluginName(), tool: own };
-};
-
 /** Starts one run the tick handed over, on the host's engine, with the plugin's own server beside it. */
 export const startJob = (run: Run, { host, holds, now, server: command = OWN_SERVER }: JobDeps): EngineRun => {
   const { promise: stopped, resolve: stopWith } = Promise.withResolvers<EngineEnd>();
   let server: Peer | undefined;
   let running: EngineRun | undefined;
+  let offered: readonly Offered[] = [];
   let isOver = false;
 
   const isLate = (): boolean => !(now() <= Date.parse(run.deadlineAt));
 
-  const decide = async (name: string, input: unknown, sandbox: EngineSandbox): Promise<Answer> => {
-    const tool = run.policy.tools.find((item) => (ownName(item) ?? item) === name);
-    if (!tool) {
+  const decide = async (name: string, input: unknown, sandbox: EngineSandbox): Promise<Decided> => {
+    const found = offered.find(({ engine }) => engine.name === name);
+    if (!found) {
       return refuse(NOT_THIS_JOBS);
     }
-    const isReadOnly = HAND_TOOLS[tool]?.isReadOnly === true;
-    const ruling = await judge(run, { tool, input, isReadOnly }, { plugin: pluginName(), look });
+    const { tool, hand } = found;
+    const ruling = await judge(run, { tool, input, isReadOnly: hand?.isReadOnly }, { plugin: pluginName(), look });
     if (ruling !== 'engine' && ruling.decision === 'deny') {
-      return refuse(ruling.reason ?? NO_RULE);
+      return refuse(ruling.reason);
     }
-    const isOwn = ownName(tool) !== undefined;
-    const home = decideForHome(host, { call: callOf(tool, input) });
+    const home = decideForHome(host, { call: hand ? hand.asks(input) : { kind: 'mcp', server: pluginName(), tool: name } });
     if (home?.decision === 'deny') {
       return refuse(home.reason);
     }
-    // A command the agreement itself names was approved with it, and Claude's runner answers yes to it too.
-    const isAgreed = tool === 'Bash' && ruling === 'engine' && run.policy.answersDialogs;
-    if (home?.decision === 'force_ask' && !isAgreed) {
+    // `engine` is a command the agreement itself names, approved with it; Claude's runner answers yes to those too.
+    if (home?.decision === 'force_ask' && ruling !== 'engine') {
       return refuse(NEEDS_A_PERSON);
-    }
-    // The home's rules answer for every tool of the plugin's; should one ever go unanswered, it stays shut.
-    if (isOwn && home === null) {
-      return refuse(NO_RULE);
     }
     // Last, so nothing awaited above leaves a gap between the look and the act.
     if (isOver || isLate()) {
@@ -213,24 +223,21 @@ export const startJob = (run: Run, { host, holds, now, server: command = OWN_SER
     }
     const leftMs = Math.max(1, Date.parse(run.deadlineAt) - now());
     try {
-      if (!isOwn) {
-        return { content: (await HAND_TOOLS[tool]?.run(input, { sandbox, leftMs })) ?? [], ok: true };
+      if (hand) {
+        return { answer: { content: await hand.run(input, { sandbox, leftMs }), ok: true } };
       }
       const result = await server?.ask('tools/call', { name, arguments: input ?? {} }, leftMs);
-      return { content: contentOf(result), ok: valueAt(result, 'isError') !== true };
+      return { answer: { content: contentOf(result), ok: valueAt(result, 'isError') !== true } };
     } catch (error) {
-      return { content: [{ type: 'text', text: `Error: ${messageOf(error)}` }], ok: false };
+      return { answer: { content: [{ type: 'text', text: `Error: ${messageOf(error)}` }], ok: false } };
     }
   };
 
-  // The tool and, for one refused, why: never what it was given or gave back, which can be anything in the home.
-  const answer: typeof decide = async (name, input, sandbox) => {
+  // The log has the tool and, for one refused, why: never what it was given or gave back, which can be anything in the home.
+  const answer: EngineJob['answer'] = async (name, input, sandbox) => {
     const said = await decide(name, input, sandbox);
-    const [first] = said.content;
-    const isRefusal = first?.type === 'text' && first.text.startsWith(REFUSED);
-    const why = said.ok ? '' : ` · ${isRefusal ? first.text : 'failed'}`;
-    log.info(`${run.job} called ${name}${why}`);
-    return said;
+    log.info(`${run.job} called ${name}${said.refusedFor ? ` · refused: ${said.refusedFor}` : said.answer.ok ? '' : ' · failed'}`);
+    return said.answer;
   };
 
   const carryOut = async (): Promise<EngineEnd> => {
@@ -241,7 +248,7 @@ export const startJob = (run: Run, { host, holds, now, server: command = OWN_SER
     // Held before anything is awaited, so a stop in between still ends it.
     server = openServer(command);
     await greet(server);
-    const usable = toolsFor(run, await listTools(server));
+    const usable = offeredTo(run, await listTools(server));
     if ('missing' in usable) {
       return {
         reason: 'answer',
@@ -251,9 +258,10 @@ export const startJob = (run: Run, { host, holds, now, server: command = OWN_SER
     if (isOver) {
       return { reason: 'stopped', answer: '' };
     }
+    offered = usable.offered;
     running = engine.start(FOLDERS.HOME, {
       brief: briefOf(run),
-      tools: usable.tools,
+      tools: offered.map(({ engine: tool }) => tool),
       answer,
       ...(run.agent.register?.model ? { model: run.agent.register.model } : {})
     });

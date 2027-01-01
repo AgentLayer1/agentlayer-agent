@@ -180,7 +180,7 @@ export const codexHost = {
     },
     statusline: {
       level: 'partial',
-      note: `needs Codex ${STATUS_LINE_CODEX} or later, and shows in every Codex session on the machine: Codex ignores the choice in a home's config, so the operator pastes it into their own from the note init and upgrade write`
+      note: `needs Codex ${STATUS_LINE_CODEX} or later, and shows in every Codex session on the machine: Codex ignores the choice in a home's config, so the operator picks AgentLayer in /statusline once`
     },
     team: { level: 'yes' },
     mods: {

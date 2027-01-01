@@ -8,8 +8,10 @@ import type { Engine, EngineEnd, EngineJob, EngineSandbox } from '@/hosts/contra
 import { envWithoutSecrets } from '@/shared/env';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { openPeer, type Peer } from '@/shared/json-lines';
-import { bunFlags, PLUGIN_SOURCE_ROOT, pluginName, pluginVersion } from '@/shared/naming';
+import { PLUGIN_SOURCE_ROOT, pluginName, pluginVersion } from '@/shared/naming';
+import { runOwnScript } from '@/shared/own-script';
 import { serialQueue } from '@/shared/serial';
+import { messageOf } from '@/shared/utils';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 
@@ -32,7 +34,6 @@ const list = (value: unknown, ...keys: string[]): unknown[] => {
   const found = valueAt(value, ...keys);
   return Array.isArray(found) ? found : [];
 };
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const envFor = (home: string): NodeJS.ProcessEnv => {
   const account = codexAccountOf(home);
@@ -85,23 +86,13 @@ const SETUP = resolve(PLUGIN_SOURCE_ROOT, 'skills', 'init', 'scripts', 'codex-se
 
 /** Whether the limits in the home's Codex config are the ones its rules ask for now; throws when that can't be told. */
 const limitsAreCurrent = async (home: string): Promise<boolean> => {
-  const check = Bun.spawn([process.execPath, ...bunFlags(), SETUP, '--home', home, '--check'], {
+  const { isOk, out, why } = await runOwnScript([SETUP, '--home', home, '--check'], {
     cwd: home,
     env: envFor(home),
-    stdout: 'pipe',
-    stderr: 'pipe',
-    timeout: CHECK_TIMEOUT_MS,
-    killSignal: 'SIGKILL'
+    timeoutMs: CHECK_TIMEOUT_MS
   });
-  const [out, errors, code] = await Promise.all([
-    new Response(check.stdout).text(),
-    new Response(check.stderr).text(),
-    check.exited
-  ]);
-  if (code !== 0) {
-    throw new Error(
-      `this home's Codex config couldn't be checked: ${errors.trim().split('\n').at(-1) ?? `exit ${code}`}`
-    );
+  if (!isOk) {
+    throw new Error(`this home's Codex config couldn't be checked: ${why}`);
   }
   return valueAt(JSON.parse(out), 'isCurrent') === true;
 };

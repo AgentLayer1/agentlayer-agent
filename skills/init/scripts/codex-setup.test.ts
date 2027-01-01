@@ -146,7 +146,7 @@ describe('codex-setup hooks', () => {
       return JSON.parse(proc.stdout).hooks.SessionEnd[0].hooks[0].command;
     };
     expect(cliOf('git')).toContain(`"${join(copy, 'src', 'cli.ts')}"`);
-    expect(cliOf('local'), 'a clone').toContain(`"${CLI}"`);
+    expect(cliOf('local'), 'a clone').toContain(`"${join('/code/acme', 'src', 'cli.ts')}"`);
   });
 
   test('double-quotes paths with spaces and apostrophes, the one quoting sh and PowerShell share', () => {

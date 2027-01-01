@@ -421,7 +421,7 @@ describe('round 2 fixes', () => {
     const cache = pluginFolder(made, 'cache', { packages: true });
     plugins(made, [{ home: odd, root: cache }]);
     const run = await guide(made, ['--home', odd, '--marketplace']);
-    expect(run.out).toContain('claude "/agentlayer:init"');
+    expect(run.out).toContain("claude '/agentlayer:init'");
     expect(run.out).not.toContain('name=Agent');
   });
 
@@ -544,7 +544,7 @@ describe('a new agent', () => {
     plugins(made, [{ home: ada, root: cache }]);
     const run = await guide(made, ['--name', 'Ada', '--marketplace']);
     expect(run.code).toBe(0);
-    expect(run.out).toContain('cd ~/Documents/Agents/Ada && claude "/agentlayer:init name=Ada"');
+    expect(run.out).toContain("cd ~/Documents/Agents/Ada && claude '/agentlayer:init name=Ada'");
     expect(changingCalls(run)).toEqual([]);
   });
 
@@ -1008,7 +1008,7 @@ describe('the welcome screen', () => {
     ]);
     const run = await guide(made, [], '221Ada\n');
     expect(run.code).toBe(0);
-    expect(run.out).toContain('cd ~/Documents/Agents/Ada && claude "/agentlayer:init name=Ada"');
+    expect(run.out).toContain("cd ~/Documents/Agents/Ada && claude '/agentlayer:init name=Ada'");
   });
 
   test.concurrent('a name an agent already has is refused, and an empty answer with nothing left to read stops', async () => {
@@ -1195,7 +1195,7 @@ describe('packs', () => {
     plugins(made, [{ home: ada, root: pluginFolder(made, 'cache', { packages: true }) }]);
     const run = await guide(made, ['--name', 'Ada', '--marketplace', '--packs', 'media,search']);
     expect(run.code).toBe(0);
-    expect(run.out).toContain('claude "/agentlayer:init name=Ada packs=media,search"');
+    expect(run.out).toContain("claude '/agentlayer:init name=Ada packs=media,search'");
     expect(changingCalls(run)).toEqual([]);
   });
 

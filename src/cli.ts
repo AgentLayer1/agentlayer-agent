@@ -384,7 +384,7 @@ async function run(): Promise<void> {
   }
 
   if (group === 'hosts' && command === 'use') {
-    const [{ FOLDERS, isInitialized }, { chooseHost, chosenHost }] = await Promise.all([import('@/config'), import('@/hosts/chosen')]);
+    const { chooseHost, chosenHost } = await import('@/hosts/chosen');
     if (!isInitialized()) {
       throw new Error(`${FOLDERS.HOME} is not this agent's home, so there is nothing to choose for.`);
     }

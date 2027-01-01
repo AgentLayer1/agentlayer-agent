@@ -12,7 +12,7 @@ $Script:RemovalItem = $null
 $Script:RemovalShown = ''
 $Script:RemovalRemaining = @()
 
-# The CLI of the plugin copy an agent here loads, else of the usual clone, else of any copy Claude Code has of it,
+# The CLI of the plugin copy an agent here loads, else of Codex's fixed copy, else of the usual clone, else of any copy Claude Code has of it,
 # whichever folder it's installed for: an agent outside the usual folder has one too.
 function Find-FootprintCli([string[]]$Homes) {
   foreach ($folder in $Homes) {

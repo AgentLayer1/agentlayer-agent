@@ -17,7 +17,7 @@ export const subscriptionIssue = (hasSubscription: boolean, marker: string | und
     ? 'started with "claude" instead of "agent", so it bills your default login. /exit, then run "agent".'
     : null;
 
-export const claudeHost: HostAdapter = {
+export const claudeHost = {
   name: 'claude',
   title: 'Claude Code',
   column: 'Claude',
@@ -90,4 +90,4 @@ export const claudeHost: HostAdapter = {
           section: `## ⚠️ Claude subscription\n\nThis agent has its own Claude subscription, but this session ${issue} If the operator did start with "agent", \`.state/secrets/.env.claude.json\` is missing \`"${SUBSCRIPTION_MARKER}": "1"\` in its \`env\`.\n\n**Report this to the operator before anything else**: every turn until they restart bills the wrong account.`
         };
   }
-};
+} satisfies HostAdapter;

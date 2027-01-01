@@ -8,11 +8,11 @@
  * permission posture in `<home>/.codex/config.toml`, the command rules in
  * `<home>/.codex/rules/<plugin>.rules`, and the plugin's agents as custom agents in
  * `<home>/.codex/agents/<plugin>-<name>.toml`, every command pointing at the folder
- * `wiringRoot` picks (this checkout, or the fixed copy) and this home. Codex has no `@-import`. A plugin can bundle hooks, but they
- * would run from Codex's cached copy of the plugin, which lags the checkout, and need a
- * new review on every update; and a bundled MCP server can't learn which home it serves
- * (it starts inside that cache, with no workspace variable and no MCP roots). So init
- * and upgrade write these files, pinned to the live checkout. The posture is read from
+ * `wiringRoot` picks (a clone, or the fixed copy) and this home. Codex has no `@-import`. A
+ * plugin can bundle hooks, but they would run from a folder Codex deletes at each update,
+ * and need a new review each time; and a bundled MCP server can't learn which home it
+ * serves (it starts inside that folder, with no workspace variable and no MCP roots). So
+ * init and upgrade write these files, pinned to a folder that stays. The posture is read from
  * the home's Claude settings so the two hosts never drift: every read those deny is denied
  * here (the user-level files only add to them), the code path and additional directories
  * become workspace roots with `.git` writable, and every `permissions.ask` shell pattern
@@ -65,7 +65,7 @@ import { readBaseline } from './claude-baseline';
 import { askCodex } from './codex-check';
 import { carriedBlocks, commandDomains, profileDenies, spelledIn } from './codex-operator-blocks';
 import { CODEX_EFFORT, CODEX_MODEL } from './codex-model';
-import { catalogModels, contextWindowKeys } from './codex-recommended';
+import { catalogModels, contextWindowKeys } from './codex-window';
 import {
   denyGlobs,
   quote,
@@ -120,9 +120,9 @@ if (!home) {
 const homeDir = resolve(home);
 const named = flag('plugin-root');
 const ownRoot = resolve(named ?? PLUGIN_SOURCE_ROOT);
-if (codexMarketplaceOf(ownRoot, resolve(codexDataDir(), 'plugins', 'cache'))) {
+if (codexMarketplaceOf(ownRoot, codexDataDir())) {
   throw new Error(
-    `${ownRoot} is Codex's own copy, which it deletes at the next update: run skills/init/scripts/plugin-copy.ts there, then this from the copy it makes`
+    `${ownRoot} is Codex's own copy, which it deletes at the next update: run skills/init/scripts/codex-connect.ts there, which does this from a folder that stays`
   );
 }
 const pluginRoot = named ? ownRoot : wiringRoot(ownRoot, codexDataDir());

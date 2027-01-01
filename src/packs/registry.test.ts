@@ -125,14 +125,20 @@ describe('statusOf', () => {
     });
   });
 
-  test('Search needs the search permission and a key for Perplexity or SerpAPI, so a home that already had both reads as ready', () => {
+  test('Search needs its permission and a Perplexity key, or a SerpAPI one where a heartbeat on Codex can use it', () => {
     const grant = new Set(PACKS.search.grants);
-    expect(statusOf('search', probe({ allow: grant })).missing).toEqual([
-      'a Perplexity key (PERPLEXITY_API_KEY), or a SerpAPI one (SERPAPI_KEY)'
-    ]);
-    ['PERPLEXITY_API_KEY', 'SERPAPI_KEY'].forEach((only) =>
-      expect(statusOf('search', probe({ allow: grant, key: (name) => name === only })).state).toBe(PackState.Ready)
-    );
+    const withKey = (only: string, wired = false) =>
+      statusOf(
+        'search',
+        probe({
+          allow: grant,
+          key: (name) => name === only,
+          hosts: { codex: { installed: wired, wired }, antigravity: { installed: false, wired: false } }
+        })
+      );
+    expect(withKey('PERPLEXITY_API_KEY').state).toBe(PackState.Ready);
+    expect(withKey('SERPAPI_KEY').missing).toEqual(['a Perplexity key (PERPLEXITY_API_KEY)']);
+    expect(withKey('SERPAPI_KEY', true).state).toBe(PackState.Ready);
     expect(statusOf('browser', probe({ allow: new Set(PACKS.browser.grants) })).state).toBe(PackState.Ready);
   });
 

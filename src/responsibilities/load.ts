@@ -1,6 +1,5 @@
 import { FILES, FOLDERS } from '@/config';
-import { asksFor, readUserSettings } from '@/home/settings-scope';
-import { effectiveSettings } from '@/hooks/policy';
+import { asksFor, effectiveSettings } from '@/home/settings-scope';
 import { otherPluginRoots } from '@/hosts/plugin-roots';
 import { kindOf } from '@/responsibilities/kinds';
 import {
@@ -111,7 +110,7 @@ const namesOf = (tool: string): string[] =>
 /** The tools the operator's settings ask about before each call. */
 const askedEachTime = (tools: readonly string[]): string[] => {
   try {
-    const settings = effectiveSettings(FOLDERS.HOME, readUserSettings().settings);
+    const settings = effectiveSettings(FOLDERS.HOME);
     return tools.filter((tool) => namesOf(tool).some((name) => asksFor(settings, name)));
   } catch {
     // Settings that don't parse ask about nothing in the host either, and the banner says they're broken.

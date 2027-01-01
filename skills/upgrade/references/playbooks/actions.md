@@ -187,7 +187,7 @@ Carry into Step 6:
 - a restart of open Codex sessions, whenever `mcp.changed` is `true`;
 - the re-trust line, whenever `hooks.changed` is `true` (below).
 
-A refusal (`ok: false`) wrote nothing and never fails the upgrade: quote its `stderr` as a `manual:` note and go on. When
+`ok: false` never fails the upgrade: quote its `message`, and `stderr` when there is one, as a `manual:` note and go on. When
 the tool isn't available, run the generator from the shell, or, under Codex, whose shell can't write `.codex/`, hand
 the operator the line for their own terminal, in a `( … )` with both real paths. It refreshes no copy, so the
 preflight's `stale-copy` commands join the `manual:` note:

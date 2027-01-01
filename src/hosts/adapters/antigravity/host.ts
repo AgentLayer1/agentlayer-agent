@@ -1,5 +1,5 @@
 import { staticContextFiles } from '@/config';
-import { RUN_ELSEWHERE, type HookPayload, type HostAdapter, resultReply, RULES_INJECTED, type ToolCall } from '@/hosts/contract';
+import { type HookPayload, type HostAdapter, resultReply, RULES_INJECTED, type ToolCall } from '@/hosts/contract';
 import { isRecord } from '@/shared/json-block';
 import { PLUGIN_SOURCE_ROOT, pluginName } from '@/shared/naming';
 import { nativeForm, resolvedPath, samePath } from '@/shared/paths';
@@ -262,7 +262,18 @@ export const antigravityHost = {
     },
     statusline: { level: 'yes' },
     team: { level: 'yes' },
-    ...RUN_ELSEWHERE
+    mods: {
+      level: 'no',
+      note: 'instant commands, the heartbeat, bands and notices are mods, which only Claude Code runs'
+    },
+    responsibilities: {
+      level: 'partial',
+      note: 'listed, written and paused here, and card and check jobs run from cron, but model work needs a heartbeat running in Claude Code or Codex'
+    },
+    inbox: {
+      level: 'partial',
+      note: "Start on an inbox card opens a Claude Code or Codex session; the dashboard's Today tab lists each card's commands"
+    }
   },
   setup: `Add { "path": "${PLUGIN_SOURCE_ROOT}" } to the entries in ~/.gemini/config/plugins.json, start Antigravity in this home, run the upgrade skill, and paste the settings from the note it writes (.state/updates/antigravity-user-config.md)`,
   readPayload,

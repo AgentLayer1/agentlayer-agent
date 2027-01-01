@@ -57,6 +57,10 @@ const writePromptFile = (name: string, prompt: string, now: Date): string => {
   return path;
 };
 
+/** What a session whose host would act on a card's own words is told: a line of ours, naming the file that holds them. */
+export const takeUp = (path: string): string =>
+  `Take up the inbox item in '${path}'. Read all of it first, then do what it says.`;
+
 /** The launcher that can open a session from here; none when a Start is the operator's to run by hand. */
 export const launcherFor = ({ adapters, env }: StartContext): SessionLauncher | undefined => adapters.find((adapter) => adapter.isHere(env));
 
@@ -80,7 +84,7 @@ export const startPrompt = (
     const message =
       isOurs || session.takesAnyText
         ? prompt
-        : `Take up the inbox item in '${writePromptFile(randomUUID(), prompt, now)}'. Read all of it first, then do what it says.`;
+        : takeUp(writePromptFile(randomUUID(), prompt, now));
     const command = session.command(home);
     if (launcher) {
       return { where: launcher.start({ home, prompt: message, launcher: command, title }) };

@@ -761,6 +761,10 @@ describe('renderDashboardHtml', () => {
     expect(html).toContain('/stamp &lt;note&gt;');
     expect(html).toContain('stamp_stats');
     expect(html).toContain('On Codex: Ask the agent to stamp it.');
+    const snapshot = makeSnapshot();
+    const claudeOnly = renderDashboardHtml({ ...snapshot, runtime: { ...snapshot.runtime, runsCodex: false } });
+    expect(claudeOnly, 'nothing about a host this home doesn’t use').not.toContain('On Codex:');
+    expect(claudeOnly).not.toContain('what Codex has instead');
     expect(html).toContain('Claude Code 9.9.9 or newer');
     expect(html).toContain('Loaded on this machine, last on 2026-06-10 (v0.1.4).');
   });
@@ -1154,7 +1158,7 @@ describe('renderDashboardHtml', () => {
     expect(page).toContain('<button class="subtab active" data-subtab="now">Now</button><button class="subtab" data-subtab="jobs">Jobs</button><button class="subtab" data-subtab="runs">Runs</button>');
     const now = page.slice(page.indexOf('data-subpanel="now"'), page.indexOf('data-subpanel="jobs"'));
     expect(now).toContain('Live · last tick 09:59');
-    expect(now).toContain('Runner tab <span class="tid">Ada · heartbeat</span>');
+    expect(now).toContain('Runner <span class="tid">Ada · heartbeat</span>');
     expect(now).toContain('<span class="tid">tasks</span> <span class="dim">· schedule · 4m of 45m</span>');
     expect(now).toContain('<h2>Waiting<i></i><span class="right">1</span></h2>');
     expect(now).toContain('<span class="tid">pr-replies</span>');

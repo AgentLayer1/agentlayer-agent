@@ -80,7 +80,7 @@ al_folder_problem() {
 # this agent's sends it to the wrong brain. A pin at this agent's own folder is fine.
 al_pin_problem() {
   local pin=${AGENT_HOME:-} settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json" where="in your shell"
-  if [[ -z $pin && -f $settings ]]; then
+  if [[ -z $pin && -f $settings && $(al_host_of "$1") == claude ]]; then
     pin=$(sed -n 's/.*"AGENT_HOME"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$settings" | head -n 1)
     where="in your Claude Code settings"
   fi
@@ -144,9 +144,10 @@ al_plugin_listing() {
 
 # al_plugin_for_home <home> [plugin] [marketplace]: sets AL_PLUGIN_SOURCE (its marketplace), AL_PLUGIN_ROOT,
 # AL_PLUGIN_ENABLED, AL_PLUGIN_SCOPE, AL_PLUGIN_DEV and AL_PLUGIN_RUNS_ON for a plugin (agentlayer unless named, from
-# that marketplace when one is named) in a home; a user-wide copy is the fallback, then Codex's for one that runs there.
+# that marketplace when one is named) in a home: Codex's for an agent that runs there, else the home's own, else a
+# user-wide one.
 al_plugin_for_home() {
-  if [[ ${2:-$AL_PLUGIN} == "$AL_PLUGIN" && $(al_host_of "$1") == codex ]] && al_codex_wired "$1"; then
+  if [[ ${2:-$AL_PLUGIN} == "$AL_PLUGIN" ]] && al_codex_wired "$1" && [[ $(al_host_of "$1") == codex ]]; then
     al_codex_as_plugin
   else
     al_claude_plugin_for_home "$@"

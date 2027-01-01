@@ -18,11 +18,11 @@ const NO_EMAIL = "The scout's searches and fetches never carry an email address.
 const NO_PRIVATE_NAME = "The scout's searches and fetches never carry a name from the operator's private folders.";
 const HOME_ONLY = "The brain refresh writes inside the home only, never into a .git folder or the home's own state.";
 
-export type Verdict = { decision: 'allow' | 'deny'; reason?: string };
+export type Verdict = { decision: 'allow' } | { decision: 'deny'; reason: string };
 /** `engine` passes the call on: the rules here have nothing against it, and the engine's own check still decides. */
 export type Ruling = Verdict | 'engine';
 
-export const allow: Verdict = { decision: 'allow' };
+const allow: Verdict = { decision: 'allow' };
 export const deny = (reason: string): Verdict => ({ decision: 'deny', reason });
 
 export interface Call {

@@ -77,7 +77,6 @@ describe('codexEngine', () => {
     ['an API key pays', { account: 'apiKey' }, 'API key'],
     ['the work goes to another address', { address: 'https://proxy.example.com' }, 'another address'],
     ['Codex ignores the home’s settings', { disabled: 'the folder is not trusted' }, 'the folder is not trusted'],
-    ['the home’s profile is missing', { config: { features: { network_proxy: true } } }, 'limits'],
     ['the site limit is off', { config: { permissions: { agentlayer: {} } } }, 'set network_proxy = true'],
     ['the home’s limits aren’t in its config', { config: { features: { network_proxy: true } } }, 'limits'],
     ['Codex says nothing of isolation', { isolated: false }, "didn't confirm"],

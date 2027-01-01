@@ -348,7 +348,7 @@ export const FILES = {
   get NOTES() {
     return resolve(ledgerRoot(), 'notes.json');
   },
-  /** The runner tab's lock and beat: which Claude Code tab runs the model work, written only by that tab's mod. */
+  /** The heartbeat's lock and beat: who runs its model work, written only by whoever holds it. */
   get RUNNER() {
     return resolve(liveRoot(), 'heartbeat', 'runner.json');
   },

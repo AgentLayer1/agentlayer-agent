@@ -62,13 +62,11 @@ export const holdsLock = (token: string, now: () => number): boolean => {
   return found?.token === token && (isLive(found, now()) || beatLock(token, now));
 };
 
-/** Removes the lock while it still carries `token`; whether it did. */
-export const dropLock = (token: string): boolean =>
+/** Removes the lock while it still carries `token`. */
+export const dropLock = (token: string): void =>
   withLease(FILES.RUNNER, (held) => {
-    if (readRunner()?.token !== token) {
-      return false;
+    if (readRunner()?.token === token) {
+      held();
+      rmSync(FILES.RUNNER, { force: true });
     }
-    held();
-    rmSync(FILES.RUNNER, { force: true });
-    return true;
   });

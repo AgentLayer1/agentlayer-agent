@@ -62,8 +62,8 @@ const unshowable = (path: string, userHome: string): string | null => {
   if (real !== path) {
     return `${path} leads to ${real}: name that folder itself`;
   }
-  if (path.includes(',')) {
-    return `${path} has a comma in its name, which the list of repositories can't hold`;
+  if (path.includes(',') || path !== path.trim()) {
+    return `${path} has a comma in its name, or a space at one end, which the list of repositories can't hold`;
   }
   const isPrivate = path.split(/[\\/]/).some((part) => part.startsWith('.')) || isInside(path, join(userHome, 'Library'));
   return isPrivate ? `${path} is where programs keep their own settings, not code` : null;
@@ -92,18 +92,16 @@ const problemWith = (
   if (hidden) {
     return hidden;
   }
-  const repo = codePath;
-  if (holdsMore(repo, home, userHome)) {
+  if (holdsMore(codePath, home, userHome)) {
     return `${codePath} holds more than code: name the repository itself`;
   }
   if (writableFolder === undefined) {
     return null;
   }
-  const folder = writableFolder;
-  if (![repo, dirname(repo)].includes(folder)) {
+  if (![codePath, dirname(codePath)].includes(writableFolder)) {
     return `${writableFolder} is neither ${codePath} nor the folder it sits in`;
   }
-  return holdsMore(folder, home, userHome)
+  return holdsMore(writableFolder, home, userHome)
     ? `${writableFolder} holds more than code: give the repository alone`
     : null;
 };

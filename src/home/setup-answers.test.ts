@@ -128,7 +128,8 @@ test('refuses what it can’t use before writing anything', () => {
     [{ codePath: linked(folder('keys'), join(home, 'code')) }, 'leads to'],
     [{ codePath: folder('.ssh') }, 'not code'],
     [{ codePath: folder('Library', 'LaunchAgents') }, 'not code'],
-    [{ codePath: folder('First, Inc') }, 'has a comma']
+    [{ codePath: folder('First, Inc') }, 'has a comma'],
+    [{ codePath: folder('code', 'app ') }, 'a space at one end']
   ];
   refused.forEach(([answers, why]) => expect(() => save(answers), why).toThrow(why));
   expect(existsSync(join(home, '.claude'))).toBe(false);

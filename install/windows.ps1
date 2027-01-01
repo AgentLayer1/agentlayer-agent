@@ -45,6 +45,8 @@ $Script:Listing = $null
 $Script:ListingFor = ''
 $Script:PathFromHome = $false
 $Script:NewAgent = $false
+# Its folder, once it has a name.
+$Script:NewHome = ''
 # Where the plugin comes from, settled once (see New-Plan).
 $Script:Chosen = $null
 # Set while the agents' own checks run: a passing one stays off the list, which is the machine's, and shows in the table.

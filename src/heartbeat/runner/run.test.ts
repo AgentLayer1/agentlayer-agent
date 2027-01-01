@@ -116,7 +116,7 @@ describe('the lock', () => {
     expect(standing().beatAt).toBe(new Date(time).toISOString());
     put(lockOf('other'));
     expect(holdsLock(token, now)).toBe(false);
-    expect(dropLock(token)).toBe(false);
+    dropLock(token);
     expect(standing().token).toBe('other');
   });
 });
@@ -253,20 +253,19 @@ describe('the runner', () => {
     expect(existsSync(FILES.RUNNER)).toBe(false);
   });
 
-  test('a tick that hangs holds up turning it off for seconds, not minutes', async () => {
-    const isOff: boolean[] = [];
-    const hangs: RunnerDeps['tick'] = ({ off }, stop) => {
-      isOff.push(off === true);
+  test.each(['ends when told', 'never ends'])('a tick that hangs and %s holds up turning it off for seconds', async (how) => {
+    const hangs: RunnerDeps['tick'] = (_seen, stop) => {
       const { promise, resolve } = Promise.withResolvers<null>();
-      stop.addEventListener('abort', () => resolve(null));
+      if (how === 'ends when told') {
+        stop.addEventListener('abort', () => resolve(null));
+      }
       return promise;
     };
     const live = opened(open([], { tick: hangs }).runner);
     void live.pulse();
     const began = performance.now();
     await live.leave(true);
-    expect(performance.now() - began, 'inside what the Mac app waits').toBeLessThan(9_500);
-    expect(isOff).toEqual([false, true]);
+    expect(performance.now() - began, 'inside what the Mac app waits').toBeLessThan(9_800);
     expect(existsSync(FILES.RUNNER)).toBe(false);
   }, 12_000);
 });

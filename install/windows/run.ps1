@@ -95,7 +95,9 @@ function Invoke-Guide {
   # belong to setting an agent up, or preparing a PC for one: checking agents already here never asks.
   $Script:SelectedPacks = $Packs
   $adding = $Name -or $HomeFolder -or $Script:NewAgent -or $homes.Count -eq 0
-  Read-HostChoice $homes ($adding -or $Script:Goal -eq 'prereqs')
+  $named = if ($HomeFolder) { [IO.Path]::GetFullPath($HomeFolder) } elseif ($Name) { Join-Path $Script:AgentsDir $Name } else { '' }
+  if ($named -and (Get-HomePlugin $named) -eq $Script:Plugin) { Read-HostChoice @($named) $false }
+  else { Read-HostChoice $homes ($adding -or $Script:Goal -eq 'prereqs') }
   $asked = -not $Script:SelectedPacks -and $Script:Mode -ne 'check' -and ($adding -or $Script:Goal -eq 'prereqs')
   if (-not $Script:SelectedPacks -and -not $asked) { $Script:SelectedPacks = 'none' }
   if ($asked) {
@@ -245,7 +247,7 @@ function Invoke-Guide {
   }
 
   if ($newHome) {
-    $Script:NewAgent = $true
+    $Script:NewHome = $newHome
     Write-Host ''
     Write-Host "  $($Script:Bold)New agent: $(Split-Path $newHome -Leaf)$($Script:Reset)"
     Write-Host ''
@@ -268,7 +270,7 @@ function Invoke-Guide {
   }
   $roots = @()
   foreach ($target in $targets) {
-    if ($(if ($newHome) { $Script:App } else { Get-HostOf $target }) -eq 'codex') {
+    if ((Get-HostOf $target) -eq 'codex') {
       $roots = @(Invoke-CodexSteps $target $roots)
       continue
     }

@@ -260,7 +260,7 @@ function Get-PinProblem([string]$Target) {
   $pin = $env:AGENT_HOME
   $where = 'in your shell'
   $settings = Join-Path $(if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-Path $HOME '.claude' }) 'settings.json'
-  if (-not $pin -and (Test-Path $settings)) {
+  if (-not $pin -and (Test-Path $settings) -and (Get-HostOf $Target) -eq 'claude') {
     try { $pin = [string](Get-Content $settings -Raw | ConvertFrom-Json).env.AGENT_HOME } catch { $pin = '' }
     $where = 'in your Claude Code settings'
   }

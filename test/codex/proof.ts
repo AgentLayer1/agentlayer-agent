@@ -10,6 +10,7 @@
 import { codexAccountOf } from '@/home/codex-account';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { openPeer, type Peer } from '@/shared/json-lines';
+import { takeUp } from '../../src/sessions/launch';
 import { pluginName } from '@/shared/naming';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -393,17 +394,16 @@ const checkSandbox = async (): Promise<void> => {
   }
 };
 
-/** The opening line inbox Start will use: a card in a file, its skill named only there. */
+/** The opening line inbox Start uses: a card in a file, its skill named only there. */
 const checkCard = (): void => {
   const card = join(ROOT, `${crypto.randomUUID()}.prompt`);
   writeFileSync(
     card,
     `/${pluginName()}:humanizer Rewrite this in one plain sentence and change no file: "The café serves as a vibrant testament to community."\n`
   );
-  const line = `Take up the inbox item in '${card}'. Read all of it first, then do what it says.`;
   const { status, stdout, stderr } = spawnSync(
     'codex',
-    ['exec', '--ephemeral', '--skip-git-repo-check', '--json', '-C', HOME, ...STORE, '--', line],
+    ['exec', '--ephemeral', '--skip-git-repo-check', '--json', '-C', HOME, ...STORE, '--', takeUp(card)],
     {
       encoding: 'utf-8',
       env: accountEnv,

@@ -7,7 +7,9 @@ import { SEARCH_KEYS } from '@/browser/web-search';
 import { agentDisplayName } from '@/shared/agent-name';
 import { isDeclared } from '@/shared/env';
 import { log as baseLog } from '@/shared/log';
-import { bunFlags, CLI_PATH, PLUGIN_SOURCE_ROOT } from '@/shared/naming';
+import { CLI_PATH, PLUGIN_SOURCE_ROOT } from '@/shared/naming';
+import { runOwnScript } from '@/shared/own-script';
+import { messageOf } from '@/shared/utils';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { MINUTE_MS, clockOf, parseAnswer, parseJson } from '../../../mods/heartbeat/contract';
@@ -23,8 +25,8 @@ const SLEPT_MS = 2 * MINUTE_MS;
 // One that hangs would leave the lock beating over a heartbeat that does nothing.
 const TICK_TIMEOUT_MS = 2 * MINUTE_MS;
 
-// The Mac app gives a runner ten seconds to let its lock go: the tick under way gets half, and the last one the rest.
-const LEAVING_MS = 4_000;
+// The Mac app gives a runner ten seconds to let its lock go: the tick under way gets half of these, the last one the rest.
+const LEAVING_MS = 9_000;
 
 type Ends = NonNullable<Seen['ended']>;
 
@@ -41,29 +43,20 @@ export interface RunnerDeps {
 
 /** `heartbeat tick` in a process of its own, as Claude's runner asks it, so the rules are one and always the newest. */
 const tickOnce = async (seen: Seen, signal: AbortSignal): Promise<Answer | null> => {
-  const child = Bun.spawn([process.execPath, ...bunFlags(), CLI_PATH, 'heartbeat', 'tick'], {
+  const { isOk, out, why } = await runOwnScript([CLI_PATH, 'heartbeat', 'tick'], {
     cwd: FOLDERS.HOME,
     env: { ...process.env, AGENT_HOME: FOLDERS.HOME },
-    stdin: Buffer.from(JSON.stringify(seen)),
-    stdout: 'pipe',
-    stderr: 'pipe',
-    signal,
-    timeout: TICK_TIMEOUT_MS,
-    killSignal: 'SIGKILL'
+    timeoutMs: TICK_TIMEOUT_MS,
+    stdin: JSON.stringify(seen),
+    signal
   });
-  const [out, errors, code] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited
-  ]);
-  const answer = code === 0 ? parseAnswer(out) : null;
+  const answer = isOk ? parseAnswer(out) : null;
   if (!answer) {
-    log.warn(`the tick failed: ${errors.trim().split('\n').at(-1) || `exit ${code}`}`);
+    log.warn(`the tick failed: ${why}`);
   }
   return answer;
 };
 
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const inboxWaits = (): boolean => {
   try {
@@ -239,17 +232,21 @@ export const openRunner = ({
 
   const leave = async (isOff: boolean): Promise<void> => {
     isLeaving = true;
-    const within = <T>(work: Promise<T>): Promise<T> => {
-      const late = setTimeout(() => stopTick.abort(), LEAVING_MS);
-      return work.finally(() => clearTimeout(late));
-    };
-    try {
-      await Promise.all([within(ticking?.catch(() => undefined) ?? Promise.resolve()), stopJobs([...jobs.keys()], 'off')]);
+    const underWay = stopTick;
+    const late = setTimeout(() => underWay.abort(), LEAVING_MS / 2);
+    const finish = async (): Promise<void> => {
+      await Promise.all([ticking?.catch(() => undefined), stopJobs([...jobs.keys()], 'off')]);
       if (isOff && readRunner()?.token === token) {
         stopTick = new AbortController();
-        await within(ask(true));
+        await ask(true);
       }
+    };
+    // Whatever hangs, the lock goes in time: what it held up ends with this process.
+    try {
+      await Promise.race([finish(), Bun.sleep(LEAVING_MS)]);
     } finally {
+      clearTimeout(late);
+      stopTick.abort();
       dropLock(token);
     }
   };

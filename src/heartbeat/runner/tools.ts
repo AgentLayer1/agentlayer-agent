@@ -1,6 +1,5 @@
 import { FOLDERS } from '@/config';
-import { readUserSettings } from '@/home/settings-scope';
-import { effectiveSettings } from '@/hooks/policy';
+import { effectiveSettings } from '@/home/settings-scope';
 import type { EngineContent, EngineSandbox, ToolCall } from '@/hosts/contract';
 import { mkdirSync, writeFileSync } from '@/shared/home-files';
 import { stringsOf, valueAt } from '@/shared/json-block';
@@ -162,13 +161,13 @@ const globTool: HandTool = {
 };
 
 const GREP_MS = 60_000;
-const GREP_MODES = ['files_with_matches', 'content', 'count'] as const;
+const GREP_MODES = ['files_with_matches', 'content'] as const;
 const GREP_LINES = 250;
 
 const GREP_INPUT = z.object({
   pattern: z.string().min(1).describe('A POSIX extended regular expression: `[0-9]`, never `\\d`.'),
   path: z.string().optional().describe('The file or folder to search; the home when left out.'),
-  glob: z.string().optional().describe('Only files whose name matches, such as `*.md`.'),
+  glob: z.string().optional().describe('Only files whose name matches, such as `*.md` or `*.{md,txt}`.'),
   output_mode: z.enum(GREP_MODES).optional().describe('`files_with_matches` when left out.'),
   '-i': z.boolean().optional().describe('Ignore case.'),
   '-C': z.number().int().min(0).max(20).optional().describe('Lines around each match, with `content`.'),
@@ -177,26 +176,30 @@ const GREP_INPUT = z.object({
 
 /** What grep printed with `--null`, a file's name ended by a zero byte, as its usual lines: none of a file the home blocks. */
 const foundBy = (out: string, mode: (typeof GREP_MODES)[number]): string[] => {
-  const readableFiles = new Map<string, boolean>();
+  const known = new Map<string, boolean>();
   const isShown = (path: string): boolean => {
-    const known = readableFiles.get(path) ?? isReadableUnasked(path);
-    readableFiles.set(path, known);
-    return known;
+    const isOpen = known.get(path) ?? isReadableUnasked(path);
+    known.set(path, isOpen);
+    return isOpen;
   };
-  if (mode === 'files_with_matches') {
-    return out.split('\0').filter((path) => path && isShown(path));
-  }
-  return out.split('\n').flatMap((line) => {
-    // A Mac's grep still ends the name with a colon when it counts.
-    const zero = line.indexOf('\0');
-    const at = zero === -1 && mode === 'count' ? line.lastIndexOf(':') : zero;
-    return at > 0 && isShown(line.slice(0, at)) ? [`${line.slice(0, at)}:${line.slice(at + 1)}`] : [];
-  });
+  return mode === 'content'
+    ? out.split('\n').flatMap((line) => {
+        const end = line.indexOf('\0');
+        return end > 0 && isShown(line.slice(0, end)) ? [`${line.slice(0, end)}:${line.slice(end + 1)}`] : [];
+      })
+    : out.split('\0').filter((path) => path && isShown(path));
+};
+
+/** A name pattern as grep takes it, which has no `{a,b}`: one for each. */
+const namesIn = (glob: string): string[] => {
+  const name = glob.split('/').at(-1) ?? glob;
+  const [whole, choices] = /\{([^{}]*)\}/.exec(name) ?? [];
+  return whole && choices !== undefined ? choices.split(',').flatMap((choice) => namesIn(name.replace(whole, () => choice))) : [name];
 };
 
 const grepTool: HandTool = {
   description:
-    'Searches the text of files. Leaves out .git, node_modules, and any file this home blocks. Returns the files that match, their matching lines, or a count for each.',
+    'Searches the text of files. Leaves out .git, node_modules, and any file this home blocks. Returns the files that match, or their matching lines.',
   inputSchema: GREP_INPUT,
   isReadOnly: true,
   asks: (input) => ({ kind: 'read', path: inHome(field(input, 'path')) }),
@@ -205,27 +208,29 @@ const grepTool: HandTool = {
   run: async (input, { sandbox, leftMs }) => {
     const asked = GREP_INPUT.parse(input);
     const { pattern, path = '', glob, output_mode: mode = 'files_with_matches', head_limit = GREP_LINES } = asked;
+    const target = inHome(path);
+    statSync(target);
     const { code, out, err } = await sandbox.run(
       [
         unixProgram('grep'),
         '-rEIsH',
         '--null',
         ...SKIPPED.map((name) => `--exclude-dir=${name}`),
-        ...(glob ? [`--include=${glob.split('/').at(-1) ?? glob}`] : []),
+        ...(glob ? namesIn(glob).map((name) => `--include=${name}`) : []),
         ...(asked['-i'] ? ['-i'] : []),
-        ...(mode === 'content' ? ['-n', `-C${asked['-C'] ?? 0}`] : [mode === 'count' ? '-c' : '-l']),
+        ...(mode === 'content' ? ['-n', `-C${asked['-C'] ?? 0}`] : ['-l']),
         '-e',
         pattern,
         '--',
-        inHome(path)
+        target
       ],
       Math.min(GREP_MS, leftMs)
     );
-    // Above 1 something went wrong, a file it couldn't open included, which `-s` keeps quiet about.
-    if (code > 1 && !out.trim() && err.trim()) {
-      throw new Error(err.trim());
+    // 2 also means a file it couldn't open, which is every search that meets one the sandbox keeps shut.
+    if (code > 2 || (code === 2 && !out && err.trim())) {
+      throw new Error(err.trim() || 'The search was stopped before it finished; look in a smaller folder.');
     }
-    const lines = foundBy(out, mode).filter((line) => !(mode === 'count' && line.endsWith(':0')));
+    const lines = foundBy(out, mode);
     const more = lines.length > head_limit ? [`[${head_limit} of ${lines.length} lines.]`] : [];
     return say([...lines.slice(0, head_limit), ...more].join('\n').slice(0, MAX_CHARS) || 'No matches.');
   }
@@ -322,7 +327,7 @@ const skillTool: HandTool = {
     const { skill, args = '' } = SKILL_INPUT.parse(input);
     const asked = skill.replace(/^\//, '');
     const name = asked.replace(new RegExp(`^${pluginName()}:`), '');
-    const permissions = valueAt(effectiveSettings(FOLDERS.HOME, readUserSettings().settings), 'permissions');
+    const permissions = valueAt(effectiveSettings(FOLDERS.HOME), 'permissions');
     const held = ['deny', 'ask'].flatMap((list) => stringsOf(valueAt(permissions, list)));
     if (held.some((rule) => namesSkill(rule, name))) {
       throw new Error(onlyTheOperator(name));

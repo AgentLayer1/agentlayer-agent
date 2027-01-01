@@ -102,7 +102,7 @@ export const heartbeatPage = (
         icon: '⏸',
         label: 'no runner',
         tone: 'warn',
-        line: `Ticking with no runner tab · last tick ${last}${view.waiting.length ? ` · ${view.waiting.length} waiting` : ''}`
+        line: `Ticking with no runner · last tick ${last}${view.waiting.length ? ` · ${view.waiting.length} waiting` : ''}`
       };
     }
     if (health === 'stopped') {
@@ -132,8 +132,8 @@ export const heartbeatPage = (
     const health = healthOf(view, now);
     const look = healthLook(health, view, now);
     const runner = view.runner
-      ? row(`beat ${esc(clock(view.runner.beatAt, now))}`, `Runner tab <span class="tid">${esc(view.runner.title)}</span>`)
-      : row('runner', health === 'checks' ? 'None needed for checks' : 'No runner tab holds the heartbeat');
+      ? row(`beat ${esc(clock(view.runner.beatAt, now))}`, `Runner <span class="tid">${esc(view.runner.title)}</span>`)
+      : row('runner', health === 'checks' ? 'None needed for checks' : 'No runner holds the heartbeat');
     const hints: Readonly<Record<Health, string>> = {
       live: '',
       checks: `Work that needs a model is off. To turn it on, switch the heartbeat to Claude or Codex in the Mac app, or ${esc(config.start)}.`,

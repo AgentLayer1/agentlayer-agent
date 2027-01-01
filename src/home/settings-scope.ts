@@ -110,3 +110,7 @@ export const mergeSettings = (lower: Json, higher: Json, parent?: string): Json 
       ];
     })
   );
+
+/** What holds in a home: the operator's own Claude settings under the home's two, as Claude Code applies them there. */
+export const effectiveSettings = (home: string, userSettings: Json = readUserSettings().settings): Json =>
+  mergeSettings(userSettings, readMergedSettings(home).merged);

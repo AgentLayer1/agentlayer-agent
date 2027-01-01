@@ -18,7 +18,7 @@ export const DEFAULT_EVERY_MINUTES = 55;
 
 export const SHELL = { none: 'none', declared: 'declared' } as const satisfies Record<string, Shell>;
 
-/** `live/heartbeat/runner.json`, which only the runner tab's mod writes. */
+/** `live/heartbeat/runner.json`, which only the runner holding the heartbeat writes. */
 export interface RunnerLock {
   token: string;
   session: string;

@@ -19,7 +19,7 @@ al_footprint() {
   bun "$AL_FOOTPRINT" footprint "$@" </dev/null
 }
 
-# The CLI of the plugin copy an agent here loads, else of the usual clone, else of any copy Claude Code has of it,
+# The CLI of the plugin copy an agent here loads, else of Codex's fixed copy, else of the usual clone, else of any copy Claude Code has of it,
 # whichever folder it's installed for: an agent outside the usual folder has one too.
 al_footprint_cli() {
   local home plugin root

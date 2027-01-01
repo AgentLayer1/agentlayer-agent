@@ -32,9 +32,10 @@ import {
   type Machine
 } from './items';
 
-/** Everything of the fixed copy Codex marketplace installs run from: the folder, its record, and what a cut-off update left. */
-const fixedCopyNames = (root: string): string[] =>
-  existsSync(root) ? readdirSync(root).filter((name) => /^plugin(\.|$)/.test(name)) : [];
+const namesIn = (folder: string): string[] => (existsSync(folder) ? readdirSync(folder) : []);
+
+/** The fixed copy Codex marketplace installs run from, or what a cut-off update left of one. */
+const isFixedCopy = (name: string): boolean => /^plugin(\.|$)/.test(name);
 
 const history = (machine: Machine): FootprintItem[] => {
   const { dirs, plugin } = machine;
@@ -91,7 +92,7 @@ const history = (machine: Machine): FootprintItem[] => {
     ...own,
     ...orphans,
     // Left behind, so it comes after the histories inside it: it goes only once they have.
-    ...when(existsSync(root) && readdirSync(root).length !== (fixedCopyNames(root).length || -1), {
+    ...when(existsSync(root) && (namesIn(root).length === 0 || !namesIn(root).every(isFixedCopy)), {
       id: 'history-root',
       group: GROUPS.LEFTOVER,
       area: 'History',
@@ -277,8 +278,8 @@ const fixedCopy = (machine: Machine): FootprintItem[] => {
   const { platform, user } = machine.dirs;
   const copy = pluginCopyOf(user);
   const root = dirname(copy);
-  const names = fixedCopyNames(root);
-  const isAlone = names.length > 0 && readdirSync(root).length === names.length;
+  const names = namesIn(root).filter(isFixedCopy);
+  const isAlone = namesIn(root).length === names.length;
   return when(names.length > 0, {
     id: 'codex-plugin-copy',
     group: GROUPS.SHARED,

@@ -55,6 +55,9 @@ export function writeFileAtomic(path: string, content: string | Uint8Array, mode
   }
 }
 
+/** What went wrong, in the words of whatever was thrown. */
+export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 export const countOf = (count: number, unit: string): string => `${count} ${unit}${count === 1 ? '' : 's'}`;
 
 /** Atomic JSON write — thin wrapper over `writeFileAtomic`. */

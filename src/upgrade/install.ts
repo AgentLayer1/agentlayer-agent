@@ -8,7 +8,7 @@ import { runGroup } from '@/shared/process-group';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, relative, sep } from 'node:path';
-import { copiedFrom, copyFetched, pluginCopyOf, refreshPluginCopy, wiringRoot, type CopyResult } from './plugin-copy';
+import { codexMarketplaceOf, copiedFrom, pluginCopyOf, refreshPluginCopy, type CopyResult } from './plugin-copy';
 import { compareSemver } from './version';
 
 /** How the running plugin got onto this machine, which decides how it is brought up to date. */
@@ -31,21 +31,18 @@ export interface InstallFacts {
   readonly origin: string | null;
 }
 
-// The marketplace a host's cache names `root` by, its first folder under `cache`; undefined when `root` is elsewhere.
-const cachedUnder = (cache: string, root: string): string | undefined =>
-  isInside(root, cache) ? relative(cache, root).split(sep)[0] || undefined : undefined;
-
 /**
  * Which install `facts` describe: a host's version-pinned cache by its path, else a git checkout, which is a fork unless
  * its origin is the upstream the manifest names. The maintainer's own checkout is a checkout like any other; it is never
  * behind, since it cuts the releases.
  */
 export const installOf = (facts: InstallFacts): Install => {
-  const claude = cachedUnder(join(facts.claudeDir, 'plugins', 'cache'), facts.root);
+  const claudeCache = join(facts.claudeDir, 'plugins', 'cache');
+  const claude = isInside(facts.root, claudeCache) ? relative(claudeCache, facts.root).split(sep)[0] : undefined;
   if (claude) {
     return { kind: 'claude-marketplace', marketplace: claude };
   }
-  const codex = cachedUnder(join(facts.codexDir, 'plugins', 'cache'), facts.root);
+  const codex = codexMarketplaceOf(facts.root, facts.codexDir);
   if (codex) {
     return { kind: 'codex', marketplace: codex };
   }
@@ -86,12 +83,6 @@ export const installNow = async (upstream: string): Promise<Install> => {
 /** Brings the fixed copy to the version in `source`, a folder of the operator's Codex. */
 export const refreshCopyFrom = (source: string): Promise<CopyResult> =>
   refreshPluginCopy({ source, codexDir: codexDataDir() });
-
-/** Brings it to the newest version their Codex has fetched, when Codex fetches the plugin at all. */
-export const refreshCopy = (): Promise<CopyResult | null> => copyFetched(FOLDERS.ROOT, { codexDir: codexDataDir() });
-
-/** The plugin folder this home's Codex wiring names. */
-export const codexWiringRoot = (): string => wiringRoot(FOLDERS.ROOT, codexDataDir());
 
 const RELEASE_TAG = /^[0-9a-f]+\trefs\/tags\/v(\d+\.\d+\.\d+)$/;
 

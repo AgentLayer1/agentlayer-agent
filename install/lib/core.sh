@@ -26,6 +26,8 @@ AL_KEY=""
 AL_NAME=""
 AL_NEW_AGENT=""
 AL_HOME=""
+# claude or codex, for the agent being set up; a flag or a question settles it.
+AL_HOST=""
 # The packs whose tools this machine gets ready, comma-separated, or "none"; asked once when empty. Read from the
 # environment too, so tests that aren't about packs skip the questions.
 AL_PACKS=${AL_PACKS:-}
@@ -142,10 +144,10 @@ al_parse_args() {
   if [[ -n $AL_NAME && ! $AL_NAME =~ $AL_NAME_PATTERN ]]; then
     al_die "\"$AL_NAME\" won't work as a name. Use letters, digits, spaces and hyphens, starting with a letter or digit." 2
   fi
-  if [[ -n ${AL_HOST:-} && ! $AL_HOST =~ ^(claude|codex)$ ]]; then
+  if [[ -n $AL_HOST && ! $AL_HOST =~ ^(claude|codex)$ ]]; then
     al_die "\"$AL_HOST\" isn't an app the guide sets up: claude or codex." 2
   fi
-  if [[ -n $AL_TEAM && ${AL_HOST:-} == codex ]]; then
+  if [[ -n $AL_TEAM && $AL_HOST == codex ]]; then
     al_die "A team's plugin runs in Claude Code for now: leave out --host codex." 2
   fi
   # A team's plugin settles the app, so nothing asks.

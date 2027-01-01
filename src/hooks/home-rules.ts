@@ -1,7 +1,7 @@
 import { FOLDERS } from '@/config';
-import { readUserSettings } from '@/home/settings-scope';
+import { effectiveSettings, readUserSettings } from '@/home/settings-scope';
 import { shellGuard } from '@/hooks/guard';
-import { effectiveSettings, policyDecision } from '@/hooks/policy';
+import { policyDecision } from '@/hooks/policy';
 import type { HostAdapter, PolicyDecision, ToolCall } from '@/hosts/contract';
 import { log as baseLog } from '@/shared/log';
 

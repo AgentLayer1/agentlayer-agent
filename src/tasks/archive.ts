@@ -1,9 +1,8 @@
 import { mkdirSync, renameSync } from '@/shared/home-files';
+import { isClosed } from '@/work/views';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { scanAllTasks } from './scan';
-
-const CLOSED: readonly string[] = ['done', 'cancelled'];
 
 interface Archived {
   /** The ids moved. */
@@ -15,7 +14,7 @@ interface Archived {
 /** Moves every closed task into its project's `tasks/archive/`, which the active board never reads. */
 export const archiveClosed = (): Archived =>
   scanAllTasks()
-    .filter(({ frontmatter }) => CLOSED.includes(frontmatter.status))
+    .filter(({ frontmatter }) => isClosed(frontmatter.status))
     .reduce<Archived>(
       (moved, { filePath, frontmatter }) => {
         const target = join(dirname(filePath), 'archive', basename(filePath));

@@ -28,7 +28,7 @@ import { isInside, resolvedPath } from '@/shared/paths';
 import { bashNote } from '@/shared/programs';
 import { toLf } from '@/shared/text';
 import { readable, ReadRefused } from '@/shared/readable';
-import { homeRules, unscopedRules } from '@/shared/weight';
+import { homeRules } from '@/shared/weight';
 import { existsSync, readFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 
@@ -188,13 +188,14 @@ export async function sessionStart({
               ? `<!-- file: ${name}, continued: ${host.title} reads only its first ${readUpTo} bytes itself, so this picks up a little before that cut -->\n${rest.trimEnd()}`
               : '';
           });
+    const rules = homeRules();
     const files = [
       manualRest,
-      ...[...inject.files(), ...unscopedRules()]
+      ...[...inject.files(), ...rules.flatMap(({ path, scope }) => (scope ? [] : [path]))]
         .filter((path) => existsSync(path))
         .map((path) => block(path, (name, raw) => `<!-- file: ${name} -->\n${toLf(raw).trimEnd()}`))
     ].filter(Boolean);
-    const scoped = homeRules().flatMap(({ path, scope }) =>
+    const scoped = rules.flatMap(({ path, scope }) =>
       scope ? [`- ${relative(FOLDERS.HOME, path).split(sep).join('/')}: ${scope.join(', ')}`] : []
     );
     const additionalContext =

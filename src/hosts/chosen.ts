@@ -12,7 +12,7 @@ export interface SessionHost extends HostAdapter {
 
 const isSessionHost = (host: HostAdapter): host is SessionHost => host.session !== undefined;
 
-export const SESSION_HOSTS: readonly SessionHost[] = HOSTS.filter(isSessionHost);
+const SESSION_HOSTS: readonly SessionHost[] = HOSTS.filter(isSessionHost);
 
 const savedName = (home: string): unknown => {
   try {
@@ -28,11 +28,7 @@ const savedName = (home: string): unknown => {
  */
 export const chosenHost = (home: string): SessionHost => {
   const name = savedName(home);
-  const host = SESSION_HOSTS.find((each) => each.name === name) ?? SESSION_HOSTS.find((each) => each === DEFAULT_HOST);
-  if (!host) {
-    throw new Error('no host can open a session');
-  }
-  return host;
+  return SESSION_HOSTS.find((each) => each.name === name) ?? DEFAULT_HOST;
 };
 
 /** Saves which host opens this home's sessions, once it can open one. The one writer of that record. */

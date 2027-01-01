@@ -328,49 +328,30 @@ al_agents_table() {
 
 # --- Start ---
 
-# A home with its own Claude subscription starts with the agent launcher, which passes that file to Claude Code;
-# started with claude, it would bill the default login instead.
-start_line() {
-  local home=$1 init=$2 only=${3:-} claude cd picked="" host
-  if [[ $home == "$AL_NEW_HOME" && -n $AL_NEW_HOME ]]; then host=$AL_HOST; else host=$(al_host_of "$home"); fi
-  if [[ $host == codex ]]; then
-    codex_start_line "$@"
-    return
-  fi
-  claude=$(al_tool_path claude)
-  # Setup walks the packs the guide got ready first; with none picked it offers them all as usual.
-  [[ -n $AL_PACKS && $AL_PACKS != none ]] && picked=" packs=$AL_PACKS"
-  [[ -n $only ]] || cd="cd $(al_show_path "$home") && "
-  if [[ -z $init && -f $home/.state/secrets/.env.claude.json ]]; then
-    printf '%sagent' "${cd:-}"
-  elif [[ -z $init ]]; then
-    printf '%s%s' "${cd:-}" "$claude"
-  elif [[ -n $AL_NAME ]]; then
-    printf 'cd %s && %s "/%s:init name=%s%s"' "$(al_show_path "$home")" "$claude" "$AL_PLUGIN" "$AL_NAME" "$picked"
-  else
-    printf 'cd %s && %s "/%s:init%s"' "$(al_show_path "$home")" "$claude" "$AL_PLUGIN" "$picked"
-  fi
-}
-
 # A skill by the name its app starts it with.
 al_skill() {
   if [[ $1 == codex ]]; then printf '$%s:%s' "$AL_PLUGIN" "$2"; else printf '/%s:%s' "$AL_PLUGIN" "$2"; fi
 }
 
-# In single quotes, since double ones would have the shell read the skill's $ as a variable.
-codex_start_line() {
-  local home=$1 init=$2 only=${3:-} codex cd="" words=""
-  codex=$(al_tool_path codex)
+# An agent with an account of its own starts with the agent launcher, which hands it to the app; started with the app
+# itself, it would bill the default login. Setup's words go in single quotes, since double ones would have the shell read
+# the $ of a Codex skill as a variable.
+start_line() {
+  local home=$1 init=$2 only=${3:-} host app cd="" words
+  host=$(al_host_of "$home")
+  app=$(al_tool_path "$host")
   [[ -n $only ]] || cd="cd $(al_show_path "$home") && "
   if [[ -n $init ]]; then
-    words="$(al_skill codex init)${AL_NAME:+ name=$AL_NAME}"
+    words="$(al_skill "$host" init)${AL_NAME:+ name=$AL_NAME}"
+    # Setup walks the packs the guide got ready first; with none picked it offers them all as usual.
     [[ -z $AL_PACKS || $AL_PACKS == none ]] || words="$words packs=$AL_PACKS"
-    printf "%s%s '%s'" "$cd" "$codex" "$words"
-  elif al_codex_account "$home"; then
-    printf '%sagent --codex' "$cd"
-  else
-    printf '%s%s' "$cd" "$codex"
+    app="$app '$words'"
+  elif [[ $host == codex ]]; then
+    al_codex_account "$home" && app="agent --codex"
+  elif [[ -f $home/.state/secrets/.env.claude.json ]]; then
+    app=agent
   fi
+  printf '%s%s' "$cd" "$app"
 }
 
 finish() {
@@ -400,9 +381,8 @@ finish() {
 
 # Homes on one plugin folder share its packages, so each folder is checked once.
 plugin_steps_for() {
-  local plugin host=$AL_HOST
-  [[ $1 == "$AL_NEW_HOME" ]] || host=$(al_host_of "$1")
-  if [[ $host == codex ]]; then
+  local plugin
+  if [[ $(al_host_of "$1") == codex ]]; then
     codex_steps_for "$1"
     return 0
   fi
@@ -453,13 +433,13 @@ show_agent_command() {
 
 AGENT_COMMAND_SCRIPT="skills/configure-skills/scripts/agent-command.ts"
 
-# Shown once an agent has its own Claude account, or the profile holds an agent() that starts Codex.
+# Shown once an agent has an account of its own, or the profile holds an agent() that starts Codex.
 agent_command_step() {
   local home installed
   [[ -f $AL_FIRST_ROOT/$AGENT_COMMAND_SCRIPT ]] || return 0
   installed=$(agent_function "$(agent_rc)") || installed=""
   for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
-    if [[ -f $home/.state/secrets/.env.claude.json || $installed == *'"--codex"'* ]]; then
+    if [[ -f $home/.state/secrets/.env.claude.json || $installed == *'"--codex"'* ]] || al_codex_account "$home"; then
       AL_COMMAND_HOME=$home
       al_step "The agent command" recommended check_agent_command show_agent_command
       return 0

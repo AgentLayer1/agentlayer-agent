@@ -382,7 +382,7 @@ describe('the runner', () => {
     const { text } = await run($, 'heartbeat');
     expect(text).toContain(`started ${clockOf(iso(host.clock.now() - 60 * MINUTE), localZone())}, `);
     expect(text.replace(/started [^,]+, /, 'started …, ')).toBe(
-      `Ada's runner is another session, *Ada · session-*, started …, last beat 20s ago. To run it here, type /heartbeat off there, then /heartbeat here; a closed session lets go 3 minutes after its last beat. ${DASHBOARD}`
+      `Ada's runner is another session, *Ada · session-*, started …, last beat 20s ago. To run it here, turn it off there, then type /heartbeat here; a closed session lets go 3 minutes after its last beat. ${DASHBOARD}`
     );
     expect(lockIn(host).token, 'the holder keeps it').toBe('session-7@other');
     expect((await run($, 'heartbeat', 'off')).text).toStartWith("This tab isn't the runner; Ada's runner is another session, *Ada · session-*");

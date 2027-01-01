@@ -26,7 +26,7 @@ import {
 import { contextManifest, type ManifestEntry } from '@/hooks/context';
 import { importedStack } from '@/shared/weight';
 import { type HistoryState, historyStatus, type LastCommit } from '@/home/history';
-import { host, HOSTS } from '@/hosts/registry';
+import { host } from '@/hosts/registry';
 import { RESUME_COMMAND, RESUME_LINE } from '@/hosts/resume';
 import { locateSession } from '@/hosts/sessions';
 import { EXTRACTORS } from '@/hosts/transcripts';
@@ -1398,7 +1398,7 @@ const collectRuntime = (): StatusSnapshot['runtime'] => {
     version: PLUGIN_VERSION,
     pluginName: PLUGIN_NAME,
     upgradeCommand: chosenHost(FOLDERS.HOME).skill('upgrade'),
-    runsCodex: HOSTS.some((host) => host.name === 'codex' && host.usedBy(FOLDERS.HOME)),
+    runsCodex: host('codex').usedBy(FOLDERS.HOME),
     home: FOLDERS.HOME,
     pluginRoot: FOLDERS.ROOT,
     timezone: TIMEZONE,

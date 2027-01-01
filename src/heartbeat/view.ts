@@ -195,7 +195,7 @@ export const writeView = (view: HeartbeatView): void => {
   writeFileAtomic(FILES.HEARTBEAT_VIEW_JS, `window.agentlayerHeartbeat = ${json};\n`);
 };
 
-/** The runner tab's lock, read as its mod reads it, or null when no tab holds it or it can't be read. */
+/** The runner's lock, or null when nobody holds it or it can't be read. */
 export const readRunner = (path: string = FILES.RUNNER): RunnerLock | null => {
   try {
     return parseLock(readFileSync(path, 'utf-8'));

@@ -1442,7 +1442,7 @@ const modTiles = (snap: StatusSnapshot): string => {
     })
     .join('');
   return `${hint(
-    `In-process hooks for interactive Claude Code ${mods.floor} or newer. Other hosts run without them, and each says below what Codex has instead. ${modsEvidence(
+    `In-process hooks for interactive Claude Code ${mods.floor} or newer. Other hosts run without them${snap.runtime.runsCodex ? ', and each says below what Codex has instead' : ''}. ${modsEvidence(
       mods,
       snap.runtime.version
     )}`

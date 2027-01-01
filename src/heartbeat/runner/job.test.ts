@@ -194,23 +194,25 @@ describe('a job on another engine', () => {
       const { said, job } = await play(runOf(['Grep', 'Skill', 'Glob']), [
         ['Grep', { pattern: 'first', path }],
         ['Grep', { pattern: 'first', path, output_mode: 'content' }],
-        ['Grep', { pattern: 'first', path, output_mode: 'count' }],
+        ['Grep', { pattern: 'first', path, glob: '*.{txt,md}' }],
         ['Grep', { pattern: 'first', path: note('open.md'), output_mode: 'content' }],
         ['Skill', { skill: 'tidy-up' }],
         ['Skill', { skill: 'mine' }],
         ['Skill', { skill: 'anyone' }],
         ['Skill', { skill: 'agentlayer:anyone' }],
-        ['Glob', { pattern: '**/*.md', path }]
+        ['Glob', { pattern: '**/*.md', path }],
+        ['Grep', { pattern: 'first', path: `${path}-mistyped` }]
       ]);
       expect(job?.brief, 'nor is a file they ask about sent with the task').not.toContain('likes figs');
       const open = note('open.md');
       const heard = said.map(({ text }) => text);
-      expect(heard.slice(0, 4)).toEqual([open, `${open}:1:first`, `${open}:1`, `${open}:1:first`]);
+      expect(heard.slice(0, 4)).toEqual([open, `${open}:1:first`, open, `${open}:1:first`]);
       expect(heard[4]).toContain('Only the operator starts tidy-up');
       expect(heard[5]).toContain('Only the operator starts mine');
       expect(heard[6]).toContain('Do anyone.');
       expect(heard[7], 'the plugin has no such skill, whatever the home calls one').toContain('no skill named');
       expect(heard[8]?.split('\n')).toEqual([open]);
+      expect(heard[9], 'a folder that isn’t there is never an empty search').toContain('ENOENT');
     } finally {
       if (before === undefined) {
         delete process.env.CLAUDE_CONFIG_DIR;

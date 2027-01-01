@@ -10,7 +10,7 @@ export const HOSTS: readonly HostAdapter[] = Object.values(BY_NAME);
 /**
  * The host a hook verb serves when none is named.
  */
-export const DEFAULT_HOST: HostAdapter = claudeHost;
+export const DEFAULT_HOST = claudeHost;
 
 export const host = (name: HostName): HostAdapter => BY_NAME[name];
 

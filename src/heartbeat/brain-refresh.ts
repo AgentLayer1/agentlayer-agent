@@ -32,7 +32,7 @@ const runScript = async (skill: string, name: string, ...args: string[]): Promis
   });
   if (stopped || exitCode !== 0) {
     throw new Error(
-      stopped ? `${name} was stopped (${stopped})` : `${name}: ${stderr.trim().split('\n').at(-1) ?? 'failed'}`
+      stopped ? `${name} was stopped (${stopped})` : `${name}: ${stderr.trim().split('\n').at(-1) || 'failed'}`
     );
   }
   return stdout.trim();

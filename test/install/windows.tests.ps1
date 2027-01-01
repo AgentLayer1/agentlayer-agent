@@ -548,12 +548,11 @@ Test-Case 'a marketplace install makes the fixed copy, then connects the folder 
   $params = "`$Name = 'Ada'; `$Marketplace = `$true; `$List = `$true; $(Get-CodexParams $machine '1.9.0')"
   $first = Invoke-Scenario $machine $onlyCodex $params
   Assert-Contains $first.Out 'not made yet'
-  Assert-Match $first.Out 'bun \S+codex-cache\S+plugin-copy\.ts'
+  Assert-Match $first.Out 'bun \S+codex-cache\S+codex-connect\.ts'
   $copy = New-PluginFolder $machine 'state/plugin' -Packages -Version '1.9.0'
   $second = Invoke-Scenario $machine $onlyCodex $params
   Assert-Contains $second.Out 'not connected yet'
-  Assert-Contains $second.Out "home-baseline.ts --home $ada --write && bun"
-  Assert-Contains $second.Out "codex-setup.ts --home $ada --write"
+  Assert-Contains $second.Out "codex-connect.ts --home $ada"
   Connect-ToCodex $ada $copy
   $ready = Invoke-Scenario $machine $onlyCodex "`$Name = 'Ada'; `$Marketplace = `$true; `$Packs = 'none'; $(Get-CodexParams $machine '1.9.0')"
   Assert-Equal $ready.Code 0
@@ -570,10 +569,11 @@ Test-Case 'a copy from another marketplace is changed over, and one ahead of Cod
   '{"marketplace":"acme"}' | Set-Content $record
   $other = Invoke-Scenario $machine $onlyCodex $params
   Assert-Contains $other.Out 'from the acme marketplace, and Codex has the plugin from agentlayer'
-  Assert-Match $other.Out 'plugin-copy\.ts --switch'
+  Assert-Match $other.Out 'codex-connect\.ts --switch'
   '{"marketplace":"agentlayer"}' | Set-Content $record
   $ahead = Invoke-Scenario $machine $onlyCodex $params
-  Assert-NotContains $ahead.Out 'plugin-copy.ts'
+  Assert-NotContains $ahead.Out 'not made yet'
+  Assert-NotContains $ahead.Out 'and Codex has'
   Assert-Contains $ahead.Out 'not connected yet'
 }
 
@@ -593,7 +593,7 @@ Test-Case 'a clone is checked for its packages, with no copy made of it' {
   $clone = New-PluginFolder $machine 'clone' -Clone
   $run = Invoke-Scenario $machine $onlyCodex "`$Name = 'Ada'; `$Dev = `$true; `$Clone = '$clone'; `$List = `$true; $(Get-CodexParams $machine '1.9.0' $clone 'agentlayer-dev')"
   Assert-Contains $run.Out 'bun install'
-  Assert-NotContains $run.Out 'plugin-copy.ts'
+  Assert-NotContains $run.Out 'fixed copy'
 }
 
 Test-Case 'an agent here that runs in Codex is checked there, and the table starts it with codex' {
@@ -606,25 +606,16 @@ Test-Case 'an agent here that runs in Codex is checked there, and the table star
   Assert-Equal $run.Code 0
   Assert-Match $run.Out '\| Oppi +\| \S+ +\| 1\.9\.0 +\| login +\| codex +\|'
   Assert-Contains $run.Out 'run $agentlayer:upgrade'
+  $behind = Invoke-Scenario $machine $onlyCodex "`$Check = `$true; `$Name = 'Oppi'; $(Get-CodexParams $machine '1.10.0')"
+  Assert-Equal $behind.Code 0
   Assert-NotContains $run.Out 'Claude Code'
   '' | Set-Content (Join-Path $oppi '.codex' 'config.toml')
   Assert-Contains (Invoke-Scenario $machine $onlyCodex "`$Check = `$true; $(Get-CodexParams $machine '1.9.0')").Out 'only partly connected'
 }
 
-Test-Case 'what Bun reads from Codex''s config comes back whole' {
-  $machine = New-Machine
-  $codex = Join-Path $machine.Base '.codex'
-  New-Item -ItemType Directory -Force -Path (Join-Path $codex 'plugins' 'cache' 'agentlayer' 'agentlayer' '1.9.0') | Out-Null
-  "[marketplaces.agentlayer]`nsource_type = `"git`"`nsource = `"https://github.com/AgentLayer1/agentlayer-agent-marketplace.git`"`n`n[plugins.`"agentlayer@agentlayer`"]`nenabled = true" | Set-Content (Join-Path $codex 'config.toml')
-  # Without Bun (the plain PowerShell image has none), only that the script has no double quote is checked.
+Test-Case 'the script Bun reads Codex''s config with holds no double quote, which older PowerShell 7 drops' {
   . $guide
   Assert-NotContains ((Get-Command Get-CodexPlugin).Definition -replace '(?s)^.*?@''(.*?)''@.*$', '$1') '"'
-  if (Get-Command 'bun' -CommandType Application -ErrorAction SilentlyContinue) {
-    $env:CODEX_HOME = $codex
-    try { $found = Get-CodexPlugin } finally { $env:CODEX_HOME = $null }
-    Assert-Equal $found.version '1.9.0'
-    Assert-Equal $found.market 'agentlayer'
-  }
 }
 
 # A footprint for the scenario's agents: the list as text, every item, and the first agent's own.

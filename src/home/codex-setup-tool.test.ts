@@ -133,16 +133,12 @@ describe('codex_setup tool', () => {
 
     test('a step after a failed one is listed as skipped, never run', async () => {
       writeFileSync(
-        resolve(CODEX, 'config.toml'),
-        `[marketplaces.market]\nsource_type = "git"\nsource = "acme/plugins"\n\n[plugins."${id}"]\nenabled = true\n`
-      );
-      writeFileSync(
         resolve(BIN, 'codex'),
-        `#!/bin/sh\necho "$*" >> '${LOG}'\n[ "$2" = marketplace ] && exit 1\nexit 0\n`
+        `#!/bin/sh\necho "$*" >> '${LOG}'\n[ "$2" = remove ] && exit 1\nexit 0\n`
       );
       const result = await setup();
-      expect(readFileSync(LOG, 'utf-8')).toBe('plugin marketplace upgrade market\n');
-      expect(result.copyRefresh?.map((step) => step.status)).toEqual(['failed', 'skipped', 'skipped']);
+      expect(readFileSync(LOG, 'utf-8')).toBe(`plugin remove ${id}\n`);
+      expect(result.copyRefresh?.map((step) => step.status)).toEqual(['failed', 'skipped']);
       expect(result.message).toContain(`then \`codex plugin add ${id}\` yourself`);
     });
   });

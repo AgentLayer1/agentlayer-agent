@@ -8,12 +8,7 @@ import { codexAccounts, signOutCommands } from '@/home/codex-account';
 import { CODEX_HOOK_COMMAND } from '@/hosts/adapters/codex/host';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { PUBLISHED } from '@/upgrade/registration';
-import {
-  codexRecommendations,
-  PROFILE,
-  ruleJustification,
-  type Recommendation
-} from '../../skills/init/scripts/codex-recommended';
+import { catalogModels, contextWindowKeys } from '../../skills/init/scripts/codex-window';
 import {
   cachedCopies,
   deleteCommand,
@@ -24,7 +19,6 @@ import {
   MATCHED_NOTE,
   ownedBy,
   quoted,
-  readJson,
   readLines,
   readToml,
   when,
@@ -158,20 +152,45 @@ const plugins = (machine: Machine, configPath: string, config: Json): FootprintI
   ];
 };
 
-const keyLine = ({ path, value }: Pick<Recommendation, 'path' | 'value'>): string => {
+interface Setting {
+  readonly path: readonly string[];
+  readonly value: string | number | boolean;
+}
+
+/** The keys earlier releases gave the operator to paste into their own Codex config, whatever their model. */
+const PASTED: readonly Setting[] = [
+  { path: ['approval_policy'], value: 'on-request' },
+  { path: ['approvals_reviewer'], value: 'user' },
+  { path: ['check_for_update_on_startup'], value: true },
+  { path: ['analytics', 'enabled'], value: false },
+  { path: ['feedback', 'enabled'], value: false },
+  { path: ['otel', 'exporter'], value: 'none' },
+  { path: ['otel', 'metrics_exporter'], value: 'none' },
+  { path: ['otel', 'trace_exporter'], value: 'none' },
+  { path: ['otel', 'log_user_prompt'], value: false },
+  { path: ['tui', 'alternate_screen'], value: 'never' }
+];
+
+/** The permission profile they were given beside those. */
+const PROFILE = {
+  name: 'everyday',
+  description: 'Everyday projects: write the workspace, commit, reach the network, never read credentials'
+} as const;
+
+/** How each command rule they were given ends its reason, which tells one of ours from their own. */
+const RULE_REASON = ' waits for me';
+
+const keyLine = ({ path, value }: Setting): string => {
   const assignment = `${path[path.length - 1]} = ${typeof value === 'string' ? JSON.stringify(value) : String(value)}`;
   return path.length === 1 ? assignment : `${tableHeader(path.slice(0, -1))} ${assignment}`;
 };
 
 const settings = (machine: Machine, configPath: string, config: Json): FootprintItem[] => {
-  const catalog = readJson(join(machine.dirs.codex, 'models_cache.json')).models;
-  const kept = codexRecommendations(
-    machine.homes[0] ?? machine.dirs.user,
-    config,
-    Array.isArray(catalog) ? catalog : []
-  )
-    .filter(({ path }) => path[0] !== 'projects' && path[1] !== 'status_line_provider')
-    .filter((item) => valueAt(config, ...item.path) === item.value);
+  const catalog = catalogModels(join(machine.dirs.codex, 'models_cache.json'));
+  const windowKeys = Object.entries(contextWindowKeys(typeof config.model === 'string' ? config.model : '', catalog));
+  const kept = [...windowKeys.map(([key, value]): Setting => ({ path: [key], value })), ...PASTED].filter(
+    (item) => valueAt(config, ...item.path) === item.value
+  );
   const profile =
     config.default_permissions === PROFILE.name &&
     valueAt(config, 'permissions', PROFILE.name, 'description') === PROFILE.description;
@@ -179,7 +198,7 @@ const settings = (machine: Machine, configPath: string, config: Json): Footprint
   const rulesPath = join(machine.dirs.codex, 'rules', 'default.rules');
   const ownRules = readLines(rulesPath).filter((line) => {
     const said = /^\s*justification = "(.+)",?$/.exec(line)?.[1];
-    return said !== undefined && said.endsWith(ruleJustification(''));
+    return said !== undefined && said.endsWith(RULE_REASON);
   });
   return [
     ...when(kept.length > 0, {

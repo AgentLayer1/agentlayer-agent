@@ -1,6 +1,6 @@
 import { FILES, FOLDERS, TIMEZONE } from '@/config';
 import { workRootsOf } from '@/home/work-roots';
-import { mergeSettings, readMergedSettings, readUserSettings } from '@/home/settings-scope';
+import { effectiveSettings } from '@/home/settings-scope';
 import { readLive } from '@/live/live';
 import { nextBrief, recordLens } from '@/notes/command';
 import { notesProblem, readNotes } from '@/notes/ledger';
@@ -217,10 +217,7 @@ const builtInPolicy = (tools: readonly string[], overrides: Partial<Policy> = {}
 const workingFolders = (seen: readonly string[]): string[] => [
   ...new Set([
     FOLDERS.HOME,
-    ...workRootsOf(
-      FOLDERS.HOME,
-      mergeSettings(readUserSettings().settings, readMergedSettings(FOLDERS.HOME).merged)
-    ),
+    ...workRootsOf(FOLDERS.HOME, effectiveSettings(FOLDERS.HOME)),
     ...seen
   ])
 ];
@@ -580,8 +577,9 @@ export const turnOff = async (redraw: TickDeps['redraw'], now: Date = new Date()
   if (!existsSync(FILES.LAYOUT)) {
     throw new Error(oldLayout());
   }
-  if (runnerLive(readRunner(), now)) {
-    throw new Error(`${readRunner()?.title ?? 'A runner'} holds the heartbeat; turn it off there.`);
+  const runner = readRunner();
+  if (runner && runnerLive(runner, now)) {
+    throw new Error(`${runner.title} holds the heartbeat; turn it off there.`);
   }
   updateBook((book) => ({ next: { ...book, offAt: now.toISOString() }, result: undefined }));
   writeView(await viewNow(now));

@@ -6,6 +6,7 @@
  */
 import { codexAccountsRoot } from '@/home/codex-account';
 import { cpSync, mkdirSync, renameSync, rmSync } from '@/shared/home-files';
+import { localPluginPath } from '@/hosts/plugin-roots';
 import { isRecord, valueAt } from '@/shared/json-block';
 import { pluginName } from '@/shared/naming';
 import { existingTarget, isInside } from '@/shared/paths';
@@ -50,8 +51,8 @@ export const copiedFrom = (userHome: string = homedir()): string =>
 const cacheIn = (codexDir: string): string => join(codexDir, 'plugins', 'cache');
 
 /** The marketplace whose folder in Codex's plugin cache `root` is a copy from; undefined when it is anywhere else. */
-export const codexMarketplaceOf = (root: string, cache: string): string | undefined => {
-  const [at, kept] = [existingTarget(root), existingTarget(cache)];
+export const codexMarketplaceOf = (root: string, codexDir: string): string | undefined => {
+  const [at, kept] = [existingTarget(root), existingTarget(cacheIn(codexDir))];
   const [marketplace, plugin, version, ...rest] = isInside(at, kept) ? relative(kept, at).split(sep) : [];
   return marketplace && plugin === pluginName() && version && rest.length === 0 ? marketplace : undefined;
 };
@@ -63,8 +64,8 @@ interface Cached {
   readonly dir: string;
 }
 
-const newestCached = (cache: string, marketplace: string): Cached | undefined => {
-  const folder = join(cache, marketplace, pluginName());
+const newestCached = (codexDir: string, marketplace: string): Cached | undefined => {
+  const folder = join(cacheIn(codexDir), marketplace, pluginName());
   return listDirs(folder)
     .map((name) => ({ dir: join(folder, name), version: versionOf(join(folder, name)) }))
     .filter(({ version }) => version)
@@ -77,14 +78,14 @@ const newestCached = (cache: string, marketplace: string): Cached | undefined =>
  */
 export const fetchedSince = (
   root: string,
-  cache: string,
+  codexDir: string,
   userHome: string = homedir()
 ): Cached | undefined => {
   const marketplace = copiedFrom(userHome);
   if (!marketplace || existingTarget(root) !== existingTarget(pluginCopyOf(userHome))) {
     return undefined;
   }
-  const newest = newestCached(cache, marketplace);
+  const newest = newestCached(codexDir, marketplace);
   return newest && compareSemver(newest.version, versionOf(root)) > 0 ? newest : undefined;
 };
 
@@ -96,41 +97,44 @@ const codexConfig = (codexDir: string): unknown => {
   }
 };
 
-const localSource = (config: unknown, marketplace: string): string | undefined => {
-  const source = valueAt(config, 'marketplaces', marketplace);
-  const path = valueAt(source, 'source');
-  return valueAt(source, 'source_type') === 'local' && typeof path === 'string' ? path : undefined;
-};
-
-/** What the operator's Codex has this plugin from, as far as its config says. */
+/** What the operator's Codex runs this plugin from, as far as its config says. */
 type PluginSource =
   | { readonly kind: 'marketplace'; readonly name: string }
-  | { readonly kind: 'clone' }
+  | { readonly kind: 'clone'; readonly dir: string }
   /** It has none turned on, or its config can't be read. */
   | { readonly kind: 'unknown' };
 
-const sourceIn = (codexDir: string): PluginSource => {
+/** A clone counts first: where both are on, homes run straight from it. */
+export const sourceIn = (codexDir: string): PluginSource => {
   const config = codexConfig(codexDir);
   const plugins = valueAt(config, 'plugins');
   const self = `${pluginName()}@`;
-  const names = Object.entries(isRecord(plugins) ? plugins : {})
+  const marketplaces = Object.entries(isRecord(plugins) ? plugins : {})
     .filter(([id, entry]) => id.startsWith(self) && valueAt(entry, 'enabled') !== false)
-    .map(([id]) => id.slice(self.length));
-  if (names.some((name) => localSource(config, name))) {
-    return { kind: 'clone' };
+    .map(([id]) => id.slice(self.length))
+    .map((name) => ({ name, from: valueAt(config, 'marketplaces', name) }));
+  const clone = marketplaces
+    .map(({ from }) => (valueAt(from, 'source_type') === 'local' ? valueAt(from, 'source') : undefined))
+    .find((folder) => typeof folder === 'string');
+  if (clone) {
+    return { kind: 'clone', dir: localPluginPath(clone, pluginName()) ?? clone };
   }
-  const [name] = names;
-  return name ? { kind: 'marketplace', name } : { kind: 'unknown' };
+  const fetched = marketplaces.find(({ from }) => from !== undefined);
+  return fetched ? { kind: 'marketplace', name: fetched.name } : { kind: 'unknown' };
 };
 
 /**
- * The folder a home's Codex wiring names when it is written from `own`: the fixed copy, once there is one, since `own` may
- * be a folder Claude Code or Codex replaces; `own` where Codex runs a clone.
+ * The folder a home's Codex wiring names when it is written from `own`, which may be a folder Claude Code or Codex
+ * replaces: the clone Codex runs, else the fixed copy, else `own` until there is one.
  */
 export const wiringRoot = (own: string, codexDir: string, userHome: string = homedir()): string => {
-  const copy = pluginCopyOf(userHome);
-  return versionOf(copy) && sourceIn(codexDir).kind !== 'clone' ? copy : own;
+  const [source, copy] = [sourceIn(codexDir), pluginCopyOf(userHome)];
+  return source.kind === 'clone' ? source.dir : versionOf(copy) ? copy : own;
 };
+
+/** Whether Codex fetches the plugin and there is no copy yet, so nothing a home could run from would stay. */
+export const lacksCopy = (codexDir: string, userHome: string = homedir()): boolean =>
+  sourceIn(codexDir).kind === 'marketplace' && !versionOf(pluginCopyOf(userHome));
 
 export interface CopyRequest {
   /** The folder Codex runs the plugin's skills from: the version it chose. */
@@ -153,17 +157,17 @@ export interface CopyResult {
 
 /** Why `source` can't be copied from, or null when it can. */
 const problemWith = ({ source, codexDir, isSwitch }: CopyRequest, userHome: string): string | null => {
-  const marketplace = codexMarketplaceOf(source, cacheIn(codexDir));
+  const marketplace = codexMarketplaceOf(source, codexDir);
   if (!marketplace) {
     return `${source} isn't this plugin's folder in Codex, so there is nothing to copy. A plugin that runs from your own clone stays there.`;
   }
-  const clone = localSource(codexConfig(codexDir), marketplace);
-  if (clone) {
-    return `${marketplace} is your own clone at ${clone}, and homes run straight from it.`;
+  const runs = sourceIn(codexDir);
+  if (runs.kind === 'clone') {
+    return `Codex runs the plugin from your own clone at ${runs.dir}, and homes run straight from it.`;
   }
   const from = copiedFrom(userHome);
-  if (from && from !== marketplace && !isSwitch) {
-    return `The copy every agent here runs comes from ${from}, and this one is from ${marketplace}. To change marketplace, run the setup guide.`;
+  if (versionOf(pluginCopyOf(userHome)) && from !== marketplace && !isSwitch) {
+    return `The copy every agent here runs comes from ${from || 'a place it no longer names'}, and this one is from ${marketplace}. To change marketplace, run the setup guide.`;
   }
   return textIn(join(source, MANIFEST), 'name') === pluginName() && versionOf(source)
     ? null
@@ -204,7 +208,7 @@ export const refreshPluginCopy = async (request: CopyRequest): Promise<CopyResul
   const { source, userHome = homedir(), codexDir, install = installDeps } = request;
   const dir = pluginCopyOf(userHome);
   const [version, before] = [versionOf(source), versionOf(dir)];
-  const marketplace = codexMarketplaceOf(source, cacheIn(codexDir));
+  const marketplace = codexMarketplaceOf(source, codexDir);
   const unchanged = (ok: boolean, message: string): CopyResult => ({
     ok,
     changed: false,
@@ -226,11 +230,11 @@ export const refreshPluginCopy = async (request: CopyRequest): Promise<CopyResul
       : unchanged(false, `The copy is ${before}, but its packages didn't install. ${failureOf(repair)}`);
   }
   const root = codexAccountsRoot(userHome);
-  mkdirSync(root, { recursive: true });
-  clearAbandoned(root);
   const id = randomUUID().slice(0, 8);
   const [made, old] = [join(root, `plugin.new-${id}`), join(root, `plugin.old-${id}`)];
   try {
+    mkdirSync(root, { recursive: true });
+    clearAbandoned(root);
     cpSync(source, made, {
       recursive: true,
       filter: (path) => !NOT_COPIED.includes(relative(source, path).split(sep)[0] ?? '')
@@ -282,14 +286,14 @@ export const refreshPluginCopy = async (request: CopyRequest): Promise<CopyResul
 
 /**
  * Brings the copy to the newest version Codex has fetched, making the first one where there is none. Null when Codex
- * fetches no version, and from the copy itself: only the upgrade replaces the code its own session runs.
+ * has fetched none, and from the copy itself: only the upgrade replaces the code its own session runs.
  */
 export const copyFetched = async (
   own: string,
   { codexDir, userHome = homedir(), ...rest }: Omit<CopyRequest, 'source'>
 ): Promise<CopyResult | null> => {
   const from = sourceIn(codexDir);
-  const newest = from.kind === 'marketplace' ? newestCached(cacheIn(codexDir), from.name) : undefined;
+  const newest = from.kind === 'marketplace' ? newestCached(codexDir, from.name) : undefined;
   return newest && existingTarget(own) !== existingTarget(pluginCopyOf(userHome))
     ? refreshPluginCopy({ source: newest.dir, codexDir, userHome, ...rest })
     : null;

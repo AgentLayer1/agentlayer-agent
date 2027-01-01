@@ -1,4 +1,3 @@
-import { SEARCH_KEYS } from '@/browser/web-search';
 import { FILES, FOLDERS, MCP_PREFIX, PLUGIN_NAME } from '@/config';
 import type { AgentCommand } from '@/hosts/adapters/claude/launcher';
 import { CLAUDE_TOKEN } from '@/shared/env';
@@ -176,8 +175,9 @@ export const PACKS = {
     parts: (probe) => [
       { label: 'the search tool permission', ok: granted(probe, mcp(['web_search'])) },
       {
-        label: 'a Perplexity key (PERPLEXITY_API_KEY), or a SerpAPI one (SERPAPI_KEY)',
-        ok: SEARCH_KEYS.some((key) => probe.key(key))
+        label: 'a Perplexity key (PERPLEXITY_API_KEY)',
+        // The only other key it takes serves a heartbeat on Codex, and no session.
+        ok: probe.key('PERPLEXITY_API_KEY') || (probe.hosts.codex.wired && probe.key('SERPAPI_KEY'))
       }
     ],
     grants: mcp(['web_search']),

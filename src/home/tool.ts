@@ -13,6 +13,7 @@ import { SETUP_ANSWERS, SETUP_ANSWERS_FLAG, WIRING, WIRING_WRITE, WIRING_WRITE_F
 import { historyStatus, restorePointer, setupHistory } from '@/home/history';
 import { SERVES_FROM_ROOTS } from '@/home/roots';
 import { saveSetupAnswers, type SavedAnswers } from '@/home/setup-answers';
+import { operatorCodexDir } from '@/hosts/plugin-roots';
 import { host } from '@/hosts/registry';
 import { envWithoutSecrets } from '@/shared/env';
 import { valueAt } from '@/shared/json-block';
@@ -22,8 +23,7 @@ import { startable } from '@/shared/programs';
 import { runGroup } from '@/shared/process-group';
 import { defineTool, type ToolDef } from '@/shared/tool-def';
 import { writeFileAtomic } from '@/shared/utils';
-import { codexWiringRoot, refreshCopy } from '@/upgrade/install';
-import type { CopyResult } from '@/upgrade/plugin-copy';
+import { copyFetched, lacksCopy, wiringRoot, type CopyResult } from '@/upgrade/plugin-copy';
 import { checkRegistration } from '@/upgrade/registration';
 import { existsSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
@@ -85,18 +85,23 @@ const REFRESH_STEP_TIMEOUT_MS = 150_000;
  * Codex runs the skills from its own copy of the plugin, which it never refreshes, so a stale one is replaced the way
  * the registration check names: removed and added again. A step that fails stops the rest, and the result names it.
  */
-const refreshCodexCopy = async (): Promise<RefreshStep[]> => {
-  const steps = checkRegistration({ home: FOLDERS.HOME, pluginRoot: codexWiringRoot(), isCodexNext: true })
+const refreshCodexCopy = async (codexDir: string): Promise<RefreshStep[]> => {
+  const steps = checkRegistration({
+    home: FOLDERS.HOME,
+    pluginRoot: wiringRoot(FOLDERS.ROOT, codexDir),
+    codexDir,
+    isCodexNext: true
+  })
     .findings.filter((finding) => finding.host === 'codex' && finding.kind === 'stale-copy')
-    .flatMap(({ steps: each = [], codexDir }) => each.map((step) => ({ step, codexDir })));
-  return steps.reduce<Promise<RefreshStep[]>>(async (done, { step, codexDir }) => {
+    .flatMap(({ steps: each = [] }) => each);
+  // Named, since an agent's own account holds links to the operator's Codex settings, which Codex would write over there.
+  const env = { ...envWithoutSecrets(), CODEX_HOME: codexDir };
+  return steps.reduce<Promise<RefreshStep[]>>(async (done, step) => {
     const ran = await done;
     const command = step.join(' ');
     if (ran.some((each) => each.status !== 'ok')) {
       return [...ran, { command, status: 'skipped', output: '' }];
     }
-    // An agent's own account holds links to the operator's Codex settings, which Codex would write over from there.
-    const env = { ...envWithoutSecrets(), ...(codexDir ? { CODEX_HOME: codexDir } : {}) };
     return runGroup(startable(step), { cwd: FOLDERS.HOME, timeoutMs: REFRESH_STEP_TIMEOUT_MS, env }).then(
       (proc): RefreshStep[] => [
         ...ran,
@@ -126,9 +131,9 @@ const refreshMessage = (steps: RefreshStep[]): string => {
     : ` Refreshing Codex's copy of the plugin stopped; run ${left.join(', then ')} yourself, or Codex sessions read old skills (or none, after a remove).`;
 };
 
-const runCodexSetup = async (): Promise<SetupResult> => {
+const runCodexSetup = async (codexDir: string): Promise<SetupResult> => {
   // The script of the version the wiring will name, which writes what that version reads.
-  const root = codexWiringRoot();
+  const root = wiringRoot(FOLDERS.ROOT, codexDir);
   const script = resolve(root, 'skills', 'init', 'scripts', 'codex-setup.ts');
   const proc = await runGroup(
     [
@@ -177,10 +182,10 @@ interface CopiesRefreshed {
   readonly message: string;
 }
 
-const refreshCopies = async (): Promise<CopiesRefreshed> => {
+const refreshCopies = async (codexDir: string): Promise<CopiesRefreshed> => {
   try {
-    const copyRefresh = await refreshCodexCopy();
-    const fixed = await refreshCopy();
+    const copyRefresh = await refreshCodexCopy(codexDir);
+    const fixed = await copyFetched(FOLDERS.ROOT, { codexDir });
     return {
       message: `${refreshMessage(copyRefresh)}${fixed && (fixed.changed || !fixed.ok) ? ` The plugin copy every agent runs: ${fixed.message}` : ''}`,
       ...(copyRefresh.length > 0 ? { copyRefresh } : {}),
@@ -195,12 +200,17 @@ const refreshCopies = async (): Promise<CopiesRefreshed> => {
 
 /** The wiring, after the copies of the plugin it may name are brought current when asked, which can take minutes. */
 const setupAndRefresh = async (refreshPluginCopy: boolean): Promise<SetupResult> => {
-  const { message, ...refreshed }: CopiesRefreshed = refreshPluginCopy ? await refreshCopies() : { message: '' };
-  // With no copy to fall back on, the wiring would name a folder the next update deletes.
-  if (refreshed.failedCopy?.version === '') {
-    return { ok: false, exitCode: -1, ...refreshed, message: `Nothing was written.${message}` };
+  const codexDir = operatorCodexDir();
+  if (!refreshPluginCopy) {
+    return runCodexSetup(codexDir);
   }
-  const setup = await runCodexSetup();
+  const { message, ...refreshed } = await refreshCopies(codexDir);
+  // However that came about, the wiring would name a folder the next update deletes.
+  if (lacksCopy(codexDir)) {
+    const why = message || ' Codex has the plugin turned on and has not fetched it yet: start Codex once, then try again.';
+    return { ok: false, exitCode: -1, ...refreshed, message: `Nothing was written.${why}` };
+  }
+  const setup = await runCodexSetup(codexDir);
   return { ...setup, ...refreshed, message: `${setup.message}${message}` };
 };
 
@@ -246,7 +256,7 @@ export const tools: ToolDef[] = [
         const result = setupHistory(FOLDERS.HOME, { name, startOver });
         const wired = host('codex').usedBy(FOLDERS.HOME);
         // Codex derives its writable roots from the grants setup just wrote, so a stale profile can't reach the history folder.
-        return { ...result, codexWired: wired, ...(wired && result.settingsChanged ? { codex: await runCodexSetup() } : {}) };
+        return { ...result, codexWired: wired, ...(wired && result.settingsChanged ? { codex: await runCodexSetup(operatorCodexDir()) } : {}) };
       }
       const restored = restorePointer(FOLDERS.HOME);
       return { ...historyStatus(FOLDERS.HOME), restored, codexWired: host('codex').usedBy(FOLDERS.HOME) };

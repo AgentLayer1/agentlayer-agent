@@ -53,6 +53,8 @@ function Write-AgentsTable([string[]]$Homes) {
         $behind = Get-JsonField (Join-Path $folder '.state' 'version.json') 'templateVersion'
         if ($version -and $behind -and (Test-Behind $behind $version)) {
           $notes += "$name's home is set up for $behind and its plugin is $($version): start $name and run $(Format-Skill (Get-HostOf $folder) 'upgrade')."
+        } elseif ($found.Codex -and -not $found.Dev -and $version -and (Test-Behind $version $found.Codex.version)) {
+          $notes += "Codex has $($found.Codex.version) and $name runs $($version): start $name and run $(Format-Skill 'codex' 'upgrade')."
         }
         $label = if ($version) { $version } else { 'installed' }
         if ($found.Dev) { "$label (dev)" } else { $label }

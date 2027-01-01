@@ -18,6 +18,7 @@ import {
   copiedFrom,
   copyFetched,
   fetchedSince,
+  lacksCopy,
   pluginCopyOf,
   refreshPluginCopy,
   wiringRoot
@@ -94,15 +95,12 @@ test('a failed install leaves the old copy working', async () => {
 test('copies from nowhere else: another marketplace, a clone, another plugin, or a folder outside Codex', async () => {
   await refresh(cached('1.0.0'));
   expect((await refresh(cached('9.0.0', 'other'))).message).toContain('comes from acme');
-  put(join(codexDir(), 'config.toml'), '[marketplaces.acme]\nsource_type = "local"\nsource = "/code/plugin"\n');
+  put(join(codexDir(), 'config.toml'), '[marketplaces.acme]\nsource_type = "local"\nsource = "/code/plugin"\n\n[plugins."agentlayer@acme"]\nenabled = true\n');
   expect((await refresh(cached('2.0.0'))).message).toContain('your own clone at /code/plugin');
   put(join(root, 'elsewhere', '.claude-plugin', 'plugin.json'), '{"name":"agentlayer","version":"9.0.0"}');
   expect((await refresh(join(root, 'elsewhere'))).ok).toBe(false);
   expect(
-    codexMarketplaceOf(
-      join(codexDir(), 'plugins', 'cache', 'acme', 'another', '1.0.0'),
-      join(codexDir(), 'plugins', 'cache')
-    )
+    codexMarketplaceOf(join(codexDir(), 'plugins', 'cache', 'acme', 'another', '1.0.0'), codexDir())
   ).toBeUndefined();
   expect(code()).toBe('// 1.0.0');
 });
@@ -127,6 +125,11 @@ test('follows the operator to another marketplace only when told to, whatever ve
   expect((await refresh(other)).ok).toBe(false);
   expect(await refresh(other, { isSwitch: true })).toMatchObject({ ok: true, changed: true, version: '1.0.0' });
   expect([code(), copiedFrom(root)]).toEqual(['// 1.0.0', 'other']);
+  rmSync(join(pluginCopyOf(root), '.codex-marketplace.json'));
+  expect(await refresh(cached('0.9.0', 'other')), 'nor when it no longer says where it came from').toMatchObject({
+    ok: false,
+    version: '1.0.0'
+  });
 });
 
 test('a slow refresh never undoes a switch made while it ran', async () => {
@@ -174,7 +177,7 @@ test('the wiring names the copy from the day there is one, unless Codex runs a c
   registered(['other', 'git']);
   expect(named(), 'another marketplace, until the operator moves the copy').toBe(copy);
   registered(['acme', 'git'], ['dev', 'local']);
-  expect(named(), 'a clone beside it').toBe(own);
+  expect(named(), 'a clone beside it, whoever asks').toBe('/from/dev');
   put(join(codexDir(), 'config.toml'), '');
   expect(named(), 'Codex can’t say').toBe(copy);
 });
@@ -192,6 +195,18 @@ test('the newest version Codex fetched becomes the copy, and never under the ses
   expect(code()).toBe('// 1.10.0');
   registered(['dev', 'local']);
   expect(await fetch(), 'a clone').toBeNull();
+});
+
+test('a home waits for its copy only while Codex fetches the plugin and there is none', async () => {
+  const lacks = () => lacksCopy(codexDir(), root);
+  expect(lacks(), 'not in Codex').toBe(false);
+  registered(['acme', 'git']);
+  expect(lacks()).toBe(true);
+  registered(['dev', 'local']);
+  expect(lacks(), 'a clone').toBe(false);
+  registered(['acme', 'git']);
+  await refresh(cached('1.0.0'));
+  expect(lacks()).toBe(false);
 });
 
 test('clears what a run that was cut off left, and not one that may still be going', async () => {
@@ -220,7 +235,7 @@ test('a home running from the copy is brought up to date as Codex’s marketplac
 
 test('a version Codex fetched since waits for the upgrade, whichever folder the home runs from decides if it counts', async () => {
   const cache = join(codexDir(), 'plugins', 'cache');
-  const waiting = (from = pluginCopyOf(root)) => fetchedSince(from, cache, root)?.version;
+  const waiting = (from = pluginCopyOf(root)) => fetchedSince(from, codexDir(), root)?.version;
   const old = cached('1.9.0');
   expect(waiting(old), 'no copy yet').toBeUndefined();
   await refresh(old);

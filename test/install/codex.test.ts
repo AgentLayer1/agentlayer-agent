@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import {
   agentHome,
   changingCalls,
@@ -60,7 +61,7 @@ describe('a new agent on a Mac with only Codex', () => {
     const run = await guide(made, ['--list', '--name', 'Ada', '--marketplace']);
     expect(run.out).toContain('✓ Plugin for Ada · from the agentlayer marketplace');
     expect(run.out).toContain(
-      'bun ~/.codex/plugins/cache/agentlayer/agentlayer/10.0.0/skills/init/scripts/plugin-copy.ts'
+      'bun ~/.codex/plugins/cache/agentlayer/agentlayer/10.0.0/skills/init/scripts/codex-connect.ts'
     );
   });
 
@@ -70,9 +71,8 @@ describe('a new agent on a Mac with only Codex', () => {
     codexPlugins(made, [MARKET]);
     codexCopy(made, '2.0.0');
     const run = await guide(made, ['--list', '--name', 'Ada', '--marketplace']);
-    const scripts = '~/.local/state/agentlayer/plugin/skills/init/scripts';
     expect(run.out).toContain(
-      `bun ${scripts}/home-baseline.ts --home ~/Documents/Agents/Ada --write && bun ${scripts}/codex-setup.ts --home ~/Documents/Agents/Ada --write`
+      'bun ~/.local/state/agentlayer/plugin/skills/init/scripts/codex-connect.ts --home ~/Documents/Agents/Ada'
     );
   });
 
@@ -98,7 +98,7 @@ describe('a new agent on a Mac with only Codex', () => {
     const after = await guide(made, ['--list', '--name', 'Ada', '--dev', clone]);
     expect(after.out).toContain(`✓ Plugin for Ada · dev install from ${clone}`);
     expect(after.out).not.toContain('fixed copy');
-    expect(after.out).toContain(`bun ${clone}/skills/init/scripts/home-baseline.ts`);
+    expect(after.out).toContain(`bun ${clone}/skills/init/scripts/codex-connect.ts --home`);
   });
 
   test.concurrent('works the same from the Linux guide', async () => {
@@ -181,9 +181,9 @@ describe('a copy Codex has moved past', () => {
     codexCopy(made, '2.0.0', true, 'acme');
     const other = (await guide(made, ['--list', '--name', 'Ada', '--marketplace'])).out;
     expect(other).toContain('from the acme marketplace, and Codex has the plugin from agentlayer');
-    expect(other).toContain('/skills/init/scripts/plugin-copy.ts --switch');
+    expect(other).toContain('/skills/init/scripts/codex-connect.ts --switch');
     codexCopy(made, '2.1.0');
-    expect((await guide(made, ['--list', '--name', 'Ada', '--marketplace'])).out).not.toContain('plugin-copy.ts');
+    expect((await guide(made, ['--list', '--name', 'Ada', '--marketplace'])).out).toContain('fixed copy · 2.1.0');
   });
 
   test.concurrent('says both versions, and one cut off before its packages isn’t ready', async () => {
@@ -230,7 +230,56 @@ describe('with both apps here', () => {
   });
 });
 
+describe('a plugin Codex has and can’t load', () => {
+  test.concurrent('is fetched before anything is read from it', async () => {
+    const made = codexMac();
+    folderOf(made);
+    codexPlugins(made, [{ market: 'agentlayer', source: PUBLISHED }]);
+    const { out } = await guide(made, ['--list', '--name', 'Ada', '--marketplace']);
+    expect(out).toContain('but not fetched yet');
+    expect(out).toContain('codex plugin add agentlayer@agentlayer');
+    expect(out).not.toContain('codex-connect.ts');
+  });
+
+  test.concurrent('turned off and from elsewhere, is replaced, never turned on', async () => {
+    const made = codexMac();
+    folderOf(made);
+    codexPlugins(made, [{ market: 'acme', source: 'https://github.com/acme/plugins.git', enabled: false }]);
+    const { out } = await guide(made, ['--list', '--name', 'Ada', '--marketplace']);
+    expect(out).toContain('codex plugin remove agentlayer@acme');
+    expect(out).not.toContain('codex plugin add agentlayer@acme');
+  });
+});
+
 describe('agents already here', () => {
+  test.concurrent('keep their app and their copy, whatever a flag says', async () => {
+    const made = machine();
+    everything(made);
+    withCodex(made);
+    codexPlugins(made, [MARKET]);
+    wired(agentHome(made, 'Ada'), codexCopy(made, '1.9.0'));
+    plugins(made, [{ home: agentHome(made, 'Oppi'), root: pluginFolder(made, 'cache', { packages: true }) }]);
+    const [ada, oppi] = await Promise.all([
+      guide(made, ['--check', '--name', 'Ada']),
+      guide(made, ['--check', '--name', 'Oppi', '--host', 'codex'])
+    ]);
+    expect(ada.out).toContain('✓ Codex · 0.180.0');
+    expect(ada.out, 'its own upgrade moves it').not.toContain('still 1.9.0');
+    expect(ada.code).toBe(0);
+    expect(oppi.out).toContain('✓ Claude Code');
+    expect(oppi.out).not.toContain('Codex connection');
+    expect(oppi.code).toBe(0);
+  });
+
+  test.concurrent('on Codex aren’t held up by what Claude Code’s settings pin', async () => {
+    const made = codexMac();
+    codexPlugins(made, [MARKET]);
+    wired(agentHome(made, 'Ada'), codexCopy(made, '2.0.0'));
+    mkdirSync(join(made.home, '.claude'), { recursive: true });
+    writeFileSync(join(made.home, '.claude', 'settings.json'), '{ "env": { "AGENT_HOME": "/other" } }');
+    expect((await guide(made, ['--check'])).code).toBe(0);
+  });
+
   test.concurrent('one whose sessions open in Codex is Codex’s, though Claude Code has the plugin for every folder', async () => {
     const made = machine();
     everything(made);
@@ -272,7 +321,7 @@ describe('agents already here', () => {
       expect(shared.code).toBe(0);
       const account = join(made.home, '.local', 'state', 'agentlayer', 'Documents-Agents-Ada.codex');
       mkdirSync(account, { recursive: true });
-      writeFileSync(join(account, 'agent-home'), `${ada}\n`);
+      writeFileSync(join(account, 'agent-home'), `${realpathSync(ada)}\n`);
       expect((await guide(made, ['--check'])).out).toMatch(/own account +│ agent --codex/);
       expect(changingCalls(shared)).toEqual([]);
     }
@@ -300,7 +349,7 @@ describe('agents already here', () => {
     codexCopy(made, '2.0.0');
     const run = await guide(made, ['--list']);
     expect(run.out).toContain('only partly connected, or to another copy of the plugin');
-    expect(run.out).toContain('codex-setup.ts --home ~/Documents/Agents/Ada --write');
+    expect(run.out).toContain('codex-connect.ts --home ~/Documents/Agents/Ada');
   });
 });
 
@@ -317,5 +366,24 @@ describe('what the guide refuses for Codex', () => {
     const old = await guide(made, ['--list', '--name', 'Ada', '--marketplace'], '', { STUB_CODEX: '0.150.0' });
     expect(old.out).toContain('0.150.0 is older than 0.175.0');
     expect(old.out).toContain('codex update');
+  });
+});
+
+test('the Windows guide reads the same from Codex’s config, with the real Bun', () => {
+  const made = machine();
+  codexPlugins(made, [{ market: 'acme', source: '/code/acme', enabled: false, version: '1.9.0' }, { ...MARKET, version: '1.9.0' }]);
+  mkdirSync(join(made.home, '.codex', 'plugins', 'cache', 'agentlayer', 'agentlayer', '1.10.0'));
+  const guideFile = readFileSync(resolve(import.meta.dir, '..', '..', 'install', 'windows', 'codex.ps1'), 'utf-8');
+  const script = /\$script = @'\n([\s\S]*?)\n'@/.exec(guideFile)?.[1] ?? '';
+  const { stdout } = spawnSync(process.execPath, ['-e', script, join(made.home, '.codex'), 'agentlayer'], { encoding: 'utf-8' });
+  expect(JSON.parse(stdout)).toMatchObject({
+    market: 'agentlayer',
+    enabled: true,
+    source: PUBLISHED,
+    version: '1.10.0',
+    clone: '',
+    cache: join(made.home, '.codex', 'plugins', 'cache', 'agentlayer', 'agentlayer', '1.10.0'),
+    extra: [],
+    markets: [{ name: 'acme' }, { name: 'agentlayer' }]
   });
 });

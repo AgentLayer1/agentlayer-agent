@@ -13,7 +13,6 @@ import { listDirs } from '@/shared/text';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { compareSemver } from './version';
 
 /** Where consumers install from, and the marketplace repos that name replaced. */
 export const PUBLISHED = {
@@ -24,13 +23,18 @@ export const PUBLISHED = {
 
 export interface RegistrationFinding {
   host: HostName;
-  kind: 'renamed-catalog' | 'retired-marketplace' | 'not-installed' | 'stale-copy' | 'stale-path' | 'global-copy';
+  kind:
+    | 'renamed-catalog'
+    | 'retired-marketplace'
+    | 'not-installed'
+    | 'turned-off'
+    | 'stale-copy'
+    | 'stale-path'
+    | 'global-copy';
   detail: string;
   commands: string[];
   /** The commands as argument lists, for a finding the plugin fixes by running them. */
   steps?: [string, ...string[]][];
-  /** The Codex folder the finding was read in, and so the one its steps belong to. */
-  codexDir?: string;
 }
 
 export interface KeyFlip {
@@ -220,6 +224,15 @@ export const checkRegistration = ({
   }
   const codexWired = isCodexNext || codexHost.usedBy(home);
   const codexIds = codexWired ? Object.keys(config.plugins ?? {}).filter((id) => id.startsWith(`${plugin}@`)) : [];
+  const turnedOn = codexIds.filter((id) => valueAt(config, 'plugins', id, 'enabled') !== false);
+  if (codexIds.length > 0 && turnedOn.length === 0) {
+    findings.push({
+      host: 'codex',
+      kind: 'turned-off',
+      detail: `Codex has ${codexIds.join(' and ')}, but turned off, so Codex sessions here load none of its skills.`,
+      commands: [`codex plugin add ${codexIds[0]}`]
+    });
+  }
   if (codexWired && codexIds.length === 0) {
     const [source, catalog] =
       devName && existsSync(resolve(pluginRoot, '.git')) ? [pluginRoot, devName] : [PUBLISHED.repo, PUBLISHED.name];
@@ -230,27 +243,21 @@ export const checkRegistration = ({
       commands: [`codex plugin marketplace add ${source}`, `codex plugin add ${plugin}@${catalog}`]
     });
   }
-  // Codex reads the skills from a copy it makes at install, one folder per version, and does not refresh it when the
-  // plugin updates, so a checkout changed since, at the same version, is stale too.
+  // Codex reads a clone's skills from a copy it makes at install, one folder per version, and never refreshes it, so a
+  // clone changed since, at the same version, is stale too. What it fetched from a marketplace it updates by itself.
   findings.push(
-    ...codexIds.filter((id) => valueAt(config, 'plugins', id, 'enabled') !== false).flatMap((id): RegistrationFinding[] => {
+    ...turnedOn.flatMap((id): RegistrationFinding[] => {
       const marketplace = id.slice(plugin.length + 1);
       const copies = resolve(codexDir, 'plugins', 'cache', marketplace, plugin);
       const cached = listDirs(copies);
-      const fromGit = config.marketplaces?.[marketplace]?.source_type === 'git';
-      // A release is the same wherever it was fetched, so only a clone's skills can have changed at one version.
-      const changed = !fromGit && cached.includes(version)
+      const changed = cached.includes(version)
         ? differingText(resolve(copies, version, 'skills'), resolve(pluginRoot, 'skills'))
         : 0;
-      if (cached.length === 0 || (cached.includes(version) && changed === 0)) {
-        return [];
-      }
-      // Codex updates these by itself, so a newer one is ahead of this plugin and waits for its upgrade.
-      if (fromGit && cached.some((name) => compareSemver(name, version) > 0)) {
+      const isFetched = valueAt(config, 'marketplaces', marketplace, 'source_type') === 'git';
+      if (isFetched || cached.length === 0 || (cached.includes(version) && changed === 0)) {
         return [];
       }
       const steps: [string, ...string[]][] = [
-        ...(fromGit ? [['codex', 'plugin', 'marketplace', 'upgrade', marketplace] satisfies [string, ...string[]]] : []),
         ['codex', 'plugin', 'remove', id],
         ['codex', 'plugin', 'add', id]
       ];
@@ -263,8 +270,7 @@ export const checkRegistration = ({
               ? `Codex's copy of ${id} is ${version} like this plugin, but ${changed} of its skill files differ from this checkout's, so Codex sessions here read older skills than the code they run; the next upgrade refreshes it.`
               : `Codex's copy of ${id} is ${cached.join(', ')}, and this plugin is ${version}, so Codex sessions here read older skills than the code they run; the next upgrade refreshes it.`,
           commands: steps.map((step) => step.join(' ')),
-          steps,
-          codexDir
+          steps
         }
       ];
     })

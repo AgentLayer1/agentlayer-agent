@@ -7,8 +7,8 @@ import { guardState, lockIsOurs, placeAgent, placedRuns, rememberEnded, remember
 
 /**
  * The guard over every run the runner started and everything those runs start: each held to the policy the tick's
- * answer carries (policy.ts says what that allows), and to the runner lock still being this tab's. It is the only thing that stops an agent, since the
- * engine has no way to.
+ * answer carries (policy.ts says what that allows), and to the runner lock still being this tab's. It is the only thing
+ * that stops an agent, since the engine has no way to.
  */
 
 const PREFIX = 'resp-';
@@ -160,7 +160,7 @@ async function answerForRun(
   }
   const { verdict, run } = judged;
   if (verdict !== 'engine' && verdict.decision === 'deny') {
-    return { decision: { behavior: 'deny', message: verdict.reason ?? NEEDS_A_PERSON } };
+    return { decision: { behavior: 'deny', message: verdict.reason } };
   }
   // The heartbeat's own jobs run in its tab, as they always have: their dialogs are the operator's to answer.
   if (!run?.policy.answersDialogs) {

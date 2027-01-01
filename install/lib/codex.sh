@@ -2,8 +2,6 @@
 # Codex: which app runs an agent, and what one that runs in Codex needs. Loaded by ../lib.sh.
 # --- Which app runs the agent ---
 
-# claude or codex for the agent being set up; a flag or a question settles it.
-AL_HOST=${AL_HOST:-}
 # The apps the steps ask for, spaced: the new agent's, or those the agents here run in.
 AL_NEEDS=""
 # The one copy every agent runs where Codex has the plugin from a marketplace (src/upgrade/plugin-copy.ts).
@@ -15,29 +13,46 @@ al_host_label() {
 
 al_codex_wired() { [[ -f $1/.codex/hooks.json ]]; }
 
-# What runs an agent that's here already: the app saved for its sessions, else Claude Code when it loads the plugin
-# there, else Codex once it's wired for it.
+# What runs an agent: the app picked for the one being set up; for one that's here, Claude Code until it is wired for
+# Codex, then the app saved for its sessions, else Claude Code when it loads the plugin there.
 al_host_of() {
-  if al_codex_wired "$1" && grep -q '"sessions"[[:space:]]*:[[:space:]]*"codex"' "$1/.state/ledger/host.json" 2>/dev/null; then
+  if [[ $1 == "$AL_NEW_HOME" ]]; then
+    printf '%s' "$AL_HOST"
+  elif ! al_codex_wired "$1"; then
+    printf 'claude'
+  elif grep -q '"sessions"[[:space:]]*:[[:space:]]*"codex"' "$1/.state/ledger/host.json" 2>/dev/null; then
     printf 'codex'
   elif al_claude_plugin_for_home "$1"; then
     printf 'claude'
-  elif al_codex_wired "$1"; then
-    printf 'codex'
   else
-    printf '%s' "${AL_HOST:-claude}"
+    printf 'codex'
   fi
 }
 
-# One app is enough. With both installed, or neither, the new agent's is asked for; the other can be added later.
+# The agents here the run is about: the one a flag names, else all of them unless it adds one.
+al_checked_homes() {
+  local named=""
+  if [[ -n $AL_HOME ]]; then named=$(al_expand_home "$AL_HOME"); elif [[ -n $AL_NAME ]]; then named="$AL_AGENTS_DIR/$AL_NAME"; fi
+  if [[ -n $named ]] && al_is_home "$named"; then
+    printf '%s\n' "$named"
+  elif [[ $AL_GOAL != prereqs ]] && ! al_adding_agent; then
+    printf '%s\n' "${AL_HOMES[@]}"
+  fi
+}
+
+# One app is enough. With both installed, or neither, the new agent's is asked for; the other can be added later. Agents
+# already here keep the one each runs in, whatever a flag says.
 decide_host() {
-  local home host has_claude="" has_codex=""
+  local home host has_claude="" has_codex="" homes
   al_refresh_path
-  if [[ -z $AL_HOST && $AL_GOAL != prereqs ]] && ! al_adding_agent; then
-    for home in ${AL_HOMES[@]+"${AL_HOMES[@]}"}; do
+  homes=$(al_checked_homes)
+  if [[ -n $homes ]]; then
+    while IFS= read -r home; do
       host=$(al_host_of "$home")
       [[ " $AL_NEEDS " == *" $host "* ]] || AL_NEEDS="$AL_NEEDS${AL_NEEDS:+ }$host"
-    done
+    done <<<"$homes"
+    AL_HOST=""
+    [[ $AL_NEEDS == *" "* ]] || AL_HOST=$AL_NEEDS
     return 0
   fi
   if [[ -z $AL_HOST ]]; then
@@ -80,7 +95,7 @@ show_codex() {
 # The operator's own Codex config says which copy is installed, never a file in an agent's folder. Sets AL_CODEX_MARKET,
 # AL_CODEX_REPO (where that marketplace comes from), AL_CODEX_CLONE (its plugin folder, when it's a folder on this
 # machine), AL_CODEX_CACHE (Codex's own copy), AL_CODEX_VERSION, AL_CODEX_ENABLED, and AL_CODEX_EXTRA, other copies
-# turned on, comma-separated. AL_CODEX_MARKETS lists every marketplace Codex knows, a name and its source a line. False
+# turned on, spaced. AL_CODEX_MARKETS lists every marketplace Codex knows, a name and its source a line. False
 # when Codex has no copy.
 al_codex_plugin() {
   local found
@@ -106,7 +121,7 @@ al_codex_plugin() {
     const versions = (() => { try { return readdirSync(cache); } catch { return []; } })()
       .sort((one, other) => one.localeCompare(other, "en", { numeric: true }));
     const version = versions.at(-1) ?? "";
-    const extra = copies.slice(1).filter((item) => item.enabled).map((item) => item.market).join(",");
+    const extra = copies.slice(1).filter((item) => item.enabled).map((item) => item.market).join(" ");
     const fields = [copy.market, from.source ?? "", clone, version && join(cache, version), version, copy.enabled, extra];
     console.log([fields.join("\x1f"), ...markets].join("\n"));
   ' 2>/dev/null </dev/null) || found=""
@@ -132,7 +147,7 @@ al_codex_as_plugin() {
 al_codex_account() {
   local record
   for record in "$HOME/.local/state/$AL_PLUGIN"/*.codex/agent-home; do
-    [[ -f $record ]] && grep -qxF -- "$1" "$record" && return 0
+    [[ -f $record ]] && grep -qxF -- "$(al_real_path "$1")" "$record" && return 0
   done
   return 1
 }
@@ -159,16 +174,20 @@ check_codex_plugin() {
   else
     AL_DETAIL="from the $AL_CODEX_MARKET marketplace"
   fi
-  if [[ $AL_CODEX_ENABLED != true ]]; then
-    AL_DETAIL="$AL_DETAIL, but turned off"
-    return 1
-  fi
   if [[ -n $strict && -n $clone ]] && ! al_same_folder "$AL_CODEX_CLONE" "$clone"; then
     AL_DETAIL="$AL_DETAIL, not your clone"
     return 1
   fi
   if [[ -n $strict && -z $clone ]] && { [[ -n $AL_CODEX_CLONE ]] || { [[ -n $repo ]] && ! al_same_repo "$AL_CODEX_REPO" "$repo"; }; }; then
     AL_DETAIL="$AL_DETAIL, not the marketplace you picked"
+    return 1
+  fi
+  if [[ $AL_CODEX_ENABLED != true ]]; then
+    AL_DETAIL="$AL_DETAIL, but turned off"
+    return 1
+  fi
+  if [[ -z $AL_CODEX_CLONE && -z $AL_CODEX_VERSION ]]; then
+    AL_DETAIL="$AL_DETAIL, but not fetched yet"
     return 1
   fi
   if [[ -n $AL_CODEX_EXTRA ]]; then
@@ -178,19 +197,17 @@ check_codex_plugin() {
 }
 
 show_codex_plugin() {
-  local plugin source repo clone base base_clone strict codex extra lines=() IFS_WAS=$IFS
+  local plugin source repo clone base base_clone strict codex extra lines=()
   IFS=$AL_SEP read -r plugin source repo clone base base_clone strict <<<"$AL_CHOSEN"
   codex=$(al_tool_path codex)
   if [[ $AL_DETAIL == *"beside a second copy" ]]; then
     al_para "Codex has more than one copy of the plugin turned on, and each would load. Every agent here that runs in Codex shares this, so keep the one you picked and take the rest out:"
-    IFS=,
     for extra in $AL_CODEX_EXTRA; do lines+=("$codex plugin remove $AL_PLUGIN@$extra"); done
-    IFS=$IFS_WAS
     al_box "${lines[@]}"
     return
   fi
-  if [[ $AL_DETAIL == *"but turned off" ]]; then
-    al_para "The plugin is installed in Codex but turned off. Turn it back on:"
+  if [[ $AL_DETAIL == *"but turned off" || $AL_DETAIL == *"but not fetched yet" ]]; then
+    al_para "Codex knows the plugin but can't load it yet. This fetches it and turns it on:"
     al_box "$codex plugin add $AL_PLUGIN@$AL_CODEX_MARKET"
     return
   fi
@@ -201,8 +218,8 @@ show_codex_plugin() {
     al_para "This adds the plugin to Codex. Codex installs a plugin for every folder, but it only acts as an agent in a folder that is one."
   fi
   if [[ -n $clone ]]; then
-    al_codex_free_name "${source:-$AL_DEV_MARKETPLACE}" "$clone"
-    lines+=("$codex plugin marketplace add $(al_show_path "$clone")" "$codex plugin add $AL_PLUGIN@${source:-$AL_DEV_MARKETPLACE}")
+    al_codex_free_name "$source" "$clone"
+    lines+=("$codex plugin marketplace add $(al_show_path "$clone")" "$codex plugin add $AL_PLUGIN@$source")
   elif [[ $repo == "$AL_MARKETPLACE_REPO" || -z $repo ]]; then
     al_codex_free_name "$AL_MARKETPLACE_NAME" "$AL_MARKETPLACE_REPO"
     lines+=("$codex plugin marketplace add $AL_MARKETPLACE_REPO" "$codex plugin add $AL_PLUGIN@$AL_MARKETPLACE_NAME")
@@ -238,11 +255,11 @@ al_codex_market_named() {
   done <<<"$AL_CODEX_MARKETS"
 }
 
-# The marketplace the copy came from, when it isn't the one Codex has the plugin from now.
+# The marketplace the copy names as its own, when it isn't the one Codex has the plugin from now.
 al_codex_copy_elsewhere() {
   local from
   from=$(sed -n 's/.*"marketplace"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$AL_CODEX_COPY/.codex-marketplace.json" 2>/dev/null | head -n 1)
-  [[ -n $from && $from != "$AL_CODEX_MARKET" ]] && printf '%s' "$from"
+  [[ $from != "$AL_CODEX_MARKET" ]] && printf '%s' "${from:-an unknown}"
 }
 
 check_codex_copy() {
@@ -258,7 +275,7 @@ check_codex_copy() {
   version=$(al_plugin_version "$AL_CODEX_COPY")
   # A new agent's first session reads Codex's newest skills, so its copy is that version; one already here moves to it
   # with its own upgrade.
-  if [[ -z $version ]] || { al_adding_agent && ! al_version_ge "$version" "$AL_CODEX_VERSION"; }; then
+  if [[ -z $version ]] || { [[ -n $AL_NEW_HOME ]] && ! al_version_ge "$version" "$AL_CODEX_VERSION"; }; then
     AL_DETAIL="still ${version:-unreadable}, and Codex has $AL_CODEX_VERSION"
     return 1
   fi
@@ -271,7 +288,9 @@ check_codex_copy() {
 
 show_codex_copy() {
   al_para "Codex updates plugins by itself and deletes the old folder, even while an agent is using it. So your agents run from a copy that stays put, which only an upgrade changes. This makes it, with its packages and the browser the web tools use: about 300 MB the first time."
-  al_box "$(al_tool_path bun) $(al_show_path "$AL_CODEX_CACHE/skills/init/scripts/plugin-copy.ts")$(al_codex_copy_elsewhere >/dev/null && printf ' --switch')"
+  local flag=""
+  [[ -d $AL_CODEX_COPY ]] && al_codex_copy_elsewhere >/dev/null && flag=" --switch"
+  al_box "$(al_tool_path bun) $(al_show_path "$AL_CODEX_CACHE/skills/init/scripts/codex-connect.ts")$flag"
 }
 
 check_codex_wiring() {
@@ -287,11 +306,8 @@ check_codex_wiring() {
 }
 
 show_codex_wiring() {
-  local home bun scripts="$AL_ROOT/skills/init/scripts"
-  home=$(al_show_path "$AL_TARGET")
-  bun=$(al_tool_path bun)
   al_para "This writes the agent's settings into its folder: what it may run, read and reach, and the plugin's tools and hooks for Codex. It prints what it wrote, and the line that puts anything back."
-  al_box "$bun $(al_show_path "$scripts/home-baseline.ts") --home $home --write && $bun $(al_show_path "$scripts/codex-setup.ts") --home $home --write"
+  al_box "$(al_tool_path bun) $(al_show_path "$AL_ROOT/skills/init/scripts/codex-connect.ts") --home $(al_show_path "$AL_TARGET")"
 }
 
 codex_steps_for() {

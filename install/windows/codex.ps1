@@ -14,20 +14,22 @@ function Format-Skill([string]$App, [string]$Skill) { "$(if ($App -eq 'codex') {
 
 function Test-CodexWired([string]$Folder) { Test-Path (Join-Path $Folder '.codex' 'hooks.json') }
 
-# What runs an agent that's here already: the app saved for its sessions, else Claude Code when it loads the plugin
-# there, else Codex once it's wired for it.
+# What runs an agent: the app picked for the one being set up; for one that's here, Claude Code until it is wired for
+# Codex, then the app saved for its sessions, else Claude Code when it loads the plugin there.
 function Get-HostOf([string]$Folder) {
-  if ((Test-CodexWired $Folder) -and (Get-JsonField (Join-Path $Folder '.state' 'ledger' 'host.json') 'sessions') -eq 'codex') { 'codex' }
+  if ($Script:NewHome -and $Folder -eq $Script:NewHome) { $Script:App }
+  elseif (-not (Test-CodexWired $Folder)) { 'claude' }
+  elseif ((Get-JsonField (Join-Path $Folder '.state' 'ledger' 'host.json') 'sessions') -eq 'codex') { 'codex' }
   elseif (Get-ClaudePluginFor $Folder) { 'claude' }
-  elseif (Test-CodexWired $Folder) { 'codex' }
-  elseif ($Script:App) { $Script:App }
-  else { 'claude' }
+  else { 'codex' }
 }
 
-# One app is enough. With both installed, or neither, the new agent's is asked for; the other can be added later.
+# One app is enough. With both installed, or neither, the new agent's is asked for; the other can be added later. Agents
+# already here keep the one each runs in, whatever a parameter says.
 function Read-HostChoice([string[]]$Homes, [bool]$Asking) {
-  if (-not $Script:App -and -not $Asking) {
+  if (-not $Asking) {
     $Script:Needs = @($Homes | ForEach-Object { Get-HostOf $_ } | Select-Object -Unique)
+    $Script:App = if ($Script:Needs.Count -eq 1) { $Script:Needs[0] } else { '' }
     return
   }
   if (-not $Script:App) {
@@ -115,7 +117,7 @@ function Get-CodexCopyFor {
 # An agent with a Codex account of its own: one of the account records names its folder.
 function Test-CodexAccount([string]$Folder) {
   $records = @(Get-ChildItem -Directory (Split-Path $Script:CodexCopy) -Filter '*.codex' -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'agent-home' })
-  @($records | Where-Object { (Test-Path $_) -and ([string](Get-Content $_ -Raw)).Trim() -eq $Folder }).Count -gt 0
+  @($records | Where-Object { (Test-Path $_) -and ([string](Get-Content $_ -Raw)).Trim() -eq (Get-RealPath $Folder) }).Count -gt 0
 }
 
 # What starts an agent that runs in Codex.
@@ -135,12 +137,13 @@ function Test-CodexPluginStep {
   if (-not $script:found) { $Script:Detail = 'not installed in Codex'; return $false }
   $codex = $script:found.Codex
   $Script:Detail = if ($codex.clone) { "dev install from $($codex.clone)" } else { "from the $($codex.market) marketplace" }
-  if (-not $script:found.Enabled) { $Script:Detail += ', but turned off'; return $false }
   if ($plan.Strict -and $plan.Clone -and -not (Test-SameFolder $codex.clone $plan.Clone)) { $Script:Detail += ', not your clone'; return $false }
   if ($plan.Strict -and -not $plan.Clone -and ($codex.clone -or ($plan.Repo -and -not (Test-SameRepo $codex.source $plan.Repo)))) {
     $Script:Detail += ', not the marketplace you picked'
     return $false
   }
+  if (-not $script:found.Enabled) { $Script:Detail += ', but turned off'; return $false }
+  if (-not $codex.clone -and -not $codex.version) { $Script:Detail += ', but not fetched yet'; return $false }
   if (@($codex.extra).Count) { $Script:Detail += ', beside a second copy'; return $false }
   $true
 }
@@ -150,8 +153,8 @@ function Show-CodexPluginStep {
   $codex = Format-Tool 'codex'
   $name = $Script:Plugin
   $lines = @()
-  if ($script:found -and -not $script:found.Enabled) {
-    Write-Para 'The plugin is installed in Codex but turned off. Turn it back on:'
+  if ($Script:Detail -like '*but turned off' -or $Script:Detail -like '*but not fetched yet') {
+    Write-Para "Codex knows the plugin but can't load it yet. This fetches it and turns it on:"
     Write-Box @("$codex plugin add $name@$($script:found.Source)")
     return
   }
@@ -174,9 +177,9 @@ function Show-CodexPluginStep {
     if ($taken) { "$codex plugin marketplace remove $Name" }
   }
   if ($plan.Clone) {
-    $lines += @(& $freed $(if ($plan.Source) { $plan.Source } else { $Script:DevMarketplace }) $plan.Clone)
+    $lines += @(& $freed $($plan.Source) $plan.Clone)
     $lines += "$codex plugin marketplace add $(Format-Path $plan.Clone)"
-    $lines += "$codex plugin add $name@$(if ($plan.Source) { $plan.Source } else { $Script:DevMarketplace })"
+    $lines += "$codex plugin add $name@$($plan.Source)"
   } elseif (-not $plan.Repo -or $plan.Repo -eq $Script:MarketplaceRepo) {
     $lines += @(& $freed $Script:MarketplaceName $Script:MarketplaceRepo)
     $lines += "$codex plugin marketplace add $($Script:MarketplaceRepo)"
@@ -196,7 +199,7 @@ function Show-CodexPluginStep {
 # The marketplace the copy came from, when it isn't the one Codex has the plugin from now.
 function Get-CopyElsewhere {
   $from = Get-JsonField (Join-Path $Script:CodexCopy '.codex-marketplace.json') 'marketplace'
-  if ($from -and $from -ne $script:found.Codex.market) { $from }
+  if ($from -ne $script:found.Codex.market) { if ($from) { $from } else { 'an unknown' } }
 }
 
 function Test-CodexCopyStep {
@@ -207,7 +210,7 @@ function Test-CodexCopyStep {
   $have = Get-JsonField (Join-Path $Script:CodexCopy '.claude-plugin' 'plugin.json') 'version'
   # A new agent's first session reads Codex's newest skills, so its copy is that version; one already here moves to it
   # with its own upgrade.
-  if (-not $have -or ($Script:NewAgent -and (Test-Behind $have $want))) { $Script:Detail = "still $(if ($have) { $have } else { 'unreadable' }), and Codex has $want"; return $false }
+  if (-not $have -or ($Script:NewHome -and (Test-Behind $have $want))) { $Script:Detail = "still $(if ($have) { $have } else { 'unreadable' }), and Codex has $want"; return $false }
   if (-not (Test-Packages $Script:CodexCopy)) { $Script:Detail = "$have, but its packages aren't installed"; return $false }
   $Script:Detail = $have
   $true
@@ -215,12 +218,12 @@ function Test-CodexCopyStep {
 
 function Show-CodexCopyStep {
   Write-Para 'Codex updates plugins by itself and deletes the old folder, even while an agent is using it. So your agents run from a copy that stays put, which only an upgrade changes. This makes it, with its packages and the browser the web tools use: about 300 MB the first time.'
-  Write-Box @("$(Format-Tool 'bun') $(Format-Path (Join-Path $script:found.Codex.cache 'skills' 'init' 'scripts' 'plugin-copy.ts'))$(if (Get-CopyElsewhere) { ' --switch' })")
+  Write-Box @("$(Format-Tool 'bun') $(Format-Path (Join-Path $script:found.Codex.cache 'skills' 'init' 'scripts' 'codex-connect.ts'))$(if ((Test-Path $Script:CodexCopy) -and (Get-CopyElsewhere)) { ' --switch' })")
 }
 
 function Test-CodexWiringStep([string]$Target, [string]$Root) {
   if (-not (Test-Path (Join-Path $Target '.claude' 'settings.json')) -or -not (Test-CodexWired $Target)) { $Script:Detail = 'not connected yet'; return $false }
-  # Read as JSON, since a Windows path is escaped in the file.
+  # A Windows path is escaped in one file and not always in the other, so both spellings count.
   $hooks = [string](Get-Content (Join-Path $Target '.codex' 'hooks.json') -Raw)
   $cli = Join-Path $Root 'src' 'cli.ts'
   $config = [string](Get-Content (Join-Path $Target '.codex' 'config.toml') -Raw -ErrorAction SilentlyContinue)
@@ -231,10 +234,8 @@ function Test-CodexWiringStep([string]$Target, [string]$Root) {
 }
 
 function Show-CodexWiringStep([string]$Target, [string]$Root) {
-  $bun = Format-Tool 'bun'
-  $scripts = Join-Path $Root 'skills' 'init' 'scripts'
   Write-Para "This writes the agent's settings into its folder: what it may run, read and reach, and the plugin's tools and hooks for Codex. It prints what it wrote, and the line that puts anything back."
-  Write-Box @("$bun $(Format-Path (Join-Path $scripts 'home-baseline.ts')) --home $(Format-Path $Target) --write && $bun $(Format-Path (Join-Path $scripts 'codex-setup.ts')) --home $(Format-Path $Target) --write")
+  Write-Box @("$(Format-Tool 'bun') $(Format-Path (Join-Path $Root 'skills' 'init' 'scripts' 'codex-connect.ts')) --home $(Format-Path $Target)")
 }
 
 # The plugin folders already checked, this agent's added: agents on one copy share it, so it is checked once.

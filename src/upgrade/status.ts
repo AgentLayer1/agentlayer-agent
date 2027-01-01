@@ -1,5 +1,5 @@
 import { FOLDERS, PLUGIN_VERSION, isInitialized } from '@/config';
-import { codexPluginCache } from '@/hosts/plugin-roots';
+import { operatorCodexDir } from '@/hosts/plugin-roots';
 import { readTextIfExists } from '@/shared/text';
 import { join } from 'node:path';
 import { fetchedSince } from './plugin-copy';
@@ -25,7 +25,7 @@ export interface UpgradeStatus {
  *                run `/agentlayer:upgrade` once to start tracking.
  */
 export const getUpgradeStatus = (): UpgradeStatus => {
-  const fetched = fetchedSince(FOLDERS.ROOT, codexPluginCache());
+  const fetched = fetchedSince(FOLDERS.ROOT, operatorCodexDir());
   const target = fetched?.version ?? PLUGIN_VERSION;
   const baseline = readHomeBaseline();
 

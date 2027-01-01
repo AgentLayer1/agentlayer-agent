@@ -8,7 +8,7 @@
  * and never from `node:fs` (home-files.test.ts). A path outside all of them passes through.
  * Close to a leaf, so the log and the settings can use it.
  */
-import { mergeSettings, readMergedSettings, readUserSettings } from '@/home/settings-scope';
+import { effectiveSettings } from '@/home/settings-scope';
 import { grantedFoldersOf } from '@/home/work-roots';
 import { isRecord } from '@/shared/json-block';
 import { ownDataDir, resolveEnv, RUNTIME_DIR } from '@/shared/naming';
@@ -75,7 +75,7 @@ const namedInEnv = (): string[] =>
 
 const grantedInSettings = (): string[] => {
   const home = resolveEnv('AGENT_HOME');
-  return home ? grantedFoldersOf(home, mergeSettings(readUserSettings().settings, readMergedSettings(home).merged)) : [];
+  return home ? grantedFoldersOf(home, effectiveSettings(home)) : [];
 };
 
 // Settings that don't parse grant nothing, and never stop a home from saving to itself.
