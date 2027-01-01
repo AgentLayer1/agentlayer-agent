@@ -228,8 +228,6 @@ const waitingIn = async (
 
   const hits = found.matches.flatMap(({ channel, permalink, ...message }) =>
     channel &&
-    !channel.is_im &&
-    !channel.is_mpim &&
     message.user !== workspace.user_id &&
     !message.bot_id &&
     Number.parseFloat(message.ts) >= oldest &&
@@ -284,7 +282,7 @@ const waitingIn = async (
     missing,
     unreadable: [...unreadable],
     unmapped: map ? unmappedChannels(membership, listedIn(map)) : null,
-    more: found.total > found.matches.length || histories.some(({ messages }) => messages.length >= HISTORY_LIMIT)
+    more: found.more || histories.some(({ messages }) => messages.length >= HISTORY_LIMIT)
   };
 };
 

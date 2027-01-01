@@ -25,7 +25,9 @@
  * `.mcp.json`) that the seatbelt denies under the Bash tool. Invoked via the CLI from a
  * sandboxed Bash, those same writes are still blocked — the CLI is the terminal/automation path.
  */
+import { DAY_MS } from '@/shared/date';
 import { cpSync, mkdirSync, rmSync } from '@/shared/home-files';
+import { isInside, samePath } from '@/shared/paths';
 import { installDependencies } from '@/worktree/install';
 import { detectPackageManager, readPkg } from '@/worktree/package-manager';
 import { INSTALL_TIMEOUT_MS, PM_SHELL, runCapture, tail } from '@/worktree/run-capture';
@@ -100,12 +102,6 @@ const isEnvFile = (fileName: string) => fileName === '.env' || fileName.startsWi
 /** Local config files copied wherever they appear, matched by (parent dir, file name). */
 const isLocalConfigFile = (parentDir: string, fileName: string) =>
   isEnvFile(fileName) || (fileName === 'settings.local.json' && basename(parentDir) === '.claude');
-
-/** True when `path` is `parent` or sits under it. */
-const isWithin = (parent: string, path: string) => {
-  const rel = relative(parent, path);
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
-};
 
 /** Run git with argv (no shell), capturing trimmed stdout; throws on non-zero, with git's stderr in the error. */
 const git = (cwd: string, args: string[]) =>
@@ -348,7 +344,7 @@ export const setupWorktree = async ({
         .split('\0')
         .filter(Boolean)
     : [];
-  const copied = candidates.filter((rel) => !tracked.some((path) => isWithin(rel, path)));
+  const copied = candidates.filter((rel) => !tracked.some((path) => isInside(path, rel)));
   copied.forEach((rel) => {
     const target = join(worktreePath, rel);
     mkdirSync(dirname(target), { recursive: true });
@@ -446,15 +442,6 @@ const unpushedCount = (cwd: string, ref = 'HEAD', kept: readonly string[] = []):
   } catch {
     return 0;
   }
-};
-
-/**
- * Filesystem-path equality that survives platform quirks: git emits `/` in `worktree list` while
- * Node emits `\` on Windows, and Windows paths are case-insensitive. On Unix this is plain `===`.
- */
-const samePath = (first: string, second: string): boolean => {
-  const norm = (path: string) => (process.platform === 'win32' ? path.replace(/\\/g, '/').toLowerCase() : path);
-  return norm(first) === norm(second);
 };
 
 /**
@@ -715,7 +702,6 @@ export interface ListWorktreesResult {
   worktrees: WorktreeStatus[];
 }
 
-const DAY_MS = 86_400_000;
 
 /** True when `ref` is an ancestor of `base` (its history is fully contained in the base). */
 const isAncestor = (cwd: string, ref: string, base: string): boolean => {

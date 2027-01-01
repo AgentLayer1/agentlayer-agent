@@ -442,7 +442,7 @@ export async function drainOpenConversations(now = Date.now()): Promise<void> {
         log.warn(`open conversation [${sessionId}] not saved: ${err instanceof Error ? err.message : String(err)}`);
         return null;
       });
-      if (result?.saved || result?.reason === 'no-new-turns') {
+      if (result?.saved || result?.reason === 'no-new-turns' || result?.reason === 'background-only') {
         acked.set(sessionId, file.size);
       }
     }

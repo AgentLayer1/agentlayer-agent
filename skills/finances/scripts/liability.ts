@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Entity, EntityKind } from "./calendar";
+import { addDays, type Entity, EntityKind } from "./calendar";
 import { loadCloses } from "./closes";
 
 /**
@@ -309,16 +309,13 @@ const pad = (n: number): string => String(n).padStart(2, "0");
 
 /**
  * The basis period containing `today` for a financial year ending on `fye` (MM-DD); the YA is the
- * year the period ends in.
+ * year the period ends in. 02-28 is the last day of February, the 29th in a leap year.
  */
 export const periodFor = (fye: string, today: string): { start: string; end: string; ya: number } => {
-  const [month, day] = fye.split("-").map(Number);
+  const endIn = (year: number): string => (fye === "02-28" ? monthEnd(`${year}-02`) : `${year}-${fye}`);
   const year = Number(today.slice(0, 4));
-  const endThisYear = `${year}-${pad(month)}-${pad(day)}`;
-  const endYear = today <= endThisYear ? year : year + 1;
-  const end = `${endYear}-${pad(month)}-${pad(day)}`;
-  const startDate = new Date(Date.UTC(endYear - 1, month - 1, day + 1));
-  return { start: startDate.toISOString().slice(0, 10), end, ya: endYear };
+  const ya = today <= endIn(year) ? year : year + 1;
+  return { start: addDays(endIn(ya - 1), 1), end: endIn(ya), ya };
 };
 
 const monthsBetween = (fromMonth: string, toMonth: string): number => {

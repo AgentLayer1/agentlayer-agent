@@ -184,7 +184,7 @@ export const renderStatusLine = (payload: StatusLinePayload, options: StatusLine
     }
     const resetsAt = Date.parse(bucket.reset_time ?? '') / 1000;
     return limit(id, {
-      used_percentage: (1 - bucket.remaining_fraction) * 100,
+      used_percentage: Math.round((1 - bucket.remaining_fraction) * 100),
       resets_at: Number.isFinite(resetsAt) ? resetsAt : undefined
     });
   });

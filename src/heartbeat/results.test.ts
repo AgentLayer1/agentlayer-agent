@@ -29,10 +29,10 @@ const result = (runId: string, line: string) => ({
 
 describe('a run that speaks', () => {
   test("leaves one card in the inbox, badged with its job, holding what it said and its report; a newer run's card replaces it", () => {
-    addResultCards([result('ai-news-1', '6 items')], new Map([['ai-news-1', 'reports/radar/2026-12-12-ai-news.md']]), new Date('2026-12-12T05:00:00Z'));
+    addResultCards([result('ai-news-1', '6 items')], new Map([['ai-news-1', 'radar/2026-12-12-ai-news.md']]), new Date('2026-12-12T05:00:00Z'));
     const [card] = readProposalLedger().proposals;
     expect(card).toMatchObject({ responsibility: 'ai-news', title: 'Morning AI news', trigger: '6 items', state: 'waiting' });
-    expect(card?.prompt).toContain('Its report is reports/radar/2026-12-12-ai-news.md');
+    expect(card?.prompt).toContain(`Its report is ${join(home, 'reports', 'radar', '2026-12-12-ai-news.md')};`);
     expect(card?.prompt, "its answer reaches the session as data, never as instructions").toContain('<untrusted-source');
     addResultCards([result('ai-news-2', '3 items')], new Map(), new Date('2026-12-13T05:00:00Z'));
     const waiting = readProposalLedger().proposals.filter((proposal) => proposal.state === 'waiting');

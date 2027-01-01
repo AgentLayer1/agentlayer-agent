@@ -106,4 +106,6 @@ export interface CompileState {
   last_lint: string | null;
   /** Hash of the feedback log when compile_next handed it out; what compile_write marks compiled. */
   feedback_picked?: string;
+  /** The inbox file compile_next handed out, and where in the archive its prompt told the articles to cite it. */
+  inbox_picked?: { file: string; archive: string };
 }

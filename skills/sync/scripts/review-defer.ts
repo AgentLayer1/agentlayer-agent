@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import { existsSync, readFileSync } from 'node:fs';
 import { FILES } from '../../../src/config';
-import { todayDate } from '../../../src/shared/date';
+import { shiftDate, todayDate } from '../../../src/shared/date';
 import { agentHomePath, isAgentHome } from '../../../src/shared/env';
 import { writeFileAtomic } from '../../../src/shared/utils';
 
@@ -43,7 +43,7 @@ const current = ((): Record<string, unknown> => {
   console.error(`${file} is not a JSON object; fix it before deferring the review`);
   process.exit(1);
 })();
-const tomorrow = new Date(Date.parse(`${today}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+const tomorrow = shiftDate(today, 1);
 const skips = typeof current.skips === 'number' ? current.skips : 0;
 const next: Record<string, unknown> =
   choice === 'tomorrow' ? { ...current, snoozeUntil: tomorrow } : { ...current, skippedOn: today, skips: skips + 1 };

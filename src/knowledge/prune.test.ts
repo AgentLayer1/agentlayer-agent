@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { RUNTIME_DIR, pluginName } from '@/shared/naming';
@@ -25,6 +25,15 @@ afterAll(() => {
 });
 
 describe('pruneMemory', () => {
+  test('only dated Markdown files expire', async () => {
+    const kept = ['2020-01-01.pdf', '2020-01-01.md.bak', 'notes.md'];
+    const expired = ['2020-01-01.md', '2020-01-02-note.md'];
+    const path = (name: string) => resolve(MEMORY, name);
+    [...kept, ...expired].forEach((name) => writeFileSync(path(name), 'fixture'));
+    await pruneMemory();
+    expect([...kept, ...expired].filter((name) => existsSync(path(name)))).toEqual(kept);
+  });
+
   test('an archived link to a daily file that is gone names the session log; a live one stays', async () => {
     const today = new Date().toLocaleDateString('sv-SE');
     writeFileSync(resolve(MEMORY, `${today}.md`), '# today\n');

@@ -2,7 +2,7 @@ import { BROWSER } from '@/config';
 import { stampedPath } from '@/media/files';
 import { acquireContext, getChromium, holdFilesToReadRules } from '@/browser/deps';
 import { fetchSignal } from '@/shared/call-signal';
-import { mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFile, writeFileSync } from '@/shared/home-files';
+import { mkdirSync, mkdtempSync, rmSync, writeFile, writeFileSync } from '@/shared/home-files';
 import { htmlToMarkdown, renderExtracted } from '@/shared/html-to-markdown';
 import { log } from '@/shared/log';
 import { pdfText } from '@/shared/pdf-text';
@@ -59,9 +59,17 @@ function captureFilename(action: string, ext: string, name?: string): string {
 const PDF_EXT = /\.pdf$/i;
 const WEB_URL = /^https?:\/\//i;
 
-// Loopback, private, link-local (cloud metadata) and unspecified IPv4 ranges. The URL parser has already turned
-// spellings like 2130706433 or 0x7f.1 into dotted form.
-const PRIVATE_V4 = [/^0\./, /^127\./, /^10\./, /^169\.254\./, /^192\.168\./, /^172\.(?:1[6-9]|2\d|3[01])\./];
+// Loopback, private, link-local (cloud metadata), shared (100.64/10, where Tailscale puts a machine) and unspecified IPv4
+// ranges. The URL parser has already turned spellings like 2130706433 or 0x7f.1 into dotted form.
+const PRIVATE_V4 = [
+  /^0\./,
+  /^127\./,
+  /^10\./,
+  /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./,
+  /^169\.254\./,
+  /^192\.168\./,
+  /^172\.(?:1[6-9]|2\d|3[01])\./
+];
 
 /** Whether a URL names a host on the public web by its spelling, before any name is looked up. */
 const isPublicWeb = (url: string): boolean => {
@@ -497,16 +505,11 @@ export const tools: ToolDef[] = [
         }
         const outPath = captureFilename('record', 'webm', name);
         await video.saveAs(outPath);
-        await video.delete();
-        try {
-          rmdirSync(videoDir);
-        } catch {
-          // dir may not be empty if playwright wrote ancillary files; harmless
-        }
         log.info(`record -> ${outPath}`);
         return screenshots.length > 0 ? { path: outPath, screenshots } : { path: outPath };
       } finally {
         await close();
+        rmSync(videoDir, { recursive: true, force: true });
       }
     }
   })

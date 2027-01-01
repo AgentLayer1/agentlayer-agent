@@ -81,7 +81,7 @@ function Complete-Guide([string]$NewHome = '', [string[]]$Homes = @()) {
   if ($NewHome) {
     $onCodex = $Script:App -eq 'codex'
     # Setup walks the packs the guide got ready first; with none picked it offers them all as usual.
-    $picked = if ($Script:Packs -and $Script:Packs -ne 'none') { " packs=$($Script:Packs)" } else { '' }
+    $picked = if ($Script:SelectedPacks -and $Script:SelectedPacks -ne 'none') { " packs=$($Script:SelectedPacks)" } else { '' }
     $init = "$(Format-Skill $Script:App 'init')$(if ($Name) { " name=$Name" })$picked"
     Write-Para 'Ready. Start setup, which asks a few questions and wakes your agent:'
     # In single quotes, since PowerShell reads the $ of a Codex skill in double ones.

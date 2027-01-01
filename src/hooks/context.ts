@@ -33,6 +33,7 @@ import { collectNotices } from '@/notices/notices';
 import { agentColors, agentDisplayName, agentEmoji } from '@/shared/agent-name';
 import { ANSI, paint, rgbEscape } from '@/shared/ansi';
 import { readCadence } from '@/shared/cadence';
+import { shiftDate, todayDate } from '@/shared/date';
 import { log as baseLog } from '@/shared/log';
 import { CLI_PATH } from '@/shared/naming';
 import { isInside } from '@/shared/paths';
@@ -137,12 +138,9 @@ export const tailOf = (block: string, maxBytes: number): string => {
 };
 
 async function lastSessionTail(maxBytes: number): Promise<TailResult> {
-  const now = new Date();
+  const today = todayDate();
   for (let offset = 0; offset < 7; offset++) {
-    const day = new Date(now);
-    day.setDate(day.getDate() - offset);
-    const dateStr = day.toLocaleDateString('sv-SE', { timeZone: TIMEZONE });
-    const filename = `${dateStr}.md`;
+    const filename = `${shiftDate(today, -offset)}.md`;
     const logPath = resolve(FOLDERS.SESSIONS, filename);
     try {
       const content = withoutBackgroundRuns(await readFile(readable(logPath), 'utf-8'), PLUGIN_NAME);
@@ -184,7 +182,7 @@ interface ReportsResult {
  * alongside each report file, so it's always current.
  */
 export async function todaysReports(maxBytes: number): Promise<ReportsResult> {
-  const today = new Date().toLocaleDateString('sv-SE', { timeZone: TIMEZONE });
+  const today = todayDate();
   let raw: string;
   try {
     raw = await readTextAsync(readable(FILES.REPORTS_INDEX));

@@ -17,7 +17,7 @@ Then below the banner, plain prose (no leading whitespace, no numbered lists —
 
 > Welcome. Your agent will set up here: `<HOME_DIR>`.
 >
-> This onboarding takes about 5 minutes and walks through seven steps:
+> This onboarding takes about 5 minutes and walks through these steps:
 >
 > ❓ What to call your agent (default: Oppi)
 > ❓ Starting from a teammate's seed bundle? (applied automatically after the scaffold)
@@ -198,11 +198,11 @@ Summarize: *"Default: AI assistant for learning, planning, research, coding."* T
 > - Life-management + planning focus
 > - Custom — describe in one sentence
 
-Adjust the staged IDENTITY's `## Core Role` to match. Leave `## Operational Pattern` empty (the agent grows it over time).
+Adjust the staged IDENTITY's `## Core Role` to match. Leave `## Operational Pattern` as the template has it (the agent grows it over time).
 
 Resolve the identity tokens from Step 1b: `{{AGENT_NAME}}`, `{{AGENT_EMOJI}}`,
 `{{AGENT_COLORS}}`, and `{{AGENT_AVATAR}}`. **When no avatar was staged, delete the whole `![...]({{AGENT_AVATAR}})`
 line and the `- **Avatar:**` line** rather than leaving an empty link — the dashboard
 takes the first image in the file as the avatar, and a dangling one renders broken.
-With the default name, add `- **Nickname:** Ops` under the `- **Name:**` line (the README's
-"Oppi, or Ops to its friends"); a renamed agent gets no nickname line.
+With the default name, add `- **Nickname:** Ops` under the `- **Name:**` line; a
+renamed agent gets no nickname line.

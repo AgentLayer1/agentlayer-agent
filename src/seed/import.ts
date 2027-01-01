@@ -26,6 +26,7 @@ import {
   validateSeedPath
 } from '@/seed/format';
 import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from '@/shared/home-files';
+import { isInside } from '@/shared/paths';
 import { migrateGrants } from '@/shared/retired-skills';
 import { readText } from '@/shared/text';
 import { execFileSync } from 'node:child_process';
@@ -130,8 +131,7 @@ export const importSeed = (options: SeedImportOptions): SeedImportResult => {
       if (!lstatSync(source).isFile()) throw new Error(`payload is not a regular file: ${file.path}`);
       const actual = sha256(readFileSync(source));
       if (actual !== file.hash) throw new Error(`hash mismatch for ${file.path} — bundle is corrupt or tampered`);
-      const destination = resolve(home, file.path);
-      if (destination !== home && !destination.startsWith(home + '/')) {
+      if (!isInside(resolve(home, file.path), home)) {
         throw new Error(`path escapes the home: ${file.path}`);
       }
     }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { bucketOf, jobChecks, refusesCheckRuns, reportsNoChecks, statusChecks } from '@/github/checks';
+import { bucketOf, jobChecks, latestChecks, refusesCheckRuns, reportsNoChecks, statusChecks } from '@/github/checks';
 
 describe('checks without check runs', () => {
   test('a refused check run is told apart from any other refusal', () => {
@@ -30,11 +30,11 @@ describe('checks without check runs', () => {
 
   test("each Actions job is a row under its run's workflow, and a running one reads pending", () => {
     const rows = [
-      ...jobChecks({ id: 1, name: 'CI', event: 'pull_request' }, [
+      ...jobChecks({ id: 1, workflow_id: 10, name: 'CI', event: 'pull_request' }, [
         { name: 'test', status: 'completed', conclusion: 'failure', html_url: 'https://github.com/acme/app/actions/runs/1/job/9', started_at: 'a', completed_at: 'b' },
         { name: 'build', status: 'in_progress', conclusion: null }
       ]),
-      ...jobChecks({ id: 2, name: 'Lint', event: 'push' }, [{ name: 'eslint', status: 'completed', conclusion: 'success' }])
+      ...jobChecks({ id: 2, workflow_id: 20, name: 'Lint', event: 'push' }, [{ name: 'eslint', status: 'completed', conclusion: 'success' }])
     ];
     expect(rows.map(({ name, workflow, event, bucket }) => [name, workflow, event, bucket])).toEqual([
       ['test', 'CI', 'pull_request', 'fail'],
@@ -42,6 +42,24 @@ describe('checks without check runs', () => {
       ['eslint', 'Lint', 'push', 'pass']
     ]);
     expect(rows[0]?.link).toBe('https://github.com/acme/app/actions/runs/1/job/9');
+  });
+
+  test('a job gives way only to its own later run, by workflow, event and name', () => {
+    const run = (workflow_id: number, event: string, jobs: [string, string][]) => ({
+      run: { id: 1, workflow_id, name: 'CI', event },
+      jobs: jobs.map(([name, conclusion]) => ({ name, status: 'completed', conclusion }))
+    });
+    const shown = (...runs: ReturnType<typeof run>[]) => latestChecks(runs).map(({ name, bucket }) => `${name} ${bucket}`);
+    const failed = run(10, 'pull_request', [['test', 'failure']]);
+    expect(shown(run(10, 'pull_request', [['test', 'success']]), failed)).toEqual(['test pass']);
+    expect(shown(run(20, 'pull_request', [['test', 'success']]), failed)).toEqual(['test pass', 'test fail']);
+    expect(shown(run(10, 'push', [['test', 'success']]), failed)).toEqual(['test pass', 'test fail']);
+    expect(shown(run(10, 'pull_request', []), failed), 'a run with no jobs yet hides nothing').toEqual(['test fail']);
+    const twice: [string, string][] = [
+      ['test', 'success'],
+      ['test', 'failure']
+    ];
+    expect(shown(run(10, 'pull_request', twice)), 'two jobs of one run may share a name').toEqual(['test pass', 'test fail']);
   });
 
   test('a commit status keeps its description and has no workflow; a pending one has no end', () => {

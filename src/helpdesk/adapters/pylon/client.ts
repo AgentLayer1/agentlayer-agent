@@ -97,12 +97,10 @@ export interface IssueSearchBody {
   filter?: IssueFilter;
   search_text?: string;
   limit?: number;
-  cursor?: string;
 }
 
 export interface IssuePage {
   issues: PylonIssue[];
-  cursor?: string;
   has_next_page: boolean;
 }
 
@@ -110,7 +108,6 @@ export async function searchIssues(token: string, body: IssueSearchBody): Promis
   const envelope = await call<PylonIssue[]>(token, 'POST', '/issues/search', { body });
   return {
     issues: envelope.data ?? [],
-    cursor: envelope.pagination?.cursor,
     has_next_page: envelope.pagination?.has_next_page ?? false
   };
 }
@@ -141,12 +138,8 @@ export async function listUsers(token: string): Promise<PylonUser[]> {
   return paginate((cursor) => call<PylonUser[]>(token, 'GET', '/users', { query: cursor ? { cursor } : {} }));
 }
 
-export async function listMacros(token: string, groupId?: string): Promise<PylonMacro[]> {
-  return paginate((cursor) =>
-    call<PylonMacro[]>(token, 'GET', '/macros', {
-      query: { ...(groupId && { macro_group_id: groupId }), ...(cursor && { cursor }) }
-    })
-  );
+export async function listMacros(token: string): Promise<PylonMacro[]> {
+  return paginate((cursor) => call<PylonMacro[]>(token, 'GET', '/macros', { query: cursor ? { cursor } : {} }));
 }
 
 /** Posts an internal note on an issue; Pylon never shows it to the requester. */

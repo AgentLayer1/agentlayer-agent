@@ -29,12 +29,15 @@ import { host } from '@/hosts/registry';
 import { RESUME_COMMAND, RESUME_LINE } from '@/hosts/resume';
 import { locateSession } from '@/hosts/sessions';
 import { EXTRACTORS } from '@/hosts/transcripts';
+import { isPending } from '@/knowledge/compile';
+import { loadState } from '@/knowledge/state';
 import { listInboxFiles } from '@/knowledge/utils';
 import { readLedger } from '@/notices/ledger';
 import { getUpgradeStatus, type UpgradeState } from '@/upgrade/status';
 import { type ChangelogEntry, parseChangelog } from '@/upgrade/version';
 import { readCadence } from '@/shared/cadence';
-import { nowISO, nowTime, todayDate } from '@/shared/date';
+import { localISO, nowISO, nowTime, shiftDate, todayDate } from '@/shared/date';
+import { expandTilde } from '@/shared/paths';
 import { agentColors, agentDisplayName, agentEmoji } from '@/shared/agent-name';
 import type { AgentColors } from '@/shared/persona';
 import { CLI_PATH } from '@/shared/naming';
@@ -714,21 +717,14 @@ const bulletsUnder = (file: string, heading: string): string[] =>
 const countBulletsUnder = (file: string, heading: string): number => bulletsUnder(file, heading).length;
 
 /** Byte size of each of the last 7 days' session transcripts (oldest first). */
-const collectSessionsWeek = (): SessionDay[] => {
-  const now = new Date();
-  return Array.from({ length: 7 }, (_unused, offset) => {
-    const day = new Date(now);
-    day.setDate(day.getDate() - (6 - offset));
-    const iso = day.toLocaleDateString('sv-SE', { timeZone: TIMEZONE });
-    const label = day.toLocaleDateString('en-US', {
-      timeZone: TIMEZONE,
-      weekday: 'short'
-    });
+const collectSessionsWeek = (today: string): SessionDay[] =>
+  Array.from({ length: 7 }, (_unused, offset) => {
+    const iso = shiftDate(today, offset - 6);
+    const label = new Date(iso).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short' });
     return { label, bytes: safeBytes(resolve(FOLDERS.SESSIONS, `${iso}.md`)) };
   });
-};
 
-const collectKnowledge = (): StatusSnapshot['knowledge'] => {
+const collectKnowledge = (today: string): StatusSnapshot['knowledge'] => {
   const conceptNames = listMarkdown(FOLDERS.CONCEPTS, (name) => name === 'index.md').map((name) =>
     name.replace(MARKDOWN_RE, '')
   );
@@ -751,7 +747,7 @@ const collectKnowledge = (): StatusSnapshot['knowledge'] => {
     learnings: countBulletsUnder(FILES.MEMORY, 'Learnings'),
     inboxItems: listInboxFiles().length,
     feedbackBytes: safeBytes(FILES.FEEDBACK),
-    sessionsWeek: collectSessionsWeek(),
+    sessionsWeek: collectSessionsWeek(today),
     // Curated wiki only — concepts + facets + memory + index. Excludes
     // raw/sessions transcripts, which dwarf the wiki and aren't "knowledge".
     totalBytes:
@@ -762,15 +758,9 @@ const collectKnowledge = (): StatusSnapshot['knowledge'] => {
   };
 };
 
-interface IngestEntry {
-  compiled_at?: string;
-  cost_usd?: number;
-}
-
-const collectCompile = (): StatusSnapshot['compile'] => {
-  const state = readJson<{ ingested?: Record<string, IngestEntry> }>(FILES.KNOWLEDGE_STATE);
-  const ingestedMap = state?.ingested ?? {};
-  const entries = Object.values(ingestedMap);
+const collectCompile = async (): Promise<StatusSnapshot['compile']> => {
+  const state = await loadState();
+  const entries = Object.values(state.ingested);
   const lastCompiled =
     entries
       .map((entry) => entry.compiled_at)
@@ -778,19 +768,29 @@ const collectCompile = (): StatusSnapshot['compile'] => {
       .sort()
       .at(-1) ?? null;
   const totalCostUsd = entries.reduce((sum, entry) => sum + (entry.cost_usd ?? 0), 0);
-  const sessionFiles = countDir(FOLDERS.SESSIONS, (name) => MARKDOWN_RE.test(name));
-  const ingested = Object.keys(ingestedMap).length;
+  const days = listMarkdown(FOLDERS.SESSIONS, (name) => !/^\d{4}-\d{2}-\d{2}\.md$/.test(name));
+  const waiting = await Promise.all(
+    days.map((name) => {
+      const path = resolve(FOLDERS.SESSIONS, name);
+      const entry = state.ingested[name];
+      // The compiler reads and hashes a file to decide. A rebuild is too frequent for that on every day, so one still at
+      // its compiled size is taken as done.
+      const isUntouched = entry && !state.partial[name] && (entry.bytes === undefined || entry.bytes === safeBytes(path));
+      // A day that can't be read now, such as one still in the cloud, is waiting too.
+      return !isUntouched && isPending(path, state).catch(() => true);
+    })
+  );
+  const pending = waiting.filter(Boolean).length;
   return {
-    ingested,
-    sessionFiles,
-    pending: Math.max(0, sessionFiles - ingested),
+    ingested: days.length - pending,
+    sessionFiles: days.length,
+    pending,
     lastCompiled,
     totalCostUsd
   };
 };
 
-const collectTasks = (work: Work): StatusSnapshot['tasks'] => {
-  const today = todayDate();
+const collectTasks = (work: Work, today: string): StatusSnapshot['tasks'] => {
   const active = withStatus(work, 'active').toSorted(taskOrder);
   const late = overdue(work, today).toSorted(taskOrder);
   const idle = stale(work, today).toSorted(taskOrder);
@@ -833,7 +833,7 @@ const collectContext = async (): Promise<StatusSnapshot['context']> => {
           .map((line) => line.match(/^@(\S+)/)?.[1])
           .filter((value): value is string => Boolean(value))
           .map((label) => {
-            const target = resolve(dirname(source), label);
+            const target = resolve(dirname(source), expandTilde(label));
             const rel = relative(FOLDERS.HOME, target);
             return rel.startsWith('..') || isAbsolute(rel) ? target : rel.split(sep).join('/');
           })
@@ -1032,12 +1032,12 @@ const collectLogs = (): StatusSnapshot['logs'] => {
   let tail = '';
   try {
     bytes = statSync(path).size;
-    const today = new Date().toISOString().slice(0, 10);
+    const dayStart = Date.parse(localISO(todayDate(), '00:00'));
     const content = readFileSync(path, 'utf-8');
     for (const line of content.split('\n')) {
       const level = line.match(LEVEL_RE)?.[1];
       if (!level) continue;
-      const isToday = line.startsWith(today);
+      const isToday = Date.parse(line.slice(0, line.indexOf(' '))) >= dayStart;
       if (level === 'WARN') {
         totalWarnings += 1;
         if (isToday) warnings += 1;
@@ -1240,11 +1240,10 @@ const collectBlockTimes = (days: string[]): Map<string, string> => {
   return times;
 };
 
-const collectSessions = (): SessionRef[] => {
+const collectSessions = (today: string): SessionRef[] => {
   const parsed = readJson<{ sessions?: Record<string, SessionIndexRecord> }>(FILES.SESSION_INDEX);
-  const dayInTz = (msAgo: number) => new Date(Date.now() - msAgo).toLocaleDateString('sv-SE', { timeZone: TIMEZONE });
-  const cutoff = dayInTz(SESSION_WINDOW_DAYS * 86_400_000);
-  const blockTimes = collectBlockTimes([dayInTz(86_400_000), dayInTz(0)]);
+  const cutoff = shiftDate(today, -SESSION_WINDOW_DAYS);
+  const blockTimes = collectBlockTimes([shiftDate(today, -1), today]);
   return Object.entries(parsed?.sessions ?? {})
     .map(([id, record]) => {
       const raw = (record.briefing ?? '').trim();
@@ -1402,7 +1401,7 @@ const collectRuntime = (): StatusSnapshot['runtime'] => {
       day: '2-digit',
       month: 'short'
     }),
-    isoDate: now.toLocaleDateString('sv-SE', { timeZone: TIMEZONE }),
+    isoDate: todayDate(now),
     time: nowTime(now),
     generatedAt: nowISO(now),
     lastSync: readCadence().sync ?? '',
@@ -1645,9 +1644,10 @@ const collectHeartbeat = async (): Promise<StatusSnapshot['heartbeat']> => ({
  */
 export const collectStatus = async (work: Work = buildWork()): Promise<StatusSnapshot> => {
   const allReports = work.reports.map(toReportRef);
-  const knowledge = collectKnowledge();
+  const runtime = collectRuntime();
+  const knowledge = collectKnowledge(runtime.isoDate);
   const base = {
-    runtime: collectRuntime(),
+    runtime,
     persona: collectPersona(),
     // A run's report is stored relative to the reports folder; the page links it by its absolute path.
     responsibilities: withoutReplaced(gatherCards(cachedRootsSync())).map((card) => ({
@@ -1670,15 +1670,15 @@ export const collectStatus = async (work: Work = buildWork()): Promise<StatusSna
     memoryLearnings: collectMemoryLearnings(),
     memoryPending: collectMemoryPending(),
     memoryDailyFiles: collectMemoryDailyFiles(),
-    sessions: collectSessions(),
+    sessions: collectSessions(runtime.isoDate),
     news: collectNews(),
     lint: collectLint(),
     cli: collectCli(),
     hooks: collectHooks(),
     mods: collectMods(),
     knowledge,
-    compile: collectCompile(),
-    tasks: collectTasks(work),
+    compile: await collectCompile(),
+    tasks: collectTasks(work, runtime.isoDate),
     context: await collectContext(),
     settings: collectSettings(),
     logs: collectLogs(),

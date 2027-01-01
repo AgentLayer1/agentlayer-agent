@@ -4,7 +4,7 @@ import type { AgentInfo, EngineInterface, On, Timer } from 'claude-code';
 import { DEFAULT_AGENT_NAME } from '../shared/agent';
 import { repeat } from '../shared/repeat';
 import { TURN_REASONS } from '../shared/turns';
-import { runCli } from '../shared/run-cli';
+import { HEARTBEAT_TIMEOUT_MS, runCli } from '../shared/run-cli';
 import { foldersNow } from './host';
 import {
   DEFAULT_EVERY_MINUTES,
@@ -379,7 +379,7 @@ async function tickNow($: EngineInterface, now: number, off = false): Promise<An
   const attached = before.flatMap((run) => (run.agentId ? [{ runId: run.id, agentId: run.agentId }] : []));
   const seen = { token: state.token, agents, attached, ended: state.ends, folders, ...(state.sleptAt > 0 ? { slept: true } : {}), ...(off ? { off: true } : {}) };
   const dropped = (run: unknown): void => $.ui.log(`heartbeat: the tick's answer held a run that doesn't read, left out: ${JSON.stringify(run)}`, { to: 'debug' });
-  const answer = await runCli($, ['heartbeat', 'tick'], JSON.stringify(seen)).then(
+  const answer = await runCli($, ['heartbeat', 'tick'], { stdin: JSON.stringify(seen), timeoutMs: HEARTBEAT_TIMEOUT_MS }).then(
     (stdout) => parseAnswer(stdout, dropped),
     (error: unknown) => {
       $.ui.log(`heartbeat: the tick failed: ${error instanceof Error ? error.message : String(error)}`, { to: 'debug' });

@@ -15,6 +15,7 @@ import {
   type StatusLinePayload
 } from '@/statusline/render';
 import { terminalTheme } from '@/statusline/theme';
+import { stringsOf } from '@/shared/json-block';
 import { dataDirOf } from '@/shared/naming';
 import { emojiIn } from '@/shared/persona';
 import { homeOfSession } from '@/shared/settings-env';
@@ -50,9 +51,6 @@ const identityEmoji =(dir: string | undefined): string | undefined => {
   }
 };
 
-const strings = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-
 /**
  * The home's heartbeat view as far as the status line reads it, one small file read; null outside a home or when the
  * file is missing or doesn't read.
@@ -72,7 +70,7 @@ export const readHeartbeat = (dir: string | undefined): StatusLineHeartbeat | nu
       tickedAt: String(Reflect.get(data, 'tickedAt')),
       runner: typeof runner === 'object' && runner !== null ? { live: Reflect.get(runner, 'live') === true } : null,
       ...(typeof offAt === 'string' ? { offAt } : {}),
-      waiting: strings(Reflect.get(data, 'waiting'))
+      waiting: stringsOf(Reflect.get(data, 'waiting'))
     };
   } catch {
     return null;

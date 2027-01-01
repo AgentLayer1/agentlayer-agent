@@ -295,7 +295,7 @@ describe('moving Cursor in', () => {
     writeMoveIn({ pending: null, imported: { [acme]: { through: at(1), at: '2026-12-12' } }, memory: {} });
     database(editorPath(), editorChat('old', 60, 'Done.'));
     expect(run('run', [acme]).folders[0]?.sessions).toMatchObject({ full: 1, alreadyImported: 0 });
-    expect(readMoveIn().imported[acme]).toEqual({ through: at(1), cursor: at(60), at: '2026-12-13' });
+    expect(readMoveIn().imported[acme]).toEqual({ through: at(1), cursor: at(60), worktrees: true, at: '2026-12-13' });
     expect(run('run', [acme]).folders[0]?.sessions).toMatchObject({ full: 0, alreadyImported: 1 });
   });
 

@@ -154,6 +154,15 @@ export function scrub(text: string, env: Record<string, string>): string {
   return entries.reduce((acc, [key, value]) => acc.replaceAll(value, `{{${key}}}`), text);
 }
 
+/**
+ * The `-u` pair as curl sends it, base64, which `-v` prints and no raw value matches. Its label holds a space, which no
+ * key in the collection's .env can, so it never takes the place of one.
+ */
+export const basicAuth = (argv: readonly string[]): Record<string, string> => {
+  const at = argv.findLastIndex((arg) => arg === '-u' || arg === '--user');
+  return at < 0 ? {} : { 'basic auth': Buffer.from(argv[at + 1] ?? '').toString('base64') };
+};
+
 const tail = (text: string, limit: number): string =>
   text.length <= limit ? text : `… (truncated)\n${text.slice(-limit)}`;
 
@@ -217,7 +226,8 @@ export const tools: ToolDef[] = [
         command: `curl ${args.join(' ')}`, // as given — placeholders intact, values never echoed
         envKeys: referencedKeys(args), // names only — the keys this request injected
         envFile: envPath ?? null,
-        output: scrub(tail(`${stdout}${stderr}`.trim(), MAX_OUTPUT_CHARS), env)
+        // Scrubbed before it's cut, so no value is left with only its tail showing.
+        output: tail(scrub(`${stdout}${stderr}`.trim(), { ...env, ...basicAuth(argv) }), MAX_OUTPUT_CHARS)
       };
       return untrusted('curl', JSON.stringify(result, null, 2));
     }

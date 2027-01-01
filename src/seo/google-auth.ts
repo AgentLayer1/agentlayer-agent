@@ -12,9 +12,9 @@
 import { FOLDERS, MCP_PREFIX } from '@/config';
 import { mkdirSync } from '@/shared/home-files';
 import { log } from '@/shared/log';
+import { openUrl } from '@/shared/open-url';
 import { writeJsonAtomic } from '@/shared/utils';
 import { google, type Auth } from 'googleapis';
-import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -73,20 +73,6 @@ export function authorizedClient(): Auth.OAuth2Client {
   return oauth;
 }
 
-function openInBrowser(url: string): void {
-  try {
-    const child =
-      process.platform === 'darwin'
-        ? spawn('open', [url], { detached: true, stdio: 'ignore' })
-        : process.platform === 'win32'
-          ? spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' })
-          : spawn('xdg-open', [url], { detached: true, stdio: 'ignore' });
-    child.unref();
-  } catch {
-    // user can copy from the log
-  }
-}
-
 async function loopbackAuth(): Promise<Auth.Credentials & { redirect_uri: string }> {
   const client = readClient();
   const server = createServer();
@@ -100,7 +86,7 @@ async function loopbackAuth(): Promise<Auth.Credentials & { redirect_uri: string
 
   const authUrl = oauth.generateAuthUrl({ access_type: 'offline', prompt: 'consent', scope: [...SCOPES] });
   log.info(`opening browser for Google OAuth. If it doesn't open, visit: ${authUrl}`);
-  openInBrowser(authUrl);
+  openUrl(authUrl);
 
   const code = await new Promise<string>((resolveFn, reject) => {
     server.on('request', (req, res) => {

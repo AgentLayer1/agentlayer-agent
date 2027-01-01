@@ -86,6 +86,10 @@ describe("periodFor", () => {
   test("a March year end straddles two calendar years", () => {
     expect(periodFor("03-31", "2026-09-28")).toEqual({ start: "2026-04-01", end: "2027-03-31", ya: 2027 });
   });
+  test("a February year end is the month's last day, so a leap year still has twelve months", () => {
+    expect(periodFor("02-28", "2028-02-29")).toEqual({ start: "2027-03-01", end: "2028-02-29", ya: 2028 });
+    expect(periodFor("02-28", "2028-03-01")).toEqual({ start: "2028-03-01", end: "2029-02-28", ya: 2029 });
+  });
 });
 
 describe("position: company", () => {

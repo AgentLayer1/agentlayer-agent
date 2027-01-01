@@ -28,7 +28,7 @@ import {
   type CheckRow,
   CheckRowSchema,
   CommitStatusSchema,
-  jobChecks,
+  latestChecks,
   refusesCheckRuns,
   reportsNoChecks,
   statusChecks
@@ -663,16 +663,16 @@ const checksWithoutCheckRuns = async (target: string, number: number): Promise<P
       );
     }
   );
-  const [jobs, statuses] = await Promise.all([
+  const [runJobs, statuses] = await Promise.all([
     Promise.all(
       runs.workflow_runs.map((run) =>
-        ghApi(target, `repos/${target}/actions/runs/${run.id}/jobs?per_page=100`, ActionsJobsSchema).then(({ jobs: list }) => jobChecks(run, list))
+        ghApi(target, `repos/${target}/actions/runs/${run.id}/jobs?per_page=100`, ActionsJobsSchema).then(({ jobs }) => ({ run, jobs }))
       )
     ),
     statusesRead
   ]);
   return {
-    checks: [...jobs.flat(), ...statusChecks(statuses ?? [])],
+    checks: [...latestChecks(runJobs), ...statusChecks(statuses ?? [])],
     note: statuses ? WITHOUT_CHECK_RUNS : `${WITHOUT_CHECK_RUNS} Commit statuses weren't read: the token needs Commit statuses: Read-only.`
   };
 };

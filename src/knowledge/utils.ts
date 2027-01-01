@@ -170,11 +170,12 @@ export async function listWikiArticles(): Promise<string[]> {
   return buckets.flat();
 }
 
+/** An article's path in the wiki, `concepts/foo.md`, with forward slashes on every system. */
+export const wikiPath = (path: string): string => relative(FOLDERS.KNOWLEDGE, path).split(sep).join('/');
+
 export async function readAllWikiContent(): Promise<Map<string, string>> {
   const articles = await listWikiArticles();
-  const pairs = await Promise.all(
-    articles.map(async (path) => [relative(FOLDERS.KNOWLEDGE, path), await readTextAsync(path)] as const)
-  );
+  const pairs = await Promise.all(articles.map(async (path) => [wikiPath(path), await readTextAsync(path)] as const));
   return new Map(pairs);
 }
 

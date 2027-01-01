@@ -25,8 +25,9 @@ import {
 import { hashBuffer, redactSecrets, splitFrontmatter } from '@/knowledge/utils';
 import { isYouTubeLink } from '@/media/youtube';
 import { nowISO, nowTimeCompact, todayDate } from '@/shared/date';
-import { appendFile, copyFile, mkdir, rename, writeFile } from '@/shared/home-files';
+import { appendFile, copyFile, mkdir, rename, rm, writeFile } from '@/shared/home-files';
 import { htmlToMarkdown, renderExtracted } from '@/shared/html-to-markdown';
+import { unusedPath } from '@/shared/paths';
 import { readable } from '@/shared/readable';
 import { serialQueue } from '@/shared/serial';
 import { slugify } from '@/shared/text';
@@ -160,6 +161,33 @@ async function findDuplicate(contentHash: string): Promise<string | null> {
   return null;
 }
 
+/**
+ * Writes `body` under the first free name at `path`, and returns that name. Its temp file claims the name, so two
+ * sessions capturing in the same second never write over each other.
+ */
+const writeUnused = async (path: string, body: string, attempt = 1): Promise<string> => {
+  const target = unusedPath(path, attempt);
+  const temp = `${target}.tmp`;
+  const isClaimed = await writeFile(temp, body, { encoding: 'utf-8', flag: 'wx' }).then(
+    () => true,
+    (error: unknown) => {
+      if (error instanceof Error && 'code' in error && error.code === 'EEXIST') {
+        return false;
+      }
+      throw error;
+    }
+  );
+  // Another session can have finished with this name between the look and the claim.
+  if (isClaimed && !existsSync(target)) {
+    await rename(temp, target);
+    return target;
+  }
+  if (isClaimed) {
+    await rm(temp);
+  }
+  return writeUnused(path, body, attempt + 1);
+};
+
 async function captureToInbox(opts: CaptureOpts, content: string, sourceHint: string): Promise<CaptureResult> {
   const redacted = redactSecrets(content);
   const contentBody = redacted + (redacted.endsWith('\n') ? '' : '\n');
@@ -185,11 +213,8 @@ async function captureToInbox(opts: CaptureOpts, content: string, sourceHint: st
   await mkdir(FOLDERS.INBOX_RAW, { recursive: true });
   const ts = `${todayDate()}-${nowTimeCompact()}`;
   const slug = deriveSlug(redacted, opts.title);
-  const finalPath = resolve(FOLDERS.INBOX_RAW, `${ts}-${slug}.md`);
   const body = buildFrontmatter(opts, sourceHint) + contentBody;
-  const tmpPath = `${finalPath}.tmp`;
-  await writeFile(tmpPath, body, 'utf-8');
-  await rename(tmpPath, finalPath);
+  const finalPath = await writeUnused(resolve(FOLDERS.INBOX_RAW, `${ts}-${slug}.md`), body);
 
   return {
     ok: true,
@@ -261,9 +286,9 @@ async function captureToFeedback(opts: CaptureOpts, content: string): Promise<Ca
   };
 }
 
-// Parallel tool calls reach the server together, so feedback is written one entry at a time: a second copy of a
-// keyed statement must find the first before it looks for a duplicate.
-const nextFeedbackWrite = serialQueue();
+// Parallel tool calls reach the server together, so entries are written one at a time: a second copy must find the first
+// when it looks for a duplicate, and a second note the name the first one took.
+const nextWrite = serialQueue();
 
 /**
  * A statement or export copied into the finances inbox as it is: no text decoding and no redaction, which would
@@ -308,6 +333,5 @@ export async function capture(opts: CaptureOpts): Promise<CaptureResult> {
   const kind: CaptureKind = opts.kind ?? 'inbox';
   if (kind === 'finance') return captureToFinance(opts);
   const { content, sourceHint } = await resolveContent(opts);
-  if (kind === 'feedback') return nextFeedbackWrite(() => captureToFeedback(opts, content));
-  return captureToInbox(opts, content, sourceHint);
+  return nextWrite(() => (kind === 'feedback' ? captureToFeedback(opts, content) : captureToInbox(opts, content, sourceHint)));
 }

@@ -31,12 +31,12 @@ Blank line, then the status block as plain prose (one row per line, two-space gu
 > `<MOVE_IN_ROW>`
 > ✅ Indexes       knowledge/index.md · knowledge/memory/index.md · projects/TASKS.md
 > ✅ Dashboard     dashboard.html — open it in any browser; rebuilt by every sync or `/agentlayer:dashboard`
-> ✅ Concepts      4 seeded: karpathy-wiki · markdown-native-task-management · self-evolution-loop · audit-premise-decay
+> ✅ Concepts      5 seeded: karpathy-wiki · markdown-native-task-management · self-evolution-loop · audit-premise-decay · agent-responsibilities
 > `<SKILL_PACK_ROW>`
 > `<HISTORY_ROW>`
 > ✅ Privacy       telemetry, crash reports, /feedback and the session survey off (.claude/settings.json)
 > ⏳ Training      on Free, Pro or Max, turn off **Help improve Claude**: claude.ai → your name → Settings → Privacy
-> ⏳ Custom skills none — author with `/agentlayer:configure-skills`
+> ⏳ Custom skills none — write your own with the `skill-creator` plugin
 
 For `<CODEX_HOOKS_ROW>`: if Step 7c ran → `✅ Codex wiring  .codex/hooks.json (5 entries; trust them via /hooks) + .codex/config.toml (agentlayer MCP server, permission profile, status line, skills budget) + .codex/rules/agentlayer.rules (<n> prompt rules, <m> forbidden rules) · user-level keys: .state/updates/codex-user-config.md`; otherwise omit the row.
 
@@ -48,7 +48,7 @@ For `<MOVE_IN_ROW>`, from Step 7e: what was brought or saved, e.g. `✅ Moving i
 
 For `<SKILL_PACK_ROW>`, render the row based on what Step 8 did. Note: "activated" here means permissions granted + `.state/secrets/.env` ensured (and the `GSC_SITE_URL` placeholder planted), not key values — those come from the user editing `.state/secrets/.env` (secrets) and `settings.local.json` (`GSC_SITE_URL`).
 - If user skipped Step 8 entirely → `⏳ Skill packs   none activated — run /agentlayer:configure-skills later`
-- If user activated any pack → `✅ Skill packs   <list, e.g. "SEO (perms granted; fill SERPAPI_KEY + OPENPAGERANK_API_KEY in .state/secrets/.env, GSC_SITE_URL in settings.local.json), Browser (perms granted; PERPLEXITY_API_KEY in .state/secrets/.env is optional), Database (perms granted; fill AGENT_DB_<NAME> in .state/secrets/.env), GitHub (perms granted; fill GITHUB_TOKEN_<OWNER> per repo owner in .state/secrets/.env), Xcode (xcode MCP server registered + rules seeded; three manual steps left — see .state/updates/xcode-sandbox.md, the sudo enablement and the Apple skills export)">`
+- If user activated any pack → `✅ Skill packs   <list, e.g. "SEO (perms granted; fill SERPAPI_KEY + OPENPAGERANK_API_KEY in .state/secrets/.env, GSC_SITE_URL in settings.local.json), Browser (perms granted), Search (perms granted; PERPLEXITY_API_KEY in .state/secrets/.env is optional), Database (perms granted; fill AGENT_DB_<NAME> in .state/secrets/.env), GitHub (perms granted; fill GITHUB_TOKEN_<OWNER> per repo owner in .state/secrets/.env), Xcode (xcode MCP server registered + rules seeded; three manual steps left — see .state/updates/xcode-sandbox.md, the sudo enablement and the Apple skills export)">`
 
 For `<HISTORY_ROW>`: history turned on → `✅ History      on, kept in <gitDir> (a snapshot every sync)`; declined, or git not installed → `⏳ History      off — turn it on any time with /agentlayer:history`; stopped before the first snapshot (setup reported `refused` or `failed`) → `⏳ History      not started — finish it with /agentlayer:history`; the folder already had version history set up some other way (`managed-by-you`) → `✅ History      your own setup, left as it is`; its saved history is gone (`history-missing`) and the operator chose not to start over → `⏳ History      not started — start a new one with /agentlayer:history`.
 
@@ -80,7 +80,7 @@ Blank line, then the **Next** heading (same style as Ready), then the relaunch p
 >
 > **Should <AGENT_NAME> bill a different Claude account than your `/login`?** Most people skip this. If you do, follow [Billing per agent](https://agentlayer.one/docs/run/billing): the token goes in `<HOME_DIR>/.state/secrets/.env.claude.json`, and from then on you start <AGENT_NAME> with `agent` instead of `claude`. A terminal button or shortcut that runs `claude` needs the same change; left as it is, it starts <AGENT_NAME> on your `/login` account.
 >
-> **Optional pin — only if you run exactly one home.** If you also want sessions started *outside* any home (a bare repo, the user-level session-capture hook from the README) to route here, add this to your **user-level** settings at `~/.claude/settings.json` under `env`:
+> **Optional pin — only if you run exactly one home.** If you also want sessions started *outside* any home (a bare repo) to route here, add this to your **user-level** settings at `~/.claude/settings.json` under `env`:
 >
 > ```json
 > { "env": { "AGENT_HOME": "<HOME_DIR>" } }
@@ -110,11 +110,11 @@ Blank line, then the **Next** heading (same style as Ready), then the relaunch p
 > **Watch for a marketplace trust prompt.** On first relaunch, Claude Code asks "this project wants to register a marketplace and enable a plugin — trust it?" **Accept it.** If you dismiss/miss the prompt, the plugin won't load and the SessionStart banner won't appear — recover by running:
 >
 > ```
-> /plugin marketplace add <PLUGIN_DIR>
-> /plugin install agentlayer@agentlayer-dev
+> /plugin marketplace add <MARKETPLACE_SOURCE>
+> /plugin install agentlayer@<MARKETPLACE>
 > ```
 >
-> (where `<PLUGIN_DIR>` is the absolute path of the cloned plugin — the plugin root during this init session.)
+> (Fill both in before printing. `<MARKETPLACE>` is the name Step 7 wrote in `enabledPlugins`. `<MARKETPLACE_SOURCE>` is the plugin root for a clone, or the repository the marketplace came from: `AgentLayer1/agentlayer-agent-marketplace` for `agentlayer`.)
 >
 > **Your first session opens with a welcome.** Say hi and <AGENT_NAME> suggests where to start, beginning with your roadmap.
 >

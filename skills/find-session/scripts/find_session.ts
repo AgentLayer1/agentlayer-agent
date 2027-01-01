@@ -19,6 +19,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { HostName } from '../../../src/hosts/contract';
 import { resumeCommand } from '../../../src/hosts/resume';
 import { type HostSession, locateSession, readSessions } from '../../../src/hosts/sessions';
+import { todayDate } from '../../../src/shared/date';
 import { ownDataDir } from '../../../src/shared/naming';
 import { searchBrain } from './brain';
 
@@ -330,7 +331,7 @@ const allMatches = [...matches, ...otherHosts.flatMap(otherMatch)].sort(
 );
 
 const knowledge = process.env.AGENT_KNOWLEDGE?.trim() || (agentHome ? join(agentHome, 'knowledge') : null);
-const since = cutoffMs === null ? null : new Date(cutoffMs).toISOString().slice(0, 10);
+const since = cutoffMs === null ? null : todayDate(new Date(cutoffMs));
 // Found by id on any host, in any folder and at any age, since a note can outlive the search's scope and window.
 const brainMatches = knowledge ? searchBrain(join(knowledge, 'raw', 'sessions'), loweredTerms, since) : [];
 const brain = brainMatches.slice(0, MAX_RESULTS).map((match) => {
