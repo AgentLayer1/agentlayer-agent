@@ -130,8 +130,9 @@ const withGrant = (
 };
 
 /**
- * Writes the answers, keeping everything else the files hold. The bridge and the rules are written only where there are
- * none, so running setup again never replaces an edited one.
+ * Writes the answers, keeping everything else the files hold. A rule is written only where there is none, and a
+ * `CLAUDE.md` that doesn't import the manual yet gets the bridge below its own text, so running setup again never replaces
+ * an edited one.
  */
 export const saveSetupAnswers = (
   answers: SetupAnswers,
@@ -152,6 +153,10 @@ export const saveSetupAnswers = (
   const env = isRecord(local.env) ? local.env : {};
   const before = typeof env.AGENT_CODE_PATH === 'string' ? env.AGENT_CODE_PATH : '';
   const earlier = before ? [before, resolvedPath(before)].flatMap((path) => [path, dirname(path)]) : [];
+  // The ones beside an earlier code path came from that answer; any other is the operator's.
+  const ownRepos = (typeof env.AGENT_GIT_REPOS === 'string' ? env.AGENT_GIT_REPOS.split(',') : [])
+    .map((path) => path.trim())
+    .filter((path) => path && !earlier.includes(path) && !earlier.includes(dirname(path)));
   const listed = [
     ...stringsOf(valueAt(local, 'permissions', 'additionalDirectories')),
     ...stringsOf(valueAt(sandbox, 'filesystem', 'allowWrite'))
@@ -169,7 +174,9 @@ export const saveSetupAnswers = (
         ? {}
         : {
             AGENT_CODE_PATH: codePath,
-            AGENT_GIT_REPOS: (root && root !== codePath ? reposIn(root, codePath) : [codePath]).join(',')
+            AGENT_GIT_REPOS: [
+              ...new Set([...(root && root !== codePath ? reposIn(root, codePath) : [codePath]), ...ownRepos])
+            ].join(',')
           })
     },
     ...(codePath === undefined || (root === undefined && earlier.length === 0)
@@ -182,14 +189,15 @@ export const saveSetupAnswers = (
 
   const template = (...parts: string[]): string =>
     readFileSync(join(PLUGIN_SOURCE_ROOT, 'templates', ...parts), 'utf-8');
-  const bridge = template('CLAUDE.md')
-    .replaceAll('{{KNOWLEDGE_IMPORT}}', '../knowledge')
-    .replaceAll('{{PROJECTS_IMPORT}}', '../projects')
-    .replaceAll('{{AGENT_NAME}}', agentName.trim());
+  const bridge = template('CLAUDE.md').replaceAll('{{AGENT_NAME}}', agentName.trim());
+  const bridgePath = join(claude, 'CLAUDE.md');
+  const ownBridge = existsSync(bridgePath) ? readFileSync(bridgePath, 'utf-8') : undefined;
   const missing = [
-    { path: join(claude, 'CLAUDE.md'), text: bridge },
-    ...RULES.map((name) => ({ path: join(claude, 'rules', `${name}.md`), text: template('rules', `${name}.md`) }))
-  ].filter(({ path }) => !existsSync(path));
+    ...(ownBridge?.includes('@../AGENTS.md') ? [] : [{ path: bridgePath, text: ownBridge ? `${ownBridge.trimEnd()}\n\n${bridge}` : bridge }]),
+    ...RULES.map((name) => ({ path: join(claude, 'rules', `${name}.md`), text: template('rules', `${name}.md`) })).filter(
+      ({ path }) => !existsSync(path)
+    )
+  ];
   missing.forEach(({ path, text }) => writeFileAtomic(path, text));
 
   return {

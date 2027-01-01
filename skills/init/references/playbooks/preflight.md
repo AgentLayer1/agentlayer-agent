@@ -27,18 +27,18 @@ any project the plugin is installed into, and init appends to it when it does.)
 
 Act on the probes before anything else:
 
-- **`CWD_IS_THE_USER_FOLDER`** — an agent here would share its settings with every project on the machine, since `~/.claude` would be its own. Say so, print the same `mkdir -p … && cd … && claude` line as below, and **STOP**; there is no "here anyway".
+- **`CWD_IS_THE_USER_FOLDER`** — an agent here would share its settings with every project on the machine, since `~/.claude` would be its own. Say so, hand over the same line as below, and **STOP**; there is no "here anyway".
 - **`CWD_IS_A_REPO`** — cwd is inside a git work tree that isn't an agent home: almost certainly a code repo, and scaffolding a brain into a repo pollutes it (SOUL.md, knowledge/, `.state/` all land in the working tree). `AskUserQuestion`:
 
-  > **This looks like a code repo, not a home for the agent's brain.** You launched `claude` in `<HOME_DIR>`, which is a git repository without an agent scaffold. Where should the home live?
-  > - **`~/Documents/Agents/<AgentName>` (recommended)** — exit, `mkdir -p` it, relaunch `claude` there, re-run `/agentlayer:init`
+  > **This looks like a code repo, not a home for the agent's brain.** You launched your agent in `<HOME_DIR>`, which is a git repository without an agent scaffold. Where should the home live?
+  > - **`~/Documents/Agents/<AgentName>` (recommended)** — a folder of its own; I'll give you the line that starts setup there
   > - **Here anyway** — I understand the scaffold lands inside this repo
 
-  On the recommended pick, print the exact `mkdir -p ~/Documents/Agents/<AgentName> && cd ~/Documents/Agents/<AgentName> && claude` line and **STOP** — the rest of the wizard runs in the relaunched session. Only "Here anyway" continues.
+  On the recommended pick, print the line for the host this session runs in and **STOP**: `mkdir -p ~/Documents/Agents/<AgentName> && cd ~/Documents/Agents/<AgentName> && claude '/agentlayer:init'` in Claude Code. In Codex, a new folder has to be connected before its first session, so there it is `mkdir -p ~/Documents/Agents/<AgentName> && cd ~/Documents/Agents/<AgentName> && bun "<plugin root>/skills/init/scripts/codex-connect.ts" --home "$PWD" && codex '$agentlayer:init'` — the rest of the wizard runs in the relaunched session. Only "Here anyway" continues.
 
 - **`ICLOUD_DOCUMENTS_SYNC=on`** (macOS, and only relevant when the home is under `~/Documents`) — surface a one-line FYI and continue, never warn or block: *"Heads-up: your Documents folder syncs to iCloud, so the agent's knowledge and secrets will sync with it."*
 
-**Detect the operating system.** Several later steps scaffold OS-specific content — the timezone probe (Step 4), the external-storage suggestion (Step 5c), the security deny-list (Step 7), and the `{{PLATFORM}}` line recorded in AGENTS.md. Resolve it once here. Claude Code's Bash tool runs under Git Bash on Windows, so `uname` is available everywhere.
+**Detect the operating system.** Several later steps scaffold OS-specific content — the timezone probe (Step 4), the security deny-list (Step 7), and the `{{PLATFORM}}` line recorded in AGENTS.md. Resolve it once here. Claude Code's Bash tool runs under Git Bash on Windows, so `uname` is available everywhere.
 
 ```bash
 case "$(uname -s)" in
@@ -101,7 +101,7 @@ printf 'MISSING: %s\n' "${MISSING[@]}"
 
 Act on the result **before** anything else:
 
-- **Native Windows (`$AGENT_PLATFORM` = `windows`)** — supported; do **not** stop. Surface a one-line FYI and continue: *"Running on native Windows via Git Bash — the supported Windows path. (Prefer a full Linux userland? WSL2 works too.)"* The OS-specific steps below (timezone probe, external-storage suggestion, security deny-list, the `{{PLATFORM}}` label) already branch on `windows`, so the scaffold is shaped correctly. Two heads-ups worth surfacing once, neither blocking the core setup: a few pack-gated skills assume tools Git Bash lacks (the probe's NOTE lines carry the winget commands), and Claude Code has no OS sandbox on Windows, so the only guard on `.state/secrets/` is the Read-tool deny rule and a shell command can still read it. Say that second one plainly: *"Windows has no sandbox, so a shell command could read the keys in `.state/secrets/`. If you'll store API keys or tokens there, WSL2 gives you the sandbox."*
+- **Native Windows (`$AGENT_PLATFORM` = `windows`)** — supported; do **not** stop. Surface a one-line FYI and continue: *"Running on native Windows via Git Bash — the supported Windows path. (Prefer a full Linux userland? WSL2 works too.)"* The OS-specific steps below (timezone probe, security deny-list, the `{{PLATFORM}}` label) already branch on `windows`, so the scaffold is shaped correctly. Two heads-ups worth surfacing once, neither blocking the core setup: a few pack-gated skills assume tools Git Bash lacks (the probe's NOTE lines carry the winget commands), and Claude Code has no OS sandbox on Windows, so the only guard on `.state/secrets/` is the Read-tool deny rule and a shell command can still read it. Say that second one plainly: *"Windows has no sandbox, so a shell command could read the keys in `.state/secrets/`. If you'll store API keys or tokens there, WSL2 gives you the sandbox."*
 
 - **`XCODE_CLT_MISSING`** — the Xcode Command Line Tools aren't installed, which on a Mac is the usual root cause behind a failing `git` (and `python3`). Surface this **instead of** the generic git line when both fired, since `xcode-select --install` fixes it and a git-scm.com download is the wrong advice:
 
@@ -170,6 +170,5 @@ PLUGIN_ROOT="<plugin root>"
 bun "$PLUGIN_ROOT/src/cli.ts" hosts            # add --codex when this session runs under Codex
 ```
 
-`ok: true` → continue. Otherwise print each `outdated` or required-`absent` host with its `update`
-command, tell the operator to update and relaunch, and **stop**; a home scaffolded on an older host
+`ok: true` → continue. Otherwise print each `outdated` host with its `update` command, tell the operator to update and relaunch, and **stop**; a home scaffolded on an older host
 gets settings and hooks the host cannot honour.
