@@ -671,8 +671,11 @@ const checksWithoutCheckRuns = async (target: string, number: number): Promise<P
     ),
     statusesRead
   ]);
+  const keyOf = (row: CheckRow): string => JSON.stringify([row.workflow, row.event, row.name]);
+  // Runs come newest first. A later run of a job on the same commit replaces the earlier one, as in `gh pr checks`.
+  const newest = jobs.flat().filter((row, index, rows) => rows.findIndex((other) => keyOf(other) === keyOf(row)) === index);
   return {
-    checks: [...jobs.flat(), ...statusChecks(statuses ?? [])],
+    checks: [...newest, ...statusChecks(statuses ?? [])],
     note: statuses ? WITHOUT_CHECK_RUNS : `${WITHOUT_CHECK_RUNS} Commit statuses weren't read: the token needs Commit statuses: Read-only.`
   };
 };

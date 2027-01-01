@@ -14,7 +14,7 @@ export const extractTopStories = (session: Session, appUrl: string, count: numbe
       return Array.from(document.querySelectorAll('tr.athing'))
         .slice(0, limit)
         .map((row): Story => {
-          const link = row.querySelector('.titleline a');
+          const link = row.querySelector<HTMLAnchorElement>('.titleline a');
           const subtext = row.nextElementSibling;
           const commentsLink = Array.from(subtext?.querySelectorAll('a') ?? [])
             .reverse()
@@ -22,7 +22,7 @@ export const extractTopStories = (session: Session, appUrl: string, count: numbe
           return {
             rank: clean(row.querySelector('.rank')?.textContent).replace('.', ''),
             title: clean(link?.textContent),
-            url: link?.getAttribute('href') ?? '',
+            url: link?.href ?? '',
             points: clean(subtext?.querySelector('.score')?.textContent) || '0 points',
             author: clean(subtext?.querySelector('.hnuser')?.textContent),
             comments: clean(commentsLink?.textContent) || '0 comments'
@@ -37,7 +37,9 @@ export const extractTopStories = (session: Session, appUrl: string, count: numbe
  */
 export const openTopStory = (session: Session): Promise<void> =>
   step(session, 'open top story comments', async (page) => {
+    // Within a story's own line: the site's header has a "comments" link of its own, before any story.
     await page
+      .locator('.subtext')
       .getByRole('link', { name: /comment|discuss/i })
       .first()
       .click();

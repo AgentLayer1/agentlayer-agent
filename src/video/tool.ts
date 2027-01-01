@@ -3,6 +3,7 @@
  */
 
 import { existsSync, readdirSync, statSync } from 'node:fs';
+import { basename } from 'node:path';
 import { callSignal } from '@/shared/call-signal';
 import { log as baseLog } from '@/shared/log';
 import { readable } from '@/shared/readable';
@@ -112,6 +113,9 @@ export const tools: ToolDef[] = [
       const missing = assets.filter((asset) => !existsSync(asset) || !statSync(asset).isFile());
       if (missing.length > 0) {
         throw new Error(`These assets aren't files on this computer: ${missing.join(', ')}`);
+      }
+      if (new Set(assets.map((asset) => basename(asset))).size < assets.length) {
+        throw new Error('Two of these assets share a file name, and the project keeps them all in one folder: rename one.');
       }
       const outcome = await engineById(id).create(path, { ...spec, assets }, callSignal());
       log.info(`${id} project at ${path}`);

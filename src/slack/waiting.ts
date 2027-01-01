@@ -228,8 +228,6 @@ const waitingIn = async (
 
   const hits = found.matches.flatMap(({ channel, permalink, ...message }) =>
     channel &&
-    !channel.is_im &&
-    !channel.is_mpim &&
     message.user !== workspace.user_id &&
     !message.bot_id &&
     Number.parseFloat(message.ts) >= oldest &&
